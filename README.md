@@ -102,4 +102,4 @@ See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rule
 
 ## Disclaimer
 **Pokerole-Live-** è un progetto amatoriale, gratuito e senza scopo di lucro creato da fan per uso personale.  
-La licenza MIT copre esclusivamente il codice sorgente originale di questa applicazione. Pokémon e i relativi nomi/marchi sono proprietà di Nintendo, Creatures Inc. e Game Freak; Pokérole è un progetto fan-made indipendente. Questo sito non è affiliato, approvato né sponsorizzato da nessuno di questi soggetti.
+La licenza GNU GPLv3 copre esclusivamente il codice sorgente originale di questa applicazione. Pokémon e i relativi nomi/marchi sono proprietà di Nintendo, Creatures Inc. e Game Freak; Pokérole è un progetto fan-made indipendente. Questo sito non è affiliato, approvato né sponsorizzato da nessuno di questi soggetti.
