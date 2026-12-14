@@ -100,6 +100,11 @@ If you are developing a production application, we recommend enabling type-aware
 
 See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
 
+### Crediti e attribuzioni
+- **Sistema di gioco:** *Pokérole* appartiene ai rispettivi creatori/detentori. Questo progetto è un tool fan-made, amatoriale e non commerciale, non affiliato né approvato dagli autori ufficiali.
+- **Sprite e dati Pokémon:** gli sprite e le relative risorse grafiche recuperate tramite PokéAPI (`PokeAPI/sprites`) appartengono ai rispettivi autori e detentori dei diritti; l'uso avviene a scopo illustrativo/amatoriale all'interno del tool.
+- **Licenza:** il codice originale del repository è rilasciato sotto licenza GPL-3.0 (salvo diversa indicazione su asset o librerie di terze parti).
+
 ## Disclaimer
 **Pokerole-Live-** è un progetto amatoriale, gratuito e senza scopo di lucro creato da fan per uso personale.  
 La licenza GNU GPLv3 copre esclusivamente il codice sorgente originale di questa applicazione. Pokémon e i relativi nomi/marchi sono proprietà di Nintendo, Creatures Inc. e Game Freak; Pokérole è un progetto fan-made indipendente. Questo sito non è affiliato, approvato né sponsorizzato da nessuno di questi soggetti.
