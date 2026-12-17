@@ -2,7 +2,7 @@
 
 Web app statica per gestire e automatizzare sessioni del gioco di ruolo **Pokérole 3.0** (basata sul *Corebook ITA v3.0*), riducendo al minimo calcoli e burocrazia sia in modalità locale/offline che in multiplayer in tempo reale.
 
-- **App Live:** https://jeffryhdbg-coder.github.io/Pokerole-Live-/
+- **App Live:** [https://jeffryhdbg-coder.github.io/Pokerole-Live-/](https://nabladex.github.io/Pokerole_Live/)
 - **Repository GitHub:** https://github.com/jeffryhdbg-coder/Pokerole-Live-
 
 ---
