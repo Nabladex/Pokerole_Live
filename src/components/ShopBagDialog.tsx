@@ -11,20 +11,26 @@ import {
 import {
   FREE_EXPENSE_PRESETS,
   ITEM_CATEGORY_LABELS_IT,
+  MAX_TOTAL_VITAMINS_PER_POKEMON,
+  MAX_VITAMIN_BOOST_PER_ATTRIBUTE,
+  MAX_VITAMIN_HP_BONUS,
   adjustInventory,
   applyItemToPokemon,
   applyTmItemToPokemon,
   buyItem,
+  getEffectiveAttributeMax,
   getInventoryCount,
   getSellPrice,
+  getTotalVitaminsUsed,
   normalizeTrainer,
   sellItem,
   spendFreeMoney,
 } from '../engine';
+import { isEquippableHeldItem } from '../engine/heldItems';
 import type { GameData } from '../hooks/useGameData';
 import { useGameStore } from '../store/useGameStore';
 import { useRoomStore } from '../store/useRoomStore';
-import type { ItemCategory, ItemData } from '../types';
+import type { ItemCategory, ItemData, PhysicalAttributeKey } from '../types';
 
 interface ShopBagDialogProps {
   open: boolean;
@@ -40,10 +46,28 @@ const CATEGORIES: Array<{ id: ItemCategory | 'all'; label: string }> = [
   { id: 'berry', label: 'Bacche' },
   { id: 'drink', label: 'Bevande' },
   { id: 'care', label: 'Cura' },
+  { id: 'vitamin', label: 'Vitamine' },
   { id: 'evolution', label: 'Evolutivi' },
   { id: 'held', label: 'Tenuti' },
   { id: 'tm', label: 'MT / DT' },
 ];
+
+const VITAMIN_TARGET_LABELS_IT: Record<PhysicalAttributeKey | 'hp', string> = {
+  hp: 'PS Max',
+  strength: 'Forza',
+  dexterity: 'Destrezza',
+  vitality: 'Vitalità',
+  special: 'Speciale',
+  insight: 'Percezione',
+};
+
+function getVitaminTarget(item: ItemData): PhysicalAttributeKey | 'hp' | undefined {
+  return item.vitaminAttribute ?? item.heldEffect?.vitaminAttribute;
+}
+
+function isVitaminItem(item: ItemData): boolean {
+  return item.category === 'vitamin' || Boolean(getVitaminTarget(item));
+}
 
 export function ShopBagDialog({ open, onClose, data }: ShopBagDialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -56,6 +80,7 @@ export function ShopBagDialog({ open, onClose, data }: ShopBagDialogProps) {
   const updateTrainer = useGameStore((s) => s.updateTrainer);
   const updatePokemon = useGameStore((s) => s.updatePokemon);
   const appendCombatLog = useGameStore((s) => s.appendCombatLog);
+  const useVitaminOnPokemon = useGameStore((s) => s.useVitaminOnPokemon);
 
   const roomStatus = useRoomStore((s) => s.status);
   const roomCode = useRoomStore((s) => s.roomCode);
@@ -64,6 +89,7 @@ export function ShopBagDialog({ open, onClose, data }: ShopBagDialogProps) {
   const tradeRoomItem = useRoomStore((s) => s.tradeRoomItem);
   const tradeRoomMoney = useRoomStore((s) => s.tradeRoomMoney);
   const appendRoomLog = useRoomStore((s) => s.appendRoomLog);
+  const useRoomVitaminOnPokemon = useRoomStore((s) => s.useRoomVitaminOnPokemon);
 
   const isLive = Boolean(
     roomCode &&
@@ -90,6 +116,8 @@ export function ShopBagDialog({ open, onClose, data }: ShopBagDialogProps) {
   const [transferMoneyAmount, setTransferMoneyAmount] = useState<number>(100);
   const [transferItemId, setTransferItemId] = useState<string>('');
   const [transferItemQty, setTransferItemQty] = useState<number>(1);
+  const [masterVitaminOverride, setMasterVitaminOverride] = useState(false);
+  const [vitaminBusy, setVitaminBusy] = useState(false);
   const [notice, setNotice] = useState<{
     ok: boolean;
     text: string;
@@ -163,12 +191,44 @@ export function ShopBagDialog({ open, onClose, data }: ShopBagDialogProps) {
     });
   };
 
-  const handleUseOnPokemon = (item: ItemData) => {
+  const handleUseOnPokemon = async (item: ItemData) => {
     if (!selectedPokemon || !data) return;
     const sp = data.speciesMap[selectedPokemon.speciesId];
     if (!sp) return;
 
-    if (item.category === 'held') {
+    if (isVitaminItem(item)) {
+      if (vitaminBusy) return;
+      const allowOverride = uiRole === 'master' && masterVitaminOverride;
+      if (isLive) {
+        setVitaminBusy(true);
+        try {
+          const res = await useRoomVitaminOnPokemon({
+            targetPlayerId: roomPlayerId,
+            pokemonId: selectedPokemon.instanceId,
+            item,
+            species: sp,
+            defenseMode: activeDefenseMode,
+            allowMasterOverride: allowOverride,
+            consumeFromBag: true,
+          });
+          setNotice({ ok: res.ok, text: res.messageIt });
+        } finally {
+          setVitaminBusy(false);
+        }
+      } else {
+        const res = useVitaminOnPokemon({
+          pokemonId: selectedPokemon.instanceId,
+          item,
+          species: sp,
+          allowMasterOverride: allowOverride,
+          consumeFromBag: true,
+        });
+        setNotice({ ok: res.ok, text: res.messageIt });
+      }
+      return;
+    }
+
+    if (isEquippableHeldItem(item) && !item.healHp && !item.curesStatuses) {
       const prevHeld = selectedPokemon.heldItem;
       let nextTrainer = adjustInventory(trainer, item.id, -1);
       if (prevHeld) {
@@ -297,9 +357,17 @@ export function ShopBagDialog({ open, onClose, data }: ShopBagDialogProps) {
         item.happinessDelta ||
         item.grantsGigamax ||
         item.id === 'funghi-dynamax' ||
+        isVitaminItem(item) ||
+        isEquippableHeldItem(item) ||
         item.category === 'held' ||
         item.category === 'tm',
     );
+
+  const selectedSpecies =
+    selectedPokemon && data ? data.speciesMap[selectedPokemon.speciesId] : null;
+  const selectedVitaminsUsed = selectedPokemon
+    ? getTotalVitaminsUsed(selectedPokemon)
+    : 0;
 
   return (
     <dialog
@@ -575,6 +643,28 @@ export function ShopBagDialog({ open, onClose, data }: ShopBagDialogProps) {
                     </option>
                   ))}
                 </select>
+                {selectedPokemon && (
+                  <span
+                    className={`font-mono-num rounded-md border px-2 py-0.5 text-[11px] font-semibold ${
+                      selectedVitaminsUsed >= MAX_TOTAL_VITAMINS_PER_POKEMON
+                        ? 'border-amber-500/40 bg-amber-500/15 text-amber-200'
+                        : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-200'
+                    }`}
+                  >
+                    💊 Vitamine: {selectedVitaminsUsed}/{MAX_TOTAL_VITAMINS_PER_POKEMON}
+                  </span>
+                )}
+                {uiRole === 'master' && (
+                  <label className="ml-auto flex cursor-pointer items-center gap-1.5 text-[11px] text-amber-200">
+                    <input
+                      type="checkbox"
+                      checked={masterVitaminOverride}
+                      onChange={(e) => setMasterVitaminOverride(e.target.checked)}
+                      className="h-3.5 w-3.5 rounded accent-amber-400"
+                    />
+                    <span>Override Master (ignora limite Vitamine)</span>
+                  </label>
+                )}
               </div>
             )}
 
@@ -588,6 +678,39 @@ export function ShopBagDialog({ open, onClose, data }: ShopBagDialogProps) {
                 {bagItems.map((item) => {
                   const qty = getInventoryCount(trainer, item.id);
                   const sellPrice = getSellPrice(item);
+                  const vitTarget = getVitaminTarget(item);
+                  const isVit = isVitaminItem(item);
+                  const isEquip =
+                    isEquippableHeldItem(item) &&
+                    !item.healHp &&
+                    !item.curesStatuses;
+                  let vitaminHint: string | null = null;
+                  let vitaminBlocked = false;
+                  if (isVit && selectedPokemon && vitTarget) {
+                    const label = VITAMIN_TARGET_LABELS_IT[vitTarget];
+                    if (vitTarget === 'hp') {
+                      const curBonus = selectedPokemon.vitaminHpBonus ?? 0;
+                      vitaminHint = `Anteprima: +1 ${label} (${curBonus}/${MAX_VITAMIN_HP_BONUS} usati)`;
+                      vitaminBlocked =
+                        selectedVitaminsUsed >= MAX_TOTAL_VITAMINS_PER_POKEMON ||
+                        curBonus >= MAX_VITAMIN_HP_BONUS;
+                    } else {
+                      const curBoost = selectedPokemon.vitaminBoosts?.[vitTarget] ?? 0;
+                      const curVal = selectedPokemon.attributes[vitTarget];
+                      const maxVal = selectedSpecies
+                        ? getEffectiveAttributeMax(
+                            selectedSpecies,
+                            selectedPokemon.rank,
+                            vitTarget,
+                          )
+                        : curVal + 1;
+                      vitaminHint = `Anteprima: +1 ${label} (${curVal}→${curVal + 1}/${maxVal} • ${curBoost}/${MAX_VITAMIN_BOOST_PER_ATTRIBUTE})`;
+                      vitaminBlocked =
+                        selectedVitaminsUsed >= MAX_TOTAL_VITAMINS_PER_POKEMON ||
+                        curBoost >= MAX_VITAMIN_BOOST_PER_ATTRIBUTE ||
+                        curVal >= maxVal;
+                    }
+                  }
                   return (
                     <div
                       key={item.id}
@@ -606,16 +729,35 @@ export function ShopBagDialog({ open, onClose, data }: ShopBagDialogProps) {
                           {ITEM_CATEGORY_LABELS_IT[item.category]} •{' '}
                           {item.effectIt}
                         </p>
+                        {vitaminHint && (
+                          <p
+                            className={`mt-1 text-[11px] font-medium ${
+                              vitaminBlocked && !(uiRole === 'master' && masterVitaminOverride)
+                                ? 'text-amber-300'
+                                : 'text-emerald-300'
+                            }`}
+                          >
+                            💊 {vitaminHint}
+                            {vitaminBlocked && !(uiRole === 'master' && masterVitaminOverride)
+                              ? ' • Limite raggiunto'
+                              : ''}
+                          </p>
+                        )}
                       </div>
 
                       <div className="flex flex-wrap items-center gap-1.5">
                         {selectedPokemon && isUsableItem(item) && (
                           <button
                             type="button"
-                            onClick={() => handleUseOnPokemon(item)}
-                            className="rounded-lg bg-emerald-500/20 px-2.5 py-1 text-xs font-semibold text-emerald-200 hover:bg-emerald-500/30"
+                            disabled={isVit && vitaminBusy}
+                            onClick={() => void handleUseOnPokemon(item)}
+                            className="rounded-lg bg-emerald-500/20 px-2.5 py-1 text-xs font-semibold text-emerald-200 hover:bg-emerald-500/30 disabled:opacity-40"
                           >
-                            {item.category === 'held' ? 'Equipaggia' : 'Usa'}
+                            {isVit
+                              ? 'Somministra'
+                              : isEquip
+                                ? 'Equipaggia'
+                                : 'Usa'}
                           </button>
                         )}
                         {sellPrice > 0 && (
