@@ -504,7 +504,10 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
     attackerTransform?.kind === 'gigamax';
   const isAttackerGigamax = attackerTransform?.kind === 'gigamax';
 
-  const moves = p.attacker?.knownMoveIds ?? [];
+  const moves = useMemo(
+    () => p.attacker?.knownMoveIds ?? [],
+    [p.attacker?.knownMoveIds],
+  );
   const knownMovesData = useMemo(
     () =>
       moves

@@ -91,6 +91,7 @@ function MasterItemRestDialog({
     isLive && roomDoc ? roomDoc.defenseMode : defenseMode;
   const trainer = useMemo(() => normalizeTrainer(rawTrainer), [rawTrainer]);
 
+  const requestItemId = request?.itemId;
   const usableItems = useMemo(() => {
     if (!data) return [];
     const list = data.items.filter(
@@ -98,18 +99,18 @@ function MasterItemRestDialog({
         it.category === 'healing' ||
         it.category === 'status' ||
         it.category === 'berry' ||
-        (request?.itemId && it.id === request.itemId),
+        (requestItemId && it.id === requestItemId),
     );
     return list.sort((a, b) => {
-      if (request?.itemId && a.id === request.itemId) return -1;
-      if (request?.itemId && b.id === request.itemId) return 1;
+      if (requestItemId && a.id === requestItemId) return -1;
+      if (requestItemId && b.id === requestItemId) return 1;
       const qtyA = getInventoryCount(trainer, a.id);
       const qtyB = getInventoryCount(trainer, b.id);
       if (qtyA > 0 && qtyB === 0) return -1;
       if (qtyB > 0 && qtyA === 0) return 1;
       return a.nameIt.localeCompare(b.nameIt, 'it');
     });
-  }, [data, trainer, request?.itemId]);
+  }, [data, trainer, requestItemId]);
 
   const [targetPokemonId, setTargetPokemonId] = useState<string>('');
   const [selectedItemId, setSelectedItemId] = useState<string>('');
@@ -686,7 +687,7 @@ export function App() {
       />
 
       <footer className="border-t border-[#283142] bg-[#151922] px-4 py-3 text-center text-xs text-slate-400">
-        Pokérole 3.0 Companion GdR (alpha-1.2.S) • Salvataggio automatico su localStorage •{' '}
+        Pokérole 3.0 Companion GdR (alpha-2.0.S) • Salvataggio automatico su localStorage •{' '}
         {roomCode && (roomStatus === 'connected' || roomStatus === 'reconnecting')
           ? `Stanza Live ${roomCode} (${roomStatus === 'connected' ? 'Connesso' : 'Riconnessione...'})`
           : 'Formule conformi al Corebook v3'}

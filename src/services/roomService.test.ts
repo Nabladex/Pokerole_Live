@@ -975,10 +975,10 @@ describe('PC Box & MasterBattleOptions (Blocco 2.0-C)', () => {
     const dep = applyDepositPokemonInRoomDoc(doc, 'plr_alice', 'extra-1');
     const sanitized = stripUndefined(dep.firestoreFields);
     expect(sanitized).toBeDefined();
-    expect(
-      (sanitized?.['players.plr_alice.pcBox'] as PokemonInstance[])[0]
-        .instanceId,
-    ).toBe('extra-1');
+    const pcBox = sanitized?.['players.plr_alice.pcBox'] as
+      | PokemonInstance[]
+      | undefined;
+    expect(pcBox?.[0]?.instanceId).toBe('extra-1');
 
     useGameStore.getState().resetToDefaults();
   });
