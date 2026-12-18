@@ -2665,23 +2665,123 @@ export function ArenaTab({
     }
   };
 
-  const handleDeployAllMultiKoReplacements = async () => {
-    const confirmed: Array<{
+  const handlePlayerResolvePendingReactionById = (
+    prompt: PendingReactionPrompt,
+    choice: 'dodge' | 'clash' | 'reaction_move' | 'take_hit',
+    reactionMove?: MoveData,
+  ) => {
+    const targetMon = resolveCombatantByRef(prompt.defenderRefId);
+    const targetSp = targetMon ? data.speciesMap[targetMon.speciesId] : undefined;
+    const atkMon = resolveCombatantByRef(prompt.attackerRefId) ?? attacker;
+    const atkSp = atkMon ? data.speciesMap[atkMon.speciesId] : attackerSpecies;
+    const moveObj = data.movesMap[prompt.moveId] ?? selectedMove;
+
+    let payload: ResolvePendingReactionByIdInput;
+    if (
+      (choice === 'dodge' || choice === 'clash') &&
+      targetMon &&
+      targetSp &&
+      atkSp &&
+      moveObj
+    ) {
+      const targetMods =
+        prompt.defenderRefId === defenderRefId
+          ? activeArena.defenderModifiers
+          : undefined;
+      const reactKind = choice === 'dodge' ? 'evasion' : 'clash';
+      const res = resolveReaction(
+        reactKind,
+        targetMon,
+        targetSp,
+        atkSp,
+        prompt.accuracySuccesses,
+        moveObj,
+        activeDefenseMode,
+        data.typeChart,
+        { defenderModifiers: targetMods },
+      );
+      payload = {
+        promptId: prompt.id,
+        batchId: prompt.batchId,
+        defenderRefId: prompt.defenderRefId,
+        status: 'resolved',
+        choice,
+        reactionSuccesses: res.netSuccesses,
+        reactionNegatedHit: res.succeeded,
+        reactionDamageReduction: 0,
+        summary: res.succeeded
+          ? choice === 'dodge'
+            ? `Schivato (${res.netSuccesses} succ., 0 danni)`
+            : `Contrastato (${res.netSuccesses} succ., 0 danni)`
+          : `${choice === 'dodge' ? 'Schivata' : 'Contrasto'} fallito (${res.netSuccesses} succ.)`,
+        incrementActionOnReaction: true,
+        logEntry: {
+          kind: 'reaction',
+          text: `${targetMon.nickname} tenta ${choice === 'dodge' ? 'Schivata' : 'Contrasto'}: ${res.summaryText}`,
+        },
+      };
+    } else if (choice === 'reaction_move' && reactionMove) {
+      const reduction = reactionMove.isShield
+        ? (reactionMove.shieldReduction ?? 3)
+        : 0;
+      const isProtect =
+        reactionMove.id === 'protect' ||
+        reactionMove.id === 'detect' ||
+        reactionMove.id === 'spiky-shield' ||
+        reactionMove.id === 'kings-shield';
+      payload = {
+        promptId: prompt.id,
+        batchId: prompt.batchId,
+        defenderRefId: prompt.defenderRefId,
+        status: 'resolved',
+        choice: reactionMove.isShield ? 'shield' : 'reaction_move',
+        reactionNegatedHit: isProtect,
+        reactionDamageReduction: reduction,
+        summary: isProtect
+          ? `${reactionMove.nameIt} (attacco bloccato!)`
+          : reduction > 0
+            ? `${reactionMove.nameIt} (−${reduction} danni)`
+            : `Reazione: ${reactionMove.nameIt}`,
+        incrementActionOnReaction: true,
+        logEntry: {
+          kind: 'reaction',
+          text: `${prompt.defenderName} usa mossa di reazione ${reactionMove.nameIt}${
+            reduction > 0 ? ` (−${reduction} danni)` : ''
+          }.`,
+        },
+      };
+    } else {
+      payload = {
+        promptId: prompt.id,
+        batchId: prompt.batchId,
+        defenderRefId: prompt.defenderRefId,
+        status: 'resolved',
+        choice: 'take_hit',
+        reactionNegatedHit: false,
+        reactionDamageReduction: 0,
+        summary: 'Incassa il colpo',
+        logEntry: {
+          kind: 'reaction',
+          text: `${prompt.defenderName} incassa il colpo.`,
+        },
+      };
+    }
+
+    if (isLive) {
+      void resolveRoomPendingReactionById(payload);
+    } else {
+      resolveArenaPendingReactionById(payload);
+    }
+  };
+
+  const handleDeployConfirmedMultiKoReplacements = async (
+    confirmed: Array<{
       side: BattleSide;
       koRefId: string;
       koName: string;
       replacementRefId: string;
-    }> = [];
-    for (const slot of multiKoQueue) {
-      const chosen = effectiveMultiKoSelections[slot.koRefId];
-      if (!chosen || chosen === '__none__') continue;
-      confirmed.push({
-        side: slot.side,
-        koRefId: slot.koRefId,
-        koName: slot.koName,
-        replacementRefId: chosen,
-      });
-    }
+    }>,
+  ) => {
     if (confirmed.length === 0) return;
 
     const replacements: MultiKoReplacementEntry[] = [];
@@ -2815,6 +2915,27 @@ export function ArenaTab({
     } else {
       deployMultiKoReplacements(payload);
     }
+  };
+
+  const handleDeployAllMultiKoReplacements = async () => {
+    const confirmed: Array<{
+      side: BattleSide;
+      koRefId: string;
+      koName: string;
+      replacementRefId: string;
+    }> = [];
+    for (const slot of multiKoQueue) {
+      const chosen = effectiveMultiKoSelections[slot.koRefId];
+      if (!chosen || chosen === '__none__') continue;
+      confirmed.push({
+        side: slot.side,
+        koRefId: slot.koRefId,
+        koName: slot.koName,
+        replacementRefId: chosen,
+      });
+    }
+    if (confirmed.length === 0) return;
+    await handleDeployConfirmedMultiKoReplacements(confirmed);
   };
 
   const handleStartBattleRollInitiatives = () => {
@@ -8110,6 +8231,68 @@ export function ArenaTab({
           if (victoryCandidate) {
             setDismissedVictoryKey(victoryCandidate.key);
           }
+        }}
+        battleSides={battleSides}
+        combatantSlots={[
+          ...battleSides.allySideIds.map((refId) => {
+            const pokemon = combatantsById[refId];
+            if (!pokemon) return null;
+            const species = data.speciesMap[pokemon.speciesId];
+            const maxHp = species
+              ? calculateDerivedStats(
+                  pokemon,
+                  species,
+                  activeDefenseMode,
+                ).maxHp
+              : Math.max(1, pokemon.currentHp);
+            return {
+              refId,
+              pokemon,
+              species,
+              ownerId: combatantOwnerById[refId],
+              displayName: pokemon.nickname,
+              side: 'ally' as const,
+              maxHp,
+            };
+          }),
+          ...battleSides.foeSideIds.map((refId) => {
+            const pokemon = combatantsById[refId];
+            if (!pokemon) return null;
+            const species = data.speciesMap[pokemon.speciesId];
+            const maxHp = species
+              ? calculateDerivedStats(
+                  pokemon,
+                  species,
+                  activeDefenseMode,
+                ).maxHp
+              : Math.max(1, pokemon.currentHp);
+            return {
+              refId,
+              pokemon,
+              species,
+              ownerId: combatantOwnerById[refId],
+              displayName: pokemon.nickname,
+              side: 'foe' as const,
+              maxHp,
+            };
+          }),
+        ].filter((s): s is NonNullable<typeof s> => s !== null)}
+        activeRedirections={activeRedirections}
+        moveTargetResolution={resolvedMoveTargets}
+        manualTargetIds={manualTargetIds}
+        selectedTargetIds={
+          manualTargetIds ??
+          resolvedMoveTargets?.targetRefIds ??
+          (defenderRefId ? [defenderRefId] : [])
+        }
+        pendingReactions={activePendingReactions}
+        lastMultiTargetSummary={lastMultiHitSummary}
+        multiKoQueue={multiKoQueue}
+        onToggleTargetRef={handleToggleManualTarget}
+        onSelectAttackerRef={(refId) => handleSwitchCombatant('attacker', refId)}
+        onResolvePendingReactionById={handlePlayerResolvePendingReactionById}
+        onDeployMultiKoReplacements={(confirmed) => {
+          void handleDeployConfirmedMultiKoReplacements(confirmed);
         }}
       />
     );
