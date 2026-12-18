@@ -92,6 +92,14 @@ const POKEMON_SKILLS: readonly PokemonSkillKey[] = [
   'perform',
 ];
 
+export function getEffectiveAttributeMin(
+  pokemon: PokemonInstance,
+  species: PokemonSpecies,
+  attr: PhysicalAttributeKey,
+): number {
+  return species.attributes[attr].min + (pokemon.vitaminBoosts?.[attr] ?? 0);
+}
+
 export function getSpentPoints(
   pokemon: PokemonInstance,
   species: PokemonSpecies,
@@ -99,7 +107,14 @@ export function getSpentPoints(
   const budget = getRankBudget(pokemon.rank);
 
   const attributePointsSpent = PHYSICAL_KEYS.reduce(
-    (sum, key) => sum + (pokemon.attributes[key] - species.attributes[key].min),
+    (sum, key) =>
+      sum +
+      Math.max(
+        0,
+        pokemon.attributes[key] -
+          species.attributes[key].min -
+          (pokemon.vitaminBoosts?.[key] ?? 0),
+      ),
     0,
   );
   const socialPointsSpent = SOCIAL_KEYS.reduce(
@@ -1386,3 +1401,190 @@ export function getEvolutionReadiness(
       : `${pokemon.nickname}: ${reasonIt}`,
   };
 }
+
+// ---------------------------------------------------------------------------
+// Blocco 2.3-C: Evoluzioni da Scambio & Consumo Strumento Evolutivo
+// ---------------------------------------------------------------------------
+
+interface TradeEvolutionSpec {
+  isTradeEvolution: boolean;
+  itemIds: string[];
+}
+
+const TRADE_EVOLUTION_ITEM_LABELS_IT: Record<string, string> = {
+  metalcoperta: 'Metalcoperta',
+  'roccia-di-re': 'Roccia di Re',
+  elettrorizzatore: 'Elettrorizzatore',
+  magmatore: 'Magmatore',
+  copertura: 'Copertura',
+  dubbiodisco: 'Dubbiodisco',
+  'squama-drago': 'Squama Drago',
+  upgrade: 'Upgrade',
+  'dente-abissi': 'Dente Abissi',
+  'squama-abissi': 'Squama Abissi',
+  'squama-bella': 'Squama Bella',
+  'bustina-aromi': 'Bustina Aromi',
+  dolcespuma: 'Dolcespuma',
+  terrorpanno: 'Terrorpanno',
+};
+
+/**
+ * Canonical fallback table because several PDF-parsed `evolutionInfoIt` entries
+ * in pokedex.json truncate the held item name after "Scambio tenendo...".
+ */
+const TRADE_EVOLUTION_SPECS: Record<string, TradeEvolutionSpec> = {
+  onix: { isTradeEvolution: true, itemIds: ['metalcoperta'] },
+  scyther: { isTradeEvolution: true, itemIds: ['metalcoperta'] },
+  poliwhirl: { isTradeEvolution: true, itemIds: ['roccia-di-re', 'pietraidrica'] },
+  slowpoke: { isTradeEvolution: true, itemIds: ['roccia-di-re'] },
+  seadra: { isTradeEvolution: true, itemIds: ['squama-drago'] },
+  porygon: { isTradeEvolution: true, itemIds: ['upgrade'] },
+  'porygon-2': { isTradeEvolution: true, itemIds: ['dubbiodisco'] },
+  porygon2: { isTradeEvolution: true, itemIds: ['dubbiodisco'] },
+  rhydon: { isTradeEvolution: true, itemIds: ['copertura'] },
+  electabuzz: { isTradeEvolution: true, itemIds: ['elettrorizzatore'] },
+  magmar: { isTradeEvolution: true, itemIds: ['magmatore'] },
+  dusclops: { isTradeEvolution: true, itemIds: ['terrorpanno'] },
+  clamperl: { isTradeEvolution: true, itemIds: ['dente-abissi', 'squama-abissi'] },
+  feebas: { isTradeEvolution: true, itemIds: ['squama-bella'] },
+  spritzee: { isTradeEvolution: true, itemIds: ['bustina-aromi'] },
+  swirlix: { isTradeEvolution: true, itemIds: ['dolcespuma'] },
+  boldore: { isTradeEvolution: true, itemIds: [] },
+  gurdurr: { isTradeEvolution: true, itemIds: [] },
+  phantump: { isTradeEvolution: true, itemIds: [] },
+  pumpkaboo: { isTradeEvolution: true, itemIds: [] },
+  kadabra: { isTradeEvolution: true, itemIds: [] },
+  machoke: { isTradeEvolution: true, itemIds: [] },
+  graveler: { isTradeEvolution: true, itemIds: [] },
+  haunter: { isTradeEvolution: true, itemIds: [] },
+};
+
+export interface EvolutionRequirement {
+  isTradeEvolution: boolean;
+  requiredItemId?: string;
+  requiredItemNameIt?: string;
+  acceptedItemIds: string[];
+}
+
+export function parseEvolutionRequirement(
+  species: PokemonSpecies,
+  itemsMap?: Record<string, ItemData>,
+): EvolutionRequirement {
+  const txt = (species.evolutionInfoIt ?? '').toLowerCase();
+  const canonical = TRADE_EVOLUTION_SPECS[species.id.toLowerCase()];
+  const isTradeEvolution = Boolean(canonical?.isTradeEvolution || txt.includes('scambio'));
+
+  const acceptedSet = new Set<string>();
+  if (canonical) {
+    for (const id of canonical.itemIds) {
+      acceptedSet.add(id);
+    }
+  }
+  for (const [itemId, labelIt] of Object.entries(TRADE_EVOLUTION_ITEM_LABELS_IT)) {
+    if (txt.includes(labelIt.toLowerCase()) || txt.includes(itemId)) {
+      acceptedSet.add(itemId);
+    }
+  }
+  for (const stoneId of detectAcceptedStones(species)) {
+    acceptedSet.add(stoneId);
+  }
+
+  const acceptedItemIds = [...acceptedSet];
+  const requiredItemId = acceptedItemIds[0];
+  const requiredItemNameIt = requiredItemId
+    ? (itemsMap?.[requiredItemId]?.nameIt ??
+      TRADE_EVOLUTION_ITEM_LABELS_IT[requiredItemId] ??
+      STONE_LABEL_BY_ID[requiredItemId] ??
+      requiredItemId)
+    : undefined;
+
+  return {
+    isTradeEvolution,
+    ...(requiredItemId ? { requiredItemId } : {}),
+    ...(requiredItemNameIt ? { requiredItemNameIt } : {}),
+    acceptedItemIds,
+  };
+}
+
+export interface EvolutionItemConsumptionResult {
+  canProceed: boolean;
+  requirement: EvolutionRequirement;
+  consumeHeldItem: boolean;
+  consumeInventoryItemId: string | null;
+  matchedItemId: string | null;
+  matchedItemNameIt: string | null;
+  warning: string | null;
+}
+
+/**
+ * Checks whether the Pokémon holds the required evolution item (`consumeHeldItem`)
+ * or the Trainer has it in their inventory (`consumeInventoryItemId`).
+ * If missing in both, returns a soft non-blocking `warning` so narrative/Master
+ * evolutions remain possible.
+ */
+export function resolveEvolutionItemConsumption(
+  pokemon: PokemonInstance,
+  species: PokemonSpecies,
+  inventory: Record<string, number> | undefined,
+  itemsMap?: Record<string, ItemData>,
+): EvolutionItemConsumptionResult {
+  const requirement = parseEvolutionRequirement(species, itemsMap);
+  if (requirement.acceptedItemIds.length === 0) {
+    return {
+      canProceed: true,
+      requirement,
+      consumeHeldItem: false,
+      consumeInventoryItemId: null,
+      matchedItemId: null,
+      matchedItemNameIt: null,
+      warning: null,
+    };
+  }
+
+  const getLabel = (itemId: string): string =>
+    itemsMap?.[itemId]?.nameIt ??
+    TRADE_EVOLUTION_ITEM_LABELS_IT[itemId] ??
+    STONE_LABEL_BY_ID[itemId] ??
+    itemId;
+
+  // 1. Prefer held item on the Pokémon
+  if (pokemon.heldItem && requirement.acceptedItemIds.includes(pokemon.heldItem)) {
+    return {
+      canProceed: true,
+      requirement,
+      consumeHeldItem: true,
+      consumeInventoryItemId: null,
+      matchedItemId: pokemon.heldItem,
+      matchedItemNameIt: getLabel(pokemon.heldItem),
+      warning: null,
+    };
+  }
+
+  // 2. Fallback to Trainer's inventory bag
+  for (const itemId of requirement.acceptedItemIds) {
+    if ((inventory?.[itemId] ?? 0) > 0) {
+      return {
+        canProceed: true,
+        requirement,
+        consumeHeldItem: false,
+        consumeInventoryItemId: itemId,
+        matchedItemId: itemId,
+        matchedItemNameIt: getLabel(itemId),
+        warning: null,
+      };
+    }
+  }
+
+  // 3. Soft non-blocking warning (Master / narrative override)
+  const expectedNames = requirement.acceptedItemIds.map(getLabel).join(' / ');
+  return {
+    canProceed: true,
+    requirement,
+    consumeHeldItem: false,
+    consumeInventoryItemId: null,
+    matchedItemId: null,
+    matchedItemNameIt: null,
+    warning: `${expectedNames} non trovato su ${pokemon.nickname} né nello Zaino: evoluzione comunque consentita come scelta narrativa / del Master.`,
+  };
+}
+

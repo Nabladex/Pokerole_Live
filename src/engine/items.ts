@@ -1,9 +1,10 @@
 import { STATUS_LABELS_IT } from './combat';
-import { calculateDerivedStats } from './ranks';
+import { RANK_CONFIGS, calculateDerivedStats } from './ranks';
 import type {
   DefenseRuleMode,
   ItemCategory,
   ItemData,
+  PhysicalAttributeKey,
   PokemonInstance,
   PokemonSpecies,
   Trainer,
@@ -149,13 +150,155 @@ export interface UseItemResult {
   messageIt: string;
 }
 
+export const MAX_VITAMIN_BOOST_PER_ATTRIBUTE = 1;
+export const MAX_VITAMIN_HP_BONUS = 1;
+export const MAX_TOTAL_VITAMINS_PER_POKEMON = 5;
+
+const PHYSICAL_ATTR_LABELS_IT: Record<PhysicalAttributeKey, string> = {
+  strength: 'Forza',
+  dexterity: 'Destrezza',
+  vitality: 'Vitalità',
+  special: 'Speciale',
+  insight: 'Percezione',
+};
+
+export function getTotalVitaminsUsed(pokemon: PokemonInstance): number {
+  const boosts = pokemon.vitaminBoosts ?? {};
+  const attrSum =
+    (boosts.strength ?? 0) +
+    (boosts.dexterity ?? 0) +
+    (boosts.vitality ?? 0) +
+    (boosts.special ?? 0) +
+    (boosts.insight ?? 0);
+  return attrSum + (pokemon.vitaminHpBonus ?? 0);
+}
+
+/**
+ * Applies a Vitamin (PS-Su, Proteina, Ferro, Calcio, Zinco, Carburante) to a Pokémon
+ * outside of combat. Vitamin boosts are tracked separately in `vitaminBoosts` /
+ * `vitaminHpBonus` so they do NOT consume Rank attribute points.
+ */
+export function applyVitaminToPokemon(
+  trainer: Trainer,
+  pokemon: PokemonInstance,
+  species: PokemonSpecies,
+  item: ItemData,
+  defenseMode: DefenseRuleMode,
+  options: { consumeFromBag?: boolean; allowMasterOverride?: boolean } = {},
+): UseItemResult {
+  const consume = options.consumeFromBag ?? true;
+  const allowOverride = Boolean(options.allowMasterOverride);
+  const target = item.vitaminAttribute ?? item.heldEffect?.vitaminAttribute;
+
+  if (!target) {
+    return {
+      ok: false,
+      updatedTrainer: trainer,
+      updatedPokemon: pokemon,
+      messageIt: `${item.nameIt} non è una Vitamina valida.`,
+    };
+  }
+  if (consume && getInventoryCount(trainer, item.id) <= 0) {
+    return {
+      ok: false,
+      updatedTrainer: trainer,
+      updatedPokemon: pokemon,
+      messageIt: `Nessun ${item.nameIt} disponibile nello Zaino.`,
+    };
+  }
+
+  const totalUsed = getTotalVitaminsUsed(pokemon);
+  if (!allowOverride && totalUsed >= MAX_TOTAL_VITAMINS_PER_POKEMON) {
+    return {
+      ok: false,
+      updatedTrainer: trainer,
+      updatedPokemon: pokemon,
+      messageIt: `${pokemon.nickname} ha già raggiunto il limite massimo di Vitamine (${totalUsed}/${MAX_TOTAL_VITAMINS_PER_POKEMON}). Il Master può forzare un’eccezione.`,
+    };
+  }
+
+  if (target === 'hp') {
+    const currentBonus = pokemon.vitaminHpBonus ?? 0;
+    if (!allowOverride && currentBonus >= MAX_VITAMIN_HP_BONUS) {
+      return {
+        ok: false,
+        updatedTrainer: trainer,
+        updatedPokemon: pokemon,
+        messageIt: `${pokemon.nickname} ha già assunto il limite di PS-Su (${currentBonus}/${MAX_VITAMIN_HP_BONUS}).`,
+      };
+    }
+    const nextBonus = currentBonus + 1;
+    const prevDerived = calculateDerivedStats(pokemon, species, defenseMode);
+    const updatedPokemon: PokemonInstance = {
+      ...pokemon,
+      vitaminHpBonus: nextBonus,
+      currentHp: Math.min(prevDerived.maxHp + 1, pokemon.currentHp + 1),
+    };
+    const nextDerived = calculateDerivedStats(updatedPokemon, species, defenseMode);
+    const updatedTrainer = consume ? adjustInventory(trainer, item.id, -1) : trainer;
+    return {
+      ok: true,
+      updatedTrainer,
+      updatedPokemon,
+      messageIt: `Usato ${item.nameIt} su ${pokemon.nickname}: PS Max +1 (${nextDerived.maxHp}).`,
+    };
+  }
+
+  const currentBoost = pokemon.vitaminBoosts?.[target] ?? 0;
+  if (!allowOverride && currentBoost >= MAX_VITAMIN_BOOST_PER_ATTRIBUTE) {
+    return {
+      ok: false,
+      updatedTrainer: trainer,
+      updatedPokemon: pokemon,
+      messageIt: `${pokemon.nickname} ha già assunto ${item.nameIt} (${currentBoost}/${MAX_VITAMIN_BOOST_PER_ATTRIBUTE} per ${PHYSICAL_ATTR_LABELS_IT[target]}).`,
+    };
+  }
+
+  const effectiveMax =
+    species.attributes[target].max + RANK_CONFIGS[pokemon.rank].attributeLimitBonus;
+  const currentValue = pokemon.attributes[target];
+  if (!allowOverride && currentValue >= effectiveMax) {
+    return {
+      ok: false,
+      updatedTrainer: trainer,
+      updatedPokemon: pokemon,
+      messageIt: `${PHYSICAL_ATTR_LABELS_IT[target]} di ${pokemon.nickname} è già al limite massimo effettivo (${currentValue}/${effectiveMax}).`,
+    };
+  }
+
+  const nextValue = currentValue + 1;
+  const nextBoosts = {
+    ...(pokemon.vitaminBoosts ?? {}),
+    [target]: currentBoost + 1,
+  };
+  const updatedPokemon: PokemonInstance = {
+    ...pokemon,
+    attributes: {
+      ...pokemon.attributes,
+      [target]: nextValue,
+    },
+    vitaminBoosts: nextBoosts,
+  };
+  const updatedTrainer = consume ? adjustInventory(trainer, item.id, -1) : trainer;
+  return {
+    ok: true,
+    updatedTrainer,
+    updatedPokemon,
+    messageIt: `Usato ${item.nameIt} su ${pokemon.nickname}: ${PHYSICAL_ATTR_LABELS_IT[target]} ${currentValue} → ${nextValue} (bonus Vitamina isolato dal Rango).`,
+  };
+}
+
 export function applyItemToPokemon(
   trainer: Trainer,
   pokemon: PokemonInstance,
   species: PokemonSpecies,
   item: ItemData,
   defenseMode: DefenseRuleMode,
-  options: { inBattle?: boolean; consumeFromBag?: boolean } = {},
+  options: {
+    inBattle?: boolean;
+    consumeFromBag?: boolean;
+    allowMasterOverride?: boolean;
+  } = {},
 ): UseItemResult {
   const consume = options.consumeFromBag ?? true;
   if (consume && getInventoryCount(trainer, item.id) <= 0) {
@@ -173,6 +316,12 @@ export function applyItemToPokemon(
       updatedPokemon: pokemon,
       messageIt: `${item.nameIt} non ha effetto immediato durante la lotta.`,
     };
+  }
+  if (item.category === 'vitamin' || item.vitaminAttribute) {
+    return applyVitaminToPokemon(trainer, pokemon, species, item, defenseMode, {
+      consumeFromBag: consume,
+      allowMasterOverride: options.allowMasterOverride,
+    });
   }
 
   const derived = calculateDerivedStats(pokemon, species, defenseMode);
@@ -404,8 +553,14 @@ export {
   getHeldItemEffect,
   getHeldItemWarnings,
   getWeatherRockBonusRounds,
+  isAirBalloonActive,
+  isEquippableHeldItem,
   tryTriggerHeldBerry,
+  tryTriggerMentalHerb,
+  tryTriggerWhiteHerb,
   type HeldBerryTriggerResult,
   type HeldItemBattleMetadata,
+  type MentalHerbTriggerResult,
+  type WhiteHerbTriggerResult,
 } from './heldItems';
 

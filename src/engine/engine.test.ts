@@ -161,11 +161,21 @@ import {
   canUserAdvanceTurn,
 } from './index';
 import {
+  applyVitaminToPokemon,
   getHeldItemBattleMetadata,
   getHeldItemWarnings,
   getWeatherRockBonusRounds,
+  isAirBalloonActive,
+  isEquippableHeldItem,
   tryTriggerHeldBerry,
-} from './heldItems';
+  tryTriggerMentalHerb,
+  tryTriggerWhiteHerb,
+} from './items';
+import {
+  getEffectiveAttributeMin,
+  parseEvolutionRequirement,
+  resolveEvolutionItemConsumption,
+} from './leveling';
 import type {
   AbilityData,
   ItemData,
@@ -5105,6 +5115,428 @@ describe('alpha-2.3.S Blocco B - Abilità Meccaniche Complete', () => {
     expect(checkEmergencyExitTrigger({ ...wimpod, emergencyExitTriggered: true }, 8, 4, 10).triggerDefenderPivot).toBe(false);
   });
 });
+
+describe('alpha-2.3.S Blocco C - Strumenti Reattivi, Vitamine & Evoluzioni Scambio', () => {
+  const allItems = itemsData as ItemData[];
+  const itemsById = Object.fromEntries(allItems.map((i) => [i.id, i])) as Record<string, ItemData>;
+
+  const mkSp = (types: [PokemonType] | [PokemonType, PokemonType], baseHp = 6): PokemonSpecies => ({
+    id: 'test-sp',
+    dexNumber: 999,
+    name: 'TestMon',
+    types,
+    baseHp,
+    suggestedRank: 'standard',
+    evolutiveStage: 'First',
+    evolutionInfoIt: '',
+    heightM: 1,
+    weightKg: 10,
+    attributes: {
+      strength: { min: 1, max: 4 },
+      dexterity: { min: 1, max: 4 },
+      vitality: { min: 1, max: 4 },
+      special: { min: 1, max: 4 },
+      insight: { min: 1, max: 4 },
+    },
+    abilities: ['overgrow'],
+    descriptionIt: '',
+    learnset: [],
+  });
+
+  const mkMon = (overrides: Partial<PokemonInstance> = {}): PokemonInstance => ({
+    instanceId: 'c-mon',
+    speciesId: 'test-sp',
+    nickname: 'TestMon',
+    rank: 'standard',
+    abilityId: 'overgrow',
+    nature: 'Audace',
+    isAlpha: false,
+    isWild: false,
+    attributes: { strength: 2, dexterity: 2, vitality: 2, special: 2, insight: 2 },
+    socialAttributes: { tough: 1, cool: 1, beauty: 1, cute: 1, clever: 1 },
+    skills: { brawl: 1, clash: 1, evasion: 1, channel: 1 },
+    currentHp: 10,
+    currentWill: 4,
+    trainingPoints: 0,
+    happiness: 2,
+    loyalty: 2,
+    knownMoveIds: [],
+    statuses: [],
+    ...overrides,
+  });
+
+  const mkMove = (overrides: Partial<MoveData> = {}): MoveData => ({
+    id: 'test-move',
+    name: 'Test Move',
+    nameIt: 'Mossa Test',
+    type: 'Normal',
+    category: 'Physical',
+    power: 3,
+    accuracyAttributes: ['strength'],
+    accuracySkills: ['brawl'],
+    effectIt: '',
+    target: 'single',
+    ...overrides,
+  });
+
+  const mkTrainer = (inventory: Record<string, number> = {}) =>
+    normalizeTrainer({
+      name: 'Ash',
+      money: 10000,
+      inventory,
+    });
+
+  it('include nel catalogo items.json tutti i nuovi strumenti tenuti, 6 vitamine e strumenti evolutivi da scambio senza duplicati', () => {
+    const ids = allItems.map((i) => i.id);
+    expect(new Set(ids).size).toBe(ids.length);
+
+    const expectedHeld = [
+      'erbachiara',
+      'mentalerba',
+      'palloncino',
+      'vulneropolizza',
+      'creta-luce',
+      'fangopece',
+      'bandana',
+      'grandilente',
+    ];
+    for (const id of expectedHeld) {
+      expect(itemsById[id], `missing held item ${id}`).toBeDefined();
+      expect(itemsById[id].category).toBe('held');
+      expect(isEquippableHeldItem(itemsById[id])).toBe(true);
+    }
+
+    const expectedVitamins = ['ps-su', 'proteina', 'ferro', 'calcio', 'zinco', 'carburante'];
+    for (const id of expectedVitamins) {
+      expect(itemsById[id], `missing vitamin ${id}`).toBeDefined();
+      expect(itemsById[id].category).toBe('vitamin');
+      expect(itemsById[id].inBattleUsable).toBe(false);
+    }
+
+    const expectedTradeEvo = [
+      'metalcoperta',
+      'roccia-di-re',
+      'elettrorizzatore',
+      'magmatore',
+      'copertura',
+      'dubbiodisco',
+      'squama-drago',
+      'upgrade',
+      'dente-abissi',
+      'squama-abissi',
+      'squama-bella',
+      'bustina-aromi',
+      'dolcespuma',
+      'terrorpanno',
+    ];
+    for (const id of expectedTradeEvo) {
+      expect(itemsById[id], `missing trade evo item ${id}`).toBeDefined();
+      expect(itemsById[id].tradeEvolutionItem).toBe(true);
+      expect(isEquippableHeldItem(itemsById[id])).toBe(true);
+    }
+  });
+
+  it('attiva Erbachiara (anche su debuff auto-inflitti come Gettaguscio) e Mentalerba impostando itemConsumedInBattle', () => {
+    const mon = mkMon({ heldItem: 'erbachiara', abilityId: 'disinvoltura' });
+    const wh = tryTriggerWhiteHerb(
+      mon,
+      { strength: 2, special: 2, dexterity: 2, defense: -1, spDefense: -1 },
+      itemsById,
+    );
+    expect(wh.triggered).toBe(true);
+    expect(wh.consumedItemId).toBe('erbachiara');
+    expect(wh.updatedPokemon.heldItem).toBeUndefined();
+    expect(wh.updatedPokemon.itemConsumedInBattle).toBe(true);
+    expect(wh.updatedModifiers.defense).toBe(0);
+    expect(wh.updatedModifiers.spDefense).toBe(0);
+    expect(wh.updatedModifiers.strength).toBe(2);
+
+    const mentalMon = mkMon({
+      heldItem: 'mentalerba',
+      isInfatuated: true,
+      tauntedRounds: 2,
+      encoreRounds: 1,
+    });
+    const mh = tryTriggerMentalHerb(mentalMon, itemsById);
+    expect(mh.triggered).toBe(true);
+    expect(mh.consumedItemId).toBe('mentalerba');
+    expect(mh.updatedPokemon.heldItem).toBeUndefined();
+    expect(mh.updatedPokemon.itemConsumedInBattle).toBe(true);
+    expect(mh.updatedPokemon.isInfatuated).toBe(false);
+    expect(mh.updatedPokemon.tauntedRounds).toBe(0);
+    expect(mh.updatedPokemon.encoreRounds).toBe(0);
+
+    // Bacca tenuta imposta itemConsumedInBattle per Disinvoltura
+    const berryMon = mkMon({ heldItem: 'baccarancia', currentHp: 2 });
+    const br = tryTriggerHeldBerry(berryMon, mkSp(['Normal'], 6), 'videogame', itemsById);
+    expect(br.triggered).toBe(true);
+    expect(br.updatedPokemon.heldItem).toBeUndefined();
+    expect(br.updatedPokemon.itemConsumedInBattle).toBe(true);
+  });
+
+  it('Palloncino conferisce immunità Terra (danno, preview, trappole) e scoppia al primo danno diretto', () => {
+    const defender = mkMon({ heldItem: 'palloncino', currentHp: 10 });
+    const electricSp = mkSp(['Electric'], 6);
+    const eqMove = mkMove({ id: 'terremoto', nameIt: 'Terremoto', type: 'Ground', power: 4 });
+
+    expect(isAirBalloonActive(defender, itemsById)).toBe(true);
+    const pool = calculateDamagePool(
+      {
+        attacker: mkMon(),
+        attackerSpecies: mkSp(['Ground'], 6),
+        defender,
+        defenderSpecies: electricSp,
+        move: eqMove,
+        defenseMode: 'videogame',
+      },
+      typeChart,
+    );
+    expect(pool.immune).toBe(true);
+
+    const preview = getMoveEffectivenessPreview(eqMove, defender, electricSp, typeChart);
+    expect(preview.immune).toBe(true);
+    expect(preview.labelIt).toContain('Palloncino');
+
+    const hazards = resolveEntryHazardsOnSwitch(
+      defender,
+      electricSp,
+      ['spikes', 'toxic-spikes', 'sticky-web'],
+      typeChart,
+      'videogame',
+    );
+    expect(hazards.totalDamage).toBe(0);
+    expect(hazards.dexModifierDelta).toBe(0);
+    expect(hazards.updatedPokemon.statuses.length).toBe(0);
+
+    const hit = rollDamage(
+      {
+        attacker: mkMon(),
+        attackerSpecies: mkSp(['Normal'], 6),
+        defender,
+        defenderSpecies: electricSp,
+        move: mkMove({ type: 'Normal', power: 3 }),
+        defenseMode: 'videogame',
+        itemsMap: itemsById,
+      },
+      typeChart,
+      () => 0.99,
+    );
+    expect(hit.finalDamage).toBeGreaterThan(0);
+    expect(hit.popDefenderAirBalloon).toBe(true);
+  });
+
+  it('gestisce Vulneropolizza (con Inversione), Creta Luce, Grandilente, Bandana e Fangopece', () => {
+    // Vulneropolizza normale
+    const wpMon = mkMon({ heldItem: 'vulneropolizza', currentHp: 20 });
+    const fireSp = mkSp(['Fire'], 16);
+    const waterMove = mkMove({ type: 'Water', category: 'Special', power: 2 });
+    const wpHit = rollDamage(
+      {
+        attacker: mkMon(),
+        attackerSpecies: mkSp(['Water'], 6),
+        defender: wpMon,
+        defenderSpecies: fireSp,
+        move: waterMove,
+        defenseMode: 'videogame',
+        itemsMap: itemsById,
+      },
+      typeChart,
+      () => 0.6,
+    );
+    expect(wpHit.consumeDefenderWeaknessPolicy).toBe(true);
+    expect(wpHit.defenderStatBoosts?.strength).toBe(2);
+    expect(wpHit.defenderStatBoosts?.special).toBe(2);
+
+    // Vulneropolizza con Inversione
+    const contraryWp = mkMon({ heldItem: 'vulneropolizza', abilityId: 'inversione', currentHp: 20 });
+    const cWpHit = rollDamage(
+      {
+        attacker: mkMon(),
+        attackerSpecies: mkSp(['Water'], 6),
+        defender: contraryWp,
+        defenderSpecies: fireSp,
+        move: waterMove,
+        defenseMode: 'videogame',
+        itemsMap: itemsById,
+      },
+      typeChart,
+      () => 0.6,
+    );
+    expect(cWpHit.consumeDefenderWeaknessPolicy).toBe(true);
+    expect(cWpHit.defenderStatBoosts?.strength).toBe(-2);
+    expect(cWpHit.defenderStatBoosts?.special).toBe(-2);
+
+    // Creta Luce (+3 Round)
+    const lightClayRes = resolvePostMoveEffects({
+      move: mkMove({ id: 'riflesso', nameIt: 'Riflesso', category: 'Support' }),
+      damageDealt: 0,
+      attacker: mkMon({ heldItem: 'creta-luce' }),
+      itemsMap: itemsById,
+    });
+    expect(lightClayRes.addAttackerScreen).toBe('reflect');
+    expect(lightClayRes.screenRounds).toBe(7);
+
+    // Grandilente (+1 dado Precisione)
+    const plainAcc = calculateAccuracyPool({
+      attacker: mkMon(),
+      attackerSpecies: mkSp(['Normal']),
+      move: mkMove(),
+      actionNumber: 1,
+      defenseMode: 'videogame',
+    });
+    const lensAcc = calculateAccuracyPool({
+      attacker: mkMon({ heldItem: 'grandilente' }),
+      attackerSpecies: mkSp(['Normal']),
+      move: mkMove(),
+      actionNumber: 1,
+      defenseMode: 'videogame',
+    });
+    expect(lensAcc.dicePool).toBe(plainAcc.dicePool + 1);
+
+    // Bandana (sopravvivenza a 1 PS su successo 1d6, senza consumo)
+    const bandMon = mkMon({ heldItem: 'bandana', currentHp: 3 });
+    const bandHit = resolveOneHpSurvival(bandMon, mkSp(['Normal'], 6), 10, 'videogame', {
+      itemsMap: itemsById,
+      rng: () => 0.99,
+    });
+    expect(bandHit.survivedAtOneHp).toBe(true);
+    expect(bandHit.triggeredBy).toBe('focus-band');
+    expect(bandHit.consumeFocusSash).toBe(false);
+
+    // Fangopece: cura Veleno, danneggia non-Veleno, bloccato da Magicscudo
+    const poisonHeal = processEndOfRoundStatuses(
+      mkMon({ heldItem: 'fangopece', currentHp: 5 }),
+      mkSp(['Poison'], 6),
+      'videogame',
+      { itemsMap: itemsById },
+    );
+    expect(poisonHeal.updatedPokemon.currentHp).toBe(6);
+
+    const nonPoisonDmg = processEndOfRoundStatuses(
+      mkMon({ heldItem: 'fangopece', currentHp: 5 }),
+      mkSp(['Normal'], 6),
+      'videogame',
+      { itemsMap: itemsById },
+    );
+    expect(nonPoisonDmg.updatedPokemon.currentHp).toBe(4);
+    expect(nonPoisonDmg.totalDamage).toBe(1);
+
+    const magicGuardRes = processEndOfRoundStatuses(
+      mkMon({ heldItem: 'fangopece', abilityId: 'magicscudo', currentHp: 5 }),
+      mkSp(['Normal'], 6),
+      'videogame',
+      { itemsMap: itemsById },
+    );
+    expect(magicGuardRes.updatedPokemon.currentHp).toBe(5);
+    expect(magicGuardRes.totalDamage).toBe(0);
+  });
+
+  it('applica Vitamine rispettando i limiti (e Master override) senza consumare punti Rango', () => {
+    const sp = mkSp(['Normal'], 6);
+    const mon = mkMon({
+      attributes: { strength: 2, dexterity: 1, vitality: 1, special: 1, insight: 1 },
+      currentHp: 7,
+    });
+    const trainer = mkTrainer({ proteina: 3, 'ps-su': 2 });
+    const spentBefore = getSpentPoints(mon, sp).attributePointsSpent;
+
+    const prot1 = applyVitaminToPokemon(trainer, mon, sp, itemsById.proteina, 'videogame');
+    expect(prot1.ok).toBe(true);
+    expect(prot1.updatedPokemon.attributes.strength).toBe(3);
+    expect(prot1.updatedPokemon.vitaminBoosts?.strength).toBe(1);
+    expect(getSpentPoints(prot1.updatedPokemon, sp).attributePointsSpent).toBe(spentBefore);
+    expect(getEffectiveAttributeMin(prot1.updatedPokemon, sp, 'strength')).toBe(2);
+
+    // 2a Proteina bloccata dal limite normale
+    const protBlocked = applyVitaminToPokemon(
+      prot1.updatedTrainer,
+      prot1.updatedPokemon,
+      sp,
+      itemsById.proteina,
+      'videogame',
+    );
+    expect(protBlocked.ok).toBe(false);
+
+    // Master override sblocca
+    const protOverride = applyVitaminToPokemon(
+      prot1.updatedTrainer,
+      prot1.updatedPokemon,
+      sp,
+      itemsById.proteina,
+      'videogame',
+      { allowMasterOverride: true },
+    );
+    expect(protOverride.ok).toBe(true);
+    expect(protOverride.updatedPokemon.attributes.strength).toBe(4);
+    expect(protOverride.updatedPokemon.vitaminBoosts?.strength).toBe(2);
+
+    // PS-Su aumenta maxHp e currentHp
+    const derivedBefore = calculateDerivedStats(mon, sp, 'videogame').maxHp;
+    const hpUp = applyVitaminToPokemon(trainer, mon, sp, itemsById['ps-su'], 'videogame');
+    expect(hpUp.ok).toBe(true);
+    expect(hpUp.updatedPokemon.vitaminHpBonus).toBe(1);
+    expect(calculateDerivedStats(hpUp.updatedPokemon, sp, 'videogame').maxHp).toBe(derivedBefore + 1);
+    expect(hpUp.updatedPokemon.currentHp).toBe(mon.currentHp + 1);
+  });
+
+  it('rileva Evoluzioni da Scambio (Onix, Porygon, Porygon 2) e risolve consumo da heldItem/Zaino o avviso morbido', () => {
+    const onixSp = speciesMap['onix'];
+    const porygonSp = speciesMap['porygon'];
+    const porygon2Sp = speciesMap['porygon-2'];
+
+    expect(onixSp).toBeDefined();
+    expect(porygonSp).toBeDefined();
+    expect(porygon2Sp).toBeDefined();
+
+    const onixReq = parseEvolutionRequirement(onixSp, itemsById);
+    expect(onixReq.isTradeEvolution).toBe(true);
+    expect(onixReq.requiredItemId).toBe('metalcoperta');
+    expect(onixReq.requiredItemNameIt).toBe('Metalcoperta');
+
+    const poryReq = parseEvolutionRequirement(porygonSp, itemsById);
+    expect(poryReq.isTradeEvolution).toBe(true);
+    expect(poryReq.requiredItemId).toBe('upgrade');
+
+    const pory2Req = parseEvolutionRequirement(porygon2Sp, itemsById);
+    expect(pory2Req.isTradeEvolution).toBe(true);
+    expect(pory2Req.requiredItemId).toBe('dubbiodisco');
+
+    // Priorità heldItem
+    const onixHeld = resolveEvolutionItemConsumption(
+      mkMon({ speciesId: 'onix', heldItem: 'metalcoperta' }),
+      onixSp,
+      { metalcoperta: 1 },
+      itemsById,
+    );
+    expect(onixHeld.consumeHeldItem).toBe(true);
+    expect(onixHeld.consumeInventoryItemId).toBeNull();
+    expect(onixHeld.warning).toBeNull();
+
+    // Fallback Zaino
+    const onixBag = resolveEvolutionItemConsumption(
+      mkMon({ speciesId: 'onix', heldItem: undefined }),
+      onixSp,
+      { metalcoperta: 1 },
+      itemsById,
+    );
+    expect(onixBag.consumeHeldItem).toBe(false);
+    expect(onixBag.consumeInventoryItemId).toBe('metalcoperta');
+    expect(onixBag.warning).toBeNull();
+
+    // Avviso morbido non bloccante se assente
+    const onixMissing = resolveEvolutionItemConsumption(
+      mkMon({ speciesId: 'onix', heldItem: undefined }),
+      onixSp,
+      {},
+      itemsById,
+    );
+    expect(onixMissing.canProceed).toBe(true);
+    expect(onixMissing.consumeHeldItem).toBe(false);
+    expect(onixMissing.consumeInventoryItemId).toBeNull();
+    expect(onixMissing.warning).toContain('Metalcoperta');
+  });
+});
+
 
 
 

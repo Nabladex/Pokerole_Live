@@ -6,6 +6,7 @@ import {
   hasAbility,
   isImmuneToIndirectDamage,
   normalizeAbilityId,
+  resolveStatChangeWithAbilities,
 } from './abilities';
 import {
   rollChanceDice,
@@ -17,6 +18,7 @@ import {
   getHeldItemBattleMetadata,
   getHeldItemEffect,
   getWeatherRockBonusRounds,
+  isAirBalloonActive,
   isHeldItemActive,
 } from './heldItems';
 import {
@@ -152,6 +154,10 @@ export function getTypeEffectiveness(
     if (ab === 'sap-sipper' && moveType === 'Grass') {
       return { modifier: 0, immune: true, labelIt: 'Immune (Mangiaerba)' };
     }
+  }
+
+  if (!bypassImmunity && held?.airBalloon && moveType === 'Ground') {
+    return { modifier: 0, immune: true, labelIt: 'Immune (Palloncino)' };
   }
 
   let total = 0;
@@ -448,7 +454,13 @@ export function calculateAccuracyPool(input: AccuracyInput): AccuracyBreakdown {
   const attackerAb = normalizeAbilityId(attacker.abilityId);
   const defenderAb = normalizeAbilityId(defender?.abilityId);
   const compoundEyesBonus = attackerAb === 'compound-eyes' ? 2 : 0;
-  const totalExtra = extraDice + accuracyPositiveBuff + compoundEyesBonus;
+  const wideLensBonus =
+    isHeldItemActive(attacker) &&
+    getHeldItemEffect(attacker.heldItem)?.wideLens
+      ? 1
+      : 0;
+  const totalExtra =
+    extraDice + accuracyPositiveBuff + compoundEyesBonus + wideLensBonus;
 
   const dicePool = Math.max(
     0,
@@ -849,6 +861,8 @@ export interface DamageRollResult {
   setIceFaceBroken?: boolean;
   triggerDefenderPivot?: boolean;
   defenderStatBoosts?: Partial<StatModifiers>;
+  popDefenderAirBalloon?: boolean;
+  consumeDefenderWeaknessPolicy?: boolean;
   formulaSummaryText: string;
 }
 
@@ -1624,6 +1638,49 @@ export function rollDamage(
     contactNotes.push(`Furore (${input.defender.nickname}): +2 Speciale!`);
   }
 
+  // Blocco 2.3-C: Strumenti Tenuti reattivi al danno diretto (Palloncino, Vulneropolizza)
+  let popDefenderAirBalloon: boolean | undefined;
+  let consumeDefenderWeaknessPolicy: boolean | undefined;
+  const defenderHeldAny = isHeldItemActive(input.defender)
+    ? getHeldItemEffect(input.defender.heldItem, input.itemsMap)
+    : undefined;
+  if (dmg > 0 && defenderHeldAny?.airBalloon) {
+    popDefenderAirBalloon = true;
+    contactNotes.push(
+      `Palloncino (${input.defender.nickname}): scoppia al primo danno diretto subito!`,
+    );
+  }
+  if (dmg > 0 && typeMod > 0 && hpAfter > 0 && defenderHeldAny?.weaknessPolicy) {
+    consumeDefenderWeaknessPolicy = true;
+    const strRes = resolveStatChangeWithAbilities({
+      target: input.defender,
+      source: input.defender,
+      stat: 'strength',
+      delta: 2,
+      isSelfInflicted: true,
+    });
+    const spcRes = resolveStatChangeWithAbilities({
+      target: input.defender,
+      source: input.defender,
+      stat: 'special',
+      delta: 2,
+      isSelfInflicted: true,
+    });
+    if (strRes.effectiveDelta !== 0) {
+      defenderStatBoosts.strength =
+        (defenderStatBoosts.strength ?? 0) + strRes.effectiveDelta;
+    }
+    if (spcRes.effectiveDelta !== 0) {
+      defenderStatBoosts.special =
+        (defenderStatBoosts.special ?? 0) + spcRes.effectiveDelta;
+    }
+    const fmt = (n: number) => (n > 0 ? `+${n}` : `${n}`);
+    const invertedTag = strRes.inverted || spcRes.inverted ? ' (Inversione!)' : '';
+    contactNotes.push(
+      `Vulneropolizza (${input.defender.nickname}): consumata, ${fmt(strRes.effectiveDelta)} Forza / ${fmt(spcRes.effectiveDelta)} Speciale${invertedTag}!`,
+    );
+  }
+
   const contactAbilityNote =
     contactNotes.length > 0 ? contactNotes.join(' • ') : undefined;
 
@@ -1652,6 +1709,8 @@ export function rollDamage(
   if (input.shieldReduction) parts.push(`(−${input.shieldReduction} Scudo)`);
   if (setDisguiseBroken) parts.push('(Fantasmanto rotto)');
   if (setIceFaceBroken) parts.push('(Gelofaccia rotto)');
+  if (popDefenderAirBalloon) parts.push('(Palloncino scoppiato)');
+  if (consumeDefenderWeaknessPolicy) parts.push('(Vulneropolizza attivata)');
 
   const formulaSummaryText = `${parts.join(' ')} = ${dmg} ${
     dmg === 1 ? 'Danno' : 'Danni'
@@ -1682,6 +1741,10 @@ export function rollDamage(
     ...(Object.keys(defenderStatBoosts).length > 0
       ? { defenderStatBoosts }
       : {}),
+    ...(popDefenderAirBalloon ? { popDefenderAirBalloon: true } : {}),
+    ...(consumeDefenderWeaknessPolicy
+      ? { consumeDefenderWeaknessPolicy: true }
+      : {}),
     formulaSummaryText,
   };
 }
@@ -1689,30 +1752,38 @@ export function rollDamage(
 export interface OneHpSurvivalResult {
   survivedAtOneHp: boolean;
   resultingHp: number;
-  triggeredBy: 'sturdy' | 'focus-sash' | null;
+  triggeredBy: 'sturdy' | 'focus-sash' | 'focus-band' | null;
   sturdyTriggered: boolean;
   focusSashTriggered: boolean;
+  focusBandTriggered?: boolean;
   consumeFocusSash: boolean;
   logNoteIt?: string;
 }
 
 /**
  * Corebook 3.0 ITA:
- * If a defender at full HP takes move damage that would reduce it to 0 HP,
- * Vigore (Sturdy) or Focalnastro (Focus Sash, single-use) leaves it at 1 HP.
+ * - If a defender at full HP takes move damage that would reduce it to 0 HP,
+ *   Vigore (Sturdy) or Focalnastro (Focus Sash, single-use) leaves it at 1 HP.
+ * - Bandana (Focus Band): when taking lethal damage that would drop HP to 0
+ *   (from ≥ 2 HP) and Sturdy/Focus Sash did not trigger, roll 1 d6; on success
+ *   (4-6) the Pokémon survives with 1 HP (not consumed).
  */
 export function resolveOneHpSurvival(
   defender: PokemonInstance,
   defenderSpecies: PokemonSpecies,
   incomingDamage: number,
   defenseMode: DefenseRuleMode,
-  options?: { itemsMap?: Record<string, ItemData> },
+  options?: { itemsMap?: Record<string, ItemData>; rng?: () => number },
 ): OneHpSurvivalResult {
   const safeDamage = Math.max(0, Math.floor(incomingDamage));
   const preDerived = calculateDerivedStats(defender, defenderSpecies, defenseMode);
   const rawNextHp = Math.max(0, defender.currentHp - safeDamage);
   const isAtFullHp =
     defender.currentHp >= preDerived.maxHp && defender.currentHp >= 2;
+  const activeHeldItem = isHeldItemActive(defender)
+    ? defender.heldItem
+    : undefined;
+  const heldMeta = getHeldItemBattleMetadata(activeHeldItem, options?.itemsMap);
 
   if (isAtFullHp && rawNextHp === 0) {
     if (hasAbility(defender.abilityId, 'sturdy')) {
@@ -1726,10 +1797,6 @@ export function resolveOneHpSurvival(
         logNoteIt: `${defender.nickname} resiste con 1 PS grazie a Vigore!`,
       };
     }
-    const heldMeta = getHeldItemBattleMetadata(
-      defender.heldItem,
-      options?.itemsMap,
-    );
     if (heldMeta.focusSash) {
       return {
         survivedAtOneHp: true,
@@ -1739,6 +1806,22 @@ export function resolveOneHpSurvival(
         focusSashTriggered: true,
         consumeFocusSash: true,
         logNoteIt: `${defender.nickname} resiste con 1 PS grazie a Focalnastro (consumato)!`,
+      };
+    }
+  }
+
+  if (defender.currentHp >= 2 && rawNextHp === 0 && heldMeta.focusBand) {
+    const bandRoll = rollDicePool(1, options?.rng);
+    if (bandRoll.successes >= 1) {
+      return {
+        survivedAtOneHp: true,
+        resultingHp: 1,
+        triggeredBy: 'focus-band',
+        sturdyTriggered: false,
+        focusSashTriggered: false,
+        focusBandTriggered: true,
+        consumeFocusSash: false,
+        logNoteIt: `${defender.nickname} resiste con 1 PS grazie a Bandana (${bandRoll.dice[0]} su 1d6)!`,
       };
     }
   }
@@ -1758,12 +1841,13 @@ export function applyDamageToPokemon(
   species: PokemonSpecies,
   damage: number,
   defenseMode: DefenseRuleMode,
-  options?: { isLethal?: boolean; itemsMap?: Record<string, ItemData> },
+  options?: { isLethal?: boolean; itemsMap?: Record<string, ItemData>; rng?: () => number },
 ): {
   updatedPokemon: PokemonInstance;
   actualDamage: number;
   fainted: boolean;
   focusSashTriggered?: boolean;
+  focusBandTriggered?: boolean;
   sturdyTriggered?: boolean;
   consumeFocusSash?: boolean;
   survivalNoteIt?: string;
@@ -1773,7 +1857,7 @@ export function applyDamageToPokemon(
     species,
     damage,
     defenseMode,
-    { itemsMap: options?.itemsMap },
+    { itemsMap: options?.itemsMap, rng: options?.rng },
   );
   const nextHp = survival.resultingHp;
   const nextHeldItem = survival.consumeFocusSash ? undefined : pokemon.heldItem;
@@ -1787,6 +1871,7 @@ export function applyDamageToPokemon(
     ...pokemon,
     currentHp: nextHp,
     heldItem: nextHeldItem,
+    ...(survival.consumeFocusSash ? { itemConsumedInBattle: true } : {}),
     ...(nextLethal !== undefined ? { lethalDamage: nextLethal } : {}),
   };
 
@@ -1796,6 +1881,7 @@ export function applyDamageToPokemon(
     actualDamage,
     fainted: derived.pain.fainted,
     focusSashTriggered: survival.focusSashTriggered,
+    focusBandTriggered: survival.focusBandTriggered,
     sturdyTriggered: survival.sturdyTriggered,
     consumeFocusSash: survival.consumeFocusSash,
     survivalNoteIt: survival.logNoteIt,
@@ -1943,7 +2029,13 @@ export function processEndOfRoundStatuses(
   pokemon: PokemonInstance,
   species?: PokemonSpecies,
   defenseMode: DefenseRuleMode = 'videogame',
-  options?: { weather?: WeatherId; terrain?: TerrainId; rng?: () => number },
+  options?: {
+    weather?: WeatherId;
+    terrain?: TerrainId;
+    rng?: () => number;
+    activeTransform?: ActiveTransformation;
+    itemsMap?: Record<string, ItemData>;
+  },
 ): {
   updatedPokemon: PokemonInstance;
   totalDamage: number;
@@ -2112,7 +2204,7 @@ export function processEndOfRoundStatuses(
   }
 
   const held = isHeldItemActive(pokemon)
-    ? getHeldItemEffect(pokemon.heldItem)
+    ? getHeldItemEffect(pokemon.heldItem, options?.itemsMap)
     : undefined;
   if (held?.leftovers && nextHp > 0 && species) {
     const derived = calculateDerivedStats(nextPokemon, species, defenseMode);
@@ -2120,6 +2212,31 @@ export function processEndOfRoundStatuses(
       nextHp = Math.min(derived.maxHp, nextHp + 1);
       nextPokemon = { ...nextPokemon, currentHp: nextHp };
       events.push(`${pokemon.nickname} recupera 1 PS (Avanzi).`);
+    }
+  }
+  if (held?.blackSludge && nextHp > 0 && species) {
+    const effectiveTypes: PokemonType[] =
+      options?.activeTransform?.kind === 'terastallize' &&
+      options.activeTransform.teraType
+        ? [options.activeTransform.teraType]
+        : species.types;
+    if (effectiveTypes.includes('Poison')) {
+      const derived = calculateDerivedStats(nextPokemon, species, defenseMode);
+      if (nextHp < derived.maxHp) {
+        nextHp = Math.min(derived.maxHp, nextHp + 1);
+        nextPokemon = { ...nextPokemon, currentHp: nextHp };
+        events.push(`${pokemon.nickname} recupera 1 PS (Fangopece).`);
+      }
+    } else if (magicGuard) {
+      events.push(
+        `${pokemon.nickname} ignora il danno di Fangopece (Magicscudo).`,
+      );
+    } else {
+      const dmg = Math.min(nextHp, 1);
+      nextHp = Math.max(0, nextHp - dmg);
+      totalDamage += dmg;
+      nextPokemon = { ...nextPokemon, currentHp: nextHp };
+      events.push(`${pokemon.nickname} subisce ${dmg} danno da Fangopece.`);
     }
   }
   if (held?.flameOrb && nextHp > 0 && species) {
@@ -2416,7 +2533,9 @@ export function resolveEntryHazardsOnSwitch(
   }
 
   const isAirborne =
-    species.types.includes('Flying') || hasAbility(pokemon, 'levitate');
+    species.types.includes('Flying') ||
+    hasAbility(pokemon, 'levitate') ||
+    isAirBalloonActive(pokemon);
   const immuneToHazardDamage =
     isImmuneToIndirectDamage(pokemon) || hasAbility(pokemon, 'magidifesa');
 
@@ -2873,17 +2992,20 @@ export function resolvePostMoveEffects(
     );
   }
 
-  // 5. Schermi (Screens)
+  // 5. Schermi (Screens) + Creta Luce (+3 Round)
   const rawScreen = SCREEN_MOVE_MAP[moveId] ?? null;
+  const lightClayBonusRounds = attackerHeldMeta.lightClay ? 3 : 0;
   let addAttackerScreen: ScreenId | null = null;
   let screenRounds = 0;
   if (rawScreen === 'aurora-veil') {
     const activeWeather = nextWeather ?? weather;
     if (activeWeather === 'hail') {
       addAttackerScreen = 'aurora-veil';
-      screenRounds = BASE_SCREEN_ROUNDS;
+      screenRounds = BASE_SCREEN_ROUNDS + lightClayBonusRounds;
       eventsIt.push(
-        `${move.nameIt} attiva ${SCREEN_LABELS_IT['aurora-veil']} sul lato di ${attacker.nickname} (${screenRounds} Round).`,
+        `${move.nameIt} attiva ${SCREEN_LABELS_IT['aurora-veil']} sul lato di ${attacker.nickname} (${screenRounds} Round${
+          lightClayBonusRounds > 0 ? `, +${lightClayBonusRounds} da Creta Luce` : ''
+        }).`,
       );
     } else {
       eventsIt.push(
@@ -2892,9 +3014,11 @@ export function resolvePostMoveEffects(
     }
   } else if (rawScreen) {
     addAttackerScreen = rawScreen;
-    screenRounds = BASE_SCREEN_ROUNDS;
+    screenRounds = BASE_SCREEN_ROUNDS + lightClayBonusRounds;
     eventsIt.push(
-      `${move.nameIt} attiva ${SCREEN_LABELS_IT[rawScreen]} sul lato di ${attacker.nickname} (${screenRounds} Round).`,
+      `${move.nameIt} attiva ${SCREEN_LABELS_IT[rawScreen]} sul lato di ${attacker.nickname} (${screenRounds} Round${
+        lightClayBonusRounds > 0 ? `, +${lightClayBonusRounds} da Creta Luce` : ''
+      }).`,
     );
   }
 
