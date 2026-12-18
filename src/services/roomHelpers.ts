@@ -11,11 +11,15 @@ import {
   isItemRemovableByKnockOff,
   normalizeTrainer,
   processEndOfRoundStatuses,
+  pruneExpiredRedirections,
+  replaceCombatantOnSwitch,
+  resolveBattleSides,
   resolveEntryAbilityApplication,
   resolveStanceChangeBeforeMove,
   resolveStatChangeWithAbilities,
   runPartyRest,
   shouldRestoreIceFace,
+  syncBattlefieldSides,
   tickTailwindRounds,
   tryTriggerHeldBerry,
   tryTriggerMentalHerb,
@@ -32,6 +36,8 @@ import type {
   ActiveTransformation,
   ArenaState,
   BattlefieldState,
+  BattleFormat,
+  BattleSide,
   CombatLogEntry,
   CombatantTurnEntry,
   DefenseRuleMode,
@@ -42,6 +48,7 @@ import type {
   MasterActionRequestInput,
   MasterBattleOptions,
   MoveData,
+  MoveTarget,
   NpcTrainer,
   OutOfRangeZone,
   PendingEntryAbilityPrompt,
@@ -53,6 +60,8 @@ import type {
   RankId,
   SceneClock,
   StatModifiers,
+  TargetRedirectionEffect,
+  TargetRedirectionKind,
   TerrainId,
   Trainer,
   TurnTrackerState,
@@ -589,6 +598,20 @@ export function normalizePendingEntryAbility(
     typeof p.revealedItemId === 'string' && p.revealedItemId.trim()
       ? p.revealedItemId
       : undefined;
+  const targetRefId =
+    typeof p.targetRefId === 'string' && p.targetRefId.trim()
+      ? p.targetRefId.trim()
+      : undefined;
+  const targetRefIds = Array.isArray(p.targetRefIds)
+    ? Array.from(
+        new Set(
+          p.targetRefIds
+            .filter((id): id is string => typeof id === 'string')
+            .map((id) => id.trim())
+            .filter((id) => id.length > 0),
+        ),
+      )
+    : [];
 
   return {
     id: p.id,
@@ -608,6 +631,9 @@ export function normalizePendingEntryAbility(
     ...(statBoost !== undefined ? { statBoost } : {}),
     ...(copiedAbilityId !== undefined ? { copiedAbilityId } : {}),
     ...(revealedItemId !== undefined ? { revealedItemId } : {}),
+    ...(typeof p.infoOnly === 'boolean' ? { infoOnly: p.infoOnly } : {}),
+    ...(targetRefId !== undefined ? { targetRefId } : {}),
+    ...(targetRefIds.length > 0 ? { targetRefIds } : {}),
   };
 }
 
@@ -715,6 +741,111 @@ const VALID_REACTION_CHOICES: ReadonlySet<PendingReactionChoice> = new Set([
   'take_hit',
 ]);
 
+export type PendingReactionExtendedChoice = NonNullable<
+  PendingReactionPrompt['reactionChoice']
+>;
+
+const VALID_EXTENDED_REACTION_CHOICES = new Set<PendingReactionExtendedChoice>([
+  'dodge',
+  'clash',
+  'reaction_move',
+  'take_hit',
+  'shield',
+  'auto_immune',
+]);
+
+const VALID_BATTLE_FORMATS = new Set<BattleFormat>(['1v1', '2v2', 'horde']);
+
+const VALID_REDIRECTION_KINDS = new Set<TargetRedirectionKind>([
+  'follow_me',
+  'rage_powder',
+  'bodyguard',
+]);
+
+function normalizeStringIdArray(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  return Array.from(
+    new Set(
+      raw
+        .filter((id): id is string => typeof id === 'string')
+        .map((id) => id.trim())
+        .filter((id) => id.length > 0),
+    ),
+  );
+}
+
+function normalizeActiveRedirections(raw: unknown): TargetRedirectionEffect[] {
+  if (!Array.isArray(raw)) return [];
+  const result: TargetRedirectionEffect[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const e = item as Partial<TargetRedirectionEffect>;
+    if (
+      typeof e.refId !== 'string' ||
+      !e.refId.trim() ||
+      (e.side !== 'ally' && e.side !== 'foe') ||
+      typeof e.kind !== 'string' ||
+      !VALID_REDIRECTION_KINDS.has(e.kind as TargetRedirectionKind) ||
+      typeof e.sourceLabel !== 'string' ||
+      !e.sourceLabel.trim() ||
+      typeof e.round !== 'number' ||
+      !Number.isFinite(e.round)
+    ) {
+      continue;
+    }
+    const protectedRefId =
+      typeof e.protectedRefId === 'string' && e.protectedRefId.trim().length > 0
+        ? e.protectedRefId.trim()
+        : undefined;
+    result.push({
+      refId: e.refId.trim(),
+      side: e.side,
+      kind: e.kind as TargetRedirectionKind,
+      sourceLabel: e.sourceLabel.trim(),
+      round: Math.max(1, Math.floor(e.round)),
+      ...(protectedRefId !== undefined ? { protectedRefId } : {}),
+    });
+  }
+  return result;
+}
+
+export function normalizeBattlefieldState(
+  raw?: Partial<BattlefieldState> | null,
+): BattlefieldState | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const allySideIds = normalizeStringIdArray(raw.allySideIds);
+  const foeSideIds = normalizeStringIdArray(raw.foeSideIds);
+  const selectedTargetIds = normalizeStringIdArray(raw.selectedTargetIds);
+  const activeRedirections = normalizeActiveRedirections(raw.activeRedirections);
+  const maxSide = Math.max(allySideIds.length, foeSideIds.length);
+  const battleFormat: BattleFormat =
+    typeof raw.battleFormat === 'string' &&
+    VALID_BATTLE_FORMATS.has(raw.battleFormat as BattleFormat)
+      ? (raw.battleFormat as BattleFormat)
+      : maxSide >= 3
+        ? 'horde'
+        : maxSide === 2
+          ? '2v2'
+          : '1v1';
+
+  return {
+    ...raw,
+    terrain:
+      typeof raw.terrain === 'string' && VALID_TERRAIN_IDS.has(raw.terrain as TerrainId)
+        ? (raw.terrain as TerrainId)
+        : 'none',
+    attackerHazards: Array.isArray(raw.attackerHazards) ? raw.attackerHazards : [],
+    defenderHazards: Array.isArray(raw.defenderHazards) ? raw.defenderHazards : [],
+    attackerScreens: Array.isArray(raw.attackerScreens) ? raw.attackerScreens : [],
+    defenderScreens: Array.isArray(raw.defenderScreens) ? raw.defenderScreens : [],
+    battleFormat,
+    allySideIds,
+    foeSideIds,
+    selectedTargetIds,
+    activeRedirections,
+  };
+}
+
 export function normalizePendingReaction(
   raw: unknown,
 ): PendingReactionPrompt | null {
@@ -744,6 +875,46 @@ export function normalizePendingReaction(
     typeof r.resolvedSummary === 'string' && r.resolvedSummary.trim().length > 0
       ? r.resolvedSummary.trim()
       : undefined;
+  const batchId =
+    typeof r.batchId === 'string' && r.batchId.trim().length > 0
+      ? r.batchId.trim()
+      : undefined;
+  const moveTarget =
+    typeof r.moveTarget === 'string' && r.moveTarget.trim().length > 0
+      ? (r.moveTarget.trim() as MoveTarget)
+      : undefined;
+  const targetIndex =
+    typeof r.targetIndex === 'number' && Number.isFinite(r.targetIndex)
+      ? Math.max(0, Math.floor(r.targetIndex))
+      : undefined;
+  const reactionChoice =
+    typeof r.reactionChoice === 'string' &&
+    VALID_EXTENDED_REACTION_CHOICES.has(
+      r.reactionChoice as PendingReactionExtendedChoice,
+    )
+      ? (r.reactionChoice as PendingReactionExtendedChoice)
+      : undefined;
+  const reactionSuccesses =
+    typeof r.reactionSuccesses === 'number' &&
+    Number.isFinite(r.reactionSuccesses)
+      ? Math.max(0, Math.floor(r.reactionSuccesses))
+      : undefined;
+  const reactionNegatedHit =
+    typeof r.reactionNegatedHit === 'boolean' ? r.reactionNegatedHit : undefined;
+  const reactionDamageReduction =
+    typeof r.reactionDamageReduction === 'number' &&
+    Number.isFinite(r.reactionDamageReduction)
+      ? Math.max(0, r.reactionDamageReduction)
+      : undefined;
+  const reactionSummary =
+    typeof r.reactionSummary === 'string' && r.reactionSummary.trim().length > 0
+      ? r.reactionSummary.trim()
+      : undefined;
+  const redirectedFromRefId =
+    typeof r.redirectedFromRefId === 'string' &&
+    r.redirectedFromRefId.trim().length > 0
+      ? r.redirectedFromRefId.trim()
+      : undefined;
 
   return {
     id: r.id,
@@ -770,7 +941,31 @@ export function normalizePendingReaction(
       typeof r.createdAt === 'number' && Number.isFinite(r.createdAt)
         ? r.createdAt
         : 0,
+    ...(batchId !== undefined ? { batchId } : {}),
+    ...(moveTarget !== undefined ? { moveTarget } : {}),
+    ...(targetIndex !== undefined ? { targetIndex } : {}),
+    ...(reactionChoice !== undefined ? { reactionChoice } : {}),
+    ...(reactionSuccesses !== undefined ? { reactionSuccesses } : {}),
+    ...(reactionNegatedHit !== undefined ? { reactionNegatedHit } : {}),
+    ...(reactionDamageReduction !== undefined
+      ? { reactionDamageReduction }
+      : {}),
+    ...(reactionSummary !== undefined ? { reactionSummary } : {}),
+    ...(redirectedFromRefId !== undefined ? { redirectedFromRefId } : {}),
   };
+}
+
+export function normalizePendingReactions(
+  rawReactions: unknown,
+  legacySingleReaction?: unknown,
+): PendingReactionPrompt[] {
+  if (Array.isArray(rawReactions)) {
+    return rawReactions
+      .map((item) => normalizePendingReaction(item))
+      .filter((item): item is PendingReactionPrompt => item !== null);
+  }
+  const single = normalizePendingReaction(legacySingleReaction);
+  return single ? [single] : [];
 }
 
 /** Arena vuota: nessun combattente attivo, log vuoto, modificatori azzerati. */
@@ -788,6 +983,7 @@ export function createEmptyArenaState(): ArenaState {
     combatLog: [],
     turnTracker: createDefaultTurnTracker(1),
     pendingReaction: null,
+    pendingReactions: [],
     activeNpcTrainerId: null,
     pendingEntryAbilities: [],
     ...DEFAULT_MASTER_BATTLE_OPTIONS,
@@ -805,6 +1001,12 @@ export function normalizeArenaState(
     raw.activeNpcTrainerId.trim().length > 0
       ? raw.activeNpcTrainerId
       : null;
+  const pendingReaction = normalizePendingReaction(raw.pendingReaction);
+  const pendingReactions = normalizePendingReactions(
+    raw.pendingReactions,
+    pendingReaction,
+  );
+  const battlefield = normalizeBattlefieldState(raw.battlefield);
   return {
     ...base,
     ...raw,
@@ -819,9 +1021,11 @@ export function normalizeArenaState(
     defenderModifiers: raw.defenderModifiers ?? {},
     attackerModifierChannels: raw.attackerModifierChannels ?? {},
     defenderModifierChannels: raw.defenderModifierChannels ?? {},
+    ...(battlefield !== undefined ? { battlefield } : {}),
     combatLog: Array.isArray(raw.combatLog) ? raw.combatLog : [],
     turnTracker: normalizeTurnTracker(raw.turnTracker, round),
-    pendingReaction: normalizePendingReaction(raw.pendingReaction),
+    pendingReaction,
+    pendingReactions,
     activeNpcTrainerId,
     pendingEntryAbilities: normalizePendingEntryAbilities(
       raw.pendingEntryAbilities,
@@ -2109,6 +2313,9 @@ export interface ApplyEntryAbilityOptions {
   defenderAbilityIds?: string[];
   actorPokemon?: PokemonInstance;
   opponentPokemon?: PokemonInstance;
+  opponentPokemonsByRef?: Record<string, PokemonInstance>;
+  targetAbilityIdsByRef?: Record<string, string[]>;
+  immuneTargetRefIds?: string[];
 }
 
 export function applyEntryAbilityPromptInArena(params: {
@@ -2124,6 +2331,8 @@ export function applyEntryAbilityPromptInArena(params: {
   nextWeather: WeatherId;
   updatedActorPokemon?: PokemonInstance;
   updatedOpponentPokemon?: PokemonInstance;
+  affectedTargetRefIds?: string[];
+  immuneTargetRefIds?: string[];
   logEntry?: CombatLogEntry;
 } {
   const now = params.now ?? Date.now();
@@ -2164,6 +2373,8 @@ export function applyEntryAbilityPromptInArena(params: {
     opponentModifiers: arena[targetModKey],
   });
 
+  let affectedTargetRefIds: string[] | undefined;
+  let immuneTargetRefIds: string[] | undefined;
   const extraLogs: string[] = [];
   let logText = `✨ ${prompt.pokemonName} (${prompt.abilityNameIt}): ${resolved.logText || prompt.summaryIt || 'abilità d’ingresso applicata.'}`;
 
@@ -2197,28 +2408,75 @@ export function applyEntryAbilityPromptInArena(params: {
     const roundsTxt = resolved.terrainRounds ? ` (${resolved.terrainRounds} round)` : '';
     logText = `🌿 ${prompt.pokemonName} (${prompt.abilityNameIt}): campo impostato su ${resolved.terrain}${roundsTxt}.`;
   } else if (prompt.effectKind === 'intimidate') {
-    const opponentAbilities =
-      params.options?.defenderAbilityIds ??
-      (updatedOpponentPokemon ? [getEffectiveAbilityId(updatedOpponentPokemon)] : []);
-    const autoImmune =
-      opponentAbilities.length > 0 &&
-      opponentAbilities.every((id) => isImmuneToIntimidate(id));
-    const isImmune = Boolean(params.options?.isTargetImmuneToIntimidate) || autoImmune;
+    const multiTargets = normalizeStringIdArray(prompt.targetRefIds);
+    if (multiTargets.length >= 2) {
+      const affected: string[] = [];
+      const immune: string[] = [];
+      const immuneSet = new Set(params.options?.immuneTargetRefIds ?? []);
+      for (const refId of multiTargets) {
+        const oppMon = params.options?.opponentPokemonsByRef?.[refId];
+        const abilityIds =
+          params.options?.targetAbilityIdsByRef?.[refId] ??
+          (oppMon ? [getEffectiveAbilityId(oppMon)] : []);
+        const autoImmune =
+          abilityIds.length > 0 &&
+          abilityIds.every((id) => isImmuneToIntimidate(id));
+        if (immuneSet.has(refId) || autoImmune) {
+          immune.push(refId);
+        } else {
+          affected.push(refId);
+        }
+      }
+      affectedTargetRefIds = affected;
+      immuneTargetRefIds = immune;
 
-    if (isImmune) {
-      logText = `🛡️ ${prompt.pokemonName} (${prompt.abilityNameIt}): l'avversario è immune a Prepotenza.`;
-    } else if (resolved.opponentStatChanges) {
-      nextArena = applyStatDeltaMapWithAbilities({
-        arena: nextArena,
-        targetSide,
-        targetPokemon: updatedOpponentPokemon,
-        sourcePokemon: updatedActorPokemon,
-        changes: resolved.opponentStatChanges,
-        isSelfInflicted: false,
-        logs: extraLogs,
-      });
-      const nextStr = nextArena[targetModKey]?.strength ?? 0;
-      logText = `😠 ${prompt.pokemonName} (${prompt.abilityNameIt}): -1 Forza al lato ${targetSide === 'attacker' ? 'Attaccante' : 'Difensore'} (tot. ${nextStr}).`;
+      const labelFor = (refId: string) =>
+        params.options?.opponentPokemonsByRef?.[refId]?.nickname ?? refId;
+
+      if (affected.length === 0) {
+        logText = `🛡️ ${prompt.pokemonName} (${prompt.abilityNameIt}): tutti i bersagli sono immuni a Prepotenza (${immune.map(labelFor).join(', ')}).`;
+      } else if (resolved.opponentStatChanges) {
+        const firstAffectedPokemon = params.options?.opponentPokemonsByRef?.[affected[0]];
+        nextArena = applyStatDeltaMapWithAbilities({
+          arena: nextArena,
+          targetSide,
+          targetPokemon: firstAffectedPokemon,
+          sourcePokemon: updatedActorPokemon,
+          changes: resolved.opponentStatChanges,
+          isSelfInflicted: false,
+          logs: extraLogs,
+        });
+        const nextStr = nextArena[targetModKey]?.strength ?? 0;
+        const immuneTxt =
+          immune.length > 0
+            ? ` (immuni: ${immune.map(labelFor).join(', ')})`
+            : '';
+        logText = `😠 ${prompt.pokemonName} (${prompt.abilityNameIt}): -1 Forza a ${affected.map(labelFor).join(', ')} (tot. lato ${nextStr})${immuneTxt}.`;
+      }
+    } else {
+      const opponentAbilities =
+        params.options?.defenderAbilityIds ??
+        (updatedOpponentPokemon ? [getEffectiveAbilityId(updatedOpponentPokemon)] : []);
+      const autoImmune =
+        opponentAbilities.length > 0 &&
+        opponentAbilities.every((id) => isImmuneToIntimidate(id));
+      const isImmune = Boolean(params.options?.isTargetImmuneToIntimidate) || autoImmune;
+
+      if (isImmune) {
+        logText = `🛡️ ${prompt.pokemonName} (${prompt.abilityNameIt}): l'avversario è immune a Prepotenza.`;
+      } else if (resolved.opponentStatChanges) {
+        nextArena = applyStatDeltaMapWithAbilities({
+          arena: nextArena,
+          targetSide,
+          targetPokemon: updatedOpponentPokemon,
+          sourcePokemon: updatedActorPokemon,
+          changes: resolved.opponentStatChanges,
+          isSelfInflicted: false,
+          logs: extraLogs,
+        });
+        const nextStr = nextArena[targetModKey]?.strength ?? 0;
+        logText = `😠 ${prompt.pokemonName} (${prompt.abilityNameIt}): -1 Forza al lato ${targetSide === 'attacker' ? 'Attaccante' : 'Difensore'} (tot. ${nextStr}).`;
+      }
     }
   } else if (
     prompt.effectKind === 'download' ||
@@ -2304,6 +2562,8 @@ export function applyEntryAbilityPromptInArena(params: {
     nextWeather,
     updatedActorPokemon,
     updatedOpponentPokemon,
+    ...(affectedTargetRefIds !== undefined ? { affectedTargetRefIds } : {}),
+    ...(immuneTargetRefIds !== undefined ? { immuneTargetRefIds } : {}),
     logEntry,
   };
 }
@@ -2863,6 +3123,8 @@ export function applyEntryAbilityPromptInRoomDoc(
   nextWeather: WeatherId;
   updatedActorPokemon?: PokemonInstance;
   updatedOpponentPokemon?: PokemonInstance;
+  affectedTargetRefIds?: string[];
+  immuneTargetRefIds?: string[];
   firestoreFields: Record<string, unknown>;
 } {
   const normalizedDoc = normalizeRoomDocument(roomDoc);
@@ -2889,7 +3151,31 @@ export function applyEntryAbilityPromptInRoomDoc(
       const opp = resolveRoomCombatant(combatants, targetRef);
       if (opp) resolvedOptions.opponentPokemon = opp.pokemon;
     }
-    if (
+    const multiTargets = normalizeStringIdArray(prompt.targetRefIds);
+    if (prompt.effectKind === 'intimidate' && multiTargets.length >= 2) {
+      const opponentPokemonsByRef: Record<string, PokemonInstance> = {
+        ...(resolvedOptions.opponentPokemonsByRef ?? {}),
+      };
+      const targetAbilityIdsByRef: Record<string, string[]> = {
+        ...(resolvedOptions.targetAbilityIdsByRef ?? {}),
+      };
+      for (const refId of multiTargets) {
+        if (!opponentPokemonsByRef[refId]) {
+          const found = resolveRoomCombatant(combatants, refId);
+          if (found) opponentPokemonsByRef[refId] = found.pokemon;
+        }
+        if (!targetAbilityIdsByRef[refId] && opponentPokemonsByRef[refId]) {
+          targetAbilityIdsByRef[refId] = [
+            getEffectiveAbilityId(opponentPokemonsByRef[refId]),
+          ];
+        }
+      }
+      resolvedOptions = {
+        ...resolvedOptions,
+        opponentPokemonsByRef,
+        targetAbilityIdsByRef,
+      };
+    } else if (
       prompt.effectKind === 'intimidate' &&
       resolvedOptions.isTargetImmuneToIntimidate === undefined &&
       resolvedOptions.defenderAbilityIds === undefined &&
@@ -2949,6 +3235,12 @@ export function applyEntryAbilityPromptInRoomDoc(
     nextWeather: res.nextWeather,
     updatedActorPokemon: res.updatedActorPokemon,
     updatedOpponentPokemon: res.updatedOpponentPokemon,
+    ...(res.affectedTargetRefIds !== undefined
+      ? { affectedTargetRefIds: res.affectedTargetRefIds }
+      : {}),
+    ...(res.immuneTargetRefIds !== undefined
+      ? { immuneTargetRefIds: res.immuneTargetRefIds }
+      : {}),
     firestoreFields: stripUndefined({
       ...syncRes.firestoreFields,
       arena: res.nextArena,
@@ -3397,9 +3689,21 @@ export function applyEndOfRoundTickInArena(params: {
   }
 
   if (params.advanceRound !== false) {
+    const nextRound = nextArena.round + 1;
     nextArena = {
       ...nextArena,
-      round: nextArena.round + 1,
+      round: nextRound,
+      ...(nextArena.battlefield
+        ? {
+            battlefield: {
+              ...nextArena.battlefield,
+              activeRedirections: pruneExpiredRedirections(
+                nextArena.battlefield.activeRedirections,
+                nextRound,
+              ),
+            },
+          }
+        : {}),
     };
   }
 
@@ -3609,5 +3913,862 @@ export function applyEvolutionInRoomDoc(
   };
 }
 
+// ---------------------------------------------------------------------------
+// Blocco 2.4-B: Coda pendingReactions[] parallela, Schieramenti 2v2/Orde,
+// Risoluzione Atomica Multi-Bersaglio & Subentro Coordinato Multi-KO.
+// ---------------------------------------------------------------------------
 
+const REACTION_ACTION_CONSUMING_CHOICES = new Set<PendingReactionExtendedChoice>([
+  'dodge',
+  'clash',
+  'reaction_move',
+  'shield',
+]);
 
+const EXTENDED_REACTION_CHOICE_LABEL: Record<
+  PendingReactionExtendedChoice,
+  string
+> = {
+  dodge: 'Schivata',
+  clash: 'Scontro',
+  reaction_move: 'Mossa di Reazione',
+  take_hit: 'Incassa il colpo',
+  shield: 'Scudo',
+  auto_immune: 'Immunità automatica',
+};
+
+function incrementTurnTrackerActionsForRef(
+  tracker: TurnTrackerState | undefined,
+  refId: string,
+  delta: number,
+): { nextTracker: TurnTrackerState | undefined; incremented: boolean } {
+  if (!tracker || !refId || delta <= 0) {
+    return { nextTracker: tracker, incremented: false };
+  }
+  let incremented = false;
+  const nextEntries = tracker.entries.map((entry) => {
+    if (entry.refId !== refId) return entry;
+    incremented = true;
+    return {
+      ...entry,
+      actionsUsed: Math.max(0, (entry.actionsUsed ?? 0) + Math.floor(delta)),
+    };
+  });
+  return {
+    nextTracker: incremented ? { ...tracker, entries: nextEntries } : tracker,
+    incremented,
+  };
+}
+
+export interface CreatePendingReactionBatchTarget {
+  defenderRefId: string;
+  defenderOwnerId?: string;
+  defenderName: string;
+  redirectedFromRefId?: string;
+}
+
+export interface CreatePendingReactionBatchInput {
+  batchId?: string;
+  attackerRefId: string;
+  attackerName: string;
+  moveId: string;
+  moveName: string;
+  moveTarget?: MoveTarget;
+  accuracySuccesses: number;
+  isNeverMiss?: boolean;
+  targets: CreatePendingReactionBatchTarget[];
+}
+
+export function createPendingReactionBatch(
+  input: CreatePendingReactionBatchInput,
+  now: number = Date.now(),
+): {
+  batchId: string;
+  prompts: PendingReactionPrompt[];
+  primaryPrompt: PendingReactionPrompt | null;
+} {
+  const batchId =
+    input.batchId && input.batchId.trim().length > 0
+      ? input.batchId.trim()
+      : `batch_${now.toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+
+  const prompts: PendingReactionPrompt[] = input.targets.map((target, idx) => ({
+    id: `react_${now.toString(36)}_${idx}_${Math.random().toString(36).slice(2, 7)}`,
+    batchId,
+    attackerRefId: input.attackerRefId,
+    attackerName: input.attackerName,
+    defenderRefId: target.defenderRefId,
+    ...(target.defenderOwnerId ? { defenderOwnerId: target.defenderOwnerId } : {}),
+    defenderName: target.defenderName,
+    moveId: input.moveId,
+    moveName: input.moveName,
+    ...(input.moveTarget ? { moveTarget: input.moveTarget } : {}),
+    targetIndex: idx,
+    accuracySuccesses: Math.max(0, Math.floor(input.accuracySuccesses)),
+    isNeverMiss: Boolean(input.isNeverMiss),
+    status: 'pending',
+    createdAt: now,
+    ...(target.redirectedFromRefId
+      ? { redirectedFromRefId: target.redirectedFromRefId }
+      : {}),
+  }));
+
+  return {
+    batchId,
+    prompts,
+    primaryPrompt: prompts[0] ?? null,
+  };
+}
+
+export function applySetPendingReactionsInArena(
+  arena: ArenaState,
+  prompts: readonly PendingReactionPrompt[],
+  logEntry?: CombatLogEntry | { kind: CombatLogEntry['kind']; text: string },
+  now: number = Date.now(),
+): ArenaState {
+  const normalizedArena = normalizeArenaState(arena);
+  const normalizedPrompts = normalizePendingReactions(prompts);
+  let nextLog = normalizedArena.combatLog ?? [];
+  if (logEntry) {
+    const entry =
+      'id' in logEntry && 'timestamp' in logEntry
+        ? logEntry
+        : makeLocalLogEntry(normalizedArena.round, logEntry.kind, logEntry.text, now);
+    nextLog = [entry, ...nextLog].slice(0, 40);
+  }
+  return {
+    ...normalizedArena,
+    pendingReactions: normalizedPrompts,
+    pendingReaction: normalizedPrompts[0] ?? null,
+    combatLog: nextLog,
+  };
+}
+
+export function applySetPendingReactionsInRoomDoc(
+  roomDoc: RoomDocument,
+  prompts: readonly PendingReactionPrompt[],
+  logEntry?: CombatLogEntry | { kind: CombatLogEntry['kind']; text: string },
+  now: number = Date.now(),
+): {
+  nextArena: ArenaState;
+  firestoreFields: Record<string, unknown>;
+} {
+  const normalizedDoc = normalizeRoomDocument(roomDoc);
+  const nextArena = applySetPendingReactionsInArena(
+    normalizedDoc.arena,
+    prompts,
+    logEntry,
+    now,
+  );
+  const firestoreFields: Record<string, unknown> = {
+    'arena.pendingReactions': nextArena.pendingReactions ?? [],
+    'arena.pendingReaction': nextArena.pendingReaction ?? null,
+    updatedAt: now,
+  };
+  if (logEntry) {
+    firestoreFields['arena.combatLog'] = nextArena.combatLog;
+  }
+  return {
+    nextArena,
+    firestoreFields: stripUndefined(firestoreFields),
+  };
+}
+
+export interface ResolvePendingReactionByIdInput {
+  promptId?: string;
+  batchId?: string;
+  defenderRefId?: string;
+  status?: 'resolved' | 'dismissed';
+  choice?: PendingReactionExtendedChoice;
+  reactionSuccesses?: number;
+  reactionNegatedHit?: boolean;
+  reactionDamageReduction?: number;
+  summary?: string;
+  incrementActionOnReaction?: boolean;
+  logEntry?: CombatLogEntry | { kind: CombatLogEntry['kind']; text: string };
+}
+
+export function resolvePendingReactionByIdInArena(params: {
+  arena: ArenaState;
+  resolution: ResolvePendingReactionByIdInput;
+  now?: number;
+}): {
+  updated: boolean;
+  prompt: PendingReactionPrompt | null;
+  nextArena: ArenaState;
+  actionIncremented: boolean;
+  logEntry?: CombatLogEntry;
+} {
+  const now = params.now ?? Date.now();
+  const arena = normalizeArenaState(params.arena);
+  const queue = normalizePendingReactions(
+    arena.pendingReactions,
+    arena.pendingReaction,
+  );
+  const { resolution } = params;
+
+  const targetIndex = queue.findIndex((p) => {
+    if (resolution.promptId && p.id === resolution.promptId) return true;
+    if (
+      !resolution.promptId &&
+      resolution.defenderRefId &&
+      p.defenderRefId === resolution.defenderRefId
+    ) {
+      return resolution.batchId ? p.batchId === resolution.batchId : true;
+    }
+    return false;
+  });
+
+  if (targetIndex === -1) {
+    return {
+      updated: false,
+      prompt: null,
+      nextArena: arena,
+      actionIncremented: false,
+    };
+  }
+
+  const current = queue[targetIndex];
+  if (current.status !== 'pending') {
+    return {
+      updated: false,
+      prompt: current,
+      nextArena: arena,
+      actionIncremented: false,
+    };
+  }
+
+  const nextStatus = resolution.status ?? 'resolved';
+  const trimmedSummary = resolution.summary?.trim();
+  const legacyChoice =
+    resolution.choice && VALID_REACTION_CHOICES.has(resolution.choice as PendingReactionChoice)
+      ? (resolution.choice as PendingReactionChoice)
+      : undefined;
+
+  const updatedPrompt: PendingReactionPrompt = {
+    ...current,
+    status: nextStatus,
+    ...(legacyChoice !== undefined ? { resolvedChoice: legacyChoice } : {}),
+    ...(resolution.choice !== undefined ? { reactionChoice: resolution.choice } : {}),
+    ...(resolution.reactionSuccesses !== undefined &&
+    Number.isFinite(resolution.reactionSuccesses)
+      ? { reactionSuccesses: Math.max(0, Math.floor(resolution.reactionSuccesses)) }
+      : {}),
+    ...(resolution.reactionNegatedHit !== undefined
+      ? { reactionNegatedHit: resolution.reactionNegatedHit }
+      : {}),
+    ...(resolution.reactionDamageReduction !== undefined &&
+    Number.isFinite(resolution.reactionDamageReduction)
+      ? { reactionDamageReduction: Math.max(0, resolution.reactionDamageReduction) }
+      : {}),
+    ...(trimmedSummary
+      ? { resolvedSummary: trimmedSummary, reactionSummary: trimmedSummary }
+      : {}),
+  };
+
+  const nextQueue = queue.map((item, idx) =>
+    idx === targetIndex ? updatedPrompt : item,
+  );
+
+  const shouldIncrementAction =
+    Boolean(resolution.incrementActionOnReaction) &&
+    nextStatus === 'resolved' &&
+    resolution.choice !== undefined &&
+    REACTION_ACTION_CONSUMING_CHOICES.has(resolution.choice);
+
+  const trackerRes = shouldIncrementAction
+    ? incrementTurnTrackerActionsForRef(
+        arena.turnTracker,
+        updatedPrompt.defenderRefId,
+        1,
+      )
+    : { nextTracker: arena.turnTracker, incremented: false };
+
+  let nextPendingSingle: PendingReactionPrompt | null = arena.pendingReaction ?? null;
+  if (nextPendingSingle && nextPendingSingle.id === updatedPrompt.id) {
+    nextPendingSingle = nextQueue.find((p) => p.status === 'pending') ?? null;
+  }
+
+  const autoLogText =
+    nextStatus === 'dismissed'
+      ? `🚫 Finestra reazione chiusa per ${updatedPrompt.defenderName} (${updatedPrompt.moveName})${trimmedSummary ? `: ${trimmedSummary}` : ''}`
+      : `🛡️ ${updatedPrompt.defenderName} → ${resolution.choice ? EXTENDED_REACTION_CHOICE_LABEL[resolution.choice] : 'Reazione'} su ${updatedPrompt.moveName}${trimmedSummary ? `: ${trimmedSummary}` : ''}`;
+
+  const logEntry: CombatLogEntry = resolution.logEntry
+    ? 'id' in resolution.logEntry && 'timestamp' in resolution.logEntry
+      ? resolution.logEntry
+      : makeLocalLogEntry(
+          arena.round,
+          resolution.logEntry.kind,
+          resolution.logEntry.text,
+          now,
+        )
+    : makeLocalLogEntry(arena.round, 'reaction', autoLogText, now);
+
+  const nextArena: ArenaState = {
+    ...arena,
+    pendingReactions: nextQueue,
+    pendingReaction: nextPendingSingle,
+    ...(trackerRes.nextTracker ? { turnTracker: trackerRes.nextTracker } : {}),
+    combatLog: [logEntry, ...(arena.combatLog ?? [])].slice(0, 40),
+  };
+
+  return {
+    updated: true,
+    prompt: updatedPrompt,
+    nextArena,
+    actionIncremented: trackerRes.incremented,
+    logEntry,
+  };
+}
+
+export function applyResolvePendingReactionByIdInRoomDoc(
+  roomDoc: RoomDocument,
+  resolution: ResolvePendingReactionByIdInput,
+  now: number = Date.now(),
+): {
+  updated: boolean;
+  prompt: PendingReactionPrompt | null;
+  nextArena: ArenaState;
+  actionIncremented: boolean;
+  firestoreFields: Record<string, unknown>;
+} {
+  const normalizedDoc = normalizeRoomDocument(roomDoc);
+  const res = resolvePendingReactionByIdInArena({
+    arena: normalizedDoc.arena,
+    resolution,
+    now,
+  });
+  if (!res.updated) {
+    return {
+      updated: false,
+      prompt: res.prompt,
+      nextArena: res.nextArena,
+      actionIncremented: false,
+      firestoreFields: {},
+    };
+  }
+  const fields: Record<string, unknown> = {
+    'arena.pendingReactions': res.nextArena.pendingReactions ?? [],
+    'arena.pendingReaction': res.nextArena.pendingReaction ?? null,
+    'arena.combatLog': res.nextArena.combatLog,
+    updatedAt: now,
+  };
+  if (res.actionIncremented && res.nextArena.turnTracker) {
+    fields['arena.turnTracker'] = res.nextArena.turnTracker;
+  }
+  return {
+    updated: true,
+    prompt: res.prompt,
+    nextArena: res.nextArena,
+    actionIncremented: res.actionIncremented,
+    firestoreFields: stripUndefined(fields),
+  };
+}
+
+export function clearPendingReactionBatchInArena(
+  arena: ArenaState,
+  batchId?: string,
+  logEntry?: CombatLogEntry | { kind: CombatLogEntry['kind']; text: string },
+  now: number = Date.now(),
+): ArenaState {
+  const normalizedArena = normalizeArenaState(arena);
+  const currentQueue = normalizePendingReactions(
+    normalizedArena.pendingReactions,
+    normalizedArena.pendingReaction,
+  );
+  const nextQueue = batchId
+    ? currentQueue.filter((p) => p.batchId !== batchId)
+    : [];
+  const nextSingle = batchId
+    ? normalizedArena.pendingReaction?.batchId === batchId
+      ? nextQueue.find((p) => p.status === 'pending') ?? null
+      : normalizedArena.pendingReaction ?? null
+    : null;
+  let nextLog = normalizedArena.combatLog ?? [];
+  if (logEntry) {
+    const entry =
+      'id' in logEntry && 'timestamp' in logEntry
+        ? logEntry
+        : makeLocalLogEntry(normalizedArena.round, logEntry.kind, logEntry.text, now);
+    nextLog = [entry, ...nextLog].slice(0, 40);
+  }
+  return {
+    ...normalizedArena,
+    pendingReactions: nextQueue,
+    pendingReaction: nextSingle,
+    combatLog: nextLog,
+  };
+}
+
+export function applyClearPendingReactionBatchInRoomDoc(
+  roomDoc: RoomDocument,
+  batchId?: string,
+  logEntry?: CombatLogEntry | { kind: CombatLogEntry['kind']; text: string },
+  now: number = Date.now(),
+): {
+  nextArena: ArenaState;
+  firestoreFields: Record<string, unknown>;
+} {
+  const normalizedDoc = normalizeRoomDocument(roomDoc);
+  const nextArena = clearPendingReactionBatchInArena(
+    normalizedDoc.arena,
+    batchId,
+    logEntry,
+    now,
+  );
+  const fields: Record<string, unknown> = {
+    'arena.pendingReactions': nextArena.pendingReactions ?? [],
+    'arena.pendingReaction': nextArena.pendingReaction ?? null,
+    updatedAt: now,
+  };
+  if (logEntry) {
+    fields['arena.combatLog'] = nextArena.combatLog;
+  }
+  return {
+    nextArena,
+    firestoreFields: stripUndefined(fields),
+  };
+}
+
+// --- Schieramenti 2v2 / Orde ---
+
+export interface BattleFormationPayload {
+  allySideIds: string[];
+  foeSideIds: string[];
+  battleFormat?: BattleFormat;
+  selectedTargetIds?: string[];
+  activeRedirections?: TargetRedirectionEffect[];
+  attackerId?: string | null;
+  defenderId?: string | null;
+  turnTracker?: TurnTrackerState;
+  pendingEntryAbilities?: PendingEntryAbilityPrompt[];
+  logEntry?: CombatLogEntry | { kind: CombatLogEntry['kind']; text: string };
+}
+
+export function applyBattleFormationInArena(
+  arena: ArenaState,
+  payload: BattleFormationPayload,
+  now: number = Date.now(),
+): ArenaState {
+  const normalizedArena = normalizeArenaState(arena);
+  const syncedBattlefield = syncBattlefieldSides(
+    ensureBattlefield(normalizedArena.battlefield),
+    payload.allySideIds,
+    payload.foeSideIds,
+    payload.battleFormat,
+  );
+  const nextBattlefield = normalizeBattlefieldState({
+    ...syncedBattlefield,
+    ...(payload.selectedTargetIds !== undefined
+      ? { selectedTargetIds: payload.selectedTargetIds }
+      : {}),
+    ...(payload.activeRedirections !== undefined
+      ? { activeRedirections: payload.activeRedirections }
+      : {}),
+  });
+
+  const nextAllies = nextBattlefield?.allySideIds ?? [];
+  const nextFoes = nextBattlefield?.foeSideIds ?? [];
+  const nextAttackerId =
+    payload.attackerId !== undefined
+      ? payload.attackerId
+      : nextAllies[0] ?? null;
+  const nextDefenderId =
+    payload.defenderId !== undefined
+      ? payload.defenderId
+      : nextFoes[0] ?? null;
+
+  let nextLog = normalizedArena.combatLog ?? [];
+  if (payload.logEntry) {
+    const entry =
+      'id' in payload.logEntry && 'timestamp' in payload.logEntry
+        ? payload.logEntry
+        : makeLocalLogEntry(
+            normalizedArena.round,
+            payload.logEntry.kind,
+            payload.logEntry.text,
+            now,
+          );
+    nextLog = [entry, ...nextLog].slice(0, 40);
+  }
+
+  return {
+    ...normalizedArena,
+    attackerId: nextAttackerId,
+    defenderId: nextDefenderId,
+    ...(nextBattlefield ? { battlefield: nextBattlefield } : {}),
+    ...(payload.turnTracker
+      ? { turnTracker: normalizeTurnTracker(payload.turnTracker, normalizedArena.round) }
+      : {}),
+    ...(payload.pendingEntryAbilities
+      ? {
+          pendingEntryAbilities: normalizePendingEntryAbilities(
+            payload.pendingEntryAbilities,
+          ),
+        }
+      : {}),
+    combatLog: nextLog,
+  };
+}
+
+export function applyBattleFormationInRoomDoc(
+  roomDoc: RoomDocument,
+  payload: BattleFormationPayload,
+  now: number = Date.now(),
+): {
+  nextArena: ArenaState;
+  firestoreFields: Record<string, unknown>;
+} {
+  const normalizedDoc = normalizeRoomDocument(roomDoc);
+  const nextArena = applyBattleFormationInArena(normalizedDoc.arena, payload, now);
+  return {
+    nextArena,
+    firestoreFields: stripUndefined({
+      arena: nextArena,
+      updatedAt: now,
+    }),
+  };
+}
+
+// --- Risoluzione Atomica Multi-Bersaglio 1-Tocco ---
+
+export interface MultiTargetResolutionEntry {
+  targetRefId: string;
+  targetOwnerId?: string;
+  updatedPokemon?: PokemonInstance;
+  statModifiers?: StatModifiers;
+  damageDealt: number;
+  koTriggered: boolean;
+  dodgedOrBlocked?: boolean;
+  absorbedByAbility?: boolean;
+  abilityBoostSummary?: string;
+}
+
+export interface MultiTargetCombatHitPayload {
+  attackerRefId: string;
+  attackerOwnerId?: string;
+  attackerPatch?: Partial<PokemonInstance>;
+  updatedAttacker?: PokemonInstance;
+  attackerStatModifiers?: StatModifiers;
+  targetResolutions: MultiTargetResolutionEntry[];
+  moxieStacksGained?: number;
+  battlefieldPatch?: Partial<BattlefieldState>;
+  clearReactionBatchId?: string;
+  incrementAttackerActions?: number;
+  logEntries: CombatLogEntry[];
+}
+
+export function applyMultiTargetCombatHitInArena(params: {
+  arena: ArenaState;
+  payload: MultiTargetCombatHitPayload;
+  existingAttacker?: PokemonInstance;
+  now?: number;
+}): {
+  nextArena: ArenaState;
+  updatedAttacker?: PokemonInstance;
+  updatedTargets: PokemonInstance[];
+} {
+  const now = params.now ?? Date.now();
+  const { payload } = params;
+  let nextArena = normalizeArenaState(params.arena);
+
+  // Attacker pokemon patch
+  let updatedAttacker: PokemonInstance | undefined;
+  if (payload.updatedAttacker) {
+    updatedAttacker = normalizePokemonInstance(payload.updatedAttacker);
+  } else if (payload.attackerPatch && params.existingAttacker) {
+    updatedAttacker = normalizePokemonInstance({
+      ...params.existingAttacker,
+      ...payload.attackerPatch,
+    });
+  }
+
+  // Attacker stat modifiers & Moxie stack (do not double-apply if attackerStatModifiers already provided)
+  if (payload.attackerStatModifiers) {
+    nextArena = {
+      ...nextArena,
+      attackerModifiers: { ...payload.attackerStatModifiers },
+    };
+  } else if (payload.moxieStacksGained && payload.moxieStacksGained > 0) {
+    const prevMods = { ...(nextArena.attackerModifiers ?? {}) };
+    const nextStr = Math.min(
+      6,
+      Math.max(-6, (prevMods.strength ?? 0) + Math.floor(payload.moxieStacksGained)),
+    );
+    prevMods.strength = nextStr;
+    nextArena = {
+      ...nextArena,
+      attackerModifiers: prevMods,
+    };
+  }
+
+  // Collect updated target pokemons and sync primary defender modifiers if matching
+  const updatedTargets: PokemonInstance[] = [];
+  for (const target of payload.targetResolutions) {
+    if (target.updatedPokemon) {
+      updatedTargets.push(normalizePokemonInstance(target.updatedPokemon));
+    }
+    if (target.statModifiers && target.targetRefId === nextArena.defenderId) {
+      nextArena = {
+        ...nextArena,
+        defenderModifiers: { ...target.statModifiers },
+      };
+    }
+  }
+
+  // Single battlefield patch for the whole batch
+  if (payload.battlefieldPatch) {
+    const mergedField = normalizeBattlefieldState({
+      ...ensureBattlefield(nextArena.battlefield),
+      ...payload.battlefieldPatch,
+    });
+    if (mergedField) {
+      nextArena = {
+        ...nextArena,
+        battlefield: mergedField,
+      };
+    }
+  }
+
+  // Clear pendingReactions batch if requested
+  if (payload.clearReactionBatchId !== undefined) {
+    nextArena = clearPendingReactionBatchInArena(
+      nextArena,
+      payload.clearReactionBatchId,
+      undefined,
+      now,
+    );
+  }
+
+  // Increment attacker actionsUsed in turnTracker ONCE for the whole multi-target move
+  if (payload.incrementAttackerActions && payload.incrementAttackerActions > 0) {
+    const trackerRes = incrementTurnTrackerActionsForRef(
+      nextArena.turnTracker,
+      payload.attackerRefId,
+      payload.incrementAttackerActions,
+    );
+    if (trackerRes.nextTracker) {
+      nextArena = {
+        ...nextArena,
+        turnTracker: trackerRes.nextTracker,
+      };
+    }
+  }
+
+  // Prepend log entries
+  if (payload.logEntries.length > 0) {
+    nextArena = {
+      ...nextArena,
+      combatLog: [...payload.logEntries, ...(nextArena.combatLog ?? [])].slice(0, 40),
+    };
+  }
+
+  return {
+    nextArena,
+    ...(updatedAttacker ? { updatedAttacker } : {}),
+    updatedTargets,
+  };
+}
+
+export function applyMultiTargetCombatHitInRoomDoc(
+  roomDoc: RoomDocument,
+  payload: MultiTargetCombatHitPayload,
+  patchId: string = generatePatchId(),
+  now: number = Date.now(),
+): {
+  nextArena: ArenaState;
+  updatedAttacker?: PokemonInstance;
+  updatedTargets: PokemonInstance[];
+  firestoreFields: Record<string, unknown>;
+} {
+  const normalizedDoc = normalizeRoomDocument(roomDoc);
+  const combatants = buildRoomCombatants(normalizedDoc, '');
+  const existingAttacker = resolveRoomCombatant(
+    combatants,
+    payload.attackerRefId,
+  )?.pokemon;
+
+  const res = applyMultiTargetCombatHitInArena({
+    arena: normalizedDoc.arena,
+    payload,
+    existingAttacker,
+    now,
+  });
+
+  const pokemonsToSync: PokemonInstance[] = [];
+  if (res.updatedAttacker) pokemonsToSync.push(res.updatedAttacker);
+  pokemonsToSync.push(...res.updatedTargets);
+
+  const syncRes =
+    pokemonsToSync.length > 0
+      ? syncPokemonsAcrossRoomDoc(normalizedDoc, pokemonsToSync, patchId, now)
+      : { firestoreFields: {} };
+
+  return {
+    nextArena: res.nextArena,
+    ...(res.updatedAttacker ? { updatedAttacker: res.updatedAttacker } : {}),
+    updatedTargets: res.updatedTargets,
+    firestoreFields: stripUndefined({
+      ...syncRes.firestoreFields,
+      arena: res.nextArena,
+      updatedAt: now,
+    }),
+  };
+}
+
+// --- Subentro Coordinato Multi-KO 1-Clic ---
+
+export interface MultiKoReplacementEntry {
+  side: BattleSide;
+  replacedRefId: string;
+  replacementRefId: string;
+  replacementDisplayName: string;
+  replacementBaseInitiative: number;
+  replacementOwnerId?: string;
+  isPivot?: boolean;
+  updatedReplacementPokemon?: PokemonInstance;
+}
+
+export interface MultiKoReplacementsPayload {
+  replacements: MultiKoReplacementEntry[];
+  entryAbilityPrompts?: PendingEntryAbilityPrompt[];
+  logEntries?: CombatLogEntry[];
+  trickRoomActive?: boolean;
+}
+
+export function applyMultiKoReplacementsInArena(
+  arena: ArenaState,
+  payload: MultiKoReplacementsPayload,
+): {
+  nextArena: ArenaState;
+  updatedPokemons: PokemonInstance[];
+} {
+  const normalizedArena = normalizeArenaState(arena);
+  const sides = resolveBattleSides(normalizedArena);
+  let allySideIds = [...sides.allySideIds];
+  let foeSideIds = [...sides.foeSideIds];
+  let nextAttackerId = normalizedArena.attackerId;
+  let nextDefenderId = normalizedArena.defenderId;
+  let nextTracker: TurnTrackerState = normalizedArena.turnTracker
+    ? normalizeTurnTracker(normalizedArena.turnTracker, normalizedArena.round)
+    : createDefaultTurnTracker(normalizedArena.round);
+  const updatedPokemons: PokemonInstance[] = [];
+
+  for (const rep of payload.replacements) {
+    if (rep.side === 'ally') {
+      const idx = allySideIds.indexOf(rep.replacedRefId);
+      if (idx !== -1) {
+        allySideIds[idx] = rep.replacementRefId;
+      } else if (!allySideIds.includes(rep.replacementRefId)) {
+        allySideIds.push(rep.replacementRefId);
+      }
+      if (nextAttackerId === rep.replacedRefId) {
+        nextAttackerId = rep.replacementRefId;
+      }
+    } else {
+      const idx = foeSideIds.indexOf(rep.replacedRefId);
+      if (idx !== -1) {
+        foeSideIds[idx] = rep.replacementRefId;
+      } else if (!foeSideIds.includes(rep.replacementRefId)) {
+        foeSideIds.push(rep.replacementRefId);
+      }
+      if (nextDefenderId === rep.replacedRefId) {
+        nextDefenderId = rep.replacementRefId;
+      }
+    }
+
+    const switchRes = replaceCombatantOnSwitch(
+      nextTracker,
+      rep.replacedRefId,
+      {
+        refId: rep.replacementRefId,
+        displayName: rep.replacementDisplayName,
+        baseInitiative: rep.replacementBaseInitiative,
+        side: rep.side === 'ally' ? 'players' : 'foes',
+        ...(rep.replacementOwnerId ? { ownerId: rep.replacementOwnerId } : {}),
+      },
+      {
+        isPivot: Boolean(rep.isPivot),
+        trickRoomActive: payload.trickRoomActive,
+      },
+    );
+    nextTracker = switchRes.tracker;
+
+    if (rep.updatedReplacementPokemon) {
+      updatedPokemons.push(normalizePokemonInstance(rep.updatedReplacementPokemon));
+    }
+  }
+
+  allySideIds = Array.from(new Set(allySideIds));
+  foeSideIds = Array.from(new Set(foeSideIds));
+
+  const syncedBattlefield = normalizeBattlefieldState(
+    syncBattlefieldSides(
+      ensureBattlefield(normalizedArena.battlefield),
+      allySideIds,
+      foeSideIds,
+      sides.format,
+    ),
+  );
+
+  const nextEntryQueue = payload.entryAbilityPrompts?.length
+    ? enqueueEntryAbilityPrompts(
+        normalizedArena.pendingEntryAbilities,
+        payload.entryAbilityPrompts,
+      )
+    : normalizedArena.pendingEntryAbilities ?? [];
+
+  const nextLog = payload.logEntries?.length
+    ? [...payload.logEntries, ...(normalizedArena.combatLog ?? [])].slice(0, 40)
+    : normalizedArena.combatLog ?? [];
+
+  const nextArena: ArenaState = {
+    ...normalizedArena,
+    attackerId: nextAttackerId ?? allySideIds[0] ?? null,
+    defenderId: nextDefenderId ?? foeSideIds[0] ?? null,
+    ...(syncedBattlefield ? { battlefield: syncedBattlefield } : {}),
+    turnTracker: nextTracker,
+    pendingEntryAbilities: nextEntryQueue,
+    combatLog: nextLog,
+  };
+
+  return {
+    nextArena,
+    updatedPokemons,
+  };
+}
+
+export function deployMultiKoReplacementsInRoomDoc(
+  roomDoc: RoomDocument,
+  payload: MultiKoReplacementsPayload,
+  patchId: string = generatePatchId(),
+  now: number = Date.now(),
+): {
+  nextArena: ArenaState;
+  updatedPokemons: PokemonInstance[];
+  firestoreFields: Record<string, unknown>;
+} {
+  const normalizedDoc = normalizeRoomDocument(roomDoc);
+  const res = applyMultiKoReplacementsInArena(normalizedDoc.arena, payload);
+
+  const syncRes =
+    res.updatedPokemons.length > 0
+      ? syncPokemonsAcrossRoomDoc(
+          normalizedDoc,
+          res.updatedPokemons,
+          patchId,
+          now,
+        )
+      : { firestoreFields: {} };
+
+  return {
+    nextArena: res.nextArena,
+    updatedPokemons: res.updatedPokemons,
+    firestoreFields: stripUndefined({
+      ...syncRes.firestoreFields,
+      arena: res.nextArena,
+      updatedAt: now,
+    }),
+  };
+}
