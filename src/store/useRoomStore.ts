@@ -35,11 +35,15 @@ import {
   normalizePcBox,
   normalizeRoomCode,
   type ApplyEntryAbilityOptions,
+  type BattleFormationPayload,
   type CaughtPokemonDestination,
   type CombatHitResolutionPayload,
   type CompleteBattleWithRewardsPayload,
   type DeployNpcReplacementPayload,
   type InitiativeEntry,
+  type MultiKoReplacementsPayload,
+  type MultiTargetCombatHitPayload,
+  type ResolvePendingReactionByIdInput,
   type RoomConnectionStatus,
   type RoomDocument,
   type RoomEvolutionPayload,
@@ -53,9 +57,12 @@ import {
   appendRoomCombatLogTransaction,
   applyRoomEntryAbilityPromptTransaction,
   clearRoomMasterRequestTransaction,
+  clearRoomPendingReactionsTransaction,
   commitRoomCombatHitResolutionTransaction,
+  commitRoomMultiTargetCombatHitTransaction,
   completeRoomBattleWithRewardsTransaction,
   completeRoomMasterRequestTransaction,
+  deployRoomMultiKoReplacementsTransaction,
   deployRoomNpcReplacementTransaction,
   depositRoomPokemonToPcBoxTransaction,
   dismissRoomEntryAbilityPromptTransaction,
@@ -72,10 +79,13 @@ import {
   patchRoomMasterBattleOptions as patchRoomMasterBattleOptionsService,
   patchRoomPokemonTransaction,
   removeRoomPcBoxPokemonTransaction,
+  resolveRoomPendingReactionByIdTransaction,
   resolveRoomPendingReactionTransaction,
   runRoomGroupRestTransaction,
   sendWildToRoomArenaTransaction,
+  setRoomBattleFormationTransaction,
   setRoomPendingReactionTransaction,
+  setRoomPendingReactionsTransaction,
   subscribeToRoom,
   swapRoomTeamWithPcBoxTransaction,
   syncPlayerEntry,
@@ -185,6 +195,37 @@ interface RoomStoreState {
       logEntry?: { kind: CombatLogEntry['kind']; text: string };
     },
   ) => Promise<PendingReactionPrompt | null>;
+  setRoomPendingReactions: (
+    prompts: readonly PendingReactionPrompt[],
+    logEntry?: CombatLogEntry | { kind: CombatLogEntry['kind']; text: string },
+  ) => Promise<ArenaState | null>;
+  resolveRoomPendingReactionById: (
+    resolution: ResolvePendingReactionByIdInput,
+  ) => Promise<{
+    updated: boolean;
+    prompt: PendingReactionPrompt | null;
+    actionIncremented: boolean;
+  } | null>;
+  clearRoomPendingReactions: (
+    batchId?: string,
+    logEntry?: CombatLogEntry | { kind: CombatLogEntry['kind']; text: string },
+  ) => Promise<ArenaState | null>;
+  setRoomBattleFormation: (
+    payload: BattleFormationPayload,
+  ) => Promise<ArenaState | null>;
+  commitRoomMultiTargetCombatHit: (
+    payload: MultiTargetCombatHitPayload,
+  ) => Promise<{
+    nextArena: ArenaState;
+    updatedAttacker?: PokemonInstance;
+    updatedTargets: PokemonInstance[];
+  } | null>;
+  deployRoomMultiKoReplacements: (
+    payload: MultiKoReplacementsPayload,
+  ) => Promise<{
+    nextArena: ArenaState;
+    updatedPokemons: PokemonInstance[];
+  } | null>;
   commitRoomCombatHitResolution: (
     payload: CombatHitResolutionPayload,
   ) => Promise<{
@@ -942,6 +983,9 @@ export const useRoomStore = create<RoomStoreState>()(
             'arena.defenderModifierChannels': {},
             'arena.turnTracker': createDefaultTurnTracker(1),
             'arena.pendingReaction': null,
+            'arena.pendingReactions': [],
+            'arena.battlefield.selectedTargetIds': [],
+            'arena.battlefield.activeRedirections': [],
             'arena.activeNpcTrainerId': null,
             'arena.pendingEntryAbilities': [],
             'liveBattle.sceneIgnoredPain': {},
@@ -1003,6 +1047,112 @@ export const useRoomStore = create<RoomStoreState>()(
           }
           return res;
         } catch (err) {
+          set({ errorMessage: formatFirestoreError(err) });
+          return null;
+        }
+      },
+
+      setRoomPendingReactions: async (prompts, logEntry) => {
+        const state = get();
+        if (!state.roomCode) return null;
+        try {
+          const res = await setRoomPendingReactionsTransaction(
+            state.roomCode,
+            prompts,
+            logEntry,
+          );
+          if (get().errorMessage) set({ errorMessage: null });
+          return res;
+        } catch (err) {
+          set({ errorMessage: formatFirestoreError(err) });
+          return null;
+        }
+      },
+
+      resolveRoomPendingReactionById: async (resolution) => {
+        const state = get();
+        if (!state.roomCode) return null;
+        try {
+          const res = await resolveRoomPendingReactionByIdTransaction(
+            state.roomCode,
+            resolution,
+          );
+          if (get().errorMessage) set({ errorMessage: null });
+          return res;
+        } catch (err) {
+          set({ errorMessage: formatFirestoreError(err) });
+          return null;
+        }
+      },
+
+      clearRoomPendingReactions: async (batchId, logEntry) => {
+        const state = get();
+        if (!state.roomCode) return null;
+        try {
+          const res = await clearRoomPendingReactionsTransaction(
+            state.roomCode,
+            batchId,
+            logEntry,
+          );
+          if (get().errorMessage) set({ errorMessage: null });
+          return res;
+        } catch (err) {
+          set({ errorMessage: formatFirestoreError(err) });
+          return null;
+        }
+      },
+
+      setRoomBattleFormation: async (payload) => {
+        const state = get();
+        if (!state.roomCode) return null;
+        try {
+          const res = await setRoomBattleFormationTransaction(
+            state.roomCode,
+            payload,
+          );
+          if (get().errorMessage) set({ errorMessage: null });
+          return res;
+        } catch (err) {
+          set({ errorMessage: formatFirestoreError(err) });
+          return null;
+        }
+      },
+
+      commitRoomMultiTargetCombatHit: async (payload) => {
+        const state = get();
+        if (!state.roomCode) return null;
+        const patchId = generatePatchId();
+        pendingPatchIds.add(patchId);
+        try {
+          const res = await commitRoomMultiTargetCombatHitTransaction(
+            state.roomCode,
+            payload,
+            patchId,
+          );
+          if (get().errorMessage) set({ errorMessage: null });
+          return res;
+        } catch (err) {
+          pendingPatchIds.delete(patchId);
+          set({ errorMessage: formatFirestoreError(err) });
+          return null;
+        }
+      },
+
+      deployRoomMultiKoReplacements: async (payload) => {
+        const state = get();
+        if (!state.roomCode) return null;
+        const patchId = generatePatchId();
+        pendingPatchIds.add(patchId);
+        try {
+          const res = await deployRoomMultiKoReplacementsTransaction(
+            state.roomCode,
+            payload,
+            patchId,
+          );
+          if (get().errorMessage) set({ errorMessage: null });
+          return res;
+        } catch (err) {
+          pendingPatchIds.delete(patchId);
           set({ errorMessage: formatFirestoreError(err) });
           return null;
         }

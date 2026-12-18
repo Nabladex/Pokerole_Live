@@ -182,6 +182,21 @@ export interface MasterBattleOptions {
   freePokeballs?: boolean;
 }
 
+export type BattleFormat = '1v1' | '2v2' | 'horde';
+
+export type BattleSide = 'ally' | 'foe';
+
+export type TargetRedirectionKind = 'follow_me' | 'rage_powder' | 'bodyguard';
+
+export interface TargetRedirectionEffect {
+  refId: string;
+  side: BattleSide;
+  kind: TargetRedirectionKind;
+  sourceLabel: string;
+  protectedRefId?: string;
+  round: number;
+}
+
 export interface BattlefieldState extends MasterBattleOptions {
   terrain: TerrainId;
   attackerHazards: EntryHazardId[];
@@ -201,6 +216,11 @@ export interface BattlefieldState extends MasterBattleOptions {
   extraDefenderIds?: string[];
   attackerTailwindRounds?: number;
   defenderTailwindRounds?: number;
+  battleFormat?: BattleFormat;
+  allySideIds?: string[];
+  foeSideIds?: string[];
+  selectedTargetIds?: string[];
+  activeRedirections?: TargetRedirectionEffect[];
 }
 
 export type TimeOfDayId = 'day' | 'night';
@@ -324,6 +344,21 @@ export interface PendingReactionPrompt {
   resolvedChoice?: PendingReactionChoice;
   resolvedSummary?: string;
   createdAt: number;
+  batchId?: string;
+  moveTarget?: import('./data').MoveTarget;
+  targetIndex?: number;
+  reactionChoice?:
+    | 'dodge'
+    | 'clash'
+    | 'reaction_move'
+    | 'take_hit'
+    | 'shield'
+    | 'auto_immune';
+  reactionSuccesses?: number;
+  reactionNegatedHit?: boolean;
+  reactionDamageReduction?: number;
+  reactionSummary?: string;
+  redirectedFromRefId?: string;
 }
 
 export type OutOfRangeZone = 'sky' | 'underground' | 'underwater' | 'shadow';
@@ -377,6 +412,8 @@ export interface PendingEntryAbilityPrompt {
   copiedAbilityId?: string;
   revealedItemId?: string;
   infoOnly?: boolean;
+  targetRefId?: string;
+  targetRefIds?: string[];
 }
 
 export interface BattleVictorySummary {

@@ -14,14 +14,18 @@ import {
   applyDismissEntryAbilityPromptInRoomDoc,
   applyEndOfRoundTickInArena,
   applyEnqueueEntryAbilityPromptsInRoomDoc,
+  applyEntryAbilityPromptInArena,
   applyEntryAbilityPromptInRoomDoc,
   applyEvolutionInRoomDoc,
   applyGroupRestInRoomDoc,
   applyGroupRewardInRoomDoc,
   applyItemTransferInRoomDoc,
   applyMoneyTransferInRoomDoc,
+  applyMultiTargetCombatHitInRoomDoc,
   applyPokemonPatchInRoomDoc,
   applyRemovePcBoxPokemonInRoomDoc,
+  applyResolvePendingReactionByIdInRoomDoc,
+  applySetPendingReactionsInRoomDoc,
   applySwapTeamPcBoxInRoomDoc,
   applyUpdatePcBoxPokemonInRoomDoc,
   applyVitaminInRoomDoc,
@@ -31,20 +35,25 @@ import {
   completeBattleWithRewardsInRoomDoc,
   completeMasterActionRequest,
   createMasterActionRequest,
+  createPendingReactionBatch,
   createPendingReactionPrompt,
+  deployMultiKoReplacementsInRoomDoc,
   deployNpcReplacementInRoomDoc,
   formatPendingReactionPromptLog,
   formatPendingReactionResolutionLog,
   formatTurnTrackerLog,
   isMasterRequestPendingFor,
   normalizeArenaState,
+  normalizeBattlefieldState,
   normalizeMasterBattleOptions,
   normalizeMasterRequest,
   normalizePendingEntryAbilities,
   normalizePendingReaction,
+  normalizePendingReactions,
   normalizePokemonInstance,
   normalizeRoomDocument,
   normalizeTurnTracker,
+  resolvePendingReactionByIdInArena,
   resolvePendingReactionPrompt,
   createEmptyLiveBattle,
   generatePlayerId,
@@ -2165,6 +2174,538 @@ describe('alpha-2.3.S Blocco D - Store & Transazioni Live Mosse, Abilità e Ogge
   });
 });
 
+describe('alpha-2.4.S Blocco 2.4-B - Coda pendingReactions parallela, 2v2/Orde e subentro multi-KO', () => {
+  const hasUndefinedDeep = (val: unknown): boolean => {
+    if (val === undefined) return true;
+    if (Array.isArray(val)) return val.some(hasUndefinedDeep);
+    if (val && typeof val === 'object') {
+      return Object.values(val as Record<string, unknown>).some(hasUndefinedDeep);
+    }
+    return false;
+  };
 
+  const mkMon = (
+    id: string,
+    nickname: string,
+    overrides: Partial<PokemonInstance> = {},
+  ): PokemonInstance =>
+    normalizePokemonInstance({
+      instanceId: id,
+      speciesId: 'bulbasaur',
+      nickname,
+      rank: 'starter',
+      attributes: { strength: 2, dexterity: 2, vitality: 2, special: 2, insight: 2 },
+      skills: {
+        brawl: 1,
+        channel: 1,
+        clash: 1,
+        evasion: 1,
+        alert: 1,
+        athletic: 1,
+        nature: 1,
+        stealth: 1,
+      },
+      currentHp: 6,
+      currentWill: 3,
+      lethalDamage: 0,
+      statuses: [],
+      knownMoveIds: ['tackle', 'surf'],
+      abilityId: 'overgrow',
+      trainingPoints: 0,
+      loyalty: 2,
+      socialAttributes: { tough: 1, cool: 1, beauty: 1, cute: 1, clever: 1 },
+      nature: 'Docile',
+      happiness: 2,
+      ...overrides,
+    });
 
+  it('1. Retrocompatibilità & stripUndefined: documenti legacy si normalizzano senza undefined', () => {
+    const legacyPrompt = createPendingReactionPrompt(
+      {
+        attackerRefId: 'player:plr_1:mon-1',
+        attackerName: 'Bulba',
+        defenderRefId: 'wild:foe-1',
+        defenderName: 'Pidgey',
+        moveId: 'tackle',
+        moveName: 'Azione',
+        accuracySuccesses: 2,
+      },
+      1000,
+    );
 
+    const normalizedArena = normalizeArenaState({
+      attackerId: 'player:plr_1:mon-1',
+      defenderId: 'wild:foe-1',
+      round: 1,
+      pendingReaction: legacyPrompt,
+      // pendingReactions assente (documento legacy)
+      battlefield: {
+        terrain: 'none',
+        attackerHazards: [],
+        defenderHazards: [],
+        attackerScreens: [],
+        defenderScreens: [],
+      },
+    });
+
+    expect(normalizedArena.pendingReaction?.id).toBe(legacyPrompt.id);
+    expect(normalizedArena.pendingReactions).toHaveLength(1);
+    expect(normalizedArena.pendingReactions?.[0].id).toBe(legacyPrompt.id);
+    expect(normalizedArena.battlefield?.battleFormat).toBe('1v1');
+    expect(normalizedArena.battlefield?.allySideIds).toEqual([]);
+    expect(normalizedArena.battlefield?.foeSideIds).toEqual([]);
+    expect(normalizedArena.battlefield?.selectedTargetIds).toEqual([]);
+    expect(normalizedArena.battlefield?.activeRedirections).toEqual([]);
+    expect(hasUndefinedDeep(stripUndefined(normalizedArena))).toBe(false);
+
+    // normalizePendingReactions filters malformed items
+    const filtered = normalizePendingReactions([null, {}, { id: 'x' }, legacyPrompt]);
+    expect(filtered).toHaveLength(1);
+    expect(normalizeBattlefieldState(null)).toBeUndefined();
+  });
+
+  it('2. Concorrenza pendingReactions[]: due difensori risolvono in chiamate separate senza sovrascriversi', () => {
+    const batch = createPendingReactionBatch(
+      {
+        batchId: 'batch-2v2-1',
+        attackerRefId: 'atk-1',
+        attackerName: 'Blastoise',
+        moveId: 'surf',
+        moveName: 'Surf',
+        moveTarget: 'allFoes',
+        accuracySuccesses: 3,
+        targets: [
+          { defenderRefId: 'def-1', defenderOwnerId: 'plr_1', defenderName: 'Charmeleon' },
+          { defenderRefId: 'def-2', defenderOwnerId: 'plr_2', defenderName: 'Graveler' },
+        ],
+      },
+      2000,
+    );
+
+    const baseDoc = buildFreshRoomDocument({
+      roomCode: 'CONC22',
+      hostId: 'plr_master',
+      trainerName: 'Master',
+      trainerRank: 'master',
+      defenseMode: 'videogame',
+      patchId: 'init_1',
+      now: 2000,
+    });
+
+    const tracker = {
+      ...createDefaultTurnTracker(1),
+      entries: [
+        { refId: 'atk-1', displayName: 'Blastoise', side: 'players' as const, baseInitiative: 3, initiativeDie: 4, initiativeTotal: 7, actionsUsed: 0, turnCompleted: false },
+        { refId: 'def-1', displayName: 'Charmeleon', side: 'foes' as const, baseInitiative: 4, initiativeDie: 3, initiativeTotal: 7, actionsUsed: 0, turnCompleted: false },
+        { refId: 'def-2', displayName: 'Graveler', side: 'foes' as const, baseInitiative: 2, initiativeDie: 2, initiativeTotal: 4, actionsUsed: 0, turnCompleted: false },
+      ],
+    };
+
+    const withBatch = applySetPendingReactionsInRoomDoc(
+      { ...baseDoc, arena: { ...baseDoc.arena, turnTracker: tracker } },
+      batch.prompts,
+      undefined,
+      2001,
+    );
+
+    expect(withBatch.nextArena.pendingReactions).toHaveLength(2);
+    expect(withBatch.nextArena.pendingReaction?.id).toBe(batch.prompts[0].id);
+
+    // Giocatore 1 schiva (consuma azione)
+    const afterP1 = applyResolvePendingReactionByIdInRoomDoc(
+      { ...baseDoc, arena: withBatch.nextArena },
+      {
+        promptId: batch.prompts[0].id,
+        choice: 'dodge',
+        reactionSuccesses: 3,
+        reactionNegatedHit: true,
+        summary: 'Schiva l’onda',
+        incrementActionOnReaction: true,
+      },
+      2002,
+    );
+
+    expect(afterP1.updated).toBe(true);
+    expect(afterP1.actionIncremented).toBe(true);
+    expect(hasUndefinedDeep(afterP1.firestoreFields)).toBe(false);
+
+    // Giocatore 2 incassa il colpo (NON consuma azione)
+    const afterP2 = applyResolvePendingReactionByIdInRoomDoc(
+      { ...baseDoc, arena: afterP1.nextArena },
+      {
+        promptId: batch.prompts[1].id,
+        choice: 'take_hit',
+        summary: 'Incassa in pieno',
+        incrementActionOnReaction: true,
+      },
+      2003,
+    );
+
+    expect(afterP2.updated).toBe(true);
+    expect(afterP2.actionIncremented).toBe(false);
+
+    const resolvedQueue = afterP2.nextArena.pendingReactions ?? [];
+    expect(resolvedQueue[0].status).toBe('resolved');
+    expect(resolvedQueue[0].reactionChoice).toBe('dodge');
+    expect(resolvedQueue[0].reactionNegatedHit).toBe(true);
+    expect(resolvedQueue[1].status).toBe('resolved');
+    expect(resolvedQueue[1].reactionChoice).toBe('take_hit');
+    expect(afterP2.nextArena.pendingReaction).toBeNull();
+
+    const def1Entry = afterP2.nextArena.turnTracker?.entries.find((e) => e.refId === 'def-1');
+    const def2Entry = afterP2.nextArena.turnTracker?.entries.find((e) => e.refId === 'def-2');
+    expect(def1Entry?.actionsUsed).toBe(1);
+    expect(def2Entry?.actionsUsed).toBe(0);
+
+    // Idempotenza: ri-risolvere lo stesso prompt non altera stato
+    const idempotent = resolvePendingReactionByIdInArena({
+      arena: afterP2.nextArena,
+      resolution: { promptId: batch.prompts[0].id, choice: 'take_hit' },
+    });
+    expect(idempotent.updated).toBe(false);
+  });
+
+  it('3. Prepotenza 2v2 multi-bersaglio: colpisce foe1 e rispetta immunità Corpochiaro su foe2', () => {
+    const actor = mkMon('growlithe-1', 'Growlithe', { abilityId: 'intimidate' });
+    const foe1 = mkMon('foe-1', 'Machop', { abilityId: 'guts' });
+    const foe2 = mkMon('foe-2', 'Beldum', { abilityId: 'clear-body' });
+
+    const prompt: PendingEntryAbilityPrompt = {
+      id: 'entry-intimidate-2v2',
+      combatantRefId: 'player:growlithe-1',
+      pokemonId: 'growlithe-1',
+      pokemonName: 'Growlithe',
+      side: 'attacker',
+      abilityId: 'intimidate',
+      abilityNameIt: 'Prepotenza',
+      effectKind: 'intimidate',
+      summaryIt: 'Riduce la Forza dei nemici',
+      targetRefIds: ['wild:foe-1', 'wild:foe-2'],
+    };
+
+    const arena = normalizeArenaState({
+      attackerId: 'player:growlithe-1',
+      defenderId: 'wild:foe-1',
+      round: 1,
+      pendingEntryAbilities: [prompt],
+      battlefield: {
+        terrain: 'none',
+        attackerHazards: [],
+        defenderHazards: [],
+        attackerScreens: [],
+        defenderScreens: [],
+        battleFormat: '2v2',
+        allySideIds: ['player:growlithe-1'],
+        foeSideIds: ['wild:foe-1', 'wild:foe-2'],
+      },
+    });
+
+    const res = applyEntryAbilityPromptInArena({
+      arena,
+      weather: 'none',
+      promptId: prompt.id,
+      options: {
+        actorPokemon: actor,
+        opponentPokemonsByRef: {
+          'wild:foe-1': foe1,
+          'wild:foe-2': foe2,
+        },
+        targetAbilityIdsByRef: {
+          'wild:foe-1': ['guts'],
+          'wild:foe-2': ['clear-body'],
+        },
+      },
+      now: 3000,
+    });
+
+    expect(res.applied).toBe(true);
+    expect(res.affectedTargetRefIds).toEqual(['wild:foe-1']);
+    expect(res.immuneTargetRefIds).toEqual(['wild:foe-2']);
+    expect(res.nextArena.defenderModifiers.strength).toBe(-1);
+    expect(res.nextArena.pendingEntryAbilities).toHaveLength(0);
+    expect(res.logEntry?.text).toContain('Machop');
+    expect(res.logEntry?.text).toContain('Beldum');
+  });
+
+  it('4. Risoluzione atomica multi-bersaglio: 3 nemici cross-roster, 1 schivata, 2 KO, Arroganza x2, 1 azione', () => {
+    const atk = mkMon('atk-moxie', 'Krookodile', { abilityId: 'moxie', currentHp: 8 });
+    const wild1 = mkMon('wild-1', 'Zubat', { currentHp: 4 });
+    const wild2 = mkMon('wild-2', 'Rattata', { currentHp: 4 });
+    const npcMon = mkMon('npc-1', 'Geodude', { currentHp: 5 });
+
+    const baseDoc = buildFreshRoomDocument({
+      roomCode: 'AOE3X1',
+      hostId: 'plr_master',
+      trainerName: 'Master',
+      trainerRank: 'master',
+      defenseMode: 'videogame',
+      patchId: 'init_aoe',
+      now: 4000,
+    });
+
+    const batch = createPendingReactionBatch(
+      {
+        batchId: 'batch-eq',
+        attackerRefId: 'plr_1:atk-moxie',
+        attackerName: 'Krookodile',
+        moveId: 'earthquake',
+        moveName: 'Terremoto',
+        moveTarget: 'allFoes',
+        accuracySuccesses: 3,
+        targets: [
+          { defenderRefId: 'wild:wild-1', defenderName: 'Zubat' },
+          { defenderRefId: 'wild:wild-2', defenderName: 'Rattata' },
+          { defenderRefId: 'npc:npc-1', defenderName: 'Geodude' },
+        ],
+      },
+      4000,
+    );
+
+    const doc: RoomDocument = normalizeRoomDocument({
+      ...baseDoc,
+      wildRoster: [wild1, wild2],
+      npcRoster: [
+        {
+          id: 'npc_rock',
+          name: 'Brock',
+          title: 'Capopalestra',
+          rank: 'rookie',
+          team: [npcMon],
+        },
+      ],
+      players: {
+        ...baseDoc.players,
+        plr_1: {
+          playerId: 'plr_1',
+          trainerName: 'Alice',
+          trainerRank: 'starter',
+          role: 'player',
+          team: [atk],
+          pcBox: [],
+          joinedAt: 4000,
+          updatedAt: 4000,
+          lastPatchId: 'init_p1',
+        },
+      },
+      arena: {
+        ...baseDoc.arena,
+        attackerId: 'plr_1:atk-moxie',
+        defenderId: 'wild:wild-1',
+        pendingReaction: batch.primaryPrompt,
+        pendingReactions: batch.prompts,
+        turnTracker: {
+          ...createDefaultTurnTracker(1),
+          entries: [
+            {
+              refId: 'plr_1:atk-moxie',
+              displayName: 'Krookodile',
+              side: 'players',
+              baseInitiative: 4,
+              initiativeDie: 5,
+              initiativeTotal: 9,
+              actionsUsed: 0,
+              turnCompleted: false,
+            },
+          ],
+        },
+      },
+    });
+
+    const hitRes = applyMultiTargetCombatHitInRoomDoc(
+      doc,
+      {
+        attackerRefId: 'plr_1:atk-moxie',
+        attackerOwnerId: 'plr_1',
+        attackerPatch: { currentWill: atk.currentWill - 1 },
+        moxieStacksGained: 2,
+        targetResolutions: [
+          {
+            targetRefId: 'wild:wild-1',
+            damageDealt: 0,
+            koTriggered: false,
+            dodgedOrBlocked: true,
+          },
+          {
+            targetRefId: 'wild:wild-2',
+            updatedPokemon: { ...wild2, currentHp: 0 },
+            damageDealt: 4,
+            koTriggered: true,
+          },
+          {
+            targetRefId: 'npc:npc-1',
+            updatedPokemon: { ...npcMon, currentHp: 0 },
+            damageDealt: 5,
+            koTriggered: true,
+          },
+        ],
+        clearReactionBatchId: 'batch-eq',
+        incrementAttackerActions: 1,
+        logEntries: [
+          {
+            id: 'log-eq-1',
+            timestamp: '12:00',
+            round: 1,
+            kind: 'damage',
+            text: 'Terremoto colpisce 2/3 bersagli (2 KO, Arroganza +2 Forza)!',
+          },
+        ],
+      },
+      'patch_eq_1',
+      4005,
+    );
+
+    expect(hitRes.nextArena.attackerModifiers.strength).toBe(2);
+    expect(hitRes.nextArena.pendingReactions).toHaveLength(0);
+    expect(hitRes.nextArena.pendingReaction).toBeNull();
+    expect(hitRes.nextArena.turnTracker?.entries[0].actionsUsed).toBe(1);
+    expect(hitRes.updatedAttacker?.currentWill).toBe(atk.currentWill - 1);
+    expect(hasUndefinedDeep(hitRes.firestoreFields)).toBe(false);
+
+    const nextWildRoster = hitRes.firestoreFields.wildRoster as PokemonInstance[];
+    const nextNpcRoster = hitRes.firestoreFields.npcRoster as NpcTrainer[];
+    expect(nextWildRoster.find((p) => p.instanceId === 'wild-1')?.currentHp).toBe(4);
+    expect(nextWildRoster.find((p) => p.instanceId === 'wild-2')?.currentHp).toBe(0);
+    expect(nextNpcRoster[0].team[0].currentHp).toBe(0);
+
+    // Local store parity: commitMultiTargetCombatHit updates team/wildRoster/npcRoster
+    const prev = useGameStore.getState();
+    useGameStore.setState({
+      team: [atk],
+      wildRoster: [wild1, wild2],
+      npcRoster: [
+        { id: 'npc_rock', name: 'Brock', title: 'Capopalestra', rank: 'rookie', team: [npcMon] },
+      ],
+      arena: doc.arena,
+    });
+    useGameStore.getState().commitMultiTargetCombatHit({
+      attackerRefId: 'atk-moxie',
+      attackerPatch: { currentWill: 1 },
+      moxieStacksGained: 2,
+      targetResolutions: [
+        { targetRefId: 'wild-2', updatedPokemon: { ...wild2, currentHp: 0 }, damageDealt: 4, koTriggered: true },
+        { targetRefId: 'npc-1', updatedPokemon: { ...npcMon, currentHp: 0 }, damageDealt: 5, koTriggered: true },
+      ],
+      clearReactionBatchId: 'batch-eq',
+      incrementAttackerActions: 1,
+      logEntries: [],
+    });
+    const after = useGameStore.getState();
+    expect(after.team[0].currentWill).toBe(1);
+    expect(after.wildRoster.find((p) => p.instanceId === 'wild-2')?.currentHp).toBe(0);
+    expect(after.npcRoster[0].team[0].currentHp).toBe(0);
+    expect(after.arena.pendingReactions).toHaveLength(0);
+    useGameStore.setState({
+      team: prev.team,
+      wildRoster: prev.wildRoster,
+      npcRoster: prev.npcRoster,
+      arena: prev.arena,
+    });
+  });
+
+  it('5. Subentro coordinato multi-KO: sostituisce 2 KO in un solo passaggio e aggiorna fianchi e turnTracker', () => {
+    const baseDoc = buildFreshRoomDocument({
+      roomCode: 'MKO2V2',
+      hostId: 'plr_master',
+      trainerName: 'Master',
+      trainerRank: 'master',
+      defenseMode: 'videogame',
+      patchId: 'init_mko',
+      now: 5000,
+    });
+
+    const rep1 = mkMon('wild-3', 'Pidgeotto', { currentHp: 6 });
+    const rep2 = mkMon('wild-4', 'Vulpix', { currentHp: 5 });
+
+    const doc: RoomDocument = normalizeRoomDocument({
+      ...baseDoc,
+      wildRoster: [
+        mkMon('wild-1', 'Zubat', { currentHp: 0 }),
+        mkMon('wild-2', 'Rattata', { currentHp: 0 }),
+        rep1,
+        rep2,
+      ],
+      arena: {
+        ...baseDoc.arena,
+        attackerId: 'ally-1',
+        defenderId: 'wild:wild-1',
+        battlefield: {
+          terrain: 'none',
+          attackerHazards: [],
+          defenderHazards: ['stealth-rock'],
+          attackerScreens: [],
+          defenderScreens: [],
+          battleFormat: '2v2',
+          allySideIds: ['ally-1', 'ally-2'],
+          foeSideIds: ['wild:wild-1', 'wild:wild-2'],
+          activeRedirections: [
+            {
+              refId: 'ally-1',
+              side: 'ally',
+              kind: 'follow_me',
+              sourceLabel: 'Sonoqui',
+              round: 1,
+            },
+          ],
+        },
+        turnTracker: {
+          ...createDefaultTurnTracker(1),
+          entries: [
+            { refId: 'ally-1', displayName: 'Ally1', side: 'players', baseInitiative: 4, initiativeDie: 4, initiativeTotal: 8, actionsUsed: 1, turnCompleted: false },
+            { refId: 'wild:wild-1', displayName: 'Zubat', side: 'foes', baseInitiative: 3, initiativeDie: 2, initiativeTotal: 5, actionsUsed: 0, turnCompleted: false },
+            { refId: 'wild:wild-2', displayName: 'Rattata', side: 'foes', baseInitiative: 2, initiativeDie: 3, initiativeTotal: 5, actionsUsed: 0, turnCompleted: false },
+          ],
+        },
+      },
+    });
+
+    const res = deployMultiKoReplacementsInRoomDoc(
+      doc,
+      {
+        replacements: [
+          {
+            side: 'foe',
+            replacedRefId: 'wild:wild-1',
+            replacementRefId: 'wild:wild-3',
+            replacementDisplayName: 'Pidgeotto',
+            replacementBaseInitiative: 4,
+            updatedReplacementPokemon: { ...rep1, currentHp: 4 },
+          },
+          {
+            side: 'foe',
+            replacedRefId: 'wild:wild-2',
+            replacementRefId: 'wild:wild-4',
+            replacementDisplayName: 'Vulpix',
+            replacementBaseInitiative: 3,
+            updatedReplacementPokemon: { ...rep2, currentHp: 3 },
+          },
+        ],
+      },
+      'patch_mko_1',
+      5010,
+    );
+
+    expect(res.nextArena.battlefield?.foeSideIds).toEqual(['wild:wild-3', 'wild:wild-4']);
+    expect(res.nextArena.defenderId).toBe('wild:wild-3');
+    expect(res.nextArena.battlefield?.extraDefenderIds).toEqual(['wild:wild-4']);
+    const trackerRefs = res.nextArena.turnTracker?.entries.map((e) => e.refId) ?? [];
+    expect(trackerRefs).toContain('wild:wild-3');
+    expect(trackerRefs).toContain('wild:wild-4');
+    expect(trackerRefs).not.toContain('wild:wild-1');
+    expect(trackerRefs).not.toContain('wild:wild-2');
+    expect(hasUndefinedDeep(res.firestoreFields)).toBe(false);
+
+    const nextWild = res.firestoreFields.wildRoster as PokemonInstance[];
+    expect(nextWild.find((p) => p.instanceId === 'wild-3')?.currentHp).toBe(4);
+    expect(nextWild.find((p) => p.instanceId === 'wild-4')?.currentHp).toBe(3);
+
+    // Bonus check: pruneExpiredRedirections removes round 1 redirections on round 2 tick
+    const eor = applyEndOfRoundTickInArena({
+      arena: res.nextArena,
+      weather: 'none',
+      advanceRound: true,
+      now: 5020,
+    });
+    expect(eor.nextArena.round).toBe(2);
+    expect(eor.nextArena.battlefield?.activeRedirections).toEqual([]);
+  });
+});

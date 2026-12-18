@@ -32,7 +32,9 @@ import type {
 } from '../types';
 import { db, getRoomDocRef } from './firebase';
 import {
+  applyBattleFormationInRoomDoc,
   applyCaughtPokemonInRoomDoc,
+  applyClearPendingReactionBatchInRoomDoc,
   applyCombatHitResolutionInRoomDoc,
   applyDepositPokemonInRoomDoc,
   applyDismissEntryAbilityPromptInRoomDoc,
@@ -43,8 +45,11 @@ import {
   applyGroupRewardInRoomDoc,
   applyItemTransferInRoomDoc,
   applyMoneyTransferInRoomDoc,
+  applyMultiTargetCombatHitInRoomDoc,
   applyPokemonPatchInRoomDoc,
   applyRemovePcBoxPokemonInRoomDoc,
+  applyResolvePendingReactionByIdInRoomDoc,
+  applySetPendingReactionsInRoomDoc,
   applySwapTeamPcBoxInRoomDoc,
   applyUpdatePcBoxPokemonInRoomDoc,
   applyVitaminInRoomDoc,
@@ -52,6 +57,7 @@ import {
   completeBattleWithRewardsInRoomDoc,
   createEmptyArenaState,
   createEmptyLiveBattle,
+  deployMultiKoReplacementsInRoomDoc,
   deployNpcReplacementInRoomDoc,
   generatePatchId,
   generateRoomCode,
@@ -71,10 +77,14 @@ import {
   stripUndefined,
   syncPokemonsAcrossRoomDoc,
   type ApplyEntryAbilityOptions,
+  type BattleFormationPayload,
   type CaughtPokemonDestination,
   type CombatHitResolutionPayload,
   type CompleteBattleWithRewardsPayload,
   type DeployNpcReplacementPayload,
+  type MultiKoReplacementsPayload,
+  type MultiTargetCombatHitPayload,
+  type ResolvePendingReactionByIdInput,
   type RoomDocument,
   type RoomEvolutionPayload,
   type RoomPlayerEntry,
@@ -1522,6 +1532,149 @@ export async function evolveRoomPokemonTransaction(
   });
 }
 
+// ---------------------------------------------------------------------------
+// Blocco 2.4-B: Transazioni Atomiche 2v2/Orde, Coda pendingReactions[]
+// parallela, Risoluzione Multi-Bersaglio e Subentro Coordinato Multi-KO.
+// ---------------------------------------------------------------------------
 
+export async function setRoomPendingReactionsTransaction(
+  roomCode: string,
+  prompts: readonly PendingReactionPrompt[],
+  logEntry?: CombatLogEntry | { kind: CombatLogEntry['kind']; text: string },
+): Promise<ArenaState | null> {
+  const ref = getRoomDocRef(normalizeRoomCode(roomCode));
+  return runTransaction(db, async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists()) return null;
+    const roomDoc = snap.data() as RoomDocument;
+    const res = applySetPendingReactionsInRoomDoc(
+      roomDoc,
+      prompts,
+      logEntry,
+      Date.now(),
+    );
+    tx.update(ref, stripUndefined(res.firestoreFields));
+    return res.nextArena;
+  });
+}
 
+export async function resolveRoomPendingReactionByIdTransaction(
+  roomCode: string,
+  resolution: ResolvePendingReactionByIdInput,
+): Promise<{
+  updated: boolean;
+  prompt: PendingReactionPrompt | null;
+  actionIncremented: boolean;
+} | null> {
+  const ref = getRoomDocRef(normalizeRoomCode(roomCode));
+  return runTransaction(db, async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists()) return null;
+    const roomDoc = snap.data() as RoomDocument;
+    const res = applyResolvePendingReactionByIdInRoomDoc(
+      roomDoc,
+      resolution,
+      Date.now(),
+    );
+    if (res.updated) {
+      tx.update(ref, stripUndefined(res.firestoreFields));
+    }
+    return {
+      updated: res.updated,
+      prompt: res.prompt,
+      actionIncremented: res.actionIncremented,
+    };
+  });
+}
 
+export async function clearRoomPendingReactionsTransaction(
+  roomCode: string,
+  batchId?: string,
+  logEntry?: CombatLogEntry | { kind: CombatLogEntry['kind']; text: string },
+): Promise<ArenaState | null> {
+  const ref = getRoomDocRef(normalizeRoomCode(roomCode));
+  return runTransaction(db, async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists()) return null;
+    const roomDoc = snap.data() as RoomDocument;
+    const res = applyClearPendingReactionBatchInRoomDoc(
+      roomDoc,
+      batchId,
+      logEntry,
+      Date.now(),
+    );
+    tx.update(ref, stripUndefined(res.firestoreFields));
+    return res.nextArena;
+  });
+}
+
+export async function setRoomBattleFormationTransaction(
+  roomCode: string,
+  payload: BattleFormationPayload,
+): Promise<ArenaState | null> {
+  const ref = getRoomDocRef(normalizeRoomCode(roomCode));
+  return runTransaction(db, async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists()) return null;
+    const roomDoc = snap.data() as RoomDocument;
+    const res = applyBattleFormationInRoomDoc(roomDoc, payload, Date.now());
+    tx.update(ref, stripUndefined(res.firestoreFields));
+    return res.nextArena;
+  });
+}
+
+export async function commitRoomMultiTargetCombatHitTransaction(
+  roomCode: string,
+  payload: MultiTargetCombatHitPayload,
+  nextPatchId: string = generatePatchId(),
+): Promise<{
+  nextArena: ArenaState;
+  updatedAttacker?: PokemonInstance;
+  updatedTargets: PokemonInstance[];
+} | null> {
+  const ref = getRoomDocRef(normalizeRoomCode(roomCode));
+  return runTransaction(db, async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists()) return null;
+    const roomDoc = snap.data() as RoomDocument;
+    const res = applyMultiTargetCombatHitInRoomDoc(
+      roomDoc,
+      payload,
+      nextPatchId,
+      Date.now(),
+    );
+    tx.update(ref, stripUndefined(res.firestoreFields));
+    return {
+      nextArena: res.nextArena,
+      ...(res.updatedAttacker ? { updatedAttacker: res.updatedAttacker } : {}),
+      updatedTargets: res.updatedTargets,
+    };
+  });
+}
+
+export async function deployRoomMultiKoReplacementsTransaction(
+  roomCode: string,
+  payload: MultiKoReplacementsPayload,
+  nextPatchId: string = generatePatchId(),
+): Promise<{
+  nextArena: ArenaState;
+  updatedPokemons: PokemonInstance[];
+} | null> {
+  const ref = getRoomDocRef(normalizeRoomCode(roomCode));
+  return runTransaction(db, async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists()) return null;
+    const roomDoc = snap.data() as RoomDocument;
+    const res = deployMultiKoReplacementsInRoomDoc(
+      roomDoc,
+      payload,
+      nextPatchId,
+      Date.now(),
+    );
+    tx.update(ref, stripUndefined(res.firestoreFields));
+    return {
+      nextArena: res.nextArena,
+      updatedPokemons: res.updatedPokemons,
+    };
+  });
+}

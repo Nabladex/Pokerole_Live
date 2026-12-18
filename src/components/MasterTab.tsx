@@ -39,15 +39,21 @@ import {
   generateTravelComplication,
   SOFT_MAX_ACTIONS_PER_ROUND,
   createDefaultTurnTracker,
+  detectMultiEntryAbilities,
   findNpcTrainerForPokemon,
   generateWildPokemon,
   getEffectiveAttributeMax,
   getNarrativeAbilityReminders,
   normalizeSceneClock,
   normalizeTrainer,
+  resolveBattleSides,
+  rollTurnTrackerInitiatives,
   sortTurnEntries,
+  syncBattlefieldSides,
+  upsertCombatantInTracker,
   type GroupRewardPayload,
   type HabitatId,
+  type MultiEntryCombatantInput,
   type NarrativeAbilityReminder,
   type NeutralManeuverId,
   type QuickLootResult,
@@ -55,17 +61,22 @@ import {
   type QuickNpcProfile,
   type SecretRollEntry,
   type TravelComplication,
+  type TurnTrackerCombatantInput,
 } from '../engine';
 import type { GameData } from '../hooks/useGameData';
 import {
   DEFAULT_ROOM_PLAYER_MONEY,
   makeCombatantRef,
+  type BattleFormationPayload,
 } from '../services/roomHelpers';
+import { updateRoomFields } from '../services/roomService';
 import { useGameStore } from '../store/useGameStore';
 import { useRoomStore } from '../store/useRoomStore';
 import type {
   ArenaReactionKind,
   AttributeOrTraitKey,
+  BattleFormat,
+  BattlefieldState,
   GroupRestMode,
   MasterActionRequest,
   MasterActionRequestInput,
@@ -82,6 +93,7 @@ import type {
   SceneEnvironmentId,
   SkillKey,
   TimeOfDayId,
+  TurnTrackerState,
   WildArchetype,
 } from '../types';
 import { DotTrack } from './DotTrack';
@@ -307,6 +319,7 @@ function formatMasterRequestSummary(req: MasterActionRequest): string {
 
 export function MasterTab({ data }: MasterTabProps) {
   const defenseMode = useGameStore((s) => s.defenseMode);
+  const localWeather = useGameStore((s) => s.weather);
   const localSceneClock = useGameStore((s) => s.sceneClock);
   const rawTrainer = useGameStore((s) => s.trainer);
   const team = useGameStore((s) => s.team);
@@ -319,6 +332,9 @@ export function MasterTab({ data }: MasterTabProps) {
   const removeWildPokemon = useGameStore((s) => s.removeWildPokemon);
   const sendWildToArenaAsDefender = useGameStore(
     (s) => s.sendWildToArenaAsDefender,
+  );
+  const setArenaBattleFormation = useGameStore(
+    (s) => s.setArenaBattleFormation,
   );
   const deployNpcReplacement = useGameStore((s) => s.deployNpcReplacement);
   const saveNpcTrainer = useGameStore((s) => s.saveNpcTrainer);
@@ -337,6 +353,7 @@ export function MasterTab({ data }: MasterTabProps) {
   const addRoomWild = useRoomStore((s) => s.addRoomWild);
   const removeRoomWild = useRoomStore((s) => s.removeRoomWild);
   const sendRoomWildToArena = useRoomStore((s) => s.sendRoomWildToArena);
+  const setRoomBattleFormation = useRoomStore((s) => s.setRoomBattleFormation);
   const deployRoomNpcReplacement = useRoomStore(
     (s) => s.deployRoomNpcReplacement,
   );
@@ -366,6 +383,7 @@ export function MasterTab({ data }: MasterTabProps) {
   );
   const activeDefenseMode =
     isLive && roomDoc ? roomDoc.defenseMode : defenseMode;
+  const activeWeather = isLive && roomDoc ? roomDoc.weather : localWeather;
   const activeSceneClock =
     isLive && roomDoc
       ? normalizeSceneClock(roomDoc.sceneClock)
@@ -554,6 +572,384 @@ export function MasterTab({ data }: MasterTabProps) {
         return a.trainerName.localeCompare(b.trainerName, 'it');
       })
     : [];
+
+  const toMasterCombatantRef = (ownerId: string, instanceId: string): string =>
+    isLive ? makeCombatantRef(ownerId, instanceId) : instanceId;
+
+  const livingWildRoster = activeWildRoster.filter((w) => w.currentHp > 0);
+  const livingParticipantPokemonCount = isLive
+    ? roomParticipants.reduce(
+        (sum, p) => sum + p.team.filter((pkmn) => pkmn.currentHp > 0).length,
+        0,
+      )
+    : team.filter((pkmn) => pkmn.currentHp > 0).length;
+
+  const saveWildBatch = async (pokemons: PokemonInstance[]): Promise<void> => {
+    const existingIds = new Set(activeWildRoster.map((w) => w.instanceId));
+    for (const pkmn of pokemons) {
+      if (existingIds.has(pkmn.instanceId)) continue;
+      existingIds.add(pkmn.instanceId);
+      if (isLive) {
+        await addRoomWild(pkmn);
+      } else {
+        addWildPokemon(pkmn);
+      }
+    }
+  };
+
+  const buildMasterCombatantsMap = (
+    extraById?: Record<string, PokemonInstance>,
+  ): Record<string, PokemonInstance> => {
+    const map: Record<string, PokemonInstance> = {};
+    if (isLive) {
+      for (const p of roomParticipants) {
+        for (const pkmn of p.team) {
+          map[makeCombatantRef(p.playerId, pkmn.instanceId)] = pkmn;
+        }
+      }
+      for (const w of activeWildRoster) {
+        map[makeCombatantRef('wild', w.instanceId)] = w;
+      }
+      for (const npc of activeNpcRoster) {
+        for (const pkmn of npc.team) {
+          const ref = makeCombatantRef('wild', pkmn.instanceId);
+          if (!map[ref]) map[ref] = pkmn;
+        }
+      }
+    } else {
+      for (const pkmn of team) {
+        map[pkmn.instanceId] = pkmn;
+      }
+      for (const w of activeWildRoster) {
+        map[w.instanceId] = w;
+      }
+      for (const npc of activeNpcRoster) {
+        for (const pkmn of npc.team) {
+          if (!map[pkmn.instanceId]) map[pkmn.instanceId] = pkmn;
+        }
+      }
+    }
+    if (extraById) {
+      Object.assign(map, extraById);
+    }
+    return map;
+  };
+
+  const resolveAutoAllyEntries = (
+    combatantsById: Record<string, PokemonInstance>,
+    targetCount = 2,
+  ): Array<{ refId: string; pokemon: PokemonInstance; ownerId?: string }> => {
+    const currentSides = resolveBattleSides(activeArena);
+    const chosen: Array<{
+      refId: string;
+      pokemon: PokemonInstance;
+      ownerId?: string;
+    }> = [];
+    const chosenSet = new Set<string>();
+
+    const pushEntry = (
+      refId: string,
+      pokemon: PokemonInstance | undefined,
+      ownerId?: string,
+    ) => {
+      if (!pokemon || pokemon.currentHp <= 0) return;
+      if (chosenSet.has(refId)) return;
+      chosenSet.add(refId);
+      chosen.push({ refId, pokemon, ownerId });
+    };
+
+    // 1. Mantieni gli alleati vivi già schierati in Arena
+    for (const allyId of currentSides.allySideIds) {
+      const pkmn = combatantsById[allyId];
+      if (!pkmn || pkmn.currentHp <= 0) continue;
+      let ownerId: string | undefined;
+      if (isLive) {
+        const sep = allyId.indexOf(':');
+        ownerId = sep > 0 ? allyId.slice(0, sep) : undefined;
+      }
+      pushEntry(allyId, pkmn, ownerId);
+    }
+
+    // 2. Auto-completa fino a targetCount senza sovrascrivere chi è già schierato
+    if (chosen.length < targetCount) {
+      if (isLive) {
+        const prioritizedPlayers = [...roomParticipants].sort((a, b) => {
+          if (a.role === 'player' && b.role !== 'player') return -1;
+          if (b.role === 'player' && a.role !== 'player') return 1;
+          return 0;
+        });
+        // Primo pass: 1° Pokémon vivo da ciascun giocatore
+        for (const p of prioritizedPlayers) {
+          if (chosen.length >= targetCount) break;
+          const firstAlive = p.team.find(
+            (pkmn) =>
+              pkmn.currentHp > 0 &&
+              !chosenSet.has(makeCombatantRef(p.playerId, pkmn.instanceId)),
+          );
+          if (firstAlive) {
+            pushEntry(
+              makeCombatantRef(p.playerId, firstAlive.instanceId),
+              firstAlive,
+              p.playerId,
+            );
+          }
+        }
+        // Secondo pass: eventuali ulteriori Pokémon vivi dalla stessa squadra (es. giocatore singolo)
+        if (chosen.length < targetCount) {
+          for (const p of prioritizedPlayers) {
+            for (const pkmn of p.team) {
+              if (chosen.length >= targetCount) break;
+              pushEntry(
+                makeCombatantRef(p.playerId, pkmn.instanceId),
+                pkmn,
+                p.playerId,
+              );
+            }
+            if (chosen.length >= targetCount) break;
+          }
+        }
+      } else {
+        for (const pkmn of team) {
+          if (chosen.length >= targetCount) break;
+          pushEntry(pkmn.instanceId, pkmn);
+        }
+      }
+    }
+
+    return chosen;
+  };
+
+  const buildTurnInputForMaster = (
+    refId: string,
+    pkmn: PokemonInstance,
+    side: 'players' | 'foes',
+    ownerId?: string,
+    trainerId?: string,
+  ): TurnTrackerCombatantInput => {
+    const sp = data.speciesMap[pkmn.speciesId];
+    const tailwindActive =
+      side === 'players'
+        ? (activeArena.battlefield?.attackerTailwindRounds ?? 0) > 0
+        : (activeArena.battlefield?.defenderTailwindRounds ?? 0) > 0;
+    const baseInitiative = sp
+      ? calculateDerivedStats(pkmn, sp, activeDefenseMode, undefined, {
+          tailwindActive,
+          weather: activeWeather,
+          terrain: activeArena.battlefield?.terrain,
+        }).baseInitiative
+      : 1;
+    return {
+      refId,
+      ...(ownerId ? { ownerId } : {}),
+      displayName: pkmn.nickname,
+      side,
+      baseInitiative,
+      currentHp: pkmn.currentHp,
+      entityKind: 'pokemon',
+      ...(trainerId ? { trainerId } : {}),
+    };
+  };
+
+  const deployMultiFormationToArena = async (params: {
+    foePokemons: PokemonInstance[];
+    battleFormat: BattleFormat;
+    npcTrainerId?: string | null;
+    npcTrainerName?: string;
+    logText?: string;
+    toastText?: string;
+  }): Promise<void> => {
+    const {
+      foePokemons,
+      battleFormat,
+      npcTrainerId,
+      npcTrainerName,
+      logText,
+      toastText,
+    } = params;
+    const dedupedFoes: PokemonInstance[] = [];
+    const seenFoeIds = new Set<string>();
+    for (const pkmn of foePokemons) {
+      if (seenFoeIds.has(pkmn.instanceId)) continue;
+      seenFoeIds.add(pkmn.instanceId);
+      dedupedFoes.push(pkmn);
+    }
+    if (dedupedFoes.length === 0) return;
+
+    const foeEntries = dedupedFoes.map((pokemon) => ({
+      refId: toMasterCombatantRef('wild', pokemon.instanceId),
+      pokemon,
+      ownerId: isLive ? 'wild' : undefined,
+    }));
+
+    const extraById: Record<string, PokemonInstance> = {};
+    for (const entry of foeEntries) {
+      extraById[entry.refId] = entry.pokemon;
+    }
+    const combatantsById = buildMasterCombatantsMap(extraById);
+    const currentSides = resolveBattleSides(activeArena);
+    const prevAllySet = new Set(currentSides.allySideIds);
+    const allyEntries = resolveAutoAllyEntries(combatantsById, 2);
+
+    const allySideIds = allyEntries.map((e) => e.refId);
+    const foeSideIds = foeEntries.map((e) => e.refId);
+
+    const allTurnInputs: TurnTrackerCombatantInput[] = [
+      ...allyEntries.map((e) =>
+        buildTurnInputForMaster(e.refId, e.pokemon, 'players', e.ownerId),
+      ),
+      ...foeEntries.map((e) =>
+        buildTurnInputForMaster(
+          e.refId,
+          e.pokemon,
+          'foes',
+          e.ownerId,
+          npcTrainerId ?? undefined,
+        ),
+      ),
+    ];
+
+    let nextTracker: TurnTrackerState;
+    if (activeTurnTracker.active) {
+      nextTracker = activeTurnTracker;
+      for (const input of allTurnInputs) {
+        nextTracker = upsertCombatantInTracker(nextTracker, input);
+      }
+    } else {
+      nextTracker = rollTurnTrackerInitiatives(allTurnInputs, {
+        round: activeArena.round || 1,
+      });
+    }
+
+    const baseBattlefield: BattlefieldState = activeArena.battlefield ?? {
+      terrain: 'none',
+      attackerHazards: [],
+      defenderHazards: [],
+      attackerScreens: [],
+      defenderScreens: [],
+    };
+    const nextSides = resolveBattleSides({
+      attackerId: allySideIds[0] ?? null,
+      defenderId: foeSideIds[0] ?? null,
+      battlefield: syncBattlefieldSides(
+        baseBattlefield,
+        allySideIds,
+        foeSideIds,
+        battleFormat,
+      ),
+    });
+
+    const newlyEnteringAllies = allyEntries.filter(
+      (e) => !prevAllySet.has(e.refId),
+    );
+    const enteringCombatants: MultiEntryCombatantInput[] = [
+      ...newlyEnteringAllies.map((e) => ({
+        refId: e.refId,
+        pokemon: e.pokemon,
+        side: 'player' as const,
+      })),
+      ...foeEntries.map((e) => ({
+        refId: e.refId,
+        pokemon: e.pokemon,
+        side: 'foe' as const,
+      })),
+    ];
+
+    const newEntryPrompts = detectMultiEntryAbilities({
+      enteringCombatants,
+      sides: nextSides,
+      combatantsById,
+      speciesById: data.speciesMap,
+      activeBattlefield: {
+        terrain: baseBattlefield.terrain,
+        weather: activeWeather,
+      },
+      itemsById: data.itemsMap,
+    });
+
+    const existingPrompts = activeArena.pendingEntryAbilities ?? [];
+    const existingPromptIds = new Set(existingPrompts.map((p) => p.id));
+    const mergedPrompts =
+      newEntryPrompts.length > 0
+        ? [
+            ...existingPrompts,
+            ...newEntryPrompts.filter((p) => !existingPromptIds.has(p.id)),
+          ]
+        : existingPrompts;
+
+    const names = foeEntries.map((e) => e.pokemon.nickname).join(', ');
+    const defaultLog = npcTrainerName
+      ? `⚔️ Coppia 2v2 di ${npcTrainerName} schierata in Arena: ${foeEntries.map((e) => e.pokemon.nickname).join(' & ')}!`
+      : `🐺 Orda (${foeEntries.length} nemici) schierata in Arena: ${names}!`;
+
+    const payload: BattleFormationPayload = {
+      allySideIds,
+      foeSideIds,
+      battleFormat,
+      attackerId: allySideIds[0] ?? null,
+      defenderId: foeSideIds[0] ?? null,
+      turnTracker: nextTracker,
+      ...(mergedPrompts.length > 0
+        ? { pendingEntryAbilities: mergedPrompts }
+        : {}),
+      logEntry: {
+        kind: 'info',
+        text: logText ?? defaultLog,
+      },
+    };
+
+    if (isLive && roomCode) {
+      if (npcTrainerId) {
+        await updateRoomFields(roomCode, {
+          'arena.activeNpcTrainerId': npcTrainerId,
+        });
+      }
+      await setRoomBattleFormation(payload);
+    } else {
+      setArenaBattleFormation(payload);
+      if (npcTrainerId !== undefined) {
+        useGameStore.setState((prev) => ({
+          arena: {
+            ...prev.arena,
+            activeNpcTrainerId: npcTrainerId ?? null,
+          },
+        }));
+      }
+    }
+
+    setMasterToast(toastText ?? logText ?? defaultLog);
+    setActiveTab('arena');
+  };
+
+  const deployTwoAlliesToArena = async (): Promise<void> => {
+    const combatantsById = buildMasterCombatantsMap();
+    const allyEntries = resolveAutoAllyEntries(combatantsById, 2);
+    if (allyEntries.length < 2) return;
+
+    const currentSides = resolveBattleSides(activeArena);
+    const allySideIds = allyEntries.map((e) => e.refId);
+    const foeSideIds = currentSides.foeSideIds;
+    const nextFormat: BattleFormat = foeSideIds.length >= 3 ? 'horde' : '2v2';
+    const names = allyEntries.map((e) => e.pokemon.nickname).join(' & ');
+
+    const payload: BattleFormationPayload = {
+      allySideIds,
+      foeSideIds,
+      battleFormat: nextFormat,
+      attackerId: allySideIds[0] ?? null,
+      defenderId: foeSideIds[0] ?? activeArena.defenderId ?? null,
+      logEntry: {
+        kind: 'info',
+        text: `🤝 Coppia alleata schierata (2v2): ${names}!`,
+      },
+    };
+
+    if (isLive) {
+      await setRoomBattleFormation(payload);
+    } else {
+      setArenaBattleFormation(payload);
+    }
+    setMasterToast(`🤝 Alleati 2v2 schierati: ${names}!`);
+  };
 
   const defaultRewardTargets = roomParticipants.some((p) => p.role === 'player')
     ? roomParticipants
@@ -1987,11 +2383,43 @@ export function MasterTab({ data }: MasterTabProps) {
         aria-label="Incontri selvatici salvati"
         className="space-y-3 rounded-2xl border border-[#283142] bg-[#151922] p-5"
       >
-        <h2 className="text-base font-bold text-slate-100">
-          {isLive
-            ? `Selvatici nella Stanza (${activeWildRoster.length})`
-            : `Incontri Selvatici in Sessione (${activeWildRoster.length})`}
-        </h2>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-base font-bold text-slate-100">
+            {isLive
+              ? `Selvatici nella Stanza (${activeWildRoster.length})`
+              : `Incontri Selvatici in Sessione (${activeWildRoster.length})`}
+          </h2>
+          <div className="flex flex-wrap items-center gap-2">
+            {!isLive && livingParticipantPokemonCount >= 2 && (
+              <button
+                type="button"
+                onClick={() => void deployTwoAlliesToArena()}
+                className="inline-flex items-center gap-1 rounded-lg border border-sky-500/40 bg-sky-500/15 px-2.5 py-1 text-xs font-semibold text-sky-200 hover:bg-sky-500/25"
+              >
+                <span>🤝 Schiera 2 Alleati (2v2)</span>
+              </button>
+            )}
+            {livingWildRoster.length >= 2 && (
+              <button
+                type="button"
+                onClick={() => {
+                  const batch = livingWildRoster.slice(0, 5);
+                  void deployMultiFormationToArena({
+                    foePokemons: batch,
+                    battleFormat: batch.length >= 3 ? 'horde' : '2v2',
+                  });
+                }}
+                className="inline-flex items-center gap-1 rounded-lg bg-[#e5484d] px-2.5 py-1 text-xs font-bold text-white hover:bg-[#d63d42]"
+              >
+                <Swords className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>
+                  🐺 Schiera Selvatici come Orda (
+                  {Math.min(livingWildRoster.length, 5)})
+                </span>
+              </button>
+            )}
+          </div>
+        </div>
 
         {activeWildRoster.length === 0 ? (
           <p className="text-xs text-slate-400">
@@ -2697,28 +3125,39 @@ export function MasterTab({ data }: MasterTabProps) {
               <span>Controlli Live Partecipanti ({roomParticipants.length})</span>
             </h2>
 
-            <button
-              type="button"
-              onClick={() =>
-                void setRoomHideEnemyDetails(!roomDoc.hideEnemyDetails)
-              }
-              className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors ${
-                roomDoc.hideEnemyDetails
-                  ? 'border-purple-400 bg-purple-500/20 text-purple-100'
-                  : 'border-[#303a4f] bg-[#10141c] text-slate-300 hover:bg-[#1c222e]'
-              }`}
-            >
-              {roomDoc.hideEnemyDetails ? (
-                <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
-              ) : (
-                <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+            <div className="flex flex-wrap items-center gap-2">
+              {livingParticipantPokemonCount >= 2 && (
+                <button
+                  type="button"
+                  onClick={() => void deployTwoAlliesToArena()}
+                  className="inline-flex items-center gap-1 rounded-lg border border-sky-500/40 bg-sky-500/15 px-3 py-1.5 text-xs font-semibold text-sky-200 hover:bg-sky-500/25"
+                >
+                  <span>🤝 Schiera 2 Alleati (2v2)</span>
+                </button>
               )}
-              <span>
-                {roomDoc.hideEnemyDetails
-                  ? 'PS Nemici Nascosti ai Giocatori'
-                  : 'PS Nemici Visibili ai Giocatori'}
-              </span>
-            </button>
+              <button
+                type="button"
+                onClick={() =>
+                  void setRoomHideEnemyDetails(!roomDoc.hideEnemyDetails)
+                }
+                className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                  roomDoc.hideEnemyDetails
+                    ? 'border-purple-400 bg-purple-500/20 text-purple-100'
+                    : 'border-[#303a4f] bg-[#10141c] text-slate-300 hover:bg-[#1c222e]'
+                }`}
+              >
+                {roomDoc.hideEnemyDetails ? (
+                  <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
+                ) : (
+                  <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                )}
+                <span>
+                  {roomDoc.hideEnemyDetails
+                    ? 'PS Nemici Nascosti ai Giocatori'
+                    : 'PS Nemici Visibili ai Giocatori'}
+                </span>
+              </button>
+            </div>
           </div>
 
           <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
@@ -2961,9 +3400,7 @@ export function MasterTab({ data }: MasterTabProps) {
                   data.movesMap,
                   activeDefenseMode,
                 );
-                for (const m of horde) {
-                  handleSaveWild(m);
-                }
+                void saveWildBatch(horde);
                 setMasterToast(
                   `🐾 Orda di ${horde.length}× ${sp.name} aggiunta agli Incontri!`,
                 );
@@ -2971,6 +3408,31 @@ export function MasterTab({ data }: MasterTabProps) {
               className="rounded-lg bg-[#e5484d]/20 px-3 py-1.5 text-xs font-bold text-red-200 hover:bg-[#e5484d]/30"
             >
               Aggiungi Orda agli Incontri
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const sp = data.speciesMap[speciesId];
+                if (!sp) return;
+                const horde = generateHordeEncounter(
+                  sp,
+                  rank,
+                  hordeCount,
+                  data.movesMap,
+                  activeDefenseMode,
+                );
+                void (async () => {
+                  await saveWildBatch(horde);
+                  await deployMultiFormationToArena({
+                    foePokemons: horde,
+                    battleFormat: horde.length >= 3 ? 'horde' : '2v2',
+                  });
+                })();
+              }}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[#e5484d] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#d63d42]"
+            >
+              <Swords className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>🐺 Salva &amp; Schiera Orda in Arena ({hordeCount})</span>
             </button>
           </div>
         </section>
@@ -3177,6 +3639,28 @@ export function MasterTab({ data }: MasterTabProps) {
                     >
                       Carica in Arena
                     </button>
+                    {npc.team.filter((p) => p.currentHp > 0).length >= 2 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const pair = npc.team
+                            .filter((p) => p.currentHp > 0)
+                            .slice(0, 2);
+                          void (async () => {
+                            await saveWildBatch(npc.team);
+                            await deployMultiFormationToArena({
+                              foePokemons: pair,
+                              battleFormat: '2v2',
+                              npcTrainerId: npc.id,
+                              npcTrainerName: npc.name,
+                            });
+                          })();
+                        }}
+                        className="rounded border border-amber-500/40 bg-amber-500/20 px-2 py-0.5 text-[10px] font-bold text-amber-200 hover:bg-amber-500/30"
+                      >
+                        ⚔️ Schiera Coppia 2v2
+                      </button>
+                    )}
                     <button
                       type="button"
                       aria-label={`Elimina PNG ${npc.name}`}

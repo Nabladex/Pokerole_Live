@@ -38,8 +38,13 @@ import type {
 import {
   DEFAULT_MASTER_BATTLE_OPTIONS,
   addCaughtOrObtainedPokemonToLists,
+  applyBattleFormationInArena,
   applyEntryAbilityPromptInArena,
+  applyMultiKoReplacementsInArena,
+  applyMultiTargetCombatHitInArena,
+  applySetPendingReactionsInArena,
   cleanPokemonOnSwitchOut,
+  clearPendingReactionBatchInArena,
   completeMasterActionRequest,
   createMasterActionRequest,
   depositPokemonToPcBox,
@@ -49,23 +54,30 @@ import {
   formatMasterRequestCompletionLog,
   formatMasterRequestLog,
   normalizeArenaState,
+  normalizeBattlefieldState,
   normalizeMasterBattleOptions,
   normalizeNpcRoster,
   normalizePcBox,
   normalizePendingEntryAbilities,
   normalizePendingReaction,
+  normalizePendingReactions,
   normalizePokemonInstance,
   normalizeTurnTracker,
   removePokemonFromPcBox,
   resolveCombatHitResolutionState,
+  resolvePendingReactionByIdInArena,
   swapTeamAndPcBoxPokemon,
   updatePokemonInPcBox,
   withdrawPokemonFromPcBox,
   type ApplyEntryAbilityOptions,
+  type BattleFormationPayload,
   type CaughtPokemonDestination,
   type CombatHitResolutionPayload,
   type CompleteBattleWithRewardsPayload,
   type DeployNpcReplacementPayload,
+  type MultiKoReplacementsPayload,
+  type MultiTargetCombatHitPayload,
+  type ResolvePendingReactionByIdInput,
 } from '../services/roomHelpers';
 
 export type AppTab = 'team' | 'arena' | 'master';
@@ -79,6 +91,8 @@ export interface LiveSessionBackup {
   trainer: Trainer;
   turnTracker?: TurnTrackerState;
   pendingReaction?: PendingReactionPrompt | null;
+  pendingReactions?: PendingReactionPrompt[];
+  battlefield?: ArenaState['battlefield'];
   activeNpcTrainerId?: string | null;
   pendingEntryAbilities?: PendingEntryAbilityPrompt[];
 }
@@ -247,6 +261,7 @@ function createInitialArena(): ArenaState {
     combatLog: [],
     turnTracker: createDefaultTurnTracker(1),
     pendingReaction: null,
+    pendingReactions: [],
     activeNpcTrainerId: null,
     pendingEntryAbilities: [],
     ...DEFAULT_MASTER_BATTLE_OPTIONS,
@@ -368,6 +383,24 @@ interface GameStoreState {
   patchArenaTurnTracker: (patch: Partial<TurnTrackerState>) => void;
   toggleArenaFreeplayPause: (paused?: boolean) => void;
   setArenaPendingReaction: (prompt: PendingReactionPrompt | null) => void;
+  setArenaPendingReactions: (
+    prompts: readonly PendingReactionPrompt[],
+    logEntry?: CombatLogEntry | { kind: CombatLogEntry['kind']; text: string },
+  ) => void;
+  resolveArenaPendingReactionById: (
+    resolution: ResolvePendingReactionByIdInput,
+  ) => {
+    updated: boolean;
+    prompt: PendingReactionPrompt | null;
+    actionIncremented: boolean;
+  };
+  clearArenaPendingReactions: (
+    batchId?: string,
+    logEntry?: CombatLogEntry | { kind: CombatLogEntry['kind']; text: string },
+  ) => void;
+  setArenaBattleFormation: (payload: BattleFormationPayload) => void;
+  commitMultiTargetCombatHit: (payload: MultiTargetCombatHitPayload) => void;
+  deployMultiKoReplacements: (payload: MultiKoReplacementsPayload) => void;
   applyTurnSelectionToArena: (params: {
     tracker: TurnTrackerState;
     round?: number;
@@ -448,9 +481,16 @@ export function selectPersistedState(state: GameStoreState) {
     arena: state.liveBackup
       ? {
           ...state.arena,
+          ...(state.liveBackup.battlefield !== undefined
+            ? { battlefield: state.liveBackup.battlefield }
+            : {}),
           turnTracker:
             state.liveBackup.turnTracker ?? createDefaultTurnTracker(state.arena.round),
           pendingReaction: state.liveBackup.pendingReaction ?? null,
+          pendingReactions: normalizePendingReactions(
+            state.liveBackup.pendingReactions,
+            state.liveBackup.pendingReaction,
+          ),
           activeNpcTrainerId: state.liveBackup.activeNpcTrainerId ?? null,
           pendingEntryAbilities: normalizePendingEntryAbilities(
             state.liveBackup.pendingEntryAbilities,
@@ -533,6 +573,11 @@ export const useGameStore = create<GameStoreState>()(
               pendingReaction: normalizePendingReaction(
                 state.arena.pendingReaction,
               ),
+              pendingReactions: normalizePendingReactions(
+                state.arena.pendingReactions,
+                state.arena.pendingReaction,
+              ),
+              battlefield: normalizeBattlefieldState(state.arena.battlefield),
               activeNpcTrainerId: state.arena.activeNpcTrainerId ?? null,
               pendingEntryAbilities: normalizePendingEntryAbilities(
                 state.arena.pendingEntryAbilities,
@@ -556,6 +601,7 @@ export const useGameStore = create<GameStoreState>()(
                     ...state.arena,
                     turnTracker: createDefaultTurnTracker(1),
                     pendingReaction: null,
+                    pendingReactions: [],
                     activeNpcTrainerId: null,
                     pendingEntryAbilities: [],
                   },
@@ -574,11 +620,22 @@ export const useGameStore = create<GameStoreState>()(
                 trainer: state.liveBackup.trainer,
                 arena: {
                   ...state.arena,
+                  ...(state.liveBackup.battlefield !== undefined
+                    ? {
+                        battlefield: normalizeBattlefieldState(
+                          state.liveBackup.battlefield,
+                        ),
+                      }
+                    : {}),
                   turnTracker: normalizeTurnTracker(
                     state.liveBackup.turnTracker,
                     state.arena.round,
                   ),
                   pendingReaction: normalizePendingReaction(
+                    state.liveBackup.pendingReaction,
+                  ),
+                  pendingReactions: normalizePendingReactions(
+                    state.liveBackup.pendingReactions,
                     state.liveBackup.pendingReaction,
                   ),
                   activeNpcTrainerId: state.liveBackup.activeNpcTrainerId ?? null,
@@ -617,6 +674,7 @@ export const useGameStore = create<GameStoreState>()(
             combatLog: [],
             turnTracker: createDefaultTurnTracker(1),
             pendingReaction: null,
+            pendingReactions: [],
             activeNpcTrainerId: null,
             pendingEntryAbilities: [],
             ...DEFAULT_MASTER_BATTLE_OPTIONS,
@@ -1133,8 +1191,18 @@ export const useGameStore = create<GameStoreState>()(
             defenderModifiers: {},
             attackerModifierChannels: {},
             defenderModifierChannels: {},
+            ...(state.arena.battlefield
+              ? {
+                  battlefield: {
+                    ...state.arena.battlefield,
+                    selectedTargetIds: [],
+                    activeRedirections: [],
+                  },
+                }
+              : {}),
             turnTracker: createDefaultTurnTracker(1),
             pendingReaction: null,
+            pendingReactions: [],
             activeNpcTrainerId: null,
             pendingEntryAbilities: [],
           },
@@ -1191,6 +1259,107 @@ export const useGameStore = create<GameStoreState>()(
             pendingReaction: normalizePendingReaction(prompt),
           },
         })),
+
+      setArenaPendingReactions: (prompts, logEntry) =>
+        set((state) => ({
+          arena: applySetPendingReactionsInArena(
+            state.arena,
+            prompts,
+            logEntry,
+            Date.now(),
+          ),
+        })),
+
+      resolveArenaPendingReactionById: (resolution) => {
+        const res = resolvePendingReactionByIdInArena({
+          arena: get().arena,
+          resolution,
+          now: Date.now(),
+        });
+        if (res.updated) {
+          set({ arena: res.nextArena });
+        }
+        return {
+          updated: res.updated,
+          prompt: res.prompt,
+          actionIncremented: res.actionIncremented,
+        };
+      },
+
+      clearArenaPendingReactions: (batchId, logEntry) =>
+        set((state) => ({
+          arena: clearPendingReactionBatchInArena(
+            state.arena,
+            batchId,
+            logEntry,
+            Date.now(),
+          ),
+        })),
+
+      setArenaBattleFormation: (payload) =>
+        set((state) => ({
+          arena: applyBattleFormationInArena(state.arena, payload, Date.now()),
+        })),
+
+      commitMultiTargetCombatHit: (payload) =>
+        set((state) => {
+          const findExisting = (refId: string): PokemonInstance | undefined =>
+            state.team.find((p) => p.instanceId === refId) ??
+            state.wildRoster.find((p) => p.instanceId === refId) ??
+            state.npcRoster
+              .flatMap((npc) => npc.team)
+              .find((p) => p.instanceId === refId);
+
+          const res = applyMultiTargetCombatHitInArena({
+            arena: state.arena,
+            payload,
+            existingAttacker: findExisting(payload.attackerRefId),
+            now: Date.now(),
+          });
+
+          const byId = new Map<string, PokemonInstance>();
+          if (res.updatedAttacker) {
+            byId.set(res.updatedAttacker.instanceId, res.updatedAttacker);
+          }
+          for (const target of res.updatedTargets) {
+            byId.set(target.instanceId, target);
+          }
+
+          if (byId.size === 0) {
+            return { arena: res.nextArena };
+          }
+
+          return {
+            arena: res.nextArena,
+            team: state.team.map((p) => byId.get(p.instanceId) ?? p),
+            wildRoster: state.wildRoster.map((p) => byId.get(p.instanceId) ?? p),
+            npcRoster: state.npcRoster.map((npc) => ({
+              ...npc,
+              team: npc.team.map((p) => byId.get(p.instanceId) ?? p),
+            })),
+          };
+        }),
+
+      deployMultiKoReplacements: (payload) =>
+        set((state) => {
+          const res = applyMultiKoReplacementsInArena(state.arena, payload);
+          const byId = new Map<string, PokemonInstance>();
+          for (const mon of res.updatedPokemons) {
+            byId.set(mon.instanceId, mon);
+          }
+          if (byId.size === 0) {
+            return { arena: res.nextArena };
+          }
+          return {
+            arena: res.nextArena,
+            team: state.team.map((p) => byId.get(p.instanceId) ?? p),
+            wildRoster: state.wildRoster.map((p) => byId.get(p.instanceId) ?? p),
+            npcRoster: state.npcRoster.map((npc) => ({
+              ...npc,
+              team: npc.team.map((p) => byId.get(p.instanceId) ?? p),
+            })),
+          };
+        }),
 
       applyTurnSelectionToArena: (params) =>
         set((state) => {
@@ -1742,9 +1911,12 @@ export const useGameStore = create<GameStoreState>()(
                 defenderChargingMoveId: null,
                 attackerMustRecharge: false,
                 defenderMustRecharge: false,
+                selectedTargetIds: [],
+                activeRedirections: [],
               },
               turnTracker: createDefaultTurnTracker(1),
               pendingReaction: null,
+              pendingReactions: [],
               pendingEntryAbilities: [],
               activeNpcTrainerId: null,
             };
@@ -1940,6 +2112,7 @@ export const useGameStore = create<GameStoreState>()(
               defenderModifierChannels: {},
               turnTracker: createDefaultTurnTracker(1),
               pendingReaction: null,
+              pendingReactions: [],
               activeNpcTrainerId: null,
               pendingEntryAbilities: [],
             }),

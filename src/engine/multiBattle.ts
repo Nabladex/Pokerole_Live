@@ -1,0 +1,855 @@
+import type {
+  ArenaState,
+  BattleFormat,
+  BattleSide,
+  BattlefieldState,
+  MoveData,
+  PendingEntryAbilityPrompt,
+  PendingReactionPrompt,
+  PokemonInstance,
+  PokemonSpecies,
+  PokemonType,
+  RankId,
+  TargetRedirectionEffect,
+  TargetRedirectionKind,
+} from '../types';
+import {
+  detectEntryAbilityPrompt,
+  getTypeRedirectAbility,
+  hasAbility,
+  hasTelepathyAbility,
+  isImmuneToIntimidate,
+  isImmuneToPowderMove,
+  isMoldBreakerAbility,
+} from './abilities';
+import { RANK_CONFIGS } from './ranks';
+
+export interface ResolvedBattleSides {
+  allySideIds: string[];
+  foeSideIds: string[];
+  format: BattleFormat;
+  allActiveIds: string[];
+}
+
+export interface TargetRedirectionResolution {
+  redirected: boolean;
+  originalTargetId: string;
+  effectiveTargetId: string;
+  reason?:
+    | 'bodyguard'
+    | 'follow_me'
+    | 'rage_powder'
+    | 'lightning-rod'
+    | 'storm-drain';
+  sourceLabel?: string;
+  absorbsMoveForSpecialBoost?: boolean;
+  noteIt?: string;
+}
+
+export interface ResolveMoveTargetsInput {
+  move: Pick<MoveData, 'id' | 'name' | 'nameIt' | 'type' | 'target' | 'category'>;
+  attackerRefId: string;
+  attackerRank: RankId;
+  primaryTargetId?: string | null;
+  manualTargetIds?: string[];
+  sides: ResolvedBattleSides;
+  combatantsById: Record<string, PokemonInstance | undefined>;
+  speciesById?: Record<string, PokemonSpecies | undefined>;
+  activeRedirections?: TargetRedirectionEffect[];
+}
+
+export interface ResolveMoveTargetsResult {
+  targetRefIds: string[];
+  suggestedTargetRefIds: string[];
+  immuneAllyIds: string[];
+  redirection: TargetRedirectionResolution | null;
+  maxTargetsForRank: number;
+  exceedsRankLimit: boolean;
+  softWarning?: string;
+  notesIt: string[];
+}
+
+export interface MultiTargetBatchEntry {
+  targetRefId: string;
+  targetName?: string;
+}
+
+export interface MultiTargetBatchPlanItem {
+  targetRefId: string;
+  targetName: string;
+  status: 'active' | 'reaction_negated' | 'ability_absorbed';
+  reactionChoice?: PendingReactionPrompt['reactionChoice'];
+  reactionDamageReduction: number;
+  absorbsMoveForSpecialBoost: boolean;
+  absorptionAbility?: 'lightning-rod' | 'storm-drain';
+  chargeWillPointOnce: boolean;
+  isFirstActiveTarget: boolean;
+  noteIt?: string;
+}
+
+export interface MultiTargetBatchPlan {
+  items: MultiTargetBatchPlanItem[];
+  activeTargetIds: string[];
+  negatedTargetIds: string[];
+  absorbedTargetIds: string[];
+}
+
+export interface PerTargetOutcomeInput {
+  targetRefId: string;
+  targetName: string;
+  status: 'active' | 'reaction_negated' | 'ability_absorbed';
+  damageDealt: number;
+  hpAfter: number;
+  drainHeal?: number;
+  recoilDamage?: number;
+  absorptionAbility?: 'lightning-rod' | 'storm-drain';
+  noteIt?: string;
+}
+
+export interface MultiTargetAggregatedOutcome {
+  koTargetRefIds: string[];
+  moxieStacks: number;
+  moxieStrengthGain: number;
+  totalDamageDealt: number;
+  totalDrainHeal: number;
+  totalRecoilDamage: number;
+  absorbedBoostTargets: Array<{
+    targetRefId: string;
+    targetName: string;
+    ability: 'lightning-rod' | 'storm-drain';
+  }>;
+  negatedTargetRefIds: string[];
+  logLines: string[];
+}
+
+export interface MultiEntryCombatantInput {
+  refId: string;
+  pokemon: PokemonInstance;
+  side: 'attacker' | 'defender' | 'player' | 'foe';
+  promptId?: string;
+}
+
+export interface MultiKoReplacementSlot {
+  side: BattleSide;
+  koRefId: string;
+  koName: string;
+  candidateRefIds: string[];
+}
+
+function dedupeIds(ids: Array<string | null | undefined>): string[] {
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const id of ids) {
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    result.push(id);
+  }
+  return result;
+}
+
+function normalizeTextSlug(value?: string): string {
+  return (value ?? '')
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+}
+
+function isCombatantAlive(
+  refId: string,
+  combatantsById: Record<string, PokemonInstance | undefined>,
+): boolean {
+  const mon = combatantsById[refId];
+  return Boolean(mon && mon.currentHp > 0);
+}
+
+/**
+ * Resolves the active ally and foe sides from ArenaState, falling back to
+ * legacy attackerId/defenderId + extraAttackerIds/extraDefenderIds.
+ */
+export function resolveBattleSides(
+  arena: Pick<ArenaState, 'attackerId' | 'defenderId' | 'battlefield'>,
+): ResolvedBattleSides {
+  const bf = arena.battlefield;
+
+  const allySideIds =
+    bf?.allySideIds && bf.allySideIds.length > 0
+      ? dedupeIds(bf.allySideIds)
+      : dedupeIds([arena.attackerId, ...(bf?.extraAttackerIds ?? [])]);
+
+  const foeSideIds =
+    bf?.foeSideIds && bf.foeSideIds.length > 0
+      ? dedupeIds(bf.foeSideIds)
+      : dedupeIds([arena.defenderId, ...(bf?.extraDefenderIds ?? [])]);
+
+  const maxSide = Math.max(allySideIds.length, foeSideIds.length);
+  const inferredFormat: BattleFormat =
+    maxSide >= 3 ? 'horde' : maxSide === 2 ? '2v2' : '1v1';
+
+  let format: BattleFormat = inferredFormat;
+  if (bf?.battleFormat) {
+    if (bf.battleFormat === 'horde' || bf.battleFormat === '2v2' || bf.battleFormat === '1v1') {
+      format = bf.battleFormat;
+    }
+  }
+
+  return {
+    allySideIds,
+    foeSideIds,
+    format,
+    allActiveIds: dedupeIds([...allySideIds, ...foeSideIds]),
+  };
+}
+
+/**
+ * Builds a BattlefieldState patch keeping allySideIds/foeSideIds and legacy
+ * extraAttackerIds/extraDefenderIds synchronized.
+ */
+export function syncBattlefieldSides(
+  battlefield: BattlefieldState,
+  allySideIds: string[],
+  foeSideIds: string[],
+  explicitFormat?: BattleFormat,
+): BattlefieldState {
+  const nextAllies = dedupeIds(allySideIds);
+  const nextFoes = dedupeIds(foeSideIds);
+  const maxSide = Math.max(nextAllies.length, nextFoes.length);
+  const nextFormat: BattleFormat =
+    explicitFormat ?? (maxSide >= 3 ? 'horde' : maxSide === 2 ? '2v2' : '1v1');
+
+  return {
+    ...battlefield,
+    battleFormat: nextFormat,
+    allySideIds: nextAllies,
+    foeSideIds: nextFoes,
+    extraAttackerIds: nextAllies.slice(1),
+    extraDefenderIds: nextFoes.slice(1),
+  };
+}
+
+export function getCombatantSide(
+  refId: string,
+  sides: ResolvedBattleSides,
+): BattleSide | null {
+  if (sides.allySideIds.includes(refId)) return 'ally';
+  if (sides.foeSideIds.includes(refId)) return 'foe';
+  return null;
+}
+
+export function getAlliesOf(
+  refId: string,
+  sides: ResolvedBattleSides,
+  includeSelf = false,
+): string[] {
+  const side = getCombatantSide(refId, sides);
+  if (!side) return [];
+  const members = side === 'ally' ? sides.allySideIds : sides.foeSideIds;
+  return includeSelf ? [...members] : members.filter((id) => id !== refId);
+}
+
+export function getFoesOf(
+  refId: string,
+  sides: ResolvedBattleSides,
+): string[] {
+  const side = getCombatantSide(refId, sides);
+  if (!side) return [];
+  return side === 'ally' ? [...sides.foeSideIds] : [...sides.allySideIds];
+}
+
+/**
+ * Returns the soft maxTargets guideline for a given Pokérole Rank.
+ */
+export function getRankMaxTargets(rank: RankId): number {
+  const cfg = RANK_CONFIGS[rank];
+  return cfg ? cfg.maxTargets : 1;
+}
+
+const FOLLOW_ME_SLUGS = new Set(['sonoqui', 'follow-me']);
+const RAGE_POWDER_SLUGS = new Set(['polverabbia', 'rage-powder']);
+const BODYGUARD_SLUGS = new Set(['fai-da-scudo', 'bodyguard']);
+
+/**
+ * Detects if a move creates a round-long target redirection effect
+ * (Sonoqui / Follow Me, Polverabbia / Rage Powder, Fai da Scudo / Bodyguard).
+ */
+export function detectRedirectionMoveEffect(
+  move: Pick<MoveData, 'id' | 'name' | 'nameIt'>,
+  actorRefId: string,
+  actorSide: BattleSide,
+  round: number,
+  protectedRefId?: string,
+): TargetRedirectionEffect | null {
+  const slugs = [
+    normalizeTextSlug(move.id),
+    normalizeTextSlug(move.name),
+    normalizeTextSlug(move.nameIt),
+  ];
+
+  let kind: TargetRedirectionKind | null = null;
+  let sourceLabel = move.nameIt || move.name || move.id;
+
+  if (slugs.some((s) => FOLLOW_ME_SLUGS.has(s))) {
+    kind = 'follow_me';
+    sourceLabel = move.nameIt || 'Sonoqui';
+  } else if (slugs.some((s) => RAGE_POWDER_SLUGS.has(s))) {
+    kind = 'rage_powder';
+    sourceLabel = move.nameIt || 'Polverabbia';
+  } else if (slugs.some((s) => BODYGUARD_SLUGS.has(s))) {
+    kind = 'bodyguard';
+    sourceLabel = move.nameIt || 'Fai da Scudo';
+  }
+
+  if (!kind) return null;
+
+  return {
+    refId: actorRefId,
+    side: actorSide,
+    kind,
+    sourceLabel,
+    ...(protectedRefId ? { protectedRefId } : {}),
+    round,
+  };
+}
+
+/**
+ * Keeps only redirection effects belonging to the current round.
+ */
+export function pruneExpiredRedirections(
+  redirections: TargetRedirectionEffect[] | undefined,
+  currentRound: number,
+): TargetRedirectionEffect[] {
+  if (!redirections || redirections.length === 0) return [];
+  return redirections.filter((effect) => effect.round === currentRound);
+}
+
+export interface ResolveTargetRedirectionInput {
+  moveType: PokemonType;
+  attackerRefId: string;
+  originalTargetId: string;
+  sides: ResolvedBattleSides;
+  combatantsById: Record<string, PokemonInstance | undefined>;
+  speciesById?: Record<string, PokemonSpecies | undefined>;
+  activeRedirections?: TargetRedirectionEffect[];
+}
+
+/**
+ * Resolves single-foe target redirection in priority order:
+ * 1. Fai da Scudo (bodyguard) protecting the target or its side
+ * 2. Sonoqui (follow_me) / Polverabbia (rage_powder, skipped if attacker is powder-immune)
+ * 3. Parafulmine (lightning-rod) / Acquascolo (storm-drain), skipped if Mold Breaker
+ */
+export function resolveTargetRedirection(
+  input: ResolveTargetRedirectionInput,
+): TargetRedirectionResolution {
+  const {
+    moveType,
+    attackerRefId,
+    originalTargetId,
+    sides,
+    combatantsById,
+    speciesById,
+    activeRedirections = [],
+  } = input;
+
+  const defenderSide = getCombatantSide(originalTargetId, sides);
+  const attacker = combatantsById[attackerRefId];
+  const attackerSpecies = attacker && speciesById ? speciesById[attacker.speciesId] : undefined;
+
+  if (defenderSide) {
+    // 1. Bodyguard / Fai da Scudo
+    const bodyguard = activeRedirections.find(
+      (effect) =>
+        effect.kind === 'bodyguard' &&
+        effect.side === defenderSide &&
+        effect.refId !== originalTargetId &&
+        isCombatantAlive(effect.refId, combatantsById) &&
+        (!effect.protectedRefId || effect.protectedRefId === originalTargetId),
+    );
+    if (bodyguard) {
+      const guardianName = combatantsById[bodyguard.refId]?.nickname ?? bodyguard.refId;
+      return {
+        redirected: true,
+        originalTargetId,
+        effectiveTargetId: bodyguard.refId,
+        reason: 'bodyguard',
+        sourceLabel: bodyguard.sourceLabel,
+        noteIt: `${bodyguard.sourceLabel}: l'attacco viene intercettato da ${guardianName}.`,
+      };
+    }
+
+    // 2. Follow Me / Rage Powder
+    const attackerPowderImmune = isImmuneToPowderMove(attacker, attackerSpecies);
+    const lure = activeRedirections.find((effect) => {
+      if (effect.side !== defenderSide) return false;
+      if (effect.kind !== 'follow_me' && effect.kind !== 'rage_powder') return false;
+      if (!isCombatantAlive(effect.refId, combatantsById)) return false;
+      if (effect.kind === 'rage_powder' && attackerPowderImmune) return false;
+      return true;
+    });
+    if (lure) {
+      const lureName = combatantsById[lure.refId]?.nickname ?? lure.refId;
+      return {
+        redirected: lure.refId !== originalTargetId,
+        originalTargetId,
+        effectiveTargetId: lure.refId,
+        reason: lure.kind,
+        sourceLabel: lure.sourceLabel,
+        noteIt: `${lure.sourceLabel}: il bersaglio viene attirato su ${lureName}.`,
+      };
+    }
+  }
+
+  // 3. Parafulmine (Lightning Rod) / Acquascolo (Storm Drain)
+  if (
+    (moveType === 'Electric' || moveType === 'Water') &&
+    !isMoldBreakerAbility(attacker)
+  ) {
+    const candidateIds = sides.allActiveIds.filter(
+      (id) => id !== attackerRefId && isCombatantAlive(id, combatantsById),
+    );
+    // Prioritize original target if it itself has the absorbing ability
+    const orderedIds = [
+      ...(candidateIds.includes(originalTargetId) ? [originalTargetId] : []),
+      ...candidateIds.filter((id) => id !== originalTargetId),
+    ];
+
+    for (const candidateId of orderedIds) {
+      const candidate = combatantsById[candidateId];
+      const ability = getTypeRedirectAbility(candidate, moveType);
+      if (ability) {
+        const abilityLabel =
+          ability === 'lightning-rod' ? 'Parafulmine' : 'Acquascolo';
+        const candidateName = candidate?.nickname ?? candidateId;
+        return {
+          redirected: candidateId !== originalTargetId,
+          originalTargetId,
+          effectiveTargetId: candidateId,
+          reason: ability,
+          sourceLabel: abilityLabel,
+          absorbsMoveForSpecialBoost: true,
+          noteIt: `${abilityLabel}: ${candidateName} assorbe la mossa (${moveType}) e ottiene +1 Speciale.`,
+        };
+      }
+    }
+  }
+
+  return {
+    redirected: false,
+    originalTargetId,
+    effectiveTargetId: originalTargetId,
+  };
+}
+
+/**
+ * Resolves suggested and final target lists for a move in 1v1, 2v2, or Horde.
+ * Respects manual overrides (soft warnings only, never hard blocks).
+ */
+export function resolveMoveTargetsForBattle(
+  input: ResolveMoveTargetsInput,
+): ResolveMoveTargetsResult {
+  const {
+    move,
+    attackerRefId,
+    attackerRank,
+    primaryTargetId,
+    manualTargetIds,
+    sides,
+    combatantsById,
+    speciesById,
+    activeRedirections,
+  } = input;
+
+  const maxTargetsForRank = getRankMaxTargets(attackerRank);
+  const notesIt: string[] = [];
+  const immuneAllyIds: string[] = [];
+  let redirection: TargetRedirectionResolution | null = null;
+  let suggestedTargetRefIds: string[] = [];
+
+  const livingFoes = getFoesOf(attackerRefId, sides).filter((id) =>
+    isCombatantAlive(id, combatantsById),
+  );
+  const livingAllies = getAlliesOf(attackerRefId, sides, false).filter((id) =>
+    isCombatantAlive(id, combatantsById),
+  );
+
+  switch (move.target) {
+    case 'single': {
+      const baseTarget =
+        primaryTargetId && isCombatantAlive(primaryTargetId, combatantsById)
+          ? primaryTargetId
+          : livingFoes[0];
+      if (baseTarget) {
+        redirection = resolveTargetRedirection({
+          moveType: move.type,
+          attackerRefId,
+          originalTargetId: baseTarget,
+          sides,
+          combatantsById,
+          speciesById,
+          activeRedirections,
+        });
+        if (redirection.noteIt) {
+          notesIt.push(redirection.noteIt);
+        }
+        suggestedTargetRefIds = [redirection.effectiveTargetId];
+      }
+      break;
+    }
+    case 'allFoes': {
+      suggestedTargetRefIds = livingFoes;
+      break;
+    }
+    case 'area': {
+      const keptAllies: string[] = [];
+      for (const allyId of livingAllies) {
+        const ally = combatantsById[allyId];
+        if (hasTelepathyAbility(ally)) {
+          immuneAllyIds.push(allyId);
+          notesIt.push(
+            `Telepatia: ${ally?.nickname ?? allyId} è immune ai danni della mossa ad area dell'alleato.`,
+          );
+        } else {
+          keptAllies.push(allyId);
+        }
+      }
+      suggestedTargetRefIds = dedupeIds([...livingFoes, ...keptAllies]);
+      break;
+    }
+    case 'ally': {
+      const chosenAlly =
+        primaryTargetId && livingAllies.includes(primaryTargetId)
+          ? primaryTargetId
+          : livingAllies[0];
+      suggestedTargetRefIds = chosenAlly ? [chosenAlly] : [];
+      break;
+    }
+    case 'allies': {
+      suggestedTargetRefIds = livingAllies;
+      break;
+    }
+    case 'self':
+    case 'battlefield': {
+      suggestedTargetRefIds = [];
+      break;
+    }
+  }
+
+  const targetRefIds =
+    manualTargetIds !== undefined
+      ? dedupeIds(manualTargetIds)
+      : suggestedTargetRefIds;
+
+  const exceedsRankLimit = targetRefIds.length > maxTargetsForRank;
+  const softWarning = exceedsRankLimit
+    ? `Attenzione: selezionati ${targetRefIds.length} bersagli, ma il Rango attuale suggerisce max ${maxTargetsForRank} bersaglio/i.`
+    : undefined;
+
+  return {
+    targetRefIds,
+    suggestedTargetRefIds,
+    immuneAllyIds,
+    redirection,
+    maxTargetsForRank,
+    exceedsRankLimit,
+    ...(softWarning ? { softWarning } : {}),
+    notesIt,
+  };
+}
+
+export interface EvaluateMultiTargetBatchPlanInput {
+  move: Pick<MoveData, 'id' | 'name' | 'nameIt' | 'type' | 'target'>;
+  attacker: Pick<PokemonInstance, 'instanceId' | 'nickname' | 'abilityId'>;
+  targetEntries: MultiTargetBatchEntry[];
+  pendingReactionsByTargetRefId?: Record<string, PendingReactionPrompt | undefined>;
+  redirection?: TargetRedirectionResolution | null;
+}
+
+/**
+ * Evaluates a parallel multi-target batch, marking negated reactions,
+ * ability absorptions, damage reduction, and guaranteeing Will Point /
+ * one-shot move costs are charged only once across the batch.
+ */
+export function evaluateMultiTargetBatchPlan(
+  input: EvaluateMultiTargetBatchPlanInput,
+): MultiTargetBatchPlan {
+  const {
+    targetEntries,
+    pendingReactionsByTargetRefId = {},
+    redirection,
+  } = input;
+
+  const items: MultiTargetBatchPlanItem[] = [];
+  const activeTargetIds: string[] = [];
+  const negatedTargetIds: string[] = [];
+  const absorbedTargetIds: string[] = [];
+  let assignedFirstActive = false;
+
+  for (const entry of targetEntries) {
+    const targetName = entry.targetName ?? entry.targetRefId;
+    const reaction = pendingReactionsByTargetRefId[entry.targetRefId];
+
+    if (reaction?.reactionNegatedHit) {
+      negatedTargetIds.push(entry.targetRefId);
+      items.push({
+        targetRefId: entry.targetRefId,
+        targetName,
+        status: 'reaction_negated',
+        reactionChoice: reaction.reactionChoice,
+        reactionDamageReduction: reaction.reactionDamageReduction ?? 0,
+        absorbsMoveForSpecialBoost: false,
+        chargeWillPointOnce: false,
+        isFirstActiveTarget: false,
+        noteIt:
+          reaction.reactionSummary ??
+          `${targetName} ha annullato il colpo con una reazione.`,
+      });
+      continue;
+    }
+
+    if (
+      redirection?.absorbsMoveForSpecialBoost &&
+      redirection.effectiveTargetId === entry.targetRefId &&
+      (redirection.reason === 'lightning-rod' ||
+        redirection.reason === 'storm-drain')
+    ) {
+      absorbedTargetIds.push(entry.targetRefId);
+      items.push({
+        targetRefId: entry.targetRefId,
+        targetName,
+        status: 'ability_absorbed',
+        reactionChoice: 'auto_immune',
+        reactionDamageReduction: 0,
+        absorbsMoveForSpecialBoost: true,
+        absorptionAbility: redirection.reason,
+        chargeWillPointOnce: false,
+        isFirstActiveTarget: false,
+        noteIt: redirection.noteIt,
+      });
+      continue;
+    }
+
+    const isFirstActiveTarget = !assignedFirstActive;
+    assignedFirstActive = true;
+    activeTargetIds.push(entry.targetRefId);
+
+    items.push({
+      targetRefId: entry.targetRefId,
+      targetName,
+      status: 'active',
+      reactionChoice: reaction?.reactionChoice,
+      reactionDamageReduction: reaction?.reactionDamageReduction ?? 0,
+      absorbsMoveForSpecialBoost: false,
+      chargeWillPointOnce: isFirstActiveTarget,
+      isFirstActiveTarget,
+      noteIt: reaction?.reactionSummary,
+    });
+  }
+
+  return {
+    items,
+    activeTargetIds,
+    negatedTargetIds,
+    absorbedTargetIds,
+  };
+}
+
+export interface AggregateMultiTargetOutcomeInput {
+  attacker: Pick<PokemonInstance, 'nickname' | 'abilityId' | 'volatileAbilityId'>;
+  perTargetResults: PerTargetOutcomeInput[];
+  attackerMaxHp?: number;
+}
+
+/**
+ * Aggregates damage, KOs, Moxie (Arroganza) stacks (+1 Strength per KO in the batch),
+ * drain healing, recoil, and Italian log lines across a resolved multi-target batch.
+ */
+export function aggregateMultiTargetOutcome(
+  input: AggregateMultiTargetOutcomeInput,
+): MultiTargetAggregatedOutcome {
+  const { attacker, perTargetResults, attackerMaxHp } = input;
+  const attackerHasMoxie = hasAbility(attacker, 'arroganza', 'moxie');
+
+  const koTargetRefIds: string[] = [];
+  const negatedTargetRefIds: string[] = [];
+  const absorbedBoostTargets: MultiTargetAggregatedOutcome['absorbedBoostTargets'] = [];
+  const logLines: string[] = [];
+
+  let totalDamageDealt = 0;
+  let totalDrainHeal = 0;
+  let totalRecoilDamage = 0;
+
+  for (const res of perTargetResults) {
+    if (res.status === 'reaction_negated') {
+      negatedTargetRefIds.push(res.targetRefId);
+      logLines.push(
+        res.noteIt ?? `${res.targetName}: colpo evitato (0 danni).`,
+      );
+      continue;
+    }
+
+    if (res.status === 'ability_absorbed' && res.absorptionAbility) {
+      absorbedBoostTargets.push({
+        targetRefId: res.targetRefId,
+        targetName: res.targetName,
+        ability: res.absorptionAbility,
+      });
+      const label =
+        res.absorptionAbility === 'lightning-rod' ? 'Parafulmine' : 'Acquascolo';
+      logLines.push(
+        res.noteIt ??
+          `${res.targetName} (${label}): mossa assorbita (0 danni, +1 Speciale).`,
+      );
+      continue;
+    }
+
+    const dmg = Math.max(0, res.damageDealt);
+    totalDamageDealt += dmg;
+    totalDrainHeal += Math.max(0, res.drainHeal ?? 0);
+    totalRecoilDamage += Math.max(0, res.recoilDamage ?? 0);
+
+    if (res.hpAfter <= 0) {
+      koTargetRefIds.push(res.targetRefId);
+      logLines.push(`${res.targetName}: subisce ${dmg} danni ed è K.O.!`);
+    } else {
+      logLines.push(
+        `${res.targetName}: subisce ${dmg} danni (${res.hpAfter} PS rimasti).`,
+      );
+    }
+  }
+
+  if (attackerMaxHp !== undefined && totalDrainHeal > attackerMaxHp) {
+    totalDrainHeal = attackerMaxHp;
+  }
+
+  const moxieStacks = attackerHasMoxie ? koTargetRefIds.length : 0;
+  const moxieStrengthGain = moxieStacks;
+
+  if (moxieStacks > 0) {
+    logLines.push(
+      `Arroganza (${attacker.nickname}): ${moxieStacks} K.O. nel batch → +${moxieStrengthGain} Forza!`,
+    );
+  }
+
+  return {
+    koTargetRefIds,
+    moxieStacks,
+    moxieStrengthGain,
+    totalDamageDealt,
+    totalDrainHeal,
+    totalRecoilDamage,
+    absorbedBoostTargets,
+    negatedTargetRefIds,
+    logLines,
+  };
+}
+
+export interface DetectMultiEntryAbilitiesInput {
+  enteringCombatants: MultiEntryCombatantInput[];
+  sides: ResolvedBattleSides;
+  combatantsById: Record<string, PokemonInstance | undefined>;
+  speciesById?: Record<string, PokemonSpecies | undefined>;
+  activeBattlefield?: Pick<BattlefieldState, 'terrain'> & { weather?: 'none' | 'sunny' | 'rain' | 'sandstorm' | 'hail' };
+  itemsById?: Record<string, unknown>;
+}
+
+/**
+ * Runs detectEntryAbilityPrompt for each entering combatant.
+ * For Intimidate (Prepotenza), populates targetRefIds with all non-immune living
+ * opponents on the opposite side (and targetRefId with the first for backwards compatibility).
+ */
+export function detectMultiEntryAbilities(
+  input: DetectMultiEntryAbilitiesInput,
+): PendingEntryAbilityPrompt[] {
+  const { enteringCombatants, sides, combatantsById, activeBattlefield } = input;
+  const prompts: PendingEntryAbilityPrompt[] = [];
+
+  for (const entry of enteringCombatants) {
+    const livingFoes = getFoesOf(entry.refId, sides).filter((id) =>
+      isCombatantAlive(id, combatantsById),
+    );
+    const opponentAbilities = livingFoes
+      .map((id) => combatantsById[id]?.abilityId)
+      .filter((ab): ab is string => Boolean(ab));
+
+    const prompt = detectEntryAbilityPrompt({
+      combatantRefId: entry.refId,
+      pokemonId: entry.pokemon.instanceId,
+      pokemonName: entry.pokemon.nickname,
+      side: entry.side,
+      abilityId: entry.pokemon.abilityId,
+      volatileAbilityId: entry.pokemon.volatileAbilityId,
+      heldItemId: entry.pokemon.heldItem,
+      currentWeather: activeBattlefield?.weather,
+      currentTerrain: activeBattlefield?.terrain,
+      opponentAbilityIds: opponentAbilities,
+      promptId: entry.promptId,
+    });
+
+    if (!prompt) continue;
+
+    if (prompt.effectKind === 'intimidate') {
+      const affectedFoes = livingFoes.filter((foeId) => {
+        const foe = combatantsById[foeId];
+        return foe ? !isImmuneToIntimidate(foe) : false;
+      });
+      const immuneCount = livingFoes.length - affectedFoes.length;
+
+      prompts.push({
+        ...prompt,
+        targetRefId: affectedFoes[0],
+        targetRefIds: affectedFoes,
+        summaryIt:
+          affectedFoes.length === 0
+            ? `${entry.pokemon.nickname} (${prompt.abilityNameIt}): tutti gli avversari attivi sono immuni a Prepotenza.`
+            : immuneCount > 0
+              ? `${entry.pokemon.nickname} (${prompt.abilityNameIt}): applica −1 Forza a ${affectedFoes.length} avversario/i (${immuneCount} immune/i).`
+              : `${entry.pokemon.nickname} (${prompt.abilityNameIt}): applica −1 Forza a ${affectedFoes.length} avversario/i.`,
+      });
+    } else {
+      prompts.push(prompt);
+    }
+  }
+
+  return prompts;
+}
+
+export interface BuildMultiKoReplacementQueueInput {
+  sides: ResolvedBattleSides;
+  combatantsById: Record<string, PokemonInstance | undefined>;
+  availableBenchBySide: Record<BattleSide, string[]>;
+}
+
+/**
+ * Finds all deployed combatants (ally & foe) at 0 HP and lists living bench
+ * candidates not currently on the field for one-click multi-replacement.
+ */
+export function buildMultiKoReplacementQueue(
+  input: BuildMultiKoReplacementQueueInput,
+): MultiKoReplacementSlot[] {
+  const { sides, combatantsById, availableBenchBySide } = input;
+  const activeSet = new Set(sides.allActiveIds);
+  const queue: MultiKoReplacementSlot[] = [];
+
+  const checkSide = (side: BattleSide, slotIds: string[]) => {
+    const benchCandidates = dedupeIds(availableBenchBySide[side]).filter(
+      (id) => !activeSet.has(id) && isCombatantAlive(id, combatantsById),
+    );
+    for (const refId of slotIds) {
+      const mon = combatantsById[refId];
+      if (!mon || mon.currentHp > 0) continue;
+      queue.push({
+        side,
+        koRefId: refId,
+        koName: mon.nickname,
+        candidateRefIds: benchCandidates,
+      });
+    }
+  };
+
+  checkSide('ally', sides.allySideIds);
+  checkSide('foe', sides.foeSideIds);
+
+  return queue;
+}
