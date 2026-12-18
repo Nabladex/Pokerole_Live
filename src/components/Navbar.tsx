@@ -40,6 +40,7 @@ import { TrainerDialog } from './TrainerDialog';
 const TABS: Array<{ id: AppTab; label: string; icon: typeof Users }> = [
   { id: 'team', label: 'Squadra & Schede', icon: Users },
   { id: 'arena', label: 'Arena', icon: Swords },
+  { id: 'contest', label: 'Gare', icon: Sparkles },
   { id: 'master', label: 'Pannello Master', icon: Crown },
 ];
 
@@ -54,6 +55,7 @@ export function Navbar({ data }: { data: GameData | null }) {
   const defenseMode = useGameStore((s) => s.defenseMode);
   const setDefenseMode = useGameStore((s) => s.setDefenseMode);
   const localSceneClock = useGameStore((s) => s.sceneClock);
+  const localActiveContest = useGameStore((s) => s.activeContest);
   const trainer = useGameStore((s) => s.trainer);
   const team = useGameStore((s) => s.team);
   const exportStateJson = useGameStore((s) => s.exportStateJson);
@@ -68,6 +70,9 @@ export function Navbar({ data }: { data: GameData | null }) {
 
   const isRoomLive = Boolean(
     roomCode && (roomStatus === 'connected' || roomStatus === 'reconnecting'),
+  );
+  const hasActiveContest = Boolean(
+    isRoomLive ? roomDoc?.activeContest : localActiveContest,
   );
   const effectiveDefenseMode =
     isRoomLive && roomDoc ? roomDoc.defenseMode : defenseMode;
@@ -248,11 +253,12 @@ export function Navbar({ data }: { data: GameData | null }) {
           <div
             role="tablist"
             aria-label="Sezioni principali"
-            className={`grid gap-1 rounded-xl border border-[#283142] bg-[#10141c] p-1 md:flex ${visibleTabs.length === 2 ? 'grid-cols-2' : 'grid-cols-3'}`}
+            className={`grid gap-1 rounded-xl border border-[#283142] bg-[#10141c] p-1 md:flex ${visibleTabs.length === 4 ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-3'}`}
           >
             {visibleTabs.map((tab) => {
               const Icon = tab.icon;
               const selected = activeTab === tab.id;
+              const showLiveDot = tab.id === 'contest' && hasActiveContest;
               return (
                 <button
                   key={tab.id}
@@ -261,7 +267,7 @@ export function Navbar({ data }: { data: GameData | null }) {
                   aria-selected={selected}
                   id={`tab-${tab.id}`}
                   onClick={() => setActiveTab(tab.id)}
-                  className={`inline-flex flex-col items-center justify-center gap-1 rounded-lg px-2 py-1.5 text-[11px] font-semibold transition-colors sm:flex-row sm:gap-2 sm:px-3 sm:py-2 sm:text-sm ${
+                  className={`relative inline-flex flex-col items-center justify-center gap-1 rounded-lg px-2 py-1.5 text-[11px] font-semibold transition-colors sm:flex-row sm:gap-2 sm:px-3 sm:py-2 sm:text-sm ${
                     selected
                       ? 'bg-[#e5484d] text-white'
                       : 'text-slate-300 hover:bg-[#1c222e] hover:text-white'
@@ -269,6 +275,13 @@ export function Navbar({ data }: { data: GameData | null }) {
                 >
                   <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
                   <span className="leading-tight text-center">{tab.label}</span>
+                  {showLiveDot && (
+                    <span
+                      className="inline-flex h-2 w-2 shrink-0 rounded-full bg-amber-300 ring-2 ring-amber-400/40 animate-pulse"
+                      title="Gara Pokémon in corso"
+                      aria-label="Gara Pokémon in corso"
+                    />
+                  )}
                 </button>
               );
             })}

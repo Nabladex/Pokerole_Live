@@ -113,7 +113,7 @@ import {
   type ResolvePendingReactionByIdInput,
 } from '../services/roomHelpers';
 
-export type AppTab = 'team' | 'arena' | 'master';
+export type AppTab = 'team' | 'arena' | 'contest' | 'master';
 export type UiRole = 'player' | 'master';
 
 /** Copia in memoria della sessione locale mentre si è dentro una Stanza Live. */

@@ -20,6 +20,7 @@ import {
   normalizeTrainer,
 } from './engine';
 import { ArenaTab } from './components/ArenaTab';
+import { ContestView } from './components/ContestView';
 import { MasterTab } from './components/MasterTab';
 import { Navbar } from './components/Navbar';
 import { SkillCheckDialog } from './components/SkillCheckDialog';
@@ -898,6 +899,7 @@ export function App() {
                   onDismissMasterRequest={handleDismissCurrentRequest}
                 />
               )}
+              {activeTab === 'contest' && <ContestView data={data} />}
               {activeTab === 'master' && <MasterTab data={data} />}
             </div>
           </>
