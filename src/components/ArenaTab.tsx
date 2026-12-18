@@ -5646,6 +5646,110 @@ export function ArenaTab({
             summary: 'Incassa il colpo',
           })
         }
+        hitChecklist={hitChecklist}
+        onChangeHitChecklist={(patch) =>
+          setHitChecklist((prev) => ({ ...prev, ...patch }))
+        }
+        hitResolved={hitResolved}
+        onUnlockHitResolved={() => setHitResolved(false)}
+        onResolveHitOneTap={() => {
+          void handleResolveHitOneTap();
+        }}
+        onReleaseTwoTurnMove={() => {
+          if (!attacker) return;
+          const pendingTwoTurn = attacker.chargingMove ?? attacker.outOfRange;
+          if (!pendingTwoTurn) return;
+          const chargedMove =
+            data.movesMap[pendingTwoTurn.moveId] ?? selectedMove;
+          const clearedAttacker: PokemonInstance = {
+            ...attacker,
+            chargingMove: null,
+            outOfRange: null,
+          };
+          if (attackerRefId) {
+            mutateCombatantPokemon(attackerRefId, clearedAttacker);
+          }
+          patchLiveBattle({
+            selectedMoveId: pendingTwoTurn.moveId,
+          });
+          if (chargedMove) {
+            handleRollAccuracy(true, {
+              forceReleaseTwoTurn: true,
+              moveOverride: chargedMove,
+              attackerOverride: clearedAttacker,
+            });
+          }
+        }}
+        onCancelTwoTurnMove={() => {
+          if (!attacker) return;
+          const pendingTwoTurn = attacker.chargingMove ?? attacker.outOfRange;
+          if (!pendingTwoTurn) return;
+          if (attackerRefId) {
+            mutateCombatantPokemon(attackerRefId, (p) => ({
+              ...p,
+              chargingMove: null,
+              outOfRange: null,
+            }));
+          }
+          logCombatEvent(
+            'info',
+            `${attacker.nickname} annulla la carica di ${pendingTwoTurn.moveNameIt}.`,
+          );
+        }}
+        isNpcBattle={Boolean(activeNpcTrainer)}
+        lastWildEscapeResult={lastWildEscapeResult}
+        onAttemptWildEscape={() => handleAttemptWildEscape(false)}
+        onCleanArenaAfterEscape={() => {
+          void handleCompleteBattleWithRewards({
+            grantRewards: false,
+            cleanArena: true,
+            logMessage:
+              '🏃 Fuga riuscita: Arena pulita e Turn Tracker chiuso.',
+          });
+        }}
+        disobedienceInfo={combatDisobedienceInfo}
+        onRollDisobedienceCheck={handleRollCombatDisobedience}
+        pendingEntryAbilities={
+          isLive
+            ? pendingEntryAbilities.filter((prompt) =>
+                playerOwnTeam.some(
+                  (it) =>
+                    it.refId === prompt.combatantRefId ||
+                    it.pokemon.instanceId === prompt.pokemonId,
+                ),
+              )
+            : pendingEntryAbilities
+        }
+        onApplyEntryAbility={(promptId) => {
+          void handleApplyPendingEntryAbility(promptId);
+        }}
+        onDismissEntryAbility={handleDismissPendingEntryAbility}
+        victoryBanner={
+          victoryCandidate && dismissedVictoryKey !== victoryCandidate.key
+            ? victoryCandidate
+            : null
+        }
+        onClaimVictoryRewards={() => {
+          if (!victoryCandidate || isLive) return;
+          const { summary, reasonLabel, key } = victoryCandidate;
+          void handleCompleteBattleWithRewards(
+            {
+              grantRewards: true,
+              moneyDelta: summary.suggestedMoney,
+              trainingPointsDelta: summary.suggestedTrainingPoints,
+              grantVictory: summary.grantVictory,
+              participantPokemonIds: summary.participantPokemonIds,
+              cleanArena: true,
+              logMessage: `🏆 Vittoria! ${reasonLabel} (+₽${summary.suggestedMoney}, +${summary.suggestedTrainingPoints} PA).`,
+            },
+            key,
+          );
+        }}
+        onDismissVictoryBanner={() => {
+          if (victoryCandidate) {
+            setDismissedVictoryKey(victoryCandidate.key);
+          }
+        }}
       />
     );
   }

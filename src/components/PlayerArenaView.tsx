@@ -27,6 +27,7 @@ import {
   TIME_OF_DAY_LABELS_IT,
   advanceTurn,
   canUserAdvanceTurn,
+  checkOutOfRangeIntangibility,
   detectMoveMultiHit,
   getAvailableTransformations,
   getGigamaxFormsForSpecies,
@@ -35,18 +36,24 @@ import {
   getMoveEffectivenessPreview,
   getNextActionNumberForEntry,
   getZMoveMaxEffects,
+  hasAbility,
   isOverRoundActionLimit,
   isOverRoundSwitchLimit,
   mapMoveToDynamaxMove,
   sortTurnEntries,
   type AccuracyRollResult,
   type CaptureAttemptResult,
+  type CombatDisobedienceInfo,
   type DamageRollResult,
+  type EvaluateWildEscapeResult,
   type InitiativeRollResult,
   type ReactionResult,
   type calculateDerivedStats,
 } from '../engine';
-import { getHeldItemWarnings } from '../engine/heldItems';
+import {
+  getHeldItemBattleMetadata,
+  getHeldItemWarnings,
+} from '../engine/heldItems';
 import type { GameData } from '../hooks/useGameData';
 import type {
   RoomLiveBattleState,
@@ -56,6 +63,7 @@ import type {
   ActiveTransformation,
   ArenaReactionKind,
   ArenaState,
+  BattleVictorySummary,
   BattlefieldState,
   CombatLogEntry,
   ItemData,
@@ -64,6 +72,8 @@ import type {
   MasterSwitchKind,
   MasterSwitchPokemonRequest,
   MoveData,
+  OneTapHitChecklist,
+  PendingEntryAbilityPrompt,
   PokeBallId,
   PokemonInstance,
   PokemonSpecies,
@@ -95,6 +105,12 @@ export interface PlayerPendingPivot {
   moveNameIt: string;
   passesStatBoosts: boolean;
   savedActionNumber: number;
+}
+
+export interface PlayerVictoryBannerInfo {
+  key: string;
+  reasonLabel: string;
+  summary: BattleVictorySummary;
 }
 
 export interface PlayerArenaViewProps {
@@ -194,6 +210,26 @@ export interface PlayerArenaViewProps {
   onCompleteTurn?: () => void;
   onConsumeBlockingStatusAndAdvance?: () => void;
   onResolvePendingReactionTakeHit?: () => void;
+  // Blocco 2.2-E: One-Tap Hit Resolution, Two-Turn Moves, Escape, Disobedience, Entry Abilities & Victory
+  hitChecklist?: OneTapHitChecklist;
+  onChangeHitChecklist?: (patch: Partial<OneTapHitChecklist>) => void;
+  hitResolved?: boolean;
+  onUnlockHitResolved?: () => void;
+  onResolveHitOneTap?: () => void;
+  onReleaseTwoTurnMove?: () => void;
+  onCancelTwoTurnMove?: () => void;
+  isNpcBattle?: boolean;
+  lastWildEscapeResult?: EvaluateWildEscapeResult | null;
+  onAttemptWildEscape?: () => void;
+  onCleanArenaAfterEscape?: () => void;
+  disobedienceInfo?: CombatDisobedienceInfo | null;
+  onRollDisobedienceCheck?: () => void;
+  pendingEntryAbilities?: PendingEntryAbilityPrompt[];
+  onApplyEntryAbility?: (promptId: string) => void;
+  onDismissEntryAbility?: (promptId: string) => void;
+  victoryBanner?: PlayerVictoryBannerInfo | null;
+  onClaimVictoryRewards?: () => void;
+  onDismissVictoryBanner?: () => void;
 }
 
 const BALL_IDS = Object.keys(POKEBALL_CONFIGS) as PokeBallId[];
@@ -412,6 +448,16 @@ function HudCard({
             Intrappolato ({trappedRounds}R)
           </span>
         )}
+        {pokemon.chargingMove && (
+          <span className="rounded-md border border-amber-400/60 bg-amber-500/20 px-1.5 py-0.5 text-[11px] font-bold text-amber-100">
+            ⚡ Carica: {pokemon.chargingMove.moveNameIt}
+          </span>
+        )}
+        {pokemon.outOfRange && (
+          <span className="rounded-md border border-sky-400/60 bg-sky-500/20 px-1.5 py-0.5 text-[11px] font-bold text-sky-100">
+            🕳️ Fuori Tiro: {pokemon.outOfRange.moveNameIt}
+          </span>
+        )}
         {painActive && (
           <span className="rounded-md border border-red-500/40 bg-red-500/15 px-1.5 py-0.5 text-[11px] font-bold text-red-200">
             Dolore −{Math.max(0, derived.pain.penalty - ignoredPain)}
@@ -440,6 +486,7 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
   const [bagTargetRefId, setBagTargetRefId] = useState<string>('');
   const [bagFeedback, setBagFeedback] = useState<string | null>(null);
   const [multiHitCount, setMultiHitCount] = useState<number>(1);
+  const [showHitExceptions, setShowHitExceptions] = useState(false);
   const historyRef = useRef<HTMLDialogElement>(null);
   const lastAutoTeamKeyRef = useRef<string | null>(null);
 
@@ -774,12 +821,147 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
       );
   }, [pendingDefenderPokemon, p.data.movesMap]);
 
+  const controlsAttacker = Boolean(
+    !p.isLive ||
+      (p.attackerRefId &&
+        p.ownTeam.some((it) => it.refId === p.attackerRefId)),
+  );
+  const isSupportOrZeroPowerMove = Boolean(
+    !p.selectedMove ||
+      p.selectedMove.category === 'Support' ||
+      p.selectedMove.power === 0,
+  );
+  const isLocalTrainerTurn = Boolean(
+    isLocalPlayersTurn && activeTurnEntry?.entityKind === 'trainer',
+  );
+  const attackerPendingTwoTurn =
+    controlsAttacker && p.attacker
+      ? (p.attacker.chargingMove ?? p.attacker.outOfRange ?? null)
+      : null;
+  const attackerIsOutOfRange = Boolean(
+    controlsAttacker && p.attacker?.outOfRange,
+  );
+  const pendingEntryAbilities = p.pendingEntryAbilities ?? [];
+
   return (
     <div className="mx-auto max-w-3xl space-y-4">
       {p.isLive && p.roomCode && (
         <p className="text-center text-xs text-emerald-300">
           Stanza Live {p.roomCode}: tutti vedono lo scontro in tempo reale.
         </p>
+      )}
+
+      {/* Banner celebrativo Vittoria! Incontro concluso */}
+      {p.victoryBanner && (
+        <section
+          role="region"
+          aria-label="Vittoria incontro"
+          className="space-y-2.5 rounded-2xl border-2 border-emerald-400/75 bg-gradient-to-br from-emerald-500/20 via-amber-500/10 to-[#121722] p-3.5 text-xs text-emerald-50 shadow-md shadow-emerald-500/10"
+        >
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div>
+              <p className="text-sm font-extrabold text-emerald-200">
+                🏆 Vittoria! Incontro concluso
+              </p>
+              <p className="mt-0.5 text-slate-200">
+                {p.victoryBanner.reasonLabel}
+              </p>
+            </div>
+            {!p.isLive && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="font-mono-num rounded-md border border-amber-400/50 bg-amber-500/20 px-2 py-0.5 text-[11px] font-extrabold text-amber-100">
+                  +₽{p.victoryBanner.summary.suggestedMoney}
+                </span>
+                <span className="font-mono-num rounded-md border border-sky-400/50 bg-sky-500/20 px-2 py-0.5 text-[11px] font-extrabold text-sky-100">
+                  +{p.victoryBanner.summary.suggestedTrainingPoints} PA
+                </span>
+              </div>
+            )}
+          </div>
+
+          {p.isLive ? (
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-xs font-semibold text-emerald-100/95">
+                🏆 Vittoria! In attesa della chiusura lotta e ricompense del
+                Master...
+              </p>
+              {p.onDismissVictoryBanner && (
+                <button
+                  type="button"
+                  onClick={p.onDismissVictoryBanner}
+                  className="min-h-9 rounded-lg border border-emerald-400/40 bg-[#10141c]/80 px-3 text-xs font-bold text-emerald-100 hover:bg-[#1c222e]"
+                >
+                  Nascondi
+                </button>
+              )}
+            </div>
+          ) : (
+            <div className="flex flex-wrap items-center gap-2">
+              {p.onClaimVictoryRewards && (
+                <button
+                  type="button"
+                  onClick={p.onClaimVictoryRewards}
+                  className="min-h-10 flex-1 rounded-xl bg-emerald-500 px-3.5 py-2 text-xs font-extrabold text-slate-950 transition-colors hover:bg-emerald-400 sm:flex-none"
+                >
+                  🏆 Riscuoti Ricompense &amp; Pulisci Arena
+                </button>
+              )}
+              {p.onDismissVictoryBanner && (
+                <button
+                  type="button"
+                  onClick={p.onDismissVictoryBanner}
+                  className="min-h-10 rounded-xl border border-slate-500/60 bg-[#10141c]/85 px-3 py-2 text-xs font-bold text-slate-200 hover:bg-[#1c222e]"
+                >
+                  Continua Scena
+                </button>
+              )}
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* Toast 1-clic Abilità d'Ingresso */}
+      {pendingEntryAbilities.length > 0 && (
+        <section
+          role="region"
+          aria-label="Abilità d'ingresso in attesa"
+          className="space-y-2"
+        >
+          {pendingEntryAbilities.map((prompt) => (
+            <div
+              key={prompt.id}
+              className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border-2 border-cyan-400/60 bg-cyan-500/15 px-3.5 py-2.5 text-xs text-cyan-50"
+            >
+              <div className="min-w-0 flex-1">
+                <p className="font-extrabold text-cyan-200">
+                  ✨ Abilità d&apos;Ingresso — {prompt.pokemonName} (
+                  {prompt.abilityNameIt})
+                </p>
+                <p className="mt-0.5 text-cyan-100/90">{prompt.summaryIt}</p>
+              </div>
+              <div className="flex shrink-0 items-center gap-1.5">
+                {p.onApplyEntryAbility && (
+                  <button
+                    type="button"
+                    onClick={() => p.onApplyEntryAbility?.(prompt.id)}
+                    className="min-h-9 rounded-lg bg-cyan-400 px-3 text-xs font-extrabold text-slate-950 hover:bg-cyan-300"
+                  >
+                    Applica
+                  </button>
+                )}
+                {p.onDismissEntryAbility && (
+                  <button
+                    type="button"
+                    onClick={() => p.onDismissEntryAbility?.(prompt.id)}
+                    className="min-h-9 rounded-lg border border-cyan-400/40 bg-[#10141c]/80 px-2.5 text-xs font-bold text-cyan-100 hover:bg-[#1c222e]"
+                  >
+                    Ignora
+                  </button>
+                )}
+              </div>
+            </div>
+          ))}
+        </section>
       )}
 
       {masterReq && (
@@ -930,7 +1112,11 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
 
             {isLocalPlayersTurn && activeTurnEntry && (
               <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-emerald-400/60 bg-emerald-500/15 px-2.5 py-1 text-[11px] font-extrabold text-emerald-100">
-                <span>🎯 È IL TUO TURNO!</span>
+                <span>
+                  {isLocalTrainerTurn
+                    ? '🎯 È IL TURNO DEL TUO ALLENATORE!'
+                    : '🎯 È IL TUO TURNO!'}
+                </span>
                 <span className="font-mono-num font-bold text-emerald-200/90">
                   Azione {activeTurnNextAction}/{SOFT_MAX_ACTIONS_PER_ROUND}
                   {activeTurnPenalty > 0 ? ` • −${activeTurnPenalty}d6` : ''}
@@ -941,10 +1127,15 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
 
           <div className="flex gap-1.5 overflow-x-auto pb-1">
             {sortedTurnEntries.map((entry) => {
-              const pkmn = combatantByRefId.get(entry.refId);
+              const isTrainerEntry = entry.entityKind === 'trainer';
+              const pkmn = isTrainerEntry
+                ? undefined
+                : combatantByRefId.get(entry.refId);
               const sp = pkmn ? p.data.speciesMap[pkmn.speciesId] : undefined;
-              const currentHp = hpByRefId[entry.refId] ?? pkmn?.currentHp ?? 1;
-              const isKo = currentHp <= 0;
+              const currentHp = isTrainerEntry
+                ? 1
+                : (hpByRefId[entry.refId] ?? pkmn?.currentHp ?? 1);
+              const isKo = !isTrainerEntry && currentHp <= 0;
               const isCurrent =
                 entry.refId === turnTracker.activeTurnRefId && !isKo;
               const overLimit = isOverRoundActionLimit(entry);
@@ -971,13 +1162,22 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                           : 'border-[#2d374b] bg-[#151922]'
                   }`}
                 >
-                  <PokemonSprite
-                    species={sp}
-                    speciesId={pkmn?.speciesId}
-                    name={sp?.name ?? entry.displayName}
-                    typeChart={p.data.typeChart}
-                    size="xs"
-                  />
+                  {isTrainerEntry ? (
+                    <span
+                      aria-hidden="true"
+                      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-sky-400/45 bg-sky-500/15 text-base"
+                    >
+                      🧑
+                    </span>
+                  ) : (
+                    <PokemonSprite
+                      species={sp}
+                      speciesId={pkmn?.speciesId}
+                      name={sp?.name ?? entry.displayName}
+                      typeChart={p.data.typeChart}
+                      size="xs"
+                    />
+                  )}
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-1">
                       <span className="truncate text-xs font-bold text-slate-100">
@@ -1006,26 +1206,85 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                         {entry.actionsUsed}/{SOFT_MAX_ACTIONS_PER_ROUND}
                       </span>
                     </div>
-                    {statusLabel && (
-                      <span
-                        className={`mt-1 inline-block rounded px-1.5 py-0.5 text-[9px] font-extrabold uppercase tracking-wide ${
-                          isKo
-                            ? 'bg-rose-600/80 text-white'
-                            : isCurrent
-                              ? 'bg-emerald-500 text-slate-950'
-                              : entry.turnCompleted
-                                ? 'bg-slate-700/80 text-slate-300'
-                                : 'bg-amber-500/25 text-amber-200'
-                        }`}
-                      >
-                        {statusLabel}
-                      </span>
-                    )}
+                    <div className="mt-1 flex flex-wrap items-center gap-1">
+                      {statusLabel && (
+                        <span
+                          className={`inline-block rounded px-1.5 py-0.5 text-[9px] font-extrabold uppercase tracking-wide ${
+                            isKo
+                              ? 'bg-rose-600/80 text-white'
+                              : isCurrent
+                                ? 'bg-emerald-500 text-slate-950'
+                                : entry.turnCompleted
+                                  ? 'bg-slate-700/80 text-slate-300'
+                                  : 'bg-amber-500/25 text-amber-200'
+                          }`}
+                        >
+                          {statusLabel}
+                        </span>
+                      )}
+                      {pkmn?.chargingMove && (
+                        <span className="inline-block max-w-[110px] truncate rounded border border-amber-400/50 bg-amber-500/20 px-1 py-0.5 text-[9px] font-bold text-amber-100">
+                          ⚡ Carica: {pkmn.chargingMove.moveNameIt}
+                        </span>
+                      )}
+                      {pkmn?.outOfRange && (
+                        <span className="inline-block max-w-[110px] truncate rounded border border-sky-400/50 bg-sky-500/20 px-1 py-0.5 text-[9px] font-bold text-sky-100">
+                          🕳️ Fuori Tiro: {pkmn.outOfRange.moveNameIt}
+                        </span>
+                      )}
+                    </div>
                   </div>
                 </div>
               );
             })}
           </div>
+
+          {isLocalTrainerTurn && activeTurnEntry && (
+            <div
+              role="region"
+              aria-label="Azioni rapide turno Allenatore"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-xl border-2 border-emerald-400/60 bg-emerald-500/15 px-3 py-2 text-xs text-emerald-50"
+            >
+              <span className="font-extrabold text-emerald-100">
+                🎯 È IL TURNO DEL TUO ALLENATORE! ({activeTurnEntry.displayName})
+              </span>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setBagFeedback(null);
+                    setPanel('bag');
+                  }}
+                  className="min-h-8 rounded-lg border border-teal-400/60 bg-teal-500/20 px-2.5 text-[11px] font-extrabold text-teal-100 hover:bg-teal-500/30"
+                >
+                  BORSA
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPanel('capture')}
+                  className="min-h-8 rounded-lg border border-amber-400/60 bg-amber-500/20 px-2.5 text-[11px] font-extrabold text-amber-100 hover:bg-amber-500/30"
+                >
+                  CATTURA
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPanel('actions')}
+                  className="min-h-8 rounded-lg border border-sky-400/60 bg-sky-500/20 px-2.5 text-[11px] font-extrabold text-sky-100 hover:bg-sky-500/30"
+                >
+                  AZIONI
+                </button>
+                {canAdvanceTurn && p.onCompleteTurn && (
+                  <button
+                    type="button"
+                    onClick={p.onCompleteTurn}
+                    className="min-h-8 rounded-lg bg-emerald-400 px-2.5 text-[11px] font-extrabold text-slate-950 hover:bg-emerald-300"
+                  >
+                    Concludi Turno →
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
 
           {activeTurnEntry && isOverRoundActionLimit(activeTurnEntry) && (
             <div
@@ -1159,15 +1418,6 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
               )}
             </>
           )}
-          {canApplyDamage && p.damageResult && (
-            <button
-              type="button"
-              onClick={p.onApplyDamage}
-              className="min-h-10 rounded-lg bg-[#e5484d] px-3 text-xs font-bold text-white"
-            >
-              Applica {p.damageResult.finalDamage} danni
-            </button>
-          )}
           {isWaitingForOtherDefenderReaction && pendingReaction && (
             <span
               role="status"
@@ -1176,14 +1426,73 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
               ⏳ In attesa della reazione di {pendingReaction.defenderName}...
             </span>
           )}
-          {canApplyEffects && (
-            <button
-              type="button"
-              onClick={p.onApplyEffects}
-              className="min-h-10 rounded-lg bg-amber-400 px-3 text-xs font-bold text-slate-950"
-            >
-              Applica effetti
-            </button>
+          {hit && controlsAttacker && p.onResolveHitOneTap ? (
+            <>
+              {p.hitResolved ? (
+                <div className="inline-flex flex-wrap items-center gap-2">
+                  <span className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-emerald-400/60 bg-emerald-500/20 px-3 text-xs font-extrabold text-emerald-100">
+                    ✅ Colpo risolto
+                  </span>
+                  {p.onUnlockHitResolved && (
+                    <button
+                      type="button"
+                      onClick={p.onUnlockHitResolved}
+                      className="min-h-9 px-1.5 text-xs font-semibold text-slate-300 underline hover:text-white"
+                    >
+                      Riapplica / Sblocca
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  disabled={p.reactionResult?.succeeded ?? false}
+                  onClick={p.onResolveHitOneTap}
+                  className={`min-h-10 rounded-lg px-3.5 text-xs font-extrabold text-white shadow-sm transition-colors disabled:cursor-not-allowed disabled:opacity-45 ${
+                    isSupportOrZeroPowerMove
+                      ? 'bg-emerald-600 hover:bg-emerald-500'
+                      : 'bg-[#e5484d] hover:bg-[#f2555a]'
+                  }`}
+                >
+                  {p.reactionResult?.succeeded
+                    ? 'Attacco evitato dalla Reazione'
+                    : isSupportOrZeroPowerMove
+                      ? '✨ Risolvi Mossa'
+                      : '⚡ Risolvi Colpo'}
+                </button>
+              )}
+              {p.hitChecklist && p.onChangeHitChecklist && (
+                <button
+                  type="button"
+                  onClick={() => setShowHitExceptions((prev) => !prev)}
+                  aria-expanded={showHitExceptions}
+                  className="inline-flex min-h-10 items-center rounded-lg border border-[#303a4f] bg-[#151922] px-2.5 text-xs font-semibold text-slate-300 hover:bg-[#1c222e] hover:text-white"
+                >
+                  ⚙️ Eccezioni {showHitExceptions ? '▴' : '▾'}
+                </button>
+              )}
+            </>
+          ) : (
+            <>
+              {canApplyDamage && p.damageResult && (
+                <button
+                  type="button"
+                  onClick={p.onApplyDamage}
+                  className="min-h-10 rounded-lg bg-[#e5484d] px-3 text-xs font-bold text-white"
+                >
+                  Applica {p.damageResult.finalDamage} danni
+                </button>
+              )}
+              {canApplyEffects && (
+                <button
+                  type="button"
+                  onClick={p.onApplyEffects}
+                  className="min-h-10 rounded-lg bg-amber-400 px-3 text-xs font-bold text-slate-950"
+                >
+                  Applica effetti
+                </button>
+              )}
+            </>
           )}
           {p.captureResult?.caughtPokemon && (
             <button
@@ -1203,6 +1512,125 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
             Cronologia &amp; Dadi
           </button>
         </div>
+
+        {/* Mini-Checklist Eccezioni (chiusa di default) */}
+        {hit &&
+          controlsAttacker &&
+          showHitExceptions &&
+          p.hitChecklist &&
+          p.onChangeHitChecklist && (
+            <div className="mt-2.5 space-y-1.5 rounded-xl border border-[#283142] bg-[#151922] p-3 text-xs text-slate-200">
+              <label className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={p.hitChecklist.applyDamageAndRecoil}
+                  onChange={(e) =>
+                    p.onChangeHitChecklist?.({
+                      applyDamageAndRecoil: e.target.checked,
+                    })
+                  }
+                  className="h-4 w-4 rounded accent-amber-400"
+                />
+                <span>
+                  Danno netto (Vigore/Focalnastro), contraccolpo &amp;
+                  Assorbisfera
+                </span>
+              </label>
+              <label className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={p.hitChecklist.applyMoveEffectsAndChance}
+                  onChange={(e) =>
+                    p.onChangeHitChecklist?.({
+                      applyMoveEffectsAndChance: e.target.checked,
+                    })
+                  }
+                  className="h-4 w-4 rounded accent-amber-400"
+                />
+                <span>
+                  Stato garantito, Dadi Opp., Tentennamento/Intrappolato/Ricarica,
+                  cure &amp; stat
+                </span>
+              </label>
+              <label className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={p.hitChecklist.applyFieldDrainAndPivot}
+                  onChange={(e) =>
+                    p.onChangeHitChecklist?.({
+                      applyFieldDrainAndPivot: e.target.checked,
+                    })
+                  }
+                  className="h-4 w-4 rounded accent-amber-400"
+                />
+                <span>
+                  Meteo, Campo, Schermi, Trappole, Drain/Conchinella &amp;
+                  cambio Pivot
+                </span>
+              </label>
+              <label className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={p.hitChecklist.spendWillPoint}
+                  onChange={(e) =>
+                    p.onChangeHitChecklist?.({
+                      spendWillPoint: e.target.checked,
+                    })
+                  }
+                  className="h-4 w-4 rounded accent-amber-400"
+                />
+                <span>Spesa −1 PV per mosse con costo PV</span>
+              </label>
+              <label className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={p.hitChecklist.applyContactAndBerries}
+                  onChange={(e) =>
+                    p.onChangeHitChecklist?.({
+                      applyContactAndBerries: e.target.checked,
+                    })
+                  }
+                  className="h-4 w-4 rounded accent-amber-400"
+                />
+                <span>
+                  Contatto reale (Bitorzolelmo, Cartavetro, Corpodifuoco,
+                  Statico…), Arroganza &amp; Bacche
+                </span>
+              </label>
+            </div>
+          )}
+
+        {/* Azioni manuali singole residue in dettaglio secondario */}
+        {hit &&
+          controlsAttacker &&
+          p.onResolveHitOneTap &&
+          (canApplyDamage || canApplyEffects) && (
+            <details className="mt-2 rounded-xl border border-[#283142] bg-[#151922]/75 px-3 py-1.5 text-xs text-slate-300">
+              <summary className="cursor-pointer font-semibold text-slate-400 hover:text-slate-200">
+                Azioni manuali singole
+              </summary>
+              <div className="mt-2 flex flex-wrap items-center gap-2 pb-1">
+                {canApplyDamage && p.damageResult && (
+                  <button
+                    type="button"
+                    onClick={p.onApplyDamage}
+                    className="min-h-9 rounded-lg bg-[#e5484d]/85 px-3 text-xs font-bold text-white hover:bg-[#e5484d]"
+                  >
+                    Applica solo {p.damageResult.finalDamage} danni
+                  </button>
+                )}
+                {canApplyEffects && (
+                  <button
+                    type="button"
+                    onClick={p.onApplyEffects}
+                    className="min-h-9 rounded-lg bg-amber-400/90 px-3 text-xs font-bold text-slate-950 hover:bg-amber-300"
+                  >
+                    Applica solo effetti
+                  </button>
+                )}
+              </div>
+            </details>
+          )}
         {p.addedCaughtMsg && (
           <div
             role="status"
@@ -1239,8 +1667,8 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
               type="button"
               onClick={p.onCompleteTurn}
               className={`flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl px-4 py-2.5 text-sm font-extrabold transition-colors ${
-                nextTurnPreview?.shouldEndRound
-                  ? 'bg-emerald-500 text-slate-950 hover:bg-emerald-400'
+                p.hitResolved || nextTurnPreview?.shouldEndRound
+                  ? 'bg-emerald-500 text-slate-950 ring-2 ring-emerald-300/80 shadow-md shadow-emerald-500/25 hover:bg-emerald-400'
                   : 'bg-sky-500 text-slate-950 hover:bg-sky-400'
               }`}
             >
@@ -1349,6 +1777,49 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
             </section>
           );
         })()}
+
+      {/* Banner 1-tocco Mossa a 2 Turni pronta (Turno 2/2) */}
+      {attackerPendingTwoTurn && p.attacker && (
+        <section
+          role="status"
+          aria-label="Mossa a 2 turni pronta"
+          className={`flex flex-wrap items-center justify-between gap-2 rounded-2xl border-2 px-3.5 py-2.5 text-xs ${
+            attackerIsOutOfRange
+              ? 'border-sky-400/70 bg-sky-500/15 text-sky-100'
+              : 'border-amber-400/70 bg-amber-500/15 text-amber-100'
+          }`}
+        >
+          <div className="font-extrabold">
+            {attackerIsOutOfRange ? '🕳️' : '⚡'} {p.attacker.nickname} è pronto:{' '}
+            <span className="underline">{attackerPendingTwoTurn.moveNameIt}</span>{' '}
+            (Turno 2/2)
+          </div>
+          <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+            {p.onReleaseTwoTurnMove && (
+              <button
+                type="button"
+                onClick={() => {
+                  p.onReleaseTwoTurnMove?.();
+                  setPanel(null);
+                }}
+                className="min-h-11 flex-1 rounded-xl bg-amber-400 px-3.5 py-2 text-xs font-extrabold text-slate-950 shadow-sm hover:bg-amber-300 sm:flex-none"
+              >
+                ⚡ {p.attacker.nickname} è pronto: Rilascia{' '}
+                {attackerPendingTwoTurn.moveNameIt}!
+              </button>
+            )}
+            {p.onCancelTwoTurnMove && (
+              <button
+                type="button"
+                onClick={p.onCancelTwoTurnMove}
+                className="min-h-11 rounded-xl border border-slate-500/60 bg-[#10141c]/85 px-3 py-2 text-xs font-bold text-slate-200 hover:bg-[#1c222e]"
+              >
+                Annulla carica
+              </button>
+            )}
+          </div>
+        </section>
+      )}
 
       {/* Fascia bassa: menu azioni */}
       <section aria-label="Menu azioni" className="space-y-3">
@@ -1647,6 +2118,12 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                     const isAssaultVestBlocked =
                       mv.category === 'Support' &&
                       moveWarnings.some((w) => w.includes('Corpetto Assalto'));
+                    const oorCheck =
+                      p.defender?.outOfRange && mv.category !== 'Support'
+                        ? checkOutOfRangeIntangibility(p.defender, mv, {
+                            attackerAbilityId: p.attacker?.abilityId,
+                          })
+                        : null;
 
                     return (
                       <li key={id}>
@@ -1710,6 +2187,16 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                                 Inefficace
                               </span>
                             )}
+                            {oorCheck && !oorCheck.canHit && (
+                              <span className="rounded border border-amber-400/50 bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-bold text-amber-100">
+                                🕳️ Fuori Tiro
+                              </span>
+                            )}
+                            {oorCheck && oorCheck.canHit && (
+                              <span className="rounded border border-emerald-400/50 bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-bold text-emerald-100">
+                                ✅ Colpisce Fuori Tiro
+                              </span>
+                            )}
                             {isChoiceOther && (
                               <span
                                 title={moveWarnings.join(' ')}
@@ -1747,6 +2234,33 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                   </div>
                 )}
 
+                {p.defender?.outOfRange &&
+                  p.selectedMove &&
+                  (() => {
+                    const selectedOorCheck = checkOutOfRangeIntangibility(
+                      p.defender,
+                      p.selectedMove,
+                      { attackerAbilityId: p.attacker?.abilityId },
+                    );
+                    return selectedOorCheck.canHit ? (
+                      <div
+                        role="status"
+                        className="rounded-xl border border-emerald-400/50 bg-emerald-500/15 px-3 py-2 text-xs font-bold text-emerald-100"
+                      >
+                        ✅ Colpisce anche Fuori Tiro! ({p.defender.nickname} —{' '}
+                        {p.defender.outOfRange.moveNameIt})
+                      </div>
+                    ) : (
+                      <div
+                        role="status"
+                        className="rounded-xl border border-amber-400/50 bg-amber-500/15 px-3 py-2 text-xs font-bold text-amber-100"
+                      >
+                        🕳️ {p.defender.nickname} è Fuori Tiro (
+                        {p.defender.outOfRange.moveNameIt}): andrà a vuoto
+                      </div>
+                    );
+                  })()}
+
                 {p.selectedMove && selectedMoveMaxHits > 1 && (
                   <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#303a4f] bg-[#10141c] px-3 py-2 text-xs">
                     <span className="font-semibold text-slate-300">
@@ -1773,6 +2287,27 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                         </button>
                       ))}
                     </div>
+                  </div>
+                )}
+
+                {controlsAttacker && p.disobedienceInfo?.requiresCheck && (
+                  <div
+                    role="status"
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-400/55 bg-amber-500/15 px-3 py-2 text-xs text-amber-100"
+                  >
+                    <span className="font-bold">
+                      ⚠️ Rischio Disobbedienza (
+                      {p.disobedienceInfo.reasonIt ?? 'Rango o Lealtà'})
+                    </span>
+                    {p.onRollDisobedienceCheck && (
+                      <button
+                        type="button"
+                        onClick={p.onRollDisobedienceCheck}
+                        className="min-h-9 rounded-lg bg-amber-400 px-3 text-xs font-extrabold text-slate-950 hover:bg-amber-300"
+                      >
+                        🎲 Tira Obbedienza
+                      </button>
+                    )}
                   </div>
                 )}
 
@@ -2276,6 +2811,89 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                 Fine Round {p.arena.round}
               </button>
             </div>
+
+            {p.onAttemptWildEscape &&
+              (() => {
+                const hasRunAway = Boolean(
+                  p.attacker &&
+                    hasAbility(p.attacker.abilityId, 'run-away', 'fugafacile'),
+                );
+                const hasSmokeBall = Boolean(
+                  p.attacker &&
+                    getHeldItemBattleMetadata(
+                      p.attacker.heldItem,
+                      p.data.itemsMap,
+                    ).smokeBallGuaranteedEscape,
+                );
+                const trappedRounds = p.attacker?.trappedRounds ?? 0;
+                const isTrappedBlocked = trappedRounds > 0 && !hasRunAway;
+
+                return (
+                  <div className="space-y-2 rounded-xl border border-[#283142] bg-[#10141c] p-3 text-xs">
+                    {p.isNpcBattle ? (
+                      <div className="rounded-lg border border-rose-400/40 bg-rose-500/10 px-2.5 py-1.5 text-[11px] font-semibold text-rose-200">
+                        🚫 Fuga non disponibile nelle sfide contro un Allenatore
+                      </div>
+                    ) : (
+                      <>
+                        {(hasRunAway || hasSmokeBall) && (
+                          <div className="rounded-lg border border-emerald-400/45 bg-emerald-500/15 px-2.5 py-1 text-[11px] font-bold text-emerald-200">
+                            ✨ Fuga automatica attiva (
+                            {hasRunAway ? 'Fugafacile' : 'Palla Fumo'})
+                          </div>
+                        )}
+                        {trappedRounds > 0 && (
+                          <div className="rounded-lg border border-amber-400/45 bg-amber-500/15 px-2.5 py-1 text-[11px] font-semibold text-amber-200">
+                            ⚠️ {p.attacker?.nickname ?? 'Il Pokémon'} è
+                            Intrappolato ({trappedRounds}R)
+                            {hasRunAway
+                              ? ' — Fugafacile ignora l’intrappolamento.'
+                              : ': la fuga fallirà senza Fugafacile.'}
+                          </div>
+                        )}
+                      </>
+                    )}
+
+                    <button
+                      type="button"
+                      disabled={
+                        Boolean(p.isNpcBattle) ||
+                        !p.attacker ||
+                        !p.defender ||
+                        isTrappedBlocked
+                      }
+                      onClick={p.onAttemptWildEscape}
+                      className="min-h-11 w-full rounded-lg border border-[#303a4f] bg-[#1c222e] px-3 text-sm font-bold text-slate-100 transition-colors hover:bg-[#262f40] disabled:cursor-not-allowed disabled:opacity-45"
+                    >
+                      🏃 Tenta Fuga
+                    </button>
+
+                    {p.lastWildEscapeResult && !p.isNpcBattle && (
+                      <div
+                        role="status"
+                        className={`space-y-2 rounded-lg border px-2.5 py-2 text-[11px] font-semibold ${
+                          p.lastWildEscapeResult.escaped
+                            ? 'border-emerald-400/50 bg-emerald-500/15 text-emerald-100'
+                            : 'border-rose-400/40 bg-rose-500/10 text-rose-200'
+                        }`}
+                      >
+                        <p>{p.lastWildEscapeResult.summaryText}</p>
+                        {!p.isLive &&
+                          p.lastWildEscapeResult.escaped &&
+                          p.onCleanArenaAfterEscape && (
+                            <button
+                              type="button"
+                              onClick={p.onCleanArenaAfterEscape}
+                              className="min-h-9 w-full rounded-lg bg-emerald-500 px-3 text-xs font-extrabold text-slate-950 hover:bg-emerald-400"
+                            >
+                              🧹 Pulisci Arena dopo Fuga
+                            </button>
+                          )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
           </div>
         )}
 
