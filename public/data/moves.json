@@ -167,7 +167,8 @@
       }
     ],
     "effectIt": "Bersaglio Singolo. Tipo Proiettile. Riduce di 2 la Difesa Speciale del Bersaglio.",
-    "flavorIt": "Non puntare verso il viso o gli occhi. Tenere fuori dalla portata dei bambini."
+    "flavorIt": "Non puntare verso il viso o gli occhi. Tenere fuori dalla portata dei bambini.",
+    "isBullet": true
   },
   {
     "id": "acquadisale",
@@ -1182,7 +1183,8 @@
     ],
     "target": "single",
     "effectIt": "Bersaglio Singolo. Tipo Pugno. L'Utilizzatore recupera PS pari alla metà del danno inflitto, arrotondati per difetto.",
-    "flavorIt": "Un potente pugno che indebolisce l'avversario e rinvigorisce l'Utilizzatore a ogni colpo."
+    "flavorIt": "Un potente pugno che indebolisce l'avversario e rinvigorisce l'Utilizzatore a ogni colpo.",
+    "isPunch": true
   },
   {
     "id": "astrocarica",
@@ -1263,7 +1265,8 @@
     "lowAccuracy": 1,
     "isRanged": true,
     "effectIt": "Bersaglio Singolo. Bassa Precisione 1. A Distanza. Azioni Successive. Tipo Proiettile.",
-    "flavorIt": "Il Pokémon lancia uno dopo l'altro tutti gli oggetti che riesce a trovare per sopraffare il nemico."
+    "flavorIt": "Il Pokémon lancia uno dopo l'altro tutti gli oggetti che riesce a trovare per sopraffare il nemico.",
+    "isBullet": true
   },
   {
     "id": "quick-attack",
@@ -1874,7 +1877,8 @@
       }
     ],
     "effectIt": "Bersaglio Singolo. Bassa Precisione 1. Tipo Proiettile. Riduce di 1 la Destrezza del Bersaglio. *Questo effetto si può accumulare fino a 3 Volte.",
-    "flavorIt": "Il Pokémon sputa sull'avversario uno sciroppo rossastro che, indurendosi, ne rallenta i movimenti, fino a immobilizzarlo come una dolce statua caramellata."
+    "flavorIt": "Il Pokémon sputa sull'avversario uno sciroppo rossastro che, indurendosi, ne rallenta i movimenti, fino a immobilizzarlo come una dolce statua caramellata.",
+    "isBullet": true
   },
   {
     "id": "bombafrush",
@@ -1918,7 +1922,8 @@
     "neverMiss": true,
     "isRanged": true,
     "effectIt": "Bersaglio Singolo. A Distanza. Inevitabile. Tipo Proiettile.",
-    "flavorIt": "Il Pokémon accende la miccia di una bomba magnetica. Indovina un po' chi è l'altro magnete?"
+    "flavorIt": "Il Pokémon accende la miccia di una bomba magnetica. Indovina un po' chi è l'altro magnete?",
+    "isBullet": true
   },
   {
     "id": "bora",
@@ -2222,7 +2227,8 @@
     "lowAccuracy": 1,
     "isRanged": true,
     "effectIt": "Bersaglio Singolo. Bassa Precisione 1. A Distanza. Azioni Successive. Tipo Proiettile.",
-    "flavorIt": "Schegge di roccia volano ovunque, l'Utilizzatore scaglia piccoli sassi come proiettili."
+    "flavorIt": "Schegge di roccia volano ovunque, l'Utilizzatore scaglia piccoli sassi come proiettili.",
+    "isBullet": true
   },
   {
     "id": "calciardente",
@@ -2616,7 +2622,8 @@
     ],
     "target": "single",
     "isRanged": true,
-    "effectIt": "Bersaglio Singolo. Mossa Caricata. A Distanza. Tipo Proiettile. *Se l'Utilizzatore è colpito da una Mossa Fisica Da Mischia mentre questa Mossa si sta caricando, infliggi Bruciatura di 2° Grado all'Avversario. Il Pokémon si prepara a rilasciare dal becco un vapore bollente che raggiunge temperature elevatissime. Il colpo rilasciato risuona come la tromba di una locomotiva."
+    "effectIt": "Bersaglio Singolo. Mossa Caricata. A Distanza. Tipo Proiettile. *Se l'Utilizzatore è colpito da una Mossa Fisica Da Mischia mentre questa Mossa si sta caricando, infliggi Bruciatura di 2° Grado all'Avversario. Il Pokémon si prepara a rilasciare dal becco un vapore bollente che raggiunge temperature elevatissime. Il colpo rilasciato risuona come la tromba di una locomotiva.",
+    "isBullet": true
   },
   {
     "id": "cannone-dynamax",
@@ -2925,7 +2932,8 @@
     ],
     "target": "single",
     "effectIt": "Bersaglio Singolo. Tipo Pugno. Mossa Caricata. L'Utilizzatore Tentenna se viene colpito mentre Carica questa Mossa.",
-    "flavorIt": "L'Utilizzatore deve concentrarsi sul mettere a segno il pugno più forte della storia; se ci riesce, sarà conosciuto come One-Punch Pokémon."
+    "flavorIt": "L'Utilizzatore deve concentrarsi sul mettere a segno il pugno più forte della storia; se ci riesce, sarà conosciuto come One-Punch Pokémon.",
+    "isPunch": true
   },
   {
     "id": "cinesi",
@@ -3439,7 +3447,8 @@
     ],
     "target": "single",
     "effectIt": "Bersaglio Singolo. Tipo Pugno. Azioni Successive.",
-    "flavorIt": "Una serie di pugni rapidissimi, così veloci da lasciare dietro di loro una scia luminosa, come quella di una cometa."
+    "flavorIt": "Una serie di pugni rapidissimi, così veloci da lasciare dietro di loro una scia luminosa, come quella di una cometa.",
+    "isPunch": true
   },
   {
     "id": "comete",
@@ -3991,7 +4000,8 @@
       }
     ],
     "effectIt": "Bersaglio Singolo. Tipo Pugno. Aumenta di 1 la Forza dell'Utilizzatore.",
-    "flavorIt": "Un colpo di prova per saggiare la resistenza del bersaglio e dosare la potenza giusta per perforarlo."
+    "flavorIt": "Un colpo di prova per saggiare la resistenza del bersaglio e dosare la potenza giusta per perforarlo.",
+    "isPunch": true
   },
   {
     "id": "growth",
@@ -4395,7 +4405,8 @@
     "isRanged": true,
     "isLethal": true,
     "effectIt": "Bersaglio Singolo. Bassa Precisione 1. Danno Letale. A Distanza. Tipo Proiettile. Ricarica Necessaria.",
-    "flavorIt": "Un gigantesco masso viene scagliato come una palla di cannone contro il bersaglio, lasciando una scia di distruzione ed esplodendo al momento dell'impatto. Dopo, è meglio lasciare che il Pokémon riprenda fiato."
+    "flavorIt": "Un gigantesco masso viene scagliato come una palla di cannone contro il bersaglio, lasciando una scia di distruzione ed esplodendo al momento dell'impatto. Dopo, è meglio lasciare che il Pokémon riprenda fiato.",
+    "isBullet": true
   },
   {
     "id": "diamantempesta",
@@ -4462,7 +4473,8 @@
     "lowAccuracy": 3,
     "guaranteedStatus": "confusion",
     "effectIt": "Bersaglio Singolo. Bassa Precisione 3. Tipo Pugno. Confonde il Bersaglio.",
-    "flavorIt": "Il Pokémon colpisce un punto vitale dell'avversario, destabilizzandone l'equilibrio."
+    "flavorIt": "Il Pokémon colpisce un punto vitale dell'avversario, destabilizzandone l'equilibrio.",
+    "isPunch": true
   },
   {
     "id": "dispetto",
@@ -5388,7 +5400,8 @@
       }
     ],
     "effectIt": "Bersaglio Singolo. Tipo Proiettile. Tira 1 Dado Opportunità per Ridurre di 1 la Difesa Speciale del Bersaglio.",
-    "flavorIt": "Raccogliendo le energie naturali da piante, alberi e radici nelle vicinanze, il Pokémon forma una sfera di energia che lancia al nemico. Purtroppo, la vegetazione attorno si secca."
+    "flavorIt": "Raccogliendo le energie naturali da piante, alberi e radici nelle vicinanze, il Pokémon forma una sfera di energia che lancia al nemico. Purtroppo, la vegetazione attorno si secca.",
+    "isBullet": true
   },
   {
     "id": "energisfera",
@@ -5406,7 +5419,8 @@
     "target": "single",
     "isRanged": true,
     "effectIt": "Bersaglio Singolo. Tipo Proiettile. *Aggiungi 1 Dado Extra alla Riserva di Danni dell'Utilizzatore per ogni Punto su Destrezza in più rispetto all'Avversario. Fino a 4 Dadi possono essere aggiungi in questo modo.",
-    "flavorIt": "Una sfera di elettricità viene scagliata contro il bersaglio: più l'Utilizzatore scatta velocemente, più slancio acquista la sfera."
+    "flavorIt": "Una sfera di elettricità viene scagliata contro il bersaglio: più l'Utilizzatore scatta velocemente, più slancio acquista la sfera.",
+    "isBullet": true
   },
   {
     "id": "entomoblocco",
@@ -5670,7 +5684,8 @@
     "isLethal": true,
     "guaranteedStatus": "paralysis",
     "effectIt": "Bersaglio Singolo. Bassa Precisione 4. Danno Letale. Paralizza il Bersaglio. Tipo Proiettile.",
-    "flavorIt": "Una raffica caotica di esplosioni elettriche si abbatte sull'area. Un impatto diretto può essere distruttivo."
+    "flavorIt": "Una raffica caotica di esplosioni elettriche si abbatte sull'area. Un impatto diretto può essere distruttivo.",
+    "isBullet": true
   },
   {
     "id": "falselacrime",
@@ -5801,7 +5816,8 @@
       }
     ],
     "effectIt": "Bersaglio Singolo. Tipo Proiettile. Tira 3 Dadi Opportunità per Avvelenare il Bersaglio.",
-    "flavorIt": "Un'esplosione di rifiuti organici colpisce il bersaglio in pieno volto. Serve uno stomaco d'acciaio per non vomitare la colazione."
+    "flavorIt": "Un'esplosione di rifiuti organici colpisce il bersaglio in pieno volto. Serve uno stomaco d'acciaio per non vomitare la colazione.",
+    "isBullet": true
   },
   {
     "id": "fangonda",
@@ -6238,7 +6254,8 @@
       }
     ],
     "effectIt": "Bersaglio Singolo. Bassa Precisione 2. Tipo Proiettile. Tira 1 Dado Opportunità per Ridurre di 1 la Difesa Speciale dell'Avversario.",
-    "flavorIt": "Una potente esplosione di energia che richiede all'Utilizzatore di scandire ogni sillaba del nome della tecnica e di rilasciarla urlando “Haaaaa!”"
+    "flavorIt": "Una potente esplosione di energia che richiede all'Utilizzatore di scandire ogni sillaba del nome della tecnica e di rilasciarla urlando “Haaaaa!”",
+    "isBullet": true
   },
   {
     "id": "focus-energy",
@@ -6604,7 +6621,8 @@
       }
     ],
     "effectIt": "Bersaglio Singolo. Mossa Esclusiva. Tipo Proiettile. Tira 5 Dadi Opportunità per Ridurre di 1 lo Speciale del Bersaglio. *Questo effetto può essere accumulato fino a 3 volte per Bersaglio.",
-    "flavorIt": "Il Pokémon avvolge l'avversario in una nuvola di vapore. Una nebbia così rilassante che blocca sul nascere ogni cattivo pensiero nella mente del bersaglio."
+    "flavorIt": "Il Pokémon avvolge l'avversario in una nuvola di vapore. Una nebbia così rilassante che blocca sul nascere ogni cattivo pensiero nella mente del bersaglio.",
+    "isBullet": true
   },
   {
     "id": "fossa",
@@ -7076,7 +7094,8 @@
       }
     ],
     "effectIt": "Bersaglio Singolo. Tipo Pugno. Tira 1 Dado Opportunità per i nfliggere Bruciatura di 2° Grado al Bersaglio.",
-    "flavorIt": "Un pugno alimentato dallo spirito infuocato del combattimento, il calore della battaglia esplode davvero quando l'attacco colpisce il nemico proprio dove fa più male!"
+    "flavorIt": "Un pugno alimentato dallo spirito infuocato del combattimento, il calore della battaglia esplode davvero quando l'attacco colpisce il nemico proprio dove fa più male!",
+    "isPunch": true
   },
   {
     "id": "furia",
@@ -7332,7 +7351,8 @@
       }
     ],
     "effectIt": "Bersaglio Singolo. Tipo Pugno. Tira 1 Dadi Opportunità per Congelare il Bersaglio.",
-    "flavorIt": "Il Pokémon indossa i suoi guantoni di ghiaccio per colpire l'avversario. Sì, guantoni di ghiaccio."
+    "flavorIt": "Il Pokémon indossa i suoi guantoni di ghiaccio per colpire l'avversario. Sì, guantoni di ghiaccio.",
+    "isPunch": true
   },
   {
     "id": "geloraggio",
@@ -9906,7 +9926,8 @@
       }
     ],
     "effectIt": "Bersaglio Singolo. Tipo Pugno. Bassa Precisione 1. Riduce di 1 la Destrezza dell'Utilizzatore.",
-    "flavorIt": "Il Pokémon usa i suoi potenti arti gelidi e colpisce l'avversario con un movimento ampio."
+    "flavorIt": "Il Pokémon usa i suoi potenti arti gelidi e colpisce l'avversario con un movimento ampio.",
+    "isPunch": true
   },
   {
     "id": "martellata",
@@ -9956,7 +9977,8 @@
       }
     ],
     "effectIt": "Bersaglio Singolo. Tipo Pugno. Bassa Precisione 1. Riduce di 1 la Destrezza dell'Utilizzatore.",
-    "flavorIt": "Entro, spacco, esco, ciao!"
+    "flavorIt": "Entro, spacco, esco, ciao!",
+    "isPunch": true
   },
   {
     "id": "mattindoro",
@@ -10088,7 +10110,8 @@
     "target": "single",
     "lowAccuracy": 1,
     "effectIt": "Bersaglio Singolo. Bassa Precisione 1. Tipo Pugno.",
-    "flavorIt": "Tutto in un unico colpo: un pugno caricato e sferrato con l'unico obiettivo di polverizzare l'avversario."
+    "flavorIt": "Tutto in un unico colpo: un pugno caricato e sferrato con l'unico obiettivo di polverizzare l'avversario.",
+    "isPunch": true
   },
   {
     "id": "megassorbimento",
@@ -10247,7 +10270,8 @@
       }
     ],
     "effectIt": "Bersaglio Singolo. Bassa Precisione 1. Tipo Pugno. Tira 2 Dadi Opportunità per Aumentare di 1 la Forza dell'Utilizzatore.",
-    "flavorIt": "La caduta di un enorme meteorite portò all'estinzione i Pokémon preistorici. L'Utilizzatore ricostruisce lo stesso meteorite su scala più piccola, deve estinguerne uno solo questa volta."
+    "flavorIt": "La caduta di un enorme meteorite portò all'estinzione i Pokémon preistorici. L'Utilizzatore ricostruisce lo stesso meteorite su scala più piccola, deve estinguerne uno solo questa volta.",
+    "isPunch": true
   },
   {
     "id": "metronomo",
@@ -10916,7 +10940,8 @@
       }
     ],
     "effectIt": "Bersaglio Singolo. Bassa Precisione 2. Tipo Proiettile. Tira 5 Dadi Opportunità per Rimuovere 1 Successo da tutti i Tiri di Precisione dell'Avversario.",
-    "flavorIt": "Un getto nero di inchiostro viene sparato direttamente negli occhi dell'avversario. Questa mossa è difficile da mirare, ma ne vale la pena."
+    "flavorIt": "Un getto nero di inchiostro viene sparato direttamente negli occhi dell'avversario. Questa mossa è difficile da mirare, ma ne vale la pena.",
+    "isBullet": true
   },
   {
     "id": "oltraggio",
@@ -11298,7 +11323,8 @@
     "target": "battlefield",
     "isRanged": true,
     "effectIt": "Bersaglio Singolo. Tipo Proiettile. *Se c'è un effetto Meteo in Campo, Aggiungi 2 Dadi Extra alla Riserva di Danni. Il Tipo di questa Mossa cambia a seconda del Meteo. Sole Cocente/Fuoco, Pioggia/Acqua, Bufera o Neve/ Ghiaccio, Tempesta di Sabbia/Roccia, Temporale/Volante.",
-    "flavorIt": "Una sfera creata dalle forze del tempo atmosferico. Le previsioni di oggi: nuvoloso con possibilità di dolore!"
+    "flavorIt": "Una sfera creata dalle forze del tempo atmosferico. Le previsioni di oggi: nuvoloso con possibilità di dolore!",
+    "isBullet": true
   },
   {
     "id": "palla-gelo",
@@ -11320,7 +11346,8 @@
     "target": "single",
     "lowAccuracy": 1,
     "effectIt": "Bersaglio Singolo. Bassa Precisione 1. Tipo Proiettile. Azioni Successive. *Se tutte e 5 le azioni hanno successo, aggiungi 1 Dado Extra alla Riserva di Danni all'ultimo colpo della Mossa. Se il Pokémon usa la Mossa “Ricciolscudo”, la Potenza Base della Mossa è 2.",
-    "flavorIt": "Il Pokémon si raggomitola formando una palla di neve, che diventa sempre più grande man mano che continua a rotolare."
+    "flavorIt": "Il Pokémon si raggomitola formando una palla di neve, che diventa sempre più grande man mano che continua a rotolare.",
+    "isBullet": true
   },
   {
     "id": "palla-infuocata",
@@ -11350,7 +11377,8 @@
       }
     ],
     "effectIt": "Bersaglio Singolo. Bassa Precisione 1. Tipo Proiettile. A Distanza. Tira 1 Dado Opportunità per infliggere Bruciatura di 2° Grado al Bersaglio.",
-    "flavorIt": "Il Pokémon dà fuoco a una pesante pietra e la calcia mentre è in fiamme. L'impatto è devastante di per sé, il fuoco serve solo per fare scena."
+    "flavorIt": "Il Pokémon dà fuoco a una pesante pietra e la calcia mentre è in fiamme. L'impatto è devastante di per sé, il fuoco serve solo per fare scena.",
+    "isBullet": true
   },
   {
     "id": "palla-ombra",
@@ -11374,7 +11402,8 @@
       }
     ],
     "effectIt": "Bersaglio Singolo. Tipo Proiettile. Tira 1 Dado Opportunità per Ridurre di 1 la Difesa Speciale del Bersaglio.",
-    "flavorIt": "Materia oscura e ombre vengono condensate in un proiettile scagliato contro l'avversario, risvegliando i ricordi delle sue paure più profonde."
+    "flavorIt": "Materia oscura e ombre vengono condensate in un proiettile scagliato contro l'avversario, risvegliando i ricordi delle sue paure più profonde.",
+    "isBullet": true
   },
   {
     "id": "palmoforza",
@@ -11401,7 +11430,8 @@
       }
     ],
     "effectIt": "Bersaglio Singolo. Tira 3 Dadi Opportunità per Paralizzare il Bersaglio.",
-    "flavorIt": "Un potente colpo a mano aperta che scaglia il nemico a diversi metri di distanza. Può lasciarlo incapace di reagire."
+    "flavorIt": "Un potente colpo a mano aperta che scaglia il nemico a diversi metri di distanza. Può lasciarlo incapace di reagire.",
+    "isPunch": true
   },
   {
     "id": "panciamburo",
@@ -11450,7 +11480,8 @@
       }
     ],
     "effectIt": "Bersaglio Singolo. Bassa Precisione 2. Tipo Proiettile. Tira 3 Dado Opportunità Rimuovere 1 Successo da tutti i Tiri di Precisione del Bersaglio.",
-    "flavorIt": "Il Pokémon lancia una palla di fango dritta in faccia al nemico, cercando di offuscare la sua vista."
+    "flavorIt": "Il Pokémon lancia una palla di fango dritta in faccia al nemico, cercando di offuscare la sua vista.",
+    "isBullet": true
   },
   {
     "id": "paralizzante",
@@ -12405,7 +12436,8 @@
         "status": "flinch"
       }
     ],
-    "effectIt": "Bersaglio Singolo. Tipo Pugno. Mossa Esclusiva. Azione Doppia. Tira 3 Dadi Opportunità per far Tentennare il Bersaglio dopo ogni colpo. Questa Mossa può far Tentennare solo una volta. L'Utilizzatore indurisce gli arti e li fa ruotare ad alta velocità per colpire il bersaglio due volte di seguito. Il colpo può lasciare l'avversario schiacciato al suolo."
+    "effectIt": "Bersaglio Singolo. Tipo Pugno. Mossa Esclusiva. Azione Doppia. Tira 3 Dadi Opportunità per far Tentennare il Bersaglio dopo ogni colpo. Questa Mossa può far Tentennare solo una volta. L'Utilizzatore indurisce gli arti e li fa ruotare ad alta velocità per colpire il bersaglio due volte di seguito. Il colpo può lasciare l'avversario schiacciato al suolo.",
+    "isPunch": true
   },
   {
     "id": "pugni-plasma",
@@ -12425,7 +12457,8 @@
     ],
     "target": "single",
     "effectIt": "Bersaglio Singolo. Tipo Pugno. Se ha successo, tutte le Mosse di Tipo Normale dell'Utilizzatore sono considerate di Tipo Elettro. Per l'Intera Durata della Scena.",
-    "flavorIt": "Il Pokémon infonde elettricità nei suoi pugni. Al momento del colpo, la scarica si trasforma in plasma, infondendo una natura elettrica a ogni sua mossa Normale."
+    "flavorIt": "Il Pokémon infonde elettricità nei suoi pugni. Al momento del colpo, la scarica si trasforma in plasma, infondendo una natura elettrica a ogni sua mossa Normale.",
+    "isPunch": true
   },
   {
     "id": "pugno-furibondo",
@@ -12445,7 +12478,8 @@
     ],
     "target": "single",
     "effectIt": "Bersaglio Singolo. Tipo Pugno. *Aggiungi 2 Dadi Extra alla Riserva di Danni di questa Mossa per ogni volta che l'Utilizzatore ha subito Danni in questo Round, fino a 8 Dadi possono essere aggiunti in questo modo.",
-    "flavorIt": "Il Pokémon incanala ogni briciolo della sua furia in un pugno devastante. Il dolore subito alimenta l'energia oscura, rendendo il colpo più potente."
+    "flavorIt": "Il Pokémon incanala ogni briciolo della sua furia in un pugno devastante. Il dolore subito alimenta l'energia oscura, rendendo il colpo più potente.",
+    "isPunch": true
   },
   {
     "id": "pugnodombra",
@@ -12467,7 +12501,8 @@
     "target": "single",
     "neverMiss": true,
     "effectIt": "Bersaglio Singolo. Inevitabile. Tipo Pugno.",
-    "flavorIt": "Il Pokémon colpisce l'aria e, senza destare sospetti, la sua ombra sferra il colpo attraverso l'ombra dell'avversario. Questa mossa è impossibile da prevedere."
+    "flavorIt": "Il Pokémon colpisce l'aria e, senza destare sospetti, la sua ombra sferra il colpo attraverso l'ombra dell'avversario. Questa mossa è impossibile da prevedere.",
+    "isPunch": true
   },
   {
     "id": "pugnojet",
@@ -12488,7 +12523,8 @@
     "target": "single",
     "reaction": 1,
     "effectIt": "Bersaglio Singolo. Reazione 1. Tipo Pugno.",
-    "flavorIt": "Il pugno della giustizia si abbatte con precisione, rapido e... bagnato!"
+    "flavorIt": "Il pugno della giustizia si abbatte con precisione, rapido e... bagnato!",
+    "isPunch": true
   },
   {
     "id": "pugnorapido",
@@ -12509,7 +12545,8 @@
     "target": "single",
     "reaction": 1,
     "effectIt": "Bersaglio Singolo. Reazione 1. Tipo Pugno.",
-    "flavorIt": "Il Pokémon colpisce con un pugno così veloce che lo si nota appena."
+    "flavorIt": "Il Pokémon colpisce con un pugno così veloce che lo si nota appena.",
+    "isPunch": true
   },
   {
     "id": "pugnoscarica",
@@ -12531,7 +12568,8 @@
     "target": "single",
     "reaction": 1,
     "effectIt": "Bersaglio Singolo. Reazione 1. Tipo Pugno.",
-    "flavorIt": "Correre non ti salverà."
+    "flavorIt": "Correre non ti salverà.",
+    "isPunch": true
   },
   {
     "id": "pugnospine",
@@ -12579,7 +12617,8 @@
     "target": "single",
     "isLethal": true,
     "effectIt": "Bersaglio Singolo. Danno Letale. Tipo Pugno. Se il Tiro Precisione ha successo, questa Mossa è Brutto Colpo.",
-    "flavorIt": "Lo “Stile Buio” è noto come una delle tecniche di combattimento più letali e spietate. L'Utilizzatore, dopo averlo padroneggiato, sferra pugni terribilmente potenti."
+    "flavorIt": "Lo “Stile Buio” è noto come una delle tecniche di combattimento più letali e spietate. L'Utilizzatore, dopo averlo padroneggiato, sferra pugni terribilmente potenti.",
+    "isPunch": true
   },
   {
     "id": "pulifumo",
@@ -14223,7 +14262,8 @@
     ],
     "target": "battlefield",
     "effectIt": "Bersaglia il Campo di Lotta. Rimuovi tutti i Campi di Forze, Trappole all'Entrata in Campo e Campi (Campo Nebbioso, Campo Elettrico, ecc.) dal Campo di Lotta.",
-    "flavorIt": "Un forte vento spazza il campo di battaglia, spazzando via qualsiasi cosa: dalle intemperie agli oggetti dispersi, fino alle barriere invisibili."
+    "flavorIt": "Un forte vento spazza il campo di battaglia, spazzando via qualsiasi cosa: dalle intemperie agli oggetti dispersi, fino alle barriere invisibili.",
+    "isWind": true
   },
   {
     "id": "scagliagelo",
@@ -14786,7 +14826,8 @@
     "target": "single",
     "isRanged": true,
     "effectIt": "Bersaglio Singolo. A Distanza. Tipo Proiettile.",
-    "flavorIt": "Un gigantesco seme viene scagliato contro il bersaglio. A mandarlo a terra non è tanto la collisione, quanto l'imponente albero che ne germoglia ed esplode all'improvviso."
+    "flavorIt": "Un gigantesco seme viene scagliato contro il bersaglio. A mandarlo a terra non è tanto la collisione, quanto l'imponente albero che ne germoglia ed esplode all'improvviso.",
+    "isBullet": true
   },
   {
     "id": "semitraglia",
@@ -14808,7 +14849,8 @@
     "target": "single",
     "isRanged": true,
     "effectIt": "Bersaglio Singolo. A Distanza. Azioni Successive. Tipo Proiettile.",
-    "flavorIt": "Il Pokémon inizia a sparare semi come se fosse una mitragliatrice."
+    "flavorIt": "Il Pokémon inizia a sparare semi come se fosse una mitragliatrice.",
+    "isBullet": true
   },
   {
     "id": "sferapolline",
@@ -14826,7 +14868,8 @@
     "target": "ally",
     "isRanged": true,
     "costsWillPoint": true,
-    "effectIt": "Bersaglio Singolo. Tipo Proiettile. *O Bersaglia Un Alleato. *Quando questa Mossa viene utilizzata contro un Alleato, cura 2 PS invece di infliggere danno, Spendi 1 Punto Volontà per ottenere questo effetto. Il Pokémon soffia una nuvola di polline che esplode dritta in faccia all'avversario, provocandogli una violentissima allergia. Peccato che, se mangiati, questi batuffoli siano dolci e nutrienti."
+    "effectIt": "Bersaglio Singolo. Tipo Proiettile. *O Bersaglia Un Alleato. *Quando questa Mossa viene utilizzata contro un Alleato, cura 2 PS invece di infliggere danno, Spendi 1 Punto Volontà per ottenere questo effetto. Il Pokémon soffia una nuvola di polline che esplode dritta in faccia all'avversario, provocandogli una violentissima allergia. Peccato che, se mangiati, questi batuffoli siano dolci e nutrienti.",
+    "isBullet": true
   },
   {
     "id": "sferapulsar",
@@ -14845,7 +14888,8 @@
     "neverMiss": true,
     "isRanged": true,
     "effectIt": "Bersaglio Singolo. Inevitabile. Tipo Proiettile.",
-    "flavorIt": "Incanalando la propria aura, l'Utilizzatore lancia una sfera di energia che causa danno a livello spirituale piuttosto che fisico."
+    "flavorIt": "Incanalando la propria aura, l'Utilizzatore lancia una sfera di energia che causa danno a livello spirituale piuttosto che fisico.",
+    "isBullet": true
   },
   {
     "id": "sfogarabbia",
@@ -15647,7 +15691,8 @@
       }
     ],
     "effectIt": "Bersaglia Tutti gli Avversari a Portata. Danno Letale. Tipo Proiettile. Tira 3 Dadi Opportunità per infliggere Bruciatura di 2° Grado ai bersagli colpiti.",
-    "flavorIt": "L'Utilizzatore avvolge tutto ciò che lo circonda in un'improvvisa vampata di fiamme scarlatte. In pochi istanti, ogni cosa viene ridotta in cenere."
+    "flavorIt": "L'Utilizzatore avvolge tutto ciò che lo circonda in un'improvvisa vampata di fiamme scarlatte. In pochi istanti, ogni cosa viene ridotta in cenere.",
+    "isBullet": true
   },
   {
     "id": "sparalance",
@@ -15903,7 +15948,8 @@
         "status": "burn1"
       }
     ],
-    "effectIt": "Bersaglia Tutti gli Avversari a Tiro. Tipo Proiettile. Bassa Precisione 1. L'Utilizzatore recupera PS pari alla metà del danno inflitto, arrotondato per difetto. Tira 2 Dadi Opportunità per infliggere Bruciatura di 1° Grado al Bersaglio. Se l'Utilizzatore è Congelato, si scongela. Buone maniere a tradimento: un invito formale a una cerimonia del tè che si trasforma in un'ustionante imboscata non appena il nemico abbassa la guardia."
+    "effectIt": "Bersaglia Tutti gli Avversari a Tiro. Tipo Proiettile. Bassa Precisione 1. L'Utilizzatore recupera PS pari alla metà del danno inflitto, arrotondato per difetto. Tira 2 Dadi Opportunità per infliggere Bruciatura di 1° Grado al Bersaglio. Se l'Utilizzatore è Congelato, si scongela. Buone maniere a tradimento: un invito formale a una cerimonia del tè che si trasforma in un'ustionante imboscata non appena il nemico abbassa la guardia.",
+    "isBullet": true
   },
   {
     "id": "squamacolpo",
@@ -15988,7 +16034,8 @@
       }
     ],
     "effectIt": "Bersaglio Singolo. Tipo Pugno. Tira 2 Dadi Opportunità per Confondere il Bersaglio.",
-    "flavorIt": "Trovato il punto d'equilibrio dell'avversario, il Pokémon assesta un rapido pugno lasciandolo stordito con una corona di stelle che gli gira intorno alla testa."
+    "flavorIt": "Trovato il punto d'equilibrio dell'avversario, il Pokémon assesta un rapido pugno lasciandolo stordito con una corona di stelle che gli gira intorno alla testa.",
+    "isPunch": true
   },
   {
     "id": "stordiraggio",
@@ -16027,7 +16074,8 @@
     "target": "single",
     "lowAccuracy": 1,
     "effectIt": "Bersaglio Singolo. Tipo Pugno. Bassa Precisione 1.",
-    "flavorIt": "Se il Bersaglio è Fuori Tiro a causa di “Volo”, “Rimbalzo” o “Cadutalibera”, questa mossa colpisce ugualmente. L'Utilizzatore sferra un potente montante che lancia l'avversario in aria con grande forza. Nemmeno chi vola è al sicuro."
+    "flavorIt": "Se il Bersaglio è Fuori Tiro a causa di “Volo”, “Rimbalzo” o “Cadutalibera”, questa mossa colpisce ugualmente. L'Utilizzatore sferra un potente montante che lancia l'avversario in aria con grande forza. Nemmeno chi vola è al sicuro.",
+    "isPunch": true
   },
   {
     "id": "strampadanza",
@@ -17246,7 +17294,8 @@
       }
     ],
     "effectIt": "Bersaglio Singolo. Tipo Pugno. Tira 1 Dado Opportunità per Paralizzare il Bersaglio.",
-    "flavorIt": "Un pugno caricato di elettricità che sprigiona una potente scossa."
+    "flavorIt": "Un pugno caricato di elettricità che sprigiona una potente scossa.",
+    "isPunch": true
   },
   {
     "id": "thunder-shock",
@@ -17603,7 +17652,8 @@
     "lowAccuracy": 2,
     "isRanged": true,
     "effectIt": "Bersaglio Singolo. Bassa Precisione 2. A Distanza. Tipo Proiettile.",
-    "flavorIt": "Inutile cercare il pelo nell'uovo, l'avversario non sa stare allo scherzo; ma questo lo farà direttamente crepare dalle risate!"
+    "flavorIt": "Inutile cercare il pelo nell'uovo, l'avversario non sa stare allo scherzo; ma questo lo farà direttamente crepare dalle risate!",
+    "isBullet": true
   },
   {
     "id": "urlo",
@@ -18222,7 +18272,8 @@
       }
     ],
     "effectIt": "Bersaglio Singolo. Tira 1 Dado Opportunità per Aumentare di 1 Forza, Destrezza, Speciale, Difesa e Difesa Speciale dell'Utilizzatore.",
-    "flavorIt": "Un vento tanto splendido quanto pericoloso soffia una polvere argentea contro l'avversario. L'esibizione può infondere grande fiducia nell'Utilizzatore."
+    "flavorIt": "Un vento tanto splendido quanto pericoloso soffia una polvere argentea contro l'avversario. L'esibizione può infondere grande fiducia nell'Utilizzatore.",
+    "isWind": true
   },
   {
     "id": "vento-di-fata",
@@ -18479,7 +18530,8 @@
     ],
     "target": "single",
     "effectIt": "Bersaglio Singolo. Tipo Proiettile. *Aggiungi 1 Dado Extra alla Riserva di Danni di questa Mossa per ogni punto in più che il Bersaglio possiede in Destrezza rispetto all'Utilizzatore. Fino a 5 Dadi possono essere aggiunti in questo modo.",
-    "flavorIt": "Il Pokémon spara un proiettile. Correzione: il Pokémon È il proiettile."
+    "flavorIt": "Il Pokémon spara un proiettile. Correzione: il Pokémon È il proiettile.",
+    "isBullet": true
   },
   {
     "id": "vorticerba",

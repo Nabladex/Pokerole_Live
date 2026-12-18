@@ -220,7 +220,10 @@
     "price": 100,
     "descriptionIt": "Iniezione che elimina rapidamente le tossine.",
     "effectIt": "Cura Avvelenamento e Intossicazione.",
-    "curesStatuses": ["poison", "badlyPoisoned"],
+    "curesStatuses": [
+      "poison",
+      "badlyPoisoned"
+    ],
     "inBattleUsable": true
   },
   {
@@ -230,7 +233,9 @@
     "price": 100,
     "descriptionIt": "Dispositivo termico per sciogliere il ghiaccio.",
     "effectIt": "Cura Congelamento.",
-    "curesStatuses": ["frozen"],
+    "curesStatuses": [
+      "frozen"
+    ],
     "inBattleUsable": true
   },
   {
@@ -240,7 +245,9 @@
     "price": 100,
     "descriptionIt": "Pomata che rilassa i muscoli bloccati.",
     "effectIt": "Cura Paralisi.",
-    "curesStatuses": ["paralysis"],
+    "curesStatuses": [
+      "paralysis"
+    ],
     "inBattleUsable": true
   },
   {
@@ -250,7 +257,11 @@
     "price": 100,
     "descriptionIt": "Polvere refrigerante contro le ustioni.",
     "effectIt": "Cura tutti i gradi di Bruciatura.",
-    "curesStatuses": ["burn1", "burn2", "burn3"],
+    "curesStatuses": [
+      "burn1",
+      "burn2",
+      "burn3"
+    ],
     "inBattleUsable": true
   },
   {
@@ -260,7 +271,9 @@
     "price": 100,
     "descriptionIt": "Spray rinfrescante per risvegliare istantaneamente.",
     "effectIt": "Cura Sonno.",
-    "curesStatuses": ["sleep"],
+    "curesStatuses": [
+      "sleep"
+    ],
     "inBattleUsable": true
   },
   {
@@ -286,7 +299,9 @@
     "isHeldUsable": true,
     "autoConsumeInBattle": true,
     "autoTriggerCondition": "hp_below_50",
-    "heldEffect": { "autoBerryTrigger": "hp_below_50" }
+    "heldEffect": {
+      "autoBerryTrigger": "hp_below_50"
+    }
   },
   {
     "id": "baccacedro",
@@ -302,7 +317,9 @@
     "isHeldUsable": true,
     "autoConsumeInBattle": true,
     "autoTriggerCondition": "hp_below_50",
-    "heldEffect": { "autoBerryTrigger": "hp_below_50" }
+    "heldEffect": {
+      "autoBerryTrigger": "hp_below_50"
+    }
   },
   {
     "id": "baccaprugna",
@@ -317,7 +334,9 @@
     "isHeldUsable": true,
     "autoConsumeInBattle": true,
     "autoTriggerCondition": "status_ailment",
-    "heldEffect": { "autoBerryTrigger": "status_ailment" }
+    "heldEffect": {
+      "autoBerryTrigger": "status_ailment"
+    }
   },
   {
     "id": "acqua-fresca",
@@ -432,7 +451,10 @@
     "rarity": "Non comune",
     "descriptionIt": "Acqua che emette un misterioso bagliore.",
     "effectIt": "+1 Dado Extra ai Danni delle mosse di Tipo Acqua.",
-    "heldEffect": { "boostType": "Water", "bonusDamageDice": 1 }
+    "heldEffect": {
+      "boostType": "Water",
+      "bonusDamageDice": 1
+    }
   },
   {
     "id": "carbonella",
@@ -442,7 +464,10 @@
     "rarity": "Non comune",
     "descriptionIt": "Carbone speciale che mantiene vive le fiamme.",
     "effectIt": "+1 Dado Extra ai Danni delle mosse di Tipo Fuoco.",
-    "heldEffect": { "boostType": "Fire", "bonusDamageDice": 1 }
+    "heldEffect": {
+      "boostType": "Fire",
+      "bonusDamageDice": 1
+    }
   },
   {
     "id": "miracolseme",
@@ -452,7 +477,10 @@
     "rarity": "Non comune",
     "descriptionIt": "Seme intriso di energia vitale.",
     "effectIt": "+1 Dado Extra ai Danni delle mosse di Tipo Erba.",
-    "heldEffect": { "boostType": "Grass", "bonusDamageDice": 1 }
+    "heldEffect": {
+      "boostType": "Grass",
+      "bonusDamageDice": 1
+    }
   },
   {
     "id": "calamita",
@@ -462,7 +490,10 @@
     "rarity": "Non comune",
     "descriptionIt": "Potente magnete carico di elettricità.",
     "effectIt": "+1 Dado Extra ai Danni delle mosse di Tipo Elettro.",
-    "heldEffect": { "boostType": "Electric", "bonusDamageDice": 1 }
+    "heldEffect": {
+      "boostType": "Electric",
+      "bonusDamageDice": 1
+    }
   },
   {
     "id": "cinturanera",
@@ -472,7 +503,10 @@
     "rarity": "Non comune",
     "descriptionIt": "L'emblema di un lottatore straordinario.",
     "effectIt": "+1 Dado Extra ai Danni delle mosse di Tipo Lotta.",
-    "heldEffect": { "boostType": "Fight", "bonusDamageDice": 1 }
+    "heldEffect": {
+      "boostType": "Fight",
+      "bonusDamageDice": 1
+    }
   },
   {
     "id": "cucchiaio-torto",
@@ -482,7 +516,10 @@
     "rarity": "Non comune",
     "descriptionIt": "Cucchiaio piegato con la telecinesi.",
     "effectIt": "+1 Dado Extra ai Danni delle mosse di Tipo Psico.",
-    "heldEffect": { "boostType": "Psychic", "bonusDamageDice": 1 }
+    "heldEffect": {
+      "boostType": "Psychic",
+      "bonusDamageDice": 1
+    }
   },
   {
     "id": "beccaffilato",
@@ -492,7 +529,10 @@
     "rarity": "Non comune",
     "descriptionIt": "Copertura di metallo per rinforzare un becco.",
     "effectIt": "+1 Dado Extra ai Danni delle mosse di Tipo Volante.",
-    "heldEffect": { "boostType": "Flying", "bonusDamageDice": 1 }
+    "heldEffect": {
+      "boostType": "Flying",
+      "bonusDamageDice": 1
+    }
   },
   {
     "id": "dente-di-drago",
@@ -502,7 +542,10 @@
     "rarity": "Rara",
     "descriptionIt": "Zanna di un drago feroce.",
     "effectIt": "+1 Dado Extra ai Danni delle mosse di Tipo Drago.",
-    "heldEffect": { "boostType": "Dragon", "bonusDamageDice": 1 }
+    "heldEffect": {
+      "boostType": "Dragon",
+      "bonusDamageDice": 1
+    }
   },
   {
     "id": "eviolite",
@@ -512,7 +555,9 @@
     "rarity": "Rara",
     "descriptionIt": "Minerale che reagisce al potenziale evolutivo.",
     "effectIt": "+1 Difesa e +1 Dif. Sp. per Pokémon non allo Stadio Finale.",
-    "heldEffect": { "eviolite": true }
+    "heldEffect": {
+      "eviolite": true
+    }
   },
   {
     "id": "avanzi",
@@ -522,7 +567,9 @@
     "rarity": "Rara",
     "descriptionIt": "Spuntino che rinvigorisce costantemente il portatore.",
     "effectIt": "Recupera 1 PS alla fine di ogni Round.",
-    "heldEffect": { "leftovers": true }
+    "heldEffect": {
+      "leftovers": true
+    }
   },
   {
     "id": "focalnastro",
@@ -532,7 +579,9 @@
     "rarity": "Rara",
     "descriptionIt": "Rimani conscio fino alla fine.",
     "effectIt": "La prima volta che finiresti KO da una mossa (con ≥2 PS), resti con 1 PS.",
-    "heldEffect": { "focusSash": true }
+    "heldEffect": {
+      "focusSash": true
+    }
   },
   {
     "id": "assorbisfera",
@@ -542,7 +591,10 @@
     "rarity": "Rara",
     "descriptionIt": "Sfera che amplifica gli attacchi a costo della vitalità.",
     "effectIt": "+2 Dadi Extra ai Danni, ma il portatore subisce 1 danno dopo l'attacco.",
-    "heldEffect": { "lifeOrb": true, "bonusDamageDice": 2 }
+    "heldEffect": {
+      "lifeOrb": true,
+      "bonusDamageDice": 2
+    }
   },
   {
     "id": "bendascelta",
@@ -552,7 +604,9 @@
     "rarity": "Rara",
     "descriptionIt": "Fascia che massimizza la potenza fisica.",
     "effectIt": "+2 Forza (non cumulabile con mosse).",
-    "heldEffect": { "bonusStrength": 2 }
+    "heldEffect": {
+      "bonusStrength": 2
+    }
   },
   {
     "id": "occhialiscelta",
@@ -562,7 +616,9 @@
     "rarity": "Rara",
     "descriptionIt": "Occhiali che amplificano gli attacchi speciali.",
     "effectIt": "+2 Speciale (non cumulabile con mosse).",
-    "heldEffect": { "bonusSpecial": 2 }
+    "heldEffect": {
+      "bonusSpecial": 2
+    }
   },
   {
     "id": "stolascelta",
@@ -572,7 +628,9 @@
     "rarity": "Rara",
     "descriptionIt": "Colpisci veloce prima di chiunque altro.",
     "effectIt": "+3 Iniziativa.",
-    "heldEffect": { "bonusInitiative": 3 }
+    "heldEffect": {
+      "bonusInitiative": 3
+    }
   },
   {
     "id": "corpetto-assalto",
@@ -582,7 +640,9 @@
     "rarity": "Rara",
     "descriptionIt": "Corazza tattica contro gli attacchi speciali.",
     "effectIt": "+2 Dif. Sp.",
-    "heldEffect": { "bonusSpDefense": 2 }
+    "heldEffect": {
+      "bonusSpDefense": 2
+    }
   },
   {
     "id": "bitorzolelmo",
@@ -592,7 +652,9 @@
     "rarity": "Rara",
     "descriptionIt": "Elmo spinato che punisce il contatto fisico.",
     "effectIt": "Chi colpisce con una mossa fisica da contatto subisce 1 danno.",
-    "heldEffect": { "rockyHelmet": true }
+    "heldEffect": {
+      "rockyHelmet": true
+    }
   },
   {
     "id": "scarponi-robust",
@@ -602,7 +664,9 @@
     "rarity": "Rara",
     "descriptionIt": "Scarponi con placche metalliche.",
     "effectIt": "Rende immuni alle trappole d'ingresso (Entry Hazards).",
-    "heldEffect": { "heavyDutyBoots": true }
+    "heldEffect": {
+      "heavyDutyBoots": true
+    }
   },
   {
     "id": "fiammosfera",
@@ -612,7 +676,9 @@
     "rarity": "Rara",
     "descriptionIt": "Sfera magica che emette una fiammella costante.",
     "effectIt": "Infligge Bruciatura di 1° grado al portatore a fine Round.",
-    "heldEffect": { "flameOrb": true }
+    "heldEffect": {
+      "flameOrb": true
+    }
   },
   {
     "id": "tossicsfera",
@@ -622,7 +688,9 @@
     "rarity": "Rara",
     "descriptionIt": "Sfera magica che trasuda veleno.",
     "effectIt": "Infligge Avvelenamento al portatore a fine Round.",
-    "heldEffect": { "toxicOrb": true }
+    "heldEffect": {
+      "toxicOrb": true
+    }
   },
   {
     "id": "ferropalla",
@@ -632,7 +700,10 @@
     "rarity": "Non comune",
     "descriptionIt": "Palla incatenata che appesantisce il portatore.",
     "effectIt": "−1 Destrezza e rimuove l'immunità alle mosse Terra.",
-    "heldEffect": { "bonusDexterity": -1, "removeGroundImmunity": true }
+    "heldEffect": {
+      "bonusDexterity": -1,
+      "removeGroundImmunity": true
+    }
   },
   {
     "id": "facilsaglio",
@@ -642,7 +713,9 @@
     "rarity": "Non comune",
     "descriptionIt": "Rende vulnerabile a qualsiasi tipo di mossa.",
     "effectIt": "Rimuove tutte le immunità di Tipo del portatore.",
-    "heldEffect": { "removeImmunities": true }
+    "heldEffect": {
+      "removeImmunities": true
+    }
   },
   {
     "id": "repeat-ball",
@@ -842,7 +915,9 @@
     "descriptionIt": "Gemma risonante legata a una specifica specie capace di megaevolversi.",
     "effectIt": "Se tenuta da una specie con forma Mega e abbinata a una Pietrachiave, permette la Megaevoluzione.",
     "isMegaStone": true,
-    "heldEffect": { "isMegaStone": true }
+    "heldEffect": {
+      "isMegaStone": true
+    }
   },
   {
     "id": "normium-z",
@@ -853,7 +928,9 @@
     "descriptionIt": "Cristallo Z che incanala l'energia del Tipo Normale.",
     "effectIt": "Permette di trasformare una mossa di Tipo Normale in una Mossa Z (+3 Dadi Danno, 1/lotta).",
     "zCrystalType": "Normal",
-    "heldEffect": { "zCrystalType": "Normal" }
+    "heldEffect": {
+      "zCrystalType": "Normal"
+    }
   },
   {
     "id": "pirium-z",
@@ -864,7 +941,9 @@
     "descriptionIt": "Cristallo Z che incanala l'energia del Tipo Fuoco.",
     "effectIt": "Permette di trasformare una mossa di Tipo Fuoco in una Mossa Z (+3 Dadi Danno, 1/lotta).",
     "zCrystalType": "Fire",
-    "heldEffect": { "zCrystalType": "Fire" }
+    "heldEffect": {
+      "zCrystalType": "Fire"
+    }
   },
   {
     "id": "idrium-z",
@@ -875,7 +954,9 @@
     "descriptionIt": "Cristallo Z che incanala l'energia del Tipo Acqua.",
     "effectIt": "Permette di trasformare una mossa di Tipo Acqua in una Mossa Z (+3 Dadi Danno, 1/lotta).",
     "zCrystalType": "Water",
-    "heldEffect": { "zCrystalType": "Water" }
+    "heldEffect": {
+      "zCrystalType": "Water"
+    }
   },
   {
     "id": "herbium-z",
@@ -886,7 +967,9 @@
     "descriptionIt": "Cristallo Z che incanala l'energia del Tipo Erba.",
     "effectIt": "Permette di trasformare una mossa di Tipo Erba in una Mossa Z (+3 Dadi Danno, 1/lotta).",
     "zCrystalType": "Grass",
-    "heldEffect": { "zCrystalType": "Grass" }
+    "heldEffect": {
+      "zCrystalType": "Grass"
+    }
   },
   {
     "id": "electrium-z",
@@ -897,7 +980,9 @@
     "descriptionIt": "Cristallo Z che incanala l'energia del Tipo Elettro.",
     "effectIt": "Permette di trasformare una mossa di Tipo Elettro in una Mossa Z (+3 Dadi Danno, 1/lotta).",
     "zCrystalType": "Electric",
-    "heldEffect": { "zCrystalType": "Electric" }
+    "heldEffect": {
+      "zCrystalType": "Electric"
+    }
   },
   {
     "id": "glacium-z",
@@ -908,7 +993,9 @@
     "descriptionIt": "Cristallo Z che incanala l'energia del Tipo Ghiaccio.",
     "effectIt": "Permette di trasformare una mossa di Tipo Ghiaccio in una Mossa Z (+3 Dadi Danno, 1/lotta).",
     "zCrystalType": "Ice",
-    "heldEffect": { "zCrystalType": "Ice" }
+    "heldEffect": {
+      "zCrystalType": "Ice"
+    }
   },
   {
     "id": "luctium-z",
@@ -919,7 +1006,9 @@
     "descriptionIt": "Cristallo Z che incanala l'energia del Tipo Lotta.",
     "effectIt": "Permette di trasformare una mossa di Tipo Lotta in una Mossa Z (+3 Dadi Danno, 1/lotta).",
     "zCrystalType": "Fight",
-    "heldEffect": { "zCrystalType": "Fight" }
+    "heldEffect": {
+      "zCrystalType": "Fight"
+    }
   },
   {
     "id": "venenium-z",
@@ -930,7 +1019,9 @@
     "descriptionIt": "Cristallo Z che incanala l'energia del Tipo Veleno.",
     "effectIt": "Permette di trasformare una mossa di Tipo Veleno in una Mossa Z (+3 Dadi Danno, 1/lotta).",
     "zCrystalType": "Poison",
-    "heldEffect": { "zCrystalType": "Poison" }
+    "heldEffect": {
+      "zCrystalType": "Poison"
+    }
   },
   {
     "id": "terrium-z",
@@ -941,7 +1032,9 @@
     "descriptionIt": "Cristallo Z che incanala l'energia del Tipo Terra.",
     "effectIt": "Permette di trasformare una mossa di Tipo Terra in una Mossa Z (+3 Dadi Danno, 1/lotta).",
     "zCrystalType": "Ground",
-    "heldEffect": { "zCrystalType": "Ground" }
+    "heldEffect": {
+      "zCrystalType": "Ground"
+    }
   },
   {
     "id": "volantium-z",
@@ -952,7 +1045,9 @@
     "descriptionIt": "Cristallo Z che incanala l'energia del Tipo Volante.",
     "effectIt": "Permette di trasformare una mossa di Tipo Volante in una Mossa Z (+3 Dadi Danno, 1/lotta).",
     "zCrystalType": "Flying",
-    "heldEffect": { "zCrystalType": "Flying" }
+    "heldEffect": {
+      "zCrystalType": "Flying"
+    }
   },
   {
     "id": "psichium-z",
@@ -963,7 +1058,9 @@
     "descriptionIt": "Cristallo Z che incanala l'energia del Tipo Psico.",
     "effectIt": "Permette di trasformare una mossa di Tipo Psico in una Mossa Z (+3 Dadi Danno, 1/lotta).",
     "zCrystalType": "Psychic",
-    "heldEffect": { "zCrystalType": "Psychic" }
+    "heldEffect": {
+      "zCrystalType": "Psychic"
+    }
   },
   {
     "id": "insectium-z",
@@ -974,7 +1071,9 @@
     "descriptionIt": "Cristallo Z che incanala l'energia del Tipo Coleottero.",
     "effectIt": "Permette di trasformare una mossa di Tipo Coleottero in una Mossa Z (+3 Dadi Danno, 1/lotta).",
     "zCrystalType": "Bug",
-    "heldEffect": { "zCrystalType": "Bug" }
+    "heldEffect": {
+      "zCrystalType": "Bug"
+    }
   },
   {
     "id": "petrium-z",
@@ -985,7 +1084,9 @@
     "descriptionIt": "Cristallo Z che incanala l'energia del Tipo Roccia.",
     "effectIt": "Permette di trasformare una mossa di Tipo Roccia in una Mossa Z (+3 Dadi Danno, 1/lotta).",
     "zCrystalType": "Rock",
-    "heldEffect": { "zCrystalType": "Rock" }
+    "heldEffect": {
+      "zCrystalType": "Rock"
+    }
   },
   {
     "id": "spectrium-z",
@@ -996,7 +1097,9 @@
     "descriptionIt": "Cristallo Z che incanala l'energia del Tipo Spettro.",
     "effectIt": "Permette di trasformare una mossa di Tipo Spettro in una Mossa Z (+3 Dadi Danno, 1/lotta).",
     "zCrystalType": "Ghost",
-    "heldEffect": { "zCrystalType": "Ghost" }
+    "heldEffect": {
+      "zCrystalType": "Ghost"
+    }
   },
   {
     "id": "draconium-z",
@@ -1007,7 +1110,9 @@
     "descriptionIt": "Cristallo Z che incanala l'energia del Tipo Drago.",
     "effectIt": "Permette di trasformare una mossa di Tipo Drago in una Mossa Z (+3 Dadi Danno, 1/lotta).",
     "zCrystalType": "Dragon",
-    "heldEffect": { "zCrystalType": "Dragon" }
+    "heldEffect": {
+      "zCrystalType": "Dragon"
+    }
   },
   {
     "id": "obscurium-z",
@@ -1018,7 +1123,9 @@
     "descriptionIt": "Cristallo Z che incanala l'energia del Tipo Buio.",
     "effectIt": "Permette di trasformare una mossa di Tipo Buio in una Mossa Z (+3 Dadi Danno, 1/lotta).",
     "zCrystalType": "Dark",
-    "heldEffect": { "zCrystalType": "Dark" }
+    "heldEffect": {
+      "zCrystalType": "Dark"
+    }
   },
   {
     "id": "metallium-z",
@@ -1029,7 +1136,9 @@
     "descriptionIt": "Cristallo Z che incanala l'energia del Tipo Acciaio.",
     "effectIt": "Permette di trasformare una mossa di Tipo Acciaio in una Mossa Z (+3 Dadi Danno, 1/lotta).",
     "zCrystalType": "Steel",
-    "heldEffect": { "zCrystalType": "Steel" }
+    "heldEffect": {
+      "zCrystalType": "Steel"
+    }
   },
   {
     "id": "folium-z",
@@ -1040,7 +1149,9 @@
     "descriptionIt": "Cristallo Z che incanala l'energia del Tipo Folletto.",
     "effectIt": "Permette di trasformare una mossa di Tipo Folletto in una Mossa Z (+3 Dadi Danno, 1/lotta).",
     "zCrystalType": "Fairy",
-    "heldEffect": { "zCrystalType": "Fairy" }
+    "heldEffect": {
+      "zCrystalType": "Fairy"
+    }
   },
   {
     "id": "sciarpa-seta",
@@ -1050,7 +1161,10 @@
     "rarity": "Non comune",
     "descriptionIt": "Sciarpa pregiata che amplifica la forza espressiva.",
     "effectIt": "+1 Dado Extra ai Danni delle mosse di Tipo Normale.",
-    "heldEffect": { "boostType": "Normal", "bonusDamageDice": 1 }
+    "heldEffect": {
+      "boostType": "Normal",
+      "bonusDamageDice": 1
+    }
   },
   {
     "id": "argenpolvere",
@@ -1060,7 +1174,10 @@
     "rarity": "Non comune",
     "descriptionIt": "Polvere argentea brillante prodotta da ali di Coleottero.",
     "effectIt": "+1 Dado Extra ai Danni delle mosse di Tipo Coleottero.",
-    "heldEffect": { "boostType": "Bug", "bonusDamageDice": 1 }
+    "heldEffect": {
+      "boostType": "Bug",
+      "bonusDamageDice": 1
+    }
   },
   {
     "id": "occhialineri",
@@ -1070,7 +1187,10 @@
     "rarity": "Non comune",
     "descriptionIt": "Occhiali scuri dall'aria minacciosa.",
     "effectIt": "+1 Dado Extra ai Danni delle mosse di Tipo Buio.",
-    "heldEffect": { "boostType": "Dark", "bonusDamageDice": 1 }
+    "heldEffect": {
+      "boostType": "Dark",
+      "bonusDamageDice": 1
+    }
   },
   {
     "id": "piuma-fatata",
@@ -1080,7 +1200,10 @@
     "rarity": "Non comune",
     "descriptionIt": "Piuma iridescente pervasa da energia fatata.",
     "effectIt": "+1 Dado Extra ai Danni delle mosse di Tipo Folletto.",
-    "heldEffect": { "boostType": "Fairy", "bonusDamageDice": 1 }
+    "heldEffect": {
+      "boostType": "Fairy",
+      "bonusDamageDice": 1
+    }
   },
   {
     "id": "spettrotarga",
@@ -1090,7 +1213,10 @@
     "rarity": "Non comune",
     "descriptionIt": "Talismano antico che attira energia spettrale.",
     "effectIt": "+1 Dado Extra ai Danni delle mosse di Tipo Spettro.",
-    "heldEffect": { "boostType": "Ghost", "bonusDamageDice": 1 }
+    "heldEffect": {
+      "boostType": "Ghost",
+      "bonusDamageDice": 1
+    }
   },
   {
     "id": "sabbia-soffice",
@@ -1100,7 +1226,10 @@
     "rarity": "Non comune",
     "descriptionIt": "Sabbia fine e leggera ricca di minerali.",
     "effectIt": "+1 Dado Extra ai Danni delle mosse di Tipo Terra.",
-    "heldEffect": { "boostType": "Ground", "bonusDamageDice": 1 }
+    "heldEffect": {
+      "boostType": "Ground",
+      "bonusDamageDice": 1
+    }
   },
   {
     "id": "gelomai",
@@ -1110,7 +1239,10 @@
     "rarity": "Non comune",
     "descriptionIt": "Frammento di ghiaccio eterno che non si scioglie mai.",
     "effectIt": "+1 Dado Extra ai Danni delle mosse di Tipo Ghiaccio.",
-    "heldEffect": { "boostType": "Ice", "bonusDamageDice": 1 }
+    "heldEffect": {
+      "boostType": "Ice",
+      "bonusDamageDice": 1
+    }
   },
   {
     "id": "velenaculeo",
@@ -1120,7 +1252,10 @@
     "rarity": "Non comune",
     "descriptionIt": "Aculeo affilato intriso di tossine.",
     "effectIt": "+1 Dado Extra ai Danni delle mosse di Tipo Veleno.",
-    "heldEffect": { "boostType": "Poison", "bonusDamageDice": 1 }
+    "heldEffect": {
+      "boostType": "Poison",
+      "bonusDamageDice": 1
+    }
   },
   {
     "id": "pietradura",
@@ -1130,7 +1265,10 @@
     "rarity": "Non comune",
     "descriptionIt": "Roccia indistruttibile dalla durezza eccezionale.",
     "effectIt": "+1 Dado Extra ai Danni delle mosse di Tipo Roccia.",
-    "heldEffect": { "boostType": "Rock", "bonusDamageDice": 1 }
+    "heldEffect": {
+      "boostType": "Rock",
+      "bonusDamageDice": 1
+    }
   },
   {
     "id": "metalcoperta",
@@ -1140,7 +1278,13 @@
     "rarity": "Non comune",
     "descriptionIt": "Rivestimento metallico lucente.",
     "effectIt": "+1 Dado Extra ai Danni delle mosse di Tipo Acciaio.",
-    "heldEffect": { "boostType": "Steel", "bonusDamageDice": 1 }
+    "heldEffect": {
+      "boostType": "Steel",
+      "bonusDamageDice": 1,
+      "tradeEvolutionItem": true
+    },
+    "tradeEvolutionItem": true,
+    "isHeldUsable": true
   },
   {
     "id": "conchinella",
@@ -1150,7 +1294,9 @@
     "rarity": "Rara",
     "descriptionIt": "Conchiglia risonante che assorbe l'energia degli attacchi.",
     "effectIt": "Quando il portatore infligge almeno 1 danno con una mossa offensiva, recupera 1 PS.",
-    "heldEffect": { "shellBell": true }
+    "heldEffect": {
+      "shellBell": true
+    }
   },
   {
     "id": "palla-fumo",
@@ -1160,7 +1306,9 @@
     "rarity": "Non comune",
     "descriptionIt": "Sfera che rilascia una densa cortina fumogena.",
     "effectIt": "Garantisce la fuga da qualsiasi lotta contro Pokémon selvatici.",
-    "heldEffect": { "smokeBall": true }
+    "heldEffect": {
+      "smokeBall": true
+    }
   },
   {
     "id": "rocciaumida",
@@ -1172,7 +1320,10 @@
     "effectIt": "Estende di +3 Round la durata della Pioggia generata dal portatore.",
     "weatherRock": "rain",
     "weatherRockBonusRounds": 3,
-    "heldEffect": { "weatherRock": "rain", "weatherBonusRounds": 3 }
+    "heldEffect": {
+      "weatherRock": "rain",
+      "weatherBonusRounds": 3
+    }
   },
   {
     "id": "rocciacalda",
@@ -1184,7 +1335,10 @@
     "effectIt": "Estende di +3 Round la durata del Sole Intenso generato dal portatore.",
     "weatherRock": "sunny",
     "weatherRockBonusRounds": 3,
-    "heldEffect": { "weatherRock": "sunny", "weatherBonusRounds": 3 }
+    "heldEffect": {
+      "weatherRock": "sunny",
+      "weatherBonusRounds": 3
+    }
   },
   {
     "id": "roccialiscia",
@@ -1196,7 +1350,10 @@
     "effectIt": "Estende di +3 Round la durata della Terrempesta generata dal portatore.",
     "weatherRock": "sandstorm",
     "weatherRockBonusRounds": 3,
-    "heldEffect": { "weatherRock": "sandstorm", "weatherBonusRounds": 3 }
+    "heldEffect": {
+      "weatherRock": "sandstorm",
+      "weatherBonusRounds": 3
+    }
   },
   {
     "id": "rocciafredda",
@@ -1208,7 +1365,10 @@
     "effectIt": "Estende di +3 Round la durata della Grandine/Neve generata dal portatore.",
     "weatherRock": "hail",
     "weatherRockBonusRounds": 3,
-    "heldEffect": { "weatherRock": "hail", "weatherBonusRounds": 3 }
+    "heldEffect": {
+      "weatherRock": "hail",
+      "weatherBonusRounds": 3
+    }
   },
   {
     "id": "vigorerba",
@@ -1220,6 +1380,385 @@
     "effectIt": "Consuma automaticamente questo Strumento Tenuto per saltare l'azione di Carica di una Mossa a 2 Turni.",
     "autoConsumeInBattle": true,
     "isHeldUsable": true,
-    "heldEffect": { "powerHerb": true }
+    "heldEffect": {
+      "powerHerb": true
+    }
+  },
+  {
+    "id": "erbachiara",
+    "nameIt": "Erbachiara",
+    "category": "held",
+    "price": 1000,
+    "rarity": "Non comune",
+    "descriptionIt": "Erba pallida e profumata che ristabilisce l’equilibrio del Pokémon.",
+    "effectIt": "Uso singolo: azzera automaticamente tutte le riduzioni di Statistica (debuff < 0) subite o auto-inflitte.",
+    "inBattleUsable": false,
+    "isHeldUsable": true,
+    "autoConsumeInBattle": true,
+    "heldEffect": {
+      "whiteHerb": true
+    }
+  },
+  {
+    "id": "mentalerba",
+    "nameIt": "Mentalerba",
+    "category": "held",
+    "price": 1000,
+    "rarity": "Non comune",
+    "descriptionIt": "Erba calmante che libera la mente dalle influenze avversarie.",
+    "effectIt": "Uso singolo: cura automaticamente Infatuazione, Provocazione e Ripeti.",
+    "inBattleUsable": false,
+    "isHeldUsable": true,
+    "autoConsumeInBattle": true,
+    "heldEffect": {
+      "mentalHerb": true
+    }
+  },
+  {
+    "id": "palloncino",
+    "nameIt": "Palloncino",
+    "category": "held",
+    "price": 1500,
+    "rarity": "Non comune",
+    "descriptionIt": "Un palloncino gonfio che fa fluttuare il portatore a mezz’aria.",
+    "effectIt": "Conferisce immunità alle mosse di Tipo Terra e alle trappole d’ingresso a terra (Punte, Fielepunte, Rete Vischiosa). Scoppia al primo danno diretto subito.",
+    "inBattleUsable": false,
+    "isHeldUsable": true,
+    "autoConsumeInBattle": true,
+    "heldEffect": {
+      "airBalloon": true
+    }
+  },
+  {
+    "id": "vulneropolizza",
+    "nameIt": "Vulneropolizza",
+    "category": "held",
+    "price": null,
+    "rarity": "Rara",
+    "descriptionIt": "Contratto d’assicurazione tattico che si attiva in caso di colpo critico o superefficace.",
+    "effectIt": "Uso singolo: se il portatore sopravvive a una mossa Superefficace, ottiene +2 Forza e +2 Speciale.",
+    "inBattleUsable": false,
+    "isHeldUsable": true,
+    "autoConsumeInBattle": true,
+    "heldEffect": {
+      "weaknessPolicy": true
+    }
+  },
+  {
+    "id": "creta-luce",
+    "nameIt": "Creta Luce",
+    "category": "held",
+    "price": 1500,
+    "rarity": "Non comune",
+    "descriptionIt": "Argilla luminescente che rinforza le barriere di luce ed energia.",
+    "effectIt": "Aumenta la durata di Riflesso, Schermoluce e Velaurora di +3 Round (da 4 a 7 Round).",
+    "inBattleUsable": false,
+    "isHeldUsable": true,
+    "heldEffect": {
+      "lightClay": true
+    }
+  },
+  {
+    "id": "fangopece",
+    "nameIt": "Fangopece",
+    "category": "held",
+    "price": null,
+    "rarity": "Non comune",
+    "descriptionIt": "Fanghiglia tossica che rinvigorisce i Pokémon di Tipo Veleno.",
+    "effectIt": "A fine Round: cura 1 PS ai Pokémon di Tipo Veleno, altrimenti infligge 1 danno indiretto.",
+    "inBattleUsable": false,
+    "isHeldUsable": true,
+    "heldEffect": {
+      "blackSludge": true
+    }
+  },
+  {
+    "id": "bandana",
+    "nameIt": "Bandana",
+    "category": "held",
+    "price": 1500,
+    "rarity": "Non comune",
+    "descriptionIt": "Fascia rossa intrecciata che infonde determinazione nei momenti estremi.",
+    "effectIt": "Quando il portatore sta per scendere a 0 PS, tira 1 d6: con un successo (4-6) resiste con 1 PS.",
+    "inBattleUsable": false,
+    "isHeldUsable": true,
+    "heldEffect": {
+      "focusBand": true
+    }
+  },
+  {
+    "id": "grandilente",
+    "nameIt": "Grandilente",
+    "category": "held",
+    "price": 1500,
+    "rarity": "Non comune",
+    "descriptionIt": "Lente d’ingrandimento che aiuta a mirare con maggiore precisione.",
+    "effectIt": "+1 dado al pool di Precisione delle mosse del portatore.",
+    "inBattleUsable": false,
+    "isHeldUsable": true,
+    "heldEffect": {
+      "wideLens": true
+    }
+  },
+  {
+    "id": "ps-su",
+    "nameIt": "PS-Su",
+    "category": "vitamin",
+    "price": 9800,
+    "rarity": "Rara",
+    "descriptionIt": "Integratore vitaminico che potenzia la resistenza vitale del Pokémon.",
+    "effectIt": "Aumenta permanentemente i PS Massimi di +1 (non consuma punti Rango). Fuori dalla lotta.",
+    "inBattleUsable": false,
+    "vitaminAttribute": "hp"
+  },
+  {
+    "id": "proteina",
+    "nameIt": "Proteina",
+    "category": "vitamin",
+    "price": 9800,
+    "rarity": "Rara",
+    "descriptionIt": "Integratore vitaminico che sviluppa la muscolatura del Pokémon.",
+    "effectIt": "Aumenta permanentemente Forza di +1 (entro il limite effettivo; non consuma punti Rango). Fuori dalla lotta.",
+    "inBattleUsable": false,
+    "vitaminAttribute": "strength"
+  },
+  {
+    "id": "ferro",
+    "nameIt": "Ferro",
+    "category": "vitamin",
+    "price": 9800,
+    "rarity": "Rara",
+    "descriptionIt": "Integratore vitaminico che irrobustisce la tempra fisica del Pokémon.",
+    "effectIt": "Aumenta permanentemente Vitalità di +1 (entro il limite effettivo; non consuma punti Rango). Fuori dalla lotta.",
+    "inBattleUsable": false,
+    "vitaminAttribute": "vitality"
+  },
+  {
+    "id": "calcio",
+    "nameIt": "Calcio",
+    "category": "vitamin",
+    "price": 9800,
+    "rarity": "Rara",
+    "descriptionIt": "Integratore vitaminico che amplifica il potenziale energetico speciale.",
+    "effectIt": "Aumenta permanentemente Speciale di +1 (entro il limite effettivo; non consuma punti Rango). Fuori dalla lotta.",
+    "inBattleUsable": false,
+    "vitaminAttribute": "special"
+  },
+  {
+    "id": "zinco",
+    "nameIt": "Zinco",
+    "category": "vitamin",
+    "price": 9800,
+    "rarity": "Rara",
+    "descriptionIt": "Integratore vitaminico che affina intuito e lucidità mentale.",
+    "effectIt": "Aumenta permanentemente Percezione di +1 (entro il limite effettivo; non consuma punti Rango). Fuori dalla lotta.",
+    "inBattleUsable": false,
+    "vitaminAttribute": "insight"
+  },
+  {
+    "id": "carburante",
+    "nameIt": "Carburante",
+    "category": "vitamin",
+    "price": 9800,
+    "rarity": "Rara",
+    "descriptionIt": "Integratore vitaminico che migliora agilità e riflessi.",
+    "effectIt": "Aumenta permanentemente Destrezza di +1 (entro il limite effettivo; non consuma punti Rango). Fuori dalla lotta.",
+    "inBattleUsable": false,
+    "vitaminAttribute": "dexterity"
+  },
+  {
+    "id": "roccia-di-re",
+    "nameIt": "Roccia di Re",
+    "category": "evolution",
+    "price": 3000,
+    "rarity": "Rara",
+    "descriptionIt": "Corona antica dotata di una misteriosa aura regale.",
+    "effectIt": "Strumento da scambio: induce l’evoluzione di Poliwhirl (Politoed) e Slowpoke (Slowking) se tenuto durante lo scambio.",
+    "inBattleUsable": false,
+    "isHeldUsable": true,
+    "tradeEvolutionItem": true,
+    "heldEffect": {
+      "tradeEvolutionItem": true
+    }
+  },
+  {
+    "id": "elettrorizzatore",
+    "nameIt": "Elettrorizzatore",
+    "category": "evolution",
+    "price": 3000,
+    "rarity": "Rara",
+    "descriptionIt": "Dispositivo saturo di carica elettrica ad alta tensione.",
+    "effectIt": "Strumento da scambio: induce l’evoluzione di Electabuzz in Electivire se tenuto durante lo scambio.",
+    "inBattleUsable": false,
+    "isHeldUsable": true,
+    "tradeEvolutionItem": true,
+    "heldEffect": {
+      "tradeEvolutionItem": true
+    }
+  },
+  {
+    "id": "magmatore",
+    "nameIt": "Magmatore",
+    "category": "evolution",
+    "price": 3000,
+    "rarity": "Rara",
+    "descriptionIt": "Contenitore termico riempito di magma purissimo.",
+    "effectIt": "Strumento da scambio: induce l’evoluzione di Magmar in Magmortar se tenuto durante lo scambio.",
+    "inBattleUsable": false,
+    "isHeldUsable": true,
+    "tradeEvolutionItem": true,
+    "heldEffect": {
+      "tradeEvolutionItem": true
+    }
+  },
+  {
+    "id": "copertura",
+    "nameIt": "Copertura",
+    "category": "evolution",
+    "price": 3000,
+    "rarity": "Rara",
+    "descriptionIt": "Corazza protettiva di incredibile durezza.",
+    "effectIt": "Strumento da scambio: induce l’evoluzione di Rhydon in Rhyperior se tenuto durante lo scambio.",
+    "inBattleUsable": false,
+    "isHeldUsable": true,
+    "tradeEvolutionItem": true,
+    "heldEffect": {
+      "tradeEvolutionItem": true
+    }
+  },
+  {
+    "id": "dubbiodisco",
+    "nameIt": "Dubbiodisco",
+    "category": "evolution",
+    "price": 3000,
+    "rarity": "Rara",
+    "descriptionIt": "Dischetto trasparente che contiene dati instabili e anomali.",
+    "effectIt": "Strumento da scambio: induce l’evoluzione di Porygon 2 in Porygon-Z se tenuto durante lo scambio.",
+    "inBattleUsable": false,
+    "isHeldUsable": true,
+    "tradeEvolutionItem": true,
+    "heldEffect": {
+      "tradeEvolutionItem": true
+    }
+  },
+  {
+    "id": "squama-drago",
+    "nameIt": "Squama Drago",
+    "category": "evolution",
+    "price": 3000,
+    "rarity": "Rara",
+    "descriptionIt": "Squama iridescente appartenuta a un antico Pokémon Drago.",
+    "effectIt": "Strumento da scambio: induce l’evoluzione di Seadra in Kingdra se tenuto durante lo scambio.",
+    "inBattleUsable": false,
+    "isHeldUsable": true,
+    "tradeEvolutionItem": true,
+    "heldEffect": {
+      "tradeEvolutionItem": true
+    }
+  },
+  {
+    "id": "upgrade",
+    "nameIt": "Upgrade",
+    "category": "evolution",
+    "price": 3000,
+    "rarity": "Rara",
+    "descriptionIt": "Dispositivo di aggiornamento sviluppato dalla Silph SpA.",
+    "effectIt": "Strumento da scambio: induce l’evoluzione di Porygon in Porygon 2 se tenuto durante lo scambio.",
+    "inBattleUsable": false,
+    "isHeldUsable": true,
+    "tradeEvolutionItem": true,
+    "heldEffect": {
+      "tradeEvolutionItem": true
+    }
+  },
+  {
+    "id": "dente-abissi",
+    "nameIt": "Dente Abissi",
+    "category": "evolution",
+    "price": 3000,
+    "rarity": "Rara",
+    "descriptionIt": "Zanna affilata proveniente dalle profondità oceaniche.",
+    "effectIt": "Strumento da scambio: induce l’evoluzione di Clamperl in Huntail se tenuto durante lo scambio.",
+    "inBattleUsable": false,
+    "isHeldUsable": true,
+    "tradeEvolutionItem": true,
+    "heldEffect": {
+      "tradeEvolutionItem": true
+    }
+  },
+  {
+    "id": "squama-abissi",
+    "nameIt": "Squama Abissi",
+    "category": "evolution",
+    "price": 3000,
+    "rarity": "Rara",
+    "descriptionIt": "Squama rosata e luminescente delle fosse marine.",
+    "effectIt": "Strumento da scambio: induce l’evoluzione di Clamperl in Gorebyss se tenuto durante lo scambio.",
+    "inBattleUsable": false,
+    "isHeldUsable": true,
+    "tradeEvolutionItem": true,
+    "heldEffect": {
+      "tradeEvolutionItem": true
+    }
+  },
+  {
+    "id": "squama-bella",
+    "nameIt": "Squama Bella",
+    "category": "evolution",
+    "price": 3000,
+    "rarity": "Rara",
+    "descriptionIt": "Squama variopinta e affascinante che brilla alla luce.",
+    "effectIt": "Strumento da scambio: induce l’evoluzione di Feebas in Milotic se tenuto durante lo scambio.",
+    "inBattleUsable": false,
+    "isHeldUsable": true,
+    "tradeEvolutionItem": true,
+    "heldEffect": {
+      "tradeEvolutionItem": true
+    }
+  },
+  {
+    "id": "bustina-aromi",
+    "nameIt": "Bustina Aromi",
+    "category": "evolution",
+    "price": 3000,
+    "rarity": "Rara",
+    "descriptionIt": "Sacchetto colmo di essenze floreali dolcissime.",
+    "effectIt": "Strumento da scambio: induce l’evoluzione di Spritzee in Aromatisse se tenuto durante lo scambio.",
+    "inBattleUsable": false,
+    "isHeldUsable": true,
+    "tradeEvolutionItem": true,
+    "heldEffect": {
+      "tradeEvolutionItem": true
+    }
+  },
+  {
+    "id": "dolcespuma",
+    "nameIt": "Dolcespuma",
+    "category": "evolution",
+    "price": 3000,
+    "rarity": "Rara",
+    "descriptionIt": "Dolcetto soffice e zuccheroso amato da Swirlix.",
+    "effectIt": "Strumento da scambio: induce l’evoluzione di Swirlix in Slurpuff se tenuto durante lo scambio.",
+    "inBattleUsable": false,
+    "isHeldUsable": true,
+    "tradeEvolutionItem": true,
+    "heldEffect": {
+      "tradeEvolutionItem": true
+    }
+  },
+  {
+    "id": "terrorpanno",
+    "nameIt": "Terrorpanno",
+    "category": "evolution",
+    "price": 3000,
+    "rarity": "Rara",
+    "descriptionIt": "Telo logoro intriso di sinistra energia spettrale.",
+    "effectIt": "Strumento da scambio: induce l’evoluzione di Dusclops in Dusknoir se tenuto durante lo scambio.",
+    "inBattleUsable": false,
+    "isHeldUsable": true,
+    "tradeEvolutionItem": true,
+    "heldEffect": {
+      "tradeEvolutionItem": true
+    }
   }
 ]

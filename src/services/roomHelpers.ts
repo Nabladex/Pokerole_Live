@@ -1,27 +1,47 @@
 import {
   applyNonStackingStatChange,
+  applyVitaminToPokemon,
+  checkEmergencyExitTrigger,
   cleanPokemonAfterBattle,
   createDefaultTurnTracker,
+  evolvePokemon,
+  getEffectiveAbilityId,
+  isAirBalloonActive,
   isImmuneToIntimidate,
+  isItemRemovableByKnockOff,
   normalizeTrainer,
+  processEndOfRoundStatuses,
+  resolveEntryAbilityApplication,
+  resolveStanceChangeBeforeMove,
+  resolveStatChangeWithAbilities,
   runPartyRest,
+  shouldRestoreIceFace,
+  tickTailwindRounds,
+  tryTriggerHeldBerry,
+  tryTriggerMentalHerb,
+  tryTriggerWhiteHerb,
   type AccuracyRollResult,
   type CaptureAttemptResult,
   type DamageRollResult,
   type GroupRewardPayload,
   type InitiativeRollResult,
+  type PostMoveEffectsResult,
   type ReactionResult,
 } from '../engine';
 import type {
+  ActiveTransformation,
   ArenaState,
   BattlefieldState,
   CombatLogEntry,
   CombatantTurnEntry,
   DefenseRuleMode,
+  DetailedStatModifiers,
   GroupRestMode,
+  ItemData,
   MasterActionRequest,
   MasterActionRequestInput,
   MasterBattleOptions,
+  MoveData,
   NpcTrainer,
   OutOfRangeZone,
   PendingEntryAbilityPrompt,
@@ -32,7 +52,9 @@ import type {
   PokemonSpecies,
   RankId,
   SceneClock,
+  StatModifiers,
   TerrainId,
+  Trainer,
   TurnTrackerState,
   WeatherId,
 } from '../types';
@@ -514,11 +536,24 @@ export function normalizePendingEntryAbility(
   ) {
     return null;
   }
+  const validEffectKinds = new Set<PendingEntryAbilityPrompt['effectKind']>([
+    'weather',
+    'terrain',
+    'intimidate',
+    'download',
+    'intrepid-sword',
+    'dauntless-shield',
+    'pressure',
+    'frisk',
+    'trace',
+    'imposter',
+    'orichalcum-pulse',
+    'hadron-engine',
+  ]);
   const effectKind =
-    p.effectKind === 'weather' ||
-    p.effectKind === 'terrain' ||
-    p.effectKind === 'intimidate'
-      ? p.effectKind
+    typeof p.effectKind === 'string' &&
+    validEffectKinds.has(p.effectKind as PendingEntryAbilityPrompt['effectKind'])
+      ? (p.effectKind as PendingEntryAbilityPrompt['effectKind'])
       : null;
   if (!effectKind) return null;
   const side =
@@ -544,6 +579,16 @@ export function normalizePendingEntryAbility(
     typeof p.terrainRounds === 'number' && Number.isFinite(p.terrainRounds)
       ? Math.max(1, Math.floor(p.terrainRounds))
       : undefined;
+  const statBoost =
+    p.statBoost && typeof p.statBoost === 'object' ? p.statBoost : undefined;
+  const copiedAbilityId =
+    typeof p.copiedAbilityId === 'string' && p.copiedAbilityId.trim()
+      ? p.copiedAbilityId
+      : undefined;
+  const revealedItemId =
+    typeof p.revealedItemId === 'string' && p.revealedItemId.trim()
+      ? p.revealedItemId
+      : undefined;
 
   return {
     id: p.id,
@@ -560,6 +605,9 @@ export function normalizePendingEntryAbility(
     ...(weatherRounds !== undefined ? { weatherRounds } : {}),
     ...(terrain !== undefined ? { terrain } : {}),
     ...(terrainRounds !== undefined ? { terrainRounds } : {}),
+    ...(statBoost !== undefined ? { statBoost } : {}),
+    ...(copiedAbilityId !== undefined ? { copiedAbilityId } : {}),
+    ...(revealedItemId !== undefined ? { revealedItemId } : {}),
   };
 }
 
@@ -1767,6 +1815,8 @@ function createClearedBattlefield(
     defenderHazards: [],
     attackerScreens: [],
     defenderScreens: [],
+    attackerTailwindRounds: 0,
+    defenderTailwindRounds: 0,
     attackerChargingMoveId: null,
     defenderChargingMoveId: null,
     attackerMustRecharge: false,
@@ -1916,9 +1966,149 @@ export function dismissEntryAbilityPromptInList(
   return normalizePendingEntryAbilities(queue).filter((p) => p.id !== promptId);
 }
 
+/**
+ * alpha-2.3.S: Clears volatile statuses/flags bound to active field presence
+ * when a Pokémon switches out (standard switch, pivot move, NPC replacement).
+ * Strictly preserves battle-long flags (`itemKnockedOff`, `itemConsumedInBattle`,
+ * `disguiseBroken`, `iceFaceBroken`) until `cleanPokemonAfterBattle`.
+ */
+export function cleanPokemonOnSwitchOut(
+  pokemon: PokemonInstance,
+): PokemonInstance {
+  return {
+    ...pokemon,
+    isSeeded: false,
+    isCursed: false,
+    isInfatuated: false,
+    tauntedRounds: 0,
+    encoreRounds: 0,
+    volatileAbilityId: undefined,
+    bladeFormeActive: undefined,
+    lastDamageTakenThisRound: undefined,
+    emergencyExitTriggered: false,
+  };
+}
+
+function ensureBattlefield(field?: BattlefieldState): BattlefieldState {
+  return {
+    terrain: 'none',
+    attackerHazards: [],
+    defenderHazards: [],
+    attackerScreens: [],
+    defenderScreens: [],
+    ...(field ?? {}),
+  };
+}
+
+function applyStatDeltaMapWithAbilities(params: {
+  arena: ArenaState;
+  targetSide: 'attacker' | 'defender';
+  targetPokemon?: PokemonInstance;
+  sourcePokemon?: PokemonInstance;
+  changes: Partial<StatModifiers>;
+  isSelfInflicted: boolean;
+  logs: string[];
+}): ArenaState {
+  let nextArena = params.arena;
+  const sourceSide: 'attacker' | 'defender' =
+    params.targetSide === 'attacker' ? 'defender' : 'attacker';
+
+  const applySingle = (
+    side: 'attacker' | 'defender',
+    stat: keyof StatModifiers,
+    delta: number,
+  ) => {
+    const modKey =
+      side === 'attacker' ? 'attackerModifiers' : 'defenderModifiers';
+    const chanKey =
+      side === 'attacker'
+        ? 'attackerModifierChannels'
+        : 'defenderModifierChannels';
+    const prevMods = { ...(nextArena[modKey] ?? {}) };
+    const res = applyNonStackingStatChange(
+      nextArena[chanKey],
+      stat,
+      delta,
+      prevMods[stat] ?? 0,
+    );
+    prevMods[stat] = res.netValue;
+    nextArena = {
+      ...nextArena,
+      [modKey]: prevMods,
+      [chanKey]: res.next,
+    };
+  };
+
+  for (const [statKey, rawDelta] of Object.entries(params.changes) as Array<
+    [keyof StatModifiers, number | undefined]
+  >) {
+    const delta = rawDelta ?? 0;
+    if (!delta) continue;
+    if (params.targetPokemon) {
+      const piped = resolveStatChangeWithAbilities({
+        target: params.targetPokemon,
+        source: params.sourcePokemon,
+        stat: statKey,
+        delta,
+        isSelfInflicted: params.isSelfInflicted,
+      });
+      if (piped.reasonIt) {
+        params.logs.push(piped.reasonIt);
+      }
+      if (piped.reflectedToSource) {
+        applySingle(
+          sourceSide,
+          piped.reflectedToSource.stat,
+          piped.reflectedToSource.delta,
+        );
+      }
+      if (!piped.blocked && piped.effectiveDelta !== 0) {
+        applySingle(params.targetSide, statKey, piped.effectiveDelta);
+      }
+    } else {
+      applySingle(params.targetSide, statKey, delta);
+    }
+  }
+
+  return nextArena;
+}
+
+function clearNegativeModifiers(
+  arena: ArenaState,
+  side: 'attacker' | 'defender',
+  clearedChannels: Array<keyof StatModifiers>,
+): ArenaState {
+  if (clearedChannels.length === 0) return arena;
+  const modKey =
+    side === 'attacker' ? 'attackerModifiers' : 'defenderModifiers';
+  const chanKey =
+    side === 'attacker'
+      ? 'attackerModifierChannels'
+      : 'defenderModifierChannels';
+  const nextMods: StatModifiers = { ...(arena[modKey] ?? {}) };
+  const nextChannels: DetailedStatModifiers = { ...(arena[chanKey] ?? {}) };
+  for (const ch of clearedChannels) {
+    if ((nextMods[ch] ?? 0) < 0) nextMods[ch] = 0;
+    const prevChan = nextChannels[ch];
+    if (prevChan) {
+      nextChannels[ch] = {
+        ...prevChan,
+        debuff: 0,
+      };
+    }
+  }
+  return {
+    ...arena,
+    [modKey]: nextMods,
+    [chanKey]: nextChannels,
+  };
+}
+
 export interface ApplyEntryAbilityOptions {
   isTargetImmuneToIntimidate?: boolean;
   defenderAbilityIds?: string[];
+  actorPokemon?: PokemonInstance;
+  opponentPokemon?: PokemonInstance;
 }
 
 export function applyEntryAbilityPromptInArena(params: {
@@ -1932,6 +2122,8 @@ export function applyEntryAbilityPromptInArena(params: {
   prompt: PendingEntryAbilityPrompt | null;
   nextArena: ArenaState;
   nextWeather: WeatherId;
+  updatedActorPokemon?: PokemonInstance;
+  updatedOpponentPokemon?: PokemonInstance;
   logEntry?: CombatLogEntry;
 } {
   const now = params.now ?? Date.now();
@@ -1953,31 +2145,61 @@ export function applyEntryAbilityPromptInArena(params: {
     ...arena,
     pendingEntryAbilities: nextQueue,
   };
-  let logText = `✨ ${prompt.pokemonName} (${prompt.abilityNameIt}): ${prompt.summaryIt || 'abilità d’ingresso applicata.'}`;
+  let updatedActorPokemon = params.options?.actorPokemon;
+  let updatedOpponentPokemon = params.options?.opponentPokemon;
 
-  if (prompt.effectKind === 'weather' && prompt.weather) {
-    nextWeather = prompt.weather;
-    const roundsTxt = prompt.weatherRounds ? ` (${prompt.weatherRounds} round)` : '';
-    logText = `🌦️ ${prompt.pokemonName} (${prompt.abilityNameIt}): meteo impostato su ${prompt.weather}${roundsTxt}.`;
-  } else if (prompt.effectKind === 'terrain' && prompt.terrain) {
-    const prevField: BattlefieldState = arena.battlefield ?? {
-      terrain: 'none',
-      attackerHazards: [],
-      defenderHazards: [],
-      attackerScreens: [],
-      defenderScreens: [],
-    };
+  const actorSide: 'attacker' | 'defender' =
+    prompt.side === 'attacker' || prompt.side === 'player'
+      ? 'attacker'
+      : 'defender';
+  const targetSide: 'attacker' | 'defender' =
+    actorSide === 'attacker' ? 'defender' : 'attacker';
+  const actorModKey =
+    actorSide === 'attacker' ? 'attackerModifiers' : 'defenderModifiers';
+  const targetModKey =
+    targetSide === 'attacker' ? 'attackerModifiers' : 'defenderModifiers';
+
+  const resolved = resolveEntryAbilityApplication(prompt, {
+    opponent: updatedOpponentPokemon,
+    opponentModifiers: arena[targetModKey],
+  });
+
+  const extraLogs: string[] = [];
+  let logText = `✨ ${prompt.pokemonName} (${prompt.abilityNameIt}): ${resolved.logText || prompt.summaryIt || 'abilità d’ingresso applicata.'}`;
+
+  if (
+    (prompt.effectKind === 'weather' || prompt.effectKind === 'orichalcum-pulse') &&
+    resolved.weather
+  ) {
+    nextWeather = resolved.weather;
+    const roundsTxt = resolved.weatherRounds ? ` (${resolved.weatherRounds} round)` : '';
+    logText = `🌦️ ${prompt.pokemonName} (${prompt.abilityNameIt}): meteo impostato su ${resolved.weather}${roundsTxt}.`;
+    if (nextWeather === 'hail') {
+      if (updatedActorPokemon && shouldRestoreIceFace(updatedActorPokemon, nextWeather)) {
+        updatedActorPokemon = { ...updatedActorPokemon, iceFaceBroken: false };
+      }
+      if (updatedOpponentPokemon && shouldRestoreIceFace(updatedOpponentPokemon, nextWeather)) {
+        updatedOpponentPokemon = { ...updatedOpponentPokemon, iceFaceBroken: false };
+      }
+    }
+  } else if (
+    (prompt.effectKind === 'terrain' || prompt.effectKind === 'hadron-engine') &&
+    resolved.terrain
+  ) {
+    const prevField = ensureBattlefield(arena.battlefield);
     nextArena = {
       ...nextArena,
       battlefield: {
         ...prevField,
-        terrain: prompt.terrain,
+        terrain: resolved.terrain,
       },
     };
-    const roundsTxt = prompt.terrainRounds ? ` (${prompt.terrainRounds} round)` : '';
-    logText = `🌿 ${prompt.pokemonName} (${prompt.abilityNameIt}): campo impostato su ${prompt.terrain}${roundsTxt}.`;
+    const roundsTxt = resolved.terrainRounds ? ` (${resolved.terrainRounds} round)` : '';
+    logText = `🌿 ${prompt.pokemonName} (${prompt.abilityNameIt}): campo impostato su ${resolved.terrain}${roundsTxt}.`;
   } else if (prompt.effectKind === 'intimidate') {
-    const opponentAbilities = params.options?.defenderAbilityIds ?? [];
+    const opponentAbilities =
+      params.options?.defenderAbilityIds ??
+      (updatedOpponentPokemon ? [getEffectiveAbilityId(updatedOpponentPokemon)] : []);
     const autoImmune =
       opponentAbilities.length > 0 &&
       opponentAbilities.every((id) => isImmuneToIntimidate(id));
@@ -1985,34 +2207,88 @@ export function applyEntryAbilityPromptInArena(params: {
 
     if (isImmune) {
       logText = `🛡️ ${prompt.pokemonName} (${prompt.abilityNameIt}): l'avversario è immune a Prepotenza.`;
-    } else {
-      const targetSide: 'attacker' | 'defender' =
-        prompt.side === 'attacker' || prompt.side === 'player'
-          ? 'defender'
-          : 'attacker';
-      const modKey =
-        targetSide === 'attacker' ? 'attackerModifiers' : 'defenderModifiers';
-      const chanKey =
-        targetSide === 'attacker'
-          ? 'attackerModifierChannels'
-          : 'defenderModifierChannels';
-      const prevMods = { ...(arena[modKey] ?? {}) };
-      const res = applyNonStackingStatChange(
-        arena[chanKey],
-        'strength',
-        -1,
-        prevMods.strength ?? 0,
-      );
-      prevMods.strength = res.netValue;
-      nextArena = {
-        ...nextArena,
-        [modKey]: prevMods,
-        [chanKey]: res.next,
-      };
-      logText = res.changed
-        ? `😠 ${prompt.pokemonName} (${prompt.abilityNameIt}): -1 Forza al lato ${targetSide === 'attacker' ? 'Attaccante' : 'Difensore'} (tot. ${res.netValue}).`
-        : `😠 ${prompt.pokemonName} (${prompt.abilityNameIt}): malus Forza già attivo (non cumulabile).`;
+    } else if (resolved.opponentStatChanges) {
+      nextArena = applyStatDeltaMapWithAbilities({
+        arena: nextArena,
+        targetSide,
+        targetPokemon: updatedOpponentPokemon,
+        sourcePokemon: updatedActorPokemon,
+        changes: resolved.opponentStatChanges,
+        isSelfInflicted: false,
+        logs: extraLogs,
+      });
+      const nextStr = nextArena[targetModKey]?.strength ?? 0;
+      logText = `😠 ${prompt.pokemonName} (${prompt.abilityNameIt}): -1 Forza al lato ${targetSide === 'attacker' ? 'Attaccante' : 'Difensore'} (tot. ${nextStr}).`;
     }
+  } else if (
+    prompt.effectKind === 'download' ||
+    prompt.effectKind === 'intrepid-sword' ||
+    prompt.effectKind === 'dauntless-shield'
+  ) {
+    if (resolved.selfStatChanges) {
+      nextArena = applyStatDeltaMapWithAbilities({
+        arena: nextArena,
+        targetSide: actorSide,
+        targetPokemon: updatedActorPokemon,
+        changes: resolved.selfStatChanges,
+        isSelfInflicted: true,
+        logs: extraLogs,
+      });
+    }
+  } else if (prompt.effectKind === 'pressure') {
+    if (updatedOpponentPokemon && (resolved.opponentWillLoss ?? 0) > 0) {
+      const loss = resolved.opponentWillLoss ?? 0;
+      updatedOpponentPokemon = {
+        ...updatedOpponentPokemon,
+        currentWill: Math.max(0, updatedOpponentPokemon.currentWill - loss),
+      };
+      logText = `👁️ ${prompt.pokemonName} (${prompt.abilityNameIt}): ${updatedOpponentPokemon.nickname} perde ${loss} Volontà.`;
+    }
+  } else if (prompt.effectKind === 'frisk') {
+    const itemId = resolved.revealedItemId ?? updatedOpponentPokemon?.heldItem;
+    logText = itemId
+      ? `🔍 ${prompt.pokemonName} (${prompt.abilityNameIt}): rivela lo strumento tenuto "${itemId}"!`
+      : `🔍 ${prompt.pokemonName} (${prompt.abilityNameIt}): l'avversario non tiene alcuno strumento.`;
+  } else if (prompt.effectKind === 'trace') {
+    if (updatedActorPokemon && resolved.setVolatileAbilityId) {
+      updatedActorPokemon = {
+        ...updatedActorPokemon,
+        volatileAbilityId: resolved.setVolatileAbilityId,
+      };
+      logText = `🪞 ${prompt.pokemonName} (${prompt.abilityNameIt}): copia "${resolved.setVolatileAbilityId}" (abilità volatile).`;
+    }
+  } else if (prompt.effectKind === 'imposter') {
+    if (updatedActorPokemon && resolved.transformSnapshot) {
+      updatedActorPokemon = {
+        ...updatedActorPokemon,
+        attributes: { ...resolved.transformSnapshot.attributes },
+        knownMoveIds: [...resolved.transformSnapshot.knownMoveIds],
+        ...(resolved.transformSnapshot.volatileAbilityId
+          ? { volatileAbilityId: resolved.transformSnapshot.volatileAbilityId }
+          : {}),
+      };
+      if (resolved.transformSnapshot.modifiers) {
+        nextArena = {
+          ...nextArena,
+          [actorModKey]: { ...resolved.transformSnapshot.modifiers },
+        };
+      }
+      logText = `🧬 ${prompt.pokemonName} (${prompt.abilityNameIt}): si trasforma copiando statistiche, mosse e modificatori dell'avversario!`;
+    }
+  }
+
+  // Restore Ice Face if entering into hail/snow
+  if (
+    nextWeather === 'hail' &&
+    updatedActorPokemon &&
+    shouldRestoreIceFace(updatedActorPokemon, nextWeather)
+  ) {
+    updatedActorPokemon = { ...updatedActorPokemon, iceFaceBroken: false };
+    extraLogs.push(`❄️ ${updatedActorPokemon.nickname}: Gelofaccia ripristinata dalla neve!`);
+  }
+
+  if (extraLogs.length > 0) {
+    logText = `${logText} (${extraLogs.join(' • ')})`;
   }
 
   const logEntry = makeLocalLogEntry(nextArena.round, 'status', logText, now);
@@ -2026,6 +2302,8 @@ export function applyEntryAbilityPromptInArena(params: {
     prompt,
     nextArena,
     nextWeather,
+    updatedActorPokemon,
+    updatedOpponentPokemon,
     logEntry,
   };
 }
@@ -2038,6 +2316,445 @@ export interface CombatHitResolutionPayload {
   clearPendingReaction?: boolean;
   logEntries?: CombatLogEntry[];
   weather?: WeatherId;
+  // alpha-2.3.S Blocco D: estensioni atomiche opzionali (100% retrocompatibili)
+  move?: MoveData;
+  netDamage?: number;
+  defenderHpBeforeHit?: number;
+  defenderMaxHp?: number;
+  attackerMaxHp?: number;
+  attackerSpecies?: PokemonSpecies;
+  defenderSpecies?: PokemonSpecies;
+  defenseMode?: DefenseRuleMode;
+  damageResult?: Partial<
+    Pick<
+      DamageRollResult,
+      | 'knockOffDefenderItem'
+      | 'setDisguiseBroken'
+      | 'setIceFaceBroken'
+      | 'popDefenderAirBalloon'
+      | 'consumeDefenderWeaknessPolicy'
+      | 'defenderStatBoosts'
+      | 'triggerDefenderPivot'
+    >
+  >;
+  postMoveEffects?: Partial<PostMoveEffectsResult>;
+  attackerStatChanges?: Partial<StatModifiers>;
+  defenderStatChanges?: Partial<StatModifiers>;
+  attackerSide?: 'attacker' | 'defender';
+  itemsMap?: Record<string, ItemData>;
+}
+
+/**
+ * Shared pure resolver for atomic combat hit resolution (local `useGameStore`
+ * and live `roomHelpers.applyCombatHitResolutionInRoomDoc`).
+ */
+export function resolveCombatHitResolutionState(params: {
+  arena: ArenaState;
+  weather: WeatherId;
+  payload: CombatHitResolutionPayload;
+  now?: number;
+}): {
+  attackerPokemon?: PokemonInstance;
+  defenderPokemon?: PokemonInstance;
+  nextArena: ArenaState;
+  nextWeather: WeatherId;
+  defenderEmergencyPivotPokemonId?: string;
+} {
+  const now = params.now ?? Date.now();
+  const payload = params.payload;
+  const attackerSide: 'attacker' | 'defender' =
+    payload.attackerSide ?? 'attacker';
+  const defenderSide: 'attacker' | 'defender' =
+    attackerSide === 'attacker' ? 'defender' : 'attacker';
+
+  let attacker = payload.attackerPokemon
+    ? { ...payload.attackerPokemon }
+    : undefined;
+  let defender = payload.defenderPokemon
+    ? { ...payload.defenderPokemon }
+    : undefined;
+  let nextWeather: WeatherId = payload.weather ?? params.weather;
+
+  const patch = payload.arenaPatch ?? {};
+  let nextArena = normalizeArenaState({
+    ...params.arena,
+    ...patch,
+    ...(payload.clearPendingReaction !== false ? { pendingReaction: null } : {}),
+  });
+
+  const autoNotes: string[] = [];
+  const dmg = payload.damageResult;
+  const post = payload.postMoveEffects;
+  const netDamage = Math.max(0, payload.netDamage ?? 0);
+
+  // 1. Accendilotta (Stance Change) pre-mossa
+  if (attacker && payload.move) {
+    const stance = resolveStanceChangeBeforeMove(attacker, payload.move);
+    if (stance.changed) {
+      attacker = {
+        ...attacker,
+        bladeFormeActive: stance.nextBladeFormeActive,
+      };
+      if (stance.logText) autoNotes.push(stance.logText);
+    }
+  }
+
+  // 2. Scudi reattivi, terreno/meteo da colpo subito & boost difensivi
+  if (defender) {
+    if (dmg?.setDisguiseBroken) {
+      defender = { ...defender, disguiseBroken: true };
+    }
+    if (dmg?.setIceFaceBroken) {
+      defender = { ...defender, iceFaceBroken: true };
+    }
+    const defAb = getEffectiveAbilityId(defender);
+    if (netDamage > 0 && defAb === 'spargisemi') {
+      const bf = ensureBattlefield(nextArena.battlefield);
+      nextArena = {
+        ...nextArena,
+        battlefield: { ...bf, terrain: 'grassy' },
+      };
+      autoNotes.push(`🌿 ${defender.nickname} (Spargisemi): attiva Campo Erboso!`);
+    }
+    if (netDamage > 0 && defAb === 'sputasabbia') {
+      nextWeather = 'sandstorm';
+      autoNotes.push(`🏜️ ${defender.nickname} (Sputasabbia): attiva Tempesta di Sabbia!`);
+    }
+    if (dmg?.defenderStatBoosts) {
+      nextArena = applyStatDeltaMapWithAbilities({
+        arena: nextArena,
+        targetSide: defenderSide,
+        targetPokemon: defender,
+        sourcePokemon: attacker,
+        changes: dmg.defenderStatBoosts,
+        isSelfInflicted: true,
+        logs: autoNotes,
+      });
+    }
+  }
+
+  // Restore Ice Face if weather became hail/snow
+  if (nextWeather === 'hail') {
+    if (defender && shouldRestoreIceFace(defender, nextWeather)) {
+      defender = { ...defender, iceFaceBroken: false };
+      autoNotes.push(`❄️ ${defender.nickname}: Gelofaccia ripristinata!`);
+    }
+    if (attacker && shouldRestoreIceFace(attacker, nextWeather)) {
+      attacker = { ...attacker, iceFaceBroken: false };
+      autoNotes.push(`❄️ ${attacker.nickname}: Gelofaccia ripristinata!`);
+    }
+  }
+
+  // 3. Tracciamento ultimo danno del Round (Contrattacco / Specchiovelo / Metalscoppio / Vendetta / Valanga)
+  if (
+    defender &&
+    netDamage > 0 &&
+    payload.move &&
+    (payload.move.category === 'Physical' || payload.move.category === 'Special')
+  ) {
+    defender = {
+      ...defender,
+      lastDamageTakenThisRound: {
+        amount: netDamage,
+        category: payload.move.category.toLowerCase() as 'physical' | 'special',
+        attackerId: attacker?.instanceId,
+      },
+    };
+  }
+
+  // 4. Privazione & Strumenti Tenuti Reattivi sul difensore
+  if (defender) {
+    if (
+      dmg?.knockOffDefenderItem &&
+      defender.heldItem &&
+      isItemRemovableByKnockOff(defender.heldItem, payload.itemsMap)
+    ) {
+      defender = { ...defender, itemKnockedOff: true };
+      autoNotes.push(
+        `🥊 Privazione: ${defender.heldItem} di ${defender.nickname} è reso inattivo fino a fine lotta!`,
+      );
+    }
+    if (
+      dmg?.popDefenderAirBalloon &&
+      isAirBalloonActive(defender, payload.itemsMap)
+    ) {
+      defender = {
+        ...defender,
+        heldItem: undefined,
+        itemConsumedInBattle: true,
+      };
+      autoNotes.push(`🎈 Palloncino di ${defender.nickname} scoppia!`);
+    }
+    if (dmg?.consumeDefenderWeaknessPolicy && defender.heldItem) {
+      nextArena = applyStatDeltaMapWithAbilities({
+        arena: nextArena,
+        targetSide: defenderSide,
+        targetPokemon: defender,
+        changes: { strength: 2, special: 2 },
+        isSelfInflicted: true,
+        logs: autoNotes,
+      });
+      defender = {
+        ...defender,
+        heldItem: undefined,
+        itemConsumedInBattle: true,
+      };
+      autoNotes.push(
+        `🛡️ Vulneropolizza di ${defender.nickname}: +2 Forza, +2 Speciale (strumento consumato)!`,
+      );
+    }
+  }
+
+  // 5. Pipeline Modificatori Statistici (Inversione / Immunità / Blindospecchio)
+  if (payload.attackerStatChanges) {
+    nextArena = applyStatDeltaMapWithAbilities({
+      arena: nextArena,
+      targetSide: attackerSide,
+      targetPokemon: attacker,
+      sourcePokemon: defender,
+      changes: payload.attackerStatChanges,
+      isSelfInflicted: true,
+      logs: autoNotes,
+    });
+  }
+  if (post?.attackerStatChanges) {
+    nextArena = applyStatDeltaMapWithAbilities({
+      arena: nextArena,
+      targetSide: attackerSide,
+      targetPokemon: attacker,
+      sourcePokemon: defender,
+      changes: post.attackerStatChanges,
+      isSelfInflicted: true,
+      logs: autoNotes,
+    });
+  }
+  if (payload.defenderStatChanges) {
+    nextArena = applyStatDeltaMapWithAbilities({
+      arena: nextArena,
+      targetSide: defenderSide,
+      targetPokemon: defender,
+      sourcePokemon: attacker,
+      changes: payload.defenderStatChanges,
+      isSelfInflicted: false,
+      logs: autoNotes,
+    });
+  }
+  if (post?.defenderStatBoosts) {
+    nextArena = applyStatDeltaMapWithAbilities({
+      arena: nextArena,
+      targetSide: defenderSide,
+      targetPokemon: defender,
+      sourcePokemon: attacker,
+      changes: post.defenderStatBoosts,
+      isSelfInflicted: false,
+      logs: autoNotes,
+    });
+  }
+
+  // 6. Pulizia & Effetti di Campo Post-Mossa
+  if (post) {
+    let bf = ensureBattlefield(nextArena.battlefield);
+    let bfDirty = false;
+    if (post.clearAttackerHazards) {
+      const hzKey =
+        attackerSide === 'attacker' ? 'attackerHazards' : 'defenderHazards';
+      bf = { ...bf, [hzKey]: [] };
+      bfDirty = true;
+    }
+    if (post.clearAllHazards) {
+      bf = { ...bf, attackerHazards: [], defenderHazards: [] };
+      bfDirty = true;
+    }
+    if (post.clearAllScreens) {
+      bf = { ...bf, attackerScreens: [], defenderScreens: [] };
+      bfDirty = true;
+    }
+    if (post.setAttackerTailwindRounds && post.setAttackerTailwindRounds > 0) {
+      const twKey =
+        attackerSide === 'attacker'
+          ? 'attackerTailwindRounds'
+          : 'defenderTailwindRounds';
+      bf = { ...bf, [twKey]: post.setAttackerTailwindRounds };
+      bfDirty = true;
+      if (attacker && getEffectiveAbilityId(attacker) === 'vento-propizio') {
+        nextArena = applyStatDeltaMapWithAbilities({
+          arena: nextArena,
+          targetSide: attackerSide,
+          targetPokemon: attacker,
+          changes: { strength: 1 },
+          isSelfInflicted: true,
+          logs: autoNotes,
+        });
+        autoNotes.push(`💨 ${attacker.nickname} (Vento Propizio): +1 Forza!`);
+      }
+    }
+    if (bfDirty) {
+      nextArena = { ...nextArena, battlefield: bf };
+    }
+
+    if (post.resetAllStatModifiers) {
+      nextArena = {
+        ...nextArena,
+        attackerModifiers: {},
+        attackerModifierChannels: {},
+        defenderModifiers: {},
+        defenderModifierChannels: {},
+      };
+    } else if (post.resetDefenderStatModifiers) {
+      const modKey =
+        defenderSide === 'attacker' ? 'attackerModifiers' : 'defenderModifiers';
+      const chanKey =
+        defenderSide === 'attacker'
+          ? 'attackerModifierChannels'
+          : 'defenderModifierChannels';
+      nextArena = { ...nextArena, [modKey]: {}, [chanKey]: {} };
+    }
+
+    if (attacker) {
+      if (post.clearAttackerTrapped) {
+        attacker = { ...attacker, trappedRounds: 0 };
+      }
+      if (post.clearAttackerLeechSeed) {
+        attacker = { ...attacker, isSeeded: false };
+      }
+      if (post.attackerSelfHpCost && post.attackerSelfHpCost > 0) {
+        attacker = {
+          ...attacker,
+          currentHp: Math.max(0, attacker.currentHp - post.attackerSelfHpCost),
+        };
+      }
+    }
+    if (defender) {
+      if (post.applyLeechSeedToDefender) {
+        defender = { ...defender, isSeeded: true };
+      }
+      if (post.applyCurseToDefender) {
+        defender = { ...defender, isCursed: true };
+      }
+    }
+  }
+
+  // Trigger Erbachiara, Mentalerba e Bacche tenute su entrambi (post-modificatori/effetti!)
+  const atkModKey =
+    attackerSide === 'attacker' ? 'attackerModifiers' : 'defenderModifiers';
+  const defModKey =
+    defenderSide === 'attacker' ? 'attackerModifiers' : 'defenderModifiers';
+
+  if (attacker) {
+    const wh = tryTriggerWhiteHerb(
+      attacker,
+      nextArena[atkModKey] ?? {},
+      payload.itemsMap,
+    );
+    if (wh.triggered) {
+      attacker = wh.updatedPokemon;
+      nextArena = clearNegativeModifiers(
+        nextArena,
+        attackerSide,
+        wh.clearedChannels,
+      );
+      if (wh.logText) autoNotes.push(wh.logText);
+    }
+    const mh = tryTriggerMentalHerb(attacker, payload.itemsMap);
+    if (mh.triggered) {
+      attacker = mh.updatedPokemon;
+      if (mh.logText) autoNotes.push(mh.logText);
+    }
+    if (payload.attackerSpecies) {
+      const br = tryTriggerHeldBerry(
+        attacker,
+        payload.attackerSpecies,
+        payload.defenseMode ?? 'videogame',
+        payload.itemsMap,
+      );
+      if (br.triggered) {
+        attacker = br.updatedPokemon;
+        if (br.logText) autoNotes.push(br.logText);
+      }
+    }
+  }
+
+  if (defender) {
+    const wh = tryTriggerWhiteHerb(
+      defender,
+      nextArena[defModKey] ?? {},
+      payload.itemsMap,
+    );
+    if (wh.triggered) {
+      defender = wh.updatedPokemon;
+      nextArena = clearNegativeModifiers(
+        nextArena,
+        defenderSide,
+        wh.clearedChannels,
+      );
+      if (wh.logText) autoNotes.push(wh.logText);
+    }
+    const mh = tryTriggerMentalHerb(defender, payload.itemsMap);
+    if (mh.triggered) {
+      defender = mh.updatedPokemon;
+      if (mh.logText) autoNotes.push(mh.logText);
+    }
+    if (payload.defenderSpecies) {
+      const br = tryTriggerHeldBerry(
+        defender,
+        payload.defenderSpecies,
+        payload.defenseMode ?? 'videogame',
+        payload.itemsMap,
+      );
+      if (br.triggered) {
+        defender = br.updatedPokemon;
+        if (br.logText) autoNotes.push(br.logText);
+      }
+    }
+  }
+
+  // 7. Uscita d'Emergenza (Fuggifuggi / Passoindietro)
+  let defenderEmergencyPivotPokemonId: string | undefined;
+  if (defender && defender.currentHp > 0) {
+    const explicitPivot = Boolean(dmg?.triggerDefenderPivot);
+    const evaluated =
+      payload.defenderHpBeforeHit !== undefined &&
+      payload.defenderMaxHp !== undefined
+        ? checkEmergencyExitTrigger(
+            defender,
+            payload.defenderHpBeforeHit,
+            defender.currentHp,
+            payload.defenderMaxHp,
+          )
+        : { triggerDefenderPivot: false, logText: undefined };
+    if (explicitPivot || evaluated.triggerDefenderPivot) {
+      defender = { ...defender, emergencyExitTriggered: true };
+      defenderEmergencyPivotPokemonId = defender.instanceId;
+      if (evaluated.logText) autoNotes.push(evaluated.logText);
+    }
+  }
+
+  const autoLogEntries: CombatLogEntry[] = autoNotes.map((msg) =>
+    makeLocalLogEntry(nextArena.round, 'status', msg, now),
+  );
+  const incomingLogs = [
+    ...(payload.logEntries ?? []),
+    ...autoLogEntries,
+  ];
+  const nextCombatLog =
+    incomingLogs.length > 0
+      ? [...incomingLogs, ...(nextArena.combatLog ?? [])].slice(0, 40)
+      : nextArena.combatLog;
+
+  nextArena = {
+    ...nextArena,
+    combatLog: nextCombatLog,
+  };
+
+  return {
+    attackerPokemon: attacker,
+    defenderPokemon: defender,
+    nextArena,
+    nextWeather,
+    ...(defenderEmergencyPivotPokemonId
+      ? { defenderEmergencyPivotPokemonId }
+      : {}),
+  };
 }
 
 export function applyCombatHitResolutionInRoomDoc(
@@ -2048,12 +2765,20 @@ export function applyCombatHitResolutionInRoomDoc(
 ): {
   nextArena: ArenaState;
   nextWeather: WeatherId;
+  defenderEmergencyPivotPokemonId?: string;
   firestoreFields: Record<string, unknown>;
 } {
   const normalizedDoc = normalizeRoomDocument(roomDoc);
+  const resolved = resolveCombatHitResolutionState({
+    arena: normalizedDoc.arena,
+    weather: normalizedDoc.weather,
+    payload,
+    now,
+  });
+
   const updatedList: PokemonInstance[] = [
-    ...(payload.attackerPokemon ? [payload.attackerPokemon] : []),
-    ...(payload.defenderPokemon ? [payload.defenderPokemon] : []),
+    ...(resolved.attackerPokemon ? [resolved.attackerPokemon] : []),
+    ...(resolved.defenderPokemon ? [resolved.defenderPokemon] : []),
     ...(payload.extraUpdatedPokemons ?? []),
   ];
   const syncRes = syncPokemonsAcrossRoomDoc(
@@ -2063,34 +2788,21 @@ export function applyCombatHitResolutionInRoomDoc(
     now,
   );
 
-  const patch = payload.arenaPatch ?? {};
-  const mergedArena = normalizeArenaState({
-    ...normalizedDoc.arena,
-    ...patch,
-    ...(payload.clearPendingReaction !== false ? { pendingReaction: null } : {}),
+  const firestoreFields: Record<string, unknown> = stripUndefined({
+    ...syncRes.firestoreFields,
+    arena: resolved.nextArena,
+    ...(payload.weather !== undefined || resolved.nextWeather !== normalizedDoc.weather
+      ? { weather: resolved.nextWeather }
+      : {}),
+    updatedAt: now,
   });
 
-  const nextCombatLog =
-    payload.logEntries && payload.logEntries.length > 0
-      ? [...payload.logEntries, ...(mergedArena.combatLog ?? [])].slice(0, 40)
-      : mergedArena.combatLog;
-
-  const nextArena: ArenaState = {
-    ...mergedArena,
-    combatLog: nextCombatLog,
-  };
-
-  const nextWeather = payload.weather ?? normalizedDoc.weather;
-  const firestoreFields: Record<string, unknown> = {
-    ...syncRes.firestoreFields,
-    arena: nextArena,
-    ...(payload.weather !== undefined ? { weather: nextWeather } : {}),
-    updatedAt: now,
-  };
-
   return {
-    nextArena,
-    nextWeather,
+    nextArena: resolved.nextArena,
+    nextWeather: resolved.nextWeather,
+    ...(resolved.defenderEmergencyPivotPokemonId
+      ? { defenderEmergencyPivotPokemonId: resolved.defenderEmergencyPivotPokemonId }
+      : {}),
     firestoreFields,
   };
 }
@@ -2149,6 +2861,8 @@ export function applyEntryAbilityPromptInRoomDoc(
   prompt: PendingEntryAbilityPrompt | null;
   nextArena: ArenaState;
   nextWeather: WeatherId;
+  updatedActorPokemon?: PokemonInstance;
+  updatedOpponentPokemon?: PokemonInstance;
   firestoreFields: Record<string, unknown>;
 } {
   const normalizedDoc = normalizeRoomDocument(roomDoc);
@@ -2156,24 +2870,34 @@ export function applyEntryAbilityPromptInRoomDoc(
     (p) => p.id === promptId,
   );
 
-  let resolvedOptions = options;
-  if (
-    prompt?.effectKind === 'intimidate' &&
-    options?.isTargetImmuneToIntimidate === undefined &&
-    options?.defenderAbilityIds === undefined
-  ) {
-    const targetRef =
-      prompt.side === 'attacker' || prompt.side === 'player'
-        ? normalizedDoc.arena.defenderId
-        : normalizedDoc.arena.attackerId;
-    if (targetRef) {
-      const combatants = buildRoomCombatants(normalizedDoc, '');
-      const opponent = resolveRoomCombatant(combatants, targetRef);
-      if (opponent) {
-        resolvedOptions = {
-          defenderAbilityIds: [opponent.pokemon.abilityId],
-        };
-      }
+  let resolvedOptions: ApplyEntryAbilityOptions = { ...(options ?? {}) };
+  if (prompt) {
+    const isActorAttacker =
+      prompt.side === 'attacker' || prompt.side === 'player';
+    const actorRef = isActorAttacker
+      ? normalizedDoc.arena.attackerId
+      : normalizedDoc.arena.defenderId;
+    const targetRef = isActorAttacker
+      ? normalizedDoc.arena.defenderId
+      : normalizedDoc.arena.attackerId;
+    const combatants = buildRoomCombatants(normalizedDoc, '');
+    if (!resolvedOptions.actorPokemon && actorRef) {
+      const actor = resolveRoomCombatant(combatants, actorRef);
+      if (actor) resolvedOptions.actorPokemon = actor.pokemon;
+    }
+    if (!resolvedOptions.opponentPokemon && targetRef) {
+      const opp = resolveRoomCombatant(combatants, targetRef);
+      if (opp) resolvedOptions.opponentPokemon = opp.pokemon;
+    }
+    if (
+      prompt.effectKind === 'intimidate' &&
+      resolvedOptions.isTargetImmuneToIntimidate === undefined &&
+      resolvedOptions.defenderAbilityIds === undefined &&
+      resolvedOptions.opponentPokemon
+    ) {
+      resolvedOptions.defenderAbilityIds = [
+        getEffectiveAbilityId(resolvedOptions.opponentPokemon),
+      ];
     }
   }
 
@@ -2195,16 +2919,42 @@ export function applyEntryAbilityPromptInRoomDoc(
     };
   }
 
+  const updatedList: PokemonInstance[] = [];
+  if (
+    res.updatedActorPokemon &&
+    res.updatedActorPokemon !== resolvedOptions.actorPokemon
+  ) {
+    updatedList.push(res.updatedActorPokemon);
+  }
+  if (
+    res.updatedOpponentPokemon &&
+    res.updatedOpponentPokemon !== resolvedOptions.opponentPokemon
+  ) {
+    updatedList.push(res.updatedOpponentPokemon);
+  }
+  const syncRes =
+    updatedList.length > 0
+      ? syncPokemonsAcrossRoomDoc(
+          normalizedDoc,
+          updatedList,
+          generatePatchId(),
+          now,
+        )
+      : { firestoreFields: {} };
+
   return {
     applied: true,
     prompt: res.prompt,
     nextArena: res.nextArena,
     nextWeather: res.nextWeather,
-    firestoreFields: {
+    updatedActorPokemon: res.updatedActorPokemon,
+    updatedOpponentPokemon: res.updatedOpponentPokemon,
+    firestoreFields: stripUndefined({
+      ...syncRes.firestoreFields,
       arena: res.nextArena,
       weather: res.nextWeather,
       updatedAt: now,
-    },
+    }),
   };
 }
 
@@ -2251,9 +3001,20 @@ export function deployNpcReplacementInRoomDoc(
   const nextPokemon = normalizePokemonInstance(
     payload.updatedNextPokemon ?? cleanPokemonAfterBattle(member),
   );
+  const toSync: PokemonInstance[] = [nextPokemon];
+  if (payload.replacedCombatantRefId) {
+    const combatants = buildRoomCombatants(normalizedDoc, '');
+    const outgoing = resolveRoomCombatant(
+      combatants,
+      payload.replacedCombatantRefId,
+    );
+    if (outgoing && outgoing.pokemon.instanceId !== nextPokemon.instanceId) {
+      toSync.push(cleanPokemonOnSwitchOut(outgoing.pokemon));
+    }
+  }
   const syncRes = syncPokemonsAcrossRoomDoc(
     normalizedDoc,
-    [nextPokemon],
+    toSync,
     patchId,
     now,
   );
@@ -2507,8 +3268,346 @@ export function completeBattleWithRewardsInRoomDoc(
     nextWeather,
     affectedPlayerIds,
     updatedPokemonCount,
-    firestoreFields,
+    firestoreFields: stripUndefined(firestoreFields),
   };
 }
+
+// ---------------------------------------------------------------------------
+// alpha-2.3.S Blocco D: End-of-Round Tick, Vitamine & Evoluzioni Atomiche
+// ---------------------------------------------------------------------------
+
+export interface EndOfRoundTickResult {
+  nextArena: ArenaState;
+  updatedAttacker?: PokemonInstance;
+  updatedDefender?: PokemonInstance;
+  events: string[];
+}
+
+/**
+ * Pure End-of-Round helper shared by stores and ArenaTab (Blocco 2.3-E):
+ * - decrements Tailwind counters (`tickTailwindRounds`)
+ * - clears `lastDamageTakenThisRound` on active combatants
+ * - runs `processEndOfRoundStatuses` (Idratazione, Velencura, Corpogelo,
+ *   Acceleratore, Parassiseme + opponent heal, Avanzi, Fangopece, meteo/campo)
+ */
+export function applyEndOfRoundTickInArena(params: {
+  arena: ArenaState;
+  weather: WeatherId;
+  attacker?: PokemonInstance;
+  defender?: PokemonInstance;
+  attackerSpecies?: PokemonSpecies;
+  defenderSpecies?: PokemonSpecies;
+  attackerMaxHp?: number;
+  defenderMaxHp?: number;
+  defenseMode?: DefenseRuleMode;
+  attackerTransform?: ActiveTransformation;
+  defenderTransform?: ActiveTransformation;
+  itemsMap?: Record<string, ItemData>;
+  advanceRound?: boolean;
+  rng?: () => number;
+  now?: number;
+}): EndOfRoundTickResult {
+  const now = params.now ?? Date.now();
+  const defenseMode = params.defenseMode ?? 'videogame';
+  let nextArena = normalizeArenaState(params.arena);
+  const events: string[] = [];
+
+  if (nextArena.battlefield) {
+    nextArena = {
+      ...nextArena,
+      battlefield: tickTailwindRounds(nextArena.battlefield),
+    };
+  }
+
+  let updatedAttacker = params.attacker ? { ...params.attacker } : undefined;
+  let updatedDefender = params.defender ? { ...params.defender } : undefined;
+
+  if (updatedAttacker) {
+    const res = processEndOfRoundStatuses(
+      updatedAttacker,
+      params.attackerSpecies,
+      defenseMode,
+      {
+        weather: params.weather,
+        terrain: nextArena.battlefield?.terrain,
+        rng: params.rng,
+        activeTransform: params.attackerTransform,
+        itemsMap: params.itemsMap,
+      },
+    );
+    updatedAttacker = {
+      ...res.updatedPokemon,
+      lastDamageTakenThisRound: undefined,
+    };
+    events.push(...res.events);
+    if (res.speedBoostTriggered) {
+      nextArena = applyStatDeltaMapWithAbilities({
+        arena: nextArena,
+        targetSide: 'attacker',
+        targetPokemon: updatedAttacker,
+        changes: { dexterity: 1 },
+        isSelfInflicted: true,
+        logs: events,
+      });
+    }
+    if ((res.leechSeedHealForOpponent ?? 0) > 0 && updatedDefender && updatedDefender.currentHp > 0) {
+      const cap = params.defenderMaxHp ?? Math.max(updatedDefender.currentHp + (res.leechSeedHealForOpponent ?? 0), 1);
+      updatedDefender = {
+        ...updatedDefender,
+        currentHp: Math.min(cap, updatedDefender.currentHp + (res.leechSeedHealForOpponent ?? 0)),
+      };
+    }
+  }
+
+  if (updatedDefender) {
+    const res = processEndOfRoundStatuses(
+      updatedDefender,
+      params.defenderSpecies,
+      defenseMode,
+      {
+        weather: params.weather,
+        terrain: nextArena.battlefield?.terrain,
+        rng: params.rng,
+        activeTransform: params.defenderTransform,
+        itemsMap: params.itemsMap,
+      },
+    );
+    updatedDefender = {
+      ...res.updatedPokemon,
+      lastDamageTakenThisRound: undefined,
+    };
+    events.push(...res.events);
+    if (res.speedBoostTriggered) {
+      nextArena = applyStatDeltaMapWithAbilities({
+        arena: nextArena,
+        targetSide: 'defender',
+        targetPokemon: updatedDefender,
+        changes: { dexterity: 1 },
+        isSelfInflicted: true,
+        logs: events,
+      });
+    }
+    if ((res.leechSeedHealForOpponent ?? 0) > 0 && updatedAttacker && updatedAttacker.currentHp > 0) {
+      const cap = params.attackerMaxHp ?? Math.max(updatedAttacker.currentHp + (res.leechSeedHealForOpponent ?? 0), 1);
+      updatedAttacker = {
+        ...updatedAttacker,
+        currentHp: Math.min(cap, updatedAttacker.currentHp + (res.leechSeedHealForOpponent ?? 0)),
+      };
+    }
+  }
+
+  if (params.advanceRound !== false) {
+    nextArena = {
+      ...nextArena,
+      round: nextArena.round + 1,
+    };
+  }
+
+  if (events.length > 0) {
+    const logEntries = events.map((msg) =>
+      makeLocalLogEntry(nextArena.round, 'round', msg, now),
+    );
+    nextArena = {
+      ...nextArena,
+      combatLog: [...logEntries, ...(nextArena.combatLog ?? [])].slice(0, 40),
+    };
+  }
+
+  return {
+    nextArena,
+    updatedAttacker,
+    updatedDefender,
+    events,
+  };
+}
+
+export interface RoomVitaminPayload {
+  targetPlayerId: string;
+  pokemonId: string;
+  item: ItemData;
+  species: PokemonSpecies;
+  defenseMode: DefenseRuleMode;
+  allowMasterOverride?: boolean;
+  consumeFromBag?: boolean;
+}
+
+export function applyVitaminInRoomDoc(
+  roomDoc: RoomDocument,
+  payload: RoomVitaminPayload,
+  patchId: string = generatePatchId(),
+  now: number = Date.now(),
+): {
+  ok: boolean;
+  messageIt: string;
+  updatedPokemon?: PokemonInstance;
+  updatedInventory?: Record<string, number>;
+  firestoreFields?: Record<string, unknown>;
+} {
+  const normalizedDoc = normalizeRoomDocument(roomDoc);
+  const player = normalizedDoc.players[payload.targetPlayerId];
+  if (!player) {
+    return { ok: false, messageIt: 'Giocatore non trovato nella Stanza.' };
+  }
+  const pokemon = player.team.find((p) => p.instanceId === payload.pokemonId);
+  if (!pokemon) {
+    return { ok: false, messageIt: 'Pokémon non trovato nella squadra del giocatore.' };
+  }
+
+  const trainerView: Trainer = normalizeTrainer({
+    name: player.trainerName,
+    rank: player.trainerRank,
+    money: player.money ?? DEFAULT_ROOM_PLAYER_MONEY,
+    inventory: { ...(player.inventory ?? {}) },
+  });
+
+  const res = applyVitaminToPokemon(
+    trainerView,
+    pokemon,
+    payload.species,
+    payload.item,
+    payload.defenseMode,
+    {
+      consumeFromBag: payload.consumeFromBag ?? true,
+      allowMasterOverride: payload.allowMasterOverride ?? false,
+    },
+  );
+  if (!res.ok) {
+    return { ok: false, messageIt: res.messageIt };
+  }
+
+  const nextTeam = player.team.map((p) =>
+    p.instanceId === payload.pokemonId ? res.updatedPokemon : p,
+  );
+  const nextInventory = { ...(res.updatedTrainer.inventory ?? {}) };
+  const logEntry = makeLocalLogEntry(
+    normalizedDoc.arena.round,
+    'info',
+    `💊 ${res.messageIt}`,
+    now,
+  );
+  const nextArena: ArenaState = {
+    ...normalizedDoc.arena,
+    combatLog: [logEntry, ...(normalizedDoc.arena.combatLog ?? [])].slice(0, 40),
+  };
+
+  return {
+    ok: true,
+    messageIt: res.messageIt,
+    updatedPokemon: res.updatedPokemon,
+    updatedInventory: nextInventory,
+    firestoreFields: stripUndefined({
+      [`players.${payload.targetPlayerId}.team`]: nextTeam,
+      [`players.${payload.targetPlayerId}.inventory`]: nextInventory,
+      [`players.${payload.targetPlayerId}.updatedAt`]: now,
+      [`players.${payload.targetPlayerId}.lastPatchId`]: patchId,
+      arena: nextArena,
+      updatedAt: now,
+    }),
+  };
+}
+
+export interface RoomEvolutionPayload {
+  targetPlayerId: string;
+  pokemonId: string;
+  oldSpecies: PokemonSpecies;
+  newSpecies: PokemonSpecies;
+  defenseMode: DefenseRuleMode;
+  tpCost?: number;
+  freeRetrain?: boolean;
+  keepNickname?: boolean;
+  consumeHeldItem?: boolean;
+  consumeInventoryItemId?: string | null;
+}
+
+export function applyEvolutionInRoomDoc(
+  roomDoc: RoomDocument,
+  payload: RoomEvolutionPayload,
+  patchId: string = generatePatchId(),
+  now: number = Date.now(),
+): {
+  ok: boolean;
+  messageIt: string;
+  updatedPokemon?: PokemonInstance;
+  updatedInventory?: Record<string, number>;
+  firestoreFields?: Record<string, unknown>;
+} {
+  const normalizedDoc = normalizeRoomDocument(roomDoc);
+  const player = normalizedDoc.players[payload.targetPlayerId];
+  if (!player) {
+    return { ok: false, messageIt: 'Giocatore non trovato nella Stanza.' };
+  }
+  const pokemon = player.team.find((p) => p.instanceId === payload.pokemonId);
+  if (!pokemon) {
+    return { ok: false, messageIt: 'Pokémon non trovato nella squadra del giocatore.' };
+  }
+
+  const evo = evolvePokemon(
+    pokemon,
+    payload.oldSpecies,
+    payload.newSpecies,
+    payload.defenseMode,
+    {
+      tpCost: payload.tpCost,
+      freeRetrain: payload.freeRetrain,
+      keepNickname: payload.keepNickname,
+    },
+  );
+
+  let nextPokemon: PokemonInstance = evo.updatedPokemon;
+  if (payload.consumeHeldItem && nextPokemon.heldItem) {
+    nextPokemon = {
+      ...nextPokemon,
+      heldItem: undefined,
+    };
+  }
+
+  const nextInventory = { ...(player.inventory ?? {}) };
+  if (payload.consumeInventoryItemId) {
+    const curCount = nextInventory[payload.consumeInventoryItemId] ?? 0;
+    if (curCount > 1) {
+      nextInventory[payload.consumeInventoryItemId] = curCount - 1;
+    } else {
+      delete nextInventory[payload.consumeInventoryItemId];
+    }
+  }
+
+  const nextTeam = player.team.map((p) =>
+    p.instanceId === payload.pokemonId ? nextPokemon : p,
+  );
+  const consumedNote = payload.consumeHeldItem
+    ? ` (strumento tenuto consumato)`
+    : payload.consumeInventoryItemId
+      ? ` (consumato ${payload.consumeInventoryItemId} dallo Zaino)`
+      : '';
+  const messageIt = `${pokemon.nickname} si è evoluto in ${payload.newSpecies.name}!${consumedNote}`;
+  const logEntry = makeLocalLogEntry(
+    normalizedDoc.arena.round,
+    'info',
+    `✨ ${messageIt}`,
+    now,
+  );
+  const nextArena: ArenaState = {
+    ...normalizedDoc.arena,
+    combatLog: [logEntry, ...(normalizedDoc.arena.combatLog ?? [])].slice(0, 40),
+  };
+
+  return {
+    ok: true,
+    messageIt,
+    updatedPokemon: nextPokemon,
+    updatedInventory: nextInventory,
+    firestoreFields: stripUndefined({
+      [`players.${payload.targetPlayerId}.team`]: nextTeam,
+      ...(payload.consumeInventoryItemId
+        ? { [`players.${payload.targetPlayerId}.inventory`]: nextInventory }
+        : {}),
+      [`players.${payload.targetPlayerId}.updatedAt`]: now,
+      [`players.${payload.targetPlayerId}.lastPatchId`]: patchId,
+      arena: nextArena,
+      updatedAt: now,
+    }),
+  };
+}
+
 
 

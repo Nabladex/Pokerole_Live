@@ -56,6 +56,25 @@ export interface PokemonInstance {
     zone: OutOfRangeZone;
     startedRound: number;
   } | null;
+  itemKnockedOff?: boolean;
+  itemConsumedInBattle?: boolean;
+  isSeeded?: boolean;
+  isCursed?: boolean;
+  isInfatuated?: boolean;
+  tauntedRounds?: number;
+  encoreRounds?: number;
+  volatileAbilityId?: string;
+  disguiseBroken?: boolean;
+  iceFaceBroken?: boolean;
+  bladeFormeActive?: boolean;
+  emergencyExitTriggered?: boolean;
+  lastDamageTakenThisRound?: {
+    amount: number;
+    category: 'physical' | 'special';
+    attackerId?: string;
+  };
+  vitaminBoosts?: Partial<Record<PhysicalAttributeKey, number>>;
+  vitaminHpBonus?: number;
   notes?: string;
 }
 

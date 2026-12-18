@@ -638,3 +638,9 @@ export function getNarrativeAbilityReminders(
   return reminders;
 }
 
+export {
+  parseEvolutionRequirement,
+  resolveEvolutionItemConsumption,
+  type EvolutionItemConsumptionResult,
+  type EvolutionRequirement,
+} from './leveling';

@@ -7,6 +7,7 @@ import type {
   MoveData,
   PokemonInstance,
   PokemonSpecies,
+  StatModifiers,
   WeatherId,
 } from '../types';
 
@@ -29,7 +30,7 @@ export const HELD_ITEM_EFFECTS: Record<string, HeldItemEffect> = {
   gelomai: { boostType: 'Ice', bonusDamageDice: 1 },
   velenaculeo: { boostType: 'Poison', bonusDamageDice: 1 },
   pietradura: { boostType: 'Rock', bonusDamageDice: 1 },
-  metalcoperta: { boostType: 'Steel', bonusDamageDice: 1 },
+  metalcoperta: { boostType: 'Steel', bonusDamageDice: 1, tradeEvolutionItem: true },
 
   // Strumenti competitivi & utility
   eviolite: { eviolite: true },
@@ -48,6 +49,29 @@ export const HELD_ITEM_EFFECTS: Record<string, HeldItemEffect> = {
   facilsaglio: { removeImmunities: true },
   conchinella: { shellBell: true },
   'palla-fumo': { smokeBall: true },
+  erbachiara: { whiteHerb: true },
+  mentalerba: { mentalHerb: true },
+  palloncino: { airBalloon: true },
+  vulneropolizza: { weaknessPolicy: true },
+  'creta-luce': { lightClay: true },
+  fangopece: { blackSludge: true },
+  bandana: { focusBand: true },
+  grandilente: { wideLens: true },
+
+  // Strumenti Evolutivi da Scambio
+  'roccia-di-re': { tradeEvolutionItem: true },
+  elettrorizzatore: { tradeEvolutionItem: true },
+  magmatore: { tradeEvolutionItem: true },
+  copertura: { tradeEvolutionItem: true },
+  dubbiodisco: { tradeEvolutionItem: true },
+  'squama-drago': { tradeEvolutionItem: true },
+  upgrade: { tradeEvolutionItem: true },
+  'dente-abissi': { tradeEvolutionItem: true },
+  'squama-abissi': { tradeEvolutionItem: true },
+  'squama-bella': { tradeEvolutionItem: true },
+  'bustina-aromi': { tradeEvolutionItem: true },
+  dolcespuma: { tradeEvolutionItem: true },
+  terrorpanno: { tradeEvolutionItem: true },
 
   // Rocce Meteo (+3 Round)
   rocciaumida: { weatherRock: 'rain', weatherBonusRounds: 3 },
@@ -82,12 +106,35 @@ export const HELD_ITEM_EFFECTS: Record<string, HeldItemEffect> = {
   baccaprugna: { autoBerryTrigger: 'status_ailment' },
 };
 
+export function isHeldItemActive(
+  pokemon?: Pick<PokemonInstance, 'heldItem' | 'itemKnockedOff'> | null,
+): boolean {
+  return Boolean(pokemon?.heldItem && !pokemon?.itemKnockedOff);
+}
+
+export function isEquippableHeldItem(item: ItemData): boolean {
+  return Boolean(
+    item.category === 'held' ||
+      item.isHeldUsable ||
+      item.tradeEvolutionItem ||
+      item.heldEffect,
+  );
+}
+
 export function getHeldItemEffect(
   heldItemId?: string,
   itemsMap?: Record<string, ItemData>,
 ): HeldItemEffect | undefined {
   if (!heldItemId) return undefined;
   return itemsMap?.[heldItemId]?.heldEffect ?? HELD_ITEM_EFFECTS[heldItemId];
+}
+
+export function isAirBalloonActive(
+  pokemon?: Pick<PokemonInstance, 'heldItem' | 'itemKnockedOff'> | null,
+  itemsMap?: Record<string, ItemData>,
+): boolean {
+  if (!isHeldItemActive(pokemon)) return false;
+  return Boolean(getHeldItemEffect(pokemon?.heldItem, itemsMap)?.airBalloon);
 }
 
 // ---------------------------------------------------------------------------
@@ -134,7 +181,7 @@ export function tryTriggerHeldBerry(
   defenseMode: DefenseRuleMode,
   itemsMap?: Record<string, ItemData>,
 ): HeldBerryTriggerResult {
-  const heldId = pokemon.heldItem;
+  const heldId = isHeldItemActive(pokemon) ? pokemon.heldItem : undefined;
   if (!heldId || pokemon.currentHp <= 0) {
     return {
       triggered: false,
@@ -190,6 +237,7 @@ export function tryTriggerHeldBerry(
       ...pokemon,
       currentHp: nextHp,
       heldItem: undefined,
+      itemConsumedInBattle: true,
       ...(pokemon.lethalDamage !== undefined || nextLethal > 0
         ? { lethalDamage: nextLethal }
         : {}),
@@ -217,6 +265,7 @@ export function tryTriggerHeldBerry(
       ...pokemon,
       statuses: [],
       heldItem: undefined,
+      itemConsumedInBattle: true,
     };
 
     return {
@@ -236,6 +285,162 @@ export function tryTriggerHeldBerry(
 }
 
 // ---------------------------------------------------------------------------
+// Auto-trigger Erbachiara (White Herb) & Mentalerba (Mental Herb)
+// ---------------------------------------------------------------------------
+
+const STAT_MODIFIER_LABELS_IT: Record<keyof StatModifiers, string> = {
+  strength: 'Forza',
+  special: 'Speciale',
+  defense: 'Difesa',
+  spDefense: 'Dif. Sp.',
+  dexterity: 'Destrezza',
+  accuracy: 'Precisione',
+};
+
+export interface WhiteHerbTriggerResult {
+  triggered: boolean;
+  consumedItemId: string | null;
+  updatedPokemon: PokemonInstance;
+  updatedModifiers: StatModifiers;
+  clearedChannels: Array<keyof StatModifiers>;
+  logText: string | null;
+}
+
+/**
+ * Corebook 3.0 ITA: White Herb (Erbachiara) resets all negative stat modifier
+ * channels (< 0) back to 0 (including self-inflicted debuffs such as Shell Smash),
+ * consumes the held item, and sets itemConsumedInBattle = true (for Unburden).
+ */
+export function tryTriggerWhiteHerb(
+  pokemon: PokemonInstance,
+  modifiers: StatModifiers,
+  itemsMap?: Record<string, ItemData>,
+): WhiteHerbTriggerResult {
+  const heldId = isHeldItemActive(pokemon) ? pokemon.heldItem : undefined;
+  const effect = getHeldItemEffect(heldId, itemsMap);
+  if (!heldId || !effect?.whiteHerb || pokemon.currentHp <= 0) {
+    return {
+      triggered: false,
+      consumedItemId: null,
+      updatedPokemon: pokemon,
+      updatedModifiers: modifiers,
+      clearedChannels: [],
+      logText: null,
+    };
+  }
+
+  const keys = Object.keys(modifiers) as Array<keyof StatModifiers>;
+  const clearedChannels: Array<keyof StatModifiers> = [];
+  const nextModifiers: StatModifiers = { ...modifiers };
+  for (const key of keys) {
+    const val = modifiers[key];
+    if (typeof val === 'number' && val < 0) {
+      nextModifiers[key] = 0;
+      clearedChannels.push(key);
+    }
+  }
+
+  if (clearedChannels.length === 0) {
+    return {
+      triggered: false,
+      consumedItemId: null,
+      updatedPokemon: pokemon,
+      updatedModifiers: modifiers,
+      clearedChannels: [],
+      logText: null,
+    };
+  }
+
+  const itemName = itemsMap?.[heldId]?.nameIt ?? 'Erbachiara';
+  const labels = clearedChannels.map((k) => STAT_MODIFIER_LABELS_IT[k] ?? k);
+  return {
+    triggered: true,
+    consumedItemId: heldId,
+    updatedPokemon: {
+      ...pokemon,
+      heldItem: undefined,
+      itemConsumedInBattle: true,
+    },
+    updatedModifiers: nextModifiers,
+    clearedChannels,
+    logText: `${pokemon.nickname} consuma automaticamente ${itemName} e ripristina: ${labels.join(', ')}!`,
+  };
+}
+
+export interface MentalHerbTriggerResult {
+  triggered: boolean;
+  consumedItemId: string | null;
+  updatedPokemon: PokemonInstance;
+  clearedEffects: Array<'infatuation' | 'taunt' | 'encore'>;
+  logText: string | null;
+}
+
+/**
+ * Corebook 3.0 ITA: Mental Herb (Mentalerba) cures infatuation, taunt, and encore
+ * automatically once, consumes the held item, and sets itemConsumedInBattle = true.
+ */
+export function tryTriggerMentalHerb(
+  pokemon: PokemonInstance,
+  itemsMap?: Record<string, ItemData>,
+): MentalHerbTriggerResult {
+  const heldId = isHeldItemActive(pokemon) ? pokemon.heldItem : undefined;
+  const effect = getHeldItemEffect(heldId, itemsMap);
+  if (!heldId || !effect?.mentalHerb || pokemon.currentHp <= 0) {
+    return {
+      triggered: false,
+      consumedItemId: null,
+      updatedPokemon: pokemon,
+      clearedEffects: [],
+      logText: null,
+    };
+  }
+
+  const clearedEffects: Array<'infatuation' | 'taunt' | 'encore'> = [];
+  const clearedLabels: string[] = [];
+  let updatedPokemon: PokemonInstance = { ...pokemon };
+
+  if (pokemon.isInfatuated) {
+    updatedPokemon.isInfatuated = false;
+    clearedEffects.push('infatuation');
+    clearedLabels.push('Infatuazione');
+  }
+  if ((pokemon.tauntedRounds ?? 0) > 0) {
+    updatedPokemon.tauntedRounds = 0;
+    clearedEffects.push('taunt');
+    clearedLabels.push('Provocazione');
+  }
+  if ((pokemon.encoreRounds ?? 0) > 0) {
+    updatedPokemon.encoreRounds = 0;
+    clearedEffects.push('encore');
+    clearedLabels.push('Ripeti');
+  }
+
+  if (clearedEffects.length === 0) {
+    return {
+      triggered: false,
+      consumedItemId: null,
+      updatedPokemon: pokemon,
+      clearedEffects: [],
+      logText: null,
+    };
+  }
+
+  updatedPokemon = {
+    ...updatedPokemon,
+    heldItem: undefined,
+    itemConsumedInBattle: true,
+  };
+  const itemName = itemsMap?.[heldId]?.nameIt ?? 'Mentalerba';
+  return {
+    triggered: true,
+    consumedItemId: heldId,
+    updatedPokemon,
+    clearedEffects,
+    logText: `${pokemon.nickname} consuma automaticamente ${itemName} e cura ${clearedLabels.join(', ')}!`,
+  };
+}
+
+// ---------------------------------------------------------------------------
 // Metadati Lotta, Rocce Meteo & Avvisi Non Bloccanti
 // ---------------------------------------------------------------------------
 
@@ -248,6 +453,14 @@ export const CHOICE_ITEM_IDS = new Set([
 export interface HeldItemBattleMetadata {
   heldItemId: string | null;
   focusSash: boolean;
+  focusBand: boolean;
+  wideLens: boolean;
+  airBalloon: boolean;
+  weaknessPolicy: boolean;
+  lightClay: boolean;
+  blackSludge: boolean;
+  whiteHerb: boolean;
+  mentalHerb: boolean;
   shellBellHealHp: number;
   smokeBallGuaranteedEscape: boolean;
   weatherRock: WeatherId | null;
@@ -264,6 +477,14 @@ export function getHeldItemBattleMetadata(
     return {
       heldItemId: null,
       focusSash: false,
+      focusBand: false,
+      wideLens: false,
+      airBalloon: false,
+      weaknessPolicy: false,
+      lightClay: false,
+      blackSludge: false,
+      whiteHerb: false,
+      mentalHerb: false,
       shellBellHealHp: 0,
       smokeBallGuaranteedEscape: false,
       weatherRock: null,
@@ -282,6 +503,14 @@ export function getHeldItemBattleMetadata(
   return {
     heldItemId,
     focusSash: Boolean(effect?.focusSash),
+    focusBand: Boolean(effect?.focusBand),
+    wideLens: Boolean(effect?.wideLens),
+    airBalloon: Boolean(effect?.airBalloon),
+    weaknessPolicy: Boolean(effect?.weaknessPolicy),
+    lightClay: Boolean(effect?.lightClay),
+    blackSludge: Boolean(effect?.blackSludge),
+    whiteHerb: Boolean(effect?.whiteHerb),
+    mentalHerb: Boolean(effect?.mentalHerb),
     shellBellHealHp: effect?.shellBell ? 1 : 0,
     smokeBallGuaranteedEscape: Boolean(effect?.smokeBall),
     weatherRock,
@@ -306,7 +535,7 @@ export function getHeldItemWarnings(
   move?: MoveData,
   itemsMap?: Record<string, ItemData>,
 ): string[] {
-  const heldId = pokemon.heldItem;
+  const heldId = isHeldItemActive(pokemon) ? pokemon.heldItem : undefined;
   if (!heldId) return [];
 
   const warnings: string[] = [];

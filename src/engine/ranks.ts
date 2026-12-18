@@ -1,5 +1,5 @@
 import { hasAbility } from './abilities';
-import { getHeldItemEffect } from './heldItems';
+import { getHeldItemEffect, isHeldItemActive } from './heldItems';
 import type {
   DefenseRuleMode,
   PhysicalAttributeKey,
@@ -7,6 +7,8 @@ import type {
   PokemonSpecies,
   RankId,
   StatModifiers,
+  TerrainId,
+  WeatherId,
 } from '../types';
 
 export interface RankConfig {
@@ -286,9 +288,22 @@ export function getEffectivePhysicalAttribute(
   pokemon: PokemonInstance,
   attr: PhysicalAttributeKey,
   modifiers?: StatModifiers,
+  options?: { weather?: WeatherId; terrain?: TerrainId },
 ): number {
-  const base = pokemon.attributes[attr];
-  const held = getHeldItemEffect(pokemon.heldItem);
+  const isBladeStance =
+    hasAbility(pokemon, 'accendilotta', 'stance-change') &&
+    Boolean(pokemon.bladeFormeActive);
+  let effectiveAttr: PhysicalAttributeKey = attr;
+  if (isBladeStance) {
+    if (attr === 'strength') effectiveAttr = 'vitality';
+    else if (attr === 'vitality') effectiveAttr = 'strength';
+    else if (attr === 'special') effectiveAttr = 'insight';
+    else if (attr === 'insight') effectiveAttr = 'special';
+  }
+  const base = pokemon.attributes[effectiveAttr];
+  const held = isHeldItemActive(pokemon)
+    ? getHeldItemEffect(pokemon.heldItem)
+    : undefined;
 
   if (attr === 'dexterity') {
     const moveMod = modifiers?.dexterity ?? 0;
@@ -297,8 +312,21 @@ export function getEffectivePhysicalAttribute(
     const combinedMod =
       (moveMod > 0 || itemMod > 0 ? Math.max(0, moveMod, itemMod) : 0) +
       (moveMod < 0 || itemMod < 0 ? Math.min(0, moveMod, itemMod) : 0);
+    let abilityDexBonus = 0;
+    if (
+      hasAbility(pokemon, 'disinvoltura', 'unburden') &&
+      (pokemon.itemKnockedOff || pokemon.itemConsumedInBattle)
+    ) {
+      abilityDexBonus += 2;
+    }
+    if (
+      options?.terrain === 'electric' &&
+      hasAbility(pokemon, 'codasurf', 'surge-surfer')
+    ) {
+      abilityDexBonus += 2;
+    }
     // ITA Corebook p. 79: move/item reductions stop at 1.
-    let val = clampCombatStat(base + combinedMod);
+    let val = clampCombatStat(base + abilityDexBonus + combinedMod);
     // ITA Corebook p. 90: Paralysis stacks with other reductions and can lower Dexterity down to 0.
     if (pokemon.statuses.some((s) => s.id === 'paralysis')) {
       val = Math.max(0, val - 2);
@@ -311,12 +339,24 @@ export function getEffectivePhysicalAttribute(
   let itemMod = 0;
   if (attr === 'strength') {
     const hasStatusAilment = pokemon.statuses.some((s) => s.id !== 'confusion');
-    if (hasAbility(pokemon.abilityId, 'guts') && hasStatusAilment) {
+    if (hasAbility(pokemon, 'guts') && hasStatusAilment) {
+      abilityBonus += 2;
+    }
+    if (
+      options?.weather === 'sunny' &&
+      hasAbility(pokemon, 'ritmo-doricalco', 'orichalcum-pulse')
+    ) {
       abilityBonus += 2;
     }
     moveMod = modifiers?.strength ?? 0;
     itemMod = held?.bonusStrength ?? 0;
   } else if (attr === 'special') {
+    if (
+      options?.terrain === 'electric' &&
+      hasAbility(pokemon, 'motore-adronico', 'hadron-engine')
+    ) {
+      abilityBonus += 2;
+    }
     moveMod = modifiers?.special ?? 0;
     itemMod = held?.bonusSpecial ?? 0;
   }
@@ -333,29 +373,53 @@ export function calculateDerivedStats(
   species: PokemonSpecies,
   defenseMode: DefenseRuleMode,
   modifiers?: StatModifiers,
+  options?: {
+    tailwindActive?: boolean;
+    weather?: WeatherId;
+    terrain?: TerrainId;
+  },
 ): DerivedPokemonStats {
   const rankCfg = RANK_CONFIGS[pokemon.rank];
   const alphaHpBonus = pokemon.isAlpha ? 2 : 0;
-  const held = getHeldItemEffect(pokemon.heldItem);
+  const vitaminHpBonus = pokemon.vitaminHpBonus ?? 0;
+  const held = isHeldItemActive(pokemon)
+    ? getHeldItemEffect(pokemon.heldItem)
+    : undefined;
   const evioliteBonus =
     held?.eviolite && species.evolutiveStage !== 'Final' ? 1 : 0;
+
+  const isBladeStance =
+    hasAbility(pokemon, 'accendilotta', 'stance-change') &&
+    Boolean(pokemon.bladeFormeActive);
+  const effectiveVitalityForDef = isBladeStance
+    ? pokemon.attributes.strength
+    : pokemon.attributes.vitality;
+  const effectiveInsightForDef = isBladeStance
+    ? pokemon.attributes.special
+    : pokemon.attributes.insight;
 
   const maxHp =
     species.baseHp +
     pokemon.attributes.vitality +
     alphaHpBonus +
+    vitaminHpBonus +
     rankCfg.flatStatBonus;
 
   const maxWill = pokemon.attributes.insight + 3 + rankCfg.flatStatBonus;
 
-  const baseDefense = pokemon.attributes.vitality + rankCfg.flatStatBonus;
+  const baseDefense = effectiveVitalityForDef + rankCfg.flatStatBonus;
   const baseSpDefense =
     (defenseMode === 'videogame'
-      ? pokemon.attributes.insight
-      : pokemon.attributes.vitality) + rankCfg.flatStatBonus;
+      ? effectiveInsightForDef
+      : effectiveVitalityForDef) + rankCfg.flatStatBonus;
 
   const defMove = modifiers?.defense ?? 0;
   const defItem = (held?.bonusDefense ?? 0) + evioliteBonus;
+  const defAbility =
+    options?.terrain === 'grassy' &&
+    hasAbility(pokemon, 'peloderba', 'grass-pelt')
+      ? 2
+      : 0;
   const defMod =
     (defMove > 0 || defItem > 0 ? Math.max(0, defMove, defItem) : 0) +
     (defMove < 0 || defItem < 0 ? Math.min(0, defMove, defItem) : 0);
@@ -366,23 +430,30 @@ export function calculateDerivedStats(
     (spDefMove > 0 || spDefItem > 0 ? Math.max(0, spDefMove, spDefItem) : 0) +
     (spDefMove < 0 || spDefItem < 0 ? Math.min(0, spDefMove, spDefItem) : 0);
 
-  const effectiveDefense = clampCombatStat(baseDefense + defMod);
+  const effectiveDefense = clampCombatStat(baseDefense + defAbility + defMod);
   const effectiveSpDefense = clampCombatStat(baseSpDefense + spDefMod);
 
-  const effectiveDexterity = getEffectivePhysicalAttribute(
+  const attrOpts = { weather: options?.weather, terrain: options?.terrain };
+  const baseEffectiveDex = getEffectivePhysicalAttribute(
     pokemon,
     'dexterity',
     modifiers,
+    attrOpts,
   );
+  const effectiveDexterity = options?.tailwindActive
+    ? clampCombatStat(baseEffectiveDex + 2)
+    : baseEffectiveDex;
   const effectiveStrength = getEffectivePhysicalAttribute(
     pokemon,
     'strength',
     modifiers,
+    attrOpts,
   );
   const effectiveSpecial = getEffectivePhysicalAttribute(
     pokemon,
     'special',
     modifiers,
+    attrOpts,
   );
 
   const baseInitiative =

@@ -29,17 +29,17 @@ import {
   Zap,
 } from 'lucide-react';
 import {
+  MAX_TOTAL_VITAMINS_PER_POKEMON,
   POKEROLE_NATURES_IT,
   RANK_CONFIGS,
   RANK_ORDER,
   STATUS_LABELS_IT,
-  adjustInventory,
   calculateDerivedStats,
   canOvercomeLimits,
   createPokemonFromSpecies,
-  evolvePokemon,
   findEvolutionCandidates,
   getEffectiveAttributeMax,
+  getEffectiveAttributeMin,
   getEvolutionReadiness,
   getInventoryCount,
   getLearnableMovesForRank,
@@ -47,12 +47,15 @@ import {
   getRankIndex,
   getRetrainTpCost,
   getSpentPoints,
+  getTotalVitaminsUsed,
   inflictStatus,
   learnMoveOvercomeLimits,
   normalizeTrainer,
   parseEvolutionInfo,
+  parseEvolutionRequirement,
   rankUpPokemon,
   rememberMoveWithTp,
+  resolveEvolutionItemConsumption,
   retrainPokemon,
   runCampRest,
   runDaycareStay,
@@ -61,11 +64,13 @@ import {
   type EvolutionReadinessResult,
   type RankUpResult,
 } from '../engine';
+import { isEquippableHeldItem } from '../engine/heldItems';
 import type { GameData } from '../hooks/useGameData';
 import { makeCombatantRef, parseCombatantRef } from '../services/roomHelpers';
 import { useGameStore } from '../store/useGameStore';
 import { useRoomStore } from '../store/useRoomStore';
 import type {
+  ItemData,
   MoveCategory,
   MoveData,
   PhysicalAttributeKey,
@@ -200,6 +205,8 @@ export function TeamTab({ data }: TeamTabProps) {
   const updatePokemon = useGameStore((s) => s.updatePokemon);
   const updateTrainer = useGameStore((s) => s.updateTrainer);
   const appendCombatLog = useGameStore((s) => s.appendCombatLog);
+  const applyVitaminOnPokemon = useGameStore((s) => s.applyVitaminOnPokemon);
+  const evolveTeamPokemon = useGameStore((s) => s.evolveTeamPokemon);
   const sendPokemonToArenaAsAttacker = useGameStore(
     (s) => s.sendPokemonToArenaAsAttacker,
   );
@@ -211,6 +218,8 @@ export function TeamTab({ data }: TeamTabProps) {
   const setRoomAttacker = useRoomStore((s) => s.setRoomAttacker);
   const setRoomDefender = useRoomStore((s) => s.setRoomDefender);
   const appendRoomLog = useRoomStore((s) => s.appendRoomLog);
+  const applyRoomVitaminOnPokemon = useRoomStore((s) => s.applyRoomVitaminOnPokemon);
+  const evolveRoomPokemon = useRoomStore((s) => s.evolveRoomPokemon);
   const depositRoomPokemonToPcBox = useRoomStore(
     (s) => s.depositRoomPokemonToPcBox,
   );
@@ -315,6 +324,11 @@ export function TeamTab({ data }: TeamTabProps) {
     null,
   );
   const [evolveFreeRetrain, setEvolveFreeRetrain] = useState<boolean>(false);
+  const [evolveConsumeItem, setEvolveConsumeItem] = useState<boolean>(true);
+  const [evolveBusy, setEvolveBusy] = useState<boolean>(false);
+  const [vitaminBusy, setVitaminBusy] = useState<boolean>(false);
+  const [masterVitaminOverride, setMasterVitaminOverride] =
+    useState<boolean>(false);
   const [progressionNotice, setProgressionNotice] = useState<string | null>(null);
   const [pcBoxBusy, setPcBoxBusy] = useState(false);
   const [swapTargetBoxId, setSwapTargetBoxId] = useState<string | null>(null);
@@ -436,7 +450,11 @@ export function TeamTab({ data }: TeamTabProps) {
 
   const handleChangeAttr = (key: PhysicalAttributeKey, delta: number) => {
     if (!selectedPokemon || !selectedSpecies || !spending) return;
-    const minVal = selectedSpecies.attributes[key].min;
+    const minVal = getEffectiveAttributeMin(
+      selectedPokemon,
+      selectedSpecies,
+      key,
+    );
     const maxVal = getEffectiveAttributeMax(
       selectedSpecies,
       selectedPokemon.rank,
@@ -575,6 +593,52 @@ export function TeamTab({ data }: TeamTabProps) {
     );
   };
 
+  const ownedVitamins = useMemo(
+    () =>
+      data.items.filter(
+        (it) =>
+          (it.category === 'vitamin' ||
+            Boolean(it.vitaminAttribute ?? it.heldEffect?.vitaminAttribute)) &&
+          getInventoryCount(normalizedTrainer, it.id) > 0,
+      ),
+    [data.items, normalizedTrainer],
+  );
+
+  const selectedVitaminsUsed = selectedPokemon
+    ? getTotalVitaminsUsed(selectedPokemon)
+    : 0;
+
+  const handleQuickUseVitamin = async (item: ItemData) => {
+    if (!selectedPokemon || !selectedSpecies || vitaminBusy) return;
+    const allowOverride = uiRole === 'master' && masterVitaminOverride;
+    if (isLive) {
+      setVitaminBusy(true);
+      try {
+        const res = await applyRoomVitaminOnPokemon({
+          targetPlayerId: roomPlayerId,
+          pokemonId: selectedPokemon.instanceId,
+          item,
+          species: selectedSpecies,
+          defenseMode: activeDefenseMode,
+          allowMasterOverride: allowOverride,
+          consumeFromBag: true,
+        });
+        setProgressionNotice(res.messageIt);
+      } finally {
+        setVitaminBusy(false);
+      }
+    } else {
+      const res = applyVitaminOnPokemon({
+        pokemonId: selectedPokemon.instanceId,
+        item,
+        species: selectedSpecies,
+        allowMasterOverride: allowOverride,
+        consumeFromBag: true,
+      });
+      setProgressionNotice(res.messageIt);
+    }
+  };
+
   const evolutionCandidates = useMemo(
     () =>
       selectedSpecies
@@ -583,74 +647,146 @@ export function TeamTab({ data }: TeamTabProps) {
     [selectedSpecies, data.pokedex],
   );
 
+  const evolutionRequirement = useMemo(
+    () =>
+      selectedSpecies
+        ? parseEvolutionRequirement(selectedSpecies, data.itemsMap)
+        : null,
+    [selectedSpecies, data.itemsMap],
+  );
+
+  const evolutionItemStatus = useMemo(
+    () =>
+      selectedPokemon && selectedSpecies
+        ? resolveEvolutionItemConsumption(
+            selectedPokemon,
+            selectedSpecies,
+            normalizedTrainer.inventory,
+            data.itemsMap,
+          )
+        : null,
+    [selectedPokemon, selectedSpecies, normalizedTrainer.inventory, data.itemsMap],
+  );
+
   const handleOpenEvolveModal = () => {
     if (!selectedPokemon || !selectedSpecies) return;
     const info = parseEvolutionInfo(selectedSpecies);
     const firstCand = evolutionCandidates[0] ?? selectedSpecies;
+    const itemStatus = resolveEvolutionItemConsumption(
+      selectedPokemon,
+      selectedSpecies,
+      normalizedTrainer.inventory,
+      data.itemsMap,
+    );
     setEvolveTargetId(firstCand.id);
     setEvolveTpCost(info.suggestedTpCost);
     setEvolveFreeRetrain(false);
+    setEvolveConsumeItem(
+      Boolean(itemStatus.consumeHeldItem || itemStatus.consumeInventoryItemId),
+    );
     setEvolveModalOpen(true);
   };
 
-  const handleConfirmEvolve = (e: React.FormEvent) => {
+  const handleConfirmEvolve = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedPokemon || !selectedSpecies) return;
+    if (!selectedPokemon || !selectedSpecies || evolveBusy) return;
     const nextSpecies = data.speciesMap[evolveTargetId];
     if (!nextSpecies || nextSpecies.id === selectedSpecies.id) return;
-    const res = evolvePokemon(
-      selectedPokemon,
-      selectedSpecies,
-      nextSpecies,
-      defenseMode,
-      {
+
+    const consumeHeldItem = Boolean(
+      evolveConsumeItem && evolutionItemStatus?.consumeHeldItem,
+    );
+    const consumeInventoryItemId =
+      evolveConsumeItem && !consumeHeldItem
+        ? (evolutionItemStatus?.consumeInventoryItemId ?? null)
+        : null;
+
+    if (isLive) {
+      setEvolveBusy(true);
+      try {
+        const res = await evolveRoomPokemon({
+          targetPlayerId: roomPlayerId,
+          pokemonId: selectedPokemon.instanceId,
+          oldSpecies: selectedSpecies,
+          newSpecies: nextSpecies,
+          defenseMode: activeDefenseMode,
+          tpCost: evolveTpCost,
+          freeRetrain: evolveFreeRetrain,
+          consumeHeldItem,
+          consumeInventoryItemId,
+        });
+        if (res.ok) {
+          setEvolveModalOpen(false);
+        }
+        setProgressionNotice(res.messageIt);
+      } finally {
+        setEvolveBusy(false);
+      }
+    } else {
+      const res = evolveTeamPokemon({
+        pokemonId: selectedPokemon.instanceId,
+        oldSpecies: selectedSpecies,
+        newSpecies: nextSpecies,
         tpCost: evolveTpCost,
         freeRetrain: evolveFreeRetrain,
-      },
-    );
-    updatePokemon(selectedPokemon.instanceId, res.updatedPokemon);
-    setEvolveModalOpen(false);
-    setProgressionNotice(
-      `${selectedPokemon.nickname} si è evoluto in ${nextSpecies.name}! PS Max ${res.oldMaxHp} → ${res.newMaxHp}${
-        res.tpSpent > 0 ? ` (−${res.tpSpent} PA)` : ''
-      }${res.retrained ? ' • Riallenamento gratuito applicato.' : ''}`,
-    );
+        consumeHeldItem,
+        consumeInventoryItemId,
+      });
+      if (res.ok) {
+        setEvolveModalOpen(false);
+      }
+      setProgressionNotice(res.messageIt);
+    }
   };
 
-  const handleOneClickStoneEvolve = (
+  const handleOneClickStoneEvolve = async (
     targetSpecies: PokemonSpecies,
     stoneItemId: string,
   ) => {
-    if (!selectedPokemon || !selectedSpecies) return;
-    if (getInventoryCount(normalizedTrainer, stoneItemId) <= 0) {
+    if (!selectedPokemon || !selectedSpecies || evolveBusy) return;
+    const isHeldStone = selectedPokemon.heldItem === stoneItemId;
+    if (!isHeldStone && getInventoryCount(normalizedTrainer, stoneItemId) <= 0) {
       setProgressionNotice(
         `Nessun ${data.itemsMap[stoneItemId]?.nameIt ?? stoneItemId} disponibile nello Zaino.`,
       );
       return;
     }
-    const stoneName = data.itemsMap[stoneItemId]?.nameIt ?? stoneItemId;
-    const res = evolvePokemon(
-      selectedPokemon,
-      selectedSpecies,
-      targetSpecies,
-      activeDefenseMode,
-      {
+
+    if (isLive) {
+      setEvolveBusy(true);
+      try {
+        const res = await evolveRoomPokemon({
+          targetPlayerId: roomPlayerId,
+          pokemonId: selectedPokemon.instanceId,
+          oldSpecies: selectedSpecies,
+          newSpecies: targetSpecies,
+          defenseMode: activeDefenseMode,
+          tpCost: 0,
+          freeRetrain: evolveFreeRetrain,
+          consumeHeldItem: isHeldStone,
+          consumeInventoryItemId: isHeldStone ? null : stoneItemId,
+        });
+        if (res.ok) {
+          setEvolveModalOpen(false);
+        }
+        setProgressionNotice(res.messageIt);
+      } finally {
+        setEvolveBusy(false);
+      }
+    } else {
+      const res = evolveTeamPokemon({
+        pokemonId: selectedPokemon.instanceId,
+        oldSpecies: selectedSpecies,
+        newSpecies: targetSpecies,
         tpCost: 0,
         freeRetrain: evolveFreeRetrain,
-      },
-    );
-    const nextTrainer = adjustInventory(normalizedTrainer, stoneItemId, -1);
-    updateTrainer({ inventory: nextTrainer.inventory });
-    updatePokemon(selectedPokemon.instanceId, res.updatedPokemon);
-    setEvolveModalOpen(false);
-    const msg = `${selectedPokemon.nickname} usa ${stoneName} e si evolve in ${targetSpecies.name}! PS Max ${res.oldMaxHp} → ${res.newMaxHp}${
-      res.retrained ? ' • Riallenamento gratuito applicato.' : ''
-    }`;
-    setProgressionNotice(msg);
-    if (isLive) {
-      void appendRoomLog('info', `✨ ${msg}`);
-    } else {
-      appendCombatLog('info', `✨ ${msg}`);
+        consumeHeldItem: isHeldStone,
+        consumeInventoryItemId: isHeldStone ? null : stoneItemId,
+      });
+      if (res.ok) {
+        setEvolveModalOpen(false);
+      }
+      setProgressionNotice(res.messageIt);
     }
   };
 
@@ -1718,10 +1854,11 @@ export function TeamTab({ data }: TeamTabProps) {
               >
                 <option value="">— Nessuno —</option>
                 {data.items
-                  .filter((it) => it.category === 'held')
+                  .filter((it) => isEquippableHeldItem(it))
                   .map((it) => (
                     <option key={it.id} value={it.id}>
                       {it.nameIt}
+                      {it.tradeEvolutionItem ? ' (Scambio)' : ''}
                     </option>
                   ))}
               </select>
@@ -1747,13 +1884,23 @@ export function TeamTab({ data }: TeamTabProps) {
           <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
             {/* PS */}
             <div className="rounded-xl border border-[#283142] bg-[#10141c] p-3.5">
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2">
                 <span className="flex items-center gap-1.5 text-xs font-semibold text-slate-300">
                   <Heart className="h-3.5 w-3.5 text-[#e5484d]" aria-hidden="true" />
                   <span>Punti Salute (PS)</span>
                 </span>
-                <span className="font-mono-num text-sm font-bold text-slate-100">
-                  {selectedPokemon.currentHp}/{derived.maxHp}
+                <span className="flex items-center gap-1.5">
+                  {(selectedPokemon.vitaminHpBonus ?? 0) > 0 && (
+                    <span
+                      title="Bonus permanente PS Max da Vitamine (PS-Su)"
+                      className="rounded-full border border-emerald-500/40 bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-bold text-emerald-200"
+                    >
+                      💊 +{selectedPokemon.vitaminHpBonus}
+                    </span>
+                  )}
+                  <span className="font-mono-num text-sm font-bold text-slate-100">
+                    {selectedPokemon.currentHp}/{derived.maxHp}
+                  </span>
                 </span>
               </div>
               <div className="mt-2 flex items-center gap-1.5">
@@ -2078,23 +2225,76 @@ export function TeamTab({ data }: TeamTabProps) {
                 </span>
               </div>
               <div className="space-y-2">
-                {PHYSICAL_ATTRS.map(({ key, label }) => (
-                  <DotTrack
-                    key={key}
-                    label={label}
-                    value={selectedPokemon.attributes[key]}
-                    min={selectedSpecies.attributes[key].min}
-                    max={getEffectiveAttributeMax(
-                      selectedSpecies,
-                      selectedPokemon.rank,
-                      key,
-                    )}
-                    canIncrement={spending.attributePointsRemaining > 0}
-                    onIncrement={() => handleChangeAttr(key, 1)}
-                    onDecrement={() => handleChangeAttr(key, -1)}
-                  />
-                ))}
+                {PHYSICAL_ATTRS.map(({ key, label }) => {
+                  const vitBoost = selectedPokemon.vitaminBoosts?.[key] ?? 0;
+                  return (
+                    <DotTrack
+                      key={key}
+                      label={label}
+                      value={selectedPokemon.attributes[key]}
+                      min={getEffectiveAttributeMin(
+                        selectedPokemon,
+                        selectedSpecies,
+                        key,
+                      )}
+                      max={getEffectiveAttributeMax(
+                        selectedSpecies,
+                        selectedPokemon.rank,
+                        key,
+                      )}
+                      helperText={vitBoost > 0 ? `💊 +${vitBoost}` : undefined}
+                      canIncrement={spending.attributePointsRemaining > 0}
+                      onIncrement={() => handleChangeAttr(key, 1)}
+                      onDecrement={() => handleChangeAttr(key, -1)}
+                    />
+                  );
+                })}
               </div>
+              {(ownedVitamins.length > 0 || selectedVitaminsUsed > 0) && (
+                <div className="rounded-xl border border-[#283142] bg-[#10141c] p-2.5 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-semibold text-emerald-200">
+                      💊 Vitamine ({selectedVitaminsUsed}/
+                      {MAX_TOTAL_VITAMINS_PER_POKEMON})
+                    </span>
+                    {uiRole === 'master' && ownedVitamins.length > 0 && (
+                      <label className="flex cursor-pointer items-center gap-1.5 text-[11px] text-amber-200">
+                        <input
+                          type="checkbox"
+                          checked={masterVitaminOverride}
+                          onChange={(e) =>
+                            setMasterVitaminOverride(e.target.checked)
+                          }
+                          className="h-3.5 w-3.5 rounded accent-amber-400"
+                        />
+                        <span>Override Master</span>
+                      </label>
+                    )}
+                  </div>
+                  {ownedVitamins.length > 0 && (
+                    <div className="mt-2 flex flex-wrap gap-1.5">
+                      {ownedVitamins.map((vit) => {
+                        const qty = getInventoryCount(normalizedTrainer, vit.id);
+                        return (
+                          <button
+                            key={vit.id}
+                            type="button"
+                            disabled={vitaminBusy}
+                            onClick={() => void handleQuickUseVitamin(vit)}
+                            title={vit.effectIt}
+                            className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/35 bg-emerald-500/15 px-2.5 py-1 text-[11px] font-semibold text-emerald-100 hover:bg-emerald-500/25 disabled:opacity-40"
+                          >
+                            <span>{vit.nameIt}</span>
+                            <span className="font-mono-num text-emerald-300">
+                              ×{qty}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
 
             <div className="space-y-2.5">
@@ -3154,6 +3354,86 @@ export function TeamTab({ data }: TeamTabProps) {
               </strong>
             </div>
 
+            {evolutionRequirement &&
+              (evolutionRequirement.isTradeEvolution ||
+                evolutionRequirement.acceptedItemIds.length > 0) &&
+              evolutionItemStatus && (
+                <div
+                  className={`space-y-2 rounded-xl border p-3 text-xs ${
+                    evolutionItemStatus.consumeHeldItem
+                      ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-100'
+                      : evolutionItemStatus.consumeInventoryItemId
+                        ? 'border-sky-500/40 bg-sky-500/10 text-sky-100'
+                        : evolutionItemStatus.warning
+                          ? 'border-amber-500/40 bg-amber-500/10 text-amber-100'
+                          : 'border-purple-500/35 bg-purple-500/10 text-purple-100'
+                  }`}
+                >
+                  <div className="flex flex-wrap items-center gap-2">
+                    {evolutionRequirement.isTradeEvolution && (
+                      <span className="rounded-full border border-purple-400/40 bg-purple-500/20 px-2 py-0.5 text-[11px] font-bold text-purple-100">
+                        🔄 Evoluzione da Scambio
+                      </span>
+                    )}
+                    {evolutionItemStatus.consumeHeldItem &&
+                      evolutionItemStatus.matchedItemNameIt && (
+                        <span className="font-semibold text-emerald-200">
+                          ✅ Equipaggiato: {evolutionItemStatus.matchedItemNameIt}
+                        </span>
+                      )}
+                    {!evolutionItemStatus.consumeHeldItem &&
+                      evolutionItemStatus.consumeInventoryItemId &&
+                      evolutionItemStatus.matchedItemNameIt && (
+                        <span className="font-semibold text-sky-200">
+                          🎒 Nello Zaino: {evolutionItemStatus.matchedItemNameIt}{' '}
+                          (×
+                          {getInventoryCount(
+                            normalizedTrainer,
+                            evolutionItemStatus.consumeInventoryItemId,
+                          )}
+                          )
+                        </span>
+                      )}
+                  </div>
+
+                  {evolutionItemStatus.consumeHeldItem && (
+                    <label className="flex cursor-pointer items-center gap-2 text-emerald-100">
+                      <input
+                        type="checkbox"
+                        checked={evolveConsumeItem}
+                        onChange={(e) => setEvolveConsumeItem(e.target.checked)}
+                        className="h-4 w-4 rounded accent-emerald-400"
+                      />
+                      <span>Consuma strumento tenuto all&apos;evoluzione</span>
+                    </label>
+                  )}
+
+                  {!evolutionItemStatus.consumeHeldItem &&
+                    evolutionItemStatus.consumeInventoryItemId && (
+                      <label className="flex cursor-pointer items-center gap-2 text-sky-100">
+                        <input
+                          type="checkbox"
+                          checked={evolveConsumeItem}
+                          onChange={(e) =>
+                            setEvolveConsumeItem(e.target.checked)
+                          }
+                          className="h-4 w-4 rounded accent-sky-400"
+                        />
+                        <span>Consuma ×1 dallo Zaino all&apos;evoluzione</span>
+                      </label>
+                    )}
+
+                  {evolutionItemStatus.warning && (
+                    <p className="text-amber-200">
+                      ⚠️{' '}
+                      {evolutionRequirement.requiredItemNameIt
+                        ? `${evolutionRequirement.requiredItemNameIt} non trovato su Pokémon o Zaino — puoi comunque evolvere per scelta narrativa / scambio Master`
+                        : evolutionItemStatus.warning}
+                    </p>
+                  )}
+                </div>
+              )}
+
             {selectedEvolutionReadiness && (
               <div
                 className={`space-y-2 rounded-xl border p-3 text-xs ${
@@ -3297,6 +3577,7 @@ export function TeamTab({ data }: TeamTabProps) {
               <button
                 type="submit"
                 disabled={
+                  evolveBusy ||
                   !evolveTargetId ||
                   evolveTargetId === selectedSpecies.id ||
                   selectedPokemon.trainingPoints < evolveTpCost

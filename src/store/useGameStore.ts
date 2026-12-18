@@ -4,8 +4,10 @@ import {
   DEFAULT_SCENE_CLOCK,
   applyNonStackingStatChange,
   applyRewardToTrainerAndTeam,
+  applyVitaminToPokemon,
   cleanPokemonAfterBattle,
   createDefaultTurnTracker,
+  evolvePokemon,
   normalizeSceneClock,
   normalizeTrainer,
   runPartyRest,
@@ -15,6 +17,7 @@ import type {
   AppSavePayload,
   ArenaState,
   CombatLogEntry,
+  ItemData,
   MasterActionRequest,
   MasterActionRequestInput,
   MasterBattleOptions,
@@ -36,6 +39,7 @@ import {
   DEFAULT_MASTER_BATTLE_OPTIONS,
   addCaughtOrObtainedPokemonToLists,
   applyEntryAbilityPromptInArena,
+  cleanPokemonOnSwitchOut,
   completeMasterActionRequest,
   createMasterActionRequest,
   depositPokemonToPcBox,
@@ -53,6 +57,7 @@ import {
   normalizePokemonInstance,
   normalizeTurnTracker,
   removePokemonFromPcBox,
+  resolveCombatHitResolutionState,
   swapTeamAndPcBoxPokemon,
   updatePokemonInPcBox,
   withdrawPokemonFromPcBox,
@@ -372,7 +377,9 @@ interface GameStoreState {
     defenderActionNumber?: number;
     clearPendingReaction?: boolean;
   }) => void;
-  commitCombatHitResolution: (payload: CombatHitResolutionPayload) => void;
+  commitCombatHitResolution: (
+    payload: CombatHitResolutionPayload,
+  ) => { defenderEmergencyPivotPokemonId?: string };
   enqueueEntryAbilityPrompts: (
     prompts: PendingEntryAbilityPrompt | readonly PendingEntryAbilityPrompt[],
   ) => void;
@@ -381,6 +388,23 @@ interface GameStoreState {
     promptId: string,
     options?: ApplyEntryAbilityOptions,
   ) => boolean;
+  applyVitaminOnPokemon: (payload: {
+    pokemonId: string;
+    item: ItemData;
+    species: PokemonSpecies;
+    allowMasterOverride?: boolean;
+    consumeFromBag?: boolean;
+  }) => { ok: boolean; messageIt: string; updatedPokemon?: PokemonInstance };
+  evolveTeamPokemon: (payload: {
+    pokemonId: string;
+    oldSpecies: PokemonSpecies;
+    newSpecies: PokemonSpecies;
+    tpCost?: number;
+    freeRetrain?: boolean;
+    keepNickname?: boolean;
+    consumeHeldItem?: boolean;
+    consumeInventoryItemId?: string | null;
+  }) => { ok: boolean; messageIt: string; updatedPokemon?: PokemonInstance };
   deployNpcReplacement: (
     payload: DeployNpcReplacementPayload,
   ) => { ok: boolean; reason?: string };
@@ -863,26 +887,62 @@ export const useGameStore = create<GameStoreState>()(
         }),
 
       setArenaAttacker: (instanceId) =>
-        set((state) => ({
-          arena: {
-            ...state.arena,
-            attackerId: instanceId,
-            attackerModifiers: {},
-            attackerModifierChannels: {},
-            attackerActionNumber: 1,
-          },
-        })),
+        set((state) => {
+          const prevId = state.arena.attackerId;
+          const shouldCleanPrev = Boolean(prevId && prevId !== instanceId);
+          const cleanIfOutgoing = (p: PokemonInstance) =>
+            shouldCleanPrev && p.instanceId === prevId
+              ? cleanPokemonOnSwitchOut(p)
+              : p;
+          return {
+            ...(shouldCleanPrev
+              ? {
+                  team: state.team.map(cleanIfOutgoing),
+                  wildRoster: state.wildRoster.map(cleanIfOutgoing),
+                  npcRoster: state.npcRoster.map((npc) => ({
+                    ...npc,
+                    team: npc.team.map(cleanIfOutgoing),
+                  })),
+                }
+              : {}),
+            arena: {
+              ...state.arena,
+              attackerId: instanceId,
+              attackerModifiers: {},
+              attackerModifierChannels: {},
+              attackerActionNumber: 1,
+            },
+          };
+        }),
 
       setArenaDefender: (instanceId) =>
-        set((state) => ({
-          arena: {
-            ...state.arena,
-            defenderId: instanceId,
-            defenderModifiers: {},
-            defenderModifierChannels: {},
-            defenderActionNumber: 1,
-          },
-        })),
+        set((state) => {
+          const prevId = state.arena.defenderId;
+          const shouldCleanPrev = Boolean(prevId && prevId !== instanceId);
+          const cleanIfOutgoing = (p: PokemonInstance) =>
+            shouldCleanPrev && p.instanceId === prevId
+              ? cleanPokemonOnSwitchOut(p)
+              : p;
+          return {
+            ...(shouldCleanPrev
+              ? {
+                  team: state.team.map(cleanIfOutgoing),
+                  wildRoster: state.wildRoster.map(cleanIfOutgoing),
+                  npcRoster: state.npcRoster.map((npc) => ({
+                    ...npc,
+                    team: npc.team.map(cleanIfOutgoing),
+                  })),
+                }
+              : {}),
+            arena: {
+              ...state.arena,
+              defenderId: instanceId,
+              defenderModifiers: {},
+              defenderModifierChannels: {},
+              defenderActionNumber: 1,
+            },
+          };
+        }),
 
       swapArenaCombatants: () =>
         set((state) => ({
@@ -1170,11 +1230,20 @@ export const useGameStore = create<GameStoreState>()(
           };
         }),
 
-      commitCombatHitResolution: (payload) =>
+      commitCombatHitResolution: (payload) => {
+        let defenderEmergencyPivotPokemonId: string | undefined;
         set((state) => {
+          const resolved = resolveCombatHitResolutionState({
+            arena: state.arena,
+            weather: state.weather,
+            payload,
+          });
+          defenderEmergencyPivotPokemonId =
+            resolved.defenderEmergencyPivotPokemonId;
+
           const updatedList: PokemonInstance[] = [
-            ...(payload.attackerPokemon ? [payload.attackerPokemon] : []),
-            ...(payload.defenderPokemon ? [payload.defenderPokemon] : []),
+            ...(resolved.attackerPokemon ? [resolved.attackerPokemon] : []),
+            ...(resolved.defenderPokemon ? [resolved.defenderPokemon] : []),
             ...(payload.extraUpdatedPokemons ?? []),
           ];
           const byId = new Map(
@@ -1190,32 +1259,21 @@ export const useGameStore = create<GameStoreState>()(
             team: npc.team.map(applyIfMatched),
           }));
 
-          const mergedArena = normalizeArenaState({
-            ...state.arena,
-            ...(payload.arenaPatch ?? {}),
-            ...(payload.clearPendingReaction !== false
-              ? { pendingReaction: null }
-              : {}),
-          });
-          const nextCombatLog =
-            payload.logEntries && payload.logEntries.length > 0
-              ? [...payload.logEntries, ...(mergedArena.combatLog ?? [])].slice(
-                  0,
-                  40,
-                )
-              : mergedArena.combatLog;
-
           return {
             team: nextTeam,
             wildRoster: nextWildRoster,
             npcRoster: nextNpcRoster,
-            ...(payload.weather !== undefined ? { weather: payload.weather } : {}),
-            arena: {
-              ...mergedArena,
-              combatLog: nextCombatLog,
-            },
+            ...(payload.weather !== undefined ||
+            resolved.nextWeather !== state.weather
+              ? { weather: resolved.nextWeather }
+              : {}),
+            arena: resolved.nextArena,
           };
-        }),
+        });
+        return defenderEmergencyPivotPokemonId
+          ? { defenderEmergencyPivotPokemonId }
+          : {};
+      },
 
       enqueueEntryAbilityPrompts: (prompts) =>
         set((state) => ({
@@ -1245,26 +1303,39 @@ export const useGameStore = create<GameStoreState>()(
           const prompt = (state.arena.pendingEntryAbilities ?? []).find(
             (p) => p.id === promptId,
           );
-          let resolvedOptions = options;
-          if (
-            prompt?.effectKind === 'intimidate' &&
-            options?.isTargetImmuneToIntimidate === undefined &&
-            options?.defenderAbilityIds === undefined
-          ) {
-            const targetId =
-              prompt.side === 'attacker' || prompt.side === 'player'
-                ? state.arena.defenderId
-                : state.arena.attackerId;
-            if (targetId) {
-              const allPool = [
-                ...state.team,
-                ...state.wildRoster,
-                ...state.npcRoster.flatMap((n) => n.team),
-              ];
+          let resolvedOptions: ApplyEntryAbilityOptions = { ...(options ?? {}) };
+          if (prompt) {
+            const allPool = [
+              ...state.team,
+              ...state.wildRoster,
+              ...state.npcRoster.flatMap((n) => n.team),
+            ];
+            const isActorAttacker =
+              prompt.side === 'attacker' || prompt.side === 'player';
+            const actorId = isActorAttacker
+              ? state.arena.attackerId
+              : state.arena.defenderId;
+            const targetId = isActorAttacker
+              ? state.arena.defenderId
+              : state.arena.attackerId;
+            if (!resolvedOptions.actorPokemon && actorId) {
+              const actor = allPool.find((p) => p.instanceId === actorId);
+              if (actor) resolvedOptions.actorPokemon = actor;
+            }
+            if (!resolvedOptions.opponentPokemon && targetId) {
               const opp = allPool.find((p) => p.instanceId === targetId);
-              if (opp) {
-                resolvedOptions = { defenderAbilityIds: [opp.abilityId] };
-              }
+              if (opp) resolvedOptions.opponentPokemon = opp;
+            }
+            if (
+              prompt.effectKind === 'intimidate' &&
+              resolvedOptions.isTargetImmuneToIntimidate === undefined &&
+              resolvedOptions.defenderAbilityIds === undefined &&
+              resolvedOptions.opponentPokemon
+            ) {
+              resolvedOptions.defenderAbilityIds = [
+                resolvedOptions.opponentPokemon.volatileAbilityId ||
+                  resolvedOptions.opponentPokemon.abilityId,
+              ];
             }
           }
           const res = applyEntryAbilityPromptInArena({
@@ -1275,12 +1346,176 @@ export const useGameStore = create<GameStoreState>()(
           });
           didApply = res.applied;
           if (!res.applied) return {};
+
+          const updatedList: PokemonInstance[] = [];
+          if (
+            res.updatedActorPokemon &&
+            res.updatedActorPokemon !== resolvedOptions.actorPokemon
+          ) {
+            updatedList.push(res.updatedActorPokemon);
+          }
+          if (
+            res.updatedOpponentPokemon &&
+            res.updatedOpponentPokemon !== resolvedOptions.opponentPokemon
+          ) {
+            updatedList.push(res.updatedOpponentPokemon);
+          }
+          if (updatedList.length === 0) {
+            return {
+              weather: res.nextWeather,
+              arena: res.nextArena,
+            };
+          }
+          const byId = new Map(
+            updatedList.map((p) => [p.instanceId, normalizePokemonInstance(p)]),
+          );
+          const applyIfMatched = (p: PokemonInstance) =>
+            byId.get(p.instanceId) ?? p;
+
           return {
+            team: state.team.map(applyIfMatched),
+            wildRoster: state.wildRoster.map(applyIfMatched),
+            npcRoster: state.npcRoster.map((npc) => ({
+              ...npc,
+              team: npc.team.map(applyIfMatched),
+            })),
             weather: res.nextWeather,
             arena: res.nextArena,
           };
         });
         return didApply;
+      },
+
+      applyVitaminOnPokemon: (payload) => {
+        const state = get();
+        const pokemon = state.team.find(
+          (p) => p.instanceId === payload.pokemonId,
+        );
+        if (!pokemon) {
+          return { ok: false, messageIt: 'Pokémon non trovato in squadra.' };
+        }
+        const res = applyVitaminToPokemon(
+          normalizeTrainer(state.trainer),
+          pokemon,
+          payload.species,
+          payload.item,
+          state.defenseMode,
+          {
+            consumeFromBag: payload.consumeFromBag ?? true,
+            allowMasterOverride: payload.allowMasterOverride ?? false,
+          },
+        );
+        if (!res.ok) {
+          return { ok: false, messageIt: res.messageIt };
+        }
+        set((prev) => ({
+          trainer: {
+            ...normalizeTrainer(res.updatedTrainer),
+            pcBox: prev.box,
+          },
+          team: prev.team.map((p) =>
+            p.instanceId === payload.pokemonId ? res.updatedPokemon : p,
+          ),
+          arena: {
+            ...prev.arena,
+            combatLog: [
+              {
+                id: `log-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+                round: prev.arena.round,
+                kind: 'info' as const,
+                text: `💊 ${res.messageIt}`,
+                timestamp: new Date().toLocaleTimeString('it-IT', {
+                  hour: '2-digit',
+                  minute: '2-digit',
+                  second: '2-digit',
+                }),
+              },
+              ...(prev.arena.combatLog ?? []),
+            ].slice(0, 40),
+          },
+        }));
+        return {
+          ok: true,
+          messageIt: res.messageIt,
+          updatedPokemon: res.updatedPokemon,
+        };
+      },
+
+      evolveTeamPokemon: (payload) => {
+        const state = get();
+        const pokemon = state.team.find(
+          (p) => p.instanceId === payload.pokemonId,
+        );
+        if (!pokemon) {
+          return { ok: false, messageIt: 'Pokémon non trovato in squadra.' };
+        }
+        const evo = evolvePokemon(
+          pokemon,
+          payload.oldSpecies,
+          payload.newSpecies,
+          state.defenseMode,
+          {
+            tpCost: payload.tpCost,
+            freeRetrain: payload.freeRetrain,
+            keepNickname: payload.keepNickname,
+          },
+        );
+        let nextPokemon: PokemonInstance = evo.updatedPokemon;
+        if (payload.consumeHeldItem && nextPokemon.heldItem) {
+          nextPokemon = { ...nextPokemon, heldItem: undefined };
+        }
+        const prevTrainer = normalizeTrainer(state.trainer);
+        const nextInventory = { ...(prevTrainer.inventory ?? {}) };
+        if (payload.consumeInventoryItemId) {
+          const curCount = nextInventory[payload.consumeInventoryItemId] ?? 0;
+          if (curCount > 1) {
+            nextInventory[payload.consumeInventoryItemId] = curCount - 1;
+          } else {
+            delete nextInventory[payload.consumeInventoryItemId];
+          }
+        }
+        const consumedNote = payload.consumeHeldItem
+          ? ' (strumento tenuto consumato)'
+          : payload.consumeInventoryItemId
+            ? ` (consumato ${payload.consumeInventoryItemId} dallo Zaino)`
+            : '';
+        const messageIt = `${pokemon.nickname} si è evoluto in ${payload.newSpecies.name}!${consumedNote}`;
+        set((prev) => ({
+          trainer: payload.consumeInventoryItemId
+            ? {
+                ...normalizeTrainer({
+                  ...prevTrainer,
+                  inventory: nextInventory,
+                }),
+                pcBox: prev.box,
+              }
+            : prev.trainer,
+          team: prev.team.map((p) =>
+            p.instanceId === payload.pokemonId ? nextPokemon : p,
+          ),
+          arena: {
+            ...prev.arena,
+            combatLog: [
+              {
+                id: `log-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+                round: prev.arena.round,
+                kind: 'info' as const,
+                text: `✨ ${messageIt}`,
+                timestamp: new Date().toLocaleTimeString('it-IT', {
+                  hour: '2-digit',
+                  minute: '2-digit',
+                  second: '2-digit',
+                }),
+              },
+              ...(prev.arena.combatLog ?? []),
+            ].slice(0, 40),
+          },
+        }));
+        return {
+          ok: true,
+          messageIt,
+          updatedPokemon: nextPokemon,
+        };
       },
 
       deployNpcReplacement: (payload) => {
@@ -1306,9 +1541,16 @@ export const useGameStore = create<GameStoreState>()(
         );
 
         set((prev) => {
-          const applyIfMatched = (p: PokemonInstance) =>
-            p.instanceId === nextPokemon.instanceId ? nextPokemon : p;
+          const outgoingId = payload.replacedCombatantRefId;
+          const applyIfMatched = (p: PokemonInstance) => {
+            if (p.instanceId === nextPokemon.instanceId) return nextPokemon;
+            if (outgoingId && p.instanceId === outgoingId) {
+              return cleanPokemonOnSwitchOut(p);
+            }
+            return p;
+          };
 
+          const nextTeam = prev.team.map(applyIfMatched);
           const nextWildRoster = prev.wildRoster.map(applyIfMatched);
           const nextNpcRoster = prev.npcRoster.map((npc) => ({
             ...npc,
@@ -1409,6 +1651,7 @@ export const useGameStore = create<GameStoreState>()(
               : [defaultLog];
 
           return {
+            team: nextTeam,
             wildRoster: nextWildRoster,
             npcRoster: nextNpcRoster,
             arena: normalizeArenaState({
