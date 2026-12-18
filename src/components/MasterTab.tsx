@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import {
+  BellRing,
   BookmarkPlus,
+  CheckCircle2,
   Coins,
   Crown,
   Dices,
@@ -17,6 +19,7 @@ import {
   Swords,
   Trash2,
   Users,
+  X,
 } from 'lucide-react';
 import {
   HABITAT_CONFIGS,
@@ -60,7 +63,15 @@ import {
 import { useGameStore } from '../store/useGameStore';
 import { useRoomStore } from '../store/useRoomStore';
 import type {
+  ArenaReactionKind,
+  AttributeOrTraitKey,
   GroupRestMode,
+  MasterActionRequest,
+  MasterActionRequestInput,
+  MasterItemOrRestKind,
+  MasterRequestSubject,
+  MasterRequestTargets,
+  MasterSwitchKind,
   NpcTrainer,
   PhysicalAttributeKey,
   PokemonInstance,
@@ -68,6 +79,7 @@ import type {
   RankId,
   SceneClock,
   SceneEnvironmentId,
+  SkillKey,
   TimeOfDayId,
   WildArchetype,
 } from '../types';
@@ -112,6 +124,186 @@ const SKILL_LABELS: Record<PokemonSkillKey, string> = {
   perform: 'Esibire',
 };
 
+const ALL_SKILL_LABELS: Record<SkillKey, string> = {
+  ...SKILL_LABELS,
+  throw: 'Lancio',
+  weapons: 'Armi',
+  empathy: 'Empatia',
+  crafts: 'Artigianato',
+  lore: 'Sapienza',
+  medicine: 'Medicina',
+  science: 'Scienza',
+};
+
+const ATTRIBUTE_OR_TRAIT_OPTIONS: Array<{
+  key: AttributeOrTraitKey;
+  label: string;
+}> = [
+  { key: 'strength', label: 'Forza' },
+  { key: 'dexterity', label: 'Destrezza' },
+  { key: 'vitality', label: 'Vitalità' },
+  { key: 'special', label: 'Speciale' },
+  { key: 'insight', label: 'Percezione' },
+  { key: 'tough', label: 'Grinta' },
+  { key: 'cool', label: 'Classe' },
+  { key: 'beauty', label: 'Bellezza' },
+  { key: 'cute', label: 'Grazia' },
+  { key: 'clever', label: 'Acume' },
+  { key: 'will', label: 'Volontà' },
+];
+
+const POKEMON_SKILL_OPTIONS: SkillKey[] = [
+  'alert',
+  'athletic',
+  'brawl',
+  'channel',
+  'clash',
+  'evasion',
+  'nature',
+  'stealth',
+  'charm',
+  'etiquette',
+  'intimidate',
+  'perform',
+];
+
+const TRAINER_SKILL_OPTIONS: SkillKey[] = [
+  'alert',
+  'athletic',
+  'brawl',
+  'throw',
+  'weapons',
+  'evasion',
+  'nature',
+  'stealth',
+  'empathy',
+  'etiquette',
+  'intimidate',
+  'perform',
+  'crafts',
+  'lore',
+  'medicine',
+  'science',
+];
+
+const SKILL_CHECK_PRESETS: Array<{
+  id: string;
+  label: string;
+  subject: MasterRequestSubject;
+  attribute: AttributeOrTraitKey;
+  skill?: SkillKey;
+  defaultReason: string;
+}> = [
+  {
+    id: 'alert',
+    label: 'Allerta (Perc. + Allerta)',
+    subject: 'pokemon',
+    attribute: 'insight',
+    skill: 'alert',
+    defaultReason: 'Prova di Allerta',
+  },
+  {
+    id: 'athletic',
+    label: 'Atletica (Forza + Atletica)',
+    subject: 'pokemon',
+    attribute: 'strength',
+    skill: 'athletic',
+    defaultReason: 'Prova di Atletica',
+  },
+  {
+    id: 'stealth',
+    label: 'Furtività (Destr. + Furtività)',
+    subject: 'pokemon',
+    attribute: 'dexterity',
+    skill: 'stealth',
+    defaultReason: 'Prova di Furtività',
+  },
+  {
+    id: 'nature',
+    label: 'Natura (Perc. + Natura)',
+    subject: 'pokemon',
+    attribute: 'insight',
+    skill: 'nature',
+    defaultReason: 'Prova di Natura',
+  },
+  {
+    id: 'will',
+    label: 'Volontà',
+    subject: 'pokemon',
+    attribute: 'will',
+    defaultReason: 'Tiro di Volontà',
+  },
+  {
+    id: 'throw',
+    label: 'Lancio (All.: Destr. + Lancio)',
+    subject: 'trainer',
+    attribute: 'dexterity',
+    skill: 'throw',
+    defaultReason: 'Prova di Lancio',
+  },
+  {
+    id: 'medicine',
+    label: 'Medicina (All.: Perc. + Medicina)',
+    subject: 'trainer',
+    attribute: 'insight',
+    skill: 'medicine',
+    defaultReason: 'Prova di Medicina',
+  },
+  {
+    id: 'empathy',
+    label: 'Empatia (All.: Perc. + Empatia)',
+    subject: 'trainer',
+    attribute: 'insight',
+    skill: 'empathy',
+    defaultReason: 'Prova di Empatia',
+  },
+];
+
+const ARENA_REACTION_LABELS: Record<ArenaReactionKind, string> = {
+  dodge: 'Schivata',
+  clash: 'Contrasto',
+  reaction: 'Reazione',
+  arena_action: 'Azione in Arena',
+};
+
+const ITEM_OR_REST_LABELS: Record<MasterItemOrRestKind, string> = {
+  item: 'Usa Oggetto',
+  heal: 'Cura',
+  rest: 'Riposo',
+};
+
+const SWITCH_POKEMON_LABELS: Record<MasterSwitchKind, string> = {
+  switch: 'Cambia Pokémon',
+  deploy: 'Schiera Pokémon',
+};
+
+function formatMasterRequestSummary(req: MasterActionRequest): string {
+  const subj = req.subject === 'trainer' ? 'Allenatore' : 'Pokémon';
+  if (req.kind === 'skill_check') {
+    const attrLabel = req.attribute
+      ? (ATTRIBUTE_OR_TRAIT_OPTIONS.find((a) => a.key === req.attribute)?.label ??
+        req.attribute)
+      : '';
+    const skillLabel = req.skill ? ALL_SKILL_LABELS[req.skill] ?? req.skill : '';
+    const combo = [attrLabel, skillLabel].filter(Boolean).join(' + ') || 'Prova';
+    const mod =
+      req.modifier && req.modifier !== 0
+        ? ` (${req.modifier > 0 ? `+${req.modifier}` : req.modifier})`
+        : '';
+    const opp = req.opposed
+      ? ` • Contrapposta${req.opposedLabel ? `: ${req.opposedLabel}` : ''}`
+      : '';
+    return `Tiro ${subj}: ${combo}${mod}${opp}`;
+  }
+  if (req.kind === 'arena_reaction') {
+    return `Arena (${subj}): ${ARENA_REACTION_LABELS[req.reaction]}`;
+  }
+  if (req.kind === 'item_or_rest') {
+    return `Oggetto/Cura (${subj}): ${ITEM_OR_REST_LABELS[req.action]}`;
+  }
+  return `Squadra (${subj}): ${SWITCH_POKEMON_LABELS[req.action]}`;
+}
+
 export function MasterTab({ data }: MasterTabProps) {
   const defenseMode = useGameStore((s) => s.defenseMode);
   const localSceneClock = useGameStore((s) => s.sceneClock);
@@ -132,6 +324,9 @@ export function MasterTab({ data }: MasterTabProps) {
   const applyLocalGroupReward = useGameStore((s) => s.applyLocalGroupReward);
   const applyLocalPartyRest = useGameStore((s) => s.applyLocalPartyRest);
   const appendCombatLog = useGameStore((s) => s.appendCombatLog);
+  const localActiveMasterRequest = useGameStore((s) => s.activeMasterRequest);
+  const sendMasterRequest = useGameStore((s) => s.sendMasterRequest);
+  const clearMasterRequest = useGameStore((s) => s.clearMasterRequest);
 
   const roomStatus = useRoomStore((s) => s.status);
   const roomCode = useRoomStore((s) => s.roomCode);
@@ -157,6 +352,8 @@ export function MasterTab({ data }: MasterTabProps) {
   const tradeRoomMoney = useRoomStore((s) => s.tradeRoomMoney);
   const tradeRoomPokemon = useRoomStore((s) => s.tradeRoomPokemon);
   const appendRoomLog = useRoomStore((s) => s.appendRoomLog);
+  const sendRoomMasterRequest = useRoomStore((s) => s.sendRoomMasterRequest);
+  const clearRoomMasterRequest = useRoomStore((s) => s.clearRoomMasterRequest);
 
   const isLive = Boolean(
     roomCode &&
@@ -172,6 +369,10 @@ export function MasterTab({ data }: MasterTabProps) {
   const activeWildRoster = isLive && roomDoc ? roomDoc.wildRoster : wildRoster;
   const activeNpcRoster =
     isLive && roomDoc ? (roomDoc.npcRoster ?? []) : npcRoster;
+  const activeMasterRequest: MasterActionRequest | null =
+    isLive && roomDoc
+      ? (roomDoc.masterRequest ?? null)
+      : localActiveMasterRequest;
   const localTrainer = normalizeTrainer(rawTrainer);
 
   const [localInitOrder, setLocalInitOrder] = useState<InitiativeEntry[]>([]);
@@ -190,6 +391,18 @@ export function MasterTab({ data }: MasterTabProps) {
     NarrativeAbilityReminder[]
   >([]);
   const [masterToast, setMasterToast] = useState<string | null>(null);
+
+  // Blocco 2A (alpha-1.2.S): Richiedi Azione / Tiro ai giocatori
+  const [reqTargetMode, setReqTargetMode] = useState<'all' | 'custom'>('all');
+  const [reqTargetIds, setReqTargetIds] = useState<string[]>([]);
+  const [reqSubject, setReqSubject] = useState<MasterRequestSubject>('pokemon');
+  const [reqReason, setReqReason] = useState<string>('');
+  const [reqAttr, setReqAttr] = useState<AttributeOrTraitKey>('insight');
+  const [reqSkill, setReqSkill] = useState<SkillKey | ''>('alert');
+  const [reqModifier, setReqModifier] = useState<number>(0);
+  const [reqOpposed, setReqOpposed] = useState<boolean>(false);
+  const [reqOpposedLabel, setReqOpposedLabel] = useState<string>('');
+  const [reqItemId, setReqItemId] = useState<string>('');
 
   // Blocco 4 state: Habitat, Horde, NPC Roster, Secret Rolls, Live Trade
   const [selectedHabitat, setSelectedHabitat] = useState<HabitatId>('forest');
@@ -393,6 +606,62 @@ export function MasterTab({ data }: MasterTabProps) {
       : [...cur, playerId];
     setSelectedRewardPlayerIds(next);
   };
+
+  const validReqTargetIds = reqTargetIds.filter((id) =>
+    roomParticipants.some((p) => p.playerId === id),
+  );
+
+  const toggleReqTarget = (playerId: string) => {
+    setReqTargetMode('custom');
+    setReqTargetIds((prev) =>
+      prev.includes(playerId)
+        ? prev.filter((id) => id !== playerId)
+        : [...prev, playerId],
+    );
+  };
+
+  const resolveReqTargets = (): MasterRequestTargets | null => {
+    if (!isLive || reqTargetMode === 'all') return 'all';
+    if (validReqTargetIds.length === 0) {
+      setMasterToast(
+        'Seleziona almeno un giocatore destinatario oppure imposta "Tutti".',
+      );
+      return null;
+    }
+    return validReqTargetIds;
+  };
+
+  const handleSendMasterRequest = async (input: MasterActionRequestInput) => {
+    if (isLive) {
+      await sendRoomMasterRequest(input);
+    } else {
+      sendMasterRequest(input);
+    }
+    const targetLabel =
+      input.targetPlayerIds === 'all'
+        ? isLive
+          ? 'tutti i giocatori'
+          : localTrainer.name
+        : `${input.targetPlayerIds.length} giocator${input.targetPlayerIds.length === 1 ? 'e' : 'i'}`;
+    setMasterToast(`📣 Richiesta inviata a ${targetLabel}.`);
+  };
+
+  const handleClearMasterRequest = async () => {
+    if (isLive) {
+      await clearRoomMasterRequest();
+    } else {
+      clearMasterRequest();
+    }
+    setMasterToast('Richiesta Master chiusa.');
+  };
+
+  const activeRequestTargetCount = activeMasterRequest
+    ? activeMasterRequest.targetPlayerIds === 'all'
+      ? isLive
+        ? defaultRewardTargets.length
+        : 1
+      : activeMasterRequest.targetPlayerIds.length
+    : 0;
 
   const handleExecuteGroupReward = async (reward: GroupRewardPayload) => {
     const parts: string[] = [];
@@ -722,6 +991,401 @@ export function MasterTab({ data }: MasterTabProps) {
           </div>
         </section>
       )}
+
+      {/* Blocco 2A (alpha-1.2.S): Richiedi Azione / Tiro (1-clic con preset rapidi) */}
+      <section
+        aria-label="Richiedi Azione o Tiro ai Giocatori"
+        className="space-y-3 rounded-2xl border border-amber-500/35 bg-[#151922] p-5"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="flex items-center gap-2 text-base font-bold text-slate-100">
+              <BellRing className="h-4 w-4 text-amber-400" aria-hidden="true" />
+              <span>Richiedi Azione / Tiro</span>
+            </h2>
+            <p className="text-xs text-slate-400">
+              Invia in 1 clic una richiesta di tiro, reazione in Arena, cura o
+              cambio Pokémon{isLive ? ' ai giocatori in stanza' : ' in locale'}.
+            </p>
+          </div>
+          <div className="flex items-center gap-1.5 text-xs">
+            <span className="text-[11px] font-semibold text-slate-400">
+              Soggetto:
+            </span>
+            {(['pokemon', 'trainer'] as MasterRequestSubject[]).map((subj) => {
+              const active = reqSubject === subj;
+              return (
+                <button
+                  key={subj}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => {
+                    setReqSubject(subj);
+                    if (
+                      reqSkill &&
+                      subj === 'pokemon' &&
+                      !POKEMON_SKILL_OPTIONS.includes(reqSkill)
+                    ) {
+                      setReqSkill('alert');
+                    }
+                  }}
+                  className={`rounded-lg border px-2.5 py-1 text-xs font-semibold transition-colors ${
+                    active
+                      ? 'border-amber-400/60 bg-amber-500/20 text-amber-100'
+                      : 'border-[#303a4f] bg-[#10141c] text-slate-300 hover:bg-[#1c222e]'
+                  }`}
+                >
+                  {subj === 'pokemon' ? 'Pokémon' : 'Allenatore'}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Stato compatto richiesta attiva */}
+        {activeMasterRequest && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-500/45 bg-emerald-500/10 px-3.5 py-2.5 text-xs"
+          >
+            <div className="min-w-0 space-y-0.5">
+              <div className="flex flex-wrap items-center gap-2 font-bold text-emerald-200">
+                <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>{formatMasterRequestSummary(activeMasterRequest)}</span>
+                <span className="font-mono-num rounded bg-[#10141c]/80 px-2 py-0.5 text-[11px] font-bold text-amber-200">
+                  {activeMasterRequest.completedBy.length}/
+                  {activeRequestTargetCount} completati
+                </span>
+              </div>
+              {activeMasterRequest.reason && (
+                <p className="truncate text-[11px] text-emerald-100/85">
+                  Nota: {activeMasterRequest.reason}
+                </p>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={() => void handleClearMasterRequest()}
+              className="inline-flex items-center gap-1 rounded-lg border border-red-400/45 bg-red-500/15 px-2.5 py-1 text-xs font-bold text-red-200 hover:bg-red-500/25"
+            >
+              <X className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Chiudi Richiesta</span>
+            </button>
+          </div>
+        )}
+
+        {/* Destinatari & Nota opzionale */}
+        <div className="grid grid-cols-1 gap-2.5 rounded-xl border border-[#283142] bg-[#10141c] p-3 text-xs lg:grid-cols-12">
+          <div className="space-y-1.5 lg:col-span-7">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="font-semibold text-slate-300">Destinatari:</span>
+              <button
+                type="button"
+                aria-pressed={reqTargetMode === 'all'}
+                onClick={() => setReqTargetMode('all')}
+                className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                  reqTargetMode === 'all'
+                    ? 'border-amber-400/60 bg-amber-500/20 text-amber-100'
+                    : 'border-[#303a4f] bg-[#151922] text-slate-300 hover:bg-[#1c222e]'
+                }`}
+              >
+                Tutti ({isLive ? defaultRewardTargets.length : 1})
+              </button>
+              {isLive &&
+                roomParticipants.map((p) => {
+                  const selected =
+                    reqTargetMode === 'custom' &&
+                    validReqTargetIds.includes(p.playerId);
+                  return (
+                    <button
+                      key={`req-target-${p.playerId}`}
+                      type="button"
+                      aria-pressed={selected}
+                      onClick={() => toggleReqTarget(p.playerId)}
+                      className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-semibold transition-colors ${
+                        selected
+                          ? 'border-sky-400/60 bg-sky-500/20 text-sky-100'
+                          : 'border-[#303a4f] bg-[#151922] text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      <span>{selected ? '✓' : '○'}</span>
+                      <span>{p.trainerName}</span>
+                    </button>
+                  );
+                })}
+            </div>
+          </div>
+
+          <div className="lg:col-span-5">
+            <input
+              type="text"
+              value={reqReason}
+              onChange={(e) => setReqReason(e.target.value)}
+              placeholder="Nota breve opzionale (es. Rumore tra i cespugli...)"
+              aria-label="Nota breve opzionale per la richiesta Master"
+              className="w-full rounded-lg border border-[#303a4f] bg-[#151922] px-2.5 py-1.5 text-xs text-slate-100 placeholder:text-slate-500"
+            />
+          </div>
+        </div>
+
+        {/* 1. Tiro / Prova (skill_check) */}
+        <div className="space-y-2.5 rounded-xl border border-[#283142] bg-[#10141c] p-3 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="font-bold text-amber-200">
+              1. Tiro / Prova (1-clic Preset o Personalizzata)
+            </span>
+          </div>
+
+          <div className="flex flex-wrap gap-1.5">
+            {SKILL_CHECK_PRESETS.map((preset) => (
+              <button
+                key={preset.id}
+                type="button"
+                onClick={() => {
+                  const targets = resolveReqTargets();
+                  if (!targets) return;
+                  void handleSendMasterRequest({
+                    kind: 'skill_check',
+                    targetPlayerIds: targets,
+                    subject: preset.subject,
+                    reason: reqReason.trim() || preset.defaultReason,
+                    attribute: preset.attribute,
+                    ...(preset.skill ? { skill: preset.skill } : {}),
+                    presetId: preset.id,
+                    ...(reqModifier !== 0 ? { modifier: reqModifier } : {}),
+                    ...(reqOpposed
+                      ? {
+                          opposed: true,
+                          ...(reqOpposedLabel.trim()
+                            ? { opposedLabel: reqOpposedLabel.trim() }
+                            : {}),
+                        }
+                      : {}),
+                  });
+                }}
+                className="rounded-lg border border-amber-500/40 bg-amber-500/15 px-2.5 py-1 text-[11px] font-bold text-amber-100 hover:bg-amber-500/25"
+              >
+                {preset.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 border-t border-[#202736] pt-2.5">
+            <select
+              aria-label="Attributo o Tratto per la prova"
+              value={reqAttr}
+              onChange={(e) =>
+                setReqAttr(e.target.value as AttributeOrTraitKey)
+              }
+              className="rounded-lg border border-[#303a4f] bg-[#151922] px-2 py-1.5 text-xs text-slate-100"
+            >
+              {ATTRIBUTE_OR_TRAIT_OPTIONS.map((opt) => (
+                <option key={opt.key} value={opt.key}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+
+            <select
+              aria-label="Abilità per la prova"
+              value={reqSkill}
+              onChange={(e) => setReqSkill(e.target.value as SkillKey | '')}
+              className="rounded-lg border border-[#303a4f] bg-[#151922] px-2 py-1.5 text-xs text-slate-100"
+            >
+              <option value="">— Solo Attributo/Tratto —</option>
+              {(reqSubject === 'trainer'
+                ? TRAINER_SKILL_OPTIONS
+                : POKEMON_SKILL_OPTIONS
+              ).map((sk) => (
+                <option key={sk} value={sk}>
+                  {ALL_SKILL_LABELS[sk]}
+                </option>
+              ))}
+            </select>
+
+            <label className="inline-flex items-center gap-1 text-[11px] text-slate-300">
+              <span>Mod:</span>
+              <input
+                type="number"
+                min={-6}
+                max={6}
+                value={reqModifier}
+                onChange={(e) =>
+                  setReqModifier(
+                    Math.max(-6, Math.min(6, Math.trunc(Number(e.target.value) || 0))),
+                  )
+                }
+                aria-label="Modificatore dadi prova"
+                className="font-mono-num w-14 rounded-lg border border-[#303a4f] bg-[#151922] px-2 py-1 text-xs text-slate-100"
+              />
+            </label>
+
+            <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-200">
+              <input
+                type="checkbox"
+                checked={reqOpposed}
+                onChange={(e) => setReqOpposed(e.target.checked)}
+                className="h-3.5 w-3.5 rounded accent-amber-400"
+              />
+              <span>Contrapposta</span>
+            </label>
+
+            {reqOpposed && (
+              <input
+                type="text"
+                value={reqOpposedLabel}
+                onChange={(e) => setReqOpposedLabel(e.target.value)}
+                placeholder="Contro (es. 3 succ. / Furtività)"
+                aria-label="Etichetta prova contrapposta"
+                className="min-w-0 flex-1 rounded-lg border border-[#303a4f] bg-[#151922] px-2 py-1 text-xs text-slate-100 placeholder:text-slate-500"
+              />
+            )}
+
+            <button
+              type="button"
+              onClick={() => {
+                const targets = resolveReqTargets();
+                if (!targets) return;
+                void handleSendMasterRequest({
+                  kind: 'skill_check',
+                  targetPlayerIds: targets,
+                  subject: reqSubject,
+                  reason: reqReason.trim(),
+                  attribute: reqAttr,
+                  ...(reqSkill ? { skill: reqSkill } : {}),
+                  ...(reqModifier !== 0 ? { modifier: reqModifier } : {}),
+                  ...(reqOpposed
+                    ? {
+                        opposed: true,
+                        ...(reqOpposedLabel.trim()
+                          ? { opposedLabel: reqOpposedLabel.trim() }
+                          : {}),
+                      }
+                    : {}),
+                });
+              }}
+              className="rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-extrabold text-slate-950 hover:bg-amber-400"
+            >
+              Invia Prova
+            </button>
+          </div>
+        </div>
+
+        {/* 2. Arena, 3. Oggetto/Cura/Riposo, 4. Cambio/Schieramento */}
+        <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
+          {/* Reazione / Azione in Arena */}
+          <div className="space-y-2 rounded-xl border border-[#283142] bg-[#10141c] p-3 text-xs">
+            <div className="font-bold text-red-200">
+              2. Reazione / Azione in Arena
+            </div>
+            <div className="grid grid-cols-2 gap-1.5">
+              {(Object.keys(ARENA_REACTION_LABELS) as ArenaReactionKind[]).map(
+                (reaction) => (
+                  <button
+                    key={reaction}
+                    type="button"
+                    onClick={() => {
+                      const targets = resolveReqTargets();
+                      if (!targets) return;
+                      void handleSendMasterRequest({
+                        kind: 'arena_reaction',
+                        targetPlayerIds: targets,
+                        subject: reqSubject,
+                        reason: reqReason.trim(),
+                        reaction,
+                      });
+                    }}
+                    className="rounded-lg border border-red-500/40 bg-red-500/15 px-2.5 py-1.5 text-[11px] font-bold text-red-100 hover:bg-red-500/25"
+                  >
+                    {ARENA_REACTION_LABELS[reaction]}
+                  </button>
+                ),
+              )}
+            </div>
+          </div>
+
+          {/* Uso Oggetto / Cura / Riposo */}
+          <div className="space-y-2 rounded-xl border border-[#283142] bg-[#10141c] p-3 text-xs">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-bold text-emerald-200">
+                3. Oggetto / Cura / Riposo
+              </span>
+              <select
+                aria-label="Oggetto suggerito opzionale"
+                value={reqItemId}
+                onChange={(e) => setReqItemId(e.target.value)}
+                className="max-w-[140px] rounded border border-[#303a4f] bg-[#151922] px-1.5 py-0.5 text-[11px] text-slate-200"
+              >
+                <option value="">Qualsiasi oggetto</option>
+                {data.items.map((it) => (
+                  <option key={it.id} value={it.id}>
+                    {it.nameIt}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="grid grid-cols-3 gap-1.5">
+              {(Object.keys(ITEM_OR_REST_LABELS) as MasterItemOrRestKind[]).map(
+                (action) => (
+                  <button
+                    key={action}
+                    type="button"
+                    onClick={() => {
+                      const targets = resolveReqTargets();
+                      if (!targets) return;
+                      void handleSendMasterRequest({
+                        kind: 'item_or_rest',
+                        targetPlayerIds: targets,
+                        subject: reqSubject,
+                        reason: reqReason.trim(),
+                        action,
+                        ...(action === 'item' && reqItemId
+                          ? { itemId: reqItemId }
+                          : {}),
+                      });
+                    }}
+                    className="rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-2 py-1.5 text-[11px] font-bold text-emerald-100 hover:bg-emerald-500/25"
+                  >
+                    {ITEM_OR_REST_LABELS[action]}
+                  </button>
+                ),
+              )}
+            </div>
+          </div>
+
+          {/* Cambio / Schieramento Pokémon */}
+          <div className="space-y-2 rounded-xl border border-[#283142] bg-[#10141c] p-3 text-xs">
+            <div className="font-bold text-sky-200">
+              4. Cambio / Schieramento Pokémon
+            </div>
+            <div className="grid grid-cols-2 gap-1.5">
+              {(Object.keys(SWITCH_POKEMON_LABELS) as MasterSwitchKind[]).map(
+                (action) => (
+                  <button
+                    key={action}
+                    type="button"
+                    onClick={() => {
+                      const targets = resolveReqTargets();
+                      if (!targets) return;
+                      void handleSendMasterRequest({
+                        kind: 'switch_pokemon',
+                        targetPlayerIds: targets,
+                        subject: 'pokemon',
+                        reason: reqReason.trim(),
+                        action,
+                      });
+                    }}
+                    className="rounded-lg border border-sky-500/40 bg-sky-500/15 px-2.5 py-1.5 text-[11px] font-bold text-sky-100 hover:bg-sky-500/25"
+                  >
+                    {SWITCH_POKEMON_LABELS[action]}
+                  </button>
+                ),
+              )}
+            </div>
+          </div>
+        </div>
+      </section>
 
       {/* Blocco 4 (alpha-1.1.S): Toolkit Rapido del Master — 3 Micro-Generatori al Volo */}
       <section
