@@ -280,9 +280,13 @@
     "price": null,
     "rarity": "Comune",
     "descriptionIt": "Bacca naturale molto diffusa.",
-    "effectIt": "Recupera 1 PS.",
+    "effectIt": "Recupera 1 PS. Se tenuta, si consuma automaticamente quando i PS scendono ≤ 50%.",
     "healHp": 1,
-    "inBattleUsable": true
+    "inBattleUsable": true,
+    "isHeldUsable": true,
+    "autoConsumeInBattle": true,
+    "autoTriggerCondition": "hp_below_50",
+    "heldEffect": { "autoBerryTrigger": "hp_below_50" }
   },
   {
     "id": "baccacedro",
@@ -291,10 +295,14 @@
     "price": null,
     "rarity": "Rara",
     "descriptionIt": "La bacca curativa più grande e nutriente.",
-    "effectIt": "Cura 3 PS e 1 Danno Letale.",
+    "effectIt": "Cura 3 PS e 1 Danno Letale. Se tenuta, si consuma automaticamente quando i PS scendono ≤ 50%.",
     "healHp": 3,
     "curesLethal": 1,
-    "inBattleUsable": true
+    "inBattleUsable": true,
+    "isHeldUsable": true,
+    "autoConsumeInBattle": true,
+    "autoTriggerCondition": "hp_below_50",
+    "heldEffect": { "autoBerryTrigger": "hp_below_50" }
   },
   {
     "id": "baccaprugna",
@@ -303,9 +311,13 @@
     "price": null,
     "rarity": "Rara",
     "descriptionIt": "Bacca miracolosa dalle proprietà depurative.",
-    "effectIt": "Cura qualsiasi Alterazione di Stato.",
+    "effectIt": "Cura qualsiasi Alterazione di Stato. Se tenuta, si consuma automaticamente appena si subisce uno Stato.",
     "curesStatuses": "all",
-    "inBattleUsable": true
+    "inBattleUsable": true,
+    "isHeldUsable": true,
+    "autoConsumeInBattle": true,
+    "autoTriggerCondition": "status_ailment",
+    "heldEffect": { "autoBerryTrigger": "status_ailment" }
   },
   {
     "id": "acqua-fresca",
@@ -364,7 +376,9 @@
     "price": 2100,
     "descriptionIt": "Pietra evolutiva che irradia energia Fuoco.",
     "effectIt": "Induce l'evoluzione di specie compatibili.",
-    "inBattleUsable": false
+    "inBattleUsable": false,
+    "isEvolutionStone": true,
+    "evolutionType": "Fire"
   },
   {
     "id": "pietraidrica",
@@ -373,7 +387,9 @@
     "price": 2100,
     "descriptionIt": "Pietra evolutiva che irradia energia Acqua.",
     "effectIt": "Induce l'evoluzione di specie compatibili.",
-    "inBattleUsable": false
+    "inBattleUsable": false,
+    "isEvolutionStone": true,
+    "evolutionType": "Water"
   },
   {
     "id": "pietratuono",
@@ -382,7 +398,9 @@
     "price": 2100,
     "descriptionIt": "Pietra evolutiva che irradia energia Elettro.",
     "effectIt": "Induce l'evoluzione di specie compatibili.",
-    "inBattleUsable": false
+    "inBattleUsable": false,
+    "isEvolutionStone": true,
+    "evolutionType": "Electric"
   },
   {
     "id": "pietrafoglia",
@@ -391,7 +409,9 @@
     "price": 2100,
     "descriptionIt": "Pietra evolutiva che irradia energia Erba.",
     "effectIt": "Induce l'evoluzione di specie compatibili.",
-    "inBattleUsable": false
+    "inBattleUsable": false,
+    "isEvolutionStone": true,
+    "evolutionType": "Grass"
   },
   {
     "id": "pietralunare",
@@ -401,7 +421,8 @@
     "rarity": "Rara",
     "descriptionIt": "Pietra misteriosa nera come il cielo notturno.",
     "effectIt": "Induce l'evoluzione di specie compatibili.",
-    "inBattleUsable": false
+    "inBattleUsable": false,
+    "isEvolutionStone": true
   },
   {
     "id": "acqua-magica",
@@ -752,5 +773,441 @@
     "effectIt": "Insegna Sbadiglio a un Pokémon (limite Percezione + 3).",
     "teachMoveId": "sbadiglio",
     "inBattleUsable": false
+  },
+  {
+    "id": "pietrachiave",
+    "nameIt": "Pietrachiave",
+    "category": "key",
+    "price": null,
+    "rarity": "Molto Rara",
+    "descriptionIt": "Pietra misteriosa incastonata nell'accessorio dell'Allenatore, capace di entrare in risonanza con una Megapietra.",
+    "effectIt": "Consente di attivare e mantenere la Megaevoluzione in lotta (fino a 10 cariche per riposo).",
+    "inBattleUsable": false,
+    "isKeyItem": true,
+    "unlocksTransformation": "mega"
+  },
+  {
+    "id": "cerchio-z",
+    "nameIt": "Cerchio Z",
+    "category": "key",
+    "price": null,
+    "rarity": "Molto Rara",
+    "descriptionIt": "Bracciale sacro di Alola che incanala il Potere Z tra Allenatore e Pokémon.",
+    "effectIt": "Consente di scatenare una Mossa Z (1 volta per lotta) con un Cristallo Z tenuto.",
+    "inBattleUsable": false,
+    "isKeyItem": true,
+    "unlocksTransformation": "z-move"
+  },
+  {
+    "id": "polsino-dynamax",
+    "nameIt": "Polsino Dynamax",
+    "category": "key",
+    "price": null,
+    "rarity": "Molto Rara",
+    "descriptionIt": "Dispositivo di Galar dotato di Desiderio Rosso per controllare l'energia Dynamax.",
+    "effectIt": "Consente di attivare Dynamax o Gigamax in un Punto Energetico attivo (3 Round).",
+    "inBattleUsable": false,
+    "isKeyItem": true,
+    "unlocksTransformation": "dynamax"
+  },
+  {
+    "id": "terasfera",
+    "nameIt": "Terasfera",
+    "category": "key",
+    "price": null,
+    "rarity": "Molto Rara",
+    "descriptionIt": "Sfera cristallina di Paldea che risveglia il fenomeno Teracristal.",
+    "effectIt": "Consente di Teracristallizzare un Pokémon (1 volta per lotta).",
+    "inBattleUsable": false,
+    "isKeyItem": true,
+    "unlocksTransformation": "terastallize"
+  },
+  {
+    "id": "funghi-dynamax",
+    "nameIt": "Funghi Dynamax",
+    "category": "care",
+    "price": null,
+    "rarity": "Molto Rara",
+    "descriptionIt": "Funghi rari intrisi di particelle Galar raccolti sull'Isola dell'Armatura.",
+    "effectIt": "Attiva o disattiva il Fattore Gigamax (canGigamax) su un Pokémon compatibile.",
+    "inBattleUsable": false,
+    "grantsGigamax": true
+  },
+  {
+    "id": "megapietra",
+    "nameIt": "Megapietra",
+    "category": "held",
+    "price": null,
+    "rarity": "Molto Rara",
+    "descriptionIt": "Gemma risonante legata a una specifica specie capace di megaevolversi.",
+    "effectIt": "Se tenuta da una specie con forma Mega e abbinata a una Pietrachiave, permette la Megaevoluzione.",
+    "isMegaStone": true,
+    "heldEffect": { "isMegaStone": true }
+  },
+  {
+    "id": "normium-z",
+    "nameIt": "Normium Z",
+    "category": "held",
+    "price": null,
+    "rarity": "Molto Rara",
+    "descriptionIt": "Cristallo Z che incanala l'energia del Tipo Normale.",
+    "effectIt": "Permette di trasformare una mossa di Tipo Normale in una Mossa Z (+3 Dadi Danno, 1/lotta).",
+    "zCrystalType": "Normal",
+    "heldEffect": { "zCrystalType": "Normal" }
+  },
+  {
+    "id": "pirium-z",
+    "nameIt": "Pirium Z",
+    "category": "held",
+    "price": null,
+    "rarity": "Molto Rara",
+    "descriptionIt": "Cristallo Z che incanala l'energia del Tipo Fuoco.",
+    "effectIt": "Permette di trasformare una mossa di Tipo Fuoco in una Mossa Z (+3 Dadi Danno, 1/lotta).",
+    "zCrystalType": "Fire",
+    "heldEffect": { "zCrystalType": "Fire" }
+  },
+  {
+    "id": "idrium-z",
+    "nameIt": "Idrium Z",
+    "category": "held",
+    "price": null,
+    "rarity": "Molto Rara",
+    "descriptionIt": "Cristallo Z che incanala l'energia del Tipo Acqua.",
+    "effectIt": "Permette di trasformare una mossa di Tipo Acqua in una Mossa Z (+3 Dadi Danno, 1/lotta).",
+    "zCrystalType": "Water",
+    "heldEffect": { "zCrystalType": "Water" }
+  },
+  {
+    "id": "herbium-z",
+    "nameIt": "Herbium Z",
+    "category": "held",
+    "price": null,
+    "rarity": "Molto Rara",
+    "descriptionIt": "Cristallo Z che incanala l'energia del Tipo Erba.",
+    "effectIt": "Permette di trasformare una mossa di Tipo Erba in una Mossa Z (+3 Dadi Danno, 1/lotta).",
+    "zCrystalType": "Grass",
+    "heldEffect": { "zCrystalType": "Grass" }
+  },
+  {
+    "id": "electrium-z",
+    "nameIt": "Electrium Z",
+    "category": "held",
+    "price": null,
+    "rarity": "Molto Rara",
+    "descriptionIt": "Cristallo Z che incanala l'energia del Tipo Elettro.",
+    "effectIt": "Permette di trasformare una mossa di Tipo Elettro in una Mossa Z (+3 Dadi Danno, 1/lotta).",
+    "zCrystalType": "Electric",
+    "heldEffect": { "zCrystalType": "Electric" }
+  },
+  {
+    "id": "glacium-z",
+    "nameIt": "Glacium Z",
+    "category": "held",
+    "price": null,
+    "rarity": "Molto Rara",
+    "descriptionIt": "Cristallo Z che incanala l'energia del Tipo Ghiaccio.",
+    "effectIt": "Permette di trasformare una mossa di Tipo Ghiaccio in una Mossa Z (+3 Dadi Danno, 1/lotta).",
+    "zCrystalType": "Ice",
+    "heldEffect": { "zCrystalType": "Ice" }
+  },
+  {
+    "id": "luctium-z",
+    "nameIt": "Luctium Z",
+    "category": "held",
+    "price": null,
+    "rarity": "Molto Rara",
+    "descriptionIt": "Cristallo Z che incanala l'energia del Tipo Lotta.",
+    "effectIt": "Permette di trasformare una mossa di Tipo Lotta in una Mossa Z (+3 Dadi Danno, 1/lotta).",
+    "zCrystalType": "Fight",
+    "heldEffect": { "zCrystalType": "Fight" }
+  },
+  {
+    "id": "venenium-z",
+    "nameIt": "Venenium Z",
+    "category": "held",
+    "price": null,
+    "rarity": "Molto Rara",
+    "descriptionIt": "Cristallo Z che incanala l'energia del Tipo Veleno.",
+    "effectIt": "Permette di trasformare una mossa di Tipo Veleno in una Mossa Z (+3 Dadi Danno, 1/lotta).",
+    "zCrystalType": "Poison",
+    "heldEffect": { "zCrystalType": "Poison" }
+  },
+  {
+    "id": "terrium-z",
+    "nameIt": "Terrium Z",
+    "category": "held",
+    "price": null,
+    "rarity": "Molto Rara",
+    "descriptionIt": "Cristallo Z che incanala l'energia del Tipo Terra.",
+    "effectIt": "Permette di trasformare una mossa di Tipo Terra in una Mossa Z (+3 Dadi Danno, 1/lotta).",
+    "zCrystalType": "Ground",
+    "heldEffect": { "zCrystalType": "Ground" }
+  },
+  {
+    "id": "volantium-z",
+    "nameIt": "Volantium Z",
+    "category": "held",
+    "price": null,
+    "rarity": "Molto Rara",
+    "descriptionIt": "Cristallo Z che incanala l'energia del Tipo Volante.",
+    "effectIt": "Permette di trasformare una mossa di Tipo Volante in una Mossa Z (+3 Dadi Danno, 1/lotta).",
+    "zCrystalType": "Flying",
+    "heldEffect": { "zCrystalType": "Flying" }
+  },
+  {
+    "id": "psichium-z",
+    "nameIt": "Psichium Z",
+    "category": "held",
+    "price": null,
+    "rarity": "Molto Rara",
+    "descriptionIt": "Cristallo Z che incanala l'energia del Tipo Psico.",
+    "effectIt": "Permette di trasformare una mossa di Tipo Psico in una Mossa Z (+3 Dadi Danno, 1/lotta).",
+    "zCrystalType": "Psychic",
+    "heldEffect": { "zCrystalType": "Psychic" }
+  },
+  {
+    "id": "insectium-z",
+    "nameIt": "Insectium Z",
+    "category": "held",
+    "price": null,
+    "rarity": "Molto Rara",
+    "descriptionIt": "Cristallo Z che incanala l'energia del Tipo Coleottero.",
+    "effectIt": "Permette di trasformare una mossa di Tipo Coleottero in una Mossa Z (+3 Dadi Danno, 1/lotta).",
+    "zCrystalType": "Bug",
+    "heldEffect": { "zCrystalType": "Bug" }
+  },
+  {
+    "id": "petrium-z",
+    "nameIt": "Petrium Z",
+    "category": "held",
+    "price": null,
+    "rarity": "Molto Rara",
+    "descriptionIt": "Cristallo Z che incanala l'energia del Tipo Roccia.",
+    "effectIt": "Permette di trasformare una mossa di Tipo Roccia in una Mossa Z (+3 Dadi Danno, 1/lotta).",
+    "zCrystalType": "Rock",
+    "heldEffect": { "zCrystalType": "Rock" }
+  },
+  {
+    "id": "spectrium-z",
+    "nameIt": "Spectrium Z",
+    "category": "held",
+    "price": null,
+    "rarity": "Molto Rara",
+    "descriptionIt": "Cristallo Z che incanala l'energia del Tipo Spettro.",
+    "effectIt": "Permette di trasformare una mossa di Tipo Spettro in una Mossa Z (+3 Dadi Danno, 1/lotta).",
+    "zCrystalType": "Ghost",
+    "heldEffect": { "zCrystalType": "Ghost" }
+  },
+  {
+    "id": "draconium-z",
+    "nameIt": "Draconium Z",
+    "category": "held",
+    "price": null,
+    "rarity": "Molto Rara",
+    "descriptionIt": "Cristallo Z che incanala l'energia del Tipo Drago.",
+    "effectIt": "Permette di trasformare una mossa di Tipo Drago in una Mossa Z (+3 Dadi Danno, 1/lotta).",
+    "zCrystalType": "Dragon",
+    "heldEffect": { "zCrystalType": "Dragon" }
+  },
+  {
+    "id": "obscurium-z",
+    "nameIt": "Obscurium Z",
+    "category": "held",
+    "price": null,
+    "rarity": "Molto Rara",
+    "descriptionIt": "Cristallo Z che incanala l'energia del Tipo Buio.",
+    "effectIt": "Permette di trasformare una mossa di Tipo Buio in una Mossa Z (+3 Dadi Danno, 1/lotta).",
+    "zCrystalType": "Dark",
+    "heldEffect": { "zCrystalType": "Dark" }
+  },
+  {
+    "id": "metallium-z",
+    "nameIt": "Metallium Z",
+    "category": "held",
+    "price": null,
+    "rarity": "Molto Rara",
+    "descriptionIt": "Cristallo Z che incanala l'energia del Tipo Acciaio.",
+    "effectIt": "Permette di trasformare una mossa di Tipo Acciaio in una Mossa Z (+3 Dadi Danno, 1/lotta).",
+    "zCrystalType": "Steel",
+    "heldEffect": { "zCrystalType": "Steel" }
+  },
+  {
+    "id": "folium-z",
+    "nameIt": "Folium Z",
+    "category": "held",
+    "price": null,
+    "rarity": "Molto Rara",
+    "descriptionIt": "Cristallo Z che incanala l'energia del Tipo Folletto.",
+    "effectIt": "Permette di trasformare una mossa di Tipo Folletto in una Mossa Z (+3 Dadi Danno, 1/lotta).",
+    "zCrystalType": "Fairy",
+    "heldEffect": { "zCrystalType": "Fairy" }
+  },
+  {
+    "id": "sciarpa-seta",
+    "nameIt": "Sciarpa Seta",
+    "category": "held",
+    "price": null,
+    "rarity": "Non comune",
+    "descriptionIt": "Sciarpa pregiata che amplifica la forza espressiva.",
+    "effectIt": "+1 Dado Extra ai Danni delle mosse di Tipo Normale.",
+    "heldEffect": { "boostType": "Normal", "bonusDamageDice": 1 }
+  },
+  {
+    "id": "argenpolvere",
+    "nameIt": "Argenpolvere",
+    "category": "held",
+    "price": null,
+    "rarity": "Non comune",
+    "descriptionIt": "Polvere argentea brillante prodotta da ali di Coleottero.",
+    "effectIt": "+1 Dado Extra ai Danni delle mosse di Tipo Coleottero.",
+    "heldEffect": { "boostType": "Bug", "bonusDamageDice": 1 }
+  },
+  {
+    "id": "occhialineri",
+    "nameIt": "Occhialineri",
+    "category": "held",
+    "price": null,
+    "rarity": "Non comune",
+    "descriptionIt": "Occhiali scuri dall'aria minacciosa.",
+    "effectIt": "+1 Dado Extra ai Danni delle mosse di Tipo Buio.",
+    "heldEffect": { "boostType": "Dark", "bonusDamageDice": 1 }
+  },
+  {
+    "id": "piuma-fatata",
+    "nameIt": "Piuma Fatata",
+    "category": "held",
+    "price": null,
+    "rarity": "Non comune",
+    "descriptionIt": "Piuma iridescente pervasa da energia fatata.",
+    "effectIt": "+1 Dado Extra ai Danni delle mosse di Tipo Folletto.",
+    "heldEffect": { "boostType": "Fairy", "bonusDamageDice": 1 }
+  },
+  {
+    "id": "spettrotarga",
+    "nameIt": "Spettrotarga",
+    "category": "held",
+    "price": null,
+    "rarity": "Non comune",
+    "descriptionIt": "Talismano antico che attira energia spettrale.",
+    "effectIt": "+1 Dado Extra ai Danni delle mosse di Tipo Spettro.",
+    "heldEffect": { "boostType": "Ghost", "bonusDamageDice": 1 }
+  },
+  {
+    "id": "sabbia-soffice",
+    "nameIt": "Sabbia Soffice",
+    "category": "held",
+    "price": null,
+    "rarity": "Non comune",
+    "descriptionIt": "Sabbia fine e leggera ricca di minerali.",
+    "effectIt": "+1 Dado Extra ai Danni delle mosse di Tipo Terra.",
+    "heldEffect": { "boostType": "Ground", "bonusDamageDice": 1 }
+  },
+  {
+    "id": "gelomai",
+    "nameIt": "Gelomai",
+    "category": "held",
+    "price": null,
+    "rarity": "Non comune",
+    "descriptionIt": "Frammento di ghiaccio eterno che non si scioglie mai.",
+    "effectIt": "+1 Dado Extra ai Danni delle mosse di Tipo Ghiaccio.",
+    "heldEffect": { "boostType": "Ice", "bonusDamageDice": 1 }
+  },
+  {
+    "id": "velenaculeo",
+    "nameIt": "Velenaculeo",
+    "category": "held",
+    "price": null,
+    "rarity": "Non comune",
+    "descriptionIt": "Aculeo affilato intriso di tossine.",
+    "effectIt": "+1 Dado Extra ai Danni delle mosse di Tipo Veleno.",
+    "heldEffect": { "boostType": "Poison", "bonusDamageDice": 1 }
+  },
+  {
+    "id": "pietradura",
+    "nameIt": "Pietradura",
+    "category": "held",
+    "price": null,
+    "rarity": "Non comune",
+    "descriptionIt": "Roccia indistruttibile dalla durezza eccezionale.",
+    "effectIt": "+1 Dado Extra ai Danni delle mosse di Tipo Roccia.",
+    "heldEffect": { "boostType": "Rock", "bonusDamageDice": 1 }
+  },
+  {
+    "id": "metalcoperta",
+    "nameIt": "Metalcoperta",
+    "category": "held",
+    "price": null,
+    "rarity": "Non comune",
+    "descriptionIt": "Rivestimento metallico lucente.",
+    "effectIt": "+1 Dado Extra ai Danni delle mosse di Tipo Acciaio.",
+    "heldEffect": { "boostType": "Steel", "bonusDamageDice": 1 }
+  },
+  {
+    "id": "conchinella",
+    "nameIt": "Conchinella",
+    "category": "held",
+    "price": null,
+    "rarity": "Rara",
+    "descriptionIt": "Conchiglia risonante che assorbe l'energia degli attacchi.",
+    "effectIt": "Quando il portatore infligge almeno 1 danno con una mossa offensiva, recupera 1 PS.",
+    "heldEffect": { "shellBell": true }
+  },
+  {
+    "id": "palla-fumo",
+    "nameIt": "Palla Fumo",
+    "category": "held",
+    "price": null,
+    "rarity": "Non comune",
+    "descriptionIt": "Sfera che rilascia una densa cortina fumogena.",
+    "effectIt": "Garantisce la fuga da qualsiasi lotta contro Pokémon selvatici.",
+    "heldEffect": { "smokeBall": true }
+  },
+  {
+    "id": "rocciaumida",
+    "nameIt": "Rocciaumida",
+    "category": "held",
+    "price": null,
+    "rarity": "Non comune",
+    "descriptionIt": "Pietra porosa intrisa d'acqua che prolunga i temporali.",
+    "effectIt": "Estende di +3 Round la durata della Pioggia generata dal portatore.",
+    "weatherRock": "rain",
+    "weatherRockBonusRounds": 3,
+    "heldEffect": { "weatherRock": "rain", "weatherBonusRounds": 3 }
+  },
+  {
+    "id": "rocciacalda",
+    "nameIt": "Rocciacalda",
+    "category": "held",
+    "price": null,
+    "rarity": "Non comune",
+    "descriptionIt": "Pietra incandescente che intensifica la luce solare.",
+    "effectIt": "Estende di +3 Round la durata del Sole Intenso generato dal portatore.",
+    "weatherRock": "sunny",
+    "weatherRockBonusRounds": 3,
+    "heldEffect": { "weatherRock": "sunny", "weatherBonusRounds": 3 }
+  },
+  {
+    "id": "roccialiscia",
+    "nameIt": "Roccialiscia",
+    "category": "held",
+    "price": null,
+    "rarity": "Non comune",
+    "descriptionIt": "Pietra levigata dai venti del deserto.",
+    "effectIt": "Estende di +3 Round la durata della Terrempesta generata dal portatore.",
+    "weatherRock": "sandstorm",
+    "weatherRockBonusRounds": 3,
+    "heldEffect": { "weatherRock": "sandstorm", "weatherBonusRounds": 3 }
+  },
+  {
+    "id": "rocciafredda",
+    "nameIt": "Rocciafredda",
+    "category": "held",
+    "price": null,
+    "rarity": "Non comune",
+    "descriptionIt": "Pietra gelida che alimenta le bufere.",
+    "effectIt": "Estende di +3 Round la durata della Grandine/Neve generata dal portatore.",
+    "weatherRock": "hail",
+    "weatherRockBonusRounds": 3,
+    "heldEffect": { "weatherRock": "hail", "weatherBonusRounds": 3 }
   }
 ]

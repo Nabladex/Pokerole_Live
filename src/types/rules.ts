@@ -175,7 +175,14 @@ export type EnvChallengeId =
   | 'elevated-platforms'
   | 'sprinklers';
 
-export interface BattlefieldState {
+export interface MasterBattleOptions {
+  allowFreeTransformations?: boolean;
+  dynamaxSpotActive?: boolean;
+  hideMoveEffectiveness?: boolean;
+  freePokeballs?: boolean;
+}
+
+export interface BattlefieldState extends MasterBattleOptions {
   terrain: TerrainId;
   attackerHazards: EntryHazardId[];
   defenderHazards: EntryHazardId[];

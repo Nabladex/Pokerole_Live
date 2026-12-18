@@ -2,8 +2,11 @@ import { rollChanceDice, type ChanceRollResult } from './dice';
 import { calculateDerivedStats } from './ranks';
 import type {
   ActiveTransformation,
+  BattlefieldState,
   DefenseRuleMode,
+  ItemData,
   MoveCategory,
+  MoveData,
   PokemonInstance,
   PokemonSpecies,
   PokemonType,
@@ -337,4 +340,351 @@ export function getZMoveMaxEffects(rank: RankId): number {
     case 'champion':
       return 6;
   }
+}
+
+// ---------------------------------------------------------------------------
+// Rilevamento Trasformazioni & Mappatura Mosse Dynamax
+// ---------------------------------------------------------------------------
+
+export const Z_CRYSTAL_TYPE_MAP: Record<string, PokemonType> = {
+  'normium-z': 'Normal',
+  'pirium-z': 'Fire',
+  'idrium-z': 'Water',
+  'herbium-z': 'Grass',
+  'electrium-z': 'Electric',
+  'glacium-z': 'Ice',
+  'luctium-z': 'Fight',
+  'venenium-z': 'Poison',
+  'terrium-z': 'Ground',
+  'volantium-z': 'Flying',
+  'psichium-z': 'Psychic',
+  'insectium-z': 'Bug',
+  'petrium-z': 'Rock',
+  'spectrium-z': 'Ghost',
+  'draconium-z': 'Dragon',
+  'obscurium-z': 'Dark',
+  'metallium-z': 'Steel',
+  'folium-z': 'Fairy',
+};
+
+export function getZCrystalType(
+  heldItemId?: string,
+  itemsMap?: Record<string, ItemData>,
+): PokemonType | null {
+  if (!heldItemId) return null;
+  const item = itemsMap?.[heldItemId];
+  return (
+    item?.zCrystalType ??
+    item?.heldEffect?.zCrystalType ??
+    Z_CRYSTAL_TYPE_MAP[heldItemId] ??
+    null
+  );
+}
+
+export function isMegaStoneItem(
+  heldItemId?: string,
+  itemsMap?: Record<string, ItemData>,
+): boolean {
+  if (!heldItemId) return false;
+  const item = itemsMap?.[heldItemId];
+  if (item?.isMegaStone || item?.heldEffect?.isMegaStone) return true;
+  return heldItemId === 'megapietra' || heldItemId.endsWith('-ite');
+}
+
+export function getMegaFormsForSpecies(
+  species: PokemonSpecies,
+  allSpecies?: PokemonSpecies[],
+): PokemonSpecies[] {
+  if (!allSpecies || allSpecies.length === 0) return [];
+  return allSpecies.filter(
+    (entry) =>
+      entry.dexNumber === species.dexNumber &&
+      (entry.id.startsWith('mega-') || entry.id.includes('-mega')),
+  );
+}
+
+export function getGigamaxFormsForSpecies(
+  species: PokemonSpecies,
+  allSpecies?: PokemonSpecies[],
+): PokemonSpecies[] {
+  if (!allSpecies || allSpecies.length === 0) return [];
+  return allSpecies.filter(
+    (entry) =>
+      entry.dexNumber === species.dexNumber &&
+      (entry.id.includes('gmax') || entry.id.includes('gigamax')),
+  );
+}
+
+export interface DynamaxMoveMapping {
+  moveId: string;
+  originalNameIt: string;
+  dynamaxNameIt: string;
+  isBarrier: boolean;
+  isGigamax: boolean;
+  type: PokemonType;
+  category: MoveCategory;
+  bonusDamageDice: number;
+}
+
+export function mapMoveToDynamaxMove(
+  move: MoveData,
+  isGigamax = false,
+): DynamaxMoveMapping {
+  const isBarrier = move.category === 'Support';
+  return {
+    moveId: move.id,
+    originalNameIt: move.nameIt,
+    dynamaxNameIt: getDynamaxMoveNameIt(move.type, move.category),
+    isBarrier,
+    isGigamax,
+    type: move.type,
+    category: move.category,
+    bonusDamageDice: isBarrier ? 0 : DYNAMAX_DAMAGE_BONUS_DICE,
+  };
+}
+
+export function mapMovesToDynamaxMoves(
+  moves: MoveData[],
+  isGigamax = false,
+): DynamaxMoveMapping[] {
+  return moves.map((move) => mapMoveToDynamaxMove(move, isGigamax));
+}
+
+export interface TransformationDetectionContext {
+  currentTransform?: ActiveTransformation;
+  battlefield?: BattlefieldState;
+  allowFreeTransformations?: boolean;
+  dynamaxSpotActive?: boolean;
+  teraUsedInBattle?: boolean;
+  allSpecies?: PokemonSpecies[];
+  hasMegaForm?: boolean;
+  hasGigamaxForm?: boolean;
+  itemsMap?: Record<string, ItemData>;
+}
+
+export interface AvailableTransformationsResult {
+  mega: {
+    available: boolean;
+    hasMegaStone: boolean;
+    hasMegaForm: boolean;
+    hasKeystone: boolean;
+    chargesRemaining: number;
+    reasonIt: string;
+  };
+  zMove: {
+    available: boolean;
+    alreadyUsed: boolean;
+    hasZRing: boolean;
+    heldZCrystalType: PokemonType | null;
+    compatibleZMoveIds: string[];
+    reasonIt: string;
+  };
+  dynamax: {
+    available: boolean;
+    mode: 'dynamax' | 'gigamax';
+    isGigamax: boolean;
+    hasDynamaxBand: boolean;
+    dynamaxSpotActive: boolean;
+    reasonIt: string;
+  };
+  terastallize: {
+    available: boolean;
+    alreadyUsed: boolean;
+    hasTeraOrb: boolean;
+    teraType: PokemonType;
+    reasonIt: string;
+  };
+  morphosynchro: {
+    unlocked: boolean;
+    level: MorphosynchroInfo['level'];
+    info: MorphosynchroInfo;
+  };
+  anyAvailable: boolean;
+}
+
+function hasBagItem(trainer: Trainer, itemId: string): boolean {
+  return (trainer.inventory?.[itemId] ?? 0) > 0;
+}
+
+export function getAvailableTransformations(
+  trainer: Trainer,
+  pokemon: PokemonInstance,
+  species: PokemonSpecies,
+  moves: MoveData[],
+  context: TransformationDetectionContext = {},
+): AvailableTransformationsResult {
+  const currentTransform = context.currentTransform;
+  const allowFree = Boolean(
+    context.allowFreeTransformations ??
+      context.battlefield?.allowFreeTransformations,
+  );
+  const dynamaxSpotActive = Boolean(
+    context.dynamaxSpotActive ?? context.battlefield?.dynamaxSpotActive,
+  );
+  const activeKind: TransformationKind = currentTransform?.kind ?? 'none';
+  const alreadyMainTransformed = activeKind !== 'none';
+  const isFainted = pokemon.currentHp <= 0;
+
+  // 1. Megaevoluzione
+  const hasMegaStone = isMegaStoneItem(pokemon.heldItem, context.itemsMap);
+  const megaForms = getMegaFormsForSpecies(species, context.allSpecies);
+  const hasMegaForm = Boolean(
+    context.hasMegaForm ||
+      megaForms.length > 0 ||
+      species.id.startsWith('mega-'),
+  );
+  const hasKeystone = hasBagItem(trainer, 'pietrachiave');
+  const chargesRemaining = trainer.megaCharges ?? MAX_MEGA_KEYSTONE_CHARGES;
+
+  let megaAvailable = false;
+  let megaReasonIt = '';
+  if (isFainted) {
+    megaReasonIt = `${pokemon.nickname} è svenuto.`;
+  } else if (alreadyMainTransformed) {
+    megaReasonIt = `Trasformazione già attiva (${TRANSFORMATION_LABELS_IT[activeKind]}).`;
+  } else if (!hasMegaForm) {
+    megaReasonIt = `${species.name} non possiede una forma Mega nel Pokédex.`;
+  } else if (!allowFree && !hasMegaStone) {
+    megaReasonIt = 'Serve una Megapietra equipaggiata.';
+  } else if (!allowFree && !hasKeystone) {
+    megaReasonIt = 'Serve una Pietrachiave nello Zaino.';
+  } else if (!allowFree && chargesRemaining <= 0) {
+    megaReasonIt = 'Pietrachiave scarica (0 cariche rimaste).';
+  } else {
+    megaAvailable = true;
+    megaReasonIt = allowFree
+      ? 'Megaevoluzione disponibile (Override Master).'
+      : `Megaevoluzione pronta (${chargesRemaining}/${MAX_MEGA_KEYSTONE_CHARGES} cariche).`;
+  }
+
+  // 2. Mossa Z (1 uso/lotta)
+  const zAlreadyUsed = Boolean(currentTransform?.zMoveUsed);
+  const hasZRing = hasBagItem(trainer, 'cerchio-z');
+  const heldZCrystalType = getZCrystalType(pokemon.heldItem, context.itemsMap);
+  const knownMoves =
+    pokemon.knownMoveIds.length > 0
+      ? moves.filter((m) => pokemon.knownMoveIds.includes(m.id))
+      : moves;
+  const compatibleZMoveIds = heldZCrystalType
+    ? knownMoves
+        .filter((m) => m.type === heldZCrystalType)
+        .map((m) => m.id)
+    : allowFree
+      ? knownMoves.map((m) => m.id)
+      : [];
+
+  let zAvailable = false;
+  let zReasonIt = '';
+  if (isFainted) {
+    zReasonIt = `${pokemon.nickname} è svenuto.`;
+  } else if (zAlreadyUsed) {
+    zReasonIt = 'Mossa Z già utilizzata in questa lotta (1/lotta).';
+  } else if (!allowFree && !hasZRing) {
+    zReasonIt = 'Serve un Cerchio Z nello Zaino.';
+  } else if (!allowFree && !heldZCrystalType) {
+    zReasonIt = 'Serve un Cristallo Z compatibile equipaggiato.';
+  } else if (compatibleZMoveIds.length === 0) {
+    zReasonIt = heldZCrystalType
+      ? `Nessuna mossa conosciuta di Tipo ${heldZCrystalType} per il Cristallo Z.`
+      : 'Nessuna mossa disponibile per la Mossa Z.';
+  } else {
+    zAvailable = true;
+    zReasonIt = allowFree
+      ? `Mossa Z disponibile su ${compatibleZMoveIds.length} mosse (Override Master).`
+      : `Mossa Z ${heldZCrystalType} pronta (${compatibleZMoveIds.length} mosse compatibili).`;
+  }
+
+  // 3. Dynamax / Gigamax
+  const hasDynamaxBand = hasBagItem(trainer, 'polsino-dynamax');
+  const gmaxForms = getGigamaxFormsForSpecies(species, context.allSpecies);
+  const isGigamax = Boolean(
+    pokemon.canGigamax || context.hasGigamaxForm || gmaxForms.length > 0,
+  );
+  const dynamaxMode: 'dynamax' | 'gigamax' = isGigamax ? 'gigamax' : 'dynamax';
+
+  let dynamaxAvailable = false;
+  let dynamaxReasonIt = '';
+  if (isFainted) {
+    dynamaxReasonIt = `${pokemon.nickname} è svenuto.`;
+  } else if (alreadyMainTransformed) {
+    dynamaxReasonIt = `Trasformazione già attiva (${TRANSFORMATION_LABELS_IT[activeKind]}).`;
+  } else if (!allowFree && !hasDynamaxBand) {
+    dynamaxReasonIt = 'Serve un Polsino Dynamax nello Zaino.';
+  } else if (!allowFree && !dynamaxSpotActive) {
+    dynamaxReasonIt = 'Serve un Punto Energetico Dynamax attivo.';
+  } else {
+    dynamaxAvailable = true;
+    dynamaxReasonIt = allowFree
+      ? `${isGigamax ? 'Gigamax' : 'Dynamax'} disponibile (Override Master).`
+      : `${isGigamax ? 'Gigamax' : 'Dynamax'} pronto per 3 Round.`;
+  }
+
+  // 4. Teracristallizzazione (1 uso/lotta)
+  const teraAlreadyUsed = Boolean(
+    context.teraUsedInBattle || activeKind === 'terastallize',
+  );
+  const hasTeraOrb = hasBagItem(trainer, 'terasfera');
+  const teraType: PokemonType = pokemon.teraType ?? species.types[0];
+
+  let teraAvailable = false;
+  let teraReasonIt = '';
+  if (isFainted) {
+    teraReasonIt = `${pokemon.nickname} è svenuto.`;
+  } else if (teraAlreadyUsed) {
+    teraReasonIt = 'Teracristallizzazione già utilizzata in questa lotta (1/lotta).';
+  } else if (alreadyMainTransformed) {
+    teraReasonIt = `Trasformazione già attiva (${TRANSFORMATION_LABELS_IT[activeKind]}).`;
+  } else if (!allowFree && !hasTeraOrb) {
+    teraReasonIt = 'Serve una Terasfera nello Zaino.';
+  } else {
+    teraAvailable = true;
+    teraReasonIt = allowFree
+      ? `Teracristallizzazione (${teraType}) disponibile (Override Master).`
+      : `Teracristallizzazione (${teraType}) pronta.`;
+  }
+
+  // 5. Morfosintonia
+  const morphoInfo = getMorphosynchroInfo(pokemon);
+  const morphoUnlocked = morphoInfo.level >= 1;
+
+  return {
+    mega: {
+      available: megaAvailable,
+      hasMegaStone,
+      hasMegaForm,
+      hasKeystone,
+      chargesRemaining,
+      reasonIt: megaReasonIt,
+    },
+    zMove: {
+      available: zAvailable,
+      alreadyUsed: zAlreadyUsed,
+      hasZRing,
+      heldZCrystalType,
+      compatibleZMoveIds,
+      reasonIt: zReasonIt,
+    },
+    dynamax: {
+      available: dynamaxAvailable,
+      mode: dynamaxMode,
+      isGigamax,
+      hasDynamaxBand,
+      dynamaxSpotActive,
+      reasonIt: dynamaxReasonIt,
+    },
+    terastallize: {
+      available: teraAvailable,
+      alreadyUsed: teraAlreadyUsed,
+      hasTeraOrb,
+      teraType,
+      reasonIt: teraReasonIt,
+    },
+    morphosynchro: {
+      unlocked: morphoUnlocked,
+      level: morphoInfo.level,
+      info: morphoInfo,
+    },
+    anyAvailable:
+      megaAvailable || zAvailable || dynamaxAvailable || teraAvailable,
+  };
 }

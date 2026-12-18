@@ -28,6 +28,7 @@ export const ITEM_CATEGORY_LABELS_IT: Record<ItemCategory, string> = {
   held: 'Strumenti Tenuti',
   vitamin: 'Vitamine',
   tm: 'MT / DT',
+  key: 'Oggetti Chiave',
 };
 
 /** Corebook 3.0 ITA p. 125: Pokémarket pays 50% of base price (or 500 ₽ for rare unsellable items if Master allows). */
@@ -198,7 +199,17 @@ export function applyItemToPokemon(
   let nextStatuses = [...pokemon.statuses];
   let nextHappiness = pokemon.happiness;
   let nextLethalDamage = pokemon.lethalDamage ?? 0;
+  let nextCanGigamax = pokemon.canGigamax;
   const effects: string[] = [];
+
+  if (item.grantsGigamax || item.id === 'funghi-dynamax') {
+    nextCanGigamax = !pokemon.canGigamax;
+    effects.push(
+      nextCanGigamax
+        ? 'Fattore Gigamax attivato'
+        : 'Fattore Gigamax disattivato',
+    );
+  }
 
   if (item.healFull) {
     nextHp = derived.maxHp;
@@ -263,6 +274,7 @@ export function applyItemToPokemon(
     currentHp: nextHp,
     statuses: nextStatuses,
     happiness: nextHappiness,
+    ...(nextCanGigamax !== undefined ? { canGigamax: nextCanGigamax } : {}),
     ...(pokemon.lethalDamage !== undefined || nextLethalDamage > 0
       ? { lethalDamage: nextLethalDamage }
       : {}),
@@ -385,5 +397,15 @@ export function applyRewardToTrainerAndTeam(
   };
 }
 
-export { HELD_ITEM_EFFECTS, getHeldItemEffect } from './heldItems';
+export {
+  CHOICE_ITEM_IDS,
+  HELD_ITEM_EFFECTS,
+  getHeldItemBattleMetadata,
+  getHeldItemEffect,
+  getHeldItemWarnings,
+  getWeatherRockBonusRounds,
+  tryTriggerHeldBerry,
+  type HeldBerryTriggerResult,
+  type HeldItemBattleMetadata,
+} from './heldItems';
 

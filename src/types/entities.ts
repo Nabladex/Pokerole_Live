@@ -3,8 +3,10 @@ import type {
   BattlefieldState,
   DefenseRuleMode,
   DetailedStatModifiers,
+  MasterBattleOptions,
   PhysicalAttributeKey,
   PokemonSkillKey,
+  PokemonType,
   RankId,
   SocialAttributeKey,
   StatModifiers,
@@ -34,6 +36,11 @@ export interface PokemonInstance {
   heldItem?: string;
   overcomeLimitMoveId?: string;
   specialWildTag?: 'none' | 'boss' | 'shadow' | 'uncatchable';
+  canGigamax?: boolean;
+  teraType?: PokemonType;
+  flinched?: boolean;
+  trappedRounds?: number;
+  choiceLockedMoveId?: string | null;
   notes?: string;
 }
 
@@ -80,6 +87,7 @@ export interface Trainer {
   badgeList?: TrainerBadge[];
   inventory?: Record<string, number>;
   megaCharges?: number;
+  pcBox?: PokemonInstance[];
 }
 
 export interface CombatLogEntry {
@@ -90,7 +98,7 @@ export interface CombatLogEntry {
   text: string;
 }
 
-export interface ArenaState {
+export interface ArenaState extends MasterBattleOptions {
   attackerId: string | null;
   defenderId: string | null;
   round: number;

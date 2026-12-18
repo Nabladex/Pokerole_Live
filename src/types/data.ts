@@ -6,6 +6,8 @@ import type {
   SkillKey,
   StatModifiers,
   StatusAilmentId,
+  TransformationKind,
+  WeatherId,
 } from './rules';
 
 export interface TypeChartEntry {
@@ -116,7 +118,10 @@ export type ItemCategory =
   | 'evolution'
   | 'held'
   | 'vitamin'
-  | 'tm';
+  | 'tm'
+  | 'key';
+
+export type BerryAutoTriggerCondition = 'hp_below_50' | 'status_ailment';
 
 export interface HeldItemEffect {
   boostType?: PokemonType;
@@ -135,6 +140,13 @@ export interface HeldItemEffect {
   toxicOrb?: boolean;
   rockyHelmet?: boolean;
   heavyDutyBoots?: boolean;
+  shellBell?: boolean;
+  smokeBall?: boolean;
+  weatherRock?: WeatherId;
+  weatherBonusRounds?: number;
+  zCrystalType?: PokemonType;
+  isMegaStone?: boolean;
+  autoBerryTrigger?: BerryAutoTriggerCondition;
   removeImmunities?: boolean;
   removeGroundImmunity?: boolean;
 }
@@ -157,5 +169,18 @@ export interface ItemData {
   ballId?: string;
   teachMoveId?: string;
   heldEffect?: HeldItemEffect;
+  isKeyItem?: boolean;
+  unlocksTransformation?: TransformationKind | 'z-move';
+  grantsGigamax?: boolean;
+  zCrystalType?: PokemonType;
+  isMegaStone?: boolean;
+  megaSpeciesId?: string;
+  isEvolutionStone?: boolean;
+  evolutionType?: PokemonType;
+  weatherRock?: WeatherId;
+  weatherRockBonusRounds?: number;
+  isHeldUsable?: boolean;
+  autoConsumeInBattle?: boolean;
+  autoTriggerCondition?: BerryAutoTriggerCondition;
 }
 
