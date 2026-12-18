@@ -9,7 +9,15 @@ import {
   getHeldItemBattleMetadata,
   getHeldItemEffect,
   getWeatherRockBonusRounds,
+  isHeldItemActive,
 } from './heldItems';
+import {
+  getEffectiveMoveFlags,
+  getEffectiveMoveType,
+  resolveDynamicMoveBonus,
+  resolveSpecialDamageFormula,
+  resolveSpecialPostMoveEffects,
+} from './moveFormulas';
 import {
   RANK_CONFIGS,
   calculateDerivedStats,
@@ -776,6 +784,7 @@ export interface DamageInput {
   useZMove?: boolean;
   defenderCover?: CoverLevel;
   envChallenge?: EnvChallengeId;
+  itemsMap?: Record<string, ItemData>;
 }
 
 export interface DamageBreakdown {
@@ -795,6 +804,11 @@ export interface DamageBreakdown {
   damagePainPenalty: number;
   typeEffectiveness: TypeEffectivenessResult;
   formulaText: string;
+  fixedDamage?: number;
+  applyLethalDamage?: number;
+  knockOffDefenderItem?: boolean;
+  dynamicBonusDice?: number;
+  dynamicBonusNotes?: string[];
 }
 
 export interface ChanceEffectRoll {
@@ -819,6 +833,8 @@ export interface DamageRollResult {
   lifeOrbNote?: string;
   shellBellHealToAttacker?: number;
   shellBellNote?: string;
+  applyLethalDamage?: number;
+  knockOffDefenderItem?: boolean;
   formulaSummaryText: string;
 }
 
@@ -862,13 +878,22 @@ export function calculateDamagePool(
       ? [input.defenderTransform.teraType]
       : defenderSpecies.types;
 
-  const typeEffectiveness = getTypeEffectiveness(
-    move.type,
-    effectiveDefenderTypes,
-    typeChart,
-    effectiveDefenderAbility,
-    defender.heldItem,
-  );
+  const effectiveMoveType = getEffectiveMoveType(move, weather);
+  const specialFormula = resolveSpecialDamageFormula({
+    move,
+    attacker,
+    defender,
+  });
+
+  const typeEffectiveness = specialFormula?.ignoreAllImmunities
+    ? { modifier: 0 as const, immune: false, labelIt: 'Neutro (ignora immunità)' }
+    : getTypeEffectiveness(
+        effectiveMoveType,
+        effectiveDefenderTypes,
+        typeChart,
+        effectiveDefenderAbility,
+        isHeldItemActive(defender) ? defender.heldItem : undefined,
+      );
 
   if (move.category === 'Support') {
     return {
@@ -965,10 +990,20 @@ export function calculateDamagePool(
     targetDefenseValue = Math.min(12, targetDefenseValue + 2);
   }
 
-  if (typeEffectiveness.immune || isSoundImmune) {
-    const effResult = isSoundImmune
-      ? { modifier: 0 as const, immune: true, labelIt: 'Immune (Antisuono)' }
-      : typeEffectiveness;
+  const isPurogeloIceImmune =
+    move.id.trim().toLowerCase() === 'purogelo' &&
+    effectiveDefenderTypes.includes('Ice');
+
+  if (
+    typeEffectiveness.immune ||
+    isPurogeloIceImmune ||
+    (!specialFormula?.ignoreAllImmunities && isSoundImmune)
+  ) {
+    const effResult = isPurogeloIceImmune
+      ? { modifier: 0 as const, immune: true, labelIt: 'Immune (Tipo Ghiaccio)' }
+      : isSoundImmune
+        ? { modifier: 0 as const, immune: true, labelIt: 'Immune (Antisuono)' }
+        : typeEffectiveness;
     return {
       isSupport: false,
       immune: true,
@@ -986,6 +1021,31 @@ export function calculateDamagePool(
       damagePainPenalty: 0,
       typeEffectiveness: effResult,
       formulaText: `${effResult.labelIt} → 0 Danni`,
+    };
+  }
+
+  if (specialFormula?.fixedDamage !== undefined) {
+    return {
+      isSupport: false,
+      immune: false,
+      attackStatLabel: isSpecial ? 'Speciale' : 'Forza',
+      attackStatValue: 0,
+      movePower: 0,
+      stab: 0,
+      criticalBonus: 0,
+      abilityBonus: 0,
+      extraDice: 0,
+      targetDefenseLabel: 'Ignorata',
+      targetDefenseValue: 0,
+      rawPool: specialFormula.fixedDamage,
+      finalDicePool: 0,
+      damagePainPenalty: 0,
+      typeEffectiveness,
+      formulaText: specialFormula.labelIt,
+      fixedDamage: specialFormula.fixedDamage,
+      ...(specialFormula.applyLethalDamage
+        ? { applyLethalDamage: specialFormula.applyLethalDamage }
+        : {}),
     };
   }
 
@@ -1059,11 +1119,10 @@ export function calculateDamagePool(
   if (attackerAb === 'sharpness' && move.isCutter) {
     abilityBonus += 2;
   }
-  if (
-    (attackerAb === 'tough-claws' || attackerAb === 'iron-fist') &&
-    !isSpecial &&
-    !move.isRanged
-  ) {
+  if (attackerAb === 'tough-claws' && !isSpecial && !move.isRanged) {
+    abilityBonus += 1;
+  }
+  if (attackerAb === 'iron-fist' && getEffectiveMoveFlags(move).isPunch) {
     abilityBonus += 1;
   }
   if (attackerAb === 'hustle' && !isSpecial) {
@@ -1078,13 +1137,13 @@ export function calculateDamagePool(
   }
   if (
     effectiveDefenderAbility === 'thick-fat' &&
-    (move.type === 'Fire' || move.type === 'Ice')
+    (effectiveMoveType === 'Fire' || effectiveMoveType === 'Ice')
   ) {
     abilityBonus -= 1;
   }
   if (
     effectiveDefenderAbility === 'fluffy' &&
-    move.type === 'Fire'
+    effectiveMoveType === 'Fire'
   ) {
     abilityBonus += 1;
   }
@@ -1098,48 +1157,72 @@ export function calculateDamagePool(
   // Weather, Terrain & Environmental Challenge damage dice modifiers (Corebook pp. 82, 92-95)
   let fieldBonus = 0;
   if (weather === 'sunny') {
-    if (move.type === 'Fire') fieldBonus += 1;
-    if (move.type === 'Water') fieldBonus -= 1;
+    if (effectiveMoveType === 'Fire') fieldBonus += 1;
+    if (effectiveMoveType === 'Water') fieldBonus -= 1;
   } else if (weather === 'rain') {
-    if (move.type === 'Water') fieldBonus += 1;
-    if (move.type === 'Fire') fieldBonus -= 1;
-  } else if (weather === 'hail' && move.type === 'Ice') {
+    if (effectiveMoveType === 'Water') fieldBonus += 1;
+    if (effectiveMoveType === 'Fire') fieldBonus -= 1;
+  } else if (weather === 'hail' && effectiveMoveType === 'Ice') {
     fieldBonus += 1;
   }
 
   const terrain = input.terrain ?? 'none';
-  if (terrain === 'grassy' && move.type === 'Grass') fieldBonus += 1;
-  if (terrain === 'electric' && move.type === 'Electric') fieldBonus += 1;
-  if (terrain === 'psychic' && move.type === 'Psychic') fieldBonus += 1;
-  if (terrain === 'misty' && move.type === 'Dragon') fieldBonus -= 1;
+  if (terrain === 'grassy' && effectiveMoveType === 'Grass') fieldBonus += 1;
+  if (terrain === 'electric' && effectiveMoveType === 'Electric') fieldBonus += 1;
+  if (terrain === 'psychic' && effectiveMoveType === 'Psychic') fieldBonus += 1;
+  if (terrain === 'misty' && effectiveMoveType === 'Dragon') fieldBonus -= 1;
 
   if (envChallenge === 'elevated-platforms' && move.isRanged) {
     fieldBonus += 1;
   }
   if (envChallenge === 'sprinklers') {
-    if (move.type === 'Water' || move.type === 'Electric') fieldBonus += 1;
-    if (move.type === 'Fire') fieldBonus -= 1;
+    if (effectiveMoveType === 'Water' || effectiveMoveType === 'Electric') fieldBonus += 1;
+    if (effectiveMoveType === 'Fire') fieldBonus -= 1;
   }
 
-  const attackerHeld = getHeldItemEffect(attacker.heldItem);
+  const attackerHeld = isHeldItemActive(attacker)
+    ? getHeldItemEffect(attacker.heldItem, input.itemsMap)
+    : undefined;
   let heldItemBonus = 0;
   if (attackerHeld?.bonusDamageDice) {
-    if (!attackerHeld.boostType || attackerHeld.boostType === move.type) {
+    if (!attackerHeld.boostType || attackerHeld.boostType === effectiveMoveType) {
       heldItemBonus += attackerHeld.bonusDamageDice;
     }
   }
 
-  const rawPool =
-    attackStatValue +
-    move.power +
-    stab +
-    criticalBonus +
-    abilityBonus +
-    fieldBonus +
-    heldItemBonus +
-    transformDamageBonus +
-    extraDice -
-    targetDefenseValue;
+  const attackerDex = getEffectivePhysicalAttribute(
+    attacker,
+    'dexterity',
+    attackerModifiers,
+  );
+  const dynamicBonus = resolveDynamicMoveBonus({
+    move,
+    attacker,
+    defender,
+    attackerSpecies,
+    defenderSpecies,
+    attackerDexterity: attackerDex,
+    defenderDexterity: defenderDerived.effectiveDexterity,
+    attackerModifiers,
+    defenderModifiers: isAttackerUnaware ? undefined : defenderModifiers,
+    weather,
+    itemsMap: input.itemsMap,
+  });
+
+  const isSpecialOverridePool = specialFormula?.dicePoolOverride !== undefined;
+  const rawPool = isSpecialOverridePool
+    ? specialFormula.dicePoolOverride!
+    : attackStatValue +
+      move.power +
+      dynamicBonus.bonusDice +
+      stab +
+      criticalBonus +
+      abilityBonus +
+      fieldBonus +
+      heldItemBonus +
+      transformDamageBonus +
+      extraDice -
+      targetDefenseValue;
 
   const finalDicePool = Math.max(1, rawPool);
 
@@ -1148,6 +1231,7 @@ export function calculateDamagePool(
     attackerSpecies.baseHp +
     attacker.attributes.vitality +
     (attacker.isAlpha ? 2 : 0) +
+    (attacker.vitaminHpBonus ?? 0) +
     attackerRankCfg.flatStatBonus;
 
   const attackerPain = getPainPenalization(
@@ -1156,7 +1240,7 @@ export function calculateDamagePool(
   ).penalty;
 
   const damagePainIgnored =
-    ignorePainWithWill || isTypeImmuneToPainByAbility(attacker, move.type);
+    ignorePainWithWill || isTypeImmuneToPainByAbility(attacker, effectiveMoveType);
 
   const damagePainPenalty = damagePainIgnored
     ? 0
@@ -1166,6 +1250,11 @@ export function calculateDamagePool(
     `${attackStatValue} ${attackStatLabel}`,
     `${move.power} Mossa`,
   ];
+  if (dynamicBonus.bonusDice !== 0) {
+    terms.push(
+      `${dynamicBonus.bonusDice > 0 ? '+' : ''}${dynamicBonus.bonusDice} Dinamico`,
+    );
+  }
   if (stab > 0) terms.push(`${stab} STAB`);
   if (criticalBonus > 0) terms.push(`${criticalBonus} Critico`);
   if (abilityBonus !== 0) {
@@ -1186,25 +1275,30 @@ export function calculateDamagePool(
     !isInfiltrator && coverCfg.defenseBonus > 0
       ? ` (incl. +${coverCfg.defenseBonus} Riparo)`
       : '';
-  const formulaText = `${terms.join(' + ')} - ${targetDefenseValue} ${targetDefenseLabel}${coverTag} = ${finalDicePool} d6`;
+  const formulaText = isSpecialOverridePool
+    ? specialFormula.labelIt
+    : `${terms.join(' + ')} - ${targetDefenseValue} ${targetDefenseLabel}${coverTag} = ${finalDicePool} d6`;
 
   return {
     isSupport: false,
     immune: false,
     attackStatLabel,
     attackStatValue,
-    movePower: move.power,
+    movePower: move.power + dynamicBonus.bonusDice,
     stab,
     criticalBonus,
     abilityBonus,
     extraDice,
-    targetDefenseLabel,
-    targetDefenseValue,
+    targetDefenseLabel: isSpecialOverridePool ? 'Ignorata' : targetDefenseLabel,
+    targetDefenseValue: isSpecialOverridePool ? 0 : targetDefenseValue,
     rawPool,
     finalDicePool,
     damagePainPenalty,
     typeEffectiveness,
     formulaText,
+    ...(dynamicBonus.knockOffDefenderItem ? { knockOffDefenderItem: true } : {}),
+    ...(dynamicBonus.bonusDice !== 0 ? { dynamicBonusDice: dynamicBonus.bonusDice } : {}),
+    ...(dynamicBonus.notes.length > 0 ? { dynamicBonusNotes: dynamicBonus.notes } : {}),
   };
 }
 
@@ -1224,6 +1318,22 @@ export function rollDamage(
       typeModifierApplied: 0,
       finalDamage: 0,
       chanceResults: [],
+      formulaSummaryText: breakdown.formulaText,
+    };
+  }
+
+  if (breakdown.fixedDamage !== undefined) {
+    return {
+      breakdown,
+      diceRoll: { dice: [], successes: breakdown.fixedDamage, diceCount: 0 },
+      rolledSuccesses: breakdown.fixedDamage,
+      baseDamage: breakdown.fixedDamage,
+      typeModifierApplied: 0,
+      finalDamage: breakdown.fixedDamage,
+      chanceResults: [],
+      ...(breakdown.applyLethalDamage
+        ? { applyLethalDamage: breakdown.applyLethalDamage }
+        : {}),
       formulaSummaryText: breakdown.formulaText,
     };
   }
@@ -1324,15 +1434,21 @@ export function rollDamage(
       contactNotes.push('Cartavetro/Spineferrate: attaccante subisce 1 danno da contatto!');
     }
 
-    const defenderHeld = getHeldItemEffect(input.defender.heldItem);
+    const defenderHeld = isHeldItemActive(input.defender)
+      ? getHeldItemEffect(input.defender.heldItem, input.itemsMap)
+      : undefined;
     if (defenderHeld?.rockyHelmet) {
       contactRecoilToAttacker += 1;
       contactNotes.push('Bitorzolelmo: attaccante subisce 1 danno da contatto!');
     }
   }
 
-  const attackerHeld = getHeldItemEffect(input.attacker.heldItem);
-  const attackerHeldMeta = getHeldItemBattleMetadata(input.attacker.heldItem);
+  const attackerHeld = isHeldItemActive(input.attacker)
+    ? getHeldItemEffect(input.attacker.heldItem, input.itemsMap)
+    : undefined;
+  const attackerHeldMeta = isHeldItemActive(input.attacker)
+    ? getHeldItemBattleMetadata(input.attacker.heldItem, input.itemsMap)
+    : getHeldItemBattleMetadata(undefined, input.itemsMap);
   const lifeOrbRecoilToAttacker = attackerHeld?.lifeOrb ? 1 : undefined;
   const lifeOrbNote = attackerHeld?.lifeOrb
     ? 'Assorbisfera: attaccante subisce 1 danno!'
@@ -1392,6 +1508,7 @@ export function rollDamage(
     lifeOrbNote,
     shellBellHealToAttacker,
     shellBellNote,
+    ...(breakdown.knockOffDefenderItem ? { knockOffDefenderItem: true } : {}),
     formulaSummaryText,
   };
 }
@@ -1639,13 +1756,15 @@ export function processEndOfRoundStatuses(
   pokemon: PokemonInstance,
   species?: PokemonSpecies,
   defenseMode: DefenseRuleMode = 'videogame',
-  options?: { weather?: WeatherId; terrain?: TerrainId },
+  options?: { weather?: WeatherId; terrain?: TerrainId; rng?: () => number },
 ): {
   updatedPokemon: PokemonInstance;
   totalDamage: number;
+  leechSeedHealForOpponent?: number;
   events: string[];
 } {
   let totalDamage = 0;
+  let leechSeedHealForOpponent = 0;
   const events: string[] = [];
 
   const updatedStatuses = pokemon.statuses.map((status) => {
@@ -1698,6 +1817,31 @@ export function processEndOfRoundStatuses(
     events.push(`${pokemon.nickname} subisce 1 danno dalla Tempesta di Sabbia.`);
   }
 
+  // Parassiseme (Corebook 3.0 ITA: 2 dadi danno neutrale a fine Round, cura l'avversario)
+  if (pokemon.isSeeded && pokemon.currentHp > 0) {
+    const seedRoll = rollDicePool(2, options?.rng ?? Math.random);
+    const seedDmg = seedRoll.successes;
+    if (seedDmg > 0) {
+      totalDamage += seedDmg;
+      leechSeedHealForOpponent = seedDmg;
+      events.push(
+        `${pokemon.nickname} subisce ${seedDmg} ${
+          seedDmg === 1 ? 'danno' : 'danni'
+        } da Parassiseme (l'avversario recupera ${seedDmg} PS).`,
+      );
+    } else {
+      events.push(`${pokemon.nickname} resiste a Parassiseme questo Round (0 successi su 2 d6).`);
+    }
+  }
+
+  // Maledizione Spettro (danno continuo di fine Round)
+  if (pokemon.isCursed && pokemon.currentHp > 0) {
+    totalDamage += 1;
+    events.push(
+      `${pokemon.nickname} subisce 1 danno dalla Maledizione Spettrale.`,
+    );
+  }
+
   let nextHp = Math.max(0, pokemon.currentHp - totalDamage);
   let nextPokemon: PokemonInstance = {
     ...pokemon,
@@ -1715,7 +1859,9 @@ export function processEndOfRoundStatuses(
     }
   }
 
-  const held = getHeldItemEffect(pokemon.heldItem);
+  const held = isHeldItemActive(pokemon)
+    ? getHeldItemEffect(pokemon.heldItem)
+    : undefined;
   if (held?.leftovers && nextHp > 0 && species) {
     const derived = calculateDerivedStats(nextPokemon, species, defenseMode);
     if (nextHp < derived.maxHp) {
@@ -1752,6 +1898,7 @@ export function processEndOfRoundStatuses(
   return {
     updatedPokemon: nextPokemon,
     totalDamage,
+    ...(leechSeedHealForOpponent > 0 ? { leechSeedHealForOpponent } : {}),
     events,
   };
 }
@@ -2001,7 +2148,9 @@ export function resolveEntryHazardsOnSwitch(
     };
   }
 
-  const held = getHeldItemEffect(pokemon.heldItem);
+  const held = isHeldItemActive(pokemon)
+    ? getHeldItemEffect(pokemon.heldItem)
+    : undefined;
   if (held?.heavyDutyBoots) {
     return {
       updatedPokemon: pokemon,
@@ -2299,6 +2448,11 @@ export interface PostMoveEffectsInput {
   damageDealt: number;
   attacker: PokemonInstance;
   defender?: PokemonInstance;
+  attackerTypes?: PokemonType[];
+  defenderTypes?: PokemonType[];
+  attackerMaxHp?: number;
+  attackerTransform?: ActiveTransformation;
+  defenderTransform?: ActiveTransformation;
   weather?: WeatherId;
   terrain?: TerrainId;
   chanceResults?: ChanceEffectRoll[];
@@ -2322,6 +2476,18 @@ export interface PostMoveEffectsResult {
   preservesInitiativeAndActions: boolean;
   applyFlinchToDefender: boolean;
   applyTrappedRoundsToDefender: number;
+  clearAttackerHazards?: boolean;
+  clearAllHazards?: boolean;
+  clearAllScreens?: boolean;
+  clearAttackerTrapped?: boolean;
+  clearAttackerLeechSeed?: boolean;
+  resetAllStatModifiers?: boolean;
+  resetDefenderStatModifiers?: boolean;
+  setAttackerTailwindRounds?: number;
+  applyLeechSeedToDefender?: boolean;
+  applyCurseToDefender?: boolean;
+  attackerSelfHpCost?: number;
+  attackerStatChanges?: Partial<StatModifiers>;
   eventsIt: string[];
 }
 
@@ -2390,8 +2556,11 @@ export function resolvePostMoveEffects(
   }
 
   // 2. Conchinella (Shell Bell)
+  const activeAttackerItem = isHeldItemActive(attacker)
+    ? attacker.heldItem
+    : undefined;
   const attackerHeldMeta = getHeldItemBattleMetadata(
-    attacker.heldItem,
+    activeAttackerItem,
     itemsMap,
   );
   const shellBellHealHp =
@@ -2409,7 +2578,7 @@ export function resolvePostMoveEffects(
   let weatherRounds = 0;
   if (nextWeather) {
     weatherRockBonusRounds = getWeatherRockBonusRounds(
-      attacker.heldItem,
+      activeAttackerItem,
       nextWeather,
       itemsMap,
     );
@@ -2500,6 +2669,21 @@ export function resolvePostMoveEffects(
     );
   }
 
+  // 9. Pulizia Campo, Effetti Persistenti & Setup Speciali (alpha-2.3.S)
+  const specialPost = resolveSpecialPostMoveEffects({
+    move,
+    attacker,
+    defender,
+    attackerTypes: input.attackerTypes,
+    defenderTypes: input.defenderTypes,
+    attackerMaxHp: input.attackerMaxHp,
+    attackerTransform: input.attackerTransform,
+    defenderTransform: input.defenderTransform,
+  });
+  if (specialPost.eventsIt.length > 0) {
+    eventsIt.push(...specialPost.eventsIt);
+  }
+
   return {
     drainHealHp,
     shellBellHealHp,
@@ -2517,6 +2701,24 @@ export function resolvePostMoveEffects(
     preservesInitiativeAndActions,
     applyFlinchToDefender,
     applyTrappedRoundsToDefender,
+    ...(specialPost.clearAttackerHazards ? { clearAttackerHazards: true } : {}),
+    ...(specialPost.clearAllHazards ? { clearAllHazards: true } : {}),
+    ...(specialPost.clearAllScreens ? { clearAllScreens: true } : {}),
+    ...(specialPost.clearAttackerTrapped ? { clearAttackerTrapped: true } : {}),
+    ...(specialPost.clearAttackerLeechSeed ? { clearAttackerLeechSeed: true } : {}),
+    ...(specialPost.resetAllStatModifiers ? { resetAllStatModifiers: true } : {}),
+    ...(specialPost.resetDefenderStatModifiers ? { resetDefenderStatModifiers: true } : {}),
+    ...(specialPost.setAttackerTailwindRounds > 0
+      ? { setAttackerTailwindRounds: specialPost.setAttackerTailwindRounds }
+      : {}),
+    ...(specialPost.applyLeechSeedToDefender ? { applyLeechSeedToDefender: true } : {}),
+    ...(specialPost.applyCurseToDefender ? { applyCurseToDefender: true } : {}),
+    ...(specialPost.attackerSelfHpCost > 0
+      ? { attackerSelfHpCost: specialPost.attackerSelfHpCost }
+      : {}),
+    ...(Object.keys(specialPost.attackerStatChanges).length > 0
+      ? { attackerStatChanges: specialPost.attackerStatChanges }
+      : {}),
     eventsIt,
   };
 }
@@ -2603,13 +2805,14 @@ export interface MoveEffectivenessPreview {
  * accounting for Support moves ('none'), active defender Tera Type, and known ability/item immunities.
  */
 export function getMoveEffectivenessPreview(
-  move: Pick<MoveData, 'type' | 'category' | 'isSound'>,
-  defender: Pick<PokemonInstance, 'abilityId' | 'heldItem'>,
+  move: Pick<MoveData, 'type' | 'category' | 'isSound'> & { id?: string },
+  defender: Pick<PokemonInstance, 'abilityId' | 'heldItem' | 'itemKnockedOff'>,
   defenderSpecies: Pick<PokemonSpecies, 'types'>,
   typeChart: TypeChart,
   options?: {
     defenderTransform?: ActiveTransformation;
     attackerAbilityId?: string;
+    weather?: WeatherId;
   },
 ): MoveEffectivenessPreview {
   const effectiveDefenderTypes: PokemonType[] =
@@ -2651,12 +2854,16 @@ export function getMoveEffectivenessPreview(
     };
   }
 
+  const effectiveMoveType = move.id
+    ? getEffectiveMoveType({ id: move.id, type: move.type }, options?.weather)
+    : move.type;
+
   const eff = getTypeEffectiveness(
-    move.type,
+    effectiveMoveType,
     effectiveDefenderTypes,
     typeChart,
     effectiveDefenderAbility,
-    defender.heldItem,
+    isHeldItemActive(defender) ? defender.heldItem : undefined,
   );
 
   if (eff.immune) {

@@ -199,6 +199,8 @@ export interface BattlefieldState extends MasterBattleOptions {
   envChallenge?: EnvChallengeId;
   extraAttackerIds?: string[];
   extraDefenderIds?: string[];
+  attackerTailwindRounds?: number;
+  defenderTailwindRounds?: number;
 }
 
 export type TimeOfDayId = 'day' | 'night';
@@ -353,12 +355,28 @@ export interface PendingEntryAbilityPrompt {
   side: 'attacker' | 'defender' | 'player' | 'foe';
   abilityId: string;
   abilityNameIt: string;
-  effectKind: 'weather' | 'terrain' | 'intimidate';
+  effectKind:
+    | 'weather'
+    | 'terrain'
+    | 'intimidate'
+    | 'download'
+    | 'intrepid-sword'
+    | 'dauntless-shield'
+    | 'pressure'
+    | 'frisk'
+    | 'trace'
+    | 'imposter'
+    | 'orichalcum-pulse'
+    | 'hadron-engine';
   summaryIt: string;
   weather?: WeatherType;
   weatherRounds?: number;
   terrain?: TerrainType;
   terrainRounds?: number;
+  statBoost?: Partial<StatModifiers>;
+  copiedAbilityId?: string;
+  revealedItemId?: string;
+  infoOnly?: boolean;
 }
 
 export interface BattleVictorySummary {

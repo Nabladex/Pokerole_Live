@@ -887,6 +887,18 @@ export function cleanPokemonAfterBattle(
     flinched: false,
     trappedRounds: 0,
     choiceLockedMoveId: null,
+    itemKnockedOff: false,
+    isSeeded: false,
+    isCursed: false,
+    isInfatuated: false,
+    tauntedRounds: 0,
+    encoreRounds: 0,
+    volatileAbilityId: undefined,
+    disguiseBroken: false,
+    iceFaceBroken: false,
+    bladeFormeActive: undefined,
+    emergencyExitTriggered: false,
+    lastDamageTakenThisRound: undefined,
   };
 }
 

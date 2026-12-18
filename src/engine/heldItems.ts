@@ -82,6 +82,12 @@ export const HELD_ITEM_EFFECTS: Record<string, HeldItemEffect> = {
   baccaprugna: { autoBerryTrigger: 'status_ailment' },
 };
 
+export function isHeldItemActive(
+  pokemon?: Pick<PokemonInstance, 'heldItem' | 'itemKnockedOff'> | null,
+): boolean {
+  return Boolean(pokemon?.heldItem && !pokemon?.itemKnockedOff);
+}
+
 export function getHeldItemEffect(
   heldItemId?: string,
   itemsMap?: Record<string, ItemData>,
@@ -134,7 +140,7 @@ export function tryTriggerHeldBerry(
   defenseMode: DefenseRuleMode,
   itemsMap?: Record<string, ItemData>,
 ): HeldBerryTriggerResult {
-  const heldId = pokemon.heldItem;
+  const heldId = isHeldItemActive(pokemon) ? pokemon.heldItem : undefined;
   if (!heldId || pokemon.currentHp <= 0) {
     return {
       triggered: false,
@@ -306,7 +312,7 @@ export function getHeldItemWarnings(
   move?: MoveData,
   itemsMap?: Record<string, ItemData>,
 ): string[] {
-  const heldId = pokemon.heldItem;
+  const heldId = isHeldItemActive(pokemon) ? pokemon.heldItem : undefined;
   if (!heldId) return [];
 
   const warnings: string[] = [];

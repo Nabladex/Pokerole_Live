@@ -1,5 +1,5 @@
 import { hasAbility } from './abilities';
-import { getHeldItemEffect } from './heldItems';
+import { getHeldItemEffect, isHeldItemActive } from './heldItems';
 import type {
   DefenseRuleMode,
   PhysicalAttributeKey,
@@ -288,7 +288,9 @@ export function getEffectivePhysicalAttribute(
   modifiers?: StatModifiers,
 ): number {
   const base = pokemon.attributes[attr];
-  const held = getHeldItemEffect(pokemon.heldItem);
+  const held = isHeldItemActive(pokemon)
+    ? getHeldItemEffect(pokemon.heldItem)
+    : undefined;
 
   if (attr === 'dexterity') {
     const moveMod = modifiers?.dexterity ?? 0;
@@ -333,10 +335,14 @@ export function calculateDerivedStats(
   species: PokemonSpecies,
   defenseMode: DefenseRuleMode,
   modifiers?: StatModifiers,
+  options?: { tailwindActive?: boolean },
 ): DerivedPokemonStats {
   const rankCfg = RANK_CONFIGS[pokemon.rank];
   const alphaHpBonus = pokemon.isAlpha ? 2 : 0;
-  const held = getHeldItemEffect(pokemon.heldItem);
+  const vitaminHpBonus = pokemon.vitaminHpBonus ?? 0;
+  const held = isHeldItemActive(pokemon)
+    ? getHeldItemEffect(pokemon.heldItem)
+    : undefined;
   const evioliteBonus =
     held?.eviolite && species.evolutiveStage !== 'Final' ? 1 : 0;
 
@@ -344,6 +350,7 @@ export function calculateDerivedStats(
     species.baseHp +
     pokemon.attributes.vitality +
     alphaHpBonus +
+    vitaminHpBonus +
     rankCfg.flatStatBonus;
 
   const maxWill = pokemon.attributes.insight + 3 + rankCfg.flatStatBonus;
@@ -369,11 +376,14 @@ export function calculateDerivedStats(
   const effectiveDefense = clampCombatStat(baseDefense + defMod);
   const effectiveSpDefense = clampCombatStat(baseSpDefense + spDefMod);
 
-  const effectiveDexterity = getEffectivePhysicalAttribute(
+  const baseEffectiveDex = getEffectivePhysicalAttribute(
     pokemon,
     'dexterity',
     modifiers,
   );
+  const effectiveDexterity = options?.tailwindActive
+    ? clampCombatStat(baseEffectiveDex + 2)
+    : baseEffectiveDex;
   const effectiveStrength = getEffectivePhysicalAttribute(
     pokemon,
     'strength',

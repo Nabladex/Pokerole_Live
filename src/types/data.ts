@@ -62,6 +62,8 @@ export interface MoveData {
   isBite?: boolean;
   isCutter?: boolean;
   isSound?: boolean;
+  isPunch?: boolean;
+  isBullet?: boolean;
   isPowder?: boolean;
   isWind?: boolean;
   isLethal?: boolean;
@@ -150,6 +152,16 @@ export interface HeldItemEffect {
   removeImmunities?: boolean;
   removeGroundImmunity?: boolean;
   powerHerb?: boolean;
+  whiteHerb?: boolean;
+  mentalHerb?: boolean;
+  airBalloon?: boolean;
+  weaknessPolicy?: boolean;
+  lightClay?: boolean;
+  blackSludge?: boolean;
+  focusBand?: boolean;
+  wideLens?: boolean;
+  vitaminAttribute?: PhysicalAttributeKey | 'hp';
+  tradeEvolutionItem?: boolean;
 }
 
 export interface ItemData {
@@ -183,5 +195,7 @@ export interface ItemData {
   isHeldUsable?: boolean;
   autoConsumeInBattle?: boolean;
   autoTriggerCondition?: BerryAutoTriggerCondition;
+  vitaminAttribute?: PhysicalAttributeKey | 'hp';
+  tradeEvolutionItem?: boolean;
 }
 
