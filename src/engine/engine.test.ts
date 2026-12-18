@@ -5,6 +5,18 @@ import typeChartData from '../../public/data/typeChart.json';
 import abilitiesData from '../../public/data/abilities.json';
 import itemsData from '../../public/data/items.json';
 import { isHeldItemActive } from './heldItems';
+import type { PokemonInstance } from '../types';
+import {
+  canUseMoveAsPriorityReaction,
+  checkEmergencyExitTrigger,
+  checkStatusImmunityByAbility,
+  getEffectiveAbilityId,
+  isImmuneToIndirectDamage,
+  resolveEntryAbilityApplication,
+  resolveStanceChangeBeforeMove,
+  resolveStatChangeWithAbilities,
+  shouldRestoreIceFace,
+} from './abilities';
 import {
   DEFAULT_SCENE_CLOCK,
   getEffectiveMoveFlags,
@@ -4605,6 +4617,495 @@ describe('alpha-2.3.S Blocco A - Formule Mosse Speciali & Campo', () => {
     expect(derived.maxHp).toBe(6 + 3 + 2);
   });
 });
+
+describe('alpha-2.3.S Blocco B - Abilità Meccaniche Complete', () => {
+  const mkB = (overrides: Partial<PokemonInstance> = {}): PokemonInstance => ({
+    instanceId: 'b-1',
+    speciesId: 'test',
+    nickname: 'Tester',
+    rank: 'standard',
+    abilityId: '',
+    nature: 'Seria',
+    attributes: { strength: 3, dexterity: 3, vitality: 3, special: 3, insight: 3 },
+    socialAttributes: { tough: 2, cool: 2, beauty: 2, cute: 2, clever: 2 },
+    skills: { brawl: 2, channel: 2, clash: 1, evasion: 1, alert: 1 },
+    currentHp: 10,
+    currentWill: 6,
+    trainingPoints: 0,
+    happiness: 3,
+    loyalty: 3,
+    knownMoveIds: ['tackle'],
+    statuses: [],
+    ...overrides,
+  });
+
+  const mkSp = (
+    types: [PokemonType] | [PokemonType, PokemonType] = ['Normal'],
+    baseHp = 7,
+  ): PokemonSpecies => ({
+    id: 'test',
+    dexNumber: 1,
+    name: 'Testmon',
+    types,
+    baseHp,
+    suggestedRank: 'standard',
+    evolutiveStage: 'Final',
+    evolutionInfoIt: '',
+    heightM: 1,
+    weightKg: 10,
+    attributes: {
+      strength: { min: 1, max: 5 },
+      dexterity: { min: 1, max: 5 },
+      vitality: { min: 1, max: 5 },
+      special: { min: 1, max: 5 },
+      insight: { min: 1, max: 5 },
+    },
+    abilities: [],
+    descriptionIt: '',
+    learnset: [],
+  });
+
+  const mkMv = (overrides: Partial<MoveData> = {}): MoveData => ({
+    id: 'tackle',
+    nameIt: 'Azione',
+    name: 'Tackle',
+    type: 'Normal',
+    category: 'Physical',
+    power: 2,
+    accuracyAttributes: ['dexterity'],
+    accuracySkills: ['brawl'],
+    target: 'single',
+    isRanged: false,
+    isSound: false,
+    effectIt: '',
+    chanceEffects: [],
+    ...overrides,
+  });
+
+  const chart = typeChartData as TypeChart;
+
+  it('B.1: Download, Traccia (volatileAbilityId), Indagine (heldItem), Ritmo d’Oricalco, Motore Adronico, Spargisemi e Sputasabbia', () => {
+    // Download: Dif < Dif.Sp. -> +1 Forza
+    const dlPhys = detectEntryAbilityPrompt({
+      combatantRefId: 'p1',
+      pokemonId: 'porygon',
+      pokemonName: 'Porygon',
+      side: 'attacker',
+      abilityId: 'download',
+      opponentEffectiveDefense: 2,
+      opponentEffectiveSpDefense: 4,
+    });
+    expect(dlPhys?.statBoost).toEqual({ strength: 1 });
+    expect(resolveEntryAbilityApplication(dlPhys!).selfStatChanges).toEqual({ strength: 1 });
+
+    // Download: Dif >= Dif.Sp. -> +1 Speciale
+    const dlSpec = detectEntryAbilityPrompt({
+      combatantRefId: 'p1',
+      pokemonId: 'porygon',
+      pokemonName: 'Porygon',
+      side: 'attacker',
+      abilityId: 'download',
+      opponentEffectiveDefense: 4,
+      opponentEffectiveSpDefense: 4,
+    });
+    expect(dlSpec?.statBoost).toEqual({ special: 1 });
+
+    // Traccia: copia abilità copiabile e ignora non copiabili
+    const tracePrompt = detectEntryAbilityPrompt({
+      combatantRefId: 'p1',
+      pokemonId: 'ralts',
+      pokemonName: 'Ralts',
+      side: 'attacker',
+      abilityId: 'traccia',
+      opponentAbilityIds: ['fantasmanto', 'levitazione'],
+    });
+    expect(tracePrompt?.copiedAbilityId).toBe('levitate');
+    const traced = mkB({ abilityId: 'traccia', volatileAbilityId: tracePrompt?.copiedAbilityId });
+    expect(getEffectiveAbilityId(traced)).toBe('levitate');
+    expect(hasAbility(traced, 'levitazione')).toBe(true);
+
+    // Indagine: rivela heldItem attivo o segnala rimozione
+    const friskActive = detectEntryAbilityPrompt({
+      combatantRefId: 'p1',
+      pokemonId: 'banette',
+      pokemonName: 'Banette',
+      side: 'attacker',
+      abilityId: 'indagine',
+      opponentHeldItem: 'avanzi',
+      opponentItemKnockedOff: false,
+    });
+    expect(friskActive?.revealedItemId).toBe('avanzi');
+    const friskKnocked = detectEntryAbilityPrompt({
+      combatantRefId: 'p1',
+      pokemonId: 'banette',
+      pokemonName: 'Banette',
+      side: 'attacker',
+      abilityId: 'indagine',
+      opponentHeldItem: 'avanzi',
+      opponentItemKnockedOff: true,
+    });
+    expect(friskKnocked?.revealedItemId).toBeUndefined();
+
+    // Ritmo d'Oricalco & Motore Adronico: attivano Sole/Campo + bonus passivi
+    const korai = detectEntryAbilityPrompt({
+      combatantRefId: 'p1',
+      pokemonId: 'koraidon',
+      pokemonName: 'Koraidon',
+      side: 'attacker',
+      abilityId: 'ritmo-doricalco',
+      currentWeather: 'none',
+    });
+    expect(korai?.weather).toBe('sunny');
+    const koraiStats = calculateDerivedStats(
+      mkB({ abilityId: 'ritmo-doricalco' }),
+      mkSp(['Fight', 'Dragon']),
+      'videogame',
+      undefined,
+      { weather: 'sunny' },
+    );
+    expect(koraiStats.clashPhysicalPool).toBe(3 + 2 + 1); // str 3 + 2 (sunny) + clash 1
+
+    const mirai = detectEntryAbilityPrompt({
+      combatantRefId: 'p2',
+      pokemonId: 'miraidon',
+      pokemonName: 'Miraidon',
+      side: 'attacker',
+      abilityId: 'motore-adronico',
+      currentTerrain: 'none',
+    });
+    expect(mirai?.terrain).toBe('electric');
+    const miraiStats = calculateDerivedStats(
+      mkB({ abilityId: 'motore-adronico' }),
+      mkSp(['Electric', 'Dragon']),
+      'videogame',
+      undefined,
+      { terrain: 'electric' },
+    );
+    expect(miraiStats.clashSpecialPool).toBe(3 + 2 + 1); // spe 3 + 2 (electric) + clash 1
+
+    // Spargisemi & Sputasabbia
+    const seedPost = resolvePostMoveEffects({
+      move: mkMv({ category: 'Physical', isRanged: false }),
+      damageDealt: 2,
+      attacker: mkB(),
+      defender: mkB({ abilityId: 'spargisemi' }),
+    });
+    expect(seedPost.nextTerrain).toBe('grassy');
+
+    const sandPost = resolvePostMoveEffects({
+      move: mkMv({ category: 'Physical', isRanged: false }),
+      damageDealt: 2,
+      attacker: mkB(),
+      defender: mkB({ abilityId: 'sputasabbia' }),
+    });
+    expect(sandPost.nextWeather).toBe('sandstorm');
+  });
+
+  it('B.2: Magidifesa (con/senza Rompiforma), Magiscudo, Antiproiettile e Vento Propizio', () => {
+    const shedinja = mkB({ abilityId: 'magidifesa', currentHp: 1 });
+    const shedSpecies = mkSp(['Bug', 'Ghost'], 1);
+
+    // Non superefficace -> bloccato da Magidifesa
+    const blocked = calculateDamagePool(
+      {
+        attacker: mkB({ abilityId: '' }),
+        attackerSpecies: mkSp(['Water']),
+        defender: shedinja,
+        defenderSpecies: shedSpecies,
+        move: mkMv({ type: 'Water', category: 'Special' }),
+        defenseMode: 'videogame',
+      },
+      chart,
+    );
+    expect(blocked.immune).toBe(true);
+    expect(blocked.finalDicePool).toBe(0);
+
+    // Superefficace -> passa
+    const superHit = calculateDamagePool(
+      {
+        attacker: mkB({ abilityId: '' }),
+        attackerSpecies: mkSp(['Fire']),
+        defender: shedinja,
+        defenderSpecies: shedSpecies,
+        move: mkMv({ type: 'Fire', category: 'Special' }),
+        defenseMode: 'videogame',
+      },
+      chart,
+    );
+    expect(superHit.immune).toBe(false);
+    expect(superHit.finalDicePool).toBeGreaterThan(0);
+
+    // Rompiforma ignora Magidifesa
+    const moldBreak = calculateDamagePool(
+      {
+        attacker: mkB({ abilityId: 'rompiforma' }),
+        attackerSpecies: mkSp(['Water']),
+        defender: shedinja,
+        defenderSpecies: shedSpecies,
+        move: mkMv({ type: 'Water', category: 'Special' }),
+        defenseMode: 'videogame',
+      },
+      chart,
+    );
+    expect(moldBreak.immune).toBe(false);
+
+    // Magicscudo: immune a danni indiretti (stati, meteo, trappole, Assorbisfera)
+    const clef = mkB({
+      abilityId: 'magicscudo',
+      heldItem: 'assorbisfera',
+      statuses: [{ id: 'poison', roundsElapsed: 0, treatmentSuccesses: 0 }],
+      isSeeded: true,
+      isCursed: true,
+    });
+    expect(isImmuneToIndirectDamage(clef)).toBe(true);
+    const eorMagic = processEndOfRoundStatuses(clef, mkSp(['Fairy']), 'videogame', {
+      weather: 'sandstorm',
+      rng: () => 0.99,
+    });
+    expect(eorMagic.totalDamage).toBe(0);
+    const hazMagic = resolveEntryHazardsOnSwitch(
+      clef,
+      mkSp(['Fairy']),
+      ['stealth-rock', 'spikes'],
+      chart,
+    );
+    expect(hazMagic.totalDamage).toBe(0);
+    const lifeOrbRoll = rollDamage(
+      {
+        attacker: clef,
+        attackerSpecies: mkSp(['Fairy']),
+        defender: mkB(),
+        defenderSpecies: mkSp(['Normal']),
+        move: mkMv({ type: 'Fairy', category: 'Special' }),
+        defenseMode: 'videogame',
+      },
+      chart,
+      () => 0.9,
+    );
+    expect(lifeOrbRoll.lifeOrbRecoilToAttacker).toBeUndefined();
+
+    // Antiproiettile: -1 dado su mossa Proiettile
+    const baseBullet = calculateDamagePool(
+      {
+        attacker: mkB(),
+        attackerSpecies: mkSp(['Ghost']),
+        defender: mkB({ abilityId: '' }),
+        defenderSpecies: mkSp(['Normal']),
+        move: mkMv({ id: 'palla-ombra', nameIt: 'Palla Ombra', type: 'Ghost', category: 'Special', power: 3 }),
+        defenseMode: 'videogame',
+      },
+      chart,
+    );
+    const bulletProof = calculateDamagePool(
+      {
+        attacker: mkB(),
+        attackerSpecies: mkSp(['Ghost']),
+        defender: mkB({ abilityId: 'antiproiettile' }),
+        defenderSpecies: mkSp(['Normal']),
+        move: mkMv({ id: 'palla-ombra', nameIt: 'Palla Ombra', type: 'Ghost', category: 'Special', power: 3 }),
+        defenseMode: 'videogame',
+      },
+      chart,
+    );
+    expect(bulletProof.finalDicePool).toBe(Math.max(0, baseBullet.finalDicePool - 1));
+
+    // Vento Propizio: immune a mossa Vento + boost +1 Forza
+    const windImm = calculateDamagePool(
+      {
+        attacker: mkB(),
+        attackerSpecies: mkSp(['Flying']),
+        defender: mkB({ abilityId: 'vento-propizio' }),
+        defenderSpecies: mkSp(['Normal']),
+        move: mkMv({ id: 'raffica', nameIt: 'Raffica', type: 'Flying', category: 'Special' }),
+        defenseMode: 'videogame',
+      },
+      chart,
+    );
+    expect(windImm.immune).toBe(true);
+    const windPost = resolvePostMoveEffects({
+      move: mkMv({ id: 'raffica', nameIt: 'Raffica', type: 'Flying', category: 'Special' }),
+      damageDealt: 0,
+      attacker: mkB(),
+      defender: mkB({ abilityId: 'vento-propizio' }),
+    });
+    expect(windPost.defenderStatBoosts?.strength).toBe(1);
+  });
+
+  it('B.2: Inversione, Metalprotezione (non ignorabile) e riflesso Blindospecchio', () => {
+    const contrary = resolveStatChangeWithAbilities({
+      target: 'inversione',
+      source: '',
+      stat: 'strength',
+      delta: -2,
+      isSelfInflicted: true,
+    });
+    expect(contrary.effectiveDelta).toBe(2);
+    expect(contrary.inverted).toBe(true);
+
+    const metal = resolveStatChangeWithAbilities({
+      target: 'metalprotezione',
+      source: 'rompiforma',
+      stat: 'defense',
+      delta: -1,
+      isSelfInflicted: false,
+    });
+    expect(metal.blocked).toBe(true);
+    expect(metal.effectiveDelta).toBe(0);
+
+    const mirror = resolveStatChangeWithAbilities({
+      target: 'blindospecchio',
+      source: '',
+      stat: 'defense',
+      delta: -1,
+      isSelfInflicted: false,
+    });
+    expect(mirror.blocked).toBe(true);
+    expect(mirror.reflectedToSource).toEqual({ stat: 'defense', delta: -1 });
+  });
+
+  it('B.2: Velencura, Acceleratore, Idratazione e Corpogelo a fine Round', () => {
+    const sp = mkSp(['Normal'], 7); // maxHp = 10
+    const gliscor = mkB({
+      abilityId: 'velencura',
+      currentHp: 6,
+      statuses: [{ id: 'poison', roundsElapsed: 0, treatmentSuccesses: 0 }],
+    });
+    const phRes = processEndOfRoundStatuses(gliscor, sp, 'videogame');
+    expect(phRes.totalDamage).toBe(0);
+    expect(phRes.updatedPokemon.currentHp).toBe(7);
+
+    const ninjask = mkB({ abilityId: 'acceleratore', currentHp: 8 });
+    const sbRes = processEndOfRoundStatuses(ninjask, sp, 'videogame');
+    expect(sbRes.speedBoostTriggered).toBe(true);
+
+    const vaporeon = mkB({
+      abilityId: 'idratazione',
+      currentHp: 8,
+      statuses: [{ id: 'paralysis', roundsElapsed: 1, treatmentSuccesses: 0 }],
+    });
+    const hydRes = processEndOfRoundStatuses(vaporeon, sp, 'videogame', { weather: 'rain' });
+    expect(hydRes.updatedPokemon.statuses).toHaveLength(0);
+
+    const glalie = mkB({ abilityId: 'corpogelo', currentHp: 6 });
+    const ibRes = processEndOfRoundStatuses(glalie, mkSp(['Ice'], 7), 'videogame', {
+      weather: 'hail',
+    });
+    expect(ibRes.updatedPokemon.currentHp).toBe(7);
+  });
+
+  it('B.2: Burla (inclusa immunità Buio) e Aliraffica', () => {
+    const prankster = mkB({ abilityId: 'burla', currentHp: 10 });
+    const supportMove = mkMv({ category: 'Support', type: 'Status' as PokemonType });
+    expect(canUseMoveAsPriorityReaction(prankster, supportMove, ['Normal']).canReact).toBe(true);
+    const vsDark = canUseMoveAsPriorityReaction(prankster, supportMove, ['Dark']);
+    expect(vsDark.canReact).toBe(false);
+    expect(vsDark.targetImmune).toBe(true);
+
+    const darkPreview = getMoveEffectivenessPreview(
+      { type: 'Normal', category: 'Support' },
+      mkB(),
+      mkSp(['Dark']),
+      chart,
+      { attackerAbilityId: 'burla' },
+    );
+    expect(darkPreview.immune).toBe(true);
+
+    const talon = mkB({ abilityId: 'aliraffica', currentHp: 10 });
+    const flyingMove = mkMv({ category: 'Physical', type: 'Flying' });
+    expect(canUseMoveAsPriorityReaction({ ...talon, maxHp: 10 }, flyingMove).canReact).toBe(true);
+    expect(canUseMoveAsPriorityReaction({ ...talon, currentHp: 8, maxHp: 10 }, flyingMove).canReact).toBe(false);
+  });
+
+  it('B.3: Immunità stati (Sale Purificante, Corpo Aureo, Insonnia, Scioltezza, Forza Interiore)', () => {
+    const sp = mkSp(['Normal'], 7);
+    expect(inflictStatus(mkB({ abilityId: 'sale-purificante' }), sp, 'burn1').appliedId).toBeNull();
+    expect(inflictStatus(mkB({ abilityId: 'insonnia' }), sp, 'sleep').appliedId).toBeNull();
+    expect(inflictStatus(mkB({ abilityId: 'scioltezza' }), sp, 'paralysis').appliedId).toBeNull();
+    expect(checkStatusImmunityByAbility('forza-interiore', 'flinched').immune).toBe(true);
+    expect(applyVolatileBadges(mkB({ abilityId: 'forza-interiore' }), { flinched: true }).flinched).toBeUndefined();
+
+    const gholdengoPreview = getMoveEffectivenessPreview(
+      { type: 'Normal', category: 'Support' },
+      mkB({ abilityId: 'corpo-aureo' }),
+      mkSp(['Steel', 'Ghost']),
+      chart,
+    );
+    expect(gholdengoPreview.immune).toBe(true);
+  });
+
+  it('B.4: Fantasmanto, Gelofaccia (rottura + ripristino Neve), Accendilotta e Fuggifuggi/Passoindietro', () => {
+    // Fantasmanto
+    const mimikyu = mkB({ abilityId: 'fantasmanto', disguiseBroken: false, currentHp: 10 });
+    const mimRes = rollDamage(
+      {
+        attacker: mkB(),
+        attackerSpecies: mkSp(['Normal']),
+        defender: mimikyu,
+        defenderSpecies: mkSp(['Ghost', 'Fairy'], 7),
+        move: mkMv({ type: 'Dark', category: 'Physical', power: 3 }),
+        defenseMode: 'videogame',
+      },
+      chart,
+      () => 0.99,
+    );
+    expect(mimRes.finalDamage).toBe(0);
+    expect(mimRes.setDisguiseBroken).toBe(true);
+
+    // Gelofaccia
+    const eiscue = mkB({ abilityId: 'gelofaccia', iceFaceBroken: false, currentHp: 10 });
+    const eisRes = rollDamage(
+      {
+        attacker: mkB(),
+        attackerSpecies: mkSp(['Normal']),
+        defender: eiscue,
+        defenderSpecies: mkSp(['Ice'], 7),
+        move: mkMv({ type: 'Normal', category: 'Physical', power: 3 }),
+        defenseMode: 'videogame',
+      },
+      chart,
+      () => 0.99,
+    );
+    expect(eisRes.finalDamage).toBe(0);
+    expect(eisRes.setIceFaceBroken).toBe(true);
+    expect(shouldRestoreIceFace({ ...eiscue, iceFaceBroken: true }, 'hail')).toBe(true);
+    expect(shouldRestoreIceFace({ ...eiscue, iceFaceBroken: true }, 'sunny')).toBe(false);
+
+    // Accendilotta (Scudo <-> Spada)
+    const aegislash = mkB({
+      abilityId: 'accendilotta',
+      bladeFormeActive: false,
+      attributes: { strength: 2, dexterity: 2, vitality: 5, special: 2, insight: 5 },
+    });
+    const toBlade = resolveStanceChangeBeforeMove(
+      aegislash,
+      mkMv({ id: 'metaltestata', nameIt: 'Metaltestata', category: 'Physical' }),
+    );
+    expect(toBlade.changed).toBe(true);
+    expect(toBlade.nextBladeFormeActive).toBe(true);
+
+    const bladeDerived = calculateDerivedStats(
+      { ...aegislash, bladeFormeActive: true },
+      mkSp(['Steel', 'Ghost'], 5),
+      'videogame',
+    );
+    expect(bladeDerived.baseDefense).toBe(2);
+    expect(bladeDerived.clashPhysicalPool).toBe(5 + 1); // vit->str 5 + clash 1
+
+    const toShield = resolveStanceChangeBeforeMove(
+      { ...aegislash, bladeFormeActive: true },
+      mkMv({ id: 'scudo-reale', nameIt: 'Scudo Reale', category: 'Support' }),
+    );
+    expect(toShield.changed).toBe(true);
+    expect(toShield.nextBladeFormeActive).toBe(false);
+
+    // Fuggifuggi / Passoindietro
+    const wimpod = mkB({ nickname: 'Wimpod', abilityId: 'fuggifuggi', emergencyExitTriggered: false });
+    expect(checkEmergencyExitTrigger(wimpod, 8, 5, 10).triggerDefenderPivot).toBe(true);
+    expect(checkEmergencyExitTrigger(wimpod, 5, 3, 10).triggerDefenderPivot).toBe(false);
+    expect(checkEmergencyExitTrigger({ ...wimpod, emergencyExitTriggered: true }, 8, 4, 10).triggerDefenderPivot).toBe(false);
+  });
+});
+
 
 
 

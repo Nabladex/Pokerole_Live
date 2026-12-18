@@ -888,6 +888,7 @@ export function cleanPokemonAfterBattle(
     trappedRounds: 0,
     choiceLockedMoveId: null,
     itemKnockedOff: false,
+    itemConsumedInBattle: false,
     isSeeded: false,
     isCursed: false,
     isInfatuated: false,

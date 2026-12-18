@@ -57,6 +57,7 @@ export interface PokemonInstance {
     startedRound: number;
   } | null;
   itemKnockedOff?: boolean;
+  itemConsumedInBattle?: boolean;
   isSeeded?: boolean;
   isCursed?: boolean;
   isInfatuated?: boolean;

@@ -1,5 +1,10 @@
 import type {
+  MoveData,
   PendingEntryAbilityPrompt,
+  PokemonInstance,
+  PokemonType,
+  StatModifiers,
+  StatusAilmentId,
   TerrainId,
   WeatherId,
 } from '../types';
@@ -56,6 +61,7 @@ export const ABILITY_ID_ALIASES: Record<string, string> = {
   lentifume: 'tinted-lens',
   unghiedure: 'tough-claws',
   piroturbina: 'turboblaze',
+  teravolt: 'teravolt',
   imprudenza: 'unaware',
   assorbivolt: 'volt-absorb',
   assorbacqua: 'water-absorb',
@@ -88,6 +94,12 @@ export const ABILITY_ID_ALIASES: Record<string, string> = {
   frisk: 'indagine',
   'orichalcum-pulse': 'ritmo-doricalco',
   'hadron-engine': 'motore-adronico',
+  'intrepid-sword': 'spada-indomita',
+  'dauntless-shield': 'scudo-saldo',
+  trace: 'traccia',
+  imposter: 'sosia',
+  'seed-sower': 'spargisemi',
+  'sand-spit': 'sputasabbia',
 
   // alpha-2.2.S: Contact, KO & Immunity abilities
   moxie: 'arroganza',
@@ -99,8 +111,63 @@ export const ABILITY_ID_ALIASES: Record<string, string> = {
   forzainteriore: 'forza-interiore',
   'white-smoke': 'fumo-bianco',
   fumobianco: 'fumo-bianco',
+  fumochiaro: 'fumo-bianco',
   'hyper-cutter': 'ipertaglio',
+
+  // alpha-2.3.S Blocco B: Passive, Defensive, Status, Form & Pivot abilities
+  'wonder-guard': 'magidifesa',
+  'magic-guard': 'magic-guard',
+  magicscudo: 'magic-guard',
+  magiscudo: 'magic-guard',
+  contrary: 'inversione',
+  'full-metal-body': 'metalprotezione',
+  'big-pecks': 'pettinfuori',
+  'mirror-armor': 'blindospecchio',
+  prankster: 'burla',
+  'gale-wings': 'aliraffica',
+  'poison-heal': 'velencura',
+  'speed-boost': 'acceleratore',
+  heatproof: 'antifuoco',
+  'ice-body': 'corpogelo',
+  hydration: 'idratazione',
+  'grass-pelt': 'peloderba',
+  'surge-surfer': 'codasurf',
+  'sand-force': 'silicoforza',
+  'anger-shell': 'iraguscio',
+  berserk: 'furore',
+  justified: 'giustizia',
+  bulletproof: 'antiproiettile',
+  'wind-rider': 'vento-propizio',
+  unburden: 'disinvoltura',
+
+  // Immunities (B.3)
+  insomnia: 'insonnia',
+  'vital-spirit': 'spiritovivo',
+  'sweet-veil': 'dolcevelo',
+  limber: 'scioltezza',
+  immunity: 'immunita',
+  'pastel-veil': 'pastel-veil',
+  pastelvelo: 'pastel-veil',
+  pastovelo: 'pastel-veil',
+  'own-tempo': 'mente-locale',
+  'water-veil': 'idrovelo',
+  'magma-armor': 'magmascudo',
+  'purifying-salt': 'sale-purificante',
+  purificasale: 'sale-purificante',
+  'good-as-gold': 'corpo-aureo',
+
+  // Reactive Forms & Emergency Exit (B.4)
+  disguise: 'fantasmanto',
+  'ice-face': 'gelofaccia',
+  'stance-change': 'accendilotta',
+  'wimp-out': 'fuggifuggi',
+  'emergency-exit': 'passoindietro',
 };
+
+export type AbilitySource =
+  | string
+  | Pick<PokemonInstance, 'abilityId' | 'volatileAbilityId'>
+  | undefined;
 
 /**
  * Normalizes an ability slug (Italian or English) to its canonical engine ID.
@@ -112,15 +179,57 @@ export function normalizeAbilityId(abilityId?: string): string {
 }
 
 /**
- * Checks whether a Pokémon's ability matches any of the target IDs (IT or EN).
+ * Resolves the effective canonical ability ID of a Pokémon, preferring
+ * `volatileAbilityId` (e.g. copied by Traccia / Trace) when present.
+ */
+export function getEffectiveAbilityId(source?: AbilitySource): string {
+  if (!source) return '';
+  if (typeof source === 'string') {
+    return normalizeAbilityId(source);
+  }
+  return normalizeAbilityId(source.volatileAbilityId || source.abilityId);
+}
+
+/**
+ * Checks whether a Pokémon's effective ability matches any of the target IDs (IT or EN).
  */
 export function hasAbility(
-  abilityId: string | undefined,
+  source: AbilitySource,
   ...targets: string[]
 ): boolean {
-  const norm = normalizeAbilityId(abilityId);
+  const norm = getEffectiveAbilityId(source);
   if (!norm) return false;
   return targets.some((t) => norm === normalizeAbilityId(t));
+}
+
+const UNIGNORABLE_BY_MOLD_BREAKER = new Set([
+  'metalprotezione',
+  'fantasmanto',
+  'gelofaccia',
+  'accendilotta',
+  'scudoprisma',
+]);
+
+export function isMoldBreakerAbility(source?: AbilitySource): boolean {
+  const ab = getEffectiveAbilityId(source);
+  return ab === 'mold-breaker' || ab === 'teravolt' || ab === 'turboblaze';
+}
+
+/**
+ * Returns the defender's effective ability ID after accounting for Mold Breaker /
+ * Teravolt / Turboblaze. Abilities that cannot be bypassed (e.g. Metalprotezione,
+ * Fantasmanto, Gelofaccia, Accendilotta, Scudoprisma) are preserved.
+ */
+export function getDefenderEffectiveAbilityForAttack(
+  attacker?: AbilitySource,
+  defender?: AbilitySource,
+): string {
+  const defAb = getEffectiveAbilityId(defender);
+  if (!defAb) return '';
+  if (isMoldBreakerAbility(attacker) && !UNIGNORABLE_BY_MOLD_BREAKER.has(defAb)) {
+    return '';
+  }
+  return defAb;
 }
 
 export type EntryAbilityActionKind =
@@ -128,8 +237,12 @@ export type EntryAbilityActionKind =
   | 'terrain'
   | 'intimidate'
   | 'download'
+  | 'intrepid-sword'
+  | 'dauntless-shield'
   | 'pressure'
-  | 'frisk';
+  | 'frisk'
+  | 'trace'
+  | 'imposter';
 
 export interface EntryAbilityPrompt {
   canonicalId: string;
@@ -162,7 +275,7 @@ const ENTRY_ABILITY_PROMPTS: Record<string, EntryAbilityPrompt> = {
     canonicalId: 'ritmo-doricalco',
     nameIt: "Ritmo d'Oricalco",
     buttonLabelIt: 'Attiva Sole Cocente',
-    descriptionIt: 'Imposta il Meteo su Sole Cocente.',
+    descriptionIt: 'Imposta il Meteo su Sole Cocente (+2 Forza sotto Sole).',
     kind: 'weather',
     weather: 'sunny',
   },
@@ -194,7 +307,7 @@ const ENTRY_ABILITY_PROMPTS: Record<string, EntryAbilityPrompt> = {
     canonicalId: 'motore-adronico',
     nameIt: 'Motore Adronico',
     buttonLabelIt: 'Attiva Campo Elettrico',
-    descriptionIt: 'Imposta il Campo su Campo Elettrico.',
+    descriptionIt: 'Imposta il Campo su Campo Elettrico (+2 Speciale in Campo Elettrico).',
     kind: 'terrain',
     terrain: 'electric',
   },
@@ -237,6 +350,20 @@ const ENTRY_ABILITY_PROMPTS: Record<string, EntryAbilityPrompt> = {
       "Aumenta di +1 Forza o Speciale in base alla difesa minore dell'avversario.",
     kind: 'download',
   },
+  'spada-indomita': {
+    canonicalId: 'spada-indomita',
+    nameIt: 'Spada Indomita',
+    buttonLabelIt: 'Applica +2 Forza',
+    descriptionIt: 'Aumenta di +2 la Forza entrando in campo.',
+    kind: 'intrepid-sword',
+  },
+  'scudo-saldo': {
+    canonicalId: 'scudo-saldo',
+    nameIt: 'Scudo Saldo',
+    buttonLabelIt: 'Applica +2 Difesa',
+    descriptionIt: 'Aumenta di +2 la Difesa entrando in campo.',
+    kind: 'dauntless-shield',
+  },
   pressione: {
     canonicalId: 'pressione',
     nameIt: 'Pressione',
@@ -251,6 +378,21 @@ const ENTRY_ABILITY_PROMPTS: Record<string, EntryAbilityPrompt> = {
     buttonLabelIt: 'Rivela Strumento Nemico',
     descriptionIt: "Rivela lo Strumento Tenuto dall'avversario nel Combat Log.",
     kind: 'frisk',
+  },
+  traccia: {
+    canonicalId: 'traccia',
+    nameIt: 'Traccia',
+    buttonLabelIt: 'Copia Abilità Nemico',
+    descriptionIt: "Copia l'abilità effettiva dell'avversario come volatile.",
+    kind: 'trace',
+  },
+  sosia: {
+    canonicalId: 'sosia',
+    nameIt: 'Sosia',
+    buttonLabelIt: 'Attiva Trasformazione',
+    descriptionIt:
+      "Copia statistiche, mosse e modificatori dell'avversario (senza sovrascrivere PS/specie permanenti).",
+    kind: 'imposter',
   },
 };
 
@@ -270,12 +412,37 @@ const INTIMIDATE_IMMUNE_ABILITIES = [
   'corpochiaro',
   'forza-interiore',
   'fumo-bianco',
+  'metalprotezione',
   'ipertaglio',
+  'mente-locale',
 ];
 
-export function isImmuneToIntimidate(abilityId?: string): boolean {
-  if (!abilityId) return false;
-  return hasAbility(abilityId, ...INTIMIDATE_IMMUNE_ABILITIES);
+export function isImmuneToIntimidate(source?: AbilitySource): boolean {
+  if (!source) return false;
+  return hasAbility(source, ...INTIMIDATE_IMMUNE_ABILITIES);
+}
+
+/**
+ * Abilities that cannot be copied by Traccia / Trace.
+ */
+export const NON_TRACEABLE_ABILITIES: ReadonlySet<string> = new Set([
+  'accendilotta',
+  'fantasmanto',
+  'gelofaccia',
+  'sosia',
+  'traccia',
+  'magidifesa',
+  'spada-indomita',
+  'scudo-saldo',
+  'metalprotezione',
+  'ritmo-doricalco',
+  'motore-adronico',
+]);
+
+export function canCopyAbilityWithTrace(abilityId?: string): boolean {
+  const norm = normalizeAbilityId(abilityId);
+  if (!norm) return false;
+  return !NON_TRACEABLE_ABILITIES.has(norm);
 }
 
 const ENTRY_ABILITY_BASE_ROUNDS = 4;
@@ -302,34 +469,55 @@ export interface DetectEntryAbilityInput {
   pokemonName: string;
   side: 'attacker' | 'defender' | 'player' | 'foe';
   abilityId?: string;
+  volatileAbilityId?: string;
   heldItemId?: string;
   currentWeather?: WeatherId;
   currentTerrain?: TerrainId;
   opponentAbilityIds?: string[];
+  /** Effective Defense vs Sp.Defense of the opponent for Download. */
+  opponentEffectiveDefense?: number;
+  opponentEffectiveSpDefense?: number;
+  /** Opponent held item info for Frisk / Indagine. */
+  opponentHeldItem?: string;
+  opponentItemKnockedOff?: boolean;
+  /** Opponent current Will points for Pressione / Pressure. */
+  opponentCurrentWill?: number;
   promptId?: string;
 }
 
-const MAIN_ENTRY_ABILITIES = new Set([
+const DETECTABLE_ENTRY_ABILITIES = new Set([
   'piovischio',
   'siccita',
+  'ritmo-doricalco',
   'sabbiafiume',
   'scendineve',
   'elettrogenesi',
+  'motore-adronico',
   'erbogenesi',
   'psicogenesi',
   'nebbiogenesi',
   'prepotenza',
+  'download',
+  'spada-indomita',
+  'scudo-saldo',
+  'pressione',
+  'indagine',
+  'traccia',
+  'sosia',
 ]);
 
 /**
- * alpha-2.2.S: Detects one of the 9 main Entry Abilities (4 Weather, 4 Terrain, Prepotenza).
- * Returns null if the ability isn't one of the 9 or if the weather/terrain is already active.
+ * Detects Entry Abilities (Weather, Terrain, Prepotenza, Download, Spada Indomita,
+ * Scudo Saldo, Pressione, Indagine, Traccia, Sosia, Ritmo d'Oricalco, Motore Adronico).
  */
 export function detectEntryAbilityPrompt(
   input: DetectEntryAbilityInput,
 ): PendingEntryAbilityPrompt | null {
-  const norm = normalizeAbilityId(input.abilityId);
-  if (!norm || !MAIN_ENTRY_ABILITIES.has(norm)) return null;
+  const norm = getEffectiveAbilityId({
+    abilityId: input.abilityId ?? '',
+    volatileAbilityId: input.volatileAbilityId,
+  });
+  if (!norm || !DETECTABLE_ENTRY_ABILITIES.has(norm)) return null;
 
   const basePrompt = ENTRY_ABILITY_PROMPTS[norm];
   if (!basePrompt) return null;
@@ -350,6 +538,8 @@ export function detectEntryAbilityPrompt(
     const weatherLabel = WEATHER_LABELS_IT[basePrompt.weather];
     const rockNote =
       bonusRounds > 0 ? ` (+${bonusRounds} da Roccia Meteo)` : '';
+    const effectKind =
+      norm === 'ritmo-doricalco' ? 'orichalcum-pulse' : 'weather';
     return {
       id,
       combatantRefId: input.combatantRefId,
@@ -358,7 +548,7 @@ export function detectEntryAbilityPrompt(
       side: input.side,
       abilityId: norm,
       abilityNameIt: basePrompt.nameIt,
-      effectKind: 'weather',
+      effectKind,
       weather: basePrompt.weather,
       weatherRounds,
       summaryIt: `${input.pokemonName} (${basePrompt.nameIt}): attiva ${weatherLabel} per ${weatherRounds} round${rockNote}.`,
@@ -370,6 +560,8 @@ export function detectEntryAbilityPrompt(
       return null;
     }
     const terrainLabel = TERRAIN_ENTRY_LABELS_IT[basePrompt.terrain];
+    const effectKind =
+      norm === 'motore-adronico' ? 'hadron-engine' : 'terrain';
     return {
       id,
       combatantRefId: input.combatantRefId,
@@ -378,7 +570,7 @@ export function detectEntryAbilityPrompt(
       side: input.side,
       abilityId: norm,
       abilityNameIt: basePrompt.nameIt,
-      effectKind: 'terrain',
+      effectKind,
       terrain: basePrompt.terrain,
       terrainRounds: ENTRY_ABILITY_BASE_ROUNDS,
       summaryIt: `${input.pokemonName} (${basePrompt.nameIt}): attiva ${terrainLabel} per ${ENTRY_ABILITY_BASE_ROUNDS} round.`,
@@ -404,6 +596,643 @@ export function detectEntryAbilityPrompt(
     };
   }
 
+  if (basePrompt.kind === 'download') {
+    const def = input.opponentEffectiveDefense;
+    const spDef = input.opponentEffectiveSpDefense;
+    const boostStat: keyof StatModifiers =
+      def !== undefined && spDef !== undefined && def < spDef
+        ? 'strength'
+        : 'special';
+    const boostLabel = boostStat === 'strength' ? 'Forza' : 'Speciale';
+    return {
+      id,
+      combatantRefId: input.combatantRefId,
+      pokemonId: input.pokemonId,
+      pokemonName: input.pokemonName,
+      side: input.side,
+      abilityId: norm,
+      abilityNameIt: basePrompt.nameIt,
+      effectKind: 'download',
+      statBoost: { [boostStat]: 1 },
+      summaryIt: `${input.pokemonName} (${basePrompt.nameIt}): aumenta +1 ${boostLabel}.`,
+    };
+  }
+
+  if (basePrompt.kind === 'intrepid-sword') {
+    return {
+      id,
+      combatantRefId: input.combatantRefId,
+      pokemonId: input.pokemonId,
+      pokemonName: input.pokemonName,
+      side: input.side,
+      abilityId: norm,
+      abilityNameIt: basePrompt.nameIt,
+      effectKind: 'intrepid-sword',
+      statBoost: { strength: 2 },
+      summaryIt: `${input.pokemonName} (${basePrompt.nameIt}): aumenta +2 Forza.`,
+    };
+  }
+
+  if (basePrompt.kind === 'dauntless-shield') {
+    return {
+      id,
+      combatantRefId: input.combatantRefId,
+      pokemonId: input.pokemonId,
+      pokemonName: input.pokemonName,
+      side: input.side,
+      abilityId: norm,
+      abilityNameIt: basePrompt.nameIt,
+      effectKind: 'dauntless-shield',
+      statBoost: { defense: 2 },
+      summaryIt: `${input.pokemonName} (${basePrompt.nameIt}): aumenta +2 Difesa.`,
+    };
+  }
+
+  if (basePrompt.kind === 'pressure') {
+    const willCost =
+      input.opponentCurrentWill !== undefined && input.opponentCurrentWill > 0
+        ? Math.ceil(input.opponentCurrentWill / 2)
+        : undefined;
+    return {
+      id,
+      combatantRefId: input.combatantRefId,
+      pokemonId: input.pokemonId,
+      pokemonName: input.pokemonName,
+      side: input.side,
+      abilityId: norm,
+      abilityNameIt: basePrompt.nameIt,
+      effectKind: 'pressure',
+      summaryIt:
+        willCost !== undefined
+          ? `${input.pokemonName} (${basePrompt.nameIt}): l'avversario spende ${willCost} PV (metà per eccesso).`
+          : `${input.pokemonName} (${basePrompt.nameIt}): gli avversari spendono metà (arr. per eccesso) dei PV rimanenti.`,
+    };
+  }
+
+  if (basePrompt.kind === 'frisk') {
+    const hasItem = Boolean(input.opponentHeldItem) && !input.opponentItemKnockedOff;
+    const revealedItemId = hasItem ? input.opponentHeldItem : undefined;
+    const summaryIt = revealedItemId
+      ? `${input.pokemonName} (${basePrompt.nameIt}): rivela lo Strumento dell'avversario: ${revealedItemId}.`
+      : input.opponentItemKnockedOff
+        ? `${input.pokemonName} (${basePrompt.nameIt}): lo Strumento dell'avversario è già stato rimosso.`
+        : `${input.pokemonName} (${basePrompt.nameIt}): l'avversario non tiene alcuno Strumento.`;
+    return {
+      id,
+      combatantRefId: input.combatantRefId,
+      pokemonId: input.pokemonId,
+      pokemonName: input.pokemonName,
+      side: input.side,
+      abilityId: norm,
+      abilityNameIt: basePrompt.nameIt,
+      effectKind: 'frisk',
+      revealedItemId,
+      infoOnly: true,
+      summaryIt,
+    };
+  }
+
+  if (basePrompt.kind === 'trace') {
+    const opponents = input.opponentAbilityIds ?? [];
+    const copyable = opponents.find((ab) => canCopyAbilityWithTrace(ab));
+    const copiedAbilityId = copyable ? normalizeAbilityId(copyable) : undefined;
+    return {
+      id,
+      combatantRefId: input.combatantRefId,
+      pokemonId: input.pokemonId,
+      pokemonName: input.pokemonName,
+      side: input.side,
+      abilityId: norm,
+      abilityNameIt: basePrompt.nameIt,
+      effectKind: 'trace',
+      copiedAbilityId,
+      summaryIt: copiedAbilityId
+        ? `${input.pokemonName} (${basePrompt.nameIt}): copia l'abilità ${copiedAbilityId}.`
+        : `${input.pokemonName} (${basePrompt.nameIt}): nessuna abilità avversaria copiabile.`,
+    };
+  }
+
+  if (basePrompt.kind === 'imposter') {
+    return {
+      id,
+      combatantRefId: input.combatantRefId,
+      pokemonId: input.pokemonId,
+      pokemonName: input.pokemonName,
+      side: input.side,
+      abilityId: norm,
+      abilityNameIt: basePrompt.nameIt,
+      effectKind: 'imposter',
+      summaryIt: `${input.pokemonName} (${basePrompt.nameIt}): si trasforma copiando statistiche, mosse e modificatori dell'avversario.`,
+    };
+  }
+
   return null;
 }
 
+export interface EntryAbilityApplicationResult {
+  weather?: WeatherId;
+  weatherRounds?: number;
+  terrain?: TerrainId;
+  terrainRounds?: number;
+  selfStatChanges?: Partial<StatModifiers>;
+  opponentStatChanges?: Partial<StatModifiers>;
+  opponentWillLoss?: number;
+  setVolatileAbilityId?: string;
+  revealedItemId?: string;
+  transformSnapshot?: {
+    attributes: PokemonInstance['attributes'];
+    knownMoveIds: string[];
+    volatileAbilityId?: string;
+    modifiers?: StatModifiers;
+  };
+  logText: string;
+}
+
+/**
+ * Pure helper ready for store integration (Blocco 2.3-D): computes the exact
+ * mechanical payload of applying a detected `PendingEntryAbilityPrompt`.
+ */
+export function resolveEntryAbilityApplication(
+  prompt: PendingEntryAbilityPrompt,
+  options?: {
+    opponent?: PokemonInstance;
+    opponentModifiers?: StatModifiers;
+  },
+): EntryAbilityApplicationResult {
+  const opponent = options?.opponent;
+  switch (prompt.effectKind) {
+    case 'weather':
+    case 'orichalcum-pulse':
+      return {
+        weather: prompt.weather,
+        weatherRounds: prompt.weatherRounds,
+        logText: prompt.summaryIt,
+      };
+    case 'terrain':
+    case 'hadron-engine':
+      return {
+        terrain: prompt.terrain,
+        terrainRounds: prompt.terrainRounds,
+        logText: prompt.summaryIt,
+      };
+    case 'intimidate':
+      return {
+        opponentStatChanges: { strength: -1 },
+        logText: prompt.summaryIt,
+      };
+    case 'download':
+    case 'intrepid-sword':
+    case 'dauntless-shield':
+      return {
+        selfStatChanges: prompt.statBoost,
+        logText: prompt.summaryIt,
+      };
+    case 'pressure': {
+      const willLoss =
+        opponent && opponent.currentWill > 0
+          ? Math.ceil(opponent.currentWill / 2)
+          : 0;
+      return {
+        opponentWillLoss: willLoss,
+        logText: prompt.summaryIt,
+      };
+    }
+    case 'frisk':
+      return {
+        revealedItemId: prompt.revealedItemId,
+        logText: prompt.summaryIt,
+      };
+    case 'trace':
+      return {
+        setVolatileAbilityId: prompt.copiedAbilityId,
+        logText: prompt.summaryIt,
+      };
+    case 'imposter': {
+      if (!opponent) {
+        return { logText: prompt.summaryIt };
+      }
+      const oppAbility = getEffectiveAbilityId(opponent);
+      return {
+        transformSnapshot: {
+          attributes: { ...opponent.attributes },
+          knownMoveIds: [...opponent.knownMoveIds],
+          volatileAbilityId: canCopyAbilityWithTrace(oppAbility)
+            ? oppAbility
+            : undefined,
+          modifiers: options?.opponentModifiers
+            ? { ...options.opponentModifiers }
+            : undefined,
+        },
+        logText: prompt.summaryIt,
+      };
+    }
+    default:
+      return { logText: prompt.summaryIt };
+  }
+}
+
+// =============================================================================
+// Famiglia B.2 — Passive, Indirect Damage, Stat Pipeline & Priority Reactions
+// =============================================================================
+
+/**
+ * Magiscudo (magic-guard): immune to indirect damage (weather, entry hazards,
+ * burn/poison ticks, move recoil, Life Orb, Rocky Helmet/Rough Skin/Iron Barbs,
+ * Leech Seed, Ghost Curse, trapping ticks).
+ */
+export function isImmuneToIndirectDamage(source?: AbilitySource): boolean {
+  return hasAbility(source, 'magic-guard', 'magicscudo', 'magiscudo');
+}
+
+export interface StatChangeWithAbilitiesInput {
+  target: AbilitySource;
+  source?: AbilitySource;
+  stat: keyof StatModifiers;
+  delta: number;
+  isSelfInflicted: boolean;
+}
+
+export interface StatChangeWithAbilitiesResult {
+  effectiveDelta: number;
+  blocked: boolean;
+  inverted: boolean;
+  reflectedToSource?: {
+    stat: keyof StatModifiers;
+    delta: number;
+  };
+  reasonIt?: string;
+}
+
+/**
+ * Resolves a stat modifier delta through defensive/reactive abilities:
+ * - Inversione (contrary): flips delta (+ <-> -).
+ * - Corpochiaro (clear-body), Fumo Bianco (fumo-bianco / fumochiaro),
+ *   Metalprotezione (metalprotezione, NOT ignored by Mold Breaker): block opponent reductions.
+ * - Ipertaglio (ipertaglio): blocks opponent Strength reductions.
+ * - Pettinfuori (pettinfuori): blocks opponent Defense reductions.
+ * - Sguardofermo (keen-eye): blocks opponent Accuracy reductions.
+ * - Blindospecchio (blindospecchio): blocks opponent reduction and reflects it to attacker.
+ */
+export function resolveStatChangeWithAbilities(
+  input: StatChangeWithAbilitiesInput,
+): StatChangeWithAbilitiesResult {
+  const { target, source, stat, isSelfInflicted } = input;
+  let delta = input.delta;
+  if (delta === 0) {
+    return { effectiveDelta: 0, blocked: false, inverted: false };
+  }
+
+  const targetAb = getEffectiveAbilityId(target);
+  const effectiveTargetAb = isSelfInflicted
+    ? targetAb
+    : getDefenderEffectiveAbilityForAttack(source, target);
+
+  if (effectiveTargetAb === 'inversione') {
+    const invertedDelta = -delta;
+    return {
+      effectiveDelta: invertedDelta,
+      blocked: false,
+      inverted: true,
+      reasonIt: 'Inversione inverte la modifica statistica.',
+    };
+  }
+
+  if (!isSelfInflicted && delta < 0) {
+    if (effectiveTargetAb === 'blindospecchio') {
+      return {
+        effectiveDelta: 0,
+        blocked: true,
+        inverted: false,
+        reflectedToSource: { stat, delta },
+        reasonIt: "Blindospecchio riflette la riduzione sull'attaccante!",
+      };
+    }
+
+    if (
+      effectiveTargetAb === 'corpochiaro' ||
+      effectiveTargetAb === 'fumo-bianco' ||
+      effectiveTargetAb === 'metalprotezione'
+    ) {
+      return {
+        effectiveDelta: 0,
+        blocked: true,
+        inverted: false,
+        reasonIt: `Riduzione bloccata da ${
+          effectiveTargetAb === 'metalprotezione'
+            ? 'Metalprotezione'
+            : effectiveTargetAb === 'corpochiaro'
+              ? 'Corpochiaro'
+              : 'Fumochiaro'
+        }.`,
+      };
+    }
+
+    if (stat === 'strength' && effectiveTargetAb === 'ipertaglio') {
+      return {
+        effectiveDelta: 0,
+        blocked: true,
+        inverted: false,
+        reasonIt: 'Ipertaglio impedisce la riduzione della Forza.',
+      };
+    }
+    if (stat === 'defense' && effectiveTargetAb === 'pettinfuori') {
+      return {
+        effectiveDelta: 0,
+        blocked: true,
+        inverted: false,
+        reasonIt: 'Pettinfuori impedisce la riduzione della Difesa.',
+      };
+    }
+    if (stat === 'accuracy' && effectiveTargetAb === 'keen-eye') {
+      return {
+        effectiveDelta: 0,
+        blocked: true,
+        inverted: false,
+        reasonIt: 'Sguardofermo impedisce la riduzione della Precisione.',
+      };
+    }
+  }
+
+  return {
+    effectiveDelta: delta,
+    blocked: false,
+    inverted: false,
+  };
+}
+
+export interface PriorityReactionCheckResult {
+  canReact: boolean;
+  abilityId?: 'burla' | 'aliraffica';
+  targetImmune?: boolean;
+  reasonIt?: string;
+}
+
+/**
+ * Checks whether a move gains Reazione 1 / Priority Reaction from Burla (Support)
+ * or Aliraffica (Flying, checking full HP condition when maxHp is provided).
+ * Also flags Dark-type immunity against opponent Prankster Support moves.
+ */
+export function canUseMoveAsPriorityReaction(
+  pokemon: Pick<PokemonInstance, 'abilityId' | 'volatileAbilityId' | 'currentHp'> & {
+    maxHp?: number;
+  },
+  move: Pick<MoveData, 'category' | 'type'>,
+  targetTypes?: readonly PokemonType[],
+): PriorityReactionCheckResult {
+  const ab = getEffectiveAbilityId(pokemon);
+  if (ab === 'burla' && move.category === 'Support') {
+    const targetIsDark = Boolean(targetTypes?.includes('Dark'));
+    if (targetIsDark) {
+      return {
+        canReact: false,
+        abilityId: 'burla',
+        targetImmune: true,
+        reasonIt: 'I Pokémon di Tipo Buio sono immuni alle mosse di Supporto con Burla.',
+      };
+    }
+    return {
+      canReact: true,
+      abilityId: 'burla',
+      reasonIt: 'Burla: la mossa di Supporto ottiene Reazione 1.',
+    };
+  }
+  if (ab === 'aliraffica' && move.type === 'Flying') {
+    if (pokemon.maxHp !== undefined && pokemon.currentHp < pokemon.maxHp) {
+      return {
+        canReact: false,
+        abilityId: 'aliraffica',
+        reasonIt: 'Aliraffica richiede PS al massimo per attivare Reazione 1.',
+      };
+    }
+    return {
+      canReact: true,
+      abilityId: 'aliraffica',
+      reasonIt: 'Aliraffica: la mossa di Tipo Volante ottiene Reazione 1.',
+    };
+  }
+  return { canReact: false };
+}
+
+// =============================================================================
+// Famiglia B.3 — Status & Flinch Immunities
+// =============================================================================
+
+export type StatusOrVolatileId = StatusAilmentId | 'flinched';
+
+export interface StatusImmunityResult {
+  immune: boolean;
+  abilityId?: string;
+  reasonIt?: string;
+}
+
+const PRIMARY_STATUS_SET: ReadonlySet<string> = new Set([
+  'burn1',
+  'burn2',
+  'burn3',
+  'paralysis',
+  'poison',
+  'badlyPoisoned',
+  'sleep',
+  'frozen',
+]);
+
+/**
+ * Centralized ability-based status / volatile immunity check (Corebook 3.0 ITA).
+ * Respects Mold Breaker / Teravolt / Turboblaze when attackerAbility is supplied.
+ */
+export function checkStatusImmunityByAbility(
+  target: AbilitySource,
+  statusOrVolatile: StatusOrVolatileId,
+  options?: { attackerAbility?: AbilitySource },
+): StatusImmunityResult {
+  const ab = options?.attackerAbility
+    ? getDefenderEffectiveAbilityForAttack(options.attackerAbility, target)
+    : getEffectiveAbilityId(target);
+
+  if (!ab) return { immune: false };
+
+  if (ab === 'sale-purificante' && PRIMARY_STATUS_SET.has(statusOrVolatile)) {
+    return {
+      immune: true,
+      abilityId: ab,
+      reasonIt: 'Sale Purificante rende immune ai Problemi di Stato.',
+    };
+  }
+
+  if (statusOrVolatile === 'flinched' && ab === 'forza-interiore') {
+    return {
+      immune: true,
+      abilityId: ab,
+      reasonIt: 'Forza Interiore impedisce il Tentennamento.',
+    };
+  }
+
+  if (
+    statusOrVolatile === 'sleep' &&
+    (ab === 'insonnia' || ab === 'spiritovivo' || ab === 'dolcevelo')
+  ) {
+    return {
+      immune: true,
+      abilityId: ab,
+      reasonIt: `Immune al Sonno (${ab === 'insonnia' ? 'Insonnia' : ab === 'spiritovivo' ? 'Spiritovivo' : 'Dolcevelo'}).`,
+    };
+  }
+
+  if (statusOrVolatile === 'paralysis' && ab === 'scioltezza') {
+    return {
+      immune: true,
+      abilityId: ab,
+      reasonIt: 'Scioltezza rende immune alla Paralisi.',
+    };
+  }
+
+  if (
+    (statusOrVolatile === 'poison' || statusOrVolatile === 'badlyPoisoned') &&
+    (ab === 'immunita' || ab === 'pastel-veil')
+  ) {
+    return {
+      immune: true,
+      abilityId: ab,
+      reasonIt: `Immune al Veleno (${ab === 'immunita' ? 'Immunità' : 'Pastelvelo'}).`,
+    };
+  }
+
+  if (statusOrVolatile === 'confusion' && ab === 'mente-locale') {
+    return {
+      immune: true,
+      abilityId: ab,
+      reasonIt: 'Mente Locale rende immune alla Confusione.',
+    };
+  }
+
+  if (
+    (statusOrVolatile === 'burn1' ||
+      statusOrVolatile === 'burn2' ||
+      statusOrVolatile === 'burn3') &&
+    ab === 'idrovelo'
+  ) {
+    return {
+      immune: true,
+      abilityId: ab,
+      reasonIt: 'Idrovelo rende immune alla Bruciatura.',
+    };
+  }
+
+  if (statusOrVolatile === 'frozen' && ab === 'magmascudo') {
+    return {
+      immune: true,
+      abilityId: ab,
+      reasonIt: 'Magmascudo rende immune al Congelamento.',
+    };
+  }
+
+  return { immune: false };
+}
+
+// =============================================================================
+// Famiglia B.4 — Reactive Shields, Stance Change & Emergency Exit
+// =============================================================================
+
+/**
+ * Returns true if a Pokémon with Gelofaccia (ice-face) should restore its Ice Face
+ * when Hail/Snow weather is active.
+ */
+export function shouldRestoreIceFace(
+  pokemon: Pick<PokemonInstance, 'abilityId' | 'volatileAbilityId' | 'iceFaceBroken'>,
+  weather?: WeatherId,
+): boolean {
+  return (
+    hasAbility(pokemon, 'gelofaccia', 'ice-face') &&
+    Boolean(pokemon.iceFaceBroken) &&
+    weather === 'hail'
+  );
+}
+
+const SHIELD_STANCE_MOVE_IDS = new Set([
+  'scudo-reale',
+  'kings-shield',
+  "king's-shield",
+]);
+
+export interface StanceChangeResult {
+  changed: boolean;
+  nextBladeFormeActive?: boolean;
+  logText?: string;
+}
+
+/**
+ * Accendilotta (stance-change): switches Aegislash to Blade Forme before a
+ * Physical/Special attack, and back to Shield Forme when using King's Shield.
+ */
+export function resolveStanceChangeBeforeMove(
+  attacker: Pick<PokemonInstance, 'nickname' | 'abilityId' | 'volatileAbilityId' | 'bladeFormeActive'>,
+  move: Pick<MoveData, 'id' | 'nameIt' | 'category'>,
+): StanceChangeResult {
+  if (!hasAbility(attacker, 'accendilotta', 'stance-change')) {
+    return { changed: false, nextBladeFormeActive: attacker.bladeFormeActive };
+  }
+
+  const moveId = move.id.trim().toLowerCase();
+  const isShieldMove =
+    SHIELD_STANCE_MOVE_IDS.has(moveId) ||
+    move.nameIt.trim().toLowerCase() === 'scudo reale';
+
+  if (isShieldMove && attacker.bladeFormeActive) {
+    return {
+      changed: true,
+      nextBladeFormeActive: false,
+      logText: `${attacker.nickname} (Accendilotta) torna in Forma Scudo!`,
+    };
+  }
+
+  if (
+    (move.category === 'Physical' || move.category === 'Special') &&
+    !attacker.bladeFormeActive
+  ) {
+    return {
+      changed: true,
+      nextBladeFormeActive: true,
+      logText: `${attacker.nickname} (Accendilotta) passa in Forma Spada!`,
+    };
+  }
+
+  return { changed: false, nextBladeFormeActive: attacker.bladeFormeActive };
+}
+
+export interface EmergencyExitResult {
+  triggerDefenderPivot: boolean;
+  abilityNameIt?: string;
+  logText?: string;
+}
+
+/**
+ * Fuggifuggi (wimp-out) & Passoindietro (emergency-exit): triggers when HP drops
+ * from strictly above 50% maxHp to <= 50% maxHp (while still > 0).
+ */
+export function checkEmergencyExitTrigger(
+  defender: Pick<
+    PokemonInstance,
+    'nickname' | 'abilityId' | 'volatileAbilityId' | 'emergencyExitTriggered'
+  >,
+  hpBefore: number,
+  hpAfter: number,
+  maxHp: number,
+): EmergencyExitResult {
+  if (defender.emergencyExitTriggered) {
+    return { triggerDefenderPivot: false };
+  }
+  const ab = getEffectiveAbilityId(defender);
+  if (ab !== 'fuggifuggi' && ab !== 'passoindietro') {
+    return { triggerDefenderPivot: false };
+  }
+  const threshold = Math.floor(maxHp / 2);
+  if (hpBefore > threshold && hpAfter > 0 && hpAfter <= threshold) {
+    const abilityNameIt = ab === 'fuggifuggi' ? 'Fuggifuggi' : 'Passoindietro';
+    return {
+      triggerDefenderPivot: true,
+      abilityNameIt,
+      logText: `${defender.nickname} (${abilityNameIt}) scende sotto il 50% PS e si ritira per far entrare un alleato!`,
+    };
+  }
+  return { triggerDefenderPivot: false };
+}
