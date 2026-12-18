@@ -295,6 +295,8 @@ export function ShopBagDialog({ open, onClose, data }: ShopBagDialogProps) {
         item.curesStatuses ||
         item.curesLethal ||
         item.happinessDelta ||
+        item.grantsGigamax ||
+        item.id === 'funghi-dynamax' ||
         item.category === 'held' ||
         item.category === 'tm',
     );

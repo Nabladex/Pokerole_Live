@@ -1,9 +1,10 @@
 import { useId, useState } from 'react';
-import { ArrowUpCircle, Heart, Pencil, Swords } from 'lucide-react';
+import { Archive, ArrowUpCircle, Heart, Pencil, Sparkles, Swords } from 'lucide-react';
 import {
   RANK_CONFIGS,
   STATUS_LABELS_IT,
   getEffectiveAttributeMax,
+  type EvolutionReadinessResult,
   type calculateDerivedStats,
 } from '../engine';
 import type { GameData } from '../hooks/useGameData';
@@ -39,6 +40,11 @@ interface PlayerSummarySheetProps {
     title: string;
     items: Array<{ key: PokemonSkillKey; label: string }>;
   }>;
+  evolutionReadiness?: EvolutionReadinessResult | null;
+  onOpenEvolution?: () => void;
+  onDepositToBox?: () => void;
+  canDepositToBox?: boolean;
+  isInArena?: boolean;
   onSendToArena: () => void;
   onEdit: () => void;
 }
@@ -52,6 +58,11 @@ export function PlayerSummarySheet({
   physicalAttrs,
   socialAttrs,
   skillGroups,
+  evolutionReadiness,
+  onOpenEvolution,
+  onDepositToBox,
+  canDepositToBox = true,
+  isInArena = false,
   onSendToArena,
   onEdit,
 }: PlayerSummarySheetProps) {
@@ -105,6 +116,19 @@ export function PlayerSummarySheet({
               <span className="text-xs text-slate-400">
                 {RANK_CONFIGS[pokemon.rank].nameIt}
               </span>
+              {pokemon.canGigamax && (
+                <span
+                  title="Fattore Gigamax attivo"
+                  className="inline-flex items-center rounded-md border border-rose-500/50 bg-rose-500/15 px-1.5 py-0.5 text-[10px] font-extrabold tracking-wider text-rose-300"
+                >
+                  G-MAX
+                </span>
+              )}
+              {evolutionReadiness?.isReady && (
+                <span className="inline-flex items-center gap-1 rounded-md border border-purple-400/50 bg-purple-500/20 px-1.5 py-0.5 text-[10px] font-bold text-purple-200">
+                  ✨ Pronto ad evolversi
+                </span>
+              )}
             </div>
             {ability && (
               <p className="mt-1 text-xs text-slate-400">
@@ -114,7 +138,17 @@ export function PlayerSummarySheet({
             )}
           </div>
         </div>
-        <div className="flex w-full gap-2 sm:w-auto">
+        <div className="flex w-full flex-wrap gap-2 sm:w-auto">
+          {evolutionReadiness?.isReady && onOpenEvolution && (
+            <button
+              type="button"
+              onClick={onOpenEvolution}
+              className="inline-flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-lg border border-purple-400/50 bg-purple-500/20 px-3.5 text-sm font-bold text-purple-100 hover:bg-purple-500/30 sm:flex-none"
+            >
+              <Sparkles className="h-4 w-4 text-purple-300" aria-hidden="true" />
+              Evolvi
+            </button>
+          )}
           <button
             type="button"
             onClick={onSendToArena}
@@ -123,6 +157,31 @@ export function PlayerSummarySheet({
             <Swords className="h-4 w-4" aria-hidden="true" />
             Invia in Arena
           </button>
+          {onDepositToBox && (
+            <div className="flex flex-1 flex-col items-stretch gap-0.5 sm:flex-none">
+              <button
+                type="button"
+                onClick={onDepositToBox}
+                disabled={!canDepositToBox || isInArena}
+                title={
+                  isInArena
+                    ? 'In campo in Arena'
+                    : !canDepositToBox
+                      ? 'Serve almeno 1 Pokémon in squadra'
+                      : 'Deposita nel Box PC'
+                }
+                className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg border border-[#303a4f] bg-[#1c222e] px-3.5 text-sm font-semibold text-slate-100 hover:bg-[#262f40] disabled:cursor-not-allowed disabled:opacity-45"
+              >
+                <Archive className="h-4 w-4 text-slate-300" aria-hidden="true" />
+                Deposita nel Box
+              </button>
+              {isInArena && (
+                <span className="text-center text-[10px] font-semibold text-amber-300">
+                  In campo in Arena
+                </span>
+              )}
+            </div>
+          )}
           <button
             type="button"
             onClick={onEdit}

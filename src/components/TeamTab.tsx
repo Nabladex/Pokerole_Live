@@ -8,9 +8,12 @@ import {
 } from 'react';
 import {
   AlertTriangle,
+  Archive,
+  ArrowLeftRight,
   ArrowUpCircle,
   BookOpen,
   Check,
+  ChevronDown,
   Crown,
   Heart,
   Minus,
@@ -30,12 +33,14 @@ import {
   RANK_CONFIGS,
   RANK_ORDER,
   STATUS_LABELS_IT,
+  adjustInventory,
   calculateDerivedStats,
   canOvercomeLimits,
   createPokemonFromSpecies,
   evolvePokemon,
   findEvolutionCandidates,
   getEffectiveAttributeMax,
+  getEvolutionReadiness,
   getInventoryCount,
   getLearnableMovesForRank,
   getNextRank,
@@ -53,10 +58,11 @@ import {
   runDaycareStay,
   runTrainingSession,
   teachMoveViaTutor,
+  type EvolutionReadinessResult,
   type RankUpResult,
 } from '../engine';
 import type { GameData } from '../hooks/useGameData';
-import { makeCombatantRef } from '../services/roomHelpers';
+import { makeCombatantRef, parseCombatantRef } from '../services/roomHelpers';
 import { useGameStore } from '../store/useGameStore';
 import { useRoomStore } from '../store/useRoomStore';
 import type {
@@ -65,6 +71,7 @@ import type {
   PhysicalAttributeKey,
   PokemonInstance,
   PokemonSkillKey,
+  PokemonSpecies,
   PokemonType,
   RankId,
   SocialAttributeKey,
@@ -174,6 +181,7 @@ const STATUS_LIST: StatusAilmentId[] = [
 export function TeamTab({ data }: TeamTabProps) {
   const team = useGameStore((s) => s.team);
   const box = useGameStore((s) => s.box);
+  const arena = useGameStore((s) => s.arena);
   const selectedTeamId = useGameStore((s) => s.selectedTeamId);
   const defenseMode = useGameStore((s) => s.defenseMode);
   const trainer = useGameStore((s) => s.trainer);
@@ -183,8 +191,11 @@ export function TeamTab({ data }: TeamTabProps) {
   const setSelectedTeamId = useGameStore((s) => s.setSelectedTeamId);
   const addPokemonToTeam = useGameStore((s) => s.addPokemonToTeam);
   const removePokemonFromTeam = useGameStore((s) => s.removePokemonFromTeam);
-  const movePokemonToBox = useGameStore((s) => s.movePokemonToBox);
-  const movePokemonToTeam = useGameStore((s) => s.movePokemonToTeam);
+  const depositPokemonToPcBox = useGameStore((s) => s.depositPokemonToPcBox);
+  const withdrawPokemonFromPcBox = useGameStore(
+    (s) => s.withdrawPokemonFromPcBox,
+  );
+  const swapTeamAndPcBox = useGameStore((s) => s.swapTeamAndPcBox);
   const removePokemonFromBox = useGameStore((s) => s.removePokemonFromBox);
   const updatePokemon = useGameStore((s) => s.updatePokemon);
   const updateTrainer = useGameStore((s) => s.updateTrainer);
@@ -200,12 +211,69 @@ export function TeamTab({ data }: TeamTabProps) {
   const setRoomAttacker = useRoomStore((s) => s.setRoomAttacker);
   const setRoomDefender = useRoomStore((s) => s.setRoomDefender);
   const appendRoomLog = useRoomStore((s) => s.appendRoomLog);
+  const depositRoomPokemonToPcBox = useRoomStore(
+    (s) => s.depositRoomPokemonToPcBox,
+  );
+  const withdrawRoomPokemonFromPcBox = useRoomStore(
+    (s) => s.withdrawRoomPokemonFromPcBox,
+  );
+  const swapRoomTeamWithPcBox = useRoomStore((s) => s.swapRoomTeamWithPcBox);
+  const removeRoomPcBoxPokemon = useRoomStore((s) => s.removeRoomPcBoxPokemon);
 
   const isLive = Boolean(
     roomCode &&
       roomDoc &&
       (roomStatus === 'connected' || roomStatus === 'reconnecting'),
   );
+  const activeDefenseMode =
+    isLive && roomDoc ? roomDoc.defenseMode : defenseMode;
+  const normalizedTrainer = useMemo(() => normalizeTrainer(trainer), [trainer]);
+
+  const activeArenaInstanceIds = useMemo(() => {
+    const ids = new Set<string>();
+    if (isLive && roomDoc) {
+      const addRef = (refId: string | null | undefined) => {
+        const parsed = parseCombatantRef(refId ?? null);
+        if (parsed && parsed.ownerId === roomPlayerId) {
+          ids.add(parsed.instanceId);
+        }
+      };
+      addRef(roomDoc.arena.attackerId);
+      addRef(roomDoc.arena.defenderId);
+      for (const ref of roomDoc.arena.battlefield?.extraAttackerIds ?? []) {
+        addRef(ref);
+      }
+      for (const ref of roomDoc.arena.battlefield?.extraDefenderIds ?? []) {
+        addRef(ref);
+      }
+    } else {
+      if (arena.attackerId) ids.add(arena.attackerId);
+      if (arena.defenderId) ids.add(arena.defenderId);
+      for (const id of arena.battlefield?.extraAttackerIds ?? []) {
+        ids.add(id);
+      }
+      for (const id of arena.battlefield?.extraDefenderIds ?? []) {
+        ids.add(id);
+      }
+    }
+    return ids;
+  }, [isLive, roomDoc, roomPlayerId, arena]);
+
+  const evolutionReadinessById = useMemo(() => {
+    const map: Record<string, EvolutionReadinessResult> = {};
+    for (const pkmn of team) {
+      const sp = data.speciesMap[pkmn.speciesId];
+      if (!sp) continue;
+      map[pkmn.instanceId] = getEvolutionReadiness(
+        pkmn,
+        sp,
+        data.pokedex,
+        normalizedTrainer,
+        { itemsMap: data.itemsMap },
+      );
+    }
+    return map;
+  }, [team, data.speciesMap, data.pokedex, data.itemsMap, normalizedTrainer]);
 
   const otherParticipants = useMemo(() => {
     if (!isLive || !roomDoc) return [];
@@ -227,6 +295,12 @@ export function TeamTab({ data }: TeamTabProps) {
   const selectedSpecies = selectedPokemon
     ? data.speciesMap[selectedPokemon.speciesId]
     : undefined;
+  const selectedEvolutionReadiness = selectedPokemon
+    ? (evolutionReadinessById[selectedPokemon.instanceId] ?? null)
+    : null;
+  const isSelectedInArena = selectedPokemon
+    ? activeArenaInstanceIds.has(selectedPokemon.instanceId)
+    : false;
 
   const [addModalOpen, setAddModalOpen] = useState(false);
   const [movesModalOpen, setMovesModalOpen] = useState(false);
@@ -242,6 +316,15 @@ export function TeamTab({ data }: TeamTabProps) {
   );
   const [evolveFreeRetrain, setEvolveFreeRetrain] = useState<boolean>(false);
   const [progressionNotice, setProgressionNotice] = useState<string | null>(null);
+  const [pcBoxBusy, setPcBoxBusy] = useState(false);
+  const [swapTargetBoxId, setSwapTargetBoxId] = useState<string | null>(null);
+  const [confirmReleaseBoxId, setConfirmReleaseBoxId] = useState<string | null>(
+    null,
+  );
+  const [pcBoxNotice, setPcBoxNotice] = useState<{
+    ok: boolean;
+    text: string;
+  } | null>(null);
   const [overcomeError, setOvercomeError] = useState<string | null>(null);
   const [isEditMode, setIsEditMode] = useState(false);
   const [rankUpBanner, setRankUpBanner] = useState<RankUpResult | null>(null);
@@ -534,6 +617,165 @@ export function TeamTab({ data }: TeamTabProps) {
     );
   };
 
+  const handleOneClickStoneEvolve = (
+    targetSpecies: PokemonSpecies,
+    stoneItemId: string,
+  ) => {
+    if (!selectedPokemon || !selectedSpecies) return;
+    if (getInventoryCount(normalizedTrainer, stoneItemId) <= 0) {
+      setProgressionNotice(
+        `Nessun ${data.itemsMap[stoneItemId]?.nameIt ?? stoneItemId} disponibile nello Zaino.`,
+      );
+      return;
+    }
+    const stoneName = data.itemsMap[stoneItemId]?.nameIt ?? stoneItemId;
+    const res = evolvePokemon(
+      selectedPokemon,
+      selectedSpecies,
+      targetSpecies,
+      activeDefenseMode,
+      {
+        tpCost: 0,
+        freeRetrain: evolveFreeRetrain,
+      },
+    );
+    const nextTrainer = adjustInventory(normalizedTrainer, stoneItemId, -1);
+    updateTrainer({ inventory: nextTrainer.inventory });
+    updatePokemon(selectedPokemon.instanceId, res.updatedPokemon);
+    setEvolveModalOpen(false);
+    const msg = `${selectedPokemon.nickname} usa ${stoneName} e si evolve in ${targetSpecies.name}! PS Max ${res.oldMaxHp} → ${res.newMaxHp}${
+      res.retrained ? ' • Riallenamento gratuito applicato.' : ''
+    }`;
+    setProgressionNotice(msg);
+    if (isLive) {
+      void appendRoomLog('info', `✨ ${msg}`);
+    } else {
+      appendCombatLog('info', `✨ ${msg}`);
+    }
+  };
+
+  const handleDepositToBox = async (instanceId: string, nickname: string) => {
+    if (pcBoxBusy) return;
+    if (team.length <= 1) {
+      setPcBoxNotice({
+        ok: false,
+        text: 'Devi mantenere almeno 1 Pokémon in squadra.',
+      });
+      return;
+    }
+    if (activeArenaInstanceIds.has(instanceId)) {
+      setPcBoxNotice({
+        ok: false,
+        text: `${nickname} è attualmente in campo in Arena e non può essere depositato.`,
+      });
+      return;
+    }
+    setPcBoxBusy(true);
+    try {
+      const res = isLive
+        ? await depositRoomPokemonToPcBox(instanceId)
+        : depositPokemonToPcBox(instanceId);
+      if (!res.ok) {
+        setPcBoxNotice({
+          ok: false,
+          text: res.reason ?? 'Impossibile depositare nel Box PC.',
+        });
+      } else {
+        setPcBoxNotice({
+          ok: true,
+          text: `${nickname} depositato nel Box PC.`,
+        });
+        setProgressionNotice(`${nickname} depositato nel Box PC.`);
+      }
+    } finally {
+      setPcBoxBusy(false);
+    }
+  };
+
+  const handleWithdrawFromBox = async (
+    instanceId: string,
+    nickname: string,
+  ) => {
+    if (pcBoxBusy) return;
+    setPcBoxBusy(true);
+    try {
+      const res = isLive
+        ? await withdrawRoomPokemonFromPcBox(instanceId)
+        : withdrawPokemonFromPcBox(instanceId);
+      if (!res.ok) {
+        setPcBoxNotice({
+          ok: false,
+          text: res.reason ?? 'Impossibile ritirare il Pokémon.',
+        });
+      } else {
+        setPcBoxNotice({
+          ok: true,
+          text: `${nickname} ritirato in squadra!`,
+        });
+      }
+    } finally {
+      setPcBoxBusy(false);
+    }
+  };
+
+  const handleSwapWithBox = async (
+    teamInstanceId: string,
+    boxInstanceId: string,
+    teamNickname: string,
+    boxNickname: string,
+  ) => {
+    if (pcBoxBusy) return;
+    if (activeArenaInstanceIds.has(teamInstanceId)) {
+      setPcBoxNotice({
+        ok: false,
+        text: `${teamNickname} è in campo in Arena e non può essere scambiato.`,
+      });
+      return;
+    }
+    setPcBoxBusy(true);
+    try {
+      const res = isLive
+        ? await swapRoomTeamWithPcBox(teamInstanceId, boxInstanceId)
+        : swapTeamAndPcBox(teamInstanceId, boxInstanceId);
+      if (!res.ok) {
+        setPcBoxNotice({
+          ok: false,
+          text: res.reason ?? 'Scambio non riuscito.',
+        });
+      } else {
+        setSwapTargetBoxId(null);
+        setPcBoxNotice({
+          ok: true,
+          text: `${boxNickname} entra in squadra al posto di ${teamNickname}.`,
+        });
+      }
+    } finally {
+      setPcBoxBusy(false);
+    }
+  };
+
+  const handleReleaseFromBox = async (
+    instanceId: string,
+    nickname: string,
+  ) => {
+    if (pcBoxBusy) return;
+    setPcBoxBusy(true);
+    try {
+      if (isLive) {
+        await removeRoomPcBoxPokemon(instanceId);
+      } else {
+        removePokemonFromBox(instanceId);
+      }
+      setConfirmReleaseBoxId(null);
+      setPcBoxNotice({
+        ok: true,
+        text: `${nickname} rilasciato dal Box PC.`,
+      });
+    } finally {
+      setPcBoxBusy(false);
+    }
+  };
+
   const handleRetrain = (spendTp: boolean) => {
     if (!selectedPokemon || !selectedSpecies) return;
     const cost = getRetrainTpCost(selectedPokemon.rank);
@@ -714,8 +956,9 @@ export function TeamTab({ data }: TeamTabProps) {
             {team.map((pkmn) => {
               const sp = data.speciesMap[pkmn.speciesId];
               if (!sp) return null;
-              const stats = calculateDerivedStats(pkmn, sp, defenseMode);
+              const stats = calculateDerivedStats(pkmn, sp, activeDefenseMode);
               const isSelected = selectedPokemon?.instanceId === pkmn.instanceId;
+              const readiness = evolutionReadinessById[pkmn.instanceId];
               const hpPct =
                 stats.maxHp > 0
                   ? Math.round((pkmn.currentHp / stats.maxHp) * 100)
@@ -766,6 +1009,19 @@ export function TeamTab({ data }: TeamTabProps) {
                               size="sm"
                             />
                           ))}
+                          {pkmn.canGigamax && (
+                            <span
+                              title="Fattore Gigamax attivo"
+                              className="inline-flex items-center rounded border border-rose-500/50 bg-rose-500/15 px-1.5 py-0.5 text-[10px] font-extrabold tracking-wider text-rose-300"
+                            >
+                              G-MAX
+                            </span>
+                          )}
+                          {readiness?.isReady && (
+                            <span className="inline-flex items-center gap-0.5 rounded border border-purple-400/50 bg-purple-500/20 px-1.5 py-0.5 text-[10px] font-bold text-purple-200">
+                              ✨ Pronto ad evolversi
+                            </span>
+                          )}
                         </div>
                       </div>
                     </div>
@@ -799,6 +1055,238 @@ export function TeamTab({ data }: TeamTabProps) {
         )}
       </section>
 
+      {/* Box PC (N) - Sezione a scomparsa mobile-first */}
+      <details
+        aria-label="Box PC Pokémon"
+        className="group rounded-2xl border border-[#283142] bg-[#151922]"
+      >
+        <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 px-4 py-3 text-sm font-bold text-slate-100 hover:bg-[#191f2a] [&::-webkit-details-marker]:hidden">
+          <span className="flex items-center gap-2">
+            <Archive className="h-4 w-4 text-sky-400" aria-hidden="true" />
+            <span>Box PC ({box.length})</span>
+            {team.length >= 6 && (
+              <span className="rounded-md border border-amber-500/35 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-amber-200">
+                Squadra piena (6/6)
+              </span>
+            )}
+          </span>
+          <ChevronDown
+            className="h-4 w-4 text-slate-400 transition-transform group-open:rotate-180"
+            aria-hidden="true"
+          />
+        </summary>
+
+        <div className="space-y-3 border-t border-[#283142] p-4">
+          {pcBoxNotice && (
+            <div
+              role="status"
+              className={`flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs ${
+                pcBoxNotice.ok
+                  ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-100'
+                  : 'border-red-500/40 bg-red-500/10 text-red-200'
+              }`}
+            >
+              <span>{pcBoxNotice.text}</span>
+              <button
+                type="button"
+                onClick={() => setPcBoxNotice(null)}
+                aria-label="Chiudi avviso Box PC"
+                className="rounded p-0.5 opacity-75 hover:opacity-100"
+              >
+                <X className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            </div>
+          )}
+
+          {box.length === 0 ? (
+            <p className="rounded-xl border border-dashed border-[#303a4f] bg-[#10141c] p-4 text-center text-xs text-slate-400">
+              Nessun Pokémon nel Box PC. Puoi depositare un Pokémon dalla sua
+              scheda per fare spazio in squadra.
+            </p>
+          ) : (
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+              {box.map((pkmn) => {
+                const sp = data.speciesMap[pkmn.speciesId];
+                const boxStats = sp
+                  ? calculateDerivedStats(pkmn, sp, activeDefenseMode)
+                  : null;
+                const swappableTeam = team.filter(
+                  (t) => !activeArenaInstanceIds.has(t.instanceId),
+                );
+                const isSwapping = swapTargetBoxId === pkmn.instanceId;
+                const isConfirmingRelease =
+                  confirmReleaseBoxId === pkmn.instanceId;
+
+                return (
+                  <div
+                    key={pkmn.instanceId}
+                    className="flex flex-col justify-between gap-2.5 rounded-xl border border-[#283142] bg-[#10141c] p-3"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex min-w-0 items-center gap-2.5">
+                        <PokemonSprite
+                          species={sp}
+                          speciesId={pkmn.speciesId}
+                          name={sp?.name ?? pkmn.nickname}
+                          typeChart={data.typeChart}
+                          size="sm"
+                        />
+                        <div className="min-w-0">
+                          <div className="truncate text-sm font-bold text-slate-100">
+                            {pkmn.nickname}
+                          </div>
+                          {sp && sp.name !== pkmn.nickname && (
+                            <div className="truncate text-[11px] text-slate-400">
+                              {sp.name}
+                            </div>
+                          )}
+                          <div className="mt-1 flex flex-wrap items-center gap-1">
+                            <RankBadge rank={pkmn.rank} />
+                            {sp?.types.map((t) => (
+                              <TypeBadge
+                                key={t}
+                                type={t}
+                                typeChart={data.typeChart}
+                                size="sm"
+                              />
+                            ))}
+                            {pkmn.canGigamax && (
+                              <span className="inline-flex items-center rounded border border-rose-500/50 bg-rose-500/15 px-1 py-0.5 text-[10px] font-extrabold tracking-wider text-rose-300">
+                                G-MAX
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                      <span className="font-mono-num shrink-0 text-xs font-semibold text-slate-300">
+                        PS {pkmn.currentHp}
+                        {boxStats ? `/${boxStats.maxHp}` : ''}
+                      </span>
+                    </div>
+
+                    {isSwapping ? (
+                      <div className="space-y-1.5 rounded-lg border border-sky-500/35 bg-[#151922] p-2">
+                        <div className="flex items-center justify-between text-[11px] font-semibold text-sky-200">
+                          <span>Scambia con:</span>
+                          <button
+                            type="button"
+                            onClick={() => setSwapTargetBoxId(null)}
+                            className="text-slate-400 hover:text-white"
+                          >
+                            Annulla
+                          </button>
+                        </div>
+                        {swappableTeam.length === 0 ? (
+                          <p className="text-[11px] text-amber-300">
+                            Tutti i Pokémon in squadra sono in campo in Arena.
+                          </p>
+                        ) : (
+                          <div className="flex flex-wrap gap-1">
+                            {swappableTeam.map((tPkmn) => (
+                              <button
+                                key={tPkmn.instanceId}
+                                type="button"
+                                disabled={pcBoxBusy}
+                                onClick={() =>
+                                  void handleSwapWithBox(
+                                    tPkmn.instanceId,
+                                    pkmn.instanceId,
+                                    tPkmn.nickname,
+                                    pkmn.nickname,
+                                  )
+                                }
+                                className="min-h-8 rounded-md border border-[#303a4f] bg-[#1c222e] px-2 py-1 text-xs font-semibold text-slate-100 hover:border-sky-400 hover:bg-sky-500/20 disabled:opacity-50"
+                              >
+                                {tPkmn.nickname}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    ) : isConfirmingRelease ? (
+                      <div className="flex flex-wrap items-center justify-between gap-1.5 rounded-lg border border-red-500/40 bg-red-500/10 px-2.5 py-1.5">
+                        <span className="text-[11px] font-semibold text-red-200">
+                          Rilasciare {pkmn.nickname}?
+                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            disabled={pcBoxBusy}
+                            onClick={() =>
+                              void handleReleaseFromBox(
+                                pkmn.instanceId,
+                                pkmn.nickname,
+                              )
+                            }
+                            className="min-h-8 rounded-md bg-red-500 px-2.5 text-xs font-bold text-white hover:bg-red-400 disabled:opacity-50"
+                          >
+                            Conferma
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmReleaseBoxId(null)}
+                            className="min-h-8 rounded-md border border-[#303a4f] bg-[#1c222e] px-2 text-xs text-slate-200 hover:bg-[#262f40]"
+                          >
+                            Annulla
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {team.length < 6 ? (
+                          <button
+                            type="button"
+                            disabled={pcBoxBusy}
+                            onClick={() =>
+                              void handleWithdrawFromBox(
+                                pkmn.instanceId,
+                                pkmn.nickname,
+                              )
+                            }
+                            className="min-h-10 flex-1 rounded-lg bg-emerald-500/20 px-2.5 text-xs font-semibold text-emerald-200 hover:bg-emerald-500/30 disabled:cursor-not-allowed disabled:opacity-40"
+                          >
+                            Ritira in Squadra
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={pcBoxBusy}
+                            onClick={() => {
+                              setConfirmReleaseBoxId(null);
+                              setSwapTargetBoxId(pkmn.instanceId);
+                            }}
+                            className="inline-flex min-h-10 flex-1 items-center justify-center gap-1 rounded-lg border border-sky-500/40 bg-sky-500/15 px-2.5 text-xs font-semibold text-sky-200 hover:bg-sky-500/25 disabled:opacity-40"
+                          >
+                            <ArrowLeftRight
+                              className="h-3.5 w-3.5"
+                              aria-hidden="true"
+                            />
+                            <span>Scambia con...</span>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          disabled={pcBoxBusy}
+                          onClick={() => {
+                            setSwapTargetBoxId(null);
+                            setConfirmReleaseBoxId(pkmn.instanceId);
+                          }}
+                          aria-label={`Rilascia ${pkmn.nickname} dal Box`}
+                          className="inline-flex min-h-10 items-center gap-1 rounded-lg border border-[#303a4f] bg-[#1c222e] px-2.5 text-xs font-semibold text-slate-300 hover:border-red-500/50 hover:text-red-300 disabled:opacity-40"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>Rilascia</span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </details>
+
       {/* Player summary (read-only) */}
       {uiRole === 'player' &&
         !isEditMode &&
@@ -815,6 +1303,16 @@ export function TeamTab({ data }: TeamTabProps) {
             physicalAttrs={PHYSICAL_ATTRS}
             socialAttrs={SOCIAL_ATTRS}
             skillGroups={SKILL_GROUPS}
+            evolutionReadiness={selectedEvolutionReadiness}
+            onOpenEvolution={handleOpenEvolveModal}
+            onDepositToBox={() =>
+              void handleDepositToBox(
+                selectedPokemon.instanceId,
+                selectedPokemon.nickname,
+              )
+            }
+            canDepositToBox={team.length > 1 && !pcBoxBusy}
+            isInArena={isSelectedInArena}
             onSendToArena={() => {
               if (isLive) {
                 void setRoomAttacker(
@@ -986,6 +1484,19 @@ export function TeamTab({ data }: TeamTabProps) {
                   <TypeBadge key={t} type={t} typeChart={data.typeChart} />
                 ))}
                 <RankBadge rank={selectedPokemon.rank} showTier />
+                {selectedPokemon.canGigamax && (
+                  <span
+                    title="Fattore Gigamax attivo"
+                    className="inline-flex items-center rounded-md border border-rose-500/50 bg-rose-500/15 px-2 py-0.5 text-xs font-extrabold tracking-wider text-rose-300"
+                  >
+                    G-MAX
+                  </span>
+                )}
+                {selectedEvolutionReadiness?.isReady && (
+                  <span className="inline-flex items-center gap-1 rounded-md border border-purple-400/50 bg-purple-500/20 px-2 py-0.5 text-xs font-bold text-purple-200">
+                    ✨ Pronto ad evolversi
+                  </span>
+                )}
               </div>
               </div>
             </div>
@@ -1060,18 +1571,34 @@ export function TeamTab({ data }: TeamTabProps) {
                 <span>Invia in Arena</span>
               </button>
 
-              <button
-                type="button"
-                onClick={() => {
-                  movePokemonToBox(selectedPokemon.instanceId);
-                  setProgressionNotice(
-                    `${selectedPokemon.nickname} depositato nel Box / PC.`,
-                  );
-                }}
-                className="inline-flex items-center gap-1 rounded-lg border border-[#303a4f] bg-[#1c222e] px-2.5 py-2 text-xs font-semibold text-slate-200 hover:bg-[#262f40]"
-              >
-                <span>Deposita Box</span>
-              </button>
+              <div className="flex flex-col items-start gap-0.5">
+                <button
+                  type="button"
+                  disabled={team.length <= 1 || isSelectedInArena || pcBoxBusy}
+                  title={
+                    isSelectedInArena
+                      ? 'In campo in Arena'
+                      : team.length <= 1
+                        ? 'Devi mantenere almeno 1 Pokémon in squadra'
+                        : 'Deposita nel Box PC'
+                  }
+                  onClick={() =>
+                    void handleDepositToBox(
+                      selectedPokemon.instanceId,
+                      selectedPokemon.nickname,
+                    )
+                  }
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-[#303a4f] bg-[#1c222e] px-2.5 py-2 text-xs font-semibold text-slate-200 hover:bg-[#262f40] disabled:cursor-not-allowed disabled:opacity-45"
+                >
+                  <Archive className="h-3.5 w-3.5 text-slate-300" aria-hidden="true" />
+                  <span>Deposita nel Box</span>
+                </button>
+                {isSelectedInArena && (
+                  <span className="text-[10px] font-semibold text-amber-300">
+                    In campo in Arena
+                  </span>
+                )}
+              </div>
 
               <button
                 type="button"
@@ -1083,6 +1610,57 @@ export function TeamTab({ data }: TeamTabProps) {
               </button>
             </div>
           </div>
+
+          {selectedEvolutionReadiness?.isReady && (
+            <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-purple-500/40 bg-purple-500/10 px-3.5 py-2.5 text-xs text-purple-100">
+              <div className="space-y-0.5">
+                <div className="font-bold text-purple-200">
+                  ✨ Pronto ad evolversi
+                </div>
+                <p className="text-purple-100/90">
+                  {selectedEvolutionReadiness.summaryIt}
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {selectedEvolutionReadiness.readyOptions
+                  .filter(
+                    (opt) =>
+                      opt.requiredStoneItemId &&
+                      getInventoryCount(
+                        normalizedTrainer,
+                        opt.requiredStoneItemId,
+                      ) > 0,
+                  )
+                  .map((opt) => {
+                    const stoneId = opt.requiredStoneItemId!;
+                    const stoneName =
+                      data.itemsMap[stoneId]?.nameIt ?? stoneId;
+                    return (
+                      <button
+                        key={`${opt.targetSpecies.id}-${stoneId}`}
+                        type="button"
+                        onClick={() =>
+                          handleOneClickStoneEvolve(opt.targetSpecies, stoneId)
+                        }
+                        className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-purple-500 px-3 py-1.5 text-xs font-bold text-white hover:bg-purple-400"
+                      >
+                        <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>
+                          Usa {stoneName} → Evolvi in {opt.targetSpecies.name}
+                        </span>
+                      </button>
+                    );
+                  })}
+                <button
+                  type="button"
+                  onClick={handleOpenEvolveModal}
+                  className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-purple-400/45 bg-purple-500/20 px-3 py-1.5 text-xs font-semibold text-purple-100 hover:bg-purple-500/30"
+                >
+                  Apri Evoluzione
+                </button>
+              </div>
+            </div>
+          )}
 
           {isDisobedient && (
             <div className="flex items-center gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
@@ -2038,87 +2616,6 @@ export function TeamTab({ data }: TeamTabProps) {
         </div>
       </details>
 
-      {/* Box / PC Riserve */}
-      <section
-        aria-label="Box PC Pokémon"
-        className="space-y-3 rounded-2xl border border-[#283142] bg-[#151922] p-5"
-      >
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 className="text-base font-bold text-slate-100">
-              Box / PC di Deposito ({box.length})
-            </h2>
-            <p className="text-xs text-slate-400">
-              I Pokémon catturati oltre il limite di 6 in squadra vengono
-              trasferiti automaticamente qui.
-            </p>
-          </div>
-        </div>
-
-        {box.length === 0 ? (
-          <p className="text-xs text-slate-500">
-            Nessun Pokémon nel Box. Puoi depositare un Pokémon dalla sua scheda
-            per fare spazio in squadra.
-          </p>
-        ) : (
-          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
-            {box.map((pkmn) => {
-              const sp = data.speciesMap[pkmn.speciesId];
-              return (
-                <div
-                  key={pkmn.instanceId}
-                  className="flex items-center justify-between gap-2 rounded-xl border border-[#283142] bg-[#10141c] p-3"
-                >
-                  <div className="flex min-w-0 items-center gap-2.5">
-                    <PokemonSprite
-                      species={sp}
-                      speciesId={pkmn.speciesId}
-                      name={sp?.name ?? pkmn.nickname}
-                      typeChart={data.typeChart}
-                      size="sm"
-                    />
-                    <div className="min-w-0">
-                      <div className="truncate text-sm font-bold text-slate-100">
-                        {pkmn.nickname}
-                      </div>
-                      <div className="mt-0.5 flex items-center gap-1.5">
-                        <RankBadge rank={pkmn.rank} />
-                        <span className="font-mono-num text-[11px] text-slate-400">
-                          PS {pkmn.currentHp}
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      disabled={team.length >= 6}
-                      onClick={() => {
-                        const res = movePokemonToTeam(pkmn.instanceId);
-                        if (!res.ok && res.reason) {
-                          setProgressionNotice(res.reason);
-                        }
-                      }}
-                      className="rounded-lg bg-emerald-500/20 px-2.5 py-1 text-xs font-semibold text-emerald-200 hover:bg-emerald-500/30 disabled:cursor-not-allowed disabled:opacity-40"
-                    >
-                      Ritira
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => removePokemonFromBox(pkmn.instanceId)}
-                      aria-label={`Libera ${pkmn.nickname} dal Box`}
-                      className="rounded-lg border border-[#303a4f] bg-[#1c222e] p-1.5 text-slate-400 hover:text-red-300"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                    </button>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </section>
-
       {/* Add Pokémon Modal */}
       <dialog
         ref={addDialogRef}
@@ -2656,6 +3153,73 @@ export function TeamTab({ data }: TeamTabProps) {
                 {selectedPokemon.trainingPoints}
               </strong>
             </div>
+
+            {selectedEvolutionReadiness && (
+              <div
+                className={`space-y-2 rounded-xl border p-3 text-xs ${
+                  selectedEvolutionReadiness.isReady
+                    ? 'border-purple-500/45 bg-purple-500/10 text-purple-100'
+                    : 'border-[#283142] bg-[#10141c] text-slate-300'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-bold">
+                    {selectedEvolutionReadiness.isReady
+                      ? '✨ Pronto ad evolversi'
+                      : 'Stato Evoluzione'}
+                  </span>
+                </div>
+                <p>{selectedEvolutionReadiness.summaryIt}</p>
+                {selectedEvolutionReadiness.readyOptions.some(
+                  (opt) =>
+                    opt.requiredStoneItemId &&
+                    getInventoryCount(
+                      normalizedTrainer,
+                      opt.requiredStoneItemId,
+                    ) > 0,
+                ) && (
+                  <div className="flex flex-wrap gap-1.5 pt-1">
+                    {selectedEvolutionReadiness.readyOptions
+                      .filter(
+                        (opt) =>
+                          opt.requiredStoneItemId &&
+                          getInventoryCount(
+                            normalizedTrainer,
+                            opt.requiredStoneItemId,
+                          ) > 0,
+                      )
+                      .map((opt) => {
+                        const stoneId = opt.requiredStoneItemId!;
+                        const stoneName =
+                          data.itemsMap[stoneId]?.nameIt ?? stoneId;
+                        const qty = getInventoryCount(
+                          normalizedTrainer,
+                          stoneId,
+                        );
+                        return (
+                          <button
+                            key={`${opt.targetSpecies.id}-${stoneId}`}
+                            type="button"
+                            onClick={() =>
+                              handleOneClickStoneEvolve(
+                                opt.targetSpecies,
+                                stoneId,
+                              )
+                            }
+                            className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-purple-500 px-3 py-1.5 text-xs font-bold text-white hover:bg-purple-400"
+                          >
+                            <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>
+                              Usa {stoneName} → Evolvi in{' '}
+                              {opt.targetSpecies.name} (×{qty})
+                            </span>
+                          </button>
+                        );
+                      })}
+                  </div>
+                )}
+              </div>
+            )}
 
             {evolutionCandidates.length > 0 && (
               <div className="space-y-1.5">
