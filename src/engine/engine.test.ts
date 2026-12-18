@@ -12,12 +12,27 @@ import {
   checkEmergencyExitTrigger,
   checkStatusImmunityByAbility,
   getEffectiveAbilityId,
+  getTypeRedirectAbility,
+  hasTelepathyAbility,
   isImmuneToIndirectDamage,
+  isImmuneToPowderMove,
   resolveEntryAbilityApplication,
   resolveStanceChangeBeforeMove,
   resolveStatChangeWithAbilities,
   shouldRestoreIceFace,
 } from './abilities';
+import {
+  aggregateMultiTargetOutcome,
+  buildMultiKoReplacementQueue,
+  detectMultiEntryAbilities,
+  detectRedirectionMoveEffect,
+  evaluateMultiTargetBatchPlan,
+  pruneExpiredRedirections,
+  resolveBattleSides,
+  resolveMoveTargetsForBattle,
+  resolveTargetRedirection,
+  syncBattlefieldSides,
+} from './multiBattle';
 import {
   DEFAULT_SCENE_CLOCK,
   getEffectiveMoveFlags,
@@ -5751,6 +5766,505 @@ describe('alpha-2.3.S - Integrazione Incrociata Mosse, Abilità & Oggetti', () =
     expect(hit.defenderStatBoosts?.special).toBe(2);
   });
 });
+
+describe('alpha-2.4.S - Lotte Multiple 2v2 & Orde (multiBattle)', () => {
+  const mkMultiMon = (
+    instanceId: string,
+    overrides: Partial<PokemonInstance> = {},
+  ): PokemonInstance => ({
+    instanceId,
+    speciesId: 'test-species',
+    nickname: instanceId.toUpperCase(),
+    rank: 'standard',
+    abilityId: 'aiutofuoco',
+    nature: 'Neutro',
+    attributes: {
+      strength: 3,
+      dexterity: 3,
+      vitality: 3,
+      special: 3,
+      insight: 3,
+    },
+    socialAttributes: {
+      tough: 1,
+      cool: 1,
+      beauty: 1,
+      cute: 1,
+      clever: 1,
+    },
+    skills: { brawl: 2, channel: 2, evasion: 2, alert: 2 },
+    currentHp: 12,
+    currentWill: 5,
+    trainingPoints: 0,
+    happiness: 3,
+    loyalty: 3,
+    knownMoveIds: [],
+    statuses: [],
+    ...overrides,
+  });
+
+  const baseBattlefield = {
+    terrain: 'none' as const,
+    attackerHazards: [],
+    defenderHazards: [],
+    attackerScreens: [],
+    defenderScreens: [],
+  };
+
+  it('risolve schieramenti 1v1, 2v2, Orde (4 nemici) e fallback legacy extra*Ids', () => {
+    const legacy1v1 = resolveBattleSides({
+      attackerId: 'a1',
+      defenderId: 'f1',
+      battlefield: baseBattlefield,
+    });
+    expect(legacy1v1.format).toBe('1v1');
+    expect(legacy1v1.allySideIds).toEqual(['a1']);
+    expect(legacy1v1.foeSideIds).toEqual(['f1']);
+
+    const legacy2v2 = resolveBattleSides({
+      attackerId: 'a1',
+      defenderId: 'f1',
+      battlefield: {
+        ...baseBattlefield,
+        extraAttackerIds: ['a2', 'a1'],
+        extraDefenderIds: ['f2'],
+      },
+    });
+    expect(legacy2v2.format).toBe('2v2');
+    expect(legacy2v2.allySideIds).toEqual(['a1', 'a2']);
+    expect(legacy2v2.foeSideIds).toEqual(['f1', 'f2']);
+
+    const hordeBf = syncBattlefieldSides(
+      baseBattlefield,
+      ['a1', 'a2'],
+      ['f1', 'f2', 'f3', 'f4'],
+    );
+    expect(hordeBf.battleFormat).toBe('horde');
+    expect(hordeBf.extraAttackerIds).toEqual(['a2']);
+    expect(hordeBf.extraDefenderIds).toEqual(['f2', 'f3', 'f4']);
+
+    const resolvedHorde = resolveBattleSides({
+      attackerId: 'a1',
+      defenderId: 'f1',
+      battlefield: hordeBf,
+    });
+    expect(resolvedHorde.format).toBe('horde');
+    expect(resolvedHorde.allActiveIds).toEqual([
+      'a1',
+      'a2',
+      'f1',
+      'f2',
+      'f3',
+      'f4',
+    ]);
+  });
+
+  it('risolve bersagli allFoes, area (con Telepatia esclusa), allies e softWarning per maxTargets', () => {
+    const sides = resolveBattleSides({
+      attackerId: 'a1',
+      defenderId: 'f1',
+      battlefield: syncBattlefieldSides(
+        baseBattlefield,
+        ['a1', 'a2', 'a3'],
+        ['f1', 'f2', 'f3', 'f4'],
+      ),
+    });
+
+    const combatantsById: Record<string, PokemonInstance> = {
+      a1: mkMultiMon('a1', { rank: 'rookie' }), // maxTargets = 2
+      a2: mkMultiMon('a2', { abilityId: 'telepatia' }),
+      a3: mkMultiMon('a3', { abilityId: 'aiutofuoco' }),
+      f1: mkMultiMon('f1'),
+      f2: mkMultiMon('f2'),
+      f3: mkMultiMon('f3', { currentHp: 0 }), // KO
+      f4: mkMultiMon('f4'),
+    };
+
+    expect(hasTelepathyAbility(combatantsById.a2)).toBe(true);
+    expect(hasTelepathyAbility(combatantsById.a3)).toBe(false);
+
+    const allFoesRes = resolveMoveTargetsForBattle({
+      move: {
+        id: 'heat-wave',
+        name: 'Heat Wave',
+        nameIt: 'Ondacalda',
+        type: 'Fire',
+        target: 'allFoes',
+        category: 'Special',
+      },
+      attackerRefId: 'a1',
+      attackerRank: 'rookie',
+      sides,
+      combatantsById,
+    });
+    expect(allFoesRes.targetRefIds).toEqual(['f1', 'f2', 'f4']);
+    expect(allFoesRes.exceedsRankLimit).toBe(true);
+    expect(allFoesRes.softWarning).toBeTruthy();
+
+    const areaRes = resolveMoveTargetsForBattle({
+      move: {
+        id: 'earthquake',
+        name: 'Earthquake',
+        nameIt: 'Terremoto',
+        type: 'Ground',
+        target: 'area',
+        category: 'Physical',
+      },
+      attackerRefId: 'a1',
+      attackerRank: 'standard',
+      sides,
+      combatantsById,
+    });
+    expect(areaRes.immuneAllyIds).toEqual(['a2']);
+    expect(areaRes.targetRefIds).toEqual(['f1', 'f2', 'f4', 'a3']);
+    expect(areaRes.notesIt.some((n) => n.includes('Telepatia'))).toBe(true);
+
+    const alliesRes = resolveMoveTargetsForBattle({
+      move: {
+        id: 'helping-hand',
+        name: 'Helping Hand',
+        nameIt: 'Altruismo',
+        type: 'Normal',
+        target: 'allies',
+        category: 'Support',
+      },
+      attackerRefId: 'a1',
+      attackerRank: 'standard',
+      sides,
+      combatantsById,
+    });
+    expect(alliesRes.targetRefIds).toEqual(['a2', 'a3']);
+  });
+
+  it('gestisce redirezioni Sonoqui, Polverabbia (immunità Erba/Copricapo/Visiera), Parafulmine, Acquascolo e Fai da Scudo', () => {
+    const sides = resolveBattleSides({
+      attackerId: 'a1',
+      defenderId: 'f1',
+      battlefield: syncBattlefieldSides(
+        baseBattlefield,
+        ['a1', 'a2'],
+        ['f1', 'f2'],
+      ),
+    });
+
+    const grassSpecies = {
+      id: 'grassy',
+      dexNumber: 1,
+      name: 'Grassy',
+      nameIt: 'Grassy',
+      types: ['Grass'] as ['Grass'],
+      baseHp: 6,
+      suggestedRank: 'standard' as const,
+      evolutiveStage: 'First' as const,
+      evolutionInfoIt: '',
+      heightM: 1,
+      weightKg: 10,
+      attributes: {
+        strength: { min: 1, max: 5 },
+        dexterity: { min: 1, max: 5 },
+        vitality: { min: 1, max: 5 },
+        special: { min: 1, max: 5 },
+        insight: { min: 1, max: 5 },
+      },
+      abilities: [],
+      descriptionIt: '',
+      learnset: [],
+    };
+
+    const combatantsById: Record<string, PokemonInstance> = {
+      a1: mkMultiMon('a1', { speciesId: 'normal-sp' }),
+      a2: mkMultiMon('a2', { abilityId: 'copricapo' }),
+      f1: mkMultiMon('f1'),
+      f2: mkMultiMon('f2'),
+    };
+    const speciesById = { 'grassy': grassSpecies };
+
+    expect(isImmuneToPowderMove(combatantsById.a2, undefined)).toBe(true);
+    expect(
+      isImmuneToPowderMove(
+        mkMultiMon('g1', { speciesId: 'grassy' }),
+        grassSpecies,
+      ),
+    ).toBe(true);
+    expect(
+      isImmuneToPowderMove(
+        mkMultiMon('sg1', { heldItem: 'visierafiltrante' }),
+        undefined,
+      ),
+    ).toBe(true);
+
+    // Sonoqui
+    const followMeEffect = detectRedirectionMoveEffect(
+      { id: 'follow-me', name: 'Follow Me', nameIt: 'Sonoqui' },
+      'f2',
+      'foe',
+      2,
+    );
+    expect(followMeEffect?.kind).toBe('follow_me');
+    const followMeRes = resolveTargetRedirection({
+      moveType: 'Normal',
+      attackerRefId: 'a1',
+      originalTargetId: 'f1',
+      sides,
+      combatantsById,
+      speciesById,
+      activeRedirections: followMeEffect ? [followMeEffect] : [],
+    });
+    expect(followMeRes.redirected).toBe(true);
+    expect(followMeRes.effectiveTargetId).toBe('f2');
+    expect(followMeRes.reason).toBe('follow_me');
+
+    // Polverabbia ignorata da Copricapo
+    const ragePowderEffect = detectRedirectionMoveEffect(
+      { id: 'rage-powder', name: 'Rage Powder', nameIt: 'Polverabbia' },
+      'f2',
+      'foe',
+      2,
+    );
+    expect(ragePowderEffect?.kind).toBe('rage_powder');
+    const ignoredRage = resolveTargetRedirection({
+      moveType: 'Normal',
+      attackerRefId: 'a2',
+      originalTargetId: 'f1',
+      sides,
+      combatantsById,
+      speciesById,
+      activeRedirections: ragePowderEffect ? [ragePowderEffect] : [],
+    });
+    expect(ignoredRage.redirected).toBe(false);
+    expect(ignoredRage.effectiveTargetId).toBe('f1');
+
+    // Pruning fine round
+    expect(
+      pruneExpiredRedirections(ragePowderEffect ? [ragePowderEffect] : [], 3),
+    ).toEqual([]);
+
+    // Fai da Scudo
+    const bodyguardEffect = detectRedirectionMoveEffect(
+      { id: 'bodyguard', name: 'Bodyguard', nameIt: 'Fai da Scudo' },
+      'f2',
+      'foe',
+      2,
+      'f1',
+    );
+    expect(bodyguardEffect?.kind).toBe('bodyguard');
+    const bodyguardRes = resolveTargetRedirection({
+      moveType: 'Fire',
+      attackerRefId: 'a1',
+      originalTargetId: 'f1',
+      sides,
+      combatantsById,
+      activeRedirections: bodyguardEffect ? [bodyguardEffect] : [],
+    });
+    expect(bodyguardRes.redirected).toBe(true);
+    expect(bodyguardRes.effectiveTargetId).toBe('f2');
+    expect(bodyguardRes.reason).toBe('bodyguard');
+
+    // Parafulmine (Electric)
+    const rodCombatants = {
+      ...combatantsById,
+      f2: mkMultiMon('f2', { abilityId: 'parafulmine' }),
+    };
+    expect(getTypeRedirectAbility(rodCombatants.f2, 'Electric')).toBe(
+      'lightning-rod',
+    );
+    const rodRes = resolveTargetRedirection({
+      moveType: 'Electric',
+      attackerRefId: 'a1',
+      originalTargetId: 'f1',
+      sides,
+      combatantsById: rodCombatants,
+    });
+    expect(rodRes.redirected).toBe(true);
+    expect(rodRes.effectiveTargetId).toBe('f2');
+    expect(rodRes.absorbsMoveForSpecialBoost).toBe(true);
+
+    // Acquascolo (Water)
+    const drainCombatants = {
+      ...combatantsById,
+      f2: mkMultiMon('f2', { abilityId: 'acquascolo' }),
+    };
+    expect(getTypeRedirectAbility(drainCombatants.f2, 'Water')).toBe(
+      'storm-drain',
+    );
+    const drainRes = resolveTargetRedirection({
+      moveType: 'Water',
+      attackerRefId: 'a1',
+      originalTargetId: 'f1',
+      sides,
+      combatantsById: drainCombatants,
+    });
+    expect(drainRes.redirected).toBe(true);
+    expect(drainRes.effectiveTargetId).toBe('f2');
+    expect(drainRes.absorbsMoveForSpecialBoost).toBe(true);
+  });
+
+  it('evaluateMultiTargetBatchPlan + aggregateMultiTargetOutcome: 1 schivata, 2 KO -> Arroganza ×2 e Will addebitato una sola volta', () => {
+    const attacker = mkMultiMon('a1', {
+      nickname: 'Krookodile',
+      abilityId: 'arroganza',
+    });
+
+    const plan = evaluateMultiTargetBatchPlan({
+      move: {
+        id: 'rock-slide',
+        name: 'Rock Slide',
+        nameIt: 'Frana',
+        type: 'Rock',
+        target: 'allFoes',
+      },
+      attacker,
+      targetEntries: [
+        { targetRefId: 'f1', targetName: 'Foe 1' },
+        { targetRefId: 'f2', targetName: 'Foe 2' },
+        { targetRefId: 'f3', targetName: 'Foe 3' },
+      ],
+      pendingReactionsByTargetRefId: {
+        f1: {
+          id: 'r1',
+          attackerRefId: 'a1',
+          attackerName: 'Krookodile',
+          defenderRefId: 'f1',
+          defenderName: 'Foe 1',
+          moveId: 'rock-slide',
+          moveName: 'Frana',
+          accuracySuccesses: 3,
+          status: 'resolved',
+          createdAt: 1,
+          reactionChoice: 'dodge',
+          reactionNegatedHit: true,
+          reactionSummary: 'Foe 1 ha schivato Frana!',
+        },
+      },
+    });
+
+    expect(plan.negatedTargetIds).toEqual(['f1']);
+    expect(plan.activeTargetIds).toEqual(['f2', 'f3']);
+    const willCharges = plan.items.filter((i) => i.chargeWillPointOnce);
+    expect(willCharges).toHaveLength(1);
+    expect(willCharges[0].targetRefId).toBe('f2');
+
+    const aggregated = aggregateMultiTargetOutcome({
+      attacker,
+      attackerMaxHp: 12,
+      perTargetResults: [
+        {
+          targetRefId: 'f1',
+          targetName: 'Foe 1',
+          status: 'reaction_negated',
+          damageDealt: 0,
+          hpAfter: 10,
+          noteIt: 'Foe 1 ha schivato Frana!',
+        },
+        {
+          targetRefId: 'f2',
+          targetName: 'Foe 2',
+          status: 'active',
+          damageDealt: 8,
+          hpAfter: 0,
+          drainHeal: 2,
+          recoilDamage: 1,
+        },
+        {
+          targetRefId: 'f3',
+          targetName: 'Foe 3',
+          status: 'active',
+          damageDealt: 7,
+          hpAfter: 0,
+          drainHeal: 2,
+          recoilDamage: 1,
+        },
+      ],
+    });
+
+    expect(aggregated.koTargetRefIds).toEqual(['f2', 'f3']);
+    expect(aggregated.moxieStacks).toBe(2);
+    expect(aggregated.moxieStrengthGain).toBe(2);
+    expect(aggregated.totalDamageDealt).toBe(15);
+    expect(aggregated.totalDrainHeal).toBe(4);
+    expect(aggregated.totalRecoilDamage).toBe(2);
+    expect(aggregated.logLines.some((l) => l.includes('Arroganza') && l.includes('+2 Forza'))).toBe(true);
+  });
+
+  it('detectMultiEntryAbilities: Prepotenza 2v2 popola targetRefIds escludendo gli immuni (Corpochiaro)', () => {
+    const sides = resolveBattleSides({
+      attackerId: 'a1',
+      defenderId: 'f1',
+      battlefield: syncBattlefieldSides(
+        baseBattlefield,
+        ['a1', 'a2'],
+        ['f1', 'f2'],
+      ),
+    });
+
+    const combatantsById: Record<string, PokemonInstance> = {
+      a1: mkMultiMon('a1', { nickname: 'Arcanine', abilityId: 'prepotenza' }),
+      a2: mkMultiMon('a2', { nickname: 'Partner', abilityId: 'aiutofuoco' }),
+      f1: mkMultiMon('f1', { nickname: 'Target1', abilityId: 'statico' }),
+      f2: mkMultiMon('f2', { nickname: 'Metagross', abilityId: 'corpochiaro' }),
+    };
+
+    const prompts = detectMultiEntryAbilities({
+      enteringCombatants: [
+        { refId: 'a1', pokemon: combatantsById.a1, side: 'ally' as 'attacker' },
+      ],
+      sides,
+      combatantsById,
+    });
+
+    expect(prompts).toHaveLength(1);
+    expect(prompts[0].effectKind).toBe('intimidate');
+    expect(prompts[0].targetRefId).toBe('f1');
+    expect(prompts[0].targetRefIds).toEqual(['f1']);
+    expect(prompts[0].summaryIt).toContain('1 immune');
+  });
+
+  it('buildMultiKoReplacementQueue: individua 2 KO simultanei e deduplica i candidati vivi in panchina', () => {
+    const sides = resolveBattleSides({
+      attackerId: 'a1',
+      defenderId: 'f1',
+      battlefield: syncBattlefieldSides(
+        baseBattlefield,
+        ['a1', 'a2'],
+        ['f1', 'f2'],
+      ),
+    });
+
+    const combatantsById: Record<string, PokemonInstance> = {
+      a1: mkMultiMon('a1', { currentHp: 0, nickname: 'AllyKO' }),
+      a2: mkMultiMon('a2', { currentHp: 8 }),
+      a3: mkMultiMon('a3', { currentHp: 10 }),
+      a4: mkMultiMon('a4', { currentHp: 0 }), // KO bench
+      f1: mkMultiMon('f1', { currentHp: 0, nickname: 'FoeKO' }),
+      f2: mkMultiMon('f2', { currentHp: 5 }),
+      f3: mkMultiMon('f3', { currentHp: 9 }),
+    };
+
+    const queue = buildMultiKoReplacementQueue({
+      sides,
+      combatantsById,
+      availableBenchBySide: {
+        ally: ['a2', 'a3', 'a3', 'a4'],
+        foe: ['f2', 'f3', 'f3'],
+      },
+    });
+
+    expect(queue).toHaveLength(2);
+    expect(queue[0]).toEqual({
+      side: 'ally',
+      koRefId: 'a1',
+      koName: 'AllyKO',
+      candidateRefIds: ['a3'],
+    });
+    expect(queue[1]).toEqual({
+      side: 'foe',
+      koRefId: 'f1',
+      koName: 'FoeKO',
+      candidateRefIds: ['f3'],
+    });
+  });
+});
+
 
 
 

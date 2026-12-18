@@ -146,6 +146,7 @@ export interface ArenaState extends MasterBattleOptions {
   combatLog: CombatLogEntry[];
   turnTracker?: TurnTrackerState;
   pendingReaction?: PendingReactionPrompt | null;
+  pendingReactions?: PendingReactionPrompt[];
   activeNpcTrainerId?: string | null;
   pendingEntryAbilities?: PendingEntryAbilityPrompt[];
 }

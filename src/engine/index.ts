@@ -12,3 +12,4 @@ export * from './outOfCombat';
 export * from './encounters';
 export * from './turnTracker';
 export * from './moveFormulas';
+export * from './multiBattle';

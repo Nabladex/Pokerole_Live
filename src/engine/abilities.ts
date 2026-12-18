@@ -105,6 +105,7 @@ export const ABILITY_ID_ALIASES: Record<string, string> = {
   moxie: 'arroganza',
   'poison-touch': 'velentocco',
   overcoat: 'copricapo',
+  telepatia: 'telepathy',
   'no-guard': 'nullodifesa',
   'clear-body': 'corpochiaro',
   'inner-focus': 'forza-interiore',
@@ -1236,3 +1237,71 @@ export function checkEmergencyExitTrigger(
   }
   return { triggerDefenderPivot: false };
 }
+
+/**
+ * alpha-2.4.S: Checks whether a Pokémon has Telepatia / Telepathy, which
+ * grants immunity to allies' area/multi-target damaging moves.
+ */
+export function hasTelepathyAbility(source?: AbilitySource): boolean {
+  if (!source) return false;
+  return hasAbility(source, 'telepathy', 'telepatia');
+}
+
+/**
+ * alpha-2.4.S: Returns the redirecting absorption ability triggered by the move type,
+ * if any ('lightning-rod' for Electric, 'storm-drain' for Water).
+ */
+export function getTypeRedirectAbility(
+  source?: AbilitySource,
+  moveType?: PokemonType | null,
+): 'lightning-rod' | 'storm-drain' | null {
+  if (!source || !moveType) return null;
+  if (moveType === 'Electric' && hasAbility(source, 'lightning-rod', 'parafulmine')) {
+    return 'lightning-rod';
+  }
+  if (moveType === 'Water' && hasAbility(source, 'storm-drain', 'acquascolo')) {
+    return 'storm-drain';
+  }
+  return null;
+}
+
+const SAFETY_GOGGLES_SLUGS = new Set([
+  'visierafiltrante',
+  'safety-goggles',
+  'safety_goggles',
+]);
+
+/**
+ * alpha-2.4.S: Checks whether a Pokémon is immune to powder/spore moves
+ * (Grass type, Copricapo / Overcoat ability, or Visierafiltrante / Safety Goggles).
+ */
+export function isImmuneToPowderMove(
+  pokemon?: Pick<
+    PokemonInstance,
+    'abilityId' | 'volatileAbilityId' | 'heldItem' | 'itemKnockedOff' | 'itemConsumedInBattle' | 'teraType'
+  > | null,
+  species?: { types?: readonly string[] } | null,
+): boolean {
+  if (!pokemon && !species) return false;
+  const activeTypes = pokemon?.teraType
+    ? [pokemon.teraType]
+    : species?.types ?? [];
+  if (activeTypes.includes('Grass')) {
+    return true;
+  }
+  if (pokemon && hasAbility(pokemon, 'copricapo', 'overcoat')) {
+    return true;
+  }
+  if (
+    pokemon?.heldItem &&
+    !pokemon.itemKnockedOff &&
+    !pokemon.itemConsumedInBattle
+  ) {
+    const itemSlug = pokemon.heldItem.trim().toLowerCase();
+    if (SAFETY_GOGGLES_SLUGS.has(itemSlug)) {
+      return true;
+    }
+  }
+  return false;
+}
+
