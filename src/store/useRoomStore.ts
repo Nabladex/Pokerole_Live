@@ -8,6 +8,7 @@ import {
 import type {
   CombatLogEntry,
   MasterActionRequestInput,
+  MasterBattleOptions,
   DefenseRuleMode,
   DetailedStatModifiers,
   GroupRestMode,
@@ -25,7 +26,9 @@ import {
   createMasterActionRequest,
   makeCombatantRef,
   normalizeMasterRequest,
+  normalizePcBox,
   normalizeRoomCode,
+  type CaughtPokemonDestination,
   type InitiativeEntry,
   type RoomConnectionStatus,
   type RoomDocument,
@@ -33,9 +36,11 @@ import {
   type RoomRole,
 } from '../services/roomHelpers';
 import {
+  addRoomCaughtPokemonTransaction,
   appendRoomCombatLogTransaction,
   clearRoomMasterRequestTransaction,
   completeRoomMasterRequestTransaction,
+  depositRoomPokemonToPcBoxTransaction,
   sendRoomMasterRequestTransaction,
   applyRoomMoveStatChangeTransaction,
   createLiveRoom,
@@ -44,14 +49,19 @@ import {
   joinLiveRoom,
   leaveLiveRoom,
   mutateRoomWildRosterTransaction,
+  patchRoomMasterBattleOptions as patchRoomMasterBattleOptionsService,
   patchRoomPokemonTransaction,
+  removeRoomPcBoxPokemonTransaction,
   runRoomGroupRestTransaction,
   sendWildToRoomArenaTransaction,
   subscribeToRoom,
+  swapRoomTeamWithPcBoxTransaction,
   syncPlayerEntry,
   transferRoomItemTransaction,
   transferRoomMoneyTransaction,
   updateRoomFields,
+  updateRoomPcBoxPokemonTransaction,
+  withdrawRoomPokemonFromPcBoxTransaction,
 } from '../services/roomService';
 
 let unsubscribeRoom: (() => void) | null = null;
@@ -136,6 +146,9 @@ interface RoomStoreState {
   updateRoomBattlefield: (
     patch: Partial<import('../types').BattlefieldState>,
   ) => Promise<void>;
+  patchRoomMasterBattleOptions: (
+    patch: Partial<MasterBattleOptions>,
+  ) => Promise<void>;
   setRoomDefenseMode: (mode: DefenseRuleMode) => Promise<void>;
   updateRoomLiveBattle: (patch: Partial<RoomLiveBattleState>) => Promise<void>;
   appendRoomLog: (kind: CombatLogEntry['kind'], text: string) => Promise<void>;
@@ -143,6 +156,39 @@ interface RoomStoreState {
   sendRoomMasterRequest: (input: MasterActionRequestInput) => Promise<void>;
   completeRoomMasterRequest: (outcome?: string) => Promise<void>;
   clearRoomMasterRequest: () => Promise<void>;
+
+  addRoomCaughtPokemon: (
+    pokemon: PokemonInstance,
+    targetPlayerId?: string,
+  ) => Promise<{
+    ok: boolean;
+    destination?: CaughtPokemonDestination;
+    reason?: string;
+  }>;
+  depositRoomPokemonToPcBox: (
+    instanceId: string,
+    targetPlayerId?: string,
+  ) => Promise<{ ok: boolean; reason?: string }>;
+  withdrawRoomPokemonFromPcBox: (
+    instanceId: string,
+    targetPlayerId?: string,
+  ) => Promise<{ ok: boolean; reason?: string }>;
+  swapRoomTeamWithPcBox: (
+    teamInstanceId: string,
+    pcBoxInstanceId: string,
+    targetPlayerId?: string,
+  ) => Promise<{ ok: boolean; reason?: string }>;
+  removeRoomPcBoxPokemon: (
+    instanceId: string,
+    targetPlayerId?: string,
+  ) => Promise<void>;
+  updateRoomPcBoxPokemon: (
+    instanceId: string,
+    updater:
+      | Partial<PokemonInstance>
+      | ((prev: PokemonInstance) => PokemonInstance),
+    targetPlayerId?: string,
+  ) => Promise<void>;
 
   addRoomWild: (pokemon: PokemonInstance) => Promise<void>;
   removeRoomWild: (instanceId: string) => Promise<void>;
@@ -247,6 +293,7 @@ function attachRoomListeners(
           suppressLocalSync = true;
           try {
             const localState = useGameStore.getState();
+            const remotePcBox = normalizePcBox(remoteSelf.pcBox);
             const hasSelected =
               localState.selectedTeamId &&
               remoteSelf.team.some(
@@ -254,27 +301,23 @@ function attachRoomListeners(
               );
             useGameStore.setState({
               team: remoteSelf.team,
+              box: remotePcBox,
               selectedTeamId: hasSelected
                 ? localState.selectedTeamId
                 : (remoteSelf.team[0]?.instanceId ?? null),
-              ...(remoteSelf.money !== undefined ||
-              remoteSelf.inventory !== undefined ||
-              remoteSelf.megaCharges !== undefined
-                ? {
-                    trainer: {
-                      ...localState.trainer,
-                      ...(remoteSelf.money !== undefined
-                        ? { money: remoteSelf.money }
-                        : {}),
-                      ...(remoteSelf.inventory !== undefined
-                        ? { inventory: remoteSelf.inventory }
-                        : {}),
-                      ...(remoteSelf.megaCharges !== undefined
-                        ? { megaCharges: remoteSelf.megaCharges }
-                        : {}),
-                    },
-                  }
-                : {}),
+              trainer: {
+                ...localState.trainer,
+                pcBox: remotePcBox,
+                ...(remoteSelf.money !== undefined
+                  ? { money: remoteSelf.money }
+                  : {}),
+                ...(remoteSelf.inventory !== undefined
+                  ? { inventory: remoteSelf.inventory }
+                  : {}),
+                ...(remoteSelf.megaCharges !== undefined
+                  ? { megaCharges: remoteSelf.megaCharges }
+                  : {}),
+              },
             });
           } finally {
             suppressLocalSync = false;
@@ -311,13 +354,14 @@ function attachRoomListeners(
   unsubscribeLocalStore = useGameStore.subscribe((state, prevState) => {
     if (suppressLocalSync) return;
     const teamChanged = state.team !== prevState.team;
+    const boxChanged = state.box !== prevState.box;
     const trainerChanged =
       state.trainer.name !== prevState.trainer.name ||
       state.trainer.rank !== prevState.trainer.rank ||
       state.trainer.money !== prevState.trainer.money ||
       state.trainer.inventory !== prevState.trainer.inventory ||
       state.trainer.megaCharges !== prevState.trainer.megaCharges;
-    if (!teamChanged && !trainerChanged) return;
+    if (!teamChanged && !boxChanged && !trainerChanged) return;
 
     if (syncDebounceTimer !== null) {
       clearTimeout(syncDebounceTimer);
@@ -348,6 +392,7 @@ function attachRoomListeners(
         trainerRank: freshGame.trainer.rank,
         role: roomState.role ?? 'player',
         team: freshGame.team,
+        pcBox: freshGame.box,
         money: freshGame.trainer.money,
         inventory: freshGame.trainer.inventory,
         megaCharges: freshGame.trainer.megaCharges,
@@ -440,6 +485,7 @@ export const useRoomStore = create<RoomStoreState>()(
 
           useGameStore.getState().enterLiveSession({
             team: roomDoc.players[playerId]?.team ?? [],
+            pcBox: normalizePcBox(roomDoc.players[playerId]?.pcBox),
             trainerName: roomDoc.players[playerId]?.trainerName ?? hostName,
             trainerRank: hostRank,
           });
@@ -493,6 +539,7 @@ export const useRoomStore = create<RoomStoreState>()(
 
           useGameStore.getState().enterLiveSession({
             team: self?.team ?? [],
+            pcBox: normalizePcBox(self?.pcBox),
             trainerName: self?.trainerName ?? localTrainer.name,
             trainerRank: self?.trainerRank ?? localTrainer.rank,
             money: self?.money,
@@ -545,6 +592,7 @@ export const useRoomStore = create<RoomStoreState>()(
             trainerRank: fresh.trainer.rank,
             role: roomState.role ?? 'player',
             team: fresh.team,
+            pcBox: fresh.box,
             money: fresh.trainer.money,
             inventory: fresh.trainer.inventory,
             megaCharges: fresh.trainer.megaCharges,
@@ -835,6 +883,12 @@ export const useRoomStore = create<RoomStoreState>()(
         });
       },
 
+      patchRoomMasterBattleOptions: async (patch) => {
+        await runRoomMutation(get, set, async (roomCode) => {
+          await patchRoomMasterBattleOptionsService(roomCode, patch);
+        });
+      },
+
       setRoomDefenseMode: async (defenseMode) => {
         await runRoomMutation(get, set, async (roomCode) => {
           await updateRoomFields(roomCode, { defenseMode });
@@ -900,6 +954,120 @@ export const useRoomStore = create<RoomStoreState>()(
       clearRoomLog: async () => {
         await runRoomMutation(get, set, async (roomCode) => {
           await updateRoomFields(roomCode, { 'arena.combatLog': [] });
+        });
+      },
+
+      addRoomCaughtPokemon: async (pokemon, targetPlayerId) => {
+        const state = get();
+        if (!state.roomCode) {
+          return { ok: false, reason: 'Non connesso a una Stanza Live.' };
+        }
+        try {
+          const res = await addRoomCaughtPokemonTransaction(
+            state.roomCode,
+            targetPlayerId ?? state.playerId,
+            pokemon,
+          );
+          if (res.ok && get().errorMessage) {
+            set({ errorMessage: null });
+          }
+          return res;
+        } catch (err) {
+          const msg = formatFirestoreError(err);
+          set({ errorMessage: msg });
+          return { ok: false, reason: msg };
+        }
+      },
+
+      depositRoomPokemonToPcBox: async (instanceId, targetPlayerId) => {
+        const state = get();
+        if (!state.roomCode) {
+          return { ok: false, reason: 'Non connesso a una Stanza Live.' };
+        }
+        try {
+          const res = await depositRoomPokemonToPcBoxTransaction(
+            state.roomCode,
+            targetPlayerId ?? state.playerId,
+            instanceId,
+          );
+          if (res.ok && get().errorMessage) {
+            set({ errorMessage: null });
+          }
+          return res;
+        } catch (err) {
+          const msg = formatFirestoreError(err);
+          set({ errorMessage: msg });
+          return { ok: false, reason: msg };
+        }
+      },
+
+      withdrawRoomPokemonFromPcBox: async (instanceId, targetPlayerId) => {
+        const state = get();
+        if (!state.roomCode) {
+          return { ok: false, reason: 'Non connesso a una Stanza Live.' };
+        }
+        try {
+          const res = await withdrawRoomPokemonFromPcBoxTransaction(
+            state.roomCode,
+            targetPlayerId ?? state.playerId,
+            instanceId,
+          );
+          if (res.ok && get().errorMessage) {
+            set({ errorMessage: null });
+          }
+          return res;
+        } catch (err) {
+          const msg = formatFirestoreError(err);
+          set({ errorMessage: msg });
+          return { ok: false, reason: msg };
+        }
+      },
+
+      swapRoomTeamWithPcBox: async (
+        teamInstanceId,
+        pcBoxInstanceId,
+        targetPlayerId,
+      ) => {
+        const state = get();
+        if (!state.roomCode) {
+          return { ok: false, reason: 'Non connesso a una Stanza Live.' };
+        }
+        try {
+          const res = await swapRoomTeamWithPcBoxTransaction(
+            state.roomCode,
+            targetPlayerId ?? state.playerId,
+            teamInstanceId,
+            pcBoxInstanceId,
+          );
+          if (res.ok && get().errorMessage) {
+            set({ errorMessage: null });
+          }
+          return res;
+        } catch (err) {
+          const msg = formatFirestoreError(err);
+          set({ errorMessage: msg });
+          return { ok: false, reason: msg };
+        }
+      },
+
+      removeRoomPcBoxPokemon: async (instanceId, targetPlayerId) => {
+        await runRoomMutation(get, set, async (roomCode, state) => {
+          await removeRoomPcBoxPokemonTransaction(
+            roomCode,
+            targetPlayerId ?? state.playerId,
+            instanceId,
+          );
+        });
+      },
+
+      updateRoomPcBoxPokemon: async (instanceId, updater, targetPlayerId) => {
+        await runRoomMutation(get, set, async (roomCode, state) => {
+          await updateRoomPcBoxPokemonTransaction(
+            roomCode,
+            targetPlayerId ?? state.playerId,
+            instanceId,
+            updater,
+          );
         });
       },
 

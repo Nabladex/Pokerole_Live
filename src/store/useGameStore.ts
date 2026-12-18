@@ -15,6 +15,7 @@ import type {
   CombatLogEntry,
   MasterActionRequest,
   MasterActionRequestInput,
+  MasterBattleOptions,
   DefenseRuleMode,
   DetailedStatModifiers,
   GroupRestMode,
@@ -27,11 +28,22 @@ import type {
   WeatherId,
 } from '../types';
 import {
+  DEFAULT_MASTER_BATTLE_OPTIONS,
+  addCaughtOrObtainedPokemonToLists,
   completeMasterActionRequest,
   createMasterActionRequest,
+  depositPokemonToPcBox,
   formatMasterRequestClosedLog,
   formatMasterRequestCompletionLog,
   formatMasterRequestLog,
+  normalizeArenaState,
+  normalizeMasterBattleOptions,
+  normalizePcBox,
+  removePokemonFromPcBox,
+  swapTeamAndPcBoxPokemon,
+  updatePokemonInPcBox,
+  withdrawPokemonFromPcBox,
+  type CaughtPokemonDestination,
 } from '../services/roomHelpers';
 
 export type AppTab = 'team' | 'arena' | 'master';
@@ -40,6 +52,7 @@ export type UiRole = 'player' | 'master';
 /** Copia in memoria della sessione locale mentre si è dentro una Stanza Live. */
 export interface LiveSessionBackup {
   team: PokemonInstance[];
+  box: PokemonInstance[];
   selectedTeamId: string | null;
   trainer: Trainer;
 }
@@ -206,6 +219,7 @@ function createInitialArena(): ArenaState {
     attackerModifierChannels: {},
     defenderModifierChannels: {},
     combatLog: [],
+    ...DEFAULT_MASTER_BATTLE_OPTIONS,
   };
 }
 
@@ -232,6 +246,7 @@ interface GameStoreState {
   setRoomDialogOpen: (open: boolean) => void;
   enterLiveSession: (params: {
     team: PokemonInstance[];
+    pcBox?: PokemonInstance[];
     trainerName: string;
     trainerRank: Trainer['rank'];
     money?: number;
@@ -252,15 +267,34 @@ interface GameStoreState {
 
   setSelectedTeamId: (id: string | null) => void;
   addPokemonToTeam: (pokemon: PokemonInstance) => { ok: boolean; reason?: string };
+  addCaughtOrObtainedPokemon: (
+    pokemon: PokemonInstance,
+  ) => { destination: CaughtPokemonDestination };
   addCapturedPokemon: (
     pokemon: PokemonInstance,
   ) => { destination: 'team' | 'box' };
   removePokemonFromTeam: (instanceId: string) => void;
   addPokemonToBox: (pokemon: PokemonInstance) => void;
   removePokemonFromBox: (instanceId: string) => void;
-  movePokemonToBox: (instanceId: string) => void;
+  updatePokemonInBox: (
+    instanceId: string,
+    updater:
+      | Partial<PokemonInstance>
+      | ((prev: PokemonInstance) => PokemonInstance),
+  ) => void;
+  depositPokemonToPcBox: (
+    instanceId: string,
+  ) => { ok: boolean; reason?: string };
+  movePokemonToBox: (instanceId: string) => { ok: boolean; reason?: string };
+  withdrawPokemonFromPcBox: (
+    instanceId: string,
+  ) => { ok: boolean; reason?: string };
   movePokemonToTeam: (
     instanceId: string,
+  ) => { ok: boolean; reason?: string };
+  swapTeamAndPcBox: (
+    teamInstanceId: string,
+    pcBoxInstanceId: string,
   ) => { ok: boolean; reason?: string };
   updatePokemon: (
     instanceId: string,
@@ -297,6 +331,7 @@ interface GameStoreState {
   };
   resetArenaModifiers: (side: 'attacker' | 'defender') => void;
   updateArenaBattlefield: (patch: Partial<import('../types').BattlefieldState>) => void;
+  patchMasterBattleOptions: (patch: Partial<MasterBattleOptions>) => void;
   advanceArenaRound: () => void;
   resetArenaEncounter: () => void;
   appendCombatLog: (
@@ -329,7 +364,7 @@ export function selectPersistedState(state: GameStoreState) {
     sceneClock: state.sceneClock,
     trainer: state.liveBackup?.trainer ?? state.trainer,
     team: state.liveBackup?.team ?? state.team,
-    box: state.box,
+    box: state.liveBackup?.box ?? state.box,
     selectedTeamId: state.liveBackup
       ? state.liveBackup.selectedTeamId
       : state.selectedTeamId,
@@ -389,35 +424,43 @@ export const useGameStore = create<GameStoreState>()(
       // solo lo stato presente su Firestore.
       enterLiveSession: ({
         team,
+        pcBox,
         trainerName,
         trainerRank,
         money,
         inventory,
         megaCharges,
       }) =>
-        set((state) => ({
-          liveBackup: state.liveBackup ?? {
-            team: state.team,
-            selectedTeamId: state.selectedTeamId,
-            trainer: state.trainer,
-          },
-          team,
-          selectedTeamId: team[0]?.instanceId ?? null,
-          trainer: {
-            ...(state.liveBackup?.trainer ?? state.trainer),
-            name: trainerName,
-            rank: trainerRank,
-            ...(money !== undefined ? { money } : {}),
-            ...(inventory !== undefined ? { inventory } : {}),
-            ...(megaCharges !== undefined ? { megaCharges } : {}),
-          },
-        })),
+        set((state) => {
+          const normalizedBox = normalizePcBox(pcBox);
+          return {
+            liveBackup: state.liveBackup ?? {
+              team: state.team,
+              box: state.box,
+              selectedTeamId: state.selectedTeamId,
+              trainer: state.trainer,
+            },
+            team,
+            box: normalizedBox,
+            selectedTeamId: team[0]?.instanceId ?? null,
+            trainer: {
+              ...(state.liveBackup?.trainer ?? state.trainer),
+              name: trainerName,
+              rank: trainerRank,
+              pcBox: normalizedBox,
+              ...(money !== undefined ? { money } : {}),
+              ...(inventory !== undefined ? { inventory } : {}),
+              ...(megaCharges !== undefined ? { megaCharges } : {}),
+            },
+          };
+        }),
 
       exitLiveSession: () =>
         set((state) =>
           state.liveBackup
             ? {
                 team: state.liveBackup.team,
+                box: state.liveBackup.box ?? [],
                 selectedTeamId: state.liveBackup.selectedTeamId,
                 trainer: state.liveBackup.trainer,
                 liveBackup: null,
@@ -435,6 +478,7 @@ export const useGameStore = create<GameStoreState>()(
           sceneClock: { ...DEFAULT_SCENE_CLOCK },
           trainer: createInitialTrainer(),
           team: [],
+          box: [],
           selectedTeamId: null,
           wildRoster: [],
           arena: {
@@ -448,6 +492,7 @@ export const useGameStore = create<GameStoreState>()(
             attackerModifierChannels: {},
             defenderModifierChannels: {},
             combatLog: [],
+            ...DEFAULT_MASTER_BATTLE_OPTIONS,
           },
         }),
       setDefenseMode: (mode) => set({ defenseMode: mode }),
@@ -473,13 +518,20 @@ export const useGameStore = create<GameStoreState>()(
             typeof mergedSkills.throw === 'number'
               ? mergedSkills.throw
               : (patch.throwSkill ?? prev.throwSkill);
+          const nextPcBox = normalizePcBox(
+            patch.pcBox ?? prev.pcBox ?? state.box,
+          );
           return {
-            trainer: normalizeTrainer({
-              ...prev,
-              ...patch,
-              skills: mergedSkills,
-              throwSkill: nextThrow,
-            }),
+            box: patch.pcBox ? nextPcBox : state.box,
+            trainer: {
+              ...normalizeTrainer({
+                ...prev,
+                ...patch,
+                skills: mergedSkills,
+                throwSkill: nextThrow,
+              }),
+              pcBox: nextPcBox,
+            },
           };
         }),
 
@@ -488,7 +540,10 @@ export const useGameStore = create<GameStoreState>()(
           const prev = normalizeTrainer(state.trainer);
           const res = applyRewardToTrainerAndTeam(prev, state.team, reward);
           return {
-            trainer: normalizeTrainer(res.updatedTrainer),
+            trainer: {
+              ...normalizeTrainer(res.updatedTrainer),
+              pcBox: state.box,
+            },
             team: res.updatedTeam,
           };
         }),
@@ -503,7 +558,10 @@ export const useGameStore = create<GameStoreState>()(
           options,
         );
         set({
-          trainer: normalizeTrainer(res.updatedTrainer),
+          trainer: {
+            ...normalizeTrainer(res.updatedTrainer),
+            pcBox: cur.box,
+          },
           team: res.updatedTeam,
         });
         return {
@@ -529,61 +587,116 @@ export const useGameStore = create<GameStoreState>()(
         return { ok: true };
       },
 
+      addCaughtOrObtainedPokemon: (pokemon) => {
+        const state = get();
+        const res = addCaughtOrObtainedPokemonToLists(
+          state.team,
+          state.box,
+          pokemon,
+        );
+        set({
+          team: res.team,
+          box: res.pcBox,
+          trainer: { ...state.trainer, pcBox: res.pcBox },
+          ...(res.destination === 'added_to_team'
+            ? { selectedTeamId: pokemon.instanceId }
+            : {}),
+        });
+        return { destination: res.destination };
+      },
+
       addCapturedPokemon: (pokemon) => {
-        const current = get().team;
-        if (current.length < 6) {
-          set({
-            team: [...current, pokemon],
-            selectedTeamId: pokemon.instanceId,
-          });
-          return { destination: 'team' };
-        }
-        set((state) => ({
-          box: [pokemon, ...state.box],
-        }));
-        return { destination: 'box' };
+        const res = get().addCaughtOrObtainedPokemon(pokemon);
+        return {
+          destination: res.destination === 'added_to_team' ? 'team' : 'box',
+        };
       },
 
       addPokemonToBox: (pokemon) =>
-        set((state) => ({
-          box: [pokemon, ...state.box],
-        })),
-
-      removePokemonFromBox: (instanceId) =>
-        set((state) => ({
-          box: state.box.filter((p) => p.instanceId !== instanceId),
-        })),
-
-      movePokemonToBox: (instanceId) =>
         set((state) => {
-          const found = state.team.find((p) => p.instanceId === instanceId);
-          if (!found) return {};
-          const nextTeam = state.team.filter((p) => p.instanceId !== instanceId);
-          const nextSelected =
-            state.selectedTeamId === instanceId
-              ? (nextTeam[0]?.instanceId ?? null)
-              : state.selectedTeamId;
+          const nextBox = [pokemon, ...state.box];
           return {
-            team: nextTeam,
-            box: [found, ...state.box],
-            selectedTeamId: nextSelected,
+            box: nextBox,
+            trainer: { ...state.trainer, pcBox: nextBox },
           };
         }),
 
-      movePokemonToTeam: (instanceId) => {
-        const state = get();
-        if (state.team.length >= 6) {
+      removePokemonFromBox: (instanceId) =>
+        set((state) => {
+          const nextBox = removePokemonFromPcBox(state.box, instanceId);
           return {
-            ok: false,
-            reason: 'Squadra al completo (max 6 Pokémon): deposita prima qualcuno nel Box.',
+            box: nextBox,
+            trainer: { ...state.trainer, pcBox: nextBox },
           };
+        }),
+
+      updatePokemonInBox: (instanceId, updater) =>
+        set((state) => {
+          const nextBox = updatePokemonInPcBox(state.box, instanceId, updater);
+          return {
+            box: nextBox,
+            trainer: { ...state.trainer, pcBox: nextBox },
+          };
+        }),
+
+      depositPokemonToPcBox: (instanceId) => {
+        const state = get();
+        const res = depositPokemonToPcBox(state.team, state.box, instanceId);
+        if (!res.ok) {
+          return { ok: false, reason: res.reason };
         }
-        const found = state.box.find((p) => p.instanceId === instanceId);
-        if (!found) return { ok: false, reason: 'Pokémon non trovato nel Box.' };
+        const nextSelected =
+          state.selectedTeamId === instanceId
+            ? (res.team[0]?.instanceId ?? null)
+            : state.selectedTeamId;
         set({
-          box: state.box.filter((p) => p.instanceId !== instanceId),
-          team: [...state.team, found],
-          selectedTeamId: found.instanceId,
+          team: res.team,
+          box: res.pcBox,
+          trainer: { ...state.trainer, pcBox: res.pcBox },
+          selectedTeamId: nextSelected,
+        });
+        return { ok: true };
+      },
+
+      movePokemonToBox: (instanceId) => get().depositPokemonToPcBox(instanceId),
+
+      withdrawPokemonFromPcBox: (instanceId) => {
+        const state = get();
+        const res = withdrawPokemonFromPcBox(state.team, state.box, instanceId);
+        if (!res.ok) {
+          return { ok: false, reason: res.reason };
+        }
+        set({
+          box: res.pcBox,
+          team: res.team,
+          trainer: { ...state.trainer, pcBox: res.pcBox },
+          selectedTeamId: instanceId,
+        });
+        return { ok: true };
+      },
+
+      movePokemonToTeam: (instanceId) =>
+        get().withdrawPokemonFromPcBox(instanceId),
+
+      swapTeamAndPcBox: (teamInstanceId, pcBoxInstanceId) => {
+        const state = get();
+        const res = swapTeamAndPcBoxPokemon(
+          state.team,
+          state.box,
+          teamInstanceId,
+          pcBoxInstanceId,
+        );
+        if (!res.ok) {
+          return { ok: false, reason: res.reason };
+        }
+        set({
+          team: res.team,
+          box: res.pcBox,
+          trainer: { ...state.trainer, pcBox: res.pcBox },
+          selectedTeamId:
+            state.selectedTeamId === teamInstanceId
+              ? pcBoxInstanceId
+              : state.selectedTeamId,
         });
         return { ok: true };
       },
@@ -617,8 +730,11 @@ export const useGameStore = create<GameStoreState>()(
               ? updater(p)
               : { ...p, ...updater };
           };
+          const nextBox = state.box.map(apply);
           return {
             team: state.team.map(apply),
+            box: nextBox,
+            trainer: { ...state.trainer, pcBox: nextBox },
             wildRoster: state.wildRoster.map(apply),
           };
         }),
@@ -821,6 +937,18 @@ export const useGameStore = create<GameStoreState>()(
           };
         }),
 
+      patchMasterBattleOptions: (patch) =>
+        set((state) => {
+          const current = normalizeMasterBattleOptions(state.arena);
+          const next = normalizeMasterBattleOptions({ ...current, ...patch });
+          return {
+            arena: {
+              ...state.arena,
+              ...next,
+            },
+          };
+        }),
+
       advanceArenaRound: () =>
         set((state) => ({
           arena: {
@@ -901,13 +1029,15 @@ export const useGameStore = create<GameStoreState>()(
 
       exportStateJson: () => {
         const state = get();
+        const exportedBox = state.liveBackup?.box ?? state.box;
+        const baseTrainer = state.liveBackup?.trainer ?? state.trainer;
         const payload: AppSavePayload = {
           version: 1,
           exportedAt: new Date().toISOString(),
           defenseMode: state.defenseMode,
-          trainer: state.liveBackup?.trainer ?? state.trainer,
+          trainer: { ...baseTrainer, pcBox: exportedBox },
           team: state.liveBackup?.team ?? state.team,
-          box: state.box,
+          box: exportedBox,
           wildRoster: state.wildRoster,
           sceneClock: normalizeSceneClock(state.sceneClock),
         };
@@ -948,7 +1078,11 @@ export const useGameStore = create<GameStoreState>()(
           }
 
           const importedTeam = parsed.team.slice(0, 6);
-          const importedBox = Array.isArray(parsed.box) ? parsed.box : [];
+          const importedBox = Array.isArray(parsed.box)
+            ? parsed.box
+            : Array.isArray(parsed.trainer?.pcBox)
+              ? parsed.trainer.pcBox
+              : [];
           const importedWild = Array.isArray(parsed.wildRoster)
             ? parsed.wildRoster
             : get().wildRoster;
@@ -959,12 +1093,18 @@ export const useGameStore = create<GameStoreState>()(
             sceneClock: parsed.sceneClock
               ? normalizeSceneClock(parsed.sceneClock)
               : state.sceneClock,
-            trainer: normalizeTrainer({ ...createInitialTrainer(), ...parsed.trainer }),
+            trainer: {
+              ...normalizeTrainer({
+                ...createInitialTrainer(),
+                ...parsed.trainer,
+              }),
+              pcBox: importedBox,
+            },
             team: importedTeam,
             box: importedBox,
             selectedTeamId: importedTeam[0]?.instanceId ?? null,
             wildRoster: importedWild,
-            arena: {
+            arena: normalizeArenaState({
               ...state.arena,
               attackerId: importedTeam[0]?.instanceId ?? null,
               defenderId: importedWild[0]?.instanceId ?? null,
@@ -975,7 +1115,7 @@ export const useGameStore = create<GameStoreState>()(
               defenderModifiers: {},
               attackerModifierChannels: {},
               defenderModifierChannels: {},
-            },
+            }),
           }));
 
           return { ok: true, count: importedTeam.length };
@@ -1007,6 +1147,19 @@ export const useGameStore = create<GameStoreState>()(
     {
       name: 'pokerole-3-companion-v1',
       partialize: selectPersistedState,
+      merge: (persisted, current) => {
+        const p = (persisted ?? {}) as Partial<GameStoreState>;
+        return {
+          ...current,
+          ...p,
+          box: Array.isArray(p.box)
+            ? p.box
+            : Array.isArray(p.trainer?.pcBox)
+              ? p.trainer.pcBox
+              : current.box,
+          arena: normalizeArenaState({ ...current.arena, ...(p.arena ?? {}) }),
+        };
+      },
     },
   ),
 );

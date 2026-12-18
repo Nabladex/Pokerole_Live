@@ -2,16 +2,27 @@ import { describe, expect, it } from 'vitest';
 import pokedexData from '../../public/data/pokedex.json';
 import { DEFAULT_SCENE_CLOCK } from '../engine';
 import {
+  DEFAULT_MASTER_BATTLE_OPTIONS,
+  addCaughtOrObtainedPokemonToLists,
+  applyCaughtPokemonInRoomDoc,
+  applyDepositPokemonInRoomDoc,
   applyGroupRestInRoomDoc,
   applyGroupRewardInRoomDoc,
   applyItemTransferInRoomDoc,
   applyMoneyTransferInRoomDoc,
   applyPokemonPatchInRoomDoc,
+  applyRemovePcBoxPokemonInRoomDoc,
+  applySwapTeamPcBoxInRoomDoc,
+  applyUpdatePcBoxPokemonInRoomDoc,
+  applyWithdrawPokemonInRoomDoc,
   buildRoomCombatants,
   completeMasterActionRequest,
   createMasterActionRequest,
   isMasterRequestPendingFor,
+  normalizeArenaState,
+  normalizeMasterBattleOptions,
   normalizeMasterRequest,
+  normalizeRoomDocument,
   createEmptyLiveBattle,
   generatePlayerId,
   generateRoomCode,
@@ -23,7 +34,11 @@ import {
   stripUndefined,
   type RoomDocument,
 } from './roomHelpers';
-import { buildFreshRoomDocument, findExistingPlayerEntry } from './roomService';
+import {
+  buildFreshRoomDocument,
+  buildMasterBattleOptionsFirestoreFields,
+  findExistingPlayerEntry,
+} from './roomService';
 import { selectPersistedState, useGameStore } from '../store/useGameStore';
 import { useRoomStore } from '../store/useRoomStore';
 import type { PokemonInstance, PokemonSpecies } from '../types';
@@ -668,3 +683,304 @@ describe('Master action requests', () => {
     expect(legacy?.targetPlayerIds).toBe('all');
   });
 });
+
+describe('PC Box & MasterBattleOptions (Blocco 2.0-C)', () => {
+  it('is backward compatible with legacy rooms and JSON saves lacking pcBox and MasterBattleOptions', () => {
+    const legacyDoc = makeTestRoomDoc();
+    delete legacyDoc.players.plr_alice.pcBox;
+    delete legacyDoc.arena.allowFreeTransformations;
+    delete legacyDoc.arena.dynamaxSpotActive;
+    delete legacyDoc.arena.hideMoveEffectiveness;
+    delete legacyDoc.arena.freePokeballs;
+
+    const normalized = normalizeRoomDocument(legacyDoc);
+    expect(normalized.players.plr_alice.pcBox).toEqual([]);
+    expect(normalized.players.plr_bob.pcBox).toEqual([]);
+    expect(normalized.arena.allowFreeTransformations).toBe(false);
+    expect(normalized.arena.dynamaxSpotActive).toBe(false);
+    expect(normalized.arena.hideMoveEffectiveness).toBe(false);
+    expect(normalized.arena.freePokeballs).toBe(false);
+
+    const normalizedArena = normalizeArenaState(undefined);
+    expect(normalizedArena).toMatchObject(DEFAULT_MASTER_BATTLE_OPTIONS);
+    expect(normalizeMasterBattleOptions(null)).toEqual(
+      DEFAULT_MASTER_BATTLE_OPTIONS,
+    );
+
+    // Fresh room initializes pcBox: [] and MasterBattleOptions: false
+    const fresh = buildFreshRoomDocument({
+      roomCode: 'PIKA-1234',
+      hostId: 'host-1',
+      trainerName: 'Oak',
+      trainerRank: 'master',
+      defenseMode: 'videogame',
+      patchId: 'p_init',
+      now: 1000,
+    });
+    expect(fresh.players['host-1'].pcBox).toEqual([]);
+    expect(fresh.arena).toMatchObject(DEFAULT_MASTER_BATTLE_OPTIONS);
+
+    // Legacy JSON import without box / pcBox
+    useGameStore.getState().resetToDefaults();
+    const legacyJson = JSON.stringify({
+      version: 1,
+      exportedAt: '2026-01-01T00:00:00.000Z',
+      defenseMode: 'videogame',
+      trainer: {
+        name: 'Red',
+        ageGroup: 'teen',
+        rank: 'rookie',
+        nature: 'Audace',
+        concept: 'Allenatore',
+        dexterity: 2,
+        strength: 2,
+        vitality: 2,
+        insight: 2,
+        throwSkill: 2,
+        money: 1000,
+        badges: 0,
+      },
+      team: [makeDummyPokemon('red-1', 'Charmander')],
+      wildRoster: [],
+    });
+    const res = useGameStore.getState().importStateJson(legacyJson);
+    expect(res.ok).toBe(true);
+    expect(useGameStore.getState().box).toEqual([]);
+    expect(useGameStore.getState().trainer.pcBox).toEqual([]);
+    expect(useGameStore.getState().arena).toMatchObject(
+      DEFAULT_MASTER_BATTLE_OPTIONS,
+    );
+    useGameStore.getState().resetToDefaults();
+  });
+
+  it('isolates local pcBox from Live Session via liveBackup and selectPersistedState', () => {
+    useGameStore.getState().resetToDefaults();
+    const localBoxMon = makeDummyPokemon('local-box-1', 'Abra');
+    useGameStore.getState().addPokemonToBox(localBoxMon);
+
+    const roomBoxMon = makeDummyPokemon('room-box-1', 'Gastly');
+    const roomTeamMon = makeDummyPokemon('room-team-1', 'Haunter');
+
+    useGameStore.getState().enterLiveSession({
+      team: [roomTeamMon],
+      pcBox: [roomBoxMon],
+      trainerName: 'LiveAsh',
+      trainerRank: 'standard',
+    });
+
+    const inLive = useGameStore.getState();
+    expect(inLive.team).toEqual([roomTeamMon]);
+    expect(inLive.box).toEqual([roomBoxMon]);
+    expect(inLive.trainer.pcBox).toEqual([roomBoxMon]);
+
+    const persisted = selectPersistedState(inLive);
+    expect(persisted.box).toEqual([localBoxMon]);
+
+    useGameStore.getState().exitLiveSession();
+    const afterExit = useGameStore.getState();
+    expect(afterExit.box).toEqual([localBoxMon]);
+    expect(afterExit.liveBackup).toBeNull();
+    useGameStore.getState().resetToDefaults();
+  });
+
+  it('routes caught/obtained Pokémon to team (< 6) or pcBox (>= 6) in helpers, RoomDoc, and store', () => {
+    const fiveTeam = Array.from({ length: 5 }, (_, i) =>
+      makeDummyPokemon(`t-${i}`, `Mon ${i}`),
+    );
+    const sixth = makeDummyPokemon('t-5', 'Mon 5');
+    const seventh = makeDummyPokemon('t-6', 'Mon 6');
+
+    const resTeam = addCaughtOrObtainedPokemonToLists(fiveTeam, [], sixth);
+    expect(resTeam.destination).toBe('added_to_team');
+    expect(resTeam.team).toHaveLength(6);
+    expect(resTeam.pcBox).toHaveLength(0);
+
+    const resPc = addCaughtOrObtainedPokemonToLists(resTeam.team, [], seventh);
+    expect(resPc.destination).toBe('sent_to_pc');
+    expect(resPc.team).toHaveLength(6);
+    expect(resPc.pcBox.map((p) => p.instanceId)).toEqual(['t-6']);
+
+    // RoomDocument helper
+    const doc = makeTestRoomDoc();
+    doc.players.plr_alice.team = resTeam.team;
+    const roomRes = applyCaughtPokemonInRoomDoc(
+      doc,
+      'plr_alice',
+      seventh,
+      'patch_catch_1',
+      5000,
+    );
+    expect(roomRes.ok).toBe(true);
+    expect(roomRes.destination).toBe('sent_to_pc');
+    expect(roomRes.updatedEntry?.pcBox?.map((p) => p.instanceId)).toEqual([
+      't-6',
+    ]);
+
+    // Local store action
+    useGameStore.getState().resetToDefaults();
+    const storeRes1 = useGameStore
+      .getState()
+      .addCaughtOrObtainedPokemon(makeDummyPokemon('store-3', 'Pichu'));
+    expect(storeRes1.destination).toBe('added_to_team');
+    while (useGameStore.getState().team.length < 6) {
+      useGameStore
+        .getState()
+        .addCaughtOrObtainedPokemon(
+          makeDummyPokemon(
+            `fill-${useGameStore.getState().team.length}`,
+            'Fill',
+          ),
+        );
+    }
+    const storeRes7 = useGameStore
+      .getState()
+      .addCaughtOrObtainedPokemon(makeDummyPokemon('store-7', 'Vulpix'));
+    expect(storeRes7.destination).toBe('sent_to_pc');
+    expect(
+      useGameStore.getState().box.some((p) => p.instanceId === 'store-7'),
+    ).toBe(true);
+    useGameStore.getState().resetToDefaults();
+  });
+
+  it('supports deposit (with team.length === 1 guard), withdraw, swap, update and remove in store and RoomDoc', () => {
+    useGameStore.getState().resetToDefaults();
+    const store = useGameStore.getState();
+    const firstId = store.team[0].instanceId;
+    const secondId = store.team[1].instanceId;
+
+    // Deposit second Pokémon -> succeeds (team drops from 2 to 1)
+    const depOk = store.depositPokemonToPcBox(secondId);
+    expect(depOk.ok).toBe(true);
+    expect(useGameStore.getState().team).toHaveLength(1);
+    expect(useGameStore.getState().box.map((p) => p.instanceId)).toEqual([
+      secondId,
+    ]);
+
+    // Guard: cannot deposit the last active Pokémon (team.length === 1)
+    const depBlocked = useGameStore.getState().depositPokemonToPcBox(firstId);
+    expect(depBlocked.ok).toBe(false);
+    expect(depBlocked.reason).toBeTruthy();
+    expect(useGameStore.getState().team).toHaveLength(1);
+
+    // Swap team[0] <-> box[0] atomically
+    const swapRes = useGameStore
+      .getState()
+      .swapTeamAndPcBox(firstId, secondId);
+    expect(swapRes.ok).toBe(true);
+    expect(useGameStore.getState().team.map((p) => p.instanceId)).toEqual([
+      secondId,
+    ]);
+    expect(useGameStore.getState().box.map((p) => p.instanceId)).toEqual([
+      firstId,
+    ]);
+
+    // Update & remove in Box
+    useGameStore
+      .getState()
+      .updatePokemonInBox(firstId, { nickname: 'Bulba Box' });
+    expect(useGameStore.getState().box[0].nickname).toBe('Bulba Box');
+
+    // Withdraw back to team
+    const wdOk = useGameStore.getState().withdrawPokemonFromPcBox(firstId);
+    expect(wdOk.ok).toBe(true);
+    expect(useGameStore.getState().team).toHaveLength(2);
+    expect(useGameStore.getState().box).toHaveLength(0);
+
+    // RoomDoc helpers: deposit guard, swap, update, remove, withdraw
+    const doc = makeTestRoomDoc();
+    const roomDepBlocked = applyDepositPokemonInRoomDoc(
+      doc,
+      'plr_alice',
+      'starter-bulbasaur',
+    );
+    expect(roomDepBlocked.ok).toBe(false);
+
+    doc.players.plr_alice.pcBox = [makeDummyPokemon('pc-1', 'Eevee')];
+    const roomSwap = applySwapTeamPcBoxInRoomDoc(
+      doc,
+      'plr_alice',
+      'starter-bulbasaur',
+      'pc-1',
+      'patch_sw',
+      2000,
+    );
+    expect(roomSwap.ok).toBe(true);
+    expect(roomSwap.updatedEntry?.team.map((p) => p.instanceId)).toEqual([
+      'pc-1',
+    ]);
+    expect(roomSwap.updatedEntry?.pcBox?.map((p) => p.instanceId)).toEqual([
+      'starter-bulbasaur',
+    ]);
+
+    doc.players.plr_alice = roomSwap.updatedEntry!;
+    const roomUpd = applyUpdatePcBoxPokemonInRoomDoc(
+      doc,
+      'plr_alice',
+      'starter-bulbasaur',
+      { nickname: 'Renamed' },
+    );
+    expect(roomUpd.ok).toBe(true);
+    expect(roomUpd.updatedEntry?.pcBox?.[0].nickname).toBe('Renamed');
+
+    const roomWd = applyWithdrawPokemonInRoomDoc(
+      doc,
+      'plr_alice',
+      'starter-bulbasaur',
+    );
+    expect(roomWd.ok).toBe(true);
+    expect(roomWd.updatedEntry?.team).toHaveLength(2);
+    expect(roomWd.updatedEntry?.pcBox).toHaveLength(0);
+
+    const roomRem = applyRemovePcBoxPokemonInRoomDoc(
+      doc,
+      'plr_alice',
+      'starter-bulbasaur',
+    );
+    expect(roomRem.ok).toBe(true);
+    expect(roomRem.updatedEntry?.pcBox).toEqual([]);
+
+    useGameStore.getState().resetToDefaults();
+  });
+
+  it('updates MasterBattleOptions in local store and preserves false while stripping undefined for Firestore', () => {
+    useGameStore.getState().resetToDefaults();
+    expect(useGameStore.getState().arena).toMatchObject(
+      DEFAULT_MASTER_BATTLE_OPTIONS,
+    );
+
+    useGameStore.getState().patchMasterBattleOptions({
+      allowFreeTransformations: true,
+      freePokeballs: true,
+    });
+    expect(useGameStore.getState().arena.allowFreeTransformations).toBe(true);
+    expect(useGameStore.getState().arena.dynamaxSpotActive).toBe(false);
+    expect(useGameStore.getState().arena.hideMoveEffectiveness).toBe(false);
+    expect(useGameStore.getState().arena.freePokeballs).toBe(true);
+
+    const fields = buildMasterBattleOptionsFirestoreFields({
+      allowFreeTransformations: false,
+      dynamaxSpotActive: true,
+      hideMoveEffectiveness: undefined,
+      freePokeballs: undefined,
+    });
+    expect(fields).toEqual({
+      'arena.allowFreeTransformations': false,
+      'arena.dynamaxSpotActive': true,
+    });
+    expect('arena.hideMoveEffectiveness' in fields).toBe(false);
+    expect('arena.freePokeballs' in fields).toBe(false);
+
+    const doc = makeTestRoomDoc();
+    doc.players.plr_alice.team.push(makeDummyPokemon('extra-1', 'Charmander'));
+    const dep = applyDepositPokemonInRoomDoc(doc, 'plr_alice', 'extra-1');
+    const sanitized = stripUndefined(dep.firestoreFields);
+    expect(sanitized).toBeDefined();
+    expect(
+      (sanitized?.['players.plr_alice.pcBox'] as PokemonInstance[])[0]
+        .instanceId,
+    ).toBe('extra-1');
+
+    useGameStore.getState().resetToDefaults();
+  });
+});
+
