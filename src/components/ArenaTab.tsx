@@ -144,10 +144,31 @@ import {
   isHeldItemActive,
   tryTriggerHeldBerry,
 } from '../engine/heldItems';
+import {
+  getTypeRedirectAbility,
+  hasTelepathyAbility,
+} from '../engine/abilities';
+import {
+  aggregateMultiTargetOutcome,
+  buildMultiKoReplacementQueue,
+  detectMultiEntryAbilities,
+  detectRedirectionMoveEffect,
+  evaluateMultiTargetBatchPlan,
+  getAlliesOf,
+  getCombatantSide,
+  getFoesOf,
+  pruneExpiredRedirections,
+  resolveBattleSides,
+  resolveMoveTargetsForBattle,
+  syncBattlefieldSides,
+  type MultiTargetBatchEntry,
+  type PerTargetOutcomeInput,
+} from '../engine/multiBattle';
 import type { GameData } from '../hooks/useGameData';
 import {
   applyEndOfRoundTickInArena,
   buildRoomCombatants,
+  createPendingReactionBatch,
   createPendingReactionPrompt,
   formatPendingReactionPromptLog,
   formatPendingReactionResolutionLog,
@@ -156,9 +177,15 @@ import {
   normalizeMasterBattleOptions,
   resolvePendingReactionPrompt,
   resolveRoomCombatant,
+  type BattleFormationPayload,
   type CombatHitResolutionPayload,
   type CompleteBattleWithRewardsPayload,
   type DeployNpcReplacementPayload,
+  type MultiKoReplacementEntry,
+  type MultiKoReplacementsPayload,
+  type MultiTargetCombatHitPayload,
+  type MultiTargetResolutionEntry,
+  type ResolvePendingReactionByIdInput,
   type RoomCombatant,
   type RoomLiveBattleState,
   type RoomThrowRollResult,
@@ -168,6 +195,8 @@ import { useRoomStore } from '../store/useRoomStore';
 import {
   DEFAULT_ONE_TAP_HIT_CHECKLIST,
   type ArenaState,
+  type BattleFormat,
+  type BattleSide,
   type BattlefieldState,
   type BattleVictorySummary,
   type CombatLogEntry,
@@ -185,12 +214,14 @@ import {
   type OneTapHitChecklist,
   type PendingEntryAbilityPrompt,
   type PendingReactionChoice,
+  type PendingReactionPrompt,
   type PokeBallId,
   type PokemonInstance,
   type PokemonType,
   type ScreenId,
   type StatModifiers,
   type StatusAilmentId,
+  type TargetRedirectionEffect,
   type TerrainId,
   type Trainer,
   type TurnTrackerState,
@@ -304,6 +335,24 @@ export function ArenaTab({
   const setArenaPendingReaction = useGameStore(
     (s) => s.setArenaPendingReaction,
   );
+  const setArenaPendingReactions = useGameStore(
+    (s) => s.setArenaPendingReactions,
+  );
+  const resolveArenaPendingReactionById = useGameStore(
+    (s) => s.resolveArenaPendingReactionById,
+  );
+  const clearArenaPendingReactions = useGameStore(
+    (s) => s.clearArenaPendingReactions,
+  );
+  const setArenaBattleFormation = useGameStore(
+    (s) => s.setArenaBattleFormation,
+  );
+  const commitMultiTargetCombatHit = useGameStore(
+    (s) => s.commitMultiTargetCombatHit,
+  );
+  const deployMultiKoReplacements = useGameStore(
+    (s) => s.deployMultiKoReplacements,
+  );
   const applyTurnSelectionToArena = useGameStore(
     (s) => s.applyTurnSelectionToArena,
   );
@@ -357,8 +406,26 @@ export function ArenaTab({
     (s) => s.adjustRoomCombatantActions,
   );
   const setRoomPendingReaction = useRoomStore((s) => s.setRoomPendingReaction);
+  const setRoomPendingReactions = useRoomStore(
+    (s) => s.setRoomPendingReactions,
+  );
   const resolveRoomPendingReaction = useRoomStore(
     (s) => s.resolveRoomPendingReaction,
+  );
+  const resolveRoomPendingReactionById = useRoomStore(
+    (s) => s.resolveRoomPendingReactionById,
+  );
+  const clearRoomPendingReactions = useRoomStore(
+    (s) => s.clearRoomPendingReactions,
+  );
+  const setRoomBattleFormation = useRoomStore(
+    (s) => s.setRoomBattleFormation,
+  );
+  const commitRoomMultiTargetCombatHit = useRoomStore(
+    (s) => s.commitRoomMultiTargetCombatHit,
+  );
+  const deployRoomMultiKoReplacements = useRoomStore(
+    (s) => s.deployRoomMultiKoReplacements,
   );
   const commitRoomCombatHitResolution = useRoomStore(
     (s) => s.commitRoomCombatHitResolution,
@@ -1030,6 +1097,253 @@ export function ArenaTab({
   const selectedMove: MoveData | undefined = data.movesMap[activeMoveId];
   const clashMove: MoveData | undefined = data.movesMap[activeClashMoveId];
 
+  // Blocco 2.4-C: Stato e selettori derivati per Lotte Multiple 2v2 & Orde
+  const [manualTargetIds, setManualTargetIds] = useState<string[] | undefined>(
+    undefined,
+  );
+  const [addAllyRefId, setAddAllyRefId] = useState<string>('');
+  const [addFoeRefId, setAddFoeRefId] = useState<string>('');
+  const [multiKoSelections, setMultiKoSelections] = useState<
+    Record<string, string>
+  >({});
+  const [actionIncrementedForRoll, setActionIncrementedForRoll] =
+    useState(false);
+  const [lastMultiHitSummary, setLastMultiHitSummary] = useState<{
+    moveName: string;
+    rows: Array<{
+      targetRefId: string;
+      targetName: string;
+      effectivenessLabel?: string;
+      effectivenessClass?: string;
+      outcomeText: string;
+      badgeText?: string;
+      isKo: boolean;
+    }>;
+    moxieGain: number;
+    redirectionNote?: string;
+  } | null>(null);
+
+  const combatantsById = useMemo<Record<string, PokemonInstance | undefined>>(
+    () => {
+      const map: Record<string, PokemonInstance | undefined> = {};
+      if (isLive) {
+        for (const c of roomCombatants) {
+          map[c.refId] = c.pokemon;
+        }
+      } else {
+        for (const p of team) {
+          map[p.instanceId] = p;
+        }
+        for (const w of wildRoster) {
+          map[w.instanceId] = w;
+        }
+        for (const npc of activeNpcRoster) {
+          for (const np of npc.team) {
+            if (!map[np.instanceId]) {
+              map[np.instanceId] = np;
+            }
+          }
+        }
+      }
+      return map;
+    },
+    [isLive, roomCombatants, team, wildRoster, activeNpcRoster],
+  );
+
+  const combatantOwnerById = useMemo<Record<string, string>>(() => {
+    const map: Record<string, string> = {};
+    if (isLive) {
+      for (const c of roomCombatants) {
+        map[c.refId] = c.ownerId;
+      }
+    } else {
+      for (const p of team) {
+        map[p.instanceId] = 'local-player';
+      }
+      for (const w of wildRoster) {
+        map[w.instanceId] = 'wild';
+      }
+      for (const npc of activeNpcRoster) {
+        for (const np of npc.team) {
+          if (!map[np.instanceId]) {
+            map[np.instanceId] = 'wild';
+          }
+        }
+      }
+    }
+    return map;
+  }, [isLive, roomCombatants, team, wildRoster, activeNpcRoster]);
+
+  const battleSides = useMemo(
+    () => resolveBattleSides(activeArena),
+    [activeArena],
+  );
+
+  const activeRedirections = useMemo(
+    () =>
+      pruneExpiredRedirections(
+        activeBattlefield.activeRedirections,
+        activeArena.round,
+      ),
+    [activeBattlefield.activeRedirections, activeArena.round],
+  );
+
+  const resolvedMoveTargets = useMemo(() => {
+    if (!selectedMove || !attacker || !attackerRefId) return null;
+    return resolveMoveTargetsForBattle({
+      move: selectedMove,
+      attackerRefId,
+      attackerRank: attacker.rank,
+      primaryTargetId: defenderRefId,
+      manualTargetIds,
+      sides: battleSides,
+      combatantsById,
+      speciesById: data.speciesMap,
+      activeRedirections,
+    });
+  }, [
+    selectedMove,
+    attacker,
+    attackerRefId,
+    defenderRefId,
+    manualTargetIds,
+    battleSides,
+    combatantsById,
+    data.speciesMap,
+    activeRedirections,
+  ]);
+
+  const activePendingReactions = useMemo<PendingReactionPrompt[]>(() => {
+    if (activeArena.pendingReactions && activeArena.pendingReactions.length > 0) {
+      return activeArena.pendingReactions;
+    }
+    return activeArena.pendingReaction ? [activeArena.pendingReaction] : [];
+  }, [activeArena.pendingReactions, activeArena.pendingReaction]);
+
+  const allyBenchCandidates = useMemo(() => {
+    const activeSet = new Set(battleSides.allActiveIds);
+    if (isLive) {
+      return roomCombatants
+        .filter(
+          (c) =>
+            c.ownerId !== 'wild' &&
+            c.pokemon.currentHp > 0 &&
+            !activeSet.has(c.refId),
+        )
+        .map((c) => ({
+          refId: c.refId,
+          pokemon: c.pokemon,
+          ownerId: c.ownerId,
+          label: `${c.pokemon.nickname} (${c.ownerName} · ${c.pokemon.currentHp} PS)`,
+        }));
+    }
+    return team
+      .filter((p) => p.currentHp > 0 && !activeSet.has(p.instanceId))
+      .map((p) => ({
+        refId: p.instanceId,
+        pokemon: p,
+        ownerId: 'local-player',
+        label: `${p.nickname} (${p.currentHp} PS)`,
+      }));
+  }, [battleSides.allActiveIds, isLive, roomCombatants, team]);
+
+  const foeBenchCandidates = useMemo(() => {
+    const activeSet = new Set(battleSides.allActiveIds);
+    if (isLive) {
+      return roomCombatants
+        .filter(
+          (c) =>
+            c.ownerId === 'wild' &&
+            c.pokemon.currentHp > 0 &&
+            !activeSet.has(c.refId),
+        )
+        .map((c) => ({
+          refId: c.refId,
+          pokemon: c.pokemon,
+          ownerId: 'wild',
+          label: `${c.pokemon.nickname} (${c.pokemon.currentHp} PS)`,
+        }));
+    }
+    const seen = new Set<string>();
+    const list: Array<{
+      refId: string;
+      pokemon: PokemonInstance;
+      ownerId: string;
+      label: string;
+    }> = [];
+    for (const w of wildRoster) {
+      if (w.currentHp > 0 && !activeSet.has(w.instanceId) && !seen.has(w.instanceId)) {
+        seen.add(w.instanceId);
+        list.push({
+          refId: w.instanceId,
+          pokemon: w,
+          ownerId: 'wild',
+          label: `${w.nickname} (Selv. · ${w.currentHp} PS)`,
+        });
+      }
+    }
+    for (const npc of activeNpcRoster) {
+      for (const np of npc.team) {
+        if (
+          np.currentHp > 0 &&
+          !activeSet.has(np.instanceId) &&
+          !seen.has(np.instanceId)
+        ) {
+          seen.add(np.instanceId);
+          list.push({
+            refId: np.instanceId,
+            pokemon: np,
+            ownerId: 'wild',
+            label: `${np.nickname} (${npc.name} · ${np.currentHp} PS)`,
+          });
+        }
+      }
+    }
+    return list;
+  }, [battleSides.allActiveIds, isLive, roomCombatants, wildRoster, activeNpcRoster]);
+
+  const multiKoQueue = useMemo(
+    () =>
+      buildMultiKoReplacementQueue({
+        sides: battleSides,
+        combatantsById,
+        availableBenchBySide: {
+          ally: allyBenchCandidates.map((c) => c.refId),
+          foe: foeBenchCandidates.map((c) => c.refId),
+        },
+      }),
+    [battleSides, combatantsById, allyBenchCandidates, foeBenchCandidates],
+  );
+
+  const effectiveMultiKoSelections = useMemo(() => {
+    const result: Record<string, string> = {};
+    const used = new Set<string>();
+    for (const slot of multiKoQueue) {
+      const explicit = multiKoSelections[slot.koRefId];
+      if (explicit === '__none__') {
+        result[slot.koRefId] = '__none__';
+        continue;
+      }
+      if (
+        explicit &&
+        slot.candidateRefIds.includes(explicit) &&
+        !used.has(explicit)
+      ) {
+        result[slot.koRefId] = explicit;
+        used.add(explicit);
+        continue;
+      }
+      const firstFree = slot.candidateRefIds.find((id) => !used.has(id));
+      if (firstFree) {
+        result[slot.koRefId] = firstFree;
+        used.add(firstFree);
+      } else {
+        result[slot.koRefId] = '__none__';
+      }
+    }
+    return result;
+  }, [multiKoQueue, multiKoSelections]);
+
   const resolveAbilityNameIt = (abilityId: string): string => {
     const exact = data.abilitiesMap[abilityId];
     if (exact) return exact.nameIt;
@@ -1505,7 +1819,11 @@ export function ArenaTab({
     if (isLive) {
       return resolveRoomCombatant(roomCombatants, refId)?.pokemon ?? null;
     }
-    return allLocalCombatants.find((p) => p.instanceId === refId) ?? null;
+    return (
+      allLocalCombatants.find((p) => p.instanceId === refId) ??
+      combatantsById[refId] ??
+      null
+    );
   };
 
   const resolveTrainerEntryHp = (entry: CombatantTurnEntry): number => {
@@ -2038,6 +2356,467 @@ export function ArenaTab({
     logCombatEvent('status', res.summaryIt);
   };
 
+  // --- Blocco 2.4-C: Handlers Schieramenti 2v2/Orda, Reazioni Parallele & Subentro Multi-KO ---
+  const commitBattleFormation = (payload: BattleFormationPayload) => {
+    if (isLive) {
+      void setRoomBattleFormation(payload);
+    } else {
+      setArenaBattleFormation(payload);
+    }
+  };
+
+  const handleChangeBattleFormat = (nextFormat: BattleFormat) => {
+    const nextAllies =
+      battleSides.allySideIds.length > 0
+        ? battleSides.allySideIds
+        : attackerRefId
+          ? [attackerRefId]
+          : [];
+    const nextFoes =
+      battleSides.foeSideIds.length > 0
+        ? battleSides.foeSideIds
+        : defenderRefId
+          ? [defenderRefId]
+          : [];
+    const formatLabel =
+      nextFormat === '1v1'
+        ? '1v1'
+        : nextFormat === '2v2'
+          ? '2v2'
+          : 'Orda (2–5)';
+    setManualTargetIds(undefined);
+    commitBattleFormation({
+      allySideIds: nextAllies,
+      foeSideIds: nextFoes,
+      battleFormat: nextFormat,
+      attackerId: attackerRefId,
+      defenderId: defenderRefId,
+      logEntry: {
+        kind: 'info',
+        text: `Formato lotta impostato su ${formatLabel}.`,
+      },
+    });
+  };
+
+  const handleAddSlotToSide = (side: BattleSide, refId: string) => {
+    if (!refId) return;
+    const pkmn = resolveCombatantByRef(refId);
+    if (!pkmn) return;
+    const maxSlots = side === 'ally' ? 4 : 5;
+    const currentSideIds =
+      side === 'ally' ? battleSides.allySideIds : battleSides.foeSideIds;
+    if (currentSideIds.includes(refId) || currentSideIds.length >= maxSlots) {
+      return;
+    }
+
+    const nextAllies =
+      side === 'ally'
+        ? [...battleSides.allySideIds, refId]
+        : [...battleSides.allySideIds];
+    const nextFoes =
+      side === 'foe'
+        ? [...battleSides.foeSideIds, refId]
+        : [...battleSides.foeSideIds];
+    const maxSideLen = Math.max(nextAllies.length, nextFoes.length);
+    const nextFormat: BattleFormat =
+      maxSideLen >= 3
+        ? 'horde'
+        : maxSideLen === 2
+          ? battleSides.format === 'horde'
+            ? 'horde'
+            : '2v2'
+          : battleSides.format;
+
+    let nextTracker: TurnTrackerState | undefined;
+    if (activeTurnTracker.active) {
+      const input = buildTurnCombatantInput(refId);
+      if (input) {
+        nextTracker = upsertCombatantInTracker(activeTurnTracker, input, {
+          trickRoomActive,
+        });
+      }
+    }
+
+    const nextSides = resolveBattleSides({
+      attackerId: attackerRefId ?? nextAllies[0] ?? null,
+      defenderId: defenderRefId ?? nextFoes[0] ?? null,
+      battlefield: syncBattlefieldSides(
+        activeBattlefield,
+        nextAllies,
+        nextFoes,
+        nextFormat,
+      ),
+    });
+
+    const newEntryPrompts = detectMultiEntryAbilities({
+      enteringCombatants: [
+        {
+          refId,
+          pokemon: pkmn,
+          side: side === 'ally' ? 'player' : 'foe',
+        },
+      ],
+      sides: nextSides,
+      combatantsById: { ...combatantsById, [refId]: pkmn },
+      speciesById: data.speciesMap,
+      activeBattlefield: {
+        terrain: activeBattlefield.terrain,
+        weather: activeWeather,
+      },
+      itemsById: data.itemsMap,
+    });
+
+    const mergedEntryPrompts =
+      newEntryPrompts.length > 0
+        ? [
+            ...pendingEntryAbilities,
+            ...newEntryPrompts.filter(
+              (p) => !pendingEntryAbilities.some((e) => e.id === p.id),
+            ),
+          ]
+        : undefined;
+
+    if (side === 'ally') setAddAllyRefId('');
+    else setAddFoeRefId('');
+    setManualTargetIds(undefined);
+
+    commitBattleFormation({
+      allySideIds: nextAllies,
+      foeSideIds: nextFoes,
+      battleFormat: nextFormat,
+      attackerId: attackerRefId ?? nextAllies[0] ?? null,
+      defenderId: defenderRefId ?? nextFoes[0] ?? null,
+      ...(nextTracker ? { turnTracker: nextTracker } : {}),
+      ...(mergedEntryPrompts
+        ? { pendingEntryAbilities: mergedEntryPrompts }
+        : {}),
+      logEntry: {
+        kind: 'info',
+        text: `${pkmn.nickname} entra nello schieramento (${
+          side === 'ally' ? 'Alleati' : 'Avversari'
+        }).`,
+      },
+    });
+  };
+
+  const handleRemoveSlotFromSide = (side: BattleSide, refId: string) => {
+    const pkmn = resolveCombatantByRef(refId);
+    const nextAllies =
+      side === 'ally'
+        ? battleSides.allySideIds.filter((id) => id !== refId)
+        : [...battleSides.allySideIds];
+    const nextFoes =
+      side === 'foe'
+        ? battleSides.foeSideIds.filter((id) => id !== refId)
+        : [...battleSides.foeSideIds];
+    const nextAttackerId =
+      attackerRefId === refId ? (nextAllies[0] ?? null) : attackerRefId;
+    const nextDefenderId =
+      defenderRefId === refId ? (nextFoes[0] ?? null) : defenderRefId;
+
+    setManualTargetIds(undefined);
+    commitBattleFormation({
+      allySideIds: nextAllies,
+      foeSideIds: nextFoes,
+      battleFormat: battleSides.format,
+      attackerId: nextAttackerId,
+      defenderId: nextDefenderId,
+      logEntry: {
+        kind: 'info',
+        text: `${pkmn?.nickname ?? refId} rimosso dallo schieramento attivo.`,
+      },
+    });
+  };
+
+  const handleSelectSlotAsAttacker = (refId: string) => {
+    if (!refId || refId === attackerRefId) return;
+    setManualTargetIds(undefined);
+    setLastMultiHitSummary(null);
+    const newFoes = getFoesOf(refId, battleSides).filter((id) => {
+      const m = combatantsById[id];
+      return Boolean(m && m.currentHp > 0);
+    });
+    const nextDefId =
+      defenderRefId && defenderRefId !== refId && newFoes.includes(defenderRefId)
+        ? defenderRefId
+        : (newFoes[0] ?? (defenderRefId === refId ? attackerRefId : defenderRefId));
+    if (isLive) {
+      void setRoomAttacker(refId);
+      if (nextDefId && nextDefId !== defenderRefId) {
+        void setRoomDefender(nextDefId);
+      }
+    } else {
+      setArenaAttacker(refId);
+      if (nextDefId && nextDefId !== defenderRefId) {
+        setArenaDefender(nextDefId);
+      }
+    }
+  };
+
+  const handleToggleManualTarget = (refId: string) => {
+    if (!refId) return;
+    const currentTargets =
+      manualTargetIds !== undefined
+        ? manualTargetIds
+        : (resolvedMoveTargets?.targetRefIds ?? []);
+    const exists = currentTargets.includes(refId);
+    const nextTargets = exists
+      ? currentTargets.filter((id) => id !== refId)
+      : [...currentTargets, refId];
+    setManualTargetIds(nextTargets);
+  };
+
+  const handleQuickResolveParallelReaction = (
+    prompt: PendingReactionPrompt,
+    action: 'evasion' | 'take_hit' | 'shield',
+  ) => {
+    const targetMon = resolveCombatantByRef(prompt.defenderRefId);
+    const targetSp = targetMon ? data.speciesMap[targetMon.speciesId] : undefined;
+    const moveObj = data.movesMap[prompt.moveId] ?? selectedMove;
+
+    let payload: ResolvePendingReactionByIdInput;
+    if (action === 'evasion' && targetMon && targetSp && attackerSpecies && moveObj) {
+      const targetMods =
+        prompt.defenderRefId === defenderRefId
+          ? activeArena.defenderModifiers
+          : undefined;
+      const res = resolveReaction(
+        'evasion',
+        targetMon,
+        targetSp,
+        attackerSpecies,
+        prompt.accuracySuccesses,
+        moveObj,
+        activeDefenseMode,
+        data.typeChart,
+        { defenderModifiers: targetMods },
+      );
+      payload = {
+        promptId: prompt.id,
+        batchId: prompt.batchId,
+        defenderRefId: prompt.defenderRefId,
+        status: 'resolved',
+        choice: 'dodge',
+        reactionSuccesses: res.netSuccesses,
+        reactionNegatedHit: res.succeeded,
+        reactionDamageReduction: 0,
+        summary: res.succeeded
+          ? `Schivato (${res.netSuccesses} succ., 0 danni)`
+          : `Schivata fallita (${res.netSuccesses} succ.)`,
+        incrementActionOnReaction: true,
+        logEntry: {
+          kind: 'reaction',
+          text: `${targetMon.nickname} tenta Schivata: ${res.summaryText}`,
+        },
+      };
+    } else if (action === 'shield') {
+      const reduction = moveObj?.shieldReduction ?? 3;
+      payload = {
+        promptId: prompt.id,
+        batchId: prompt.batchId,
+        defenderRefId: prompt.defenderRefId,
+        status: 'resolved',
+        choice: 'shield',
+        reactionNegatedHit: false,
+        reactionDamageReduction: reduction,
+        summary: `Scudo (−${reduction} danni)`,
+        incrementActionOnReaction: true,
+        logEntry: {
+          kind: 'reaction',
+          text: `${prompt.defenderName} alza lo Scudo (−${reduction} danni).`,
+        },
+      };
+    } else {
+      payload = {
+        promptId: prompt.id,
+        batchId: prompt.batchId,
+        defenderRefId: prompt.defenderRefId,
+        status: 'resolved',
+        choice: 'take_hit',
+        reactionNegatedHit: false,
+        reactionDamageReduction: 0,
+        summary: 'Incassa il colpo',
+        logEntry: {
+          kind: 'reaction',
+          text: `${prompt.defenderName} incassa il colpo.`,
+        },
+      };
+    }
+
+    if (isLive) {
+      void resolveRoomPendingReactionById(payload);
+    } else {
+      resolveArenaPendingReactionById(payload);
+    }
+  };
+
+  const handleClearParallelReactions = () => {
+    const batchId = activePendingReactions[0]?.batchId;
+    if (isLive) {
+      void clearRoomPendingReactions(batchId, {
+        kind: 'reaction',
+        text: 'Coda reazioni parallele ripulita dal Master.',
+      });
+    } else {
+      clearArenaPendingReactions(batchId, {
+        kind: 'reaction',
+        text: 'Coda reazioni parallele ripulita dal Master.',
+      });
+    }
+  };
+
+  const handleDeployAllMultiKoReplacements = async () => {
+    const confirmed: Array<{
+      side: BattleSide;
+      koRefId: string;
+      koName: string;
+      replacementRefId: string;
+    }> = [];
+    for (const slot of multiKoQueue) {
+      const chosen = effectiveMultiKoSelections[slot.koRefId];
+      if (!chosen || chosen === '__none__') continue;
+      confirmed.push({
+        side: slot.side,
+        koRefId: slot.koRefId,
+        koName: slot.koName,
+        replacementRefId: chosen,
+      });
+    }
+    if (confirmed.length === 0) return;
+
+    const replacements: MultiKoReplacementEntry[] = [];
+    const logEntries: CombatLogEntry[] = [];
+    const updatedMap: Record<string, PokemonInstance | undefined> = {
+      ...combatantsById,
+    };
+    const nextAllies = [...battleSides.allySideIds];
+    const nextFoes = [...battleSides.foeSideIds];
+    const enteringForAbilities: Array<{
+      refId: string;
+      pokemon: PokemonInstance;
+      side: 'attacker' | 'defender' | 'player' | 'foe';
+    }> = [];
+
+    for (const item of confirmed) {
+      const rawMon = resolveCombatantByRef(item.replacementRefId);
+      if (!rawMon) continue;
+      const sp = data.speciesMap[rawMon.speciesId];
+      let prepared = cleanPokemonAfterBattle(rawMon);
+      const notes: string[] = [];
+
+      const sideHazards =
+        item.side === 'ally'
+          ? activeBattlefield.attackerHazards
+          : activeBattlefield.defenderHazards;
+      if (sp && sideHazards.length > 0) {
+        const hazRes = resolveEntryHazardsOnSwitch(
+          prepared,
+          sp,
+          sideHazards,
+          data.typeChart,
+          activeDefenseMode,
+        );
+        prepared = hazRes.updatedPokemon;
+        notes.push(...hazRes.events);
+      }
+      if (sp) {
+        const berryCheck = applyHeldBerryCheck(prepared, sp);
+        prepared = berryCheck.pokemon;
+        if (berryCheck.logText) notes.push(berryCheck.logText);
+      }
+
+      const derived = sp
+        ? calculateDerivedStats(prepared, sp, activeDefenseMode, undefined, {
+            weather: activeWeather,
+            terrain: activeBattlefield.terrain,
+            tailwindActive:
+              item.side === 'ally'
+                ? (activeBattlefield.attackerTailwindRounds ?? 0) > 0
+                : (activeBattlefield.defenderTailwindRounds ?? 0) > 0,
+          })
+        : null;
+
+      replacements.push({
+        side: item.side,
+        replacedRefId: item.koRefId,
+        replacementRefId: item.replacementRefId,
+        replacementDisplayName: prepared.nickname,
+        replacementBaseInitiative: derived?.baseInitiative ?? 1,
+        replacementOwnerId: combatantOwnerById[item.replacementRefId],
+        updatedReplacementPokemon: prepared,
+      });
+
+      updatedMap[item.replacementRefId] = prepared;
+      const targetList = item.side === 'ally' ? nextAllies : nextFoes;
+      const idx = targetList.indexOf(item.koRefId);
+      if (idx !== -1) targetList[idx] = item.replacementRefId;
+      else if (!targetList.includes(item.replacementRefId)) {
+        targetList.push(item.replacementRefId);
+      }
+
+      if (prepared.currentHp > 0) {
+        enteringForAbilities.push({
+          refId: item.replacementRefId,
+          pokemon: prepared,
+          side: item.side === 'ally' ? 'player' : 'foe',
+        });
+      }
+
+      logEntries.push(
+        buildCombatLogEntry(
+          'info',
+          `🔄 Subentro Multi-KO (${
+            item.side === 'ally' ? 'Alleati' : 'Avversari'
+          }): ${prepared.nickname} sostituisce ${item.koName}${
+            notes.length > 0 ? ` • ${notes.join(' • ')}` : ''
+          }.`,
+          `-mko-${item.replacementRefId}`,
+        ),
+      );
+    }
+
+    if (replacements.length === 0) return;
+
+    const projectedSides = resolveBattleSides({
+      attackerId: nextAllies[0] ?? attackerRefId,
+      defenderId: nextFoes[0] ?? defenderRefId,
+      battlefield: syncBattlefieldSides(
+        activeBattlefield,
+        nextAllies,
+        nextFoes,
+        battleSides.format,
+      ),
+    });
+
+    const entryAbilityPrompts = detectMultiEntryAbilities({
+      enteringCombatants: enteringForAbilities,
+      sides: projectedSides,
+      combatantsById: updatedMap,
+      speciesById: data.speciesMap,
+      activeBattlefield: {
+        terrain: activeBattlefield.terrain,
+        weather: activeWeather,
+      },
+      itemsById: data.itemsMap,
+    });
+
+    const payload: MultiKoReplacementsPayload = {
+      replacements,
+      ...(entryAbilityPrompts.length > 0 ? { entryAbilityPrompts } : {}),
+      logEntries,
+      trickRoomActive,
+    };
+
+    setMultiKoSelections({});
+    setManualTargetIds(undefined);
+
+    if (isLive) {
+      await deployRoomMultiKoReplacements(payload);
+    } else {
+      deployMultiKoReplacements(payload);
+    }
+  };
+
   const handleStartBattleRollInitiatives = () => {
     const collected = new Map<string, TurnTrackerCombatantInput>();
     const addByRef = (refId: string | null | undefined) => {
@@ -2045,6 +2824,11 @@ export function ArenaTab({
       const input = buildTurnCombatantInput(refId);
       if (input) collected.set(refId, input);
     };
+
+    for (const refId of battleSides.allActiveIds) {
+      const m = resolveCombatantByRef(refId);
+      if (m && m.currentHp > 0) addByRef(refId);
+    }
 
     if (isLive) {
       if (attackerCombatant && attackerCombatant.pokemon.currentHp > 0) {
@@ -2122,6 +2906,8 @@ export function ArenaTab({
     setLastCapturedWildInfo(null);
     setLastWildEscapeResult(null);
     setDismissedVictoryKey(null);
+    setManualTargetIds(undefined);
+    setLastMultiHitSummary(null);
     patchLiveBattle({
       accuracyResult: null,
       reactionResult: null,
@@ -2149,17 +2935,28 @@ export function ArenaTab({
       },
     });
 
-    // Detect & enqueue entry ability prompts for all combatants entering battle
-    const entryCandidates: Array<{
+    // Detect & enqueue entry ability prompts for all combatants entering battle (2v2/Horde multi-target aware)
+    const startAllyIds = inputs
+      .filter((i) => i.side === 'players')
+      .map((i) => i.refId);
+    const startFoeIds = inputs
+      .filter((i) => i.side === 'foes')
+      .map((i) => i.refId);
+    const startSides = resolveBattleSides({
+      attackerId: startAllyIds[0] ?? firstAliveRefId ?? null,
+      defenderId: startFoeIds[0] ?? suggestedDefenderId ?? null,
+      battlefield: syncBattlefieldSides(
+        activeBattlefield,
+        startAllyIds.length > 0 ? startAllyIds : battleSides.allySideIds,
+        startFoeIds.length > 0 ? startFoeIds : battleSides.foeSideIds,
+        battleSides.format,
+      ),
+    });
+
+    const enteringCombatants: Array<{
       refId: string;
       pokemon: PokemonInstance;
       side: 'attacker' | 'defender' | 'player' | 'foe';
-      opponentAbilityIds?: string[];
-      opponentPokemon?: PokemonInstance | null;
-      opponentDerived?: {
-        effectiveDefense: number;
-        effectiveSpDefense: number;
-      } | null;
     }> = [];
     for (const inp of inputs) {
       const pkmn = resolveCombatantByRef(inp.refId);
@@ -2172,59 +2969,27 @@ export function ArenaTab({
             : inp.side === 'players'
               ? 'player'
               : 'foe';
-      const oppInputs = inputs.filter((o) => o.side !== inp.side);
-      const oppList = oppInputs
-        .map((o) => ({
-          refId: o.refId,
-          pokemon: resolveCombatantByRef(o.refId),
-        }))
-        .filter(
-          (entry): entry is { refId: string; pokemon: PokemonInstance } =>
-            Boolean(entry.pokemon && entry.pokemon.currentHp > 0),
-        );
-      const preferredOppRefId =
-        inp.side === 'players' ? suggestedDefenderId : firstAliveRefId;
-      const primaryOppEntry =
-        oppList.find((o) => o.refId === preferredOppRefId) ?? oppList[0] ?? null;
-      const primaryOppSp = primaryOppEntry
-        ? data.speciesMap[primaryOppEntry.pokemon.speciesId]
-        : undefined;
-      const primaryOppDerived =
-        primaryOppEntry && primaryOppSp
-          ? calculateDerivedStats(
-              primaryOppEntry.pokemon,
-              primaryOppSp,
-              activeDefenseMode,
-              primaryOppEntry.refId === attackerRefId
-                ? activeArena.attackerModifiers
-                : primaryOppEntry.refId === defenderRefId
-                  ? activeArena.defenderModifiers
-                  : undefined,
-              {
-                weather: activeWeather,
-                terrain: activeBattlefield.terrain,
-                tailwindActive:
-                  primaryOppEntry.refId === attackerRefId
-                    ? (activeBattlefield.attackerTailwindRounds ?? 0) > 0
-                    : primaryOppEntry.refId === defenderRefId
-                      ? (activeBattlefield.defenderTailwindRounds ?? 0) > 0
-                      : false,
-              },
-            )
-          : null;
-      const oppAbilityIds = oppList
-        .map((o) => getEffectiveAbilityId(o.pokemon))
-        .filter(Boolean);
-      entryCandidates.push({
-        refId: inp.refId,
-        pokemon: pkmn,
-        side,
-        opponentAbilityIds: oppAbilityIds.length > 0 ? oppAbilityIds : undefined,
-        opponentPokemon: primaryOppEntry?.pokemon ?? null,
-        opponentDerived: primaryOppDerived,
-      });
+      enteringCombatants.push({ refId: inp.refId, pokemon: pkmn, side });
     }
-    enqueueDetectedEntryAbilities(entryCandidates);
+
+    const multiEntryPrompts = detectMultiEntryAbilities({
+      enteringCombatants,
+      sides: startSides,
+      combatantsById,
+      speciesById: data.speciesMap,
+      activeBattlefield: {
+        terrain: activeBattlefield.terrain,
+        weather: activeWeather,
+      },
+      itemsById: data.itemsMap,
+    });
+    if (multiEntryPrompts.length > 0) {
+      if (isLive) {
+        void enqueueRoomEntryAbilityPrompts(multiEntryPrompts);
+      } else {
+        enqueueEntryAbilityPrompts(multiEntryPrompts);
+      }
+    }
   };
 
   const handleAddCombatantToTracker = (refId: string) => {
@@ -2505,6 +3270,10 @@ export function ArenaTab({
     const outgoing = side === 'attacker' ? attacker : defender;
     const outgoingRefId = side === 'attacker' ? attackerRefId : defenderRefId;
     const isActuallyChanging = Boolean(outgoingRefId && nextId !== outgoingRefId);
+    if (side === 'attacker' && isActuallyChanging) {
+      setManualTargetIds(undefined);
+      setLastMultiHitSummary(null);
+    }
 
     const incomingCandidate = resolveCombatantByRef(nextId);
     const incomingNpcOwner =
@@ -3064,6 +3833,10 @@ export function ArenaTab({
     setWillSpentForRoll(false);
     setSkipTwoTurnCharge(false);
     setOverrideOutOfRange(false);
+    setManualTargetIds(undefined);
+    setLastMultiHitSummary(null);
+    setMultiKoSelections({});
+    setActionIncrementedForRoll(false);
     if (isLive) {
       void resetRoomEncounter();
     } else {
@@ -3371,6 +4144,8 @@ export function ArenaTab({
 
     // Auto-increment attacker actions when Turn Tracker is active and not paused
     incrementCombatantActions(attackerRefId, 'attacker', 1);
+    setActionIncrementedForRoll(true);
+    setLastMultiHitSummary(null);
 
     let nextDamage: DamageRollResult | null = null;
     if (alsoRollDamage && acc.hit && moveToUse.category !== 'Support') {
@@ -3439,36 +4214,101 @@ export function ArenaTab({
       effectsApplied: false,
     });
 
-    // Open Automatic Reaction Window on hit against an alive opposing defender
-    if (
-      acc.hit &&
-      targetsEnemy &&
-      defender &&
-      defender.currentHp > 0 &&
-      attackerRefId &&
-      defenderRefId &&
-      attackerRefId !== defenderRefId
-    ) {
-      const prompt = createPendingReactionPrompt({
+    // Open Automatic Reaction Window (single in 1v1, parallel batch in 2v2/Horde or multi-target)
+    if (acc.hit && targetsEnemy && attackerRefId) {
+      const targetRes = resolveMoveTargetsForBattle({
+        move: moveToUse,
         attackerRefId,
-        attackerName: effectiveAttacker.nickname,
-        defenderRefId,
-        defenderOwnerId: isLive ? (defenderCombatant?.ownerId ?? 'wild') : 'wild',
-        defenderName: defender.nickname,
-        moveId: moveToUse.id,
-        moveName: moveToUse.nameIt,
-        accuracySuccesses: acc.netSuccesses,
-        isNeverMiss: Boolean(moveToUse.neverMiss),
+        attackerRank: effectiveAttacker.rank,
+        primaryTargetId: defenderRefId,
+        manualTargetIds,
+        sides: battleSides,
+        combatantsById,
+        speciesById: data.speciesMap,
+        activeRedirections,
       });
-      const promptLogText = formatPendingReactionPromptLog(prompt);
-      if (isLive) {
-        void setRoomPendingReaction(prompt, {
-          kind: 'reaction',
-          text: promptLogText,
+      const candidateTargetIds =
+        targetRes.targetRefIds.length > 0
+          ? targetRes.targetRefIds
+          : defenderRefId
+            ? [defenderRefId]
+            : [];
+      const reactionTargetIds = candidateTargetIds.filter((tId) => {
+        if (!tId || tId === attackerRefId) return false;
+        const mon = combatantsById[tId];
+        return Boolean(mon && mon.currentHp > 0);
+      });
+
+      if (
+        reactionTargetIds.length >= 2 ||
+        (battleSides.format !== '1v1' && reactionTargetIds.length >= 1)
+      ) {
+        const batch = createPendingReactionBatch({
+          attackerRefId,
+          attackerName: effectiveAttacker.nickname,
+          moveId: moveToUse.id,
+          moveName: moveToUse.nameIt,
+          moveTarget: moveToUse.target,
+          accuracySuccesses: acc.netSuccesses,
+          isNeverMiss: Boolean(moveToUse.neverMiss),
+          targets: reactionTargetIds.map((tId) => {
+            const mon = combatantsById[tId];
+            const isRedirectedTarget =
+              Boolean(targetRes.redirection?.redirected) &&
+              targetRes.redirection?.effectiveTargetId === tId;
+            return {
+              defenderRefId: tId,
+              defenderOwnerId: isLive
+                ? (combatantOwnerById[tId] ?? 'wild')
+                : 'wild',
+              defenderName: mon?.nickname ?? tId,
+              ...(isRedirectedTarget && targetRes.redirection?.originalTargetId
+                ? { redirectedFromRefId: targetRes.redirection.originalTargetId }
+                : {}),
+            };
+          }),
         });
-      } else {
-        setArenaPendingReaction(prompt);
-        appendCombatLog('reaction', promptLogText);
+        const targetNamesText = batch.prompts
+          .map((p) => p.defenderName)
+          .join(', ');
+        const batchLogEntry = {
+          kind: 'reaction' as const,
+          text: `🛡️ Reazioni in parallelo aperte per ${targetNamesText} su ${moveToUse.nameIt} (${
+            moveToUse.neverMiss ? 'colpo sicuro' : `${acc.netSuccesses} succ.`
+          }).`,
+        };
+        if (isLive) {
+          void setRoomPendingReactions(batch.prompts, batchLogEntry);
+        } else {
+          setArenaPendingReactions(batch.prompts, batchLogEntry);
+        }
+      } else if (
+        defender &&
+        defender.currentHp > 0 &&
+        defenderRefId &&
+        attackerRefId !== defenderRefId
+      ) {
+        const prompt = createPendingReactionPrompt({
+          attackerRefId,
+          attackerName: effectiveAttacker.nickname,
+          defenderRefId,
+          defenderOwnerId: isLive ? (defenderCombatant?.ownerId ?? 'wild') : 'wild',
+          defenderName: defender.nickname,
+          moveId: moveToUse.id,
+          moveName: moveToUse.nameIt,
+          accuracySuccesses: acc.netSuccesses,
+          isNeverMiss: Boolean(moveToUse.neverMiss),
+        });
+        const promptLogText = formatPendingReactionPromptLog(prompt);
+        if (isLive) {
+          void setRoomPendingReaction(prompt, {
+            kind: 'reaction',
+            text: promptLogText,
+          });
+        } else {
+          setArenaPendingReaction(prompt);
+          appendCombatLog('reaction', promptLogText);
+        }
       }
     }
   };
@@ -3676,9 +4516,6 @@ export function ArenaTab({
       !attacker ||
       !attackerRefId ||
       !attackerSpecies ||
-      !defender ||
-      !defenderRefId ||
-      !defenderSpecies ||
       !selectedMove ||
       !effectiveAccuracyResult?.hit
     ) {
@@ -3686,6 +4523,761 @@ export function ArenaTab({
     }
 
     const isSupportMove = selectedMove.category === 'Support';
+    const attackerSide: BattleSide =
+      getCombatantSide(attackerRefId, battleSides) ?? 'ally';
+
+    // --- Blocco 2.4-C: Mosse di Redirezione (Sonoqui / Polverabbia / Fai da Scudo) ---
+    const livingAlliesForGuard = getAlliesOf(attackerRefId, battleSides, false).filter(
+      (id) => {
+        const m = combatantsById[id];
+        return Boolean(m && m.currentHp > 0);
+      },
+    );
+    const preferredProtectedAllyId =
+      resolvedMoveTargets?.targetRefIds.find((id) =>
+        livingAlliesForGuard.includes(id),
+      ) ?? livingAlliesForGuard[0];
+    const detectedRedirection = detectRedirectionMoveEffect(
+      selectedMove,
+      attackerRefId,
+      attackerSide,
+      activeArena.round,
+      preferredProtectedAllyId,
+    );
+
+    if (detectedRedirection) {
+      let nextAtk: PokemonInstance = {
+        ...attacker,
+        statuses: [...attacker.statuses],
+      };
+      const notes: string[] = [];
+      if (
+        hitChecklist.spendWillPoint &&
+        selectedMove.costsWillPoint &&
+        !willSpentForRoll
+      ) {
+        const willRes = spendMoveWillPoint(nextAtk, selectedMove);
+        if (willRes.spent) {
+          nextAtk = willRes.updatedPokemon;
+          setWillSpentForRoll(true);
+        }
+        if (willRes.noteIt) notes.push(willRes.noteIt);
+      }
+
+      const nextRedirections: TargetRedirectionEffect[] = [
+        ...activeRedirections.filter(
+          (r) =>
+            !(
+              r.refId === detectedRedirection.refId &&
+              r.kind === detectedRedirection.kind
+            ),
+        ),
+        detectedRedirection,
+      ];
+      const protectedAllyName = detectedRedirection.protectedRefId
+        ? combatantsById[detectedRedirection.protectedRefId]?.nickname
+        : undefined;
+      const redirLogText =
+        detectedRedirection.kind === 'bodyguard'
+          ? `🛡️ ${nextAtk.nickname} fa da scudo${
+              protectedAllyName ? ` a ${protectedAllyName}` : ' alla squadra'
+            } per questo Round!${notes.length > 0 ? ` • ${notes.join(' • ')}` : ''}`
+          : `${
+              detectedRedirection.kind === 'rage_powder' ? '🍄' : '📣'
+            } ${nextAtk.nickname} (${detectedRedirection.sourceLabel}) attira tutti gli attacchi su di sé per questo Round!${
+              notes.length > 0 ? ` • ${notes.join(' • ')}` : ''
+            }`;
+
+      const payload: MultiTargetCombatHitPayload = {
+        attackerRefId,
+        attackerOwnerId: combatantOwnerById[attackerRefId],
+        updatedAttacker: nextAtk,
+        targetResolutions: [],
+        battlefieldPatch: { activeRedirections: nextRedirections },
+        incrementAttackerActions: actionIncrementedForRoll ? 0 : 1,
+        logEntries: [buildCombatLogEntry('status', redirLogText, '-redir')],
+      };
+
+      if (isLive) {
+        await commitRoomMultiTargetCombatHit(payload);
+      } else {
+        commitMultiTargetCombatHit(payload);
+      }
+      setLastMultiHitSummary({
+        moveName: selectedMove.nameIt,
+        rows: [],
+        moxieGain: 0,
+        redirectionNote: redirLogText,
+      });
+      setActionIncrementedForRoll(false);
+      setPostMoveAppliedForRoll(true);
+      setHitResolved(true);
+      patchLiveBattle({ damageApplied: true, effectsApplied: true });
+      return;
+    }
+
+    // --- Blocco 2.4-C: Risoluzione Atomica 1-Tocco Multi-Bersaglio / 2v2 / Assorbimento ---
+    const batchTargetIds =
+      resolvedMoveTargets?.targetRefIds && resolvedMoveTargets.targetRefIds.length > 0
+        ? resolvedMoveTargets.targetRefIds
+        : defenderRefId
+          ? [defenderRefId]
+          : [];
+    const activeBatchId = activePendingReactions[0]?.batchId;
+    const shouldUseMultiTargetBatch =
+      batchTargetIds.length >= 2 ||
+      Boolean(resolvedMoveTargets?.redirection?.absorbsMoveForSpecialBoost) ||
+      activePendingReactions.length >= 2 ||
+      (battleSides.format !== '1v1' &&
+        batchTargetIds.length >= 1 &&
+        (batchTargetIds[0] !== defenderRefId || activePendingReactions.length > 0));
+
+    if (shouldUseMultiTargetBatch && batchTargetIds.length > 0) {
+      let nextAtk: PokemonInstance = {
+        ...attacker,
+        statuses: [...attacker.statuses],
+      };
+      const nextAtkMods: StatModifiers = { ...activeArena.attackerModifiers };
+      let atkModsChanged = false;
+      const nextBf: BattlefieldState = {
+        ...activeBattlefield,
+        attackerScreens: [...activeBattlefield.attackerScreens],
+        defenderScreens: [...activeBattlefield.defenderScreens],
+        attackerHazards: [...activeBattlefield.attackerHazards],
+        defenderHazards: [...activeBattlefield.defenderHazards],
+      };
+      let bfChanged = false;
+      let batchWeather: WeatherId | undefined;
+      let willCharged = willSpentForRoll;
+      let zMoveConsumed = false;
+      const batchLogEntries: CombatLogEntry[] = [];
+      const batchNotes: string[] = [];
+
+      const pendingReactionsByTargetRefId: Record<
+        string,
+        PendingReactionPrompt | undefined
+      > = {};
+      for (const pr of activePendingReactions) {
+        pendingReactionsByTargetRefId[pr.defenderRefId] = pr;
+      }
+
+      const targetEntries: MultiTargetBatchEntry[] = batchTargetIds.map(
+        (tId) => ({
+          targetRefId: tId,
+          targetName: combatantsById[tId]?.nickname ?? tId,
+        }),
+      );
+
+      const plan = evaluateMultiTargetBatchPlan({
+        move: selectedMove,
+        attacker: nextAtk,
+        targetEntries,
+        pendingReactionsByTargetRefId,
+        redirection: resolvedMoveTargets?.redirection,
+      });
+
+      const targetResolutions: MultiTargetResolutionEntry[] = [];
+      const perTargetResults: PerTargetOutcomeInput[] = [];
+      const summaryRows: Array<{
+        targetRefId: string;
+        targetName: string;
+        effectivenessLabel?: string;
+        effectivenessClass?: string;
+        outcomeText: string;
+        badgeText?: string;
+        isKo: boolean;
+      }> = [];
+
+      // Charge Will Point once even if all targets negated/absorbed
+      if (
+        hitChecklist.spendWillPoint &&
+        selectedMove.costsWillPoint &&
+        !willCharged
+      ) {
+        const willRes = spendMoveWillPoint(nextAtk, selectedMove);
+        if (willRes.spent) {
+          nextAtk = willRes.updatedPokemon;
+          willCharged = true;
+          setWillSpentForRoll(true);
+        }
+        if (willRes.noteIt) batchNotes.push(willRes.noteIt);
+      }
+
+      // Choice item lock once for the attacker
+      if (hitChecklist.applyMoveEffectsAndChance) {
+        const atkHeldMeta = getHeldItemBattleMetadata(
+          nextAtk.heldItem,
+          data.itemsMap,
+        );
+        if (atkHeldMeta.isChoiceItem && !nextAtk.choiceLockedMoveId) {
+          nextAtk = { ...nextAtk, choiceLockedMoveId: selectedMove.id };
+        }
+        if (detectMoveTwoTurn(selectedMove) === 'recharge') {
+          nextBf.attackerMustRecharge = true;
+          bfChanged = true;
+          batchNotes.push(`${nextAtk.nickname} dovrà ricaricarsi al prossimo turno`);
+        }
+      }
+
+      for (const item of plan.items) {
+        const tMon = combatantsById[item.targetRefId];
+        if (!tMon) continue;
+        const tSp = data.speciesMap[tMon.speciesId];
+
+        if (item.status === 'reaction_negated') {
+          targetResolutions.push({
+            targetRefId: item.targetRefId,
+            targetOwnerId: combatantOwnerById[item.targetRefId],
+            damageDealt: 0,
+            koTriggered: false,
+            dodgedOrBlocked: true,
+          });
+          perTargetResults.push({
+            targetRefId: item.targetRefId,
+            targetName: item.targetName,
+            status: 'reaction_negated',
+            damageDealt: 0,
+            hpAfter: tMon.currentHp,
+            noteIt: item.noteIt,
+          });
+          summaryRows.push({
+            targetRefId: item.targetRefId,
+            targetName: item.targetName,
+            outcomeText: 'Schivato (0 PS)',
+            badgeText: '💨 Evitato',
+            isKo: false,
+          });
+          continue;
+        }
+
+        if (item.status === 'ability_absorbed') {
+          const baseMods: StatModifiers =
+            item.targetRefId === defenderRefId
+              ? { ...activeArena.defenderModifiers }
+              : {};
+          const boostedMods: StatModifiers = {
+            ...baseMods,
+            special: Math.min(6, Math.max(-6, (baseMods.special ?? 0) + 1)),
+          };
+          const abilityLabel =
+            item.absorptionAbility === 'storm-drain'
+              ? 'Acquascolo'
+              : 'Parafulmine';
+          targetResolutions.push({
+            targetRefId: item.targetRefId,
+            targetOwnerId: combatantOwnerById[item.targetRefId],
+            statModifiers: boostedMods,
+            damageDealt: 0,
+            koTriggered: false,
+            absorbedByAbility: true,
+            abilityBoostSummary: `${abilityLabel}: +1 Speciale`,
+          });
+          perTargetResults.push({
+            targetRefId: item.targetRefId,
+            targetName: item.targetName,
+            status: 'ability_absorbed',
+            damageDealt: 0,
+            hpAfter: tMon.currentHp,
+            absorptionAbility: item.absorptionAbility,
+            noteIt: item.noteIt,
+          });
+          summaryRows.push({
+            targetRefId: item.targetRefId,
+            targetName: item.targetName,
+            outcomeText: 'Assorbito (+1 Spe)',
+            badgeText:
+              item.absorptionAbility === 'storm-drain'
+                ? '💧 Acquascolo'
+                : '⚡ Parafulmine',
+            isKo: false,
+          });
+          continue;
+        }
+
+        // Active target: independent calculation
+        let nextTarget: PokemonInstance = {
+          ...tMon,
+          statuses: [...tMon.statuses],
+        };
+        const targetMods: StatModifiers =
+          item.targetRefId === defenderRefId
+            ? { ...activeArena.defenderModifiers }
+            : {};
+        let targetModsChanged = false;
+        const targetTransform =
+          item.targetRefId === defenderRefId
+            ? nextBf.defenderTransform
+            : undefined;
+        const targetNotes: string[] = [];
+
+        const effPreview =
+          tSp && !isSupportMove
+            ? getMoveEffectivenessPreview(
+                selectedMove,
+                nextTarget,
+                tSp,
+                data.typeChart,
+                {
+                  weather: activeWeather,
+                  attackerAbilityId: getEffectiveAbilityId(nextAtk),
+                  defenderTransform: targetTransform,
+                },
+              )
+            : null;
+        const effLabel =
+          effPreview && effPreview.labelIt !== 'Neutro'
+            ? effPreview.labelIt
+            : undefined;
+        const effClass = effPreview
+          ? effPreview.immune
+            ? 'border-slate-500/50 bg-slate-500/20 text-slate-300'
+            : effPreview.modifier > 0
+              ? 'border-emerald-400/50 bg-emerald-500/20 text-emerald-200'
+              : effPreview.modifier < 0
+                ? 'border-amber-400/50 bg-amber-500/20 text-amber-200'
+                : undefined
+          : undefined;
+
+        let targetDmgRoll: DamageRollResult | null = null;
+        let actualDmg = 0;
+        let targetFainted = false;
+        let targetDrainHeal = 0;
+        let targetRecoil = 0;
+        let disguiseOrIceFaceTriggered = false;
+
+        if (!isSupportMove && tSp && hitChecklist.applyDamageAndRecoil) {
+          const shieldRed =
+            item.reactionDamageReduction > 0
+              ? item.reactionDamageReduction
+              : effectiveShieldActive && item.targetRefId === defenderRefId
+                ? (selectedMove.shieldReduction ?? 3)
+                : 0;
+          targetDmgRoll = rollDamage(
+            {
+              attacker: nextAtk,
+              attackerSpecies,
+              defender: nextTarget,
+              defenderSpecies: tSp,
+              move: selectedMove,
+              defenseMode: activeDefenseMode,
+              isCriticalHit: effectiveAccuracyResult.isCriticalHit,
+              attackerModifiers: nextAtkMods,
+              defenderModifiers: targetMods,
+              ignoredPainSuccesses: attackerIgnoredPain,
+              holdBackHalf: effectiveHoldBackHalf,
+              shieldReduction: shieldRed,
+              weather: activeWeather,
+              terrain: nextBf.terrain,
+              defenderScreens: nextBf.defenderScreens,
+              attackerTransform: nextBf.attackerTransform,
+              defenderTransform: targetTransform,
+              useZMove:
+                item.isFirstActiveTarget &&
+                useZMoveNext &&
+                !nextBf.attackerTransform?.zMoveUsed,
+              defenderCover: nextBf.defenderCover,
+              envChallenge: nextBf.envChallenge,
+              itemsMap: data.itemsMap,
+            },
+            data.typeChart,
+          );
+
+          if (
+            item.isFirstActiveTarget &&
+            useZMoveNext &&
+            !nextBf.attackerTransform?.zMoveUsed &&
+            !zMoveConsumed
+          ) {
+            zMoveConsumed = true;
+            setUseZMoveNext(false);
+            nextBf.attackerTransform = {
+              ...(nextBf.attackerTransform ?? createEmptyTransformation()),
+              zMoveUsed: true,
+            };
+            bfChanged = true;
+          }
+
+          const dmgApplied = applyDamageToPokemon(
+            nextTarget,
+            tSp,
+            targetDmgRoll.finalDamage,
+            activeDefenseMode,
+            {
+              isLethal:
+                selectedMove.isLethal || Boolean(targetDmgRoll.applyLethalDamage),
+              itemsMap: data.itemsMap,
+            },
+          );
+          nextTarget = dmgApplied.updatedPokemon;
+          actualDmg = dmgApplied.actualDamage;
+          targetFainted = dmgApplied.fainted;
+
+          if (targetDmgRoll.setDisguiseBroken) {
+            nextTarget = { ...nextTarget, disguiseBroken: true };
+            disguiseOrIceFaceTriggered = true;
+            targetNotes.push('🎭 Fantasmanto');
+          }
+          if (targetDmgRoll.setIceFaceBroken) {
+            nextTarget = { ...nextTarget, iceFaceBroken: true };
+            disguiseOrIceFaceTriggered = true;
+            targetNotes.push('🧊 Gelofaccia');
+          }
+          if (targetDmgRoll.popDefenderAirBalloon) {
+            nextTarget = { ...nextTarget, heldItem: undefined };
+            targetNotes.push('🎈 Palloncino scoppiato');
+          }
+          if (targetDmgRoll.knockOffDefenderItem) {
+            nextTarget = { ...nextTarget, itemKnockedOff: true };
+            targetNotes.push('Privazione: strumento rimosso');
+          }
+          if (targetDmgRoll.consumeDefenderWeaknessPolicy) {
+            nextTarget = { ...nextTarget, heldItem: undefined };
+            targetNotes.push('Vulneropolizza attivata');
+          }
+          if (targetDmgRoll.defenderStatBoosts) {
+            for (const [statKey, delta] of Object.entries(
+              targetDmgRoll.defenderStatBoosts,
+            )) {
+              const k = statKey as keyof StatModifiers;
+              if (typeof delta === 'number' && delta !== 0) {
+                targetMods[k] = Math.min(6, Math.max(-6, (targetMods[k] ?? 0) + delta));
+                targetModsChanged = true;
+              }
+            }
+          }
+
+          if (dmgApplied.sturdyTriggered) targetNotes.push('Vigore (1 PS)');
+          if (dmgApplied.focusSashTriggered) {
+            targetNotes.push('Focalnastro (1 PS)');
+          }
+
+          // Recoil & Life Orb (Life Orb applied once on first active target)
+          if (item.isFirstActiveTarget && (targetDmgRoll.lifeOrbRecoilToAttacker ?? 0) > 0) {
+            targetRecoil += targetDmgRoll.lifeOrbRecoilToAttacker ?? 0;
+          }
+          if (detectMoveRecoil(selectedMove) && actualDmg > 0) {
+            const rec = rollRecoilDamage(actualDmg);
+            targetRecoil += rec.recoilDamage;
+          }
+        }
+
+        // Post-move effects for this target
+        const postRes = tSp
+          ? resolvePostMoveEffects({
+              move: selectedMove,
+              attacker: nextAtk,
+              defender: nextTarget,
+              attackerTypes: attackerSpecies.types,
+              defenderTypes: tSp.types,
+              attackerMaxHp: attackerDerived?.maxHp,
+              attackerTransform: nextBf.attackerTransform,
+              defenderTransform: targetTransform,
+              damageDealt: actualDmg,
+              weather: activeWeather,
+              terrain: nextBf.terrain,
+              chanceResults: targetDmgRoll?.chanceResults,
+              itemsMap: data.itemsMap,
+            })
+          : null;
+
+        // Secondary statuses, chance effects & move stat changes
+        if (hitChecklist.applyMoveEffectsAndChance && tSp) {
+          if (selectedMove.statChanges) {
+            for (const sc of selectedMove.statChanges) {
+              let delta = sc.delta;
+              if (selectedMove.id === 'growth' && activeWeather === 'sunny') {
+                delta = delta * 2;
+              }
+              if (sc.target === 'self') {
+                if (item.isFirstActiveTarget) {
+                  nextAtkMods[sc.stat] = Math.min(
+                    6,
+                    Math.max(-6, (nextAtkMods[sc.stat] ?? 0) + delta),
+                  );
+                  atkModsChanged = true;
+                }
+              } else {
+                targetMods[sc.stat] = Math.min(
+                  6,
+                  Math.max(-6, (targetMods[sc.stat] ?? 0) + delta),
+                );
+                targetModsChanged = true;
+              }
+            }
+          }
+
+          if (selectedMove.guaranteedStatus) {
+            const isGrassImmune =
+              selectedMove.isPowder && tSp.types.includes('Grass');
+            if (!isGrassImmune) {
+              const stRes = inflictStatus(
+                nextTarget,
+                tSp,
+                selectedMove.guaranteedStatus,
+              );
+              if (!stRes.blockedReason && stRes.appliedId) {
+                nextTarget = stRes.updatedPokemon;
+                targetNotes.push(STATUS_LABELS_IT[stRes.appliedId]);
+              }
+            }
+          }
+
+          if (targetDmgRoll) {
+            for (const ch of targetDmgRoll.chanceResults) {
+              if (!ch.roll.triggered) continue;
+              if (ch.status === 'flinch') {
+                nextTarget = applyVolatileBadges(nextTarget, { flinched: true });
+                targetNotes.push('Tentenna');
+              } else if (ch.status) {
+                const stRes = inflictStatus(nextTarget, tSp, ch.status);
+                if (!stRes.blockedReason && stRes.appliedId) {
+                  nextTarget = stRes.updatedPokemon;
+                  targetNotes.push(STATUS_LABELS_IT[stRes.appliedId]);
+                }
+              } else if (ch.statChange) {
+                if (ch.statChange.target === 'self') {
+                  if (item.isFirstActiveTarget) {
+                    nextAtkMods[ch.statChange.stat] = Math.min(
+                      6,
+                      Math.max(
+                        -6,
+                        (nextAtkMods[ch.statChange.stat] ?? 0) +
+                          ch.statChange.delta,
+                      ),
+                    );
+                    atkModsChanged = true;
+                  }
+                } else {
+                  targetMods[ch.statChange.stat] = Math.min(
+                    6,
+                    Math.max(
+                      -6,
+                      (targetMods[ch.statChange.stat] ?? 0) + ch.statChange.delta,
+                    ),
+                  );
+                  targetModsChanged = true;
+                }
+              }
+            }
+          }
+
+          if (
+            postRes &&
+            (postRes.applyFlinchToDefender ||
+              postRes.applyTrappedRoundsToDefender > 0)
+          ) {
+            nextTarget = applyVolatileBadges(nextTarget, {
+              flinched: postRes.applyFlinchToDefender,
+              trappedRounds: postRes.applyTrappedRoundsToDefender,
+            });
+          }
+        }
+
+        // Field/weather/screens/hazards ONCE (on first active target) + Drain/Shell Bell per target
+        if (hitChecklist.applyFieldDrainAndPivot && postRes) {
+          if (postRes.attackerHealHp > 0) {
+            targetDrainHeal += postRes.attackerHealHp;
+          }
+          if (item.isFirstActiveTarget) {
+            if (postRes.nextWeather) {
+              batchWeather = postRes.nextWeather;
+              setWeatherRoundsLeft(postRes.weatherRounds);
+            }
+            if (postRes.nextTerrain) {
+              nextBf.terrain = postRes.nextTerrain;
+              bfChanged = true;
+              setTerrainRoundsLeft(postRes.terrainRounds);
+            }
+            if (postRes.addAttackerScreen) {
+              const sc = postRes.addAttackerScreen;
+              if (!nextBf.attackerScreens.includes(sc)) {
+                nextBf.attackerScreens = [...nextBf.attackerScreens, sc];
+                bfChanged = true;
+              }
+              setScreenRoundsLeft((prev) => ({
+                ...prev,
+                attacker: { ...prev.attacker, [sc]: postRes.screenRounds },
+              }));
+            }
+            if (postRes.addDefenderHazard) {
+              const hz = postRes.addDefenderHazard;
+              if (!nextBf.defenderHazards.includes(hz)) {
+                nextBf.defenderHazards = [...nextBf.defenderHazards, hz];
+                bfChanged = true;
+              }
+            }
+          }
+        }
+
+        // Held berry & contact abilities per target
+        if (hitChecklist.applyContactAndBerries && tSp) {
+          const berryCheck = applyHeldBerryCheck(nextTarget, tSp);
+          nextTarget = berryCheck.pokemon;
+          if (berryCheck.logText) targetNotes.push(berryCheck.logText);
+
+          if (actualDmg > 0) {
+            const contactRes = resolveContactStatusAbilities({
+              move: selectedMove,
+              attacker: nextAtk,
+              defender: nextTarget,
+            });
+            if (contactRes.isContact) {
+              if (contactRes.attackerStatus) {
+                const stRes = inflictStatus(
+                  nextAtk,
+                  attackerSpecies,
+                  contactRes.attackerStatus,
+                );
+                if (!stRes.blockedReason) {
+                  nextAtk = stRes.updatedPokemon;
+                }
+              }
+              if (contactRes.defenderStatus) {
+                const stRes = inflictStatus(
+                  nextTarget,
+                  tSp,
+                  contactRes.defenderStatus,
+                );
+                if (!stRes.blockedReason) {
+                  nextTarget = stRes.updatedPokemon;
+                }
+              }
+              if (contactRes.logs.length > 0) {
+                batchNotes.push(...contactRes.logs);
+              }
+            }
+          }
+        }
+
+        const isKo = targetFainted || nextTarget.currentHp <= 0;
+        targetResolutions.push({
+          targetRefId: item.targetRefId,
+          targetOwnerId: combatantOwnerById[item.targetRefId],
+          updatedPokemon: nextTarget,
+          ...(targetModsChanged ? { statModifiers: targetMods } : {}),
+          damageDealt: actualDmg,
+          koTriggered: isKo,
+        });
+
+        perTargetResults.push({
+          targetRefId: item.targetRefId,
+          targetName: nextTarget.nickname,
+          status: 'active',
+          damageDealt: actualDmg,
+          hpAfter: nextTarget.currentHp,
+          drainHeal: targetDrainHeal,
+          recoilDamage: targetRecoil,
+        });
+
+        summaryRows.push({
+          targetRefId: item.targetRefId,
+          targetName: nextTarget.nickname,
+          effectivenessLabel: !masterBattleOptions.hideMoveEffectiveness
+            ? effLabel
+            : undefined,
+          effectivenessClass: !masterBattleOptions.hideMoveEffectiveness
+            ? effClass
+            : undefined,
+          outcomeText: isSupportMove
+            ? targetNotes.length > 0
+              ? targetNotes.join(' · ')
+              : 'Effetto applicato'
+            : disguiseOrIceFaceTriggered && actualDmg === 0
+              ? targetNotes[0] ?? '0 PS'
+              : `−${actualDmg} PS (${nextTarget.currentHp} PS)`,
+          badgeText: isKo
+            ? '💀 KO!'
+            : targetNotes.length > 0
+              ? targetNotes[0]
+              : undefined,
+          isKo,
+        });
+      }
+
+      const agg = aggregateMultiTargetOutcome({
+        attacker: nextAtk,
+        perTargetResults,
+        attackerMaxHp: attackerDerived?.maxHp,
+      });
+
+      // Apply aggregated drain heal & recoil to attacker
+      if (agg.totalDrainHeal > 0 && nextAtk.currentHp > 0 && attackerDerived) {
+        nextAtk = {
+          ...nextAtk,
+          currentHp: Math.min(
+            attackerDerived.maxHp,
+            nextAtk.currentHp + agg.totalDrainHeal,
+          ),
+        };
+      }
+      if (agg.totalRecoilDamage > 0) {
+        nextAtk = {
+          ...nextAtk,
+          currentHp: Math.max(0, nextAtk.currentHp - agg.totalRecoilDamage),
+        };
+      }
+      if (agg.moxieStrengthGain > 0) {
+        nextAtkMods.strength = Math.min(
+          6,
+          Math.max(-6, (nextAtkMods.strength ?? 0) + agg.moxieStrengthGain),
+        );
+        atkModsChanged = true;
+      }
+
+      const headlineText = `${nextAtk.nickname} risolve ${selectedMove.nameIt} su ${plan.items.length} bersagli: ${agg.logLines.join(' | ')}${
+        batchNotes.length > 0 ? ` • ${batchNotes.join(' • ')}` : ''
+      }`;
+      batchLogEntries.push(
+        buildCombatLogEntry(
+          isSupportMove ? 'status' : 'damage',
+          headlineText,
+          '-multi',
+        ),
+      );
+
+      const multiPayload: MultiTargetCombatHitPayload = {
+        attackerRefId,
+        attackerOwnerId: combatantOwnerById[attackerRefId],
+        updatedAttacker: nextAtk,
+        ...(atkModsChanged ? { attackerStatModifiers: nextAtkMods } : {}),
+        targetResolutions,
+        ...(agg.moxieStacks > 0 ? { moxieStacksGained: agg.moxieStacks } : {}),
+        ...(bfChanged ? { battlefieldPatch: nextBf } : {}),
+        ...(activePendingReactions.length > 0
+          ? { clearReactionBatchId: activeBatchId ?? '' }
+          : {}),
+        incrementAttackerActions: actionIncrementedForRoll ? 0 : 1,
+        logEntries: batchLogEntries,
+      };
+
+      if (isLive) {
+        await commitRoomMultiTargetCombatHit(multiPayload);
+        if (batchWeather !== undefined) {
+          void setRoomWeather(batchWeather);
+        }
+      } else {
+        commitMultiTargetCombatHit(multiPayload);
+        if (batchWeather !== undefined) {
+          setWeather(batchWeather);
+        }
+      }
+
+      setLastMultiHitSummary({
+        moveName: selectedMove.nameIt,
+        rows: summaryRows,
+        moxieGain: agg.moxieStrengthGain,
+      });
+      setActionIncrementedForRoll(false);
+      setPostMoveAppliedForRoll(true);
+      setHitResolved(true);
+      patchLiveBattle({ damageApplied: true, effectsApplied: true });
+      return;
+    }
+
+    if (!defender || !defenderRefId || !defenderSpecies) {
+      return;
+    }
+
     let nextAttacker: PokemonInstance = {
       ...attacker,
       statuses: [...attacker.statuses],
@@ -6658,46 +8250,142 @@ export function ArenaTab({
         </div>
       )}
 
-      {/* Toast 1-clic Abilità d'Ingresso (Blocco 2.2-D) */}
+      {/* Toast 1-clic Abilità d'Ingresso (Blocco 2.2-D & 2.4-C Multi-Nemico) */}
       {pendingEntryAbilities.length > 0 && (
         <section
           aria-label="Abilità d'ingresso in campo"
           className="space-y-2"
         >
-          {pendingEntryAbilities.map((prompt) => (
-            <div
-              key={prompt.id}
-              role="status"
-              className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-400/50 bg-amber-500/15 px-4 py-2.5 text-xs text-amber-100 shadow-sm"
-            >
-              <div className="flex items-center gap-2">
-                <Sparkles
-                  className="h-4 w-4 shrink-0 text-amber-300"
-                  aria-hidden="true"
-                />
-                <span>
-                  ✨ <strong>{prompt.pokemonName}</strong> entra in campo con{' '}
-                  <strong>{prompt.abilityNameIt}</strong> → {prompt.summaryIt}
-                </span>
+          {pendingEntryAbilities.map((prompt) => {
+            const multiTargetNames =
+              prompt.targetRefIds && prompt.targetRefIds.length > 1
+                ? prompt.targetRefIds
+                    .map((id) => combatantsById[id]?.nickname ?? id)
+                    .join(', ')
+                : null;
+            return (
+              <div
+                key={prompt.id}
+                role="status"
+                className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-400/50 bg-amber-500/15 px-4 py-2.5 text-xs text-amber-100 shadow-sm"
+              >
+                <div className="flex items-center gap-2">
+                  <Sparkles
+                    className="h-4 w-4 shrink-0 text-amber-300"
+                    aria-hidden="true"
+                  />
+                  <span>
+                    ✨ <strong>{prompt.pokemonName}</strong> entra in campo con{' '}
+                    <strong>{prompt.abilityNameIt}</strong> → {prompt.summaryIt}
+                    {multiTargetNames && (
+                      <span className="ml-1.5 inline-flex items-center rounded-md border border-amber-300/40 bg-amber-400/20 px-1.5 py-0.5 text-[11px] font-bold text-amber-50">
+                        su {multiTargetNames}
+                      </span>
+                    )}
+                  </span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => void handleApplyPendingEntryAbility(prompt.id)}
+                    className="rounded-lg bg-amber-400 px-3 py-1 text-xs font-bold text-slate-950 transition-colors hover:bg-amber-300"
+                  >
+                    Applica
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDismissPendingEntryAbility(prompt.id)}
+                    className="rounded-lg border border-amber-300/40 bg-[#10141c] px-2.5 py-1 text-xs font-semibold text-amber-100 transition-colors hover:bg-amber-500/20"
+                  >
+                    Ignora
+                  </button>
+                </div>
               </div>
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => void handleApplyPendingEntryAbility(prompt.id)}
-                  className="rounded-lg bg-amber-400 px-3 py-1 text-xs font-bold text-slate-950 transition-colors hover:bg-amber-300"
-                >
-                  Applica
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleDismissPendingEntryAbility(prompt.id)}
-                  className="rounded-lg border border-amber-300/40 bg-[#10141c] px-2.5 py-1 text-xs font-semibold text-amber-100 transition-colors hover:bg-amber-500/20"
-                >
-                  Ignora
-                </button>
-              </div>
+            );
+          })}
+        </section>
+      )}
+
+      {/* Banner non bloccante 1-Clic Subentro Multi-KO (Blocco 2.4-C) */}
+      {(multiKoQueue.length >= 2 ||
+        (battleSides.format !== '1v1' &&
+          multiKoQueue.some((slot) => slot.candidateRefIds.length > 0))) && (
+        <section
+          aria-label="Subentro Multi-KO"
+          className="space-y-3 rounded-2xl border border-rose-500/55 bg-rose-500/15 p-4 text-xs text-rose-100 shadow-sm"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="font-bold text-rose-100">
+              🔄 Subentro Multi-KO ({multiKoQueue.length} Pokémon a 0 PS)
             </div>
-          ))}
+            <button
+              type="button"
+              disabled={
+                !multiKoQueue.some(
+                  (slot) =>
+                    effectiveMultiKoSelections[slot.koRefId] &&
+                    effectiveMultiKoSelections[slot.koRefId] !== '__none__',
+                )
+              }
+              onClick={() => void handleDeployAllMultiKoReplacements()}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-rose-500 px-3 py-1.5 text-xs font-bold text-white transition-colors hover:bg-rose-400 disabled:cursor-not-allowed disabled:opacity-45"
+            >
+              <Zap className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>⚡ Schiera Tutti i Sostituti</span>
+            </button>
+          </div>
+          <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
+            {multiKoQueue.map((slot) => {
+              const selectedVal =
+                effectiveMultiKoSelections[slot.koRefId] ?? '__none__';
+              return (
+                <div
+                  key={`mko-slot-${slot.koRefId}`}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-400/35 bg-[#10141c]/90 px-3 py-2"
+                >
+                  <div className="flex items-center gap-2">
+                    <span
+                      className={`rounded px-1.5 py-0.5 text-[10px] font-bold uppercase ${
+                        slot.side === 'ally'
+                          ? 'bg-sky-500/20 text-sky-200'
+                          : 'bg-rose-500/20 text-rose-200'
+                      }`}
+                    >
+                      {slot.side === 'ally' ? 'Alleato' : 'Avversario'}
+                    </span>
+                    <span className="font-semibold text-rose-100">
+                      💀 {slot.koName}
+                    </span>
+                  </div>
+                  <select
+                    aria-label={`Sostituto per ${slot.koName}`}
+                    value={selectedVal}
+                    onChange={(e) =>
+                      setMultiKoSelections((prev) => ({
+                        ...prev,
+                        [slot.koRefId]: e.target.value,
+                      }))
+                    }
+                    className="rounded-lg border border-rose-400/40 bg-[#151922] px-2.5 py-1 text-xs font-medium text-slate-100"
+                  >
+                    {slot.candidateRefIds.map((candId) => {
+                      const candMon = combatantsById[candId];
+                      return (
+                        <option key={candId} value={candId}>
+                          {candMon
+                            ? `${candMon.nickname} (${candMon.currentHp} PS)`
+                            : candId}
+                        </option>
+                      );
+                    })}
+                    <option value="__none__">
+                      Lascia vuoto / non sostituire
+                    </option>
+                  </select>
+                </div>
+              );
+            })}
+          </div>
         </section>
       )}
 
@@ -7528,8 +9216,148 @@ export function ArenaTab({
         )}
       </section>
 
-      {/* Finestra di Reazione Automatica (PendingReactionPrompt) */}
-      {activeArena.pendingReaction?.status === 'pending' &&
+      {/* Pannello Master Reazioni Parallele (Blocco 2.4-C) */}
+      {(activePendingReactions.length >= 2 ||
+        (activePendingReactions.length >= 1 &&
+          battleSides.format !== '1v1')) &&
+        (() => {
+          const resolvedCount = activePendingReactions.filter(
+            (r) => r.status !== 'pending',
+          ).length;
+          const totalCount = activePendingReactions.length;
+          const pendingCount = totalCount - resolvedCount;
+          const firstPrompt = activePendingReactions[0];
+
+          const formatReactionOutcome = (r: PendingReactionPrompt): string => {
+            if (r.status === 'pending') return '⏳ In attesa';
+            if (r.reactionNegatedHit || r.reactionChoice === 'dodge') {
+              return r.reactionNegatedHit
+                ? '💨 Schivato (0 danni)'
+                : `💨 ${r.reactionSummary ?? 'Schivata fallita'}`;
+            }
+            if (r.reactionChoice === 'clash') {
+              return `⚔️ ${r.reactionSummary ?? 'Contrasto'}`;
+            }
+            if (
+              r.reactionChoice === 'shield' ||
+              (r.reactionDamageReduction ?? 0) > 0
+            ) {
+              return `🛡️ Scudo (−${r.reactionDamageReduction ?? 3})`;
+            }
+            if (r.reactionChoice === 'reaction_move') {
+              return `⚡ ${r.reactionSummary ?? 'Mossa Reazione'}`;
+            }
+            return `💥 ${r.reactionSummary ?? 'Incassa'}`;
+          };
+
+          return (
+            <section
+              aria-label="Reazioni in Parallelo"
+              role="status"
+              className="space-y-2.5 rounded-2xl border border-sky-400/60 bg-sky-500/15 px-4 py-3 text-xs text-sky-100 shadow-sm"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2 font-bold">
+                  <Shield
+                    className="h-4 w-4 shrink-0 text-sky-300"
+                    aria-hidden="true"
+                  />
+                  <span>
+                    🛡️ Reazioni in Parallelo ({resolvedCount}/{totalCount}{' '}
+                    risolte)
+                  </span>
+                  {firstPrompt && (
+                    <span className="font-normal text-sky-200/85">
+                      — {firstPrompt.attackerName} usa {firstPrompt.moveName} (
+                      {firstPrompt.isNeverMiss
+                        ? 'colpo sicuro'
+                        : `${firstPrompt.accuracySuccesses} succ.`}
+                      )
+                    </span>
+                  )}
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  {pendingCount > 0 && (
+                    <span className="inline-flex items-center gap-1 rounded-full border border-amber-400/45 bg-amber-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-amber-200">
+                      ⏳ {pendingCount} in attesa (puoi comunque risolvere)
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    onClick={handleClearParallelReactions}
+                    className="rounded-lg border border-sky-300/40 bg-[#10141c] px-2.5 py-1 text-[11px] font-semibold text-sky-100 hover:bg-sky-500/20"
+                  >
+                    Pulisci reazioni
+                  </button>
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                {activePendingReactions.map((pr) => {
+                  const isPending = pr.status === 'pending';
+                  return (
+                    <div
+                      key={pr.id}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-sky-400/30 bg-[#10141c]/90 px-3 py-2"
+                    >
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-bold text-slate-100">
+                          {pr.defenderName}
+                        </span>
+                        <span
+                          className={`rounded-md px-2 py-0.5 text-[11px] font-semibold ${
+                            isPending
+                              ? 'bg-amber-500/20 text-amber-200'
+                              : pr.reactionNegatedHit
+                                ? 'bg-emerald-500/20 text-emerald-200'
+                                : 'bg-sky-500/20 text-sky-200'
+                          }`}
+                        >
+                          {formatReactionOutcome(pr)}
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <button
+                          type="button"
+                          disabled={Boolean(pr.isNeverMiss)}
+                          onClick={() =>
+                            handleQuickResolveParallelReaction(pr, 'evasion')
+                          }
+                          className="rounded-lg bg-sky-500 px-2.5 py-1 text-[11px] font-bold text-slate-950 hover:bg-sky-400 disabled:opacity-40"
+                        >
+                          Schiva
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleQuickResolveParallelReaction(pr, 'shield')
+                          }
+                          className="rounded-lg border border-indigo-400/50 bg-indigo-500/20 px-2.5 py-1 text-[11px] font-bold text-indigo-100 hover:bg-indigo-500/30"
+                        >
+                          Scudo
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleQuickResolveParallelReaction(pr, 'take_hit')
+                          }
+                          className="rounded-lg border border-slate-500/60 bg-[#151922] px-2.5 py-1 text-[11px] font-semibold text-slate-200 hover:bg-[#1c222e]"
+                        >
+                          Incassa
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          );
+        })()}
+
+      {/* Finestra di Reazione Automatica (PendingReactionPrompt 1v1 singolo) */}
+      {activePendingReactions.length <= 1 &&
+        battleSides.format === '1v1' &&
+        activeArena.pendingReaction?.status === 'pending' &&
         (() => {
           const pending = activeArena.pendingReaction;
           const isMasterControlledDefender =
@@ -8929,6 +10757,296 @@ export function ArenaTab({
         </div>
       )}
 
+      {/* Barra Schieramenti 1v1 / 2v2 / Orda & Campo Multi-Slot (Blocco 2.4-C) */}
+      <section
+        aria-label="Schieramento Lotta"
+        className="space-y-3 rounded-2xl border border-[#283142] bg-[#151922] px-4 py-3 text-xs"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-400">
+              <Users className="h-3.5 w-3.5 text-sky-400" aria-hidden="true" />
+              Formato
+            </span>
+            <div className="inline-flex rounded-lg border border-[#303a4f] bg-[#10141c] p-0.5">
+              {(
+                [
+                  { id: '1v1', label: '1v1' },
+                  { id: '2v2', label: '2v2' },
+                  { id: 'horde', label: 'Orda (2–5)' },
+                ] as Array<{ id: BattleFormat; label: string }>
+              ).map((fmt) => {
+                const active = battleSides.format === fmt.id;
+                return (
+                  <button
+                    key={fmt.id}
+                    type="button"
+                    onClick={() => handleChangeBattleFormat(fmt.id)}
+                    className={`rounded-md px-2.5 py-1 text-[11px] font-bold transition-colors ${
+                      active
+                        ? 'bg-sky-500 text-slate-950'
+                        : 'text-slate-300 hover:text-white'
+                    }`}
+                  >
+                    {fmt.label}
+                  </button>
+                );
+              })}
+            </div>
+            <span className="text-[11px] text-slate-400">
+              {battleSides.allySideIds.length} Alleati vs{' '}
+              {battleSides.foeSideIds.length} Avversari
+            </span>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {battleSides.allySideIds.length < 4 && (
+              <div className="inline-flex items-center gap-1">
+                <select
+                  aria-label="Aggiungi Alleato allo schieramento"
+                  value={addAllyRefId}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    if (val) handleAddSlotToSide('ally', val);
+                    else setAddAllyRefId('');
+                  }}
+                  disabled={allyBenchCandidates.length === 0}
+                  className="rounded-lg border border-sky-400/40 bg-[#10141c] px-2 py-1 text-[11px] font-semibold text-sky-100 disabled:opacity-45"
+                >
+                  <option value="">
+                    + Alleato ({battleSides.allySideIds.length}/4)
+                  </option>
+                  {allyBenchCandidates.map((cand) => (
+                    <option key={cand.refId} value={cand.refId}>
+                      {cand.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+            {battleSides.foeSideIds.length < 5 && (
+              <div className="inline-flex items-center gap-1">
+                <select
+                  aria-label="Aggiungi Avversario o Orda allo schieramento"
+                  value={addFoeRefId}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    if (val) handleAddSlotToSide('foe', val);
+                    else setAddFoeRefId('');
+                  }}
+                  disabled={foeBenchCandidates.length === 0}
+                  className="rounded-lg border border-rose-400/40 bg-[#10141c] px-2 py-1 text-[11px] font-semibold text-rose-100 disabled:opacity-45"
+                >
+                  <option value="">
+                    + Avversario / Orda ({battleSides.foeSideIds.length}/5)
+                  </option>
+                  {foeBenchCandidates.map((cand) => (
+                    <option key={cand.refId} value={cand.refId}>
+                      {cand.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {(battleSides.format !== '1v1' ||
+          battleSides.allySideIds.length > 1 ||
+          battleSides.foeSideIds.length > 1) && (
+          <div className="grid grid-cols-1 gap-3 border-t border-[#283142] pt-3 md:grid-cols-2">
+            {(
+              [
+                {
+                  side: 'ally' as BattleSide,
+                  title: 'Lato Alleati',
+                  ids: battleSides.allySideIds,
+                  borderClass: 'border-sky-400/30',
+                  headerClass: 'text-sky-300',
+                },
+                {
+                  side: 'foe' as BattleSide,
+                  title: 'Lato Avversari / Orda',
+                  ids: battleSides.foeSideIds,
+                  borderClass: 'border-rose-400/30',
+                  headerClass: 'text-rose-300',
+                },
+              ] as const
+            ).map((column) => (
+              <div
+                key={column.side}
+                className={`space-y-2 rounded-xl border ${column.borderClass} bg-[#10141c]/80 p-2.5`}
+              >
+                <div
+                  className={`flex items-center justify-between text-[11px] font-bold uppercase tracking-wider ${column.headerClass}`}
+                >
+                  <span>{column.title}</span>
+                  <span>{column.ids.length} in campo</span>
+                </div>
+                {column.ids.length === 0 ? (
+                  <p className="text-[11px] text-slate-400">
+                    Nessun combattente schierato su questo lato.
+                  </p>
+                ) : (
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    {column.ids.map((slotRefId) => {
+                      const mon = combatantsById[slotRefId];
+                      if (!mon) return null;
+                      const sp = data.speciesMap[mon.speciesId];
+                      const derived = sp
+                        ? calculateDerivedStats(mon, sp, activeDefenseMode)
+                        : null;
+                      const maxHp = Math.max(1, derived?.maxHp ?? mon.currentHp);
+                      const hpPct = Math.max(
+                        0,
+                        Math.min(100, Math.round((mon.currentHp / maxHp) * 100)),
+                      );
+                      const isCurrentAttacker = slotRefId === attackerRefId;
+                      const isCurrentTarget =
+                        resolvedMoveTargets?.targetRefIds.includes(slotRefId) ??
+                        false;
+                      const slotRedirs = activeRedirections.filter(
+                        (r) => r.refId === slotRefId,
+                      );
+                      const redirectAbility = getTypeRedirectAbility(mon);
+                      const telepathy = hasTelepathyAbility(mon);
+                      const isKo = mon.currentHp <= 0;
+
+                      return (
+                        <div
+                          key={`slot-${column.side}-${slotRefId}`}
+                          className={`flex flex-col justify-between gap-2 rounded-xl border p-2.5 transition-colors ${
+                            isCurrentAttacker
+                              ? 'border-amber-400/70 bg-amber-500/10'
+                              : isCurrentTarget
+                                ? 'border-emerald-400/65 bg-emerald-500/10'
+                                : 'border-[#283142] bg-[#151922]'
+                          }`}
+                        >
+                          <div className="flex items-start justify-between gap-1.5">
+                            <div className="flex min-w-0 items-center gap-2">
+                              {sp && (
+                                <PokemonSprite species={sp} size="sm" />
+                              )}
+                              <div className="min-w-0">
+                                <div className="truncate font-bold text-slate-100">
+                                  {mon.nickname}
+                                </div>
+                                <div className="flex items-center gap-1.5 text-[10px] text-slate-300">
+                                  <span className="font-mono-num">
+                                    {mon.currentHp}/{maxHp} PS
+                                  </span>
+                                  {mon.statuses[0] && (
+                                    <span className="rounded bg-purple-500/25 px-1 py-0.5 text-[9px] font-bold text-purple-200">
+                                      {STATUS_LABELS_IT[mon.statuses[0].id]}
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              title="Rimuovi dallo schieramento"
+                              aria-label={`Rimuovi ${mon.nickname} dallo schieramento`}
+                              onClick={() =>
+                                handleRemoveSlotFromSide(column.side, slotRefId)
+                              }
+                              className="rounded p-0.5 text-slate-400 hover:bg-slate-700/60 hover:text-white"
+                            >
+                              <X className="h-3.5 w-3.5" aria-hidden="true" />
+                            </button>
+                          </div>
+
+                          {/* Barra PS */}
+                          <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
+                            <div
+                              className={`h-full transition-all ${
+                                hpPct <= 25
+                                  ? 'bg-rose-500'
+                                  : hpPct <= 50
+                                    ? 'bg-amber-400'
+                                    : 'bg-emerald-400'
+                              }`}
+                              style={{ width: `${hpPct}%` }}
+                            />
+                          </div>
+
+                          {/* Badge stati/abilità 2v2 */}
+                          <div className="flex flex-wrap gap-1">
+                            {isKo && (
+                              <span className="rounded bg-rose-500/25 px-1.5 py-0.5 text-[10px] font-bold text-rose-200">
+                                💀 KO
+                              </span>
+                            )}
+                            {slotRedirs.map((r) => (
+                              <span
+                                key={`${r.refId}-${r.kind}`}
+                                className="rounded bg-amber-500/25 px-1.5 py-0.5 text-[10px] font-bold text-amber-200"
+                              >
+                                {r.kind === 'follow_me'
+                                  ? '📣 Sonoqui'
+                                  : r.kind === 'rage_powder'
+                                    ? '🍄 Polverabbia'
+                                    : '🛡️ Fai da Scudo'}
+                              </span>
+                            ))}
+                            {telepathy && (
+                              <span className="rounded bg-fuchsia-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-fuchsia-200">
+                                🧠 Telepatia
+                              </span>
+                            )}
+                            {redirectAbility === 'lightning-rod' && (
+                              <span className="rounded bg-yellow-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-yellow-200">
+                                ⚡ Parafulmine
+                              </span>
+                            )}
+                            {redirectAbility === 'storm-drain' && (
+                              <span className="rounded bg-sky-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-sky-200">
+                                💧 Acquascolo
+                              </span>
+                            )}
+                          </div>
+
+                          {/* Azioni 1-tocco */}
+                          <div className="flex flex-wrap items-center gap-1 pt-0.5">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleSelectSlotAsAttacker(slotRefId)
+                              }
+                              className={`flex-1 rounded-md border px-2 py-1 text-[10px] font-bold transition-colors ${
+                                isCurrentAttacker
+                                  ? 'border-amber-400 bg-amber-400 text-slate-950'
+                                  : 'border-[#303a4f] bg-[#10141c] text-slate-200 hover:bg-[#1c222e]'
+                              }`}
+                            >
+                              ⚔️ Attaccante
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleToggleManualTarget(slotRefId)
+                              }
+                              className={`flex-1 rounded-md border px-2 py-1 text-[10px] font-bold transition-colors ${
+                                isCurrentTarget
+                                  ? 'border-emerald-400 bg-emerald-500/25 text-emerald-100'
+                                  : 'border-[#303a4f] bg-[#10141c] text-slate-200 hover:bg-[#1c222e]'
+                              }`}
+                            >
+                              🎯 Bersaglio
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
       {/* Combatant Cards */}
       <div
         id="arena-combatants-section"
@@ -9101,6 +11219,8 @@ export function ArenaTab({
                   setHitResolved(false);
                   setWillSpentForRoll(false);
                   setOverrideOutOfRange(false);
+                  setManualTargetIds(undefined);
+                  setLastMultiHitSummary(null);
                   patchLiveBattle({
                     selectedMoveId: e.target.value,
                     accuracyResult: null,
@@ -9350,6 +11470,194 @@ export function ArenaTab({
               </div>
             )}
 
+            {/* Fascia Bersagli Attivi (Blocco 2.4-C) */}
+            {selectedMove &&
+              resolvedMoveTargets &&
+              (battleSides.format !== '1v1' ||
+                resolvedMoveTargets.targetRefIds.length >= 2 ||
+                Boolean(resolvedMoveTargets.redirection?.redirected) ||
+                resolvedMoveTargets.immuneAllyIds.length > 0 ||
+                resolvedMoveTargets.exceedsRankLimit) && (
+                <div
+                  aria-label="Bersagli attivi della mossa"
+                  className="space-y-2 rounded-xl border border-sky-400/35 bg-[#10141c] p-3 text-xs"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-sky-300">
+                      <Target className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>
+                        Bersagli Attivi ({resolvedMoveTargets.targetRefIds.length}
+                        /{resolvedMoveTargets.maxTargetsForRank} Rango{' '}
+                        {RANK_CONFIGS[attacker.rank]?.nameIt ?? attacker.rank})
+                      </span>
+                    </span>
+                    {manualTargetIds !== undefined && (
+                      <button
+                        type="button"
+                        onClick={() => setManualTargetIds(undefined)}
+                        className="text-[11px] font-semibold text-sky-300 underline hover:text-sky-200"
+                      >
+                        Ripristina auto
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Chip bersagli selezionati con efficacia tipo + rimozione rapida */}
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {resolvedMoveTargets.targetRefIds.length === 0 ? (
+                      <span className="text-[11px] text-slate-400">
+                        Nessun bersaglio selezionato (mossa su di sé / campo o seleziona sotto).
+                      </span>
+                    ) : (
+                      resolvedMoveTargets.targetRefIds.map((tId) => {
+                        const tMon = combatantsById[tId];
+                        if (!tMon) return null;
+                        const tSp = data.speciesMap[tMon.speciesId];
+                        const eff =
+                          tSp &&
+                          selectedMove.category !== 'Support' &&
+                          !masterBattleOptions.hideMoveEffectiveness
+                            ? getMoveEffectivenessPreview(
+                                selectedMove,
+                                tMon,
+                                tSp,
+                                data.typeChart,
+                                {
+                                  weather: activeWeather,
+                                  attackerAbilityId:
+                                    getEffectiveAbilityId(attacker),
+                                  defenderTransform:
+                                    tId === defenderRefId
+                                      ? activeBattlefield.defenderTransform
+                                      : undefined,
+                                },
+                              )
+                            : null;
+                        const isAlly =
+                          getCombatantSide(tId, battleSides) ===
+                          getCombatantSide(attackerRefId ?? '', battleSides);
+
+                        return (
+                          <span
+                            key={`active-target-${tId}`}
+                            className={`inline-flex items-center gap-1.5 rounded-lg border px-2 py-1 text-[11px] font-semibold ${
+                              isAlly
+                                ? 'border-sky-400/50 bg-sky-500/15 text-sky-100'
+                                : 'border-emerald-400/50 bg-emerald-500/15 text-emerald-100'
+                            }`}
+                          >
+                            <span>{tMon.nickname}</span>
+                            {eff && eff.labelIt !== 'Neutro' && (
+                              <span
+                                className={`rounded px-1 py-0.5 text-[10px] font-bold ${
+                                  eff.immune
+                                    ? 'bg-slate-600/60 text-slate-200'
+                                    : eff.modifier > 0
+                                      ? 'bg-emerald-500/30 text-emerald-100'
+                                      : 'bg-amber-500/30 text-amber-100'
+                                }`}
+                              >
+                                {eff.labelIt}
+                              </span>
+                            )}
+                            <button
+                              type="button"
+                              aria-label={`Rimuovi ${tMon.nickname} dai bersagli`}
+                              onClick={() => handleToggleManualTarget(tId)}
+                              className="rounded p-0.5 hover:bg-black/30"
+                            >
+                              <X className="h-3 w-3" aria-hidden="true" />
+                            </button>
+                          </span>
+                        );
+                      })
+                    )}
+
+                    {/* Pulsanti + rapidi per altri combattenti schierati */}
+                    {battleSides.allActiveIds
+                      .filter(
+                        (id) =>
+                          id !== attackerRefId &&
+                          !resolvedMoveTargets.targetRefIds.includes(id) &&
+                          Boolean(combatantsById[id]),
+                      )
+                      .map((id) => {
+                        const m = combatantsById[id]!;
+                        return (
+                          <button
+                            key={`add-target-${id}`}
+                            type="button"
+                            onClick={() => handleToggleManualTarget(id)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-dashed border-[#364158] bg-[#151922] px-2 py-1 text-[11px] font-medium text-slate-300 hover:border-sky-400/60 hover:text-white"
+                          >
+                            <Plus className="h-3 w-3" aria-hidden="true" />
+                            <span>{m.nickname}</span>
+                          </button>
+                        );
+                      })}
+                  </div>
+
+                  {/* Banner Redirezione attiva */}
+                  {resolvedMoveTargets.redirection?.redirected && (
+                    <div
+                      role="status"
+                      className="flex flex-wrap items-center gap-2 rounded-lg border border-amber-400/55 bg-amber-500/15 px-2.5 py-1.5 text-[11px] text-amber-100"
+                    >
+                      <span className="font-bold">
+                        🔀 Bersaglio rediretto su{' '}
+                        {combatantsById[
+                          resolvedMoveTargets.redirection.effectiveTargetId
+                        ]?.nickname ??
+                          resolvedMoveTargets.redirection.effectiveTargetId}
+                        :{' '}
+                        {resolvedMoveTargets.redirection.noteIt ??
+                          resolvedMoveTargets.redirection.sourceLabel ??
+                          resolvedMoveTargets.redirection.reason}
+                      </span>
+                      {resolvedMoveTargets.redirection
+                        .absorbsMoveForSpecialBoost && (
+                        <span className="rounded-md border border-emerald-400/50 bg-emerald-500/20 px-2 py-0.5 text-[10px] font-bold text-emerald-200">
+                          ✨ Assorbe la mossa: 0 danni e +1 Speciale
+                        </span>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Chip Telepatia */}
+                  {resolvedMoveTargets.immuneAllyIds.length > 0 && (
+                    <div className="inline-flex items-center gap-1.5 rounded-lg border border-fuchsia-400/45 bg-fuchsia-500/15 px-2.5 py-1 text-[11px] font-semibold text-fuchsia-100">
+                      <span>
+                        🧠 Telepatia:{' '}
+                        {resolvedMoveTargets.immuneAllyIds
+                          .map((id) => combatantsById[id]?.nickname ?? id)
+                          .join(', ')}{' '}
+                        protetti dai danni ad area
+                      </span>
+                    </div>
+                  )}
+
+                  {/* Avviso morbido non bloccante maxTargets per Rango */}
+                  {resolvedMoveTargets.exceedsRankLimit && (
+                    <div
+                      role="status"
+                      className="flex items-center gap-1.5 rounded-lg border border-amber-400/50 bg-amber-500/10 px-2.5 py-1.5 text-[11px] text-amber-200"
+                    >
+                      <AlertTriangle
+                        className="h-3.5 w-3.5 shrink-0 text-amber-300"
+                        aria-hidden="true"
+                      />
+                      <span>
+                        ⚠️ Rango{' '}
+                        {RANK_CONFIGS[attacker.rank]?.nameIt ?? attacker.rank}:
+                        limite consigliato{' '}
+                        {resolvedMoveTargets.maxTargetsForRank} bersagli — puoi
+                        comunque procedere
+                      </span>
+                    </div>
+                  )}
+                </div>
+              )}
+
             {/* Roll Action Buttons */}
             <div className="flex flex-wrap items-center gap-2">
               <button
@@ -9512,18 +11820,35 @@ export function ArenaTab({
                       selectedMove.target !== 'ally' &&
                       selectedMove.target !== 'allies' &&
                       selectedMove.target !== 'battlefield';
+                    const pendingParallelCount = activePendingReactions.filter(
+                      (r) => r.status === 'pending',
+                    ).length;
                     const isWaitingLiveReaction =
                       targetsOpponent &&
-                      activeArena.pendingReaction?.status === 'pending' &&
-                      (!isLive ||
-                        (Boolean(activeArena.pendingReaction.defenderOwnerId) &&
-                          activeArena.pendingReaction.defenderOwnerId !== 'wild'));
+                      (pendingParallelCount > 0 ||
+                        (activeArena.pendingReaction?.status === 'pending' &&
+                          (!isLive ||
+                            (Boolean(activeArena.pendingReaction.defenderOwnerId) &&
+                              activeArena.pendingReaction.defenderOwnerId !== 'wild'))));
+                    const activeTargetCount =
+                      resolvedMoveTargets?.targetRefIds.length ?? 1;
+                    const isMultiBatchCta =
+                      activeTargetCount >= 2 ||
+                      Boolean(
+                        resolvedMoveTargets?.redirection
+                          ?.absorbsMoveForSpecialBoost,
+                      );
 
                     return (
                       <div className="space-y-2.5 border-t border-[#283142] pt-3">
                         {isWaitingLiveReaction && (
                           <div className="inline-flex items-center gap-1.5 rounded-full border border-amber-400/40 bg-amber-500/15 px-2.5 py-1 text-[11px] font-medium text-amber-200">
-                            <span>⏳ In attesa della reazione del difensore...</span>
+                            <span>
+                              ⏳{' '}
+                              {pendingParallelCount >= 2
+                                ? `In attesa di ${pendingParallelCount} reazioni in parallelo (puoi comunque procedere)...`
+                                : 'In attesa della reazione del difensore...'}
+                            </span>
                           </div>
                         )}
 
@@ -9544,7 +11869,10 @@ export function ArenaTab({
                           ) : (
                             <button
                               type="button"
-                              disabled={effectiveReactionResult?.succeeded ?? false}
+                              disabled={
+                                !isMultiBatchCta &&
+                                (effectiveReactionResult?.succeeded ?? false)
+                              }
                               onClick={() => {
                                 void handleResolveHitOneTap();
                               }}
@@ -9555,11 +11883,18 @@ export function ArenaTab({
                               }`}
                             >
                               <span>
-                                {effectiveReactionResult?.succeeded
+                                {!isMultiBatchCta &&
+                                effectiveReactionResult?.succeeded
                                   ? 'Attacco evitato dalla Reazione'
-                                  : isSupportOrStatus
-                                    ? '✨ Risolvi Mossa (Effetti & Campo)'
-                                    : '⚡ Risolvi Colpo (Danni + Effetti)'}
+                                  : isMultiBatchCta
+                                    ? `⚡ Risolvi su ${activeTargetCount} ${
+                                        activeTargetCount === 1
+                                          ? 'Bersaglio'
+                                          : 'Bersagli'
+                                      }`
+                                    : isSupportOrStatus
+                                      ? '✨ Risolvi Mossa (Effetti & Campo)'
+                                      : '⚡ Risolvi Colpo (Danni + Effetti)'}
                               </span>
                             </button>
                           )}
@@ -9575,6 +11910,75 @@ export function ArenaTab({
                             </span>
                           </button>
                         </div>
+
+                        {/* Riepilogo Visivo Post-Colpo Multi-Bersaglio (Blocco 2.4-C) */}
+                        {lastMultiHitSummary &&
+                          (lastMultiHitSummary.rows.length > 0 ||
+                            lastMultiHitSummary.redirectionNote) && (
+                            <div
+                              aria-label="Riepilogo esito multi-bersaglio"
+                              className="space-y-2 rounded-xl border border-emerald-400/35 bg-[#151922] p-3 text-xs"
+                            >
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <span className="font-bold text-emerald-200">
+                                  📊 Esito {lastMultiHitSummary.moveName}
+                                </span>
+                                {lastMultiHitSummary.moxieGain > 0 && (
+                                  <span className="rounded-md border border-amber-400/50 bg-amber-500/20 px-2 py-0.5 text-[11px] font-bold text-amber-200">
+                                    🔥 Arroganza +{lastMultiHitSummary.moxieGain}{' '}
+                                    Forza!
+                                  </span>
+                                )}
+                              </div>
+                              {lastMultiHitSummary.redirectionNote && (
+                                <p className="text-[11px] text-amber-100">
+                                  {lastMultiHitSummary.redirectionNote}
+                                </p>
+                              )}
+                              {lastMultiHitSummary.rows.length > 0 && (
+                                <div className="divide-y divide-[#242c3c] rounded-lg border border-[#242c3c] bg-[#10141c]">
+                                  {lastMultiHitSummary.rows.map((row) => (
+                                    <div
+                                      key={`mhit-row-${row.targetRefId}`}
+                                      className="flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5"
+                                    >
+                                      <div className="flex flex-wrap items-center gap-1.5">
+                                        <span className="font-bold text-slate-100">
+                                          {row.targetName}
+                                        </span>
+                                        {row.effectivenessLabel && (
+                                          <span
+                                            className={`rounded border px-1.5 py-0.5 text-[10px] font-bold ${
+                                              row.effectivenessClass ??
+                                              'border-slate-500/40 bg-slate-500/20 text-slate-200'
+                                            }`}
+                                          >
+                                            {row.effectivenessLabel}
+                                          </span>
+                                        )}
+                                      </div>
+                                      <div className="flex flex-wrap items-center gap-1.5">
+                                        <span className="font-mono-num font-semibold text-slate-200">
+                                          {row.outcomeText}
+                                        </span>
+                                        {row.badgeText && (
+                                          <span
+                                            className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${
+                                              row.isKo
+                                                ? 'bg-rose-500/25 text-rose-200'
+                                                : 'bg-sky-500/20 text-sky-200'
+                                            }`}
+                                          >
+                                            {row.badgeText}
+                                          </span>
+                                        )}
+                                      </div>
+                                    </div>
+                                  ))}
+                                </div>
+                              )}
+                            </div>
+                          )}
 
                         {showHitExceptions && (
                           <div className="space-y-1.5 rounded-lg border border-[#283142] bg-[#151922] p-3 text-xs text-slate-200">
