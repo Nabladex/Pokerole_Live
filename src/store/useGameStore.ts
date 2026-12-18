@@ -2,31 +2,60 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import {
   DEFAULT_SCENE_CLOCK,
+  addExtendedCheckContribution,
+  advanceExtendedCheckRound,
+  applyMedicineTreatment,
   applyNonStackingStatChange,
+  applyPokemonCenterHeal,
   applyRewardToTrainerAndTeam,
   applyVitaminToPokemon,
+  awardTrainerBadge,
+  awardTrainerRibbon,
+  buildContestRibbonName,
+  buildHatchedPokemonFromEgg,
   cleanPokemonAfterBattle,
+  closeExtendedCheck,
   createDefaultTurnTracker,
+  createExtendedCheck,
+  createPokemonEgg,
   evolvePokemon,
+  executeCraftingRecipe,
+  executeManualNewDayTick,
+  markSpeciesCaught,
+  markSpeciesSeen,
   normalizeSceneClock,
   normalizeTrainer,
+  rollContestAppeal,
+  rollContestIntroduction,
   runPartyRest,
+  syncPokedexFromRoster,
+  type BatonPassPayload,
+  type ContestAppealInput,
+  type CreateExtendedCheckInput,
   type GroupRewardPayload,
 } from '../engine';
 import type {
   AppSavePayload,
   ArenaState,
+  CampaignJournalState,
   CombatLogEntry,
+  ContestState,
+  DefenseRuleMode,
+  DetailedStatModifiers,
+  ExtendedCheckContribution,
+  ExtendedCheckState,
+  GroupRestMode,
   ItemData,
+  ManualNewDayOptions,
+  ManualNewDayReport,
   MasterActionRequest,
   MasterActionRequestInput,
   MasterBattleOptions,
-  DefenseRuleMode,
-  DetailedStatModifiers,
-  GroupRestMode,
+  MoveData,
   NpcTrainer,
   PendingEntryAbilityPrompt,
   PendingReactionPrompt,
+  PokemonEgg,
   PokemonInstance,
   PokemonSpecies,
   SceneClock,
@@ -38,6 +67,7 @@ import type {
 import {
   DEFAULT_MASTER_BATTLE_OPTIONS,
   addCaughtOrObtainedPokemonToLists,
+  applyBatonPassSwitchInArena,
   applyBattleFormationInArena,
   applyEntryAbilityPromptInArena,
   applyMultiKoReplacementsInArena,
@@ -46,6 +76,7 @@ import {
   cleanPokemonOnSwitchOut,
   clearPendingReactionBatchInArena,
   completeMasterActionRequest,
+  createEmptyCampaignJournal,
   createMasterActionRequest,
   depositPokemonToPcBox,
   dismissEntryAbilityPromptInList,
@@ -55,6 +86,7 @@ import {
   formatMasterRequestLog,
   normalizeArenaState,
   normalizeBattlefieldState,
+  normalizeCampaignJournalState,
   normalizeMasterBattleOptions,
   normalizeNpcRoster,
   normalizePcBox,
@@ -63,6 +95,7 @@ import {
   normalizePendingReactions,
   normalizePokemonInstance,
   normalizeTurnTracker,
+  recordBallFetchInArena,
   removePokemonFromPcBox,
   resolveCombatHitResolutionState,
   resolvePendingReactionByIdInArena,
@@ -80,7 +113,7 @@ import {
   type ResolvePendingReactionByIdInput,
 } from '../services/roomHelpers';
 
-export type AppTab = 'team' | 'arena' | 'master';
+export type AppTab = 'team' | 'arena' | 'contest' | 'master';
 export type UiRole = 'player' | 'master';
 
 /** Copia in memoria della sessione locale mentre si è dentro una Stanza Live. */
@@ -95,6 +128,10 @@ export interface LiveSessionBackup {
   battlefield?: ArenaState['battlefield'];
   activeNpcTrainerId?: string | null;
   pendingEntryAbilities?: PendingEntryAbilityPrompt[];
+  extendedCheck?: ExtendedCheckState | null;
+  campaignJournal?: CampaignJournalState;
+  activeContest?: ContestState | null;
+  lastNewDayReport?: ManualNewDayReport | null;
 }
 
 function createInitialTrainer(): Trainer {
@@ -461,6 +498,87 @@ interface GameStoreState {
     raw: string,
   ) => { ok: true; count: number } | { ok: false; error: string };
   resetToDefaults: () => void;
+  // v3.0.0 Blocco 3.0-C: Stato e azioni locali
+  extendedCheck: ExtendedCheckState | null;
+  campaignJournal: CampaignJournalState;
+  activeContest: ContestState | null;
+  lastNewDayReport: ManualNewDayReport | null;
+  markLocalPokedexSeen: (speciesIds: string | readonly string[]) => void;
+  markLocalPokedexCaught: (speciesIds: string | readonly string[]) => void;
+  syncLocalPokedexFromRoster: () => void;
+  awardLocalBadge: (badgeName: string) => { added: boolean; totalBadges: number };
+  awardLocalRibbon: (ribbonName: string) => { added: boolean; totalRibbons: number };
+  startLocalExtendedCheck: (input: CreateExtendedCheckInput) => ExtendedCheckState;
+  submitLocalExtendedCheckContribution: (
+    contribution: Omit<ExtendedCheckContribution, 'id' | 'round' | 'timestamp'> & {
+      id?: string;
+      round?: number;
+      timestamp?: number;
+    },
+  ) => ExtendedCheckState | null;
+  advanceLocalExtendedCheckRound: () => ExtendedCheckState | null;
+  closeLocalExtendedCheck: (
+    forcedStatus?: 'succeeded' | 'failed',
+  ) => ExtendedCheckState | null;
+  clearLocalExtendedCheck: () => void;
+  runLocalManualNewDayTick: (payload: {
+    options: ManualNewDayOptions;
+    speciesMap: Record<string, PokemonSpecies>;
+    itemsMap?: Record<string, ItemData>;
+    daycareIds?: string[];
+  }) => ManualNewDayReport;
+  applyLocalPokemonCenterHeal: (options: {
+    speciesMap: Record<string, PokemonSpecies>;
+    includePcBox?: boolean;
+    rechargeKeyStone?: boolean;
+  }) => { healedCount: number; summaryIt: string };
+  applyLocalMedicineTreatment: (input: {
+    pokemonId: string;
+    targetMaxHp: number;
+    successes: number;
+    mode: 'lethal' | 'status' | 'hp';
+    consumedItemId?: string;
+    allowMasterOverride?: boolean;
+  }) => { ok: boolean; summaryIt: string };
+  craftLocalRecipe: (
+    recipeId: string,
+    craftingSuccesses?: number,
+    allowMasterOverride?: boolean,
+  ) => { ok: boolean; summaryIt: string };
+  addLocalEgg: (input: {
+    speciesId?: string;
+    label: string;
+    totalDays?: number;
+    notes?: string;
+  }) => PokemonEgg;
+  removeLocalEgg: (eggId: string) => void;
+  hatchLocalEgg: (
+    eggId: string,
+    species: PokemonSpecies,
+    movesMap?: Record<string, MoveData>,
+  ) => {
+    ok: boolean;
+    reason?: string;
+    destination?: CaughtPokemonDestination;
+    hatchedPokemon?: PokemonInstance;
+  };
+  saveLocalCampaignJournal: (journal: CampaignJournalState) => CampaignJournalState;
+  setLocalActiveContest: (contest: ContestState | null) => ContestState | null;
+  rollLocalContestIntro: (
+    participantId: string,
+    bonusDice?: number,
+    advancePhaseWhenAllDone?: boolean,
+  ) => ContestState | null;
+  rollLocalContestAppeal: (input: ContestAppealInput) => ContestState | null;
+  awardLocalContestRibbon: () => { ok: boolean; ribbonName?: string };
+  applyLocalBatonPassSwitch: (payload: {
+    side: 'attacker' | 'defender';
+    outgoingPokemonId: string;
+    incomingPokemonId: string;
+    incomingRefId: string;
+    batonPassPayload?: BatonPassPayload;
+  }) => boolean;
+  recordLocalBallFetch: (refId: string) => void;
 }
 
 export function selectPersistedState(state: GameStoreState) {
@@ -478,6 +596,18 @@ export function selectPersistedState(state: GameStoreState) {
       : state.selectedTeamId,
     wildRoster: state.wildRoster,
     npcRoster: state.npcRoster,
+    extendedCheck: state.liveBackup
+      ? (state.liveBackup.extendedCheck ?? null)
+      : state.extendedCheck,
+    campaignJournal: state.liveBackup
+      ? normalizeCampaignJournalState(state.liveBackup.campaignJournal)
+      : state.campaignJournal,
+    activeContest: state.liveBackup
+      ? (state.liveBackup.activeContest ?? null)
+      : state.activeContest,
+    lastNewDayReport: state.liveBackup
+      ? (state.liveBackup.lastNewDayReport ?? null)
+      : state.lastNewDayReport,
     arena: state.liveBackup
       ? {
           ...state.arena,
@@ -518,6 +648,10 @@ export const useGameStore = create<GameStoreState>()(
       wildRoster: createInitialWildRoster(),
       npcRoster: [],
       arena: createInitialArena(),
+      extendedCheck: null,
+      campaignJournal: createEmptyCampaignJournal(0),
+      activeContest: null,
+      lastNewDayReport: null,
 
       saveNpcTrainer: (npc) =>
         set((state) => {
@@ -582,6 +716,10 @@ export const useGameStore = create<GameStoreState>()(
               pendingEntryAbilities: normalizePendingEntryAbilities(
                 state.arena.pendingEntryAbilities,
               ),
+              extendedCheck: state.extendedCheck,
+              campaignJournal: state.campaignJournal,
+              activeContest: state.activeContest,
+              lastNewDayReport: state.lastNewDayReport,
             },
             team,
             box: normalizedBox,
@@ -597,6 +735,10 @@ export const useGameStore = create<GameStoreState>()(
             },
             ...(isFirstEntry
               ? {
+                  extendedCheck: null,
+                  campaignJournal: createEmptyCampaignJournal(0),
+                  activeContest: null,
+                  lastNewDayReport: null,
                   arena: {
                     ...state.arena,
                     turnTracker: createDefaultTurnTracker(1),
@@ -618,6 +760,12 @@ export const useGameStore = create<GameStoreState>()(
                 box: state.liveBackup.box ?? [],
                 selectedTeamId: state.liveBackup.selectedTeamId,
                 trainer: state.liveBackup.trainer,
+                extendedCheck: state.liveBackup.extendedCheck ?? null,
+                campaignJournal: normalizeCampaignJournalState(
+                  state.liveBackup.campaignJournal,
+                ),
+                activeContest: state.liveBackup.activeContest ?? null,
+                lastNewDayReport: state.liveBackup.lastNewDayReport ?? null,
                 arena: {
                   ...state.arena,
                   ...(state.liveBackup.battlefield !== undefined
@@ -758,7 +906,8 @@ export const useGameStore = create<GameStoreState>()(
       setSelectedTeamId: (id) => set({ selectedTeamId: id }),
 
       addPokemonToTeam: (pokemon) => {
-        const current = get().team;
+        const state = get();
+        const current = state.team;
         if (current.length >= 6) {
           return {
             ok: false,
@@ -768,6 +917,10 @@ export const useGameStore = create<GameStoreState>()(
         set({
           team: [...current, pokemon],
           selectedTeamId: pokemon.instanceId,
+          trainer: {
+            ...state.trainer,
+            pokedex: markSpeciesCaught(state.trainer.pokedex, pokemon.speciesId),
+          },
         });
         return { ok: true };
       },
@@ -782,7 +935,11 @@ export const useGameStore = create<GameStoreState>()(
         set({
           team: res.team,
           box: res.pcBox,
-          trainer: { ...state.trainer, pcBox: res.pcBox },
+          trainer: {
+            ...state.trainer,
+            pcBox: res.pcBox,
+            pokedex: markSpeciesCaught(state.trainer.pokedex, pokemon.speciesId),
+          },
           ...(res.destination === 'added_to_team'
             ? { selectedTeamId: pokemon.instanceId }
             : {}),
@@ -1649,16 +1806,23 @@ export const useGameStore = create<GameStoreState>()(
             ? ` (consumato ${payload.consumeInventoryItemId} dallo Zaino)`
             : '';
         const messageIt = `${pokemon.nickname} si è evoluto in ${payload.newSpecies.name}!${consumedNote}`;
+        const nextPokedex = markSpeciesCaught(
+          prevTrainer.pokedex,
+          payload.newSpecies.id,
+        );
         set((prev) => ({
-          trainer: payload.consumeInventoryItemId
-            ? {
-                ...normalizeTrainer({
-                  ...prevTrainer,
-                  inventory: nextInventory,
-                }),
-                pcBox: prev.box,
-              }
-            : prev.trainer,
+          trainer: {
+            ...(payload.consumeInventoryItemId
+              ? {
+                  ...normalizeTrainer({
+                    ...prevTrainer,
+                    inventory: nextInventory,
+                  }),
+                  pcBox: prev.box,
+                }
+              : prev.trainer),
+            pokedex: nextPokedex,
+          },
           team: prev.team.map((p) =>
             p.instanceId === payload.pokemonId ? nextPokemon : p,
           ),
@@ -2020,7 +2184,12 @@ export const useGameStore = create<GameStoreState>()(
         const state = get();
         const exportedBox = state.liveBackup?.box ?? state.box;
         const baseTrainer = state.liveBackup?.trainer ?? state.trainer;
-        const payload: AppSavePayload = {
+        const payload: AppSavePayload & {
+          extendedCheck?: ExtendedCheckState | null;
+          campaignJournal?: CampaignJournalState;
+          activeContest?: ContestState | null;
+          lastNewDayReport?: ManualNewDayReport | null;
+        } = {
           version: 1,
           exportedAt: new Date().toISOString(),
           defenseMode: state.defenseMode,
@@ -2029,13 +2198,32 @@ export const useGameStore = create<GameStoreState>()(
           box: exportedBox,
           wildRoster: state.wildRoster,
           sceneClock: normalizeSceneClock(state.sceneClock),
+          extendedCheck: state.liveBackup
+            ? (state.liveBackup.extendedCheck ?? null)
+            : state.extendedCheck,
+          campaignJournal: state.liveBackup
+            ? normalizeCampaignJournalState(state.liveBackup.campaignJournal)
+            : state.campaignJournal,
+          activeContest: state.liveBackup
+            ? (state.liveBackup.activeContest ?? null)
+            : state.activeContest,
+          lastNewDayReport: state.liveBackup
+            ? (state.liveBackup.lastNewDayReport ?? null)
+            : state.lastNewDayReport,
         };
         return JSON.stringify(payload, null, 2);
       },
 
       importStateJson: (raw) => {
         try {
-          const parsed = JSON.parse(raw) as Partial<AppSavePayload>;
+          const parsed = JSON.parse(raw) as Partial<
+            AppSavePayload & {
+              extendedCheck?: ExtendedCheckState | null;
+              campaignJournal?: CampaignJournalState;
+              activeContest?: ContestState | null;
+              lastNewDayReport?: ManualNewDayReport | null;
+            }
+          >;
           if (
             !parsed ||
             typeof parsed !== 'object' ||
@@ -2099,6 +2287,10 @@ export const useGameStore = create<GameStoreState>()(
             selectedTeamId: importedTeam[0]?.instanceId ?? null,
             wildRoster: importedWild,
             npcRoster: importedNpc,
+            extendedCheck: parsed.extendedCheck ?? null,
+            campaignJournal: normalizeCampaignJournalState(parsed.campaignJournal),
+            activeContest: parsed.activeContest ?? null,
+            lastNewDayReport: parsed.lastNewDayReport ?? null,
             arena: normalizeArenaState({
               ...state.arena,
               attackerId: importedTeam[0]?.instanceId ?? null,
@@ -2142,7 +2334,328 @@ export const useGameStore = create<GameStoreState>()(
           selectedTeamId: 'starter-bulbasaur',
           wildRoster: createInitialWildRoster(),
           arena: createInitialArena(),
+          extendedCheck: null,
+          campaignJournal: createEmptyCampaignJournal(0),
+          activeContest: null,
+          lastNewDayReport: null,
         }),
+
+      // --- v3.0.0 Blocco 3.0-C: Azioni locali ---
+      markLocalPokedexSeen: (speciesIds) =>
+        set((state) => ({
+          trainer: {
+            ...state.trainer,
+            pokedex: markSpeciesSeen(state.trainer.pokedex, speciesIds),
+          },
+        })),
+
+      markLocalPokedexCaught: (speciesIds) =>
+        set((state) => ({
+          trainer: {
+            ...state.trainer,
+            pokedex: markSpeciesCaught(state.trainer.pokedex, speciesIds),
+          },
+        })),
+
+      syncLocalPokedexFromRoster: () =>
+        set((state) => ({
+          trainer: {
+            ...state.trainer,
+            pokedex: syncPokedexFromRoster(
+              state.trainer.pokedex,
+              state.team,
+              state.box,
+            ),
+          },
+        })),
+
+      awardLocalBadge: (badgeName) => {
+        const state = get();
+        const res = awardTrainerBadge(normalizeTrainer(state.trainer), badgeName);
+        if (res.added) {
+          set({ trainer: { ...res.trainer, pcBox: state.box } });
+        }
+        return { added: res.added, totalBadges: res.totalBadges };
+      },
+
+      awardLocalRibbon: (ribbonName) => {
+        const state = get();
+        const res = awardTrainerRibbon(normalizeTrainer(state.trainer), ribbonName);
+        if (res.added) {
+          set({ trainer: { ...res.trainer, pcBox: state.box } });
+        }
+        return { added: res.added, totalRibbons: res.totalRibbons };
+      },
+
+      startLocalExtendedCheck: (input) => {
+        const check = createExtendedCheck(input);
+        set({ extendedCheck: check });
+        return check;
+      },
+
+      submitLocalExtendedCheckContribution: (contribution) => {
+        const current = get().extendedCheck;
+        if (!current) return null;
+        const next = addExtendedCheckContribution(current, contribution);
+        set({ extendedCheck: next });
+        return next;
+      },
+
+      advanceLocalExtendedCheckRound: () => {
+        const current = get().extendedCheck;
+        if (!current) return null;
+        const next = advanceExtendedCheckRound(current);
+        set({ extendedCheck: next });
+        return next;
+      },
+
+      closeLocalExtendedCheck: (forcedStatus) => {
+        const current = get().extendedCheck;
+        if (!current) return null;
+        const next = closeExtendedCheck(current, forcedStatus);
+        set({ extendedCheck: next });
+        return next;
+      },
+
+      clearLocalExtendedCheck: () => set({ extendedCheck: null }),
+
+      runLocalManualNewDayTick: (payload) => {
+        const state = get();
+        const safeDays = Math.max(0, Math.floor(payload.options.days || 0));
+        const res = executeManualNewDayTick({
+          trainer: normalizeTrainer(state.trainer),
+          team: state.team,
+          pcBox: state.box,
+          daycareIds: payload.daycareIds ?? [],
+          speciesMap: payload.speciesMap,
+          itemsMap: payload.itemsMap,
+          defenseMode: state.defenseMode,
+          options: payload.options,
+        });
+        set({
+          sceneClock: {
+            ...state.sceneClock,
+            day: state.sceneClock.day + safeDays,
+          },
+          trainer: { ...res.trainer, pcBox: res.pcBox },
+          team: res.team,
+          box: res.pcBox,
+          lastNewDayReport: res.report,
+        });
+        return res.report;
+      },
+
+      applyLocalPokemonCenterHeal: (options) => {
+        const state = get();
+        const res = applyPokemonCenterHeal({
+          trainer: normalizeTrainer(state.trainer),
+          team: state.team,
+          pcBox: state.box,
+          speciesMap: options.speciesMap,
+          defenseMode: state.defenseMode,
+          includePcBox: options.includePcBox,
+          rechargeKeyStone: options.rechargeKeyStone,
+        });
+        set({
+          trainer: { ...res.trainer, pcBox: res.pcBox },
+          team: res.team,
+          box: res.pcBox,
+        });
+        return { healedCount: res.healedCount, summaryIt: res.summaryIt };
+      },
+
+      applyLocalMedicineTreatment: (input) => {
+        const state = get();
+        const target = state.team.find((p) => p.instanceId === input.pokemonId);
+        if (!target) {
+          return { ok: false, summaryIt: 'Pokémon non trovato in squadra.' };
+        }
+        const trainer = normalizeTrainer(state.trainer);
+        const res = applyMedicineTreatment({
+          targetPokemon: target,
+          targetMaxHp: input.targetMaxHp,
+          successes: input.successes,
+          mode: input.mode,
+          consumedItemId: input.consumedItemId,
+          trainerInventory: trainer.inventory,
+          allowMasterOverride: input.allowMasterOverride,
+        });
+        if (res.ok) {
+          set({
+            team: state.team.map((p) =>
+              p.instanceId === input.pokemonId ? res.updatedPokemon : p,
+            ),
+            trainer: {
+              ...trainer,
+              ...(res.updatedInventory ? { inventory: res.updatedInventory } : {}),
+              pcBox: state.box,
+            },
+          });
+        }
+        return { ok: res.ok, summaryIt: res.summaryIt };
+      },
+
+      craftLocalRecipe: (recipeId, craftingSuccesses, allowMasterOverride) => {
+        const state = get();
+        const res = executeCraftingRecipe({
+          trainer: normalizeTrainer(state.trainer),
+          recipeId,
+          craftingSuccesses,
+          allowMasterOverride,
+        });
+        if (res.ok) {
+          set({ trainer: { ...res.trainer, pcBox: state.box } });
+        }
+        return { ok: res.ok, summaryIt: res.summaryIt };
+      },
+
+      addLocalEgg: (input) => {
+        const state = get();
+        const egg = createPokemonEgg(input);
+        const trainer = normalizeTrainer(state.trainer);
+        set({
+          trainer: {
+            ...trainer,
+            eggs: [...(trainer.eggs ?? []), egg],
+            pcBox: state.box,
+          },
+        });
+        return egg;
+      },
+
+      removeLocalEgg: (eggId) =>
+        set((state) => {
+          const trainer = normalizeTrainer(state.trainer);
+          return {
+            trainer: {
+              ...trainer,
+              eggs: (trainer.eggs ?? []).filter((e) => e.id !== eggId),
+              pcBox: state.box,
+            },
+          };
+        }),
+
+      hatchLocalEgg: (eggId, species, movesMap) => {
+        const state = get();
+        const trainer = normalizeTrainer(state.trainer);
+        const egg = (trainer.eggs ?? []).find((e) => e.id === eggId);
+        if (!egg) return { ok: false, reason: 'Uovo non trovato.' };
+        const hatched = buildHatchedPokemonFromEgg(egg, species, {
+          defenseMode: state.defenseMode,
+          movesMap,
+        });
+        const listRes = addCaughtOrObtainedPokemonToLists(
+          state.team,
+          state.box,
+          hatched,
+        );
+        set({
+          team: listRes.team,
+          box: listRes.pcBox,
+          trainer: {
+            ...trainer,
+            eggs: (trainer.eggs ?? []).filter((e) => e.id !== eggId),
+            pcBox: listRes.pcBox,
+            pokedex: markSpeciesCaught(trainer.pokedex, species.id),
+          },
+        });
+        return {
+          ok: true,
+          destination: listRes.destination,
+          hatchedPokemon: hatched,
+        };
+      },
+
+      saveLocalCampaignJournal: (journal) => {
+        const next: CampaignJournalState = {
+          ...normalizeCampaignJournalState(journal),
+          updatedAt: Date.now(),
+        };
+        set({ campaignJournal: next });
+        return next;
+      },
+
+      setLocalActiveContest: (contest) => {
+        const next = contest ? { ...contest, updatedAt: Date.now() } : null;
+        set({ activeContest: next });
+        return next;
+      },
+
+      rollLocalContestIntro: (participantId, bonusDice, advancePhaseWhenAllDone) => {
+        const contest = get().activeContest;
+        if (!contest) return null;
+        const res = rollContestIntroduction(contest, participantId, {
+          bonusDice,
+          advancePhaseWhenAllDone,
+        });
+        set({ activeContest: res.contest });
+        return res.contest;
+      },
+
+      rollLocalContestAppeal: (input) => {
+        const contest = get().activeContest;
+        if (!contest) return null;
+        const res = rollContestAppeal(contest, input);
+        set({ activeContest: res.contest });
+        return res.contest;
+      },
+
+      awardLocalContestRibbon: () => {
+        const state = get();
+        const contest = state.activeContest;
+        if (!contest) return { ok: false };
+        const ribbonName =
+          contest.awardedRibbonName ||
+          buildContestRibbonName(contest.title, contest.category, contest.rank);
+        const res = awardTrainerRibbon(normalizeTrainer(state.trainer), ribbonName);
+        set({
+          trainer: { ...res.trainer, pcBox: state.box },
+          activeContest: {
+            ...contest,
+            awardedRibbonName: ribbonName,
+            ribbonAwarded: true,
+            updatedAt: Date.now(),
+          },
+        });
+        return { ok: true, ribbonName };
+      },
+
+      applyLocalBatonPassSwitch: (payload) => {
+        const state = get();
+        const findPoke = (id: string) =>
+          state.team.find((p) => p.instanceId === id) ??
+          state.wildRoster.find((p) => p.instanceId === id);
+        const outgoing = findPoke(payload.outgoingPokemonId);
+        const incoming = findPoke(payload.incomingPokemonId);
+        if (!outgoing || !incoming) return false;
+        const res = applyBatonPassSwitchInArena({
+          arena: state.arena,
+          side: payload.side,
+          outgoingPokemon: outgoing,
+          incomingPokemon: incoming,
+          incomingRefId: payload.incomingRefId,
+          batonPassPayload: payload.batonPassPayload,
+        });
+        const replaceInList = (list: PokemonInstance[]) =>
+          list.map((p) =>
+            p.instanceId === res.updatedOutgoing.instanceId
+              ? res.updatedOutgoing
+              : p.instanceId === res.updatedIncoming.instanceId
+                ? res.updatedIncoming
+                : p,
+          );
+        set({
+          arena: res.nextArena,
+          team: replaceInList(state.team),
+          wildRoster: replaceInList(state.wildRoster),
+        });
+        return true;
+      },
+
+      recordLocalBallFetch: (refId) =>
+        set((state) => ({
+          arena: recordBallFetchInArena(state.arena, refId),
+        })),
     }),
     {
       name: 'pokerole-3-companion-v1',
@@ -2152,11 +2665,18 @@ export const useGameStore = create<GameStoreState>()(
         return {
           ...current,
           ...p,
+          trainer: p.trainer
+            ? normalizeTrainer({ ...current.trainer, ...p.trainer })
+            : current.trainer,
           box: Array.isArray(p.box)
             ? p.box
             : Array.isArray(p.trainer?.pcBox)
               ? p.trainer.pcBox
               : current.box,
+          extendedCheck: p.extendedCheck ?? null,
+          campaignJournal: normalizeCampaignJournalState(p.campaignJournal),
+          activeContest: p.activeContest ?? null,
+          lastNewDayReport: p.lastNewDayReport ?? null,
           arena: normalizeArenaState({ ...current.arena, ...(p.arena ?? {}) }),
         };
       },

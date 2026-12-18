@@ -3,12 +3,15 @@ import {
   ArrowRightLeft,
   Backpack,
   Coins,
+  Dices,
   Plus,
   ShoppingBag,
   Sparkles,
+  Wrench,
   X,
 } from 'lucide-react';
 import {
+  CRAFTING_RECIPES,
   FREE_EXPENSE_PRESETS,
   ITEM_CATEGORY_LABELS_IT,
   MAX_TOTAL_VITAMINS_PER_POKEMON,
@@ -18,11 +21,14 @@ import {
   applyItemToPokemon,
   applyTmItemToPokemon,
   buyItem,
+  canCraftRecipe,
+  executeCraftingRecipe,
   getEffectiveAttributeMax,
   getInventoryCount,
   getSellPrice,
   getTotalVitaminsUsed,
   normalizeTrainer,
+  rollDicePool,
   sellItem,
   spendFreeMoney,
 } from '../engine';
@@ -81,6 +87,7 @@ export function ShopBagDialog({ open, onClose, data }: ShopBagDialogProps) {
   const updatePokemon = useGameStore((s) => s.updatePokemon);
   const appendCombatLog = useGameStore((s) => s.appendCombatLog);
   const applyVitaminOnPokemon = useGameStore((s) => s.applyVitaminOnPokemon);
+  const craftLocalRecipe = useGameStore((s) => s.craftLocalRecipe);
 
   const roomStatus = useRoomStore((s) => s.status);
   const roomCode = useRoomStore((s) => s.roomCode);
@@ -101,7 +108,7 @@ export function ShopBagDialog({ open, onClose, data }: ShopBagDialogProps) {
 
   const trainer = useMemo(() => normalizeTrainer(rawTrainer), [rawTrainer]);
 
-  const [tab, setTab] = useState<'bag' | 'shop'>('bag');
+  const [tab, setTab] = useState<'bag' | 'shop' | 'craft'>('bag');
   const [category, setCategory] = useState<ItemCategory | 'all'>('all');
   const [targetPokemonId, setTargetPokemonId] = useState<string>(
     team[0]?.instanceId ?? '',
@@ -118,6 +125,13 @@ export function ShopBagDialog({ open, onClose, data }: ShopBagDialogProps) {
   const [transferItemQty, setTransferItemQty] = useState<number>(1);
   const [masterVitaminOverride, setMasterVitaminOverride] = useState(false);
   const [vitaminBusy, setVitaminBusy] = useState(false);
+  const [craftingSuccessesByRecipe, setCraftingSuccessesByRecipe] = useState<
+    Record<string, number | undefined>
+  >({});
+  const [craftingDiceByRecipe, setCraftingDiceByRecipe] = useState<
+    Record<string, string>
+  >({});
+  const [craftMasterOverride, setCraftMasterOverride] = useState(false);
   const [notice, setNotice] = useState<{
     ok: boolean;
     text: string;
@@ -347,6 +361,57 @@ export function ShopBagDialog({ open, onClose, data }: ShopBagDialogProps) {
     }
   };
 
+  const canOverrideCraft = !isLive || uiRole === 'master';
+
+  const handleRollCraftCheck = (recipeId: string, skillLabelIt: string) => {
+    const lower = skillLabelIt.toLowerCase();
+    const skillVal = lower.includes('medicina')
+      ? trainer.skills?.medicine ?? 0
+      : lower.includes('natura')
+        ? trainer.skills?.nature ?? 0
+        : trainer.skills?.crafts ?? 0;
+    const baseAttr = trainer.socialAttributes?.clever ?? trainer.insight ?? 1;
+    const pool = Math.max(2, baseAttr + skillVal);
+    const rolled = rollDicePool(pool);
+    setCraftingSuccessesByRecipe((prev) => ({
+      ...prev,
+      [recipeId]: rolled.successes,
+    }));
+    setCraftingDiceByRecipe((prev) => ({
+      ...prev,
+      [recipeId]: `${pool}d6 → [${rolled.dice.join(', ')}] = ${rolled.successes} succ.`,
+    }));
+  };
+
+  const handleCraftRecipe = (recipeId: string) => {
+    const successes = craftingSuccessesByRecipe[recipeId];
+    const allowOverride = canOverrideCraft && craftMasterOverride;
+    if (isLive) {
+      const res = executeCraftingRecipe({
+        trainer,
+        recipeId,
+        craftingSuccesses: successes,
+        allowMasterOverride: allowOverride,
+      });
+      if (res.ok) {
+        updateTrainer({
+          money: res.trainer.money,
+          inventory: res.trainer.inventory,
+        });
+        const logText = `🛠️ ${trainer.name}: ${res.summaryIt}`;
+        void appendRoomLog('info', logText);
+      }
+      setNotice({ ok: res.ok, text: res.summaryIt });
+      return;
+    }
+
+    const res = craftLocalRecipe(recipeId, successes, allowOverride);
+    if (res.ok) {
+      appendCombatLog('info', `🛠️ ${trainer.name}: ${res.summaryIt}`);
+    }
+    setNotice({ ok: res.ok, text: res.summaryIt });
+  };
+
   const isUsableItem = (item: ItemData) =>
     Boolean(
       item.healHp ||
@@ -398,7 +463,7 @@ export function ShopBagDialog({ open, onClose, data }: ShopBagDialogProps) {
           </button>
         </div>
 
-        <div className="grid grid-cols-2 gap-1 border-t border-[#283142] bg-[#151922] p-1.5">
+        <div className="grid grid-cols-3 gap-1 border-t border-[#283142] bg-[#151922] p-1.5">
           <button
             type="button"
             onClick={() => setTab('bag')}
@@ -422,6 +487,18 @@ export function ShopBagDialog({ open, onClose, data }: ShopBagDialogProps) {
           >
             <ShoppingBag className="h-3.5 w-3.5" aria-hidden="true" />
             <span>Pokémarket</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab('craft')}
+            className={`inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg text-xs font-bold transition-colors ${
+              tab === 'craft'
+                ? 'bg-[#e5484d] text-white'
+                : 'text-slate-300 hover:bg-[#1c222e]'
+            }`}
+          >
+            <Wrench className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Crafting</span>
           </button>
         </div>
       </div>
@@ -848,6 +925,178 @@ export function ShopBagDialog({ open, onClose, data }: ShopBagDialogProps) {
                 </div>
               );
             })}
+          </div>
+        )}
+
+        {tab === 'craft' && (
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#283142] bg-[#10141c] p-3 text-xs">
+              <div>
+                <h3 className="flex items-center gap-1.5 font-bold text-slate-100">
+                  <Wrench className="h-4 w-4 text-amber-400" aria-hidden="true" />
+                  Crafting Rapido (Corebook 3.0 ITA)
+                </h3>
+                <p className="mt-0.5 text-[11px] text-slate-400">
+                  Crea Poké Ball, Pozioni e Razioni usando materiali e prove di
+                  abilità.
+                </p>
+              </div>
+              {canOverrideCraft && (
+                <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-amber-500/35 bg-amber-500/10 px-2.5 py-1.5 text-[11px] font-semibold text-amber-200">
+                  <input
+                    type="checkbox"
+                    checked={craftMasterOverride}
+                    onChange={(e) => setCraftMasterOverride(e.target.checked)}
+                    className="accent-amber-400"
+                  />
+                  <span>Override Master</span>
+                </label>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+              {CRAFTING_RECIPES.map((recipe) => {
+                const check = canCraftRecipe(
+                  trainer.inventory,
+                  trainer.money,
+                  recipe.id,
+                );
+                const outputItem = data?.itemsMap[recipe.outputItemId];
+                const successes = craftingSuccessesByRecipe[recipe.id];
+                const lastRollText = craftingDiceByRecipe[recipe.id];
+                const moneyOk = trainer.money >= recipe.pokedollarCost;
+                const allowOverride = canOverrideCraft && craftMasterOverride;
+                const checkFailed =
+                  typeof successes === 'number' &&
+                  successes < recipe.difficulty &&
+                  !allowOverride;
+                const canClickCreate =
+                  allowOverride || (check.ok && !checkFailed);
+
+                return (
+                  <div
+                    key={recipe.id}
+                    className="flex flex-col justify-between gap-3 rounded-xl border border-[#283142] bg-[#10141c] p-3.5"
+                  >
+                    <div className="space-y-1.5">
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <h4 className="text-sm font-bold text-slate-100">
+                            {recipe.nameIt}
+                          </h4>
+                          <span className="text-[11px] text-sky-300">
+                            Output: {recipe.outputQuantity}×{' '}
+                            {outputItem?.nameIt ?? recipe.outputItemId}
+                          </span>
+                        </div>
+                        <span
+                          className={`font-mono-num rounded-md border px-2 py-0.5 text-[11px] font-bold ${
+                            moneyOk
+                              ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-200'
+                              : 'border-red-500/40 bg-red-500/15 text-red-200'
+                          }`}
+                        >
+                          ₽{recipe.pokedollarCost}
+                        </span>
+                      </div>
+
+                      <p className="text-[11px] leading-relaxed text-slate-400">
+                        {recipe.descriptionIt}
+                      </p>
+
+                      {recipe.ingredients.length > 0 ? (
+                        <div className="flex flex-wrap gap-1.5 pt-0.5">
+                          {recipe.ingredients.map((ing) => {
+                            const have = getInventoryCount(trainer, ing.itemId);
+                            const ok = have >= ing.quantity;
+                            const ingName =
+                              data?.itemsMap[ing.itemId]?.nameIt ?? ing.itemId;
+                            return (
+                              <span
+                                key={ing.itemId}
+                                className={`rounded-md border px-2 py-0.5 text-[10px] font-semibold ${
+                                  ok
+                                    ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-200'
+                                    : 'border-red-500/35 bg-red-500/10 text-red-200'
+                                }`}
+                              >
+                                {ingName}: {have}/{ing.quantity}
+                              </span>
+                            );
+                          })}
+                        </div>
+                      ) : (
+                        <div className="text-[10px] font-medium text-emerald-300/90">
+                          Nessun ingrediente extra richiesto.
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="space-y-2 border-t border-[#283142]/70 pt-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                        <span className="text-slate-300">
+                          Prova: <strong className="text-slate-100">{recipe.skillLabelIt}</strong>{' '}
+                          (Diff. {recipe.difficulty})
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleRollCraftCheck(recipe.id, recipe.skillLabelIt)
+                          }
+                          className="inline-flex items-center gap-1 rounded-lg border border-sky-500/40 bg-sky-500/15 px-2 py-1 text-[11px] font-semibold text-sky-200 hover:bg-sky-500/25"
+                        >
+                          <Dices className="h-3 w-3" aria-hidden="true" />
+                          Tira Prova
+                        </button>
+                      </div>
+
+                      {lastRollText && (
+                        <p className="font-mono-num rounded bg-[#151922] px-2 py-1 text-[10px] text-sky-200">
+                          {lastRollText}
+                        </p>
+                      )}
+
+                      <div className="flex items-center gap-2">
+                        <label className="flex items-center gap-1.5 text-[11px] text-slate-400">
+                          <span>Successi:</span>
+                          <input
+                            type="number"
+                            min={0}
+                            max={20}
+                            value={successes ?? ''}
+                            placeholder="opz."
+                            onChange={(e) => {
+                              const raw = e.target.value;
+                              setCraftingSuccessesByRecipe((prev) => ({
+                                ...prev,
+                                [recipe.id]:
+                                  raw === '' ? undefined : Math.max(0, Number(raw) || 0),
+                              }));
+                            }}
+                            aria-label={`Successi prova per ${recipe.nameIt}`}
+                            className="font-mono-num w-14 rounded-lg border border-[#303a4f] bg-[#151922] px-2 py-1 text-xs text-slate-100"
+                          />
+                        </label>
+
+                        <button
+                          type="button"
+                          onClick={() => handleCraftRecipe(recipe.id)}
+                          disabled={!canClickCreate}
+                          className={`ml-auto inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition-colors ${
+                            canClickCreate
+                              ? 'bg-emerald-600 text-white hover:bg-emerald-500'
+                              : 'cursor-not-allowed border border-[#303a4f] bg-[#1c222e] text-slate-500'
+                          }`}
+                        >
+                          <Wrench className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>Crea</span>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
           </div>
         )}
       </div>

@@ -1,10 +1,25 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { BellRing, CheckCircle2, Dices, Sparkles, Swords, X, Zap } from 'lucide-react';
 import {
+  BellRing,
+  CheckCircle2,
+  Dices,
+  Flag,
+  Plus,
+  Sparkles,
+  Stethoscope,
+  Swords,
+  X,
+  Zap,
+} from 'lucide-react';
+import {
+  RANK_CONFIGS,
   TRAINER_ATTR_LABELS_IT,
   TRAINER_SKILL_GROUPS,
+  applyMedicineTreatment,
+  calculateDerivedStats,
   calculateTrainerDerivedStats,
   compareSkillCheckResults,
+  evaluateMedicineCheck,
   normalizeTrainer,
   resolveOpposedSkillCheck,
   rollDicePool,
@@ -36,6 +51,10 @@ interface SkillCheckDialogProps {
   masterRequest?: MasterSkillCheckRequest | null;
   masterRequestPending?: boolean;
   onCompleteMasterRequest?: (outcome: string) => void;
+  initialMode?: 'standard' | 'extended' | 'medicine';
+  extendedPrefillToken?: number;
+  prefillAttribute?: string;
+  prefillSkill?: string;
 }
 
 type TrainerAttrKey =
@@ -157,29 +176,55 @@ export function SkillCheckDialog({
   masterRequest = null,
   masterRequestPending = false,
   onCompleteMasterRequest,
+  initialMode = 'standard',
+  extendedPrefillToken = 0,
+  prefillAttribute,
+  prefillSkill,
 }: SkillCheckDialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleId = useId();
 
+  const uiRole = useGameStore((s) => s.uiRole);
   const rawTrainer = useGameStore((s) => s.trainer);
   const team = useGameStore((s) => s.team);
   const wildRoster = useGameStore((s) => s.wildRoster);
   const defenseMode = useGameStore((s) => s.defenseMode);
+  const localExtendedCheck = useGameStore((s) => s.extendedCheck);
   const updateTrainer = useGameStore((s) => s.updateTrainer);
   const updatePokemon = useGameStore((s) => s.updatePokemon);
   const appendCombatLog = useGameStore((s) => s.appendCombatLog);
+  const startLocalExtendedCheck = useGameStore(
+    (s) => s.startLocalExtendedCheck,
+  );
+  const submitLocalExtendedCheckContribution = useGameStore(
+    (s) => s.submitLocalExtendedCheckContribution,
+  );
+  const applyLocalMedicineTreatment = useGameStore(
+    (s) => s.applyLocalMedicineTreatment,
+  );
 
   const roomStatus = useRoomStore((s) => s.status);
   const roomCode = useRoomStore((s) => s.roomCode);
+  const roomRole = useRoomStore((s) => s.role);
   const roomDoc = useRoomStore((s) => s.roomDoc);
   const roomPlayerId = useRoomStore((s) => s.playerId);
   const appendRoomLog = useRoomStore((s) => s.appendRoomLog);
+  const updateRoomPokemon = useRoomStore((s) => s.updateRoomPokemon);
+  const startRoomExtendedCheck = useRoomStore((s) => s.startRoomExtendedCheck);
+  const submitRoomExtendedCheckContribution = useRoomStore(
+    (s) => s.submitRoomExtendedCheckContribution,
+  );
 
   const isLive = Boolean(
     roomCode &&
       roomDoc &&
       (roomStatus === 'connected' || roomStatus === 'reconnecting'),
   );
+  const isMasterOrLocal =
+    uiRole === 'master' || (isLive && roomRole === 'master') || !isLive;
+  const activeExtendedCheck = isLive
+    ? (roomDoc?.extendedCheck ?? null)
+    : localExtendedCheck;
   const activeDefenseMode =
     isLive && roomDoc ? roomDoc.defenseMode : defenseMode;
 
@@ -213,6 +258,9 @@ export function SkillCheckDialog({
     return [...localTeamOpts, ...localWildOpts];
   }, [isLive, roomDoc, roomPlayerId, team, wildRoster]);
 
+  const [dialogView, setDialogView] = useState<'skill' | 'medicine'>(
+    initialMode === 'medicine' ? 'medicine' : 'skill',
+  );
   const [checkMode, setCheckMode] = useState<'standard' | 'opposed'>('standard');
   const [actorKind, setActorKind] = useState<'trainer' | 'pokemon'>('trainer');
   const [selectedPokemonId, setSelectedPokemonId] = useState<string>(
@@ -230,6 +278,69 @@ export function SkillCheckDialog({
   const [spendWill, setSpendWill] = useState<boolean>(false);
   const [ignorePain, setIgnorePain] = useState<boolean>(false);
   const [history, setHistory] = useState<SkillCheckResult[]>([]);
+
+  // Extended Check state
+  const [attachToExtended, setAttachToExtended] = useState<boolean>(
+    initialMode === 'extended',
+  );
+  const [latestRollId, setLatestRollId] = useState<string | null>(null);
+  const [submittedRollIds, setSubmittedRollIds] = useState<Record<string, number>>(
+    {},
+  );
+  const [extendedFeedback, setExtendedFeedback] = useState<string | null>(null);
+  const [newExtTitle, setNewExtTitle] = useState<string>('');
+  const [newExtTarget, setNewExtTarget] = useState<number>(5);
+  const [newExtMaxRounds, setNewExtMaxRounds] = useState<string>('');
+  const [newExtAttr, setNewExtAttr] = useState<string>('');
+  const [newExtSkill, setNewExtSkill] = useState<string>('');
+  const [prevExtToken, setPrevExtToken] = useState<number>(extendedPrefillToken);
+
+  if (extendedPrefillToken !== prevExtToken) {
+    setPrevExtToken(extendedPrefillToken);
+    setDialogView(initialMode === 'medicine' ? 'medicine' : 'skill');
+    setCheckMode('standard');
+    if (initialMode === 'extended') {
+      setAttachToExtended(true);
+      setExtendedFeedback(null);
+      if (prefillAttribute) {
+        const lowerAttr = prefillAttribute.trim().toLowerCase() as AttributeOrTraitKey;
+        if (
+          TRAINER_ATTR_LIST.includes(lowerAttr as TrainerAttrKey)
+        ) {
+          setTrainerAttr(lowerAttr as TrainerAttrKey);
+        }
+        if (POKEMON_ATTR_LIST.some((a) => a.key === lowerAttr)) {
+          setPokemonAttr(lowerAttr);
+        }
+      }
+      if (prefillSkill) {
+        const lowerSkill = prefillSkill.trim().toLowerCase();
+        if (TRAINER_SKILL_SET.has(lowerSkill)) {
+          setTrainerSkill(lowerSkill);
+        }
+        if (POKEMON_SKILL_SET.has(lowerSkill)) {
+          setPokemonSkill(lowerSkill as PokemonSkillKey);
+        }
+      }
+    }
+  }
+
+  // Medicine guided mode state
+  const [medicineTargetKey, setMedicineTargetKey] = useState<string>('');
+  const [medicineMode, setMedicineMode] = useState<'lethal' | 'status' | 'hp'>(
+    'hp',
+  );
+  const [medicineItemId, setMedicineItemId] = useState<string>('');
+  const [medicineBonusDice, setMedicineBonusDice] = useState<number>(0);
+  const [medicineDifficulty, setMedicineDifficulty] = useState<number>(1);
+  const [medicineOverride, setMedicineOverride] = useState<boolean>(false);
+  const [medicineRoll, setMedicineRoll] = useState<ReturnType<
+    typeof evaluateMedicineCheck
+  > | null>(null);
+  const [medicineResultMsg, setMedicineResultMsg] = useState<{
+    ok: boolean;
+    text: string;
+  } | null>(null);
 
   const [sideA, setSideA] = useState<OpposedSideState>(() => ({
     source: 'trainer',
@@ -278,12 +389,12 @@ export function SkillCheckDialog({
     }
   }, [open]);
 
-  const lastPrefilledReqIdRef = useRef<string | null>(null);
+  const [lastPrefilledReqId, setLastPrefilledReqId] = useState<string | null>(
+    null,
+  );
 
-  useEffect(() => {
-    if (!open || !masterRequest) return;
-    if (lastPrefilledReqIdRef.current === masterRequest.id) return;
-    lastPrefilledReqIdRef.current = masterRequest.id;
+  if (open && masterRequest && lastPrefilledReqId !== masterRequest.id) {
+    setLastPrefilledReqId(masterRequest.id);
 
     const preset = masterRequest.presetId
       ? MASTER_SKILL_CHECK_PRESETS[masterRequest.presetId]
@@ -351,7 +462,7 @@ export function SkillCheckDialog({
     } else {
       setCheckMode('standard');
     }
-  }, [open, masterRequest, team, opposedPokemonOptions]);
+  }
 
   const handleRoll = () => {
     let result: SkillCheckResult | null = null;
@@ -408,7 +519,10 @@ export function SkillCheckDialog({
     }
 
     if (!result) return;
+    const rollId = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     setHistory((prev) => [result!, ...prev.slice(0, 9)]);
+    setLatestRollId(rollId);
+    setExtendedFeedback(null);
     setSpendWill(false);
     setIgnorePain(false);
 
@@ -418,9 +532,219 @@ export function SkillCheckDialog({
       appendCombatLog('check', result.summaryText);
     }
 
+    if (attachToExtended && activeExtendedCheck?.status === 'active') {
+      const payload = {
+        playerId: roomPlayerId || 'local',
+        playerName: trainer.name.trim() || 'Allenatore',
+        actorName: result.actorName,
+        successes: result.netSuccesses,
+        diceRolled: result.dicePool,
+        note: contextLabel.trim() || undefined,
+      };
+      if (isLive) {
+        void submitRoomExtendedCheckContribution(payload);
+      } else {
+        submitLocalExtendedCheckContribution(payload);
+      }
+      setSubmittedRollIds((prev) => ({ ...prev, [rollId]: result!.netSuccesses }));
+      setExtendedFeedback(
+        `Contributo inviato (+${result.netSuccesses} successi)`,
+      );
+    }
+
     if (masterRequest && masterRequestPending && onCompleteMasterRequest) {
       const outcome = `${result.actorName}: ${result.netSuccesses}/${result.requiredSuccesses} succ. (${result.succeeded ? 'Riuscita' : 'Fallita'})`;
       onCompleteMasterRequest(outcome);
+    }
+  };
+
+  const handleSubmitExtendedContribution = (
+    rollId: string,
+    result: SkillCheckResult,
+  ) => {
+    if (!activeExtendedCheck || activeExtendedCheck.status !== 'active') return;
+    if (rollId in submittedRollIds) return;
+    const payload = {
+      playerId: roomPlayerId || 'local',
+      playerName: trainer.name.trim() || 'Allenatore',
+      actorName: result.actorName,
+      successes: result.netSuccesses,
+      diceRolled: result.dicePool,
+      note: contextLabel.trim() || undefined,
+    };
+    if (isLive) {
+      void submitRoomExtendedCheckContribution(payload);
+    } else {
+      submitLocalExtendedCheckContribution(payload);
+    }
+    setSubmittedRollIds((prev) => ({ ...prev, [rollId]: result.netSuccesses }));
+    setExtendedFeedback(`Contributo inviato (+${result.netSuccesses} successi)`);
+  };
+
+  const handleStartNewExtendedCheck = () => {
+    const cleanTitle = newExtTitle.trim();
+    if (!cleanTitle) return;
+    const parsedMaxRounds = Number.parseInt(newExtMaxRounds, 10);
+    const input = {
+      title: cleanTitle,
+      targetSuccesses: Math.max(1, Math.floor(newExtTarget || 5)),
+      ...(Number.isFinite(parsedMaxRounds) && parsedMaxRounds > 0
+        ? { maxRounds: parsedMaxRounds }
+        : {}),
+      ...(newExtAttr.trim() ? { suggestedAttribute: newExtAttr.trim() } : {}),
+      ...(newExtSkill.trim() ? { suggestedSkill: newExtSkill.trim() } : {}),
+    };
+    if (isLive) {
+      void startRoomExtendedCheck(input);
+    } else {
+      startLocalExtendedCheck(input);
+    }
+    setNewExtTitle('');
+    setNewExtTarget(5);
+    setNewExtMaxRounds('');
+    setNewExtAttr('');
+    setNewExtSkill('');
+    setAttachToExtended(true);
+    setExtendedFeedback(null);
+  };
+
+  const medicineTargetOptions = useMemo(() => {
+    if (isLive && roomDoc) {
+      return buildRoomCombatants(roomDoc, roomPlayerId)
+        .filter((c) => c.ownerId !== 'wild' && (isMasterOrLocal || c.isLocalOwner))
+        .map((c) => {
+          const sp = data?.speciesMap[c.pokemon.speciesId];
+          const maxHp = sp
+            ? calculateDerivedStats(c.pokemon, sp, activeDefenseMode).maxHp
+            : Math.max(c.pokemon.currentHp, 1);
+          return {
+            key: c.refId,
+            refId: c.refId,
+            ownerName: c.ownerName,
+            isLocalOwner: c.isLocalOwner,
+            pokemon: c.pokemon,
+            maxHp,
+          };
+        });
+    }
+    return team.map((p) => {
+      const sp = data?.speciesMap[p.speciesId];
+      const maxHp = sp
+        ? calculateDerivedStats(p, sp, activeDefenseMode).maxHp
+        : Math.max(p.currentHp, 1);
+      return {
+        key: p.instanceId,
+        refId: p.instanceId,
+        ownerName: trainer.name.trim() || 'Allenatore',
+        isLocalOwner: true,
+        pokemon: p,
+        maxHp,
+      };
+    });
+  }, [isLive, roomDoc, roomPlayerId, isMasterOrLocal, team, data, activeDefenseMode, trainer.name]);
+
+  const activeMedicineTarget = useMemo(
+    () =>
+      medicineTargetOptions.find((t) => t.key === medicineTargetKey) ??
+      medicineTargetOptions[0] ??
+      null,
+    [medicineTargetOptions, medicineTargetKey],
+  );
+
+  const medicineInventoryOptions = useMemo(() => {
+    const inv = trainer.inventory ?? {};
+    const medicalCategories = new Set(['healing', 'status', 'berry', 'drink', 'care']);
+    const items = Object.entries(inv)
+      .filter(([, qty]) => qty > 0)
+      .map(([itemId, qty]) => {
+        const meta = data?.itemsMap[itemId];
+        const isMedical = meta ? medicalCategories.has(meta.category) : true;
+        return {
+          itemId,
+          qty,
+          label: meta?.nameIt ?? itemId,
+          category: meta?.category ?? 'care',
+          isMedical,
+        };
+      });
+    items.sort((a, b) => {
+      if (a.isMedical !== b.isMedical) return a.isMedical ? -1 : 1;
+      return a.label.localeCompare(b.label, 'it');
+    });
+    return items;
+  }, [trainer.inventory, data]);
+
+  const medicinePoolPreview = useMemo(() => {
+    const rankCfg = RANK_CONFIGS[trainer.rank];
+    const medSkill = trainer.skills?.medicine ?? 0;
+    return Math.max(
+      1,
+      trainer.insight + medSkill + rankCfg.skillRollBonusDice + Math.floor(medicineBonusDice),
+    );
+  }, [trainer.rank, trainer.insight, trainer.skills?.medicine, medicineBonusDice]);
+
+  const handleRollMedicine = () => {
+    const res = evaluateMedicineCheck({
+      trainer,
+      bonusDice: medicineBonusDice,
+      difficulty: medicineDifficulty,
+    });
+    setMedicineRoll(res);
+    setMedicineResultMsg(null);
+    if (isLive) {
+      void appendRoomLog('check', res.summaryIt);
+    } else {
+      appendCombatLog('check', res.summaryIt);
+    }
+  };
+
+  const handleApplyMedicine = async () => {
+    if (!activeMedicineTarget) {
+      setMedicineResultMsg({
+        ok: false,
+        text: 'Seleziona un Pokémon bersaglio.',
+      });
+      return;
+    }
+    const successes = medicineRoll?.successes ?? 0;
+    const consumedItemId = medicineItemId || undefined;
+    const allowOverride = isMasterOrLocal && medicineOverride;
+
+    if (!isLive) {
+      const res = applyLocalMedicineTreatment({
+        pokemonId: activeMedicineTarget.pokemon.instanceId,
+        targetMaxHp: activeMedicineTarget.maxHp,
+        successes,
+        mode: medicineMode,
+        consumedItemId,
+        allowMasterOverride: allowOverride,
+      });
+      setMedicineResultMsg({ ok: res.ok, text: res.summaryIt });
+      if (res.ok) {
+        appendCombatLog('info', res.summaryIt);
+      }
+      return;
+    }
+
+    const res = applyMedicineTreatment({
+      targetPokemon: activeMedicineTarget.pokemon,
+      targetMaxHp: activeMedicineTarget.maxHp,
+      successes,
+      mode: medicineMode,
+      consumedItemId,
+      trainerInventory: trainer.inventory,
+      allowMasterOverride: allowOverride,
+    });
+    setMedicineResultMsg({ ok: res.ok, text: res.summaryIt });
+    if (res.ok) {
+      await updateRoomPokemon(activeMedicineTarget.refId, () => res.updatedPokemon);
+      if (res.updatedInventory && consumedItemId) {
+        updateTrainer({ inventory: res.updatedInventory });
+      }
+      void appendRoomLog(
+        medicineMode === 'status' ? 'status' : 'info',
+        res.summaryIt,
+      );
     }
   };
 
@@ -1025,6 +1349,178 @@ export function SkillCheckDialog({
           </div>
         )}
 
+        {/* Top-level view switcher: Prova Abilità vs Medicina */}
+        <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-[#283142] bg-[#10141c] p-1">
+          <button
+            type="button"
+            aria-pressed={dialogView === 'skill'}
+            onClick={() => setDialogView('skill')}
+            className={`inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg text-xs font-bold transition-colors ${
+              dialogView === 'skill'
+                ? 'bg-[#e5484d] text-white'
+                : 'text-slate-300 hover:bg-[#1c222e]'
+            }`}
+          >
+            <Dices className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Prova Abilità</span>
+          </button>
+          <button
+            type="button"
+            aria-pressed={dialogView === 'medicine'}
+            onClick={() => setDialogView('medicine')}
+            className={`inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg text-xs font-bold transition-colors ${
+              dialogView === 'medicine'
+                ? 'bg-emerald-500 text-slate-950'
+                : 'text-slate-300 hover:bg-[#1c222e]'
+            }`}
+          >
+            <Stethoscope className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Medicina (Fuori Lotta)</span>
+          </button>
+        </div>
+
+        {/* Extended Check active banner */}
+        {dialogView === 'skill' && activeExtendedCheck?.status === 'active' && (
+          <div className="space-y-2 rounded-xl border border-amber-400/45 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-100">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <Flag className="h-3.5 w-3.5 text-amber-300" aria-hidden="true" />
+                <span className="font-bold">{activeExtendedCheck.title}</span>
+                <span className="rounded bg-[#10141c] px-1.5 py-0.5 font-mono-num text-[11px] font-semibold text-amber-200">
+                  {activeExtendedCheck.currentSuccesses} /{' '}
+                  {activeExtendedCheck.targetSuccesses} successi
+                </span>
+                <span className="rounded bg-[#10141c] px-1.5 py-0.5 text-[11px] text-slate-300">
+                  Round {activeExtendedCheck.currentRound}
+                  {activeExtendedCheck.maxRounds
+                    ? ` / ${activeExtendedCheck.maxRounds}`
+                    : ''}
+                </span>
+              </div>
+            </div>
+            <label className="inline-flex cursor-pointer items-center gap-2 text-[11px] font-medium text-amber-100">
+              <input
+                type="checkbox"
+                checked={attachToExtended}
+                onChange={(e) => setAttachToExtended(e.target.checked)}
+                className="h-4 w-4 rounded accent-amber-400"
+              />
+              <span>📌 Somma questo tiro alla Prova Estesa attiva</span>
+            </label>
+          </div>
+        )}
+
+        {/* Collapsible Extended Check launcher (Master or Local, when none active) */}
+        {dialogView === 'skill' &&
+          isMasterOrLocal &&
+          activeExtendedCheck?.status !== 'active' && (
+            <details className="rounded-xl border border-[#283142] bg-[#10141c] px-3.5 py-2 text-xs text-slate-200">
+              <summary className="cursor-pointer font-bold text-amber-300 hover:text-amber-200">
+                🏁 Avvia Nuova Prova Estesa
+              </summary>
+              <div className="mt-3 space-y-2.5">
+                <div>
+                  <label
+                    htmlFor="new-ext-title"
+                    className="mb-1 block text-[11px] font-medium text-slate-300"
+                  >
+                    Titolo Prova Estesa
+                  </label>
+                  <input
+                    id="new-ext-title"
+                    type="text"
+                    value={newExtTitle}
+                    onChange={(e) => setNewExtTitle(e.target.value)}
+                    placeholder="Es. Disinnescare il generatore, Scalata della torre..."
+                    className="w-full rounded-lg border border-[#303a4f] bg-[#151922] px-2.5 py-1.5 text-xs text-slate-100"
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                  <div>
+                    <label
+                      htmlFor="new-ext-target"
+                      className="mb-1 block text-[11px] font-medium text-slate-300"
+                    >
+                      Target successi
+                    </label>
+                    <input
+                      id="new-ext-target"
+                      type="number"
+                      min={1}
+                      max={50}
+                      value={newExtTarget}
+                      onChange={(e) =>
+                        setNewExtTarget(Math.max(1, Number(e.target.value) || 1))
+                      }
+                      className="font-mono-num w-full rounded-lg border border-[#303a4f] bg-[#151922] px-2.5 py-1.5 text-xs text-slate-100"
+                    />
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="new-ext-rounds"
+                      className="mb-1 block text-[11px] font-medium text-slate-300"
+                    >
+                      Max round (opz.)
+                    </label>
+                    <input
+                      id="new-ext-rounds"
+                      type="number"
+                      min={1}
+                      max={30}
+                      value={newExtMaxRounds}
+                      onChange={(e) => setNewExtMaxRounds(e.target.value)}
+                      placeholder="∞"
+                      className="font-mono-num w-full rounded-lg border border-[#303a4f] bg-[#151922] px-2.5 py-1.5 text-xs text-slate-100"
+                    />
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="new-ext-attr"
+                      className="mb-1 block text-[11px] font-medium text-slate-300"
+                    >
+                      Attributo (opz.)
+                    </label>
+                    <input
+                      id="new-ext-attr"
+                      type="text"
+                      value={newExtAttr}
+                      onChange={(e) => setNewExtAttr(e.target.value)}
+                      placeholder="es. insight"
+                      className="w-full rounded-lg border border-[#303a4f] bg-[#151922] px-2.5 py-1.5 text-xs text-slate-100"
+                    />
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="new-ext-skill"
+                      className="mb-1 block text-[11px] font-medium text-slate-300"
+                    >
+                      Abilità (opz.)
+                    </label>
+                    <input
+                      id="new-ext-skill"
+                      type="text"
+                      value={newExtSkill}
+                      onChange={(e) => setNewExtSkill(e.target.value)}
+                      placeholder="es. science"
+                      className="w-full rounded-lg border border-[#303a4f] bg-[#151922] px-2.5 py-1.5 text-xs text-slate-100"
+                    />
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  disabled={!newExtTitle.trim()}
+                  onClick={handleStartNewExtendedCheck}
+                  className="inline-flex min-h-9 w-full items-center justify-center gap-1.5 rounded-lg bg-amber-400 px-3 py-1.5 text-xs font-extrabold text-slate-950 hover:bg-amber-300 disabled:opacity-40"
+                >
+                  <Flag className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Avvia Prova Estesa{isLive ? ' (Live)' : ''}</span>
+                </button>
+              </div>
+            </details>
+          )}
+
+        {dialogView === 'skill' && (
+          <>
         {/* Mode switcher: Prova Standard vs Tiro Contrapposto */}
         <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-[#283142] bg-[#10141c] p-1">
           <button
@@ -1359,6 +1855,37 @@ export function SkillCheckDialog({
                 </div>
                 <DiceTray dice={latest.diceRoll.dice} label="Risultato d6" />
                 <p className="text-xs text-slate-200">{latest.summaryText}</p>
+                {activeExtendedCheck?.status === 'active' && latestRollId && (
+                  <div className="flex flex-wrap items-center gap-2 border-t border-[#283142]/70 pt-2">
+                    {latestRollId in submittedRollIds ? (
+                      <span className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500/20 px-2.5 py-1 text-[11px] font-bold text-emerald-200">
+                        <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>
+                          ✅ Contributo inviato (+{submittedRollIds[latestRollId]}{' '}
+                          successi)
+                        </span>
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleSubmitExtendedContribution(latestRollId, latest)
+                        }
+                        className="inline-flex min-h-8 items-center gap-1.5 rounded-lg bg-amber-400 px-3 py-1 text-[11px] font-extrabold text-slate-950 hover:bg-amber-300"
+                      >
+                        <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>
+                          Invia +{latest.netSuccesses} successi alla Prova Estesa
+                        </span>
+                      </button>
+                    )}
+                    {extendedFeedback && (
+                      <span className="text-[11px] text-emerald-300">
+                        {extendedFeedback}
+                      </span>
+                    )}
+                  </div>
+                )}
               </div>
             )}
 
@@ -1483,6 +2010,296 @@ export function SkillCheckDialog({
               </div>
             )}
           </>
+        )}
+          </>
+        )}
+
+        {dialogView === 'medicine' && (
+          <div className="space-y-4">
+            <div className="rounded-xl border border-emerald-500/30 bg-emerald-950/20 px-3.5 py-2.5 text-xs text-emerald-100">
+              <p className="font-bold">
+                🩺 Prova Guidata Medicina (Fuori Lotta)
+              </p>
+              <p className="mt-0.5 text-[11px] text-emerald-200/85">
+                Usa Intuito ({trainer.insight}) + Medicina (
+                {trainer.skills?.medicine ?? 0}) + Bonus Rango (
+                {RANK_CONFIGS[trainer.rank].skillRollBonusDice})
+                {medicineBonusDice !== 0
+                  ? ` ${medicineBonusDice > 0 ? '+' : ''}${medicineBonusDice}`
+                  : ''}{' '}
+                = <strong className="font-mono-num">{medicinePoolPreview} d6</strong>
+              </p>
+            </div>
+
+            {medicineTargetOptions.length === 0 ? (
+              <div className="rounded-xl border border-[#283142] bg-[#10141c] p-4 text-center text-xs text-slate-400">
+                Nessun Pokémon disponibile in squadra per applicare cure.
+              </div>
+            ) : (
+              <>
+                {/* 1. Target Pokémon */}
+                <div>
+                  <label
+                    htmlFor="med-target"
+                    className="mb-1 block text-xs font-medium text-slate-300"
+                  >
+                    1. Bersaglio
+                  </label>
+                  <select
+                    id="med-target"
+                    value={activeMedicineTarget?.key ?? ''}
+                    onChange={(e) => {
+                      setMedicineTargetKey(e.target.value);
+                      setMedicineResultMsg(null);
+                    }}
+                    className="w-full rounded-lg border border-[#303a4f] bg-[#10141c] px-3 py-2 text-sm text-slate-100"
+                  >
+                    {medicineTargetOptions.map((opt) => {
+                      const lethal = opt.pokemon.lethalDamage ?? 0;
+                      const statusTxt =
+                        opt.pokemon.statuses.length > 0
+                          ? ` • Stati: ${opt.pokemon.statuses.join(', ')}`
+                          : '';
+                      const lethalTxt = lethal > 0 ? ` • Letali: ${lethal}` : '';
+                      const ownerTxt =
+                        isLive && isMasterOrLocal ? ` (${opt.ownerName})` : '';
+                      return (
+                        <option key={opt.key} value={opt.key}>
+                          {opt.pokemon.nickname}
+                          {ownerTxt} — PS {opt.pokemon.currentHp}/{opt.maxHp}
+                          {lethalTxt}
+                          {statusTxt}
+                        </option>
+                      );
+                    })}
+                  </select>
+                  {activeMedicineTarget && (
+                    <div className="mt-1.5 flex flex-wrap gap-1.5 text-[11px]">
+                      <span className="rounded-md border border-[#283142] bg-[#10141c] px-2 py-0.5 text-slate-200">
+                        PS:{' '}
+                        <strong className="font-mono-num">
+                          {activeMedicineTarget.pokemon.currentHp}/
+                          {activeMedicineTarget.maxHp}
+                        </strong>
+                      </span>
+                      <span
+                        className={`rounded-md border px-2 py-0.5 ${
+                          (activeMedicineTarget.pokemon.lethalDamage ?? 0) > 0
+                            ? 'border-red-500/45 bg-red-500/15 text-red-200'
+                            : 'border-[#283142] bg-[#10141c] text-slate-400'
+                        }`}
+                      >
+                        Danni Letali:{' '}
+                        <strong className="font-mono-num">
+                          {activeMedicineTarget.pokemon.lethalDamage ?? 0}
+                        </strong>
+                      </span>
+                      <span
+                        className={`rounded-md border px-2 py-0.5 ${
+                          activeMedicineTarget.pokemon.statuses.length > 0
+                            ? 'border-amber-500/45 bg-amber-500/15 text-amber-200'
+                            : 'border-[#283142] bg-[#10141c] text-slate-400'
+                        }`}
+                      >
+                        Stati:{' '}
+                        {activeMedicineTarget.pokemon.statuses.length > 0
+                          ? activeMedicineTarget.pokemon.statuses.join(', ')
+                          : 'Nessuno'}
+                      </span>
+                    </div>
+                  )}
+                </div>
+
+                {/* 2. Treatment mode */}
+                <div>
+                  <span className="mb-1 block text-xs font-medium text-slate-300">
+                    2. Tipo di Trattamento
+                  </span>
+                  <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-3">
+                    {(
+                      [
+                        {
+                          id: 'hp',
+                          label: 'Recupero PS',
+                          desc: '+2 PS per successo',
+                        },
+                        {
+                          id: 'lethal',
+                          label: 'Danni Letali',
+                          desc: '-1 Letale per successo',
+                        },
+                        {
+                          id: 'status',
+                          label: 'Stato Alterato',
+                          desc: 'Rimuove 1 stato attivo',
+                        },
+                      ] as const
+                    ).map((m) => (
+                      <button
+                        key={m.id}
+                        type="button"
+                        aria-pressed={medicineMode === m.id}
+                        onClick={() => {
+                          setMedicineMode(m.id);
+                          setMedicineResultMsg(null);
+                        }}
+                        className={`rounded-lg border p-2 text-left text-xs transition-colors ${
+                          medicineMode === m.id
+                            ? 'border-emerald-400 bg-emerald-500/20 text-emerald-100'
+                            : 'border-[#283142] bg-[#10141c] text-slate-300 hover:border-[#3c4a64]'
+                        }`}
+                      >
+                        <div className="font-bold">{m.label}</div>
+                        <div className="text-[10px] opacity-80">{m.desc}</div>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* 3. Optional backpack item & dice modifiers */}
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                  <div className="sm:col-span-2">
+                    <label
+                      htmlFor="med-item"
+                      className="mb-1 block text-xs font-medium text-slate-300"
+                    >
+                      3. Oggetto dallo Zaino (opzionale)
+                    </label>
+                    <select
+                      id="med-item"
+                      value={medicineItemId}
+                      onChange={(e) => setMedicineItemId(e.target.value)}
+                      className="w-full rounded-lg border border-[#303a4f] bg-[#10141c] px-3 py-2 text-xs text-slate-100"
+                    >
+                      <option value="">
+                        Nessun oggetto — solo prova Medicina
+                      </option>
+                      {medicineInventoryOptions.map((it) => (
+                        <option key={it.itemId} value={it.itemId}>
+                          {it.label} (x{it.qty})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label
+                        htmlFor="med-bonus"
+                        className="mb-1 block text-xs font-medium text-slate-300"
+                      >
+                        Mod. Dadi
+                      </label>
+                      <input
+                        id="med-bonus"
+                        type="number"
+                        min={-5}
+                        max={5}
+                        value={medicineBonusDice}
+                        onChange={(e) =>
+                          setMedicineBonusDice(
+                            Math.max(-5, Math.min(5, Math.trunc(Number(e.target.value) || 0))),
+                          )
+                        }
+                        className="font-mono-num w-full rounded-lg border border-[#303a4f] bg-[#10141c] px-2 py-2 text-xs text-slate-100"
+                      />
+                    </div>
+                    <div>
+                      <label
+                        htmlFor="med-diff"
+                        className="mb-1 block text-xs font-medium text-slate-300"
+                      >
+                        Difficoltà
+                      </label>
+                      <input
+                        id="med-diff"
+                        type="number"
+                        min={1}
+                        max={10}
+                        value={medicineDifficulty}
+                        onChange={(e) =>
+                          setMedicineDifficulty(
+                            Math.max(1, Math.min(10, Math.trunc(Number(e.target.value) || 1))),
+                          )
+                        }
+                        className="font-mono-num w-full rounded-lg border border-[#303a4f] bg-[#10141c] px-2 py-2 text-xs text-slate-100"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {isMasterOrLocal && (
+                  <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-amber-200">
+                    <input
+                      type="checkbox"
+                      checked={medicineOverride}
+                      onChange={(e) => setMedicineOverride(e.target.checked)}
+                      className="h-4 w-4 rounded accent-amber-400"
+                    />
+                    <span>Override Master (applica cura anche con 0 successi / senza oggetto)</span>
+                  </label>
+                )}
+
+                {/* 4. Action buttons */}
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  <button
+                    type="button"
+                    onClick={handleRollMedicine}
+                    className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-amber-400 px-4 py-2.5 text-sm font-extrabold text-slate-950 hover:bg-amber-300"
+                  >
+                    <Dices className="h-4 w-4" aria-hidden="true" />
+                    <span>Tira Prova Medicina ({medicinePoolPreview} d6)</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!medicineRoll && !(isMasterOrLocal && medicineOverride)}
+                    onClick={() => void handleApplyMedicine()}
+                    className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-emerald-500 px-4 py-2.5 text-sm font-extrabold text-slate-950 hover:bg-emerald-400 disabled:opacity-40"
+                  >
+                    <Stethoscope className="h-4 w-4" aria-hidden="true" />
+                    <span>Applica Cura</span>
+                  </button>
+                </div>
+
+                {/* Roll preview */}
+                {medicineRoll && (
+                  <div
+                    role="status"
+                    className={`space-y-2 rounded-xl border p-3.5 text-xs ${
+                      medicineRoll.succeeded
+                        ? 'border-emerald-500/45 bg-emerald-500/10 text-emerald-100'
+                        : 'border-red-500/45 bg-red-500/10 text-red-100'
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-bold">
+                        Risultato Medicina ({medicineRoll.dicePool} d6)
+                      </span>
+                      <span className="rounded bg-[#10141c] px-2 py-0.5 font-mono-num font-bold">
+                        {medicineRoll.successes} / {medicineRoll.difficulty} succ.
+                      </span>
+                    </div>
+                    <DiceTray dice={medicineRoll.roll.dice} label="Dadi Medicina" />
+                    <p>{medicineRoll.summaryIt}</p>
+                  </div>
+                )}
+
+                {/* Apply feedback */}
+                {medicineResultMsg && (
+                  <div
+                    role="status"
+                    className={`rounded-xl border px-3.5 py-2.5 text-xs font-semibold ${
+                      medicineResultMsg.ok
+                        ? 'border-emerald-500/45 bg-emerald-500/15 text-emerald-100'
+                        : 'border-red-500/45 bg-red-500/15 text-red-100'
+                    }`}
+                  >
+                    {medicineResultMsg.ok ? '✅ ' : '⚠️ '}
+                    {medicineResultMsg.text}
+                  </div>
+                )}
+              </>
+            )}
+          </div>
         )}
       </div>
     </dialog>

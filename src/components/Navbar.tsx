@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import {
   AlertCircle,
   Backpack,
+  BookOpen,
   Check,
   CheckCircle2,
   Copy,
@@ -11,6 +12,7 @@ import {
   Moon,
   Radio,
   RotateCcw,
+  ScrollText,
   Shield,
   Sparkles,
   Sun,
@@ -24,12 +26,16 @@ import {
   SCENE_ENVIRONMENT_LABELS_IT,
   TIME_OF_DAY_LABELS_IT,
   getNarrativeAbilityReminders,
+  normalizePokedexTracker,
   normalizeSceneClock,
 } from '../engine';
 import type { GameData } from '../hooks/useGameData';
+import { normalizeCampaignJournalState } from '../services/roomHelpers';
 import { useGameStore, type AppTab } from '../store/useGameStore';
 import { useRoomStore } from '../store/useRoomStore';
+import { CampaignJournalDialog } from './CampaignJournalDialog';
 import { LiveRoomDialog } from './LiveRoomDialog';
+import { PokedexDialog } from './PokedexDialog';
 import { ShopBagDialog } from './ShopBagDialog';
 import { SkillCheckDialog } from './SkillCheckDialog';
 import { TrainerDialog } from './TrainerDialog';
@@ -37,6 +43,7 @@ import { TrainerDialog } from './TrainerDialog';
 const TABS: Array<{ id: AppTab; label: string; icon: typeof Users }> = [
   { id: 'team', label: 'Squadra & Schede', icon: Users },
   { id: 'arena', label: 'Arena', icon: Swords },
+  { id: 'contest', label: 'Gare', icon: Sparkles },
   { id: 'master', label: 'Pannello Master', icon: Crown },
 ];
 
@@ -51,6 +58,8 @@ export function Navbar({ data }: { data: GameData | null }) {
   const defenseMode = useGameStore((s) => s.defenseMode);
   const setDefenseMode = useGameStore((s) => s.setDefenseMode);
   const localSceneClock = useGameStore((s) => s.sceneClock);
+  const localActiveContest = useGameStore((s) => s.activeContest);
+  const localCampaignJournal = useGameStore((s) => s.campaignJournal);
   const trainer = useGameStore((s) => s.trainer);
   const team = useGameStore((s) => s.team);
   const exportStateJson = useGameStore((s) => s.exportStateJson);
@@ -59,11 +68,15 @@ export function Navbar({ data }: { data: GameData | null }) {
   const roomStatus = useRoomStore((s) => s.status);
   const roomCode = useRoomStore((s) => s.roomCode);
   const roomDoc = useRoomStore((s) => s.roomDoc);
+  const roomPlayerId = useRoomStore((s) => s.playerId);
   const roomIsOnline = useRoomStore((s) => s.isOnline);
   const setRoomDefenseMode = useRoomStore((s) => s.setRoomDefenseMode);
 
   const isRoomLive = Boolean(
     roomCode && (roomStatus === 'connected' || roomStatus === 'reconnecting'),
+  );
+  const hasActiveContest = Boolean(
+    isRoomLive ? roomDoc?.activeContest : localActiveContest,
   );
   const effectiveDefenseMode =
     isRoomLive && roomDoc ? roomDoc.defenseMode : defenseMode;
@@ -74,12 +87,22 @@ export function Navbar({ data }: { data: GameData | null }) {
   const participantCount = roomDoc
     ? Object.keys(roomDoc.players ?? {}).length
     : 0;
+  const pokedexCaughtCount = normalizePokedexTracker(
+    isRoomLive && roomDoc?.players?.[roomPlayerId]?.pokedex
+      ? roomDoc.players[roomPlayerId].pokedex
+      : trainer.pokedex,
+  ).caughtSpeciesIds.length;
+  const activeObjectivesCount = normalizeCampaignJournalState(
+    isRoomLive && roomDoc ? roomDoc.campaignJournal : localCampaignJournal,
+  ).objectives.filter((o) => !o.completed).length;
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const copyTimerRef = useRef<number | null>(null);
   const [trainerOpen, setTrainerOpen] = useState(false);
   const [checksOpen, setChecksOpen] = useState(false);
   const [shopOpen, setShopOpen] = useState(false);
+  const [pokedexOpen, setPokedexOpen] = useState(false);
+  const [journalOpen, setJournalOpen] = useState(false);
   const [navCopied, setNavCopied] = useState(false);
   const [resetConfirm, setResetConfirm] = useState(false);
   const [dismissedSceneTag, setDismissedSceneTag] = useState<string>('');
@@ -229,7 +252,7 @@ export function Navbar({ data }: { data: GameData | null }) {
               Pokérole 3.0
             </span>
             <span className="block text-[11px] text-slate-400">
-              Companion GdR • alpha-2.4.S
+              Companion GdR • v3.0.0
             </span>
           </div>
         </div>
@@ -238,11 +261,12 @@ export function Navbar({ data }: { data: GameData | null }) {
           <div
             role="tablist"
             aria-label="Sezioni principali"
-            className={`grid gap-1 rounded-xl border border-[#283142] bg-[#10141c] p-1 md:flex ${visibleTabs.length === 2 ? 'grid-cols-2' : 'grid-cols-3'}`}
+            className={`grid gap-1 rounded-xl border border-[#283142] bg-[#10141c] p-1 md:flex ${visibleTabs.length === 4 ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-3'}`}
           >
             {visibleTabs.map((tab) => {
               const Icon = tab.icon;
               const selected = activeTab === tab.id;
+              const showLiveDot = tab.id === 'contest' && hasActiveContest;
               return (
                 <button
                   key={tab.id}
@@ -251,7 +275,7 @@ export function Navbar({ data }: { data: GameData | null }) {
                   aria-selected={selected}
                   id={`tab-${tab.id}`}
                   onClick={() => setActiveTab(tab.id)}
-                  className={`inline-flex flex-col items-center justify-center gap-1 rounded-lg px-2 py-1.5 text-[11px] font-semibold transition-colors sm:flex-row sm:gap-2 sm:px-3 sm:py-2 sm:text-sm ${
+                  className={`relative inline-flex flex-col items-center justify-center gap-1 rounded-lg px-2 py-1.5 text-[11px] font-semibold transition-colors sm:flex-row sm:gap-2 sm:px-3 sm:py-2 sm:text-sm ${
                     selected
                       ? 'bg-[#e5484d] text-white'
                       : 'text-slate-300 hover:bg-[#1c222e] hover:text-white'
@@ -259,6 +283,13 @@ export function Navbar({ data }: { data: GameData | null }) {
                 >
                   <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
                   <span className="leading-tight text-center">{tab.label}</span>
+                  {showLiveDot && (
+                    <span
+                      className="inline-flex h-2 w-2 shrink-0 rounded-full bg-amber-300 ring-2 ring-amber-400/40 animate-pulse"
+                      title="Gara Pokémon in corso"
+                      aria-label="Gara Pokémon in corso"
+                    />
+                  )}
                 </button>
               );
             })}
@@ -390,6 +421,35 @@ export function Navbar({ data }: { data: GameData | null }) {
 
           <button
             type="button"
+            onClick={() => setPokedexOpen(true)}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[#303a4f] bg-[#1c222e] px-2.5 py-1.5 text-xs font-medium text-slate-100 transition-colors hover:bg-[#262f40]"
+          >
+            <BookOpen className="h-3.5 w-3.5 text-sky-400" aria-hidden="true" />
+            <span>Pokédex</span>
+            {pokedexCaughtCount > 0 && (
+              <span className="font-mono-num rounded bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-bold text-emerald-200">
+                {pokedexCaughtCount}
+              </span>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setJournalOpen(true)}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[#303a4f] bg-[#1c222e] px-2.5 py-1.5 text-xs font-medium text-slate-100 transition-colors hover:bg-[#262f40]"
+            title="Apri Diario e Bacheca di Campagna"
+          >
+            <ScrollText className="h-3.5 w-3.5 text-amber-300" aria-hidden="true" />
+            <span>Diario</span>
+            {activeObjectivesCount > 0 && (
+              <span className="font-mono-num rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-bold text-amber-200">
+                {activeObjectivesCount}
+              </span>
+            )}
+          </button>
+
+          <button
+            type="button"
             onClick={() => setShopOpen(true)}
             className="inline-flex items-center gap-1.5 rounded-lg border border-[#303a4f] bg-[#1c222e] px-2.5 py-1.5 text-xs font-medium text-slate-100 transition-colors hover:bg-[#262f40]"
           >
@@ -512,6 +572,15 @@ export function Navbar({ data }: { data: GameData | null }) {
       </div>
 
       <TrainerDialog open={trainerOpen} onClose={() => setTrainerOpen(false)} />
+      <PokedexDialog
+        open={pokedexOpen}
+        onClose={() => setPokedexOpen(false)}
+        data={data}
+      />
+      <CampaignJournalDialog
+        open={journalOpen}
+        onClose={() => setJournalOpen(false)}
+      />
       <ShopBagDialog
         open={shopOpen}
         onClose={() => setShopOpen(false)}

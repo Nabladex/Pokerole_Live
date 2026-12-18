@@ -1,8 +1,10 @@
+import { hasAbility } from './abilities';
 import {
   probabilityAtLeastSuccesses,
   rollDicePool,
   type DiceRollResult,
 } from './dice';
+import { isHeldItemActive } from './heldItems';
 import { RANK_CONFIGS, calculateDerivedStats } from './ranks';
 import type {
   DefenseRuleMode,
@@ -407,3 +409,55 @@ export function recruitWildByFriendship(
     },
   };
 }
+
+export interface ResolveBallFetchInput {
+  captureSucceeded: boolean;
+  thrownBallId: string;
+  activeAllies: Array<{ refId: string; pokemon: PokemonInstance }>;
+  alreadyTriggeredRefIds?: string[];
+}
+
+export interface ResolveBallFetchResult {
+  triggered: boolean;
+  allyRefId?: string;
+  allyName?: string;
+  recoveredBallId?: string;
+  nextTriggeredRefIds?: string[];
+  noteIt?: string;
+}
+
+/**
+ * Raccattapalle (Ball Fetch): recovers the first failed Poké Ball once per battle
+ * if an active, conscious ally with Ball Fetch is not holding an active item.
+ */
+export function resolveBallFetchRecovery(
+  input: ResolveBallFetchInput,
+): ResolveBallFetchResult {
+  if (input.captureSucceeded) {
+    return { triggered: false };
+  }
+
+  const triggeredSet = new Set(input.alreadyTriggeredRefIds ?? []);
+  const eligible = input.activeAllies.find(
+    (ally) =>
+      ally.pokemon.currentHp > 0 &&
+      hasAbility(ally.pokemon, 'ball-fetch', 'raccattapalle') &&
+      !isHeldItemActive(ally.pokemon) &&
+      !triggeredSet.has(ally.refId),
+  );
+
+  if (!eligible) {
+    return { triggered: false };
+  }
+
+  const nextTriggeredRefIds = [...triggeredSet, eligible.refId];
+  return {
+    triggered: true,
+    allyRefId: eligible.refId,
+    allyName: eligible.pokemon.nickname,
+    recoveredBallId: input.thrownBallId,
+    nextTriggeredRefIds,
+    noteIt: `Raccattapalle (${eligible.pokemon.nickname}): recupera la ${input.thrownBallId} fallita!`,
+  };
+}
+

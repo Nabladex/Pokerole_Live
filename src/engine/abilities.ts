@@ -483,6 +483,10 @@ export interface DetectEntryAbilityInput {
   opponentItemKnockedOff?: boolean;
   /** Opponent current Will points for Pressione / Pressure. */
   opponentCurrentWill?: number;
+  /** Optional target refId & state flags for Sosia (Imposter). */
+  opponentRefId?: string;
+  opponentHasSubstitute?: boolean;
+  opponentIsTransformed?: boolean;
   promptId?: string;
 }
 
@@ -714,6 +718,9 @@ export function detectEntryAbilityPrompt(
   }
 
   if (basePrompt.kind === 'imposter') {
+    if (input.opponentHasSubstitute || input.opponentIsTransformed) {
+      return null;
+    }
     return {
       id,
       combatantRefId: input.combatantRefId,
@@ -723,6 +730,7 @@ export function detectEntryAbilityPrompt(
       abilityId: norm,
       abilityNameIt: basePrompt.nameIt,
       effectKind: 'imposter',
+      ...(input.opponentRefId ? { targetRefId: input.opponentRefId } : {}),
       summaryIt: `${input.pokemonName} (${basePrompt.nameIt}): si trasforma copiando statistiche, mosse e modificatori dell'avversario.`,
     };
   }

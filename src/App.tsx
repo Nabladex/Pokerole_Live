@@ -1,24 +1,27 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   Backpack,
   BellRing,
   CheckCircle2,
+  Dices,
   Heart,
   Loader2,
   Moon,
+  PlusCircle,
+  ShieldCheck,
+  Trash2,
+  Trophy,
   X,
+  XCircle,
 } from 'lucide-react';
 import {
   applyItemToPokemon,
   getInventoryCount,
   normalizeTrainer,
 } from './engine';
-import { ArenaTab } from './components/ArenaTab';
-import { MasterTab } from './components/MasterTab';
 import { Navbar } from './components/Navbar';
-import { SkillCheckDialog } from './components/SkillCheckDialog';
-import { TeamTab } from './components/TeamTab';
+import { PrivacyDialog } from './components/PrivacyDialog';
 import { WelcomeRoleScreen } from './components/WelcomeRoleScreen';
 import { useGameData, type GameData } from './hooks/useGameData';
 import { isMasterRequestPendingFor } from './services/roomHelpers';
@@ -30,6 +33,33 @@ import type {
   MasterItemOrRestRequest,
   MasterSkillCheckRequest,
 } from './types';
+
+const ArenaTab = lazy(() =>
+  import('./components/ArenaTab').then((m) => ({ default: m.ArenaTab })),
+);
+const ContestView = lazy(() =>
+  import('./components/ContestView').then((m) => ({ default: m.ContestView })),
+);
+const MasterTab = lazy(() =>
+  import('./components/MasterTab').then((m) => ({ default: m.MasterTab })),
+);
+const TeamTab = lazy(() =>
+  import('./components/TeamTab').then((m) => ({ default: m.TeamTab })),
+);
+const SkillCheckDialog = lazy(() =>
+  import('./components/SkillCheckDialog').then((m) => ({
+    default: m.SkillCheckDialog,
+  })),
+);
+
+function ViewFallback() {
+  return (
+    <div className="flex min-h-[30dvh] flex-col items-center justify-center gap-2 rounded-xl border border-[#283142] bg-[#151922]/60 py-10 text-slate-300">
+      <Loader2 className="h-5 w-5 animate-spin text-[#e5484d]" aria-hidden="true" />
+      <span className="text-xs font-medium">Caricamento vista...</span>
+    </div>
+  );
+}
 
 function describeMasterRequest(req: MasterActionRequest): string {
   const subj = req.subject === 'trainer' ? 'Allenatore' : 'Pokémon';
@@ -118,19 +148,11 @@ function MasterItemRestDialog({
   const [restMode, setRestMode] = useState<GroupRestMode>('camp');
   const [consumeFood, setConsumeFood] = useState<boolean>(true);
   const [feedbackMsg, setFeedbackMsg] = useState<string | null>(null);
+  const [lastInitReqId, setLastInitReqId] = useState<string | null>(null);
 
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-    if (open && !dialog.open) {
-      dialog.showModal();
-    } else if (!open && dialog.open) {
-      dialog.close();
-    }
-  }, [open]);
-
-  useEffect(() => {
-    if (!open || !request) return;
+  const activeInitKey = open && request ? request.id : null;
+  if (activeInitKey && request && lastInitReqId !== activeInitKey) {
+    setLastInitReqId(activeInitKey);
     setFeedbackMsg(null);
     const defaultPkmn =
       team.find((p) => p.instanceId === selectedTeamId)?.instanceId ??
@@ -149,7 +171,19 @@ function MasterItemRestDialog({
       setSelectedItemId(fallback?.id ?? '');
       setConsumeFromBag(Boolean(firstOwned));
     }
-  }, [open, request?.id]);
+  } else if (!activeInitKey && lastInitReqId !== null) {
+    setLastInitReqId(null);
+  }
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    if (open && !dialog.open) {
+      dialog.showModal();
+    } else if (!open && dialog.open) {
+      dialog.close();
+    }
+  }, [open]);
 
   const selectedItem = selectedItemId ? data?.itemsMap[selectedItemId] : undefined;
   const ownedQty = selectedItem ? getInventoryCount(trainer, selectedItem.id) : 0;
@@ -413,6 +447,16 @@ export function App() {
   const activeMasterRequest = useGameStore((s) => s.activeMasterRequest);
   const completeMasterRequest = useGameStore((s) => s.completeMasterRequest);
   const trainerName = useGameStore((s) => s.trainer.name);
+  const localExtendedCheck = useGameStore((s) => s.extendedCheck);
+  const advanceLocalExtendedCheckRound = useGameStore(
+    (s) => s.advanceLocalExtendedCheckRound,
+  );
+  const closeLocalExtendedCheck = useGameStore(
+    (s) => s.closeLocalExtendedCheck,
+  );
+  const clearLocalExtendedCheck = useGameStore(
+    (s) => s.clearLocalExtendedCheck,
+  );
 
   const roomCode = useRoomStore((s) => s.roomCode);
   const roomStatus = useRoomStore((s) => s.status);
@@ -422,6 +466,11 @@ export function App() {
   const completeRoomMasterRequest = useRoomStore(
     (s) => s.completeRoomMasterRequest,
   );
+  const advanceRoomExtendedCheckRound = useRoomStore(
+    (s) => s.advanceRoomExtendedCheckRound,
+  );
+  const closeRoomExtendedCheck = useRoomStore((s) => s.closeRoomExtendedCheck);
+  const clearRoomExtendedCheck = useRoomStore((s) => s.clearRoomExtendedCheck);
 
   const { data, loading, error } = useGameData();
 
@@ -432,6 +481,10 @@ export function App() {
   );
   const isLocalMaster = uiRole === 'master' || (isLive && roomRole === 'master');
   const isLocalPlayer = uiRole !== null && !isLocalMaster;
+  const activeExtendedCheck = isLive
+    ? (roomDoc?.extendedCheck ?? null)
+    : localExtendedCheck;
+  const canManageExtendedCheck = isLocalMaster || !isLive;
   const isRequestPending =
     isLocalPlayer && isMasterRequestPendingFor(activeMasterRequest, playerId);
 
@@ -442,11 +495,19 @@ export function App() {
     string | null
   >(null);
   const [skillRequestOpen, setSkillRequestOpen] = useState(false);
+  const [extendedDialogOpen, setExtendedDialogOpen] = useState(false);
+  const [extendedDialogToken, setExtendedDialogToken] = useState(0);
   const [skillRequestSnapshot, setSkillRequestSnapshot] =
     useState<MasterSkillCheckRequest | null>(null);
   const [itemRestOpen, setItemRestOpen] = useState(false);
+  const [privacyOpen, setPrivacyOpen] = useState(false);
   const [arenaFocusToken, setArenaFocusToken] = useState(0);
-  const lastHandledRequestIdRef = useRef<string | null>(null);
+  const [lastHandledRequestId, setLastHandledRequestId] = useState<string | null>(
+    null,
+  );
+  const [pendingArenaRedirectId, setPendingArenaRedirectId] = useState<
+    string | null
+  >(null);
 
   const isEffectivePending =
     isRequestPending &&
@@ -471,6 +532,12 @@ export function App() {
     };
   }, []);
 
+  useEffect(() => {
+    if (pendingArenaRedirectId) {
+      setActiveTab('arena');
+    }
+  }, [pendingArenaRedirectId, setActiveTab]);
+
   const openRequestUi = (req: MasterActionRequest) => {
     if (req.kind === 'skill_check') {
       setSkillRequestSnapshot(req);
@@ -485,21 +552,36 @@ export function App() {
     setArenaFocusToken((t) => t + 1);
   };
 
-  useEffect(() => {
-    if (!activeMasterRequest) {
-      lastHandledRequestIdRef.current = null;
+  if (!activeMasterRequest) {
+    if (
+      lastHandledRequestId !== null ||
+      dismissedRequestId !== null ||
+      locallyCompletedRequestId !== null ||
+      itemRestOpen ||
+      pendingArenaRedirectId !== null
+    ) {
+      setLastHandledRequestId(null);
       setDismissedRequestId(null);
       setLocallyCompletedRequestId(null);
       setItemRestOpen(false);
-      return;
+      setPendingArenaRedirectId(null);
     }
-    if (!isEffectivePending) return;
-    if (dismissedRequestId === activeMasterRequest.id) return;
-    if (lastHandledRequestIdRef.current === activeMasterRequest.id) return;
-
-    lastHandledRequestIdRef.current = activeMasterRequest.id;
-    openRequestUi(activeMasterRequest);
-  }, [activeMasterRequest, isEffectivePending, dismissedRequestId]);
+  } else if (
+    isEffectivePending &&
+    dismissedRequestId !== activeMasterRequest.id &&
+    lastHandledRequestId !== activeMasterRequest.id
+  ) {
+    setLastHandledRequestId(activeMasterRequest.id);
+    if (activeMasterRequest.kind === 'skill_check') {
+      setSkillRequestSnapshot(activeMasterRequest);
+      setSkillRequestOpen(true);
+    } else if (activeMasterRequest.kind === 'item_or_rest') {
+      setItemRestOpen(true);
+    } else {
+      setPendingArenaRedirectId(activeMasterRequest.id);
+      setArenaFocusToken((t) => t + 1);
+    }
+  }
 
   const handleCompleteMasterRequest = (outcome: string) => {
     if (
@@ -626,44 +708,301 @@ export function App() {
         {data && uiRole === null && <WelcomeRoleScreen />}
 
         {data && uiRole !== null && (
-          <div role="tabpanel" aria-labelledby={`tab-${activeTab}`}>
-            {activeTab === 'team' && <TeamTab data={data} />}
-            {activeTab === 'arena' && (
-              <ArenaTab
-                data={data}
-                pendingArenaRequest={pendingArenaRequest}
-                arenaFocusToken={arenaFocusToken}
-                onCompleteMasterRequest={handleCompleteMasterRequest}
-                onDismissMasterRequest={handleDismissCurrentRequest}
-              />
+          <>
+            {activeExtendedCheck && (
+              <section
+                aria-label="Prova Estesa di Gruppo"
+                className={`mb-4 rounded-xl border p-3.5 text-xs shadow-sm ${
+                  activeExtendedCheck.status === 'succeeded'
+                    ? 'border-emerald-500/45 bg-emerald-950/25 text-emerald-100'
+                    : activeExtendedCheck.status === 'failed'
+                      ? 'border-red-500/45 bg-red-950/25 text-red-100'
+                      : 'border-amber-400/40 bg-[#151922] text-slate-100'
+                }`}
+              >
+                {(() => {
+                  const pct = Math.min(
+                    100,
+                    Math.round(
+                      (activeExtendedCheck.currentSuccesses /
+                        Math.max(1, activeExtendedCheck.targetSuccesses)) *
+                        100,
+                    ),
+                  );
+                  const orderedContribs = [...activeExtendedCheck.contributions].reverse();
+                  const recentContribs = orderedContribs.slice(0, 3);
+                  const olderContribs = orderedContribs.slice(3);
+                  return (
+                    <div className="space-y-2.5">
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div className="min-w-0 space-y-1">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="font-extrabold text-sm text-slate-100">
+                              {activeExtendedCheck.title}
+                            </span>
+                            <span
+                              className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                                activeExtendedCheck.status === 'active'
+                                  ? 'bg-emerald-500/20 text-emerald-300'
+                                  : activeExtendedCheck.status === 'succeeded'
+                                    ? 'bg-amber-500/25 text-amber-200'
+                                    : 'bg-red-500/25 text-red-200'
+                              }`}
+                            >
+                              {activeExtendedCheck.status === 'active' ? (
+                                <>🟢 In corso</>
+                              ) : activeExtendedCheck.status === 'succeeded' ? (
+                                <>
+                                  <Trophy className="h-3 w-3" aria-hidden="true" />
+                                  Riuscita
+                                </>
+                              ) : (
+                                <>
+                                  <XCircle className="h-3 w-3" aria-hidden="true" />
+                                  Fallita
+                                </>
+                              )}
+                            </span>
+                            <span className="rounded-full border border-[#303a4f] bg-[#10141c] px-2 py-0.5 text-[10px] font-bold text-slate-300">
+                              Round {activeExtendedCheck.currentRound}
+                              {activeExtendedCheck.maxRounds
+                                ? ` / ${activeExtendedCheck.maxRounds}`
+                                : ''}
+                            </span>
+                            {(activeExtendedCheck.suggestedAttribute ||
+                              activeExtendedCheck.suggestedSkill) && (
+                              <span className="rounded-full border border-sky-500/30 bg-sky-500/10 px-2 py-0.5 text-[10px] font-semibold text-sky-200">
+                                Suggerito:{' '}
+                                {[
+                                  activeExtendedCheck.suggestedAttribute,
+                                  activeExtendedCheck.suggestedSkill,
+                                ]
+                                  .filter(Boolean)
+                                  .join(' + ')}
+                              </span>
+                            )}
+                          </div>
+                          {activeExtendedCheck.description && (
+                            <p className="text-[11px] text-slate-300">
+                              {activeExtendedCheck.description}
+                            </p>
+                          )}
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {activeExtendedCheck.status === 'active' && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setExtendedDialogToken((t) => t + 1);
+                                setExtendedDialogOpen(true);
+                              }}
+                              className="inline-flex min-h-8 items-center gap-1.5 rounded-lg bg-amber-400 px-3 py-1 text-xs font-extrabold text-slate-950 hover:bg-amber-300"
+                            >
+                              <Dices className="h-3.5 w-3.5" aria-hidden="true" />
+                              <span>Contribuisci alla Prova</span>
+                            </button>
+                          )}
+
+                          {canManageExtendedCheck &&
+                            activeExtendedCheck.status === 'active' && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (isLive) {
+                                      void advanceRoomExtendedCheckRound();
+                                    } else {
+                                      advanceLocalExtendedCheckRound();
+                                    }
+                                  }}
+                                  className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-[#303a4f] bg-[#10141c] px-2.5 py-1 text-[11px] font-bold text-slate-200 hover:bg-[#1c222e]"
+                                >
+                                  <PlusCircle
+                                    className="h-3.5 w-3.5"
+                                    aria-hidden="true"
+                                  />
+                                  <span>+1 Round</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (isLive) {
+                                      void closeRoomExtendedCheck();
+                                    } else {
+                                      closeLocalExtendedCheck();
+                                    }
+                                  }}
+                                  className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-red-500/40 bg-red-500/15 px-2.5 py-1 text-[11px] font-bold text-red-200 hover:bg-red-500/25"
+                                >
+                                  <span>Chiudi</span>
+                                </button>
+                              </>
+                            )}
+
+                          {canManageExtendedCheck && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (isLive) {
+                                  void clearRoomExtendedCheck();
+                                } else {
+                                  clearLocalExtendedCheck();
+                                }
+                              }}
+                              title="Rimuovi barra Prova Estesa"
+                              className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-[#303a4f] bg-[#10141c] px-2.5 py-1 text-[11px] font-semibold text-slate-300 hover:bg-[#1c222e] hover:text-white"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                              <span className="hidden sm:inline">Rimuovi barra</span>
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Animated progress bar */}
+                      <div className="space-y-1">
+                        <div className="flex items-center justify-between text-[11px] font-semibold">
+                          <span className="text-slate-300">Progresso di gruppo</span>
+                          <span className="font-mono-num text-amber-200">
+                            {activeExtendedCheck.currentSuccesses} /{' '}
+                            {activeExtendedCheck.targetSuccesses} successi ({pct}%)
+                          </span>
+                        </div>
+                        <div
+                          className="h-2.5 w-full overflow-hidden rounded-full bg-[#10141c] ring-1 ring-inset ring-[#283142]"
+                          role="progressbar"
+                          aria-valuenow={activeExtendedCheck.currentSuccesses}
+                          aria-valuemin={0}
+                          aria-valuemax={activeExtendedCheck.targetSuccesses}
+                          aria-label={`Progresso prova estesa: ${activeExtendedCheck.currentSuccesses} su ${activeExtendedCheck.targetSuccesses} successi`}
+                        >
+                          <div
+                            className={`h-full rounded-full transition-all duration-500 ease-out ${
+                              activeExtendedCheck.status === 'succeeded'
+                                ? 'bg-emerald-400'
+                                : activeExtendedCheck.status === 'failed'
+                                  ? 'bg-red-500'
+                                  : 'bg-amber-400'
+                            }`}
+                            style={{ width: `${pct}%` }}
+                          />
+                        </div>
+                      </div>
+
+                      {/* Contributions list */}
+                      {orderedContribs.length > 0 && (
+                        <div className="space-y-1.5 border-t border-[#283142]/80 pt-2">
+                          <ul className="flex flex-wrap gap-1.5">
+                            {recentContribs.map((c) => (
+                              <li
+                                key={c.id}
+                                className="rounded-md border border-[#283142] bg-[#10141c] px-2 py-0.5 text-[11px] text-slate-200"
+                              >
+                                <span className="font-semibold">{c.playerName}</span>{' '}
+                                <span className="text-slate-400">({c.actorName})</span>:{' '}
+                                <span className="font-mono-num font-bold text-emerald-300">
+                                  +{c.successes}
+                                </span>{' '}
+                                successi{' '}
+                                <span className="text-slate-400">[R{c.round}]</span>
+                              </li>
+                            ))}
+                          </ul>
+                          {olderContribs.length > 0 && (
+                            <details className="text-[11px] text-slate-300">
+                              <summary className="cursor-pointer font-semibold text-amber-300 hover:underline">
+                                Mostra tutti i contributi ({orderedContribs.length})
+                              </summary>
+                              <ul className="mt-1.5 flex flex-wrap gap-1.5">
+                                {olderContribs.map((c) => (
+                                  <li
+                                    key={c.id}
+                                    className="rounded-md border border-[#283142] bg-[#10141c] px-2 py-0.5 text-[11px] text-slate-300"
+                                  >
+                                    <span className="font-semibold">{c.playerName}</span>{' '}
+                                    <span className="text-slate-400">
+                                      ({c.actorName})
+                                    </span>
+                                    :{' '}
+                                    <span className="font-mono-num font-bold text-emerald-300">
+                                      +{c.successes}
+                                    </span>{' '}
+                                    successi{' '}
+                                    <span className="text-slate-400">[R{c.round}]</span>
+                                  </li>
+                                ))}
+                              </ul>
+                            </details>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
+              </section>
             )}
-            {activeTab === 'master' && <MasterTab data={data} />}
-          </div>
+
+            <div role="tabpanel" aria-labelledby={`tab-${activeTab}`}>
+              <Suspense fallback={<ViewFallback />}>
+                {activeTab === 'team' && <TeamTab data={data} />}
+                {activeTab === 'arena' && (
+                  <ArenaTab
+                    data={data}
+                    pendingArenaRequest={pendingArenaRequest}
+                    arenaFocusToken={arenaFocusToken}
+                    onCompleteMasterRequest={handleCompleteMasterRequest}
+                    onDismissMasterRequest={handleDismissCurrentRequest}
+                  />
+                )}
+                {activeTab === 'contest' && <ContestView data={data} />}
+                {activeTab === 'master' && <MasterTab data={data} />}
+              </Suspense>
+            </div>
+          </>
         )}
       </main>
 
-      <SkillCheckDialog
-        open={skillRequestOpen}
-        onClose={() => {
-          setSkillRequestOpen(false);
-          if (
-            activeMasterRequest &&
-            skillRequestSnapshot &&
-            activeMasterRequest.id === skillRequestSnapshot.id &&
-            isEffectivePending
-          ) {
-            setDismissedRequestId(activeMasterRequest.id);
-          }
-        }}
-        data={data}
-        masterRequest={skillRequestSnapshot}
-        masterRequestPending={Boolean(
-          skillRequestSnapshot &&
-            activeMasterRequest?.id === skillRequestSnapshot.id &&
-            isEffectivePending,
-        )}
-        onCompleteMasterRequest={handleCompleteMasterRequest}
-      />
+      {(skillRequestOpen || extendedDialogOpen) && (
+        <Suspense fallback={null}>
+          <SkillCheckDialog
+            open={skillRequestOpen || extendedDialogOpen}
+            onClose={() => {
+              setSkillRequestOpen(false);
+              setExtendedDialogOpen(false);
+              if (
+                activeMasterRequest &&
+                skillRequestSnapshot &&
+                activeMasterRequest.id === skillRequestSnapshot.id &&
+                isEffectivePending
+              ) {
+                setDismissedRequestId(activeMasterRequest.id);
+              }
+            }}
+            data={data}
+            masterRequest={extendedDialogOpen ? null : skillRequestSnapshot}
+            masterRequestPending={Boolean(
+              !extendedDialogOpen &&
+                skillRequestSnapshot &&
+                activeMasterRequest?.id === skillRequestSnapshot.id &&
+                isEffectivePending,
+            )}
+            onCompleteMasterRequest={handleCompleteMasterRequest}
+            initialMode={extendedDialogOpen ? 'extended' : 'standard'}
+            extendedPrefillToken={extendedDialogToken}
+            prefillAttribute={
+              extendedDialogOpen
+                ? activeExtendedCheck?.suggestedAttribute
+                : undefined
+            }
+            prefillSkill={
+              extendedDialogOpen
+                ? activeExtendedCheck?.suggestedSkill
+                : undefined
+            }
+          />
+        </Suspense>
+      )}
 
       <MasterItemRestDialog
         open={itemRestOpen}
@@ -686,11 +1025,29 @@ export function App() {
         onComplete={handleCompleteMasterRequest}
       />
 
+      <PrivacyDialog
+        open={privacyOpen}
+        onClose={() => setPrivacyOpen(false)}
+      />
+
       <footer className="border-t border-[#283142] bg-[#151922] px-4 py-3 text-center text-xs text-slate-400">
-        Pokérole 3.0 Companion GdR (alpha-2.4.S) • Salvataggio automatico su localStorage •{' '}
-        {roomCode && (roomStatus === 'connected' || roomStatus === 'reconnecting')
-          ? `Stanza Live ${roomCode} (${roomStatus === 'connected' ? 'Connesso' : 'Riconnessione...'})`
-          : 'Formule conformi al Corebook v3'}
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-center gap-x-2 gap-y-1">
+          <span>
+            Pokérole 3.0 Companion GdR (<strong className="text-slate-200">v3.0.0</strong>) • Salvataggio automatico su localStorage •{' '}
+            {roomCode && (roomStatus === 'connected' || roomStatus === 'reconnecting')
+              ? `Stanza Live ${roomCode} (${roomStatus === 'connected' ? 'Connesso' : 'Riconnessione...'})`
+              : 'Formule conformi al Corebook v3'}
+          </span>
+          <span aria-hidden="true">•</span>
+          <button
+            type="button"
+            onClick={() => setPrivacyOpen(true)}
+            className="inline-flex items-center gap-1 font-medium text-sky-300 underline-offset-2 transition-colors hover:text-sky-200 hover:underline"
+          >
+            <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Privacy &amp; Info</span>
+          </button>
+        </div>
       </footer>
     </div>
   );

@@ -1,23 +1,32 @@
 import { useState } from 'react';
 import {
+  Award,
   BellRing,
   BookmarkPlus,
+  BookOpen,
   CheckCircle2,
   Coins,
   Crown,
   Dices,
+  Download,
+  Egg,
   Eye,
   EyeOff,
+  Flag,
   Gift,
+  HardDrive,
   Heart,
   Moon,
   Play,
+  Plus,
   Radio,
   RefreshCw,
+  Save,
   Sparkles,
   Sun,
   Swords,
   Trash2,
+  Upload,
   Users,
   X,
 } from 'lucide-react';
@@ -32,6 +41,7 @@ import {
   advanceSceneClock,
   calculateDerivedStats,
   createSecretMasterRoll,
+  evaluateTrainerRankPromotion,
   generateHabitatEncounter,
   generateHordeEncounter,
   generateQuickLootForRank,
@@ -67,34 +77,44 @@ import type { GameData } from '../hooks/useGameData';
 import {
   DEFAULT_ROOM_PLAYER_MONEY,
   makeCombatantRef,
+  normalizeCampaignJournalState,
+  parseLiveRoomSnapshotJson,
   type BattleFormationPayload,
+  type LiveRoomCampaignSnapshot,
 } from '../services/roomHelpers';
 import { updateRoomFields } from '../services/roomService';
 import { useGameStore } from '../store/useGameStore';
 import { useRoomStore } from '../store/useRoomStore';
-import type {
-  ArenaReactionKind,
-  AttributeOrTraitKey,
-  BattleFormat,
-  BattlefieldState,
-  GroupRestMode,
-  MasterActionRequest,
-  MasterActionRequestInput,
-  MasterItemOrRestKind,
-  MasterRequestSubject,
-  MasterRequestTargets,
-  MasterSwitchKind,
-  NpcTrainer,
-  PhysicalAttributeKey,
-  PokemonInstance,
-  PokemonSkillKey,
-  RankId,
-  SceneClock,
-  SceneEnvironmentId,
-  SkillKey,
-  TimeOfDayId,
-  TurnTrackerState,
-  WildArchetype,
+import {
+  DEFAULT_MANUAL_NEW_DAY_OPTIONS,
+  type ArenaReactionKind,
+  type AttributeOrTraitKey,
+  type BattleFormat,
+  type BattlefieldState,
+  type CampaignJournalEntry,
+  type CampaignJournalState,
+  type CampaignObjective,
+  type ExtendedCheckState,
+  type GroupRestMode,
+  type ManualNewDayOptions,
+  type ManualNewDayReport,
+  type MasterActionRequest,
+  type MasterActionRequestInput,
+  type MasterItemOrRestKind,
+  type MasterRequestSubject,
+  type MasterRequestTargets,
+  type MasterSwitchKind,
+  type NpcTrainer,
+  type PhysicalAttributeKey,
+  type PokemonInstance,
+  type PokemonSkillKey,
+  type RankId,
+  type SceneClock,
+  type SceneEnvironmentId,
+  type SkillKey,
+  type TimeOfDayId,
+  type TurnTrackerState,
+  type WildArchetype,
 } from '../types';
 import { DotTrack } from './DotTrack';
 import { PokemonSprite } from './PokemonSprite';
@@ -343,9 +363,37 @@ export function MasterTab({ data }: MasterTabProps) {
   const applyLocalGroupReward = useGameStore((s) => s.applyLocalGroupReward);
   const applyLocalPartyRest = useGameStore((s) => s.applyLocalPartyRest);
   const appendCombatLog = useGameStore((s) => s.appendCombatLog);
+  const localBox = useGameStore((s) => s.box);
   const localActiveMasterRequest = useGameStore((s) => s.activeMasterRequest);
   const sendMasterRequest = useGameStore((s) => s.sendMasterRequest);
   const clearMasterRequest = useGameStore((s) => s.clearMasterRequest);
+  const localExtendedCheck = useGameStore((s) => s.extendedCheck);
+  const localCampaignJournal = useGameStore((s) => s.campaignJournal);
+  const localLastNewDayReport = useGameStore((s) => s.lastNewDayReport);
+  const runLocalManualNewDayTick = useGameStore(
+    (s) => s.runLocalManualNewDayTick,
+  );
+  const applyLocalPokemonCenterHeal = useGameStore(
+    (s) => s.applyLocalPokemonCenterHeal,
+  );
+  const startLocalExtendedCheck = useGameStore(
+    (s) => s.startLocalExtendedCheck,
+  );
+  const advanceLocalExtendedCheckRound = useGameStore(
+    (s) => s.advanceLocalExtendedCheckRound,
+  );
+  const closeLocalExtendedCheck = useGameStore(
+    (s) => s.closeLocalExtendedCheck,
+  );
+  const clearLocalExtendedCheck = useGameStore(
+    (s) => s.clearLocalExtendedCheck,
+  );
+  const awardLocalBadge = useGameStore((s) => s.awardLocalBadge);
+  const awardLocalRibbon = useGameStore((s) => s.awardLocalRibbon);
+  const addLocalEgg = useGameStore((s) => s.addLocalEgg);
+  const saveLocalCampaignJournal = useGameStore(
+    (s) => s.saveLocalCampaignJournal,
+  );
 
   const roomStatus = useRoomStore((s) => s.status);
   const roomCode = useRoomStore((s) => s.roomCode);
@@ -375,6 +423,30 @@ export function MasterTab({ data }: MasterTabProps) {
   const appendRoomLog = useRoomStore((s) => s.appendRoomLog);
   const sendRoomMasterRequest = useRoomStore((s) => s.sendRoomMasterRequest);
   const clearRoomMasterRequest = useRoomStore((s) => s.clearRoomMasterRequest);
+  const runRoomManualNewDayTick = useRoomStore(
+    (s) => s.runRoomManualNewDayTick,
+  );
+  const applyRoomPokemonCenterHeal = useRoomStore(
+    (s) => s.applyRoomPokemonCenterHeal,
+  );
+  const startRoomExtendedCheck = useRoomStore((s) => s.startRoomExtendedCheck);
+  const advanceRoomExtendedCheckRound = useRoomStore(
+    (s) => s.advanceRoomExtendedCheckRound,
+  );
+  const closeRoomExtendedCheck = useRoomStore((s) => s.closeRoomExtendedCheck);
+  const clearRoomExtendedCheck = useRoomStore((s) => s.clearRoomExtendedCheck);
+  const awardRoomPlayerBadge = useRoomStore((s) => s.awardRoomPlayerBadge);
+  const awardRoomPlayerRibbon = useRoomStore((s) => s.awardRoomPlayerRibbon);
+  const addRoomEgg = useRoomStore((s) => s.addRoomEgg);
+  const saveRoomCampaignJournal = useRoomStore(
+    (s) => s.saveRoomCampaignJournal,
+  );
+  const exportCurrentRoomSnapshotJson = useRoomStore(
+    (s) => s.exportCurrentRoomSnapshotJson,
+  );
+  const restoreRoomFromSnapshot = useRoomStore(
+    (s) => s.restoreRoomFromSnapshot,
+  );
 
   const isLive = Boolean(
     roomCode &&
@@ -399,7 +471,68 @@ export function MasterTab({ data }: MasterTabProps) {
     isLive && roomDoc
       ? (roomDoc.masterRequest ?? null)
       : localActiveMasterRequest;
+  const activeExtendedCheck: ExtendedCheckState | null =
+    isLive && roomDoc ? (roomDoc.extendedCheck ?? null) : localExtendedCheck;
+  const activeCampaignJournal: CampaignJournalState =
+    isLive && roomDoc
+      ? normalizeCampaignJournalState(roomDoc.campaignJournal)
+      : normalizeCampaignJournalState(localCampaignJournal);
+  const activeLastNewDayReport: ManualNewDayReport | null =
+    isLive && roomDoc
+      ? (roomDoc.lastNewDayReport ?? null)
+      : localLastNewDayReport;
   const localTrainer = normalizeTrainer(rawTrainer);
+
+  // Blocco 3.0-J: Tick Manuale Nuovo Giorno & Centro Pokémon di Gruppo
+  const [newDayPanelOpen, setNewDayPanelOpen] = useState<boolean>(true);
+  const [tickOptions, setTickOptions] = useState<ManualNewDayOptions>(() => ({
+    ...DEFAULT_MANUAL_NEW_DAY_OPTIONS,
+  }));
+  const [tickSelectedPlayerIds, setTickSelectedPlayerIds] = useState<
+    string[] | null
+  >(null);
+  const [pokeCenterIncludePcBox, setPokeCenterIncludePcBox] =
+    useState<boolean>(false);
+  const [pokeCenterRechargeKeyStone, setPokeCenterRechargeKeyStone] =
+    useState<boolean>(true);
+  const [tickBusy, setTickBusy] = useState<boolean>(false);
+
+  // Blocco 3.0-J: Medaglie, Fiocchi & Uova (1-clic)
+  const [awardTargetId, setAwardTargetId] = useState<string>('all');
+  const [badgeNameInput, setBadgeNameInput] = useState<string>('');
+  const [ribbonNameInput, setRibbonNameInput] = useState<string>('');
+  const [eggPanelOpen, setEggPanelOpen] = useState<boolean>(false);
+  const [eggLabelInput, setEggLabelInput] = useState<string>('Uovo Misterioso');
+  const [eggSpeciesId, setEggSpeciesId] = useState<string>('');
+  const [eggDaysInput, setEggDaysInput] = useState<number>(5);
+
+  // Blocco 3.0-J: Prove Estese di Gruppo Live
+  const [extCheckPanelOpen, setExtCheckPanelOpen] = useState<boolean>(true);
+  const [extTitle, setExtTitle] = useState<string>('');
+  const [extDescription, setExtDescription] = useState<string>('');
+  const [extTargetSuccesses, setExtTargetSuccesses] = useState<number>(6);
+  const [extMaxRounds, setExtMaxRounds] = useState<string>('');
+  const [extSuggestedAttr, setExtSuggestedAttr] = useState<string>('');
+  const [extSuggestedSkill, setExtSuggestedSkill] = useState<string>('');
+
+  // Blocco 3.0-J: Diario & Bacheca di Sessione Condivisa
+  const [pinnedDraft, setPinnedDraft] = useState<string | null>(null);
+  const [newObjectiveText, setNewObjectiveText] = useState<string>('');
+  const [newEntryTitle, setNewEntryTitle] = useState<string>('');
+  const [newEntryCategory, setNewEntryCategory] =
+    useState<CampaignJournalEntry['category']>('note');
+  const [newEntryBody, setNewEntryBody] = useState<string>('');
+
+  // Blocco 3.0-J: Snapshot JSON Stanza Live
+  const [snapshotStatusMsg, setSnapshotStatusMsg] = useState<{
+    kind: 'ok' | 'error';
+    text: string;
+  } | null>(null);
+  const [pendingSnapshot, setPendingSnapshot] = useState<{
+    rawJson: string;
+    snapshot: LiveRoomCampaignSnapshot;
+  } | null>(null);
+  const [snapshotRestoring, setSnapshotRestoring] = useState<boolean>(false);
 
   const [rewardItemId, setRewardItemId] = useState<string>(
     data.items[0]?.id ?? 'poke-ball',
@@ -1164,6 +1297,498 @@ export function MasterTab({ data }: MasterTabProps) {
       appendCombatLog('info', res.summaryText);
     }
   };
+
+  // --- Blocco 3.0-J: Handlers Campagna Master ---
+  const allRoomPlayerIds = roomParticipants.map((p) => p.playerId);
+  const effectiveTickTargetIds = (
+    tickSelectedPlayerIds ?? allRoomPlayerIds
+  ).filter((id) => roomParticipants.some((p) => p.playerId === id));
+
+  const toggleTickTarget = (playerId: string) => {
+    const cur = effectiveTickTargetIds;
+    const next = cur.includes(playerId)
+      ? cur.filter((id) => id !== playerId)
+      : [...cur, playerId];
+    setTickSelectedPlayerIds(next);
+  };
+
+  const handleRunManualNewDayTick = async () => {
+    if (tickBusy) return;
+    const safeDays = Math.max(1, Math.min(365, Math.trunc(tickOptions.days) || 1));
+    const opts: ManualNewDayOptions = { ...tickOptions, days: safeDays };
+    setTickBusy(true);
+    try {
+      if (isLive) {
+        if (effectiveTickTargetIds.length === 0) {
+          setMasterToast(
+            'Seleziona almeno un giocatore bersaglio per il Tick Nuovo Giorno.',
+          );
+          return;
+        }
+        const report = await runRoomManualNewDayTick({
+          targetPlayerIds: effectiveTickTargetIds,
+          options: opts,
+          speciesMap: data.speciesMap,
+          itemsMap: data.itemsMap,
+        });
+        if (report) {
+          const msg = `☀️ [Master] Tick Nuovo Giorno (+${report.daysAdvanced}g) completato per ${effectiveTickTargetIds.length} giocator${effectiveTickTargetIds.length === 1 ? 'e' : 'i'}.`;
+          setMasterToast(msg);
+          void appendRoomLog('info', msg);
+        } else {
+          setMasterToast('Impossibile eseguire il Tick Nuovo Giorno nella stanza.');
+        }
+      } else {
+        const report = runLocalManualNewDayTick({
+          options: opts,
+          speciesMap: data.speciesMap,
+          itemsMap: data.itemsMap,
+        });
+        const msg = `☀️ [Master Locale] Tick Nuovo Giorno (+${report.daysAdvanced}g) completato.`;
+        setMasterToast(msg);
+        appendCombatLog('info', msg);
+      }
+    } finally {
+      setTickBusy(false);
+    }
+  };
+
+  const handleRunPokemonCenterGroupHeal = async () => {
+    if (tickBusy) return;
+    setTickBusy(true);
+    try {
+      if (isLive) {
+        if (effectiveTickTargetIds.length === 0) {
+          setMasterToast(
+            'Seleziona almeno un giocatore bersaglio per il Centro Pokémon.',
+          );
+          return;
+        }
+        const res = await applyRoomPokemonCenterHeal(effectiveTickTargetIds, {
+          speciesMap: data.speciesMap,
+          includePcBox: pokeCenterIncludePcBox,
+          rechargeKeyStone: pokeCenterRechargeKeyStone,
+        });
+        if (res) {
+          const msg = `🏥 [Master] Centro Pokémon (Gruppo): curati ${res.totalHealedCount} Pokémon su ${res.healedPlayerIds.length} giocator${res.healedPlayerIds.length === 1 ? 'e' : 'i'}${pokeCenterIncludePcBox ? ' (Box PC incluso)' : ''}${pokeCenterRechargeKeyStone ? ' + Pietrachiave 10/10' : ''}.`;
+          setMasterToast(msg);
+          void appendRoomLog('info', msg);
+        } else {
+          setMasterToast('Nessun giocatore aggiornato dal Centro Pokémon.');
+        }
+      } else {
+        const res = applyLocalPokemonCenterHeal({
+          speciesMap: data.speciesMap,
+          includePcBox: pokeCenterIncludePcBox,
+          rechargeKeyStone: pokeCenterRechargeKeyStone,
+        });
+        const msg = `🏥 [Master Locale] ${res.summaryIt}`;
+        setMasterToast(msg);
+        appendCombatLog('info', msg);
+      }
+    } finally {
+      setTickBusy(false);
+    }
+  };
+
+  const effectiveAwardTargetId =
+    awardTargetId === 'all' ||
+    roomParticipants.some((p) => p.playerId === awardTargetId)
+      ? awardTargetId
+      : 'all';
+
+  const resolveAwardTargetIds = (): string[] => {
+    if (!isLive) return [];
+    if (effectiveAwardTargetId === 'all') {
+      return defaultRewardTargets.length > 0
+        ? defaultRewardTargets
+        : allRoomPlayerIds;
+    }
+    return [effectiveAwardTargetId];
+  };
+
+  const handleAwardBadge = async () => {
+    const trimmed = badgeNameInput.trim();
+    if (!trimmed) {
+      setMasterToast('Inserisci il nome della Medaglia da consegnare.');
+      return;
+    }
+    if (isLive) {
+      const targets = resolveAwardTargetIds();
+      if (targets.length === 0) {
+        setMasterToast('Nessun giocatore destinatario disponibile.');
+        return;
+      }
+      let addedCount = 0;
+      for (const pid of targets) {
+        const res = await awardRoomPlayerBadge(pid, trimmed);
+        if (res.ok && res.added) addedCount += 1;
+      }
+      const msg =
+        addedCount > 0
+          ? `🏅 [Master] Medaglia "${trimmed}" consegnata a ${addedCount} giocator${addedCount === 1 ? 'e' : 'i'}.`
+          : `🏅 Medaglia "${trimmed}" già presente sui destinatari selezionati.`;
+      setMasterToast(msg);
+      if (addedCount > 0) void appendRoomLog('info', msg);
+    } else {
+      const res = awardLocalBadge(trimmed);
+      const msg = res.added
+        ? `🏅 [Master Locale] Medaglia "${trimmed}" consegnata a ${localTrainer.name} (totale: ${res.totalBadges}).`
+        : `🏅 ${localTrainer.name} possiede già la Medaglia "${trimmed}".`;
+      setMasterToast(msg);
+      if (res.added) appendCombatLog('info', msg);
+    }
+    setBadgeNameInput('');
+  };
+
+  const handleAwardRibbon = async () => {
+    const trimmed = ribbonNameInput.trim();
+    if (!trimmed) {
+      setMasterToast('Inserisci il nome del Fiocco Gara da consegnare.');
+      return;
+    }
+    if (isLive) {
+      const targets = resolveAwardTargetIds();
+      if (targets.length === 0) {
+        setMasterToast('Nessun giocatore destinatario disponibile.');
+        return;
+      }
+      let addedCount = 0;
+      for (const pid of targets) {
+        const res = await awardRoomPlayerRibbon(pid, trimmed);
+        if (res.ok && res.added) addedCount += 1;
+      }
+      const msg =
+        addedCount > 0
+          ? `🎀 [Master] Fiocco "${trimmed}" consegnato a ${addedCount} giocator${addedCount === 1 ? 'e' : 'i'}.`
+          : `🎀 Fiocco "${trimmed}" già presente sui destinatari selezionati.`;
+      setMasterToast(msg);
+      if (addedCount > 0) void appendRoomLog('info', msg);
+    } else {
+      const res = awardLocalRibbon(trimmed);
+      const msg = res.added
+        ? `🎀 [Master Locale] Fiocco "${trimmed}" consegnato a ${localTrainer.name} (totale: ${res.totalRibbons}).`
+        : `🎀 ${localTrainer.name} possiede già il Fiocco "${trimmed}".`;
+      setMasterToast(msg);
+      if (res.added) appendCombatLog('info', msg);
+    }
+    setRibbonNameInput('');
+  };
+
+  const handleAwardEgg = async () => {
+    const label = eggLabelInput.trim() || 'Uovo Misterioso';
+    const totalDays = Math.max(1, Math.min(99, Math.trunc(eggDaysInput) || 5));
+    const speciesId = eggSpeciesId.trim() || undefined;
+    const eggInput = { label, totalDays, ...(speciesId ? { speciesId } : {}) };
+    if (isLive) {
+      const targets = resolveAwardTargetIds();
+      if (targets.length === 0) {
+        setMasterToast('Nessun giocatore destinatario disponibile.');
+        return;
+      }
+      let addedCount = 0;
+      for (const pid of targets) {
+        const res = await addRoomEgg(pid, eggInput);
+        if (res) addedCount += 1;
+      }
+      const msg = `🥚 [Master] "${label}" (${totalDays}g alla schiusa) consegnato a ${addedCount} giocator${addedCount === 1 ? 'e' : 'i'}.`;
+      setMasterToast(msg);
+      if (addedCount > 0) void appendRoomLog('info', msg);
+    } else {
+      addLocalEgg(eggInput);
+      const msg = `🥚 [Master Locale] "${label}" (${totalDays}g alla schiusa) consegnato a ${localTrainer.name}.`;
+      setMasterToast(msg);
+      appendCombatLog('info', msg);
+    }
+    setEggLabelInput('Uovo Misterioso');
+    setEggSpeciesId('');
+    setEggDaysInput(5);
+  };
+
+  const handleStartExtendedCheck = async () => {
+    const title = extTitle.trim();
+    if (!title) {
+      setMasterToast('Inserisci un titolo per la Prova Estesa.');
+      return;
+    }
+    const targetSuccesses = Math.max(
+      1,
+      Math.min(99, Math.trunc(extTargetSuccesses) || 6),
+    );
+    const parsedMaxRounds = Number.parseInt(extMaxRounds.trim(), 10);
+    const maxRounds =
+      Number.isFinite(parsedMaxRounds) && parsedMaxRounds > 0
+        ? parsedMaxRounds
+        : undefined;
+    const payload = {
+      title,
+      ...(extDescription.trim() ? { description: extDescription.trim() } : {}),
+      targetSuccesses,
+      ...(maxRounds ? { maxRounds } : {}),
+      ...(extSuggestedAttr.trim()
+        ? { suggestedAttribute: extSuggestedAttr.trim() }
+        : {}),
+      ...(extSuggestedSkill.trim()
+        ? { suggestedSkill: extSuggestedSkill.trim() }
+        : {}),
+    };
+    if (isLive) {
+      const created = await startRoomExtendedCheck(payload);
+      if (created) {
+        const msg = `🏁 [Master] Prova Estesa avviata: "${created.title}" (0/${created.targetSuccesses} successi).`;
+        setMasterToast(msg);
+        void appendRoomLog('info', msg);
+      }
+    } else {
+      const created = startLocalExtendedCheck(payload);
+      const msg = `🏁 [Master Locale] Prova Estesa avviata: "${created.title}" (0/${created.targetSuccesses} successi).`;
+      setMasterToast(msg);
+      appendCombatLog('info', msg);
+    }
+    setExtTitle('');
+    setExtDescription('');
+    setExtMaxRounds('');
+    setExtSuggestedAttr('');
+    setExtSuggestedSkill('');
+  };
+
+  const handleAdvanceExtendedCheckRound = async () => {
+    if (isLive) {
+      const next = await advanceRoomExtendedCheckRound();
+      if (next) {
+        setMasterToast(
+          `🏁 Prova Estesa "${next.title}": Round ${next.currentRound}${next.maxRounds ? `/${next.maxRounds}` : ''}.`,
+        );
+      }
+    } else {
+      const next = advanceLocalExtendedCheckRound();
+      if (next) {
+        setMasterToast(
+          `🏁 Prova Estesa "${next.title}": Round ${next.currentRound}${next.maxRounds ? `/${next.maxRounds}` : ''}.`,
+        );
+      }
+    }
+  };
+
+  const handleCloseExtendedCheck = async (status: 'succeeded' | 'failed') => {
+    const label = status === 'succeeded' ? 'RIUSCITA ✅' : 'FALLITA ❌';
+    if (isLive) {
+      const next = await closeRoomExtendedCheck(status);
+      if (next) {
+        const msg = `🏁 [Master] Prova Estesa "${next.title}" chiusa come ${label} (${next.currentSuccesses}/${next.targetSuccesses}).`;
+        setMasterToast(msg);
+        void appendRoomLog('info', msg);
+      }
+    } else {
+      const next = closeLocalExtendedCheck(status);
+      if (next) {
+        const msg = `🏁 [Master Locale] Prova Estesa "${next.title}" chiusa come ${label} (${next.currentSuccesses}/${next.targetSuccesses}).`;
+        setMasterToast(msg);
+        appendCombatLog('info', msg);
+      }
+    }
+  };
+
+  const handleClearExtendedCheck = async () => {
+    if (isLive) {
+      await clearRoomExtendedCheck();
+    } else {
+      clearLocalExtendedCheck();
+    }
+    setMasterToast('🏁 Prova Estesa rimossa.');
+  };
+
+  const effectivePinnedSummary =
+    pinnedDraft ?? activeCampaignJournal.pinnedSummary;
+
+  const persistCampaignJournal = async (
+    nextJournal: CampaignJournalState,
+    toastLabel?: string,
+  ) => {
+    const payload: CampaignJournalState = {
+      ...nextJournal,
+      updatedAt: Date.now(),
+    };
+    if (isLive) {
+      await saveRoomCampaignJournal(payload);
+    } else {
+      saveLocalCampaignJournal(payload);
+    }
+    if (toastLabel) {
+      setMasterToast(toastLabel);
+    }
+  };
+
+  const handleSavePinnedSummary = async () => {
+    await persistCampaignJournal(
+      {
+        ...activeCampaignJournal,
+        pinnedSummary: effectivePinnedSummary.trim(),
+      },
+      '📖 Bacheca di sessione salvata e sincronizzata.',
+    );
+    setPinnedDraft(null);
+  };
+
+  const handleAddObjective = async () => {
+    const text = newObjectiveText.trim();
+    if (!text) return;
+    const obj: CampaignObjective = {
+      id: `obj-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      text,
+      completed: false,
+    };
+    await persistCampaignJournal(
+      {
+        ...activeCampaignJournal,
+        objectives: [...activeCampaignJournal.objectives, obj],
+      },
+      `📌 Obiettivo aggiunto: "${text}".`,
+    );
+    setNewObjectiveText('');
+  };
+
+  const handleToggleObjective = async (objectiveId: string) => {
+    const nextObjectives = activeCampaignJournal.objectives.map((o) =>
+      o.id === objectiveId ? { ...o, completed: !o.completed } : o,
+    );
+    await persistCampaignJournal({
+      ...activeCampaignJournal,
+      objectives: nextObjectives,
+    });
+  };
+
+  const handleRemoveObjective = async (objectiveId: string) => {
+    const nextObjectives = activeCampaignJournal.objectives.filter(
+      (o) => o.id !== objectiveId,
+    );
+    await persistCampaignJournal({
+      ...activeCampaignJournal,
+      objectives: nextObjectives,
+    });
+  };
+
+  const handleAddJournalEntry = async () => {
+    const title = newEntryTitle.trim();
+    const body = newEntryBody.trim();
+    if (!title && !body) {
+      setMasterToast('Inserisci almeno un titolo o un testo per la voce.');
+      return;
+    }
+    const entry: CampaignJournalEntry = {
+      id: `jrn-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      title: title || 'Nota di sessione',
+      body,
+      category: newEntryCategory,
+      updatedAt: Date.now(),
+    };
+    await persistCampaignJournal(
+      {
+        ...activeCampaignJournal,
+        entries: [entry, ...activeCampaignJournal.entries],
+      },
+      `📖 Voce "${entry.title}" salvata nel Diario.`,
+    );
+    setNewEntryTitle('');
+    setNewEntryBody('');
+  };
+
+  const handleRemoveJournalEntry = async (entryId: string) => {
+    const nextEntries = activeCampaignJournal.entries.filter(
+      (e) => e.id !== entryId,
+    );
+    await persistCampaignJournal(
+      {
+        ...activeCampaignJournal,
+        entries: nextEntries,
+      },
+      '📖 Voce rimossa dal Diario.',
+    );
+  };
+
+  const handleExportRoomSnapshot = () => {
+    if (!isLive || !roomCode || !roomDoc) return;
+    const json = exportCurrentRoomSnapshotJson();
+    if (!json) {
+      setSnapshotStatusMsg({
+        kind: 'error',
+        text: 'Impossibile generare lo snapshot della stanza corrente.',
+      });
+      return;
+    }
+    const today = new Date().toISOString().slice(0, 10);
+    const filename = `pokerole-stanza-${roomCode}-${today}.json`;
+    const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    const playersCount = Object.keys(roomDoc.players ?? {}).length;
+    const wildCount = roomDoc.wildRoster?.length ?? 0;
+    const npcCount = roomDoc.npcRoster?.length ?? 0;
+    const msg = `💾 Snapshot scaricato (${filename}): ${playersCount} giocator${playersCount === 1 ? 'e' : 'i'}, ${wildCount} selvatici, ${npcCount} PNG.`;
+    setSnapshotStatusMsg({ kind: 'ok', text: msg });
+    setMasterToast(msg);
+  };
+
+  const handleSelectSnapshotFile = (
+    event: React.ChangeEvent<HTMLInputElement>,
+  ) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const rawJson = typeof reader.result === 'string' ? reader.result : '';
+      const parsed = parseLiveRoomSnapshotJson(rawJson);
+      if (!parsed.ok) {
+        setPendingSnapshot(null);
+        setSnapshotStatusMsg({ kind: 'error', text: parsed.error });
+        return;
+      }
+      setSnapshotStatusMsg(null);
+      setPendingSnapshot({ rawJson, snapshot: parsed.snapshot });
+    };
+    reader.onerror = () => {
+      setPendingSnapshot(null);
+      setSnapshotStatusMsg({
+        kind: 'error',
+        text: 'Errore nella lettura del file selezionato.',
+      });
+    };
+    reader.readAsText(file);
+  };
+
+  const handleConfirmRestoreSnapshot = async () => {
+    if (!pendingSnapshot || snapshotRestoring) return;
+    setSnapshotRestoring(true);
+    try {
+      const res = await restoreRoomFromSnapshot(pendingSnapshot.rawJson);
+      if (res.ok) {
+        const msg = `✅ Ripristinati ${res.playersRestoredCount} giocatori e tutti i dati di campagna!`;
+        setSnapshotStatusMsg({ kind: 'ok', text: msg });
+        setMasterToast(msg);
+        setPendingSnapshot(null);
+      } else {
+        setSnapshotStatusMsg({
+          kind: 'error',
+          text: res.error ?? 'Ripristino snapshot fallito.',
+        });
+      }
+    } finally {
+      setSnapshotRestoring(false);
+    }
+  };
+
+  const localRankEval = evaluateTrainerRankPromotion(
+    localTrainer,
+    team,
+    localBox,
+  );
 
   return (
     <div className="space-y-6">
@@ -2863,6 +3488,316 @@ export function MasterTab({ data }: MasterTabProps) {
             </div>
           </div>
         </div>
+
+        {/* Blocco 3.0-J (A): Checklist Manuale Tick Nuovo Giorno + Centro Pokémon di Gruppo */}
+        <div className="space-y-3 rounded-xl border border-amber-500/35 bg-[#10141c] p-3.5 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <Sun className="h-4 w-4 text-amber-400" aria-hidden="true" />
+              <span className="font-bold text-amber-100">
+                Tick Manuale Nuovo Giorno (+1 / +N giorni) &amp; Centro Pokémon
+              </span>
+              <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-200">
+                100% manuale — nessuno scatto automatico dall&apos;Orologio
+              </span>
+            </div>
+            <button
+              type="button"
+              aria-expanded={newDayPanelOpen}
+              onClick={() => setNewDayPanelOpen((v) => !v)}
+              className="rounded border border-[#303a4f] bg-[#151922] px-2 py-0.5 text-[11px] font-semibold text-slate-300 hover:bg-[#1c222e]"
+            >
+              {newDayPanelOpen ? 'Nascondi' : 'Espandi'}
+            </button>
+          </div>
+
+          {newDayPanelOpen && (
+            <div className="space-y-3">
+              {/* Giorni + Giocatori bersaglio */}
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#242c3c] bg-[#151922] p-2.5">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="font-semibold text-slate-300">
+                    Numero giorni:
+                  </span>
+                  {[1, 2, 3, 7].map((d) => {
+                    const active = tickOptions.days === d;
+                    return (
+                      <button
+                        key={`tick-days-${d}`}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() =>
+                          setTickOptions((prev) => ({ ...prev, days: d }))
+                        }
+                        className={`font-mono-num rounded border px-2 py-0.5 text-[11px] font-bold transition-colors ${
+                          active
+                            ? 'border-amber-400/70 bg-amber-500/25 text-amber-100'
+                            : 'border-[#303a4f] bg-[#10141c] text-slate-300 hover:bg-[#1c222e]'
+                        }`}
+                      >
+                        +{d}
+                      </button>
+                    );
+                  })}
+                  <input
+                    type="number"
+                    min={1}
+                    max={365}
+                    aria-label="Numero giorni tick manuale"
+                    value={tickOptions.days}
+                    onChange={(e) =>
+                      setTickOptions((prev) => ({
+                        ...prev,
+                        days: Math.max(
+                          1,
+                          Math.min(365, Math.trunc(Number(e.target.value) || 1)),
+                        ),
+                      }))
+                    }
+                    className="font-mono-num w-16 rounded border border-[#303a4f] bg-[#10141c] px-2 py-0.5 text-xs text-slate-100"
+                  />
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setTickOptions((prev) => ({
+                        ...DEFAULT_MANUAL_NEW_DAY_OPTIONS,
+                        days: prev.days,
+                      }))
+                    }
+                    className="rounded border border-emerald-500/40 bg-emerald-500/15 px-2 py-0.5 text-[11px] font-semibold text-emerald-200 hover:bg-emerald-500/25"
+                  >
+                    Seleziona tutto
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setTickOptions((prev) => ({
+                        days: prev.days,
+                        applyLongRest: true,
+                        rechargeKeyStone: false,
+                        advanceDaycare: false,
+                        healLethalDamage: false,
+                        consumeRations: false,
+                        advanceEggs: false,
+                        triggerHoneyGather: false,
+                        triggerRegenerator: false,
+                        triggerPickup: false,
+                      }))
+                    }
+                    className="rounded border border-[#303a4f] bg-[#10141c] px-2 py-0.5 text-[11px] font-semibold text-slate-300 hover:bg-[#1c222e]"
+                  >
+                    Solo riposo
+                  </button>
+                </div>
+              </div>
+
+              {isLive && roomParticipants.length > 0 && (
+                <div className="space-y-1.5 rounded-lg border border-[#242c3c] bg-[#151922] p-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[11px] font-semibold text-slate-300">
+                      Giocatori bersaglio ({effectiveTickTargetIds.length}/
+                      {roomParticipants.length}):
+                    </span>
+                    <div className="flex gap-1">
+                      <button
+                        type="button"
+                        onClick={() => setTickSelectedPlayerIds(allRoomPlayerIds)}
+                        className="rounded border border-[#303a4f] bg-[#10141c] px-1.5 py-0.5 text-[10px] font-semibold text-slate-300 hover:bg-[#1c222e]"
+                      >
+                        Tutti
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setTickSelectedPlayerIds([])}
+                        className="rounded border border-[#303a4f] bg-[#10141c] px-1.5 py-0.5 text-[10px] font-semibold text-slate-300 hover:bg-[#1c222e]"
+                      >
+                        Nessuno
+                      </button>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {roomParticipants.map((p) => {
+                      const checked = effectiveTickTargetIds.includes(p.playerId);
+                      return (
+                        <button
+                          key={`tick-target-${p.playerId}`}
+                          type="button"
+                          aria-pressed={checked}
+                          onClick={() => toggleTickTarget(p.playerId)}
+                          className={`inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-[11px] font-semibold transition-colors ${
+                            checked
+                              ? 'border-amber-400/60 bg-amber-500/20 text-amber-100'
+                              : 'border-[#303a4f] bg-[#10141c] text-slate-400 hover:text-slate-200'
+                          }`}
+                        >
+                          <span>{checked ? '✓' : '○'}</span>
+                          <span>{p.trainerName}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* Checklist spunte ManualNewDayOptions */}
+              <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2 lg:grid-cols-3">
+                {(
+                  [
+                    ['applyLongRest', 'Riposo lungo di gruppo (PS/PV al massimo)'],
+                    ['rechargeKeyStone', 'Ricarica Pietrachiave 10/10'],
+                    ['advanceDaycare', 'Avanzamento Pensione Pokémon (+1d6 PA/g)'],
+                    ['healLethalDamage', 'Guarigione Danni Letali (−1/giorno)'],
+                    [
+                      'consumeRations',
+                      'Consumo razioni/cibo dallo Zaino (avviso se mancano)',
+                    ],
+                    ['advanceEggs', 'Avanzamento Uova Pokémon (−N giorni)'],
+                    ['triggerHoneyGather', 'Abilità Mielincetta (+₽200/giorno)'],
+                    ['triggerRegenerator', 'Abilità Rigenergia (cura giornaliera)'],
+                    ['triggerPickup', 'Abilità Raccolta (tiro opzionale oggetti)'],
+                  ] as const
+                ).map(([key, label]) => (
+                  <label
+                    key={key}
+                    className="flex cursor-pointer items-start gap-2 rounded-lg border border-[#242c3c] bg-[#151922] px-2.5 py-1.5 text-[11px] text-slate-200 hover:border-[#303a4f]"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={tickOptions[key]}
+                      onChange={(e) =>
+                        setTickOptions((prev) => ({
+                          ...prev,
+                          [key]: e.target.checked,
+                        }))
+                      }
+                      className="mt-0.5 h-3.5 w-3.5 rounded accent-amber-400"
+                    />
+                    <span>{label}</span>
+                  </label>
+                ))}
+              </div>
+
+              {/* Azioni primarie: Tick Nuovo Giorno + Centro Pokémon 1-clic */}
+              <div className="grid grid-cols-1 gap-2.5 lg:grid-cols-2">
+                <button
+                  type="button"
+                  disabled={tickBusy}
+                  onClick={() => void handleRunManualNewDayTick()}
+                  className="inline-flex items-center justify-center gap-2 rounded-xl bg-amber-500 px-4 py-2.5 text-xs font-extrabold text-slate-950 transition-colors hover:bg-amber-400 disabled:opacity-50"
+                >
+                  <Sun className="h-4 w-4" aria-hidden="true" />
+                  <span>
+                    ☀️ Esegui Tick Nuovo Giorno (+{tickOptions.days}g)
+                  </span>
+                </button>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-3 py-2">
+                  <div className="flex flex-wrap items-center gap-3 text-[11px] text-emerald-100">
+                    <label className="inline-flex cursor-pointer items-center gap-1.5">
+                      <input
+                        type="checkbox"
+                        checked={pokeCenterIncludePcBox}
+                        onChange={(e) =>
+                          setPokeCenterIncludePcBox(e.target.checked)
+                        }
+                        className="h-3.5 w-3.5 rounded accent-emerald-400"
+                      />
+                      <span>Includi Box PC</span>
+                    </label>
+                    <label className="inline-flex cursor-pointer items-center gap-1.5">
+                      <input
+                        type="checkbox"
+                        checked={pokeCenterRechargeKeyStone}
+                        onChange={(e) =>
+                          setPokeCenterRechargeKeyStone(e.target.checked)
+                        }
+                        className="h-3.5 w-3.5 rounded accent-emerald-400"
+                      />
+                      <span>Ricarica Pietrachiave</span>
+                    </label>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={tickBusy}
+                    onClick={() => void handleRunPokemonCenterGroupHeal()}
+                    className="rounded-lg bg-emerald-500 px-3 py-1.5 text-xs font-extrabold text-slate-950 transition-colors hover:bg-emerald-400 disabled:opacity-50"
+                  >
+                    🏥 Centro Pokémon (Gruppo)
+                  </button>
+                </div>
+              </div>
+
+              {/* Riepilogo Ultimo Tick (lastNewDayReport) */}
+              {activeLastNewDayReport && (() => {
+                const daycareTotalPa = Object.values(
+                  activeLastNewDayReport.daycarePaByPokemonId ?? {},
+                ).reduce((acc, v) => acc + v, 0);
+                return (
+                  <div className="space-y-2 rounded-xl border border-sky-500/35 bg-sky-500/10 p-3 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-bold text-sky-100">
+                        📋 Riepilogo Ultimo Tick (+
+                        {activeLastNewDayReport.daysAdvanced}g)
+                      </span>
+                      <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                        {activeLastNewDayReport.readyToHatchEggIds.length > 0 && (
+                          <span className="rounded bg-amber-500/25 px-2 py-0.5 font-bold text-amber-100">
+                            🐣 {activeLastNewDayReport.readyToHatchEggIds.length}{' '}
+                            Uova pronte alla schiusa!
+                          </span>
+                        )}
+                        {activeLastNewDayReport.honeyGatherPokedollars > 0 && (
+                          <span className="font-mono-num rounded bg-amber-500/15 px-2 py-0.5 font-semibold text-amber-200">
+                            🍯 Mielincetta: +₽
+                            {activeLastNewDayReport.honeyGatherPokedollars.toLocaleString(
+                              'it-IT',
+                            )}
+                          </span>
+                        )}
+                        {daycareTotalPa > 0 && (
+                          <span className="font-mono-num rounded bg-sky-500/20 px-2 py-0.5 font-semibold text-sky-200">
+                            🏫 Pensione: +{daycareTotalPa} PA
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    {activeLastNewDayReport.summaryLinesIt.length > 0 && (
+                      <ul className="list-disc space-y-0.5 pl-4 text-[11px] text-slate-200">
+                        {activeLastNewDayReport.summaryLinesIt.map((line, idx) => (
+                          <li key={`tick-sum-${idx}`}>{line}</li>
+                        ))}
+                      </ul>
+                    )}
+
+                    {activeLastNewDayReport.pickupFinds.length > 0 && (
+                      <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1.5 text-[11px] text-emerald-100">
+                        <strong>🎒 Raccolta:</strong>{' '}
+                        {activeLastNewDayReport.pickupFinds
+                          .map(
+                            (f) =>
+                              `${f.pokemonName} → +${f.quantity}× ${data.itemsMap[f.itemId]?.nameIt ?? f.itemId}`,
+                          )
+                          .join(' • ')}
+                      </div>
+                    )}
+
+                    {activeLastNewDayReport.warningsIt.length > 0 && (
+                      <div className="space-y-0.5 rounded-lg border border-amber-500/40 bg-amber-500/15 px-2.5 py-1.5 text-[11px] text-amber-100">
+                        {activeLastNewDayReport.warningsIt.map((w, idx) => (
+                          <div key={`tick-warn-${idx}`}>⚠️ {w}</div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
+            </div>
+          )}
+        </div>
       </section>
 
       {/* Blocco 2 (alpha-1.1.S): Ricompense / Spese di Gruppo (Live & Locale) */}
@@ -2882,13 +3817,33 @@ export function MasterTab({ data }: MasterTabProps) {
             </p>
           </div>
           {!isLive && (
-            <span className="font-mono-num inline-flex items-center gap-1.5 rounded-lg border border-amber-500/35 bg-amber-500/10 px-2.5 py-1 text-xs font-semibold text-amber-200">
-              <Coins className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>
-                {localTrainer.name}: ₽{localTrainer.money.toLocaleString('it-IT')} •{' '}
-                {team.length} Pokémon
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="font-mono-num inline-flex items-center gap-1.5 rounded-lg border border-amber-500/35 bg-amber-500/10 px-2.5 py-1 text-xs font-semibold text-amber-200">
+                <Coins className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>
+                  {localTrainer.name}: ₽
+                  {localTrainer.money.toLocaleString('it-IT')} • {team.length}{' '}
+                  Pokémon
+                </span>
               </span>
-            </span>
+              <span className="font-mono-num inline-flex items-center gap-1.5 rounded-lg border border-[#303a4f] bg-[#10141c] px-2 py-1 text-[11px] font-semibold text-slate-200">
+                <span>🏅 {localRankEval.badgeCount}</span>
+                <span>•</span>
+                <span>🎀 {localRankEval.ribbonCount}</span>
+                <span>•</span>
+                <span>🥚 {(localTrainer.eggs ?? []).length}</span>
+              </span>
+              {localRankEval.canPromote && localRankEval.nextRank && (
+                <span
+                  title={localRankEval.reasonIt}
+                  className="inline-flex items-center gap-1 rounded-lg border border-amber-400/70 bg-amber-500/20 px-2 py-1 text-[11px] font-bold text-amber-100"
+                >
+                  ⭐ Promozione pronta →{' '}
+                  {RANK_CONFIGS[localRankEval.nextRank]?.nameIt ??
+                    localRankEval.nextRank}
+                </span>
+              )}
+            </div>
           )}
         </div>
 
@@ -3111,6 +4066,174 @@ export function MasterTab({ data }: MasterTabProps) {
             </div>
           </div>
         </div>
+
+        {/* Blocco 3.0-J (B): Consegna 1-clic Medaglie, Fiocchi & Uova */}
+        <div className="space-y-3 rounded-xl border border-amber-500/30 bg-[#10141c] p-3.5 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1.5 font-bold text-amber-100">
+              <Award className="h-4 w-4 text-amber-400" aria-hidden="true" />
+              <span>🏅 Medaglie, Fiocchi &amp; Uova (1-clic)</span>
+            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              {isLive ? (
+                <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-300">
+                  <span>Destinatario:</span>
+                  <select
+                    aria-label="Destinatario Medaglie, Fiocchi e Uova"
+                    value={effectiveAwardTargetId}
+                    onChange={(e) => setAwardTargetId(e.target.value)}
+                    className="rounded-lg border border-[#303a4f] bg-[#151922] px-2 py-1 text-xs text-slate-100"
+                  >
+                    <option value="all">Tutti i giocatori</option>
+                    {roomParticipants.map((p) => (
+                      <option key={`award-tgt-${p.playerId}`} value={p.playerId}>
+                        {p.trainerName}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              ) : (
+                <span className="text-[11px] text-slate-400">
+                  Destinatario: <strong className="text-slate-200">{localTrainer.name}</strong>
+                </span>
+              )}
+              <button
+                type="button"
+                aria-expanded={eggPanelOpen}
+                onClick={() => setEggPanelOpen((v) => !v)}
+                className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-semibold transition-colors ${
+                  eggPanelOpen
+                    ? 'border-emerald-400/60 bg-emerald-500/20 text-emerald-100'
+                    : 'border-[#303a4f] bg-[#151922] text-slate-300 hover:bg-[#1c222e]'
+                }`}
+              >
+                <Egg className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>{eggPanelOpen ? 'Chiudi Uovo' : '🥚 Consegna Uovo'}</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
+            {/* Medaglia di Palestra */}
+            <div className="flex gap-1.5">
+              <input
+                type="text"
+                value={badgeNameInput}
+                onChange={(e) => setBadgeNameInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    void handleAwardBadge();
+                  }
+                }}
+                placeholder="Medaglia Palestra (es. Medaglia Sasso)"
+                aria-label="Nome Medaglia di Palestra"
+                className="min-w-0 flex-1 rounded-lg border border-[#303a4f] bg-[#151922] px-2.5 py-1.5 text-xs text-slate-100 placeholder:text-slate-500"
+              />
+              <button
+                type="button"
+                onClick={() => void handleAwardBadge()}
+                className="shrink-0 rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-bold text-slate-950 hover:bg-amber-400"
+              >
+                + Consegna Medaglia
+              </button>
+            </div>
+
+            {/* Fiocco Gara */}
+            <div className="flex gap-1.5">
+              <input
+                type="text"
+                value={ribbonNameInput}
+                onChange={(e) => setRibbonNameInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    void handleAwardRibbon();
+                  }
+                }}
+                placeholder="Fiocco Gara (es. Fiocco Bellezza)"
+                aria-label="Nome Fiocco Gara"
+                className="min-w-0 flex-1 rounded-lg border border-[#303a4f] bg-[#151922] px-2.5 py-1.5 text-xs text-slate-100 placeholder:text-slate-500"
+              />
+              <button
+                type="button"
+                onClick={() => void handleAwardRibbon()}
+                className="shrink-0 rounded-lg bg-pink-500/25 px-3 py-1.5 text-xs font-bold text-pink-100 hover:bg-pink-500/35"
+              >
+                + Consegna Fiocco
+              </button>
+            </div>
+          </div>
+
+          {/* Uovo Pokémon (opzionale, collassabile) */}
+          {eggPanelOpen && (
+            <div className="space-y-2.5 rounded-xl border border-emerald-500/30 bg-[#151922] p-3">
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_auto_auto]">
+                <input
+                  type="text"
+                  value={eggLabelInput}
+                  onChange={(e) => setEggLabelInput(e.target.value)}
+                  placeholder="Etichetta Uovo (es. Uovo Misterioso)"
+                  aria-label="Etichetta Uovo Pokémon"
+                  className="min-w-0 rounded-lg border border-[#303a4f] bg-[#10141c] px-2.5 py-1.5 text-xs text-slate-100 placeholder:text-slate-500"
+                />
+                <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-300">
+                  <span>Giorni schiusa:</span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={99}
+                    value={eggDaysInput}
+                    onChange={(e) =>
+                      setEggDaysInput(
+                        Math.max(1, Math.min(99, Math.trunc(Number(e.target.value) || 5))),
+                      )
+                    }
+                    aria-label="Giorni alla schiusa dell'Uovo"
+                    className="font-mono-num w-16 rounded-lg border border-[#303a4f] bg-[#10141c] px-2 py-1.5 text-xs text-slate-100"
+                  />
+                </label>
+                <button
+                  type="button"
+                  onClick={() => void handleAwardEgg()}
+                  className="rounded-lg bg-emerald-500 px-3 py-1.5 text-xs font-extrabold text-slate-950 hover:bg-emerald-400"
+                >
+                  + Consegna Uovo
+                </button>
+              </div>
+
+              <div className="space-y-1.5">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
+                  <span>
+                    Specie opzionale:{' '}
+                    <strong className="text-slate-200">
+                      {eggSpeciesId
+                        ? (data.speciesMap[eggSpeciesId]?.name ?? eggSpeciesId)
+                        : 'Specie segreta (nessuna selezionata)'}
+                    </strong>
+                  </span>
+                  {eggSpeciesId && (
+                    <button
+                      type="button"
+                      onClick={() => setEggSpeciesId('')}
+                      className="rounded border border-[#303a4f] bg-[#10141c] px-2 py-0.5 text-[10px] font-semibold text-slate-300 hover:bg-[#1c222e]"
+                    >
+                      Imposta specie segreta
+                    </button>
+                  )}
+                </div>
+                <SpeciesPicker
+                  pokedex={data.pokedex}
+                  typeChart={data.typeChart}
+                  selectedSpeciesId={eggSpeciesId}
+                  onSelect={(sp) => setEggSpeciesId(sp.id)}
+                  idPrefix="master-egg-species"
+                  label="Specie Uovo (opzionale — lascia vuoto per specie segreta)"
+                />
+              </div>
+            </div>
+          )}
+        </div>
       </section>
 
       {/* Live Room Participants Overview & Controls for Master */}
@@ -3161,7 +4284,23 @@ export function MasterTab({ data }: MasterTabProps) {
           </div>
 
           <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-            {roomParticipants.map((p) => (
+            {roomParticipants.map((p) => {
+              const pTrainer = normalizeTrainer({
+                name: p.trainerName,
+                rank: p.trainerRank,
+                badges: p.badges ?? 0,
+                badgeList: p.badgeList ?? [],
+                ribbons: p.ribbons ?? [],
+                pokedex: p.pokedex,
+                eggs: p.eggs ?? [],
+              });
+              const pRankEval = evaluateTrainerRankPromotion(
+                pTrainer,
+                p.team,
+                p.pcBox ?? [],
+              );
+              const pEggCount = (p.eggs ?? []).length;
+              return (
               <div
                 key={p.playerId}
                 className="space-y-2.5 rounded-xl border border-[#283142] bg-[#10141c] p-3.5"
@@ -3218,6 +4357,30 @@ export function MasterTab({ data }: MasterTabProps) {
                       +{rewardItemQty}× Oggetto
                     </button>
                   </div>
+                </div>
+
+                {/* Mini-riepilogo Medaglie / Fiocchi / Uova & Promozione Rango */}
+                <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                  <span
+                    title={pRankEval.reasonIt}
+                    className="font-mono-num inline-flex items-center gap-1.5 rounded border border-[#242c3c] bg-[#151922] px-2 py-0.5 text-slate-300"
+                  >
+                    <span>🏅 {pRankEval.badgeCount} Medaglie</span>
+                    <span>•</span>
+                    <span>🎀 {pRankEval.ribbonCount} Fiocchi</span>
+                    <span>•</span>
+                    <span>🥚 {pEggCount} Uova</span>
+                  </span>
+                  {pRankEval.canPromote && pRankEval.nextRank && (
+                    <span
+                      title={pRankEval.reasonIt}
+                      className="inline-flex items-center gap-1 rounded border border-amber-400/70 bg-amber-500/20 px-2 py-0.5 font-bold text-amber-100"
+                    >
+                      ⭐ Promozione pronta →{' '}
+                      {RANK_CONFIGS[pRankEval.nextRank]?.nameIt ??
+                        pRankEval.nextRank}
+                    </span>
+                  )}
                 </div>
 
                 {p.team.length === 0 ? (
@@ -3320,10 +4483,631 @@ export function MasterTab({ data }: MasterTabProps) {
                   </ul>
                 )}
               </div>
-            ))}
+              );
+            })}
           </div>
         </section>
       )}
+
+      {/* Blocco 3.0-J (C): Controllo Prove Estese di Gruppo Live */}
+      <section
+        aria-label="Prove Estese di Gruppo"
+        className="space-y-3 rounded-2xl border border-[#283142] bg-[#151922] p-5"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <Flag className="h-4 w-4 text-sky-400" aria-hidden="true" />
+            <h2 className="text-base font-bold text-slate-100">
+              🏁 Prove Estese di Gruppo {isLive ? 'Live' : '(Locale)'}
+            </h2>
+            {activeExtendedCheck && (
+              <span
+                className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
+                  activeExtendedCheck.status === 'succeeded'
+                    ? 'bg-emerald-500/20 text-emerald-200'
+                    : activeExtendedCheck.status === 'failed'
+                      ? 'bg-red-500/20 text-red-200'
+                      : 'bg-sky-500/20 text-sky-200'
+                }`}
+              >
+                {activeExtendedCheck.status === 'succeeded'
+                  ? 'Riuscita'
+                  : activeExtendedCheck.status === 'failed'
+                    ? 'Fallita'
+                    : 'In corso'}
+              </span>
+            )}
+          </div>
+          <button
+            type="button"
+            aria-expanded={extCheckPanelOpen}
+            onClick={() => setExtCheckPanelOpen((v) => !v)}
+            className="rounded border border-[#303a4f] bg-[#10141c] px-2.5 py-1 text-xs font-semibold text-slate-300 hover:bg-[#1c222e]"
+          >
+            {extCheckPanelOpen ? 'Nascondi' : 'Espandi'}
+          </button>
+        </div>
+
+        {extCheckPanelOpen && (
+          !activeExtendedCheck ? (
+            <div className="space-y-2.5 rounded-xl border border-[#283142] bg-[#10141c] p-3.5 text-xs">
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
+                <input
+                  type="text"
+                  value={extTitle}
+                  onChange={(e) => setExtTitle(e.target.value)}
+                  placeholder="Titolo prova (es. Attraversare la Bufera)"
+                  aria-label="Titolo Prova Estesa"
+                  className="sm:col-span-2 rounded-lg border border-[#303a4f] bg-[#151922] px-2.5 py-1.5 text-xs text-slate-100 placeholder:text-slate-500"
+                />
+                <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-300">
+                  <span className="shrink-0">Target successi:</span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={99}
+                    value={extTargetSuccesses}
+                    onChange={(e) =>
+                      setExtTargetSuccesses(
+                        Math.max(1, Math.min(99, Math.trunc(Number(e.target.value) || 6))),
+                      )
+                    }
+                    aria-label="Target successi Prova Estesa"
+                    className="font-mono-num w-16 rounded-lg border border-[#303a4f] bg-[#151922] px-2 py-1.5 text-xs text-slate-100"
+                  />
+                </label>
+                <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-300">
+                  <span className="shrink-0">Limite round:</span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={50}
+                    value={extMaxRounds}
+                    onChange={(e) => setExtMaxRounds(e.target.value)}
+                    placeholder="Opz."
+                    aria-label="Limite round Prova Estesa"
+                    className="font-mono-num w-16 rounded-lg border border-[#303a4f] bg-[#151922] px-2 py-1.5 text-xs text-slate-100 placeholder:text-slate-500"
+                  />
+                </label>
+              </div>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                <input
+                  type="text"
+                  value={extDescription}
+                  onChange={(e) => setExtDescription(e.target.value)}
+                  placeholder="Descrizione breve (opz.)"
+                  aria-label="Descrizione Prova Estesa"
+                  className="rounded-lg border border-[#303a4f] bg-[#151922] px-2.5 py-1.5 text-xs text-slate-100 placeholder:text-slate-500"
+                />
+                <input
+                  type="text"
+                  value={extSuggestedAttr}
+                  onChange={(e) => setExtSuggestedAttr(e.target.value)}
+                  placeholder="Attributo suggerito (opz. es. Intuito)"
+                  aria-label="Attributo suggerito Prova Estesa"
+                  className="rounded-lg border border-[#303a4f] bg-[#151922] px-2.5 py-1.5 text-xs text-slate-100 placeholder:text-slate-500"
+                />
+                <input
+                  type="text"
+                  value={extSuggestedSkill}
+                  onChange={(e) => setExtSuggestedSkill(e.target.value)}
+                  placeholder="Abilità suggerita (opz. es. Sopravvivenza)"
+                  aria-label="Abilità suggerita Prova Estesa"
+                  className="rounded-lg border border-[#303a4f] bg-[#151922] px-2.5 py-1.5 text-xs text-slate-100 placeholder:text-slate-500"
+                />
+              </div>
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => void handleStartExtendedCheck()}
+                  className="rounded-lg bg-sky-500 px-3.5 py-1.5 text-xs font-extrabold text-slate-950 hover:bg-sky-400"
+                >
+                  🏁 Avvia Prova Estesa
+                </button>
+              </div>
+            </div>
+          ) : (() => {
+            const pct = Math.min(
+              100,
+              Math.round(
+                (activeExtendedCheck.currentSuccesses /
+                  Math.max(1, activeExtendedCheck.targetSuccesses)) *
+                  100,
+              ),
+            );
+            return (
+              <div className="space-y-3 rounded-xl border border-sky-500/35 bg-[#10141c] p-3.5 text-xs">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div>
+                    <div className="text-sm font-bold text-slate-100">
+                      {activeExtendedCheck.title}
+                    </div>
+                    {activeExtendedCheck.description && (
+                      <p className="text-xs text-slate-400">
+                        {activeExtendedCheck.description}
+                      </p>
+                    )}
+                    {(activeExtendedCheck.suggestedAttribute ||
+                      activeExtendedCheck.suggestedSkill) && (
+                      <div className="mt-1 flex flex-wrap gap-1.5 text-[11px] text-sky-200">
+                        {activeExtendedCheck.suggestedAttribute && (
+                          <span className="rounded bg-sky-500/15 px-1.5 py-0.5">
+                            Attributo: {activeExtendedCheck.suggestedAttribute}
+                          </span>
+                        )}
+                        {activeExtendedCheck.suggestedSkill && (
+                          <span className="rounded bg-sky-500/15 px-1.5 py-0.5">
+                            Abilità: {activeExtendedCheck.suggestedSkill}
+                          </span>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                  <div className="font-mono-num flex flex-wrap items-center gap-2 text-xs">
+                    <span className="rounded bg-[#151922] px-2 py-1 font-bold text-amber-200">
+                      Round {activeExtendedCheck.currentRound}
+                      {activeExtendedCheck.maxRounds
+                        ? ` / ${activeExtendedCheck.maxRounds}`
+                        : ''}
+                    </span>
+                    <span className="rounded bg-sky-500/20 px-2 py-1 font-extrabold text-sky-100">
+                      {activeExtendedCheck.currentSuccesses} /{' '}
+                      {activeExtendedCheck.targetSuccesses} successi
+                    </span>
+                  </div>
+                </div>
+
+                {/* Barra progressi */}
+                <div className="h-2.5 w-full overflow-hidden rounded-full bg-[#1b2230]">
+                  <div
+                    className={`h-full transition-all ${
+                      activeExtendedCheck.status === 'failed'
+                        ? 'bg-red-500'
+                        : activeExtendedCheck.status === 'succeeded'
+                          ? 'bg-emerald-400'
+                          : 'bg-sky-400'
+                    }`}
+                    style={{ width: `${pct}%` }}
+                  />
+                </div>
+
+                {/* Pulsanti Master */}
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    disabled={activeExtendedCheck.status !== 'active'}
+                    onClick={() => void handleAdvanceExtendedCheckRound()}
+                    className="rounded-lg border border-sky-500/40 bg-sky-500/15 px-3 py-1.5 text-xs font-bold text-sky-200 hover:bg-sky-500/25 disabled:opacity-40"
+                  >
+                    +1 Round
+                  </button>
+                  <button
+                    type="button"
+                    disabled={activeExtendedCheck.status === 'succeeded'}
+                    onClick={() => void handleCloseExtendedCheck('succeeded')}
+                    className="rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-3 py-1.5 text-xs font-bold text-emerald-200 hover:bg-emerald-500/25 disabled:opacity-40"
+                  >
+                    Segna Riuscita
+                  </button>
+                  <button
+                    type="button"
+                    disabled={activeExtendedCheck.status === 'failed'}
+                    onClick={() => void handleCloseExtendedCheck('failed')}
+                    className="rounded-lg border border-red-500/40 bg-red-500/15 px-3 py-1.5 text-xs font-bold text-red-200 hover:bg-red-500/25 disabled:opacity-40"
+                  >
+                    Segna Fallita
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleClearExtendedCheck()}
+                    className="ml-auto rounded-lg border border-[#303a4f] bg-[#151922] px-3 py-1.5 text-xs font-semibold text-slate-300 hover:bg-[#1c222e]"
+                  >
+                    Rimuovi Prova
+                  </button>
+                </div>
+
+                {/* Elenco contributi ricevuti */}
+                {activeExtendedCheck.contributions.length > 0 ? (
+                  <div className="space-y-1 border-t border-[#242c3c] pt-2">
+                    <div className="text-[11px] font-semibold text-slate-400">
+                      Contributi ricevuti ({activeExtendedCheck.contributions.length}):
+                    </div>
+                    <ul className="max-h-40 space-y-1 overflow-y-auto pr-1">
+                      {activeExtendedCheck.contributions.map((c) => (
+                        <li
+                          key={c.id}
+                          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#242c3c] bg-[#151922] px-2.5 py-1 text-[11px]"
+                        >
+                          <span className="text-slate-200">
+                            <strong>{c.actorName}</strong>{' '}
+                            <span className="text-slate-400">({c.playerName})</span>
+                            {c.note ? ` — ${c.note}` : ''}
+                          </span>
+                          <span className="font-mono-num font-bold text-emerald-300">
+                            +{c.successes} succ. ({c.diceRolled}d6 • R{c.round})
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ) : (
+                  <p className="text-[11px] text-slate-500">
+                    Nessun contributo ancora inviato dai giocatori.
+                  </p>
+                )}
+              </div>
+            );
+          })()
+        )}
+      </section>
+
+      {/* Blocco 3.0-J (D): Diario & Bacheca di Sessione Condivisa */}
+      <section
+        aria-label="Diario e Bacheca di Sessione"
+        className="space-y-4 rounded-2xl border border-[#283142] bg-[#151922] p-5"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="flex items-center gap-2 text-base font-bold text-slate-100">
+              <BookOpen className="h-4 w-4 text-emerald-400" aria-hidden="true" />
+              <span>📖 Diario &amp; Bacheca di Sessione</span>
+            </h2>
+            <p className="text-xs text-slate-400">
+              Luogo attuale, obiettivi attivi e note di campagna condivise con il tavolo.
+            </p>
+          </div>
+          <span className="rounded-full border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1 text-[11px] font-semibold text-emerald-200">
+            {isLive
+              ? '👁️ Visibile a tutti i giocatori in Stanza Live'
+              : '💾 Salvato nella sessione locale'}
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+          {/* 1. Riepilogo / Luogo Attuale Fissato */}
+          <div className="space-y-2 rounded-xl border border-[#283142] bg-[#10141c] p-3.5 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label
+                htmlFor="master-journal-pinned"
+                className="font-bold text-slate-200"
+              >
+                Riepilogo / Luogo Attuale Fissato
+              </label>
+              {pinnedDraft !== null &&
+                pinnedDraft !== activeCampaignJournal.pinnedSummary && (
+                  <span className="text-[10px] font-semibold text-amber-300">
+                    Modifiche non salvate
+                  </span>
+                )}
+            </div>
+            <textarea
+              id="master-journal-pinned"
+              rows={3}
+              value={effectivePinnedSummary}
+              onChange={(e) => setPinnedDraft(e.target.value)}
+              placeholder="Es. Accampamento fuori da Plumbeopoli — domani sfida in Palestra contro Brock..."
+              className="w-full rounded-lg border border-[#303a4f] bg-[#151922] p-2.5 text-xs text-slate-100 placeholder:text-slate-500"
+            />
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={() => void handleSavePinnedSummary()}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500 px-3 py-1.5 text-xs font-extrabold text-slate-950 hover:bg-emerald-400"
+              >
+                <Save className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Salva Bacheca</span>
+              </button>
+            </div>
+          </div>
+
+          {/* 2. Obiettivi Attivi */}
+          <div className="space-y-2.5 rounded-xl border border-[#283142] bg-[#10141c] p-3.5 text-xs">
+            <div className="font-bold text-slate-200">
+              Obiettivi Attivi ({activeCampaignJournal.objectives.length})
+            </div>
+            <div className="flex gap-1.5">
+              <input
+                type="text"
+                value={newObjectiveText}
+                onChange={(e) => setNewObjectiveText(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    void handleAddObjective();
+                  }
+                }}
+                placeholder="Nuovo obiettivo di sessione..."
+                aria-label="Nuovo obiettivo"
+                className="min-w-0 flex-1 rounded-lg border border-[#303a4f] bg-[#151922] px-2.5 py-1.5 text-xs text-slate-100 placeholder:text-slate-500"
+              />
+              <button
+                type="button"
+                onClick={() => void handleAddObjective()}
+                className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-sky-500/20 px-2.5 py-1.5 text-xs font-bold text-sky-200 hover:bg-sky-500/30"
+              >
+                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Aggiungi obiettivo</span>
+              </button>
+            </div>
+            {activeCampaignJournal.objectives.length === 0 ? (
+              <p className="text-[11px] text-slate-500">
+                Nessun obiettivo attivo al momento.
+              </p>
+            ) : (
+              <ul className="max-h-40 space-y-1.5 overflow-y-auto pr-1">
+                {activeCampaignJournal.objectives.map((obj) => (
+                  <li
+                    key={obj.id}
+                    className="flex items-center justify-between gap-2 rounded-lg border border-[#242c3c] bg-[#151922] px-2.5 py-1.5"
+                  >
+                    <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2">
+                      <input
+                        type="checkbox"
+                        checked={obj.completed}
+                        onChange={() => void handleToggleObjective(obj.id)}
+                        className="h-3.5 w-3.5 rounded accent-emerald-400"
+                      />
+                      <span
+                        className={`truncate ${
+                          obj.completed
+                            ? 'text-slate-500 line-through'
+                            : 'text-slate-200'
+                        }`}
+                      >
+                        {obj.text}
+                      </span>
+                    </label>
+                    <button
+                      type="button"
+                      aria-label={`Rimuovi obiettivo ${obj.text}`}
+                      onClick={() => void handleRemoveObjective(obj.id)}
+                      className="rounded p-0.5 text-slate-400 hover:bg-red-500/20 hover:text-red-200"
+                    >
+                      <X className="h-3.5 w-3.5" aria-hidden="true" />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </div>
+
+        {/* 3. Voci del Diario */}
+        <div className="space-y-3 rounded-xl border border-[#283142] bg-[#10141c] p-3.5 text-xs">
+          <div className="font-bold text-slate-200">
+            Voci del Diario ({activeCampaignJournal.entries.length})
+          </div>
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_auto]">
+            <input
+              type="text"
+              value={newEntryTitle}
+              onChange={(e) => setNewEntryTitle(e.target.value)}
+              placeholder="Titolo nuova voce (es. Incontro col Prof. Oak)"
+              aria-label="Titolo voce diario"
+              className="rounded-lg border border-[#303a4f] bg-[#151922] px-2.5 py-1.5 text-xs text-slate-100 placeholder:text-slate-500"
+            />
+            <select
+              aria-label="Categoria voce diario"
+              value={newEntryCategory}
+              onChange={(e) =>
+                setNewEntryCategory(
+                  e.target.value as CampaignJournalEntry['category'],
+                )
+              }
+              className="rounded-lg border border-[#303a4f] bg-[#151922] px-2.5 py-1.5 text-xs text-slate-100"
+            >
+              <option value="note">Nota</option>
+              <option value="recap">Recap</option>
+              <option value="npc">PNG</option>
+              <option value="location">Luogo</option>
+              <option value="quest">Quest</option>
+            </select>
+          </div>
+          <div className="flex flex-col gap-2 sm:flex-row">
+            <textarea
+              rows={2}
+              value={newEntryBody}
+              onChange={(e) => setNewEntryBody(e.target.value)}
+              placeholder="Testo della voce..."
+              aria-label="Testo voce diario"
+              className="min-w-0 flex-1 rounded-lg border border-[#303a4f] bg-[#151922] p-2 text-xs text-slate-100 placeholder:text-slate-500"
+            />
+            <button
+              type="button"
+              onClick={() => void handleAddJournalEntry()}
+              className="inline-flex shrink-0 items-center justify-center gap-1 self-end rounded-lg bg-amber-500 px-3 py-2 text-xs font-extrabold text-slate-950 hover:bg-amber-400"
+            >
+              <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Nuova voce</span>
+            </button>
+          </div>
+
+          {activeCampaignJournal.entries.length > 0 && (
+            <ul className="max-h-60 space-y-2 overflow-y-auto pr-1">
+              {activeCampaignJournal.entries.map((entry) => {
+                const catLabel: Record<CampaignJournalEntry['category'], string> = {
+                  note: 'Nota',
+                  recap: 'Recap',
+                  npc: 'PNG',
+                  location: 'Luogo',
+                  quest: 'Quest',
+                };
+                return (
+                  <li
+                    key={entry.id}
+                    className="space-y-1 rounded-lg border border-[#242c3c] bg-[#151922] p-2.5"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-bold uppercase text-amber-200">
+                          {catLabel[entry.category] ?? entry.category}
+                        </span>
+                        <span className="font-bold text-slate-100">
+                          {entry.title}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono-num text-[10px] text-slate-500">
+                          {new Date(entry.updatedAt).toLocaleDateString('it-IT')}
+                        </span>
+                        <button
+                          type="button"
+                          aria-label={`Elimina voce ${entry.title}`}
+                          onClick={() => void handleRemoveJournalEntry(entry.id)}
+                          className="rounded p-1 text-slate-400 hover:bg-red-500/20 hover:text-red-200"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                        </button>
+                      </div>
+                    </div>
+                    {entry.body && (
+                      <p className="whitespace-pre-wrap text-[11px] text-slate-300">
+                        {entry.body}
+                      </p>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </div>
+      </section>
+
+      {/* Blocco 3.0-J (E): Backup Campagna — Export / Import Snapshot JSON Stanza Live */}
+      <section
+        aria-label="Backup Campagna Snapshot Stanza Live"
+        className="space-y-3 rounded-2xl border border-[#283142] bg-[#151922] p-5"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="flex items-center gap-2 text-base font-bold text-slate-100">
+              <HardDrive className="h-4 w-4 text-sky-400" aria-hidden="true" />
+              <span>💾 Backup Campagna — Snapshot Stanza Live</span>
+            </h2>
+            <p className="text-xs text-slate-400">
+              Salva o ripristina l&apos;intero stato della Stanza Live (giocatori, squadre, selvatici, PNG, diario, prove estese e gara).
+            </p>
+          </div>
+          {isLive && roomCode && (
+            <span className="font-mono-num rounded-lg border border-sky-500/40 bg-sky-500/15 px-2.5 py-1 text-xs font-bold text-sky-200">
+              Stanza: {roomCode}
+            </span>
+          )}
+        </div>
+
+        {!isLive ? (
+          <div className="rounded-xl border border-[#283142] bg-[#10141c] p-3 text-xs text-slate-300">
+            ℹ️ Sei in modalità <strong>Locale</strong>: il backup completo della tua sessione locale è già disponibile nella barra di navigazione in alto con <strong>Esporta / Importa JSON</strong>. Connettiti a una Stanza Live come Master per esportare o ripristinare uno Snapshot di gruppo.
+          </div>
+        ) : (
+          <div className="space-y-3 text-xs">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <button
+                type="button"
+                onClick={handleExportRoomSnapshot}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-sky-500 px-3.5 py-2 text-xs font-extrabold text-slate-950 hover:bg-sky-400"
+              >
+                <Download className="h-4 w-4" aria-hidden="true" />
+                <span>Esporta Snapshot Stanza Live (.json)</span>
+              </button>
+
+              <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-amber-500/45 bg-amber-500/15 px-3.5 py-2 text-xs font-bold text-amber-100 hover:bg-amber-500/25">
+                <Upload className="h-4 w-4" aria-hidden="true" />
+                <span>Importa / Ripristina Snapshot (.json)</span>
+                <input
+                  type="file"
+                  accept=".json,application/json"
+                  onChange={handleSelectSnapshotFile}
+                  className="hidden"
+                />
+              </label>
+            </div>
+
+            {snapshotStatusMsg && (
+              <div
+                className={`rounded-lg border px-3 py-2 text-xs ${
+                  snapshotStatusMsg.kind === 'ok'
+                    ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-200'
+                    : 'border-red-500/40 bg-red-500/10 text-red-200'
+                }`}
+              >
+                {snapshotStatusMsg.text}
+              </div>
+            )}
+
+            {/* Anteprima & Conferma Esplicita Ripristino Snapshot */}
+            {pendingSnapshot && (() => {
+              const snap = pendingSnapshot.snapshot;
+              const playersCount = Object.keys(snap.roomData.players ?? {}).length;
+              const wildCount = snap.roomData.wildRoster?.length ?? 0;
+              const npcCount = snap.roomData.npcRoster?.length ?? 0;
+              const hasJournal = Boolean(
+                snap.roomData.campaignJournal?.pinnedSummary ||
+                  (snap.roomData.campaignJournal?.objectives?.length ?? 0) > 0 ||
+                  (snap.roomData.campaignJournal?.entries?.length ?? 0) > 0,
+              );
+              const hasContest = Boolean(snap.roomData.activeContest);
+              return (
+                <div className="space-y-3 rounded-xl border border-amber-400/60 bg-amber-500/10 p-3.5">
+                  <div className="font-bold text-amber-100">
+                    ⚠️ Anteprima Snapshot pronto per il ripristino
+                  </div>
+                  <div className="grid grid-cols-1 gap-1.5 text-[11px] text-slate-200 sm:grid-cols-2 lg:grid-cols-3">
+                    <div>
+                      Stanza origine:{' '}
+                      <strong className="font-mono-num text-amber-200">
+                        {snap.sourceRoomCode || 'N/D'}
+                      </strong>
+                    </div>
+                    <div>
+                      Data export:{' '}
+                      <strong className="font-mono-num">
+                        {new Date(snap.exportedAt).toLocaleString('it-IT')}
+                      </strong>
+                    </div>
+                    <div>
+                      Giocatori: <strong className="font-mono-num">{playersCount}</strong> •
+                      Selvatici: <strong className="font-mono-num">{wildCount}</strong> •
+                      PNG: <strong className="font-mono-num">{npcCount}</strong>
+                    </div>
+                    <div>
+                      Diario Campagna:{' '}
+                      <strong>{hasJournal ? 'Presente' : 'Vuoto'}</strong>
+                    </div>
+                    <div>
+                      Gara Pokémon:{' '}
+                      <strong>{hasContest ? 'Attiva nello snapshot' : 'Nessuna'}</strong>
+                    </div>
+                  </div>
+                  <p className="text-[11px] text-amber-200">
+                    Il ripristino sostituirà tutti i dati della stanza corrente mantenendo il codice stanza attuale (<strong>{roomCode}</strong>).
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      disabled={snapshotRestoring}
+                      onClick={() => void handleConfirmRestoreSnapshot()}
+                      className="rounded-lg bg-emerald-500 px-3.5 py-1.5 text-xs font-extrabold text-slate-950 hover:bg-emerald-400 disabled:opacity-50"
+                    >
+                      {snapshotRestoring
+                        ? 'Ripristino in corso...'
+                        : '✅ Conferma Ripristino Snapshot'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={snapshotRestoring}
+                      onClick={() => setPendingSnapshot(null)}
+                      className="rounded-lg border border-[#303a4f] bg-[#151922] px-3 py-1.5 text-xs font-semibold text-slate-300 hover:bg-[#1c222e]"
+                    >
+                      Annulla
+                    </button>
+                  </div>
+                </div>
+              );
+            })()}
+          </div>
+        )}
+      </section>
 
       {/* Blocco 4 (alpha-1.0.S): 8 Habitat, Orde (2-5), Roster PNG / Capipalestra, Tiri Segreti & Scambi Live */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">

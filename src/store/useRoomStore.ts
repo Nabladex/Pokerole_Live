@@ -4,20 +4,32 @@ import {
   createDefaultTurnTracker,
   executePokemonSwap,
   normalizeSceneClock,
+  type BatonPassPayload,
+  type ContestAppealInput,
+  type CreateExtendedCheckInput,
   type GroupRewardPayload,
 } from '../engine';
 import type {
   ArenaState,
+  CampaignJournalState,
   CombatLogEntry,
-  MasterActionRequestInput,
-  MasterBattleOptions,
+  ContestState,
   DefenseRuleMode,
   DetailedStatModifiers,
+  ExtendedCheckContribution,
+  ExtendedCheckState,
   GroupRestMode,
+  ItemData,
+  ManualNewDayOptions,
+  ManualNewDayReport,
+  MasterActionRequestInput,
+  MasterBattleOptions,
+  MoveData,
   NpcTrainer,
   PendingEntryAbilityPrompt,
   PendingReactionChoice,
   PendingReactionPrompt,
+  PokemonEgg,
   PokemonInstance,
   PokemonSpecies,
   SceneClock,
@@ -27,13 +39,15 @@ import type {
 } from '../types';
 import { useGameStore } from './useGameStore';
 import {
+  createMasterActionRequest,
+  exportLiveRoomSnapshotJson,
   generatePatchId,
   generatePlayerId,
-  createMasterActionRequest,
   makeCombatantRef,
   normalizeMasterRequest,
   normalizePcBox,
   normalizeRoomCode,
+  parseLiveRoomSnapshotJson,
   type ApplyEntryAbilityOptions,
   type BattleFormationPayload,
   type CaughtPokemonDestination,
@@ -53,39 +67,61 @@ import {
 } from '../services/roomHelpers';
 import {
   addRoomCaughtPokemonTransaction,
+  addRoomEggTransaction,
   adjustRoomCombatantActionCountTransaction,
+  advanceRoomExtendedCheckRoundTransaction,
   appendRoomCombatLogTransaction,
+  applyRoomBatonPassSwitchTransaction,
   applyRoomEntryAbilityPromptTransaction,
+  applyRoomMoveStatChangeTransaction,
+  applyRoomPokemonCenterHealTransaction,
+  applyRoomVitaminTransaction,
+  awardRoomContestRibbonTransaction,
+  awardRoomPlayerBadgeTransaction,
+  awardRoomPlayerRibbonTransaction,
+  clearRoomExtendedCheckTransaction,
   clearRoomMasterRequestTransaction,
   clearRoomPendingReactionsTransaction,
+  closeRoomExtendedCheckTransaction,
   commitRoomCombatHitResolutionTransaction,
   commitRoomMultiTargetCombatHitTransaction,
   completeRoomBattleWithRewardsTransaction,
   completeRoomMasterRequestTransaction,
+  createLiveRoom,
   deployRoomMultiKoReplacementsTransaction,
   deployRoomNpcReplacementTransaction,
   depositRoomPokemonToPcBoxTransaction,
   dismissRoomEntryAbilityPromptTransaction,
   enqueueRoomEntryAbilityPromptsTransaction,
   evolveRoomPokemonTransaction,
-  sendRoomMasterRequestTransaction,
-  applyRoomMoveStatChangeTransaction,
-  createLiveRoom,
   formatFirestoreError,
   grantRoomGroupRewardTransaction,
+  hatchRoomEggTransaction,
   joinLiveRoom,
   leaveLiveRoom,
+  markRoomPokedexTransaction,
   mutateRoomWildRosterTransaction,
   patchRoomMasterBattleOptions as patchRoomMasterBattleOptionsService,
   patchRoomPokemonTransaction,
+  recordRoomBallFetchTransaction,
+  removeRoomEggTransaction,
   removeRoomPcBoxPokemonTransaction,
   resolveRoomPendingReactionByIdTransaction,
   resolveRoomPendingReactionTransaction,
+  restoreRoomFromSnapshotTransaction,
+  rollRoomContestAppealTransaction,
+  rollRoomContestIntroTransaction,
   runRoomGroupRestTransaction,
+  runRoomManualNewDayTickTransaction,
+  saveRoomCampaignJournalTransaction,
+  sendRoomMasterRequestTransaction,
   sendWildToRoomArenaTransaction,
+  setRoomActiveContestTransaction,
   setRoomBattleFormationTransaction,
   setRoomPendingReactionTransaction,
   setRoomPendingReactionsTransaction,
+  startRoomExtendedCheckTransaction,
+  submitRoomExtendedCheckContributionTransaction,
   subscribeToRoom,
   swapRoomTeamWithPcBoxTransaction,
   syncPlayerEntry,
@@ -94,7 +130,6 @@ import {
   updateRoomFields,
   updateRoomPcBoxPokemonTransaction,
   updateRoomTurnTrackerTransaction,
-  applyRoomVitaminTransaction,
   withdrawRoomPokemonFromPcBoxTransaction,
   type UpdateRoomTurnTrackerParams,
 } from '../services/roomService';
@@ -381,6 +416,98 @@ interface RoomStoreState {
     updatedPokemon?: PokemonInstance;
     updatedInventory?: Record<string, number>;
   }>;
+  // v3.0.0 Blocco 3.0-C
+  applyRoomBatonPassSwitch: (payload: {
+    side: 'attacker' | 'defender';
+    outgoingPokemonId: string;
+    incomingPokemonId: string;
+    incomingRefId: string;
+    batonPassPayload?: BatonPassPayload;
+  }) => Promise<boolean>;
+  recordRoomBallFetch: (refId: string) => Promise<boolean>;
+  markRoomPokedexSeen: (
+    speciesIds: string | readonly string[],
+    targetPlayerId?: string | 'all',
+  ) => Promise<boolean>;
+  markRoomPokedexCaught: (
+    speciesIds: string | readonly string[],
+    targetPlayerId?: string | 'all',
+  ) => Promise<boolean>;
+  awardRoomPlayerBadge: (
+    targetPlayerId: string,
+    badgeName: string,
+  ) => Promise<{ ok: boolean; added: boolean; totalBadges: number }>;
+  awardRoomPlayerRibbon: (
+    targetPlayerId: string,
+    ribbonName: string,
+  ) => Promise<{ ok: boolean; added: boolean; totalRibbons: number }>;
+  startRoomExtendedCheck: (
+    input: CreateExtendedCheckInput,
+  ) => Promise<ExtendedCheckState | null>;
+  submitRoomExtendedCheckContribution: (
+    contribution: Omit<ExtendedCheckContribution, 'id' | 'round' | 'timestamp'> & {
+      id?: string;
+      round?: number;
+      timestamp?: number;
+    },
+  ) => Promise<ExtendedCheckState | null>;
+  advanceRoomExtendedCheckRound: () => Promise<ExtendedCheckState | null>;
+  closeRoomExtendedCheck: (
+    forcedStatus?: 'succeeded' | 'failed',
+  ) => Promise<ExtendedCheckState | null>;
+  clearRoomExtendedCheck: () => Promise<void>;
+  runRoomManualNewDayTick: (payload: {
+    targetPlayerIds: readonly string[];
+    options: ManualNewDayOptions;
+    speciesMap: Record<string, PokemonSpecies>;
+    itemsMap?: Record<string, ItemData>;
+    daycareIdsByPlayer?: Record<string, string[]>;
+  }) => Promise<ManualNewDayReport | null>;
+  applyRoomPokemonCenterHeal: (
+    targetPlayerIds: readonly string[],
+    options: {
+      speciesMap: Record<string, PokemonSpecies>;
+      includePcBox?: boolean;
+      rechargeKeyStone?: boolean;
+    },
+  ) => Promise<{ healedPlayerIds: string[]; totalHealedCount: number } | null>;
+  addRoomEgg: (
+    targetPlayerId: string,
+    input: { speciesId?: string; label: string; totalDays?: number; notes?: string },
+  ) => Promise<PokemonEgg | null>;
+  removeRoomEgg: (targetPlayerId: string, eggId: string) => Promise<boolean>;
+  hatchRoomEgg: (
+    targetPlayerId: string,
+    eggId: string,
+    species: PokemonSpecies,
+    movesMap?: Record<string, MoveData>,
+  ) => Promise<{
+    ok: boolean;
+    reason?: string;
+    destination?: CaughtPokemonDestination;
+    hatchedPokemon?: PokemonInstance;
+  }>;
+  saveRoomCampaignJournal: (
+    journal: CampaignJournalState,
+  ) => Promise<CampaignJournalState | null>;
+  setRoomActiveContest: (
+    contest: ContestState | null,
+  ) => Promise<ContestState | null>;
+  rollRoomContestIntro: (
+    participantId: string,
+    bonusDice?: number,
+    advancePhaseWhenAllDone?: boolean,
+  ) => Promise<ContestState | null>;
+  rollRoomContestAppeal: (
+    input: ContestAppealInput,
+  ) => Promise<ContestState | null>;
+  awardRoomContestRibbon: (
+    targetPlayerId?: string,
+  ) => Promise<{ ok: boolean; ribbonName?: string }>;
+  exportCurrentRoomSnapshotJson: () => string | null;
+  restoreRoomFromSnapshot: (
+    rawJson: string,
+  ) => Promise<{ ok: boolean; error?: string; playersRestoredCount: number }>;
 }
 
 function attachRoomListeners(
@@ -1774,6 +1901,405 @@ export const useRoomStore = create<RoomStoreState>()(
           const msg = formatFirestoreError(err);
           set({ errorMessage: msg });
           return { ok: false, messageIt: msg };
+        }
+      },
+
+      // --- v3.0.0 Blocco 3.0-C ---
+      applyRoomBatonPassSwitch: async (payload) => {
+        const state = get();
+        if (!state.roomCode) return false;
+        const patchId = generatePatchId();
+        pendingPatchIds.add(patchId);
+        try {
+          const res = await applyRoomBatonPassSwitchTransaction(
+            state.roomCode,
+            payload,
+            patchId,
+          );
+          if (!res) {
+            pendingPatchIds.delete(patchId);
+            return false;
+          }
+          if (get().errorMessage) set({ errorMessage: null });
+          return true;
+        } catch (err) {
+          pendingPatchIds.delete(patchId);
+          set({ errorMessage: formatFirestoreError(err) });
+          return false;
+        }
+      },
+
+      recordRoomBallFetch: async (refId) => {
+        const state = get();
+        if (!state.roomCode) return false;
+        try {
+          const res = await recordRoomBallFetchTransaction(state.roomCode, refId);
+          return Boolean(res);
+        } catch (err) {
+          set({ errorMessage: formatFirestoreError(err) });
+          return false;
+        }
+      },
+
+      markRoomPokedexSeen: async (speciesIds, targetPlayerId) => {
+        const state = get();
+        if (!state.roomCode) return false;
+        const list = Array.isArray(speciesIds) ? speciesIds : [speciesIds];
+        const target = targetPlayerId ?? state.playerId;
+        const patchId = generatePatchId();
+        pendingPatchIds.add(patchId);
+        try {
+          const res = await markRoomPokedexTransaction(
+            state.roomCode,
+            target,
+            { seenSpeciesIds: list },
+            patchId,
+          );
+          if (!res) {
+            pendingPatchIds.delete(patchId);
+            return false;
+          }
+          return true;
+        } catch (err) {
+          pendingPatchIds.delete(patchId);
+          set({ errorMessage: formatFirestoreError(err) });
+          return false;
+        }
+      },
+
+      markRoomPokedexCaught: async (speciesIds, targetPlayerId) => {
+        const state = get();
+        if (!state.roomCode) return false;
+        const list = Array.isArray(speciesIds) ? speciesIds : [speciesIds];
+        const target = targetPlayerId ?? state.playerId;
+        const patchId = generatePatchId();
+        pendingPatchIds.add(patchId);
+        try {
+          const res = await markRoomPokedexTransaction(
+            state.roomCode,
+            target,
+            { caughtSpeciesIds: list },
+            patchId,
+          );
+          if (!res) {
+            pendingPatchIds.delete(patchId);
+            return false;
+          }
+          return true;
+        } catch (err) {
+          pendingPatchIds.delete(patchId);
+          set({ errorMessage: formatFirestoreError(err) });
+          return false;
+        }
+      },
+
+      awardRoomPlayerBadge: async (targetPlayerId, badgeName) => {
+        const state = get();
+        if (!state.roomCode) return { ok: false, added: false, totalBadges: 0 };
+        const patchId = generatePatchId();
+        pendingPatchIds.add(patchId);
+        try {
+          const res = await awardRoomPlayerBadgeTransaction(
+            state.roomCode,
+            targetPlayerId,
+            badgeName,
+            patchId,
+          );
+          if (!res) {
+            pendingPatchIds.delete(patchId);
+            return { ok: false, added: false, totalBadges: 0 };
+          }
+          return res;
+        } catch (err) {
+          pendingPatchIds.delete(patchId);
+          set({ errorMessage: formatFirestoreError(err) });
+          return { ok: false, added: false, totalBadges: 0 };
+        }
+      },
+
+      awardRoomPlayerRibbon: async (targetPlayerId, ribbonName) => {
+        const state = get();
+        if (!state.roomCode) return { ok: false, added: false, totalRibbons: 0 };
+        const patchId = generatePatchId();
+        pendingPatchIds.add(patchId);
+        try {
+          const res = await awardRoomPlayerRibbonTransaction(
+            state.roomCode,
+            targetPlayerId,
+            ribbonName,
+            patchId,
+          );
+          if (!res) {
+            pendingPatchIds.delete(patchId);
+            return { ok: false, added: false, totalRibbons: 0 };
+          }
+          return res;
+        } catch (err) {
+          pendingPatchIds.delete(patchId);
+          set({ errorMessage: formatFirestoreError(err) });
+          return { ok: false, added: false, totalRibbons: 0 };
+        }
+      },
+
+      startRoomExtendedCheck: async (input) => {
+        const state = get();
+        if (!state.roomCode) return null;
+        try {
+          return await startRoomExtendedCheckTransaction(state.roomCode, input);
+        } catch (err) {
+          set({ errorMessage: formatFirestoreError(err) });
+          return null;
+        }
+      },
+
+      submitRoomExtendedCheckContribution: async (contribution) => {
+        const state = get();
+        if (!state.roomCode) return null;
+        try {
+          return await submitRoomExtendedCheckContributionTransaction(
+            state.roomCode,
+            contribution,
+          );
+        } catch (err) {
+          set({ errorMessage: formatFirestoreError(err) });
+          return null;
+        }
+      },
+
+      advanceRoomExtendedCheckRound: async () => {
+        const state = get();
+        if (!state.roomCode) return null;
+        try {
+          return await advanceRoomExtendedCheckRoundTransaction(state.roomCode);
+        } catch (err) {
+          set({ errorMessage: formatFirestoreError(err) });
+          return null;
+        }
+      },
+
+      closeRoomExtendedCheck: async (forcedStatus) => {
+        const state = get();
+        if (!state.roomCode) return null;
+        try {
+          return await closeRoomExtendedCheckTransaction(state.roomCode, forcedStatus);
+        } catch (err) {
+          set({ errorMessage: formatFirestoreError(err) });
+          return null;
+        }
+      },
+
+      clearRoomExtendedCheck: async () => {
+        const state = get();
+        if (!state.roomCode) return;
+        try {
+          await clearRoomExtendedCheckTransaction(state.roomCode);
+        } catch (err) {
+          set({ errorMessage: formatFirestoreError(err) });
+        }
+      },
+
+      runRoomManualNewDayTick: async (payload) => {
+        const state = get();
+        if (!state.roomCode) return null;
+        const patchId = generatePatchId();
+        pendingPatchIds.add(patchId);
+        try {
+          const res = await runRoomManualNewDayTickTransaction(
+            state.roomCode,
+            payload,
+            patchId,
+          );
+          if (!res) pendingPatchIds.delete(patchId);
+          return res;
+        } catch (err) {
+          pendingPatchIds.delete(patchId);
+          set({ errorMessage: formatFirestoreError(err) });
+          return null;
+        }
+      },
+
+      applyRoomPokemonCenterHeal: async (targetPlayerIds, options) => {
+        const state = get();
+        if (!state.roomCode) return null;
+        const patchId = generatePatchId();
+        pendingPatchIds.add(patchId);
+        try {
+          const res = await applyRoomPokemonCenterHealTransaction(
+            state.roomCode,
+            targetPlayerIds,
+            options,
+            patchId,
+          );
+          if (!res) pendingPatchIds.delete(patchId);
+          return res;
+        } catch (err) {
+          pendingPatchIds.delete(patchId);
+          set({ errorMessage: formatFirestoreError(err) });
+          return null;
+        }
+      },
+
+      addRoomEgg: async (targetPlayerId, input) => {
+        const state = get();
+        if (!state.roomCode) return null;
+        const patchId = generatePatchId();
+        pendingPatchIds.add(patchId);
+        try {
+          const res = await addRoomEggTransaction(
+            state.roomCode,
+            targetPlayerId,
+            input,
+            patchId,
+          );
+          if (!res) pendingPatchIds.delete(patchId);
+          return res;
+        } catch (err) {
+          pendingPatchIds.delete(patchId);
+          set({ errorMessage: formatFirestoreError(err) });
+          return null;
+        }
+      },
+
+      removeRoomEgg: async (targetPlayerId, eggId) => {
+        const state = get();
+        if (!state.roomCode) return false;
+        const patchId = generatePatchId();
+        pendingPatchIds.add(patchId);
+        try {
+          const ok = await removeRoomEggTransaction(
+            state.roomCode,
+            targetPlayerId,
+            eggId,
+            patchId,
+          );
+          if (!ok) pendingPatchIds.delete(patchId);
+          return ok;
+        } catch (err) {
+          pendingPatchIds.delete(patchId);
+          set({ errorMessage: formatFirestoreError(err) });
+          return false;
+        }
+      },
+
+      hatchRoomEgg: async (targetPlayerId, eggId, species, movesMap) => {
+        const state = get();
+        if (!state.roomCode) return { ok: false, reason: 'Nessuna stanza attiva.' };
+        const patchId = generatePatchId();
+        pendingPatchIds.add(patchId);
+        try {
+          const res = await hatchRoomEggTransaction(
+            state.roomCode,
+            targetPlayerId,
+            eggId,
+            species,
+            movesMap,
+            patchId,
+          );
+          if (!res.ok) pendingPatchIds.delete(patchId);
+          return res;
+        } catch (err) {
+          pendingPatchIds.delete(patchId);
+          const msg = formatFirestoreError(err);
+          set({ errorMessage: msg });
+          return { ok: false, reason: msg };
+        }
+      },
+
+      saveRoomCampaignJournal: async (journal) => {
+        const state = get();
+        if (!state.roomCode) return null;
+        try {
+          return await saveRoomCampaignJournalTransaction(state.roomCode, journal);
+        } catch (err) {
+          set({ errorMessage: formatFirestoreError(err) });
+          return null;
+        }
+      },
+
+      setRoomActiveContest: async (contest) => {
+        const state = get();
+        if (!state.roomCode) return null;
+        try {
+          return await setRoomActiveContestTransaction(state.roomCode, contest);
+        } catch (err) {
+          set({ errorMessage: formatFirestoreError(err) });
+          return null;
+        }
+      },
+
+      rollRoomContestIntro: async (participantId, bonusDice, advancePhaseWhenAllDone) => {
+        const state = get();
+        if (!state.roomCode) return null;
+        try {
+          return await rollRoomContestIntroTransaction(state.roomCode, participantId, {
+            bonusDice,
+            advancePhaseWhenAllDone,
+          });
+        } catch (err) {
+          set({ errorMessage: formatFirestoreError(err) });
+          return null;
+        }
+      },
+
+      rollRoomContestAppeal: async (input) => {
+        const state = get();
+        if (!state.roomCode) return null;
+        try {
+          return await rollRoomContestAppealTransaction(state.roomCode, input);
+        } catch (err) {
+          set({ errorMessage: formatFirestoreError(err) });
+          return null;
+        }
+      },
+
+      awardRoomContestRibbon: async (targetPlayerId) => {
+        const state = get();
+        if (!state.roomCode) return { ok: false };
+        const patchId = generatePatchId();
+        pendingPatchIds.add(patchId);
+        try {
+          const res = await awardRoomContestRibbonTransaction(
+            state.roomCode,
+            targetPlayerId,
+            patchId,
+          );
+          if (!res.ok) pendingPatchIds.delete(patchId);
+          return res;
+        } catch (err) {
+          pendingPatchIds.delete(patchId);
+          set({ errorMessage: formatFirestoreError(err) });
+          return { ok: false };
+        }
+      },
+
+      exportCurrentRoomSnapshotJson: () => {
+        const doc = get().roomDoc;
+        if (!doc) return null;
+        return exportLiveRoomSnapshotJson(doc);
+      },
+
+      restoreRoomFromSnapshot: async (rawJson) => {
+        const state = get();
+        if (!state.roomCode) {
+          return {
+            ok: false,
+            error: 'Nessuna stanza Live attiva.',
+            playersRestoredCount: 0,
+          };
+        }
+        const parsed = parseLiveRoomSnapshotJson(rawJson);
+        if (!parsed.ok) {
+          return { ok: false, error: parsed.error, playersRestoredCount: 0 };
+        }
+        try {
+          return await restoreRoomFromSnapshotTransaction(
+            state.roomCode,
+            parsed.snapshot,
+          );
+        } catch (err) {
+          const msg = formatFirestoreError(err);
+          set({ errorMessage: msg });
+          return { ok: false, error: msg, playersRestoredCount: 0 };
         }
       },
     }),
