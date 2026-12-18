@@ -20,6 +20,7 @@ import type {
   MasterBattleOptions,
   DefenseRuleMode,
   GroupRestMode,
+  PendingEntryAbilityPrompt,
   PendingReactionChoice,
   PendingReactionPrompt,
   PokemonInstance,
@@ -32,7 +33,11 @@ import type {
 import { db, getRoomDocRef } from './firebase';
 import {
   applyCaughtPokemonInRoomDoc,
+  applyCombatHitResolutionInRoomDoc,
   applyDepositPokemonInRoomDoc,
+  applyDismissEntryAbilityPromptInRoomDoc,
+  applyEnqueueEntryAbilityPromptsInRoomDoc,
+  applyEntryAbilityPromptInRoomDoc,
   applyGroupRestInRoomDoc,
   applyGroupRewardInRoomDoc,
   applyItemTransferInRoomDoc,
@@ -42,8 +47,10 @@ import {
   applySwapTeamPcBoxInRoomDoc,
   applyUpdatePcBoxPokemonInRoomDoc,
   applyWithdrawPokemonInRoomDoc,
+  completeBattleWithRewardsInRoomDoc,
   createEmptyArenaState,
   createEmptyLiveBattle,
+  deployNpcReplacementInRoomDoc,
   generatePatchId,
   generateRoomCode,
   isValidRoomCode,
@@ -60,7 +67,12 @@ import {
   normalizeTurnTracker,
   resolvePendingReactionPrompt,
   stripUndefined,
+  syncPokemonsAcrossRoomDoc,
+  type ApplyEntryAbilityOptions,
   type CaughtPokemonDestination,
+  type CombatHitResolutionPayload,
+  type CompleteBattleWithRewardsPayload,
+  type DeployNpcReplacementPayload,
   type RoomDocument,
   type RoomPlayerEntry,
   type RoomRole,
@@ -387,10 +399,18 @@ export async function patchRoomPokemonTransaction(
     );
     if (!res) return;
 
+    const syncRes = syncPokemonsAcrossRoomDoc(
+      roomDoc,
+      [res.updatedPokemon],
+      nextPatchId,
+      now,
+    );
+
     if (res.target === 'player') {
       tx.update(
         ref,
         stripUndefined({
+          ...syncRes.firestoreFields,
           [`players.${res.playerId}`]: res.updatedEntry,
           updatedAt: now,
         }),
@@ -399,6 +419,7 @@ export async function patchRoomPokemonTransaction(
       tx.update(
         ref,
         stripUndefined({
+          ...syncRes.firestoreFields,
           wildRoster: res.updatedWildRoster,
           updatedAt: now,
         }),
@@ -1238,5 +1259,174 @@ export async function resolveRoomPendingReactionTransaction(
     return resolved;
   });
 }
+
+// ---------------------------------------------------------------------------
+// Blocco 2.2-B: Transazioni Atomiche Risoluzione Colpo, Abilità d'ingresso,
+// Subentro PNG e Chiusura Lotta & Ricompense.
+// ---------------------------------------------------------------------------
+
+export async function commitRoomCombatHitResolutionTransaction(
+  roomCode: string,
+  payload: CombatHitResolutionPayload,
+  nextPatchId: string = generatePatchId(),
+): Promise<{ nextArena: ArenaState; nextWeather: WeatherId } | null> {
+  const ref = getRoomDocRef(normalizeRoomCode(roomCode));
+  return runTransaction(db, async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists()) return null;
+    const roomDoc = snap.data() as RoomDocument;
+    const res = applyCombatHitResolutionInRoomDoc(
+      roomDoc,
+      payload,
+      nextPatchId,
+      Date.now(),
+    );
+    tx.update(ref, stripUndefined(res.firestoreFields));
+    return { nextArena: res.nextArena, nextWeather: res.nextWeather };
+  });
+}
+
+export async function enqueueRoomEntryAbilityPromptsTransaction(
+  roomCode: string,
+  incoming: PendingEntryAbilityPrompt | readonly PendingEntryAbilityPrompt[],
+): Promise<PendingEntryAbilityPrompt[]> {
+  const ref = getRoomDocRef(normalizeRoomCode(roomCode));
+  return runTransaction(db, async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists()) return [];
+    const roomDoc = snap.data() as RoomDocument;
+    const res = applyEnqueueEntryAbilityPromptsInRoomDoc(
+      roomDoc,
+      incoming,
+      Date.now(),
+    );
+    tx.update(ref, stripUndefined(res.firestoreFields));
+    return res.nextQueue;
+  });
+}
+
+export async function dismissRoomEntryAbilityPromptTransaction(
+  roomCode: string,
+  promptId: string,
+): Promise<PendingEntryAbilityPrompt[]> {
+  const ref = getRoomDocRef(normalizeRoomCode(roomCode));
+  return runTransaction(db, async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists()) return [];
+    const roomDoc = snap.data() as RoomDocument;
+    const res = applyDismissEntryAbilityPromptInRoomDoc(
+      roomDoc,
+      promptId,
+      Date.now(),
+    );
+    tx.update(ref, stripUndefined(res.firestoreFields));
+    return res.nextQueue;
+  });
+}
+
+export async function applyRoomEntryAbilityPromptTransaction(
+  roomCode: string,
+  promptId: string,
+  options?: ApplyEntryAbilityOptions,
+): Promise<{
+  applied: boolean;
+  prompt: PendingEntryAbilityPrompt | null;
+  nextArena: ArenaState;
+  nextWeather: WeatherId;
+} | null> {
+  const ref = getRoomDocRef(normalizeRoomCode(roomCode));
+  return runTransaction(db, async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists()) return null;
+    const roomDoc = snap.data() as RoomDocument;
+    const res = applyEntryAbilityPromptInRoomDoc(
+      roomDoc,
+      promptId,
+      options,
+      Date.now(),
+    );
+    if (!res.applied) {
+      return {
+        applied: false,
+        prompt: null,
+        nextArena: res.nextArena,
+        nextWeather: res.nextWeather,
+      };
+    }
+    tx.update(ref, stripUndefined(res.firestoreFields));
+    return {
+      applied: true,
+      prompt: res.prompt,
+      nextArena: res.nextArena,
+      nextWeather: res.nextWeather,
+    };
+  });
+}
+
+export async function deployRoomNpcReplacementTransaction(
+  roomCode: string,
+  payload: DeployNpcReplacementPayload,
+  nextPatchId: string = generatePatchId(),
+): Promise<{
+  ok: boolean;
+  reason?: string;
+  nextArena?: ArenaState;
+  nextPokemon?: PokemonInstance;
+}> {
+  const ref = getRoomDocRef(normalizeRoomCode(roomCode));
+  return runTransaction(db, async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists()) {
+      return { ok: false, reason: 'Stanza non trovata.' };
+    }
+    const roomDoc = snap.data() as RoomDocument;
+    const res = deployNpcReplacementInRoomDoc(
+      roomDoc,
+      payload,
+      nextPatchId,
+      Date.now(),
+    );
+    if (!res.ok || !res.firestoreFields) {
+      return { ok: false, reason: res.reason };
+    }
+    tx.update(ref, stripUndefined(res.firestoreFields));
+    return {
+      ok: true,
+      nextArena: res.nextArena,
+      nextPokemon: res.nextPokemon,
+    };
+  });
+}
+
+export async function completeRoomBattleWithRewardsTransaction(
+  roomCode: string,
+  payload: CompleteBattleWithRewardsPayload,
+): Promise<{
+  nextArena: ArenaState;
+  nextWeather: WeatherId;
+  affectedPlayerIds: string[];
+  updatedPokemonCount: number;
+} | null> {
+  const ref = getRoomDocRef(normalizeRoomCode(roomCode));
+  return runTransaction(db, async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists()) return null;
+    const roomDoc = snap.data() as RoomDocument;
+    const res = completeBattleWithRewardsInRoomDoc(
+      roomDoc,
+      payload,
+      generatePatchId,
+      Date.now(),
+    );
+    tx.update(ref, stripUndefined(res.firestoreFields));
+    return {
+      nextArena: res.nextArena,
+      nextWeather: res.nextWeather,
+      affectedPlayerIds: res.affectedPlayerIds,
+      updatedPokemonCount: res.updatedPokemonCount,
+    };
+  });
+}
+
 
 

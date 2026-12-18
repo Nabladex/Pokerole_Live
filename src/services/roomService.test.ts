@@ -1,11 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import pokedexData from '../../public/data/pokedex.json';
-import { DEFAULT_SCENE_CLOCK, createDefaultTurnTracker } from '../engine';
+import {
+  DEFAULT_SCENE_CLOCK,
+  createDefaultTurnTracker,
+  getAliveNpcTeamPokemon,
+} from '../engine';
 import {
   DEFAULT_MASTER_BATTLE_OPTIONS,
   addCaughtOrObtainedPokemonToLists,
   applyCaughtPokemonInRoomDoc,
+  applyCombatHitResolutionInRoomDoc,
   applyDepositPokemonInRoomDoc,
+  applyDismissEntryAbilityPromptInRoomDoc,
+  applyEnqueueEntryAbilityPromptsInRoomDoc,
+  applyEntryAbilityPromptInRoomDoc,
   applyGroupRestInRoomDoc,
   applyGroupRewardInRoomDoc,
   applyItemTransferInRoomDoc,
@@ -16,9 +24,11 @@ import {
   applyUpdatePcBoxPokemonInRoomDoc,
   applyWithdrawPokemonInRoomDoc,
   buildRoomCombatants,
+  completeBattleWithRewardsInRoomDoc,
   completeMasterActionRequest,
   createMasterActionRequest,
   createPendingReactionPrompt,
+  deployNpcReplacementInRoomDoc,
   formatPendingReactionPromptLog,
   formatPendingReactionResolutionLog,
   formatTurnTrackerLog,
@@ -26,7 +36,9 @@ import {
   normalizeArenaState,
   normalizeMasterBattleOptions,
   normalizeMasterRequest,
+  normalizePendingEntryAbilities,
   normalizePendingReaction,
+  normalizePokemonInstance,
   normalizeRoomDocument,
   normalizeTurnTracker,
   resolvePendingReactionPrompt,
@@ -48,7 +60,12 @@ import {
 } from './roomService';
 import { selectPersistedState, useGameStore } from '../store/useGameStore';
 import { useRoomStore } from '../store/useRoomStore';
-import type { PokemonInstance, PokemonSpecies } from '../types';
+import type {
+  NpcTrainer,
+  PendingEntryAbilityPrompt,
+  PokemonInstance,
+  PokemonSpecies,
+} from '../types';
 
 const speciesMap = Object.fromEntries(
   (pokedexData as PokemonSpecies[]).map((s) => [s.id, s]),
@@ -777,8 +794,8 @@ describe('PC Box & MasterBattleOptions (Blocco 2.0-C)', () => {
 
     const inLive = useGameStore.getState();
     expect(inLive.team).toEqual([roomTeamMon]);
-    expect(inLive.box).toEqual([roomBoxMon]);
-    expect(inLive.trainer.pcBox).toEqual([roomBoxMon]);
+    expect(inLive.box).toEqual([normalizePokemonInstance(roomBoxMon)]);
+    expect(inLive.trainer.pcBox).toEqual([normalizePokemonInstance(roomBoxMon)]);
 
     const persisted = selectPersistedState(inLive);
     expect(persisted.box).toEqual([localBoxMon]);
@@ -1124,7 +1141,9 @@ describe('TurnTracker & PendingReaction (Blocco 2.1-B)', () => {
     expect(inLive.arena.pendingReaction).toBeNull();
 
     const persisted = selectPersistedState(inLive);
-    expect(persisted.arena.turnTracker).toEqual(localTracker);
+    expect(persisted.arena.turnTracker).toEqual(
+      normalizeTurnTracker(localTracker, localTracker.round),
+    );
     expect(persisted.arena.pendingReaction).toEqual(localPrompt);
 
     // Mutate live state, then exitLiveSession -> local state is restored
@@ -1133,7 +1152,9 @@ describe('TurnTracker & PendingReaction (Blocco 2.1-B)', () => {
 
     useGameStore.getState().exitLiveSession();
     const afterExit = useGameStore.getState();
-    expect(afterExit.arena.turnTracker).toEqual(localTracker);
+    expect(afterExit.arena.turnTracker).toEqual(
+      normalizeTurnTracker(localTracker, localTracker.round),
+    );
     expect(afterExit.arena.pendingReaction).toEqual(localPrompt);
     expect(afterExit.liveBackup).toBeNull();
 
@@ -1201,5 +1222,406 @@ describe('TurnTracker & PendingReaction (Blocco 2.1-B)', () => {
     expect(formatTurnTrackerLog({ event: 'freeplay', paused: true })).toContain('Gioco libero');
   });
 });
+
+describe('Blocco 2.2-B: normalizzazione, transazioni atomiche e store locale', () => {
+  function makeNpcFixture(): NpcTrainer {
+    return {
+      id: 'npc_ross',
+      name: 'Capopalestra Ross',
+      title: 'Esperto Fuoco',
+      rank: 'standard',
+      team: [
+        makeDummyPokemon('npc-mon-1', 'Growlithe', 6, true),
+        {
+          ...makeDummyPokemon('npc-mon-2', 'Vulpix', 5, true),
+          abilityId: 'siccita',
+          flinched: true,
+          trappedRounds: 2,
+          chargingMove: {
+            moveId: 'solar-beam',
+            moveNameIt: 'Solarraggio',
+            startedRound: 1,
+          },
+          outOfRange: {
+            moveId: 'dig',
+            moveNameIt: 'Fossa',
+            zone: 'underground',
+            startedRound: 2,
+          },
+        },
+      ],
+    };
+  }
+
+  function makeEntryPrompt(
+    overrides: Partial<PendingEntryAbilityPrompt> = {},
+  ): PendingEntryAbilityPrompt {
+    return {
+      id: 'entry-siccita-npc-mon-2',
+      combatantRefId: 'wild:npc-mon-2',
+      pokemonId: 'npc-mon-2',
+      pokemonName: 'Vulpix',
+      side: 'defender',
+      abilityId: 'siccita',
+      abilityNameIt: 'Siccità',
+      effectKind: 'weather',
+      weather: 'sunny',
+      weatherRounds: 5,
+      summaryIt: 'Attiva Sole per 5 round.',
+      ...overrides,
+    };
+  }
+
+  it('normalizes legacy PokemonInstance, TurnTracker trainer slots, ArenaState fields and strips undefined', () => {
+    const legacyMon = makeDummyPokemon('leg-1', 'Legacy');
+    const normMon = normalizePokemonInstance(legacyMon);
+    expect(normMon.chargingMove).toBeNull();
+    expect(normMon.outOfRange).toBeNull();
+
+    const invalidMon = normalizePokemonInstance({
+      ...legacyMon,
+      chargingMove: { moveId: '', moveNameIt: 'Bad', startedRound: 1 },
+      outOfRange: {
+        moveId: 'fly',
+        moveNameIt: 'Volo',
+        zone: 'invalid-zone' as 'sky',
+        startedRound: 1,
+      },
+    });
+    expect(invalidMon.chargingMove).toBeNull();
+    expect(invalidMon.outOfRange).toBeNull();
+
+    const tracker = normalizeTurnTracker(
+      {
+        active: true,
+        round: 2,
+        entries: [
+          { refId: 'plr_alice:starter-bulbasaur', displayName: 'Bulba' },
+          {
+            refId: 'trainer:plr_alice',
+            displayName: 'Alice',
+            entityKind: 'trainer',
+            trainerId: 'plr_alice',
+            side: 'players',
+          },
+        ],
+      },
+      2,
+    );
+    expect(tracker.entries[0].entityKind).toBe('pokemon');
+    expect(tracker.entries[0].trainerId).toBeUndefined();
+    expect(tracker.entries[1].entityKind).toBe('trainer');
+    expect(tracker.entries[1].trainerId).toBe('plr_alice');
+
+    const arena = normalizeArenaState({ round: 1 });
+    expect(arena.activeNpcTrainerId).toBeNull();
+    expect(arena.pendingEntryAbilities).toEqual([]);
+
+    const stripped = stripUndefined({
+      arena,
+      pokemon: normMon,
+      tracker,
+    });
+    expect(JSON.stringify(stripped)).not.toContain('undefined');
+
+    // LiveSessionBackup isolation for activeNpcTrainerId & pendingEntryAbilities
+    useGameStore.getState().resetToDefaults();
+    const prompt = makeEntryPrompt();
+    useGameStore.getState().enqueueEntryAbilityPrompts([prompt, prompt]);
+    expect(useGameStore.getState().arena.pendingEntryAbilities).toHaveLength(1);
+    useGameStore.getState().enterLiveSession({
+      team: [makeDummyPokemon('live-mon', 'Pikachu')],
+      trainerName: 'LiveUser',
+      trainerRank: 'rookie',
+    });
+    expect(useGameStore.getState().arena.pendingEntryAbilities).toEqual([]);
+    expect(useGameStore.getState().arena.activeNpcTrainerId).toBeNull();
+    const persisted = selectPersistedState(useGameStore.getState());
+    expect(persisted.arena.pendingEntryAbilities).toHaveLength(1);
+    useGameStore.getState().exitLiveSession();
+    expect(useGameStore.getState().arena.pendingEntryAbilities).toHaveLength(1);
+    useGameStore.getState().resetToDefaults();
+  });
+
+  it('commits combat hit resolution atomically across players, wildRoster, and npcRoster and clears pendingReaction', () => {
+    const npc = makeNpcFixture();
+    const roomDoc = makeTestRoomDoc();
+    roomDoc.npcRoster = [npc];
+    roomDoc.wildRoster = [makeDummyPokemon('npc-mon-1', 'Growlithe', 6, true)];
+    roomDoc.arena.pendingReaction = createPendingReactionPrompt(
+      {
+        attackerRefId: 'plr_alice:starter-bulbasaur',
+        attackerName: 'Bulba',
+        defenderRefId: 'wild:npc-mon-1',
+        defenderName: 'Growlithe',
+        moveId: 'giga-drain',
+        moveName: 'Gigassorbimento',
+        accuracySuccesses: 2,
+      },
+      1000,
+    );
+
+    const updatedAttacker: PokemonInstance = {
+      ...roomDoc.players.plr_alice.team[0],
+      currentHp: 5, // healed / recoil adjusted
+      chargingMove: null,
+    };
+    const updatedDefender: PokemonInstance = {
+      ...npc.team[0],
+      currentHp: 0, // KO
+    };
+
+    const res = applyCombatHitResolutionInRoomDoc(
+      roomDoc,
+      {
+        attackerPokemon: updatedAttacker,
+        defenderPokemon: updatedDefender,
+        clearPendingReaction: true,
+        logEntries: [
+          {
+            id: 'log-1',
+            timestamp: '10:00:00',
+            round: 1,
+            kind: 'damage',
+            text: 'Growlithe va KO!',
+          },
+        ],
+      },
+      'patch_hit_1',
+      2000,
+    );
+
+    expect(res.nextArena.pendingReaction).toBeNull();
+    expect(res.nextArena.combatLog[0].text).toBe('Growlithe va KO!');
+    expect(
+      (res.firestoreFields['players.plr_alice.team'] as PokemonInstance[])[0]
+        .currentHp,
+    ).toBe(5);
+    expect(
+      (res.firestoreFields.wildRoster as PokemonInstance[])[0].currentHp,
+    ).toBe(0);
+    const updatedNpc = (res.firestoreFields.npcRoster as NpcTrainer[])[0];
+    expect(updatedNpc.team[0].currentHp).toBe(0);
+    expect(getAliveNpcTeamPokemon(updatedNpc).map((p) => p.instanceId)).toEqual([
+      'npc-mon-2',
+    ]);
+    expect(() => stripUndefined(res.firestoreFields)).not.toThrow();
+  });
+
+  it('manages pendingEntryAbilities queue: enqueue dedupe, dismiss, weather/terrain/intimidate apply', () => {
+    const roomDoc = makeTestRoomDoc();
+    const weatherPrompt = makeEntryPrompt();
+    const terrainPrompt = makeEntryPrompt({
+      id: 'entry-erbogenesi-1',
+      combatantRefId: 'plr_alice:starter-bulbasaur',
+      pokemonId: 'starter-bulbasaur',
+      pokemonName: 'Bulbasaur',
+      side: 'attacker',
+      abilityId: 'erbogenesi',
+      abilityNameIt: 'Erbogenesi',
+      effectKind: 'terrain',
+      terrain: 'grassy',
+      terrainRounds: 5,
+      weather: undefined,
+      weatherRounds: undefined,
+    });
+    const intimidatePrompt = makeEntryPrompt({
+      id: 'entry-prepotenza-1',
+      combatantRefId: 'wild:wild-rattata',
+      pokemonId: 'wild-rattata',
+      pokemonName: 'Rattata',
+      side: 'defender',
+      abilityId: 'prepotenza',
+      abilityNameIt: 'Prepotenza',
+      effectKind: 'intimidate',
+      weather: undefined,
+      weatherRounds: undefined,
+    });
+
+    const enq = applyEnqueueEntryAbilityPromptsInRoomDoc(roomDoc, [
+      weatherPrompt,
+      weatherPrompt, // duplicate ignored
+      terrainPrompt,
+      intimidatePrompt,
+    ]);
+    expect(enq.nextQueue).toHaveLength(3);
+    expect(normalizePendingEntryAbilities(enq.nextQueue)).toHaveLength(3);
+
+    roomDoc.arena.pendingEntryAbilities = enq.nextQueue;
+
+    // Apply weather
+    const weatherRes = applyEntryAbilityPromptInRoomDoc(
+      roomDoc,
+      weatherPrompt.id,
+      undefined,
+      3000,
+    );
+    expect(weatherRes.applied).toBe(true);
+    expect(weatherRes.nextWeather).toBe('sunny');
+    expect(weatherRes.nextArena.pendingEntryAbilities).toHaveLength(2);
+    roomDoc.arena = weatherRes.nextArena;
+    roomDoc.weather = weatherRes.nextWeather;
+
+    // Apply terrain
+    const terrainRes = applyEntryAbilityPromptInRoomDoc(
+      roomDoc,
+      terrainPrompt.id,
+      undefined,
+      3100,
+    );
+    expect(terrainRes.applied).toBe(true);
+    expect(terrainRes.nextArena.battlefield?.terrain).toBe('grassy');
+    roomDoc.arena = terrainRes.nextArena;
+
+    // Apply intimidate (non-stacking -1 Forza on attacker)
+    const intRes = applyEntryAbilityPromptInRoomDoc(
+      roomDoc,
+      intimidatePrompt.id,
+      { isTargetImmuneToIntimidate: false },
+      3200,
+    );
+    expect(intRes.applied).toBe(true);
+    expect(intRes.nextArena.attackerModifiers.strength).toBe(-1);
+    expect(intRes.nextArena.pendingEntryAbilities).toHaveLength(0);
+
+    // Dismiss removes target prompt cleanly
+    roomDoc.arena.pendingEntryAbilities = [weatherPrompt, terrainPrompt];
+    const dismissRes = applyDismissEntryAbilityPromptInRoomDoc(
+      roomDoc,
+      weatherPrompt.id,
+    );
+    expect(dismissRes.nextQueue.map((p) => p.id)).toEqual([terrainPrompt.id]);
+  });
+
+  it('deploys NPC replacement atomically and completes battle preserving HP and persistent statuses', () => {
+    const npc = makeNpcFixture();
+    const roomDoc = makeTestRoomDoc();
+    roomDoc.npcRoster = [npc];
+    roomDoc.wildRoster = [makeDummyPokemon('npc-mon-1', 'Growlithe', 0, true)];
+    roomDoc.arena.defenderId = 'wild:npc-mon-1';
+    roomDoc.arena.defenderModifiers = { strength: 2, defense: -1 };
+    roomDoc.arena.turnTracker = {
+      active: true,
+      freeplayPaused: false,
+      round: 2,
+      activeTurnRefId: 'wild:npc-mon-1',
+      entries: [
+        {
+          refId: 'wild:npc-mon-1',
+          displayName: 'Growlithe',
+          side: 'foes',
+          baseInitiative: 4,
+          initiativeDie: 3,
+          initiativeTotal: 7,
+          actionsUsed: 1,
+          turnCompleted: false,
+          entityKind: 'pokemon',
+        },
+      ],
+    };
+
+    const deployRes = deployNpcReplacementInRoomDoc(
+      roomDoc,
+      {
+        npcTrainerId: npc.id,
+        nextPokemonId: 'npc-mon-2',
+        slot: 'defender',
+        replacedCombatantRefId: 'wild:npc-mon-1',
+        entryAbilityPrompt: makeEntryPrompt(),
+      },
+      'patch_deploy_1',
+      4000,
+    );
+
+    expect(deployRes.ok).toBe(true);
+    expect(deployRes.nextArena?.activeNpcTrainerId).toBe(npc.id);
+    expect(deployRes.nextArena?.defenderId).toBe('wild:npc-mon-2');
+    expect(deployRes.nextArena?.defenderModifiers).toEqual({});
+    expect(deployRes.nextArena?.turnTracker?.activeTurnRefId).toBe(
+      'wild:npc-mon-2',
+    );
+    expect(deployRes.nextArena?.pendingEntryAbilities).toHaveLength(1);
+    expect(deployRes.nextPokemon?.chargingMove).toBeNull();
+    expect(deployRes.nextPokemon?.outOfRange).toBeNull();
+    expect(deployRes.nextPokemon?.flinched).toBe(false);
+
+    // Prepare battle end state with persistent status, lethalDamage, reduced HP/Will
+    const battleDoc = normalizeRoomDocument({
+      ...roomDoc,
+      weather: 'sandstorm',
+      arena: {
+        ...deployRes.nextArena!,
+        battlefield: {
+          terrain: 'electric',
+          attackerHazards: ['stealth-rock'],
+          defenderHazards: ['spikes'],
+          attackerScreens: ['reflect'],
+          defenderScreens: ['light-screen'],
+        },
+      },
+    });
+    battleDoc.players.plr_alice.money = 1000;
+    battleDoc.players.plr_alice.team[0] = {
+      ...battleDoc.players.plr_alice.team[0],
+      currentHp: 2,
+      currentWill: 1,
+      lethalDamage: 1,
+      trainingPoints: 1,
+      flinched: true,
+      trappedRounds: 3,
+      choiceLockedMoveId: 'tackle',
+      chargingMove: {
+        moveId: 'solar-beam',
+        moveNameIt: 'Solarraggio',
+        startedRound: 2,
+      },
+      statuses: [{ id: 'burn1', roundsElapsed: 2, treatmentSuccesses: 0 }],
+    };
+
+    const endRes = completeBattleWithRewardsInRoomDoc(
+      battleDoc,
+      {
+        grantRewards: true,
+        moneyDelta: 500,
+        trainingPointsDelta: 2,
+        grantVictory: true,
+        targetPlayerIds: ['plr_alice'],
+        participantPokemonIds: ['starter-bulbasaur'],
+        cleanArena: true,
+      },
+      () => 'patch_end_1',
+      5000,
+    );
+
+    expect(endRes.nextWeather).toBe('none');
+    expect(endRes.nextArena.turnTracker).toEqual(createDefaultTurnTracker(1));
+    expect(endRes.nextArena.pendingReaction).toBeNull();
+    expect(endRes.nextArena.pendingEntryAbilities).toEqual([]);
+    expect(endRes.nextArena.activeNpcTrainerId).toBeNull();
+    expect(endRes.nextArena.battlefield?.terrain).toBe('none');
+    expect(endRes.nextArena.battlefield?.attackerScreens).toEqual([]);
+    expect(endRes.nextArena.battlefield?.defenderHazards).toEqual([]);
+    expect(endRes.firestoreFields['players.plr_alice.money']).toBe(1500);
+
+    const afterMon = (
+      endRes.firestoreFields['players.plr_alice.team'] as PokemonInstance[]
+    )[0];
+    expect(afterMon.trainingPoints).toBe(3);
+    // Transient flags cleared
+    expect(afterMon.flinched).toBe(false);
+    expect(afterMon.trappedRounds).toBe(0);
+    expect(afterMon.choiceLockedMoveId).toBeNull();
+    expect(afterMon.chargingMove).toBeNull();
+    expect(afterMon.outOfRange).toBeNull();
+    // Persistent HP, Will, lethalDamage, statuses preserved!
+    expect(afterMon.currentHp).toBe(2);
+    expect(afterMon.currentWill).toBe(1);
+    expect(afterMon.lethalDamage).toBe(1);
+    expect(afterMon.statuses).toEqual([
+      { id: 'burn1', roundsElapsed: 2, treatmentSuccesses: 0 },
+    ]);
+  });
+});
+
 
 

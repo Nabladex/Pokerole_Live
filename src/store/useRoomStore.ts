@@ -7,6 +7,7 @@ import {
   type GroupRewardPayload,
 } from '../engine';
 import type {
+  ArenaState,
   CombatLogEntry,
   MasterActionRequestInput,
   MasterBattleOptions,
@@ -14,6 +15,7 @@ import type {
   DetailedStatModifiers,
   GroupRestMode,
   NpcTrainer,
+  PendingEntryAbilityPrompt,
   PendingReactionChoice,
   PendingReactionPrompt,
   PokemonInstance,
@@ -32,7 +34,11 @@ import {
   normalizeMasterRequest,
   normalizePcBox,
   normalizeRoomCode,
+  type ApplyEntryAbilityOptions,
   type CaughtPokemonDestination,
+  type CombatHitResolutionPayload,
+  type CompleteBattleWithRewardsPayload,
+  type DeployNpcReplacementPayload,
   type InitiativeEntry,
   type RoomConnectionStatus,
   type RoomDocument,
@@ -43,9 +49,15 @@ import {
   addRoomCaughtPokemonTransaction,
   adjustRoomCombatantActionCountTransaction,
   appendRoomCombatLogTransaction,
+  applyRoomEntryAbilityPromptTransaction,
   clearRoomMasterRequestTransaction,
+  commitRoomCombatHitResolutionTransaction,
+  completeRoomBattleWithRewardsTransaction,
   completeRoomMasterRequestTransaction,
+  deployRoomNpcReplacementTransaction,
   depositRoomPokemonToPcBoxTransaction,
+  dismissRoomEntryAbilityPromptTransaction,
+  enqueueRoomEntryAbilityPromptsTransaction,
   sendRoomMasterRequestTransaction,
   applyRoomMoveStatChangeTransaction,
   createLiveRoom,
@@ -169,6 +181,40 @@ interface RoomStoreState {
       logEntry?: { kind: CombatLogEntry['kind']; text: string };
     },
   ) => Promise<PendingReactionPrompt | null>;
+  commitRoomCombatHitResolution: (
+    payload: CombatHitResolutionPayload,
+  ) => Promise<{ nextArena: ArenaState; nextWeather: WeatherId } | null>;
+  enqueueRoomEntryAbilityPrompts: (
+    prompts: PendingEntryAbilityPrompt | readonly PendingEntryAbilityPrompt[],
+  ) => Promise<PendingEntryAbilityPrompt[]>;
+  dismissRoomEntryAbilityPrompt: (
+    promptId: string,
+  ) => Promise<PendingEntryAbilityPrompt[]>;
+  applyRoomEntryAbilityPrompt: (
+    promptId: string,
+    options?: ApplyEntryAbilityOptions,
+  ) => Promise<{
+    applied: boolean;
+    prompt: PendingEntryAbilityPrompt | null;
+    nextArena: ArenaState;
+    nextWeather: WeatherId;
+  } | null>;
+  deployRoomNpcReplacement: (
+    payload: DeployNpcReplacementPayload,
+  ) => Promise<{
+    ok: boolean;
+    reason?: string;
+    nextArena?: ArenaState;
+    nextPokemon?: PokemonInstance;
+  }>;
+  completeRoomBattleWithRewards: (
+    payload: CompleteBattleWithRewardsPayload,
+  ) => Promise<{
+    nextArena: ArenaState;
+    nextWeather: WeatherId;
+    affectedPlayerIds: string[];
+    updatedPokemonCount: number;
+  } | null>;
   setRoomWeather: (weather: WeatherId) => Promise<void>;
   setRoomSceneClock: (patch: Partial<SceneClock>) => Promise<void>;
   updateRoomBattlefield: (
@@ -870,6 +916,8 @@ export const useRoomStore = create<RoomStoreState>()(
             'arena.defenderModifierChannels': {},
             'arena.turnTracker': createDefaultTurnTracker(1),
             'arena.pendingReaction': null,
+            'arena.activeNpcTrainerId': null,
+            'arena.pendingEntryAbilities': [],
             'liveBattle.sceneIgnoredPain': {},
             'liveBattle.attackerInit': null,
             'liveBattle.defenderInit': null,
@@ -923,6 +971,129 @@ export const useRoomStore = create<RoomStoreState>()(
             state.roomCode,
             reactionId,
             resolution,
+          );
+          if (get().errorMessage) {
+            set({ errorMessage: null });
+          }
+          return res;
+        } catch (err) {
+          set({ errorMessage: formatFirestoreError(err) });
+          return null;
+        }
+      },
+
+      commitRoomCombatHitResolution: async (payload) => {
+        const state = get();
+        if (!state.roomCode) return null;
+        const patchId = generatePatchId();
+        pendingPatchIds.add(patchId);
+        try {
+          const res = await commitRoomCombatHitResolutionTransaction(
+            state.roomCode,
+            payload,
+            patchId,
+          );
+          if (get().errorMessage) {
+            set({ errorMessage: null });
+          }
+          return res;
+        } catch (err) {
+          pendingPatchIds.delete(patchId);
+          set({ errorMessage: formatFirestoreError(err) });
+          return null;
+        }
+      },
+
+      enqueueRoomEntryAbilityPrompts: async (prompts) => {
+        const state = get();
+        if (!state.roomCode) return [];
+        try {
+          const res = await enqueueRoomEntryAbilityPromptsTransaction(
+            state.roomCode,
+            prompts,
+          );
+          if (get().errorMessage) {
+            set({ errorMessage: null });
+          }
+          return res;
+        } catch (err) {
+          set({ errorMessage: formatFirestoreError(err) });
+          return [];
+        }
+      },
+
+      dismissRoomEntryAbilityPrompt: async (promptId) => {
+        const state = get();
+        if (!state.roomCode) return [];
+        try {
+          const res = await dismissRoomEntryAbilityPromptTransaction(
+            state.roomCode,
+            promptId,
+          );
+          if (get().errorMessage) {
+            set({ errorMessage: null });
+          }
+          return res;
+        } catch (err) {
+          set({ errorMessage: formatFirestoreError(err) });
+          return [];
+        }
+      },
+
+      applyRoomEntryAbilityPrompt: async (promptId, options) => {
+        const state = get();
+        if (!state.roomCode) return null;
+        try {
+          const res = await applyRoomEntryAbilityPromptTransaction(
+            state.roomCode,
+            promptId,
+            options,
+          );
+          if (get().errorMessage) {
+            set({ errorMessage: null });
+          }
+          return res;
+        } catch (err) {
+          set({ errorMessage: formatFirestoreError(err) });
+          return null;
+        }
+      },
+
+      deployRoomNpcReplacement: async (payload) => {
+        const state = get();
+        if (!state.roomCode) {
+          return { ok: false, reason: 'Non connesso a una Stanza Live.' };
+        }
+        const patchId = generatePatchId();
+        pendingPatchIds.add(patchId);
+        try {
+          const res = await deployRoomNpcReplacementTransaction(
+            state.roomCode,
+            payload,
+            patchId,
+          );
+          if (res.ok && get().errorMessage) {
+            set({ errorMessage: null });
+          }
+          if (!res.ok) {
+            pendingPatchIds.delete(patchId);
+          }
+          return res;
+        } catch (err) {
+          pendingPatchIds.delete(patchId);
+          const msg = formatFirestoreError(err);
+          set({ errorMessage: msg });
+          return { ok: false, reason: msg };
+        }
+      },
+
+      completeRoomBattleWithRewards: async (payload) => {
+        const state = get();
+        if (!state.roomCode) return null;
+        try {
+          const res = await completeRoomBattleWithRewardsTransaction(
+            state.roomCode,
+            payload,
           );
           if (get().errorMessage) {
             set({ errorMessage: null });
