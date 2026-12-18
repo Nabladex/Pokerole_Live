@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeftRight,
@@ -48,6 +48,8 @@ import {
   applyDamageToPokemon,
   applyItemToPokemon,
   applyNonStackingStatChange,
+  applyPerishSongToCombatant,
+  applyTransformToPokemon,
   applyVolatileBadges,
   attemptCapture,
   buildBattleVictorySummary,
@@ -60,9 +62,11 @@ import {
   checkOutOfRangeIntangibility,
   cleanPokemonAfterBattle,
   clearFlinchAfterAction,
+  clearSwitchResetVolatiles,
   createDefaultTurnTracker,
   createEmptyBattlefield,
   createEmptyTransformation,
+  createSubstituteForPokemon,
   createTrainerTurnEntry,
   delayActiveTurn,
   deriveCaptureFlagsFromSceneClock,
@@ -71,8 +75,10 @@ import {
   detectMoveRecoil,
   detectMoveTwoTurn,
   detectTwoTurnMove,
+  doesMoveBypassSubstitute,
   evaluateTwoTurnMoveStart,
   evaluateWildEscape,
+  extractBatonPassPayload,
   findNpcTrainerForPokemon,
   getAliveNpcTeamPokemon,
   getCombatDisobedienceInfo,
@@ -95,10 +101,12 @@ import {
   maintainMegaEvolution,
   normalizeSceneClock,
   normalizeTrainer,
+  processEndOfRoundStatuses,
   recordCombatantAction,
   recruitWildByFriendship,
   removeCombatantFromTracker,
   replaceCombatantOnSwitch,
+  resolveBallFetchRecovery,
   resolveContactStatusAbilities,
   resolveDynamicMoveBonus,
   resolveEntryHazardsOnSwitch,
@@ -108,6 +116,7 @@ import {
   resolveReaction,
   resolveSpecialDamageFormula,
   resolveSpecialPostMoveEffects,
+  revertTransformOnPokemon,
   rollAccuracy,
   rollCombatDisobedienceCheck,
   rollDamage,
@@ -117,6 +126,7 @@ import {
   spendMoveWillPoint,
   startNextRoundInTracker,
   upsertCombatantInTracker,
+  type BatonPassPayload,
   type EvaluateWildEscapeResult,
   type TurnTrackerCombatantInput,
   type TurnTrackerSwitchInput,
@@ -380,6 +390,11 @@ export function ArenaTab({
     (s) => s.addCaughtOrObtainedPokemon,
   );
   const removeWildPokemon = useGameStore((s) => s.removeWildPokemon);
+  const applyLocalBatonPassSwitch = useGameStore(
+    (s) => s.applyLocalBatonPassSwitch,
+  );
+  const recordLocalBallFetch = useGameStore((s) => s.recordLocalBallFetch);
+  const markLocalPokedexSeen = useGameStore((s) => s.markLocalPokedexSeen);
 
   // Live Room Store bindings
   const roomStatus = useRoomStore((s) => s.status);
@@ -455,6 +470,11 @@ export function ArenaTab({
   const clearRoomLog = useRoomStore((s) => s.clearRoomLog);
   const addRoomCaughtPokemon = useRoomStore((s) => s.addRoomCaughtPokemon);
   const removeRoomWild = useRoomStore((s) => s.removeRoomWild);
+  const applyRoomBatonPassSwitch = useRoomStore(
+    (s) => s.applyRoomBatonPassSwitch,
+  );
+  const recordRoomBallFetch = useRoomStore((s) => s.recordRoomBallFetch);
+  const markRoomPokedexSeen = useRoomStore((s) => s.markRoomPokedexSeen);
 
   const isLive = Boolean(
     roomCode &&
@@ -985,7 +1005,11 @@ export function ArenaTab({
     savedActionNumber: number;
     savedModifiers: StatModifiers;
     savedInit: InitiativeRollResult | null;
+    isBatonPass?: boolean;
+    batonPassPayload?: BatonPassPayload;
+    outgoingPokemonId?: string;
   } | null>(null);
+  const [ballFetchMsg, setBallFetchMsg] = useState<string | null>(null);
   const [pendingEmergencyPivot, setPendingEmergencyPivot] = useState<{
     side: 'attacker' | 'defender';
     fromRefId: string;
@@ -1178,6 +1202,77 @@ export function ArenaTab({
     () => resolveBattleSides(activeArena),
     [activeArena],
   );
+
+  // v3.0-D: Auto-registrazione Pokédex Visti all'ingresso in Arena (zero spam Firestore)
+  const seenPokedexSessionRef = useRef<Set<string>>(new Set());
+  const activeArenaSpeciesIds = useMemo(() => {
+    const ids = new Set<string>();
+    const addMonSpecies = (mon: PokemonInstance | null | undefined) => {
+      if (!mon) return;
+      if (mon.speciesId) ids.add(mon.speciesId);
+      if (mon.transformedState?.originalSpeciesId) {
+        ids.add(mon.transformedState.originalSpeciesId);
+      }
+    };
+    addMonSpecies(attacker);
+    addMonSpecies(defender);
+    for (const refId of battleSides.allActiveIds) {
+      addMonSpecies(combatantsById[refId]);
+    }
+    return Array.from(ids).sort();
+  }, [attacker, defender, battleSides.allActiveIds, combatantsById]);
+
+  const activeArenaSpeciesKey = activeArenaSpeciesIds.join('|');
+  const roomSelfSeenIds =
+    isLive && roomDoc && roomPlayerId
+      ? roomDoc.players[roomPlayerId]?.pokedex?.seenSpeciesIds
+      : undefined;
+
+  useEffect(() => {
+    if (!activeArenaSpeciesKey) return;
+    const scopeKey = isLive ? `live:${roomCode ?? ''}` : 'local';
+    const knownLocalSeen = new Set<string>(trainer.pokedex?.seenSpeciesIds ?? []);
+    if (roomSelfSeenIds) {
+      for (const sid of roomSelfSeenIds) knownLocalSeen.add(sid);
+    }
+
+    const toMark: string[] = [];
+    for (const speciesId of activeArenaSpeciesIds) {
+      const refKey = `${scopeKey}:${speciesId}`;
+      if (seenPokedexSessionRef.current.has(refKey)) continue;
+      if (!isLive || !isRoomMaster) {
+        if (knownLocalSeen.has(speciesId)) {
+          seenPokedexSessionRef.current.add(refKey);
+          continue;
+        }
+      }
+      seenPokedexSessionRef.current.add(refKey);
+      toMark.push(speciesId);
+    }
+
+    if (toMark.length === 0) return;
+
+    if (isLive) {
+      if (isRoomMaster) {
+        void markRoomPokedexSeen(toMark, 'all');
+      } else if (roomPlayerId) {
+        void markRoomPokedexSeen(toMark, roomPlayerId);
+      }
+    } else {
+      markLocalPokedexSeen(toMark);
+    }
+  }, [
+    activeArenaSpeciesKey,
+    activeArenaSpeciesIds,
+    isLive,
+    isRoomMaster,
+    roomCode,
+    roomPlayerId,
+    roomSelfSeenIds,
+    trainer.pokedex?.seenSpeciesIds,
+    markLocalPokedexSeen,
+    markRoomPokedexSeen,
+  ]);
 
   const activeRedirections = useMemo(
     () =>
@@ -2086,6 +2181,7 @@ export function ArenaTab({
       pokemon: PokemonInstance;
       side: 'attacker' | 'defender' | 'player' | 'foe';
       opponentAbilityIds?: string[];
+      opponentRefId?: string;
       opponentPokemon?: PokemonInstance | null;
       opponentDerived?: {
         effectiveDefense: number;
@@ -2116,6 +2212,11 @@ export function ArenaTab({
         opponentHeldItem: c.opponentPokemon?.heldItem,
         opponentItemKnockedOff: c.opponentPokemon?.itemKnockedOff,
         opponentCurrentWill: c.opponentPokemon?.currentWill,
+        opponentRefId: c.opponentRefId,
+        opponentHasSubstitute: Boolean(
+          c.opponentPokemon?.substituteHp && c.opponentPokemon.substituteHp > 0,
+        ),
+        opponentIsTransformed: Boolean(c.opponentPokemon?.transformedState),
       });
       if (prompt) prompts.push(prompt);
     }
@@ -2129,10 +2230,23 @@ export function ArenaTab({
 
   const handleApplyPendingEntryAbility = async (promptId: string) => {
     const prompt = pendingEntryAbilities.find((p) => p.id === promptId);
+    const actorMon = prompt ? resolveCombatantByRef(prompt.combatantRefId) : null;
+    const oppRef =
+      prompt?.targetRefId ??
+      (prompt?.side === 'attacker' || prompt?.side === 'player'
+        ? defenderRefId
+        : attackerRefId);
+    const oppMon = oppRef ? resolveCombatantByRef(oppRef) : null;
+    const oppSp = oppMon ? data.speciesMap[oppMon.speciesId] : undefined;
+    const applyOptions = {
+      ...(actorMon ? { actorPokemon: actorMon } : {}),
+      ...(oppMon ? { opponentPokemon: oppMon } : {}),
+      ...(oppSp ? { opponentSpecies: oppSp } : {}),
+    };
     if (isLive) {
-      await applyRoomEntryAbilityPrompt(promptId);
+      await applyRoomEntryAbilityPrompt(promptId, applyOptions);
     } else {
-      applyEntryAbilityPrompt(promptId);
+      applyEntryAbilityPrompt(promptId, applyOptions);
     }
     if (prompt?.weatherRounds) {
       setWeatherRoundsLeft(prompt.weatherRounds);
@@ -2230,6 +2344,7 @@ export function ArenaTab({
     }
 
     const oppPokemon = side === 'attacker' ? defender : attacker;
+    const oppRefId = side === 'attacker' ? defenderRefId : attackerRefId;
     const oppDerived = side === 'attacker' ? defenderDerived : attackerDerived;
     const oppEffectiveAb = oppPokemon ? getEffectiveAbilityId(oppPokemon) : '';
     const entryAbilityPrompt = detectEntryAbilityPrompt({
@@ -2250,6 +2365,11 @@ export function ArenaTab({
       opponentHeldItem: oppPokemon?.heldItem,
       opponentItemKnockedOff: oppPokemon?.itemKnockedOff,
       opponentCurrentWill: oppPokemon?.currentWill,
+      opponentRefId: oppRefId ?? undefined,
+      opponentHasSubstitute: Boolean(
+        oppPokemon?.substituteHp && oppPokemon.substituteHp > 0,
+      ),
+      opponentIsTransformed: Boolean(oppPokemon?.transformedState),
     });
 
     const now = Date.now();
@@ -3386,6 +3506,9 @@ export function ArenaTab({
       savedModifiers?: StatModifiers;
       savedInit?: InitiativeRollResult | null;
       pivotMoveNameIt?: string;
+      isBatonPass?: boolean;
+      batonPassPayload?: BatonPassPayload;
+      outgoingPokemonId?: string;
     },
   ) => {
     const outgoing = side === 'attacker' ? attacker : defender;
@@ -3414,10 +3537,13 @@ export function ArenaTab({
           outgoing.flinched ||
           (outgoing.trappedRounds ?? 0) > 0 ||
           outgoing.chargingMove ||
-          outgoing.outOfRange
+          outgoing.outOfRange ||
+          outgoing.transformedState ||
+          (outgoing.substituteHp ?? 0) > 0 ||
+          (outgoing.perishSongRounds ?? 0) > 0
         ) {
           mutateCombatantPokemon(outgoingRefId, (p) => ({
-            ...p,
+            ...clearSwitchResetVolatiles(p),
             choiceLockedMoveId: null,
             flinched: false,
             trappedRounds: 0,
@@ -3443,17 +3569,30 @@ export function ArenaTab({
       }
     }
 
+    const isBatonPassSwitch = Boolean(
+      options?.isBatonPass &&
+        outgoing &&
+        incomingCandidate &&
+        nextId &&
+        isActuallyChanging,
+    );
+
     // Reset Choice lock, 2-turn state, and volatile badges on the outgoing Pokémon
+    // On normal switches (non-Staffetta), also clear Transform, Substitute, and Perish Song
     if (outgoing && outgoingRefId && isActuallyChanging) {
-      if (
+      const needsReset =
         outgoing.choiceLockedMoveId ||
         outgoing.flinched ||
         (outgoing.trappedRounds ?? 0) > 0 ||
         outgoing.chargingMove ||
-        outgoing.outOfRange
-      ) {
+        outgoing.outOfRange ||
+        (!isBatonPassSwitch &&
+          (outgoing.transformedState ||
+            (outgoing.substituteHp ?? 0) > 0 ||
+            (outgoing.perishSongRounds ?? 0) > 0));
+      if (needsReset) {
         mutateCombatantPokemon(outgoingRefId, (p) => ({
-          ...p,
+          ...(isBatonPassSwitch ? p : clearSwitchResetVolatiles(p)),
           choiceLockedMoveId: null,
           flinched: false,
           trappedRounds: 0,
@@ -3463,7 +3602,26 @@ export function ArenaTab({
       }
     }
 
-    if (isLive) {
+    if (isBatonPassSwitch && outgoing && incomingCandidate && nextId) {
+      const batonArgs = {
+        side,
+        outgoingPokemonId: options?.outgoingPokemonId ?? outgoing.instanceId,
+        incomingPokemonId: incomingCandidate.instanceId,
+        incomingRefId: nextId,
+        batonPassPayload: options?.batonPassPayload,
+      };
+      if (isLive) {
+        void applyRoomBatonPassSwitch(batonArgs);
+      } else {
+        applyLocalBatonPassSwitch(batonArgs);
+        patchLiveBattle({
+          accuracyResult: null,
+          reactionResult: null,
+          damageResult: null,
+          captureResult: null,
+        });
+      }
+    } else if (isLive) {
       if (side === 'attacker') void setRoomAttacker(nextId);
       else void setRoomDefender(nextId);
     } else {
@@ -3557,7 +3715,7 @@ export function ArenaTab({
       } else if (side === 'defender' && options.savedInit) {
         patchLiveBattle({ defenderInit: options.savedInit });
       }
-      if (options.passesStatBoosts && options.savedModifiers) {
+      if (!isBatonPassSwitch && options.passesStatBoosts && options.savedModifiers) {
         for (const [statKey, val] of Object.entries(options.savedModifiers)) {
           if (typeof val === 'number' && val !== 0) {
             const key = statKey as keyof StatModifiers;
@@ -3570,14 +3728,16 @@ export function ArenaTab({
         }
       }
       setPendingPivotSwitch(null);
-      logCombatEvent(
-        'info',
-        `🔄 Cambio Pivot (${options.pivotMoveNameIt ?? 'Pivot'}): entra ${
-          incoming?.nickname ?? 'nuovo Pokémon'
-        } mantenendo Iniziativa e Azioni${
-          options.passesStatBoosts ? ' (Modificatori trasferiti!)' : ''
-        }.`,
-      );
+      if (!isBatonPassSwitch) {
+        logCombatEvent(
+          'info',
+          `🔄 Cambio Pivot (${options.pivotMoveNameIt ?? 'Pivot'}): entra ${
+            incoming?.nickname ?? 'nuovo Pokémon'
+          } mantenendo Iniziativa e Azioni${
+            options.passesStatBoosts ? ' (Modificatori trasferiti!)' : ''
+          }.`,
+        );
+      }
     }
 
     // Apply entry hazards on the target side for the incoming Pokémon
@@ -3618,6 +3778,7 @@ export function ArenaTab({
 
     if (incoming && nextId && isActuallyChanging) {
       const oppPkmn = side === 'attacker' ? defender : attacker;
+      const oppRefId = side === 'attacker' ? defenderRefId : attackerRefId;
       const oppDerived = side === 'attacker' ? defenderDerived : attackerDerived;
       const oppEffectiveAb = oppPkmn ? getEffectiveAbilityId(oppPkmn) : '';
       enqueueDetectedEntryAbilities([
@@ -3626,6 +3787,7 @@ export function ArenaTab({
           pokemon: incoming,
           side,
           opponentAbilityIds: oppEffectiveAb ? [oppEffectiveAb] : undefined,
+          opponentRefId: oppRefId ?? undefined,
           opponentPokemon: oppPkmn,
           opponentDerived: oppDerived,
         },
@@ -3868,34 +4030,124 @@ export function ArenaTab({
       }
     }
 
-    // 4. Volatile badges on defender (Flinch, Trapped, Leech Seed, Curse)
+    const extraEvents: string[] = [];
+
+    // 4. Volatile badges on defender (Flinch, Trapped, Leech Seed, Curse) — respecting Substitute
+    const bypassSub = doesMoveBypassSubstitute(
+      selectedMove,
+      nextAttacker,
+      getEffectiveAbilityId(nextAttacker),
+    );
+    const defenderHasSub = Boolean(nextDefender && (nextDefender.substituteHp ?? 0) > 0);
     if (
       nextDefender &&
-      (postRes.applyFlinchToDefender || postRes.applyTrappedRoundsToDefender > 0)
+      defenderHasSub &&
+      !bypassSub &&
+      (postRes.blockedBySubstitute ||
+        postRes.applyLeechSeedToDefender ||
+        postRes.applyCurseToDefender ||
+        postRes.applyFlinchToDefender ||
+        postRes.applyTrappedRoundsToDefender > 0)
     ) {
-      nextDefender = applyVolatileBadges(nextDefender, {
-        flinched: postRes.applyFlinchToDefender,
-        trappedRounds: postRes.applyTrappedRoundsToDefender,
-      });
-    }
-    if (nextDefender && postRes.applyLeechSeedToDefender) {
-      nextDefender = { ...nextDefender, isSeeded: true };
-    }
-    if (nextDefender && postRes.applyCurseToDefender) {
-      nextDefender = { ...nextDefender, isCursed: true };
+      extraEvents.push(
+        `🪆 Il Sostituto di ${nextDefender.nickname} blocca gli effetti diretti della mossa!`,
+      );
+    } else {
+      if (
+        nextDefender &&
+        (postRes.applyFlinchToDefender || postRes.applyTrappedRoundsToDefender > 0)
+      ) {
+        nextDefender = applyVolatileBadges(nextDefender, {
+          flinched: postRes.applyFlinchToDefender,
+          trappedRounds: postRes.applyTrappedRoundsToDefender,
+        });
+      }
+      if (nextDefender && postRes.applyLeechSeedToDefender) {
+        nextDefender = { ...nextDefender, isSeeded: true };
+      }
+      if (nextDefender && postRes.applyCurseToDefender) {
+        nextDefender = { ...nextDefender, isCursed: true };
+      }
     }
 
-    // 5. Pivot Switch banner/state
+    // 4b. v3.0-A: Sostituto, Ultimocanto, Trasformazione
+    if (postRes.createsSubstitute) {
+      const subRes = createSubstituteForPokemon(nextAttacker, attackerDerived?.maxHp);
+      nextAttacker = subRes.updatedPokemon;
+      extraEvents.push(`🪆 ${subRes.noteIt}`);
+    }
+    if (postRes.triggersPerishSong) {
+      const actorAb = getEffectiveAbilityId(nextAttacker);
+      if (nextAttacker.currentHp > 0) {
+        const psAtk = applyPerishSongToCombatant(nextAttacker, nextAttacker, actorAb);
+        nextAttacker = psAtk.updatedPokemon;
+        extraEvents.push(psAtk.noteIt);
+      }
+      if (nextDefender && nextDefender.currentHp > 0 && defenderRefId !== attackerRefId) {
+        const psDef = applyPerishSongToCombatant(nextDefender, nextAttacker, actorAb);
+        nextDefender = psDef.updatedPokemon;
+        extraEvents.push(psDef.noteIt);
+      }
+      for (const refId of battleSides.allActiveIds) {
+        if (refId === attackerRefId || refId === defenderRefId) continue;
+        const mon = combatantsById[refId];
+        if (!mon || mon.currentHp <= 0) continue;
+        const psExtra = applyPerishSongToCombatant(mon, nextAttacker, actorAb);
+        if (psExtra.applied) {
+          mutateCombatantPokemon(refId, psExtra.updatedPokemon);
+        }
+        extraEvents.push(psExtra.noteIt);
+      }
+    }
+    if (postRes.triggersTransform && nextDefender && defenderSpecies) {
+      const trRes = applyTransformToPokemon({
+        actor: nextAttacker,
+        target: nextDefender,
+        targetSpecies: defenderSpecies,
+        targetModifiers: activeArena.defenderModifiers,
+      });
+      if (trRes.ok) {
+        nextAttacker = trRes.updatedActor;
+        if (trRes.copiedModifiers) {
+          for (const [k, v] of Object.entries(trRes.copiedModifiers) as Array<
+            [keyof StatModifiers, number | undefined]
+          >) {
+            if (typeof v === 'number') {
+              if (isLive) void setRoomModifier('attacker', k, v);
+              else setArenaModifier('attacker', k, v);
+            }
+          }
+        }
+      }
+      extraEvents.push(`🎭 ${trRes.noteIt}`);
+    }
+
+    // 5. Pivot Switch banner/state (including Staffetta / Baton Pass)
     if (postRes.triggersPivotSwitch && attackerRefId) {
+      const isBatonPass = Boolean(postRes.isBatonPass);
+      const batonPassPayload = isBatonPass
+        ? extractBatonPassPayload(
+            nextAttacker,
+            activeArena.attackerModifiers,
+            activeArena.attackerModifierChannels,
+          )
+        : undefined;
       setPendingPivotSwitch({
         side: 'attacker',
         fromRefId: attackerRefId,
         fromNickname: nextAttacker.nickname,
         moveNameIt: selectedMove.nameIt,
-        passesStatBoosts: postRes.passesStatBoosts,
+        passesStatBoosts: postRes.passesStatBoosts || isBatonPass,
         savedActionNumber: activeArena.attackerActionNumber,
         savedModifiers: { ...activeArena.attackerModifiers },
         savedInit: effectiveAttackerInit,
+        ...(isBatonPass
+          ? {
+              isBatonPass: true,
+              batonPassPayload,
+              outgoingPokemonId: nextAttacker.instanceId,
+            }
+          : {}),
       });
     }
 
@@ -3903,7 +4155,7 @@ export function ArenaTab({
     return {
       updatedAttacker: nextAttacker,
       updatedDefender: nextDefender ?? null,
-      events: postRes.eventsIt,
+      events: [...postRes.eventsIt, ...extraEvents],
     };
   };
 
@@ -5027,11 +5279,19 @@ export function ArenaTab({
               isLethal:
                 selectedMove.isLethal || Boolean(targetDmgRoll.applyLethalDamage),
               itemsMap: data.itemsMap,
+              bypassSubstitute: doesMoveBypassSubstitute(
+                selectedMove,
+                nextAtk,
+                getEffectiveAbilityId(nextAtk),
+              ),
             },
           );
           nextTarget = dmgApplied.updatedPokemon;
           actualDmg = dmgApplied.actualDamage;
           targetFainted = dmgApplied.fainted;
+          if (dmgApplied.survivalNoteIt) {
+            targetNotes.push(dmgApplied.survivalNoteIt);
+          }
 
           if (targetDmgRoll.setDisguiseBroken) {
             nextTarget = { ...nextTarget, disguiseBroken: true };
@@ -5539,6 +5799,11 @@ export function ArenaTab({
         {
           isLethal: selectedMove.isLethal || Boolean(resolvedDamage.applyLethalDamage),
           itemsMap: data.itemsMap,
+          bypassSubstitute: doesMoveBypassSubstitute(
+            selectedMove,
+            nextAttacker,
+            getEffectiveAbilityId(nextAttacker),
+          ),
         },
       );
       nextDefender = dmgRes.updatedPokemon;
@@ -5785,15 +6050,30 @@ export function ArenaTab({
         }
       }
       if (postRes.triggersPivotSwitch && attackerRefId) {
+        const isBatonPass = Boolean(postRes.isBatonPass);
+        const batonPassPayload = isBatonPass
+          ? extractBatonPassPayload(
+              nextAttacker,
+              nextAttackerMods,
+              activeArena.attackerModifierChannels,
+            )
+          : undefined;
         setPendingPivotSwitch({
           side: 'attacker',
           fromRefId: attackerRefId,
           fromNickname: nextAttacker.nickname,
           moveNameIt: selectedMove.nameIt,
-          passesStatBoosts: postRes.passesStatBoosts,
+          passesStatBoosts: postRes.passesStatBoosts || isBatonPass,
           savedActionNumber: activeArena.attackerActionNumber,
           savedModifiers: { ...nextAttackerMods },
           savedInit: effectiveAttackerInit,
+          ...(isBatonPass
+            ? {
+                isBatonPass: true,
+                batonPassPayload,
+                outgoingPokemonId: nextAttacker.instanceId,
+              }
+            : {}),
         });
       }
       for (const ev of postRes.eventsIt) {
@@ -5936,9 +6216,27 @@ export function ArenaTab({
       ),
     );
 
+    const extraPerishUpdated: PokemonInstance[] = [];
+    if (hitChecklist.applyFieldDrainAndPivot && postRes.triggersPerishSong) {
+      const actorAb = getEffectiveAbilityId(nextAttacker);
+      for (const refId of battleSides.allActiveIds) {
+        if (refId === attackerRefId || refId === defenderRefId) continue;
+        const mon = combatantsById[refId];
+        if (!mon || mon.currentHp <= 0) continue;
+        const psRes = applyPerishSongToCombatant(mon, nextAttacker, actorAb);
+        if (psRes.applied) {
+          extraPerishUpdated.push(psRes.updatedPokemon);
+        }
+        notes.push(psRes.noteIt);
+      }
+    }
+
     const commitRes = await commitHitResolutionUnified({
       attackerPokemon: nextAttacker,
       defenderPokemon: nextDefender,
+      ...(extraPerishUpdated.length > 0
+        ? { extraUpdatedPokemons: extraPerishUpdated }
+        : {}),
       arenaPatch,
       clearPendingReaction: true,
       logEntries,
@@ -5948,7 +6246,7 @@ export function ArenaTab({
       defenderHpBeforeHit: defender.currentHp,
       defenderMaxHp: defenderDerived?.maxHp,
       attackerMaxHp: attackerDerived?.maxHp,
-      ...(hitChecklist.applyContactAndBerries
+      ...(hitChecklist.applyContactAndBerries || postRes.triggersTransform
         ? { attackerSpecies, defenderSpecies }
         : {}),
       defenseMode: activeDefenseMode,
@@ -6016,7 +6314,17 @@ export function ArenaTab({
       defenderSpecies,
       effectiveDamageResult.finalDamage,
       activeDefenseMode,
-      { isLethal: selectedMove?.isLethal, itemsMap: data.itemsMap },
+      {
+        isLethal: selectedMove?.isLethal,
+        itemsMap: data.itemsMap,
+        bypassSubstitute: selectedMove
+          ? doesMoveBypassSubstitute(
+              selectedMove,
+              attacker ?? undefined,
+              attacker ? getEffectiveAbilityId(attacker) : undefined,
+            )
+          : false,
+      },
     );
 
     const extraNotes: string[] = [];
@@ -6627,6 +6935,34 @@ export function ArenaTab({
       mutateCombatantPokemon(defenderRefId, finalDefender);
     }
 
+    // Tick end-of-round statuses (including Ultimocanto / Perish Song) on extra active combatants
+    for (const refId of battleSides.allActiveIds) {
+      if (refId === attackerRefId || refId === defenderRefId) continue;
+      const extraMon = combatantsById[refId];
+      if (!extraMon || extraMon.currentHp <= 0) continue;
+      const extraSp = data.speciesMap[extraMon.speciesId];
+      const extraRes = processEndOfRoundStatuses(
+        extraMon,
+        extraSp,
+        activeDefenseMode,
+        {
+          weather: activeWeather,
+          terrain: activeBattlefield.terrain,
+          itemsMap: data.itemsMap,
+        },
+      );
+      const nextExtra: PokemonInstance = {
+        ...extraRes.updatedPokemon,
+        ...(extraRes.perishSongFainted ? { currentHp: 0 } : {}),
+        lastDamageTakenThisRound: undefined,
+      };
+      if (extraRes.events.length > 0) {
+        messages.push(...extraRes.events);
+      }
+      postRoundHpOverrides[refId] = nextExtra.currentHp;
+      mutateCombatantPokemon(refId, nextExtra);
+    }
+
     if (Object.keys(bfPatch).length > 0) {
       patchBattlefield(bfPatch);
     }
@@ -6878,9 +7214,10 @@ export function ArenaTab({
       isTargetDynamax,
     });
 
+    let nextTrainerAfterBall = normTrainer;
     if (shouldConsumeBall) {
-      const nextTrainer = adjustInventory(normTrainer, effectiveBallId, -1);
-      updateTrainer({ inventory: nextTrainer.inventory });
+      nextTrainerAfterBall = adjustInventory(normTrainer, effectiveBallId, -1);
+      updateTrainer({ inventory: nextTrainerAfterBall.inventory });
     }
 
     if (isTrackerAutoCounting) {
@@ -6894,6 +7231,7 @@ export function ArenaTab({
       incrementCombatantActions(targetRef, targetSide, 1);
     }
 
+    let ballFetchNote: string | null = null;
     if (res.caughtPokemon !== null) {
       setLastCapturedWildInfo({
         pokemonId: defender.instanceId,
@@ -6903,11 +7241,58 @@ export function ArenaTab({
         ),
         round: activeArena.round,
       });
+    } else if (shouldConsumeBall) {
+      const activeAllies: Array<{ refId: string; pokemon: PokemonInstance }> = [];
+      const seenAllyRefs = new Set<string>();
+      for (const refId of battleSides.allySideIds) {
+        const mon = combatantsById[refId];
+        if (mon && !seenAllyRefs.has(refId)) {
+          seenAllyRefs.add(refId);
+          activeAllies.push({ refId, pokemon: mon });
+        }
+      }
+      if (activeAllies.length === 0) {
+        if (attacker && attackerRefId && !attacker.isWild && !seenAllyRefs.has(attackerRefId)) {
+          seenAllyRefs.add(attackerRefId);
+          activeAllies.push({ refId: attackerRefId, pokemon: attacker });
+        }
+        if (defender && defenderRefId && !defender.isWild && !seenAllyRefs.has(defenderRefId)) {
+          seenAllyRefs.add(defenderRefId);
+          activeAllies.push({ refId: defenderRefId, pokemon: defender });
+        }
+      }
+
+      const ballFetchRes = resolveBallFetchRecovery({
+        captureSucceeded: false,
+        thrownBallId: effectiveBallId,
+        activeAllies,
+        alreadyTriggeredRefIds: activeBattlefield.ballFetchTriggeredByRefIds,
+      });
+      if (ballFetchRes.triggered && ballFetchRes.allyRefId) {
+        const refundedTrainer = adjustInventory(
+          nextTrainerAfterBall,
+          effectiveBallId,
+          1,
+        );
+        updateTrainer({ inventory: refundedTrainer.inventory });
+        if (isLive) {
+          void recordRoomBallFetch(ballFetchRes.allyRefId);
+        } else {
+          recordLocalBallFetch(ballFetchRes.allyRefId);
+        }
+        ballFetchNote =
+          ballFetchRes.noteIt ??
+          `🐾 Raccattapalle: recuperata 1× ${POKEBALL_CONFIGS[effectiveBallId].nameIt}!`;
+      }
     }
 
     setAddedCaughtMsg(null);
+    setBallFetchMsg(ballFetchNote);
     patchLiveBattle({ captureResult: res });
     logCombatEvent('capture', res.summaryText);
+    if (ballFetchNote) {
+      logCombatEvent('capture', ballFetchNote);
+    }
   };
 
   const handleAddCaughtToTeam = async () => {
@@ -6956,6 +7341,17 @@ export function ArenaTab({
   ) => {
     const isAttacker = side === 'attacker';
     const sp = pkmn ? data.speciesMap[pkmn.speciesId] : undefined;
+    const displaySpecies = pkmn?.transformedState
+      ? (data.speciesMap[pkmn.transformedState.copiedSpeciesId] ?? sp)
+      : sp;
+    const displayTypes =
+      pkmn?.transformedState?.copiedTypes?.length
+        ? pkmn.transformedState.copiedTypes
+        : (displaySpecies?.types ?? []);
+    const origSpeciesName = pkmn?.transformedState
+      ? (data.speciesMap[pkmn.transformedState.originalSpeciesId]?.name ??
+        pkmn.transformedState.originalSpeciesId)
+      : null;
     const pkmnTargetId = combatantRefId ?? pkmn?.instanceId ?? '';
     const hpPct =
       pkmn && derived && derived.maxHp > 0
@@ -7198,6 +7594,83 @@ export function ArenaTab({
                 </button>
               </span>
             )}
+            {pkmn && (pkmn.substituteHp ?? 0) > 0 && (
+              <span className="inline-flex items-center gap-1 rounded border border-violet-400/60 bg-violet-500/20 px-1.5 py-0.5 text-[10px] font-bold text-violet-100">
+                <span>🪆 Sostituto: {pkmn.substituteHp} PS</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    mutateCombatantPokemon(pkmnTargetId, (p) => ({
+                      ...p,
+                      substituteHp: undefined,
+                    }));
+                    logCombatEvent(
+                      'info',
+                      `🪆 Sostituto di ${pkmn.nickname} rimosso manualmente.`,
+                    );
+                  }}
+                  aria-label="Rompi Sostituto"
+                  title="Rompi / azzera Sostituto (override Master)"
+                  className="text-violet-200 hover:text-white"
+                >
+                  ×
+                </button>
+              </span>
+            )}
+            {pkmn && (pkmn.perishSongRounds ?? 0) > 0 && (
+              <span
+                title="Ultimocanto: cadrà KO a 0 Round (si azzera sostituendo il Pokémon)"
+                className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-bold ${
+                  pkmn.perishSongRounds === 1
+                    ? 'border-rose-400/80 bg-rose-500/30 text-rose-100'
+                    : 'border-amber-400/60 bg-amber-500/20 text-amber-100'
+                }`}
+              >
+                <span>🎵 Ultimocanto: {pkmn.perishSongRounds}</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    mutateCombatantPokemon(pkmnTargetId, (p) => ({
+                      ...p,
+                      perishSongRounds: undefined,
+                    }));
+                    logCombatEvent(
+                      'info',
+                      `🎵 Contatore Ultimocanto di ${pkmn.nickname} azzerato manualmente.`,
+                    );
+                  }}
+                  aria-label="Azzera Ultimocanto"
+                  title="Azzera Ultimocanto (override Master)"
+                  className="opacity-80 hover:text-white hover:opacity-100"
+                >
+                  ×
+                </button>
+              </span>
+            )}
+            {pkmn?.transformedState && (
+              <span className="inline-flex items-center gap-1.5 rounded border border-fuchsia-400/60 bg-fuchsia-500/20 px-1.5 py-0.5 text-[10px] font-bold text-fuchsia-100">
+                <span>
+                  🎭 Trasformato in {pkmn.transformedState.copiedName}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    mutateCombatantPokemon(pkmnTargetId, (p) =>
+                      revertTransformOnPokemon(p),
+                    );
+                    logCombatEvent(
+                      'info',
+                      `↩️ ${pkmn.nickname} torna alla sua forma originale.`,
+                    );
+                  }}
+                  aria-label="Ripristina forma originale"
+                  title="Ripristina specie, attributi, abilità e mosse originali"
+                  className="rounded border border-fuchsia-300/50 bg-fuchsia-500/25 px-1 py-0.2 text-[9px] font-bold text-fuchsia-50 hover:bg-fuchsia-500/40"
+                >
+                  ↩️ Ripristina
+                </button>
+              </span>
+            )}
           </div>
 
           <div className="flex items-center gap-2">
@@ -7254,16 +7727,22 @@ export function ArenaTab({
             <div className="flex flex-wrap items-center justify-between gap-2.5">
               <div className="flex min-w-0 items-center gap-3">
                 <PokemonSprite
-                  species={sp}
+                  species={displaySpecies ?? sp}
                   typeChart={data.typeChart}
                   size="lg"
                 />
                 <div className="min-w-0">
                   <h2 className="font-display truncate text-lg font-bold text-slate-100">
                     {pkmn.nickname}
+                    {pkmn.transformedState && (
+                      <span className="ml-1.5 text-xs font-medium text-fuchsia-300">
+                        ({pkmn.transformedState.copiedName}
+                        {origSpeciesName ? ` · orig. ${origSpeciesName}` : ''})
+                      </span>
+                    )}
                   </h2>
                   <div className="mt-1 flex flex-wrap items-center gap-1.5">
-                    {sp.types.map((t) => (
+                    {displayTypes.map((t) => (
                       <TypeBadge
                         key={t}
                         type={t}
@@ -8024,6 +8503,9 @@ export function ArenaTab({
             savedModifiers: pendingPivotSwitch.savedModifiers,
             savedInit: pendingPivotSwitch.savedInit,
             pivotMoveNameIt: pendingPivotSwitch.moveNameIt,
+            isBatonPass: pendingPivotSwitch.isBatonPass,
+            batonPassPayload: pendingPivotSwitch.batonPassPayload,
+            outgoingPokemonId: pendingPivotSwitch.outgoingPokemonId,
           });
         }}
         onSkipPivotSwitch={() => setPendingPivotSwitch(null)}
@@ -9764,17 +10246,27 @@ export function ArenaTab({
           aria-label="Cambio Pivot pendente"
           className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-sky-400/50 bg-sky-500/15 px-4 py-3 text-xs text-sky-100"
         >
-          <div className="space-y-0.5">
-            <div className="font-bold text-sky-200">
-              🔄 Cambio Pivot pendente ({pendingPivotSwitch.moveNameIt}) —{' '}
-              {pendingPivotSwitch.fromNickname}
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-center gap-2 font-bold text-sky-200">
+              <span>
+                🔄 Cambio Pivot pendente ({pendingPivotSwitch.moveNameIt}) —{' '}
+                {pendingPivotSwitch.fromNickname}
+              </span>
+              {pendingPivotSwitch.isBatonPass && (
+                <span className="inline-flex items-center rounded-md border border-violet-400/60 bg-violet-500/25 px-2 py-0.5 text-[10px] font-bold text-violet-100">
+                  🔄 Staffetta: trasferisce modificatori / Sostituto / Parassiseme al subentrante
+                </span>
+              )}
             </div>
             <p className="text-[11px] text-sky-100/85">
               Seleziona il sostituto per mantenere Iniziativa e Azione #
               {pendingPivotSwitch.savedActionNumber}
-              {pendingPivotSwitch.passesStatBoosts
-                ? ' e trasferire i Modificatori di Statistica!'
-                : '.'}
+              {pendingPivotSwitch.isBatonPass &&
+              pendingPivotSwitch.batonPassPayload?.summaryNotesIt.length
+                ? ` — ${pendingPivotSwitch.batonPassPayload.summaryNotesIt.join('; ')}.`
+                : pendingPivotSwitch.passesStatBoosts
+                  ? ' e trasferire i Modificatori di Statistica!'
+                  : '.'}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -9791,6 +10283,9 @@ export function ArenaTab({
                   savedModifiers: pendingPivotSwitch.savedModifiers,
                   savedInit: pendingPivotSwitch.savedInit,
                   pivotMoveNameIt: pendingPivotSwitch.moveNameIt,
+                  isBatonPass: pendingPivotSwitch.isBatonPass,
+                  batonPassPayload: pendingPivotSwitch.batonPassPayload,
+                  outgoingPokemonId: pendingPivotSwitch.outgoingPokemonId,
                 });
               }}
               className="rounded-lg border border-sky-400/50 bg-[#10141c] px-2.5 py-1.5 text-xs font-medium text-slate-100"
@@ -11484,6 +11979,33 @@ export function ArenaTab({
               </div>
             )}
 
+            {/* Micro-etichetta Sostituto nell'anteprima mossa */}
+            {selectedMove &&
+              attacker &&
+              defender &&
+              (defender.substituteHp ?? 0) > 0 && (() => {
+                const bypassesSub = doesMoveBypassSubstitute(
+                  selectedMove,
+                  attacker,
+                  getEffectiveAbilityId(attacker),
+                );
+                return (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span
+                      className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-[11px] font-semibold ${
+                        bypassesSub
+                          ? 'border-emerald-400/50 bg-emerald-500/15 text-emerald-200'
+                          : 'border-violet-400/55 bg-violet-500/15 text-violet-200'
+                      }`}
+                    >
+                      {bypassesSub
+                        ? '🔊 Bypassa Sostituto'
+                        : `🪆 Colpisce Sostituto (${defender.substituteHp} PS)`}
+                    </span>
+                  </div>
+                );
+              })()}
+
             {/* Tactical Options */}
             <div className="flex flex-wrap items-center gap-4 text-xs text-slate-300">
               <label className="inline-flex items-center gap-1.5">
@@ -12656,6 +13178,12 @@ export function ArenaTab({
                           dice={effectiveCaptureResult.roll.dice}
                           label="Sigillo Poké Ball"
                         />
+                      )}
+
+                      {ballFetchMsg && (
+                        <p className="rounded-lg border border-sky-400/45 bg-sky-500/15 px-3 py-2 text-xs font-semibold text-sky-100">
+                          {ballFetchMsg}
+                        </p>
                       )}
 
                       {effectiveCaptureResult.outcome === 'caught' && (
