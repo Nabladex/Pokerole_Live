@@ -2561,6 +2561,14 @@ export function ArenaTab({
   };
 
   if (uiRole === 'player') {
+    const normPlayerTrainer = normalizeTrainer(trainer);
+    const playerOwnTeam: Array<{ refId: string; pokemon: PokemonInstance }> =
+      isLive
+        ? roomCombatants
+            .filter((c) => c.isLocalOwner)
+            .map((c) => ({ refId: c.refId, pokemon: c.pokemon }))
+        : team.map((pk) => ({ refId: pk.instanceId, pokemon: pk }));
+
     const playerGroups: PlayerCombatantGroup[] = isLive
       ? groupedRoomCombatants.map((g) => ({
           key: g.key,
@@ -2588,6 +2596,8 @@ export function ArenaTab({
         data={data}
         isLive={isLive}
         roomCode={roomCode}
+        trainer={normPlayerTrainer}
+        ownTeam={playerOwnTeam}
         attacker={attacker}
         defender={defender}
         attackerSpecies={attackerSpecies}
@@ -2599,6 +2609,8 @@ export function ArenaTab({
         attackerIgnoredPain={attackerIgnoredPain}
         defenderIgnoredPain={defenderIgnoredPain}
         arena={activeArena}
+        battlefield={activeBattlefield}
+        masterBattleOptions={masterBattleOptions}
         groups={playerGroups}
         activeWeather={activeWeather}
         sceneClock={activeSceneClock}
@@ -2624,6 +2636,18 @@ export function ArenaTab({
         extraDice={effectiveExtraDice}
         hasClashMove={Boolean(clashMove)}
         hideEnemyDetails={Boolean(isLive && roomDoc?.hideEnemyDetails)}
+        useZMoveNext={useZMoveNext}
+        pendingPivotSwitch={
+          pendingPivotSwitch
+            ? {
+                fromRefId: pendingPivotSwitch.fromRefId,
+                fromNickname: pendingPivotSwitch.fromNickname,
+                moveNameIt: pendingPivotSwitch.moveNameIt,
+                passesStatBoosts: pendingPivotSwitch.passesStatBoosts,
+                savedActionNumber: pendingPivotSwitch.savedActionNumber,
+              }
+            : null
+        }
         pendingMasterRequest={pendingArenaRequest}
         masterRequestFocusToken={arenaFocusToken}
         onCompleteMasterRequest={onCompleteMasterRequest}
@@ -2641,6 +2665,188 @@ export function ArenaTab({
             );
           }
         }}
+        onUseMultiHit={(hits) => {
+          if (
+            !selectedMove ||
+            !attacker ||
+            !attackerSpecies ||
+            !defender ||
+            !defenderSpecies ||
+            !defenderRefId
+          ) {
+            return;
+          }
+          const clampedHits = Math.max(1, Math.min(5, Math.floor(hits)));
+          const res = resolveMultiHitAttack(
+            {
+              attacker,
+              attackerSpecies,
+              move: selectedMove,
+              defender,
+              actionNumber: activeArena.attackerActionNumber,
+              defenseMode: activeDefenseMode,
+              attackerModifiers: activeArena.attackerModifiers,
+              ignoredPainSuccesses: attackerIgnoredPain,
+              extraDice: effectiveExtraDice,
+              weather: activeWeather,
+            },
+            {
+              attacker,
+              attackerSpecies,
+              defender,
+              defenderSpecies,
+              move: selectedMove,
+              defenseMode: activeDefenseMode,
+              attackerModifiers: activeArena.attackerModifiers,
+              defenderModifiers: activeArena.defenderModifiers,
+              ignoredPainSuccesses: attackerIgnoredPain,
+              holdBackHalf: effectiveHoldBackHalf,
+              shieldReduction: effectiveShieldActive
+                ? (selectedMove.shieldReduction ?? 3)
+                : 0,
+              weather: activeWeather,
+              terrain: activeBattlefield.terrain,
+              defenderScreens: activeBattlefield.defenderScreens,
+              attackerTransform: activeBattlefield.attackerTransform,
+              defenderTransform: activeBattlefield.defenderTransform,
+            },
+            clampedHits,
+            data.typeChart,
+          );
+          const extraNotes: string[] = [];
+          if (res.totalDamage > 0) {
+            const applied = applyDamageToPokemon(
+              defender,
+              defenderSpecies,
+              res.totalDamage,
+              activeDefenseMode,
+              { itemsMap: data.itemsMap },
+            );
+            if (applied.survivalNoteIt) {
+              extraNotes.push(applied.survivalNoteIt);
+            }
+            const berry = applyHeldBerryCheck(
+              applied.updatedPokemon,
+              defenderSpecies,
+            );
+            if (berry.logText) extraNotes.push(berry.logText);
+            mutateCombatantPokemon(defenderRefId, berry.pokemon);
+          }
+          logCombatEvent(
+            'attack',
+            `Multi-Colpo ${selectedMove.nameIt} (×${res.hitsAttempted}): ${res.hitsLanded} colpi a segno, ${res.totalDamage} danni totali. ${res.perHitLogs.join(' | ')}${
+              extraNotes.length > 0 ? ` • ${extraNotes.join(' • ')}` : ''
+            }`,
+          );
+          if (
+            pendingArenaRequest?.kind === 'arena_reaction' &&
+            (pendingArenaRequest.reaction === 'arena_action' ||
+              pendingArenaRequest.reaction === 'reaction')
+          ) {
+            onCompleteMasterRequest?.(
+              `Multi-Colpo ${selectedMove.nameIt} ×${res.hitsAttempted} (${res.totalDamage} danni)`,
+            );
+          }
+        }}
+        onToggleZMove={(active) => setUseZMoveNext(active)}
+        onActivateMega={() => {
+          if (masterBattleOptions.allowFreeTransformations) {
+            patchBattlefield({
+              attackerTransform: {
+                ...(activeBattlefield.attackerTransform ??
+                  createEmptyTransformation()),
+                kind: 'mega',
+                roundsRemaining: undefined,
+              },
+            });
+            logCombatEvent(
+              'info',
+              `${attacker?.nickname ?? 'Pokémon'}: Megaevoluzione attivata (Trasformazioni libere). +2 For/Spe, +1 Dif/Dif.Sp.`,
+            );
+            return;
+          }
+          const res = activateMegaEvolution(
+            normPlayerTrainer,
+            activeBattlefield.attackerTransform,
+          );
+          if (res.ok) {
+            updateTrainer({ megaCharges: res.updatedTrainer.megaCharges });
+            patchBattlefield({ attackerTransform: res.transform });
+          }
+          logCombatEvent('info', res.messageIt);
+        }}
+        onMaintainMega={() => {
+          if (masterBattleOptions.allowFreeTransformations) {
+            logCombatEvent(
+              'info',
+              `${attacker?.nickname ?? 'Pokémon'} mantiene la Megaevoluzione (Trasformazioni libere).`,
+            );
+            return;
+          }
+          const res = maintainMegaEvolution(
+            normPlayerTrainer,
+            activeBattlefield.attackerTransform,
+          );
+          updateTrainer({ megaCharges: res.updatedTrainer.megaCharges });
+          patchBattlefield({ attackerTransform: res.transform });
+          logCombatEvent('info', res.messageIt);
+        }}
+        onEndTransform={() => {
+          patchBattlefield({ attackerTransform: createEmptyTransformation() });
+          logCombatEvent(
+            'info',
+            `${attacker?.nickname ?? 'Pokémon'} termina la trasformazione.`,
+          );
+        }}
+        onActivateDynamax={(isGigamax) => {
+          if (!attacker || !attackerSpecies || !attackerRefId) return;
+          const res = activateDynamax(
+            attacker,
+            attackerSpecies,
+            activeDefenseMode,
+            isGigamax,
+            activeBattlefield.attackerTransform,
+          );
+          mutateCombatantPokemon(attackerRefId, res.updatedPokemon);
+          patchBattlefield({ attackerTransform: res.transform });
+          logCombatEvent('info', res.messageIt);
+        }}
+        onActivateTera={(teraType) => {
+          const res = activateTerastallize(
+            teraType,
+            activeBattlefield.attackerTransform,
+          );
+          patchBattlefield({ attackerTransform: res.transform });
+          logCombatEvent('info', res.messageIt);
+        }}
+        onMorphosynchroCure={() => {
+          if (!attacker || !attackerRefId) return;
+          const res = rollMorphosynchroStatusCure(attacker);
+          if (res.cured) {
+            mutateCombatantPokemon(attackerRefId, res.updatedPokemon);
+          }
+          logCombatEvent('status', res.summaryText);
+        }}
+        onUseBagItem={(item, targetRefId) => {
+          const entry = playerOwnTeam.find((it) => it.refId === targetRefId);
+          if (!entry) return null;
+          const targetSp = data.speciesMap[entry.pokemon.speciesId];
+          if (!targetSp) return null;
+          const res = applyItemToPokemon(
+            normPlayerTrainer,
+            entry.pokemon,
+            targetSp,
+            item,
+            activeDefenseMode,
+            { inBattle: true, consumeFromBag: true },
+          );
+          if (res.ok) {
+            updateTrainer({ inventory: res.updatedTrainer.inventory });
+            mutateCombatantPokemon(targetRefId, res.updatedPokemon);
+          }
+          logCombatEvent('info', res.messageIt);
+          return res.messageIt;
+        }}
         onReaction={(kind) => {
           const reaction = handleReaction(kind);
           if (pendingArenaRequest?.kind === 'arena_reaction') {
@@ -2653,6 +2859,34 @@ export function ArenaTab({
             );
           }
         }}
+        onUseReactionMove={(side, rm) => {
+          const actor = side === 'attacker' ? attacker : defender;
+          if (!actor) return;
+          if (rm.isShield) {
+            patchLiveBattle({ shieldActive: true });
+          }
+          const text = `${actor.nickname} usa Reazione ${rm.nameIt} (${
+            rm.reaction
+              ? `Reazione ${rm.reaction}`
+              : `Reazione Tardiva ${rm.lateReaction}`
+          })${rm.isShield ? ` — Scudo −${rm.shieldReduction ?? 3} danni attivo!` : ''}.`;
+          logCombatEvent('reaction', text);
+          if (pendingArenaRequest?.kind === 'arena_reaction') {
+            onCompleteMasterRequest?.(text);
+          }
+        }}
+        onCompletePivotSwitch={(nextRefId) => {
+          if (!pendingPivotSwitch) return;
+          handleSwitchCombatant('attacker', nextRefId, {
+            isPivot: true,
+            passesStatBoosts: pendingPivotSwitch.passesStatBoosts,
+            savedActionNumber: pendingPivotSwitch.savedActionNumber,
+            savedModifiers: pendingPivotSwitch.savedModifiers,
+            savedInit: pendingPivotSwitch.savedInit,
+            pivotMoveNameIt: pendingPivotSwitch.moveNameIt,
+          });
+        }}
+        onSkipPivotSwitch={() => setPendingPivotSwitch(null)}
         onApplyDamage={handleApplyDamage}
         onApplyEffects={() => void handleApplyMoveEffects()}
         onEndRound={handleEndRound}

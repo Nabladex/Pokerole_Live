@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   Backpack,
   BellRing,
   CheckCircle2,
@@ -7,6 +8,7 @@ import {
   Flame,
   Heart,
   History,
+  RefreshCw,
   Shield,
   Sparkles,
   Swords,
@@ -20,6 +22,14 @@ import {
   SCENE_ENVIRONMENT_LABELS_IT,
   STATUS_LABELS_IT,
   TIME_OF_DAY_LABELS_IT,
+  detectMoveMultiHit,
+  getAvailableTransformations,
+  getGigamaxFormsForSpecies,
+  getInventoryCount,
+  getMegaFormsForSpecies,
+  getMoveEffectivenessPreview,
+  getZMoveMaxEffects,
+  mapMoveToDynamaxMove,
   type AccuracyRollResult,
   type CaptureAttemptResult,
   type DamageRollResult,
@@ -27,25 +37,32 @@ import {
   type ReactionResult,
   type calculateDerivedStats,
 } from '../engine';
+import { getHeldItemWarnings } from '../engine/heldItems';
 import type { GameData } from '../hooks/useGameData';
 import type {
   RoomLiveBattleState,
   RoomThrowRollResult,
 } from '../services/roomHelpers';
 import type {
+  ActiveTransformation,
   ArenaReactionKind,
   ArenaState,
+  BattlefieldState,
   CombatLogEntry,
+  ItemData,
   MasterArenaReactionRequest,
+  MasterBattleOptions,
   MasterSwitchKind,
   MasterSwitchPokemonRequest,
   MoveData,
   PokeBallId,
   PokemonInstance,
   PokemonSpecies,
+  PokemonType,
   SceneClock,
   StatModifiers,
   StatusAilmentId,
+  Trainer,
   WeatherId,
 } from '../types';
 import { DiceTray } from './DiceTray';
@@ -55,7 +72,7 @@ import { TypeBadge } from './TypeBadge';
 
 type Derived = ReturnType<typeof calculateDerivedStats>;
 type Side = 'attacker' | 'defender';
-type Panel = 'fight' | 'capture' | 'team' | 'actions' | null;
+type Panel = 'fight' | 'bag' | 'capture' | 'team' | 'actions' | null;
 
 export interface PlayerCombatantGroup {
   key: string;
@@ -63,10 +80,20 @@ export interface PlayerCombatantGroup {
   items: Array<{ refId: string; pokemon: PokemonInstance }>;
 }
 
+export interface PlayerPendingPivot {
+  fromRefId: string;
+  fromNickname: string;
+  moveNameIt: string;
+  passesStatBoosts: boolean;
+  savedActionNumber: number;
+}
+
 export interface PlayerArenaViewProps {
   data: GameData;
   isLive: boolean;
   roomCode: string | null;
+  trainer: Trainer;
+  ownTeam: Array<{ refId: string; pokemon: PokemonInstance }>;
   attacker: PokemonInstance | null;
   defender: PokemonInstance | null;
   attackerSpecies?: PokemonSpecies;
@@ -78,6 +105,8 @@ export interface PlayerArenaViewProps {
   attackerIgnoredPain: number;
   defenderIgnoredPain: number;
   arena: ArenaState;
+  battlefield: BattlefieldState;
+  masterBattleOptions: MasterBattleOptions;
   groups: PlayerCombatantGroup[];
   activeWeather: WeatherId;
   sceneClock?: SceneClock;
@@ -103,6 +132,8 @@ export interface PlayerArenaViewProps {
   extraDice: number;
   hasClashMove: boolean;
   hideEnemyDetails?: boolean;
+  useZMoveNext: boolean;
+  pendingPivotSwitch?: PlayerPendingPivot | null;
   pendingMasterRequest?:
     | MasterArenaReactionRequest
     | MasterSwitchPokemonRequest
@@ -112,7 +143,19 @@ export interface PlayerArenaViewProps {
   onDismissMasterRequest?: () => void;
   onSelectMove: (moveId: string) => void;
   onUseMove: () => void;
+  onUseMultiHit: (hits: number) => void;
+  onToggleZMove: (active: boolean) => void;
+  onActivateMega: () => void;
+  onMaintainMega: () => void;
+  onEndTransform: () => void;
+  onActivateDynamax: (isGigamax: boolean) => void;
+  onActivateTera: (teraType: PokemonType) => void;
+  onMorphosynchroCure: () => void;
+  onUseBagItem: (item: ItemData, targetRefId: string) => string | null;
   onReaction: (kind: 'evasion' | 'clash') => void;
+  onUseReactionMove: (side: Side, move: MoveData) => void;
+  onCompletePivotSwitch: (nextRefId: string) => void;
+  onSkipPivotSwitch: () => void;
   onApplyDamage: () => void;
   onApplyEffects: () => void;
   onEndRound: () => void;
@@ -176,8 +219,10 @@ interface HudCardProps {
   label: string;
   pokemon: PokemonInstance | null;
   species?: PokemonSpecies;
+  allSpecies: PokemonSpecies[];
   derived: Derived | null;
   ignoredPain: number;
+  transform?: ActiveTransformation;
   data: GameData;
   hideNumbers?: boolean;
 }
@@ -186,8 +231,10 @@ function HudCard({
   label,
   pokemon,
   species,
+  allSpecies,
   derived,
   ignoredPain,
+  transform,
   data,
   hideNumbers = false,
 }: HudCardProps) {
@@ -203,17 +250,55 @@ function HudCard({
       ? Math.max(0, Math.min(1, pokemon.currentHp / derived.maxHp))
       : 0;
   const painActive = Math.max(0, derived.pain.penalty - ignoredPain) > 0;
+  const isMega = transform?.kind === 'mega';
+  const isGigamax = transform?.kind === 'gigamax';
+  const isDynamax = transform?.kind === 'dynamax';
+  const isTera = transform?.kind === 'terastallize' && Boolean(transform.teraType);
+
+  const megaForm = isMega
+    ? getMegaFormsForSpecies(species, allSpecies)[0]
+    : undefined;
+  const gmaxForm = isGigamax
+    ? getGigamaxFormsForSpecies(species, allSpecies)[0]
+    : undefined;
+  const displaySpecies = megaForm ?? gmaxForm ?? species;
+  const trappedRounds = pokemon.trappedRounds ?? 0;
+
   return (
     <div className="rounded-2xl border border-[#283142] bg-[#151922] p-3">
       <div className="flex items-center justify-between gap-2">
         <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
           {label}
         </span>
-        <RankBadge rank={pokemon.rank} />
+        <div className="flex flex-wrap items-center gap-1">
+          {isMega && (
+            <span className="rounded-md border border-purple-400/60 bg-purple-500/20 px-1.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-purple-200">
+              MEGA
+            </span>
+          )}
+          {isGigamax && (
+            <span className="rounded-md border border-pink-400/60 bg-pink-500/25 px-1.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-pink-100">
+              G-MAX
+              {transform?.roundsRemaining ? ` • ${transform.roundsRemaining}R` : ''}
+            </span>
+          )}
+          {isDynamax && (
+            <span className="rounded-md border border-red-400/60 bg-red-500/20 px-1.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-red-100">
+              DYNAMAX
+              {transform?.roundsRemaining ? ` • ${transform.roundsRemaining}R` : ''}
+            </span>
+          )}
+          {isTera && transform?.teraType && (
+            <span className="inline-flex items-center gap-1 rounded-md border border-sky-400/60 bg-sky-500/20 px-1.5 py-0.5 text-[10px] font-extrabold text-sky-100">
+              TERA {data.typeChart[transform.teraType]?.nameIt ?? transform.teraType}
+            </span>
+          )}
+          <RankBadge rank={pokemon.rank} />
+        </div>
       </div>
       <div className="mt-1.5 flex items-center gap-3">
         <PokemonSprite
-          species={species}
+          species={displaySpecies}
           typeChart={data.typeChart}
           size="lg"
         />
@@ -226,10 +311,28 @@ function HudCard({
               </span>
             )}
           </h2>
-          <div className="mt-1 flex flex-wrap gap-1">
-            {species.types.map((t) => (
-              <TypeBadge key={t} type={t} typeChart={data.typeChart} size="sm" />
-            ))}
+          {megaForm && (
+            <p className="truncate text-[11px] font-semibold text-purple-300">
+              {megaForm.name}
+            </p>
+          )}
+          <div className="mt-1 flex flex-wrap items-center gap-1">
+            {isTera && transform?.teraType ? (
+              <TypeBadge
+                type={transform.teraType}
+                typeChart={data.typeChart}
+                size="sm"
+              />
+            ) : (
+              displaySpecies.types.map((t) => (
+                <TypeBadge
+                  key={t}
+                  type={t}
+                  typeChart={data.typeChart}
+                  size="sm"
+                />
+              ))
+            )}
           </div>
         </div>
       </div>
@@ -256,7 +359,7 @@ function HudCard({
         </div>
       </div>
 
-      <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+      <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1">
         {!hideNumbers && (
           <span
             className="flex items-center gap-1"
@@ -283,6 +386,16 @@ function HudCard({
             {STATUS_SHORT[st.id]}
           </span>
         ))}
+        {pokemon.flinched && (
+          <span className="rounded-md border border-orange-400/50 bg-orange-500/20 px-1.5 py-0.5 text-[11px] font-bold text-orange-200">
+            Tentennamento
+          </span>
+        )}
+        {trappedRounds > 0 && (
+          <span className="rounded-md border border-fuchsia-400/50 bg-fuchsia-500/20 px-1.5 py-0.5 text-[11px] font-bold text-fuchsia-200">
+            Intrappolato ({trappedRounds}R)
+          </span>
+        )}
         {painActive && (
           <span className="rounded-md border border-red-500/40 bg-red-500/15 px-1.5 py-0.5 text-[11px] font-bold text-red-200">
             Dolore −{Math.max(0, derived.pain.penalty - ignoredPain)}
@@ -308,7 +421,16 @@ const SWITCH_POKEMON_LABELS: Record<MasterSwitchKind, string> = {
 export function PlayerArenaView(p: PlayerArenaViewProps) {
   const [panel, setPanel] = useState<Panel>(null);
   const [teamSide, setTeamSide] = useState<Side>('attacker');
+  const [bagTargetRefId, setBagTargetRefId] = useState<string>('');
+  const [bagFeedback, setBagFeedback] = useState<string | null>(null);
+  const [multiHitCount, setMultiHitCount] = useState<number>(1);
   const historyRef = useRef<HTMLDialogElement>(null);
+  const lastAutoTeamKeyRef = useRef<string | null>(null);
+
+  const allSpecies = useMemo(
+    () => Object.values(p.data.speciesMap),
+    [p.data.speciesMap],
+  );
 
   useEffect(() => {
     const req = p.pendingMasterRequest;
@@ -320,6 +442,49 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
       setPanel(req.reaction === 'arena_action' ? 'fight' : 'actions');
     }
   }, [p.pendingMasterRequest?.id, p.masterRequestFocusToken]);
+
+  const isAttackerKo = Boolean(p.attacker && p.attacker.currentHp <= 0);
+  const hasPivot = Boolean(p.pendingPivotSwitch);
+  const autoTeamKey = hasPivot
+    ? `pivot:${p.pendingPivotSwitch!.fromRefId}:${p.pendingPivotSwitch!.moveNameIt}`
+    : isAttackerKo && p.attackerRefId
+      ? `ko:${p.attackerRefId}`
+      : null;
+
+  useEffect(() => {
+    if (autoTeamKey && lastAutoTeamKeyRef.current !== autoTeamKey) {
+      lastAutoTeamKeyRef.current = autoTeamKey;
+      setTeamSide('attacker');
+      setPanel('team');
+    } else if (!autoTeamKey) {
+      lastAutoTeamKeyRef.current = null;
+    }
+  }, [autoTeamKey]);
+
+  const selectedMoveMaxHits = p.selectedMove
+    ? detectMoveMultiHit(p.selectedMove)
+    : 1;
+
+  useEffect(() => {
+    setMultiHitCount(selectedMoveMaxHits > 1 ? selectedMoveMaxHits : 1);
+  }, [p.activeMoveId, selectedMoveMaxHits]);
+
+  // Keep bag target pointing at a valid Pokémon in the player's own team
+  const effectiveBagTargetRefId = useMemo(() => {
+    if (
+      bagTargetRefId &&
+      p.ownTeam.some((it) => it.refId === bagTargetRefId)
+    ) {
+      return bagTargetRefId;
+    }
+    if (
+      p.attackerRefId &&
+      p.ownTeam.some((it) => it.refId === p.attackerRefId)
+    ) {
+      return p.attackerRefId;
+    }
+    return p.ownTeam[0]?.refId ?? '';
+  }, [bagTargetRefId, p.ownTeam, p.attackerRefId]);
 
   const togglePanel = (next: Exclude<Panel, null>) =>
     setPanel((cur) => (cur === next ? null : next));
@@ -333,10 +498,99 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
     (p.selectedMove?.category === 'Support' || p.damageApplied);
   const canReact = Boolean(p.accuracyResult) && hit && !p.damageApplied;
 
+  const attackerTransform = p.battlefield.attackerTransform;
+  const isAttackerDynamax =
+    attackerTransform?.kind === 'dynamax' ||
+    attackerTransform?.kind === 'gigamax';
+  const isAttackerGigamax = attackerTransform?.kind === 'gigamax';
+
+  const moves = p.attacker?.knownMoveIds ?? [];
+  const knownMovesData = useMemo(
+    () =>
+      moves
+        .map((id) => p.data.movesMap[id])
+        .filter((m): m is MoveData => Boolean(m)),
+    [moves, p.data.movesMap],
+  );
+
+  const availTransforms = useMemo(() => {
+    if (!p.attacker || !p.attackerSpecies) return null;
+    return getAvailableTransformations(
+      p.trainer,
+      p.attacker,
+      p.attackerSpecies,
+      knownMovesData,
+      {
+        currentTransform: attackerTransform,
+        battlefield: p.battlefield,
+        allowFreeTransformations: p.masterBattleOptions.allowFreeTransformations,
+        dynamaxSpotActive: p.masterBattleOptions.dynamaxSpotActive,
+        allSpecies,
+        itemsMap: p.data.itemsMap,
+      },
+    );
+  }, [
+    p.trainer,
+    p.attacker,
+    p.attackerSpecies,
+    knownMovesData,
+    attackerTransform,
+    p.battlefield,
+    p.masterBattleOptions.allowFreeTransformations,
+    p.masterBattleOptions.dynamaxSpotActive,
+    allSpecies,
+    p.data.itemsMap,
+  ]);
+
+  const usableBagItems = useMemo(
+    () =>
+      p.data.items.filter(
+        (it) =>
+          it.inBattleUsable &&
+          it.category !== 'pokeball' &&
+          getInventoryCount(p.trainer, it.id) > 0,
+      ),
+    [p.data.items, p.trainer],
+  );
+
+  const selectedMoveWarnings = useMemo(() => {
+    if (!p.attacker || !p.selectedMove) return [];
+    return getHeldItemWarnings(p.attacker, p.selectedMove, p.data.itemsMap);
+  }, [p.attacker, p.selectedMove, p.data.itemsMap]);
+
+  const reactionMoveEntries = useMemo(() => {
+    const entries: Array<{ side: Side; ownerName: string; move: MoveData }> = [];
+    const seen = new Set<string>();
+    const addSide = (side: Side, pk: PokemonInstance | null) => {
+      if (!pk) return;
+      for (const id of pk.knownMoveIds) {
+        const mv = p.data.movesMap[id];
+        if (!mv || (!mv.reaction && !mv.lateReaction)) continue;
+        const key = `${side}:${mv.id}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        entries.push({ side, ownerName: pk.nickname, move: mv });
+      }
+    };
+    if (canReact) {
+      addSide('defender', p.defender);
+    }
+    if (p.attacker && p.attackerRefId !== p.defenderRefId) {
+      addSide('attacker', p.attacker);
+    }
+    if (!canReact && p.defender && p.defenderRefId !== p.attackerRefId) {
+      addSide('defender', p.defender);
+    }
+    return entries;
+  }, [p.attacker, p.defender, p.attackerRefId, p.defenderRefId, p.data.movesMap, canReact]);
+
   const message = (() => {
     if (p.captureResult) return p.captureResult.summaryText;
     if (p.accuracyResult && p.attacker && p.selectedMove) {
-      const base = `${p.attacker.nickname} usa ${p.selectedMove.nameIt}!`;
+      const moveLabel = isAttackerDynamax
+        ? mapMoveToDynamaxMove(p.selectedMove, isAttackerGigamax).dynamaxNameIt
+        : p.selectedMove.nameIt;
+      const base = `${p.attacker.nickname} usa ${moveLabel}!`;
       if (!hit) return `${base} Mancato!`;
       const crit = p.accuracyResult.isCriticalHit ? ' Colpo critico!' : '';
       const succ = `${p.accuracyResult.netSuccesses} ${p.accuracyResult.netSuccesses === 1 ? 'successo' : 'successi'}`;
@@ -353,7 +607,6 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
     return 'Scegli una mossa con LOTTA per iniziare lo scontro!';
   })();
 
-  const moves = p.attacker?.knownMoveIds ?? [];
   const pain =
     p.attackerDerived && p.attacker
       ? Math.max(0, p.attackerDerived.pain.penalty - p.attackerIgnoredPain)
@@ -508,8 +761,10 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
           label="Difensore"
           pokemon={p.defender}
           species={p.defenderSpecies}
+          allSpecies={allSpecies}
           derived={p.defenderDerived}
           ignoredPain={p.defenderIgnoredPain}
+          transform={p.battlefield.defenderTransform}
           data={p.data}
           hideNumbers={Boolean(p.hideEnemyDetails && p.defender?.isWild)}
         />
@@ -517,11 +772,37 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
           label="Attaccante"
           pokemon={p.attacker}
           species={p.attackerSpecies}
+          allSpecies={allSpecies}
           derived={p.attackerDerived}
           ignoredPain={p.attackerIgnoredPain}
+          transform={p.battlefield.attackerTransform}
           data={p.data}
         />
       </section>
+
+      {/* Banner rapido KO / Pivot se il pannello SQUADRA è chiuso */}
+      {(hasPivot || isAttackerKo) && panel !== 'team' && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border-2 border-sky-400/60 bg-sky-500/15 px-3.5 py-2.5 text-xs text-sky-100">
+          <div className="flex items-center gap-2 font-bold">
+            <RefreshCw className="h-4 w-4 shrink-0 text-sky-300" aria-hidden="true" />
+            <span>
+              {hasPivot && p.pendingPivotSwitch
+                ? `Cambio Pivot (${p.pendingPivotSwitch.moveNameIt}) — Chi mandi in campo?`
+                : `${p.attacker?.nickname ?? 'Il tuo Pokémon'} è KO (0 PS) — Chi mandi in campo?`}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setTeamSide('attacker');
+              setPanel('team');
+            }}
+            className="min-h-9 rounded-lg bg-emerald-500 px-3 text-xs font-extrabold text-slate-950 hover:bg-emerald-400"
+          >
+            Scegli sostituto
+          </button>
+        </div>
+      )}
 
       {/* Fascia centrale: box di dialogo */}
       <section
@@ -592,21 +873,42 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
           </button>
         </div>
         {p.addedCaughtMsg && (
-          <p className="mt-2 text-xs text-emerald-300">{p.addedCaughtMsg}</p>
+          <div
+            role="status"
+            className={`mt-2.5 rounded-xl border px-3 py-2 text-xs font-semibold ${
+              p.addedCaughtMsg.includes('Box PC')
+                ? 'border-sky-400/50 bg-sky-500/15 text-sky-100'
+                : 'border-emerald-400/40 bg-emerald-500/15 text-emerald-200'
+            }`}
+          >
+            {p.addedCaughtMsg}
+          </div>
         )}
       </section>
 
       {/* Fascia bassa: menu azioni */}
       <section aria-label="Menu azioni" className="space-y-3">
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
           <button
             type="button"
             aria-expanded={panel === 'fight'}
             onClick={() => togglePanel('fight')}
-            className={menuBtn('fight', 'border-[#e5484d] bg-[#e5484d]')}
+            className={`col-span-2 sm:col-span-1 ${menuBtn('fight', 'border-[#e5484d] bg-[#e5484d]')}`}
           >
             <Swords className="mr-1 inline h-4 w-4" aria-hidden="true" />
             LOTTA
+          </button>
+          <button
+            type="button"
+            aria-expanded={panel === 'bag'}
+            onClick={() => {
+              setBagFeedback(null);
+              togglePanel('bag');
+            }}
+            className={menuBtn('bag', 'border-teal-500 bg-teal-600')}
+          >
+            <Backpack className="mr-1 inline h-4 w-4" aria-hidden="true" />
+            BORSA
           </button>
           <button
             type="button"
@@ -614,17 +916,31 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
             onClick={() => togglePanel('capture')}
             className={menuBtn('capture', 'border-amber-500 bg-amber-500')}
           >
-            <Backpack className="mr-1 inline h-4 w-4" aria-hidden="true" />
+            <Dices className="mr-1 inline h-4 w-4" aria-hidden="true" />
             CATTURA
           </button>
           <button
             type="button"
             aria-expanded={panel === 'team'}
             onClick={() => togglePanel('team')}
-            className={menuBtn('team', 'border-emerald-600 bg-emerald-600')}
+            className={`${menuBtn('team', 'border-emerald-600 bg-emerald-600')} ${
+              (hasPivot || isAttackerKo) && panel !== 'team'
+                ? 'ring-2 ring-emerald-400/80'
+                : ''
+            }`}
           >
             <Users className="mr-1 inline h-4 w-4" aria-hidden="true" />
             SQUADRA
+            {hasPivot && (
+              <span className="ml-1 rounded bg-sky-500/30 px-1 py-0.5 text-[9px] font-black text-sky-100">
+                PIVOT
+              </span>
+            )}
+            {!hasPivot && isAttackerKo && (
+              <span className="ml-1 rounded bg-red-500/30 px-1 py-0.5 text-[9px] font-black text-red-100">
+                KO
+              </span>
+            )}
           </button>
           <button
             type="button"
@@ -638,7 +954,7 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
         </div>
 
         {panel === 'fight' && (
-          <div className="rounded-2xl border border-[#283142] bg-[#151922] p-3">
+          <div className="space-y-3 rounded-2xl border border-[#283142] bg-[#151922] p-3">
             {!p.attacker ? (
               <p className="text-sm text-slate-400">
                 Scegli un attaccante con SQUADRA.
@@ -649,168 +965,684 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
               </p>
             ) : (
               <>
-                <ul className="grid max-h-72 grid-cols-2 gap-2 overflow-y-auto pr-1">
+                {/* Barra Trasformazioni Contestuali (solo disponibili o attive) */}
+                {availTransforms &&
+                  (() => {
+                    const isMegaActive = attackerTransform?.kind === 'mega';
+                    const isTeraActive =
+                      attackerTransform?.kind === 'terastallize';
+                    const showMega = isMegaActive || availTransforms.mega.available;
+                    const showZ = availTransforms.zMove.available;
+                    const showDyna =
+                      isAttackerDynamax || availTransforms.dynamax.available;
+                    const showTera =
+                      isTeraActive || availTransforms.terastallize.available;
+                    const showMorpho = availTransforms.morphosynchro.unlocked;
+
+                    if (
+                      !showMega &&
+                      !showZ &&
+                      !showDyna &&
+                      !showTera &&
+                      !showMorpho
+                    ) {
+                      return null;
+                    }
+
+                    const freeTransform = Boolean(
+                      p.masterBattleOptions.allowFreeTransformations,
+                    );
+                    const teraType = availTransforms.terastallize.teraType;
+                    const teraLabel =
+                      p.data.typeChart[teraType]?.nameIt ?? teraType;
+                    const activeTeraLabel = attackerTransform?.teraType
+                      ? (p.data.typeChart[attackerTransform.teraType]?.nameIt ??
+                        attackerTransform.teraType)
+                      : teraLabel;
+
+                    return (
+                      <div
+                        aria-label="Trasformazioni disponibili"
+                        className="flex flex-wrap items-center gap-1.5 rounded-xl border border-purple-500/30 bg-[#10141c] p-2"
+                      >
+                        {showMega &&
+                          (isMegaActive ? (
+                            <>
+                              <span className="rounded-lg border border-purple-400/60 bg-purple-500/25 px-2 py-1 text-[11px] font-extrabold text-purple-100">
+                                Mega Attiva
+                              </span>
+                              <button
+                                type="button"
+                                onClick={p.onMaintainMega}
+                                className="min-h-8 rounded-lg border border-purple-400/40 bg-purple-500/15 px-2 text-[11px] font-bold text-purple-200 hover:bg-purple-500/25"
+                              >
+                                Mantieni (−1)
+                              </button>
+                              <button
+                                type="button"
+                                onClick={p.onEndTransform}
+                                className="min-h-8 rounded-lg border border-[#303a4f] bg-[#151922] px-2 text-[11px] font-semibold text-slate-300 hover:bg-[#1c222e]"
+                              >
+                                Termina
+                              </button>
+                            </>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={p.onActivateMega}
+                              className="min-h-9 rounded-lg border border-purple-400/60 bg-purple-500/20 px-2.5 text-xs font-extrabold text-purple-100 hover:bg-purple-500/30"
+                            >
+                              Megaevolvi
+                              {!freeTransform && (
+                                <span className="ml-1 font-mono-num text-[10px] text-purple-200/80">
+                                  ({availTransforms.mega.chargesRemaining})
+                                </span>
+                              )}
+                            </button>
+                          ))}
+
+                        {showZ && (
+                          <button
+                            type="button"
+                            aria-pressed={p.useZMoveNext}
+                            onClick={() => {
+                              const next = !p.useZMoveNext;
+                              p.onToggleZMove(next);
+                              if (
+                                next &&
+                                availTransforms.zMove.compatibleZMoveIds
+                                  .length > 0 &&
+                                !availTransforms.zMove.compatibleZMoveIds.includes(
+                                  p.activeMoveId,
+                                )
+                              ) {
+                                p.onSelectMove(
+                                  availTransforms.zMove.compatibleZMoveIds[0],
+                                );
+                              }
+                            }}
+                            className={`min-h-9 rounded-lg border px-2.5 text-xs font-extrabold transition-colors ${
+                              p.useZMoveNext
+                                ? 'border-amber-300 bg-amber-400 text-slate-950 shadow-sm shadow-amber-400/40'
+                                : 'border-amber-400/60 bg-amber-500/15 text-amber-100 hover:bg-amber-500/25'
+                            }`}
+                          >
+                            Mossa Z{' '}
+                            {p.useZMoveNext
+                              ? 'ATTIVA'
+                              : `(+3d • max ${getZMoveMaxEffects(p.attacker.rank)} eff.)`}
+                          </button>
+                        )}
+
+                        {showDyna &&
+                          (isAttackerDynamax ? (
+                            <span className="rounded-lg border border-pink-400/60 bg-pink-500/25 px-2.5 py-1 text-[11px] font-extrabold text-pink-100">
+                              {isAttackerGigamax ? 'GIGAMAX' : 'DYNAMAX'}
+                              {attackerTransform?.roundsRemaining
+                                ? ` • ${attackerTransform.roundsRemaining}R`
+                                : ''}
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                p.onActivateDynamax(
+                                  availTransforms.dynamax.isGigamax,
+                                )
+                              }
+                              className="min-h-9 rounded-lg border border-pink-400/60 bg-pink-500/20 px-2.5 text-xs font-extrabold text-pink-100 hover:bg-pink-500/30"
+                            >
+                              {availTransforms.dynamax.isGigamax
+                                ? 'Gigamax (3R)'
+                                : 'Dynamax (3R)'}
+                            </button>
+                          ))}
+
+                        {showTera &&
+                          (isTeraActive ? (
+                            <span className="rounded-lg border border-sky-400/60 bg-sky-500/25 px-2.5 py-1 text-[11px] font-extrabold text-sky-100">
+                              Tera {activeTeraLabel}
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => p.onActivateTera(teraType)}
+                              className="min-h-9 rounded-lg border border-sky-400/60 bg-sky-500/20 px-2.5 text-xs font-extrabold text-sky-100 hover:bg-sky-500/30"
+                            >
+                              Teracristal ({teraLabel})
+                            </button>
+                          ))}
+
+                        {showMorpho && (
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-2 py-1 text-[11px] font-bold text-emerald-200">
+                              Morfosintonia Lv.{availTransforms.morphosynchro.level}
+                            </span>
+                            {availTransforms.morphosynchro.level >= 2 &&
+                              p.attacker.statuses.length > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={p.onMorphosynchroCure}
+                                  className="min-h-8 rounded-lg border border-emerald-400/60 bg-emerald-500/25 px-2 text-[11px] font-extrabold text-emerald-100 hover:bg-emerald-500/35"
+                                >
+                                  Rimuovi Stato
+                                </button>
+                              )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
+
+                <ul className="grid max-h-80 grid-cols-2 gap-2 overflow-y-auto pr-1">
                   {moves.map((id) => {
                     const mv = p.data.movesMap[id];
                     if (!mv) return null;
                     const color = p.data.typeChart[mv.type]?.color ?? '#94a3b8';
                     const selected = id === p.activeMoveId;
+
+                    const dynaMap = isAttackerDynamax
+                      ? mapMoveToDynamaxMove(mv, isAttackerGigamax)
+                      : null;
+                    const moveTitle = dynaMap ? dynaMap.dynamaxNameIt : mv.nameIt;
+
+                    const isZCompatible = Boolean(
+                      p.useZMoveNext &&
+                        availTransforms?.zMove.available &&
+                        availTransforms.zMove.compatibleZMoveIds.includes(id),
+                    );
+                    const isZDimmed = Boolean(
+                      p.useZMoveNext &&
+                        availTransforms?.zMove.available &&
+                        !isZCompatible,
+                    );
+
+                    const eff =
+                      p.defender &&
+                      p.defenderSpecies &&
+                      !p.masterBattleOptions.hideMoveEffectiveness
+                        ? getMoveEffectivenessPreview(
+                            mv,
+                            p.defender,
+                            p.defenderSpecies,
+                            p.data.typeChart,
+                            {
+                              defenderTransform: p.battlefield.defenderTransform,
+                              attackerAbilityId: p.attacker?.abilityId,
+                            },
+                          )
+                        : null;
+
+                    const moveWarnings = p.attacker
+                      ? getHeldItemWarnings(p.attacker, mv, p.data.itemsMap)
+                      : [];
+                    const isChoiceOther = Boolean(
+                      p.attacker?.choiceLockedMoveId &&
+                        p.attacker.choiceLockedMoveId !== mv.id,
+                    );
+                    const isAssaultVestBlocked =
+                      mv.category === 'Support' &&
+                      moveWarnings.some((w) => w.includes('Corpetto Assalto'));
+
                     return (
                       <li key={id}>
                         <button
                           type="button"
                           aria-pressed={selected}
-                          onClick={() => p.onSelectMove(id)}
-                          style={{
-                            borderColor: color,
-                            backgroundColor: selected ? `${color}55` : `${color}1f`,
+                          onClick={() => {
+                            if (p.useZMoveNext && !isZCompatible) {
+                              p.onToggleZMove(false);
+                            }
+                            p.onSelectMove(id);
                           }}
-                          className="flex min-h-14 w-full flex-col items-start justify-center rounded-xl border-2 px-2.5 py-1.5 text-left"
+                          style={{
+                            borderColor: isZCompatible ? '#fbbf24' : color,
+                            backgroundColor: selected
+                              ? `${color}55`
+                              : `${color}1f`,
+                          }}
+                          className={`flex min-h-16 w-full flex-col items-start justify-center gap-0.5 rounded-xl border-2 px-2.5 py-1.5 text-left transition-opacity ${
+                            isZCompatible
+                              ? 'ring-2 ring-amber-400/70'
+                              : isZDimmed
+                                ? 'opacity-50'
+                                : ''
+                          }`}
                         >
-                          <span className="w-full truncate text-sm font-bold text-slate-50">
-                            {mv.nameIt}
-                          </span>
+                          <div className="flex w-full items-center justify-between gap-1">
+                            <span className="truncate text-sm font-bold text-slate-50">
+                              {moveTitle}
+                            </span>
+                            {isZCompatible && (
+                              <span className="shrink-0 rounded bg-amber-400 px-1 py-0.5 text-[9px] font-black text-slate-950">
+                                Z
+                              </span>
+                            )}
+                          </div>
                           <span className="text-[11px] text-slate-300">
-                            {CATEGORY_LABEL[mv.category] ?? mv.category} •{' '}
-                            {mv.category === 'Support'
-                              ? '—'
-                              : `Pot ${mv.power}`}
+                            {dynaMap
+                              ? dynaMap.isBarrier
+                                ? `Barriera • (${mv.nameIt})`
+                                : `${CATEGORY_LABEL[mv.category] ?? mv.category} • Pot ${mv.power} +2d`
+                              : `${CATEGORY_LABEL[mv.category] ?? mv.category} • ${
+                                  mv.category === 'Support'
+                                    ? '—'
+                                    : `Pot ${mv.power}`
+                                }`}
                           </span>
+                          <div className="flex flex-wrap items-center gap-1 pt-0.5">
+                            {eff && eff.tag === 'super' && (
+                              <span className="rounded bg-emerald-500/25 px-1.5 py-0.5 text-[10px] font-bold text-emerald-200">
+                                Superefficace
+                              </span>
+                            )}
+                            {eff && eff.tag === 'not_very' && (
+                              <span className="rounded bg-amber-500/25 px-1.5 py-0.5 text-[10px] font-bold text-amber-200">
+                                Non molto efficace
+                              </span>
+                            )}
+                            {eff && eff.tag === 'immune' && (
+                              <span className="rounded bg-slate-700/80 px-1.5 py-0.5 text-[10px] font-bold text-slate-300">
+                                Inefficace
+                              </span>
+                            )}
+                            {isChoiceOther && (
+                              <span
+                                title={moveWarnings.join(' ')}
+                                className="rounded border border-amber-400/40 bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-200"
+                              >
+                                Strumento Scelta
+                              </span>
+                            )}
+                            {isAssaultVestBlocked && (
+                              <span
+                                title={moveWarnings.join(' ')}
+                                className="rounded border border-amber-400/40 bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-200"
+                              >
+                                Corpetto Assalto
+                              </span>
+                            )}
+                          </div>
                         </button>
                       </li>
                     );
                   })}
                 </ul>
-                {p.selectedMove && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      p.onUseMove();
-                      setPanel(null);
-                    }}
-                    className="mt-3 min-h-12 w-full rounded-xl bg-[#e5484d] px-4 text-sm font-extrabold text-white hover:bg-[#f0585d]"
-                  >
-                    Usa {p.selectedMove.nameIt}
-                  </button>
+
+                {selectedMoveWarnings.length > 0 && (
+                  <div className="flex items-start gap-2 rounded-xl border border-amber-400/35 bg-amber-500/10 px-2.5 py-2 text-[11px] text-amber-100">
+                    <AlertTriangle
+                      className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-300"
+                      aria-hidden="true"
+                    />
+                    <div className="space-y-0.5">
+                      {selectedMoveWarnings.map((w, idx) => (
+                        <p key={idx}>{w}</p>
+                      ))}
+                    </div>
+                  </div>
                 )}
+
+                {p.selectedMove && selectedMoveMaxHits > 1 && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#303a4f] bg-[#10141c] px-3 py-2 text-xs">
+                    <span className="font-semibold text-slate-300">
+                      Ripetizioni Multi-Colpo:
+                    </span>
+                    <div
+                      role="group"
+                      aria-label="Numero di colpi multi-colpo"
+                      className="flex items-center gap-1"
+                    >
+                      {[1, 2, 3, 4, 5].map((n) => (
+                        <button
+                          key={n}
+                          type="button"
+                          aria-pressed={multiHitCount === n}
+                          onClick={() => setMultiHitCount(n)}
+                          className={`font-mono-num min-h-8 min-w-8 rounded-md border text-xs font-bold ${
+                            multiHitCount === n
+                              ? 'border-[#e5484d] bg-[#e5484d] text-white'
+                              : 'border-[#303a4f] bg-[#151922] text-slate-300 hover:bg-[#1c222e]'
+                          }`}
+                        >
+                          ×{n}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {p.selectedMove &&
+                  (() => {
+                    const selectedDisplayName = isAttackerDynamax
+                      ? mapMoveToDynamaxMove(p.selectedMove, isAttackerGigamax)
+                          .dynamaxNameIt
+                      : p.selectedMove.nameIt;
+                    const isSelectedZActive = Boolean(
+                      p.useZMoveNext &&
+                        availTransforms?.zMove.available &&
+                        availTransforms.zMove.compatibleZMoveIds.includes(
+                          p.selectedMove.id,
+                        ),
+                    );
+                    const useMulti =
+                      selectedMoveMaxHits > 1 && multiHitCount > 1;
+                    return (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (useMulti) {
+                            p.onUseMultiHit(multiHitCount);
+                          } else {
+                            p.onUseMove();
+                          }
+                          setPanel(null);
+                        }}
+                        className={`min-h-12 w-full rounded-xl px-4 text-sm font-extrabold transition-colors ${
+                          isSelectedZActive
+                            ? 'bg-amber-400 text-slate-950 hover:bg-amber-300'
+                            : 'bg-[#e5484d] text-white hover:bg-[#f0585d]'
+                        }`}
+                      >
+                        {useMulti
+                          ? `Usa ${selectedDisplayName} (×${multiHitCount} colpi)`
+                          : isSelectedZActive
+                            ? `Usa Mossa Z: ${selectedDisplayName}!`
+                            : `Usa ${selectedDisplayName}`}
+                      </button>
+                    );
+                  })()}
               </>
             )}
           </div>
         )}
 
-        {panel === 'capture' && (
+        {panel === 'bag' && (
           <div className="space-y-3 rounded-2xl border border-[#283142] bg-[#151922] p-3">
-            {p.sceneClock && (
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#283142] bg-[#10141c] px-2.5 py-1.5 text-xs text-slate-300">
-                <span>
-                  Scena:{' '}
-                  <strong className="text-slate-100">
-                    G{p.sceneClock.day} •{' '}
-                    {TIME_OF_DAY_LABELS_IT[p.sceneClock.timeOfDay]} •{' '}
-                    {SCENE_ENVIRONMENT_LABELS_IT[p.sceneClock.environment]}
-                  </strong>
-                </span>
-                {p.hasCaptureEnvOverride && p.onResetCaptureFlags && (
-                  <button
-                    type="button"
-                    onClick={p.onResetCaptureFlags}
-                    className="rounded border border-amber-400/40 bg-amber-500/15 px-2 py-0.5 text-[11px] font-semibold text-amber-200 hover:bg-amber-500/25"
-                  >
-                    Ripristina da Scena
-                  </button>
-                )}
-              </div>
-            )}
-            <div className="grid grid-cols-3 gap-2">
-              {BALL_IDS.map((id) => (
-                <button
-                  key={id}
-                  type="button"
-                  aria-pressed={p.ballId === id}
-                  onClick={() => p.onSelectBall(id)}
-                  className={`min-h-11 rounded-lg border px-1.5 text-[11px] font-semibold ${
-                    p.ballId === id
-                      ? 'border-amber-400 bg-amber-400/20 text-amber-100'
-                      : 'border-[#303a4f] bg-[#10141c] text-slate-300'
-                  }`}
-                >
-                  {POKEBALL_CONFIGS[id].nameIt}
-                </button>
-              ))}
-            </div>
-            {p.onSetCaptureFlag &&
-              (p.ballId === 'dusk-ball' || p.ballId === 'dive-ball') && (
-                <div className="flex flex-wrap items-center gap-3 text-xs text-slate-300">
-                  {p.ballId === 'dusk-ball' && (
-                    <>
-                      <label className="inline-flex items-center gap-1.5">
-                        <input
-                          type="checkbox"
-                          checked={Boolean(p.inCave)}
-                          onChange={(e) =>
-                            p.onSetCaptureFlag?.('inCave', e.target.checked)
-                          }
-                          className="h-4 w-4 rounded accent-amber-400"
-                        />
-                        <span>Caverna (+4)</span>
-                      </label>
-                      <label className="inline-flex items-center gap-1.5">
-                        <input
-                          type="checkbox"
-                          checked={Boolean(p.isNight)}
-                          onChange={(e) =>
-                            p.onSetCaptureFlag?.('isNight', e.target.checked)
-                          }
-                          className="h-4 w-4 rounded accent-amber-400"
-                        />
-                        <span>Notte (+5)</span>
-                      </label>
-                    </>
-                  )}
-                  {p.ballId === 'dive-ball' && (
-                    <label className="inline-flex items-center gap-1.5">
-                      <input
-                        type="checkbox"
-                        checked={Boolean(p.inWater)}
-                        onChange={(e) =>
-                          p.onSetCaptureFlag?.('inWater', e.target.checked)
-                        }
-                        className="h-4 w-4 rounded accent-sky-400"
-                      />
-                      <span>In Acqua (+4 dadi)</span>
-                    </label>
-                  )}
+            <div className="space-y-1.5">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                Scegli bersaglio nella tua squadra
+              </p>
+              {p.ownTeam.length === 0 ? (
+                <p className="text-xs text-slate-400">
+                  Nessun Pokémon nella tua squadra.
+                </p>
+              ) : (
+                <div className="flex flex-wrap gap-1.5">
+                  {p.ownTeam.map((it) => {
+                    const selected = it.refId === effectiveBagTargetRefId;
+                    const isKo = it.pokemon.currentHp <= 0;
+                    return (
+                      <button
+                        key={it.refId}
+                        type="button"
+                        aria-pressed={selected}
+                        onClick={() => setBagTargetRefId(it.refId)}
+                        className={`min-h-10 rounded-lg border px-2.5 py-1 text-xs font-bold ${
+                          selected
+                            ? 'border-teal-400 bg-teal-500/20 text-teal-100'
+                            : 'border-[#303a4f] bg-[#10141c] text-slate-300 hover:bg-[#1c222e]'
+                        }`}
+                      >
+                        {it.pokemon.nickname}{' '}
+                        <span
+                          className={`font-mono-num text-[11px] ${
+                            isKo ? 'text-red-300' : 'text-slate-400'
+                          }`}
+                        >
+                          ({isKo ? 'KO' : `${it.pokemon.currentHp} PS`})
+                        </span>
+                      </button>
+                    );
+                  })}
                 </div>
               )}
-            <div className="flex flex-wrap gap-2">
-              <button
-                type="button"
-                onClick={p.onRollThrow}
-                className="min-h-11 flex-1 rounded-lg border border-[#303a4f] px-3 text-sm font-semibold text-slate-100 hover:bg-[#1c222e]"
-              >
-                <Dices className="mr-1 inline h-4 w-4" aria-hidden="true" />
-                Tira il lancio
-              </button>
-              <button
-                type="button"
-                onClick={p.onAttemptCapture}
-                disabled={!p.defender}
-                className="min-h-11 flex-1 rounded-lg bg-amber-400 px-3 text-sm font-extrabold text-slate-950 disabled:opacity-50"
-              >
-                Lancia {POKEBALL_CONFIGS[p.ballId].nameIt}!
-              </button>
             </div>
-            {p.throwResult && (
-              <p className="text-xs text-slate-300">
-                Lancio di {p.throwResult.throwerName}: {p.throwResult.pool} d6
-                → {p.throwResult.successes} successi
+
+            {bagFeedback && (
+              <p
+                role="status"
+                className="rounded-lg border border-teal-400/40 bg-teal-500/15 px-2.5 py-1.5 text-xs font-semibold text-teal-100"
+              >
+                {bagFeedback}
               </p>
+            )}
+
+            {usableBagItems.length === 0 ? (
+              <p className="text-sm text-slate-400">
+                Nessun oggetto utilizzabile in lotta disponibile nello Zaino
+                (Pozioni, Cure Stato, Revitalizzanti, Bacche).
+              </p>
+            ) : (
+              <ul className="grid max-h-72 grid-cols-1 gap-2 overflow-y-auto pr-1 sm:grid-cols-2">
+                {usableBagItems.map((item) => {
+                  const qty = getInventoryCount(p.trainer, item.id);
+                  return (
+                    <li key={item.id}>
+                      <button
+                        type="button"
+                        disabled={!effectiveBagTargetRefId}
+                        onClick={() => {
+                          if (!effectiveBagTargetRefId) return;
+                          const msg = p.onUseBagItem(
+                            item,
+                            effectiveBagTargetRefId,
+                          );
+                          if (msg) setBagFeedback(msg);
+                        }}
+                        className="flex min-h-14 w-full items-center justify-between gap-2 rounded-xl border border-[#303a4f] bg-[#10141c] px-3 py-2 text-left hover:border-teal-400/60 hover:bg-teal-500/10 disabled:opacity-40"
+                      >
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-bold text-slate-100">
+                            {item.nameIt}
+                          </p>
+                          <p className="truncate text-[11px] text-slate-400">
+                            {item.effectIt}
+                          </p>
+                        </div>
+                        <span className="font-mono-num shrink-0 rounded-md border border-teal-400/40 bg-teal-500/15 px-2 py-0.5 text-xs font-extrabold text-teal-200">
+                          ×{qty}
+                        </span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
             )}
           </div>
         )}
 
+        {panel === 'capture' &&
+          (() => {
+            const freeBalls = Boolean(p.masterBattleOptions.freePokeballs);
+            const selectedOwned = getInventoryCount(p.trainer, p.ballId);
+            const canThrowSelected = freeBalls || selectedOwned > 0;
+            return (
+              <div className="space-y-3 rounded-2xl border border-[#283142] bg-[#151922] p-3">
+                {p.sceneClock && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#283142] bg-[#10141c] px-2.5 py-1.5 text-xs text-slate-300">
+                    <span>
+                      Scena:{' '}
+                      <strong className="text-slate-100">
+                        G{p.sceneClock.day} •{' '}
+                        {TIME_OF_DAY_LABELS_IT[p.sceneClock.timeOfDay]} •{' '}
+                        {SCENE_ENVIRONMENT_LABELS_IT[p.sceneClock.environment]}
+                      </strong>
+                    </span>
+                    {p.hasCaptureEnvOverride && p.onResetCaptureFlags && (
+                      <button
+                        type="button"
+                        onClick={p.onResetCaptureFlags}
+                        className="rounded border border-amber-400/40 bg-amber-500/15 px-2 py-0.5 text-[11px] font-semibold text-amber-200 hover:bg-amber-500/25"
+                      >
+                        Ripristina da Scena
+                      </button>
+                    )}
+                  </div>
+                )}
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                  {BALL_IDS.map((id) => {
+                    const owned = getInventoryCount(p.trainer, id);
+                    const disabled = !freeBalls && owned <= 0;
+                    return (
+                      <button
+                        key={id}
+                        type="button"
+                        aria-pressed={p.ballId === id}
+                        disabled={disabled}
+                        onClick={() => p.onSelectBall(id)}
+                        className={`flex min-h-11 items-center justify-between gap-1 rounded-lg border px-2 text-[11px] font-semibold disabled:cursor-not-allowed disabled:opacity-40 ${
+                          p.ballId === id
+                            ? 'border-amber-400 bg-amber-400/20 text-amber-100'
+                            : 'border-[#303a4f] bg-[#10141c] text-slate-300'
+                        }`}
+                      >
+                        <span className="truncate">
+                          {POKEBALL_CONFIGS[id].nameIt}
+                        </span>
+                        <span className="font-mono-num shrink-0 text-[10px] font-bold">
+                          {freeBalls ? '∞' : `×${owned}`}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+                {p.onSetCaptureFlag &&
+                  (p.ballId === 'dusk-ball' || p.ballId === 'dive-ball') && (
+                    <div className="flex flex-wrap items-center gap-3 text-xs text-slate-300">
+                      {p.ballId === 'dusk-ball' && (
+                        <>
+                          <label className="inline-flex items-center gap-1.5">
+                            <input
+                              type="checkbox"
+                              checked={Boolean(p.inCave)}
+                              onChange={(e) =>
+                                p.onSetCaptureFlag?.('inCave', e.target.checked)
+                              }
+                              className="h-4 w-4 rounded accent-amber-400"
+                            />
+                            <span>Caverna (+4)</span>
+                          </label>
+                          <label className="inline-flex items-center gap-1.5">
+                            <input
+                              type="checkbox"
+                              checked={Boolean(p.isNight)}
+                              onChange={(e) =>
+                                p.onSetCaptureFlag?.('isNight', e.target.checked)
+                              }
+                              className="h-4 w-4 rounded accent-amber-400"
+                            />
+                            <span>Notte (+5)</span>
+                          </label>
+                        </>
+                      )}
+                      {p.ballId === 'dive-ball' && (
+                        <label className="inline-flex items-center gap-1.5">
+                          <input
+                            type="checkbox"
+                            checked={Boolean(p.inWater)}
+                            onChange={(e) =>
+                              p.onSetCaptureFlag?.('inWater', e.target.checked)
+                            }
+                            className="h-4 w-4 rounded accent-sky-400"
+                          />
+                          <span>In Acqua (+4 dadi)</span>
+                        </label>
+                      )}
+                    </div>
+                  )}
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={p.onRollThrow}
+                    className="min-h-11 flex-1 rounded-lg border border-[#303a4f] px-3 text-sm font-semibold text-slate-100 hover:bg-[#1c222e]"
+                  >
+                    <Dices className="mr-1 inline h-4 w-4" aria-hidden="true" />
+                    Tira il lancio
+                  </button>
+                  <button
+                    type="button"
+                    onClick={p.onAttemptCapture}
+                    disabled={!p.defender || !canThrowSelected}
+                    className="min-h-11 flex-1 rounded-lg bg-amber-400 px-3 text-sm font-extrabold text-slate-950 disabled:opacity-50"
+                  >
+                    Lancia {POKEBALL_CONFIGS[p.ballId].nameIt}!
+                  </button>
+                </div>
+                {!canThrowSelected && (
+                  <p className="text-[11px] text-amber-200/90">
+                    Nessuna {POKEBALL_CONFIGS[p.ballId].nameIt} nello Zaino.
+                    Seleziona un&apos;altra Ball disponibile.
+                  </p>
+                )}
+                {p.throwResult && (
+                  <p className="text-xs text-slate-300">
+                    Lancio di {p.throwResult.throwerName}: {p.throwResult.pool}{' '}
+                    d6 → {p.throwResult.successes} successi
+                  </p>
+                )}
+                {p.addedCaughtMsg && (
+                  <div
+                    role="status"
+                    className={`rounded-xl border px-3 py-2 text-xs font-semibold ${
+                      p.addedCaughtMsg.includes('Box PC')
+                        ? 'border-sky-400/50 bg-sky-500/15 text-sky-100'
+                        : 'border-emerald-400/40 bg-emerald-500/15 text-emerald-200'
+                    }`}
+                  >
+                    {p.addedCaughtMsg}
+                  </div>
+                )}
+              </div>
+            );
+          })()}
+
         {panel === 'team' && (
           <div className="space-y-3 rounded-2xl border border-[#283142] bg-[#151922] p-3">
+            {hasPivot && p.pendingPivotSwitch && (
+              <div
+                role="region"
+                aria-label="Cambio Pivot"
+                className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-sky-400/50 bg-sky-500/15 px-3 py-2 text-xs text-sky-100"
+              >
+                <div>
+                  <p className="font-extrabold text-sky-200">
+                    Cambio Pivot ({p.pendingPivotSwitch.moveNameIt}) — Chi mandi
+                    in campo?
+                  </p>
+                  <p className="text-[11px] text-sky-100/85">
+                    Mantiene Iniziativa e Azione #
+                    {p.pendingPivotSwitch.savedActionNumber}
+                    {p.pendingPivotSwitch.passesStatBoosts
+                      ? ' e trasferisce i Modificatori!'
+                      : '.'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={p.onSkipPivotSwitch}
+                  className="min-h-8 rounded-lg border border-sky-400/40 bg-[#10141c] px-2.5 text-[11px] font-semibold text-sky-200 hover:bg-sky-500/20"
+                >
+                  Salta
+                </button>
+              </div>
+            )}
+            {!hasPivot && isAttackerKo && p.attacker && (
+              <div
+                role="region"
+                aria-label="Cambio su KO"
+                className="rounded-xl border border-red-400/50 bg-red-500/15 px-3 py-2 text-xs text-red-100"
+              >
+                <p className="font-extrabold text-red-200">
+                  Chi mandi in campo?
+                </p>
+                <p className="text-[11px] text-red-100/85">
+                  {p.attacker.nickname} è sceso a 0 PS (KO). Tocca un sostituto
+                  per schierarlo subito.
+                </p>
+              </div>
+            )}
+
             <div
               role="group"
               aria-label="Slot da cambiare"
@@ -850,16 +1682,33 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                           ? p.attackerRefId
                           : p.defenderRefId;
                       const sp = p.data.speciesMap[it.pokemon.speciesId];
+                      const isKo = it.pokemon.currentHp <= 0;
+                      const isPivotSelf = Boolean(
+                        hasPivot &&
+                          teamSide === 'attacker' &&
+                          p.pendingPivotSwitch?.fromRefId === it.refId,
+                      );
                       return (
                         <li key={it.refId}>
                           <button
                             type="button"
                             aria-pressed={current === it.refId}
-                            onClick={() => p.onSelectCombatant(teamSide, it.refId)}
-                            className={`flex min-h-12 w-full items-center gap-2 rounded-lg border px-2 py-1 text-left text-sm font-semibold ${
+                            disabled={isPivotSelf}
+                            onClick={() => {
+                              if (hasPivot && teamSide === 'attacker') {
+                                p.onCompletePivotSwitch(it.refId);
+                                setPanel(null);
+                              } else {
+                                p.onSelectCombatant(teamSide, it.refId);
+                                if (isAttackerKo && teamSide === 'attacker') {
+                                  setPanel(null);
+                                }
+                              }
+                            }}
+                            className={`flex min-h-12 w-full items-center gap-2 rounded-lg border px-2 py-1 text-left text-sm font-semibold disabled:opacity-40 ${
                               current === it.refId
                                 ? 'border-emerald-400 bg-emerald-500/15 text-emerald-100'
-                                : 'border-[#303a4f] bg-[#10141c] text-slate-200'
+                                : 'border-[#303a4f] bg-[#10141c] text-slate-200 hover:bg-[#1c222e]'
                             }`}
                           >
                             <PokemonSprite
@@ -872,7 +1721,14 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                             <span className="min-w-0 flex-1 truncate">
                               {it.pokemon.nickname}
                               <span className="block truncate text-[10px] font-normal text-slate-400">
-                                {RANK_CONFIGS[it.pokemon.rank].nameIt}
+                                {RANK_CONFIGS[it.pokemon.rank].nameIt} •{' '}
+                                <span
+                                  className={
+                                    isKo ? 'font-bold text-red-300' : ''
+                                  }
+                                >
+                                  {isKo ? 'KO (0 PS)' : `${it.pokemon.currentHp} PS`}
+                                </span>
                               </span>
                             </span>
                           </button>
@@ -894,49 +1750,68 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
         )}
 
         {panel === 'actions' && (
-          <div className="grid grid-cols-2 gap-2 rounded-2xl border border-[#283142] bg-[#151922] p-3">
-            <button
-              type="button"
-              disabled={!p.accuracyResult || !hit}
-              onClick={() => p.onReaction('evasion')}
-              className="min-h-12 rounded-lg border border-sky-400/50 bg-sky-500/10 text-sm font-bold text-sky-200 disabled:opacity-40"
-            >
-              Schiva
-            </button>
-            <button
-              type="button"
-              disabled={!p.accuracyResult || !hit || !p.hasClashMove}
-              onClick={() => p.onReaction('clash')}
-              className="min-h-12 rounded-lg border border-violet-400/50 bg-violet-500/10 text-sm font-bold text-violet-200 disabled:opacity-40"
-            >
-              Contrasta
-            </button>
-            <button
-              type="button"
-              disabled={pain === 0 || !p.attacker || p.attacker.currentWill <= 0}
-              onClick={p.onSpendWill}
-              className="min-h-12 rounded-lg border border-pink-400/50 bg-pink-500/10 text-sm font-bold text-pink-200 disabled:opacity-40"
-            >
-              <Shield className="mr-1 inline h-4 w-4" aria-hidden="true" />
-              Resisti al Dolore (PV)
-            </button>
-            <button
-              type="button"
-              disabled={!p.attacker}
-              onClick={() => p.onRollInitiative('attacker')}
-              className="min-h-12 rounded-lg border border-amber-400/50 bg-amber-500/10 text-sm font-bold text-amber-200 disabled:opacity-40"
-            >
-              <Zap className="mr-1 inline h-4 w-4" aria-hidden="true" />
-              Tira Iniziativa
-              {p.attackerInit ? ` (${p.attackerInit.total})` : ''}
-            </button>
-            <button
-              type="button"
-              onClick={p.onEndRound}
-              className="col-span-2 min-h-12 rounded-lg bg-[#303a4f] text-sm font-extrabold text-white hover:bg-[#3b4760]"
-            >
-              Fine Round {p.arena.round}
-            </button>
+          <div className="space-y-2 rounded-2xl border border-[#283142] bg-[#151922] p-3">
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                disabled={!p.accuracyResult || !hit}
+                onClick={() => p.onReaction('evasion')}
+                className="min-h-12 rounded-lg border border-sky-400/50 bg-sky-500/10 text-sm font-bold text-sky-200 disabled:opacity-40"
+              >
+                Schiva
+              </button>
+              <button
+                type="button"
+                disabled={!p.accuracyResult || !hit || !p.hasClashMove}
+                onClick={() => p.onReaction('clash')}
+                className="min-h-12 rounded-lg border border-violet-400/50 bg-violet-500/10 text-sm font-bold text-violet-200 disabled:opacity-40"
+              >
+                Contrasta
+              </button>
+              {reactionMoveEntries.map((entry) => (
+                <button
+                  key={`${entry.side}:${entry.move.id}`}
+                  type="button"
+                  onClick={() => p.onUseReactionMove(entry.side, entry.move)}
+                  className="min-h-12 rounded-lg border border-cyan-400/50 bg-cyan-500/15 px-2 text-xs font-bold text-cyan-100 hover:bg-cyan-500/25"
+                >
+                  Reazione: {entry.move.nameIt}
+                  {p.attacker &&
+                    p.defender &&
+                    p.attackerRefId !== p.defenderRefId && (
+                      <span className="block truncate text-[10px] font-normal text-cyan-200/80">
+                        {entry.ownerName}
+                      </span>
+                    )}
+                </button>
+              ))}
+              <button
+                type="button"
+                disabled={pain === 0 || !p.attacker || p.attacker.currentWill <= 0}
+                onClick={p.onSpendWill}
+                className="min-h-12 rounded-lg border border-pink-400/50 bg-pink-500/10 text-sm font-bold text-pink-200 disabled:opacity-40"
+              >
+                <Shield className="mr-1 inline h-4 w-4" aria-hidden="true" />
+                Resisti al Dolore (PV)
+              </button>
+              <button
+                type="button"
+                disabled={!p.attacker}
+                onClick={() => p.onRollInitiative('attacker')}
+                className="min-h-12 rounded-lg border border-amber-400/50 bg-amber-500/10 text-sm font-bold text-amber-200 disabled:opacity-40"
+              >
+                <Zap className="mr-1 inline h-4 w-4" aria-hidden="true" />
+                Tira Iniziativa
+                {p.attackerInit ? ` (${p.attackerInit.total})` : ''}
+              </button>
+              <button
+                type="button"
+                onClick={p.onEndRound}
+                className="col-span-2 min-h-12 rounded-lg bg-[#303a4f] text-sm font-extrabold text-white hover:bg-[#3b4760]"
+              >
+                Fine Round {p.arena.round}
+              </button>
+            </div>
           </div>
         )}
 
