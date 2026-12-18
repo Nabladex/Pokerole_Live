@@ -1033,7 +1033,7 @@ export function App() {
       <footer className="border-t border-[#283142] bg-[#151922] px-4 py-3 text-center text-xs text-slate-400">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-center gap-x-2 gap-y-1">
           <span>
-            Pokérole 3.0 Companion GdR (<strong className="text-slate-200">v3.0.0</strong>) • Salvataggio automatico su localStorage •{' '}
+            Pokérole 3.0 Companion GdR (<strong className="text-slate-200">alpha-3.0.S</strong>) • Salvataggio automatico su localStorage •{' '}
             {roomCode && (roomStatus === 'connected' || roomStatus === 'reconnecting')
               ? `Stanza Live ${roomCode} (${roomStatus === 'connected' ? 'Connesso' : 'Riconnessione...'})`
               : 'Formule conformi al Corebook v3'}
