@@ -113,6 +113,21 @@ export interface TrainerBadge {
   gym?: string;
 }
 
+export interface PokedexTracker {
+  seenSpeciesIds: string[];
+  caughtSpeciesIds: string[];
+}
+
+export interface PokemonEgg {
+  id: string;
+  speciesId?: string;
+  label: string;
+  daysRemaining: number;
+  totalDays: number;
+  notes?: string;
+  createdAt: number;
+}
+
 export interface Trainer {
   name: string;
   ageGroup: TrainerAgeGroup;
@@ -137,6 +152,9 @@ export interface Trainer {
   inventory?: Record<string, number>;
   megaCharges?: number;
   pcBox?: PokemonInstance[];
+  pokedex?: PokedexTracker;
+  eggs?: PokemonEgg[];
+  ribbons?: string[];
 }
 
 export interface CombatLogEntry {

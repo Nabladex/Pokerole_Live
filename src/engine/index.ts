@@ -13,3 +13,4 @@ export * from './encounters';
 export * from './turnTracker';
 export * from './moveFormulas';
 export * from './multiBattle';
+export * from './contests';

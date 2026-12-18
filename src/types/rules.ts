@@ -427,3 +427,170 @@ export interface BattleVictorySummary {
   grantVictory: boolean;
   participantPokemonIds: string[];
 }
+
+// ---------------------------------------------------------------------------
+// v3.0.0 Blocco 3.0-B: Prove Estese, Diario Campagna, Tick Giornaliero & Gare
+// ---------------------------------------------------------------------------
+
+export interface ExtendedCheckContribution {
+  id: string;
+  playerId: string;
+  playerName: string;
+  actorName: string;
+  successes: number;
+  diceRolled: number;
+  round: number;
+  note?: string;
+  timestamp: number;
+}
+
+export interface ExtendedCheckState {
+  id: string;
+  title: string;
+  description?: string;
+  suggestedAttribute?: string;
+  suggestedSkill?: string;
+  targetSuccesses: number;
+  currentSuccesses: number;
+  maxRounds?: number;
+  currentRound: number;
+  status: 'active' | 'succeeded' | 'failed';
+  contributions: ExtendedCheckContribution[];
+  createdAt: number;
+  closedAt?: number;
+}
+
+export interface CampaignObjective {
+  id: string;
+  text: string;
+  completed: boolean;
+}
+
+export interface CampaignJournalEntry {
+  id: string;
+  title: string;
+  body: string;
+  category: 'note' | 'recap' | 'npc' | 'location' | 'quest';
+  updatedAt: number;
+}
+
+export interface CampaignJournalState {
+  pinnedSummary: string;
+  objectives: CampaignObjective[];
+  entries: CampaignJournalEntry[];
+  updatedAt: number;
+}
+
+export interface ManualNewDayOptions {
+  days: number;
+  applyLongRest: boolean;
+  rechargeKeyStone: boolean;
+  advanceDaycare: boolean;
+  healLethalDamage: boolean;
+  consumeRations: boolean;
+  advanceEggs: boolean;
+  triggerHoneyGather: boolean;
+  triggerRegenerator: boolean;
+  triggerPickup: boolean;
+}
+
+export const DEFAULT_MANUAL_NEW_DAY_OPTIONS: ManualNewDayOptions = {
+  days: 1,
+  applyLongRest: true,
+  rechargeKeyStone: true,
+  advanceDaycare: true,
+  healLethalDamage: true,
+  consumeRations: true,
+  advanceEggs: true,
+  triggerHoneyGather: true,
+  triggerRegenerator: true,
+  triggerPickup: true,
+};
+
+export interface ManualNewDayTrainerOutcome {
+  trainerName: string;
+  restApplied: boolean;
+  keyStoneRecharged: boolean;
+  rationsConsumed: number;
+  lethalHealedCount: number;
+  honeyGatherPokedollars: number;
+  pickupFinds: Array<{ pokemonId: string; pokemonName: string; itemId: string; quantity: number }>;
+  daycarePaByPokemonId: Record<string, number>;
+  readyToHatchEggIds: string[];
+  regeneratorHealedByPokemonId: Record<string, number>;
+  warningsIt: string[];
+}
+
+export interface ManualNewDayReport {
+  daysAdvanced: number;
+  summaryLinesIt: string[];
+  readyToHatchEggIds: string[];
+  pickupFinds: Array<{ pokemonId: string; pokemonName: string; itemId: string; quantity: number }>;
+  honeyGatherPokedollars: number;
+  daycarePaByPokemonId: Record<string, number>;
+  rationsConsumed: number;
+  warningsIt: string[];
+  trainerOutcome: ManualNewDayTrainerOutcome;
+}
+
+/**
+ * Aligned with the real SocialAttributeKey in rules.ts:
+ * 'tough' | 'cool' | 'beauty' | 'cute' | 'clever'
+ */
+export type ContestCategory = SocialAttributeKey;
+
+export type ContestPhase = 'setup' | 'introduction' | 'appeal' | 'results';
+
+export interface ContestAppealEntry {
+  id: string;
+  round: number;
+  participantId: string;
+  moveId: string;
+  moveName: string;
+  moveCategory: ContestCategory;
+  dicePool: number;
+  successes: number;
+  jamApplied: number;
+  hypeBefore: number;
+  hypeAfter: number;
+  crowdBonus: number;
+  repeatPenalty: boolean;
+  totalPoints: number;
+  noteIt: string;
+}
+
+export interface ContestParticipant {
+  id: string;
+  refId: string;
+  name: string;
+  speciesId: string;
+  ownerPlayerId?: string;
+  ownerName: string;
+  socialStats: Record<ContestCategory, number>;
+  performSkill: number;
+  introScore: number;
+  introCompleted?: boolean;
+  appealScore: number;
+  totalScore: number;
+  lastMoveId?: string;
+  isJammed?: boolean;
+}
+
+export interface ContestState {
+  id: string;
+  title: string;
+  category: ContestCategory;
+  rank: RankId;
+  phase: ContestPhase;
+  currentRound: number;
+  maxRounds: number;
+  crowdHype: number;
+  participants: ContestParticipant[];
+  activeTurnIndex: number;
+  appeals: ContestAppealEntry[];
+  winnerParticipantId?: string;
+  awardedRibbonName?: string;
+  ribbonAwarded?: boolean;
+  updatedAt: number;
+}
+

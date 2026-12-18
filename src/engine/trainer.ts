@@ -2,15 +2,18 @@ import { rollDicePool, type DiceRollResult } from './dice';
 import {
   RANK_CONFIGS,
   calculateDerivedStats,
+  getNextRank,
   getPainPenalization,
   type PainPenalizationInfo,
 } from './ranks';
 import type {
   AttributeOrTraitKey,
   DefenseRuleMode,
+  PokedexTracker,
   PokemonInstance,
   PokemonSkillKey,
   PokemonSpecies,
+  RankId,
   SocialAttributeKey,
   Trainer,
   TrainerAgeGroup,
@@ -215,6 +218,10 @@ export function normalizeTrainer(raw: Partial<Trainer>): Trainer {
       typeof raw.megaCharges === 'number'
         ? Math.min(10, Math.max(0, raw.megaCharges))
         : 10,
+    ...(raw.pcBox !== undefined ? { pcBox: raw.pcBox } : {}),
+    ...(raw.pokedex !== undefined ? { pokedex: normalizePokedexTracker(raw.pokedex) } : {}),
+    ...(raw.eggs !== undefined ? { eggs: [...raw.eggs] } : {}),
+    ...(raw.ribbons !== undefined ? { ribbons: [...raw.ribbons] } : {}),
   };
 }
 
@@ -714,4 +721,241 @@ export function resolveOpposedSkillCheck(
   const contenderB = rollSide(input.sideB);
   return buildOpposedSummary(contenderA, contenderB, input.contextLabel);
 }
+
+// ---------------------------------------------------------------------------
+// v3.0.0 Blocco 3.0-B: Pokédex, Medaglie/Fiocchi & Promozione Rango
+// ---------------------------------------------------------------------------
+
+function dedupeSpeciesIds(ids: readonly string[] | undefined): string[] {
+  if (!ids || ids.length === 0) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of ids) {
+    const clean = raw?.trim();
+    if (!clean || seen.has(clean)) continue;
+    seen.add(clean);
+    out.push(clean);
+  }
+  return out;
+}
+
+export function normalizePokedexTracker(
+  tracker?: Partial<PokedexTracker> | null,
+): PokedexTracker {
+  const caughtSpeciesIds = dedupeSpeciesIds(tracker?.caughtSpeciesIds);
+  const seenSpeciesIds = dedupeSpeciesIds([
+    ...(tracker?.seenSpeciesIds ?? []),
+    ...caughtSpeciesIds,
+  ]);
+  return {
+    seenSpeciesIds,
+    caughtSpeciesIds,
+  };
+}
+
+export function markSpeciesSeen(
+  tracker: Partial<PokedexTracker> | null | undefined,
+  speciesIds: string | readonly string[],
+): PokedexTracker {
+  const current = normalizePokedexTracker(tracker);
+  const list = Array.isArray(speciesIds) ? speciesIds : [speciesIds];
+  return {
+    seenSpeciesIds: dedupeSpeciesIds([...current.seenSpeciesIds, ...list]),
+    caughtSpeciesIds: [...current.caughtSpeciesIds],
+  };
+}
+
+export function markSpeciesCaught(
+  tracker: Partial<PokedexTracker> | null | undefined,
+  speciesIds: string | readonly string[],
+): PokedexTracker {
+  const current = normalizePokedexTracker(tracker);
+  const list = Array.isArray(speciesIds) ? speciesIds : [speciesIds];
+  const caughtSpeciesIds = dedupeSpeciesIds([...current.caughtSpeciesIds, ...list]);
+  const seenSpeciesIds = dedupeSpeciesIds([
+    ...current.seenSpeciesIds,
+    ...caughtSpeciesIds,
+  ]);
+  return {
+    seenSpeciesIds,
+    caughtSpeciesIds,
+  };
+}
+
+export function syncPokedexFromRoster(
+  tracker: Partial<PokedexTracker> | null | undefined,
+  team: readonly PokemonInstance[],
+  pcBox: readonly PokemonInstance[] = [],
+): PokedexTracker {
+  const speciesIds = [...team, ...pcBox].map((p) => p.speciesId).filter(Boolean);
+  return markSpeciesCaught(tracker, speciesIds);
+}
+
+export interface PokedexCompletionStats {
+  seenCount: number;
+  caughtCount: number;
+  totalCount: number;
+  seenPercent: number;
+  caughtPercent: number;
+}
+
+export function getPokedexCompletionStats(
+  tracker: Partial<PokedexTracker> | null | undefined,
+  totalPokedexCount: number,
+): PokedexCompletionStats {
+  const norm = normalizePokedexTracker(tracker);
+  const totalCount = Math.max(0, Math.floor(totalPokedexCount));
+  const seenCount = norm.seenSpeciesIds.length;
+  const caughtCount = norm.caughtSpeciesIds.length;
+  const seenPercent =
+    totalCount > 0 ? Math.min(100, Math.round((seenCount / totalCount) * 100)) : 0;
+  const caughtPercent =
+    totalCount > 0 ? Math.min(100, Math.round((caughtCount / totalCount) * 100)) : 0;
+  return {
+    seenCount,
+    caughtCount,
+    totalCount,
+    seenPercent,
+    caughtPercent,
+  };
+}
+
+export function awardTrainerBadge(
+  trainerInput: Trainer,
+  badgeName: string,
+): { trainer: Trainer; added: boolean; totalBadges: number } {
+  const clean = badgeName.trim();
+  const existingList = trainerInput.badgeList ?? [];
+  const exists = existingList.some(
+    (b) => b.name.trim().toLowerCase() === clean.toLowerCase(),
+  );
+  if (!clean || exists) {
+    const totalBadges = Math.max(trainerInput.badges ?? 0, existingList.length);
+    return {
+      trainer: trainerInput,
+      added: false,
+      totalBadges,
+    };
+  }
+  const nextList = [
+    ...existingList,
+    {
+      id: `badge-${clean.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
+      name: clean,
+    },
+  ];
+  const totalBadges = Math.max((trainerInput.badges ?? 0) + 1, nextList.length);
+  return {
+    trainer: {
+      ...trainerInput,
+      badgeList: nextList,
+      badges: totalBadges,
+    },
+    added: true,
+    totalBadges,
+  };
+}
+
+export function awardTrainerRibbon(
+  trainerInput: Trainer,
+  ribbonName: string,
+): { trainer: Trainer; added: boolean; totalRibbons: number } {
+  const clean = ribbonName.trim();
+  const existing = trainerInput.ribbons ?? [];
+  const exists = existing.some(
+    (r) => r.trim().toLowerCase() === clean.toLowerCase(),
+  );
+  if (!clean || exists) {
+    return {
+      trainer: trainerInput,
+      added: false,
+      totalRibbons: existing.length,
+    };
+  }
+  const nextRibbons = [...existing, clean];
+  return {
+    trainer: {
+      ...trainerInput,
+      ribbons: nextRibbons,
+    },
+    added: true,
+    totalRibbons: nextRibbons.length,
+  };
+}
+
+export interface TrainerRankPromotionEvaluation {
+  canPromote: boolean;
+  currentRank: RankId;
+  nextRank: RankId | null;
+  badgeCount: number;
+  ribbonCount: number;
+  caughtCount: number;
+  reasonIt: string;
+}
+
+const RANK_PROMOTION_THRESHOLDS: Partial<
+  Record<RankId, { minBadges: number; minCaught: number; minRibbons?: number }>
+> = {
+  rookie: { minBadges: 0, minCaught: 3 },
+  standard: { minBadges: 1, minCaught: 6 },
+  advanced: { minBadges: 3, minCaught: 10 },
+  expert: { minBadges: 5, minCaught: 15 },
+  ace: { minBadges: 7, minCaught: 20 },
+  master: { minBadges: 8, minCaught: 30 },
+  champion: { minBadges: 8, minCaught: 45, minRibbons: 1 },
+};
+
+export function evaluateTrainerRankPromotion(
+  trainer: Trainer,
+  team: readonly PokemonInstance[],
+  pcBox: readonly PokemonInstance[] = [],
+): TrainerRankPromotionEvaluation {
+  const currentRank = trainer.rank;
+  const nextRank = getNextRank(currentRank);
+  const badgeCount = Math.max(trainer.badges ?? 0, trainer.badgeList?.length ?? 0);
+  const ribbonCount = trainer.ribbons?.length ?? 0;
+  const syncedDex = syncPokedexFromRoster(trainer.pokedex, team, pcBox);
+  const caughtCount = syncedDex.caughtSpeciesIds.length;
+
+  if (!nextRank) {
+    return {
+      canPromote: false,
+      currentRank,
+      nextRank: null,
+      badgeCount,
+      ribbonCount,
+      caughtCount,
+      reasonIt: 'Hai già raggiunto il Rango massimo (Campione).',
+    };
+  }
+
+  const req = RANK_PROMOTION_THRESHOLDS[nextRank] ?? { minBadges: 0, minCaught: 0 };
+  const missing: string[] = [];
+  if (badgeCount < req.minBadges) {
+    missing.push(`${req.minBadges - badgeCount} Medaglie`);
+  }
+  if (caughtCount < req.minCaught) {
+    missing.push(`${req.minCaught - caughtCount} catture Pokédex`);
+  }
+  if ((req.minRibbons ?? 0) > ribbonCount) {
+    missing.push(`${(req.minRibbons ?? 0) - ribbonCount} Fiocchi`);
+  }
+
+  const nextLabel = RANK_CONFIGS[nextRank]?.nameIt ?? nextRank;
+  const canPromote = missing.length === 0;
+  const reasonIt = canPromote
+    ? `Requisiti soddisfatti per promuovere l'Allenatore a ${nextLabel} (${badgeCount} Medaglie, ${caughtCount} catture, ${ribbonCount} Fiocchi).`
+    : `Per salire a ${nextLabel} mancano: ${missing.join(', ')} (attuale: ${badgeCount} Medaglie, ${caughtCount} catture, ${ribbonCount} Fiocchi).`;
+
+  return {
+    canPromote,
+    currentRank,
+    nextRank,
+    badgeCount,
+    ribbonCount,
+    caughtCount,
+    reasonIt,
+  };
+}
+
 
