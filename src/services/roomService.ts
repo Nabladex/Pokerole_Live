@@ -11,18 +11,30 @@ import {
   applyNonStackingStatChange,
   getNextActionNumberForEntry,
   recordCombatantAction,
+  type BatonPassPayload,
+  type ContestAppealInput,
+  type CreateExtendedCheckInput,
   type GroupRewardPayload,
 } from '../engine';
 import type {
   ArenaState,
+  CampaignJournalState,
   CombatLogEntry,
+  ContestState,
+  DefenseRuleMode,
+  ExtendedCheckContribution,
+  ExtendedCheckState,
+  GroupRestMode,
+  ItemData,
+  ManualNewDayOptions,
+  ManualNewDayReport,
   MasterActionRequest,
   MasterBattleOptions,
-  DefenseRuleMode,
-  GroupRestMode,
+  MoveData,
   PendingEntryAbilityPrompt,
   PendingReactionChoice,
   PendingReactionPrompt,
+  PokemonEgg,
   PokemonInstance,
   PokemonSpecies,
   RankId,
@@ -32,47 +44,68 @@ import type {
 } from '../types';
 import { db, getRoomDocRef } from './firebase';
 import {
+  applyAddEggInRoomDoc,
+  applyAdvanceExtendedCheckRoundInRoomDoc,
+  applyAwardBadgeInRoomDoc,
+  applyAwardContestRibbonInRoomDoc,
+  applyAwardRibbonInRoomDoc,
+  applyBatonPassSwitchInArena,
   applyBattleFormationInRoomDoc,
+  applyCampaignJournalInRoomDoc,
   applyCaughtPokemonInRoomDoc,
   applyClearPendingReactionBatchInRoomDoc,
+  applyCloseExtendedCheckInRoomDoc,
   applyCombatHitResolutionInRoomDoc,
+  applyContestAppealInRoomDoc,
+  applyContestIntroInRoomDoc,
+  applyContestStateInRoomDoc,
   applyDepositPokemonInRoomDoc,
   applyDismissEntryAbilityPromptInRoomDoc,
   applyEnqueueEntryAbilityPromptsInRoomDoc,
   applyEntryAbilityPromptInRoomDoc,
   applyEvolutionInRoomDoc,
+  applyExtendedCheckContributionInRoomDoc,
   applyGroupRestInRoomDoc,
   applyGroupRewardInRoomDoc,
+  applyHatchEggInRoomDoc,
   applyItemTransferInRoomDoc,
+  applyManualNewDayTickInRoomDoc,
   applyMoneyTransferInRoomDoc,
   applyMultiTargetCombatHitInRoomDoc,
+  applyPokedexMarkInRoomDoc,
+  applyPokemonCenterHealInRoomDoc,
   applyPokemonPatchInRoomDoc,
+  applyRemoveEggInRoomDoc,
   applyRemovePcBoxPokemonInRoomDoc,
   applyResolvePendingReactionByIdInRoomDoc,
   applySetPendingReactionsInRoomDoc,
+  applyStartExtendedCheckInRoomDoc,
   applySwapTeamPcBoxInRoomDoc,
   applyUpdatePcBoxPokemonInRoomDoc,
   applyVitaminInRoomDoc,
   applyWithdrawPokemonInRoomDoc,
   completeBattleWithRewardsInRoomDoc,
+  completeMasterActionRequest,
   createEmptyArenaState,
+  createEmptyCampaignJournal,
   createEmptyLiveBattle,
   deployMultiKoReplacementsInRoomDoc,
   deployNpcReplacementInRoomDoc,
+  formatMasterRequestClosedLog,
+  formatMasterRequestCompletionLog,
+  formatMasterRequestLog,
   generatePatchId,
   generateRoomCode,
   isValidRoomCode,
   makeCombatantRef,
-  completeMasterActionRequest,
-  formatMasterRequestClosedLog,
-  formatMasterRequestCompletionLog,
-  formatMasterRequestLog,
+  mergeSnapshotIntoRoomDoc,
   normalizeMasterRequest,
   normalizePcBox,
   normalizePendingReaction,
   normalizeRoomCode,
   normalizeRoomDocument,
   normalizeTurnTracker,
+  recordBallFetchInArena,
   resolvePendingReactionPrompt,
   stripUndefined,
   syncPokemonsAcrossRoomDoc,
@@ -82,6 +115,7 @@ import {
   type CombatHitResolutionPayload,
   type CompleteBattleWithRewardsPayload,
   type DeployNpcReplacementPayload,
+  type LiveRoomCampaignSnapshot,
   type MultiKoReplacementsPayload,
   type MultiTargetCombatHitPayload,
   type ResolvePendingReactionByIdInput,
@@ -182,6 +216,11 @@ export function buildFreshRoomDocument(params: {
     role: 'master',
     team: [],
     pcBox: [],
+    pokedex: { seenSpeciesIds: [], caughtSpeciesIds: [] },
+    eggs: [],
+    ribbons: [],
+    badges: 0,
+    badgeList: [],
     joinedAt: params.now,
     updatedAt: params.now,
     lastPatchId: params.patchId,
@@ -199,6 +238,10 @@ export function buildFreshRoomDocument(params: {
     wildRoster: [],
     players: { [params.hostId]: hostEntry },
     liveBattle: createEmptyLiveBattle(params.now),
+    extendedCheck: null,
+    campaignJournal: createEmptyCampaignJournal(0),
+    activeContest: null,
+    lastNewDayReport: null,
   };
 }
 
@@ -1678,3 +1721,461 @@ export async function deployRoomMultiKoReplacementsTransaction(
     };
   });
 }
+
+// ---------------------------------------------------------------------------
+// v3.0.0 Blocco 3.0-C: Transazioni Live (Staffetta, Raccattapalle, Campagna, Gare, Snapshot)
+// ---------------------------------------------------------------------------
+
+export async function applyRoomBatonPassSwitchTransaction(
+  roomCode: string,
+  payload: {
+    side: 'attacker' | 'defender';
+    outgoingPokemonId: string;
+    incomingPokemonId: string;
+    incomingRefId: string;
+    batonPassPayload?: BatonPassPayload;
+  },
+  nextPatchId: string = generatePatchId(),
+): Promise<{
+  nextArena: ArenaState;
+  updatedOutgoing: PokemonInstance;
+  updatedIncoming: PokemonInstance;
+} | null> {
+  const ref = getRoomDocRef(normalizeRoomCode(roomCode));
+  return runTransaction(db, async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists()) return null;
+    const doc = normalizeRoomDocument(snap.data() as RoomDocument);
+    const findPoke = (id: string): PokemonInstance | undefined => {
+      for (const p of Object.values(doc.players)) {
+        const hit = p.team.find((x) => x.instanceId === id);
+        if (hit) return hit;
+      }
+      const w = doc.wildRoster.find((x) => x.instanceId === id);
+      if (w) return w;
+      for (const npc of doc.npcRoster ?? []) {
+        const hit = npc.team.find((x) => x.instanceId === id);
+        if (hit) return hit;
+      }
+      return undefined;
+    };
+    const outgoing = findPoke(payload.outgoingPokemonId);
+    const incoming = findPoke(payload.incomingPokemonId);
+    if (!outgoing || !incoming) return null;
+
+    const now = Date.now();
+    const res = applyBatonPassSwitchInArena({
+      arena: doc.arena,
+      side: payload.side,
+      outgoingPokemon: outgoing,
+      incomingPokemon: incoming,
+      incomingRefId: payload.incomingRefId,
+      batonPassPayload: payload.batonPassPayload,
+      now,
+    });
+    const syncRes = syncPokemonsAcrossRoomDoc(
+      doc,
+      [res.updatedOutgoing, res.updatedIncoming],
+      nextPatchId,
+      now,
+    );
+    tx.update(
+      ref,
+      stripUndefined({
+        ...syncRes.firestoreFields,
+        arena: res.nextArena,
+        updatedAt: now,
+      }),
+    );
+    return {
+      nextArena: res.nextArena,
+      updatedOutgoing: res.updatedOutgoing,
+      updatedIncoming: res.updatedIncoming,
+    };
+  });
+}
+
+export async function recordRoomBallFetchTransaction(
+  roomCode: string,
+  refId: string,
+): Promise<ArenaState | null> {
+  const ref = getRoomDocRef(normalizeRoomCode(roomCode));
+  return runTransaction(db, async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists()) return null;
+    const doc = normalizeRoomDocument(snap.data() as RoomDocument);
+    const nextArena = recordBallFetchInArena(doc.arena, refId);
+    tx.update(
+      ref,
+      stripUndefined({
+        arena: nextArena,
+        updatedAt: Date.now(),
+      }),
+    );
+    return nextArena;
+  });
+}
+
+export async function markRoomPokedexTransaction(
+  roomCode: string,
+  targetPlayerId: string | 'all',
+  marks: { seenSpeciesIds?: readonly string[]; caughtSpeciesIds?: readonly string[] },
+  nextPatchId: string = generatePatchId(),
+): Promise<{ updatedPlayerIds: string[] } | null> {
+  const ref = getRoomDocRef(normalizeRoomCode(roomCode));
+  return runTransaction(db, async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists()) return null;
+    const doc = normalizeRoomDocument(snap.data() as RoomDocument);
+    const res = applyPokedexMarkInRoomDoc(doc, targetPlayerId, marks, nextPatchId, Date.now());
+    if (res.updatedPlayerIds.length > 0) {
+      tx.update(ref, stripUndefined(res.firestoreFields));
+    }
+    return { updatedPlayerIds: res.updatedPlayerIds };
+  });
+}
+
+export async function awardRoomPlayerBadgeTransaction(
+  roomCode: string,
+  targetPlayerId: string,
+  badgeName: string,
+  nextPatchId: string = generatePatchId(),
+): Promise<{ ok: boolean; added: boolean; totalBadges: number } | null> {
+  const ref = getRoomDocRef(normalizeRoomCode(roomCode));
+  return runTransaction(db, async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists()) return null;
+    const doc = normalizeRoomDocument(snap.data() as RoomDocument);
+    const res = applyAwardBadgeInRoomDoc(doc, targetPlayerId, badgeName, nextPatchId, Date.now());
+    if (res.ok && res.firestoreFields) {
+      tx.update(ref, stripUndefined(res.firestoreFields));
+    }
+    return { ok: res.ok, added: res.added, totalBadges: res.totalBadges };
+  });
+}
+
+export async function awardRoomPlayerRibbonTransaction(
+  roomCode: string,
+  targetPlayerId: string,
+  ribbonName: string,
+  nextPatchId: string = generatePatchId(),
+): Promise<{ ok: boolean; added: boolean; totalRibbons: number } | null> {
+  const ref = getRoomDocRef(normalizeRoomCode(roomCode));
+  return runTransaction(db, async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists()) return null;
+    const doc = normalizeRoomDocument(snap.data() as RoomDocument);
+    const res = applyAwardRibbonInRoomDoc(doc, targetPlayerId, ribbonName, nextPatchId, Date.now());
+    if (res.ok && res.firestoreFields) {
+      tx.update(ref, stripUndefined(res.firestoreFields));
+    }
+    return { ok: res.ok, added: res.added, totalRibbons: res.totalRibbons };
+  });
+}
+
+export async function startRoomExtendedCheckTransaction(
+  roomCode: string,
+  input: CreateExtendedCheckInput,
+): Promise<ExtendedCheckState | null> {
+  const ref = getRoomDocRef(normalizeRoomCode(roomCode));
+  return runTransaction(db, async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists()) return null;
+    const doc = normalizeRoomDocument(snap.data() as RoomDocument);
+    const res = applyStartExtendedCheckInRoomDoc(doc, input, Date.now());
+    tx.update(ref, stripUndefined(res.firestoreFields));
+    return res.extendedCheck;
+  });
+}
+
+export async function submitRoomExtendedCheckContributionTransaction(
+  roomCode: string,
+  contribution: Omit<ExtendedCheckContribution, 'id' | 'round' | 'timestamp'> & {
+    id?: string;
+    round?: number;
+    timestamp?: number;
+  },
+): Promise<ExtendedCheckState | null> {
+  const ref = getRoomDocRef(normalizeRoomCode(roomCode));
+  return runTransaction(db, async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists()) return null;
+    const doc = normalizeRoomDocument(snap.data() as RoomDocument);
+    const res = applyExtendedCheckContributionInRoomDoc(doc, contribution, Date.now());
+    if (!res.ok || !res.firestoreFields) return null;
+    tx.update(ref, stripUndefined(res.firestoreFields));
+    return res.extendedCheck;
+  });
+}
+
+export async function advanceRoomExtendedCheckRoundTransaction(
+  roomCode: string,
+): Promise<ExtendedCheckState | null> {
+  const ref = getRoomDocRef(normalizeRoomCode(roomCode));
+  return runTransaction(db, async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists()) return null;
+    const doc = normalizeRoomDocument(snap.data() as RoomDocument);
+    const res = applyAdvanceExtendedCheckRoundInRoomDoc(doc, Date.now());
+    if (!res.ok || !res.firestoreFields) return null;
+    tx.update(ref, stripUndefined(res.firestoreFields));
+    return res.extendedCheck;
+  });
+}
+
+export async function closeRoomExtendedCheckTransaction(
+  roomCode: string,
+  forcedStatus?: 'succeeded' | 'failed',
+): Promise<ExtendedCheckState | null> {
+  const ref = getRoomDocRef(normalizeRoomCode(roomCode));
+  return runTransaction(db, async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists()) return null;
+    const doc = normalizeRoomDocument(snap.data() as RoomDocument);
+    const res = applyCloseExtendedCheckInRoomDoc(doc, forcedStatus, Date.now());
+    if (!res.ok || !res.firestoreFields) return null;
+    tx.update(ref, stripUndefined(res.firestoreFields));
+    return res.extendedCheck;
+  });
+}
+
+export async function clearRoomExtendedCheckTransaction(
+  roomCode: string,
+): Promise<void> {
+  const ref = getRoomDocRef(normalizeRoomCode(roomCode));
+  await updateDoc(
+    ref,
+    stripUndefined({
+      extendedCheck: null,
+      updatedAt: Date.now(),
+    }),
+  );
+}
+
+export async function runRoomManualNewDayTickTransaction(
+  roomCode: string,
+  payload: {
+    targetPlayerIds: readonly string[];
+    options: ManualNewDayOptions;
+    speciesMap: Record<string, PokemonSpecies>;
+    itemsMap?: Record<string, ItemData>;
+    daycareIdsByPlayer?: Record<string, string[]>;
+  },
+  nextPatchId: string = generatePatchId(),
+): Promise<ManualNewDayReport | null> {
+  const ref = getRoomDocRef(normalizeRoomCode(roomCode));
+  return runTransaction(db, async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists()) return null;
+    const doc = normalizeRoomDocument(snap.data() as RoomDocument);
+    const res = applyManualNewDayTickInRoomDoc(doc, payload, nextPatchId, Date.now());
+    tx.update(ref, stripUndefined(res.firestoreFields));
+    return res.report;
+  });
+}
+
+export async function applyRoomPokemonCenterHealTransaction(
+  roomCode: string,
+  targetPlayerIds: readonly string[],
+  options: {
+    speciesMap: Record<string, PokemonSpecies>;
+    includePcBox?: boolean;
+    rechargeKeyStone?: boolean;
+  },
+  nextPatchId: string = generatePatchId(),
+): Promise<{ healedPlayerIds: string[]; totalHealedCount: number } | null> {
+  const ref = getRoomDocRef(normalizeRoomCode(roomCode));
+  return runTransaction(db, async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists()) return null;
+    const doc = normalizeRoomDocument(snap.data() as RoomDocument);
+    const res = applyPokemonCenterHealInRoomDoc(
+      doc,
+      targetPlayerIds,
+      options,
+      nextPatchId,
+      Date.now(),
+    );
+    tx.update(ref, stripUndefined(res.firestoreFields));
+    return {
+      healedPlayerIds: res.healedPlayerIds,
+      totalHealedCount: res.totalHealedCount,
+    };
+  });
+}
+
+export async function addRoomEggTransaction(
+  roomCode: string,
+  targetPlayerId: string,
+  input: { speciesId?: string; label: string; totalDays?: number; notes?: string },
+  nextPatchId: string = generatePatchId(),
+): Promise<PokemonEgg | null> {
+  const ref = getRoomDocRef(normalizeRoomCode(roomCode));
+  return runTransaction(db, async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists()) return null;
+    const doc = normalizeRoomDocument(snap.data() as RoomDocument);
+    const res = applyAddEggInRoomDoc(doc, targetPlayerId, input, nextPatchId, Date.now());
+    if (!res.ok || !res.firestoreFields || !res.egg) return null;
+    tx.update(ref, stripUndefined(res.firestoreFields));
+    return res.egg;
+  });
+}
+
+export async function removeRoomEggTransaction(
+  roomCode: string,
+  targetPlayerId: string,
+  eggId: string,
+  nextPatchId: string = generatePatchId(),
+): Promise<boolean> {
+  const ref = getRoomDocRef(normalizeRoomCode(roomCode));
+  return runTransaction(db, async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists()) return false;
+    const doc = normalizeRoomDocument(snap.data() as RoomDocument);
+    const res = applyRemoveEggInRoomDoc(doc, targetPlayerId, eggId, nextPatchId, Date.now());
+    if (!res.ok || !res.firestoreFields) return false;
+    tx.update(ref, stripUndefined(res.firestoreFields));
+    return true;
+  });
+}
+
+export async function hatchRoomEggTransaction(
+  roomCode: string,
+  targetPlayerId: string,
+  eggId: string,
+  species: PokemonSpecies,
+  movesMap?: Record<string, MoveData>,
+  nextPatchId: string = generatePatchId(),
+): Promise<{
+  ok: boolean;
+  reason?: string;
+  destination?: CaughtPokemonDestination;
+  hatchedPokemon?: PokemonInstance;
+}> {
+  const ref = getRoomDocRef(normalizeRoomCode(roomCode));
+  return runTransaction(db, async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists()) return { ok: false, reason: 'Stanza non trovata.' };
+    const doc = normalizeRoomDocument(snap.data() as RoomDocument);
+    const res = applyHatchEggInRoomDoc(
+      doc,
+      targetPlayerId,
+      eggId,
+      species,
+      movesMap,
+      nextPatchId,
+      Date.now(),
+    );
+    if (!res.ok || !res.firestoreFields) {
+      return { ok: false, reason: res.reason };
+    }
+    tx.update(ref, stripUndefined(res.firestoreFields));
+    return {
+      ok: true,
+      destination: res.destination,
+      hatchedPokemon: res.hatchedPokemon,
+    };
+  });
+}
+
+export async function saveRoomCampaignJournalTransaction(
+  roomCode: string,
+  journal: CampaignJournalState,
+): Promise<CampaignJournalState | null> {
+  const ref = getRoomDocRef(normalizeRoomCode(roomCode));
+  return runTransaction(db, async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists()) return null;
+    const doc = normalizeRoomDocument(snap.data() as RoomDocument);
+    const res = applyCampaignJournalInRoomDoc(doc, journal, Date.now());
+    tx.update(ref, stripUndefined(res.firestoreFields));
+    return res.campaignJournal;
+  });
+}
+
+export async function setRoomActiveContestTransaction(
+  roomCode: string,
+  contest: ContestState | null,
+): Promise<ContestState | null> {
+  const ref = getRoomDocRef(normalizeRoomCode(roomCode));
+  return runTransaction(db, async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists()) return null;
+    const doc = normalizeRoomDocument(snap.data() as RoomDocument);
+    const res = applyContestStateInRoomDoc(doc, contest, Date.now());
+    tx.update(ref, stripUndefined(res.firestoreFields));
+    return res.activeContest;
+  });
+}
+
+export async function rollRoomContestIntroTransaction(
+  roomCode: string,
+  participantId: string,
+  options: { bonusDice?: number; advancePhaseWhenAllDone?: boolean } = {},
+): Promise<ContestState | null> {
+  const ref = getRoomDocRef(normalizeRoomCode(roomCode));
+  return runTransaction(db, async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists()) return null;
+    const doc = normalizeRoomDocument(snap.data() as RoomDocument);
+    const res = applyContestIntroInRoomDoc(doc, participantId, options, Date.now());
+    if (!res.ok || !res.firestoreFields) return null;
+    tx.update(ref, stripUndefined(res.firestoreFields));
+    return res.activeContest;
+  });
+}
+
+export async function rollRoomContestAppealTransaction(
+  roomCode: string,
+  input: ContestAppealInput,
+): Promise<ContestState | null> {
+  const ref = getRoomDocRef(normalizeRoomCode(roomCode));
+  return runTransaction(db, async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists()) return null;
+    const doc = normalizeRoomDocument(snap.data() as RoomDocument);
+    const res = applyContestAppealInRoomDoc(doc, input, Date.now());
+    if (!res.ok || !res.firestoreFields) return null;
+    tx.update(ref, stripUndefined(res.firestoreFields));
+    return res.activeContest;
+  });
+}
+
+export async function awardRoomContestRibbonTransaction(
+  roomCode: string,
+  targetPlayerId?: string,
+  nextPatchId: string = generatePatchId(),
+): Promise<{ ok: boolean; ribbonName?: string }> {
+  const ref = getRoomDocRef(normalizeRoomCode(roomCode));
+  return runTransaction(db, async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists()) return { ok: false };
+    const doc = normalizeRoomDocument(snap.data() as RoomDocument);
+    const res = applyAwardContestRibbonInRoomDoc(doc, targetPlayerId, nextPatchId, Date.now());
+    if (!res.ok || !res.firestoreFields) return { ok: false };
+    tx.update(ref, stripUndefined(res.firestoreFields));
+    return { ok: true, ribbonName: res.ribbonName };
+  });
+}
+
+export async function restoreRoomFromSnapshotTransaction(
+  roomCode: string,
+  snapshot: LiveRoomCampaignSnapshot,
+): Promise<{ ok: boolean; playersRestoredCount: number; error?: string }> {
+  const ref = getRoomDocRef(normalizeRoomCode(roomCode));
+  return runTransaction(db, async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists()) {
+      return { ok: false, playersRestoredCount: 0, error: 'Stanza non trovata.' };
+    }
+    const current = normalizeRoomDocument(snap.data() as RoomDocument);
+    const merged = mergeSnapshotIntoRoomDoc(current, snapshot, Date.now());
+    tx.set(ref, stripUndefined(merged));
+    return {
+      ok: true,
+      playersRestoredCount: Object.keys(merged.players).length,
+    };
+  });
+}
+

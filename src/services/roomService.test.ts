@@ -2,14 +2,23 @@ import { describe, expect, it } from 'vitest';
 import pokedexData from '../../public/data/pokedex.json';
 import {
   DEFAULT_SCENE_CLOCK,
+  createContestState,
   createDefaultTurnTracker,
   getAliveNpcTeamPokemon,
 } from '../engine';
 import {
   DEFAULT_MASTER_BATTLE_OPTIONS,
   addCaughtOrObtainedPokemonToLists,
+  applyAddEggInRoomDoc,
+  applyAwardBadgeInRoomDoc,
+  applyAwardContestRibbonInRoomDoc,
+  applyAwardRibbonInRoomDoc,
+  applyBatonPassSwitchInArena,
   applyCaughtPokemonInRoomDoc,
   applyCombatHitResolutionInRoomDoc,
+  applyContestAppealInRoomDoc,
+  applyContestIntroInRoomDoc,
+  applyContestStateInRoomDoc,
   applyDepositPokemonInRoomDoc,
   applyDismissEntryAbilityPromptInRoomDoc,
   applyEndOfRoundTickInArena,
@@ -17,15 +26,20 @@ import {
   applyEntryAbilityPromptInArena,
   applyEntryAbilityPromptInRoomDoc,
   applyEvolutionInRoomDoc,
+  applyExtendedCheckContributionInRoomDoc,
   applyGroupRestInRoomDoc,
   applyGroupRewardInRoomDoc,
+  applyHatchEggInRoomDoc,
   applyItemTransferInRoomDoc,
+  applyManualNewDayTickInRoomDoc,
   applyMoneyTransferInRoomDoc,
   applyMultiTargetCombatHitInRoomDoc,
+  applyPokedexMarkInRoomDoc,
   applyPokemonPatchInRoomDoc,
   applyRemovePcBoxPokemonInRoomDoc,
   applyResolvePendingReactionByIdInRoomDoc,
   applySetPendingReactionsInRoomDoc,
+  applyStartExtendedCheckInRoomDoc,
   applySwapTeamPcBoxInRoomDoc,
   applyUpdatePcBoxPokemonInRoomDoc,
   applyVitaminInRoomDoc,
@@ -34,15 +48,18 @@ import {
   cleanPokemonOnSwitchOut,
   completeBattleWithRewardsInRoomDoc,
   completeMasterActionRequest,
+  createEmptyArenaState,
   createMasterActionRequest,
   createPendingReactionBatch,
   createPendingReactionPrompt,
   deployMultiKoReplacementsInRoomDoc,
   deployNpcReplacementInRoomDoc,
+  exportLiveRoomSnapshotJson,
   formatPendingReactionPromptLog,
   formatPendingReactionResolutionLog,
   formatTurnTrackerLog,
   isMasterRequestPendingFor,
+  mergeSnapshotIntoRoomDoc,
   normalizeArenaState,
   normalizeBattlefieldState,
   normalizeMasterBattleOptions,
@@ -53,6 +70,9 @@ import {
   normalizePokemonInstance,
   normalizeRoomDocument,
   normalizeTurnTracker,
+  parseLiveRoomSnapshotJson,
+  recordBallFetchInArena,
+  resolveCombatHitResolutionState,
   resolvePendingReactionByIdInArena,
   resolvePendingReactionPrompt,
   createEmptyLiveBattle,
@@ -2709,3 +2729,454 @@ describe('alpha-2.4.S Blocco 2.4-B - Coda pendingReactions parallela, 2v2/Orde e
     expect(eor.nextArena.battlefield?.activeRedirections).toEqual([]);
   });
 });
+
+describe('v3.0.0 Blocco 3.0-C - Sync Live, Campagna, Gare & Snapshot', () => {
+  const sampleSpecies = pokedexData[0] as unknown as PokemonSpecies;
+  const speciesMap: Record<string, PokemonSpecies> = {
+    [sampleSpecies.id]: sampleSpecies,
+  };
+
+  function makePokemon(overrides: Partial<PokemonInstance> = {}): PokemonInstance {
+    return normalizePokemonInstance({
+      instanceId: 'p-1',
+      speciesId: sampleSpecies.id,
+      nickname: 'Bulba',
+      rank: 'starter',
+      abilityId: 'overgrow',
+      nature: 'Audace',
+      attributes: { strength: 2, dexterity: 2, vitality: 3, special: 2, insight: 2 },
+      socialAttributes: { tough: 2, cool: 2, beauty: 2, cute: 2, clever: 2 },
+      skills: { brawl: 1, alert: 1, perform: 2 },
+      currentHp: 6,
+      currentWill: 4,
+      trainingPoints: 0,
+      happiness: 2,
+      loyalty: 2,
+      knownMoveIds: ['tackle'],
+      statuses: [],
+      ...overrides,
+    });
+  }
+
+  function makePreV3Room(): RoomDocument {
+    return {
+      roomCode: 'PRE300',
+      hostId: 'host-1',
+      createdAt: 1000,
+      updatedAt: 1000,
+      defenseMode: 'videogame',
+      weather: 'none',
+      sceneClock: { ...DEFAULT_SCENE_CLOCK },
+      arena: createEmptyArenaState(),
+      wildRoster: [],
+      players: {
+        'host-1': {
+          playerId: 'host-1',
+          trainerName: 'Ash',
+          trainerRank: 'rookie',
+          role: 'master',
+          team: [makePokemon({ instanceId: 'p-ash', speciesId: sampleSpecies.id })],
+          pcBox: [],
+          money: 500,
+          inventory: { 'poke-ball': 3 },
+          megaCharges: 5,
+          joinedAt: 1000,
+          updatedAt: 1000,
+          lastPatchId: 'init',
+        },
+        'p-2': {
+          playerId: 'p-2',
+          trainerName: 'Misty',
+          trainerRank: 'rookie',
+          role: 'player',
+          team: [makePokemon({ instanceId: 'p-misty', nickname: 'Psyduck', abilityId: 'honey-gather' })],
+          pcBox: [],
+          money: 200,
+          inventory: { rations: 2 },
+          megaCharges: 4,
+          joinedAt: 1000,
+          updatedAt: 1000,
+          lastPatchId: 'init',
+        },
+      },
+      liveBattle: createEmptyLiveBattle(1000),
+    };
+  }
+
+  it('1. normalizza stanze pre-v3.0.0 e produce campi privi di undefined', () => {
+    const raw = makePreV3Room();
+    const norm = normalizeRoomDocument(raw);
+
+    expect(norm.extendedCheck).toBeNull();
+    expect(norm.campaignJournal).toEqual({
+      pinnedSummary: '',
+      objectives: [],
+      entries: [],
+      updatedAt: 0,
+    });
+    expect(norm.activeContest).toBeNull();
+    expect(norm.lastNewDayReport).toBeNull();
+    expect(norm.players['host-1'].pokedex).toEqual({
+      seenSpeciesIds: [],
+      caughtSpeciesIds: [],
+    });
+    expect(norm.players['host-1'].eggs).toEqual([]);
+    expect(norm.players['host-1'].ribbons).toEqual([]);
+    expect(norm.players['host-1'].badges).toBe(0);
+    expect(norm.players['host-1'].badgeList).toEqual([]);
+    expect(hasUndefinedDeep(norm)).toBe(false);
+  });
+
+  it('2. Arena 3.0-A: Sostituto, Staffetta, Ultimocanto, Sosia e pulizia allo switch normale', () => {
+    const attacker = makePokemon({ instanceId: 'atk', currentHp: 6 });
+    const defender = makePokemon({ instanceId: 'def', currentHp: 6, knownMoveIds: ['vine-whip'] });
+
+    // Sostituto
+    const subRes = resolveCombatHitResolutionState({
+      arena: createEmptyArenaState(),
+      weather: 'none',
+      payload: {
+        attackerPokemon: attacker,
+        defenderPokemon: defender,
+        attackerMaxHp: 6,
+        postMoveEffects: { createsSubstitute: true },
+      },
+      now: 100,
+    });
+    expect(subRes.attackerPokemon?.currentHp).toBe(4);
+    expect(subRes.attackerPokemon?.substituteHp).toBe(2);
+
+    // Ultimocanto + tick fino a KO
+    const psRes = resolveCombatHitResolutionState({
+      arena: subRes.nextArena,
+      weather: 'none',
+      payload: {
+        attackerPokemon: subRes.attackerPokemon,
+        defenderPokemon: defender,
+        postMoveEffects: { triggersPerishSong: true },
+      },
+      now: 110,
+    });
+    expect(psRes.attackerPokemon?.perishSongRounds).toBe(3);
+    expect(psRes.defenderPokemon?.perishSongRounds).toBe(3);
+
+    // Staffetta trasferisce modificatori + Sostituto + Ultimocanto
+    const incoming = makePokemon({ instanceId: 'sub-in', nickname: 'Eevee' });
+    const bp = applyBatonPassSwitchInArena({
+      arena: { ...psRes.nextArena, attackerModifiers: { strength: 2 } },
+      side: 'attacker',
+      outgoingPokemon: psRes.attackerPokemon!,
+      incomingPokemon: incoming,
+      incomingRefId: 'player:host-1:sub-in',
+      now: 120,
+    });
+    expect(bp.updatedIncoming.substituteHp).toBe(2);
+    expect(bp.updatedIncoming.perishSongRounds).toBe(3);
+    expect(bp.nextArena.attackerModifiers.strength).toBe(2);
+    expect(bp.updatedOutgoing.substituteHp).toBeUndefined();
+    expect(bp.updatedOutgoing.perishSongRounds).toBeUndefined();
+
+    // Tick Fine Round decrementa Ultimocanto fino a KO
+    let psPoke = { ...defender, perishSongRounds: 1, currentHp: 6 };
+    const tickKo = applyEndOfRoundTickInArena({
+      arena: createEmptyArenaState(),
+      weather: 'none',
+      attacker: psPoke,
+      attackerSpecies: sampleSpecies,
+      now: 130,
+    });
+    expect(tickKo.updatedAttacker?.currentHp).toBe(0);
+
+    // Sosia (Imposter) con applyTransformToPokemon
+    const ditto = makePokemon({
+      instanceId: 'ditto',
+      nickname: 'Ditto',
+      abilityId: 'imposter',
+      knownMoveIds: ['transform'],
+    });
+    const imposterPrompt = {
+      id: 'ea-1',
+      side: 'attacker' as const,
+      combatantRefId: 'player:host-1:ditto',
+      pokemonId: 'ditto',
+      pokemonName: 'Ditto',
+      abilityId: 'imposter',
+      abilityNameIt: 'Sosia',
+      effectKind: 'imposter' as const,
+      summaryIt: 'Si trasforma',
+      createdAt: 135,
+    };
+    const impRes = applyEntryAbilityPromptInArena({
+      arena: { ...createEmptyArenaState(), pendingEntryAbilities: [imposterPrompt] },
+      weather: 'none',
+      promptId: 'ea-1',
+      options: {
+        actorPokemon: ditto,
+        opponentPokemon: defender,
+        opponentSpecies: sampleSpecies,
+      },
+      now: 140,
+    });
+    expect(impRes.applied).toBe(true);
+    expect(impRes.updatedActorPokemon?.transformedState?.copiedSpeciesId).toBe(sampleSpecies.id);
+    expect(impRes.updatedActorPokemon?.knownMoveIds).toContain('vine-whip');
+
+    // Switch normale pulisce Trasformazione, Sostituto e Ultimocanto
+    const cleaned = cleanPokemonOnSwitchOut({
+      ...impRes.updatedActorPokemon!,
+      substituteHp: 2,
+      perishSongRounds: 2,
+    });
+    expect(cleaned.transformedState).toBeUndefined();
+    expect(cleaned.substituteHp).toBeUndefined();
+    expect(cleaned.perishSongRounds).toBeUndefined();
+
+    // Record Ball Fetch
+    const bfArena = recordBallFetchInArena(createEmptyArenaState(), 'player:host-1:atk');
+    expect(bfArena.battlefield?.ballFetchTriggeredByRefIds).toEqual(['player:host-1:atk']);
+  });
+
+  it('3. Pokédex auto-sync, Medaglie/Fiocchi senza duplicati e isolamento LiveSessionBackup', async () => {
+    const room = makePreV3Room();
+
+    // Mark seen su tutti
+    const seenRes = applyPokedexMarkInRoomDoc(room, 'all', { seenSpeciesIds: ['pikachu'] }, 'p-1', 200);
+    expect(seenRes.updatedPlayerIds).toEqual(['host-1', 'p-2']);
+    expect(hasUndefinedDeep(seenRes.firestoreFields)).toBe(false);
+
+    // Cattura auto-synca Pokédex
+    const caught = makePokemon({ instanceId: 'c-1', speciesId: 'charmander' });
+    const catchRes = applyCaughtPokemonInRoomDoc(room, 'host-1', caught, 'p-2', 210);
+    expect(catchRes.updatedEntry?.pokedex?.caughtSpeciesIds).toContain('charmander');
+    expect(catchRes.updatedEntry?.pokedex?.seenSpeciesIds).toContain('charmander');
+
+    // Schiusa Uovo auto-synca Pokédex
+    const addEgg = applyAddEggInRoomDoc(room, 'host-1', { label: 'Uovo Misterioso', totalDays: 1 }, 'p-3', 220);
+    expect(addEgg.ok).toBe(true);
+    const roomWithEgg = {
+      ...room,
+      players: {
+        ...room.players,
+        'host-1': { ...room.players['host-1'], eggs: [addEgg.egg!] },
+      },
+    };
+    const hatchRes = applyHatchEggInRoomDoc(roomWithEgg, 'host-1', addEgg.egg!.id, sampleSpecies, {}, 'p-4', 230);
+    expect(hatchRes.ok).toBe(true);
+    expect(
+      (hatchRes.firestoreFields?.['players.host-1.pokedex'] as { caughtSpeciesIds: string[] })
+        .caughtSpeciesIds,
+    ).toContain(sampleSpecies.id);
+
+    // Medaglie & Fiocchi senza duplicati
+    const b1 = applyAwardBadgeInRoomDoc(room, 'host-1', 'Medaglia Sasso', 'p-5', 240);
+    expect(b1.added).toBe(true);
+    const roomWithBadge: RoomDocument = {
+      ...room,
+      players: {
+        ...room.players,
+        'host-1': {
+          ...room.players['host-1'],
+          badges: b1.totalBadges,
+          badgeList: b1.firestoreFields?.['players.host-1.badgeList'] as RoomDocument['players'][string]['badgeList'],
+        },
+      },
+    };
+    const b2 = applyAwardBadgeInRoomDoc(roomWithBadge, 'host-1', 'medaglia sasso', 'p-6', 250);
+    expect(b2.added).toBe(false);
+    expect(b2.totalBadges).toBe(1);
+
+    const r1 = applyAwardRibbonInRoomDoc(room, 'host-1', 'Fiocco Grazia', 'p-7', 260);
+    expect(r1.added).toBe(true);
+    expect(r1.totalRibbons).toBe(1);
+
+    // Isolamento enterLiveSession / exitLiveSession in useGameStore
+    const { useGameStore } = await import('../store/useGameStore');
+    const store = useGameStore.getState();
+    store.resetToDefaults();
+    store.saveLocalCampaignJournal({
+      pinnedSummary: 'Diario Locale',
+      objectives: [{ id: 'obj-1', text: 'Trova la palestra', completed: false }],
+      entries: [],
+      updatedAt: 10,
+    });
+    store.startLocalExtendedCheck({ title: 'Prova Locale', targetSuccesses: 4 });
+    store.enterLiveSession({
+      team: [],
+      pcBox: [],
+      trainerName: 'LiveUser',
+      trainerRank: 'rookie',
+    });
+    expect(useGameStore.getState().campaignJournal.pinnedSummary).toBe('');
+    expect(useGameStore.getState().extendedCheck).toBeNull();
+    store.exitLiveSession();
+    expect(useGameStore.getState().campaignJournal.pinnedSummary).toBe('Diario Locale');
+    expect(useGameStore.getState().extendedCheck?.title).toBe('Prova Locale');
+  });
+
+  it('4. Prove Estese, Tick Nuovo Giorno selettivo e Gara Pokémon in stanza', () => {
+    const room = makePreV3Room();
+
+    // Prova Estesa: 2 contributi -> succeeded
+    const startRes = applyStartExtendedCheckInRoomDoc(room, {
+      title: 'Attraversare il ponte',
+      targetSuccesses: 5,
+    }, 300);
+    const r1Doc: RoomDocument = { ...room, extendedCheck: startRes.extendedCheck };
+    const c1 = applyExtendedCheckContributionInRoomDoc(r1Doc, {
+      playerId: 'host-1',
+      playerName: 'Ash',
+      actorName: 'Bulba',
+      successes: 3,
+      diceRolled: 5,
+    }, 310);
+    expect(c1.extendedCheck?.status).toBe('active');
+    const r2Doc: RoomDocument = { ...room, extendedCheck: c1.extendedCheck };
+    const c2 = applyExtendedCheckContributionInRoomDoc(r2Doc, {
+      playerId: 'p-2',
+      playerName: 'Misty',
+      actorName: 'Psyduck',
+      successes: 2,
+      diceRolled: 4,
+    }, 320);
+    expect(c2.extendedCheck?.status).toBe('succeeded');
+    expect(hasUndefinedDeep(c2.firestoreFields)).toBe(false);
+
+    // Tick Nuovo Giorno con tutte le spunte FALSE non modifica soldi/razioni/uova
+    const eggRes = applyAddEggInRoomDoc(room, 'p-2', { label: 'Uovo Acqua', totalDays: 3 }, 'e-1', 330);
+    const roomWithEgg: RoomDocument = {
+      ...room,
+      players: {
+        ...room.players,
+        'p-2': { ...room.players['p-2'], eggs: [eggRes.egg!] },
+      },
+    };
+    const dryTick = applyManualNewDayTickInRoomDoc(
+      roomWithEgg,
+      {
+        targetPlayerIds: ['p-2'],
+        speciesMap,
+        options: {
+          days: 1,
+          applyLongRest: false,
+          rechargeKeyStone: false,
+          advanceDaycare: false,
+          healLethalDamage: false,
+          consumeRations: false,
+          advanceEggs: false,
+          triggerHoneyGather: false,
+          triggerRegenerator: false,
+          triggerPickup: false,
+        },
+      },
+      't-1',
+      340,
+    );
+    expect(dryTick.nextSceneClock.day).toBe(2);
+    expect(dryTick.firestoreFields['players.p-2.money']).toBe(200);
+    expect((dryTick.firestoreFields['players.p-2.eggs'] as { daysRemaining: number }[])[0].daysRemaining).toBe(3);
+
+    // Tick con advanceEggs + triggerHoneyGather attivi
+    const activeTick = applyManualNewDayTickInRoomDoc(
+      roomWithEgg,
+      {
+        targetPlayerIds: ['p-2'],
+        speciesMap,
+        options: {
+          days: 1,
+          applyLongRest: false,
+          rechargeKeyStone: false,
+          advanceDaycare: false,
+          healLethalDamage: false,
+          consumeRations: false,
+          advanceEggs: true,
+          triggerHoneyGather: true,
+          triggerRegenerator: false,
+          triggerPickup: false,
+        },
+        rng: () => 0.9,
+      },
+      't-2',
+      350,
+    );
+    expect((activeTick.firestoreFields['players.p-2.eggs'] as { daysRemaining: number }[])[0].daysRemaining).toBe(2);
+    expect(activeTick.report.honeyGatherPokedollars).toBeGreaterThanOrEqual(0);
+
+    // Gara Pokémon: setup -> intro -> esibizione -> fiocco
+    const contest = createContestState({
+      title: 'Coppa Luce',
+      category: 'cool',
+      rank: 'rookie',
+      maxRounds: 1,
+      participants: [
+        {
+          id: 'c-1',
+          refId: 'player:host-1:p-ash',
+          name: 'Bulba',
+          speciesId: sampleSpecies.id,
+          ownerPlayerId: 'host-1',
+          ownerName: 'Ash',
+          socialStats: { tough: 2, cool: 3, beauty: 2, cute: 2, clever: 2 },
+          performSkill: 2,
+        },
+      ],
+    });
+    const setC = applyContestStateInRoomDoc(room, contest, 360);
+    const introC = applyContestIntroInRoomDoc(
+      { ...room, activeContest: setC.activeContest },
+      'c-1',
+      { advancePhaseWhenAllDone: true, rng: () => 0.9 },
+      370,
+    );
+    expect(introC.activeContest?.phase).toBe('appeal');
+    const appC = applyContestAppealInRoomDoc(
+      { ...room, activeContest: introC.activeContest },
+      {
+        participantId: 'c-1',
+        move: { id: 'tackle', name: 'Tackle', nameIt: 'Azione', type: 'Normal', category: 'Physical' },
+        rng: () => 0.9,
+      },
+      380,
+    );
+    expect(appC.finished).toBe(true);
+    const ribC = applyAwardContestRibbonInRoomDoc(
+      { ...room, activeContest: appC.activeContest },
+      'host-1',
+      'rib-1',
+      390,
+    );
+    expect(ribC.ok).toBe(true);
+    expect(ribC.ribbonName).toContain('Coppa Luce');
+  });
+
+  it('5. Snapshot JSON Stanza Live: round-trip completo e rifiuto JSON corrotti', () => {
+    const source = normalizeRoomDocument({
+      ...makePreV3Room(),
+      campaignJournal: {
+        pinnedSummary: 'Campagna attiva',
+        objectives: [{ id: 'o1', text: 'Salva il villaggio', completed: true }],
+        entries: [],
+        updatedAt: 500,
+      },
+    });
+    const json = exportLiveRoomSnapshotJson(source);
+    const parsed = parseLiveRoomSnapshotJson(json);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+
+    const dest = normalizeRoomDocument({
+      ...makePreV3Room(),
+      roomCode: 'DEST99',
+      hostId: 'new-host',
+      createdAt: 9999,
+    });
+    const merged = mergeSnapshotIntoRoomDoc(dest, parsed.snapshot, 10000);
+    expect(merged.roomCode).toBe('DEST99');
+    expect(merged.hostId).toBe('new-host');
+    expect(merged.createdAt).toBe(9999);
+    expect(merged.campaignJournal?.pinnedSummary).toBe('Campagna attiva');
+
+    expect(parseLiveRoomSnapshotJson('{corrupted').ok).toBe(false);
+    expect(parseLiveRoomSnapshotJson('{"format":"other"}').ok).toBe(false);
+  });
+});
+
