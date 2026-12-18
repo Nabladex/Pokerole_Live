@@ -5,7 +5,10 @@ import {
   Heart,
   Minus,
   Plus,
+  Ribbon,
   RotateCcw,
+  Sparkles,
+  Star,
   Trash2,
   X,
   Zap,
@@ -18,6 +21,7 @@ import {
   TRAINER_AGE_CONFIGS,
   TRAINER_SKILL_GROUPS,
   calculateTrainerDerivedStats,
+  evaluateTrainerRankPromotion,
   normalizeTrainer,
 } from '../engine';
 import { useGameStore } from '../store/useGameStore';
@@ -61,30 +65,63 @@ export function TrainerDialog({ open, onClose }: TrainerDialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const rawTrainer = useGameStore((s) => s.trainer);
+  const team = useGameStore((s) => s.team);
+  const box = useGameStore((s) => s.box);
+  const uiRole = useGameStore((s) => s.uiRole);
   const updateTrainer = useGameStore((s) => s.updateTrainer);
+  const awardLocalBadge = useGameStore((s) => s.awardLocalBadge);
+  const awardLocalRibbon = useGameStore((s) => s.awardLocalRibbon);
   const defenseMode = useGameStore((s) => s.defenseMode);
   const setDefenseMode = useGameStore((s) => s.setDefenseMode);
 
   const roomStatus = useRoomStore((s) => s.status);
   const roomDoc = useRoomStore((s) => s.roomDoc);
+  const roomPlayerId = useRoomStore((s) => s.playerId);
   const setRoomDefenseMode = useRoomStore((s) => s.setRoomDefenseMode);
+  const awardRoomPlayerBadge = useRoomStore((s) => s.awardRoomPlayerBadge);
+  const awardRoomPlayerRibbon = useRoomStore((s) => s.awardRoomPlayerRibbon);
   const isRoomLive = Boolean(
     roomDoc && (roomStatus === 'connected' || roomStatus === 'reconnecting'),
   );
   const activeDefenseMode =
     isRoomLive && roomDoc ? roomDoc.defenseMode : defenseMode;
+  const liveSelf = isRoomLive && roomDoc ? roomDoc.players?.[roomPlayerId] : null;
 
-  const trainer = useMemo(() => normalizeTrainer(rawTrainer), [rawTrainer]);
+  const trainer = useMemo(() => {
+    const base = normalizeTrainer(rawTrainer);
+    if (!liveSelf) return base;
+    return {
+      ...base,
+      badges:
+        typeof liveSelf.badges === 'number'
+          ? Math.max(base.badges, liveSelf.badges)
+          : base.badges,
+      badgeList:
+        liveSelf.badgeList !== undefined ? liveSelf.badgeList : base.badgeList,
+      ribbons: liveSelf.ribbons !== undefined ? liveSelf.ribbons : base.ribbons,
+      pokedex: liveSelf.pokedex !== undefined ? liveSelf.pokedex : base.pokedex,
+    };
+  }, [rawTrainer, liveSelf]);
   const derived = useMemo(
     () => calculateTrainerDerivedStats(trainer, activeDefenseMode),
     [trainer, activeDefenseMode],
+  );
+  const promo = useMemo(
+    () =>
+      evaluateTrainerRankPromotion(
+        trainer,
+        liveSelf?.team ?? team,
+        liveSelf?.pcBox ?? box,
+      ),
+    [trainer, liveSelf, team, box],
   );
 
   const [tab, setTab] = useState<TrainerTab>('profile');
   const [newExtraSkillName, setNewExtraSkillName] = useState('');
   const [newBadgeName, setNewBadgeName] = useState('');
-  const [newBadgeGym, setNewBadgeGym] = useState('');
+  const [newRibbonName, setNewRibbonName] = useState('');
   const [newMilestoneLabel, setNewMilestoneLabel] = useState('');
+  const [awardBusy, setAwardBusy] = useState(false);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -116,28 +153,59 @@ export function TrainerDialog({ open, onClose }: TrainerDialogProps) {
     setNewExtraSkillName('');
   };
 
-  const handleAddBadge = () => {
+  const handleAddBadge = async () => {
     const trimmed = newBadgeName.trim();
     if (!trimmed) return;
-    const nextList = [
-      ...(trainer.badgeList ?? []),
-      {
-        id: `badge-${Date.now()}`,
-        name: trimmed,
-        gym: newBadgeGym.trim() || undefined,
-      },
-    ];
-    updateTrainer({
-      badgeList: nextList,
-      badges: Math.max(trainer.badges, nextList.length),
-    });
+    if (isRoomLive) {
+      setAwardBusy(true);
+      try {
+        const res = await awardRoomPlayerBadge(roomPlayerId, trimmed);
+        if (res.added) {
+          awardLocalBadge(trimmed);
+        }
+      } finally {
+        setAwardBusy(false);
+      }
+    } else {
+      awardLocalBadge(trimmed);
+    }
     setNewBadgeName('');
-    setNewBadgeGym('');
   };
 
   const handleRemoveBadge = (badgeId: string) => {
     const nextList = (trainer.badgeList ?? []).filter((b) => b.id !== badgeId);
     updateTrainer({ badgeList: nextList, badges: nextList.length });
+  };
+
+  const handleAddRibbon = async () => {
+    const trimmed = newRibbonName.trim();
+    if (!trimmed) return;
+    if (isRoomLive) {
+      setAwardBusy(true);
+      try {
+        const res = await awardRoomPlayerRibbon(roomPlayerId, trimmed);
+        if (res.added) {
+          awardLocalRibbon(trimmed);
+        }
+      } finally {
+        setAwardBusy(false);
+      }
+    } else {
+      awardLocalRibbon(trimmed);
+    }
+    setNewRibbonName('');
+  };
+
+  const handleRemoveRibbon = (ribbonIndex: number) => {
+    const nextRibbons = (trainer.ribbons ?? []).filter(
+      (_, idx) => idx !== ribbonIndex,
+    );
+    updateTrainer({ ribbons: nextRibbons });
+  };
+
+  const handlePromoteRank = () => {
+    if (!promo.nextRank) return;
+    updateTrainer({ rank: promo.nextRank });
   };
 
   const handleAddMilestone = () => {
@@ -786,13 +854,101 @@ export function TrainerDialog({ open, onClose }: TrainerDialogProps) {
               </div>
             </div>
 
+            {/* Suggerimento Promozione Rango */}
+            <div
+              className={`space-y-2.5 rounded-xl border p-3.5 ${
+                promo.canPromote && promo.nextRank
+                  ? 'border-emerald-500/50 bg-emerald-500/10'
+                  : 'border-[#283142] bg-[#10141c]'
+              }`}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Star
+                    className={`h-4 w-4 ${
+                      promo.canPromote && promo.nextRank
+                        ? 'text-amber-300'
+                        : 'text-slate-400'
+                    }`}
+                    aria-hidden="true"
+                  />
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-slate-200">
+                    Avanzamento Rango Allenatore
+                  </h3>
+                </div>
+                {promo.canPromote && promo.nextRank && (
+                  <span className="inline-flex items-center gap-1 rounded-full border border-amber-400/50 bg-amber-500/20 px-2.5 py-0.5 text-[11px] font-bold text-amber-200">
+                    <Sparkles className="h-3 w-3" aria-hidden="true" />
+                    Pronto per il Rango{' '}
+                    {RANK_CONFIGS[promo.nextRank]?.nameIt ?? promo.nextRank}!
+                  </span>
+                )}
+              </div>
+
+              <div className="grid grid-cols-3 gap-2 text-center text-xs">
+                <div className="rounded-lg border border-[#283142] bg-[#151922] px-2 py-1.5">
+                  <div className="text-[10px] uppercase tracking-wider text-slate-400">
+                    Medaglie
+                  </div>
+                  <div className="font-mono-num font-bold text-amber-300">
+                    {promo.badgeCount}
+                  </div>
+                </div>
+                <div className="rounded-lg border border-[#283142] bg-[#151922] px-2 py-1.5">
+                  <div className="text-[10px] uppercase tracking-wider text-slate-400">
+                    Fiocchi
+                  </div>
+                  <div className="font-mono-num font-bold text-pink-300">
+                    {promo.ribbonCount}
+                  </div>
+                </div>
+                <div className="rounded-lg border border-[#283142] bg-[#151922] px-2 py-1.5">
+                  <div className="text-[10px] uppercase tracking-wider text-slate-400">
+                    Catturati
+                  </div>
+                  <div className="font-mono-num font-bold text-emerald-300">
+                    {promo.caughtCount}
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-[11px] leading-relaxed text-slate-300">
+                  {promo.reasonIt}
+                </p>
+                {promo.canPromote && promo.nextRank && (
+                  <button
+                    type="button"
+                    onClick={handlePromoteRank}
+                    className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white transition-colors hover:bg-emerald-500"
+                  >
+                    <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                    Promuovi Rango
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {isRoomLive && uiRole === 'master' && (
+              <p className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-100">
+                Nota Master: in Stanza Live puoi assegnare Medaglie e Fiocchi ai
+                giocatori anche dal Pannello Master (blocco 3.0-J), oppure
+                direttamente qui per il tuo profilo.
+              </p>
+            )}
+
             {/* Astuccio Medaglie */}
             <div className="space-y-2.5 rounded-xl border border-[#283142] bg-[#10141c] p-3.5">
               <div className="flex items-center justify-between">
                 <h3 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-amber-300">
                   <Award className="h-4 w-4" aria-hidden="true" />
-                  Astuccio delle Medaglie ({(trainer.badgeList ?? []).length})
+                  Medaglie di Palestra ({(trainer.badgeList ?? []).length})
                 </h3>
+                {isRoomLive && (
+                  <span className="text-[10px] font-semibold text-emerald-300">
+                    Live Sync
+                  </span>
+                )}
               </div>
 
               {(trainer.badgeList ?? []).length === 0 ? (
@@ -824,25 +980,93 @@ export function TrainerDialog({ open, onClose }: TrainerDialogProps) {
                 </div>
               )}
 
-              <div className="grid grid-cols-1 gap-2 pt-1 sm:grid-cols-5">
+              <div className="flex flex-col gap-2 pt-1 sm:flex-row">
                 <input
                   type="text"
                   value={newBadgeName}
                   onChange={(e) => setNewBadgeName(e.target.value)}
-                  placeholder="Nome Medaglia (es. Sasso)..."
-                  className="rounded-lg border border-[#303a4f] bg-[#151922] px-3 py-1.5 text-xs text-slate-100 sm:col-span-2"
-                />
-                <input
-                  type="text"
-                  value={newBadgeGym}
-                  onChange={(e) => setNewBadgeGym(e.target.value)}
-                  placeholder="Palestra / Città (opz.)"
-                  className="rounded-lg border border-[#303a4f] bg-[#151922] px-3 py-1.5 text-xs text-slate-100 sm:col-span-2"
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      void handleAddBadge();
+                    }
+                  }}
+                  placeholder="Nome Medaglia (es. Medaglia Sasso)..."
+                  aria-label="Nome nuova medaglia"
+                  className="flex-1 rounded-lg border border-[#303a4f] bg-[#151922] px-3 py-1.5 text-xs text-slate-100"
                 />
                 <button
                   type="button"
-                  onClick={handleAddBadge}
-                  className="inline-flex items-center justify-center gap-1 rounded-lg bg-amber-500/20 px-3 py-1.5 text-xs font-semibold text-amber-200 hover:bg-amber-500/30"
+                  disabled={awardBusy || !newBadgeName.trim()}
+                  onClick={() => void handleAddBadge()}
+                  className="inline-flex items-center justify-center gap-1 rounded-lg bg-amber-500/20 px-3 py-1.5 text-xs font-semibold text-amber-200 hover:bg-amber-500/30 disabled:opacity-50"
+                >
+                  <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                  Aggiungi
+                </button>
+              </div>
+            </div>
+
+            {/* Bacheca Fiocchi Gara */}
+            <div className="space-y-2.5 rounded-xl border border-[#283142] bg-[#10141c] p-3.5">
+              <div className="flex items-center justify-between">
+                <h3 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-pink-300">
+                  <Ribbon className="h-4 w-4" aria-hidden="true" />
+                  Fiocchi Gara ({(trainer.ribbons ?? []).length})
+                </h3>
+                {isRoomLive && (
+                  <span className="text-[10px] font-semibold text-emerald-300">
+                    Live Sync
+                  </span>
+                )}
+              </div>
+
+              {(trainer.ribbons ?? []).length === 0 ? (
+                <p className="text-xs text-slate-500">
+                  Nessun fiocco gara conquistato finora.
+                </p>
+              ) : (
+                <div className="flex flex-wrap gap-2">
+                  {(trainer.ribbons ?? []).map((ribbon, idx) => (
+                    <span
+                      key={`${ribbon}-${idx}`}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-pink-500/40 bg-pink-500/15 px-2.5 py-1 text-xs font-semibold text-pink-100"
+                    >
+                      <Ribbon className="h-3.5 w-3.5 text-pink-300" aria-hidden="true" />
+                      <span>{ribbon}</span>
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveRibbon(idx)}
+                        aria-label={`Rimuovi ${ribbon}`}
+                        className="ml-0.5 text-pink-200/70 hover:text-red-300"
+                      >
+                        <X className="h-3 w-3" aria-hidden="true" />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
+
+              <div className="flex flex-col gap-2 pt-1 sm:flex-row">
+                <input
+                  type="text"
+                  value={newRibbonName}
+                  onChange={(e) => setNewRibbonName(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      void handleAddRibbon();
+                    }
+                  }}
+                  placeholder="Nome Fiocco Gara (es. Fiocco Classe)..."
+                  aria-label="Nome nuovo fiocco gara"
+                  className="flex-1 rounded-lg border border-[#303a4f] bg-[#151922] px-3 py-1.5 text-xs text-slate-100"
+                />
+                <button
+                  type="button"
+                  disabled={awardBusy || !newRibbonName.trim()}
+                  onClick={() => void handleAddRibbon()}
+                  className="inline-flex items-center justify-center gap-1 rounded-lg bg-pink-500/20 px-3 py-1.5 text-xs font-semibold text-pink-200 hover:bg-pink-500/30 disabled:opacity-50"
                 >
                   <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                   Aggiungi

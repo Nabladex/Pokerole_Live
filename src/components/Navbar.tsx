@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import {
   AlertCircle,
   Backpack,
+  BookOpen,
   Check,
   CheckCircle2,
   Copy,
@@ -24,12 +25,14 @@ import {
   SCENE_ENVIRONMENT_LABELS_IT,
   TIME_OF_DAY_LABELS_IT,
   getNarrativeAbilityReminders,
+  normalizePokedexTracker,
   normalizeSceneClock,
 } from '../engine';
 import type { GameData } from '../hooks/useGameData';
 import { useGameStore, type AppTab } from '../store/useGameStore';
 import { useRoomStore } from '../store/useRoomStore';
 import { LiveRoomDialog } from './LiveRoomDialog';
+import { PokedexDialog } from './PokedexDialog';
 import { ShopBagDialog } from './ShopBagDialog';
 import { SkillCheckDialog } from './SkillCheckDialog';
 import { TrainerDialog } from './TrainerDialog';
@@ -59,6 +62,7 @@ export function Navbar({ data }: { data: GameData | null }) {
   const roomStatus = useRoomStore((s) => s.status);
   const roomCode = useRoomStore((s) => s.roomCode);
   const roomDoc = useRoomStore((s) => s.roomDoc);
+  const roomPlayerId = useRoomStore((s) => s.playerId);
   const roomIsOnline = useRoomStore((s) => s.isOnline);
   const setRoomDefenseMode = useRoomStore((s) => s.setRoomDefenseMode);
 
@@ -74,12 +78,18 @@ export function Navbar({ data }: { data: GameData | null }) {
   const participantCount = roomDoc
     ? Object.keys(roomDoc.players ?? {}).length
     : 0;
+  const pokedexCaughtCount = normalizePokedexTracker(
+    isRoomLive && roomDoc?.players?.[roomPlayerId]?.pokedex
+      ? roomDoc.players[roomPlayerId].pokedex
+      : trainer.pokedex,
+  ).caughtSpeciesIds.length;
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const copyTimerRef = useRef<number | null>(null);
   const [trainerOpen, setTrainerOpen] = useState(false);
   const [checksOpen, setChecksOpen] = useState(false);
   const [shopOpen, setShopOpen] = useState(false);
+  const [pokedexOpen, setPokedexOpen] = useState(false);
   const [navCopied, setNavCopied] = useState(false);
   const [resetConfirm, setResetConfirm] = useState(false);
   const [dismissedSceneTag, setDismissedSceneTag] = useState<string>('');
@@ -390,6 +400,20 @@ export function Navbar({ data }: { data: GameData | null }) {
 
           <button
             type="button"
+            onClick={() => setPokedexOpen(true)}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[#303a4f] bg-[#1c222e] px-2.5 py-1.5 text-xs font-medium text-slate-100 transition-colors hover:bg-[#262f40]"
+          >
+            <BookOpen className="h-3.5 w-3.5 text-sky-400" aria-hidden="true" />
+            <span>Pokédex</span>
+            {pokedexCaughtCount > 0 && (
+              <span className="font-mono-num rounded bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-bold text-emerald-200">
+                {pokedexCaughtCount}
+              </span>
+            )}
+          </button>
+
+          <button
+            type="button"
             onClick={() => setShopOpen(true)}
             className="inline-flex items-center gap-1.5 rounded-lg border border-[#303a4f] bg-[#1c222e] px-2.5 py-1.5 text-xs font-medium text-slate-100 transition-colors hover:bg-[#262f40]"
           >
@@ -512,6 +536,11 @@ export function Navbar({ data }: { data: GameData | null }) {
       </div>
 
       <TrainerDialog open={trainerOpen} onClose={() => setTrainerOpen(false)} />
+      <PokedexDialog
+        open={pokedexOpen}
+        onClose={() => setPokedexOpen(false)}
+        data={data}
+      />
       <ShopBagDialog
         open={shopOpen}
         onClose={() => setShopOpen(false)}
