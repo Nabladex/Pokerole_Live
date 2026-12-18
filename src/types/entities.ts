@@ -4,6 +4,7 @@ import type {
   DefenseRuleMode,
   DetailedStatModifiers,
   MasterBattleOptions,
+  PendingReactionPrompt,
   PhysicalAttributeKey,
   PokemonSkillKey,
   PokemonType,
@@ -11,6 +12,7 @@ import type {
   SocialAttributeKey,
   StatModifiers,
   TrainerSkillKey,
+  TurnTrackerState,
 } from './rules';
 
 export interface PokemonInstance {
@@ -110,6 +112,8 @@ export interface ArenaState extends MasterBattleOptions {
   defenderModifierChannels?: DetailedStatModifiers;
   battlefield?: BattlefieldState;
   combatLog: CombatLogEntry[];
+  turnTracker?: TurnTrackerState;
+  pendingReaction?: PendingReactionPrompt | null;
 }
 
 export interface NpcTrainer {

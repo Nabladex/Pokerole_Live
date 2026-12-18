@@ -276,3 +276,47 @@ export type MasterActionRequestInput = MasterActionRequest extends infer R
     ? Omit<R, 'id' | 'createdAt' | 'completedBy'>
     : never
   : never;
+
+export type CombatantTurnSide = 'players' | 'foes';
+
+export interface CombatantTurnEntry {
+  refId: string;
+  ownerId?: string;
+  displayName: string;
+  side: CombatantTurnSide;
+  baseInitiative: number;
+  initiativeDie: number;
+  initiativeTotal: number;
+  actionsUsed: number;
+  switchesUsedThisRound?: number;
+  turnCompleted: boolean;
+  delayed?: boolean;
+}
+
+export interface TurnTrackerState {
+  active: boolean;
+  freeplayPaused: boolean;
+  round: number;
+  activeTurnRefId: string | null;
+  entries: CombatantTurnEntry[];
+}
+
+export type PendingReactionChoice = 'dodge' | 'clash' | 'reaction_move' | 'take_hit';
+
+export interface PendingReactionPrompt {
+  id: string;
+  attackerRefId: string;
+  attackerName: string;
+  defenderRefId: string;
+  defenderOwnerId?: string;
+  defenderName: string;
+  moveId: string;
+  moveName: string;
+  accuracySuccesses: number;
+  isNeverMiss?: boolean;
+  status: 'pending' | 'resolved' | 'dismissed';
+  resolvedChoice?: PendingReactionChoice;
+  resolvedSummary?: string;
+  createdAt: number;
+}
+

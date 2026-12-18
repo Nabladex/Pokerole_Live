@@ -113,6 +113,22 @@ import {
   teachMoveViaTutor,
   tickTransformationEndOfRound,
   tickVolatileBadgesEndOfRound,
+  createDefaultTurnTracker,
+  sortTurnEntries,
+  rollTurnTrackerInitiatives,
+  getNextActionNumberForEntry,
+  isOverRoundActionLimit,
+  isOverRoundSwitchLimit,
+  recordCombatantAction,
+  adjustCombatantActions,
+  replaceCombatantOnSwitch,
+  upsertCombatantInTracker,
+  removeCombatantFromTracker,
+  delayActiveTurn,
+  jumpToCombatantTurn,
+  advanceTurn,
+  startNextRoundInTracker,
+  canUserAdvanceTurn,
 } from './index';
 import {
   getHeldItemBattleMetadata,
@@ -3430,3 +3446,408 @@ describe('alpha-2.0.S Blocco 2.0-A & 2.0-B: Trasformazioni, Bacche, Vigore/Focal
     );
   });
 });
+
+describe('turnTracker (Pokérole 3.0)', () => {
+  it('sorts initiatives normally and reverses under Trick Room without mutating dice values', () => {
+    const tracker = rollTurnTrackerInitiatives(
+      [
+        {
+          refId: 'p1:pika',
+          ownerId: 'p1',
+          displayName: 'Pikachu',
+          side: 'players',
+          baseInitiative: 6,
+          currentHp: 5,
+        },
+        {
+          refId: 'wild:onix',
+          ownerId: 'wild',
+          displayName: 'Onix',
+          side: 'foes',
+          baseInitiative: 2,
+          currentHp: 8,
+        },
+        {
+          refId: 'p2:charmander',
+          ownerId: 'p2',
+          displayName: 'Charmander',
+          side: 'players',
+          baseInitiative: 4,
+          currentHp: 5,
+        },
+      ],
+      { round: 1, rng: () => 0.5 }, // die = 4 for all
+    );
+
+    expect(tracker.active).toBe(true);
+    expect(tracker.round).toBe(1);
+    expect(tracker.entries.map((e) => e.refId)).toEqual([
+      'p1:pika',
+      'p2:charmander',
+      'wild:onix',
+    ]);
+    expect(tracker.activeTurnRefId).toBe('p1:pika');
+    expect(tracker.entries.map((e) => e.initiativeTotal)).toEqual([10, 8, 6]);
+
+    const trickRoomSorted = sortTurnEntries(tracker.entries, {
+      trickRoomActive: true,
+    });
+    expect(trickRoomSorted.map((e) => e.refId)).toEqual([
+      'wild:onix',
+      'p2:charmander',
+      'p1:pika',
+    ]);
+    // Rolled values remain unchanged
+    expect(trickRoomSorted.map((e) => e.initiativeTotal)).toEqual([6, 8, 10]);
+
+    // Tie-breakers: baseInitiative descending, then refId ascending
+    const tied = sortTurnEntries([
+      {
+        refId: 'b',
+        displayName: 'B',
+        side: 'players',
+        baseInitiative: 4,
+        initiativeDie: 4,
+        initiativeTotal: 8,
+        actionsUsed: 0,
+        turnCompleted: false,
+      },
+      {
+        refId: 'a',
+        displayName: 'A',
+        side: 'foes',
+        baseInitiative: 5,
+        initiativeDie: 3,
+        initiativeTotal: 8,
+        actionsUsed: 0,
+        turnCompleted: false,
+      },
+    ]);
+    expect(tied.map((e) => e.refId)).toEqual(['a', 'b']);
+  });
+
+  it('tracks multiple actions, multi-hit counts, defender reactions, and soft >= 5 warning', () => {
+    let tracker = rollTurnTrackerInitiatives(
+      [
+        {
+          refId: 'p1:lucario',
+          ownerId: 'p1',
+          displayName: 'Lucario',
+          side: 'players',
+          baseInitiative: 5,
+          currentHp: 6,
+        },
+        {
+          refId: 'wild:gengar',
+          ownerId: 'wild',
+          displayName: 'Gengar',
+          side: 'foes',
+          baseInitiative: 6,
+          currentHp: 6,
+        },
+      ],
+      { rng: () => 0.4 },
+    );
+
+    const gengarInitial = tracker.entries.find(
+      (e) => e.refId === 'wild:gengar',
+    )!;
+    expect(getNextActionNumberForEntry(gengarInitial)).toBe(1);
+    expect(isOverRoundActionLimit(gengarInitial)).toBe(false);
+
+    // Gengar attacks once, Lucario uses Dodge (1 reaction), then Gengar uses a 3-hit move
+    tracker = recordCombatantAction(tracker, 'wild:gengar', 1);
+    tracker = recordCombatantAction(tracker, 'p1:lucario', 1);
+    tracker = recordCombatantAction(tracker, 'wild:gengar', 3);
+
+    const gengarAfter4 = tracker.entries.find(
+      (e) => e.refId === 'wild:gengar',
+    )!;
+    const lucarioAfterReaction = tracker.entries.find(
+      (e) => e.refId === 'p1:lucario',
+    )!;
+    expect(gengarAfter4.actionsUsed).toBe(4);
+    expect(getNextActionNumberForEntry(gengarAfter4)).toBe(5);
+    expect(isOverRoundActionLimit(gengarAfter4)).toBe(false);
+    expect(lucarioAfterReaction.actionsUsed).toBe(1);
+    expect(getNextActionNumberForEntry(lucarioAfterReaction)).toBe(2);
+
+    // 5th action triggers soft warning without blocking further actions
+    tracker = recordCombatantAction(tracker, 'wild:gengar', 1);
+    const gengarAt5 = tracker.entries.find((e) => e.refId === 'wild:gengar')!;
+    expect(gengarAt5.actionsUsed).toBe(5);
+    expect(isOverRoundActionLimit(gengarAt5)).toBe(true);
+    expect(getNextActionNumberForEntry(gengarAt5)).toBe(6);
+
+    // Master manual adjustment clamps at >= 0
+    tracker = adjustCombatantActions(tracker, 'p1:lucario', -10);
+    expect(
+      tracker.entries.find((e) => e.refId === 'p1:lucario')!.actionsUsed,
+    ).toBe(0);
+  });
+
+  it('distinguishes standard switch (> 2 soft warning) vs pivot switch (preserves slot & actions)', () => {
+    let tracker = rollTurnTrackerInitiatives(
+      [
+        {
+          refId: 'p1:scizor',
+          ownerId: 'p1',
+          displayName: 'Scizor',
+          side: 'players',
+          baseInitiative: 5,
+          currentHp: 6,
+        },
+        {
+          refId: 'wild:snorlax',
+          ownerId: 'wild',
+          displayName: 'Snorlax',
+          side: 'foes',
+          baseInitiative: 2,
+          currentHp: 10,
+        },
+      ],
+      { rng: () => 0.5 }, // die = 4
+    );
+
+    tracker = recordCombatantAction(tracker, 'p1:scizor', 2);
+    const scizorBefore = tracker.entries.find((e) => e.refId === 'p1:scizor')!;
+
+    // Pivot switch (e.g. U-turn): preserves initiativeDie, initiativeTotal, actionsUsed, activeTurnRefId
+    const pivotRes = replaceCombatantOnSwitch(
+      tracker,
+      'p1:scizor',
+      {
+        refId: 'p1:rotom',
+        ownerId: 'p1',
+        displayName: 'Rotom',
+        baseInitiative: 7,
+      },
+      { isPivot: true },
+    );
+    expect(pivotRes.overSwitchLimit).toBe(false);
+    expect(pivotRes.switchesUsedThisRound).toBe(0);
+    expect(pivotRes.tracker.activeTurnRefId).toBe('p1:rotom');
+    const rotom = pivotRes.tracker.entries.find((e) => e.refId === 'p1:rotom')!;
+    expect(rotom.initiativeDie).toBe(scizorBefore.initiativeDie);
+    expect(rotom.initiativeTotal).toBe(scizorBefore.initiativeTotal);
+    expect(rotom.actionsUsed).toBe(2);
+
+    // Standard switches: 1st and 2nd are free, 3rd triggers soft warning (> 2)
+    let stdTracker = pivotRes.tracker;
+    const sw1 = replaceCombatantOnSwitch(
+      stdTracker,
+      'p1:rotom',
+      {
+        refId: 'p1:garchomp',
+        ownerId: 'p1',
+        displayName: 'Garchomp',
+        baseInitiative: 6,
+      },
+      { isPivot: false, rng: () => 0.0 }, // die = 1 -> total 7
+    );
+    expect(sw1.switchesUsedThisRound).toBe(1);
+    expect(sw1.overSwitchLimit).toBe(false);
+    expect(
+      sw1.tracker.entries.find((e) => e.refId === 'p1:garchomp')!.actionsUsed,
+    ).toBe(0);
+
+    const sw2 = replaceCombatantOnSwitch(
+      sw1.tracker,
+      'p1:garchomp',
+      {
+        refId: 'p1:alakazam',
+        ownerId: 'p1',
+        displayName: 'Alakazam',
+        baseInitiative: 8,
+      },
+      { isPivot: false, rng: () => 0.5 },
+    );
+    expect(sw2.switchesUsedThisRound).toBe(2);
+    expect(sw2.overSwitchLimit).toBe(false);
+
+    const sw3 = replaceCombatantOnSwitch(
+      sw2.tracker,
+      'p1:alakazam',
+      {
+        refId: 'p1:eevee',
+        ownerId: 'p1',
+        displayName: 'Eevee',
+        baseInitiative: 3,
+      },
+      { isPivot: false, rng: () => 0.0 },
+    );
+    expect(sw3.switchesUsedThisRound).toBe(3);
+    expect(sw3.overSwitchLimit).toBe(true);
+    expect(
+      isOverRoundSwitchLimit(
+        sw3.tracker.entries.find((e) => e.refId === 'p1:eevee')!,
+      ),
+    ).toBe(true);
+  });
+
+  it('skips KO combatants, auto-suggests 1v1 defender, detects round end, and resets on next round', () => {
+    let tracker = createDefaultTurnTracker(1);
+    expect(tracker.active).toBe(false);
+
+    tracker = rollTurnTrackerInitiatives(
+      [
+        {
+          refId: 'p1:charizard',
+          ownerId: 'p1',
+          displayName: 'Charizard',
+          side: 'players',
+          baseInitiative: 7,
+          currentHp: 6,
+        },
+        {
+          refId: 'wild:zubat',
+          ownerId: 'wild',
+          displayName: 'Zubat',
+          side: 'foes',
+          baseInitiative: 5,
+          currentHp: 0, // already KO
+        },
+        {
+          refId: 'wild:steelix',
+          ownerId: 'wild',
+          displayName: 'Steelix',
+          side: 'foes',
+          baseInitiative: 3,
+          currentHp: 9,
+        },
+      ],
+      { round: 1, rng: () => 0.5 },
+    );
+
+    const hpByRefId: Record<string, number> = {
+      'p1:charizard': 6,
+      'wild:zubat': 0,
+      'wild:steelix': 9,
+    };
+
+    expect(tracker.activeTurnRefId).toBe('p1:charizard');
+
+    // Advance from Charizard -> skips KO Zubat -> lands on Steelix, and auto-suggests Charizard (1v1)
+    const step1 = advanceTurn(tracker, hpByRefId);
+    expect(step1.shouldEndRound).toBe(false);
+    expect(step1.nextActiveRefId).toBe('wild:steelix');
+    expect(step1.autoSuggestedDefenderRefId).toBe('p1:charizard');
+
+    // Advance from Steelix -> all alive combatants have acted -> shouldEndRound = true
+    const step2 = advanceTurn(step1.tracker, hpByRefId);
+    expect(step2.shouldEndRound).toBe(true);
+    expect(step2.nextActiveRefId).toBeNull();
+    expect(step2.autoSuggestedDefenderRefId).toBeNull();
+
+    // Start next round resets counters and picks first alive combatant
+    const withActions = recordCombatantAction(step2.tracker, 'p1:charizard', 3);
+    const round2 = startNextRoundInTracker(withActions, hpByRefId, {
+      nextRound: 2,
+    });
+    expect(round2.round).toBe(2);
+    expect(round2.activeTurnRefId).toBe('p1:charizard');
+    expect(round2.entries.every((e) => e.actionsUsed === 0)).toBe(true);
+    expect(round2.entries.every((e) => !e.turnCompleted)).toBe(true);
+  });
+
+  it('supports delay, jump, upsert, remove, and turn-advance permissions', () => {
+    let tracker = rollTurnTrackerInitiatives(
+      [
+        {
+          refId: 'p1:raichu',
+          ownerId: 'p1',
+          displayName: 'Raichu',
+          side: 'players',
+          baseInitiative: 6,
+          currentHp: 5,
+        },
+        {
+          refId: 'p2:bulba',
+          ownerId: 'p2',
+          displayName: 'Bulbasaur',
+          side: 'players',
+          baseInitiative: 3,
+          currentHp: 5,
+        },
+      ],
+      { rng: () => 0.5 },
+    );
+
+    const hpByRefId: Record<string, number> = {
+      'p1:raichu': 5,
+      'p2:bulba': 5,
+      'wild:persian': 5,
+    };
+
+    // Delay Raichu -> Bulbasaur goes first, Raichu shifts after
+    tracker = delayActiveTurn(tracker, 'p1:raichu', hpByRefId);
+    expect(tracker.activeTurnRefId).toBe('p2:bulba');
+    expect(tracker.entries.map((e) => e.refId)).toEqual([
+      'p2:bulba',
+      'p1:raichu',
+    ]);
+
+    // Upsert reinforcement & jump to it
+    tracker = upsertCombatantInTracker(tracker, {
+      refId: 'wild:persian',
+      ownerId: 'wild',
+      displayName: 'Persian',
+      side: 'foes',
+      baseInitiative: 7,
+      initiativeDie: 4,
+      initiativeTotal: 11,
+    });
+    tracker = jumpToCombatantTurn(tracker, 'wild:persian');
+    expect(tracker.activeTurnRefId).toBe('wild:persian');
+
+    // Remove active reinforcement -> falls back to next available non-completed entry
+    tracker = removeCombatantFromTracker(tracker, 'wild:persian', hpByRefId);
+    expect(tracker.activeTurnRefId).toBe('p2:bulba');
+
+    const activeEntry = tracker.entries.find(
+      (e) => e.refId === tracker.activeTurnRefId,
+    )!;
+
+    // Permissions: local -> true, Master -> true, Live active owner -> true, other player -> false
+    expect(
+      canUserAdvanceTurn({
+        isLive: false,
+        uiRole: null,
+        isRoomMaster: false,
+        currentPlayerId: null,
+        activeEntry,
+      }),
+    ).toBe(true);
+
+    expect(
+      canUserAdvanceTurn({
+        isLive: true,
+        uiRole: 'master',
+        isRoomMaster: true,
+        currentPlayerId: 'master',
+        activeEntry,
+      }),
+    ).toBe(true);
+
+    expect(
+      canUserAdvanceTurn({
+        isLive: true,
+        uiRole: 'player',
+        isRoomMaster: false,
+        currentPlayerId: 'p2',
+        activeEntry,
+      }),
+    ).toBe(true);
+
+    expect(
+      canUserAdvanceTurn({
+        isLive: true,
+        uiRole: 'player',
+        isRoomMaster: false,
+        currentPlayerId: 'p1',
+        activeEntry,
+      }),
+    ).toBe(false);
+  });
+});
+
