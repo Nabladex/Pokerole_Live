@@ -1,4 +1,5 @@
 import {
+  createDefaultTurnTracker,
   normalizeTrainer,
   runPartyRest,
   type AccuracyRollResult,
@@ -10,17 +11,21 @@ import {
 } from '../engine';
 import type {
   ArenaState,
+  CombatantTurnEntry,
   DefenseRuleMode,
   GroupRestMode,
   MasterActionRequest,
   MasterActionRequestInput,
   MasterBattleOptions,
   NpcTrainer,
+  PendingReactionChoice,
+  PendingReactionPrompt,
   PokeBallId,
   PokemonInstance,
   PokemonSpecies,
   RankId,
   SceneClock,
+  TurnTrackerState,
   WeatherId,
 } from '../types';
 
@@ -405,6 +410,143 @@ export function normalizeMasterBattleOptions(
   };
 }
 
+function normalizeTurnEntry(raw: unknown): CombatantTurnEntry | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const e = raw as Partial<CombatantTurnEntry>;
+  if (typeof e.refId !== 'string' || !e.refId.trim()) return null;
+  const ownerId =
+    typeof e.ownerId === 'string' && e.ownerId.trim().length > 0
+      ? e.ownerId
+      : undefined;
+  return {
+    refId: e.refId,
+    ...(ownerId !== undefined ? { ownerId } : {}),
+    displayName:
+      typeof e.displayName === 'string' && e.displayName.length > 0
+        ? e.displayName
+        : e.refId,
+    side: e.side === 'foes' ? 'foes' : 'players',
+    baseInitiative:
+      typeof e.baseInitiative === 'number' && Number.isFinite(e.baseInitiative)
+        ? e.baseInitiative
+        : 0,
+    initiativeDie:
+      typeof e.initiativeDie === 'number' && Number.isFinite(e.initiativeDie)
+        ? e.initiativeDie
+        : 1,
+    initiativeTotal:
+      typeof e.initiativeTotal === 'number' && Number.isFinite(e.initiativeTotal)
+        ? e.initiativeTotal
+        : 1,
+    actionsUsed:
+      typeof e.actionsUsed === 'number' && Number.isFinite(e.actionsUsed)
+        ? Math.max(0, Math.floor(e.actionsUsed))
+        : 0,
+    switchesUsedThisRound:
+      typeof e.switchesUsedThisRound === 'number' &&
+      Number.isFinite(e.switchesUsedThisRound)
+        ? Math.max(0, Math.floor(e.switchesUsedThisRound))
+        : 0,
+    turnCompleted: Boolean(e.turnCompleted),
+    delayed: Boolean(e.delayed),
+  };
+}
+
+export function normalizeTurnTracker(
+  raw: unknown,
+  fallbackRound = 1,
+): TurnTrackerState {
+  const base = createDefaultTurnTracker(fallbackRound);
+  if (!raw || typeof raw !== 'object') return base;
+  const r = raw as Partial<TurnTrackerState>;
+  const entries = Array.isArray(r.entries)
+    ? r.entries
+        .map(normalizeTurnEntry)
+        .filter((e): e is CombatantTurnEntry => e !== null)
+    : [];
+  const round =
+    typeof r.round === 'number' && Number.isFinite(r.round) && r.round >= 1
+      ? Math.floor(r.round)
+      : base.round;
+  const activeTurnRefId =
+    typeof r.activeTurnRefId === 'string' && r.activeTurnRefId.trim().length > 0
+      ? r.activeTurnRefId
+      : null;
+
+  return {
+    active: Boolean(r.active),
+    freeplayPaused: Boolean(r.freeplayPaused),
+    round,
+    activeTurnRefId,
+    entries,
+  };
+}
+
+const VALID_REACTION_CHOICES: ReadonlySet<PendingReactionChoice> = new Set([
+  'dodge',
+  'clash',
+  'reaction_move',
+  'take_hit',
+]);
+
+export function normalizePendingReaction(
+  raw: unknown,
+): PendingReactionPrompt | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as Partial<PendingReactionPrompt>;
+  if (
+    typeof r.id !== 'string' ||
+    !r.id.trim() ||
+    typeof r.attackerRefId !== 'string' ||
+    !r.attackerRefId.trim() ||
+    typeof r.defenderRefId !== 'string' ||
+    !r.defenderRefId.trim()
+  ) {
+    return null;
+  }
+
+  const defenderOwnerId =
+    typeof r.defenderOwnerId === 'string' && r.defenderOwnerId.trim().length > 0
+      ? r.defenderOwnerId
+      : undefined;
+  const resolvedChoice =
+    typeof r.resolvedChoice === 'string' &&
+    VALID_REACTION_CHOICES.has(r.resolvedChoice as PendingReactionChoice)
+      ? (r.resolvedChoice as PendingReactionChoice)
+      : undefined;
+  const resolvedSummary =
+    typeof r.resolvedSummary === 'string' && r.resolvedSummary.trim().length > 0
+      ? r.resolvedSummary.trim()
+      : undefined;
+
+  return {
+    id: r.id,
+    attackerRefId: r.attackerRefId,
+    attackerName: typeof r.attackerName === 'string' ? r.attackerName : '',
+    defenderRefId: r.defenderRefId,
+    ...(defenderOwnerId !== undefined ? { defenderOwnerId } : {}),
+    defenderName: typeof r.defenderName === 'string' ? r.defenderName : '',
+    moveId: typeof r.moveId === 'string' ? r.moveId : '',
+    moveName: typeof r.moveName === 'string' ? r.moveName : '',
+    accuracySuccesses:
+      typeof r.accuracySuccesses === 'number' &&
+      Number.isFinite(r.accuracySuccesses)
+        ? Math.max(0, Math.floor(r.accuracySuccesses))
+        : 0,
+    isNeverMiss: Boolean(r.isNeverMiss),
+    status:
+      r.status === 'resolved' || r.status === 'dismissed'
+        ? r.status
+        : 'pending',
+    ...(resolvedChoice !== undefined ? { resolvedChoice } : {}),
+    ...(resolvedSummary !== undefined ? { resolvedSummary } : {}),
+    createdAt:
+      typeof r.createdAt === 'number' && Number.isFinite(r.createdAt)
+        ? r.createdAt
+        : 0,
+  };
+}
+
 /** Arena vuota: nessun combattente attivo, log vuoto, modificatori azzerati. */
 export function createEmptyArenaState(): ArenaState {
   return {
@@ -418,6 +560,8 @@ export function createEmptyArenaState(): ArenaState {
     attackerModifierChannels: {},
     defenderModifierChannels: {},
     combatLog: [],
+    turnTracker: createDefaultTurnTracker(1),
+    pendingReaction: null,
     ...DEFAULT_MASTER_BATTLE_OPTIONS,
   };
 }
@@ -427,12 +571,13 @@ export function normalizeArenaState(
 ): ArenaState {
   const base = createEmptyArenaState();
   if (!raw || typeof raw !== 'object') return base;
+  const round = typeof raw.round === 'number' && raw.round >= 1 ? raw.round : 1;
   return {
     ...base,
     ...raw,
     attackerId: raw.attackerId ?? null,
     defenderId: raw.defenderId ?? null,
-    round: typeof raw.round === 'number' && raw.round >= 1 ? raw.round : 1,
+    round,
     attackerActionNumber:
       typeof raw.attackerActionNumber === 'number' ? raw.attackerActionNumber : 1,
     defenderActionNumber:
@@ -442,6 +587,8 @@ export function normalizeArenaState(
     attackerModifierChannels: raw.attackerModifierChannels ?? {},
     defenderModifierChannels: raw.defenderModifierChannels ?? {},
     combatLog: Array.isArray(raw.combatLog) ? raw.combatLog : [],
+    turnTracker: normalizeTurnTracker(raw.turnTracker, round),
+    pendingReaction: normalizePendingReaction(raw.pendingReaction),
     ...normalizeMasterBattleOptions(raw),
   };
 }
@@ -1273,3 +1420,110 @@ export function formatMasterRequestCompletionLog(
 export function formatMasterRequestClosedLog(request: MasterActionRequest): string {
   return `🚫 Il Master ha chiuso la richiesta "${MASTER_REQUEST_KIND_LABEL[request.kind]}"`;
 }
+
+export interface CreatePendingReactionPromptInput {
+  attackerRefId: string;
+  attackerName: string;
+  defenderRefId: string;
+  defenderOwnerId?: string;
+  defenderName: string;
+  moveId: string;
+  moveName: string;
+  accuracySuccesses: number;
+  isNeverMiss?: boolean;
+}
+
+export function createPendingReactionPrompt(
+  input: CreatePendingReactionPromptInput,
+  now: number = Date.now(),
+): PendingReactionPrompt {
+  return {
+    id: `react_${now.toString(36)}_${Math.random().toString(36).slice(2, 7)}`,
+    attackerRefId: input.attackerRefId,
+    attackerName: input.attackerName,
+    defenderRefId: input.defenderRefId,
+    ...(input.defenderOwnerId ? { defenderOwnerId: input.defenderOwnerId } : {}),
+    defenderName: input.defenderName,
+    moveId: input.moveId,
+    moveName: input.moveName,
+    accuracySuccesses: Math.max(0, Math.floor(input.accuracySuccesses)),
+    isNeverMiss: Boolean(input.isNeverMiss),
+    status: 'pending',
+    createdAt: now,
+  };
+}
+
+export function resolvePendingReactionPrompt(
+  prompt: PendingReactionPrompt,
+  resolution: {
+    status?: 'resolved' | 'dismissed';
+    choice?: PendingReactionChoice;
+    summary?: string;
+  },
+): PendingReactionPrompt {
+  if (prompt.status !== 'pending') return prompt;
+  const nextStatus = resolution.status ?? 'resolved';
+  const trimmedSummary = resolution.summary?.trim();
+  return {
+    ...prompt,
+    status: nextStatus,
+    ...(resolution.choice !== undefined ? { resolvedChoice: resolution.choice } : {}),
+    ...(trimmedSummary ? { resolvedSummary: trimmedSummary } : {}),
+  };
+}
+
+const PENDING_REACTION_CHOICE_LABEL: Record<PendingReactionChoice, string> = {
+  dodge: 'Schivata',
+  clash: 'Scontro',
+  reaction_move: 'Mossa di Reazione',
+  take_hit: 'Incassa il colpo',
+};
+
+export function formatPendingReactionPromptLog(
+  prompt: PendingReactionPrompt,
+): string {
+  const accuracyText = prompt.isNeverMiss
+    ? 'colpo sicuro'
+    : `${prompt.accuracySuccesses} successi`;
+  return `⚡ Finestra Reazione: ${prompt.defenderName} può reagire a ${prompt.moveName} di ${prompt.attackerName} (${accuracyText})`;
+}
+
+export function formatPendingReactionResolutionLog(
+  prompt: PendingReactionPrompt,
+): string {
+  const summary = prompt.resolvedSummary?.trim();
+  if (prompt.status === 'dismissed') {
+    return `🚫 Finestra reazione chiusa per ${prompt.defenderName} (${prompt.moveName})${summary ? `: ${summary}` : ''}`;
+  }
+  const choiceLabel = prompt.resolvedChoice
+    ? PENDING_REACTION_CHOICE_LABEL[prompt.resolvedChoice]
+    : 'Reazione';
+  return `🛡️ ${prompt.defenderName} → ${choiceLabel} su ${prompt.moveName}${summary ? `: ${summary}` : ''}`;
+}
+
+export function formatTurnTrackerLog(params: {
+  event: 'roll' | 'advance' | 'next_round' | 'freeplay' | 'delay' | 'jump';
+  actorName?: string;
+  round?: number;
+  paused?: boolean;
+}): string {
+  switch (params.event) {
+    case 'roll':
+      return `🎲 Iniziativa Round ${params.round ?? 1} tirata${params.actorName ? ` — inizia ${params.actorName}` : ''}`;
+    case 'advance':
+      return params.actorName
+        ? `▶️ Turno attivo: ${params.actorName}`
+        : `🏁 Fine Round ${params.round ?? 1}`;
+    case 'next_round':
+      return `🔄 Inizio Round ${params.round ?? 1}${params.actorName ? ` — tocca a ${params.actorName}` : ''}`;
+    case 'freeplay':
+      return params.paused
+        ? '⏸️ Gioco libero (Tracker in pausa)'
+        : '▶️ Tracker turni ripreso';
+    case 'delay':
+      return `⏳ ${params.actorName ?? 'Combattente'} ritarda il turno`;
+    case 'jump':
+      return `⏭️ Turno assegnato a ${params.actorName ?? 'Combattente'}`;
+  }
+}
+

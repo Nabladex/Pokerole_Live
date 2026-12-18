@@ -4,6 +4,7 @@ import {
   DEFAULT_SCENE_CLOCK,
   applyNonStackingStatChange,
   applyRewardToTrainerAndTeam,
+  createDefaultTurnTracker,
   normalizeSceneClock,
   normalizeTrainer,
   runPartyRest,
@@ -20,11 +21,13 @@ import type {
   DetailedStatModifiers,
   GroupRestMode,
   NpcTrainer,
+  PendingReactionPrompt,
   PokemonInstance,
   PokemonSpecies,
   SceneClock,
   StatModifiers,
   Trainer,
+  TurnTrackerState,
   WeatherId,
 } from '../types';
 import {
@@ -39,6 +42,8 @@ import {
   normalizeArenaState,
   normalizeMasterBattleOptions,
   normalizePcBox,
+  normalizePendingReaction,
+  normalizeTurnTracker,
   removePokemonFromPcBox,
   swapTeamAndPcBoxPokemon,
   updatePokemonInPcBox,
@@ -55,6 +60,8 @@ export interface LiveSessionBackup {
   box: PokemonInstance[];
   selectedTeamId: string | null;
   trainer: Trainer;
+  turnTracker?: TurnTrackerState;
+  pendingReaction?: PendingReactionPrompt | null;
 }
 
 function createInitialTrainer(): Trainer {
@@ -219,6 +226,8 @@ function createInitialArena(): ArenaState {
     attackerModifierChannels: {},
     defenderModifierChannels: {},
     combatLog: [],
+    turnTracker: createDefaultTurnTracker(1),
+    pendingReaction: null,
     ...DEFAULT_MASTER_BATTLE_OPTIONS,
   };
 }
@@ -334,6 +343,19 @@ interface GameStoreState {
   patchMasterBattleOptions: (patch: Partial<MasterBattleOptions>) => void;
   advanceArenaRound: () => void;
   resetArenaEncounter: () => void;
+  setArenaTurnTracker: (tracker: TurnTrackerState) => void;
+  patchArenaTurnTracker: (patch: Partial<TurnTrackerState>) => void;
+  toggleArenaFreeplayPause: (paused?: boolean) => void;
+  setArenaPendingReaction: (prompt: PendingReactionPrompt | null) => void;
+  applyTurnSelectionToArena: (params: {
+    tracker: TurnTrackerState;
+    round?: number;
+    attackerId?: string | null;
+    defenderId?: string | null;
+    attackerActionNumber?: number;
+    defenderActionNumber?: number;
+    clearPendingReaction?: boolean;
+  }) => void;
   appendCombatLog: (
     kind: CombatLogEntry['kind'],
     text: string,
@@ -370,7 +392,14 @@ export function selectPersistedState(state: GameStoreState) {
       : state.selectedTeamId,
     wildRoster: state.wildRoster,
     npcRoster: state.npcRoster,
-    arena: state.arena,
+    arena: state.liveBackup
+      ? {
+          ...state.arena,
+          turnTracker:
+            state.liveBackup.turnTracker ?? createDefaultTurnTracker(state.arena.round),
+          pendingReaction: state.liveBackup.pendingReaction ?? null,
+        }
+      : state.arena,
   };
 }
 
@@ -433,12 +462,20 @@ export const useGameStore = create<GameStoreState>()(
       }) =>
         set((state) => {
           const normalizedBox = normalizePcBox(pcBox);
+          const isFirstEntry = !state.liveBackup;
           return {
             liveBackup: state.liveBackup ?? {
               team: state.team,
               box: state.box,
               selectedTeamId: state.selectedTeamId,
               trainer: state.trainer,
+              turnTracker: normalizeTurnTracker(
+                state.arena.turnTracker,
+                state.arena.round,
+              ),
+              pendingReaction: normalizePendingReaction(
+                state.arena.pendingReaction,
+              ),
             },
             team,
             box: normalizedBox,
@@ -452,6 +489,15 @@ export const useGameStore = create<GameStoreState>()(
               ...(inventory !== undefined ? { inventory } : {}),
               ...(megaCharges !== undefined ? { megaCharges } : {}),
             },
+            ...(isFirstEntry
+              ? {
+                  arena: {
+                    ...state.arena,
+                    turnTracker: createDefaultTurnTracker(1),
+                    pendingReaction: null,
+                  },
+                }
+              : {}),
           };
         }),
 
@@ -463,6 +509,16 @@ export const useGameStore = create<GameStoreState>()(
                 box: state.liveBackup.box ?? [],
                 selectedTeamId: state.liveBackup.selectedTeamId,
                 trainer: state.liveBackup.trainer,
+                arena: {
+                  ...state.arena,
+                  turnTracker: normalizeTurnTracker(
+                    state.liveBackup.turnTracker,
+                    state.arena.round,
+                  ),
+                  pendingReaction: normalizePendingReaction(
+                    state.liveBackup.pendingReaction,
+                  ),
+                },
                 liveBackup: null,
               }
             : {},
@@ -492,6 +548,8 @@ export const useGameStore = create<GameStoreState>()(
             attackerModifierChannels: {},
             defenderModifierChannels: {},
             combatLog: [],
+            turnTracker: createDefaultTurnTracker(1),
+            pendingReaction: null,
             ...DEFAULT_MASTER_BATTLE_OPTIONS,
           },
         }),
@@ -970,8 +1028,100 @@ export const useGameStore = create<GameStoreState>()(
             defenderModifiers: {},
             attackerModifierChannels: {},
             defenderModifierChannels: {},
+            turnTracker: createDefaultTurnTracker(1),
+            pendingReaction: null,
           },
         })),
+
+      setArenaTurnTracker: (tracker) =>
+        set((state) => ({
+          arena: {
+            ...state.arena,
+            turnTracker: normalizeTurnTracker(tracker, state.arena.round),
+          },
+        })),
+
+      patchArenaTurnTracker: (patch) =>
+        set((state) => {
+          const current = normalizeTurnTracker(
+            state.arena.turnTracker,
+            state.arena.round,
+          );
+          return {
+            arena: {
+              ...state.arena,
+              turnTracker: normalizeTurnTracker(
+                { ...current, ...patch },
+                state.arena.round,
+              ),
+            },
+          };
+        }),
+
+      toggleArenaFreeplayPause: (paused) =>
+        set((state) => {
+          const current = normalizeTurnTracker(
+            state.arena.turnTracker,
+            state.arena.round,
+          );
+          const nextPaused =
+            typeof paused === 'boolean' ? paused : !current.freeplayPaused;
+          return {
+            arena: {
+              ...state.arena,
+              turnTracker: {
+                ...current,
+                freeplayPaused: nextPaused,
+              },
+            },
+          };
+        }),
+
+      setArenaPendingReaction: (prompt) =>
+        set((state) => ({
+          arena: {
+            ...state.arena,
+            pendingReaction: normalizePendingReaction(prompt),
+          },
+        })),
+
+      applyTurnSelectionToArena: (params) =>
+        set((state) => {
+          const nextRound =
+            params.round !== undefined
+              ? Math.max(1, Math.floor(params.round))
+              : state.arena.round;
+          return {
+            arena: {
+              ...state.arena,
+              round: nextRound,
+              turnTracker: normalizeTurnTracker(params.tracker, nextRound),
+              ...(params.attackerId !== undefined
+                ? { attackerId: params.attackerId }
+                : {}),
+              ...(params.defenderId !== undefined
+                ? { defenderId: params.defenderId }
+                : {}),
+              ...(params.attackerActionNumber !== undefined
+                ? {
+                    attackerActionNumber: Math.max(
+                      1,
+                      Math.floor(params.attackerActionNumber),
+                    ),
+                  }
+                : {}),
+              ...(params.defenderActionNumber !== undefined
+                ? {
+                    defenderActionNumber: Math.max(
+                      1,
+                      Math.floor(params.defenderActionNumber),
+                    ),
+                  }
+                : {}),
+              ...(params.clearPendingReaction ? { pendingReaction: null } : {}),
+            },
+          };
+        }),
 
       appendCombatLog: (kind, text) =>
         set((state) => {
@@ -1115,6 +1265,8 @@ export const useGameStore = create<GameStoreState>()(
               defenderModifiers: {},
               attackerModifierChannels: {},
               defenderModifierChannels: {},
+              turnTracker: createDefaultTurnTracker(1),
+              pendingReaction: null,
             }),
           }));
 

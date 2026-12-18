@@ -7,7 +7,10 @@ import {
 } from 'firebase/firestore';
 import {
   DEFAULT_SCENE_CLOCK,
+  adjustCombatantActions,
   applyNonStackingStatChange,
+  getNextActionNumberForEntry,
+  recordCombatantAction,
   type GroupRewardPayload,
 } from '../engine';
 import type {
@@ -17,10 +20,13 @@ import type {
   MasterBattleOptions,
   DefenseRuleMode,
   GroupRestMode,
+  PendingReactionChoice,
+  PendingReactionPrompt,
   PokemonInstance,
   PokemonSpecies,
   RankId,
   StatModifiers,
+  TurnTrackerState,
   WeatherId,
 } from '../types';
 import { db, getRoomDocRef } from './firebase';
@@ -48,8 +54,11 @@ import {
   formatMasterRequestLog,
   normalizeMasterRequest,
   normalizePcBox,
+  normalizePendingReaction,
   normalizeRoomCode,
   normalizeRoomDocument,
+  normalizeTurnTracker,
+  resolvePendingReactionPrompt,
   stripUndefined,
   type CaughtPokemonDestination,
   type RoomDocument,
@@ -1039,4 +1048,195 @@ export async function updateRoomPcBoxPokemonTransaction(
     return { ok: true };
   });
 }
+
+export interface UpdateRoomTurnTrackerParams {
+  tracker: TurnTrackerState;
+  round?: number;
+  attackerId?: string | null;
+  defenderId?: string | null;
+  attackerActionNumber?: number;
+  defenderActionNumber?: number;
+  pendingReaction?: PendingReactionPrompt | null;
+  logEntry?: { kind: CombatLogEntry['kind']; text: string };
+}
+
+export async function updateRoomTurnTrackerTransaction(
+  roomCode: string,
+  params: UpdateRoomTurnTrackerParams,
+): Promise<void> {
+  const ref = getRoomDocRef(normalizeRoomCode(roomCode));
+  await runTransaction(db, async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists()) return;
+    const roomDoc = normalizeRoomDocument(snap.data() as RoomDocument);
+    const nextRound =
+      params.round !== undefined
+        ? Math.max(1, Math.floor(params.round))
+        : roomDoc.arena.round;
+    const normalizedTracker = normalizeTurnTracker(params.tracker, nextRound);
+    const now = Date.now();
+
+    const fields: Record<string, unknown> = {
+      'arena.turnTracker': normalizedTracker,
+      updatedAt: now,
+    };
+
+    if (params.round !== undefined) {
+      fields['arena.round'] = nextRound;
+    }
+    if (params.attackerId !== undefined) {
+      fields['arena.attackerId'] = params.attackerId;
+    }
+    if (params.defenderId !== undefined) {
+      fields['arena.defenderId'] = params.defenderId;
+    }
+    if (params.attackerActionNumber !== undefined) {
+      fields['arena.attackerActionNumber'] = Math.max(
+        1,
+        Math.floor(params.attackerActionNumber),
+      );
+    }
+    if (params.defenderActionNumber !== undefined) {
+      fields['arena.defenderActionNumber'] = Math.max(
+        1,
+        Math.floor(params.defenderActionNumber),
+      );
+    }
+    if (params.pendingReaction !== undefined) {
+      fields['arena.pendingReaction'] = normalizePendingReaction(
+        params.pendingReaction,
+      );
+    }
+    if (params.logEntry) {
+      const entry = buildLogEntry(
+        { ...roomDoc, arena: { ...roomDoc.arena, round: nextRound } },
+        params.logEntry.kind,
+        params.logEntry.text,
+      );
+      fields['arena.combatLog'] = [
+        entry,
+        ...(roomDoc.arena?.combatLog ?? []),
+      ].slice(0, 40);
+    }
+
+    tx.update(ref, stripUndefined(fields));
+  });
+}
+
+export async function adjustRoomCombatantActionCountTransaction(
+  roomCode: string,
+  refId: string,
+  options: { delta?: number; count?: number },
+): Promise<TurnTrackerState | null> {
+  const ref = getRoomDocRef(normalizeRoomCode(roomCode));
+  return runTransaction(db, async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists()) return null;
+    const roomDoc = normalizeRoomDocument(snap.data() as RoomDocument);
+    const currentTracker = normalizeTurnTracker(
+      roomDoc.arena.turnTracker,
+      roomDoc.arena.round,
+    );
+
+    const nextTracker =
+      options.delta !== undefined
+        ? adjustCombatantActions(currentTracker, refId, options.delta)
+        : recordCombatantAction(currentTracker, refId, options.count ?? 1);
+
+    const updatedEntry = nextTracker.entries.find((e) => e.refId === refId);
+    const now = Date.now();
+    const fields: Record<string, unknown> = {
+      'arena.turnTracker': nextTracker,
+      updatedAt: now,
+    };
+
+    if (updatedEntry) {
+      const nextActionNumber = getNextActionNumberForEntry(updatedEntry);
+      if (roomDoc.arena.attackerId === refId) {
+        fields['arena.attackerActionNumber'] = nextActionNumber;
+      }
+      if (roomDoc.arena.defenderId === refId) {
+        fields['arena.defenderActionNumber'] = nextActionNumber;
+      }
+    }
+
+    tx.update(ref, stripUndefined(fields));
+    return nextTracker;
+  });
+}
+
+export async function setRoomPendingReactionTransaction(
+  roomCode: string,
+  prompt: PendingReactionPrompt | null,
+  logEntry?: { kind: CombatLogEntry['kind']; text: string },
+): Promise<void> {
+  const ref = getRoomDocRef(normalizeRoomCode(roomCode));
+  await runTransaction(db, async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists()) return;
+    const roomDoc = normalizeRoomDocument(snap.data() as RoomDocument);
+    const now = Date.now();
+    const fields: Record<string, unknown> = {
+      'arena.pendingReaction': normalizePendingReaction(prompt),
+      updatedAt: now,
+    };
+    if (logEntry) {
+      const entry = buildLogEntry(roomDoc, logEntry.kind, logEntry.text);
+      fields['arena.combatLog'] = [
+        entry,
+        ...(roomDoc.arena?.combatLog ?? []),
+      ].slice(0, 40);
+    }
+    tx.update(ref, stripUndefined(fields));
+  });
+}
+
+export async function resolveRoomPendingReactionTransaction(
+  roomCode: string,
+  reactionId: string,
+  resolution: {
+    status?: 'resolved' | 'dismissed';
+    choice?: PendingReactionChoice;
+    summary?: string;
+    clearAfterResolve?: boolean;
+    logEntry?: { kind: CombatLogEntry['kind']; text: string };
+  },
+): Promise<PendingReactionPrompt | null> {
+  const ref = getRoomDocRef(normalizeRoomCode(roomCode));
+  return runTransaction(db, async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists()) return null;
+    const roomDoc = normalizeRoomDocument(snap.data() as RoomDocument);
+    const current = normalizePendingReaction(roomDoc.arena.pendingReaction);
+    if (!current || current.id !== reactionId || current.status !== 'pending') {
+      return current;
+    }
+
+    const resolved = resolvePendingReactionPrompt(current, {
+      status: resolution.status,
+      choice: resolution.choice,
+      summary: resolution.summary,
+    });
+    const now = Date.now();
+    const fields: Record<string, unknown> = {
+      'arena.pendingReaction': resolution.clearAfterResolve ? null : resolved,
+      updatedAt: now,
+    };
+    if (resolution.logEntry) {
+      const entry = buildLogEntry(
+        roomDoc,
+        resolution.logEntry.kind,
+        resolution.logEntry.text,
+      );
+      fields['arena.combatLog'] = [
+        entry,
+        ...(roomDoc.arena?.combatLog ?? []),
+      ].slice(0, 40);
+    }
+
+    tx.update(ref, stripUndefined(fields));
+    return resolved;
+  });
+}
+
 

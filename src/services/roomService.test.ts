@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import pokedexData from '../../public/data/pokedex.json';
-import { DEFAULT_SCENE_CLOCK } from '../engine';
+import { DEFAULT_SCENE_CLOCK, createDefaultTurnTracker } from '../engine';
 import {
   DEFAULT_MASTER_BATTLE_OPTIONS,
   addCaughtOrObtainedPokemonToLists,
@@ -18,11 +18,18 @@ import {
   buildRoomCombatants,
   completeMasterActionRequest,
   createMasterActionRequest,
+  createPendingReactionPrompt,
+  formatPendingReactionPromptLog,
+  formatPendingReactionResolutionLog,
+  formatTurnTrackerLog,
   isMasterRequestPendingFor,
   normalizeArenaState,
   normalizeMasterBattleOptions,
   normalizeMasterRequest,
+  normalizePendingReaction,
   normalizeRoomDocument,
+  normalizeTurnTracker,
+  resolvePendingReactionPrompt,
   createEmptyLiveBattle,
   generatePlayerId,
   generateRoomCode,
@@ -983,4 +990,216 @@ describe('PC Box & MasterBattleOptions (Blocco 2.0-C)', () => {
     useGameStore.getState().resetToDefaults();
   });
 });
+
+describe('TurnTracker & PendingReaction (Blocco 2.1-B)', () => {
+  it('is backward compatible with legacy RoomDocument and ArenaState lacking turnTracker and pendingReaction', () => {
+    const legacyDoc = makeTestRoomDoc();
+    delete legacyDoc.arena.turnTracker;
+    delete legacyDoc.arena.pendingReaction;
+    legacyDoc.arena.round = 3;
+
+    const normalizedDoc = normalizeRoomDocument(legacyDoc);
+    expect(normalizedDoc.arena.turnTracker).toEqual({
+      active: false,
+      freeplayPaused: false,
+      round: 3,
+      activeTurnRefId: null,
+      entries: [],
+    });
+    expect(normalizedDoc.arena.pendingReaction).toBeNull();
+
+    const normalizedArena = normalizeArenaState({ round: 2 });
+    expect(normalizedArena.turnTracker).toEqual(createDefaultTurnTracker(2));
+    expect(normalizedArena.pendingReaction).toBeNull();
+
+    const fresh = buildFreshRoomDocument({
+      roomCode: 'PIKA-2100',
+      hostId: 'host-1',
+      trainerName: 'Oak',
+      trainerRank: 'master',
+      defenseMode: 'videogame',
+      patchId: 'p_init',
+      now: 1000,
+    });
+    expect(fresh.arena.turnTracker).toEqual(createDefaultTurnTracker(1));
+    expect(fresh.arena.pendingReaction).toBeNull();
+
+    expect(normalizeTurnTracker(null, 4)).toEqual(createDefaultTurnTracker(4));
+    expect(normalizePendingReaction(undefined)).toBeNull();
+    expect(normalizePendingReaction({ id: 'only-id' })).toBeNull();
+  });
+
+  it('keeps TurnTrackerState and PendingReactionPrompt free of undefined fields under stripUndefined', () => {
+    const tracker = normalizeTurnTracker({
+      active: true,
+      freeplayPaused: false,
+      round: 2,
+      activeTurnRefId: 'plr_alice:starter-bulbasaur',
+      entries: [
+        {
+          refId: 'plr_alice:starter-bulbasaur',
+          ownerId: undefined,
+          displayName: 'Bulba Alice',
+          side: 'players',
+          baseInitiative: 4,
+          initiativeDie: 3,
+          initiativeTotal: 7,
+          actionsUsed: 1,
+          switchesUsedThisRound: undefined,
+          turnCompleted: false,
+          delayed: undefined,
+        },
+      ],
+    });
+
+    expect('ownerId' in tracker.entries[0]).toBe(false);
+    const cleanedTracker = stripUndefined(tracker);
+    expect(cleanedTracker).toEqual(tracker);
+    expect(JSON.stringify(cleanedTracker)).not.toContain('undefined');
+
+    const prompt = createPendingReactionPrompt(
+      {
+        attackerRefId: 'plr_alice:starter-bulbasaur',
+        attackerName: 'Bulba Alice',
+        defenderRefId: 'wild:wild-rattata',
+        defenderName: 'Rattata',
+        moveId: 'vine-whip',
+        moveName: 'Frustata',
+        accuracySuccesses: 2,
+      },
+      5000,
+    );
+    expect('defenderOwnerId' in prompt).toBe(false);
+    expect('resolvedChoice' in prompt).toBe(false);
+    expect('resolvedSummary' in prompt).toBe(false);
+    expect(stripUndefined(prompt)).toEqual(prompt);
+  });
+
+  it('isolates local turnTracker and pendingReaction from Live Session via liveBackup and selectPersistedState', () => {
+    useGameStore.getState().resetToDefaults();
+    const localTracker = {
+      active: true,
+      freeplayPaused: true,
+      round: 3,
+      activeTurnRefId: 'starter-bulbasaur',
+      entries: [
+        {
+          refId: 'starter-bulbasaur',
+          displayName: 'Bulbasaur',
+          side: 'players' as const,
+          baseInitiative: 3,
+          initiativeDie: 4,
+          initiativeTotal: 7,
+          actionsUsed: 2,
+          switchesUsedThisRound: 0,
+          turnCompleted: false,
+          delayed: false,
+        },
+      ],
+    };
+    const localPrompt = createPendingReactionPrompt(
+      {
+        attackerRefId: 'starter-bulbasaur',
+        attackerName: 'Bulbasaur',
+        defenderRefId: 'wild-pidgey-initial',
+        defenderName: 'Pidgey',
+        moveId: 'tackle',
+        moveName: 'Azione',
+        accuracySuccesses: 2,
+      },
+      1000,
+    );
+
+    useGameStore.getState().setArenaTurnTracker(localTracker);
+    useGameStore.getState().setArenaPendingReaction(localPrompt);
+
+    useGameStore.getState().enterLiveSession({
+      team: [makeDummyPokemon('live-1', 'Pikachu')],
+      trainerName: 'LiveAsh',
+      trainerRank: 'standard',
+    });
+
+    const inLive = useGameStore.getState();
+    expect(inLive.arena.turnTracker).toEqual(createDefaultTurnTracker(1));
+    expect(inLive.arena.pendingReaction).toBeNull();
+
+    const persisted = selectPersistedState(inLive);
+    expect(persisted.arena.turnTracker).toEqual(localTracker);
+    expect(persisted.arena.pendingReaction).toEqual(localPrompt);
+
+    // Mutate live state, then exitLiveSession -> local state is restored
+    useGameStore.getState().toggleArenaFreeplayPause(true);
+    expect(useGameStore.getState().arena.turnTracker?.freeplayPaused).toBe(true);
+
+    useGameStore.getState().exitLiveSession();
+    const afterExit = useGameStore.getState();
+    expect(afterExit.arena.turnTracker).toEqual(localTracker);
+    expect(afterExit.arena.pendingReaction).toEqual(localPrompt);
+    expect(afterExit.liveBackup).toBeNull();
+
+    // Atomic selection + resetArenaEncounter
+    useGameStore.getState().applyTurnSelectionToArena({
+      tracker: localTracker,
+      round: 4,
+      attackerId: 'starter-pikachu',
+      defenderId: 'wild-pidgey-initial',
+      attackerActionNumber: 3,
+      defenderActionNumber: 2,
+      clearPendingReaction: true,
+    });
+    const afterApply = useGameStore.getState().arena;
+    expect(afterApply.round).toBe(4);
+    expect(afterApply.attackerId).toBe('starter-pikachu');
+    expect(afterApply.attackerActionNumber).toBe(3);
+    expect(afterApply.defenderActionNumber).toBe(2);
+    expect(afterApply.pendingReaction).toBeNull();
+
+    useGameStore.getState().resetArenaEncounter();
+    expect(useGameStore.getState().arena.turnTracker).toEqual(
+      createDefaultTurnTracker(1),
+    );
+    expect(useGameStore.getState().arena.pendingReaction).toBeNull();
+    useGameStore.getState().resetToDefaults();
+  });
+
+  it('creates and idempotently resolves PendingReactionPrompt with combat log formatting', () => {
+    const prompt = createPendingReactionPrompt(
+      {
+        attackerRefId: 'plr_alice:starter-bulbasaur',
+        attackerName: 'Bulba Alice',
+        defenderRefId: 'plr_bob:starter-pikachu',
+        defenderOwnerId: 'plr_bob',
+        defenderName: 'Sparky',
+        moveId: 'vine-whip',
+        moveName: 'Frustata',
+        accuracySuccesses: 3,
+      },
+      7000,
+    );
+    expect(prompt.id).toMatch(/^react_/);
+    expect(prompt.status).toBe('pending');
+    expect(formatPendingReactionPromptLog(prompt)).toContain('Frustata');
+
+    const resolved = resolvePendingReactionPrompt(prompt, {
+      choice: 'dodge',
+      summary: 'Schivato con 4 successi',
+    });
+    expect(resolved.status).toBe('resolved');
+    expect(resolved.resolvedChoice).toBe('dodge');
+    expect(resolved.resolvedSummary).toBe('Schivato con 4 successi');
+    expect(formatPendingReactionResolutionLog(resolved)).toContain('Schivata');
+
+    // Second resolution is a no-op (idempotent)
+    const second = resolvePendingReactionPrompt(resolved, {
+      status: 'dismissed',
+      choice: 'take_hit',
+      summary: 'Altro esito',
+    });
+    expect(second).toBe(resolved);
+
+    expect(formatTurnTrackerLog({ event: 'roll', round: 2, actorName: 'Sparky' })).toContain('Round 2');
+    expect(formatTurnTrackerLog({ event: 'freeplay', paused: true })).toContain('Gioco libero');
+  });
+});
+
 

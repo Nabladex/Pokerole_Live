@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import {
+  createDefaultTurnTracker,
   executePokemonSwap,
   normalizeSceneClock,
   type GroupRewardPayload,
@@ -13,10 +14,13 @@ import type {
   DetailedStatModifiers,
   GroupRestMode,
   NpcTrainer,
+  PendingReactionChoice,
+  PendingReactionPrompt,
   PokemonInstance,
   PokemonSpecies,
   SceneClock,
   StatModifiers,
+  TurnTrackerState,
   WeatherId,
 } from '../types';
 import { useGameStore } from './useGameStore';
@@ -37,6 +41,7 @@ import {
 } from '../services/roomHelpers';
 import {
   addRoomCaughtPokemonTransaction,
+  adjustRoomCombatantActionCountTransaction,
   appendRoomCombatLogTransaction,
   clearRoomMasterRequestTransaction,
   completeRoomMasterRequestTransaction,
@@ -52,8 +57,10 @@ import {
   patchRoomMasterBattleOptions as patchRoomMasterBattleOptionsService,
   patchRoomPokemonTransaction,
   removeRoomPcBoxPokemonTransaction,
+  resolveRoomPendingReactionTransaction,
   runRoomGroupRestTransaction,
   sendWildToRoomArenaTransaction,
+  setRoomPendingReactionTransaction,
   subscribeToRoom,
   swapRoomTeamWithPcBoxTransaction,
   syncPlayerEntry,
@@ -61,7 +68,9 @@ import {
   transferRoomMoneyTransaction,
   updateRoomFields,
   updateRoomPcBoxPokemonTransaction,
+  updateRoomTurnTrackerTransaction,
   withdrawRoomPokemonFromPcBoxTransaction,
+  type UpdateRoomTurnTrackerParams,
 } from '../services/roomService';
 
 let unsubscribeRoom: (() => void) | null = null;
@@ -141,6 +150,25 @@ interface RoomStoreState {
   resetRoomModifiers: (side: 'attacker' | 'defender') => Promise<void>;
   advanceRoomRound: () => Promise<void>;
   resetRoomEncounter: () => Promise<void>;
+  setRoomTurnTracker: (params: UpdateRoomTurnTrackerParams) => Promise<void>;
+  adjustRoomCombatantActions: (
+    refId: string,
+    options: { delta?: number; count?: number },
+  ) => Promise<TurnTrackerState | null>;
+  setRoomPendingReaction: (
+    prompt: PendingReactionPrompt | null,
+    logEntry?: { kind: CombatLogEntry['kind']; text: string },
+  ) => Promise<void>;
+  resolveRoomPendingReaction: (
+    reactionId: string,
+    resolution: {
+      status?: 'resolved' | 'dismissed';
+      choice?: PendingReactionChoice;
+      summary?: string;
+      clearAfterResolve?: boolean;
+      logEntry?: { kind: CombatLogEntry['kind']; text: string };
+    },
+  ) => Promise<PendingReactionPrompt | null>;
   setRoomWeather: (weather: WeatherId) => Promise<void>;
   setRoomSceneClock: (patch: Partial<SceneClock>) => Promise<void>;
   updateRoomBattlefield: (
@@ -840,6 +868,8 @@ export const useRoomStore = create<RoomStoreState>()(
             'arena.defenderModifiers': {},
             'arena.attackerModifierChannels': {},
             'arena.defenderModifierChannels': {},
+            'arena.turnTracker': createDefaultTurnTracker(1),
+            'arena.pendingReaction': null,
             'liveBattle.sceneIgnoredPain': {},
             'liveBattle.attackerInit': null,
             'liveBattle.defenderInit': null,
@@ -852,6 +882,56 @@ export const useRoomStore = create<RoomStoreState>()(
             'liveBattle.throwRollResult': null,
           });
         });
+      },
+
+      setRoomTurnTracker: async (params) => {
+        await runRoomMutation(get, set, async (roomCode) => {
+          await updateRoomTurnTrackerTransaction(roomCode, params);
+        });
+      },
+
+      adjustRoomCombatantActions: async (refId, options) => {
+        const state = get();
+        if (!state.roomCode) return null;
+        try {
+          const next = await adjustRoomCombatantActionCountTransaction(
+            state.roomCode,
+            refId,
+            options,
+          );
+          if (get().errorMessage) {
+            set({ errorMessage: null });
+          }
+          return next;
+        } catch (err) {
+          set({ errorMessage: formatFirestoreError(err) });
+          return null;
+        }
+      },
+
+      setRoomPendingReaction: async (prompt, logEntry) => {
+        await runRoomMutation(get, set, async (roomCode) => {
+          await setRoomPendingReactionTransaction(roomCode, prompt, logEntry);
+        });
+      },
+
+      resolveRoomPendingReaction: async (reactionId, resolution) => {
+        const state = get();
+        if (!state.roomCode) return null;
+        try {
+          const res = await resolveRoomPendingReactionTransaction(
+            state.roomCode,
+            reactionId,
+            resolution,
+          );
+          if (get().errorMessage) {
+            set({ errorMessage: null });
+          }
+          return res;
+        } catch (err) {
+          set({ errorMessage: formatFirestoreError(err) });
+          return null;
+        }
       },
 
       setRoomWeather: async (weather) => {
