@@ -1,55 +1,48 @@
-# Pokérole Live (`Pokerole-Live-`)
+# Pokérole Live (`v3.0.0`)
 
-Web app statica per gestire e automatizzare sessioni del gioco di ruolo **Pokérole 3.0** (basata sul *Corebook ITA v3.0*), riducendo al minimo calcoli e burocrazia sia in modalità locale/offline che in multiplayer in tempo reale.
+Web app statica per gestire e automatizzare sessioni del gioco di ruolo **Pokérole 3.0** (basata sul *Corebook ITA v3.0*), sia in modalità locale/offline che in multiplayer in tempo reale.
 
-- **App Live:** [https://jeffryhdbg-coder.github.io/Pokerole-Live-/](https://nabladex.github.io/Pokerole_Live/)
-- **Repository GitHub:** https://github.com/jeffryhdbg-coder/Pokerole-Live-
+Progettata per azzerare calcoli e burocrazia al tavolo — con un'interfaccia stile videogioco Pokémon per i Giocatori e controlli tattici completi per il Master — **senza mai imporre blocchi rigidi che ostacolino il roleplay** (ogni automazione prevede avvisi morbidi o override del Master).
+
+- **App Live:** https://nabladex.github.io/Pokerole_Live/
+- **Repository GitHub:** https://github.com/Nabladex/Pokerole_Live
 
 ---
 
 ## Funzionalità principali
 
-### 1. Dataset ufficiale Pokérole 3.0
-- **1.239 Pokémon** (incluse Mega, Gigamax e forme regionali) con PS Base, limiti statistiche, Abilità e learnset per Rango.
-- **852 Mosse** (Fisiche, Speciali, Supporto, incluse 33 mosse sonore con flag `isSound` e costi in Volontà) con potenza, precisione, tag e Dadi Opportunità.
-- **314 Abilità** (con normalizzazione completa degli slug italiani e inglesi), **25 Nature ufficiali italiane**, **tabella completa dei 18 Tipi** e tutti gli **8 Ranghi** (*Iniziale → Campione*).
+### 1. Dataset completo Pokérole 3.0 ITA
+- **1.239 Pokémon** (incluse Mega, Gigamax e forme regionali) con sprite ufficiali, PS Base, limiti statistiche, Abilità e learnset per Rango.
+- **852 Mosse** (Fisiche, Speciali, Supporto, mosse sonore, multi-colpo, a 2 turni/Fuori Tiro e formule speciali) con potenza, precisione, tag e Dadi Opportunità.
+- **314 Abilità** (normalizzate IT/EN con ampia copertura meccanica in lotta e fuori lotta), **142+ Oggetti** (Poké Ball, cure, Strumenti Tenuti reattivi, Vitamine, Pietre e strumenti da scambio), **25 Nature ufficiali italiane**, **tabella completa dei 18 Tipi** e tutti gli **8 Ranghi** (*Iniziale → Campione*).
 
-### 2. Squadra, Box/PC & Progressione
-- Gestione della squadra (fino a 6 Pokémon) con sprite ufficiali e riserve nel **Box / PC**.
-- Doppia interfaccia selezionabile in qualsiasi momento:
-  - **Giocatore:** scheda riepilogativa pulita (*Statistiche* e *Mosse*) con modalità *Modifica / Level Up* dedicata.
-  - **Master:** vista tattica completa sempre accessibile.
-- **Level Up di Rango in 1 clic**, **Evoluzione** interattiva, **Superare i Limiti**, **Riallenamento**, **Sessione di Allenamento**, **Riposo / Accampamento** e **Pensione Pokémon**.
+### 2. Arena di Combattimento, Lotte 2v2 / Orde & Trasformazioni
+- **Doppia interfaccia selezionabile in qualsiasi momento:**
+  - **Giocatore:** layout stile videogioco Pokémon (*Campo*, *Box Dialogo RPG*, menu *LOTTA / BORSA / CATTURA / SQUADRA / AZIONI*) con badge efficacia, selettore multi-colpo, cambi guidati su KO/Pivot e gestione automatica delle richieste dal Master.
+  - **Master:** pannello tattico completo con 4 toggle rapidi di override, subentro 1-clic per squadre PNG e card *Fine Lotta & Ricompense*.
+- **Flusso Lotta Zero Clic & Turni:** Barra Turni unificata (`TurnTracker`) con conteggio azioni `0/5`, Allenatore in turno, *Distortozona*, *Pausa Roleplay*, risoluzione colpo atomica 1-tocco e Finestra di Reazione Live 1-tocco (*Schiva / Contrasta / Mossa di Reazione / Incassa*).
+- **Lotte Multiple 2v2 & Orde (2–5 nemici):** schieramenti multipli, selezione bersagli 1-tocco, risoluzione ad area multi-bersaglio e coda di reazioni parallele in Stanza Live.
+- **Meccaniche avanzate:** Trasformazioni in lotta (**Megaevoluzione**, **Dynamax / Gigamax**, **Teracristallizzazione**, **Mosse Z**, **Morfosintonia**), *Sostituto*, *Staffetta*, *Ultimocanto*, *Trasformazione / Sosia*, *Raccattapalle*, Manovre Neutrali, Riparo, Meteo, Campi, Schermi, Trappole d'ingresso, Bacche e Strumenti Tenuti reattivi (*Assorbisfera*, *Bitorzolelmo*, *Erbachiara*, *Mentalerba*, *Palloncino*, *Vulneropolizza*, *Creta Luce*, *Focalnastro*, *Vigorerba*, ecc.).
 
-### 3. Scheda Allenatore, Zaino, Pokémarket & Prove
-- Scheda Allenatore completa: Attributi Fisici e Sociali, 16 Abilità ufficiali + Extra, PS/PV/stati con riposo, Medaglie, Traguardi e prove/tiri fuori combattimento (inclusa modalità **Tiro Contrapposto A vs B** con calcolo automatico di successi netti e vincitore).
-- **Zaino & Pokémarket:** catalogo oggetti (`items.json`), acquisto, vendita al 50%, **Spesa Libera / Servizio** con preset rapidi, cure/stati/revitalizzanti (incluse cure dei danni letali) e **Strumenti Tenuti** attivi in lotta (*Assorbisfera*, *Bitorzolelmo*, *Baccacedro*, ecc.).
+### 3. Squadra, Box PC, Pokédex & Vita di Campagna
+- **Squadra & Box PC sincronizzato:** fino a 6 Pokémon in squadra con smistamento automatico nel **Box PC** oltre il 6° Pokémon, **Level Up 1-clic**, **Evoluzioni** (incluse Pietre ed Evoluzioni da Scambio), **Vitamine**, **Allenamento**, **Pensione Pokémon** e **Uova**.
+- **Scheda Allenatore, Zaino, Pokémarket & Crafting:** Attributi Fisici/Sociali, 16 Abilità + Extra, Medaglie, Fiocchi, badge Promozione Rango, Pokédex interattivo (**Visti / Catturati**), prove standard e **Tiro Contrapposto A vs B**, cure/Medicina e **Crafting rapido**.
+- **Gare Pokémon (*Contests*):** modalità dedicata completa con fasi di Introduzione ed Esibizione, affinità categoria, *Hype* del pubblico, Intralcio/Jam e assegnazione del Fiocco.
 
-### 4. Arena di Combattimento, Trasformazioni & Cattura
-- **Arena Giocatore** a 3 fasce ispirata ai videogiochi Pokémon (*Campo*, *Box di Dialogo RPG*, menu *LOTTA / CATTURA / SQUADRA / AZIONI*) e **Arena Master** completa.
-- Calcolo automatico di **Precisione**, **Schivata / Contrasto**, **Danno** (STAB, Efficacia Tipo, Critici, regola dei 0 successi), **Iniziativa**, **Dadi Opportunità**, **Penalità da Dolore** con spesa PV e **Manovre Neutrali**.
-- **Trasformazioni in lotta:** Megaevoluzione, Dynamax / Gigamax, Teracristallizzazione, Mosse Z e Morfosintonia.
-- Gestione di stati alterati, modificatori non cumulabili, meteo completo, campi, barriere, trappole d'ingresso, lotte multiple/Orde e **attivazione guidata 1-clic del Master** per abilità d'ingresso, meteo e campo.
-- **Cattura** collegata allo Zaino, al tiro di Lancio e allo **Stato Scena / Ambiente** (con collegamento automatico a *Scuro Ball* e *Sub Ball*).
-
-### 5. Pannello Master, Tempo di Scena & Stanze Live
-- Generatore di Pokémon selvatici (con 8 Habitat e Orde) e gestione **Allenatori PNG / Capipalestra**.
-- **Ricompense & Spese di Gruppo** in 1 clic (`₽`, `+PA`, `N×` oggetti) e **trasferimenti rapidi** di `₽` e oggetti tra partecipanti.
-- **Stato Scena & Tempo Condiviso** (Giorno, Giorno/Notte, Ambiente) con promemoria per abilità narrative/giornaliere e **Riposo / Centro Pokémon di Gruppo** in 1 clic.
-- **Toolkit Rapido Master:** Cheat-Sheet del Corebook in 1 clic, micro-generatori al volo (*Nome PNG*, *Imprevisto di Viaggio*, *Bottino per Rango*), **Tracker Iniziativa** multi-combattente e **Tiri Segreti**.
-- **Stanze Live** su **Firebase Firestore** con codice stanza (es. `PIKA-4821`) per sincronizzare in tempo reale Arena, squadre, selvatici, scena e log tra Master e giocatori, oltre a salvataggio automatico su `localStorage` ed **Esporta / Importa JSON**.
+### 4. Pannello Master, Mondo Vivo & Stanze Live
+- **Stanze Live su Firebase Firestore:** sincronizzazione in tempo reale tramite codice stanza (es. `PIKA-4821`) di Arena, squadre, Box PC, selvatici, Gare, Diario e log, isolata dal salvataggio offline su `localStorage`.
+- **Strumenti di Campagna:** **Richieste Rapide del Master** (*Prompt-to-Action* con apertura precompilata lato Giocatore), **Prove Estese di gruppo Live**, **Diario & Bacheca di Sessione condivisa**, **Orologio di Scena** con **Tick Manuale Nuovo Giorno** (+1/+N giorni) e **Centro Pokémon di Gruppo** 1-clic.
+- **Generazione & Gestione:** 8 Habitat, Generatore Orde, Roster Allenatori PNG / Capipalestra, Ricompense/Spese di gruppo, scambi Live di oggetti/Pokémon, Tiri Segreti, Cheat-Sheet Corebook e **Backup Campagna** (Export / Import Snapshot JSON della Stanza Live).
 
 ---
 
-## Stack Tecnico
+## Stack Tecnico & Qualità
 
-- **Frontend:** React, TypeScript, Vite, Tailwind CSS, Lucide React
-- **Stato & Persistenza:** Zustand (`localStorage`) + Firebase Firestore (Stanze Live)
-- **Testing & Deploy:** Vitest, Oxlint, GitHub Actions → GitHub Pages
+- **Frontend:** React, TypeScript, Vite (con code-splitting lazy), Tailwind CSS, Lucide React
+- **Stato & Persistenza:** Zustand (`localStorage` + Export/Import JSON) + Firebase Firestore (Stanze Live)
+- **Qualità & Deploy:** Vitest (**168/168 test verdi**), TypeScript (`0` errori), Oxlint (`0` errori, `0` warning), GitHub Actions → GitHub Pages
 
----
-
-## Sviluppo Locale
+### Sviluppo Locale
 
 ```bash
 # Installa le dipendenze
@@ -64,6 +57,15 @@ npm test
 # Verifica tipi, lint e build di produzione
 npx tsc -b && npm run lint && npm run build
 ```
+
+---
+
+## Gratuità, Non Affiliazione, Privacy & Uso dell'IA
+
+- **Progetto gratuito e non commerciale:** **Pokérole Live** è un progetto 100% gratuito, senza costi nascosti, abbonamenti o finalità commerciali, realizzato per facilitare le sessioni di gioco al tavolo e online.
+- **Nessuna affiliazione ufficiale:** questo progetto è un tool amatoriale/comunitario e **non** è affiliato, sponsorizzato, approvato o collegato in alcun modo a **The Pokémon Company**, **Game Freak**, **Nintendo** (o ai rispettivi detentori dei marchi), né agli autori o al team ufficiale di **Pokérole**. Tutti i nomi, i marchi e i riferimenti legati al mondo Pokémon e a Pokérole appartengono ai rispettivi proprietari.
+- **Trasparenza sull'uso dell'Intelligenza Artificiale:** lo sviluppo di Pokérole Live è stato realizzato con il supporto dell'Intelligenza Artificiale per l'estrazione e la strutturazione dei dataset dal *Corebook ITA v3.0* (`public/data/*.json`), la progettazione iterativa del motore di regole (`src/engine/`), dell'interfaccia Giocatore/Master (`src/components/`) e della sincronizzazione delle Stanze Live. Ogni funzionalità è stata affiancata da direzione e revisione umana sul manuale, una suite di test automatici (`Vitest`, `TypeScript`, `Oxlint`) e verifiche pratiche di gioco.
+- **Privacy e dati:** l'app non richiede registrazione e non utilizza cookie pubblicitari né sistemi di profilazione. I dati locali restano nel browser dell'utente (`localStorage`); solo scegliendo di creare o entrare in una **Stanza Live** i dati della sessione di gioco vengono sincronizzati su Google Firebase Firestore. Gli sprite dei Pokémon sono caricati da risorse esterne (PokéAPI / GitHub) senza inviare dati personali dell'utente. Maggiori dettagli sono disponibili nella modale **Privacy & Info** direttamente dentro l'app.
 
 ---
 
@@ -99,12 +101,3 @@ If you are developing a production application, we recommend enabling type-aware
 ```
 
 See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
-
-### Crediti e attribuzioni
-- **Sistema di gioco:** *Pokérole* appartiene ai rispettivi creatori/detentori. Questo progetto è un tool fan-made, amatoriale e non commerciale, non affiliato né approvato dagli autori ufficiali.
-- **Sprite e dati Pokémon:** gli sprite e le relative risorse grafiche recuperate tramite PokéAPI (`PokeAPI/sprites`) appartengono ai rispettivi autori e detentori dei diritti; l'uso avviene a scopo illustrativo/amatoriale all'interno del tool.
-- **Licenza:** il codice originale del repository è rilasciato sotto licenza GPL-3.0 (salvo diversa indicazione su asset o librerie di terze parti).
-
-## Disclaimer
-**Pokerole-Live-** è un progetto amatoriale, gratuito e senza scopo di lucro creato da fan per uso personale.  
-La licenza GNU GPLv3 copre esclusivamente il codice sorgente originale di questa applicazione. Pokémon e i relativi nomi/marchi sono proprietà di Nintendo, Creatures Inc. e Game Freak; Pokérole è un progetto fan-made indipendente. Questo sito non è affiliato, approvato né sponsorizzato da nessuno di questi soggetti.
