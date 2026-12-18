@@ -50,26 +50,32 @@ import {
   applyNonStackingStatChange,
   applyVolatileBadges,
   attemptCapture,
+  buildBattleVictorySummary,
   calculateAccuracyPool,
   calculateCaptureParameters,
   calculateDamagePool,
   calculateDerivedStats,
   canUserAdvanceTurn,
   checkOutOfRangeIntangibility,
+  cleanPokemonAfterBattle,
   clearFlinchAfterAction,
   createDefaultTurnTracker,
   createEmptyBattlefield,
   createEmptyTransformation,
+  createTrainerTurnEntry,
   delayActiveTurn,
   deriveCaptureFlagsFromSceneClock,
+  detectEntryAbilityPrompt,
   detectMoveMultiHit,
   detectMoveRecoil,
   detectMoveTwoTurn,
   detectTwoTurnMove,
   evaluateTwoTurnMoveStart,
-  getDisobedienceStatus,
+  evaluateWildEscape,
+  findNpcTrainerForPokemon,
+  getAliveNpcTeamPokemon,
+  getCombatDisobedienceInfo,
   getDynamaxMoveNameIt,
-  getEntryAbilityPrompt,
   getInventoryCount,
   getMorphosynchroInfo,
   getNextActionNumberForEntry,
@@ -95,19 +101,18 @@ import {
   resolvePostMoveEffects,
   resolveReaction,
   rollAccuracy,
+  rollCombatDisobedienceCheck,
   rollDamage,
   rollTurnTrackerInitiatives,
   sortTurnEntries,
   spendMoveWillPoint,
   startNextRoundInTracker,
   upsertCombatantInTracker,
-  type EntryAbilityPrompt,
+  type EvaluateWildEscapeResult,
   type TurnTrackerCombatantInput,
   type TurnTrackerSwitchInput,
   rollDicePool,
-  rollDisobedienceCheck,
   rollEnvChallengeEndOfRound,
-  rollFleeAttempt,
   rollInitiative,
   rollMorphosynchroStatusCure,
   rollPokemonManeuver,
@@ -135,10 +140,13 @@ import {
   formatPendingReactionPromptLog,
   formatPendingReactionResolutionLog,
   formatTurnTrackerLog,
+  makeCombatantRef,
   normalizeMasterBattleOptions,
   resolvePendingReactionPrompt,
   resolveRoomCombatant,
   type CombatHitResolutionPayload,
+  type CompleteBattleWithRewardsPayload,
+  type DeployNpcReplacementPayload,
   type RoomCombatant,
   type RoomLiveBattleState,
   type RoomThrowRollResult,
@@ -149,7 +157,9 @@ import {
   DEFAULT_ONE_TAP_HIT_CHECKLIST,
   type ArenaState,
   type BattlefieldState,
+  type BattleVictorySummary,
   type CombatLogEntry,
+  type CombatantTurnEntry,
   type CombatantTurnSide,
   type CoverLevel,
   type DetailedStatModifiers,
@@ -159,7 +169,9 @@ import {
   type MasterBattleOptions,
   type MasterSwitchPokemonRequest,
   type MoveData,
+  type NpcTrainer,
   type OneTapHitChecklist,
+  type PendingEntryAbilityPrompt,
   type PendingReactionChoice,
   type PokeBallId,
   type PokemonInstance,
@@ -168,6 +180,7 @@ import {
   type StatModifiers,
   type StatusAilmentId,
   type TerrainId,
+  type Trainer,
   type TurnTrackerState,
   type WeatherId,
 } from '../types';
@@ -249,6 +262,7 @@ export function ArenaTab({
   const uiRole = useGameStore((s) => s.uiRole);
   const team = useGameStore((s) => s.team);
   const wildRoster = useGameStore((s) => s.wildRoster);
+  const npcRoster = useGameStore((s) => s.npcRoster);
   const trainer = useGameStore((s) => s.trainer);
   const defenseMode = useGameStore((s) => s.defenseMode);
   const weather = useGameStore((s) => s.weather);
@@ -283,6 +297,19 @@ export function ArenaTab({
   );
   const commitCombatHitResolution = useGameStore(
     (s) => s.commitCombatHitResolution,
+  );
+  const enqueueEntryAbilityPrompts = useGameStore(
+    (s) => s.enqueueEntryAbilityPrompts,
+  );
+  const applyEntryAbilityPrompt = useGameStore(
+    (s) => s.applyEntryAbilityPrompt,
+  );
+  const dismissEntryAbilityPrompt = useGameStore(
+    (s) => s.dismissEntryAbilityPrompt,
+  );
+  const deployNpcReplacement = useGameStore((s) => s.deployNpcReplacement);
+  const completeBattleWithRewards = useGameStore(
+    (s) => s.completeBattleWithRewards,
   );
   const appendCombatLog = useGameStore((s) => s.appendCombatLog);
   const clearCombatLog = useGameStore((s) => s.clearCombatLog);
@@ -323,6 +350,21 @@ export function ArenaTab({
   );
   const commitRoomCombatHitResolution = useRoomStore(
     (s) => s.commitRoomCombatHitResolution,
+  );
+  const enqueueRoomEntryAbilityPrompts = useRoomStore(
+    (s) => s.enqueueRoomEntryAbilityPrompts,
+  );
+  const applyRoomEntryAbilityPrompt = useRoomStore(
+    (s) => s.applyRoomEntryAbilityPrompt,
+  );
+  const dismissRoomEntryAbilityPrompt = useRoomStore(
+    (s) => s.dismissRoomEntryAbilityPrompt,
+  );
+  const deployRoomNpcReplacement = useRoomStore(
+    (s) => s.deployRoomNpcReplacement,
+  );
+  const completeRoomBattleWithRewards = useRoomStore(
+    (s) => s.completeRoomBattleWithRewards,
   );
   const setRoomWeather = useRoomStore((s) => s.setRoomWeather);
   const updateRoomBattlefield = useRoomStore((s) => s.updateRoomBattlefield);
@@ -493,6 +535,301 @@ export function ArenaTab({
         : null,
     [activeTurnTracker.entries, attackerRefId],
   );
+
+  // Blocco 2.2-D: NPC Roster, Pending Entry Abilities, Victory Card, Escape & Disobedience
+  const activeNpcRoster = useMemo(
+    () => (isLive && roomDoc ? (roomDoc.npcRoster ?? []) : npcRoster),
+    [isLive, roomDoc, npcRoster],
+  );
+  const pendingEntryAbilities = useMemo(
+    () => activeArena.pendingEntryAbilities ?? [],
+    [activeArena.pendingEntryAbilities],
+  );
+  const [dismissedVictoryKey, setDismissedVictoryKey] = useState<string | null>(
+    null,
+  );
+  const [victoryFormOverrides, setVictoryFormOverrides] = useState<{
+    key: string;
+    money: number;
+    tp: number;
+    cleanArena: boolean;
+    selectedPlayerIds: string[];
+  } | null>(null);
+  const [lastCapturedWildInfo, setLastCapturedWildInfo] = useState<{
+    pokemonId: string;
+    name: string;
+    isBossOrAlpha: boolean;
+    round: number;
+  } | null>(null);
+  const [escapeMasterOverride, setEscapeMasterOverride] = useState(false);
+  const [lastWildEscapeResult, setLastWildEscapeResult] =
+    useState<EvaluateWildEscapeResult | null>(null);
+
+  const activeNpcTrainer = useMemo<NpcTrainer | null>(() => {
+    if (defender) {
+      const fromDef = findNpcTrainerForPokemon(
+        activeNpcRoster,
+        defender.instanceId,
+        activeArena.activeNpcTrainerId,
+      );
+      if (fromDef) return fromDef;
+    }
+    if (attacker) {
+      const fromAtk = findNpcTrainerForPokemon(
+        activeNpcRoster,
+        attacker.instanceId,
+        activeArena.activeNpcTrainerId,
+      );
+      if (fromAtk) return fromAtk;
+    }
+    if (activeArena.activeNpcTrainerId) {
+      return (
+        activeNpcRoster.find((n) => n.id === activeArena.activeNpcTrainerId) ??
+        null
+      );
+    }
+    return null;
+  }, [activeNpcRoster, activeArena.activeNpcTrainerId, attacker, defender]);
+
+  const koNpcPrompt = useMemo(() => {
+    const checkSlot = (
+      side: 'attacker' | 'defender',
+      pkmn: PokemonInstance | null,
+      refId: string | null,
+    ) => {
+      if (!pkmn || !refId || pkmn.currentHp > 0) return null;
+      const npc = findNpcTrainerForPokemon(
+        activeNpcRoster,
+        pkmn.instanceId,
+        activeArena.activeNpcTrainerId,
+      );
+      if (!npc) return null;
+      const aliveMembers = getAliveNpcTeamPokemon(npc);
+      if (aliveMembers.length === 0) return null;
+      return {
+        side,
+        koPokemon: pkmn,
+        koRefId: refId,
+        npcTrainer: npc,
+        aliveMembers,
+        totalCount: npc.team.length,
+      };
+    };
+    return (
+      checkSlot('defender', defender, defenderRefId) ??
+      checkSlot('attacker', attacker, attackerRefId)
+    );
+  }, [
+    activeNpcRoster,
+    activeArena.activeNpcTrainerId,
+    attacker,
+    attackerRefId,
+    defender,
+    defenderRefId,
+  ]);
+
+  const roomPlayersList = useMemo(
+    () =>
+      isLive && roomDoc
+        ? Object.values(roomDoc.players ?? {}).sort((a, b) =>
+            a.trainerName.localeCompare(b.trainerName, 'it'),
+          )
+        : [],
+    [isLive, roomDoc],
+  );
+
+  const defaultVictoryPlayerIds = useMemo(() => {
+    if (!isLive || roomPlayersList.length === 0) return [];
+    const nonMasters = roomPlayersList.filter((p) => p.role !== 'master');
+    return (nonMasters.length > 0 ? nonMasters : roomPlayersList).map(
+      (p) => p.playerId,
+    );
+  }, [isLive, roomPlayersList]);
+
+  const victoryCandidate = useMemo<{
+    key: string;
+    summary: BattleVictorySummary;
+    reasonLabel: string;
+  } | null>(() => {
+    // Collect participant player-side Pokémon IDs
+    const participantIds = new Set<string>();
+    for (const entry of activeTurnTracker.entries) {
+      if (entry.entityKind === 'trainer' || entry.side !== 'players') continue;
+      if (isLive) {
+        const c = roomCombatants.find((rc) => rc.refId === entry.refId);
+        if (c && c.ownerId !== 'wild') participantIds.add(c.pokemon.instanceId);
+      } else {
+        const p = team.find((tp) => tp.instanceId === entry.refId);
+        if (p) participantIds.add(p.instanceId);
+      }
+    }
+    if (isLive) {
+      if (attackerCombatant && attackerCombatant.ownerId !== 'wild') {
+        participantIds.add(attackerCombatant.pokemon.instanceId);
+      }
+      if (defenderCombatant && defenderCombatant.ownerId !== 'wild') {
+        participantIds.add(defenderCombatant.pokemon.instanceId);
+      }
+    } else {
+      if (attacker && !attacker.isWild) participantIds.add(attacker.instanceId);
+      if (defender && !defender.isWild) participantIds.add(defender.instanceId);
+    }
+    if (participantIds.size === 0 && !isLive) {
+      for (const p of team) {
+        if (p.currentHp > 0) participantIds.add(p.instanceId);
+      }
+    }
+    const participantList = Array.from(participantIds);
+
+    // 1. NPC battle victory: all Pokémon in activeNpcTrainer.team are KO
+    if (
+      activeNpcTrainer &&
+      activeNpcTrainer.team.length > 0 &&
+      activeNpcTrainer.team.every((p) => p.currentHp <= 0)
+    ) {
+      const key = `npc:${activeNpcTrainer.id}:${activeNpcTrainer.team.map((p) => p.instanceId).join(',')}`;
+      return {
+        key,
+        summary: buildBattleVictorySummary({
+          encounterKind: 'npc',
+          npcTrainer: activeNpcTrainer,
+          participantPokemonIds: participantList,
+          grantVictory: true,
+        }),
+        reasonLabel: `Squadra di ${activeNpcTrainer.name} sconfitta`,
+      };
+    }
+
+    // 2. Wild battle victory: at least 1 wild opponent involved and all wild opponents are KO or just captured
+    if (!activeNpcTrainer) {
+      const wildMap = new Map<string, PokemonInstance>();
+      if (isLive) {
+        for (const entry of activeTurnTracker.entries) {
+          if (entry.entityKind === 'trainer' || entry.side !== 'foes') continue;
+          const c = roomCombatants.find((rc) => rc.refId === entry.refId);
+          if (c && c.ownerId === 'wild') {
+            wildMap.set(c.pokemon.instanceId, c.pokemon);
+          }
+        }
+        if (defenderCombatant && defenderCombatant.ownerId === 'wild') {
+          wildMap.set(
+            defenderCombatant.pokemon.instanceId,
+            defenderCombatant.pokemon,
+          );
+        }
+        if (attackerCombatant && attackerCombatant.ownerId === 'wild') {
+          wildMap.set(
+            attackerCombatant.pokemon.instanceId,
+            attackerCombatant.pokemon,
+          );
+        }
+      } else {
+        for (const entry of activeTurnTracker.entries) {
+          if (entry.entityKind === 'trainer' || entry.side !== 'foes') continue;
+          const p = allLocalCombatants.find(
+            (cp) => cp.instanceId === entry.refId,
+          );
+          if (p && p.isWild) wildMap.set(p.instanceId, p);
+        }
+        if (localDefender?.isWild) {
+          wildMap.set(localDefender.instanceId, localDefender);
+        }
+        if (localAttacker?.isWild) {
+          wildMap.set(localAttacker.instanceId, localAttacker);
+        }
+      }
+
+      const wildOpponents = Array.from(wildMap.values());
+      const allWildDefeatedOrCaught =
+        wildOpponents.length > 0 &&
+        wildOpponents.every(
+          (p) =>
+            p.currentHp <= 0 ||
+            p.instanceId === lastCapturedWildInfo?.pokemonId,
+        );
+      const lastWildWasJustCaptured =
+        wildOpponents.length === 0 && lastCapturedWildInfo !== null;
+
+      if (allWildDefeatedOrCaught || lastWildWasJustCaptured) {
+        const isBossOrAlphaWild =
+          wildOpponents.some(
+            (p) => p.isAlpha || p.specialWildTag === 'boss',
+          ) || Boolean(lastCapturedWildInfo?.isBossOrAlpha);
+        const ids = Array.from(
+          new Set([
+            ...wildOpponents.map((p) => p.instanceId),
+            ...(lastCapturedWildInfo ? [lastCapturedWildInfo.pokemonId] : []),
+          ]),
+        ).sort();
+        const key = `wild:${ids.join(',')}`;
+        return {
+          key,
+          summary: buildBattleVictorySummary({
+            encounterKind: 'wild',
+            isBossOrAlphaWild,
+            participantPokemonIds: participantList,
+            grantVictory: true,
+          }),
+          reasonLabel: lastCapturedWildInfo
+            ? `${lastCapturedWildInfo.name} catturato!`
+            : wildOpponents.length > 1
+              ? `Tutti i ${wildOpponents.length} selvatici sconfitti`
+              : `${wildOpponents[0]?.nickname ?? 'Selvatico'} sconfitto`,
+        };
+      }
+    }
+
+    return null;
+  }, [
+    activeTurnTracker.entries,
+    isLive,
+    roomCombatants,
+    team,
+    attackerCombatant,
+    defenderCombatant,
+    attacker,
+    defender,
+    activeNpcTrainer,
+    allLocalCombatants,
+    localDefender,
+    localAttacker,
+    lastCapturedWildInfo,
+  ]);
+
+  const attackerOwnerTrainer = useMemo<Pick<
+    Trainer,
+    'rank' | 'insight' | 'socialAttributes'
+  > | null>(() => {
+    if (!attacker) return null;
+    if (isLive) {
+      if (!attackerCombatant || attackerCombatant.ownerId === 'wild') {
+        return null;
+      }
+      if (attackerCombatant.isLocalOwner) {
+        return normalizeTrainer(trainer);
+      }
+      const ownerPlayer = roomDoc?.players?.[attackerCombatant.ownerId];
+      if (!ownerPlayer) return null;
+      return {
+        rank: ownerPlayer.trainerRank,
+        insight: 2,
+        socialAttributes: {
+          tough: 1,
+          cool: 1,
+          cute: 1,
+          clever: 1,
+          beauty: 1,
+        },
+      };
+    }
+    if (attacker.isWild) return null;
+    return normalizeTrainer(trainer);
+  }, [attacker, isLive, attackerCombatant, trainer, roomDoc]);
+
+  const combatDisobedienceInfo = useMemo(() => {
+    if (!attacker || !attackerOwnerTrainer) return null;
+    return getCombatDisobedienceInfo(attacker, attackerOwnerTrainer);
+  }, [attacker, attackerOwnerTrainer]);
   const defenderTurnEntry = useMemo(
     () =>
       defenderRefId
@@ -944,6 +1281,17 @@ export function ArenaTab({
     return allLocalCombatants.find((p) => p.instanceId === refId) ?? null;
   };
 
+  const resolveTrainerEntryHp = (entry: CombatantTurnEntry): number => {
+    const isSelfTrainer =
+      entry.refId === 'trainer:local' ||
+      (isLive && roomPlayerId && entry.ownerId === roomPlayerId);
+    if (isSelfTrainer) {
+      const normT = normalizeTrainer(trainer);
+      return normT.currentHp ?? Math.max(1, (normT.vitality ?? 1) + 4);
+    }
+    return 5;
+  };
+
   const buildHpByRefId = (
     overrides?: Record<string, number>,
   ): Record<string, number> => {
@@ -955,6 +1303,11 @@ export function ArenaTab({
     } else {
       for (const p of allLocalCombatants) {
         map[p.instanceId] = p.currentHp;
+      }
+    }
+    for (const entry of activeTurnTracker.entries) {
+      if (entry.entityKind === 'trainer') {
+        map[entry.refId] = resolveTrainerEntryHp(entry);
       }
     }
     if (overrides) {
@@ -976,8 +1329,26 @@ export function ArenaTab({
         map[p.instanceId] = p.currentHp;
       }
     }
+    const normT = normalizeTrainer(trainer);
+    const selfTrainerHp =
+      normT.currentHp ?? Math.max(1, (normT.vitality ?? 1) + 4);
+    for (const entry of activeTurnTracker.entries) {
+      if (entry.entityKind === 'trainer') {
+        const isSelfTrainer =
+          entry.refId === 'trainer:local' ||
+          (isLive && roomPlayerId && entry.ownerId === roomPlayerId);
+        map[entry.refId] = isSelfTrainer ? selfTrainerHp : 5;
+      }
+    }
     return map;
-  }, [isLive, roomCombatants, allLocalCombatants]);
+  }, [
+    isLive,
+    roomCombatants,
+    allLocalCombatants,
+    activeTurnTracker.entries,
+    trainer,
+    roomPlayerId,
+  ]);
 
   const nextTurnPreview = useMemo(() => {
     if (!activeTurnTracker.active) return null;
@@ -1136,6 +1507,239 @@ export function ArenaTab({
     }
   };
 
+  const enqueueDetectedEntryAbilities = (
+    candidates: Array<{
+      refId: string;
+      pokemon: PokemonInstance;
+      side: 'attacker' | 'defender' | 'player' | 'foe';
+      opponentAbilityIds?: string[];
+    }>,
+  ) => {
+    const prompts: PendingEntryAbilityPrompt[] = [];
+    for (const c of candidates) {
+      const prompt = detectEntryAbilityPrompt({
+        combatantRefId: c.refId,
+        pokemonId: c.pokemon.instanceId,
+        pokemonName: c.pokemon.nickname,
+        side: c.side,
+        abilityId: c.pokemon.abilityId,
+        heldItemId: c.pokemon.heldItem,
+        currentWeather: activeWeather,
+        currentTerrain: activeBattlefield.terrain,
+        opponentAbilityIds: c.opponentAbilityIds,
+      });
+      if (prompt) prompts.push(prompt);
+    }
+    if (prompts.length === 0) return;
+    if (isLive) {
+      void enqueueRoomEntryAbilityPrompts(prompts);
+    } else {
+      enqueueEntryAbilityPrompts(prompts);
+    }
+  };
+
+  const handleApplyPendingEntryAbility = async (promptId: string) => {
+    if (isLive) {
+      await applyRoomEntryAbilityPrompt(promptId);
+    } else {
+      applyEntryAbilityPrompt(promptId);
+    }
+  };
+
+  const handleDismissPendingEntryAbility = (promptId: string) => {
+    if (isLive) {
+      void dismissRoomEntryAbilityPrompt(promptId);
+    } else {
+      dismissEntryAbilityPrompt(promptId);
+    }
+  };
+
+  const handleDeployNpcReplacement = async (
+    npcTrainer: NpcTrainer,
+    nextPokemon: PokemonInstance,
+    side: 'attacker' | 'defender',
+    replacedRefIdOverride?: string | null,
+  ) => {
+    const nextSpecies = data.speciesMap[nextPokemon.speciesId];
+    let preparedPokemon = cleanPokemonAfterBattle(nextPokemon);
+    const eventTexts: string[] = [];
+    let stickyWebDrop = false;
+
+    const sideHazards =
+      side === 'attacker'
+        ? activeBattlefield.attackerHazards
+        : activeBattlefield.defenderHazards;
+
+    if (nextSpecies && sideHazards.length > 0) {
+      const hazRes = resolveEntryHazardsOnSwitch(
+        preparedPokemon,
+        nextSpecies,
+        sideHazards,
+        data.typeChart,
+        activeDefenseMode,
+      );
+      preparedPokemon = hazRes.updatedPokemon;
+      if (hazRes.dexModifierDelta < 0) stickyWebDrop = true;
+      eventTexts.push(...hazRes.events);
+    }
+
+    if (nextSpecies) {
+      const berryCheck = applyHeldBerryCheck(preparedPokemon, nextSpecies);
+      preparedPokemon = berryCheck.pokemon;
+      if (berryCheck.logText) eventTexts.push(berryCheck.logText);
+    }
+
+    const nextRefId = isLive
+      ? makeCombatantRef('wild', preparedPokemon.instanceId)
+      : preparedPokemon.instanceId;
+    const replacedRefId =
+      replacedRefIdOverride ??
+      (side === 'attacker' ? attackerRefId : defenderRefId) ??
+      undefined;
+
+    let newTurnEntry: CombatantTurnEntry | undefined;
+    if (activeTurnTracker.active && nextSpecies) {
+      const derived = calculateDerivedStats(
+        preparedPokemon,
+        nextSpecies,
+        activeDefenseMode,
+      );
+      const roll = rollInitiative(derived.baseInitiative);
+      newTurnEntry = {
+        refId: nextRefId,
+        ...(isLive ? { ownerId: 'wild' } : {}),
+        displayName: preparedPokemon.nickname,
+        side: 'foes',
+        baseInitiative: derived.baseInitiative,
+        initiativeDie: roll.die,
+        initiativeTotal: roll.total,
+        actionsUsed: 0,
+        switchesUsedThisRound: 0,
+        turnCompleted: false,
+        delayed: false,
+        entityKind: 'pokemon',
+      };
+    }
+
+    const oppPokemon = side === 'attacker' ? defender : attacker;
+    const entryAbilityPrompt = detectEntryAbilityPrompt({
+      combatantRefId: nextRefId,
+      pokemonId: preparedPokemon.instanceId,
+      pokemonName: preparedPokemon.nickname,
+      side,
+      abilityId: preparedPokemon.abilityId,
+      heldItemId: preparedPokemon.heldItem,
+      currentWeather: activeWeather,
+      currentTerrain: activeBattlefield.terrain,
+      opponentAbilityIds: oppPokemon?.abilityId
+        ? [oppPokemon.abilityId]
+        : undefined,
+    });
+
+    const now = Date.now();
+    const tsStr = new Date(now).toLocaleTimeString('it-IT', {
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    });
+    const logEntries: CombatLogEntry[] = [
+      {
+        id: `npc-sub-${now}-${Math.random().toString(36).slice(2, 6)}`,
+        timestamp: tsStr,
+        round: activeArena.round,
+        kind: 'info',
+        text: `🔴 ${npcTrainer.name} manda in campo ${preparedPokemon.nickname}${
+          newTurnEntry ? ` (Iniz. ${newTurnEntry.initiativeTotal})` : ''
+        }!`,
+      },
+      ...eventTexts.map((txt, idx) => ({
+        id: `npc-haz-${now}-${idx}-${Math.random().toString(36).slice(2, 5)}`,
+        timestamp: tsStr,
+        round: activeArena.round,
+        kind: 'status' as const,
+        text: txt,
+      })),
+    ];
+
+    const payload: DeployNpcReplacementPayload = {
+      npcTrainerId: npcTrainer.id,
+      nextPokemonId: preparedPokemon.instanceId,
+      slot: side,
+      ...(replacedRefId ? { replacedCombatantRefId: replacedRefId } : {}),
+      updatedNextPokemon: preparedPokemon,
+      ...(newTurnEntry ? { newTurnEntry } : {}),
+      entryAbilityPrompt,
+      logEntries,
+    };
+
+    clearActivePendingReaction();
+    setHitResolved(false);
+    setWillSpentForRoll(false);
+    setOverrideOutOfRange(false);
+    setPostMoveAppliedForRoll(false);
+
+    if (isLive) {
+      await deployRoomNpcReplacement(payload);
+      if (stickyWebDrop) {
+        void applyRoomMoveStatChange(side, 'dexterity', -1);
+      }
+    } else {
+      deployNpcReplacement(payload);
+      if (stickyWebDrop) {
+        applyArenaMoveStatChange(side, 'dexterity', -1);
+      }
+      patchLiveBattle({
+        accuracyResult: null,
+        reactionResult: null,
+        damageResult: null,
+        captureResult: null,
+      });
+    }
+  };
+
+  const handleCompleteBattleWithRewards = async (
+    payload: CompleteBattleWithRewardsPayload,
+    victoryKeyToDismiss?: string | null,
+  ) => {
+    if (isLive) {
+      await completeRoomBattleWithRewards(payload);
+    } else {
+      completeBattleWithRewards(payload);
+    }
+    setLastCapturedWildInfo(null);
+    setLastWildEscapeResult(null);
+    setVictoryFormOverrides(null);
+    setHitResolved(false);
+    setWillSpentForRoll(false);
+    setOverrideOutOfRange(false);
+    if (victoryKeyToDismiss) {
+      setDismissedVictoryKey(victoryKeyToDismiss);
+    }
+  };
+
+  const handleAttemptWildEscape = (masterOverride = escapeMasterOverride) => {
+    if (!attacker || !defender) return;
+    const res = evaluateWildEscape(attacker, defender, { masterOverride });
+    if (res.canAttempt && isTrackerAutoCounting) {
+      const targetRef = activeTurnTracker.activeTurnRefId ?? attackerRefId;
+      const targetSide =
+        targetRef === attackerRefId
+          ? 'attacker'
+          : targetRef === defenderRefId
+            ? 'defender'
+            : null;
+      incrementCombatantActions(targetRef, targetSide, 1);
+    }
+    logCombatEvent('info', res.summaryText);
+    setLastWildEscapeResult(res);
+  };
+
+  const handleRollCombatDisobedience = () => {
+    if (!attacker || !attackerOwnerTrainer) return;
+    const res = rollCombatDisobedienceCheck(attacker, attackerOwnerTrainer);
+    logCombatEvent('status', res.summaryIt);
+  };
+
   const handleStartBattleRollInitiatives = () => {
     const collected = new Map<string, TurnTrackerCombatantInput>();
     const addByRef = (refId: string | null | undefined) => {
@@ -1206,7 +1810,10 @@ export function ArenaTab({
       const otherSide: CombatantTurnSide =
         firstAliveEntry.side === 'players' ? 'foes' : 'players';
       const aliveOpponents = nextTracker.entries.filter(
-        (e) => e.side === otherSide && (hpByRefId[e.refId] ?? 1) > 0,
+        (e) =>
+          e.entityKind !== 'trainer' &&
+          e.side === otherSide &&
+          (hpByRefId[e.refId] ?? 1) > 0,
       );
       if (aliveOpponents.length === 1) {
         suggestedDefenderId = aliveOpponents[0].refId;
@@ -1214,6 +1821,9 @@ export function ArenaTab({
     }
 
     setSwitchLimitWarning(null);
+    setLastCapturedWildInfo(null);
+    setLastWildEscapeResult(null);
+    setDismissedVictoryKey(null);
     patchLiveBattle({
       accuracyResult: null,
       reactionResult: null,
@@ -1224,7 +1834,9 @@ export function ArenaTab({
 
     syncTurnTrackerUpdate({
       tracker: nextTracker,
-      ...(firstAliveRefId ? { attackerId: firstAliveRefId } : {}),
+      ...(firstAliveRefId && firstAliveEntry?.entityKind !== 'trainer'
+        ? { attackerId: firstAliveRefId }
+        : {}),
       ...(suggestedDefenderId ? { defenderId: suggestedDefenderId } : {}),
       attackerActionNumber: 1,
       defenderActionNumber: 1,
@@ -1238,10 +1850,112 @@ export function ArenaTab({
         }),
       },
     });
+
+    // Detect & enqueue entry ability prompts for all combatants entering battle
+    const entryCandidates: Array<{
+      refId: string;
+      pokemon: PokemonInstance;
+      side: 'attacker' | 'defender' | 'player' | 'foe';
+      opponentAbilityIds?: string[];
+    }> = [];
+    for (const inp of inputs) {
+      const pkmn = resolveCombatantByRef(inp.refId);
+      if (!pkmn || pkmn.currentHp <= 0) continue;
+      const side: 'attacker' | 'defender' | 'player' | 'foe' =
+        inp.refId === firstAliveRefId
+          ? 'attacker'
+          : inp.refId === suggestedDefenderId
+            ? 'defender'
+            : inp.side === 'players'
+              ? 'player'
+              : 'foe';
+      entryCandidates.push({
+        refId: inp.refId,
+        pokemon: pkmn,
+        side,
+      });
+    }
+    enqueueDetectedEntryAbilities(entryCandidates);
   };
 
   const handleAddCombatantToTracker = (refId: string) => {
     if (!refId) return;
+    if (refId.startsWith('trainer:')) {
+      let trainerEntry: CombatantTurnEntry | null = null;
+      if (refId === 'trainer:local') {
+        const normT = normalizeTrainer(trainer);
+        trainerEntry = createTrainerTurnEntry(normT, {
+          refId: 'trainer:local',
+          trainerId: 'local',
+          side: 'players',
+          displayName: normT.name.trim() || 'Allenatore',
+        });
+      } else if (refId.startsWith('trainer:player:')) {
+        const pid = refId.slice('trainer:player:'.length);
+        const p = roomDoc?.players?.[pid];
+        if (p) {
+          const isSelf = pid === roomPlayerId;
+          const tSource = isSelf
+            ? normalizeTrainer(trainer)
+            : {
+                name: p.trainerName,
+                dexterity: 2,
+                skills: { athletic: 1, alert: 1 },
+              };
+          trainerEntry = createTrainerTurnEntry(tSource, {
+            refId,
+            ownerId: pid,
+            trainerId: pid,
+            side: 'players',
+            displayName: p.trainerName,
+          });
+        }
+      } else if (refId.startsWith('trainer:npc:')) {
+        const npcId = refId.slice('trainer:npc:'.length);
+        const npc = activeNpcRoster.find((n) => n.id === npcId);
+        if (npc) {
+          trainerEntry = createTrainerTurnEntry(
+            {
+              name: npc.name,
+              dexterity: 2,
+              skills: { athletic: 1, alert: 1 },
+            },
+            {
+              refId,
+              trainerId: npc.id,
+              side: 'foes',
+              displayName: `${npc.name} (PNG)`,
+            },
+          );
+        }
+      }
+      if (!trainerEntry) return;
+      const baseTracker = activeTurnTracker.active
+        ? activeTurnTracker
+        : { ...activeTurnTracker, active: true };
+      const filtered = baseTracker.entries.filter(
+        (e) => e.refId !== trainerEntry.refId,
+      );
+      const nextEntries = sortTurnEntries([...filtered, trainerEntry], {
+        trickRoomActive,
+      });
+      const nextTracker: TurnTrackerState = {
+        ...baseTracker,
+        active: true,
+        entries: nextEntries,
+        activeTurnRefId: baseTracker.activeTurnRefId ?? trainerEntry.refId,
+      };
+      setAddCombatantRefId('');
+      syncTurnTrackerUpdate({
+        tracker: nextTracker,
+        logEntry: {
+          kind: 'info',
+          text: `🧑 ${trainerEntry.displayName} entra nell'ordine turni (Iniz. ${trainerEntry.initiativeTotal}).`,
+        },
+      });
+      return;
+    }
+
     const input = buildTurnCombatantInput(refId);
     if (!input) return;
     const baseTracker = activeTurnTracker.active
@@ -1274,7 +1988,9 @@ export function ArenaTab({
     );
     syncTurnTrackerUpdate({
       tracker: nextTracker,
-      ...(activeTurnTracker.activeTurnRefId === refId && nextActiveEntry
+      ...(activeTurnTracker.activeTurnRefId === refId &&
+      nextActiveEntry &&
+      nextActiveEntry.entityKind !== 'trainer'
         ? {
             attackerId: nextActiveEntry.refId,
             attackerActionNumber: getNextActionNumberForEntry(nextActiveEntry),
@@ -1305,8 +2021,12 @@ export function ArenaTab({
     });
     syncTurnTrackerUpdate({
       tracker: nextTracker,
-      attackerId: refId,
-      attackerActionNumber: getNextActionNumberForEntry(targetEntry),
+      ...(targetEntry.entityKind !== 'trainer'
+        ? {
+            attackerId: refId,
+            attackerActionNumber: getNextActionNumberForEntry(targetEntry),
+          }
+        : {}),
       clearPendingReaction: true,
       logEntry: {
         kind: 'info',
@@ -1355,7 +2075,7 @@ export function ArenaTab({
     );
     syncTurnTrackerUpdate({
       tracker: nextTracker,
-      ...(nextActiveEntry
+      ...(nextActiveEntry && nextActiveEntry.entityKind !== 'trainer'
         ? {
             attackerId: nextActiveEntry.refId,
             attackerActionNumber: getNextActionNumberForEntry(nextActiveEntry),
@@ -1436,6 +2156,45 @@ export function ArenaTab({
     const outgoing = side === 'attacker' ? attacker : defender;
     const outgoingRefId = side === 'attacker' ? attackerRefId : defenderRefId;
     const isActuallyChanging = Boolean(outgoingRefId && nextId !== outgoingRefId);
+
+    const incomingCandidate = resolveCombatantByRef(nextId);
+    const incomingNpcOwner =
+      incomingCandidate && !options?.isPivot
+        ? findNpcTrainerForPokemon(
+            activeNpcRoster,
+            incomingCandidate.instanceId,
+            activeArena.activeNpcTrainerId,
+          )
+        : null;
+
+    if (incomingNpcOwner && incomingCandidate && isActuallyChanging) {
+      // Clear volatile state on outgoing before atomic NPC deploy
+      if (outgoing && outgoingRefId) {
+        if (
+          outgoing.choiceLockedMoveId ||
+          outgoing.flinched ||
+          (outgoing.trappedRounds ?? 0) > 0 ||
+          outgoing.chargingMove ||
+          outgoing.outOfRange
+        ) {
+          mutateCombatantPokemon(outgoingRefId, (p) => ({
+            ...p,
+            choiceLockedMoveId: null,
+            flinched: false,
+            trappedRounds: 0,
+            chargingMove: null,
+            outOfRange: null,
+          }));
+        }
+      }
+      void handleDeployNpcReplacement(
+        incomingNpcOwner,
+        incomingCandidate,
+        side,
+        outgoingRefId,
+      );
+      return;
+    }
 
     // Clear any pending reaction window when switching combatants
     if (isActuallyChanging) {
@@ -1605,6 +2364,18 @@ export function ArenaTab({
           logCombatEvent('status', hazEvents.join(' • '));
         }
       }
+    }
+
+    if (incoming && nextId && isActuallyChanging) {
+      const oppPkmn = side === 'attacker' ? defender : attacker;
+      enqueueDetectedEntryAbilities([
+        {
+          refId: nextId,
+          pokemon: incoming,
+          side,
+          opponentAbilityIds: oppPkmn?.abilityId ? [oppPkmn.abilityId] : undefined,
+        },
+      ]);
     }
   };
 
@@ -3556,7 +4327,10 @@ export function ArenaTab({
         const otherSide: CombatantTurnSide =
           firstAliveEntry.side === 'players' ? 'foes' : 'players';
         const aliveOpponents = nextTracker.entries.filter(
-          (e) => e.side === otherSide && (postHpMap[e.refId] ?? 0) > 0,
+          (e) =>
+            e.entityKind !== 'trainer' &&
+            e.side === otherSide &&
+            (postHpMap[e.refId] ?? 0) > 0,
         );
         if (aliveOpponents.length === 1) {
           suggestedDefenderId = aliveOpponents[0].refId;
@@ -3572,7 +4346,9 @@ export function ArenaTab({
       syncTurnTrackerUpdate({
         tracker: nextTracker,
         round: nextRound,
-        ...(firstAliveRefId ? { attackerId: firstAliveRefId } : {}),
+        ...(firstAliveRefId && firstAliveEntry?.entityKind !== 'trainer'
+          ? { attackerId: firstAliveRefId }
+          : {}),
         ...(suggestedDefenderId ? { defenderId: suggestedDefenderId } : {}),
         attackerActionNumber: 1,
         defenderActionNumber: 1,
@@ -3611,7 +4387,19 @@ export function ArenaTab({
       const nextEntry = adv.tracker.entries.find(
         (e) => e.refId === adv.nextActiveRefId,
       );
-      const nextDefRefId = adv.autoSuggestedDefenderRefId ?? defenderRefId;
+      const isTrainerTurn = nextEntry?.entityKind === 'trainer';
+      const suggestedDefEntry = adv.autoSuggestedDefenderRefId
+        ? adv.tracker.entries.find(
+            (e) => e.refId === adv.autoSuggestedDefenderRefId,
+          )
+        : null;
+      const validSuggestedDefenderId =
+        !isTrainerTurn &&
+        suggestedDefEntry &&
+        suggestedDefEntry.entityKind !== 'trainer'
+          ? adv.autoSuggestedDefenderRefId
+          : undefined;
+      const nextDefRefId = validSuggestedDefenderId ?? defenderRefId;
       const nextDefEntry = nextDefRefId
         ? adv.tracker.entries.find((e) => e.refId === nextDefRefId)
         : null;
@@ -3629,16 +4417,22 @@ export function ArenaTab({
 
       syncTurnTrackerUpdate({
         tracker: adv.tracker,
-        attackerId: adv.nextActiveRefId,
-        ...(adv.autoSuggestedDefenderRefId
-          ? { defenderId: adv.autoSuggestedDefenderRefId }
+        ...(!isTrainerTurn
+          ? {
+              attackerId: adv.nextActiveRefId,
+              attackerActionNumber: nextEntry
+                ? getNextActionNumberForEntry(nextEntry)
+                : 1,
+            }
           : {}),
-        attackerActionNumber: nextEntry
-          ? getNextActionNumberForEntry(nextEntry)
-          : 1,
-        defenderActionNumber: nextDefEntry
-          ? getNextActionNumberForEntry(nextDefEntry)
-          : 1,
+        ...(validSuggestedDefenderId
+          ? {
+              defenderId: validSuggestedDefenderId,
+              defenderActionNumber: nextDefEntry
+                ? getNextActionNumberForEntry(nextDefEntry)
+                : 1,
+            }
+          : {}),
         clearPendingReaction: true,
         logEntry: {
           kind: 'info',
@@ -3755,6 +4549,28 @@ export function ArenaTab({
     if (shouldConsumeBall) {
       const nextTrainer = adjustInventory(normTrainer, effectiveBallId, -1);
       updateTrainer({ inventory: nextTrainer.inventory });
+    }
+
+    if (isTrackerAutoCounting) {
+      const targetRef = activeTurnTracker.activeTurnRefId ?? attackerRefId;
+      const targetSide =
+        targetRef === attackerRefId
+          ? 'attacker'
+          : targetRef === defenderRefId
+            ? 'defender'
+            : null;
+      incrementCombatantActions(targetRef, targetSide, 1);
+    }
+
+    if (res.caughtPokemon !== null) {
+      setLastCapturedWildInfo({
+        pokemonId: defender.instanceId,
+        name: defender.nickname,
+        isBossOrAlpha: Boolean(
+          defender.isAlpha || defender.specialWildTag === 'boss',
+        ),
+        round: activeArena.round,
+      });
     }
 
     setAddedCaughtMsg(null);
@@ -4344,6 +5160,18 @@ export function ArenaTab({
                               pkmnTargetId,
                               res.updatedPokemon,
                             );
+                            if (isTrackerAutoCounting) {
+                              const actRef =
+                                activeTurnTracker.activeTurnRefId ??
+                                pkmnTargetId;
+                              const actSide =
+                                actRef === attackerRefId
+                                  ? 'attacker'
+                                  : actRef === defenderRefId
+                                    ? 'defender'
+                                    : null;
+                              incrementCombatantActions(actRef, actSide, 1);
+                            }
                           }
                           logCombatEvent('info', res.messageIt);
                         }}
@@ -4653,6 +5481,16 @@ export function ArenaTab({
           if (res.ok) {
             updateTrainer({ inventory: res.updatedTrainer.inventory });
             mutateCombatantPokemon(targetRefId, res.updatedPokemon);
+            if (isTrackerAutoCounting) {
+              const actRef = activeTurnTracker.activeTurnRefId ?? targetRefId;
+              const actSide =
+                actRef === attackerRefId
+                  ? 'attacker'
+                  : actRef === defenderRefId
+                    ? 'defender'
+                    : null;
+              incrementCombatantActions(actRef, actSide, 1);
+            }
           }
           logCombatEvent('info', res.messageIt);
           return res.messageIt;
@@ -4812,153 +5650,6 @@ export function ArenaTab({
     );
   }
 
-  const entryAbilityItems = [
-    attacker && attackerRefId
-      ? {
-          side: 'attacker' as const,
-          refId: attackerRefId,
-          pokemon: attacker,
-          prompt: getEntryAbilityPrompt(attacker.abilityId),
-        }
-      : null,
-    defender && defenderRefId && defenderRefId !== attackerRefId
-      ? {
-          side: 'defender' as const,
-          refId: defenderRefId,
-          pokemon: defender,
-          prompt: getEntryAbilityPrompt(defender.abilityId),
-        }
-      : null,
-  ].filter(
-    (
-      item,
-    ): item is {
-      side: 'attacker' | 'defender';
-      refId: string;
-      pokemon: PokemonInstance;
-      prompt: EntryAbilityPrompt;
-    } => Boolean(item && item.prompt),
-  );
-
-  const handleApplyEntryAbility = async (
-    side: 'attacker' | 'defender',
-    pokemon: PokemonInstance,
-    prompt: EntryAbilityPrompt,
-  ) => {
-    const oppSide = side === 'attacker' ? 'defender' : 'attacker';
-    const oppPokemon = side === 'attacker' ? defender : attacker;
-    const oppRefId = side === 'attacker' ? defenderRefId : attackerRefId;
-    const oppDerived = side === 'attacker' ? defenderDerived : attackerDerived;
-
-    const applyStatChange = async (
-      targetSide: 'attacker' | 'defender',
-      stat: keyof StatModifiers,
-      delta: number,
-    ) => {
-      if (isLive) {
-        return applyRoomMoveStatChange(targetSide, stat, delta);
-      }
-      return applyArenaMoveStatChange(targetSide, stat, delta);
-    };
-
-    if (prompt.kind === 'weather' && prompt.weather) {
-      if (isLive) await setRoomWeather(prompt.weather);
-      else setWeather(prompt.weather);
-      const weatherLabels: Record<WeatherId, string> = {
-        none: 'Normale',
-        sunny: 'Sole Cocente',
-        rain: 'Pioggia',
-        sandstorm: 'Tempesta di Sabbia',
-        hail: 'Grandine / Neve',
-      };
-      logCombatEvent(
-        'info',
-        `🌦️ ${pokemon.nickname} attiva ${prompt.nameIt}: Meteo impostato su ${weatherLabels[prompt.weather]}!`,
-      );
-      return;
-    }
-
-    if (prompt.kind === 'terrain' && prompt.terrain) {
-      patchBattlefield({ terrain: prompt.terrain });
-      logCombatEvent(
-        'info',
-        `🌿 ${pokemon.nickname} attiva ${prompt.nameIt}: ${TERRAIN_LABELS_IT[prompt.terrain]} attivo!`,
-      );
-      return;
-    }
-
-    if (prompt.kind === 'intimidate') {
-      if (!oppPokemon) {
-        logCombatEvent(
-          'info',
-          `😠 ${pokemon.nickname} attiva Prepotenza (nessun avversario selezionato).`,
-        );
-        return;
-      }
-      await applyStatChange(oppSide, 'strength', -1);
-      logCombatEvent(
-        'status',
-        `😠 ${pokemon.nickname} attiva Prepotenza: −1 Forza a ${oppPokemon.nickname}!`,
-      );
-      return;
-    }
-
-    if (prompt.kind === 'download') {
-      const targetStat: keyof StatModifiers =
-        oppDerived && oppDerived.effectiveDefense < oppDerived.effectiveSpDefense
-          ? 'strength'
-          : 'special';
-      await applyStatChange(side, targetStat, 1);
-      logCombatEvent(
-        'status',
-        `🤖 ${pokemon.nickname} attiva Download: +1 ${
-          targetStat === 'strength' ? 'Forza' : 'Speciale'
-        }!`,
-      );
-      return;
-    }
-
-    if (prompt.kind === 'pressure') {
-      if (!oppPokemon || !oppRefId) {
-        logCombatEvent(
-          'info',
-          `👁️ ${pokemon.nickname} attiva Pressione (nessun avversario selezionato).`,
-        );
-        return;
-      }
-      const spent = Math.ceil(oppPokemon.currentWill / 2);
-      const nextWill = Math.max(0, oppPokemon.currentWill - spent);
-      mutateCombatantPokemon(oppRefId, (p) => ({
-        ...p,
-        currentWill: nextWill,
-      }));
-      logCombatEvent(
-        'status',
-        `👁️ ${pokemon.nickname} attiva Pressione: ${oppPokemon.nickname} spende ${spent} PV (${nextWill} PV rimasti)!`,
-      );
-      return;
-    }
-
-    if (prompt.kind === 'frisk') {
-      if (!oppPokemon) {
-        logCombatEvent(
-          'info',
-          `🔍 ${pokemon.nickname} attiva Indagine (nessun avversario selezionato).`,
-        );
-        return;
-      }
-      const itemName = oppPokemon.heldItem
-        ? (data.itemsMap[oppPokemon.heldItem]?.nameIt ?? oppPokemon.heldItem)
-        : null;
-      logCombatEvent(
-        'info',
-        itemName
-          ? `🔍 ${pokemon.nickname} attiva Indagine: ${oppPokemon.nickname} tiene ${itemName}!`
-          : `🔍 ${pokemon.nickname} attiva Indagine: ${oppPokemon.nickname} non tiene alcuno strumento.`,
-      );
-    }
-  };
-
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -5038,6 +5729,318 @@ export function ArenaTab({
           </button>
         </div>
       </div>
+
+      {/* Toast 1-clic Abilità d'Ingresso (Blocco 2.2-D) */}
+      {pendingEntryAbilities.length > 0 && (
+        <section
+          aria-label="Abilità d'ingresso in campo"
+          className="space-y-2"
+        >
+          {pendingEntryAbilities.map((prompt) => (
+            <div
+              key={prompt.id}
+              role="status"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-400/50 bg-amber-500/15 px-4 py-2.5 text-xs text-amber-100 shadow-sm"
+            >
+              <div className="flex items-center gap-2">
+                <Sparkles
+                  className="h-4 w-4 shrink-0 text-amber-300"
+                  aria-hidden="true"
+                />
+                <span>
+                  ✨ <strong>{prompt.pokemonName}</strong> entra in campo con{' '}
+                  <strong>{prompt.abilityNameIt}</strong> → {prompt.summaryIt}
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => void handleApplyPendingEntryAbility(prompt.id)}
+                  className="rounded-lg bg-amber-400 px-3 py-1 text-xs font-bold text-slate-950 transition-colors hover:bg-amber-300"
+                >
+                  Applica
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleDismissPendingEntryAbility(prompt.id)}
+                  className="rounded-lg border border-amber-300/40 bg-[#10141c] px-2.5 py-1 text-xs font-semibold text-amber-100 transition-colors hover:bg-amber-500/20"
+                >
+                  Ignora
+                </button>
+              </div>
+            </div>
+          ))}
+        </section>
+      )}
+
+      {/* Banner non bloccante: KO Squadra PNG → Cambio 1-clic (Blocco 2.2-D) */}
+      {koNpcPrompt && (
+        <section
+          aria-label="Cambio 1-clic squadra PNG"
+          className="space-y-2.5 rounded-2xl border border-rose-500/55 bg-rose-500/15 p-4 text-xs text-rose-100 shadow-sm"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="font-bold text-rose-100">
+              🔴 {koNpcPrompt.koPokemon.nickname} di{' '}
+              {koNpcPrompt.npcTrainer.name} è KO! Manda il prossimo (
+              {koNpcPrompt.aliveMembers.length}/{koNpcPrompt.totalCount}{' '}
+              disponibili)
+            </div>
+            <RankBadge rank={koNpcPrompt.npcTrainer.rank} />
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {koNpcPrompt.aliveMembers.map((member) => {
+              const memberSp = data.speciesMap[member.speciesId];
+              const memberDerived = memberSp
+                ? calculateDerivedStats(member, memberSp, activeDefenseMode)
+                : null;
+              const maxHp = memberDerived?.maxHp ?? Math.max(member.currentHp, 1);
+              return (
+                <button
+                  key={member.instanceId}
+                  type="button"
+                  onClick={() =>
+                    void handleDeployNpcReplacement(
+                      koNpcPrompt.npcTrainer,
+                      member,
+                      koNpcPrompt.side,
+                      koNpcPrompt.koRefId,
+                    )
+                  }
+                  className="inline-flex items-center gap-2 rounded-xl border border-rose-400/50 bg-[#151922] px-3 py-1.5 text-left text-xs text-slate-100 transition-colors hover:border-rose-300 hover:bg-rose-500/20"
+                >
+                  {memberSp && (
+                    <PokemonSprite
+                      species={memberSp}
+                      typeChart={data.typeChart}
+                      size="sm"
+                    />
+                  )}
+                  <div className="flex flex-col">
+                    <div className="flex items-center gap-1.5">
+                      <span className="font-bold">{member.nickname}</span>
+                      <RankBadge rank={member.rank} />
+                    </div>
+                    <span className="font-mono-num text-[11px] text-emerald-300">
+                      PS {member.currentHp}/{maxHp}
+                    </span>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      {/* Card non bloccante: Fine Lotta & Ricompense (Blocco 2.2-D) */}
+      {victoryCandidate &&
+        victoryCandidate.key !== dismissedVictoryKey &&
+        (() => {
+          const isMatchingForm =
+            victoryFormOverrides?.key === victoryCandidate.key;
+          const moneyVal = isMatchingForm
+            ? victoryFormOverrides.money
+            : victoryCandidate.summary.suggestedMoney;
+          const tpVal = isMatchingForm
+            ? victoryFormOverrides.tp
+            : victoryCandidate.summary.suggestedTrainingPoints;
+          const cleanArenaVal = isMatchingForm
+            ? victoryFormOverrides.cleanArena
+            : true;
+          const selectedPlayerIds = isMatchingForm
+            ? victoryFormOverrides.selectedPlayerIds
+            : defaultVictoryPlayerIds;
+
+          const updateVictoryForm = (
+            patch: Partial<{
+              money: number;
+              tp: number;
+              cleanArena: boolean;
+              selectedPlayerIds: string[];
+            }>,
+          ) => {
+            setVictoryFormOverrides({
+              key: victoryCandidate.key,
+              money: patch.money ?? moneyVal,
+              tp: patch.tp ?? tpVal,
+              cleanArena: patch.cleanArena ?? cleanArenaVal,
+              selectedPlayerIds: patch.selectedPlayerIds ?? selectedPlayerIds,
+            });
+          };
+
+          const toggleRecipientPlayer = (pid: string) => {
+            const exists = selectedPlayerIds.includes(pid);
+            const next = exists
+              ? selectedPlayerIds.filter((id) => id !== pid)
+              : [...selectedPlayerIds, pid];
+            updateVictoryForm({ selectedPlayerIds: next });
+          };
+
+          return (
+            <section
+              aria-label="Fine Lotta e Ricompense"
+              className="space-y-3 rounded-2xl border border-emerald-400/55 bg-emerald-500/10 p-4 text-xs text-emerald-50 shadow-sm"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-sm font-bold text-emerald-200">
+                    🏆 Fine Lotta &amp; Ricompense
+                  </h2>
+                  <p className="text-[11px] text-emerald-100/80">
+                    {victoryCandidate.reasonLabel}
+                    {victoryCandidate.summary.npcRank
+                      ? ` • Rango PNG: ${RANK_CONFIGS[victoryCandidate.summary.npcRank].nameIt}`
+                      : ''}
+                  </p>
+                </div>
+                <span className="rounded-md border border-emerald-400/40 bg-emerald-500/20 px-2 py-0.5 text-[11px] font-bold text-emerald-200">
+                  {victoryCandidate.summary.encounterKind === 'npc'
+                    ? 'Lotta Allenatore PNG'
+                    : 'Incontro Selvatico'}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <label className="flex flex-col gap-1">
+                  <span className="text-[11px] font-semibold text-slate-300">
+                    ₽ Pokédollari
+                  </span>
+                  <input
+                    type="number"
+                    min={0}
+                    step={50}
+                    value={moneyVal}
+                    onChange={(e) =>
+                      updateVictoryForm({
+                        money: Math.max(0, Number(e.target.value) || 0),
+                      })
+                    }
+                    className="font-mono-num rounded-lg border border-[#303a4f] bg-[#10141c] px-2.5 py-1.5 text-xs font-bold text-amber-200"
+                  />
+                </label>
+
+                <label className="flex flex-col gap-1">
+                  <span className="text-[11px] font-semibold text-slate-300">
+                    +PA (Punti Allenamento)
+                  </span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={10}
+                    step={1}
+                    value={tpVal}
+                    onChange={(e) =>
+                      updateVictoryForm({
+                        tp: Math.max(0, Number(e.target.value) || 0),
+                      })
+                    }
+                    className="font-mono-num rounded-lg border border-[#303a4f] bg-[#10141c] px-2.5 py-1.5 text-xs font-bold text-sky-200"
+                  />
+                </label>
+
+                <div className="flex flex-col gap-1">
+                  <span className="text-[11px] font-semibold text-slate-300">
+                    Destinatari
+                  </span>
+                  {isLive && roomPlayersList.length > 0 ? (
+                    <div className="flex flex-wrap gap-1.5">
+                      {roomPlayersList.map((p) => {
+                        const checked = selectedPlayerIds.includes(p.playerId);
+                        return (
+                          <button
+                            key={p.playerId}
+                            type="button"
+                            onClick={() => toggleRecipientPlayer(p.playerId)}
+                            className={`rounded-md border px-2 py-1 text-[11px] font-semibold transition-colors ${
+                              checked
+                                ? 'border-emerald-400/70 bg-emerald-500/25 text-emerald-100'
+                                : 'border-[#303a4f] bg-[#10141c] text-slate-400 hover:text-slate-200'
+                            }`}
+                          >
+                            {checked ? '✓ ' : ''}
+                            {p.trainerName}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <div className="rounded-lg border border-[#303a4f] bg-[#10141c] px-2.5 py-1.5 text-[11px] text-slate-200">
+                      {trainer.name || 'Allenatore'} (
+                      {victoryCandidate.summary.participantPokemonIds.length}{' '}
+                      Pokémon partecipanti)
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <label className="flex items-center gap-2 text-[11px] text-slate-200">
+                <input
+                  type="checkbox"
+                  checked={cleanArenaVal}
+                  onChange={(e) =>
+                    updateVictoryForm({ cleanArena: e.target.checked })
+                  }
+                  className="h-3.5 w-3.5 rounded accent-emerald-400"
+                />
+                <span>
+                  Pulisci Turn Tracker, stati volatili, trasformazioni
+                  temporanee e modificatori di scena (preserva PS, PV e stati
+                  persistenti)
+                </span>
+              </label>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    void handleCompleteBattleWithRewards(
+                      {
+                        grantRewards: true,
+                        moneyDelta: moneyVal,
+                        trainingPointsDelta: tpVal,
+                        grantVictory: victoryCandidate.summary.grantVictory,
+                        ...(isLive
+                          ? { targetPlayerIds: selectedPlayerIds }
+                          : {}),
+                        participantPokemonIds:
+                          victoryCandidate.summary.participantPokemonIds,
+                        cleanArena: cleanArenaVal,
+                        logMessage: `🏆 Vittoria! ${victoryCandidate.reasonLabel} (+₽${moneyVal}, +${tpVal} PA).`,
+                      },
+                      victoryCandidate.key,
+                    )
+                  }
+                  className="rounded-lg bg-emerald-500 px-3.5 py-1.5 text-xs font-bold text-slate-950 transition-colors hover:bg-emerald-400"
+                >
+                  🏆 Assegna Ricompense &amp; Chiudi Lotta
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    void handleCompleteBattleWithRewards(
+                      {
+                        grantRewards: false,
+                        cleanArena: true,
+                        logMessage: '🧹 Arena pulita al termine della lotta.',
+                      },
+                      victoryCandidate.key,
+                    )
+                  }
+                  className="rounded-lg border border-sky-400/50 bg-sky-500/15 px-3 py-1.5 text-xs font-semibold text-sky-100 transition-colors hover:bg-sky-500/25"
+                >
+                  🧹 Solo Pulisci Arena
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDismissedVictoryKey(victoryCandidate.key)}
+                  className="rounded-lg border border-[#303a4f] bg-[#10141c] px-3 py-1.5 text-xs font-semibold text-slate-300 transition-colors hover:bg-[#1c222e]"
+                >
+                  Continua Scena (Ignora)
+                </button>
+              </div>
+            </section>
+          );
+        })()}
 
       {/* Barra Turni & Iniziativa Unificata (Blocco 2.1-C) */}
       <section
@@ -5141,12 +6144,12 @@ export function ArenaTab({
               </>
             )}
 
-            {/* Aggiungi Combattente (rinforzi) */}
+            {/* Aggiungi Combattente (rinforzi & Allenatori) */}
             {(() => {
               const trackedIds = new Set(
                 activeTurnTracker.entries.map((e) => e.refId),
               );
-              const availableOptions = isLive
+              const availablePokemonOptions = isLive
                 ? roomCombatants
                     .filter((c) => !trackedIds.has(c.refId))
                     .map((c) => ({
@@ -5159,21 +6162,73 @@ export function ArenaTab({
                       refId: p.instanceId,
                       label: `${p.nickname} (${p.isWild ? 'Selv.' : 'Squadra'})`,
                     }));
-              if (availableOptions.length === 0) return null;
+
+              const availableTrainerOptions: Array<{
+                refId: string;
+                label: string;
+              }> = [];
+              if (isLive) {
+                for (const p of roomPlayersList) {
+                  const refId = `trainer:player:${p.playerId}`;
+                  if (!trackedIds.has(refId)) {
+                    availableTrainerOptions.push({
+                      refId,
+                      label: `🧑 ${p.trainerName}${p.playerId === roomPlayerId ? ' (Tu)' : ''}`,
+                    });
+                  }
+                }
+              } else {
+                const refId = 'trainer:local';
+                if (!trackedIds.has(refId)) {
+                  availableTrainerOptions.push({
+                    refId,
+                    label: `🧑 ${trainer.name.trim() || 'Allenatore'} (Locale)`,
+                  });
+                }
+              }
+              for (const npc of activeNpcRoster) {
+                const refId = `trainer:npc:${npc.id}`;
+                if (!trackedIds.has(refId)) {
+                  availableTrainerOptions.push({
+                    refId,
+                    label: `🧑 ${npc.name} (PNG${activeNpcTrainer?.id === npc.id ? ' attivo' : ''})`,
+                  });
+                }
+              }
+
+              if (
+                availablePokemonOptions.length === 0 &&
+                availableTrainerOptions.length === 0
+              ) {
+                return null;
+              }
               return (
                 <div className="flex items-center gap-1">
                   <select
                     aria-label="Aggiungi combattente alla barra turni"
                     value={addCombatantRefId}
                     onChange={(e) => setAddCombatantRefId(e.target.value)}
-                    className="max-w-[160px] rounded-lg border border-[#303a4f] bg-[#10141c] px-2 py-1.5 text-xs text-slate-200"
+                    className="max-w-[180px] rounded-lg border border-[#303a4f] bg-[#10141c] px-2 py-1.5 text-xs text-slate-200"
                   >
                     <option value="">+ Combattente…</option>
-                    {availableOptions.map((opt) => (
-                      <option key={opt.refId} value={opt.refId}>
-                        {opt.label}
-                      </option>
-                    ))}
+                    {availablePokemonOptions.length > 0 && (
+                      <optgroup label="Pokémon">
+                        {availablePokemonOptions.map((opt) => (
+                          <option key={opt.refId} value={opt.refId}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </optgroup>
+                    )}
+                    {availableTrainerOptions.length > 0 && (
+                      <optgroup label="Allenatori (Scena d'Azione)">
+                        {availableTrainerOptions.map((opt) => (
+                          <option key={opt.refId} value={opt.refId}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </optgroup>
+                    )}
                   </select>
                   <button
                     type="button"
@@ -5191,9 +6246,64 @@ export function ArenaTab({
           </div>
         </div>
 
+        {/* Banner compatto Turno Allenatore (Blocco 2.2-D) */}
+        {activeTurnTracker.active &&
+          activeTurnEntry?.entityKind === 'trainer' && (
+            <div
+              role="status"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-sky-400/50 bg-sky-500/15 px-3 py-2 text-xs text-sky-100"
+            >
+              <div className="flex items-center gap-2">
+                <span className="text-base" aria-hidden="true">
+                  🧑
+                </span>
+                <span>
+                  <strong>Turno Allenatore: {activeTurnEntry.displayName}</strong>{' '}
+                  — Gli slot Pokémon Attaccante/Difensore restano invariati.
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    document
+                      .getElementById('arena-capture-section')
+                      ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                  }}
+                  className="rounded-lg border border-sky-300/45 bg-[#10141c] px-2.5 py-1 text-[11px] font-semibold text-sky-100 hover:bg-sky-500/25"
+                >
+                  🔴 Cattura
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    document
+                      .getElementById('arena-maneuvers-section')
+                      ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                  }}
+                  className="rounded-lg border border-sky-300/45 bg-[#10141c] px-2.5 py-1 text-[11px] font-semibold text-sky-100 hover:bg-sky-500/25"
+                >
+                  🎲 Manovra / Prova
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    document
+                      .getElementById('arena-combatants-section')
+                      ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                  }}
+                  className="rounded-lg border border-sky-300/45 bg-[#10141c] px-2.5 py-1 text-[11px] font-semibold text-sky-100 hover:bg-sky-500/25"
+                >
+                  🎒 Borsa
+                </button>
+              </div>
+            </div>
+          )}
+
         {/* Banner Tentennamento / Ricarica per il combattente di turno */}
         {activeTurnTracker.active &&
           activeTurnEntry &&
+          activeTurnEntry.entityKind !== 'trainer' &&
           (() => {
             const activePkmn = resolveCombatantByRef(activeTurnEntry.refId);
             const isFlinched = Boolean(activePkmn?.flinched);
@@ -5278,19 +6388,32 @@ export function ArenaTab({
         ) : (
           <div className="flex gap-2 overflow-x-auto pb-1">
             {sortedTurnEntries.map((entry, idx) => {
-              const pkmn = resolveCombatantByRef(entry.refId);
+              const isTrainerEntry = entry.entityKind === 'trainer';
+              const pkmn = isTrainerEntry
+                ? null
+                : resolveCombatantByRef(entry.refId);
               const sp = pkmn ? data.speciesMap[pkmn.speciesId] : undefined;
-              const currentHp = hpByRefId[entry.refId] ?? pkmn?.currentHp ?? 0;
+              const currentHp =
+                hpByRefId[entry.refId] ??
+                (isTrainerEntry ? resolveTrainerEntryHp(entry) : pkmn?.currentHp ?? 0);
               const isKo = currentHp <= 0;
               const isCurrent =
                 entry.refId === activeTurnTracker.activeTurnRefId && !isKo;
               const isFlinched = Boolean(pkmn?.flinched);
               const isRecharging =
-                (entry.refId === attackerRefId &&
+                !isTrainerEntry &&
+                ((entry.refId === attackerRefId &&
                   Boolean(activeBattlefield.attackerMustRecharge)) ||
-                (entry.refId === defenderRefId &&
-                  Boolean(activeBattlefield.defenderMustRecharge));
+                  (entry.refId === defenderRefId &&
+                    Boolean(activeBattlefield.defenderMustRecharge)));
               const overLimit = isOverRoundActionLimit(entry);
+              const isSelfTrainerEntry =
+                isTrainerEntry &&
+                (entry.refId === 'trainer:local' ||
+                  (isLive && roomPlayerId && entry.ownerId === roomPlayerId));
+              const normSelfTrainer = isSelfTrainerEntry
+                ? normalizeTrainer(trainer)
+                : null;
 
               return (
                 <div
@@ -5309,10 +6432,21 @@ export function ArenaTab({
                     <button
                       type="button"
                       onClick={() => handleJumpToTurn(entry.refId)}
-                      title="Porta subito il turno su questo combattente (imposta come Attaccante)"
+                      title={
+                        isTrainerEntry
+                          ? 'Porta subito il turno su questo Allenatore'
+                          : 'Porta subito il turno su questo combattente (imposta come Attaccante)'
+                      }
                       className="flex min-w-0 flex-1 items-center gap-2 text-left hover:opacity-90"
                     >
-                      {sp ? (
+                      {isTrainerEntry ? (
+                        <span
+                          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-sky-400/40 bg-sky-500/20 text-base"
+                          aria-label="Allenatore"
+                        >
+                          🧑
+                        </span>
+                      ) : sp ? (
                         <PokemonSprite
                           species={sp}
                           typeChart={data.typeChart}
@@ -5336,6 +6470,13 @@ export function ArenaTab({
                           Iniz. <strong className="text-amber-200">{entry.initiativeTotal}</strong>{' '}
                           ({entry.baseInitiative}+{entry.initiativeDie})
                         </div>
+                        {isTrainerEntry && (
+                          <div className="font-mono-num text-[10px] text-sky-300">
+                            {normSelfTrainer
+                              ? `PS ${normSelfTrainer.currentHp ?? (normSelfTrainer.vitality + 4)}/${normSelfTrainer.vitality + 4} • PV ${normSelfTrainer.currentWill ?? (normSelfTrainer.insight + 2)}/${normSelfTrainer.insight + 2}`
+                              : 'Allenatore'}
+                          </div>
+                        )}
                       </div>
                     </button>
 
@@ -5355,6 +6496,11 @@ export function ArenaTab({
                     {isCurrent && (
                       <span className="rounded bg-emerald-500 px-1.5 py-0.5 text-[10px] font-bold text-slate-950">
                         DI TURNO
+                      </span>
+                    )}
+                    {isTrainerEntry && (
+                      <span className="rounded bg-sky-500/25 px-1.5 py-0.5 text-[10px] font-semibold text-sky-200">
+                        Allenatore
                       </span>
                     )}
                     {isKo && (
@@ -5704,46 +6850,6 @@ export function ArenaTab({
         </section>
       )}
 
-      {/* Prompt 1-clic Master: Abilità d'Ingresso / Meteo / Campo */}
-      {entryAbilityItems.length > 0 && (
-        <section
-          aria-label="Abilità d'ingresso in campo"
-          className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-500/35 bg-amber-500/10 px-4 py-2.5 text-xs"
-        >
-          <div className="flex items-center gap-2 font-semibold text-amber-200">
-            <Sparkles className="h-4 w-4 shrink-0 text-amber-400" aria-hidden="true" />
-            <span>Abilità d&apos;Ingresso (conferma Master 1-clic):</span>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            {entryAbilityItems.map(({ side, pokemon, prompt }) => {
-              const alreadyActive =
-                (prompt.kind === 'weather' && activeWeather === prompt.weather) ||
-                (prompt.kind === 'terrain' &&
-                  activeBattlefield.terrain === prompt.terrain);
-              return (
-                <button
-                  key={`${side}-${pokemon.instanceId}-${prompt.canonicalId}`}
-                  type="button"
-                  disabled={alreadyActive}
-                  title={prompt.descriptionIt}
-                  onClick={() => void handleApplyEntryAbility(side, pokemon, prompt)}
-                  className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-bold transition-colors ${
-                    alreadyActive
-                      ? 'border-emerald-500/35 bg-emerald-500/15 text-emerald-200 opacity-80'
-                      : 'border-amber-400/50 bg-amber-500/20 text-amber-100 hover:bg-amber-500/35'
-                  }`}
-                >
-                  <span>
-                    {pokemon.nickname} ({prompt.nameIt}) →{' '}
-                    {alreadyActive ? 'Già attivo ✓' : prompt.buttonLabelIt}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        </section>
-      )}
-
       {/* Blocco 4: Campo, Barriere, Trappole, Multi-Colpo, 2 Turni, Reazioni & Fuga */}
       <details className="rounded-2xl border border-[#283142] bg-[#151922] px-4 py-3 text-xs">
         <summary className="flex cursor-pointer flex-wrap items-center justify-between gap-2 font-bold text-slate-200">
@@ -6075,18 +7181,78 @@ export function ArenaTab({
                 );
               })()}
 
-            <button
-              type="button"
-              disabled={!attacker || !defender}
-              onClick={() => {
-                if (!attacker || !defender) return;
-                const flee = rollFleeAttempt(attacker, defender);
-                logCombatEvent('info', flee.summaryText);
-              }}
-              className="w-full rounded-lg border border-[#303a4f] bg-[#1c222e] px-2.5 py-1.5 text-xs font-semibold text-slate-200 hover:bg-[#262f40] disabled:opacity-40"
-            >
-              Tenta Fuga (Des + Atletica/Furtività)
-            </button>
+            <div className="space-y-1.5">
+              {attacker && (attacker.trappedRounds ?? 0) > 0 && (
+                <div className="rounded-lg border border-amber-400/45 bg-amber-500/15 px-2.5 py-1.5 text-[11px] text-amber-100">
+                  <div className="font-bold">
+                    🕸️ {attacker.nickname} è Intrappolato (
+                    {attacker.trappedRounds}R)
+                  </div>
+                  <label className="mt-1 flex items-center gap-1.5 text-[11px]">
+                    <input
+                      type="checkbox"
+                      checked={escapeMasterOverride}
+                      onChange={(e) =>
+                        setEscapeMasterOverride(e.target.checked)
+                      }
+                      className="h-3.5 w-3.5 rounded accent-amber-400"
+                    />
+                    <span>Override Master (consenti fuga)</span>
+                  </label>
+                </div>
+              )}
+
+              {attacker &&
+                (hasAbility(attacker.abilityId, 'run-away', 'fugafacile') ||
+                  getHeldItemBattleMetadata(attacker.heldItem)
+                    .smokeBallGuaranteedEscape) && (
+                  <div className="rounded-lg border border-emerald-400/40 bg-emerald-500/10 px-2.5 py-1 text-[11px] text-emerald-200">
+                    ✨ Fuga automatica attiva (
+                    {hasAbility(attacker.abilityId, 'run-away', 'fugafacile')
+                      ? 'Fugafacile'
+                      : 'Palla Fumo'}
+                    )
+                  </div>
+                )}
+
+              <button
+                type="button"
+                disabled={!attacker || !defender}
+                onClick={() => handleAttemptWildEscape()}
+                className="w-full rounded-lg border border-[#303a4f] bg-[#1c222e] px-2.5 py-1.5 text-xs font-semibold text-slate-200 hover:bg-[#262f40] disabled:opacity-40"
+              >
+                🏃 Tenta Fuga (Des + Atletica/Furtività)
+              </button>
+
+              {lastWildEscapeResult && (
+                <div
+                  role="status"
+                  className={`space-y-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] ${
+                    lastWildEscapeResult.escaped
+                      ? 'border-emerald-400/50 bg-emerald-500/15 text-emerald-100'
+                      : 'border-rose-400/40 bg-rose-500/10 text-rose-200'
+                  }`}
+                >
+                  <div>{lastWildEscapeResult.summaryText}</div>
+                  {lastWildEscapeResult.escaped && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void handleCompleteBattleWithRewards({
+                          grantRewards: false,
+                          cleanArena: true,
+                          logMessage:
+                            '🏃 Fuga riuscita: Arena pulita e Turn Tracker chiuso.',
+                        })
+                      }
+                      className="w-full rounded-lg bg-emerald-500 px-2.5 py-1 text-xs font-bold text-slate-950 hover:bg-emerald-400"
+                    >
+                      🧹 Pulisci Arena dopo Fuga
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
           </div>
         </div>
       </details>
@@ -6314,7 +7480,10 @@ export function ArenaTab({
 
       {/* Blocco 2 (alpha-1.0.S): Lotte Multiple/Orde, Riparo, Manovre Neutrali, Ambiente & Disobbedienza */}
       {attacker && attackerSpecies && attackerRefId && (
-        <details className="rounded-2xl border border-[#283142] bg-[#151922] p-3.5">
+        <details
+          id="arena-maneuvers-section"
+          className="rounded-2xl border border-[#283142] bg-[#151922] p-3.5"
+        >
           <summary className="flex cursor-pointer list-none items-center justify-between gap-2 text-xs font-bold text-slate-200">
             <span className="inline-flex items-center gap-2">
               <Users className="h-4 w-4 text-sky-400" aria-hidden="true" />
@@ -6335,28 +7504,22 @@ export function ArenaTab({
 
           <div className="mt-3 space-y-3 border-t border-[#283142] pt-3">
             {/* Disobbedienza alert */}
-            {(() => {
-              const disob = getDisobedienceStatus(attacker, trainer.rank);
-              if (!disob.required) return null;
-              return (
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/45 bg-amber-500/10 px-3 py-2 text-xs text-amber-100">
-                  <div>
-                    <span className="font-bold">⚠️ Rischio Disobbedienza:</span>{' '}
-                    {disob.reasonIt} (Difficoltà {disob.difficulty})
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const res = rollDisobedienceCheck(trainer, attacker);
-                      logCombatEvent('status', res.summaryText);
-                    }}
-                    className="rounded-lg bg-amber-500/25 px-2.5 py-1 text-[11px] font-bold text-amber-50 hover:bg-amber-500/35"
-                  >
-                    Tira Obbedienza
-                  </button>
+            {combatDisobedienceInfo?.requiresCheck && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/45 bg-amber-500/10 px-3 py-2 text-xs text-amber-100">
+                <div>
+                  <span className="font-bold">⚠️ Rischio Disobbedienza:</span>{' '}
+                  {combatDisobedienceInfo.reasonIt} (Difficoltà{' '}
+                  {combatDisobedienceInfo.difficulty})
                 </div>
-              );
-            })()}
+                <button
+                  type="button"
+                  onClick={handleRollCombatDisobedience}
+                  className="rounded-lg bg-amber-500/25 px-2.5 py-1 text-[11px] font-bold text-amber-50 hover:bg-amber-500/35"
+                >
+                  🎲 Tira Obbedienza
+                </button>
+              </div>
+            )}
 
             <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
               {/* Schieramenti Multipli / Orda */}
@@ -6646,7 +7809,10 @@ export function ArenaTab({
       )}
 
       {/* Combatant Cards */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+      <div
+        id="arena-combatants-section"
+        className="grid grid-cols-1 gap-4 lg:grid-cols-2"
+      >
         {renderCombatantCard(
           'attacker',
           attacker,
@@ -7007,6 +8173,35 @@ export function ArenaTab({
                 </div>
               );
             })()}
+
+            {/* Check Disobbedienza pre-attacco (Blocco 2.2-D) */}
+            {combatDisobedienceInfo?.requiresCheck && (
+              <div
+                role="status"
+                className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-400/55 bg-amber-500/15 px-3 py-2 text-xs text-amber-100"
+              >
+                <div className="flex items-center gap-2">
+                  <AlertTriangle
+                    className="h-4 w-4 shrink-0 text-amber-300"
+                    aria-hidden="true"
+                  />
+                  <span>
+                    <strong>
+                      ⚠️ Rischio Disobbedienza ({combatDisobedienceInfo.reasonIt})
+                    </strong>{' '}
+                    — Pool {combatDisobedienceInfo.dicePool}d6, Diff.{' '}
+                    {combatDisobedienceInfo.difficulty}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleRollCombatDisobedience}
+                  className="rounded-lg bg-amber-400 px-3 py-1 text-xs font-bold text-slate-950 transition-colors hover:bg-amber-300"
+                >
+                  🎲 Tira Obbedienza
+                </button>
+              </div>
+            )}
 
             {/* Roll Action Buttons */}
             <div className="flex flex-wrap items-center gap-2">
@@ -7453,6 +8648,7 @@ export function ArenaTab({
 
           {/* Capture Calculator */}
           <section
+            id="arena-capture-section"
             aria-label="Sezione Tenta Cattura"
             className="space-y-4 rounded-2xl border border-[#283142] bg-[#151922] p-5 xl:col-span-5"
           >

@@ -39,6 +39,7 @@ import {
   generateTravelComplication,
   SOFT_MAX_ACTIONS_PER_ROUND,
   createDefaultTurnTracker,
+  findNpcTrainerForPokemon,
   generateWildPokemon,
   getEffectiveAttributeMax,
   getNarrativeAbilityReminders,
@@ -319,6 +320,7 @@ export function MasterTab({ data }: MasterTabProps) {
   const sendWildToArenaAsDefender = useGameStore(
     (s) => s.sendWildToArenaAsDefender,
   );
+  const deployNpcReplacement = useGameStore((s) => s.deployNpcReplacement);
   const saveNpcTrainer = useGameStore((s) => s.saveNpcTrainer);
   const removeNpcTrainer = useGameStore((s) => s.removeNpcTrainer);
   const updateSceneClock = useGameStore((s) => s.updateSceneClock);
@@ -335,6 +337,9 @@ export function MasterTab({ data }: MasterTabProps) {
   const addRoomWild = useRoomStore((s) => s.addRoomWild);
   const removeRoomWild = useRoomStore((s) => s.removeRoomWild);
   const sendRoomWildToArena = useRoomStore((s) => s.sendRoomWildToArena);
+  const deployRoomNpcReplacement = useRoomStore(
+    (s) => s.deployRoomNpcReplacement,
+  );
   const setRoomAttacker = useRoomStore((s) => s.setRoomAttacker);
   const setRoomDefender = useRoomStore((s) => s.setRoomDefender);
   const updateRoomPokemon = useRoomStore((s) => s.updateRoomPokemon);
@@ -489,12 +494,43 @@ export function MasterTab({ data }: MasterTabProps) {
     );
   };
 
-  const handleSendWildToArena = (pokemon: PokemonInstance) => {
+  const handleSendWildToArena = (
+    pokemon: PokemonInstance,
+    explicitNpcTrainerId?: string | null,
+  ) => {
+    const resolvedNpc =
+      (explicitNpcTrainerId
+        ? activeNpcRoster.find((n) => n.id === explicitNpcTrainerId)
+        : undefined) ??
+      findNpcTrainerForPokemon(
+        activeNpcRoster,
+        pokemon.instanceId,
+        activeArena.activeNpcTrainerId,
+      );
+
     if (isLive) {
-      void sendRoomWildToArena(pokemon);
+      void (async () => {
+        await sendRoomWildToArena(pokemon);
+        if (resolvedNpc) {
+          await deployRoomNpcReplacement({
+            npcTrainerId: resolvedNpc.id,
+            nextPokemonId: pokemon.instanceId,
+            slot: 'defender',
+            updatedNextPokemon: pokemon,
+          });
+        }
+      })();
       setActiveTab('arena');
     } else {
       sendWildToArenaAsDefender(pokemon);
+      if (resolvedNpc) {
+        deployNpcReplacement({
+          npcTrainerId: resolvedNpc.id,
+          nextPokemonId: pokemon.instanceId,
+          slot: 'defender',
+          updatedNextPokemon: pokemon,
+        });
+      }
     }
   };
 
@@ -3128,8 +3164,10 @@ export function MasterTab({ data }: MasterTabProps) {
                         for (const p of npc.team) {
                           handleSaveWild(p);
                         }
-                        if (npc.team[0]) {
-                          handleSendWildToArena(npc.team[0]);
+                        const lead =
+                          npc.team.find((p) => p.currentHp > 0) ?? npc.team[0];
+                        if (lead) {
+                          handleSendWildToArena(lead, npc.id);
                         }
                         setMasterToast(
                           `⚔️ Squadra di ${npc.name} (${npc.team.length}) caricata in Arena!`,
