@@ -12,6 +12,8 @@ import type {
   ArenaState,
   DefenseRuleMode,
   GroupRestMode,
+  MasterActionRequest,
+  MasterActionRequestInput,
   NpcTrainer,
   PokeBallId,
   PokemonInstance,
@@ -95,6 +97,8 @@ export interface RoomDocument {
   activeTurnIndex?: number;
   hideEnemyDetails?: boolean;
   npcRoster?: NpcTrainer[];
+  /** Richiesta attiva del Master (opzionale: assente nelle stanze vecchie). */
+  masterRequest?: MasterActionRequest | null;
 }
 
 export interface RoomCombatant {
@@ -713,3 +717,91 @@ export function applyGroupRestInRoomDoc(
 }
 
 
+
+const MASTER_REQUEST_KIND_LABEL: Record<MasterActionRequest['kind'], string> = {
+  skill_check: 'Prova abilità',
+  arena_reaction: 'Reazione in Arena',
+  item_or_rest: 'Oggetto/Riposo',
+  switch_pokemon: 'Cambio Pokémon',
+};
+
+export function createMasterActionRequest(
+  input: MasterActionRequestInput,
+  now: number = Date.now(),
+): MasterActionRequest {
+  return {
+    ...input,
+    id: `mreq_${now.toString(36)}_${Math.random().toString(36).slice(2, 7)}`,
+    createdAt: now,
+    completedBy: [],
+  } as MasterActionRequest;
+}
+
+/** Normalizza una richiesta letta da Firestore (retrocompatibile: null se assente/invalida). */
+export function normalizeMasterRequest(raw: unknown): MasterActionRequest | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as Partial<MasterActionRequest>;
+  if (typeof r.id !== 'string' || typeof r.kind !== 'string') return null;
+  return {
+    ...(r as MasterActionRequest),
+    targetPlayerIds:
+      r.targetPlayerIds === 'all' || Array.isArray(r.targetPlayerIds)
+        ? r.targetPlayerIds
+        : 'all',
+    completedBy: Array.isArray(r.completedBy) ? r.completedBy : [],
+  };
+}
+
+export function isMasterRequestTargeting(
+  request: MasterActionRequest | null | undefined,
+  playerId: string,
+): boolean {
+  if (!request) return false;
+  return (
+    request.targetPlayerIds === 'all' ||
+    request.targetPlayerIds.includes(playerId)
+  );
+}
+
+/** True se la richiesta è aperta per il giocatore (bersaglio e non ancora completata). */
+export function isMasterRequestPendingFor(
+  request: MasterActionRequest | null | undefined,
+  playerId: string,
+): boolean {
+  return (
+    !!request &&
+    isMasterRequestTargeting(request, playerId) &&
+    !request.completedBy.includes(playerId)
+  );
+}
+
+export function completeMasterActionRequest(
+  request: MasterActionRequest,
+  playerId: string,
+): MasterActionRequest {
+  if (request.completedBy.includes(playerId)) return request;
+  return { ...request, completedBy: [...request.completedBy, playerId] };
+}
+
+export function formatMasterRequestLog(request: MasterActionRequest): string {
+  const subject = request.subject === 'trainer' ? 'Allenatore' : 'Pokémon';
+  const targets =
+    request.targetPlayerIds === 'all'
+      ? 'tutti'
+      : `${request.targetPlayerIds.length} giocatore/i`;
+  const reason = request.reason.trim();
+  return `📣 Richiesta del Master — ${MASTER_REQUEST_KIND_LABEL[request.kind]} (${subject}, ${targets})${reason ? `: ${reason}` : ''}`;
+}
+
+export function formatMasterRequestCompletionLog(
+  request: MasterActionRequest,
+  playerName: string,
+  outcome?: string,
+): string {
+  const detail = outcome?.trim();
+  return `✅ ${playerName} ha completato "${MASTER_REQUEST_KIND_LABEL[request.kind]}"${detail ? `: ${detail}` : ''}`;
+}
+
+export function formatMasterRequestClosedLog(request: MasterActionRequest): string {
+  return `🚫 Il Master ha chiuso la richiesta "${MASTER_REQUEST_KIND_LABEL[request.kind]}"`;
+}

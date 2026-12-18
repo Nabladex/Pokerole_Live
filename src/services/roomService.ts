@@ -13,6 +13,7 @@ import {
 import type {
   ArenaState,
   CombatLogEntry,
+  MasterActionRequest,
   DefenseRuleMode,
   GroupRestMode,
   PokemonInstance,
@@ -34,6 +35,11 @@ import {
   generateRoomCode,
   isValidRoomCode,
   makeCombatantRef,
+  completeMasterActionRequest,
+  formatMasterRequestClosedLog,
+  formatMasterRequestCompletionLog,
+  formatMasterRequestLog,
+  normalizeMasterRequest,
   normalizeRoomCode,
   stripUndefined,
   type RoomDocument,
@@ -453,6 +459,102 @@ export async function appendRoomCombatLogTransaction(
       ref,
       stripUndefined({
         'arena.combatLog': nextLog,
+        updatedAt: Date.now(),
+      }),
+    );
+  });
+}
+
+function buildLogEntry(
+  roomDoc: RoomDocument,
+  kind: CombatLogEntry['kind'],
+  text: string,
+): CombatLogEntry {
+  return {
+    id: `log-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    timestamp: new Date().toLocaleTimeString('it-IT', {
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    }),
+    round: roomDoc.arena?.round ?? 1,
+    kind,
+    text,
+  };
+}
+
+/** Pubblica una richiesta del Master sostituendo quella attiva e loggandola. */
+export async function sendRoomMasterRequestTransaction(
+  roomCode: string,
+  request: MasterActionRequest,
+): Promise<void> {
+  const ref = getRoomDocRef(normalizeRoomCode(roomCode));
+  await runTransaction(db, async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists()) return;
+    const roomDoc = snap.data() as RoomDocument;
+    const entry = buildLogEntry(roomDoc, 'info', formatMasterRequestLog(request));
+    tx.update(
+      ref,
+      stripUndefined({
+        masterRequest: request,
+        'arena.combatLog': [entry, ...(roomDoc.arena?.combatLog ?? [])].slice(0, 40),
+        updatedAt: Date.now(),
+      }),
+    );
+  });
+}
+
+/** Segna la richiesta (se l'id coincide) come completata dal giocatore e logga l'esito. */
+export async function completeRoomMasterRequestTransaction(
+  roomCode: string,
+  requestId: string,
+  playerId: string,
+  playerName: string,
+  outcome?: string,
+): Promise<void> {
+  const ref = getRoomDocRef(normalizeRoomCode(roomCode));
+  await runTransaction(db, async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists()) return;
+    const roomDoc = snap.data() as RoomDocument;
+    const current = normalizeMasterRequest(roomDoc.masterRequest);
+    if (!current || current.id !== requestId) return;
+    if (current.completedBy.includes(playerId)) return;
+    const next = completeMasterActionRequest(current, playerId);
+    const entry = buildLogEntry(
+      roomDoc,
+      'check',
+      formatMasterRequestCompletionLog(current, playerName, outcome),
+    );
+    tx.update(
+      ref,
+      stripUndefined({
+        masterRequest: next,
+        'arena.combatLog': [entry, ...(roomDoc.arena?.combatLog ?? [])].slice(0, 40),
+        updatedAt: Date.now(),
+      }),
+    );
+  });
+}
+
+/** Chiude/cancella la richiesta attiva (Master). */
+export async function clearRoomMasterRequestTransaction(
+  roomCode: string,
+): Promise<void> {
+  const ref = getRoomDocRef(normalizeRoomCode(roomCode));
+  await runTransaction(db, async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists()) return;
+    const roomDoc = snap.data() as RoomDocument;
+    const current = normalizeMasterRequest(roomDoc.masterRequest);
+    if (!current) return;
+    const entry = buildLogEntry(roomDoc, 'info', formatMasterRequestClosedLog(current));
+    tx.update(
+      ref,
+      stripUndefined({
+        masterRequest: null,
+        'arena.combatLog': [entry, ...(roomDoc.arena?.combatLog ?? [])].slice(0, 40),
         updatedAt: Date.now(),
       }),
     );

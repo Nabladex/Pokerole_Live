@@ -7,6 +7,7 @@ import {
 } from '../engine';
 import type {
   CombatLogEntry,
+  MasterActionRequestInput,
   DefenseRuleMode,
   DetailedStatModifiers,
   GroupRestMode,
@@ -21,7 +22,9 @@ import { useGameStore } from './useGameStore';
 import {
   generatePatchId,
   generatePlayerId,
+  createMasterActionRequest,
   makeCombatantRef,
+  normalizeMasterRequest,
   normalizeRoomCode,
   type InitiativeEntry,
   type RoomConnectionStatus,
@@ -31,6 +34,9 @@ import {
 } from '../services/roomHelpers';
 import {
   appendRoomCombatLogTransaction,
+  clearRoomMasterRequestTransaction,
+  completeRoomMasterRequestTransaction,
+  sendRoomMasterRequestTransaction,
   applyRoomMoveStatChangeTransaction,
   createLiveRoom,
   formatFirestoreError,
@@ -134,6 +140,9 @@ interface RoomStoreState {
   updateRoomLiveBattle: (patch: Partial<RoomLiveBattleState>) => Promise<void>;
   appendRoomLog: (kind: CombatLogEntry['kind'], text: string) => Promise<void>;
   clearRoomLog: () => Promise<void>;
+  sendRoomMasterRequest: (input: MasterActionRequestInput) => Promise<void>;
+  completeRoomMasterRequest: (outcome?: string) => Promise<void>;
+  clearRoomMasterRequest: () => Promise<void>;
 
   addRoomWild: (pokemon: PokemonInstance) => Promise<void>;
   removeRoomWild: (instanceId: string) => Promise<void>;
@@ -278,6 +287,10 @@ function attachRoomListeners(
         : event.fromCache && !currentState.roomDoc
           ? 'reconnecting'
           : 'connected';
+
+      useGameStore
+        .getState()
+        .setActiveMasterRequest(normalizeMasterRequest(remoteDoc.masterRequest));
 
       set({
         roomDoc: remoteDoc,
@@ -850,6 +863,37 @@ export const useRoomStore = create<RoomStoreState>()(
       appendRoomLog: async (kind, text) => {
         await runRoomMutation(get, set, async (roomCode) => {
           await appendRoomCombatLogTransaction(roomCode, kind, text);
+        });
+      },
+
+      sendRoomMasterRequest: async (input) => {
+        const request = createMasterActionRequest(input);
+        await runRoomMutation(get, set, async (roomCode) => {
+          await sendRoomMasterRequestTransaction(roomCode, request);
+        });
+      },
+
+      completeRoomMasterRequest: async (outcome) => {
+        const { playerId, roomDoc } = get();
+        const request = normalizeMasterRequest(roomDoc?.masterRequest);
+        if (!request) return;
+        const name =
+          roomDoc?.players?.[playerId]?.trainerName ??
+          useGameStore.getState().trainer.name;
+        await runRoomMutation(get, set, async (roomCode) => {
+          await completeRoomMasterRequestTransaction(
+            roomCode,
+            request.id,
+            playerId,
+            name,
+            outcome,
+          );
+        });
+      },
+
+      clearRoomMasterRequest: async () => {
+        await runRoomMutation(get, set, async (roomCode) => {
+          await clearRoomMasterRequestTransaction(roomCode);
         });
       },
 

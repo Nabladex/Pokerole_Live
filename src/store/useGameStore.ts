@@ -13,6 +13,8 @@ import type {
   AppSavePayload,
   ArenaState,
   CombatLogEntry,
+  MasterActionRequest,
+  MasterActionRequestInput,
   DefenseRuleMode,
   DetailedStatModifiers,
   GroupRestMode,
@@ -24,6 +26,13 @@ import type {
   Trainer,
   WeatherId,
 } from '../types';
+import {
+  completeMasterActionRequest,
+  createMasterActionRequest,
+  formatMasterRequestClosedLog,
+  formatMasterRequestCompletionLog,
+  formatMasterRequestLog,
+} from '../services/roomHelpers';
 
 export type AppTab = 'team' | 'arena' | 'master';
 export type UiRole = 'player' | 'master';
@@ -208,6 +217,8 @@ interface GameStoreState {
   defenseMode: DefenseRuleMode;
   weather: WeatherId;
   sceneClock: SceneClock;
+  /** Richiesta attiva del Master (non persistita; sincronizzata dalla stanza). */
+  activeMasterRequest: MasterActionRequest | null;
   trainer: Trainer;
   team: PokemonInstance[];
   box: PokemonInstance[];
@@ -293,6 +304,14 @@ interface GameStoreState {
     text: string,
   ) => void;
   clearCombatLog: () => void;
+  setActiveMasterRequest: (request: MasterActionRequest | null) => void;
+  sendMasterRequest: (input: MasterActionRequestInput) => MasterActionRequest;
+  completeMasterRequest: (
+    playerId: string,
+    playerName: string,
+    outcome?: string,
+  ) => void;
+  clearMasterRequest: () => void;
 
   exportStateJson: () => string;
   importStateJson: (
@@ -330,6 +349,7 @@ export const useGameStore = create<GameStoreState>()(
       defenseMode: 'videogame',
       weather: 'none',
       sceneClock: { ...DEFAULT_SCENE_CLOCK },
+      activeMasterRequest: null,
       trainer: createInitialTrainer(),
       team: createInitialTeam(),
       box: [],
@@ -850,6 +870,34 @@ export const useGameStore = create<GameStoreState>()(
         set((state) => ({
           arena: { ...state.arena, combatLog: [] },
         })),
+
+      setActiveMasterRequest: (request) => set({ activeMasterRequest: request }),
+
+      sendMasterRequest: (input) => {
+        const request = createMasterActionRequest(input);
+        set({ activeMasterRequest: request });
+        get().appendCombatLog('info', formatMasterRequestLog(request));
+        return request;
+      },
+
+      completeMasterRequest: (playerId, playerName, outcome) => {
+        const current = get().activeMasterRequest;
+        if (!current || current.completedBy.includes(playerId)) return;
+        set({
+          activeMasterRequest: completeMasterActionRequest(current, playerId),
+        });
+        get().appendCombatLog(
+          'check',
+          formatMasterRequestCompletionLog(current, playerName, outcome),
+        );
+      },
+
+      clearMasterRequest: () => {
+        const current = get().activeMasterRequest;
+        if (!current) return;
+        set({ activeMasterRequest: null });
+        get().appendCombatLog('info', formatMasterRequestClosedLog(current));
+      },
 
       exportStateJson: () => {
         const state = get();
