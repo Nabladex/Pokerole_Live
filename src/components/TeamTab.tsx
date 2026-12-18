@@ -21,6 +21,7 @@ import {
   Radio,
   RotateCcw,
   Search,
+  SlidersHorizontal,
   Sparkles,
   Swords,
   Trash2,
@@ -74,6 +75,7 @@ import type {
   MoveCategory,
   MoveData,
   PhysicalAttributeKey,
+  PokemonEgg,
   PokemonInstance,
   PokemonSkillKey,
   PokemonSpecies,
@@ -210,6 +212,12 @@ export function TeamTab({ data }: TeamTabProps) {
   const sendPokemonToArenaAsAttacker = useGameStore(
     (s) => s.sendPokemonToArenaAsAttacker,
   );
+  const applyLocalPokemonCenterHeal = useGameStore(
+    (s) => s.applyLocalPokemonCenterHeal,
+  );
+  const addLocalEgg = useGameStore((s) => s.addLocalEgg);
+  const removeLocalEgg = useGameStore((s) => s.removeLocalEgg);
+  const hatchLocalEgg = useGameStore((s) => s.hatchLocalEgg);
 
   const roomStatus = useRoomStore((s) => s.status);
   const roomCode = useRoomStore((s) => s.roomCode);
@@ -228,6 +236,13 @@ export function TeamTab({ data }: TeamTabProps) {
   );
   const swapRoomTeamWithPcBox = useRoomStore((s) => s.swapRoomTeamWithPcBox);
   const removeRoomPcBoxPokemon = useRoomStore((s) => s.removeRoomPcBoxPokemon);
+  const applyRoomPokemonCenterHeal = useRoomStore(
+    (s) => s.applyRoomPokemonCenterHeal,
+  );
+  const addRoomEgg = useRoomStore((s) => s.addRoomEgg);
+  const removeRoomEgg = useRoomStore((s) => s.removeRoomEgg);
+  const hatchRoomEgg = useRoomStore((s) => s.hatchRoomEgg);
+  const markRoomPokedexCaught = useRoomStore((s) => s.markRoomPokedexCaught);
 
   const isLive = Boolean(
     roomCode &&
@@ -322,6 +337,50 @@ export function TeamTab({ data }: TeamTabProps) {
   const [consumeCampFood, setConsumeCampFood] = useState<boolean>(true);
   const [outOfCombatNotice, setOutOfCombatNotice] = useState<string | null>(
     null,
+  );
+  const [centerIncludePcBox, setCenterIncludePcBox] = useState<boolean>(false);
+  const [centerRechargeKeyStone, setCenterRechargeKeyStone] =
+    useState<boolean>(true);
+  const [centerOptionsOpen, setCenterOptionsOpen] = useState<boolean>(false);
+  const [centerBusy, setCenterBusy] = useState<boolean>(false);
+  const [centerNotice, setCenterNotice] = useState<{
+    ok: boolean;
+    text: string;
+  } | null>(null);
+  const [eggsPanelOpen, setEggsPanelOpen] = useState<boolean | null>(null);
+  const [addEggFormOpen, setAddEggFormOpen] = useState<boolean>(false);
+  const [eggLabel, setEggLabel] = useState<string>('');
+  const [eggSpeciesId, setEggSpeciesId] = useState<string>('');
+  const [eggSpeciesPickerOpen, setEggSpeciesPickerOpen] =
+    useState<boolean>(false);
+  const [eggTotalDays, setEggTotalDays] = useState<number>(5);
+  const [eggNotes, setEggNotes] = useState<string>('');
+  const [eggBusy, setEggBusy] = useState<boolean>(false);
+  const [eggNotice, setEggNotice] = useState<{
+    ok: boolean;
+    text: string;
+  } | null>(null);
+  const [hatchingEggId, setHatchingEggId] = useState<string | null>(null);
+  const [hatchSpeciesId, setHatchSpeciesId] = useState<string>(
+    data.pokedex[0]?.id ?? 'bulbasaur',
+  );
+  const eggsSectionRef = useRef<HTMLDivElement>(null);
+
+  const eggs = useMemo<PokemonEgg[]>(
+    () => normalizedTrainer.eggs ?? [],
+    [normalizedTrainer.eggs],
+  );
+  const isEggsPanelOpen = eggsPanelOpen ?? eggs.length > 0;
+  const readyEggsCount = useMemo(
+    () => eggs.filter((egg) => egg.daysRemaining <= 0).length,
+    [eggs],
+  );
+  const injuredPokemonCount = useMemo(
+    () =>
+      team.filter(
+        (pkmn) => (pkmn.lethalDamage ?? 0) > 0 || pkmn.statuses.length > 0,
+      ).length,
+    [team],
   );
   const [evolveFreeRetrain, setEvolveFreeRetrain] = useState<boolean>(false);
   const [evolveConsumeItem, setEvolveConsumeItem] = useState<boolean>(true);
@@ -433,9 +492,226 @@ export function TeamTab({ data }: TeamTabProps) {
     if (!res.ok) {
       setStatusFeedback(res.reason ?? 'Squadra al completo.');
     } else {
+      if (isLive && roomPlayerId) {
+        void markRoomPokedexCaught([created.speciesId], roomPlayerId);
+      }
       setRankUpBanner(null);
       setAddModalOpen(false);
     }
+  };
+
+  const handlePokemonCenterHeal = async () => {
+    if (centerBusy) return;
+    if (isLive) {
+      if (!roomPlayerId) return;
+      setCenterBusy(true);
+      try {
+        const res = await applyRoomPokemonCenterHeal([roomPlayerId], {
+          speciesMap: data.speciesMap,
+          includePcBox: centerIncludePcBox,
+          rechargeKeyStone: centerRechargeKeyStone,
+        });
+        if (res) {
+          const msg = `🏥 Centro Pokémon: ${res.totalHealedCount} Pokémon curati al 100% (PS, PV, stati e Danni Letali azzerati)${centerIncludePcBox ? ' · incluso Box PC' : ''}${centerRechargeKeyStone ? ' · Pietrachiave 10/10' : ''}.`;
+          setCenterNotice({ ok: true, text: msg });
+          setOutOfCombatNotice(msg);
+          void appendRoomLog('info', msg);
+        } else {
+          setCenterNotice({
+            ok: false,
+            text: 'Impossibile completare la cura al Centro Pokémon.',
+          });
+        }
+      } finally {
+        setCenterBusy(false);
+      }
+    } else {
+      const res = applyLocalPokemonCenterHeal({
+        speciesMap: data.speciesMap,
+        includePcBox: centerIncludePcBox,
+        rechargeKeyStone: centerRechargeKeyStone,
+      });
+      const msg = `🏥 ${res.summaryIt}`;
+      setCenterNotice({ ok: true, text: msg });
+      setOutOfCombatNotice(msg);
+      appendCombatLog('info', msg);
+    }
+  };
+
+  const handleAddEgg = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (eggBusy) return;
+    const trimmedSpeciesId = eggSpeciesId.trim() || undefined;
+    const linkedSpecies = trimmedSpeciesId
+      ? data.speciesMap[trimmedSpeciesId]
+      : undefined;
+    const label =
+      eggLabel.trim() ||
+      (linkedSpecies ? `Uovo di ${linkedSpecies.name}` : 'Uovo Misterioso');
+    const totalDays = Math.max(1, Math.floor(eggTotalDays) || 5);
+    const notes = eggNotes.trim() || undefined;
+
+    if (isLive) {
+      if (!roomPlayerId) return;
+      setEggBusy(true);
+      try {
+        const created = await addRoomEgg(roomPlayerId, {
+          label,
+          speciesId: trimmedSpeciesId,
+          totalDays,
+          notes,
+        });
+        if (created) {
+          setEggNotice({
+            ok: true,
+            text: `🥚 "${created.label}" aggiunto (${created.daysRemaining}g alla schiusa).`,
+          });
+          setEggLabel('');
+          setEggSpeciesId('');
+          setEggSpeciesPickerOpen(false);
+          setEggTotalDays(5);
+          setEggNotes('');
+          setAddEggFormOpen(false);
+          setEggsPanelOpen(true);
+        } else {
+          setEggNotice({
+            ok: false,
+            text: 'Impossibile aggiungere l’uovo nella Stanza Live.',
+          });
+        }
+      } finally {
+        setEggBusy(false);
+      }
+    } else {
+      const created = addLocalEgg({
+        label,
+        speciesId: trimmedSpeciesId,
+        totalDays,
+        notes,
+      });
+      setEggNotice({
+        ok: true,
+        text: `🥚 "${created.label}" aggiunto (${created.daysRemaining}g alla schiusa).`,
+      });
+      setEggLabel('');
+      setEggSpeciesId('');
+      setEggSpeciesPickerOpen(false);
+      setEggTotalDays(5);
+      setEggNotes('');
+      setAddEggFormOpen(false);
+      setEggsPanelOpen(true);
+    }
+  };
+
+  const handleAdjustEggDays = (eggId: string, delta: number) => {
+    const nextEggs = eggs.map((egg) => {
+      if (egg.id !== eggId) return egg;
+      const nextDays = Math.max(0, egg.daysRemaining + delta);
+      const nextTotal = Math.max(egg.totalDays, nextDays, 1);
+      return {
+        ...egg,
+        daysRemaining: nextDays,
+        totalDays: nextTotal,
+      };
+    });
+    updateTrainer({ eggs: nextEggs });
+  };
+
+  const handleRemoveEgg = async (egg: PokemonEgg) => {
+    if (eggBusy) return;
+    if (isLive) {
+      if (!roomPlayerId) return;
+      setEggBusy(true);
+      try {
+        const ok = await removeRoomEgg(roomPlayerId, egg.id);
+        if (ok) {
+          if (hatchingEggId === egg.id) setHatchingEggId(null);
+          setEggNotice({
+            ok: true,
+            text: `Uovo "${egg.label}" rimosso.`,
+          });
+        } else {
+          setEggNotice({
+            ok: false,
+            text: 'Impossibile rimuovere l’uovo nella Stanza Live.',
+          });
+        }
+      } finally {
+        setEggBusy(false);
+      }
+    } else {
+      removeLocalEgg(egg.id);
+      if (hatchingEggId === egg.id) setHatchingEggId(null);
+      setEggNotice({
+        ok: true,
+        text: `Uovo "${egg.label}" rimosso.`,
+      });
+    }
+  };
+
+  const handleExecuteHatch = async (
+    egg: PokemonEgg,
+    species: PokemonSpecies,
+  ) => {
+    if (eggBusy) return;
+    if (isLive) {
+      if (!roomPlayerId) return;
+      setEggBusy(true);
+      try {
+        const res = await hatchRoomEgg(
+          roomPlayerId,
+          egg.id,
+          species,
+          data.movesMap,
+        );
+        if (res.ok) {
+          const destLabel =
+            res.destination === 'sent_to_pc'
+              ? 'Box PC (squadra piena)'
+              : 'Squadra';
+          const msg = `🐣 ${egg.label} si è schiuso! È nato ${species.name} → aggiunto in ${destLabel} e registrato nel Pokédex.`;
+          setEggNotice({ ok: true, text: msg });
+          setHatchingEggId(null);
+          void appendRoomLog('info', msg);
+        } else {
+          setEggNotice({
+            ok: false,
+            text: res.reason ?? 'Impossibile schiudere l’uovo.',
+          });
+        }
+      } finally {
+        setEggBusy(false);
+      }
+    } else {
+      const res = hatchLocalEgg(egg.id, species, data.movesMap);
+      if (res.ok) {
+        const destLabel =
+          res.destination === 'sent_to_pc'
+            ? 'Box PC (squadra piena)'
+            : 'Squadra';
+        const msg = `🐣 ${egg.label} si è schiuso! È nato ${species.name} → aggiunto in ${destLabel} e registrato nel Pokédex.`;
+        setEggNotice({ ok: true, text: msg });
+        setHatchingEggId(null);
+        appendCombatLog('info', msg);
+      } else {
+        setEggNotice({
+          ok: false,
+          text: res.reason ?? 'Impossibile schiudere l’uovo.',
+        });
+      }
+    }
+  };
+
+  const handleStartHatchEgg = (egg: PokemonEgg) => {
+    const knownSpecies = egg.speciesId
+      ? data.speciesMap[egg.speciesId]
+      : undefined;
+    if (knownSpecies) {
+      void handleExecuteHatch(egg, knownSpecies);
+      return;
+    }
+    setHatchingEggId(egg.id);
+    setHatchSpeciesId(data.pokedex[0]?.id ?? 'bulbasaur');
   };
 
   const derived = useMemo(() => {
@@ -716,6 +992,9 @@ export function TeamTab({ data }: TeamTabProps) {
           consumeInventoryItemId,
         });
         if (res.ok) {
+          if (roomPlayerId) {
+            void markRoomPokedexCaught([nextSpecies.id], roomPlayerId);
+          }
           setEvolveModalOpen(false);
         }
         setProgressionNotice(res.messageIt);
@@ -767,6 +1046,9 @@ export function TeamTab({ data }: TeamTabProps) {
           consumeInventoryItemId: isHeldStone ? null : stoneItemId,
         });
         if (res.ok) {
+          if (roomPlayerId) {
+            void markRoomPokedexCaught([targetSpecies.id], roomPlayerId);
+          }
           setEvolveModalOpen(false);
         }
         setProgressionNotice(res.messageIt);
@@ -1049,16 +1331,142 @@ export function TeamTab({ data }: TeamTabProps) {
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={handleOpenAddModal}
-          disabled={team.length >= 6}
-          className="inline-flex items-center gap-2 rounded-lg bg-[#e5484d] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#f2555a] disabled:cursor-not-allowed disabled:opacity-50"
-        >
-          <Plus className="h-4 w-4" aria-hidden="true" />
-          <span>Aggiungi dal Pokédex ({team.length}/6)</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex items-stretch overflow-hidden rounded-lg border border-emerald-500/40 bg-emerald-500/15">
+            <button
+              type="button"
+              disabled={centerBusy || (team.length === 0 && (!centerIncludePcBox || box.length === 0))}
+              onClick={() => void handlePokemonCenterHeal()}
+              className="inline-flex min-h-10 items-center gap-1.5 px-3 py-2 text-sm font-semibold text-emerald-100 transition-colors hover:bg-emerald-500/25 disabled:cursor-not-allowed disabled:opacity-50"
+              title="Cura al 100% PS, PV, stati alterati e Danni Letali"
+            >
+              <span aria-hidden="true">🏥</span>
+              <span>{centerBusy ? 'Cura in corso...' : 'Centro Pokémon'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setCenterOptionsOpen((prev) => !prev)}
+              aria-expanded={centerOptionsOpen}
+              aria-label="Opzioni Centro Pokémon"
+              title="Opzioni Centro Pokémon (Box PC e Pietrachiave)"
+              className="inline-flex min-h-10 items-center border-l border-emerald-500/30 px-2.5 text-emerald-200 transition-colors hover:bg-emerald-500/25"
+            >
+              <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+          </div>
+
+          <button
+            type="button"
+            onClick={handleOpenAddModal}
+            disabled={team.length >= 6}
+            className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-[#e5484d] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#f2555a] disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            <Plus className="h-4 w-4" aria-hidden="true" />
+            <span>Aggiungi dal Pokédex ({team.length}/6)</span>
+          </button>
+        </div>
       </div>
+
+      {/* Centro Pokémon mini-popover opzioni + micro-indicatori fuori lotta */}
+      {(centerOptionsOpen ||
+        centerNotice ||
+        injuredPokemonCount > 0 ||
+        readyEggsCount > 0) && (
+        <div className="space-y-2">
+          {centerOptionsOpen && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-500/35 bg-[#151922] px-3.5 py-2.5 text-xs text-slate-200">
+              <div className="flex flex-wrap items-center gap-4">
+                <label className="inline-flex cursor-pointer items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={centerIncludePcBox}
+                    onChange={(e) => setCenterIncludePcBox(e.target.checked)}
+                    className="h-3.5 w-3.5 rounded accent-emerald-500"
+                  />
+                  <span>Includi Box PC ({box.length})</span>
+                </label>
+                <label className="inline-flex cursor-pointer items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={centerRechargeKeyStone}
+                    onChange={(e) =>
+                      setCenterRechargeKeyStone(e.target.checked)
+                    }
+                    className="h-3.5 w-3.5 rounded accent-emerald-500"
+                  />
+                  <span>Ricarica Pietrachiave 10/10</span>
+                </label>
+              </div>
+              <button
+                type="button"
+                disabled={
+                  centerBusy ||
+                  (team.length === 0 && (!centerIncludePcBox || box.length === 0))
+                }
+                onClick={() => void handlePokemonCenterHeal()}
+                className="rounded-lg bg-emerald-500/25 px-3 py-1.5 font-semibold text-emerald-100 hover:bg-emerald-500/35 disabled:opacity-50"
+              >
+                🏥 Cura ora (1-clic)
+              </button>
+            </div>
+          )}
+
+          {(injuredPokemonCount > 0 || readyEggsCount > 0) && (
+            <div className="flex flex-wrap items-center gap-2">
+              {injuredPokemonCount > 0 && (
+                <span className="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/35 bg-rose-500/10 px-2.5 py-1 text-xs font-medium text-rose-200">
+                  <span aria-hidden="true">🩺</span>
+                  <span>
+                    {injuredPokemonCount} Pokémon ferit
+                    {injuredPokemonCount === 1 ? 'o' : 'i'} — usa Centro Pokémon
+                    o Prova Medicina in Navbar
+                  </span>
+                </span>
+              )}
+              {readyEggsCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEggsPanelOpen(true);
+                    eggsSectionRef.current?.scrollIntoView({
+                      behavior: 'smooth',
+                      block: 'nearest',
+                    });
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-amber-400/45 bg-amber-500/15 px-2.5 py-1 text-xs font-semibold text-amber-200 transition-colors hover:bg-amber-500/25"
+                >
+                  <span aria-hidden="true">🐣</span>
+                  <span>
+                    {readyEggsCount}{' '}
+                    {readyEggsCount === 1 ? 'Uovo pronto!' : 'Uova pronte!'}
+                  </span>
+                </button>
+              )}
+            </div>
+          )}
+
+          {centerNotice && (
+            <div
+              role="status"
+              className={`flex items-center justify-between gap-2 rounded-xl border px-3.5 py-2 text-xs ${
+                centerNotice.ok
+                  ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-100'
+                  : 'border-red-500/40 bg-red-500/10 text-red-200'
+              }`}
+            >
+              <span>{centerNotice.text}</span>
+              <button
+                type="button"
+                onClick={() => setCenterNotice(null)}
+                aria-label="Chiudi avviso Centro Pokémon"
+                className="rounded p-0.5 opacity-75 hover:opacity-100"
+              >
+                <X className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Team Roster Strip */}
       <section aria-label="Elenco squadra attiva">
@@ -1422,6 +1830,434 @@ export function TeamTab({ data }: TeamTabProps) {
           )}
         </div>
       </details>
+
+      {/* Uova Pokémon & Schiusa 1-clic (opzionale: aperto auto se eggs.length > 0, compatto altrimenti) */}
+      <section
+        ref={eggsSectionRef}
+        aria-label="Uova Pokémon"
+        className="rounded-2xl border border-[#283142] bg-[#151922]"
+      >
+        <div className="flex min-h-11 items-center justify-between gap-2 px-4 py-3">
+          <button
+            type="button"
+            onClick={() => setEggsPanelOpen(!isEggsPanelOpen)}
+            aria-expanded={isEggsPanelOpen}
+            className="flex flex-1 items-center gap-2 text-left text-sm font-bold text-slate-100 hover:text-white"
+          >
+            <span aria-hidden="true">🥚</span>
+            <span>Uova Pokémon ({eggs.length})</span>
+            {readyEggsCount > 0 && (
+              <span className="rounded-md border border-amber-400/50 bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-bold text-amber-200">
+                ✨ {readyEggsCount}{' '}
+                {readyEggsCount === 1 ? 'pronto' : 'pronti'}
+              </span>
+            )}
+            {eggs.length === 0 && !isEggsPanelOpen && (
+              <span className="text-[11px] font-normal text-slate-400">
+                Opzionale
+              </span>
+            )}
+          </button>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setEggsPanelOpen(true);
+                setAddEggFormOpen((prev) => !prev);
+              }}
+              className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-amber-500/35 bg-amber-500/10 px-2.5 py-1 text-xs font-semibold text-amber-200 transition-colors hover:bg-amber-500/20"
+            >
+              <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Aggiungi Uovo</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setEggsPanelOpen(!isEggsPanelOpen)}
+              aria-label={
+                isEggsPanelOpen
+                  ? 'Comprimi pannello Uova Pokémon'
+                  : 'Espandi pannello Uova Pokémon'
+              }
+              className="rounded p-1 text-slate-400 hover:text-slate-200"
+            >
+              <ChevronDown
+                className={`h-4 w-4 transition-transform ${isEggsPanelOpen ? 'rotate-180' : ''}`}
+                aria-hidden="true"
+              />
+            </button>
+          </div>
+        </div>
+
+        {isEggsPanelOpen && (
+          <div className="space-y-3 border-t border-[#283142] p-4">
+            {eggNotice && (
+              <div
+                role="status"
+                className={`flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs ${
+                  eggNotice.ok
+                    ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-100'
+                    : 'border-red-500/40 bg-red-500/10 text-red-200'
+                }`}
+              >
+                <span>{eggNotice.text}</span>
+                <button
+                  type="button"
+                  onClick={() => setEggNotice(null)}
+                  aria-label="Chiudi avviso Uova Pokémon"
+                  className="rounded p-0.5 opacity-75 hover:opacity-100"
+                >
+                  <X className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+              </div>
+            )}
+
+            {addEggFormOpen && (
+              <form
+                onSubmit={(e) => void handleAddEgg(e)}
+                className="space-y-3 rounded-xl border border-amber-500/30 bg-[#10141c] p-3.5"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold uppercase tracking-wider text-amber-200">
+                    Nuovo Uovo Pokémon
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAddEggFormOpen(false);
+                      setEggSpeciesPickerOpen(false);
+                    }}
+                    className="rounded p-1 text-slate-400 hover:text-slate-200"
+                    aria-label="Chiudi form nuovo uovo"
+                  >
+                    <X className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                  <label className="space-y-1 text-xs text-slate-300 sm:col-span-2">
+                    <span>Etichetta</span>
+                    <input
+                      type="text"
+                      value={eggLabel}
+                      onChange={(e) => setEggLabel(e.target.value)}
+                      placeholder="Es. Uovo Misterioso, Uovo di Togepi..."
+                      className="w-full rounded-lg border border-[#303a4f] bg-[#151922] px-2.5 py-1.5 text-xs text-slate-100 placeholder:text-slate-500"
+                    />
+                  </label>
+                  <label className="space-y-1 text-xs text-slate-300">
+                    <span>Giorni alla schiusa</span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={60}
+                      value={eggTotalDays}
+                      onChange={(e) =>
+                        setEggTotalDays(
+                          Math.max(1, Number(e.target.value) || 1),
+                        )
+                      }
+                      className="w-full rounded-lg border border-[#303a4f] bg-[#151922] px-2.5 py-1.5 text-xs text-slate-100"
+                    />
+                  </label>
+                </div>
+
+                <div className="space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <span className="text-slate-300">
+                      Specie (opzionale):{' '}
+                      <strong className="text-slate-100">
+                        {eggSpeciesId && data.speciesMap[eggSpeciesId]
+                          ? data.speciesMap[eggSpeciesId].name
+                          : '🥚 Misteriosa (scegli alla schiusa)'}
+                      </strong>
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setEggSpeciesPickerOpen((prev) => !prev)
+                        }
+                        className="rounded-lg border border-[#303a4f] bg-[#151922] px-2.5 py-1 text-[11px] font-semibold text-slate-200 hover:bg-[#1c222e]"
+                      >
+                        {eggSpeciesPickerOpen
+                          ? 'Chiudi selettore'
+                          : 'Scegli specie'}
+                      </button>
+                      {eggSpeciesId && (
+                        <button
+                          type="button"
+                          onClick={() => setEggSpeciesId('')}
+                          className="rounded-lg border border-[#303a4f] bg-[#151922] px-2 py-1 text-[11px] text-slate-400 hover:text-slate-200"
+                        >
+                          Rendi misteriosa
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  {eggSpeciesPickerOpen && (
+                    <div className="rounded-xl border border-[#283142] bg-[#151922] p-2.5">
+                      <SpeciesPicker
+                        pokedex={data.pokedex}
+                        typeChart={data.typeChart}
+                        selectedSpeciesId={
+                          eggSpeciesId || data.pokedex[0]?.id || 'bulbasaur'
+                        }
+                        onSelect={(sp) => {
+                          setEggSpeciesId(sp.id);
+                          setEggSpeciesPickerOpen(false);
+                        }}
+                        idPrefix="new-egg-species"
+                        label="Specie dell'Uovo (opzionale)"
+                      />
+                    </div>
+                  )}
+                </div>
+
+                <label className="block space-y-1 text-xs text-slate-300">
+                  <span>Note (opzionali)</span>
+                  <input
+                    type="text"
+                    value={eggNotes}
+                    onChange={(e) => setEggNotes(e.target.value)}
+                    placeholder="Es. Trovato vicino al vulcano, guscio a macchie blu..."
+                    className="w-full rounded-lg border border-[#303a4f] bg-[#151922] px-2.5 py-1.5 text-xs text-slate-100 placeholder:text-slate-500"
+                  />
+                </label>
+
+                <div className="flex justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAddEggFormOpen(false);
+                      setEggSpeciesPickerOpen(false);
+                    }}
+                    className="rounded-lg border border-[#303a4f] px-3 py-1.5 text-xs font-semibold text-slate-300 hover:bg-[#1c222e]"
+                  >
+                    Annulla
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={eggBusy}
+                    className="rounded-lg bg-amber-500 px-3.5 py-1.5 text-xs font-bold text-slate-950 hover:bg-amber-400 disabled:opacity-50"
+                  >
+                    {eggBusy ? 'Salvataggio...' : 'Salva Uovo'}
+                  </button>
+                </div>
+              </form>
+            )}
+
+            {eggs.length === 0 ? (
+              <p className="rounded-xl border border-dashed border-[#303a4f] bg-[#10141c] p-4 text-center text-xs text-slate-400">
+                Nessun uovo in incubazione. Usa <strong>+ Aggiungi Uovo</strong>{' '}
+                per tracciare i giorni alla schiusa e far nascere il Pokémon in
+                1 clic.
+              </p>
+            ) : (
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                {eggs.map((egg) => {
+                  const linkedSpecies = egg.speciesId
+                    ? data.speciesMap[egg.speciesId]
+                    : undefined;
+                  const safeTotal = Math.max(1, egg.totalDays);
+                  const elapsed = Math.max(0, safeTotal - egg.daysRemaining);
+                  const progressPct = Math.min(
+                    100,
+                    Math.round((elapsed / safeTotal) * 100),
+                  );
+                  const isReady = egg.daysRemaining <= 0;
+                  const isPickingHatchSpecies = hatchingEggId === egg.id;
+                  const chosenHatchSpecies =
+                    data.speciesMap[hatchSpeciesId] ?? data.pokedex[0];
+
+                  return (
+                    <div
+                      key={egg.id}
+                      className={`flex flex-col justify-between gap-2.5 rounded-xl border p-3 ${
+                        isReady
+                          ? 'border-amber-400/50 bg-amber-500/5'
+                          : 'border-[#283142] bg-[#10141c]'
+                      }`}
+                    >
+                      <div className="space-y-2">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="flex min-w-0 items-center gap-2.5">
+                            {linkedSpecies ? (
+                              <PokemonSprite
+                                species={linkedSpecies}
+                                typeChart={data.typeChart}
+                                size="sm"
+                              />
+                            ) : (
+                              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-amber-500/30 bg-amber-500/10 text-xl">
+                                <span aria-hidden="true">🥚</span>
+                              </div>
+                            )}
+                            <div className="min-w-0">
+                              <div className="truncate text-sm font-bold text-slate-100">
+                                {egg.label}
+                              </div>
+                              <div className="mt-0.5 flex flex-wrap items-center gap-1">
+                                {linkedSpecies ? (
+                                  <span className="rounded border border-sky-500/35 bg-sky-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-sky-200">
+                                    {linkedSpecies.name}
+                                  </span>
+                                ) : (
+                                  <span className="rounded border border-purple-400/35 bg-purple-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-purple-200">
+                                    🥚 Specie misteriosa
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            disabled={eggBusy}
+                            onClick={() => void handleRemoveEgg(egg)}
+                            aria-label={`Rimuovi ${egg.label}`}
+                            title="Rimuovi uovo"
+                            className="rounded p-1 text-slate-400 hover:bg-red-500/15 hover:text-red-300 disabled:opacity-40"
+                          >
+                            <X className="h-3.5 w-3.5" aria-hidden="true" />
+                          </button>
+                        </div>
+
+                        {egg.notes && (
+                          <p className="text-[11px] text-slate-400">
+                            {egg.notes}
+                          </p>
+                        )}
+
+                        <div className="space-y-1">
+                          <div className="flex items-center justify-between gap-2 text-[11px]">
+                            <span
+                              className={
+                                isReady
+                                  ? 'font-bold text-amber-300'
+                                  : 'text-slate-300'
+                              }
+                            >
+                              {isReady
+                                ? '✨ Pronto alla schiusa!'
+                                : `⏳ ${egg.daysRemaining} ${
+                                    egg.daysRemaining === 1
+                                      ? 'giorno'
+                                      : 'giorni'
+                                  } alla schiusa`}
+                            </span>
+                            <span className="font-mono-num text-slate-400">
+                              {elapsed}/{safeTotal}g
+                            </span>
+                          </div>
+                          <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#0d1015]">
+                            <div
+                              className={`h-full transition-all ${
+                                isReady ? 'bg-amber-400' : 'bg-sky-400'
+                              }`}
+                              style={{ width: `${progressPct}%` }}
+                            />
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="space-y-2">
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            disabled={eggBusy || egg.daysRemaining <= 0}
+                            onClick={() => handleAdjustEggDays(egg.id, -1)}
+                            title="Riduci di 1 giorno"
+                            className="inline-flex min-h-8 items-center justify-center rounded-lg border border-[#303a4f] bg-[#151922] px-2 text-xs font-semibold text-slate-200 hover:bg-[#1c222e] disabled:opacity-40"
+                          >
+                            -1g
+                          </button>
+                          <button
+                            type="button"
+                            disabled={eggBusy}
+                            onClick={() => handleAdjustEggDays(egg.id, 1)}
+                            title="Aggiungi 1 giorno"
+                            className="inline-flex min-h-8 items-center justify-center rounded-lg border border-[#303a4f] bg-[#151922] px-2 text-xs font-semibold text-slate-200 hover:bg-[#1c222e] disabled:opacity-40"
+                          >
+                            +1g
+                          </button>
+                          <button
+                            type="button"
+                            disabled={eggBusy}
+                            onClick={() => handleStartHatchEgg(egg)}
+                            className={`inline-flex min-h-8 flex-1 items-center justify-center gap-1 rounded-lg px-2.5 text-xs font-bold transition-colors disabled:opacity-40 ${
+                              isReady
+                                ? 'bg-amber-400 text-slate-950 hover:bg-amber-300'
+                                : 'border border-amber-500/35 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25'
+                            }`}
+                            title={
+                              isReady
+                                ? 'Schiudi l’uovo in Squadra o Box PC'
+                                : 'Override narrativo: schiudi subito l’uovo'
+                            }
+                          >
+                            <span aria-hidden="true">🐣</span>
+                            <span>Schiudi!</span>
+                          </button>
+                        </div>
+
+                        {isPickingHatchSpecies && (
+                          <div className="space-y-2 rounded-xl border border-amber-400/40 bg-[#151922] p-2.5">
+                            <div className="flex items-center justify-between text-[11px] font-semibold text-amber-200">
+                              <span>Scegli la specie che nasce:</span>
+                              <button
+                                type="button"
+                                onClick={() => setHatchingEggId(null)}
+                                className="rounded p-0.5 text-slate-400 hover:text-slate-200"
+                                aria-label="Annulla scelta specie schiusa"
+                              >
+                                <X className="h-3.5 w-3.5" aria-hidden="true" />
+                              </button>
+                            </div>
+                            <SpeciesPicker
+                              pokedex={data.pokedex}
+                              typeChart={data.typeChart}
+                              selectedSpeciesId={
+                                chosenHatchSpecies?.id ?? 'bulbasaur'
+                              }
+                              onSelect={(sp) => setHatchSpeciesId(sp.id)}
+                              idPrefix={`hatch-egg-${egg.id}`}
+                              label="Specie del cucciolo"
+                            />
+                            <div className="flex justify-end gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => setHatchingEggId(null)}
+                                className="rounded-lg border border-[#303a4f] px-2.5 py-1 text-xs font-semibold text-slate-300 hover:bg-[#1c222e]"
+                              >
+                                Annulla
+                              </button>
+                              <button
+                                type="button"
+                                disabled={eggBusy || !chosenHatchSpecies}
+                                onClick={() => {
+                                  if (chosenHatchSpecies) {
+                                    void handleExecuteHatch(
+                                      egg,
+                                      chosenHatchSpecies,
+                                    );
+                                  }
+                                }}
+                                className="rounded-lg bg-amber-400 px-3 py-1 text-xs font-bold text-slate-950 hover:bg-amber-300 disabled:opacity-50"
+                              >
+                                🐣 Conferma Schiusa
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+      </section>
 
       {/* Player summary (read-only) */}
       {uiRole === 'player' &&
@@ -2644,15 +3480,31 @@ export function TeamTab({ data }: TeamTabProps) {
         </section>
       )}
 
-      {/* Blocco 3 (alpha-1.0.S): Fuori-Lotta — Allenamento, Riposo/Accampamento & Pensione */}
+      {/* Blocco 3 (alpha-1.0.S + v3.0-H): Fuori-Lotta — Centro Pokémon, Allenamento, Riposo/Accampamento & Pensione */}
       <details className="rounded-2xl border border-[#283142] bg-[#151922] p-4">
-        <summary className="flex cursor-pointer list-none items-center justify-between gap-2 text-sm font-bold text-slate-100">
+        <summary className="flex flex-wrap cursor-pointer list-none items-center justify-between gap-2 text-sm font-bold text-slate-100">
           <span className="inline-flex items-center gap-2">
             <Sparkles className="h-4 w-4 text-emerald-400" aria-hidden="true" />
-            Attività Fuori-Lotta (Allenamento, Riposo / Accampamento &amp; Pensione)
+            Attività Fuori-Lotta (Centro Pokémon, Allenamento, Riposo /
+            Accampamento &amp; Pensione)
           </span>
-          <span className="text-[11px] font-normal text-slate-400">
-            Razioni Cibo: {getInventoryCount(normalizeTrainer(trainer), 'cibo-pokemon')}
+          <span className="flex flex-wrap items-center gap-2 text-[11px] font-normal text-slate-400">
+            {injuredPokemonCount > 0 && (
+              <span className="rounded border border-rose-500/35 bg-rose-500/10 px-1.5 py-0.5 font-semibold text-rose-200">
+                🩺 {injuredPokemonCount} ferit
+                {injuredPokemonCount === 1 ? 'o' : 'i'}
+              </span>
+            )}
+            {readyEggsCount > 0 && (
+              <span className="rounded border border-amber-400/45 bg-amber-500/15 px-1.5 py-0.5 font-semibold text-amber-200">
+                🐣 {readyEggsCount}{' '}
+                {readyEggsCount === 1 ? 'Uovo pronto' : 'Uova pronte'}
+              </span>
+            )}
+            <span>
+              Razioni Cibo:{' '}
+              {getInventoryCount(normalizedTrainer, 'cibo-pokemon')}
+            </span>
           </span>
         </summary>
 
@@ -2663,7 +3515,50 @@ export function TeamTab({ data }: TeamTabProps) {
             </p>
           )}
 
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
+            {/* Centro Pokémon 1-clic */}
+            <div className="space-y-2 rounded-xl border border-emerald-500/30 bg-[#10141c] p-3">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-emerald-300">
+                🏥 Centro Pokémon (1-clic)
+              </div>
+              <div className="space-y-1.5 text-xs text-slate-300">
+                <label className="flex cursor-pointer items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={centerIncludePcBox}
+                    onChange={(e) => setCenterIncludePcBox(e.target.checked)}
+                    className="h-3.5 w-3.5 rounded accent-emerald-500"
+                  />
+                  <span>Includi Box PC ({box.length})</span>
+                </label>
+                <label className="flex cursor-pointer items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={centerRechargeKeyStone}
+                    onChange={(e) =>
+                      setCenterRechargeKeyStone(e.target.checked)
+                    }
+                    className="h-3.5 w-3.5 rounded accent-emerald-500"
+                  />
+                  <span>Ricarica Pietrachiave 10/10</span>
+                </label>
+              </div>
+              <button
+                type="button"
+                disabled={
+                  centerBusy ||
+                  (team.length === 0 &&
+                    (!centerIncludePcBox || box.length === 0))
+                }
+                onClick={() => void handlePokemonCenterHeal()}
+                className="w-full rounded-lg bg-emerald-500/25 px-3 py-1.5 text-xs font-bold text-emerald-100 hover:bg-emerald-500/35 disabled:opacity-50"
+              >
+                {centerBusy
+                  ? 'Cura in corso...'
+                  : '🏥 Cura al 100% (PS, PV, Stati, Letali)'}
+              </button>
+            </div>
+
             {/* Sessione di Allenamento */}
             <div className="space-y-2 rounded-xl border border-[#283142] bg-[#10141c] p-3">
               <div className="text-[11px] font-bold uppercase tracking-wider text-amber-300">
