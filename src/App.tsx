@@ -4,10 +4,15 @@ import {
   Backpack,
   BellRing,
   CheckCircle2,
+  Dices,
   Heart,
   Loader2,
   Moon,
+  PlusCircle,
+  Trash2,
+  Trophy,
   X,
+  XCircle,
 } from 'lucide-react';
 import {
   applyItemToPokemon,
@@ -413,6 +418,16 @@ export function App() {
   const activeMasterRequest = useGameStore((s) => s.activeMasterRequest);
   const completeMasterRequest = useGameStore((s) => s.completeMasterRequest);
   const trainerName = useGameStore((s) => s.trainer.name);
+  const localExtendedCheck = useGameStore((s) => s.extendedCheck);
+  const advanceLocalExtendedCheckRound = useGameStore(
+    (s) => s.advanceLocalExtendedCheckRound,
+  );
+  const closeLocalExtendedCheck = useGameStore(
+    (s) => s.closeLocalExtendedCheck,
+  );
+  const clearLocalExtendedCheck = useGameStore(
+    (s) => s.clearLocalExtendedCheck,
+  );
 
   const roomCode = useRoomStore((s) => s.roomCode);
   const roomStatus = useRoomStore((s) => s.status);
@@ -422,6 +437,11 @@ export function App() {
   const completeRoomMasterRequest = useRoomStore(
     (s) => s.completeRoomMasterRequest,
   );
+  const advanceRoomExtendedCheckRound = useRoomStore(
+    (s) => s.advanceRoomExtendedCheckRound,
+  );
+  const closeRoomExtendedCheck = useRoomStore((s) => s.closeRoomExtendedCheck);
+  const clearRoomExtendedCheck = useRoomStore((s) => s.clearRoomExtendedCheck);
 
   const { data, loading, error } = useGameData();
 
@@ -432,6 +452,10 @@ export function App() {
   );
   const isLocalMaster = uiRole === 'master' || (isLive && roomRole === 'master');
   const isLocalPlayer = uiRole !== null && !isLocalMaster;
+  const activeExtendedCheck = isLive
+    ? (roomDoc?.extendedCheck ?? null)
+    : localExtendedCheck;
+  const canManageExtendedCheck = isLocalMaster || !isLive;
   const isRequestPending =
     isLocalPlayer && isMasterRequestPendingFor(activeMasterRequest, playerId);
 
@@ -442,6 +466,8 @@ export function App() {
     string | null
   >(null);
   const [skillRequestOpen, setSkillRequestOpen] = useState(false);
+  const [extendedDialogOpen, setExtendedDialogOpen] = useState(false);
+  const [extendedDialogToken, setExtendedDialogToken] = useState(0);
   const [skillRequestSnapshot, setSkillRequestSnapshot] =
     useState<MasterSkillCheckRequest | null>(null);
   const [itemRestOpen, setItemRestOpen] = useState(false);
@@ -626,26 +652,263 @@ export function App() {
         {data && uiRole === null && <WelcomeRoleScreen />}
 
         {data && uiRole !== null && (
-          <div role="tabpanel" aria-labelledby={`tab-${activeTab}`}>
-            {activeTab === 'team' && <TeamTab data={data} />}
-            {activeTab === 'arena' && (
-              <ArenaTab
-                data={data}
-                pendingArenaRequest={pendingArenaRequest}
-                arenaFocusToken={arenaFocusToken}
-                onCompleteMasterRequest={handleCompleteMasterRequest}
-                onDismissMasterRequest={handleDismissCurrentRequest}
-              />
+          <>
+            {activeExtendedCheck && (
+              <section
+                aria-label="Prova Estesa di Gruppo"
+                className={`mb-4 rounded-xl border p-3.5 text-xs shadow-sm ${
+                  activeExtendedCheck.status === 'succeeded'
+                    ? 'border-emerald-500/45 bg-emerald-950/25 text-emerald-100'
+                    : activeExtendedCheck.status === 'failed'
+                      ? 'border-red-500/45 bg-red-950/25 text-red-100'
+                      : 'border-amber-400/40 bg-[#151922] text-slate-100'
+                }`}
+              >
+                {(() => {
+                  const pct = Math.min(
+                    100,
+                    Math.round(
+                      (activeExtendedCheck.currentSuccesses /
+                        Math.max(1, activeExtendedCheck.targetSuccesses)) *
+                        100,
+                    ),
+                  );
+                  const orderedContribs = [...activeExtendedCheck.contributions].reverse();
+                  const recentContribs = orderedContribs.slice(0, 3);
+                  const olderContribs = orderedContribs.slice(3);
+                  return (
+                    <div className="space-y-2.5">
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div className="min-w-0 space-y-1">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="font-extrabold text-sm text-slate-100">
+                              {activeExtendedCheck.title}
+                            </span>
+                            <span
+                              className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                                activeExtendedCheck.status === 'active'
+                                  ? 'bg-emerald-500/20 text-emerald-300'
+                                  : activeExtendedCheck.status === 'succeeded'
+                                    ? 'bg-amber-500/25 text-amber-200'
+                                    : 'bg-red-500/25 text-red-200'
+                              }`}
+                            >
+                              {activeExtendedCheck.status === 'active' ? (
+                                <>🟢 In corso</>
+                              ) : activeExtendedCheck.status === 'succeeded' ? (
+                                <>
+                                  <Trophy className="h-3 w-3" aria-hidden="true" />
+                                  Riuscita
+                                </>
+                              ) : (
+                                <>
+                                  <XCircle className="h-3 w-3" aria-hidden="true" />
+                                  Fallita
+                                </>
+                              )}
+                            </span>
+                            <span className="rounded-full border border-[#303a4f] bg-[#10141c] px-2 py-0.5 text-[10px] font-bold text-slate-300">
+                              Round {activeExtendedCheck.currentRound}
+                              {activeExtendedCheck.maxRounds
+                                ? ` / ${activeExtendedCheck.maxRounds}`
+                                : ''}
+                            </span>
+                            {(activeExtendedCheck.suggestedAttribute ||
+                              activeExtendedCheck.suggestedSkill) && (
+                              <span className="rounded-full border border-sky-500/30 bg-sky-500/10 px-2 py-0.5 text-[10px] font-semibold text-sky-200">
+                                Suggerito:{' '}
+                                {[
+                                  activeExtendedCheck.suggestedAttribute,
+                                  activeExtendedCheck.suggestedSkill,
+                                ]
+                                  .filter(Boolean)
+                                  .join(' + ')}
+                              </span>
+                            )}
+                          </div>
+                          {activeExtendedCheck.description && (
+                            <p className="text-[11px] text-slate-300">
+                              {activeExtendedCheck.description}
+                            </p>
+                          )}
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {activeExtendedCheck.status === 'active' && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setExtendedDialogToken((t) => t + 1);
+                                setExtendedDialogOpen(true);
+                              }}
+                              className="inline-flex min-h-8 items-center gap-1.5 rounded-lg bg-amber-400 px-3 py-1 text-xs font-extrabold text-slate-950 hover:bg-amber-300"
+                            >
+                              <Dices className="h-3.5 w-3.5" aria-hidden="true" />
+                              <span>Contribuisci alla Prova</span>
+                            </button>
+                          )}
+
+                          {canManageExtendedCheck &&
+                            activeExtendedCheck.status === 'active' && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (isLive) {
+                                      void advanceRoomExtendedCheckRound();
+                                    } else {
+                                      advanceLocalExtendedCheckRound();
+                                    }
+                                  }}
+                                  className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-[#303a4f] bg-[#10141c] px-2.5 py-1 text-[11px] font-bold text-slate-200 hover:bg-[#1c222e]"
+                                >
+                                  <PlusCircle
+                                    className="h-3.5 w-3.5"
+                                    aria-hidden="true"
+                                  />
+                                  <span>+1 Round</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (isLive) {
+                                      void closeRoomExtendedCheck();
+                                    } else {
+                                      closeLocalExtendedCheck();
+                                    }
+                                  }}
+                                  className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-red-500/40 bg-red-500/15 px-2.5 py-1 text-[11px] font-bold text-red-200 hover:bg-red-500/25"
+                                >
+                                  <span>Chiudi</span>
+                                </button>
+                              </>
+                            )}
+
+                          {canManageExtendedCheck && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (isLive) {
+                                  void clearRoomExtendedCheck();
+                                } else {
+                                  clearLocalExtendedCheck();
+                                }
+                              }}
+                              title="Rimuovi barra Prova Estesa"
+                              className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-[#303a4f] bg-[#10141c] px-2.5 py-1 text-[11px] font-semibold text-slate-300 hover:bg-[#1c222e] hover:text-white"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                              <span className="hidden sm:inline">Rimuovi barra</span>
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Animated progress bar */}
+                      <div className="space-y-1">
+                        <div className="flex items-center justify-between text-[11px] font-semibold">
+                          <span className="text-slate-300">Progresso di gruppo</span>
+                          <span className="font-mono-num text-amber-200">
+                            {activeExtendedCheck.currentSuccesses} /{' '}
+                            {activeExtendedCheck.targetSuccesses} successi ({pct}%)
+                          </span>
+                        </div>
+                        <div
+                          className="h-2.5 w-full overflow-hidden rounded-full bg-[#10141c] ring-1 ring-inset ring-[#283142]"
+                          role="progressbar"
+                          aria-valuenow={activeExtendedCheck.currentSuccesses}
+                          aria-valuemin={0}
+                          aria-valuemax={activeExtendedCheck.targetSuccesses}
+                          aria-label={`Progresso prova estesa: ${activeExtendedCheck.currentSuccesses} su ${activeExtendedCheck.targetSuccesses} successi`}
+                        >
+                          <div
+                            className={`h-full rounded-full transition-all duration-500 ease-out ${
+                              activeExtendedCheck.status === 'succeeded'
+                                ? 'bg-emerald-400'
+                                : activeExtendedCheck.status === 'failed'
+                                  ? 'bg-red-500'
+                                  : 'bg-amber-400'
+                            }`}
+                            style={{ width: `${pct}%` }}
+                          />
+                        </div>
+                      </div>
+
+                      {/* Contributions list */}
+                      {orderedContribs.length > 0 && (
+                        <div className="space-y-1.5 border-t border-[#283142]/80 pt-2">
+                          <ul className="flex flex-wrap gap-1.5">
+                            {recentContribs.map((c) => (
+                              <li
+                                key={c.id}
+                                className="rounded-md border border-[#283142] bg-[#10141c] px-2 py-0.5 text-[11px] text-slate-200"
+                              >
+                                <span className="font-semibold">{c.playerName}</span>{' '}
+                                <span className="text-slate-400">({c.actorName})</span>:{' '}
+                                <span className="font-mono-num font-bold text-emerald-300">
+                                  +{c.successes}
+                                </span>{' '}
+                                successi{' '}
+                                <span className="text-slate-400">[R{c.round}]</span>
+                              </li>
+                            ))}
+                          </ul>
+                          {olderContribs.length > 0 && (
+                            <details className="text-[11px] text-slate-300">
+                              <summary className="cursor-pointer font-semibold text-amber-300 hover:underline">
+                                Mostra tutti i contributi ({orderedContribs.length})
+                              </summary>
+                              <ul className="mt-1.5 flex flex-wrap gap-1.5">
+                                {olderContribs.map((c) => (
+                                  <li
+                                    key={c.id}
+                                    className="rounded-md border border-[#283142] bg-[#10141c] px-2 py-0.5 text-[11px] text-slate-300"
+                                  >
+                                    <span className="font-semibold">{c.playerName}</span>{' '}
+                                    <span className="text-slate-400">
+                                      ({c.actorName})
+                                    </span>
+                                    :{' '}
+                                    <span className="font-mono-num font-bold text-emerald-300">
+                                      +{c.successes}
+                                    </span>{' '}
+                                    successi{' '}
+                                    <span className="text-slate-400">[R{c.round}]</span>
+                                  </li>
+                                ))}
+                              </ul>
+                            </details>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
+              </section>
             )}
-            {activeTab === 'master' && <MasterTab data={data} />}
-          </div>
+
+            <div role="tabpanel" aria-labelledby={`tab-${activeTab}`}>
+              {activeTab === 'team' && <TeamTab data={data} />}
+              {activeTab === 'arena' && (
+                <ArenaTab
+                  data={data}
+                  pendingArenaRequest={pendingArenaRequest}
+                  arenaFocusToken={arenaFocusToken}
+                  onCompleteMasterRequest={handleCompleteMasterRequest}
+                  onDismissMasterRequest={handleDismissCurrentRequest}
+                />
+              )}
+              {activeTab === 'master' && <MasterTab data={data} />}
+            </div>
+          </>
         )}
       </main>
 
       <SkillCheckDialog
-        open={skillRequestOpen}
+        open={skillRequestOpen || extendedDialogOpen}
         onClose={() => {
           setSkillRequestOpen(false);
+          setExtendedDialogOpen(false);
           if (
             activeMasterRequest &&
             skillRequestSnapshot &&
@@ -656,13 +919,22 @@ export function App() {
           }
         }}
         data={data}
-        masterRequest={skillRequestSnapshot}
+        masterRequest={extendedDialogOpen ? null : skillRequestSnapshot}
         masterRequestPending={Boolean(
-          skillRequestSnapshot &&
+          !extendedDialogOpen &&
+            skillRequestSnapshot &&
             activeMasterRequest?.id === skillRequestSnapshot.id &&
             isEffectivePending,
         )}
         onCompleteMasterRequest={handleCompleteMasterRequest}
+        initialMode={extendedDialogOpen ? 'extended' : 'standard'}
+        extendedPrefillToken={extendedDialogToken}
+        prefillAttribute={
+          extendedDialogOpen ? activeExtendedCheck?.suggestedAttribute : undefined
+        }
+        prefillSkill={
+          extendedDialogOpen ? activeExtendedCheck?.suggestedSkill : undefined
+        }
       />
 
       <MasterItemRestDialog
