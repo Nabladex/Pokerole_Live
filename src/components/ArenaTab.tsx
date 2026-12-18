@@ -3474,6 +3474,9 @@ export function ArenaTab({
         data={data}
         isLive={isLive}
         roomCode={roomCode}
+        roomPlayerId={roomPlayerId}
+        isRoomMaster={isRoomMaster}
+        trickRoomActive={trickRoomActive}
         trainer={normPlayerTrainer}
         ownTeam={playerOwnTeam}
         attacker={attacker}
@@ -3862,6 +3865,18 @@ export function ArenaTab({
           if (isLive) void clearRoomLog();
           else clearCombatLog();
         }}
+        onStartBattleTurnTracker={handleStartBattleRollInitiatives}
+        onCompleteTurn={handleCompleteTurn}
+        onConsumeBlockingStatusAndAdvance={
+          handleConsumeBlockingStatusAndAdvance
+        }
+        onResolvePendingReactionTakeHit={() =>
+          resolveActivePendingReaction({
+            status: 'resolved',
+            choice: 'take_hit',
+            summary: 'Incassa il colpo',
+          })
+        }
       />
     );
   }

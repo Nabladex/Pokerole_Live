@@ -10,6 +10,7 @@ import {
   History,
   RefreshCw,
   Shield,
+  SkipForward,
   Sparkles,
   Swords,
   Users,
@@ -17,19 +18,27 @@ import {
   Zap,
 } from 'lucide-react';
 import {
+  FREE_SWITCHES_PER_ROUND,
   POKEBALL_CONFIGS,
   RANK_CONFIGS,
   SCENE_ENVIRONMENT_LABELS_IT,
+  SOFT_MAX_ACTIONS_PER_ROUND,
   STATUS_LABELS_IT,
   TIME_OF_DAY_LABELS_IT,
+  advanceTurn,
+  canUserAdvanceTurn,
   detectMoveMultiHit,
   getAvailableTransformations,
   getGigamaxFormsForSpecies,
   getInventoryCount,
   getMegaFormsForSpecies,
   getMoveEffectivenessPreview,
+  getNextActionNumberForEntry,
   getZMoveMaxEffects,
+  isOverRoundActionLimit,
+  isOverRoundSwitchLimit,
   mapMoveToDynamaxMove,
+  sortTurnEntries,
   type AccuracyRollResult,
   type CaptureAttemptResult,
   type DamageRollResult,
@@ -92,6 +101,9 @@ export interface PlayerArenaViewProps {
   data: GameData;
   isLive: boolean;
   roomCode: string | null;
+  roomPlayerId?: string | null;
+  isRoomMaster?: boolean;
+  trickRoomActive?: boolean;
   trainer: Trainer;
   ownTeam: Array<{ refId: string; pokemon: PokemonInstance }>;
   attacker: PokemonInstance | null;
@@ -178,6 +190,10 @@ export interface PlayerArenaViewProps {
   onModifier: (side: Side, key: keyof StatModifiers, value: number) => void;
   onResetModifiers: (side: Side) => void;
   onClearLog: () => void;
+  onStartBattleTurnTracker?: () => void;
+  onCompleteTurn?: () => void;
+  onConsumeBlockingStatusAndAdvance?: () => void;
+  onResolvePendingReactionTakeHit?: () => void;
 }
 
 const BALL_IDS = Object.keys(POKEBALL_CONFIGS) as PokeBallId[];
@@ -627,6 +643,137 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
       : SWITCH_POKEMON_LABELS[masterReq.action]
     : '';
 
+  const turnTracker = p.arena.turnTracker;
+  const trickRoomActive = Boolean(p.trickRoomActive);
+
+  const combatantByRefId = useMemo(() => {
+    const map = new Map<string, PokemonInstance>();
+    for (const g of p.groups) {
+      for (const it of g.items) {
+        map.set(it.refId, it.pokemon);
+      }
+    }
+    if (p.attackerRefId && p.attacker) map.set(p.attackerRefId, p.attacker);
+    if (p.defenderRefId && p.defender) map.set(p.defenderRefId, p.defender);
+    return map;
+  }, [p.groups, p.attackerRefId, p.attacker, p.defenderRefId, p.defender]);
+
+  const hpByRefId = useMemo(() => {
+    const map: Record<string, number> = {};
+    for (const [refId, pk] of combatantByRefId.entries()) {
+      map[refId] = pk.currentHp;
+    }
+    return map;
+  }, [combatantByRefId]);
+
+  const sortedTurnEntries = useMemo(
+    () =>
+      turnTracker?.active
+        ? sortTurnEntries(turnTracker.entries, { trickRoomActive })
+        : [],
+    [turnTracker, trickRoomActive],
+  );
+
+  const activeTurnEntry = useMemo(
+    () =>
+      turnTracker?.active && turnTracker.activeTurnRefId
+        ? (turnTracker.entries.find(
+            (e) => e.refId === turnTracker.activeTurnRefId,
+          ) ?? null)
+        : null,
+    [turnTracker],
+  );
+
+  const isLocalPlayersTurn = Boolean(
+    turnTracker?.active &&
+      activeTurnEntry &&
+      (!p.isLive ||
+        (Boolean(p.roomPlayerId) &&
+          activeTurnEntry.ownerId === p.roomPlayerId)),
+  );
+
+  const canAdvanceTurn = Boolean(
+    turnTracker?.active &&
+      !turnTracker.freeplayPaused &&
+      canUserAdvanceTurn({
+        isLive: p.isLive,
+        uiRole: 'player',
+        isRoomMaster: Boolean(p.isRoomMaster),
+        currentPlayerId: p.roomPlayerId ?? null,
+        activeEntry: activeTurnEntry,
+      }),
+  );
+
+  const nextTurnPreview = useMemo(() => {
+    if (!turnTracker?.active) return null;
+    return advanceTurn(turnTracker, hpByRefId, { trickRoomActive });
+  }, [turnTracker, hpByRefId, trickRoomActive]);
+
+  const nextTurnCombatantName = useMemo(() => {
+    if (!nextTurnPreview?.nextActiveRefId) return null;
+    return (
+      sortedTurnEntries.find((e) => e.refId === nextTurnPreview.nextActiveRefId)
+        ?.displayName ?? null
+    );
+  }, [nextTurnPreview, sortedTurnEntries]);
+
+  const activeTurnPokemon = activeTurnEntry
+    ? (combatantByRefId.get(activeTurnEntry.refId) ?? null)
+    : null;
+  const activeTurnIsFlinched = Boolean(activeTurnPokemon?.flinched);
+  const activeTurnIsRecharging = Boolean(
+    activeTurnEntry &&
+      ((activeTurnEntry.refId === p.attackerRefId &&
+        p.battlefield.attackerMustRecharge) ||
+        (activeTurnEntry.refId === p.defenderRefId &&
+          p.battlefield.defenderMustRecharge)),
+  );
+  const activeTurnBlockingLabel = [
+    activeTurnIsFlinched ? 'Tentennato' : null,
+    activeTurnIsRecharging ? 'In Ricarica' : null,
+  ]
+    .filter(Boolean)
+    .join(' / ');
+
+  const activeTurnNextAction = activeTurnEntry
+    ? getNextActionNumberForEntry(activeTurnEntry)
+    : 1;
+  const activeTurnPenalty = Math.max(0, activeTurnNextAction - 1);
+
+  const pendingReaction =
+    p.arena.pendingReaction?.status === 'pending'
+      ? p.arena.pendingReaction
+      : null;
+  const isLocalDefenderReaction = Boolean(
+    pendingReaction &&
+      (!p.isLive ||
+        (Boolean(p.roomPlayerId) &&
+          pendingReaction.defenderOwnerId === p.roomPlayerId)),
+  );
+  const isWaitingForOtherDefenderReaction = Boolean(
+    p.isLive &&
+      pendingReaction &&
+      !isLocalDefenderReaction &&
+      p.ownTeam.some((it) => it.refId === pendingReaction.attackerRefId),
+  );
+  const pendingDefenderPokemon = pendingReaction
+    ? (combatantByRefId.get(pendingReaction.defenderRefId) ?? p.defender)
+    : null;
+  const pendingDefenderTurnEntry =
+    pendingReaction && turnTracker?.active
+      ? (turnTracker.entries.find(
+          (e) => e.refId === pendingReaction.defenderRefId,
+        ) ?? null)
+      : null;
+  const pendingDefenderReactionMoves = useMemo(() => {
+    if (!pendingDefenderPokemon) return [];
+    return pendingDefenderPokemon.knownMoveIds
+      .map((id) => p.data.movesMap[id])
+      .filter((m): m is MoveData =>
+        Boolean(m && (m.reaction || m.lateReaction)),
+      );
+  }, [pendingDefenderPokemon, p.data.movesMap]);
+
   return (
     <div className="mx-auto max-w-3xl space-y-4">
       {p.isLive && p.roomCode && (
@@ -758,6 +905,179 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
         </section>
       )}
 
+      {/* Striscia Turni Compatta (Battle HUD) sopra il Campo */}
+      {turnTracker?.active && sortedTurnEntries.length > 0 ? (
+        <section
+          aria-label="Striscia Turni"
+          className="space-y-2 rounded-2xl border border-[#283142] bg-[#121722] p-2.5"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-1.5">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="font-mono-num rounded-md border border-sky-400/45 bg-sky-500/15 px-2 py-0.5 text-[11px] font-extrabold text-sky-200">
+                Round {turnTracker.round}
+              </span>
+              {trickRoomActive && (
+                <span className="rounded-md border border-fuchsia-400/60 bg-fuchsia-500/20 px-2 py-0.5 text-[11px] font-bold text-fuchsia-100">
+                  Distortozona ⇅
+                </span>
+              )}
+              {turnTracker.freeplayPaused && (
+                <span className="rounded-md border border-amber-400/60 bg-amber-500/20 px-2 py-0.5 text-[11px] font-bold text-amber-100">
+                  Pausa Roleplay
+                </span>
+              )}
+            </div>
+
+            {isLocalPlayersTurn && activeTurnEntry && (
+              <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-emerald-400/60 bg-emerald-500/15 px-2.5 py-1 text-[11px] font-extrabold text-emerald-100">
+                <span>🎯 È IL TUO TURNO!</span>
+                <span className="font-mono-num font-bold text-emerald-200/90">
+                  Azione {activeTurnNextAction}/{SOFT_MAX_ACTIONS_PER_ROUND}
+                  {activeTurnPenalty > 0 ? ` • −${activeTurnPenalty}d6` : ''}
+                </span>
+              </div>
+            )}
+          </div>
+
+          <div className="flex gap-1.5 overflow-x-auto pb-1">
+            {sortedTurnEntries.map((entry) => {
+              const pkmn = combatantByRefId.get(entry.refId);
+              const sp = pkmn ? p.data.speciesMap[pkmn.speciesId] : undefined;
+              const currentHp = hpByRefId[entry.refId] ?? pkmn?.currentHp ?? 1;
+              const isKo = currentHp <= 0;
+              const isCurrent =
+                entry.refId === turnTracker.activeTurnRefId && !isKo;
+              const overLimit = isOverRoundActionLimit(entry);
+              const statusLabel = isKo
+                ? 'KO'
+                : isCurrent
+                  ? 'DI TURNO'
+                  : entry.turnCompleted
+                    ? 'Ha agito'
+                    : entry.delayed
+                      ? 'Ritardato'
+                      : null;
+
+              return (
+                <div
+                  key={entry.refId}
+                  className={`flex min-w-[148px] shrink-0 items-center gap-2 rounded-xl border px-2 py-1.5 text-xs transition-colors ${
+                    isCurrent
+                      ? 'border-emerald-400 bg-emerald-500/15 shadow-sm shadow-emerald-500/10'
+                      : isKo
+                        ? 'border-slate-700/60 bg-[#0d1015] opacity-55'
+                        : entry.turnCompleted
+                          ? 'border-[#242d3e] bg-[#0f131b] opacity-75'
+                          : 'border-[#2d374b] bg-[#151922]'
+                  }`}
+                >
+                  <PokemonSprite
+                    species={sp}
+                    speciesId={pkmn?.speciesId}
+                    name={sp?.name ?? entry.displayName}
+                    typeChart={p.data.typeChart}
+                    size="xs"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1">
+                      <span className="truncate text-xs font-bold text-slate-100">
+                        {entry.displayName}
+                      </span>
+                    </div>
+                    <div className="mt-0.5 flex items-center gap-1.5">
+                      <span
+                        title={`Azioni nel Round: ${entry.actionsUsed}/${SOFT_MAX_ACTIONS_PER_ROUND}`}
+                        className={`text-[10px] leading-none tracking-tight ${
+                          overLimit ? 'text-amber-300' : 'text-sky-300'
+                        }`}
+                        aria-hidden="true"
+                      >
+                        {Array.from({ length: SOFT_MAX_ACTIONS_PER_ROUND })
+                          .map((_, idx) =>
+                            idx < entry.actionsUsed ? '●' : '○',
+                          )
+                          .join('')}
+                      </span>
+                      <span
+                        className={`font-mono-num text-[10px] font-bold ${
+                          overLimit ? 'text-amber-300' : 'text-slate-300'
+                        }`}
+                      >
+                        {entry.actionsUsed}/{SOFT_MAX_ACTIONS_PER_ROUND}
+                      </span>
+                    </div>
+                    {statusLabel && (
+                      <span
+                        className={`mt-1 inline-block rounded px-1.5 py-0.5 text-[9px] font-extrabold uppercase tracking-wide ${
+                          isKo
+                            ? 'bg-rose-600/80 text-white'
+                            : isCurrent
+                              ? 'bg-emerald-500 text-slate-950'
+                              : entry.turnCompleted
+                                ? 'bg-slate-700/80 text-slate-300'
+                                : 'bg-amber-500/25 text-amber-200'
+                        }`}
+                      >
+                        {statusLabel}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {activeTurnEntry && isOverRoundActionLimit(activeTurnEntry) && (
+            <div
+              role="status"
+              className="flex items-center gap-2 rounded-xl border border-amber-400/45 bg-amber-500/10 px-2.5 py-1.5 text-[11px] text-amber-200"
+            >
+              <AlertTriangle
+                className="h-3.5 w-3.5 shrink-0 text-amber-300"
+                aria-hidden="true"
+              />
+              <span>
+                <strong>{activeTurnEntry.displayName}</strong> ha già raggiunto{' '}
+                {activeTurnEntry.actionsUsed}/{SOFT_MAX_ACTIONS_PER_ROUND} azioni
+                in questo Round (limite morbido — puoi comunque proseguire).
+              </span>
+            </div>
+          )}
+
+          {activeTurnEntry && isOverRoundSwitchLimit(activeTurnEntry) && (
+            <div
+              role="status"
+              className="flex items-center gap-2 rounded-xl border border-amber-400/45 bg-amber-500/10 px-2.5 py-1.5 text-[11px] text-amber-200"
+            >
+              <AlertTriangle
+                className="h-3.5 w-3.5 shrink-0 text-amber-300"
+                aria-hidden="true"
+              />
+              <span>
+                <strong>{activeTurnEntry.displayName}</strong> ha superato i{' '}
+                {FREE_SWITCHES_PER_ROUND} cambi gratuiti nel Round (
+                {activeTurnEntry.switchesUsedThisRound} cambi — avviso morbido).
+              </span>
+            </div>
+          )}
+        </section>
+      ) : (
+        !p.isLive &&
+        p.onStartBattleTurnTracker && (
+          <div className="flex items-center justify-between gap-2 rounded-2xl border border-[#283142] bg-[#121722] px-3 py-2 text-xs text-slate-300">
+            <span>Turni automatici non avviati</span>
+            <button
+              type="button"
+              onClick={p.onStartBattleTurnTracker}
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-amber-400 px-3 text-xs font-extrabold text-slate-950 hover:bg-amber-300"
+            >
+              <Dices className="h-3.5 w-3.5" aria-hidden="true" />
+              Avvia Turni (Iniziativa)
+            </button>
+          </div>
+        )
+      )}
+
       {/* Fascia alta: il Campo */}
       <section aria-label="Il Campo" className="grid gap-3 sm:grid-cols-2">
         <HudCard
@@ -848,6 +1168,14 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
               Applica {p.damageResult.finalDamage} danni
             </button>
           )}
+          {isWaitingForOtherDefenderReaction && pendingReaction && (
+            <span
+              role="status"
+              className="inline-flex min-h-10 items-center rounded-lg border border-amber-400/45 bg-amber-500/15 px-3 text-xs font-semibold text-amber-100"
+            >
+              ⏳ In attesa della reazione di {pendingReaction.defenderName}...
+            </span>
+          )}
           {canApplyEffects && (
             <button
               type="button"
@@ -888,6 +1216,139 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
           </div>
         )}
       </section>
+
+      {/* Banner 1-tocco Tentennamento / Ricarica e pulsante assistito Concludi Turno */}
+      {canAdvanceTurn && activeTurnEntry && (
+        <div className="space-y-2">
+          {activeTurnBlockingLabel && p.onConsumeBlockingStatusAndAdvance && (
+            <button
+              type="button"
+              onClick={p.onConsumeBlockingStatusAndAdvance}
+              className="flex min-h-12 w-full items-center justify-between gap-2 rounded-2xl border-2 border-rose-400/70 bg-rose-500/20 px-4 py-2.5 text-left text-xs font-extrabold text-rose-100 transition-colors hover:bg-rose-500/30"
+            >
+              <span>
+                ⚡ {activeTurnEntry.displayName} non può agire (
+                {activeTurnBlockingLabel}) → Consuma stato e passa turno
+              </span>
+              <SkipForward className="h-4 w-4 shrink-0" aria-hidden="true" />
+            </button>
+          )}
+
+          {p.onCompleteTurn && (
+            <button
+              type="button"
+              onClick={p.onCompleteTurn}
+              className={`flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl px-4 py-2.5 text-sm font-extrabold transition-colors ${
+                nextTurnPreview?.shouldEndRound
+                  ? 'bg-emerald-500 text-slate-950 hover:bg-emerald-400'
+                  : 'bg-sky-500 text-slate-950 hover:bg-sky-400'
+              }`}
+            >
+              <SkipForward className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>
+                {nextTurnPreview?.shouldEndRound
+                  ? `Chiudi Round ${turnTracker?.round ?? p.arena.round} → Round ${(turnTracker?.round ?? p.arena.round) + 1}`
+                  : `Concludi Turno → ${nextTurnCombatantName ?? 'Prossimo Combattente'}`}
+              </span>
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* Finestra di Reazione Automatica Live 1-tocco (non bloccante) */}
+      {pendingReaction &&
+        isLocalDefenderReaction &&
+        (() => {
+          const defActionsUsed = pendingDefenderTurnEntry?.actionsUsed ?? 0;
+          const nextDefAction = pendingDefenderTurnEntry
+            ? getNextActionNumberForEntry(pendingDefenderTurnEntry)
+            : p.arena.defenderActionNumber;
+          const defPenalty = Math.max(0, nextDefAction - 1);
+          const succText = pendingReaction.isNeverMiss
+            ? 'colpo sicuro'
+            : `${pendingReaction.accuracySuccesses} ${
+                pendingReaction.accuracySuccesses === 1
+                  ? 'successo'
+                  : 'successi'
+              }`;
+          const canClashPending =
+            p.hasClashMove && p.selectedMove?.category !== 'Support';
+
+          return (
+            <section
+              role="region"
+              aria-label="Finestra di Reazione Live"
+              className="space-y-3 rounded-2xl border-2 border-sky-400/75 bg-sky-500/15 p-3.5 text-sky-50 shadow-sm"
+            >
+              <div className="space-y-1">
+                <p className="text-sm font-extrabold leading-snug text-sky-100">
+                  🛡️ {pendingReaction.attackerName} usa{' '}
+                  {pendingReaction.moveName} ({succText})! Come reagisce{' '}
+                  {pendingReaction.defenderName}?
+                </p>
+                <p className="font-mono-num text-[11px] font-semibold text-sky-200/90">
+                  Azioni nel Round: {defActionsUsed}/
+                  {SOFT_MAX_ACTIONS_PER_ROUND}
+                  {defPenalty > 0
+                    ? ` • Penalità reazione: −${defPenalty}d6`
+                    : ' • Nessuna penalità dadi'}
+                </p>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
+                <button
+                  type="button"
+                  disabled={Boolean(pendingReaction.isNeverMiss)}
+                  onClick={() => p.onReaction('evasion')}
+                  className="flex min-h-12 flex-col items-center justify-center rounded-xl bg-sky-500 px-4 py-2 text-sm font-extrabold text-slate-950 transition-colors hover:bg-sky-400 disabled:cursor-not-allowed disabled:opacity-45"
+                >
+                  <span>Schiva</span>
+                  {pendingReaction.isNeverMiss && (
+                    <span className="text-[10px] font-bold">Infallibile</span>
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  disabled={!canClashPending}
+                  onClick={() => p.onReaction('clash')}
+                  className="flex min-h-12 flex-col items-center justify-center rounded-xl border-2 border-violet-400/70 bg-violet-500/25 px-4 py-2 text-sm font-extrabold text-violet-100 transition-colors hover:bg-violet-500/35 disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  <span>Contrasta</span>
+                </button>
+
+                {pendingDefenderReactionMoves.map((rm) => (
+                  <button
+                    key={`live-react-${rm.id}`}
+                    type="button"
+                    onClick={() => p.onUseReactionMove('defender', rm)}
+                    className="flex min-h-12 flex-col items-center justify-center rounded-xl border-2 border-cyan-400/70 bg-cyan-500/20 px-3.5 py-2 text-xs font-extrabold text-cyan-100 transition-colors hover:bg-cyan-500/30"
+                  >
+                    <span>{rm.nameIt}</span>
+                    <span className="text-[10px] font-semibold text-cyan-200/80">
+                      {rm.reaction
+                        ? `Reazione ${rm.reaction}`
+                        : `Tardiva ${rm.lateReaction}`}
+                    </span>
+                  </button>
+                ))}
+
+                {p.onResolvePendingReactionTakeHit && (
+                  <button
+                    type="button"
+                    onClick={p.onResolvePendingReactionTakeHit}
+                    className="flex min-h-12 flex-col items-center justify-center rounded-xl border-2 border-slate-500/70 bg-[#10141c] px-4 py-2 text-sm font-bold text-slate-200 transition-colors hover:bg-[#1c222e]"
+                  >
+                    <span>Incassa</span>
+                    <span className="text-[10px] font-normal text-slate-400">
+                      0 azioni
+                    </span>
+                  </button>
+                )}
+              </div>
+            </section>
+          );
+        })()}
 
       {/* Fascia bassa: menu azioni */}
       <section aria-label="Menu azioni" className="space-y-3">
