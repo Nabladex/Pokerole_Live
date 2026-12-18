@@ -814,7 +814,13 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
   const [teamSide, setTeamSide] = useState<Side>('attacker');
   const [bagTargetRefId, setBagTargetRefId] = useState<string>('');
   const [bagFeedback, setBagFeedback] = useState<string | null>(null);
-  const [multiHitCount, setMultiHitCount] = useState<number>(1);
+  const [multiHitSelection, setMultiHitSelection] = useState<{
+    moveId: string | null;
+    count: number;
+  } | null>(null);
+  const [lastHandledReqKey, setLastHandledReqKey] = useState<string | null>(
+    null,
+  );
   const [showHitExceptions, setShowHitExceptions] = useState(false);
   const [playerMultiKoSelections, setPlayerMultiKoSelections] = useState<
     Record<string, string>
@@ -827,16 +833,22 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
     [p.data.speciesMap],
   );
 
-  useEffect(() => {
-    const req = p.pendingMasterRequest;
-    if (!req) return;
-    if (req.kind === 'switch_pokemon') {
+  const currentReqKey = p.pendingMasterRequest
+    ? `${p.pendingMasterRequest.id}:${p.masterRequestFocusToken}`
+    : null;
+  if (p.pendingMasterRequest && currentReqKey !== lastHandledReqKey) {
+    setLastHandledReqKey(currentReqKey);
+    if (p.pendingMasterRequest.kind === 'switch_pokemon') {
       setTeamSide('attacker');
       setPanel('team');
-    } else if (req.kind === 'arena_reaction') {
-      setPanel(req.reaction === 'arena_action' ? 'fight' : 'actions');
+    } else if (p.pendingMasterRequest.kind === 'arena_reaction') {
+      setPanel(
+        p.pendingMasterRequest.reaction === 'arena_action' ? 'fight' : 'actions',
+      );
     }
-  }, [p.pendingMasterRequest?.id, p.masterRequestFocusToken]);
+  } else if (!currentReqKey && lastHandledReqKey !== null) {
+    setLastHandledReqKey(null);
+  }
 
   const isAttackerKo = Boolean(p.attacker && p.attacker.currentHp <= 0);
   const hasPivot = Boolean(p.pendingPivotSwitch);
@@ -859,10 +871,12 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
   const selectedMoveMaxHits = p.selectedMove
     ? detectMoveMultiHit(p.selectedMove)
     : 1;
-
-  useEffect(() => {
-    setMultiHitCount(selectedMoveMaxHits > 1 ? selectedMoveMaxHits : 1);
-  }, [p.activeMoveId, selectedMoveMaxHits]);
+  const multiHitCount =
+    multiHitSelection?.moveId === p.activeMoveId
+      ? multiHitSelection.count
+      : selectedMoveMaxHits > 1
+        ? selectedMoveMaxHits
+        : 1;
 
   // Keep bag target pointing at a valid Pokémon in the player's own team
   const effectiveBagTargetRefId = useMemo(() => {
@@ -3670,7 +3684,12 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                           key={n}
                           type="button"
                           aria-pressed={multiHitCount === n}
-                          onClick={() => setMultiHitCount(n)}
+                          onClick={() =>
+                            setMultiHitSelection({
+                              moveId: p.activeMoveId,
+                              count: n,
+                            })
+                          }
                           className={`font-mono-num min-h-8 min-w-8 rounded-md border text-xs font-bold ${
                             multiHitCount === n
                               ? 'border-[#e5484d] bg-[#e5484d] text-white'

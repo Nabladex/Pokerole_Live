@@ -389,12 +389,12 @@ export function SkillCheckDialog({
     }
   }, [open]);
 
-  const lastPrefilledReqIdRef = useRef<string | null>(null);
+  const [lastPrefilledReqId, setLastPrefilledReqId] = useState<string | null>(
+    null,
+  );
 
-  useEffect(() => {
-    if (!open || !masterRequest) return;
-    if (lastPrefilledReqIdRef.current === masterRequest.id) return;
-    lastPrefilledReqIdRef.current = masterRequest.id;
+  if (open && masterRequest && lastPrefilledReqId !== masterRequest.id) {
+    setLastPrefilledReqId(masterRequest.id);
 
     const preset = masterRequest.presetId
       ? MASTER_SKILL_CHECK_PRESETS[masterRequest.presetId]
@@ -462,7 +462,7 @@ export function SkillCheckDialog({
     } else {
       setCheckMode('standard');
     }
-  }, [open, masterRequest, team, opposedPokemonOptions]);
+  }
 
   const handleRoll = () => {
     let result: SkillCheckResult | null = null;

@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   Backpack,
@@ -9,6 +9,7 @@ import {
   Loader2,
   Moon,
   PlusCircle,
+  ShieldCheck,
   Trash2,
   Trophy,
   X,
@@ -19,12 +20,8 @@ import {
   getInventoryCount,
   normalizeTrainer,
 } from './engine';
-import { ArenaTab } from './components/ArenaTab';
-import { ContestView } from './components/ContestView';
-import { MasterTab } from './components/MasterTab';
 import { Navbar } from './components/Navbar';
-import { SkillCheckDialog } from './components/SkillCheckDialog';
-import { TeamTab } from './components/TeamTab';
+import { PrivacyDialog } from './components/PrivacyDialog';
 import { WelcomeRoleScreen } from './components/WelcomeRoleScreen';
 import { useGameData, type GameData } from './hooks/useGameData';
 import { isMasterRequestPendingFor } from './services/roomHelpers';
@@ -36,6 +33,33 @@ import type {
   MasterItemOrRestRequest,
   MasterSkillCheckRequest,
 } from './types';
+
+const ArenaTab = lazy(() =>
+  import('./components/ArenaTab').then((m) => ({ default: m.ArenaTab })),
+);
+const ContestView = lazy(() =>
+  import('./components/ContestView').then((m) => ({ default: m.ContestView })),
+);
+const MasterTab = lazy(() =>
+  import('./components/MasterTab').then((m) => ({ default: m.MasterTab })),
+);
+const TeamTab = lazy(() =>
+  import('./components/TeamTab').then((m) => ({ default: m.TeamTab })),
+);
+const SkillCheckDialog = lazy(() =>
+  import('./components/SkillCheckDialog').then((m) => ({
+    default: m.SkillCheckDialog,
+  })),
+);
+
+function ViewFallback() {
+  return (
+    <div className="flex min-h-[30dvh] flex-col items-center justify-center gap-2 rounded-xl border border-[#283142] bg-[#151922]/60 py-10 text-slate-300">
+      <Loader2 className="h-5 w-5 animate-spin text-[#e5484d]" aria-hidden="true" />
+      <span className="text-xs font-medium">Caricamento vista...</span>
+    </div>
+  );
+}
 
 function describeMasterRequest(req: MasterActionRequest): string {
   const subj = req.subject === 'trainer' ? 'Allenatore' : 'Pokémon';
@@ -124,19 +148,11 @@ function MasterItemRestDialog({
   const [restMode, setRestMode] = useState<GroupRestMode>('camp');
   const [consumeFood, setConsumeFood] = useState<boolean>(true);
   const [feedbackMsg, setFeedbackMsg] = useState<string | null>(null);
+  const [lastInitReqId, setLastInitReqId] = useState<string | null>(null);
 
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-    if (open && !dialog.open) {
-      dialog.showModal();
-    } else if (!open && dialog.open) {
-      dialog.close();
-    }
-  }, [open]);
-
-  useEffect(() => {
-    if (!open || !request) return;
+  const activeInitKey = open && request ? request.id : null;
+  if (activeInitKey && request && lastInitReqId !== activeInitKey) {
+    setLastInitReqId(activeInitKey);
     setFeedbackMsg(null);
     const defaultPkmn =
       team.find((p) => p.instanceId === selectedTeamId)?.instanceId ??
@@ -155,7 +171,19 @@ function MasterItemRestDialog({
       setSelectedItemId(fallback?.id ?? '');
       setConsumeFromBag(Boolean(firstOwned));
     }
-  }, [open, request?.id]);
+  } else if (!activeInitKey && lastInitReqId !== null) {
+    setLastInitReqId(null);
+  }
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    if (open && !dialog.open) {
+      dialog.showModal();
+    } else if (!open && dialog.open) {
+      dialog.close();
+    }
+  }, [open]);
 
   const selectedItem = selectedItemId ? data?.itemsMap[selectedItemId] : undefined;
   const ownedQty = selectedItem ? getInventoryCount(trainer, selectedItem.id) : 0;
@@ -472,8 +500,14 @@ export function App() {
   const [skillRequestSnapshot, setSkillRequestSnapshot] =
     useState<MasterSkillCheckRequest | null>(null);
   const [itemRestOpen, setItemRestOpen] = useState(false);
+  const [privacyOpen, setPrivacyOpen] = useState(false);
   const [arenaFocusToken, setArenaFocusToken] = useState(0);
-  const lastHandledRequestIdRef = useRef<string | null>(null);
+  const [lastHandledRequestId, setLastHandledRequestId] = useState<string | null>(
+    null,
+  );
+  const [pendingArenaRedirectId, setPendingArenaRedirectId] = useState<
+    string | null
+  >(null);
 
   const isEffectivePending =
     isRequestPending &&
@@ -498,6 +532,12 @@ export function App() {
     };
   }, []);
 
+  useEffect(() => {
+    if (pendingArenaRedirectId) {
+      setActiveTab('arena');
+    }
+  }, [pendingArenaRedirectId, setActiveTab]);
+
   const openRequestUi = (req: MasterActionRequest) => {
     if (req.kind === 'skill_check') {
       setSkillRequestSnapshot(req);
@@ -512,21 +552,36 @@ export function App() {
     setArenaFocusToken((t) => t + 1);
   };
 
-  useEffect(() => {
-    if (!activeMasterRequest) {
-      lastHandledRequestIdRef.current = null;
+  if (!activeMasterRequest) {
+    if (
+      lastHandledRequestId !== null ||
+      dismissedRequestId !== null ||
+      locallyCompletedRequestId !== null ||
+      itemRestOpen ||
+      pendingArenaRedirectId !== null
+    ) {
+      setLastHandledRequestId(null);
       setDismissedRequestId(null);
       setLocallyCompletedRequestId(null);
       setItemRestOpen(false);
-      return;
+      setPendingArenaRedirectId(null);
     }
-    if (!isEffectivePending) return;
-    if (dismissedRequestId === activeMasterRequest.id) return;
-    if (lastHandledRequestIdRef.current === activeMasterRequest.id) return;
-
-    lastHandledRequestIdRef.current = activeMasterRequest.id;
-    openRequestUi(activeMasterRequest);
-  }, [activeMasterRequest, isEffectivePending, dismissedRequestId]);
+  } else if (
+    isEffectivePending &&
+    dismissedRequestId !== activeMasterRequest.id &&
+    lastHandledRequestId !== activeMasterRequest.id
+  ) {
+    setLastHandledRequestId(activeMasterRequest.id);
+    if (activeMasterRequest.kind === 'skill_check') {
+      setSkillRequestSnapshot(activeMasterRequest);
+      setSkillRequestOpen(true);
+    } else if (activeMasterRequest.kind === 'item_or_rest') {
+      setItemRestOpen(true);
+    } else {
+      setPendingArenaRedirectId(activeMasterRequest.id);
+      setArenaFocusToken((t) => t + 1);
+    }
+  }
 
   const handleCompleteMasterRequest = (outcome: string) => {
     if (
@@ -889,55 +944,65 @@ export function App() {
             )}
 
             <div role="tabpanel" aria-labelledby={`tab-${activeTab}`}>
-              {activeTab === 'team' && <TeamTab data={data} />}
-              {activeTab === 'arena' && (
-                <ArenaTab
-                  data={data}
-                  pendingArenaRequest={pendingArenaRequest}
-                  arenaFocusToken={arenaFocusToken}
-                  onCompleteMasterRequest={handleCompleteMasterRequest}
-                  onDismissMasterRequest={handleDismissCurrentRequest}
-                />
-              )}
-              {activeTab === 'contest' && <ContestView data={data} />}
-              {activeTab === 'master' && <MasterTab data={data} />}
+              <Suspense fallback={<ViewFallback />}>
+                {activeTab === 'team' && <TeamTab data={data} />}
+                {activeTab === 'arena' && (
+                  <ArenaTab
+                    data={data}
+                    pendingArenaRequest={pendingArenaRequest}
+                    arenaFocusToken={arenaFocusToken}
+                    onCompleteMasterRequest={handleCompleteMasterRequest}
+                    onDismissMasterRequest={handleDismissCurrentRequest}
+                  />
+                )}
+                {activeTab === 'contest' && <ContestView data={data} />}
+                {activeTab === 'master' && <MasterTab data={data} />}
+              </Suspense>
             </div>
           </>
         )}
       </main>
 
-      <SkillCheckDialog
-        open={skillRequestOpen || extendedDialogOpen}
-        onClose={() => {
-          setSkillRequestOpen(false);
-          setExtendedDialogOpen(false);
-          if (
-            activeMasterRequest &&
-            skillRequestSnapshot &&
-            activeMasterRequest.id === skillRequestSnapshot.id &&
-            isEffectivePending
-          ) {
-            setDismissedRequestId(activeMasterRequest.id);
-          }
-        }}
-        data={data}
-        masterRequest={extendedDialogOpen ? null : skillRequestSnapshot}
-        masterRequestPending={Boolean(
-          !extendedDialogOpen &&
-            skillRequestSnapshot &&
-            activeMasterRequest?.id === skillRequestSnapshot.id &&
-            isEffectivePending,
-        )}
-        onCompleteMasterRequest={handleCompleteMasterRequest}
-        initialMode={extendedDialogOpen ? 'extended' : 'standard'}
-        extendedPrefillToken={extendedDialogToken}
-        prefillAttribute={
-          extendedDialogOpen ? activeExtendedCheck?.suggestedAttribute : undefined
-        }
-        prefillSkill={
-          extendedDialogOpen ? activeExtendedCheck?.suggestedSkill : undefined
-        }
-      />
+      {(skillRequestOpen || extendedDialogOpen) && (
+        <Suspense fallback={null}>
+          <SkillCheckDialog
+            open={skillRequestOpen || extendedDialogOpen}
+            onClose={() => {
+              setSkillRequestOpen(false);
+              setExtendedDialogOpen(false);
+              if (
+                activeMasterRequest &&
+                skillRequestSnapshot &&
+                activeMasterRequest.id === skillRequestSnapshot.id &&
+                isEffectivePending
+              ) {
+                setDismissedRequestId(activeMasterRequest.id);
+              }
+            }}
+            data={data}
+            masterRequest={extendedDialogOpen ? null : skillRequestSnapshot}
+            masterRequestPending={Boolean(
+              !extendedDialogOpen &&
+                skillRequestSnapshot &&
+                activeMasterRequest?.id === skillRequestSnapshot.id &&
+                isEffectivePending,
+            )}
+            onCompleteMasterRequest={handleCompleteMasterRequest}
+            initialMode={extendedDialogOpen ? 'extended' : 'standard'}
+            extendedPrefillToken={extendedDialogToken}
+            prefillAttribute={
+              extendedDialogOpen
+                ? activeExtendedCheck?.suggestedAttribute
+                : undefined
+            }
+            prefillSkill={
+              extendedDialogOpen
+                ? activeExtendedCheck?.suggestedSkill
+                : undefined
+            }
+          />
+        </Suspense>
+      )}
 
       <MasterItemRestDialog
         open={itemRestOpen}
@@ -960,11 +1025,29 @@ export function App() {
         onComplete={handleCompleteMasterRequest}
       />
 
+      <PrivacyDialog
+        open={privacyOpen}
+        onClose={() => setPrivacyOpen(false)}
+      />
+
       <footer className="border-t border-[#283142] bg-[#151922] px-4 py-3 text-center text-xs text-slate-400">
-        Pokérole 3.0 Companion GdR (alpha-2.4.S) • Salvataggio automatico su localStorage •{' '}
-        {roomCode && (roomStatus === 'connected' || roomStatus === 'reconnecting')
-          ? `Stanza Live ${roomCode} (${roomStatus === 'connected' ? 'Connesso' : 'Riconnessione...'})`
-          : 'Formule conformi al Corebook v3'}
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-center gap-x-2 gap-y-1">
+          <span>
+            Pokérole 3.0 Companion GdR (<strong className="text-slate-200">v3.0.0</strong>) • Salvataggio automatico su localStorage •{' '}
+            {roomCode && (roomStatus === 'connected' || roomStatus === 'reconnecting')
+              ? `Stanza Live ${roomCode} (${roomStatus === 'connected' ? 'Connesso' : 'Riconnessione...'})`
+              : 'Formule conformi al Corebook v3'}
+          </span>
+          <span aria-hidden="true">•</span>
+          <button
+            type="button"
+            onClick={() => setPrivacyOpen(true)}
+            className="inline-flex items-center gap-1 font-medium text-sky-300 underline-offset-2 transition-colors hover:text-sky-200 hover:underline"
+          >
+            <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Privacy &amp; Info</span>
+          </button>
+        </div>
       </footer>
     </div>
   );

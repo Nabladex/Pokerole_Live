@@ -12,6 +12,7 @@ import {
   Moon,
   Radio,
   RotateCcw,
+  ScrollText,
   Shield,
   Sparkles,
   Sun,
@@ -29,8 +30,10 @@ import {
   normalizeSceneClock,
 } from '../engine';
 import type { GameData } from '../hooks/useGameData';
+import { normalizeCampaignJournalState } from '../services/roomHelpers';
 import { useGameStore, type AppTab } from '../store/useGameStore';
 import { useRoomStore } from '../store/useRoomStore';
+import { CampaignJournalDialog } from './CampaignJournalDialog';
 import { LiveRoomDialog } from './LiveRoomDialog';
 import { PokedexDialog } from './PokedexDialog';
 import { ShopBagDialog } from './ShopBagDialog';
@@ -56,6 +59,7 @@ export function Navbar({ data }: { data: GameData | null }) {
   const setDefenseMode = useGameStore((s) => s.setDefenseMode);
   const localSceneClock = useGameStore((s) => s.sceneClock);
   const localActiveContest = useGameStore((s) => s.activeContest);
+  const localCampaignJournal = useGameStore((s) => s.campaignJournal);
   const trainer = useGameStore((s) => s.trainer);
   const team = useGameStore((s) => s.team);
   const exportStateJson = useGameStore((s) => s.exportStateJson);
@@ -88,6 +92,9 @@ export function Navbar({ data }: { data: GameData | null }) {
       ? roomDoc.players[roomPlayerId].pokedex
       : trainer.pokedex,
   ).caughtSpeciesIds.length;
+  const activeObjectivesCount = normalizeCampaignJournalState(
+    isRoomLive && roomDoc ? roomDoc.campaignJournal : localCampaignJournal,
+  ).objectives.filter((o) => !o.completed).length;
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const copyTimerRef = useRef<number | null>(null);
@@ -95,6 +102,7 @@ export function Navbar({ data }: { data: GameData | null }) {
   const [checksOpen, setChecksOpen] = useState(false);
   const [shopOpen, setShopOpen] = useState(false);
   const [pokedexOpen, setPokedexOpen] = useState(false);
+  const [journalOpen, setJournalOpen] = useState(false);
   const [navCopied, setNavCopied] = useState(false);
   const [resetConfirm, setResetConfirm] = useState(false);
   const [dismissedSceneTag, setDismissedSceneTag] = useState<string>('');
@@ -244,7 +252,7 @@ export function Navbar({ data }: { data: GameData | null }) {
               Pokérole 3.0
             </span>
             <span className="block text-[11px] text-slate-400">
-              Companion GdR • alpha-2.4.S
+              Companion GdR • v3.0.0
             </span>
           </div>
         </div>
@@ -427,6 +435,21 @@ export function Navbar({ data }: { data: GameData | null }) {
 
           <button
             type="button"
+            onClick={() => setJournalOpen(true)}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[#303a4f] bg-[#1c222e] px-2.5 py-1.5 text-xs font-medium text-slate-100 transition-colors hover:bg-[#262f40]"
+            title="Apri Diario e Bacheca di Campagna"
+          >
+            <ScrollText className="h-3.5 w-3.5 text-amber-300" aria-hidden="true" />
+            <span>Diario</span>
+            {activeObjectivesCount > 0 && (
+              <span className="font-mono-num rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-bold text-amber-200">
+                {activeObjectivesCount}
+              </span>
+            )}
+          </button>
+
+          <button
+            type="button"
             onClick={() => setShopOpen(true)}
             className="inline-flex items-center gap-1.5 rounded-lg border border-[#303a4f] bg-[#1c222e] px-2.5 py-1.5 text-xs font-medium text-slate-100 transition-colors hover:bg-[#262f40]"
           >
@@ -553,6 +576,10 @@ export function Navbar({ data }: { data: GameData | null }) {
         open={pokedexOpen}
         onClose={() => setPokedexOpen(false)}
         data={data}
+      />
+      <CampaignJournalDialog
+        open={journalOpen}
+        onClose={() => setJournalOpen(false)}
       />
       <ShopBagDialog
         open={shopOpen}

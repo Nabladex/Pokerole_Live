@@ -2963,8 +2963,11 @@ describe('v3.0.0 Blocco 3.0-C - Sync Live, Campagna, Gare & Snapshot', () => {
     const hatchRes = applyHatchEggInRoomDoc(roomWithEgg, 'host-1', addEgg.egg!.id, sampleSpecies, {}, 'p-4', 230);
     expect(hatchRes.ok).toBe(true);
     expect(
-      (hatchRes.firestoreFields?.['players.host-1.pokedex'] as { caughtSpeciesIds: string[] })
-        .caughtSpeciesIds,
+      (
+        hatchRes.firestoreFields?.['players.host-1.pokedex'] as
+          | { caughtSpeciesIds: string[] }
+          | undefined
+      )?.caughtSpeciesIds,
     ).toContain(sampleSpecies.id);
 
     // Medaglie & Fiocchi senza duplicati
