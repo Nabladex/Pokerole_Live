@@ -47,6 +47,7 @@ import {
   advanceTurn,
   applyDamageToPokemon,
   applyItemToPokemon,
+  applyNonStackingStatChange,
   applyVolatileBadges,
   attemptCapture,
   calculateAccuracyPool,
@@ -54,6 +55,7 @@ import {
   calculateDamagePool,
   calculateDerivedStats,
   canUserAdvanceTurn,
+  checkOutOfRangeIntangibility,
   clearFlinchAfterAction,
   createDefaultTurnTracker,
   createEmptyBattlefield,
@@ -63,6 +65,8 @@ import {
   detectMoveMultiHit,
   detectMoveRecoil,
   detectMoveTwoTurn,
+  detectTwoTurnMove,
+  evaluateTwoTurnMoveStart,
   getDisobedienceStatus,
   getDynamaxMoveNameIt,
   getEntryAbilityPrompt,
@@ -84,7 +88,9 @@ import {
   recruitWildByFriendship,
   removeCombatantFromTracker,
   replaceCombatantOnSwitch,
+  resolveContactStatusAbilities,
   resolveEntryHazardsOnSwitch,
+  resolveMoxieOnKo,
   resolveMultiHitAttack,
   resolvePostMoveEffects,
   resolveReaction,
@@ -132,34 +138,38 @@ import {
   normalizeMasterBattleOptions,
   resolvePendingReactionPrompt,
   resolveRoomCombatant,
+  type CombatHitResolutionPayload,
   type RoomCombatant,
   type RoomLiveBattleState,
   type RoomThrowRollResult,
 } from '../services/roomHelpers';
 import { useGameStore } from '../store/useGameStore';
 import { useRoomStore } from '../store/useRoomStore';
-import type {
-  BattlefieldState,
-  CombatLogEntry,
-  CombatantTurnSide,
-  CoverLevel,
-  DetailedStatModifiers,
-  EntryHazardId,
-  EnvChallengeId,
-  MasterArenaReactionRequest,
-  MasterBattleOptions,
-  MasterSwitchPokemonRequest,
-  MoveData,
-  PendingReactionChoice,
-  PokeBallId,
-  PokemonInstance,
-  PokemonType,
-  ScreenId,
-  StatModifiers,
-  StatusAilmentId,
-  TerrainId,
-  TurnTrackerState,
-  WeatherId,
+import {
+  DEFAULT_ONE_TAP_HIT_CHECKLIST,
+  type ArenaState,
+  type BattlefieldState,
+  type CombatLogEntry,
+  type CombatantTurnSide,
+  type CoverLevel,
+  type DetailedStatModifiers,
+  type EntryHazardId,
+  type EnvChallengeId,
+  type MasterArenaReactionRequest,
+  type MasterBattleOptions,
+  type MasterSwitchPokemonRequest,
+  type MoveData,
+  type OneTapHitChecklist,
+  type PendingReactionChoice,
+  type PokeBallId,
+  type PokemonInstance,
+  type PokemonType,
+  type ScreenId,
+  type StatModifiers,
+  type StatusAilmentId,
+  type TerrainId,
+  type TurnTrackerState,
+  type WeatherId,
 } from '../types';
 import { DiceTray } from './DiceTray';
 import { PlayerArenaView, type PlayerCombatantGroup } from './PlayerArenaView';
@@ -271,6 +281,9 @@ export function ArenaTab({
   const applyTurnSelectionToArena = useGameStore(
     (s) => s.applyTurnSelectionToArena,
   );
+  const commitCombatHitResolution = useGameStore(
+    (s) => s.commitCombatHitResolution,
+  );
   const appendCombatLog = useGameStore((s) => s.appendCombatLog);
   const clearCombatLog = useGameStore((s) => s.clearCombatLog);
   const updatePokemon = useGameStore((s) => s.updatePokemon);
@@ -307,6 +320,9 @@ export function ArenaTab({
   const setRoomPendingReaction = useRoomStore((s) => s.setRoomPendingReaction);
   const resolveRoomPendingReaction = useRoomStore(
     (s) => s.resolveRoomPendingReaction,
+  );
+  const commitRoomCombatHitResolution = useRoomStore(
+    (s) => s.commitRoomCombatHitResolution,
   );
   const setRoomWeather = useRoomStore((s) => s.setRoomWeather);
   const updateRoomBattlefield = useRoomStore((s) => s.updateRoomBattlefield);
@@ -529,6 +545,14 @@ export function ArenaTab({
   const [damageAppliedForRoll, setDamageAppliedForRoll] = useState(false);
   const [effectsAppliedForRoll, setEffectsAppliedForRoll] = useState(false);
   const [postMoveAppliedForRoll, setPostMoveAppliedForRoll] = useState(false);
+  const [hitChecklist, setHitChecklist] = useState<OneTapHitChecklist>(
+    DEFAULT_ONE_TAP_HIT_CHECKLIST,
+  );
+  const [hitResolved, setHitResolved] = useState(false);
+  const [showHitExceptions, setShowHitExceptions] = useState(false);
+  const [willSpentForRoll, setWillSpentForRoll] = useState(false);
+  const [skipTwoTurnCharge, setSkipTwoTurnCharge] = useState(false);
+  const [overrideOutOfRange, setOverrideOutOfRange] = useState(false);
 
   // Round counters for automatic Weather / Terrain / Screens & pending Pivot Switch
   const [weatherRoundsLeft, setWeatherRoundsLeft] = useState<number>(0);
@@ -772,16 +796,61 @@ export function ArenaTab({
   ]);
 
   // Unified mutation dispatchers (Firestore Live Room vs Local Store)
+  const sanitizeTwoTurnState = (p: PokemonInstance): PokemonInstance => {
+    if (!p.chargingMove && !p.outOfRange) return p;
+    const isInterrupted =
+      p.currentHp <= 0 ||
+      Boolean(p.flinched) ||
+      p.statuses.some((s) => s.id === 'sleep' || s.id === 'frozen');
+    if (!isInterrupted) return p;
+    return {
+      ...p,
+      chargingMove: null,
+      outOfRange: null,
+    };
+  };
+
+  const buildCombatLogEntry = (
+    kind: CombatLogEntry['kind'],
+    text: string,
+    suffix = '',
+  ): CombatLogEntry => ({
+    id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}${suffix}`,
+    timestamp: new Date().toLocaleTimeString('it-IT', {
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    }),
+    round: activeArena.round,
+    kind,
+    text,
+  });
+
+  const commitHitResolutionUnified = async (
+    payload: CombatHitResolutionPayload,
+  ) => {
+    if (isLive) {
+      await commitRoomCombatHitResolution(payload);
+    } else {
+      commitCombatHitResolution(payload);
+    }
+  };
+
   const mutateCombatantPokemon = (
     targetRefOrId: string,
     updater:
       | Partial<PokemonInstance>
       | ((prev: PokemonInstance) => PokemonInstance),
   ) => {
+    const wrappedUpdater =
+      typeof updater === 'function'
+        ? (prev: PokemonInstance) => sanitizeTwoTurnState(updater(prev))
+        : (prev: PokemonInstance) =>
+            sanitizeTwoTurnState({ ...prev, ...updater });
     if (isLive) {
-      void updateRoomPokemon(targetRefOrId, updater);
+      void updateRoomPokemon(targetRefOrId, wrappedUpdater);
     } else {
-      updatePokemon(targetRefOrId, updater);
+      updatePokemon(targetRefOrId, wrappedUpdater);
     }
   };
 
@@ -1224,6 +1293,9 @@ export function ArenaTab({
     const nextTracker = jumpToCombatantTurn(activeTurnTracker, refId);
     const targetEntry = nextTracker.entries.find((e) => e.refId === refId);
     if (!targetEntry) return;
+    setHitResolved(false);
+    setWillSpentForRoll(false);
+    setOverrideOutOfRange(false);
     patchLiveBattle({
       accuracyResult: null,
       reactionResult: null,
@@ -1370,18 +1442,22 @@ export function ArenaTab({
       clearActivePendingReaction();
     }
 
-    // Reset Choice lock and volatile badges on the outgoing Pokémon
+    // Reset Choice lock, 2-turn state, and volatile badges on the outgoing Pokémon
     if (outgoing && outgoingRefId && isActuallyChanging) {
       if (
         outgoing.choiceLockedMoveId ||
         outgoing.flinched ||
-        (outgoing.trappedRounds ?? 0) > 0
+        (outgoing.trappedRounds ?? 0) > 0 ||
+        outgoing.chargingMove ||
+        outgoing.outOfRange
       ) {
         mutateCombatantPokemon(outgoingRefId, (p) => ({
           ...p,
           choiceLockedMoveId: null,
           flinched: false,
           trappedRounds: 0,
+          chargingMove: null,
+          outOfRange: null,
         }));
       }
     }
@@ -1400,6 +1476,9 @@ export function ArenaTab({
       });
     }
     setPostMoveAppliedForRoll(false);
+    setHitResolved(false);
+    setWillSpentForRoll(false);
+    setOverrideOutOfRange(false);
 
     const incoming = resolveCombatantByRef(nextId);
     const incomingSpecies = incoming
@@ -1650,13 +1729,17 @@ export function ArenaTab({
       if (
         attacker.choiceLockedMoveId ||
         attacker.flinched ||
-        (attacker.trappedRounds ?? 0) > 0
+        (attacker.trappedRounds ?? 0) > 0 ||
+        attacker.chargingMove ||
+        attacker.outOfRange
       ) {
         mutateCombatantPokemon(attackerRefId, (p) => ({
           ...p,
           choiceLockedMoveId: null,
           flinched: false,
           trappedRounds: 0,
+          chargingMove: null,
+          outOfRange: null,
         }));
       }
     }
@@ -1664,13 +1747,17 @@ export function ArenaTab({
       if (
         defender.choiceLockedMoveId ||
         defender.flinched ||
-        (defender.trappedRounds ?? 0) > 0
+        (defender.trappedRounds ?? 0) > 0 ||
+        defender.chargingMove ||
+        defender.outOfRange
       ) {
         mutateCombatantPokemon(defenderRefId, (p) => ({
           ...p,
           choiceLockedMoveId: null,
           flinched: false,
           trappedRounds: 0,
+          chargingMove: null,
+          outOfRange: null,
         }));
       }
     }
@@ -1679,6 +1766,10 @@ export function ArenaTab({
     setScreenRoundsLeft({ attacker: {}, defender: {} });
     setPendingPivotSwitch(null);
     setPostMoveAppliedForRoll(false);
+    setHitResolved(false);
+    setWillSpentForRoll(false);
+    setSkipTwoTurnCharge(false);
+    setOverrideOutOfRange(false);
     if (isLive) {
       void resetRoomEncounter();
     } else {
@@ -1709,28 +1800,209 @@ export function ArenaTab({
     );
   };
 
-  const handleRollAccuracy = (alsoRollDamage: boolean) => {
+  const handleRollAccuracy = (
+    alsoRollDamage: boolean,
+    opts?: {
+      forceReleaseTwoTurn?: boolean;
+      moveOverride?: MoveData;
+      attackerOverride?: PokemonInstance;
+    },
+  ) => {
+    const moveToUse = opts?.moveOverride ?? selectedMove;
+    const baseAttacker = opts?.attackerOverride ?? attacker;
     if (
-      !attacker ||
+      !baseAttacker ||
       !attackerSpecies ||
       !defender ||
       !defenderSpecies ||
-      !selectedMove
+      !moveToUse
     ) {
       return;
     }
 
-    let effectiveAttacker = attacker;
-    let attackerDirty = false;
+    setHitResolved(false);
+    setWillSpentForRoll(false);
 
-    if (selectedMove.costsWillPoint && attackerRefId) {
-      const willRes = spendMoveWillPoint(effectiveAttacker, selectedMove);
-      if (willRes.spent) {
-        effectiveAttacker = willRes.updatedPokemon;
-        attackerDirty = true;
+    const targetsEnemy =
+      moveToUse.target !== 'self' &&
+      moveToUse.target !== 'ally' &&
+      moveToUse.target !== 'allies' &&
+      moveToUse.target !== 'battlefield';
+
+    // Check Out-of-Range intangibility on defender (unless Master override is active)
+    if (
+      targetsEnemy &&
+      defender.outOfRange &&
+      attackerRefId !== defenderRefId
+    ) {
+      const oorCheck = checkOutOfRangeIntangibility(defender, moveToUse, {
+        attackerAbilityId: baseAttacker.abilityId,
+      });
+      if (!oorCheck.canHit && !overrideOutOfRange) {
+        logCombatEvent(
+          'attack',
+          `🕳️ ${
+            oorCheck.reasonIt ??
+            `${defender.nickname} è Fuori Tiro (${defender.outOfRange.moveNameIt}): ${moveToUse.nameIt} manca il bersaglio!`
+          }`,
+        );
+        incrementCombatantActions(attackerRefId, 'attacker', 1);
+        clearActivePendingReaction();
+        setPostMoveAppliedForRoll(false);
+        patchLiveBattle({
+          selectedMoveId: moveToUse.id,
+          accuracyResult: null,
+          reactionResult: null,
+          damageResult: null,
+          damageApplied: false,
+          effectsApplied: false,
+        });
+        return;
       }
-      if (willRes.noteIt) {
-        logCombatEvent('status', willRes.noteIt);
+    }
+
+    let effectiveAttacker = baseAttacker;
+    let attackerDirty = opts?.attackerOverride !== undefined;
+    let effectiveAttackerModifiers = activeArena.attackerModifiers;
+
+    // Two-Turn Move Turn 1 evaluation (Charge / Out-of-Range)
+    const twoTurnClass = detectTwoTurnMove(moveToUse);
+    if (twoTurnClass && !opts?.forceReleaseTwoTurn) {
+      const twoTurnEval = evaluateTwoTurnMoveStart({
+        move: moveToUse,
+        weather: activeWeather,
+        heldItemId: effectiveAttacker.heldItem,
+        forceImmediateRelease: skipTwoTurnCharge,
+      });
+
+      let nextAtkMods: StatModifiers = { ...activeArena.attackerModifiers };
+      let nextAtkChannels: DetailedStatModifiers = {
+        ...(activeArena.attackerModifierChannels ?? {}),
+      };
+      const buffNotes: string[] = [];
+      let buffsChanged = false;
+      for (const sc of twoTurnEval.turn1SelfBuffs) {
+        const res = applyNonStackingStatChange(
+          nextAtkChannels,
+          sc.stat,
+          sc.delta,
+          nextAtkMods[sc.stat],
+        );
+        nextAtkChannels = res.next;
+        if (res.changed) {
+          nextAtkMods = { ...nextAtkMods, [sc.stat]: res.netValue };
+          buffsChanged = true;
+          buffNotes.push(
+            `${MODIFIER_LABELS_IT[sc.stat]} ${res.netValue > 0 ? `+${res.netValue}` : res.netValue}`,
+          );
+        }
+      }
+
+      if (twoTurnEval.skipCharge) {
+        if (twoTurnEval.consumeHeldItem && effectiveAttacker.heldItem) {
+          const itemName =
+            data.itemsMap[effectiveAttacker.heldItem]?.nameIt ??
+            effectiveAttacker.heldItem;
+          effectiveAttacker = {
+            ...effectiveAttacker,
+            heldItem: undefined,
+          };
+          attackerDirty = true;
+          logCombatEvent(
+            'info',
+            `🌿 ${effectiveAttacker.nickname} consuma ${itemName} per rilasciare ${moveToUse.nameIt} in 1 solo turno!`,
+          );
+        } else if (twoTurnEval.skipReasonIt) {
+          logCombatEvent('info', twoTurnEval.skipReasonIt);
+        }
+        if (buffsChanged) {
+          effectiveAttackerModifiers = nextAtkMods;
+          for (const sc of twoTurnEval.turn1SelfBuffs) {
+            if (isLive) {
+              void applyRoomMoveStatChange('attacker', sc.stat, sc.delta);
+            } else {
+              applyArenaMoveStatChange('attacker', sc.stat, sc.delta);
+            }
+          }
+          if (buffNotes.length > 0) {
+            logCombatEvent(
+              'status',
+              `${effectiveAttacker.nickname} (Turno 1 ${moveToUse.nameIt}): ${buffNotes.join(', ')}.`,
+            );
+          }
+        }
+      } else {
+        const nextAttacker: PokemonInstance = clearFlinchAfterAction({
+          ...effectiveAttacker,
+          chargingMove:
+            twoTurnClass.kind === 'charge'
+              ? {
+                  moveId: moveToUse.id,
+                  moveNameIt: moveToUse.nameIt,
+                  startedRound: activeArena.round,
+                }
+              : null,
+          outOfRange:
+            twoTurnClass.kind === 'out_of_range'
+              ? {
+                  moveId: moveToUse.id,
+                  moveNameIt: moveToUse.nameIt,
+                  zone: twoTurnClass.zone,
+                  startedRound: activeArena.round,
+                }
+              : null,
+        });
+
+        const arenaPatch: Partial<ArenaState> = {};
+        if (buffsChanged) {
+          arenaPatch.attackerModifiers = nextAtkMods;
+          arenaPatch.attackerModifierChannels = nextAtkChannels;
+        }
+        if (
+          attackerRefId &&
+          isTrackerAutoCounting &&
+          activeTurnTracker.entries.some((e) => e.refId === attackerRefId)
+        ) {
+          const nextTracker = recordCombatantAction(
+            activeTurnTracker,
+            attackerRefId,
+            1,
+          );
+          const updatedEntry = nextTracker.entries.find(
+            (e) => e.refId === attackerRefId,
+          );
+          arenaPatch.turnTracker = nextTracker;
+          if (updatedEntry) {
+            arenaPatch.attackerActionNumber =
+              getNextActionNumberForEntry(updatedEntry);
+          }
+        }
+
+        const baseLog =
+          twoTurnClass.kind === 'out_of_range'
+            ? `🕳️ ${nextAttacker.nickname} va Fuori Tiro (${moveToUse.nameIt})!`
+            : `⚡ ${nextAttacker.nickname} inizia a caricare ${moveToUse.nameIt}!`;
+        const fullLog =
+          buffNotes.length > 0
+            ? `${baseLog} (${buffNotes.join(', ')})`
+            : baseLog;
+
+        void commitHitResolutionUnified({
+          attackerPokemon: nextAttacker,
+          arenaPatch,
+          clearPendingReaction: true,
+          logEntries: [buildCombatLogEntry('attack', fullLog)],
+        });
+        setPostMoveAppliedForRoll(false);
+        patchLiveBattle({
+          selectedMoveId: moveToUse.id,
+          accuracyResult: null,
+          reactionResult: null,
+          damageResult: null,
+          damageApplied: false,
+          effectsApplied: false,
+        });
+        return;
       }
     }
 
@@ -1745,7 +2017,7 @@ export function ArenaTab({
     ) {
       effectiveAttacker = {
         ...effectiveAttacker,
-        choiceLockedMoveId: selectedMove.id,
+        choiceLockedMoveId: moveToUse.id,
       };
       attackerDirty = true;
       const itemName =
@@ -1755,7 +2027,7 @@ export function ArenaTab({
         'Strumento Scelta';
       logCombatEvent(
         'info',
-        `${itemName}: ${effectiveAttacker.nickname} è ora vincolato a ${selectedMove.nameIt} finché non viene sostituito.`,
+        `${itemName}: ${effectiveAttacker.nickname} è ora vincolato a ${moveToUse.nameIt} finché non viene sostituito.`,
       );
     }
 
@@ -1766,49 +2038,63 @@ export function ArenaTab({
       attackerDirty = true;
     }
 
-    if (attackerDirty && attackerRefId) {
-      mutateCombatantPokemon(attackerRefId, effectiveAttacker);
-    }
-
     const acc = rollAccuracy({
       attacker: effectiveAttacker,
       attackerSpecies,
-      move: selectedMove,
+      move: moveToUse,
       defender,
       actionNumber: effectiveAttackerActionNumber,
       defenseMode: activeDefenseMode,
-      attackerModifiers: activeArena.attackerModifiers,
+      attackerModifiers: effectiveAttackerModifiers,
       ignoredPainSuccesses: attackerIgnoredPain,
       extraDice: effectiveExtraDice,
       weather: activeWeather,
       envChallenge: activeBattlefield.envChallenge,
     });
 
+    // If the move missed and costs a Will Point, deduct it now;
+    // on a hit, deduction is handled atomically in 1-tap hit resolution (or legacy effects fallback).
+    if (!acc.hit && moveToUse.costsWillPoint && attackerRefId) {
+      const willRes = spendMoveWillPoint(effectiveAttacker, moveToUse);
+      if (willRes.spent) {
+        effectiveAttacker = willRes.updatedPokemon;
+        attackerDirty = true;
+        setWillSpentForRoll(true);
+      }
+      if (willRes.noteIt) {
+        logCombatEvent('status', willRes.noteIt);
+      }
+    }
+
+    if (attackerDirty && attackerRefId) {
+      mutateCombatantPokemon(attackerRefId, effectiveAttacker);
+    }
+
     logCombatEvent(
       'attack',
-      `${attacker.nickname} usa ${selectedMove.nameIt} (Azione ${effectiveAttackerActionNumber}): ${acc.summaryText}`,
+      `${effectiveAttacker.nickname} usa ${moveToUse.nameIt} (Azione ${effectiveAttackerActionNumber}): ${acc.summaryText}`,
     );
 
     // Auto-increment attacker actions when Turn Tracker is active and not paused
     incrementCombatantActions(attackerRefId, 'attacker', 1);
 
     let nextDamage: DamageRollResult | null = null;
-    if (alsoRollDamage && acc.hit && selectedMove.category !== 'Support') {
+    if (alsoRollDamage && acc.hit && moveToUse.category !== 'Support') {
       nextDamage = rollDamage(
         {
           attacker: effectiveAttacker,
           attackerSpecies,
           defender,
           defenderSpecies,
-          move: selectedMove,
+          move: moveToUse,
           defenseMode: activeDefenseMode,
           isCriticalHit: acc.isCriticalHit,
-          attackerModifiers: activeArena.attackerModifiers,
+          attackerModifiers: effectiveAttackerModifiers,
           defenderModifiers: activeArena.defenderModifiers,
           ignoredPainSuccesses: attackerIgnoredPain,
           holdBackHalf: effectiveHoldBackHalf,
           shieldReduction: effectiveShieldActive
-            ? (selectedMove.shieldReduction ?? 3)
+            ? (moveToUse.shieldReduction ?? 3)
             : 0,
           weather: activeWeather,
           terrain: activeBattlefield.terrain,
@@ -1833,8 +2119,8 @@ export function ArenaTab({
       const moveDisplayName =
         activeBattlefield.attackerTransform?.kind === 'dynamax' ||
         activeBattlefield.attackerTransform?.kind === 'gigamax'
-          ? getDynamaxMoveNameIt(selectedMove.type, selectedMove.category)
-          : selectedMove.nameIt;
+          ? getDynamaxMoveNameIt(moveToUse.type, moveToUse.category)
+          : moveToUse.nameIt;
       const damageNotes = [
         nextDamage.contactAbilityNote,
         nextDamage.lifeOrbNote,
@@ -1850,7 +2136,7 @@ export function ArenaTab({
 
     setPostMoveAppliedForRoll(false);
     patchLiveBattle({
-      selectedMoveId: activeMoveId,
+      selectedMoveId: moveToUse.id,
       accuracyResult: acc,
       reactionResult: null,
       damageResult: nextDamage,
@@ -1859,11 +2145,6 @@ export function ArenaTab({
     });
 
     // Open Automatic Reaction Window on hit against an alive opposing defender
-    const targetsEnemy =
-      selectedMove.target !== 'self' &&
-      selectedMove.target !== 'ally' &&
-      selectedMove.target !== 'allies' &&
-      selectedMove.target !== 'battlefield';
     if (
       acc.hit &&
       targetsEnemy &&
@@ -1875,14 +2156,14 @@ export function ArenaTab({
     ) {
       const prompt = createPendingReactionPrompt({
         attackerRefId,
-        attackerName: attacker.nickname,
+        attackerName: effectiveAttacker.nickname,
         defenderRefId,
         defenderOwnerId: isLive ? (defenderCombatant?.ownerId ?? 'wild') : 'wild',
         defenderName: defender.nickname,
-        moveId: selectedMove.id,
-        moveName: selectedMove.nameIt,
+        moveId: moveToUse.id,
+        moveName: moveToUse.nameIt,
         accuracySuccesses: acc.netSuccesses,
-        isNeverMiss: Boolean(selectedMove.neverMiss),
+        isNeverMiss: Boolean(moveToUse.neverMiss),
       });
       const promptLogText = formatPendingReactionPromptLog(prompt);
       if (isLive) {
@@ -1935,6 +2216,7 @@ export function ArenaTab({
       data.typeChart,
     );
     setPostMoveAppliedForRoll(false);
+    setHitResolved(false);
     patchLiveBattle({
       damageResult: dmg,
       damageApplied: false,
@@ -2071,6 +2353,601 @@ export function ArenaTab({
         clashNotes.length > 0 ? ` • ${clashNotes.join(' • ')}` : ''
       }`,
     );
+  };
+
+  const handleResolveHitOneTap = async () => {
+    if (
+      !attacker ||
+      !attackerRefId ||
+      !attackerSpecies ||
+      !defender ||
+      !defenderRefId ||
+      !defenderSpecies ||
+      !selectedMove ||
+      !effectiveAccuracyResult?.hit
+    ) {
+      return;
+    }
+
+    const isSupportMove = selectedMove.category === 'Support';
+    let nextAttacker: PokemonInstance = {
+      ...attacker,
+      statuses: [...attacker.statuses],
+    };
+    let nextDefender: PokemonInstance = {
+      ...defender,
+      statuses: [...defender.statuses],
+    };
+    let nextAttackerMods: StatModifiers = { ...activeArena.attackerModifiers };
+    let nextDefenderMods: StatModifiers = { ...activeArena.defenderModifiers };
+    let nextAttackerChannels: DetailedStatModifiers = {
+      ...(activeArena.attackerModifierChannels ?? {}),
+    };
+    let nextDefenderChannels: DetailedStatModifiers = {
+      ...(activeArena.defenderModifierChannels ?? {}),
+    };
+    const nextBattlefield: BattlefieldState = {
+      ...activeBattlefield,
+      attackerScreens: [...activeBattlefield.attackerScreens],
+      defenderScreens: [...activeBattlefield.defenderScreens],
+      attackerHazards: [...activeBattlefield.attackerHazards],
+      defenderHazards: [...activeBattlefield.defenderHazards],
+    };
+    let nextWeather: WeatherId | undefined;
+    let modifiersChanged = false;
+    let battlefieldChanged = false;
+
+    const logEntries: CombatLogEntry[] = [];
+    const notes: string[] = [];
+
+    const applyLocalStatChange = (
+      side: 'attacker' | 'defender',
+      stat: keyof StatModifiers,
+      delta: number,
+      prefix?: string,
+    ) => {
+      const targetName =
+        side === 'attacker' ? nextAttacker.nickname : nextDefender.nickname;
+      const statLabel = MODIFIER_LABELS_IT[stat];
+      const currentChannels =
+        side === 'attacker' ? nextAttackerChannels : nextDefenderChannels;
+      const currentMods =
+        side === 'attacker' ? nextAttackerMods : nextDefenderMods;
+      const res = applyNonStackingStatChange(
+        currentChannels,
+        stat,
+        delta,
+        currentMods[stat],
+      );
+      if (side === 'attacker') {
+        nextAttackerChannels = res.next;
+        nextAttackerMods = { ...nextAttackerMods, [stat]: res.netValue };
+      } else {
+        nextDefenderChannels = res.next;
+        nextDefenderMods = { ...nextDefenderMods, [stat]: res.netValue };
+      }
+      if (!res.changed) {
+        notes.push(
+          `${targetName}: ${statLabel} (${delta > 0 ? `+${delta}` : delta} già attivo, non cumulabile)`,
+        );
+      } else {
+        modifiersChanged = true;
+        const splitNote =
+          res.buff > 0 && res.debuff > 0
+            ? ` [↑${res.buff}/↓${res.debuff}]`
+            : '';
+        notes.push(
+          `${prefix ? `${prefix} → ` : ''}${targetName}: ${statLabel} ora ${
+            res.netValue > 0 ? `+${res.netValue}` : res.netValue
+          }${splitNote}`,
+        );
+      }
+    };
+
+    // Auto-roll damage if offensive move and damage hasn't been rolled yet
+    let resolvedDamage = effectiveDamageResult;
+    let rolledDamageNow = false;
+    if (
+      !isSupportMove &&
+      !resolvedDamage &&
+      hitChecklist.applyDamageAndRecoil &&
+      !(effectiveReactionResult?.succeeded ?? false)
+    ) {
+      resolvedDamage = rollDamage(
+        {
+          attacker: nextAttacker,
+          attackerSpecies,
+          defender: nextDefender,
+          defenderSpecies,
+          move: selectedMove,
+          defenseMode: activeDefenseMode,
+          isCriticalHit: effectiveAccuracyResult.isCriticalHit,
+          attackerModifiers: nextAttackerMods,
+          defenderModifiers: nextDefenderMods,
+          ignoredPainSuccesses: attackerIgnoredPain,
+          holdBackHalf: effectiveHoldBackHalf,
+          shieldReduction: effectiveShieldActive
+            ? (selectedMove.shieldReduction ?? 3)
+            : 0,
+          weather: activeWeather,
+          terrain: nextBattlefield.terrain,
+          defenderScreens: nextBattlefield.defenderScreens,
+          attackerTransform: nextBattlefield.attackerTransform,
+          defenderTransform: nextBattlefield.defenderTransform,
+          useZMove: useZMoveNext && !nextBattlefield.attackerTransform?.zMoveUsed,
+          defenderCover: nextBattlefield.defenderCover,
+          envChallenge: nextBattlefield.envChallenge,
+        },
+        data.typeChart,
+      );
+      rolledDamageNow = true;
+      if (useZMoveNext && !nextBattlefield.attackerTransform?.zMoveUsed) {
+        setUseZMoveNext(false);
+        nextBattlefield.attackerTransform = {
+          ...(nextBattlefield.attackerTransform ?? createEmptyTransformation()),
+          zMoveUsed: true,
+        };
+        battlefieldChanged = true;
+      }
+      const moveDisplayName =
+        nextBattlefield.attackerTransform?.kind === 'dynamax' ||
+        nextBattlefield.attackerTransform?.kind === 'gigamax'
+          ? getDynamaxMoveNameIt(selectedMove.type, selectedMove.category)
+          : selectedMove.nameIt;
+      const dmgNotes = [
+        resolvedDamage.contactAbilityNote,
+        resolvedDamage.lifeOrbNote,
+        resolvedDamage.shellBellNote,
+      ].filter(Boolean);
+      logEntries.push(
+        buildCombatLogEntry(
+          'damage',
+          `${moveDisplayName} vs ${nextDefender.nickname}: ${resolvedDamage.formulaSummaryText}${
+            dmgNotes.length > 0 ? ` • ${dmgNotes.join(' • ')}` : ''
+          }`,
+          '-dmgroll',
+        ),
+      );
+    }
+
+    // 4. Universal Will Point spend (-1 PV for any move with costsWillPoint)
+    if (
+      hitChecklist.spendWillPoint &&
+      selectedMove.costsWillPoint &&
+      !willSpentForRoll
+    ) {
+      const willRes = spendMoveWillPoint(nextAttacker, selectedMove);
+      if (willRes.spent) {
+        nextAttacker = willRes.updatedPokemon;
+        setWillSpentForRoll(true);
+      }
+      if (willRes.noteIt) {
+        notes.push(willRes.noteIt);
+      }
+    }
+
+    // 1. Damage, Sturdy/Focus Sash survival, Move Recoil & Life Orb
+    let actualDamage = 0;
+    let defenderFainted = false;
+    if (
+      hitChecklist.applyDamageAndRecoil &&
+      !isSupportMove &&
+      resolvedDamage &&
+      !(effectiveReactionResult?.succeeded ?? false)
+    ) {
+      const dmgRes = applyDamageToPokemon(
+        nextDefender,
+        defenderSpecies,
+        resolvedDamage.finalDamage,
+        activeDefenseMode,
+        { isLethal: selectedMove.isLethal, itemsMap: data.itemsMap },
+      );
+      nextDefender = dmgRes.updatedPokemon;
+      actualDamage = dmgRes.actualDamage;
+      defenderFainted = dmgRes.fainted;
+
+      if (dmgRes.survivalNoteIt) {
+        notes.push(dmgRes.survivalNoteIt);
+      } else {
+        if (dmgRes.sturdyTriggered) {
+          notes.push('resiste con 1 PS grazie a Vigore!');
+        }
+        if (dmgRes.focusSashTriggered) {
+          notes.push('resiste con 1 PS grazie al Focalnastro (consumato)!');
+        }
+      }
+      if (selectedMove.isLethal && actualDamage > 0) {
+        notes.push(`+${actualDamage} Danni Letali`);
+      }
+
+      let recoilTotal = 0;
+      const lifeOrbRecoil = resolvedDamage.lifeOrbRecoilToAttacker ?? 0;
+      if (lifeOrbRecoil > 0) {
+        recoilTotal += lifeOrbRecoil;
+        notes.push(`${nextAttacker.nickname} −${lifeOrbRecoil} PS (Assorbisfera)`);
+      }
+      if (detectMoveRecoil(selectedMove) && actualDamage > 0) {
+        const rec = rollRecoilDamage(actualDamage);
+        if (rec.recoilDamage > 0) {
+          recoilTotal += rec.recoilDamage;
+          notes.push(`${nextAttacker.nickname} −${rec.recoilDamage} PS (Contraccolpo)`);
+        }
+      }
+      if (recoilTotal > 0) {
+        nextAttacker = {
+          ...nextAttacker,
+          currentHp: Math.max(0, nextAttacker.currentHp - recoilTotal),
+        };
+      }
+    }
+
+    // Smack Down (Abbattimento) grounds a defender currently in 'sky' out-of-range
+    const moveKeyLower = selectedMove.id.trim().toLowerCase();
+    const moveNameLower = selectedMove.nameIt.trim().toLowerCase();
+    if (
+      nextDefender.outOfRange?.zone === 'sky' &&
+      (moveKeyLower === 'abbattimento' ||
+        moveKeyLower === 'smack-down' ||
+        moveNameLower === 'abbattimento')
+    ) {
+      nextDefender = { ...nextDefender, outOfRange: null };
+      notes.push(`${nextDefender.nickname} viene abbattuto al suolo!`);
+    }
+
+    // Pre-compute post-move effects once (used by items 2 & 3)
+    const postRes = resolvePostMoveEffects({
+      move: selectedMove,
+      attacker: nextAttacker,
+      defender: nextDefender,
+      damageDealt: actualDamage,
+      weather: activeWeather,
+      chanceResults: resolvedDamage?.chanceResults,
+      itemsMap: data.itemsMap,
+    });
+
+    // 2. Guaranteed Status, Chance Effects, Volatile Badges, Direct Heal & Non-Stacking Stat Changes
+    if (hitChecklist.applyMoveEffectsAndChance) {
+      const atkHeldMeta = getHeldItemBattleMetadata(
+        nextAttacker.heldItem,
+        data.itemsMap,
+      );
+      if (atkHeldMeta.isChoiceItem && !nextAttacker.choiceLockedMoveId) {
+        nextAttacker = {
+          ...nextAttacker,
+          choiceLockedMoveId: selectedMove.id,
+        };
+      }
+
+      if (selectedMove.healHp && attackerDerived) {
+        let healAmount = selectedMove.healHp;
+        if (selectedMove.id === 'synthesis') {
+          healAmount =
+            activeWeather === 'sunny' ? 5 : activeWeather !== 'none' ? 1 : 3;
+        }
+        nextAttacker = {
+          ...nextAttacker,
+          currentHp: Math.min(
+            attackerDerived.maxHp,
+            nextAttacker.currentHp + healAmount,
+          ),
+        };
+        notes.push(`${nextAttacker.nickname} cura ${healAmount} PS`);
+      }
+
+      if (selectedMove.statChanges) {
+        for (const sc of selectedMove.statChanges) {
+          const side = sc.target === 'self' ? 'attacker' : 'defender';
+          let delta = sc.delta;
+          if (selectedMove.id === 'growth' && activeWeather === 'sunny') {
+            delta = delta * 2;
+          }
+          applyLocalStatChange(side, sc.stat, delta);
+        }
+      }
+
+      if (selectedMove.guaranteedStatus) {
+        const isGrassImmuneToPowder =
+          selectedMove.isPowder && defenderSpecies.types.includes('Grass');
+        if (isGrassImmuneToPowder) {
+          notes.push(
+            `${nextDefender.nickname} (Tipo Erba) è immune alle mosse Polvere.`,
+          );
+        } else {
+          const stRes = inflictStatus(
+            nextDefender,
+            defenderSpecies,
+            selectedMove.guaranteedStatus,
+          );
+          if (stRes.blockedReason) {
+            notes.push(stRes.blockedReason);
+          } else {
+            nextDefender = stRes.updatedPokemon;
+            notes.push(
+              `${nextDefender.nickname} ora ha ${STATUS_LABELS_IT[stRes.appliedId!]}`,
+            );
+          }
+        }
+      }
+
+      if (resolvedDamage) {
+        for (const ch of resolvedDamage.chanceResults) {
+          if (!ch.roll.triggered) continue;
+          if (ch.status === 'flinch') {
+            if (!nextDefender.flinched) {
+              nextDefender = applyVolatileBadges(nextDefender, { flinched: true });
+            }
+            notes.push(`${nextDefender.nickname} tentenna!`);
+          } else if (ch.status) {
+            const stRes = inflictStatus(nextDefender, defenderSpecies, ch.status);
+            if (stRes.blockedReason) {
+              notes.push(stRes.blockedReason);
+            } else {
+              nextDefender = stRes.updatedPokemon;
+              notes.push(
+                `${nextDefender.nickname} subisce ${STATUS_LABELS_IT[stRes.appliedId!]}${
+                  stRes.immediateDamage > 0 ? ` (−${stRes.immediateDamage} PS)` : ''
+                }`,
+              );
+            }
+          } else if (ch.statChange) {
+            const side =
+              ch.statChange.target === 'self' ? 'attacker' : 'defender';
+            applyLocalStatChange(
+              side,
+              ch.statChange.stat,
+              ch.statChange.delta,
+              ch.descriptionIt,
+            );
+          }
+        }
+      }
+
+      if (
+        postRes.applyFlinchToDefender ||
+        postRes.applyTrappedRoundsToDefender > 0
+      ) {
+        nextDefender = applyVolatileBadges(nextDefender, {
+          flinched: postRes.applyFlinchToDefender,
+          trappedRounds: postRes.applyTrappedRoundsToDefender,
+        });
+        if (postRes.applyTrappedRoundsToDefender > 0) {
+          notes.push(
+            `${nextDefender.nickname} è Intrappolato (${
+              postRes.applyTrappedRoundsToDefender >= 99
+                ? 'Scena'
+                : `${postRes.applyTrappedRoundsToDefender}R`
+            })!`,
+          );
+        }
+      }
+
+      if (detectMoveTwoTurn(selectedMove) === 'recharge') {
+        nextBattlefield.attackerMustRecharge = true;
+        battlefieldChanged = true;
+        notes.push(`${nextAttacker.nickname} dovrà ricaricarsi al prossimo turno`);
+      }
+    }
+
+    // 3. Field (Weather/Terrain/Screens/Hazards), Drain + Shell Bell & Pivot Switch
+    if (hitChecklist.applyFieldDrainAndPivot) {
+      if (
+        postRes.attackerHealHp > 0 &&
+        nextAttacker.currentHp > 0 &&
+        attackerDerived
+      ) {
+        nextAttacker = {
+          ...nextAttacker,
+          currentHp: Math.min(
+            attackerDerived.maxHp,
+            nextAttacker.currentHp + postRes.attackerHealHp,
+          ),
+        };
+      }
+      if (postRes.nextWeather) {
+        nextWeather = postRes.nextWeather;
+        setWeatherRoundsLeft(postRes.weatherRounds);
+      }
+      if (postRes.nextTerrain) {
+        nextBattlefield.terrain = postRes.nextTerrain;
+        battlefieldChanged = true;
+        setTerrainRoundsLeft(postRes.terrainRounds);
+      }
+      if (postRes.addAttackerScreen) {
+        const sc = postRes.addAttackerScreen;
+        if (!nextBattlefield.attackerScreens.includes(sc)) {
+          nextBattlefield.attackerScreens = [
+            ...nextBattlefield.attackerScreens,
+            sc,
+          ];
+          battlefieldChanged = true;
+        }
+        setScreenRoundsLeft((prev) => ({
+          ...prev,
+          attacker: { ...prev.attacker, [sc]: postRes.screenRounds },
+        }));
+      }
+      if (postRes.addDefenderHazard) {
+        const hz = postRes.addDefenderHazard;
+        if (!nextBattlefield.defenderHazards.includes(hz)) {
+          nextBattlefield.defenderHazards = [
+            ...nextBattlefield.defenderHazards,
+            hz,
+          ];
+          battlefieldChanged = true;
+        }
+      }
+      if (postRes.triggersPivotSwitch && attackerRefId) {
+        setPendingPivotSwitch({
+          side: 'attacker',
+          fromRefId: attackerRefId,
+          fromNickname: nextAttacker.nickname,
+          moveNameIt: selectedMove.nameIt,
+          passesStatBoosts: postRes.passesStatBoosts,
+          savedActionNumber: activeArena.attackerActionNumber,
+          savedModifiers: { ...nextAttackerMods },
+          savedInit: effectiveAttackerInit,
+        });
+      }
+      for (const ev of postRes.eventsIt) {
+        if (!notes.includes(ev)) {
+          notes.push(ev);
+        }
+      }
+    }
+
+    // 5. Real Contact (Helmet/Rough Skin + Status Abilities), Moxie on KO & Held Berries
+    if (hitChecklist.applyContactAndBerries) {
+      const contactRecoil = resolvedDamage?.contactRecoilToAttacker ?? 0;
+      if (contactRecoil > 0) {
+        nextAttacker = {
+          ...nextAttacker,
+          currentHp: Math.max(0, nextAttacker.currentHp - contactRecoil),
+        };
+        const contactReason =
+          resolvedDamage?.contactAbilityNote ?? 'Danno da contatto';
+        notes.push(
+          `${nextAttacker.nickname} −${contactRecoil} PS (${contactReason})`,
+        );
+      }
+
+      if (!(effectiveReactionResult?.succeeded ?? false)) {
+        const contactStatusRes = resolveContactStatusAbilities({
+          attacker: nextAttacker,
+          defender: nextDefender,
+          attackerTypes: attackerSpecies.types,
+          defenderTypes: defenderSpecies.types,
+          move: selectedMove,
+        });
+        if (contactStatusRes.attackerStatus) {
+          const stRes = inflictStatus(
+            nextAttacker,
+            attackerSpecies,
+            contactStatusRes.attackerStatus,
+          );
+          if (!stRes.blockedReason) {
+            nextAttacker = stRes.updatedPokemon;
+          }
+        }
+        if (contactStatusRes.defenderStatus) {
+          const stRes = inflictStatus(
+            nextDefender,
+            defenderSpecies,
+            contactStatusRes.defenderStatus,
+          );
+          if (!stRes.blockedReason) {
+            nextDefender = stRes.updatedPokemon;
+          }
+        }
+        if (contactStatusRes.logs.length > 0) {
+          notes.push(...contactStatusRes.logs);
+        }
+      }
+
+      const moxieRes = resolveMoxieOnKo({
+        attacker: nextAttacker,
+        defenderHpAfter: nextDefender.currentHp,
+        currentChannels: nextAttackerChannels,
+        fallbackStrengthNet: nextAttackerMods.strength,
+      });
+      if (moxieRes.triggered) {
+        if (moxieRes.nextChannels) {
+          nextAttackerChannels = moxieRes.nextChannels;
+        }
+        if (moxieRes.changed) {
+          nextAttackerMods = {
+            ...nextAttackerMods,
+            strength: moxieRes.netStrength,
+          };
+          modifiersChanged = true;
+        }
+        if (moxieRes.logIt) {
+          notes.push(moxieRes.logIt);
+        }
+      }
+
+      // Held Berries on both Defender and Attacker
+      const defBerry = applyHeldBerryCheck(nextDefender, defenderSpecies);
+      nextDefender = defBerry.pokemon;
+      if (defBerry.logText) {
+        notes.push(defBerry.logText);
+      }
+
+      const atkBerry = applyHeldBerryCheck(nextAttacker, attackerSpecies);
+      nextAttacker = atkBerry.pokemon;
+      if (atkBerry.logText) {
+        notes.push(atkBerry.logText);
+      }
+    }
+
+    // Final cleanup: clear flinch on attacker and sanitize 2-turn state on KO / sleep / freeze / flinch
+    nextAttacker = sanitizeTwoTurnState(clearFlinchAfterAction(nextAttacker));
+    nextDefender = sanitizeTwoTurnState(nextDefender);
+
+    const arenaPatch: Partial<ArenaState> = {};
+    if (modifiersChanged) {
+      arenaPatch.attackerModifiers = nextAttackerMods;
+      arenaPatch.defenderModifiers = nextDefenderMods;
+      arenaPatch.attackerModifierChannels = nextAttackerChannels;
+      arenaPatch.defenderModifierChannels = nextDefenderChannels;
+    }
+    if (battlefieldChanged) {
+      arenaPatch.battlefield = nextBattlefield;
+    }
+
+    // Update KO completion state in turnTracker if active
+    if (
+      activeTurnTracker.active &&
+      (nextDefender.currentHp <= 0 || nextAttacker.currentHp <= 0)
+    ) {
+      const nextEntries = activeTurnTracker.entries.map((entry) => {
+        if (entry.refId === defenderRefId && nextDefender.currentHp <= 0) {
+          return { ...entry, turnCompleted: true };
+        }
+        if (entry.refId === attackerRefId && nextAttacker.currentHp <= 0) {
+          return { ...entry, turnCompleted: true };
+        }
+        return entry;
+      });
+      arenaPatch.turnTracker = {
+        ...activeTurnTracker,
+        entries: nextEntries,
+      };
+    }
+
+    const headline =
+      !isSupportMove && hitChecklist.applyDamageAndRecoil && resolvedDamage
+        ? `${nextDefender.nickname} subisce ${actualDamage} ${
+            actualDamage === 1 ? 'danno' : 'danni'
+          } (${nextDefender.currentHp} PS rimasti)${
+            defenderFainted || nextDefender.currentHp <= 0 ? ' — KO!' : ''
+          }`
+        : `${nextAttacker.nickname} risolve ${selectedMove.nameIt}`;
+    logEntries.unshift(
+      buildCombatLogEntry(
+        !isSupportMove && hitChecklist.applyDamageAndRecoil ? 'damage' : 'status',
+        `${headline}${notes.length > 0 ? ` • ${notes.join(' • ')}` : ''}.`,
+        '-resolve',
+      ),
+    );
+
+    await commitHitResolutionUnified({
+      attackerPokemon: nextAttacker,
+      defenderPokemon: nextDefender,
+      arenaPatch,
+      clearPendingReaction: true,
+      logEntries,
+      ...(nextWeather !== undefined ? { weather: nextWeather } : {}),
+    });
+
+    setPostMoveAppliedForRoll(true);
+    setHitResolved(true);
+    patchLiveBattle({
+      ...(rolledDamageNow && resolvedDamage
+        ? { damageResult: resolvedDamage }
+        : {}),
+      damageApplied: true,
+      effectsApplied: true,
+    });
   };
 
   const handleApplyDamage = () => {
@@ -2210,11 +3087,12 @@ export function ArenaTab({
     let attackerChanged = false;
     let defenderChanged = false;
 
-    if (selectedMove.costsWillPoint && !effectiveAccuracyResult) {
+    if (selectedMove.costsWillPoint && !willSpentForRoll) {
       const willRes = spendMoveWillPoint(currentAttacker, selectedMove);
       if (willRes.spent) {
         currentAttacker = willRes.updatedPokemon;
         attackerChanged = true;
+        setWillSpentForRoll(true);
       }
       if (willRes.noteIt) {
         appliedNotes.push(willRes.noteIt);
@@ -2652,6 +3530,9 @@ export function ArenaTab({
 
     const nextRound = activeArena.round + 1;
     setSwitchLimitWarning(null);
+    setHitResolved(false);
+    setWillSpentForRoll(false);
+    setOverrideOutOfRange(false);
     patchLiveBattle({
       accuracyResult: null,
       reactionResult: null,
@@ -2735,6 +3616,9 @@ export function ArenaTab({
         ? adv.tracker.entries.find((e) => e.refId === nextDefRefId)
         : null;
 
+      setHitResolved(false);
+      setWillSpentForRoll(false);
+      setOverrideOutOfRange(false);
       patchLiveBattle({
         accuracyResult: null,
         reactionResult: null,
@@ -2773,12 +3657,20 @@ export function ArenaTab({
     const activePkmn = resolveCombatantByRef(activeTurnEntry.refId);
     const consumedLabels: string[] = [];
 
-    if (activePkmn?.flinched) {
+    if (
+      activePkmn?.flinched ||
+      activePkmn?.chargingMove ||
+      activePkmn?.outOfRange
+    ) {
       mutateCombatantPokemon(activeTurnEntry.refId, (p) => ({
         ...p,
         flinched: false,
+        chargingMove: null,
+        outOfRange: null,
       }));
-      consumedLabels.push('Tentennamento');
+      if (activePkmn?.flinched) {
+        consumedLabels.push('Tentennamento');
+      }
     }
 
     const bfClear: Partial<BattlefieldState> = {};
@@ -2982,6 +3874,42 @@ export function ArenaTab({
                   }
                   aria-label="Libera da Intrappolamento"
                   className="text-purple-200 hover:text-white"
+                >
+                  ×
+                </button>
+              </span>
+            )}
+            {pkmn?.chargingMove && (
+              <span className="inline-flex items-center gap-1 rounded border border-amber-400/50 bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-bold text-amber-200">
+                <span>⚡ Carica: {pkmn.chargingMove.moveNameIt}</span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    mutateCombatantPokemon(pkmnTargetId, (p) => ({
+                      ...p,
+                      chargingMove: null,
+                    }))
+                  }
+                  aria-label="Annulla carica"
+                  className="text-amber-200 hover:text-white"
+                >
+                  ×
+                </button>
+              </span>
+            )}
+            {pkmn?.outOfRange && (
+              <span className="inline-flex items-center gap-1 rounded border border-sky-400/50 bg-sky-500/20 px-1.5 py-0.5 text-[10px] font-bold text-sky-200">
+                <span>🕳️ Fuori Tiro: {pkmn.outOfRange.moveNameIt}</span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    mutateCombatantPokemon(pkmnTargetId, (p) => ({
+                      ...p,
+                      outOfRange: null,
+                    }))
+                  }
+                  aria-label="Rimuovi Fuori Tiro"
+                  className="text-sky-200 hover:text-white"
                 >
                   ×
                 </button>
@@ -3824,6 +4752,9 @@ export function ArenaTab({
           }
         }}
         onSwap={() => {
+          setHitResolved(false);
+          setWillSpentForRoll(false);
+          setOverrideOutOfRange(false);
           if (isLive) void swapRoomCombatants();
           else swapArenaCombatants();
           if (pendingArenaRequest?.kind === 'switch_pokemon') {
@@ -4073,6 +5004,9 @@ export function ArenaTab({
           <button
             type="button"
             onClick={() => {
+              setHitResolved(false);
+              setWillSpentForRoll(false);
+              setOverrideOutOfRange(false);
               if (isLive) void swapRoomCombatants();
               else swapArenaCombatants();
             }}
@@ -4446,6 +5380,16 @@ export function ArenaTab({
                     {isRecharging && (
                       <span className="rounded bg-purple-500/25 px-1.5 py-0.5 text-[10px] font-semibold text-purple-200">
                         Ricarica
+                      </span>
+                    )}
+                    {pkmn?.chargingMove && (
+                      <span className="rounded bg-amber-500/25 px-1.5 py-0.5 text-[10px] font-semibold text-amber-200">
+                        ⚡ Carica: {pkmn.chargingMove.moveNameIt}
+                      </span>
+                    )}
+                    {pkmn?.outOfRange && (
+                      <span className="rounded bg-sky-500/25 px-1.5 py-0.5 text-[10px] font-semibold text-sky-200">
+                        🕳️ Fuori Tiro: {pkmn.outOfRange.moveNameIt}
                       </span>
                     )}
                   </div>
@@ -5768,6 +6712,80 @@ export function ArenaTab({
               )}
             </div>
 
+            {/* Two-Turn Move Ready Banner (Turn 2 Release) */}
+            {(attacker.chargingMove || attacker.outOfRange) && (() => {
+              const pendingTwoTurn = attacker.chargingMove ?? attacker.outOfRange!;
+              const isOor = Boolean(attacker.outOfRange);
+              return (
+                <div
+                  role="status"
+                  className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 text-xs ${
+                    isOor
+                      ? 'border-sky-400/50 bg-sky-500/15 text-sky-100'
+                      : 'border-amber-400/50 bg-amber-500/15 text-amber-100'
+                  }`}
+                >
+                  <div className="font-semibold">
+                    {isOor ? '🕳️' : '⚡'} {attacker.nickname} è pronto:{' '}
+                    <span className="underline">{pendingTwoTurn.moveNameIt}</span>{' '}
+                    (Turno 2/2)
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const chargedMove =
+                          data.movesMap[pendingTwoTurn.moveId] ?? selectedMove;
+                        const clearedAttacker: PokemonInstance = {
+                          ...attacker,
+                          chargingMove: null,
+                          outOfRange: null,
+                        };
+                        if (attackerRefId) {
+                          mutateCombatantPokemon(attackerRefId, clearedAttacker);
+                        }
+                        patchLiveBattle({
+                          selectedMoveId: pendingTwoTurn.moveId,
+                        });
+                        if (chargedMove) {
+                          handleRollAccuracy(true, {
+                            forceReleaseTwoTurn: true,
+                            moveOverride: chargedMove,
+                            attackerOverride: clearedAttacker,
+                          });
+                        }
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-amber-400 px-3 py-1.5 text-xs font-bold text-slate-950 hover:bg-amber-300"
+                    >
+                      <span>
+                        ⚡ {attacker.nickname} è pronto: Rilascia{' '}
+                        {pendingTwoTurn.moveNameIt}!
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (attackerRefId) {
+                          mutateCombatantPokemon(attackerRefId, (p) => ({
+                            ...p,
+                            chargingMove: null,
+                            outOfRange: null,
+                          }));
+                        }
+                        logCombatEvent(
+                          'info',
+                          `${attacker.nickname} annulla la carica di ${pendingTwoTurn.moveNameIt}.`,
+                        );
+                      }}
+                      className="rounded-lg border border-slate-500/50 bg-[#10141c]/80 px-2.5 py-1.5 text-xs font-semibold text-slate-200 hover:bg-[#1c222e]"
+                    >
+                      Annulla carica
+                    </button>
+                  </div>
+                </div>
+              );
+            })()}
+
             {/* Move Selector */}
             <div className="space-y-2">
               <label
@@ -5781,6 +6799,9 @@ export function ArenaTab({
                 value={activeMoveId}
                 onChange={(e) => {
                   clearActivePendingReaction();
+                  setHitResolved(false);
+                  setWillSpentForRoll(false);
+                  setOverrideOutOfRange(false);
                   patchLiveBattle({
                     selectedMoveId: e.target.value,
                     accuracyResult: null,
@@ -5861,6 +6882,18 @@ export function ArenaTab({
                 <span>Trattieni (½ Danni)</span>
               </label>
 
+              {selectedMove && detectTwoTurnMove(selectedMove) && (
+                <label className="inline-flex items-center gap-1.5 text-amber-200">
+                  <input
+                    type="checkbox"
+                    checked={skipTwoTurnCharge}
+                    onChange={(e) => setSkipTwoTurnCharge(e.target.checked)}
+                    className="h-4 w-4 rounded accent-amber-400"
+                  />
+                  <span>Salta carica (1 turno)</span>
+                </label>
+              )}
+
               {attackerDerived && attackerDerived.pain.penalty > attackerIgnoredPain && (
                 <button
                   type="button"
@@ -5929,6 +6962,51 @@ export function ArenaTab({
                 </div>
               </div>
             )}
+
+            {/* Out-of-Range Intangibility Banner on Defender */}
+            {defender.outOfRange && selectedMove && (() => {
+              const oorCheck = checkOutOfRangeIntangibility(
+                defender,
+                selectedMove,
+                { attackerAbilityId: attacker.abilityId },
+              );
+              if (!oorCheck.canHit) {
+                return (
+                  <div
+                    role="alert"
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-400/55 bg-rose-500/15 px-3 py-2 text-xs text-amber-100"
+                  >
+                    <span>
+                      🕳️ {defender.nickname} è Fuori Tiro (
+                      {defender.outOfRange.moveNameIt}): questa mossa mancherà il
+                      bersaglio
+                    </span>
+                    <label className="inline-flex items-center gap-1.5 font-semibold text-amber-200">
+                      <input
+                        type="checkbox"
+                        checked={overrideOutOfRange}
+                        onChange={(e) => setOverrideOutOfRange(e.target.checked)}
+                        className="h-3.5 w-3.5 rounded accent-amber-400"
+                      />
+                      <span>Override Master: colpisci comunque</span>
+                    </label>
+                  </div>
+                );
+              }
+              return (
+                <div
+                  role="status"
+                  className="flex items-center gap-2 rounded-xl border border-emerald-400/45 bg-emerald-500/15 px-3 py-2 text-xs font-medium text-emerald-200"
+                >
+                  <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  <span>
+                    Eccezione valida: {selectedMove.nameIt} può colpire{' '}
+                    {defender.nickname} anche Fuori Tiro (
+                    {defender.outOfRange.moveNameIt})
+                  </span>
+                </div>
+              );
+            })()}
 
             {/* Roll Action Buttons */}
             <div className="flex flex-wrap items-center gap-2">
@@ -6084,27 +7162,195 @@ export function ArenaTab({
                     </div>
                   )}
 
-                  {/* Apply Support Move Effects button when hit */}
-                  {effectiveAccuracyResult.hit &&
-                    selectedMove?.category === 'Support' && (
-                      <div className="border-t border-[#283142] pt-3">
-                        <button
-                          type="button"
-                          disabled={effectiveEffectsApplied}
-                          onClick={() => {
-                            void handleApplyMoveEffects();
-                          }}
-                          className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
-                        >
-                          <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
-                          <span>
-                            {effectiveEffectsApplied
-                              ? 'Effetti Supporto Applicati'
-                              : 'Applica Effetti Mossa di Supporto'}
-                          </span>
-                        </button>
+                  {/* One-Tap Hit Resolution CTA (Master View) */}
+                  {effectiveAccuracyResult.hit && selectedMove && (() => {
+                    const isSupportOrStatus = selectedMove.category === 'Support';
+                    const targetsOpponent =
+                      selectedMove.target !== 'self' &&
+                      selectedMove.target !== 'ally' &&
+                      selectedMove.target !== 'allies' &&
+                      selectedMove.target !== 'battlefield';
+                    const isWaitingLiveReaction =
+                      targetsOpponent &&
+                      activeArena.pendingReaction?.status === 'pending' &&
+                      (!isLive ||
+                        (Boolean(activeArena.pendingReaction.defenderOwnerId) &&
+                          activeArena.pendingReaction.defenderOwnerId !== 'wild'));
+
+                    return (
+                      <div className="space-y-2.5 border-t border-[#283142] pt-3">
+                        {isWaitingLiveReaction && (
+                          <div className="inline-flex items-center gap-1.5 rounded-full border border-amber-400/40 bg-amber-500/15 px-2.5 py-1 text-[11px] font-medium text-amber-200">
+                            <span>⏳ In attesa della reazione del difensore...</span>
+                          </div>
+                        )}
+
+                        <div className="flex flex-wrap items-center gap-2">
+                          {hitResolved ? (
+                            <div className="inline-flex flex-wrap items-center gap-2">
+                              <span className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-400/50 bg-emerald-500/20 px-3 py-1.5 text-xs font-bold text-emerald-200">
+                                <span>✅ Colpo risolto</span>
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => setHitResolved(false)}
+                                className="text-xs font-medium text-slate-300 underline hover:text-white"
+                              >
+                                Riapplica / Sblocca
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={effectiveReactionResult?.succeeded ?? false}
+                              onClick={() => {
+                                void handleResolveHitOneTap();
+                              }}
+                              className={`inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-bold text-white transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
+                                isSupportOrStatus
+                                  ? 'bg-emerald-600 hover:bg-emerald-500'
+                                  : 'bg-[#e5484d] hover:bg-[#f2555a]'
+                              }`}
+                            >
+                              <span>
+                                {effectiveReactionResult?.succeeded
+                                  ? 'Attacco evitato dalla Reazione'
+                                  : isSupportOrStatus
+                                    ? '✨ Risolvi Mossa (Effetti & Campo)'
+                                    : '⚡ Risolvi Colpo (Danni + Effetti)'}
+                              </span>
+                            </button>
+                          )}
+
+                          <button
+                            type="button"
+                            onClick={() => setShowHitExceptions((prev) => !prev)}
+                            aria-expanded={showHitExceptions}
+                            className="inline-flex items-center gap-1 rounded-lg border border-[#303a4f] bg-[#151922] px-2.5 py-2 text-xs font-medium text-slate-300 hover:bg-[#1c222e] hover:text-white"
+                          >
+                            <span>
+                              ⚙️ Eccezioni narrative {showHitExceptions ? '▴' : '▾'}
+                            </span>
+                          </button>
+                        </div>
+
+                        {showHitExceptions && (
+                          <div className="space-y-1.5 rounded-lg border border-[#283142] bg-[#151922] p-3 text-xs text-slate-200">
+                            <label className="flex items-center gap-2">
+                              <input
+                                type="checkbox"
+                                checked={hitChecklist.applyDamageAndRecoil}
+                                onChange={(e) =>
+                                  setHitChecklist((prev) => ({
+                                    ...prev,
+                                    applyDamageAndRecoil: e.target.checked,
+                                  }))
+                                }
+                                className="h-3.5 w-3.5 rounded accent-amber-400"
+                              />
+                              <span>
+                                Danno netto (Vigore/Focalnastro), contraccolpo &amp;
+                                Assorbisfera
+                              </span>
+                            </label>
+                            <label className="flex items-center gap-2">
+                              <input
+                                type="checkbox"
+                                checked={hitChecklist.applyMoveEffectsAndChance}
+                                onChange={(e) =>
+                                  setHitChecklist((prev) => ({
+                                    ...prev,
+                                    applyMoveEffectsAndChance: e.target.checked,
+                                  }))
+                                }
+                                className="h-3.5 w-3.5 rounded accent-amber-400"
+                              />
+                              <span>
+                                Stato garantito, Dadi Opp., Tentennamento/Intrappolato/Ricarica,
+                                cure &amp; stat
+                              </span>
+                            </label>
+                            <label className="flex items-center gap-2">
+                              <input
+                                type="checkbox"
+                                checked={hitChecklist.applyFieldDrainAndPivot}
+                                onChange={(e) =>
+                                  setHitChecklist((prev) => ({
+                                    ...prev,
+                                    applyFieldDrainAndPivot: e.target.checked,
+                                  }))
+                                }
+                                className="h-3.5 w-3.5 rounded accent-amber-400"
+                              />
+                              <span>
+                                Meteo, Campo, Schermi, Trappole, Drain/Conchinella &amp;
+                                cambio Pivot
+                              </span>
+                            </label>
+                            <label className="flex items-center gap-2">
+                              <input
+                                type="checkbox"
+                                checked={hitChecklist.spendWillPoint}
+                                onChange={(e) =>
+                                  setHitChecklist((prev) => ({
+                                    ...prev,
+                                    spendWillPoint: e.target.checked,
+                                  }))
+                                }
+                                className="h-3.5 w-3.5 rounded accent-amber-400"
+                              />
+                              <span>Spesa −1 PV per mosse con costo PV</span>
+                            </label>
+                            <label className="flex items-center gap-2">
+                              <input
+                                type="checkbox"
+                                checked={hitChecklist.applyContactAndBerries}
+                                onChange={(e) =>
+                                  setHitChecklist((prev) => ({
+                                    ...prev,
+                                    applyContactAndBerries: e.target.checked,
+                                  }))
+                                }
+                                className="h-3.5 w-3.5 rounded accent-amber-400"
+                              />
+                              <span>
+                                Contatto reale (Bitorzolelmo, Cartavetro, Corpodifuoco,
+                                Statico…), Arroganza &amp; Bacche
+                              </span>
+                            </label>
+                          </div>
+                        )}
+
+                        {isSupportOrStatus && (
+                          <details className="rounded-lg border border-[#283142] bg-[#151922]/70 px-3 py-2 text-xs text-slate-300">
+                            <summary className="cursor-pointer font-medium text-slate-400 hover:text-slate-200">
+                              Controlli singoli avanzati
+                            </summary>
+                            <div className="mt-2 flex flex-wrap items-center gap-2">
+                              <button
+                                type="button"
+                                disabled={effectiveEffectsApplied}
+                                onClick={() => {
+                                  void handleApplyMoveEffects();
+                                }}
+                                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
+                              >
+                                <CheckCircle2
+                                  className="h-4 w-4"
+                                  aria-hidden="true"
+                                />
+                                <span>
+                                  {effectiveEffectsApplied
+                                    ? 'Effetti Supporto Applicati'
+                                    : 'Applica Effetti Mossa di Supporto'}
+                                </span>
+                              </button>
+                            </div>
+                          </details>
+                        )}
                       </div>
-                    )}
+                    );
+                  })()}
                 </div>
               )}
 
@@ -6154,47 +7400,52 @@ export function ArenaTab({
                     </div>
                   )}
 
-                  <div className="flex flex-wrap items-center gap-2 border-t border-[#283142] pt-3">
-                    <button
-                      type="button"
-                      disabled={
-                        effectiveDamageApplied ||
-                        (effectiveReactionResult?.succeeded ?? false)
-                      }
-                      onClick={handleApplyDamage}
-                      className="inline-flex items-center gap-1.5 rounded-lg bg-[#e5484d] px-4 py-2 text-xs font-bold text-white hover:bg-[#f2555a] disabled:cursor-not-allowed disabled:opacity-50"
-                    >
-                      <Heart className="h-4 w-4" aria-hidden="true" />
-                      <span>
-                        {effectiveReactionResult?.succeeded
-                          ? 'Attacco evitato dalla Reazione'
-                          : effectiveDamageApplied
-                            ? 'Danno Applicato'
-                            : `Applica Danno (−${effectiveDamageResult.finalDamage} PS a ${defender.nickname})`}
-                      </span>
-                    </button>
-
-                    {(effectiveDamageResult.chanceResults.some(
-                      (c) => c.roll.triggered,
-                    ) ||
-                      effectiveDamageResult.staticAbilityRoll?.triggered) && (
+                  <details className="rounded-lg border border-[#283142] bg-[#151922]/70 px-3 py-2 text-xs text-slate-300">
+                    <summary className="cursor-pointer font-medium text-slate-400 hover:text-slate-200">
+                      Controlli singoli avanzati
+                    </summary>
+                    <div className="mt-2 flex flex-wrap items-center gap-2">
                       <button
                         type="button"
-                        disabled={effectiveEffectsApplied}
-                        onClick={() => {
-                          void handleApplyMoveEffects();
-                        }}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/50 bg-amber-500/20 px-3 py-2 text-xs font-semibold text-amber-200 hover:bg-amber-500/30 disabled:opacity-50"
+                        disabled={
+                          effectiveDamageApplied ||
+                          (effectiveReactionResult?.succeeded ?? false)
+                        }
+                        onClick={handleApplyDamage}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-[#e5484d] px-4 py-2 text-xs font-bold text-white hover:bg-[#f2555a] disabled:cursor-not-allowed disabled:opacity-50"
                       >
-                        <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                        <Heart className="h-4 w-4" aria-hidden="true" />
                         <span>
-                          {effectiveEffectsApplied
-                            ? 'Effetti Applicati'
-                            : 'Applica Stati / Effetti'}
+                          {effectiveReactionResult?.succeeded
+                            ? 'Attacco evitato dalla Reazione'
+                            : effectiveDamageApplied
+                              ? 'Danno Applicato'
+                              : `Applica Danno (−${effectiveDamageResult.finalDamage} PS a ${defender.nickname})`}
                         </span>
                       </button>
-                    )}
-                  </div>
+
+                      {(effectiveDamageResult.chanceResults.some(
+                        (c) => c.roll.triggered,
+                      ) ||
+                        effectiveDamageResult.staticAbilityRoll?.triggered) && (
+                        <button
+                          type="button"
+                          disabled={effectiveEffectsApplied}
+                          onClick={() => {
+                            void handleApplyMoveEffects();
+                          }}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/50 bg-amber-500/20 px-3 py-2 text-xs font-semibold text-amber-200 hover:bg-amber-500/30 disabled:opacity-50"
+                        >
+                          <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>
+                            {effectiveEffectsApplied
+                              ? 'Effetti Applicati'
+                              : 'Applica Stati / Effetti'}
+                          </span>
+                        </button>
+                      )}
+                    </div>
+                  </details>
                 </div>
               )}
             </div>
