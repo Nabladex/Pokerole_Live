@@ -1,3 +1,4 @@
+import type { Trainer } from '../types/entities';
 import type {
   CombatantTurnEntry,
   CombatantTurnSide,
@@ -12,6 +13,8 @@ export interface TurnTrackerCombatantInput {
   side: CombatantTurnSide;
   baseInitiative: number;
   currentHp?: number;
+  entityKind?: 'pokemon' | 'trainer';
+  trainerId?: string;
 }
 
 export interface TurnTrackerSwitchInput {
@@ -115,6 +118,12 @@ export function rollTurnTrackerInitiatives(
       switchesUsedThisRound: 0,
       turnCompleted: false,
       delayed: false,
+      ...(combatant.entityKind !== undefined
+        ? { entityKind: combatant.entityKind }
+        : {}),
+      ...(combatant.trainerId !== undefined
+        ? { trainerId: combatant.trainerId }
+        : {}),
     };
   });
 
@@ -318,6 +327,12 @@ export function upsertCombatantInTracker(
       baseInitiative: combatant.baseInitiative,
       initiativeDie: combatant.initiativeDie ?? existing.initiativeDie,
       initiativeTotal: combatant.initiativeTotal ?? existing.initiativeTotal,
+      ...(combatant.entityKind !== undefined
+        ? { entityKind: combatant.entityKind }
+        : {}),
+      ...(combatant.trainerId !== undefined
+        ? { trainerId: combatant.trainerId }
+        : {}),
     };
     nextEntries = tracker.entries.map((entry, idx) =>
       idx === existingIndex ? updated : entry,
@@ -344,6 +359,12 @@ export function upsertCombatantInTracker(
       switchesUsedThisRound: 0,
       turnCompleted: false,
       delayed: false,
+      ...(combatant.entityKind !== undefined
+        ? { entityKind: combatant.entityKind }
+        : {}),
+      ...(combatant.trainerId !== undefined
+        ? { trainerId: combatant.trainerId }
+        : {}),
     };
     nextEntries = [...tracker.entries, created];
   }
@@ -539,3 +560,45 @@ export function canUserAdvanceTurn(params: CanUserAdvanceTurnParams): boolean {
   if (!params.activeEntry || !params.currentPlayerId) return false;
   return params.activeEntry.ownerId === params.currentPlayerId;
 }
+
+export interface CreateTrainerTurnEntryOptions {
+  refId?: string;
+  ownerId?: string;
+  trainerId?: string;
+  side?: CombatantTurnSide;
+  displayName?: string;
+  rng?: () => number;
+}
+
+/**
+ * alpha-2.2.S: Creates a TurnTracker entry for a Trainer with initiative
+ * Destrezza + max(Atletica, Allerta) + 1d6.
+ */
+export function createTrainerTurnEntry(
+  trainer: Pick<Trainer, 'name' | 'dexterity' | 'skills'>,
+  options?: CreateTrainerTurnEntryOptions,
+): CombatantTurnEntry {
+  const trainerId = options?.trainerId ?? options?.ownerId ?? trainer.name;
+  const refId = options?.refId ?? `trainer:${trainerId}`;
+  const athletic = trainer.skills?.athletic ?? 0;
+  const alert = trainer.skills?.alert ?? 0;
+  const baseInitiative = Math.max(0, (trainer.dexterity ?? 0) + Math.max(athletic, alert));
+  const roll = rollInitiative(baseInitiative, options?.rng);
+
+  return {
+    refId,
+    ...(options?.ownerId !== undefined ? { ownerId: options.ownerId } : {}),
+    displayName: options?.displayName ?? trainer.name,
+    side: options?.side ?? 'players',
+    baseInitiative,
+    initiativeDie: roll.die,
+    initiativeTotal: roll.total,
+    actionsUsed: 0,
+    switchesUsedThisRound: 0,
+    turnCompleted: false,
+    delayed: false,
+    entityKind: 'trainer',
+    trainerId,
+  };
+}
+

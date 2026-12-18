@@ -4,6 +4,8 @@ import type {
   DefenseRuleMode,
   DetailedStatModifiers,
   MasterBattleOptions,
+  OutOfRangeZone,
+  PendingEntryAbilityPrompt,
   PendingReactionPrompt,
   PhysicalAttributeKey,
   PokemonSkillKey,
@@ -43,6 +45,17 @@ export interface PokemonInstance {
   flinched?: boolean;
   trappedRounds?: number;
   choiceLockedMoveId?: string | null;
+  chargingMove?: {
+    moveId: string;
+    moveNameIt: string;
+    startedRound: number;
+  } | null;
+  outOfRange?: {
+    moveId: string;
+    moveNameIt: string;
+    zone: OutOfRangeZone;
+    startedRound: number;
+  } | null;
   notes?: string;
 }
 
@@ -114,6 +127,8 @@ export interface ArenaState extends MasterBattleOptions {
   combatLog: CombatLogEntry[];
   turnTracker?: TurnTrackerState;
   pendingReaction?: PendingReactionPrompt | null;
+  activeNpcTrainerId?: string | null;
+  pendingEntryAbilities?: PendingEntryAbilityPrompt[];
 }
 
 export interface NpcTrainer {

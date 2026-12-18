@@ -291,7 +291,11 @@ export interface CombatantTurnEntry {
   switchesUsedThisRound?: number;
   turnCompleted: boolean;
   delayed?: boolean;
+  entityKind?: 'pokemon' | 'trainer';
+  trainerId?: string;
 }
+
+export type TurnCombatantEntry = CombatantTurnEntry;
 
 export interface TurnTrackerState {
   active: boolean;
@@ -320,3 +324,50 @@ export interface PendingReactionPrompt {
   createdAt: number;
 }
 
+export type OutOfRangeZone = 'sky' | 'underground' | 'underwater' | 'shadow';
+
+export type WeatherType = WeatherId;
+export type TerrainType = TerrainId;
+
+export interface OneTapHitChecklist {
+  applyDamageAndRecoil: boolean;
+  applyMoveEffectsAndChance: boolean;
+  applyFieldDrainAndPivot: boolean;
+  spendWillPoint: boolean;
+  applyContactAndBerries: boolean;
+}
+
+export const DEFAULT_ONE_TAP_HIT_CHECKLIST: OneTapHitChecklist = {
+  applyDamageAndRecoil: true,
+  applyMoveEffectsAndChance: true,
+  applyFieldDrainAndPivot: true,
+  spendWillPoint: true,
+  applyContactAndBerries: true,
+};
+
+export interface PendingEntryAbilityPrompt {
+  id: string;
+  combatantRefId: string;
+  pokemonId: string;
+  pokemonName: string;
+  side: 'attacker' | 'defender' | 'player' | 'foe';
+  abilityId: string;
+  abilityNameIt: string;
+  effectKind: 'weather' | 'terrain' | 'intimidate';
+  summaryIt: string;
+  weather?: WeatherType;
+  weatherRounds?: number;
+  terrain?: TerrainType;
+  terrainRounds?: number;
+}
+
+export interface BattleVictorySummary {
+  encounterKind: 'wild' | 'npc';
+  npcTrainerId?: string;
+  npcTrainerName?: string;
+  npcRank?: RankId;
+  suggestedMoney: number;
+  suggestedTrainingPoints: number;
+  grantVictory: boolean;
+  participantPokemonIds: string[];
+}

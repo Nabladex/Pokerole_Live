@@ -15,6 +15,7 @@ import {
   calculateDerivedStats,
   getEffectivePhysicalAttribute,
   getPainPenalization,
+  getRankIndex,
 } from './ranks';
 import { COVER_CONFIGS } from './maneuvers';
 import type {
@@ -30,6 +31,7 @@ import type {
   ItemData,
   MoveData,
   MoveStatChange,
+  OutOfRangeZone,
   PhysicalAttributeKey,
   PokemonInstance,
   PokemonSpecies,
@@ -40,6 +42,7 @@ import type {
   StatModifiers,
   StatusAilmentId,
   TerrainId,
+  Trainer,
   TypeChart,
   WeatherId,
 } from '../types';
@@ -2723,3 +2726,690 @@ export function getMoveEffectivenessPreview(
     effectiveDefenderTypes,
   };
 }
+
+// =============================================================================
+// alpha-2.2.S — Flusso Lotta Zero Clic
+// =============================================================================
+
+const PRIMARY_STATUS_IDS = new Set<StatusAilmentId>([
+  'burn1',
+  'burn2',
+  'burn3',
+  'paralysis',
+  'poison',
+  'badlyPoisoned',
+  'sleep',
+  'frozen',
+]);
+
+function hasPrimaryStatus(pokemon: Pick<PokemonInstance, 'statuses'>): boolean {
+  return pokemon.statuses.some((s) => PRIMARY_STATUS_IDS.has(s.id));
+}
+
+function isTargetImmuneToStatusByType(
+  types: readonly PokemonType[] | undefined,
+  statusId: StatusAilmentId,
+): boolean {
+  if (!types || types.length === 0) return false;
+  if (
+    (statusId === 'burn1' || statusId === 'burn2' || statusId === 'burn3') &&
+    types.includes('Fire')
+  ) {
+    return true;
+  }
+  if (statusId === 'paralysis' && types.includes('Electric')) {
+    return true;
+  }
+  if (
+    (statusId === 'poison' || statusId === 'badlyPoisoned') &&
+    (types.includes('Poison') || types.includes('Steel'))
+  ) {
+    return true;
+  }
+  if (statusId === 'frozen' && types.includes('Ice')) {
+    return true;
+  }
+  return false;
+}
+
+export interface ResolveContactStatusAbilitiesInput {
+  attacker: PokemonInstance;
+  defender: PokemonInstance;
+  attackerTypes?: readonly PokemonType[];
+  defenderTypes?: readonly PokemonType[];
+  move: Pick<MoveData, 'category' | 'isRanged'>;
+  isContact?: boolean;
+  rng?: () => number;
+}
+
+export interface ResolveContactStatusAbilitiesResult {
+  isContact: boolean;
+  attackerStatus: StatusAilmentId | null;
+  defenderStatus: StatusAilmentId | null;
+  attackerAbilityTriggered?: string;
+  defenderAbilityTriggered?: string;
+  logs: string[];
+}
+
+/**
+ * alpha-2.2.S: Resolves real Chance Dice rolls for contact status abilities:
+ * - Defender → Attacker: Corpodifuoco (burn1), Velenopunto (poison), Statico (paralysis),
+ *   Spargispora (random paralysis/poison/sleep, ignored by Grass or Copricapo).
+ * - Attacker → Defender: Velentocco (poison, 2 chance dice).
+ * Always respects type immunities and already-active primary statuses.
+ */
+export function resolveContactStatusAbilities(
+  input: ResolveContactStatusAbilitiesInput,
+): ResolveContactStatusAbilitiesResult {
+  const isContact =
+    input.isContact ?? (input.move.category === 'Physical' && !input.move.isRanged);
+  if (!isContact) {
+    return {
+      isContact: false,
+      attackerStatus: null,
+      defenderStatus: null,
+      logs: [],
+    };
+  }
+
+  const rng = input.rng ?? Math.random;
+  const attackerAb = normalizeAbilityId(input.attacker.abilityId);
+  const defenderAb = normalizeAbilityId(input.defender.abilityId);
+  const logs: string[] = [];
+
+  let attackerStatus: StatusAilmentId | null = null;
+  let defenderStatus: StatusAilmentId | null = null;
+  let defenderAbilityTriggered: string | undefined;
+  let attackerAbilityTriggered: string | undefined;
+
+  // Defender contact ability affecting Attacker
+  if (!hasPrimaryStatus(input.attacker)) {
+    if (defenderAb === 'flame-body') {
+      const roll = rollChanceDice(3, rng);
+      if (roll.triggered) {
+        if (!isTargetImmuneToStatusByType(input.attackerTypes, 'burn1')) {
+          attackerStatus = 'burn1';
+          defenderAbilityTriggered = 'Corpodifuoco';
+          logs.push(
+            `Corpodifuoco (${input.defender.nickname}): ${input.attacker.nickname} subisce Bruciatura 1!`,
+          );
+        } else {
+          logs.push(
+            `Corpodifuoco (${input.defender.nickname}): ${input.attacker.nickname} è immune alla Bruciatura.`,
+          );
+        }
+      }
+    } else if (defenderAb === 'poison-point') {
+      const roll = rollChanceDice(3, rng);
+      if (roll.triggered) {
+        if (!isTargetImmuneToStatusByType(input.attackerTypes, 'poison')) {
+          attackerStatus = 'poison';
+          defenderAbilityTriggered = 'Velenopunto';
+          logs.push(
+            `Velenopunto (${input.defender.nickname}): ${input.attacker.nickname} è Avvelenato!`,
+          );
+        } else {
+          logs.push(
+            `Velenopunto (${input.defender.nickname}): ${input.attacker.nickname} è immune al Veleno.`,
+          );
+        }
+      }
+    } else if (defenderAb === 'static') {
+      const roll = rollChanceDice(3, rng);
+      if (roll.triggered) {
+        if (!isTargetImmuneToStatusByType(input.attackerTypes, 'paralysis')) {
+          attackerStatus = 'paralysis';
+          defenderAbilityTriggered = 'Statico';
+          logs.push(
+            `Statico (${input.defender.nickname}): ${input.attacker.nickname} è Paralizzato!`,
+          );
+        } else {
+          logs.push(
+            `Statico (${input.defender.nickname}): ${input.attacker.nickname} è immune alla Paralisi.`,
+          );
+        }
+      }
+    } else if (defenderAb === 'effect-spore') {
+      const ignoredByGrass = Boolean(input.attackerTypes?.includes('Grass'));
+      const ignoredByOvercoat = hasAbility(attackerAb, 'copricapo', 'overcoat');
+      if (!ignoredByGrass && !ignoredByOvercoat) {
+        const roll = rollChanceDice(3, rng);
+        if (roll.triggered) {
+          const choices: StatusAilmentId[] = ['paralysis', 'poison', 'sleep'];
+          const picked =
+            choices[Math.min(choices.length - 1, Math.floor(rng() * choices.length))];
+          if (!isTargetImmuneToStatusByType(input.attackerTypes, picked)) {
+            attackerStatus = picked;
+            defenderAbilityTriggered = 'Spargispora';
+            logs.push(
+              `Spargispora (${input.defender.nickname}): ${input.attacker.nickname} subisce ${STATUS_LABELS_IT[picked]}!`,
+            );
+          } else {
+            logs.push(
+              `Spargispora (${input.defender.nickname}): ${input.attacker.nickname} è immune a ${STATUS_LABELS_IT[picked]}.`,
+            );
+          }
+        }
+      }
+    }
+  }
+
+  // Attacker contact ability affecting Defender (Velentocco = 2 chance dice)
+  if (!hasPrimaryStatus(input.defender) && hasAbility(attackerAb, 'velentocco', 'poison-touch')) {
+    const roll = rollChanceDice(2, rng);
+    if (roll.triggered) {
+      if (!isTargetImmuneToStatusByType(input.defenderTypes, 'poison')) {
+        defenderStatus = 'poison';
+        attackerAbilityTriggered = 'Velentocco';
+        logs.push(
+          `Velentocco (${input.attacker.nickname}): ${input.defender.nickname} è Avvelenato!`,
+        );
+      } else {
+        logs.push(
+          `Velentocco (${input.attacker.nickname}): ${input.defender.nickname} è immune al Veleno.`,
+        );
+      }
+    }
+  }
+
+  return {
+    isContact: true,
+    attackerStatus,
+    defenderStatus,
+    attackerAbilityTriggered,
+    defenderAbilityTriggered,
+    logs,
+  };
+}
+
+export interface ResolveMoxieOnKoInput {
+  attacker: Pick<PokemonInstance, 'nickname' | 'abilityId'>;
+  defenderHpAfter: number;
+  currentChannels?: DetailedStatModifiers;
+  fallbackStrengthNet?: number;
+}
+
+export interface ResolveMoxieOnKoResult {
+  triggered: boolean;
+  nextChannels?: DetailedStatModifiers;
+  netStrength: number;
+  changed: boolean;
+  logIt?: string;
+}
+
+/**
+ * alpha-2.2.S: Arroganza (Moxie) — if the defender drops to 0 HP, applies a
+ * non-stacking +1 Forza modifier to the attacker.
+ */
+export function resolveMoxieOnKo(
+  input: ResolveMoxieOnKoInput,
+): ResolveMoxieOnKoResult {
+  if (
+    input.defenderHpAfter > 0 ||
+    !hasAbility(input.attacker.abilityId, 'arroganza', 'moxie')
+  ) {
+    return {
+      triggered: false,
+      nextChannels: input.currentChannels,
+      netStrength: input.fallbackStrengthNet ?? 0,
+      changed: false,
+    };
+  }
+
+  const statChange = applyNonStackingStatChange(
+    input.currentChannels,
+    'strength',
+    1,
+    input.fallbackStrengthNet ?? 0,
+  );
+  return {
+    triggered: true,
+    nextChannels: statChange.next,
+    netStrength: statChange.netValue,
+    changed: statChange.changed,
+    logIt: statChange.changed
+      ? `Arroganza (${input.attacker.nickname}): K.O. inflitto → +1 Forza (netto ${statChange.netValue >= 0 ? `+${statChange.netValue}` : statChange.netValue}).`
+      : `Arroganza (${input.attacker.nickname}): K.O. inflitto (buff Forza già attivo).`,
+  };
+}
+
+export type TwoTurnMoveClassification =
+  | { kind: 'charge' }
+  | { kind: 'out_of_range'; zone: OutOfRangeZone };
+
+const OUT_OF_RANGE_BY_ID: Record<string, OutOfRangeZone> = {
+  volo: 'sky',
+  fly: 'sky',
+  rimbalzo: 'sky',
+  bounce: 'sky',
+  cadutalibera: 'sky',
+  'sky-drop': 'sky',
+  fossa: 'underground',
+  dig: 'underground',
+  sub: 'underwater',
+  dive: 'underwater',
+  spettrotuffo: 'shadow',
+  'phantom-force': 'shadow',
+  oscurotuffo: 'shadow',
+  'shadow-force': 'shadow',
+};
+
+const CHARGE_MOVE_IDS = new Set<string>([
+  'solarraggio',
+  'solar-beam',
+  'solarbeam',
+  'lama-solare',
+  'solarlama',
+  'solar-blade',
+  'raggiometeora',
+  'meteor-beam',
+  'aeroattacco',
+  'sky-attack',
+  'capocciata',
+  'skull-bash',
+  'geomanzia',
+  'geomancy',
+  'geocontrollo',
+  'elettroraggio',
+  'electro-shot',
+  'elettrogelo',
+  'freeze-shock',
+  'vampagelida',
+  'ice-burn',
+  'ventagliente',
+  'razor-wind',
+  'cannonbecco',
+  'beak-blast',
+  'centripugno',
+  'focus-punch',
+]);
+
+const SOLAR_MOVE_IDS = new Set<string>([
+  'solarraggio',
+  'solar-beam',
+  'solarbeam',
+  'lama-solare',
+  'solarlama',
+  'solar-blade',
+]);
+
+function normalizeMoveKey(move: Pick<MoveData, 'id' | 'nameIt'>): string {
+  return (move.id || move.nameIt || '').trim().toLowerCase();
+}
+
+function normalizeMoveNameKey(move: Pick<MoveData, 'id' | 'nameIt'>): string {
+  return (move.nameIt || move.id || '').trim().toLowerCase();
+}
+
+/**
+ * alpha-2.2.S: Classifies a move into a 2-turn 'charge' move or 'out_of_range'
+ * move with its tactical zone ('sky' | 'underground' | 'underwater' | 'shadow').
+ */
+export function detectTwoTurnMove(
+  move: Pick<MoveData, 'id' | 'nameIt' | 'effectIt'>,
+): TwoTurnMoveClassification | null {
+  const idKey = normalizeMoveKey(move);
+  const nameKey = normalizeMoveNameKey(move);
+
+  const zone = OUT_OF_RANGE_BY_ID[idKey] ?? OUT_OF_RANGE_BY_ID[nameKey];
+  if (zone) {
+    return { kind: 'out_of_range', zone };
+  }
+
+  if (CHARGE_MOVE_IDS.has(idKey) || CHARGE_MOVE_IDS.has(nameKey)) {
+    return { kind: 'charge' };
+  }
+
+  const txt = (move.effectIt ?? '').toLowerCase();
+  if (txt.includes('fuori tiro') && txt.includes('mossa caricata')) {
+    if (txt.includes('terremoto') || txt.includes('magnitudo') || txt.includes('abisso')) {
+      return { kind: 'out_of_range', zone: 'underground' };
+    }
+    if (txt.includes('surf') || txt.includes('mulinello')) {
+      return { kind: 'out_of_range', zone: 'underwater' };
+    }
+    if (txt.includes('tuono') || txt.includes('raffica') || txt.includes('tornado')) {
+      return { kind: 'out_of_range', zone: 'sky' };
+    }
+    return { kind: 'out_of_range', zone: 'shadow' };
+  }
+
+  if (txt.includes('mossa caricata')) {
+    return { kind: 'charge' };
+  }
+
+  return null;
+}
+
+export interface EvaluateTwoTurnMoveStartInput {
+  move: Pick<MoveData, 'id' | 'nameIt' | 'effectIt'>;
+  weather?: WeatherId;
+  heldItemId?: string;
+  forceImmediateRelease?: boolean;
+}
+
+export interface EvaluateTwoTurnMoveStartResult {
+  classification: TwoTurnMoveClassification | null;
+  isTwoTurn: boolean;
+  skipCharge: boolean;
+  skipReasonIt?: string;
+  consumeHeldItem: boolean;
+  turn1SelfBuffs: MoveStatChange[];
+}
+
+function isPowerHerbHeld(heldItemId?: string): boolean {
+  if (!heldItemId) return false;
+  const cleaned = heldItemId.trim().toLowerCase();
+  return cleaned === 'vigorerba' || cleaned === 'power-herb';
+}
+
+/**
+ * alpha-2.2.S: Evaluates Turn 1 of a 2-turn move (solar skip under Sunny,
+ * Vigorerba consumption, Master override, and Turn 1 self-buffs like Capocciata / Raggiometeora).
+ */
+export function evaluateTwoTurnMoveStart(
+  input: EvaluateTwoTurnMoveStartInput,
+): EvaluateTwoTurnMoveStartResult {
+  const classification = detectTwoTurnMove(input.move);
+  if (!classification) {
+    return {
+      classification: null,
+      isTwoTurn: false,
+      skipCharge: true,
+      consumeHeldItem: false,
+      turn1SelfBuffs: [],
+    };
+  }
+
+  const idKey = normalizeMoveKey(input.move);
+  const nameKey = normalizeMoveNameKey(input.move);
+
+  const turn1SelfBuffs: MoveStatChange[] = [];
+  if (idKey === 'capocciata' || idKey === 'skull-bash' || nameKey === 'capocciata') {
+    turn1SelfBuffs.push({ target: 'self', stat: 'defense', delta: 1 });
+  } else if (
+    idKey === 'raggiometeora' ||
+    idKey === 'meteor-beam' ||
+    nameKey === 'raggiometeora'
+  ) {
+    turn1SelfBuffs.push({ target: 'self', stat: 'special', delta: 1 });
+  }
+
+  if (input.forceImmediateRelease) {
+    return {
+      classification,
+      isTwoTurn: true,
+      skipCharge: true,
+      skipReasonIt: 'Rilascio immediato autorizzato dal Master.',
+      consumeHeldItem: false,
+      turn1SelfBuffs,
+    };
+  }
+
+  const isSolarMove = SOLAR_MOVE_IDS.has(idKey) || SOLAR_MOVE_IDS.has(nameKey);
+  if (isSolarMove && input.weather === 'sunny') {
+    return {
+      classification,
+      isTwoTurn: true,
+      skipCharge: true,
+      skipReasonIt: 'Giornodisole attivo: carica saltata!',
+      consumeHeldItem: false,
+      turn1SelfBuffs,
+    };
+  }
+
+  if (isPowerHerbHeld(input.heldItemId)) {
+    return {
+      classification,
+      isTwoTurn: true,
+      skipCharge: true,
+      skipReasonIt: 'Vigorerba consumata: carica saltata!',
+      consumeHeldItem: true,
+      turn1SelfBuffs,
+    };
+  }
+
+  return {
+    classification,
+    isTwoTurn: true,
+    skipCharge: false,
+    consumeHeldItem: false,
+    turn1SelfBuffs,
+  };
+}
+
+const ZONE_HIT_EXCEPTIONS: Record<OutOfRangeZone, ReadonlySet<string>> = {
+  underground: new Set([
+    'terremoto',
+    'earthquake',
+    'magnitudo',
+    'magnitude',
+    'abisso',
+    'fissure',
+    'geoforza',
+    'earth-power',
+  ]),
+  sky: new Set([
+    'tuono',
+    'thunder',
+    'tifone',
+    'hurricane',
+    'turbine',
+    'whirlwind',
+    'raffica',
+    'gust',
+    'stramontante',
+    'sky-uppercut',
+    'abbattimento',
+    'smack-down',
+    'tornado',
+    'twister',
+  ]),
+  underwater: new Set(['surf', 'mulinello', 'whirlpool']),
+  shadow: new Set(),
+};
+
+const ZONE_LABELS_IT: Record<OutOfRangeZone, string> = {
+  sky: 'in volo',
+  underground: 'sottoterra',
+  underwater: 'sott’acqua',
+  shadow: 'nelle ombre',
+};
+
+/**
+ * alpha-2.2.S: Checks whether an incoming move can hit a defender currently in
+ * `defender.outOfRange`. Allows neverMiss, Nullodifesa, and canonical zone exceptions.
+ */
+export function checkOutOfRangeIntangibility(
+  defender: Pick<PokemonInstance, 'nickname' | 'outOfRange'>,
+  move: Pick<MoveData, 'id' | 'nameIt' | 'neverMiss'>,
+  options?: { attackerAbilityId?: string },
+): { canHit: boolean; reasonIt?: string } {
+  const oor = defender.outOfRange;
+  if (!oor) return { canHit: true };
+
+  if (move.neverMiss) return { canHit: true };
+  if (hasAbility(options?.attackerAbilityId, 'nullodifesa', 'no-guard')) {
+    return { canHit: true };
+  }
+
+  const idKey = normalizeMoveKey(move);
+  const nameKey = normalizeMoveNameKey(move);
+  const exceptions = ZONE_HIT_EXCEPTIONS[oor.zone];
+  if (exceptions.has(idKey) || exceptions.has(nameKey)) {
+    return { canHit: true };
+  }
+
+  return {
+    canHit: false,
+    reasonIt: `${defender.nickname} è Fuori Tiro (${ZONE_LABELS_IT[oor.zone]} con ${oor.moveNameIt}): ${move.nameIt} manca il bersaglio.`,
+  };
+}
+
+export interface EvaluateWildEscapeOptions {
+  masterOverride?: boolean;
+  rng?: () => number;
+}
+
+export interface EvaluateWildEscapeResult {
+  canAttempt: boolean;
+  escaped: boolean;
+  autoEscapeSource?: 'run-away' | 'smoke-ball' | 'master-override';
+  blockedByTrap?: boolean;
+  fleeRoll?: FleeAttemptResult;
+  summaryText: string;
+}
+
+/**
+ * alpha-2.2.S: Extended wild escape evaluator supporting Fugafacile (bypasses trap),
+ * Palla Fumo (auto escape), trappedRounds blocking (with Master override), and standard roll.
+ */
+export function evaluateWildEscape(
+  runner: PokemonInstance,
+  opponent: PokemonInstance,
+  options?: EvaluateWildEscapeOptions,
+): EvaluateWildEscapeResult {
+  const trapped = (runner.trappedRounds ?? 0) > 0;
+  const hasRunAway = hasAbility(runner.abilityId, 'run-away', 'fugafacile');
+  const heldMeta = getHeldItemBattleMetadata(runner.heldItem);
+
+  if (hasRunAway) {
+    return {
+      canAttempt: true,
+      escaped: true,
+      autoEscapeSource: 'run-away',
+      summaryText: `${runner.nickname} fugge automaticamente grazie a Fugafacile${trapped ? ' (ignora Intrappolamento)' : ''}!`,
+    };
+  }
+
+  if (options?.masterOverride) {
+    return {
+      canAttempt: true,
+      escaped: true,
+      autoEscapeSource: 'master-override',
+      summaryText: `${runner.nickname} fugge per autorizzazione del Master.`,
+    };
+  }
+
+  if (trapped) {
+    return {
+      canAttempt: false,
+      escaped: false,
+      blockedByTrap: true,
+      summaryText: `${runner.nickname} è intrappolato (${runner.trappedRounds} round rimanenti) e non può fuggire senza Fugafacile o override del Master.`,
+    };
+  }
+
+  if (heldMeta.smokeBallGuaranteedEscape) {
+    return {
+      canAttempt: true,
+      escaped: true,
+      autoEscapeSource: 'smoke-ball',
+      summaryText: `${runner.nickname} fugge automaticamente grazie a Palla Fumo!`,
+    };
+  }
+
+  const fleeRoll = rollFleeAttempt(runner, opponent, options?.rng);
+  return {
+    canAttempt: true,
+    escaped: fleeRoll.escaped,
+    fleeRoll,
+    summaryText: fleeRoll.summaryText,
+  };
+}
+
+export interface CombatDisobedienceInfo {
+  requiresCheck: boolean;
+  reasonIt?: string;
+  rankGap: number;
+  lowLoyalty: boolean;
+  difficulty: number;
+  dicePool: number;
+}
+
+export interface DisobedienceCheckResult extends CombatDisobedienceInfo {
+  roll?: DiceRollResult;
+  obeys: boolean;
+  summaryIt: string;
+}
+
+/**
+ * alpha-2.2.S: Corebook 3.0 ITA Disobedience evaluation based on rank gap
+ * (Pokemon rank > Trainer rank, matching TeamTab.tsx) or low loyalty (<= 1).
+ */
+export function getCombatDisobedienceInfo(
+  pokemon: Pick<PokemonInstance, 'rank' | 'loyalty'>,
+  trainer: Pick<Trainer, 'rank' | 'insight' | 'socialAttributes'>,
+): CombatDisobedienceInfo {
+  const rankGap = Math.max(0, getRankIndex(pokemon.rank) - getRankIndex(trainer.rank));
+  const lowLoyalty = pokemon.loyalty <= 1;
+  const requiresCheck = rankGap > 0 || lowLoyalty;
+
+  if (!requiresCheck) {
+    return {
+      requiresCheck: false,
+      rankGap: 0,
+      lowLoyalty: false,
+      difficulty: 0,
+      dicePool: 0,
+    };
+  }
+
+  const difficulty = Math.max(1, rankGap + (lowLoyalty ? 1 : 0));
+  const socialLead = Math.max(
+    trainer.socialAttributes?.tough ?? 0,
+    trainer.socialAttributes?.cool ?? 0,
+    trainer.socialAttributes?.cute ?? 0,
+    trainer.socialAttributes?.clever ?? 0,
+    trainer.socialAttributes?.beauty ?? 0,
+  );
+  const dicePool = Math.max(1, (trainer.insight ?? 1) + Math.max(pokemon.loyalty, 0) + (socialLead > 0 ? 1 : 0));
+
+  const reasons: string[] = [];
+  if (rankGap > 0) {
+    reasons.push(`Rango Pokémon superiore di ${rankGap} al Rango Allenatore`);
+  }
+  if (lowLoyalty) {
+    reasons.push(`Lealtà bassa (${pokemon.loyalty}/5)`);
+  }
+
+  return {
+    requiresCheck: true,
+    reasonIt: reasons.join(' e '),
+    rankGap,
+    lowLoyalty,
+    difficulty,
+    dicePool,
+  };
+}
+
+/**
+ * alpha-2.2.S: Rolls the obedience check when required by rank gap or low loyalty.
+ * Named `rollCombatDisobedienceCheck` to avoid colliding with `maneuvers.ts`'s `rollDisobedienceCheck`.
+ */
+export function rollCombatDisobedienceCheck(
+  pokemon: Pick<PokemonInstance, 'nickname' | 'rank' | 'loyalty'>,
+  trainer: Pick<Trainer, 'rank' | 'insight' | 'socialAttributes'>,
+  rng: () => number = Math.random,
+): DisobedienceCheckResult {
+  const info = getCombatDisobedienceInfo(pokemon, trainer);
+  if (!info.requiresCheck) {
+    return {
+      ...info,
+      obeys: true,
+      summaryIt: `${pokemon.nickname} obbedisce senza problemi.`,
+    };
+  }
+
+  const roll = rollDicePool(info.dicePool, rng);
+  const obeys = roll.successes >= info.difficulty;
+  return {
+    ...info,
+    roll,
+    obeys,
+    summaryIt: obeys
+      ? `Obbedienza (${info.dicePool}d6 → ${roll.successes}/${info.difficulty}): ${pokemon.nickname} esegue l’ordine!`
+      : `Disobbedienza (${info.dicePool}d6 → ${roll.successes}/${info.difficulty}): ${pokemon.nickname} ignora l’ordine!`,
+  };
+}
+

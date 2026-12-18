@@ -149,6 +149,7 @@ export interface HeldItemEffect {
   autoBerryTrigger?: BerryAutoTriggerCondition;
   removeImmunities?: boolean;
   removeGroundImmunity?: boolean;
+  powerHerb?: boolean;
 }
 
 export interface ItemData {

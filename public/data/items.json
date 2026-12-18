@@ -1209,5 +1209,17 @@
     "weatherRock": "hail",
     "weatherRockBonusRounds": 3,
     "heldEffect": { "weatherRock": "hail", "weatherBonusRounds": 3 }
+  },
+  {
+    "id": "vigorerba",
+    "nameIt": "Vigorerba",
+    "category": "held",
+    "price": 1200,
+    "rarity": "Raro",
+    "descriptionIt": "Erba aromatica monouso che libera energia istantanea quando il Pokémon prepara una mossa lunga.",
+    "effectIt": "Consuma automaticamente questo Strumento Tenuto per saltare l'azione di Carica di una Mossa a 2 Turni.",
+    "autoConsumeInBattle": true,
+    "isHeldUsable": true,
+    "heldEffect": { "powerHerb": true }
   }
 ]

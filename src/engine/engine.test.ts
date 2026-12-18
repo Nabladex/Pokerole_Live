@@ -128,6 +128,20 @@ import {
   jumpToCombatantTurn,
   advanceTurn,
   startNextRoundInTracker,
+  buildBattleVictorySummary,
+  checkOutOfRangeIntangibility,
+  cleanPokemonAfterBattle,
+  createTrainerTurnEntry,
+  detectEntryAbilityPrompt,
+  detectTwoTurnMove,
+  evaluateTwoTurnMoveStart,
+  evaluateWildEscape,
+  findNpcTrainerForPokemon,
+  getAliveNpcTeamPokemon,
+  getCombatDisobedienceInfo,
+  resolveContactStatusAbilities,
+  resolveMoxieOnKo,
+  rollCombatDisobedienceCheck,
   canUserAdvanceTurn,
 } from './index';
 import {
@@ -3850,4 +3864,341 @@ describe('turnTracker (Pokérole 3.0)', () => {
     ).toBe(false);
   });
 });
+
+describe('alpha-2.2.S - Flusso Lotta Zero Clic', () => {
+  const makeMon = (overrides: Partial<ReturnType<typeof createPokemonFromSpecies>> = {}) => ({
+    ...createPokemonFromSpecies(
+      pokedexData.find((s) => s.id === 'pikachu') as never,
+      'standard',
+      {},
+    ),
+    nickname: 'Tester',
+    abilityId: 'statico',
+    ...overrides,
+  });
+
+  it('risolve abilità di contatto reali (Corpodifuoco, Velenopunto, Statico, Spargispora, Velentocco) rispettando immunità', () => {
+    const attacker = makeMon({ nickname: 'Att', abilityId: 'velentocco' });
+    const fireDef = makeMon({ nickname: 'DefFire', abilityId: 'corpodifuoco' });
+    const poisonDef = makeMon({ nickname: 'DefPoison', abilityId: 'velenopunto' });
+    const staticDef = makeMon({ nickname: 'DefStatic', abilityId: 'statico' });
+    const sporeDef = makeMon({ nickname: 'DefSpore', abilityId: 'spargispora' });
+    const alwaysHitRng = () => 0.99; // dice roll -> 6 (success)
+
+    // Corpodifuoco + Velentocco
+    const r1 = resolveContactStatusAbilities({
+      attacker,
+      defender: fireDef,
+      attackerTypes: ['Normal'],
+      defenderTypes: ['Fire'],
+      move: { category: 'Physical', isRanged: false },
+      rng: alwaysHitRng,
+    });
+    expect(r1.isContact).toBe(true);
+    expect(r1.attackerStatus).toBe('burn1');
+    expect(r1.defenderStatus).toBe('poison');
+    expect(r1.logs.length).toBeGreaterThanOrEqual(2);
+
+    // Fire attacker immune to burn1
+    const rImmune = resolveContactStatusAbilities({
+      attacker: { ...attacker, abilityId: 'none' },
+      defender: fireDef,
+      attackerTypes: ['Fire'],
+      defenderTypes: ['Fire'],
+      move: { category: 'Physical', isRanged: false },
+      rng: alwaysHitRng,
+    });
+    expect(rImmune.attackerStatus).toBeNull();
+
+    // Velenopunto
+    const r2 = resolveContactStatusAbilities({
+      attacker: { ...attacker, abilityId: 'none' },
+      defender: poisonDef,
+      attackerTypes: ['Normal'],
+      defenderTypes: ['Poison'],
+      move: { category: 'Physical', isRanged: false },
+      rng: alwaysHitRng,
+    });
+    expect(r2.attackerStatus).toBe('poison');
+
+    // Statico
+    const r3 = resolveContactStatusAbilities({
+      attacker: { ...attacker, abilityId: 'none' },
+      defender: staticDef,
+      attackerTypes: ['Normal'],
+      defenderTypes: ['Electric'],
+      move: { category: 'Physical', isRanged: false },
+      rng: alwaysHitRng,
+    });
+    expect(r3.attackerStatus).toBe('paralysis');
+
+    // Spargispora ignored by Grass / Copricapo
+    const rGrass = resolveContactStatusAbilities({
+      attacker: { ...attacker, abilityId: 'none' },
+      defender: sporeDef,
+      attackerTypes: ['Grass'],
+      defenderTypes: ['Grass'],
+      move: { category: 'Physical', isRanged: false },
+      rng: alwaysHitRng,
+    });
+    expect(rGrass.attackerStatus).toBeNull();
+
+    const rOvercoat = resolveContactStatusAbilities({
+      attacker: { ...attacker, abilityId: 'copricapo' },
+      defender: sporeDef,
+      attackerTypes: ['Normal'],
+      defenderTypes: ['Grass'],
+      move: { category: 'Physical', isRanged: false },
+      rng: alwaysHitRng,
+    });
+    expect(rOvercoat.attackerStatus).toBeNull();
+
+    // Non-contact move ignores contact abilities
+    const rRanged = resolveContactStatusAbilities({
+      attacker,
+      defender: fireDef,
+      move: { category: 'Special', isRanged: true },
+      rng: alwaysHitRng,
+    });
+    expect(rRanged.isContact).toBe(false);
+    expect(rRanged.attackerStatus).toBeNull();
+    expect(rRanged.defenderStatus).toBeNull();
+  });
+
+  it('risolve Arroganza su K.O. con buff +1 Forza non cumulabile', () => {
+    const moxieAtt = makeMon({ nickname: 'MoxieMon', abilityId: 'arroganza' });
+    const noKo = resolveMoxieOnKo({ attacker: moxieAtt, defenderHpAfter: 3 });
+    expect(noKo.triggered).toBe(false);
+
+    const ko1 = resolveMoxieOnKo({ attacker: moxieAtt, defenderHpAfter: 0 });
+    expect(ko1.triggered).toBe(true);
+    expect(ko1.netStrength).toBe(1);
+    expect(ko1.changed).toBe(true);
+
+    // Non-stacking second KO
+    const ko2 = resolveMoxieOnKo({
+      attacker: moxieAtt,
+      defenderHpAfter: 0,
+      currentChannels: ko1.nextChannels,
+      fallbackStrengthNet: ko1.netStrength,
+    });
+    expect(ko2.triggered).toBe(true);
+    expect(ko2.netStrength).toBe(1);
+    expect(ko2.changed).toBe(false);
+  });
+
+  it('classifica mosse a 2 turni, skip Sole/Vigorerba, self-buff e intangibilità Fuori Tiro', () => {
+    expect(detectTwoTurnMove({ id: 'solarraggio', nameIt: 'Solarraggio', effectIt: 'Mossa Caricata.' })).toEqual({ kind: 'charge' });
+    expect(detectTwoTurnMove({ id: 'volo', nameIt: 'Volo', effectIt: 'Fuori Tiro.' })).toEqual({ kind: 'out_of_range', zone: 'sky' });
+    expect(detectTwoTurnMove({ id: 'fossa', nameIt: 'Fossa', effectIt: 'Fuori Tiro.' })).toEqual({ kind: 'out_of_range', zone: 'underground' });
+    expect(detectTwoTurnMove({ id: 'sub', nameIt: 'Sub', effectIt: 'Fuori Tiro.' })).toEqual({ kind: 'out_of_range', zone: 'underwater' });
+    expect(detectTwoTurnMove({ id: 'spettrotuffo', nameIt: 'Spettrotuffo', effectIt: 'Fuori Tiro.' })).toEqual({ kind: 'out_of_range', zone: 'shadow' });
+
+    const solarSunny = evaluateTwoTurnMoveStart({
+      move: { id: 'solarraggio', nameIt: 'Solarraggio', effectIt: 'Mossa Caricata.' },
+      weather: 'sunny',
+    });
+    expect(solarSunny.skipCharge).toBe(true);
+    expect(solarSunny.consumeHeldItem).toBe(false);
+
+    const powerHerb = evaluateTwoTurnMoveStart({
+      move: { id: 'capocciata', nameIt: 'Capocciata', effectIt: 'Mossa Caricata.' },
+      heldItemId: 'vigorerba',
+    });
+    expect(powerHerb.skipCharge).toBe(true);
+    expect(powerHerb.consumeHeldItem).toBe(true);
+    expect(powerHerb.turn1SelfBuffs).toEqual([{ target: 'self', stat: 'defense', delta: 1 }]);
+
+    const meteor = evaluateTwoTurnMoveStart({
+      move: { id: 'raggiometeora', nameIt: 'Raggiometeora', effectIt: 'Mossa Caricata.' },
+    });
+    expect(meteor.skipCharge).toBe(false);
+    expect(meteor.turn1SelfBuffs).toEqual([{ target: 'self', stat: 'special', delta: 1 }]);
+
+    // Vigorerba presente in items.json
+    expect(itemsData.some((it) => it.id === 'vigorerba')).toBe(true);
+
+    // Intangibilità Fuori Tiro
+    const skyDef = makeMon({
+      nickname: 'Pidgeot',
+      outOfRange: { moveId: 'volo', moveNameIt: 'Volo', zone: 'sky', startedRound: 1 },
+    });
+    expect(checkOutOfRangeIntangibility(skyDef, { id: 'azione', nameIt: 'Azione' }).canHit).toBe(false);
+    expect(checkOutOfRangeIntangibility(skyDef, { id: 'tuono', nameIt: 'Tuono' }).canHit).toBe(true);
+    expect(checkOutOfRangeIntangibility(skyDef, { id: 'comete', nameIt: 'Comete', neverMiss: true }).canHit).toBe(true);
+    expect(
+      checkOutOfRangeIntangibility(skyDef, { id: 'azione', nameIt: 'Azione' }, { attackerAbilityId: 'nullodifesa' }).canHit,
+    ).toBe(true);
+
+    const groundDef = makeMon({
+      nickname: 'Diglett',
+      outOfRange: { moveId: 'fossa', moveNameIt: 'Fossa', zone: 'underground', startedRound: 1 },
+    });
+    expect(checkOutOfRangeIntangibility(groundDef, { id: 'terremoto', nameIt: 'Terremoto' }).canHit).toBe(true);
+    expect(checkOutOfRangeIntangibility(groundDef, { id: 'azione', nameIt: 'Azione' }).canHit).toBe(false);
+
+    const waterDef = makeMon({
+      nickname: 'Seaking',
+      outOfRange: { moveId: 'sub', moveNameIt: 'Sub', zone: 'underwater', startedRound: 1 },
+    });
+    expect(checkOutOfRangeIntangibility(waterDef, { id: 'surf', nameIt: 'Surf' }).canHit).toBe(true);
+    expect(checkOutOfRangeIntangibility(waterDef, { id: 'braciere', nameIt: 'Braciere' }).canHit).toBe(false);
+  });
+
+  it('rileva le 9 abilità d’ingresso inclusa Roccia Meteo e Prepotenza', () => {
+    const rainPrompt = detectEntryAbilityPrompt({
+      combatantRefId: 'p1',
+      pokemonId: 'politoed-1',
+      pokemonName: 'Politoed',
+      side: 'player',
+      abilityId: 'piovischio',
+      heldItemId: 'rocciaumida',
+      currentWeather: 'none',
+    });
+    expect(rainPrompt).not.toBeNull();
+    expect(rainPrompt?.effectKind).toBe('weather');
+    expect(rainPrompt?.weather).toBe('rain');
+    expect(rainPrompt?.weatherRounds).toBe(7); // 4 base + 3 Rocciaumida
+
+    // Already active weather -> null
+    expect(
+      detectEntryAbilityPrompt({
+        combatantRefId: 'p1',
+        pokemonId: 'politoed-1',
+        pokemonName: 'Politoed',
+        side: 'player',
+        abilityId: 'piovischio',
+        currentWeather: 'rain',
+      }),
+    ).toBeNull();
+
+    const terrainPrompt = detectEntryAbilityPrompt({
+      combatantRefId: 'p2',
+      pokemonId: 'koko-1',
+      pokemonName: 'Tapu Koko',
+      side: 'player',
+      abilityId: 'elettrogenesi',
+      currentTerrain: 'none',
+    });
+    expect(terrainPrompt?.effectKind).toBe('terrain');
+    expect(terrainPrompt?.terrain).toBe('electric');
+    expect(terrainPrompt?.terrainRounds).toBe(4);
+
+    const intimPrompt = detectEntryAbilityPrompt({
+      combatantRefId: 'p3',
+      pokemonId: 'growlithe-1',
+      pokemonName: 'Growlithe',
+      side: 'player',
+      abilityId: 'prepotenza',
+      opponentAbilityIds: ['corpochiaro'],
+    });
+    expect(intimPrompt?.effectKind).toBe('intimidate');
+    expect(intimPrompt?.summaryIt).toContain('immuni');
+  });
+
+  it('valuta fuga selvatici (Palla Fumo, Fugafacile, Intrappolato) e check Disobbedienza', () => {
+    const opp = makeMon({ nickname: 'Wild' });
+    const smokeRunner = makeMon({ nickname: 'Runner', heldItem: 'palla-fumo' });
+    expect(evaluateWildEscape(smokeRunner, opp).autoEscapeSource).toBe('smoke-ball');
+
+    const trappedRunner = makeMon({ nickname: 'Trapped', trappedRounds: 2, abilityId: 'none' });
+    const blocked = evaluateWildEscape(trappedRunner, opp);
+    expect(blocked.canAttempt).toBe(false);
+    expect(blocked.blockedByTrap).toBe(true);
+    expect(evaluateWildEscape(trappedRunner, opp, { masterOverride: true }).escaped).toBe(true);
+
+    const runAwayTrapped = makeMon({ nickname: 'Eevee', trappedRounds: 2, abilityId: 'fugafacile' });
+    expect(evaluateWildEscape(runAwayTrapped, opp).autoEscapeSource).toBe('run-away');
+
+    // Disobbedienza
+    const trainer = { name: 'Ash', rank: 'starter' as const, insight: 2 };
+    const highRankMon = makeMon({ nickname: 'Charizard', rank: 'advanced', loyalty: 2 });
+    const info = getCombatDisobedienceInfo(highRankMon, trainer);
+    expect(info.requiresCheck).toBe(true);
+    expect(info.rankGap).toBeGreaterThan(0);
+
+    const obeyRoll = rollCombatDisobedienceCheck(highRankMon, trainer, () => 0.99);
+    expect(obeyRoll.obeys).toBe(true);
+    const failRoll = rollCombatDisobedienceCheck(highRankMon, trainer, () => 0.01);
+    expect(failRoll.obeys).toBe(false);
+  });
+
+  it('gestisce Allenatore nel turnTracker e Fine Lotta/PNG in encounters', () => {
+    const trainerEntry = createTrainerTurnEntry(
+      { name: 'Rosso', dexterity: 3, skills: { athletic: 2, alert: 1 } },
+      { ownerId: 'p1', side: 'players', rng: () => 0.5 },
+    );
+    expect(trainerEntry.entityKind).toBe('trainer');
+    expect(trainerEntry.baseInitiative).toBe(5);
+    expect(trainerEntry.initiativeTotal).toBe(5 + trainerEntry.initiativeDie);
+
+    const tracker = upsertCombatantInTracker(
+      createDefaultTurnTracker(1),
+      {
+        refId: trainerEntry.refId,
+        ownerId: 'p1',
+        displayName: trainerEntry.displayName,
+        side: 'players',
+        baseInitiative: trainerEntry.baseInitiative,
+        initiativeDie: trainerEntry.initiativeDie,
+        initiativeTotal: trainerEntry.initiativeTotal,
+        entityKind: 'trainer',
+        trainerId: trainerEntry.trainerId,
+      },
+    );
+    expect(tracker.entries[0].entityKind).toBe('trainer');
+
+    const npcMonAlive = makeMon({ instanceId: 'npc-p1', currentHp: 5 });
+    const npcMonKo = makeMon({ instanceId: 'npc-p2', currentHp: 0 });
+    const npc = {
+      id: 'npc-1',
+      name: 'Brock',
+      title: 'Capopalestra',
+      rank: 'standard' as const,
+      team: [npcMonKo, npcMonAlive],
+    };
+
+    expect(findNpcTrainerForPokemon([npc], 'npc-p1', 'npc-1')?.id).toBe('npc-1');
+    expect(getAliveNpcTeamPokemon(npc)).toHaveLength(1);
+
+    const npcSummary = buildBattleVictorySummary({
+      encounterKind: 'npc',
+      npcTrainer: npc,
+      participantPokemonIds: ['my-1', 'my-1', 'my-2'],
+    });
+    expect(npcSummary.suggestedMoney).toBeGreaterThan(0);
+    expect(npcSummary.grantVictory).toBe(true);
+    expect(npcSummary.participantPokemonIds).toEqual(['my-1', 'my-2']);
+
+    const wildSummary = buildBattleVictorySummary({
+      encounterKind: 'wild',
+      participantPokemonIds: ['my-1'],
+    });
+    expect(wildSummary.suggestedMoney).toBe(0);
+
+    const dirty = makeMon({
+      currentHp: 3,
+      currentWill: 2,
+      lethalDamage: 1,
+      statuses: [{ id: 'burn1', roundsElapsed: 1, treatmentSuccesses: 0 }],
+      chargingMove: { moveId: 'solarraggio', moveNameIt: 'Solarraggio', startedRound: 1 },
+      outOfRange: { moveId: 'volo', moveNameIt: 'Volo', zone: 'sky', startedRound: 1 },
+      flinched: true,
+      trappedRounds: 2,
+      choiceLockedMoveId: 'azione',
+    });
+    const cleaned = cleanPokemonAfterBattle(dirty);
+    expect(cleaned.chargingMove).toBeNull();
+    expect(cleaned.outOfRange).toBeNull();
+    expect(cleaned.flinched).toBe(false);
+    expect(cleaned.trappedRounds).toBe(0);
+    expect(cleaned.choiceLockedMoveId).toBeNull();
+    // Persistent fields preserved
+    expect(cleaned.currentHp).toBe(3);
+    expect(cleaned.currentWill).toBe(2);
+    expect(cleaned.lethalDamage).toBe(1);
+    expect(cleaned.statuses).toHaveLength(1);
+  });
+});
+
 

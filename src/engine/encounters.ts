@@ -2,8 +2,10 @@ import { rollDicePool } from './dice';
 import { adjustInventory, getInventoryCount } from './items';
 import { generateWildPokemon, parseEvolutionInfo } from './leveling';
 import type {
+  BattleVictorySummary,
   DefenseRuleMode,
   MoveData,
+  NpcTrainer,
   PokemonInstance,
   PokemonSpecies,
   PokemonType,
@@ -774,4 +776,118 @@ export function generateQuickLootForRank(
     summaryIt: `🎁 Bottino (${cfg.nameIt}): ₽${money.toLocaleString('it-IT')} + ${itemQty}× ${pickedItem.nameIt}`,
   };
 }
+
+// =============================================================================
+// alpha-2.2.S — Fine Lotta & PNG
+// =============================================================================
+
+const NPC_PRIZE_MONEY_BY_RANK: Record<RankId, number> = {
+  starter: 200,
+  rookie: 450,
+  standard: 900,
+  advanced: 1700,
+  expert: 3000,
+  ace: 4900,
+  master: 7750,
+  champion: 12500,
+};
+
+const NPC_SUGGESTED_PA_BY_RANK: Record<RankId, number> = {
+  starter: 1,
+  rookie: 1,
+  standard: 2,
+  advanced: 2,
+  expert: 3,
+  ace: 3,
+  master: 4,
+  champion: 4,
+};
+
+/**
+ * alpha-2.2.S: Finds the NPC Trainer owning a given Pokémon instanceId,
+ * prioritizing `activeNpcTrainerId` when provided.
+ */
+export function findNpcTrainerForPokemon(
+  npcRoster: readonly NpcTrainer[],
+  pokemonId: string,
+  activeNpcTrainerId?: string | null,
+): NpcTrainer | null {
+  if (activeNpcTrainerId) {
+    const active = npcRoster.find((n) => n.id === activeNpcTrainerId);
+    if (active && active.team.some((p) => p.instanceId === pokemonId)) {
+      return active;
+    }
+  }
+  return (
+    npcRoster.find((npc) => npc.team.some((p) => p.instanceId === pokemonId)) ??
+    null
+  );
+}
+
+/**
+ * alpha-2.2.S: Returns all living Pokémon (currentHp > 0) in an NPC Trainer's team.
+ */
+export function getAliveNpcTeamPokemon(npcTrainer: NpcTrainer): PokemonInstance[] {
+  return npcTrainer.team.filter((p) => p.currentHp > 0);
+}
+
+export interface BuildBattleVictorySummaryInput {
+  encounterKind: 'wild' | 'npc';
+  npcTrainer?: Pick<NpcTrainer, 'id' | 'name' | 'rank'> | null;
+  participantPokemonIds?: readonly string[];
+  isBossOrAlphaWild?: boolean;
+  grantVictory?: boolean;
+}
+
+/**
+ * alpha-2.2.S: Builds the post-battle victory summary with rank-based prize money
+ * for NPC trainers (0 for wild), suggested Training Points (PA), and participant IDs.
+ */
+export function buildBattleVictorySummary(
+  input: BuildBattleVictorySummaryInput,
+): BattleVictorySummary {
+  const uniqueParticipants = Array.from(
+    new Set((input.participantPokemonIds ?? []).filter(Boolean)),
+  );
+
+  if (input.encounterKind === 'npc' && input.npcTrainer) {
+    const rank = input.npcTrainer.rank;
+    return {
+      encounterKind: 'npc',
+      npcTrainerId: input.npcTrainer.id,
+      npcTrainerName: input.npcTrainer.name,
+      npcRank: rank,
+      suggestedMoney: NPC_PRIZE_MONEY_BY_RANK[rank],
+      suggestedTrainingPoints: NPC_SUGGESTED_PA_BY_RANK[rank],
+      grantVictory: input.grantVictory ?? true,
+      participantPokemonIds: uniqueParticipants,
+    };
+  }
+
+  return {
+    encounterKind: 'wild',
+    suggestedMoney: 0,
+    suggestedTrainingPoints: input.isBossOrAlphaWild ? 2 : 1,
+    grantVictory: input.grantVictory ?? true,
+    participantPokemonIds: uniqueParticipants,
+  };
+}
+
+/**
+ * alpha-2.2.S: Cleans transient in-battle flags on a Pokémon after combat ends,
+ * strictly preserving currentHp, currentWill, lethalDamage, and persistent statuses.
+ */
+export function cleanPokemonAfterBattle(
+  pokemon: PokemonInstance,
+): PokemonInstance {
+  return {
+    ...pokemon,
+    chargingMove: null,
+    outOfRange: null,
+    flinched: false,
+    trappedRounds: 0,
+    choiceLockedMoveId: null,
+  };
+}
+
 

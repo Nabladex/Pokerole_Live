@@ -1,4 +1,9 @@
-import type { TerrainId, WeatherId } from '../types';
+import type {
+  PendingEntryAbilityPrompt,
+  TerrainId,
+  WeatherId,
+} from '../types';
+import { getWeatherRockBonusRounds } from './heldItems';
 
 /**
  * Maps Italian ability slugs (from public/data/abilities.json & pokedex.json)
@@ -83,6 +88,18 @@ export const ABILITY_ID_ALIASES: Record<string, string> = {
   frisk: 'indagine',
   'orichalcum-pulse': 'ritmo-doricalco',
   'hadron-engine': 'motore-adronico',
+
+  // alpha-2.2.S: Contact, KO & Immunity abilities
+  moxie: 'arroganza',
+  'poison-touch': 'velentocco',
+  overcoat: 'copricapo',
+  'no-guard': 'nullodifesa',
+  'clear-body': 'corpochiaro',
+  'inner-focus': 'forza-interiore',
+  forzainteriore: 'forza-interiore',
+  'white-smoke': 'fumo-bianco',
+  fumobianco: 'fumo-bianco',
+  'hyper-cutter': 'ipertaglio',
 };
 
 /**
@@ -248,3 +265,145 @@ export function getEntryAbilityPrompt(
   if (!norm) return null;
   return ENTRY_ABILITY_PROMPTS[norm] ?? null;
 }
+
+const INTIMIDATE_IMMUNE_ABILITIES = [
+  'corpochiaro',
+  'forza-interiore',
+  'fumo-bianco',
+  'ipertaglio',
+];
+
+export function isImmuneToIntimidate(abilityId?: string): boolean {
+  if (!abilityId) return false;
+  return hasAbility(abilityId, ...INTIMIDATE_IMMUNE_ABILITIES);
+}
+
+const ENTRY_ABILITY_BASE_ROUNDS = 4;
+
+const WEATHER_LABELS_IT: Record<WeatherId, string> = {
+  none: 'Nessuno',
+  sunny: 'Giornodisole',
+  rain: 'Pioggia',
+  sandstorm: 'Terrempesta',
+  hail: 'Neve/Grandine',
+};
+
+const TERRAIN_ENTRY_LABELS_IT: Record<TerrainId, string> = {
+  none: 'Nessuno',
+  electric: 'Campo Elettrico',
+  grassy: 'Campo Erboso',
+  psychic: 'Campo Psichico',
+  misty: 'Campo Nebbioso',
+};
+
+export interface DetectEntryAbilityInput {
+  combatantRefId: string;
+  pokemonId: string;
+  pokemonName: string;
+  side: 'attacker' | 'defender' | 'player' | 'foe';
+  abilityId?: string;
+  heldItemId?: string;
+  currentWeather?: WeatherId;
+  currentTerrain?: TerrainId;
+  opponentAbilityIds?: string[];
+  promptId?: string;
+}
+
+const MAIN_ENTRY_ABILITIES = new Set([
+  'piovischio',
+  'siccita',
+  'sabbiafiume',
+  'scendineve',
+  'elettrogenesi',
+  'erbogenesi',
+  'psicogenesi',
+  'nebbiogenesi',
+  'prepotenza',
+]);
+
+/**
+ * alpha-2.2.S: Detects one of the 9 main Entry Abilities (4 Weather, 4 Terrain, Prepotenza).
+ * Returns null if the ability isn't one of the 9 or if the weather/terrain is already active.
+ */
+export function detectEntryAbilityPrompt(
+  input: DetectEntryAbilityInput,
+): PendingEntryAbilityPrompt | null {
+  const norm = normalizeAbilityId(input.abilityId);
+  if (!norm || !MAIN_ENTRY_ABILITIES.has(norm)) return null;
+
+  const basePrompt = ENTRY_ABILITY_PROMPTS[norm];
+  if (!basePrompt) return null;
+
+  const id =
+    input.promptId ??
+    `entry-${norm}-${input.combatantRefId}-${input.pokemonId}`;
+
+  if (basePrompt.kind === 'weather' && basePrompt.weather) {
+    if (input.currentWeather && input.currentWeather === basePrompt.weather) {
+      return null;
+    }
+    const bonusRounds = getWeatherRockBonusRounds(
+      input.heldItemId,
+      basePrompt.weather,
+    );
+    const weatherRounds = ENTRY_ABILITY_BASE_ROUNDS + bonusRounds;
+    const weatherLabel = WEATHER_LABELS_IT[basePrompt.weather];
+    const rockNote =
+      bonusRounds > 0 ? ` (+${bonusRounds} da Roccia Meteo)` : '';
+    return {
+      id,
+      combatantRefId: input.combatantRefId,
+      pokemonId: input.pokemonId,
+      pokemonName: input.pokemonName,
+      side: input.side,
+      abilityId: norm,
+      abilityNameIt: basePrompt.nameIt,
+      effectKind: 'weather',
+      weather: basePrompt.weather,
+      weatherRounds,
+      summaryIt: `${input.pokemonName} (${basePrompt.nameIt}): attiva ${weatherLabel} per ${weatherRounds} round${rockNote}.`,
+    };
+  }
+
+  if (basePrompt.kind === 'terrain' && basePrompt.terrain) {
+    if (input.currentTerrain && input.currentTerrain === basePrompt.terrain) {
+      return null;
+    }
+    const terrainLabel = TERRAIN_ENTRY_LABELS_IT[basePrompt.terrain];
+    return {
+      id,
+      combatantRefId: input.combatantRefId,
+      pokemonId: input.pokemonId,
+      pokemonName: input.pokemonName,
+      side: input.side,
+      abilityId: norm,
+      abilityNameIt: basePrompt.nameIt,
+      effectKind: 'terrain',
+      terrain: basePrompt.terrain,
+      terrainRounds: ENTRY_ABILITY_BASE_ROUNDS,
+      summaryIt: `${input.pokemonName} (${basePrompt.nameIt}): attiva ${terrainLabel} per ${ENTRY_ABILITY_BASE_ROUNDS} round.`,
+    };
+  }
+
+  if (basePrompt.kind === 'intimidate') {
+    const opponents = input.opponentAbilityIds ?? [];
+    const allImmune =
+      opponents.length > 0 && opponents.every((ab) => isImmuneToIntimidate(ab));
+    return {
+      id,
+      combatantRefId: input.combatantRefId,
+      pokemonId: input.pokemonId,
+      pokemonName: input.pokemonName,
+      side: input.side,
+      abilityId: norm,
+      abilityNameIt: basePrompt.nameIt,
+      effectKind: 'intimidate',
+      summaryIt: allImmune
+        ? `${input.pokemonName} (${basePrompt.nameIt}): gli avversari attivi sono immuni a Prepotenza.`
+        : `${input.pokemonName} (${basePrompt.nameIt}): applica −1 Forza (non cumulabile) agli avversari attivi.`,
+    };
+  }
+
+  return null;
+}
+
