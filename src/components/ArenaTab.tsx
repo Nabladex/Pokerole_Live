@@ -105,6 +105,8 @@ import type {
   DetailedStatModifiers,
   EntryHazardId,
   EnvChallengeId,
+  MasterArenaReactionRequest,
+  MasterSwitchPokemonRequest,
   MoveData,
   PokeBallId,
   PokemonInstance,
@@ -123,6 +125,13 @@ import { TypeBadge } from './TypeBadge';
 
 interface ArenaTabProps {
   data: GameData;
+  pendingArenaRequest?:
+    | MasterArenaReactionRequest
+    | MasterSwitchPokemonRequest
+    | null;
+  arenaFocusToken?: number;
+  onCompleteMasterRequest?: (outcome: string) => void;
+  onDismissMasterRequest?: () => void;
 }
 
 const BALL_IDS: PokeBallId[] = [
@@ -176,7 +185,13 @@ const STATUS_OPTIONS: StatusAilmentId[] = [
   'frozen',
 ];
 
-export function ArenaTab({ data }: ArenaTabProps) {
+export function ArenaTab({
+  data,
+  pendingArenaRequest = null,
+  arenaFocusToken = 0,
+  onCompleteMasterRequest,
+  onDismissMasterRequest,
+}: ArenaTabProps) {
   const uiRole = useGameStore((s) => s.uiRole);
   const team = useGameStore((s) => s.team);
   const wildRoster = useGameStore((s) => s.wildRoster);
@@ -852,7 +867,7 @@ export function ArenaTab({ data }: ArenaTabProps) {
     );
   };
 
-  const handleReaction = (kind: 'evasion' | 'clash') => {
+  const handleReaction = (kind: 'evasion' | 'clash'): ReactionResult | null => {
     if (
       !attacker ||
       !attackerSpecies ||
@@ -861,7 +876,7 @@ export function ArenaTab({ data }: ArenaTabProps) {
       !selectedMove ||
       !effectiveAccuracyResult
     ) {
-      return;
+      return null;
     }
     const reaction = resolveReaction(
       kind,
@@ -880,6 +895,7 @@ export function ArenaTab({ data }: ArenaTabProps) {
     );
     patchLiveBattle({ reactionResult: reaction });
     logCombatEvent('reaction', `${defender.nickname}: ${reaction.summaryText}`);
+    return reaction;
   };
 
   const handleApplyClashDamage = () => {
@@ -1935,13 +1951,46 @@ export function ArenaTab({ data }: ArenaTabProps) {
         extraDice={effectiveExtraDice}
         hasClashMove={Boolean(clashMove)}
         hideEnemyDetails={Boolean(isLive && roomDoc?.hideEnemyDetails)}
+        pendingMasterRequest={pendingArenaRequest}
+        masterRequestFocusToken={arenaFocusToken}
+        onCompleteMasterRequest={onCompleteMasterRequest}
+        onDismissMasterRequest={onDismissMasterRequest}
         onSelectMove={(id) => patchLiveBattle({ selectedMoveId: id })}
-        onUseMove={() => handleRollAccuracy(true)}
-        onReaction={handleReaction}
+        onUseMove={() => {
+          handleRollAccuracy(true);
+          if (
+            pendingArenaRequest?.kind === 'arena_reaction' &&
+            (pendingArenaRequest.reaction === 'arena_action' ||
+              pendingArenaRequest.reaction === 'reaction')
+          ) {
+            onCompleteMasterRequest?.(
+              `Mossa usata: ${selectedMove?.nameIt ?? 'Attacco'}`,
+            );
+          }
+        }}
+        onReaction={(kind) => {
+          const reaction = handleReaction(kind);
+          if (pendingArenaRequest?.kind === 'arena_reaction') {
+            onCompleteMasterRequest?.(
+              reaction
+                ? `${defender?.nickname ?? 'Difensore'}: ${reaction.summaryText}`
+                : kind === 'evasion'
+                  ? 'Schivata eseguita'
+                  : 'Contrasto eseguito',
+            );
+          }
+        }}
         onApplyDamage={handleApplyDamage}
         onApplyEffects={() => void handleApplyMoveEffects()}
         onEndRound={handleEndRound}
-        onSpendWill={handleSpendWillForPain}
+        onSpendWill={() => {
+          handleSpendWillForPain();
+          if (pendingArenaRequest?.kind === 'arena_reaction') {
+            onCompleteMasterRequest?.(
+              `Resisti al Dolore (1 PV)${attacker ? ` — ${attacker.nickname}` : ''}`,
+            );
+          }
+        }}
         onRollInitiative={(side) => {
           const pk = side === 'attacker' ? attacker : defender;
           const dv = side === 'attacker' ? attackerDerived : defenderDerived;
@@ -1954,6 +2003,14 @@ export function ArenaTab({ data }: ArenaTabProps) {
             'info',
             `Iniziativa ${pk.nickname}: ${res.base} + d6(${res.die}) = ${res.total}`,
           );
+          if (
+            pendingArenaRequest?.kind === 'arena_reaction' &&
+            pendingArenaRequest.reaction === 'arena_action'
+          ) {
+            onCompleteMasterRequest?.(
+              `Iniziativa ${pk.nickname}: ${res.total}`,
+            );
+          }
         }}
         onSelectCombatant={(side, id) => {
           if (isLive) {
@@ -1969,10 +2026,25 @@ export function ArenaTab({ data }: ArenaTabProps) {
               captureResult: null,
             });
           }
+          if (pendingArenaRequest?.kind === 'switch_pokemon') {
+            const chosen = playerGroups
+              .flatMap((g) => g.items)
+              .find((it) => it.refId === id)?.pokemon;
+            const verb =
+              pendingArenaRequest.action === 'deploy'
+                ? 'Schierato'
+                : 'Cambio Pokémon →';
+            onCompleteMasterRequest?.(
+              `${verb} ${chosen?.nickname ?? 'Pokémon'}`,
+            );
+          }
         }}
         onSwap={() => {
           if (isLive) void swapRoomCombatants();
           else swapArenaCombatants();
+          if (pendingArenaRequest?.kind === 'switch_pokemon') {
+            onCompleteMasterRequest?.('Scambio Attaccante ↔ Difensore');
+          }
         }}
         onSelectBall={(b) => patchLiveBattle({ ballId: b })}
         onSetCaptureFlag={(flag, value) => {

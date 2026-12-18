@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { Dices, Sparkles, Swords, X, Zap } from 'lucide-react';
+import { BellRing, CheckCircle2, Dices, Sparkles, Swords, X, Zap } from 'lucide-react';
 import {
   TRAINER_ATTR_LABELS_IT,
   TRAINER_SKILL_GROUPS,
@@ -20,8 +20,10 @@ import { useGameStore } from '../store/useGameStore';
 import { useRoomStore } from '../store/useRoomStore';
 import type {
   AttributeOrTraitKey,
+  MasterSkillCheckRequest,
   PokemonInstance,
   PokemonSkillKey,
+  SkillKey,
   SocialAttributeKey,
   TrainerSkillKey,
 } from '../types';
@@ -31,6 +33,9 @@ interface SkillCheckDialogProps {
   open: boolean;
   onClose: () => void;
   data: GameData | null;
+  masterRequest?: MasterSkillCheckRequest | null;
+  masterRequestPending?: boolean;
+  onCompleteMasterRequest?: (outcome: string) => void;
 }
 
 type TrainerAttrKey =
@@ -121,10 +126,37 @@ const TRAINER_PRESETS: Array<{
   { label: 'Intimidire (Grinta + Intimidire)', attr: 'tough', skill: 'intimidate' },
 ];
 
+const MASTER_SKILL_CHECK_PRESETS: Record<
+  string,
+  { attribute: AttributeOrTraitKey; skill?: SkillKey }
+> = {
+  alert: { attribute: 'insight', skill: 'alert' },
+  athletic: { attribute: 'strength', skill: 'athletic' },
+  stealth: { attribute: 'dexterity', skill: 'stealth' },
+  nature: { attribute: 'insight', skill: 'nature' },
+  will: { attribute: 'will' },
+  throw: { attribute: 'dexterity', skill: 'throw' },
+  medicine: { attribute: 'insight', skill: 'medicine' },
+  empathy: { attribute: 'insight', skill: 'empathy' },
+};
+
+const POKEMON_SKILL_SET = new Set<string>(POKEMON_SKILL_LIST.map((s) => s.key));
+const TRAINER_SKILL_SET = new Set<string>(
+  TRAINER_SKILL_GROUPS.flatMap((g) => g.items.map((it) => it.key)),
+);
+
+function toTrainerAttr(attr?: AttributeOrTraitKey): TrainerAttrKey {
+  if (!attr || attr === 'special') return 'insight';
+  return attr;
+}
+
 export function SkillCheckDialog({
   open,
   onClose,
   data,
+  masterRequest = null,
+  masterRequestPending = false,
+  onCompleteMasterRequest,
 }: SkillCheckDialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleId = useId();
@@ -246,6 +278,81 @@ export function SkillCheckDialog({
     }
   }, [open]);
 
+  const lastPrefilledReqIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!open || !masterRequest) return;
+    if (lastPrefilledReqIdRef.current === masterRequest.id) return;
+    lastPrefilledReqIdRef.current = masterRequest.id;
+
+    const preset = masterRequest.presetId
+      ? MASTER_SKILL_CHECK_PRESETS[masterRequest.presetId]
+      : undefined;
+    const resolvedAttr: AttributeOrTraitKey =
+      masterRequest.attribute ?? preset?.attribute ?? 'insight';
+    const resolvedSkill: SkillKey | undefined =
+      masterRequest.skill ?? preset?.skill;
+    const mod = Math.max(-5, Math.min(5, Math.trunc(masterRequest.modifier ?? 0)));
+    const effectiveSubject: 'trainer' | 'pokemon' =
+      masterRequest.subject === 'pokemon' && team.length > 0
+        ? 'pokemon'
+        : 'trainer';
+    const nextTrainerAttr = toTrainerAttr(resolvedAttr);
+    const nextTrainerSkill =
+      resolvedSkill && TRAINER_SKILL_SET.has(resolvedSkill)
+        ? resolvedSkill
+        : 'none';
+    const nextPokemonSkill: PokemonSkillKey | 'none' =
+      resolvedSkill && POKEMON_SKILL_SET.has(resolvedSkill)
+        ? (resolvedSkill as PokemonSkillKey)
+        : 'none';
+
+    setActorKind(effectiveSubject);
+    if (effectiveSubject === 'pokemon' && team[0]) {
+      setSelectedPokemonId((prev) =>
+        team.some((p) => p.instanceId === prev) ? prev : team[0].instanceId,
+      );
+    }
+    setTrainerAttr(nextTrainerAttr);
+    setTrainerSkill(nextTrainerSkill);
+    setPokemonAttr(resolvedAttr);
+    setPokemonSkill(nextPokemonSkill);
+    setExtraDice(mod);
+    setDifficulty(1);
+    setContextLabel(masterRequest.reason.trim());
+    setSpendWill(false);
+    setIgnorePain(false);
+
+    if (masterRequest.opposed) {
+      setCheckMode('opposed');
+      const localPkmnOpt =
+        opposedPokemonOptions.find((o) => o.isLocalOwned) ??
+        opposedPokemonOptions[0];
+      setSideA((prev) => ({
+        ...prev,
+        source:
+          effectiveSubject === 'pokemon' && opposedPokemonOptions.length > 0
+            ? 'pokemon'
+            : 'trainer',
+        pokemonKey: localPkmnOpt?.key ?? prev.pokemonKey,
+        trainerAttr: nextTrainerAttr,
+        trainerSkill: nextTrainerSkill,
+        pokemonAttr: resolvedAttr,
+        pokemonSkill: nextPokemonSkill,
+        extraDice: mod,
+        spendWill: false,
+      }));
+      setSideB((prev) => ({
+        ...prev,
+        source: 'custom',
+        customName: masterRequest.opposedLabel?.trim() || 'Avversario / Master',
+        spendWill: false,
+      }));
+    } else {
+      setCheckMode('standard');
+    }
+  }, [open, masterRequest, team, opposedPokemonOptions]);
+
   const handleRoll = () => {
     let result: SkillCheckResult | null = null;
     const willCost = (spendWill ? 1 : 0) + (ignorePain ? 1 : 0);
@@ -309,6 +416,11 @@ export function SkillCheckDialog({
       void appendRoomLog('check', result.summaryText);
     } else {
       appendCombatLog('check', result.summaryText);
+    }
+
+    if (masterRequest && masterRequestPending && onCompleteMasterRequest) {
+      const outcome = `${result.actorName}: ${result.netSuccesses}/${result.requiredSuccesses} succ. (${result.succeeded ? 'Riuscita' : 'Fallita'})`;
+      onCompleteMasterRequest(outcome);
     }
   };
 
@@ -512,6 +624,14 @@ export function SkillCheckDialog({
       void appendRoomLog('check', result.summaryText);
     } else {
       appendCombatLog('check', result.summaryText);
+    }
+
+    if (masterRequest && masterRequestPending && onCompleteMasterRequest) {
+      const outcome =
+        result.winner === 'tie'
+          ? `${result.contenderA.name} (${result.contenderA.netSuccesses}) vs ${result.contenderB.name} (${result.contenderB.netSuccesses}) → Pareggio`
+          : `${result.contenderA.name} (${result.contenderA.netSuccesses}) vs ${result.contenderB.name} (${result.contenderB.netSuccesses}) → Vince ${result.winnerName} (+${result.netMargin})`;
+      onCompleteMasterRequest(outcome);
     }
   };
 
@@ -865,6 +985,46 @@ export function SkillCheckDialog({
       </div>
 
       <div className="space-y-4 p-5">
+        {masterRequest && (
+          <div
+            role="status"
+            className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 text-xs ${
+              masterRequestPending
+                ? 'border-amber-400/50 bg-amber-500/12 text-amber-100'
+                : 'border-emerald-500/45 bg-emerald-500/12 text-emerald-100'
+            }`}
+          >
+            <div className="flex min-w-0 items-start gap-2">
+              {masterRequestPending ? (
+                <BellRing className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" aria-hidden="true" />
+              ) : (
+                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-300" aria-hidden="true" />
+              )}
+              <div className="min-w-0">
+                <p className="font-bold">
+                  {masterRequestPending
+                    ? 'Richiesta del Master — Prova precompilata'
+                    : 'Richiesta del Master completata e inviata al Log'}
+                </p>
+                {masterRequest.reason.trim() && (
+                  <p className="mt-0.5 text-slate-200">
+                    Nota: {masterRequest.reason.trim()}
+                  </p>
+                )}
+              </div>
+            </div>
+            {!masterRequestPending && (
+              <button
+                type="button"
+                onClick={onClose}
+                className="min-h-8 shrink-0 rounded-lg border border-emerald-400/40 bg-emerald-500/20 px-2.5 py-1 text-xs font-bold text-emerald-100 hover:bg-emerald-500/30"
+              >
+                Chiudi
+              </button>
+            )}
+          </div>
+        )}
+
         {/* Mode switcher: Prova Standard vs Tiro Contrapposto */}
         <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-[#283142] bg-[#10141c] p-1">
           <button

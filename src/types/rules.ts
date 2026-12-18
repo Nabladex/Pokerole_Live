@@ -208,3 +208,64 @@ export interface SceneClock {
 export type GroupRestMode = 'camp' | 'pokecenter';
 
 
+
+export type MasterRequestSubject = 'trainer' | 'pokemon';
+
+export type MasterRequestTargets = string[] | 'all';
+
+export type ArenaReactionKind = 'dodge' | 'clash' | 'reaction' | 'arena_action';
+
+export type MasterItemOrRestKind = 'item' | 'heal' | 'rest';
+
+export type MasterSwitchKind = 'switch' | 'deploy';
+
+interface MasterActionRequestBase {
+  id: string;
+  createdAt: number;
+  targetPlayerIds: MasterRequestTargets;
+  subject: MasterRequestSubject;
+  /** Breve nota mostrata nel log. */
+  reason: string;
+  /** Id dei giocatori che hanno già completato la richiesta. */
+  completedBy: string[];
+}
+
+export interface MasterSkillCheckRequest extends MasterActionRequestBase {
+  kind: 'skill_check';
+  attribute?: AttributeOrTraitKey;
+  skill?: SkillKey;
+  presetId?: string;
+  modifier?: number;
+  /** Prova contrapposta (es. contro un valore/avversario). */
+  opposed?: boolean;
+  opposedLabel?: string;
+}
+
+export interface MasterArenaReactionRequest extends MasterActionRequestBase {
+  kind: 'arena_reaction';
+  reaction: ArenaReactionKind;
+}
+
+export interface MasterItemOrRestRequest extends MasterActionRequestBase {
+  kind: 'item_or_rest';
+  action: MasterItemOrRestKind;
+  itemId?: string;
+}
+
+export interface MasterSwitchPokemonRequest extends MasterActionRequestBase {
+  kind: 'switch_pokemon';
+  action: MasterSwitchKind;
+}
+
+export type MasterActionRequest =
+  | MasterSkillCheckRequest
+  | MasterArenaReactionRequest
+  | MasterItemOrRestRequest
+  | MasterSwitchPokemonRequest;
+
+/** Input per creare una richiesta: id/createdAt/completedBy sono generati. */
+export type MasterActionRequestInput = MasterActionRequest extends infer R
+  ? R extends MasterActionRequestBase
+    ? Omit<R, 'id' | 'createdAt' | 'completedBy'>
+    : never
+  : never;

@@ -1,6 +1,8 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Backpack,
+  BellRing,
+  CheckCircle2,
   Dices,
   Flame,
   Heart,
@@ -9,6 +11,7 @@ import {
   Sparkles,
   Swords,
   Users,
+  X,
   Zap,
 } from 'lucide-react';
 import {
@@ -30,8 +33,12 @@ import type {
   RoomThrowRollResult,
 } from '../services/roomHelpers';
 import type {
+  ArenaReactionKind,
   ArenaState,
   CombatLogEntry,
+  MasterArenaReactionRequest,
+  MasterSwitchKind,
+  MasterSwitchPokemonRequest,
   MoveData,
   PokeBallId,
   PokemonInstance,
@@ -96,6 +103,13 @@ export interface PlayerArenaViewProps {
   extraDice: number;
   hasClashMove: boolean;
   hideEnemyDetails?: boolean;
+  pendingMasterRequest?:
+    | MasterArenaReactionRequest
+    | MasterSwitchPokemonRequest
+    | null;
+  masterRequestFocusToken?: number;
+  onCompleteMasterRequest?: (outcome: string) => void;
+  onDismissMasterRequest?: () => void;
   onSelectMove: (moveId: string) => void;
   onUseMove: () => void;
   onReaction: (kind: 'evasion' | 'clash') => void;
@@ -279,10 +293,33 @@ function HudCard({
   );
 }
 
+const ARENA_REACTION_LABELS: Record<ArenaReactionKind, string> = {
+  dodge: 'Schivata',
+  clash: 'Contrasto',
+  reaction: 'Reazione',
+  arena_action: 'Azione in Arena',
+};
+
+const SWITCH_POKEMON_LABELS: Record<MasterSwitchKind, string> = {
+  switch: 'Cambia Pokémon',
+  deploy: 'Schiera Pokémon',
+};
+
 export function PlayerArenaView(p: PlayerArenaViewProps) {
   const [panel, setPanel] = useState<Panel>(null);
   const [teamSide, setTeamSide] = useState<Side>('attacker');
   const historyRef = useRef<HTMLDialogElement>(null);
+
+  useEffect(() => {
+    const req = p.pendingMasterRequest;
+    if (!req) return;
+    if (req.kind === 'switch_pokemon') {
+      setTeamSide('attacker');
+      setPanel('team');
+    } else if (req.kind === 'arena_reaction') {
+      setPanel(req.reaction === 'arena_action' ? 'fight' : 'actions');
+    }
+  }, [p.pendingMasterRequest?.id, p.masterRequestFocusToken]);
 
   const togglePanel = (next: Exclude<Panel, null>) =>
     setPanel((cur) => (cur === next ? null : next));
@@ -327,12 +364,142 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
   const menuBtn = (id: Exclude<Panel, null>, tone: string) =>
     `${actionBtn} ${panel === id ? `${tone} text-white` : 'border-[#303a4f] bg-[#151922] text-slate-100 hover:bg-[#1c222e]'}`;
 
+  const masterReq = p.pendingMasterRequest ?? null;
+  const masterReqLabel = masterReq
+    ? masterReq.kind === 'arena_reaction'
+      ? ARENA_REACTION_LABELS[masterReq.reaction]
+      : SWITCH_POKEMON_LABELS[masterReq.action]
+    : '';
+
   return (
     <div className="mx-auto max-w-3xl space-y-4">
       {p.isLive && p.roomCode && (
         <p className="text-center text-xs text-emerald-300">
           Stanza Live {p.roomCode}: tutti vedono lo scontro in tempo reale.
         </p>
+      )}
+
+      {masterReq && (
+        <section
+          role="region"
+          aria-label="Richiesta del Master in Arena"
+          className="rounded-2xl border-2 border-amber-400/60 bg-amber-500/10 p-3.5 text-xs text-amber-50"
+        >
+          <div className="flex items-start justify-between gap-2">
+            <div className="flex min-w-0 items-start gap-2">
+              <BellRing
+                className="mt-0.5 h-4 w-4 shrink-0 text-amber-300"
+                aria-hidden="true"
+              />
+              <div className="min-w-0">
+                <p className="font-bold text-amber-200">
+                  Richiesta del Master — {masterReqLabel} (
+                  {masterReq.subject === 'trainer' ? 'Allenatore' : 'Pokémon'})
+                </p>
+                {masterReq.reason.trim() && (
+                  <p className="mt-0.5 text-slate-100">
+                    {masterReq.reason.trim()}
+                  </p>
+                )}
+              </div>
+            </div>
+            {p.onDismissMasterRequest && (
+              <button
+                type="button"
+                onClick={() => {
+                  setPanel(null);
+                  p.onDismissMasterRequest?.();
+                }}
+                aria-label="Chiudi richiesta del Master"
+                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-amber-400/35 bg-[#151922] text-amber-200 hover:bg-[#262f40]"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            )}
+          </div>
+
+          <div className="mt-2.5 flex flex-wrap items-center gap-2">
+            {masterReq.kind === 'arena_reaction' && (
+              <>
+                {masterReq.reaction === 'dodge' && canReact && (
+                  <button
+                    type="button"
+                    onClick={() => p.onReaction('evasion')}
+                    className="min-h-9 rounded-lg bg-sky-500 px-3 text-xs font-extrabold text-slate-950 hover:bg-sky-400"
+                  >
+                    Schiva ora
+                  </button>
+                )}
+                {masterReq.reaction === 'clash' && canReact && p.hasClashMove && (
+                  <button
+                    type="button"
+                    onClick={() => p.onReaction('clash')}
+                    className="min-h-9 rounded-lg bg-violet-500 px-3 text-xs font-extrabold text-white hover:bg-violet-400"
+                  >
+                    Contrasta ora
+                  </button>
+                )}
+                {masterReq.reaction === 'arena_action' && panel !== 'fight' && (
+                  <button
+                    type="button"
+                    onClick={() => setPanel('fight')}
+                    className="min-h-9 rounded-lg border border-[#e5484d] bg-[#e5484d]/20 px-3 text-xs font-bold text-red-100"
+                  >
+                    Apri LOTTA
+                  </button>
+                )}
+                {p.onCompleteMasterRequest && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      p.onCompleteMasterRequest?.(
+                        `${masterReqLabel} eseguita${p.attacker ? ` (${p.attacker.nickname})` : ''}`,
+                      )
+                    }
+                    className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-emerald-500 px-3 text-xs font-extrabold text-slate-950 hover:bg-emerald-400"
+                  >
+                    <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                    Conferma {masterReqLabel}
+                  </button>
+                )}
+              </>
+            )}
+
+            {masterReq.kind === 'switch_pokemon' && (
+              <>
+                {panel !== 'team' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTeamSide('attacker');
+                      setPanel('team');
+                    }}
+                    className="min-h-9 rounded-lg bg-emerald-600 px-3 text-xs font-extrabold text-white hover:bg-emerald-500"
+                  >
+                    Apri SQUADRA
+                  </button>
+                )}
+                <span className="text-[11px] text-amber-100/90">
+                  Scegli un Pokémon in SQUADRA per completare automaticamente.
+                </span>
+                {p.attacker && p.onCompleteMasterRequest && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      p.onCompleteMasterRequest?.(
+                        `${masterReqLabel}: ${p.attacker!.nickname}`,
+                      )
+                    }
+                    className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-emerald-400/50 bg-emerald-500/15 px-3 text-xs font-bold text-emerald-100 hover:bg-emerald-500/25"
+                  >
+                    <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                    Conferma {p.attacker.nickname}
+                  </button>
+                )}
+              </>
+            )}
+          </div>
+        </section>
       )}
 
       {/* Fascia alta: il Campo */}

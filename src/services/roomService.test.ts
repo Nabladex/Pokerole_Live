@@ -8,6 +8,10 @@ import {
   applyMoneyTransferInRoomDoc,
   applyPokemonPatchInRoomDoc,
   buildRoomCombatants,
+  completeMasterActionRequest,
+  createMasterActionRequest,
+  isMasterRequestPendingFor,
+  normalizeMasterRequest,
   createEmptyLiveBattle,
   generatePlayerId,
   generateRoomCode,
@@ -605,3 +609,62 @@ describe('Live Room Helpers & Conflict-Free Sync', () => {
 
 
 
+
+describe('Master action requests', () => {
+  const input = {
+    kind: 'skill_check' as const,
+    targetPlayerIds: ['p1', 'p2'],
+    subject: 'trainer' as const,
+    reason: 'Scalare la parete',
+    attribute: 'strength' as const,
+    skill: 'athletic' as const,
+    modifier: -1,
+  };
+
+  it('creates a request with id, timestamp and empty completedBy', () => {
+    const r = createMasterActionRequest(input, 1000);
+    expect(r.id).toMatch(/^mreq_/);
+    expect(r.createdAt).toBe(1000);
+    expect(r.completedBy).toEqual([]);
+    expect(r.kind).toBe('skill_check');
+  });
+
+  it('local store: send logs, complete tracks player and logs, clear closes', () => {
+    useGameStore.setState({ activeMasterRequest: null });
+    useGameStore.getState().clearCombatLog();
+    const r = useGameStore.getState().sendMasterRequest(input);
+    expect(useGameStore.getState().activeMasterRequest?.id).toBe(r.id);
+    expect(useGameStore.getState().arena.combatLog[0].text).toContain('Scalare la parete');
+
+    useGameStore.getState().completeMasterRequest('p1', 'Ash', '3 successi');
+    useGameStore.getState().completeMasterRequest('p1', 'Ash', 'doppione');
+    const s = useGameStore.getState();
+    expect(s.activeMasterRequest?.completedBy).toEqual(['p1']);
+    expect(s.arena.combatLog.filter((l) => l.text.includes('Ash')).length).toBe(1);
+    expect(isMasterRequestPendingFor(s.activeMasterRequest, 'p1')).toBe(false);
+    expect(isMasterRequestPendingFor(s.activeMasterRequest, 'p2')).toBe(true);
+    expect(isMasterRequestPendingFor(s.activeMasterRequest, 'p3')).toBe(false);
+
+    s.clearMasterRequest();
+    expect(useGameStore.getState().activeMasterRequest).toBeNull();
+  });
+
+  it("supports 'all' targets and idempotent completion", () => {
+    const r = createMasterActionRequest(
+      { kind: 'switch_pokemon', action: 'switch', targetPlayerIds: 'all', subject: 'pokemon', reason: '' },
+      1,
+    );
+    expect(isMasterRequestPendingFor(r, 'anyone')).toBe(true);
+    const done = completeMasterActionRequest(r, 'x');
+    expect(completeMasterActionRequest(done, 'x')).toBe(done);
+  });
+
+  it('is backward compatible with rooms lacking masterRequest', () => {
+    expect(normalizeMasterRequest(undefined)).toBeNull();
+    expect(normalizeMasterRequest(null)).toBeNull();
+    expect(normalizeMasterRequest({ foo: 1 })).toBeNull();
+    const legacy = normalizeMasterRequest({ id: 'a', kind: 'arena_reaction', subject: 'pokemon' });
+    expect(legacy?.completedBy).toEqual([]);
+    expect(legacy?.targetPlayerIds).toBe('all');
+  });
+});
