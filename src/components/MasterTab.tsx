@@ -37,12 +37,14 @@ import {
   generateQuickLootForRank,
   generateQuickNpcProfile,
   generateTravelComplication,
+  SOFT_MAX_ACTIONS_PER_ROUND,
+  createDefaultTurnTracker,
   generateWildPokemon,
   getEffectiveAttributeMax,
   getNarrativeAbilityReminders,
   normalizeSceneClock,
   normalizeTrainer,
-  rollInitiative,
+  sortTurnEntries,
   type GroupRewardPayload,
   type HabitatId,
   type NarrativeAbilityReminder,
@@ -56,9 +58,7 @@ import {
 import type { GameData } from '../hooks/useGameData';
 import {
   DEFAULT_ROOM_PLAYER_MONEY,
-  buildRoomCombatants,
   makeCombatantRef,
-  type InitiativeEntry,
 } from '../services/roomHelpers';
 import { useGameStore } from '../store/useGameStore';
 import { useRoomStore } from '../store/useRoomStore';
@@ -311,6 +311,7 @@ export function MasterTab({ data }: MasterTabProps) {
   const team = useGameStore((s) => s.team);
   const wildRoster = useGameStore((s) => s.wildRoster);
   const npcRoster = useGameStore((s) => s.npcRoster);
+  const localArena = useGameStore((s) => s.arena);
   const setActiveTab = useGameStore((s) => s.setActiveTab);
   const setRoomDialogOpen = useGameStore((s) => s.setRoomDialogOpen);
   const addWildPokemon = useGameStore((s) => s.addWildPokemon);
@@ -331,14 +332,12 @@ export function MasterTab({ data }: MasterTabProps) {
   const roomStatus = useRoomStore((s) => s.status);
   const roomCode = useRoomStore((s) => s.roomCode);
   const roomDoc = useRoomStore((s) => s.roomDoc);
-  const roomPlayerId = useRoomStore((s) => s.playerId);
   const addRoomWild = useRoomStore((s) => s.addRoomWild);
   const removeRoomWild = useRoomStore((s) => s.removeRoomWild);
   const sendRoomWildToArena = useRoomStore((s) => s.sendRoomWildToArena);
   const setRoomAttacker = useRoomStore((s) => s.setRoomAttacker);
   const setRoomDefender = useRoomStore((s) => s.setRoomDefender);
   const updateRoomPokemon = useRoomStore((s) => s.updateRoomPokemon);
-  const setRoomInitiativeOrder = useRoomStore((s) => s.setRoomInitiativeOrder);
   const setRoomHideEnemyDetails = useRoomStore(
     (s) => s.setRoomHideEnemyDetails,
   );
@@ -366,6 +365,10 @@ export function MasterTab({ data }: MasterTabProps) {
     isLive && roomDoc
       ? normalizeSceneClock(roomDoc.sceneClock)
       : normalizeSceneClock(localSceneClock);
+  const activeArena = isLive && roomDoc ? roomDoc.arena : localArena;
+  const activeTurnTracker =
+    activeArena.turnTracker ?? createDefaultTurnTracker(activeArena.round);
+  const sortedTurnEntries = sortTurnEntries(activeTurnTracker.entries);
   const activeWildRoster = isLive && roomDoc ? roomDoc.wildRoster : wildRoster;
   const activeNpcRoster =
     isLive && roomDoc ? (roomDoc.npcRoster ?? []) : npcRoster;
@@ -375,8 +378,6 @@ export function MasterTab({ data }: MasterTabProps) {
       : localActiveMasterRequest;
   const localTrainer = normalizeTrainer(rawTrainer);
 
-  const [localInitOrder, setLocalInitOrder] = useState<InitiativeEntry[]>([]);
-  const [localTurnIndex, setLocalTurnIndex] = useState<number>(0);
   const [rewardItemId, setRewardItemId] = useState<string>(
     data.items[0]?.id ?? 'poke-ball',
   );
@@ -437,77 +438,6 @@ export function MasterTab({ data }: MasterTabProps) {
   );
   const [lootRank, setLootRank] = useState<RankId>('rookie');
   const [lootResult, setLootResult] = useState<QuickLootResult | null>(null);
-
-  const activeInitOrder =
-    isLive && roomDoc?.initiativeOrder
-      ? roomDoc.initiativeOrder
-      : localInitOrder;
-  const activeTurnIndex =
-    isLive && typeof roomDoc?.activeTurnIndex === 'number'
-      ? roomDoc.activeTurnIndex
-      : localTurnIndex;
-
-  const handleRollAllInitiative = () => {
-    const entries: InitiativeEntry[] = [];
-    if (isLive && roomDoc) {
-      const all = buildRoomCombatants(roomDoc, roomPlayerId);
-      for (const c of all) {
-        const sp = data.speciesMap[c.pokemon.speciesId];
-        if (!sp) continue;
-        const dv = calculateDerivedStats(c.pokemon, sp, activeDefenseMode);
-        const r = rollInitiative(dv.baseInitiative);
-        entries.push({
-          refId: c.refId,
-          name: c.pokemon.nickname,
-          ownerName: c.ownerName,
-          initiative: r.total,
-          isWild: c.ownerId === 'wild',
-        });
-      }
-    } else {
-      for (const p of team) {
-        const sp = data.speciesMap[p.speciesId];
-        if (!sp) continue;
-        const dv = calculateDerivedStats(p, sp, activeDefenseMode);
-        entries.push({
-          refId: p.instanceId,
-          name: p.nickname,
-          ownerName: 'Squadra',
-          initiative: rollInitiative(dv.baseInitiative).total,
-          isWild: false,
-        });
-      }
-      for (const w of wildRoster) {
-        const sp = data.speciesMap[w.speciesId];
-        if (!sp) continue;
-        const dv = calculateDerivedStats(w, sp, activeDefenseMode);
-        entries.push({
-          refId: w.instanceId,
-          name: w.nickname,
-          ownerName: 'Selvatico',
-          initiative: rollInitiative(dv.baseInitiative).total,
-          isWild: true,
-        });
-      }
-    }
-    entries.sort((a, b) => b.initiative - a.initiative);
-    if (isLive) {
-      void setRoomInitiativeOrder(entries, 0);
-    } else {
-      setLocalInitOrder(entries);
-      setLocalTurnIndex(0);
-    }
-  };
-
-  const handleNextTurn = () => {
-    if (activeInitOrder.length === 0) return;
-    const nextIdx = (activeTurnIndex + 1) % activeInitOrder.length;
-    if (isLive) {
-      void setRoomInitiativeOrder(activeInitOrder, nextIdx);
-    } else {
-      setLocalTurnIndex(nextIdx);
-    }
-  };
 
   const initialSpecies = data.speciesMap.pidgey ?? data.pokedex[0];
   const [speciesId, setSpeciesId] = useState<string>(initialSpecies.id);
@@ -2099,7 +2029,7 @@ export function MasterTab({ data }: MasterTabProps) {
         )}
       </section>
 
-      {/* Multi-Combatant Initiative Tracker */}
+      {/* Multi-Combatant Initiative Tracker (allineato a activeArena.turnTracker) */}
       <section
         aria-label="Tracker Iniziativa Multi-Combattente"
         className="space-y-3 rounded-2xl border border-[#283142] bg-[#151922] p-5"
@@ -2109,71 +2039,92 @@ export function MasterTab({ data }: MasterTabProps) {
             <h2 className="flex items-center gap-2 text-base font-bold text-slate-100">
               <Dices className="h-4 w-4 text-amber-400" aria-hidden="true" />
               <span>Tracker Iniziativa &amp; Ordine Turni</span>
+              <span className="font-mono-num rounded-md border border-[#303a4f] bg-[#10141c] px-2 py-0.5 text-[11px] font-bold text-amber-300">
+                Round {activeTurnTracker.active ? activeTurnTracker.round : activeArena.round}
+              </span>
+              {activeTurnTracker.freeplayPaused && (
+                <span className="rounded-md border border-amber-400/50 bg-amber-500/20 px-2 py-0.5 text-[10px] font-bold text-amber-200">
+                  Pausa Roleplay
+                </span>
+              )}
             </h2>
             <p className="text-xs text-slate-400">
-              Tira l&apos;Iniziativa per tutti i Pokémon attivi in sessione e gestisci
-              l&apos;ordine dei turni{isLive ? ' (sincronizzato Live)' : ''}.
+              Stato in lettura sincronizzato con la Barra Turni dell&apos;Arena
+              {isLive ? ' (Live)' : ''}.
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={handleRollAllInitiative}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-bold text-slate-950 hover:bg-amber-400"
-            >
-              <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Tira Iniziativa Tutti</span>
-            </button>
-            {activeInitOrder.length > 0 && (
-              <button
-                type="button"
-                onClick={handleNextTurn}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/45 bg-emerald-500/15 px-3 py-1.5 text-xs font-bold text-emerald-200 hover:bg-emerald-500/25"
-              >
-                <Play className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Turno Successivo</span>
-              </button>
-            )}
-          </div>
+          <button
+            type="button"
+            onClick={() => setActiveTab('arena')}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-bold text-slate-950 hover:bg-amber-400"
+          >
+            <Play className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Gestisci Barra Turni in Arena</span>
+          </button>
         </div>
 
-        {activeInitOrder.length === 0 ? (
+        {!activeTurnTracker.active || sortedTurnEntries.length === 0 ? (
           <p className="text-xs text-slate-500">
-            Clicca &quot;Tira Iniziativa Tutti&quot; per generare l&apos;ordine di
-            turno della scena.
+            Nessun tracker turni attivo. Apri l&apos;Arena e premi &quot;Avvia
+            Lotta / Tira Iniziative&quot; per generare l&apos;ordine di turno.
           </p>
         ) : (
           <ol className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
-            {activeInitOrder.map((entry, idx) => {
-              const isCurrent = idx === activeTurnIndex;
+            {sortedTurnEntries.map((entry, idx) => {
+              const isCurrent =
+                entry.refId === activeTurnTracker.activeTurnRefId;
               return (
                 <li
-                  key={`${entry.refId}-${idx}`}
+                  key={entry.refId}
                   className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs ${
                     isCurrent
                       ? 'border-emerald-400 bg-emerald-500/15 text-emerald-100'
-                      : 'border-[#283142] bg-[#10141c] text-slate-200'
+                      : entry.turnCompleted
+                        ? 'border-[#252e40] bg-[#10141c] text-slate-400'
+                        : 'border-[#283142] bg-[#10141c] text-slate-200'
                   }`}
                 >
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1.5">
+                  <div className="min-w-0 space-y-0.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
                       <span className="font-mono-num font-bold text-amber-300">
                         #{idx + 1}
                       </span>
-                      <span className="truncate font-bold">{entry.name}</span>
+                      <span className="truncate font-bold">
+                        {entry.displayName}
+                      </span>
                       {isCurrent && (
                         <span className="rounded bg-emerald-500 px-1.5 py-0.5 text-[10px] font-bold text-slate-950">
-                          TURNO
+                          DI TURNO
+                        </span>
+                      )}
+                      {!isCurrent && entry.turnCompleted && (
+                        <span className="rounded bg-slate-700/80 px-1.5 py-0.5 text-[10px] font-semibold text-slate-300">
+                          Ha agito
+                        </span>
+                      )}
+                      {!entry.turnCompleted && entry.delayed && (
+                        <span className="rounded bg-amber-500/25 px-1.5 py-0.5 text-[10px] font-semibold text-amber-200">
+                          Ritardato
                         </span>
                       )}
                     </div>
-                    <div className="text-[11px] text-slate-400">
-                      {entry.ownerName}
+                    <div className="flex items-center gap-2 text-[11px] text-slate-400">
+                      <span>
+                        {entry.side === 'foes' ? 'Nemico / Selvatico' : 'Squadra'}
+                      </span>
+                      <span className="font-mono-num text-sky-300">
+                        Azioni {entry.actionsUsed}/{SOFT_MAX_ACTIONS_PER_ROUND}
+                      </span>
                     </div>
                   </div>
-                  <span className="font-mono-num rounded-md bg-[#151922] px-2 py-1 text-sm font-bold text-amber-200">
-                    {entry.initiative}
-                  </span>
+                  <div className="text-right">
+                    <span className="font-mono-num rounded-md bg-[#151922] px-2 py-1 text-sm font-bold text-amber-200">
+                      {entry.initiativeTotal}
+                    </span>
+                    <div className="font-mono-num mt-0.5 text-[10px] text-slate-500">
+                      {entry.baseInitiative}+{entry.initiativeDie}
+                    </div>
+                  </div>
                 </li>
               );
             })}
