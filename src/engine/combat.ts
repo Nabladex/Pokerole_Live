@@ -5,7 +5,11 @@ import {
   type ChanceRollResult,
   type DiceRollResult,
 } from './dice';
-import { getHeldItemEffect } from './heldItems';
+import {
+  getHeldItemBattleMetadata,
+  getHeldItemEffect,
+  getWeatherRockBonusRounds,
+} from './heldItems';
 import {
   RANK_CONFIGS,
   calculateDerivedStats,
@@ -23,6 +27,7 @@ import type {
   DetailedStatModifiers,
   EntryHazardId,
   EnvChallengeId,
+  ItemData,
   MoveData,
   MoveStatChange,
   PhysicalAttributeKey,
@@ -809,6 +814,8 @@ export interface DamageRollResult {
   contactRecoilToAttacker?: number;
   lifeOrbRecoilToAttacker?: number;
   lifeOrbNote?: string;
+  shellBellHealToAttacker?: number;
+  shellBellNote?: string;
   formulaSummaryText: string;
 }
 
@@ -1322,10 +1329,19 @@ export function rollDamage(
   }
 
   const attackerHeld = getHeldItemEffect(input.attacker.heldItem);
+  const attackerHeldMeta = getHeldItemBattleMetadata(input.attacker.heldItem);
   const lifeOrbRecoilToAttacker = attackerHeld?.lifeOrb ? 1 : undefined;
   const lifeOrbNote = attackerHeld?.lifeOrb
     ? 'Assorbisfera: attaccante subisce 1 danno!'
     : undefined;
+  const shellBellHealToAttacker =
+    dmg > 0 && attackerHeldMeta.shellBellHealHp > 0
+      ? attackerHeldMeta.shellBellHealHp
+      : undefined;
+  const shellBellNote =
+    shellBellHealToAttacker !== undefined
+      ? `Conchinella: ${input.attacker.nickname} recupera ${shellBellHealToAttacker} PS!`
+      : undefined;
   const contactAbilityNote =
     contactNotes.length > 0 ? contactNotes.join(' • ') : undefined;
 
@@ -1371,7 +1387,76 @@ export function rollDamage(
       contactRecoilToAttacker > 0 ? contactRecoilToAttacker : undefined,
     lifeOrbRecoilToAttacker,
     lifeOrbNote,
+    shellBellHealToAttacker,
+    shellBellNote,
     formulaSummaryText,
+  };
+}
+
+export interface OneHpSurvivalResult {
+  survivedAtOneHp: boolean;
+  resultingHp: number;
+  triggeredBy: 'sturdy' | 'focus-sash' | null;
+  sturdyTriggered: boolean;
+  focusSashTriggered: boolean;
+  consumeFocusSash: boolean;
+  logNoteIt?: string;
+}
+
+/**
+ * Corebook 3.0 ITA:
+ * If a defender at full HP takes move damage that would reduce it to 0 HP,
+ * Vigore (Sturdy) or Focalnastro (Focus Sash, single-use) leaves it at 1 HP.
+ */
+export function resolveOneHpSurvival(
+  defender: PokemonInstance,
+  defenderSpecies: PokemonSpecies,
+  incomingDamage: number,
+  defenseMode: DefenseRuleMode,
+  options?: { itemsMap?: Record<string, ItemData> },
+): OneHpSurvivalResult {
+  const safeDamage = Math.max(0, Math.floor(incomingDamage));
+  const preDerived = calculateDerivedStats(defender, defenderSpecies, defenseMode);
+  const rawNextHp = Math.max(0, defender.currentHp - safeDamage);
+  const isAtFullHp =
+    defender.currentHp >= preDerived.maxHp && defender.currentHp >= 2;
+
+  if (isAtFullHp && rawNextHp === 0) {
+    if (hasAbility(defender.abilityId, 'sturdy')) {
+      return {
+        survivedAtOneHp: true,
+        resultingHp: 1,
+        triggeredBy: 'sturdy',
+        sturdyTriggered: true,
+        focusSashTriggered: false,
+        consumeFocusSash: false,
+        logNoteIt: `${defender.nickname} resiste con 1 PS grazie a Vigore!`,
+      };
+    }
+    const heldMeta = getHeldItemBattleMetadata(
+      defender.heldItem,
+      options?.itemsMap,
+    );
+    if (heldMeta.focusSash) {
+      return {
+        survivedAtOneHp: true,
+        resultingHp: 1,
+        triggeredBy: 'focus-sash',
+        sturdyTriggered: false,
+        focusSashTriggered: true,
+        consumeFocusSash: true,
+        logNoteIt: `${defender.nickname} resiste con 1 PS grazie a Focalnastro (consumato)!`,
+      };
+    }
+  }
+
+  return {
+    survivedAtOneHp: false,
+    resultingHp: rawNextHp,
+    triggeredBy: null,
+    sturdyTriggered: false,
+    focusSashTriggered: false,
+    consumeFocusSash: false,
   };
 }
 
@@ -1380,39 +1465,27 @@ export function applyDamageToPokemon(
   species: PokemonSpecies,
   damage: number,
   defenseMode: DefenseRuleMode,
-  options?: { isLethal?: boolean },
+  options?: { isLethal?: boolean; itemsMap?: Record<string, ItemData> },
 ): {
   updatedPokemon: PokemonInstance;
   actualDamage: number;
   fainted: boolean;
   focusSashTriggered?: boolean;
   sturdyTriggered?: boolean;
+  consumeFocusSash?: boolean;
+  survivalNoteIt?: string;
 } {
-  const safeDamage = Math.max(0, Math.floor(damage));
-  const preDerived = calculateDerivedStats(pokemon, species, defenseMode);
-  let nextHp = Math.max(0, pokemon.currentHp - safeDamage);
-  let focusSashTriggered = false;
-  let sturdyTriggered = false;
-  let nextHeldItem = pokemon.heldItem;
+  const survival = resolveOneHpSurvival(
+    pokemon,
+    species,
+    damage,
+    defenseMode,
+    { itemsMap: options?.itemsMap },
+  );
+  const nextHp = survival.resultingHp;
+  const nextHeldItem = survival.consumeFocusSash ? undefined : pokemon.heldItem;
 
-  if (
-    hasAbility(pokemon.abilityId, 'sturdy') &&
-    pokemon.currentHp >= preDerived.maxHp &&
-    pokemon.currentHp >= 2 &&
-    nextHp === 0
-  ) {
-    nextHp = 1;
-    sturdyTriggered = true;
-  } else {
-    const held = getHeldItemEffect(pokemon.heldItem);
-    if (held?.focusSash && pokemon.currentHp >= 2 && nextHp === 0) {
-      nextHp = 1;
-      focusSashTriggered = true;
-      nextHeldItem = undefined; // monouso
-    }
-  }
-
-  const actualDamage = pokemon.currentHp - nextHp;
+  const actualDamage = Math.max(0, pokemon.currentHp - nextHp);
   const nextLethal = options?.isLethal
     ? (pokemon.lethalDamage ?? 0) + actualDamage
     : pokemon.lethalDamage;
@@ -1429,8 +1502,10 @@ export function applyDamageToPokemon(
     updatedPokemon,
     actualDamage,
     fainted: derived.pain.fainted,
-    focusSashTriggered,
-    sturdyTriggered,
+    focusSashTriggered: survival.focusSashTriggered,
+    sturdyTriggered: survival.sturdyTriggered,
+    consumeFocusSash: survival.consumeFocusSash,
+    survivalNoteIt: survival.logNoteIt,
   };
 }
 
@@ -2074,4 +2149,577 @@ export function spendMoveWillPoint(
   };
 }
 
+// ---------------------------------------------------------------------------
+// Risoluzione Automatica Effetti Post-Mossa & Badge Volatili (Blocco 2.0-B)
+// ---------------------------------------------------------------------------
 
+const WEATHER_LABELS_IT: Record<WeatherId, string> = {
+  none: 'Nessun Meteo',
+  sunny: 'Sole Cocente',
+  rain: 'Pioggia',
+  sandstorm: 'Tempesta di Sabbia',
+  hail: 'Grandine / Neve',
+};
+
+const BASE_WEATHER_ROUNDS = 4;
+const BASE_TERRAIN_ROUNDS = 4;
+const BASE_SCREEN_ROUNDS = 4;
+
+const DRAIN_MOVE_IDS = new Set([
+  'assorbimento',
+  'absorb',
+  'megassorbimento',
+  'mega-drain',
+  'gigassorbimento',
+  'giga-drain',
+  'assorbipugno',
+  'drain-punch',
+  'assorbibacio',
+  'draining-kiss',
+  'sanguisuga',
+  'leech-life',
+  'legnicorno',
+  'horn-leech',
+  'mangiasogni',
+  'dream-eater',
+  'caricaparabola',
+  'parabolic-charge',
+  'bollaslurp',
+  'bouncy-bubble',
+  'lama-del-rimorso',
+  'bitter-blade',
+  'spruzzate',
+  'matcha-gotcha',
+  'ali-del-fato',
+  'oblivion-wing',
+]);
+
+const WEATHER_MOVE_MAP: Record<string, WeatherId> = {
+  pioggiadanza: 'rain',
+  'rain-dance': 'rain',
+  giornodisole: 'sunny',
+  'sunny-day': 'sunny',
+  terrempesta: 'sandstorm',
+  sandstorm: 'sandstorm',
+  grandine: 'hail',
+  hail: 'hail',
+  nevicata: 'hail',
+  snowscape: 'hail',
+  freddura: 'hail',
+  'chilly-reception': 'hail',
+};
+
+const TERRAIN_MOVE_MAP: Record<string, TerrainId> = {
+  'campo-erboso': 'grassy',
+  'grassy-terrain': 'grassy',
+  'campo-elettrico': 'electric',
+  'electric-terrain': 'electric',
+  'campo-psichico': 'psychic',
+  'psychic-terrain': 'psychic',
+  'campo-nebbioso': 'misty',
+  'misty-terrain': 'misty',
+};
+
+const SCREEN_MOVE_MAP: Record<string, ScreenId> = {
+  riflesso: 'reflect',
+  reflect: 'reflect',
+  schermoluce: 'light-screen',
+  'light-screen': 'light-screen',
+  velaurora: 'aurora-veil',
+  'aurora-veil': 'aurora-veil',
+};
+
+const HAZARD_MOVE_MAP: Record<string, EntryHazardId> = {
+  levitoroccia: 'stealth-rock',
+  'stealth-rock': 'stealth-rock',
+  punte: 'spikes',
+  spikes: 'spikes',
+  fielepunte: 'toxic-spikes',
+  'toxic-spikes': 'toxic-spikes',
+  'rete-vischiosa': 'sticky-web',
+  'sticky-web': 'sticky-web',
+};
+
+const PIVOT_MOVE_IDS = new Set([
+  'retromarcia',
+  'u-turn',
+  'invertivolt',
+  'volt-switch',
+  'virata',
+  'flip-turn',
+  'staffetta',
+  'baton-pass',
+  'monito',
+  'parting-shot',
+  'teletrasporto',
+  'teleport',
+  'freddura',
+  'chilly-reception',
+  'tagliacoda',
+  'shed-tail',
+  'cambiaposto',
+  'ally-switch',
+]);
+
+const GUARANTEED_FLINCH_MOVE_IDS = new Set(['bruciapelo', 'fake-out']);
+
+const TRAPPING_4_ROUND_MOVE_IDS = new Set([
+  'turbofuoco',
+  'fire-spin',
+  'mulinello',
+  'whirlpool',
+  'avvolgibotta',
+  'wrap',
+  'legatutto',
+  'bind',
+  'sabbiotomba',
+  'sand-tomb',
+  'magmaclisma',
+  'magma-storm',
+  'tenaglia',
+  'clamp',
+  'infestazione',
+  'infestation',
+]);
+
+const TRAPPING_SCENE_MOVE_IDS = new Set([
+  'malosguardo',
+  'mean-look',
+  'blocco',
+  'block',
+  'ragnatela',
+  'spider-web',
+]);
+
+export interface PostMoveEffectsInput {
+  move: MoveData;
+  damageDealt: number;
+  attacker: PokemonInstance;
+  defender?: PokemonInstance;
+  weather?: WeatherId;
+  terrain?: TerrainId;
+  chanceResults?: ChanceEffectRoll[];
+  itemsMap?: Record<string, ItemData>;
+}
+
+export interface PostMoveEffectsResult {
+  drainHealHp: number;
+  shellBellHealHp: number;
+  attackerHealHp: number;
+  nextWeather: WeatherId | null;
+  weatherRounds: number;
+  weatherRockBonusRounds: number;
+  nextTerrain: TerrainId | null;
+  terrainRounds: number;
+  addAttackerScreen: ScreenId | null;
+  screenRounds: number;
+  addDefenderHazard: EntryHazardId | null;
+  triggersPivotSwitch: boolean;
+  passesStatBoosts: boolean;
+  preservesInitiativeAndActions: boolean;
+  applyFlinchToDefender: boolean;
+  applyTrappedRoundsToDefender: number;
+  eventsIt: string[];
+}
+
+function detectWeatherFromMove(move: MoveData): WeatherId | null {
+  const id = move.id.trim().toLowerCase();
+  if (WEATHER_MOVE_MAP[id]) return WEATHER_MOVE_MAP[id];
+  const txt = (move.effectIt ?? '').toLowerCase();
+  if (txt.includes('attiva il meteo pioggia')) return 'rain';
+  if (txt.includes('attiva il meteo sole')) return 'sunny';
+  if (txt.includes('attiva il meteo tempesta di sabbia')) return 'sandstorm';
+  if (txt.includes('attiva il meteo bufera') || txt.includes('attiva il meteo neve')) {
+    return 'hail';
+  }
+  return null;
+}
+
+function detectTrappedRoundsFromMove(move: MoveData): number {
+  const id = move.id.trim().toLowerCase();
+  if (TRAPPING_4_ROUND_MOVE_IDS.has(id)) return 4;
+  if (TRAPPING_SCENE_MOVE_IDS.has(id)) return 99;
+  const txt = (move.effectIt ?? '').toLowerCase();
+  if (/\bblocca\b/.test(txt)) {
+    const match = txt.match(/durata\s+(\d+)\s+round/);
+    if (match) return Math.max(1, Number(match[1]));
+    if (txt.includes('intera durata della scena') || txt.includes('intera scena')) {
+      return 99;
+    }
+    return 4;
+  }
+  return 0;
+}
+
+/**
+ * Pure, deterministic resolver for post-move effects (Corebook 3.0 ITA):
+ * - Drain moves (half damage dealt, rounded down) + Shell Bell (Conchinella)
+ * - Weather (+ Weather Rock bonus rounds), Terrains, Screens, Entry Hazards
+ * - Pivot / Switch moves (retaining Initiative & Actions)
+ * - Volatile badges (Flinched & Trapped rounds)
+ */
+export function resolvePostMoveEffects(
+  input: PostMoveEffectsInput,
+): PostMoveEffectsResult {
+  const {
+    move,
+    attacker,
+    defender,
+    weather = 'none',
+    chanceResults,
+    itemsMap,
+  } = input;
+  const moveId = move.id.trim().toLowerCase();
+  const effectText = move.effectIt ?? '';
+  const safeDamage = Math.max(0, Math.floor(input.damageDealt));
+  const eventsIt: string[] = [];
+
+  // 1. Drain / Assorbimento PS
+  const isDrainMove =
+    DRAIN_MOVE_IDS.has(moveId) ||
+    /met[àa]\s+del\s+danno\s+inflitto/i.test(effectText);
+  const drainHealHp =
+    isDrainMove && safeDamage > 0 ? Math.floor(safeDamage / 2) : 0;
+  if (drainHealHp > 0) {
+    eventsIt.push(
+      `${attacker.nickname} assorbe ${drainHealHp} PS con ${move.nameIt}!`,
+    );
+  }
+
+  // 2. Conchinella (Shell Bell)
+  const attackerHeldMeta = getHeldItemBattleMetadata(
+    attacker.heldItem,
+    itemsMap,
+  );
+  const shellBellHealHp =
+    safeDamage > 0 ? attackerHeldMeta.shellBellHealHp : 0;
+  if (shellBellHealHp > 0) {
+    eventsIt.push(
+      `${attacker.nickname} recupera ${shellBellHealHp} PS grazie a Conchinella!`,
+    );
+  }
+  const attackerHealHp = drainHealHp + shellBellHealHp;
+
+  // 3. Meteo (+ Roccia Meteo)
+  const nextWeather = detectWeatherFromMove(move);
+  let weatherRockBonusRounds = 0;
+  let weatherRounds = 0;
+  if (nextWeather) {
+    weatherRockBonusRounds = getWeatherRockBonusRounds(
+      attacker.heldItem,
+      nextWeather,
+      itemsMap,
+    );
+    weatherRounds = BASE_WEATHER_ROUNDS + weatherRockBonusRounds;
+    eventsIt.push(
+      `${move.nameIt} attiva il Meteo ${WEATHER_LABELS_IT[nextWeather]} per ${weatherRounds} Round${
+        weatherRockBonusRounds > 0
+          ? ` (+${weatherRockBonusRounds} da Roccia Meteo)`
+          : ''
+      }.`,
+    );
+  }
+
+  // 4. Campi (Terrain)
+  const nextTerrain = TERRAIN_MOVE_MAP[moveId] ?? null;
+  const terrainRounds = nextTerrain ? BASE_TERRAIN_ROUNDS : 0;
+  if (nextTerrain) {
+    eventsIt.push(
+      `${move.nameIt} attiva ${TERRAIN_LABELS_IT[nextTerrain]} (${terrainRounds} Round).`,
+    );
+  }
+
+  // 5. Schermi (Screens)
+  const rawScreen = SCREEN_MOVE_MAP[moveId] ?? null;
+  let addAttackerScreen: ScreenId | null = null;
+  let screenRounds = 0;
+  if (rawScreen === 'aurora-veil') {
+    const activeWeather = nextWeather ?? weather;
+    if (activeWeather === 'hail') {
+      addAttackerScreen = 'aurora-veil';
+      screenRounds = BASE_SCREEN_ROUNDS;
+      eventsIt.push(
+        `${move.nameIt} attiva ${SCREEN_LABELS_IT['aurora-veil']} sul lato di ${attacker.nickname} (${screenRounds} Round).`,
+      );
+    } else {
+      eventsIt.push(
+        `Velaurora fallisce: richiede Meteo Grandine / Neve attivo.`,
+      );
+    }
+  } else if (rawScreen) {
+    addAttackerScreen = rawScreen;
+    screenRounds = BASE_SCREEN_ROUNDS;
+    eventsIt.push(
+      `${move.nameIt} attiva ${SCREEN_LABELS_IT[rawScreen]} sul lato di ${attacker.nickname} (${screenRounds} Round).`,
+    );
+  }
+
+  // 6. Trappole d'ingresso (Entry Hazards)
+  const addDefenderHazard = HAZARD_MOVE_MAP[moveId] ?? null;
+  if (addDefenderHazard) {
+    eventsIt.push(
+      `${move.nameIt} posiziona ${HAZARD_LABELS_IT[addDefenderHazard]} sul lato avversario!`,
+    );
+  }
+
+  // 7. Mosse Pivot / Sostituzione
+  const triggersPivotSwitch =
+    PIVOT_MOVE_IDS.has(moveId) ||
+    /sostituzione dell['’]utilizzatore/i.test(effectText);
+  const passesStatBoosts = moveId === 'staffetta' || moveId === 'baton-pass';
+  const preservesInitiativeAndActions = triggersPivotSwitch;
+  if (triggersPivotSwitch) {
+    eventsIt.push(
+      `${move.nameIt}: ${attacker.nickname} può effettuare una Sostituzione mantenendo Iniziativa e Azioni${
+        passesStatBoosts ? ' (trasferisce gli aumenti di Statistica)' : ''
+      }.`,
+    );
+  }
+
+  // 8. Badge Volatili (Tentennamento & Intrappolamento)
+  const flinchFromChance = Boolean(
+    chanceResults?.some((r) => r.status === 'flinch' && r.roll.triggered),
+  );
+  const applyFlinchToDefender =
+    flinchFromChance || GUARANTEED_FLINCH_MOVE_IDS.has(moveId);
+  if (applyFlinchToDefender) {
+    eventsIt.push(`${defender?.nickname ?? 'Il bersaglio'} Tentenna!`);
+  }
+
+  const applyTrappedRoundsToDefender = detectTrappedRoundsFromMove(move);
+  if (applyTrappedRoundsToDefender > 0) {
+    eventsIt.push(
+      `${defender?.nickname ?? 'Il bersaglio'} è Intrappolato (${
+        applyTrappedRoundsToDefender >= 99
+          ? 'intera scena'
+          : `${applyTrappedRoundsToDefender} Round`
+      })!`,
+    );
+  }
+
+  return {
+    drainHealHp,
+    shellBellHealHp,
+    attackerHealHp,
+    nextWeather,
+    weatherRounds,
+    weatherRockBonusRounds,
+    nextTerrain,
+    terrainRounds,
+    addAttackerScreen,
+    screenRounds,
+    addDefenderHazard,
+    triggersPivotSwitch,
+    passesStatBoosts,
+    preservesInitiativeAndActions,
+    applyFlinchToDefender,
+    applyTrappedRoundsToDefender,
+    eventsIt,
+  };
+}
+
+/** Applies volatile badges (flinched / trappedRounds) immutably to a Pokémon. */
+export function applyVolatileBadges(
+  pokemon: PokemonInstance,
+  badges: { flinched?: boolean; trappedRounds?: number },
+): PokemonInstance {
+  let next = pokemon;
+  if (badges.flinched) {
+    next = { ...next, flinched: true };
+  }
+  if (badges.trappedRounds && badges.trappedRounds > 0) {
+    const nextTrapped = Math.max(
+      next.trappedRounds ?? 0,
+      Math.floor(badges.trappedRounds),
+    );
+    next = { ...next, trappedRounds: nextTrapped };
+  }
+  return next;
+}
+
+/** Clears Tentennamento (flinched) at the end of a Pokémon's action/turn. */
+export function clearFlinchAfterAction(
+  pokemon: PokemonInstance,
+): PokemonInstance {
+  if (!pokemon.flinched) return pokemon;
+  return { ...pokemon, flinched: false };
+}
+
+/**
+ * Cleans up volatile badges at end of round:
+ * - Clears flinched
+ * - Decrements trappedRounds (if < 99) and frees the Pokémon at 0
+ */
+export function tickVolatileBadgesEndOfRound(pokemon: PokemonInstance): {
+  updatedPokemon: PokemonInstance;
+  events: string[];
+} {
+  const events: string[] = [];
+  let updated: PokemonInstance = pokemon;
+
+  if (updated.flinched) {
+    updated = { ...updated, flinched: false };
+  }
+
+  if (updated.trappedRounds && updated.trappedRounds > 0) {
+    if (updated.trappedRounds < 99) {
+      const nextRounds = Math.max(0, updated.trappedRounds - 1);
+      updated = { ...updated, trappedRounds: nextRounds };
+      if (nextRounds === 0) {
+        events.push(`${pokemon.nickname} si libera dall'Intrappolamento!`);
+      }
+    }
+  }
+
+  return { updatedPokemon: updated, events };
+}
+
+// ---------------------------------------------------------------------------
+// Preview Efficacia Tipo per la UI Arena (Blocco 2.0-B)
+// ---------------------------------------------------------------------------
+
+export type MoveEffectivenessTag =
+  | 'super'
+  | 'not_very'
+  | 'immune'
+  | 'neutral'
+  | 'none';
+
+export interface MoveEffectivenessPreview {
+  tag: MoveEffectivenessTag;
+  modifier: -2 | -1 | 0 | 1 | 2;
+  multiplier: number;
+  immune: boolean;
+  labelIt: string;
+  shortLabelIt: string;
+  effectiveDefenderTypes: PokemonType[];
+}
+
+/**
+ * Computes a concise type-effectiveness preview of a move against the active defender,
+ * accounting for Support moves ('none'), active defender Tera Type, and known ability/item immunities.
+ */
+export function getMoveEffectivenessPreview(
+  move: Pick<MoveData, 'type' | 'category' | 'isSound'>,
+  defender: Pick<PokemonInstance, 'abilityId' | 'heldItem'>,
+  defenderSpecies: Pick<PokemonSpecies, 'types'>,
+  typeChart: TypeChart,
+  options?: {
+    defenderTransform?: ActiveTransformation;
+    attackerAbilityId?: string;
+  },
+): MoveEffectivenessPreview {
+  const effectiveDefenderTypes: PokemonType[] =
+    options?.defenderTransform?.kind === 'terastallize' &&
+    options.defenderTransform.teraType
+      ? [options.defenderTransform.teraType]
+      : [...defenderSpecies.types];
+
+  if (move.category === 'Support') {
+    return {
+      tag: 'none',
+      modifier: 0,
+      multiplier: 1,
+      immune: false,
+      labelIt: 'Supporto',
+      shortLabelIt: '—',
+      effectiveDefenderTypes,
+    };
+  }
+
+  const attackerAb = normalizeAbilityId(options?.attackerAbilityId);
+  const isMoldBreaker =
+    attackerAb === 'mold-breaker' ||
+    attackerAb === 'teravolt' ||
+    attackerAb === 'turboblaze';
+  const effectiveDefenderAbility = isMoldBreaker
+    ? undefined
+    : defender.abilityId;
+
+  if (move.isSound && hasAbility(effectiveDefenderAbility, 'soundproof')) {
+    return {
+      tag: 'immune',
+      modifier: 0,
+      multiplier: 0,
+      immune: true,
+      labelIt: 'Immune (Antisuono)',
+      shortLabelIt: 'Immune',
+      effectiveDefenderTypes,
+    };
+  }
+
+  const eff = getTypeEffectiveness(
+    move.type,
+    effectiveDefenderTypes,
+    typeChart,
+    effectiveDefenderAbility,
+    defender.heldItem,
+  );
+
+  if (eff.immune) {
+    return {
+      tag: 'immune',
+      modifier: 0,
+      multiplier: 0,
+      immune: true,
+      labelIt: eff.labelIt,
+      shortLabelIt: 'Immune',
+      effectiveDefenderTypes,
+    };
+  }
+
+  if (eff.modifier === 2) {
+    return {
+      tag: 'super',
+      modifier: 2,
+      multiplier: 4,
+      immune: false,
+      labelIt: eff.labelIt,
+      shortLabelIt: 'Super (+2)',
+      effectiveDefenderTypes,
+    };
+  }
+  if (eff.modifier === 1) {
+    return {
+      tag: 'super',
+      modifier: 1,
+      multiplier: 2,
+      immune: false,
+      labelIt: eff.labelIt,
+      shortLabelIt: 'Super (+1)',
+      effectiveDefenderTypes,
+    };
+  }
+  if (eff.modifier === -1) {
+    return {
+      tag: 'not_very',
+      modifier: -1,
+      multiplier: 0.5,
+      immune: false,
+      labelIt: eff.labelIt,
+      shortLabelIt: 'Poco (−1)',
+      effectiveDefenderTypes,
+    };
+  }
+  if (eff.modifier === -2) {
+    return {
+      tag: 'not_very',
+      modifier: -2,
+      multiplier: 0.25,
+      immune: false,
+      labelIt: eff.labelIt,
+      shortLabelIt: 'Quasi 0 (−2)',
+      effectiveDefenderTypes,
+    };
+  }
+
+  return {
+    tag: 'neutral',
+    modifier: 0,
+    multiplier: 1,
+    immune: false,
+    labelIt: eff.labelIt,
+    shortLabelIt: 'Neutro',
+    effectiveDefenderTypes,
+  };
+}

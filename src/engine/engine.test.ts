@@ -21,6 +21,7 @@ import {
   applyNonStackingStatChange,
   applyRewardToTrainerAndTeam,
   applyTmItemToPokemon,
+  applyVolatileBadges,
   attemptCapture,
   buyItem,
   calculateAccuracyPool,
@@ -29,6 +30,7 @@ import {
   calculateDerivedStats,
   calculateTrainerDerivedStats,
   canOvercomeLimits,
+  clearFlinchAfterAction,
   compareSkillCheckResults,
   createPokemonFromSpecies,
   createSecretMasterRoll,
@@ -47,24 +49,30 @@ import {
   generateQuickNpcProfile,
   generateTravelComplication,
   generateWildPokemon,
+  getAvailableTransformations,
   getBallConsumptionDelta,
   getDisobedienceStatus,
   getDynamaxMoveNameIt,
   getEntryAbilityPrompt,
+  getEvolutionReadiness,
   getInventoryCount,
   getLearnableMovesForRank,
   getMorphosynchroInfo,
+  getMoveEffectivenessPreview,
   getNarrativeAbilityReminders,
   getPainPenalization,
   getRetrainTpCost,
   getSellPrice,
   getSpentPoints,
   getTypeEffectiveness,
+  getZCrystalType,
   getZMoveMaxEffects,
   hasAbility,
   inflictStatus,
   learnMoveOvercomeLimits,
   maintainMegaEvolution,
+  mapMoveToDynamaxMove,
+  mapMovesToDynamaxMoves,
   normalizeAbilityId,
   normalizeSceneClock,
   normalizeTrainer,
@@ -75,7 +83,9 @@ import {
   rememberMoveWithTp,
   resolveEntryHazardsOnSwitch,
   resolveMultiHitAttack,
+  resolveOneHpSurvival,
   resolveOpposedSkillCheck,
+  resolvePostMoveEffects,
   resolveReaction,
   retrainPokemon,
   rollAccuracy,
@@ -102,7 +112,14 @@ import {
   sellItem,
   teachMoveViaTutor,
   tickTransformationEndOfRound,
+  tickVolatileBadgesEndOfRound,
 } from './index';
+import {
+  getHeldItemBattleMetadata,
+  getHeldItemWarnings,
+  getWeatherRockBonusRounds,
+  tryTriggerHeldBerry,
+} from './heldItems';
 import type {
   AbilityData,
   ItemData,
@@ -2734,14 +2751,682 @@ describe('alpha-1.1.S Blocco 4: Tiro Contrapposto, Cheat-Sheet & 3 Micro-Generat
   });
 });
 
+describe('alpha-2.0.S Blocco 2.0-A & 2.0-B: Trasformazioni, Bacche, Vigore/Focalnastro, Post-Mossa, Efficacia & Evoluzione', () => {
+  const itemsList = itemsData as ItemData[];
+  const itemsMap = Object.fromEntries(itemsList.map((i) => [i.id, i])) as Record<
+    string,
+    ItemData
+  >;
 
+  it('detects available transformations (Mega, Mossa Z, Dynamax/Gigamax, Teracristallizzazione) and maps Dynamax moves (2.0-A)', () => {
+    const charizard = createPokemonFromSpecies(
+      speciesMap.charizard,
+      'expert',
+      movesMap,
+    );
+    charizard.knownMoveIds = ['ember', 'tackle', 'riflesso'];
+    charizard.heldItem = 'megapietra';
+    charizard.canGigamax = true;
+    charizard.teraType = 'Water';
 
+    const trainer = normalizeTrainer({
+      name: 'Red',
+      megaCharges: 4,
+      inventory: {
+        pietrachiave: 1,
+        'cerchio-z': 1,
+        'polsino-dynamax': 1,
+        terasfera: 1,
+      },
+    });
 
+    const knownMoves = [movesMap.ember, movesMap.tackle, movesMap.riflesso];
 
+    const resMega = getAvailableTransformations(
+      trainer,
+      charizard,
+      speciesMap.charizard,
+      knownMoves,
+      {
+        allSpecies: pokedex,
+        hasMegaForm: true,
+        dynamaxSpotActive: true,
+        itemsMap,
+      },
+    );
+    expect(resMega.mega.available).toBe(true);
+    expect(resMega.mega.chargesRemaining).toBe(4);
+    expect(resMega.dynamax.available).toBe(true);
+    expect(resMega.dynamax.mode).toBe('gigamax');
+    expect(resMega.terastallize.available).toBe(true);
+    expect(resMega.terastallize.teraType).toBe('Water');
+    expect(resMega.zMove.available).toBe(false); // holding megapietra, not Z-crystal
 
+    // Switch held item to Pirium Z -> Z-Move unlocked for Fire moves
+    expect(getZCrystalType('pirium-z', itemsMap)).toBe('Fire');
+    const zCharizard = { ...charizard, heldItem: 'pirium-z' };
+    const resZ = getAvailableTransformations(
+      trainer,
+      zCharizard,
+      speciesMap.charizard,
+      knownMoves,
+      { itemsMap, teraUsedInBattle: true },
+    );
+    expect(resZ.zMove.available).toBe(true);
+    expect(resZ.zMove.compatibleZMoveIds).toEqual(['ember']);
+    expect(resZ.terastallize.available).toBe(false);
+    expect(resZ.dynamax.available).toBe(false); // no dynamax spot
 
+    // Master override unlocks transformations even without items
+    const bareTrainer = normalizeTrainer({ name: 'Novizio', inventory: {} });
+    const resFree = getAvailableTransformations(
+      bareTrainer,
+      zCharizard,
+      speciesMap.charizard,
+      knownMoves,
+      { allowFreeTransformations: true, hasMegaForm: true },
+    );
+    expect(resFree.mega.available).toBe(true);
+    expect(resFree.dynamax.available).toBe(true);
+    expect(resFree.terastallize.available).toBe(true);
 
+    // Dynamax move mapping
+    const singleMap = mapMoveToDynamaxMove(movesMap.ember, false);
+    expect(singleMap.dynamaxNameIt).toBe('Dynafiammata');
+    expect(singleMap.bonusDamageDice).toBe(2);
+    expect(singleMap.isBarrier).toBe(false);
 
+    const mappedList = mapMovesToDynamaxMoves(knownMoves, true);
+    expect(mappedList).toHaveLength(3);
+    expect(mappedList[2].dynamaxNameIt).toBe('Dynabarriera');
+    expect(mappedList[2].isBarrier).toBe(true);
+    expect(mappedList[2].bonusDamageDice).toBe(0);
+  });
 
+  it('auto-triggers held berries, weather rock bonus rounds, and non-blocking held item warnings (2.0-A)', () => {
+    const pikachu = createPokemonFromSpecies(
+      speciesMap.pikachu,
+      'rookie',
+      movesMap,
+    );
+    const derived = calculateDerivedStats(pikachu, speciesMap.pikachu, 'videogame');
 
+    // Baccacedro does NOT trigger above 50% HP
+    pikachu.heldItem = 'baccacedro';
+    pikachu.currentHp = derived.maxHp;
+    const noTrig = tryTriggerHeldBerry(
+      pikachu,
+      speciesMap.pikachu,
+      'videogame',
+      itemsMap,
+    );
+    expect(noTrig.triggered).toBe(false);
+    expect(noTrig.updatedPokemon.heldItem).toBe('baccacedro');
 
+    // Baccacedro triggers at <= 50% HP, heals +3 HP, cures 1 lethal, consumes item
+    pikachu.currentHp = Math.floor(derived.maxHp / 2);
+    pikachu.lethalDamage = 2;
+    const sitrusTrig = tryTriggerHeldBerry(
+      pikachu,
+      speciesMap.pikachu,
+      'videogame',
+      itemsMap,
+    );
+    expect(sitrusTrig.triggered).toBe(true);
+    expect(sitrusTrig.consumedItemId).toBe('baccacedro');
+    expect(sitrusTrig.updatedPokemon.heldItem).toBeUndefined();
+    expect(sitrusTrig.updatedPokemon.currentHp).toBe(
+      Math.min(derived.maxHp, pikachu.currentHp + 3),
+    );
+    expect(sitrusTrig.updatedPokemon.lethalDamage).toBe(1);
+    expect(sitrusTrig.logText).toContain('Baccacedro');
+
+    // Baccaprugna cures status ailment automatically
+    const burned = inflictStatus(
+      { ...pikachu, currentHp: derived.maxHp, heldItem: 'baccaprugna' },
+      speciesMap.pikachu,
+      'burn1',
+    ).updatedPokemon;
+    const lumTrig = tryTriggerHeldBerry(
+      burned,
+      speciesMap.pikachu,
+      'videogame',
+      itemsMap,
+    );
+    expect(lumTrig.triggered).toBe(true);
+    expect(lumTrig.updatedPokemon.statuses).toHaveLength(0);
+    expect(lumTrig.updatedPokemon.heldItem).toBeUndefined();
+
+    // Weather rocks & battle metadata & warnings
+    expect(getWeatherRockBonusRounds('rocciaumida', 'rain', itemsMap)).toBe(3);
+    expect(getWeatherRockBonusRounds('rocciaumida', 'sunny', itemsMap)).toBe(0);
+    expect(getHeldItemBattleMetadata('focalnastro', itemsMap).focusSash).toBe(
+      true,
+    );
+    expect(
+      getHeldItemBattleMetadata('conchinella', itemsMap).shellBellHealHp,
+    ).toBe(1);
+
+    const vestWarn = getHeldItemWarnings(
+      { ...pikachu, heldItem: 'corpetto-assalto' },
+      movesMap.riflesso,
+      itemsMap,
+    );
+    expect(vestWarn.length).toBeGreaterThan(0);
+  });
+
+  it('resolves 1 HP survival (Vigore / Focalnastro) at full HP only and Conchinella healing (2.0-B)', () => {
+    const geodude = createPokemonFromSpecies(
+      speciesMap.geodude,
+      'rookie',
+      movesMap,
+      { abilityId: 'vigore' },
+    );
+    // Vigore at full HP -> survives at 1 HP without consuming item
+    const sturdyRes = resolveOneHpSurvival(
+      geodude,
+      speciesMap.geodude,
+      99,
+      'videogame',
+      { itemsMap },
+    );
+    expect(sturdyRes.survivedAtOneHp).toBe(true);
+    expect(sturdyRes.resultingHp).toBe(1);
+    expect(sturdyRes.sturdyTriggered).toBe(true);
+    expect(sturdyRes.consumeFocusSash).toBe(false);
+    expect(sturdyRes.logNoteIt).toContain('Vigore');
+
+    // Vigore below full HP -> faints normally
+    const woundedGeodude = { ...geodude, currentHp: geodude.currentHp - 1 };
+    const sturdyFail = resolveOneHpSurvival(
+      woundedGeodude,
+      speciesMap.geodude,
+      99,
+      'videogame',
+      { itemsMap },
+    );
+    expect(sturdyFail.survivedAtOneHp).toBe(false);
+    expect(sturdyFail.resultingHp).toBe(0);
+
+    // Focalnastro at full HP -> survives at 1 HP and marks sash consumed
+    const pika = createPokemonFromSpecies(
+      speciesMap.pikachu,
+      'rookie',
+      movesMap,
+    );
+    pika.heldItem = 'focalnastro';
+    const sashRes = applyDamageToPokemon(
+      pika,
+      speciesMap.pikachu,
+      99,
+      'videogame',
+      { itemsMap },
+    );
+    expect(sashRes.focusSashTriggered).toBe(true);
+    expect(sashRes.consumeFocusSash).toBe(true);
+    expect(sashRes.updatedPokemon.currentHp).toBe(1);
+    expect(sashRes.updatedPokemon.heldItem).toBeUndefined();
+    expect(sashRes.survivalNoteIt).toContain('Focalnastro');
+
+    // Focalnastro below full HP -> does NOT trigger
+    const woundedPika = { ...pika, currentHp: pika.currentHp - 1 };
+    const sashFail = applyDamageToPokemon(
+      woundedPika,
+      speciesMap.pikachu,
+      99,
+      'videogame',
+      { itemsMap },
+    );
+    expect(sashFail.focusSashTriggered).toBe(false);
+    expect(sashFail.fainted).toBe(true);
+    expect(sashFail.updatedPokemon.currentHp).toBe(0);
+
+    // Conchinella healing in rollDamage when damage > 0
+    const charmander = createPokemonFromSpecies(
+      speciesMap.charmander,
+      'rookie',
+      movesMap,
+    );
+    charmander.heldItem = 'conchinella';
+    const bulbasaur = createPokemonFromSpecies(
+      speciesMap.bulbasaur,
+      'rookie',
+      movesMap,
+    );
+    const dmgWithBell = rollDamage(
+      {
+        attacker: charmander,
+        attackerSpecies: speciesMap.charmander,
+        defender: bulbasaur,
+        defenderSpecies: speciesMap.bulbasaur,
+        move: movesMap.ember,
+        defenseMode: 'videogame',
+      },
+      typeChart,
+      seqRng([6, 5, 4, 2]),
+    );
+    expect(dmgWithBell.finalDamage).toBeGreaterThan(0);
+    expect(dmgWithBell.shellBellHealToAttacker).toBe(1);
+    expect(dmgWithBell.shellBellNote).toContain('Conchinella');
+
+    // Conchinella does NOT heal when damage == 0 (resisted)
+    const squirtle = createPokemonFromSpecies(
+      speciesMap.squirtle,
+      'rookie',
+      movesMap,
+    );
+    const zeroDmgBell = rollDamage(
+      {
+        attacker: charmander,
+        attackerSpecies: speciesMap.charmander,
+        defender: squirtle,
+        defenderSpecies: speciesMap.squirtle,
+        move: movesMap.ember,
+        defenseMode: 'videogame',
+      },
+      typeChart,
+      seqRng([1, 2, 3]),
+    );
+    expect(zeroDmgBell.finalDamage).toBe(0);
+    expect(zeroDmgBell.shellBellHealToAttacker).toBeUndefined();
+  });
+
+  it('resolves post-move effects deterministically: Drain, Shell Bell, Weather+Rock, Terrain, Screens, Hazards, Pivot & Volatile badges (2.0-B)', () => {
+    const attacker = createPokemonFromSpecies(
+      speciesMap.bulbasaur,
+      'standard',
+      movesMap,
+    );
+    const defender = createPokemonFromSpecies(
+      speciesMap.squirtle,
+      'standard',
+      movesMap,
+    );
+
+    // 1. Drain move (Gigassorbimento) + Conchinella
+    const drainRes = resolvePostMoveEffects({
+      move: movesMap.gigassorbimento,
+      damageDealt: 5,
+      attacker: { ...attacker, heldItem: 'conchinella' },
+      defender,
+      itemsMap,
+    });
+    expect(drainRes.drainHealHp).toBe(2); // floor(5 / 2)
+    expect(drainRes.shellBellHealHp).toBe(1);
+    expect(drainRes.attackerHealHp).toBe(3);
+
+    // 2. Weather move + matching Weather Rock (Pioggiadanza + Rocciaumida = 7 rounds)
+    const rainRockRes = resolvePostMoveEffects({
+      move: movesMap.pioggiadanza,
+      damageDealt: 0,
+      attacker: { ...attacker, heldItem: 'rocciaumida' },
+      defender,
+      itemsMap,
+    });
+    expect(rainRockRes.nextWeather).toBe('rain');
+    expect(rainRockRes.weatherRockBonusRounds).toBe(3);
+    expect(rainRockRes.weatherRounds).toBe(7);
+
+    // Weather move without rock = 4 rounds
+    const sunRes = resolvePostMoveEffects({
+      move: movesMap.giornodisole,
+      damageDealt: 0,
+      attacker,
+      defender,
+    });
+    expect(sunRes.nextWeather).toBe('sunny');
+    expect(sunRes.weatherRounds).toBe(4);
+
+    // 3. Terrain (Campo Erboso)
+    const terrainRes = resolvePostMoveEffects({
+      move: movesMap['campo-erboso'],
+      damageDealt: 0,
+      attacker,
+      defender,
+    });
+    expect(terrainRes.nextTerrain).toBe('grassy');
+    expect(terrainRes.terrainRounds).toBe(4);
+
+    // 4. Screens (Riflesso, Velaurora requires hail)
+    const reflectRes = resolvePostMoveEffects({
+      move: movesMap.riflesso,
+      damageDealt: 0,
+      attacker,
+      defender,
+    });
+    expect(reflectRes.addAttackerScreen).toBe('reflect');
+    expect(reflectRes.screenRounds).toBe(4);
+
+    const veilNoHail = resolvePostMoveEffects({
+      move: movesMap.velaurora,
+      damageDealt: 0,
+      attacker,
+      defender,
+      weather: 'none',
+    });
+    expect(veilNoHail.addAttackerScreen).toBeNull();
+
+    const veilWithHail = resolvePostMoveEffects({
+      move: movesMap.velaurora,
+      damageDealt: 0,
+      attacker,
+      defender,
+      weather: 'hail',
+    });
+    expect(veilWithHail.addAttackerScreen).toBe('aurora-veil');
+
+    // 5. Entry Hazard (Levitoroccia)
+    const hazardRes = resolvePostMoveEffects({
+      move: movesMap.levitoroccia,
+      damageDealt: 0,
+      attacker,
+      defender,
+    });
+    expect(hazardRes.addDefenderHazard).toBe('stealth-rock');
+
+    // 6. Pivot moves (Retromarcia & Staffetta)
+    const uturnRes = resolvePostMoveEffects({
+      move: movesMap.retromarcia,
+      damageDealt: 2,
+      attacker,
+      defender,
+    });
+    expect(uturnRes.triggersPivotSwitch).toBe(true);
+    expect(uturnRes.preservesInitiativeAndActions).toBe(true);
+    expect(uturnRes.passesStatBoosts).toBe(false);
+
+    const batonRes = resolvePostMoveEffects({
+      move: movesMap.staffetta,
+      damageDealt: 0,
+      attacker,
+      defender,
+    });
+    expect(batonRes.triggersPivotSwitch).toBe(true);
+    expect(batonRes.passesStatBoosts).toBe(true);
+
+    // 7. Volatile badges: Flinch (Bruciapelo) & Trapping (Turbofuoco) + cleanup helpers
+    const flinchRes = resolvePostMoveEffects({
+      move: movesMap.bruciapelo,
+      damageDealt: 1,
+      attacker,
+      defender,
+    });
+    expect(flinchRes.applyFlinchToDefender).toBe(true);
+
+    const trapRes = resolvePostMoveEffects({
+      move: movesMap.turbofuoco,
+      damageDealt: 2,
+      attacker,
+      defender,
+    });
+    expect(trapRes.applyTrappedRoundsToDefender).toBe(4);
+
+    let badged = applyVolatileBadges(defender, {
+      flinched: true,
+      trappedRounds: 2,
+    });
+    expect(badged.flinched).toBe(true);
+    expect(badged.trappedRounds).toBe(2);
+
+    badged = clearFlinchAfterAction(badged);
+    expect(badged.flinched).toBe(false);
+    expect(badged.trappedRounds).toBe(2);
+
+    const tick1 = tickVolatileBadgesEndOfRound(badged);
+    expect(tick1.updatedPokemon.trappedRounds).toBe(1);
+    expect(tick1.events).toHaveLength(0);
+
+    const tick2 = tickVolatileBadgesEndOfRound(tick1.updatedPokemon);
+    expect(tick2.updatedPokemon.trappedRounds).toBe(0);
+    expect(tick2.events).toHaveLength(1);
+  });
+
+  it('computes concise move effectiveness previews including Support, Tera Type, and Ability immunities (2.0-B)', () => {
+    const bulbasaur = createPokemonFromSpecies(
+      speciesMap.bulbasaur,
+      'rookie',
+      movesMap,
+    );
+    const charizard = createPokemonFromSpecies(
+      speciesMap.charizard,
+      'expert',
+      movesMap,
+    );
+
+    // Support move -> 'none'
+    const supportPrev = getMoveEffectivenessPreview(
+      movesMap.riflesso,
+      bulbasaur,
+      speciesMap.bulbasaur,
+      typeChart,
+    );
+    expect(supportPrev.tag).toBe('none');
+
+    // Super effective (+1 -> 2x) and double super effective (+2 -> 4x)
+    const fireVsBulba = getMoveEffectivenessPreview(
+      movesMap.ember,
+      bulbasaur,
+      speciesMap.bulbasaur,
+      typeChart,
+    );
+    expect(fireVsBulba.tag).toBe('super');
+    expect(fireVsBulba.multiplier).toBe(2);
+
+    const rockVsCharizard = getMoveEffectivenessPreview(
+      { type: 'Rock', category: 'Physical' },
+      charizard,
+      speciesMap.charizard,
+      typeChart,
+    );
+    expect(rockVsCharizard.tag).toBe('super');
+    expect(rockVsCharizard.modifier).toBe(2);
+    expect(rockVsCharizard.multiplier).toBe(4);
+
+    // Tera Type overrides defender defensive typing (Charizard Tera Water resists Fire!)
+    const fireVsTeraWaterCharizard = getMoveEffectivenessPreview(
+      movesMap.ember,
+      charizard,
+      speciesMap.charizard,
+      typeChart,
+      {
+        defenderTransform: { kind: 'terastallize', teraType: 'Water' },
+      },
+    );
+    expect(fireVsTeraWaterCharizard.tag).toBe('not_very');
+    expect(fireVsTeraWaterCharizard.multiplier).toBe(0.5);
+    expect(fireVsTeraWaterCharizard.effectiveDefenderTypes).toEqual(['Water']);
+
+    // Ability immunities (Levitazione, Assorbacqua, Assorbivolt, Fuocardore, Mangiaerba)
+    const groundVsLevitate = getMoveEffectivenessPreview(
+      { type: 'Ground', category: 'Physical' },
+      { abilityId: 'levitazione' },
+      speciesMap.pikachu,
+      typeChart,
+    );
+    expect(groundVsLevitate.tag).toBe('immune');
+    expect(groundVsLevitate.multiplier).toBe(0);
+
+    const waterVsAbsorb = getMoveEffectivenessPreview(
+      movesMap['water-gun'],
+      { abilityId: 'assorbacqua' },
+      speciesMap.charmander,
+      typeChart,
+    );
+    expect(waterVsAbsorb.tag).toBe('immune');
+
+    const electricVsVoltAbsorb = getMoveEffectivenessPreview(
+      movesMap['thunder-shock'],
+      { abilityId: 'assorbivolt' },
+      speciesMap.squirtle,
+      typeChart,
+    );
+    expect(electricVsVoltAbsorb.tag).toBe('immune');
+
+    const fireVsFlashFire = getMoveEffectivenessPreview(
+      movesMap.ember,
+      { abilityId: 'fuocardore' },
+      speciesMap.bulbasaur,
+      typeChart,
+    );
+    expect(fireVsFlashFire.tag).toBe('immune');
+
+    const grassVsSapSipper = getMoveEffectivenessPreview(
+      movesMap['vine-whip'],
+      { abilityId: 'mangiaerba' },
+      speciesMap.squirtle,
+      typeChart,
+    );
+    expect(grassVsSapSipper.tag).toBe('immune');
+
+    // Mold Breaker bypasses Levitate
+    const groundVsLevitateMoldBreaker = getMoveEffectivenessPreview(
+      { type: 'Ground', category: 'Physical' },
+      { abilityId: 'levitazione' },
+      speciesMap.pikachu,
+      typeChart,
+      { attackerAbilityId: 'rompiforma' },
+    );
+    expect(groundVsLevitateMoldBreaker.tag).toBe('super');
+  });
+
+  it('evaluates evolution readiness for Rank/TP, Happiness/Loyalty, and Evolution Stones in Trainer bag (2.0-B)', () => {
+    // 1. Final stage cannot evolve
+    const charizard = createPokemonFromSpecies(
+      speciesMap.charizard,
+      'expert',
+      movesMap,
+    );
+    const finalRes = getEvolutionReadiness(
+      charizard,
+      speciesMap.charizard,
+      pokedex,
+    );
+    expect(finalRes.canEvolveAtAll).toBe(false);
+    expect(finalRes.isReady).toBe(false);
+
+    // 2. Rank / TP / Victories (Bulbasaur: Medio -> 30 PA or Standard rank)
+    const bulba = createPokemonFromSpecies(
+      speciesMap.bulbasaur,
+      'rookie',
+      movesMap,
+    );
+    const bulbaNotReady = getEvolutionReadiness(
+      bulba,
+      speciesMap.bulbasaur,
+      pokedex,
+    );
+    expect(bulbaNotReady.isReady).toBe(false);
+    expect(bulbaNotReady.requiredTp).toBe(30);
+
+    const bulbaReadyByTp = getEvolutionReadiness(
+      { ...bulba, trainingPoints: 30 },
+      speciesMap.bulbasaur,
+      pokedex,
+    );
+    expect(bulbaReadyByTp.isReady).toBe(true);
+    expect(bulbaReadyByTp.readyOptions.map((o) => o.targetSpecies.id)).toContain(
+      'ivysaur',
+    );
+
+    const bulbaReadyByRank = getEvolutionReadiness(
+      { ...bulba, rank: 'standard' },
+      speciesMap.bulbasaur,
+      pokedex,
+    );
+    expect(bulbaReadyByRank.isReady).toBe(true);
+
+    // 3. Stone evolution (Pikachu + Pietratuono in bag)
+    const pika = createPokemonFromSpecies(
+      speciesMap.pikachu,
+      'rookie',
+      movesMap,
+    );
+    const noStoneTrainer = normalizeTrainer({ name: 'Ash', inventory: {} });
+    const pikaNoStone = getEvolutionReadiness(
+      pika,
+      speciesMap.pikachu,
+      pokedex,
+      noStoneTrainer,
+      { itemsMap },
+    );
+    expect(pikaNoStone.isReady).toBe(false);
+    expect(pikaNoStone.requiredStoneItemId).toBeNull();
+
+    const withStoneTrainer = normalizeTrainer({
+      name: 'Ash',
+      inventory: { pietratuono: 1 },
+    });
+    const pikaWithStone = getEvolutionReadiness(
+      pika,
+      speciesMap.pikachu,
+      pokedex,
+      withStoneTrainer,
+      { itemsMap },
+    );
+    expect(pikaWithStone.isReady).toBe(true);
+    expect(pikaWithStone.requiredStoneItemId).toBe('pietratuono');
+    expect(pikaWithStone.readyOptions.map((o) => o.targetSpecies.id)).toContain(
+      'raichu',
+    );
+
+    // 4. Happiness evolution (Pichu: Felicità 4)
+    const pichu = createPokemonFromSpecies(
+      speciesMap.pichu,
+      'starter',
+      movesMap,
+      { happiness: 3 },
+    );
+    expect(
+      getEvolutionReadiness(pichu, speciesMap.pichu, pokedex).isReady,
+    ).toBe(false);
+    const happyPichu = getEvolutionReadiness(
+      { ...pichu, happiness: 4 },
+      speciesMap.pichu,
+      pokedex,
+    );
+    expect(happyPichu.isReady).toBe(true);
+    expect(happyPichu.readyOptions.map((o) => o.targetSpecies.id)).toContain(
+      'pikachu',
+    );
+
+    // 5. Loyalty evolution (Riolu: Lealtà 5)
+    const riolu = createPokemonFromSpecies(
+      speciesMap.riolu,
+      'rookie',
+      movesMap,
+      { loyalty: 4 },
+    );
+    expect(
+      getEvolutionReadiness(riolu, speciesMap.riolu, pokedex).isReady,
+    ).toBe(false);
+    const loyalRiolu = getEvolutionReadiness(
+      { ...riolu, loyalty: 5 },
+      speciesMap.riolu,
+      pokedex,
+    );
+    expect(loyalRiolu.isReady).toBe(true);
+    expect(loyalRiolu.readyOptions.map((o) => o.targetSpecies.id)).toContain(
+      'lucario',
+    );
+
+    // 6. Multi-branch Eevee with Pietrafocaia in bag -> Flareon ready
+    const eevee = createPokemonFromSpecies(
+      speciesMap.eevee,
+      'rookie',
+      movesMap,
+      { happiness: 2 },
+    );
+    const eeveeFire = getEvolutionReadiness(
+      eevee,
+      speciesMap.eevee,
+      pokedex,
+      normalizeTrainer({ name: 'Red', inventory: { pietrafocaia: 1 } }),
+      { itemsMap },
+    );
+    expect(eeveeFire.isReady).toBe(true);
+    expect(eeveeFire.requiredStoneItemId).toBe('pietrafocaia');
+    expect(eeveeFire.readyOptions.map((o) => o.targetSpecies.id)).toContain(
+      'flareon',
+    );
+  });
+});

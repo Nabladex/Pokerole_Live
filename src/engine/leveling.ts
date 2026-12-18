@@ -8,6 +8,7 @@ import {
 } from './ranks';
 import type {
   DefenseRuleMode,
+  ItemData,
   MoveData,
   PhysicalAttributeKey,
   PokemonInstance,
@@ -15,6 +16,7 @@ import type {
   PokemonSpecies,
   RankId,
   SocialAttributeKey,
+  Trainer,
   WildArchetype,
 } from '../types';
 
@@ -922,3 +924,465 @@ export function retrainPokemon(
   };
 }
 
+// ---------------------------------------------------------------------------
+// Readiness Evoluzione & Pietre Evolutive (Blocco 2.0-B)
+// ---------------------------------------------------------------------------
+
+export type EvolutionTriggerKind =
+  | 'rank-or-tp'
+  | 'happiness'
+  | 'loyalty'
+  | 'stone'
+  | 'trade'
+  | 'special';
+
+export interface EvolutionReadinessOption {
+  targetSpecies: PokemonSpecies;
+  triggerKind: EvolutionTriggerKind;
+  isReady: boolean;
+  requiredStoneItemId: string | null;
+  reasonIt: string;
+}
+
+export interface EvolutionReadinessResult {
+  isReady: boolean;
+  canEvolveAtAll: boolean;
+  triggerKind: EvolutionTriggerKind | null;
+  readyOptions: EvolutionReadinessOption[];
+  allOptions: EvolutionReadinessOption[];
+  requiredStoneItemId: string | null;
+  acceptedStoneItemIds: string[];
+  requiredTp: number;
+  requiredRank: RankId | null;
+  requiredHappiness: number | null;
+  requiredLoyalty: number | null;
+  summaryIt: string;
+}
+
+const EVOLUTION_STONE_PATTERNS: Array<{
+  itemId: string;
+  labelIt: string;
+  patterns: string[];
+}> = [
+  {
+    itemId: 'pietrafocaia',
+    labelIt: 'Pietrafocaia',
+    patterns: ['pietrafocaia', 'fire stone'],
+  },
+  {
+    itemId: 'pietraidrica',
+    labelIt: 'Pietraidrica',
+    patterns: ['pietraidrica', 'water stone'],
+  },
+  {
+    itemId: 'pietratuono',
+    labelIt: 'Pietratuono',
+    patterns: ['pietratuono', 'thunder stone'],
+  },
+  {
+    itemId: 'pietrafoglia',
+    labelIt: 'Pietrafoglia',
+    patterns: ['pietrafoglia', 'leaf stone', 'leaf/sun stone'],
+  },
+  {
+    itemId: 'pietralunare',
+    labelIt: 'Pietralunare',
+    patterns: ['pietralunare', 'moon stone'],
+  },
+  {
+    itemId: 'pietragelo',
+    labelIt: 'Pietragelo',
+    patterns: ['pietragelo', 'ice stone'],
+  },
+  {
+    itemId: 'pietrasolare',
+    labelIt: 'Pietrasolare',
+    patterns: ['pietrasolare', 'sun stone'],
+  },
+  {
+    itemId: 'pietrabrillo',
+    labelIt: 'Pietrabrillo',
+    patterns: ['pietrabrillo', 'shiny stone'],
+  },
+  {
+    itemId: 'pietralbore',
+    labelIt: 'Pietralbore',
+    patterns: ['pietralbore', 'dawn stone'],
+  },
+  {
+    itemId: 'neropietra',
+    labelIt: 'Neropietra',
+    patterns: ['neropietra', 'dusk stone'],
+  },
+];
+
+const STONE_LABEL_BY_ID: Record<string, string> = Object.fromEntries(
+  EVOLUTION_STONE_PATTERNS.map((p) => [p.itemId, p.labelIt]),
+);
+
+const CROSS_GEN_EVOLUTION_IDS: Record<string, string[]> = {
+  pichu: ['pikachu'],
+  cleffa: ['clefairy'],
+  igglybuff: ['jigglypuff'],
+  golbat: ['crobat'],
+  chansey: ['blissey'],
+  togepi: ['togetic'],
+  riolu: ['lucario'],
+  eevee: [
+    'vaporeon',
+    'jolteon',
+    'flareon',
+    'espeon',
+    'umbreon',
+    'leafeon',
+    'glaceon',
+    'sylveon',
+  ],
+};
+
+const EEVEE_STONE_TARGETS: Record<string, string> = {
+  vaporeon: 'pietraidrica',
+  jolteon: 'pietratuono',
+  flareon: 'pietrafocaia',
+  leafeon: 'pietrafoglia',
+  glaceon: 'pietragelo',
+};
+
+function detectAcceptedStones(species: PokemonSpecies): string[] {
+  const txt = (species.evolutionInfoIt ?? '').toLowerCase();
+  if (species.id === 'eevee' || txt.includes('metodi differenti')) {
+    return [
+      'pietrafocaia',
+      'pietraidrica',
+      'pietratuono',
+      'pietrafoglia',
+      'pietragelo',
+    ];
+  }
+  const found: string[] = [];
+  for (const spec of EVOLUTION_STONE_PATTERNS) {
+    if (spec.patterns.some((pat) => txt.includes(pat))) {
+      found.push(spec.itemId);
+    }
+  }
+  return found;
+}
+
+function getEvolutionTargetCandidates(
+  species: PokemonSpecies,
+  pokedex: PokemonSpecies[],
+): PokemonSpecies[] {
+  const crossIds = CROSS_GEN_EVOLUTION_IDS[species.id];
+  if (crossIds) {
+    const mapped = crossIds
+      .map((id) => pokedex.find((p) => p.id === id))
+      .filter((p): p is PokemonSpecies => Boolean(p));
+    if (mapped.length > 0) return mapped;
+  }
+
+  const raw = findEvolutionCandidates(species, pokedex);
+  if (species.evolutiveStage === 'First') {
+    const secondStage = raw.filter((sp) => sp.evolutiveStage === 'Second');
+    if (secondStage.length > 0) return secondStage;
+  }
+  return raw;
+}
+
+/**
+ * Pure helper evaluating whether a Pokémon satisfies the evolution criteria
+ * of its Pokédex entry (Rank/TP/Victories, Happiness/Loyalty, or compatible
+ * Evolution Stone available in the Trainer's bag).
+ */
+export function getEvolutionReadiness(
+  pokemon: PokemonInstance,
+  species: PokemonSpecies,
+  pokedex: PokemonSpecies[],
+  trainer?: Pick<Trainer, 'inventory'>,
+  options?: {
+    victories?: number;
+    itemsMap?: Record<string, ItemData>;
+  },
+): EvolutionReadinessResult {
+  if (species.evolutiveStage === 'Final') {
+    return {
+      isReady: false,
+      canEvolveAtAll: false,
+      triggerKind: null,
+      readyOptions: [],
+      allOptions: [],
+      requiredStoneItemId: null,
+      acceptedStoneItemIds: [],
+      requiredTp: 0,
+      requiredRank: null,
+      requiredHappiness: null,
+      requiredLoyalty: null,
+      summaryIt: `${species.name} è già allo stadio evolutivo finale.`,
+    };
+  }
+
+  const infoLower = (species.evolutionInfoIt ?? '').toLowerCase();
+  const parsed = parseEvolutionInfo(species);
+  const candidates = getEvolutionTargetCandidates(species, pokedex);
+  const acceptedStoneItemIds = detectAcceptedStones(species);
+  const isEeveeLike =
+    species.id === 'eevee' || infoLower.includes('metodi differenti');
+
+  const hasItemInBag = (itemId: string): boolean =>
+    (trainer?.inventory?.[itemId] ?? 0) > 0;
+  const getStoneLabel = (itemId: string): string =>
+    options?.itemsMap?.[itemId]?.nameIt ?? STONE_LABEL_BY_ID[itemId] ?? itemId;
+
+  const availableStoneId =
+    acceptedStoneItemIds.find((id) => hasItemInBag(id)) ?? null;
+
+  // Happiness / Loyalty thresholds
+  const happyMatch = infoLower.match(/felicit[àa]\s*(\d+)/);
+  const requiredHappiness =
+    parsed.requiresHappiness || isEeveeLike
+      ? Number(happyMatch?.[1] ?? 4)
+      : null;
+  const loyaltyMatch = infoLower.match(/lealt[àa]\s*(\d+)/);
+  const requiredLoyalty = parsed.requiresLoyalty
+    ? Number(loyaltyMatch?.[1] ?? 4)
+    : null;
+
+  // Special multi-branch case: Eevee
+  if (isEeveeLike) {
+    const allOptions: EvolutionReadinessOption[] = candidates.map((target) => {
+      const stoneId = EEVEE_STONE_TARGETS[target.id];
+      if (stoneId) {
+        const hasStone = hasItemInBag(stoneId);
+        return {
+          targetSpecies: target,
+          triggerKind: 'stone',
+          isReady: hasStone,
+          requiredStoneItemId: hasStone ? stoneId : null,
+          reasonIt: hasStone
+            ? `${getStoneLabel(stoneId)} disponibile nello Zaino.`
+            : `Serve ${getStoneLabel(stoneId)} nello Zaino.`,
+        };
+      }
+      const threshold = requiredHappiness ?? 4;
+      const meetsHappy = pokemon.happiness >= threshold;
+      return {
+        targetSpecies: target,
+        triggerKind: 'happiness',
+        isReady: meetsHappy,
+        requiredStoneItemId: null,
+        reasonIt: meetsHappy
+          ? `Felicità sufficiente (${pokemon.happiness}/${threshold}).`
+          : `Serve Felicità ${threshold} (attuale: ${pokemon.happiness}).`,
+      };
+    });
+
+    const readyOptions = allOptions.filter((o) => o.isReady);
+    const isReady =
+      readyOptions.length > 0 ||
+      (allOptions.length === 0 &&
+        (availableStoneId !== null ||
+          (requiredHappiness !== null &&
+            pokemon.happiness >= requiredHappiness)));
+    const firstReadyStone =
+      readyOptions.find((o) => o.requiredStoneItemId)?.requiredStoneItemId ??
+      availableStoneId;
+
+    return {
+      isReady,
+      canEvolveAtAll: true,
+      triggerKind: firstReadyStone ? 'stone' : 'happiness',
+      readyOptions,
+      allOptions,
+      requiredStoneItemId: firstReadyStone,
+      acceptedStoneItemIds,
+      requiredTp: 0,
+      requiredRank: null,
+      requiredHappiness,
+      requiredLoyalty: null,
+      summaryIt: isReady
+        ? `${pokemon.nickname} è pronto ad evolversi (${readyOptions
+            .map((o) => o.targetSpecies.name)
+            .join(', ') || 'requisiti soddisfatti'})!`
+        : `${pokemon.nickname} richiede una Pietra Evolutiva nello Zaino o Felicità ≥ ${requiredHappiness ?? 4}.`,
+    };
+  }
+
+  // Stone evolution
+  if (acceptedStoneItemIds.length > 0) {
+    const stoneReady = availableStoneId !== null;
+    const neededLabels = acceptedStoneItemIds.map(getStoneLabel).join(' / ');
+    const reasonIt = stoneReady
+      ? `${getStoneLabel(availableStoneId)} disponibile nello Zaino.`
+      : `Serve ${neededLabels} nello Zaino.`;
+
+    const allOptions: EvolutionReadinessOption[] = candidates.map((target) => ({
+      targetSpecies: target,
+      triggerKind: 'stone',
+      isReady: stoneReady,
+      requiredStoneItemId: availableStoneId,
+      reasonIt,
+    }));
+    const readyOptions = allOptions.filter((o) => o.isReady);
+
+    return {
+      isReady: stoneReady,
+      canEvolveAtAll: true,
+      triggerKind: 'stone',
+      readyOptions,
+      allOptions,
+      requiredStoneItemId: availableStoneId,
+      acceptedStoneItemIds,
+      requiredTp: 0,
+      requiredRank: null,
+      requiredHappiness: null,
+      requiredLoyalty: null,
+      summaryIt: stoneReady
+        ? `${pokemon.nickname} può evolversi usando ${getStoneLabel(availableStoneId)}!`
+        : `${pokemon.nickname} richiede ${neededLabels} nello Zaino.`,
+    };
+  }
+
+  // Happiness evolution
+  if (requiredHappiness !== null) {
+    const meetsHappiness = pokemon.happiness >= requiredHappiness;
+    const reasonIt = meetsHappiness
+      ? `Felicità sufficiente (${pokemon.happiness}/${requiredHappiness}).`
+      : `Serve Felicità ${requiredHappiness} (attuale: ${pokemon.happiness}).`;
+
+    const allOptions: EvolutionReadinessOption[] = candidates.map((target) => ({
+      targetSpecies: target,
+      triggerKind: 'happiness',
+      isReady: meetsHappiness,
+      requiredStoneItemId: null,
+      reasonIt,
+    }));
+    const readyOptions = allOptions.filter((o) => o.isReady);
+
+    return {
+      isReady: meetsHappiness,
+      canEvolveAtAll: true,
+      triggerKind: 'happiness',
+      readyOptions,
+      allOptions,
+      requiredStoneItemId: null,
+      acceptedStoneItemIds: [],
+      requiredTp: 0,
+      requiredRank: null,
+      requiredHappiness,
+      requiredLoyalty: null,
+      summaryIt: meetsHappiness
+        ? `${pokemon.nickname} è pronto ad evolversi per Felicità (${pokemon.happiness}/${requiredHappiness})!`
+        : reasonIt,
+    };
+  }
+
+  // Loyalty evolution
+  if (requiredLoyalty !== null) {
+    const meetsLoyalty = pokemon.loyalty >= requiredLoyalty;
+    const reasonIt = meetsLoyalty
+      ? `Lealtà sufficiente (${pokemon.loyalty}/${requiredLoyalty}).`
+      : `Serve Lealtà ${requiredLoyalty} (attuale: ${pokemon.loyalty}).`;
+
+    const allOptions: EvolutionReadinessOption[] = candidates.map((target) => ({
+      targetSpecies: target,
+      triggerKind: 'loyalty',
+      isReady: meetsLoyalty,
+      requiredStoneItemId: null,
+      reasonIt,
+    }));
+    const readyOptions = allOptions.filter((o) => o.isReady);
+
+    return {
+      isReady: meetsLoyalty,
+      canEvolveAtAll: true,
+      triggerKind: 'loyalty',
+      readyOptions,
+      allOptions,
+      requiredStoneItemId: null,
+      acceptedStoneItemIds: [],
+      requiredTp: 0,
+      requiredRank: null,
+      requiredHappiness: null,
+      requiredLoyalty,
+      summaryIt: meetsLoyalty
+        ? `${pokemon.nickname} è pronto ad evolversi per Lealtà (${pokemon.loyalty}/${requiredLoyalty})!`
+        : reasonIt,
+    };
+  }
+
+  // Trade-only evolution
+  if (parsed.requiresTrade && parsed.speed === null) {
+    const reasonIt = 'Richiede uno Scambio (o approvazione del Master).';
+    const allOptions: EvolutionReadinessOption[] = candidates.map((target) => ({
+      targetSpecies: target,
+      triggerKind: 'trade',
+      isReady: false,
+      requiredStoneItemId: null,
+      reasonIt,
+    }));
+    return {
+      isReady: false,
+      canEvolveAtAll: true,
+      triggerKind: 'trade',
+      readyOptions: [],
+      allOptions,
+      requiredStoneItemId: null,
+      acceptedStoneItemIds: [],
+      requiredTp: 0,
+      requiredRank: null,
+      requiredHappiness: null,
+      requiredLoyalty: null,
+      summaryIt: reasonIt,
+    };
+  }
+
+  // Standard Rank / Training Points / Victories evolution (Corebook 3.0 ITA pp. 112-113)
+  const speed: EvolutionSpeed = parsed.speed ?? 'medium';
+  const requiredTp = EVOLUTION_TP_COSTS[speed];
+  const requiredVictories = speed === 'fast' ? 1 : speed === 'medium' ? 3 : 5;
+  const rankStep = speed === 'slow' ? 2 : 1;
+  const requiredRankIdx = Math.min(
+    RANK_ORDER.length - 1,
+    getRankIndex(species.suggestedRank) + rankStep,
+  );
+  const requiredRank = RANK_ORDER[requiredRankIdx];
+
+  const meetsRank = getRankIndex(pokemon.rank) >= requiredRankIdx;
+  const meetsTp = pokemon.trainingPoints >= requiredTp;
+  const meetsVictories =
+    options?.victories !== undefined && options.victories >= requiredVictories;
+  const isReady = meetsRank || meetsTp || meetsVictories;
+
+  const reasonIt = meetsTp
+    ? `PA sufficienti (${pokemon.trainingPoints}/${requiredTp} PA).`
+    : meetsRank
+      ? `Rango raggiunto (${RANK_CONFIGS[pokemon.rank].nameIt} ≥ ${RANK_CONFIGS[requiredRank].nameIt}).`
+      : meetsVictories
+        ? `Vittorie sufficienti (${options?.victories}/${requiredVictories}).`
+        : `Servono ${requiredTp} PA, Rango ${RANK_CONFIGS[requiredRank].nameIt} o ${requiredVictories} vittorie.`;
+
+  const allOptions: EvolutionReadinessOption[] = candidates.map((target) => ({
+    targetSpecies: target,
+    triggerKind: 'rank-or-tp',
+    isReady,
+    requiredStoneItemId: null,
+    reasonIt,
+  }));
+  const readyOptions = allOptions.filter((o) => o.isReady);
+
+  return {
+    isReady,
+    canEvolveAtAll: true,
+    triggerKind: 'rank-or-tp',
+    readyOptions,
+    allOptions,
+    requiredStoneItemId: null,
+    acceptedStoneItemIds: [],
+    requiredTp,
+    requiredRank,
+    requiredHappiness: null,
+    requiredLoyalty: null,
+    summaryIt: isReady
+      ? `${pokemon.nickname} è pronto ad evolversi (${reasonIt})`
+      : `${pokemon.nickname}: ${reasonIt}`,
+  };
+}
