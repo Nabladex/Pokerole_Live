@@ -8205,6 +8205,7 @@ export function ArenaTab({
         throwResult={effectiveThrowRollResult}
         captureResult={effectiveCaptureResult}
         addedCaughtMsg={addedCaughtMsg}
+        ballFetchMsg={ballFetchMsg}
         holdBackHalf={effectiveHoldBackHalf}
         shieldActive={effectiveShieldActive}
         extraDice={effectiveExtraDice}
@@ -8219,6 +8220,9 @@ export function ArenaTab({
                 moveNameIt: pendingPivotSwitch.moveNameIt,
                 passesStatBoosts: pendingPivotSwitch.passesStatBoosts,
                 savedActionNumber: pendingPivotSwitch.savedActionNumber,
+                isBatonPass: pendingPivotSwitch.isBatonPass,
+                batonPassSummaryNotes:
+                  pendingPivotSwitch.batonPassPayload?.summaryNotesIt,
               }
             : null
         }

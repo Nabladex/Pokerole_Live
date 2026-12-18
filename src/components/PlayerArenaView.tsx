@@ -60,6 +60,7 @@ import {
   isAirBalloonActive,
 } from '../engine/heldItems';
 import { hasTelepathyAbility } from '../engine/abilities';
+import { doesMoveBypassSubstitute } from '../engine/moveFormulas';
 import type {
   MultiKoReplacementSlot,
   ResolveMoveTargetsResult,
@@ -119,6 +120,8 @@ export interface PlayerPendingPivot {
   moveNameIt: string;
   passesStatBoosts: boolean;
   savedActionNumber: number;
+  isBatonPass?: boolean;
+  batonPassSummaryNotes?: string[];
 }
 
 export interface PlayerVictoryBannerInfo {
@@ -201,6 +204,7 @@ export interface PlayerArenaViewProps {
   throwResult: RoomThrowRollResult | null;
   captureResult: CaptureAttemptResult | null;
   addedCaughtMsg: string | null;
+  ballFetchMsg?: string | null;
   holdBackHalf: boolean;
   shieldActive: boolean;
   extraDice: number;
@@ -391,8 +395,18 @@ function HudCard({
   const gmaxForm = isGigamax
     ? getGigamaxFormsForSpecies(species, allSpecies)[0]
     : undefined;
-  const displaySpecies = megaForm ?? gmaxForm ?? species;
+  const copiedSpecies = pokemon.transformedState
+    ? data.speciesMap[pokemon.transformedState.copiedSpeciesId]
+    : undefined;
+  const displaySpecies = megaForm ?? gmaxForm ?? copiedSpecies ?? species;
+  const effectiveTypes =
+    pokemon.transformedState?.copiedTypes &&
+    pokemon.transformedState.copiedTypes.length > 0
+      ? pokemon.transformedState.copiedTypes
+      : displaySpecies.types;
   const trappedRounds = pokemon.trappedRounds ?? 0;
+  const substituteHp = pokemon.substituteHp ?? 0;
+  const perishSongRounds = pokemon.perishSongRounds ?? 0;
 
   return (
     <div className="rounded-2xl border border-[#283142] bg-[#151922] p-3">
@@ -401,6 +415,11 @@ function HudCard({
           {label}
         </span>
         <div className="flex flex-wrap items-center gap-1">
+          {pokemon.transformedState && (
+            <span className="rounded-md border border-fuchsia-400/60 bg-fuchsia-500/20 px-1.5 py-0.5 text-[10px] font-extrabold text-fuchsia-100">
+              🎭 Trasformato ({pokemon.transformedState.copiedName})
+            </span>
+          )}
           {isMega && (
             <span className="rounded-md border border-purple-400/60 bg-purple-500/20 px-1.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-purple-200">
               MEGA
@@ -429,6 +448,7 @@ function HudCard({
       <div className="mt-1.5 flex items-center gap-3">
         <PokemonSprite
           species={displaySpecies}
+          speciesId={pokemon.transformedState?.copiedSpeciesId ?? displaySpecies.id}
           typeChart={data.typeChart}
           size="lg"
         />
@@ -454,7 +474,7 @@ function HudCard({
                 size="sm"
               />
             ) : (
-              displaySpecies.types.map((t) => (
+              effectiveTypes.map((t) => (
                 <TypeBadge
                   key={t}
                   type={t}
@@ -524,6 +544,30 @@ function HudCard({
         {trappedRounds > 0 && (
           <span className="rounded-md border border-fuchsia-400/50 bg-fuchsia-500/20 px-1.5 py-0.5 text-[11px] font-bold text-fuchsia-200">
             Intrappolato ({trappedRounds}R)
+          </span>
+        )}
+        {substituteHp > 0 && (
+          <span
+            title={
+              hideNumbers
+                ? 'Sostituto attivo'
+                : `Sostituto attivo (${substituteHp} PS)`
+            }
+            className="rounded-md border border-indigo-400/60 bg-indigo-500/20 px-1.5 py-0.5 text-[11px] font-bold text-indigo-100"
+          >
+            {hideNumbers ? '🪆 Sostituto' : `🪆 Sostituto ${substituteHp} PS`}
+          </span>
+        )}
+        {perishSongRounds > 0 && (
+          <span
+            title="Cambia Pokémon prima della fine del round per azzerare!"
+            className={`rounded-md border px-1.5 py-0.5 text-[11px] font-bold ${
+              perishSongRounds <= 1
+                ? 'animate-pulse border-red-400/70 bg-red-500/25 text-red-100'
+                : 'border-amber-400/60 bg-amber-500/20 text-amber-100'
+            }`}
+          >
+            🎵 Ultimocanto: {perishSongRounds}
           </span>
         )}
         {pokemon.chargingMove && (
@@ -2037,6 +2081,13 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                   ? (STATUS_SHORT[slot.pokemon.statuses[0].id] ??
                     STATUS_LABELS_IT[slot.pokemon.statuses[0].id])
                   : null;
+                const slotCopiedSpecies = slot.pokemon.transformedState
+                  ? p.data.speciesMap[
+                      slot.pokemon.transformedState.copiedSpeciesId
+                    ]
+                  : undefined;
+                const slotSubstituteHp = slot.pokemon.substituteHp ?? 0;
+                const slotPerishRounds = slot.pokemon.perishSongRounds ?? 0;
                 return (
                   <button
                     key={`foe-slot-${slot.refId}`}
@@ -2053,8 +2104,11 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                   >
                     <div className="flex items-center gap-2">
                       <PokemonSprite
-                        species={slot.species}
-                        speciesId={slot.pokemon.speciesId}
+                        species={slotCopiedSpecies ?? slot.species}
+                        speciesId={
+                          slot.pokemon.transformedState?.copiedSpeciesId ??
+                          slot.pokemon.speciesId
+                        }
                         name={slot.displayName}
                         typeChart={p.data.typeChart}
                         size="sm"
@@ -2077,6 +2131,33 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                           {statusLabel && !isKo && (
                             <span className="rounded bg-amber-500/25 px-1.5 py-0.5 text-[9px] font-bold text-amber-200">
                               {statusLabel}
+                            </span>
+                          )}
+                          {slot.pokemon.transformedState && !isKo && (
+                            <span
+                              title={`Trasformato (${slot.pokemon.transformedState.copiedName})`}
+                              className="rounded border border-fuchsia-400/50 bg-fuchsia-500/20 px-1.5 py-0.5 text-[9px] font-bold text-fuchsia-100"
+                            >
+                              🎭 {slot.pokemon.transformedState.copiedName}
+                            </span>
+                          )}
+                          {slotSubstituteHp > 0 && !isKo && (
+                            <span className="rounded border border-indigo-400/50 bg-indigo-500/20 px-1.5 py-0.5 text-[9px] font-bold text-indigo-100">
+                              {hideHp
+                                ? '🪆 Sostituto'
+                                : `🪆 Sostituto ${slotSubstituteHp} PS`}
+                            </span>
+                          )}
+                          {slotPerishRounds > 0 && !isKo && (
+                            <span
+                              title="Cambia Pokémon prima della fine del round per azzerare!"
+                              className={`rounded border px-1.5 py-0.5 text-[9px] font-bold ${
+                                slotPerishRounds <= 1
+                                  ? 'animate-pulse border-red-400/70 bg-red-500/25 text-red-100'
+                                  : 'border-amber-400/60 bg-amber-500/20 text-amber-100'
+                              }`}
+                            >
+                              🎵 Ultimocanto: {slotPerishRounds}
                             </span>
                           )}
                         </div>
@@ -2147,6 +2228,13 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                   ? (STATUS_SHORT[slot.pokemon.statuses[0].id] ??
                     STATUS_LABELS_IT[slot.pokemon.statuses[0].id])
                   : null;
+                const slotCopiedSpecies = slot.pokemon.transformedState
+                  ? p.data.speciesMap[
+                      slot.pokemon.transformedState.copiedSpeciesId
+                    ]
+                  : undefined;
+                const slotSubstituteHp = slot.pokemon.substituteHp ?? 0;
+                const slotPerishRounds = slot.pokemon.perishSongRounds ?? 0;
                 return (
                   <div
                     key={`ally-slot-${slot.refId}`}
@@ -2166,8 +2254,11 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                       className="flex w-full items-center gap-2 text-left"
                     >
                       <PokemonSprite
-                        species={slot.species}
-                        speciesId={slot.pokemon.speciesId}
+                        species={slotCopiedSpecies ?? slot.species}
+                        speciesId={
+                          slot.pokemon.transformedState?.copiedSpeciesId ??
+                          slot.pokemon.speciesId
+                        }
                         name={slot.displayName}
                         typeChart={p.data.typeChart}
                         size="sm"
@@ -2200,6 +2291,31 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                           {statusLabel && !isKo && (
                             <span className="rounded bg-amber-500/25 px-1.5 py-0.5 text-[9px] font-bold text-amber-200">
                               {statusLabel}
+                            </span>
+                          )}
+                          {slot.pokemon.transformedState && !isKo && (
+                            <span
+                              title={`Trasformato (${slot.pokemon.transformedState.copiedName})`}
+                              className="rounded border border-fuchsia-400/50 bg-fuchsia-500/20 px-1.5 py-0.5 text-[9px] font-bold text-fuchsia-100"
+                            >
+                              🎭 {slot.pokemon.transformedState.copiedName}
+                            </span>
+                          )}
+                          {slotSubstituteHp > 0 && !isKo && (
+                            <span className="rounded border border-indigo-400/50 bg-indigo-500/20 px-1.5 py-0.5 text-[9px] font-bold text-indigo-100">
+                              🪆 Sostituto {slotSubstituteHp} PS
+                            </span>
+                          )}
+                          {slotPerishRounds > 0 && !isKo && (
+                            <span
+                              title="Cambia Pokémon prima della fine del round per azzerare!"
+                              className={`rounded border px-1.5 py-0.5 text-[9px] font-bold ${
+                                slotPerishRounds <= 1
+                                  ? 'animate-pulse border-red-400/70 bg-red-500/25 text-red-100'
+                                  : 'border-amber-400/60 bg-amber-500/20 text-amber-100'
+                              }`}
+                            >
+                              🎵 Ultimocanto: {slotPerishRounds}
                             </span>
                           )}
                         </div>
@@ -2402,14 +2518,46 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
 
       {/* Banner rapido KO / Pivot se il pannello SQUADRA è chiuso */}
       {(hasPivot || isAttackerKo) && panel !== 'team' && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border-2 border-sky-400/60 bg-sky-500/15 px-3.5 py-2.5 text-xs text-sky-100">
-          <div className="flex items-center gap-2 font-bold">
-            <RefreshCw className="h-4 w-4 shrink-0 text-sky-300" aria-hidden="true" />
-            <span>
-              {hasPivot && p.pendingPivotSwitch
-                ? `Cambio Pivot (${p.pendingPivotSwitch.moveNameIt}) — Chi mandi in campo?`
-                : `${p.attacker?.nickname ?? 'Il tuo Pokémon'} è KO (0 PS) — Chi mandi in campo?`}
-            </span>
+        <div
+          className={`flex flex-wrap items-center justify-between gap-2 rounded-2xl border-2 px-3.5 py-2.5 text-xs ${
+            hasPivot && p.pendingPivotSwitch?.isBatonPass
+              ? 'border-violet-400/70 bg-violet-500/15 text-violet-100'
+              : 'border-sky-400/60 bg-sky-500/15 text-sky-100'
+          }`}
+        >
+          <div className="min-w-0 flex-1 space-y-0.5">
+            <div className="flex flex-wrap items-center gap-2 font-bold">
+              <RefreshCw
+                className={`h-4 w-4 shrink-0 ${
+                  hasPivot && p.pendingPivotSwitch?.isBatonPass
+                    ? 'text-violet-300'
+                    : 'text-sky-300'
+                }`}
+                aria-hidden="true"
+              />
+              {hasPivot && p.pendingPivotSwitch?.isBatonPass ? (
+                <>
+                  <span className="rounded bg-violet-500/30 px-1.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-violet-100">
+                    🔄 Staffetta pronta!
+                  </span>
+                  <span>Chi mandi in campo?</span>
+                </>
+              ) : (
+                <span>
+                  {hasPivot && p.pendingPivotSwitch
+                    ? `Cambio Pivot (${p.pendingPivotSwitch.moveNameIt}) — Chi mandi in campo?`
+                    : `${p.attacker?.nickname ?? 'Il tuo Pokémon'} è KO (0 PS) — Chi mandi in campo?`}
+                </span>
+              )}
+            </div>
+            {hasPivot && p.pendingPivotSwitch?.isBatonPass && (
+              <p className="text-[11px] text-violet-200/90">
+                {p.pendingPivotSwitch.batonPassSummaryNotes &&
+                p.pendingPivotSwitch.batonPassSummaryNotes.length > 0
+                  ? `Trasferisce: ${p.pendingPivotSwitch.batonPassSummaryNotes.join(' • ')}`
+                  : 'Trasferisce modificatori e stati compatibili al subentrante.'}
+              </p>
+            )}
           </div>
           <button
             type="button"
@@ -2435,6 +2583,14 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
         >
           {message}
         </p>
+        {p.ballFetchMsg && p.captureResult && !p.captureResult.caughtPokemon && (
+          <div
+            role="status"
+            className="mt-2 rounded-xl border border-amber-400/55 bg-amber-500/15 px-3 py-1.5 text-xs font-semibold text-amber-100"
+          >
+            🎾 {p.ballFetchMsg.replace(/^[🐾🎾]\s*/u, '')}
+          </div>
+        )}
         <div className="mt-3 flex flex-wrap items-center gap-2">
           {canReact && (
             <>
@@ -3720,29 +3876,62 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                     );
                     const useMulti =
                       selectedMoveMaxHits > 1 && multiHitCount > 1;
+                    const defenderSubHp = p.defender?.substituteHp ?? 0;
+                    const hideDefenderSubHp = Boolean(
+                      p.hideEnemyDetails && p.defender?.isWild,
+                    );
+                    const effectiveAttackerAbilityId =
+                      p.attacker?.volatileAbilityId ?? p.attacker?.abilityId;
+                    const bypassesSubstitute =
+                      defenderSubHp > 0
+                        ? doesMoveBypassSubstitute(
+                            p.selectedMove,
+                            p.attacker ?? undefined,
+                            effectiveAttackerAbilityId,
+                          )
+                        : false;
                     return (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (useMulti) {
-                            p.onUseMultiHit(multiHitCount);
-                          } else {
-                            p.onUseMove();
-                          }
-                          setPanel(null);
-                        }}
-                        className={`min-h-12 w-full rounded-xl px-4 text-sm font-extrabold transition-colors ${
-                          isSelectedZActive
-                            ? 'bg-amber-400 text-slate-950 hover:bg-amber-300'
-                            : 'bg-[#e5484d] text-white hover:bg-[#f0585d]'
-                        }`}
-                      >
-                        {useMulti
-                          ? `Usa ${selectedDisplayName} (×${multiHitCount} colpi)`
-                          : isSelectedZActive
-                            ? `Usa Mossa Z: ${selectedDisplayName}!`
-                            : `Usa ${selectedDisplayName}`}
-                      </button>
+                      <div className="space-y-1.5">
+                        {defenderSubHp > 0 && (
+                          <div className="flex items-center justify-end">
+                            <span
+                              className={`rounded-md border px-2 py-0.5 text-[11px] font-bold ${
+                                bypassesSubstitute
+                                  ? 'border-cyan-400/50 bg-cyan-500/15 text-cyan-200'
+                                  : 'border-indigo-400/50 bg-indigo-500/15 text-indigo-200'
+                              }`}
+                            >
+                              {bypassesSubstitute
+                                ? '🔊 Bypassa Sostituto'
+                                : hideDefenderSubHp
+                                  ? '🪆 Colpisce Sostituto'
+                                  : `🪆 Colpisce Sostituto (${defenderSubHp} PS)`}
+                            </span>
+                          </div>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (useMulti) {
+                              p.onUseMultiHit(multiHitCount);
+                            } else {
+                              p.onUseMove();
+                            }
+                            setPanel(null);
+                          }}
+                          className={`min-h-12 w-full rounded-xl px-4 text-sm font-extrabold transition-colors ${
+                            isSelectedZActive
+                              ? 'bg-amber-400 text-slate-950 hover:bg-amber-300'
+                              : 'bg-[#e5484d] text-white hover:bg-[#f0585d]'
+                          }`}
+                        >
+                          {useMulti
+                            ? `Usa ${selectedDisplayName} (×${multiHitCount} colpi)`
+                            : isSelectedZActive
+                              ? `Usa Mossa Z: ${selectedDisplayName}!`
+                              : `Usa ${selectedDisplayName}`}
+                        </button>
+                      </div>
                     );
                   })()}
               </>
@@ -3974,6 +4163,14 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                     d6 → {p.throwResult.successes} successi
                   </p>
                 )}
+                {p.ballFetchMsg && (
+                  <div
+                    role="status"
+                    className="rounded-xl border border-amber-400/55 bg-amber-500/15 px-3 py-2 text-xs font-semibold text-amber-100"
+                  >
+                    🎾 {p.ballFetchMsg.replace(/^[🐾🎾]\s*/u, '')}
+                  </div>
+                )}
                 {p.addedCaughtMsg && (
                   <div
                     role="status"
@@ -3995,26 +4192,59 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
             {hasPivot && p.pendingPivotSwitch && (
               <div
                 role="region"
-                aria-label="Cambio Pivot"
-                className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-sky-400/50 bg-sky-500/15 px-3 py-2 text-xs text-sky-100"
+                aria-label={
+                  p.pendingPivotSwitch.isBatonPass
+                    ? 'Staffetta pronta'
+                    : 'Cambio Pivot'
+                }
+                className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs ${
+                  p.pendingPivotSwitch.isBatonPass
+                    ? 'border-violet-400/60 bg-violet-500/15 text-violet-100'
+                    : 'border-sky-400/50 bg-sky-500/15 text-sky-100'
+                }`}
               >
-                <div>
-                  <p className="font-extrabold text-sky-200">
-                    Cambio Pivot ({p.pendingPivotSwitch.moveNameIt}) — Chi mandi
-                    in campo?
-                  </p>
-                  <p className="text-[11px] text-sky-100/85">
-                    Mantiene Iniziativa e Azione #
-                    {p.pendingPivotSwitch.savedActionNumber}
-                    {p.pendingPivotSwitch.passesStatBoosts
-                      ? ' e trasferisce i Modificatori!'
-                      : '.'}
-                  </p>
+                <div className="min-w-0 flex-1 space-y-0.5">
+                  {p.pendingPivotSwitch.isBatonPass ? (
+                    <>
+                      <p className="flex flex-wrap items-center gap-1.5 font-extrabold text-violet-100">
+                        <span className="rounded bg-violet-500/30 px-1.5 py-0.5 text-[10px] uppercase tracking-wide">
+                          🔄 Staffetta pronta!
+                        </span>
+                        <span>Chi mandi in campo?</span>
+                      </p>
+                      <p className="text-[11px] text-violet-200/90">
+                        Mantiene Iniziativa e Azione #
+                        {p.pendingPivotSwitch.savedActionNumber}
+                        {p.pendingPivotSwitch.batonPassSummaryNotes &&
+                        p.pendingPivotSwitch.batonPassSummaryNotes.length > 0
+                          ? ` — Trasferisce: ${p.pendingPivotSwitch.batonPassSummaryNotes.join(' • ')}`
+                          : ' e trasferisce modificatori e stati compatibili!'}
+                      </p>
+                    </>
+                  ) : (
+                    <>
+                      <p className="font-extrabold text-sky-200">
+                        Cambio Pivot ({p.pendingPivotSwitch.moveNameIt}) — Chi
+                        mandi in campo?
+                      </p>
+                      <p className="text-[11px] text-sky-100/85">
+                        Mantiene Iniziativa e Azione #
+                        {p.pendingPivotSwitch.savedActionNumber}
+                        {p.pendingPivotSwitch.passesStatBoosts
+                          ? ' e trasferisce i Modificatori!'
+                          : '.'}
+                      </p>
+                    </>
+                  )}
                 </div>
                 <button
                   type="button"
                   onClick={p.onSkipPivotSwitch}
-                  className="min-h-8 rounded-lg border border-sky-400/40 bg-[#10141c] px-2.5 text-[11px] font-semibold text-sky-200 hover:bg-sky-500/20"
+                  className={`min-h-8 rounded-lg border bg-[#10141c] px-2.5 text-[11px] font-semibold ${
+                    p.pendingPivotSwitch.isBatonPass
+                      ? 'border-violet-400/45 text-violet-200 hover:bg-violet-500/20'
+                      : 'border-sky-400/40 text-sky-200 hover:bg-sky-500/20'
+                  }`}
                 >
                   Salta
                 </button>
