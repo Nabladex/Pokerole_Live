@@ -38,6 +38,7 @@ import {
   applyDismissEntryAbilityPromptInRoomDoc,
   applyEnqueueEntryAbilityPromptsInRoomDoc,
   applyEntryAbilityPromptInRoomDoc,
+  applyEvolutionInRoomDoc,
   applyGroupRestInRoomDoc,
   applyGroupRewardInRoomDoc,
   applyItemTransferInRoomDoc,
@@ -46,6 +47,7 @@ import {
   applyRemovePcBoxPokemonInRoomDoc,
   applySwapTeamPcBoxInRoomDoc,
   applyUpdatePcBoxPokemonInRoomDoc,
+  applyVitaminInRoomDoc,
   applyWithdrawPokemonInRoomDoc,
   completeBattleWithRewardsInRoomDoc,
   createEmptyArenaState,
@@ -74,8 +76,10 @@ import {
   type CompleteBattleWithRewardsPayload,
   type DeployNpcReplacementPayload,
   type RoomDocument,
+  type RoomEvolutionPayload,
   type RoomPlayerEntry,
   type RoomRole,
+  type RoomVitaminPayload,
 } from './roomHelpers';
 
 export interface RoomSnapshotEvent {
@@ -1269,7 +1273,11 @@ export async function commitRoomCombatHitResolutionTransaction(
   roomCode: string,
   payload: CombatHitResolutionPayload,
   nextPatchId: string = generatePatchId(),
-): Promise<{ nextArena: ArenaState; nextWeather: WeatherId } | null> {
+): Promise<{
+  nextArena: ArenaState;
+  nextWeather: WeatherId;
+  defenderEmergencyPivotPokemonId?: string;
+} | null> {
   const ref = getRoomDocRef(normalizeRoomCode(roomCode));
   return runTransaction(db, async (tx) => {
     const snap = await tx.get(ref);
@@ -1282,7 +1290,13 @@ export async function commitRoomCombatHitResolutionTransaction(
       Date.now(),
     );
     tx.update(ref, stripUndefined(res.firestoreFields));
-    return { nextArena: res.nextArena, nextWeather: res.nextWeather };
+    return {
+      nextArena: res.nextArena,
+      nextWeather: res.nextWeather,
+      ...(res.defenderEmergencyPivotPokemonId
+        ? { defenderEmergencyPivotPokemonId: res.defenderEmergencyPivotPokemonId }
+        : {}),
+    };
   });
 }
 
@@ -1333,6 +1347,8 @@ export async function applyRoomEntryAbilityPromptTransaction(
   prompt: PendingEntryAbilityPrompt | null;
   nextArena: ArenaState;
   nextWeather: WeatherId;
+  updatedActorPokemon?: PokemonInstance;
+  updatedOpponentPokemon?: PokemonInstance;
 } | null> {
   const ref = getRoomDocRef(normalizeRoomCode(roomCode));
   return runTransaction(db, async (tx) => {
@@ -1359,6 +1375,8 @@ export async function applyRoomEntryAbilityPromptTransaction(
       prompt: res.prompt,
       nextArena: res.nextArena,
       nextWeather: res.nextWeather,
+      updatedActorPokemon: res.updatedActorPokemon,
+      updatedOpponentPokemon: res.updatedOpponentPokemon,
     };
   });
 }
@@ -1427,6 +1445,83 @@ export async function completeRoomBattleWithRewardsTransaction(
     };
   });
 }
+
+// ---------------------------------------------------------------------------
+// alpha-2.3.S Blocco D: Vitamine 1-Clic & Evoluzioni con Consumo Strumento
+// ---------------------------------------------------------------------------
+
+export async function useRoomVitaminTransaction(
+  roomCode: string,
+  payload: RoomVitaminPayload,
+  nextPatchId: string = generatePatchId(),
+): Promise<{
+  ok: boolean;
+  messageIt: string;
+  updatedPokemon?: PokemonInstance;
+  updatedInventory?: Record<string, number>;
+}> {
+  const ref = getRoomDocRef(normalizeRoomCode(roomCode));
+  return runTransaction(db, async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists()) {
+      return { ok: false, messageIt: 'Stanza non trovata.' };
+    }
+    const roomDoc = snap.data() as RoomDocument;
+    const res = applyVitaminInRoomDoc(
+      roomDoc,
+      payload,
+      nextPatchId,
+      Date.now(),
+    );
+    if (!res.ok || !res.firestoreFields) {
+      return { ok: false, messageIt: res.messageIt };
+    }
+    tx.update(ref, stripUndefined(res.firestoreFields));
+    return {
+      ok: true,
+      messageIt: res.messageIt,
+      updatedPokemon: res.updatedPokemon,
+      updatedInventory: res.updatedInventory,
+    };
+  });
+}
+
+export async function evolveRoomPokemonTransaction(
+  roomCode: string,
+  payload: RoomEvolutionPayload,
+  nextPatchId: string = generatePatchId(),
+): Promise<{
+  ok: boolean;
+  messageIt: string;
+  updatedPokemon?: PokemonInstance;
+  updatedInventory?: Record<string, number>;
+}> {
+  const ref = getRoomDocRef(normalizeRoomCode(roomCode));
+  return runTransaction(db, async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists()) {
+      return { ok: false, messageIt: 'Stanza non trovata.' };
+    }
+    const roomDoc = snap.data() as RoomDocument;
+    const res = applyEvolutionInRoomDoc(
+      roomDoc,
+      payload,
+      nextPatchId,
+      Date.now(),
+    );
+    if (!res.ok || !res.firestoreFields) {
+      return { ok: false, messageIt: res.messageIt };
+    }
+    tx.update(ref, stripUndefined(res.firestoreFields));
+    return {
+      ok: true,
+      messageIt: res.messageIt,
+      updatedPokemon: res.updatedPokemon,
+      updatedInventory: res.updatedInventory,
+    };
+  });
+}
+
 
 
 

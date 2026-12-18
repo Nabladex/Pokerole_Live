@@ -42,8 +42,10 @@ import {
   type InitiativeEntry,
   type RoomConnectionStatus,
   type RoomDocument,
+  type RoomEvolutionPayload,
   type RoomLiveBattleState,
   type RoomRole,
+  type RoomVitaminPayload,
 } from '../services/roomHelpers';
 import {
   addRoomCaughtPokemonTransaction,
@@ -58,6 +60,7 @@ import {
   depositRoomPokemonToPcBoxTransaction,
   dismissRoomEntryAbilityPromptTransaction,
   enqueueRoomEntryAbilityPromptsTransaction,
+  evolveRoomPokemonTransaction,
   sendRoomMasterRequestTransaction,
   applyRoomMoveStatChangeTransaction,
   createLiveRoom,
@@ -81,6 +84,7 @@ import {
   updateRoomFields,
   updateRoomPcBoxPokemonTransaction,
   updateRoomTurnTrackerTransaction,
+  useRoomVitaminTransaction,
   withdrawRoomPokemonFromPcBoxTransaction,
   type UpdateRoomTurnTrackerParams,
 } from '../services/roomService';
@@ -183,7 +187,11 @@ interface RoomStoreState {
   ) => Promise<PendingReactionPrompt | null>;
   commitRoomCombatHitResolution: (
     payload: CombatHitResolutionPayload,
-  ) => Promise<{ nextArena: ArenaState; nextWeather: WeatherId } | null>;
+  ) => Promise<{
+    nextArena: ArenaState;
+    nextWeather: WeatherId;
+    defenderEmergencyPivotPokemonId?: string;
+  } | null>;
   enqueueRoomEntryAbilityPrompts: (
     prompts: PendingEntryAbilityPrompt | readonly PendingEntryAbilityPrompt[],
   ) => Promise<PendingEntryAbilityPrompt[]>;
@@ -198,6 +206,8 @@ interface RoomStoreState {
     prompt: PendingEntryAbilityPrompt | null;
     nextArena: ArenaState;
     nextWeather: WeatherId;
+    updatedActorPokemon?: PokemonInstance;
+    updatedOpponentPokemon?: PokemonInstance;
   } | null>;
   deployRoomNpcReplacement: (
     payload: DeployNpcReplacementPayload,
@@ -313,6 +323,22 @@ interface RoomStoreState {
     ok: boolean;
     errorIt?: string;
     tradeEvoNames?: string[];
+  }>;
+  useRoomVitaminOnPokemon: (
+    payload: RoomVitaminPayload,
+  ) => Promise<{
+    ok: boolean;
+    messageIt: string;
+    updatedPokemon?: PokemonInstance;
+    updatedInventory?: Record<string, number>;
+  }>;
+  evolveRoomPokemon: (
+    payload: RoomEvolutionPayload,
+  ) => Promise<{
+    ok: boolean;
+    messageIt: string;
+    updatedPokemon?: PokemonInstance;
+    updatedInventory?: Record<string, number>;
   }>;
 }
 
@@ -1543,6 +1569,62 @@ export const useRoomStore = create<RoomStoreState>()(
             (t) => `${t.pokemon.nickname} (${t.speciesName})`,
           ),
         };
+      },
+
+      useRoomVitaminOnPokemon: async (payload) => {
+        const state = get();
+        if (!state.roomCode) {
+          return { ok: false, messageIt: 'Non connesso a una Stanza Live.' };
+        }
+        const patchId = generatePatchId();
+        pendingPatchIds.add(patchId);
+        try {
+          const res = await useRoomVitaminTransaction(
+            state.roomCode,
+            payload,
+            patchId,
+          );
+          if (res.ok && get().errorMessage) {
+            set({ errorMessage: null });
+          }
+          if (!res.ok) {
+            pendingPatchIds.delete(patchId);
+          }
+          return res;
+        } catch (err) {
+          pendingPatchIds.delete(patchId);
+          const msg = formatFirestoreError(err);
+          set({ errorMessage: msg });
+          return { ok: false, messageIt: msg };
+        }
+      },
+
+      evolveRoomPokemon: async (payload) => {
+        const state = get();
+        if (!state.roomCode) {
+          return { ok: false, messageIt: 'Non connesso a una Stanza Live.' };
+        }
+        const patchId = generatePatchId();
+        pendingPatchIds.add(patchId);
+        try {
+          const res = await evolveRoomPokemonTransaction(
+            state.roomCode,
+            payload,
+            patchId,
+          );
+          if (res.ok && get().errorMessage) {
+            set({ errorMessage: null });
+          }
+          if (!res.ok) {
+            pendingPatchIds.delete(patchId);
+          }
+          return res;
+        } catch (err) {
+          pendingPatchIds.delete(patchId);
+          const msg = formatFirestoreError(err);
+          set({ errorMessage: msg });
+          return { ok: false, messageIt: msg };
+        }
       },
     }),
     {

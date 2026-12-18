@@ -12,8 +12,10 @@ import {
   applyCombatHitResolutionInRoomDoc,
   applyDepositPokemonInRoomDoc,
   applyDismissEntryAbilityPromptInRoomDoc,
+  applyEndOfRoundTickInArena,
   applyEnqueueEntryAbilityPromptsInRoomDoc,
   applyEntryAbilityPromptInRoomDoc,
+  applyEvolutionInRoomDoc,
   applyGroupRestInRoomDoc,
   applyGroupRewardInRoomDoc,
   applyItemTransferInRoomDoc,
@@ -22,8 +24,10 @@ import {
   applyRemovePcBoxPokemonInRoomDoc,
   applySwapTeamPcBoxInRoomDoc,
   applyUpdatePcBoxPokemonInRoomDoc,
+  applyVitaminInRoomDoc,
   applyWithdrawPokemonInRoomDoc,
   buildRoomCombatants,
+  cleanPokemonOnSwitchOut,
   completeBattleWithRewardsInRoomDoc,
   completeMasterActionRequest,
   createMasterActionRequest,
@@ -61,6 +65,8 @@ import {
 import { selectPersistedState, useGameStore } from '../store/useGameStore';
 import { useRoomStore } from '../store/useRoomStore';
 import type {
+  ItemData,
+  MoveData,
   NpcTrainer,
   PendingEntryAbilityPrompt,
   PokemonInstance,
@@ -1622,6 +1628,543 @@ describe('Blocco 2.2-B: normalizzazione, transazioni atomiche e store locale', (
     ]);
   });
 });
+
+function hasUndefinedDeep(value: unknown): boolean {
+  if (value === undefined) return true;
+  if (value === null || typeof value !== 'object') return false;
+  if (Array.isArray(value)) return value.some((v) => hasUndefinedDeep(v));
+  return Object.values(value as Record<string, unknown>).some((v) =>
+    hasUndefinedDeep(v),
+  );
+}
+
+describe('alpha-2.3.S Blocco D - Store & Transazioni Live Mosse, Abilità e Oggetti', () => {
+  const mkMon = (overrides: Partial<PokemonInstance> = {}): PokemonInstance =>
+    normalizePokemonInstance({
+      instanceId: 'mon-a',
+      speciesId: 'bulbasaur',
+      nickname: 'Bulba',
+      rank: 'starter',
+      attributes: { strength: 2, dexterity: 2, vitality: 2, special: 2, insight: 2 },
+      skills: {
+        brawl: 1,
+        channel: 1,
+        clash: 1,
+        evasion: 1,
+        alert: 1,
+        athletic: 1,
+        nature: 1,
+        stealth: 1,
+      },
+      currentHp: 6,
+      currentWill: 3,
+      lethalDamage: 0,
+      statuses: [],
+      knownMoveIds: ['tackle'],
+      abilityId: 'overgrow',
+      trainingPoints: 0,
+      loyalty: 2,
+      socialAttributes: { tough: 1, cool: 1, beauty: 1, cute: 1, clever: 1 },
+      nature: 'Docile',
+      happiness: 2,
+      ...overrides,
+    });
+
+  const mkDoc = (
+    attacker: PokemonInstance,
+    defender: PokemonInstance,
+    inventory: Record<string, number> = {},
+  ): RoomDocument => {
+    const base = buildFreshRoomDocument({
+      roomCode: 'BLCKD1',
+      hostId: 'plr_master',
+      trainerName: 'Master',
+      trainerRank: 'master',
+      defenseMode: 'videogame',
+      patchId: 'init_master',
+      now: 1000,
+    });
+    return normalizeRoomDocument({
+      ...base,
+      wildRoster: [defender],
+      players: {
+        ...base.players,
+        plr_alice: {
+          playerId: 'plr_alice',
+          trainerName: 'Alice',
+          trainerRank: 'starter',
+          role: 'player',
+          team: [attacker],
+          pcBox: [],
+          money: 500,
+          inventory,
+          joinedAt: 1000,
+          updatedAt: 1000,
+          lastPatchId: 'init_alice',
+        },
+      },
+      arena: {
+        ...base.arena,
+        attackerId: makeCombatantRef('plr_alice', attacker.instanceId),
+        defenderId: makeCombatantRef('wild', defender.instanceId),
+      },
+    });
+  };
+
+  it('applica Privazione senza rimuovere heldItem e consuma Palloncino / Vulneropolizza / Erbachiara senza chiavi undefined', () => {
+    const knockOffMove = {
+      id: 'privazione',
+      nameIt: 'Privazione',
+      type: 'Dark',
+      category: 'Physical',
+      power: 2,
+      accuracyAttr: 'dexterity',
+      accuracySkill: 'brawl',
+      damageAttr: 'strength',
+      effectIt: '',
+      target: 'foe',
+    } as unknown as MoveData;
+
+    const atk = mkMon({
+      instanceId: 'atk-1',
+      nickname: 'Weavile',
+      heldItem: 'erbachiara',
+      currentHp: 8,
+    });
+    const defKnock = mkMon({
+      instanceId: 'def-knock',
+      nickname: 'Snorlax',
+      heldItem: 'avanzi',
+      currentHp: 7,
+    });
+
+    const doc1 = mkDoc(atk, defKnock);
+    const res1 = applyCombatHitResolutionInRoomDoc(
+      doc1,
+      {
+        attackerPokemon: atk,
+        defenderPokemon: defKnock,
+        move: knockOffMove,
+        netDamage: 3,
+        damageResult: { knockOffDefenderItem: true },
+        postMoveEffects: { attackerStatChanges: { defense: -1 } },
+      },
+      'patch_knock',
+      2000,
+    );
+
+    const updatedAtk1 = (
+      res1.firestoreFields['players.plr_alice.team'] as PokemonInstance[]
+    )[0];
+    const updatedDef1 = (res1.firestoreFields.wildRoster as PokemonInstance[])[0];
+
+    expect(updatedDef1.itemKnockedOff).toBe(true);
+    expect(updatedDef1.heldItem).toBe('avanzi');
+    expect(updatedDef1.lastDamageTakenThisRound).toEqual({
+      amount: 3,
+      category: 'physical',
+      attackerId: 'atk-1',
+    });
+    // Gettaguscio / self-debuff + Erbachiara sull'attaccante
+    expect(updatedAtk1.heldItem).toBeUndefined();
+    expect(updatedAtk1.itemConsumedInBattle).toBe(true);
+    expect(res1.nextArena.attackerModifiers.defense ?? 0).toBe(0);
+    expect(hasUndefinedDeep(res1.firestoreFields)).toBe(false);
+
+    // Palloncino + Vulneropolizza sul difensore
+    const defBalloon = mkMon({
+      instanceId: 'def-bal',
+      nickname: 'Heatran',
+      heldItem: 'palloncino',
+      currentHp: 8,
+    });
+    const resBal = applyCombatHitResolutionInRoomDoc(
+      mkDoc(atk, defBalloon),
+      {
+        attackerPokemon: atk,
+        defenderPokemon: defBalloon,
+        netDamage: 2,
+        damageResult: { popDefenderAirBalloon: true },
+      },
+      'patch_bal',
+      2100,
+    );
+    const afterBal = (resBal.firestoreFields.wildRoster as PokemonInstance[])[0];
+    expect(afterBal.heldItem).toBeUndefined();
+    expect(afterBal.itemConsumedInBattle).toBe(true);
+    expect(hasUndefinedDeep(resBal.firestoreFields)).toBe(false);
+
+    const defWp = mkMon({
+      instanceId: 'def-wp',
+      nickname: 'Tyranitar',
+      heldItem: 'vulneropolizza',
+      currentHp: 8,
+    });
+    const resWp = applyCombatHitResolutionInRoomDoc(
+      mkDoc(atk, defWp),
+      {
+        attackerPokemon: atk,
+        defenderPokemon: defWp,
+        netDamage: 2,
+        damageResult: { consumeDefenderWeaknessPolicy: true },
+      },
+      'patch_wp',
+      2200,
+    );
+    const afterWp = (resWp.firestoreFields.wildRoster as PokemonInstance[])[0];
+    expect(afterWp.heldItem).toBeUndefined();
+    expect(afterWp.itemConsumedInBattle).toBe(true);
+    expect(resWp.nextArena.defenderModifiers.strength).toBe(2);
+    expect(resWp.nextArena.defenderModifiers.special).toBe(2);
+    expect(hasUndefinedDeep(resWp.firestoreFields)).toBe(false);
+  });
+
+  it('gestisce Blindospecchio, Rapigiro, Ventoincoda (+Vento Propizio), Parassiseme e segnale Fuggifuggi', () => {
+    const atk = mkMon({
+      instanceId: 'atk-bird',
+      nickname: 'Kilowattrel',
+      abilityId: 'vento-propizio',
+      trappedRounds: 3,
+      isSeeded: true,
+      currentHp: 8,
+    });
+    const def = mkMon({
+      instanceId: 'def-mirror',
+      nickname: 'Corviknight',
+      abilityId: 'blindospecchio',
+      currentHp: 4,
+    });
+    const doc = mkDoc(atk, def);
+    doc.arena.battlefield = {
+      terrain: 'none',
+      attackerHazards: ['stealth-rock'],
+      defenderHazards: [],
+      attackerScreens: [],
+      defenderScreens: [],
+    };
+
+    const res = applyCombatHitResolutionInRoomDoc(
+      doc,
+      {
+        attackerPokemon: atk,
+        defenderPokemon: def,
+        defenderStatChanges: { defense: -1 },
+        postMoveEffects: {
+          clearAttackerHazards: true,
+          clearAttackerTrapped: true,
+          clearAttackerLeechSeed: true,
+          setAttackerTailwindRounds: 4,
+          applyLeechSeedToDefender: true,
+        },
+        defenderHpBeforeHit: 8,
+        defenderMaxHp: 10,
+      },
+      'patch_pipe',
+      2300,
+    );
+
+    // Blindospecchio riflette -1 Difesa sull'attaccante
+    expect(res.nextArena.defenderModifiers.defense ?? 0).toBe(0);
+    expect(res.nextArena.attackerModifiers.defense).toBe(-1);
+    // Rapigiro + Ventoincoda + Vento Propizio
+    expect(res.nextArena.battlefield?.attackerHazards).toEqual([]);
+    expect(res.nextArena.battlefield?.attackerTailwindRounds).toBe(4);
+    expect(res.nextArena.attackerModifiers.strength).toBe(1);
+    const updatedAtk = (
+      res.firestoreFields['players.plr_alice.team'] as PokemonInstance[]
+    )[0];
+    const updatedDef = (res.firestoreFields.wildRoster as PokemonInstance[])[0];
+    expect(updatedAtk.trappedRounds).toBe(0);
+    expect(updatedAtk.isSeeded).toBe(false);
+    expect(updatedDef.isSeeded).toBe(true);
+
+    // Segnale Fuggifuggi
+    const wimpod = mkMon({
+      instanceId: 'def-wimpod',
+      nickname: 'Wimpod',
+      abilityId: 'fuggifuggi',
+      currentHp: 4,
+      emergencyExitTriggered: false,
+    });
+    const exitRes = applyCombatHitResolutionInRoomDoc(
+      mkDoc(atk, wimpod),
+      {
+        attackerPokemon: atk,
+        defenderPokemon: wimpod,
+        defenderHpBeforeHit: 8,
+        defenderMaxHp: 10,
+      },
+      'patch_exit',
+      2400,
+    );
+    expect(exitRes.defenderEmergencyPivotPokemonId).toBe('def-wimpod');
+    const afterWimpod = (exitRes.firestoreFields.wildRoster as PokemonInstance[])[0];
+    expect(afterWimpod.emergencyExitTriggered).toBe(true);
+  });
+
+  it('risolve i toast abilità d’ingresso per download, trace (volatileAbilityId) e orichalcum-pulse', () => {
+    const atk = mkMon({
+      instanceId: 'atk-entry',
+      nickname: 'Porygon2',
+      abilityId: 'download',
+    });
+    const def = mkMon({
+      instanceId: 'def-entry',
+      nickname: 'Gyarados',
+      abilityId: 'prepotenza',
+    });
+
+    const prompts: PendingEntryAbilityPrompt[] = [
+      {
+        id: 'p-dl',
+        side: 'attacker',
+        combatantRefId: makeCombatantRef('plr_alice', atk.instanceId),
+        pokemonId: atk.instanceId,
+        pokemonName: atk.nickname,
+        abilityId: 'download',
+        abilityNameIt: 'Download',
+        effectKind: 'download',
+        statBoost: { special: 1 },
+        summaryIt: '+1 Speciale',
+      },
+      {
+        id: 'p-tr',
+        side: 'attacker',
+        combatantRefId: makeCombatantRef('plr_alice', atk.instanceId),
+        pokemonId: atk.instanceId,
+        pokemonName: atk.nickname,
+        abilityId: 'traccia',
+        abilityNameIt: 'Traccia',
+        effectKind: 'trace',
+        copiedAbilityId: 'prepotenza',
+        summaryIt: 'Copia Prepotenza',
+      },
+      {
+        id: 'p-op',
+        side: 'attacker',
+        combatantRefId: makeCombatantRef('plr_alice', atk.instanceId),
+        pokemonId: atk.instanceId,
+        pokemonName: atk.nickname,
+        abilityId: 'ritmo-doricalco',
+        abilityNameIt: 'Ritmo d’Oricalco',
+        effectKind: 'orichalcum-pulse',
+        weather: 'sunny',
+        weatherRounds: 5,
+        summaryIt: 'Attiva Sole',
+      },
+    ];
+
+    const doc = mkDoc(atk, def);
+    doc.arena.pendingEntryAbilities = prompts;
+
+    const dlRes = applyEntryAbilityPromptInRoomDoc(doc, 'p-dl', undefined, 3000);
+    expect(dlRes.applied).toBe(true);
+    expect(dlRes.nextArena.attackerModifiers.special).toBe(1);
+
+    const trRes = applyEntryAbilityPromptInRoomDoc(
+      { ...doc, arena: dlRes.nextArena },
+      'p-tr',
+      undefined,
+      3001,
+    );
+    expect(trRes.applied).toBe(true);
+    expect(trRes.updatedActorPokemon?.volatileAbilityId).toBe('prepotenza');
+    expect(hasUndefinedDeep(trRes.firestoreFields)).toBe(false);
+
+    const opRes = applyEntryAbilityPromptInRoomDoc(
+      { ...doc, arena: trRes.nextArena },
+      'p-op',
+      undefined,
+      3002,
+    );
+    expect(opRes.applied).toBe(true);
+    expect(opRes.nextWeather).toBe('sunny');
+  });
+
+  it('pulisce i soli volatili da campo allo switch-out e applica tick di fine round', () => {
+    const mon = mkMon({
+      isSeeded: true,
+      isCursed: true,
+      isInfatuated: true,
+      tauntedRounds: 2,
+      encoreRounds: 2,
+      volatileAbilityId: 'prepotenza',
+      bladeFormeActive: true,
+      lastDamageTakenThisRound: { amount: 2, category: 'physical' },
+      emergencyExitTriggered: true,
+      itemKnockedOff: true,
+      itemConsumedInBattle: true,
+      disguiseBroken: true,
+      iceFaceBroken: true,
+    });
+    const switched = cleanPokemonOnSwitchOut(mon);
+    expect(switched.isSeeded).toBe(false);
+    expect(switched.isCursed).toBe(false);
+    expect(switched.isInfatuated).toBe(false);
+    expect(switched.tauntedRounds).toBe(0);
+    expect(switched.encoreRounds).toBe(0);
+    expect(switched.volatileAbilityId).toBeUndefined();
+    expect(switched.bladeFormeActive).toBeUndefined();
+    expect(switched.lastDamageTakenThisRound).toBeUndefined();
+    expect(switched.emergencyExitTriggered).toBe(false);
+    // Preservati fino a fine lotta
+    expect(switched.itemKnockedOff).toBe(true);
+    expect(switched.itemConsumedInBattle).toBe(true);
+    expect(switched.disguiseBroken).toBe(true);
+    expect(switched.iceFaceBroken).toBe(true);
+
+    const atk = mkMon({
+      instanceId: 'atk-eor',
+      abilityId: 'acceleratore',
+      currentHp: 5,
+      lastDamageTakenThisRound: { amount: 3, category: 'special' },
+    });
+    const def = mkMon({
+      instanceId: 'def-eor',
+      isSeeded: true,
+      currentHp: 6,
+      lastDamageTakenThisRound: { amount: 2, category: 'physical' },
+    });
+    const eor = applyEndOfRoundTickInArena({
+      arena: {
+        ...normalizeArenaState(undefined),
+        round: 1,
+        battlefield: {
+          terrain: 'none',
+          attackerHazards: [],
+          defenderHazards: [],
+          attackerScreens: [],
+          defenderScreens: [],
+          attackerTailwindRounds: 2,
+          defenderTailwindRounds: 1,
+        },
+      },
+      weather: 'none',
+      attacker: atk,
+      defender: def,
+      attackerMaxHp: 10,
+      defenderMaxHp: 10,
+      rng: () => 0.9, // 2 successi su Parassiseme
+      now: 4000,
+    });
+    expect(eor.nextArena.round).toBe(2);
+    expect(eor.nextArena.battlefield?.attackerTailwindRounds).toBe(1);
+    expect(eor.nextArena.battlefield?.defenderTailwindRounds).toBe(0);
+    expect(eor.nextArena.attackerModifiers.dexterity).toBe(1);
+    expect(eor.updatedAttacker?.lastDamageTakenThisRound).toBeUndefined();
+    expect(eor.updatedDefender?.lastDamageTakenThisRound).toBeUndefined();
+    expect(eor.updatedDefender?.currentHp).toBe(4);
+    expect(eor.updatedAttacker?.currentHp).toBe(7);
+  });
+
+  it('applica Vitamine (locale e Live) e consuma Metalcoperta atomicamente durante l’evoluzione', () => {
+    const bulba = speciesMap.bulbasaur;
+    const ivy = speciesMap.ivysaur;
+    const proteina = {
+      id: 'proteina',
+      nameIt: 'Proteina',
+      category: 'vitamin',
+      price: 500,
+      descriptionIt: '+1 Forza',
+      vitaminAttribute: 'strength',
+    } as unknown as ItemData;
+
+    const mon = mkMon({
+      instanceId: 'evo-1',
+      speciesId: 'bulbasaur',
+      nickname: 'Scyther',
+      heldItem: 'metalcoperta',
+      attributes: { strength: 2, dexterity: 2, vitality: 2, special: 2, insight: 2 },
+    });
+
+    // Live vitamin
+    const vitDoc = mkDoc(mon, mkMon({ instanceId: 'dummy' }), { proteina: 2 });
+    const vitRes = applyVitaminInRoomDoc(
+      vitDoc,
+      {
+        targetPlayerId: 'plr_alice',
+        pokemonId: 'evo-1',
+        item: proteina,
+        species: bulba,
+        defenseMode: 'videogame',
+      },
+      'patch_vit',
+      5000,
+    );
+    expect(vitRes.ok).toBe(true);
+    expect(vitRes.updatedPokemon?.attributes.strength).toBe(3);
+    expect(vitRes.updatedPokemon?.vitaminBoosts?.strength).toBe(1);
+    expect(vitRes.updatedInventory?.proteina).toBe(1);
+    expect(hasUndefinedDeep(vitRes.firestoreFields)).toBe(false);
+
+    // Live evolution consuming held Metalcoperta
+    const evoHeldRes = applyEvolutionInRoomDoc(
+      vitDoc,
+      {
+        targetPlayerId: 'plr_alice',
+        pokemonId: 'evo-1',
+        oldSpecies: bulba,
+        newSpecies: ivy,
+        defenseMode: 'videogame',
+        consumeHeldItem: true,
+      },
+      'patch_evo_held',
+      5100,
+    );
+    expect(evoHeldRes.ok).toBe(true);
+    expect(evoHeldRes.updatedPokemon?.speciesId).toBe(ivy.id);
+    expect(evoHeldRes.updatedPokemon?.heldItem).toBeUndefined();
+    expect(hasUndefinedDeep(evoHeldRes.firestoreFields)).toBe(false);
+
+    // Live evolution consuming Metalcoperta from inventory
+    const monNoHeld = mkMon({
+      instanceId: 'evo-2',
+      speciesId: 'bulbasaur',
+      nickname: 'Onix',
+      attributes: { strength: 2, dexterity: 2, vitality: 2, special: 2, insight: 2 },
+    });
+    const evoBagDoc = mkDoc(monNoHeld, mkMon({ instanceId: 'dummy2' }), {
+      metalcoperta: 1,
+    });
+    const evoBagRes = applyEvolutionInRoomDoc(
+      evoBagDoc,
+      {
+        targetPlayerId: 'plr_alice',
+        pokemonId: 'evo-2',
+        oldSpecies: bulba,
+        newSpecies: ivy,
+        defenseMode: 'videogame',
+        consumeInventoryItemId: 'metalcoperta',
+      },
+      'patch_evo_bag',
+      5200,
+    );
+    expect(evoBagRes.ok).toBe(true);
+    expect(evoBagRes.updatedInventory?.metalcoperta).toBeUndefined();
+    expect(hasUndefinedDeep(evoBagRes.firestoreFields)).toBe(false);
+
+    // Local store parity: useVitaminOnPokemon
+    const prevState = useGameStore.getState();
+    useGameStore.setState({
+      team: [mon],
+      trainer: { ...prevState.trainer, inventory: { proteina: 1 } },
+    });
+    const localVit = useGameStore.getState().useVitaminOnPokemon({
+      pokemonId: 'evo-1',
+      item: proteina,
+      species: bulba,
+    });
+    expect(localVit.ok).toBe(true);
+    expect(useGameStore.getState().team[0].attributes.strength).toBe(3);
+    expect(useGameStore.getState().trainer.inventory?.proteina ?? 0).toBe(0);
+    // restore store state
+    useGameStore.setState({
+      team: prevState.team,
+      trainer: prevState.trainer,
+    });
+  });
+});
+
 
 
 
