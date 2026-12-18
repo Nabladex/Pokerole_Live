@@ -6030,6 +6030,9 @@ export function ArenaTab({
               }
             : null
         }
+        pendingEmergencyPivot={pendingEmergencyPivot}
+        onCompleteEmergencyPivot={handleCompleteEmergencyPivot}
+        onDismissEmergencyPivot={() => setPendingEmergencyPivot(null)}
         pendingMasterRequest={pendingArenaRequest}
         masterRequestFocusToken={arenaFocusToken}
         onCompleteMasterRequest={onCompleteMasterRequest}
@@ -8726,12 +8729,15 @@ export function ArenaTab({
                               defenseMode: activeDefenseMode,
                               isCriticalHit: effectiveAccuracyResult?.isCriticalHit ?? false,
                               attackerModifiers: activeArena.attackerModifiers,
+                              defenderModifiers: activeArena.defenderModifiers,
                               weather: activeWeather,
                               terrain: activeBattlefield.terrain,
                               defenderScreens: activeBattlefield.defenderScreens,
                               attackerTransform: activeBattlefield.attackerTransform,
+                              defenderTransform: activeBattlefield.defenderTransform,
                               defenderCover: activeBattlefield.defenderCover,
                               envChallenge: activeBattlefield.envChallenge,
+                              itemsMap: data.itemsMap,
                             },
                             data.typeChart,
                           );

@@ -26,10 +26,12 @@ import {
   STATUS_LABELS_IT,
   TIME_OF_DAY_LABELS_IT,
   advanceTurn,
+  canUseMoveAsPriorityReaction,
   canUserAdvanceTurn,
   checkOutOfRangeIntangibility,
   detectMoveMultiHit,
   getAvailableTransformations,
+  getEffectiveMoveType,
   getGigamaxFormsForSpecies,
   getInventoryCount,
   getMegaFormsForSpecies,
@@ -40,6 +42,8 @@ import {
   isOverRoundActionLimit,
   isOverRoundSwitchLimit,
   mapMoveToDynamaxMove,
+  resolveDynamicMoveBonus,
+  resolveSpecialDamageFormula,
   sortTurnEntries,
   type AccuracyRollResult,
   type CaptureAttemptResult,
@@ -53,6 +57,7 @@ import {
 import {
   getHeldItemBattleMetadata,
   getHeldItemWarnings,
+  isAirBalloonActive,
 } from '../engine/heldItems';
 import type { GameData } from '../hooks/useGameData';
 import type {
@@ -230,6 +235,18 @@ export interface PlayerArenaViewProps {
   victoryBanner?: PlayerVictoryBannerInfo | null;
   onClaimVictoryRewards?: () => void;
   onDismissVictoryBanner?: () => void;
+  pendingEmergencyPivot?: PlayerPendingEmergencyPivot | null;
+  onCompleteEmergencyPivot?: (nextRefId: string) => void;
+  onDismissEmergencyPivot?: () => void;
+}
+
+export interface PlayerPendingEmergencyPivot {
+  side: 'attacker' | 'defender';
+  fromRefId: string;
+  pokemonId: string;
+  fromNickname: string;
+  savedActionNumber: number;
+  savedInit: InitiativeRollResult | null;
 }
 
 const BALL_IDS = Object.keys(POKEBALL_CONFIGS) as PokeBallId[];
@@ -463,6 +480,77 @@ function HudCard({
             Dolore −{Math.max(0, derived.pain.penalty - ignoredPain)}
           </span>
         )}
+        {pokemon.itemKnockedOff && (
+          <span className="inline-flex items-center gap-1 rounded-md border border-rose-400/45 bg-rose-500/15 px-1.5 py-0.5 text-[10px] font-bold text-rose-200">
+            <span>🚫 Strumento rimosso</span>
+            {pokemon.heldItem && (
+              <span className="line-through opacity-70">
+                {data.itemsMap[pokemon.heldItem]?.nameIt ?? pokemon.heldItem}
+              </span>
+            )}
+          </span>
+        )}
+        {isAirBalloonActive(pokemon, data.itemsMap) && (
+          <span className="rounded-md border border-sky-400/50 bg-sky-500/20 px-1.5 py-0.5 text-[10px] font-bold text-sky-200">
+            🎈 Palloncino
+          </span>
+        )}
+        {pokemon.isSeeded && (
+          <span className="rounded-md border border-emerald-400/50 bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-bold text-emerald-200">
+            🌱 Parassiseme
+          </span>
+        )}
+        {pokemon.isCursed && (
+          <span className="rounded-md border border-purple-400/50 bg-purple-500/20 px-1.5 py-0.5 text-[10px] font-bold text-purple-200">
+            👻 Maledizione
+          </span>
+        )}
+        {hasAbility(pokemon, 'fantasmanto', 'disguise') && (
+          <span
+            className={`rounded-md border px-1.5 py-0.5 text-[10px] font-bold ${
+              pokemon.disguiseBroken
+                ? 'border-slate-500/50 bg-slate-700/40 text-slate-300'
+                : 'border-violet-400/50 bg-violet-500/20 text-violet-200'
+            }`}
+          >
+            🎭 Fantasmanto: {pokemon.disguiseBroken ? 'Rotto' : 'Intatto'}
+          </span>
+        )}
+        {hasAbility(pokemon, 'gelofaccia', 'ice-face') && (
+          <span
+            className={`rounded-md border px-1.5 py-0.5 text-[10px] font-bold ${
+              pokemon.iceFaceBroken
+                ? 'border-slate-500/50 bg-slate-700/40 text-slate-300'
+                : 'border-cyan-400/50 bg-cyan-500/20 text-cyan-200'
+            }`}
+          >
+            🧊 Gelofaccia: {pokemon.iceFaceBroken ? 'Rotta' : 'Intatta'}
+          </span>
+        )}
+        {hasAbility(pokemon, 'accendilotta', 'stance-change') && (
+          <span
+            className={`rounded-md border px-1.5 py-0.5 text-[10px] font-bold ${
+              pokemon.bladeFormeActive
+                ? 'border-rose-400/50 bg-rose-500/20 text-rose-200'
+                : 'border-sky-400/50 bg-sky-500/20 text-sky-200'
+            }`}
+          >
+            {pokemon.bladeFormeActive ? '⚔️ Spada' : '🛡️ Scudo'}
+          </span>
+        )}
+        {pokemon.volatileAbilityId && (
+          <span className="rounded-md border border-teal-400/50 bg-teal-500/20 px-1.5 py-0.5 text-[10px] font-bold text-teal-200">
+            🧬 Traccia:{' '}
+            {data.abilitiesMap?.[pokemon.volatileAbilityId]?.nameIt ??
+              data.abilities.find(
+                (a) =>
+                  a.id === pokemon.volatileAbilityId ||
+                  a.name.toLowerCase() ===
+                    pokemon.volatileAbilityId?.toLowerCase(),
+              )?.nameIt ??
+              pokemon.volatileAbilityId}
+          </span>
+        )}
       </div>
     </div>
   );
@@ -625,17 +713,59 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
   }, [p.attacker, p.selectedMove, p.data.itemsMap]);
 
   const reactionMoveEntries = useMemo(() => {
-    const entries: Array<{ side: Side; ownerName: string; move: MoveData }> = [];
+    const entries: Array<{
+      side: Side;
+      ownerName: string;
+      move: MoveData;
+      priorityTag?: 'Burla' | 'Aliraffica';
+      targetImmune?: boolean;
+      immuneReason?: string;
+    }> = [];
     const seen = new Set<string>();
     const addSide = (side: Side, pk: PokemonInstance | null) => {
       if (!pk) return;
+      const maxHp =
+        side === 'defender'
+          ? p.defenderDerived?.maxHp
+          : p.attackerDerived?.maxHp;
+      const targetTransform =
+        side === 'defender'
+          ? p.battlefield.attackerTransform
+          : p.battlefield.defenderTransform;
+      const targetSpecies =
+        side === 'defender' ? p.attackerSpecies : p.defenderSpecies;
+      const targetTypes =
+        targetTransform?.kind === 'terastallize' && targetTransform.teraType
+          ? ([targetTransform.teraType] as const)
+          : targetSpecies?.types;
       for (const id of pk.knownMoveIds) {
         const mv = p.data.movesMap[id];
-        if (!mv || (!mv.reaction && !mv.lateReaction)) continue;
+        if (!mv) continue;
+        const pr = canUseMoveAsPriorityReaction(
+          { ...pk, maxHp },
+          mv,
+          targetTypes,
+        );
+        const isNativeReaction = Boolean(mv.reaction || mv.lateReaction);
+        const isAbilityReaction =
+          pr.canReact || (pr.abilityId === 'burla' && pr.targetImmune);
+        if (!isNativeReaction && !isAbilityReaction) continue;
         const key = `${side}:${mv.id}`;
         if (seen.has(key)) continue;
         seen.add(key);
-        entries.push({ side, ownerName: pk.nickname, move: mv });
+        entries.push({
+          side,
+          ownerName: pk.nickname,
+          move: mv,
+          priorityTag:
+            pr.abilityId === 'burla'
+              ? 'Burla'
+              : pr.abilityId === 'aliraffica'
+                ? 'Aliraffica'
+                : undefined,
+          targetImmune: pr.targetImmune,
+          immuneReason: pr.targetImmune ? pr.reasonIt : undefined,
+        });
       }
     };
     if (canReact) {
@@ -648,7 +778,72 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
       addSide('defender', p.defender);
     }
     return entries;
-  }, [p.attacker, p.defender, p.attackerRefId, p.defenderRefId, p.data.movesMap, canReact]);
+  }, [
+    p.attacker,
+    p.defender,
+    p.attackerRefId,
+    p.defenderRefId,
+    p.attackerDerived?.maxHp,
+    p.defenderDerived?.maxHp,
+    p.attackerSpecies,
+    p.defenderSpecies,
+    p.battlefield.attackerTransform,
+    p.battlefield.defenderTransform,
+    p.data.movesMap,
+    canReact,
+  ]);
+
+  const selectedMoveFormulaPills = useMemo(() => {
+    if (!p.selectedMove || !p.attacker || !p.defender) return [];
+    const pills: Array<{ kind: 'formula' | 'dynamic'; text: string }> = [];
+    const special = resolveSpecialDamageFormula({
+      move: p.selectedMove,
+      attacker: p.attacker,
+      defender: p.defender,
+    });
+    if (special) {
+      pills.push({ kind: 'formula', text: special.labelIt });
+    }
+    if (p.attackerDerived && p.defenderDerived) {
+      const dynamic = resolveDynamicMoveBonus({
+        move: p.selectedMove,
+        attacker: p.attacker,
+        defender: p.defender,
+        attackerSpecies: p.attackerSpecies,
+        defenderSpecies: p.defenderSpecies,
+        attackerDexterity: p.attackerDerived.effectiveDexterity,
+        defenderDexterity: p.defenderDerived.effectiveDexterity,
+        attackerModifiers: p.arena.attackerModifiers,
+        defenderModifiers: p.arena.defenderModifiers,
+        weather: p.activeWeather,
+        itemsMap: p.data.itemsMap,
+      });
+      if (
+        dynamic.bonusDice !== 0 ||
+        dynamic.notes.length > 0 ||
+        dynamic.knockOffDefenderItem
+      ) {
+        const desc =
+          dynamic.notes.length > 0
+            ? dynamic.notes.join(' • ')
+            : `${dynamic.bonusDice > 0 ? `+${dynamic.bonusDice}` : dynamic.bonusDice} d6`;
+        pills.push({ kind: 'dynamic', text: desc });
+      }
+    }
+    return pills;
+  }, [
+    p.selectedMove,
+    p.attacker,
+    p.defender,
+    p.attackerSpecies,
+    p.defenderSpecies,
+    p.attackerDerived,
+    p.defenderDerived,
+    p.arena.attackerModifiers,
+    p.arena.defenderModifiers,
+    p.activeWeather,
+    p.data.itemsMap,
+  ]);
 
   const message = (() => {
     if (p.captureResult) return p.captureResult.summaryText;
@@ -814,12 +1009,94 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
       : null;
   const pendingDefenderReactionMoves = useMemo(() => {
     if (!pendingDefenderPokemon) return [];
-    return pendingDefenderPokemon.knownMoveIds
-      .map((id) => p.data.movesMap[id])
-      .filter((m): m is MoveData =>
-        Boolean(m && (m.reaction || m.lateReaction)),
+    const maxHp =
+      pendingDefenderPokemon === p.defender
+        ? p.defenderDerived?.maxHp
+        : undefined;
+    const pendingAttackerPokemon = pendingReaction
+      ? (combatantByRefId.get(pendingReaction.attackerRefId) ?? p.attacker)
+      : p.attacker;
+    const pendingAttackerSpecies = pendingAttackerPokemon
+      ? p.data.speciesMap[pendingAttackerPokemon.speciesId]
+      : p.attackerSpecies;
+    const targetTypes =
+      p.battlefield.attackerTransform?.kind === 'terastallize' &&
+      p.battlefield.attackerTransform.teraType
+        ? ([p.battlefield.attackerTransform.teraType] as const)
+        : pendingAttackerSpecies?.types;
+    const results: Array<{
+      move: MoveData;
+      priorityTag?: 'Burla' | 'Aliraffica';
+      targetImmune?: boolean;
+      immuneReason?: string;
+    }> = [];
+    for (const id of pendingDefenderPokemon.knownMoveIds) {
+      const m = p.data.movesMap[id];
+      if (!m) continue;
+      const pr = canUseMoveAsPriorityReaction(
+        { ...pendingDefenderPokemon, maxHp },
+        m,
+        targetTypes,
       );
-  }, [pendingDefenderPokemon, p.data.movesMap]);
+      const isNative = Boolean(m.reaction || m.lateReaction);
+      const isAbility =
+        pr.canReact || (pr.abilityId === 'burla' && pr.targetImmune);
+      if (!isNative && !isAbility) continue;
+      results.push({
+        move: m,
+        priorityTag:
+          pr.abilityId === 'burla'
+            ? 'Burla'
+            : pr.abilityId === 'aliraffica'
+              ? 'Aliraffica'
+              : undefined,
+        targetImmune: pr.targetImmune,
+        immuneReason: pr.targetImmune ? pr.reasonIt : undefined,
+      });
+    }
+    return results;
+  }, [
+    pendingDefenderPokemon,
+    pendingReaction,
+    combatantByRefId,
+    p.attacker,
+    p.attackerSpecies,
+    p.defender,
+    p.defenderDerived?.maxHp,
+    p.battlefield.attackerTransform,
+    p.data.movesMap,
+    p.data.speciesMap,
+  ]);
+
+  const isLocalEmergencyPivot = Boolean(
+    p.pendingEmergencyPivot &&
+      (!p.isLive ||
+        p.ownTeam.some(
+          (it) =>
+            it.refId === p.pendingEmergencyPivot!.fromRefId ||
+            it.pokemon.instanceId === p.pendingEmergencyPivot!.pokemonId,
+        )),
+  );
+  const emergencyPivotCandidates = useMemo(() => {
+    const pivot = p.pendingEmergencyPivot;
+    if (!pivot || !isLocalEmergencyPivot) return [];
+    const matchingGroup = !p.isLive
+      ? p.groups.find((g) =>
+          g.items.some(
+            (it) =>
+              it.refId === pivot.fromRefId ||
+              it.pokemon.instanceId === pivot.pokemonId,
+          ),
+        )
+      : undefined;
+    const source = matchingGroup ? matchingGroup.items : p.ownTeam;
+    return source.filter(
+      (it) =>
+        it.refId !== pivot.fromRefId &&
+        it.pokemon.instanceId !== pivot.pokemonId &&
+        it.pokemon.currentHp > 0,
+    );
+  }, [p.pendingEmergencyPivot, p.isLive, p.groups, p.ownTeam, isLocalEmergencyPivot]);
 
   const controlsAttacker = Boolean(
     !p.isLive ||
@@ -1338,6 +1615,24 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
       )}
 
       {/* Fascia alta: il Campo */}
+      {((p.battlefield.attackerTailwindRounds ?? 0) > 0 ||
+        (p.battlefield.defenderTailwindRounds ?? 0) > 0) && (
+        <div
+          aria-label="Effetti di campo attivi"
+          className="flex flex-wrap items-center justify-center gap-2 rounded-xl border border-teal-400/35 bg-teal-500/10 px-3 py-1.5 text-[11px] font-bold text-teal-200"
+        >
+          {(p.battlefield.attackerTailwindRounds ?? 0) > 0 && (
+            <span className="rounded-md border border-teal-400/50 bg-teal-500/20 px-2 py-0.5">
+              🍃 Ventoincoda Att. ({p.battlefield.attackerTailwindRounds} Rnd)
+            </span>
+          )}
+          {(p.battlefield.defenderTailwindRounds ?? 0) > 0 && (
+            <span className="rounded-md border border-teal-400/50 bg-teal-500/20 px-2 py-0.5">
+              🍃 Ventoincoda Dif. ({p.battlefield.defenderTailwindRounds} Rnd)
+            </span>
+          )}
+        </div>
+      )}
       <section aria-label="Il Campo" className="grid gap-3 sm:grid-cols-2">
         <HudCard
           label="Difensore"
@@ -1361,6 +1656,49 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
           data={p.data}
         />
       </section>
+
+      {/* Banner Pivot d'Emergenza (Fuggifuggi / Passoindietro) */}
+      {isLocalEmergencyPivot && p.pendingEmergencyPivot && (
+        <section
+          role="status"
+          aria-label="Uscita d'Emergenza"
+          className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border-2 border-amber-400/65 bg-amber-500/15 px-3.5 py-2.5 text-xs text-amber-100"
+        >
+          <div className="space-y-0.5">
+            <p className="font-extrabold text-amber-200">
+              🏃 Uscita d&apos;Emergenza! {p.pendingEmergencyPivot.fromNickname}{' '}
+              è sceso ≤ 50% PS: scegli un sostituto gratuito (Pivot)
+            </p>
+            {emergencyPivotCandidates.length === 0 && (
+              <p className="text-[11px] text-amber-100/80">
+                Nessun compagno vivo disponibile per il cambio.
+              </p>
+            )}
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {p.onCompleteEmergencyPivot &&
+              emergencyPivotCandidates.map((cand) => (
+                <button
+                  key={`player-emerg-pivot-${cand.refId}`}
+                  type="button"
+                  onClick={() => p.onCompleteEmergencyPivot?.(cand.refId)}
+                  className="min-h-9 rounded-lg border border-amber-300/60 bg-amber-400 px-2.5 py-1.5 text-xs font-bold text-slate-950 hover:bg-amber-300"
+                >
+                  Manda {cand.pokemon.nickname} ({cand.pokemon.currentHp} PS)
+                </button>
+              ))}
+            {p.onDismissEmergencyPivot && (
+              <button
+                type="button"
+                onClick={p.onDismissEmergencyPivot}
+                className="min-h-9 rounded-lg border border-amber-400/45 bg-[#10141c] px-2.5 py-1.5 text-xs font-semibold text-amber-100 hover:bg-amber-500/20"
+              >
+                Resta in campo
+              </button>
+            )}
+          </div>
+        </section>
+      )}
 
       {/* Banner rapido KO / Pivot se il pannello SQUADRA è chiuso */}
       {(hasPivot || isAttackerKo) && panel !== 'team' && (
@@ -1745,18 +2083,35 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                   <span>Contrasta</span>
                 </button>
 
-                {pendingDefenderReactionMoves.map((rm) => (
+                {pendingDefenderReactionMoves.map((entry) => (
                   <button
-                    key={`live-react-${rm.id}`}
+                    key={`live-react-${entry.move.id}`}
                     type="button"
-                    onClick={() => p.onUseReactionMove('defender', rm)}
-                    className="flex min-h-12 flex-col items-center justify-center rounded-xl border-2 border-cyan-400/70 bg-cyan-500/20 px-3.5 py-2 text-xs font-extrabold text-cyan-100 transition-colors hover:bg-cyan-500/30"
+                    disabled={Boolean(entry.targetImmune)}
+                    title={entry.immuneReason}
+                    onClick={() => p.onUseReactionMove('defender', entry.move)}
+                    className={`flex min-h-12 flex-col items-center justify-center rounded-xl border-2 px-3.5 py-2 text-xs font-extrabold transition-colors ${
+                      entry.targetImmune
+                        ? 'cursor-not-allowed border-slate-500/50 bg-slate-800/50 text-slate-300 opacity-70'
+                        : 'border-cyan-400/70 bg-cyan-500/20 text-cyan-100 hover:bg-cyan-500/30'
+                    }`}
                   >
-                    <span>{rm.nameIt}</span>
+                    <span className="flex flex-wrap items-center justify-center gap-1">
+                      <span>{entry.move.nameIt}</span>
+                      {entry.priorityTag && (
+                        <span className="rounded bg-violet-500/30 px-1 py-0.5 text-[9px] font-bold text-violet-100">
+                          [{entry.priorityTag}]
+                        </span>
+                      )}
+                    </span>
                     <span className="text-[10px] font-semibold text-cyan-200/80">
-                      {rm.reaction
-                        ? `Reazione ${rm.reaction}`
-                        : `Tardiva ${rm.lateReaction}`}
+                      {entry.targetImmune
+                        ? 'Buio immune a Burla'
+                        : entry.move.reaction
+                          ? `Reazione ${entry.move.reaction}`
+                          : entry.move.lateReaction
+                            ? `Tardiva ${entry.move.lateReaction}`
+                            : 'Reazione 1'}
                     </span>
                   </button>
                 ))}
@@ -2073,7 +2428,12 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                   {moves.map((id) => {
                     const mv = p.data.movesMap[id];
                     if (!mv) return null;
-                    const color = p.data.typeChart[mv.type]?.color ?? '#94a3b8';
+                    const effectiveMoveType = getEffectiveMoveType(
+                      mv,
+                      p.activeWeather,
+                    );
+                    const color =
+                      p.data.typeChart[effectiveMoveType]?.color ?? '#94a3b8';
                     const selected = id === p.activeMoveId;
 
                     const dynaMap = isAttackerDynamax
@@ -2103,7 +2463,10 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                             p.data.typeChart,
                             {
                               defenderTransform: p.battlefield.defenderTransform,
-                              attackerAbilityId: p.attacker?.abilityId,
+                              attackerAbilityId:
+                                p.attacker?.volatileAbilityId ??
+                                p.attacker?.abilityId,
+                              weather: p.activeWeather,
                             },
                           )
                         : null;
@@ -2172,6 +2535,18 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                                 }`}
                           </span>
                           <div className="flex flex-wrap items-center gap-1 pt-0.5">
+                            {effectiveMoveType !== mv.type && (
+                              <span
+                                style={{
+                                  backgroundColor: `${color}33`,
+                                  borderColor: `${color}99`,
+                                }}
+                                className="rounded border px-1.5 py-0.5 text-[10px] font-bold text-slate-100"
+                              >
+                                {p.data.typeChart[effectiveMoveType]?.nameIt ??
+                                  effectiveMoveType}
+                              </span>
+                            )}
                             {eff && eff.tag === 'super' && (
                               <span className="rounded bg-emerald-500/25 px-1.5 py-0.5 text-[10px] font-bold text-emerald-200">
                                 Superefficace
@@ -2183,8 +2558,13 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                               </span>
                             )}
                             {eff && eff.tag === 'immune' && (
-                              <span className="rounded bg-slate-700/80 px-1.5 py-0.5 text-[10px] font-bold text-slate-300">
-                                Inefficace
+                              <span
+                                title={eff.labelIt}
+                                className="rounded bg-slate-700/80 px-1.5 py-0.5 text-[10px] font-bold text-slate-300"
+                              >
+                                {eff.labelIt.startsWith('Immune (')
+                                  ? eff.labelIt
+                                  : 'Inefficace'}
                               </span>
                             )}
                             {oorCheck && !oorCheck.canHit && (
@@ -2310,6 +2690,50 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                     )}
                   </div>
                 )}
+
+                {p.selectedMove &&
+                  (() => {
+                    const effectiveSelectedType = getEffectiveMoveType(
+                      p.selectedMove,
+                      p.activeWeather,
+                    );
+                    const showDynamicType =
+                      effectiveSelectedType !== p.selectedMove.type;
+                    if (!showDynamicType && selectedMoveFormulaPills.length === 0) {
+                      return null;
+                    }
+                    const selColor =
+                      p.data.typeChart[effectiveSelectedType]?.color ??
+                      '#94a3b8';
+                    return (
+                      <div className="flex flex-wrap gap-1.5">
+                        {showDynamicType && (
+                          <span
+                            style={{
+                              backgroundColor: `${selColor}26`,
+                              borderColor: `${selColor}80`,
+                            }}
+                            className="rounded-md border px-2 py-1 text-[11px] font-bold text-slate-100"
+                          >
+                            Tipo:{' '}
+                            {p.data.typeChart[effectiveSelectedType]?.nameIt ??
+                              effectiveSelectedType}
+                          </span>
+                        )}
+                        {selectedMoveFormulaPills.map((pill) => (
+                          <span
+                            key={`${pill.kind}-${pill.text}`}
+                            className="rounded-md border border-violet-500/40 bg-violet-500/10 px-2.5 py-1 text-[11px] font-medium text-violet-100"
+                          >
+                            {pill.kind === 'formula'
+                              ? '📐 Formula Speciale: '
+                              : '⚡ Bonus Dinamico: '}
+                            {pill.text}
+                          </span>
+                        ))}
+                      </div>
+                    );
+                  })()}
 
                 {p.selectedMove &&
                   (() => {
@@ -2771,17 +3195,36 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                 <button
                   key={`${entry.side}:${entry.move.id}`}
                   type="button"
+                  disabled={Boolean(entry.targetImmune)}
+                  title={entry.immuneReason}
                   onClick={() => p.onUseReactionMove(entry.side, entry.move)}
-                  className="min-h-12 rounded-lg border border-cyan-400/50 bg-cyan-500/15 px-2 text-xs font-bold text-cyan-100 hover:bg-cyan-500/25"
+                  className={`min-h-12 rounded-lg border px-2 text-xs font-bold ${
+                    entry.targetImmune
+                      ? 'cursor-not-allowed border-slate-500/50 bg-slate-800/50 text-slate-300 opacity-70'
+                      : 'border-cyan-400/50 bg-cyan-500/15 text-cyan-100 hover:bg-cyan-500/25'
+                  }`}
                 >
-                  Reazione: {entry.move.nameIt}
-                  {p.attacker &&
+                  <span className="inline-flex flex-wrap items-center justify-center gap-1">
+                    <span>Reazione: {entry.move.nameIt}</span>
+                    {entry.priorityTag && (
+                      <span className="rounded bg-violet-500/30 px-1 py-0.5 text-[9px] font-bold text-violet-100">
+                        [{entry.priorityTag}]
+                      </span>
+                    )}
+                  </span>
+                  {entry.targetImmune ? (
+                    <span className="block truncate text-[10px] font-normal text-amber-200/90">
+                      Buio immune a Burla
+                    </span>
+                  ) : (
+                    p.attacker &&
                     p.defender &&
                     p.attackerRefId !== p.defenderRefId && (
                       <span className="block truncate text-[10px] font-normal text-cyan-200/80">
                         {entry.ownerName}
                       </span>
-                    )}
+                    )
+                  )}
                 </button>
               ))}
               <button
