@@ -1,15 +1,22 @@
 import type {
   ActiveTransformation,
   BattlefieldState,
+  DetailedStatModifiers,
   ItemData,
   MoveData,
   PokemonInstance,
   PokemonSpecies,
+  PokemonTransformSnapshot,
   PokemonType,
   RankId,
   StatModifiers,
   WeatherId,
 } from '../types';
+import {
+  getEffectiveAbilityId,
+  hasAbility,
+  isMoldBreakerAbility,
+} from './abilities';
 import { getHeldItemEffect, isHeldItemActive } from './heldItems';
 
 // ---------------------------------------------------------------------------
@@ -653,3 +660,427 @@ export function tickTailwindRounds(battlefield: BattlefieldState): BattlefieldSt
     defenderTailwindRounds: nextDef,
   };
 }
+
+// ---------------------------------------------------------------------------
+// 5. v3.0.0 Blocco 3.0-A: Sostituto, Staffetta, Ultimocanto, Trasformazione
+// ---------------------------------------------------------------------------
+
+const SUBSTITUTE_MOVE_IDS = new Set(['sostituto', 'substitute']);
+const BATON_PASS_MOVE_IDS = new Set(['staffetta', 'baton-pass']);
+const PERISH_SONG_MOVE_IDS = new Set(['ultimocanto', 'perish-song']);
+const TRANSFORM_MOVE_IDS = new Set(['trasformazione', 'transform']);
+
+/** Corebook 3.0 ITA (sostituto): "Infligge 2 Danni all'Utilizzatore. Crea un Sostituto diversivo con 2 PS". */
+export const SUBSTITUTE_HP_COST = 2;
+export const SUBSTITUTE_DOLL_HP = 2;
+
+export function isSubstituteMove(move: Pick<MoveData, 'id'>): boolean {
+  return SUBSTITUTE_MOVE_IDS.has(move.id.trim().toLowerCase());
+}
+
+export function isBatonPassMove(move: Pick<MoveData, 'id'>): boolean {
+  return BATON_PASS_MOVE_IDS.has(move.id.trim().toLowerCase());
+}
+
+export function isPerishSongMove(move: Pick<MoveData, 'id'>): boolean {
+  return PERISH_SONG_MOVE_IDS.has(move.id.trim().toLowerCase());
+}
+
+export function isTransformMove(move: Pick<MoveData, 'id'>): boolean {
+  return TRANSFORM_MOVE_IDS.has(move.id.trim().toLowerCase());
+}
+
+/**
+ * Checks whether a move bypasses an active Substitute doll.
+ * Sound moves, Infiltrator (Intrapasso), and self/battlefield moves bypass Substitute.
+ */
+export function doesMoveBypassSubstitute(
+  move: Pick<MoveData, 'id' | 'target' | 'isSound' | 'isPunch' | 'isBullet' | 'isWind'>,
+  attacker?: Pick<PokemonInstance, 'abilityId' | 'volatileAbilityId'>,
+  attackerAbilityId?: string,
+): boolean {
+  if (move.target === 'self' || move.target === 'battlefield') {
+    return true;
+  }
+  if (getEffectiveMoveFlags(move).isSound) {
+    return true;
+  }
+  if (attacker && hasAbility(attacker, 'infiltrator', 'intrapasso')) {
+    return true;
+  }
+  if (
+    attackerAbilityId &&
+    hasAbility({ abilityId: attackerAbilityId }, 'infiltrator', 'intrapasso')
+  ) {
+    return true;
+  }
+  return false;
+}
+
+export interface CreateSubstituteResult {
+  ok: boolean;
+  updatedPokemon: PokemonInstance;
+  substituteHp: number;
+  hpSpent: number;
+  noteIt: string;
+}
+
+/**
+ * Creates a Substitute doll according to Pokérole 3.0 ITA:
+ * spends 2 HP (must leave creator with at least 1 HP) and sets substituteHp = 2.
+ */
+export function createSubstituteForPokemon(
+  pokemon: PokemonInstance,
+  maxHp?: number,
+): CreateSubstituteResult {
+  if ((pokemon.substituteHp ?? 0) > 0) {
+    return {
+      ok: false,
+      updatedPokemon: pokemon,
+      substituteHp: pokemon.substituteHp ?? 0,
+      hpSpent: 0,
+      noteIt: `${pokemon.nickname} ha già un Sostituto attivo (${pokemon.substituteHp} PS).`,
+    };
+  }
+  if (
+    pokemon.currentHp <= SUBSTITUTE_HP_COST ||
+    (maxHp !== undefined && maxHp <= SUBSTITUTE_HP_COST)
+  ) {
+    return {
+      ok: false,
+      updatedPokemon: pokemon,
+      substituteHp: 0,
+      hpSpent: 0,
+      noteIt: `${pokemon.nickname} non ha abbastanza PS per creare un Sostituto (richiede più di ${SUBSTITUTE_HP_COST} PS).`,
+    };
+  }
+  const updatedPokemon: PokemonInstance = {
+    ...pokemon,
+    currentHp: pokemon.currentHp - SUBSTITUTE_HP_COST,
+    substituteHp: SUBSTITUTE_DOLL_HP,
+  };
+  return {
+    ok: true,
+    updatedPokemon,
+    substituteHp: SUBSTITUTE_DOLL_HP,
+    hpSpent: SUBSTITUTE_HP_COST,
+    noteIt: `${pokemon.nickname} sacrifica ${SUBSTITUTE_HP_COST} PS e crea un Sostituto da ${SUBSTITUTE_DOLL_HP} PS!`,
+  };
+}
+
+export interface AbsorbSubstituteDamageResult {
+  absorbedBySubstitute: boolean;
+  substituteBroken: boolean;
+  remainingSubstituteHp: number;
+  damageToRealPokemon: number;
+  updatedDefender: PokemonInstance;
+  noteIt?: string;
+}
+
+export function absorbDamageWithSubstitute(
+  defender: PokemonInstance,
+  incomingDamage: number,
+  options?: { bypassSubstitute?: boolean },
+): AbsorbSubstituteDamageResult {
+  const currentSubHp = Math.max(0, defender.substituteHp ?? 0);
+  const safeDamage = Math.max(0, Math.floor(incomingDamage));
+
+  if (currentSubHp <= 0 || options?.bypassSubstitute) {
+    return {
+      absorbedBySubstitute: false,
+      substituteBroken: false,
+      remainingSubstituteHp: currentSubHp,
+      damageToRealPokemon: safeDamage,
+      updatedDefender: defender,
+    };
+  }
+
+  const nextSubHp = Math.max(0, currentSubHp - safeDamage);
+  const broken = nextSubHp === 0;
+  const updatedDefender: PokemonInstance = {
+    ...defender,
+    substituteHp: broken ? undefined : nextSubHp,
+  };
+
+  return {
+    absorbedBySubstitute: true,
+    substituteBroken: broken,
+    remainingSubstituteHp: nextSubHp,
+    damageToRealPokemon: 0,
+    updatedDefender,
+    noteIt: broken
+      ? `Il Sostituto di ${defender.nickname} assorbe ${safeDamage} ${safeDamage === 1 ? 'danno' : 'danni'} e va in frantumi!`
+      : `Il Sostituto di ${defender.nickname} assorbe ${safeDamage} ${safeDamage === 1 ? 'danno' : 'danni'} (${nextSubHp} PS rimasti).`,
+  };
+}
+
+// --- Staffetta (Baton Pass) ---
+
+export interface BatonPassPayload {
+  statModifiers: StatModifiers;
+  modifierChannels?: DetailedStatModifiers;
+  substituteHp?: number;
+  isSeeded?: boolean;
+  perishSongRounds?: number;
+  summaryNotesIt: string[];
+}
+
+export function extractBatonPassPayload(
+  outgoingPokemon: PokemonInstance,
+  outgoingModifiers: StatModifiers = {},
+  outgoingChannels?: DetailedStatModifiers,
+): BatonPassPayload {
+  const statModifiers: StatModifiers = { ...outgoingModifiers };
+  const modifierChannels = outgoingChannels
+    ? (Object.fromEntries(
+        Object.entries(outgoingChannels)
+          .filter(([, ch]) => ch && (ch.buff !== 0 || ch.debuff !== 0))
+          .map(([k, ch]) => [k, { ...ch! }]),
+      ) as DetailedStatModifiers)
+    : undefined;
+
+  const summaryNotesIt: string[] = [];
+  const modEntries = Object.entries(statModifiers).filter(([, v]) => (v ?? 0) !== 0);
+  if (modEntries.length > 0) {
+    summaryNotesIt.push(
+      `Modificatori statistiche trasferiti (${modEntries
+        .map(([k, v]) => `${k} ${(v ?? 0) > 0 ? `+${v}` : v}`)
+        .join(', ')})`,
+    );
+  }
+
+  const substituteHp =
+    (outgoingPokemon.substituteHp ?? 0) > 0 ? outgoingPokemon.substituteHp : undefined;
+  if (substituteHp) {
+    summaryNotesIt.push(`Sostituto trasferito (${substituteHp} PS)`);
+  }
+
+  const isSeeded = outgoingPokemon.isSeeded ? true : undefined;
+  if (isSeeded) {
+    summaryNotesIt.push('Parassiseme trasferito');
+  }
+
+  const perishSongRounds =
+    (outgoingPokemon.perishSongRounds ?? 0) > 0
+      ? outgoingPokemon.perishSongRounds
+      : undefined;
+  if (perishSongRounds) {
+    summaryNotesIt.push(`Ultimocanto trasferito (${perishSongRounds} Round)`);
+  }
+
+  return {
+    statModifiers,
+    ...(modifierChannels && Object.keys(modifierChannels).length > 0
+      ? { modifierChannels }
+      : {}),
+    ...(substituteHp ? { substituteHp } : {}),
+    ...(isSeeded ? { isSeeded } : {}),
+    ...(perishSongRounds ? { perishSongRounds } : {}),
+    summaryNotesIt,
+  };
+}
+
+export interface ApplyBatonPassResult {
+  updatedPokemon: PokemonInstance;
+  nextModifiers: StatModifiers;
+  nextModifierChannels?: DetailedStatModifiers;
+  logNotesIt: string[];
+}
+
+export function applyBatonPassPayload(
+  incomingPokemon: PokemonInstance,
+  payload: BatonPassPayload,
+): ApplyBatonPassResult {
+  const updatedPokemon: PokemonInstance = {
+    ...incomingPokemon,
+    ...(payload.substituteHp && payload.substituteHp > 0
+      ? { substituteHp: payload.substituteHp }
+      : {}),
+    ...(payload.isSeeded ? { isSeeded: true } : {}),
+    ...(payload.perishSongRounds && payload.perishSongRounds > 0
+      ? { perishSongRounds: payload.perishSongRounds }
+      : {}),
+  };
+
+  const nextModifiers: StatModifiers = { ...payload.statModifiers };
+  const nextModifierChannels = payload.modifierChannels
+    ? (Object.fromEntries(
+        Object.entries(payload.modifierChannels).map(([k, ch]) => [
+          k,
+          ch ? { ...ch } : undefined,
+        ]),
+      ) as DetailedStatModifiers)
+    : undefined;
+
+  const logNotesIt =
+    payload.summaryNotesIt.length > 0
+      ? [`Staffetta -> ${incomingPokemon.nickname}: ${payload.summaryNotesIt.join('; ')}.`]
+      : [`Staffetta -> ${incomingPokemon.nickname}: nessun effetto attivo da trasferire.`];
+
+  return {
+    updatedPokemon,
+    nextModifiers,
+    ...(nextModifierChannels ? { nextModifierChannels } : {}),
+    logNotesIt,
+  };
+}
+
+// --- Ultimocanto (Perish Song) ---
+
+export interface ApplyPerishSongResult {
+  applied: boolean;
+  immuneReasonIt?: string;
+  updatedPokemon: PokemonInstance;
+  noteIt: string;
+}
+
+export function applyPerishSongToCombatant(
+  pokemon: PokemonInstance,
+  actor?: Pick<PokemonInstance, 'abilityId' | 'volatileAbilityId'>,
+  actorAbilityId?: string,
+): ApplyPerishSongResult {
+  const actorIgnoresAbility =
+    (actor ? isMoldBreakerAbility(actor) : false) ||
+    (actorAbilityId ? isMoldBreakerAbility({ abilityId: actorAbilityId }) : false);
+
+  if (!actorIgnoresAbility && hasAbility(pokemon, 'soundproof', 'antisuono')) {
+    return {
+      applied: false,
+      immuneReasonIt: 'Antisuono',
+      updatedPokemon: pokemon,
+      noteIt: `${pokemon.nickname} è immune a Ultimocanto grazie ad Antisuono!`,
+    };
+  }
+
+  if ((pokemon.perishSongRounds ?? 0) > 0) {
+    return {
+      applied: false,
+      updatedPokemon: pokemon,
+      noteIt: `${pokemon.nickname} è già sotto l'effetto di Ultimocanto (${pokemon.perishSongRounds} Round rimasti).`,
+    };
+  }
+
+  return {
+    applied: true,
+    updatedPokemon: {
+      ...pokemon,
+      perishSongRounds: 3,
+    },
+    noteIt: `⏳ ${pokemon.nickname} è colpito da Ultimocanto! Cadrà KO tra 3 Round se non viene sostituito.`,
+  };
+}
+
+// --- Trasformazione (Transform) ---
+
+export interface ApplyTransformInput {
+  actor: PokemonInstance;
+  target: PokemonInstance;
+  targetSpecies: PokemonSpecies;
+  targetModifiers?: StatModifiers;
+}
+
+export interface ApplyTransformResult {
+  ok: boolean;
+  updatedActor: PokemonInstance;
+  copiedModifiers?: StatModifiers;
+  noteIt: string;
+}
+
+export function applyTransformToPokemon(
+  input: ApplyTransformInput,
+): ApplyTransformResult {
+  const { actor, target, targetSpecies, targetModifiers } = input;
+
+  if (actor.transformedState) {
+    return {
+      ok: false,
+      updatedActor: actor,
+      noteIt: `${actor.nickname} è già trasformato in ${actor.transformedState.copiedName}.`,
+    };
+  }
+  if ((target.substituteHp ?? 0) > 0) {
+    return {
+      ok: false,
+      updatedActor: actor,
+      noteIt: `Trasformazione fallisce: ${target.nickname} è protetto da un Sostituto.`,
+    };
+  }
+  if (target.transformedState) {
+    return {
+      ok: false,
+      updatedActor: actor,
+      noteIt: `Trasformazione fallisce: ${target.nickname} è già trasformato.`,
+    };
+  }
+
+  const copiedAbilityId = getEffectiveAbilityId(target) || undefined;
+  const snapshot: PokemonTransformSnapshot = {
+    copiedSpeciesId: targetSpecies.id,
+    copiedName: targetSpecies.name || target.nickname,
+    copiedTypes: [...targetSpecies.types],
+    ...(copiedAbilityId ? { copiedAbilityId } : {}),
+    originalSpeciesId: actor.speciesId,
+    originalAbilityId: actor.abilityId,
+    originalMoves: [...actor.knownMoveIds],
+    originalAttributes: { ...actor.attributes },
+  };
+
+  // Corebook 3.0 ITA: copia Attributi (preservando Vitalità/PS originali), Abilità e Mosse (mantenendo Trasformazione)
+  const copiedMoves = [...target.knownMoveIds];
+  if (
+    !copiedMoves.some((m) => TRANSFORM_MOVE_IDS.has(m.trim().toLowerCase())) &&
+    actor.knownMoveIds.some((m) => TRANSFORM_MOVE_IDS.has(m.trim().toLowerCase()))
+  ) {
+    const ownTransform = actor.knownMoveIds.find((m) =>
+      TRANSFORM_MOVE_IDS.has(m.trim().toLowerCase()),
+    );
+    if (ownTransform) copiedMoves.push(ownTransform);
+  }
+
+  const updatedActor: PokemonInstance = {
+    ...actor,
+    speciesId: targetSpecies.id,
+    knownMoveIds: copiedMoves,
+    attributes: {
+      ...target.attributes,
+      vitality: actor.attributes.vitality,
+    },
+    ...(copiedAbilityId ? { volatileAbilityId: copiedAbilityId } : {}),
+    transformedState: snapshot,
+  };
+
+  return {
+    ok: true,
+    updatedActor,
+    ...(targetModifiers ? { copiedModifiers: { ...targetModifiers } } : {}),
+    noteIt: `${actor.nickname} si trasforma in ${snapshot.copiedName} (${snapshot.copiedTypes.join('/')}) copiando mosse, abilità e attributi!`,
+  };
+}
+
+export function revertTransformOnPokemon(pokemon: PokemonInstance): PokemonInstance {
+  const snap = pokemon.transformedState;
+  if (!snap) return pokemon;
+  return {
+    ...pokemon,
+    speciesId: snap.originalSpeciesId,
+    abilityId: snap.originalAbilityId,
+    knownMoveIds: [...snap.originalMoves],
+    attributes: { ...snap.originalAttributes },
+    volatileAbilityId: undefined,
+    transformedState: undefined,
+  };
+}
+
+/**
+ * Resets volatile conditions that always clear on a normal switch-out:
+ * Transform snapshot, Substitute HP, and Perish Song countdown.
+ */
+export function clearSwitchResetVolatiles(pokemon: PokemonInstance): PokemonInstance {
+  const reverted = revertTransformOnPokemon(pokemon);
+  return {
+    ...reverted,
+    substituteHp: undefined,
+    perishSongRounds: undefined,
+  };
+}
+

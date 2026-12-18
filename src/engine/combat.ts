@@ -22,8 +22,14 @@ import {
   isHeldItemActive,
 } from './heldItems';
 import {
+  absorbDamageWithSubstitute,
+  doesMoveBypassSubstitute,
   getEffectiveMoveFlags,
   getEffectiveMoveType,
+  isBatonPassMove,
+  isPerishSongMove,
+  isSubstituteMove,
+  isTransformMove,
   resolveDynamicMoveBonus,
   resolveSpecialDamageFormula,
   resolveSpecialPostMoveEffects,
@@ -1841,7 +1847,12 @@ export function applyDamageToPokemon(
   species: PokemonSpecies,
   damage: number,
   defenseMode: DefenseRuleMode,
-  options?: { isLethal?: boolean; itemsMap?: Record<string, ItemData>; rng?: () => number },
+  options?: {
+    isLethal?: boolean;
+    itemsMap?: Record<string, ItemData>;
+    rng?: () => number;
+    bypassSubstitute?: boolean;
+  },
 ): {
   updatedPokemon: PokemonInstance;
   actualDamage: number;
@@ -1851,7 +1862,32 @@ export function applyDamageToPokemon(
   sturdyTriggered?: boolean;
   consumeFocusSash?: boolean;
   survivalNoteIt?: string;
+  absorbedBySubstitute?: boolean;
+  substituteBroken?: boolean;
+  remainingSubstituteHp?: number;
 } {
+  if ((pokemon.substituteHp ?? 0) > 0 && !options?.bypassSubstitute) {
+    const subRes = absorbDamageWithSubstitute(pokemon, damage, {
+      bypassSubstitute: false,
+    });
+    if (subRes.absorbedBySubstitute) {
+      const derived = calculateDerivedStats(
+        subRes.updatedDefender,
+        species,
+        defenseMode,
+      );
+      return {
+        updatedPokemon: subRes.updatedDefender,
+        actualDamage: 0,
+        fainted: derived.pain.fainted,
+        absorbedBySubstitute: true,
+        substituteBroken: subRes.substituteBroken,
+        remainingSubstituteHp: subRes.remainingSubstituteHp,
+        survivalNoteIt: subRes.noteIt,
+      };
+    }
+  }
+
   const survival = resolveOneHpSurvival(
     pokemon,
     species,
@@ -2041,12 +2077,14 @@ export function processEndOfRoundStatuses(
   totalDamage: number;
   leechSeedHealForOpponent?: number;
   speedBoostTriggered?: boolean;
+  perishSongFainted?: boolean;
   events: string[];
 } {
   let totalDamage = 0;
   let totalHeal = 0;
   let leechSeedHealForOpponent = 0;
   let speedBoostTriggered = false;
+  let perishSongFainted = false;
   const events: string[] = [];
   const magicGuard = isImmuneToIndirectDamage(pokemon);
   const effectiveAb = getEffectiveAbilityId(pokemon);
@@ -2264,11 +2302,34 @@ export function processEndOfRoundStatuses(
     }
   }
 
+  // Ultimocanto (Perish Song): countdown 3 -> 2 -> 1 -> 0 (KO)
+  if ((nextPokemon.perishSongRounds ?? 0) > 0 && nextPokemon.currentHp > 0) {
+    const nextRounds = (nextPokemon.perishSongRounds ?? 0) - 1;
+    if (nextRounds > 0) {
+      nextPokemon = { ...nextPokemon, perishSongRounds: nextRounds };
+      events.push(
+        `⏳ Ultimocanto: mancano ${nextRounds} round per ${pokemon.nickname} (cambia Pokémon per azzerare)!`,
+      );
+    } else {
+      totalDamage += nextPokemon.currentHp;
+      nextPokemon = {
+        ...nextPokemon,
+        perishSongRounds: undefined,
+        currentHp: 0,
+      };
+      perishSongFainted = true;
+      events.push(
+        `💀 Ultimocanto si compie: ${pokemon.nickname} cade KO!`,
+      );
+    }
+  }
+
   return {
     updatedPokemon: nextPokemon,
     totalDamage,
     ...(leechSeedHealForOpponent > 0 ? { leechSeedHealForOpponent } : {}),
     ...(speedBoostTriggered ? { speedBoostTriggered: true } : {}),
+    ...(perishSongFainted ? { perishSongFainted: true } : {}),
     events,
   };
 }
@@ -2864,6 +2925,11 @@ export interface PostMoveEffectsResult {
   triggersPivotSwitch: boolean;
   passesStatBoosts: boolean;
   preservesInitiativeAndActions: boolean;
+  isBatonPass?: boolean;
+  createsSubstitute?: boolean;
+  blockedBySubstitute?: boolean;
+  triggersPerishSong?: boolean;
+  triggersTransform?: boolean;
   applyFlinchToDefender: boolean;
   applyTrappedRoundsToDefender: number;
   clearAttackerHazards?: boolean;
@@ -3031,10 +3097,12 @@ export function resolvePostMoveEffects(
   }
 
   // 7. Mosse Pivot / Sostituzione
+  const isBatonPass = isBatonPassMove(move);
   const triggersPivotSwitch =
+    isBatonPass ||
     PIVOT_MOVE_IDS.has(moveId) ||
     /sostituzione dell['’]utilizzatore/i.test(effectText);
-  const passesStatBoosts = moveId === 'staffetta' || moveId === 'baton-pass';
+  const passesStatBoosts = isBatonPass;
   const preservesInitiativeAndActions = triggersPivotSwitch;
   if (triggersPivotSwitch) {
     eventsIt.push(
@@ -3122,9 +3190,59 @@ export function resolvePostMoveEffects(
     );
   }
 
+  // 11. v3.0.0 Blocco 3.0-A: Sostituto, Ultimocanto, Trasformazione
+  const createsSubstitute = isSubstituteMove(move);
+  const triggersPerishSong = isPerishSongMove(move);
+  const triggersTransform = isTransformMove(move);
+
+  if (createsSubstitute) {
+    eventsIt.push(
+      `${move.nameIt}: ${attacker.nickname} crea un Sostituto (costo 2 PS, bambola da 2 PS).`,
+    );
+  }
+  if (triggersPerishSong) {
+    eventsIt.push(
+      `${move.nameIt}: avvia il countdown di 3 Round per tutti i Pokémon in campo (salvo Antisuono)!`,
+    );
+  }
+  if (triggersTransform) {
+    eventsIt.push(
+      `${move.nameIt}: ${attacker.nickname} copia il bersaglio scelto!`,
+    );
+  }
+
+  const bypassesSub = doesMoveBypassSubstitute(move, attacker);
+  const defenderHasSub = Boolean(defender && (defender.substituteHp ?? 0) > 0);
+  const targetsDefenderDirectly =
+    applyFlinchToDefender ||
+    applyTrappedRoundsToDefender > 0 ||
+    Boolean(specialPost.applyLeechSeedToDefender) ||
+    Boolean(specialPost.applyCurseToDefender) ||
+    (move.category === 'Support' &&
+      move.target !== 'self' &&
+      move.target !== 'battlefield' &&
+      !triggersPerishSong &&
+      !triggersTransform);
+
+  const blockedBySubstitute =
+    defenderHasSub && !bypassesSub && targetsDefenderDirectly;
+  if (blockedBySubstitute) {
+    eventsIt.push(
+      `Il Sostituto di ${defender?.nickname ?? 'il bersaglio'} blocca gli effetti diretti di ${move.nameIt}!`,
+    );
+  }
+
   const effectiveFlinch =
+    !blockedBySubstitute &&
     applyFlinchToDefender &&
     !(defender && checkStatusImmunityByAbility(defender, 'flinched').immune);
+  const effectiveTrappedRounds = blockedBySubstitute
+    ? 0
+    : applyTrappedRoundsToDefender;
+  const effectiveLeechSeed =
+    !blockedBySubstitute && Boolean(specialPost.applyLeechSeedToDefender);
+  const effectiveCurse =
+    !blockedBySubstitute && Boolean(specialPost.applyCurseToDefender);
 
   return {
     drainHealHp,
@@ -3141,8 +3259,13 @@ export function resolvePostMoveEffects(
     triggersPivotSwitch,
     passesStatBoosts,
     preservesInitiativeAndActions,
+    ...(isBatonPass ? { isBatonPass: true } : {}),
+    ...(createsSubstitute ? { createsSubstitute: true } : {}),
+    ...(blockedBySubstitute ? { blockedBySubstitute: true } : {}),
+    ...(triggersPerishSong ? { triggersPerishSong: true } : {}),
+    ...(triggersTransform ? { triggersTransform: true } : {}),
     applyFlinchToDefender: effectiveFlinch,
-    applyTrappedRoundsToDefender,
+    applyTrappedRoundsToDefender: effectiveTrappedRounds,
     ...(specialPost.clearAttackerHazards ? { clearAttackerHazards: true } : {}),
     ...(specialPost.clearAllHazards ? { clearAllHazards: true } : {}),
     ...(specialPost.clearAllScreens ? { clearAllScreens: true } : {}),
@@ -3153,8 +3276,8 @@ export function resolvePostMoveEffects(
     ...(specialPost.setAttackerTailwindRounds > 0
       ? { setAttackerTailwindRounds: specialPost.setAttackerTailwindRounds }
       : {}),
-    ...(specialPost.applyLeechSeedToDefender ? { applyLeechSeedToDefender: true } : {}),
-    ...(specialPost.applyCurseToDefender ? { applyCurseToDefender: true } : {}),
+    ...(effectiveLeechSeed ? { applyLeechSeedToDefender: true } : {}),
+    ...(effectiveCurse ? { applyCurseToDefender: true } : {}),
     ...(specialPost.attackerSelfHpCost > 0
       ? { attackerSelfHpCost: specialPost.attackerSelfHpCost }
       : {}),

@@ -221,6 +221,7 @@ export interface BattlefieldState extends MasterBattleOptions {
   foeSideIds?: string[];
   selectedTargetIds?: string[];
   activeRedirections?: TargetRedirectionEffect[];
+  ballFetchTriggeredByRefIds?: string[];
 }
 
 export type TimeOfDayId = 'day' | 'night';

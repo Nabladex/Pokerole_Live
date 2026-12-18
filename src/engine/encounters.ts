@@ -1,6 +1,7 @@
 import { rollDicePool } from './dice';
 import { adjustInventory, getInventoryCount } from './items';
 import { generateWildPokemon, parseEvolutionInfo } from './leveling';
+import { clearSwitchResetVolatiles } from './moveFormulas';
 import type {
   BattleVictorySummary,
   DefenseRuleMode,
@@ -880,8 +881,9 @@ export function buildBattleVictorySummary(
 export function cleanPokemonAfterBattle(
   pokemon: PokemonInstance,
 ): PokemonInstance {
+  const base = clearSwitchResetVolatiles(pokemon);
   return {
-    ...pokemon,
+    ...base,
     chargingMove: null,
     outOfRange: null,
     flinched: false,

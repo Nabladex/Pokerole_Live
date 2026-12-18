@@ -17,6 +17,18 @@ import type {
   TurnTrackerState,
 } from './rules';
 
+export interface PokemonTransformSnapshot {
+  copiedSpeciesId: string;
+  copiedName: string;
+  copiedTypes: PokemonType[];
+  copiedAbilityId?: string;
+  originalSpeciesId: string;
+  originalAbilityId: string;
+  originalMoves: string[];
+  originalAttributes: PokemonInstance['attributes'];
+  originalTypesOverride?: PokemonType[];
+}
+
 export interface PokemonInstance {
   instanceId: string;
   speciesId: string;
@@ -63,6 +75,9 @@ export interface PokemonInstance {
   isInfatuated?: boolean;
   tauntedRounds?: number;
   encoreRounds?: number;
+  substituteHp?: number;
+  perishSongRounds?: number;
+  transformedState?: PokemonTransformSnapshot;
   volatileAbilityId?: string;
   disguiseBroken?: boolean;
   iceFaceBroken?: boolean;
