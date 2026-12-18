@@ -80,7 +80,7 @@ export function ShopBagDialog({ open, onClose, data }: ShopBagDialogProps) {
   const updateTrainer = useGameStore((s) => s.updateTrainer);
   const updatePokemon = useGameStore((s) => s.updatePokemon);
   const appendCombatLog = useGameStore((s) => s.appendCombatLog);
-  const useVitaminOnPokemon = useGameStore((s) => s.useVitaminOnPokemon);
+  const applyVitaminOnPokemon = useGameStore((s) => s.applyVitaminOnPokemon);
 
   const roomStatus = useRoomStore((s) => s.status);
   const roomCode = useRoomStore((s) => s.roomCode);
@@ -89,7 +89,7 @@ export function ShopBagDialog({ open, onClose, data }: ShopBagDialogProps) {
   const tradeRoomItem = useRoomStore((s) => s.tradeRoomItem);
   const tradeRoomMoney = useRoomStore((s) => s.tradeRoomMoney);
   const appendRoomLog = useRoomStore((s) => s.appendRoomLog);
-  const useRoomVitaminOnPokemon = useRoomStore((s) => s.useRoomVitaminOnPokemon);
+  const applyRoomVitaminOnPokemon = useRoomStore((s) => s.applyRoomVitaminOnPokemon);
 
   const isLive = Boolean(
     roomCode &&
@@ -202,7 +202,7 @@ export function ShopBagDialog({ open, onClose, data }: ShopBagDialogProps) {
       if (isLive) {
         setVitaminBusy(true);
         try {
-          const res = await useRoomVitaminOnPokemon({
+          const res = await applyRoomVitaminOnPokemon({
             targetPlayerId: roomPlayerId,
             pokemonId: selectedPokemon.instanceId,
             item,
@@ -216,7 +216,7 @@ export function ShopBagDialog({ open, onClose, data }: ShopBagDialogProps) {
           setVitaminBusy(false);
         }
       } else {
-        const res = useVitaminOnPokemon({
+        const res = applyVitaminOnPokemon({
           pokemonId: selectedPokemon.instanceId,
           item,
           species: sp,

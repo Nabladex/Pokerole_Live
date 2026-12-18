@@ -2143,13 +2143,13 @@ describe('alpha-2.3.S Blocco D - Store & Transazioni Live Mosse, Abilità e Ogge
     expect(evoBagRes.updatedInventory?.metalcoperta).toBeUndefined();
     expect(hasUndefinedDeep(evoBagRes.firestoreFields)).toBe(false);
 
-    // Local store parity: useVitaminOnPokemon
+    // Local store parity: applyVitaminOnPokemon
     const prevState = useGameStore.getState();
     useGameStore.setState({
       team: [mon],
       trainer: { ...prevState.trainer, inventory: { proteina: 1 } },
     });
-    const localVit = useGameStore.getState().useVitaminOnPokemon({
+    const localVit = useGameStore.getState().applyVitaminOnPokemon({
       pokemonId: 'evo-1',
       item: proteina,
       species: bulba,

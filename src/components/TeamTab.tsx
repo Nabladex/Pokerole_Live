@@ -205,7 +205,7 @@ export function TeamTab({ data }: TeamTabProps) {
   const updatePokemon = useGameStore((s) => s.updatePokemon);
   const updateTrainer = useGameStore((s) => s.updateTrainer);
   const appendCombatLog = useGameStore((s) => s.appendCombatLog);
-  const useVitaminOnPokemon = useGameStore((s) => s.useVitaminOnPokemon);
+  const applyVitaminOnPokemon = useGameStore((s) => s.applyVitaminOnPokemon);
   const evolveTeamPokemon = useGameStore((s) => s.evolveTeamPokemon);
   const sendPokemonToArenaAsAttacker = useGameStore(
     (s) => s.sendPokemonToArenaAsAttacker,
@@ -218,7 +218,7 @@ export function TeamTab({ data }: TeamTabProps) {
   const setRoomAttacker = useRoomStore((s) => s.setRoomAttacker);
   const setRoomDefender = useRoomStore((s) => s.setRoomDefender);
   const appendRoomLog = useRoomStore((s) => s.appendRoomLog);
-  const useRoomVitaminOnPokemon = useRoomStore((s) => s.useRoomVitaminOnPokemon);
+  const applyRoomVitaminOnPokemon = useRoomStore((s) => s.applyRoomVitaminOnPokemon);
   const evolveRoomPokemon = useRoomStore((s) => s.evolveRoomPokemon);
   const depositRoomPokemonToPcBox = useRoomStore(
     (s) => s.depositRoomPokemonToPcBox,
@@ -614,7 +614,7 @@ export function TeamTab({ data }: TeamTabProps) {
     if (isLive) {
       setVitaminBusy(true);
       try {
-        const res = await useRoomVitaminOnPokemon({
+        const res = await applyRoomVitaminOnPokemon({
           targetPlayerId: roomPlayerId,
           pokemonId: selectedPokemon.instanceId,
           item,
@@ -628,7 +628,7 @@ export function TeamTab({ data }: TeamTabProps) {
         setVitaminBusy(false);
       }
     } else {
-      const res = useVitaminOnPokemon({
+      const res = applyVitaminOnPokemon({
         pokemonId: selectedPokemon.instanceId,
         item,
         species: selectedSpecies,

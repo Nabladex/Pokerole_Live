@@ -388,7 +388,7 @@ interface GameStoreState {
     promptId: string,
     options?: ApplyEntryAbilityOptions,
   ) => boolean;
-  useVitaminOnPokemon: (payload: {
+  applyVitaminOnPokemon: (payload: {
     pokemonId: string;
     item: ItemData;
     species: PokemonSpecies;
@@ -1386,7 +1386,7 @@ export const useGameStore = create<GameStoreState>()(
         return didApply;
       },
 
-      useVitaminOnPokemon: (payload) => {
+      applyVitaminOnPokemon: (payload) => {
         const state = get();
         const pokemon = state.team.find(
           (p) => p.instanceId === payload.pokemonId,

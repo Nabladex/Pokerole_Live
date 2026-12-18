@@ -1450,7 +1450,7 @@ export async function completeRoomBattleWithRewardsTransaction(
 // alpha-2.3.S Blocco D: Vitamine 1-Clic & Evoluzioni con Consumo Strumento
 // ---------------------------------------------------------------------------
 
-export async function useRoomVitaminTransaction(
+export async function applyRoomVitaminTransaction(
   roomCode: string,
   payload: RoomVitaminPayload,
   nextPatchId: string = generatePatchId(),

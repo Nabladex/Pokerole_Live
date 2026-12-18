@@ -5,6 +5,7 @@ import typeChartData from '../../public/data/typeChart.json';
 import abilitiesData from '../../public/data/abilities.json';
 import itemsData from '../../public/data/items.json';
 import { isHeldItemActive } from './heldItems';
+import { isItemRemovableByKnockOff } from './moveFormulas';
 import type { PokemonInstance } from '../types';
 import {
   canUseMoveAsPriorityReaction,
@@ -5534,6 +5535,220 @@ describe('alpha-2.3.S Blocco C - Strumenti Reattivi, Vitamine & Evoluzioni Scamb
     expect(onixMissing.consumeHeldItem).toBe(false);
     expect(onixMissing.consumeInventoryItemId).toBeNull();
     expect(onixMissing.warning).toContain('Metalcoperta');
+  });
+});
+
+describe('alpha-2.3.S - Integrazione Incrociata Mosse, Abilità & Oggetti', () => {
+  const allItems = itemsData as ItemData[];
+  const itemsById = Object.fromEntries(allItems.map((i) => [i.id, i])) as Record<string, ItemData>;
+  const typeChart = typeChartData as TypeChart;
+
+  const mkSp = (
+    types: [PokemonType] | [PokemonType, PokemonType],
+    baseHp = 8,
+    evolutiveStage: PokemonSpecies['evolutiveStage'] = 'First',
+  ): PokemonSpecies => ({
+    id: 'int-sp',
+    dexNumber: 998,
+    name: 'IntMon',
+    types,
+    baseHp,
+    suggestedRank: 'standard',
+    evolutiveStage,
+    evolutionInfoIt: '',
+    heightM: 1,
+    weightKg: 10,
+    attributes: {
+      strength: { min: 1, max: 4 },
+      dexterity: { min: 1, max: 4 },
+      vitality: { min: 1, max: 4 },
+      special: { min: 1, max: 4 },
+      insight: { min: 1, max: 4 },
+    },
+    abilities: ['overgrow'],
+    descriptionIt: '',
+    learnset: [],
+  });
+
+  const mkMon = (overrides: Partial<PokemonInstance> = {}): PokemonInstance => ({
+    instanceId: 'int-mon',
+    speciesId: 'int-sp',
+    nickname: 'IntMon',
+    rank: 'standard',
+    abilityId: 'overgrow',
+    nature: 'Audace',
+    isAlpha: false,
+    isWild: false,
+    attributes: { strength: 2, dexterity: 2, vitality: 2, special: 2, insight: 2 },
+    socialAttributes: { tough: 1, cool: 1, beauty: 1, cute: 1, clever: 1 },
+    skills: { brawl: 1, clash: 1, evasion: 1, channel: 1, alert: 1 },
+    currentHp: 12,
+    currentWill: 4,
+    trainingPoints: 0,
+    happiness: 2,
+    loyalty: 2,
+    knownMoveIds: [],
+    statuses: [],
+    ...overrides,
+  });
+
+  const mkMove = (overrides: Partial<MoveData> = {}): MoveData => ({
+    id: 'int-move',
+    name: 'Int Move',
+    nameIt: 'Mossa Test',
+    type: 'Normal',
+    category: 'Special',
+    power: 2,
+    accuracyAttributes: ['special'],
+    accuracySkills: ['channel'],
+    effectIt: '',
+    target: 'single',
+    ...overrides,
+  });
+
+  it('Gettaguscio + Erbachiara + Disinvoltura: azzera i debuff difensivi, consuma Erbachiara e attiva bonus Destrezza', () => {
+    const mon = mkMon({ heldItem: 'erbachiara', abilityId: 'disinvoltura' });
+    const sp = mkSp(['Water']);
+    const beforeStats = calculateDerivedStats(mon, sp, 'videogame', {});
+
+    const post = resolvePostMoveEffects({
+      move: mkMove({ id: 'gettaguscio', nameIt: 'Gettaguscio', category: 'Support', power: 0 }),
+      damageDealt: 0,
+      attacker: mon,
+    });
+    expect(post.attackerStatChanges).toEqual({
+      strength: 2,
+      special: 2,
+      dexterity: 2,
+      defense: -2,
+      spDefense: -2,
+    });
+
+    const wh = tryTriggerWhiteHerb(mon, post.attackerStatChanges ?? {}, itemsById);
+    expect(wh.triggered).toBe(true);
+    expect(wh.consumedItemId).toBe('erbachiara');
+    expect(wh.updatedPokemon.heldItem).toBeUndefined();
+    expect(wh.updatedPokemon.itemConsumedInBattle).toBe(true);
+    expect(wh.updatedModifiers.defense).toBe(0);
+    expect(wh.updatedModifiers.spDefense).toBe(0);
+    expect(wh.updatedModifiers.strength).toBe(2);
+    expect(wh.updatedModifiers.special).toBe(2);
+    expect(wh.updatedModifiers.dexterity).toBe(2);
+
+    const afterWithoutAbility = calculateDerivedStats(
+      { ...wh.updatedPokemon, abilityId: 'overgrow' },
+      sp,
+      'videogame',
+      wh.updatedModifiers,
+    );
+    const afterWithUnburden = calculateDerivedStats(
+      wh.updatedPokemon,
+      sp,
+      'videogame',
+      wh.updatedModifiers,
+    );
+    expect(afterWithUnburden.baseInitiative).toBe(afterWithoutAbility.baseInitiative + 2);
+    expect(afterWithUnburden.evasionPool).toBe(afterWithoutAbility.evasionPool + 2);
+    expect(afterWithUnburden.baseInitiative).toBeGreaterThan(beforeStats.baseInitiative);
+  });
+
+  it('Privazione su Avanzi ed Evolcondensa: disattiva bonus e cura di fine Round preservando heldItem fino a cleanPokemonAfterBattle', () => {
+    expect(isItemRemovableByKnockOff('avanzi', itemsById)).toBe(true);
+    expect(isItemRemovableByKnockOff('eviolite', itemsById)).toBe(true);
+
+    const sp = mkSp(['Normal'], 10, 'First');
+
+    // Evolcondensa: attiva vs rimossa da Privazione vs ripristinata a fine lotta
+    const evoActive = mkMon({ heldItem: 'eviolite' });
+    const evoKnocked = mkMon({ heldItem: 'eviolite', itemKnockedOff: true });
+    const defActive = calculateDerivedStats(evoActive, sp, 'videogame');
+    const defKnocked = calculateDerivedStats(evoKnocked, sp, 'videogame');
+    expect(isHeldItemActive(evoActive)).toBe(true);
+    expect(isHeldItemActive(evoKnocked)).toBe(false);
+    expect(defActive.effectiveDefense).toBe(defKnocked.effectiveDefense + 1);
+    expect(defActive.effectiveSpDefense).toBe(defKnocked.effectiveSpDefense + 1);
+
+    const evoCleaned = cleanPokemonAfterBattle(evoKnocked);
+    expect(evoCleaned.itemKnockedOff).toBe(false);
+    expect(evoCleaned.heldItem).toBe('eviolite');
+    expect(calculateDerivedStats(evoCleaned, sp, 'videogame').effectiveDefense).toBe(
+      defActive.effectiveDefense,
+    );
+
+    // Avanzi: nessuna cura quando itemKnockedOff === true, torna attivo dopo cleanPokemonAfterBattle
+    const leftActive = mkMon({ heldItem: 'avanzi', currentHp: 6 });
+    const leftKnocked = mkMon({ heldItem: 'avanzi', itemKnockedOff: true, currentHp: 6 });
+    const eorKnocked = processEndOfRoundStatuses(leftKnocked, sp, 'videogame', {
+      itemsMap: itemsById,
+    });
+    expect(eorKnocked.updatedPokemon.currentHp).toBe(6);
+    expect(eorKnocked.updatedPokemon.heldItem).toBe('avanzi');
+
+    const leftCleaned = cleanPokemonAfterBattle(eorKnocked.updatedPokemon);
+    expect(leftCleaned.itemKnockedOff).toBe(false);
+    const eorRestored = processEndOfRoundStatuses(leftCleaned, sp, 'videogame', {
+      itemsMap: itemsById,
+    });
+    expect(eorRestored.updatedPokemon.currentHp).toBeGreaterThan(leftCleaned.currentHp);
+    expect(leftActive.heldItem).toBe('avanzi');
+  });
+
+  it("Palla Clima sotto Sole da Ritmo d'Oricalco contro Vulneropolizza: cambia Tipo in Fire, mostra preview superefficace e attiva Vulneropolizza", () => {
+    const sunPrompt = detectEntryAbilityPrompt({
+      combatantRefId: 'atk-ref',
+      pokemonId: 'int-mon',
+      pokemonName: 'Koraidon',
+      side: 'player',
+      abilityId: 'ritmo-doricalco',
+      currentWeather: 'none',
+    });
+    expect(sunPrompt).not.toBeNull();
+    const sunApplied = resolveEntryAbilityApplication(sunPrompt!);
+    expect(sunApplied.weather).toBe('sunny');
+
+    const weatherBall = mkMove({
+      id: 'palla-clima',
+      name: 'Weather Ball',
+      nameIt: 'Palla Clima',
+      type: 'Normal',
+      category: 'Special',
+      power: 2,
+    });
+    expect(getEffectiveMoveType(weatherBall, sunApplied.weather)).toBe('Fire');
+
+    const attacker = mkMon({ abilityId: 'ritmo-doricalco' });
+    const attackerSp = mkSp(['Fight', 'Dragon'], 10);
+    const defender = mkMon({
+      heldItem: 'vulneropolizza',
+      abilityId: 'gelofaccia',
+      currentHp: 20,
+    });
+    const defenderSp = mkSp(['Grass', 'Ice'], 18);
+
+    const preview = getMoveEffectivenessPreview(weatherBall, defender, defenderSp, typeChart, {
+      weather: sunApplied.weather,
+      attackerAbilityId: attacker.abilityId,
+    });
+    expect(preview.tag).toBe('super');
+    expect(preview.modifier).toBeGreaterThan(0);
+
+    const hit = rollDamage(
+      {
+        attacker,
+        attackerSpecies: attackerSp,
+        defender,
+        defenderSpecies: defenderSp,
+        move: weatherBall,
+        defenseMode: 'videogame',
+        weather: sunApplied.weather,
+        itemsMap: itemsById,
+      },
+      typeChart,
+      () => 0.6,
+    );
+    expect(hit.consumeDefenderWeaknessPolicy).toBe(true);
+    expect(hit.defenderStatBoosts?.strength).toBe(2);
+    expect(hit.defenderStatBoosts?.special).toBe(2);
   });
 });
 

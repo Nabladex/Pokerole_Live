@@ -84,7 +84,7 @@ import {
   updateRoomFields,
   updateRoomPcBoxPokemonTransaction,
   updateRoomTurnTrackerTransaction,
-  useRoomVitaminTransaction,
+  applyRoomVitaminTransaction,
   withdrawRoomPokemonFromPcBoxTransaction,
   type UpdateRoomTurnTrackerParams,
 } from '../services/roomService';
@@ -324,7 +324,7 @@ interface RoomStoreState {
     errorIt?: string;
     tradeEvoNames?: string[];
   }>;
-  useRoomVitaminOnPokemon: (
+  applyRoomVitaminOnPokemon: (
     payload: RoomVitaminPayload,
   ) => Promise<{
     ok: boolean;
@@ -1571,7 +1571,7 @@ export const useRoomStore = create<RoomStoreState>()(
         };
       },
 
-      useRoomVitaminOnPokemon: async (payload) => {
+      applyRoomVitaminOnPokemon: async (payload) => {
         const state = get();
         if (!state.roomCode) {
           return { ok: false, messageIt: 'Non connesso a una Stanza Live.' };
@@ -1579,7 +1579,7 @@ export const useRoomStore = create<RoomStoreState>()(
         const patchId = generatePatchId();
         pendingPatchIds.add(patchId);
         try {
-          const res = await useRoomVitaminTransaction(
+          const res = await applyRoomVitaminTransaction(
             state.roomCode,
             payload,
             patchId,
