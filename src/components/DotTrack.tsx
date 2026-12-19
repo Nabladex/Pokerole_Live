@@ -1,4 +1,5 @@
 import { Minus, Plus } from 'lucide-react';
+import { StatDots } from './icons';
 
 interface DotTrackProps {
   label: string;
@@ -25,38 +26,30 @@ export function DotTrack({
   readOnly = false,
   helperText,
 }: DotTrackProps) {
-  const slots = Array.from({ length: max }, (_, idx) => idx + 1);
+  const baseValue = min > 0 ? Math.min(min, value) : value;
+  const allocatedBonus = min > 0 ? Math.max(0, value - min) : 0;
 
   return (
-    <div className="flex items-center justify-between gap-3 rounded-lg border border-[#283142] bg-[#10141c] px-3 py-2">
+    <div className="pr-panel-inset flex items-center justify-between gap-3 px-3 py-2">
       <div className="min-w-0">
-        <div className="flex items-baseline gap-2">
-          <span className="text-sm font-medium text-slate-100">{label}</span>
+        <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+          <span className="truncate text-sm font-medium text-[var(--pr-text)]">
+            {label}
+          </span>
           {helperText && (
-            <span className="text-[11px] text-slate-400">{helperText}</span>
+            <span className="text-[11px] text-[var(--pr-text-muted)]">
+              {helperText}
+            </span>
           )}
         </div>
-        <div
-          className="mt-1 flex flex-wrap items-center gap-1"
-          aria-label={`${label}: ${value} su ${max} (base ${min})`}
-        >
-          {slots.map((slot) => {
-            const isBase = slot <= min;
-            const isAllocated = slot > min && slot <= value;
-            return (
-              <span
-                key={slot}
-                aria-hidden="true"
-                className={`h-2.5 w-2.5 rounded-full border ${
-                  isBase
-                    ? 'border-[#e5484d] bg-[#e5484d]'
-                    : isAllocated
-                      ? 'border-[#f0b429] bg-[#f0b429]'
-                      : 'border-[#39465e] bg-transparent'
-                }`}
-              />
-            );
-          })}
+        <div className="mt-1 flex flex-wrap items-center">
+          <StatDots
+            value={baseValue}
+            max={max}
+            bonus={allocatedBonus}
+            size="sm"
+            ariaLabel={`${label}: ${value} su ${max} (base ${min})`}
+          />
         </div>
       </div>
 
@@ -67,12 +60,12 @@ export function DotTrack({
             onClick={onDecrement}
             disabled={!canDecrement || value <= min}
             aria-label={`Diminuisci ${label}`}
-            className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-[#303a4f] bg-[#1c222e] text-slate-200 transition-colors hover:bg-[#262f40] disabled:cursor-not-allowed disabled:opacity-40"
+            className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] text-[var(--pr-text)] transition-colors hover:bg-[var(--pr-surface-hover)] disabled:cursor-not-allowed disabled:opacity-40"
           >
             <Minus className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
         )}
-        <span className="font-mono-num min-w-[2.5rem] text-center text-sm font-semibold text-slate-100">
+        <span className="font-mono-num min-w-[2.5rem] text-center text-sm font-semibold text-[var(--pr-text)]">
           {value}/{max}
         </span>
         {!readOnly && (
@@ -81,7 +74,7 @@ export function DotTrack({
             onClick={onIncrement}
             disabled={!canIncrement || value >= max}
             aria-label={`Aumenta ${label}`}
-            className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-[#303a4f] bg-[#1c222e] text-slate-200 transition-colors hover:bg-[#262f40] disabled:cursor-not-allowed disabled:opacity-40"
+            className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] text-[var(--pr-text)] transition-colors hover:bg-[var(--pr-surface-hover)] disabled:cursor-not-allowed disabled:opacity-40"
           >
             <Plus className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
