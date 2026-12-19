@@ -1,4 +1,4 @@
-# Pokérole Live (`alpha-4.1.S` — *Tema Chiaro Predefinito & Nuovo Switch Tema*)
+# Pokérole Live (`alpha-4.2.S` — *Fix Centro Pokémon Live, Permessi Reazione & Regia Turno*)
 
 Web app statica per gestire e automatizzare sessioni del gioco di ruolo **Pokérole 3.0** (basata sul *Corebook ITA v3.0*), sia in modalità locale/offline che in multiplayer in tempo reale.
 
@@ -8,6 +8,12 @@ Progettata per azzerare calcoli e burocrazia al tavolo — con un'interfaccia st
 - **Repository GitHub:** https://github.com/Nabladex/Pokerole_Live
 
 ---
+
+## Novità `alpha-4.2.S` — *Fix Centro Pokémon Live, Permessi Reazione & Regia Turno*
+
+- **Sync Centro Pokémon & cure server-side in Live:** le cure e il ripristino completo al Centro Pokémon sincronizzano correttamente lo stato server-side nella stanza multiplayer Live.
+- **Permessi di reazione autoritativi (1v1 e 2v2/Orde):** la finestra di reazione distingue in modo affidabile chi controlla il bersaglio (Giocatore proprietario o Master per PNG/Selvatici), mostrando al Master un pannello *Override Master* collassabile quando il difensore è controllato da un altro giocatore.
+- **Barra Regia Turno & badge `▶ DI TURNO`:** introdotta una barra fissa di regia turno sia per il Giocatore sia per il Master (con azioni rapide contestuali su iniziativa, risoluzione colpo, stati bloccanti, chiusura round e cambio turno) insieme al badge `▶ DI TURNO` negli HUD 1v1 e 2v2/Orda.
 
 ## Novità `alpha-4.1.S` — *Tema Chiaro Predefinito & Nuovo Switch Tema*
 

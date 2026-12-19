@@ -5645,11 +5645,13 @@ export function applyPokemonCenterHealInRoomDoc(
     });
     healedPlayerIds.push(pid);
     totalHealedCount += res.healedCount;
+    const playerPatchId =
+      patchId && patchId !== entry.lastPatchId ? patchId : generatePatchId();
     firestoreFields[`players.${pid}.team`] = res.team;
     firestoreFields[`players.${pid}.pcBox`] = res.pcBox;
     firestoreFields[`players.${pid}.megaCharges`] = res.trainer.megaCharges ?? 10;
     firestoreFields[`players.${pid}.updatedAt`] = now;
-    firestoreFields[`players.${pid}.lastPatchId`] = patchId;
+    firestoreFields[`players.${pid}.lastPatchId`] = playerPatchId;
   }
 
   const logEntry = makeLocalLogEntry(

@@ -185,6 +185,8 @@ import {
   createDefaultTurnTracker,
   sortTurnEntries,
   rollTurnTrackerInitiatives,
+  canUserRespondToPendingReaction,
+  resolveArenaTurnBannerState,
   getNextActionNumberForEntry,
   isOverRoundActionLimit,
   isOverRoundSwitchLimit,
@@ -7158,6 +7160,271 @@ describe('Blocco 3.1-A: fix evoluzioni cross-linea e nomi selvatici puliti', () 
     expect(stripWildNicknameSuffix('Pikachu Selvatico')).toBe('Pikachu');
     expect(stripWildNicknameSuffix('Pidgey (Selvatico)')).toBe('Pidgey');
     expect(stripWildNicknameSuffix('Eevee')).toBe('Eevee');
+  });
+
+  it('canUserRespondToPendingReaction applica correttamente i permessi in Locale e Live', () => {
+    const wildPrompt = {
+      id: 'rx-wild',
+      attackerRefId: 'player:p1:mon1',
+      attackerName: 'Pikachu',
+      defenderRefId: 'wild:w1',
+      defenderOwnerId: 'wild',
+      defenderName: 'Rattata',
+      moveId: 'thunderbolt',
+      moveName: 'Fulmine',
+      accuracySuccesses: 2,
+      status: 'pending' as const,
+      createdAt: 1,
+    };
+
+    // Live: Giocatore attacca Selvatico -> Giocatore NON può rispondere, Master SÌ
+    expect(
+      canUserRespondToPendingReaction({
+        prompt: wildPrompt,
+        isLive: true,
+        isMaster: false,
+        localPlayerId: 'p1',
+      }),
+    ).toEqual({
+      canRespond: false,
+      isPrimaryResponder: false,
+      isMasterOverride: false,
+      waitingForLabel: 'Master',
+    });
+
+    expect(
+      canUserRespondToPendingReaction({
+        prompt: wildPrompt,
+        isLive: true,
+        isMaster: true,
+        localPlayerId: 'master-1',
+      }),
+    ).toEqual({
+      canRespond: true,
+      isPrimaryResponder: true,
+      isMasterOverride: false,
+      waitingForLabel: 'Master',
+    });
+
+    // Live: Selvatico attacca Giocatore A -> A primario, B bloccato, Master override
+    const playerPrompt = {
+      id: 'rx-player',
+      attackerRefId: 'wild:w1',
+      attackerName: 'Rattata',
+      defenderRefId: 'player:pA:monA',
+      defenderOwnerId: 'pA',
+      defenderName: 'Bulbasaur',
+      moveId: 'tackle',
+      moveName: 'Azione',
+      accuracySuccesses: 1,
+      status: 'pending' as const,
+      createdAt: 2,
+    };
+
+    expect(
+      canUserRespondToPendingReaction({
+        prompt: playerPrompt,
+        isLive: true,
+        isMaster: false,
+        localPlayerId: 'pA',
+        defenderOwnerName: 'Alice',
+      }),
+    ).toEqual({
+      canRespond: true,
+      isPrimaryResponder: true,
+      isMasterOverride: false,
+      waitingForLabel: '',
+    });
+
+    expect(
+      canUserRespondToPendingReaction({
+        prompt: playerPrompt,
+        isLive: true,
+        isMaster: false,
+        localPlayerId: 'pB',
+        defenderOwnerName: 'Alice',
+      }),
+    ).toEqual({
+      canRespond: false,
+      isPrimaryResponder: false,
+      isMasterOverride: false,
+      waitingForLabel: 'Alice',
+    });
+
+    expect(
+      canUserRespondToPendingReaction({
+        prompt: playerPrompt,
+        isLive: true,
+        isMaster: true,
+        localPlayerId: 'master-1',
+        defenderOwnerName: 'Alice',
+      }),
+    ).toEqual({
+      canRespond: true,
+      isPrimaryResponder: false,
+      isMasterOverride: true,
+      waitingForLabel: 'Alice',
+    });
+
+    // Modalità locale -> sempre abilitato
+    expect(
+      canUserRespondToPendingReaction({
+        prompt: wildPrompt,
+        isLive: false,
+        isMaster: false,
+        localPlayerId: null,
+      }).canRespond,
+    ).toBe(true);
+
+    // Reazione già risolta -> mai abilitato
+    expect(
+      canUserRespondToPendingReaction({
+        prompt: { ...playerPrompt, status: 'resolved' },
+        isLive: false,
+        isMaster: true,
+        localPlayerId: 'pA',
+      }).canRespond,
+    ).toBe(false);
+  });
+
+  it('resolveArenaTurnBannerState risolve correttamente tutte le fasi chiave della Regia Turno', () => {
+    const emptyTracker = createDefaultTurnTracker(1);
+
+    // 1. initiative_needed (Master vs Giocatore)
+    const initMaster = resolveArenaTurnBannerState({
+      combatantCount: 2,
+      turnTracker: emptyTracker,
+      isLive: true,
+      isMaster: true,
+    });
+    expect(initMaster.phase).toBe('initiative_needed');
+    expect(initMaster.actionRequiredByMe).toBe(true);
+
+    const initPlayer = resolveArenaTurnBannerState({
+      combatantCount: 2,
+      turnTracker: emptyTracker,
+      isLive: true,
+      isMaster: false,
+      localPlayerId: 'pA',
+    });
+    expect(initPlayer.phase).toBe('initiative_needed');
+    expect(initPlayer.actionRequiredByMe).toBe(false);
+
+    // 2. reaction_pending visto da attaccante vs difensore vs Master
+    const activeTracker = {
+      active: true,
+      freeplayPaused: false,
+      round: 1,
+      activeTurnRefId: 'player:pA:monA',
+      entries: [
+        {
+          refId: 'player:pA:monA',
+          ownerId: 'pA',
+          displayName: 'Pikachu',
+          side: 'players' as const,
+          baseInitiative: 5,
+          initiativeDie: 4,
+          initiativeTotal: 9,
+          actionsUsed: 1,
+          turnCompleted: false,
+          delayed: false,
+        },
+      ],
+    };
+
+    const rxToB = {
+      id: 'rx-1',
+      attackerRefId: 'player:pA:monA',
+      attackerName: 'Pikachu',
+      defenderRefId: 'player:pB:monB',
+      defenderOwnerId: 'pB',
+      defenderName: 'Charmander',
+      moveId: 'thunderbolt',
+      moveName: 'Fulmine',
+      accuracySuccesses: 2,
+      status: 'pending' as const,
+      createdAt: 1,
+    };
+
+    const rxDefender = resolveArenaTurnBannerState({
+      combatantCount: 2,
+      turnTracker: activeTracker,
+      isLive: true,
+      isMaster: false,
+      localPlayerId: 'pB',
+      pendingReaction: rxToB,
+      resolveOwnerName: (id) => (id === 'pB' ? 'Bob' : 'Alice'),
+    });
+    expect(rxDefender.phase).toBe('reaction_pending');
+    expect(rxDefender.tone).toBe('reaction_you');
+    expect(rxDefender.actionRequiredByMe).toBe(true);
+
+    const rxAttacker = resolveArenaTurnBannerState({
+      combatantCount: 2,
+      turnTracker: activeTracker,
+      isLive: true,
+      isMaster: false,
+      localPlayerId: 'pA',
+      pendingReaction: rxToB,
+      resolveOwnerName: (id) => (id === 'pB' ? 'Bob' : 'Alice'),
+    });
+    expect(rxAttacker.phase).toBe('reaction_pending');
+    expect(rxAttacker.tone).toBe('waiting');
+    expect(rxAttacker.actionRequiredByMe).toBe(false);
+    expect(rxAttacker.headlineIt).toContain('Bob');
+
+    const rxMaster = resolveArenaTurnBannerState({
+      combatantCount: 2,
+      turnTracker: activeTracker,
+      isLive: true,
+      isMaster: true,
+      localPlayerId: 'master',
+      pendingReaction: rxToB,
+      resolveOwnerName: (id) => (id === 'pB' ? 'Bob' : 'Alice'),
+    });
+    expect(rxMaster.phase).toBe('reaction_pending');
+    expect(rxMaster.masterCanOverride).toBe(true);
+    expect(rxMaster.actionRequiredByMe).toBe(false);
+
+    // 3. resolve_hit
+    const hitReady = resolveArenaTurnBannerState({
+      combatantCount: 2,
+      turnTracker: activeTracker,
+      isLive: true,
+      isMaster: false,
+      localPlayerId: 'pA',
+      accuracyHit: true,
+      hitResolved: false,
+      attackerOwnerId: 'pA',
+      attackerRefId: 'player:pA:monA',
+    });
+    expect(hitReady.phase).toBe('resolve_hit');
+    expect(hitReady.actionRequiredByMe).toBe(true);
+
+    // 4. active_turn con needsAttackerSync
+    const activeTurn = resolveArenaTurnBannerState({
+      combatantCount: 2,
+      turnTracker: activeTracker,
+      isLive: true,
+      isMaster: false,
+      localPlayerId: 'pA',
+      currentAttackerRefId: 'player:pA:otherMon',
+    });
+    expect(activeTurn.phase).toBe('active_turn');
+    expect(activeTurn.isMyControlledActor).toBe(true);
+    expect(activeTurn.needsAttackerSync).toBe(true);
+    expect(activeTurn.actionPenaltyDice).toBe(1);
+
+    // 5. end_round
+    const endRound = resolveArenaTurnBannerState({
+      combatantCount: 2,
+      turnTracker: activeTracker,
+      isLive: true,
+      isMaster: true,
+      shouldEndRound: true,
+    });
+    expect(endRound.phase).toBe('end_round');
+    expect(endRound.actionRequiredByMe).toBe(true);
   });
 });
 

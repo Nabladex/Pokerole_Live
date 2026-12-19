@@ -86,6 +86,7 @@ import {
   applyMasterMovePlayerPokemonInRoomDoc,
   applyMasterUpdatePlayerPokemonInRoomDoc,
   applyMasterUpdatePlayerTrainerInRoomDoc,
+  applyPokemonCenterHealInRoomDoc,
   findRoomNameConflict,
   isPlaceholderTrainerName,
   resolveRoomCombatant,
@@ -98,7 +99,10 @@ import {
   findExistingPlayerEntry,
 } from './roomService';
 import { selectPersistedState, useGameStore } from '../store/useGameStore';
-import { useRoomStore } from '../store/useRoomStore';
+import {
+  applyRemotePlayerSnapshotToGameStore,
+  useRoomStore,
+} from '../store/useRoomStore';
 import type {
   ItemData,
   MoveData,
@@ -3445,6 +3449,150 @@ describe('Blocco 3.1-A: lockManualPokedexAdd, regalo Pokemon, edit Master giocat
       role: 'player',
     });
     expect(findRoomNameConflict(room, 'Calem', 'id-2')).toBeNull();
+  });
+
+  it('applyPokemonCenterHealInRoomDoc rigenera lastPatchId, cura PS/stati/Box PC e megaCharges, e applyRemotePlayerSnapshotToGameStore riallinea useGameStore senza sporcare liveBackup', () => {
+    const speciesMap = {
+      pikachu: {
+        id: 'pikachu',
+        dexNumber: 25,
+        name: 'Pikachu',
+        types: ['Electric'],
+        baseHp: 4,
+        attributes: {
+          strength: { base: 2, max: 5 },
+          dexterity: { base: 3, max: 6 },
+          vitality: { base: 2, max: 5 },
+          special: { base: 2, max: 5 },
+          insight: { base: 2, max: 5 },
+        },
+        skills: {},
+        abilities: [],
+        movesByRank: {},
+      } as unknown as PokemonSpecies,
+    };
+
+    const injuredTeamMon = makeLocalPkmn('p-team-1', 'pikachu');
+    injuredTeamMon.currentHp = 1;
+    injuredTeamMon.statuses = [{ id: 'burn1', roundsElapsed: 1, treatmentSuccesses: 0 }];
+
+    const injuredBoxMon = makeLocalPkmn('p-box-1', 'pikachu');
+    injuredBoxMon.currentHp = 2;
+    injuredBoxMon.statuses = [{ id: 'poison', roundsElapsed: 1, treatmentSuccesses: 0 }];
+
+    const room: RoomDocument = {
+      ...buildFreshRoomDocument({
+        roomCode: 'PKMN-9901',
+        hostId: 'master-1',
+        trainerName: 'Master',
+        trainerRank: 'rookie',
+        defenseMode: 'videogame',
+        patchId: 'init-1',
+        now: 1,
+      }),
+      players: {
+        'player-1': {
+          playerId: 'player-1',
+          trainerName: 'Ash',
+          trainerRank: 'rookie',
+          role: 'player',
+          team: [injuredTeamMon],
+          pcBox: [injuredBoxMon],
+          megaCharges: 2,
+          joinedAt: 1,
+          updatedAt: 1,
+          lastPatchId: 'old-patch-1',
+        },
+      },
+    };
+
+    // Passiamo volutamente lo stesso lastPatchId precedente per verificare la rigenerazione
+    const res = applyPokemonCenterHealInRoomDoc(
+      room,
+      ['player-1'],
+      {
+        speciesMap,
+        includePcBox: true,
+        rechargeKeyStone: true,
+      },
+      'old-patch-1',
+      5000,
+    );
+
+    expect(res.healedPlayerIds).toEqual(['player-1']);
+    expect(res.totalHealedCount).toBe(2);
+
+    const nextPatchId = res.firestoreFields['players.player-1.lastPatchId'] as string;
+    expect(typeof nextPatchId).toBe('string');
+    expect(nextPatchId).not.toBe('old-patch-1');
+    expect(res.firestoreFields['players.player-1.updatedAt']).toBe(5000);
+    expect(res.firestoreFields['players.player-1.megaCharges']).toBe(10);
+
+    const healedTeam = res.firestoreFields['players.player-1.team'] as PokemonInstance[];
+    const healedBox = res.firestoreFields['players.player-1.pcBox'] as PokemonInstance[];
+    expect(healedTeam[0].currentHp).toBeGreaterThan(1);
+    expect(healedTeam[0].statuses).toEqual([]);
+    expect(healedBox[0].currentHp).toBeGreaterThan(2);
+    expect(healedBox[0].statuses).toEqual([]);
+
+    // Verifica riallineamento snapshot -> useGameStore senza sporcare liveBackup
+    const originalState = useGameStore.getState();
+    const backupTeam = [makeLocalPkmn('backup-1', 'pikachu')];
+    const backupSnapshot = {
+      trainer: originalState.trainer,
+      team: backupTeam,
+      box: [],
+      selectedTeamId: 'backup-1',
+      battlefield: originalState.arena.battlefield,
+      turnTracker: originalState.arena.turnTracker,
+      pendingReaction: null,
+      pendingReactions: [],
+      activeNpcTrainerId: null,
+      pendingEntryAbilities: [],
+      extendedCheck: null,
+      campaignJournal: originalState.campaignJournal,
+      activeContest: null,
+      lastNewDayReport: null,
+    };
+
+    try {
+      useGameStore.setState({
+        liveBackup: backupSnapshot,
+        team: [injuredTeamMon],
+        box: [injuredBoxMon],
+        selectedTeamId: injuredTeamMon.instanceId,
+        trainer: {
+          ...originalState.trainer,
+          megaCharges: 2,
+          pcBox: [injuredBoxMon],
+        },
+      });
+
+      applyRemotePlayerSnapshotToGameStore({
+        team: healedTeam,
+        pcBox: healedBox,
+        megaCharges: 10,
+      });
+
+      const after = useGameStore.getState();
+      expect(after.team[0].currentHp).toBe(healedTeam[0].currentHp);
+      expect(after.team[0].statuses).toEqual([]);
+      expect(after.box[0].currentHp).toBe(healedBox[0].currentHp);
+      expect(after.box[0].statuses).toEqual([]);
+      expect(after.trainer.megaCharges).toBe(10);
+      expect(after.trainer.pcBox?.[0].currentHp).toBe(healedBox[0].currentHp);
+      // liveBackup e stato persistito restano intatti
+      expect(after.liveBackup?.team[0].instanceId).toBe('backup-1');
+      expect(selectPersistedState(after).team[0].instanceId).toBe('backup-1');
+    } finally {
+      useGameStore.setState({
+        liveBackup: originalState.liveBackup,
+        team: originalState.team,
+        box: originalState.box,
+        selectedTeamId: originalState.selectedTeamId,
+        trainer: originalState.trainer,
+      });
+    }
   });
 });
 

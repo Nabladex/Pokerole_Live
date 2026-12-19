@@ -364,7 +364,7 @@ export function Navbar({ data }: { data: GameData | null }) {
               Pokérole 3.0
             </span>
             <span className="block truncate text-[11px] font-medium text-[var(--pr-text-muted)]">
-              Companion GdR • alpha-4.1.S
+              Companion GdR • alpha-4.2.S
             </span>
           </div>
         </div>
