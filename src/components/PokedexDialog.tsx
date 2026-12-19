@@ -1,6 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
-  BookOpen,
   CheckCircle2,
   Eye,
   HelpCircle,
@@ -15,12 +14,26 @@ import {
 import type { GameData } from '../hooks/useGameData';
 import { useGameStore } from '../store/useGameStore';
 import { useRoomStore } from '../store/useRoomStore';
-import type { PokemonType } from '../types';
+import type { PhysicalAttributeKey, PokemonSpecies, PokemonType } from '../types';
+import {
+  HpHeartIcon,
+  MoveCategoryIcon,
+  PokeballIcon,
+  StatDots,
+} from './icons';
 import { PokemonSprite } from './PokemonSprite';
 import { RankBadge } from './RankBadge';
 import { TypeBadge } from './TypeBadge';
 
 type PokedexStatusFilter = 'all' | 'caught' | 'seen_only' | 'unseen';
+
+const ATTR_LABELS_IT: Array<{ key: PhysicalAttributeKey; label: string }> = [
+  { key: 'strength', label: 'Forza' },
+  { key: 'dexterity', label: 'Destrezza' },
+  { key: 'vitality', label: 'Vitalità' },
+  { key: 'special', label: 'Speciale' },
+  { key: 'insight', label: 'Percezione' },
+];
 
 const PAGE_SIZE = 60;
 
@@ -108,6 +121,9 @@ export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [syncBusy, setSyncBusy] = useState(false);
+  const [selectedSpecies, setSelectedSpecies] = useState<PokemonSpecies | null>(
+    null,
+  );
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(
     null,
   );
@@ -299,18 +315,33 @@ export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
       onClick={(e) => {
         if (e.target === dialogRef.current) onClose();
       }}
-      className="m-auto max-h-[92vh] w-[min(96vw,960px)] overflow-y-auto rounded-2xl border border-[#303a4f] bg-[#151922] p-0 text-slate-100 shadow-2xl backdrop:bg-black/75"
+      className="pr-dialog m-auto max-h-[92vh] w-[min(96vw,960px)] overflow-y-auto p-0"
     >
       {/* Header sticky */}
-      <div className="sticky top-0 z-10 border-b border-[#283142] bg-[#1c222e]">
-        <div className="flex flex-wrap items-center justify-between gap-2 px-5 py-3.5">
-          <div className="flex items-center gap-2.5">
-            <BookOpen className="h-5 w-5 text-sky-400" aria-hidden="true" />
-            <div>
-              <h2 id={titleId} className="text-base font-bold text-slate-100 sm:text-lg">
+      <div className="sticky top-0 z-10 border-b border-[var(--pr-border)] bg-[var(--pr-surface-alt)]">
+        {/* Pokédex Crimson Editorial Ribbon */}
+        <div
+          className="h-1 w-full"
+          style={{
+            background:
+              'linear-gradient(90deg, var(--pr-accent-crimson) 0%, var(--pr-accent-crimson) 60%, var(--pr-accent-gold) 100%)',
+          }}
+          aria-hidden="true"
+        />
+        <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 sm:px-5">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <PokeballIcon
+              size={22}
+              className="shrink-0 text-[var(--pr-accent-crimson)]"
+            />
+            <div className="min-w-0">
+              <h2
+                id={titleId}
+                className="font-display truncate text-base font-bold text-[var(--pr-text)] sm:text-lg"
+              >
                 Pokédex — {targetDisplayName}
               </h2>
-              <p className="text-[11px] text-slate-400">
+              <p className="text-[11px] text-[var(--pr-text-muted)]">
                 {stats.totalCount} specie catalogate ·{' '}
                 {isRoomLive ? 'Sincronizzazione Live' : 'Salvataggio Locale'}
               </p>
@@ -326,7 +357,7 @@ export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
                   setSelectedPlayerId(e.target.value);
                   setVisibleCount(PAGE_SIZE);
                 }}
-                className="rounded-lg border border-[#303a4f] bg-[#151922] px-2.5 py-1.5 text-xs font-medium text-slate-100"
+                className="pr-input w-auto px-2.5 py-1.5 text-xs font-medium"
               >
                 {roomPlayers.map((p) => (
                   <option key={p.playerId} value={p.playerId}>
@@ -340,7 +371,7 @@ export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
               type="button"
               onClick={onClose}
               aria-label="Chiudi Pokédex"
-              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[#303a4f] bg-[#151922] text-slate-300 hover:bg-[#262f40] hover:text-white"
+              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)] transition-colors hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]"
             >
               <X className="h-4 w-4" aria-hidden="true" />
             </button>
@@ -350,20 +381,20 @@ export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
 
       <div className="space-y-4 p-4 sm:p-5">
         {/* Completion Stats & Sync Button */}
-        <div className="grid grid-cols-1 gap-3 rounded-xl border border-[#283142] bg-[#10141c] p-3.5 sm:grid-cols-3">
+        <div className="pr-panel-inset grid grid-cols-1 gap-3 p-3.5 sm:grid-cols-3">
           <div className="space-y-1.5">
             <div className="flex items-center justify-between text-xs">
-              <span className="inline-flex items-center gap-1.5 font-semibold text-sky-300">
+              <span className="inline-flex items-center gap-1.5 font-semibold text-[var(--pr-accent-sky)]">
                 <Eye className="h-3.5 w-3.5" aria-hidden="true" />
                 Visti
               </span>
-              <span className="font-mono-num text-slate-200">
+              <span className="font-mono-num font-semibold text-[var(--pr-text)]">
                 {stats.seenCount} / {stats.totalCount} ({stats.seenPercent}%)
               </span>
             </div>
-            <div className="h-2 overflow-hidden rounded-full bg-[#1c222e]">
+            <div className="h-2 overflow-hidden rounded-full border border-[var(--pr-border)] bg-[var(--pr-surface-alt)]">
               <div
-                className="h-full rounded-full bg-sky-400 transition-all"
+                className="h-full rounded-full bg-[var(--pr-accent-sky)] transition-all duration-300"
                 style={{ width: `${stats.seenPercent}%` }}
               />
             </div>
@@ -371,17 +402,17 @@ export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
 
           <div className="space-y-1.5">
             <div className="flex items-center justify-between text-xs">
-              <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-300">
-                <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+              <span className="inline-flex items-center gap-1.5 font-semibold text-[var(--pr-accent-emerald)]">
+                <PokeballIcon size={14} />
                 Catturati
               </span>
-              <span className="font-mono-num text-slate-200">
+              <span className="font-mono-num font-semibold text-[var(--pr-text)]">
                 {stats.caughtCount} / {stats.totalCount} ({stats.caughtPercent}%)
               </span>
             </div>
-            <div className="h-2 overflow-hidden rounded-full bg-[#1c222e]">
+            <div className="h-2 overflow-hidden rounded-full border border-[var(--pr-border)] bg-[var(--pr-surface-alt)]">
               <div
-                className="h-full rounded-full bg-emerald-400 transition-all"
+                className="h-full rounded-full bg-[var(--pr-accent-emerald)] transition-all duration-300"
                 style={{ width: `${stats.caughtPercent}%` }}
               />
             </div>
@@ -392,7 +423,7 @@ export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
               type="button"
               onClick={handleSyncFromRoster}
               disabled={syncBusy}
-              className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-3 py-2 text-xs font-semibold text-emerald-200 transition-colors hover:bg-emerald-500/25 disabled:opacity-50 sm:w-auto"
+              className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-accent-emerald)]/15 px-3 py-2 text-xs font-semibold text-[var(--pr-accent-emerald)] transition-colors hover:bg-[var(--pr-accent-emerald)]/25 disabled:opacity-50 sm:w-auto"
             >
               <RefreshCw
                 className={`h-3.5 w-3.5 ${syncBusy ? 'animate-spin' : ''}`}
@@ -406,13 +437,164 @@ export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
         {notice && (
           <div
             role="status"
-            className={`rounded-lg border px-3 py-2 text-xs font-medium ${
+            className={`rounded-lg border px-3 py-2 text-xs font-semibold ${
               notice.ok
-                ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-200'
-                : 'border-red-500/40 bg-red-500/10 text-red-200'
+                ? 'border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-accent-emerald)]/15 text-[var(--pr-accent-emerald)]'
+                : 'border-[var(--pr-accent-crimson)]/50 bg-[var(--pr-accent-crimson)]/15 text-[var(--pr-accent-crimson)]'
             }`}
           >
             {notice.text}
+          </div>
+        )}
+
+        {/* Selected Species Editorial Detail Card */}
+        {selectedSpecies && data && (
+          <div className="pr-card-editorial">
+            <div className="pr-sheet-header text-xs">
+              <div className="flex min-w-0 items-center gap-2">
+                <PokeballIcon
+                  size={15}
+                  className={
+                    caughtSet.has(selectedSpecies.id)
+                      ? 'text-[var(--pr-accent-crimson)]'
+                      : seenSet.has(selectedSpecies.id)
+                        ? 'text-[var(--pr-accent-sky)]'
+                        : 'text-[var(--pr-text-subtle)]'
+                  }
+                />
+                <span className="font-mono-num text-[var(--pr-text-muted)]">
+                  #{String(selectedSpecies.dexNumber).padStart(3, '0')}
+                </span>
+                <span className="font-display truncate text-sm font-bold text-[var(--pr-text)]">
+                  {selectedSpecies.name}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedSpecies(null)}
+                aria-label="Chiudi dettaglio specie"
+                className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]"
+              >
+                <X className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 gap-4 p-4 sm:grid-cols-2">
+              <div className="space-y-3">
+                <div className="flex items-start gap-3">
+                  <div className="shrink-0 rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] p-1.5">
+                    <PokemonSprite
+                      species={selectedSpecies}
+                      typeChart={data.typeChart}
+                      size="lg"
+                    />
+                  </div>
+                  <div className="min-w-0 space-y-1.5">
+                    <div className="flex flex-wrap items-center gap-1">
+                      {selectedSpecies.types.map((t) => (
+                        <TypeBadge
+                          key={t}
+                          type={t}
+                          typeChart={data.typeChart}
+                          size="sm"
+                        />
+                      ))}
+                      <RankBadge rank={selectedSpecies.suggestedRank} />
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2 text-xs font-semibold">
+                      <span className="inline-flex items-center gap-1 text-[var(--pr-accent-crimson)]">
+                        <HpHeartIcon size={14} />
+                        PS Base:{' '}
+                        <span className="font-mono-num text-[var(--pr-text)]">
+                          {selectedSpecies.baseHp}
+                        </span>
+                      </span>
+                      <span className="font-mono-num text-[11px] text-[var(--pr-text-muted)]">
+                        {selectedSpecies.heightM}m · {selectedSpecies.weightKg}kg
+                      </span>
+                    </div>
+                    {selectedSpecies.abilities.length > 0 && (
+                      <p className="text-[11px] text-[var(--pr-text-muted)]">
+                        <strong className="text-[var(--pr-text)]">
+                          Abilità:
+                        </strong>{' '}
+                        {selectedSpecies.abilities
+                          .map((id) => data.abilitiesMap[id]?.name ?? id)
+                          .join(' · ')}
+                      </p>
+                    )}
+                  </div>
+                </div>
+                {selectedSpecies.descriptionIt && (
+                  <p className="text-xs leading-relaxed text-[var(--pr-text-muted)]">
+                    {selectedSpecies.descriptionIt}
+                  </p>
+                )}
+              </div>
+
+              <div className="space-y-3">
+                <div className="pr-panel-inset space-y-1.5 p-3">
+                  <h4 className="font-display text-[11px] font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
+                    Statistiche Base / Limiti
+                  </h4>
+                  {ATTR_LABELS_IT.map(({ key, label }) => {
+                    const attr = selectedSpecies.attributes[key];
+                    return (
+                      <div
+                        key={key}
+                        className="flex items-center justify-between gap-2 text-xs"
+                      >
+                        <span className="w-20 shrink-0 font-semibold text-[var(--pr-text)]">
+                          {label}
+                        </span>
+                        <StatDots
+                          value={attr.min}
+                          max={attr.max}
+                          size="xs"
+                          ariaLabel={`${label} base ${attr.min} su limite ${attr.max}`}
+                        />
+                        <span className="font-mono-num w-10 shrink-0 text-right text-[11px] font-bold text-[var(--pr-text-muted)]">
+                          {attr.min}/{attr.max}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {selectedSpecies.learnset.length > 0 && (
+                  <div className="pr-panel-inset space-y-1.5 p-3">
+                    <h4 className="font-display text-[11px] font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
+                      Mosse Principali ({selectedSpecies.learnset.length})
+                    </h4>
+                    <div className="max-h-32 space-y-1 overflow-y-auto pr-1">
+                      {selectedSpecies.learnset.slice(0, 12).map((entry, idx) => {
+                        const move = data.movesMap[entry.moveId];
+                        return (
+                          <div
+                            key={`${entry.moveId}-${idx}`}
+                            className="flex items-center justify-between gap-2 rounded-md border border-[var(--pr-border)] bg-[var(--pr-surface)] px-2 py-1 text-[11px]"
+                          >
+                            <div className="flex min-w-0 items-center gap-1.5">
+                              {move && (
+                                <MoveCategoryIcon
+                                  category={move.category}
+                                  size={13}
+                                  className="shrink-0 text-[var(--pr-accent-teal)]"
+                                />
+                              )}
+                              <span className="truncate font-semibold text-[var(--pr-text)]">
+                                {move?.name ?? entry.moveId}
+                              </span>
+                            </div>
+                            <RankBadge rank={entry.rank} />
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
           </div>
         )}
 
@@ -442,8 +624,8 @@ export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
                 }}
                 className={`rounded-full px-3 py-1 text-xs font-semibold transition-colors ${
                   statusFilter === pill.id
-                    ? 'bg-sky-500 text-white'
-                    : 'border border-[#303a4f] bg-[#10141c] text-slate-300 hover:bg-[#1c222e]'
+                    ? 'bg-[var(--pr-accent-crimson)] text-white shadow-sm'
+                    : 'border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]'
                 }`}
               >
                 {pill.label}
@@ -454,7 +636,7 @@ export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
             <div className="relative sm:col-span-2">
               <Search
-                className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400"
+                className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--pr-text-subtle)]"
                 aria-hidden="true"
               />
               <input
@@ -466,7 +648,7 @@ export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
                 }}
                 placeholder="Cerca per nome o numero Dex (es. Pikachu, 025)..."
                 aria-label="Cerca nel Pokédex"
-                className="w-full rounded-lg border border-[#303a4f] bg-[#10141c] py-2 pl-8 pr-3 text-xs text-slate-100 placeholder:text-slate-500"
+                className="pr-input py-2 pl-8 pr-3 text-xs"
               />
             </div>
 
@@ -477,7 +659,7 @@ export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
                 setTypeFilter(e.target.value as PokemonType | '');
                 setVisibleCount(PAGE_SIZE);
               }}
-              className="rounded-lg border border-[#303a4f] bg-[#10141c] px-3 py-2 text-xs text-slate-100"
+              className="pr-input py-2 text-xs"
             >
               <option value="">Tutti i Tipi</option>
               {POKEMON_TYPES.map((t) => (
@@ -490,10 +672,17 @@ export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
         </div>
 
         {/* Results count */}
-        <div className="flex items-center justify-between text-[11px] text-slate-400">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--pr-text-muted)]">
           <span>
-            Mostrando <strong className="text-slate-200">{visibleSpecies.length}</strong> di{' '}
-            <strong className="text-slate-200">{filteredSpecies.length}</strong> specie
+            Mostrando{' '}
+            <strong className="font-mono-num text-[var(--pr-text)]">
+              {visibleSpecies.length}
+            </strong>{' '}
+            di{' '}
+            <strong className="font-mono-num text-[var(--pr-text)]">
+              {filteredSpecies.length}
+            </strong>{' '}
+            specie · Tocca una scheda per i dettagli
           </span>
           {!canQuickMark && (
             <span>Solo il Master può segnare manualmente Visto/Catturato in Live.</span>
@@ -502,11 +691,11 @@ export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
 
         {/* Grid of species cards */}
         {!data ? (
-          <p className="py-8 text-center text-sm text-slate-400">
+          <p className="py-8 text-center text-sm text-[var(--pr-text-muted)]">
             Caricamento dati Pokédex in corso...
           </p>
         ) : filteredSpecies.length === 0 ? (
-          <p className="rounded-xl border border-dashed border-[#303a4f] bg-[#10141c] py-8 text-center text-xs text-slate-400">
+          <p className="rounded-xl border border-dashed border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] py-8 text-center text-xs text-[var(--pr-text-muted)]">
             Nessuna specie corrisponde ai filtri selezionati.
           </p>
         ) : (
@@ -515,22 +704,28 @@ export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
               const isCaught = caughtSet.has(sp.id);
               const isSeen = isCaught || seenSet.has(sp.id);
               const isBusy = busyId === sp.id;
+              const isSelected = selectedSpecies?.id === sp.id;
 
               return (
                 <div
                   key={sp.id}
-                  className={`flex flex-col justify-between gap-2.5 rounded-xl border p-3 transition-colors ${
-                    isCaught
-                      ? 'border-emerald-500/35 bg-emerald-500/5'
-                      : isSeen
-                        ? 'border-sky-500/30 bg-sky-500/5'
-                        : 'border-[#283142] bg-[#10141c]'
+                  onClick={() =>
+                    setSelectedSpecies((cur) => (cur?.id === sp.id ? null : sp))
+                  }
+                  className={`flex cursor-pointer flex-col justify-between gap-2.5 rounded-xl border p-3 transition-colors ${
+                    isSelected
+                      ? 'border-[var(--pr-accent-crimson)] bg-[var(--pr-surface-alt)] shadow-sm'
+                      : isCaught
+                        ? 'border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-accent-emerald)]/5 hover:border-[var(--pr-accent-emerald)]/70'
+                        : isSeen
+                          ? 'border-[var(--pr-accent-sky)]/40 bg-[var(--pr-accent-sky)]/5 hover:border-[var(--pr-accent-sky)]/70'
+                          : 'border-[var(--pr-border)] bg-[var(--pr-surface-inset)] hover:border-[var(--pr-border-strong)]'
                   }`}
                 >
                   <div className="flex items-start gap-3">
                     <div
-                      className={`shrink-0 rounded-xl bg-[#151922] p-1 ${
-                        isSeen ? '' : 'opacity-40 brightness-0 invert-[0.15]'
+                      className={`shrink-0 rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface)] p-1 ${
+                        isSeen ? '' : 'opacity-40 grayscale'
                       }`}
                     >
                       <PokemonSprite
@@ -541,27 +736,34 @@ export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
                     </div>
                     <div className="min-w-0 flex-1 space-y-1">
                       <div className="flex items-center justify-between gap-1">
-                        <span className="font-mono-num text-[11px] font-semibold text-slate-400">
+                        <span className="font-mono-num text-[11px] font-semibold text-[var(--pr-text-muted)]">
                           #{String(sp.dexNumber).padStart(3, '0')}
                         </span>
                         {isCaught ? (
-                          <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/40 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-200">
+                          <span className="inline-flex items-center gap-1 rounded-full border border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-accent-emerald)]/15 px-2 py-0.5 text-[10px] font-bold text-[var(--pr-accent-emerald)]">
+                            <PokeballIcon
+                              size={11}
+                              className="text-[var(--pr-accent-emerald)]"
+                            />
                             Catturato
                           </span>
                         ) : isSeen ? (
-                          <span className="inline-flex items-center gap-1 rounded-full border border-sky-500/40 bg-sky-500/15 px-2 py-0.5 text-[10px] font-bold text-sky-200">
-                            <Eye className="h-2.5 w-2.5" aria-hidden="true" />
+                          <span className="inline-flex items-center gap-1 rounded-full border border-[var(--pr-accent-sky)]/45 bg-[var(--pr-accent-sky)]/15 px-2 py-0.5 text-[10px] font-bold text-[var(--pr-accent-sky)]">
+                            <PokeballIcon
+                              size={11}
+                              className="opacity-70 text-[var(--pr-accent-sky)]"
+                            />
                             Visto
                           </span>
                         ) : (
-                          <span className="inline-flex items-center gap-1 rounded-full border border-[#303a4f] bg-[#1c222e] px-2 py-0.5 text-[10px] font-semibold text-slate-400">
+                          <span className="inline-flex items-center gap-1 rounded-full border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-2 py-0.5 text-[10px] font-semibold text-[var(--pr-text-subtle)]">
                             <HelpCircle className="h-2.5 w-2.5" aria-hidden="true" />
                             Sconosciuto
                           </span>
                         )}
                       </div>
 
-                      <h3 className="truncate text-sm font-bold text-slate-100">
+                      <h3 className="font-display truncate text-sm font-bold text-[var(--pr-text)]">
                         {sp.name}
                       </h3>
 
@@ -580,13 +782,16 @@ export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
                   </div>
 
                   {canQuickMark && !isCaught && (
-                    <div className="flex items-center gap-1.5 border-t border-[#283142]/70 pt-2">
+                    <div
+                      className="flex items-center gap-1.5 border-t border-[var(--pr-border)] pt-2"
+                      onClick={(e) => e.stopPropagation()}
+                    >
                       {!isSeen && (
                         <button
                           type="button"
                           disabled={isBusy}
                           onClick={() => handleMarkSeen(sp.id, sp.name)}
-                          className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg border border-sky-500/35 bg-sky-500/10 px-2 py-1 text-[11px] font-semibold text-sky-200 hover:bg-sky-500/20 disabled:opacity-50"
+                          className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg border border-[var(--pr-accent-sky)]/45 bg-[var(--pr-accent-sky)]/12 px-2 py-1.5 text-[11px] font-semibold text-[var(--pr-accent-sky)] transition-colors hover:bg-[var(--pr-accent-sky)]/22 disabled:opacity-50"
                         >
                           <Eye className="h-3 w-3" aria-hidden="true" />
                           Segna Visto
@@ -596,7 +801,7 @@ export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
                         type="button"
                         disabled={isBusy}
                         onClick={() => handleMarkCaught(sp.id, sp.name)}
-                        className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg border border-emerald-500/35 bg-emerald-500/10 px-2 py-1 text-[11px] font-semibold text-emerald-200 hover:bg-emerald-500/20 disabled:opacity-50"
+                        className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg border border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-accent-emerald)]/12 px-2 py-1.5 text-[11px] font-semibold text-[var(--pr-accent-emerald)] transition-colors hover:bg-[var(--pr-accent-emerald)]/22 disabled:opacity-50"
                       >
                         <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
                         Segna Catturato
@@ -615,7 +820,7 @@ export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
             <button
               type="button"
               onClick={() => setVisibleCount((c) => c + PAGE_SIZE)}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-[#303a4f] bg-[#1c222e] px-5 py-2.5 text-xs font-bold text-slate-100 transition-colors hover:bg-[#262f40]"
+              className="pr-btn-secondary px-5 py-2.5 text-xs font-bold"
             >
               Mostra altri +{Math.min(PAGE_SIZE, filteredSpecies.length - visibleCount)}{' '}
               (rimanenti: {filteredSpecies.length - visibleCount})

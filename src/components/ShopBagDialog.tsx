@@ -3,7 +3,6 @@ import {
   ArrowRightLeft,
   Backpack,
   Coins,
-  Dices,
   Plus,
   ShoppingBag,
   Sparkles,
@@ -37,6 +36,12 @@ import type { GameData } from '../hooks/useGameData';
 import { useGameStore } from '../store/useGameStore';
 import { useRoomStore } from '../store/useRoomStore';
 import type { ItemCategory, ItemData, PhysicalAttributeKey } from '../types';
+import {
+  D6SuccessIcon,
+  HpHeartIcon,
+  PokeballIcon,
+  StatusIcon,
+} from './icons';
 
 interface ShopBagDialogProps {
   open: boolean;
@@ -73,6 +78,43 @@ function getVitaminTarget(item: ItemData): PhysicalAttributeKey | 'hp' | undefin
 
 function isVitaminItem(item: ItemData): boolean {
   return item.category === 'vitamin' || Boolean(getVitaminTarget(item));
+}
+
+function ItemCategoryBadgeIcon({
+  category,
+  size = 13,
+}: {
+  category: ItemCategory | 'all';
+  size?: number;
+}) {
+  switch (category) {
+    case 'pokeball':
+      return (
+        <PokeballIcon
+          size={size}
+          className="shrink-0 text-[var(--pr-accent-crimson)]"
+        />
+      );
+    case 'healing':
+    case 'drink':
+    case 'care':
+      return (
+        <HpHeartIcon
+          size={size}
+          className="shrink-0 text-[var(--pr-accent-emerald)]"
+        />
+      );
+    case 'status':
+      return (
+        <StatusIcon
+          status="poison"
+          size={size}
+          className="shrink-0 text-[var(--pr-accent-violet)]"
+        />
+      );
+    default:
+      return null;
+  }
 }
 
 export function ShopBagDialog({ open, onClose, data }: ShopBagDialogProps) {
@@ -439,16 +481,31 @@ export function ShopBagDialog({ open, onClose, data }: ShopBagDialogProps) {
       ref={dialogRef}
       aria-labelledby={titleId}
       onClose={onClose}
-      className="max-h-[92dvh] w-[min(96vw,52rem)] overflow-y-auto"
+      className="pr-dialog max-h-[92dvh] w-[min(96vw,52rem)] overflow-y-auto"
     >
-      <div className="sticky top-0 z-10 border-b border-[#283142] bg-[#1c222e]">
-        <div className="flex items-center justify-between px-5 py-3.5">
-          <div className="flex items-center gap-3">
-            <ShoppingBag className="h-5 w-5 text-emerald-400" aria-hidden="true" />
-            <h2 id={titleId} className="text-lg font-bold text-slate-100">
+      <div className="sticky top-0 z-10 border-b border-[var(--pr-border)] bg-[var(--pr-surface-alt)]">
+        {/* Corebook 3.0 Gold / Crimson Header Ribbon */}
+        <div
+          className="h-1 w-full"
+          style={{
+            background:
+              'linear-gradient(90deg, var(--pr-accent-gold) 0%, var(--pr-accent-crimson) 55%, var(--pr-accent-emerald) 100%)',
+          }}
+          aria-hidden="true"
+        />
+        <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 sm:px-5">
+          <div className="flex min-w-0 flex-wrap items-center gap-2.5">
+            <ShoppingBag
+              className="h-5 w-5 shrink-0 text-[var(--pr-accent-emerald)]"
+              aria-hidden="true"
+            />
+            <h2
+              id={titleId}
+              className="font-display text-base font-bold text-[var(--pr-text)] sm:text-lg"
+            >
               Zaino &amp; Pokémarket
             </h2>
-            <span className="font-mono-num inline-flex items-center gap-1 rounded-lg border border-amber-500/40 bg-amber-500/15 px-2.5 py-0.5 text-xs font-bold text-amber-200">
+            <span className="font-mono-num inline-flex items-center gap-1 rounded-lg border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/15 px-2.5 py-0.5 text-xs font-bold text-[var(--pr-accent-gold)]">
               <Coins className="h-3.5 w-3.5" aria-hidden="true" />
               ₽{trainer.money.toLocaleString('it-IT')}
             </span>
@@ -457,20 +514,20 @@ export function ShopBagDialog({ open, onClose, data }: ShopBagDialogProps) {
             type="button"
             onClick={onClose}
             aria-label="Chiudi Zaino e Pokémarket"
-            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[#303a4f] bg-[#151922] text-slate-300 hover:bg-[#262f40] hover:text-white"
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)] transition-colors hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]"
           >
             <X className="h-4 w-4" aria-hidden="true" />
           </button>
         </div>
 
-        <div className="grid grid-cols-3 gap-1 border-t border-[#283142] bg-[#151922] p-1.5">
+        <div className="grid grid-cols-3 gap-1 border-t border-[var(--pr-border)] bg-[var(--pr-surface-inset)] p-1.5">
           <button
             type="button"
             onClick={() => setTab('bag')}
             className={`inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg text-xs font-bold transition-colors ${
               tab === 'bag'
-                ? 'bg-[#e5484d] text-white'
-                : 'text-slate-300 hover:bg-[#1c222e]'
+                ? 'bg-[var(--pr-accent-crimson)] text-white shadow-sm'
+                : 'text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]'
             }`}
           >
             <Backpack className="h-3.5 w-3.5" aria-hidden="true" />
@@ -481,8 +538,8 @@ export function ShopBagDialog({ open, onClose, data }: ShopBagDialogProps) {
             onClick={() => setTab('shop')}
             className={`inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg text-xs font-bold transition-colors ${
               tab === 'shop'
-                ? 'bg-[#e5484d] text-white'
-                : 'text-slate-300 hover:bg-[#1c222e]'
+                ? 'bg-[var(--pr-accent-crimson)] text-white shadow-sm'
+                : 'text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]'
             }`}
           >
             <ShoppingBag className="h-3.5 w-3.5" aria-hidden="true" />
@@ -493,8 +550,8 @@ export function ShopBagDialog({ open, onClose, data }: ShopBagDialogProps) {
             onClick={() => setTab('craft')}
             className={`inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg text-xs font-bold transition-colors ${
               tab === 'craft'
-                ? 'bg-[#e5484d] text-white'
-                : 'text-slate-300 hover:bg-[#1c222e]'
+                ? 'bg-[var(--pr-accent-crimson)] text-white shadow-sm'
+                : 'text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]'
             }`}
           >
             <Wrench className="h-3.5 w-3.5" aria-hidden="true" />
@@ -503,15 +560,18 @@ export function ShopBagDialog({ open, onClose, data }: ShopBagDialogProps) {
         </div>
       </div>
 
-      <div className="space-y-4 p-5">
+      <div className="space-y-4 p-4 sm:p-5">
         {/* Spesa Libera / Servizio (Locanda, Traghetto, Cura, Rifornimenti) */}
         <form
           onSubmit={handleFreeExpense}
-          className="space-y-2 rounded-xl border border-[#283142] bg-[#10141c] p-3 text-xs"
+          className="pr-panel-inset space-y-2.5 p-3.5 text-xs"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-1.5 font-bold text-slate-200">
-              <Coins className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
+            <span className="inline-flex items-center gap-1.5 font-bold text-[var(--pr-text)]">
+              <Coins
+                className="h-3.5 w-3.5 text-[var(--pr-accent-gold)]"
+                aria-hidden="true"
+              />
               Spesa Libera / Servizio
             </span>
             <div className="flex flex-wrap gap-1">
@@ -523,7 +583,7 @@ export function ShopBagDialog({ open, onClose, data }: ShopBagDialogProps) {
                     setExpenseReason(preset.labelIt);
                     setExpenseAmount(preset.defaultCost);
                   }}
-                  className="rounded border border-[#303a4f] bg-[#151922] px-2 py-0.5 text-[11px] text-slate-300 hover:bg-[#1c222e]"
+                  className="rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-1 text-[11px] font-medium text-[var(--pr-text-muted)] transition-colors hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]"
                 >
                   {preset.labelIt} (₽{preset.defaultCost})
                 </button>
@@ -537,7 +597,7 @@ export function ShopBagDialog({ open, onClose, data }: ShopBagDialogProps) {
               onChange={(e) => setExpenseReason(e.target.value)}
               placeholder="Causale (es. Locanda, Traghetto, Riparazione...)"
               aria-label="Causale spesa libera"
-              className="min-w-40 flex-1 rounded-lg border border-[#303a4f] bg-[#151922] px-2.5 py-1.5 text-xs text-slate-100"
+              className="pr-input min-w-40 flex-1 py-1.5 text-xs"
             />
             <input
               type="number"
@@ -548,12 +608,12 @@ export function ShopBagDialog({ open, onClose, data }: ShopBagDialogProps) {
                 setExpenseAmount(Math.max(1, Math.trunc(Number(e.target.value) || 1)))
               }
               aria-label="Importo spesa libera in Pokédollari"
-              className="font-mono-num w-24 rounded-lg border border-[#303a4f] bg-[#151922] px-2.5 py-1.5 text-xs text-slate-100"
+              className="pr-input font-mono-num w-24 py-1.5 text-xs font-bold"
             />
             <button
               type="submit"
               disabled={trainer.money < expenseAmount || expenseAmount <= 0}
-              className="rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-bold text-slate-950 hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-40"
+              className="rounded-lg bg-[var(--pr-accent-gold)] px-3 py-1.5 text-xs font-bold text-slate-950 transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
             >
               Paga ₽{expenseAmount}
             </button>
@@ -562,21 +622,24 @@ export function ShopBagDialog({ open, onClose, data }: ShopBagDialogProps) {
 
         {/* Trasferimento Rapido in Stanza Live (₽ & qty Oggetti) */}
         {isLive && otherRoomPlayers.length > 0 && effectiveTransferTarget && (
-          <div className="space-y-2 rounded-xl border border-sky-500/30 bg-[#10141c] p-3 text-xs">
+          <div className="pr-panel-inset space-y-2.5 border-[var(--pr-accent-sky)]/45 p-3.5 text-xs">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="inline-flex items-center gap-1.5 font-bold text-sky-200">
-                <ArrowRightLeft className="h-3.5 w-3.5 text-sky-400" aria-hidden="true" />
+              <span className="inline-flex items-center gap-1.5 font-bold text-[var(--pr-accent-sky)]">
+                <ArrowRightLeft className="h-3.5 w-3.5" aria-hidden="true" />
                 Trasferimento Rapido nella Stanza Live
               </span>
               <div className="flex items-center gap-1.5">
-                <label htmlFor="bag-transfer-target" className="text-slate-400">
+                <label
+                  htmlFor="bag-transfer-target"
+                  className="text-[var(--pr-text-muted)]"
+                >
                   Invia a:
                 </label>
                 <select
                   id="bag-transfer-target"
                   value={effectiveTransferTarget.playerId}
                   onChange={(e) => setTransferTargetId(e.target.value)}
-                  className="rounded-lg border border-[#303a4f] bg-[#151922] px-2 py-1 text-xs text-slate-100"
+                  className="pr-input w-auto px-2 py-1 text-xs"
                 >
                   {otherRoomPlayers.map((p) => (
                     <option key={p.playerId} value={p.playerId}>
@@ -599,13 +662,13 @@ export function ShopBagDialog({ open, onClose, data }: ShopBagDialogProps) {
                     )
                   }
                   aria-label="Pokédollari da inviare"
-                  className="font-mono-num min-w-0 flex-1 rounded-lg border border-[#303a4f] bg-[#151922] px-2.5 py-1 text-xs text-slate-100"
+                  className="pr-input font-mono-num min-w-0 flex-1 py-1 text-xs"
                 />
                 <button
                   type="button"
                   disabled={trainer.money < transferMoneyAmount}
                   onClick={() => void handleQuickMoneyTransfer()}
-                  className="rounded-lg bg-amber-500/20 px-3 py-1 text-xs font-bold text-amber-200 hover:bg-amber-500/30 disabled:opacity-40"
+                  className="shrink-0 rounded-lg border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/15 px-3 py-1 text-xs font-bold text-[var(--pr-accent-gold)] transition-colors hover:bg-[var(--pr-accent-gold)]/25 disabled:opacity-40"
                 >
                   Invia ₽{transferMoneyAmount}
                 </button>
@@ -616,7 +679,7 @@ export function ShopBagDialog({ open, onClose, data }: ShopBagDialogProps) {
                   value={effectiveTransferItem?.id ?? ''}
                   disabled={ownedBagItemsAll.length === 0}
                   onChange={(e) => setTransferItemId(e.target.value)}
-                  className="min-w-0 flex-1 rounded-lg border border-[#303a4f] bg-[#151922] px-2 py-1 text-xs text-slate-100 disabled:opacity-40"
+                  className="pr-input min-w-0 flex-1 px-2 py-1 text-xs disabled:opacity-40"
                 >
                   {ownedBagItemsAll.length === 0 ? (
                     <option value="">Zaino vuoto</option>
@@ -642,7 +705,7 @@ export function ShopBagDialog({ open, onClose, data }: ShopBagDialogProps) {
                     )
                   }
                   aria-label="Quantità oggetto da inviare"
-                  className="font-mono-num w-14 rounded-lg border border-[#303a4f] bg-[#151922] px-2 py-1 text-xs text-slate-100"
+                  className="pr-input font-mono-num w-14 px-2 py-1 text-xs"
                 />
                 <button
                   type="button"
@@ -652,7 +715,7 @@ export function ShopBagDialog({ open, onClose, data }: ShopBagDialogProps) {
                       transferItemQty
                   }
                   onClick={() => void handleQuickItemTransfer()}
-                  className="rounded-lg bg-emerald-500/20 px-2.5 py-1 text-xs font-bold text-emerald-200 hover:bg-emerald-500/30 disabled:opacity-40"
+                  className="shrink-0 rounded-lg border border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-accent-emerald)]/15 px-2.5 py-1 text-xs font-bold text-[var(--pr-accent-emerald)] transition-colors hover:bg-[var(--pr-accent-emerald)]/25 disabled:opacity-40"
                 >
                   Invia ×{transferItemQty}
                 </button>
@@ -663,34 +726,40 @@ export function ShopBagDialog({ open, onClose, data }: ShopBagDialogProps) {
 
         {/* Category pills */}
         <div className="flex flex-wrap gap-1.5">
-          {CATEGORIES.map((c) => (
-            <button
-              key={c.id}
-              type="button"
-              onClick={() => setCategory(c.id)}
-              className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition-colors ${
-                category === c.id
-                  ? 'bg-amber-500 text-slate-950'
-                  : 'border border-[#303a4f] bg-[#10141c] text-slate-300 hover:bg-[#1c222e]'
-              }`}
-            >
-              {c.label}
-            </button>
-          ))}
+          {CATEGORIES.map((c) => {
+            const active = category === c.id;
+            return (
+              <button
+                key={c.id}
+                type="button"
+                onClick={() => setCategory(c.id)}
+                className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors ${
+                  active
+                    ? 'bg-[var(--pr-accent-gold)] text-slate-950 shadow-sm'
+                    : 'border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]'
+                }`}
+              >
+                <ItemCategoryBadgeIcon category={c.id} size={13} />
+                <span>{c.label}</span>
+              </button>
+            );
+          })}
         </div>
 
         {notice && (
           <div
-            className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs font-medium ${
+            role="status"
+            className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs font-semibold ${
               notice.ok
-                ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-200'
-                : 'border-red-500/40 bg-red-500/10 text-red-200'
+                ? 'border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-accent-emerald)]/15 text-[var(--pr-accent-emerald)]'
+                : 'border-[var(--pr-accent-crimson)]/50 bg-[var(--pr-accent-crimson)]/15 text-[var(--pr-accent-crimson)]'
             }`}
           >
             <span>{notice.text}</span>
             <button
               type="button"
               onClick={() => setNotice(null)}
+              aria-label="Chiudi notifica"
               className="opacity-70 hover:opacity-100"
             >
               <X className="h-3.5 w-3.5" aria-hidden="true" />
@@ -701,10 +770,10 @@ export function ShopBagDialog({ open, onClose, data }: ShopBagDialogProps) {
         {tab === 'bag' && (
           <div className="space-y-3">
             {team.length > 0 && (
-              <div className="flex flex-wrap items-center gap-2 rounded-xl border border-[#283142] bg-[#10141c] px-3 py-2 text-xs">
+              <div className="pr-panel-inset flex flex-wrap items-center gap-2 px-3 py-2.5 text-xs">
                 <label
                   htmlFor="bag-target-pkmn"
-                  className="font-semibold text-slate-300"
+                  className="font-semibold text-[var(--pr-text-muted)]"
                 >
                   Usa / Equipaggia su:
                 </label>
@@ -712,7 +781,7 @@ export function ShopBagDialog({ open, onClose, data }: ShopBagDialogProps) {
                   id="bag-target-pkmn"
                   value={selectedPokemon?.instanceId ?? ''}
                   onChange={(e) => setTargetPokemonId(e.target.value)}
-                  className="rounded-lg border border-[#303a4f] bg-[#151922] px-2.5 py-1 text-xs text-slate-100"
+                  className="pr-input w-auto px-2.5 py-1 text-xs"
                 >
                   {team.map((p) => (
                     <option key={p.instanceId} value={p.instanceId}>
@@ -722,22 +791,23 @@ export function ShopBagDialog({ open, onClose, data }: ShopBagDialogProps) {
                 </select>
                 {selectedPokemon && (
                   <span
-                    className={`font-mono-num rounded-md border px-2 py-0.5 text-[11px] font-semibold ${
+                    className={`font-mono-num inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-semibold ${
                       selectedVitaminsUsed >= MAX_TOTAL_VITAMINS_PER_POKEMON
-                        ? 'border-amber-500/40 bg-amber-500/15 text-amber-200'
-                        : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-200'
+                        ? 'border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/15 text-[var(--pr-accent-gold)]'
+                        : 'border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-accent-emerald)]/12 text-[var(--pr-accent-emerald)]'
                     }`}
                   >
-                    💊 Vitamine: {selectedVitaminsUsed}/{MAX_TOTAL_VITAMINS_PER_POKEMON}
+                    <HpHeartIcon size={12} />
+                    Vitamine: {selectedVitaminsUsed}/{MAX_TOTAL_VITAMINS_PER_POKEMON}
                   </span>
                 )}
                 {uiRole === 'master' && (
-                  <label className="ml-auto flex cursor-pointer items-center gap-1.5 text-[11px] text-amber-200">
+                  <label className="ml-auto flex cursor-pointer items-center gap-1.5 text-[11px] font-semibold text-[var(--pr-accent-gold)]">
                     <input
                       type="checkbox"
                       checked={masterVitaminOverride}
                       onChange={(e) => setMasterVitaminOverride(e.target.checked)}
-                      className="h-3.5 w-3.5 rounded accent-amber-400"
+                      className="h-3.5 w-3.5 rounded accent-[var(--pr-accent-gold)]"
                     />
                     <span>Override Master (ignora limite Vitamine)</span>
                   </label>
@@ -746,9 +816,10 @@ export function ShopBagDialog({ open, onClose, data }: ShopBagDialogProps) {
             )}
 
             {bagItems.length === 0 ? (
-              <p className="rounded-xl border border-dashed border-[#303a4f] bg-[#10141c] p-6 text-center text-sm text-slate-400">
+              <p className="rounded-xl border border-dashed border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] p-6 text-center text-sm text-[var(--pr-text-muted)]">
                 Nessun oggetto nello Zaino per questa categoria. Apri il{' '}
-                <strong>Pokémarket</strong> per fare scorta!
+                <strong className="text-[var(--pr-text)]">Pokémarket</strong> per
+                fare scorta!
               </p>
             ) : (
               <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
@@ -791,30 +862,34 @@ export function ShopBagDialog({ open, onClose, data }: ShopBagDialogProps) {
                   return (
                     <div
                       key={item.id}
-                      className="flex flex-col justify-between gap-2.5 rounded-xl border border-[#283142] bg-[#10141c] p-3"
+                      className="pr-card flex flex-col justify-between gap-2.5 p-3"
                     >
                       <div>
                         <div className="flex items-center justify-between gap-2">
-                          <span className="font-bold text-sm text-slate-100">
-                            {item.nameIt}
+                          <span className="inline-flex min-w-0 items-center gap-1.5 font-display text-sm font-bold text-[var(--pr-text)]">
+                            <ItemCategoryBadgeIcon
+                              category={item.category}
+                              size={14}
+                            />
+                            <span className="truncate">{item.nameIt}</span>
                           </span>
-                          <span className="font-mono-num rounded bg-[#1c222e] px-2 py-0.5 text-xs font-bold text-amber-300">
+                          <span className="font-mono-num shrink-0 rounded-md border border-[var(--pr-accent-gold)]/40 bg-[var(--pr-surface-alt)] px-2 py-0.5 text-xs font-bold text-[var(--pr-accent-gold)]">
                             ×{qty}
                           </span>
                         </div>
-                        <p className="mt-0.5 text-[11px] text-slate-400">
+                        <p className="mt-1 text-[11px] text-[var(--pr-text-muted)]">
                           {ITEM_CATEGORY_LABELS_IT[item.category]} •{' '}
                           {item.effectIt}
                         </p>
                         {vitaminHint && (
                           <p
-                            className={`mt-1 text-[11px] font-medium ${
+                            className={`mt-1 text-[11px] font-semibold ${
                               vitaminBlocked && !(uiRole === 'master' && masterVitaminOverride)
-                                ? 'text-amber-300'
-                                : 'text-emerald-300'
+                                ? 'text-[var(--pr-accent-gold)]'
+                                : 'text-[var(--pr-accent-emerald)]'
                             }`}
                           >
-                            💊 {vitaminHint}
+                            {vitaminHint}
                             {vitaminBlocked && !(uiRole === 'master' && masterVitaminOverride)
                               ? ' • Limite raggiunto'
                               : ''}
@@ -828,7 +903,7 @@ export function ShopBagDialog({ open, onClose, data }: ShopBagDialogProps) {
                             type="button"
                             disabled={isVit && vitaminBusy}
                             onClick={() => void handleUseOnPokemon(item)}
-                            className="rounded-lg bg-emerald-500/20 px-2.5 py-1 text-xs font-semibold text-emerald-200 hover:bg-emerald-500/30 disabled:opacity-40"
+                            className="rounded-lg border border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-accent-emerald)]/15 px-3 py-1.5 text-xs font-semibold text-[var(--pr-accent-emerald)] transition-colors hover:bg-[var(--pr-accent-emerald)]/25 disabled:opacity-40"
                           >
                             {isVit
                               ? 'Somministra'
@@ -841,7 +916,7 @@ export function ShopBagDialog({ open, onClose, data }: ShopBagDialogProps) {
                           <button
                             type="button"
                             onClick={() => handleSell(item, 1)}
-                            className="rounded-lg border border-[#303a4f] bg-[#1c222e] px-2.5 py-1 text-xs font-semibold text-slate-200 hover:bg-[#262f40]"
+                            className="pr-btn-secondary px-2.5 py-1.5 text-xs"
                           >
                             Vendi (+₽{sellPrice})
                           </button>
@@ -864,23 +939,27 @@ export function ShopBagDialog({ open, onClose, data }: ShopBagDialogProps) {
               return (
                 <div
                   key={item.id}
-                  className="flex flex-col justify-between gap-2.5 rounded-xl border border-[#283142] bg-[#10141c] p-3"
+                  className="pr-card flex flex-col justify-between gap-2.5 p-3"
                 >
                   <div>
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-bold text-sm text-slate-100">
-                        {item.nameIt}
+                      <span className="inline-flex min-w-0 items-center gap-1.5 font-display text-sm font-bold text-[var(--pr-text)]">
+                        <ItemCategoryBadgeIcon
+                          category={item.category}
+                          size={14}
+                        />
+                        <span className="truncate">{item.nameIt}</span>
                       </span>
-                      <span className="font-mono-num text-xs font-bold text-amber-300">
+                      <span className="font-mono-num shrink-0 text-xs font-bold text-[var(--pr-accent-gold)]">
                         {item.price !== null
                           ? `₽${item.price}`
                           : (item.rarity ?? 'Raro')}
                       </span>
                     </div>
-                    <p className="mt-0.5 text-[11px] text-slate-300">
+                    <p className="mt-1 text-[11px] text-[var(--pr-text-muted)]">
                       {item.effectIt}
                     </p>
-                    <p className="mt-0.5 text-[10px] text-slate-500">
+                    <p className="mt-0.5 font-mono-num text-[10px] text-[var(--pr-text-subtle)]">
                       In Zaino: {owned}
                     </p>
                   </div>
@@ -892,7 +971,7 @@ export function ShopBagDialog({ open, onClose, data }: ShopBagDialogProps) {
                           type="button"
                           disabled={!canAfford}
                           onClick={() => handleBuy(item, 1)}
-                          className="rounded-lg bg-emerald-500 px-3 py-1 text-xs font-bold text-slate-950 hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-40"
+                          className="rounded-lg bg-[var(--pr-accent-emerald)] px-3 py-1.5 text-xs font-bold text-white transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
                         >
                           Compra ×1
                         </button>
@@ -900,13 +979,13 @@ export function ShopBagDialog({ open, onClose, data }: ShopBagDialogProps) {
                           type="button"
                           disabled={trainer.money < item.price * 5}
                           onClick={() => handleBuy(item, 5)}
-                          className="rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1 text-xs font-semibold text-emerald-200 hover:bg-emerald-500/25 disabled:cursor-not-allowed disabled:opacity-40"
+                          className="rounded-lg border border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-accent-emerald)]/15 px-2.5 py-1.5 text-xs font-semibold text-[var(--pr-accent-emerald)] transition-colors hover:bg-[var(--pr-accent-emerald)]/25 disabled:cursor-not-allowed disabled:opacity-40"
                         >
                           ×5
                         </button>
                       </>
                     ) : (
-                      <span className="inline-flex items-center gap-1 text-[11px] text-purple-300">
+                      <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--pr-accent-violet)]">
                         <Sparkles className="h-3 w-3" aria-hidden="true" />
                         Solo Loot / Master
                       </span>
@@ -915,7 +994,7 @@ export function ShopBagDialog({ open, onClose, data }: ShopBagDialogProps) {
                       <button
                         type="button"
                         onClick={() => handleMasterGrant(item)}
-                        className="ml-auto inline-flex items-center gap-1 rounded-lg border border-amber-500/40 bg-amber-500/15 px-2 py-1 text-[11px] font-semibold text-amber-200 hover:bg-amber-500/25"
+                        className="ml-auto inline-flex items-center gap-1 rounded-lg border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/15 px-2 py-1 text-[11px] font-semibold text-[var(--pr-accent-gold)] transition-colors hover:bg-[var(--pr-accent-gold)]/25"
                       >
                         <Plus className="h-3 w-3" aria-hidden="true" />
                         Master +1
@@ -930,28 +1009,33 @@ export function ShopBagDialog({ open, onClose, data }: ShopBagDialogProps) {
 
         {tab === 'craft' && (
           <div className="space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#283142] bg-[#10141c] p-3 text-xs">
-              <div>
-                <h3 className="flex items-center gap-1.5 font-bold text-slate-100">
-                  <Wrench className="h-4 w-4 text-amber-400" aria-hidden="true" />
-                  Crafting Rapido (Corebook 3.0 ITA)
-                </h3>
-                <p className="mt-0.5 text-[11px] text-slate-400">
-                  Crea Poké Ball, Pozioni e Razioni usando materiali e prove di
-                  abilità.
-                </p>
+            <div className="pr-card-editorial">
+              <div className="flex flex-wrap items-center justify-between gap-2 p-3.5 text-xs">
+                <div>
+                  <h3 className="font-display flex items-center gap-1.5 font-bold text-[var(--pr-text)]">
+                    <Wrench
+                      className="h-4 w-4 text-[var(--pr-accent-gold)]"
+                      aria-hidden="true"
+                    />
+                    Crafting Rapido (Corebook 3.0 ITA)
+                  </h3>
+                  <p className="mt-0.5 text-[11px] text-[var(--pr-text-muted)]">
+                    Crea Poké Ball, Pozioni e Razioni usando materiali e prove di
+                    abilità.
+                  </p>
+                </div>
+                {canOverrideCraft && (
+                  <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/15 px-2.5 py-1.5 text-[11px] font-semibold text-[var(--pr-accent-gold)]">
+                    <input
+                      type="checkbox"
+                      checked={craftMasterOverride}
+                      onChange={(e) => setCraftMasterOverride(e.target.checked)}
+                      className="accent-[var(--pr-accent-gold)]"
+                    />
+                    <span>Override Master</span>
+                  </label>
+                )}
               </div>
-              {canOverrideCraft && (
-                <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-amber-500/35 bg-amber-500/10 px-2.5 py-1.5 text-[11px] font-semibold text-amber-200">
-                  <input
-                    type="checkbox"
-                    checked={craftMasterOverride}
-                    onChange={(e) => setCraftMasterOverride(e.target.checked)}
-                    className="accent-amber-400"
-                  />
-                  <span>Override Master</span>
-                </label>
-              )}
             </div>
 
             <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
@@ -976,31 +1060,37 @@ export function ShopBagDialog({ open, onClose, data }: ShopBagDialogProps) {
                 return (
                   <div
                     key={recipe.id}
-                    className="flex flex-col justify-between gap-3 rounded-xl border border-[#283142] bg-[#10141c] p-3.5"
+                    className="pr-card flex flex-col justify-between gap-3 p-3.5"
                   >
                     <div className="space-y-1.5">
                       <div className="flex items-start justify-between gap-2">
-                        <div>
-                          <h4 className="text-sm font-bold text-slate-100">
-                            {recipe.nameIt}
+                        <div className="min-w-0">
+                          <h4 className="font-display flex items-center gap-1.5 text-sm font-bold text-[var(--pr-text)]">
+                            {outputItem && (
+                              <ItemCategoryBadgeIcon
+                                category={outputItem.category}
+                                size={14}
+                              />
+                            )}
+                            <span className="truncate">{recipe.nameIt}</span>
                           </h4>
-                          <span className="text-[11px] text-sky-300">
+                          <span className="text-[11px] font-medium text-[var(--pr-accent-sky)]">
                             Output: {recipe.outputQuantity}×{' '}
                             {outputItem?.nameIt ?? recipe.outputItemId}
                           </span>
                         </div>
                         <span
-                          className={`font-mono-num rounded-md border px-2 py-0.5 text-[11px] font-bold ${
+                          className={`font-mono-num shrink-0 rounded-md border px-2 py-0.5 text-[11px] font-bold ${
                             moneyOk
-                              ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-200'
-                              : 'border-red-500/40 bg-red-500/15 text-red-200'
+                              ? 'border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-accent-emerald)]/15 text-[var(--pr-accent-emerald)]'
+                              : 'border-[var(--pr-accent-crimson)]/50 bg-[var(--pr-accent-crimson)]/15 text-[var(--pr-accent-crimson)]'
                           }`}
                         >
                           ₽{recipe.pokedollarCost}
                         </span>
                       </div>
 
-                      <p className="text-[11px] leading-relaxed text-slate-400">
+                      <p className="text-[11px] leading-relaxed text-[var(--pr-text-muted)]">
                         {recipe.descriptionIt}
                       </p>
 
@@ -1016,8 +1106,8 @@ export function ShopBagDialog({ open, onClose, data }: ShopBagDialogProps) {
                                 key={ing.itemId}
                                 className={`rounded-md border px-2 py-0.5 text-[10px] font-semibold ${
                                   ok
-                                    ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-200'
-                                    : 'border-red-500/35 bg-red-500/10 text-red-200'
+                                    ? 'border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-accent-emerald)]/12 text-[var(--pr-accent-emerald)]'
+                                    : 'border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/12 text-[var(--pr-accent-crimson)]'
                                 }`}
                               >
                                 {ingName}: {have}/{ing.quantity}
@@ -1026,16 +1116,19 @@ export function ShopBagDialog({ open, onClose, data }: ShopBagDialogProps) {
                           })}
                         </div>
                       ) : (
-                        <div className="text-[10px] font-medium text-emerald-300/90">
+                        <div className="text-[10px] font-semibold text-[var(--pr-accent-emerald)]">
                           Nessun ingrediente extra richiesto.
                         </div>
                       )}
                     </div>
 
-                    <div className="space-y-2 border-t border-[#283142]/70 pt-2.5">
+                    <div className="space-y-2 border-t border-[var(--pr-border)] pt-2.5">
                       <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                        <span className="text-slate-300">
-                          Prova: <strong className="text-slate-100">{recipe.skillLabelIt}</strong>{' '}
+                        <span className="text-[var(--pr-text-muted)]">
+                          Prova:{' '}
+                          <strong className="text-[var(--pr-text)]">
+                            {recipe.skillLabelIt}
+                          </strong>{' '}
                           (Diff. {recipe.difficulty})
                         </span>
                         <button
@@ -1043,21 +1136,21 @@ export function ShopBagDialog({ open, onClose, data }: ShopBagDialogProps) {
                           onClick={() =>
                             handleRollCraftCheck(recipe.id, recipe.skillLabelIt)
                           }
-                          className="inline-flex items-center gap-1 rounded-lg border border-sky-500/40 bg-sky-500/15 px-2 py-1 text-[11px] font-semibold text-sky-200 hover:bg-sky-500/25"
+                          className="inline-flex items-center gap-1 rounded-lg border border-[var(--pr-accent-teal)]/50 bg-[var(--pr-accent-teal)]/15 px-2.5 py-1 text-[11px] font-semibold text-[var(--pr-accent-teal)] transition-colors hover:bg-[var(--pr-accent-teal)]/25"
                         >
-                          <Dices className="h-3 w-3" aria-hidden="true" />
+                          <D6SuccessIcon size={13} />
                           Tira Prova
                         </button>
                       </div>
 
                       {lastRollText && (
-                        <p className="font-mono-num rounded bg-[#151922] px-2 py-1 text-[10px] text-sky-200">
+                        <p className="font-mono-num rounded-md border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] px-2 py-1 text-[10px] text-[var(--pr-accent-teal)]">
                           {lastRollText}
                         </p>
                       )}
 
                       <div className="flex items-center gap-2">
-                        <label className="flex items-center gap-1.5 text-[11px] text-slate-400">
+                        <label className="flex items-center gap-1.5 text-[11px] text-[var(--pr-text-muted)]">
                           <span>Successi:</span>
                           <input
                             type="number"
@@ -1074,7 +1167,7 @@ export function ShopBagDialog({ open, onClose, data }: ShopBagDialogProps) {
                               }));
                             }}
                             aria-label={`Successi prova per ${recipe.nameIt}`}
-                            className="font-mono-num w-14 rounded-lg border border-[#303a4f] bg-[#151922] px-2 py-1 text-xs text-slate-100"
+                            className="pr-input font-mono-num w-14 px-2 py-1 text-xs"
                           />
                         </label>
 
@@ -1082,10 +1175,10 @@ export function ShopBagDialog({ open, onClose, data }: ShopBagDialogProps) {
                           type="button"
                           onClick={() => handleCraftRecipe(recipe.id)}
                           disabled={!canClickCreate}
-                          className={`ml-auto inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition-colors ${
+                          className={`ml-auto inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition-opacity ${
                             canClickCreate
-                              ? 'bg-emerald-600 text-white hover:bg-emerald-500'
-                              : 'cursor-not-allowed border border-[#303a4f] bg-[#1c222e] text-slate-500'
+                              ? 'bg-[var(--pr-accent-emerald)] text-white hover:opacity-90'
+                              : 'cursor-not-allowed border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] text-[var(--pr-text-subtle)]'
                           }`}
                         >
                           <Wrench className="h-3.5 w-3.5" aria-hidden="true" />
