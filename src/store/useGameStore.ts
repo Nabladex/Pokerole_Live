@@ -23,6 +23,7 @@ import {
   executeManualNewDayTick,
   markSpeciesCaught,
   markSpeciesSeen,
+  normalizePokedexTracker,
   normalizeSceneClock,
   normalizeTrainer,
   rollContestAppeal,
@@ -55,12 +56,14 @@ import type {
   NpcTrainer,
   PendingEntryAbilityPrompt,
   PendingReactionPrompt,
+  PokedexTracker,
   PokemonEgg,
   PokemonInstance,
   PokemonSpecies,
   SceneClock,
   StatModifiers,
   Trainer,
+  TrainerBadge,
   TurnTrackerState,
   WeatherId,
 } from '../types';
@@ -334,6 +337,11 @@ interface GameStoreState {
     money?: number;
     inventory?: Record<string, number>;
     megaCharges?: number;
+    pokedex?: PokedexTracker;
+    eggs?: PokemonEgg[];
+    ribbons?: string[];
+    badges?: number;
+    badgeList?: TrainerBadge[];
   }) => void;
   exitLiveSession: () => void;
   resetLocalSession: () => void;
@@ -694,6 +702,11 @@ export const useGameStore = create<GameStoreState>()(
         money,
         inventory,
         megaCharges,
+        pokedex,
+        eggs,
+        ribbons,
+        badges,
+        badgeList,
       }) =>
         set((state) => {
           const normalizedBox = normalizePcBox(pcBox);
@@ -736,6 +749,31 @@ export const useGameStore = create<GameStoreState>()(
               ...(money !== undefined ? { money } : {}),
               ...(inventory !== undefined ? { inventory } : {}),
               ...(megaCharges !== undefined ? { megaCharges } : {}),
+              ...(pokedex !== undefined
+                ? { pokedex: normalizePokedexTracker(pokedex) }
+                : isFirstEntry
+                  ? { pokedex: { seenSpeciesIds: [], caughtSpeciesIds: [] } }
+                  : {}),
+              ...(eggs !== undefined
+                ? { eggs }
+                : isFirstEntry
+                  ? { eggs: [] }
+                  : {}),
+              ...(ribbons !== undefined
+                ? { ribbons }
+                : isFirstEntry
+                  ? { ribbons: [] }
+                  : {}),
+              ...(badges !== undefined
+                ? { badges }
+                : isFirstEntry
+                  ? { badges: 0 }
+                  : {}),
+              ...(badgeList !== undefined
+                ? { badgeList }
+                : isFirstEntry
+                  ? { badgeList: [] }
+                  : {}),
             },
             ...(isFirstEntry
               ? {

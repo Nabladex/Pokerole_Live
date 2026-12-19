@@ -1,4 +1,4 @@
-# Pokérole Live (`alpha-4.2.S` — *Fix Centro Pokémon Live, Permessi Reazione & Regia Turno*)
+# Pokérole Live (`alpha-4.3.S` — *Blindatura Sincronizzazione Live & Snapshot*)
 
 Web app statica per gestire e automatizzare sessioni del gioco di ruolo **Pokérole 3.0** (basata sul *Corebook ITA v3.0*), sia in modalità locale/offline che in multiplayer in tempo reale.
 
@@ -8,6 +8,13 @@ Progettata per azzerare calcoli e burocrazia al tavolo — con un'interfaccia st
 - **Repository GitHub:** https://github.com/Nabladex/Pokerole_Live
 
 ---
+
+## Novità `alpha-4.3.S` — *Blindatura Sincronizzazione Live & Snapshot*
+
+- **Nessuna perdita di progressi su Firestore (`syncPlayerEntry`):** aggiornamento puntuale dei singoli sotto-campi di `players.<pid>.*` con osservazione e invio completi di `pokedex`, `eggs`, `ribbons`, `badges` e `badgeList` (evita la cancellazione accidentale durante l'auto-sync).
+- **Zero rollback su Arena, Evoluzioni e Vitamine:** rimossi tutti i filtri `pendingPatchIds` errati sulle 11 transazioni server-side (colpi 1-tocco, multi-bersaglio, subentri KO/PNG, Staffetta, Vitamine, Evoluzioni, Pokédex, Medaglie e Fiocchi).
+- **Allineamento completo a 2 vie (`RoomPlayerEntry ↔ useGameStore`):** `onSnapshot`, `createRoom` e `joinRoom` riallineano integralmente nome, rango, Pokédollari, Zaino, Pietrachiave, Pokédex, Uova, Medaglie e Fiocchi.
+- **Stop race condition & scambi atomici:** cancellazione sistematica dei timer di auto-sync pendenti prima delle transazioni e sugli snapshot remoti, scambio Pokémon in Stanza Live portato in `runTransaction` con auto-sync Pokédex, riconnessione offline isolata dal salvataggio locale e ripristino Snapshot JSON con rigenerazione `lastPatchId` e pulizia sicura dell'Arena.
 
 ## Novità `alpha-4.2.S` — *Fix Centro Pokémon Live, Permessi Reazione & Regia Turno*
 
