@@ -4,18 +4,12 @@ import {
   Backpack,
   BellRing,
   CheckCircle2,
-  Dices,
-  Flame,
-  Heart,
   History,
   RefreshCw,
-  Shield,
   SkipForward,
   Sparkles,
   Swords,
-  Users,
   X,
-  Zap,
 } from 'lucide-react';
 import {
   FREE_SWITCHES_PER_ROUND,
@@ -101,6 +95,14 @@ import type {
   WeatherId,
 } from '../types';
 import { DiceTray } from './DiceTray';
+import {
+  D6SuccessIcon,
+  HpHeartIcon,
+  MoveCategoryIcon,
+  PokeballIcon,
+  StatusIcon,
+  WillShieldIcon,
+} from './icons';
 import { PokemonSprite } from './PokemonSprite';
 import { RankBadge } from './RankBadge';
 import { TypeBadge } from './TypeBadge';
@@ -344,10 +346,16 @@ const CATEGORY_LABEL: Record<string, string> = {
   Support: 'Supporto',
 };
 
-function hpColor(ratio: number): string {
-  if (ratio > 0.5) return 'bg-emerald-500';
-  if (ratio >= 0.2) return 'bg-amber-400';
-  return 'bg-red-500';
+function hpFillVar(ratio: number): string {
+  if (ratio > 0.5) return 'var(--pr-hp-high)';
+  if (ratio >= 0.2) return 'var(--pr-hp-mid)';
+  return 'var(--pr-hp-low)';
+}
+
+function hpTextClass(ratio: number): string {
+  if (ratio > 0.5) return 'text-[var(--pr-hp-high)]';
+  if (ratio >= 0.2) return 'text-[var(--pr-hp-mid)]';
+  return 'text-[var(--pr-hp-low)]';
 }
 
 type PlayerViewOwnerBadge = {
@@ -390,12 +398,12 @@ function ownerBadgeIcon(kind: PlayerViewOwnerBadge['kind']): string {
 
 function ownerBadgeClass(kind: PlayerViewOwnerBadge['kind']): string {
   if (kind === 'trainer') {
-    return 'border-sky-400/40 bg-sky-500/15 text-sky-200';
+    return 'border-[var(--pr-accent-sky)]/45 bg-[var(--pr-accent-sky)]/14 text-[var(--pr-accent-sky)]';
   }
   if (kind === 'npc') {
-    return 'border-violet-400/45 bg-violet-500/15 text-violet-200';
+    return 'border-[var(--pr-accent-violet)]/45 bg-[var(--pr-accent-violet)]/14 text-[var(--pr-accent-violet)]';
   }
-  return 'border-amber-400/45 bg-amber-500/15 text-amber-200';
+  return 'border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/14 text-[var(--pr-accent-gold)]';
 }
 
 interface HudCardProps {
@@ -427,8 +435,9 @@ function HudCard({
 }: HudCardProps) {
   if (!pokemon || !species || !derived) {
     return (
-      <div className="rounded-2xl border border-dashed border-[#303a4f] bg-[#10141c] p-4 text-sm text-slate-400">
-        {emptyLabel}: nessun Pokémon. Usa <strong>SQUADRA</strong> per sceglierne
+      <div className="pr-panel-inset border-dashed border-[var(--pr-border-strong)] p-4 text-sm text-[var(--pr-text-muted)]">
+        {emptyLabel}: nessun Pokémon. Usa{' '}
+        <strong className="text-[var(--pr-text)]">SQUADRA</strong> per sceglierne
         uno.
       </div>
     );
@@ -464,7 +473,7 @@ function HudCard({
   const perishSongRounds = pokemon.perishSongRounds ?? 0;
 
   return (
-    <div className="rounded-2xl border border-[#283142] bg-[#151922] p-3">
+    <div className="pr-card p-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 flex-wrap items-center gap-1.5">
           <span
@@ -473,35 +482,35 @@ function HudCard({
             <span aria-hidden="true">{ownerBadgeIcon(ownerBadge.kind)}</span>
             <span className="truncate">{ownerBadge.label}</span>
           </span>
-          <span className="rounded-md bg-slate-800/80 px-1.5 py-0.5 text-[9px] font-semibold text-slate-300">
+          <span className="rounded-md border border-[var(--pr-border)] bg-[var(--pr-surface-alt)] px-1.5 py-0.5 text-[9px] font-semibold text-[var(--pr-text-muted)]">
             {roleTag}
           </span>
         </div>
         <div className="flex flex-wrap items-center gap-1">
           {pokemon.transformedState && (
-            <span className="rounded-md border border-fuchsia-400/60 bg-fuchsia-500/20 px-1.5 py-0.5 text-[10px] font-extrabold text-fuchsia-100">
+            <span className="rounded-md border border-[var(--pr-accent-violet)]/50 bg-[var(--pr-accent-violet)]/15 px-1.5 py-0.5 text-[10px] font-extrabold text-[var(--pr-accent-violet)]">
               🎭 Trasformato ({pokemon.transformedState.copiedName})
             </span>
           )}
           {isMega && (
-            <span className="rounded-md border border-purple-400/60 bg-purple-500/20 px-1.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-purple-200">
+            <span className="rounded-md border border-[var(--pr-accent-violet)]/50 bg-[var(--pr-accent-violet)]/15 px-1.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-[var(--pr-accent-violet)]">
               MEGA
             </span>
           )}
           {isGigamax && (
-            <span className="rounded-md border border-pink-400/60 bg-pink-500/25 px-1.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-pink-100">
+            <span className="rounded-md border border-[var(--pr-accent-crimson)]/50 bg-[var(--pr-accent-crimson)]/15 px-1.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-[var(--pr-accent-crimson)]">
               G-MAX
               {transform?.roundsRemaining ? ` • ${transform.roundsRemaining}R` : ''}
             </span>
           )}
           {isDynamax && (
-            <span className="rounded-md border border-red-400/60 bg-red-500/20 px-1.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-red-100">
+            <span className="rounded-md border border-[var(--pr-accent-crimson)]/50 bg-[var(--pr-accent-crimson)]/15 px-1.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-[var(--pr-accent-crimson)]">
               DYNAMAX
               {transform?.roundsRemaining ? ` • ${transform.roundsRemaining}R` : ''}
             </span>
           )}
           {isTera && transform?.teraType && (
-            <span className="inline-flex items-center gap-1 rounded-md border border-sky-400/60 bg-sky-500/20 px-1.5 py-0.5 text-[10px] font-extrabold text-sky-100">
+            <span className="inline-flex items-center gap-1 rounded-md border border-[var(--pr-accent-sky)]/50 bg-[var(--pr-accent-sky)]/15 px-1.5 py-0.5 text-[10px] font-extrabold text-[var(--pr-accent-sky)]">
               TERA {data.typeChart[transform.teraType]?.nameIt ?? transform.teraType}
             </span>
           )}
@@ -516,11 +525,11 @@ function HudCard({
           size="lg"
         />
         <div className="min-w-0 flex-1">
-          <h2 className="font-display truncate text-lg font-bold text-slate-100">
+          <h2 className="font-display truncate text-lg font-bold text-[var(--pr-text)]">
             {cleanName}
           </h2>
           {megaForm && (
-            <p className="truncate text-[11px] font-semibold text-purple-300">
+            <p className="truncate text-[11px] font-semibold text-[var(--pr-accent-violet)]">
               {megaForm.name}
             </p>
           )}
@@ -546,9 +555,15 @@ function HudCard({
       </div>
 
       <div className="mt-3">
-        <div className="flex items-baseline justify-between text-xs">
-          <span className="font-bold text-slate-300">PS</span>
-          <span className="font-mono-num text-slate-100">
+        <div className="flex items-center justify-between text-xs">
+          <span className="inline-flex items-center gap-1 font-bold text-[var(--pr-text-muted)]">
+            <HpHeartIcon
+              size={13}
+              className={`shrink-0 ${hpTextClass(ratio)}`}
+            />
+            PS
+          </span>
+          <span className="font-mono-num font-bold text-[var(--pr-text)]">
             {hideNumbers ? '???' : `${pokemon.currentHp}/${derived.maxHp}`}
           </span>
         </div>
@@ -558,11 +573,14 @@ function HudCard({
           aria-valuemin={0}
           aria-valuemax={derived.maxHp}
           aria-valuenow={pokemon.currentHp}
-          className="mt-1 h-3 overflow-hidden rounded-full bg-[#0d1015] ring-1 ring-[#303a4f]"
+          className="pr-hp-track mt-1 !h-3"
         >
           <div
-            className={`h-full rounded-full transition-[width] duration-500 motion-reduce:transition-none ${hpColor(ratio)}`}
-            style={{ width: `${ratio * 100}%` }}
+            className="pr-hp-fill transition-[width] duration-500 motion-reduce:transition-none"
+            style={{
+              width: `${ratio * 100}%`,
+              backgroundColor: hpFillVar(ratio),
+            }}
           />
         </div>
       </div>
@@ -570,15 +588,28 @@ function HudCard({
       <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1">
         {!hideNumbers && (
           <span
-            className="flex items-center gap-1"
+            className="inline-flex items-center gap-1"
             aria-label={`Forza di Volontà ${pokemon.currentWill} su ${derived.maxWill}`}
           >
-            <Heart className="h-3.5 w-3.5 text-pink-400" aria-hidden="true" />
+            <WillShieldIcon
+              size={14}
+              className="shrink-0 text-[var(--pr-accent-violet)]"
+            />
             <span className="flex gap-0.5" aria-hidden="true">
               {Array.from({ length: derived.maxWill }, (_, i) => (
                 <span
                   key={i}
-                  className={`h-2.5 w-2.5 rounded-full ${i < pokemon.currentWill ? 'bg-pink-400' : 'bg-[#303a4f]'}`}
+                  className="h-2.5 w-2.5 rounded-full border"
+                  style={{
+                    backgroundColor:
+                      i < pokemon.currentWill
+                        ? 'var(--pr-accent-violet)'
+                        : 'var(--pr-dot-empty)',
+                    borderColor:
+                      i < pokemon.currentWill
+                        ? 'var(--pr-accent-violet)'
+                        : 'var(--pr-border-strong)',
+                  }}
                 />
               ))}
             </span>
@@ -588,19 +619,21 @@ function HudCard({
           <span
             key={st.id}
             title={STATUS_LABELS_IT[st.id]}
-            className="inline-flex items-center gap-1 rounded-md border border-amber-500/40 bg-amber-500/15 px-1.5 py-0.5 text-[11px] font-bold text-amber-200"
+            className="inline-flex items-center gap-1 rounded-md border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/15 px-1.5 py-0.5 text-[11px] font-bold text-[var(--pr-accent-gold)]"
           >
-            <Flame className="h-3 w-3" aria-hidden="true" />
+            <StatusIcon status={st.id} size={12} className="shrink-0" />
             {STATUS_SHORT[st.id]}
           </span>
         ))}
         {pokemon.flinched && (
-          <span className="rounded-md border border-orange-400/50 bg-orange-500/20 px-1.5 py-0.5 text-[11px] font-bold text-orange-200">
+          <span className="inline-flex items-center gap-1 rounded-md border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/15 px-1.5 py-0.5 text-[11px] font-bold text-[var(--pr-accent-gold)]">
+            <StatusIcon status="flinch" size={12} className="shrink-0" />
             Tentennamento
           </span>
         )}
         {trappedRounds > 0 && (
-          <span className="rounded-md border border-fuchsia-400/50 bg-fuchsia-500/20 px-1.5 py-0.5 text-[11px] font-bold text-fuchsia-200">
+          <span className="inline-flex items-center gap-1 rounded-md border border-[var(--pr-accent-violet)]/50 bg-[var(--pr-accent-violet)]/15 px-1.5 py-0.5 text-[11px] font-bold text-[var(--pr-accent-violet)]">
+            <StatusIcon status="trapped" size={12} className="shrink-0" />
             Intrappolato ({trappedRounds}R)
           </span>
         )}
@@ -611,7 +644,7 @@ function HudCard({
                 ? 'Sostituto attivo'
                 : `Sostituto attivo (${substituteHp} PS)`
             }
-            className="rounded-md border border-indigo-400/60 bg-indigo-500/20 px-1.5 py-0.5 text-[11px] font-bold text-indigo-100"
+            className="rounded-md border border-[var(--pr-accent-sky)]/50 bg-[var(--pr-accent-sky)]/15 px-1.5 py-0.5 text-[11px] font-bold text-[var(--pr-accent-sky)]"
           >
             {hideNumbers ? '🪆 Sostituto' : `🪆 Sostituto ${substituteHp} PS`}
           </span>
@@ -621,50 +654,50 @@ function HudCard({
             title="Cambia Pokémon prima della fine del round per azzerare!"
             className={`rounded-md border px-1.5 py-0.5 text-[11px] font-bold ${
               perishSongRounds <= 1
-                ? 'animate-pulse border-red-400/70 bg-red-500/25 text-red-100'
-                : 'border-amber-400/60 bg-amber-500/20 text-amber-100'
+                ? 'animate-pulse border-[var(--pr-accent-crimson)]/60 bg-[var(--pr-accent-crimson)]/18 text-[var(--pr-accent-crimson)]'
+                : 'border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/15 text-[var(--pr-accent-gold)]'
             }`}
           >
             🎵 Ultimocanto: {perishSongRounds}
           </span>
         )}
         {pokemon.chargingMove && (
-          <span className="rounded-md border border-amber-400/60 bg-amber-500/20 px-1.5 py-0.5 text-[11px] font-bold text-amber-100">
+          <span className="rounded-md border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/15 px-1.5 py-0.5 text-[11px] font-bold text-[var(--pr-accent-gold)]">
             ⚡ Carica: {pokemon.chargingMove.moveNameIt}
           </span>
         )}
         {pokemon.outOfRange && (
-          <span className="rounded-md border border-sky-400/60 bg-sky-500/20 px-1.5 py-0.5 text-[11px] font-bold text-sky-100">
+          <span className="rounded-md border border-[var(--pr-accent-sky)]/50 bg-[var(--pr-accent-sky)]/15 px-1.5 py-0.5 text-[11px] font-bold text-[var(--pr-accent-sky)]">
             🕳️ Fuori Tiro: {pokemon.outOfRange.moveNameIt}
           </span>
         )}
         {painActive && (
-          <span className="rounded-md border border-red-500/40 bg-red-500/15 px-1.5 py-0.5 text-[11px] font-bold text-red-200">
+          <span className="rounded-md border border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/15 px-1.5 py-0.5 text-[11px] font-bold text-[var(--pr-accent-crimson)]">
             Dolore −{Math.max(0, derived.pain.penalty - ignoredPain)}
           </span>
         )}
         {pokemon.itemKnockedOff && (
-          <span className="inline-flex items-center gap-1 rounded-md border border-rose-400/45 bg-rose-500/15 px-1.5 py-0.5 text-[10px] font-bold text-rose-200">
+          <span className="inline-flex items-center gap-1 rounded-md border border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/14 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-crimson)]">
             <span>🚫 Strumento rimosso</span>
             {pokemon.heldItem && (
-              <span className="line-through opacity-70">
+              <span className="line-through opacity-75">
                 {data.itemsMap[pokemon.heldItem]?.nameIt ?? pokemon.heldItem}
               </span>
             )}
           </span>
         )}
         {isAirBalloonActive(pokemon, data.itemsMap) && (
-          <span className="rounded-md border border-sky-400/50 bg-sky-500/20 px-1.5 py-0.5 text-[10px] font-bold text-sky-200">
+          <span className="rounded-md border border-[var(--pr-accent-sky)]/45 bg-[var(--pr-accent-sky)]/14 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-sky)]">
             🎈 Palloncino
           </span>
         )}
         {pokemon.isSeeded && (
-          <span className="rounded-md border border-emerald-400/50 bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-bold text-emerald-200">
+          <span className="rounded-md border border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-accent-emerald)]/14 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-emerald)]">
             🌱 Parassiseme
           </span>
         )}
         {pokemon.isCursed && (
-          <span className="rounded-md border border-purple-400/50 bg-purple-500/20 px-1.5 py-0.5 text-[10px] font-bold text-purple-200">
+          <span className="rounded-md border border-[var(--pr-accent-violet)]/45 bg-[var(--pr-accent-violet)]/14 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-violet)]">
             👻 Maledizione
           </span>
         )}
@@ -672,8 +705,8 @@ function HudCard({
           <span
             className={`rounded-md border px-1.5 py-0.5 text-[10px] font-bold ${
               pokemon.disguiseBroken
-                ? 'border-slate-500/50 bg-slate-700/40 text-slate-300'
-                : 'border-violet-400/50 bg-violet-500/20 text-violet-200'
+                ? 'border-[var(--pr-border)] bg-[var(--pr-surface-alt)] text-[var(--pr-text-muted)]'
+                : 'border-[var(--pr-accent-violet)]/45 bg-[var(--pr-accent-violet)]/14 text-[var(--pr-accent-violet)]'
             }`}
           >
             🎭 Fantasmanto: {pokemon.disguiseBroken ? 'Rotto' : 'Intatto'}
@@ -683,8 +716,8 @@ function HudCard({
           <span
             className={`rounded-md border px-1.5 py-0.5 text-[10px] font-bold ${
               pokemon.iceFaceBroken
-                ? 'border-slate-500/50 bg-slate-700/40 text-slate-300'
-                : 'border-cyan-400/50 bg-cyan-500/20 text-cyan-200'
+                ? 'border-[var(--pr-border)] bg-[var(--pr-surface-alt)] text-[var(--pr-text-muted)]'
+                : 'border-[var(--pr-accent-sky)]/45 bg-[var(--pr-accent-sky)]/14 text-[var(--pr-accent-sky)]'
             }`}
           >
             🧊 Gelofaccia: {pokemon.iceFaceBroken ? 'Rotta' : 'Intatta'}
@@ -694,15 +727,15 @@ function HudCard({
           <span
             className={`rounded-md border px-1.5 py-0.5 text-[10px] font-bold ${
               pokemon.bladeFormeActive
-                ? 'border-rose-400/50 bg-rose-500/20 text-rose-200'
-                : 'border-sky-400/50 bg-sky-500/20 text-sky-200'
+                ? 'border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/14 text-[var(--pr-accent-crimson)]'
+                : 'border-[var(--pr-accent-sky)]/45 bg-[var(--pr-accent-sky)]/14 text-[var(--pr-accent-sky)]'
             }`}
           >
             {pokemon.bladeFormeActive ? '⚔️ Spada' : '🛡️ Scudo'}
           </span>
         )}
         {pokemon.volatileAbilityId && (
-          <span className="rounded-md border border-teal-400/50 bg-teal-500/20 px-1.5 py-0.5 text-[10px] font-bold text-teal-200">
+          <span className="rounded-md border border-[var(--pr-accent-teal)]/45 bg-[var(--pr-accent-teal)]/14 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-teal)]">
             🧬 Traccia:{' '}
             {data.abilitiesMap?.[pokemon.volatileAbilityId]?.nameIt ??
               data.abilities.find(
@@ -745,7 +778,7 @@ function getMoveMultiTargetBadge(
     return {
       label: '📣 Attira attacchi',
       className:
-        'border-amber-400/50 bg-amber-500/20 text-amber-100',
+        'border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/15 text-[var(--pr-accent-gold)]',
     };
   }
   if (
@@ -756,25 +789,29 @@ function getMoveMultiTargetBadge(
   ) {
     return {
       label: '🛡️ Scudo Alleato',
-      className: 'border-sky-400/50 bg-sky-500/20 text-sky-100',
+      className:
+        'border-[var(--pr-accent-sky)]/50 bg-[var(--pr-accent-sky)]/15 text-[var(--pr-accent-sky)]',
     };
   }
   if (mv.target === 'allFoes') {
     return {
       label: '🎯 Tutti i nemici',
-      className: 'border-rose-400/50 bg-rose-500/20 text-rose-100',
+      className:
+        'border-[var(--pr-accent-crimson)]/50 bg-[var(--pr-accent-crimson)]/15 text-[var(--pr-accent-crimson)]',
     };
   }
   if (mv.target === 'area') {
     return {
       label: '💥 Ad Area',
-      className: 'border-orange-400/50 bg-orange-500/20 text-orange-100',
+      className:
+        'border-[var(--pr-accent-gold)]/55 bg-[var(--pr-accent-gold)]/15 text-[var(--pr-accent-gold)]',
     };
   }
   if (mv.target === 'ally' || mv.target === 'allies') {
     return {
       label: '🤝 Alleato',
-      className: 'border-emerald-400/50 bg-emerald-500/20 text-emerald-100',
+      className:
+        'border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-accent-emerald)]/15 text-[var(--pr-accent-emerald)]',
     };
   }
   return null;
@@ -791,36 +828,42 @@ function getRedirectionBadgesForSlot(
     if (r.kind === 'follow_me') {
       badges.push({
         label: '📣 Sonoqui',
-        className: 'border-amber-400/60 bg-amber-500/20 text-amber-100',
+        className:
+          'border-[var(--pr-accent-gold)]/55 bg-[var(--pr-accent-gold)]/15 text-[var(--pr-accent-gold)]',
       });
     } else if (r.kind === 'rage_powder') {
       badges.push({
         label: '🍄 Polverabbia',
-        className: 'border-lime-400/60 bg-lime-500/20 text-lime-100',
+        className:
+          'border-[var(--pr-accent-emerald)]/55 bg-[var(--pr-accent-emerald)]/15 text-[var(--pr-accent-emerald)]',
       });
     } else if (r.kind === 'bodyguard') {
       badges.push({
         label: '🛡️ Fai da Scudo',
-        className: 'border-sky-400/60 bg-sky-500/20 text-sky-100',
+        className:
+          'border-[var(--pr-accent-sky)]/55 bg-[var(--pr-accent-sky)]/15 text-[var(--pr-accent-sky)]',
       });
     }
   }
   if (hasAbility(pokemon, 'parafulmine') || hasAbility(pokemon, 'lightning-rod')) {
     badges.push({
       label: '⚡ Parafulmine',
-      className: 'border-yellow-400/60 bg-yellow-500/20 text-yellow-100',
+      className:
+        'border-[var(--pr-accent-gold)]/55 bg-[var(--pr-accent-gold)]/15 text-[var(--pr-accent-gold)]',
     });
   }
   if (hasAbility(pokemon, 'acquascolo') || hasAbility(pokemon, 'storm-drain')) {
     badges.push({
       label: '💧 Acquascolo',
-      className: 'border-cyan-400/60 bg-cyan-500/20 text-cyan-100',
+      className:
+        'border-[var(--pr-accent-teal)]/55 bg-[var(--pr-accent-teal)]/15 text-[var(--pr-accent-teal)]',
     });
   }
   if (hasTelepathyAbility(pokemon)) {
     badges.push({
       label: '🧠 Telepatia',
-      className: 'border-violet-400/60 bg-violet-500/20 text-violet-100',
+      className:
+        'border-[var(--pr-accent-violet)]/55 bg-[var(--pr-accent-violet)]/15 text-[var(--pr-accent-violet)]',
     });
   }
   return badges;
@@ -833,37 +876,43 @@ function getReactionChipMeta(prompt: PendingReactionPrompt): {
   if (prompt.status === 'pending') {
     return {
       text: `⏳ ${prompt.defenderName}`,
-      className: 'border-amber-400/50 bg-amber-500/15 text-amber-100',
+      className:
+        'border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/14 text-[var(--pr-accent-gold)]',
     };
   }
   const choice = prompt.reactionChoice ?? prompt.resolvedChoice;
   if (choice === 'dodge') {
     return {
       text: `💨 ${prompt.defenderName}: Schiva`,
-      className: 'border-sky-400/50 bg-sky-500/15 text-sky-100',
+      className:
+        'border-[var(--pr-accent-sky)]/50 bg-[var(--pr-accent-sky)]/14 text-[var(--pr-accent-sky)]',
     };
   }
   if (choice === 'shield' || choice === 'reaction_move') {
     return {
       text: `🛡️ ${prompt.defenderName}: Scudo`,
-      className: 'border-cyan-400/50 bg-cyan-500/15 text-cyan-100',
+      className:
+        'border-[var(--pr-accent-teal)]/50 bg-[var(--pr-accent-teal)]/14 text-[var(--pr-accent-teal)]',
     };
   }
   if (choice === 'clash') {
     return {
       text: `⚔️ ${prompt.defenderName}: Contrasta`,
-      className: 'border-violet-400/50 bg-violet-500/15 text-violet-100',
+      className:
+        'border-[var(--pr-accent-violet)]/50 bg-[var(--pr-accent-violet)]/14 text-[var(--pr-accent-violet)]',
     };
   }
   if (choice === 'auto_immune') {
     return {
       text: `✨ ${prompt.defenderName}: Immune`,
-      className: 'border-emerald-400/50 bg-emerald-500/15 text-emerald-100',
+      className:
+        'border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-accent-emerald)]/14 text-[var(--pr-accent-emerald)]',
     };
   }
   return {
     text: `💥 ${prompt.defenderName}: Incassa`,
-    className: 'border-slate-400/50 bg-slate-600/25 text-slate-200',
+    className:
+      'border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] text-[var(--pr-text-muted)]',
   };
 }
 
@@ -1190,9 +1239,13 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
       : 0;
 
   const actionBtn =
-    'min-h-12 rounded-xl border-2 px-3 py-2 text-sm font-extrabold tracking-wide transition-colors';
-  const menuBtn = (id: Exclude<Panel, null>, tone: string) =>
-    `${actionBtn} ${panel === id ? `${tone} text-white` : 'border-[#303a4f] bg-[#151922] text-slate-100 hover:bg-[#1c222e]'}`;
+    'font-display inline-flex min-h-12 items-center justify-center gap-1.5 rounded-xl border-2 px-3 py-2 text-sm font-extrabold tracking-wide transition-all';
+  const menuBtn = (id: Exclude<Panel, null>, activeClasses: string) =>
+    `${actionBtn} ${
+      panel === id
+        ? `${activeClasses} shadow-sm`
+        : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface)] text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]'
+    }`;
 
   const masterReq = p.pendingMasterRequest ?? null;
   const masterReqLabel = masterReq
@@ -1625,8 +1678,10 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
   return (
     <div className="mx-auto max-w-3xl space-y-4">
       {p.isLive && p.roomCode && (
-        <p className="text-center text-xs text-emerald-300">
-          Stanza Live {p.roomCode}: tutti vedono lo scontro in tempo reale.
+        <p className="text-center text-xs font-semibold text-[var(--pr-accent-emerald)]">
+          Stanza Live{' '}
+          <span className="font-mono-num font-bold">{p.roomCode}</span>: tutti
+          vedono lo scontro in tempo reale.
         </p>
       )}
 
@@ -1635,67 +1690,69 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
         <section
           role="region"
           aria-label="Vittoria incontro"
-          className="space-y-2.5 rounded-2xl border-2 border-emerald-400/75 bg-gradient-to-br from-emerald-500/20 via-amber-500/10 to-[#121722] p-3.5 text-xs text-emerald-50 shadow-md shadow-emerald-500/10"
+          className="pr-card-editorial border-2 border-[var(--pr-accent-emerald)]/65"
         >
-          <div className="flex flex-wrap items-start justify-between gap-2">
-            <div>
-              <p className="text-sm font-extrabold text-emerald-200">
-                🏆 Vittoria! Incontro concluso
-              </p>
-              <p className="mt-0.5 text-slate-200">
-                {p.victoryBanner.reasonLabel}
-              </p>
+          <div className="space-y-2.5 p-3.5 text-xs text-[var(--pr-text)]">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <p className="font-display text-sm font-extrabold text-[var(--pr-accent-emerald)]">
+                  🏆 Vittoria! Incontro concluso
+                </p>
+                <p className="mt-0.5 text-[var(--pr-text-muted)]">
+                  {p.victoryBanner.reasonLabel}
+                </p>
+              </div>
+              {!p.isLive && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="font-mono-num rounded-md border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/14 px-2 py-0.5 text-[11px] font-extrabold text-[var(--pr-accent-gold)]">
+                    +₽{p.victoryBanner.summary.suggestedMoney}
+                  </span>
+                  <span className="font-mono-num rounded-md border border-[var(--pr-accent-sky)]/50 bg-[var(--pr-accent-sky)]/14 px-2 py-0.5 text-[11px] font-extrabold text-[var(--pr-accent-sky)]">
+                    +{p.victoryBanner.summary.suggestedTrainingPoints} PA
+                  </span>
+                </div>
+              )}
             </div>
-            {!p.isLive && (
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="font-mono-num rounded-md border border-amber-400/50 bg-amber-500/20 px-2 py-0.5 text-[11px] font-extrabold text-amber-100">
-                  +₽{p.victoryBanner.summary.suggestedMoney}
-                </span>
-                <span className="font-mono-num rounded-md border border-sky-400/50 bg-sky-500/20 px-2 py-0.5 text-[11px] font-extrabold text-sky-100">
-                  +{p.victoryBanner.summary.suggestedTrainingPoints} PA
-                </span>
+
+            {p.isLive ? (
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs font-semibold text-[var(--pr-text)]">
+                  🏆 Vittoria! In attesa della chiusura lotta e ricompense del
+                  Master...
+                </p>
+                {p.onDismissVictoryBanner && (
+                  <button
+                    type="button"
+                    onClick={p.onDismissVictoryBanner}
+                    className="pr-btn-secondary min-h-9 px-3 py-1.5 text-xs"
+                  >
+                    Nascondi
+                  </button>
+                )}
+              </div>
+            ) : (
+              <div className="flex flex-wrap items-center gap-2">
+                {p.onClaimVictoryRewards && (
+                  <button
+                    type="button"
+                    onClick={p.onClaimVictoryRewards}
+                    className="min-h-10 flex-1 rounded-xl bg-[var(--pr-accent-emerald)] px-3.5 py-2 text-xs font-extrabold text-white transition-opacity hover:opacity-90 sm:flex-none"
+                  >
+                    🏆 Riscuoti Ricompense &amp; Pulisci Arena
+                  </button>
+                )}
+                {p.onDismissVictoryBanner && (
+                  <button
+                    type="button"
+                    onClick={p.onDismissVictoryBanner}
+                    className="pr-btn-secondary min-h-10 px-3 py-2 text-xs"
+                  >
+                    Continua Scena
+                  </button>
+                )}
               </div>
             )}
           </div>
-
-          {p.isLive ? (
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="text-xs font-semibold text-emerald-100/95">
-                🏆 Vittoria! In attesa della chiusura lotta e ricompense del
-                Master...
-              </p>
-              {p.onDismissVictoryBanner && (
-                <button
-                  type="button"
-                  onClick={p.onDismissVictoryBanner}
-                  className="min-h-9 rounded-lg border border-emerald-400/40 bg-[#10141c]/80 px-3 text-xs font-bold text-emerald-100 hover:bg-[#1c222e]"
-                >
-                  Nascondi
-                </button>
-              )}
-            </div>
-          ) : (
-            <div className="flex flex-wrap items-center gap-2">
-              {p.onClaimVictoryRewards && (
-                <button
-                  type="button"
-                  onClick={p.onClaimVictoryRewards}
-                  className="min-h-10 flex-1 rounded-xl bg-emerald-500 px-3.5 py-2 text-xs font-extrabold text-slate-950 transition-colors hover:bg-emerald-400 sm:flex-none"
-                >
-                  🏆 Riscuoti Ricompense &amp; Pulisci Arena
-                </button>
-              )}
-              {p.onDismissVictoryBanner && (
-                <button
-                  type="button"
-                  onClick={p.onDismissVictoryBanner}
-                  className="min-h-10 rounded-xl border border-slate-500/60 bg-[#10141c]/85 px-3 py-2 text-xs font-bold text-slate-200 hover:bg-[#1c222e]"
-                >
-                  Continua Scena
-                </button>
-              )}
-            </div>
-          )}
         </section>
       )}
 
@@ -1709,34 +1766,38 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
           {pendingEntryAbilities.map((prompt) => (
             <div
               key={prompt.id}
-              className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border-2 border-cyan-400/60 bg-cyan-500/15 px-3.5 py-2.5 text-xs text-cyan-50"
+              className="pr-card-editorial border-2 border-[var(--pr-accent-teal)]/60"
             >
-              <div className="min-w-0 flex-1">
-                <p className="font-extrabold text-cyan-200">
-                  ✨ Abilità d&apos;Ingresso — {prompt.pokemonName} (
-                  {prompt.abilityNameIt})
-                </p>
-                <p className="mt-0.5 text-cyan-100/90">{prompt.summaryIt}</p>
-              </div>
-              <div className="flex shrink-0 items-center gap-1.5">
-                {p.onApplyEntryAbility && (
-                  <button
-                    type="button"
-                    onClick={() => p.onApplyEntryAbility?.(prompt.id)}
-                    className="min-h-9 rounded-lg bg-cyan-400 px-3 text-xs font-extrabold text-slate-950 hover:bg-cyan-300"
-                  >
-                    Applica
-                  </button>
-                )}
-                {p.onDismissEntryAbility && (
-                  <button
-                    type="button"
-                    onClick={() => p.onDismissEntryAbility?.(prompt.id)}
-                    className="min-h-9 rounded-lg border border-cyan-400/40 bg-[#10141c]/80 px-2.5 text-xs font-bold text-cyan-100 hover:bg-[#1c222e]"
-                  >
-                    Ignora
-                  </button>
-                )}
+              <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 text-xs text-[var(--pr-text)]">
+                <div className="min-w-0 flex-1">
+                  <p className="font-display font-extrabold text-[var(--pr-accent-teal)]">
+                    ✨ Abilità d&apos;Ingresso — {prompt.pokemonName} (
+                    {prompt.abilityNameIt})
+                  </p>
+                  <p className="mt-0.5 text-[var(--pr-text-muted)]">
+                    {prompt.summaryIt}
+                  </p>
+                </div>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  {p.onApplyEntryAbility && (
+                    <button
+                      type="button"
+                      onClick={() => p.onApplyEntryAbility?.(prompt.id)}
+                      className="min-h-9 rounded-lg bg-[var(--pr-accent-teal)] px-3 text-xs font-extrabold text-white transition-opacity hover:opacity-90"
+                    >
+                      Applica
+                    </button>
+                  )}
+                  {p.onDismissEntryAbility && (
+                    <button
+                      type="button"
+                      onClick={() => p.onDismissEntryAbility?.(prompt.id)}
+                      className="pr-btn-secondary min-h-9 px-2.5 py-1 text-xs"
+                    >
+                      Ignora
+                    </button>
+                  )}
+                </div>
               </div>
             </div>
           ))}
@@ -1747,121 +1808,129 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
         <section
           role="region"
           aria-label="Richiesta del Master in Arena"
-          className="rounded-2xl border-2 border-amber-400/60 bg-amber-500/10 p-3.5 text-xs text-amber-50"
+          className="pr-card-editorial border-2 border-[var(--pr-accent-gold)]/65"
         >
-          <div className="flex items-start justify-between gap-2">
-            <div className="flex min-w-0 items-start gap-2">
-              <BellRing
-                className="mt-0.5 h-4 w-4 shrink-0 text-amber-300"
-                aria-hidden="true"
-              />
-              <div className="min-w-0">
-                <p className="font-bold text-amber-200">
-                  Richiesta del Master — {masterReqLabel} (
-                  {masterReq.subject === 'trainer' ? 'Allenatore' : 'Pokémon'})
-                </p>
-                {masterReq.reason.trim() && (
-                  <p className="mt-0.5 text-slate-100">
-                    {masterReq.reason.trim()}
+          <div className="p-3.5 text-xs text-[var(--pr-text)]">
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex min-w-0 items-start gap-2">
+                <BellRing
+                  className="mt-0.5 h-4 w-4 shrink-0 text-[var(--pr-accent-gold)]"
+                  aria-hidden="true"
+                />
+                <div className="min-w-0">
+                  <p className="font-display text-sm font-bold text-[var(--pr-accent-gold)]">
+                    Richiesta del Master — {masterReqLabel} (
+                    {masterReq.subject === 'trainer' ? 'Allenatore' : 'Pokémon'})
                   </p>
-                )}
+                  {masterReq.reason.trim() && (
+                    <p className="mt-0.5 text-[var(--pr-text)]">
+                      {masterReq.reason.trim()}
+                    </p>
+                  )}
+                </div>
               </div>
+              {p.onDismissMasterRequest && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPanel(null);
+                    p.onDismissMasterRequest?.();
+                  }}
+                  aria-label="Chiudi richiesta del Master"
+                  className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]"
+                >
+                  <X className="h-4 w-4" aria-hidden="true" />
+                </button>
+              )}
             </div>
-            {p.onDismissMasterRequest && (
-              <button
-                type="button"
-                onClick={() => {
-                  setPanel(null);
-                  p.onDismissMasterRequest?.();
-                }}
-                aria-label="Chiudi richiesta del Master"
-                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-amber-400/35 bg-[#151922] text-amber-200 hover:bg-[#262f40]"
-              >
-                <X className="h-4 w-4" aria-hidden="true" />
-              </button>
-            )}
-          </div>
 
-          <div className="mt-2.5 flex flex-wrap items-center gap-2">
-            {masterReq.kind === 'arena_reaction' && (
-              <>
-                {masterReq.reaction === 'dodge' && canReact && (
-                  <button
-                    type="button"
-                    onClick={() => p.onReaction('evasion')}
-                    className="min-h-9 rounded-lg bg-sky-500 px-3 text-xs font-extrabold text-slate-950 hover:bg-sky-400"
-                  >
-                    Schiva ora
-                  </button>
-                )}
-                {masterReq.reaction === 'clash' && canReact && p.hasClashMove && (
-                  <button
-                    type="button"
-                    onClick={() => p.onReaction('clash')}
-                    className="min-h-9 rounded-lg bg-violet-500 px-3 text-xs font-extrabold text-white hover:bg-violet-400"
-                  >
-                    Contrasta ora
-                  </button>
-                )}
-                {masterReq.reaction === 'arena_action' && panel !== 'fight' && (
-                  <button
-                    type="button"
-                    onClick={() => setPanel('fight')}
-                    className="min-h-9 rounded-lg border border-[#e5484d] bg-[#e5484d]/20 px-3 text-xs font-bold text-red-100"
-                  >
-                    Apri LOTTA
-                  </button>
-                )}
-                {p.onCompleteMasterRequest && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      p.onCompleteMasterRequest?.(
-                        `${masterReqLabel} eseguita${p.attacker ? ` (${p.attacker.nickname})` : ''}`,
-                      )
-                    }
-                    className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-emerald-500 px-3 text-xs font-extrabold text-slate-950 hover:bg-emerald-400"
-                  >
-                    <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-                    Conferma {masterReqLabel}
-                  </button>
-                )}
-              </>
-            )}
+            <div className="mt-2.5 flex flex-wrap items-center gap-2">
+              {masterReq.kind === 'arena_reaction' && (
+                <>
+                  {masterReq.reaction === 'dodge' && canReact && (
+                    <button
+                      type="button"
+                      onClick={() => p.onReaction('evasion')}
+                      className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-[var(--pr-accent-sky)] px-3.5 text-xs font-extrabold text-white transition-opacity hover:opacity-90"
+                    >
+                      <D6SuccessIcon size={14} className="shrink-0" />
+                      Schiva ora
+                    </button>
+                  )}
+                  {masterReq.reaction === 'clash' &&
+                    canReact &&
+                    p.hasClashMove && (
+                      <button
+                        type="button"
+                        onClick={() => p.onReaction('clash')}
+                        className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-[var(--pr-accent-violet)] px-3.5 text-xs font-extrabold text-white transition-opacity hover:opacity-90"
+                      >
+                        <D6SuccessIcon size={14} className="shrink-0" />
+                        Contrasta ora
+                      </button>
+                    )}
+                  {masterReq.reaction === 'arena_action' &&
+                    panel !== 'fight' && (
+                      <button
+                        type="button"
+                        onClick={() => setPanel('fight')}
+                        className="pr-btn-primary min-h-10 px-3.5 py-1.5 text-xs"
+                      >
+                        Apri LOTTA
+                      </button>
+                    )}
+                  {p.onCompleteMasterRequest && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        p.onCompleteMasterRequest?.(
+                          `${masterReqLabel} eseguita${p.attacker ? ` (${p.attacker.nickname})` : ''}`,
+                        )
+                      }
+                      className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-[var(--pr-accent-emerald)] px-3.5 text-xs font-extrabold text-white transition-opacity hover:opacity-90"
+                    >
+                      <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                      Conferma {masterReqLabel}
+                    </button>
+                  )}
+                </>
+              )}
 
-            {masterReq.kind === 'switch_pokemon' && (
-              <>
-                {panel !== 'team' && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setTeamSide('attacker');
-                      setPanel('team');
-                    }}
-                    className="min-h-9 rounded-lg bg-emerald-600 px-3 text-xs font-extrabold text-white hover:bg-emerald-500"
-                  >
-                    Apri SQUADRA
-                  </button>
-                )}
-                <span className="text-[11px] text-amber-100/90">
-                  Scegli un Pokémon in SQUADRA per completare automaticamente.
-                </span>
-                {p.attacker && p.onCompleteMasterRequest && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      p.onCompleteMasterRequest?.(
-                        `${masterReqLabel}: ${p.attacker!.nickname}`,
-                      )
-                    }
-                    className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-emerald-400/50 bg-emerald-500/15 px-3 text-xs font-bold text-emerald-100 hover:bg-emerald-500/25"
-                  >
-                    <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-                    Conferma {p.attacker.nickname}
-                  </button>
-                )}
-              </>
-            )}
+              {masterReq.kind === 'switch_pokemon' && (
+                <>
+                  {panel !== 'team' && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTeamSide('attacker');
+                        setPanel('team');
+                      }}
+                      className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-[var(--pr-accent-emerald)] px-3.5 text-xs font-extrabold text-white transition-opacity hover:opacity-90"
+                    >
+                      <PokeballIcon size={14} className="shrink-0" />
+                      Apri SQUADRA
+                    </button>
+                  )}
+                  <span className="text-[11px] text-[var(--pr-text-muted)]">
+                    Scegli un Pokémon in SQUADRA per completare automaticamente.
+                  </span>
+                  {p.attacker && p.onCompleteMasterRequest && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        p.onCompleteMasterRequest?.(
+                          `${masterReqLabel}: ${p.attacker!.nickname}`,
+                        )
+                      }
+                      className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-[var(--pr-accent-emerald)]/55 bg-[var(--pr-accent-emerald)]/14 px-3 text-xs font-bold text-[var(--pr-accent-emerald)] hover:bg-[var(--pr-accent-emerald)]/22"
+                    >
+                      <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                      Conferma {p.attacker.nickname}
+                    </button>
+                  )}
+                </>
+              )}
+            </div>
           </div>
         </section>
       )}
@@ -1870,33 +1939,33 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
       {turnTracker?.active && sortedTurnEntries.length > 0 ? (
         <section
           aria-label="Striscia Turni"
-          className="space-y-2 rounded-2xl border border-[#283142] bg-[#121722] p-2.5"
+          className="pr-card space-y-2 p-2.5"
         >
           <div className="flex flex-wrap items-center justify-between gap-1.5">
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="font-mono-num rounded-md border border-sky-400/45 bg-sky-500/15 px-2 py-0.5 text-[11px] font-extrabold text-sky-200">
+              <span className="font-mono-num rounded-md border border-[var(--pr-accent-sky)]/45 bg-[var(--pr-accent-sky)]/14 px-2 py-0.5 text-[11px] font-extrabold text-[var(--pr-accent-sky)]">
                 Round {turnTracker.round}
               </span>
               {trickRoomActive && (
-                <span className="rounded-md border border-fuchsia-400/60 bg-fuchsia-500/20 px-2 py-0.5 text-[11px] font-bold text-fuchsia-100">
+                <span className="rounded-md border border-[var(--pr-accent-violet)]/55 bg-[var(--pr-accent-violet)]/15 px-2 py-0.5 text-[11px] font-bold text-[var(--pr-accent-violet)]">
                   Distortozona ⇅
                 </span>
               )}
               {turnTracker.freeplayPaused && (
-                <span className="rounded-md border border-amber-400/60 bg-amber-500/20 px-2 py-0.5 text-[11px] font-bold text-amber-100">
+                <span className="rounded-md border border-[var(--pr-accent-gold)]/55 bg-[var(--pr-accent-gold)]/15 px-2 py-0.5 text-[11px] font-bold text-[var(--pr-accent-gold)]">
                   Pausa Roleplay
                 </span>
               )}
             </div>
 
             {isLocalPlayersTurn && activeTurnEntry && (
-              <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-emerald-400/60 bg-emerald-500/15 px-2.5 py-1 text-[11px] font-extrabold text-emerald-100">
+              <div className="flex flex-wrap items-center gap-1.5 rounded-lg border-2 border-[var(--pr-accent-emerald)]/70 bg-[var(--pr-accent-emerald)]/14 px-2.5 py-1 text-[11px] font-extrabold text-[var(--pr-accent-emerald)]">
                 <span>
                   {isLocalTrainerTurn
                     ? '🎯 È IL TURNO DEL TUO ALLENATORE!'
                     : '🎯 È IL TUO TURNO!'}
                 </span>
-                <span className="font-mono-num font-bold text-emerald-200/90">
+                <span className="font-mono-num rounded bg-[var(--pr-surface)] px-1.5 py-0.5 font-bold text-[var(--pr-text)]">
                   Azione {activeTurnNextAction}/{SOFT_MAX_ACTIONS_PER_ROUND}
                   {activeTurnPenalty > 0 ? ` • −${activeTurnPenalty}d6` : ''}
                 </span>
@@ -1939,18 +2008,18 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                   key={entry.refId}
                   className={`flex min-w-[148px] shrink-0 items-center gap-2 rounded-xl border px-2 py-1.5 text-xs transition-colors ${
                     isCurrent
-                      ? 'border-emerald-400 bg-emerald-500/15 shadow-sm shadow-emerald-500/10'
+                      ? 'border-2 border-[var(--pr-accent-emerald)] bg-[var(--pr-accent-emerald)]/12'
                       : isKo
-                        ? 'border-slate-700/60 bg-[#0d1015] opacity-55'
+                        ? 'border-[var(--pr-border)] bg-[var(--pr-surface-inset)] opacity-55'
                         : entry.turnCompleted
-                          ? 'border-[#242d3e] bg-[#0f131b] opacity-75'
-                          : 'border-[#2d374b] bg-[#151922]'
+                          ? 'border-[var(--pr-border)] bg-[var(--pr-surface-inset)] opacity-75'
+                          : 'border-[var(--pr-border)] bg-[var(--pr-surface-alt)]'
                   }`}
                 >
                   {isTrainerEntry ? (
                     <span
                       aria-hidden="true"
-                      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-sky-400/45 bg-sky-500/15 text-base"
+                      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[var(--pr-accent-sky)]/45 bg-[var(--pr-accent-sky)]/14 text-base"
                     >
                       🧑
                     </span>
@@ -1965,7 +2034,7 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                   )}
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-1">
-                      <span className="truncate text-xs font-bold text-slate-100">
+                      <span className="font-display truncate text-xs font-bold text-[var(--pr-text)]">
                         {entryDisplayName}
                       </span>
                     </div>
@@ -1987,7 +2056,9 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                       <span
                         title={`Azioni nel Round: ${entry.actionsUsed}/${SOFT_MAX_ACTIONS_PER_ROUND}`}
                         className={`text-[10px] leading-none tracking-tight ${
-                          overLimit ? 'text-amber-300' : 'text-sky-300'
+                          overLimit
+                            ? 'text-[var(--pr-accent-gold)]'
+                            : 'text-[var(--pr-accent-teal)]'
                         }`}
                         aria-hidden="true"
                       >
@@ -1999,7 +2070,9 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                       </span>
                       <span
                         className={`font-mono-num text-[10px] font-bold ${
-                          overLimit ? 'text-amber-300' : 'text-slate-300'
+                          overLimit
+                            ? 'text-[var(--pr-accent-gold)]'
+                            : 'text-[var(--pr-text-muted)]'
                         }`}
                       >
                         {entry.actionsUsed}/{SOFT_MAX_ACTIONS_PER_ROUND}
@@ -2010,24 +2083,24 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                         <span
                           className={`inline-block rounded px-1.5 py-0.5 text-[9px] font-extrabold uppercase tracking-wide ${
                             isKo
-                              ? 'bg-rose-600/80 text-white'
+                              ? 'bg-[var(--pr-accent-crimson)] text-white'
                               : isCurrent
-                                ? 'bg-emerald-500 text-slate-950'
+                                ? 'bg-[var(--pr-accent-emerald)] text-white'
                                 : entry.turnCompleted
-                                  ? 'bg-slate-700/80 text-slate-300'
-                                  : 'bg-amber-500/25 text-amber-200'
+                                  ? 'border border-[var(--pr-border)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)]'
+                                  : 'border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/15 text-[var(--pr-accent-gold)]'
                           }`}
                         >
                           {statusLabel}
                         </span>
                       )}
                       {pkmn?.chargingMove && (
-                        <span className="inline-block max-w-[110px] truncate rounded border border-amber-400/50 bg-amber-500/20 px-1 py-0.5 text-[9px] font-bold text-amber-100">
+                        <span className="inline-block max-w-[110px] truncate rounded border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/15 px-1 py-0.5 text-[9px] font-bold text-[var(--pr-accent-gold)]">
                           ⚡ Carica: {pkmn.chargingMove.moveNameIt}
                         </span>
                       )}
                       {pkmn?.outOfRange && (
-                        <span className="inline-block max-w-[110px] truncate rounded border border-sky-400/50 bg-sky-500/20 px-1 py-0.5 text-[9px] font-bold text-sky-100">
+                        <span className="inline-block max-w-[110px] truncate rounded border border-[var(--pr-accent-sky)]/50 bg-[var(--pr-accent-sky)]/15 px-1 py-0.5 text-[9px] font-bold text-[var(--pr-accent-sky)]">
                           🕳️ Fuori Tiro: {pkmn.outOfRange.moveNameIt}
                         </span>
                       )}
@@ -2042,9 +2115,9 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
             <div
               role="region"
               aria-label="Azioni rapide turno Allenatore"
-              className="flex flex-wrap items-center justify-between gap-2 rounded-xl border-2 border-emerald-400/60 bg-emerald-500/15 px-3 py-2 text-xs text-emerald-50"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-xl border-2 border-[var(--pr-accent-emerald)]/60 bg-[var(--pr-accent-emerald)]/12 px-3 py-2 text-xs text-[var(--pr-text)]"
             >
-              <span className="font-extrabold text-emerald-100">
+              <span className="font-display font-extrabold text-[var(--pr-accent-emerald)]">
                 🎯 È IL TURNO DEL TUO ALLENATORE! ({activeTurnEntry.displayName})
               </span>
               <div className="flex flex-wrap items-center gap-1.5">
@@ -2054,29 +2127,31 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                     setBagFeedback(null);
                     setPanel('bag');
                   }}
-                  className="min-h-8 rounded-lg border border-teal-400/60 bg-teal-500/20 px-2.5 text-[11px] font-extrabold text-teal-100 hover:bg-teal-500/30"
+                  className="min-h-8 rounded-lg border border-[var(--pr-accent-gold)]/55 bg-[var(--pr-accent-gold)]/14 px-2.5 text-[11px] font-extrabold text-[var(--pr-accent-gold)] hover:bg-[var(--pr-accent-gold)]/22"
                 >
                   BORSA
                 </button>
                 <button
                   type="button"
                   onClick={() => setPanel('capture')}
-                  className="min-h-8 rounded-lg border border-amber-400/60 bg-amber-500/20 px-2.5 text-[11px] font-extrabold text-amber-100 hover:bg-amber-500/30"
+                  className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-[var(--pr-accent-sky)]/55 bg-[var(--pr-accent-sky)]/14 px-2.5 text-[11px] font-extrabold text-[var(--pr-accent-sky)] hover:bg-[var(--pr-accent-sky)]/22"
                 >
+                  <PokeballIcon size={12} className="shrink-0" />
                   CATTURA
                 </button>
                 <button
                   type="button"
                   onClick={() => setPanel('actions')}
-                  className="min-h-8 rounded-lg border border-sky-400/60 bg-sky-500/20 px-2.5 text-[11px] font-extrabold text-sky-100 hover:bg-sky-500/30"
+                  className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-[var(--pr-accent-teal)]/55 bg-[var(--pr-accent-teal)]/14 px-2.5 text-[11px] font-extrabold text-[var(--pr-accent-teal)] hover:bg-[var(--pr-accent-teal)]/22"
                 >
+                  <D6SuccessIcon size={12} className="shrink-0" />
                   AZIONI
                 </button>
                 {canAdvanceTurn && p.onCompleteTurn && (
                   <button
                     type="button"
                     onClick={p.onCompleteTurn}
-                    className="min-h-8 rounded-lg bg-emerald-400 px-2.5 text-[11px] font-extrabold text-slate-950 hover:bg-emerald-300"
+                    className="min-h-8 rounded-lg bg-[var(--pr-accent-emerald)] px-2.5 text-[11px] font-extrabold text-white transition-opacity hover:opacity-90"
                   >
                     Concludi Turno →
                   </button>
@@ -2088,16 +2163,19 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
           {activeTurnEntry && isOverRoundActionLimit(activeTurnEntry) && (
             <div
               role="status"
-              className="flex items-center gap-2 rounded-xl border border-amber-400/45 bg-amber-500/10 px-2.5 py-1.5 text-[11px] text-amber-200"
+              className="flex items-center gap-2 rounded-xl border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/12 px-2.5 py-1.5 text-[11px] text-[var(--pr-text)]"
             >
               <AlertTriangle
-                className="h-3.5 w-3.5 shrink-0 text-amber-300"
+                className="h-3.5 w-3.5 shrink-0 text-[var(--pr-accent-gold)]"
                 aria-hidden="true"
               />
               <span>
                 <strong>{activeTurnEntry.displayName}</strong> ha già raggiunto{' '}
-                {activeTurnEntry.actionsUsed}/{SOFT_MAX_ACTIONS_PER_ROUND} azioni
-                in questo Round (limite morbido — puoi comunque proseguire).
+                <span className="font-mono-num font-bold">
+                  {activeTurnEntry.actionsUsed}/{SOFT_MAX_ACTIONS_PER_ROUND}
+                </span>{' '}
+                azioni in questo Round (limite morbido — puoi comunque
+                proseguire).
               </span>
             </div>
           )}
@@ -2105,16 +2183,22 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
           {activeTurnEntry && isOverRoundSwitchLimit(activeTurnEntry) && (
             <div
               role="status"
-              className="flex items-center gap-2 rounded-xl border border-amber-400/45 bg-amber-500/10 px-2.5 py-1.5 text-[11px] text-amber-200"
+              className="flex items-center gap-2 rounded-xl border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/12 px-2.5 py-1.5 text-[11px] text-[var(--pr-text)]"
             >
               <AlertTriangle
-                className="h-3.5 w-3.5 shrink-0 text-amber-300"
+                className="h-3.5 w-3.5 shrink-0 text-[var(--pr-accent-gold)]"
                 aria-hidden="true"
               />
               <span>
                 <strong>{activeTurnEntry.displayName}</strong> ha superato i{' '}
-                {FREE_SWITCHES_PER_ROUND} cambi gratuiti nel Round (
-                {activeTurnEntry.switchesUsedThisRound} cambi — avviso morbido).
+                <span className="font-mono-num font-bold">
+                  {FREE_SWITCHES_PER_ROUND}
+                </span>{' '}
+                cambi gratuiti nel Round (
+                <span className="font-mono-num font-bold">
+                  {activeTurnEntry.switchesUsedThisRound}
+                </span>{' '}
+                cambi — avviso morbido).
               </span>
             </div>
           )}
@@ -2122,14 +2206,14 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
       ) : (
         !p.isLive &&
         p.onStartBattleTurnTracker && (
-          <div className="flex items-center justify-between gap-2 rounded-2xl border border-[#283142] bg-[#121722] px-3 py-2 text-xs text-slate-300">
+          <div className="pr-card flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs text-[var(--pr-text-muted)]">
             <span>Turni automatici non avviati</span>
             <button
               type="button"
               onClick={p.onStartBattleTurnTracker}
-              className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-amber-400 px-3 text-xs font-extrabold text-slate-950 hover:bg-amber-300"
+              className="pr-btn-primary min-h-9 px-3 py-1.5 text-xs"
             >
-              <Dices className="h-3.5 w-3.5" aria-hidden="true" />
+              <D6SuccessIcon size={14} className="shrink-0" />
               Avvia Turni (Iniziativa)
             </button>
           </div>
@@ -2141,16 +2225,24 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
         (p.battlefield.defenderTailwindRounds ?? 0) > 0) && (
         <div
           aria-label="Effetti di campo attivi"
-          className="flex flex-wrap items-center justify-center gap-2 rounded-xl border border-teal-400/35 bg-teal-500/10 px-3 py-1.5 text-[11px] font-bold text-teal-200"
+          className="flex flex-wrap items-center justify-center gap-2 rounded-xl border border-[var(--pr-accent-teal)]/40 bg-[var(--pr-accent-teal)]/12 px-3 py-1.5 text-[11px] font-bold text-[var(--pr-accent-teal)]"
         >
           {(p.battlefield.attackerTailwindRounds ?? 0) > 0 && (
-            <span className="rounded-md border border-teal-400/50 bg-teal-500/20 px-2 py-0.5">
-              🍃 Ventoincoda Att. ({p.battlefield.attackerTailwindRounds} Rnd)
+            <span className="rounded-md border border-[var(--pr-accent-teal)]/50 bg-[var(--pr-surface)] px-2 py-0.5">
+              🍃 Ventoincoda Att. (
+              <span className="font-mono-num">
+                {p.battlefield.attackerTailwindRounds}
+              </span>{' '}
+              Rnd)
             </span>
           )}
           {(p.battlefield.defenderTailwindRounds ?? 0) > 0 && (
-            <span className="rounded-md border border-teal-400/50 bg-teal-500/20 px-2 py-0.5">
-              🍃 Ventoincoda Dif. ({p.battlefield.defenderTailwindRounds} Rnd)
+            <span className="rounded-md border border-[var(--pr-accent-teal)]/50 bg-[var(--pr-surface)] px-2 py-0.5">
+              🍃 Ventoincoda Dif. (
+              <span className="font-mono-num">
+                {p.battlefield.defenderTailwindRounds}
+              </span>{' '}
+              Rnd)
             </span>
           )}
         </div>
@@ -2158,361 +2250,388 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
       {isMultiBattle ? (
         <section
           aria-label="Il Campo"
-          className="space-y-3 rounded-2xl border border-[#283142] bg-[#10141c]/90 p-3"
+          className="pr-card-editorial bg-[var(--pr-bg-elevated)]"
         >
-          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-            <span className="font-extrabold uppercase tracking-wider text-slate-300">
-              {p.battleSides?.format === 'horde'
-                ? '⚔️ Campo Orda'
-                : '⚔️ Campo 2v2'}
-            </span>
-            <span className="text-slate-400">
-              Tocca un Pokémon per aggiungerlo/rimuoverlo come bersaglio
-            </span>
-          </div>
-
-          {/* Fila superiore — Avversari / Orda */}
-          <div className="space-y-1.5">
-            <p className="text-[10px] font-bold uppercase tracking-wider text-rose-300/90">
-              Avversari ({foeSlots.length})
-            </p>
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
-              {foeSlots.map((slot) => {
-                const isKo = slot.pokemon.currentHp <= 0;
-                const isTarget = activeTargetIdSet.has(slot.refId);
-                const hideHp = Boolean(p.hideEnemyDetails && slot.pokemon.isWild);
-                const hpPct =
-                  slot.maxHp > 0
-                    ? Math.max(0, Math.min(100, (slot.pokemon.currentHp / slot.maxHp) * 100))
-                    : 0;
-                const badges = getRedirectionBadgesForSlot(
-                  slot.refId,
-                  slot.pokemon,
-                  activeRedirections,
-                );
-                const statusLabel = slot.pokemon.statuses[0]
-                  ? (STATUS_SHORT[slot.pokemon.statuses[0].id] ??
-                    STATUS_LABELS_IT[slot.pokemon.statuses[0].id])
-                  : null;
-                const slotCopiedSpecies = slot.pokemon.transformedState
-                  ? p.data.speciesMap[
-                      slot.pokemon.transformedState.copiedSpeciesId
-                    ]
-                  : undefined;
-                const slotSubstituteHp = slot.pokemon.substituteHp ?? 0;
-                const slotPerishRounds = slot.pokemon.perishSongRounds ?? 0;
-                const slotDisplayName = formatDisplayName(slot.displayName);
-                const slotOwnerBadge = resolvePlayerViewOwnerBadge(
-                  slot.refId,
-                  p.groups,
-                );
-                return (
-                  <button
-                    key={`foe-slot-${slot.refId}`}
-                    type="button"
-                    aria-pressed={isTarget}
-                    onClick={() => p.onToggleTargetRef?.(slot.refId)}
-                    className={`flex flex-col gap-1.5 rounded-xl border-2 p-2 text-left transition-all ${
-                      isTarget
-                        ? 'border-rose-400 bg-rose-500/20 ring-2 ring-rose-400/50'
-                        : isKo
-                          ? 'border-slate-700/70 bg-slate-900/60 opacity-60'
-                          : 'border-[#2c364b] bg-[#151922] hover:border-rose-400/60'
-                    }`}
-                  >
-                    <div className="flex items-center gap-2">
-                      <PokemonSprite
-                        species={slotCopiedSpecies ?? slot.species}
-                        speciesId={
-                          slot.pokemon.transformedState?.copiedSpeciesId ??
-                          slot.pokemon.speciesId
-                        }
-                        name={slotDisplayName}
-                        typeChart={p.data.typeChart}
-                        size="sm"
-                      />
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate text-xs font-extrabold text-slate-100">
-                          {slotDisplayName}
-                        </p>
-                        <div className="mt-0.5 flex flex-wrap items-center gap-1">
-                          <span
-                            className={`inline-flex max-w-full items-center gap-0.5 truncate rounded border px-1 py-0.5 text-[9px] font-bold ${ownerBadgeClass(slotOwnerBadge.kind)}`}
-                          >
-                            <span aria-hidden="true">
-                              {ownerBadgeIcon(slotOwnerBadge.kind)}
-                            </span>
-                            <span className="truncate">
-                              {slotOwnerBadge.label}
-                            </span>
-                          </span>
-                          {isTarget && (
-                            <span className="rounded bg-rose-500 px-1.5 py-0.5 text-[9px] font-black text-white">
-                              ⊕ Bersaglio
-                            </span>
-                          )}
-                          {isKo && (
-                            <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[9px] font-bold text-red-300">
-                              💀 KO
-                            </span>
-                          )}
-                          {statusLabel && !isKo && (
-                            <span className="rounded bg-amber-500/25 px-1.5 py-0.5 text-[9px] font-bold text-amber-200">
-                              {statusLabel}
-                            </span>
-                          )}
-                          {slot.pokemon.transformedState && !isKo && (
-                            <span
-                              title={`Trasformato (${slot.pokemon.transformedState.copiedName})`}
-                              className="rounded border border-fuchsia-400/50 bg-fuchsia-500/20 px-1.5 py-0.5 text-[9px] font-bold text-fuchsia-100"
-                            >
-                              🎭 {slot.pokemon.transformedState.copiedName}
-                            </span>
-                          )}
-                          {slotSubstituteHp > 0 && !isKo && (
-                            <span className="rounded border border-indigo-400/50 bg-indigo-500/20 px-1.5 py-0.5 text-[9px] font-bold text-indigo-100">
-                              {hideHp
-                                ? '🪆 Sostituto'
-                                : `🪆 Sostituto ${slotSubstituteHp} PS`}
-                            </span>
-                          )}
-                          {slotPerishRounds > 0 && !isKo && (
-                            <span
-                              title="Cambia Pokémon prima della fine del round per azzerare!"
-                              className={`rounded border px-1.5 py-0.5 text-[9px] font-bold ${
-                                slotPerishRounds <= 1
-                                  ? 'animate-pulse border-red-400/70 bg-red-500/25 text-red-100'
-                                  : 'border-amber-400/60 bg-amber-500/20 text-amber-100'
-                              }`}
-                            >
-                              🎵 Ultimocanto: {slotPerishRounds}
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-                    <div className="space-y-0.5">
-                      <div className="flex items-center justify-between text-[10px]">
-                        <span className="font-bold text-slate-400">PS</span>
-                        <span className="font-mono-num text-slate-200">
-                          {hideHp ? '???' : `${slot.pokemon.currentHp}/${slot.maxHp}`}
-                        </span>
-                      </div>
-                      <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
-                        <div
-                          className={`h-full transition-all ${
-                            hpPct > 50
-                              ? 'bg-emerald-400'
-                              : hpPct > 25
-                                ? 'bg-amber-400'
-                                : 'bg-rose-500'
-                          }`}
-                          style={{ width: hideHp ? '100%' : `${hpPct}%` }}
-                        />
-                      </div>
-                    </div>
-                    {badges.length > 0 && (
-                      <div className="flex flex-wrap gap-1">
-                        {badges.map((b) => (
-                          <span
-                            key={`${slot.refId}-${b.label}`}
-                            className={`rounded border px-1.5 py-0.5 text-[9px] font-bold ${b.className}`}
-                          >
-                            {b.label}
-                          </span>
-                        ))}
-                      </div>
-                    )}
-                  </button>
-                );
-              })}
+          <div className="space-y-3 p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+              <span className="font-display font-extrabold uppercase tracking-wider text-[var(--pr-text)]">
+                {p.battleSides?.format === 'horde'
+                  ? '⚔️ Campo Orda'
+                  : '⚔️ Campo 2v2'}
+              </span>
+              <span className="text-[var(--pr-text-muted)]">
+                Tocca un Pokémon per aggiungerlo/rimuoverlo come bersaglio
+              </span>
             </div>
-          </div>
 
-          {/* Fila inferiore — Alleati */}
-          <div className="space-y-1.5">
-            <p className="text-[10px] font-bold uppercase tracking-wider text-sky-300/90">
-              Alleati ({allySlots.length})
-            </p>
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
-              {allySlots.map((slot) => {
-                const isKo = slot.pokemon.currentHp <= 0;
-                const isAttacker = slot.refId === p.attackerRefId;
-                const isTarget = activeTargetIdSet.has(slot.refId);
-                const isMine =
-                  !p.isLive ||
-                  (Boolean(p.roomPlayerId) && slot.ownerId === p.roomPlayerId) ||
-                  p.ownTeam.some((it) => it.refId === slot.refId);
-                const hpPct =
-                  slot.maxHp > 0
-                    ? Math.max(0, Math.min(100, (slot.pokemon.currentHp / slot.maxHp) * 100))
-                    : 0;
-                const badges = getRedirectionBadgesForSlot(
-                  slot.refId,
-                  slot.pokemon,
-                  activeRedirections,
-                );
-                const statusLabel = slot.pokemon.statuses[0]
-                  ? (STATUS_SHORT[slot.pokemon.statuses[0].id] ??
-                    STATUS_LABELS_IT[slot.pokemon.statuses[0].id])
-                  : null;
-                const slotCopiedSpecies = slot.pokemon.transformedState
-                  ? p.data.speciesMap[
-                      slot.pokemon.transformedState.copiedSpeciesId
-                    ]
-                  : undefined;
-                const slotSubstituteHp = slot.pokemon.substituteHp ?? 0;
-                const slotPerishRounds = slot.pokemon.perishSongRounds ?? 0;
-                const slotDisplayName = formatDisplayName(slot.displayName);
-                const slotOwnerBadge = resolvePlayerViewOwnerBadge(
-                  slot.refId,
-                  p.groups,
-                );
-                return (
-                  <div
-                    key={`ally-slot-${slot.refId}`}
-                    className={`flex flex-col gap-1.5 rounded-xl border-2 p-2 text-left transition-all ${
-                      isAttacker
-                        ? 'border-sky-400 bg-sky-500/20 ring-2 ring-sky-400/40'
-                        : isTarget
-                          ? 'border-emerald-400 bg-emerald-500/15 ring-2 ring-emerald-400/40'
-                          : isKo
-                            ? 'border-slate-700/70 bg-slate-900/60 opacity-65'
-                            : 'border-[#2c364b] bg-[#151922]'
-                    }`}
-                  >
+            {/* Fila superiore — Avversari / Orda */}
+            <div className="space-y-1.5">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--pr-accent-crimson)]">
+                Avversari ({foeSlots.length})
+              </p>
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
+                {foeSlots.map((slot) => {
+                  const isKo = slot.pokemon.currentHp <= 0;
+                  const isTarget = activeTargetIdSet.has(slot.refId);
+                  const hideHp = Boolean(p.hideEnemyDetails && slot.pokemon.isWild);
+                  const hpRatio =
+                    slot.maxHp > 0
+                      ? Math.max(0, Math.min(1, slot.pokemon.currentHp / slot.maxHp))
+                      : 0;
+                  const hpPct = hpRatio * 100;
+                  const badges = getRedirectionBadgesForSlot(
+                    slot.refId,
+                    slot.pokemon,
+                    activeRedirections,
+                  );
+                  const primaryStatus = slot.pokemon.statuses[0];
+                  const statusLabel = primaryStatus
+                    ? (STATUS_SHORT[primaryStatus.id] ??
+                      STATUS_LABELS_IT[primaryStatus.id])
+                    : null;
+                  const slotCopiedSpecies = slot.pokemon.transformedState
+                    ? p.data.speciesMap[
+                        slot.pokemon.transformedState.copiedSpeciesId
+                      ]
+                    : undefined;
+                  const slotSubstituteHp = slot.pokemon.substituteHp ?? 0;
+                  const slotPerishRounds = slot.pokemon.perishSongRounds ?? 0;
+                  const slotDisplayName = formatDisplayName(slot.displayName);
+                  const slotOwnerBadge = resolvePlayerViewOwnerBadge(
+                    slot.refId,
+                    p.groups,
+                  );
+                  return (
                     <button
+                      key={`foe-slot-${slot.refId}`}
                       type="button"
+                      aria-pressed={isTarget}
                       onClick={() => p.onToggleTargetRef?.(slot.refId)}
-                      className="flex w-full items-center gap-2 text-left"
+                      className={`flex flex-col gap-1.5 rounded-xl border-2 p-2 text-left transition-all ${
+                        isTarget
+                          ? 'border-[var(--pr-accent-crimson)] bg-[var(--pr-accent-crimson)]/14 ring-2 ring-[var(--pr-accent-crimson)]/35'
+                          : isKo
+                            ? 'border-[var(--pr-border)] bg-[var(--pr-surface-inset)] opacity-60'
+                            : 'border-[var(--pr-border)] bg-[var(--pr-surface)] hover:border-[var(--pr-accent-crimson)]/60'
+                      }`}
                     >
-                      <PokemonSprite
-                        species={slotCopiedSpecies ?? slot.species}
-                        speciesId={
-                          slot.pokemon.transformedState?.copiedSpeciesId ??
-                          slot.pokemon.speciesId
-                        }
-                        name={slotDisplayName}
-                        typeChart={p.data.typeChart}
-                        size="sm"
-                      />
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate text-xs font-extrabold text-slate-100">
-                          {slotDisplayName}
-                        </p>
-                        <div className="mt-0.5 flex flex-wrap items-center gap-1">
-                          <span
-                            className={`inline-flex max-w-full items-center gap-0.5 truncate rounded border px-1 py-0.5 text-[9px] font-bold ${ownerBadgeClass(slotOwnerBadge.kind)}`}
-                          >
-                            <span aria-hidden="true">
-                              {ownerBadgeIcon(slotOwnerBadge.kind)}
-                            </span>
-                            <span className="truncate">
-                              {slotOwnerBadge.label}
-                            </span>
-                          </span>
-                          {isMine && (
-                            <span className="rounded bg-amber-500/25 px-1.5 py-0.5 text-[9px] font-bold text-amber-200">
-                              ⭐ Tuo
-                            </span>
-                          )}
-                          {isAttacker && (
-                            <span className="rounded bg-sky-500 px-1.5 py-0.5 text-[9px] font-black text-slate-950">
-                              🎯 In azione
-                            </span>
-                          )}
-                          {isTarget && (
-                            <span className="rounded bg-emerald-500 px-1.5 py-0.5 text-[9px] font-black text-slate-950">
-                              ⊕ Bersaglio
-                            </span>
-                          )}
-                          {isKo && (
-                            <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[9px] font-bold text-red-300">
-                              💀 KO
-                            </span>
-                          )}
-                          {statusLabel && !isKo && (
-                            <span className="rounded bg-amber-500/25 px-1.5 py-0.5 text-[9px] font-bold text-amber-200">
-                              {statusLabel}
-                            </span>
-                          )}
-                          {slot.pokemon.transformedState && !isKo && (
+                      <div className="flex items-center gap-2">
+                        <PokemonSprite
+                          species={slotCopiedSpecies ?? slot.species}
+                          speciesId={
+                            slot.pokemon.transformedState?.copiedSpeciesId ??
+                            slot.pokemon.speciesId
+                          }
+                          name={slotDisplayName}
+                          typeChart={p.data.typeChart}
+                          size="sm"
+                        />
+                        <div className="min-w-0 flex-1">
+                          <p className="font-display truncate text-xs font-extrabold text-[var(--pr-text)]">
+                            {slotDisplayName}
+                          </p>
+                          <div className="mt-0.5 flex flex-wrap items-center gap-1">
                             <span
-                              title={`Trasformato (${slot.pokemon.transformedState.copiedName})`}
-                              className="rounded border border-fuchsia-400/50 bg-fuchsia-500/20 px-1.5 py-0.5 text-[9px] font-bold text-fuchsia-100"
+                              className={`inline-flex max-w-full items-center gap-0.5 truncate rounded border px-1 py-0.5 text-[9px] font-bold ${ownerBadgeClass(slotOwnerBadge.kind)}`}
                             >
-                              🎭 {slot.pokemon.transformedState.copiedName}
+                              <span aria-hidden="true">
+                                {ownerBadgeIcon(slotOwnerBadge.kind)}
+                              </span>
+                              <span className="truncate">
+                                {slotOwnerBadge.label}
+                              </span>
                             </span>
-                          )}
-                          {slotSubstituteHp > 0 && !isKo && (
-                            <span className="rounded border border-indigo-400/50 bg-indigo-500/20 px-1.5 py-0.5 text-[9px] font-bold text-indigo-100">
-                              🪆 Sostituto {slotSubstituteHp} PS
-                            </span>
-                          )}
-                          {slotPerishRounds > 0 && !isKo && (
-                            <span
-                              title="Cambia Pokémon prima della fine del round per azzerare!"
-                              className={`rounded border px-1.5 py-0.5 text-[9px] font-bold ${
-                                slotPerishRounds <= 1
-                                  ? 'animate-pulse border-red-400/70 bg-red-500/25 text-red-100'
-                                  : 'border-amber-400/60 bg-amber-500/20 text-amber-100'
-                              }`}
-                            >
-                              🎵 Ultimocanto: {slotPerishRounds}
-                            </span>
-                          )}
+                            {isTarget && (
+                              <span className="rounded bg-[var(--pr-accent-crimson)] px-1.5 py-0.5 text-[9px] font-black text-white">
+                                ⊕ Bersaglio
+                              </span>
+                            )}
+                            {isKo && (
+                              <span className="rounded bg-[var(--pr-accent-crimson)]/15 px-1.5 py-0.5 text-[9px] font-bold text-[var(--pr-accent-crimson)]">
+                                💀 KO
+                              </span>
+                            )}
+                            {primaryStatus && statusLabel && !isKo && (
+                              <span className="inline-flex items-center gap-0.5 rounded border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/15 px-1.5 py-0.5 text-[9px] font-bold text-[var(--pr-accent-gold)]">
+                                <StatusIcon
+                                  status={primaryStatus.id}
+                                  size={10}
+                                  className="shrink-0"
+                                />
+                                {statusLabel}
+                              </span>
+                            )}
+                            {slot.pokemon.transformedState && !isKo && (
+                              <span
+                                title={`Trasformato (${slot.pokemon.transformedState.copiedName})`}
+                                className="rounded border border-[var(--pr-accent-violet)]/50 bg-[var(--pr-accent-violet)]/15 px-1.5 py-0.5 text-[9px] font-bold text-[var(--pr-accent-violet)]"
+                              >
+                                🎭 {slot.pokemon.transformedState.copiedName}
+                              </span>
+                            )}
+                            {slotSubstituteHp > 0 && !isKo && (
+                              <span className="rounded border border-[var(--pr-accent-sky)]/50 bg-[var(--pr-accent-sky)]/15 px-1.5 py-0.5 text-[9px] font-bold text-[var(--pr-accent-sky)]">
+                                {hideHp
+                                  ? '🪆 Sostituto'
+                                  : `🪆 Sostituto ${slotSubstituteHp} PS`}
+                              </span>
+                            )}
+                            {slotPerishRounds > 0 && !isKo && (
+                              <span
+                                title="Cambia Pokémon prima della fine del round per azzerare!"
+                                className={`rounded border px-1.5 py-0.5 text-[9px] font-bold ${
+                                  slotPerishRounds <= 1
+                                    ? 'animate-pulse border-[var(--pr-accent-crimson)]/65 bg-[var(--pr-accent-crimson)]/18 text-[var(--pr-accent-crimson)]'
+                                    : 'border-[var(--pr-accent-gold)]/55 bg-[var(--pr-accent-gold)]/15 text-[var(--pr-accent-gold)]'
+                                }`}
+                              >
+                                🎵 Ultimocanto: {slotPerishRounds}
+                              </span>
+                            )}
+                          </div>
                         </div>
                       </div>
-                    </button>
-                    <div className="space-y-0.5">
-                      <div className="flex items-center justify-between text-[10px]">
-                        <span className="font-bold text-slate-400">PS</span>
-                        <span className="font-mono-num text-slate-100">
-                          {slot.pokemon.currentHp}/{slot.maxHp}
-                        </span>
-                      </div>
-                      <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
-                        <div
-                          className={`h-full transition-all ${
-                            hpPct > 50
-                              ? 'bg-emerald-400'
-                              : hpPct > 25
-                                ? 'bg-amber-400'
-                                : 'bg-rose-500'
-                          }`}
-                          style={{ width: `${hpPct}%` }}
-                        />
-                      </div>
-                    </div>
-                    {badges.length > 0 && (
-                      <div className="flex flex-wrap gap-1">
-                        {badges.map((b) => (
-                          <span
-                            key={`${slot.refId}-${b.label}`}
-                            className={`rounded border px-1.5 py-0.5 text-[9px] font-bold ${b.className}`}
-                          >
-                            {b.label}
+                      <div className="space-y-0.5">
+                        <div className="flex items-center justify-between text-[10px]">
+                          <span className="inline-flex items-center gap-0.5 font-bold text-[var(--pr-text-muted)]">
+                            <HpHeartIcon
+                              size={10}
+                              className={`shrink-0 ${hideHp ? 'text-[var(--pr-text-subtle)]' : hpTextClass(hpRatio)}`}
+                            />
+                            PS
                           </span>
-                        ))}
+                          <span className="font-mono-num font-bold text-[var(--pr-text)]">
+                            {hideHp ? '???' : `${slot.pokemon.currentHp}/${slot.maxHp}`}
+                          </span>
+                        </div>
+                        <div className="pr-hp-track !h-1.5">
+                          <div
+                            className="pr-hp-fill"
+                            style={{
+                              width: hideHp ? '100%' : `${hpPct}%`,
+                              backgroundColor: hideHp
+                                ? 'var(--pr-text-subtle)'
+                                : hpFillVar(hpRatio),
+                            }}
+                          />
+                        </div>
                       </div>
-                    )}
-                    {isMine && !isAttacker && !isKo && p.onSelectAttackerRef && (
+                      {badges.length > 0 && (
+                        <div className="flex flex-wrap gap-1">
+                          {badges.map((b) => (
+                            <span
+                              key={`${slot.refId}-${b.label}`}
+                              className={`rounded border px-1.5 py-0.5 text-[9px] font-bold ${b.className}`}
+                            >
+                              {b.label}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Fila inferiore — Alleati */}
+            <div className="space-y-1.5">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--pr-accent-sky)]">
+                Alleati ({allySlots.length})
+              </p>
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
+                {allySlots.map((slot) => {
+                  const isKo = slot.pokemon.currentHp <= 0;
+                  const isAttacker = slot.refId === p.attackerRefId;
+                  const isTarget = activeTargetIdSet.has(slot.refId);
+                  const isMine =
+                    !p.isLive ||
+                    (Boolean(p.roomPlayerId) && slot.ownerId === p.roomPlayerId) ||
+                    p.ownTeam.some((it) => it.refId === slot.refId);
+                  const hpRatio =
+                    slot.maxHp > 0
+                      ? Math.max(0, Math.min(1, slot.pokemon.currentHp / slot.maxHp))
+                      : 0;
+                  const hpPct = hpRatio * 100;
+                  const badges = getRedirectionBadgesForSlot(
+                    slot.refId,
+                    slot.pokemon,
+                    activeRedirections,
+                  );
+                  const primaryStatus = slot.pokemon.statuses[0];
+                  const statusLabel = primaryStatus
+                    ? (STATUS_SHORT[primaryStatus.id] ??
+                      STATUS_LABELS_IT[primaryStatus.id])
+                    : null;
+                  const slotCopiedSpecies = slot.pokemon.transformedState
+                    ? p.data.speciesMap[
+                        slot.pokemon.transformedState.copiedSpeciesId
+                      ]
+                    : undefined;
+                  const slotSubstituteHp = slot.pokemon.substituteHp ?? 0;
+                  const slotPerishRounds = slot.pokemon.perishSongRounds ?? 0;
+                  const slotDisplayName = formatDisplayName(slot.displayName);
+                  const slotOwnerBadge = resolvePlayerViewOwnerBadge(
+                    slot.refId,
+                    p.groups,
+                  );
+                  return (
+                    <div
+                      key={`ally-slot-${slot.refId}`}
+                      className={`flex flex-col gap-1.5 rounded-xl border-2 p-2 text-left transition-all ${
+                        isAttacker
+                          ? 'border-[var(--pr-accent-sky)] bg-[var(--pr-accent-sky)]/12 ring-2 ring-[var(--pr-accent-sky)]/35'
+                          : isTarget
+                            ? 'border-[var(--pr-accent-emerald)] bg-[var(--pr-accent-emerald)]/12 ring-2 ring-[var(--pr-accent-emerald)]/35'
+                            : isKo
+                              ? 'border-[var(--pr-border)] bg-[var(--pr-surface-inset)] opacity-65'
+                              : 'border-[var(--pr-border)] bg-[var(--pr-surface)]'
+                      }`}
+                    >
                       <button
                         type="button"
-                        onClick={() => p.onSelectAttackerRef?.(slot.refId)}
-                        className="mt-0.5 min-h-8 w-full rounded-lg border border-sky-400/50 bg-sky-500/15 px-2 py-1 text-[11px] font-bold text-sky-100 hover:bg-sky-500/25"
+                        onClick={() => p.onToggleTargetRef?.(slot.refId)}
+                        className="flex w-full items-center gap-2 text-left"
                       >
-                        ⚔️ Agisci
+                        <PokemonSprite
+                          species={slotCopiedSpecies ?? slot.species}
+                          speciesId={
+                            slot.pokemon.transformedState?.copiedSpeciesId ??
+                            slot.pokemon.speciesId
+                          }
+                          name={slotDisplayName}
+                          typeChart={p.data.typeChart}
+                          size="sm"
+                        />
+                        <div className="min-w-0 flex-1">
+                          <p className="font-display truncate text-xs font-extrabold text-[var(--pr-text)]">
+                            {slotDisplayName}
+                          </p>
+                          <div className="mt-0.5 flex flex-wrap items-center gap-1">
+                            <span
+                              className={`inline-flex max-w-full items-center gap-0.5 truncate rounded border px-1 py-0.5 text-[9px] font-bold ${ownerBadgeClass(slotOwnerBadge.kind)}`}
+                            >
+                              <span aria-hidden="true">
+                                {ownerBadgeIcon(slotOwnerBadge.kind)}
+                              </span>
+                              <span className="truncate">
+                                {slotOwnerBadge.label}
+                              </span>
+                            </span>
+                            {isMine && (
+                              <span className="rounded border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/15 px-1.5 py-0.5 text-[9px] font-bold text-[var(--pr-accent-gold)]">
+                                ⭐ Tuo
+                              </span>
+                            )}
+                            {isAttacker && (
+                              <span className="rounded bg-[var(--pr-accent-sky)] px-1.5 py-0.5 text-[9px] font-black text-white">
+                                🎯 In azione
+                              </span>
+                            )}
+                            {isTarget && (
+                              <span className="rounded bg-[var(--pr-accent-emerald)] px-1.5 py-0.5 text-[9px] font-black text-white">
+                                ⊕ Bersaglio
+                              </span>
+                            )}
+                            {isKo && (
+                              <span className="rounded bg-[var(--pr-accent-crimson)]/15 px-1.5 py-0.5 text-[9px] font-bold text-[var(--pr-accent-crimson)]">
+                                💀 KO
+                              </span>
+                            )}
+                            {primaryStatus && statusLabel && !isKo && (
+                              <span className="inline-flex items-center gap-0.5 rounded border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/15 px-1.5 py-0.5 text-[9px] font-bold text-[var(--pr-accent-gold)]">
+                                <StatusIcon
+                                  status={primaryStatus.id}
+                                  size={10}
+                                  className="shrink-0"
+                                />
+                                {statusLabel}
+                              </span>
+                            )}
+                            {slot.pokemon.transformedState && !isKo && (
+                              <span
+                                title={`Trasformato (${slot.pokemon.transformedState.copiedName})`}
+                                className="rounded border border-[var(--pr-accent-violet)]/50 bg-[var(--pr-accent-violet)]/15 px-1.5 py-0.5 text-[9px] font-bold text-[var(--pr-accent-violet)]"
+                              >
+                                🎭 {slot.pokemon.transformedState.copiedName}
+                              </span>
+                            )}
+                            {slotSubstituteHp > 0 && !isKo && (
+                              <span className="rounded border border-[var(--pr-accent-sky)]/50 bg-[var(--pr-accent-sky)]/15 px-1.5 py-0.5 text-[9px] font-bold text-[var(--pr-accent-sky)]">
+                                🪆 Sostituto {slotSubstituteHp} PS
+                              </span>
+                            )}
+                            {slotPerishRounds > 0 && !isKo && (
+                              <span
+                                title="Cambia Pokémon prima della fine del round per azzerare!"
+                                className={`rounded border px-1.5 py-0.5 text-[9px] font-bold ${
+                                  slotPerishRounds <= 1
+                                    ? 'animate-pulse border-[var(--pr-accent-crimson)]/65 bg-[var(--pr-accent-crimson)]/18 text-[var(--pr-accent-crimson)]'
+                                    : 'border-[var(--pr-accent-gold)]/55 bg-[var(--pr-accent-gold)]/15 text-[var(--pr-accent-gold)]'
+                                }`}
+                              >
+                                🎵 Ultimocanto: {slotPerishRounds}
+                              </span>
+                            )}
+                          </div>
+                        </div>
                       </button>
-                    )}
-                  </div>
-                );
-              })}
+                      <div className="space-y-0.5">
+                        <div className="flex items-center justify-between text-[10px]">
+                          <span className="inline-flex items-center gap-0.5 font-bold text-[var(--pr-text-muted)]">
+                            <HpHeartIcon
+                              size={10}
+                              className={`shrink-0 ${hpTextClass(hpRatio)}`}
+                            />
+                            PS
+                          </span>
+                          <span className="font-mono-num font-bold text-[var(--pr-text)]">
+                            {slot.pokemon.currentHp}/{slot.maxHp}
+                          </span>
+                        </div>
+                        <div className="pr-hp-track !h-1.5">
+                          <div
+                            className="pr-hp-fill"
+                            style={{
+                              width: `${hpPct}%`,
+                              backgroundColor: hpFillVar(hpRatio),
+                            }}
+                          />
+                        </div>
+                      </div>
+                      {badges.length > 0 && (
+                        <div className="flex flex-wrap gap-1">
+                          {badges.map((b) => (
+                            <span
+                              key={`${slot.refId}-${b.label}`}
+                              className={`rounded border px-1.5 py-0.5 text-[9px] font-bold ${b.className}`}
+                            >
+                              {b.label}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                      {isMine && !isAttacker && !isKo && p.onSelectAttackerRef && (
+                        <button
+                          type="button"
+                          onClick={() => p.onSelectAttackerRef?.(slot.refId)}
+                          className="mt-0.5 min-h-8 w-full rounded-lg border border-[var(--pr-accent-sky)]/55 bg-[var(--pr-accent-sky)]/14 px-2 py-1 text-[11px] font-bold text-[var(--pr-accent-sky)] hover:bg-[var(--pr-accent-sky)]/22"
+                        >
+                          ⚔️ Agisci
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
             </div>
           </div>
         </section>
       ) : (
-        <section aria-label="Il Campo" className="grid gap-3 sm:grid-cols-2">
+        <section
+          aria-label="Il Campo"
+          className="pr-panel-inset grid gap-3 p-2.5 sm:grid-cols-2 sm:p-3"
+        >
           <HudCard
             ownerBadge={defenderOwnerBadge}
             roleTag="⊕ Bersaglio"
@@ -2548,75 +2667,78 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
           <section
             role="region"
             aria-label="Subentro rapido Multi-KO"
-            className="space-y-2.5 rounded-2xl border-2 border-red-400/65 bg-red-500/15 px-3.5 py-3 text-xs text-red-50"
+            className="pr-card-editorial border-2 border-[var(--pr-accent-crimson)]/65"
           >
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="font-extrabold text-red-200">
-                🔄 Scegli i sostituti ({playerMultiKoSlots.length} Pokémon KO)
-              </p>
-            </div>
-            <div className="grid gap-2 sm:grid-cols-2">
-              {playerMultiKoSlots.map((slot) => {
-                const chosen =
-                  effectivePlayerMultiKoSelections[slot.koRefId] ?? '__none__';
-                return (
-                  <label
-                    key={`p-mko-${slot.koRefId}`}
-                    className="flex flex-col gap-1 rounded-xl border border-red-400/40 bg-[#10141c]/90 p-2"
-                  >
-                    <span className="text-[11px] font-bold text-red-200">
-                      Sostituisci {slot.koName} (KO)
-                    </span>
-                    <select
-                      value={chosen}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        setPlayerMultiKoSelections((prev) => ({
-                          ...prev,
-                          [slot.koRefId]: val,
-                        }));
-                      }}
-                      className="min-h-9 rounded-lg border border-[#303a4f] bg-[#151922] px-2 text-xs font-semibold text-slate-100"
-                    >
-                      {slot.candidateRefIds.map((candId) => {
-                        const mon = combatantByRefId.get(candId);
-                        return (
-                          <option key={candId} value={candId}>
-                            {mon
-                              ? `${mon.nickname} (${mon.currentHp} PS)`
-                              : candId}
-                          </option>
-                        );
-                      })}
-                      <option value="__none__">Lascia vuoto</option>
-                    </select>
-                  </label>
-                );
-              })}
-            </div>
-            <button
-              type="button"
-              onClick={() => {
-                const confirmed: PlayerMultiKoConfirmedEntry[] = [];
-                for (const slot of playerMultiKoSlots) {
+            <div className="space-y-2.5 px-3.5 py-3 text-xs text-[var(--pr-text)]">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="font-display text-sm font-extrabold text-[var(--pr-accent-crimson)]">
+                  🔄 Scegli i sostituti ({playerMultiKoSlots.length} Pokémon KO)
+                </p>
+              </div>
+              <div className="grid gap-2 sm:grid-cols-2">
+                {playerMultiKoSlots.map((slot) => {
                   const chosen =
-                    effectivePlayerMultiKoSelections[slot.koRefId];
-                  if (!chosen || chosen === '__none__') continue;
-                  confirmed.push({
-                    side: slot.side,
-                    koRefId: slot.koRefId,
-                    koName: slot.koName,
-                    replacementRefId: chosen,
-                  });
-                }
-                if (confirmed.length === 0) return;
-                setPlayerMultiKoSelections({});
-                p.onDeployMultiKoReplacements?.(confirmed);
-              }}
-              className="min-h-10 w-full rounded-xl bg-red-500 px-3 py-2 text-xs font-extrabold text-white transition-colors hover:bg-red-400 sm:w-auto"
-            >
-              ⚡ Manda in campo i sostituti
-            </button>
+                    effectivePlayerMultiKoSelections[slot.koRefId] ?? '__none__';
+                  return (
+                    <label
+                      key={`p-mko-${slot.koRefId}`}
+                      className="pr-panel-inset flex flex-col gap-1 p-2"
+                    >
+                      <span className="text-[11px] font-bold text-[var(--pr-accent-crimson)]">
+                        Sostituisci {slot.koName} (KO)
+                      </span>
+                      <select
+                        value={chosen}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setPlayerMultiKoSelections((prev) => ({
+                            ...prev,
+                            [slot.koRefId]: val,
+                          }));
+                        }}
+                        className="pr-input min-h-9 text-xs font-semibold"
+                      >
+                        {slot.candidateRefIds.map((candId) => {
+                          const mon = combatantByRefId.get(candId);
+                          return (
+                            <option key={candId} value={candId}>
+                              {mon
+                                ? `${mon.nickname} (${mon.currentHp} PS)`
+                                : candId}
+                            </option>
+                          );
+                        })}
+                        <option value="__none__">Lascia vuoto</option>
+                      </select>
+                    </label>
+                  );
+                })}
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  const confirmed: PlayerMultiKoConfirmedEntry[] = [];
+                  for (const slot of playerMultiKoSlots) {
+                    const chosen =
+                      effectivePlayerMultiKoSelections[slot.koRefId];
+                    if (!chosen || chosen === '__none__') continue;
+                    confirmed.push({
+                      side: slot.side,
+                      koRefId: slot.koRefId,
+                      koName: slot.koName,
+                      replacementRefId: chosen,
+                    });
+                  }
+                  if (confirmed.length === 0) return;
+                  setPlayerMultiKoSelections({});
+                  p.onDeployMultiKoReplacements?.(confirmed);
+                }}
+                className="pr-btn-primary min-h-10 w-full px-3.5 py-2 text-xs sm:w-auto"
+              >
+                <PokeballIcon size={14} className="shrink-0" />
+                Manda in campo i sostituti
+              </button>
+            </div>
           </section>
         )}
 
@@ -2625,40 +2747,43 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
         <section
           role="status"
           aria-label="Uscita d'Emergenza"
-          className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border-2 border-amber-400/65 bg-amber-500/15 px-3.5 py-2.5 text-xs text-amber-100"
+          className="pr-card-editorial border-2 border-[var(--pr-accent-gold)]/65"
         >
-          <div className="space-y-0.5">
-            <p className="font-extrabold text-amber-200">
-              🏃 Uscita d&apos;Emergenza! {p.pendingEmergencyPivot.fromNickname}{' '}
-              è sceso ≤ 50% PS: scegli un sostituto gratuito (Pivot)
-            </p>
-            {emergencyPivotCandidates.length === 0 && (
-              <p className="text-[11px] text-amber-100/80">
-                Nessun compagno vivo disponibile per il cambio.
+          <div className="flex flex-wrap items-center justify-between gap-2.5 px-3.5 py-2.5 text-xs text-[var(--pr-text)]">
+            <div className="space-y-0.5">
+              <p className="font-display text-sm font-extrabold text-[var(--pr-accent-gold)]">
+                🏃 Uscita d&apos;Emergenza! {p.pendingEmergencyPivot.fromNickname}{' '}
+                è sceso ≤ 50% PS: scegli un sostituto gratuito (Pivot)
               </p>
-            )}
-          </div>
-          <div className="flex flex-wrap items-center gap-1.5">
-            {p.onCompleteEmergencyPivot &&
-              emergencyPivotCandidates.map((cand) => (
+              {emergencyPivotCandidates.length === 0 && (
+                <p className="text-[11px] text-[var(--pr-text-muted)]">
+                  Nessun compagno vivo disponibile per il cambio.
+                </p>
+              )}
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {p.onCompleteEmergencyPivot &&
+                emergencyPivotCandidates.map((cand) => (
+                  <button
+                    key={`player-emerg-pivot-${cand.refId}`}
+                    type="button"
+                    onClick={() => p.onCompleteEmergencyPivot?.(cand.refId)}
+                    className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-[var(--pr-accent-emerald)] px-3 py-1.5 text-xs font-extrabold text-white transition-opacity hover:opacity-90"
+                  >
+                    <PokeballIcon size={13} className="shrink-0" />
+                    Manda {cand.pokemon.nickname} ({cand.pokemon.currentHp} PS)
+                  </button>
+                ))}
+              {p.onDismissEmergencyPivot && (
                 <button
-                  key={`player-emerg-pivot-${cand.refId}`}
                   type="button"
-                  onClick={() => p.onCompleteEmergencyPivot?.(cand.refId)}
-                  className="min-h-9 rounded-lg border border-amber-300/60 bg-amber-400 px-2.5 py-1.5 text-xs font-bold text-slate-950 hover:bg-amber-300"
+                  onClick={p.onDismissEmergencyPivot}
+                  className="pr-btn-secondary min-h-9 px-2.5 py-1.5 text-xs"
                 >
-                  Manda {cand.pokemon.nickname} ({cand.pokemon.currentHp} PS)
+                  Resta in campo
                 </button>
-              ))}
-            {p.onDismissEmergencyPivot && (
-              <button
-                type="button"
-                onClick={p.onDismissEmergencyPivot}
-                className="min-h-9 rounded-lg border border-amber-400/45 bg-[#10141c] px-2.5 py-1.5 text-xs font-semibold text-amber-100 hover:bg-amber-500/20"
-              >
-                Resta in campo
-              </button>
-            )}
+              )}
+            </div>
           </div>
         </section>
       )}
@@ -2666,349 +2791,367 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
       {/* Banner rapido KO / Pivot se il pannello SQUADRA è chiuso */}
       {(hasPivot || isAttackerKo) && panel !== 'team' && (
         <div
-          className={`flex flex-wrap items-center justify-between gap-2 rounded-2xl border-2 px-3.5 py-2.5 text-xs ${
+          className={`pr-card-editorial border-2 ${
             hasPivot && p.pendingPivotSwitch?.isBatonPass
-              ? 'border-violet-400/70 bg-violet-500/15 text-violet-100'
-              : 'border-sky-400/60 bg-sky-500/15 text-sky-100'
+              ? 'border-[var(--pr-accent-violet)]/65'
+              : 'border-[var(--pr-accent-sky)]/65'
           }`}
         >
-          <div className="min-w-0 flex-1 space-y-0.5">
-            <div className="flex flex-wrap items-center gap-2 font-bold">
-              <RefreshCw
-                className={`h-4 w-4 shrink-0 ${
-                  hasPivot && p.pendingPivotSwitch?.isBatonPass
-                    ? 'text-violet-300'
-                    : 'text-sky-300'
-                }`}
-                aria-hidden="true"
-              />
-              {hasPivot && p.pendingPivotSwitch?.isBatonPass ? (
-                <>
-                  <span className="rounded bg-violet-500/30 px-1.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-violet-100">
-                    🔄 Staffetta pronta!
+          <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 text-xs text-[var(--pr-text)]">
+            <div className="min-w-0 flex-1 space-y-0.5">
+              <div className="flex flex-wrap items-center gap-2 font-bold">
+                <RefreshCw
+                  className={`h-4 w-4 shrink-0 ${
+                    hasPivot && p.pendingPivotSwitch?.isBatonPass
+                      ? 'text-[var(--pr-accent-violet)]'
+                      : 'text-[var(--pr-accent-sky)]'
+                  }`}
+                  aria-hidden="true"
+                />
+                {hasPivot && p.pendingPivotSwitch?.isBatonPass ? (
+                  <>
+                    <span className="rounded border border-[var(--pr-accent-violet)]/45 bg-[var(--pr-accent-violet)]/14 px-1.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-[var(--pr-accent-violet)]">
+                      🔄 Staffetta pronta!
+                    </span>
+                    <span>Chi mandi in campo?</span>
+                  </>
+                ) : (
+                  <span>
+                    {hasPivot && p.pendingPivotSwitch
+                      ? `Cambio Pivot (${p.pendingPivotSwitch.moveNameIt}) — Chi mandi in campo?`
+                      : `${p.attacker?.nickname ?? 'Il tuo Pokémon'} è KO (0 PS) — Chi mandi in campo?`}
                   </span>
-                  <span>Chi mandi in campo?</span>
-                </>
-              ) : (
-                <span>
-                  {hasPivot && p.pendingPivotSwitch
-                    ? `Cambio Pivot (${p.pendingPivotSwitch.moveNameIt}) — Chi mandi in campo?`
-                    : `${p.attacker?.nickname ?? 'Il tuo Pokémon'} è KO (0 PS) — Chi mandi in campo?`}
-                </span>
+                )}
+              </div>
+              {hasPivot && p.pendingPivotSwitch?.isBatonPass && (
+                <p className="text-[11px] text-[var(--pr-text-muted)]">
+                  {p.pendingPivotSwitch.batonPassSummaryNotes &&
+                  p.pendingPivotSwitch.batonPassSummaryNotes.length > 0
+                    ? `Trasferisce: ${p.pendingPivotSwitch.batonPassSummaryNotes.join(' • ')}`
+                    : 'Trasferisce modificatori e stati compatibili al subentrante.'}
+                </p>
               )}
             </div>
-            {hasPivot && p.pendingPivotSwitch?.isBatonPass && (
-              <p className="text-[11px] text-violet-200/90">
-                {p.pendingPivotSwitch.batonPassSummaryNotes &&
-                p.pendingPivotSwitch.batonPassSummaryNotes.length > 0
-                  ? `Trasferisce: ${p.pendingPivotSwitch.batonPassSummaryNotes.join(' • ')}`
-                  : 'Trasferisce modificatori e stati compatibili al subentrante.'}
-              </p>
-            )}
+            <button
+              type="button"
+              onClick={() => {
+                setTeamSide('attacker');
+                setPanel('team');
+              }}
+              className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-[var(--pr-accent-emerald)] px-3.5 text-xs font-extrabold text-white transition-opacity hover:opacity-90"
+            >
+              <PokeballIcon size={14} className="shrink-0" />
+              Scegli sostituto
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={() => {
-              setTeamSide('attacker');
-              setPanel('team');
-            }}
-            className="min-h-9 rounded-lg bg-emerald-500 px-3 text-xs font-extrabold text-slate-950 hover:bg-emerald-400"
-          >
-            Scegli sostituto
-          </button>
         </div>
       )}
 
       {/* Fascia centrale: box di dialogo */}
       <section
         aria-label="Dialogo"
-        className="rounded-2xl border-4 border-[#303a4f] bg-[#0d1015] p-4"
+        className="pr-card-editorial border-2 border-[var(--pr-border-strong)]"
       >
-        <p
-          aria-live="polite"
-          className="min-h-[3rem] text-base font-medium leading-snug text-slate-100"
-        >
-          {message}
-        </p>
-        {p.ballFetchMsg && p.captureResult && !p.captureResult.caughtPokemon && (
-          <div
-            role="status"
-            className="mt-2 rounded-xl border border-amber-400/55 bg-amber-500/15 px-3 py-1.5 text-xs font-semibold text-amber-100"
+        <div className="p-4">
+          <p
+            aria-live="polite"
+            className="min-h-[3rem] text-base font-medium leading-snug text-[var(--pr-text)]"
           >
-            🎾 {p.ballFetchMsg.replace(/^[🐾🎾]\s*/u, '')}
-          </div>
-        )}
-        <div className="mt-3 flex flex-wrap items-center gap-2">
-          {canReact && (
-            <>
-              <button
-                type="button"
-                onClick={() => p.onReaction('evasion')}
-                className="min-h-10 rounded-lg border border-sky-400/50 bg-sky-500/10 px-3 text-xs font-bold text-sky-200"
-              >
-                Schiva
-              </button>
-              {p.hasClashMove && (
-                <button
-                  type="button"
-                  onClick={() => p.onReaction('clash')}
-                  className="min-h-10 rounded-lg border border-violet-400/50 bg-violet-500/10 px-3 text-xs font-bold text-violet-200"
-                >
-                  Contrasta
-                </button>
-              )}
-            </>
-          )}
-          {hasParallelReactionSummary ? (
-            <div
-              role="status"
-              aria-label="Riepilogo reazioni difensori"
-              className="flex flex-wrap items-center gap-1.5 rounded-lg border border-amber-400/45 bg-amber-500/15 px-2.5 py-1.5 text-[11px] font-semibold text-amber-100"
-            >
-              <span className="font-extrabold">
-                🛡️ Reazioni difensori: {resolvedBatchReactionsCount}/
-                {allBatchReactions.length} risolte
-              </span>
-              {allBatchReactions.map((pr) => {
-                const chip = getReactionChipMeta(pr);
-                return (
-                  <span
-                    key={`chip-${pr.id}`}
-                    className={`rounded-md border px-1.5 py-0.5 text-[10px] font-bold ${chip.className}`}
-                  >
-                    {chip.text}
-                  </span>
-                );
-              })}
-            </div>
-          ) : (
-            isWaitingForOtherDefenderReaction &&
-            pendingReaction && (
-              <span
+            {message}
+          </p>
+          {p.ballFetchMsg &&
+            p.captureResult &&
+            !p.captureResult.caughtPokemon && (
+              <div
                 role="status"
-                className="inline-flex min-h-10 items-center rounded-lg border border-amber-400/45 bg-amber-500/15 px-3 text-xs font-semibold text-amber-100"
+                className="mt-2 rounded-xl border border-[var(--pr-accent-gold)]/55 bg-[var(--pr-accent-gold)]/14 px-3 py-1.5 text-xs font-semibold text-[var(--pr-accent-gold)]"
               >
-                ⏳ In attesa della reazione di {pendingReaction.defenderName}...
-              </span>
-            )
-          )}
-          {hit && controlsAttacker && p.onResolveHitOneTap ? (
-            <>
-              {p.hitResolved ? (
-                <div className="inline-flex flex-wrap items-center gap-2">
-                  <span className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-emerald-400/60 bg-emerald-500/20 px-3 text-xs font-extrabold text-emerald-100">
-                    ✅ Colpo risolto
-                  </span>
-                  {p.onUnlockHitResolved && (
-                    <button
-                      type="button"
-                      onClick={p.onUnlockHitResolved}
-                      className="min-h-9 px-1.5 text-xs font-semibold text-slate-300 underline hover:text-white"
+                🎾 {p.ballFetchMsg.replace(/^[🐾🎾]\s*/u, '')}
+              </div>
+            )}
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            {canReact && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => p.onReaction('evasion')}
+                  className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-[var(--pr-accent-sky)]/55 bg-[var(--pr-accent-sky)]/14 px-3 text-xs font-bold text-[var(--pr-accent-sky)] hover:bg-[var(--pr-accent-sky)]/22"
+                >
+                  <D6SuccessIcon size={14} className="shrink-0" />
+                  Schiva
+                </button>
+                {p.hasClashMove && (
+                  <button
+                    type="button"
+                    onClick={() => p.onReaction('clash')}
+                    className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-[var(--pr-accent-violet)]/55 bg-[var(--pr-accent-violet)]/14 px-3 text-xs font-bold text-[var(--pr-accent-violet)] hover:bg-[var(--pr-accent-violet)]/22"
+                  >
+                    <D6SuccessIcon size={14} className="shrink-0" />
+                    Contrasta
+                  </button>
+                )}
+              </>
+            )}
+            {hasParallelReactionSummary ? (
+              <div
+                role="status"
+                aria-label="Riepilogo reazioni difensori"
+                className="flex flex-wrap items-center gap-1.5 rounded-lg border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/12 px-2.5 py-1.5 text-[11px] font-semibold text-[var(--pr-text)]"
+              >
+                <span className="font-extrabold text-[var(--pr-accent-gold)]">
+                  🛡️ Reazioni difensori:{' '}
+                  <span className="font-mono-num">
+                    {resolvedBatchReactionsCount}/{allBatchReactions.length}
+                  </span>{' '}
+                  risolte
+                </span>
+                {allBatchReactions.map((pr) => {
+                  const chip = getReactionChipMeta(pr);
+                  return (
+                    <span
+                      key={`chip-${pr.id}`}
+                      className={`rounded-md border px-1.5 py-0.5 text-[10px] font-bold ${chip.className}`}
                     >
-                      Riapplica / Sblocca
-                    </button>
-                  )}
-                </div>
-              ) : (
-                <button
-                  type="button"
-                  disabled={p.reactionResult?.succeeded ?? false}
-                  onClick={p.onResolveHitOneTap}
-                  className={`min-h-10 rounded-lg px-3.5 text-xs font-extrabold text-white shadow-sm transition-colors disabled:cursor-not-allowed disabled:opacity-45 ${
-                    isSupportOrZeroPowerMove
-                      ? 'bg-emerald-600 hover:bg-emerald-500'
-                      : 'bg-[#e5484d] hover:bg-[#f2555a]'
-                  }`}
+                      {chip.text}
+                    </span>
+                  );
+                })}
+              </div>
+            ) : (
+              isWaitingForOtherDefenderReaction &&
+              pendingReaction && (
+                <span
+                  role="status"
+                  className="inline-flex min-h-10 items-center rounded-lg border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/14 px-3 text-xs font-semibold text-[var(--pr-accent-gold)]"
                 >
-                  {p.reactionResult?.succeeded
-                    ? 'Attacco evitato dalla Reazione'
-                    : isSupportOrZeroPowerMove
-                      ? '✨ Risolvi Mossa'
-                      : '⚡ Risolvi Colpo'}
-                </button>
-              )}
-              {p.hitChecklist && p.onChangeHitChecklist && (
-                <button
-                  type="button"
-                  onClick={() => setShowHitExceptions((prev) => !prev)}
-                  aria-expanded={showHitExceptions}
-                  className="inline-flex min-h-10 items-center rounded-lg border border-[#303a4f] bg-[#151922] px-2.5 text-xs font-semibold text-slate-300 hover:bg-[#1c222e] hover:text-white"
-                >
-                  ⚙️ Eccezioni {showHitExceptions ? '▴' : '▾'}
-                </button>
-              )}
-            </>
-          ) : (
-            <>
-              {canApplyDamage && p.damageResult && (
-                <button
-                  type="button"
-                  onClick={p.onApplyDamage}
-                  className="min-h-10 rounded-lg bg-[#e5484d] px-3 text-xs font-bold text-white"
-                >
-                  Applica {p.damageResult.finalDamage} danni
-                </button>
-              )}
-              {canApplyEffects && (
-                <button
-                  type="button"
-                  onClick={p.onApplyEffects}
-                  className="min-h-10 rounded-lg bg-amber-400 px-3 text-xs font-bold text-slate-950"
-                >
-                  Applica effetti
-                </button>
-              )}
-            </>
-          )}
-          {p.captureResult?.caughtPokemon && (
-            <button
-              type="button"
-              onClick={p.onAddCaught}
-              className="min-h-10 rounded-lg bg-emerald-500 px-3 text-xs font-bold text-slate-950"
-            >
-              Aggiungi alla squadra
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={() => historyRef.current?.showModal()}
-            className="ml-auto inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-[#303a4f] px-3 text-xs font-semibold text-slate-300 hover:bg-[#1c222e]"
-          >
-            <History className="h-3.5 w-3.5" aria-hidden="true" />
-            Cronologia &amp; Dadi
-          </button>
-        </div>
-
-        {/* Mini-Checklist Eccezioni (chiusa di default) */}
-        {hit &&
-          controlsAttacker &&
-          showHitExceptions &&
-          p.hitChecklist &&
-          p.onChangeHitChecklist && (
-            <div className="mt-2.5 space-y-1.5 rounded-xl border border-[#283142] bg-[#151922] p-3 text-xs text-slate-200">
-              <label className="flex items-center gap-2">
-                <input
-                  type="checkbox"
-                  checked={p.hitChecklist.applyDamageAndRecoil}
-                  onChange={(e) =>
-                    p.onChangeHitChecklist?.({
-                      applyDamageAndRecoil: e.target.checked,
-                    })
-                  }
-                  className="h-4 w-4 rounded accent-amber-400"
-                />
-                <span>
-                  Danno netto (Vigore/Focalnastro), contraccolpo &amp;
-                  Assorbisfera
+                  ⏳ In attesa della reazione di {pendingReaction.defenderName}...
                 </span>
-              </label>
-              <label className="flex items-center gap-2">
-                <input
-                  type="checkbox"
-                  checked={p.hitChecklist.applyMoveEffectsAndChance}
-                  onChange={(e) =>
-                    p.onChangeHitChecklist?.({
-                      applyMoveEffectsAndChance: e.target.checked,
-                    })
-                  }
-                  className="h-4 w-4 rounded accent-amber-400"
-                />
-                <span>
-                  Stato garantito, Dadi Opp., Tentennamento/Intrappolato/Ricarica,
-                  cure &amp; stat
-                </span>
-              </label>
-              <label className="flex items-center gap-2">
-                <input
-                  type="checkbox"
-                  checked={p.hitChecklist.applyFieldDrainAndPivot}
-                  onChange={(e) =>
-                    p.onChangeHitChecklist?.({
-                      applyFieldDrainAndPivot: e.target.checked,
-                    })
-                  }
-                  className="h-4 w-4 rounded accent-amber-400"
-                />
-                <span>
-                  Meteo, Campo, Schermi, Trappole, Drain/Conchinella &amp;
-                  cambio Pivot
-                </span>
-              </label>
-              <label className="flex items-center gap-2">
-                <input
-                  type="checkbox"
-                  checked={p.hitChecklist.spendWillPoint}
-                  onChange={(e) =>
-                    p.onChangeHitChecklist?.({
-                      spendWillPoint: e.target.checked,
-                    })
-                  }
-                  className="h-4 w-4 rounded accent-amber-400"
-                />
-                <span>Spesa −1 PV per mosse con costo PV</span>
-              </label>
-              <label className="flex items-center gap-2">
-                <input
-                  type="checkbox"
-                  checked={p.hitChecklist.applyContactAndBerries}
-                  onChange={(e) =>
-                    p.onChangeHitChecklist?.({
-                      applyContactAndBerries: e.target.checked,
-                    })
-                  }
-                  className="h-4 w-4 rounded accent-amber-400"
-                />
-                <span>
-                  Contatto reale (Bitorzolelmo, Cartavetro, Corpodifuoco,
-                  Statico…), Arroganza &amp; Bacche
-                </span>
-              </label>
-            </div>
-          )}
-
-        {/* Azioni manuali singole residue in dettaglio secondario */}
-        {hit &&
-          controlsAttacker &&
-          p.onResolveHitOneTap &&
-          (canApplyDamage || canApplyEffects) && (
-            <details className="mt-2 rounded-xl border border-[#283142] bg-[#151922]/75 px-3 py-1.5 text-xs text-slate-300">
-              <summary className="cursor-pointer font-semibold text-slate-400 hover:text-slate-200">
-                Azioni manuali singole
-              </summary>
-              <div className="mt-2 flex flex-wrap items-center gap-2 pb-1">
+              )
+            )}
+            {hit && controlsAttacker && p.onResolveHitOneTap ? (
+              <>
+                {p.hitResolved ? (
+                  <div className="inline-flex flex-wrap items-center gap-2">
+                    <span className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-[var(--pr-accent-emerald)]/55 bg-[var(--pr-accent-emerald)]/14 px-3 text-xs font-extrabold text-[var(--pr-accent-emerald)]">
+                      ✅ Colpo risolto
+                    </span>
+                    {p.onUnlockHitResolved && (
+                      <button
+                        type="button"
+                        onClick={p.onUnlockHitResolved}
+                        className="min-h-9 px-1.5 text-xs font-semibold text-[var(--pr-text-muted)] underline hover:text-[var(--pr-text)]"
+                      >
+                        Riapplica / Sblocca
+                      </button>
+                    )}
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={p.reactionResult?.succeeded ?? false}
+                    onClick={p.onResolveHitOneTap}
+                    className={`inline-flex min-h-10 items-center gap-1.5 rounded-lg px-3.5 text-xs font-extrabold text-white shadow-sm transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45 ${
+                      isSupportOrZeroPowerMove
+                        ? 'bg-[var(--pr-accent-emerald)]'
+                        : 'bg-[var(--pr-accent-crimson)]'
+                    }`}
+                  >
+                    <D6SuccessIcon size={14} className="shrink-0" />
+                    {p.reactionResult?.succeeded
+                      ? 'Attacco evitato dalla Reazione'
+                      : isSupportOrZeroPowerMove
+                        ? '✨ Risolvi Mossa'
+                        : '⚡ Risolvi Colpo'}
+                  </button>
+                )}
+                {p.hitChecklist && p.onChangeHitChecklist && (
+                  <button
+                    type="button"
+                    onClick={() => setShowHitExceptions((prev) => !prev)}
+                    aria-expanded={showHitExceptions}
+                    className="pr-btn-secondary min-h-10 px-2.5 py-1.5 text-xs"
+                  >
+                    ⚙️ Eccezioni {showHitExceptions ? '▴' : '▾'}
+                  </button>
+                )}
+              </>
+            ) : (
+              <>
                 {canApplyDamage && p.damageResult && (
                   <button
                     type="button"
                     onClick={p.onApplyDamage}
-                    className="min-h-9 rounded-lg bg-[#e5484d]/85 px-3 text-xs font-bold text-white hover:bg-[#e5484d]"
+                    className="pr-btn-primary min-h-10 px-3 py-1.5 text-xs"
                   >
-                    Applica solo {p.damageResult.finalDamage} danni
+                    Applica{' '}
+                    <span className="font-mono-num">
+                      {p.damageResult.finalDamage}
+                    </span>{' '}
+                    danni
                   </button>
                 )}
                 {canApplyEffects && (
                   <button
                     type="button"
                     onClick={p.onApplyEffects}
-                    className="min-h-9 rounded-lg bg-amber-400/90 px-3 text-xs font-bold text-slate-950 hover:bg-amber-300"
+                    className="min-h-10 rounded-lg border-2 border-[var(--pr-accent-gold)] bg-[var(--pr-accent-gold)]/18 px-3 text-xs font-extrabold text-[var(--pr-text)] hover:bg-[var(--pr-accent-gold)]/28"
                   >
-                    Applica solo effetti
+                    Applica effetti
                   </button>
                 )}
-              </div>
-            </details>
-          )}
-        {p.addedCaughtMsg && (
-          <div
-            role="status"
-            className={`mt-2.5 rounded-xl border px-3 py-2 text-xs font-semibold ${
-              p.addedCaughtMsg.includes('Box PC')
-                ? 'border-sky-400/50 bg-sky-500/15 text-sky-100'
-                : 'border-emerald-400/40 bg-emerald-500/15 text-emerald-200'
-            }`}
-          >
-            {p.addedCaughtMsg}
+              </>
+            )}
+            {p.captureResult?.caughtPokemon && (
+              <button
+                type="button"
+                onClick={p.onAddCaught}
+                className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-[var(--pr-accent-emerald)] px-3 text-xs font-extrabold text-white transition-opacity hover:opacity-90"
+              >
+                <PokeballIcon size={14} className="shrink-0" />
+                Aggiungi alla squadra
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => historyRef.current?.showModal()}
+              className="pr-btn-secondary ml-auto min-h-10 px-3 py-1.5 text-xs"
+            >
+              <History className="h-3.5 w-3.5" aria-hidden="true" />
+              Cronologia &amp; Dadi
+            </button>
           </div>
-        )}
+
+          {/* Mini-Checklist Eccezioni (chiusa di default) */}
+          {hit &&
+            controlsAttacker &&
+            showHitExceptions &&
+            p.hitChecklist &&
+            p.onChangeHitChecklist && (
+              <div className="pr-panel-inset mt-2.5 space-y-1.5 p-3 text-xs text-[var(--pr-text)]">
+                <label className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={p.hitChecklist.applyDamageAndRecoil}
+                    onChange={(e) =>
+                      p.onChangeHitChecklist?.({
+                        applyDamageAndRecoil: e.target.checked,
+                      })
+                    }
+                    className="h-4 w-4 rounded accent-[var(--pr-accent-crimson)]"
+                  />
+                  <span>
+                    Danno netto (Vigore/Focalnastro), contraccolpo &amp;
+                    Assorbisfera
+                  </span>
+                </label>
+                <label className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={p.hitChecklist.applyMoveEffectsAndChance}
+                    onChange={(e) =>
+                      p.onChangeHitChecklist?.({
+                        applyMoveEffectsAndChance: e.target.checked,
+                      })
+                    }
+                    className="h-4 w-4 rounded accent-[var(--pr-accent-crimson)]"
+                  />
+                  <span>
+                    Stato garantito, Dadi Opp., Tentennamento/Intrappolato/Ricarica,
+                    cure &amp; stat
+                  </span>
+                </label>
+                <label className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={p.hitChecklist.applyFieldDrainAndPivot}
+                    onChange={(e) =>
+                      p.onChangeHitChecklist?.({
+                        applyFieldDrainAndPivot: e.target.checked,
+                      })
+                    }
+                    className="h-4 w-4 rounded accent-[var(--pr-accent-crimson)]"
+                  />
+                  <span>
+                    Meteo, Campo, Schermi, Trappole, Drain/Conchinella &amp;
+                    cambio Pivot
+                  </span>
+                </label>
+                <label className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={p.hitChecklist.spendWillPoint}
+                    onChange={(e) =>
+                      p.onChangeHitChecklist?.({
+                        spendWillPoint: e.target.checked,
+                      })
+                    }
+                    className="h-4 w-4 rounded accent-[var(--pr-accent-crimson)]"
+                  />
+                  <span>Spesa −1 PV per mosse con costo PV</span>
+                </label>
+                <label className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={p.hitChecklist.applyContactAndBerries}
+                    onChange={(e) =>
+                      p.onChangeHitChecklist?.({
+                        applyContactAndBerries: e.target.checked,
+                      })
+                    }
+                    className="h-4 w-4 rounded accent-[var(--pr-accent-crimson)]"
+                  />
+                  <span>
+                    Contatto reale (Bitorzolelmo, Cartavetro, Corpodifuoco,
+                    Statico…), Arroganza &amp; Bacche
+                  </span>
+                </label>
+              </div>
+            )}
+
+          {/* Azioni manuali singole residue in dettaglio secondario */}
+          {hit &&
+            controlsAttacker &&
+            p.onResolveHitOneTap &&
+            (canApplyDamage || canApplyEffects) && (
+              <details className="pr-panel-inset mt-2 px-3 py-1.5 text-xs text-[var(--pr-text-muted)]">
+                <summary className="cursor-pointer font-semibold text-[var(--pr-text-muted)] hover:text-[var(--pr-text)]">
+                  Azioni manuali singole
+                </summary>
+                <div className="mt-2 flex flex-wrap items-center gap-2 pb-1">
+                  {canApplyDamage && p.damageResult && (
+                    <button
+                      type="button"
+                      onClick={p.onApplyDamage}
+                      className="pr-btn-primary min-h-9 px-3 py-1 text-xs"
+                    >
+                      Applica solo {p.damageResult.finalDamage} danni
+                    </button>
+                  )}
+                  {canApplyEffects && (
+                    <button
+                      type="button"
+                      onClick={p.onApplyEffects}
+                      className="min-h-9 rounded-lg border border-[var(--pr-accent-gold)]/60 bg-[var(--pr-accent-gold)]/16 px-3 text-xs font-bold text-[var(--pr-text)] hover:bg-[var(--pr-accent-gold)]/24"
+                    >
+                      Applica solo effetti
+                    </button>
+                  )}
+                </div>
+              </details>
+            )}
+          {p.addedCaughtMsg && (
+            <div
+              role="status"
+              className={`mt-2.5 rounded-xl border px-3 py-2 text-xs font-semibold ${
+                p.addedCaughtMsg.includes('Box PC')
+                  ? 'border-[var(--pr-accent-sky)]/50 bg-[var(--pr-accent-sky)]/14 text-[var(--pr-accent-sky)]'
+                  : 'border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-accent-emerald)]/14 text-[var(--pr-accent-emerald)]'
+              }`}
+            >
+              {p.addedCaughtMsg}
+            </div>
+          )}
+        </div>
       </section>
 
       {/* Banner 1-tocco Tentennamento / Ricarica e pulsante assistito Concludi Turno */}
@@ -3018,7 +3161,7 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
             <button
               type="button"
               onClick={p.onConsumeBlockingStatusAndAdvance}
-              className="flex min-h-12 w-full items-center justify-between gap-2 rounded-2xl border-2 border-rose-400/70 bg-rose-500/20 px-4 py-2.5 text-left text-xs font-extrabold text-rose-100 transition-colors hover:bg-rose-500/30"
+              className="pr-card-editorial flex min-h-12 w-full items-center justify-between gap-2 border-2 border-[var(--pr-accent-crimson)]/70 px-4 py-2.5 text-left text-xs font-extrabold text-[var(--pr-accent-crimson)] transition-colors hover:bg-[var(--pr-surface-hover)]"
             >
               <span>
                 ⚡ {activeTurnEntry.displayName} non può agire (
@@ -3032,10 +3175,10 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
             <button
               type="button"
               onClick={p.onCompleteTurn}
-              className={`flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl px-4 py-2.5 text-sm font-extrabold transition-colors ${
+              className={`font-display flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl px-4 py-2.5 text-sm font-extrabold text-white transition-opacity hover:opacity-90 ${
                 p.hitResolved || nextTurnPreview?.shouldEndRound
-                  ? 'bg-emerald-500 text-slate-950 ring-2 ring-emerald-300/80 shadow-md shadow-emerald-500/25 hover:bg-emerald-400'
-                  : 'bg-sky-500 text-slate-950 hover:bg-sky-400'
+                  ? 'bg-[var(--pr-accent-emerald)] ring-2 ring-[var(--pr-accent-emerald)]/40 shadow-sm'
+                  : 'bg-[var(--pr-accent-sky)]'
               }`}
             >
               <SkipForward className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -3088,114 +3231,132 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                 key={`pending-react-card-${prompt.id}`}
                 role="region"
                 aria-label={`Finestra di Reazione Live per ${prompt.defenderName}`}
-                className="space-y-3 rounded-2xl border-2 border-sky-400/75 bg-sky-500/15 p-3.5 text-sky-50 shadow-sm"
+                className="pr-card-editorial border-2 border-[var(--pr-accent-sky)]/75"
               >
-                <div className="space-y-1">
-                  <p className="text-sm font-extrabold leading-snug text-sky-100">
-                    🛡️ {prompt.defenderName} sotto attacco da{' '}
-                    {prompt.attackerName} ({prompt.moveName} • {succText})
-                  </p>
-                  {redirectedFromName && (
-                    <p className="text-[11px] font-bold text-amber-200">
-                      🔀 Rediretto da {redirectedFromName}
+                <div className="space-y-3 p-3.5 text-[var(--pr-text)]">
+                  <div className="space-y-1">
+                    <p className="font-display text-sm font-extrabold leading-snug text-[var(--pr-accent-sky)]">
+                      🛡️ {prompt.defenderName} sotto attacco da{' '}
+                      {prompt.attackerName} ({prompt.moveName} • {succText})
                     </p>
-                  )}
-                  <p className="font-mono-num text-[11px] font-semibold text-sky-200/90">
-                    Azioni nel Round: {defActionsUsed}/
-                    {SOFT_MAX_ACTIONS_PER_ROUND}
-                    {defPenalty > 0
-                      ? ` • Penalità reazione: −${defPenalty}d6`
-                      : ' • Nessuna penalità dadi'}
-                  </p>
-                </div>
-
-                <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
-                  <button
-                    type="button"
-                    disabled={Boolean(prompt.isNeverMiss)}
-                    onClick={() =>
-                      useById
-                        ? p.onResolvePendingReactionById?.(prompt, 'dodge')
-                        : p.onReaction('evasion')
-                    }
-                    className="flex min-h-12 flex-col items-center justify-center rounded-xl bg-sky-500 px-4 py-2 text-sm font-extrabold text-slate-950 transition-colors hover:bg-sky-400 disabled:cursor-not-allowed disabled:opacity-45"
-                  >
-                    <span>💨 Schiva</span>
-                    {prompt.isNeverMiss && (
-                      <span className="text-[10px] font-bold">Infallibile</span>
+                    {redirectedFromName && (
+                      <p className="text-[11px] font-bold text-[var(--pr-accent-gold)]">
+                        🔀 Rediretto da {redirectedFromName}
+                      </p>
                     )}
-                  </button>
+                    <p className="font-mono-num text-[11px] font-semibold text-[var(--pr-text-muted)]">
+                      Azioni nel Round: {defActionsUsed}/
+                      {SOFT_MAX_ACTIONS_PER_ROUND}
+                      {defPenalty > 0
+                        ? ` • Penalità reazione: −${defPenalty}d6`
+                        : ' • Nessuna penalità dadi'}
+                    </p>
+                  </div>
 
-                  <button
-                    type="button"
-                    disabled={!canClashPending}
-                    onClick={() =>
-                      useById
-                        ? p.onResolvePendingReactionById?.(prompt, 'clash')
-                        : p.onReaction('clash')
-                    }
-                    className="flex min-h-12 flex-col items-center justify-center rounded-xl border-2 border-violet-400/70 bg-violet-500/25 px-4 py-2 text-sm font-extrabold text-violet-100 transition-colors hover:bg-violet-500/35 disabled:cursor-not-allowed disabled:opacity-40"
-                  >
-                    <span>⚔️ Contrasta</span>
-                  </button>
-
-                  {reactionMoves.map((entry) => (
-                    <button
-                      key={`live-react-${prompt.id}-${entry.move.id}`}
-                      type="button"
-                      disabled={Boolean(entry.targetImmune)}
-                      title={entry.immuneReason}
-                      onClick={() =>
-                        useById
-                          ? p.onResolvePendingReactionById?.(
-                              prompt,
-                              'reaction_move',
-                              entry.move,
-                            )
-                          : p.onUseReactionMove('defender', entry.move)
-                      }
-                      className={`flex min-h-12 flex-col items-center justify-center rounded-xl border-2 px-3.5 py-2 text-xs font-extrabold transition-colors ${
-                        entry.targetImmune
-                          ? 'cursor-not-allowed border-slate-500/50 bg-slate-800/50 text-slate-300 opacity-70'
-                          : 'border-cyan-400/70 bg-cyan-500/20 text-cyan-100 hover:bg-cyan-500/30'
-                      }`}
-                    >
-                      <span className="flex flex-wrap items-center justify-center gap-1">
-                        <span>⚡ {entry.move.nameIt}</span>
-                        {entry.priorityTag && (
-                          <span className="rounded bg-violet-500/30 px-1 py-0.5 text-[9px] font-bold text-violet-100">
-                            [{entry.priorityTag}]
-                          </span>
-                        )}
-                      </span>
-                      <span className="text-[10px] font-semibold text-cyan-200/80">
-                        {entry.targetImmune
-                          ? 'Buio immune a Burla'
-                          : entry.move.reaction
-                            ? `Reazione ${entry.move.reaction}`
-                            : entry.move.lateReaction
-                              ? `Tardiva ${entry.move.lateReaction}`
-                              : 'Reazione 1'}
-                      </span>
-                    </button>
-                  ))}
-
-                  {(useById || p.onResolvePendingReactionTakeHit) && (
+                  <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
                     <button
                       type="button"
+                      disabled={Boolean(prompt.isNeverMiss)}
                       onClick={() =>
                         useById
-                          ? p.onResolvePendingReactionById?.(prompt, 'take_hit')
-                          : p.onResolvePendingReactionTakeHit?.()
+                          ? p.onResolvePendingReactionById?.(prompt, 'dodge')
+                          : p.onReaction('evasion')
                       }
-                      className="flex min-h-12 flex-col items-center justify-center rounded-xl border-2 border-slate-500/70 bg-[#10141c] px-4 py-2 text-sm font-bold text-slate-200 transition-colors hover:bg-[#1c222e]"
+                      className="flex min-h-12 flex-col items-center justify-center rounded-xl bg-[var(--pr-accent-sky)] px-4 py-2 text-sm font-extrabold text-white transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45"
                     >
-                      <span>💥 Incassa</span>
-                      <span className="text-[10px] font-normal text-slate-400">
-                        0 azioni
+                      <span className="inline-flex items-center gap-1.5">
+                        <D6SuccessIcon size={15} className="shrink-0" />
+                        Schiva
+                      </span>
+                      {prompt.isNeverMiss && (
+                        <span className="text-[10px] font-bold opacity-90">
+                          Infallibile
+                        </span>
+                      )}
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={!canClashPending}
+                      onClick={() =>
+                        useById
+                          ? p.onResolvePendingReactionById?.(prompt, 'clash')
+                          : p.onReaction('clash')
+                      }
+                      className="flex min-h-12 flex-col items-center justify-center rounded-xl border-2 border-[var(--pr-accent-violet)]/70 bg-[var(--pr-accent-violet)]/16 px-4 py-2 text-sm font-extrabold text-[var(--pr-accent-violet)] transition-colors hover:bg-[var(--pr-accent-violet)]/24 disabled:cursor-not-allowed disabled:opacity-40"
+                    >
+                      <span className="inline-flex items-center gap-1.5">
+                        <D6SuccessIcon size={15} className="shrink-0" />
+                        Contrasta
                       </span>
                     </button>
-                  )}
+
+                    {reactionMoves.map((entry) => (
+                      <button
+                        key={`live-react-${prompt.id}-${entry.move.id}`}
+                        type="button"
+                        disabled={Boolean(entry.targetImmune)}
+                        title={entry.immuneReason}
+                        onClick={() =>
+                          useById
+                            ? p.onResolvePendingReactionById?.(
+                                prompt,
+                                'reaction_move',
+                                entry.move,
+                              )
+                            : p.onUseReactionMove('defender', entry.move)
+                        }
+                        className={`flex min-h-12 flex-col items-center justify-center rounded-xl border-2 px-3.5 py-2 text-xs font-extrabold transition-colors ${
+                          entry.targetImmune
+                            ? 'cursor-not-allowed border-[var(--pr-border)] bg-[var(--pr-surface-inset)] text-[var(--pr-text-muted)] opacity-65'
+                            : 'border-[var(--pr-accent-teal)]/70 bg-[var(--pr-accent-teal)]/14 text-[var(--pr-accent-teal)] hover:bg-[var(--pr-accent-teal)]/22'
+                        }`}
+                      >
+                        <span className="flex flex-wrap items-center justify-center gap-1">
+                          <MoveCategoryIcon
+                            category={entry.move.category}
+                            size={13}
+                            className="shrink-0"
+                          />
+                          <span>{entry.move.nameIt}</span>
+                          {entry.priorityTag && (
+                            <span className="rounded border border-[var(--pr-accent-violet)]/45 bg-[var(--pr-accent-violet)]/14 px-1 py-0.5 text-[9px] font-bold text-[var(--pr-accent-violet)]">
+                              [{entry.priorityTag}]
+                            </span>
+                          )}
+                        </span>
+                        <span className="text-[10px] font-semibold text-[var(--pr-text-muted)]">
+                          {entry.targetImmune
+                            ? 'Buio immune a Burla'
+                            : entry.move.reaction
+                              ? `Reazione ${entry.move.reaction}`
+                              : entry.move.lateReaction
+                                ? `Tardiva ${entry.move.lateReaction}`
+                                : 'Reazione 1'}
+                        </span>
+                      </button>
+                    ))}
+
+                    {(useById || p.onResolvePendingReactionTakeHit) && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          useById
+                            ? p.onResolvePendingReactionById?.(
+                                prompt,
+                                'take_hit',
+                              )
+                            : p.onResolvePendingReactionTakeHit?.()
+                        }
+                        className="flex min-h-12 flex-col items-center justify-center rounded-xl border-2 border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-4 py-2 text-sm font-bold text-[var(--pr-text)] transition-colors hover:bg-[var(--pr-surface-hover)]"
+                      >
+                        <span>💥 Incassa</span>
+                        <span className="text-[10px] font-normal text-[var(--pr-text-muted)]">
+                          0 azioni
+                        </span>
+                      </button>
+                    )}
+                  </div>
                 </div>
               </section>
             );
@@ -3210,67 +3371,70 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
           <section
             role="status"
             aria-label="Riepilogo colpo multi-bersaglio"
-            className="space-y-2 rounded-2xl border border-emerald-400/45 bg-emerald-500/10 p-3 text-xs text-slate-100"
+            className="pr-card-editorial border border-[var(--pr-accent-emerald)]/55"
           >
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="font-extrabold text-emerald-200">
-                📊 Esito {p.lastMultiTargetSummary.moveName}
-              </p>
-              {p.lastMultiTargetSummary.moxieGain > 0 && (
-                <span className="rounded-md border border-orange-400/60 bg-orange-500/20 px-2 py-0.5 text-[10px] font-black text-orange-100">
-                  🔥 Arroganza +{p.lastMultiTargetSummary.moxieGain} Forza!
-                </span>
+            <div className="space-y-2 p-3 text-xs text-[var(--pr-text)]">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="font-display font-extrabold text-[var(--pr-accent-emerald)]">
+                  📊 Esito {p.lastMultiTargetSummary.moveName}
+                </p>
+                {p.lastMultiTargetSummary.moxieGain > 0 && (
+                  <span className="rounded-md border border-[var(--pr-accent-gold)]/55 bg-[var(--pr-accent-gold)]/15 px-2 py-0.5 text-[10px] font-black text-[var(--pr-accent-gold)]">
+                    🔥 Arroganza +{p.lastMultiTargetSummary.moxieGain} Forza!
+                  </span>
+                )}
+              </div>
+              {p.lastMultiTargetSummary.redirectionNote && (
+                <p className="text-[11px] font-semibold text-[var(--pr-accent-gold)]">
+                  {p.lastMultiTargetSummary.redirectionNote}
+                </p>
+              )}
+              {p.lastMultiTargetSummary.rows.length > 0 && (
+                <div className="grid gap-1.5 sm:grid-cols-2">
+                  {p.lastMultiTargetSummary.rows.map((row) => (
+                    <div
+                      key={`p-mts-${row.targetRefId}`}
+                      className={`flex flex-wrap items-center justify-between gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] ${
+                        row.isKo
+                          ? 'border-[var(--pr-accent-crimson)]/50 bg-[var(--pr-accent-crimson)]/12'
+                          : 'border-[var(--pr-border)] bg-[var(--pr-surface-alt)]'
+                      }`}
+                    >
+                      <div className="flex min-w-0 items-center gap-1.5">
+                        <span className="truncate font-bold text-[var(--pr-text)]">
+                          {row.targetName}
+                        </span>
+                        {row.effectivenessLabel && (
+                          <span
+                            className={`rounded px-1 py-0.5 text-[9px] font-bold ${
+                              row.effectivenessClass ??
+                              'border border-[var(--pr-border)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)]'
+                            }`}
+                          >
+                            {row.effectivenessLabel}
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-1">
+                        <span className="font-mono-num font-semibold text-[var(--pr-text)]">
+                          {row.outcomeText}
+                        </span>
+                        {row.badgeText && (
+                          <span className="rounded border border-[var(--pr-accent-teal)]/45 bg-[var(--pr-accent-teal)]/14 px-1.5 py-0.5 text-[9px] font-bold text-[var(--pr-accent-teal)]">
+                            {row.badgeText}
+                          </span>
+                        )}
+                        {row.isKo && (
+                          <span className="rounded bg-[var(--pr-accent-crimson)] px-1.5 py-0.5 text-[9px] font-black text-white">
+                            💀 KO!
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
               )}
             </div>
-            {p.lastMultiTargetSummary.redirectionNote && (
-              <p className="text-[11px] font-semibold text-amber-200">
-                {p.lastMultiTargetSummary.redirectionNote}
-              </p>
-            )}
-            {p.lastMultiTargetSummary.rows.length > 0 && (
-              <div className="grid gap-1.5 sm:grid-cols-2">
-                {p.lastMultiTargetSummary.rows.map((row) => (
-                  <div
-                    key={`p-mts-${row.targetRefId}`}
-                    className={`flex flex-wrap items-center justify-between gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] ${
-                      row.isKo
-                        ? 'border-red-400/50 bg-red-500/15'
-                        : 'border-[#303a4f] bg-[#10141c]'
-                    }`}
-                  >
-                    <div className="flex min-w-0 items-center gap-1.5">
-                      <span className="truncate font-bold text-slate-100">
-                        {row.targetName}
-                      </span>
-                      {row.effectivenessLabel && (
-                        <span
-                          className={`rounded px-1 py-0.5 text-[9px] font-bold ${
-                            row.effectivenessClass ?? 'bg-slate-700 text-slate-200'
-                          }`}
-                        >
-                          {row.effectivenessLabel}
-                        </span>
-                      )}
-                    </div>
-                    <div className="flex items-center gap-1">
-                      <span className="font-mono-num font-semibold text-slate-200">
-                        {row.outcomeText}
-                      </span>
-                      {row.badgeText && (
-                        <span className="rounded bg-cyan-500/25 px-1.5 py-0.5 text-[9px] font-bold text-cyan-100">
-                          {row.badgeText}
-                        </span>
-                      )}
-                      {row.isKo && (
-                        <span className="rounded bg-red-500/30 px-1.5 py-0.5 text-[9px] font-black text-red-100">
-                          💀 KO!
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
           </section>
         )}
 
@@ -3279,40 +3443,51 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
         <section
           role="status"
           aria-label="Mossa a 2 turni pronta"
-          className={`flex flex-wrap items-center justify-between gap-2 rounded-2xl border-2 px-3.5 py-2.5 text-xs ${
+          className={`pr-card-editorial border-2 ${
             attackerIsOutOfRange
-              ? 'border-sky-400/70 bg-sky-500/15 text-sky-100'
-              : 'border-amber-400/70 bg-amber-500/15 text-amber-100'
+              ? 'border-[var(--pr-accent-sky)]/70'
+              : 'border-[var(--pr-accent-gold)]/70'
           }`}
         >
-          <div className="font-extrabold">
-            {attackerIsOutOfRange ? '🕳️' : '⚡'} {p.attacker.nickname} è pronto:{' '}
-            <span className="underline">{attackerPendingTwoTurn.moveNameIt}</span>{' '}
-            (Turno 2/2)
-          </div>
-          <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
-            {p.onReleaseTwoTurnMove && (
-              <button
-                type="button"
-                onClick={() => {
-                  p.onReleaseTwoTurnMove?.();
-                  setPanel(null);
-                }}
-                className="min-h-11 flex-1 rounded-xl bg-amber-400 px-3.5 py-2 text-xs font-extrabold text-slate-950 shadow-sm hover:bg-amber-300 sm:flex-none"
-              >
-                ⚡ {p.attacker.nickname} è pronto: Rilascia{' '}
-                {attackerPendingTwoTurn.moveNameIt}!
-              </button>
-            )}
-            {p.onCancelTwoTurnMove && (
-              <button
-                type="button"
-                onClick={p.onCancelTwoTurnMove}
-                className="min-h-11 rounded-xl border border-slate-500/60 bg-[#10141c]/85 px-3 py-2 text-xs font-bold text-slate-200 hover:bg-[#1c222e]"
-              >
-                Annulla carica
-              </button>
-            )}
+          <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 text-xs text-[var(--pr-text)]">
+            <div
+              className={`font-display text-sm font-extrabold ${
+                attackerIsOutOfRange
+                  ? 'text-[var(--pr-accent-sky)]'
+                  : 'text-[var(--pr-accent-gold)]'
+              }`}
+            >
+              {attackerIsOutOfRange ? '🕳️' : '⚡'} {p.attacker.nickname} è
+              pronto:{' '}
+              <span className="underline">
+                {attackerPendingTwoTurn.moveNameIt}
+              </span>{' '}
+              (Turno 2/2)
+            </div>
+            <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+              {p.onReleaseTwoTurnMove && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    p.onReleaseTwoTurnMove?.();
+                    setPanel(null);
+                  }}
+                  className="pr-btn-primary min-h-11 flex-1 px-3.5 py-2 text-xs sm:flex-none"
+                >
+                  <D6SuccessIcon size={14} className="shrink-0" />
+                  Rilascia {attackerPendingTwoTurn.moveNameIt}!
+                </button>
+              )}
+              {p.onCancelTwoTurnMove && (
+                <button
+                  type="button"
+                  onClick={p.onCancelTwoTurnMove}
+                  className="pr-btn-secondary min-h-11 px-3 py-2 text-xs"
+                >
+                  Annulla carica
+                </button>
+              )}
+            </div>
           </div>
         </section>
       )}
@@ -3324,9 +3499,15 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
             type="button"
             aria-expanded={panel === 'fight'}
             onClick={() => togglePanel('fight')}
-            className={`col-span-2 sm:col-span-1 ${menuBtn('fight', 'border-[#e5484d] bg-[#e5484d]')}`}
+            className={`col-span-2 sm:col-span-1 ${menuBtn(
+              'fight',
+              'border-[var(--pr-accent-crimson)] bg-[var(--pr-accent-crimson)] text-white',
+            )}`}
           >
-            <Swords className="mr-1 inline h-4 w-4" aria-hidden="true" />
+            <Swords
+              className={`h-4 w-4 shrink-0 ${panel === 'fight' ? 'text-white' : 'text-[var(--pr-accent-crimson)]'}`}
+              aria-hidden="true"
+            />
             LOTTA
           </button>
           <button
@@ -3336,39 +3517,57 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
               setBagFeedback(null);
               togglePanel('bag');
             }}
-            className={menuBtn('bag', 'border-teal-500 bg-teal-600')}
+            className={menuBtn(
+              'bag',
+              'border-[var(--pr-accent-gold)] bg-[var(--pr-accent-gold)]/20 text-[var(--pr-text)] ring-2 ring-[var(--pr-accent-gold)]/40',
+            )}
           >
-            <Backpack className="mr-1 inline h-4 w-4" aria-hidden="true" />
+            <Backpack
+              className="h-4 w-4 shrink-0 text-[var(--pr-accent-gold)]"
+              aria-hidden="true"
+            />
             BORSA
           </button>
           <button
             type="button"
             aria-expanded={panel === 'capture'}
             onClick={() => togglePanel('capture')}
-            className={menuBtn('capture', 'border-amber-500 bg-amber-500')}
+            className={menuBtn(
+              'capture',
+              'border-[var(--pr-accent-sky)] bg-[var(--pr-accent-sky)] text-white',
+            )}
           >
-            <Dices className="mr-1 inline h-4 w-4" aria-hidden="true" />
+            <PokeballIcon
+              size={16}
+              className={`shrink-0 ${panel === 'capture' ? 'text-white' : 'text-[var(--pr-accent-sky)]'}`}
+            />
             CATTURA
           </button>
           <button
             type="button"
             aria-expanded={panel === 'team'}
             onClick={() => togglePanel('team')}
-            className={`${menuBtn('team', 'border-emerald-600 bg-emerald-600')} ${
+            className={`${menuBtn(
+              'team',
+              'border-[var(--pr-accent-emerald)] bg-[var(--pr-accent-emerald)] text-white',
+            )} ${
               (hasPivot || isAttackerKo) && panel !== 'team'
-                ? 'ring-2 ring-emerald-400/80'
+                ? 'ring-2 ring-[var(--pr-accent-emerald)]/75'
                 : ''
             }`}
           >
-            <Users className="mr-1 inline h-4 w-4" aria-hidden="true" />
+            <PokeballIcon
+              size={16}
+              className={`shrink-0 ${panel === 'team' ? 'text-white' : 'text-[var(--pr-accent-emerald)]'}`}
+            />
             SQUADRA
             {hasPivot && (
-              <span className="ml-1 rounded bg-sky-500/30 px-1 py-0.5 text-[9px] font-black text-sky-100">
+              <span className="rounded bg-[var(--pr-accent-sky)] px-1 py-0.5 text-[9px] font-black text-white">
                 PIVOT
               </span>
             )}
             {!hasPivot && isAttackerKo && (
-              <span className="ml-1 rounded bg-red-500/30 px-1 py-0.5 text-[9px] font-black text-red-100">
+              <span className="rounded bg-[var(--pr-accent-crimson)] px-1 py-0.5 text-[9px] font-black text-white">
                 KO
               </span>
             )}
@@ -3377,21 +3576,27 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
             type="button"
             aria-expanded={panel === 'actions'}
             onClick={() => togglePanel('actions')}
-            className={menuBtn('actions', 'border-sky-600 bg-sky-600')}
+            className={menuBtn(
+              'actions',
+              'border-[var(--pr-accent-teal)] bg-[var(--pr-accent-teal)] text-white',
+            )}
           >
-            <Zap className="mr-1 inline h-4 w-4" aria-hidden="true" />
+            <D6SuccessIcon
+              size={16}
+              className={`shrink-0 ${panel === 'actions' ? 'text-white' : 'text-[var(--pr-accent-teal)]'}`}
+            />
             AZIONI
           </button>
         </div>
 
         {panel === 'fight' && (
-          <div className="space-y-3 rounded-2xl border border-[#283142] bg-[#151922] p-3">
+          <div className="pr-card space-y-3 p-3">
             {!p.attacker ? (
-              <p className="text-sm text-slate-400">
+              <p className="text-sm text-[var(--pr-text-muted)]">
                 Scegli un Pokémon in campo con SQUADRA.
               </p>
             ) : moves.length === 0 ? (
-              <p className="text-sm text-slate-400">
+              <p className="text-sm text-[var(--pr-text-muted)]">
                 Questo Pokémon non conosce nessuna mossa.
               </p>
             ) : (
@@ -3434,25 +3639,25 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                     return (
                       <div
                         aria-label="Trasformazioni disponibili"
-                        className="flex flex-wrap items-center gap-1.5 rounded-xl border border-purple-500/30 bg-[#10141c] p-2"
+                        className="pr-panel-inset flex flex-wrap items-center gap-1.5 border-[var(--pr-accent-violet)]/40 p-2"
                       >
                         {showMega &&
                           (isMegaActive ? (
                             <>
-                              <span className="rounded-lg border border-purple-400/60 bg-purple-500/25 px-2 py-1 text-[11px] font-extrabold text-purple-100">
+                              <span className="rounded-lg border border-[var(--pr-accent-violet)]/60 bg-[var(--pr-accent-violet)]/16 px-2 py-1 text-[11px] font-extrabold text-[var(--pr-accent-violet)]">
                                 Mega Attiva
                               </span>
                               <button
                                 type="button"
                                 onClick={p.onMaintainMega}
-                                className="min-h-8 rounded-lg border border-purple-400/40 bg-purple-500/15 px-2 text-[11px] font-bold text-purple-200 hover:bg-purple-500/25"
+                                className="min-h-8 rounded-lg border border-[var(--pr-accent-violet)]/45 bg-[var(--pr-accent-violet)]/12 px-2 text-[11px] font-bold text-[var(--pr-accent-violet)] hover:bg-[var(--pr-accent-violet)]/22"
                               >
                                 Mantieni (−1)
                               </button>
                               <button
                                 type="button"
                                 onClick={p.onEndTransform}
-                                className="min-h-8 rounded-lg border border-[#303a4f] bg-[#151922] px-2 text-[11px] font-semibold text-slate-300 hover:bg-[#1c222e]"
+                                className="pr-btn-secondary min-h-8 px-2 py-1 text-[11px]"
                               >
                                 Termina
                               </button>
@@ -3461,11 +3666,11 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                             <button
                               type="button"
                               onClick={p.onActivateMega}
-                              className="min-h-9 rounded-lg border border-purple-400/60 bg-purple-500/20 px-2.5 text-xs font-extrabold text-purple-100 hover:bg-purple-500/30"
+                              className="min-h-9 rounded-lg border border-[var(--pr-accent-violet)]/60 bg-[var(--pr-accent-violet)]/15 px-2.5 text-xs font-extrabold text-[var(--pr-accent-violet)] hover:bg-[var(--pr-accent-violet)]/24"
                             >
                               Megaevolvi
                               {!freeTransform && (
-                                <span className="ml-1 font-mono-num text-[10px] text-purple-200/80">
+                                <span className="ml-1 font-mono-num text-[10px] opacity-85">
                                   ({availTransforms.mega.chargesRemaining})
                                 </span>
                               )}
@@ -3492,10 +3697,10 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                                 );
                               }
                             }}
-                            className={`min-h-9 rounded-lg border px-2.5 text-xs font-extrabold transition-colors ${
+                            className={`min-h-9 rounded-lg border-2 px-2.5 text-xs font-extrabold transition-colors ${
                               p.useZMoveNext
-                                ? 'border-amber-300 bg-amber-400 text-slate-950 shadow-sm shadow-amber-400/40'
-                                : 'border-amber-400/60 bg-amber-500/15 text-amber-100 hover:bg-amber-500/25'
+                                ? 'border-[var(--pr-accent-gold)] bg-[var(--pr-accent-gold)]/22 text-[var(--pr-text)] ring-2 ring-[var(--pr-accent-gold)]/45'
+                                : 'border-[var(--pr-accent-gold)]/55 bg-[var(--pr-accent-gold)]/12 text-[var(--pr-accent-gold)] hover:bg-[var(--pr-accent-gold)]/20'
                             }`}
                           >
                             Mossa Z{' '}
@@ -3507,7 +3712,7 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
 
                         {showDyna &&
                           (isAttackerDynamax ? (
-                            <span className="rounded-lg border border-pink-400/60 bg-pink-500/25 px-2.5 py-1 text-[11px] font-extrabold text-pink-100">
+                            <span className="rounded-lg border border-[var(--pr-accent-crimson)]/60 bg-[var(--pr-accent-crimson)]/16 px-2.5 py-1 text-[11px] font-extrabold text-[var(--pr-accent-crimson)]">
                               {isAttackerGigamax ? 'GIGAMAX' : 'DYNAMAX'}
                               {attackerTransform?.roundsRemaining
                                 ? ` • ${attackerTransform.roundsRemaining}R`
@@ -3521,7 +3726,7 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                                   availTransforms.dynamax.isGigamax,
                                 )
                               }
-                              className="min-h-9 rounded-lg border border-pink-400/60 bg-pink-500/20 px-2.5 text-xs font-extrabold text-pink-100 hover:bg-pink-500/30"
+                              className="min-h-9 rounded-lg border border-[var(--pr-accent-crimson)]/60 bg-[var(--pr-accent-crimson)]/14 px-2.5 text-xs font-extrabold text-[var(--pr-accent-crimson)] hover:bg-[var(--pr-accent-crimson)]/22"
                             >
                               {availTransforms.dynamax.isGigamax
                                 ? 'Gigamax (3R)'
@@ -3531,14 +3736,14 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
 
                         {showTera &&
                           (isTeraActive ? (
-                            <span className="rounded-lg border border-sky-400/60 bg-sky-500/25 px-2.5 py-1 text-[11px] font-extrabold text-sky-100">
+                            <span className="rounded-lg border border-[var(--pr-accent-sky)]/60 bg-[var(--pr-accent-sky)]/16 px-2.5 py-1 text-[11px] font-extrabold text-[var(--pr-accent-sky)]">
                               Tera {activeTeraLabel}
                             </span>
                           ) : (
                             <button
                               type="button"
                               onClick={() => p.onActivateTera(teraType)}
-                              className="min-h-9 rounded-lg border border-sky-400/60 bg-sky-500/20 px-2.5 text-xs font-extrabold text-sky-100 hover:bg-sky-500/30"
+                              className="min-h-9 rounded-lg border border-[var(--pr-accent-sky)]/60 bg-[var(--pr-accent-sky)]/14 px-2.5 text-xs font-extrabold text-[var(--pr-accent-sky)] hover:bg-[var(--pr-accent-sky)]/22"
                             >
                               Teracristal ({teraLabel})
                             </button>
@@ -3546,15 +3751,18 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
 
                         {showMorpho && (
                           <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-2 py-1 text-[11px] font-bold text-emerald-200">
-                              Morfosintonia Lv.{availTransforms.morphosynchro.level}
+                            <span className="rounded-lg border border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-accent-emerald)]/14 px-2 py-1 text-[11px] font-bold text-[var(--pr-accent-emerald)]">
+                              Morfosintonia Lv.
+                              <span className="font-mono-num">
+                                {availTransforms.morphosynchro.level}
+                              </span>
                             </span>
                             {availTransforms.morphosynchro.level >= 2 &&
                               p.attacker.statuses.length > 0 && (
                                 <button
                                   type="button"
                                   onClick={p.onMorphosynchroCure}
-                                  className="min-h-8 rounded-lg border border-emerald-400/60 bg-emerald-500/25 px-2 text-[11px] font-extrabold text-emerald-100 hover:bg-emerald-500/35"
+                                  className="min-h-8 rounded-lg bg-[var(--pr-accent-emerald)] px-2 text-[11px] font-extrabold text-white transition-opacity hover:opacity-90"
                                 >
                                   Rimuovi Stato
                                 </button>
@@ -3565,7 +3773,7 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                     );
                   })()}
 
-                <ul className="grid max-h-80 grid-cols-2 gap-2 overflow-y-auto pr-1">
+                <ul className="grid max-h-80 grid-cols-1 gap-2 overflow-y-auto pr-1 sm:grid-cols-2">
                   {moves.map((id) => {
                     const mv = p.data.movesMap[id];
                     if (!mv) return null;
@@ -3641,67 +3849,90 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                             p.onSelectMove(id);
                           }}
                           style={{
-                            borderColor: isZCompatible ? '#fbbf24' : color,
+                            borderColor: isZCompatible
+                              ? 'var(--pr-accent-gold)'
+                              : selected
+                                ? color
+                                : `color-mix(in oklab, ${color} 55%, var(--pr-border))`,
                             backgroundColor: selected
-                              ? `${color}55`
-                              : `${color}1f`,
+                              ? `color-mix(in oklab, ${color} 22%, var(--pr-surface))`
+                              : `color-mix(in oklab, ${color} 8%, var(--pr-surface))`,
                           }}
-                          className={`flex min-h-16 w-full flex-col items-start justify-center gap-0.5 rounded-xl border-2 px-2.5 py-1.5 text-left transition-opacity ${
+                          className={`flex min-h-16 w-full flex-col items-start justify-center gap-1 rounded-xl border-2 px-2.5 py-2 text-left transition-all ${
                             isZCompatible
-                              ? 'ring-2 ring-amber-400/70'
-                              : isZDimmed
-                                ? 'opacity-50'
+                              ? 'ring-2 ring-[var(--pr-accent-gold)]/55'
+                              : selected
+                                ? 'shadow-sm'
                                 : ''
-                          }`}
+                          } ${isZDimmed ? 'opacity-50' : ''}`}
                         >
-                          <div className="flex w-full items-center justify-between gap-1">
-                            <span className="truncate text-sm font-bold text-slate-50">
-                              {moveTitle}
+                          <div className="flex w-full items-center justify-between gap-1.5">
+                            <span className="font-display inline-flex min-w-0 items-center gap-1.5 truncate text-sm font-bold text-[var(--pr-text)]">
+                              <MoveCategoryIcon
+                                category={mv.category}
+                                size={15}
+                                className="shrink-0 text-[var(--pr-text-muted)]"
+                                title={CATEGORY_LABEL[mv.category] ?? mv.category}
+                              />
+                              <span className="truncate">{moveTitle}</span>
                             </span>
-                            {isZCompatible && (
-                              <span className="shrink-0 rounded bg-amber-400 px-1 py-0.5 text-[9px] font-black text-slate-950">
-                                Z
-                              </span>
-                            )}
+                            <div className="flex shrink-0 items-center gap-1">
+                              {mv.costsWillPoint && (
+                                <span
+                                  title="Costa 1 Punto Volontà"
+                                  className="inline-flex items-center gap-0.5 rounded border border-[var(--pr-accent-violet)]/50 bg-[var(--pr-accent-violet)]/14 px-1 py-0.5 font-mono-num text-[9px] font-extrabold text-[var(--pr-accent-violet)]"
+                                >
+                                  <WillShieldIcon size={10} className="shrink-0" />
+                                  −1
+                                </span>
+                              )}
+                              {isZCompatible && (
+                                <span className="rounded bg-[var(--pr-accent-gold)] px-1 py-0.5 text-[9px] font-black text-[#141923]">
+                                  Z
+                                </span>
+                              )}
+                            </div>
                           </div>
-                          <span className="text-[11px] text-slate-300">
-                            {dynaMap
-                              ? dynaMap.isBarrier
-                                ? `Barriera • (${mv.nameIt})`
-                                : `${CATEGORY_LABEL[mv.category] ?? mv.category} • Pot ${mv.power} +2d`
-                              : `${CATEGORY_LABEL[mv.category] ?? mv.category} • ${
-                                  mv.category === 'Support'
-                                    ? '—'
-                                    : `Pot ${mv.power}`
-                                }`}
-                          </span>
-                          <div className="flex flex-wrap items-center gap-1 pt-0.5">
-                            {effectiveMoveType !== mv.type && (
-                              <span
-                                style={{
-                                  backgroundColor: `${color}33`,
-                                  borderColor: `${color}99`,
-                                }}
-                                className="rounded border px-1.5 py-0.5 text-[10px] font-bold text-slate-100"
-                              >
-                                {p.data.typeChart[effectiveMoveType]?.nameIt ??
-                                  effectiveMoveType}
+                          <div className="flex w-full flex-wrap items-center gap-1.5 text-[11px] text-[var(--pr-text-muted)]">
+                            <TypeBadge
+                              type={effectiveMoveType}
+                              typeChart={p.data.typeChart}
+                              size="sm"
+                            />
+                            <span className="font-mono-num font-semibold text-[var(--pr-text)]">
+                              {dynaMap
+                                ? dynaMap.isBarrier
+                                  ? `Barriera (${mv.nameIt})`
+                                  : `Pot ${mv.power}+2d`
+                                : mv.category === 'Support'
+                                  ? CATEGORY_LABEL[mv.category] ?? mv.category
+                                  : `Pot ${mv.power}`}
+                            </span>
+                            {mv.neverMiss ? (
+                              <span className="font-mono-num text-[10px] font-semibold text-[var(--pr-accent-sky)]">
+                                • Infallibile
                               </span>
-                            )}
+                            ) : mv.lowAccuracy ? (
+                              <span className="font-mono-num text-[10px] font-semibold text-[var(--pr-accent-gold)]">
+                                • Prec −{mv.lowAccuracy}
+                              </span>
+                            ) : null}
+                          </div>
+                          <div className="flex flex-wrap items-center gap-1 pt-0.5">
                             {eff && eff.tag === 'super' && (
-                              <span className="rounded bg-emerald-500/25 px-1.5 py-0.5 text-[10px] font-bold text-emerald-200">
+                              <span className="rounded border border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-accent-emerald)]/15 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-emerald)]">
                                 Superefficace
                               </span>
                             )}
                             {eff && eff.tag === 'not_very' && (
-                              <span className="rounded bg-amber-500/25 px-1.5 py-0.5 text-[10px] font-bold text-amber-200">
+                              <span className="rounded border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/15 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-gold)]">
                                 Non molto efficace
                               </span>
                             )}
                             {eff && eff.tag === 'immune' && (
                               <span
                                 title={eff.labelIt}
-                                className="rounded bg-slate-700/80 px-1.5 py-0.5 text-[10px] font-bold text-slate-300"
+                                className="rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-text-muted)]"
                               >
                                 {eff.labelIt.startsWith('Immune (')
                                   ? eff.labelIt
@@ -3709,19 +3940,19 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                               </span>
                             )}
                             {oorCheck && !oorCheck.canHit && (
-                              <span className="rounded border border-amber-400/50 bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-bold text-amber-100">
+                              <span className="rounded border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/15 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-gold)]">
                                 🕳️ Fuori Tiro
                               </span>
                             )}
                             {oorCheck && oorCheck.canHit && (
-                              <span className="rounded border border-emerald-400/50 bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-bold text-emerald-100">
+                              <span className="rounded border border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-accent-emerald)]/15 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-emerald)]">
                                 ✅ Colpisce Fuori Tiro
                               </span>
                             )}
                             {isChoiceOther && (
                               <span
                                 title={moveWarnings.join(' ')}
-                                className="rounded border border-amber-400/40 bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-200"
+                                className="rounded border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/14 px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-gold)]"
                               >
                                 Strumento Scelta
                               </span>
@@ -3729,7 +3960,7 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                             {isAssaultVestBlocked && (
                               <span
                                 title={moveWarnings.join(' ')}
-                                className="rounded border border-amber-400/40 bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-200"
+                                className="rounded border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/14 px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-gold)]"
                               >
                                 Corpetto Assalto
                               </span>
@@ -3762,9 +3993,9 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                 </ul>
 
                 {selectedMoveWarnings.length > 0 && (
-                  <div className="flex items-start gap-2 rounded-xl border border-amber-400/35 bg-amber-500/10 px-2.5 py-2 text-[11px] text-amber-100">
+                  <div className="flex items-start gap-2 rounded-xl border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/12 px-2.5 py-2 text-[11px] text-[var(--pr-text)]">
                     <AlertTriangle
-                      className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-300"
+                      className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--pr-accent-gold)]"
                       aria-hidden="true"
                     />
                     <div className="space-y-0.5">
@@ -3786,7 +4017,7 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                     return selectedOorCheck.canHit ? (
                       <div
                         role="status"
-                        className="rounded-xl border border-emerald-400/50 bg-emerald-500/15 px-3 py-2 text-xs font-bold text-emerald-100"
+                        className="rounded-xl border border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-accent-emerald)]/14 px-3 py-2 text-xs font-bold text-[var(--pr-accent-emerald)]"
                       >
                         ✅ Colpisce anche Fuori Tiro! ({p.defender.nickname} —{' '}
                         {p.defender.outOfRange.moveNameIt})
@@ -3794,7 +4025,7 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                     ) : (
                       <div
                         role="status"
-                        className="rounded-xl border border-amber-400/50 bg-amber-500/15 px-3 py-2 text-xs font-bold text-amber-100"
+                        className="rounded-xl border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/14 px-3 py-2 text-xs font-bold text-[var(--pr-accent-gold)]"
                       >
                         🕳️ {p.defender.nickname} è Fuori Tiro (
                         {p.defender.outOfRange.moveNameIt}): andrà a vuoto
@@ -3803,8 +4034,8 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                   })()}
 
                 {p.selectedMove && selectedMoveMaxHits > 1 && (
-                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#303a4f] bg-[#10141c] px-3 py-2 text-xs">
-                    <span className="font-semibold text-slate-300">
+                  <div className="pr-panel-inset flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs">
+                    <span className="font-semibold text-[var(--pr-text-muted)]">
                       Ripetizioni Multi-Colpo:
                     </span>
                     <div
@@ -3823,10 +4054,10 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                               count: n,
                             })
                           }
-                          className={`font-mono-num min-h-8 min-w-8 rounded-md border text-xs font-bold ${
+                          className={`font-mono-num min-h-8 min-w-8 rounded-md border text-xs font-bold transition-colors ${
                             multiHitCount === n
-                              ? 'border-[#e5484d] bg-[#e5484d] text-white'
-                              : 'border-[#303a4f] bg-[#151922] text-slate-300 hover:bg-[#1c222e]'
+                              ? 'border-[var(--pr-accent-crimson)] bg-[var(--pr-accent-crimson)] text-white'
+                              : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface)] text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]'
                           }`}
                         >
                           ×{n}
@@ -3839,9 +4070,9 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                 {controlsAttacker && p.disobedienceInfo?.requiresCheck && (
                   <div
                     role="status"
-                    className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-400/55 bg-amber-500/15 px-3 py-2 text-xs text-amber-100"
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--pr-accent-gold)]/55 bg-[var(--pr-accent-gold)]/14 px-3 py-2 text-xs text-[var(--pr-text)]"
                   >
-                    <span className="font-bold">
+                    <span className="font-bold text-[var(--pr-accent-gold)]">
                       ⚠️ Rischio Disobbedienza (
                       {p.disobedienceInfo.reasonIt ?? 'Rango o Lealtà'})
                     </span>
@@ -3849,9 +4080,10 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                       <button
                         type="button"
                         onClick={p.onRollDisobedienceCheck}
-                        className="min-h-9 rounded-lg bg-amber-400 px-3 text-xs font-extrabold text-slate-950 hover:bg-amber-300"
+                        className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-[var(--pr-accent-gold)] bg-[var(--pr-accent-gold)]/20 px-3 text-xs font-extrabold text-[var(--pr-text)] hover:bg-[var(--pr-accent-gold)]/30"
                       >
-                        🎲 Tira Obbedienza
+                        <D6SuccessIcon size={14} className="shrink-0" />
+                        Tira Obbedienza
                       </button>
                     )}
                   </div>
@@ -3868,28 +4100,22 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                     if (!showDynamicType && selectedMoveFormulaPills.length === 0) {
                       return null;
                     }
-                    const selColor =
-                      p.data.typeChart[effectiveSelectedType]?.color ??
-                      '#94a3b8';
                     return (
-                      <div className="flex flex-wrap gap-1.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
                         {showDynamicType && (
-                          <span
-                            style={{
-                              backgroundColor: `${selColor}26`,
-                              borderColor: `${selColor}80`,
-                            }}
-                            className="rounded-md border px-2 py-1 text-[11px] font-bold text-slate-100"
-                          >
-                            Tipo:{' '}
-                            {p.data.typeChart[effectiveSelectedType]?.nameIt ??
-                              effectiveSelectedType}
+                          <span className="inline-flex items-center gap-1.5 rounded-md border border-[var(--pr-border)] bg-[var(--pr-surface-alt)] px-2 py-1 text-[11px] font-bold text-[var(--pr-text)]">
+                            Tipo effettivo:
+                            <TypeBadge
+                              type={effectiveSelectedType}
+                              typeChart={p.data.typeChart}
+                              size="sm"
+                            />
                           </span>
                         )}
                         {selectedMoveFormulaPills.map((pill) => (
                           <span
                             key={`${pill.kind}-${pill.text}`}
-                            className="rounded-md border border-violet-500/40 bg-violet-500/10 px-2.5 py-1 text-[11px] font-medium text-violet-100"
+                            className="rounded-md border border-[var(--pr-accent-violet)]/45 bg-[var(--pr-accent-violet)]/12 px-2.5 py-1 text-[11px] font-medium text-[var(--pr-accent-violet)]"
                           >
                             {pill.kind === 'formula'
                               ? '📐 Formula Speciale: '
@@ -3907,20 +4133,27 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                     Boolean(p.moveTargetResolution?.redirection?.redirected)) && (
                     <div
                       aria-label="Bersagli attivi"
-                      className="space-y-1.5 rounded-xl border border-[#303a4f] bg-[#10141c] p-2.5 text-[11px]"
+                      className="pr-panel-inset space-y-1.5 p-2.5 text-[11px]"
                     >
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="font-bold uppercase tracking-wider text-slate-400">
-                          🎯 Bersagli ({activeTargetIds.length}):
+                        <span className="font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
+                          🎯 Bersagli (
+                          <span className="font-mono-num">
+                            {activeTargetIds.length}
+                          </span>
+                          ):
                         </span>
                         {activeTargetIds.length === 0 && (
-                          <span className="text-amber-200">
-                            Nessun bersaglio selezionato — tocca una card sul campo.
+                          <span className="font-semibold text-[var(--pr-accent-gold)]">
+                            Nessun bersaglio selezionato — tocca una card sul
+                            campo.
                           </span>
                         )}
                         {activeTargetIds.map((tId) => {
                           const tMon = combatantByRefId.get(tId);
-                          const tSp = tMon ? p.data.speciesMap[tMon.speciesId] : undefined;
+                          const tSp = tMon
+                            ? p.data.speciesMap[tMon.speciesId]
+                            : undefined;
                           const eff =
                             tMon &&
                             tSp &&
@@ -3945,20 +4178,18 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                               key={`target-chip-${tId}`}
                               type="button"
                               onClick={() => p.onToggleTargetRef?.(tId)}
-                              className="inline-flex items-center gap-1 rounded-md border border-rose-400/50 bg-rose-500/15 px-2 py-0.5 font-bold text-rose-100 hover:bg-rose-500/25"
+                              className="inline-flex items-center gap-1 rounded-md border border-[var(--pr-accent-crimson)]/50 bg-[var(--pr-accent-crimson)]/14 px-2 py-0.5 font-bold text-[var(--pr-accent-crimson)] hover:bg-[var(--pr-accent-crimson)]/22"
                               title="Tocca per deselezionare"
                             >
                               <span>{tMon?.nickname ?? tId}</span>
                               {eff && (
                                 <span
-                                  className={`rounded px-1 text-[9px] font-black ${
+                                  className={`font-mono-num rounded px-1 text-[9px] font-black ${
                                     eff.tag === 'super'
-                                      ? 'bg-emerald-500/30 text-emerald-100'
+                                      ? 'bg-[var(--pr-accent-emerald)] text-white'
                                       : eff.tag === 'not_very'
-                                        ? 'bg-amber-500/30 text-amber-100'
-                                        : eff.tag === 'immune'
-                                          ? 'bg-slate-700 text-slate-300'
-                                          : 'bg-slate-800 text-slate-300'
+                                        ? 'border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/20 text-[var(--pr-accent-gold)]'
+                                        : 'border border-[var(--pr-border)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)]'
                                   }`}
                                 >
                                   {eff.tag === 'super'
@@ -3970,14 +4201,14 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                                         : '×1'}
                                 </span>
                               )}
-                              <span className="text-rose-300">×</span>
+                              <span className="opacity-80">×</span>
                             </button>
                           );
                         })}
                       </div>
 
                       {p.moveTargetResolution?.redirection?.redirected && (
-                        <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-amber-400/55 bg-amber-500/15 px-2 py-1 font-bold text-amber-100">
+                        <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-[var(--pr-accent-gold)]/55 bg-[var(--pr-accent-gold)]/14 px-2 py-1 font-bold text-[var(--pr-accent-gold)]">
                           <span>
                             🔀 Rediretto su{' '}
                             {combatantByRefId.get(
@@ -3990,7 +4221,7 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                           </span>
                           {p.moveTargetResolution.redirection
                             .absorbsMoveForSpecialBoost && (
-                            <span className="rounded bg-cyan-500/30 px-1.5 py-0.5 text-[10px] font-black text-cyan-100">
+                            <span className="rounded border border-[var(--pr-accent-teal)]/50 bg-[var(--pr-accent-teal)]/16 px-1.5 py-0.5 text-[10px] font-black text-[var(--pr-accent-teal)]">
                               ✨ Assorbe: 0 danni, +1 Spe
                             </span>
                           )}
@@ -3998,13 +4229,13 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                       )}
 
                       {(p.moveTargetResolution?.immuneAllyIds.length ?? 0) > 0 && (
-                        <p className="inline-flex items-center gap-1 rounded-md border border-violet-400/45 bg-violet-500/15 px-2 py-0.5 font-semibold text-violet-100">
+                        <p className="inline-flex items-center gap-1 rounded-md border border-[var(--pr-accent-violet)]/45 bg-[var(--pr-accent-violet)]/14 px-2 py-0.5 font-semibold text-[var(--pr-accent-violet)]">
                           🧠 Telepatia: alleati protetti
                         </p>
                       )}
 
                       {p.moveTargetResolution?.exceedsRankLimit && (
-                        <p className="rounded-md border border-amber-400/40 bg-amber-500/10 px-2 py-0.5 font-semibold text-amber-200">
+                        <p className="rounded-md border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/12 px-2 py-0.5 font-semibold text-[var(--pr-accent-gold)]">
                           ⚠️{' '}
                           {p.moveTargetResolution.softWarning ??
                             'Limite bersagli per rango superato (avviso morbido).'}
@@ -4049,8 +4280,8 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                             <span
                               className={`rounded-md border px-2 py-0.5 text-[11px] font-bold ${
                                 bypassesSubstitute
-                                  ? 'border-cyan-400/50 bg-cyan-500/15 text-cyan-200'
-                                  : 'border-indigo-400/50 bg-indigo-500/15 text-indigo-200'
+                                  ? 'border-[var(--pr-accent-teal)]/50 bg-[var(--pr-accent-teal)]/14 text-[var(--pr-accent-teal)]'
+                                  : 'border-[var(--pr-accent-sky)]/50 bg-[var(--pr-accent-sky)]/14 text-[var(--pr-accent-sky)]'
                               }`}
                             >
                               {bypassesSubstitute
@@ -4071,12 +4302,13 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                             }
                             setPanel(null);
                           }}
-                          className={`min-h-12 w-full rounded-xl px-4 text-sm font-extrabold transition-colors ${
+                          className={`font-display inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl px-4 text-sm font-extrabold transition-opacity hover:opacity-90 ${
                             isSelectedZActive
-                              ? 'bg-amber-400 text-slate-950 hover:bg-amber-300'
-                              : 'bg-[#e5484d] text-white hover:bg-[#f0585d]'
+                              ? 'border-2 border-[var(--pr-accent-gold)] bg-[var(--pr-accent-gold)]/22 text-[var(--pr-text)]'
+                              : 'bg-[var(--pr-accent-crimson)] text-white'
                           }`}
                         >
+                          <D6SuccessIcon size={16} className="shrink-0" />
                           {useMulti
                             ? `Usa ${selectedDisplayName} (×${multiHitCount} colpi)`
                             : isSelectedZActive
@@ -4092,13 +4324,13 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
         )}
 
         {panel === 'bag' && (
-          <div className="space-y-3 rounded-2xl border border-[#283142] bg-[#151922] p-3">
+          <div className="pr-card space-y-3 p-3">
             <div className="space-y-1.5">
-              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
                 Scegli bersaglio nella tua squadra
               </p>
               {p.ownTeam.length === 0 ? (
-                <p className="text-xs text-slate-400">
+                <p className="text-xs text-[var(--pr-text-muted)]">
                   Nessun Pokémon nella tua squadra.
                 </p>
               ) : (
@@ -4112,16 +4344,26 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                         type="button"
                         aria-pressed={selected}
                         onClick={() => setBagTargetRefId(it.refId)}
-                        className={`min-h-10 rounded-lg border px-2.5 py-1 text-xs font-bold ${
+                        className={`inline-flex min-h-10 items-center gap-1.5 rounded-lg border-2 px-2.5 py-1 text-xs font-bold transition-colors ${
                           selected
-                            ? 'border-teal-400 bg-teal-500/20 text-teal-100'
-                            : 'border-[#303a4f] bg-[#10141c] text-slate-300 hover:bg-[#1c222e]'
+                            ? 'border-[var(--pr-accent-gold)] bg-[var(--pr-accent-gold)]/16 text-[var(--pr-text)]'
+                            : 'border-[var(--pr-border)] bg-[var(--pr-surface-alt)] text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]'
                         }`}
                       >
-                        {it.pokemon.nickname}{' '}
+                        <HpHeartIcon
+                          size={12}
+                          className={`shrink-0 ${
+                            isKo
+                              ? 'text-[var(--pr-hp-low)]'
+                              : 'text-[var(--pr-hp-high)]'
+                          }`}
+                        />
+                        <span>{it.pokemon.nickname}</span>
                         <span
                           className={`font-mono-num text-[11px] ${
-                            isKo ? 'text-red-300' : 'text-slate-400'
+                            isKo
+                              ? 'text-[var(--pr-accent-crimson)]'
+                              : 'text-[var(--pr-text-muted)]'
                           }`}
                         >
                           ({isKo ? 'KO' : `${it.pokemon.currentHp} PS`})
@@ -4136,14 +4378,14 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
             {bagFeedback && (
               <p
                 role="status"
-                className="rounded-lg border border-teal-400/40 bg-teal-500/15 px-2.5 py-1.5 text-xs font-semibold text-teal-100"
+                className="rounded-lg border border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-accent-emerald)]/14 px-2.5 py-1.5 text-xs font-semibold text-[var(--pr-accent-emerald)]"
               >
                 {bagFeedback}
               </p>
             )}
 
             {usableBagItems.length === 0 ? (
-              <p className="text-sm text-slate-400">
+              <p className="text-sm text-[var(--pr-text-muted)]">
                 Nessun oggetto utilizzabile in lotta disponibile nello Zaino
                 (Pozioni, Cure Stato, Revitalizzanti, Bacche).
               </p>
@@ -4151,6 +4393,20 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
               <ul className="grid max-h-72 grid-cols-1 gap-2 overflow-y-auto pr-1 sm:grid-cols-2">
                 {usableBagItems.map((item) => {
                   const qty = getInventoryCount(p.trainer, item.id);
+                  const effectLower = (item.effectIt ?? '').toLowerCase();
+                  const statusMatch = effectLower.includes('bruci')
+                    ? 'burn1'
+                    : effectLower.includes('paral')
+                      ? 'paralysis'
+                      : effectLower.includes('velen')
+                        ? 'poison'
+                        : effectLower.includes('sonno')
+                          ? 'sleep'
+                          : effectLower.includes('congel')
+                            ? 'frozen'
+                            : effectLower.includes('stato')
+                              ? 'confusion'
+                              : null;
                   return (
                     <li key={item.id}>
                       <button
@@ -4164,17 +4420,31 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                           );
                           if (msg) setBagFeedback(msg);
                         }}
-                        className="flex min-h-14 w-full items-center justify-between gap-2 rounded-xl border border-[#303a4f] bg-[#10141c] px-3 py-2 text-left hover:border-teal-400/60 hover:bg-teal-500/10 disabled:opacity-40"
+                        className="flex min-h-14 w-full items-center justify-between gap-2 rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface-alt)] px-3 py-2 text-left transition-colors hover:border-[var(--pr-accent-gold)]/60 hover:bg-[var(--pr-surface-hover)] disabled:opacity-40"
                       >
-                        <div className="min-w-0">
-                          <p className="truncate text-sm font-bold text-slate-100">
-                            {item.nameIt}
-                          </p>
-                          <p className="truncate text-[11px] text-slate-400">
-                            {item.effectIt}
-                          </p>
+                        <div className="flex min-w-0 items-center gap-2">
+                          {statusMatch ? (
+                            <StatusIcon
+                              status={statusMatch}
+                              size={16}
+                              className="shrink-0 text-[var(--pr-accent-gold)]"
+                            />
+                          ) : (
+                            <HpHeartIcon
+                              size={16}
+                              className="shrink-0 text-[var(--pr-accent-emerald)]"
+                            />
+                          )}
+                          <div className="min-w-0">
+                            <p className="font-display truncate text-sm font-bold text-[var(--pr-text)]">
+                              {item.nameIt}
+                            </p>
+                            <p className="truncate text-[11px] text-[var(--pr-text-muted)]">
+                              {item.effectIt}
+                            </p>
+                          </div>
                         </div>
-                        <span className="font-mono-num shrink-0 rounded-md border border-teal-400/40 bg-teal-500/15 px-2 py-0.5 text-xs font-extrabold text-teal-200">
+                        <span className="font-mono-num shrink-0 rounded-md border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/14 px-2 py-0.5 text-xs font-extrabold text-[var(--pr-accent-gold)]">
                           ×{qty}
                         </span>
                       </button>
@@ -4192,14 +4462,16 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
             const selectedOwned = getInventoryCount(p.trainer, p.ballId);
             const canThrowSelected = freeBalls || selectedOwned > 0;
             return (
-              <div className="space-y-3 rounded-2xl border border-[#283142] bg-[#151922] p-3">
+              <div className="pr-card space-y-3 p-3">
                 {p.sceneClock && (
-                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#283142] bg-[#10141c] px-2.5 py-1.5 text-xs text-slate-300">
+                  <div className="pr-panel-inset flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5 text-xs text-[var(--pr-text-muted)]">
                     <span>
                       Scena:{' '}
-                      <strong className="text-slate-100">
-                        G{p.sceneClock.day} •{' '}
-                        {TIME_OF_DAY_LABELS_IT[p.sceneClock.timeOfDay]} •{' '}
+                      <strong className="text-[var(--pr-text)]">
+                        <span className="font-mono-num">
+                          G{p.sceneClock.day}
+                        </span>{' '}
+                        • {TIME_OF_DAY_LABELS_IT[p.sceneClock.timeOfDay]} •{' '}
                         {SCENE_ENVIRONMENT_LABELS_IT[p.sceneClock.environment]}
                       </strong>
                     </span>
@@ -4207,7 +4479,7 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                       <button
                         type="button"
                         onClick={p.onResetCaptureFlags}
-                        className="rounded border border-amber-400/40 bg-amber-500/15 px-2 py-0.5 text-[11px] font-semibold text-amber-200 hover:bg-amber-500/25"
+                        className="rounded border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/14 px-2 py-0.5 text-[11px] font-semibold text-[var(--pr-accent-gold)] hover:bg-[var(--pr-accent-gold)]/22"
                       >
                         Ripristina da Scena
                       </button>
@@ -4218,23 +4490,40 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                   {BALL_IDS.map((id) => {
                     const owned = getInventoryCount(p.trainer, id);
                     const disabled = !freeBalls && owned <= 0;
+                    const isSelectedBall = p.ballId === id;
                     return (
                       <button
                         key={id}
                         type="button"
-                        aria-pressed={p.ballId === id}
+                        aria-pressed={isSelectedBall}
                         disabled={disabled}
                         onClick={() => p.onSelectBall(id)}
-                        className={`flex min-h-11 items-center justify-between gap-1 rounded-lg border px-2 text-[11px] font-semibold disabled:cursor-not-allowed disabled:opacity-40 ${
-                          p.ballId === id
-                            ? 'border-amber-400 bg-amber-400/20 text-amber-100'
-                            : 'border-[#303a4f] bg-[#10141c] text-slate-300'
+                        className={`flex min-h-11 items-center justify-between gap-1.5 rounded-lg border-2 px-2.5 text-[11px] font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
+                          isSelectedBall
+                            ? 'border-[var(--pr-accent-sky)] bg-[var(--pr-accent-sky)]/14 text-[var(--pr-text)]'
+                            : 'border-[var(--pr-border)] bg-[var(--pr-surface-alt)] text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]'
                         }`}
                       >
-                        <span className="truncate">
-                          {POKEBALL_CONFIGS[id].nameIt}
+                        <span className="inline-flex min-w-0 items-center gap-1.5 truncate">
+                          <PokeballIcon
+                            size={14}
+                            className={`shrink-0 ${
+                              isSelectedBall
+                                ? 'text-[var(--pr-accent-sky)]'
+                                : 'text-[var(--pr-text-subtle)]'
+                            }`}
+                          />
+                          <span className="truncate">
+                            {POKEBALL_CONFIGS[id].nameIt}
+                          </span>
                         </span>
-                        <span className="font-mono-num shrink-0 text-[10px] font-bold">
+                        <span
+                          className={`font-mono-num shrink-0 rounded px-1 py-0.5 text-[10px] font-bold ${
+                            isSelectedBall
+                              ? 'bg-[var(--pr-accent-sky)]/20 text-[var(--pr-accent-sky)]'
+                              : 'text-[var(--pr-text-muted)]'
+                          }`}
+                        >
                           {freeBalls ? '∞' : `×${owned}`}
                         </span>
                       </button>
@@ -4243,7 +4532,7 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                 </div>
                 {p.onSetCaptureFlag &&
                   (p.ballId === 'dusk-ball' || p.ballId === 'dive-ball') && (
-                    <div className="flex flex-wrap items-center gap-3 text-xs text-slate-300">
+                    <div className="flex flex-wrap items-center gap-3 text-xs text-[var(--pr-text)]">
                       {p.ballId === 'dusk-ball' && (
                         <>
                           <label className="inline-flex items-center gap-1.5">
@@ -4253,9 +4542,12 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                               onChange={(e) =>
                                 p.onSetCaptureFlag?.('inCave', e.target.checked)
                               }
-                              className="h-4 w-4 rounded accent-amber-400"
+                              className="h-4 w-4 rounded accent-[var(--pr-accent-sky)]"
                             />
-                            <span>Caverna (+4)</span>
+                            <span>
+                              Caverna (
+                              <span className="font-mono-num">+4</span>)
+                            </span>
                           </label>
                           <label className="inline-flex items-center gap-1.5">
                             <input
@@ -4264,9 +4556,12 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                               onChange={(e) =>
                                 p.onSetCaptureFlag?.('isNight', e.target.checked)
                               }
-                              className="h-4 w-4 rounded accent-amber-400"
+                              className="h-4 w-4 rounded accent-[var(--pr-accent-sky)]"
                             />
-                            <span>Notte (+5)</span>
+                            <span>
+                              Notte (
+                              <span className="font-mono-num">+5</span>)
+                            </span>
                           </label>
                         </>
                       )}
@@ -4278,9 +4573,12 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                             onChange={(e) =>
                               p.onSetCaptureFlag?.('inWater', e.target.checked)
                             }
-                            className="h-4 w-4 rounded accent-sky-400"
+                            className="h-4 w-4 rounded accent-[var(--pr-accent-sky)]"
                           />
-                          <span>In Acqua (+4 dadi)</span>
+                          <span>
+                            In Acqua (
+                            <span className="font-mono-num">+4</span> dadi)
+                          </span>
                         </label>
                       )}
                     </div>
@@ -4289,36 +4587,44 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                   <button
                     type="button"
                     onClick={p.onRollThrow}
-                    className="min-h-11 flex-1 rounded-lg border border-[#303a4f] px-3 text-sm font-semibold text-slate-100 hover:bg-[#1c222e]"
+                    className="pr-btn-secondary min-h-11 flex-1 px-3 text-sm"
                   >
-                    <Dices className="mr-1 inline h-4 w-4" aria-hidden="true" />
+                    <D6SuccessIcon size={16} className="shrink-0" />
                     Tira il lancio
                   </button>
                   <button
                     type="button"
                     onClick={p.onAttemptCapture}
                     disabled={!p.defender || !canThrowSelected}
-                    className="min-h-11 flex-1 rounded-lg bg-amber-400 px-3 text-sm font-extrabold text-slate-950 disabled:opacity-50"
+                    className="font-display inline-flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-lg bg-[var(--pr-accent-sky)] px-3 text-sm font-extrabold text-white transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45"
                   >
+                    <PokeballIcon size={16} className="shrink-0" />
                     Lancia {POKEBALL_CONFIGS[p.ballId].nameIt}!
                   </button>
                 </div>
                 {!canThrowSelected && (
-                  <p className="text-[11px] text-amber-200/90">
+                  <p className="text-[11px] font-semibold text-[var(--pr-accent-gold)]">
                     Nessuna {POKEBALL_CONFIGS[p.ballId].nameIt} nello Zaino.
                     Seleziona un&apos;altra Ball disponibile.
                   </p>
                 )}
                 {p.throwResult && (
-                  <p className="text-xs text-slate-300">
-                    Lancio di {p.throwResult.throwerName}: {p.throwResult.pool}{' '}
-                    d6 → {p.throwResult.successes} successi
+                  <p className="text-xs text-[var(--pr-text-muted)]">
+                    Lancio di{' '}
+                    <strong className="text-[var(--pr-text)]">
+                      {p.throwResult.throwerName}
+                    </strong>
+                    :{' '}
+                    <span className="font-mono-num font-bold text-[var(--pr-text)]">
+                      {p.throwResult.pool} d6 → {p.throwResult.successes}
+                    </span>{' '}
+                    successi
                   </p>
                 )}
                 {p.ballFetchMsg && (
                   <div
                     role="status"
-                    className="rounded-xl border border-amber-400/55 bg-amber-500/15 px-3 py-2 text-xs font-semibold text-amber-100"
+                    className="rounded-xl border border-[var(--pr-accent-gold)]/55 bg-[var(--pr-accent-gold)]/14 px-3 py-2 text-xs font-semibold text-[var(--pr-accent-gold)]"
                   >
                     🎾 {p.ballFetchMsg.replace(/^[🐾🎾]\s*/u, '')}
                   </div>
@@ -4328,8 +4634,8 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                     role="status"
                     className={`rounded-xl border px-3 py-2 text-xs font-semibold ${
                       p.addedCaughtMsg.includes('Box PC')
-                        ? 'border-sky-400/50 bg-sky-500/15 text-sky-100'
-                        : 'border-emerald-400/40 bg-emerald-500/15 text-emerald-200'
+                        ? 'border-[var(--pr-accent-sky)]/50 bg-[var(--pr-accent-sky)]/14 text-[var(--pr-accent-sky)]'
+                        : 'border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-accent-emerald)]/14 text-[var(--pr-accent-emerald)]'
                     }`}
                   >
                     {p.addedCaughtMsg}
@@ -4340,7 +4646,7 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
           })()}
 
         {panel === 'team' && (
-          <div className="space-y-3 rounded-2xl border border-[#283142] bg-[#151922] p-3">
+          <div className="pr-card space-y-3 p-3">
             {hasPivot && p.pendingPivotSwitch && (
               <div
                 role="region"
@@ -4349,24 +4655,28 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                     ? 'Staffetta pronta'
                     : 'Cambio Pivot'
                 }
-                className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs ${
+                className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border-2 px-3 py-2 text-xs text-[var(--pr-text)] ${
                   p.pendingPivotSwitch.isBatonPass
-                    ? 'border-violet-400/60 bg-violet-500/15 text-violet-100'
-                    : 'border-sky-400/50 bg-sky-500/15 text-sky-100'
+                    ? 'border-[var(--pr-accent-violet)]/60 bg-[var(--pr-accent-violet)]/12'
+                    : 'border-[var(--pr-accent-sky)]/60 bg-[var(--pr-accent-sky)]/12'
                 }`}
               >
                 <div className="min-w-0 flex-1 space-y-0.5">
                   {p.pendingPivotSwitch.isBatonPass ? (
                     <>
-                      <p className="flex flex-wrap items-center gap-1.5 font-extrabold text-violet-100">
-                        <span className="rounded bg-violet-500/30 px-1.5 py-0.5 text-[10px] uppercase tracking-wide">
+                      <p className="flex flex-wrap items-center gap-1.5 font-extrabold text-[var(--pr-accent-violet)]">
+                        <span className="rounded border border-[var(--pr-accent-violet)]/45 bg-[var(--pr-accent-violet)]/16 px-1.5 py-0.5 text-[10px] uppercase tracking-wide">
                           🔄 Staffetta pronta!
                         </span>
-                        <span>Chi mandi in campo?</span>
+                        <span className="text-[var(--pr-text)]">
+                          Chi mandi in campo?
+                        </span>
                       </p>
-                      <p className="text-[11px] text-violet-200/90">
+                      <p className="text-[11px] text-[var(--pr-text-muted)]">
                         Mantiene Iniziativa e Azione #
-                        {p.pendingPivotSwitch.savedActionNumber}
+                        <span className="font-mono-num">
+                          {p.pendingPivotSwitch.savedActionNumber}
+                        </span>
                         {p.pendingPivotSwitch.batonPassSummaryNotes &&
                         p.pendingPivotSwitch.batonPassSummaryNotes.length > 0
                           ? ` — Trasferisce: ${p.pendingPivotSwitch.batonPassSummaryNotes.join(' • ')}`
@@ -4375,13 +4685,15 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                     </>
                   ) : (
                     <>
-                      <p className="font-extrabold text-sky-200">
+                      <p className="font-extrabold text-[var(--pr-accent-sky)]">
                         Cambio Pivot ({p.pendingPivotSwitch.moveNameIt}) — Chi
                         mandi in campo?
                       </p>
-                      <p className="text-[11px] text-sky-100/85">
+                      <p className="text-[11px] text-[var(--pr-text-muted)]">
                         Mantiene Iniziativa e Azione #
-                        {p.pendingPivotSwitch.savedActionNumber}
+                        <span className="font-mono-num">
+                          {p.pendingPivotSwitch.savedActionNumber}
+                        </span>
                         {p.pendingPivotSwitch.passesStatBoosts
                           ? ' e trasferisce i Modificatori!'
                           : '.'}
@@ -4392,11 +4704,7 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                 <button
                   type="button"
                   onClick={p.onSkipPivotSwitch}
-                  className={`min-h-8 rounded-lg border bg-[#10141c] px-2.5 text-[11px] font-semibold ${
-                    p.pendingPivotSwitch.isBatonPass
-                      ? 'border-violet-400/45 text-violet-200 hover:bg-violet-500/20'
-                      : 'border-sky-400/40 text-sky-200 hover:bg-sky-500/20'
-                  }`}
+                  className="pr-btn-secondary min-h-8 px-2.5 py-1 text-[11px]"
                 >
                   Salta
                 </button>
@@ -4406,12 +4714,12 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
               <div
                 role="region"
                 aria-label="Cambio su KO"
-                className="rounded-xl border border-red-400/50 bg-red-500/15 px-3 py-2 text-xs text-red-100"
+                className="rounded-xl border-2 border-[var(--pr-accent-crimson)]/55 bg-[var(--pr-accent-crimson)]/12 px-3 py-2 text-xs text-[var(--pr-text)]"
               >
-                <p className="font-extrabold text-red-200">
+                <p className="font-display font-extrabold text-[var(--pr-accent-crimson)]">
                   Chi mandi in campo?
                 </p>
-                <p className="text-[11px] text-red-100/85">
+                <p className="text-[11px] text-[var(--pr-text-muted)]">
                   {formatDisplayName(p.attacker.nickname)} è sceso a 0 PS (KO).
                   Tocca un sostituto per schierarlo subito.
                 </p>
@@ -4421,7 +4729,7 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
             <div
               role="group"
               aria-label="Slot da cambiare"
-              className="grid grid-cols-2 gap-1 rounded-lg bg-[#10141c] p-1"
+              className="pr-panel-inset grid grid-cols-2 gap-1 p-1"
             >
               {(['attacker', 'defender'] as const).map((s) => (
                 <button
@@ -4429,10 +4737,10 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                   type="button"
                   aria-pressed={teamSide === s}
                   onClick={() => setTeamSide(s)}
-                  className={`min-h-10 truncate rounded-md px-2 text-xs font-semibold ${
+                  className={`min-h-10 truncate rounded-md px-2 text-xs font-bold transition-colors ${
                     teamSide === s
-                      ? 'bg-[#303a4f] text-white'
-                      : 'text-slate-400'
+                      ? 'bg-[var(--pr-surface)] text-[var(--pr-text)] shadow-sm ring-1 ring-[var(--pr-border-strong)]'
+                      : 'text-[var(--pr-text-muted)] hover:text-[var(--pr-text)]'
                   }`}
                 >
                   {s === 'attacker' ? attackerSlotLabel : defenderSlotLabel}
@@ -4441,16 +4749,16 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
             </div>
             <div className="max-h-72 space-y-3 overflow-y-auto pr-1">
               {p.groups.length === 0 && (
-                <p className="text-sm text-slate-400">
+                <p className="text-sm text-[var(--pr-text-muted)]">
                   Nessun Pokémon disponibile.
                 </p>
               )}
               {p.groups.map((g) => (
                 <div key={g.key}>
-                  <h3 className="mb-1 text-[11px] font-bold uppercase tracking-wide text-slate-400">
+                  <h3 className="mb-1 text-[11px] font-bold uppercase tracking-wide text-[var(--pr-text-muted)]">
                     {g.label}
                   </h3>
-                  <ul className="grid grid-cols-2 gap-2">
+                  <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                     {g.items.map((it) => {
                       const current =
                         teamSide === 'attacker'
@@ -4461,6 +4769,17 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                         it.pokemon.nickname,
                       );
                       const isKo = it.pokemon.currentHp <= 0;
+                      const estMaxHp = sp
+                        ? Math.max(
+                            it.pokemon.currentHp,
+                            sp.baseHp + (it.pokemon.attributes?.vitality ?? 1),
+                          )
+                        : Math.max(1, it.pokemon.currentHp);
+                      const hpRatio = Math.max(
+                        0,
+                        Math.min(1, it.pokemon.currentHp / estMaxHp),
+                      );
+                      const firstStatus = it.pokemon.statuses[0];
                       const isPivotSelf = Boolean(
                         hasPivot &&
                           teamSide === 'attacker' &&
@@ -4483,10 +4802,10 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                                 }
                               }
                             }}
-                            className={`flex min-h-12 w-full items-center gap-2 rounded-lg border px-2 py-1 text-left text-sm font-semibold disabled:opacity-40 ${
+                            className={`flex min-h-14 w-full items-center gap-2 rounded-xl border-2 px-2.5 py-1.5 text-left text-sm font-semibold transition-colors disabled:opacity-40 ${
                               current === it.refId
-                                ? 'border-emerald-400 bg-emerald-500/15 text-emerald-100'
-                                : 'border-[#303a4f] bg-[#10141c] text-slate-200 hover:bg-[#1c222e]'
+                                ? 'border-[var(--pr-accent-emerald)] bg-[var(--pr-accent-emerald)]/12 text-[var(--pr-text)]'
+                                : 'border-[var(--pr-border)] bg-[var(--pr-surface-alt)] text-[var(--pr-text)] hover:border-[var(--pr-border-strong)] hover:bg-[var(--pr-surface-hover)]'
                             }`}
                           >
                             <PokemonSprite
@@ -4496,19 +4815,54 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                               typeChart={p.data.typeChart}
                               size="xs"
                             />
-                            <span className="min-w-0 flex-1 truncate">
-                              {cleanNickname}
-                              <span className="block truncate text-[10px] font-normal text-slate-400">
-                                {RANK_CONFIGS[it.pokemon.rank].nameIt} •{' '}
-                                <span
-                                  className={
-                                    isKo ? 'font-bold text-red-300' : ''
-                                  }
-                                >
-                                  {isKo ? 'KO (0 PS)' : `${it.pokemon.currentHp} PS`}
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center justify-between gap-1">
+                                <span className="font-display truncate text-xs font-bold text-[var(--pr-text)]">
+                                  {cleanNickname}
                                 </span>
-                              </span>
-                            </span>
+                                <span className="flex shrink-0 items-center gap-1">
+                                  {firstStatus && !isKo && (
+                                    <StatusIcon
+                                      status={firstStatus.id}
+                                      size={12}
+                                      className="text-[var(--pr-accent-gold)]"
+                                      title={STATUS_LABELS_IT[firstStatus.id]}
+                                    />
+                                  )}
+                                  <span className="inline-flex items-center gap-0.5 font-mono-num text-[10px] font-bold">
+                                    <HpHeartIcon
+                                      size={10}
+                                      className={`shrink-0 ${hpTextClass(hpRatio)}`}
+                                    />
+                                    <span
+                                      className={
+                                        isKo
+                                          ? 'text-[var(--pr-accent-crimson)]'
+                                          : 'text-[var(--pr-text-muted)]'
+                                      }
+                                    >
+                                      {isKo
+                                        ? 'KO'
+                                        : `${it.pokemon.currentHp} PS`}
+                                    </span>
+                                  </span>
+                                </span>
+                              </div>
+                              <div className="mt-1 flex items-center gap-2">
+                                <div className="pr-hp-track !h-1.5 flex-1">
+                                  <div
+                                    className="pr-hp-fill"
+                                    style={{
+                                      width: `${hpRatio * 100}%`,
+                                      backgroundColor: hpFillVar(hpRatio),
+                                    }}
+                                  />
+                                </div>
+                                <span className="shrink-0 text-[9px] font-semibold text-[var(--pr-text-muted)]">
+                                  {RANK_CONFIGS[it.pokemon.rank].nameIt}
+                                </span>
+                              </div>
+                            </div>
                           </button>
                         </li>
                       );
@@ -4520,7 +4874,7 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
             <button
               type="button"
               onClick={p.onSwap}
-              className="min-h-10 w-full truncate rounded-lg border border-[#303a4f] px-2 text-sm font-semibold text-slate-200 hover:bg-[#1c222e]"
+              className="pr-btn-secondary min-h-10 w-full truncate px-2 text-sm"
             >
               {attackerShortName && defenderShortName
                 ? `Scambia ${attackerShortName} ↔ ${defenderShortName}`
@@ -4530,22 +4884,24 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
         )}
 
         {panel === 'actions' && (
-          <div className="space-y-2 rounded-2xl border border-[#283142] bg-[#151922] p-3">
+          <div className="pr-card space-y-2.5 p-3">
             <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
                 disabled={!p.accuracyResult || !hit}
                 onClick={() => p.onReaction('evasion')}
-                className="min-h-12 rounded-lg border border-sky-400/50 bg-sky-500/10 text-sm font-bold text-sky-200 disabled:opacity-40"
+                className="inline-flex min-h-12 items-center justify-center gap-1.5 rounded-xl border-2 border-[var(--pr-accent-sky)]/55 bg-[var(--pr-accent-sky)]/12 px-2 text-sm font-bold text-[var(--pr-accent-sky)] transition-colors hover:bg-[var(--pr-accent-sky)]/20 disabled:cursor-not-allowed disabled:opacity-40"
               >
+                <D6SuccessIcon size={15} className="shrink-0" />
                 Schiva
               </button>
               <button
                 type="button"
                 disabled={!p.accuracyResult || !hit || !p.hasClashMove}
                 onClick={() => p.onReaction('clash')}
-                className="min-h-12 rounded-lg border border-violet-400/50 bg-violet-500/10 text-sm font-bold text-violet-200 disabled:opacity-40"
+                className="inline-flex min-h-12 items-center justify-center gap-1.5 rounded-xl border-2 border-[var(--pr-accent-violet)]/55 bg-[var(--pr-accent-violet)]/12 px-2 text-sm font-bold text-[var(--pr-accent-violet)] transition-colors hover:bg-[var(--pr-accent-violet)]/20 disabled:cursor-not-allowed disabled:opacity-40"
               >
+                <D6SuccessIcon size={15} className="shrink-0" />
                 Contrasta
               </button>
               {reactionMoveEntries.map((entry) => (
@@ -4555,29 +4911,34 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                   disabled={Boolean(entry.targetImmune)}
                   title={entry.immuneReason}
                   onClick={() => p.onUseReactionMove(entry.side, entry.move)}
-                  className={`min-h-12 rounded-lg border px-2 text-xs font-bold ${
+                  className={`min-h-12 rounded-xl border-2 px-2 text-xs font-bold transition-colors ${
                     entry.targetImmune
-                      ? 'cursor-not-allowed border-slate-500/50 bg-slate-800/50 text-slate-300 opacity-70'
-                      : 'border-cyan-400/50 bg-cyan-500/15 text-cyan-100 hover:bg-cyan-500/25'
+                      ? 'cursor-not-allowed border-[var(--pr-border)] bg-[var(--pr-surface-inset)] text-[var(--pr-text-muted)] opacity-65'
+                      : 'border-[var(--pr-accent-teal)]/55 bg-[var(--pr-accent-teal)]/12 text-[var(--pr-accent-teal)] hover:bg-[var(--pr-accent-teal)]/20'
                   }`}
                 >
                   <span className="inline-flex flex-wrap items-center justify-center gap-1">
+                    <MoveCategoryIcon
+                      category={entry.move.category}
+                      size={13}
+                      className="shrink-0"
+                    />
                     <span>Reazione: {entry.move.nameIt}</span>
                     {entry.priorityTag && (
-                      <span className="rounded bg-violet-500/30 px-1 py-0.5 text-[9px] font-bold text-violet-100">
+                      <span className="rounded border border-[var(--pr-accent-violet)]/45 bg-[var(--pr-accent-violet)]/14 px-1 py-0.5 text-[9px] font-bold text-[var(--pr-accent-violet)]">
                         [{entry.priorityTag}]
                       </span>
                     )}
                   </span>
                   {entry.targetImmune ? (
-                    <span className="block truncate text-[10px] font-normal text-amber-200/90">
+                    <span className="block truncate text-[10px] font-normal text-[var(--pr-accent-gold)]">
                       Buio immune a Burla
                     </span>
                   ) : (
                     p.attacker &&
                     p.defender &&
                     p.attackerRefId !== p.defenderRefId && (
-                      <span className="block truncate text-[10px] font-normal text-cyan-200/80">
+                      <span className="block truncate text-[10px] font-normal text-[var(--pr-text-muted)]">
                         {entry.ownerName}
                       </span>
                     )
@@ -4588,27 +4949,34 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                 type="button"
                 disabled={pain === 0 || !p.attacker || p.attacker.currentWill <= 0}
                 onClick={p.onSpendWill}
-                className="min-h-12 rounded-lg border border-pink-400/50 bg-pink-500/10 text-sm font-bold text-pink-200 disabled:opacity-40"
+                className="inline-flex min-h-12 items-center justify-center gap-1.5 rounded-xl border-2 border-[var(--pr-accent-violet)]/55 bg-[var(--pr-accent-violet)]/12 px-2 text-sm font-bold text-[var(--pr-accent-violet)] transition-colors hover:bg-[var(--pr-accent-violet)]/20 disabled:cursor-not-allowed disabled:opacity-40"
               >
-                <Shield className="mr-1 inline h-4 w-4" aria-hidden="true" />
+                <WillShieldIcon size={15} className="shrink-0" />
                 Resisti al Dolore (PV)
               </button>
               <button
                 type="button"
                 disabled={!p.attacker}
                 onClick={() => p.onRollInitiative('attacker')}
-                className="min-h-12 rounded-lg border border-amber-400/50 bg-amber-500/10 text-sm font-bold text-amber-200 disabled:opacity-40"
+                className="inline-flex min-h-12 items-center justify-center gap-1.5 rounded-xl border-2 border-[var(--pr-accent-gold)]/55 bg-[var(--pr-accent-gold)]/12 px-2 text-sm font-bold text-[var(--pr-accent-gold)] transition-colors hover:bg-[var(--pr-accent-gold)]/20 disabled:cursor-not-allowed disabled:opacity-40"
               >
-                <Zap className="mr-1 inline h-4 w-4" aria-hidden="true" />
+                <D6SuccessIcon size={15} className="shrink-0" />
                 Tira Iniziativa
-                {p.attackerInit ? ` (${p.attackerInit.total})` : ''}
+                {p.attackerInit ? (
+                  <span className="font-mono-num">
+                    ({p.attackerInit.total})
+                  </span>
+                ) : (
+                  ''
+                )}
               </button>
               <button
                 type="button"
                 onClick={p.onEndRound}
-                className="col-span-2 min-h-12 rounded-lg bg-[#303a4f] text-sm font-extrabold text-white hover:bg-[#3b4760]"
+                className="pr-btn-secondary font-display col-span-2 min-h-12 text-sm font-extrabold"
               >
-                Fine Round {p.arena.round}
+                Fine Round{' '}
+                <span className="font-mono-num">{p.arena.round}</span>
               </button>
             </div>
 
@@ -4629,21 +4997,21 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                 const isTrappedBlocked = trappedRounds > 0 && !hasRunAway;
 
                 return (
-                  <div className="space-y-2 rounded-xl border border-[#283142] bg-[#10141c] p-3 text-xs">
+                  <div className="pr-panel-inset space-y-2 p-3 text-xs">
                     {p.isNpcBattle ? (
-                      <div className="rounded-lg border border-rose-400/40 bg-rose-500/10 px-2.5 py-1.5 text-[11px] font-semibold text-rose-200">
+                      <div className="rounded-lg border border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/12 px-2.5 py-1.5 text-[11px] font-semibold text-[var(--pr-accent-crimson)]">
                         🚫 Fuga non disponibile nelle sfide contro un Allenatore
                       </div>
                     ) : (
                       <>
                         {(hasRunAway || hasSmokeBall) && (
-                          <div className="rounded-lg border border-emerald-400/45 bg-emerald-500/15 px-2.5 py-1 text-[11px] font-bold text-emerald-200">
+                          <div className="rounded-lg border border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-accent-emerald)]/14 px-2.5 py-1 text-[11px] font-bold text-[var(--pr-accent-emerald)]">
                             ✨ Fuga automatica attiva (
                             {hasRunAway ? 'Fugafacile' : 'Palla Fumo'})
                           </div>
                         )}
                         {trappedRounds > 0 && (
-                          <div className="rounded-lg border border-amber-400/45 bg-amber-500/15 px-2.5 py-1 text-[11px] font-semibold text-amber-200">
+                          <div className="rounded-lg border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/14 px-2.5 py-1 text-[11px] font-semibold text-[var(--pr-accent-gold)]">
                             ⚠️ {p.attacker?.nickname ?? 'Il Pokémon'} è
                             Intrappolato ({trappedRounds}R)
                             {hasRunAway
@@ -4663,8 +5031,9 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                         isTrappedBlocked
                       }
                       onClick={p.onAttemptWildEscape}
-                      className="min-h-11 w-full rounded-lg border border-[#303a4f] bg-[#1c222e] px-3 text-sm font-bold text-slate-100 transition-colors hover:bg-[#262f40] disabled:cursor-not-allowed disabled:opacity-45"
+                      className="pr-btn-secondary min-h-11 w-full px-3 text-sm font-bold"
                     >
+                      <D6SuccessIcon size={15} className="shrink-0" />
                       🏃 Tenta Fuga
                     </button>
 
@@ -4673,8 +5042,8 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                         role="status"
                         className={`space-y-2 rounded-lg border px-2.5 py-2 text-[11px] font-semibold ${
                           p.lastWildEscapeResult.escaped
-                            ? 'border-emerald-400/50 bg-emerald-500/15 text-emerald-100'
-                            : 'border-rose-400/40 bg-rose-500/10 text-rose-200'
+                            ? 'border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-accent-emerald)]/14 text-[var(--pr-accent-emerald)]'
+                            : 'border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/12 text-[var(--pr-accent-crimson)]'
                         }`}
                       >
                         <p>{p.lastWildEscapeResult.summaryText}</p>
@@ -4684,7 +5053,7 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                             <button
                               type="button"
                               onClick={p.onCleanArenaAfterEscape}
-                              className="min-h-9 w-full rounded-lg bg-emerald-500 px-3 text-xs font-extrabold text-slate-950 hover:bg-emerald-400"
+                              className="min-h-9 w-full rounded-lg bg-[var(--pr-accent-emerald)] px-3 text-xs font-extrabold text-white transition-opacity hover:opacity-90"
                             >
                               🧹 Pulisci Arena dopo Fuga
                             </button>
@@ -4698,18 +5067,21 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
         )}
 
         {/* Modificatori & Opzioni Avanzate: chiuso di default */}
-        <details className="advanced-disclosure rounded-2xl border border-[#283142] bg-[#151922]">
-          <summary className="flex min-h-12 cursor-pointer items-center gap-2 px-4 text-sm font-semibold text-slate-200">
-            <Sparkles className="h-4 w-4 text-amber-300" aria-hidden="true" />
+        <details className="advanced-disclosure pr-card">
+          <summary className="flex min-h-12 cursor-pointer items-center gap-2 px-4 text-sm font-semibold text-[var(--pr-text)]">
+            <Sparkles
+              className="h-4 w-4 text-[var(--pr-accent-gold)]"
+              aria-hidden="true"
+            />
             Modificatori &amp; Opzioni Avanzate
           </summary>
-          <div className="space-y-4 border-t border-[#283142] p-4 text-xs">
-            <label className="flex items-center justify-between gap-3 text-slate-300">
-              Meteo
+          <div className="space-y-4 border-t border-[var(--pr-border)] p-4 text-xs">
+            <label className="flex items-center justify-between gap-3 text-[var(--pr-text-muted)]">
+              <span className="font-semibold text-[var(--pr-text)]">Meteo</span>
               <select
                 value={p.activeWeather}
                 onChange={(e) => p.onWeather(e.target.value as WeatherId)}
-                className="min-h-10 rounded-lg border border-[#303a4f] bg-[#10141c] px-2 text-slate-100"
+                className="pr-input min-h-10 !w-auto min-w-[140px]"
               >
                 <option value="none">Normale</option>
                 <option value="sunny">Sole</option>
@@ -4719,7 +5091,7 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
               </select>
             </label>
 
-            <div className="flex flex-wrap items-center gap-4 text-slate-300">
+            <div className="flex flex-wrap items-center gap-4 text-[var(--pr-text)]">
               <label className="flex min-h-10 items-center gap-2">
                 <input
                   type="checkbox"
@@ -4727,6 +5099,7 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                   onChange={(e) =>
                     p.onPatchBattle({ holdBackHalf: e.target.checked })
                   }
+                  className="h-4 w-4 rounded accent-[var(--pr-accent-crimson)]"
                 />
                 Trattieni i colpi
               </label>
@@ -4737,6 +5110,7 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                   onChange={(e) =>
                     p.onPatchBattle({ shieldActive: e.target.checked })
                   }
+                  className="h-4 w-4 rounded accent-[var(--pr-accent-crimson)]"
                 />
                 Protezione attiva
               </label>
@@ -4752,7 +5126,7 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                       extraDice: Math.max(0, Number(e.target.value) || 0),
                     })
                   }
-                  className="font-mono-num min-h-10 w-16 rounded-lg border border-[#303a4f] bg-[#10141c] px-2 text-slate-100"
+                  className="pr-input font-mono-num min-h-10 !w-16"
                 />
               </label>
             </div>
@@ -4769,7 +5143,7 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
               return (
                 <div key={side} className="space-y-2">
                   <div className="flex items-center justify-between">
-                    <h3 className="font-bold text-slate-200">
+                    <h3 className="font-display font-bold text-[var(--pr-text)]">
                       {side === 'attacker'
                         ? attackerSlotLabel
                         : defenderSlotLabel}
@@ -4777,23 +5151,25 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                     <button
                       type="button"
                       onClick={() => p.onResetModifiers(side)}
-                      className="min-h-8 px-2 text-slate-400 underline"
+                      className="min-h-8 px-2 text-[var(--pr-text-muted)] underline hover:text-[var(--pr-text)]"
                     >
                       Azzera
                     </button>
                   </div>
-                  <div className="flex items-center gap-1">
-                    <span className="mr-1 text-slate-400">Azione:</span>
+                  <div className="flex flex-wrap items-center gap-1">
+                    <span className="mr-1 text-[var(--pr-text-muted)]">
+                      Azione:
+                    </span>
                     {[1, 2, 3, 4, 5].map((n) => (
                       <button
                         key={n}
                         type="button"
                         aria-pressed={actionNumber === n}
                         onClick={() => p.onActionNumber(side, n)}
-                        className={`font-mono-num min-h-9 min-w-9 rounded-md border text-xs font-semibold ${
+                        className={`font-mono-num min-h-9 min-w-9 rounded-md border text-xs font-semibold transition-colors ${
                           actionNumber === n
-                            ? 'border-[#e5484d] bg-[#e5484d] text-white'
-                            : 'border-[#303a4f] bg-[#10141c] text-slate-300'
+                            ? 'border-[var(--pr-accent-crimson)] bg-[var(--pr-accent-crimson)] text-white'
+                            : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]'
                         }`}
                       >
                         {n}ª
@@ -4806,9 +5182,9 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                       return (
                         <div
                           key={key}
-                          className="flex flex-col items-center rounded-lg border border-[#283142] bg-[#10141c] py-1"
+                          className="pr-panel-inset flex flex-col items-center py-1"
                         >
-                          <span className="text-[10px] text-slate-400">
+                          <span className="text-[10px] font-semibold text-[var(--pr-text-muted)]">
                             {label}
                           </span>
                           <div className="flex items-center gap-1">
@@ -4816,18 +5192,18 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                               type="button"
                               aria-label={`Riduci ${label}`}
                               onClick={() => p.onModifier(side, key, val - 1)}
-                              className="h-8 w-8 rounded bg-[#1c222e] font-bold text-slate-200"
+                              className="h-8 w-8 rounded border border-[var(--pr-border)] bg-[var(--pr-surface-alt)] font-bold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
                             >
                               −
                             </button>
-                            <span className="font-mono-num w-6 text-center font-bold text-slate-100">
+                            <span className="font-mono-num w-6 text-center font-bold text-[var(--pr-text)]">
                               {val > 0 ? `+${val}` : val}
                             </span>
                             <button
                               type="button"
                               aria-label={`Aumenta ${label}`}
                               onClick={() => p.onModifier(side, key, val + 1)}
-                              className="h-8 w-8 rounded bg-[#1c222e] font-bold text-slate-200"
+                              className="h-8 w-8 rounded border border-[var(--pr-border)] bg-[var(--pr-surface-alt)] font-bold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
                             >
                               +
                             </button>
@@ -4847,30 +5223,31 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
       <dialog
         ref={historyRef}
         aria-label="Cronologia e Dadi"
-        className="w-[min(92vw,40rem)] rounded-2xl border border-[#303a4f] bg-[#151922] p-0 text-slate-100"
+        className="pr-dialog w-[min(92vw,40rem)] p-0"
         onClick={(e) => {
           if (e.target === historyRef.current) historyRef.current?.close();
         }}
       >
-        <div className="max-h-[80dvh] space-y-4 overflow-y-auto p-4">
-          <div className="flex items-center justify-between">
-            <h2 className="font-display text-lg font-bold">Cronologia &amp; Dadi</h2>
-            <button
-              type="button"
-              onClick={() => historyRef.current?.close()}
-              className="min-h-10 rounded-lg border border-[#303a4f] px-3 text-sm"
-            >
-              Chiudi
-            </button>
-          </div>
-
+        <div className="pr-sheet-header">
+          <h2 className="font-display text-lg font-bold">
+            Cronologia &amp; Dadi
+          </h2>
+          <button
+            type="button"
+            onClick={() => historyRef.current?.close()}
+            className="pr-btn-secondary min-h-9 px-3 py-1 text-xs"
+          >
+            Chiudi
+          </button>
+        </div>
+        <div className="max-h-[75dvh] space-y-4 overflow-y-auto p-4">
           {p.accuracyResult && (
             <div className="space-y-1">
               <DiceTray
                 dice={p.accuracyResult.diceRoll.dice}
                 label="Precisione"
               />
-              <p className="text-xs text-slate-300">
+              <p className="text-xs text-[var(--pr-text-muted)]">
                 {p.accuracyResult.summaryText}
               </p>
             </div>
@@ -4885,7 +5262,7 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                     : 'Contrasto'
                 }
               />
-              <p className="text-xs text-slate-300">
+              <p className="text-xs text-[var(--pr-text-muted)]">
                 {p.reactionResult.summaryText}
               </p>
             </div>
@@ -4893,7 +5270,7 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
           {p.damageResult && (
             <div className="space-y-1">
               <DiceTray dice={p.damageResult.diceRoll.dice} label="Danno" />
-              <p className="text-xs text-slate-300">
+              <p className="text-xs text-[var(--pr-text-muted)]">
                 {p.damageResult.formulaSummaryText}
               </p>
             </div>
@@ -4901,33 +5278,37 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
           {p.captureResult && (
             <div className="space-y-1">
               <DiceTray dice={p.captureResult.roll.dice} label="Cattura" />
-              <p className="text-xs text-slate-300">
+              <p className="text-xs text-[var(--pr-text-muted)]">
                 {p.captureResult.summaryText}
               </p>
             </div>
           )}
 
           <div>
-            <div className="mb-1 flex items-center justify-between">
-              <h3 className="text-sm font-bold">Registro completo</h3>
+            <div className="mb-1.5 flex items-center justify-between">
+              <h3 className="font-display text-sm font-bold text-[var(--pr-text)]">
+                Registro completo
+              </h3>
               <button
                 type="button"
                 onClick={p.onClearLog}
-                className="min-h-8 px-2 text-xs text-slate-400 underline"
+                className="min-h-8 px-2 text-xs text-[var(--pr-text-muted)] underline hover:text-[var(--pr-text)]"
               >
                 Pulisci
               </button>
             </div>
             {p.arena.combatLog.length === 0 ? (
-              <p className="text-xs text-slate-400">Nessuna azione registrata.</p>
+              <p className="text-xs text-[var(--pr-text-muted)]">
+                Nessuna azione registrata.
+              </p>
             ) : (
               <ul className="space-y-1.5 text-xs">
                 {p.arena.combatLog.map((entry) => (
                   <li
                     key={entry.id}
-                    className="rounded-lg border border-[#202736] bg-[#10141c] px-3 py-1.5"
+                    className="pr-panel-inset px-3 py-1.5 text-[var(--pr-text)]"
                   >
-                    <span className="font-mono-num mr-2 text-slate-400">
+                    <span className="font-mono-num mr-2 font-bold text-[var(--pr-text-muted)]">
                       [R{entry.round}]
                     </span>
                     {entry.text}
