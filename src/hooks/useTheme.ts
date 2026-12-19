@@ -16,7 +16,7 @@ export function useTheme(): {
   const theme = useSyncExternalStore(
     subscribeThemeChange,
     getStoredTheme,
-    () => 'dark' as AppTheme,
+    () => 'light' as AppTheme,
   );
 
   const setTheme = useCallback((next: AppTheme) => {

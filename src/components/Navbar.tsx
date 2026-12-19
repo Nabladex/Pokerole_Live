@@ -34,7 +34,6 @@ import {
   normalizeSceneClock,
 } from '../engine';
 import type { GameData } from '../hooks/useGameData';
-import { useTheme } from '../hooks/useTheme';
 import { normalizeCampaignJournalState } from '../services/roomHelpers';
 import { useGameStore, type AppTab } from '../store/useGameStore';
 import { useRoomStore } from '../store/useRoomStore';
@@ -53,6 +52,7 @@ import { LiveRoomDialog } from './LiveRoomDialog';
 import { PokedexDialog } from './PokedexDialog';
 import { ShopBagDialog } from './ShopBagDialog';
 import { SkillCheckDialog } from './SkillCheckDialog';
+import { ThemeSwitch } from './ThemeSwitch';
 import { TrainerDialog } from './TrainerDialog';
 
 const TABS: Array<{ id: AppTab; label: string; icon: typeof Users }> = [
@@ -63,7 +63,6 @@ const TABS: Array<{ id: AppTab; label: string; icon: typeof Users }> = [
 ];
 
 export function Navbar({ data }: { data: GameData | null }) {
-  const { isLight, toggleTheme } = useTheme();
   const activeTab = useGameStore((s) => s.activeTab);
   const setActiveTab = useGameStore((s) => s.setActiveTab);
   const uiRole = useGameStore((s) => s.uiRole);
@@ -365,7 +364,7 @@ export function Navbar({ data }: { data: GameData | null }) {
               Pokérole 3.0
             </span>
             <span className="block truncate text-[11px] font-medium text-[var(--pr-text-muted)]">
-              Companion GdR • alpha-4.0.S
+              Companion GdR • alpha-4.1.S
             </span>
           </div>
         </div>
@@ -414,6 +413,10 @@ export function Navbar({ data }: { data: GameData | null }) {
             })}
           </div>
         </nav>
+
+        <div className="order-2 flex items-center md:order-2">
+          <ThemeSwitch />
+        </div>
 
         {effectiveUiRole &&
           (isRoleLockedLive ? (
@@ -732,37 +735,6 @@ export function Navbar({ data }: { data: GameData | null }) {
           >
             <HelpCircle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
             <span>Regole &amp; Guida</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={toggleTheme}
-            aria-label={
-              isLight
-                ? 'Passa a tema scuro Corebook Dark'
-                : 'Passa a tema chiaro Pagina Manuale'
-            }
-            title={
-              isLight
-                ? 'Passa a tema scuro Corebook Dark'
-                : 'Passa a tema chiaro Pagina Manuale'
-            }
-            className="inline-flex min-h-8 min-w-8 items-center justify-center gap-1.5 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-2 py-1.5 text-xs font-semibold text-[var(--pr-text)] transition-colors hover:bg-[var(--pr-surface-hover)]"
-          >
-            {isLight ? (
-              <Moon
-                className="h-3.5 w-3.5 shrink-0 text-[var(--pr-accent-violet)]"
-                aria-hidden="true"
-              />
-            ) : (
-              <Sun
-                className="h-3.5 w-3.5 shrink-0 text-[var(--pr-accent-gold)]"
-                aria-hidden="true"
-              />
-            )}
-            <span className="hidden xl:inline">
-              {isLight ? 'Dark' : 'Carta'}
-            </span>
           </button>
 
           <div ref={dataMenuRef} className="relative">

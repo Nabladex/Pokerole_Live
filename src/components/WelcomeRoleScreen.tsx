@@ -1,6 +1,5 @@
 import { useId, useState } from 'react';
-import { Crown, Gamepad2, Moon, Sun, UserRound } from 'lucide-react';
-import { useTheme } from '../hooks/useTheme';
+import { Crown, Gamepad2, UserRound } from 'lucide-react';
 import { isPlaceholderTrainerName } from '../services/roomHelpers';
 import { useGameStore } from '../store/useGameStore';
 import {
@@ -9,10 +8,10 @@ import {
   PokeballIcon,
   RankIcon,
 } from './icons';
+import { ThemeSwitch } from './ThemeSwitch';
 
 export function WelcomeRoleScreen() {
   const nameInputId = useId();
-  const { isLight, toggleTheme } = useTheme();
   const trainerName = useGameStore((s) => s.trainer.name);
   const updateTrainer = useGameStore((s) => s.updateTrainer);
   const setUiRole = useGameStore((s) => s.setUiRole);
@@ -41,39 +40,7 @@ export function WelcomeRoleScreen() {
       className="relative mx-auto max-w-3xl py-4 sm:py-10"
     >
       <div className="mb-4 flex justify-end sm:mb-2">
-        <button
-          type="button"
-          onClick={toggleTheme}
-          aria-label={
-            isLight
-              ? 'Passa a tema scuro Corebook Dark'
-              : 'Passa a tema chiaro Pagina Manuale'
-          }
-          title={
-            isLight
-              ? 'Passa a tema scuro Corebook Dark'
-              : 'Passa a tema chiaro Pagina Manuale'
-          }
-          className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-3 py-1.5 text-xs font-semibold text-[var(--pr-text)] shadow-xs transition-colors hover:bg-[var(--pr-surface-hover)]"
-        >
-          {isLight ? (
-            <>
-              <Moon
-                className="h-3.5 w-3.5 shrink-0 text-[var(--pr-accent-violet)]"
-                aria-hidden="true"
-              />
-              <span>Corebook Dark</span>
-            </>
-          ) : (
-            <>
-              <Sun
-                className="h-3.5 w-3.5 shrink-0 text-[var(--pr-accent-gold)]"
-                aria-hidden="true"
-              />
-              <span>Pagina Manuale</span>
-            </>
-          )}
-        </button>
+        <ThemeSwitch />
       </div>
 
       {/* Hero Cover Header */}
