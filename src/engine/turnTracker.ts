@@ -2,6 +2,7 @@ import type { Trainer } from '../types/entities';
 import type {
   CombatantTurnEntry,
   CombatantTurnSide,
+  PendingReactionPrompt,
   TurnTrackerState,
 } from '../types/rules';
 import { rollInitiative } from './dice';
@@ -601,4 +602,446 @@ export function createTrainerTurnEntry(
     trainerId,
   };
 }
+
+export interface CanRespondToPendingReactionInput {
+  prompt: PendingReactionPrompt;
+  isLive: boolean;
+  isMaster: boolean;
+  localPlayerId?: string | null;
+  isDefenderNpcOrWild?: boolean;
+  defenderOwnerName?: string | null;
+}
+
+export interface PendingReactionPermission {
+  canRespond: boolean;
+  isPrimaryResponder: boolean;
+  isMasterOverride: boolean;
+  waitingForLabel: string;
+}
+
+function isMasterControlledActor(
+  ownerId: string | undefined,
+  refId: string | undefined,
+  isNpcOrWildFlag?: boolean,
+): boolean {
+  const normalizedOwner = ownerId?.trim() ?? '';
+  if (isNpcOrWildFlag === true) return true;
+  if (!normalizedOwner || normalizedOwner === 'wild' || normalizedOwner === 'npc') {
+    return true;
+  }
+  if (refId && refId.startsWith('wild:')) return true;
+  return false;
+}
+
+/**
+ * Helper puro autorevole per determinare chi può rispondere a una
+ * PendingReactionPrompt in modalità Locale e Live.
+ */
+export function canUserRespondToPendingReaction(
+  input: CanRespondToPendingReactionInput,
+): PendingReactionPermission {
+  const { prompt, isLive, isMaster, localPlayerId, isDefenderNpcOrWild, defenderOwnerName } =
+    input;
+
+  if (prompt.status !== 'pending') {
+    return {
+      canRespond: false,
+      isPrimaryResponder: false,
+      isMasterOverride: false,
+      waitingForLabel: '',
+    };
+  }
+
+  if (!isLive) {
+    return {
+      canRespond: true,
+      isPrimaryResponder: true,
+      isMasterOverride: false,
+      waitingForLabel: '',
+    };
+  }
+
+  const defenderIsMasterOwned = isMasterControlledActor(
+    prompt.defenderOwnerId,
+    prompt.defenderRefId,
+    isDefenderNpcOrWild,
+  );
+
+  if (defenderIsMasterOwned) {
+    if (isMaster) {
+      return {
+        canRespond: true,
+        isPrimaryResponder: true,
+        isMasterOverride: false,
+        waitingForLabel: 'Master',
+      };
+    }
+    return {
+      canRespond: false,
+      isPrimaryResponder: false,
+      isMasterOverride: false,
+      waitingForLabel: 'Master',
+    };
+  }
+
+  const ownerId = prompt.defenderOwnerId!.trim();
+  if (localPlayerId && localPlayerId === ownerId) {
+    return {
+      canRespond: true,
+      isPrimaryResponder: true,
+      isMasterOverride: false,
+      waitingForLabel: '',
+    };
+  }
+
+  const label = defenderOwnerName?.trim() || 'Difensore';
+  if (isMaster) {
+    return {
+      canRespond: true,
+      isPrimaryResponder: false,
+      isMasterOverride: true,
+      waitingForLabel: label,
+    };
+  }
+
+  return {
+    canRespond: false,
+    isPrimaryResponder: false,
+    isMasterOverride: false,
+    waitingForLabel: label,
+  };
+}
+
+export type ArenaTurnBannerPhase =
+  | 'no_combatants'
+  | 'initiative_needed'
+  | 'paused'
+  | 'reaction_pending'
+  | 'resolve_hit'
+  | 'blocking_status'
+  | 'end_round'
+  | 'active_turn';
+
+export type ArenaTurnBannerTone =
+  | 'idle'
+  | 'action_you'
+  | 'reaction_you'
+  | 'waiting'
+  | 'paused'
+  | 'warning'
+  | 'round_end';
+
+export interface ResolveArenaTurnBannerInput {
+  combatantCount: number;
+  turnTracker: TurnTrackerState;
+  isLive: boolean;
+  isMaster: boolean;
+  localPlayerId?: string | null;
+  pendingReaction?: PendingReactionPrompt | null;
+  pendingReactions?: readonly PendingReactionPrompt[];
+  resolveOwnerName?: (ownerId?: string, refId?: string) => string | null;
+  isDefenderNpcOrWild?: (prompt: PendingReactionPrompt) => boolean;
+  accuracyHit?: boolean;
+  hitResolved?: boolean;
+  attackerRefId?: string | null;
+  attackerOwnerId?: string | null;
+  blockingStatusLabel?: string | null;
+  shouldEndRound?: boolean;
+  currentAttackerRefId?: string | null;
+}
+
+export interface ArenaTurnBannerState {
+  phase: ArenaTurnBannerPhase;
+  tone: ArenaTurnBannerTone;
+  actionRequiredByMe: boolean;
+  masterCanOverride: boolean;
+  headlineIt: string;
+  subtextIt: string;
+  actorRefId: string | null;
+  actorName: string | null;
+  ownerLabel: string;
+  actionsUsed: number;
+  maxActions: number;
+  actionPenaltyDice: number;
+  needsAttackerSync: boolean;
+  isMyControlledActor: boolean;
+  primaryReactionPromptId: string | null;
+}
+
+function collectPendingReactions(
+  pendingReaction?: PendingReactionPrompt | null,
+  pendingReactions?: readonly PendingReactionPrompt[],
+): PendingReactionPrompt[] {
+  const seen = new Set<string>();
+  const out: PendingReactionPrompt[] = [];
+  const push = (prompt?: PendingReactionPrompt | null) => {
+    if (!prompt || prompt.status !== 'pending' || seen.has(prompt.id)) return;
+    seen.add(prompt.id);
+    out.push(prompt);
+  };
+  if (pendingReactions) {
+    for (const pr of pendingReactions) push(pr);
+  }
+  push(pendingReaction);
+  return out;
+}
+
+/**
+ * Helper puro unificato per il banner "Regia Turno — A chi tocca adesso?"
+ * condiviso tra PlayerArenaView e ArenaTab.
+ */
+export function resolveArenaTurnBannerState(
+  input: ResolveArenaTurnBannerInput,
+): ArenaTurnBannerState {
+  const {
+    combatantCount,
+    turnTracker,
+    isLive,
+    isMaster,
+    localPlayerId,
+    resolveOwnerName,
+    isDefenderNpcOrWild,
+    accuracyHit,
+    hitResolved,
+    attackerRefId,
+    attackerOwnerId,
+    blockingStatusLabel,
+    shouldEndRound,
+    currentAttackerRefId,
+  } = input;
+
+  const activeEntry =
+    turnTracker.active && turnTracker.activeTurnRefId
+      ? (turnTracker.entries.find((e) => e.refId === turnTracker.activeTurnRefId) ?? null)
+      : null;
+
+  const activeOwnerLabel = activeEntry
+    ? (resolveOwnerName?.(activeEntry.ownerId, activeEntry.refId)?.trim() ||
+      (isMasterControlledActor(activeEntry.ownerId, activeEntry.refId)
+        ? 'Master'
+        : 'Giocatore'))
+    : '';
+
+  const isActiveActorControlledByMe = activeEntry
+    ? !isLive
+      ? true
+      : isMaster
+        ? isMasterControlledActor(activeEntry.ownerId, activeEntry.refId) ||
+          Boolean(localPlayerId && activeEntry.ownerId === localPlayerId)
+        : Boolean(localPlayerId && activeEntry.ownerId === localPlayerId)
+    : false;
+
+  const actionsUsed = activeEntry?.actionsUsed ?? 0;
+  const maxActions = SOFT_MAX_ACTIONS_PER_ROUND;
+  const actionPenaltyDice = Math.max(0, actionsUsed);
+  const needsAttackerSync = Boolean(
+    activeEntry &&
+      currentAttackerRefId &&
+      activeEntry.refId !== currentAttackerRefId &&
+      activeEntry.entityKind !== 'trainer',
+  );
+
+  const baseState: Omit<
+    ArenaTurnBannerState,
+    'phase' | 'tone' | 'actionRequiredByMe' | 'masterCanOverride' | 'headlineIt' | 'subtextIt'
+  > = {
+    actorRefId: activeEntry?.refId ?? null,
+    actorName: activeEntry?.displayName ?? null,
+    ownerLabel: activeOwnerLabel,
+    actionsUsed,
+    maxActions,
+    actionPenaltyDice,
+    needsAttackerSync,
+    isMyControlledActor: isActiveActorControlledByMe,
+    primaryReactionPromptId: null,
+  };
+
+  // 1. Nessun combattente schierato
+  if (combatantCount <= 0) {
+    return {
+      ...baseState,
+      phase: 'no_combatants',
+      tone: 'idle',
+      actionRequiredByMe: false,
+      masterCanOverride: false,
+      headlineIt: 'Nessun combattente in Arena',
+      subtextIt: isMaster || !isLive
+        ? 'Schiera almeno un Pokémon o PNG per iniziare lo scontro.'
+        : 'In attesa che il Master schieri i combattenti in Arena.',
+    };
+  }
+
+  // 2. Combattenti presenti ma iniziativa non avviata
+  if (!turnTracker.active) {
+    const canStart = !isLive || isMaster;
+    return {
+      ...baseState,
+      phase: 'initiative_needed',
+      tone: canStart ? 'action_you' : 'waiting',
+      actionRequiredByMe: canStart,
+      masterCanOverride: false,
+      headlineIt: canStart
+        ? "Avvia i turni tirando l'Iniziativa"
+        : 'In attesa che il Master avvii i turni',
+      subtextIt: canStart
+        ? 'Tutti i combattenti schierati verranno ordinati per Iniziativa.'
+        : 'I turni inizieranno appena il Master tirerà l’Iniziativa.',
+    };
+  }
+
+  // 3. Pausa Roleplay attiva
+  if (turnTracker.freeplayPaused) {
+    return {
+      ...baseState,
+      phase: 'paused',
+      tone: 'paused',
+      actionRequiredByMe: false,
+      masterCanOverride: isMaster && isLive,
+      headlineIt: 'Pausa Roleplay attiva',
+      subtextIt: isMaster || !isLive
+        ? 'I turni sono sospesi: riprendi lo scontro quando sei pronto.'
+        : 'Il Master ha messo in pausa i turni per la fase narrativa.',
+    };
+  }
+
+  // 4. Una o più reazioni pendenti
+  const pendingList = collectPendingReactions(
+    input.pendingReaction,
+    input.pendingReactions,
+  );
+  if (pendingList.length > 0) {
+    const evaluated = pendingList.map((prompt) => ({
+      prompt,
+      permission: canUserRespondToPendingReaction({
+        prompt,
+        isLive,
+        isMaster,
+        localPlayerId,
+        isDefenderNpcOrWild: isDefenderNpcOrWild?.(prompt),
+        defenderOwnerName: resolveOwnerName?.(prompt.defenderOwnerId, prompt.defenderRefId),
+      }),
+    }));
+
+    const primary = evaluated.find((e) => e.permission.isPrimaryResponder);
+    if (primary) {
+      return {
+        ...baseState,
+        actorRefId: primary.prompt.defenderRefId,
+        actorName: primary.prompt.defenderName,
+        ownerLabel: primary.permission.waitingForLabel || activeOwnerLabel,
+        primaryReactionPromptId: primary.prompt.id,
+        phase: 'reaction_pending',
+        tone: 'reaction_you',
+        actionRequiredByMe: true,
+        masterCanOverride: false,
+        headlineIt: `🛡️ TOCCA A TE! Reagisci a ${primary.prompt.moveName} di ${primary.prompt.attackerName}`,
+        subtextIt: `${primary.prompt.defenderName} deve scegliere: Schiva, Contrasta o Incassa.`,
+      };
+    }
+
+    const overrideCandidate = evaluated.find((e) => e.permission.isMasterOverride);
+    if (isMaster && overrideCandidate) {
+      const waitLabel = overrideCandidate.permission.waitingForLabel || 'Difensore';
+      return {
+        ...baseState,
+        actorRefId: overrideCandidate.prompt.defenderRefId,
+        actorName: overrideCandidate.prompt.defenderName,
+        ownerLabel: waitLabel,
+        primaryReactionPromptId: overrideCandidate.prompt.id,
+        phase: 'reaction_pending',
+        tone: 'waiting',
+        actionRequiredByMe: false,
+        masterCanOverride: true,
+        headlineIt: `⏳ In attesa della reazione di ${waitLabel}...`,
+        subtextIt: `${overrideCandidate.prompt.defenderName} deve reagire a ${overrideCandidate.prompt.moveName} (override Master disponibile).`,
+      };
+    }
+
+    const first = evaluated[0];
+    const waitLabel = first.permission.waitingForLabel || 'Difensore';
+    return {
+      ...baseState,
+      actorRefId: first.prompt.defenderRefId,
+      actorName: first.prompt.defenderName,
+      ownerLabel: waitLabel,
+      primaryReactionPromptId: first.prompt.id,
+      phase: 'reaction_pending',
+      tone: 'waiting',
+      actionRequiredByMe: false,
+      masterCanOverride: false,
+      headlineIt: `⏳ In attesa della reazione di ${waitLabel}...`,
+      subtextIt: `${first.prompt.defenderName} sta rispondendo a ${first.prompt.moveName} di ${first.prompt.attackerName}.`,
+    };
+  }
+
+  // 5. Colpo pronto da risolvere
+  if (accuracyHit === true && !hitResolved) {
+    const canResolve =
+      !isLive ||
+      isMaster ||
+      Boolean(localPlayerId && attackerOwnerId && attackerOwnerId === localPlayerId);
+    return {
+      ...baseState,
+      actorRefId: attackerRefId ?? baseState.actorRefId,
+      phase: 'resolve_hit',
+      tone: canResolve ? 'action_you' : 'waiting',
+      actionRequiredByMe: canResolve,
+      masterCanOverride: false,
+      headlineIt: canResolve
+        ? '⚡ Colpo pronto: premi «Risolvi Colpo»'
+        : '⏳ Risoluzione del colpo in corso...',
+      subtextIt: canResolve
+        ? 'La precisione è riuscita e le reazioni sono chiuse.'
+        : 'In attesa che il colpo venga risolto.',
+    };
+  }
+
+  // 6. Stato bloccante sul combattente di turno
+  if (activeEntry && blockingStatusLabel) {
+    return {
+      ...baseState,
+      phase: 'blocking_status',
+      tone: 'warning',
+      actionRequiredByMe: isActiveActorControlledByMe || (isMaster && isLive),
+      masterCanOverride: isMaster && isLive && !isActiveActorControlledByMe,
+      headlineIt: `⚡ ${activeEntry.displayName} non può agire — Consuma stato e passa turno`,
+      subtextIt: `Bloccato da ${blockingStatusLabel}.`,
+    };
+  }
+
+  // 7. Fine round
+  if (shouldEndRound) {
+    const canEnd = !isLive || isMaster;
+    return {
+      ...baseState,
+      phase: 'end_round',
+      tone: 'round_end',
+      actionRequiredByMe: canEnd,
+      masterCanOverride: false,
+      headlineIt: `🏁 Tutti hanno agito nel Round ${turnTracker.round} — Chiudi Round`,
+      subtextIt: canEnd
+        ? 'Applica gli effetti di fine round e inizia il prossimo.'
+        : 'In attesa che il Master chiuda il round.',
+    };
+  }
+
+  // 8. Turno standard
+  const actorName = activeEntry?.displayName ?? 'Combattente';
+  const penaltyText =
+    actionPenaltyDice > 0 ? ` · Malus azioni -${actionPenaltyDice}d` : '';
+  return {
+    ...baseState,
+    phase: 'active_turn',
+    tone: isActiveActorControlledByMe ? 'action_you' : 'waiting',
+    actionRequiredByMe: isActiveActorControlledByMe,
+    masterCanOverride: isMaster && isLive && !isActiveActorControlledByMe,
+    headlineIt: isActiveActorControlledByMe
+      ? `🎯 È il turno di ${actorName} (Round ${turnTracker.round})`
+      : `⏳ Turno di ${actorName} (${activeOwnerLabel})`,
+    subtextIt: activeEntry
+      ? `Azioni usate: ${actionsUsed}/${maxActions}${penaltyText}${needsAttackerSync ? ' · Attaccante da riallineare' : ''}`
+      : `Round ${turnTracker.round} attivo.`,
+  };
+}
+
 

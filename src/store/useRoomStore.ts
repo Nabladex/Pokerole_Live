@@ -149,11 +149,54 @@ const pendingPatchIds = new Set<string>();
 let lastAppliedRemotePatchId: string | null = null;
 let suppressLocalSync = false;
 
-function teardownSubscriptions() {
+function cancelPendingLocalSync(): void {
   if (syncDebounceTimer !== null) {
     clearTimeout(syncDebounceTimer);
     syncDebounceTimer = null;
   }
+}
+
+export function applyRemotePlayerSnapshotToGameStore(remoteSelf: {
+  team: PokemonInstance[];
+  pcBox?: PokemonInstance[];
+  money?: number;
+  inventory?: Record<string, number>;
+  megaCharges?: number;
+}): void {
+  suppressLocalSync = true;
+  try {
+    const localState = useGameStore.getState();
+    const remotePcBox = normalizePcBox(remoteSelf.pcBox);
+    const hasSelected =
+      localState.selectedTeamId &&
+      remoteSelf.team.some(
+        (p) => p.instanceId === localState.selectedTeamId,
+      );
+    useGameStore.setState({
+      team: remoteSelf.team,
+      box: remotePcBox,
+      selectedTeamId: hasSelected
+        ? localState.selectedTeamId
+        : (remoteSelf.team[0]?.instanceId ?? null),
+      trainer: {
+        ...localState.trainer,
+        pcBox: remotePcBox,
+        ...(remoteSelf.money !== undefined ? { money: remoteSelf.money } : {}),
+        ...(remoteSelf.inventory !== undefined
+          ? { inventory: remoteSelf.inventory }
+          : {}),
+        ...(remoteSelf.megaCharges !== undefined
+          ? { megaCharges: remoteSelf.megaCharges }
+          : {}),
+      },
+    });
+  } finally {
+    suppressLocalSync = false;
+  }
+}
+
+function teardownSubscriptions() {
+  cancelPendingLocalSync();
   if (unsubscribeRoom) {
     unsubscribeRoom();
     unsubscribeRoom = null;
@@ -603,38 +646,7 @@ function attachRoomListeners(
           }
         } else if (remoteSelf.lastPatchId !== lastAppliedRemotePatchId) {
           lastAppliedRemotePatchId = remoteSelf.lastPatchId;
-          suppressLocalSync = true;
-          try {
-            const localState = useGameStore.getState();
-            const remotePcBox = normalizePcBox(remoteSelf.pcBox);
-            const hasSelected =
-              localState.selectedTeamId &&
-              remoteSelf.team.some(
-                (p) => p.instanceId === localState.selectedTeamId,
-              );
-            useGameStore.setState({
-              team: remoteSelf.team,
-              box: remotePcBox,
-              selectedTeamId: hasSelected
-                ? localState.selectedTeamId
-                : (remoteSelf.team[0]?.instanceId ?? null),
-              trainer: {
-                ...localState.trainer,
-                pcBox: remotePcBox,
-                ...(remoteSelf.money !== undefined
-                  ? { money: remoteSelf.money }
-                  : {}),
-                ...(remoteSelf.inventory !== undefined
-                  ? { inventory: remoteSelf.inventory }
-                  : {}),
-                ...(remoteSelf.megaCharges !== undefined
-                  ? { megaCharges: remoteSelf.megaCharges }
-                  : {}),
-              },
-            });
-          } finally {
-            suppressLocalSync = false;
-          }
+          applyRemotePlayerSnapshotToGameStore(remoteSelf);
         }
       }
 
@@ -1779,6 +1791,9 @@ export const useRoomStore = create<RoomStoreState>()(
             totalFoodConsumed: 0,
           };
         }
+        if (targetPlayerIds.includes(state.playerId)) {
+          cancelPendingLocalSync();
+        }
         try {
           const defenseMode =
             state.roomDoc?.defenseMode ?? useGameStore.getState().defenseMode;
@@ -2165,18 +2180,17 @@ export const useRoomStore = create<RoomStoreState>()(
       runRoomManualNewDayTick: async (payload) => {
         const state = get();
         if (!state.roomCode) return null;
+        if (payload.targetPlayerIds.includes(state.playerId)) {
+          cancelPendingLocalSync();
+        }
         const patchId = generatePatchId();
-        pendingPatchIds.add(patchId);
         try {
-          const res = await runRoomManualNewDayTickTransaction(
+          return await runRoomManualNewDayTickTransaction(
             state.roomCode,
             payload,
             patchId,
           );
-          if (!res) pendingPatchIds.delete(patchId);
-          return res;
         } catch (err) {
-          pendingPatchIds.delete(patchId);
           set({ errorMessage: formatFirestoreError(err) });
           return null;
         }
@@ -2185,19 +2199,18 @@ export const useRoomStore = create<RoomStoreState>()(
       applyRoomPokemonCenterHeal: async (targetPlayerIds, options) => {
         const state = get();
         if (!state.roomCode) return null;
+        if (targetPlayerIds.includes(state.playerId)) {
+          cancelPendingLocalSync();
+        }
         const patchId = generatePatchId();
-        pendingPatchIds.add(patchId);
         try {
-          const res = await applyRoomPokemonCenterHealTransaction(
+          return await applyRoomPokemonCenterHealTransaction(
             state.roomCode,
             targetPlayerIds,
             options,
             patchId,
           );
-          if (!res) pendingPatchIds.delete(patchId);
-          return res;
         } catch (err) {
-          pendingPatchIds.delete(patchId);
           set({ errorMessage: formatFirestoreError(err) });
           return null;
         }
@@ -2206,19 +2219,18 @@ export const useRoomStore = create<RoomStoreState>()(
       addRoomEgg: async (targetPlayerId, input) => {
         const state = get();
         if (!state.roomCode) return null;
+        if (targetPlayerId === state.playerId) {
+          cancelPendingLocalSync();
+        }
         const patchId = generatePatchId();
-        pendingPatchIds.add(patchId);
         try {
-          const res = await addRoomEggTransaction(
+          return await addRoomEggTransaction(
             state.roomCode,
             targetPlayerId,
             input,
             patchId,
           );
-          if (!res) pendingPatchIds.delete(patchId);
-          return res;
         } catch (err) {
-          pendingPatchIds.delete(patchId);
           set({ errorMessage: formatFirestoreError(err) });
           return null;
         }
@@ -2227,19 +2239,18 @@ export const useRoomStore = create<RoomStoreState>()(
       removeRoomEgg: async (targetPlayerId, eggId) => {
         const state = get();
         if (!state.roomCode) return false;
+        if (targetPlayerId === state.playerId) {
+          cancelPendingLocalSync();
+        }
         const patchId = generatePatchId();
-        pendingPatchIds.add(patchId);
         try {
-          const ok = await removeRoomEggTransaction(
+          return await removeRoomEggTransaction(
             state.roomCode,
             targetPlayerId,
             eggId,
             patchId,
           );
-          if (!ok) pendingPatchIds.delete(patchId);
-          return ok;
         } catch (err) {
-          pendingPatchIds.delete(patchId);
           set({ errorMessage: formatFirestoreError(err) });
           return false;
         }
@@ -2248,10 +2259,12 @@ export const useRoomStore = create<RoomStoreState>()(
       hatchRoomEgg: async (targetPlayerId, eggId, species, movesMap) => {
         const state = get();
         if (!state.roomCode) return { ok: false, reason: 'Nessuna stanza attiva.' };
+        if (targetPlayerId === state.playerId) {
+          cancelPendingLocalSync();
+        }
         const patchId = generatePatchId();
-        pendingPatchIds.add(patchId);
         try {
-          const res = await hatchRoomEggTransaction(
+          return await hatchRoomEggTransaction(
             state.roomCode,
             targetPlayerId,
             eggId,
@@ -2259,10 +2272,7 @@ export const useRoomStore = create<RoomStoreState>()(
             movesMap,
             patchId,
           );
-          if (!res.ok) pendingPatchIds.delete(patchId);
-          return res;
         } catch (err) {
-          pendingPatchIds.delete(patchId);
           const msg = formatFirestoreError(err);
           set({ errorMessage: msg });
           return { ok: false, reason: msg };
@@ -2319,18 +2329,17 @@ export const useRoomStore = create<RoomStoreState>()(
       awardRoomContestRibbon: async (targetPlayerId) => {
         const state = get();
         if (!state.roomCode) return { ok: false };
+        if (!targetPlayerId || targetPlayerId === state.playerId) {
+          cancelPendingLocalSync();
+        }
         const patchId = generatePatchId();
-        pendingPatchIds.add(patchId);
         try {
-          const res = await awardRoomContestRibbonTransaction(
+          return await awardRoomContestRibbonTransaction(
             state.roomCode,
             targetPlayerId,
             patchId,
           );
-          if (!res.ok) pendingPatchIds.delete(patchId);
-          return res;
         } catch (err) {
-          pendingPatchIds.delete(patchId);
           set({ errorMessage: formatFirestoreError(err) });
           return { ok: false };
         }
@@ -2375,6 +2384,9 @@ export const useRoomStore = create<RoomStoreState>()(
             reason: 'Solo il Master può consegnare Pokémon in stanza.',
           };
         }
+        if (targetPlayerId === state.playerId) {
+          cancelPendingLocalSync();
+        }
         try {
           return await giftRoomPokemonToPlayerTransaction(
             state.roomCode,
@@ -2402,6 +2414,9 @@ export const useRoomStore = create<RoomStoreState>()(
             reason: 'Solo il Master può modificare i Pokémon dei giocatori.',
           };
         }
+        if (targetPlayerId === state.playerId) {
+          cancelPendingLocalSync();
+        }
         try {
           return await masterUpdateRoomPlayerPokemonTransaction(
             state.roomCode,
@@ -2428,6 +2443,9 @@ export const useRoomStore = create<RoomStoreState>()(
             ok: false,
             reason: 'Solo il Master può spostare i Pokémon dei giocatori.',
           };
+        }
+        if (targetPlayerId === state.playerId) {
+          cancelPendingLocalSync();
         }
         try {
           return await masterMoveRoomPlayerPokemonTransaction(
