@@ -180,6 +180,7 @@ export interface MasterBattleOptions {
   dynamaxSpotActive?: boolean;
   hideMoveEffectiveness?: boolean;
   freePokeballs?: boolean;
+  lockManualPokedexAdd?: boolean;
 }
 
 export type BattleFormat = '1v1' | '2v2' | 'horde';

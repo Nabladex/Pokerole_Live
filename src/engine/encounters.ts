@@ -100,6 +100,18 @@ export function pickSpeciesForHabitat(
   return pool[idx];
 }
 
+/**
+ * Rimuove eventuali suffissi legacy " Selvatico" / " (Selvatico)" dal nickname
+ * (es. salvataggi precedenti o Pokémon selvatici catturati).
+ */
+export function stripWildNicknameSuffix(name: string): string {
+  const cleaned = name
+    .replace(/\s*\(\s*selvatico\s*\)\s*$/i, '')
+    .replace(/\s+selvatico\s*$/i, '')
+    .trim();
+  return cleaned || name.trim();
+}
+
 export function generateHabitatEncounter(
   habitatId: HabitatId,
   rank: RankId,

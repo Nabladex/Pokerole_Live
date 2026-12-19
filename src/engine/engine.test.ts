@@ -117,6 +117,7 @@ import {
   generateQuickNpcProfile,
   generateTravelComplication,
   generateWildPokemon,
+  stripWildNicknameSuffix,
   getAvailableTransformations,
   getBallConsumptionDelta,
   getDisobedienceStatus,
@@ -7123,6 +7124,43 @@ describe('v3.0.0 Blocco 3.0-B - Campagna Fuori Lotta, PokÃ©dex, Uova & Gare PokÃ
     expect(standings[0].totalScore).toBeGreaterThan(standings[1].totalScore);
   });
 });
+
+describe('Blocco 3.1-A: fix evoluzioni cross-linea e nomi selvatici puliti', () => {
+  it('Bunnelby evolve solo in Diggersby (mai Fletchinder) e non include Mega o linee successive', () => {
+    const bunnelbyCands = findEvolutionCandidates(speciesMap.bunnelby, pokedex);
+    expect(bunnelbyCands.map((c) => c.id)).toEqual(['diggersby']);
+
+    const fletchlingCands = findEvolutionCandidates(speciesMap.fletchling, pokedex);
+    expect(fletchlingCands.map((c) => c.id)).toEqual(['fletchinder']);
+
+    const rattataCands = findEvolutionCandidates(speciesMap.rattata, pokedex);
+    expect(rattataCands.some((c) => c.id === 'fearow')).toBe(false);
+    expect(rattataCands.some((c) => c.id === 'raticate')).toBe(true);
+
+    const ekansCands = findEvolutionCandidates(speciesMap.ekans, pokedex);
+    expect(ekansCands.map((c) => c.id)).toEqual(['arbok']);
+
+    const pikaCands = findEvolutionCandidates(speciesMap.pikachu, pokedex);
+    expect(pikaCands.some((c) => c.id.startsWith('mega-'))).toBe(false);
+    expect(pikaCands.some((c) => c.id === 'sandslash')).toBe(false);
+
+    const rhydonCands = findEvolutionCandidates(speciesMap.rhydon, pokedex);
+    expect(rhydonCands).toEqual([]);
+  });
+
+  it('generateWildPokemon usa il nome pulito della specie senza "Selvatico" e stripWildNicknameSuffix pulisce i legacy', () => {
+    const wild = generateWildPokemon(speciesMap.pikachu, 'starter', movesMap, {
+      defenseMode: 'videogame',
+    });
+    expect(wild.nickname).toBe('Pikachu');
+    expect(wild.nickname.toLowerCase()).not.toContain('selvatico');
+
+    expect(stripWildNicknameSuffix('Pikachu Selvatico')).toBe('Pikachu');
+    expect(stripWildNicknameSuffix('Pidgey (Selvatico)')).toBe('Pidgey');
+    expect(stripWildNicknameSuffix('Eevee')).toBe('Eevee');
+  });
+});
+
 
 
 

@@ -247,7 +247,7 @@ function createInitialWildRoster(): PokemonInstance[] {
     {
       instanceId: 'wild-pidgey-initial',
       speciesId: 'pidgey',
-      nickname: 'Pidgey Selvatico',
+      nickname: 'Pidgey',
       rank: 'starter',
       abilityId: 'keen-eye',
       nature: 'Vivace',
@@ -351,6 +351,10 @@ interface GameStoreState {
   addPokemonToTeam: (pokemon: PokemonInstance) => { ok: boolean; reason?: string };
   addCaughtOrObtainedPokemon: (
     pokemon: PokemonInstance,
+  ) => { destination: CaughtPokemonDestination };
+  giftLocalPokemon: (
+    pokemon: PokemonInstance,
+    sourceLabel?: string,
   ) => { destination: CaughtPokemonDestination };
   addCapturedPokemon: (
     pokemon: PokemonInstance,
@@ -942,6 +946,49 @@ export const useGameStore = create<GameStoreState>()(
           },
           ...(res.destination === 'added_to_team'
             ? { selectedTeamId: pokemon.instanceId }
+            : {}),
+        });
+        return { destination: res.destination };
+      },
+
+      giftLocalPokemon: (pokemon, sourceLabel) => {
+        const state = get();
+        const giftedPokemon: PokemonInstance = { ...pokemon, isWild: false };
+        const res = addCaughtOrObtainedPokemonToLists(
+          state.team,
+          state.box,
+          giftedPokemon,
+        );
+        const destLabel =
+          res.destination === 'added_to_team' ? 'in Squadra' : 'nel Box PC';
+        const sourceSuffix = sourceLabel?.trim() ? ` (${sourceLabel.trim()})` : '';
+        const logEntry: CombatLogEntry = {
+          id: `log-gift-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          timestamp: new Date().toLocaleTimeString('it-IT', {
+            hour: '2-digit',
+            minute: '2-digit',
+          }),
+          round: state.arena.round,
+          kind: 'info',
+          text: `🎁 Il Master ha consegnato ${giftedPokemon.nickname} a ${state.trainer.name} (${destLabel})${sourceSuffix}.`,
+        };
+        set({
+          team: res.team,
+          box: res.pcBox,
+          trainer: {
+            ...state.trainer,
+            pcBox: res.pcBox,
+            pokedex: markSpeciesCaught(
+              state.trainer.pokedex,
+              giftedPokemon.speciesId,
+            ),
+          },
+          arena: {
+            ...state.arena,
+            combatLog: [logEntry, ...state.arena.combatLog].slice(0, 40),
+          },
+          ...(res.destination === 'added_to_team'
+            ? { selectedTeamId: giftedPokemon.instanceId }
             : {}),
         });
         return { destination: res.destination };

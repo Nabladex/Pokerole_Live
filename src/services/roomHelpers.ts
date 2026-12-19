@@ -428,7 +428,22 @@ export function applyPokemonPatchInRoomDoc(
       updatedPokemon = updater(w);
       return updatedPokemon;
     });
-    if (!updatedPokemon) return null;
+    if (!updatedPokemon) {
+      for (const npc of roomDoc.npcRoster ?? []) {
+        const npcMatch = (npc.team ?? []).find(
+          (m) => m.instanceId === parsed.instanceId,
+        );
+        if (npcMatch) {
+          const patched = updater(npcMatch);
+          return {
+            target: 'wild',
+            updatedWildRoster: [...(roomDoc.wildRoster ?? []), patched],
+            updatedPokemon: patched,
+          };
+        }
+      }
+      return null;
+    }
     return {
       target: 'wild',
       updatedWildRoster: nextWild,
@@ -477,6 +492,20 @@ export function applyPokemonPatchInRoomDoc(
     };
   }
 
+  // Fallback NPC roster lookup for legacy rooms where a deployed NPC Pokémon is missing from wildRoster
+  const npcTargetId = parsed?.instanceId ?? refId;
+  for (const npc of roomDoc.npcRoster ?? []) {
+    const npcMatch = (npc.team ?? []).find((m) => m.instanceId === npcTargetId);
+    if (npcMatch) {
+      const updatedPokemon = updater(npcMatch);
+      return {
+        target: 'wild',
+        updatedWildRoster: [...(roomDoc.wildRoster ?? []), updatedPokemon],
+        updatedPokemon,
+      };
+    }
+  }
+
   return null;
 }
 
@@ -485,6 +514,7 @@ export const DEFAULT_MASTER_BATTLE_OPTIONS: Required<MasterBattleOptions> = {
   dynamaxSpotActive: false,
   hideMoveEffectiveness: false,
   freePokeballs: false,
+  lockManualPokedexAdd: false,
 };
 
 export function normalizeMasterBattleOptions(
@@ -495,6 +525,7 @@ export function normalizeMasterBattleOptions(
     dynamaxSpotActive: Boolean(raw?.dynamaxSpotActive),
     hideMoveEffectiveness: Boolean(raw?.hideMoveEffectiveness),
     freePokeballs: Boolean(raw?.freePokeballs),
+    lockManualPokedexAdd: Boolean(raw?.lockManualPokedexAdd),
   };
 }
 
@@ -3575,14 +3606,25 @@ export function deployNpcReplacementInRoomDoc(
     combatLog: [...incomingLogs, ...(baseArena.combatLog ?? [])].slice(0, 40),
   });
 
+  // Garantisce che il Pokémon PNG schierato in Arena sia sempre presente in wildRoster
+  // (così buildRoomCombatants, danni, stati e azioni del Master lo trovano sempre).
+  const currentWild = syncRes.wildRoster;
+  const alreadyInWild = currentWild.some(
+    (w) => w.instanceId === nextPokemon.instanceId,
+  );
+  const nextWildRoster = alreadyInWild
+    ? currentWild
+    : [...currentWild, nextPokemon];
+
   return {
     ok: true,
     nextPokemon,
     nextArena,
     firestoreFields: {
       ...syncRes.firestoreFields,
-      arena: nextArena,
+      wildRoster: nextWildRoster,
       updatedAt: now,
+      arena: nextArena,
     },
   };
 }
@@ -5913,4 +5955,352 @@ export function mergeSnapshotIntoRoomDoc(
     },
   };
 }
+
+// ---------------------------------------------------------------------------
+// Blocco 3.1-A: Regalo Pokémon, Modifica Master su Giocatori & Anti-Duplicati
+// ---------------------------------------------------------------------------
+
+export type GiftPokemonDestination = 'added_to_team' | 'sent_to_pc';
+
+export interface ApplyGiftPokemonResult {
+  ok: boolean;
+  reason?: string;
+  destination?: GiftPokemonDestination;
+  updatedEntry?: RoomPlayerEntry;
+  logEntry?: CombatLogEntry;
+  firestoreFields?: Record<string, unknown>;
+}
+
+/**
+ * Consegna un Pokémon dal Master a un giocatore in stanza:
+ * - se team.length < 6 -> inserito in `team` (`added_to_team`)
+ * - altrimenti -> inserito in `pcBox` (`sent_to_pc`)
+ * Segna la specie come catturata nel Pokédex del destinatario e aggiunge log.
+ */
+export function applyGiftPokemonInRoomDoc(
+  roomDoc: RoomDocument,
+  targetPlayerId: string,
+  pokemon: PokemonInstance,
+  options?: { sourceLabel?: string; giftedByLabel?: string },
+  patchId: string = generatePatchId(),
+  now: number = Date.now(),
+): ApplyGiftPokemonResult {
+  const entry = roomDoc.players?.[targetPlayerId];
+  if (!entry) {
+    return { ok: false, reason: 'Giocatore destinatario non trovato nella stanza.' };
+  }
+
+  const normalizedPkmn = normalizePokemonInstance({
+    ...pokemon,
+    isWild: false,
+  });
+  const team = Array.isArray(entry.team) ? entry.team : [];
+  const pcBox = normalizePcBox(entry.pcBox);
+  const res = addCaughtOrObtainedPokemonToLists(team, pcBox, normalizedPkmn);
+  const destination: GiftPokemonDestination = res.destination;
+  const nextPokedex = markSpeciesCaught(entry.pokedex, normalizedPkmn.speciesId);
+
+  const updatedEntry: RoomPlayerEntry = {
+    ...entry,
+    team: res.team,
+    pcBox: res.pcBox,
+    pokedex: nextPokedex,
+    updatedAt: now,
+    lastPatchId: patchId,
+  };
+
+  const destLabel = destination === 'added_to_team' ? 'in Squadra' : 'nel Box PC';
+  const sender = options?.giftedByLabel?.trim() || 'Il Master';
+  const sourceSuffix = options?.sourceLabel?.trim()
+    ? ` (${options.sourceLabel.trim()})`
+    : '';
+  const logEntry = makeLocalLogEntry(
+    roomDoc.arena?.round ?? 1,
+    'info',
+    `🎁 ${sender} ha consegnato ${normalizedPkmn.nickname} a ${entry.trainerName} (${destLabel})${sourceSuffix}.`,
+    now,
+  );
+  const nextCombatLog = [logEntry, ...(roomDoc.arena?.combatLog ?? [])].slice(0, 40);
+
+  return {
+    ok: true,
+    destination,
+    updatedEntry,
+    logEntry,
+    firestoreFields: {
+      [`players.${targetPlayerId}.team`]: res.team,
+      [`players.${targetPlayerId}.pcBox`]: res.pcBox,
+      [`players.${targetPlayerId}.pokedex`]: nextPokedex,
+      [`players.${targetPlayerId}.updatedAt`]: now,
+      [`players.${targetPlayerId}.lastPatchId`]: patchId,
+      'arena.combatLog': nextCombatLog,
+    },
+  };
+}
+
+export type MasterPlayerPokemonLocation = 'team' | 'pcBox';
+
+export interface ApplyMasterPlayerEditResult {
+  ok: boolean;
+  reason?: string;
+  updatedEntry?: RoomPlayerEntry;
+  updatedPokemon?: PokemonInstance;
+  logEntry?: CombatLogEntry;
+  firestoreFields?: Record<string, unknown>;
+}
+
+/**
+ * Permette al Master di aggiornare un Pokémon nella squadra o nel Box PC di un giocatore.
+ */
+export function applyMasterUpdatePlayerPokemonInRoomDoc(
+  roomDoc: RoomDocument,
+  targetPlayerId: string,
+  pokemonId: string,
+  patch: Partial<PokemonInstance>,
+  location: MasterPlayerPokemonLocation,
+  patchId: string = generatePatchId(),
+  now: number = Date.now(),
+): ApplyMasterPlayerEditResult {
+  const entry = roomDoc.players?.[targetPlayerId];
+  if (!entry) {
+    return { ok: false, reason: 'Giocatore non trovato nella stanza.' };
+  }
+
+  const list =
+    location === 'team'
+      ? Array.isArray(entry.team)
+        ? entry.team
+        : []
+      : normalizePcBox(entry.pcBox);
+
+  let updatedPokemon: PokemonInstance | null = null;
+  const nextList = list.map((member) => {
+    if (member.instanceId !== pokemonId) return member;
+    updatedPokemon = normalizePokemonInstance({
+      ...member,
+      ...patch,
+      instanceId: member.instanceId,
+    });
+    return updatedPokemon;
+  });
+
+  if (!updatedPokemon) {
+    return {
+      ok: false,
+      reason:
+        location === 'team'
+          ? 'Pokémon non trovato nella squadra del giocatore.'
+          : 'Pokémon non trovato nel Box PC del giocatore.',
+    };
+  }
+
+  const updatedEntry: RoomPlayerEntry = {
+    ...entry,
+    ...(location === 'team' ? { team: nextList } : { pcBox: nextList }),
+    updatedAt: now,
+    lastPatchId: patchId,
+  };
+
+  const whereLabel = location === 'team' ? 'Squadra' : 'Box PC';
+  const pkmnName = (updatedPokemon as PokemonInstance).nickname;
+  const logEntry = makeLocalLogEntry(
+    roomDoc.arena?.round ?? 1,
+    'info',
+    `🛠️ Il Master ha aggiornato ${pkmnName} di ${entry.trainerName} (${whereLabel}).`,
+    now,
+  );
+  const nextCombatLog = [logEntry, ...(roomDoc.arena?.combatLog ?? [])].slice(0, 40);
+
+  return {
+    ok: true,
+    updatedEntry,
+    updatedPokemon,
+    logEntry,
+    firestoreFields: {
+      [`players.${targetPlayerId}.${location}`]: nextList,
+      [`players.${targetPlayerId}.updatedAt`]: now,
+      [`players.${targetPlayerId}.lastPatchId`]: patchId,
+      'arena.combatLog': nextCombatLog,
+    },
+  };
+}
+
+/**
+ * Permette al Master di spostare un Pokémon di un giocatore tra Squadra e Box PC
+ * rispettando le guardie canoniche (min. 1 in squadra, max 6 in squadra).
+ */
+export function applyMasterMovePlayerPokemonInRoomDoc(
+  roomDoc: RoomDocument,
+  targetPlayerId: string,
+  pokemonId: string,
+  direction: 'to_pc' | 'to_team',
+  patchId: string = generatePatchId(),
+  now: number = Date.now(),
+): ApplyMasterPlayerEditResult {
+  const res =
+    direction === 'to_pc'
+      ? applyDepositPokemonInRoomDoc(roomDoc, targetPlayerId, pokemonId, patchId, now)
+      : applyWithdrawPokemonInRoomDoc(roomDoc, targetPlayerId, pokemonId, patchId, now);
+
+  if (!res.ok || !res.updatedEntry || !res.firestoreFields) {
+    return { ok: false, reason: res.reason };
+  }
+
+  const movedPokemon =
+    direction === 'to_pc'
+      ? normalizePcBox(res.updatedEntry.pcBox).find((p) => p.instanceId === pokemonId)
+      : res.updatedEntry.team.find((p) => p.instanceId === pokemonId);
+  const destLabel = direction === 'to_pc' ? 'nel Box PC' : 'in Squadra';
+  const logEntry = makeLocalLogEntry(
+    roomDoc.arena?.round ?? 1,
+    'info',
+    `🛠️ Il Master ha spostato ${movedPokemon?.nickname ?? 'un Pokémon'} di ${res.updatedEntry.trainerName} ${destLabel}.`,
+    now,
+  );
+  const nextCombatLog = [logEntry, ...(roomDoc.arena?.combatLog ?? [])].slice(0, 40);
+
+  return {
+    ok: true,
+    updatedEntry: res.updatedEntry,
+    updatedPokemon: movedPokemon,
+    logEntry,
+    firestoreFields: {
+      ...res.firestoreFields,
+      'arena.combatLog': nextCombatLog,
+    },
+  };
+}
+
+export type MasterPlayerTrainerPatch = Partial<
+  Pick<
+    RoomPlayerEntry,
+    | 'trainerName'
+    | 'trainerRank'
+    | 'money'
+    | 'inventory'
+    | 'megaCharges'
+    | 'pokedex'
+    | 'eggs'
+    | 'ribbons'
+    | 'badges'
+    | 'badgeList'
+  >
+>;
+
+/**
+ * Permette al Master di aggiornare i campi della scheda Allenatore di un giocatore.
+ */
+export function applyMasterUpdatePlayerTrainerInRoomDoc(
+  roomDoc: RoomDocument,
+  targetPlayerId: string,
+  trainerPatch: MasterPlayerTrainerPatch,
+  patchId: string = generatePatchId(),
+  now: number = Date.now(),
+): {
+  ok: boolean;
+  reason?: string;
+  updatedEntry?: RoomPlayerEntry;
+  logEntry?: CombatLogEntry;
+  firestoreFields?: Record<string, unknown>;
+} {
+  const entry = roomDoc.players?.[targetPlayerId];
+  if (!entry) {
+    return { ok: false, reason: 'Giocatore non trovato nella stanza.' };
+  }
+
+  const allowedFields: Record<string, unknown> = {};
+  const nextEntry: RoomPlayerEntry = { ...entry };
+
+  const assign = <K extends keyof MasterPlayerTrainerPatch>(
+    key: K,
+    value: MasterPlayerTrainerPatch[K],
+  ) => {
+    if (value === undefined) return;
+    (nextEntry as unknown as Record<string, unknown>)[key] = value;
+    allowedFields[`players.${targetPlayerId}.${String(key)}`] = value;
+  };
+
+  assign('trainerName', trainerPatch.trainerName);
+  assign('trainerRank', trainerPatch.trainerRank);
+  assign('money', trainerPatch.money);
+  assign('inventory', trainerPatch.inventory);
+  assign('megaCharges', trainerPatch.megaCharges);
+  assign('pokedex', trainerPatch.pokedex);
+  assign('eggs', trainerPatch.eggs);
+  assign('ribbons', trainerPatch.ribbons);
+  assign('badges', trainerPatch.badges);
+  assign('badgeList', trainerPatch.badgeList);
+
+  if (Object.keys(allowedFields).length === 0) {
+    return { ok: false, reason: 'Nessuna modifica da applicare.' };
+  }
+
+  nextEntry.updatedAt = now;
+  nextEntry.lastPatchId = patchId;
+
+  const logEntry = makeLocalLogEntry(
+    roomDoc.arena?.round ?? 1,
+    'info',
+    `🛠️ Il Master ha aggiornato la scheda Allenatore di ${nextEntry.trainerName}.`,
+    now,
+  );
+  const nextCombatLog = [logEntry, ...(roomDoc.arena?.combatLog ?? [])].slice(0, 40);
+
+  return {
+    ok: true,
+    updatedEntry: nextEntry,
+    logEntry,
+    firestoreFields: {
+      ...allowedFields,
+      [`players.${targetPlayerId}.updatedAt`]: now,
+      [`players.${targetPlayerId}.lastPatchId`]: patchId,
+      'arena.combatLog': nextCombatLog,
+    },
+  };
+}
+
+export interface RoomNameConflict {
+  existingPlayerId: string;
+  existingName: string;
+  teamCount: number;
+  role: RoomRole;
+}
+
+const PLACEHOLDER_TRAINER_NAMES = new Set(['alex', 'allenatore', 'giocatore']);
+
+/**
+ * Segnala nomi vuoti, troppo corti (< 2 caratteri) o placeholder generici.
+ */
+export function isPlaceholderTrainerName(name: string): boolean {
+  const clean = name.trim();
+  if (clean.length < 2) return true;
+  return PLACEHOLDER_TRAINER_NAMES.has(clean.toLowerCase());
+}
+
+/**
+ * Verifica se esiste già un partecipante in stanza con lo stesso nome normalizzato
+ * ma con `playerId` diverso dal client locale.
+ */
+export function findRoomNameConflict(
+  roomDoc: RoomDocument,
+  trainerName: string,
+  localPlayerId: string,
+): RoomNameConflict | null {
+  const wanted = trainerName.trim().toLowerCase();
+  if (!wanted) return null;
+  const players = Object.values(roomDoc.players ?? {});
+  const conflict = players.find(
+    (entry) =>
+      entry.playerId !== localPlayerId &&
+      entry.trainerName.trim().toLowerCase() === wanted,
+  );
+  if (!conflict) return null;
+  return {
+    existingPlayerId: conflict.playerId,
+    existingName: conflict.trainerName,
+    teamCount: Array.isArray(conflict.team) ? conflict.team.length : 0,
+    role: conflict.role,
+  };
+}
+
 

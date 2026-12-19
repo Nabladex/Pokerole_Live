@@ -442,7 +442,7 @@ function MasterItemRestDialog({
 export function App() {
   const storedTab = useGameStore((s) => s.activeTab);
   const uiRole = useGameStore((s) => s.uiRole);
-  const activeTab = uiRole === 'player' && storedTab === 'master' ? 'team' : storedTab;
+  const setUiRole = useGameStore((s) => s.setUiRole);
   const setActiveTab = useGameStore((s) => s.setActiveTab);
   const activeMasterRequest = useGameStore((s) => s.activeMasterRequest);
   const completeMasterRequest = useGameStore((s) => s.completeMasterRequest);
@@ -474,13 +474,24 @@ export function App() {
 
   const { data, loading, error } = useGameData();
 
+  const isRoleLockedLive = roomStatus === 'connected';
+  const expectedLiveRole: 'player' | 'master' =
+    roomRole === 'master' ? 'master' : 'player';
+  const effectiveUiRole: 'player' | 'master' | null = isRoleLockedLive
+    ? expectedLiveRole
+    : uiRole;
+  const activeTab =
+    effectiveUiRole === 'player' && storedTab === 'master' ? 'team' : storedTab;
+
   const isLive = Boolean(
     roomCode &&
       roomDoc &&
       (roomStatus === 'connected' || roomStatus === 'reconnecting'),
   );
-  const isLocalMaster = uiRole === 'master' || (isLive && roomRole === 'master');
-  const isLocalPlayer = uiRole !== null && !isLocalMaster;
+  const isLocalMaster = isRoleLockedLive
+    ? expectedLiveRole === 'master'
+    : uiRole === 'master' || (isLive && roomRole === 'master');
+  const isLocalPlayer = effectiveUiRole !== null && !isLocalMaster;
   const activeExtendedCheck = isLive
     ? (roomDoc?.extendedCheck ?? null)
     : localExtendedCheck;
@@ -537,6 +548,16 @@ export function App() {
       setActiveTab('arena');
     }
   }, [pendingArenaRedirectId, setActiveTab]);
+
+  useEffect(() => {
+    if (roomStatus !== 'connected') return;
+    if (uiRole !== expectedLiveRole) {
+      setUiRole(expectedLiveRole);
+    }
+    if (expectedLiveRole === 'player' && storedTab === 'master') {
+      setActiveTab('team');
+    }
+  }, [roomStatus, expectedLiveRole, uiRole, storedTab, setUiRole, setActiveTab]);
 
   const openRequestUi = (req: MasterActionRequest) => {
     if (req.kind === 'skill_check') {
@@ -705,9 +726,9 @@ export function App() {
           </div>
         )}
 
-        {data && uiRole === null && <WelcomeRoleScreen />}
+        {data && effectiveUiRole === null && <WelcomeRoleScreen />}
 
-        {data && uiRole !== null && (
+        {data && effectiveUiRole !== null && (
           <>
             {activeExtendedCheck && (
               <section
@@ -1033,7 +1054,7 @@ export function App() {
       <footer className="border-t border-[#283142] bg-[#151922] px-4 py-3 text-center text-xs text-slate-400">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-center gap-x-2 gap-y-1">
           <span>
-            Pokérole 3.0 Companion GdR (<strong className="text-slate-200">alpha-3.0.S</strong>) • Salvataggio automatico su localStorage •{' '}
+            Pokérole 3.0 Companion GdR (<strong className="text-slate-200">alpha-3.1.S</strong>) • Salvataggio automatico su localStorage •{' '}
             {roomCode && (roomStatus === 'connected' || roomStatus === 'reconnecting')
               ? `Stanza Live ${roomCode} (${roomStatus === 'connected' ? 'Connesso' : 'Riconnessione...'})`
               : 'Formule conformi al Corebook v3'}

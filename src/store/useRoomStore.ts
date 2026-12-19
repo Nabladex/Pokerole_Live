@@ -54,7 +54,10 @@ import {
   type CombatHitResolutionPayload,
   type CompleteBattleWithRewardsPayload,
   type DeployNpcReplacementPayload,
+  type GiftPokemonDestination,
   type InitiativeEntry,
+  type MasterPlayerPokemonLocation,
+  type MasterPlayerTrainerPatch,
   type MultiKoReplacementsPayload,
   type MultiTargetCombatHitPayload,
   type ResolvePendingReactionByIdInput,
@@ -62,6 +65,7 @@ import {
   type RoomDocument,
   type RoomEvolutionPayload,
   type RoomLiveBattleState,
+  type RoomNameConflict,
   type RoomRole,
   type RoomVitaminPayload,
 } from '../services/roomHelpers';
@@ -95,11 +99,15 @@ import {
   enqueueRoomEntryAbilityPromptsTransaction,
   evolveRoomPokemonTransaction,
   formatFirestoreError,
+  giftRoomPokemonToPlayerTransaction,
   grantRoomGroupRewardTransaction,
   hatchRoomEggTransaction,
   joinLiveRoom,
   leaveLiveRoom,
   markRoomPokedexTransaction,
+  masterMoveRoomPlayerPokemonTransaction,
+  masterUpdateRoomPlayerPokemonTransaction,
+  masterUpdateRoomPlayerTrainerTransaction,
   mutateRoomWildRosterTransaction,
   patchRoomMasterBattleOptions as patchRoomMasterBattleOptionsService,
   patchRoomPokemonTransaction,
@@ -170,12 +178,21 @@ interface RoomStoreState {
   isFromCache: boolean;
   isOnline: boolean;
   errorMessage: string | null;
+  pendingNameConflict: RoomNameConflict | null;
 
   clearError: () => void;
+  clearPendingNameConflict: () => void;
   setOnlineStatus: (online: boolean) => void;
 
   createRoom: (trainerNameOverride?: string) => Promise<boolean>;
-  joinRoom: (rawCode: string, trainerNameOverride?: string) => Promise<boolean>;
+  joinRoom: (
+    rawCode: string,
+    trainerNameOverride?: string,
+    options?: {
+      requireReclaimConfirmation?: boolean;
+      confirmReclaimExistingName?: boolean;
+    },
+  ) => Promise<boolean>;
   leaveRoom: () => Promise<void>;
   reconnectSavedRoom: () => Promise<void>;
 
@@ -508,6 +525,34 @@ interface RoomStoreState {
   restoreRoomFromSnapshot: (
     rawJson: string,
   ) => Promise<{ ok: boolean; error?: string; playersRestoredCount: number }>;
+  giftRoomPokemonToPlayer: (
+    targetPlayerId: string,
+    pokemon: PokemonInstance,
+    sourceLabel?: string,
+  ) => Promise<{
+    ok: boolean;
+    destination?: GiftPokemonDestination;
+    reason?: string;
+  }>;
+  masterUpdateRoomPlayerPokemon: (
+    targetPlayerId: string,
+    pokemonId: string,
+    patch: Partial<PokemonInstance>,
+    location: MasterPlayerPokemonLocation,
+  ) => Promise<{
+    ok: boolean;
+    updatedPokemon?: PokemonInstance;
+    reason?: string;
+  }>;
+  masterMoveRoomPlayerPokemon: (
+    targetPlayerId: string,
+    pokemonId: string,
+    direction: 'to_pc' | 'to_team',
+  ) => Promise<{ ok: boolean; reason?: string }>;
+  masterUpdateRoomPlayerTrainer: (
+    targetPlayerId: string,
+    trainerPatch: MasterPlayerTrainerPatch,
+  ) => Promise<{ ok: boolean; reason?: string }>;
 }
 
 function attachRoomListeners(
@@ -711,8 +756,10 @@ export const useRoomStore = create<RoomStoreState>()(
       isFromCache: false,
       isOnline: typeof navigator !== 'undefined' ? navigator.onLine : true,
       errorMessage: null,
+      pendingNameConflict: null,
 
       clearError: () => set({ errorMessage: null }),
+      clearPendingNameConflict: () => set({ pendingNameConflict: null }),
 
       setOnlineStatus: (online) => {
         const cur = get();
@@ -780,9 +827,13 @@ export const useRoomStore = create<RoomStoreState>()(
         }
       },
 
-      joinRoom: async (rawCode, trainerNameOverride) => {
+      joinRoom: async (rawCode, trainerNameOverride, options) => {
         teardownSubscriptions();
-        set({ status: 'connecting', errorMessage: null });
+        set({
+          status: 'connecting',
+          errorMessage: null,
+          pendingNameConflict: null,
+        });
 
         const game = useGameStore.getState();
         const localTrainer = game.liveBackup?.trainer ?? game.trainer;
@@ -791,13 +842,25 @@ export const useRoomStore = create<RoomStoreState>()(
         try {
           // Si carica solo lo stato salvato su Firestore: la squadra locale
           // non viene mai scritta nella stanza.
-          const { roomCode, role, roomDoc, playerId: effectiveId } =
-            await joinLiveRoom({
-              roomCode: rawCode,
-              playerId,
-              trainerName: trainerNameOverride?.trim() || localTrainer.name,
-              trainerRank: localTrainer.rank,
+          const joinResult = await joinLiveRoom({
+            roomCode: rawCode,
+            playerId,
+            trainerName: trainerNameOverride?.trim() || localTrainer.name,
+            trainerRank: localTrainer.rank,
+            requireReclaimConfirmation: options?.requireReclaimConfirmation,
+            confirmReclaimExistingName: options?.confirmReclaimExistingName,
+          });
+
+          if (!joinResult.ok) {
+            set({
+              status: 'disconnected',
+              pendingNameConflict: joinResult.nameConflict,
+              errorMessage: null,
             });
+            return false;
+          }
+
+          const { roomCode, role, roomDoc, playerId: effectiveId } = joinResult;
 
           const self = roomDoc.players[effectiveId];
           if (self?.lastPatchId) {
@@ -825,6 +888,7 @@ export const useRoomStore = create<RoomStoreState>()(
             roomDoc,
             isFromCache: false,
             errorMessage: null,
+            pendingNameConflict: null,
           });
 
           attachRoomListeners(roomCode, set, get);
@@ -2300,6 +2364,103 @@ export const useRoomStore = create<RoomStoreState>()(
           const msg = formatFirestoreError(err);
           set({ errorMessage: msg });
           return { ok: false, error: msg, playersRestoredCount: 0 };
+        }
+      },
+
+      giftRoomPokemonToPlayer: async (targetPlayerId, pokemon, sourceLabel) => {
+        const state = get();
+        if (!state.roomCode || state.role !== 'master') {
+          return {
+            ok: false,
+            reason: 'Solo il Master può consegnare Pokémon in stanza.',
+          };
+        }
+        try {
+          return await giftRoomPokemonToPlayerTransaction(
+            state.roomCode,
+            targetPlayerId,
+            pokemon,
+            { sourceLabel },
+          );
+        } catch (err) {
+          const msg = formatFirestoreError(err);
+          set({ errorMessage: msg });
+          return { ok: false, reason: msg };
+        }
+      },
+
+      masterUpdateRoomPlayerPokemon: async (
+        targetPlayerId,
+        pokemonId,
+        patch,
+        location,
+      ) => {
+        const state = get();
+        if (!state.roomCode || state.role !== 'master') {
+          return {
+            ok: false,
+            reason: 'Solo il Master può modificare i Pokémon dei giocatori.',
+          };
+        }
+        try {
+          return await masterUpdateRoomPlayerPokemonTransaction(
+            state.roomCode,
+            targetPlayerId,
+            pokemonId,
+            patch,
+            location,
+          );
+        } catch (err) {
+          const msg = formatFirestoreError(err);
+          set({ errorMessage: msg });
+          return { ok: false, reason: msg };
+        }
+      },
+
+      masterMoveRoomPlayerPokemon: async (
+        targetPlayerId,
+        pokemonId,
+        direction,
+      ) => {
+        const state = get();
+        if (!state.roomCode || state.role !== 'master') {
+          return {
+            ok: false,
+            reason: 'Solo il Master può spostare i Pokémon dei giocatori.',
+          };
+        }
+        try {
+          return await masterMoveRoomPlayerPokemonTransaction(
+            state.roomCode,
+            targetPlayerId,
+            pokemonId,
+            direction,
+          );
+        } catch (err) {
+          const msg = formatFirestoreError(err);
+          set({ errorMessage: msg });
+          return { ok: false, reason: msg };
+        }
+      },
+
+      masterUpdateRoomPlayerTrainer: async (targetPlayerId, trainerPatch) => {
+        const state = get();
+        if (!state.roomCode || state.role !== 'master') {
+          return {
+            ok: false,
+            reason: 'Solo il Master può modificare la scheda dei giocatori.',
+          };
+        }
+        try {
+          return await masterUpdateRoomPlayerTrainerTransaction(
+            state.roomCode,
+            targetPlayerId,
+            trainerPatch,
+          );
+        } catch (err) {
+          const msg = formatFirestoreError(err);
+          set({ errorMessage: msg });
+          return { ok: false, reason: msg };
         }
       },
     }),
