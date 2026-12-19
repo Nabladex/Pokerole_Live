@@ -1,7 +1,7 @@
 {
   "name": "pokerole-app",
   "private": true,
-  "version": "0.0.0-alpha-3.1.S",
+  "version": "0.0.0-alpha-4.0.S",
   "type": "module",
   "scripts": {
     "dev": "vite",
