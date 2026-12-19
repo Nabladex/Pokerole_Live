@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
 import {
-  Award,
   BellRing,
   BookmarkPlus,
   BookOpen,
@@ -15,10 +14,8 @@ import {
   Egg,
   Eye,
   EyeOff,
-  Flag,
   Gift,
   HardDrive,
-  Heart,
   Lock,
   Moon,
   Pencil,
@@ -132,10 +129,26 @@ import {
   MasterPlayerInspectorDialog,
   type MasterInspectorTab,
 } from './MasterPlayerInspectorDialog';
+import {
+  ContestRibbonIcon,
+  D6SuccessIcon,
+  GymBadgeIcon,
+  HpHeartIcon,
+  PokeballIcon,
+  RankIcon,
+  StatusIcon,
+  WillShieldIcon,
+} from './icons';
 import { PokemonSprite } from './PokemonSprite';
 import { RankBadge } from './RankBadge';
 import { SpeciesPicker } from './SpeciesPicker';
 import { TypeBadge } from './TypeBadge';
+
+function hpFillColor(pct: number): string {
+  if (pct > 50) return 'var(--pr-hp-high)';
+  if (pct > 20) return 'var(--pr-hp-mid)';
+  return 'var(--pr-hp-low)';
+}
 
 type MasterAccordionId = 'scene' | 'wild' | 'npc' | 'toolkit' | 'players';
 type SceneSubTab = 'clock' | 'extended' | 'journal';
@@ -631,6 +644,8 @@ export function MasterTab({ data }: MasterTabProps) {
   const [npcSubTab, setNpcSubTab] = useState<NpcSubTab>('roster');
   const [toolkitSubTab, setToolkitSubTab] = useState<ToolkitSubTab>('requests');
   const [playersSubTab, setPlayersSubTab] = useState<PlayersSubTab>('roster');
+  const [highlightedAccordion, setHighlightedAccordion] =
+    useState<MasterAccordionId | null>(null);
   const accordionRefs = useRef<
     Record<MasterAccordionId, HTMLDivElement | null>
   >({
@@ -706,6 +721,7 @@ export function MasterTab({ data }: MasterTabProps) {
   };
 
   useEffect(() => {
+    let highlightTimer: number | null = null;
     const handleMasterSection = (ev: Event) => {
       const detail = (ev as CustomEvent<MasterSectionEventDetail>).detail;
       const section = detail?.section;
@@ -729,6 +745,13 @@ export function MasterTab({ data }: MasterTabProps) {
       if (!targetAccordion) return;
       const accId = targetAccordion;
       setOpenAccordions((prev) => ({ ...prev, [accId]: true }));
+      setHighlightedAccordion(accId);
+      if (highlightTimer !== null) {
+        window.clearTimeout(highlightTimer);
+      }
+      highlightTimer = window.setTimeout(() => {
+        setHighlightedAccordion((curr) => (curr === accId ? null : curr));
+      }, 2400);
       window.requestAnimationFrame(() => {
         accordionRefs.current[accId]?.scrollIntoView({
           behavior: 'smooth',
@@ -740,6 +763,9 @@ export function MasterTab({ data }: MasterTabProps) {
     window.addEventListener(MASTER_SECTION_EVENT, handleMasterSection);
     return () => {
       window.removeEventListener(MASTER_SECTION_EVENT, handleMasterSection);
+      if (highlightTimer !== null) {
+        window.clearTimeout(highlightTimer);
+      }
     };
   }, []);
 
@@ -2074,103 +2100,132 @@ export function MasterTab({ data }: MasterTabProps) {
   return (
     <div className="space-y-4">
       {/* A. Barra Fissa in Cima al Pannello Master */}
-      <div className="sticky top-0 z-20 space-y-2.5 rounded-2xl border border-[#283142] bg-[#10141c]/95 p-3.5 shadow-lg backdrop-blur-md">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="min-w-0">
-            <h1 className="text-xl font-bold tracking-tight text-slate-100 sm:text-2xl">
-              Pannello Master
-            </h1>
-            <p className="text-xs text-slate-400">
-              5 tendine tematiche ordinate per dirigere campagna, incontri, PNG,
-              toolkit e giocatori.
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => openHelpDialog('cheatsheet')}
-              className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-sky-400/60 bg-sky-500/20 px-3 text-xs font-bold text-sky-100 transition-colors hover:bg-sky-500/30"
-            >
-              <BookOpen className="h-3.5 w-3.5 text-sky-300" aria-hidden="true" />
-              <span>📖 Cheat-Sheet Corebook</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => openHelpDialog('guide')}
-              className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-amber-400/60 bg-amber-500/20 px-3 text-xs font-bold text-amber-100 transition-colors hover:bg-amber-500/30"
-            >
-              <Compass className="h-3.5 w-3.5 text-amber-300" aria-hidden="true" />
-              <span>🧭 Guida Master</span>
-            </button>
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#222a3a] pt-2.5">
-          <div className="flex flex-wrap items-center gap-2">
-            {isLive && roomCode ? (
-              <span className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/35 bg-amber-500/10 px-2.5 py-1 text-xs font-semibold text-amber-100">
-                <Radio
-                  className="h-3.5 w-3.5 animate-pulse text-emerald-400"
+      <div className="pr-card-editorial sticky top-0 z-20 backdrop-blur-md">
+        <div className="space-y-2.5 p-3.5 sm:p-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex min-w-0 items-center gap-3">
+              <span
+                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-surface-alt)] text-[var(--pr-accent-gold)] shadow-sm"
+                aria-hidden="true"
+              >
+                <RankIcon rank="champion" size={24} />
+              </span>
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h1 className="font-display truncate text-xl font-bold tracking-tight text-[var(--pr-text)] sm:text-2xl">
+                    Pannello Master
+                  </h1>
+                  <span className="inline-flex items-center gap-1 rounded-full border border-[var(--pr-accent-crimson)]/40 bg-[var(--pr-surface-alt)] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[var(--pr-accent-crimson)]">
+                    Corebook 3.0
+                  </span>
+                </div>
+                <p className="text-xs text-[var(--pr-text-muted)]">
+                  5 tendine tematiche ordinate per dirigere campagna, incontri, PNG,
+                  toolkit e giocatori.
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => openHelpDialog('cheatsheet')}
+                className="pr-btn-secondary min-h-9 px-3 py-1.5 text-xs"
+              >
+                <BookOpen
+                  className="h-3.5 w-3.5 text-[var(--pr-accent-sky)]"
                   aria-hidden="true"
                 />
-                <span>Live: {roomCode}</span>
-                <span className="text-amber-300/70">•</span>
-                <Users className="h-3 w-3" aria-hidden="true" />
-                <span>{roomParticipants.length}</span>
-              </span>
-            ) : (
+                <span>Cheat-Sheet Corebook</span>
+              </button>
               <button
                 type="button"
-                onClick={() => setRoomDialogOpen(true)}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-amber-400/50 bg-amber-500/10 px-2.5 py-1 text-xs font-semibold text-amber-200 hover:bg-amber-400/20"
+                onClick={() => openHelpDialog('guide')}
+                className="pr-btn-secondary min-h-9 px-3 py-1.5 text-xs"
               >
-                <Radio className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Crea Stanza Live</span>
+                <Compass
+                  className="h-3.5 w-3.5 text-[var(--pr-accent-gold)]"
+                  aria-hidden="true"
+                />
+                <span>Guida Master</span>
               </button>
-            )}
-
-            {isLive && roomDoc && (
-              <button
-                type="button"
-                aria-pressed={roomDoc.hideEnemyDetails}
-                onClick={() =>
-                  void setRoomHideEnemyDetails(!roomDoc.hideEnemyDetails)
-                }
-                className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-semibold transition-colors ${
-                  roomDoc.hideEnemyDetails
-                    ? 'border-purple-400 bg-purple-500/20 text-purple-100'
-                    : 'border-[#303a4f] bg-[#151922] text-slate-300 hover:bg-[#1c222e]'
-                }`}
-              >
-                {roomDoc.hideEnemyDetails ? (
-                  <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
-                ) : (
-                  <Eye className="h-3.5 w-3.5" aria-hidden="true" />
-                )}
-                <span>
-                  {roomDoc.hideEnemyDetails
-                    ? 'PS/PV Nemici Nascosti'
-                    : 'Nascondi PS/PV Nemici'}
-                </span>
-              </button>
-            )}
+            </div>
           </div>
 
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={expandAllAccordions}
-              className="rounded-lg border border-[#303a4f] bg-[#151922] px-2.5 py-1 text-xs font-semibold text-slate-200 hover:border-amber-400/40 hover:bg-[#1c222e]"
-            >
-              Espandi tutto
-            </button>
-            <button
-              type="button"
-              onClick={collapseAllAccordions}
-              className="rounded-lg border border-[#303a4f] bg-[#151922] px-2.5 py-1 text-xs font-semibold text-slate-300 hover:border-slate-500 hover:bg-[#1c222e]"
-            >
-              Comprimi tutto
-            </button>
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--pr-border)] pt-2.5">
+            <div className="flex flex-wrap items-center gap-2">
+              {isLive && roomCode ? (
+                <span className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-surface-alt)] px-2.5 py-1 text-xs font-semibold text-[var(--pr-text)]">
+                  <Radio
+                    className="h-3.5 w-3.5 animate-pulse text-[var(--pr-accent-emerald)]"
+                    aria-hidden="true"
+                  />
+                  <span>Live:</span>
+                  <span className="font-mono-num font-bold text-[var(--pr-accent-gold)]">
+                    {roomCode}
+                  </span>
+                  <span className="text-[var(--pr-text-subtle)]">•</span>
+                  <Users
+                    className="h-3 w-3 text-[var(--pr-text-muted)]"
+                    aria-hidden="true"
+                  />
+                  <span className="font-mono-num font-bold text-[var(--pr-text)]">
+                    {roomParticipants.length}
+                  </span>
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setRoomDialogOpen(true)}
+                  className="pr-btn-primary min-h-8 px-3 py-1 text-xs"
+                >
+                  <Radio className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Crea Stanza Live</span>
+                </button>
+              )}
+
+              {isLive && roomDoc && (
+                <button
+                  type="button"
+                  aria-pressed={roomDoc.hideEnemyDetails}
+                  onClick={() =>
+                    void setRoomHideEnemyDetails(!roomDoc.hideEnemyDetails)
+                  }
+                  className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-semibold transition-colors ${
+                    roomDoc.hideEnemyDetails
+                      ? 'border-[var(--pr-accent-violet)]/60 bg-purple-500/15 text-[var(--pr-accent-violet)]'
+                      : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]'
+                  }`}
+                >
+                  {roomDoc.hideEnemyDetails ? (
+                    <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
+                  ) : (
+                    <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                  )}
+                  <span>
+                    {roomDoc.hideEnemyDetails
+                      ? 'PS/PV Nemici Nascosti'
+                      : 'Nascondi PS/PV Nemici'}
+                  </span>
+                </button>
+              )}
+            </div>
+
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={expandAllAccordions}
+                className="pr-btn-secondary px-2.5 py-1 text-xs"
+              >
+                Espandi tutto
+              </button>
+              <button
+                type="button"
+                onClick={collapseAllAccordions}
+                className="pr-btn-ghost px-2.5 py-1 text-xs"
+              >
+                Comprimi tutto
+              </button>
+            </div>
           </div>
         </div>
       </div>
@@ -2178,14 +2233,24 @@ export function MasterTab({ data }: MasterTabProps) {
       {masterToast && (
         <div
           role="status"
-          className="flex items-center justify-between gap-2 rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-3.5 py-2 text-xs font-semibold text-emerald-100"
+          className="flex items-center justify-between gap-2 rounded-xl border border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-surface)] px-3.5 py-2.5 text-xs font-semibold text-[var(--pr-text)] shadow-sm"
+          style={{
+            backgroundColor:
+              'color-mix(in oklab, var(--pr-accent-emerald) 14%, var(--pr-surface))',
+          }}
         >
-          <span>{masterToast}</span>
+          <span className="flex items-center gap-2">
+            <CheckCircle2
+              className="h-4 w-4 shrink-0 text-[var(--pr-accent-emerald)]"
+              aria-hidden="true"
+            />
+            <span>{masterToast}</span>
+          </span>
           <button
             type="button"
             aria-label="Chiudi notifica Master"
             onClick={() => setMasterToast(null)}
-            className="rounded p-0.5 text-emerald-200 hover:bg-emerald-500/25"
+            className="rounded p-1 text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]"
           >
             <X className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
@@ -2199,41 +2264,57 @@ export function MasterTab({ data }: MasterTabProps) {
         ref={(el) => {
           accordionRefs.current.scene = el;
         }}
-        className="overflow-hidden rounded-2xl border border-[#283142] bg-[#131720] transition-colors hover:border-amber-400/45"
+        className={`pr-card-editorial transition-all ${
+          highlightedAccordion === 'scene'
+            ? 'ring-2 ring-[var(--pr-accent-gold)] ring-offset-2 ring-offset-[var(--pr-bg)]'
+            : ''
+        }`}
       >
         <button
           type="button"
           aria-expanded={openAccordions.scene}
           onClick={() => toggleAccordion('scene')}
-          className="flex w-full flex-wrap items-center justify-between gap-3 px-4 py-3.5 text-left transition-colors hover:bg-[#181e2b]"
+          className="pr-sheet-header w-full flex-wrap px-4 py-3.5 text-left transition-colors hover:bg-[var(--pr-surface-hover)]"
         >
           <div className="flex min-w-0 flex-wrap items-center gap-2.5">
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-amber-500/35 bg-amber-500/15 text-base">
-              🗺️
+            <span
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-surface)] text-[var(--pr-accent-gold)]"
+              aria-hidden="true"
+            >
+              <D6SuccessIcon size={18} />
             </span>
             <div className="min-w-0">
-              <div className="text-sm font-bold text-slate-100 sm:text-base">
+              <div className="font-display text-sm font-bold text-[var(--pr-text)] sm:text-base">
                 Campagna, Scena &amp; Diario
               </div>
-              <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-400">
-                <span className="rounded-md border border-[#2a3347] bg-[#0f131b] px-2 py-0.5 font-medium text-slate-200">
-                  Giorno {activeSceneClock.day} • 
-                  {TIME_OF_DAY_LABELS_IT[activeSceneClock.timeOfDay]} • 
+              <div className="mt-0.5 flex flex-wrap items-center gap-1.5 font-sans text-[11px] font-normal text-[var(--pr-text-muted)]">
+                <span className="rounded-md border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] px-2 py-0.5 font-medium text-[var(--pr-text)]">
+                  Giorno{' '}
+                  <span className="font-mono-num font-bold">
+                    {activeSceneClock.day}
+                  </span>{' '}
+                  • {TIME_OF_DAY_LABELS_IT[activeSceneClock.timeOfDay]} •{' '}
                   {SCENE_ENVIRONMENT_LABELS_IT[activeSceneClock.environment]}
                 </span>
                 {activeExtendedCheck && activeExtendedCheck.status === 'active' && (
-                  <span className="rounded-md border border-amber-400/50 bg-amber-500/20 px-2 py-0.5 font-bold text-amber-100">
-                    🎯 Prova Estesa: {activeExtendedCheck.currentSuccesses}/
-                    {activeExtendedCheck.targetSuccesses}
+                  <span className="inline-flex items-center gap-1 rounded-md border border-[var(--pr-accent-gold)]/50 bg-amber-500/15 px-2 py-0.5 font-bold text-[var(--pr-accent-gold)]">
+                    <D6SuccessIcon size={12} />
+                    <span>
+                      Prova Estesa:{' '}
+                      <span className="font-mono-num">
+                        {activeExtendedCheck.currentSuccesses}/
+                        {activeExtendedCheck.targetSuccesses}
+                      </span>
+                    </span>
                   </span>
                 )}
               </div>
             </div>
           </div>
-          <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-[#303a4f] bg-[#0f131b] px-3 py-1 text-xs font-semibold text-slate-200">
+          <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-3 py-1 font-sans text-xs font-semibold text-[var(--pr-text)]">
             <span>{openAccordions.scene ? 'Chiudi' : 'Apri'}</span>
             <ChevronDown
-              className={`h-4 w-4 text-amber-300 transition-transform duration-200 ${
+              className={`h-4 w-4 text-[var(--pr-accent-gold)] transition-transform duration-200 ${
                 openAccordions.scene ? 'rotate-180' : ''
               }`}
               aria-hidden="true"
@@ -2242,7 +2323,7 @@ export function MasterTab({ data }: MasterTabProps) {
         </button>
 
         {openAccordions.scene && (
-          <div className="space-y-4 border-t border-[#283142] bg-[#0f131b]/60 p-4">
+          <div className="space-y-4 bg-[var(--pr-surface-inset)]/45 p-3.5 sm:p-4">
             <div
               role="tablist"
               aria-label="Sotto-sezioni Campagna, Scena e Diario"
@@ -2263,8 +2344,8 @@ export function MasterTab({ data }: MasterTabProps) {
                   onClick={() => setSceneSubTab(tabId)}
                   className={`rounded-full border px-3.5 py-1.5 text-xs font-bold transition-colors ${
                     sceneSubTab === tabId
-                      ? 'border-amber-400 bg-amber-500/20 text-amber-100'
-                      : 'border-[#2c364b] bg-[#151922] text-slate-300 hover:bg-[#1c222e]'
+                      ? 'border-[var(--pr-accent-gold)] bg-amber-500/15 text-[var(--pr-accent-gold)]'
+                      : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]'
                   }`}
                 >
                   {label}
@@ -2277,25 +2358,25 @@ export function MasterTab({ data }: MasterTabProps) {
       {/* Blocco 3 (alpha-1.1.S): Stato Scena, Ambiente Condiviso & Riposo di Gruppo */}
       <section
         aria-label="Stato Scena, Ambiente Condiviso e Riposo di Gruppo"
-        className="space-y-3 rounded-2xl border border-[#283142] bg-[#151922] p-5"
+        className="space-y-3 rounded-2xl border border-[var(--pr-border)] bg-[var(--pr-surface)] p-5"
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 className="flex items-center gap-2 text-base font-bold text-slate-100">
+            <h2 className="flex items-center gap-2 text-base font-bold text-[var(--pr-text)]">
               {activeSceneClock.timeOfDay === 'night' ? (
-                <Moon className="h-4 w-4 text-indigo-300" aria-hidden="true" />
+                <Moon className="h-4 w-4 text-[var(--pr-accent-violet)]" aria-hidden="true" />
               ) : (
-                <Sun className="h-4 w-4 text-amber-400" aria-hidden="true" />
+                <Sun className="h-4 w-4 text-[var(--pr-accent-gold)]" aria-hidden="true" />
               )}
               <span>Stato Scena, Ambiente &amp; Riposo di Gruppo</span>
             </h2>
-            <p className="text-xs text-slate-400">
+            <p className="text-xs text-[var(--pr-text-muted)]">
               Sincronizza Giorno/Notte e Ambiente (alimenta in automatico{' '}
               <strong>Scuro Ball</strong> e <strong>Sub Ball</strong>) e applica
               Accampamento o Centro Pokémon in 1 clic.
             </p>
           </div>
-          <span className="font-mono-num inline-flex items-center gap-1.5 rounded-lg border border-[#303a4f] bg-[#10141c] px-2.5 py-1 text-xs font-semibold text-slate-200">
+          <span className="font-mono-num inline-flex items-center gap-1.5 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-2.5 py-1 text-xs font-semibold text-[var(--pr-text)]">
             <span>
               Giorno {activeSceneClock.day} •{' '}
               {TIME_OF_DAY_LABELS_IT[activeSceneClock.timeOfDay]} •{' '}
@@ -2309,19 +2390,19 @@ export function MasterTab({ data }: MasterTabProps) {
           <div
             role="status"
             aria-live="polite"
-            className="flex flex-wrap items-start justify-between gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-100"
+            className="flex flex-wrap items-start justify-between gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-[var(--pr-accent-gold)]"
           >
             <div className="space-y-1">
-              <div className="flex items-center gap-1.5 font-bold text-amber-300">
+              <div className="flex items-center gap-1.5 font-bold text-[var(--pr-accent-gold)]">
                 <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>Promemoria Abilità di Scena / Giornaliere</span>
               </div>
-              <ul className="space-y-0.5 text-[11px] text-amber-100/95">
+              <ul className="space-y-0.5 text-[11px] text-[var(--pr-accent-gold)]/95">
                 {sceneReminders.map((rem) => (
                   <li key={`${rem.pokemonId}-${rem.abilityId}`}>
                     <strong>{rem.pokemonNickname}</strong>
                     {rem.ownerName ? ` (${rem.ownerName})` : ''} —{' '}
-                    <span className="font-semibold text-amber-200">
+                    <span className="font-semibold text-[var(--pr-accent-gold)]">
                       {rem.abilityNameIt}
                     </span>
                     : {rem.noteIt}
@@ -2332,7 +2413,7 @@ export function MasterTab({ data }: MasterTabProps) {
             <button
               type="button"
               onClick={() => setSceneReminders([])}
-              className="rounded border border-amber-400/35 px-2 py-0.5 text-[11px] font-semibold text-amber-200 hover:bg-amber-500/20"
+              className="rounded border border-amber-400/35 px-2 py-0.5 text-[11px] font-semibold text-[var(--pr-accent-gold)] hover:bg-amber-500/20"
             >
               Chiudi
             </button>
@@ -2341,9 +2422,9 @@ export function MasterTab({ data }: MasterTabProps) {
 
         <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
           {/* Orologio di Scena & Ambiente Condiviso */}
-          <div className="space-y-3 rounded-xl border border-[#283142] bg-[#10141c] p-3 text-xs">
+          <div className="space-y-3 rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] p-3 text-xs">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="font-semibold text-slate-200">
+              <span className="font-semibold text-[var(--pr-text)]">
                 Tempo &amp; Avanzamento Scena
               </span>
               <div className="flex items-center gap-1">
@@ -2356,17 +2437,17 @@ export function MasterTab({ data }: MasterTabProps) {
                       day: Math.max(1, activeSceneClock.day - 1),
                     })
                   }
-                  className="font-mono-num rounded border border-[#303a4f] bg-[#151922] px-2 py-0.5 text-[11px] font-bold text-slate-300 hover:bg-[#1c222e] disabled:opacity-40"
+                  className="font-mono-num rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-0.5 text-[11px] font-bold text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] disabled:opacity-40"
                 >
                   −1g
                 </button>
-                <span className="font-mono-num px-1.5 font-bold text-amber-200">
+                <span className="font-mono-num px-1.5 font-bold text-[var(--pr-accent-gold)]">
                   G{activeSceneClock.day}
                 </span>
                 <button
                   type="button"
                   onClick={() => handleAdvanceSceneAction('next-day')}
-                  className="font-mono-num rounded border border-[#303a4f] bg-[#151922] px-2 py-0.5 text-[11px] font-bold text-slate-300 hover:bg-[#1c222e]"
+                  className="font-mono-num rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-0.5 text-[11px] font-bold text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)]"
                 >
                   +1g
                 </button>
@@ -2377,14 +2458,14 @@ export function MasterTab({ data }: MasterTabProps) {
               <button
                 type="button"
                 onClick={() => handleAdvanceSceneAction('next-scene')}
-                className="rounded-lg border border-sky-500/40 bg-sky-500/15 px-2.5 py-1.5 text-xs font-bold text-sky-200 hover:bg-sky-500/25"
+                className="rounded-lg border border-sky-500/40 bg-sky-500/15 px-2.5 py-1.5 text-xs font-bold text-[var(--pr-accent-sky)] hover:bg-sky-500/25"
               >
                 Avanza Scena (+1)
               </button>
               <button
                 type="button"
                 onClick={() => handleAdvanceSceneAction('toggle-time')}
-                className="rounded-lg border border-indigo-400/40 bg-indigo-500/15 px-2.5 py-1.5 text-xs font-bold text-indigo-200 hover:bg-indigo-500/25"
+                className="rounded-lg border border-indigo-400/40 bg-indigo-500/15 px-2.5 py-1.5 text-xs font-bold text-[var(--pr-accent-violet)] hover:bg-indigo-500/25"
               >
                 {activeSceneClock.timeOfDay === 'day'
                   ? 'Passa a Notte'
@@ -2393,7 +2474,7 @@ export function MasterTab({ data }: MasterTabProps) {
               <button
                 type="button"
                 onClick={() => handleAdvanceSceneAction('next-day')}
-                className="rounded-lg border border-amber-500/40 bg-amber-500/15 px-2.5 py-1.5 text-xs font-bold text-amber-200 hover:bg-amber-500/25"
+                className="rounded-lg border border-amber-500/40 bg-amber-500/15 px-2.5 py-1.5 text-xs font-bold text-[var(--pr-accent-gold)] hover:bg-amber-500/25"
               >
                 Nuovo Giorno
               </button>
@@ -2401,7 +2482,7 @@ export function MasterTab({ data }: MasterTabProps) {
 
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               <div className="space-y-1">
-                <span className="block text-[11px] font-semibold text-slate-400">
+                <span className="block text-[11px] font-semibold text-[var(--pr-text-muted)]">
                   Fascia Oraria (Scuro Ball)
                 </span>
                 <div className="grid grid-cols-2 gap-1">
@@ -2421,8 +2502,8 @@ export function MasterTab({ data }: MasterTabProps) {
                         }
                         className={`inline-flex items-center justify-center gap-1 rounded-lg border px-2 py-1.5 text-xs font-semibold transition-colors ${
                           active
-                            ? 'border-amber-400/60 bg-amber-500/20 text-amber-100'
-                            : 'border-[#303a4f] bg-[#151922] text-slate-300 hover:bg-[#1c222e]'
+                            ? 'border-amber-400/60 bg-amber-500/20 text-[var(--pr-accent-gold)]'
+                            : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)]'
                         }`}
                       >
                         {tod === 'night' ? (
@@ -2438,7 +2519,7 @@ export function MasterTab({ data }: MasterTabProps) {
               </div>
 
               <div className="space-y-1">
-                <span className="block text-[11px] font-semibold text-slate-400">
+                <span className="block text-[11px] font-semibold text-[var(--pr-text-muted)]">
                   Ambiente (Scuro / Sub Ball)
                 </span>
                 <div className="grid grid-cols-3 gap-1">
@@ -2458,8 +2539,8 @@ export function MasterTab({ data }: MasterTabProps) {
                           }
                           className={`rounded-lg border px-2 py-1.5 text-xs font-semibold transition-colors ${
                             active
-                              ? 'border-emerald-400/60 bg-emerald-500/20 text-emerald-100'
-                              : 'border-[#303a4f] bg-[#151922] text-slate-300 hover:bg-[#1c222e]'
+                              ? 'border-emerald-400/60 bg-emerald-500/20 text-[var(--pr-accent-emerald)]'
+                              : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)]'
                           }`}
                         >
                           {SCENE_ENVIRONMENT_LABELS_IT[env]}
@@ -2473,13 +2554,16 @@ export function MasterTab({ data }: MasterTabProps) {
           </div>
 
           {/* Riposo / Centro Pokémon di Gruppo */}
-          <div className="space-y-3 rounded-xl border border-[#283142] bg-[#10141c] p-3 text-xs">
+          <div className="pr-panel-inset space-y-3 p-3 text-xs">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="inline-flex items-center gap-1.5 font-semibold text-slate-200">
-                <Heart className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
+              <span className="font-display inline-flex items-center gap-1.5 font-bold text-[var(--pr-text)]">
+                <HpHeartIcon
+                  size={15}
+                  className="text-[var(--pr-accent-emerald)]"
+                />
                 <span>Riposo / Centro Pokémon di Gruppo</span>
               </span>
-              <span className="text-[11px] text-slate-400">
+              <span className="font-mono-num text-[11px] text-[var(--pr-text-muted)]">
                 {isLive
                   ? `Destinatari selezionati: ${effectiveRewardTargetIds.length}/${roomParticipants.length}`
                   : `Squadra locale (${team.length} Pokémon)`}
@@ -2498,8 +2582,8 @@ export function MasterTab({ data }: MasterTabProps) {
                       onClick={() => toggleRewardTarget(p.playerId)}
                       className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-semibold transition-colors ${
                         checked
-                          ? 'border-emerald-400/60 bg-emerald-500/20 text-emerald-100'
-                          : 'border-[#303a4f] bg-[#151922] text-slate-400 hover:text-slate-200'
+                          ? 'border-[var(--pr-accent-emerald)]/60 bg-emerald-500/15 text-[var(--pr-accent-emerald)]'
+                          : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)] hover:text-[var(--pr-text)]'
                       }`}
                     >
                       <span>{checked ? '✓' : '○'}</span>
@@ -2510,15 +2594,15 @@ export function MasterTab({ data }: MasterTabProps) {
               </div>
             )}
 
-            <label className="inline-flex items-center gap-2 text-xs text-slate-300">
+            <label className="inline-flex items-center gap-2 text-xs text-[var(--pr-text-muted)]">
               <input
                 type="checkbox"
                 checked={consumeRestFood}
                 onChange={(e) => setConsumeRestFood(e.target.checked)}
-                className="h-4 w-4 rounded accent-emerald-400"
+                className="h-4 w-4 rounded accent-[var(--pr-accent-emerald)]"
               />
               <span>
-                Consuma razioni <strong>Cibo Pokémon</strong> in Accampamento
+                Consuma razioni <strong className="text-[var(--pr-text)]">Cibo Pokémon</strong> in Accampamento
                 (+1 Felicità, −2 Danni Letali)
               </span>
             </label>
@@ -2527,30 +2611,31 @@ export function MasterTab({ data }: MasterTabProps) {
               <button
                 type="button"
                 onClick={() => void handleExecuteGroupRest('camp')}
-                className="flex-1 rounded-lg border border-amber-500/45 bg-amber-500/20 px-3 py-2 text-xs font-bold text-amber-100 hover:bg-amber-500/30"
+                className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-[var(--pr-radius-btn)] border border-[var(--pr-accent-gold)]/50 bg-amber-500/15 px-3 py-2 text-xs font-bold text-[var(--pr-accent-gold)] transition-colors hover:bg-amber-500/25"
               >
-                ⛺ Accampamento di Gruppo
+                <span>⛺ Accampamento di Gruppo</span>
               </button>
               <button
                 type="button"
                 onClick={() => void handleExecuteGroupRest('pokecenter')}
-                className="flex-1 rounded-lg bg-emerald-500 px-3 py-2 text-xs font-extrabold text-slate-950 hover:bg-emerald-400"
+                className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-[var(--pr-radius-btn)] bg-[var(--pr-accent-emerald)] px-3 py-2 text-xs font-extrabold text-white transition-opacity hover:opacity-90"
               >
-                🏥 Centro Pokémon (Cura Totale)
+                <HpHeartIcon size={14} />
+                <span>Centro Pokémon (Cura Totale)</span>
               </button>
             </div>
           </div>
         </div>
 
         {/* Blocco 3.0-J (A): Checklist Manuale Tick Nuovo Giorno + Centro Pokémon di Gruppo */}
-        <div className="space-y-3 rounded-xl border border-amber-500/35 bg-[#10141c] p-3.5 text-xs">
+        <div className="space-y-3 rounded-xl border border-amber-500/35 bg-[var(--pr-surface-inset)] p-3.5 text-xs">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2">
-              <Sun className="h-4 w-4 text-amber-400" aria-hidden="true" />
-              <span className="font-bold text-amber-100">
+              <Sun className="h-4 w-4 text-[var(--pr-accent-gold)]" aria-hidden="true" />
+              <span className="font-bold text-[var(--pr-accent-gold)]">
                 Tick Manuale Nuovo Giorno (+1 / +N giorni) &amp; Centro Pokémon
               </span>
-              <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-200">
+              <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-gold)]">
                 100% manuale — nessuno scatto automatico dall&apos;Orologio
               </span>
             </div>
@@ -2558,7 +2643,7 @@ export function MasterTab({ data }: MasterTabProps) {
               type="button"
               aria-expanded={newDayPanelOpen}
               onClick={() => setNewDayPanelOpen((v) => !v)}
-              className="rounded border border-[#303a4f] bg-[#151922] px-2 py-0.5 text-[11px] font-semibold text-slate-300 hover:bg-[#1c222e]"
+              className="rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-0.5 text-[11px] font-semibold text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)]"
             >
               {newDayPanelOpen ? 'Nascondi' : 'Espandi'}
             </button>
@@ -2567,9 +2652,9 @@ export function MasterTab({ data }: MasterTabProps) {
           {newDayPanelOpen && (
             <div className="space-y-3">
               {/* Giorni + Giocatori bersaglio */}
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#242c3c] bg-[#151922] p-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface)] p-2.5">
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="font-semibold text-slate-300">
+                  <span className="font-semibold text-[var(--pr-text-muted)]">
                     Numero giorni:
                   </span>
                   {[1, 2, 3, 7].map((d) => {
@@ -2584,8 +2669,8 @@ export function MasterTab({ data }: MasterTabProps) {
                         }
                         className={`font-mono-num rounded border px-2 py-0.5 text-[11px] font-bold transition-colors ${
                           active
-                            ? 'border-amber-400/70 bg-amber-500/25 text-amber-100'
-                            : 'border-[#303a4f] bg-[#10141c] text-slate-300 hover:bg-[#1c222e]'
+                            ? 'border-amber-400/70 bg-amber-500/25 text-[var(--pr-accent-gold)]'
+                            : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)]'
                         }`}
                       >
                         +{d}
@@ -2607,7 +2692,7 @@ export function MasterTab({ data }: MasterTabProps) {
                         ),
                       }))
                     }
-                    className="font-mono-num w-16 rounded border border-[#303a4f] bg-[#10141c] px-2 py-0.5 text-xs text-slate-100"
+                    className="font-mono-num w-16 rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-2 py-0.5 text-xs text-[var(--pr-text)]"
                   />
                 </div>
 
@@ -2620,7 +2705,7 @@ export function MasterTab({ data }: MasterTabProps) {
                         days: prev.days,
                       }))
                     }
-                    className="rounded border border-emerald-500/40 bg-emerald-500/15 px-2 py-0.5 text-[11px] font-semibold text-emerald-200 hover:bg-emerald-500/25"
+                    className="rounded border border-emerald-500/40 bg-emerald-500/15 px-2 py-0.5 text-[11px] font-semibold text-[var(--pr-accent-emerald)] hover:bg-emerald-500/25"
                   >
                     Seleziona tutto
                   </button>
@@ -2640,7 +2725,7 @@ export function MasterTab({ data }: MasterTabProps) {
                         triggerPickup: false,
                       }))
                     }
-                    className="rounded border border-[#303a4f] bg-[#10141c] px-2 py-0.5 text-[11px] font-semibold text-slate-300 hover:bg-[#1c222e]"
+                    className="rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-2 py-0.5 text-[11px] font-semibold text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)]"
                   >
                     Solo riposo
                   </button>
@@ -2648,9 +2733,9 @@ export function MasterTab({ data }: MasterTabProps) {
               </div>
 
               {isLive && roomParticipants.length > 0 && (
-                <div className="space-y-1.5 rounded-lg border border-[#242c3c] bg-[#151922] p-2.5">
+                <div className="space-y-1.5 rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface)] p-2.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-[11px] font-semibold text-slate-300">
+                    <span className="text-[11px] font-semibold text-[var(--pr-text-muted)]">
                       Giocatori bersaglio ({effectiveTickTargetIds.length}/
                       {roomParticipants.length}):
                     </span>
@@ -2658,14 +2743,14 @@ export function MasterTab({ data }: MasterTabProps) {
                       <button
                         type="button"
                         onClick={() => setTickSelectedPlayerIds(allRoomPlayerIds)}
-                        className="rounded border border-[#303a4f] bg-[#10141c] px-1.5 py-0.5 text-[10px] font-semibold text-slate-300 hover:bg-[#1c222e]"
+                        className="rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)]"
                       >
                         Tutti
                       </button>
                       <button
                         type="button"
                         onClick={() => setTickSelectedPlayerIds([])}
-                        className="rounded border border-[#303a4f] bg-[#10141c] px-1.5 py-0.5 text-[10px] font-semibold text-slate-300 hover:bg-[#1c222e]"
+                        className="rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)]"
                       >
                         Nessuno
                       </button>
@@ -2682,8 +2767,8 @@ export function MasterTab({ data }: MasterTabProps) {
                           onClick={() => toggleTickTarget(p.playerId)}
                           className={`inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-[11px] font-semibold transition-colors ${
                             checked
-                              ? 'border-amber-400/60 bg-amber-500/20 text-amber-100'
-                              : 'border-[#303a4f] bg-[#10141c] text-slate-400 hover:text-slate-200'
+                              ? 'border-amber-400/60 bg-amber-500/20 text-[var(--pr-accent-gold)]'
+                              : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] text-[var(--pr-text-muted)] hover:text-[var(--pr-text)]'
                           }`}
                         >
                           <span>{checked ? '✓' : '○'}</span>
@@ -2715,7 +2800,7 @@ export function MasterTab({ data }: MasterTabProps) {
                 ).map(([key, label]) => (
                   <label
                     key={key}
-                    className="flex cursor-pointer items-start gap-2 rounded-lg border border-[#242c3c] bg-[#151922] px-2.5 py-1.5 text-[11px] text-slate-200 hover:border-[#303a4f]"
+                    className="flex cursor-pointer items-start gap-2 rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface)] px-2.5 py-1.5 text-[11px] text-[var(--pr-text)] hover:border-[var(--pr-border-strong)]"
                   >
                     <input
                       type="checkbox"
@@ -2748,7 +2833,7 @@ export function MasterTab({ data }: MasterTabProps) {
                 </button>
 
                 <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-3 py-2">
-                  <div className="flex flex-wrap items-center gap-3 text-[11px] text-emerald-100">
+                  <div className="flex flex-wrap items-center gap-3 text-[11px] text-[var(--pr-accent-emerald)]">
                     <label className="inline-flex cursor-pointer items-center gap-1.5">
                       <input
                         type="checkbox"
@@ -2791,19 +2876,19 @@ export function MasterTab({ data }: MasterTabProps) {
                 return (
                   <div className="space-y-2 rounded-xl border border-sky-500/35 bg-sky-500/10 p-3 text-xs">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="font-bold text-sky-100">
+                      <span className="font-bold text-[var(--pr-accent-sky)]">
                         📋 Riepilogo Ultimo Tick (+
                         {activeLastNewDayReport.daysAdvanced}g)
                       </span>
                       <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
                         {activeLastNewDayReport.readyToHatchEggIds.length > 0 && (
-                          <span className="rounded bg-amber-500/25 px-2 py-0.5 font-bold text-amber-100">
+                          <span className="rounded bg-amber-500/25 px-2 py-0.5 font-bold text-[var(--pr-accent-gold)]">
                             🐣 {activeLastNewDayReport.readyToHatchEggIds.length}{' '}
                             Uova pronte alla schiusa!
                           </span>
                         )}
                         {activeLastNewDayReport.honeyGatherPokedollars > 0 && (
-                          <span className="font-mono-num rounded bg-amber-500/15 px-2 py-0.5 font-semibold text-amber-200">
+                          <span className="font-mono-num rounded bg-amber-500/15 px-2 py-0.5 font-semibold text-[var(--pr-accent-gold)]">
                             🍯 Mielincetta: +₽
                             {activeLastNewDayReport.honeyGatherPokedollars.toLocaleString(
                               'it-IT',
@@ -2811,7 +2896,7 @@ export function MasterTab({ data }: MasterTabProps) {
                           </span>
                         )}
                         {daycareTotalPa > 0 && (
-                          <span className="font-mono-num rounded bg-sky-500/20 px-2 py-0.5 font-semibold text-sky-200">
+                          <span className="font-mono-num rounded bg-sky-500/20 px-2 py-0.5 font-semibold text-[var(--pr-accent-sky)]">
                             🏫 Pensione: +{daycareTotalPa} PA
                           </span>
                         )}
@@ -2819,7 +2904,7 @@ export function MasterTab({ data }: MasterTabProps) {
                     </div>
 
                     {activeLastNewDayReport.summaryLinesIt.length > 0 && (
-                      <ul className="list-disc space-y-0.5 pl-4 text-[11px] text-slate-200">
+                      <ul className="list-disc space-y-0.5 pl-4 text-[11px] text-[var(--pr-text)]">
                         {activeLastNewDayReport.summaryLinesIt.map((line, idx) => (
                           <li key={`tick-sum-${idx}`}>{line}</li>
                         ))}
@@ -2827,7 +2912,7 @@ export function MasterTab({ data }: MasterTabProps) {
                     )}
 
                     {activeLastNewDayReport.pickupFinds.length > 0 && (
-                      <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1.5 text-[11px] text-emerald-100">
+                      <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1.5 text-[11px] text-[var(--pr-accent-emerald)]">
                         <strong>🎒 Raccolta:</strong>{' '}
                         {activeLastNewDayReport.pickupFinds
                           .map(
@@ -2839,7 +2924,7 @@ export function MasterTab({ data }: MasterTabProps) {
                     )}
 
                     {activeLastNewDayReport.warningsIt.length > 0 && (
-                      <div className="space-y-0.5 rounded-lg border border-amber-500/40 bg-amber-500/15 px-2.5 py-1.5 text-[11px] text-amber-100">
+                      <div className="space-y-0.5 rounded-lg border border-amber-500/40 bg-amber-500/15 px-2.5 py-1.5 text-[11px] text-[var(--pr-accent-gold)]">
                         {activeLastNewDayReport.warningsIt.map((w, idx) => (
                           <div key={`tick-warn-${idx}`}>⚠️ {w}</div>
                         ))}
@@ -2860,22 +2945,25 @@ export function MasterTab({ data }: MasterTabProps) {
       {/* Blocco 3.0-J (C): Controllo Prove Estese di Gruppo Live */}
       <section
         aria-label="Prove Estese di Gruppo"
-        className="space-y-3 rounded-2xl border border-[#283142] bg-[#151922] p-5"
+        className="pr-card space-y-3 p-4 sm:p-5"
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2">
-            <Flag className="h-4 w-4 text-sky-400" aria-hidden="true" />
-            <h2 className="text-base font-bold text-slate-100">
-              🏁 Prove Estese di Gruppo {isLive ? 'Live' : '(Locale)'}
+            <D6SuccessIcon
+              size={17}
+              className="text-[var(--pr-accent-sky)]"
+            />
+            <h2 className="font-display text-base font-bold text-[var(--pr-text)]">
+              Prove Estese di Gruppo {isLive ? 'Live' : '(Locale)'}
             </h2>
             {activeExtendedCheck && (
               <span
                 className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
                   activeExtendedCheck.status === 'succeeded'
-                    ? 'bg-emerald-500/20 text-emerald-200'
+                    ? 'bg-emerald-500/15 text-[var(--pr-accent-emerald)]'
                     : activeExtendedCheck.status === 'failed'
-                      ? 'bg-red-500/20 text-red-200'
-                      : 'bg-sky-500/20 text-sky-200'
+                      ? 'bg-rose-500/15 text-[var(--pr-accent-crimson)]'
+                      : 'bg-sky-500/15 text-[var(--pr-accent-sky)]'
                 }`}
               >
                 {activeExtendedCheck.status === 'succeeded'
@@ -2890,7 +2978,7 @@ export function MasterTab({ data }: MasterTabProps) {
             type="button"
             aria-expanded={extCheckPanelOpen}
             onClick={() => setExtCheckPanelOpen((v) => !v)}
-            className="rounded border border-[#303a4f] bg-[#10141c] px-2.5 py-1 text-xs font-semibold text-slate-300 hover:bg-[#1c222e]"
+            className="pr-btn-secondary px-2.5 py-1 text-xs"
           >
             {extCheckPanelOpen ? 'Nascondi' : 'Espandi'}
           </button>
@@ -2898,7 +2986,7 @@ export function MasterTab({ data }: MasterTabProps) {
 
         {extCheckPanelOpen && (
           !activeExtendedCheck ? (
-            <div className="space-y-2.5 rounded-xl border border-[#283142] bg-[#10141c] p-3.5 text-xs">
+            <div className="space-y-2.5 rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] p-3.5 text-xs">
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
                 <input
                   type="text"
@@ -2906,9 +2994,9 @@ export function MasterTab({ data }: MasterTabProps) {
                   onChange={(e) => setExtTitle(e.target.value)}
                   placeholder="Titolo prova (es. Attraversare la Bufera)"
                   aria-label="Titolo Prova Estesa"
-                  className="sm:col-span-2 rounded-lg border border-[#303a4f] bg-[#151922] px-2.5 py-1.5 text-xs text-slate-100 placeholder:text-slate-500"
+                  className="sm:col-span-2 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2.5 py-1.5 text-xs text-[var(--pr-text)] placeholder:text-[var(--pr-text-subtle)]"
                 />
-                <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-300">
+                <label className="inline-flex items-center gap-1.5 text-[11px] text-[var(--pr-text-muted)]">
                   <span className="shrink-0">Target successi:</span>
                   <input
                     type="number"
@@ -2921,10 +3009,10 @@ export function MasterTab({ data }: MasterTabProps) {
                       )
                     }
                     aria-label="Target successi Prova Estesa"
-                    className="font-mono-num w-16 rounded-lg border border-[#303a4f] bg-[#151922] px-2 py-1.5 text-xs text-slate-100"
+                    className="font-mono-num w-16 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-1.5 text-xs text-[var(--pr-text)]"
                   />
                 </label>
-                <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-300">
+                <label className="inline-flex items-center gap-1.5 text-[11px] text-[var(--pr-text-muted)]">
                   <span className="shrink-0">Limite round:</span>
                   <input
                     type="number"
@@ -2934,7 +3022,7 @@ export function MasterTab({ data }: MasterTabProps) {
                     onChange={(e) => setExtMaxRounds(e.target.value)}
                     placeholder="Opz."
                     aria-label="Limite round Prova Estesa"
-                    className="font-mono-num w-16 rounded-lg border border-[#303a4f] bg-[#151922] px-2 py-1.5 text-xs text-slate-100 placeholder:text-slate-500"
+                    className="font-mono-num w-16 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-1.5 text-xs text-[var(--pr-text)] placeholder:text-[var(--pr-text-subtle)]"
                   />
                 </label>
               </div>
@@ -2945,7 +3033,7 @@ export function MasterTab({ data }: MasterTabProps) {
                   onChange={(e) => setExtDescription(e.target.value)}
                   placeholder="Descrizione breve (opz.)"
                   aria-label="Descrizione Prova Estesa"
-                  className="rounded-lg border border-[#303a4f] bg-[#151922] px-2.5 py-1.5 text-xs text-slate-100 placeholder:text-slate-500"
+                  className="rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2.5 py-1.5 text-xs text-[var(--pr-text)] placeholder:text-[var(--pr-text-subtle)]"
                 />
                 <input
                   type="text"
@@ -2953,7 +3041,7 @@ export function MasterTab({ data }: MasterTabProps) {
                   onChange={(e) => setExtSuggestedAttr(e.target.value)}
                   placeholder="Attributo suggerito (opz. es. Intuito)"
                   aria-label="Attributo suggerito Prova Estesa"
-                  className="rounded-lg border border-[#303a4f] bg-[#151922] px-2.5 py-1.5 text-xs text-slate-100 placeholder:text-slate-500"
+                  className="rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2.5 py-1.5 text-xs text-[var(--pr-text)] placeholder:text-[var(--pr-text-subtle)]"
                 />
                 <input
                   type="text"
@@ -2961,7 +3049,7 @@ export function MasterTab({ data }: MasterTabProps) {
                   onChange={(e) => setExtSuggestedSkill(e.target.value)}
                   placeholder="Abilità suggerita (opz. es. Sopravvivenza)"
                   aria-label="Abilità suggerita Prova Estesa"
-                  className="rounded-lg border border-[#303a4f] bg-[#151922] px-2.5 py-1.5 text-xs text-slate-100 placeholder:text-slate-500"
+                  className="rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2.5 py-1.5 text-xs text-[var(--pr-text)] placeholder:text-[var(--pr-text-subtle)]"
                 />
               </div>
               <div className="flex justify-end">
@@ -2984,20 +3072,20 @@ export function MasterTab({ data }: MasterTabProps) {
               ),
             );
             return (
-              <div className="space-y-3 rounded-xl border border-sky-500/35 bg-[#10141c] p-3.5 text-xs">
+              <div className="space-y-3 rounded-xl border border-sky-500/35 bg-[var(--pr-surface-inset)] p-3.5 text-xs">
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div>
-                    <div className="text-sm font-bold text-slate-100">
+                    <div className="text-sm font-bold text-[var(--pr-text)]">
                       {activeExtendedCheck.title}
                     </div>
                     {activeExtendedCheck.description && (
-                      <p className="text-xs text-slate-400">
+                      <p className="text-xs text-[var(--pr-text-muted)]">
                         {activeExtendedCheck.description}
                       </p>
                     )}
                     {(activeExtendedCheck.suggestedAttribute ||
                       activeExtendedCheck.suggestedSkill) && (
-                      <div className="mt-1 flex flex-wrap gap-1.5 text-[11px] text-sky-200">
+                      <div className="mt-1 flex flex-wrap gap-1.5 text-[11px] text-[var(--pr-accent-sky)]">
                         {activeExtendedCheck.suggestedAttribute && (
                           <span className="rounded bg-sky-500/15 px-1.5 py-0.5">
                             Attributo: {activeExtendedCheck.suggestedAttribute}
@@ -3012,13 +3100,13 @@ export function MasterTab({ data }: MasterTabProps) {
                     )}
                   </div>
                   <div className="font-mono-num flex flex-wrap items-center gap-2 text-xs">
-                    <span className="rounded bg-[#151922] px-2 py-1 font-bold text-amber-200">
+                    <span className="rounded bg-[var(--pr-surface)] px-2 py-1 font-bold text-[var(--pr-accent-gold)]">
                       Round {activeExtendedCheck.currentRound}
                       {activeExtendedCheck.maxRounds
                         ? ` / ${activeExtendedCheck.maxRounds}`
                         : ''}
                     </span>
-                    <span className="rounded bg-sky-500/20 px-2 py-1 font-extrabold text-sky-100">
+                    <span className="rounded bg-sky-500/20 px-2 py-1 font-extrabold text-[var(--pr-accent-sky)]">
                       {activeExtendedCheck.currentSuccesses} /{' '}
                       {activeExtendedCheck.targetSuccesses} successi
                     </span>
@@ -3026,7 +3114,7 @@ export function MasterTab({ data }: MasterTabProps) {
                 </div>
 
                 {/* Barra progressi */}
-                <div className="h-2.5 w-full overflow-hidden rounded-full bg-[#1b2230]">
+                <div className="h-2.5 w-full overflow-hidden rounded-full bg-[var(--pr-surface-alt)]">
                   <div
                     className={`h-full transition-all ${
                       activeExtendedCheck.status === 'failed'
@@ -3045,7 +3133,7 @@ export function MasterTab({ data }: MasterTabProps) {
                     type="button"
                     disabled={activeExtendedCheck.status !== 'active'}
                     onClick={() => void handleAdvanceExtendedCheckRound()}
-                    className="rounded-lg border border-sky-500/40 bg-sky-500/15 px-3 py-1.5 text-xs font-bold text-sky-200 hover:bg-sky-500/25 disabled:opacity-40"
+                    className="rounded-lg border border-sky-500/40 bg-sky-500/15 px-3 py-1.5 text-xs font-bold text-[var(--pr-accent-sky)] hover:bg-sky-500/25 disabled:opacity-40"
                   >
                     +1 Round
                   </button>
@@ -3053,7 +3141,7 @@ export function MasterTab({ data }: MasterTabProps) {
                     type="button"
                     disabled={activeExtendedCheck.status === 'succeeded'}
                     onClick={() => void handleCloseExtendedCheck('succeeded')}
-                    className="rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-3 py-1.5 text-xs font-bold text-emerald-200 hover:bg-emerald-500/25 disabled:opacity-40"
+                    className="rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-3 py-1.5 text-xs font-bold text-[var(--pr-accent-emerald)] hover:bg-emerald-500/25 disabled:opacity-40"
                   >
                     Segna Riuscita
                   </button>
@@ -3061,14 +3149,14 @@ export function MasterTab({ data }: MasterTabProps) {
                     type="button"
                     disabled={activeExtendedCheck.status === 'failed'}
                     onClick={() => void handleCloseExtendedCheck('failed')}
-                    className="rounded-lg border border-red-500/40 bg-red-500/15 px-3 py-1.5 text-xs font-bold text-red-200 hover:bg-red-500/25 disabled:opacity-40"
+                    className="rounded-lg border border-red-500/40 bg-red-500/15 px-3 py-1.5 text-xs font-bold text-[var(--pr-accent-crimson)] hover:bg-red-500/25 disabled:opacity-40"
                   >
                     Segna Fallita
                   </button>
                   <button
                     type="button"
                     onClick={() => void handleClearExtendedCheck()}
-                    className="ml-auto rounded-lg border border-[#303a4f] bg-[#151922] px-3 py-1.5 text-xs font-semibold text-slate-300 hover:bg-[#1c222e]"
+                    className="ml-auto rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-3 py-1.5 text-xs font-semibold text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)]"
                   >
                     Rimuovi Prova
                   </button>
@@ -3076,22 +3164,22 @@ export function MasterTab({ data }: MasterTabProps) {
 
                 {/* Elenco contributi ricevuti */}
                 {activeExtendedCheck.contributions.length > 0 ? (
-                  <div className="space-y-1 border-t border-[#242c3c] pt-2">
-                    <div className="text-[11px] font-semibold text-slate-400">
+                  <div className="space-y-1 border-t border-[var(--pr-border)] pt-2">
+                    <div className="text-[11px] font-semibold text-[var(--pr-text-muted)]">
                       Contributi ricevuti ({activeExtendedCheck.contributions.length}):
                     </div>
                     <ul className="max-h-40 space-y-1 overflow-y-auto pr-1">
                       {activeExtendedCheck.contributions.map((c) => (
                         <li
                           key={c.id}
-                          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#242c3c] bg-[#151922] px-2.5 py-1 text-[11px]"
+                          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface)] px-2.5 py-1 text-[11px]"
                         >
-                          <span className="text-slate-200">
+                          <span className="text-[var(--pr-text)]">
                             <strong>{c.actorName}</strong>{' '}
-                            <span className="text-slate-400">({c.playerName})</span>
+                            <span className="text-[var(--pr-text-muted)]">({c.playerName})</span>
                             {c.note ? ` — ${c.note}` : ''}
                           </span>
-                          <span className="font-mono-num font-bold text-emerald-300">
+                          <span className="font-mono-num font-bold text-[var(--pr-accent-emerald)]">
                             +{c.successes} succ. ({c.diceRolled}d6 • R{c.round})
                           </span>
                         </li>
@@ -3099,7 +3187,7 @@ export function MasterTab({ data }: MasterTabProps) {
                     </ul>
                   </div>
                 ) : (
-                  <p className="text-[11px] text-slate-500">
+                  <p className="text-[11px] text-[var(--pr-text-subtle)]">
                     Nessun contributo ancora inviato dai giocatori.
                   </p>
                 )}
@@ -3116,19 +3204,19 @@ export function MasterTab({ data }: MasterTabProps) {
       {/* Blocco 3.0-J (D): Diario & Bacheca di Sessione Condivisa */}
       <section
         aria-label="Diario e Bacheca di Sessione"
-        className="space-y-4 rounded-2xl border border-[#283142] bg-[#151922] p-5"
+        className="space-y-4 rounded-2xl border border-[var(--pr-border)] bg-[var(--pr-surface)] p-5"
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 className="flex items-center gap-2 text-base font-bold text-slate-100">
-              <BookOpen className="h-4 w-4 text-emerald-400" aria-hidden="true" />
+            <h2 className="flex items-center gap-2 text-base font-bold text-[var(--pr-text)]">
+              <BookOpen className="h-4 w-4 text-[var(--pr-accent-emerald)]" aria-hidden="true" />
               <span>📖 Diario &amp; Bacheca di Sessione</span>
             </h2>
-            <p className="text-xs text-slate-400">
+            <p className="text-xs text-[var(--pr-text-muted)]">
               Luogo attuale, obiettivi attivi e note di campagna condivise con il tavolo.
             </p>
           </div>
-          <span className="rounded-full border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1 text-[11px] font-semibold text-emerald-200">
+          <span className="rounded-full border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1 text-[11px] font-semibold text-[var(--pr-accent-emerald)]">
             {isLive
               ? '👁️ Visibile a tutti i giocatori in Stanza Live'
               : '💾 Salvato nella sessione locale'}
@@ -3137,17 +3225,17 @@ export function MasterTab({ data }: MasterTabProps) {
 
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
           {/* 1. Riepilogo / Luogo Attuale Fissato */}
-          <div className="space-y-2 rounded-xl border border-[#283142] bg-[#10141c] p-3.5 text-xs">
+          <div className="space-y-2 rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] p-3.5 text-xs">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <label
                 htmlFor="master-journal-pinned"
-                className="font-bold text-slate-200"
+                className="font-bold text-[var(--pr-text)]"
               >
                 Riepilogo / Luogo Attuale Fissato
               </label>
               {pinnedDraft !== null &&
                 pinnedDraft !== activeCampaignJournal.pinnedSummary && (
-                  <span className="text-[10px] font-semibold text-amber-300">
+                  <span className="text-[10px] font-semibold text-[var(--pr-accent-gold)]">
                     Modifiche non salvate
                   </span>
                 )}
@@ -3158,7 +3246,7 @@ export function MasterTab({ data }: MasterTabProps) {
               value={effectivePinnedSummary}
               onChange={(e) => setPinnedDraft(e.target.value)}
               placeholder="Es. Accampamento fuori da Plumbeopoli — domani sfida in Palestra contro Brock..."
-              className="w-full rounded-lg border border-[#303a4f] bg-[#151922] p-2.5 text-xs text-slate-100 placeholder:text-slate-500"
+              className="w-full rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] p-2.5 text-xs text-[var(--pr-text)] placeholder:text-[var(--pr-text-subtle)]"
             />
             <div className="flex justify-end">
               <button
@@ -3173,8 +3261,8 @@ export function MasterTab({ data }: MasterTabProps) {
           </div>
 
           {/* 2. Obiettivi Attivi */}
-          <div className="space-y-2.5 rounded-xl border border-[#283142] bg-[#10141c] p-3.5 text-xs">
-            <div className="font-bold text-slate-200">
+          <div className="space-y-2.5 rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] p-3.5 text-xs">
+            <div className="font-bold text-[var(--pr-text)]">
               Obiettivi Attivi ({activeCampaignJournal.objectives.length})
             </div>
             <div className="flex gap-1.5">
@@ -3190,19 +3278,19 @@ export function MasterTab({ data }: MasterTabProps) {
                 }}
                 placeholder="Nuovo obiettivo di sessione..."
                 aria-label="Nuovo obiettivo"
-                className="min-w-0 flex-1 rounded-lg border border-[#303a4f] bg-[#151922] px-2.5 py-1.5 text-xs text-slate-100 placeholder:text-slate-500"
+                className="min-w-0 flex-1 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2.5 py-1.5 text-xs text-[var(--pr-text)] placeholder:text-[var(--pr-text-subtle)]"
               />
               <button
                 type="button"
                 onClick={() => void handleAddObjective()}
-                className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-sky-500/20 px-2.5 py-1.5 text-xs font-bold text-sky-200 hover:bg-sky-500/30"
+                className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-sky-500/20 px-2.5 py-1.5 text-xs font-bold text-[var(--pr-accent-sky)] hover:bg-sky-500/30"
               >
                 <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>Aggiungi obiettivo</span>
               </button>
             </div>
             {activeCampaignJournal.objectives.length === 0 ? (
-              <p className="text-[11px] text-slate-500">
+              <p className="text-[11px] text-[var(--pr-text-subtle)]">
                 Nessun obiettivo attivo al momento.
               </p>
             ) : (
@@ -3210,7 +3298,7 @@ export function MasterTab({ data }: MasterTabProps) {
                 {activeCampaignJournal.objectives.map((obj) => (
                   <li
                     key={obj.id}
-                    className="flex items-center justify-between gap-2 rounded-lg border border-[#242c3c] bg-[#151922] px-2.5 py-1.5"
+                    className="flex items-center justify-between gap-2 rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface)] px-2.5 py-1.5"
                   >
                     <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2">
                       <input
@@ -3222,8 +3310,8 @@ export function MasterTab({ data }: MasterTabProps) {
                       <span
                         className={`truncate ${
                           obj.completed
-                            ? 'text-slate-500 line-through'
-                            : 'text-slate-200'
+                            ? 'text-[var(--pr-text-subtle)] line-through'
+                            : 'text-[var(--pr-text)]'
                         }`}
                       >
                         {obj.text}
@@ -3233,7 +3321,7 @@ export function MasterTab({ data }: MasterTabProps) {
                       type="button"
                       aria-label={`Rimuovi obiettivo ${obj.text}`}
                       onClick={() => void handleRemoveObjective(obj.id)}
-                      className="rounded p-0.5 text-slate-400 hover:bg-red-500/20 hover:text-red-200"
+                      className="rounded p-0.5 text-[var(--pr-text-muted)] hover:bg-red-500/20 hover:text-[var(--pr-accent-crimson)]"
                     >
                       <X className="h-3.5 w-3.5" aria-hidden="true" />
                     </button>
@@ -3245,8 +3333,8 @@ export function MasterTab({ data }: MasterTabProps) {
         </div>
 
         {/* 3. Voci del Diario */}
-        <div className="space-y-3 rounded-xl border border-[#283142] bg-[#10141c] p-3.5 text-xs">
-          <div className="font-bold text-slate-200">
+        <div className="space-y-3 rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] p-3.5 text-xs">
+          <div className="font-bold text-[var(--pr-text)]">
             Voci del Diario ({activeCampaignJournal.entries.length})
           </div>
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_auto]">
@@ -3256,7 +3344,7 @@ export function MasterTab({ data }: MasterTabProps) {
               onChange={(e) => setNewEntryTitle(e.target.value)}
               placeholder="Titolo nuova voce (es. Incontro col Prof. Oak)"
               aria-label="Titolo voce diario"
-              className="rounded-lg border border-[#303a4f] bg-[#151922] px-2.5 py-1.5 text-xs text-slate-100 placeholder:text-slate-500"
+              className="rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2.5 py-1.5 text-xs text-[var(--pr-text)] placeholder:text-[var(--pr-text-subtle)]"
             />
             <select
               aria-label="Categoria voce diario"
@@ -3266,7 +3354,7 @@ export function MasterTab({ data }: MasterTabProps) {
                   e.target.value as CampaignJournalEntry['category'],
                 )
               }
-              className="rounded-lg border border-[#303a4f] bg-[#151922] px-2.5 py-1.5 text-xs text-slate-100"
+              className="rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2.5 py-1.5 text-xs text-[var(--pr-text)]"
             >
               <option value="note">Nota</option>
               <option value="recap">Recap</option>
@@ -3282,7 +3370,7 @@ export function MasterTab({ data }: MasterTabProps) {
               onChange={(e) => setNewEntryBody(e.target.value)}
               placeholder="Testo della voce..."
               aria-label="Testo voce diario"
-              className="min-w-0 flex-1 rounded-lg border border-[#303a4f] bg-[#151922] p-2 text-xs text-slate-100 placeholder:text-slate-500"
+              className="min-w-0 flex-1 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] p-2 text-xs text-[var(--pr-text)] placeholder:text-[var(--pr-text-subtle)]"
             />
             <button
               type="button"
@@ -3307,33 +3395,33 @@ export function MasterTab({ data }: MasterTabProps) {
                 return (
                   <li
                     key={entry.id}
-                    className="space-y-1 rounded-lg border border-[#242c3c] bg-[#151922] p-2.5"
+                    className="space-y-1 rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface)] p-2.5"
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-bold uppercase text-amber-200">
+                        <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-bold uppercase text-[var(--pr-accent-gold)]">
                           {catLabel[entry.category] ?? entry.category}
                         </span>
-                        <span className="font-bold text-slate-100">
+                        <span className="font-bold text-[var(--pr-text)]">
                           {entry.title}
                         </span>
                       </div>
                       <div className="flex items-center gap-2">
-                        <span className="font-mono-num text-[10px] text-slate-500">
+                        <span className="font-mono-num text-[10px] text-[var(--pr-text-subtle)]">
                           {new Date(entry.updatedAt).toLocaleDateString('it-IT')}
                         </span>
                         <button
                           type="button"
                           aria-label={`Elimina voce ${entry.title}`}
                           onClick={() => void handleRemoveJournalEntry(entry.id)}
-                          className="rounded p-1 text-slate-400 hover:bg-red-500/20 hover:text-red-200"
+                          className="rounded p-1 text-[var(--pr-text-muted)] hover:bg-red-500/20 hover:text-[var(--pr-accent-crimson)]"
                         >
                           <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                         </button>
                       </div>
                     </div>
                     {entry.body && (
-                      <p className="whitespace-pre-wrap text-[11px] text-slate-300">
+                      <p className="whitespace-pre-wrap text-[11px] text-[var(--pr-text-muted)]">
                         {entry.body}
                       </p>
                     )}
@@ -3357,33 +3445,43 @@ export function MasterTab({ data }: MasterTabProps) {
         ref={(el) => {
           accordionRefs.current.wild = el;
         }}
-        className="overflow-hidden rounded-2xl border border-[#283142] bg-[#131720] transition-colors hover:border-emerald-400/45"
+        className={`pr-card-editorial transition-all ${
+          highlightedAccordion === 'wild'
+            ? 'ring-2 ring-[var(--pr-accent-gold)] ring-offset-2 ring-offset-[var(--pr-bg)]'
+            : ''
+        }`}
       >
         <button
           type="button"
           aria-expanded={openAccordions.wild}
           onClick={() => toggleAccordion('wild')}
-          className="flex w-full flex-wrap items-center justify-between gap-3 px-4 py-3.5 text-left transition-colors hover:bg-[#181e2b]"
+          className="pr-sheet-header w-full flex-wrap px-4 py-3.5 text-left transition-colors hover:bg-[var(--pr-surface-hover)]"
         >
           <div className="flex min-w-0 flex-wrap items-center gap-2.5">
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-emerald-500/35 bg-emerald-500/15 text-base">
-              🌿
+            <span
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-surface)] text-[var(--pr-accent-emerald)]"
+              aria-hidden="true"
+            >
+              <PokeballIcon size={19} />
             </span>
             <div className="min-w-0">
-              <div className="text-sm font-bold text-slate-100 sm:text-base">
+              <div className="font-display text-sm font-bold text-[var(--pr-text)] sm:text-base">
                 Pokémon Selvatici &amp; Habitat
               </div>
-              <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-400">
-                <span className="rounded-md border border-[#2a3347] bg-[#0f131b] px-2 py-0.5 font-medium text-emerald-200">
-                  {activeWildRoster.length} salvati • 8 habitat
+              <div className="mt-0.5 flex flex-wrap items-center gap-1.5 font-sans text-[11px] font-normal text-[var(--pr-text-muted)]">
+                <span className="rounded-md border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] px-2 py-0.5 font-medium text-[var(--pr-accent-emerald)]">
+                  <span className="font-mono-num font-bold">
+                    {activeWildRoster.length}
+                  </span>{' '}
+                  salvati • <span className="font-mono-num font-bold">8</span> habitat
                 </span>
               </div>
             </div>
           </div>
-          <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-[#303a4f] bg-[#0f131b] px-3 py-1 text-xs font-semibold text-slate-200">
+          <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-3 py-1 font-sans text-xs font-semibold text-[var(--pr-text)]">
             <span>{openAccordions.wild ? 'Chiudi' : 'Apri'}</span>
             <ChevronDown
-              className={`h-4 w-4 text-emerald-300 transition-transform duration-200 ${
+              className={`h-4 w-4 text-[var(--pr-accent-emerald)] transition-transform duration-200 ${
                 openAccordions.wild ? 'rotate-180' : ''
               }`}
               aria-hidden="true"
@@ -3392,7 +3490,7 @@ export function MasterTab({ data }: MasterTabProps) {
         </button>
 
         {openAccordions.wild && (
-          <div className="space-y-4 border-t border-[#283142] bg-[#0f131b]/60 p-4">
+          <div className="space-y-4 bg-[var(--pr-surface-inset)]/45 p-3.5 sm:p-4">
             <div
               role="tablist"
               aria-label="Sotto-sezioni Pokémon Selvatici e Habitat"
@@ -3413,8 +3511,8 @@ export function MasterTab({ data }: MasterTabProps) {
                   onClick={() => setWildSubTab(tabId)}
                   className={`rounded-full border px-3.5 py-1.5 text-xs font-bold transition-colors ${
                     wildSubTab === tabId
-                      ? 'border-emerald-400 bg-emerald-500/20 text-emerald-100'
-                      : 'border-[#2c364b] bg-[#151922] text-slate-300 hover:bg-[#1c222e]'
+                      ? 'border-[var(--pr-accent-emerald)] bg-emerald-500/15 text-[var(--pr-accent-emerald)]'
+                      : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]'
                   }`}
                 >
                   {label}
@@ -3428,11 +3526,11 @@ export function MasterTab({ data }: MasterTabProps) {
         {/* Generator Form */}
         <form
           onSubmit={handleGenerate}
-          className="space-y-4 rounded-2xl border border-[#283142] bg-[#151922] p-5 lg:col-span-5"
+          className="space-y-4 rounded-2xl border border-[var(--pr-border)] bg-[var(--pr-surface)] p-5 lg:col-span-5"
         >
-          <div className="flex items-center gap-2 border-b border-[#283142] pb-3">
-            <Crown className="h-5 w-5 text-amber-400" aria-hidden="true" />
-            <h2 className="text-base font-bold text-slate-100">
+          <div className="flex items-center gap-2 border-b border-[var(--pr-border)] pb-3">
+            <Crown className="h-5 w-5 text-[var(--pr-accent-gold)]" aria-hidden="true" />
+            <h2 className="text-base font-bold text-[var(--pr-text)]">
               Parametri Selvatico
             </h2>
           </div>
@@ -3452,7 +3550,7 @@ export function MasterTab({ data }: MasterTabProps) {
           <div>
             <label
               htmlFor="master-rank"
-              className="mb-1 block text-xs font-medium text-slate-300"
+              className="mb-1 block text-xs font-medium text-[var(--pr-text-muted)]"
             >
               Rango
             </label>
@@ -3460,7 +3558,7 @@ export function MasterTab({ data }: MasterTabProps) {
               id="master-rank"
               value={rank}
               onChange={(e) => setRank(e.target.value as RankId)}
-              className="w-full rounded-lg border border-[#303a4f] bg-[#10141c] px-3 py-2 text-sm text-slate-100"
+              className="w-full rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-3 py-2 text-sm text-[var(--pr-text)]"
             >
               {RANK_ORDER.map((r) => (
                 <option key={r} value={r}>
@@ -3475,7 +3573,7 @@ export function MasterTab({ data }: MasterTabProps) {
           <div>
             <label
               htmlFor="master-archetype"
-              className="mb-1 block text-xs font-medium text-slate-300"
+              className="mb-1 block text-xs font-medium text-[var(--pr-text-muted)]"
             >
               Distribuzione Punti (Archetipo)
             </label>
@@ -3483,7 +3581,7 @@ export function MasterTab({ data }: MasterTabProps) {
               id="master-archetype"
               value={archetype}
               onChange={(e) => setArchetype(e.target.value as WildArchetype)}
-              className="w-full rounded-lg border border-[#303a4f] bg-[#10141c] px-3 py-2 text-sm text-slate-100"
+              className="w-full rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-3 py-2 text-sm text-[var(--pr-text)]"
             >
               {ARCHETYPE_OPTIONS.map((opt) => (
                 <option key={opt.id} value={opt.id}>
@@ -3496,7 +3594,7 @@ export function MasterTab({ data }: MasterTabProps) {
           <div>
             <label
               htmlFor="master-nickname"
-              className="mb-1 block text-xs font-medium text-slate-300"
+              className="mb-1 block text-xs font-medium text-[var(--pr-text-muted)]"
             >
               Nome Incontro (opzionale)
             </label>
@@ -3506,11 +3604,11 @@ export function MasterTab({ data }: MasterTabProps) {
               value={nickname}
               onChange={(e) => setNickname(e.target.value)}
               placeholder={`${data.speciesMap[speciesId]?.name ?? 'Pokémon'} Selvatico`}
-              className="w-full rounded-lg border border-[#303a4f] bg-[#10141c] px-3 py-2 text-sm text-slate-100"
+              className="w-full rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-3 py-2 text-sm text-[var(--pr-text)]"
             />
           </div>
 
-          <label className="inline-flex items-center gap-2 text-xs text-slate-200">
+          <label className="inline-flex items-center gap-2 text-xs text-[var(--pr-text)]">
             <input
               type="checkbox"
               checked={isAlpha}
@@ -3523,7 +3621,7 @@ export function MasterTab({ data }: MasterTabProps) {
           <div>
             <label
               htmlFor="wild-special-tag"
-              className="mb-1 block text-xs font-medium text-slate-400"
+              className="mb-1 block text-xs font-medium text-[var(--pr-text-muted)]"
             >
               Flag Master (Boss / Ombra / Non Catturabile)
             </label>
@@ -3539,7 +3637,7 @@ export function MasterTab({ data }: MasterTabProps) {
                 setSpecialWildTag(tag);
                 setPreview((prev) => ({ ...prev, specialWildTag: tag }));
               }}
-              className="w-full rounded-lg border border-[#303a4f] bg-[#10141c] px-3 py-2 text-xs text-slate-100"
+              className="w-full rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-3 py-2 text-xs text-[var(--pr-text)]"
             >
               <option value="none">Selvatico Standard</option>
               <option value="boss">Boss (+2 Difficoltà Cattura)</option>
@@ -3550,7 +3648,7 @@ export function MasterTab({ data }: MasterTabProps) {
 
           <button
             type="submit"
-            className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-[#e5484d] px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#f2555a]"
+            className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-[var(--pr-accent-crimson)] px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[var(--pr-accent-crimson-hover)]"
           >
             <Dices className="h-4 w-4" aria-hidden="true" />
             <span>Genera Pokémon Selvatico</span>
@@ -3561,9 +3659,9 @@ export function MasterTab({ data }: MasterTabProps) {
         {previewSpecies && previewDerived && (
           <section
             aria-label="Anteprima Pokémon generato"
-            className="space-y-4 rounded-2xl border border-[#283142] bg-[#151922] p-5 lg:col-span-7"
+            className="space-y-4 rounded-2xl border border-[var(--pr-border)] bg-[var(--pr-surface)] p-5 lg:col-span-7"
           >
-            <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#283142] pb-4">
+            <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--pr-border)] pb-4">
               <div className="flex min-w-0 items-center gap-3">
                 <PokemonSprite
                   species={previewSpecies}
@@ -3572,11 +3670,11 @@ export function MasterTab({ data }: MasterTabProps) {
                 />
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
-                    <h2 className="font-display truncate text-xl font-bold text-slate-100">
+                    <h2 className="font-display truncate text-xl font-bold text-[var(--pr-text)]">
                       {preview.nickname}
                     </h2>
                     {preview.isAlpha && (
-                      <span className="rounded bg-amber-500/20 px-2 py-0.5 text-xs font-bold text-amber-200">
+                      <span className="rounded bg-amber-500/20 px-2 py-0.5 text-xs font-bold text-[var(--pr-accent-gold)]">
                         ALFA
                       </span>
                     )}
@@ -3599,7 +3697,7 @@ export function MasterTab({ data }: MasterTabProps) {
                 <button
                   type="button"
                   onClick={() => handleGenerate()}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-[#303a4f] bg-[#1c222e] px-3 py-2 text-xs font-semibold text-slate-200 hover:bg-[#262f40]"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-3 py-2 text-xs font-semibold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
                 >
                   <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>Rigenera</span>
@@ -3608,9 +3706,9 @@ export function MasterTab({ data }: MasterTabProps) {
                 <button
                   type="button"
                   onClick={() => handleSaveWild(preview)}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-[#303a4f] bg-[#1c222e] px-3 py-2 text-xs font-semibold text-slate-200 hover:bg-[#262f40]"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-3 py-2 text-xs font-semibold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
                 >
-                  <BookmarkPlus className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
+                  <BookmarkPlus className="h-3.5 w-3.5 text-[var(--pr-accent-gold)]" aria-hidden="true" />
                   <span>Salva</span>
                 </button>
 
@@ -3626,43 +3724,59 @@ export function MasterTab({ data }: MasterTabProps) {
             </div>
 
             {savedNotice && (
-              <p className="text-xs font-medium text-emerald-300">
+              <p className="text-xs font-medium text-[var(--pr-accent-emerald)]">
                 {savedNotice}
               </p>
             )}
 
             <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-              <div className="rounded-lg border border-[#283142] bg-[#10141c] px-3 py-2">
-                <div className="text-[11px] text-slate-400">PS Max</div>
-                <div className="font-mono-num text-base font-bold text-slate-100">
+              <div className="pr-panel-inset px-3 py-2">
+                <div className="flex items-center gap-1 text-[11px] text-[var(--pr-text-muted)]">
+                  <HpHeartIcon
+                    size={12}
+                    className="text-[var(--pr-accent-crimson)]"
+                  />
+                  <span>PS Max</span>
+                </div>
+                <div className="font-mono-num text-base font-bold text-[var(--pr-text)]">
                   {previewDerived.maxHp}
                 </div>
               </div>
-              <div className="rounded-lg border border-[#283142] bg-[#10141c] px-3 py-2">
-                <div className="text-[11px] text-slate-400">Dif / D.Sp</div>
-                <div className="font-mono-num text-base font-bold text-slate-100">
+              <div className="pr-panel-inset px-3 py-2">
+                <div className="text-[11px] text-[var(--pr-text-muted)]">
+                  Dif / D.Sp
+                </div>
+                <div className="font-mono-num text-base font-bold text-[var(--pr-text)]">
                   {previewDerived.baseDefense} / {previewDerived.baseSpDefense}
                 </div>
               </div>
-              <div className="rounded-lg border border-[#283142] bg-[#10141c] px-3 py-2">
-                <div className="text-[11px] text-slate-400">Iniz / Schivata</div>
-                <div className="font-mono-num text-base font-bold text-slate-100">
+              <div className="pr-panel-inset px-3 py-2">
+                <div className="text-[11px] text-[var(--pr-text-muted)]">
+                  Iniz / Schivata
+                </div>
+                <div className="font-mono-num text-base font-bold text-[var(--pr-text)]">
                   {previewDerived.baseInitiative} / {previewDerived.evasionPool}d6
                 </div>
               </div>
-              <div className="rounded-lg border border-[#283142] bg-[#10141c] px-3 py-2">
-                <div className="text-[11px] text-slate-400">Cattura Richiesta</div>
-                <div className="font-mono-num text-base font-bold text-amber-300">
+              <div className="pr-panel-inset px-3 py-2">
+                <div className="flex items-center gap-1 text-[11px] text-[var(--pr-text-muted)]">
+                  <PokeballIcon
+                    size={12}
+                    className="text-[var(--pr-accent-gold)]"
+                  />
+                  <span>Cattura Richiesta</span>
+                </div>
+                <div className="font-mono-num text-base font-bold text-[var(--pr-accent-gold)]">
                   {RANK_CONFIGS[preview.rank].catchRequired} succ.
                 </div>
               </div>
             </div>
 
             <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-              <div className="rounded-xl border border-[#283142] bg-[#10141c] p-2.5 text-xs">
+              <div className="rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] p-2.5 text-xs">
                 <label
                   htmlFor="master-preview-ability"
-                  className="mb-1 block font-semibold text-slate-400"
+                  className="mb-1 block font-semibold text-[var(--pr-text-muted)]"
                 >
                   Abilità (modificabile)
                 </label>
@@ -3672,7 +3786,7 @@ export function MasterTab({ data }: MasterTabProps) {
                   onChange={(e) =>
                     setPreview((p) => ({ ...p, abilityId: e.target.value }))
                   }
-                  className="w-full rounded-lg border border-[#303a4f] bg-[#151922] px-2 py-1 text-xs text-slate-100"
+                  className="w-full rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-1 text-xs text-[var(--pr-text)]"
                 >
                   {previewSpecies.abilities.map((abId) => (
                     <option key={abId} value={abId}>
@@ -3681,10 +3795,10 @@ export function MasterTab({ data }: MasterTabProps) {
                   ))}
                 </select>
               </div>
-              <div className="rounded-xl border border-[#283142] bg-[#10141c] p-2.5 text-xs">
+              <div className="rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] p-2.5 text-xs">
                 <label
                   htmlFor="master-preview-held"
-                  className="mb-1 block font-semibold text-slate-400"
+                  className="mb-1 block font-semibold text-[var(--pr-text-muted)]"
                 >
                   Strumento Tenuto (opzionale)
                 </label>
@@ -3697,7 +3811,7 @@ export function MasterTab({ data }: MasterTabProps) {
                       heldItem: e.target.value || undefined,
                     }))
                   }
-                  className="w-full rounded-lg border border-[#303a4f] bg-[#151922] px-2 py-1 text-xs text-slate-100"
+                  className="w-full rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-1 text-xs text-[var(--pr-text)]"
                 >
                   <option value="">— Nessuno —</option>
                   {data.items
@@ -3713,7 +3827,7 @@ export function MasterTab({ data }: MasterTabProps) {
 
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
               <div className="space-y-1.5">
-                <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--pr-text-muted)]">
                   Attributi (modificabili a mano)
                 </h3>
                 {PHYSICAL_ATTRS.map(({ key, label }) => {
@@ -3755,7 +3869,7 @@ export function MasterTab({ data }: MasterTabProps) {
 
               <div className="space-y-3">
                 <div>
-                  <h3 className="mb-1.5 text-xs font-semibold uppercase tracking-wider text-slate-400">
+                  <h3 className="mb-1.5 text-xs font-semibold uppercase tracking-wider text-[var(--pr-text-muted)]">
                     Abilità Principali
                   </h3>
                   <div className="flex flex-wrap gap-1.5">
@@ -3764,7 +3878,7 @@ export function MasterTab({ data }: MasterTabProps) {
                       .map(([k, val]) => (
                         <span
                           key={k}
-                          className="font-mono-num rounded-md border border-[#283142] bg-[#10141c] px-2.5 py-1 text-xs text-slate-200"
+                          className="font-mono-num rounded-md border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] px-2.5 py-1 text-xs text-[var(--pr-text)]"
                         >
                           {SKILL_LABELS[k]}: <strong>{val}</strong>
                         </span>
@@ -3773,7 +3887,7 @@ export function MasterTab({ data }: MasterTabProps) {
                 </div>
 
                 <div>
-                  <h3 className="mb-1.5 text-xs font-semibold uppercase tracking-wider text-slate-400">
+                  <h3 className="mb-1.5 text-xs font-semibold uppercase tracking-wider text-[var(--pr-text-muted)]">
                     Mosse ({preview.knownMoveIds.length})
                   </h3>
                   <div className="space-y-1.5">
@@ -3783,9 +3897,9 @@ export function MasterTab({ data }: MasterTabProps) {
                       return (
                         <div
                           key={m.id}
-                          className="flex items-center justify-between gap-2 rounded-lg border border-[#283142] bg-[#10141c] px-3 py-1.5 text-xs"
+                          className="flex items-center justify-between gap-2 rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] px-3 py-1.5 text-xs"
                         >
-                          <span className="font-semibold text-slate-100">
+                          <span className="font-semibold text-[var(--pr-text)]">
                             {m.nameIt}
                           </span>
                           <div className="flex items-center gap-1.5">
@@ -3795,7 +3909,7 @@ export function MasterTab({ data }: MasterTabProps) {
                               size="sm"
                             />
                             {m.power > 0 && (
-                              <span className="font-mono-num text-slate-300">
+                              <span className="font-mono-num text-[var(--pr-text-muted)]">
                                 Pot {m.power}
                               </span>
                             )}
@@ -3816,10 +3930,13 @@ export function MasterTab({ data }: MasterTabProps) {
             {wildSubTab === 'habitat' && (
               <div className="space-y-4">
         {/* Generatore 8 Habitat & Orde */}
-        <section className="space-y-3 rounded-2xl border border-[#283142] bg-[#151922] p-4">
-          <h2 className="font-display flex items-center gap-2 text-sm font-bold text-slate-100">
-            <Dices className="h-4 w-4 text-emerald-400" aria-hidden="true" />
-            Incontri per 8 Habitat (p. 610) &amp; Orde (2–5)
+        <section className="pr-card space-y-3 p-4">
+          <h2 className="font-display flex items-center gap-2 text-sm font-bold text-[var(--pr-text)]">
+            <PokeballIcon
+              size={16}
+              className="text-[var(--pr-accent-emerald)]"
+            />
+            <span>Incontri per 8 Habitat (p. 610) &amp; Orde (2–5)</span>
           </h2>
 
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -3827,7 +3944,7 @@ export function MasterTab({ data }: MasterTabProps) {
               aria-label="Habitat Incontro"
               value={selectedHabitat}
               onChange={(e) => setSelectedHabitat(e.target.value as HabitatId)}
-              className="rounded-lg border border-[#303a4f] bg-[#10141c] px-2.5 py-2 text-xs text-slate-100"
+              className="pr-input text-xs"
             >
               {(Object.keys(HABITAT_CONFIGS) as HabitatId[]).map((hid) => (
                 <option key={hid} value={hid}>
@@ -3851,24 +3968,25 @@ export function MasterTab({ data }: MasterTabProps) {
                   `🌿 Incontro in ${enc.habitat.nameIt}: apparso ${enc.species.name} (${RANK_CONFIGS[rank].nameIt})!`,
                 );
               }}
-              className="rounded-lg bg-emerald-500/20 px-3 py-2 text-xs font-bold text-emerald-200 hover:bg-emerald-500/30"
+              className="inline-flex items-center justify-center gap-1.5 rounded-[var(--pr-radius-btn)] border border-[var(--pr-accent-emerald)]/45 bg-emerald-500/15 px-3 py-2 text-xs font-bold text-[var(--pr-accent-emerald)] transition-colors hover:bg-emerald-500/25"
             >
-              Genera Incontro Habitat
+              <PokeballIcon size={14} />
+              <span>Genera Incontro Habitat</span>
             </button>
           </div>
-          <p className="text-[11px] text-slate-400">
+          <p className="text-[11px] text-[var(--pr-text-muted)]">
             {HABITAT_CONFIGS[selectedHabitat].descriptionIt}
           </p>
 
-          <div className="flex flex-wrap items-center gap-2 border-t border-[#283142] pt-3">
-            <span className="text-xs font-semibold text-slate-300">
+          <div className="flex flex-wrap items-center gap-2 border-t border-[var(--pr-border)] pt-3">
+            <span className="text-xs font-semibold text-[var(--pr-text-muted)]">
               Genera Orda di {data.speciesMap[speciesId]?.name ?? 'Pokémon'}:
             </span>
             <select
               aria-label="Numero Pokémon Orda"
               value={hordeCount}
               onChange={(e) => setHordeCount(Number(e.target.value))}
-              className="rounded-lg border border-[#303a4f] bg-[#10141c] px-2 py-1 text-xs text-slate-100"
+              className="pr-input !w-auto px-2 py-1 text-xs"
             >
               {[2, 3, 4, 5].map((n) => (
                 <option key={n} value={n}>
@@ -3893,9 +4011,10 @@ export function MasterTab({ data }: MasterTabProps) {
                   `🐾 Orda di ${horde.length}× ${sp.name} aggiunta agli Incontri!`,
                 );
               }}
-              className="rounded-lg bg-[#e5484d]/20 px-3 py-1.5 text-xs font-bold text-red-200 hover:bg-[#e5484d]/30"
+              className="inline-flex items-center gap-1.5 rounded-[var(--pr-radius-btn)] border border-[var(--pr-accent-crimson)]/45 bg-rose-500/15 px-3 py-1.5 text-xs font-bold text-[var(--pr-accent-crimson)] transition-colors hover:bg-rose-500/25"
             >
-              Aggiungi Orda agli Incontri
+              <PokeballIcon size={13} />
+              <span>Aggiungi Orda agli Incontri</span>
             </button>
             <button
               type="button"
@@ -3917,10 +4036,10 @@ export function MasterTab({ data }: MasterTabProps) {
                   });
                 })();
               }}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-[#e5484d] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#d63d42]"
+              className="pr-btn-primary px-3 py-1.5 text-xs"
             >
               <Swords className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>🐺 Salva &amp; Schiera Orda in Arena ({hordeCount})</span>
+              <span>Salva &amp; Schiera Orda in Arena ({hordeCount})</span>
             </button>
           </div>
         </section>
@@ -3932,22 +4051,32 @@ export function MasterTab({ data }: MasterTabProps) {
       {/* Saved Wild Encounters */}
       <section
         aria-label="Incontri selvatici salvati"
-        className="space-y-3 rounded-2xl border border-[#283142] bg-[#151922] p-5"
+        className="pr-card space-y-3 p-4 sm:p-5"
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-base font-bold text-slate-100">
-            {isLive
-              ? `Selvatici nella Stanza (${activeWildRoster.length})`
-              : `Incontri Selvatici in Sessione (${activeWildRoster.length})`}
+          <h2 className="font-display flex items-center gap-2 text-base font-bold text-[var(--pr-text)]">
+            <PokeballIcon
+              size={16}
+              className="text-[var(--pr-accent-emerald)]"
+            />
+            <span>
+              {isLive
+                ? `Selvatici nella Stanza (${activeWildRoster.length})`
+                : `Incontri Selvatici in Sessione (${activeWildRoster.length})`}
+            </span>
           </h2>
           <div className="flex flex-wrap items-center gap-2">
             {!isLive && livingParticipantPokemonCount >= 2 && (
               <button
                 type="button"
                 onClick={() => void deployTwoAlliesToArena()}
-                className="inline-flex items-center gap-1 rounded-lg border border-sky-500/40 bg-sky-500/15 px-2.5 py-1 text-xs font-semibold text-sky-200 hover:bg-sky-500/25"
+                className="pr-btn-secondary px-2.5 py-1 text-xs"
               >
-                <span>🤝 Schiera 2 Alleati (2v2)</span>
+                <PokeballIcon
+                  size={13}
+                  className="text-[var(--pr-accent-sky)]"
+                />
+                <span>Schiera 2 Alleati (2v2)</span>
               </button>
             )}
             {livingWildRoster.length >= 2 && (
@@ -3960,11 +4089,11 @@ export function MasterTab({ data }: MasterTabProps) {
                     battleFormat: batch.length >= 3 ? 'horde' : '2v2',
                   });
                 }}
-                className="inline-flex items-center gap-1 rounded-lg bg-[#e5484d] px-2.5 py-1 text-xs font-bold text-white hover:bg-[#d63d42]"
+                className="pr-btn-primary px-2.5 py-1 text-xs"
               >
                 <Swords className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>
-                  🐺 Schiera Selvatici come Orda (
+                  Schiera Selvatici come Orda (
                   {Math.min(livingWildRoster.length, 5)})
                 </span>
               </button>
@@ -3973,7 +4102,7 @@ export function MasterTab({ data }: MasterTabProps) {
         </div>
 
         {activeWildRoster.length === 0 ? (
-          <p className="text-xs text-slate-400">
+          <p className="text-xs text-[var(--pr-text-muted)]">
             Nessun Pokémon selvatico salvato. Genera un Pokémon qui sopra e
             invialo in Arena o salvalo.
           </p>
@@ -3983,10 +4112,14 @@ export function MasterTab({ data }: MasterTabProps) {
               const sp = data.speciesMap[wild.speciesId];
               if (!sp) return null;
               const stats = calculateDerivedStats(wild, sp, activeDefenseMode);
+              const hpPct =
+                stats.maxHp > 0
+                  ? Math.max(0, Math.min(100, (wild.currentHp / stats.maxHp) * 100))
+                  : 0;
               return (
                 <div
                   key={wild.instanceId}
-                  className="flex flex-col justify-between gap-3 rounded-xl border border-[#283142] bg-[#10141c] p-3.5"
+                  className="pr-panel-inset flex flex-col justify-between gap-3 p-3.5"
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div className="flex min-w-0 items-center gap-2.5">
@@ -3996,7 +4129,7 @@ export function MasterTab({ data }: MasterTabProps) {
                         size="sm"
                       />
                       <div className="min-w-0">
-                        <div className="font-display truncate text-sm font-bold text-slate-100">
+                        <div className="font-display truncate text-sm font-bold text-[var(--pr-text)]">
                           {wild.nickname}
                         </div>
                         <div className="mt-1 flex flex-wrap gap-1">
@@ -4014,27 +4147,58 @@ export function MasterTab({ data }: MasterTabProps) {
                     <RankBadge rank={wild.rank} />
                   </div>
 
-                  <div className="flex items-center justify-between text-xs text-slate-400">
-                    <span className="font-mono-num">
-                      PS {wild.currentHp}/{stats.maxHp}
-                    </span>
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => handleSendWildToArena(wild)}
-                        className="inline-flex items-center gap-1 rounded-md bg-amber-500 px-2.5 py-1 text-xs font-bold text-slate-950 hover:bg-amber-400"
-                      >
-                        <Swords className="h-3 w-3" aria-hidden="true" />
-                        <span>Arena</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteWild(wild.instanceId)}
-                        aria-label={`Elimina ${wild.nickname}`}
-                        className="rounded-md border border-[#303a4f] bg-[#1c222e] p-1 text-slate-300 hover:text-red-300"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                      </button>
+                  {wild.statuses.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-1">
+                      {wild.statuses.map((st) => (
+                        <span
+                          key={st.id}
+                          className="inline-flex items-center gap-1 rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-gold)]"
+                        >
+                          <StatusIcon status={st.id} size={12} />
+                          <span>{st.id}</span>
+                        </span>
+                      ))}
+                    </div>
+                  )}
+
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between text-xs text-[var(--pr-text-muted)]">
+                      <span className="font-mono-num inline-flex items-center gap-1 font-semibold text-[var(--pr-text)]">
+                        <HpHeartIcon
+                          size={12}
+                          className="text-[var(--pr-accent-crimson)]"
+                        />
+                        <span>
+                          PS {wild.currentHp}/{stats.maxHp}
+                        </span>
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => handleSendWildToArena(wild)}
+                          className="pr-btn-primary px-2.5 py-1 text-xs"
+                        >
+                          <Swords className="h-3 w-3" aria-hidden="true" />
+                          <span>Arena</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteWild(wild.instanceId)}
+                          aria-label={`Elimina ${wild.nickname}`}
+                          className="pr-btn-secondary p-1 text-[var(--pr-text-muted)] hover:text-[var(--pr-accent-crimson)]"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                        </button>
+                      </div>
+                    </div>
+                    <div className="pr-hp-track">
+                      <div
+                        className="pr-hp-fill"
+                        style={{
+                          width: `${hpPct}%`,
+                          backgroundColor: hpFillColor(hpPct),
+                        }}
+                      />
                     </div>
                   </div>
                 </div>
@@ -4046,23 +4210,23 @@ export function MasterTab({ data }: MasterTabProps) {
       {/* Multi-Combatant Initiative Tracker (allineato a activeArena.turnTracker) */}
       <section
         aria-label="Tracker Iniziativa Multi-Combattente"
-        className="space-y-3 rounded-2xl border border-[#283142] bg-[#151922] p-5"
+        className="space-y-3 rounded-2xl border border-[var(--pr-border)] bg-[var(--pr-surface)] p-5"
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 className="flex items-center gap-2 text-base font-bold text-slate-100">
-              <Dices className="h-4 w-4 text-amber-400" aria-hidden="true" />
+            <h2 className="flex items-center gap-2 text-base font-bold text-[var(--pr-text)]">
+              <Dices className="h-4 w-4 text-[var(--pr-accent-gold)]" aria-hidden="true" />
               <span>Tracker Iniziativa &amp; Ordine Turni</span>
-              <span className="font-mono-num rounded-md border border-[#303a4f] bg-[#10141c] px-2 py-0.5 text-[11px] font-bold text-amber-300">
+              <span className="font-mono-num rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-2 py-0.5 text-[11px] font-bold text-[var(--pr-accent-gold)]">
                 Round {activeTurnTracker.active ? activeTurnTracker.round : activeArena.round}
               </span>
               {activeTurnTracker.freeplayPaused && (
-                <span className="rounded-md border border-amber-400/50 bg-amber-500/20 px-2 py-0.5 text-[10px] font-bold text-amber-200">
+                <span className="rounded-md border border-amber-400/50 bg-amber-500/20 px-2 py-0.5 text-[10px] font-bold text-[var(--pr-accent-gold)]">
                   Pausa Roleplay
                 </span>
               )}
             </h2>
-            <p className="text-xs text-slate-400">
+            <p className="text-xs text-[var(--pr-text-muted)]">
               Stato in lettura sincronizzato con la Barra Turni dell&apos;Arena
               {isLive ? ' (Live)' : ''}.
             </p>
@@ -4078,7 +4242,7 @@ export function MasterTab({ data }: MasterTabProps) {
         </div>
 
         {!activeTurnTracker.active || sortedTurnEntries.length === 0 ? (
-          <p className="text-xs text-slate-500">
+          <p className="text-xs text-[var(--pr-text-subtle)]">
             Nessun tracker turni attivo. Apri l&apos;Arena e premi &quot;Avvia
             Lotta / Tira Iniziative&quot; per generare l&apos;ordine di turno.
           </p>
@@ -4092,15 +4256,15 @@ export function MasterTab({ data }: MasterTabProps) {
                   key={entry.refId}
                   className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs ${
                     isCurrent
-                      ? 'border-emerald-400 bg-emerald-500/15 text-emerald-100'
+                      ? 'border-emerald-400 bg-emerald-500/15 text-[var(--pr-accent-emerald)]'
                       : entry.turnCompleted
-                        ? 'border-[#252e40] bg-[#10141c] text-slate-400'
-                        : 'border-[#283142] bg-[#10141c] text-slate-200'
+                        ? 'border-[var(--pr-border)] bg-[var(--pr-surface-inset)] text-[var(--pr-text-muted)]'
+                        : 'border-[var(--pr-border)] bg-[var(--pr-surface-inset)] text-[var(--pr-text)]'
                   }`}
                 >
                   <div className="min-w-0 space-y-0.5">
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="font-mono-num font-bold text-amber-300">
+                      <span className="font-mono-num font-bold text-[var(--pr-accent-gold)]">
                         #{idx + 1}
                       </span>
                       <span className="truncate font-bold">
@@ -4112,30 +4276,30 @@ export function MasterTab({ data }: MasterTabProps) {
                         </span>
                       )}
                       {!isCurrent && entry.turnCompleted && (
-                        <span className="rounded bg-slate-700/80 px-1.5 py-0.5 text-[10px] font-semibold text-slate-300">
+                        <span className="rounded bg-[var(--pr-surface-alt)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-text-muted)]">
                           Ha agito
                         </span>
                       )}
                       {!entry.turnCompleted && entry.delayed && (
-                        <span className="rounded bg-amber-500/25 px-1.5 py-0.5 text-[10px] font-semibold text-amber-200">
+                        <span className="rounded bg-amber-500/25 px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-gold)]">
                           Ritardato
                         </span>
                       )}
                     </div>
-                    <div className="flex items-center gap-2 text-[11px] text-slate-400">
+                    <div className="flex items-center gap-2 text-[11px] text-[var(--pr-text-muted)]">
                       <span>
                         {entry.side === 'foes' ? 'Nemico / Selvatico' : 'Squadra'}
                       </span>
-                      <span className="font-mono-num text-sky-300">
+                      <span className="font-mono-num text-[var(--pr-accent-sky)]">
                         Azioni {entry.actionsUsed}/{SOFT_MAX_ACTIONS_PER_ROUND}
                       </span>
                     </div>
                   </div>
                   <div className="text-right">
-                    <span className="font-mono-num rounded-md bg-[#151922] px-2 py-1 text-sm font-bold text-amber-200">
+                    <span className="font-mono-num rounded-md bg-[var(--pr-surface)] px-2 py-1 text-sm font-bold text-[var(--pr-accent-gold)]">
                       {entry.initiativeTotal}
                     </span>
-                    <div className="font-mono-num mt-0.5 text-[10px] text-slate-500">
+                    <div className="font-mono-num mt-0.5 text-[10px] text-[var(--pr-text-subtle)]">
                       {entry.baseInitiative}+{entry.initiativeDie}
                     </div>
                   </div>
@@ -4158,33 +4322,43 @@ export function MasterTab({ data }: MasterTabProps) {
         ref={(el) => {
           accordionRefs.current.npc = el;
         }}
-        className="overflow-hidden rounded-2xl border border-[#283142] bg-[#131720] transition-colors hover:border-amber-400/45"
+        className={`pr-card-editorial transition-all ${
+          highlightedAccordion === 'npc'
+            ? 'ring-2 ring-[var(--pr-accent-gold)] ring-offset-2 ring-offset-[var(--pr-bg)]'
+            : ''
+        }`}
       >
         <button
           type="button"
           aria-expanded={openAccordions.npc}
           onClick={() => toggleAccordion('npc')}
-          className="flex w-full flex-wrap items-center justify-between gap-3 px-4 py-3.5 text-left transition-colors hover:bg-[#181e2b]"
+          className="pr-sheet-header w-full flex-wrap px-4 py-3.5 text-left transition-colors hover:bg-[var(--pr-surface-hover)]"
         >
           <div className="flex min-w-0 flex-wrap items-center gap-2.5">
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-amber-500/35 bg-amber-500/15 text-base">
-              🧑‍🎤
+            <span
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-surface)] text-[var(--pr-accent-crimson)]"
+              aria-hidden="true"
+            >
+              <RankIcon rank="ace" size={20} />
             </span>
             <div className="min-w-0">
-              <div className="text-sm font-bold text-slate-100 sm:text-base">
+              <div className="font-display text-sm font-bold text-[var(--pr-text)] sm:text-base">
                 Allenatori PNG &amp; Squadre
               </div>
-              <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-400">
-                <span className="rounded-md border border-[#2a3347] bg-[#0f131b] px-2 py-0.5 font-medium text-amber-200">
-                  {activeNpcRoster.length} PNG pronti
+              <div className="mt-0.5 flex flex-wrap items-center gap-1.5 font-sans text-[11px] font-normal text-[var(--pr-text-muted)]">
+                <span className="rounded-md border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] px-2 py-0.5 font-medium text-[var(--pr-accent-gold)]">
+                  <span className="font-mono-num font-bold">
+                    {activeNpcRoster.length}
+                  </span>{' '}
+                  PNG pronti
                 </span>
               </div>
             </div>
           </div>
-          <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-[#303a4f] bg-[#0f131b] px-3 py-1 text-xs font-semibold text-slate-200">
+          <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-3 py-1 font-sans text-xs font-semibold text-[var(--pr-text)]">
             <span>{openAccordions.npc ? 'Chiudi' : 'Apri'}</span>
             <ChevronDown
-              className={`h-4 w-4 text-amber-300 transition-transform duration-200 ${
+              className={`h-4 w-4 text-[var(--pr-accent-crimson)] transition-transform duration-200 ${
                 openAccordions.npc ? 'rotate-180' : ''
               }`}
               aria-hidden="true"
@@ -4193,7 +4367,7 @@ export function MasterTab({ data }: MasterTabProps) {
         </button>
 
         {openAccordions.npc && (
-          <div className="space-y-4 border-t border-[#283142] bg-[#0f131b]/60 p-4">
+          <div className="space-y-4 bg-[var(--pr-surface-inset)]/45 p-3.5 sm:p-4">
             <div
               role="tablist"
               aria-label="Sotto-sezioni Allenatori PNG e Squadre"
@@ -4206,8 +4380,8 @@ export function MasterTab({ data }: MasterTabProps) {
                 onClick={() => setNpcSubTab('roster')}
                 className={`rounded-full border px-3.5 py-1.5 text-xs font-bold transition-colors ${
                   npcSubTab === 'roster'
-                    ? 'border-amber-400 bg-amber-500/20 text-amber-100'
-                    : 'border-[#2c364b] bg-[#151922] text-slate-300 hover:bg-[#1c222e]'
+                    ? 'border-[var(--pr-accent-gold)] bg-amber-500/15 text-[var(--pr-accent-gold)]'
+                    : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]'
                 }`}
               >
                 Roster &amp; Schieramento ({activeNpcRoster.length})
@@ -4219,8 +4393,8 @@ export function MasterTab({ data }: MasterTabProps) {
                 onClick={() => setNpcSubTab('editor')}
                 className={`rounded-full border px-3.5 py-1.5 text-xs font-bold transition-colors ${
                   npcSubTab === 'editor'
-                    ? 'border-amber-400 bg-amber-500/20 text-amber-100'
-                    : 'border-[#2c364b] bg-[#151922] text-slate-300 hover:bg-[#1c222e]'
+                    ? 'border-[var(--pr-accent-gold)] bg-amber-500/15 text-[var(--pr-accent-gold)]'
+                    : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]'
                 }`}
               >
                 {editingNpcId ? 'Modifica PNG selezionato' : 'Crea / Modifica PNG'}
@@ -4228,11 +4402,17 @@ export function MasterTab({ data }: MasterTabProps) {
             </div>
 
             {npcSubTab === 'roster' && (
-              <section className="space-y-3 rounded-2xl border border-[#283142] bg-[#151922] p-4">
+              <section className="pr-card space-y-3 p-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h2 className="font-display flex items-center gap-2 text-sm font-bold text-slate-100">
-                    <Crown className="h-4 w-4 text-amber-400" aria-hidden="true" />
-                    Roster Allenatori PNG / Capipalestra ({activeNpcRoster.length})
+                  <h2 className="font-display flex items-center gap-2 text-sm font-bold text-[var(--pr-text)]">
+                    <RankIcon
+                      rank="ace"
+                      size={16}
+                      className="text-[var(--pr-accent-gold)]"
+                    />
+                    <span>
+                      Roster Allenatori PNG / Capipalestra ({activeNpcRoster.length})
+                    </span>
                   </h2>
                   <button
                     type="button"
@@ -4240,15 +4420,18 @@ export function MasterTab({ data }: MasterTabProps) {
                       handleResetNpcEditor();
                       setNpcSubTab('editor');
                     }}
-                    className="inline-flex items-center gap-1 rounded-lg bg-amber-500/20 px-3 py-1.5 text-xs font-bold text-amber-200 hover:bg-amber-500/30"
+                    className="pr-btn-secondary px-3 py-1.5 text-xs"
                   >
-                    <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                    <Plus
+                      className="h-3.5 w-3.5 text-[var(--pr-accent-gold)]"
+                      aria-hidden="true"
+                    />
                     <span>Nuovo PNG</span>
                   </button>
                 </div>
 
                 {activeNpcRoster.length === 0 ? (
-                  <p className="rounded-xl border border-[#283142] bg-[#10141c] p-4 text-xs text-slate-400">
+                  <p className="pr-panel-inset p-4 text-xs text-[var(--pr-text-muted)]">
                     Nessun PNG salvato. Usa &quot;Crea / Modifica PNG&quot; per
                     preparare Capipalestra, Rivali o Allenatori con squadre fino
                     a 6 Pokémon.
@@ -4258,11 +4441,16 @@ export function MasterTab({ data }: MasterTabProps) {
                     {activeNpcRoster.map((npc) => (
                       <div
                         key={npc.id}
-                        className="space-y-2.5 rounded-xl border border-[#283142] bg-[#10141c] p-3"
+                        className="pr-panel-inset space-y-2.5 p-3"
                       >
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="text-sm font-bold text-slate-100">
+                            <RankIcon
+                              rank={npc.rank}
+                              size={15}
+                              className="shrink-0 text-[var(--pr-accent-gold)]"
+                            />
+                            <span className="font-display text-sm font-bold text-[var(--pr-text)]">
                               {npc.title} {npc.name}
                             </span>
                             <RankBadge rank={npc.rank} />
@@ -4271,7 +4459,7 @@ export function MasterTab({ data }: MasterTabProps) {
                             <button
                               type="button"
                               onClick={() => handleStartEditNpc(npc)}
-                              className="inline-flex items-center gap-1 rounded border border-slate-500/40 bg-slate-500/15 px-2 py-0.5 text-[10px] font-bold text-slate-200 hover:bg-slate-500/25"
+                              className="pr-btn-secondary px-2 py-0.5 text-[10px]"
                             >
                               <Pencil className="h-3 w-3" aria-hidden="true" />
                               <span>Modifica</span>
@@ -4298,9 +4486,12 @@ export function MasterTab({ data }: MasterTabProps) {
                                     `+1 Pokémon (${preview.nickname}) aggiunto alla squadra di ${npc.name}.`,
                                   );
                                 }}
-                                className="rounded bg-sky-500/20 px-2 py-0.5 text-[10px] font-bold text-sky-200 hover:bg-sky-500/30"
+                                className="inline-flex items-center gap-1 rounded-[var(--pr-radius-btn)] border border-[var(--pr-accent-sky)]/45 bg-sky-500/15 px-2 py-0.5 text-[10px] font-bold text-[var(--pr-accent-sky)] hover:bg-sky-500/25"
                               >
-                                + Anteprima ({npc.team.length}/6)
+                                <PokeballIcon size={11} />
+                                <span>
+                                  + Anteprima ({npc.team.length}/6)
+                                </span>
                               </button>
                             )}
                             <button
@@ -4319,9 +4510,10 @@ export function MasterTab({ data }: MasterTabProps) {
                                   `⚔️ Squadra di ${npc.name} (${npc.team.length}) caricata in Arena!`,
                                 );
                               }}
-                              className="rounded bg-[#e5484d] px-2 py-0.5 text-[10px] font-bold text-white hover:bg-[#d63d42]"
+                              className="pr-btn-primary px-2 py-0.5 text-[10px]"
                             >
-                              Schiera in Arena (1v1)
+                              <PokeballIcon size={11} />
+                              <span>Schiera in Arena (1v1)</span>
                             </button>
                             {npc.team.filter((p) => p.currentHp > 0).length >= 2 && (
                               <button
@@ -4340,9 +4532,10 @@ export function MasterTab({ data }: MasterTabProps) {
                                     });
                                   })();
                                 }}
-                                className="rounded border border-amber-500/40 bg-amber-500/20 px-2 py-0.5 text-[10px] font-bold text-amber-200 hover:bg-amber-500/30"
+                                className="inline-flex items-center gap-1 rounded-[var(--pr-radius-btn)] border border-[var(--pr-accent-gold)]/45 bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold text-[var(--pr-accent-gold)] hover:bg-amber-500/25"
                               >
-                                ⚔️ Schiera Coppia (2v2)
+                                <PokeballIcon size={11} />
+                                <span>Schiera Coppia (2v2)</span>
                               </button>
                             )}
                             <button
@@ -4355,21 +4548,61 @@ export function MasterTab({ data }: MasterTabProps) {
                                   handleResetNpcEditor();
                                 }
                               }}
-                              className="rounded border border-red-500/30 p-1 text-red-300 hover:bg-red-500/15"
+                              className="rounded border border-[var(--pr-accent-crimson)]/40 p-1 text-[var(--pr-accent-crimson)] hover:bg-rose-500/15"
                             >
                               <Trash2 className="h-3 w-3" aria-hidden="true" />
                             </button>
                           </div>
                         </div>
-                        <div className="flex flex-wrap gap-1.5">
-                          {npc.team.map((p) => (
-                            <span
-                              key={p.instanceId}
-                              className="rounded-lg border border-[#283142] bg-[#151922] px-2 py-0.5 text-[11px] text-slate-300"
-                            >
-                              {p.nickname} ({p.currentHp} PS)
-                            </span>
-                          ))}
+                        <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                          {npc.team.map((p) => {
+                            const sp = data.speciesMap[p.speciesId];
+                            const maxHp = sp
+                              ? calculateDerivedStats(p, sp, activeDefenseMode)
+                                  .maxHp
+                              : Math.max(p.currentHp, 1);
+                            const hpPct =
+                              maxHp > 0
+                                ? Math.max(
+                                    0,
+                                    Math.min(100, (p.currentHp / maxHp) * 100),
+                                  )
+                                : 0;
+                            return (
+                              <div
+                                key={p.instanceId}
+                                className="space-y-1 rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface)] px-2.5 py-1.5 text-[11px]"
+                              >
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="inline-flex min-w-0 items-center gap-1.5 font-semibold text-[var(--pr-text)]">
+                                    <PokeballIcon
+                                      size={12}
+                                      className="shrink-0 text-[var(--pr-accent-crimson)]"
+                                    />
+                                    <span className="truncate">{p.nickname}</span>
+                                  </span>
+                                  <span className="font-mono-num inline-flex shrink-0 items-center gap-1 text-[10px] font-semibold text-[var(--pr-text-muted)]">
+                                    <HpHeartIcon
+                                      size={10}
+                                      className="text-[var(--pr-accent-crimson)]"
+                                    />
+                                    <span>
+                                      {p.currentHp}/{maxHp}
+                                    </span>
+                                  </span>
+                                </div>
+                                <div className="pr-hp-track !h-1.5">
+                                  <div
+                                    className="pr-hp-fill"
+                                    style={{
+                                      width: `${hpPct}%`,
+                                      backgroundColor: hpFillColor(hpPct),
+                                    }}
+                                  />
+                                </div>
+                              </div>
+                            );
+                          })}
                         </div>
                       </div>
                     ))}
@@ -4379,10 +4612,10 @@ export function MasterTab({ data }: MasterTabProps) {
             )}
 
             {npcSubTab === 'editor' && (
-              <section className="space-y-4 rounded-2xl border border-[#283142] bg-[#151922] p-4">
+              <section className="space-y-4 rounded-2xl border border-[var(--pr-border)] bg-[var(--pr-surface)] p-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h2 className="font-display flex items-center gap-2 text-sm font-bold text-slate-100">
-                    <Crown className="h-4 w-4 text-amber-400" aria-hidden="true" />
+                  <h2 className="font-display flex items-center gap-2 text-sm font-bold text-[var(--pr-text)]">
+                    <Crown className="h-4 w-4 text-[var(--pr-accent-gold)]" aria-hidden="true" />
                     {editingNpcId
                       ? 'Modifica Allenatore PNG'
                       : 'Crea Nuovo Allenatore PNG / Capipalestra'}
@@ -4391,7 +4624,7 @@ export function MasterTab({ data }: MasterTabProps) {
                     <button
                       type="button"
                       onClick={handleResetNpcEditor}
-                      className="rounded-lg border border-[#303a4f] bg-[#10141c] px-2.5 py-1 text-xs font-semibold text-slate-300 hover:bg-[#1c222e]"
+                      className="rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-2.5 py-1 text-xs font-semibold text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)]"
                     >
                       Annulla modifica (Nuovo PNG)
                     </button>
@@ -4404,20 +4637,20 @@ export function MasterTab({ data }: MasterTabProps) {
                     value={npcName}
                     onChange={(e) => setNpcName(e.target.value)}
                     placeholder="Nome PNG (es. Brock)"
-                    className="rounded-lg border border-[#303a4f] bg-[#10141c] px-2.5 py-2 text-xs text-slate-100"
+                    className="rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-2.5 py-2 text-xs text-[var(--pr-text)]"
                   />
                   <input
                     type="text"
                     value={npcTitle}
                     onChange={(e) => setNpcTitle(e.target.value)}
                     placeholder="Titolo (es. Capopalestra)"
-                    className="rounded-lg border border-[#303a4f] bg-[#10141c] px-2.5 py-2 text-xs text-slate-100"
+                    className="rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-2.5 py-2 text-xs text-[var(--pr-text)]"
                   />
                   <select
                     aria-label="Rango PNG"
                     value={npcRank}
                     onChange={(e) => setNpcRank(e.target.value as RankId)}
-                    className="rounded-lg border border-[#303a4f] bg-[#10141c] px-2.5 py-2 text-xs text-slate-100"
+                    className="rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-2.5 py-2 text-xs text-[var(--pr-text)]"
                   >
                     {RANK_ORDER.map((r) => (
                       <option key={r} value={r}>
@@ -4427,9 +4660,9 @@ export function MasterTab({ data }: MasterTabProps) {
                   </select>
                 </div>
 
-                <div className="space-y-2 rounded-xl border border-[#283142] bg-[#10141c] p-3">
+                <div className="space-y-2 rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] p-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-xs font-bold text-slate-200">
+                    <span className="text-xs font-bold text-[var(--pr-text)]">
                       Squadra PNG ({npcDraftTeam.length}/6)
                     </span>
                     <button
@@ -4447,7 +4680,7 @@ export function MasterTab({ data }: MasterTabProps) {
                           },
                         ]);
                       }}
-                      className="inline-flex items-center gap-1 rounded-lg border border-sky-500/40 bg-sky-500/15 px-2.5 py-1 text-xs font-bold text-sky-200 hover:bg-sky-500/25 disabled:opacity-40"
+                      className="inline-flex items-center gap-1 rounded-lg border border-sky-500/40 bg-sky-500/15 px-2.5 py-1 text-xs font-bold text-[var(--pr-accent-sky)] hover:bg-sky-500/25 disabled:opacity-40"
                     >
                       <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                       <span>
@@ -4457,7 +4690,7 @@ export function MasterTab({ data }: MasterTabProps) {
                   </div>
 
                   {npcDraftTeam.length === 0 ? (
-                    <p className="text-[11px] text-slate-400">
+                    <p className="text-[11px] text-[var(--pr-text-muted)]">
                       Se salvi con squadra vuota, verrà incluso automaticamente
                       il Pokémon in Anteprima ({preview.nickname}). Puoi
                       generare altri Pokémon dalla tendina &quot;Pokémon
@@ -4468,17 +4701,17 @@ export function MasterTab({ data }: MasterTabProps) {
                       {npcDraftTeam.map((p, idx) => (
                         <li
                           key={p.instanceId}
-                          className="flex items-center justify-between gap-2 rounded-lg border border-[#242c3c] bg-[#151922] px-2.5 py-1.5 text-xs"
+                          className="flex items-center justify-between gap-2 rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface)] px-2.5 py-1.5 text-xs"
                         >
                           <div className="flex items-center gap-2">
-                            <span className="font-mono-num text-slate-500">
+                            <span className="font-mono-num text-[var(--pr-text-subtle)]">
                               #{idx + 1}
                             </span>
-                            <span className="font-semibold text-slate-100">
+                            <span className="font-semibold text-[var(--pr-text)]">
                               {p.nickname}
                             </span>
                             <RankBadge rank={p.rank} />
-                            <span className="font-mono-num text-slate-400">
+                            <span className="font-mono-num text-[var(--pr-text-muted)]">
                               {p.currentHp} PS
                             </span>
                           </div>
@@ -4490,7 +4723,7 @@ export function MasterTab({ data }: MasterTabProps) {
                                 prev.filter((x) => x.instanceId !== p.instanceId),
                               )
                             }
-                            className="rounded border border-red-500/30 p-1 text-red-300 hover:bg-red-500/15"
+                            className="rounded border border-red-500/30 p-1 text-[var(--pr-accent-crimson)] hover:bg-red-500/15"
                           >
                             <Trash2 className="h-3 w-3" aria-hidden="true" />
                           </button>
@@ -4525,39 +4758,53 @@ export function MasterTab({ data }: MasterTabProps) {
         ref={(el) => {
           accordionRefs.current.toolkit = el;
         }}
-        className="overflow-hidden rounded-2xl border border-[#283142] bg-[#131720] transition-colors hover:border-purple-400/45"
+        className={`pr-card-editorial transition-all ${
+          highlightedAccordion === 'toolkit'
+            ? 'ring-2 ring-[var(--pr-accent-gold)] ring-offset-2 ring-offset-[var(--pr-bg)]'
+            : ''
+        }`}
       >
         <button
           type="button"
           aria-expanded={openAccordions.toolkit}
           onClick={() => toggleAccordion('toolkit')}
-          className="flex w-full flex-wrap items-center justify-between gap-3 px-4 py-3.5 text-left transition-colors hover:bg-[#181e2b]"
+          className="pr-sheet-header w-full flex-wrap px-4 py-3.5 text-left transition-colors hover:bg-[var(--pr-surface-hover)]"
         >
           <div className="flex min-w-0 flex-wrap items-center gap-2.5">
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-purple-500/35 bg-purple-500/15 text-base">
-              🧰
+            <span
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[var(--pr-accent-violet)]/45 bg-[var(--pr-surface)] text-[var(--pr-accent-violet)]"
+              aria-hidden="true"
+            >
+              <D6SuccessIcon size={18} />
             </span>
             <div className="min-w-0">
-              <div className="text-sm font-bold text-slate-100 sm:text-base">
+              <div className="font-display text-sm font-bold text-[var(--pr-text)] sm:text-base">
                 Toolkit Rapido &amp; Backup
               </div>
-              <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-400">
+              <div className="mt-0.5 flex flex-wrap items-center gap-1.5 font-sans text-[11px] font-normal text-[var(--pr-text-muted)]">
                 <span
-                  className={`rounded-md border px-2 py-0.5 font-medium ${
+                  className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 font-medium ${
                     activeMasterRequest
-                      ? 'border-amber-400/60 bg-amber-500/20 font-bold text-amber-100'
-                      : 'border-[#2a3347] bg-[#0f131b] text-slate-300'
+                      ? 'border-[var(--pr-accent-gold)]/55 bg-amber-500/15 font-bold text-[var(--pr-accent-gold)]'
+                      : 'border-[var(--pr-border)] bg-[var(--pr-surface-inset)] text-[var(--pr-text-muted)]'
                   }`}
                 >
-                  {activeMasterRequest ? '🔔 Richiesta attiva' : 'Strumenti & Backup'}
+                  {activeMasterRequest ? (
+                    <>
+                      <BellRing className="h-3 w-3" aria-hidden="true" />
+                      <span>Richiesta attiva</span>
+                    </>
+                  ) : (
+                    <span>Strumenti &amp; Backup</span>
+                  )}
                 </span>
               </div>
             </div>
           </div>
-          <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-[#303a4f] bg-[#0f131b] px-3 py-1 text-xs font-semibold text-slate-200">
+          <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-3 py-1 font-sans text-xs font-semibold text-[var(--pr-text)]">
             <span>{openAccordions.toolkit ? 'Chiudi' : 'Apri'}</span>
             <ChevronDown
-              className={`h-4 w-4 text-purple-300 transition-transform duration-200 ${
+              className={`h-4 w-4 text-[var(--pr-accent-violet)] transition-transform duration-200 ${
                 openAccordions.toolkit ? 'rotate-180' : ''
               }`}
               aria-hidden="true"
@@ -4566,7 +4813,7 @@ export function MasterTab({ data }: MasterTabProps) {
         </button>
 
         {openAccordions.toolkit && (
-          <div className="space-y-4 border-t border-[#283142] bg-[#0f131b]/60 p-4">
+          <div className="space-y-4 bg-[var(--pr-surface-inset)]/45 p-3.5 sm:p-4">
             <div
               role="tablist"
               aria-label="Sotto-sezioni Toolkit Rapido e Backup"
@@ -4587,8 +4834,8 @@ export function MasterTab({ data }: MasterTabProps) {
                   onClick={() => setToolkitSubTab(tabId)}
                   className={`rounded-full border px-3.5 py-1.5 text-xs font-bold transition-colors ${
                     toolkitSubTab === tabId
-                      ? 'border-purple-400 bg-purple-500/20 text-purple-100'
-                      : 'border-[#2c364b] bg-[#151922] text-slate-300 hover:bg-[#1c222e]'
+                      ? 'border-[var(--pr-accent-violet)] bg-purple-500/15 text-[var(--pr-accent-violet)]'
+                      : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]'
                   }`}
                 >
                   {label}
@@ -4601,21 +4848,24 @@ export function MasterTab({ data }: MasterTabProps) {
       {/* Blocco 2A (alpha-1.2.S): Richiedi Azione / Tiro (1-clic con preset rapidi) */}
       <section
         aria-label="Richiedi Azione o Tiro ai Giocatori"
-        className="space-y-3 rounded-2xl border border-amber-500/35 bg-[#151922] p-5"
+        className="pr-card space-y-3 border-[var(--pr-accent-gold)]/40 p-4 sm:p-5"
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 className="flex items-center gap-2 text-base font-bold text-slate-100">
-              <BellRing className="h-4 w-4 text-amber-400" aria-hidden="true" />
+            <h2 className="font-display flex items-center gap-2 text-base font-bold text-[var(--pr-text)]">
+              <D6SuccessIcon
+                size={16}
+                className="text-[var(--pr-accent-gold)]"
+              />
               <span>Richiedi Azione / Tiro</span>
             </h2>
-            <p className="text-xs text-slate-400">
+            <p className="text-xs text-[var(--pr-text-muted)]">
               Invia in 1 clic una richiesta di tiro, reazione in Arena, cura o
               cambio Pokémon{isLive ? ' ai giocatori in stanza' : ' in locale'}.
             </p>
           </div>
           <div className="flex items-center gap-1.5 text-xs">
-            <span className="text-[11px] font-semibold text-slate-400">
+            <span className="text-[11px] font-semibold text-[var(--pr-text-muted)]">
               Soggetto:
             </span>
             {(['pokemon', 'trainer'] as MasterRequestSubject[]).map((subj) => {
@@ -4637,8 +4887,8 @@ export function MasterTab({ data }: MasterTabProps) {
                   }}
                   className={`rounded-lg border px-2.5 py-1 text-xs font-semibold transition-colors ${
                     active
-                      ? 'border-amber-400/60 bg-amber-500/20 text-amber-100'
-                      : 'border-[#303a4f] bg-[#10141c] text-slate-300 hover:bg-[#1c222e]'
+                      ? 'border-amber-400/60 bg-amber-500/20 text-[var(--pr-accent-gold)]'
+                      : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)]'
                   }`}
                 >
                   {subj === 'pokemon' ? 'Pokémon' : 'Allenatore'}
@@ -4656,16 +4906,16 @@ export function MasterTab({ data }: MasterTabProps) {
             className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-500/45 bg-emerald-500/10 px-3.5 py-2.5 text-xs"
           >
             <div className="min-w-0 space-y-0.5">
-              <div className="flex flex-wrap items-center gap-2 font-bold text-emerald-200">
+              <div className="flex flex-wrap items-center gap-2 font-bold text-[var(--pr-accent-emerald)]">
                 <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
                 <span>{formatMasterRequestSummary(activeMasterRequest)}</span>
-                <span className="font-mono-num rounded bg-[#10141c]/80 px-2 py-0.5 text-[11px] font-bold text-amber-200">
+                <span className="font-mono-num rounded bg-[var(--pr-surface-inset)]/80 px-2 py-0.5 text-[11px] font-bold text-[var(--pr-accent-gold)]">
                   {activeMasterRequest.completedBy.length}/
                   {activeRequestTargetCount} completati
                 </span>
               </div>
               {activeMasterRequest.reason && (
-                <p className="truncate text-[11px] text-emerald-100/85">
+                <p className="truncate text-[11px] text-[var(--pr-accent-emerald)]/85">
                   Nota: {activeMasterRequest.reason}
                 </p>
               )}
@@ -4673,7 +4923,7 @@ export function MasterTab({ data }: MasterTabProps) {
             <button
               type="button"
               onClick={() => void handleClearMasterRequest()}
-              className="inline-flex items-center gap-1 rounded-lg border border-red-400/45 bg-red-500/15 px-2.5 py-1 text-xs font-bold text-red-200 hover:bg-red-500/25"
+              className="inline-flex items-center gap-1 rounded-lg border border-red-400/45 bg-red-500/15 px-2.5 py-1 text-xs font-bold text-[var(--pr-accent-crimson)] hover:bg-red-500/25"
             >
               <X className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Chiudi Richiesta</span>
@@ -4682,18 +4932,18 @@ export function MasterTab({ data }: MasterTabProps) {
         )}
 
         {/* Destinatari & Nota opzionale */}
-        <div className="grid grid-cols-1 gap-2.5 rounded-xl border border-[#283142] bg-[#10141c] p-3 text-xs lg:grid-cols-12">
+        <div className="grid grid-cols-1 gap-2.5 rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] p-3 text-xs lg:grid-cols-12">
           <div className="space-y-1.5 lg:col-span-7">
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="font-semibold text-slate-300">Destinatari:</span>
+              <span className="font-semibold text-[var(--pr-text-muted)]">Destinatari:</span>
               <button
                 type="button"
                 aria-pressed={reqTargetMode === 'all'}
                 onClick={() => setReqTargetMode('all')}
                 className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
                   reqTargetMode === 'all'
-                    ? 'border-amber-400/60 bg-amber-500/20 text-amber-100'
-                    : 'border-[#303a4f] bg-[#151922] text-slate-300 hover:bg-[#1c222e]'
+                    ? 'border-amber-400/60 bg-amber-500/20 text-[var(--pr-accent-gold)]'
+                    : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)]'
                 }`}
               >
                 Tutti ({isLive ? defaultRewardTargets.length : 1})
@@ -4711,8 +4961,8 @@ export function MasterTab({ data }: MasterTabProps) {
                       onClick={() => toggleReqTarget(p.playerId)}
                       className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-semibold transition-colors ${
                         selected
-                          ? 'border-sky-400/60 bg-sky-500/20 text-sky-100'
-                          : 'border-[#303a4f] bg-[#151922] text-slate-400 hover:text-slate-200'
+                          ? 'border-sky-400/60 bg-sky-500/20 text-[var(--pr-accent-sky)]'
+                          : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)] hover:text-[var(--pr-text)]'
                       }`}
                     >
                       <span>{selected ? '✓' : '○'}</span>
@@ -4730,15 +4980,15 @@ export function MasterTab({ data }: MasterTabProps) {
               onChange={(e) => setReqReason(e.target.value)}
               placeholder="Nota breve opzionale (es. Rumore tra i cespugli...)"
               aria-label="Nota breve opzionale per la richiesta Master"
-              className="w-full rounded-lg border border-[#303a4f] bg-[#151922] px-2.5 py-1.5 text-xs text-slate-100 placeholder:text-slate-500"
+              className="w-full rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2.5 py-1.5 text-xs text-[var(--pr-text)] placeholder:text-[var(--pr-text-subtle)]"
             />
           </div>
         </div>
 
         {/* 1. Tiro / Prova (skill_check) */}
-        <div className="space-y-2.5 rounded-xl border border-[#283142] bg-[#10141c] p-3 text-xs">
+        <div className="space-y-2.5 rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] p-3 text-xs">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="font-bold text-amber-200">
+            <span className="font-bold text-[var(--pr-accent-gold)]">
               1. Tiro / Prova (1-clic Preset o Personalizzata)
             </span>
           </div>
@@ -4770,21 +5020,21 @@ export function MasterTab({ data }: MasterTabProps) {
                       : {}),
                   });
                 }}
-                className="rounded-lg border border-amber-500/40 bg-amber-500/15 px-2.5 py-1 text-[11px] font-bold text-amber-100 hover:bg-amber-500/25"
+                className="rounded-lg border border-amber-500/40 bg-amber-500/15 px-2.5 py-1 text-[11px] font-bold text-[var(--pr-accent-gold)] hover:bg-amber-500/25"
               >
                 {preset.label}
               </button>
             ))}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 border-t border-[#202736] pt-2.5">
+          <div className="flex flex-wrap items-center gap-2 border-t border-[var(--pr-border)] pt-2.5">
             <select
               aria-label="Attributo o Tratto per la prova"
               value={reqAttr}
               onChange={(e) =>
                 setReqAttr(e.target.value as AttributeOrTraitKey)
               }
-              className="rounded-lg border border-[#303a4f] bg-[#151922] px-2 py-1.5 text-xs text-slate-100"
+              className="rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-1.5 text-xs text-[var(--pr-text)]"
             >
               {ATTRIBUTE_OR_TRAIT_OPTIONS.map((opt) => (
                 <option key={opt.key} value={opt.key}>
@@ -4797,7 +5047,7 @@ export function MasterTab({ data }: MasterTabProps) {
               aria-label="Abilità per la prova"
               value={reqSkill}
               onChange={(e) => setReqSkill(e.target.value as SkillKey | '')}
-              className="rounded-lg border border-[#303a4f] bg-[#151922] px-2 py-1.5 text-xs text-slate-100"
+              className="rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-1.5 text-xs text-[var(--pr-text)]"
             >
               <option value="">— Solo Attributo/Tratto —</option>
               {(reqSubject === 'trainer'
@@ -4810,7 +5060,7 @@ export function MasterTab({ data }: MasterTabProps) {
               ))}
             </select>
 
-            <label className="inline-flex items-center gap-1 text-[11px] text-slate-300">
+            <label className="inline-flex items-center gap-1 text-[11px] text-[var(--pr-text-muted)]">
               <span>Mod:</span>
               <input
                 type="number"
@@ -4823,11 +5073,11 @@ export function MasterTab({ data }: MasterTabProps) {
                   )
                 }
                 aria-label="Modificatore dadi prova"
-                className="font-mono-num w-14 rounded-lg border border-[#303a4f] bg-[#151922] px-2 py-1 text-xs text-slate-100"
+                className="font-mono-num w-14 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-1 text-xs text-[var(--pr-text)]"
               />
             </label>
 
-            <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-200">
+            <label className="inline-flex items-center gap-1.5 text-[11px] text-[var(--pr-text)]">
               <input
                 type="checkbox"
                 checked={reqOpposed}
@@ -4844,7 +5094,7 @@ export function MasterTab({ data }: MasterTabProps) {
                 onChange={(e) => setReqOpposedLabel(e.target.value)}
                 placeholder="Contro (es. 3 succ. / Furtività)"
                 aria-label="Etichetta prova contrapposta"
-                className="min-w-0 flex-1 rounded-lg border border-[#303a4f] bg-[#151922] px-2 py-1 text-xs text-slate-100 placeholder:text-slate-500"
+                className="min-w-0 flex-1 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-1 text-xs text-[var(--pr-text)] placeholder:text-[var(--pr-text-subtle)]"
               />
             )}
 
@@ -4881,8 +5131,8 @@ export function MasterTab({ data }: MasterTabProps) {
         {/* 2. Arena, 3. Oggetto/Cura/Riposo, 4. Cambio/Schieramento */}
         <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
           {/* Reazione / Azione in Arena */}
-          <div className="space-y-2 rounded-xl border border-[#283142] bg-[#10141c] p-3 text-xs">
-            <div className="font-bold text-red-200">
+          <div className="space-y-2 rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] p-3 text-xs">
+            <div className="font-bold text-[var(--pr-accent-crimson)]">
               2. Reazione / Azione in Arena
             </div>
             <div className="grid grid-cols-2 gap-1.5">
@@ -4902,7 +5152,7 @@ export function MasterTab({ data }: MasterTabProps) {
                         reaction,
                       });
                     }}
-                    className="rounded-lg border border-red-500/40 bg-red-500/15 px-2.5 py-1.5 text-[11px] font-bold text-red-100 hover:bg-red-500/25"
+                    className="rounded-lg border border-red-500/40 bg-red-500/15 px-2.5 py-1.5 text-[11px] font-bold text-[var(--pr-accent-crimson)] hover:bg-red-500/25"
                   >
                     {ARENA_REACTION_LABELS[reaction]}
                   </button>
@@ -4912,16 +5162,16 @@ export function MasterTab({ data }: MasterTabProps) {
           </div>
 
           {/* Uso Oggetto / Cura / Riposo */}
-          <div className="space-y-2 rounded-xl border border-[#283142] bg-[#10141c] p-3 text-xs">
+          <div className="space-y-2 rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] p-3 text-xs">
             <div className="flex items-center justify-between gap-2">
-              <span className="font-bold text-emerald-200">
+              <span className="font-bold text-[var(--pr-accent-emerald)]">
                 3. Oggetto / Cura / Riposo
               </span>
               <select
                 aria-label="Oggetto suggerito opzionale"
                 value={reqItemId}
                 onChange={(e) => setReqItemId(e.target.value)}
-                className="max-w-[140px] rounded border border-[#303a4f] bg-[#151922] px-1.5 py-0.5 text-[11px] text-slate-200"
+                className="max-w-[140px] rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-1.5 py-0.5 text-[11px] text-[var(--pr-text)]"
               >
                 <option value="">Qualsiasi oggetto</option>
                 {data.items.map((it) => (
@@ -4951,7 +5201,7 @@ export function MasterTab({ data }: MasterTabProps) {
                           : {}),
                       });
                     }}
-                    className="rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-2 py-1.5 text-[11px] font-bold text-emerald-100 hover:bg-emerald-500/25"
+                    className="rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-2 py-1.5 text-[11px] font-bold text-[var(--pr-accent-emerald)] hover:bg-emerald-500/25"
                   >
                     {ITEM_OR_REST_LABELS[action]}
                   </button>
@@ -4961,8 +5211,8 @@ export function MasterTab({ data }: MasterTabProps) {
           </div>
 
           {/* Cambio / Schieramento Pokémon */}
-          <div className="space-y-2 rounded-xl border border-[#283142] bg-[#10141c] p-3 text-xs">
-            <div className="font-bold text-sky-200">
+          <div className="space-y-2 rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] p-3 text-xs">
+            <div className="font-bold text-[var(--pr-accent-sky)]">
               4. Cambio / Schieramento Pokémon
             </div>
             <div className="grid grid-cols-2 gap-1.5">
@@ -4982,7 +5232,7 @@ export function MasterTab({ data }: MasterTabProps) {
                         action,
                       });
                     }}
-                    className="rounded-lg border border-sky-500/40 bg-sky-500/15 px-2.5 py-1.5 text-[11px] font-bold text-sky-100 hover:bg-sky-500/25"
+                    className="rounded-lg border border-sky-500/40 bg-sky-500/15 px-2.5 py-1.5 text-[11px] font-bold text-[var(--pr-accent-sky)] hover:bg-sky-500/25"
                   >
                     {SWITCH_POKEMON_LABELS[action]}
                   </button>
@@ -5000,14 +5250,17 @@ export function MasterTab({ data }: MasterTabProps) {
       {/* Blocco 4 (alpha-1.1.S): Toolkit Rapido del Master — 3 Micro-Generatori al Volo */}
       <section
         aria-label="Toolkit Rapido del Master: Generatori al Volo"
-        className="space-y-3 rounded-2xl border border-[#283142] bg-[#151922] p-5"
+        className="pr-card space-y-3 p-4 sm:p-5"
       >
         <div>
-          <h2 className="flex items-center gap-2 text-base font-bold text-slate-100">
-            <Dices className="h-4 w-4 text-amber-400" aria-hidden="true" />
+          <h2 className="font-display flex items-center gap-2 text-base font-bold text-[var(--pr-text)]">
+            <D6SuccessIcon
+              size={16}
+              className="text-[var(--pr-accent-gold)]"
+            />
             <span>Toolkit Rapido del Master — Generatori al Volo</span>
           </h2>
-          <p className="text-xs text-slate-400">
+          <p className="text-xs text-[var(--pr-text-muted)]">
             Improvvisa in 1 clic PNG con tratto narrativo, imprevisti di viaggio
             calibrati sull&apos;ambiente e bottini bilanciati per Rango.
           </p>
@@ -5015,11 +5268,11 @@ export function MasterTab({ data }: MasterTabProps) {
 
         <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
           {/* 1. Nome & Spunto PNG */}
-          <div className="space-y-2.5 rounded-xl border border-[#283142] bg-[#10141c] p-3 text-xs">
+          <div className="space-y-2.5 rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] p-3 text-xs">
             <div className="flex items-center justify-between gap-2">
               <label
                 htmlFor="quick-npc-cat"
-                className="font-bold text-slate-100"
+                className="font-bold text-[var(--pr-text)]"
               >
                 1. Nome &amp; Spunto PNG
               </label>
@@ -5029,7 +5282,7 @@ export function MasterTab({ data }: MasterTabProps) {
                 onChange={(e) =>
                   setQuickNpcCat(e.target.value as QuickNpcCategory)
                 }
-                className="rounded-lg border border-[#303a4f] bg-[#151922] px-2 py-1 text-[11px] text-slate-200"
+                className="rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-1 text-[11px] text-[var(--pr-text)]"
               >
                 <option value="any">Qualsiasi Ruolo</option>
                 <option value="trainer">Allenatore / Rivale</option>
@@ -5042,22 +5295,22 @@ export function MasterTab({ data }: MasterTabProps) {
               onClick={() =>
                 setQuickNpcResult(generateQuickNpcProfile(quickNpcCat))
               }
-              className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-amber-500/20 px-3 py-1.5 text-xs font-bold text-amber-200 hover:bg-amber-500/30"
+              className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-amber-500/20 px-3 py-1.5 text-xs font-bold text-[var(--pr-accent-gold)] hover:bg-amber-500/30"
             >
               <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Genera Nome PNG</span>
             </button>
 
             {quickNpcResult && (
-              <div className="space-y-2 rounded-lg border border-[#283142] bg-[#151922] p-2.5">
+              <div className="space-y-2 rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface)] p-2.5">
                 <div>
-                  <div className="font-bold text-amber-200">
+                  <div className="font-bold text-[var(--pr-accent-gold)]">
                     {quickNpcResult.fullName}
                   </div>
-                  <div className="text-[11px] font-semibold text-slate-300">
+                  <div className="text-[11px] font-semibold text-[var(--pr-text-muted)]">
                     {quickNpcResult.roleIt}
                   </div>
-                  <p className="mt-0.5 text-[11px] text-slate-400">
+                  <p className="mt-0.5 text-[11px] text-[var(--pr-text-muted)]">
                     {quickNpcResult.traitIt}
                   </p>
                 </div>
@@ -5071,7 +5324,7 @@ export function MasterTab({ data }: MasterTabProps) {
                         `👤 Modulo PNG compilato: ${quickNpcResult.fullName} (${quickNpcResult.roleIt}).`,
                       );
                     }}
-                    className="rounded border border-[#303a4f] bg-[#10141c] px-2 py-1 text-[11px] font-semibold text-slate-200 hover:bg-[#1c222e]"
+                    className="rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-2 py-1 text-[11px] font-semibold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
                   >
                     Usa in Nuovo PNG
                   </button>
@@ -5083,7 +5336,7 @@ export function MasterTab({ data }: MasterTabProps) {
                         void appendRoomLog('info', quickNpcResult.summaryIt);
                       else appendCombatLog('info', quickNpcResult.summaryIt);
                     }}
-                    className="rounded border border-amber-400/40 bg-amber-500/15 px-2 py-1 text-[11px] font-semibold text-amber-200 hover:bg-amber-500/25"
+                    className="rounded border border-amber-400/40 bg-amber-500/15 px-2 py-1 text-[11px] font-semibold text-[var(--pr-accent-gold)] hover:bg-amber-500/25"
                   >
                     Invia al Log
                   </button>
@@ -5093,11 +5346,11 @@ export function MasterTab({ data }: MasterTabProps) {
           </div>
 
           {/* 2. Imprevisto di Viaggio */}
-          <div className="space-y-2.5 rounded-xl border border-[#283142] bg-[#10141c] p-3 text-xs">
+          <div className="space-y-2.5 rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] p-3 text-xs">
             <div className="flex items-center justify-between gap-2">
               <label
                 htmlFor="quick-travel-env"
-                className="font-bold text-slate-100"
+                className="font-bold text-[var(--pr-text)]"
               >
                 2. Imprevisto di Viaggio
               </label>
@@ -5109,7 +5362,7 @@ export function MasterTab({ data }: MasterTabProps) {
                     e.target.value as SceneEnvironmentId | 'any',
                   )
                 }
-                className="rounded-lg border border-[#303a4f] bg-[#151922] px-2 py-1 text-[11px] text-slate-200"
+                className="rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-1 text-[11px] text-[var(--pr-text)]"
               >
                 <option value="any">
                   Da Scena ({SCENE_ENVIRONMENT_LABELS_IT[activeSceneClock.environment]}) / Tutti
@@ -5128,22 +5381,22 @@ export function MasterTab({ data }: MasterTabProps) {
                     : travelEnvFilter;
                 setTravelResult(generateTravelComplication(envToUse));
               }}
-              className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-sky-500/20 px-3 py-1.5 text-xs font-bold text-sky-200 hover:bg-sky-500/30"
+              className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-sky-500/20 px-3 py-1.5 text-xs font-bold text-[var(--pr-accent-sky)] hover:bg-sky-500/30"
             >
               <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Genera Imprevisto</span>
             </button>
 
             {travelResult && (
-              <div className="space-y-2 rounded-lg border border-[#283142] bg-[#151922] p-2.5">
+              <div className="space-y-2 rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface)] p-2.5">
                 <div>
-                  <div className="font-bold text-sky-200">
+                  <div className="font-bold text-[var(--pr-accent-sky)]">
                     {travelResult.titleIt}
                   </div>
-                  <p className="mt-0.5 text-[11px] text-slate-300">
+                  <p className="mt-0.5 text-[11px] text-[var(--pr-text-muted)]">
                     {travelResult.descriptionIt}
                   </p>
-                  <p className="mt-1 text-[11px] font-semibold text-amber-200">
+                  <p className="mt-1 text-[11px] font-semibold text-[var(--pr-accent-gold)]">
                     Prova: {travelResult.suggestedCheckIt} (Diff.{' '}
                     {travelResult.difficulty})
                   </p>
@@ -5156,7 +5409,7 @@ export function MasterTab({ data }: MasterTabProps) {
                       void appendRoomLog('info', travelResult.summaryIt);
                     else appendCombatLog('info', travelResult.summaryIt);
                   }}
-                  className="rounded border border-sky-400/40 bg-sky-500/15 px-2 py-1 text-[11px] font-semibold text-sky-200 hover:bg-sky-500/25"
+                  className="rounded border border-sky-400/40 bg-sky-500/15 px-2 py-1 text-[11px] font-semibold text-[var(--pr-accent-sky)] hover:bg-sky-500/25"
                 >
                   Invia al Log
                 </button>
@@ -5165,11 +5418,11 @@ export function MasterTab({ data }: MasterTabProps) {
           </div>
 
           {/* 3. Bottino Rapido per Rango */}
-          <div className="space-y-2.5 rounded-xl border border-[#283142] bg-[#10141c] p-3 text-xs">
+          <div className="space-y-2.5 rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] p-3 text-xs">
             <div className="flex items-center justify-between gap-2">
               <label
                 htmlFor="quick-loot-rank"
-                className="font-bold text-slate-100"
+                className="font-bold text-[var(--pr-text)]"
               >
                 3. Bottino Rapido per Rango
               </label>
@@ -5177,7 +5430,7 @@ export function MasterTab({ data }: MasterTabProps) {
                 id="quick-loot-rank"
                 value={lootRank}
                 onChange={(e) => setLootRank(e.target.value as RankId)}
-                className="rounded-lg border border-[#303a4f] bg-[#151922] px-2 py-1 text-[11px] text-slate-200"
+                className="rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-1 text-[11px] text-[var(--pr-text)]"
               >
                 {RANK_ORDER.map((r) => (
                   <option key={r} value={r}>
@@ -5191,19 +5444,19 @@ export function MasterTab({ data }: MasterTabProps) {
               onClick={() =>
                 setLootResult(generateQuickLootForRank(lootRank, data.items))
               }
-              className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-emerald-500/20 px-3 py-1.5 text-xs font-bold text-emerald-200 hover:bg-emerald-500/30"
+              className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-emerald-500/20 px-3 py-1.5 text-xs font-bold text-[var(--pr-accent-emerald)] hover:bg-emerald-500/30"
             >
               <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Genera Bottino</span>
             </button>
 
             {lootResult && (
-              <div className="space-y-2 rounded-lg border border-[#283142] bg-[#151922] p-2.5">
-                <div className="font-bold text-emerald-200">
+              <div className="space-y-2 rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface)] p-2.5">
+                <div className="font-bold text-[var(--pr-accent-emerald)]">
                   ₽{lootResult.money.toLocaleString('it-IT')} +{' '}
                   {lootResult.itemQty}× {lootResult.itemNameIt}
                 </div>
-                <div className="text-[11px] text-slate-400">
+                <div className="text-[11px] text-[var(--pr-text-muted)]">
                   Fascia Rango: {lootResult.rankNameIt}
                 </div>
                 <div className="flex flex-wrap gap-1.5">
@@ -5228,7 +5481,7 @@ export function MasterTab({ data }: MasterTabProps) {
                         void appendRoomLog('info', lootResult.summaryIt);
                       else appendCombatLog('info', lootResult.summaryIt);
                     }}
-                    className="rounded border border-emerald-400/40 bg-emerald-500/15 px-2 py-1 text-[11px] font-semibold text-emerald-200 hover:bg-emerald-500/25"
+                    className="rounded border border-emerald-400/40 bg-emerald-500/15 px-2 py-1 text-[11px] font-semibold text-[var(--pr-accent-emerald)] hover:bg-emerald-500/25"
                   >
                     Solo nel Log
                   </button>
@@ -5239,10 +5492,17 @@ export function MasterTab({ data }: MasterTabProps) {
         </div>
       </section>
         {/* Tiri Segreti del Master */}
-        <section className="space-y-3 rounded-2xl border border-[#283142] bg-[#151922] p-4">
-          <h2 className="font-display flex items-center gap-2 text-sm font-bold text-slate-100">
-            <EyeOff className="h-4 w-4 text-purple-400" aria-hidden="true" />
-            Tiri Segreti del Master (Privati finché non rivelati)
+        <section className="pr-card space-y-3 p-4">
+          <h2 className="font-display flex items-center gap-2 text-sm font-bold text-[var(--pr-text)]">
+            <D6SuccessIcon
+              size={16}
+              className="text-[var(--pr-accent-violet)]"
+            />
+            <EyeOff
+              className="h-4 w-4 text-[var(--pr-accent-violet)]"
+              aria-hidden="true"
+            />
+            <span>Tiri Segreti del Master (Privati finché non rivelati)</span>
           </h2>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -5251,7 +5511,7 @@ export function MasterTab({ data }: MasterTabProps) {
               value={secretLabel}
               onChange={(e) => setSecretLabel(e.target.value)}
               placeholder="Es. Percezione PNG / Trappola..."
-              className="min-w-0 flex-1 rounded-lg border border-[#303a4f] bg-[#10141c] px-2.5 py-1.5 text-xs text-slate-100"
+              className="pr-input min-w-0 flex-1 text-xs"
             />
             <input
               type="number"
@@ -5262,7 +5522,7 @@ export function MasterTab({ data }: MasterTabProps) {
                 setSecretPool(Math.max(1, Math.min(20, Number(e.target.value) || 1)))
               }
               aria-label="Numero dadi tiro segreto"
-              className="w-16 rounded-lg border border-[#303a4f] bg-[#10141c] px-2 py-1.5 text-xs text-slate-100"
+              className="pr-input font-mono-num !w-16 text-xs"
             />
             <button
               type="button"
@@ -5271,22 +5531,25 @@ export function MasterTab({ data }: MasterTabProps) {
                 setSecretRolls((prev) => [entry, ...prev.slice(0, 9)]);
                 setSecretLabel('');
               }}
-              className="rounded-lg bg-purple-500/25 px-3 py-1.5 text-xs font-bold text-purple-100 hover:bg-purple-500/35"
+              className="inline-flex items-center gap-1.5 rounded-[var(--pr-radius-btn)] border border-[var(--pr-accent-violet)]/50 bg-purple-500/15 px-3 py-1.5 text-xs font-bold text-[var(--pr-accent-violet)] transition-colors hover:bg-purple-500/25"
             >
-              Tira Segreto
+              <D6SuccessIcon size={13} />
+              <span>Tira Segreto</span>
             </button>
           </div>
 
           {secretRolls.length > 0 && (
-            <ul className="max-h-40 space-y-1.5 overflow-y-auto">
+            <ul className="max-h-44 space-y-1.5 overflow-y-auto">
               {secretRolls.map((r) => (
                 <li
                   key={r.id}
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#283142] bg-[#10141c] px-2.5 py-1.5 text-xs"
+                  className="pr-panel-inset flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs"
                 >
-                  <div>
-                    <span className="font-semibold text-slate-200">{r.label}</span>{' '}
-                    <span className="font-mono-num text-purple-300">
+                  <div className="min-w-0">
+                    <span className="font-semibold text-[var(--pr-text)]">
+                      {r.label}
+                    </span>{' '}
+                    <span className="font-mono-num font-semibold text-[var(--pr-accent-violet)]">
                       ({r.dicePool}d6 → {r.successes} succ. [{r.dice.join(', ')}])
                     </span>
                   </div>
@@ -5303,7 +5566,11 @@ export function MasterTab({ data }: MasterTabProps) {
                         ),
                       );
                     }}
-                    className="rounded bg-purple-500/20 px-2 py-0.5 text-[11px] font-bold text-purple-200 hover:bg-purple-500/30 disabled:opacity-40"
+                    className={`rounded-[var(--pr-radius-btn)] border px-2.5 py-1 text-[11px] font-bold transition-colors disabled:opacity-60 ${
+                      r.revealed
+                        ? 'border-[var(--pr-accent-emerald)]/45 bg-emerald-500/15 text-[var(--pr-accent-emerald)]'
+                        : 'border-[var(--pr-accent-violet)]/50 bg-purple-500/15 text-[var(--pr-accent-violet)] hover:bg-purple-500/25'
+                    }`}
                   >
                     {r.revealed ? 'Rivelato ✓' : 'Rivela ai Giocatori'}
                   </button>
@@ -5320,43 +5587,49 @@ export function MasterTab({ data }: MasterTabProps) {
       {/* Blocco 3.0-J (E): Backup Campagna — Export / Import Snapshot JSON Stanza Live */}
       <section
         aria-label="Backup Campagna Snapshot Stanza Live"
-        className="space-y-3 rounded-2xl border border-[#283142] bg-[#151922] p-5"
+        className="pr-card space-y-3 p-4 sm:p-5"
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 className="flex items-center gap-2 text-base font-bold text-slate-100">
-              <HardDrive className="h-4 w-4 text-sky-400" aria-hidden="true" />
-              <span>💾 Backup Campagna — Snapshot Stanza Live</span>
+            <h2 className="font-display flex items-center gap-2 text-base font-bold text-[var(--pr-text)]">
+              <HardDrive
+                className="h-4 w-4 text-[var(--pr-accent-sky)]"
+                aria-hidden="true"
+              />
+              <span>Backup Campagna — Snapshot Stanza Live</span>
             </h2>
-            <p className="text-xs text-slate-400">
+            <p className="text-xs text-[var(--pr-text-muted)]">
               Salva o ripristina l&apos;intero stato della Stanza Live (giocatori, squadre, selvatici, PNG, diario, prove estese e gara).
             </p>
           </div>
           {isLive && roomCode && (
-            <span className="font-mono-num rounded-lg border border-sky-500/40 bg-sky-500/15 px-2.5 py-1 text-xs font-bold text-sky-200">
+            <span className="font-mono-num rounded-lg border border-[var(--pr-accent-sky)]/45 bg-sky-500/15 px-2.5 py-1 text-xs font-bold text-[var(--pr-accent-sky)]">
               Stanza: {roomCode}
             </span>
           )}
         </div>
 
         {!isLive ? (
-          <div className="rounded-xl border border-[#283142] bg-[#10141c] p-3 text-xs text-slate-300">
-            ℹ️ Sei in modalità <strong>Locale</strong>: il backup completo della tua sessione locale è già disponibile nella barra di navigazione in alto con <strong>Esporta / Importa JSON</strong>. Connettiti a una Stanza Live come Master per esportare o ripristinare uno Snapshot di gruppo.
+          <div className="pr-panel-inset p-3 text-xs text-[var(--pr-text-muted)]">
+            ℹ️ Sei in modalità <strong className="text-[var(--pr-text)]">Locale</strong>: il backup completo della tua sessione locale è già disponibile nella barra di navigazione in alto con <strong className="text-[var(--pr-text)]">Esporta / Importa JSON</strong>. Connettiti a una Stanza Live come Master per esportare o ripristinare uno Snapshot di gruppo.
           </div>
         ) : (
-          <div className="space-y-3 text-xs">
+          <div className="pr-panel-inset space-y-3 p-3.5 text-xs">
             <div className="flex flex-wrap items-center gap-2.5">
               <button
                 type="button"
                 onClick={handleExportRoomSnapshot}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-sky-500 px-3.5 py-2 text-xs font-extrabold text-slate-950 hover:bg-sky-400"
+                className="pr-btn-primary text-xs"
               >
                 <Download className="h-4 w-4" aria-hidden="true" />
                 <span>Esporta Snapshot Stanza Live (.json)</span>
               </button>
 
-              <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-amber-500/45 bg-amber-500/15 px-3.5 py-2 text-xs font-bold text-amber-100 hover:bg-amber-500/25">
-                <Upload className="h-4 w-4" aria-hidden="true" />
+              <label className="pr-btn-secondary cursor-pointer text-xs">
+                <Upload
+                  className="h-4 w-4 text-[var(--pr-accent-gold)]"
+                  aria-hidden="true"
+                />
                 <span>Importa / Ripristina Snapshot (.json)</span>
                 <input
                   type="file"
@@ -5369,10 +5642,10 @@ export function MasterTab({ data }: MasterTabProps) {
 
             {snapshotStatusMsg && (
               <div
-                className={`rounded-lg border px-3 py-2 text-xs ${
+                className={`rounded-lg border px-3 py-2 text-xs font-semibold ${
                   snapshotStatusMsg.kind === 'ok'
-                    ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-200'
-                    : 'border-red-500/40 bg-red-500/10 text-red-200'
+                    ? 'border-[var(--pr-accent-emerald)]/45 bg-emerald-500/15 text-[var(--pr-accent-emerald)]'
+                    : 'border-[var(--pr-accent-crimson)]/45 bg-rose-500/15 text-[var(--pr-accent-crimson)]'
                 }`}
               >
                 {snapshotStatusMsg.text}
@@ -5393,13 +5666,13 @@ export function MasterTab({ data }: MasterTabProps) {
               const hasContest = Boolean(snap.roomData.activeContest);
               return (
                 <div className="space-y-3 rounded-xl border border-amber-400/60 bg-amber-500/10 p-3.5">
-                  <div className="font-bold text-amber-100">
+                  <div className="font-bold text-[var(--pr-accent-gold)]">
                     ⚠️ Anteprima Snapshot pronto per il ripristino
                   </div>
-                  <div className="grid grid-cols-1 gap-1.5 text-[11px] text-slate-200 sm:grid-cols-2 lg:grid-cols-3">
+                  <div className="grid grid-cols-1 gap-1.5 text-[11px] text-[var(--pr-text)] sm:grid-cols-2 lg:grid-cols-3">
                     <div>
                       Stanza origine:{' '}
-                      <strong className="font-mono-num text-amber-200">
+                      <strong className="font-mono-num text-[var(--pr-accent-gold)]">
                         {snap.sourceRoomCode || 'N/D'}
                       </strong>
                     </div>
@@ -5423,7 +5696,7 @@ export function MasterTab({ data }: MasterTabProps) {
                       <strong>{hasContest ? 'Attiva nello snapshot' : 'Nessuna'}</strong>
                     </div>
                   </div>
-                  <p className="text-[11px] text-amber-200">
+                  <p className="text-[11px] text-[var(--pr-accent-gold)]">
                     Il ripristino sostituirà tutti i dati della stanza corrente mantenendo il codice stanza attuale (<strong>{roomCode}</strong>).
                   </p>
                   <div className="flex flex-wrap gap-2">
@@ -5441,7 +5714,7 @@ export function MasterTab({ data }: MasterTabProps) {
                       type="button"
                       disabled={snapshotRestoring}
                       onClick={() => setPendingSnapshot(null)}
-                      className="rounded-lg border border-[#303a4f] bg-[#151922] px-3 py-1.5 text-xs font-semibold text-slate-300 hover:bg-[#1c222e]"
+                      className="rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-3 py-1.5 text-xs font-semibold text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)]"
                     >
                       Annulla
                     </button>
@@ -5465,36 +5738,50 @@ export function MasterTab({ data }: MasterTabProps) {
         ref={(el) => {
           accordionRefs.current.players = el;
         }}
-        className="overflow-hidden rounded-2xl border border-[#283142] bg-[#131720] transition-colors hover:border-sky-400/45"
+        className={`pr-card-editorial transition-all ${
+          highlightedAccordion === 'players'
+            ? 'ring-2 ring-[var(--pr-accent-gold)] ring-offset-2 ring-offset-[var(--pr-bg)]'
+            : ''
+        }`}
       >
         <button
           type="button"
           aria-expanded={openAccordions.players}
           onClick={() => toggleAccordion('players')}
-          className="flex w-full flex-wrap items-center justify-between gap-3 px-4 py-3.5 text-left transition-colors hover:bg-[#181e2b]"
+          className="pr-sheet-header w-full flex-wrap px-4 py-3.5 text-left transition-colors hover:bg-[var(--pr-surface-hover)]"
         >
           <div className="flex min-w-0 flex-wrap items-center gap-2.5">
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-sky-500/35 bg-sky-500/15 text-base">
-              🎁
+            <span
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[var(--pr-accent-sky)]/45 bg-[var(--pr-surface)] text-[var(--pr-accent-sky)]"
+              aria-hidden="true"
+            >
+              <GymBadgeIcon size={19} />
             </span>
             <div className="min-w-0">
-              <div className="text-sm font-bold text-slate-100 sm:text-base">
+              <div className="font-display text-sm font-bold text-[var(--pr-text)] sm:text-base">
                 Giocatori, Schede &amp; Regali
               </div>
-              <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-400">
-                <span className="rounded-md border border-[#2a3347] bg-[#0f131b] px-2 py-0.5 font-medium text-sky-200">
-                  {isLive
-                    ? `${roomParticipants.length} Giocatori`
-                    : 'Sessione Locale'} 
+              <div className="mt-0.5 flex flex-wrap items-center gap-1.5 font-sans text-[11px] font-normal text-[var(--pr-text-muted)]">
+                <span className="rounded-md border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] px-2 py-0.5 font-medium text-[var(--pr-accent-sky)]">
+                  {isLive ? (
+                    <>
+                      <span className="font-mono-num font-bold">
+                        {roomParticipants.length}
+                      </span>{' '}
+                      Giocatori
+                    </>
+                  ) : (
+                    'Sessione Locale'
+                  )}{' '}
                   • {lockManualPokedexAdd ? 'Pokédex bloccato' : 'Pokédex libero'}
                 </span>
               </div>
             </div>
           </div>
-          <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-[#303a4f] bg-[#0f131b] px-3 py-1 text-xs font-semibold text-slate-200">
+          <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-3 py-1 font-sans text-xs font-semibold text-[var(--pr-text)]">
             <span>{openAccordions.players ? 'Chiudi' : 'Apri'}</span>
             <ChevronDown
-              className={`h-4 w-4 text-sky-300 transition-transform duration-200 ${
+              className={`h-4 w-4 text-[var(--pr-accent-sky)] transition-transform duration-200 ${
                 openAccordions.players ? 'rotate-180' : ''
               }`}
               aria-hidden="true"
@@ -5503,7 +5790,7 @@ export function MasterTab({ data }: MasterTabProps) {
         </button>
 
         {openAccordions.players && (
-          <div className="space-y-4 border-t border-[#283142] bg-[#0f131b]/60 p-4">
+          <div className="space-y-4 bg-[var(--pr-surface-inset)]/45 p-3.5 sm:p-4">
             <div
               role="tablist"
               aria-label="Sotto-sezioni Giocatori, Schede e Regali"
@@ -5524,8 +5811,8 @@ export function MasterTab({ data }: MasterTabProps) {
                   onClick={() => setPlayersSubTab(tabId)}
                   className={`rounded-full border px-3.5 py-1.5 text-xs font-bold transition-colors ${
                     playersSubTab === tabId
-                      ? 'border-sky-400 bg-sky-500/20 text-sky-100'
-                      : 'border-[#2c364b] bg-[#151922] text-slate-300 hover:bg-[#1c222e]'
+                      ? 'border-[var(--pr-accent-sky)] bg-sky-500/15 text-[var(--pr-accent-sky)]'
+                      : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]'
                   }`}
                 >
                   {label}
@@ -5536,25 +5823,29 @@ export function MasterTab({ data }: MasterTabProps) {
             {playersSubTab === 'roster' && (
               <div className="space-y-4">
                 {/* Toggle Blocco Pokédex Manuale */}
-                <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-500/35 bg-[#151922] p-4">
+                <div className="pr-card flex flex-wrap items-center justify-between gap-3 border-[var(--pr-accent-gold)]/40 p-4">
                   <div className="min-w-0 flex-1 space-y-1">
-                    <div className="flex items-center gap-2 text-sm font-bold text-slate-100">
+                    <div className="font-display flex items-center gap-2 text-sm font-bold text-[var(--pr-text)]">
+                      <PokeballIcon
+                        size={16}
+                        className="shrink-0 text-[var(--pr-accent-crimson)]"
+                      />
                       {lockManualPokedexAdd ? (
                         <Lock
-                          className="h-4 w-4 text-amber-400"
+                          className="h-4 w-4 text-[var(--pr-accent-gold)]"
                           aria-hidden="true"
                         />
                       ) : (
                         <Unlock
-                          className="h-4 w-4 text-emerald-400"
+                          className="h-4 w-4 text-[var(--pr-accent-emerald)]"
                           aria-hidden="true"
                         />
                       )}
                       <span>
-                        🔒 Blocca &quot;Aggiungi dal Pokédex&quot; per i Giocatori
+                        Blocca &quot;Aggiungi dal Pokédex&quot; per i Giocatori
                       </span>
                     </div>
-                    <p className="text-xs text-slate-400">
+                    <p className="text-xs text-[var(--pr-text-muted)]">
                       Quando attivo, i Giocatori non possono aggiungere Pokémon
                       liberamente dal Pokédex: potranno ottenerli solo tramite
                       Cattura in Arena o tramite &quot;Regala Pokémon&quot; del
@@ -5568,8 +5859,8 @@ export function MasterTab({ data }: MasterTabProps) {
                     onClick={() => void handleToggleLockPokedex()}
                     className={`inline-flex min-h-10 shrink-0 items-center gap-2 rounded-xl border px-3.5 text-xs font-bold transition-colors ${
                       lockManualPokedexAdd
-                        ? 'border-amber-400 bg-amber-500/25 text-amber-100 hover:bg-amber-500/35'
-                        : 'border-[#303a4f] bg-[#10141c] text-slate-200 hover:bg-[#1c222e]'
+                        ? 'border-[var(--pr-accent-gold)] bg-amber-500/15 text-[var(--pr-accent-gold)] hover:bg-amber-500/25'
+                        : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]'
                     }`}
                   >
                     {lockManualPokedexAdd ? (
@@ -5592,12 +5883,17 @@ export function MasterTab({ data }: MasterTabProps) {
       {isLive && roomDoc && (
         <section
           aria-label="Partecipanti nella Stanza"
-          className="space-y-3 rounded-2xl border border-[#283142] bg-[#151922] p-5"
+          className="pr-card space-y-3 p-4 sm:p-5"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="flex items-center gap-2 text-base font-bold text-slate-100">
-              <Users className="h-4 w-4 text-sky-400" aria-hidden="true" />
-              <span>Controlli Live Partecipanti ({roomParticipants.length})</span>
+            <h2 className="font-display flex items-center gap-2 text-base font-bold text-[var(--pr-text)]">
+              <Users
+                className="h-4 w-4 text-[var(--pr-accent-sky)]"
+                aria-hidden="true"
+              />
+              <span>
+                Controlli Live Partecipanti ({roomParticipants.length})
+              </span>
             </h2>
 
             <div className="flex flex-wrap items-center gap-2">
@@ -5605,9 +5901,13 @@ export function MasterTab({ data }: MasterTabProps) {
                 <button
                   type="button"
                   onClick={() => void deployTwoAlliesToArena()}
-                  className="inline-flex items-center gap-1 rounded-lg border border-sky-500/40 bg-sky-500/15 px-3 py-1.5 text-xs font-semibold text-sky-200 hover:bg-sky-500/25"
+                  className="pr-btn-secondary px-3 py-1.5 text-xs"
                 >
-                  <span>🤝 Schiera 2 Alleati (2v2)</span>
+                  <PokeballIcon
+                    size={13}
+                    className="text-[var(--pr-accent-sky)]"
+                  />
+                  <span>Schiera 2 Alleati (2v2)</span>
                 </button>
               )}
               <button
@@ -5617,8 +5917,8 @@ export function MasterTab({ data }: MasterTabProps) {
                 }
                 className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors ${
                   roomDoc.hideEnemyDetails
-                    ? 'border-purple-400 bg-purple-500/20 text-purple-100'
-                    : 'border-[#303a4f] bg-[#10141c] text-slate-300 hover:bg-[#1c222e]'
+                    ? 'border-[var(--pr-accent-violet)]/60 bg-purple-500/15 text-[var(--pr-accent-violet)]'
+                    : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]'
                 }`}
               >
                 {roomDoc.hideEnemyDetails ? (
@@ -5655,24 +5955,24 @@ export function MasterTab({ data }: MasterTabProps) {
               return (
               <div
                 key={p.playerId}
-                className="space-y-2.5 rounded-xl border border-[#283142] bg-[#10141c] p-3.5"
+                className="pr-panel-inset space-y-2.5 p-3.5"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-sm font-bold text-slate-100">
+                    <span className="font-display text-sm font-bold text-[var(--pr-text)]">
                       {p.trainerName}
                     </span>
                     <span
                       className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
                         p.role === 'master'
-                          ? 'bg-amber-500/20 text-amber-200'
-                          : 'bg-[#1c222e] text-slate-300'
+                          ? 'bg-amber-500/15 text-[var(--pr-accent-gold)]'
+                          : 'bg-[var(--pr-surface-alt)] text-[var(--pr-text-muted)]'
                       }`}
                     >
                       {p.role === 'master' ? 'Master' : 'Giocatore'}
                     </span>
                     <RankBadge rank={p.trainerRank} />
-                    <span className="font-mono-num rounded bg-amber-500/10 px-1.5 py-0.5 text-[11px] font-semibold text-amber-200">
+                    <span className="font-mono-num rounded bg-amber-500/15 px-1.5 py-0.5 text-[11px] font-bold text-[var(--pr-accent-gold)]">
                       ₽{(p.money ?? DEFAULT_ROOM_PLAYER_MONEY).toLocaleString('it-IT')}
                     </span>
                   </div>
@@ -5687,7 +5987,7 @@ export function MasterTab({ data }: MasterTabProps) {
                           `+₽500 assegnati a ${p.trainerName}.`,
                         );
                       }}
-                      className="rounded border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold text-amber-200 hover:bg-amber-500/25"
+                      className="font-mono-num rounded border border-[var(--pr-accent-gold)]/45 bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold text-[var(--pr-accent-gold)] hover:bg-amber-500/25"
                     >
                       +₽500
                     </button>
@@ -5704,7 +6004,7 @@ export function MasterTab({ data }: MasterTabProps) {
                           } assegnato a ${p.trainerName}.`,
                         );
                       }}
-                      className="rounded border border-emerald-500/40 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-200 hover:bg-emerald-500/25"
+                      className="rounded border border-[var(--pr-accent-emerald)]/45 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-[var(--pr-accent-emerald)] hover:bg-emerald-500/25"
                     >
                       +{rewardItemQty}× Oggetto
                     </button>
@@ -5715,22 +6015,43 @@ export function MasterTab({ data }: MasterTabProps) {
                 <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
                   <span
                     title={pRankEval.reasonIt}
-                    className="font-mono-num inline-flex items-center gap-1.5 rounded border border-[#242c3c] bg-[#151922] px-2 py-0.5 text-slate-300"
+                    className="font-mono-num inline-flex flex-wrap items-center gap-2 rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface)] px-2.5 py-1 text-[var(--pr-text)]"
                   >
-                    <span>🏅 {pRankEval.badgeCount} Medaglie</span>
-                    <span>•</span>
-                    <span>🎀 {pRankEval.ribbonCount} Fiocchi</span>
-                    <span>•</span>
-                    <span>🥚 {pEggCount} Uova</span>
+                    <span className="inline-flex items-center gap-1">
+                      <GymBadgeIcon
+                        size={12}
+                        className="text-[var(--pr-accent-gold)]"
+                      />
+                      <span>{pRankEval.badgeCount} Medaglie</span>
+                    </span>
+                    <span className="text-[var(--pr-text-subtle)]">•</span>
+                    <span className="inline-flex items-center gap-1">
+                      <ContestRibbonIcon
+                        size={12}
+                        className="text-[var(--pr-accent-violet)]"
+                      />
+                      <span>{pRankEval.ribbonCount} Fiocchi</span>
+                    </span>
+                    <span className="text-[var(--pr-text-subtle)]">•</span>
+                    <span className="inline-flex items-center gap-1">
+                      <Egg
+                        className="h-3 w-3 text-[var(--pr-accent-emerald)]"
+                        aria-hidden="true"
+                      />
+                      <span>{pEggCount} Uova</span>
+                    </span>
                   </span>
                   {pRankEval.canPromote && pRankEval.nextRank && (
                     <span
                       title={pRankEval.reasonIt}
-                      className="inline-flex items-center gap-1 rounded border border-amber-400/70 bg-amber-500/20 px-2 py-0.5 font-bold text-amber-100"
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--pr-accent-gold)]/65 bg-amber-500/15 px-2 py-1 font-bold text-[var(--pr-accent-gold)]"
                     >
-                      ⭐ Promozione pronta →{' '}
-                      {RANK_CONFIGS[pRankEval.nextRank]?.nameIt ??
-                        pRankEval.nextRank}
+                      <RankIcon rank={pRankEval.nextRank} size={13} />
+                      <span>
+                        Promozione pronta →{' '}
+                        {RANK_CONFIGS[pRankEval.nextRank]?.nameIt ??
+                          pRankEval.nextRank}
+                      </span>
                     </span>
                   )}
                 </div>
@@ -5745,12 +6066,18 @@ export function MasterTab({ data }: MasterTabProps) {
                         initialTab: 'team',
                       })
                     }
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-sky-500/45 bg-sky-500/15 px-2.5 py-1 text-xs font-bold text-sky-100 hover:bg-sky-500/25"
+                    className="pr-btn-secondary px-2.5 py-1 text-xs"
                   >
-                    <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                    <PokeballIcon
+                      size={13}
+                      className="text-[var(--pr-accent-sky)]"
+                    />
                     <span>
-                      👁️ Squadra &amp; Box PC ({p.team.length}/6 •{' '}
-                      {(p.pcBox ?? []).length} Box)
+                      Squadra &amp; Box PC (
+                      <span className="font-mono-num">
+                        {p.team.length}/6 • {(p.pcBox ?? []).length} Box
+                      </span>
+                      )
                     </span>
                   </button>
                   <button
@@ -5761,15 +6088,20 @@ export function MasterTab({ data }: MasterTabProps) {
                         initialTab: 'trainer',
                       })
                     }
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/45 bg-amber-500/15 px-2.5 py-1 text-xs font-bold text-amber-100 hover:bg-amber-500/25"
+                    className="pr-btn-secondary px-2.5 py-1 text-xs"
                   >
-                    <ClipboardList className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>📋 Scheda &amp; Zaino</span>
+                    <ClipboardList
+                      className="h-3.5 w-3.5 text-[var(--pr-accent-gold)]"
+                      aria-hidden="true"
+                    />
+                    <span>Scheda &amp; Zaino</span>
                   </button>
                 </div>
 
                 {p.team.length === 0 ? (
-                  <p className="text-xs text-slate-500">Nessun Pokémon attivo.</p>
+                  <p className="text-xs text-[var(--pr-text-subtle)]">
+                    Nessun Pokémon attivo.
+                  </p>
                 ) : (
                   <ul className="space-y-1.5">
                     {p.team.map((pkmn) => {
@@ -5785,9 +6117,9 @@ export function MasterTab({ data }: MasterTabProps) {
                       return (
                         <li
                           key={pkmn.instanceId}
-                          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#202736] bg-[#151922] px-2.5 py-1.5 text-xs"
+                          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface)] px-2.5 py-1.5 text-xs"
                         >
-                          <div className="flex min-w-0 items-center gap-2">
+                          <div className="flex min-w-0 flex-wrap items-center gap-2">
                             <PokemonSprite
                               species={sp}
                               speciesId={pkmn.speciesId}
@@ -5795,12 +6127,32 @@ export function MasterTab({ data }: MasterTabProps) {
                               typeChart={data.typeChart}
                               size="xs"
                             />
-                            <span className="truncate font-semibold text-slate-100">
+                            <span className="truncate font-semibold text-[var(--pr-text)]">
                               {pkmn.nickname}
                             </span>
                             <RankBadge rank={pkmn.rank} />
-                            <span className="font-mono-num text-slate-400">
-                              PS {pkmn.currentHp}/{maxHp} • PA {pkmn.trainingPoints}
+                            <span className="font-mono-num inline-flex items-center gap-1 text-[var(--pr-text-muted)]">
+                              <HpHeartIcon
+                                size={11}
+                                className="text-[var(--pr-accent-crimson)]"
+                              />
+                              <span>
+                                {pkmn.currentHp}/{maxHp}
+                              </span>
+                              <span className="text-[var(--pr-text-subtle)]">
+                                •
+                              </span>
+                              <WillShieldIcon
+                                size={11}
+                                className="text-[var(--pr-accent-violet)]"
+                              />
+                              <span>
+                                {pkmn.currentWill}/{stats?.maxWill ?? pkmn.currentWill}
+                              </span>
+                              <span className="text-[var(--pr-text-subtle)]">
+                                •
+                              </span>
+                              <span>PA {pkmn.trainingPoints}</span>
                             </span>
                           </div>
                           <div className="flex flex-wrap items-center gap-1">
@@ -5812,7 +6164,7 @@ export function MasterTab({ data }: MasterTabProps) {
                                   trainingPoints: prev.trainingPoints + 1,
                                 }))
                               }
-                              className="rounded border border-amber-500/35 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-amber-200 hover:bg-amber-500/20"
+                              className="rounded border border-amber-500/35 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-gold)] hover:bg-amber-500/20"
                             >
                               +1 PA
                             </button>
@@ -5824,7 +6176,7 @@ export function MasterTab({ data }: MasterTabProps) {
                                   currentHp: Math.max(0, prev.currentHp - 1),
                                 }))
                               }
-                              className="rounded border border-red-500/35 bg-red-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-red-200 hover:bg-red-500/20"
+                              className="rounded border border-red-500/35 bg-red-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-crimson)] hover:bg-red-500/20"
                             >
                               −1 PS
                             </button>
@@ -5837,7 +6189,7 @@ export function MasterTab({ data }: MasterTabProps) {
                                   statuses: [],
                                 }))
                               }
-                              className="rounded border border-emerald-500/35 bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-200 hover:bg-emerald-500/20"
+                              className="rounded border border-emerald-500/35 bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-emerald)] hover:bg-emerald-500/20"
                             >
                               Cura
                             </button>
@@ -5847,7 +6199,7 @@ export function MasterTab({ data }: MasterTabProps) {
                                 void setRoomAttacker(refId);
                                 setActiveTab('arena');
                               }}
-                              className="rounded border border-[#303a4f] bg-[#1c222e] px-2 py-0.5 text-[10px] font-semibold text-slate-200 hover:bg-[#262f40]"
+                              className="rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-2 py-0.5 text-[10px] font-semibold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
                             >
                               Att.
                             </button>
@@ -5857,7 +6209,7 @@ export function MasterTab({ data }: MasterTabProps) {
                                 void setRoomDefender(refId);
                                 setActiveTab('arena');
                               }}
-                              className="rounded border border-[#303a4f] bg-[#1c222e] px-2 py-0.5 text-[10px] font-semibold text-slate-200 hover:bg-[#262f40]"
+                              className="rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-2 py-0.5 text-[10px] font-semibold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
                             >
                               Dif.
                             </button>
@@ -5875,12 +6227,12 @@ export function MasterTab({ data }: MasterTabProps) {
       )}
                   </>
                 ) : (
-                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#283142] bg-[#151922] p-4 text-xs text-slate-300">
+                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--pr-border)] bg-[var(--pr-surface)] p-4 text-xs text-[var(--pr-text-muted)]">
                     <div>
-                      <p className="font-bold text-slate-100">
+                      <p className="font-bold text-[var(--pr-text)]">
                         Modalità Offline (Sessione Locale)
                       </p>
-                      <p className="mt-0.5 text-slate-400">
+                      <p className="mt-0.5 text-[var(--pr-text-muted)]">
                         Crea o entra in una Stanza Live per ispezionare e
                         modificare in tempo reale Squadre, Box PC, Schede e
                         Zaini dei tuoi Giocatori.
@@ -5889,7 +6241,7 @@ export function MasterTab({ data }: MasterTabProps) {
                     <button
                       type="button"
                       onClick={() => setRoomDialogOpen(true)}
-                      className="rounded-lg border border-amber-400/50 bg-amber-500/15 px-3 py-2 text-xs font-bold text-amber-100 hover:bg-amber-500/25"
+                      className="rounded-lg border border-amber-400/50 bg-amber-500/15 px-3 py-2 text-xs font-bold text-[var(--pr-accent-gold)] hover:bg-amber-500/25"
                     >
                       Crea Stanza Live
                     </button>
@@ -5901,33 +6253,36 @@ export function MasterTab({ data }: MasterTabProps) {
             {playersSubTab === 'gift' && (
               <section
                 aria-label="Regala Pokémon a un Giocatore"
-                className="space-y-4 rounded-2xl border border-emerald-500/35 bg-[#151922] p-5"
+                className="pr-card space-y-4 border-[var(--pr-accent-emerald)]/40 p-4 sm:p-5"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <h2 className="flex items-center gap-2 text-base font-bold text-slate-100">
-                      <Gift
-                        className="h-4 w-4 text-emerald-400"
-                        aria-hidden="true"
+                    <h2 className="font-display flex items-center gap-2 text-base font-bold text-[var(--pr-text)]">
+                      <PokeballIcon
+                        size={17}
+                        className="text-[var(--pr-accent-emerald)]"
                       />
                       <span>Regala Pokémon (Starter, Premio o Evento)</span>
                     </h2>
-                    <p className="text-xs text-slate-400">
+                    <p className="text-xs text-[var(--pr-text-muted)]">
                       Genera un Pokémon pulito dal Pokédex e invialo direttamente
                       al giocatore scelto (registra automaticamente la cattura
                       nel suo Pokédex).
                     </p>
                   </div>
                   <span
-                    className={`rounded-lg border px-2.5 py-1 text-xs font-bold ${
+                    className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-bold ${
                       giftWillGoToPc
-                        ? 'border-sky-400/50 bg-sky-500/15 text-sky-200'
-                        : 'border-emerald-400/50 bg-emerald-500/15 text-emerald-200'
+                        ? 'border-[var(--pr-accent-sky)]/50 bg-sky-500/15 text-[var(--pr-accent-sky)]'
+                        : 'border-[var(--pr-accent-emerald)]/50 bg-emerald-500/15 text-[var(--pr-accent-emerald)]'
                     }`}
                   >
-                    {giftWillGoToPc
-                      ? `📦 Destinazione: Nel Box PC (Squadra piena ${giftTargetTeamLength}/6)`
-                      : `✅ Destinazione: In Squadra (${giftTargetTeamLength}/6)`}
+                    <PokeballIcon size={13} />
+                    <span>
+                      {giftWillGoToPc
+                        ? `Destinazione: Box PC (Squadra piena ${giftTargetTeamLength}/6)`
+                        : `Destinazione: In Squadra (${giftTargetTeamLength}/6)`}
+                    </span>
                   </span>
                 </div>
 
@@ -5943,11 +6298,11 @@ export function MasterTab({ data }: MasterTabProps) {
                     />
                   </div>
 
-                  <div className="space-y-3 rounded-xl border border-[#283142] bg-[#10141c] p-4 lg:col-span-5">
+                  <div className="space-y-3 rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] p-4 lg:col-span-5">
                     <div>
                       <label
                         htmlFor="gift-target-player"
-                        className="mb-1 block text-xs font-bold text-slate-200"
+                        className="mb-1 block text-xs font-bold text-[var(--pr-text)]"
                       >
                         Destinatario
                       </label>
@@ -5956,7 +6311,7 @@ export function MasterTab({ data }: MasterTabProps) {
                           id="gift-target-player"
                           value={resolvedGiftTargetPlayer?.playerId ?? ''}
                           onChange={(e) => setGiftTargetPlayerId(e.target.value)}
-                          className="w-full rounded-lg border border-[#303a4f] bg-[#151922] px-3 py-2 text-xs text-slate-100"
+                          className="w-full rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-3 py-2 text-xs text-[var(--pr-text)]"
                         >
                           {liveGiftCandidates.map((p) => (
                             <option key={p.playerId} value={p.playerId}>
@@ -5965,7 +6320,7 @@ export function MasterTab({ data }: MasterTabProps) {
                           ))}
                         </select>
                       ) : (
-                        <div className="rounded-lg border border-[#303a4f] bg-[#151922] px-3 py-2 text-xs font-semibold text-slate-200">
+                        <div className="rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-3 py-2 text-xs font-semibold text-[var(--pr-text)]">
                           Sessione Locale ({localTrainer.name} • Squadra 
                           {team.length}/6)
                         </div>
@@ -5975,7 +6330,7 @@ export function MasterTab({ data }: MasterTabProps) {
                     <div>
                       <label
                         htmlFor="gift-rank"
-                        className="mb-1 block text-xs font-bold text-slate-200"
+                        className="mb-1 block text-xs font-bold text-[var(--pr-text)]"
                       >
                         Rango Iniziale
                       </label>
@@ -5983,7 +6338,7 @@ export function MasterTab({ data }: MasterTabProps) {
                         id="gift-rank"
                         value={giftRank}
                         onChange={(e) => setGiftRank(e.target.value as RankId)}
-                        className="w-full rounded-lg border border-[#303a4f] bg-[#151922] px-3 py-2 text-xs text-slate-100"
+                        className="w-full rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-3 py-2 text-xs text-[var(--pr-text)]"
                       >
                         {RANK_ORDER.map((r) => (
                           <option key={r} value={r}>
@@ -5996,7 +6351,7 @@ export function MasterTab({ data }: MasterTabProps) {
                     <div>
                       <label
                         htmlFor="gift-nickname"
-                        className="mb-1 block text-xs font-bold text-slate-200"
+                        className="mb-1 block text-xs font-bold text-[var(--pr-text)]"
                       >
                         Soprannome (opzionale)
                       </label>
@@ -6006,14 +6361,14 @@ export function MasterTab({ data }: MasterTabProps) {
                         value={giftNickname}
                         onChange={(e) => setGiftNickname(e.target.value)}
                         placeholder={`Lascia vuoto per "${data.speciesMap[giftSpeciesId]?.name ?? 'nome specie'}"`}
-                        className="w-full rounded-lg border border-[#303a4f] bg-[#151922] px-3 py-2 text-xs text-slate-100"
+                        className="w-full rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-3 py-2 text-xs text-[var(--pr-text)]"
                       />
                     </div>
 
                     <div>
                       <label
                         htmlFor="gift-source-label"
-                        className="mb-1 block text-xs font-bold text-slate-200"
+                        className="mb-1 block text-xs font-bold text-[var(--pr-text)]"
                       >
                         Origine / Motivazione (opzionale)
                       </label>
@@ -6023,12 +6378,12 @@ export function MasterTab({ data }: MasterTabProps) {
                         value={giftSourceLabel}
                         onChange={(e) => setGiftSourceLabel(e.target.value)}
                         placeholder="Es. Regalo del Prof. Oak"
-                        className="w-full rounded-lg border border-[#303a4f] bg-[#151922] px-3 py-2 text-xs text-slate-100"
+                        className="w-full rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-3 py-2 text-xs text-[var(--pr-text)]"
                       />
                     </div>
 
                     {data.speciesMap[giftSpeciesId] && (
-                      <div className="flex items-center gap-3 rounded-lg border border-[#242c3c] bg-[#151922] p-2.5">
+                      <div className="flex items-center gap-3 rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface)] p-2.5">
                         <PokemonSprite
                           species={data.speciesMap[giftSpeciesId]}
                           speciesId={giftSpeciesId}
@@ -6037,7 +6392,7 @@ export function MasterTab({ data }: MasterTabProps) {
                           size="sm"
                         />
                         <div className="min-w-0 text-xs">
-                          <div className="font-bold text-slate-100">
+                          <div className="font-bold text-[var(--pr-text)]">
                             {giftNickname.trim() ||
                               data.speciesMap[giftSpeciesId].name}
                           </div>
@@ -6082,22 +6437,25 @@ export function MasterTab({ data }: MasterTabProps) {
       {/* Blocco 2 (alpha-1.1.S): Ricompense / Spese di Gruppo (Live & Locale) */}
       <section
         aria-label="Ricompense e Spese di Gruppo"
-        className="space-y-3 rounded-2xl border border-[#283142] bg-[#151922] p-5"
+        className="pr-card space-y-3 p-4 sm:p-5"
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 className="flex items-center gap-2 text-base font-bold text-slate-100">
-              <Gift className="h-4 w-4 text-amber-400" aria-hidden="true" />
+            <h2 className="font-display flex items-center gap-2 text-base font-bold text-[var(--pr-text)]">
+              <Gift
+                className="h-4 w-4 text-[var(--pr-accent-gold)]"
+                aria-hidden="true"
+              />
               <span>Ricompense / Spese di Gruppo</span>
             </h2>
-            <p className="text-xs text-slate-400">
+            <p className="text-xs text-[var(--pr-text-muted)]">
               Assegna o scala Pokédollari (₽), +PA alla squadra attiva e quantità
               N di oggetti in un clic{isLive ? ' ai giocatori selezionati' : ' in sessione locale'}.
             </p>
           </div>
           {!isLive && (
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="font-mono-num inline-flex items-center gap-1.5 rounded-lg border border-amber-500/35 bg-amber-500/10 px-2.5 py-1 text-xs font-semibold text-amber-200">
+              <span className="font-mono-num inline-flex items-center gap-1.5 rounded-lg border border-[var(--pr-accent-gold)]/45 bg-amber-500/15 px-2.5 py-1 text-xs font-bold text-[var(--pr-accent-gold)]">
                 <Coins className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>
                   {localTrainer.name}: ₽
@@ -6105,21 +6463,42 @@ export function MasterTab({ data }: MasterTabProps) {
                   Pokémon
                 </span>
               </span>
-              <span className="font-mono-num inline-flex items-center gap-1.5 rounded-lg border border-[#303a4f] bg-[#10141c] px-2 py-1 text-[11px] font-semibold text-slate-200">
-                <span>🏅 {localRankEval.badgeCount}</span>
-                <span>•</span>
-                <span>🎀 {localRankEval.ribbonCount}</span>
-                <span>•</span>
-                <span>🥚 {(localTrainer.eggs ?? []).length}</span>
+              <span className="font-mono-num inline-flex items-center gap-1.5 rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] px-2 py-1 text-[11px] font-semibold text-[var(--pr-text)]">
+                <span className="inline-flex items-center gap-1">
+                  <GymBadgeIcon
+                    size={12}
+                    className="text-[var(--pr-accent-gold)]"
+                  />
+                  <span>{localRankEval.badgeCount}</span>
+                </span>
+                <span className="text-[var(--pr-text-subtle)]">•</span>
+                <span className="inline-flex items-center gap-1">
+                  <ContestRibbonIcon
+                    size={12}
+                    className="text-[var(--pr-accent-violet)]"
+                  />
+                  <span>{localRankEval.ribbonCount}</span>
+                </span>
+                <span className="text-[var(--pr-text-subtle)]">•</span>
+                <span className="inline-flex items-center gap-1">
+                  <Egg
+                    className="h-3 w-3 text-[var(--pr-accent-emerald)]"
+                    aria-hidden="true"
+                  />
+                  <span>{(localTrainer.eggs ?? []).length}</span>
+                </span>
               </span>
               {localRankEval.canPromote && localRankEval.nextRank && (
                 <span
                   title={localRankEval.reasonIt}
-                  className="inline-flex items-center gap-1 rounded-lg border border-amber-400/70 bg-amber-500/20 px-2 py-1 text-[11px] font-bold text-amber-100"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--pr-accent-gold)]/65 bg-amber-500/15 px-2 py-1 text-[11px] font-bold text-[var(--pr-accent-gold)]"
                 >
-                  ⭐ Promozione pronta →{' '}
-                  {RANK_CONFIGS[localRankEval.nextRank]?.nameIt ??
-                    localRankEval.nextRank}
+                  <RankIcon rank={localRankEval.nextRank} size={13} />
+                  <span>
+                    Promozione pronta →{' '}
+                    {RANK_CONFIGS[localRankEval.nextRank]?.nameIt ??
+                      localRankEval.nextRank}
+                  </span>
                 </span>
               )}
             </div>
@@ -6127,15 +6506,21 @@ export function MasterTab({ data }: MasterTabProps) {
         </div>
 
         {masterToast && (
-          <div className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-200">
+          <div
+            className="rounded-lg border border-[var(--pr-accent-emerald)]/45 px-3 py-2 text-xs font-semibold text-[var(--pr-text)]"
+            style={{
+              backgroundColor:
+                'color-mix(in oklab, var(--pr-accent-emerald) 14%, var(--pr-surface))',
+            }}
+          >
             {masterToast}
           </div>
         )}
 
         {isLive && roomParticipants.length > 0 && (
-          <div className="space-y-2 rounded-xl border border-[#283142] bg-[#10141c] p-3 text-xs">
+          <div className="space-y-2 rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] p-3 text-xs">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="font-semibold text-slate-300">
+              <span className="font-semibold text-[var(--pr-text-muted)]">
                 Destinatari ({effectiveRewardTargetIds.length}/
                 {roomParticipants.length}):
               </span>
@@ -6149,7 +6534,7 @@ export function MasterTab({ data }: MasterTabProps) {
                         .map((p) => p.playerId),
                     )
                   }
-                  className="rounded border border-[#303a4f] bg-[#151922] px-2 py-0.5 text-[11px] font-semibold text-slate-200 hover:bg-[#1c222e]"
+                  className="rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-0.5 text-[11px] font-semibold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
                 >
                   Solo Giocatori
                 </button>
@@ -6160,7 +6545,7 @@ export function MasterTab({ data }: MasterTabProps) {
                       roomParticipants.map((p) => p.playerId),
                     )
                   }
-                  className="rounded border border-[#303a4f] bg-[#151922] px-2 py-0.5 text-[11px] font-semibold text-slate-200 hover:bg-[#1c222e]"
+                  className="rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-0.5 text-[11px] font-semibold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
                 >
                   Tutta la Stanza
                 </button>
@@ -6178,8 +6563,8 @@ export function MasterTab({ data }: MasterTabProps) {
                     onClick={() => toggleRewardTarget(p.playerId)}
                     className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-semibold transition-colors ${
                       checked
-                        ? 'border-amber-400/60 bg-amber-500/20 text-amber-100'
-                        : 'border-[#303a4f] bg-[#151922] text-slate-400 hover:text-slate-200'
+                        ? 'border-amber-400/60 bg-amber-500/20 text-[var(--pr-accent-gold)]'
+                        : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)] hover:text-[var(--pr-text)]'
                     }`}
                   >
                     <span>{checked ? '✓' : '○'}</span>
@@ -6196,8 +6581,8 @@ export function MasterTab({ data }: MasterTabProps) {
 
         <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
           {/* Pokédollari (+ premio / - spesa) */}
-          <div className="space-y-2 rounded-xl border border-[#283142] bg-[#10141c] p-3 text-xs">
-            <div className="flex items-center justify-between font-semibold text-slate-200">
+          <div className="space-y-2 rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] p-3 text-xs">
+            <div className="flex items-center justify-between font-semibold text-[var(--pr-text)]">
               <span>Pokédollari (+Premio / −Spesa)</span>
               <div className="flex gap-1">
                 {[1000, 500, -200, -500].map((preset) => (
@@ -6205,7 +6590,7 @@ export function MasterTab({ data }: MasterTabProps) {
                     key={preset}
                     type="button"
                     onClick={() => setGroupMoneyDelta(preset)}
-                    className="font-mono-num rounded border border-[#303a4f] bg-[#151922] px-1.5 py-0.5 text-[10px] text-slate-300 hover:bg-[#1c222e]"
+                    className="font-mono-num rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-1.5 py-0.5 text-[10px] text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)]"
                   >
                     {preset > 0 ? `+${preset}` : preset}
                   </button>
@@ -6221,7 +6606,7 @@ export function MasterTab({ data }: MasterTabProps) {
                   setGroupMoneyDelta(Math.trunc(Number(e.target.value) || 0))
                 }
                 aria-label="Importo Pokédollari premio o spesa"
-                className="font-mono-num min-w-0 flex-1 rounded-lg border border-[#303a4f] bg-[#151922] px-2.5 py-1.5 text-xs text-slate-100"
+                className="font-mono-num min-w-0 flex-1 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2.5 py-1.5 text-xs text-[var(--pr-text)]"
               />
               <button
                 type="button"
@@ -6231,7 +6616,7 @@ export function MasterTab({ data }: MasterTabProps) {
                 }
                 className={`rounded-lg px-3 py-1.5 text-xs font-bold transition-colors disabled:opacity-40 ${
                   groupMoneyDelta < 0
-                    ? 'bg-red-500/20 text-red-200 hover:bg-red-500/30'
+                    ? 'bg-red-500/20 text-[var(--pr-accent-crimson)] hover:bg-red-500/30'
                     : 'bg-amber-500 text-slate-950 hover:bg-amber-400'
                 }`}
               >
@@ -6241,8 +6626,8 @@ export function MasterTab({ data }: MasterTabProps) {
           </div>
 
           {/* +PA Squadra Attiva */}
-          <div className="space-y-2 rounded-xl border border-[#283142] bg-[#10141c] p-3 text-xs">
-            <div className="flex items-center justify-between font-semibold text-slate-200">
+          <div className="space-y-2 rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] p-3 text-xs">
+            <div className="flex items-center justify-between font-semibold text-[var(--pr-text)]">
               <span>Punti Allenamento (+PA Squadra)</span>
               <div className="flex gap-1">
                 {[1, 2, 3].map((tp) => (
@@ -6250,7 +6635,7 @@ export function MasterTab({ data }: MasterTabProps) {
                     key={tp}
                     type="button"
                     onClick={() => setGroupTpDelta(tp)}
-                    className="font-mono-num rounded border border-[#303a4f] bg-[#151922] px-1.5 py-0.5 text-[10px] text-slate-300 hover:bg-[#1c222e]"
+                    className="font-mono-num rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-1.5 py-0.5 text-[10px] text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)]"
                   >
                     +{tp} PA
                   </button>
@@ -6269,14 +6654,14 @@ export function MasterTab({ data }: MasterTabProps) {
                   )
                 }
                 aria-label="Punti Allenamento da assegnare alla squadra"
-                className="font-mono-num w-20 rounded-lg border border-[#303a4f] bg-[#151922] px-2.5 py-1.5 text-xs text-slate-100"
+                className="font-mono-num w-20 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2.5 py-1.5 text-xs text-[var(--pr-text)]"
               />
               <button
                 type="button"
                 onClick={() =>
                   void handleExecuteGroupReward({ tpDelta: groupTpDelta })
                 }
-                className="flex-1 rounded-lg bg-sky-500/20 px-3 py-1.5 text-xs font-bold text-sky-200 hover:bg-sky-500/30"
+                className="flex-1 rounded-lg bg-sky-500/20 px-3 py-1.5 text-xs font-bold text-[var(--pr-accent-sky)] hover:bg-sky-500/30"
               >
                 +{groupTpDelta} PA Squadra
               </button>
@@ -6289,7 +6674,7 @@ export function MasterTab({ data }: MasterTabProps) {
                     tpDelta: groupTpDelta,
                   })
                 }
-                className="rounded-lg border border-amber-500/40 bg-amber-500/15 px-2.5 py-1.5 text-xs font-bold text-amber-200 hover:bg-amber-500/25"
+                className="rounded-lg border border-amber-500/40 bg-amber-500/15 px-2.5 py-1.5 text-xs font-bold text-[var(--pr-accent-gold)] hover:bg-amber-500/25"
               >
                 ₽ + PA
               </button>
@@ -6297,10 +6682,10 @@ export function MasterTab({ data }: MasterTabProps) {
           </div>
 
           {/* Quantità N Oggetto */}
-          <div className="space-y-2 rounded-xl border border-[#283142] bg-[#10141c] p-3 text-xs">
+          <div className="space-y-2 rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] p-3 text-xs">
             <label
               htmlFor="master-reward-item"
-              className="block font-semibold text-slate-200"
+              className="block font-semibold text-[var(--pr-text)]"
             >
               Oggetto dallo Zaino / Catalogo (N×)
             </label>
@@ -6309,7 +6694,7 @@ export function MasterTab({ data }: MasterTabProps) {
                 id="master-reward-item"
                 value={rewardItemId}
                 onChange={(e) => setRewardItemId(e.target.value)}
-                className="min-w-0 flex-1 rounded-lg border border-[#303a4f] bg-[#151922] px-2 py-1.5 text-xs text-slate-100"
+                className="min-w-0 flex-1 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-1.5 text-xs text-[var(--pr-text)]"
               >
                 {data.items.map((it) => (
                   <option key={it.id} value={it.id}>
@@ -6328,7 +6713,7 @@ export function MasterTab({ data }: MasterTabProps) {
                   )
                 }
                 aria-label="Quantità oggetto da assegnare"
-                className="font-mono-num w-14 rounded-lg border border-[#303a4f] bg-[#151922] px-2 py-1.5 text-xs text-slate-100"
+                className="font-mono-num w-14 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-1.5 text-xs text-[var(--pr-text)]"
               />
               <button
                 type="button"
@@ -6338,7 +6723,7 @@ export function MasterTab({ data }: MasterTabProps) {
                     itemQty: rewardItemQty,
                   })
                 }
-                className="rounded-lg bg-emerald-500/20 px-2.5 py-1.5 text-xs font-bold text-emerald-200 hover:bg-emerald-500/30"
+                className="rounded-lg bg-emerald-500/20 px-2.5 py-1.5 text-xs font-bold text-[var(--pr-accent-emerald)] hover:bg-emerald-500/30"
               >
                 +{rewardItemQty}×
               </button>
@@ -6347,21 +6732,28 @@ export function MasterTab({ data }: MasterTabProps) {
         </div>
 
         {/* Blocco 3.0-J (B): Consegna 1-clic Medaglie, Fiocchi & Uova */}
-        <div className="space-y-3 rounded-xl border border-amber-500/30 bg-[#10141c] p-3.5 text-xs">
+        <div className="pr-panel-inset space-y-3 border-[var(--pr-accent-gold)]/35 p-3.5 text-xs">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-1.5 font-bold text-amber-100">
-              <Award className="h-4 w-4 text-amber-400" aria-hidden="true" />
-              <span>🏅 Medaglie, Fiocchi &amp; Uova (1-clic)</span>
+            <span className="font-display inline-flex items-center gap-1.5 font-bold text-[var(--pr-text)]">
+              <GymBadgeIcon
+                size={15}
+                className="text-[var(--pr-accent-gold)]"
+              />
+              <ContestRibbonIcon
+                size={15}
+                className="text-[var(--pr-accent-violet)]"
+              />
+              <span>Medaglie, Fiocchi &amp; Uova (1-clic)</span>
             </span>
             <div className="flex flex-wrap items-center gap-2">
               {isLive ? (
-                <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-300">
+                <label className="inline-flex items-center gap-1.5 text-[11px] text-[var(--pr-text-muted)]">
                   <span>Destinatario:</span>
                   <select
                     aria-label="Destinatario Medaglie, Fiocchi e Uova"
                     value={effectiveAwardTargetId}
                     onChange={(e) => setAwardTargetId(e.target.value)}
-                    className="rounded-lg border border-[#303a4f] bg-[#151922] px-2 py-1 text-xs text-slate-100"
+                    className="rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-1 text-xs text-[var(--pr-text)]"
                   >
                     <option value="all">Tutti i giocatori</option>
                     {roomParticipants.map((p) => (
@@ -6372,8 +6764,8 @@ export function MasterTab({ data }: MasterTabProps) {
                   </select>
                 </label>
               ) : (
-                <span className="text-[11px] text-slate-400">
-                  Destinatario: <strong className="text-slate-200">{localTrainer.name}</strong>
+                <span className="text-[11px] text-[var(--pr-text-muted)]">
+                  Destinatario: <strong className="text-[var(--pr-text)]">{localTrainer.name}</strong>
                 </span>
               )}
               <button
@@ -6382,8 +6774,8 @@ export function MasterTab({ data }: MasterTabProps) {
                 onClick={() => setEggPanelOpen((v) => !v)}
                 className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-semibold transition-colors ${
                   eggPanelOpen
-                    ? 'border-emerald-400/60 bg-emerald-500/20 text-emerald-100'
-                    : 'border-[#303a4f] bg-[#151922] text-slate-300 hover:bg-[#1c222e]'
+                    ? 'border-emerald-400/60 bg-emerald-500/20 text-[var(--pr-accent-emerald)]'
+                    : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)]'
                 }`}
               >
                 <Egg className="h-3.5 w-3.5" aria-hidden="true" />
@@ -6407,7 +6799,7 @@ export function MasterTab({ data }: MasterTabProps) {
                 }}
                 placeholder="Medaglia Palestra (es. Medaglia Sasso)"
                 aria-label="Nome Medaglia di Palestra"
-                className="min-w-0 flex-1 rounded-lg border border-[#303a4f] bg-[#151922] px-2.5 py-1.5 text-xs text-slate-100 placeholder:text-slate-500"
+                className="min-w-0 flex-1 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2.5 py-1.5 text-xs text-[var(--pr-text)] placeholder:text-[var(--pr-text-subtle)]"
               />
               <button
                 type="button"
@@ -6432,12 +6824,12 @@ export function MasterTab({ data }: MasterTabProps) {
                 }}
                 placeholder="Fiocco Gara (es. Fiocco Bellezza)"
                 aria-label="Nome Fiocco Gara"
-                className="min-w-0 flex-1 rounded-lg border border-[#303a4f] bg-[#151922] px-2.5 py-1.5 text-xs text-slate-100 placeholder:text-slate-500"
+                className="min-w-0 flex-1 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2.5 py-1.5 text-xs text-[var(--pr-text)] placeholder:text-[var(--pr-text-subtle)]"
               />
               <button
                 type="button"
                 onClick={() => void handleAwardRibbon()}
-                className="shrink-0 rounded-lg bg-pink-500/25 px-3 py-1.5 text-xs font-bold text-pink-100 hover:bg-pink-500/35"
+                className="shrink-0 rounded-lg bg-pink-500/25 px-3 py-1.5 text-xs font-bold text-[var(--pr-accent-crimson)] hover:bg-pink-500/35"
               >
                 + Consegna Fiocco
               </button>
@@ -6446,7 +6838,7 @@ export function MasterTab({ data }: MasterTabProps) {
 
           {/* Uovo Pokémon (opzionale, collassabile) */}
           {eggPanelOpen && (
-            <div className="space-y-2.5 rounded-xl border border-emerald-500/30 bg-[#151922] p-3">
+            <div className="space-y-2.5 rounded-xl border border-emerald-500/30 bg-[var(--pr-surface)] p-3">
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_auto_auto]">
                 <input
                   type="text"
@@ -6454,9 +6846,9 @@ export function MasterTab({ data }: MasterTabProps) {
                   onChange={(e) => setEggLabelInput(e.target.value)}
                   placeholder="Etichetta Uovo (es. Uovo Misterioso)"
                   aria-label="Etichetta Uovo Pokémon"
-                  className="min-w-0 rounded-lg border border-[#303a4f] bg-[#10141c] px-2.5 py-1.5 text-xs text-slate-100 placeholder:text-slate-500"
+                  className="min-w-0 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-2.5 py-1.5 text-xs text-[var(--pr-text)] placeholder:text-[var(--pr-text-subtle)]"
                 />
-                <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-300">
+                <label className="inline-flex items-center gap-1.5 text-[11px] text-[var(--pr-text-muted)]">
                   <span>Giorni schiusa:</span>
                   <input
                     type="number"
@@ -6469,7 +6861,7 @@ export function MasterTab({ data }: MasterTabProps) {
                       )
                     }
                     aria-label="Giorni alla schiusa dell'Uovo"
-                    className="font-mono-num w-16 rounded-lg border border-[#303a4f] bg-[#10141c] px-2 py-1.5 text-xs text-slate-100"
+                    className="font-mono-num w-16 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-2 py-1.5 text-xs text-[var(--pr-text)]"
                   />
                 </label>
                 <button
@@ -6482,10 +6874,10 @@ export function MasterTab({ data }: MasterTabProps) {
               </div>
 
               <div className="space-y-1.5">
-                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--pr-text-muted)]">
                   <span>
                     Specie opzionale:{' '}
-                    <strong className="text-slate-200">
+                    <strong className="text-[var(--pr-text)]">
                       {eggSpeciesId
                         ? (data.speciesMap[eggSpeciesId]?.name ?? eggSpeciesId)
                         : 'Specie segreta (nessuna selezionata)'}
@@ -6495,7 +6887,7 @@ export function MasterTab({ data }: MasterTabProps) {
                     <button
                       type="button"
                       onClick={() => setEggSpeciesId('')}
-                      className="rounded border border-[#303a4f] bg-[#10141c] px-2 py-0.5 text-[10px] font-semibold text-slate-300 hover:bg-[#1c222e]"
+                      className="rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-2 py-0.5 text-[10px] font-semibold text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)]"
                     >
                       Imposta specie segreta
                     </button>
@@ -6516,9 +6908,9 @@ export function MasterTab({ data }: MasterTabProps) {
       </section>
       {/* Scambio Pokédollari, Oggetti & Pokémon nella Stanza Live */}
       {isLive && roomDoc && Object.keys(roomDoc.players ?? {}).length >= 2 && (
-        <section className="space-y-3 rounded-2xl border border-[#283142] bg-[#151922] p-4">
-          <h2 className="font-display flex items-center gap-2 text-sm font-bold text-slate-100">
-            <RefreshCw className="h-4 w-4 text-sky-400" aria-hidden="true" />
+        <section className="space-y-3 rounded-2xl border border-[var(--pr-border)] bg-[var(--pr-surface)] p-4">
+          <h2 className="font-display flex items-center gap-2 text-sm font-bold text-[var(--pr-text)]">
+            <RefreshCw className="h-4 w-4 text-[var(--pr-accent-sky)]" aria-hidden="true" />
             Trasferimenti Rapidi (₽ &amp; Oggetti) e Scambio Pokémon nella Stanza Live
           </h2>
 
@@ -6546,7 +6938,7 @@ export function MasterTab({ data }: MasterTabProps) {
                     aria-label="Da Giocatore"
                     value={pA.playerId}
                     onChange={(e) => setTradeFromId(e.target.value)}
-                    className="rounded-lg border border-[#303a4f] bg-[#10141c] px-2.5 py-1.5 text-xs text-slate-100"
+                    className="rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-2.5 py-1.5 text-xs text-[var(--pr-text)]"
                   >
                     {players.map((p) => (
                       <option key={p.playerId} value={p.playerId}>
@@ -6562,7 +6954,7 @@ export function MasterTab({ data }: MasterTabProps) {
                     aria-label="A Giocatore"
                     value={pB.playerId}
                     onChange={(e) => setTradeToId(e.target.value)}
-                    className="rounded-lg border border-[#303a4f] bg-[#10141c] px-2.5 py-1.5 text-xs text-slate-100"
+                    className="rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-2.5 py-1.5 text-xs text-[var(--pr-text)]"
                   >
                     {players.map((p) => (
                       <option key={p.playerId} value={p.playerId}>
@@ -6578,10 +6970,10 @@ export function MasterTab({ data }: MasterTabProps) {
 
                 <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
                   {/* Trasferisci Pokédollari */}
-                  <div className="space-y-2 rounded-xl border border-[#283142] bg-[#10141c] p-3">
-                    <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                  <div className="space-y-2 rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] p-3">
+                    <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
                       <span>Trasferisci ₽</span>
-                      <span className="font-mono-num text-amber-300">
+                      <span className="font-mono-num text-[var(--pr-accent-gold)]">
                         ₽{pAMoney} → ₽{pBMoney}
                       </span>
                     </div>
@@ -6597,7 +6989,7 @@ export function MasterTab({ data }: MasterTabProps) {
                           )
                         }
                         aria-label="Importo Pokédollari da trasferire"
-                        className="font-mono-num min-w-0 flex-1 rounded-lg border border-[#303a4f] bg-[#151922] px-2 py-1 text-xs text-slate-100"
+                        className="font-mono-num min-w-0 flex-1 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-1 text-xs text-[var(--pr-text)]"
                       />
                       <button
                         type="button"
@@ -6617,7 +7009,7 @@ export function MasterTab({ data }: MasterTabProps) {
                             );
                           }
                         }}
-                        className="rounded-lg bg-amber-500/20 px-3 py-1 text-xs font-bold text-amber-200 hover:bg-amber-500/30"
+                        className="rounded-lg bg-amber-500/20 px-3 py-1 text-xs font-bold text-[var(--pr-accent-gold)] hover:bg-amber-500/30"
                       >
                         Invia ₽
                       </button>
@@ -6625,8 +7017,8 @@ export function MasterTab({ data }: MasterTabProps) {
                   </div>
 
                   {/* Trasferisci Oggetti con quantità */}
-                  <div className="space-y-2 rounded-xl border border-[#283142] bg-[#10141c] p-3">
-                    <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                  <div className="space-y-2 rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] p-3">
+                    <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
                       Trasferisci Oggetti (qty)
                     </div>
                     <div className="flex gap-1.5">
@@ -6634,7 +7026,7 @@ export function MasterTab({ data }: MasterTabProps) {
                         aria-label="Oggetto da scambiare"
                         value={tradeItemId}
                         onChange={(e) => setTradeItemId(e.target.value)}
-                        className="min-w-0 flex-1 rounded-lg border border-[#303a4f] bg-[#151922] px-2 py-1 text-xs text-slate-100"
+                        className="min-w-0 flex-1 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-1 text-xs text-[var(--pr-text)]"
                       >
                         {data.items.map((it) => (
                           <option key={it.id} value={it.id}>
@@ -6656,7 +7048,7 @@ export function MasterTab({ data }: MasterTabProps) {
                           )
                         }
                         aria-label="Quantità oggetto da trasferire"
-                        className="font-mono-num w-14 rounded-lg border border-[#303a4f] bg-[#151922] px-2 py-1 text-xs text-slate-100"
+                        className="font-mono-num w-14 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-1 text-xs text-[var(--pr-text)]"
                       />
                       <button
                         type="button"
@@ -6677,7 +7069,7 @@ export function MasterTab({ data }: MasterTabProps) {
                             setMasterToast(res.errorIt ?? 'Scambio fallito.');
                           }
                         }}
-                        className="rounded-lg bg-emerald-500/20 px-2.5 py-1 text-xs font-bold text-emerald-200 hover:bg-emerald-500/30"
+                        className="rounded-lg bg-emerald-500/20 px-2.5 py-1 text-xs font-bold text-[var(--pr-accent-emerald)] hover:bg-emerald-500/30"
                       >
                         ×{tradeItemQty}
                       </button>
@@ -6685,8 +7077,8 @@ export function MasterTab({ data }: MasterTabProps) {
                   </div>
 
                   {/* Scambio Pokémon */}
-                  <div className="space-y-2 rounded-xl border border-[#283142] bg-[#10141c] p-3">
-                    <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                  <div className="space-y-2 rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] p-3">
+                    <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
                       Scambia Pokémon (con check Evoluzione da Scambio)
                     </div>
                   <div className="grid grid-cols-2 gap-1.5">
@@ -6694,7 +7086,7 @@ export function MasterTab({ data }: MasterTabProps) {
                       aria-label="Pokémon Giocatore A"
                       value={pkmnA?.instanceId ?? ''}
                       onChange={(e) => setTradePkmnAId(e.target.value)}
-                      className="rounded-lg border border-[#303a4f] bg-[#151922] px-2 py-1 text-xs text-slate-100"
+                      className="rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-1 text-xs text-[var(--pr-text)]"
                     >
                       {pA.team.map((pk) => (
                         <option key={pk.instanceId} value={pk.instanceId}>
@@ -6706,7 +7098,7 @@ export function MasterTab({ data }: MasterTabProps) {
                       aria-label="Pokémon Giocatore B"
                       value={pkmnB?.instanceId ?? ''}
                       onChange={(e) => setTradePkmnBId(e.target.value)}
-                      className="rounded-lg border border-[#303a4f] bg-[#151922] px-2 py-1 text-xs text-slate-100"
+                      className="rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-1 text-xs text-[var(--pr-text)]"
                     >
                       {pB.team.map((pk) => (
                         <option key={pk.instanceId} value={pk.instanceId}>
@@ -6739,7 +7131,7 @@ export function MasterTab({ data }: MasterTabProps) {
                         setMasterToast(res.errorIt ?? 'Scambio Pokémon fallito.');
                       }
                     }}
-                    className="w-full rounded-lg bg-sky-500/20 px-3 py-1.5 text-xs font-bold text-sky-200 hover:bg-sky-500/30 disabled:opacity-40"
+                    className="w-full rounded-lg bg-sky-500/20 px-3 py-1.5 text-xs font-bold text-[var(--pr-accent-sky)] hover:bg-sky-500/30 disabled:opacity-40"
                   >
                     Esegui Scambio Pokémon
                   </button>
