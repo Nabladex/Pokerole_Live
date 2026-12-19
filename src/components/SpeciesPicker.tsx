@@ -84,17 +84,23 @@ export function SpeciesPicker({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <label
           htmlFor={`${idPrefix}-search`}
-          className="text-xs font-medium text-slate-300"
+          className="text-xs font-semibold text-[var(--pr-text-muted)]"
         >
           {label}
         </label>
-        <span className="font-mono-num rounded-md border border-[#283142] bg-[#10141c] px-2 py-0.5 text-[11px] font-semibold text-slate-300">
+        <span className="font-mono-num rounded-md border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] px-2 py-0.5 text-[11px] font-semibold text-[var(--pr-text-muted)]">
           {filteredSpecies.length} / {pokedex.length}
         </span>
       </div>
 
       {selectedSpecies && (
-        <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-[#e5484d]/50 bg-[#10141c] px-3 py-2">
+        <div
+          className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-[var(--pr-accent-crimson)]/60 bg-[var(--pr-surface-alt)] px-3 py-2"
+          style={{
+            boxShadow:
+              '0 0 0 1px color-mix(in oklab, var(--pr-accent-crimson) 18%, transparent)',
+          }}
+        >
           <div className="flex min-w-0 items-center gap-2.5">
             <PokemonSprite
               species={selectedSpecies}
@@ -103,10 +109,10 @@ export function SpeciesPicker({
             />
             <div className="min-w-0">
               <div className="flex items-center gap-2">
-                <span className="font-mono-num text-xs text-slate-400">
+                <span className="font-mono-num text-xs text-[var(--pr-text-subtle)]">
                   #{String(selectedSpecies.dexNumber).padStart(3, '0')}
                 </span>
-                <span className="font-display truncate text-sm font-bold text-slate-100">
+                <span className="font-display truncate text-sm font-bold text-[var(--pr-text)]">
                   {selectedSpecies.name}
                 </span>
               </div>
@@ -116,8 +122,8 @@ export function SpeciesPicker({
             {selectedSpecies.types.map((t) => (
               <TypeBadge key={t} type={t} typeChart={typeChart} size="sm" />
             ))}
-            <RankBadge rank={selectedSpecies.suggestedRank} />
-            <span className="font-mono-num text-[11px] text-slate-400">
+            <RankBadge rank={selectedSpecies.suggestedRank} size="sm" />
+            <span className="font-mono-num text-[11px] font-medium text-[var(--pr-text-muted)]">
               PS {selectedSpecies.baseHp}
             </span>
           </div>
@@ -128,7 +134,7 @@ export function SpeciesPicker({
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-12">
         <div className="relative sm:col-span-6">
           <Search
-            className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400"
+            className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--pr-text-subtle)]"
             aria-hidden="true"
           />
           <input
@@ -140,7 +146,7 @@ export function SpeciesPicker({
               setVisibleCount(PAGE_SIZE);
             }}
             placeholder="Cerca nome, #numero o tipo..."
-            className="w-full rounded-lg border border-[#303a4f] bg-[#10141c] py-1.5 pl-8 pr-3 text-xs text-slate-100 placeholder:text-slate-500"
+            className="min-h-9 w-full rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] py-1.5 pl-8 pr-3 text-xs text-[var(--pr-text)] placeholder:text-[var(--pr-text-subtle)] transition-colors focus:border-[var(--pr-accent-teal)] focus:outline-none"
           />
         </div>
 
@@ -155,7 +161,7 @@ export function SpeciesPicker({
               setTypeFilter(e.target.value as PokemonType | '');
               setVisibleCount(PAGE_SIZE);
             }}
-            className="w-full rounded-lg border border-[#303a4f] bg-[#10141c] px-2.5 py-1.5 text-xs text-slate-100"
+            className="min-h-9 w-full rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-2.5 py-1.5 text-xs text-[var(--pr-text)] transition-colors focus:border-[var(--pr-accent-teal)] focus:outline-none"
           >
             <option value="">Tutti i Tipi</option>
             {typeOptions.map((t) => (
@@ -177,7 +183,7 @@ export function SpeciesPicker({
               setRankFilter(e.target.value as RankId | '');
               setVisibleCount(PAGE_SIZE);
             }}
-            className="min-w-0 flex-1 rounded-lg border border-[#303a4f] bg-[#10141c] px-2.5 py-1.5 text-xs text-slate-100"
+            className="min-h-9 min-w-0 flex-1 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-2.5 py-1.5 text-xs text-[var(--pr-text)] transition-colors focus:border-[var(--pr-accent-teal)] focus:outline-none"
           >
             <option value="">Tutti i Ranghi</option>
             {RANK_ORDER.map((r) => (
@@ -193,7 +199,7 @@ export function SpeciesPicker({
               onClick={handleResetFilters}
               aria-label="Azzera filtri specie"
               title="Azzera filtri"
-              className="inline-flex shrink-0 items-center justify-center rounded-lg border border-[#303a4f] bg-[#1c222e] px-2 text-slate-300 hover:bg-[#262f40] hover:text-white"
+              className="inline-flex min-h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] text-[var(--pr-text-muted)] transition-colors hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]"
             >
               <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
             </button>
@@ -205,10 +211,10 @@ export function SpeciesPicker({
       <div
         role="region"
         aria-label="Risultati specie Pokédex"
-        className="max-h-60 space-y-1.5 overflow-y-auto rounded-xl border border-[#283142] bg-[#10141c] p-2 sm:max-h-72"
+        className="max-h-60 space-y-1.5 overflow-y-auto rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] p-2 sm:max-h-72"
       >
         {filteredSpecies.length === 0 ? (
-          <div className="px-3 py-6 text-center text-xs text-slate-400">
+          <div className="px-3 py-6 text-center text-xs text-[var(--pr-text-muted)]">
             Nessun Pokémon corrisponde ai filtri selezionati.
           </div>
         ) : (
@@ -221,10 +227,10 @@ export function SpeciesPicker({
                   type="button"
                   onClick={() => onSelect(sp)}
                   aria-pressed={isSelected}
-                  className={`picker-item-deferred flex w-full items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left transition-colors ${
+                  className={`picker-item-deferred flex w-full flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left transition-colors ${
                     isSelected
-                      ? 'border-[#e5484d] bg-[#1c222e]'
-                      : 'border-[#202736] bg-[#151922] hover:border-[#39465e] hover:bg-[#191f2a]'
+                      ? 'border-[var(--pr-accent-crimson)] bg-[var(--pr-surface-alt)]'
+                      : 'border-[var(--pr-border)] bg-[var(--pr-surface)] hover:border-[var(--pr-accent-teal)] hover:bg-[var(--pr-surface-hover)]'
                   }`}
                 >
                   <div className="flex min-w-0 items-center gap-2.5">
@@ -235,10 +241,10 @@ export function SpeciesPicker({
                     />
                     <div className="min-w-0">
                       <div className="flex items-center gap-2">
-                        <span className="font-mono-num text-[11px] text-slate-400">
+                        <span className="font-mono-num text-[11px] text-[var(--pr-text-subtle)]">
                           #{String(sp.dexNumber).padStart(3, '0')}
                         </span>
-                        <span className="font-display truncate text-xs font-bold text-slate-100 sm:text-sm">
+                        <span className="font-display truncate text-xs font-bold text-[var(--pr-text)] sm:text-sm">
                           {sp.name}
                         </span>
                       </div>
@@ -250,10 +256,10 @@ export function SpeciesPicker({
                         key={t}
                         type={t}
                         typeChart={typeChart}
-                        size="sm"
+                        size="xs"
                       />
                     ))}
-                    <RankBadge rank={sp.suggestedRank} />
+                    <RankBadge rank={sp.suggestedRank} size="sm" />
                   </div>
                 </button>
               );
@@ -263,7 +269,7 @@ export function SpeciesPicker({
               <button
                 type="button"
                 onClick={() => setVisibleCount((prev) => prev + PAGE_SIZE)}
-                className="w-full rounded-lg border border-[#303a4f] bg-[#1c222e] px-3 py-2 text-xs font-semibold text-slate-200 hover:bg-[#262f40]"
+                className="min-h-9 w-full rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-3 py-2 text-xs font-semibold text-[var(--pr-text)] transition-colors hover:bg-[var(--pr-surface-hover)]"
               >
                 Mostra altri (+{Math.min(PAGE_SIZE, remaining)}, rimangono{' '}
                 {remaining})

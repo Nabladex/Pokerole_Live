@@ -6,27 +6,7 @@ import {
   resolvePokemonSpriteSync,
   type PokemonSpriteTarget,
 } from '../utils/pokemonSprite';
-
-const FALLBACK_TYPE_COLORS: Record<PokemonType, string> = {
-  Normal: '#9ca3af',
-  Bug: '#84cc16',
-  Dark: '#64748b',
-  Dragon: '#6366f1',
-  Electric: '#eab308',
-  Fairy: '#ec4899',
-  Fight: '#c2410c',
-  Fire: '#ef4444',
-  Flying: '#60a5fa',
-  Ghost: '#818cf8',
-  Grass: '#22c55e',
-  Ground: '#d97706',
-  Ice: '#06b6d4',
-  Poison: '#c084fc',
-  Psychic: '#f43f5e',
-  Rock: '#a8a29e',
-  Steel: '#94a3b8',
-  Water: '#3b82f6',
-};
+import { COREBOOK_TYPE_COLORS, PokeballIcon } from './icons';
 
 export type PokemonSpriteSize = 'xs' | 'sm' | 'md' | 'lg' | 'xl';
 
@@ -145,18 +125,18 @@ export function PokemonSprite({
 
   const sizeCfg = SIZE_CONFIG[size];
   const typeColor =
+    COREBOOK_TYPE_COLORS[effectiveType] ??
     typeChart?.[effectiveType]?.color ??
-    FALLBACK_TYPE_COLORS[effectiveType] ??
     '#94a3b8';
   const initials = getPokemonFallbackInitials(effectiveName);
   const accessibleAlt = alt ?? `Sprite di ${effectiveName}`;
 
   return (
     <div
-      className={`relative flex shrink-0 items-center justify-center overflow-hidden border border-[#283142] bg-[#10141c] select-none ${sizeCfg.boxClass} ${className}`}
+      className={`relative flex shrink-0 items-center justify-center overflow-hidden border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] select-none ${sizeCfg.boxClass} ${className}`}
       style={{
-        backgroundColor: `color-mix(in oklab, ${typeColor} 12%, #10141c)`,
-        borderColor: `color-mix(in oklab, ${typeColor} 32%, #283142)`,
+        backgroundColor: `color-mix(in oklab, ${typeColor} 12%, var(--pr-surface-inset))`,
+        borderColor: `color-mix(in oklab, ${typeColor} 32%, var(--pr-border))`,
       }}
     >
       {activeUrl ? (
@@ -183,12 +163,18 @@ export function PokemonSprite({
         <span
           role="img"
           aria-label={accessibleAlt}
-          className={`font-display flex h-full w-full flex-col items-center justify-center font-extrabold tracking-tight ${sizeCfg.textClass}`}
-          style={{ color: typeColor }}
+          className={`font-display relative flex h-full w-full flex-col items-center justify-center font-extrabold tracking-tight ${sizeCfg.textClass}`}
+          style={{
+            color: `color-mix(in oklab, ${typeColor} 82%, var(--pr-text))`,
+          }}
         >
-          <span>{initials}</span>
+          <PokeballIcon
+            size={Math.round(sizeCfg.px * 0.68)}
+            className="pointer-events-none absolute opacity-15"
+          />
+          <span className="relative z-10">{initials}</span>
           {effectiveDex > 0 && size !== 'xs' && (
-            <span className="font-mono-num text-[9px] font-semibold opacity-75">
+            <span className="font-mono-num relative z-10 text-[9px] font-semibold opacity-75">
               #{String(syncResolution?.baseDexNumber ?? effectiveDex).padStart(3, '0')}
             </span>
           )}
