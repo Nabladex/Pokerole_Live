@@ -12,8 +12,10 @@ import {
   Plus,
   Radio,
   RefreshCw,
+  ScrollText,
   Shield,
   SkipForward,
+  SlidersHorizontal,
   Sparkles,
   Swords,
   Target,
@@ -125,6 +127,7 @@ import {
   sortTurnEntries,
   spendMoveWillPoint,
   startNextRoundInTracker,
+  stripWildNicknameSuffix,
   upsertCombatantInTracker,
   type BatonPassPayload,
   type EvaluateWildEscapeResult,
@@ -252,6 +255,67 @@ interface ArenaTabProps {
   arenaFocusToken?: number;
   onCompleteMasterRequest?: (outcome: string) => void;
   onDismissMasterRequest?: () => void;
+}
+
+type MasterArenaTabId = 'fight' | 'switch' | 'actions' | 'controls';
+
+interface CombatantOwnerBadge {
+  kind: 'player' | 'npc' | 'wild';
+  label: string;
+}
+
+function resolveCombatantOwnerBadge(params: {
+  pkmn: PokemonInstance | null;
+  refId: string | null;
+  isLive: boolean;
+  roomCombatants: readonly RoomCombatant[];
+  npcRoster: readonly NpcTrainer[];
+  activeNpcTrainerId?: string | null;
+  localTrainerName: string;
+}): CombatantOwnerBadge {
+  const {
+    pkmn,
+    refId,
+    isLive,
+    roomCombatants,
+    npcRoster,
+    activeNpcTrainerId,
+    localTrainerName,
+  } = params;
+  if (pkmn) {
+    const npc = findNpcTrainerForPokemon(
+      npcRoster,
+      pkmn.instanceId,
+      activeNpcTrainerId,
+    );
+    if (npc) {
+      return { kind: 'npc', label: npc.name };
+    }
+  }
+  if (isLive && refId) {
+    const rc = resolveRoomCombatant([...roomCombatants], refId);
+    if (rc && rc.ownerId !== 'wild') {
+      return { kind: 'player', label: rc.ownerName || 'Allenatore' };
+    }
+  }
+  if (pkmn?.isWild) {
+    return { kind: 'wild', label: 'Selvatico' };
+  }
+  if (!isLive && pkmn) {
+    return { kind: 'player', label: localTrainerName || 'Allenatore' };
+  }
+  return { kind: 'wild', label: 'Selvatico' };
+}
+
+function formatCombatantDisplayName(
+  pkmn: PokemonInstance | null | undefined,
+  isNpcOwned = false,
+): string {
+  if (!pkmn) return '—';
+  if (pkmn.isWild || isNpcOwned) {
+    return stripWildNicknameSuffix(pkmn.nickname);
+  }
+  return pkmn.nickname;
 }
 
 const BALL_IDS: PokeBallId[] = [
@@ -509,11 +573,56 @@ export function ArenaTab({
     }
   };
   const liveBattle = isLive && roomDoc ? roomDoc.liveBattle : null;
+  const [masterArenaTab, setMasterArenaTab] =
+    useState<MasterArenaTabId>('fight');
+  const [showCombatLogDrawer, setShowCombatLogDrawer] = useState(false);
 
-  const roomCombatants = useMemo(
-    () => (isLive && roomDoc ? buildRoomCombatants(roomDoc, roomPlayerId) : []),
-    [isLive, roomDoc, roomPlayerId],
+  // Blocco 2.2-D / 3.1-E: NPC Roster disponibile per grouping, badge proprietario e controllo Master
+  const activeNpcRoster = useMemo(
+    () => (isLive && roomDoc ? (roomDoc.npcRoster ?? []) : npcRoster),
+    [isLive, roomDoc, npcRoster],
   );
+
+  const roomCombatants = useMemo(() => {
+    if (!isLive || !roomDoc) return [];
+    const base = buildRoomCombatants(roomDoc, roomPlayerId);
+    const seenIds = new Set<string>();
+    const enriched: RoomCombatant[] = base.map((c) => {
+      seenIds.add(c.pokemon.instanceId);
+      if (c.ownerId === 'wild') {
+        const npc = findNpcTrainerForPokemon(
+          activeNpcRoster,
+          c.pokemon.instanceId,
+          activeArena.activeNpcTrainerId,
+        );
+        if (npc) {
+          return { ...c, ownerName: npc.name };
+        }
+      }
+      return c;
+    });
+    for (const npc of activeNpcRoster) {
+      for (const np of npc.team) {
+        if (!seenIds.has(np.instanceId)) {
+          seenIds.add(np.instanceId);
+          enriched.push({
+            refId: makeCombatantRef('wild', np.instanceId),
+            ownerId: 'wild',
+            ownerName: npc.name,
+            isLocalOwner: false,
+            pokemon: np,
+          });
+        }
+      }
+    }
+    return enriched;
+  }, [
+    isLive,
+    roomDoc,
+    roomPlayerId,
+    activeNpcRoster,
+    activeArena.activeNpcTrainerId,
+  ]);
 
   const groupedRoomCombatants = useMemo(() => {
     if (!isLive) return [];
@@ -525,28 +634,94 @@ export function ArenaTab({
     const groupMap = new Map<string, RoomCombatant[]>();
     const groupLabels = new Map<string, string>();
     for (const c of roomCombatants) {
-      if (!groupMap.has(c.ownerId)) {
-        groupMap.set(c.ownerId, []);
-        const label =
-          c.ownerId === 'wild'
-            ? 'Selvatici / Nemici'
-            : c.isLocalOwner
-              ? `Tua Squadra (${c.ownerName})`
-              : `Squadra di ${c.ownerName}`;
-        groupLabels.set(c.ownerId, label);
+      let groupKey = c.ownerId;
+      let label = c.isLocalOwner
+        ? `Tua Squadra (${c.ownerName})`
+        : `Squadra di ${c.ownerName}`;
+      if (c.ownerId === 'wild') {
+        const npc = findNpcTrainerForPokemon(
+          activeNpcRoster,
+          c.pokemon.instanceId,
+          activeArena.activeNpcTrainerId,
+        );
+        if (npc) {
+          groupKey = `npc:${npc.id}`;
+          label = npc.name;
+        } else {
+          groupKey = 'wild';
+          label = 'Selvatico';
+        }
       }
-      groupMap.get(c.ownerId)!.push(c);
+      if (!groupMap.has(groupKey)) {
+        groupMap.set(groupKey, []);
+        groupLabels.set(groupKey, label);
+      }
+      groupMap.get(groupKey)!.push(c);
     }
     for (const [key, items] of groupMap.entries()) {
       groups.push({ key, label: groupLabels.get(key) ?? key, items });
     }
     return groups;
-  }, [isLive, roomCombatants]);
+  }, [isLive, roomCombatants, activeNpcRoster, activeArena.activeNpcTrainerId]);
 
-  const allLocalCombatants = useMemo(
-    () => [...team, ...wildRoster],
-    [team, wildRoster],
-  );
+  const allLocalCombatants = useMemo(() => {
+    const seen = new Set<string>();
+    const list: PokemonInstance[] = [];
+    for (const p of [...team, ...wildRoster]) {
+      if (!seen.has(p.instanceId)) {
+        seen.add(p.instanceId);
+        list.push(p);
+      }
+    }
+    for (const npc of activeNpcRoster) {
+      for (const np of npc.team) {
+        if (!seen.has(np.instanceId)) {
+          seen.add(np.instanceId);
+          list.push(np);
+        }
+      }
+    }
+    return list;
+  }, [team, wildRoster, activeNpcRoster]);
+
+  const groupedLocalCombatants = useMemo(() => {
+    const groups: Array<{
+      key: string;
+      label: string;
+      items: PokemonInstance[];
+    }> = [];
+    const localTrainerLabel = trainer.name.trim() || 'Squadra';
+    if (team.length > 0) {
+      groups.push({
+        key: 'team',
+        label: localTrainerLabel,
+        items: team,
+      });
+    }
+    const npcSeen = new Set<string>();
+    for (const npc of activeNpcRoster) {
+      const members = npc.team.map((np) => {
+        npcSeen.add(np.instanceId);
+        return wildRoster.find((w) => w.instanceId === np.instanceId) ?? np;
+      });
+      if (members.length > 0) {
+        groups.push({
+          key: `npc:${npc.id}`,
+          label: npc.name,
+          items: members,
+        });
+      }
+    }
+    const trueWilds = wildRoster.filter((w) => !npcSeen.has(w.instanceId));
+    if (trueWilds.length > 0) {
+      groups.push({
+        key: 'wild',
+        label: 'Selvatico',
+        items: trueWilds,
+      });
+    }
+    return groups;
+  }, [team, wildRoster, activeNpcRoster, trainer.name]);
 
   const attackerCombatant = useMemo(() => {
     if (!isLive) return null;
@@ -635,11 +810,7 @@ export function ArenaTab({
     [activeTurnTracker.entries, attackerRefId],
   );
 
-  // Blocco 2.2-D: NPC Roster, Pending Entry Abilities, Victory Card, Escape & Disobedience
-  const activeNpcRoster = useMemo(
-    () => (isLive && roomDoc ? (roomDoc.npcRoster ?? []) : npcRoster),
-    [isLive, roomDoc, npcRoster],
-  );
+  // Blocco 2.2-D: Pending Entry Abilities, Victory Card, Escape & Disobedience
   const pendingEntryAbilities = useMemo(
     () => activeArena.pendingEntryAbilities ?? [],
     [activeArena.pendingEntryAbilities],
@@ -1352,12 +1523,24 @@ export function ArenaTab({
             c.pokemon.currentHp > 0 &&
             !activeSet.has(c.refId),
         )
-        .map((c) => ({
-          refId: c.refId,
-          pokemon: c.pokemon,
-          ownerId: 'wild',
-          label: `${c.pokemon.nickname} (${c.pokemon.currentHp} PS)`,
-        }));
+        .map((c) => {
+          const npc = findNpcTrainerForPokemon(
+            activeNpcRoster,
+            c.pokemon.instanceId,
+            activeArena.activeNpcTrainerId,
+          );
+          const displayName = formatCombatantDisplayName(
+            c.pokemon,
+            Boolean(npc),
+          );
+          const ownerTag = npc ? npc.name : 'Selvatico';
+          return {
+            refId: c.refId,
+            pokemon: c.pokemon,
+            ownerId: 'wild',
+            label: `${displayName} (${ownerTag} · ${c.pokemon.currentHp} PS)`,
+          };
+        });
     }
     const seen = new Set<string>();
     const list: Array<{
@@ -1366,6 +1549,25 @@ export function ArenaTab({
       ownerId: string;
       label: string;
     }> = [];
+    for (const npc of activeNpcRoster) {
+      for (const np of npc.team) {
+        const liveMon =
+          wildRoster.find((w) => w.instanceId === np.instanceId) ?? np;
+        if (
+          liveMon.currentHp > 0 &&
+          !activeSet.has(liveMon.instanceId) &&
+          !seen.has(liveMon.instanceId)
+        ) {
+          seen.add(liveMon.instanceId);
+          list.push({
+            refId: liveMon.instanceId,
+            pokemon: liveMon,
+            ownerId: 'wild',
+            label: `${formatCombatantDisplayName(liveMon, true)} (${npc.name} · ${liveMon.currentHp} PS)`,
+          });
+        }
+      }
+    }
     for (const w of wildRoster) {
       if (w.currentHp > 0 && !activeSet.has(w.instanceId) && !seen.has(w.instanceId)) {
         seen.add(w.instanceId);
@@ -1373,29 +1575,19 @@ export function ArenaTab({
           refId: w.instanceId,
           pokemon: w,
           ownerId: 'wild',
-          label: `${w.nickname} (Selv. · ${w.currentHp} PS)`,
+          label: `${formatCombatantDisplayName(w)} (Selvatico · ${w.currentHp} PS)`,
         });
       }
     }
-    for (const npc of activeNpcRoster) {
-      for (const np of npc.team) {
-        if (
-          np.currentHp > 0 &&
-          !activeSet.has(np.instanceId) &&
-          !seen.has(np.instanceId)
-        ) {
-          seen.add(np.instanceId);
-          list.push({
-            refId: np.instanceId,
-            pokemon: np,
-            ownerId: 'wild',
-            label: `${np.nickname} (${npc.name} · ${np.currentHp} PS)`,
-          });
-        }
-      }
-    }
     return list;
-  }, [battleSides.allActiveIds, isLive, roomCombatants, wildRoster, activeNpcRoster]);
+  }, [
+    battleSides.allActiveIds,
+    isLive,
+    roomCombatants,
+    wildRoster,
+    activeNpcRoster,
+    activeArena.activeNpcTrainerId,
+  ]);
 
   const multiKoQueue = useMemo(
     () =>
@@ -2650,8 +2842,16 @@ export function ArenaTab({
 
   const handleSelectSlotAsAttacker = (refId: string) => {
     if (!refId || refId === attackerRefId) return;
+    setHitResolved(false);
+    setWillSpentForRoll(false);
+    setOverrideOutOfRange(false);
     setManualTargetIds(undefined);
     setLastMultiHitSummary(null);
+    if (battleSides.format === '1v1' && refId === defenderRefId) {
+      if (isLive) void swapRoomCombatants();
+      else swapArenaCombatants();
+      return;
+    }
     const newFoes = getFoesOf(refId, battleSides).filter((id) => {
       const m = combatantsById[id];
       return Boolean(m && m.currentHp > 0);
@@ -7332,7 +7532,7 @@ export function ArenaTab({
     side: 'attacker' | 'defender',
     pkmn: PokemonInstance | null,
     combatantRefId: string | null,
-    ownerLabel: string | null,
+    _ownerLabel: string | null,
     derived: ReturnType<typeof calculateDerivedStats> | null,
     initRoll: InitiativeRollResult | null,
     actionNumber: number,
@@ -7357,30 +7557,48 @@ export function ArenaTab({
       pkmn && derived && derived.maxHp > 0
         ? Math.round((pkmn.currentHp / derived.maxHp) * 100)
         : 0;
+    const ownerBadge = resolveCombatantOwnerBadge({
+      pkmn,
+      refId: combatantRefId,
+      isLive,
+      roomCombatants,
+      npcRoster: activeNpcRoster,
+      activeNpcTrainerId: activeArena.activeNpcTrainerId,
+      localTrainerName: trainer.name.trim() || 'Allenatore',
+    });
+    const displayName = formatCombatantDisplayName(
+      pkmn,
+      ownerBadge.kind === 'npc',
+    );
 
     return (
       <div className="space-y-3 rounded-2xl border border-[#283142] bg-[#151922] p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2">
             <span
-              className={`rounded-md px-2 py-0.5 text-[11px] font-bold uppercase tracking-wider ${
-                isAttacker
-                  ? 'bg-[#e5484d]/20 text-red-200'
-                  : 'bg-sky-500/20 text-sky-200'
+              className={`rounded-md px-2 py-0.5 text-[11px] font-bold tracking-wide ${
+                ownerBadge.kind === 'npc'
+                  ? 'border border-purple-400/45 bg-purple-500/20 text-purple-100'
+                  : ownerBadge.kind === 'wild'
+                    ? 'border border-amber-400/45 bg-amber-500/20 text-amber-100'
+                    : 'border border-sky-400/45 bg-sky-500/20 text-sky-100'
               }`}
             >
-              {isAttacker ? 'Attaccante' : 'Difensore'}
+              {ownerBadge.kind === 'npc'
+                ? `🎭 ${ownerBadge.label}`
+                : ownerBadge.kind === 'wild'
+                  ? '🌿 Selvatico'
+                  : `👤 ${ownerBadge.label}`}
             </span>
-            {pkmn?.isWild && (
-              <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-amber-200">
-                Selvatico
-              </span>
-            )}
-            {isLive && ownerLabel && !pkmn?.isWild && (
-              <span className="rounded border border-[#303a4f] bg-[#10141c] px-2 py-0.5 text-[10px] font-medium text-slate-300">
-                {ownerLabel}
-              </span>
-            )}
+            <span
+              className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                isAttacker
+                  ? 'border border-amber-400/45 bg-amber-500/15 text-amber-200'
+                  : 'border border-slate-500/40 bg-[#10141c] text-slate-300'
+              }`}
+            >
+              {isAttacker ? '🎯 In azione' : '⊕ Bersaglio'}
+            </span>
             {pkmn?.flinched && (
               <span className="inline-flex items-center gap-1 rounded border border-rose-400/50 bg-rose-500/20 px-1.5 py-0.5 text-[10px] font-bold text-rose-200">
                 <span>⚡ Tentennamento</span>
@@ -7675,7 +7893,7 @@ export function ArenaTab({
 
           <div className="flex items-center gap-2">
             <label htmlFor={`select-${side}`} className="sr-only">
-              Seleziona {isAttacker ? 'Attaccante' : 'Difensore'}
+              Seleziona Pokémon {isAttacker ? 'in azione' : 'bersaglio'}
             </label>
             <select
               id={`select-${side}`}
@@ -7686,38 +7904,33 @@ export function ArenaTab({
               }}
               className="rounded-lg border border-[#303a4f] bg-[#10141c] px-2.5 py-1.5 text-xs font-medium text-slate-100"
             >
-              {isLive ? (
-                groupedRoomCombatants.map((group) => (
-                  <optgroup key={group.key} label={group.label}>
-                    {group.items.map((c) => (
-                      <option key={c.refId} value={c.refId}>
-                        {c.pokemon.nickname} ({RANK_CONFIGS[c.pokemon.rank].nameIt})
-                      </option>
-                    ))}
-                  </optgroup>
-                ))
-              ) : (
-                <>
-                  {team.length > 0 && (
-                    <optgroup label="Squadra">
-                      {team.map((p) => (
-                        <option key={p.instanceId} value={p.instanceId}>
-                          {p.nickname} ({RANK_CONFIGS[p.rank].nameIt})
+              {isLive
+                ? groupedRoomCombatants.map((group) => (
+                    <optgroup key={group.key} label={group.label}>
+                      {group.items.map((c) => (
+                        <option key={c.refId} value={c.refId}>
+                          {formatCombatantDisplayName(
+                            c.pokemon,
+                            group.key.startsWith('npc:'),
+                          )}{' '}
+                          ({RANK_CONFIGS[c.pokemon.rank].nameIt})
                         </option>
                       ))}
                     </optgroup>
-                  )}
-                  {wildRoster.length > 0 && (
-                    <optgroup label="Selvatici / Nemici">
-                      {wildRoster.map((p) => (
+                  ))
+                : groupedLocalCombatants.map((group) => (
+                    <optgroup key={group.key} label={group.label}>
+                      {group.items.map((p) => (
                         <option key={p.instanceId} value={p.instanceId}>
-                          {p.nickname} ({RANK_CONFIGS[p.rank].nameIt})
+                          {formatCombatantDisplayName(
+                            p,
+                            group.key.startsWith('npc:'),
+                          )}{' '}
+                          ({RANK_CONFIGS[p.rank].nameIt})
                         </option>
                       ))}
                     </optgroup>
-                  )}
-                </>
-              )}
+                  ))}
             </select>
           </div>
         </div>
@@ -7733,7 +7946,7 @@ export function ArenaTab({
                 />
                 <div className="min-w-0">
                   <h2 className="font-display truncate text-lg font-bold text-slate-100">
-                    {pkmn.nickname}
+                    {displayName}
                     {pkmn.transformedState && (
                       <span className="ml-1.5 text-xs font-medium text-fuchsia-300">
                         ({pkmn.transformedState.copiedName}
@@ -8146,21 +8359,11 @@ export function ArenaTab({
           label: g.label,
           items: g.items.map((c) => ({ refId: c.refId, pokemon: c.pokemon })),
         }))
-      : [
-          {
-            key: 'team',
-            label: 'Squadra',
-            items: team.map((pk) => ({ refId: pk.instanceId, pokemon: pk })),
-          },
-          {
-            key: 'wild',
-            label: 'Selvatici / Nemici',
-            items: wildRoster.map((pk) => ({
-              refId: pk.instanceId,
-              pokemon: pk,
-            })),
-          },
-        ].filter((g) => g.items.length > 0);
+      : groupedLocalCombatants.map((g) => ({
+          key: g.key,
+          label: g.label,
+          items: g.items.map((pk) => ({ refId: pk.instanceId, pokemon: pk })),
+        }));
 
     return (
       <PlayerArenaView
@@ -9551,16 +9754,19 @@ export function ArenaTab({
                 </span>
                 <span>
                   <strong>Turno Allenatore: {activeTurnEntry.displayName}</strong>{' '}
-                  — Gli slot Pokémon Attaccante/Difensore restano invariati.
+                  — Gli slot Pokémon in campo restano invariati.
                 </span>
               </div>
               <div className="flex flex-wrap items-center gap-1.5">
                 <button
                   type="button"
                   onClick={() => {
-                    document
-                      .getElementById('arena-capture-section')
-                      ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                    setMasterArenaTab('actions');
+                    setTimeout(() => {
+                      document
+                        .getElementById('arena-capture-section')
+                        ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                    }, 50);
                   }}
                   className="rounded-lg border border-sky-300/45 bg-[#10141c] px-2.5 py-1 text-[11px] font-semibold text-sky-100 hover:bg-sky-500/25"
                 >
@@ -9569,9 +9775,12 @@ export function ArenaTab({
                 <button
                   type="button"
                   onClick={() => {
-                    document
-                      .getElementById('arena-maneuvers-section')
-                      ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                    setMasterArenaTab('actions');
+                    setTimeout(() => {
+                      document
+                        .getElementById('arena-maneuvers-section')
+                        ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                    }, 50);
                   }}
                   className="rounded-lg border border-sky-300/45 bg-[#10141c] px-2.5 py-1 text-[11px] font-semibold text-sky-100 hover:bg-sky-500/25"
                 >
@@ -9580,9 +9789,12 @@ export function ArenaTab({
                 <button
                   type="button"
                   onClick={() => {
-                    document
-                      .getElementById('arena-combatants-section')
-                      ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                    setMasterArenaTab('actions');
+                    setTimeout(() => {
+                      document
+                        .getElementById('arena-bag-section')
+                        ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                    }, 50);
                   }}
                   className="rounded-lg border border-sky-300/45 bg-[#10141c] px-2.5 py-1 text-[11px] font-semibold text-sky-100 hover:bg-sky-500/25"
                 >
@@ -10029,11 +10241,22 @@ export function ArenaTab({
         activeArena.pendingReaction?.status === 'pending' &&
         (() => {
           const pending = activeArena.pendingReaction;
+          const pendingDefenderMon =
+            resolveCombatantByRef(pending.defenderRefId) ?? defender;
+          const isNpcControlledDefender = Boolean(
+            pendingDefenderMon &&
+              findNpcTrainerForPokemon(
+                activeNpcRoster,
+                pendingDefenderMon.instanceId,
+                activeArena.activeNpcTrainerId,
+              ),
+          );
           const isMasterControlledDefender =
             !isLive ||
             !pending.defenderOwnerId ||
             pending.defenderOwnerId === 'wild' ||
-            pending.defenderOwnerId === roomPlayerId;
+            pending.defenderOwnerId === roomPlayerId ||
+            isNpcControlledDefender;
           const attackerEffectiveTypes: PokemonType[] =
             activeBattlefield.attackerTransform?.kind === 'terastallize' &&
             activeBattlefield.attackerTransform.teraType
@@ -10174,76 +10397,6 @@ export function ArenaTab({
           );
         })()}
 
-      {/* Barra Override Rapidi Master */}
-      <section
-        aria-label="Override rapidi Master"
-        className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#283142] bg-[#151922] px-4 py-2.5 text-xs"
-      >
-        <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-          Override Master
-        </span>
-        <div className="flex flex-wrap items-center gap-2">
-          {(
-            [
-              {
-                key: 'allowFreeTransformations',
-                label: 'Trasformazioni libere',
-                activeClass:
-                  'border-fuchsia-400/60 bg-fuchsia-500/20 text-fuchsia-100',
-              },
-              {
-                key: 'dynamaxSpotActive',
-                label: 'Punto Dynamax attivo',
-                activeClass:
-                  'border-rose-400/60 bg-rose-500/20 text-rose-100',
-              },
-              {
-                key: 'hideMoveEffectiveness',
-                label: 'Nascondi efficacia mosse',
-                activeClass:
-                  'border-amber-400/60 bg-amber-500/20 text-amber-100',
-              },
-              {
-                key: 'freePokeballs',
-                label: 'Poké Ball illimitate',
-                activeClass:
-                  'border-emerald-400/60 bg-emerald-500/20 text-emerald-100',
-              },
-            ] as Array<{
-              key: keyof MasterBattleOptions;
-              label: string;
-              activeClass: string;
-            }>
-          ).map((opt) => {
-            const active = Boolean(masterBattleOptions[opt.key]);
-            return (
-              <button
-                key={opt.key}
-                type="button"
-                role="switch"
-                aria-checked={active}
-                onClick={() =>
-                  patchMasterOptionsUnified({ [opt.key]: !active })
-                }
-                className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
-                  active
-                    ? opt.activeClass
-                    : 'border-[#303a4f] bg-[#10141c] text-slate-300 hover:bg-[#1c222e]'
-                }`}
-              >
-                <span
-                  className={`h-2 w-2 rounded-full ${
-                    active ? 'bg-current' : 'bg-slate-600'
-                  }`}
-                  aria-hidden="true"
-                />
-                <span>{opt.label}</span>
-              </button>
-            );
-          })}
-        </div>
-      </section>
-
       {/* Banner Cambio Pivot Pendente (Retromarcia / Invertivolt / Virata / Staffetta) */}
       {pendingPivotSwitch && (
         <section
@@ -10366,8 +10519,1048 @@ export function ArenaTab({
         </section>
       )}
 
+      {/* Disobbedienza non bloccante (visibile in alto quando rilevante) */}
+      {combatDisobedienceInfo?.requiresCheck && (
+        <section
+          aria-label="Avviso Disobbedienza"
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-500/45 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-100"
+        >
+          <div>
+            <span className="font-bold">⚠️ Rischio Disobbedienza:</span>{' '}
+            {combatDisobedienceInfo.reasonIt} (Difficoltà{' '}
+            {combatDisobedienceInfo.difficulty})
+          </div>
+          <button
+            type="button"
+            onClick={handleRollCombatDisobedience}
+            className="rounded-lg bg-amber-500/25 px-3 py-1 text-xs font-bold text-amber-50 hover:bg-amber-500/35"
+          >
+            🎲 Tira Obbedienza
+          </button>
+        </section>
+      )}
+
+      {/* IL CAMPO — Battle HUD Videogioco (1v1 / 2v2 / Orda con badge Allenatore/PNG/Selvatico e selezione 1-clic) */}
+      <section
+        aria-label="Il Campo di Battaglia"
+        className="space-y-3 rounded-2xl border border-[#283142] bg-gradient-to-b from-[#171d29] to-[#121620] p-4 shadow-sm"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <span className="text-xs font-bold uppercase tracking-wider text-slate-300">
+              🏟️ Il Campo
+            </span>
+            <span className="rounded-full border border-[#303a4f] bg-[#10141c] px-2 py-0.5 text-[10px] font-semibold text-slate-300">
+              {battleSides.format === '1v1'
+                ? '1v1'
+                : battleSides.format === '2v2'
+                  ? '2v2'
+                  : `Orda (${battleSides.allySideIds.length} vs ${battleSides.foeSideIds.length})`}
+            </span>
+          </div>
+          <span className="text-[11px] text-slate-400">
+            Tocca una card per metterla subito{' '}
+            <strong className="text-amber-300">🎯 In azione</strong>
+          </span>
+        </div>
+
+        {battleSides.format === '1v1' &&
+        battleSides.allySideIds.length <= 1 &&
+        battleSides.foeSideIds.length <= 1 ? (
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+            {(
+              [
+                {
+                  side: 'attacker' as const,
+                  pkmn: attacker,
+                  refId: attackerRefId,
+                  derived: attackerDerived,
+                  sp: attackerSpecies,
+                },
+                {
+                  side: 'defender' as const,
+                  pkmn: defender,
+                  refId: defenderRefId,
+                  derived: defenderDerived,
+                  sp: defenderSpecies,
+                },
+              ] as const
+            ).map((slot) => {
+              const isActing = slot.side === 'attacker';
+              const ownerBadge = resolveCombatantOwnerBadge({
+                pkmn: slot.pkmn,
+                refId: slot.refId,
+                isLive,
+                roomCombatants,
+                npcRoster: activeNpcRoster,
+                activeNpcTrainerId: activeArena.activeNpcTrainerId,
+                localTrainerName: trainer.name.trim() || 'Allenatore',
+              });
+              const displayName = formatCombatantDisplayName(
+                slot.pkmn,
+                ownerBadge.kind === 'npc',
+              );
+              const maxHp = Math.max(
+                1,
+                slot.derived?.maxHp ?? slot.pkmn?.currentHp ?? 1,
+              );
+              const hp = slot.pkmn?.currentHp ?? 0;
+              const hpPct = Math.max(
+                0,
+                Math.min(100, Math.round((hp / maxHp) * 100)),
+              );
+              const isKo = Boolean(slot.pkmn && hp <= 0);
+              const canFocus = Boolean(!isActing && slot.refId);
+
+              return (
+                <div
+                  key={`hud-1v1-${slot.side}`}
+                  onClick={() => {
+                    if (canFocus && slot.refId) {
+                      handleSelectSlotAsAttacker(slot.refId);
+                    }
+                  }}
+                  role={canFocus ? 'button' : undefined}
+                  tabIndex={canFocus ? 0 : undefined}
+                  onKeyDown={(e) => {
+                    if (
+                      canFocus &&
+                      slot.refId &&
+                      (e.key === 'Enter' || e.key === ' ')
+                    ) {
+                      e.preventDefault();
+                      handleSelectSlotAsAttacker(slot.refId);
+                    }
+                  }}
+                  className={`flex flex-col justify-between gap-2.5 rounded-2xl border p-3.5 transition-all ${
+                    isActing
+                      ? 'border-amber-400/75 bg-amber-500/10 shadow-[0_0_0_1px_rgba(251,191,36,0.25)]'
+                      : 'cursor-pointer border-[#2e394f] bg-[#151922] hover:border-sky-400/60 hover:bg-[#1a2130]'
+                  }`}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-1.5">
+                    <span
+                      className={`rounded-md px-2 py-0.5 text-[11px] font-bold tracking-wide ${
+                        ownerBadge.kind === 'npc'
+                          ? 'border border-purple-400/45 bg-purple-500/20 text-purple-100'
+                          : ownerBadge.kind === 'wild'
+                            ? 'border border-amber-400/45 bg-amber-500/20 text-amber-100'
+                            : 'border border-sky-400/45 bg-sky-500/20 text-sky-100'
+                      }`}
+                    >
+                      {ownerBadge.kind === 'npc'
+                        ? `🎭 ${ownerBadge.label}`
+                        : ownerBadge.kind === 'wild'
+                          ? '🌿 Selvatico'
+                          : `👤 ${ownerBadge.label}`}
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <span
+                        className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                          isActing
+                            ? 'bg-amber-400 text-slate-950'
+                            : 'border border-sky-400/40 bg-sky-500/15 text-sky-200'
+                        }`}
+                      >
+                        {isActing ? '🎯 In azione' : '⊕ Bersaglio'}
+                      </span>
+                      {canFocus && slot.refId && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            if (slot.refId) {
+                              handleSelectSlotAsAttacker(slot.refId);
+                            }
+                          }}
+                          className="rounded-md border border-amber-400/50 bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold text-amber-200 hover:bg-amber-400 hover:text-slate-950"
+                        >
+                          Usa ora
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {slot.pkmn && slot.sp ? (
+                    <>
+                      <div className="flex items-center justify-between gap-3">
+                        <div className="flex min-w-0 items-center gap-2.5">
+                          <PokemonSprite
+                            species={
+                              slot.pkmn.transformedState
+                                ? (data.speciesMap[
+                                    slot.pkmn.transformedState.copiedSpeciesId
+                                  ] ?? slot.sp)
+                                : slot.sp
+                            }
+                            typeChart={data.typeChart}
+                            size="md"
+                          />
+                          <div className="min-w-0">
+                            <div className="font-display truncate text-base font-bold text-slate-100">
+                              {displayName}
+                              {isKo && (
+                                <span className="ml-1.5 rounded bg-rose-500/25 px-1.5 py-0.5 text-[10px] font-bold text-rose-200">
+                                  KO
+                                </span>
+                              )}
+                            </div>
+                            <div className="mt-0.5 flex flex-wrap items-center gap-1">
+                              {(slot.pkmn.transformedState?.copiedTypes
+                                ?.length
+                                ? slot.pkmn.transformedState.copiedTypes
+                                : slot.sp.types
+                              ).map((t) => (
+                                <TypeBadge
+                                  key={`${slot.side}-hud-t-${t}`}
+                                  type={t}
+                                  typeChart={data.typeChart}
+                                  size="sm"
+                                />
+                              ))}
+                              <RankBadge rank={slot.pkmn.rank} />
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="shrink-0 text-right">
+                          <div className="font-mono-num text-xs font-bold text-slate-100">
+                            {hp}/{maxHp} PS
+                          </div>
+                          <div className="font-mono-num text-[11px] font-semibold text-violet-300">
+                            {slot.pkmn.currentWill}/{slot.derived?.maxWill ?? 0}{' '}
+                            PV
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="space-y-1">
+                        <div className="h-2 w-full overflow-hidden rounded-full bg-slate-800">
+                          <div
+                            className={`h-full transition-all ${
+                              hpPct <= 25
+                                ? 'bg-rose-500'
+                                : hpPct <= 50
+                                  ? 'bg-amber-400'
+                                  : 'bg-emerald-400'
+                            }`}
+                            style={{ width: `${hpPct}%` }}
+                          />
+                        </div>
+                        {(slot.pkmn.statuses.length > 0 ||
+                          slot.pkmn.flinched ||
+                          (slot.pkmn.substituteHp ?? 0) > 0) && (
+                          <div className="flex flex-wrap gap-1 pt-0.5">
+                            {slot.pkmn.statuses.map((st) => (
+                              <span
+                                key={`${slot.side}-st-${st.id}`}
+                                className="rounded bg-purple-500/25 px-1.5 py-0.5 text-[10px] font-bold text-purple-200"
+                              >
+                                {STATUS_LABELS_IT[st.id]}
+                              </span>
+                            ))}
+                            {slot.pkmn.flinched && (
+                              <span className="rounded bg-rose-500/25 px-1.5 py-0.5 text-[10px] font-bold text-rose-200">
+                                ⚡ Tentennamento
+                              </span>
+                            )}
+                            {(slot.pkmn.substituteHp ?? 0) > 0 && (
+                              <span className="rounded bg-cyan-500/20 px-1.5 py-0.5 text-[10px] font-bold text-cyan-200">
+                                🧸 Sostituto ({slot.pkmn.substituteHp} PS)
+                              </span>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    </>
+                  ) : (
+                    <p className="py-3 text-xs text-slate-400">
+                      Nessun Pokémon schierato. Vai su{' '}
+                      <strong>🔄 Cambio &amp; Schieramento</strong>.
+                    </p>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+            {(
+              [
+                {
+                  side: 'ally' as BattleSide,
+                  title: 'Lato Alleati',
+                  ids: battleSides.allySideIds,
+                  borderClass: 'border-sky-400/30',
+                  headerClass: 'text-sky-300',
+                },
+                {
+                  side: 'foe' as BattleSide,
+                  title: 'Lato Avversari / Orda',
+                  ids: battleSides.foeSideIds,
+                  borderClass: 'border-rose-400/30',
+                  headerClass: 'text-rose-300',
+                },
+              ] as const
+            ).map((column) => (
+              <div
+                key={`hud-multi-${column.side}`}
+                className={`space-y-2 rounded-xl border ${column.borderClass} bg-[#10141c]/80 p-2.5`}
+              >
+                <div
+                  className={`flex items-center justify-between text-[11px] font-bold uppercase tracking-wider ${column.headerClass}`}
+                >
+                  <span>{column.title}</span>
+                  <span>{column.ids.length} in campo</span>
+                </div>
+                {column.ids.length === 0 ? (
+                  <p className="text-[11px] text-slate-400">
+                    Nessun combattente schierato su questo lato.
+                  </p>
+                ) : (
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    {column.ids.map((slotRefId) => {
+                      const mon = combatantsById[slotRefId];
+                      if (!mon) return null;
+                      const sp = data.speciesMap[mon.speciesId];
+                      const derived = sp
+                        ? calculateDerivedStats(mon, sp, activeDefenseMode)
+                        : null;
+                      const maxHp = Math.max(1, derived?.maxHp ?? mon.currentHp);
+                      const hpPct = Math.max(
+                        0,
+                        Math.min(100, Math.round((mon.currentHp / maxHp) * 100)),
+                      );
+                      const isCurrentAttacker = slotRefId === attackerRefId;
+                      const isCurrentTarget =
+                        resolvedMoveTargets?.targetRefIds.includes(slotRefId) ??
+                        false;
+                      const slotOwnerBadge = resolveCombatantOwnerBadge({
+                        pkmn: mon,
+                        refId: slotRefId,
+                        isLive,
+                        roomCombatants,
+                        npcRoster: activeNpcRoster,
+                        activeNpcTrainerId: activeArena.activeNpcTrainerId,
+                        localTrainerName: trainer.name.trim() || 'Allenatore',
+                      });
+                      const slotDisplayName = formatCombatantDisplayName(
+                        mon,
+                        slotOwnerBadge.kind === 'npc',
+                      );
+                      const slotRedirs = activeRedirections.filter(
+                        (r) => r.refId === slotRefId,
+                      );
+                      const redirectAbility = getTypeRedirectAbility(mon);
+                      const telepathy = hasTelepathyAbility(mon);
+                      const isKo = mon.currentHp <= 0;
+
+                      return (
+                        <div
+                          key={`hud-slot-${column.side}-${slotRefId}`}
+                          className={`flex flex-col justify-between gap-2 rounded-xl border p-2.5 transition-colors ${
+                            isCurrentAttacker
+                              ? 'border-amber-400/75 bg-amber-500/10'
+                              : isCurrentTarget
+                                ? 'border-emerald-400/65 bg-emerald-500/10'
+                                : 'border-[#283142] bg-[#151922]'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-1">
+                            <span
+                              className={`truncate rounded px-1.5 py-0.5 text-[10px] font-bold ${
+                                slotOwnerBadge.kind === 'npc'
+                                  ? 'bg-purple-500/20 text-purple-200'
+                                  : slotOwnerBadge.kind === 'wild'
+                                    ? 'bg-amber-500/20 text-amber-200'
+                                    : 'bg-sky-500/20 text-sky-200'
+                              }`}
+                            >
+                              {slotOwnerBadge.kind === 'npc'
+                                ? `🎭 ${slotOwnerBadge.label}`
+                                : slotOwnerBadge.kind === 'wild'
+                                  ? '🌿 Selvatico'
+                                  : `👤 ${slotOwnerBadge.label}`}
+                            </span>
+                            <button
+                              type="button"
+                              title="Rimuovi dallo schieramento"
+                              aria-label={`Rimuovi ${slotDisplayName} dallo schieramento`}
+                              onClick={() =>
+                                handleRemoveSlotFromSide(column.side, slotRefId)
+                              }
+                              className="rounded p-0.5 text-slate-400 hover:bg-slate-700/60 hover:text-white"
+                            >
+                              <X className="h-3.5 w-3.5" aria-hidden="true" />
+                            </button>
+                          </div>
+
+                          <div className="flex items-center gap-2">
+                            {sp && <PokemonSprite species={sp} size="sm" />}
+                            <div className="min-w-0">
+                              <div className="truncate text-xs font-bold text-slate-100">
+                                {slotDisplayName}
+                              </div>
+                              <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-slate-300">
+                                <span className="font-mono-num">
+                                  {mon.currentHp}/{maxHp} PS
+                                </span>
+                                <span className="font-mono-num text-violet-300">
+                                  {mon.currentWill} PV
+                                </span>
+                                {mon.statuses[0] && (
+                                  <span className="rounded bg-purple-500/25 px-1 py-0.5 text-[9px] font-bold text-purple-200">
+                                    {STATUS_LABELS_IT[mon.statuses[0].id]}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
+                            <div
+                              className={`h-full transition-all ${
+                                hpPct <= 25
+                                  ? 'bg-rose-500'
+                                  : hpPct <= 50
+                                    ? 'bg-amber-400'
+                                    : 'bg-emerald-400'
+                              }`}
+                              style={{ width: `${hpPct}%` }}
+                            />
+                          </div>
+
+                          {(isKo ||
+                            slotRedirs.length > 0 ||
+                            telepathy ||
+                            redirectAbility) && (
+                            <div className="flex flex-wrap gap-1">
+                              {isKo && (
+                                <span className="rounded bg-rose-500/25 px-1.5 py-0.5 text-[10px] font-bold text-rose-200">
+                                  💀 KO
+                                </span>
+                              )}
+                              {slotRedirs.map((r) => (
+                                <span
+                                  key={`hud-r-${r.refId}-${r.kind}`}
+                                  className="rounded bg-amber-500/25 px-1.5 py-0.5 text-[10px] font-bold text-amber-200"
+                                >
+                                  {r.kind === 'follow_me'
+                                    ? '📣 Sonoqui'
+                                    : r.kind === 'rage_powder'
+                                      ? '🍄 Polverabbia'
+                                      : '🛡️ Fai da Scudo'}
+                                </span>
+                              ))}
+                              {telepathy && (
+                                <span className="rounded bg-fuchsia-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-fuchsia-200">
+                                  🧠 Telepatia
+                                </span>
+                              )}
+                              {redirectAbility === 'lightning-rod' && (
+                                <span className="rounded bg-yellow-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-yellow-200">
+                                  ⚡ Parafulmine
+                                </span>
+                              )}
+                              {redirectAbility === 'storm-drain' && (
+                                <span className="rounded bg-sky-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-sky-200">
+                                  💧 Acquascolo
+                                </span>
+                              )}
+                            </div>
+                          )}
+
+                          <div className="flex flex-wrap items-center gap-1 pt-0.5">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleSelectSlotAsAttacker(slotRefId)
+                              }
+                              className={`flex-1 rounded-md border px-2 py-1 text-[10px] font-bold transition-colors ${
+                                isCurrentAttacker
+                                  ? 'border-amber-400 bg-amber-400 text-slate-950'
+                                  : 'border-[#303a4f] bg-[#10141c] text-slate-200 hover:bg-[#1c222e]'
+                              }`}
+                            >
+                              {isCurrentAttacker
+                                ? '🎯 In azione'
+                                : '🎯 Metti in azione'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleToggleManualTarget(slotRefId)
+                              }
+                              className={`flex-1 rounded-md border px-2 py-1 text-[10px] font-bold transition-colors ${
+                                isCurrentTarget
+                                  ? 'border-emerald-400 bg-emerald-500/25 text-emerald-100'
+                                  : 'border-[#303a4f] bg-[#10141c] text-slate-200 hover:bg-[#1c222e]'
+                              }`}
+                            >
+                              ⊕ Bersaglio
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {/* BOX DIALOGO / ULTIMO EVENTO + Cassetto Cronologia & Dadi */}
+      <section
+        aria-label="Ultimo evento e cronologia lotta"
+        className="rounded-2xl border border-[#283142] bg-[#151922] px-4 py-3 text-xs"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="min-w-0 flex-1">
+            {activeArena.combatLog.length > 0 ? (
+              <p className="truncate text-slate-100">
+                <span className="font-mono-num mr-2 rounded bg-[#10141c] px-1.5 py-0.5 text-[10px] font-semibold text-amber-300">
+                  R{activeArena.combatLog[0].round}{' '}
+                  {activeArena.combatLog[0].timestamp}
+                </span>
+                <span>{activeArena.combatLog[0].text}</span>
+              </p>
+            ) : (
+              <p className="text-slate-400">
+                Pronto alla lotta: seleziona una mossa in{' '}
+                <strong className="text-slate-200">⚔️ Lotta</strong> oppure
+                tocca un Pokémon sul campo per farlo agire.
+              </p>
+            )}
+          </div>
+          <div className="flex shrink-0 items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setShowCombatLogDrawer((v) => !v)}
+              aria-expanded={showCombatLogDrawer}
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                showCombatLogDrawer
+                  ? 'border-sky-400/60 bg-sky-500/20 text-sky-100'
+                  : 'border-[#303a4f] bg-[#10141c] text-slate-200 hover:bg-[#1c222e]'
+              }`}
+            >
+              <ScrollText className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>
+                Cronologia &amp; Dadi ({activeArena.combatLog.length})
+              </span>
+            </button>
+          </div>
+        </div>
+
+        {showCombatLogDrawer && (
+          <div className="mt-3 space-y-2 border-t border-[#283142] pt-3">
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                Registro di Lotta completo
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  if (isLive) void clearRoomLog();
+                  else clearCombatLog();
+                }}
+                className="inline-flex items-center gap-1 rounded-md border border-[#303a4f] bg-[#1c222e] px-2.5 py-1 text-[11px] text-slate-300 hover:bg-[#262f40]"
+              >
+                <Trash2 className="h-3 w-3" aria-hidden="true" />
+                <span>Pulisci</span>
+              </button>
+            </div>
+            {activeArena.combatLog.length === 0 ? (
+              <p className="text-xs text-slate-400">
+                Nessuna azione registrata in questo incontro.
+              </p>
+            ) : (
+              <ul className="max-h-56 space-y-1.5 overflow-y-auto pr-1 text-xs">
+                {activeArena.combatLog.map((entry) => (
+                  <li
+                    key={entry.id}
+                    className="flex items-start gap-2 rounded-lg border border-[#202736] bg-[#10141c] px-3 py-1.5"
+                  >
+                    <span className="font-mono-num shrink-0 text-[11px] text-slate-400">
+                      [R{entry.round}] {entry.timestamp}
+                    </span>
+                    <span className="text-slate-200">{entry.text}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
+      </section>
+
+      {/* PLANCIA AZIONI MASTER — 4 TAB ORIZZONTALI */}
+      <nav
+        role="tablist"
+        aria-label="Console di battaglia Master"
+        className="grid grid-cols-2 gap-1.5 rounded-2xl border border-[#283142] bg-[#10141c] p-1.5 sm:grid-cols-4"
+      >
+        {(
+          [
+            { id: 'fight', label: '⚔️ Lotta' },
+            { id: 'switch', label: '🔄 Cambio & Schieramento' },
+            { id: 'actions', label: '🛡️ Azioni, Reazioni & Cattura' },
+            { id: 'controls', label: '⚙️ Controlli Master & Campo' },
+          ] as Array<{ id: MasterArenaTabId; label: string }>
+        ).map((tab) => {
+          const active = masterArenaTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              onClick={() => setMasterArenaTab(tab.id)}
+              className={`rounded-xl px-3 py-2 text-xs font-bold transition-all ${
+                active
+                  ? 'bg-[#e5484d] text-white shadow-sm'
+                  : 'text-slate-300 hover:bg-[#1a2130] hover:text-white'
+              }`}
+            >
+              {tab.label}
+            </button>
+          );
+        })}
+      </nav>
+
+      {/* TAB 2 — Cambio Rapido Squadre PNG, Giocatori & Selvatici */}
+      {masterArenaTab === 'switch' && (
+        <section
+          aria-label="Cambio rapido squadre"
+          className="space-y-4 rounded-2xl border border-[#283142] bg-[#151922] p-4 text-xs"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-bold text-slate-100">
+                🔄 Cambio Rapido &amp; Squadre Schierabili
+              </h2>
+              <p className="text-[11px] text-slate-400">
+                Seleziona con 1 clic qualsiasi Pokémon di PNG, Giocatori o
+                Selvatici come Pokémon in azione o come bersaglio.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setHitResolved(false);
+                setWillSpentForRoll(false);
+                setOverrideOutOfRange(false);
+                if (isLive) void swapRoomCombatants();
+                else swapArenaCombatants();
+              }}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-amber-400/50 bg-amber-500/15 px-3 py-1.5 text-xs font-bold text-amber-100 hover:bg-amber-500/25"
+            >
+              <ArrowLeftRight className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Scambia In azione ↔ Bersaglio</span>
+            </button>
+          </div>
+
+          {activeNpcRoster.length > 0 && (
+            <div className="space-y-2">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-purple-300">
+                🎭 Squadre Allenatori PNG (Subentro 1-clic)
+              </div>
+              <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
+                {activeNpcRoster.map((npc) => (
+                  <div
+                    key={`switch-npc-${npc.id}`}
+                    className="space-y-2 rounded-xl border border-purple-500/35 bg-[#10141c] p-3"
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="font-bold text-purple-100">
+                        {npc.name}
+                      </span>
+                      <span className="text-[10px] text-slate-400">
+                        {npc.team.filter((p) => p.currentHp > 0).length}/
+                        {npc.team.length} vivi
+                      </span>
+                    </div>
+                    <div className="space-y-1.5">
+                      {npc.team.map((np) => {
+                        const npRefId = isLive
+                          ? makeCombatantRef('wild', np.instanceId)
+                          : np.instanceId;
+                        const liveMon = combatantsById[npRefId] ?? np;
+                        const isKo = liveMon.currentHp <= 0;
+                        const isInAction = attackerRefId === npRefId;
+                        const isTarget = defenderRefId === npRefId;
+                        return (
+                          <div
+                            key={`switch-npc-mon-${np.instanceId}`}
+                            className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#283142] bg-[#151922] px-2.5 py-1.5"
+                          >
+                            <div className="min-w-0">
+                              <span className="font-semibold text-slate-100">
+                                {formatCombatantDisplayName(liveMon, true)}
+                              </span>{' '}
+                              <span className="font-mono-num text-[10px] text-slate-400">
+                                ({liveMon.currentHp} PS ·{' '}
+                                {RANK_CONFIGS[liveMon.rank].nameIt})
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-1">
+                              <button
+                                type="button"
+                                disabled={isInAction}
+                                onClick={() => {
+                                  void handleDeployNpcReplacement(
+                                    npc,
+                                    liveMon,
+                                    'attacker',
+                                  );
+                                }}
+                                className="rounded bg-amber-500/20 px-2 py-0.5 text-[10px] font-bold text-amber-200 hover:bg-amber-400 hover:text-slate-950 disabled:opacity-45"
+                              >
+                                {isInAction ? 'In azione' : '🎯 In azione'}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isTarget}
+                                onClick={() => {
+                                  void handleDeployNpcReplacement(
+                                    npc,
+                                    liveMon,
+                                    'defender',
+                                  );
+                                }}
+                                className="rounded bg-sky-500/20 px-2 py-0.5 text-[10px] font-bold text-sky-200 hover:bg-sky-400 hover:text-slate-950 disabled:opacity-45"
+                              >
+                                {isTarget
+                                  ? 'Bersaglio'
+                                  : isKo
+                                    ? 'Schiera (KO)'
+                                    : '⊕ Bersaglio'}
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+            {(isLive
+              ? groupedRoomCombatants.filter((g) => !g.key.startsWith('npc:'))
+              : groupedLocalCombatants.filter((g) => !g.key.startsWith('npc:'))
+            ).map((group) => (
+              <div
+                key={`switch-grp-${group.key}`}
+                className="space-y-1.5 rounded-xl border border-[#283142] bg-[#10141c] p-3"
+              >
+                <div className="text-[11px] font-bold uppercase tracking-wider text-slate-300">
+                  {group.key === 'wild' ? '🌿 Selvatici' : `👤 ${group.label}`}
+                </div>
+                <div className="space-y-1">
+                  {group.items.map((item) => {
+                    const mon = 'pokemon' in item ? item.pokemon : item;
+                    const refId = 'refId' in item ? item.refId : item.instanceId;
+                    const isInAction = attackerRefId === refId;
+                    const isTarget = defenderRefId === refId;
+                    return (
+                      <div
+                        key={`switch-item-${refId}`}
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#283142] bg-[#151922] px-2.5 py-1.5"
+                      >
+                        <div className="min-w-0">
+                          <span className="font-semibold text-slate-100">
+                            {formatCombatantDisplayName(mon)}
+                          </span>{' '}
+                          <span className="font-mono-num text-[10px] text-slate-400">
+                            ({mon.currentHp} PS)
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            disabled={isInAction}
+                            onClick={() =>
+                              handleSwitchCombatant('attacker', refId)
+                            }
+                            className="rounded bg-amber-500/20 px-2 py-0.5 text-[10px] font-bold text-amber-200 hover:bg-amber-400 hover:text-slate-950 disabled:opacity-45"
+                          >
+                            {isInAction ? 'In azione' : '🎯 In azione'}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isTarget}
+                            onClick={() =>
+                              handleSwitchCombatant('defender', refId)
+                            }
+                            className="rounded bg-sky-500/20 px-2 py-0.5 text-[10px] font-bold text-sky-200 hover:bg-sky-400 hover:text-slate-950 disabled:opacity-45"
+                          >
+                            {isTarget ? 'Bersaglio' : '⊕ Bersaglio'}
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* TAB 3 — Reazioni Rapide, Spesa PV, Borsa in Lotta & Fine Round */}
+      {masterArenaTab === 'actions' && (
+        <section
+          id="arena-bag-section"
+          aria-label="Azioni rapide, PV, Borsa e Fine Round"
+          className="space-y-3 rounded-2xl border border-[#283142] bg-[#151922] p-4 text-xs"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-bold text-slate-100">
+                🛡️ Azioni, Reazioni, PV &amp; Borsa in Lotta
+              </h2>
+              <p className="text-[11px] text-slate-400">
+                Reazioni difensive, spesa Punti Volontà, oggetti curativi dalla
+                borsa e chiusura del round.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={handleEndRound}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-3.5 py-1.5 text-xs font-bold text-slate-950 hover:bg-amber-400"
+            >
+              <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Chiudi Round / Fine Round (R{activeArena.round})</span>
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+            {/* Reazioni rapide & PV */}
+            <div className="space-y-2 rounded-xl border border-[#283142] bg-[#10141c] p-3">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                Reazioni Rapide &amp; Resisti al Dolore (PV)
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                <button
+                  type="button"
+                  disabled={!effectiveAccuracyResult?.hit}
+                  onClick={() => handleReaction('evasion')}
+                  className="rounded-lg bg-sky-500 px-3 py-1.5 text-xs font-bold text-slate-950 hover:bg-sky-400 disabled:opacity-40"
+                >
+                  💨 Schiva
+                </button>
+                <button
+                  type="button"
+                  disabled={
+                    !effectiveAccuracyResult?.hit ||
+                    selectedMove?.category === 'Support'
+                  }
+                  onClick={() => handleReaction('clash')}
+                  className="rounded-lg border border-sky-400/50 bg-[#151922] px-3 py-1.5 text-xs font-bold text-sky-100 hover:bg-[#1e2636] disabled:opacity-40"
+                >
+                  ⚔️ Contrasta
+                </button>
+                {attacker && attackerRefId && (
+                  <button
+                    type="button"
+                    disabled={attacker.currentWill <= 0}
+                    onClick={() => {
+                      mutateCombatantPokemon(attackerRefId, (p) => ({
+                        ...p,
+                        currentWill: Math.max(0, p.currentWill - 1),
+                      }));
+                      patchLiveBattle({
+                        sceneIgnoredPain: {
+                          ...effectiveSceneIgnoredPain,
+                          [attacker.instanceId]: Math.min(
+                            3,
+                            attackerIgnoredPain + 1,
+                          ),
+                        },
+                      });
+                      logCombatEvent(
+                        'info',
+                        `✨ ${formatCombatantDisplayName(attacker)} spende 1 PV (Resisti al Dolore / Successo automatico).`,
+                      );
+                    }}
+                    className="rounded-lg border border-violet-400/50 bg-violet-500/15 px-3 py-1.5 text-xs font-bold text-violet-100 hover:bg-violet-500/25 disabled:opacity-40"
+                  >
+                    ✨ Spendi 1 PV ({formatCombatantDisplayName(attacker)}:{' '}
+                    {attacker.currentWill} PV)
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* Borsa in lotta */}
+            <div className="space-y-2 rounded-xl border border-[#283142] bg-[#10141c] p-3">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                🎒 Borsa in Lotta (su{' '}
+                {attacker ? formatCombatantDisplayName(attacker) : '—'})
+              </div>
+              {(() => {
+                const normTrainer = normalizeTrainer(trainer);
+                const usable = data.items.filter(
+                  (it) =>
+                    it.inBattleUsable &&
+                    (it.category === 'healing' ||
+                      it.category === 'status' ||
+                      it.category === 'berry') &&
+                    getInventoryCount(normTrainer, it.id) > 0,
+                );
+                if (!attacker || !attackerSpecies || !attackerRefId) {
+                  return (
+                    <p className="text-[11px] text-slate-400">
+                      Seleziona un Pokémon in azione per usare oggetti dalla
+                      borsa.
+                    </p>
+                  );
+                }
+                if (usable.length === 0) {
+                  return (
+                    <p className="text-[11px] text-slate-400">
+                      Nessun oggetto curativo o bacca disponibile nella borsa
+                      dell&apos;Allenatore.
+                    </p>
+                  );
+                }
+                return (
+                  <div className="flex flex-wrap gap-1.5">
+                    {usable.slice(0, 8).map((item) => (
+                      <button
+                        key={`tab3-bag-${item.id}`}
+                        type="button"
+                        onClick={() => {
+                          const res = applyItemToPokemon(
+                            normTrainer,
+                            attacker,
+                            attackerSpecies,
+                            item,
+                            activeDefenseMode,
+                            { inBattle: true, consumeFromBag: true },
+                          );
+                          if (res.ok) {
+                            updateTrainer({
+                              inventory: res.updatedTrainer.inventory,
+                            });
+                            mutateCombatantPokemon(
+                              attackerRefId,
+                              res.updatedPokemon,
+                            );
+                          }
+                          logCombatEvent('info', res.messageIt);
+                        }}
+                        className="rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1 text-[11px] font-semibold text-emerald-100 hover:bg-emerald-500/25"
+                      >
+                        {item.nameIt} (×{getInventoryCount(normTrainer, item.id)}
+                        )
+                      </button>
+                    ))}
+                  </div>
+                );
+              })()}
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* TAB 4 — Override Rapidi Master & Controlli Meteo/Reset */}
+      {masterArenaTab === 'controls' && (
+        <section
+          aria-label="Override rapidi Master e Reset"
+          className="space-y-3 rounded-2xl border border-[#283142] bg-[#151922] p-4 text-xs"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-300">
+              <SlidersHorizontal
+                className="h-3.5 w-3.5 text-amber-400"
+                aria-hidden="true"
+              />
+              Override Rapidi Master
+            </span>
+            <button
+              type="button"
+              onClick={handleResetEncounterUnified}
+              className="rounded-lg border border-rose-500/45 bg-rose-500/15 px-3 py-1 text-xs font-bold text-rose-200 hover:bg-rose-500/25"
+            >
+              Reset Arena
+            </button>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {(
+              [
+                {
+                  key: 'allowFreeTransformations',
+                  label: 'Trasformazioni libere',
+                  activeClass:
+                    'border-fuchsia-400/60 bg-fuchsia-500/20 text-fuchsia-100',
+                },
+                {
+                  key: 'dynamaxSpotActive',
+                  label: 'Punto Dynamax attivo',
+                  activeClass:
+                    'border-rose-400/60 bg-rose-500/20 text-rose-100',
+                },
+                {
+                  key: 'hideMoveEffectiveness',
+                  label: 'Nascondi efficacia mosse',
+                  activeClass:
+                    'border-amber-400/60 bg-amber-500/20 text-amber-100',
+                },
+                {
+                  key: 'freePokeballs',
+                  label: 'Poké Ball illimitate',
+                  activeClass:
+                    'border-emerald-400/60 bg-emerald-500/20 text-emerald-100',
+                },
+              ] as Array<{
+                key: keyof MasterBattleOptions;
+                label: string;
+                activeClass: string;
+              }>
+            ).map((opt) => {
+              const active = Boolean(masterBattleOptions[opt.key]);
+              return (
+                <button
+                  key={opt.key}
+                  type="button"
+                  role="switch"
+                  aria-checked={active}
+                  onClick={() =>
+                    patchMasterOptionsUnified({ [opt.key]: !active })
+                  }
+                  className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold transition-colors ${
+                    active
+                      ? opt.activeClass
+                      : 'border-[#303a4f] bg-[#10141c] text-slate-300 hover:bg-[#1c222e]'
+                  }`}
+                >
+                  <span
+                    className={`h-2 w-2 rounded-full ${
+                      active ? 'bg-current' : 'bg-slate-600'
+                    }`}
+                    aria-hidden="true"
+                  />
+                  <span>{opt.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
       {/* Blocco 4: Campo, Barriere, Trappole, Multi-Colpo, 2 Turni, Reazioni & Fuga */}
-      <details className="rounded-2xl border border-[#283142] bg-[#151922] px-4 py-3 text-xs">
+      {(masterArenaTab === 'controls' ||
+        masterArenaTab === 'actions' ||
+        (masterArenaTab === 'fight' &&
+          selectedMove &&
+          (detectMoveMultiHit(selectedMove) > 1 ||
+            Boolean(detectMoveTwoTurn(selectedMove))))) && (
+      <details open className="rounded-2xl border border-[#283142] bg-[#151922] px-4 py-3 text-xs">
         <summary className="flex cursor-pointer flex-wrap items-center justify-between gap-2 font-bold text-slate-200">
           <span>
             Combattimento Avanzato — Campo, Barriere, Trappole, Reazioni &amp; Fuga
@@ -10397,7 +11590,9 @@ export function ArenaTab({
           </span>
         </summary>
 
-        <div className="mt-3 grid grid-cols-1 gap-3 border-t border-[#283142] pt-3 md:grid-cols-3">
+        <div className="mt-3 grid grid-cols-1 gap-3 border-t border-[#283142] pt-3 md:grid-cols-2">
+          {masterArenaTab === 'controls' && (
+          <>
           {/* Terrain & Screens */}
           <div className="space-y-2 rounded-xl border border-[#283142] bg-[#10141c] p-3">
             <label
@@ -10627,9 +11822,12 @@ export function ArenaTab({
               Applica Trappole all&apos;Ingresso del Difensore
             </button>
           </div>
+          </>
+          )}
 
           {/* Multi-Hit, 2-Turn, Reaction Moves & Flee */}
-          <div className="space-y-2 rounded-xl border border-[#283142] bg-[#10141c] p-3">
+          {(masterArenaTab === 'fight' || masterArenaTab === 'actions') && (
+          <div className="space-y-2 rounded-xl border border-[#283142] bg-[#10141c] p-3 md:col-span-2">
             <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
               Azioni Speciali (Multi-Colpo / 2 Turni / Reazioni / Fuga)
             </div>
@@ -10753,7 +11951,9 @@ export function ArenaTab({
               </div>
             )}
 
-            {/* Defender Reaction Moves */}
+            {/* Defender Reaction Moves & Flee (Tab 3: Azioni) */}
+            {masterArenaTab === 'actions' && (
+            <>
             {defender &&
               (() => {
                 const attackerEffectiveTypes: PokemonType[] =
@@ -10881,12 +12081,16 @@ export function ArenaTab({
                 </div>
               )}
             </div>
+            </>
+            )}
           </div>
+          )}
         </div>
       </details>
+      )}
 
       {/* Blocco 1 (alpha-1.0.S): Trasformazioni in Lotta & Morfosintonia */}
-      {attacker && attackerSpecies && attackerRefId && (
+      {masterArenaTab === 'fight' && attacker && attackerSpecies && attackerRefId && (
         <details className="rounded-2xl border border-purple-500/30 bg-[#151922] px-4 py-3 text-xs">
           <summary className="flex cursor-pointer flex-wrap items-center justify-between gap-2 font-bold text-purple-200">
             <span>
@@ -11107,15 +12311,20 @@ export function ArenaTab({
       )}
 
       {/* Blocco 2 (alpha-1.0.S): Lotte Multiple/Orde, Riparo, Manovre Neutrali, Ambiente & Disobbedienza */}
-      {attacker && attackerSpecies && attackerRefId && (
+      {masterArenaTab !== 'fight' && attacker && attackerSpecies && attackerRefId && (
         <details
+          open
           id="arena-maneuvers-section"
           className="rounded-2xl border border-[#283142] bg-[#151922] p-3.5"
         >
           <summary className="flex cursor-pointer list-none items-center justify-between gap-2 text-xs font-bold text-slate-200">
             <span className="inline-flex items-center gap-2">
               <Users className="h-4 w-4 text-sky-400" aria-hidden="true" />
-              Lotte Multiple (2v2/Orda), Manovre Neutrali, Riparo &amp; Ambiente
+              {masterArenaTab === 'switch'
+                ? 'Bersagli Extra (2v2 / Orda)'
+                : masterArenaTab === 'controls'
+                  ? 'Riparo (Cover) & Sfide Ambientali'
+                  : 'Manovre Neutrali (Pokémon / Allenatore)'}
             </span>
             <span className="text-[11px] font-normal text-slate-400">
               {(activeBattlefield.extraDefenderIds?.length ?? 0) > 0
@@ -11131,26 +12340,9 @@ export function ArenaTab({
           </summary>
 
           <div className="mt-3 space-y-3 border-t border-[#283142] pt-3">
-            {/* Disobbedienza alert */}
-            {combatDisobedienceInfo?.requiresCheck && (
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/45 bg-amber-500/10 px-3 py-2 text-xs text-amber-100">
-                <div>
-                  <span className="font-bold">⚠️ Rischio Disobbedienza:</span>{' '}
-                  {combatDisobedienceInfo.reasonIt} (Difficoltà{' '}
-                  {combatDisobedienceInfo.difficulty})
-                </div>
-                <button
-                  type="button"
-                  onClick={handleRollCombatDisobedience}
-                  className="rounded-lg bg-amber-500/25 px-2.5 py-1 text-[11px] font-bold text-amber-50 hover:bg-amber-500/35"
-                >
-                  🎲 Tira Obbedienza
-                </button>
-              </div>
-            )}
-
-            <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+            <div className="grid grid-cols-1 gap-3">
               {/* Schieramenti Multipli / Orda */}
+              {masterArenaTab === 'switch' && (
               <div className="space-y-2 rounded-xl border border-[#283142] bg-[#10141c] p-3">
                 <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-slate-400">
                   <span>Schieramento 2v2 / Orda</span>
@@ -11292,8 +12484,10 @@ export function ArenaTab({
                     </button>
                   )}
               </div>
+              )}
 
               {/* Riparo & Sfide Ambientali */}
+              {masterArenaTab === 'controls' && (
               <div className="space-y-2 rounded-xl border border-[#283142] bg-[#10141c] p-3">
                 <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
                   Riparo (Cover) &amp; Sfida Ambientale
@@ -11345,8 +12539,10 @@ export function ArenaTab({
                     )}
                 </div>
               </div>
+              )}
 
               {/* Manovre Neutrali */}
+              {masterArenaTab === 'actions' && (
               <div className="space-y-2 rounded-xl border border-[#283142] bg-[#10141c] p-3">
                 <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
                   Manovre Neutrali (Pokémon / Allenatore)
@@ -11394,6 +12590,7 @@ export function ArenaTab({
                   )}
                 </div>
               </div>
+              )}
             </div>
           </div>
         </details>
@@ -11440,6 +12637,7 @@ export function ArenaTab({
       )}
 
       {/* Barra Schieramenti 1v1 / 2v2 / Orda & Campo Multi-Slot (Blocco 2.4-C) */}
+      {masterArenaTab === 'switch' && (
       <section
         aria-label="Schieramento Lotta"
         className="space-y-3 rounded-2xl border border-[#283142] bg-[#151922] px-4 py-3 text-xs"
@@ -11728,8 +12926,10 @@ export function ArenaTab({
           </div>
         )}
       </section>
+      )}
 
-      {/* Combatant Cards */}
+      {/* Combatant Cards (Controlli Manuali PS/PV/Stati/Modificatori — Tab 4: Controlli Master & Campo) */}
+      {masterArenaTab === 'controls' && (
       <div
         id="arena-combatants-section"
         className="grid grid-cols-1 gap-4 lg:grid-cols-2"
@@ -11769,13 +12969,19 @@ export function ArenaTab({
           activeArena.defenderModifierChannels,
         )}
       </div>
+      )}
 
-      {/* Combat Action Engine */}
-      {attacker && defender && attackerSpecies && defenderSpecies && (
+      {/* Combat Action Engine (Tab 1: Lotta) & Capture Calculator (Tab 3: Azioni) */}
+      {(masterArenaTab === 'fight' || masterArenaTab === 'actions') &&
+        attacker &&
+        defender &&
+        attackerSpecies &&
+        defenderSpecies && (
         <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
+          {masterArenaTab === 'fight' && (
           <section
             aria-label="Motore di Attacco"
-            className="space-y-4 rounded-2xl border border-[#283142] bg-[#151922] p-5 xl:col-span-7"
+            className="space-y-4 rounded-2xl border border-[#283142] bg-[#151922] p-5 xl:col-span-12"
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="flex items-center gap-2 text-lg font-bold text-slate-100">
@@ -11885,53 +13091,119 @@ export function ArenaTab({
               );
             })()}
 
-            {/* Move Selector */}
-            <div className="space-y-2">
-              <label
-                htmlFor="arena-move-select"
-                className="block text-xs font-medium text-slate-300"
-              >
-                Mossa di {attacker.nickname}
-              </label>
-              <select
+            {/* Move Selector — Griglia Visuale Mosse a 2 Colonne (stile Videogioco) */}
+            <div className="space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-bold uppercase tracking-wider text-slate-300">
+                  Mosse di {formatCombatantDisplayName(attacker)}
+                </span>
+                <span className="text-[11px] text-slate-400">
+                  {attacker.knownMoveIds.length} mosse conosciute
+                </span>
+              </div>
+              <div
                 id="arena-move-select"
-                value={activeMoveId}
-                onChange={(e) => {
-                  clearActivePendingReaction();
-                  setHitResolved(false);
-                  setWillSpentForRoll(false);
-                  setOverrideOutOfRange(false);
-                  setManualTargetIds(undefined);
-                  setLastMultiHitSummary(null);
-                  patchLiveBattle({
-                    selectedMoveId: e.target.value,
-                    accuracyResult: null,
-                    reactionResult: null,
-                    damageResult: null,
-                    damageApplied: false,
-                    effectsApplied: false,
-                  });
-                }}
-                className="w-full rounded-lg border border-[#303a4f] bg-[#10141c] px-3 py-2 text-sm font-medium text-slate-100"
+                role="radiogroup"
+                aria-label={`Mosse di ${formatCombatantDisplayName(attacker)}`}
+                className="grid grid-cols-1 gap-2 sm:grid-cols-2"
               >
                 {attacker.knownMoveIds.map((mId) => {
                   const m = data.movesMap[mId];
                   if (!m) return null;
+                  const isSelected = activeMoveId === m.id;
                   const cat =
                     m.category === 'Physical'
-                      ? 'Fis'
+                      ? 'Fisico'
                       : m.category === 'Special'
-                        ? 'Spe'
-                        : 'Sup';
+                        ? 'Speciale'
+                        : 'Supporto';
+                  const typeColor =
+                    data.typeChart[m.type]?.color ?? '#64748b';
+                  const eff =
+                    !masterBattleOptions.hideMoveEffectiveness &&
+                    m.category !== 'Support'
+                      ? getMoveEffectivenessPreview(
+                          m,
+                          defender,
+                          defenderSpecies,
+                          data.typeChart,
+                          {
+                            defenderTransform:
+                              activeBattlefield.defenderTransform,
+                            attackerAbilityId: getEffectiveAbilityId(attacker),
+                            weather: activeWeather,
+                          },
+                        )
+                      : null;
+                  const isMultiHit = detectMoveMultiHit(m) > 1;
                   return (
-                    <option key={m.id} value={m.id}>
-                      {m.nameIt} ({data.typeChart[m.type]?.nameIt ?? m.type} •{' '}
-                      {cat}
-                      {m.power > 0 ? ` • Pot ${m.power}` : ''})
-                    </option>
+                    <button
+                      key={m.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={isSelected}
+                      onClick={() => {
+                        clearActivePendingReaction();
+                        setHitResolved(false);
+                        setWillSpentForRoll(false);
+                        setOverrideOutOfRange(false);
+                        setManualTargetIds(undefined);
+                        setLastMultiHitSummary(null);
+                        patchLiveBattle({
+                          selectedMoveId: m.id,
+                          accuracyResult: null,
+                          reactionResult: null,
+                          damageResult: null,
+                          damageApplied: false,
+                          effectsApplied: false,
+                        });
+                      }}
+                      style={{
+                        borderLeftColor: typeColor,
+                        borderLeftWidth: '4px',
+                      }}
+                      className={`flex flex-col gap-1.5 rounded-xl border px-3 py-2.5 text-left transition-all ${
+                        isSelected
+                          ? 'border-amber-400/80 bg-amber-500/12 shadow-[0_0_0_1px_rgba(251,191,36,0.3)]'
+                          : 'border-[#2c364b] bg-[#10141c] hover:border-slate-500 hover:bg-[#171e2c]'
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <span className="truncate text-sm font-bold text-slate-100">
+                          {m.nameIt}
+                        </span>
+                        <TypeBadge
+                          type={m.type}
+                          typeChart={data.typeChart}
+                          size="sm"
+                        />
+                      </div>
+                      <div className="flex flex-wrap items-center justify-between gap-1.5 text-[11px]">
+                        <span className="text-slate-300">
+                          {cat}
+                          {m.power > 0 ? ` • Pot ${m.power}` : ''}
+                          {isMultiHit ? ` • ×${detectMoveMultiHit(m)}` : ''}
+                        </span>
+                        {eff && (
+                          <span
+                            className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${
+                              eff.immune
+                                ? 'bg-slate-700/80 text-slate-300'
+                                : eff.modifier > 0
+                                  ? 'bg-emerald-500/20 text-emerald-200'
+                                  : eff.modifier < 0
+                                    ? 'bg-rose-500/20 text-rose-200'
+                                    : 'bg-slate-800/80 text-slate-400'
+                            }`}
+                          >
+                            {eff.labelIt}
+                          </span>
+                        )}
+                      </div>
+                    </button>
                   );
                 })}
-              </select>
+              </div>
 
               {selectedMove && (
                 <div className="rounded-lg border border-[#283142] bg-[#10141c] p-3 text-xs text-slate-300">
@@ -12905,12 +14177,14 @@ export function ArenaTab({
               )}
             </div>
           </section>
+          )}
 
-          {/* Capture Calculator */}
+          {/* Capture Calculator (Tab 3: Azioni, Reazioni & Cattura) */}
+          {masterArenaTab === 'actions' && (
           <section
             id="arena-capture-section"
             aria-label="Sezione Tenta Cattura"
-            className="space-y-4 rounded-2xl border border-[#283142] bg-[#151922] p-5 xl:col-span-5"
+            className="space-y-4 rounded-2xl border border-[#283142] bg-[#151922] p-5 xl:col-span-12"
           >
             <div className="flex items-center justify-between gap-2">
               <h2 className="flex items-center gap-2 text-lg font-bold text-slate-100">
@@ -13214,52 +14488,9 @@ export function ArenaTab({
               </div>
             )}
           </section>
+          )}
         </div>
       )}
-
-      {/* Combat Log */}
-      <section
-        aria-label="Registro di lotta"
-        className="rounded-2xl border border-[#283142] bg-[#151922] p-4"
-      >
-        <div className="mb-3 flex items-center justify-between">
-          <h2 className="text-sm font-bold text-slate-200">
-            Registro di Lotta
-          </h2>
-          <button
-            type="button"
-            onClick={() => {
-              if (isLive) void clearRoomLog();
-              else clearCombatLog();
-            }}
-            className="inline-flex items-center gap-1 rounded-md border border-[#303a4f] bg-[#1c222e] px-2.5 py-1 text-xs text-slate-300 hover:bg-[#262f40]"
-          >
-            <Trash2 className="h-3 w-3" aria-hidden="true" />
-            <span>Pulisci</span>
-          </button>
-        </div>
-
-        {activeArena.combatLog.length === 0 ? (
-          <p className="text-xs text-slate-400">
-            Nessuna azione registrata in questo incontro. Tira Precisione,
-            Danni o Cattura per vedere il log dettagliato.
-          </p>
-        ) : (
-          <ul className="max-h-56 space-y-1.5 overflow-y-auto pr-1 text-xs">
-            {activeArena.combatLog.map((entry) => (
-              <li
-                key={entry.id}
-                className="flex items-start gap-2 rounded-lg border border-[#202736] bg-[#10141c] px-3 py-1.5"
-              >
-                <span className="font-mono-num shrink-0 text-[11px] text-slate-400">
-                  [R{entry.round}] {entry.timestamp}
-                </span>
-                <span className="text-slate-200">{entry.text}</span>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
     </div>
   );
 }
