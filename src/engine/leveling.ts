@@ -521,7 +521,7 @@ export function generateWildPokemon(
       options.instanceId ??
       `wild-${species.id}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
     speciesId: species.id,
-    nickname: options.nickname?.trim() || `${species.name} Selvatico`,
+    nickname: options.nickname?.trim() || species.name,
     rank,
     abilityId: chosenAbility,
     nature: chosenNature,
@@ -617,6 +617,10 @@ export function parseEvolutionInfo(species: PokemonSpecies): ParsedEvolutionInfo
   };
 }
 
+function isMegaFormSpecies(species: PokemonSpecies): boolean {
+  return species.id.startsWith('mega-');
+}
+
 export function findEvolutionCandidates(
   species: PokemonSpecies,
   pokedex: PokemonSpecies[],
@@ -627,26 +631,52 @@ export function findEvolutionCandidates(
 
   // 1. Direct name match inside evolutionInfoIt
   for (const sp of pokedex) {
-    if (seen.has(sp.id)) continue;
+    if (seen.has(sp.id) || isMegaFormSpecies(sp)) continue;
     if (sp.name.length >= 3 && infoLower.includes(sp.name.toLowerCase())) {
       candidates.push(sp);
       seen.add(sp.id);
     }
   }
 
-  // 2. Nearby dex numbers with next evolutionary stage
+  // 2. Contiguous nearby dex numbers respecting evolutionary-line boundaries
   if (candidates.length === 0 && species.evolutiveStage !== 'Final') {
     const nextStage = species.evolutiveStage === 'First' ? 'Second' : 'Final';
+    const byDex = new Map<number, PokemonSpecies[]>();
     for (const sp of pokedex) {
-      if (seen.has(sp.id)) continue;
-      if (
-        sp.dexNumber > species.dexNumber &&
-        sp.dexNumber <= species.dexNumber + 3 &&
-        (sp.evolutiveStage === nextStage || sp.evolutiveStage === 'Final')
-      ) {
+      if (seen.has(sp.id) || isMegaFormSpecies(sp)) continue;
+      if (sp.dexNumber > species.dexNumber && sp.dexNumber <= species.dexNumber + 3) {
+        const list = byDex.get(sp.dexNumber) ?? [];
+        list.push(sp);
+        byDex.set(sp.dexNumber, list);
+      }
+    }
+
+    for (let dex = species.dexNumber + 1; dex <= species.dexNumber + 3; dex++) {
+      const group = byDex.get(dex);
+      if (!group || group.length === 0) break;
+
+      // Stop if a new evolutionary line starts here (e.g. Fletchling between Bunnelby and Fletchinder)
+      const startsNewLine = group.some((sp) => sp.evolutiveStage === 'First');
+      if (startsNewLine) break;
+
+      const stageMatches = group.filter(
+        (sp) => sp.evolutiveStage === nextStage || sp.evolutiveStage === 'Final',
+      );
+      if (stageMatches.length === 0) break;
+
+      // Prefer immediate next stage when present in the same dex number
+      const hasImmediate = stageMatches.some((sp) => sp.evolutiveStage === nextStage);
+      const selected = hasImmediate
+        ? stageMatches.filter((sp) => sp.evolutiveStage === nextStage)
+        : stageMatches;
+
+      for (const sp of selected) {
         candidates.push(sp);
         seen.add(sp.id);
       }
+
+      // Once we match the next evolutionary step (Second or Final), do not bleed into subsequent lines
+      break;
     }
   }
 

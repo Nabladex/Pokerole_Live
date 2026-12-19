@@ -82,6 +82,12 @@ import {
   makeCombatantRef,
   normalizeRoomCode,
   parseCombatantRef,
+  applyGiftPokemonInRoomDoc,
+  applyMasterMovePlayerPokemonInRoomDoc,
+  applyMasterUpdatePlayerPokemonInRoomDoc,
+  applyMasterUpdatePlayerTrainerInRoomDoc,
+  findRoomNameConflict,
+  isPlaceholderTrainerName,
   resolveRoomCombatant,
   stripUndefined,
   type RoomDocument,
@@ -3182,4 +3188,264 @@ describe('v3.0.0 Blocco 3.0-C - Sync Live, Campagna, Gare & Snapshot', () => {
     expect(parseLiveRoomSnapshotJson('{"format":"other"}').ok).toBe(false);
   });
 });
+
+describe('Blocco 3.1-A: lockManualPokedexAdd, regalo Pokemon, edit Master giocatori, sync NPC e anti-duplicati', () => {
+  function makeLocalPkmn(instanceId: string, speciesId: string): PokemonInstance {
+    return normalizePokemonInstance({
+      instanceId,
+      speciesId,
+      nickname: speciesId,
+      rank: 'starter',
+      abilityId: 'none',
+      nature: 'Ardita',
+      attributes: { strength: 2, dexterity: 2, vitality: 2, special: 2, insight: 2 },
+      socialAttributes: { tough: 1, cool: 1, beauty: 1, cute: 1, clever: 1 },
+      skills: {
+        brawl: 0,
+        channel: 0,
+        clash: 0,
+        evasion: 0,
+        alert: 0,
+        athletic: 0,
+        nature: 0,
+        stealth: 0,
+        charm: 0,
+        etiquette: 0,
+        intimidate: 0,
+        perform: 0,
+      },
+      currentHp: 6,
+      currentWill: 4,
+      trainingPoints: 0,
+      happiness: 2,
+      loyalty: 2,
+      knownMoveIds: ['tackle'],
+      statuses: [],
+    });
+  }
+
+  function makeLocalRoom(): RoomDocument {
+    return normalizeRoomDocument({
+      roomCode: 'TEST31',
+      hostId: 'host-1',
+      createdAt: 1,
+      updatedAt: 1,
+      defenseMode: 'videogame',
+      weather: 'none',
+      players: {},
+      wildRoster: [],
+      npcRoster: [],
+      arena: createEmptyArenaState(),
+      liveBattle: createEmptyLiveBattle(),
+    });
+  }
+
+  it('normalizza e persiste lockManualPokedexAdd a false di default', () => {
+    expect(DEFAULT_MASTER_BATTLE_OPTIONS.lockManualPokedexAdd).toBe(false);
+    expect(normalizeMasterBattleOptions(undefined).lockManualPokedexAdd).toBe(false);
+    expect(normalizeMasterBattleOptions({ lockManualPokedexAdd: true }).lockManualPokedexAdd).toBe(true);
+    expect(buildMasterBattleOptionsFirestoreFields({ lockManualPokedexAdd: true })).toEqual({
+      'arena.lockManualPokedexAdd': true,
+    });
+  });
+
+  it('consegna un Pokemon regalo in Squadra (< 6) o nel Box PC (>= 6) e aggiorna Pokedex e log', () => {
+    const baseRoom = makeLocalRoom();
+    const playerId = 'p-gift';
+    const roomWithPlayer: RoomDocument = {
+      ...baseRoom,
+      players: {
+        ...baseRoom.players,
+        [playerId]: {
+          playerId,
+          trainerName: 'Misty',
+          trainerRank: 'rookie',
+          role: 'player',
+          team: [makeLocalPkmn('star-1', 'staryu')],
+          pcBox: [],
+          joinedAt: 1,
+          updatedAt: 1,
+          lastPatchId: 'init',
+        },
+      },
+    };
+
+    const giftRes = applyGiftPokemonInRoomDoc(
+      roomWithPlayer,
+      playerId,
+      { ...makeLocalPkmn('gift-1', 'psyduck'), isWild: true },
+      { sourceLabel: 'Ricompensa palestra' },
+      'patch-gift-1',
+      5000,
+    );
+    expect(giftRes.ok).toBe(true);
+    expect(giftRes.destination).toBe('added_to_team');
+    expect(giftRes.updatedEntry?.team).toHaveLength(2);
+    expect(giftRes.updatedEntry?.pokedex?.caughtSpeciesIds).toContain('psyduck');
+    expect(giftRes.logEntry?.text).toContain('Misty');
+    expect(giftRes.logEntry?.text).toContain('in Squadra');
+
+    // Con squadra piena (6) va nel Box PC
+    const fullRoom: RoomDocument = {
+      ...roomWithPlayer,
+      players: {
+        ...roomWithPlayer.players,
+        [playerId]: {
+          ...roomWithPlayer.players[playerId],
+          team: Array.from({ length: 6 }, (_, i) => makeLocalPkmn(`t-${i}`, 'staryu')),
+        },
+      },
+    };
+    const giftToPc = applyGiftPokemonInRoomDoc(
+      fullRoom,
+      playerId,
+      makeLocalPkmn('gift-2', 'horsea'),
+      undefined,
+      'patch-gift-2',
+      6000,
+    );
+    expect(giftToPc.ok).toBe(true);
+    expect(giftToPc.destination).toBe('sent_to_pc');
+    expect(giftToPc.updatedEntry?.pcBox).toHaveLength(1);
+    expect(giftToPc.logEntry?.text).toContain('nel Box PC');
+  });
+
+  it('consente al Master di modificare Pokemon, spostarli tra Squadra/Box PC e modificare la scheda Allenatore', () => {
+    const baseRoom = makeLocalRoom();
+    const playerId = 'p-edit';
+    const room: RoomDocument = {
+      ...baseRoom,
+      players: {
+        ...baseRoom.players,
+        [playerId]: {
+          playerId,
+          trainerName: 'Brock',
+          trainerRank: 'standard',
+          role: 'player',
+          money: 200,
+          team: [makeLocalPkmn('b-1', 'onix'), makeLocalPkmn('b-2', 'geodude')],
+          pcBox: [makeLocalPkmn('b-pc', 'zubat')],
+          joinedAt: 1,
+          updatedAt: 1,
+          lastPatchId: 'init',
+        },
+      },
+    };
+
+    const upd = applyMasterUpdatePlayerPokemonInRoomDoc(
+      room,
+      playerId,
+      'b-1',
+      { currentHp: 2, notes: 'Stanco' },
+      'team',
+      'p-upd-1',
+      7000,
+    );
+    expect(upd.ok).toBe(true);
+    expect(upd.updatedPokemon?.currentHp).toBe(2);
+    expect(upd.updatedEntry?.lastPatchId).toBe('p-upd-1');
+
+    const moveToPc = applyMasterMovePlayerPokemonInRoomDoc(
+      room,
+      playerId,
+      'b-2',
+      'to_pc',
+      'p-move-1',
+      7100,
+    );
+    expect(moveToPc.ok).toBe(true);
+    expect(moveToPc.updatedEntry?.team).toHaveLength(1);
+    expect(moveToPc.updatedEntry?.pcBox).toHaveLength(2);
+
+    const trainerUpd = applyMasterUpdatePlayerTrainerInRoomDoc(
+      room,
+      playerId,
+      { money: 500, badges: 2 },
+      'p-tr-1',
+      7200,
+    );
+    expect(trainerUpd.ok).toBe(true);
+    expect(trainerUpd.updatedEntry?.money).toBe(500);
+    expect(trainerUpd.updatedEntry?.badges).toBe(2);
+    expect(trainerUpd.firestoreFields?.[`players.${playerId}.money`]).toBe(500);
+  });
+
+  it('deployNpcReplacementInRoomDoc inserisce il Pokemon PNG in wildRoster e applyPokemonPatchInRoomDoc risolve il fallback NPC', () => {
+    const npcPkmn = makeLocalPkmn('npc-pkmn-1', 'vulpix');
+    const npc: NpcTrainer = {
+      id: 'npc-1',
+      name: 'Capopalestra Blaine',
+      title: 'Capopalestra',
+      rank: 'standard',
+      team: [npcPkmn],
+    };
+    const room: RoomDocument = {
+      ...makeLocalRoom(),
+      wildRoster: [],
+      npcRoster: [npc],
+    };
+
+    const deploy = deployNpcReplacementInRoomDoc(
+      room,
+      {
+        npcTrainerId: 'npc-1',
+        nextPokemonId: 'npc-pkmn-1',
+        slot: 'defender',
+      },
+      'p-npc-1',
+      8000,
+    );
+    expect(deploy.ok).toBe(true);
+    expect(deploy.nextArena?.defenderId).toBe(makeCombatantRef('wild', 'npc-pkmn-1'));
+    const nextWild = deploy.firestoreFields?.wildRoster as PokemonInstance[];
+    expect(nextWild.some((w) => w.instanceId === 'npc-pkmn-1')).toBe(true);
+
+    // Fallback per stanze legacy senza copia in wildRoster
+    const legacyPatch = applyPokemonPatchInRoomDoc(
+      room,
+      makeCombatantRef('wild', 'npc-pkmn-1'),
+      (p) => ({ ...p, currentHp: 1 }),
+      'p-npc-legacy',
+      8100,
+    );
+    expect(legacyPatch).not.toBeNull();
+    expect(legacyPatch?.target).toBe('wild');
+    expect(legacyPatch?.updatedPokemon.currentHp).toBe(1);
+  });
+
+  it('rileva nomi placeholder e conflitti di nome tra playerId diversi', () => {
+    expect(isPlaceholderTrainerName('')).toBe(true);
+    expect(isPlaceholderTrainerName('A')).toBe(true);
+    expect(isPlaceholderTrainerName('Alex')).toBe(true);
+    expect(isPlaceholderTrainerName('allenatore')).toBe(true);
+    expect(isPlaceholderTrainerName('GIOCATORE')).toBe(true);
+    expect(isPlaceholderTrainerName('Serena')).toBe(false);
+
+    const room: RoomDocument = {
+      ...makeLocalRoom(),
+      players: {
+        'id-1': {
+          playerId: 'id-1',
+          trainerName: 'Serena',
+          trainerRank: 'rookie',
+          role: 'player',
+          team: [makeLocalPkmn('s-1', 'fennekin')],
+          joinedAt: 1,
+          updatedAt: 1,
+          lastPatchId: 'init',
+        },
+      },
+    };
+
+    expect(findRoomNameConflict(room, 'serena', 'id-1')).toBeNull();
+    expect(findRoomNameConflict(room, '  SERENA ', 'id-2')).toEqual({
+      existingPlayerId: 'id-1',
+      existingName: 'Serena',
+      teamCount: 1,
+      role: 'player',
+    });
+    expect(findRoomNameConflict(room, 'Calem', 'id-2')).toBeNull();
+  });
+});
+
 
