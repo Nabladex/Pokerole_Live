@@ -223,6 +223,7 @@ export function TeamTab({ data }: TeamTabProps) {
   const roomCode = useRoomStore((s) => s.roomCode);
   const roomDoc = useRoomStore((s) => s.roomDoc);
   const roomPlayerId = useRoomStore((s) => s.playerId);
+  const roomRole = useRoomStore((s) => s.role);
   const setRoomAttacker = useRoomStore((s) => s.setRoomAttacker);
   const setRoomDefender = useRoomStore((s) => s.setRoomDefender);
   const appendRoomLog = useRoomStore((s) => s.appendRoomLog);
@@ -251,6 +252,36 @@ export function TeamTab({ data }: TeamTabProps) {
   );
   const activeDefenseMode =
     isLive && roomDoc ? roomDoc.defenseMode : defenseMode;
+  const lockManualPokedexAdd = isLive
+    ? roomDoc?.arena?.lockManualPokedexAdd
+    : arena.lockManualPokedexAdd;
+  const isPokedexAddLocked =
+    Boolean(lockManualPokedexAdd) &&
+    roomStatus === 'connected' &&
+    roomRole !== 'master';
+  const [activeSubTab, setActiveSubTab] = useState<
+    'squadra' | 'box' | 'uova' | 'compagni'
+  >('squadra');
+  const effectiveSubTab =
+    activeSubTab === 'compagni' && roomStatus !== 'connected'
+      ? 'squadra'
+      : activeSubTab;
+  const [editAccordions, setEditAccordions] = useState<{
+    identity: boolean;
+    stats: boolean;
+    moves: boolean;
+    progression: boolean;
+  }>({
+    identity: true,
+    stats: false,
+    moves: false,
+    progression: false,
+  });
+  const toggleEditAccordion = (
+    key: 'identity' | 'stats' | 'moves' | 'progression',
+  ) => {
+    setEditAccordions((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
   const normalizedTrainer = useMemo(() => normalizeTrainer(trainer), [trainer]);
 
   const activeArenaInstanceIds = useMemo(() => {
@@ -459,6 +490,7 @@ export function TeamTab({ data }: TeamTabProps) {
   }, [evolveModalOpen]);
 
   const handleOpenAddModal = () => {
+    if (isPokedexAddLocked) return;
     const sp = data.speciesMap[newSpeciesId] ?? data.pokedex[0];
     if (sp) {
       setNewSpeciesId(sp.id);
@@ -1358,14 +1390,33 @@ export function TeamTab({ data }: TeamTabProps) {
           <button
             type="button"
             onClick={handleOpenAddModal}
-            disabled={team.length >= 6}
+            disabled={team.length >= 6 || isPokedexAddLocked}
+            title={
+              isPokedexAddLocked
+                ? 'Aggiunta manuale dal Pokédex bloccata dal Master in questa Stanza Live'
+                : undefined
+            }
             className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-[#e5484d] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#f2555a] disabled:cursor-not-allowed disabled:opacity-50"
           >
             <Plus className="h-4 w-4" aria-hidden="true" />
-            <span>Aggiungi dal Pokédex ({team.length}/6)</span>
+            <span>
+              {isPokedexAddLocked
+                ? `🔒 Pokédex bloccato (${team.length}/6)`
+                : `Aggiungi dal Pokédex (${team.length}/6)`}
+            </span>
           </button>
         </div>
       </div>
+
+      {isPokedexAddLocked && (
+        <div
+          role="status"
+          className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-2.5 text-xs font-medium text-amber-100"
+        >
+          🔒 Aggiunta manuale dal Pokédex bloccata dal Master in questa Stanza
+          Live — ottieni nuovi Pokémon tramite Cattura o Regalo del Master.
+        </div>
+      )}
 
       {/* Centro Pokémon mini-popover opzioni + micro-indicatori fuori lotta */}
       {(centerOptionsOpen ||
@@ -1427,11 +1478,8 @@ export function TeamTab({ data }: TeamTabProps) {
                 <button
                   type="button"
                   onClick={() => {
+                    setActiveSubTab('uova');
                     setEggsPanelOpen(true);
-                    eggsSectionRef.current?.scrollIntoView({
-                      behavior: 'smooth',
-                      block: 'nearest',
-                    });
                   }}
                   className="inline-flex items-center gap-1.5 rounded-lg border border-amber-400/45 bg-amber-500/15 px-2.5 py-1 text-xs font-semibold text-amber-200 transition-colors hover:bg-amber-500/25"
                 >
@@ -1468,21 +1516,134 @@ export function TeamTab({ data }: TeamTabProps) {
         </div>
       )}
 
+      {/* Pill Sub-tabs principali di TeamTab */}
+      <div
+        role="tablist"
+        aria-label="Sezioni Squadra Pokémon"
+        className="flex items-center gap-2 overflow-x-auto pb-1"
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={effectiveSubTab === 'squadra'}
+          onClick={() => setActiveSubTab('squadra')}
+          className={`inline-flex shrink-0 items-center gap-2 rounded-full border px-3.5 py-2 text-xs font-semibold transition-colors ${
+            effectiveSubTab === 'squadra'
+              ? 'border-[#e5484d] bg-[#e5484d] text-white'
+              : 'border-[#283142] bg-[#151922] text-slate-300 hover:bg-[#1c222e] hover:text-white'
+          }`}
+        >
+          <span>Squadra</span>
+          <span
+            className={`font-mono-num rounded-full px-1.5 py-0.5 text-[10px] ${
+              effectiveSubTab === 'squadra'
+                ? 'bg-white/20 text-white'
+                : 'bg-[#10141c] text-slate-400'
+            }`}
+          >
+            {team.length}/6
+          </span>
+        </button>
+
+        <button
+          type="button"
+          role="tab"
+          aria-selected={effectiveSubTab === 'box'}
+          onClick={() => setActiveSubTab('box')}
+          className={`inline-flex shrink-0 items-center gap-2 rounded-full border px-3.5 py-2 text-xs font-semibold transition-colors ${
+            effectiveSubTab === 'box'
+              ? 'border-sky-500 bg-sky-600 text-white'
+              : 'border-[#283142] bg-[#151922] text-slate-300 hover:bg-[#1c222e] hover:text-white'
+          }`}
+        >
+          <Archive className="h-3.5 w-3.5" aria-hidden="true" />
+          <span>Box PC</span>
+          <span
+            className={`font-mono-num rounded-full px-1.5 py-0.5 text-[10px] ${
+              effectiveSubTab === 'box'
+                ? 'bg-white/20 text-white'
+                : 'bg-[#10141c] text-slate-400'
+            }`}
+          >
+            {box.length}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          role="tab"
+          aria-selected={effectiveSubTab === 'uova'}
+          onClick={() => setActiveSubTab('uova')}
+          className={`inline-flex shrink-0 items-center gap-2 rounded-full border px-3.5 py-2 text-xs font-semibold transition-colors ${
+            effectiveSubTab === 'uova'
+              ? 'border-amber-500 bg-amber-600 text-white'
+              : 'border-[#283142] bg-[#151922] text-slate-300 hover:bg-[#1c222e] hover:text-white'
+          }`}
+        >
+          <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+          <span>Uova &amp; Pensione</span>
+          <span
+            className={`font-mono-num rounded-full px-1.5 py-0.5 text-[10px] ${
+              effectiveSubTab === 'uova'
+                ? 'bg-white/20 text-white'
+                : readyEggsCount > 0
+                  ? 'bg-amber-500/25 text-amber-200'
+                  : 'bg-[#10141c] text-slate-400'
+            }`}
+          >
+            {readyEggsCount > 0 ? `${readyEggsCount} pronte` : eggs.length}
+          </span>
+        </button>
+
+        {roomStatus === 'connected' && (
+          <button
+            type="button"
+            role="tab"
+            aria-selected={effectiveSubTab === 'compagni'}
+            onClick={() => setActiveSubTab('compagni')}
+            className={`inline-flex shrink-0 items-center gap-2 rounded-full border px-3.5 py-2 text-xs font-semibold transition-colors ${
+              effectiveSubTab === 'compagni'
+                ? 'border-emerald-500 bg-emerald-600 text-white'
+                : 'border-[#283142] bg-[#151922] text-slate-300 hover:bg-[#1c222e] hover:text-white'
+            }`}
+          >
+            <Radio className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Compagni Live</span>
+            <span
+              className={`font-mono-num rounded-full px-1.5 py-0.5 text-[10px] ${
+                effectiveSubTab === 'compagni'
+                  ? 'bg-white/20 text-white'
+                  : 'bg-[#10141c] text-slate-400'
+              }`}
+            >
+              {otherParticipants.length}
+            </span>
+          </button>
+        )}
+      </div>
+
       {/* Team Roster Strip */}
+      {effectiveSubTab === 'squadra' && (
       <section aria-label="Elenco squadra attiva">
         {team.length === 0 ? (
           <div className="rounded-xl border border-dashed border-[#39465e] bg-[#151922] p-8 text-center">
             <p className="text-sm text-slate-300">
-              Nessun Pokémon in squadra. Aggiungi un compagno dal Pokédex o
-              catturane uno nell&apos;Arena.
+              {isPokedexAddLocked
+                ? 'Nessun Pokémon in squadra. 🔒 Aggiunta manuale dal Pokédex bloccata dal Master in questa Stanza Live — ottieni nuovi Pokémon tramite Cattura o Regalo del Master.'
+                : "Nessun Pokémon in squadra. Aggiungi un compagno dal Pokédex o catturane uno nell'Arena."}
             </p>
             <button
               type="button"
               onClick={handleOpenAddModal}
-              className="mt-4 inline-flex items-center gap-2 rounded-lg bg-[#e5484d] px-4 py-2 text-sm font-semibold text-white hover:bg-[#f2555a]"
+              disabled={isPokedexAddLocked}
+              className="mt-4 inline-flex items-center gap-2 rounded-lg bg-[#e5484d] px-4 py-2 text-sm font-semibold text-white hover:bg-[#f2555a] disabled:cursor-not-allowed disabled:opacity-50"
             >
               <Plus className="h-4 w-4" aria-hidden="true" />
-              <span>Scegli Primo Pokémon</span>
+              <span>
+                {isPokedexAddLocked
+                  ? '🔒 Aggiunta Pokédex bloccata'
+                  : 'Scegli Primo Pokémon'}
+              </span>
             </button>
             {uiRole === 'player' && (
               <button
@@ -1598,9 +1759,12 @@ export function TeamTab({ data }: TeamTabProps) {
           </div>
         )}
       </section>
+      )}
 
       {/* Box PC (N) - Sezione a scomparsa mobile-first */}
+      {effectiveSubTab === 'box' && (
       <details
+        open
         aria-label="Box PC Pokémon"
         className="group rounded-2xl border border-[#283142] bg-[#151922]"
       >
@@ -1830,8 +1994,10 @@ export function TeamTab({ data }: TeamTabProps) {
           )}
         </div>
       </details>
+      )}
 
       {/* Uova Pokémon & Schiusa 1-clic (opzionale: aperto auto se eggs.length > 0, compatto altrimenti) */}
+      {effectiveSubTab === 'uova' && (
       <section
         ref={eggsSectionRef}
         aria-label="Uova Pokémon"
@@ -2258,9 +2424,11 @@ export function TeamTab({ data }: TeamTabProps) {
           </div>
         )}
       </section>
+      )}
 
       {/* Player summary (read-only) */}
-      {uiRole === 'player' &&
+      {effectiveSubTab === 'squadra' &&
+        uiRole === 'player' &&
         !isEditMode &&
         selectedPokemon &&
         selectedSpecies &&
@@ -2299,7 +2467,10 @@ export function TeamTab({ data }: TeamTabProps) {
           />
         )}
 
-      {uiRole === 'player' && isEditMode && selectedPokemon && (
+      {effectiveSubTab === 'squadra' &&
+        uiRole === 'player' &&
+        isEditMode &&
+        selectedPokemon && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-400/40 bg-amber-400/10 px-4 py-3">
           <span className="text-sm font-semibold text-amber-100">
             Modalità Modifica: {selectedPokemon.nickname}
@@ -2315,7 +2486,8 @@ export function TeamTab({ data }: TeamTabProps) {
       )}
 
       {/* Detailed Sheet */}
-      {(uiRole !== 'player' || isEditMode) &&
+      {effectiveSubTab === 'squadra' &&
+        (uiRole !== 'player' || isEditMode) &&
         selectedPokemon &&
         selectedSpecies &&
         derived &&
@@ -2658,6 +2830,30 @@ export function TeamTab({ data }: TeamTabProps) {
             </div>
           )}
 
+          {/* Accordion 1: Identità, PS/PV, Natura & Strumento Tenuto */}
+          <div className="overflow-hidden rounded-xl border border-[#283142] bg-[#10141c]">
+            <button
+              type="button"
+              onClick={() => toggleEditAccordion('identity')}
+              aria-expanded={editAccordions.identity}
+              className="flex min-h-12 w-full items-center justify-between gap-2 px-4 py-3 text-left transition-colors hover:bg-[#191f2a]"
+            >
+              <span className="flex min-w-0 flex-wrap items-center gap-2 text-sm font-bold text-slate-100">
+                <span>1. Identità, PS/PV, Natura &amp; Strumento Tenuto</span>
+                <span className="font-mono-num rounded-md border border-[#283142] bg-[#151922] px-2 py-0.5 text-[11px] font-semibold text-slate-300">
+                  PS {selectedPokemon.currentHp}/{derived.maxHp} · PV{' '}
+                  {selectedPokemon.currentWill}/{derived.maxWill}
+                </span>
+              </span>
+              <ChevronDown
+                className={`h-4 w-4 shrink-0 text-slate-400 transition-transform ${
+                  editAccordions.identity ? 'rotate-180' : ''
+                }`}
+                aria-hidden="true"
+              />
+            </button>
+            {editAccordions.identity && (
+              <div className="space-y-4 border-t border-[#283142] p-3.5 sm:p-4">
           {/* Ability effect, held item & species info */}
           <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
             <div className="rounded-xl border border-[#283142] bg-[#10141c] p-3.5">
@@ -3042,6 +3238,43 @@ export function TeamTab({ data }: TeamTabProps) {
             ))}
           </div>
 
+              </div>
+            )}
+          </div>
+
+          {/* Accordion 2: Attributi, Abilità & Statistiche Sociali */}
+          <div className="overflow-hidden rounded-xl border border-[#283142] bg-[#10141c]">
+            <button
+              type="button"
+              onClick={() => toggleEditAccordion('stats')}
+              aria-expanded={editAccordions.stats}
+              className="flex min-h-12 w-full items-center justify-between gap-2 px-4 py-3 text-left transition-colors hover:bg-[#191f2a]"
+            >
+              <span className="flex min-w-0 flex-wrap items-center gap-2 text-sm font-bold text-slate-100">
+                <span>2. Attributi, Abilità &amp; Statistiche Sociali</span>
+                <span
+                  className={`font-mono-num rounded-md border px-2 py-0.5 text-[11px] font-semibold ${
+                    spending.attributePointsRemaining > 0 ||
+                    spending.socialPointsRemaining > 0 ||
+                    spending.skillPointsRemaining > 0
+                      ? 'border-amber-500/40 bg-amber-500/15 text-amber-200'
+                      : 'border-[#283142] bg-[#151922] text-slate-400'
+                  }`}
+                >
+                  Attr {spending.attributePointsRemaining} · Soc{' '}
+                  {spending.socialPointsRemaining} · Abil{' '}
+                  {spending.skillPointsRemaining}
+                </span>
+              </span>
+              <ChevronDown
+                className={`h-4 w-4 shrink-0 text-slate-400 transition-transform ${
+                  editAccordions.stats ? 'rotate-180' : ''
+                }`}
+                aria-hidden="true"
+              />
+            </button>
+            {editAccordions.stats && (
+              <div className="space-y-5 border-t border-[#283142] p-3.5 sm:p-4">
           {/* Attributes & Social Attributes */}
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
             <div className="space-y-2.5">
@@ -3207,6 +3440,36 @@ export function TeamTab({ data }: TeamTabProps) {
             </div>
           </div>
 
+              </div>
+            )}
+          </div>
+
+          {/* Accordion 3: Mosse Conosciute, Learnset, Ricorda Mossa / Tutor */}
+          <div className="overflow-hidden rounded-xl border border-[#283142] bg-[#10141c]">
+            <button
+              type="button"
+              onClick={() => toggleEditAccordion('moves')}
+              aria-expanded={editAccordions.moves}
+              className="flex min-h-12 w-full items-center justify-between gap-2 px-4 py-3 text-left transition-colors hover:bg-[#191f2a]"
+            >
+              <span className="flex min-w-0 flex-wrap items-center gap-2 text-sm font-bold text-slate-100">
+                <span>
+                  3. Mosse Conosciute, Learnset, Ricorda Mossa / Tutor
+                </span>
+                <span className="font-mono-num rounded-md border border-[#283142] bg-[#151922] px-2 py-0.5 text-[11px] font-semibold text-slate-300">
+                  {selectedPokemon.knownMoveIds.length}/{derived.maxKnownMoves}{' '}
+                  mosse
+                </span>
+              </span>
+              <ChevronDown
+                className={`h-4 w-4 shrink-0 text-slate-400 transition-transform ${
+                  editAccordions.moves ? 'rotate-180' : ''
+                }`}
+                aria-hidden="true"
+              />
+            </button>
+            {editAccordions.moves && (
+              <div className="border-t border-[#283142] p-3.5 sm:p-4">
           {/* Known Moves */}
           <div className="space-y-3 border-t border-[#283142] pt-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -3283,11 +3546,206 @@ export function TeamTab({ data }: TeamTabProps) {
               </div>
             )}
           </div>
+              </div>
+            )}
+          </div>
+
+          {/* Accordion 4: Progressione */}
+          <div
+            className={`overflow-hidden rounded-xl border ${
+              selectedEvolutionReadiness?.isReady ||
+              selectedPokemon.trainingPoints > 0
+                ? 'border-amber-500/45 bg-amber-500/5'
+                : 'border-[#283142] bg-[#10141c]'
+            }`}
+          >
+            <button
+              type="button"
+              onClick={() => toggleEditAccordion('progression')}
+              aria-expanded={editAccordions.progression}
+              className="flex min-h-12 w-full items-center justify-between gap-2 px-4 py-3 text-left transition-colors hover:bg-[#191f2a]"
+            >
+              <span className="flex min-w-0 flex-wrap items-center gap-2 text-sm font-bold text-slate-100">
+                <span>
+                  4. Progressione: Level Up, Evoluzione, Vitamine, Superare i
+                  Limiti &amp; Riallenamento
+                </span>
+                {selectedEvolutionReadiness?.isReady && (
+                  <span className="rounded-full border border-purple-400/50 bg-purple-500/20 px-2 py-0.5 text-[10px] font-bold text-purple-200">
+                    ✨ Pronto ad evolversi
+                  </span>
+                )}
+                {selectedPokemon.trainingPoints > 0 && (
+                  <span className="font-mono-num rounded-full border border-amber-400/50 bg-amber-500/20 px-2 py-0.5 text-[10px] font-bold text-amber-200">
+                    {selectedPokemon.trainingPoints} PA
+                  </span>
+                )}
+              </span>
+              <ChevronDown
+                className={`h-4 w-4 shrink-0 text-slate-400 transition-transform ${
+                  editAccordions.progression ? 'rotate-180' : ''
+                }`}
+                aria-hidden="true"
+              />
+            </button>
+            {editAccordions.progression && (
+              <div className="grid grid-cols-1 gap-3 border-t border-[#283142] p-3.5 sm:grid-cols-2 sm:p-4">
+                {/* Level Up / Rank Up */}
+                <div className="space-y-2 rounded-xl border border-[#283142] bg-[#151922] p-3">
+                  <div className="text-xs font-bold uppercase tracking-wider text-slate-300">
+                    Level Up / Rango
+                  </div>
+                  <p className="text-xs text-slate-400">
+                    Rango attuale:{' '}
+                    <strong className="text-slate-100">
+                      {RANK_CONFIGS[selectedPokemon.rank].nameIt}
+                    </strong>
+                    {nextRankConfig
+                      ? ` → Prossimo: ${nextRankConfig.nameIt}`
+                      : ' (Rango massimo raggiunto)'}
+                  </p>
+                  {nextRankConfig && (
+                    <button
+                      type="button"
+                      onClick={handleRankUp}
+                      className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-500"
+                    >
+                      <ArrowUpCircle className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Promuovi a {nextRankConfig.nameIt}</span>
+                    </button>
+                  )}
+                </div>
+
+                {/* Evoluzione */}
+                <div className="space-y-2 rounded-xl border border-[#283142] bg-[#151922] p-3">
+                  <div className="text-xs font-bold uppercase tracking-wider text-purple-300">
+                    Evoluzione
+                  </div>
+                  <p className="text-xs text-slate-400">
+                    {selectedEvolutionReadiness?.isReady
+                      ? selectedEvolutionReadiness.summaryIt
+                      : selectedSpecies.evolutionInfoIt || 'Verifica i requisiti di evoluzione.'}
+                  </p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {selectedEvolutionReadiness?.readyOptions
+                      .filter(
+                        (opt) =>
+                          opt.requiredStoneItemId &&
+                          getInventoryCount(
+                            normalizedTrainer,
+                            opt.requiredStoneItemId,
+                          ) > 0,
+                      )
+                      .map((opt) => {
+                        const stoneId = opt.requiredStoneItemId!;
+                        const stoneName =
+                          data.itemsMap[stoneId]?.nameIt ?? stoneId;
+                        return (
+                          <button
+                            key={`prog-${opt.targetSpecies.id}-${stoneId}`}
+                            type="button"
+                            onClick={() =>
+                              handleOneClickStoneEvolve(
+                                opt.targetSpecies,
+                                stoneId,
+                              )
+                            }
+                            className="inline-flex min-h-9 items-center gap-1 rounded-lg bg-purple-600 px-2.5 py-1.5 text-xs font-bold text-white hover:bg-purple-500"
+                          >
+                            <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>
+                              Usa {stoneName} → {opt.targetSpecies.name}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    <button
+                      type="button"
+                      onClick={handleOpenEvolveModal}
+                      className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-purple-500/45 bg-purple-500/15 px-3 py-1.5 text-xs font-semibold text-purple-200 hover:bg-purple-500/25"
+                    >
+                      <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Apri Evoluzione</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Vitamine & Superare i Limiti */}
+                <div className="space-y-2 rounded-xl border border-[#283142] bg-[#151922] p-3">
+                  <div className="text-xs font-bold uppercase tracking-wider text-slate-300">
+                    Vitamine &amp; Superare i Limiti
+                  </div>
+                  <p className="text-xs text-slate-400">
+                    Vitamine usate:{' '}
+                    <strong className="font-mono-num text-slate-100">
+                      {selectedVitaminsUsed}/{MAX_TOTAL_VITAMINS_PER_POKEMON}
+                    </strong>{' '}
+                    (gestibili direttamente dagli Attributi e dal pulsante PS).
+                  </p>
+                  <p className="text-xs text-slate-400">
+                    Superare i Limiti:{' '}
+                    {nextRankId &&
+                    canOvercomeLimits(
+                      selectedPokemon,
+                      selectedSpecies,
+                      nextRankId,
+                    ).allowed ? (
+                      <span className="font-semibold text-emerald-300">
+                        Disponibile — apri Gestisci Mosse
+                      </span>
+                    ) : (
+                      <span>richiede Legame (Felicità + Lealtà) ≥ 7 e PA</span>
+                    )}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={handleOpenMovesModal}
+                    className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-[#303a4f] bg-[#1c222e] px-3 py-1.5 text-xs font-semibold text-slate-200 hover:bg-[#262f40]"
+                  >
+                    <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Apri Learnset / Supera Limiti</span>
+                  </button>
+                </div>
+
+                {/* Riallenamento */}
+                <div className="space-y-2 rounded-xl border border-[#283142] bg-[#151922] p-3">
+                  <div className="text-xs font-bold uppercase tracking-wider text-sky-300">
+                    Riallenamento (pag. 116)
+                  </div>
+                  <p className="text-xs text-slate-400">
+                    PA disponibili:{' '}
+                    <strong className="font-mono-num text-amber-200">
+                      {selectedPokemon.trainingPoints}
+                    </strong>{' '}
+                    · Costo reset punti di Rango:{' '}
+                    <strong className="font-mono-num text-slate-100">
+                      {getRetrainTpCost(selectedPokemon.rank)} PA
+                    </strong>
+                    .
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => handleRetrain(true)}
+                    disabled={
+                      selectedPokemon.trainingPoints <
+                      getRetrainTpCost(selectedPokemon.rank)
+                    }
+                    className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-sky-500/40 bg-sky-500/15 px-3 py-1.5 text-xs font-semibold text-sky-200 hover:bg-sky-500/25 disabled:cursor-not-allowed disabled:opacity-45"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>
+                      Riallena ({getRetrainTpCost(selectedPokemon.rank)} PA)
+                    </span>
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
         </section>
       )}
 
       {/* Live Room Participants Teams */}
-      {isLive && roomDoc && (
+      {effectiveSubTab === 'compagni' && isLive && roomDoc && (
         <section
           aria-label="Squadre dei partecipanti nella Stanza Live"
           className="space-y-4 rounded-2xl border border-emerald-500/30 bg-[#151922] p-5"
@@ -3481,7 +3939,8 @@ export function TeamTab({ data }: TeamTabProps) {
       )}
 
       {/* Blocco 3 (alpha-1.0.S + v3.0-H): Fuori-Lotta — Centro Pokémon, Allenamento, Riposo/Accampamento & Pensione */}
-      <details className="rounded-2xl border border-[#283142] bg-[#151922] p-4">
+      {effectiveSubTab === 'uova' && (
+      <details open className="rounded-2xl border border-[#283142] bg-[#151922] p-4">
         <summary className="flex flex-wrap cursor-pointer list-none items-center justify-between gap-2 text-sm font-bold text-slate-100">
           <span className="inline-flex items-center gap-2">
             <Sparkles className="h-4 w-4 text-emerald-400" aria-hidden="true" />
@@ -3710,6 +4169,7 @@ export function TeamTab({ data }: TeamTabProps) {
           </div>
         </div>
       </details>
+      )}
 
       {/* Add Pokémon Modal */}
       <dialog
