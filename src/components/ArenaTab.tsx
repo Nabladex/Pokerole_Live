@@ -57,6 +57,7 @@ import {
   calculateDerivedStats,
   canUseMoveAsPriorityReaction,
   canUserAdvanceTurn,
+  canUserRespondToPendingReaction,
   checkOutOfRangeIntangibility,
   cleanPokemonAfterBattle,
   clearFlinchAfterAction,
@@ -104,6 +105,7 @@ import {
   recruitWildByFriendship,
   removeCombatantFromTracker,
   replaceCombatantOnSwitch,
+  resolveArenaTurnBannerState,
   resolveBallFetchRecovery,
   resolveContactStatusAbilities,
   resolveDynamicMoveBonus,
@@ -139,6 +141,7 @@ import {
   rollTrainerManeuver,
   tickTransformationEndOfRound,
   tickVolatileBadgesEndOfRound,
+  type ArenaTurnBannerTone,
   type AccuracyRollResult,
   type CaptureAttemptResult,
   type DamageRollResult,
@@ -8995,6 +8998,176 @@ export function ArenaTab({
     );
   }
 
+  const isMasterViewAdmin = isLive ? isRoomMaster : true;
+
+  const isMasterPromptDefenderNpcOrWild = (
+    prompt: PendingReactionPrompt,
+  ): boolean => {
+    if (prompt.defenderRefId.startsWith('wild:')) return true;
+    if (
+      !prompt.defenderOwnerId ||
+      prompt.defenderOwnerId === 'wild' ||
+      prompt.defenderOwnerId === 'npc'
+    ) {
+      return true;
+    }
+    const mon = resolveCombatantByRef(prompt.defenderRefId);
+    if (!mon) return false;
+    if (mon.isWild) return true;
+    return Boolean(
+      findNpcTrainerForPokemon(
+        activeNpcRoster,
+        mon.instanceId,
+        activeArena.activeNpcTrainerId,
+      ),
+    );
+  };
+
+  const resolveMasterOwnerLabel = (
+    ownerId?: string,
+    refId?: string,
+  ): string | null => {
+    if (refId?.startsWith('trainer:')) {
+      if (refId === 'trainer:local') {
+        return trainer.name.trim() || 'Allenatore';
+      }
+      if (refId.startsWith('trainer:player:')) {
+        const pid = refId.slice('trainer:player:'.length);
+        return roomDoc?.players?.[pid]?.trainerName || 'Allenatore';
+      }
+      if (refId.startsWith('trainer:npc:')) {
+        const npcId = refId.slice('trainer:npc:'.length);
+        return activeNpcRoster.find((n) => n.id === npcId)?.name || 'Master';
+      }
+    }
+    const pkmn = refId ? resolveCombatantByRef(refId) : null;
+    if (pkmn || refId) {
+      const badge = resolveCombatantOwnerBadge({
+        pkmn,
+        refId: refId ?? null,
+        isLive,
+        roomCombatants,
+        npcRoster: activeNpcRoster,
+        activeNpcTrainerId: activeArena.activeNpcTrainerId,
+        localTrainerName: trainer.name.trim() || 'Allenatore',
+      });
+      if (
+        badge.kind === 'wild' &&
+        !pkmn &&
+        isLive &&
+        ownerId &&
+        ownerId !== 'wild' &&
+        ownerId !== 'npc'
+      ) {
+        return roomDoc?.players?.[ownerId]?.trainerName || badge.label;
+      }
+      return badge.label;
+    }
+    if (ownerId === 'wild') return 'Selvatico';
+    if (ownerId === 'npc') return 'Master';
+    if (ownerId && isLive) {
+      return roomDoc?.players?.[ownerId]?.trainerName || null;
+    }
+    return null;
+  };
+
+  const activeTurnMonForBanner =
+    activeTurnEntry && activeTurnEntry.entityKind !== 'trainer'
+      ? resolveCombatantByRef(activeTurnEntry.refId)
+      : null;
+  const masterBlockingStatusLabel =
+    activeTurnTracker.active &&
+    activeTurnEntry &&
+    activeTurnEntry.entityKind !== 'trainer'
+      ? [
+          activeTurnMonForBanner?.flinched ? 'Tentennato' : null,
+          (activeTurnEntry.refId === attackerRefId &&
+            Boolean(activeBattlefield.attackerMustRecharge)) ||
+          (activeTurnEntry.refId === defenderRefId &&
+            Boolean(activeBattlefield.defenderMustRecharge))
+            ? 'In Ricarica'
+            : null,
+        ]
+          .filter(Boolean)
+          .join(' e ') || null
+      : null;
+
+  const masterTurnBanner = resolveArenaTurnBannerState({
+    combatantCount: isLive ? roomCombatants.length : allLocalCombatants.length,
+    turnTracker: activeTurnTracker,
+    isLive,
+    isMaster: isMasterViewAdmin,
+    localPlayerId: roomPlayerId,
+    pendingReaction: activeArena.pendingReaction,
+    pendingReactions: activePendingReactions,
+    resolveOwnerName: resolveMasterOwnerLabel,
+    isDefenderNpcOrWild: isMasterPromptDefenderNpcOrWild,
+    accuracyHit: Boolean(effectiveAccuracyResult?.hit),
+    hitResolved,
+    attackerRefId,
+    attackerOwnerId: attackerRefId
+      ? (combatantOwnerById[attackerRefId] ?? null)
+      : null,
+    blockingStatusLabel: masterBlockingStatusLabel,
+    shouldEndRound: Boolean(nextTurnPreview?.shouldEndRound),
+    currentAttackerRefId: attackerRefId,
+  });
+
+  const masterBannerToneStyles: Record<
+    ArenaTurnBannerTone,
+    { container: string; dot: string; badge: string }
+  > = {
+    action_you: {
+      container:
+        'border-[var(--pr-accent-emerald)]/60 bg-[var(--pr-accent-emerald)]/12',
+      dot: 'bg-[var(--pr-accent-emerald)]',
+      badge:
+        'border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-accent-emerald)]/20 text-[var(--pr-accent-emerald)]',
+    },
+    reaction_you: {
+      container:
+        'border-[var(--pr-accent-crimson)]/60 bg-[var(--pr-accent-crimson)]/12',
+      dot: 'bg-[var(--pr-accent-crimson)] animate-pulse',
+      badge:
+        'border-[var(--pr-accent-crimson)]/50 bg-[var(--pr-accent-crimson)]/20 text-[var(--pr-accent-crimson)]',
+    },
+    waiting: {
+      container:
+        'border-[var(--pr-accent-sky)]/50 bg-[var(--pr-accent-sky)]/10',
+      dot: 'bg-[var(--pr-accent-sky)] animate-pulse',
+      badge:
+        'border-[var(--pr-accent-sky)]/45 bg-[var(--pr-accent-sky)]/15 text-[var(--pr-accent-sky)]',
+    },
+    paused: {
+      container:
+        'border-[var(--pr-accent-gold)]/55 bg-[var(--pr-accent-gold)]/12',
+      dot: 'bg-[var(--pr-accent-gold)]',
+      badge:
+        'border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/20 text-[var(--pr-accent-gold)]',
+    },
+    warning: {
+      container:
+        'border-[var(--pr-accent-crimson)]/55 bg-[var(--pr-accent-crimson)]/12',
+      dot: 'bg-[var(--pr-accent-crimson)]',
+      badge:
+        'border-[var(--pr-accent-crimson)]/50 bg-[var(--pr-accent-crimson)]/20 text-[var(--pr-accent-crimson)]',
+    },
+    round_end: {
+      container:
+        'border-[var(--pr-accent-emerald)]/55 bg-[var(--pr-accent-emerald)]/12',
+      dot: 'bg-[var(--pr-accent-emerald)]',
+      badge:
+        'border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-accent-emerald)]/20 text-[var(--pr-accent-emerald)]',
+    },
+    idle: {
+      container: 'border-[var(--pr-border-strong)] bg-[var(--pr-surface)]',
+      dot: 'bg-[var(--pr-text-muted)]',
+      badge:
+        'border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] text-[var(--pr-text-muted)]',
+    },
+  };
+  const masterBannerTone = masterBannerToneStyles[masterTurnBanner.tone];
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -9072,6 +9245,152 @@ export function ArenaTab({
           </button>
         </div>
       </div>
+
+      {/* Barra Fissa Regia Turno Master — A chi tocca adesso? */}
+      <section
+        aria-label="Regia Turno Master"
+        role="status"
+        className={`flex flex-wrap items-center justify-between gap-3 rounded-2xl border px-4 py-3 shadow-sm transition-colors ${masterBannerTone.container}`}
+      >
+        <div className="min-w-0 flex-1 space-y-1">
+          <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+            <span
+              className={`h-2.5 w-2.5 shrink-0 rounded-full ${masterBannerTone.dot}`}
+              aria-hidden="true"
+            />
+            <span className="font-display font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
+              Regia Turno
+            </span>
+            <span className="font-mono-num rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-2 py-0.5 font-bold text-[var(--pr-text)]">
+              Round{' '}
+              {activeTurnTracker.active
+                ? activeTurnTracker.round
+                : activeArena.round}
+            </span>
+            {masterTurnBanner.ownerLabel && (
+              <span
+                className={`rounded-md border px-2 py-0.5 font-bold ${masterBannerTone.badge}`}
+              >
+                {masterTurnBanner.ownerLabel}
+              </span>
+            )}
+            {activeTurnTracker.active && masterTurnBanner.actorName && (
+              <span className="font-mono-num rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-2 py-0.5 font-semibold text-[var(--pr-text)]">
+                Azioni {masterTurnBanner.actionsUsed}/
+                {masterTurnBanner.maxActions}
+              </span>
+            )}
+            {activeTurnTracker.active &&
+              masterTurnBanner.actionPenaltyDice > 0 && (
+                <span className="font-mono-num rounded-md border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/20 px-2 py-0.5 font-bold text-[var(--pr-accent-gold)]">
+                  Penalità −{masterTurnBanner.actionPenaltyDice}d6
+                </span>
+              )}
+          </div>
+          <div className="font-display text-sm font-bold text-[var(--pr-text)]">
+            {masterTurnBanner.headlineIt}
+          </div>
+          {masterTurnBanner.subtextIt && (
+            <p className="text-xs text-[var(--pr-text-muted)]">
+              {masterTurnBanner.subtextIt}
+            </p>
+          )}
+        </div>
+
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
+          {masterTurnBanner.phase === 'initiative_needed' && (
+            <button
+              type="button"
+              onClick={handleStartBattleRollInitiatives}
+              className="pr-btn-primary text-xs"
+            >
+              <span>🎲 Avvia Turni (Tira Iniziativa)</span>
+            </button>
+          )}
+
+          {masterTurnBanner.phase === 'resolve_hit' && (
+            <button
+              type="button"
+              onClick={() => {
+                void handleResolveHitOneTap();
+              }}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-bold text-white transition-opacity hover:opacity-90 ${
+                selectedMove?.category === 'Support'
+                  ? 'bg-[var(--pr-accent-emerald)]'
+                  : 'bg-[var(--pr-accent-crimson)]'
+              }`}
+            >
+              <span>
+                {selectedMove?.category === 'Support'
+                  ? '✨ Risolvi Mossa'
+                  : '⚡ Risolvi Colpo'}
+              </span>
+            </button>
+          )}
+
+          {masterTurnBanner.phase === 'blocking_status' && (
+            <button
+              type="button"
+              disabled={!canAdvanceCurrentTurn}
+              onClick={handleConsumeBlockingStatusAndAdvance}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--pr-accent-crimson)] px-3.5 py-2 text-xs font-bold text-white transition-opacity hover:opacity-90 disabled:opacity-45"
+            >
+              <span>⚡ Consuma stato e passa turno</span>
+            </button>
+          )}
+
+          {masterTurnBanner.phase === 'end_round' && (
+            <button
+              type="button"
+              onClick={handleEndRound}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--pr-accent-emerald)] px-3.5 py-2 text-xs font-bold text-white transition-opacity hover:opacity-90"
+            >
+              <span>🏁 Chiudi Round → Round {activeArena.round + 1}</span>
+            </button>
+          )}
+
+          {masterTurnBanner.phase === 'active_turn' &&
+            (masterTurnBanner.needsAttackerSync &&
+            masterTurnBanner.actorRefId ? (
+              <button
+                type="button"
+                onClick={() => {
+                  if (masterTurnBanner.actorRefId) {
+                    handleSelectSlotAsAttacker(masterTurnBanner.actorRefId);
+                    setMasterArenaTab('fight');
+                  }
+                }}
+                className="pr-btn-primary text-xs"
+              >
+                <span>
+                  🎯 Metti in azione{' '}
+                  {masterTurnBanner.actorName ?? 'combattente'}
+                </span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled={!canAdvanceCurrentTurn}
+                onClick={handleCompleteTurn}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--pr-accent-sky)] px-3.5 py-2 text-xs font-bold text-white transition-opacity hover:opacity-90 disabled:opacity-45"
+              >
+                <SkipForward className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Concludi Turno →</span>
+              </button>
+            ))}
+
+          {masterTurnBanner.phase === 'paused' && (
+            <button
+              type="button"
+              onClick={handleToggleFreeplayPause}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--pr-accent-gold)]/60 bg-[var(--pr-accent-gold)]/20 px-3 py-1.5 text-xs font-bold text-[var(--pr-accent-gold)] hover:bg-[var(--pr-accent-gold)]/30"
+            >
+              <Play className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Riprendi Tracker</span>
+            </button>
+          )}
+        </div>
+      </section>
 
       {/* Barra Effetti di Campo attivi (Terreno, Ventoincoda, Barriere, Trappole) */}
       {(activeBattlefield.terrain !== 'none' ||
@@ -9893,12 +10212,7 @@ export function ArenaTab({
         )}
 
         {/* Slot ordinati dei combattenti */}
-        {!activeTurnTracker.active || sortedTurnEntries.length === 0 ? (
-          <p className="text-xs text-[var(--pr-text-muted)]">
-            Premi <strong>Avvia Lotta / Tira Iniziative</strong> per generare
-            l&apos;ordine dei turni automatico e tracciare azioni (0/5) e reazioni.
-          </p>
-        ) : (
+        {!activeTurnTracker.active || sortedTurnEntries.length === 0 ? null : (
           <div className="flex gap-2 overflow-x-auto pb-1">
             {sortedTurnEntries.map((entry, idx) => {
               const isTrainerEntry = entry.entityKind === 'trainer';
@@ -10186,57 +10500,104 @@ export function ArenaTab({
               <div className="space-y-1.5">
                 {activePendingReactions.map((pr) => {
                   const isPending = pr.status === 'pending';
+                  const perm = canUserRespondToPendingReaction({
+                    prompt: pr,
+                    isLive,
+                    isMaster: isMasterViewAdmin,
+                    localPlayerId: roomPlayerId,
+                    isDefenderNpcOrWild: isMasterPromptDefenderNpcOrWild(pr),
+                    defenderOwnerName: resolveMasterOwnerLabel(
+                      pr.defenderOwnerId,
+                      pr.defenderRefId,
+                    ),
+                  });
+
+                  const actionButtons = (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        disabled={Boolean(pr.isNeverMiss)}
+                        onClick={() =>
+                          handleQuickResolveParallelReaction(pr, 'evasion')
+                        }
+                        className="rounded-lg bg-[var(--pr-accent-sky)] px-2.5 py-1 text-[11px] font-bold text-white hover:opacity-90 disabled:opacity-40"
+                      >
+                        Schiva
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleQuickResolveParallelReaction(pr, 'shield')
+                        }
+                        className="rounded-lg border border-[var(--pr-accent-violet)]/50 bg-[var(--pr-accent-violet)]/20 px-2.5 py-1 text-[11px] font-bold text-[var(--pr-accent-violet)] hover:bg-[var(--pr-accent-violet)]/30"
+                      >
+                        Scudo
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleQuickResolveParallelReaction(pr, 'take_hit')
+                        }
+                        className="rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2.5 py-1 text-[11px] font-semibold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
+                      >
+                        Incassa
+                      </button>
+                    </div>
+                  );
+
                   return (
                     <div
                       key={pr.id}
-                      className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--pr-accent-sky)]/30 bg-[var(--pr-surface-inset)]/90 px-3 py-2"
+                      className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2 ${
+                        isPending && perm.isPrimaryResponder
+                          ? 'border-[var(--pr-accent-crimson)]/55 bg-[var(--pr-accent-crimson)]/12'
+                          : 'border-[var(--pr-accent-sky)]/30 bg-[var(--pr-surface-inset)]/90'
+                      }`}
                     >
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-bold text-[var(--pr-text)]">
-                          {pr.defenderName}
-                        </span>
-                        <span
-                          className={`rounded-md px-2 py-0.5 text-[11px] font-semibold ${
-                            isPending
-                              ? 'bg-[var(--pr-accent-gold)]/20 text-[var(--pr-accent-gold)]'
-                              : pr.reactionNegatedHit
-                                ? 'bg-[var(--pr-accent-emerald)]/20 text-[var(--pr-accent-emerald)]'
-                                : 'bg-[var(--pr-accent-sky)]/20 text-[var(--pr-accent-sky)]'
-                          }`}
-                        >
-                          {formatReactionOutcome(pr)}
-                        </span>
+                        {isPending && perm.isPrimaryResponder ? (
+                          <span className="font-bold text-[var(--pr-accent-crimson)]">
+                            🛡️ TOCCA A TE (Master)! Reagisci per{' '}
+                            <span className="text-[var(--pr-text)]">
+                              {pr.defenderName}
+                            </span>
+                          </span>
+                        ) : isPending && perm.isMasterOverride ? (
+                          <span className="font-medium text-[var(--pr-text)]">
+                            ⏳ In attesa della reazione di{' '}
+                            <strong>{perm.waitingForLabel}</strong> per{' '}
+                            <strong>{pr.defenderName}</strong>...
+                          </span>
+                        ) : (
+                          <>
+                            <span className="font-bold text-[var(--pr-text)]">
+                              {pr.defenderName}
+                            </span>
+                            <span
+                              className={`rounded-md px-2 py-0.5 text-[11px] font-semibold ${
+                                isPending
+                                  ? 'bg-[var(--pr-accent-gold)]/20 text-[var(--pr-accent-gold)]'
+                                  : pr.reactionNegatedHit
+                                    ? 'bg-[var(--pr-accent-emerald)]/20 text-[var(--pr-accent-emerald)]'
+                                    : 'bg-[var(--pr-accent-sky)]/20 text-[var(--pr-accent-sky)]'
+                              }`}
+                            >
+                              {formatReactionOutcome(pr)}
+                            </span>
+                          </>
+                        )}
                       </div>
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <button
-                          type="button"
-                          disabled={Boolean(pr.isNeverMiss)}
-                          onClick={() =>
-                            handleQuickResolveParallelReaction(pr, 'evasion')
-                          }
-                          className="rounded-lg bg-[var(--pr-accent-sky)] px-2.5 py-1 text-[11px] font-bold text-[#141923] hover:bg-[var(--pr-accent-sky)]/90 disabled:opacity-40"
-                        >
-                          Schiva
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            handleQuickResolveParallelReaction(pr, 'shield')
-                          }
-                          className="rounded-lg border border-[var(--pr-accent-violet)]/50 bg-[var(--pr-accent-violet)]/20 px-2.5 py-1 text-[11px] font-bold text-[var(--pr-accent-violet)] hover:bg-[var(--pr-accent-violet)]/30"
-                        >
-                          Scudo
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            handleQuickResolveParallelReaction(pr, 'take_hit')
-                          }
-                          className="rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2.5 py-1 text-[11px] font-semibold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
-                        >
-                          Incassa
-                        </button>
-                      </div>
+
+                      {isPending && perm.isPrimaryResponder ? (
+                        actionButtons
+                      ) : isPending && perm.isMasterOverride ? (
+                        <details className="text-[11px]">
+                          <summary className="cursor-pointer select-none rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2.5 py-1 font-semibold text-[var(--pr-text-muted)] hover:text-[var(--pr-text)]">
+                            ⚙️ Override Master ▾
+                          </summary>
+                          <div className="mt-1.5">{actionButtons}</div>
+                        </details>
+                      ) : null}
                     </div>
                   );
                 })}
@@ -10251,22 +10612,17 @@ export function ArenaTab({
         activeArena.pendingReaction?.status === 'pending' &&
         (() => {
           const pending = activeArena.pendingReaction;
-          const pendingDefenderMon =
-            resolveCombatantByRef(pending.defenderRefId) ?? defender;
-          const isNpcControlledDefender = Boolean(
-            pendingDefenderMon &&
-              findNpcTrainerForPokemon(
-                activeNpcRoster,
-                pendingDefenderMon.instanceId,
-                activeArena.activeNpcTrainerId,
-              ),
-          );
-          const isMasterControlledDefender =
-            !isLive ||
-            !pending.defenderOwnerId ||
-            pending.defenderOwnerId === 'wild' ||
-            pending.defenderOwnerId === roomPlayerId ||
-            isNpcControlledDefender;
+          const perm = canUserRespondToPendingReaction({
+            prompt: pending,
+            isLive,
+            isMaster: isMasterViewAdmin,
+            localPlayerId: roomPlayerId,
+            isDefenderNpcOrWild: isMasterPromptDefenderNpcOrWild(pending),
+            defenderOwnerName: resolveMasterOwnerLabel(
+              pending.defenderOwnerId,
+              pending.defenderRefId,
+            ),
+          });
           const attackerEffectiveTypes: PokemonType[] =
             activeBattlefield.attackerTransform?.kind === 'terastallize' &&
             activeBattlefield.attackerTransform.teraType
@@ -10286,100 +10642,123 @@ export function ArenaTab({
                 })
                 .filter(
                   ({ move: m, pr }) =>
-                    Boolean(m.reaction || m.lateReaction || pr.canReact || pr.targetImmune),
+                    Boolean(
+                      m.reaction ||
+                        m.lateReaction ||
+                        pr.canReact ||
+                        pr.targetImmune,
+                    ),
                 )
             : [];
+
+          const reactionActionControls = (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                disabled={Boolean(pending.isNeverMiss)}
+                onClick={() => handleReaction('evasion')}
+                className="inline-flex items-center gap-1 rounded-lg bg-[var(--pr-accent-sky)] px-3 py-1.5 text-xs font-bold text-white hover:opacity-90 disabled:opacity-40"
+              >
+                <span>Schiva</span>
+              </button>
+              <button
+                type="button"
+                disabled={selectedMove?.category === 'Support'}
+                onClick={() => handleReaction('clash')}
+                className="inline-flex items-center gap-1 rounded-lg border border-[var(--pr-accent-sky)]/50 bg-[var(--pr-surface)] px-3 py-1.5 text-xs font-bold text-[var(--pr-accent-sky)] hover:bg-[var(--pr-surface-hover)] disabled:opacity-40"
+              >
+                <span>Contrasta</span>
+              </button>
+              {defenderReactionEntries.map(({ move: rm, pr }) => {
+                const hasNativeReaction = Boolean(
+                  rm.reaction || rm.lateReaction,
+                );
+                const priorityTag =
+                  !hasNativeReaction && pr.abilityId === 'burla'
+                    ? '[Burla]'
+                    : !hasNativeReaction && pr.abilityId === 'aliraffica'
+                      ? '[Aliraffica]'
+                      : null;
+                return (
+                  <button
+                    key={`pending-rm-${rm.id}`}
+                    type="button"
+                    title={pr.reasonIt}
+                    onClick={() => handleUseDefenderReactionMove(rm)}
+                    className={`rounded-lg border px-2.5 py-1.5 text-xs font-bold ${
+                      pr.targetImmune
+                        ? 'border-[var(--pr-accent-gold)]/55 bg-[var(--pr-accent-gold)]/15 text-[var(--pr-accent-gold)] hover:bg-[var(--pr-accent-gold)]/25'
+                        : 'border-[var(--pr-accent-violet)]/50 bg-[var(--pr-accent-violet)]/20 text-[var(--pr-accent-violet)] hover:bg-[var(--pr-accent-violet)]/30'
+                    }`}
+                  >
+                    {rm.nameIt}
+                    {priorityTag ? ` ${priorityTag}` : ''}
+                    {pr.targetImmune ? ' ⚠️ Buio immune' : ''}
+                  </button>
+                );
+              })}
+              <button
+                type="button"
+                onClick={() =>
+                  resolveActivePendingReaction({
+                    status: 'resolved',
+                    choice: 'take_hit',
+                    summary: perm.isMasterOverride
+                      ? 'Procede senza reazione'
+                      : 'Incassa il colpo',
+                  })
+                }
+                className="rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-3 py-1.5 text-xs font-semibold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
+              >
+                {perm.isMasterOverride
+                  ? 'Procedi senza reazione (Incassa)'
+                  : 'Incassa'}
+              </button>
+            </div>
+          );
 
           return (
             <section
               aria-label="Finestra di Reazione Automatica"
               role="status"
-              className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--pr-accent-sky)]/60 bg-[var(--pr-accent-sky)]/15 px-4 py-3 text-xs text-[var(--pr-accent-sky)] shadow-sm"
+              className={`flex flex-wrap items-center justify-between gap-3 rounded-2xl border px-4 py-3 text-xs shadow-sm ${
+                perm.isPrimaryResponder
+                  ? 'border-[var(--pr-accent-crimson)]/60 bg-[var(--pr-accent-crimson)]/12 text-[var(--pr-text)]'
+                  : 'border-[var(--pr-accent-sky)]/45 bg-[var(--pr-accent-sky)]/10 text-[var(--pr-text)]'
+              }`}
             >
-              {isMasterControlledDefender ? (
+              {perm.isPrimaryResponder ? (
                 <>
                   <div className="flex items-center gap-2 font-semibold">
                     <Shield
-                      className="h-4 w-4 shrink-0 text-[var(--pr-accent-sky)]"
+                      className="h-4 w-4 shrink-0 text-[var(--pr-accent-crimson)]"
                       aria-hidden="true"
                     />
                     <span>
-                      🛡️ <strong>{pending.attackerName}</strong> colpisce{' '}
-                      <strong>{pending.defenderName}</strong> con{' '}
+                      <strong className="text-[var(--pr-accent-crimson)]">
+                        🛡️ TOCCA A TE (Master)! Reagisci per{' '}
+                        {pending.defenderName}
+                      </strong>{' '}
+                      — <strong>{pending.attackerName}</strong> usa{' '}
                       <strong>{pending.moveName}</strong> (
                       {pending.isNeverMiss
                         ? 'colpo sicuro'
                         : `${pending.accuracySuccesses} succ.`}
-                      )! Reagisci:
+                      )
                     </span>
                   </div>
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <button
-                      type="button"
-                      disabled={Boolean(pending.isNeverMiss)}
-                      onClick={() => handleReaction('evasion')}
-                      className="inline-flex items-center gap-1 rounded-lg bg-[var(--pr-accent-sky)] px-3 py-1.5 text-xs font-bold text-[#141923] hover:bg-[var(--pr-accent-sky)]/90 disabled:opacity-40"
-                    >
-                      <span>Schiva</span>
-                    </button>
-                    <button
-                      type="button"
-                      disabled={selectedMove?.category === 'Support'}
-                      onClick={() => handleReaction('clash')}
-                      className="inline-flex items-center gap-1 rounded-lg border border-[var(--pr-accent-sky)]/50 bg-[var(--pr-surface)] px-3 py-1.5 text-xs font-bold text-[var(--pr-accent-sky)] hover:bg-[var(--pr-surface-hover)] disabled:opacity-40"
-                    >
-                      <span>Contrasta</span>
-                    </button>
-                    {defenderReactionEntries.map(({ move: rm, pr }) => {
-                      const hasNativeReaction = Boolean(rm.reaction || rm.lateReaction);
-                      const priorityTag =
-                        !hasNativeReaction && pr.abilityId === 'burla'
-                          ? '[Burla]'
-                          : !hasNativeReaction && pr.abilityId === 'aliraffica'
-                            ? '[Aliraffica]'
-                            : null;
-                      return (
-                        <button
-                          key={`pending-rm-${rm.id}`}
-                          type="button"
-                          title={pr.reasonIt}
-                          onClick={() => handleUseDefenderReactionMove(rm)}
-                          className={`rounded-lg border px-2.5 py-1.5 text-xs font-bold ${
-                            pr.targetImmune
-                              ? 'border-[var(--pr-accent-gold)]/55 bg-[var(--pr-accent-gold)]/15 text-[var(--pr-accent-gold)] hover:bg-[var(--pr-accent-gold)]/25'
-                              : 'border-[var(--pr-accent-violet)]/50 bg-[var(--pr-accent-violet)]/20 text-[var(--pr-accent-violet)] hover:bg-[var(--pr-accent-violet)]/30'
-                          }`}
-                        >
-                          {rm.nameIt}
-                          {priorityTag ? ` ${priorityTag}` : ''}
-                          {pr.targetImmune ? ' ⚠️ Buio immune' : ''}
-                        </button>
-                      );
-                    })}
-                    <button
-                      type="button"
-                      onClick={() =>
-                        resolveActivePendingReaction({
-                          status: 'resolved',
-                          choice: 'take_hit',
-                          summary: 'Incassa il colpo',
-                        })
-                      }
-                      className="rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-3 py-1.5 text-xs font-semibold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
-                    >
-                      Incassa
-                    </button>
-                  </div>
+                  {reactionActionControls}
                 </>
               ) : (
                 <>
                   <div className="flex items-center gap-2 font-semibold">
                     <Clock
-                      className="h-4 w-4 shrink-0 animate-pulse text-[var(--pr-accent-gold)]"
+                      className="h-4 w-4 shrink-0 animate-pulse text-[var(--pr-accent-sky)]"
                       aria-hidden="true"
                     />
                     <span>
                       ⏳ In attesa della reazione di{' '}
+                      <strong>{perm.waitingForLabel}</strong> per{' '}
                       <strong>{pending.defenderName}</strong> su{' '}
                       <strong>{pending.moveName}</strong> (
                       {pending.isNeverMiss
@@ -10388,19 +10767,14 @@ export function ArenaTab({
                       )...
                     </span>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      resolveActivePendingReaction({
-                        status: 'resolved',
-                        choice: 'take_hit',
-                        summary: 'Procede senza reazione',
-                      })
-                    }
-                    className="rounded-lg border border-[var(--pr-accent-gold)]/55 bg-[var(--pr-accent-gold)]/20 px-3 py-1.5 text-xs font-bold text-[var(--pr-accent-gold)] hover:bg-[var(--pr-accent-gold)]/30"
-                  >
-                    Procedi senza reazione (Incassa)
-                  </button>
+                  {perm.isMasterOverride && (
+                    <details className="text-xs">
+                      <summary className="cursor-pointer select-none rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-3 py-1.5 font-semibold text-[var(--pr-text-muted)] hover:text-[var(--pr-text)]">
+                        ⚙️ Override Master ▾
+                      </summary>
+                      <div className="mt-2">{reactionActionControls}</div>
+                    </details>
+                  )}
                 </>
               )}
             </section>
@@ -10621,6 +10995,13 @@ export function ArenaTab({
                 Math.min(100, Math.round((hp / maxHp) * 100)),
               );
               const isKo = Boolean(slot.pkmn && hp <= 0);
+              const isTurnActive = Boolean(
+                activeTurnTracker.active &&
+                  activeTurnEntry &&
+                  slot.refId &&
+                  activeTurnEntry.refId === slot.refId &&
+                  !isKo,
+              );
               const canFocus = Boolean(!isActing && slot.refId);
 
               return (
@@ -10665,7 +11046,12 @@ export function ArenaTab({
                           ? '🌿 Selvatico'
                           : `👤 ${ownerBadge.label}`}
                     </span>
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {isTurnActive && (
+                        <span className="rounded-full border border-[var(--pr-accent-emerald)]/60 bg-[var(--pr-accent-emerald)]/20 px-2 py-0.5 text-[10px] font-bold text-[var(--pr-accent-emerald)]">
+                          ▶ DI TURNO
+                        </span>
+                      )}
                       <span
                         className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
                           isActing
@@ -10875,6 +11261,12 @@ export function ArenaTab({
                       const redirectAbility = getTypeRedirectAbility(mon);
                       const telepathy = hasTelepathyAbility(mon);
                       const isKo = mon.currentHp <= 0;
+                      const isTurnActive = Boolean(
+                        activeTurnTracker.active &&
+                          activeTurnEntry &&
+                          activeTurnEntry.refId === slotRefId &&
+                          !isKo,
+                      );
 
                       return (
                         <div
@@ -10888,21 +11280,28 @@ export function ArenaTab({
                           }`}
                         >
                           <div className="flex items-center justify-between gap-1">
-                            <span
-                              className={`truncate rounded px-1.5 py-0.5 text-[10px] font-bold ${
-                                slotOwnerBadge.kind === 'npc'
-                                  ? 'bg-[var(--pr-accent-violet)]/20 text-[var(--pr-accent-violet)]'
+                            <div className="flex min-w-0 flex-wrap items-center gap-1">
+                              <span
+                                className={`truncate rounded px-1.5 py-0.5 text-[10px] font-bold ${
+                                  slotOwnerBadge.kind === 'npc'
+                                    ? 'bg-[var(--pr-accent-violet)]/20 text-[var(--pr-accent-violet)]'
+                                    : slotOwnerBadge.kind === 'wild'
+                                      ? 'bg-[var(--pr-accent-gold)]/20 text-[var(--pr-accent-gold)]'
+                                      : 'bg-[var(--pr-accent-sky)]/20 text-[var(--pr-accent-sky)]'
+                                }`}
+                              >
+                                {slotOwnerBadge.kind === 'npc'
+                                  ? `🎭 ${slotOwnerBadge.label}`
                                   : slotOwnerBadge.kind === 'wild'
-                                    ? 'bg-[var(--pr-accent-gold)]/20 text-[var(--pr-accent-gold)]'
-                                    : 'bg-[var(--pr-accent-sky)]/20 text-[var(--pr-accent-sky)]'
-                              }`}
-                            >
-                              {slotOwnerBadge.kind === 'npc'
-                                ? `🎭 ${slotOwnerBadge.label}`
-                                : slotOwnerBadge.kind === 'wild'
-                                  ? '🌿 Selvatico'
-                                  : `👤 ${slotOwnerBadge.label}`}
-                            </span>
+                                    ? '🌿 Selvatico'
+                                    : `👤 ${slotOwnerBadge.label}`}
+                              </span>
+                              {isTurnActive && (
+                                <span className="shrink-0 rounded-full border border-[var(--pr-accent-emerald)]/60 bg-[var(--pr-accent-emerald)]/20 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-emerald)]">
+                                  ▶ DI TURNO
+                                </span>
+                              )}
+                            </div>
                             <button
                               type="button"
                               title="Rimuovi dallo schieramento"
