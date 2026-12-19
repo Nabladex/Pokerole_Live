@@ -442,7 +442,7 @@ function MasterItemRestDialog({
 export function App() {
   const storedTab = useGameStore((s) => s.activeTab);
   const uiRole = useGameStore((s) => s.uiRole);
-  const activeTab = uiRole === 'player' && storedTab === 'master' ? 'team' : storedTab;
+  const setUiRole = useGameStore((s) => s.setUiRole);
   const setActiveTab = useGameStore((s) => s.setActiveTab);
   const activeMasterRequest = useGameStore((s) => s.activeMasterRequest);
   const completeMasterRequest = useGameStore((s) => s.completeMasterRequest);
@@ -474,13 +474,24 @@ export function App() {
 
   const { data, loading, error } = useGameData();
 
+  const isRoleLockedLive = roomStatus === 'connected';
+  const expectedLiveRole: 'player' | 'master' =
+    roomRole === 'master' ? 'master' : 'player';
+  const effectiveUiRole: 'player' | 'master' | null = isRoleLockedLive
+    ? expectedLiveRole
+    : uiRole;
+  const activeTab =
+    effectiveUiRole === 'player' && storedTab === 'master' ? 'team' : storedTab;
+
   const isLive = Boolean(
     roomCode &&
       roomDoc &&
       (roomStatus === 'connected' || roomStatus === 'reconnecting'),
   );
-  const isLocalMaster = uiRole === 'master' || (isLive && roomRole === 'master');
-  const isLocalPlayer = uiRole !== null && !isLocalMaster;
+  const isLocalMaster = isRoleLockedLive
+    ? expectedLiveRole === 'master'
+    : uiRole === 'master' || (isLive && roomRole === 'master');
+  const isLocalPlayer = effectiveUiRole !== null && !isLocalMaster;
   const activeExtendedCheck = isLive
     ? (roomDoc?.extendedCheck ?? null)
     : localExtendedCheck;
@@ -537,6 +548,16 @@ export function App() {
       setActiveTab('arena');
     }
   }, [pendingArenaRedirectId, setActiveTab]);
+
+  useEffect(() => {
+    if (roomStatus !== 'connected') return;
+    if (uiRole !== expectedLiveRole) {
+      setUiRole(expectedLiveRole);
+    }
+    if (expectedLiveRole === 'player' && storedTab === 'master') {
+      setActiveTab('team');
+    }
+  }, [roomStatus, expectedLiveRole, uiRole, storedTab, setUiRole, setActiveTab]);
 
   const openRequestUi = (req: MasterActionRequest) => {
     if (req.kind === 'skill_check') {
@@ -705,9 +726,9 @@ export function App() {
           </div>
         )}
 
-        {data && uiRole === null && <WelcomeRoleScreen />}
+        {data && effectiveUiRole === null && <WelcomeRoleScreen />}
 
-        {data && uiRole !== null && (
+        {data && effectiveUiRole !== null && (
           <>
             {activeExtendedCheck && (
               <section

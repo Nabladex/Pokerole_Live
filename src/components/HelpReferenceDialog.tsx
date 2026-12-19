@@ -1,0 +1,810 @@
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import {
+  ArrowRight,
+  BookOpen,
+  CloudSun,
+  Compass,
+  Crown,
+  Dices,
+  Flame,
+  Gamepad2,
+  Search,
+  Swords,
+  Target,
+  X,
+} from 'lucide-react';
+import type { AppTab } from '../store/useGameStore';
+
+export type HelpMainTab = 'cheatsheet' | 'guide';
+export type HelpGuideRole = 'player' | 'master';
+export type HelpCheatSection =
+  | 'checks'
+  | 'statuses'
+  | 'combat'
+  | 'capture'
+  | 'weather_ranks';
+
+export type HelpNavTarget =
+  | { kind: 'tab'; tab: AppTab; masterSection?: string }
+  | {
+      kind: 'dialog';
+      dialog: 'trainer' | 'pokedex' | 'journal' | 'shop' | 'checks' | 'room';
+    };
+
+export const HELP_OPEN_EVENT = 'pokerole:open-help';
+export interface HelpOpenEventDetail {
+  tab?: HelpMainTab;
+  cheatSection?: HelpCheatSection;
+  guideRole?: HelpGuideRole;
+}
+
+export const MASTER_SECTION_EVENT = 'pokerole:master-section';
+export interface MasterSectionEventDetail {
+  section: string;
+}
+
+interface HelpReferenceDialogProps {
+  open: boolean;
+  onClose: () => void;
+  role: HelpGuideRole;
+  initialTab?: HelpMainTab;
+  initialCheatSection?: HelpCheatSection;
+  initialGuideRole?: HelpGuideRole;
+  openToken?: number;
+  onNavigate: (target: HelpNavTarget) => void;
+}
+
+interface CheatEntry {
+  title: string;
+  tag?: string;
+  text: string;
+  bullets?: string[];
+}
+
+interface CheatSectionConfig {
+  id: HelpCheatSection;
+  label: string;
+  shortLabel: string;
+  icon: typeof Dices;
+  entries: CheatEntry[];
+}
+
+const CHEAT_SECTIONS: CheatSectionConfig[] = [
+  {
+    id: 'checks',
+    label: 'Prove & Dolore',
+    shortLabel: 'Prove',
+    icon: Dices,
+    entries: [
+      {
+        title: 'Difficoltà delle Prove (1–5+ successi)',
+        tag: 'd6 • 4+ = successo',
+        text: 'Tira Attributo + Abilità (+ eventuali bonus/penalità). Ogni dado con 4, 5 o 6 vale 1 successo.',
+        bullets: [
+          '1 successo: Facile / compito di routine',
+          '2 successi: Moderata / standard',
+          '3 successi: Difficile / rischiosa',
+          '4 successi: Estrema / eroica',
+          '5+ successi: Leggendaria / quasi impossibile',
+        ],
+      },
+      {
+        title: 'Penalità da Dolore',
+        tag: 'PS residui',
+        text: 'Quando un Pokémon o un Allenatore subisce ferite gravi, riduce i dadi disponibili sulle azioni:',
+        bullets: [
+          '≤ ½ PS massimi: -1 dado (Dolore lieve)',
+          '1 PS rimanente: -3 dadi (Ferita critica)',
+          '0 PS: Esausto / KO (non può agire)',
+        ],
+      },
+      {
+        title: 'Spesa Punti Volontà (PV)',
+        tag: 'Volontà',
+        text: 'Puoi spendere 1 PV per ottenere 1 successo automatico o per resistere a effetti mentali / stati che lo richiedono. Alcune abilità o mosse richiedono 1 PV per attivarsi.',
+      },
+      {
+        title: 'Azioni Multiple nel Round',
+        tag: 'Max 5/round',
+        text: 'Puoi eseguire più azioni nello stesso round subendo -1d6 cumulativo per ogni azione extra nella stessa sequenza (fino a un massimo di 5 azioni totali nel round).',
+      },
+    ],
+  },
+  {
+    id: 'statuses',
+    label: 'Stati Alterati',
+    shortLabel: 'Stati',
+    icon: Flame,
+    entries: [
+      {
+        title: 'Scottatura 1 / 2 / 3',
+        tag: 'Persistente',
+        text: 'Infligge danni a fine round e riduce l’efficacia offensiva fisica (Scottatura 1: lieve; 2: grave; 3: letale, fino a 3 danni letali/round).',
+      },
+      {
+        title: 'Paralisi',
+        tag: 'Persistente',
+        text: '-2 Destrezza. Prima di agire può impedire di completare l’azione se il tiro fallisce o richiede uno sforzo extra.',
+      },
+      {
+        title: 'Veleno / Gravemente Avvelenato',
+        tag: 'Persistente',
+        text: 'Veleno infligge 1 danno a fine round (ignora le difese). Gravemente Avvelenato infligge danni crescenti o letali finché non viene curato.',
+      },
+      {
+        title: 'Sonno',
+        tag: 'Persistente',
+        text: 'Il bersaglio non può agire né schivare. A fine round (o quando subisce danni) tira Vitalità per provare a svegliarsi.',
+      },
+      {
+        title: 'Confusione',
+        tag: 'Volatile',
+        text: '-1 successo ai tiri. Se fallisce completamente l’azione o non ottiene successi sufficienti, il bersaglio rischia di colpirsi da solo.',
+      },
+      {
+        title: 'Congelamento',
+        tag: 'Persistente',
+        text: 'Blocca il bersaglio nel ghiaccio: non può agire fino allo scongelamento (prova di Forza/Vitalità o mossa Fuoco).',
+      },
+      {
+        title: 'Tentennamento',
+        tag: 'Volatile',
+        text: 'Il bersaglio perde l’azione successiva in quel round se non l’ha ancora eseguita.',
+      },
+      {
+        title: 'Intrappolamento',
+        tag: 'Volatile',
+        text: 'Impedisce la fuga e la sostituzione volontaria finché dura la presa o la tecnica; spesso infligge 1 danno a fine round.',
+      },
+    ],
+  },
+  {
+    id: 'combat',
+    label: 'Lotta & Manovre',
+    shortLabel: 'Lotta',
+    icon: Swords,
+    entries: [
+      {
+        title: 'Tiro di Precisione',
+        tag: 'Attacco',
+        text: 'Tira Attributo della mossa + Abilità indicata (es. Forza + Rissa). Ogni successo oltre la Precisione richiesta aiuta a battere la difesa.',
+      },
+      {
+        title: 'Schivata vs Contrasto',
+        tag: 'Reazione',
+        text: 'Schivata: Destrezza + Elusione per evitare del tutto il colpo. Contrasto: Forza + Rissa (o statistica della mossa) per ridurre il colpo o rispondere.',
+      },
+      {
+        title: 'Danno, STAB, Critico & 0 Successi',
+        tag: 'Calcolo Danno',
+        text: 'Pool Danno = Forza/Speciale + Potenza mossa (+1 STAB se lo stesso tipo) − Difesa/Dif. Speciale del bersaglio.',
+        bullets: [
+          'Critico: +2 dadi di danno (o bonus della mossa/abilità)',
+          'Superefficace: +1 dado (o +2 se doppio tipo debole)',
+          'Regola 0 successi: un colpo che colpisce infligge comunque almeno 1 danno minimo (salvo immunità).',
+        ],
+      },
+      {
+        title: 'Manovre Neutrali in Lotta',
+        tag: 'Azioni tattiche',
+        text: 'Usabili in Arena anche senza mosse offensive:',
+        bullets: [
+          'Aiutare: concede +1d6 o un supporto all’alleato',
+          'Riparo: migliora la copertura contro gli attacchi in arrivo',
+          'Afferrare: blocca il bersaglio e lo prepara ad altre azioni',
+          'Disarmare: fa cadere lo strumento tenuto dal bersaglio',
+          'Spingere: sposta l’avversario o interrompe la posizione',
+          'Fai da Scudo: assorbi un attacco diretto a un alleato vicino',
+          'Stabilizzare: ferma il peggioramento di un Pokémon a 0 PS',
+        ],
+      },
+    ],
+  },
+  {
+    id: 'capture',
+    label: 'Cattura & Ball',
+    shortLabel: 'Cattura',
+    icon: Target,
+    entries: [
+      {
+        title: 'Tiro di Lancio',
+        tag: 'Base',
+        text: 'Destrezza + Atletica (o Forza/Percezione a seconda della distanza). Il bersaglio deve essere indebolito e raggiunto con successo.',
+      },
+      {
+        title: 'Bonus PS e Bonus Stati',
+        tag: 'Modificatori',
+        text: 'I modificatori si sommano per aumentare i successi o ridurre la resistenza del Pokémon selvatico:',
+        bullets: [
+          '≤ ½ PS massimi: +1 bonus cattura',
+          '1 PS rimanente: +2 bonus cattura',
+          'Stato alterato lieve (Paralisi, Veleno, Scottatura): +1',
+          'Stato alterato grave (Sonno, Congelamento): +2',
+        ],
+      },
+      {
+        title: 'Fallimento Critico',
+        tag: 'Rischio',
+        text: 'Un lancio gravemente fallito (o con troppi 1) può rompere la Poké Ball, mancare del tutto o provocare la fuga / reazione ostile del Pokémon.',
+      },
+      {
+        title: 'Principali Poké Ball & Ambiente',
+        tag: 'Riepilogo',
+        text: 'Scegli la Ball in base al contesto per massimizzare il bonus:',
+        bullets: [
+          'Poké Ball: standard (+0)',
+          'Mega Ball: +1 dado / affidabile',
+          'Ultra Ball: +2 dadi / alta efficacia',
+          'Sub Ball / Rete Ball: bonus in acqua o contro Coleottero/Acqua',
+          'Scuro Ball: bonus di notte o in grotta',
+          'Velox Ball: forte bonus nel 1° round di incontro',
+          'Bis Ball / Timer Ball: bonus con specie già catturata o lotta lunga',
+        ],
+      },
+    ],
+  },
+  {
+    id: 'weather_ranks',
+    label: 'Meteo, Campi & 8 Ranghi',
+    shortLabel: 'Meteo/Ranghi',
+    icon: CloudSun,
+    entries: [
+      {
+        title: 'Condizioni Meteo',
+        tag: 'Campo',
+        text: 'Modificano danni, Precisione o fine round per tutti i Pokémon in campo:',
+        bullets: [
+          'Sole: potenzia Fuoco, indebolisce Acqua',
+          'Pioggia: potenzia Acqua, indebolisce Fuoco',
+          'Sabbia: danneggia a fine round i non Roccia/Terra/Acciaio',
+          'Neve / Grandine: favorisce Ghiaccio (bonus Difesa o danni di fine round)',
+        ],
+      },
+      {
+        title: 'Campi (Terrains) & Schermi',
+        tag: 'Area',
+        text: 'I Campi potenziano tipi specifici e offrono protezioni per chi tocca terra (Erboso, Elettrico, Psichico, Nebbioso). Gli Schermi (Riflesso, Schermoluce, Velaurora) riducono i danni in arrivo finché attivi.',
+      },
+      {
+        title: 'I 8 Ranghi di Pokérole 3.0',
+        tag: 'Progressione',
+        text: 'La scala di crescita degli Allenatori e dei Pokémon (dal primo viaggio alla Lega):',
+        bullets: [
+          '1. Iniziale (Starter)',
+          '2. Principiante (Beginner)',
+          '3. Dilettante (Amateur)',
+          '4. Asso (Ace)',
+          '5. Professionista (Pro)',
+          '6. Master',
+          '7. Campione (Champion)',
+          '8. Leggenda (oltre la scala standard)',
+        ],
+      },
+    ],
+  },
+];
+
+interface GuideItem {
+  title: string;
+  where: string;
+  target: HelpNavTarget;
+}
+
+interface GuideGroup {
+  heading: string;
+  items: GuideItem[];
+}
+
+const PLAYER_GUIDE_GROUPS: GuideGroup[] = [
+  {
+    heading: 'Squadra, Schede & Progressione',
+    items: [
+      {
+        title: 'Squadra & Box PC',
+        where: 'Tab "Squadra & Schede": gestisci i 6 attivi, sposta nel Box e controlla PS/PV.',
+        target: { kind: 'tab', tab: 'team' },
+      },
+      {
+        title: 'Level Up, Evoluzioni & Vitamine',
+        where: 'Tab "Squadra & Schede": apri la scheda del Pokémon per allenamento, evoluzioni e statistiche.',
+        target: { kind: 'tab', tab: 'team' },
+      },
+      {
+        title: 'Scheda Allenatore, Medaglie & Fiocchi',
+        where: 'Bottone col tuo nome nella Navbar: modifica dati, rango, medaglie e fiocchi.',
+        target: { kind: 'dialog', dialog: 'trainer' },
+      },
+      {
+        title: 'Zaino, Pokémarket & Crafting',
+        where: 'Bottone "Zaino & Shop" nella Navbar: usa oggetti, acquista e crea consumabili.',
+        target: { kind: 'dialog', dialog: 'shop' },
+      },
+    ],
+  },
+  {
+    heading: 'Sessione, Lotta & Strumenti Live',
+    items: [
+      {
+        title: 'Prove & Tiri Contrapposti',
+        where: 'Bottone "Prove" nella Navbar: lancia prove abilità standard, estese o contrapposte.',
+        target: { kind: 'dialog', dialog: 'checks' },
+      },
+      {
+        title: 'Arena & Reazioni Live',
+        where: 'Tab "Arena": scegli mosse, manovre neutrali e rispondi a Schivata/Contrasto Live.',
+        target: { kind: 'tab', tab: 'arena' },
+      },
+      {
+        title: 'Gare Pokémon',
+        where: 'Tab "Gare": partecipa a round di esibizione, stile e punteggi Live.',
+        target: { kind: 'tab', tab: 'contest' },
+      },
+      {
+        title: 'Pokédex & Diario Condiviso',
+        where: 'Bottoni "Pokédex" e "Diario" nella Navbar: consulta specie catturate e obiettivi.',
+        target: { kind: 'dialog', dialog: 'pokedex' },
+      },
+      {
+        title: 'Stanza Live Multiplayer',
+        where: 'Bottone "Stanza Live" nella Navbar: entra con il codice del Master o vedi i partecipanti.',
+        target: { kind: 'dialog', dialog: 'room' },
+      },
+    ],
+  },
+];
+
+const MASTER_GUIDE_GROUPS: GuideGroup[] = [
+  {
+    heading: '1. Prima della sessione',
+    items: [
+      {
+        title: 'Crea o gestisci Stanza Live',
+        where: 'Bottone "Stanza Live" nella Navbar: genera il codice stanza e controlla il gruppo.',
+        target: { kind: 'dialog', dialog: 'room' },
+      },
+      {
+        title: 'Prepara obiettivi & note campagna',
+        where: 'Bottone "Diario" nella Navbar: imposta missioni, appunti e bacheca condivisa.',
+        target: { kind: 'dialog', dialog: 'journal' },
+      },
+      {
+        title: 'Controlla squadre e giocatori',
+        where: 'Tab "Pannello Master" (sezione Giocatori): verifica schede, Pokémon e badge.',
+        target: { kind: 'tab', tab: 'master', masterSection: 'players' },
+      },
+    ],
+  },
+  {
+    heading: '2. Esplorazione & Campagna',
+    items: [
+      {
+        title: 'Orologio scena, Giorno & Ambiente',
+        where: 'Tab "Pannello Master" (sezione Scena): avanza giorno/notte e promemoria abilità.',
+        target: { kind: 'tab', tab: 'master', masterSection: 'scene' },
+      },
+      {
+        title: 'Richiedi Prove & Prove Estese',
+        where: 'Bottone "Prove" o "Pannello Master" (sezione Prove): lancia sfide di gruppo.',
+        target: { kind: 'dialog', dialog: 'checks' },
+      },
+      {
+        title: 'Genera incontri selvatici / NPC',
+        where: 'Tab "Pannello Master" (sezione Incontri): genera nemici e inviali in Arena.',
+        target: { kind: 'tab', tab: 'master', masterSection: 'encounters' },
+      },
+      {
+        title: 'Gare Pokémon',
+        where: 'Tab "Gare": gestisci categoria, round e giudici per le esibizioni.',
+        target: { kind: 'tab', tab: 'contest' },
+      },
+    ],
+  },
+  {
+    heading: '3. In Combattimento',
+    items: [
+      {
+        title: 'Gestisci Arena, turni & reazioni',
+        where: 'Tab "Arena": controlla ordine, meteo, campi, danni e richieste ai giocatori.',
+        target: { kind: 'tab', tab: 'arena' },
+      },
+      {
+        title: 'Richieste rapide (Oggetti/Cura/Cambio)',
+        where: 'Tab "Pannello Master" (sezione Azioni Live): invia richieste mirate ai giocatori.',
+        target: { kind: 'tab', tab: 'master', masterSection: 'requests' },
+      },
+    ],
+  },
+  {
+    heading: '4. Fine Lotta & Fine Sessione',
+    items: [
+      {
+        title: 'Assegna XP, ricompense & Pokémon',
+        where: 'Tab "Pannello Master" (sezione Ricompense): regala Pokémon, oggetti o riposo.',
+        target: { kind: 'tab', tab: 'master', masterSection: 'rewards' },
+      },
+      {
+        title: 'Aggiorna Pokédex & Diario',
+        where: 'Bottoni "Pokédex" e "Diario" nella Navbar: segna progressi e obiettivi completati.',
+        target: { kind: 'dialog', dialog: 'journal' },
+      },
+    ],
+  },
+];
+
+export function HelpReferenceDialog({
+  open,
+  onClose,
+  role,
+  initialTab = 'cheatsheet',
+  initialCheatSection = 'checks',
+  initialGuideRole,
+  openToken = 0,
+  onNavigate,
+}: HelpReferenceDialogProps) {
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
+  const searchId = useId();
+
+  const [mainTab, setMainTab] = useState<HelpMainTab>(initialTab);
+  const [cheatSection, setCheatSection] =
+    useState<HelpCheatSection>(initialCheatSection);
+  const [guideRole, setGuideRole] = useState<HelpGuideRole>(
+    initialGuideRole ?? role,
+  );
+  const [query, setQuery] = useState('');
+  const [lastSyncKey, setLastSyncKey] = useState<string>('');
+
+  const syncKey = open
+    ? `${openToken}:${initialTab}:${initialCheatSection}:${initialGuideRole ?? role}`
+    : '';
+
+  if (open && syncKey !== lastSyncKey) {
+    setLastSyncKey(syncKey);
+    setMainTab(initialTab);
+    setCheatSection(initialCheatSection);
+    setGuideRole(initialGuideRole ?? role);
+    setQuery('');
+  } else if (!open && lastSyncKey !== '') {
+    setLastSyncKey('');
+  }
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    if (open && !dialog.open) {
+      dialog.showModal();
+    } else if (!open && dialog.open) {
+      dialog.close();
+    }
+  }, [open]);
+
+  const normalizedQuery = query.trim().toLowerCase();
+
+  const filteredCheatSections = useMemo(() => {
+    if (!normalizedQuery) {
+      return CHEAT_SECTIONS.filter((s) => s.id === cheatSection);
+    }
+    return CHEAT_SECTIONS.map((sec) => ({
+      ...sec,
+      entries: sec.entries.filter(
+        (entry) =>
+          entry.title.toLowerCase().includes(normalizedQuery) ||
+          entry.text.toLowerCase().includes(normalizedQuery) ||
+          (entry.tag?.toLowerCase().includes(normalizedQuery) ?? false) ||
+          (entry.bullets?.some((b) =>
+            b.toLowerCase().includes(normalizedQuery),
+          ) ??
+            false),
+      ),
+    })).filter((sec) => sec.entries.length > 0);
+  }, [cheatSection, normalizedQuery]);
+
+  const activeGuideGroups =
+    guideRole === 'master' ? MASTER_GUIDE_GROUPS : PLAYER_GUIDE_GROUPS;
+
+  const filteredGuideGroups = useMemo(() => {
+    if (!normalizedQuery) return activeGuideGroups;
+    return activeGuideGroups
+      .map((group) => ({
+        ...group,
+        items: group.items.filter(
+          (item) =>
+            item.title.toLowerCase().includes(normalizedQuery) ||
+            item.where.toLowerCase().includes(normalizedQuery) ||
+            group.heading.toLowerCase().includes(normalizedQuery),
+        ),
+      }))
+      .filter((group) => group.items.length > 0);
+  }, [activeGuideGroups, normalizedQuery]);
+
+  const handleBackdropClick = (e: React.MouseEvent<HTMLDialogElement>) => {
+    if (e.target === dialogRef.current) {
+      onClose();
+    }
+  };
+
+  const handleGo = (target: HelpNavTarget) => {
+    onClose();
+    if (target.kind === 'tab' && target.masterSection) {
+      window.setTimeout(() => {
+        window.dispatchEvent(
+          new CustomEvent<MasterSectionEventDetail>(MASTER_SECTION_EVENT, {
+            detail: { section: target.masterSection as string },
+          }),
+        );
+      }, 0);
+    }
+    onNavigate(target);
+  };
+
+  return (
+    <dialog
+      ref={dialogRef}
+      aria-labelledby={titleId}
+      onClose={onClose}
+      onClick={handleBackdropClick}
+      className="max-h-[90dvh] w-[min(96vw,54rem)] overflow-y-auto rounded-2xl border border-[#283142] bg-[#0f131b] p-0 text-slate-100 shadow-2xl"
+    >
+      <div className="sticky top-0 z-10 border-b border-[#283142] bg-[#161c28] px-4 py-3.5 sm:px-5">
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <BookOpen className="h-5 w-5 text-sky-400" aria-hidden="true" />
+            <div>
+              <h2 id={titleId} className="text-base font-bold text-slate-100 sm:text-lg">
+                Regole &amp; Guida Rapida
+              </h2>
+              <p className="text-[11px] text-slate-400">
+                Cheat-sheet Pokérole 3.0 e scorciatoie verso tutte le sezioni
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Chiudi Regole e Guida"
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#303a4f] bg-[#0f131b] text-slate-300 hover:bg-[#262f40] hover:text-white"
+          >
+            <X className="h-4 w-4" aria-hidden="true" />
+          </button>
+        </div>
+
+        <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+          <div
+            role="tablist"
+            aria-label="Sezioni guida"
+            className="grid grid-cols-2 gap-1 rounded-xl border border-[#283142] bg-[#0f131b] p-1"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mainTab === 'cheatsheet'}
+              onClick={() => setMainTab('cheatsheet')}
+              className={`inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg px-3 text-xs font-bold transition-colors ${
+                mainTab === 'cheatsheet'
+                  ? 'bg-sky-500 text-slate-950'
+                  : 'text-slate-300 hover:bg-[#161c28] hover:text-white'
+              }`}
+            >
+              <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Cheat-Sheet Pokérole 3.0</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mainTab === 'guide'}
+              onClick={() => setMainTab('guide')}
+              className={`inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg px-3 text-xs font-bold transition-colors ${
+                mainTab === 'guide'
+                  ? 'bg-amber-400 text-slate-950'
+                  : 'text-slate-300 hover:bg-[#161c28] hover:text-white'
+              }`}
+            >
+              <Compass className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Dove trovo cosa</span>
+            </button>
+          </div>
+
+          <div className="relative sm:w-64">
+            <Search
+              className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400"
+              aria-hidden="true"
+            />
+            <label htmlFor={searchId} className="sr-only">
+              Filtra regole o funzioni
+            </label>
+            <input
+              id={searchId}
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder={
+                mainTab === 'cheatsheet'
+                  ? 'Cerca regola, stato, Ball...'
+                  : 'Cerca funzione o pannello...'
+              }
+              className="w-full rounded-lg border border-[#283142] bg-[#0f131b] py-1.5 pl-8 pr-3 text-xs text-slate-100 placeholder:text-slate-500 focus:border-sky-400/60 focus:outline-none"
+            />
+          </div>
+        </div>
+      </div>
+
+      <div className="space-y-4 p-4 sm:p-5">
+        {mainTab === 'cheatsheet' ? (
+          <>
+            {!normalizedQuery && (
+              <div
+                role="tablist"
+                aria-label="Schede Cheat-Sheet"
+                className="flex flex-wrap gap-1.5"
+              >
+                {CHEAT_SECTIONS.map((sec) => {
+                  const Icon = sec.icon;
+                  const active = cheatSection === sec.id;
+                  return (
+                    <button
+                      key={sec.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      onClick={() => setCheatSection(sec.id)}
+                      className={`inline-flex min-h-8 items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-semibold transition-colors ${
+                        active
+                          ? 'border-sky-400/60 bg-sky-500/20 text-sky-100'
+                          : 'border-[#283142] bg-[#161c28] text-slate-300 hover:border-[#3b4861] hover:text-white'
+                      }`}
+                    >
+                      <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span className="hidden sm:inline">{sec.label}</span>
+                      <span className="sm:hidden">{sec.shortLabel}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            {filteredCheatSections.length === 0 ? (
+              <div className="rounded-xl border border-[#283142] bg-[#161c28] p-6 text-center text-xs text-slate-400">
+                Nessuna regola trovata per &ldquo;{query.trim()}&rdquo;.
+              </div>
+            ) : (
+              <div className="space-y-4">
+                {filteredCheatSections.map((sec) => {
+                  const Icon = sec.icon;
+                  return (
+                    <section key={sec.id} className="space-y-2.5">
+                      {normalizedQuery && (
+                        <h3 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-sky-300">
+                          <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>{sec.label}</span>
+                        </h3>
+                      )}
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        {sec.entries.map((entry) => (
+                          <article
+                            key={entry.title}
+                            className="rounded-xl border border-[#283142] bg-[#161c28] p-3.5"
+                          >
+                            <div className="flex flex-wrap items-start justify-between gap-2">
+                              <h4 className="text-sm font-bold text-slate-100">
+                                {entry.title}
+                              </h4>
+                              {entry.tag && (
+                                <span className="rounded-md border border-[#303a4f] bg-[#0f131b] px-1.5 py-0.5 text-[10px] font-semibold text-sky-200">
+                                  {entry.tag}
+                                </span>
+                              )}
+                            </div>
+                            <p className="mt-1.5 text-xs leading-relaxed text-slate-300">
+                              {entry.text}
+                            </p>
+                            {entry.bullets && (
+                              <ul className="mt-2 space-y-1 border-t border-[#283142] pt-2 text-xs text-slate-300">
+                                {entry.bullets.map((b) => (
+                                  <li key={b} className="flex items-start gap-1.5">
+                                    <span
+                                      className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-sky-400"
+                                      aria-hidden="true"
+                                    />
+                                    <span>{b}</span>
+                                  </li>
+                                ))}
+                              </ul>
+                            )}
+                          </article>
+                        ))}
+                      </div>
+                    </section>
+                  );
+                })}
+              </div>
+            )}
+          </>
+        ) : (
+          <div className="space-y-4">
+            {role === 'master' && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#283142] bg-[#161c28] px-3.5 py-2.5">
+                <span className="text-xs font-medium text-slate-300">
+                  Visualizza percorso per:
+                </span>
+                <div
+                  role="group"
+                  aria-label="Ruolo guida"
+                  className="inline-flex rounded-lg border border-[#283142] bg-[#0f131b] p-0.5 text-xs"
+                >
+                  <button
+                    type="button"
+                    aria-pressed={guideRole === 'master'}
+                    onClick={() => setGuideRole('master')}
+                    className={`inline-flex min-h-8 items-center gap-1 rounded-md px-2.5 font-semibold transition-colors ${
+                      guideRole === 'master'
+                        ? 'bg-amber-400 text-slate-950'
+                        : 'text-slate-300 hover:text-white'
+                    }`}
+                  >
+                    <Crown className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Master</span>
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={guideRole === 'player'}
+                    onClick={() => setGuideRole('player')}
+                    className={`inline-flex min-h-8 items-center gap-1 rounded-md px-2.5 font-semibold transition-colors ${
+                      guideRole === 'player'
+                        ? 'bg-emerald-400 text-slate-950'
+                        : 'text-slate-300 hover:text-white'
+                    }`}
+                  >
+                    <Gamepad2 className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Giocatore</span>
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {filteredGuideGroups.length === 0 ? (
+              <div className="rounded-xl border border-[#283142] bg-[#161c28] p-6 text-center text-xs text-slate-400">
+                Nessuna voce trovata per &ldquo;{query.trim()}&rdquo;.
+              </div>
+            ) : (
+              <div className="space-y-4">
+                {filteredGuideGroups.map((group) => (
+                  <section key={group.heading} className="space-y-2">
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-amber-300">
+                      {group.heading}
+                    </h3>
+                    <div className="grid gap-2.5 sm:grid-cols-2">
+                      {group.items.map((item) => (
+                        <div
+                          key={item.title}
+                          className="flex flex-col justify-between gap-2.5 rounded-xl border border-[#283142] bg-[#161c28] p-3.5"
+                        >
+                          <div>
+                            <h4 className="text-sm font-bold text-slate-100">
+                              {item.title}
+                            </h4>
+                            <p className="mt-1 text-xs leading-relaxed text-slate-400">
+                              {item.where}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => handleGo(item.target)}
+                            className="inline-flex min-h-8 w-fit items-center gap-1.5 rounded-lg border border-amber-400/40 bg-amber-500/15 px-3 py-1 text-xs font-bold text-amber-200 transition-colors hover:bg-amber-500/25"
+                          >
+                            <span>Vai</span>
+                            <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  </section>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    </dialog>
+  );
+}

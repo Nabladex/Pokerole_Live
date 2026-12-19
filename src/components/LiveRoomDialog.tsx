@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import {
   AlertCircle,
+  AlertTriangle,
   Check,
   Copy,
   Crown,
@@ -12,7 +13,10 @@ import {
   WifiOff,
   X,
 } from 'lucide-react';
-import { normalizeRoomCode } from '../services/roomHelpers';
+import {
+  isPlaceholderTrainerName,
+  normalizeRoomCode,
+} from '../services/roomHelpers';
 import { useGameStore } from '../store/useGameStore';
 import { useRoomStore } from '../store/useRoomStore';
 import { RankBadge } from './RankBadge';
@@ -42,6 +46,7 @@ function legacyCopyText(text: string): boolean {
 
 export function LiveRoomDialog({ open, onClose }: LiveRoomDialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const joinNameInputRef = useRef<HTMLInputElement>(null);
   const titleId = useId();
   const joinCodeId = useId();
   const joinNameId = useId();
@@ -49,6 +54,7 @@ export function LiveRoomDialog({ open, onClose }: LiveRoomDialogProps) {
   const copyTimerRef = useRef<number | null>(null);
 
   const trainer = useGameStore((s) => s.trainer);
+  const updateTrainer = useGameStore((s) => s.updateTrainer);
 
   const status = useRoomStore((s) => s.status);
   const roomCode = useRoomStore((s) => s.roomCode);
@@ -57,18 +63,37 @@ export function LiveRoomDialog({ open, onClose }: LiveRoomDialogProps) {
   const roomDoc = useRoomStore((s) => s.roomDoc);
   const isOnline = useRoomStore((s) => s.isOnline);
   const errorMessage = useRoomStore((s) => s.errorMessage);
+  const pendingNameConflict = useRoomStore((s) => s.pendingNameConflict);
   const clearError = useRoomStore((s) => s.clearError);
+  const clearPendingNameConflict = useRoomStore(
+    (s) => s.clearPendingNameConflict,
+  );
   const createRoom = useRoomStore((s) => s.createRoom);
   const joinRoom = useRoomStore((s) => s.joinRoom);
   const leaveRoom = useRoomStore((s) => s.leaveRoom);
 
-  const [masterTrainerName, setMasterTrainerName] = useState(trainer.name);
+  const initialCleanName = isPlaceholderTrainerName(trainer.name)
+    ? ''
+    : trainer.name.trim();
+  const [masterTrainerName, setMasterTrainerName] = useState(initialCleanName);
   const [joinCodeInput, setJoinCodeInput] = useState('');
-  const [joinTrainerName, setJoinTrainerName] = useState(trainer.name);
+  const [joinTrainerName, setJoinTrainerName] = useState(initialCleanName);
+  const [wasOpen, setWasOpen] = useState(false);
   const [copyStatus, setCopyStatus] = useState<'idle' | 'copied' | 'failed'>(
     'idle',
   );
   const [copyFeedbackSeq, setCopyFeedbackSeq] = useState(0);
+
+  if (open && !wasOpen) {
+    setWasOpen(true);
+    const nextName = isPlaceholderTrainerName(trainer.name)
+      ? ''
+      : trainer.name.trim();
+    setMasterTrainerName(nextName);
+    setJoinTrainerName(nextName);
+  } else if (!open && wasOpen) {
+    setWasOpen(false);
+  }
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -80,10 +105,20 @@ export function LiveRoomDialog({ open, onClose }: LiveRoomDialogProps) {
     }
   }, [open]);
 
+  const handleClose = () => {
+    clearPendingNameConflict();
+    onClose();
+  };
+
   const isInRoom = Boolean(
     roomCode && (status === 'connected' || status === 'reconnecting'),
   );
   const isBusy = status === 'connecting';
+
+  const cleanMasterName = masterTrainerName.trim();
+  const isMasterNameInvalid = isPlaceholderTrainerName(cleanMasterName);
+  const cleanJoinName = joinTrainerName.trim();
+  const isJoinNameInvalid = isPlaceholderTrainerName(cleanJoinName);
 
   const handleCopyCode = async () => {
     if (!roomCode) return;
@@ -107,20 +142,50 @@ export function LiveRoomDialog({ open, onClose }: LiveRoomDialogProps) {
 
   const handleCreateRoom = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isMasterNameInvalid) return;
     clearError();
-    const chosenName = masterTrainerName.trim() || trainer.name;
-    await createRoom(chosenName);
+    clearPendingNameConflict();
+    if (cleanMasterName !== trainer.name.trim()) {
+      updateTrainer({ name: cleanMasterName });
+    }
+    await createRoom(cleanMasterName);
   };
 
   const handleJoinRoom = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isJoinNameInvalid || !joinCodeInput.trim()) return;
     clearError();
-    const chosenName = joinTrainerName.trim() || trainer.name;
-    await joinRoom(joinCodeInput, chosenName);
+    if (cleanJoinName !== trainer.name.trim()) {
+      updateTrainer({ name: cleanJoinName });
+    }
+    await joinRoom(joinCodeInput, cleanJoinName, {
+      requireReclaimConfirmation: true,
+    });
+  };
+
+  const handleConfirmReclaim = async () => {
+    if (isJoinNameInvalid || !joinCodeInput.trim()) return;
+    clearError();
+    if (cleanJoinName !== trainer.name.trim()) {
+      updateTrainer({ name: cleanJoinName });
+    }
+    await joinRoom(joinCodeInput, cleanJoinName, {
+      requireReclaimConfirmation: true,
+      confirmReclaimExistingName: true,
+    });
+  };
+
+  const handleRejectReclaim = () => {
+    clearPendingNameConflict();
+    window.setTimeout(() => {
+      joinNameInputRef.current?.focus();
+      joinNameInputRef.current?.select();
+    }, 0);
   };
 
   const handleLeaveRoom = async () => {
     clearError();
+    clearPendingNameConflict();
     await leaveRoom();
   };
 
@@ -136,7 +201,7 @@ export function LiveRoomDialog({ open, onClose }: LiveRoomDialogProps) {
     <dialog
       ref={dialogRef}
       aria-labelledby={titleId}
-      onClose={onClose}
+      onClose={handleClose}
       className="max-h-[90dvh] overflow-y-auto"
     >
       <div className="flex items-center justify-between border-b border-[#283142] bg-[#1c222e] px-5 py-4">
@@ -158,7 +223,7 @@ export function LiveRoomDialog({ open, onClose }: LiveRoomDialogProps) {
 
         <button
           type="button"
-          onClick={onClose}
+          onClick={handleClose}
           aria-label="Chiudi modale Stanza Live"
           className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[#303a4f] bg-[#151922] text-slate-300 hover:bg-[#262f40] hover:text-white"
         >
@@ -334,127 +399,215 @@ export function LiveRoomDialog({ open, onClose }: LiveRoomDialogProps) {
             </div>
           </div>
         ) : (
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-            {/* Option 1: Create Room (Master) */}
-            <form
-              onSubmit={handleCreateRoom}
-              className="flex flex-col justify-between space-y-4 rounded-xl border border-[#283142] bg-[#10141c] p-4"
-            >
-              <div className="space-y-3">
-                <div className="flex items-center gap-2">
-                  <Crown className="h-5 w-5 text-amber-400" aria-hidden="true" />
-                  <h3 className="text-sm font-bold text-slate-100">
-                    1. Crea Stanza (Master)
-                  </h3>
-                </div>
-                <p className="text-xs text-slate-400">
-                  Genera un codice stanza breve (es.{' '}
-                  <code className="font-mono-num text-slate-300">PIKA-4821</code>
-                  ) e condividilo con il gruppo.
-                </p>
-
-                <div>
-                  <label
-                    htmlFor={masterNameId}
-                    className="mb-1 block text-xs font-medium text-slate-300"
-                  >
-                    Nome Master / Allenatore
-                  </label>
-                  <input
-                    id={masterNameId}
-                    type="text"
-                    value={masterTrainerName}
-                    onChange={(e) => setMasterTrainerName(e.target.value)}
-                    placeholder={trainer.name}
-                    className="w-full rounded-lg border border-[#303a4f] bg-[#151922] px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500"
+          <div className="space-y-4">
+            {pendingNameConflict && (
+              <div
+                role="alertdialog"
+                aria-labelledby={`${joinNameId}-conflict-title`}
+                className="space-y-3 rounded-xl border border-amber-400/60 bg-amber-500/15 p-4 text-sm text-amber-50"
+              >
+                <div className="flex items-start gap-2.5">
+                  <AlertTriangle
+                    className="mt-0.5 h-5 w-5 shrink-0 text-amber-300"
+                    aria-hidden="true"
                   />
+                  <div className="space-y-1">
+                    <h3
+                      id={`${joinNameId}-conflict-title`}
+                      className="text-sm font-bold text-amber-100"
+                    >
+                      Nome già presente nella stanza
+                    </h3>
+                    <p className="text-xs leading-relaxed text-amber-100/90">
+                      Esiste già un profilo chiamato{' '}
+                      <strong className="font-bold text-white">
+                        {pendingNameConflict.existingName}
+                      </strong>{' '}
+                      in questa stanza ({pendingNameConflict.teamCount} Pokémon, ruolo{' '}
+                      {pendingNameConflict.role === 'master'
+                        ? 'Master'
+                        : 'Giocatore'}
+                      ). Sei tu che stai rientrando da un altro dispositivo?
+                    </p>
+                  </div>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    disabled={isBusy}
+                    onClick={() => void handleConfirmReclaim()}
+                    className="inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg bg-amber-400 px-3.5 text-xs font-extrabold text-slate-950 transition-colors hover:bg-amber-300 disabled:opacity-50"
+                  >
+                    {isBusy && (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                    )}
+                    <span>Sì, riprendi il mio profilo</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isBusy}
+                    onClick={handleRejectReclaim}
+                    className="inline-flex min-h-9 items-center justify-center rounded-lg border border-amber-300/40 bg-[#151922] px-3.5 text-xs font-semibold text-amber-100 transition-colors hover:bg-[#1c222e] disabled:opacity-50"
+                  >
+                    No, cambio nome
+                  </button>
                 </div>
               </div>
+            )}
 
-              <button
-                type="submit"
-                disabled={isBusy}
-                className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-amber-500 px-4 py-2.5 text-sm font-bold text-slate-950 transition-colors hover:bg-amber-400 disabled:opacity-50"
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+              {/* Option 1: Create Room (Master) */}
+              <form
+                onSubmit={handleCreateRoom}
+                className="flex flex-col justify-between space-y-4 rounded-xl border border-[#283142] bg-[#10141c] p-4"
               >
-                {isBusy ? (
-                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                ) : (
-                  <Crown className="h-4 w-4" aria-hidden="true" />
-                )}
-                <span>Crea Stanza Live</span>
-              </button>
-            </form>
+                <div className="space-y-3">
+                  <div className="flex items-center gap-2">
+                    <Crown className="h-5 w-5 text-amber-400" aria-hidden="true" />
+                    <h3 className="text-sm font-bold text-slate-100">
+                      1. Crea Stanza (Master)
+                    </h3>
+                  </div>
+                  <p className="text-xs text-slate-400">
+                    Genera un codice stanza breve (es.{' '}
+                    <code className="font-mono-num text-slate-300">PIKA-4821</code>
+                    ) e condividilo con il gruppo.
+                  </p>
 
-            {/* Option 2: Join Room (Player) */}
-            <form
-              onSubmit={handleJoinRoom}
-              className="flex flex-col justify-between space-y-4 rounded-xl border border-[#283142] bg-[#10141c] p-4"
-            >
-              <div className="space-y-3">
-                <div className="flex items-center gap-2">
-                  <UserPlus className="h-5 w-5 text-sky-400" aria-hidden="true" />
-                  <h3 className="text-sm font-bold text-slate-100">
-                    2. Entra in Stanza (Giocatore)
-                  </h3>
+                  <div>
+                    <label
+                      htmlFor={masterNameId}
+                      className="mb-1 block text-xs font-medium text-slate-300"
+                    >
+                      Nome Master / Allenatore
+                    </label>
+                    <input
+                      id={masterNameId}
+                      type="text"
+                      required
+                      value={masterTrainerName}
+                      onChange={(e) => {
+                        setMasterTrainerName(e.target.value);
+                        if (pendingNameConflict) clearPendingNameConflict();
+                      }}
+                      placeholder="Es. Prof. Oak, Marco..."
+                      aria-invalid={isMasterNameInvalid}
+                      className={`w-full rounded-lg border bg-[#151922] px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500 ${
+                        isMasterNameInvalid
+                          ? 'border-amber-500/50'
+                          : 'border-[#303a4f]'
+                      }`}
+                    />
+                    {isMasterNameInvalid && (
+                      <p className="mt-1 text-[11px] text-amber-200/90">
+                        Inserisci il tuo nome reale (min. 2 caratteri, evita
+                        &apos;Alex&apos; o &apos;Allenatore&apos;).
+                      </p>
+                    )}
+                  </div>
                 </div>
-                <p className="text-xs text-slate-400">
-                  Inserisci il codice fornito dal Master per collegare la tua
-                  squadra in tempo reale.
-                </p>
 
-                <div>
-                  <label
-                    htmlFor={joinCodeId}
-                    className="mb-1 block text-xs font-medium text-slate-300"
-                  >
-                    Codice Stanza
-                  </label>
-                  <input
-                    id={joinCodeId}
-                    type="text"
-                    required
-                    value={joinCodeInput}
-                    onChange={(e) =>
-                      setJoinCodeInput(normalizeRoomCode(e.target.value))
-                    }
-                    placeholder="Es. PIKA-4821"
-                    autoComplete="off"
-                    className="font-mono-num w-full rounded-lg border border-[#303a4f] bg-[#151922] px-3 py-2 text-sm uppercase tracking-wider text-slate-100 placeholder:normal-case placeholder:tracking-normal placeholder:text-slate-500"
-                  />
-                </div>
+                <button
+                  type="submit"
+                  disabled={isBusy || isMasterNameInvalid}
+                  className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-amber-500 px-4 py-2.5 text-sm font-bold text-slate-950 transition-colors hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {isBusy ? (
+                    <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <Crown className="h-4 w-4" aria-hidden="true" />
+                  )}
+                  <span>Crea Stanza Live</span>
+                </button>
+              </form>
 
-                <div>
-                  <label
-                    htmlFor={joinNameId}
-                    className="mb-1 block text-xs font-medium text-slate-300"
-                  >
-                    Il tuo Nome Allenatore
-                  </label>
-                  <input
-                    id={joinNameId}
-                    type="text"
-                    required
-                    value={joinTrainerName}
-                    onChange={(e) => setJoinTrainerName(e.target.value)}
-                    placeholder={trainer.name}
-                    className="w-full rounded-lg border border-[#303a4f] bg-[#151922] px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500"
-                  />
-                </div>
-              </div>
-
-              <button
-                type="submit"
-                disabled={isBusy}
-                className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-[#e5484d] px-4 py-2.5 text-sm font-bold text-white transition-colors hover:bg-[#f2555a] disabled:opacity-50"
+              {/* Option 2: Join Room (Player) */}
+              <form
+                onSubmit={handleJoinRoom}
+                className="flex flex-col justify-between space-y-4 rounded-xl border border-[#283142] bg-[#10141c] p-4"
               >
-                {isBusy ? (
-                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                ) : (
-                  <UserPlus className="h-4 w-4" aria-hidden="true" />
-                )}
-                <span>Unisciti alla Stanza</span>
-              </button>
-            </form>
+                <div className="space-y-3">
+                  <div className="flex items-center gap-2">
+                    <UserPlus className="h-5 w-5 text-sky-400" aria-hidden="true" />
+                    <h3 className="text-sm font-bold text-slate-100">
+                      2. Entra in Stanza (Giocatore)
+                    </h3>
+                  </div>
+                  <p className="text-xs text-slate-400">
+                    Inserisci il codice fornito dal Master per collegare la tua
+                    squadra in tempo reale.
+                  </p>
+
+                  <div>
+                    <label
+                      htmlFor={joinCodeId}
+                      className="mb-1 block text-xs font-medium text-slate-300"
+                    >
+                      Codice Stanza
+                    </label>
+                    <input
+                      id={joinCodeId}
+                      type="text"
+                      required
+                      value={joinCodeInput}
+                      onChange={(e) => {
+                        setJoinCodeInput(normalizeRoomCode(e.target.value));
+                        if (pendingNameConflict) clearPendingNameConflict();
+                      }}
+                      placeholder="Es. PIKA-4821"
+                      autoComplete="off"
+                      className="font-mono-num w-full rounded-lg border border-[#303a4f] bg-[#151922] px-3 py-2 text-sm uppercase tracking-wider text-slate-100 placeholder:normal-case placeholder:tracking-normal placeholder:text-slate-500"
+                    />
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor={joinNameId}
+                      className="mb-1 block text-xs font-medium text-slate-300"
+                    >
+                      Il tuo Nome Allenatore
+                    </label>
+                    <input
+                      ref={joinNameInputRef}
+                      id={joinNameId}
+                      type="text"
+                      required
+                      value={joinTrainerName}
+                      onChange={(e) => {
+                        setJoinTrainerName(e.target.value);
+                        if (pendingNameConflict) clearPendingNameConflict();
+                      }}
+                      placeholder="Es. Marco, Giulia..."
+                      aria-invalid={isJoinNameInvalid}
+                      className={`w-full rounded-lg border bg-[#151922] px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500 ${
+                        isJoinNameInvalid
+                          ? 'border-amber-500/50'
+                          : 'border-[#303a4f]'
+                      }`}
+                    />
+                    {isJoinNameInvalid && (
+                      <p className="mt-1 text-[11px] text-amber-200/90">
+                        Inserisci il tuo nome reale (min. 2 caratteri, evita
+                        &apos;Alex&apos; o &apos;Allenatore&apos;).
+                      </p>
+                    )}
+                  </div>
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={isBusy || isJoinNameInvalid || !joinCodeInput.trim()}
+                  className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-[#e5484d] px-4 py-2.5 text-sm font-bold text-white transition-colors hover:bg-[#f2555a] disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {isBusy ? (
+                    <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <UserPlus className="h-4 w-4" aria-hidden="true" />
+                  )}
+                  <span>Unisciti alla Stanza</span>
+                </button>
+              </form>
+            </div>
           </div>
         )}
       </div>

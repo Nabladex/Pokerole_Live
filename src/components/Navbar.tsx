@@ -1,14 +1,18 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   Backpack,
   BookOpen,
   Check,
   CheckCircle2,
+  ChevronDown,
   Copy,
   Crown,
+  Database,
   Dices,
   Download,
+  HelpCircle,
+  Lock,
   Moon,
   Radio,
   RotateCcw,
@@ -34,6 +38,15 @@ import { normalizeCampaignJournalState } from '../services/roomHelpers';
 import { useGameStore, type AppTab } from '../store/useGameStore';
 import { useRoomStore } from '../store/useRoomStore';
 import { CampaignJournalDialog } from './CampaignJournalDialog';
+import {
+  HELP_OPEN_EVENT,
+  HelpReferenceDialog,
+  type HelpCheatSection,
+  type HelpGuideRole,
+  type HelpMainTab,
+  type HelpNavTarget,
+  type HelpOpenEventDetail,
+} from './HelpReferenceDialog';
 import { LiveRoomDialog } from './LiveRoomDialog';
 import { PokedexDialog } from './PokedexDialog';
 import { ShopBagDialog } from './ShopBagDialog';
@@ -54,7 +67,6 @@ export function Navbar({ data }: { data: GameData | null }) {
   const setUiRole = useGameStore((s) => s.setUiRole);
   const roomOpen = useGameStore((s) => s.roomDialogOpen);
   const setRoomOpen = useGameStore((s) => s.setRoomDialogOpen);
-  const visibleTabs = uiRole === 'player' ? TABS.filter((t) => t.id !== 'master') : TABS;
   const defenseMode = useGameStore((s) => s.defenseMode);
   const setDefenseMode = useGameStore((s) => s.setDefenseMode);
   const localSceneClock = useGameStore((s) => s.sceneClock);
@@ -67,10 +79,20 @@ export function Navbar({ data }: { data: GameData | null }) {
 
   const roomStatus = useRoomStore((s) => s.status);
   const roomCode = useRoomStore((s) => s.roomCode);
+  const roomRole = useRoomStore((s) => s.role);
   const roomDoc = useRoomStore((s) => s.roomDoc);
   const roomPlayerId = useRoomStore((s) => s.playerId);
   const roomIsOnline = useRoomStore((s) => s.isOnline);
   const setRoomDefenseMode = useRoomStore((s) => s.setRoomDefenseMode);
+
+  const isRoleLockedLive = roomStatus === 'connected';
+  const effectiveUiRole: 'player' | 'master' | null = isRoleLockedLive
+    ? roomRole === 'master'
+      ? 'master'
+      : 'player'
+    : uiRole;
+  const visibleTabs =
+    effectiveUiRole === 'player' ? TABS.filter((t) => t.id !== 'master') : TABS;
 
   const isRoomLive = Boolean(
     roomCode && (roomStatus === 'connected' || roomStatus === 'reconnecting'),
@@ -97,12 +119,22 @@ export function Navbar({ data }: { data: GameData | null }) {
   ).objectives.filter((o) => !o.completed).length;
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const dataMenuRef = useRef<HTMLDivElement>(null);
   const copyTimerRef = useRef<number | null>(null);
   const [trainerOpen, setTrainerOpen] = useState(false);
   const [checksOpen, setChecksOpen] = useState(false);
   const [shopOpen, setShopOpen] = useState(false);
   const [pokedexOpen, setPokedexOpen] = useState(false);
   const [journalOpen, setJournalOpen] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
+  const [helpInitialTab, setHelpInitialTab] = useState<HelpMainTab>('cheatsheet');
+  const [helpInitialCheatSection, setHelpInitialCheatSection] =
+    useState<HelpCheatSection>('checks');
+  const [helpInitialGuideRole, setHelpInitialGuideRole] = useState<
+    HelpGuideRole | undefined
+  >(undefined);
+  const [helpOpenToken, setHelpOpenToken] = useState(0);
+  const [dataMenuOpen, setDataMenuOpen] = useState(false);
   const [navCopied, setNavCopied] = useState(false);
   const [resetConfirm, setResetConfirm] = useState(false);
   const [dismissedSceneTag, setDismissedSceneTag] = useState<string>('');
@@ -111,11 +143,80 @@ export function Navbar({ data }: { data: GameData | null }) {
     text: string;
   } | null>(null);
 
+  useEffect(() => {
+    const handleOpenHelp = (event: Event) => {
+      const detail = (event as CustomEvent<HelpOpenEventDetail>).detail;
+      setHelpInitialTab(detail?.tab ?? 'cheatsheet');
+      setHelpInitialCheatSection(detail?.cheatSection ?? 'checks');
+      setHelpInitialGuideRole(detail?.guideRole);
+      setHelpOpenToken((n) => n + 1);
+      setHelpOpen(true);
+    };
+    window.addEventListener(HELP_OPEN_EVENT, handleOpenHelp);
+    return () => {
+      window.removeEventListener(HELP_OPEN_EVENT, handleOpenHelp);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!dataMenuOpen) return;
+    const handleOutsideClick = (event: MouseEvent) => {
+      if (
+        dataMenuRef.current &&
+        !dataMenuRef.current.contains(event.target as Node)
+      ) {
+        setDataMenuOpen(false);
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setDataMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutsideClick);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleOutsideClick);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [dataMenuOpen]);
+
+  const handleHelpNavigate = (target: HelpNavTarget) => {
+    if (target.kind === 'tab') {
+      if (target.tab === 'master' && effectiveUiRole === 'player') {
+        setActiveTab('team');
+        return;
+      }
+      setActiveTab(target.tab);
+      return;
+    }
+    switch (target.dialog) {
+      case 'trainer':
+        setTrainerOpen(true);
+        break;
+      case 'pokedex':
+        setPokedexOpen(true);
+        break;
+      case 'journal':
+        setJournalOpen(true);
+        break;
+      case 'shop':
+        setShopOpen(true);
+        break;
+      case 'checks':
+        setChecksOpen(true);
+        break;
+      case 'room':
+        setRoomOpen(true);
+        break;
+    }
+  };
+
   const currentSceneTag = `${effectiveSceneClock.day}-${effectiveSceneClock.sceneCount}`;
   const activeNarrativeReminders =
     effectiveSceneClock.sceneCount > 1 && dismissedSceneTag !== currentSceneTag
       ? getNarrativeAbilityReminders(
-          uiRole === 'master' && isRoomLive && roomDoc
+          effectiveUiRole === 'master' && isRoomLive && roomDoc
             ? Object.values(roomDoc.players ?? {}).flatMap((p) =>
                 (p.team ?? []).map((pokemon) => ({
                   ownerName: p.trainerName,
@@ -296,29 +397,47 @@ export function Navbar({ data }: { data: GameData | null }) {
           </div>
         </nav>
 
-        {uiRole && (
-          <div
-            role="group"
-            aria-label="Ruolo"
-            className="order-2 flex rounded-lg border border-[#283142] bg-[#10141c] p-0.5 text-xs md:order-3"
-          >
-            {(['player', 'master'] as const).map((r) => (
-              <button
-                key={r}
-                type="button"
-                aria-pressed={uiRole === r}
-                onClick={() => setUiRole(r)}
-                className={`min-h-9 rounded-md px-3 font-semibold transition-colors ${
-                  uiRole === r
-                    ? 'bg-[#303a4f] text-white'
-                    : 'text-slate-400 hover:text-white'
-                }`}
-              >
-                {r === 'player' ? 'Giocatore' : 'Master'}
-              </button>
-            ))}
-          </div>
-        )}
+        {effectiveUiRole &&
+          (isRoleLockedLive ? (
+            <div
+              title="Il ruolo è bloccato finché sei in una Stanza Live"
+              aria-label={`Ruolo bloccato: ${effectiveUiRole === 'master' ? 'Master' : 'Giocatore'} (Live)`}
+              className={`order-2 inline-flex min-h-9 items-center gap-1.5 rounded-lg border px-3 text-xs font-bold md:order-3 ${
+                effectiveUiRole === 'master'
+                  ? 'border-amber-500/45 bg-amber-500/15 text-amber-200'
+                  : 'border-sky-500/45 bg-sky-500/15 text-sky-200'
+              }`}
+            >
+              <Lock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span>
+                {effectiveUiRole === 'master'
+                  ? 'Master (Live)'
+                  : 'Giocatore (Live)'}
+              </span>
+            </div>
+          ) : (
+            <div
+              role="group"
+              aria-label="Ruolo"
+              className="order-2 flex rounded-lg border border-[#283142] bg-[#10141c] p-0.5 text-xs md:order-3"
+            >
+              {(['player', 'master'] as const).map((r) => (
+                <button
+                  key={r}
+                  type="button"
+                  aria-pressed={effectiveUiRole === r}
+                  onClick={() => setUiRole(r)}
+                  className={`min-h-9 rounded-md px-3 font-semibold transition-colors ${
+                    effectiveUiRole === r
+                      ? 'bg-[#303a4f] text-white'
+                      : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  {r === 'player' ? 'Giocatore' : 'Master'}
+                </button>
+              ))}
+            </div>
+          ))}
 
         <div className="order-2 flex flex-wrap items-center gap-2 md:order-3">
           <div
@@ -477,36 +596,99 @@ export function Navbar({ data }: { data: GameData | null }) {
 
           <button
             type="button"
-            onClick={handleExport}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[#303a4f] bg-[#1c222e] px-2.5 py-1.5 text-xs font-medium text-slate-100 transition-colors hover:bg-[#262f40]"
+            onClick={() => {
+              setHelpInitialTab('cheatsheet');
+              setHelpInitialGuideRole(undefined);
+              setHelpOpenToken((n) => n + 1);
+              setHelpOpen(true);
+            }}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-sky-500/40 bg-sky-500/10 px-2.5 py-1.5 text-xs font-medium text-sky-100 transition-colors hover:bg-sky-500/20"
+            title="Apri Cheat-Sheet Pokérole 3.0 e Guida Rapida"
           >
-            <Download className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
-            <span>Esporta JSON</span>
+            <HelpCircle className="h-3.5 w-3.5 text-sky-300" aria-hidden="true" />
+            <span>Regole &amp; Guida</span>
           </button>
 
-          <button
-            type="button"
-            onClick={handleImportClick}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[#303a4f] bg-[#1c222e] px-2.5 py-1.5 text-xs font-medium text-slate-100 transition-colors hover:bg-[#262f40]"
-          >
-            <Upload className="h-3.5 w-3.5 text-sky-400" aria-hidden="true" />
-            <span>Importa JSON</span>
-          </button>
+          <div ref={dataMenuRef} className="relative">
+            <button
+              type="button"
+              aria-haspopup="menu"
+              aria-expanded={dataMenuOpen}
+              onClick={() => {
+                setDataMenuOpen((prev) => {
+                  if (prev) setResetConfirm(false);
+                  return !prev;
+                });
+              }}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[#303a4f] bg-[#1c222e] px-2.5 py-1.5 text-xs font-medium text-slate-100 transition-colors hover:bg-[#262f40]"
+            >
+              <Database className="h-3.5 w-3.5 text-slate-300" aria-hidden="true" />
+              <span>Dati</span>
+              <ChevronDown
+                className={`h-3.5 w-3.5 text-slate-400 transition-transform ${
+                  dataMenuOpen ? 'rotate-180' : ''
+                }`}
+                aria-hidden="true"
+              />
+            </button>
 
-          <button
-            type="button"
-            onClick={() => void handleResetLocal()}
-            className={`inline-flex min-h-9 items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors ${
-              resetConfirm
-                ? 'border-red-500 bg-red-500/20 text-red-100'
-                : 'border-[#303a4f] bg-[#1c222e] text-slate-100 hover:bg-[#262f40]'
-            }`}
-          >
-            <RotateCcw className="h-3.5 w-3.5 text-red-400" aria-hidden="true" />
-            <span>
-              {resetConfirm ? 'Conferma reset?' : 'Reset Sessione Locale'}
-            </span>
-          </button>
+            {dataMenuOpen && (
+              <div
+                role="menu"
+                aria-label="Gestione dati locali"
+                className="absolute right-0 z-40 mt-1.5 w-52 rounded-xl border border-[#283142] bg-[#161c28] p-1.5 shadow-xl"
+              >
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setDataMenuOpen(false);
+                    handleExport();
+                  }}
+                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-slate-100 transition-colors hover:bg-[#262f40]"
+                >
+                  <Download className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
+                  <span>Esporta JSON</span>
+                </button>
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setDataMenuOpen(false);
+                    handleImportClick();
+                  }}
+                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-slate-100 transition-colors hover:bg-[#262f40]"
+                >
+                  <Upload className="h-3.5 w-3.5 text-sky-400" aria-hidden="true" />
+                  <span>Importa JSON</span>
+                </button>
+
+                <div className="my-1 border-t border-[#283142]" role="separator" />
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    if (resetConfirm) {
+                      setDataMenuOpen(false);
+                    }
+                    void handleResetLocal();
+                  }}
+                  className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium transition-colors ${
+                    resetConfirm
+                      ? 'bg-red-500/20 text-red-100 hover:bg-red-500/30'
+                      : 'text-red-200 hover:bg-red-500/15'
+                  }`}
+                >
+                  <RotateCcw className="h-3.5 w-3.5 text-red-400" aria-hidden="true" />
+                  <span>
+                    {resetConfirm ? 'Conferma reset?' : 'Reset Sessione'}
+                  </span>
+                </button>
+              </div>
+            )}
+          </div>
 
           <input
             ref={fileInputRef}
@@ -592,6 +774,16 @@ export function Navbar({ data }: { data: GameData | null }) {
         data={data}
       />
       <LiveRoomDialog open={roomOpen} onClose={() => setRoomOpen(false)} />
+      <HelpReferenceDialog
+        open={helpOpen}
+        onClose={() => setHelpOpen(false)}
+        role={effectiveUiRole === 'master' ? 'master' : 'player'}
+        initialTab={helpInitialTab}
+        initialCheatSection={helpInitialCheatSection}
+        initialGuideRole={helpInitialGuideRole}
+        openToken={helpOpenToken}
+        onNavigate={handleHelpNavigate}
+      />
     </header>
   );
 }
