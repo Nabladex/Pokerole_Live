@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Backpack,
@@ -22,6 +22,7 @@ import {
   advanceTurn,
   canUseMoveAsPriorityReaction,
   canUserAdvanceTurn,
+  canUserRespondToPendingReaction,
   checkOutOfRangeIntangibility,
   detectMoveMultiHit,
   getAvailableTransformations,
@@ -36,11 +37,13 @@ import {
   isOverRoundActionLimit,
   isOverRoundSwitchLimit,
   mapMoveToDynamaxMove,
+  resolveArenaTurnBannerState,
   resolveDynamicMoveBonus,
   resolveSpecialDamageFormula,
   sortTurnEntries,
   stripWildNicknameSuffix,
   type AccuracyRollResult,
+  type ArenaTurnBannerTone,
   type CaptureAttemptResult,
   type CombatDisobedienceInfo,
   type DamageRollResult,
@@ -406,6 +409,67 @@ function ownerBadgeClass(kind: PlayerViewOwnerBadge['kind']): string {
   return 'border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/14 text-[var(--pr-accent-gold)]';
 }
 
+function turnBannerToneMeta(
+  tone: ArenaTurnBannerTone,
+  isResolveHit: boolean,
+): { containerClass: string; badgeClass: string; badgeLabel: string } {
+  switch (tone) {
+    case 'reaction_you':
+      return {
+        containerClass:
+          'border-2 border-[var(--pr-accent-crimson)]/75 bg-[var(--pr-accent-crimson)]/10',
+        badgeClass: 'bg-[var(--pr-accent-crimson)] text-white',
+        badgeLabel: '🛡️ TOCCA A TE REAGIRE!',
+      };
+    case 'action_you':
+      return {
+        containerClass:
+          'border-2 border-[var(--pr-accent-emerald)]/75 bg-[var(--pr-accent-emerald)]/10',
+        badgeClass: 'bg-[var(--pr-accent-emerald)] text-white',
+        badgeLabel: isResolveHit ? '⚡ RISOLVI COLPO' : '🎯 TOCCA A TE!',
+      };
+    case 'round_end':
+      return {
+        containerClass:
+          'border-2 border-[var(--pr-accent-teal)]/70 bg-[var(--pr-accent-teal)]/10',
+        badgeClass: 'bg-[var(--pr-accent-teal)] text-white',
+        badgeLabel: '🏁 FINE ROUND',
+      };
+    case 'warning':
+      return {
+        containerClass:
+          'border-2 border-[var(--pr-accent-gold)]/75 bg-[var(--pr-accent-gold)]/12',
+        badgeClass: 'bg-[var(--pr-accent-gold)] text-white',
+        badgeLabel: '⚠️ STATO BLOCCANTE',
+      };
+    case 'paused':
+      return {
+        containerClass:
+          'border border-[var(--pr-accent-gold)]/60 bg-[var(--pr-accent-gold)]/10',
+        badgeClass:
+          'border border-[var(--pr-accent-gold)]/55 bg-[var(--pr-accent-gold)]/16 text-[var(--pr-accent-gold)]',
+        badgeLabel: '⏸️ PAUSA ROLEPLAY',
+      };
+    case 'waiting':
+      return {
+        containerClass:
+          'border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)]',
+        badgeClass:
+          'border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)]',
+        badgeLabel: '⏳ IN ATTESA',
+      };
+    case 'idle':
+    default:
+      return {
+        containerClass:
+          'border border-[var(--pr-border)] bg-[var(--pr-surface-alt)]',
+        badgeClass:
+          'border border-[var(--pr-border)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)]',
+        badgeLabel: '🏟️ ARENA',
+      };
+  }
+}
+
 interface HudCardProps {
   ownerBadge: PlayerViewOwnerBadge;
   roleTag: string;
@@ -418,6 +482,7 @@ interface HudCardProps {
   transform?: ActiveTransformation;
   data: GameData;
   hideNumbers?: boolean;
+  isActiveTurn?: boolean;
 }
 
 function HudCard({
@@ -432,6 +497,7 @@ function HudCard({
   transform,
   data,
   hideNumbers = false,
+  isActiveTurn = false,
 }: HudCardProps) {
   if (!pokemon || !species || !derived) {
     return (
@@ -473,9 +539,20 @@ function HudCard({
   const perishSongRounds = pokemon.perishSongRounds ?? 0;
 
   return (
-    <div className="pr-card p-3">
+    <div
+      className={`pr-card p-3 transition-shadow ${
+        isActiveTurn
+          ? 'border-2 border-[var(--pr-accent-emerald)] ring-2 ring-[var(--pr-accent-emerald)]/25'
+          : ''
+      }`}
+    >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+          {isActiveTurn && (
+            <span className="inline-flex items-center gap-1 rounded-md bg-[var(--pr-accent-emerald)] px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wide text-white">
+              ▶ DI TURNO
+            </span>
+          )}
           <span
             className={`inline-flex max-w-[180px] items-center gap-1 truncate rounded-md border px-1.5 py-0.5 text-[10px] font-bold ${ownerBadgeClass(ownerBadge.kind)}`}
           >
@@ -1012,7 +1089,7 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
     hit &&
     !p.effectsApplied &&
     (p.selectedMove?.category === 'Support' || p.damageApplied);
-  const canReact = Boolean(p.accuracyResult) && hit && !p.damageApplied;
+  const rawCanReact = Boolean(p.accuracyResult) && hit && !p.damageApplied;
 
   const attackerTransform = p.battlefield.attackerTransform;
   const isAttackerDynamax =
@@ -1133,13 +1210,13 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
         });
       }
     };
-    if (canReact) {
+    if (rawCanReact) {
       addSide('defender', p.defender);
     }
     if (p.attacker && p.attackerRefId !== p.defenderRefId) {
       addSide('attacker', p.attacker);
     }
-    if (!canReact && p.defender && p.defenderRefId !== p.attackerRefId) {
+    if (!rawCanReact && p.defender && p.defenderRefId !== p.attackerRefId) {
       addSide('defender', p.defender);
     }
     return entries;
@@ -1155,7 +1232,7 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
     p.battlefield.attackerTransform,
     p.battlefield.defenderTransform,
     p.data.movesMap,
-    canReact,
+    rawCanReact,
   ]);
 
   const selectedMoveFormulaPills = useMemo(() => {
@@ -1367,27 +1444,10 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
     .filter(Boolean)
     .join(' / ');
 
-  const activeTurnNextAction = activeTurnEntry
-    ? getNextActionNumberForEntry(activeTurnEntry)
-    : 1;
-  const activeTurnPenalty = Math.max(0, activeTurnNextAction - 1);
-
   const pendingReaction =
     p.arena.pendingReaction?.status === 'pending'
       ? p.arena.pendingReaction
       : null;
-  const isLocalDefenderReaction = Boolean(
-    pendingReaction &&
-      (!p.isLive ||
-        (Boolean(p.roomPlayerId) &&
-          pendingReaction.defenderOwnerId === p.roomPlayerId)),
-  );
-  const isWaitingForOtherDefenderReaction = Boolean(
-    p.isLive &&
-      pendingReaction &&
-      !isLocalDefenderReaction &&
-      p.ownTeam.some((it) => it.refId === pendingReaction.attackerRefId),
-  );
   const pendingDefenderPokemon = pendingReaction
     ? (combatantByRefId.get(pendingReaction.defenderRefId) ?? p.defender)
     : null;
@@ -1485,6 +1545,63 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
   );
   const activeRedirections = p.activeRedirections ?? [];
 
+  const isPromptDefenderNpcOrWild = useCallback(
+    (prompt: PendingReactionPrompt): boolean => {
+      if (prompt.defenderRefId.startsWith('wild:')) return true;
+      const normOwner = prompt.defenderOwnerId?.trim();
+      if (normOwner === 'wild' || normOwner === 'npc') return true;
+      const pk = combatantByRefId.get(prompt.defenderRefId);
+      if (pk?.isWild) return true;
+      const group = p.groups.find((g) =>
+        g.items.some((it) => it.refId === prompt.defenderRefId),
+      );
+      if (group) {
+        return (
+          group.key.startsWith('npc:') ||
+          group.key === 'wild' ||
+          group.label.trim().toLowerCase() === 'selvatico'
+        );
+      }
+      return !normOwner;
+    },
+    [combatantByRefId, p.groups],
+  );
+
+  const resolveOwnerLabelForBanner = useCallback(
+    (ownerId?: string, refId?: string): string | null => {
+      if (refId) {
+        const group = p.groups.find((g) =>
+          g.items.some((it) => it.refId === refId),
+        );
+        if (group) {
+          return resolvePlayerViewOwnerBadge(refId, p.groups).label;
+        }
+        if (refId.startsWith('wild:')) return 'Selvatico';
+      }
+      const normOwner = ownerId?.trim();
+      if (!normOwner) return null;
+      if (normOwner === 'wild') return 'Selvatico';
+      if (normOwner === 'npc') return 'Master';
+      if (p.roomPlayerId && normOwner === p.roomPlayerId) {
+        return p.trainer.name?.trim() || 'Tu';
+      }
+      const matchingSlot = (p.combatantSlots ?? []).find(
+        (s) => s.ownerId === normOwner,
+      );
+      if (matchingSlot) {
+        const group = p.groups.find((g) =>
+          g.items.some((it) => it.refId === matchingSlot.refId),
+        );
+        if (group) {
+          return resolvePlayerViewOwnerBadge(matchingSlot.refId, p.groups)
+            .label;
+        }
+      }
+      return null;
+    },
+    [p.groups, p.roomPlayerId, p.trainer.name, p.combatantSlots],
+  );
+
   const allBatchReactions = useMemo<PendingReactionPrompt[]>(() => {
     if (p.pendingReactions && p.pendingReactions.length > 0) {
       return p.pendingReactions;
@@ -1495,33 +1612,153 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
     return pendingReaction ? [pendingReaction] : [];
   }, [p.pendingReactions, p.arena.pendingReactions, pendingReaction]);
 
-  const playerPendingReactions = useMemo<PendingReactionPrompt[]>(() => {
-    const pendings = allBatchReactions.filter((pr) => pr.status === 'pending');
-    if (!p.isLive) return pendings;
-    return pendings.filter(
-      (pr) =>
-        (Boolean(p.roomPlayerId) && pr.defenderOwnerId === p.roomPlayerId) ||
-        p.ownTeam.some((it) => it.refId === pr.defenderRefId),
-    );
-  }, [allBatchReactions, p.isLive, p.roomPlayerId, p.ownTeam]);
+  const evaluatedPendingReactions = useMemo(
+    () =>
+      allBatchReactions
+        .filter((pr) => pr.status === 'pending')
+        .map((prompt) => {
+          const defenderOwnerName = resolveOwnerLabelForBanner(
+            prompt.defenderOwnerId,
+            prompt.defenderRefId,
+          );
+          const permission = canUserRespondToPendingReaction({
+            prompt,
+            isLive: p.isLive,
+            isMaster: Boolean(p.isRoomMaster),
+            localPlayerId: p.roomPlayerId,
+            isDefenderNpcOrWild: isPromptDefenderNpcOrWild(prompt),
+            defenderOwnerName,
+          });
+          return { prompt, permission };
+        }),
+    [
+      allBatchReactions,
+      p.isLive,
+      p.isRoomMaster,
+      p.roomPlayerId,
+      isPromptDefenderNpcOrWild,
+      resolveOwnerLabelForBanner,
+    ],
+  );
+
+  const respondablePendingReactions = useMemo(
+    () => evaluatedPendingReactions.filter((entry) => entry.permission.canRespond),
+    [evaluatedPendingReactions],
+  );
+
+  const waitingPendingReactions = useMemo(
+    () =>
+      evaluatedPendingReactions.filter((entry) => !entry.permission.canRespond),
+    [evaluatedPendingReactions],
+  );
+
+  const primaryWaitingReaction = waitingPendingReactions[0] ?? null;
+
+  const controlsDefenderInLive = Boolean(
+    !p.isLive ||
+      p.isRoomMaster ||
+      (p.defenderRefId &&
+        p.ownTeam.some((it) => it.refId === p.defenderRefId)),
+  );
+
+  const canReact = Boolean(
+    rawCanReact &&
+      (evaluatedPendingReactions.length > 0
+        ? respondablePendingReactions.length > 0
+        : controlsDefenderInLive),
+  );
 
   const hasParallelReactionSummary = useMemo(() => {
     if (allBatchReactions.length >= 2) return true;
-    if (allBatchReactions.length === 1) {
-      const only = allBatchReactions[0];
-      return (
-        p.isLive &&
-        only.status === 'pending' &&
-        !playerPendingReactions.some((pr) => pr.id === only.id) &&
-        p.ownTeam.some((it) => it.refId === only.attackerRefId)
-      );
-    }
     return false;
-  }, [allBatchReactions, p.isLive, playerPendingReactions, p.ownTeam]);
+  }, [allBatchReactions]);
 
   const resolvedBatchReactionsCount = useMemo(
     () => allBatchReactions.filter((pr) => pr.status !== 'pending').length,
     [allBatchReactions],
+  );
+
+  const activeCombatantCount = useMemo(() => {
+    if (p.combatantSlots && p.combatantSlots.length > 0) {
+      return p.combatantSlots.length;
+    }
+    const refs = new Set<string>();
+    if (p.attackerRefId) refs.add(p.attackerRefId);
+    if (p.defenderRefId) refs.add(p.defenderRefId);
+    if (turnTracker?.active) {
+      for (const e of turnTracker.entries) refs.add(e.refId);
+    }
+    return refs.size;
+  }, [p.combatantSlots, p.attackerRefId, p.defenderRefId, turnTracker]);
+
+  const attackerOwnerIdForBanner = useMemo(() => {
+    if (!p.attackerRefId) return null;
+    const fromSlot = slotByRefId.get(p.attackerRefId)?.ownerId;
+    if (fromSlot) return fromSlot;
+    const fromTracker = turnTracker?.entries.find(
+      (e) => e.refId === p.attackerRefId,
+    )?.ownerId;
+    if (fromTracker) return fromTracker;
+    if (p.ownTeam.some((it) => it.refId === p.attackerRefId)) {
+      return p.roomPlayerId ?? null;
+    }
+    if (p.attackerRefId.startsWith('wild:') || p.attacker?.isWild) {
+      return 'wild';
+    }
+    return null;
+  }, [
+    p.attackerRefId,
+    p.attacker?.isWild,
+    p.ownTeam,
+    p.roomPlayerId,
+    slotByRefId,
+    turnTracker,
+  ]);
+
+  const turnBanner = useMemo(
+    () =>
+      resolveArenaTurnBannerState({
+        combatantCount: activeCombatantCount,
+        turnTracker: turnTracker ?? {
+          active: false,
+          freeplayPaused: false,
+          round: p.arena.round,
+          activeTurnRefId: null,
+          entries: [],
+        },
+        isLive: p.isLive,
+        isMaster: Boolean(p.isRoomMaster),
+        localPlayerId: p.roomPlayerId,
+        pendingReaction: p.arena.pendingReaction,
+        pendingReactions: allBatchReactions,
+        resolveOwnerName: resolveOwnerLabelForBanner,
+        isDefenderNpcOrWild: isPromptDefenderNpcOrWild,
+        accuracyHit: hit,
+        hitResolved: Boolean(p.hitResolved),
+        attackerRefId: p.attackerRefId,
+        attackerOwnerId: attackerOwnerIdForBanner,
+        blockingStatusLabel: activeTurnBlockingLabel || null,
+        shouldEndRound: Boolean(nextTurnPreview?.shouldEndRound),
+        currentAttackerRefId: p.attackerRefId,
+      }),
+    [
+      activeCombatantCount,
+      turnTracker,
+      p.arena.round,
+      p.arena.pendingReaction,
+      p.isLive,
+      p.isRoomMaster,
+      p.roomPlayerId,
+      allBatchReactions,
+      resolveOwnerLabelForBanner,
+      isPromptDefenderNpcOrWild,
+      hit,
+      p.hitResolved,
+      p.attackerRefId,
+      attackerOwnerIdForBanner,
+      activeTurnBlockingLabel,
+      nextTurnPreview?.shouldEndRound,
+    ],
   );
 
   const playerMultiKoSlots = useMemo<MultiKoReplacementSlot[]>(() => {
@@ -1935,6 +2172,191 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
         </section>
       )}
 
+      {/* Barra Regia Turno — A chi tocca adesso? */}
+      {(() => {
+        const bannerMeta = turnBannerToneMeta(
+          turnBanner.tone,
+          turnBanner.phase === 'resolve_hit',
+        );
+        const currentRoundNumber = turnTracker?.round ?? p.arena.round;
+        const clampedActionsUsed = Math.min(
+          turnBanner.actionsUsed,
+          turnBanner.maxActions,
+        );
+        return (
+          <section
+            role="region"
+            aria-label="Regia Turno — A chi tocca adesso?"
+            className={`pr-card space-y-2 p-3 transition-colors ${bannerMeta.containerClass}`}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span
+                  className={`inline-flex items-center rounded-md px-2 py-0.5 text-[10px] font-black uppercase tracking-wide ${bannerMeta.badgeClass}`}
+                >
+                  {bannerMeta.badgeLabel}
+                </span>
+                {turnTracker?.active && (
+                  <span className="inline-flex flex-wrap items-center gap-1.5 rounded-md border border-[var(--pr-border)] bg-[var(--pr-surface)] px-2 py-0.5 text-[10px] font-bold text-[var(--pr-text)]">
+                    <span className="font-mono-num text-[var(--pr-accent-sky)]">
+                      Round {currentRoundNumber}
+                    </span>
+                    {turnBanner.actorName && (
+                      <>
+                        <span
+                          aria-hidden="true"
+                          className="text-[var(--pr-text-subtle)]"
+                        >
+                          ·
+                        </span>
+                        <span className="max-w-[140px] truncate">
+                          {formatDisplayName(turnBanner.actorName)}
+                          {turnBanner.ownerLabel
+                            ? ` (${turnBanner.ownerLabel})`
+                            : ''}
+                        </span>
+                      </>
+                    )}
+                    <span
+                      aria-hidden="true"
+                      className="text-[var(--pr-text-subtle)]"
+                    >
+                      ·
+                    </span>
+                    <span
+                      className="inline-flex items-center gap-1 font-mono-num"
+                      title={`Azioni usate nel round: ${turnBanner.actionsUsed}/${turnBanner.maxActions}`}
+                    >
+                      <span
+                        aria-hidden="true"
+                        className="inline-flex items-center gap-0.5"
+                      >
+                        {Array.from({ length: turnBanner.maxActions }).map(
+                          (_, idx) => (
+                            <span
+                              key={`turn-dot-${idx}`}
+                              className={`h-1.5 w-1.5 rounded-full ${
+                                idx < clampedActionsUsed
+                                  ? 'bg-[var(--pr-accent-emerald)]'
+                                  : 'bg-[var(--pr-border-strong)]'
+                              }`}
+                            />
+                          ),
+                        )}
+                      </span>
+                      <span>
+                        {turnBanner.actionsUsed}/{turnBanner.maxActions}
+                      </span>
+                    </span>
+                    {turnBanner.actionPenaltyDice > 0 && (
+                      <span className="font-mono-num rounded bg-[var(--pr-accent-gold)]/16 px-1 text-[var(--pr-accent-gold)]">
+                        −{turnBanner.actionPenaltyDice}d6
+                      </span>
+                    )}
+                  </span>
+                )}
+              </div>
+
+              {turnBanner.actionRequiredByMe && (
+                <div className="flex shrink-0 items-center">
+                  {turnBanner.phase === 'initiative_needed' &&
+                    !p.isLive &&
+                    p.onStartBattleTurnTracker && (
+                      <button
+                        type="button"
+                        onClick={p.onStartBattleTurnTracker}
+                        className="pr-btn-primary min-h-9 px-3 py-1.5 text-xs"
+                      >
+                        🎲 Avvia Turni (Iniziativa)
+                      </button>
+                    )}
+
+                  {turnBanner.phase === 'resolve_hit' &&
+                    p.onResolveHitOneTap &&
+                    !(p.reactionResult?.succeeded ?? false) && (
+                      <button
+                        type="button"
+                        onClick={p.onResolveHitOneTap}
+                        className={`inline-flex min-h-9 items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-extrabold text-white shadow-sm transition-opacity hover:opacity-90 ${
+                          isSupportOrZeroPowerMove
+                            ? 'bg-[var(--pr-accent-emerald)]'
+                            : 'bg-[var(--pr-accent-crimson)]'
+                        }`}
+                      >
+                        {isSupportOrZeroPowerMove
+                          ? '✨ Risolvi Mossa'
+                          : '⚡ Risolvi Colpo'}
+                      </button>
+                    )}
+
+                  {turnBanner.phase === 'blocking_status' &&
+                    p.onConsumeBlockingStatusAndAdvance && (
+                      <button
+                        type="button"
+                        onClick={p.onConsumeBlockingStatusAndAdvance}
+                        className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-[var(--pr-accent-crimson)] px-3 py-1.5 text-xs font-extrabold text-white transition-opacity hover:opacity-90"
+                      >
+                        ⚡ Consuma stato e passa turno
+                      </button>
+                    )}
+
+                  {turnBanner.phase === 'end_round' && canAdvanceTurn && (
+                    <button
+                      type="button"
+                      onClick={p.onEndRound}
+                      className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-[var(--pr-accent-teal)] px-3 py-1.5 text-xs font-extrabold text-white transition-opacity hover:opacity-90"
+                    >
+                      🏁 Chiudi Round → Round {currentRoundNumber + 1}
+                    </button>
+                  )}
+
+                  {turnBanner.phase === 'active_turn' &&
+                    (turnBanner.needsAttackerSync &&
+                    turnBanner.actorRefId &&
+                    turnBanner.isMyControlledActor ? (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          p.onSelectCombatant(
+                            'attacker',
+                            turnBanner.actorRefId!,
+                          )
+                        }
+                        className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-[var(--pr-accent-emerald)] px-3 py-1.5 text-xs font-extrabold text-white transition-opacity hover:opacity-90"
+                      >
+                        🎯 Metti in azione{' '}
+                        {turnBanner.actorName
+                          ? formatDisplayName(turnBanner.actorName)
+                          : 'Attivo'}
+                      </button>
+                    ) : (
+                      canAdvanceTurn &&
+                      p.onCompleteTurn && (
+                        <button
+                          type="button"
+                          onClick={p.onCompleteTurn}
+                          className="pr-btn-secondary min-h-9 px-3 py-1.5 text-xs font-bold"
+                        >
+                          Concludi Turno →
+                        </button>
+                      )
+                    ))}
+                </div>
+              )}
+            </div>
+
+            <div className="space-y-0.5">
+              <p className="font-display text-sm font-extrabold leading-snug text-[var(--pr-text)] sm:text-[15px]">
+                {turnBanner.headlineIt}
+              </p>
+              <p className="text-xs leading-snug text-[var(--pr-text-muted)]">
+                {turnBanner.subtextIt}
+              </p>
+            </div>
+          </section>
+        );
+      })()}
+
       {/* Striscia Turni Compatta (Battle HUD) sopra il Campo */}
       {turnTracker?.active && sortedTurnEntries.length > 0 ? (
         <section
@@ -1957,20 +2379,6 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                 </span>
               )}
             </div>
-
-            {isLocalPlayersTurn && activeTurnEntry && (
-              <div className="flex flex-wrap items-center gap-1.5 rounded-lg border-2 border-[var(--pr-accent-emerald)]/70 bg-[var(--pr-accent-emerald)]/14 px-2.5 py-1 text-[11px] font-extrabold text-[var(--pr-accent-emerald)]">
-                <span>
-                  {isLocalTrainerTurn
-                    ? '🎯 È IL TURNO DEL TUO ALLENATORE!'
-                    : '🎯 È IL TUO TURNO!'}
-                </span>
-                <span className="font-mono-num rounded bg-[var(--pr-surface)] px-1.5 py-0.5 font-bold text-[var(--pr-text)]">
-                  Azione {activeTurnNextAction}/{SOFT_MAX_ACTIONS_PER_ROUND}
-                  {activeTurnPenalty > 0 ? ` • −${activeTurnPenalty}d6` : ''}
-                </span>
-              </div>
-            )}
           </div>
 
           <div className="flex gap-1.5 overflow-x-auto pb-1">
@@ -2203,22 +2611,7 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
             </div>
           )}
         </section>
-      ) : (
-        !p.isLive &&
-        p.onStartBattleTurnTracker && (
-          <div className="pr-card flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs text-[var(--pr-text-muted)]">
-            <span>Turni automatici non avviati</span>
-            <button
-              type="button"
-              onClick={p.onStartBattleTurnTracker}
-              className="pr-btn-primary min-h-9 px-3 py-1.5 text-xs"
-            >
-              <D6SuccessIcon size={14} className="shrink-0" />
-              Avvia Turni (Iniziativa)
-            </button>
-          </div>
-        )
-      )}
+      ) : null}
 
       {/* Fascia alta: il Campo */}
       {((p.battlefield.attackerTailwindRounds ?? 0) > 0 ||
@@ -2273,6 +2666,11 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                 {foeSlots.map((slot) => {
                   const isKo = slot.pokemon.currentHp <= 0;
                   const isTarget = activeTargetIdSet.has(slot.refId);
+                  const isActiveTurn = Boolean(
+                    turnTracker?.active &&
+                      turnTracker.activeTurnRefId === slot.refId &&
+                      !isKo,
+                  );
                   const hideHp = Boolean(p.hideEnemyDetails && slot.pokemon.isWild);
                   const hpRatio =
                     slot.maxHp > 0
@@ -2310,9 +2708,11 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                       className={`flex flex-col gap-1.5 rounded-xl border-2 p-2 text-left transition-all ${
                         isTarget
                           ? 'border-[var(--pr-accent-crimson)] bg-[var(--pr-accent-crimson)]/14 ring-2 ring-[var(--pr-accent-crimson)]/35'
-                          : isKo
-                            ? 'border-[var(--pr-border)] bg-[var(--pr-surface-inset)] opacity-60'
-                            : 'border-[var(--pr-border)] bg-[var(--pr-surface)] hover:border-[var(--pr-accent-crimson)]/60'
+                          : isActiveTurn
+                            ? 'border-[var(--pr-accent-emerald)] bg-[var(--pr-accent-emerald)]/10 ring-2 ring-[var(--pr-accent-emerald)]/30'
+                            : isKo
+                              ? 'border-[var(--pr-border)] bg-[var(--pr-surface-inset)] opacity-60'
+                              : 'border-[var(--pr-border)] bg-[var(--pr-surface)] hover:border-[var(--pr-accent-crimson)]/60'
                       }`}
                     >
                       <div className="flex items-center gap-2">
@@ -2331,6 +2731,11 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                             {slotDisplayName}
                           </p>
                           <div className="mt-0.5 flex flex-wrap items-center gap-1">
+                            {isActiveTurn && (
+                              <span className="rounded bg-[var(--pr-accent-emerald)] px-1.5 py-0.5 text-[9px] font-black text-white">
+                                ▶ DI TURNO
+                              </span>
+                            )}
                             <span
                               className={`inline-flex max-w-full items-center gap-0.5 truncate rounded border px-1 py-0.5 text-[9px] font-bold ${ownerBadgeClass(slotOwnerBadge.kind)}`}
                             >
@@ -2444,6 +2849,11 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                   const isKo = slot.pokemon.currentHp <= 0;
                   const isAttacker = slot.refId === p.attackerRefId;
                   const isTarget = activeTargetIdSet.has(slot.refId);
+                  const isActiveTurn = Boolean(
+                    turnTracker?.active &&
+                      turnTracker.activeTurnRefId === slot.refId &&
+                      !isKo,
+                  );
                   const isMine =
                     !p.isLive ||
                     (Boolean(p.roomPlayerId) && slot.ownerId === p.roomPlayerId) ||
@@ -2479,13 +2889,15 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                     <div
                       key={`ally-slot-${slot.refId}`}
                       className={`flex flex-col gap-1.5 rounded-xl border-2 p-2 text-left transition-all ${
-                        isAttacker
-                          ? 'border-[var(--pr-accent-sky)] bg-[var(--pr-accent-sky)]/12 ring-2 ring-[var(--pr-accent-sky)]/35'
-                          : isTarget
-                            ? 'border-[var(--pr-accent-emerald)] bg-[var(--pr-accent-emerald)]/12 ring-2 ring-[var(--pr-accent-emerald)]/35'
-                            : isKo
-                              ? 'border-[var(--pr-border)] bg-[var(--pr-surface-inset)] opacity-65'
-                              : 'border-[var(--pr-border)] bg-[var(--pr-surface)]'
+                        isActiveTurn
+                          ? 'border-[var(--pr-accent-emerald)] bg-[var(--pr-accent-emerald)]/12 ring-2 ring-[var(--pr-accent-emerald)]/35'
+                          : isAttacker
+                            ? 'border-[var(--pr-accent-sky)] bg-[var(--pr-accent-sky)]/12 ring-2 ring-[var(--pr-accent-sky)]/35'
+                            : isTarget
+                              ? 'border-[var(--pr-accent-emerald)] bg-[var(--pr-accent-emerald)]/12 ring-2 ring-[var(--pr-accent-emerald)]/35'
+                              : isKo
+                                ? 'border-[var(--pr-border)] bg-[var(--pr-surface-inset)] opacity-65'
+                                : 'border-[var(--pr-border)] bg-[var(--pr-surface)]'
                       }`}
                     >
                       <button
@@ -2508,6 +2920,11 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                             {slotDisplayName}
                           </p>
                           <div className="mt-0.5 flex flex-wrap items-center gap-1">
+                            {isActiveTurn && (
+                              <span className="rounded bg-[var(--pr-accent-emerald)] px-1.5 py-0.5 text-[9px] font-black text-white">
+                                ▶ DI TURNO
+                              </span>
+                            )}
                             <span
                               className={`inline-flex max-w-full items-center gap-0.5 truncate rounded border px-1 py-0.5 text-[9px] font-bold ${ownerBadgeClass(slotOwnerBadge.kind)}`}
                             >
@@ -2644,6 +3061,12 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
             transform={p.battlefield.defenderTransform}
             data={p.data}
             hideNumbers={Boolean(p.hideEnemyDetails && p.defender?.isWild)}
+            isActiveTurn={Boolean(
+              turnTracker?.active &&
+                p.defenderRefId &&
+                turnTracker.activeTurnRefId === p.defenderRefId &&
+                (p.defender?.currentHp ?? 0) > 0,
+            )}
           />
           <HudCard
             ownerBadge={attackerOwnerBadge}
@@ -2656,6 +3079,12 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
             ignoredPain={p.attackerIgnoredPain}
             transform={p.battlefield.attackerTransform}
             data={p.data}
+            isActiveTurn={Boolean(
+              turnTracker?.active &&
+                p.attackerRefId &&
+                turnTracker.activeTurnRefId === p.attackerRefId &&
+                (p.attacker?.currentHp ?? 0) > 0,
+            )}
           />
         </section>
       )}
@@ -2918,13 +3347,15 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                 })}
               </div>
             ) : (
-              isWaitingForOtherDefenderReaction &&
-              pendingReaction && (
+              primaryWaitingReaction && (
                 <span
                   role="status"
                   className="inline-flex min-h-10 items-center rounded-lg border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/14 px-3 text-xs font-semibold text-[var(--pr-accent-gold)]"
                 >
-                  ⏳ In attesa della reazione di {pendingReaction.defenderName}...
+                  ⏳ In attesa della reazione di{' '}
+                  {primaryWaitingReaction.permission.waitingForLabel ||
+                    'Difensore'}{' '}
+                  per {primaryWaitingReaction.prompt.defenderName}...
                 </span>
               )
             )}
@@ -3193,9 +3624,47 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
       )}
 
       {/* Finestra di Reazione Automatica Live 1-tocco (parallela, non bloccante) */}
-      {playerPendingReactions.length > 0 && (
+      {evaluatedPendingReactions.length > 0 && (
         <div className="space-y-2.5">
-          {playerPendingReactions.map((prompt) => {
+          {evaluatedPendingReactions.map(({ prompt, permission }) => {
+            const succText = prompt.isNeverMiss
+              ? 'colpo sicuro'
+              : `${prompt.accuracySuccesses} ${
+                  prompt.accuracySuccesses === 1 ? 'successo' : 'successi'
+                }`;
+            const succShortText = prompt.isNeverMiss
+              ? 'colpo sicuro'
+              : `${prompt.accuracySuccesses} succ.`;
+
+            if (!permission.canRespond) {
+              return (
+                <div
+                  key={`pending-react-wait-${prompt.id}`}
+                  role="status"
+                  aria-label={`In attesa della reazione per ${prompt.defenderName}`}
+                  className="pr-card flex items-start gap-2 border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-3.5 py-2.5 text-xs text-[var(--pr-text-muted)]"
+                >
+                  <span aria-hidden="true" className="shrink-0">
+                    ⏳
+                  </span>
+                  <p className="leading-snug">
+                    <strong className="font-semibold text-[var(--pr-text)]">
+                      Attacco dichiarato ({prompt.moveName} · {succShortText})
+                    </strong>{' '}
+                    — In attesa della reazione di{' '}
+                    <strong className="font-semibold text-[var(--pr-text)]">
+                      {permission.waitingForLabel || 'Difensore'}
+                    </strong>{' '}
+                    per{' '}
+                    <strong className="font-semibold text-[var(--pr-text)]">
+                      {prompt.defenderName}
+                    </strong>
+                    ...
+                  </p>
+                </div>
+              );
+            }
+
             const defTurnEntry = turnTracker?.active
               ? (turnTracker.entries.find(
                   (e) => e.refId === prompt.defenderRefId,
@@ -3208,11 +3677,6 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                 ? p.arena.defenderActionNumber
                 : 1;
             const defPenalty = Math.max(0, nextDefAction - 1);
-            const succText = prompt.isNeverMiss
-              ? 'colpo sicuro'
-              : `${prompt.accuracySuccesses} ${
-                  prompt.accuracySuccesses === 1 ? 'successo' : 'successi'
-                }`;
             const promptMove = p.data.movesMap[prompt.moveId] ?? p.selectedMove;
             const canClashPending =
               (Boolean(p.onResolvePendingReactionById) || p.hasClashMove) &&
@@ -3231,13 +3695,23 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                 key={`pending-react-card-${prompt.id}`}
                 role="region"
                 aria-label={`Finestra di Reazione Live per ${prompt.defenderName}`}
-                className="pr-card-editorial border-2 border-[var(--pr-accent-sky)]/75"
+                className="pr-card-editorial border-2 border-[var(--pr-accent-crimson)]/75"
               >
                 <div className="space-y-3 p-3.5 text-[var(--pr-text)]">
                   <div className="space-y-1">
-                    <p className="font-display text-sm font-extrabold leading-snug text-[var(--pr-accent-sky)]">
-                      🛡️ {prompt.defenderName} sotto attacco da{' '}
-                      {prompt.attackerName} ({prompt.moveName} • {succText})
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="inline-flex items-center gap-1 rounded-md bg-[var(--pr-accent-crimson)] px-2 py-0.5 text-[10px] font-black uppercase tracking-wide text-white">
+                        🛡️ TOCCA A TE REAGIRE!
+                      </span>
+                      {permission.isMasterOverride && (
+                        <span className="rounded-md border border-[var(--pr-accent-gold)]/55 bg-[var(--pr-accent-gold)]/15 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-gold)]">
+                          Override Master ({permission.waitingForLabel})
+                        </span>
+                      )}
+                    </div>
+                    <p className="font-display text-sm font-extrabold leading-snug text-[var(--pr-text)]">
+                      {prompt.defenderName} sotto attacco da{' '}
+                      {prompt.attackerName} con {prompt.moveName} · {succText}
                     </p>
                     {redirectedFromName && (
                       <p className="text-[11px] font-bold text-[var(--pr-accent-gold)]">
@@ -4888,7 +5362,7 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
             <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
-                disabled={!p.accuracyResult || !hit}
+                disabled={!canReact}
                 onClick={() => p.onReaction('evasion')}
                 className="inline-flex min-h-12 items-center justify-center gap-1.5 rounded-xl border-2 border-[var(--pr-accent-sky)]/55 bg-[var(--pr-accent-sky)]/12 px-2 text-sm font-bold text-[var(--pr-accent-sky)] transition-colors hover:bg-[var(--pr-accent-sky)]/20 disabled:cursor-not-allowed disabled:opacity-40"
               >
@@ -4897,7 +5371,7 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
               </button>
               <button
                 type="button"
-                disabled={!p.accuracyResult || !hit || !p.hasClashMove}
+                disabled={!canReact || !p.hasClashMove}
                 onClick={() => p.onReaction('clash')}
                 className="inline-flex min-h-12 items-center justify-center gap-1.5 rounded-xl border-2 border-[var(--pr-accent-violet)]/55 bg-[var(--pr-accent-violet)]/12 px-2 text-sm font-bold text-[var(--pr-accent-violet)] transition-colors hover:bg-[var(--pr-accent-violet)]/20 disabled:cursor-not-allowed disabled:opacity-40"
               >
