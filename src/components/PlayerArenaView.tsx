@@ -45,6 +45,7 @@ import {
   resolveDynamicMoveBonus,
   resolveSpecialDamageFormula,
   sortTurnEntries,
+  stripWildNicknameSuffix,
   type AccuracyRollResult,
   type CaptureAttemptResult,
   type CombatDisobedienceInfo,
@@ -349,8 +350,58 @@ function hpColor(ratio: number): string {
   return 'bg-red-500';
 }
 
-interface HudCardProps {
+type PlayerViewOwnerBadge = {
+  kind: 'trainer' | 'npc' | 'wild';
   label: string;
+};
+
+function formatDisplayName(nickname: string): string {
+  return stripWildNicknameSuffix(nickname);
+}
+
+function resolvePlayerViewOwnerBadge(
+  refId: string | null,
+  groups: PlayerCombatantGroup[],
+): PlayerViewOwnerBadge {
+  if (!refId) {
+    return { kind: 'wild', label: 'Selvatico' };
+  }
+  const group = groups.find((g) => g.items.some((it) => it.refId === refId));
+  if (!group) {
+    return { kind: 'wild', label: 'Selvatico' };
+  }
+  if (group.key.startsWith('npc:')) {
+    return { kind: 'npc', label: group.label.trim() || 'PNG' };
+  }
+  if (
+    group.key === 'wild' ||
+    group.label.trim().toLowerCase() === 'selvatico'
+  ) {
+    return { kind: 'wild', label: 'Selvatico' };
+  }
+  return { kind: 'trainer', label: group.label.trim() || 'Allenatore' };
+}
+
+function ownerBadgeIcon(kind: PlayerViewOwnerBadge['kind']): string {
+  if (kind === 'trainer') return '👤';
+  if (kind === 'npc') return '🎭';
+  return '🌿';
+}
+
+function ownerBadgeClass(kind: PlayerViewOwnerBadge['kind']): string {
+  if (kind === 'trainer') {
+    return 'border-sky-400/40 bg-sky-500/15 text-sky-200';
+  }
+  if (kind === 'npc') {
+    return 'border-violet-400/45 bg-violet-500/15 text-violet-200';
+  }
+  return 'border-amber-400/45 bg-amber-500/15 text-amber-200';
+}
+
+interface HudCardProps {
+  ownerBadge: PlayerViewOwnerBadge;
+  roleTag: string;
+  emptyLabel: string;
   pokemon: PokemonInstance | null;
   species?: PokemonSpecies;
   allSpecies: PokemonSpecies[];
@@ -362,7 +413,9 @@ interface HudCardProps {
 }
 
 function HudCard({
-  label,
+  ownerBadge,
+  roleTag,
+  emptyLabel,
   pokemon,
   species,
   allSpecies,
@@ -375,10 +428,12 @@ function HudCard({
   if (!pokemon || !species || !derived) {
     return (
       <div className="rounded-2xl border border-dashed border-[#303a4f] bg-[#10141c] p-4 text-sm text-slate-400">
-        {label}: nessun Pokémon. Usa <strong>SQUADRA</strong> per sceglierne uno.
+        {emptyLabel}: nessun Pokémon. Usa <strong>SQUADRA</strong> per sceglierne
+        uno.
       </div>
     );
   }
+  const cleanName = formatDisplayName(pokemon.nickname);
   const ratio =
     derived.maxHp > 0
       ? Math.max(0, Math.min(1, pokemon.currentHp / derived.maxHp))
@@ -410,10 +465,18 @@ function HudCard({
 
   return (
     <div className="rounded-2xl border border-[#283142] bg-[#151922] p-3">
-      <div className="flex items-center justify-between gap-2">
-        <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-          {label}
-        </span>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+          <span
+            className={`inline-flex max-w-[180px] items-center gap-1 truncate rounded-md border px-1.5 py-0.5 text-[10px] font-bold ${ownerBadgeClass(ownerBadge.kind)}`}
+          >
+            <span aria-hidden="true">{ownerBadgeIcon(ownerBadge.kind)}</span>
+            <span className="truncate">{ownerBadge.label}</span>
+          </span>
+          <span className="rounded-md bg-slate-800/80 px-1.5 py-0.5 text-[9px] font-semibold text-slate-300">
+            {roleTag}
+          </span>
+        </div>
         <div className="flex flex-wrap items-center gap-1">
           {pokemon.transformedState && (
             <span className="rounded-md border border-fuchsia-400/60 bg-fuchsia-500/20 px-1.5 py-0.5 text-[10px] font-extrabold text-fuchsia-100">
@@ -454,12 +517,7 @@ function HudCard({
         />
         <div className="min-w-0 flex-1">
           <h2 className="font-display truncate text-lg font-bold text-slate-100">
-            {pokemon.nickname}
-            {pokemon.isWild && (
-              <span className="ml-2 rounded bg-amber-500/20 px-1.5 py-0.5 align-middle text-[10px] font-semibold text-amber-200">
-                Selvatico
-              </span>
-            )}
+            {cleanName}
           </h2>
           {megaForm && (
             <p className="truncate text-[11px] font-semibold text-purple-300">
@@ -496,7 +554,7 @@ function HudCard({
         </div>
         <div
           role="progressbar"
-          aria-label={`PS di ${pokemon.nickname}`}
+          aria-label={`PS di ${cleanName}`}
           aria-valuemin={0}
           aria-valuemax={derived.maxHp}
           aria-valuenow={pokemon.currentHp}
@@ -1157,6 +1215,27 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
     if (p.defenderRefId && p.defender) map.set(p.defenderRefId, p.defender);
     return map;
   }, [p.groups, p.attackerRefId, p.attacker, p.defenderRefId, p.defender]);
+
+  const attackerOwnerBadge = useMemo(
+    () => resolvePlayerViewOwnerBadge(p.attackerRefId, p.groups),
+    [p.attackerRefId, p.groups],
+  );
+  const defenderOwnerBadge = useMemo(
+    () => resolvePlayerViewOwnerBadge(p.defenderRefId, p.groups),
+    [p.defenderRefId, p.groups],
+  );
+  const attackerShortName = p.attacker
+    ? formatDisplayName(p.attacker.nickname)
+    : null;
+  const defenderShortName = p.defender
+    ? formatDisplayName(p.defender.nickname)
+    : null;
+  const attackerSlotLabel = attackerShortName
+    ? `In azione: ${attackerShortName} (${attackerOwnerBadge.label})`
+    : 'In azione: nessuno';
+  const defenderSlotLabel = defenderShortName
+    ? `Bersaglio: ${defenderShortName} (${defenderOwnerBadge.label})`
+    : 'Bersaglio: nessuno';
 
   const hpByRefId = useMemo(() => {
     const map: Record<string, number> = {};
@@ -1848,6 +1927,12 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                     : entry.delayed
                       ? 'Ritardato'
                       : null;
+              const entryDisplayName = isTrainerEntry
+                ? entry.displayName
+                : formatDisplayName(entry.displayName);
+              const entryOwnerBadge = isTrainerEntry
+                ? null
+                : resolvePlayerViewOwnerBadge(entry.refId, p.groups);
 
               return (
                 <div
@@ -1873,7 +1958,7 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                     <PokemonSprite
                       species={sp}
                       speciesId={pkmn?.speciesId}
-                      name={sp?.name ?? entry.displayName}
+                      name={sp?.name ?? entryDisplayName}
                       typeChart={p.data.typeChart}
                       size="xs"
                     />
@@ -1881,9 +1966,23 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-1">
                       <span className="truncate text-xs font-bold text-slate-100">
-                        {entry.displayName}
+                        {entryDisplayName}
                       </span>
                     </div>
+                    {entryOwnerBadge && (
+                      <div className="mt-0.5">
+                        <span
+                          className={`inline-flex max-w-full items-center gap-0.5 truncate rounded border px-1 py-0.5 text-[9px] font-bold leading-none ${ownerBadgeClass(entryOwnerBadge.kind)}`}
+                        >
+                          <span aria-hidden="true">
+                            {ownerBadgeIcon(entryOwnerBadge.kind)}
+                          </span>
+                          <span className="truncate">
+                            {entryOwnerBadge.label}
+                          </span>
+                        </span>
+                      </div>
+                    )}
                     <div className="mt-0.5 flex items-center gap-1.5">
                       <span
                         title={`Azioni nel Round: ${entry.actionsUsed}/${SOFT_MAX_ACTIONS_PER_ROUND}`}
@@ -2102,6 +2201,11 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                   : undefined;
                 const slotSubstituteHp = slot.pokemon.substituteHp ?? 0;
                 const slotPerishRounds = slot.pokemon.perishSongRounds ?? 0;
+                const slotDisplayName = formatDisplayName(slot.displayName);
+                const slotOwnerBadge = resolvePlayerViewOwnerBadge(
+                  slot.refId,
+                  p.groups,
+                );
                 return (
                   <button
                     key={`foe-slot-${slot.refId}`}
@@ -2123,18 +2227,28 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                           slot.pokemon.transformedState?.copiedSpeciesId ??
                           slot.pokemon.speciesId
                         }
-                        name={slot.displayName}
+                        name={slotDisplayName}
                         typeChart={p.data.typeChart}
                         size="sm"
                       />
                       <div className="min-w-0 flex-1">
                         <p className="truncate text-xs font-extrabold text-slate-100">
-                          {slot.displayName}
+                          {slotDisplayName}
                         </p>
                         <div className="mt-0.5 flex flex-wrap items-center gap-1">
+                          <span
+                            className={`inline-flex max-w-full items-center gap-0.5 truncate rounded border px-1 py-0.5 text-[9px] font-bold ${ownerBadgeClass(slotOwnerBadge.kind)}`}
+                          >
+                            <span aria-hidden="true">
+                              {ownerBadgeIcon(slotOwnerBadge.kind)}
+                            </span>
+                            <span className="truncate">
+                              {slotOwnerBadge.label}
+                            </span>
+                          </span>
                           {isTarget && (
                             <span className="rounded bg-rose-500 px-1.5 py-0.5 text-[9px] font-black text-white">
-                              🎯 Bersaglio
+                              ⊕ Bersaglio
                             </span>
                           )}
                           {isKo && (
@@ -2249,6 +2363,11 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                   : undefined;
                 const slotSubstituteHp = slot.pokemon.substituteHp ?? 0;
                 const slotPerishRounds = slot.pokemon.perishSongRounds ?? 0;
+                const slotDisplayName = formatDisplayName(slot.displayName);
+                const slotOwnerBadge = resolvePlayerViewOwnerBadge(
+                  slot.refId,
+                  p.groups,
+                );
                 return (
                   <div
                     key={`ally-slot-${slot.refId}`}
@@ -2273,15 +2392,25 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                           slot.pokemon.transformedState?.copiedSpeciesId ??
                           slot.pokemon.speciesId
                         }
-                        name={slot.displayName}
+                        name={slotDisplayName}
                         typeChart={p.data.typeChart}
                         size="sm"
                       />
                       <div className="min-w-0 flex-1">
                         <p className="truncate text-xs font-extrabold text-slate-100">
-                          {slot.displayName}
+                          {slotDisplayName}
                         </p>
                         <div className="mt-0.5 flex flex-wrap items-center gap-1">
+                          <span
+                            className={`inline-flex max-w-full items-center gap-0.5 truncate rounded border px-1 py-0.5 text-[9px] font-bold ${ownerBadgeClass(slotOwnerBadge.kind)}`}
+                          >
+                            <span aria-hidden="true">
+                              {ownerBadgeIcon(slotOwnerBadge.kind)}
+                            </span>
+                            <span className="truncate">
+                              {slotOwnerBadge.label}
+                            </span>
+                          </span>
                           {isMine && (
                             <span className="rounded bg-amber-500/25 px-1.5 py-0.5 text-[9px] font-bold text-amber-200">
                               ⭐ Tuo
@@ -2289,12 +2418,12 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                           )}
                           {isAttacker && (
                             <span className="rounded bg-sky-500 px-1.5 py-0.5 text-[9px] font-black text-slate-950">
-                              ⚔️ Attivo
+                              🎯 In azione
                             </span>
                           )}
                           {isTarget && (
                             <span className="rounded bg-emerald-500 px-1.5 py-0.5 text-[9px] font-black text-slate-950">
-                              🎯 Bersaglio
+                              ⊕ Bersaglio
                             </span>
                           )}
                           {isKo && (
@@ -2385,7 +2514,9 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
       ) : (
         <section aria-label="Il Campo" className="grid gap-3 sm:grid-cols-2">
           <HudCard
-            label="Difensore"
+            ownerBadge={defenderOwnerBadge}
+            roleTag="⊕ Bersaglio"
+            emptyLabel="Bersaglio"
             pokemon={p.defender}
             species={p.defenderSpecies}
             allSpecies={allSpecies}
@@ -2396,7 +2527,9 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
             hideNumbers={Boolean(p.hideEnemyDetails && p.defender?.isWild)}
           />
           <HudCard
-            label="Attaccante"
+            ownerBadge={attackerOwnerBadge}
+            roleTag="🎯 In azione"
+            emptyLabel="In azione"
             pokemon={p.attacker}
             species={p.attackerSpecies}
             allSpecies={allSpecies}
@@ -3255,7 +3388,7 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
           <div className="space-y-3 rounded-2xl border border-[#283142] bg-[#151922] p-3">
             {!p.attacker ? (
               <p className="text-sm text-slate-400">
-                Scegli un attaccante con SQUADRA.
+                Scegli un Pokémon in campo con SQUADRA.
               </p>
             ) : moves.length === 0 ? (
               <p className="text-sm text-slate-400">
@@ -4279,8 +4412,8 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                   Chi mandi in campo?
                 </p>
                 <p className="text-[11px] text-red-100/85">
-                  {p.attacker.nickname} è sceso a 0 PS (KO). Tocca un sostituto
-                  per schierarlo subito.
+                  {formatDisplayName(p.attacker.nickname)} è sceso a 0 PS (KO).
+                  Tocca un sostituto per schierarlo subito.
                 </p>
               </div>
             )}
@@ -4296,13 +4429,13 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                   type="button"
                   aria-pressed={teamSide === s}
                   onClick={() => setTeamSide(s)}
-                  className={`min-h-10 rounded-md text-sm font-semibold ${
+                  className={`min-h-10 truncate rounded-md px-2 text-xs font-semibold ${
                     teamSide === s
                       ? 'bg-[#303a4f] text-white'
                       : 'text-slate-400'
                   }`}
                 >
-                  {s === 'attacker' ? 'Attaccante' : 'Difensore'}
+                  {s === 'attacker' ? attackerSlotLabel : defenderSlotLabel}
                 </button>
               ))}
             </div>
@@ -4324,6 +4457,9 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                           ? p.attackerRefId
                           : p.defenderRefId;
                       const sp = p.data.speciesMap[it.pokemon.speciesId];
+                      const cleanNickname = formatDisplayName(
+                        it.pokemon.nickname,
+                      );
                       const isKo = it.pokemon.currentHp <= 0;
                       const isPivotSelf = Boolean(
                         hasPivot &&
@@ -4356,12 +4492,12 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                             <PokemonSprite
                               species={sp}
                               speciesId={it.pokemon.speciesId}
-                              name={sp?.name ?? it.pokemon.nickname}
+                              name={sp?.name ?? cleanNickname}
                               typeChart={p.data.typeChart}
                               size="xs"
                             />
                             <span className="min-w-0 flex-1 truncate">
-                              {it.pokemon.nickname}
+                              {cleanNickname}
                               <span className="block truncate text-[10px] font-normal text-slate-400">
                                 {RANK_CONFIGS[it.pokemon.rank].nameIt} •{' '}
                                 <span
@@ -4384,9 +4520,11 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
             <button
               type="button"
               onClick={p.onSwap}
-              className="min-h-10 w-full rounded-lg border border-[#303a4f] text-sm font-semibold text-slate-200 hover:bg-[#1c222e]"
+              className="min-h-10 w-full truncate rounded-lg border border-[#303a4f] px-2 text-sm font-semibold text-slate-200 hover:bg-[#1c222e]"
             >
-              Scambia Attaccante ↔ Difensore
+              {attackerShortName && defenderShortName
+                ? `Scambia ${attackerShortName} ↔ ${defenderShortName}`
+                : 'Scambia slot in campo'}
             </button>
           </div>
         )}
@@ -4632,7 +4770,9 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                 <div key={side} className="space-y-2">
                   <div className="flex items-center justify-between">
                     <h3 className="font-bold text-slate-200">
-                      {side === 'attacker' ? 'Attaccante' : 'Difensore'}
+                      {side === 'attacker'
+                        ? attackerSlotLabel
+                        : defenderSlotLabel}
                     </h3>
                     <button
                       type="button"
