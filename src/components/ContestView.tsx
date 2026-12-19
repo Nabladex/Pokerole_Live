@@ -1,7 +1,6 @@
 import { useMemo, useState } from 'react';
 import {
   AlertTriangle,
-  Award,
   Check,
   CheckCircle2,
   ChevronRight,
@@ -45,6 +44,12 @@ import { PokemonSprite } from './PokemonSprite';
 import { RankBadge } from './RankBadge';
 import { SpeciesPicker } from './SpeciesPicker';
 import { TypeBadge } from './TypeBadge';
+import {
+  ContestCategoryIcon,
+  ContestRibbonIcon,
+  D6SuccessIcon,
+  MoveCategoryIcon,
+} from './icons';
 
 const CATEGORY_ORDER: ContestCategory[] = [
   'cool',
@@ -527,26 +532,39 @@ export function ContestView({ data }: { data: GameData | null }) {
     if (!canManage) {
       return (
         <section className="mx-auto max-w-4xl space-y-5 px-3 py-5 sm:px-6">
-          <div className="rounded-2xl border border-[#283142] bg-[#141923] p-6 text-center shadow-lg">
-            <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl border border-amber-400/30 bg-amber-500/10 text-amber-300">
-              <Sparkles className="h-6 w-6" aria-hidden="true" />
+          <div className="pr-card-editorial">
+            <div className="p-6 text-center">
+              <div
+                className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl border"
+                style={{
+                  borderColor: 'color-mix(in oklab, var(--pr-accent-gold) 45%, transparent)',
+                  backgroundColor: 'color-mix(in oklab, var(--pr-accent-gold) 12%, transparent)',
+                  color: 'var(--pr-accent-gold)',
+                }}
+              >
+                <ContestRibbonIcon size={26} />
+              </div>
+              <h2 className="font-display text-lg font-bold text-[var(--pr-text)] sm:text-xl">
+                Nessuna Gara Pokémon in corso
+              </h2>
+              <p className="mx-auto mt-2 max-w-md text-sm text-[var(--pr-text-muted)]">
+                Quando il Master avvierà una Gara la vedrai qui in tempo reale! Nel frattempo,
+                controlla gli Attributi Sociali della tua squadra per prepararti.
+              </p>
             </div>
-            <h2 className="text-lg font-bold text-white sm:text-xl">
-              Nessuna Gara Pokémon in corso
-            </h2>
-            <p className="mx-auto mt-2 max-w-md text-sm text-slate-300">
-              Quando il Master avvierà una Gara la vedrai qui in tempo reale! Nel frattempo,
-              controlla gli Attributi Sociali della tua squadra per prepararti.
-            </p>
           </div>
 
-          <div className="rounded-2xl border border-[#283142] bg-[#141923] p-4 sm:p-5">
-            <h3 className="mb-3 flex items-center gap-2 text-sm font-bold text-slate-100">
-              <Users className="h-4 w-4 text-amber-300" aria-hidden="true" />
+          <div className="pr-card p-4 sm:p-5">
+            <h3 className="font-display mb-3 flex items-center gap-2 text-sm font-bold text-[var(--pr-text)]">
+              <Users
+                className="h-4 w-4 shrink-0"
+                style={{ color: 'var(--pr-accent-gold)' }}
+                aria-hidden="true"
+              />
               Attributi Sociali della tua squadra
             </h3>
             {myOwnLiveTeam.length === 0 ? (
-              <p className="text-xs text-slate-400">Nessun Pokémon nella tua squadra.</p>
+              <p className="text-xs text-[var(--pr-text-muted)]">Nessun Pokémon nella tua squadra.</p>
             ) : (
               <div className="grid gap-3 sm:grid-cols-2">
                 {myOwnLiveTeam.map((poke) => {
@@ -555,7 +573,7 @@ export function ContestView({ data }: { data: GameData | null }) {
                   return (
                     <div
                       key={poke.instanceId}
-                      className="flex items-center gap-3 rounded-xl border border-[#283142] bg-[#10141c] p-3"
+                      className="pr-panel-inset flex items-center gap-3 p-3"
                     >
                       <PokemonSprite
                         species={sp}
@@ -565,7 +583,7 @@ export function ContestView({ data }: { data: GameData | null }) {
                         size="sm"
                       />
                       <div className="min-w-0 flex-1">
-                        <div className="truncate text-sm font-semibold text-white">
+                        <div className="font-display truncate text-sm font-semibold text-[var(--pr-text)]">
                           {getParticipantDisplayName(poke, speciesMap)}
                         </div>
                         <div className="mt-1.5 flex flex-wrap gap-1.5">
@@ -574,11 +592,15 @@ export function ContestView({ data }: { data: GameData | null }) {
                             return (
                               <span
                                 key={cat}
-                                className="inline-flex items-center gap-1 rounded-md border border-[#283142] bg-[#1b212d] px-1.5 py-0.5 text-[11px] font-medium text-slate-200"
+                                className="inline-flex items-center gap-1 rounded-md border border-[var(--pr-border)] bg-[var(--pr-surface-alt)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--pr-text)]"
                               >
-                                <span aria-hidden="true">{meta.icon}</span>
+                                <span style={{ color: meta.color }}>
+                                  <ContestCategoryIcon category={cat} size={12} />
+                                </span>
                                 <span style={{ color: meta.color }}>{meta.labelIt}</span>
-                                <span className="font-bold text-white">{social[cat]}</span>
+                                <span className="font-mono-num font-bold text-[var(--pr-text)]">
+                                  {social[cat]}
+                                </span>
                               </span>
                             );
                           })}
@@ -596,134 +618,170 @@ export function ContestView({ data }: { data: GameData | null }) {
 
     return (
       <section className="mx-auto max-w-5xl space-y-5 px-3 py-5 sm:px-6">
-        <div className="rounded-2xl border border-[#283142] bg-[#141923] p-4 sm:p-6">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h2 className="flex items-center gap-2 text-lg font-bold text-white sm:text-xl">
-                <Sparkles className="h-5 w-5 text-amber-300" aria-hidden="true" />
-                Configura Nuova Gara
-              </h2>
-              <p className="mt-1 text-xs text-slate-400">
-                Corebook Pokérole 3.0 — Fase Introduzione, Esibizione con Emozione del Pubblico e
-                premiazione con Fiocco in Bacheca.
-              </p>
-            </div>
-            <RankBadge rank={rank} />
-          </div>
-
-          {feedback && (
-            <div
-              role="status"
-              className={`mt-4 flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs font-medium ${
-                feedback.kind === 'error'
-                  ? 'border-rose-500/40 bg-rose-500/10 text-rose-200'
-                  : feedback.kind === 'success'
-                    ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-200'
-                    : 'border-sky-500/40 bg-sky-500/10 text-sky-200'
-              }`}
-            >
-              <span>{feedback.text}</span>
-              <button
-                type="button"
-                aria-label="Chiudi avviso"
-                onClick={() => setFeedback(null)}
-                className="rounded p-0.5 hover:bg-white/10"
-              >
-                <X className="h-3.5 w-3.5" aria-hidden="true" />
-              </button>
-            </div>
-          )}
-
-          {/* Title, Rank, Rounds */}
-          <div className="mt-5 grid gap-4 sm:grid-cols-3">
-            <label className="block sm:col-span-1">
-              <span className="mb-1 block text-xs font-semibold text-slate-300">Titolo Gara</span>
-              <input
-                type="text"
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                placeholder="Coppa Smeraldo"
-                className="w-full rounded-xl border border-[#283142] bg-[#10141c] px-3 py-2 text-sm text-white placeholder-slate-500 focus:border-amber-400 focus:outline-none"
-              />
-            </label>
-
-            <label className="block">
-              <span className="mb-1 block text-xs font-semibold text-slate-300">Rango Gara</span>
-              <select
-                value={rank}
-                onChange={(e) => handleRankChange(e.target.value as RankId)}
-                className="w-full rounded-xl border border-[#283142] bg-[#10141c] px-3 py-2 text-sm text-white focus:border-amber-400 focus:outline-none"
-              >
-                {RANK_ORDER.map((r) => (
-                  <option key={r} value={r}>
-                    {RANK_CONFIGS[r].nameIt}
-                  </option>
-                ))}
-              </select>
-            </label>
-
-            <div>
-              <span className="mb-1 block text-xs font-semibold text-slate-300">
-                Round di Esibizione
-              </span>
-              <div className="flex gap-1.5">
-                {ROUND_OPTIONS.map((r) => (
-                  <button
-                    key={r}
-                    type="button"
-                    aria-pressed={maxRounds === r}
-                    onClick={() => setMaxRounds(r)}
-                    className={`flex-1 rounded-xl border px-2 py-2 text-xs font-bold transition-colors ${
-                      maxRounds === r
-                        ? 'border-amber-400 bg-amber-500/20 text-amber-200'
-                        : 'border-[#283142] bg-[#10141c] text-slate-300 hover:bg-[#1b212d]'
-                    }`}
-                  >
-                    {r}
-                  </button>
-                ))}
+        <div className="pr-card-editorial">
+          <div className="p-4 sm:p-6">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="font-display flex items-center gap-2 text-lg font-bold text-[var(--pr-text)] sm:text-xl">
+                  <span style={{ color: 'var(--pr-accent-gold)' }}>
+                    <ContestRibbonIcon size={22} />
+                  </span>
+                  <span>Configura Nuova Gara</span>
+                </h2>
+                <p className="mt-1 text-xs text-[var(--pr-text-muted)]">
+                  Corebook Pokérole 3.0 — Fase Introduzione, Esibizione con Emozione del Pubblico e
+                  premiazione con Fiocco in Bacheca.
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <span
+                  className="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-bold"
+                  style={{
+                    borderColor: CONTEST_CATEGORIES_META[category].color,
+                    color: CONTEST_CATEGORIES_META[category].color,
+                    backgroundColor: `${CONTEST_CATEGORIES_META[category].color}1f`,
+                  }}
+                >
+                  <ContestCategoryIcon category={category} size={14} />
+                  {CONTEST_CATEGORIES_META[category].labelIt}
+                </span>
+                <RankBadge rank={rank} />
               </div>
             </div>
-          </div>
 
-          {/* Category Picker */}
-          <div className="mt-5">
-            <span className="mb-2 block text-xs font-semibold text-slate-300">
-              Categoria Sociale
-            </span>
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
-              {CATEGORY_ORDER.map((cat) => {
-                const meta = CONTEST_CATEGORIES_META[cat];
-                const selected = category === cat;
-                return (
-                  <button
-                    key={cat}
-                    type="button"
-                    aria-pressed={selected}
-                    onClick={() => setCategory(cat)}
-                    style={{
-                      borderColor: selected ? meta.color : undefined,
-                      backgroundColor: selected ? `${meta.color}22` : undefined,
-                    }}
-                    className={`flex flex-col items-center gap-1 rounded-xl border px-3 py-2.5 text-center transition-colors ${
-                      selected
-                        ? 'text-white shadow-sm'
-                        : 'border-[#283142] bg-[#10141c] text-slate-300 hover:bg-[#1b212d]'
-                    }`}
-                  >
-                    <span className="text-lg" aria-hidden="true">
-                      {meta.icon}
-                    </span>
-                    <span className="text-xs font-bold" style={{ color: selected ? meta.color : undefined }}>
-                      {meta.labelIt}
-                    </span>
-                  </button>
-                );
-              })}
+            {feedback && (
+              <div
+                role="status"
+                className="mt-4 flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs font-medium"
+                style={
+                  feedback.kind === 'error'
+                    ? {
+                        borderColor: 'color-mix(in oklab, var(--pr-accent-crimson) 45%, transparent)',
+                        backgroundColor: 'color-mix(in oklab, var(--pr-accent-crimson) 12%, transparent)',
+                        color: 'var(--pr-accent-crimson)',
+                      }
+                    : feedback.kind === 'success'
+                      ? {
+                          borderColor: 'color-mix(in oklab, var(--pr-accent-emerald) 45%, transparent)',
+                          backgroundColor: 'color-mix(in oklab, var(--pr-accent-emerald) 12%, transparent)',
+                          color: 'var(--pr-accent-emerald)',
+                        }
+                      : {
+                          borderColor: 'color-mix(in oklab, var(--pr-accent-sky) 45%, transparent)',
+                          backgroundColor: 'color-mix(in oklab, var(--pr-accent-sky) 12%, transparent)',
+                          color: 'var(--pr-accent-sky)',
+                        }
+                }
+              >
+                <span>{feedback.text}</span>
+                <button
+                  type="button"
+                  aria-label="Chiudi avviso"
+                  onClick={() => setFeedback(null)}
+                  className="rounded p-0.5 transition-opacity hover:opacity-75"
+                >
+                  <X className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+              </div>
+            )}
+
+            {/* Title, Rank, Rounds */}
+            <div className="mt-5 grid gap-4 sm:grid-cols-3">
+              <label className="block sm:col-span-1">
+                <span className="mb-1 block text-xs font-semibold text-[var(--pr-text-muted)]">
+                  Titolo Gara
+                </span>
+                <input
+                  type="text"
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  placeholder="Coppa Smeraldo"
+                  className="pr-input placeholder:text-[var(--pr-text-subtle)]"
+                />
+              </label>
+
+              <label className="block">
+                <span className="mb-1 block text-xs font-semibold text-[var(--pr-text-muted)]">
+                  Rango Gara
+                </span>
+                <select
+                  value={rank}
+                  onChange={(e) => handleRankChange(e.target.value as RankId)}
+                  className="pr-input"
+                >
+                  {RANK_ORDER.map((r) => (
+                    <option key={r} value={r}>
+                      {RANK_CONFIGS[r].nameIt}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <div>
+                <span className="mb-1 block text-xs font-semibold text-[var(--pr-text-muted)]">
+                  Round di Esibizione
+                </span>
+                <div className="flex gap-1.5">
+                  {ROUND_OPTIONS.map((r) => (
+                    <button
+                      key={r}
+                      type="button"
+                      aria-pressed={maxRounds === r}
+                      onClick={() => setMaxRounds(r)}
+                      className="font-mono-num min-h-9 flex-1 rounded-xl border px-2 py-2 text-xs font-bold transition-colors"
+                      style={
+                        maxRounds === r
+                          ? {
+                              borderColor: 'var(--pr-accent-gold)',
+                              backgroundColor: 'color-mix(in oklab, var(--pr-accent-gold) 18%, transparent)',
+                              color: 'var(--pr-accent-gold)',
+                            }
+                          : {
+                              borderColor: 'var(--pr-border)',
+                              backgroundColor: 'var(--pr-surface-inset)',
+                              color: 'var(--pr-text-muted)',
+                            }
+                      }
+                    >
+                      {r}
+                    </button>
+                  ))}
+                </div>
+              </div>
             </div>
-            <p className="mt-2 text-[11px] text-slate-400">
-              {CONTEST_CATEGORIES_META[category].descriptionIt}
-            </p>
+
+            {/* Category Picker */}
+            <div className="mt-5">
+              <span className="mb-2 block text-xs font-semibold text-[var(--pr-text-muted)]">
+                Categoria Sociale
+              </span>
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+                {CATEGORY_ORDER.map((cat) => {
+                  const meta = CONTEST_CATEGORIES_META[cat];
+                  const selected = category === cat;
+                  return (
+                    <button
+                      key={cat}
+                      type="button"
+                      aria-pressed={selected}
+                      onClick={() => setCategory(cat)}
+                      style={{
+                        borderColor: selected ? meta.color : 'var(--pr-border)',
+                        backgroundColor: selected ? `${meta.color}22` : 'var(--pr-surface-inset)',
+                        color: selected ? meta.color : 'var(--pr-text-muted)',
+                      }}
+                      className="flex min-h-16 flex-col items-center justify-center gap-1.5 rounded-xl border px-3 py-2.5 text-center transition-colors"
+                    >
+                      <ContestCategoryIcon category={cat} size={22} />
+                      <span className="font-display text-xs font-bold">{meta.labelIt}</span>
+                    </button>
+                  );
+                })}
+              </div>
+              <p className="mt-2 text-[11px] text-[var(--pr-text-muted)]">
+                {CONTEST_CATEGORIES_META[category].descriptionIt}
+              </p>
+            </div>
           </div>
         </div>
 
@@ -731,13 +789,17 @@ export function ContestView({ data }: { data: GameData | null }) {
         <div className="grid gap-5 lg:grid-cols-2">
           <div className="space-y-4">
             {/* Player / Local team pool */}
-            <div className="rounded-2xl border border-[#283142] bg-[#141923] p-4">
-              <h3 className="mb-3 flex items-center gap-2 text-sm font-bold text-white">
-                <Users className="h-4 w-4 text-sky-300" aria-hidden="true" />
+            <div className="pr-card p-4">
+              <h3 className="font-display mb-3 flex items-center gap-2 text-sm font-bold text-[var(--pr-text)]">
+                <Users
+                  className="h-4 w-4 shrink-0"
+                  style={{ color: 'var(--pr-accent-sky)' }}
+                  aria-hidden="true"
+                />
                 {isLive ? 'Pokémon dei Giocatori in Stanza' : 'Pokémon della Squadra Locale'}
               </h3>
               {playerPokemonPool.length === 0 ? (
-                <p className="text-xs text-slate-400">Nessun Pokémon disponibile.</p>
+                <p className="text-xs text-[var(--pr-text-muted)]">Nessun Pokémon disponibile.</p>
               ) : (
                 <div className="space-y-2">
                   {playerPokemonPool.map((item) => {
@@ -759,11 +821,18 @@ export function ContestView({ data }: { data: GameData | null }) {
                     return (
                       <div
                         key={item.key}
-                        className={`flex items-center justify-between gap-2 rounded-xl border p-2.5 transition-colors ${
+                        className="flex items-center justify-between gap-2 rounded-xl border p-2.5 transition-colors"
+                        style={
                           isAdded
-                            ? 'border-emerald-500/50 bg-emerald-500/10'
-                            : 'border-[#283142] bg-[#10141c]'
-                        }`}
+                            ? {
+                                borderColor: 'color-mix(in oklab, var(--pr-accent-emerald) 55%, transparent)',
+                                backgroundColor: 'color-mix(in oklab, var(--pr-accent-emerald) 10%, transparent)',
+                              }
+                            : {
+                                borderColor: 'var(--pr-border)',
+                                backgroundColor: 'var(--pr-surface-inset)',
+                              }
+                        }
                       >
                         <div className="flex min-w-0 items-center gap-2.5">
                           <PokemonSprite
@@ -774,23 +843,35 @@ export function ContestView({ data }: { data: GameData | null }) {
                             size="sm"
                           />
                           <div className="min-w-0">
-                            <div className="truncate text-xs font-bold text-white">
-                              {name} <span className="font-normal text-slate-400">— {item.ownerName}</span>
+                            <div className="font-display truncate text-xs font-bold text-[var(--pr-text)]">
+                              {name}{' '}
+                              <span className="font-sans font-normal text-[var(--pr-text-muted)]">
+                                — {item.ownerName}
+                              </span>
                             </div>
-                            <div className="mt-1 flex flex-wrap gap-1 text-[10px] text-slate-300">
+                            <div className="mt-1 flex flex-wrap gap-1 text-[10px] text-[var(--pr-text-muted)]">
                               {CATEGORY_ORDER.map((cat) => (
                                 <span
                                   key={cat}
-                                  className={`rounded px-1 py-0.5 ${
+                                  className="font-mono-num inline-flex items-center gap-0.5 rounded px-1 py-0.5"
+                                  style={
                                     cat === category
-                                      ? 'bg-amber-500/20 font-bold text-amber-200'
-                                      : 'bg-[#1b212d]'
-                                  }`}
+                                      ? {
+                                          backgroundColor: 'color-mix(in oklab, var(--pr-accent-gold) 18%, transparent)',
+                                          color: 'var(--pr-accent-gold)',
+                                          fontWeight: 700,
+                                        }
+                                      : {
+                                          backgroundColor: 'var(--pr-surface-alt)',
+                                          color: 'var(--pr-text-muted)',
+                                        }
+                                  }
                                 >
-                                  {CONTEST_CATEGORIES_META[cat].icon} {social[cat]}
+                                  <ContestCategoryIcon category={cat} size={10} />
+                                  {social[cat]}
                                 </span>
                               ))}
-                              <span className="rounded bg-[#1b212d] px-1 py-0.5 text-slate-200">
+                              <span className="font-mono-num rounded bg-[var(--pr-surface-alt)] px-1 py-0.5 text-[var(--pr-text)]">
                                 Esib. {item.performSkill}
                               </span>
                             </div>
@@ -799,11 +880,18 @@ export function ContestView({ data }: { data: GameData | null }) {
                         <button
                           type="button"
                           onClick={() => toggleDraftCandidate(draftItem)}
-                          className={`inline-flex shrink-0 items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors ${
-                            isAdded
-                              ? 'bg-emerald-600/30 text-emerald-200 hover:bg-rose-500/30 hover:text-rose-200'
-                              : 'bg-[#1f2937] text-slate-100 hover:bg-amber-500/30 hover:text-amber-100'
+                          className={`min-h-8 shrink-0 text-xs ${
+                            isAdded ? 'pr-btn-secondary px-2.5 py-1.5' : 'pr-btn-secondary px-2.5 py-1.5'
                           }`}
+                          style={
+                            isAdded
+                              ? {
+                                  borderColor: 'color-mix(in oklab, var(--pr-accent-emerald) 48%, transparent)',
+                                  backgroundColor: 'color-mix(in oklab, var(--pr-accent-emerald) 16%, transparent)',
+                                  color: 'var(--pr-accent-emerald)',
+                                }
+                              : undefined
+                          }
                         >
                           {isAdded ? (
                             <>
@@ -825,15 +913,19 @@ export function ContestView({ data }: { data: GameData | null }) {
             </div>
 
             {/* Add NPC / Rival */}
-            <div className="rounded-2xl border border-[#283142] bg-[#141923] p-4">
-              <h3 className="mb-3 flex items-center gap-2 text-sm font-bold text-white">
-                <Plus className="h-4 w-4 text-amber-300" aria-hidden="true" />
+            <div className="pr-card p-4">
+              <h3 className="font-display mb-3 flex items-center gap-2 text-sm font-bold text-[var(--pr-text)]">
+                <Plus
+                  className="h-4 w-4 shrink-0"
+                  style={{ color: 'var(--pr-accent-gold)' }}
+                  aria-hidden="true"
+                />
                 Aggiungi Concorrente PNG / Rivale
               </h3>
 
               {rosterNpcPool.length > 0 && (
                 <div className="mb-4">
-                  <div className="mb-1.5 text-[11px] font-semibold text-slate-400">
+                  <div className="mb-1.5 text-[11px] font-semibold text-[var(--pr-text-muted)]">
                     Da Roster Selvatici / PNG
                   </div>
                   <div className="max-h-40 space-y-1.5 overflow-y-auto pr-1">
@@ -855,7 +947,7 @@ export function ContestView({ data }: { data: GameData | null }) {
                       return (
                         <div
                           key={item.key}
-                          className="flex items-center justify-between gap-2 rounded-lg border border-[#283142] bg-[#10141c] px-2.5 py-1.5"
+                          className="pr-panel-inset flex items-center justify-between gap-2 px-2.5 py-1.5"
                         >
                           <div className="flex min-w-0 items-center gap-2">
                             <PokemonSprite
@@ -866,21 +958,34 @@ export function ContestView({ data }: { data: GameData | null }) {
                               size="sm"
                             />
                             <div className="min-w-0">
-                              <div className="truncate text-xs font-semibold text-white">{name}</div>
-                              <div className="truncate text-[10px] text-slate-400">
+                              <div className="truncate text-xs font-semibold text-[var(--pr-text)]">
+                                {name}
+                              </div>
+                              <div className="truncate text-[10px] text-[var(--pr-text-muted)]">
                                 {item.ownerName} • {CONTEST_CATEGORIES_META[category].labelIt}:{' '}
-                                {social[category]}
+                                <span className="font-mono-num font-bold text-[var(--pr-text)]">
+                                  {social[category]}
+                                </span>
                               </div>
                             </div>
                           </div>
                           <button
                             type="button"
                             onClick={() => toggleDraftCandidate(draftItem)}
-                            className={`rounded-md px-2 py-1 text-[11px] font-semibold ${
+                            className="shrink-0 rounded-md border px-2 py-1 text-[11px] font-semibold transition-colors"
+                            style={
                               isAdded
-                                ? 'bg-emerald-500/20 text-emerald-200'
-                                : 'bg-[#1b212d] text-slate-200 hover:bg-amber-500/20'
-                            }`}
+                                ? {
+                                    borderColor: 'color-mix(in oklab, var(--pr-accent-emerald) 48%, transparent)',
+                                    backgroundColor: 'color-mix(in oklab, var(--pr-accent-emerald) 16%, transparent)',
+                                    color: 'var(--pr-accent-emerald)',
+                                  }
+                                : {
+                                    borderColor: 'var(--pr-border-strong)',
+                                    backgroundColor: 'var(--pr-surface-alt)',
+                                    color: 'var(--pr-text)',
+                                  }
+                            }
                           >
                             {isAdded ? '✓' : '+ Aggiungi'}
                           </button>
@@ -892,8 +997,8 @@ export function ContestView({ data }: { data: GameData | null }) {
               )}
 
               {/* Quick rival creator */}
-              <div className="space-y-3 rounded-xl border border-[#283142] bg-[#10141c] p-3">
-                <div className="text-xs font-semibold text-slate-200">
+              <div className="pr-panel-inset space-y-3 p-3">
+                <div className="text-xs font-semibold text-[var(--pr-text)]">
                   Crea Rivale Rapido
                 </div>
                 {data ? (
@@ -906,7 +1011,7 @@ export function ContestView({ data }: { data: GameData | null }) {
                     label="Specie Pokémon"
                   />
                 ) : (
-                  <p className="text-xs text-slate-400">Caricamento Pokédex...</p>
+                  <p className="text-xs text-[var(--pr-text-muted)]">Caricamento Pokédex...</p>
                 )}
 
                 <div className="grid gap-2 sm:grid-cols-2">
@@ -916,7 +1021,7 @@ export function ContestView({ data }: { data: GameData | null }) {
                     onChange={(e) => setRivalName(e.target.value)}
                     placeholder="Soprannome rivale (opz.)"
                     aria-label="Soprannome rivale"
-                    className="rounded-lg border border-[#283142] bg-[#141923] px-2.5 py-1.5 text-xs text-white placeholder-slate-500"
+                    className="pr-input py-1.5 text-xs placeholder:text-[var(--pr-text-subtle)]"
                   />
                   <input
                     type="text"
@@ -924,15 +1029,18 @@ export function ContestView({ data }: { data: GameData | null }) {
                     onChange={(e) => setRivalOwnerName(e.target.value)}
                     placeholder="Nome Allenatore PNG"
                     aria-label="Nome Allenatore PNG"
-                    className="rounded-lg border border-[#283142] bg-[#141923] px-2.5 py-1.5 text-xs text-white placeholder-slate-500"
+                    className="pr-input py-1.5 text-xs placeholder:text-[var(--pr-text-subtle)]"
                   />
                 </div>
 
                 <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-6">
                   {CATEGORY_ORDER.map((cat) => (
                     <label key={cat} className="block">
-                      <span className="block truncate text-[10px] text-slate-400">
-                        {CONTEST_CATEGORIES_META[cat].icon} {CONTEST_CATEGORIES_META[cat].labelIt}
+                      <span className="inline-flex max-w-full items-center gap-0.5 truncate text-[10px] text-[var(--pr-text-muted)]">
+                        <span style={{ color: CONTEST_CATEGORIES_META[cat].color }}>
+                          <ContestCategoryIcon category={cat} size={10} />
+                        </span>
+                        <span className="truncate">{CONTEST_CATEGORIES_META[cat].labelIt}</span>
                       </span>
                       <input
                         type="number"
@@ -945,19 +1053,22 @@ export function ContestView({ data }: { data: GameData | null }) {
                             [cat]: clampStat(Number(e.target.value), 1, 5),
                           }))
                         }
-                        className="mt-0.5 w-full rounded-md border border-[#283142] bg-[#141923] px-2 py-1 text-xs font-bold text-white"
+                        className="pr-input font-mono-num mt-0.5 px-2 py-1 text-xs font-bold"
                       />
                     </label>
                   ))}
                   <label className="block">
-                    <span className="block truncate text-[10px] text-slate-400">🎭 Esibire</span>
+                    <span className="inline-flex max-w-full items-center gap-0.5 truncate text-[10px] text-[var(--pr-text-muted)]">
+                      <Sparkles className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
+                      <span>Esibire</span>
+                    </span>
                     <input
                       type="number"
                       min={0}
                       max={5}
                       value={rivalPerform}
                       onChange={(e) => setRivalPerform(clampStat(Number(e.target.value), 0, 5))}
-                      className="mt-0.5 w-full rounded-md border border-[#283142] bg-[#141923] px-2 py-1 text-xs font-bold text-white"
+                      className="pr-input font-mono-num mt-0.5 px-2 py-1 text-xs font-bold"
                     />
                   </label>
                 </div>
@@ -965,7 +1076,12 @@ export function ContestView({ data }: { data: GameData | null }) {
                 <button
                   type="button"
                   onClick={handleAddQuickRival}
-                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-amber-400/40 bg-amber-500/15 px-3 py-2 text-xs font-bold text-amber-200 transition-colors hover:bg-amber-500/25"
+                  className="inline-flex min-h-9 w-full items-center justify-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-bold transition-opacity hover:opacity-85"
+                  style={{
+                    borderColor: 'color-mix(in oklab, var(--pr-accent-gold) 48%, transparent)',
+                    backgroundColor: 'color-mix(in oklab, var(--pr-accent-gold) 15%, transparent)',
+                    color: 'var(--pr-accent-gold)',
+                  }}
                 >
                   <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                   Aggiungi Rivale alla Gara
@@ -975,18 +1091,22 @@ export function ContestView({ data }: { data: GameData | null }) {
           </div>
 
           {/* Selected Participants & Launch */}
-          <div className="flex flex-col justify-between rounded-2xl border border-[#283142] bg-[#141923] p-4">
+          <div className="pr-card flex flex-col justify-between p-4">
             <div>
               <div className="mb-3 flex items-center justify-between">
-                <h3 className="flex items-center gap-2 text-sm font-bold text-white">
-                  <Trophy className="h-4 w-4 text-amber-300" aria-hidden="true" />
+                <h3 className="font-display flex items-center gap-2 text-sm font-bold text-[var(--pr-text)]">
+                  <Trophy
+                    className="h-4 w-4 shrink-0"
+                    style={{ color: 'var(--pr-accent-gold)' }}
+                    aria-hidden="true"
+                  />
                   Partecipanti ({draftParticipants.length})
                 </h3>
-                <span className="text-[11px] text-slate-400">Consigliati 2–6</span>
+                <span className="text-[11px] text-[var(--pr-text-muted)]">Consigliati 2–6</span>
               </div>
 
               {draftParticipants.length === 0 ? (
-                <div className="rounded-xl border border-dashed border-[#303a4f] bg-[#10141c] p-6 text-center text-xs text-slate-400">
+                <div className="pr-panel-inset border-dashed border-[var(--pr-border-strong)] p-6 text-center text-xs text-[var(--pr-text-muted)]">
                   Nessun concorrente selezionato. Aggiungi almeno un Pokémon dalla colonna accanto.
                 </div>
               ) : (
@@ -996,7 +1116,7 @@ export function ContestView({ data }: { data: GameData | null }) {
                     return (
                       <div
                         key={p.key}
-                        className="flex items-center justify-between gap-2 rounded-xl border border-[#283142] bg-[#10141c] p-2.5"
+                        className="pr-panel-inset flex items-center justify-between gap-2 p-2.5"
                       >
                         <div className="flex min-w-0 items-center gap-2.5">
                           <PokemonSprite
@@ -1007,17 +1127,22 @@ export function ContestView({ data }: { data: GameData | null }) {
                             size="sm"
                           />
                           <div className="min-w-0">
-                            <div className="truncate text-xs font-bold text-white">{p.name}</div>
-                            <div className="truncate text-[10px] text-slate-400">
+                            <div className="font-display truncate text-xs font-bold text-[var(--pr-text)]">
+                              {p.name}
+                            </div>
+                            <div className="truncate text-[10px] text-[var(--pr-text-muted)]">
                               {p.ownerName} • {CONTEST_CATEGORIES_META[category].labelIt}:{' '}
-                              <span className="font-bold text-amber-200">
+                              <span
+                                className="font-mono-num font-bold"
+                                style={{ color: 'var(--pr-accent-gold)' }}
+                              >
                                 {p.socialStats[category]}
                               </span>
                             </div>
                           </div>
                         </div>
                         <div className="flex items-center gap-2">
-                          <label className="flex items-center gap-1 text-[10px] text-slate-400">
+                          <label className="flex items-center gap-1 text-[10px] text-[var(--pr-text-muted)]">
                             <span>Esib.</span>
                             <input
                               type="number"
@@ -1025,7 +1150,7 @@ export function ContestView({ data }: { data: GameData | null }) {
                               max={5}
                               value={p.performSkill}
                               onChange={(e) => updateDraftPerform(p.key, Number(e.target.value))}
-                              className="w-11 rounded border border-[#283142] bg-[#141923] px-1.5 py-0.5 text-center text-xs font-bold text-white"
+                              className="pr-input font-mono-num w-12 px-1.5 py-0.5 text-center text-xs font-bold"
                             />
                           </label>
                           <button
@@ -1034,7 +1159,7 @@ export function ContestView({ data }: { data: GameData | null }) {
                             onClick={() =>
                               setDraftParticipants((prev) => prev.filter((item) => item.key !== p.key))
                             }
-                            className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-500/20 hover:text-rose-200"
+                            className="pr-btn-ghost rounded-lg p-1.5 hover:text-[var(--pr-accent-crimson)]"
                           >
                             <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                           </button>
@@ -1046,18 +1171,23 @@ export function ContestView({ data }: { data: GameData | null }) {
               )}
             </div>
 
-            <div className="mt-5 border-t border-[#283142] pt-4">
-              <div className="mb-3 rounded-xl bg-[#10141c] px-3 py-2 text-[11px] text-slate-300">
-                Fiocco in palio:{' '}
-                <strong className="text-amber-200">
-                  {buildContestRibbonName(title, category, rank)}
-                </strong>
+            <div className="mt-5 border-t border-[var(--pr-border)] pt-4">
+              <div className="pr-panel-inset mb-3 flex items-center gap-2 px-3 py-2 text-[11px] text-[var(--pr-text-muted)]">
+                <span style={{ color: 'var(--pr-accent-gold)' }}>
+                  <ContestRibbonIcon size={15} />
+                </span>
+                <span>
+                  Fiocco in palio:{' '}
+                  <strong style={{ color: 'var(--pr-accent-gold)' }}>
+                    {buildContestRibbonName(title, category, rank)}
+                  </strong>
+                </span>
               </div>
               <button
                 type="button"
                 disabled={busyAction || draftParticipants.length === 0}
                 onClick={handleStartContest}
-                className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#e5484d] px-4 py-3 text-sm font-bold text-white shadow-md transition-colors hover:bg-[#d13b40] disabled:cursor-not-allowed disabled:opacity-50"
+                className="pr-btn-primary w-full py-3 text-sm font-bold"
               >
                 <Sparkles className="h-4 w-4" aria-hidden="true" />
                 Avvia Gara (Fase Introduzione)
@@ -1090,174 +1220,231 @@ export function ContestView({ data }: { data: GameData | null }) {
   return (
     <section className="mx-auto max-w-6xl space-y-5 px-3 py-4 sm:px-6 sm:py-5">
       {/* Persistent Contest Status Bar */}
-      <div className="rounded-2xl border border-[#283142] bg-[#141923] p-4 shadow-lg">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="space-y-2">
-            <div className="flex flex-wrap items-center gap-2">
-              <h2 className="text-lg font-bold text-white sm:text-xl">{activeContest.title}</h2>
-              <span
-                className="inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-bold"
-                style={{
-                  borderColor: catMeta.color,
-                  color: catMeta.color,
-                  backgroundColor: `${catMeta.color}1f`,
-                }}
-              >
-                <span aria-hidden="true">{catMeta.icon}</span>
-                {catMeta.labelIt}
-              </span>
-              <RankBadge rank={activeContest.rank} />
+      <div className="pr-card-editorial">
+        <div className="p-4">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <span style={{ color: 'var(--pr-accent-gold)' }}>
+                  <ContestRibbonIcon size={22} />
+                </span>
+                <h2 className="font-display text-lg font-bold text-[var(--pr-text)] sm:text-xl">
+                  {activeContest.title}
+                </h2>
+                <span
+                  className="inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-bold"
+                  style={{
+                    borderColor: catMeta.color,
+                    color: catMeta.color,
+                    backgroundColor: `${catMeta.color}1f`,
+                  }}
+                >
+                  <ContestCategoryIcon category={activeContest.category} size={13} />
+                  {catMeta.labelIt}
+                </span>
+                <RankBadge rank={activeContest.rank} />
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                {phases.map((ph, idx) => {
+                  const isCurrent = activeContest.phase === ph.id;
+                  const currentIdx = phases.findIndex((x) => x.id === activeContest.phase);
+                  const isPast = idx < currentIdx;
+                  return (
+                    <div key={ph.id} className="inline-flex items-center gap-1.5">
+                      <span
+                        className="font-display rounded-lg border px-2.5 py-1 text-[11px] font-bold"
+                        style={
+                          isCurrent
+                            ? {
+                                borderColor: 'var(--pr-accent-gold)',
+                                backgroundColor: 'color-mix(in oklab, var(--pr-accent-gold) 18%, transparent)',
+                                color: 'var(--pr-accent-gold)',
+                              }
+                            : isPast
+                              ? {
+                                  borderColor: 'color-mix(in oklab, var(--pr-accent-emerald) 38%, transparent)',
+                                  backgroundColor: 'color-mix(in oklab, var(--pr-accent-emerald) 12%, transparent)',
+                                  color: 'var(--pr-accent-emerald)',
+                                }
+                              : {
+                                  borderColor: 'var(--pr-border)',
+                                  backgroundColor: 'var(--pr-surface-inset)',
+                                  color: 'var(--pr-text-subtle)',
+                                }
+                        }
+                      >
+                        {ph.label}
+                      </span>
+                      {idx < phases.length - 1 && (
+                        <ChevronRight
+                          className="h-3.5 w-3.5 text-[var(--pr-text-subtle)]"
+                          aria-hidden="true"
+                        />
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-1.5">
-              {phases.map((ph, idx) => {
-                const isCurrent = activeContest.phase === ph.id;
-                const currentIdx = phases.findIndex((x) => x.id === activeContest.phase);
-                const isPast = idx < currentIdx;
-                return (
-                  <div key={ph.id} className="inline-flex items-center gap-1.5">
-                    <span
-                      className={`rounded-lg px-2.5 py-1 text-[11px] font-bold ${
-                        isCurrent
-                          ? 'bg-amber-500/20 text-amber-200 ring-1 ring-amber-400/50'
-                          : isPast
-                            ? 'bg-emerald-500/15 text-emerald-300'
-                            : 'bg-[#10141c] text-slate-500'
-                      }`}
+            {canManage && (
+              <div className="flex items-center gap-2">
+                {confirmClose ? (
+                  <>
+                    <button
+                      type="button"
+                      disabled={busyAction}
+                      onClick={handleCloseContest}
+                      className="pr-btn-primary px-3 py-1.5 text-xs"
                     >
-                      {ph.label}
-                    </span>
-                    {idx < phases.length - 1 && (
-                      <ChevronRight className="h-3.5 w-3.5 text-slate-600" aria-hidden="true" />
-                    )}
-                  </div>
-                );
-              })}
-            </div>
+                      Conferma chiusura
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmClose(false)}
+                      className="pr-btn-secondary px-2.5 py-1.5 text-xs"
+                    >
+                      Annulla
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmClose(true)}
+                    className="pr-btn-secondary px-3 py-1.5 text-xs hover:text-[var(--pr-accent-crimson)]"
+                  >
+                    <X className="h-3.5 w-3.5" aria-hidden="true" />
+                    Chiudi / Annulla Gara
+                  </button>
+                )}
+              </div>
+            )}
           </div>
 
-          {canManage && (
-            <div className="flex items-center gap-2">
-              {confirmClose ? (
-                <>
-                  <button
-                    type="button"
-                    disabled={busyAction}
-                    onClick={handleCloseContest}
-                    className="rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-rose-500"
+          {/* Round & Crowd Hype Bar during Appeal */}
+          {activeContest.phase === 'appeal' && (
+            <div className="pr-panel-inset mt-4 flex flex-wrap items-center justify-between gap-3 px-3.5 py-2.5">
+              <div className="font-display text-xs font-bold text-[var(--pr-text)]">
+                Round{' '}
+                <span className="font-mono-num" style={{ color: 'var(--pr-accent-gold)' }}>
+                  {activeContest.currentRound} / {activeContest.maxRounds}
+                </span>
+              </div>
+
+              <div
+                className="flex flex-wrap items-center gap-2"
+                title="A 5/5 scatta l'Applauso del Pubblico (+2 punti) e l'emozione si azzera!"
+              >
+                <span className="flex items-center gap-1 text-xs font-semibold text-[var(--pr-text-muted)]">
+                  <Flame
+                    className="h-4 w-4"
+                    style={{ color: 'var(--pr-accent-crimson)' }}
+                    aria-hidden="true"
+                  />
+                  Emozione del Pubblico:
+                </span>
+                <div className="flex items-center gap-1">
+                  {[1, 2, 3, 4, 5].map((level) => {
+                    const active = level <= activeContest.crowdHype;
+                    return (
+                      <Star
+                        key={level}
+                        className="h-4 w-4"
+                        style={{
+                          color: active ? 'var(--pr-accent-gold)' : 'var(--pr-border-strong)',
+                          fill: active ? 'var(--pr-accent-gold)' : 'transparent',
+                        }}
+                        aria-hidden="true"
+                      />
+                    );
+                  })}
+                  <span
+                    className="font-mono-num ml-1 text-xs font-bold"
+                    style={{ color: 'var(--pr-accent-gold)' }}
                   >
-                    Conferma chiusura
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setConfirmClose(false)}
-                    className="rounded-lg border border-[#303a4f] bg-[#1b212d] px-2.5 py-1.5 text-xs font-semibold text-slate-300"
-                  >
-                    Annulla
-                  </button>
-                </>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => setConfirmClose(true)}
-                  className="inline-flex items-center gap-1 rounded-lg border border-[#303a4f] bg-[#10141c] px-3 py-1.5 text-xs font-semibold text-slate-300 hover:border-rose-500/50 hover:text-rose-200"
-                >
-                  <X className="h-3.5 w-3.5" aria-hidden="true" />
-                  Chiudi / Annulla Gara
-                </button>
-              )}
+                    {activeContest.crowdHype}/5
+                  </span>
+                </div>
+                <span className="hidden text-[10px] text-[var(--pr-text-muted)] md:inline">
+                  (A 5/5: Applauso del Pubblico +2 pt!)
+                </span>
+              </div>
+            </div>
+          )}
+
+          {feedback && (
+            <div
+              role="status"
+              className="mt-3 flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs font-medium"
+              style={
+                feedback.kind === 'error'
+                  ? {
+                      borderColor: 'color-mix(in oklab, var(--pr-accent-crimson) 45%, transparent)',
+                      backgroundColor: 'color-mix(in oklab, var(--pr-accent-crimson) 12%, transparent)',
+                      color: 'var(--pr-accent-crimson)',
+                    }
+                  : feedback.kind === 'success'
+                    ? {
+                        borderColor: 'color-mix(in oklab, var(--pr-accent-emerald) 45%, transparent)',
+                        backgroundColor: 'color-mix(in oklab, var(--pr-accent-emerald) 12%, transparent)',
+                        color: 'var(--pr-accent-emerald)',
+                      }
+                    : {
+                        borderColor: 'color-mix(in oklab, var(--pr-accent-sky) 45%, transparent)',
+                        backgroundColor: 'color-mix(in oklab, var(--pr-accent-sky) 12%, transparent)',
+                        color: 'var(--pr-accent-sky)',
+                      }
+              }
+            >
+              <span>{feedback.text}</span>
+              <button
+                type="button"
+                aria-label="Chiudi avviso"
+                onClick={() => setFeedback(null)}
+                className="rounded p-0.5 transition-opacity hover:opacity-75"
+              >
+                <X className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
             </div>
           )}
         </div>
-
-        {/* Round & Crowd Hype Bar during Appeal */}
-        {activeContest.phase === 'appeal' && (
-          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#283142] bg-[#10141c] px-3.5 py-2.5">
-            <div className="text-xs font-bold text-slate-100">
-              Round{' '}
-              <span className="text-amber-300">
-                {activeContest.currentRound} / {activeContest.maxRounds}
-              </span>
-            </div>
-
-            <div
-              className="flex flex-wrap items-center gap-2"
-              title="A 5/5 scatta l'Applauso del Pubblico (+2 punti) e l'emozione si azzera!"
-            >
-              <span className="flex items-center gap-1 text-xs font-semibold text-slate-300">
-                <Flame className="h-4 w-4 text-orange-400" aria-hidden="true" />
-                Emozione del Pubblico:
-              </span>
-              <div className="flex items-center gap-1">
-                {[1, 2, 3, 4, 5].map((level) => {
-                  const active = level <= activeContest.crowdHype;
-                  return (
-                    <Star
-                      key={level}
-                      className={`h-4 w-4 ${
-                        active ? 'fill-amber-400 text-amber-400' : 'text-slate-600'
-                      }`}
-                      aria-hidden="true"
-                    />
-                  );
-                })}
-                <span className="ml-1 text-xs font-bold text-amber-200">
-                  {activeContest.crowdHype}/5
-                </span>
-              </div>
-              <span className="hidden text-[10px] text-slate-400 md:inline">
-                (A 5/5: Applauso del Pubblico +2 pt!)
-              </span>
-            </div>
-          </div>
-        )}
-
-        {feedback && (
-          <div
-            role="status"
-            className={`mt-3 flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs font-medium ${
-              feedback.kind === 'error'
-                ? 'border-rose-500/40 bg-rose-500/10 text-rose-200'
-                : feedback.kind === 'success'
-                  ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-200'
-                  : 'border-sky-500/40 bg-sky-500/10 text-sky-200'
-            }`}
-          >
-            <span>{feedback.text}</span>
-            <button
-              type="button"
-              aria-label="Chiudi avviso"
-              onClick={() => setFeedback(null)}
-              className="rounded p-0.5 hover:bg-white/10"
-            >
-              <X className="h-3.5 w-3.5" aria-hidden="true" />
-            </button>
-          </div>
-        )}
       </div>
 
       {/* PHASE 1: INTRODUCTION */}
       {activeContest.phase === 'introduction' && (
         <div className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#283142] bg-[#141923] px-4 py-3 text-xs text-slate-300">
-            <span>
-              Ogni concorrente tira{' '}
-              <strong className="text-white">
-                {catMeta.labelIt} + Esibire (+ bonus dadi)
-              </strong>
-              . Al completamento di tutte le introduzioni si passa automaticamente alla fase
-              Esibizione.
+          <div className="pr-card flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-xs text-[var(--pr-text-muted)]">
+            <span className="inline-flex flex-wrap items-center gap-1.5">
+              <D6SuccessIcon size={14} />
+              <span>
+                Ogni concorrente tira{' '}
+                <strong className="text-[var(--pr-text)]">
+                  {catMeta.labelIt} + Esibire (+ bonus dadi)
+                </strong>
+                . Al completamento di tutte le introduzioni si passa automaticamente alla fase
+                Esibizione.
+              </span>
             </span>
             {canManage && (
               <button
                 type="button"
                 disabled={busyAction}
                 onClick={handleAdvanceToAppeal}
-                className={`inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-bold transition-colors ${
+                className="inline-flex min-h-8 items-center gap-1 rounded-lg border px-3 py-1.5 text-xs font-bold transition-opacity hover:opacity-85 disabled:opacity-50"
+                style={
                   allIntroDone
-                    ? 'bg-emerald-600 text-white hover:bg-emerald-500'
-                    : 'border border-amber-400/40 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25'
-                }`}
+                    ? {
+                        borderColor: 'var(--pr-accent-emerald)',
+                        backgroundColor: 'var(--pr-accent-emerald)',
+                        color: '#0b1410',
+                      }
+                    : {
+                        borderColor: 'color-mix(in oklab, var(--pr-accent-gold) 48%, transparent)',
+                        backgroundColor: 'color-mix(in oklab, var(--pr-accent-gold) 15%, transparent)',
+                        color: 'var(--pr-accent-gold)',
+                      }
+                }
               >
                 Passa a Esibizione →
               </button>
@@ -1272,11 +1459,14 @@ export function ContestView({ data }: { data: GameData | null }) {
               return (
                 <div
                   key={p.id}
-                  className={`rounded-2xl border p-4 ${
+                  className="pr-card p-4"
+                  style={
                     p.introCompleted
-                      ? 'border-emerald-500/40 bg-[#141923]'
-                      : 'border-[#283142] bg-[#141923]'
-                  }`}
+                      ? {
+                          borderColor: 'color-mix(in oklab, var(--pr-accent-emerald) 48%, transparent)',
+                        }
+                      : undefined
+                  }
                 >
                   <div className="flex items-center gap-3">
                     <PokemonSprite
@@ -1287,17 +1477,27 @@ export function ContestView({ data }: { data: GameData | null }) {
                       size="md"
                     />
                     <div className="min-w-0 flex-1">
-                      <div className="truncate text-sm font-bold text-white">{p.name}</div>
-                      <div className="truncate text-xs text-slate-400">{p.ownerName}</div>
+                      <div className="font-display truncate text-sm font-bold text-[var(--pr-text)]">
+                        {p.name}
+                      </div>
+                      <div className="truncate text-xs text-[var(--pr-text-muted)]">
+                        {p.ownerName}
+                      </div>
                       <div className="mt-1 flex flex-wrap gap-1.5 text-[11px]">
-                        <span className="rounded bg-[#10141c] px-1.5 py-0.5 text-slate-200">
-                          {catMeta.icon} {catMeta.labelIt}:{' '}
-                          <strong className="text-white">
+                        <span className="pr-panel-inset inline-flex items-center gap-1 px-1.5 py-0.5 text-[var(--pr-text-muted)]">
+                          <span style={{ color: catMeta.color }}>
+                            <ContestCategoryIcon category={activeContest.category} size={11} />
+                          </span>
+                          {catMeta.labelIt}:{' '}
+                          <strong className="font-mono-num text-[var(--pr-text)]">
                             {p.socialStats[activeContest.category]}
                           </strong>
                         </span>
-                        <span className="rounded bg-[#10141c] px-1.5 py-0.5 text-slate-200">
-                          Esibire: <strong className="text-white">{p.performSkill}</strong>
+                        <span className="pr-panel-inset px-1.5 py-0.5 text-[var(--pr-text-muted)]">
+                          Esibire:{' '}
+                          <strong className="font-mono-num text-[var(--pr-text)]">
+                            {p.performSkill}
+                          </strong>
                         </span>
                       </div>
                     </div>
@@ -1305,13 +1505,22 @@ export function ContestView({ data }: { data: GameData | null }) {
 
                   <div className="mt-3">
                     {p.introCompleted ? (
-                      <div className="flex items-center justify-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/10 py-2 text-xs font-bold text-emerald-200">
+                      <div
+                        className="flex items-center justify-center gap-1.5 rounded-xl border py-2 text-xs font-bold"
+                        style={{
+                          borderColor: 'color-mix(in oklab, var(--pr-accent-emerald) 45%, transparent)',
+                          backgroundColor: 'color-mix(in oklab, var(--pr-accent-emerald) 12%, transparent)',
+                          color: 'var(--pr-accent-emerald)',
+                        }}
+                      >
                         <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
-                        Intro completata ({p.introScore} pt)
+                        <span>
+                          Intro completata (<span className="font-mono-num">{p.introScore}</span> pt)
+                        </span>
                       </div>
                     ) : canRollThis ? (
                       <div className="flex items-center gap-2">
-                        <label className="flex items-center gap-1 rounded-lg border border-[#283142] bg-[#10141c] px-2 py-1.5 text-[11px] text-slate-300">
+                        <label className="pr-panel-inset flex items-center gap-1 px-2 py-1.5 text-[11px] text-[var(--pr-text-muted)]">
                           <span>Bonus</span>
                           <input
                             type="number"
@@ -1325,21 +1534,21 @@ export function ContestView({ data }: { data: GameData | null }) {
                               }))
                             }
                             aria-label={`Bonus dadi per ${p.name}`}
-                            className="w-10 bg-transparent text-center font-bold text-white focus:outline-none"
+                            className="font-mono-num w-10 bg-transparent text-center font-bold text-[var(--pr-text)] focus:outline-none"
                           />
                         </label>
                         <button
                           type="button"
                           disabled={busyAction}
                           onClick={() => handleRollIntro(p)}
-                          className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#e5484d] px-3 py-2 text-xs font-bold text-white hover:bg-[#d13b40] disabled:opacity-50"
+                          className="pr-btn-primary min-h-9 flex-1 px-3 py-2 text-xs font-bold"
                         >
-                          <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-                          Tira Introduzione
+                          <D6SuccessIcon size={14} />
+                          <span>Tira Introduzione</span>
                         </button>
                       </div>
                     ) : (
-                      <div className="flex items-center justify-center gap-1.5 rounded-xl border border-[#283142] bg-[#10141c] py-2 text-xs text-slate-400">
+                      <div className="pr-panel-inset flex items-center justify-center gap-1.5 py-2 text-xs text-[var(--pr-text-muted)]">
                         <Clock className="h-3.5 w-3.5" aria-hidden="true" />
                         In attesa...
                       </div>
@@ -1357,64 +1566,88 @@ export function ContestView({ data }: { data: GameData | null }) {
         <div className="grid gap-5 lg:grid-cols-3">
           <div className="space-y-4 lg:col-span-2">
             {/* Active Turn Banner */}
-            <div className="rounded-2xl border border-amber-400/40 bg-[#141923] p-4 shadow-md">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-3">
-                  <PokemonSprite
-                    species={speciesMap[activeParticipant.speciesId]}
-                    speciesId={activeParticipant.speciesId}
-                    name={activeParticipant.name}
-                    typeChart={typeChart}
-                    size="md"
-                  />
-                  <div>
-                    <div className="text-[11px] font-bold uppercase tracking-wider text-amber-300">
-                      Turno Attivo
-                    </div>
-                    <div className="text-lg font-bold text-white">{activeParticipant.name}</div>
-                    <div className="text-xs text-slate-400">
-                      {activeParticipant.ownerName} • Totale:{' '}
-                      <strong className="text-amber-200">{activeParticipant.totalScore} pt</strong>
+            <div
+              className="pr-card-editorial"
+              style={{ borderColor: 'color-mix(in oklab, var(--pr-accent-gold) 50%, transparent)' }}
+            >
+              <div className="p-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-3">
+                    <PokemonSprite
+                      species={speciesMap[activeParticipant.speciesId]}
+                      speciesId={activeParticipant.speciesId}
+                      name={activeParticipant.name}
+                      typeChart={typeChart}
+                      size="md"
+                    />
+                    <div>
+                      <div
+                        className="text-[11px] font-bold uppercase tracking-wider"
+                        style={{ color: 'var(--pr-accent-gold)' }}
+                      >
+                        Turno Attivo
+                      </div>
+                      <div className="font-display text-lg font-bold text-[var(--pr-text)]">
+                        {activeParticipant.name}
+                      </div>
+                      <div className="text-xs text-[var(--pr-text-muted)]">
+                        {activeParticipant.ownerName} • Totale:{' '}
+                        <strong
+                          className="font-mono-num"
+                          style={{ color: 'var(--pr-accent-gold)' }}
+                        >
+                          {activeParticipant.totalScore} pt
+                        </strong>
+                      </div>
                     </div>
                   </div>
+
+                  {canManage && (
+                    <label className="block text-[11px] text-[var(--pr-text-muted)]">
+                      <span className="mb-1 block">Cambia turno (Master)</span>
+                      <select
+                        value={activeContest.activeTurnIndex}
+                        onChange={(e) => handleChangeActiveTurn(Number(e.target.value))}
+                        className="pr-input py-1.5 text-xs font-semibold"
+                      >
+                        {activeContest.participants.map((p, idx) => (
+                          <option key={p.id} value={idx}>
+                            {idx + 1}. {p.name} ({p.ownerName})
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
                 </div>
 
-                {canManage && (
-                  <label className="block text-[11px] text-slate-400">
-                    <span className="mb-1 block">Cambia turno (Master)</span>
-                    <select
-                      value={activeContest.activeTurnIndex}
-                      onChange={(e) => handleChangeActiveTurn(Number(e.target.value))}
-                      className="rounded-lg border border-[#283142] bg-[#10141c] px-2.5 py-1.5 text-xs font-semibold text-white"
-                    >
-                      {activeContest.participants.map((p, idx) => (
-                        <option key={p.id} value={idx}>
-                          {idx + 1}. {p.name} ({p.ownerName})
-                        </option>
-                      ))}
-                    </select>
-                  </label>
+                {activeParticipant.isJammed && (
+                  <div
+                    className="mt-3 flex items-center gap-2 rounded-xl border px-3 py-2 text-xs font-bold"
+                    style={{
+                      borderColor: 'color-mix(in oklab, var(--pr-accent-gold) 50%, transparent)',
+                      backgroundColor: 'color-mix(in oklab, var(--pr-accent-gold) 14%, transparent)',
+                      color: 'var(--pr-accent-gold)',
+                    }}
+                  >
+                    <Zap className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    Intralciato! (−1 dado a questa esibizione)
+                  </div>
                 )}
               </div>
-
-              {activeParticipant.isJammed && (
-                <div className="mt-3 flex items-center gap-2 rounded-xl border border-amber-500/40 bg-amber-500/15 px-3 py-2 text-xs font-bold text-amber-200">
-                  <Zap className="h-4 w-4 shrink-0" aria-hidden="true" />
-                  Intralciato! (-1 dado a questa esibizione)
-                </div>
-              )}
             </div>
 
             {/* Appeal Execution Panel */}
             {canManage || isOwnerOfParticipant(activeParticipant) ? (
-              <div className="space-y-4 rounded-2xl border border-[#283142] bg-[#141923] p-4">
+              <div className="pr-card space-y-4 p-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="text-sm font-bold text-white">Scegli Mossa per l’Esibizione</h3>
+                  <h3 className="font-display text-sm font-bold text-[var(--pr-text)]">
+                    Scegli Mossa per l’Esibizione
+                  </h3>
                   {activeKnownMoves.length > 0 && (
                     <button
                       type="button"
                       onClick={() => setShowAllMovesSearch((v) => !v)}
-                      className="inline-flex items-center gap-1 rounded-lg border border-[#303a4f] bg-[#10141c] px-2.5 py-1 text-[11px] font-semibold text-slate-300 hover:text-white"
+                      className="pr-btn-secondary min-h-8 px-2.5 py-1 text-[11px]"
                     >
                       <Search className="h-3 w-3" aria-hidden="true" />
                       {showAllMovesSearch ? 'Mostra solo moveset' : 'Cerca altra mossa'}
@@ -1439,37 +1672,61 @@ export function ContestView({ data }: { data: GameData | null }) {
                             setSelectedMoveId(move.id);
                             setOverrideCategory('');
                           }}
-                          className={`flex flex-col items-start gap-1.5 rounded-xl border p-3 text-left transition-colors ${
+                          className="flex flex-col items-start gap-1.5 rounded-xl border p-3 text-left transition-colors"
+                          style={
                             isSelected
-                              ? 'border-amber-400 bg-amber-500/15'
-                              : 'border-[#283142] bg-[#10141c] hover:bg-[#1b212d]'
-                          }`}
+                              ? {
+                                  borderColor: 'var(--pr-accent-gold)',
+                                  backgroundColor: 'color-mix(in oklab, var(--pr-accent-gold) 14%, transparent)',
+                                }
+                              : {
+                                  borderColor: 'var(--pr-border)',
+                                  backgroundColor: 'var(--pr-surface-inset)',
+                                }
+                          }
                         >
                           <div className="flex w-full items-center justify-between gap-2">
-                            <span className="text-xs font-bold text-white">
-                              {move.nameIt || move.name}
+                            <span className="inline-flex min-w-0 items-center gap-1.5 text-xs font-bold text-[var(--pr-text)]">
+                              <span className="shrink-0 text-[var(--pr-text-muted)]">
+                                <MoveCategoryIcon category={move.category} size={13} />
+                              </span>
+                              <span className="truncate">{move.nameIt || move.name}</span>
                             </span>
                             <TypeBadge type={move.type} typeChart={typeChart} size="sm" />
                           </div>
                           <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
                             <span
-                              className="rounded px-1.5 py-0.5 font-semibold"
+                              className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-semibold"
                               style={{
                                 color: detectedMeta.color,
                                 backgroundColor: `${detectedMeta.color}20`,
                               }}
                             >
-                              {detectedMeta.icon} {detectedMeta.labelIt}
+                              <ContestCategoryIcon category={detectedCat} size={11} />
+                              {detectedMeta.labelIt}
                             </span>
                             {matchesContest && (
-                              <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 font-bold text-emerald-200">
-                                ⭐ In Categoria
+                              <span
+                                className="inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 font-bold"
+                                style={{
+                                  backgroundColor: 'color-mix(in oklab, var(--pr-accent-emerald) 16%, transparent)',
+                                  color: 'var(--pr-accent-emerald)',
+                                }}
+                              >
+                                <Star className="h-2.5 w-2.5 fill-current" aria-hidden="true" />
+                                In Categoria
                               </span>
                             )}
                             {isRepeated && (
-                              <span className="inline-flex items-center gap-0.5 rounded bg-rose-500/20 px-1.5 py-0.5 font-bold text-rose-200">
+                              <span
+                                className="inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 font-bold"
+                                style={{
+                                  backgroundColor: 'color-mix(in oklab, var(--pr-accent-crimson) 16%, transparent)',
+                                  color: 'var(--pr-accent-crimson)',
+                                }}
+                              >
                                 <AlertTriangle className="h-3 w-3" aria-hidden="true" />
-                                Ripetuta (-2 dadi)
+                                Ripetuta (−2 dadi)
                               </span>
                             )}
                           </div>
@@ -1483,9 +1740,9 @@ export function ContestView({ data }: { data: GameData | null }) {
                 {(activeKnownMoves.length === 0 || showAllMovesSearch) && (
                   <div className="space-y-2.5">
                     <div className="flex flex-wrap gap-2">
-                      <div className="relative flex-1 min-w-[180px]">
+                      <div className="relative min-w-[180px] flex-1">
                         <Search
-                          className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-slate-500"
+                          className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-[var(--pr-text-subtle)]"
                           aria-hidden="true"
                         />
                         <input
@@ -1493,7 +1750,7 @@ export function ContestView({ data }: { data: GameData | null }) {
                           value={moveSearch}
                           onChange={(e) => setMoveSearch(e.target.value)}
                           placeholder="Cerca mossa per nome..."
-                          className="w-full rounded-lg border border-[#283142] bg-[#10141c] py-2 pl-8 pr-3 text-xs text-white placeholder-slate-500"
+                          className="pr-input py-2 pl-8 pr-3 text-xs placeholder:text-[var(--pr-text-subtle)]"
                         />
                       </div>
                       <select
@@ -1502,12 +1759,11 @@ export function ContestView({ data }: { data: GameData | null }) {
                           setMoveCategoryFilter(e.target.value as ContestCategory | 'all')
                         }
                         aria-label="Filtra mosse per categoria"
-                        className="rounded-lg border border-[#283142] bg-[#10141c] px-2.5 py-2 text-xs text-white"
+                        className="pr-input w-auto py-2 text-xs"
                       >
                         <option value="all">Tutte le categorie</option>
                         {CATEGORY_ORDER.map((cat) => (
                           <option key={cat} value={cat}>
-                            {CONTEST_CATEGORIES_META[cat].icon}{' '}
                             {CONTEST_CATEGORIES_META[cat].labelIt}
                           </option>
                         ))}
@@ -1528,27 +1784,52 @@ export function ContestView({ data }: { data: GameData | null }) {
                               setSelectedMoveId(move.id);
                               setOverrideCategory('');
                             }}
-                            className={`flex flex-col items-start gap-1 rounded-lg border p-2 text-left text-xs ${
+                            className="flex flex-col items-start gap-1 rounded-lg border p-2 text-left text-xs transition-colors"
+                            style={
                               isSelected
-                                ? 'border-amber-400 bg-amber-500/15'
-                                : 'border-[#283142] bg-[#10141c] hover:bg-[#1b212d]'
-                            }`}
+                                ? {
+                                    borderColor: 'var(--pr-accent-gold)',
+                                    backgroundColor: 'color-mix(in oklab, var(--pr-accent-gold) 14%, transparent)',
+                                  }
+                                : {
+                                    borderColor: 'var(--pr-border)',
+                                    backgroundColor: 'var(--pr-surface-inset)',
+                                  }
+                            }
                           >
                             <div className="flex w-full items-center justify-between gap-1">
-                              <span className="truncate font-bold text-white">
-                                {move.nameIt || move.name}
+                              <span className="inline-flex min-w-0 items-center gap-1 font-bold text-[var(--pr-text)]">
+                                <span className="shrink-0 text-[var(--pr-text-muted)]">
+                                  <MoveCategoryIcon category={move.category} size={12} />
+                                </span>
+                                <span className="truncate">{move.nameIt || move.name}</span>
                               </span>
                               <TypeBadge type={move.type} typeChart={typeChart} size="sm" />
                             </div>
-                            <div className="flex flex-wrap gap-1 text-[10px]">
-                              <span style={{ color: detectedMeta.color }}>
-                                {detectedMeta.icon} {detectedMeta.labelIt}
+                            <div className="flex flex-wrap items-center gap-1 text-[10px]">
+                              <span
+                                className="inline-flex items-center gap-0.5 font-semibold"
+                                style={{ color: detectedMeta.color }}
+                              >
+                                <ContestCategoryIcon category={detectedCat} size={10} />
+                                {detectedMeta.labelIt}
                               </span>
                               {matchesContest && (
-                                <span className="font-bold text-emerald-300">⭐ In Cat.</span>
+                                <span
+                                  className="font-bold"
+                                  style={{ color: 'var(--pr-accent-emerald)' }}
+                                >
+                                  In Cat.
+                                </span>
                               )}
                               {isRepeated && (
-                                <span className="font-bold text-rose-300">⚠️ Ripetuta</span>
+                                <span
+                                  className="inline-flex items-center gap-0.5 font-bold"
+                                  style={{ color: 'var(--pr-accent-crimson)' }}
+                                >
+                                  <AlertTriangle className="h-2.5 w-2.5" aria-hidden="true" />
+                                  Ripetuta
+                                </span>
                               )}
                             </div>
                           </button>
@@ -1559,15 +1840,15 @@ export function ContestView({ data }: { data: GameData | null }) {
                 )}
 
                 {/* Optional controls */}
-                <div className="grid gap-3 rounded-xl border border-[#283142] bg-[#10141c] p-3 sm:grid-cols-3">
+                <div className="pr-panel-inset grid gap-3 p-3 sm:grid-cols-3">
                   <label className="block">
-                    <span className="mb-1 block text-[11px] font-semibold text-slate-300">
+                    <span className="mb-1 block text-[11px] font-semibold text-[var(--pr-text-muted)]">
                       Override Categoria
                     </span>
                     <select
                       value={overrideCategory}
                       onChange={(e) => setOverrideCategory(e.target.value as ContestCategory | '')}
-                      className="w-full rounded-lg border border-[#283142] bg-[#141923] px-2.5 py-1.5 text-xs text-white"
+                      className="pr-input py-1.5 text-xs"
                     >
                       <option value="">
                         Auto (
@@ -1578,20 +1859,20 @@ export function ContestView({ data }: { data: GameData | null }) {
                       </option>
                       {CATEGORY_ORDER.map((cat) => (
                         <option key={cat} value={cat}>
-                          {CONTEST_CATEGORIES_META[cat].icon} {CONTEST_CATEGORIES_META[cat].labelIt}
+                          {CONTEST_CATEGORIES_META[cat].labelIt}
                         </option>
                       ))}
                     </select>
                   </label>
 
                   <label className="block">
-                    <span className="mb-1 block text-[11px] font-semibold text-slate-300">
+                    <span className="mb-1 block text-[11px] font-semibold text-[var(--pr-text-muted)]">
                       Intralcia Rivale (Jam)
                     </span>
                     <select
                       value={jamTargetId}
                       onChange={(e) => setJamTargetId(e.target.value)}
-                      className="w-full rounded-lg border border-[#283142] bg-[#141923] px-2.5 py-1.5 text-xs text-white"
+                      className="pr-input py-1.5 text-xs"
                     >
                       <option value="">Nessuno</option>
                       {activeContest.participants
@@ -1605,7 +1886,7 @@ export function ContestView({ data }: { data: GameData | null }) {
                   </label>
 
                   <label className="block">
-                    <span className="mb-1 block text-[11px] font-semibold text-slate-300">
+                    <span className="mb-1 block text-[11px] font-semibold text-[var(--pr-text-muted)]">
                       Bonus / Malus Dadi
                     </span>
                     <input
@@ -1614,7 +1895,7 @@ export function ContestView({ data }: { data: GameData | null }) {
                       max={4}
                       value={appealBonusDice}
                       onChange={(e) => setAppealBonusDice(clampStat(Number(e.target.value), -2, 4))}
-                      className="w-full rounded-lg border border-[#283142] bg-[#141923] px-2.5 py-1.5 text-xs font-bold text-white"
+                      className="pr-input font-mono-num py-1.5 text-xs font-bold"
                     />
                   </label>
                 </div>
@@ -1623,27 +1904,33 @@ export function ContestView({ data }: { data: GameData | null }) {
                   type="button"
                   disabled={busyAction || !selectedMove}
                   onClick={() => selectedMove && handleRollAppeal(activeParticipant, selectedMove)}
-                  className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#e5484d] px-4 py-3 text-sm font-bold text-white shadow-md transition-colors hover:bg-[#d13b40] disabled:cursor-not-allowed disabled:opacity-50"
+                  className="pr-btn-primary w-full py-3 text-sm font-bold"
                 >
-                  <Sparkles className="h-4 w-4" aria-hidden="true" />
-                  {selectedMove
-                    ? `Esegui Esibizione con ${selectedMove.nameIt || selectedMove.name}!`
-                    : 'Seleziona una mossa per esibirti'}
+                  <D6SuccessIcon size={16} />
+                  <span>
+                    {selectedMove
+                      ? `Esegui Esibizione con ${selectedMove.nameIt || selectedMove.name}!`
+                      : 'Seleziona una mossa per esibirti'}
+                  </span>
                 </button>
               </div>
             ) : (
-              <div className="rounded-2xl border border-[#283142] bg-[#141923] p-6 text-center text-sm text-slate-300">
-                In attesa che <strong>{activeParticipant.ownerName}</strong> si esibisca con{' '}
-                <strong>{activeParticipant.name}</strong>...
+              <div className="pr-card p-6 text-center text-sm text-[var(--pr-text-muted)]">
+                In attesa che <strong className="text-[var(--pr-text)]">{activeParticipant.ownerName}</strong> si esibisca con{' '}
+                <strong className="text-[var(--pr-text)]">{activeParticipant.name}</strong>...
               </div>
             )}
           </div>
 
           {/* Right Column: Standings & Log */}
           <div className="space-y-4">
-            <div className="rounded-2xl border border-[#283142] bg-[#141923] p-4">
-              <h3 className="mb-3 flex items-center gap-2 text-sm font-bold text-white">
-                <Trophy className="h-4 w-4 text-amber-300" aria-hidden="true" />
+            <div className="pr-card p-4">
+              <h3 className="font-display mb-3 flex items-center gap-2 text-sm font-bold text-[var(--pr-text)]">
+                <Trophy
+                  className="h-4 w-4 shrink-0"
+                  style={{ color: 'var(--pr-accent-gold)' }}
+                  aria-hidden="true"
+                />
                 Classifica Giudici Live
               </h3>
               <div className="space-y-2">
@@ -1652,14 +1939,24 @@ export function ContestView({ data }: { data: GameData | null }) {
                   return (
                     <div
                       key={p.id}
-                      className={`flex items-center justify-between gap-2 rounded-xl border p-2 ${
+                      className="flex items-center justify-between gap-2 rounded-xl border p-2"
+                      style={
                         isTurn
-                          ? 'border-amber-400/50 bg-amber-500/10'
-                          : 'border-[#283142] bg-[#10141c]'
-                      }`}
+                          ? {
+                              borderColor: 'color-mix(in oklab, var(--pr-accent-gold) 55%, transparent)',
+                              backgroundColor: 'color-mix(in oklab, var(--pr-accent-gold) 12%, transparent)',
+                            }
+                          : {
+                              borderColor: 'var(--pr-border)',
+                              backgroundColor: 'var(--pr-surface-inset)',
+                            }
+                      }
                     >
                       <div className="flex min-w-0 items-center gap-2">
-                        <span className="w-5 text-center text-xs font-black text-amber-300">
+                        <span
+                          className="font-mono-num w-5 text-center text-xs font-black"
+                          style={{ color: 'var(--pr-accent-gold)' }}
+                        >
                           {idx + 1}°
                         </span>
                         <PokemonSprite
@@ -1670,15 +1967,19 @@ export function ContestView({ data }: { data: GameData | null }) {
                           size="sm"
                         />
                         <div className="min-w-0">
-                          <div className="truncate text-xs font-bold text-white">{p.name}</div>
-                          <div className="text-[10px] text-slate-400">
+                          <div className="font-display truncate text-xs font-bold text-[var(--pr-text)]">
+                            {p.name}
+                          </div>
+                          <div className="font-mono-num text-[10px] text-[var(--pr-text-muted)]">
                             Intro {p.introScore} + Esib. {p.appealScore}
                           </div>
                         </div>
                       </div>
                       <div className="text-right">
-                        <div className="text-sm font-black text-white">{p.totalScore}</div>
-                        <div className="text-[9px] uppercase text-slate-400">pt</div>
+                        <div className="font-mono-num text-sm font-black text-[var(--pr-text)]">
+                          {p.totalScore}
+                        </div>
+                        <div className="text-[9px] uppercase text-[var(--pr-text-subtle)]">pt</div>
                       </div>
                     </div>
                   );
@@ -1686,10 +1987,14 @@ export function ContestView({ data }: { data: GameData | null }) {
               </div>
             </div>
 
-            <div className="rounded-2xl border border-[#283142] bg-[#141923] p-4">
-              <h3 className="mb-3 text-sm font-bold text-white">Registro Esibizioni</h3>
+            <div className="pr-card p-4">
+              <h3 className="font-display mb-3 text-sm font-bold text-[var(--pr-text)]">
+                Registro Esibizioni
+              </h3>
               {activeContest.appeals.length === 0 ? (
-                <p className="text-xs text-slate-400">Nessuna esibizione ancora registrata.</p>
+                <p className="text-xs text-[var(--pr-text-muted)]">
+                  Nessuna esibizione ancora registrata.
+                </p>
               ) : (
                 <div className="max-h-72 space-y-2 overflow-y-auto pr-1">
                   {[...activeContest.appeals].reverse().map((entry) => {
@@ -1700,35 +2005,56 @@ export function ContestView({ data }: { data: GameData | null }) {
                     return (
                       <div
                         key={entry.id}
-                        className="rounded-xl border border-[#283142] bg-[#10141c] p-2.5 text-xs"
+                        className="pr-panel-inset p-2.5 text-xs"
                       >
                         <div className="flex items-center justify-between gap-2">
-                          <span className="font-bold text-white">
+                          <span className="font-display font-bold text-[var(--pr-text)]">
                             R{entry.round} • {actor?.name ?? 'Concorrente'}
                           </span>
-                          <span className="font-black text-emerald-300">
+                          <span
+                            className="font-mono-num font-black"
+                            style={{ color: 'var(--pr-accent-emerald)' }}
+                          >
                             +{entry.totalPoints} pt
                           </span>
                         </div>
-                        <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-300">
-                          <span style={{ color: mMeta.color }}>
-                            {mMeta.icon} {entry.moveName}
+                        <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-[var(--pr-text-muted)]">
+                          <span
+                            className="inline-flex items-center gap-1 font-semibold"
+                            style={{ color: mMeta.color }}
+                          >
+                            <ContestCategoryIcon category={entry.moveCategory} size={11} />
+                            {entry.moveName}
                           </span>
-                          <span className="text-slate-500">•</span>
-                          <span>{entry.successes} succ.</span>
+                          <span className="text-[var(--pr-border-strong)]">•</span>
+                          <span className="font-mono-num inline-flex items-center gap-1">
+                            <D6SuccessIcon size={11} />
+                            {entry.successes} succ.
+                          </span>
                           {entry.hypeAfter !== entry.hypeBefore && (
-                            <span className="text-amber-300">
+                            <span
+                              className="font-mono-num font-semibold"
+                              style={{ color: 'var(--pr-accent-gold)' }}
+                            >
                               Emozione {entry.hypeBefore}→{entry.hypeAfter}
                             </span>
                           )}
                           {entry.crowdBonus > 0 && (
-                            <span className="rounded bg-amber-500/20 px-1 py-0.5 text-[10px] font-bold text-amber-200">
+                            <span
+                              className="font-mono-num rounded px-1 py-0.5 text-[10px] font-bold"
+                              style={{
+                                backgroundColor: 'color-mix(in oklab, var(--pr-accent-gold) 18%, transparent)',
+                                color: 'var(--pr-accent-gold)',
+                              }}
+                            >
                               Applauso +{entry.crowdBonus}!
                             </span>
                           )}
                         </div>
                         {entry.noteIt && (
-                          <div className="mt-1 text-[10px] text-slate-400">{entry.noteIt}</div>
+                          <div className="mt-1 text-[10px] text-[var(--pr-text-muted)]">
+                            {entry.noteIt}
+                          </div>
                         )}
                       </div>
                     );
@@ -1744,84 +2070,123 @@ export function ContestView({ data }: { data: GameData | null }) {
       {activeContest.phase === 'results' && (
         <div className="space-y-5">
           {/* Winner & Ribbon Award Card */}
-          <div className="rounded-2xl border border-amber-400/40 bg-gradient-to-br from-[#1b1922] via-[#141923] to-[#10141c] p-5 shadow-lg">
-            <div className="flex flex-col items-center gap-3 text-center sm:flex-row sm:text-left">
-              <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl border border-amber-400/50 bg-amber-500/20 text-amber-300">
-                <Trophy className="h-7 w-7" aria-hidden="true" />
-              </div>
-              <div className="flex-1">
-                <div className="text-xs font-bold uppercase tracking-wider text-amber-300">
-                  Premiazione Finale
+          <div
+            className="pr-card-editorial"
+            style={{ borderColor: 'color-mix(in oklab, var(--pr-accent-gold) 52%, transparent)' }}
+          >
+            <div
+              className="p-5"
+              style={{
+                background:
+                  'linear-gradient(135deg, color-mix(in oklab, var(--pr-accent-gold) 12%, var(--pr-surface)) 0%, var(--pr-surface) 60%, var(--pr-surface-alt) 100%)',
+              }}
+            >
+              <div className="flex flex-col items-center gap-3 text-center sm:flex-row sm:text-left">
+                <div
+                  className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl border"
+                  style={{
+                    borderColor: 'color-mix(in oklab, var(--pr-accent-gold) 55%, transparent)',
+                    backgroundColor: 'color-mix(in oklab, var(--pr-accent-gold) 18%, transparent)',
+                    color: 'var(--pr-accent-gold)',
+                  }}
+                >
+                  <ContestRibbonIcon size={30} />
                 </div>
-                <h3 className="text-xl font-black text-white">
-                  {winnerParticipant ? `Vince ${winnerParticipant.name}!` : 'Gara conclusa!'}
-                </h3>
-                <p className="mt-0.5 text-sm text-slate-300">
-                  Fiocco in palio: <strong className="text-amber-200">{ribbonName}</strong>
-                </p>
-              </div>
-              {winnerParticipant && (
-                <PokemonSprite
-                  species={speciesMap[winnerParticipant.speciesId]}
-                  speciesId={winnerParticipant.speciesId}
-                  name={winnerParticipant.name}
-                  typeChart={typeChart}
-                  size="lg"
-                />
-              )}
-            </div>
-
-            <div className="mt-4 border-t border-[#283142] pt-4">
-              {activeContest.ribbonAwarded ? (
-                <div className="flex items-center justify-center gap-2 rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-4 py-3 text-sm font-bold text-emerald-200">
-                  <Award className="h-5 w-5" aria-hidden="true" />
-                  Fiocco consegnato e salvato in Bacheca!
-                </div>
-              ) : canManage ? (
-                <div className="space-y-3">
-                  {isLive && winnerParticipant && !winnerParticipant.ownerPlayerId && (
-                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-100">
-                      <span>
-                        Vittoria del rivale PNG — oppure assegna comunque il Fiocco a un giocatore:
-                      </span>
-                      <select
-                        value={awardTargetPlayerId}
-                        onChange={(e) => setAwardTargetPlayerId(e.target.value)}
-                        className="rounded-lg border border-[#303a4f] bg-[#10141c] px-2.5 py-1 text-xs text-white"
-                      >
-                        <option value="">Seleziona giocatore...</option>
-                        {livePlayersList.map((pl) => (
-                          <option key={pl.playerId} value={pl.playerId}>
-                            {pl.trainerName}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  )}
-                  <button
-                    type="button"
-                    disabled={
-                      busyAction || (isLive && !effectiveAwardTargetId)
-                    }
-                    onClick={() => handleAwardRibbon(effectiveAwardTargetId || undefined)}
-                    className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-amber-500 px-4 py-3 text-sm font-bold text-slate-950 transition-colors hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-50"
+                <div className="flex-1">
+                  <div
+                    className="text-xs font-bold uppercase tracking-wider"
+                    style={{ color: 'var(--pr-accent-gold)' }}
                   >
-                    <Gift className="h-4 w-4" aria-hidden="true" />
-                    Consegna Fiocco al Vincitore
-                  </button>
+                    Premiazione Finale
+                  </div>
+                  <h3 className="font-display text-xl font-black text-[var(--pr-text)]">
+                    {winnerParticipant ? `Vince ${winnerParticipant.name}!` : 'Gara conclusa!'}
+                  </h3>
+                  <p className="mt-0.5 text-sm text-[var(--pr-text-muted)]">
+                    Fiocco in palio:{' '}
+                    <strong style={{ color: 'var(--pr-accent-gold)' }}>{ribbonName}</strong>
+                  </p>
                 </div>
-              ) : (
-                <div className="rounded-xl border border-[#283142] bg-[#10141c] px-4 py-2.5 text-center text-xs text-slate-300">
-                  In attesa che il Master consegni il Fiocco al vincitore.
-                </div>
-              )}
+                {winnerParticipant && (
+                  <PokemonSprite
+                    species={speciesMap[winnerParticipant.speciesId]}
+                    speciesId={winnerParticipant.speciesId}
+                    name={winnerParticipant.name}
+                    typeChart={typeChart}
+                    size="lg"
+                  />
+                )}
+              </div>
+
+              <div className="mt-4 border-t border-[var(--pr-border)] pt-4">
+                {activeContest.ribbonAwarded ? (
+                  <div
+                    className="flex items-center justify-center gap-2 rounded-xl border px-4 py-3 text-sm font-bold"
+                    style={{
+                      borderColor: 'color-mix(in oklab, var(--pr-accent-emerald) 45%, transparent)',
+                      backgroundColor: 'color-mix(in oklab, var(--pr-accent-emerald) 14%, transparent)',
+                      color: 'var(--pr-accent-emerald)',
+                    }}
+                  >
+                    <ContestRibbonIcon size={18} />
+                    <span>Fiocco consegnato e salvato in Bacheca!</span>
+                  </div>
+                ) : canManage ? (
+                  <div className="space-y-3">
+                    {isLive && winnerParticipant && !winnerParticipant.ownerPlayerId && (
+                      <div
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs text-[var(--pr-text)]"
+                        style={{
+                          borderColor: 'color-mix(in oklab, var(--pr-accent-gold) 40%, transparent)',
+                          backgroundColor: 'color-mix(in oklab, var(--pr-accent-gold) 10%, transparent)',
+                        }}
+                      >
+                        <span>
+                          Vittoria del rivale PNG — oppure assegna comunque il Fiocco a un giocatore:
+                        </span>
+                        <select
+                          value={awardTargetPlayerId}
+                          onChange={(e) => setAwardTargetPlayerId(e.target.value)}
+                          className="pr-input w-auto py-1 text-xs"
+                        >
+                          <option value="">Seleziona giocatore...</option>
+                          {livePlayersList.map((pl) => (
+                            <option key={pl.playerId} value={pl.playerId}>
+                              {pl.trainerName}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
+                    <button
+                      type="button"
+                      disabled={busyAction || (isLive && !effectiveAwardTargetId)}
+                      onClick={() => handleAwardRibbon(effectiveAwardTargetId || undefined)}
+                      className="inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-bold text-slate-950 transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+                      style={{ backgroundColor: 'var(--pr-accent-gold)' }}
+                    >
+                      <Gift className="h-4 w-4" aria-hidden="true" />
+                      <span>Consegna Fiocco al Vincitore</span>
+                      <ContestRibbonIcon size={16} />
+                    </button>
+                  </div>
+                ) : (
+                  <div className="pr-panel-inset px-4 py-2.5 text-center text-xs text-[var(--pr-text-muted)]">
+                    In attesa che il Master consegni il Fiocco al vincitore.
+                  </div>
+                )}
+              </div>
             </div>
           </div>
 
           {/* Final Standings */}
-          <div className="rounded-2xl border border-[#283142] bg-[#141923] p-4 sm:p-5">
-            <h3 className="mb-3 flex items-center gap-2 text-sm font-bold text-white">
-              <Crown className="h-4 w-4 text-amber-300" aria-hidden="true" />
+          <div className="pr-card p-4 sm:p-5">
+            <h3 className="font-display mb-3 flex items-center gap-2 text-sm font-bold text-[var(--pr-text)]">
+              <Crown
+                className="h-4 w-4 shrink-0"
+                style={{ color: 'var(--pr-accent-gold)' }}
+                aria-hidden="true"
+              />
               Classifica Finale Giudici
             </h3>
             <div className="space-y-2.5">
@@ -1830,23 +2195,34 @@ export function ContestView({ data }: { data: GameData | null }) {
                 return (
                   <div
                     key={p.id}
-                    className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border p-3 ${
+                    className="flex flex-wrap items-center justify-between gap-3 rounded-xl border p-3"
+                    style={
                       isWinner
-                        ? 'border-amber-400/50 bg-amber-500/10'
-                        : 'border-[#283142] bg-[#10141c]'
-                    }`}
+                        ? {
+                            borderColor: 'color-mix(in oklab, var(--pr-accent-gold) 55%, transparent)',
+                            backgroundColor: 'color-mix(in oklab, var(--pr-accent-gold) 12%, transparent)',
+                          }
+                        : {
+                            borderColor: 'var(--pr-border)',
+                            backgroundColor: 'var(--pr-surface-inset)',
+                          }
+                    }
                   >
                     <div className="flex items-center gap-3">
                       <span
-                        className={`flex h-7 w-7 items-center justify-center rounded-lg text-xs font-black ${
+                        className="font-mono-num flex h-7 w-7 items-center justify-center rounded-lg text-xs font-black"
+                        style={
                           idx === 0
-                            ? 'bg-amber-400 text-slate-950'
+                            ? { backgroundColor: '#f0b429', color: '#111827' }
                             : idx === 1
-                              ? 'bg-slate-300 text-slate-950'
+                              ? { backgroundColor: '#cbd5e1', color: '#0f172a' }
                               : idx === 2
-                                ? 'bg-orange-500/80 text-white'
-                                : 'bg-[#1b212d] text-slate-300'
-                        }`}
+                                ? { backgroundColor: '#d97706', color: '#ffffff' }
+                                : {
+                                    backgroundColor: 'var(--pr-surface-alt)',
+                                    color: 'var(--pr-text-muted)',
+                                  }
+                        }
                       >
                         {idx + 1}°
                       </span>
@@ -1858,26 +2234,35 @@ export function ContestView({ data }: { data: GameData | null }) {
                         size="sm"
                       />
                       <div>
-                        <div className="flex items-center gap-1.5 text-sm font-bold text-white">
-                          {p.name}
+                        <div className="font-display flex items-center gap-1.5 text-sm font-bold text-[var(--pr-text)]">
+                          <span>{p.name}</span>
                           {isWinner && (
-                            <Trophy className="h-3.5 w-3.5 text-amber-300" aria-hidden="true" />
+                            <span style={{ color: 'var(--pr-accent-gold)' }}>
+                              <ContestRibbonIcon size={15} />
+                            </span>
                           )}
                         </div>
-                        <div className="text-xs text-slate-400">{p.ownerName}</div>
+                        <div className="text-xs text-[var(--pr-text-muted)]">{p.ownerName}</div>
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-3 text-xs">
-                      <span className="text-slate-400">
-                        Intro <strong className="text-slate-200">{p.introScore}</strong>
+                    <div className="font-mono-num flex flex-wrap items-center gap-2 text-xs sm:gap-3">
+                      <span className="text-[var(--pr-text-muted)]">
+                        Intro <strong className="text-[var(--pr-text)]">{p.introScore}</strong>
                       </span>
-                      <span className="text-slate-500">+</span>
-                      <span className="text-slate-400">
-                        Esibizione <strong className="text-slate-200">{p.appealScore}</strong>
+                      <span className="text-[var(--pr-text-subtle)]">+</span>
+                      <span className="text-[var(--pr-text-muted)]">
+                        Esibizione <strong className="text-[var(--pr-text)]">{p.appealScore}</strong>
                       </span>
-                      <span className="text-slate-500">=</span>
-                      <span className="rounded-lg bg-[#1b212d] px-2.5 py-1 text-sm font-black text-amber-200">
+                      <span className="text-[var(--pr-text-subtle)]">=</span>
+                      <span
+                        className="rounded-lg border px-2.5 py-1 text-sm font-black"
+                        style={{
+                          borderColor: 'color-mix(in oklab, var(--pr-accent-gold) 45%, transparent)',
+                          backgroundColor: 'color-mix(in oklab, var(--pr-accent-gold) 14%, transparent)',
+                          color: 'var(--pr-accent-gold)',
+                        }}
+                      >
                         {p.totalScore} pt
                       </span>
                     </div>
@@ -1887,15 +2272,15 @@ export function ContestView({ data }: { data: GameData | null }) {
             </div>
 
             {canManage && (
-              <div className="mt-5 border-t border-[#283142] pt-4">
+              <div className="mt-5 border-t border-[var(--pr-border)] pt-4">
                 <button
                   type="button"
                   disabled={busyAction}
                   onClick={handleCloseContest}
-                  className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-[#303a4f] bg-[#1b212d] px-4 py-2.5 text-sm font-bold text-white hover:bg-[#252d3d]"
+                  className="pr-btn-secondary w-full py-2.5 text-sm font-bold"
                 >
                   <RotateCcw className="h-4 w-4" aria-hidden="true" />
-                  Termina & Nuova Gara
+                  Termina &amp; Nuova Gara
                 </button>
               </div>
             )}

@@ -10,12 +10,10 @@ import {
   AlertTriangle,
   Archive,
   ArrowLeftRight,
-  ArrowUpCircle,
   BookOpen,
   Check,
   ChevronDown,
   Crown,
-  Heart,
   Minus,
   Plus,
   Radio,
@@ -27,7 +25,6 @@ import {
   Trash2,
   Users,
   X,
-  Zap,
 } from 'lucide-react';
 import {
   MAX_TOTAL_VITAMINS_PER_POKEMON,
@@ -84,7 +81,17 @@ import type {
   SocialAttributeKey,
   StatusAilmentId,
 } from '../types';
-import { DotTrack } from './DotTrack';
+import {
+  ContestCategoryIcon,
+  D6SuccessIcon,
+  HpHeartIcon,
+  MoveCategoryIcon,
+  PokeballIcon,
+  RankIcon,
+  StatDots,
+  StatusIcon,
+  WillShieldIcon,
+} from './icons';
 import { PlayerSummarySheet } from './PlayerSummarySheet';
 import { PokemonSprite } from './PokemonSprite';
 import { RankBadge } from './RankBadge';
@@ -184,6 +191,97 @@ const STATUS_LIST: StatusAilmentId[] = [
   'confusion',
   'frozen',
 ];
+
+function hpFillColor(pct: number): string {
+  if (pct > 50) return 'var(--pr-hp-high)';
+  if (pct > 20) return 'var(--pr-hp-mid)';
+  return 'var(--pr-hp-low)';
+}
+
+interface CorebookStatRowProps {
+  label: string;
+  value: number;
+  min: number;
+  max: number;
+  bonus?: number;
+  helperText?: string;
+  icon?: React.ReactNode;
+  canIncrement: boolean;
+  onIncrement: () => void;
+  onDecrement: () => void;
+  onSelect?: (nextValue: number) => void;
+}
+
+function CorebookStatRow({
+  label,
+  value,
+  min,
+  max,
+  bonus = 0,
+  helperText,
+  icon,
+  canIncrement,
+  onIncrement,
+  onDecrement,
+  onSelect,
+}: CorebookStatRowProps) {
+  const canDec = value > min;
+  const canInc = canIncrement && value < max;
+
+  return (
+    <div className="flex items-center justify-between gap-2 rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface)] px-3 py-2">
+      <div className="flex min-w-0 items-center gap-2">
+        {icon && <span className="shrink-0">{icon}</span>}
+        <span className="truncate text-sm font-medium text-[var(--pr-text)]">
+          {label}
+        </span>
+        {helperText && (
+          <span className="shrink-0 rounded-full border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/12 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-gold)]">
+            {helperText}
+          </span>
+        )}
+      </div>
+
+      <div className="flex shrink-0 items-center gap-2">
+        <StatDots
+          value={value}
+          max={max}
+          bonus={bonus}
+          totalSlots={Math.max(5, max, value + bonus)}
+          size="sm"
+          interactive={Boolean(onSelect)}
+          onSelect={onSelect}
+          ariaLabel={`${label}: ${value} su ${max}`}
+        />
+
+        <span className="font-mono-num w-8 text-right text-xs font-semibold text-[var(--pr-text-muted)]">
+          {value}/{max}
+        </span>
+
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            disabled={!canDec}
+            onClick={onDecrement}
+            aria-label={`Diminuisci ${label}`}
+            className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] text-[var(--pr-text)] transition-colors hover:bg-[var(--pr-surface-hover)] disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            <Minus className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            disabled={!canInc}
+            onClick={onIncrement}
+            aria-label={`Aumenta ${label}`}
+            className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] text-[var(--pr-text)] transition-colors hover:bg-[var(--pr-surface-hover)] disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 export function TeamTab({ data }: TeamTabProps) {
   const team = useGameStore((s) => s.team);
@@ -1354,25 +1452,29 @@ export function TeamTab({ data }: TeamTabProps) {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-100">
-            Squadra &amp; Schede Pokémon
+          <h1 className="font-display flex items-center gap-2 text-2xl font-bold tracking-tight text-[var(--pr-text)]">
+            <PokeballIcon
+              size={22}
+              className="shrink-0 text-[var(--pr-accent-crimson)]"
+            />
+            <span>Squadra &amp; Schede Pokémon</span>
           </h1>
-          <p className="text-sm text-slate-400">
+          <p className="text-sm text-[var(--pr-text-muted)]">
             Gestisci la tua squadra (max 6), distribuisci i punti nel rispetto
             dei limiti di specie e sali di Rango in un clic.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex items-stretch overflow-hidden rounded-lg border border-emerald-500/40 bg-emerald-500/15">
+          <div className="inline-flex items-stretch overflow-hidden rounded-[var(--pr-radius-btn)] border border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-accent-emerald)]/12">
             <button
               type="button"
               disabled={centerBusy || (team.length === 0 && (!centerIncludePcBox || box.length === 0))}
               onClick={() => void handlePokemonCenterHeal()}
-              className="inline-flex min-h-10 items-center gap-1.5 px-3 py-2 text-sm font-semibold text-emerald-100 transition-colors hover:bg-emerald-500/25 disabled:cursor-not-allowed disabled:opacity-50"
+              className="inline-flex min-h-10 items-center gap-1.5 px-3 py-2 text-sm font-semibold text-[var(--pr-accent-emerald)] transition-colors hover:bg-[var(--pr-accent-emerald)]/20 disabled:cursor-not-allowed disabled:opacity-50"
               title="Cura al 100% PS, PV, stati alterati e Danni Letali"
             >
-              <span aria-hidden="true">🏥</span>
+              <HpHeartIcon size={15} className="shrink-0" />
               <span>{centerBusy ? 'Cura in corso...' : 'Centro Pokémon'}</span>
             </button>
             <button
@@ -1381,7 +1483,7 @@ export function TeamTab({ data }: TeamTabProps) {
               aria-expanded={centerOptionsOpen}
               aria-label="Opzioni Centro Pokémon"
               title="Opzioni Centro Pokémon (Box PC e Pietrachiave)"
-              className="inline-flex min-h-10 items-center border-l border-emerald-500/30 px-2.5 text-emerald-200 transition-colors hover:bg-emerald-500/25"
+              className="inline-flex min-h-10 items-center border-l border-[var(--pr-accent-emerald)]/35 px-2.5 text-[var(--pr-accent-emerald)] transition-colors hover:bg-[var(--pr-accent-emerald)]/20"
             >
               <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
             </button>
@@ -1396,7 +1498,7 @@ export function TeamTab({ data }: TeamTabProps) {
                 ? 'Aggiunta manuale dal Pokédex bloccata dal Master in questa Stanza Live'
                 : undefined
             }
-            className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-[#e5484d] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#f2555a] disabled:cursor-not-allowed disabled:opacity-50"
+            className="pr-btn-primary min-h-10 text-sm"
           >
             <Plus className="h-4 w-4" aria-hidden="true" />
             <span>
@@ -1411,7 +1513,7 @@ export function TeamTab({ data }: TeamTabProps) {
       {isPokedexAddLocked && (
         <div
           role="status"
-          className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-2.5 text-xs font-medium text-amber-100"
+          className="rounded-xl border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/12 px-4 py-2.5 text-xs font-medium text-[var(--pr-text)]"
         >
           🔒 Aggiunta manuale dal Pokédex bloccata dal Master in questa Stanza
           Live — ottieni nuovi Pokémon tramite Cattura o Regalo del Master.
@@ -1425,7 +1527,7 @@ export function TeamTab({ data }: TeamTabProps) {
         readyEggsCount > 0) && (
         <div className="space-y-2">
           {centerOptionsOpen && (
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-500/35 bg-[#151922] px-3.5 py-2.5 text-xs text-slate-200">
+            <div className="pr-card flex flex-wrap items-center justify-between gap-3 border-[var(--pr-accent-emerald)]/40 px-3.5 py-2.5 text-xs text-[var(--pr-text)]">
               <div className="flex flex-wrap items-center gap-4">
                 <label className="inline-flex cursor-pointer items-center gap-2">
                   <input
@@ -1455,9 +1557,10 @@ export function TeamTab({ data }: TeamTabProps) {
                   (team.length === 0 && (!centerIncludePcBox || box.length === 0))
                 }
                 onClick={() => void handlePokemonCenterHeal()}
-                className="rounded-lg bg-emerald-500/25 px-3 py-1.5 font-semibold text-emerald-100 hover:bg-emerald-500/35 disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-accent-emerald)]/15 px-3 py-1.5 font-semibold text-[var(--pr-accent-emerald)] transition-colors hover:bg-[var(--pr-accent-emerald)]/25 disabled:opacity-50"
               >
-                🏥 Cura ora (1-clic)
+                <HpHeartIcon size={13} className="shrink-0" />
+                <span>Cura ora (1-clic)</span>
               </button>
             </div>
           )}
@@ -1465,8 +1568,8 @@ export function TeamTab({ data }: TeamTabProps) {
           {(injuredPokemonCount > 0 || readyEggsCount > 0) && (
             <div className="flex flex-wrap items-center gap-2">
               {injuredPokemonCount > 0 && (
-                <span className="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/35 bg-rose-500/10 px-2.5 py-1 text-xs font-medium text-rose-200">
-                  <span aria-hidden="true">🩺</span>
+                <span className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--pr-accent-crimson)]/40 bg-[var(--pr-accent-crimson)]/12 px-2.5 py-1 text-xs font-medium text-[var(--pr-accent-crimson)]">
+                  <HpHeartIcon size={13} className="shrink-0" />
                   <span>
                     {injuredPokemonCount} Pokémon ferit
                     {injuredPokemonCount === 1 ? 'o' : 'i'} — usa Centro Pokémon
@@ -1481,9 +1584,9 @@ export function TeamTab({ data }: TeamTabProps) {
                     setActiveSubTab('uova');
                     setEggsPanelOpen(true);
                   }}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-amber-400/45 bg-amber-500/15 px-2.5 py-1 text-xs font-semibold text-amber-200 transition-colors hover:bg-amber-500/25"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/15 px-2.5 py-1 text-xs font-semibold text-[var(--pr-accent-gold)] transition-colors hover:bg-[var(--pr-accent-gold)]/25"
                 >
-                  <span aria-hidden="true">🐣</span>
+                  <Sparkles className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                   <span>
                     {readyEggsCount}{' '}
                     {readyEggsCount === 1 ? 'Uovo pronto!' : 'Uova pronte!'}
@@ -1498,8 +1601,8 @@ export function TeamTab({ data }: TeamTabProps) {
               role="status"
               className={`flex items-center justify-between gap-2 rounded-xl border px-3.5 py-2 text-xs ${
                 centerNotice.ok
-                  ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-100'
-                  : 'border-red-500/40 bg-red-500/10 text-red-200'
+                  ? 'border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-accent-emerald)]/12 text-[var(--pr-text)]'
+                  : 'border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/12 text-[var(--pr-accent-crimson)]'
               }`}
             >
               <span>{centerNotice.text}</span>
@@ -1529,16 +1632,17 @@ export function TeamTab({ data }: TeamTabProps) {
           onClick={() => setActiveSubTab('squadra')}
           className={`inline-flex shrink-0 items-center gap-2 rounded-full border px-3.5 py-2 text-xs font-semibold transition-colors ${
             effectiveSubTab === 'squadra'
-              ? 'border-[#e5484d] bg-[#e5484d] text-white'
-              : 'border-[#283142] bg-[#151922] text-slate-300 hover:bg-[#1c222e] hover:text-white'
+              ? 'border-[var(--pr-accent-crimson)] bg-[var(--pr-accent-crimson)] text-white'
+              : 'border-[var(--pr-border)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]'
           }`}
         >
+          <PokeballIcon size={14} className="shrink-0" />
           <span>Squadra</span>
           <span
             className={`font-mono-num rounded-full px-1.5 py-0.5 text-[10px] ${
               effectiveSubTab === 'squadra'
                 ? 'bg-white/20 text-white'
-                : 'bg-[#10141c] text-slate-400'
+                : 'bg-[var(--pr-surface-inset)] text-[var(--pr-text-muted)]'
             }`}
           >
             {team.length}/6
@@ -1552,8 +1656,8 @@ export function TeamTab({ data }: TeamTabProps) {
           onClick={() => setActiveSubTab('box')}
           className={`inline-flex shrink-0 items-center gap-2 rounded-full border px-3.5 py-2 text-xs font-semibold transition-colors ${
             effectiveSubTab === 'box'
-              ? 'border-sky-500 bg-sky-600 text-white'
-              : 'border-[#283142] bg-[#151922] text-slate-300 hover:bg-[#1c222e] hover:text-white'
+              ? 'border-[var(--pr-accent-sky)] bg-[var(--pr-accent-sky)] text-white'
+              : 'border-[var(--pr-border)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]'
           }`}
         >
           <Archive className="h-3.5 w-3.5" aria-hidden="true" />
@@ -1562,7 +1666,7 @@ export function TeamTab({ data }: TeamTabProps) {
             className={`font-mono-num rounded-full px-1.5 py-0.5 text-[10px] ${
               effectiveSubTab === 'box'
                 ? 'bg-white/20 text-white'
-                : 'bg-[#10141c] text-slate-400'
+                : 'bg-[var(--pr-surface-inset)] text-[var(--pr-text-muted)]'
             }`}
           >
             {box.length}
@@ -1576,8 +1680,8 @@ export function TeamTab({ data }: TeamTabProps) {
           onClick={() => setActiveSubTab('uova')}
           className={`inline-flex shrink-0 items-center gap-2 rounded-full border px-3.5 py-2 text-xs font-semibold transition-colors ${
             effectiveSubTab === 'uova'
-              ? 'border-amber-500 bg-amber-600 text-white'
-              : 'border-[#283142] bg-[#151922] text-slate-300 hover:bg-[#1c222e] hover:text-white'
+              ? 'border-[var(--pr-accent-gold)] bg-[var(--pr-accent-gold)] text-slate-950'
+              : 'border-[var(--pr-border)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]'
           }`}
         >
           <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
@@ -1585,10 +1689,10 @@ export function TeamTab({ data }: TeamTabProps) {
           <span
             className={`font-mono-num rounded-full px-1.5 py-0.5 text-[10px] ${
               effectiveSubTab === 'uova'
-                ? 'bg-white/20 text-white'
+                ? 'bg-black/15 text-slate-950'
                 : readyEggsCount > 0
-                  ? 'bg-amber-500/25 text-amber-200'
-                  : 'bg-[#10141c] text-slate-400'
+                  ? 'bg-[var(--pr-accent-gold)]/20 text-[var(--pr-accent-gold)]'
+                  : 'bg-[var(--pr-surface-inset)] text-[var(--pr-text-muted)]'
             }`}
           >
             {readyEggsCount > 0 ? `${readyEggsCount} pronte` : eggs.length}
@@ -1603,8 +1707,8 @@ export function TeamTab({ data }: TeamTabProps) {
             onClick={() => setActiveSubTab('compagni')}
             className={`inline-flex shrink-0 items-center gap-2 rounded-full border px-3.5 py-2 text-xs font-semibold transition-colors ${
               effectiveSubTab === 'compagni'
-                ? 'border-emerald-500 bg-emerald-600 text-white'
-                : 'border-[#283142] bg-[#151922] text-slate-300 hover:bg-[#1c222e] hover:text-white'
+                ? 'border-[var(--pr-accent-emerald)] bg-[var(--pr-accent-emerald)] text-white'
+                : 'border-[var(--pr-border)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]'
             }`}
           >
             <Radio className="h-3.5 w-3.5" aria-hidden="true" />
@@ -1613,7 +1717,7 @@ export function TeamTab({ data }: TeamTabProps) {
               className={`font-mono-num rounded-full px-1.5 py-0.5 text-[10px] ${
                 effectiveSubTab === 'compagni'
                   ? 'bg-white/20 text-white'
-                  : 'bg-[#10141c] text-slate-400'
+                  : 'bg-[var(--pr-surface-inset)] text-[var(--pr-text-muted)]'
               }`}
             >
               {otherParticipants.length}
@@ -1626,35 +1730,41 @@ export function TeamTab({ data }: TeamTabProps) {
       {effectiveSubTab === 'squadra' && (
       <section aria-label="Elenco squadra attiva">
         {team.length === 0 ? (
-          <div className="rounded-xl border border-dashed border-[#39465e] bg-[#151922] p-8 text-center">
-            <p className="text-sm text-slate-300">
+          <div className="pr-card border-dashed border-[var(--pr-border-strong)] p-8 text-center">
+            <PokeballIcon
+              size={34}
+              className="mx-auto mb-3 text-[var(--pr-accent-crimson)] opacity-85"
+            />
+            <p className="text-sm text-[var(--pr-text-muted)]">
               {isPokedexAddLocked
                 ? 'Nessun Pokémon in squadra. 🔒 Aggiunta manuale dal Pokédex bloccata dal Master in questa Stanza Live — ottieni nuovi Pokémon tramite Cattura o Regalo del Master.'
                 : "Nessun Pokémon in squadra. Aggiungi un compagno dal Pokédex o catturane uno nell'Arena."}
             </p>
-            <button
-              type="button"
-              onClick={handleOpenAddModal}
-              disabled={isPokedexAddLocked}
-              className="mt-4 inline-flex items-center gap-2 rounded-lg bg-[#e5484d] px-4 py-2 text-sm font-semibold text-white hover:bg-[#f2555a] disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              <Plus className="h-4 w-4" aria-hidden="true" />
-              <span>
-                {isPokedexAddLocked
-                  ? '🔒 Aggiunta Pokédex bloccata'
-                  : 'Scegli Primo Pokémon'}
-              </span>
-            </button>
-            {uiRole === 'player' && (
+            <div className="mt-4 flex flex-wrap items-center justify-center gap-2.5">
               <button
                 type="button"
-                onClick={() => setRoomDialogOpen(true)}
-                className="mt-3 inline-flex min-h-11 items-center gap-2 rounded-lg border border-[#303a4f] px-4 py-2 text-sm font-semibold text-slate-200 hover:bg-[#1c222e]"
+                onClick={handleOpenAddModal}
+                disabled={isPokedexAddLocked}
+                className="pr-btn-primary min-h-11 text-sm"
               >
-                <Radio className="h-4 w-4" aria-hidden="true" />
-                <span>Entra in una Stanza Live</span>
+                <Plus className="h-4 w-4" aria-hidden="true" />
+                <span>
+                  {isPokedexAddLocked
+                    ? '🔒 Aggiunta Pokédex bloccata'
+                    : 'Scegli Primo Pokémon'}
+                </span>
               </button>
-            )}
+              {uiRole === 'player' && (
+                <button
+                  type="button"
+                  onClick={() => setRoomDialogOpen(true)}
+                  className="pr-btn-secondary min-h-11 text-sm"
+                >
+                  <Radio className="h-4 w-4 text-[var(--pr-accent-emerald)]" aria-hidden="true" />
+                  <span>Entra in una Stanza Live</span>
+                </button>
+              )}
+            </div>
           </div>
         ) : (
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -1666,7 +1776,7 @@ export function TeamTab({ data }: TeamTabProps) {
               const readiness = evolutionReadinessById[pkmn.instanceId];
               const hpPct =
                 stats.maxHp > 0
-                  ? Math.round((pkmn.currentHp / stats.maxHp) * 100)
+                  ? Math.min(100, Math.max(0, Math.round((pkmn.currentHp / stats.maxHp) * 100)))
                   : 0;
 
               return (
@@ -1680,10 +1790,10 @@ export function TeamTab({ data }: TeamTabProps) {
                     setStatusFeedback(null);
                   }}
                   aria-pressed={isSelected}
-                  className={`flex flex-col gap-2 rounded-xl border p-3.5 text-left transition-colors ${
+                  className={`pr-card flex flex-col gap-2 p-3.5 text-left transition-colors ${
                     isSelected
-                      ? 'border-[#e5484d] bg-[#1c222e]'
-                      : 'border-[#283142] bg-[#151922] hover:border-[#39465e] hover:bg-[#191f2a]'
+                      ? 'border-[var(--pr-accent-crimson)] bg-[var(--pr-surface-alt)] ring-1 ring-[var(--pr-accent-crimson)]/40'
+                      : 'hover:border-[var(--pr-accent-teal)]/60 hover:bg-[var(--pr-surface-hover)]'
                   }`}
                 >
                   <div className="flex items-start justify-between gap-2.5">
@@ -1695,14 +1805,14 @@ export function TeamTab({ data }: TeamTabProps) {
                       />
                       <div className="min-w-0">
                         <div className="flex items-center gap-2">
-                          <span className="font-display truncate text-base font-bold text-slate-100">
+                          <span className="font-display truncate text-base font-bold text-[var(--pr-text)]">
                             {pkmn.nickname}
                           </span>
-                          <span className="font-mono-num text-xs text-slate-400">
+                          <span className="font-mono-num text-xs text-[var(--pr-text-muted)]">
                             #{String(sp.dexNumber).padStart(3, '0')}
                           </span>
                         </div>
-                        <span className="block truncate text-xs text-slate-400">
+                        <span className="block truncate text-xs text-[var(--pr-text-muted)]">
                           {sp.name}
                         </span>
                         <div className="mt-1 flex flex-wrap items-center gap-1">
@@ -1717,14 +1827,15 @@ export function TeamTab({ data }: TeamTabProps) {
                           {pkmn.canGigamax && (
                             <span
                               title="Fattore Gigamax attivo"
-                              className="inline-flex items-center rounded border border-rose-500/50 bg-rose-500/15 px-1.5 py-0.5 text-[10px] font-extrabold tracking-wider text-rose-300"
+                              className="inline-flex items-center rounded border border-[var(--pr-accent-crimson)]/50 bg-[var(--pr-accent-crimson)]/15 px-1.5 py-0.5 text-[10px] font-extrabold tracking-wider text-[var(--pr-accent-crimson)]"
                             >
                               G-MAX
                             </span>
                           )}
                           {readiness?.isReady && (
-                            <span className="inline-flex items-center gap-0.5 rounded border border-purple-400/50 bg-purple-500/20 px-1.5 py-0.5 text-[10px] font-bold text-purple-200">
-                              ✨ Pronto ad evolversi
+                            <span className="inline-flex items-center gap-0.5 rounded border border-[var(--pr-accent-violet)]/50 bg-[var(--pr-accent-violet)]/15 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-violet)]">
+                              <Sparkles className="h-2.5 w-2.5" aria-hidden="true" />
+                              Pronto ad evolversi
                             </span>
                           )}
                         </div>
@@ -1734,22 +1845,43 @@ export function TeamTab({ data }: TeamTabProps) {
                   </div>
 
                   <div className="mt-1 space-y-1">
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="text-slate-400">PS</span>
-                      <span className="font-mono-num font-semibold text-slate-200">
-                        {pkmn.currentHp}/{stats.maxHp}
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <span className="inline-flex items-center gap-1 font-medium text-[var(--pr-text-muted)]">
+                        <HpHeartIcon size={12} className="shrink-0 text-[var(--pr-accent-crimson)]" />
+                        <span>PS</span>
+                        <span className="font-mono-num font-semibold text-[var(--pr-text)]">
+                          {pkmn.currentHp}/{stats.maxHp}
+                        </span>
+                      </span>
+                      <span className="inline-flex items-center gap-2">
+                        {pkmn.statuses.length > 0 && (
+                          <span className="inline-flex items-center gap-1">
+                            {pkmn.statuses.slice(0, 3).map((st) => (
+                              <StatusIcon
+                                key={st.id}
+                                status={st.id}
+                                size={13}
+                                className="text-[var(--pr-accent-gold)]"
+                                title={STATUS_LABELS_IT[st.id]}
+                              />
+                            ))}
+                          </span>
+                        )}
+                        <span className="inline-flex items-center gap-1 font-medium text-[var(--pr-text-muted)]">
+                          <WillShieldIcon size={12} className="shrink-0 text-[var(--pr-accent-sky)]" />
+                          <span className="font-mono-num font-semibold text-[var(--pr-text)]">
+                            {pkmn.currentWill}/{stats.maxWill}
+                          </span>
+                        </span>
                       </span>
                     </div>
-                    <div className="h-2 w-full overflow-hidden rounded-full bg-[#0d1015]">
+                    <div className="pr-hp-track">
                       <div
-                        className={`h-full transition-all ${
-                          hpPct > 50
-                            ? 'bg-emerald-500'
-                            : hpPct > 20
-                              ? 'bg-amber-400'
-                              : 'bg-red-500'
-                        }`}
-                        style={{ width: `${hpPct}%` }}
+                        className="pr-hp-fill"
+                        style={{
+                          width: `${hpPct}%`,
+                          backgroundColor: hpFillColor(hpPct),
+                        }}
                       />
                     </div>
                   </div>
@@ -1766,32 +1898,32 @@ export function TeamTab({ data }: TeamTabProps) {
       <details
         open
         aria-label="Box PC Pokémon"
-        className="group rounded-2xl border border-[#283142] bg-[#151922]"
+        className="pr-card-editorial group"
       >
-        <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 px-4 py-3 text-sm font-bold text-slate-100 hover:bg-[#191f2a] [&::-webkit-details-marker]:hidden">
-          <span className="flex items-center gap-2">
-            <Archive className="h-4 w-4 text-sky-400" aria-hidden="true" />
+        <summary className="pr-sheet-header min-h-11 cursor-pointer list-none transition-colors hover:bg-[var(--pr-surface-hover)] [&::-webkit-details-marker]:hidden">
+          <span className="flex items-center gap-2 text-sm font-bold text-[var(--pr-text)]">
+            <PokeballIcon size={16} className="shrink-0 text-[var(--pr-accent-sky)]" />
             <span>Box PC ({box.length})</span>
             {team.length >= 6 && (
-              <span className="rounded-md border border-amber-500/35 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-amber-200">
+              <span className="rounded-md border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/12 px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-gold)]">
                 Squadra piena (6/6)
               </span>
             )}
           </span>
           <ChevronDown
-            className="h-4 w-4 text-slate-400 transition-transform group-open:rotate-180"
+            className="h-4 w-4 text-[var(--pr-text-muted)] transition-transform group-open:rotate-180"
             aria-hidden="true"
           />
         </summary>
 
-        <div className="space-y-3 border-t border-[#283142] p-4">
+        <div className="space-y-3 p-4">
           {pcBoxNotice && (
             <div
               role="status"
               className={`flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs ${
                 pcBoxNotice.ok
-                  ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-100'
-                  : 'border-red-500/40 bg-red-500/10 text-red-200'
+                  ? 'border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-accent-emerald)]/12 text-[var(--pr-text)]'
+                  : 'border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/12 text-[var(--pr-accent-crimson)]'
               }`}
             >
               <span>{pcBoxNotice.text}</span>
@@ -1807,7 +1939,7 @@ export function TeamTab({ data }: TeamTabProps) {
           )}
 
           {box.length === 0 ? (
-            <p className="rounded-xl border border-dashed border-[#303a4f] bg-[#10141c] p-4 text-center text-xs text-slate-400">
+            <p className="pr-panel-inset border-dashed border-[var(--pr-border-strong)] p-4 text-center text-xs text-[var(--pr-text-muted)]">
               Nessun Pokémon nel Box PC. Puoi depositare un Pokémon dalla sua
               scheda per fare spazio in squadra.
             </p>
@@ -1828,7 +1960,7 @@ export function TeamTab({ data }: TeamTabProps) {
                 return (
                   <div
                     key={pkmn.instanceId}
-                    className="flex flex-col justify-between gap-2.5 rounded-xl border border-[#283142] bg-[#10141c] p-3"
+                    className="pr-panel-inset flex flex-col justify-between gap-2.5 p-3"
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div className="flex min-w-0 items-center gap-2.5">
@@ -1840,11 +1972,11 @@ export function TeamTab({ data }: TeamTabProps) {
                           size="sm"
                         />
                         <div className="min-w-0">
-                          <div className="truncate text-sm font-bold text-slate-100">
+                          <div className="font-display truncate text-sm font-bold text-[var(--pr-text)]">
                             {pkmn.nickname}
                           </div>
                           {sp && sp.name !== pkmn.nickname && (
-                            <div className="truncate text-[11px] text-slate-400">
+                            <div className="truncate text-[11px] text-[var(--pr-text-muted)]">
                               {sp.name}
                             </div>
                           )}
@@ -1859,33 +1991,34 @@ export function TeamTab({ data }: TeamTabProps) {
                               />
                             ))}
                             {pkmn.canGigamax && (
-                              <span className="inline-flex items-center rounded border border-rose-500/50 bg-rose-500/15 px-1 py-0.5 text-[10px] font-extrabold tracking-wider text-rose-300">
+                              <span className="inline-flex items-center rounded border border-[var(--pr-accent-crimson)]/50 bg-[var(--pr-accent-crimson)]/15 px-1 py-0.5 text-[10px] font-extrabold tracking-wider text-[var(--pr-accent-crimson)]">
                                 G-MAX
                               </span>
                             )}
                           </div>
                         </div>
                       </div>
-                      <span className="font-mono-num shrink-0 text-xs font-semibold text-slate-300">
-                        PS {pkmn.currentHp}
+                      <span className="font-mono-num inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-[var(--pr-text-muted)]">
+                        <HpHeartIcon size={11} className="shrink-0 text-[var(--pr-accent-crimson)]" />
+                        {pkmn.currentHp}
                         {boxStats ? `/${boxStats.maxHp}` : ''}
                       </span>
                     </div>
 
                     {isSwapping ? (
-                      <div className="space-y-1.5 rounded-lg border border-sky-500/35 bg-[#151922] p-2">
-                        <div className="flex items-center justify-between text-[11px] font-semibold text-sky-200">
+                      <div className="space-y-1.5 rounded-lg border border-[var(--pr-accent-sky)]/40 bg-[var(--pr-surface)] p-2">
+                        <div className="flex items-center justify-between text-[11px] font-semibold text-[var(--pr-accent-sky)]">
                           <span>Scambia con:</span>
                           <button
                             type="button"
                             onClick={() => setSwapTargetBoxId(null)}
-                            className="text-slate-400 hover:text-white"
+                            className="text-[var(--pr-text-muted)] hover:text-[var(--pr-text)]"
                           >
                             Annulla
                           </button>
                         </div>
                         {swappableTeam.length === 0 ? (
-                          <p className="text-[11px] text-amber-300">
+                          <p className="text-[11px] text-[var(--pr-accent-gold)]">
                             Tutti i Pokémon in squadra sono in campo in Arena.
                           </p>
                         ) : (
@@ -1903,7 +2036,7 @@ export function TeamTab({ data }: TeamTabProps) {
                                     pkmn.nickname,
                                   )
                                 }
-                                className="min-h-8 rounded-md border border-[#303a4f] bg-[#1c222e] px-2 py-1 text-xs font-semibold text-slate-100 hover:border-sky-400 hover:bg-sky-500/20 disabled:opacity-50"
+                                className="min-h-8 rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-2 py-1 text-xs font-semibold text-[var(--pr-text)] hover:border-[var(--pr-accent-sky)] hover:bg-[var(--pr-accent-sky)]/15 disabled:opacity-50"
                               >
                                 {tPkmn.nickname}
                               </button>
@@ -1912,8 +2045,8 @@ export function TeamTab({ data }: TeamTabProps) {
                         )}
                       </div>
                     ) : isConfirmingRelease ? (
-                      <div className="flex flex-wrap items-center justify-between gap-1.5 rounded-lg border border-red-500/40 bg-red-500/10 px-2.5 py-1.5">
-                        <span className="text-[11px] font-semibold text-red-200">
+                      <div className="flex flex-wrap items-center justify-between gap-1.5 rounded-lg border border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/12 px-2.5 py-1.5">
+                        <span className="text-[11px] font-semibold text-[var(--pr-accent-crimson)]">
                           Rilasciare {pkmn.nickname}?
                         </span>
                         <div className="flex items-center gap-1.5">
@@ -1926,14 +2059,14 @@ export function TeamTab({ data }: TeamTabProps) {
                                 pkmn.nickname,
                               )
                             }
-                            className="min-h-8 rounded-md bg-red-500 px-2.5 text-xs font-bold text-white hover:bg-red-400 disabled:opacity-50"
+                            className="pr-btn-primary min-h-8 px-2.5 py-1 text-xs"
                           >
                             Conferma
                           </button>
                           <button
                             type="button"
                             onClick={() => setConfirmReleaseBoxId(null)}
-                            className="min-h-8 rounded-md border border-[#303a4f] bg-[#1c222e] px-2 text-xs text-slate-200 hover:bg-[#262f40]"
+                            className="pr-btn-secondary min-h-8 px-2 py-1 text-xs"
                           >
                             Annulla
                           </button>
@@ -1951,7 +2084,7 @@ export function TeamTab({ data }: TeamTabProps) {
                                 pkmn.nickname,
                               )
                             }
-                            className="min-h-10 flex-1 rounded-lg bg-emerald-500/20 px-2.5 text-xs font-semibold text-emerald-200 hover:bg-emerald-500/30 disabled:cursor-not-allowed disabled:opacity-40"
+                            className="min-h-10 flex-1 rounded-lg border border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-accent-emerald)]/15 px-2.5 text-xs font-semibold text-[var(--pr-accent-emerald)] transition-colors hover:bg-[var(--pr-accent-emerald)]/25 disabled:cursor-not-allowed disabled:opacity-40"
                           >
                             Ritira in Squadra
                           </button>
@@ -1963,7 +2096,7 @@ export function TeamTab({ data }: TeamTabProps) {
                               setConfirmReleaseBoxId(null);
                               setSwapTargetBoxId(pkmn.instanceId);
                             }}
-                            className="inline-flex min-h-10 flex-1 items-center justify-center gap-1 rounded-lg border border-sky-500/40 bg-sky-500/15 px-2.5 text-xs font-semibold text-sky-200 hover:bg-sky-500/25 disabled:opacity-40"
+                            className="inline-flex min-h-10 flex-1 items-center justify-center gap-1 rounded-lg border border-[var(--pr-accent-sky)]/45 bg-[var(--pr-accent-sky)]/15 px-2.5 text-xs font-semibold text-[var(--pr-accent-sky)] transition-colors hover:bg-[var(--pr-accent-sky)]/25 disabled:opacity-40"
                           >
                             <ArrowLeftRight
                               className="h-3.5 w-3.5"
@@ -1980,7 +2113,7 @@ export function TeamTab({ data }: TeamTabProps) {
                             setConfirmReleaseBoxId(pkmn.instanceId);
                           }}
                           aria-label={`Rilascia ${pkmn.nickname} dal Box`}
-                          className="inline-flex min-h-10 items-center gap-1 rounded-lg border border-[#303a4f] bg-[#1c222e] px-2.5 text-xs font-semibold text-slate-300 hover:border-red-500/50 hover:text-red-300 disabled:opacity-40"
+                          className="pr-btn-secondary min-h-10 px-2.5 py-1.5 text-xs hover:border-[var(--pr-accent-crimson)]/60 hover:text-[var(--pr-accent-crimson)]"
                         >
                           <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                           <span>Rilascia</span>
@@ -2001,25 +2134,25 @@ export function TeamTab({ data }: TeamTabProps) {
       <section
         ref={eggsSectionRef}
         aria-label="Uova Pokémon"
-        className="rounded-2xl border border-[#283142] bg-[#151922]"
+        className="pr-card-editorial"
       >
-        <div className="flex min-h-11 items-center justify-between gap-2 px-4 py-3">
+        <div className="pr-sheet-header min-h-11">
           <button
             type="button"
             onClick={() => setEggsPanelOpen(!isEggsPanelOpen)}
             aria-expanded={isEggsPanelOpen}
-            className="flex flex-1 items-center gap-2 text-left text-sm font-bold text-slate-100 hover:text-white"
+            className="flex flex-1 items-center gap-2 text-left text-sm font-bold text-[var(--pr-text)] hover:text-[var(--pr-accent-gold)]"
           >
             <span aria-hidden="true">🥚</span>
             <span>Uova Pokémon ({eggs.length})</span>
             {readyEggsCount > 0 && (
-              <span className="rounded-md border border-amber-400/50 bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-bold text-amber-200">
+              <span className="rounded-md border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/15 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-gold)]">
                 ✨ {readyEggsCount}{' '}
                 {readyEggsCount === 1 ? 'pronto' : 'pronti'}
               </span>
             )}
             {eggs.length === 0 && !isEggsPanelOpen && (
-              <span className="text-[11px] font-normal text-slate-400">
+              <span className="text-[11px] font-normal text-[var(--pr-text-muted)]">
                 Opzionale
               </span>
             )}
@@ -2032,7 +2165,7 @@ export function TeamTab({ data }: TeamTabProps) {
                 setEggsPanelOpen(true);
                 setAddEggFormOpen((prev) => !prev);
               }}
-              className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-amber-500/35 bg-amber-500/10 px-2.5 py-1 text-xs font-semibold text-amber-200 transition-colors hover:bg-amber-500/20"
+              className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/12 px-2.5 py-1 text-xs font-semibold text-[var(--pr-accent-gold)] transition-colors hover:bg-[var(--pr-accent-gold)]/22"
             >
               <Plus className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Aggiungi Uovo</span>
@@ -2045,7 +2178,7 @@ export function TeamTab({ data }: TeamTabProps) {
                   ? 'Comprimi pannello Uova Pokémon'
                   : 'Espandi pannello Uova Pokémon'
               }
-              className="rounded p-1 text-slate-400 hover:text-slate-200"
+              className="rounded p-1 text-[var(--pr-text-muted)] hover:text-[var(--pr-text)]"
             >
               <ChevronDown
                 className={`h-4 w-4 transition-transform ${isEggsPanelOpen ? 'rotate-180' : ''}`}
@@ -2056,14 +2189,14 @@ export function TeamTab({ data }: TeamTabProps) {
         </div>
 
         {isEggsPanelOpen && (
-          <div className="space-y-3 border-t border-[#283142] p-4">
+          <div className="space-y-3 p-4">
             {eggNotice && (
               <div
                 role="status"
                 className={`flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs ${
                   eggNotice.ok
-                    ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-100'
-                    : 'border-red-500/40 bg-red-500/10 text-red-200'
+                    ? 'border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-accent-emerald)]/12 text-[var(--pr-text)]'
+                    : 'border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/12 text-[var(--pr-accent-crimson)]'
                 }`}
               >
                 <span>{eggNotice.text}</span>
@@ -2081,10 +2214,10 @@ export function TeamTab({ data }: TeamTabProps) {
             {addEggFormOpen && (
               <form
                 onSubmit={(e) => void handleAddEgg(e)}
-                className="space-y-3 rounded-xl border border-amber-500/30 bg-[#10141c] p-3.5"
+                className="pr-panel-inset space-y-3 border-[var(--pr-accent-gold)]/40 p-3.5"
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-bold uppercase tracking-wider text-amber-200">
+                  <span className="text-xs font-bold uppercase tracking-wider text-[var(--pr-accent-gold)]">
                     Nuovo Uovo Pokémon
                   </span>
                   <button
@@ -2093,7 +2226,7 @@ export function TeamTab({ data }: TeamTabProps) {
                       setAddEggFormOpen(false);
                       setEggSpeciesPickerOpen(false);
                     }}
-                    className="rounded p-1 text-slate-400 hover:text-slate-200"
+                    className="rounded p-1 text-[var(--pr-text-muted)] hover:text-[var(--pr-text)]"
                     aria-label="Chiudi form nuovo uovo"
                   >
                     <X className="h-3.5 w-3.5" aria-hidden="true" />
@@ -2101,17 +2234,17 @@ export function TeamTab({ data }: TeamTabProps) {
                 </div>
 
                 <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
-                  <label className="space-y-1 text-xs text-slate-300 sm:col-span-2">
+                  <label className="space-y-1 text-xs text-[var(--pr-text-muted)] sm:col-span-2">
                     <span>Etichetta</span>
                     <input
                       type="text"
                       value={eggLabel}
                       onChange={(e) => setEggLabel(e.target.value)}
                       placeholder="Es. Uovo Misterioso, Uovo di Togepi..."
-                      className="w-full rounded-lg border border-[#303a4f] bg-[#151922] px-2.5 py-1.5 text-xs text-slate-100 placeholder:text-slate-500"
+                      className="pr-input py-1.5 text-xs placeholder:text-[var(--pr-text-subtle)]"
                     />
                   </label>
-                  <label className="space-y-1 text-xs text-slate-300">
+                  <label className="space-y-1 text-xs text-[var(--pr-text-muted)]">
                     <span>Giorni alla schiusa</span>
                     <input
                       type="number"
@@ -2123,16 +2256,16 @@ export function TeamTab({ data }: TeamTabProps) {
                           Math.max(1, Number(e.target.value) || 1),
                         )
                       }
-                      className="w-full rounded-lg border border-[#303a4f] bg-[#151922] px-2.5 py-1.5 text-xs text-slate-100"
+                      className="pr-input font-mono-num py-1.5 text-xs"
                     />
                   </label>
                 </div>
 
                 <div className="space-y-2">
                   <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                    <span className="text-slate-300">
+                    <span className="text-[var(--pr-text-muted)]">
                       Specie (opzionale):{' '}
-                      <strong className="text-slate-100">
+                      <strong className="text-[var(--pr-text)]">
                         {eggSpeciesId && data.speciesMap[eggSpeciesId]
                           ? data.speciesMap[eggSpeciesId].name
                           : '🥚 Misteriosa (scegli alla schiusa)'}
@@ -2144,7 +2277,7 @@ export function TeamTab({ data }: TeamTabProps) {
                         onClick={() =>
                           setEggSpeciesPickerOpen((prev) => !prev)
                         }
-                        className="rounded-lg border border-[#303a4f] bg-[#151922] px-2.5 py-1 text-[11px] font-semibold text-slate-200 hover:bg-[#1c222e]"
+                        className="pr-btn-secondary px-2.5 py-1 text-[11px]"
                       >
                         {eggSpeciesPickerOpen
                           ? 'Chiudi selettore'
@@ -2154,7 +2287,7 @@ export function TeamTab({ data }: TeamTabProps) {
                         <button
                           type="button"
                           onClick={() => setEggSpeciesId('')}
-                          className="rounded-lg border border-[#303a4f] bg-[#151922] px-2 py-1 text-[11px] text-slate-400 hover:text-slate-200"
+                          className="pr-btn-secondary px-2 py-1 text-[11px] text-[var(--pr-text-muted)]"
                         >
                           Rendi misteriosa
                         </button>
@@ -2162,7 +2295,7 @@ export function TeamTab({ data }: TeamTabProps) {
                     </div>
                   </div>
                   {eggSpeciesPickerOpen && (
-                    <div className="rounded-xl border border-[#283142] bg-[#151922] p-2.5">
+                    <div className="pr-card p-2.5">
                       <SpeciesPicker
                         pokedex={data.pokedex}
                         typeChart={data.typeChart}
@@ -2180,14 +2313,14 @@ export function TeamTab({ data }: TeamTabProps) {
                   )}
                 </div>
 
-                <label className="block space-y-1 text-xs text-slate-300">
+                <label className="block space-y-1 text-xs text-[var(--pr-text-muted)]">
                   <span>Note (opzionali)</span>
                   <input
                     type="text"
                     value={eggNotes}
                     onChange={(e) => setEggNotes(e.target.value)}
                     placeholder="Es. Trovato vicino al vulcano, guscio a macchie blu..."
-                    className="w-full rounded-lg border border-[#303a4f] bg-[#151922] px-2.5 py-1.5 text-xs text-slate-100 placeholder:text-slate-500"
+                    className="pr-input py-1.5 text-xs placeholder:text-[var(--pr-text-subtle)]"
                   />
                 </label>
 
@@ -2198,14 +2331,14 @@ export function TeamTab({ data }: TeamTabProps) {
                       setAddEggFormOpen(false);
                       setEggSpeciesPickerOpen(false);
                     }}
-                    className="rounded-lg border border-[#303a4f] px-3 py-1.5 text-xs font-semibold text-slate-300 hover:bg-[#1c222e]"
+                    className="pr-btn-secondary px-3 py-1.5 text-xs"
                   >
                     Annulla
                   </button>
                   <button
                     type="submit"
                     disabled={eggBusy}
-                    className="rounded-lg bg-amber-500 px-3.5 py-1.5 text-xs font-bold text-slate-950 hover:bg-amber-400 disabled:opacity-50"
+                    className="rounded-lg bg-amber-400 px-3.5 py-1.5 text-xs font-bold text-slate-950 transition-colors hover:bg-amber-300 disabled:opacity-50"
                   >
                     {eggBusy ? 'Salvataggio...' : 'Salva Uovo'}
                   </button>
@@ -2214,7 +2347,7 @@ export function TeamTab({ data }: TeamTabProps) {
             )}
 
             {eggs.length === 0 ? (
-              <p className="rounded-xl border border-dashed border-[#303a4f] bg-[#10141c] p-4 text-center text-xs text-slate-400">
+              <p className="pr-panel-inset border-dashed border-[var(--pr-border-strong)] p-4 text-center text-xs text-[var(--pr-text-muted)]">
                 Nessun uovo in incubazione. Usa <strong>+ Aggiungi Uovo</strong>{' '}
                 per tracciare i giorni alla schiusa e far nascere il Pokémon in
                 1 clic.
@@ -2239,10 +2372,10 @@ export function TeamTab({ data }: TeamTabProps) {
                   return (
                     <div
                       key={egg.id}
-                      className={`flex flex-col justify-between gap-2.5 rounded-xl border p-3 ${
+                      className={`pr-panel-inset flex flex-col justify-between gap-2.5 p-3 ${
                         isReady
-                          ? 'border-amber-400/50 bg-amber-500/5'
-                          : 'border-[#283142] bg-[#10141c]'
+                          ? 'border-[var(--pr-accent-gold)]/60 bg-[var(--pr-accent-gold)]/10'
+                          : ''
                       }`}
                     >
                       <div className="space-y-2">
@@ -2255,21 +2388,21 @@ export function TeamTab({ data }: TeamTabProps) {
                                 size="sm"
                               />
                             ) : (
-                              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-amber-500/30 bg-amber-500/10 text-xl">
+                              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-[var(--pr-accent-gold)]/35 bg-[var(--pr-accent-gold)]/12 text-xl">
                                 <span aria-hidden="true">🥚</span>
                               </div>
                             )}
                             <div className="min-w-0">
-                              <div className="truncate text-sm font-bold text-slate-100">
+                              <div className="font-display truncate text-sm font-bold text-[var(--pr-text)]">
                                 {egg.label}
                               </div>
                               <div className="mt-0.5 flex flex-wrap items-center gap-1">
                                 {linkedSpecies ? (
-                                  <span className="rounded border border-sky-500/35 bg-sky-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-sky-200">
+                                  <span className="rounded border border-[var(--pr-accent-sky)]/40 bg-[var(--pr-accent-sky)]/12 px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-sky)]">
                                     {linkedSpecies.name}
                                   </span>
                                 ) : (
-                                  <span className="rounded border border-purple-400/35 bg-purple-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-purple-200">
+                                  <span className="rounded border border-[var(--pr-accent-violet)]/40 bg-[var(--pr-accent-violet)]/12 px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-violet)]">
                                     🥚 Specie misteriosa
                                   </span>
                                 )}
@@ -2282,14 +2415,14 @@ export function TeamTab({ data }: TeamTabProps) {
                             onClick={() => void handleRemoveEgg(egg)}
                             aria-label={`Rimuovi ${egg.label}`}
                             title="Rimuovi uovo"
-                            className="rounded p-1 text-slate-400 hover:bg-red-500/15 hover:text-red-300 disabled:opacity-40"
+                            className="rounded p-1 text-[var(--pr-text-muted)] hover:bg-[var(--pr-accent-crimson)]/15 hover:text-[var(--pr-accent-crimson)] disabled:opacity-40"
                           >
                             <X className="h-3.5 w-3.5" aria-hidden="true" />
                           </button>
                         </div>
 
                         {egg.notes && (
-                          <p className="text-[11px] text-slate-400">
+                          <p className="text-[11px] text-[var(--pr-text-muted)]">
                             {egg.notes}
                           </p>
                         )}
@@ -2299,8 +2432,8 @@ export function TeamTab({ data }: TeamTabProps) {
                             <span
                               className={
                                 isReady
-                                  ? 'font-bold text-amber-300'
-                                  : 'text-slate-300'
+                                  ? 'font-bold text-[var(--pr-accent-gold)]'
+                                  : 'text-[var(--pr-text-muted)]'
                               }
                             >
                               {isReady
@@ -2311,16 +2444,19 @@ export function TeamTab({ data }: TeamTabProps) {
                                       : 'giorni'
                                   } alla schiusa`}
                             </span>
-                            <span className="font-mono-num text-slate-400">
+                            <span className="font-mono-num text-[var(--pr-text-muted)]">
                               {elapsed}/{safeTotal}g
                             </span>
                           </div>
-                          <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#0d1015]">
+                          <div className="pr-hp-track h-1.5">
                             <div
-                              className={`h-full transition-all ${
-                                isReady ? 'bg-amber-400' : 'bg-sky-400'
-                              }`}
-                              style={{ width: `${progressPct}%` }}
+                              className="pr-hp-fill"
+                              style={{
+                                width: `${progressPct}%`,
+                                backgroundColor: isReady
+                                  ? 'var(--pr-accent-gold)'
+                                  : 'var(--pr-accent-sky)',
+                              }}
                             />
                           </div>
                         </div>
@@ -2333,7 +2469,7 @@ export function TeamTab({ data }: TeamTabProps) {
                             disabled={eggBusy || egg.daysRemaining <= 0}
                             onClick={() => handleAdjustEggDays(egg.id, -1)}
                             title="Riduci di 1 giorno"
-                            className="inline-flex min-h-8 items-center justify-center rounded-lg border border-[#303a4f] bg-[#151922] px-2 text-xs font-semibold text-slate-200 hover:bg-[#1c222e] disabled:opacity-40"
+                            className="pr-btn-secondary font-mono-num min-h-8 px-2 py-1 text-xs"
                           >
                             -1g
                           </button>
@@ -2342,7 +2478,7 @@ export function TeamTab({ data }: TeamTabProps) {
                             disabled={eggBusy}
                             onClick={() => handleAdjustEggDays(egg.id, 1)}
                             title="Aggiungi 1 giorno"
-                            className="inline-flex min-h-8 items-center justify-center rounded-lg border border-[#303a4f] bg-[#151922] px-2 text-xs font-semibold text-slate-200 hover:bg-[#1c222e] disabled:opacity-40"
+                            className="pr-btn-secondary font-mono-num min-h-8 px-2 py-1 text-xs"
                           >
                             +1g
                           </button>
@@ -2353,7 +2489,7 @@ export function TeamTab({ data }: TeamTabProps) {
                             className={`inline-flex min-h-8 flex-1 items-center justify-center gap-1 rounded-lg px-2.5 text-xs font-bold transition-colors disabled:opacity-40 ${
                               isReady
                                 ? 'bg-amber-400 text-slate-950 hover:bg-amber-300'
-                                : 'border border-amber-500/35 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25'
+                                : 'border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/15 text-[var(--pr-accent-gold)] hover:bg-[var(--pr-accent-gold)]/25'
                             }`}
                             title={
                               isReady
@@ -2367,13 +2503,13 @@ export function TeamTab({ data }: TeamTabProps) {
                         </div>
 
                         {isPickingHatchSpecies && (
-                          <div className="space-y-2 rounded-xl border border-amber-400/40 bg-[#151922] p-2.5">
-                            <div className="flex items-center justify-between text-[11px] font-semibold text-amber-200">
+                          <div className="pr-card space-y-2 border-[var(--pr-accent-gold)]/50 p-2.5">
+                            <div className="flex items-center justify-between text-[11px] font-semibold text-[var(--pr-accent-gold)]">
                               <span>Scegli la specie che nasce:</span>
                               <button
                                 type="button"
                                 onClick={() => setHatchingEggId(null)}
-                                className="rounded p-0.5 text-slate-400 hover:text-slate-200"
+                                className="rounded p-0.5 text-[var(--pr-text-muted)] hover:text-[var(--pr-text)]"
                                 aria-label="Annulla scelta specie schiusa"
                               >
                                 <X className="h-3.5 w-3.5" aria-hidden="true" />
@@ -2393,7 +2529,7 @@ export function TeamTab({ data }: TeamTabProps) {
                               <button
                                 type="button"
                                 onClick={() => setHatchingEggId(null)}
-                                className="rounded-lg border border-[#303a4f] px-2.5 py-1 text-xs font-semibold text-slate-300 hover:bg-[#1c222e]"
+                                className="pr-btn-secondary px-2.5 py-1 text-xs"
                               >
                                 Annulla
                               </button>
@@ -2471,14 +2607,14 @@ export function TeamTab({ data }: TeamTabProps) {
         uiRole === 'player' &&
         isEditMode &&
         selectedPokemon && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-400/40 bg-amber-400/10 px-4 py-3">
-          <span className="text-sm font-semibold text-amber-100">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/12 px-4 py-3">
+          <span className="font-display text-sm font-semibold text-[var(--pr-text)]">
             Modalità Modifica: {selectedPokemon.nickname}
           </span>
           <button
             type="button"
             onClick={() => setIsEditMode(false)}
-            className="min-h-11 rounded-lg bg-amber-400 px-4 text-sm font-bold text-slate-950 hover:bg-amber-300"
+            className="min-h-11 rounded-lg bg-amber-400 px-4 text-sm font-bold text-slate-950 transition-colors hover:bg-amber-300"
           >
             Fine Modifica
           </button>
@@ -2494,23 +2630,24 @@ export function TeamTab({ data }: TeamTabProps) {
         spending && (
         <section
           aria-label={`Scheda di ${selectedPokemon.nickname}`}
-          className="space-y-5 rounded-2xl border border-[#283142] bg-[#151922] p-4 sm:p-6"
+          className="pr-card-editorial"
         >
+          <div className="space-y-5 p-4 sm:p-6">
           {rankUpBanner && (
             <div
               role="status"
-              className="flex flex-wrap items-start justify-between gap-3 rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-4 text-sm text-emerald-100"
+              className="flex flex-wrap items-start justify-between gap-3 rounded-xl border border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-accent-emerald)]/12 p-4 text-sm text-[var(--pr-text)]"
             >
               <div className="space-y-1">
-                <div className="flex items-center gap-2 font-semibold">
-                  <Sparkles className="h-4 w-4 text-amber-300" aria-hidden="true" />
+                <div className="flex items-center gap-2 font-semibold text-[var(--pr-accent-emerald)]">
+                  <RankIcon rank={rankUpBanner.newRank} size={18} />
                   <span>
                     Passaggio di Rango completato:{' '}
                     {RANK_CONFIGS[rankUpBanner.previousRank].nameIt} →{' '}
                     {RANK_CONFIGS[rankUpBanner.newRank].nameIt}!
                   </span>
                 </div>
-                <p className="text-xs text-emerald-200/90">
+                <p className="text-xs text-[var(--pr-text-muted)]">
                   Sbloccati: +{rankUpBanner.gainedAttributePoints} Punti
                   Attributo, +{rankUpBanner.gainedSocialPoints} Punti Sociali, +
                   {rankUpBanner.gainedSkillPoints} Punti Abilità (Limite Abilità{' '}
@@ -2526,7 +2663,7 @@ export function TeamTab({ data }: TeamTabProps) {
                   <button
                     type="button"
                     onClick={handleOpenMovesModal}
-                    className="rounded-lg border border-emerald-400/50 bg-emerald-500/20 px-3 py-1.5 text-xs font-semibold text-emerald-100 hover:bg-emerald-500/30"
+                    className="rounded-lg border border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-accent-emerald)]/15 px-3 py-1.5 text-xs font-semibold text-[var(--pr-accent-emerald)] hover:bg-[var(--pr-accent-emerald)]/25"
                   >
                     Scegli Nuove Mosse
                   </button>
@@ -2535,7 +2672,7 @@ export function TeamTab({ data }: TeamTabProps) {
                   type="button"
                   onClick={() => setRankUpBanner(null)}
                   aria-label="Chiudi notifica Rank Up"
-                  className="rounded-md p-1 text-emerald-200 hover:bg-emerald-500/20"
+                  className="rounded-md p-1 text-[var(--pr-text-muted)] hover:bg-[var(--pr-accent-emerald)]/15"
                 >
                   <X className="h-4 w-4" aria-hidden="true" />
                 </button>
@@ -2544,7 +2681,7 @@ export function TeamTab({ data }: TeamTabProps) {
           )}
 
           {/* Header Bar */}
-          <div className="flex flex-col justify-between gap-4 border-b border-[#283142] pb-5 lg:flex-row lg:items-center">
+          <div className="flex flex-col justify-between gap-4 border-b border-[var(--pr-border)] pb-5 lg:flex-row lg:items-center">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
               <PokemonSprite
                 species={selectedSpecies}
@@ -2555,7 +2692,7 @@ export function TeamTab({ data }: TeamTabProps) {
                 <div>
                   <label
                     htmlFor="pkmn-nickname"
-                    className="mb-1 block text-xs font-medium text-slate-400"
+                    className="mb-1 block text-xs font-medium text-[var(--pr-text-muted)]"
                   >
                     Soprannome ({selectedSpecies.name} #
                     {String(selectedSpecies.dexNumber).padStart(3, '0')})
@@ -2569,14 +2706,14 @@ export function TeamTab({ data }: TeamTabProps) {
                         nickname: e.target.value,
                       })
                     }
-                    className="font-display w-full rounded-lg border border-[#303a4f] bg-[#10141c] px-3 py-1.5 text-lg font-bold text-slate-100 sm:w-52"
+                    className="pr-input font-display py-1.5 text-lg font-bold sm:w-52"
                   />
                 </div>
 
               <div>
                 <label
                   htmlFor="pkmn-ability"
-                  className="mb-1 block text-xs font-medium text-slate-400"
+                  className="mb-1 block text-xs font-medium text-[var(--pr-text-muted)]"
                 >
                   Abilità
                 </label>
@@ -2588,7 +2725,7 @@ export function TeamTab({ data }: TeamTabProps) {
                       abilityId: e.target.value,
                     })
                   }
-                  className="w-full rounded-lg border border-[#303a4f] bg-[#10141c] px-3 py-2 text-sm text-slate-100"
+                  className="pr-input"
                 >
                   {selectedSpecies.abilities.map((abId) => (
                     <option key={abId} value={abId}>
@@ -2601,7 +2738,7 @@ export function TeamTab({ data }: TeamTabProps) {
               <div>
                 <label
                   htmlFor="pkmn-nature"
-                  className="mb-1 block text-xs font-medium text-slate-400"
+                  className="mb-1 block text-xs font-medium text-[var(--pr-text-muted)]"
                 >
                   Natura
                 </label>
@@ -2613,7 +2750,7 @@ export function TeamTab({ data }: TeamTabProps) {
                       nature: e.target.value,
                     })
                   }
-                  className="w-full rounded-lg border border-[#303a4f] bg-[#10141c] px-3 py-2 text-sm text-slate-100"
+                  className="pr-input"
                 >
                   {POKEROLE_NATURES_IT.map((n) => (
                     <option key={n} value={n}>
@@ -2631,14 +2768,15 @@ export function TeamTab({ data }: TeamTabProps) {
                 {selectedPokemon.canGigamax && (
                   <span
                     title="Fattore Gigamax attivo"
-                    className="inline-flex items-center rounded-md border border-rose-500/50 bg-rose-500/15 px-2 py-0.5 text-xs font-extrabold tracking-wider text-rose-300"
+                    className="inline-flex items-center rounded-md border border-[var(--pr-accent-crimson)]/50 bg-[var(--pr-accent-crimson)]/15 px-2 py-0.5 text-xs font-extrabold tracking-wider text-[var(--pr-accent-crimson)]"
                   >
                     G-MAX
                   </span>
                 )}
                 {selectedEvolutionReadiness?.isReady && (
-                  <span className="inline-flex items-center gap-1 rounded-md border border-purple-400/50 bg-purple-500/20 px-2 py-0.5 text-xs font-bold text-purple-200">
-                    ✨ Pronto ad evolversi
+                  <span className="inline-flex items-center gap-1 rounded-md border border-[var(--pr-accent-violet)]/50 bg-[var(--pr-accent-violet)]/15 px-2 py-0.5 text-xs font-bold text-[var(--pr-accent-violet)]">
+                    <Sparkles className="h-3 w-3" aria-hidden="true" />
+                    Pronto ad evolversi
                   </span>
                 )}
               </div>
@@ -2648,7 +2786,7 @@ export function TeamTab({ data }: TeamTabProps) {
             <div className="flex flex-wrap items-center gap-2">
               {nextRankConfig && (
                 <div className="flex flex-wrap items-center gap-2">
-                  <label className="inline-flex items-center gap-1.5 text-xs text-slate-300">
+                  <label className="inline-flex items-center gap-1.5 text-xs text-[var(--pr-text-muted)]">
                     <input
                       type="checkbox"
                       checked={spendTpOnRankUp}
@@ -2664,9 +2802,9 @@ export function TeamTab({ data }: TeamTabProps) {
                       spendTpOnRankUp &&
                       selectedPokemon.trainingPoints < nextRankConfig.rankUpTpCost
                     }
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-3.5 py-2 text-xs font-bold text-slate-950 transition-colors hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-45"
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-amber-400 px-3.5 py-2 text-xs font-bold text-slate-950 transition-colors hover:bg-amber-300 disabled:cursor-not-allowed disabled:opacity-45"
                   >
-                    <ArrowUpCircle className="h-4 w-4" aria-hidden="true" />
+                    <RankIcon rank={nextRankConfig.id} size={15} />
                     <span>Sali a {nextRankConfig.nameIt}</span>
                   </button>
                 </div>
@@ -2675,7 +2813,7 @@ export function TeamTab({ data }: TeamTabProps) {
               <button
                 type="button"
                 onClick={handleOpenEvolveModal}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-purple-500/45 bg-purple-500/15 px-3 py-2 text-xs font-semibold text-purple-200 hover:bg-purple-500/25"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--pr-accent-violet)]/50 bg-[var(--pr-accent-violet)]/15 px-3 py-2 text-xs font-semibold text-[var(--pr-accent-violet)] transition-colors hover:bg-[var(--pr-accent-violet)]/25"
               >
                 <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>Evolvi</span>
@@ -2689,7 +2827,7 @@ export function TeamTab({ data }: TeamTabProps) {
                   getRetrainTpCost(selectedPokemon.rank)
                 }
                 title={`Riallena (pag. 116): resetta i punti spesi di Rango per ${getRetrainTpCost(selectedPokemon.rank)} PA`}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-sky-500/40 bg-sky-500/10 px-3 py-2 text-xs font-semibold text-sky-200 hover:bg-sky-500/20 disabled:cursor-not-allowed disabled:opacity-40"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--pr-accent-sky)]/45 bg-[var(--pr-accent-sky)]/12 px-3 py-2 text-xs font-semibold text-[var(--pr-accent-sky)] transition-colors hover:bg-[var(--pr-accent-sky)]/22 disabled:cursor-not-allowed disabled:opacity-40"
               >
                 <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>
@@ -2709,9 +2847,9 @@ export function TeamTab({ data }: TeamTabProps) {
                     sendPokemonToArenaAsAttacker(selectedPokemon.instanceId);
                   }
                 }}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-[#303a4f] bg-[#1c222e] px-3.5 py-2 text-xs font-semibold text-slate-100 hover:bg-[#262f40]"
+                className="pr-btn-secondary px-3.5 py-2 text-xs"
               >
-                <Swords className="h-4 w-4 text-[#e5484d]" aria-hidden="true" />
+                <Swords className="h-4 w-4 text-[var(--pr-accent-crimson)]" aria-hidden="true" />
                 <span>Invia in Arena</span>
               </button>
 
@@ -2732,13 +2870,13 @@ export function TeamTab({ data }: TeamTabProps) {
                       selectedPokemon.nickname,
                     )
                   }
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-[#303a4f] bg-[#1c222e] px-2.5 py-2 text-xs font-semibold text-slate-200 hover:bg-[#262f40] disabled:cursor-not-allowed disabled:opacity-45"
+                  className="pr-btn-secondary px-2.5 py-2 text-xs"
                 >
-                  <Archive className="h-3.5 w-3.5 text-slate-300" aria-hidden="true" />
+                  <Archive className="h-3.5 w-3.5 text-[var(--pr-text-muted)]" aria-hidden="true" />
                   <span>Deposita nel Box</span>
                 </button>
                 {isSelectedInArena && (
-                  <span className="text-[10px] font-semibold text-amber-300">
+                  <span className="text-[10px] font-semibold text-[var(--pr-accent-gold)]">
                     In campo in Arena
                   </span>
                 )}
@@ -2748,7 +2886,7 @@ export function TeamTab({ data }: TeamTabProps) {
                 type="button"
                 onClick={() => removePokemonFromTeam(selectedPokemon.instanceId)}
                 aria-label={`Rimuovi ${selectedPokemon.nickname} dalla squadra`}
-                className="inline-flex items-center gap-1 rounded-lg border border-[#303a4f] bg-[#1c222e] px-2.5 py-2 text-xs font-medium text-slate-300 hover:border-red-500/50 hover:text-red-300"
+                className="pr-btn-secondary px-2.5 py-2 text-xs text-[var(--pr-text-muted)] hover:border-[var(--pr-accent-crimson)]/60 hover:text-[var(--pr-accent-crimson)]"
               >
                 <Trash2 className="h-4 w-4" aria-hidden="true" />
               </button>
@@ -2756,12 +2894,13 @@ export function TeamTab({ data }: TeamTabProps) {
           </div>
 
           {selectedEvolutionReadiness?.isReady && (
-            <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-purple-500/40 bg-purple-500/10 px-3.5 py-2.5 text-xs text-purple-100">
+            <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-[var(--pr-accent-violet)]/45 bg-[var(--pr-accent-violet)]/12 px-3.5 py-2.5 text-xs text-[var(--pr-text)]">
               <div className="space-y-0.5">
-                <div className="font-bold text-purple-200">
-                  ✨ Pronto ad evolversi
+                <div className="flex items-center gap-1.5 font-bold text-[var(--pr-accent-violet)]">
+                  <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Pronto ad evolversi</span>
                 </div>
-                <p className="text-purple-100/90">
+                <p className="text-[var(--pr-text-muted)]">
                   {selectedEvolutionReadiness.summaryIt}
                 </p>
               </div>
@@ -2786,7 +2925,7 @@ export function TeamTab({ data }: TeamTabProps) {
                         onClick={() =>
                           handleOneClickStoneEvolve(opt.targetSpecies, stoneId)
                         }
-                        className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-purple-500 px-3 py-1.5 text-xs font-bold text-white hover:bg-purple-400"
+                        className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-[var(--pr-accent-violet)] px-3 py-1.5 text-xs font-bold text-white hover:opacity-90"
                       >
                         <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
                         <span>
@@ -2798,7 +2937,7 @@ export function TeamTab({ data }: TeamTabProps) {
                 <button
                   type="button"
                   onClick={handleOpenEvolveModal}
-                  className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-purple-400/45 bg-purple-500/20 px-3 py-1.5 text-xs font-semibold text-purple-100 hover:bg-purple-500/30"
+                  className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-[var(--pr-accent-violet)]/50 bg-[var(--pr-accent-violet)]/15 px-3 py-1.5 text-xs font-semibold text-[var(--pr-accent-violet)] hover:bg-[var(--pr-accent-violet)]/25"
                 >
                   Apri Evoluzione
                 </button>
@@ -2807,7 +2946,7 @@ export function TeamTab({ data }: TeamTabProps) {
           )}
 
           {isDisobedient && (
-            <div className="flex items-center gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
+            <div className="flex items-center gap-2 rounded-lg border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/12 px-3 py-2 text-xs text-[var(--pr-accent-gold)]">
               <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
               <span>
                 <strong>Disobbedienza (pag. 29):</strong> questo Pokémon ha un
@@ -2817,13 +2956,13 @@ export function TeamTab({ data }: TeamTabProps) {
           )}
 
           {progressionNotice && (
-            <div className="flex items-center justify-between gap-2 rounded-lg border border-purple-500/40 bg-purple-500/10 px-3 py-2 text-xs text-purple-100">
+            <div className="flex items-center justify-between gap-2 rounded-lg border border-[var(--pr-accent-violet)]/45 bg-[var(--pr-accent-violet)]/12 px-3 py-2 text-xs text-[var(--pr-text)]">
               <span>{progressionNotice}</span>
               <button
                 type="button"
                 onClick={() => setProgressionNotice(null)}
                 aria-label="Chiudi notifica progressione"
-                className="rounded p-0.5 text-purple-200 hover:bg-purple-500/20"
+                className="rounded p-0.5 text-[var(--pr-accent-violet)] hover:bg-[var(--pr-accent-violet)]/20"
               >
                 <X className="h-3.5 w-3.5" aria-hidden="true" />
               </button>
@@ -2831,46 +2970,53 @@ export function TeamTab({ data }: TeamTabProps) {
           )}
 
           {/* Accordion 1: Identità, PS/PV, Natura & Strumento Tenuto */}
-          <div className="overflow-hidden rounded-xl border border-[#283142] bg-[#10141c]">
+          <div className="pr-panel-inset overflow-hidden">
             <button
               type="button"
               onClick={() => toggleEditAccordion('identity')}
               aria-expanded={editAccordions.identity}
-              className="flex min-h-12 w-full items-center justify-between gap-2 px-4 py-3 text-left transition-colors hover:bg-[#191f2a]"
+              className="flex min-h-12 w-full items-center justify-between gap-2 px-4 py-3 text-left transition-colors hover:bg-[var(--pr-surface-hover)]"
             >
-              <span className="flex min-w-0 flex-wrap items-center gap-2 text-sm font-bold text-slate-100">
+              <span className="flex min-w-0 flex-wrap items-center gap-2 text-sm font-bold text-[var(--pr-text)]">
                 <span>1. Identità, PS/PV, Natura &amp; Strumento Tenuto</span>
-                <span className="font-mono-num rounded-md border border-[#283142] bg-[#151922] px-2 py-0.5 text-[11px] font-semibold text-slate-300">
-                  PS {selectedPokemon.currentHp}/{derived.maxHp} · PV{' '}
-                  {selectedPokemon.currentWill}/{derived.maxWill}
+                <span className="font-mono-num inline-flex items-center gap-2 rounded-md border border-[var(--pr-border)] bg-[var(--pr-surface)] px-2 py-0.5 text-[11px] font-semibold text-[var(--pr-text-muted)]">
+                  <span className="inline-flex items-center gap-1">
+                    <HpHeartIcon size={11} className="text-[var(--pr-accent-crimson)]" />
+                    {selectedPokemon.currentHp}/{derived.maxHp}
+                  </span>
+                  <span>·</span>
+                  <span className="inline-flex items-center gap-1">
+                    <WillShieldIcon size={11} className="text-[var(--pr-accent-sky)]" />
+                    {selectedPokemon.currentWill}/{derived.maxWill}
+                  </span>
                 </span>
               </span>
               <ChevronDown
-                className={`h-4 w-4 shrink-0 text-slate-400 transition-transform ${
+                className={`h-4 w-4 shrink-0 text-[var(--pr-text-muted)] transition-transform ${
                   editAccordions.identity ? 'rotate-180' : ''
                 }`}
                 aria-hidden="true"
               />
             </button>
             {editAccordions.identity && (
-              <div className="space-y-4 border-t border-[#283142] p-3.5 sm:p-4">
+              <div className="space-y-4 border-t border-[var(--pr-border)] p-3.5 sm:p-4">
           {/* Ability effect, held item & species info */}
           <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-            <div className="rounded-xl border border-[#283142] bg-[#10141c] p-3.5">
-              <div className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+            <div className="rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface)] p-3.5">
+              <div className="text-xs font-semibold uppercase tracking-wider text-[var(--pr-text-muted)]">
                 Effetto Abilità —{' '}
                 {data.abilitiesMap[selectedPokemon.abilityId]?.nameIt ??
                   selectedPokemon.abilityId}
               </div>
-              <p className="mt-1 text-sm text-slate-200">
+              <p className="mt-1 text-sm text-[var(--pr-text)]">
                 {data.abilitiesMap[selectedPokemon.abilityId]?.effectIt ??
                   'Nessuna descrizione.'}
               </p>
             </div>
-            <div className="rounded-xl border border-[#283142] bg-[#10141c] p-3.5">
+            <div className="rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface)] p-3.5">
               <label
                 htmlFor="pkmn-held-item"
-                className="block text-xs font-semibold uppercase tracking-wider text-slate-400"
+                className="block text-xs font-semibold uppercase tracking-wider text-[var(--pr-text-muted)]"
               >
                 Strumento Tenuto
               </label>
@@ -2882,7 +3028,7 @@ export function TeamTab({ data }: TeamTabProps) {
                     heldItem: e.target.value || undefined,
                   })
                 }
-                className="mt-1 w-full rounded-lg border border-[#303a4f] bg-[#151922] px-2.5 py-1.5 text-xs text-slate-100"
+                className="pr-input mt-1 py-1.5 text-xs"
               >
                 <option value="">— Nessuno —</option>
                 {data.items
@@ -2896,16 +3042,16 @@ export function TeamTab({ data }: TeamTabProps) {
               </select>
               {selectedPokemon.heldItem &&
                 data.itemsMap[selectedPokemon.heldItem] && (
-                  <p className="mt-1.5 text-xs text-emerald-200">
+                  <p className="mt-1.5 text-xs text-[var(--pr-accent-emerald)]">
                     {data.itemsMap[selectedPokemon.heldItem].effectIt}
                   </p>
                 )}
             </div>
-            <div className="rounded-xl border border-[#283142] bg-[#10141c] p-3.5">
-              <div className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+            <div className="rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface)] p-3.5">
+              <div className="text-xs font-semibold uppercase tracking-wider text-[var(--pr-text-muted)]">
                 Dati Pokédex • PS Base {selectedSpecies.baseHp}
               </div>
-              <p className="mt-1 text-sm text-slate-200">
+              <p className="mt-1 text-sm text-[var(--pr-text)]">
                 {selectedSpecies.evolutionInfoIt} ({selectedSpecies.heightM}m •{' '}
                 {selectedSpecies.weightKg}kg)
               </p>
@@ -2915,25 +3061,38 @@ export function TeamTab({ data }: TeamTabProps) {
           {/* Vitals, Will, PA, Bond, Statuses */}
           <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
             {/* PS */}
-            <div className="rounded-xl border border-[#283142] bg-[#10141c] p-3.5">
+            <div className="rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface)] p-3.5">
               <div className="flex items-center justify-between gap-2">
-                <span className="flex items-center gap-1.5 text-xs font-semibold text-slate-300">
-                  <Heart className="h-3.5 w-3.5 text-[#e5484d]" aria-hidden="true" />
+                <span className="flex items-center gap-1.5 text-xs font-semibold text-[var(--pr-text-muted)]">
+                  <HpHeartIcon size={14} className="shrink-0 text-[var(--pr-accent-crimson)]" />
                   <span>Punti Salute (PS)</span>
                 </span>
                 <span className="flex items-center gap-1.5">
                   {(selectedPokemon.vitaminHpBonus ?? 0) > 0 && (
                     <span
                       title="Bonus permanente PS Max da Vitamine (PS-Su)"
-                      className="rounded-full border border-emerald-500/40 bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-bold text-emerald-200"
+                      className="rounded-full border border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-accent-emerald)]/15 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-emerald)]"
                     >
                       💊 +{selectedPokemon.vitaminHpBonus}
                     </span>
                   )}
-                  <span className="font-mono-num text-sm font-bold text-slate-100">
+                  <span className="font-mono-num text-sm font-bold text-[var(--pr-text)]">
                     {selectedPokemon.currentHp}/{derived.maxHp}
                   </span>
                 </span>
+              </div>
+              <div className="pr-hp-track mt-2">
+                <div
+                  className="pr-hp-fill"
+                  style={{
+                    width: `${derived.maxHp > 0 ? Math.min(100, Math.max(0, Math.round((selectedPokemon.currentHp / derived.maxHp) * 100))) : 0}%`,
+                    backgroundColor: hpFillColor(
+                      derived.maxHp > 0
+                        ? Math.round((selectedPokemon.currentHp / derived.maxHp) * 100)
+                        : 0,
+                    ),
+                  }}
+                />
               </div>
               <div className="mt-2 flex items-center gap-1.5">
                 <button
@@ -2945,7 +3104,7 @@ export function TeamTab({ data }: TeamTabProps) {
                     }))
                   }
                   aria-label="Riduci PS di 1"
-                  className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-[#303a4f] bg-[#1c222e] text-slate-200 hover:bg-[#262f40]"
+                  className="pr-btn-secondary h-8 w-8 p-0"
                 >
                   <Minus className="h-3.5 w-3.5" aria-hidden="true" />
                 </button>
@@ -2958,7 +3117,7 @@ export function TeamTab({ data }: TeamTabProps) {
                     }))
                   }
                   aria-label="Aumenta PS di 1"
-                  className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-[#303a4f] bg-[#1c222e] text-slate-200 hover:bg-[#262f40]"
+                  className="pr-btn-secondary h-8 w-8 p-0"
                 >
                   <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                 </button>
@@ -2971,19 +3130,20 @@ export function TeamTab({ data }: TeamTabProps) {
                       statuses: [],
                     })
                   }
-                  className="ml-auto rounded-md border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1.5 text-xs font-semibold text-emerald-200 hover:bg-emerald-500/25"
+                  className="ml-auto inline-flex items-center gap-1 rounded-md border border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-accent-emerald)]/15 px-2.5 py-1.5 text-xs font-semibold text-[var(--pr-accent-emerald)] hover:bg-[var(--pr-accent-emerald)]/25"
                 >
-                  Centro Pokémon
+                  <HpHeartIcon size={12} className="shrink-0" />
+                  <span>Cura 100%</span>
                 </button>
               </div>
               <div className="mt-2 flex items-center gap-1.5 text-xs">
                 {derived.pain.fainted || derived.pain.penalty > 0 ? (
-                  <span className="inline-flex items-center gap-1 text-amber-300">
+                  <span className="inline-flex items-center gap-1 text-[var(--pr-accent-gold)]">
                     <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
                     <span>{derived.pain.labelIt}</span>
                   </span>
                 ) : (
-                  <span className="inline-flex items-center gap-1 text-emerald-300">
+                  <span className="inline-flex items-center gap-1 text-[var(--pr-accent-emerald)]">
                     <Check className="h-3.5 w-3.5" aria-hidden="true" />
                     <span>{derived.pain.labelIt}</span>
                   </span>
@@ -2992,10 +3152,10 @@ export function TeamTab({ data }: TeamTabProps) {
             </div>
 
             {/* PV & PA */}
-            <div className="rounded-xl border border-[#283142] bg-[#10141c] p-3.5 space-y-2.5">
+            <div className="space-y-2.5 rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface)] p-3.5">
               <div className="flex items-center justify-between">
-                <span className="flex items-center gap-1.5 text-xs font-semibold text-slate-300">
-                  <Zap className="h-3.5 w-3.5 text-sky-400" aria-hidden="true" />
+                <span className="flex items-center gap-1.5 text-xs font-semibold text-[var(--pr-text-muted)]">
+                  <WillShieldIcon size={14} className="shrink-0 text-[var(--pr-accent-sky)]" />
                   <span>Volontà (PV)</span>
                 </span>
                 <div className="flex items-center gap-1.5">
@@ -3008,11 +3168,11 @@ export function TeamTab({ data }: TeamTabProps) {
                       }))
                     }
                     aria-label="Riduci PV"
-                    className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-[#303a4f] bg-[#1c222e] text-slate-200 hover:bg-[#262f40]"
+                    className="pr-btn-secondary h-7 w-7 p-0"
                   >
                     <Minus className="h-3 w-3" aria-hidden="true" />
                   </button>
-                  <span className="font-mono-num min-w-[2.5rem] text-center text-sm font-bold text-slate-100">
+                  <span className="font-mono-num min-w-[2.5rem] text-center text-sm font-bold text-[var(--pr-text)]">
                     {selectedPokemon.currentWill}/{derived.maxWill}
                   </span>
                   <button
@@ -3024,15 +3184,15 @@ export function TeamTab({ data }: TeamTabProps) {
                       }))
                     }
                     aria-label="Aumenta PV"
-                    className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-[#303a4f] bg-[#1c222e] text-slate-200 hover:bg-[#262f40]"
+                    className="pr-btn-secondary h-7 w-7 p-0"
                   >
                     <Plus className="h-3 w-3" aria-hidden="true" />
                   </button>
                 </div>
               </div>
 
-              <div className="flex items-center justify-between border-t border-[#283142] pt-2">
-                <span className="text-xs font-semibold text-slate-300">
+              <div className="flex items-center justify-between border-t border-[var(--pr-border)] pt-2">
+                <span className="text-xs font-semibold text-[var(--pr-text-muted)]">
                   Punti Allenamento (PA)
                 </span>
                 <div className="flex items-center gap-1.5">
@@ -3045,11 +3205,11 @@ export function TeamTab({ data }: TeamTabProps) {
                       }))
                     }
                     aria-label="Riduci PA"
-                    className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-[#303a4f] bg-[#1c222e] text-slate-200 hover:bg-[#262f40]"
+                    className="pr-btn-secondary h-7 w-7 p-0"
                   >
                     <Minus className="h-3 w-3" aria-hidden="true" />
                   </button>
-                  <span className="font-mono-num min-w-[2.5rem] text-center text-sm font-bold text-amber-300">
+                  <span className="font-mono-num min-w-[2.5rem] text-center text-sm font-bold text-[var(--pr-accent-gold)]">
                     {selectedPokemon.trainingPoints}
                   </span>
                   <button
@@ -3061,7 +3221,7 @@ export function TeamTab({ data }: TeamTabProps) {
                       }))
                     }
                     aria-label="Aumenta PA"
-                    className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-[#303a4f] bg-[#1c222e] text-slate-200 hover:bg-[#262f40]"
+                    className="pr-btn-secondary h-7 w-7 p-0"
                   >
                     <Plus className="h-3 w-3" aria-hidden="true" />
                   </button>
@@ -3070,96 +3230,127 @@ export function TeamTab({ data }: TeamTabProps) {
             </div>
 
             {/* Felicità & Lealtà */}
-            <div className="rounded-xl border border-[#283142] bg-[#10141c] p-3.5 space-y-2.5">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-slate-300">
-                  Felicità (0–5)
-                </span>
-                <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      updatePokemon(selectedPokemon.instanceId, (p) => ({
-                        ...p,
-                        happiness: Math.max(0, p.happiness - 1),
-                      }))
-                    }
-                    aria-label="Riduci Felicità"
-                    className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-[#303a4f] bg-[#1c222e] text-slate-200 hover:bg-[#262f40]"
-                  >
-                    <Minus className="h-3 w-3" aria-hidden="true" />
-                  </button>
-                  <span className="font-mono-num min-w-[2rem] text-center text-sm font-bold text-slate-100">
-                    {selectedPokemon.happiness}
+            <div className="space-y-2.5 rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface)] p-3.5">
+              <div className="space-y-1">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold text-[var(--pr-text-muted)]">
+                    Felicità (0–5)
                   </span>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      updatePokemon(selectedPokemon.instanceId, (p) => ({
-                        ...p,
-                        happiness: Math.min(5, p.happiness + 1),
-                      }))
-                    }
-                    aria-label="Aumenta Felicità"
-                    className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-[#303a4f] bg-[#1c222e] text-slate-200 hover:bg-[#262f40]"
-                  >
-                    <Plus className="h-3 w-3" aria-hidden="true" />
-                  </button>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        updatePokemon(selectedPokemon.instanceId, (p) => ({
+                          ...p,
+                          happiness: Math.max(0, p.happiness - 1),
+                        }))
+                      }
+                      aria-label="Riduci Felicità"
+                      className="pr-btn-secondary h-7 w-7 p-0"
+                    >
+                      <Minus className="h-3 w-3" aria-hidden="true" />
+                    </button>
+                    <span className="font-mono-num min-w-[1.75rem] text-center text-sm font-bold text-[var(--pr-text)]">
+                      {selectedPokemon.happiness}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        updatePokemon(selectedPokemon.instanceId, (p) => ({
+                          ...p,
+                          happiness: Math.min(5, p.happiness + 1),
+                        }))
+                      }
+                      aria-label="Aumenta Felicità"
+                      className="pr-btn-secondary h-7 w-7 p-0"
+                    >
+                      <Plus className="h-3 w-3" aria-hidden="true" />
+                    </button>
+                  </div>
                 </div>
+                <StatDots
+                  value={selectedPokemon.happiness}
+                  max={5}
+                  size="sm"
+                  interactive
+                  onSelect={(nextVal) =>
+                    updatePokemon(selectedPokemon.instanceId, {
+                      happiness: Math.min(5, Math.max(0, nextVal)),
+                    })
+                  }
+                  ariaLabel="Felicità"
+                />
               </div>
 
-              <div className="flex items-center justify-between border-t border-[#283142] pt-2">
-                <span className="text-xs font-semibold text-slate-300">
-                  Lealtà (0–5)
-                </span>
-                <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      updatePokemon(selectedPokemon.instanceId, (p) => ({
-                        ...p,
-                        loyalty: Math.max(0, p.loyalty - 1),
-                      }))
-                    }
-                    aria-label="Riduci Lealtà"
-                    className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-[#303a4f] bg-[#1c222e] text-slate-200 hover:bg-[#262f40]"
-                  >
-                    <Minus className="h-3 w-3" aria-hidden="true" />
-                  </button>
-                  <span className="font-mono-num min-w-[2rem] text-center text-sm font-bold text-slate-100">
-                    {selectedPokemon.loyalty}
+              <div className="space-y-1 border-t border-[var(--pr-border)] pt-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold text-[var(--pr-text-muted)]">
+                    Lealtà (0–5)
                   </span>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      updatePokemon(selectedPokemon.instanceId, (p) => ({
-                        ...p,
-                        loyalty: Math.min(5, p.loyalty + 1),
-                      }))
-                    }
-                    aria-label="Aumenta Lealtà"
-                    className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-[#303a4f] bg-[#1c222e] text-slate-200 hover:bg-[#262f40]"
-                  >
-                    <Plus className="h-3 w-3" aria-hidden="true" />
-                  </button>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        updatePokemon(selectedPokemon.instanceId, (p) => ({
+                          ...p,
+                          loyalty: Math.max(0, p.loyalty - 1),
+                        }))
+                      }
+                      aria-label="Riduci Lealtà"
+                      className="pr-btn-secondary h-7 w-7 p-0"
+                    >
+                      <Minus className="h-3 w-3" aria-hidden="true" />
+                    </button>
+                    <span className="font-mono-num min-w-[1.75rem] text-center text-sm font-bold text-[var(--pr-text)]">
+                      {selectedPokemon.loyalty}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        updatePokemon(selectedPokemon.instanceId, (p) => ({
+                          ...p,
+                          loyalty: Math.min(5, p.loyalty + 1),
+                        }))
+                      }
+                      aria-label="Aumenta Lealtà"
+                      className="pr-btn-secondary h-7 w-7 p-0"
+                    >
+                      <Plus className="h-3 w-3" aria-hidden="true" />
+                    </button>
+                  </div>
                 </div>
+                <StatDots
+                  value={selectedPokemon.loyalty}
+                  max={5}
+                  size="sm"
+                  interactive
+                  onSelect={(nextVal) =>
+                    updatePokemon(selectedPokemon.instanceId, {
+                      loyalty: Math.min(5, Math.max(0, nextVal)),
+                    })
+                  }
+                  ariaLabel="Lealtà"
+                />
               </div>
             </div>
 
             {/* Stati Alterati */}
-            <div className="rounded-xl border border-[#283142] bg-[#10141c] p-3.5 space-y-2">
-              <div className="text-xs font-semibold text-slate-300">
+            <div className="space-y-2 rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface)] p-3.5">
+              <div className="text-xs font-semibold text-[var(--pr-text-muted)]">
                 Stati Alterati
               </div>
               <div className="flex flex-wrap gap-1.5">
                 {selectedPokemon.statuses.length === 0 ? (
-                  <span className="text-xs text-emerald-300">In salute</span>
+                  <span className="text-xs font-medium text-[var(--pr-accent-emerald)]">
+                    In salute
+                  </span>
                 ) : (
                   selectedPokemon.statuses.map((st) => (
                     <span
                       key={st.id}
-                      className="inline-flex items-center gap-1 rounded-md border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 text-xs font-medium text-amber-200"
+                      className="inline-flex items-center gap-1 rounded-md border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/15 px-2 py-0.5 text-xs font-medium text-[var(--pr-accent-gold)]"
                     >
+                      <StatusIcon status={st.id} size={13} className="shrink-0" />
                       <span>{STATUS_LABELS_IT[st.id]}</span>
                       <button
                         type="button"
@@ -3170,7 +3361,7 @@ export function TeamTab({ data }: TeamTabProps) {
                           }))
                         }
                         aria-label={`Rimuovi ${STATUS_LABELS_IT[st.id]}`}
-                        className="rounded hover:text-white"
+                        className="rounded hover:text-[var(--pr-text)]"
                       >
                         <X className="h-3 w-3" aria-hidden="true" />
                       </button>
@@ -3188,7 +3379,7 @@ export function TeamTab({ data }: TeamTabProps) {
                   onChange={(e) =>
                     setStatusToAdd(e.target.value as StatusAilmentId)
                   }
-                  className="min-w-0 flex-1 rounded-md border border-[#303a4f] bg-[#151922] px-2 py-1 text-xs text-slate-200"
+                  className="pr-input min-w-0 flex-1 py-1 text-xs"
                 >
                   {STATUS_LIST.map((s) => (
                     <option key={s} value={s}>
@@ -3199,13 +3390,15 @@ export function TeamTab({ data }: TeamTabProps) {
                 <button
                   type="button"
                   onClick={handleInflictStatus}
-                  className="rounded-md border border-[#303a4f] bg-[#1c222e] px-2.5 py-1 text-xs font-medium text-slate-200 hover:bg-[#262f40]"
+                  className="pr-btn-secondary px-2.5 py-1 text-xs"
                 >
                   Applica
                 </button>
               </div>
               {statusFeedback && (
-                <p className="text-[11px] text-amber-300">{statusFeedback}</p>
+                <p className="text-[11px] text-[var(--pr-accent-gold)]">
+                  {statusFeedback}
+                </p>
               )}
             </div>
           </div>
@@ -3228,10 +3421,10 @@ export function TeamTab({ data }: TeamTabProps) {
             ].map((stat) => (
               <div
                 key={stat.label}
-                className="rounded-lg border border-[#283142] bg-[#10141c] px-3 py-2"
+                className="rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface)] px-3 py-2"
               >
-                <div className="text-[11px] text-slate-400">{stat.label}</div>
-                <div className="font-mono-num text-sm font-bold text-slate-100">
+                <div className="text-[11px] text-[var(--pr-text-muted)]">{stat.label}</div>
+                <div className="font-mono-num text-sm font-bold text-[var(--pr-text)]">
                   {stat.value}
                 </div>
               </div>
@@ -3243,22 +3436,22 @@ export function TeamTab({ data }: TeamTabProps) {
           </div>
 
           {/* Accordion 2: Attributi, Abilità & Statistiche Sociali */}
-          <div className="overflow-hidden rounded-xl border border-[#283142] bg-[#10141c]">
+          <div className="pr-panel-inset overflow-hidden">
             <button
               type="button"
               onClick={() => toggleEditAccordion('stats')}
               aria-expanded={editAccordions.stats}
-              className="flex min-h-12 w-full items-center justify-between gap-2 px-4 py-3 text-left transition-colors hover:bg-[#191f2a]"
+              className="flex min-h-12 w-full items-center justify-between gap-2 px-4 py-3 text-left transition-colors hover:bg-[var(--pr-surface-hover)]"
             >
-              <span className="flex min-w-0 flex-wrap items-center gap-2 text-sm font-bold text-slate-100">
+              <span className="flex min-w-0 flex-wrap items-center gap-2 text-sm font-bold text-[var(--pr-text)]">
                 <span>2. Attributi, Abilità &amp; Statistiche Sociali</span>
                 <span
                   className={`font-mono-num rounded-md border px-2 py-0.5 text-[11px] font-semibold ${
                     spending.attributePointsRemaining > 0 ||
                     spending.socialPointsRemaining > 0 ||
                     spending.skillPointsRemaining > 0
-                      ? 'border-amber-500/40 bg-amber-500/15 text-amber-200'
-                      : 'border-[#283142] bg-[#151922] text-slate-400'
+                      ? 'border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/12 text-[var(--pr-accent-gold)]'
+                      : 'border-[var(--pr-border)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)]'
                   }`}
                 >
                   Attr {spending.attributePointsRemaining} · Soc{' '}
@@ -3267,26 +3460,26 @@ export function TeamTab({ data }: TeamTabProps) {
                 </span>
               </span>
               <ChevronDown
-                className={`h-4 w-4 shrink-0 text-slate-400 transition-transform ${
+                className={`h-4 w-4 shrink-0 text-[var(--pr-text-muted)] transition-transform ${
                   editAccordions.stats ? 'rotate-180' : ''
                 }`}
                 aria-hidden="true"
               />
             </button>
             {editAccordions.stats && (
-              <div className="space-y-5 border-t border-[#283142] p-3.5 sm:p-4">
+              <div className="space-y-5 border-t border-[var(--pr-border)] p-3.5 sm:p-4">
           {/* Attributes & Social Attributes */}
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
             <div className="space-y-2.5">
               <div className="flex items-center justify-between">
-                <h2 className="text-base font-bold text-slate-100">
+                <h2 className="font-display text-base font-bold text-[var(--pr-text)]">
                   Attributi Fisici &amp; Mentali
                 </h2>
                 <span
                   className={`font-mono-num rounded-md border px-2 py-0.5 text-xs font-semibold ${
                     spending.attributePointsRemaining > 0
-                      ? 'border-amber-500/40 bg-amber-500/15 text-amber-200'
-                      : 'border-[#283142] bg-[#10141c] text-slate-400'
+                      ? 'border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/12 text-[var(--pr-accent-gold)]'
+                      : 'border-[var(--pr-border)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)]'
                   }`}
                 >
                   Rimasti: {spending.attributePointsRemaining} /{' '}
@@ -3297,7 +3490,7 @@ export function TeamTab({ data }: TeamTabProps) {
                 {PHYSICAL_ATTRS.map(({ key, label }) => {
                   const vitBoost = selectedPokemon.vitaminBoosts?.[key] ?? 0;
                   return (
-                    <DotTrack
+                    <CorebookStatRow
                       key={key}
                       label={label}
                       value={selectedPokemon.attributes[key]}
@@ -3311,6 +3504,7 @@ export function TeamTab({ data }: TeamTabProps) {
                         selectedPokemon.rank,
                         key,
                       )}
+                      bonus={vitBoost}
                       helperText={vitBoost > 0 ? `💊 +${vitBoost}` : undefined}
                       canIncrement={spending.attributePointsRemaining > 0}
                       onIncrement={() => handleChangeAttr(key, 1)}
@@ -3320,14 +3514,14 @@ export function TeamTab({ data }: TeamTabProps) {
                 })}
               </div>
               {(ownedVitamins.length > 0 || selectedVitaminsUsed > 0) && (
-                <div className="rounded-xl border border-[#283142] bg-[#10141c] p-2.5 text-xs">
+                <div className="rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface)] p-2.5 text-xs">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-semibold text-emerald-200">
+                    <span className="font-semibold text-[var(--pr-accent-emerald)]">
                       💊 Vitamine ({selectedVitaminsUsed}/
                       {MAX_TOTAL_VITAMINS_PER_POKEMON})
                     </span>
                     {uiRole === 'master' && ownedVitamins.length > 0 && (
-                      <label className="flex cursor-pointer items-center gap-1.5 text-[11px] text-amber-200">
+                      <label className="flex cursor-pointer items-center gap-1.5 text-[11px] text-[var(--pr-accent-gold)]">
                         <input
                           type="checkbox"
                           checked={masterVitaminOverride}
@@ -3351,10 +3545,10 @@ export function TeamTab({ data }: TeamTabProps) {
                             disabled={vitaminBusy}
                             onClick={() => void handleQuickUseVitamin(vit)}
                             title={vit.effectIt}
-                            className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/35 bg-emerald-500/15 px-2.5 py-1 text-[11px] font-semibold text-emerald-100 hover:bg-emerald-500/25 disabled:opacity-40"
+                            className="inline-flex items-center gap-1 rounded-lg border border-[var(--pr-accent-emerald)]/40 bg-[var(--pr-accent-emerald)]/12 px-2.5 py-1 text-[11px] font-semibold text-[var(--pr-text)] hover:bg-[var(--pr-accent-emerald)]/22 disabled:opacity-40"
                           >
                             <span>{vit.nameIt}</span>
-                            <span className="font-mono-num text-emerald-300">
+                            <span className="font-mono-num text-[var(--pr-accent-emerald)]">
                               ×{qty}
                             </span>
                           </button>
@@ -3368,14 +3562,14 @@ export function TeamTab({ data }: TeamTabProps) {
 
             <div className="space-y-2.5">
               <div className="flex items-center justify-between">
-                <h2 className="text-base font-bold text-slate-100">
+                <h2 className="font-display text-base font-bold text-[var(--pr-text)]">
                   Attributi Sociali
                 </h2>
                 <span
                   className={`font-mono-num rounded-md border px-2 py-0.5 text-xs font-semibold ${
                     spending.socialPointsRemaining > 0
-                      ? 'border-amber-500/40 bg-amber-500/15 text-amber-200'
-                      : 'border-[#283142] bg-[#10141c] text-slate-400'
+                      ? 'border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/12 text-[var(--pr-accent-gold)]'
+                      : 'border-[var(--pr-border)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)]'
                   }`}
                 >
                   Rimasti: {spending.socialPointsRemaining} /{' '}
@@ -3384,9 +3578,17 @@ export function TeamTab({ data }: TeamTabProps) {
               </div>
               <div className="space-y-2">
                 {SOCIAL_ATTRS.map(({ key, label }) => (
-                  <DotTrack
+                  <CorebookStatRow
                     key={key}
                     label={label}
+                    icon={
+                      <ContestCategoryIcon
+                        category={key}
+                        size={15}
+                        className="text-[var(--pr-accent-teal)]"
+                        title={label}
+                      />
+                    }
                     value={selectedPokemon.socialAttributes[key]}
                     min={1}
                     max={5}
@@ -3402,14 +3604,14 @@ export function TeamTab({ data }: TeamTabProps) {
           {/* Skills */}
           <div className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-base font-bold text-slate-100">
+              <h2 className="font-display text-base font-bold text-[var(--pr-text)]">
                 Abilità (Limite Rango: max {spending.skillLimit})
               </h2>
               <span
                 className={`font-mono-num rounded-md border px-2 py-0.5 text-xs font-semibold ${
                   spending.skillPointsRemaining > 0
-                    ? 'border-amber-500/40 bg-amber-500/15 text-amber-200'
-                    : 'border-[#283142] bg-[#10141c] text-slate-400'
+                    ? 'border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/12 text-[var(--pr-accent-gold)]'
+                    : 'border-[var(--pr-border)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)]'
                 }`}
               >
                 Punti Rimasti: {spending.skillPointsRemaining} /{' '}
@@ -3420,11 +3622,11 @@ export function TeamTab({ data }: TeamTabProps) {
             <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
               {SKILL_GROUPS.map((group) => (
                 <div key={group.title} className="space-y-2">
-                  <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                  <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--pr-text-muted)]">
                     {group.title}
                   </h3>
                   {group.items.map(({ key, label }) => (
-                    <DotTrack
+                    <CorebookStatRow
                       key={key}
                       label={label}
                       value={selectedPokemon.skills[key] ?? 0}
@@ -3445,40 +3647,40 @@ export function TeamTab({ data }: TeamTabProps) {
           </div>
 
           {/* Accordion 3: Mosse Conosciute, Learnset, Ricorda Mossa / Tutor */}
-          <div className="overflow-hidden rounded-xl border border-[#283142] bg-[#10141c]">
+          <div className="pr-panel-inset overflow-hidden">
             <button
               type="button"
               onClick={() => toggleEditAccordion('moves')}
               aria-expanded={editAccordions.moves}
-              className="flex min-h-12 w-full items-center justify-between gap-2 px-4 py-3 text-left transition-colors hover:bg-[#191f2a]"
+              className="flex min-h-12 w-full items-center justify-between gap-2 px-4 py-3 text-left transition-colors hover:bg-[var(--pr-surface-hover)]"
             >
-              <span className="flex min-w-0 flex-wrap items-center gap-2 text-sm font-bold text-slate-100">
+              <span className="flex min-w-0 flex-wrap items-center gap-2 text-sm font-bold text-[var(--pr-text)]">
                 <span>
                   3. Mosse Conosciute, Learnset, Ricorda Mossa / Tutor
                 </span>
-                <span className="font-mono-num rounded-md border border-[#283142] bg-[#151922] px-2 py-0.5 text-[11px] font-semibold text-slate-300">
+                <span className="font-mono-num rounded-md border border-[var(--pr-border)] bg-[var(--pr-surface)] px-2 py-0.5 text-[11px] font-semibold text-[var(--pr-text-muted)]">
                   {selectedPokemon.knownMoveIds.length}/{derived.maxKnownMoves}{' '}
                   mosse
                 </span>
               </span>
               <ChevronDown
-                className={`h-4 w-4 shrink-0 text-slate-400 transition-transform ${
+                className={`h-4 w-4 shrink-0 text-[var(--pr-text-muted)] transition-transform ${
                   editAccordions.moves ? 'rotate-180' : ''
                 }`}
                 aria-hidden="true"
               />
             </button>
             {editAccordions.moves && (
-              <div className="border-t border-[#283142] p-3.5 sm:p-4">
+              <div className="border-t border-[var(--pr-border)] p-3.5 sm:p-4">
           {/* Known Moves */}
-          <div className="space-y-3 border-t border-[#283142] pt-5">
+          <div className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <h2 className="text-base font-bold text-slate-100">
+                <h2 className="font-display text-base font-bold text-[var(--pr-text)]">
                   Mosse Conosciute ({selectedPokemon.knownMoveIds.length}/
                   {derived.maxKnownMoves})
                 </h2>
-                <p className="text-xs text-slate-400">
+                <p className="text-xs text-[var(--pr-text-muted)]">
                   Limite massimo = Percezione + 3 ({selectedPokemon.attributes.insight}{' '}
                   + 3 = {derived.maxKnownMoves}).
                 </p>
@@ -3486,15 +3688,15 @@ export function TeamTab({ data }: TeamTabProps) {
               <button
                 type="button"
                 onClick={handleOpenMovesModal}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-[#303a4f] bg-[#1c222e] px-3.5 py-2 text-xs font-semibold text-slate-100 hover:bg-[#262f40]"
+                className="pr-btn-secondary px-3.5 py-2 text-xs"
               >
-                <BookOpen className="h-4 w-4 text-amber-400" aria-hidden="true" />
+                <BookOpen className="h-4 w-4 text-[var(--pr-accent-gold)]" aria-hidden="true" />
                 <span>Gestisci Mosse</span>
               </button>
             </div>
 
             {selectedPokemon.knownMoveIds.length === 0 ? (
-              <p className="text-sm text-slate-400">
+              <p className="text-sm text-[var(--pr-text-muted)]">
                 Nessuna mossa assegnata. Apri &ldquo;Gestisci Mosse&rdquo; per
                 imparare le mosse del tuo Rango.
               </p>
@@ -3518,11 +3720,17 @@ export function TeamTab({ data }: TeamTabProps) {
                   return (
                     <div
                       key={move.id}
-                      className="flex flex-col justify-between gap-2 rounded-xl border border-[#283142] bg-[#10141c] p-3.5"
+                      className="flex flex-col justify-between gap-2 rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface)] p-3.5"
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="font-display text-sm font-bold text-slate-100">
-                          {move.nameIt}
+                        <span className="font-display inline-flex items-center gap-1.5 text-sm font-bold text-[var(--pr-text)]">
+                          <MoveCategoryIcon
+                            category={move.category}
+                            size={15}
+                            className="shrink-0 text-[var(--pr-text-muted)]"
+                            title={catIt}
+                          />
+                          <span>{move.nameIt}</span>
                         </span>
                         <div className="flex items-center gap-1.5">
                           <TypeBadge
@@ -3530,16 +3738,19 @@ export function TeamTab({ data }: TeamTabProps) {
                             typeChart={data.typeChart}
                             size="sm"
                           />
-                          <span className="rounded-md border border-[#303a4f] bg-[#151922] px-2 py-0.5 text-[11px] font-medium text-slate-300">
-                            {catIt}
-                            {move.power > 0 ? ` • Pot ${move.power}` : ''}
+                          <span className="font-mono-num inline-flex items-center gap-1 rounded-md border border-[var(--pr-border)] bg-[var(--pr-surface-alt)] px-2 py-0.5 text-[11px] font-medium text-[var(--pr-text-muted)]">
+                            <span>{catIt}</span>
+                            {move.power > 0 ? `• Pot ${move.power}` : ''}
                           </span>
                         </div>
                       </div>
-                      <div className="text-xs text-slate-400">
-                        Precisione: <span className="text-slate-200">{accFormula}</span>
+                      <div className="text-xs text-[var(--pr-text-muted)]">
+                        Precisione:{' '}
+                        <span className="font-mono-num font-medium text-[var(--pr-text)]">
+                          {accFormula}
+                        </span>
                       </div>
-                      <p className="text-xs text-slate-300">{move.effectIt}</p>
+                      <p className="text-xs text-[var(--pr-text-muted)]">{move.effectIt}</p>
                     </div>
                   );
                 })}
@@ -3552,52 +3763,53 @@ export function TeamTab({ data }: TeamTabProps) {
 
           {/* Accordion 4: Progressione */}
           <div
-            className={`overflow-hidden rounded-xl border ${
+            className={`pr-panel-inset overflow-hidden ${
               selectedEvolutionReadiness?.isReady ||
               selectedPokemon.trainingPoints > 0
-                ? 'border-amber-500/45 bg-amber-500/5'
-                : 'border-[#283142] bg-[#10141c]'
+                ? 'border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/8'
+                : ''
             }`}
           >
             <button
               type="button"
               onClick={() => toggleEditAccordion('progression')}
               aria-expanded={editAccordions.progression}
-              className="flex min-h-12 w-full items-center justify-between gap-2 px-4 py-3 text-left transition-colors hover:bg-[#191f2a]"
+              className="flex min-h-12 w-full items-center justify-between gap-2 px-4 py-3 text-left transition-colors hover:bg-[var(--pr-surface-hover)]"
             >
-              <span className="flex min-w-0 flex-wrap items-center gap-2 text-sm font-bold text-slate-100">
+              <span className="flex min-w-0 flex-wrap items-center gap-2 text-sm font-bold text-[var(--pr-text)]">
                 <span>
                   4. Progressione: Level Up, Evoluzione, Vitamine, Superare i
                   Limiti &amp; Riallenamento
                 </span>
                 {selectedEvolutionReadiness?.isReady && (
-                  <span className="rounded-full border border-purple-400/50 bg-purple-500/20 px-2 py-0.5 text-[10px] font-bold text-purple-200">
+                  <span className="rounded-full border border-[var(--pr-accent-violet)]/50 bg-[var(--pr-accent-violet)]/15 px-2 py-0.5 text-[10px] font-bold text-[var(--pr-accent-violet)]">
                     ✨ Pronto ad evolversi
                   </span>
                 )}
                 {selectedPokemon.trainingPoints > 0 && (
-                  <span className="font-mono-num rounded-full border border-amber-400/50 bg-amber-500/20 px-2 py-0.5 text-[10px] font-bold text-amber-200">
+                  <span className="font-mono-num rounded-full border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/15 px-2 py-0.5 text-[10px] font-bold text-[var(--pr-accent-gold)]">
                     {selectedPokemon.trainingPoints} PA
                   </span>
                 )}
               </span>
               <ChevronDown
-                className={`h-4 w-4 shrink-0 text-slate-400 transition-transform ${
+                className={`h-4 w-4 shrink-0 text-[var(--pr-text-muted)] transition-transform ${
                   editAccordions.progression ? 'rotate-180' : ''
                 }`}
                 aria-hidden="true"
               />
             </button>
             {editAccordions.progression && (
-              <div className="grid grid-cols-1 gap-3 border-t border-[#283142] p-3.5 sm:grid-cols-2 sm:p-4">
+              <div className="grid grid-cols-1 gap-3 border-t border-[var(--pr-border)] p-3.5 sm:grid-cols-2 sm:p-4">
                 {/* Level Up / Rank Up */}
-                <div className="space-y-2 rounded-xl border border-[#283142] bg-[#151922] p-3">
-                  <div className="text-xs font-bold uppercase tracking-wider text-slate-300">
-                    Level Up / Rango
+                <div className="space-y-2 rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface)] p-3">
+                  <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[var(--pr-text)]">
+                    <RankIcon rank={selectedPokemon.rank} size={15} className="text-[var(--pr-accent-emerald)]" />
+                    <span>Level Up / Rango</span>
                   </div>
-                  <p className="text-xs text-slate-400">
+                  <p className="text-xs text-[var(--pr-text-muted)]">
                     Rango attuale:{' '}
-                    <strong className="text-slate-100">
+                    <strong className="text-[var(--pr-text)]">
                       {RANK_CONFIGS[selectedPokemon.rank].nameIt}
                     </strong>
                     {nextRankConfig
@@ -3610,18 +3822,19 @@ export function TeamTab({ data }: TeamTabProps) {
                       onClick={handleRankUp}
                       className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-500"
                     >
-                      <ArrowUpCircle className="h-3.5 w-3.5" aria-hidden="true" />
+                      <RankIcon rank={nextRankConfig.id} size={14} />
                       <span>Promuovi a {nextRankConfig.nameIt}</span>
                     </button>
                   )}
                 </div>
 
                 {/* Evoluzione */}
-                <div className="space-y-2 rounded-xl border border-[#283142] bg-[#151922] p-3">
-                  <div className="text-xs font-bold uppercase tracking-wider text-purple-300">
-                    Evoluzione
+                <div className="space-y-2 rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface)] p-3">
+                  <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[var(--pr-accent-violet)]">
+                    <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Evoluzione</span>
                   </div>
-                  <p className="text-xs text-slate-400">
+                  <p className="text-xs text-[var(--pr-text-muted)]">
                     {selectedEvolutionReadiness?.isReady
                       ? selectedEvolutionReadiness.summaryIt
                       : selectedSpecies.evolutionInfoIt || 'Verifica i requisiti di evoluzione.'}
@@ -3650,7 +3863,7 @@ export function TeamTab({ data }: TeamTabProps) {
                                 stoneId,
                               )
                             }
-                            className="inline-flex min-h-9 items-center gap-1 rounded-lg bg-purple-600 px-2.5 py-1.5 text-xs font-bold text-white hover:bg-purple-500"
+                            className="inline-flex min-h-9 items-center gap-1 rounded-lg bg-[var(--pr-accent-violet)] px-2.5 py-1.5 text-xs font-bold text-white hover:opacity-90"
                           >
                             <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
                             <span>
@@ -3662,7 +3875,7 @@ export function TeamTab({ data }: TeamTabProps) {
                     <button
                       type="button"
                       onClick={handleOpenEvolveModal}
-                      className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-purple-500/45 bg-purple-500/15 px-3 py-1.5 text-xs font-semibold text-purple-200 hover:bg-purple-500/25"
+                      className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-[var(--pr-accent-violet)]/50 bg-[var(--pr-accent-violet)]/15 px-3 py-1.5 text-xs font-semibold text-[var(--pr-accent-violet)] hover:bg-[var(--pr-accent-violet)]/25"
                     >
                       <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
                       <span>Apri Evoluzione</span>
@@ -3671,18 +3884,18 @@ export function TeamTab({ data }: TeamTabProps) {
                 </div>
 
                 {/* Vitamine & Superare i Limiti */}
-                <div className="space-y-2 rounded-xl border border-[#283142] bg-[#151922] p-3">
-                  <div className="text-xs font-bold uppercase tracking-wider text-slate-300">
+                <div className="space-y-2 rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface)] p-3">
+                  <div className="text-xs font-bold uppercase tracking-wider text-[var(--pr-text)]">
                     Vitamine &amp; Superare i Limiti
                   </div>
-                  <p className="text-xs text-slate-400">
+                  <p className="text-xs text-[var(--pr-text-muted)]">
                     Vitamine usate:{' '}
-                    <strong className="font-mono-num text-slate-100">
+                    <strong className="font-mono-num text-[var(--pr-text)]">
                       {selectedVitaminsUsed}/{MAX_TOTAL_VITAMINS_PER_POKEMON}
                     </strong>{' '}
                     (gestibili direttamente dagli Attributi e dal pulsante PS).
                   </p>
-                  <p className="text-xs text-slate-400">
+                  <p className="text-xs text-[var(--pr-text-muted)]">
                     Superare i Limiti:{' '}
                     {nextRankId &&
                     canOvercomeLimits(
@@ -3690,7 +3903,7 @@ export function TeamTab({ data }: TeamTabProps) {
                       selectedSpecies,
                       nextRankId,
                     ).allowed ? (
-                      <span className="font-semibold text-emerald-300">
+                      <span className="font-semibold text-[var(--pr-accent-emerald)]">
                         Disponibile — apri Gestisci Mosse
                       </span>
                     ) : (
@@ -3700,7 +3913,7 @@ export function TeamTab({ data }: TeamTabProps) {
                   <button
                     type="button"
                     onClick={handleOpenMovesModal}
-                    className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-[#303a4f] bg-[#1c222e] px-3 py-1.5 text-xs font-semibold text-slate-200 hover:bg-[#262f40]"
+                    className="pr-btn-secondary min-h-9 px-3 py-1.5 text-xs"
                   >
                     <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
                     <span>Apri Learnset / Supera Limiti</span>
@@ -3708,17 +3921,17 @@ export function TeamTab({ data }: TeamTabProps) {
                 </div>
 
                 {/* Riallenamento */}
-                <div className="space-y-2 rounded-xl border border-[#283142] bg-[#151922] p-3">
-                  <div className="text-xs font-bold uppercase tracking-wider text-sky-300">
+                <div className="space-y-2 rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface)] p-3">
+                  <div className="text-xs font-bold uppercase tracking-wider text-[var(--pr-accent-sky)]">
                     Riallenamento (pag. 116)
                   </div>
-                  <p className="text-xs text-slate-400">
+                  <p className="text-xs text-[var(--pr-text-muted)]">
                     PA disponibili:{' '}
-                    <strong className="font-mono-num text-amber-200">
+                    <strong className="font-mono-num text-[var(--pr-accent-gold)]">
                       {selectedPokemon.trainingPoints}
                     </strong>{' '}
                     · Costo reset punti di Rango:{' '}
-                    <strong className="font-mono-num text-slate-100">
+                    <strong className="font-mono-num text-[var(--pr-text)]">
                       {getRetrainTpCost(selectedPokemon.rank)} PA
                     </strong>
                     .
@@ -3730,7 +3943,7 @@ export function TeamTab({ data }: TeamTabProps) {
                       selectedPokemon.trainingPoints <
                       getRetrainTpCost(selectedPokemon.rank)
                     }
-                    className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-sky-500/40 bg-sky-500/15 px-3 py-1.5 text-xs font-semibold text-sky-200 hover:bg-sky-500/25 disabled:cursor-not-allowed disabled:opacity-45"
+                    className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-[var(--pr-accent-sky)]/45 bg-[var(--pr-accent-sky)]/15 px-3 py-1.5 text-xs font-semibold text-[var(--pr-accent-sky)] hover:bg-[var(--pr-accent-sky)]/25 disabled:cursor-not-allowed disabled:opacity-45"
                   >
                     <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
                     <span>
@@ -3741,6 +3954,7 @@ export function TeamTab({ data }: TeamTabProps) {
               </div>
             )}
           </div>
+          </div>
         </section>
       )}
 
@@ -3748,19 +3962,19 @@ export function TeamTab({ data }: TeamTabProps) {
       {effectiveSubTab === 'compagni' && isLive && roomDoc && (
         <section
           aria-label="Squadre dei partecipanti nella Stanza Live"
-          className="space-y-4 rounded-2xl border border-emerald-500/30 bg-[#151922] p-5"
+          className="pr-card-editorial"
         >
-          <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="pr-sheet-header">
             <div className="flex items-center gap-2">
               <Radio
-                className="h-4 w-4 text-emerald-400 animate-pulse"
+                className="h-4 w-4 animate-pulse text-[var(--pr-accent-emerald)]"
                 aria-hidden="true"
               />
-              <h2 className="text-base font-bold text-slate-100">
+              <h2 className="font-display text-base font-bold text-[var(--pr-text)]">
                 Squadre nella Stanza Live ({roomCode})
               </h2>
             </div>
-            <span className="inline-flex items-center gap-1 text-xs text-slate-400">
+            <span className="inline-flex items-center gap-1 text-xs font-normal text-[var(--pr-text-muted)]">
               <Users className="h-3.5 w-3.5" aria-hidden="true" />
               <span>
                 {otherParticipants.length === 0
@@ -3774,10 +3988,11 @@ export function TeamTab({ data }: TeamTabProps) {
             </span>
           </div>
 
+          <div className="space-y-4 p-4 sm:p-5">
           {otherParticipants.length === 0 ? (
-            <p className="text-xs text-slate-400">
+            <p className="text-xs text-[var(--pr-text-muted)]">
               Quando altri giocatori entreranno con il codice{' '}
-              <code className="font-mono-num text-emerald-300">{roomCode}</code>
+              <code className="font-mono-num font-semibold text-[var(--pr-accent-emerald)]">{roomCode}</code>
               , le loro squadre appariranno qui in tempo reale e saranno
               selezionabili in Arena.
             </p>
@@ -3788,18 +4003,18 @@ export function TeamTab({ data }: TeamTabProps) {
                 return (
                   <div
                     key={participant.playerId}
-                    className="space-y-3 rounded-xl border border-[#283142] bg-[#10141c] p-4"
+                    className="pr-panel-inset space-y-3 p-4"
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-sm font-bold text-slate-100">
+                        <span className="font-display text-sm font-bold text-[var(--pr-text)]">
                           {participant.trainerName}
                         </span>
                         <span
                           className={`inline-flex items-center gap-1 rounded px-2 py-0.5 text-[10px] font-semibold ${
                             participant.role === 'master'
-                              ? 'bg-amber-500/20 text-amber-200'
-                              : 'bg-[#1c222e] text-slate-300'
+                              ? 'bg-[var(--pr-accent-gold)]/15 text-[var(--pr-accent-gold)]'
+                              : 'bg-[var(--pr-surface-alt)] text-[var(--pr-text-muted)]'
                           }`}
                         >
                           {participant.role === 'master' && (
@@ -3809,13 +4024,13 @@ export function TeamTab({ data }: TeamTabProps) {
                         </span>
                         <RankBadge rank={participant.trainerRank} />
                       </div>
-                      <span className="font-mono-num text-xs text-slate-400">
+                      <span className="font-mono-num text-xs text-[var(--pr-text-muted)]">
                         {participant.team.length} Pokémon
                       </span>
                     </div>
 
                     {participant.team.length === 0 ? (
-                      <p className="text-xs text-slate-500">
+                      <p className="text-xs text-[var(--pr-text-subtle)]">
                         Nessun Pokémon in squadra al momento.
                       </p>
                     ) : (
@@ -3828,7 +4043,7 @@ export function TeamTab({ data }: TeamTabProps) {
                           const maxHp = stats?.maxHp ?? Math.max(1, pkmn.currentHp);
                           const hpPct = Math.min(
                             100,
-                            Math.round((pkmn.currentHp / maxHp) * 100),
+                            Math.max(0, Math.round((pkmn.currentHp / maxHp) * 100)),
                           );
                           const refId = makeCombatantRef(
                             participant.playerId,
@@ -3838,7 +4053,7 @@ export function TeamTab({ data }: TeamTabProps) {
                           return (
                             <div
                               key={pkmn.instanceId}
-                              className="flex flex-col justify-between gap-2 rounded-lg border border-[#283142] bg-[#151922] p-3"
+                              className="flex flex-col justify-between gap-2 rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface)] p-3"
                             >
                               <div>
                                 <div className="flex items-start justify-between gap-2">
@@ -3851,10 +4066,10 @@ export function TeamTab({ data }: TeamTabProps) {
                                       size="sm"
                                     />
                                     <div className="min-w-0">
-                                      <div className="font-display truncate text-sm font-bold text-slate-100">
+                                      <div className="font-display truncate text-sm font-bold text-[var(--pr-text)]">
                                         {pkmn.nickname}
                                       </div>
-                                      <div className="truncate text-[11px] text-slate-400">
+                                      <div className="truncate text-[11px] text-[var(--pr-text-muted)]">
                                         {sp?.name ?? pkmn.speciesId}
                                       </div>
                                     </div>
@@ -3878,27 +4093,30 @@ export function TeamTab({ data }: TeamTabProps) {
 
                               <div className="space-y-1.5">
                                 <div className="flex items-center justify-between text-[11px]">
-                                  <span className="font-mono-num text-slate-300">
+                                  <span className="font-mono-num inline-flex items-center gap-1 text-[var(--pr-text-muted)]">
+                                    <HpHeartIcon size={11} className="shrink-0 text-[var(--pr-accent-crimson)]" />
                                     PS {pkmn.currentHp}/{maxHp}
                                   </span>
                                   {pkmn.statuses.length > 0 && (
-                                    <span className="text-amber-300">
-                                      {pkmn.statuses
-                                        .map((st) => STATUS_LABELS_IT[st.id])
-                                        .join(', ')}
+                                    <span className="inline-flex items-center gap-1 text-[var(--pr-accent-gold)]">
+                                      {pkmn.statuses.slice(0, 3).map((st) => (
+                                        <StatusIcon
+                                          key={st.id}
+                                          status={st.id}
+                                          size={12}
+                                          title={STATUS_LABELS_IT[st.id]}
+                                        />
+                                      ))}
                                     </span>
                                   )}
                                 </div>
-                                <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#1c222e]">
+                                <div className="pr-hp-track h-1.5">
                                   <div
-                                    className={`h-full ${
-                                      hpPct > 50
-                                        ? 'bg-emerald-500'
-                                        : hpPct > 20
-                                          ? 'bg-amber-400'
-                                          : 'bg-red-500'
-                                    }`}
-                                    style={{ width: `${hpPct}%` }}
+                                    className="pr-hp-fill"
+                                    style={{
+                                      width: `${hpPct}%`,
+                                      backgroundColor: hpFillColor(hpPct),
+                                    }}
                                   />
                                 </div>
 
@@ -3909,7 +4127,7 @@ export function TeamTab({ data }: TeamTabProps) {
                                       void setRoomAttacker(refId);
                                       setActiveTab('arena');
                                     }}
-                                    className="flex-1 rounded border border-[#303a4f] bg-[#1c222e] px-2 py-1 text-[11px] font-semibold text-slate-200 hover:bg-[#262f40]"
+                                    className="pr-btn-secondary flex-1 px-2 py-1 text-[11px]"
                                   >
                                     Attaccante
                                   </button>
@@ -3919,7 +4137,7 @@ export function TeamTab({ data }: TeamTabProps) {
                                       void setRoomDefender(refId);
                                       setActiveTab('arena');
                                     }}
-                                    className="flex-1 rounded border border-[#303a4f] bg-[#1c222e] px-2 py-1 text-[11px] font-semibold text-slate-200 hover:bg-[#262f40]"
+                                    className="pr-btn-secondary flex-1 px-2 py-1 text-[11px]"
                                   >
                                     Difensore
                                   </button>
@@ -3935,52 +4153,55 @@ export function TeamTab({ data }: TeamTabProps) {
               })}
             </div>
           )}
+          </div>
         </section>
       )}
 
       {/* Blocco 3 (alpha-1.0.S + v3.0-H): Fuori-Lotta — Centro Pokémon, Allenamento, Riposo/Accampamento & Pensione */}
       {effectiveSubTab === 'uova' && (
-      <details open className="rounded-2xl border border-[#283142] bg-[#151922] p-4">
-        <summary className="flex flex-wrap cursor-pointer list-none items-center justify-between gap-2 text-sm font-bold text-slate-100">
-          <span className="inline-flex items-center gap-2">
-            <Sparkles className="h-4 w-4 text-emerald-400" aria-hidden="true" />
+      <details open className="pr-card-editorial group">
+        <summary className="pr-sheet-header flex-wrap cursor-pointer list-none transition-colors hover:bg-[var(--pr-surface-hover)] [&::-webkit-details-marker]:hidden">
+          <span className="inline-flex items-center gap-2 text-sm font-bold text-[var(--pr-text)]">
+            <Sparkles className="h-4 w-4 text-[var(--pr-accent-emerald)]" aria-hidden="true" />
             Attività Fuori-Lotta (Centro Pokémon, Allenamento, Riposo /
             Accampamento &amp; Pensione)
           </span>
-          <span className="flex flex-wrap items-center gap-2 text-[11px] font-normal text-slate-400">
+          <span className="flex flex-wrap items-center gap-2 text-[11px] font-normal text-[var(--pr-text-muted)]">
             {injuredPokemonCount > 0 && (
-              <span className="rounded border border-rose-500/35 bg-rose-500/10 px-1.5 py-0.5 font-semibold text-rose-200">
-                🩺 {injuredPokemonCount} ferit
+              <span className="inline-flex items-center gap-1 rounded border border-[var(--pr-accent-crimson)]/40 bg-[var(--pr-accent-crimson)]/12 px-1.5 py-0.5 font-semibold text-[var(--pr-accent-crimson)]">
+                <HpHeartIcon size={11} className="shrink-0" />
+                {injuredPokemonCount} ferit
                 {injuredPokemonCount === 1 ? 'o' : 'i'}
               </span>
             )}
             {readyEggsCount > 0 && (
-              <span className="rounded border border-amber-400/45 bg-amber-500/15 px-1.5 py-0.5 font-semibold text-amber-200">
+              <span className="rounded border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/15 px-1.5 py-0.5 font-semibold text-[var(--pr-accent-gold)]">
                 🐣 {readyEggsCount}{' '}
                 {readyEggsCount === 1 ? 'Uovo pronto' : 'Uova pronte'}
               </span>
             )}
-            <span>
+            <span className="font-mono-num">
               Razioni Cibo:{' '}
               {getInventoryCount(normalizedTrainer, 'cibo-pokemon')}
             </span>
           </span>
         </summary>
 
-        <div className="mt-3 space-y-3 border-t border-[#283142] pt-3">
+        <div className="space-y-3 p-4">
           {outOfCombatNotice && (
-            <p className="rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-100">
+            <p className="rounded-xl border border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-accent-emerald)]/12 px-3 py-2 text-xs text-[var(--pr-text)]">
               {outOfCombatNotice}
             </p>
           )}
 
           <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
             {/* Centro Pokémon 1-clic */}
-            <div className="space-y-2 rounded-xl border border-emerald-500/30 bg-[#10141c] p-3">
-              <div className="text-[11px] font-bold uppercase tracking-wider text-emerald-300">
-                🏥 Centro Pokémon (1-clic)
+            <div className="pr-panel-inset space-y-2 border-[var(--pr-accent-emerald)]/35 p-3">
+              <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[var(--pr-accent-emerald)]">
+                <HpHeartIcon size={13} className="shrink-0" />
+                <span>Centro Pokémon (1-clic)</span>
               </div>
-              <div className="space-y-1.5 text-xs text-slate-300">
+              <div className="space-y-1.5 text-xs text-[var(--pr-text-muted)]">
                 <label className="flex cursor-pointer items-center gap-2">
                   <input
                     type="checkbox"
@@ -4010,18 +4231,19 @@ export function TeamTab({ data }: TeamTabProps) {
                     (!centerIncludePcBox || box.length === 0))
                 }
                 onClick={() => void handlePokemonCenterHeal()}
-                className="w-full rounded-lg bg-emerald-500/25 px-3 py-1.5 text-xs font-bold text-emerald-100 hover:bg-emerald-500/35 disabled:opacity-50"
+                className="w-full rounded-lg border border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-accent-emerald)]/15 px-3 py-1.5 text-xs font-bold text-[var(--pr-accent-emerald)] transition-colors hover:bg-[var(--pr-accent-emerald)]/25 disabled:opacity-50"
               >
                 {centerBusy
                   ? 'Cura in corso...'
-                  : '🏥 Cura al 100% (PS, PV, Stati, Letali)'}
+                  : 'Cura al 100% (PS, PV, Stati, Letali)'}
               </button>
             </div>
 
             {/* Sessione di Allenamento */}
-            <div className="space-y-2 rounded-xl border border-[#283142] bg-[#10141c] p-3">
-              <div className="text-[11px] font-bold uppercase tracking-wider text-amber-300">
-                Sessione di Allenamento (p. 113)
+            <div className="pr-panel-inset space-y-2 p-3">
+              <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[var(--pr-accent-gold)]">
+                <D6SuccessIcon size={14} className="shrink-0" />
+                <span>Sessione di Allenamento (p. 113)</span>
               </div>
               {selectedPokemon ? (
                 <>
@@ -4032,7 +4254,7 @@ export function TeamTab({ data }: TeamTabProps) {
                       onChange={(e) =>
                         setTrainAttr(e.target.value as PhysicalAttributeKey)
                       }
-                      className="rounded-lg border border-[#303a4f] bg-[#151922] px-2 py-1 text-xs text-slate-100"
+                      className="pr-input px-2 py-1 text-xs"
                     >
                       {PHYSICAL_ATTRS.map((a) => (
                         <option key={a.key} value={a.key}>
@@ -4046,7 +4268,7 @@ export function TeamTab({ data }: TeamTabProps) {
                       onChange={(e) =>
                         setTrainSkill(e.target.value as PokemonSkillKey)
                       }
-                      className="rounded-lg border border-[#303a4f] bg-[#151922] px-2 py-1 text-xs text-slate-100"
+                      className="pr-input px-2 py-1 text-xs"
                     >
                       {SKILL_GROUPS.flatMap((g) => g.items).map((sk) => (
                         <option key={sk.key} value={sk.key}>
@@ -4072,24 +4294,25 @@ export function TeamTab({ data }: TeamTabProps) {
                       if (isLive) void appendRoomLog('info', res.summaryText);
                       else appendCombatLog('info', res.summaryText);
                     }}
-                    className="w-full rounded-lg bg-amber-500/20 px-3 py-1.5 text-xs font-bold text-amber-200 hover:bg-amber-500/30"
+                    className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/15 px-3 py-1.5 text-xs font-bold text-[var(--pr-accent-gold)] transition-colors hover:bg-[var(--pr-accent-gold)]/25"
                   >
-                    Allena {selectedPokemon.nickname} (+PA / Legame)
+                    <D6SuccessIcon size={13} className="shrink-0" />
+                    <span>Allena {selectedPokemon.nickname} (+PA / Legame)</span>
                   </button>
                 </>
               ) : (
-                <p className="text-xs text-slate-500">
+                <p className="text-xs text-[var(--pr-text-subtle)]">
                   Seleziona un Pokémon della squadra.
                 </p>
               )}
             </div>
 
             {/* Riposo / Accampamento */}
-            <div className="space-y-2 rounded-xl border border-[#283142] bg-[#10141c] p-3">
-              <div className="text-[11px] font-bold uppercase tracking-wider text-emerald-300">
+            <div className="pr-panel-inset space-y-2 p-3">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--pr-accent-emerald)]">
                 Riposo / Accampamento (pp. 110–112)
               </div>
-              <label className="flex items-center gap-2 text-xs text-slate-300">
+              <label className="flex items-center gap-2 text-xs text-[var(--pr-text-muted)]">
                 <input
                   type="checkbox"
                   checked={consumeCampFood}
@@ -4120,15 +4343,15 @@ export function TeamTab({ data }: TeamTabProps) {
                   if (isLive) void appendRoomLog('info', res.summaryText);
                   else appendCombatLog('info', res.summaryText);
                 }}
-                className="w-full rounded-lg bg-emerald-500/20 px-3 py-1.5 text-xs font-bold text-emerald-200 hover:bg-emerald-500/30"
+                className="w-full rounded-lg border border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-accent-emerald)]/15 px-3 py-1.5 text-xs font-bold text-[var(--pr-accent-emerald)] transition-colors hover:bg-[var(--pr-accent-emerald)]/25"
               >
                 Riposa &amp; Recupera PS / PV / Mega (10/10)
               </button>
             </div>
 
             {/* Pensione Pokémon */}
-            <div className="space-y-2 rounded-xl border border-[#283142] bg-[#10141c] p-3">
-              <div className="text-[11px] font-bold uppercase tracking-wider text-sky-300">
+            <div className="pr-panel-inset space-y-2 p-3">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--pr-accent-sky)]">
                 Pensione Pokémon (p. 117 · 1d6 PA/giorno)
               </div>
               {selectedPokemon ? (
@@ -4141,7 +4364,7 @@ export function TeamTab({ data }: TeamTabProps) {
                     onChange={(e) =>
                       setDaycareDays(Math.max(1, Number(e.target.value) || 1))
                     }
-                    className="w-16 rounded-lg border border-[#303a4f] bg-[#151922] px-2 py-1 text-xs text-slate-100"
+                    className="pr-input font-mono-num w-16 px-2 py-1 text-xs"
                   />
                   <button
                     type="button"
@@ -4155,13 +4378,13 @@ export function TeamTab({ data }: TeamTabProps) {
                       if (isLive) void appendRoomLog('info', res.summaryText);
                       else appendCombatLog('info', res.summaryText);
                     }}
-                    className="flex-1 rounded-lg bg-sky-500/20 px-3 py-1.5 text-xs font-bold text-sky-200 hover:bg-sky-500/30"
+                    className="flex-1 rounded-lg border border-[var(--pr-accent-sky)]/45 bg-[var(--pr-accent-sky)]/15 px-3 py-1.5 text-xs font-bold text-[var(--pr-accent-sky)] transition-colors hover:bg-[var(--pr-accent-sky)]/25"
                   >
                     Ritira dopo {daycareDays}g
                   </button>
                 </div>
               ) : (
-                <p className="text-xs text-slate-500">
+                <p className="text-xs text-[var(--pr-text-subtle)]">
                   Seleziona un Pokémon della squadra.
                 </p>
               )}
@@ -4176,17 +4399,18 @@ export function TeamTab({ data }: TeamTabProps) {
         ref={addDialogRef}
         aria-labelledby={addTitleId}
         onClose={() => setAddModalOpen(false)}
-        className="max-h-[90dvh] overflow-y-auto"
+        className="pr-dialog max-h-[90dvh] overflow-y-auto"
       >
-        <div className="flex items-center justify-between border-b border-[#283142] bg-[#1c222e] px-5 py-4">
-          <h2 id={addTitleId} className="text-lg font-bold text-slate-100">
-            Aggiungi Pokémon dal Pokédex
+        <div className="pr-sheet-header px-5 py-4">
+          <h2 id={addTitleId} className="font-display flex items-center gap-2 text-lg font-bold text-[var(--pr-text)]">
+            <PokeballIcon size={18} className="shrink-0 text-[var(--pr-accent-crimson)]" />
+            <span>Aggiungi Pokémon dal Pokédex</span>
           </h2>
           <button
             type="button"
             onClick={() => setAddModalOpen(false)}
             aria-label="Chiudi finestra"
-            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[#303a4f] bg-[#151922] text-slate-300 hover:text-white"
+            className="pr-btn-secondary h-8 w-8 p-0"
           >
             <X className="h-4 w-4" aria-hidden="true" />
           </button>
@@ -4209,7 +4433,7 @@ export function TeamTab({ data }: TeamTabProps) {
             <div>
               <label
                 htmlFor="add-nickname"
-                className="mb-1 block text-xs font-medium text-slate-300"
+                className="mb-1 block text-xs font-medium text-[var(--pr-text-muted)]"
               >
                 Soprannome (opzionale)
               </label>
@@ -4219,14 +4443,14 @@ export function TeamTab({ data }: TeamTabProps) {
                 value={newNickname}
                 onChange={(e) => setNewNickname(e.target.value)}
                 placeholder={data.speciesMap[newSpeciesId]?.name ?? ''}
-                className="w-full rounded-lg border border-[#303a4f] bg-[#10141c] px-3 py-2 text-sm text-slate-100"
+                className="pr-input"
               />
             </div>
 
             <div>
               <label
                 htmlFor="add-rank"
-                className="mb-1 block text-xs font-medium text-slate-300"
+                className="mb-1 block text-xs font-medium text-[var(--pr-text-muted)]"
               >
                 Rango Iniziale
               </label>
@@ -4234,7 +4458,7 @@ export function TeamTab({ data }: TeamTabProps) {
                 id="add-rank"
                 value={newRank}
                 onChange={(e) => setNewRank(e.target.value as RankId)}
-                className="w-full rounded-lg border border-[#303a4f] bg-[#10141c] px-3 py-2 text-sm text-slate-100"
+                className="pr-input"
               >
                 {RANK_ORDER.map((r) => (
                   <option key={r} value={r}>
@@ -4248,7 +4472,7 @@ export function TeamTab({ data }: TeamTabProps) {
           <div>
             <label
               htmlFor="add-ability"
-              className="mb-1 block text-xs font-medium text-slate-300"
+              className="mb-1 block text-xs font-medium text-[var(--pr-text-muted)]"
             >
               Abilità
             </label>
@@ -4256,7 +4480,7 @@ export function TeamTab({ data }: TeamTabProps) {
               id="add-ability"
               value={newAbilityId}
               onChange={(e) => setNewAbilityId(e.target.value)}
-              className="w-full rounded-lg border border-[#303a4f] bg-[#10141c] px-3 py-2 text-sm text-slate-100"
+              className="pr-input"
             >
               {(data.speciesMap[newSpeciesId]?.abilities ?? []).map((ab) => (
                 <option key={ab} value={ab}>
@@ -4265,23 +4489,23 @@ export function TeamTab({ data }: TeamTabProps) {
               ))}
             </select>
             {data.abilitiesMap[newAbilityId] && (
-              <p className="mt-1.5 text-xs text-slate-400">
+              <p className="mt-1.5 text-xs text-[var(--pr-text-muted)]">
                 {data.abilitiesMap[newAbilityId].effectIt}
               </p>
             )}
           </div>
 
-          <div className="flex justify-end gap-2 border-t border-[#283142] pt-3">
+          <div className="flex justify-end gap-2 border-t border-[var(--pr-border)] pt-3">
             <button
               type="button"
               onClick={() => setAddModalOpen(false)}
-              className="rounded-lg border border-[#303a4f] bg-[#1c222e] px-4 py-2 text-sm font-medium text-slate-200 hover:bg-[#262f40]"
+              className="pr-btn-secondary text-sm"
             >
               Annulla
             </button>
             <button
               type="submit"
-              className="rounded-lg bg-[#e5484d] px-4 py-2 text-sm font-semibold text-white hover:bg-[#f2555a]"
+              className="pr-btn-primary text-sm"
             >
               Aggiungi in Squadra
             </button>
@@ -4294,15 +4518,15 @@ export function TeamTab({ data }: TeamTabProps) {
         ref={movesDialogRef}
         aria-labelledby={movesTitleId}
         onClose={() => setMovesModalOpen(false)}
-        className="max-h-[90dvh] overflow-y-auto"
+        className="pr-dialog max-h-[90dvh] overflow-y-auto"
       >
-        <div className="flex items-center justify-between border-b border-[#283142] bg-[#1c222e] px-5 py-4">
+        <div className="pr-sheet-header px-5 py-4">
           <div>
-            <h2 id={movesTitleId} className="text-lg font-bold text-slate-100">
+            <h2 id={movesTitleId} className="font-display text-lg font-bold text-[var(--pr-text)]">
               Mosse Apprendibili — {selectedPokemon?.nickname}
             </h2>
             {selectedPokemon && derived && (
-              <p className="text-xs text-slate-400">
+              <p className="font-mono-num text-xs font-normal text-[var(--pr-text-muted)]">
                 Selezionate: {selectedPokemon.knownMoveIds.length} /{' '}
                 {derived.maxKnownMoves} (Rango{' '}
                 {RANK_CONFIGS[selectedPokemon.rank].nameIt})
@@ -4313,7 +4537,7 @@ export function TeamTab({ data }: TeamTabProps) {
             type="button"
             onClick={() => setMovesModalOpen(false)}
             aria-label="Chiudi gestione mosse"
-            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[#303a4f] bg-[#151922] text-slate-300 hover:text-white"
+            className="pr-btn-secondary h-8 w-8 p-0"
           >
             <X className="h-4 w-4" aria-hidden="true" />
           </button>
@@ -4322,12 +4546,12 @@ export function TeamTab({ data }: TeamTabProps) {
         {selectedPokemon && selectedSpecies && derived && (
           <div className="space-y-3 p-5">
             {/* Mode Toggle & Search Toolbar */}
-            <div className="space-y-2.5 rounded-xl border border-[#283142] bg-[#10141c] p-3">
+            <div className="pr-panel-inset space-y-2.5 p-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div
                   role="group"
                   aria-label="Modalità elenco mosse"
-                  className="inline-flex rounded-lg border border-[#303a4f] bg-[#151922] p-0.5"
+                  className="inline-flex rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] p-0.5"
                 >
                   <button
                     type="button"
@@ -4338,8 +4562,8 @@ export function TeamTab({ data }: TeamTabProps) {
                     }}
                     className={`rounded-md px-2.5 py-1 text-xs font-semibold transition-colors ${
                       moveMode === 'species'
-                        ? 'bg-[#e5484d] text-white'
-                        : 'text-slate-300 hover:text-white'
+                        ? 'bg-[var(--pr-accent-crimson)] text-white'
+                        : 'text-[var(--pr-text-muted)] hover:text-[var(--pr-text)]'
                     }`}
                   >
                     Lista Specie ({selectedSpecies.learnset.length})
@@ -4354,15 +4578,15 @@ export function TeamTab({ data }: TeamTabProps) {
                     }}
                     className={`rounded-md px-2.5 py-1 text-xs font-semibold transition-colors ${
                       moveMode === 'all'
-                        ? 'bg-[#e5484d] text-white'
-                        : 'text-slate-300 hover:text-white'
+                        ? 'bg-[var(--pr-accent-crimson)] text-white'
+                        : 'text-[var(--pr-text-muted)] hover:text-[var(--pr-text)]'
                     }`}
                   >
                     Tutte le Mosse / MT ({data.moves.length})
                   </button>
                 </div>
 
-                <span className="text-xs font-medium text-slate-400">
+                <span className="font-mono-num text-xs font-medium text-[var(--pr-text-muted)]">
                   {filteredMoves.length}{' '}
                   {filteredMoves.length === 1 ? 'mossa' : 'mosse'}
                 </span>
@@ -4373,7 +4597,7 @@ export function TeamTab({ data }: TeamTabProps) {
                   Cerca mossa
                 </label>
                 <Search
-                  className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
+                  className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--pr-text-muted)]"
                   aria-hidden="true"
                 />
                 <input
@@ -4385,7 +4609,7 @@ export function TeamTab({ data }: TeamTabProps) {
                     setMoveVisibleCount(60);
                   }}
                   placeholder="Cerca mossa per nome o effetto..."
-                  className="w-full rounded-lg border border-[#303a4f] bg-[#151922] py-1.5 pl-9 pr-3 text-sm text-slate-100 placeholder:text-slate-500"
+                  className="pr-input py-1.5 pl-9 pr-3 placeholder:text-[var(--pr-text-subtle)]"
                 />
               </div>
 
@@ -4401,7 +4625,7 @@ export function TeamTab({ data }: TeamTabProps) {
                       setMoveTypeFilter(e.target.value as PokemonType | '');
                       setMoveVisibleCount(60);
                     }}
-                    className="w-full rounded-lg border border-[#303a4f] bg-[#151922] px-2.5 py-1.5 text-xs text-slate-100"
+                    className="pr-input px-2.5 py-1.5 text-xs"
                   >
                     <option value="">Tutti i Tipi</option>
                     {moveTypeOptions.map((t) => (
@@ -4425,7 +4649,7 @@ export function TeamTab({ data }: TeamTabProps) {
                       );
                       setMoveVisibleCount(60);
                     }}
-                    className="w-full rounded-lg border border-[#303a4f] bg-[#151922] px-2.5 py-1.5 text-xs text-slate-100"
+                    className="pr-input px-2.5 py-1.5 text-xs"
                   >
                     <option value="">Tutte le Categorie</option>
                     <option value="Physical">Fisica</option>
@@ -4446,7 +4670,7 @@ export function TeamTab({ data }: TeamTabProps) {
                         setMoveRankFilter(e.target.value as RankId | '');
                         setMoveVisibleCount(60);
                       }}
-                      className="w-full rounded-lg border border-[#303a4f] bg-[#151922] px-2.5 py-1.5 text-xs text-slate-100"
+                      className="pr-input px-2.5 py-1.5 text-xs"
                     >
                       <option value="">Tutti i Ranghi</option>
                       {RANK_ORDER.map((r) => (
@@ -4471,7 +4695,7 @@ export function TeamTab({ data }: TeamTabProps) {
                       setMoveRankFilter('');
                       setMoveVisibleCount(60);
                     }}
-                    className="inline-flex items-center gap-1 rounded-lg border border-[#303a4f] bg-[#151922] px-2.5 py-1.5 text-xs text-slate-300 hover:bg-[#1c222e] hover:text-white"
+                    className="pr-btn-secondary px-2.5 py-1.5 text-xs"
                   >
                     <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
                     <span>Reset</span>
@@ -4482,7 +4706,7 @@ export function TeamTab({ data }: TeamTabProps) {
 
             <div className="max-h-[52vh] space-y-2 overflow-y-auto pr-1">
               {filteredMoves.length === 0 ? (
-                <p className="rounded-xl border border-dashed border-[#303a4f] bg-[#10141c] p-6 text-center text-sm text-slate-400">
+                <p className="pr-panel-inset border-dashed border-[var(--pr-border-strong)] p-6 text-center text-sm text-[var(--pr-text-muted)]">
                   Nessuna mossa trovata con i filtri selezionati.
                 </p>
               ) : (
@@ -4507,37 +4731,43 @@ export function TeamTab({ data }: TeamTabProps) {
                         key={move.id}
                         className={`picker-item-deferred flex items-center justify-between gap-3 rounded-xl border p-3 ${
                           unlocked
-                            ? 'border-[#283142] bg-[#10141c]'
-                            : 'border-[#202736] bg-[#10141c]/50 opacity-55'
+                            ? 'border-[var(--pr-border)] bg-[var(--pr-surface-inset)]'
+                            : 'border-[var(--pr-border)] bg-[var(--pr-surface-inset)]/55 opacity-60'
                         }`}
                       >
                         <div className="min-w-0 space-y-1">
                           <div className="flex flex-wrap items-center gap-2">
-                            <span className="font-display text-sm font-bold text-slate-100">
-                              {move.nameIt}
+                            <span className="font-display inline-flex items-center gap-1.5 text-sm font-bold text-[var(--pr-text)]">
+                              <MoveCategoryIcon
+                                category={move.category}
+                                size={15}
+                                className="shrink-0 text-[var(--pr-text-muted)]"
+                                title={categoryLabel}
+                              />
+                              <span>{move.nameIt}</span>
                             </span>
                             <TypeBadge
                               type={move.type}
                               typeChart={data.typeChart}
                               size="sm"
                             />
-                            <span className="rounded bg-[#1c222e] px-1.5 py-0.5 text-[10px] font-medium text-slate-300">
+                            <span className="font-mono-num rounded bg-[var(--pr-surface-alt)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--pr-text-muted)]">
                               {categoryLabel}
                               {move.power > 0 ? ` · Pot. ${move.power}` : ''}
                             </span>
                             {rank && <RankBadge rank={rank} />}
                             {isCurrentRank && (
-                              <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-amber-200">
+                              <span className="rounded bg-[var(--pr-accent-gold)]/15 px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-gold)]">
                                 Sbloccata a questo Rango
                               </span>
                             )}
                             {selectedPokemon.overcomeLimitMoveId === move.id && (
-                              <span className="rounded bg-purple-500/25 px-1.5 py-0.5 text-[10px] font-semibold text-purple-200">
+                              <span className="rounded bg-[var(--pr-accent-violet)]/15 px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-violet)]">
                                 Supera i Limiti
                               </span>
                             )}
                           </div>
-                          <p className="text-xs text-slate-400">
+                          <p className="text-xs text-[var(--pr-text-muted)]">
                             {move.effectIt}
                           </p>
                         </div>
@@ -4561,7 +4791,7 @@ export function TeamTab({ data }: TeamTabProps) {
                                 onClick={() =>
                                   handleLearnOvercomeLimits(move.id, rank)
                                 }
-                                className="shrink-0 rounded-lg border border-purple-500/45 bg-purple-500/15 px-2.5 py-1.5 text-[11px] font-semibold text-purple-200 transition-colors hover:bg-purple-500/25 disabled:cursor-not-allowed disabled:opacity-40"
+                                className="shrink-0 rounded-lg border border-[var(--pr-accent-violet)]/50 bg-[var(--pr-accent-violet)]/15 px-2.5 py-1.5 text-[11px] font-semibold text-[var(--pr-accent-violet)] transition-colors hover:bg-[var(--pr-accent-violet)]/25 disabled:cursor-not-allowed disabled:opacity-40"
                               >
                                 {oc.allowed
                                   ? `Supera Limiti (${oc.tpCost} PA)`
@@ -4592,7 +4822,7 @@ export function TeamTab({ data }: TeamTabProps) {
                                     );
                                   }
                                 }}
-                                className="rounded-lg border border-sky-500/40 bg-sky-500/15 px-2 py-1.5 text-[11px] font-semibold text-sky-200 hover:bg-sky-500/25"
+                                className="rounded-lg border border-[var(--pr-accent-sky)]/45 bg-[var(--pr-accent-sky)]/15 px-2 py-1.5 text-[11px] font-semibold text-[var(--pr-accent-sky)] hover:bg-[var(--pr-accent-sky)]/25"
                               >
                                 Ricorda (1 PA)
                               </button>
@@ -4617,7 +4847,7 @@ export function TeamTab({ data }: TeamTabProps) {
                                     );
                                   }
                                 }}
-                                className="rounded-lg border border-amber-500/40 bg-amber-500/15 px-2 py-1.5 text-[11px] font-semibold text-amber-200 hover:bg-amber-500/25"
+                                className="rounded-lg border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/15 px-2 py-1.5 text-[11px] font-semibold text-[var(--pr-accent-gold)] hover:bg-[var(--pr-accent-gold)]/25"
                               >
                                 Tutor (3 PA)
                               </button>
@@ -4628,8 +4858,8 @@ export function TeamTab({ data }: TeamTabProps) {
                               onClick={() => handleToggleMove(move.id)}
                               className={`shrink-0 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
                                 isKnown
-                                  ? 'border border-emerald-500/50 bg-emerald-500/20 text-emerald-200 hover:bg-emerald-500/30'
-                                  : 'border border-[#303a4f] bg-[#1c222e] text-slate-200 hover:bg-[#262f40] disabled:cursor-not-allowed disabled:opacity-40'
+                                  ? 'border border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-accent-emerald)]/15 text-[var(--pr-accent-emerald)] hover:bg-[var(--pr-accent-emerald)]/25'
+                                  : 'pr-btn-secondary py-1.5 text-xs'
                               }`}
                             >
                               {isKnown ? 'Dimentica' : 'Impara'}
@@ -4645,7 +4875,7 @@ export function TeamTab({ data }: TeamTabProps) {
                 <button
                   type="button"
                   onClick={() => setMoveVisibleCount((c) => c + 60)}
-                  className="w-full rounded-lg border border-[#303a4f] bg-[#1c222e] py-2 text-xs font-semibold text-slate-200 hover:bg-[#262f40]"
+                  className="pr-btn-secondary w-full py-2 text-xs"
                 >
                   Mostra altre (+
                   {Math.min(60, filteredMoves.length - moveVisibleCount)})
@@ -4654,16 +4884,16 @@ export function TeamTab({ data }: TeamTabProps) {
             </div>
 
             {overcomeError && (
-              <p className="rounded-lg border border-red-500/40 bg-red-500/10 px-3 py-2 text-xs text-red-200">
+              <p className="rounded-lg border border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/12 px-3 py-2 text-xs text-[var(--pr-accent-crimson)]">
                 {overcomeError}
               </p>
             )}
 
-            <div className="flex justify-end border-t border-[#283142] pt-3">
+            <div className="flex justify-end border-t border-[var(--pr-border)] pt-3">
               <button
                 type="button"
                 onClick={() => setMovesModalOpen(false)}
-                className="rounded-lg bg-[#e5484d] px-4 py-2 text-sm font-semibold text-white hover:bg-[#f2555a]"
+                className="pr-btn-primary text-sm"
               >
                 Fatto
               </button>
@@ -4677,16 +4907,16 @@ export function TeamTab({ data }: TeamTabProps) {
         ref={evolveDialogRef}
         aria-labelledby={evolveTitleId}
         onClose={() => setEvolveModalOpen(false)}
-        className="max-h-[90dvh] w-[min(95vw,36rem)] overflow-y-auto"
+        className="pr-dialog max-h-[90dvh] w-[min(95vw,36rem)] overflow-y-auto"
       >
         {selectedPokemon && selectedSpecies && (
-          <form onSubmit={handleConfirmEvolve} className="space-y-4 p-5">
-            <div className="flex items-center justify-between border-b border-[#283142] pb-3">
+          <form onSubmit={handleConfirmEvolve} className="overflow-hidden">
+            <div className="pr-sheet-header px-5 py-4">
               <div className="flex items-center gap-2">
-                <Sparkles className="h-5 w-5 text-purple-400" aria-hidden="true" />
+                <Sparkles className="h-5 w-5 text-[var(--pr-accent-violet)]" aria-hidden="true" />
                 <h2
                   id={evolveTitleId}
-                  className="text-base font-bold text-slate-100"
+                  className="font-display text-base font-bold text-[var(--pr-text)]"
                 >
                   Evolvi {selectedPokemon.nickname}
                 </h2>
@@ -4695,18 +4925,25 @@ export function TeamTab({ data }: TeamTabProps) {
                 type="button"
                 onClick={() => setEvolveModalOpen(false)}
                 aria-label="Chiudi modale evoluzione"
-                className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[#303a4f] bg-[#151922] text-slate-300 hover:text-white"
+                className="pr-btn-secondary h-8 w-8 p-0"
               >
                 <X className="h-4 w-4" aria-hidden="true" />
               </button>
             </div>
 
-            <div className="rounded-xl border border-[#283142] bg-[#10141c] p-3 text-xs text-slate-300">
-              <strong className="text-slate-100">Info Pokédex:</strong>{' '}
-              {selectedSpecies.evolutionInfoIt} • PA attuali:{' '}
-              <strong className="font-mono-num text-amber-300">
-                {selectedPokemon.trainingPoints}
-              </strong>
+            <div className="space-y-4 p-5">
+            <div className="pr-panel-inset flex flex-wrap items-center justify-between gap-2 p-3 text-xs text-[var(--pr-text-muted)]">
+              <span>
+                <strong className="text-[var(--pr-text)]">Info Pokédex:</strong>{' '}
+                {selectedSpecies.evolutionInfoIt} • PA attuali:{' '}
+                <strong className="font-mono-num text-[var(--pr-accent-gold)]">
+                  {selectedPokemon.trainingPoints}
+                </strong>
+              </span>
+              <span className="inline-flex items-center gap-1 rounded-md border border-[var(--pr-border)] bg-[var(--pr-surface)] px-2 py-0.5 text-[11px] font-semibold text-[var(--pr-text)]">
+                <RankIcon rank={selectedPokemon.rank} size={13} />
+                <span>{RANK_CONFIGS[selectedPokemon.rank].nameIt}</span>
+              </span>
             </div>
 
             {evolutionRequirement &&
@@ -4716,30 +4953,30 @@ export function TeamTab({ data }: TeamTabProps) {
                 <div
                   className={`space-y-2 rounded-xl border p-3 text-xs ${
                     evolutionItemStatus.consumeHeldItem
-                      ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-100'
+                      ? 'border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-accent-emerald)]/12 text-[var(--pr-text)]'
                       : evolutionItemStatus.consumeInventoryItemId
-                        ? 'border-sky-500/40 bg-sky-500/10 text-sky-100'
+                        ? 'border-[var(--pr-accent-sky)]/45 bg-[var(--pr-accent-sky)]/12 text-[var(--pr-text)]'
                         : evolutionItemStatus.warning
-                          ? 'border-amber-500/40 bg-amber-500/10 text-amber-100'
-                          : 'border-purple-500/35 bg-purple-500/10 text-purple-100'
+                          ? 'border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/12 text-[var(--pr-text)]'
+                          : 'border-[var(--pr-accent-violet)]/45 bg-[var(--pr-accent-violet)]/12 text-[var(--pr-text)]'
                   }`}
                 >
                   <div className="flex flex-wrap items-center gap-2">
                     {evolutionRequirement.isTradeEvolution && (
-                      <span className="rounded-full border border-purple-400/40 bg-purple-500/20 px-2 py-0.5 text-[11px] font-bold text-purple-100">
+                      <span className="rounded-full border border-[var(--pr-accent-violet)]/45 bg-[var(--pr-accent-violet)]/15 px-2 py-0.5 text-[11px] font-bold text-[var(--pr-accent-violet)]">
                         🔄 Evoluzione da Scambio
                       </span>
                     )}
                     {evolutionItemStatus.consumeHeldItem &&
                       evolutionItemStatus.matchedItemNameIt && (
-                        <span className="font-semibold text-emerald-200">
+                        <span className="font-semibold text-[var(--pr-accent-emerald)]">
                           ✅ Equipaggiato: {evolutionItemStatus.matchedItemNameIt}
                         </span>
                       )}
                     {!evolutionItemStatus.consumeHeldItem &&
                       evolutionItemStatus.consumeInventoryItemId &&
                       evolutionItemStatus.matchedItemNameIt && (
-                        <span className="font-semibold text-sky-200">
+                        <span className="font-semibold text-[var(--pr-accent-sky)]">
                           🎒 Nello Zaino: {evolutionItemStatus.matchedItemNameIt}{' '}
                           (×
                           {getInventoryCount(
@@ -4752,7 +4989,7 @@ export function TeamTab({ data }: TeamTabProps) {
                   </div>
 
                   {evolutionItemStatus.consumeHeldItem && (
-                    <label className="flex cursor-pointer items-center gap-2 text-emerald-100">
+                    <label className="flex cursor-pointer items-center gap-2 text-[var(--pr-text)]">
                       <input
                         type="checkbox"
                         checked={evolveConsumeItem}
@@ -4765,7 +5002,7 @@ export function TeamTab({ data }: TeamTabProps) {
 
                   {!evolutionItemStatus.consumeHeldItem &&
                     evolutionItemStatus.consumeInventoryItemId && (
-                      <label className="flex cursor-pointer items-center gap-2 text-sky-100">
+                      <label className="flex cursor-pointer items-center gap-2 text-[var(--pr-text)]">
                         <input
                           type="checkbox"
                           checked={evolveConsumeItem}
@@ -4779,7 +5016,7 @@ export function TeamTab({ data }: TeamTabProps) {
                     )}
 
                   {evolutionItemStatus.warning && (
-                    <p className="text-amber-200">
+                    <p className="text-[var(--pr-accent-gold)]">
                       ⚠️{' '}
                       {evolutionRequirement.requiredItemNameIt
                         ? `${evolutionRequirement.requiredItemNameIt} non trovato su Pokémon o Zaino — puoi comunque evolvere per scelta narrativa / scambio Master`
@@ -4793,12 +5030,12 @@ export function TeamTab({ data }: TeamTabProps) {
               <div
                 className={`space-y-2 rounded-xl border p-3 text-xs ${
                   selectedEvolutionReadiness.isReady
-                    ? 'border-purple-500/45 bg-purple-500/10 text-purple-100'
-                    : 'border-[#283142] bg-[#10141c] text-slate-300'
+                    ? 'border-[var(--pr-accent-violet)]/50 bg-[var(--pr-accent-violet)]/12 text-[var(--pr-text)]'
+                    : 'border-[var(--pr-border)] bg-[var(--pr-surface-inset)] text-[var(--pr-text-muted)]'
                 }`}
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-bold">
+                  <span className={`font-bold ${selectedEvolutionReadiness.isReady ? 'text-[var(--pr-accent-violet)]' : 'text-[var(--pr-text)]'}`}>
                     {selectedEvolutionReadiness.isReady
                       ? '✨ Pronto ad evolversi'
                       : 'Stato Evoluzione'}
@@ -4841,7 +5078,7 @@ export function TeamTab({ data }: TeamTabProps) {
                                 stoneId,
                               )
                             }
-                            className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-purple-500 px-3 py-1.5 text-xs font-bold text-white hover:bg-purple-400"
+                            className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-[var(--pr-accent-violet)] px-3 py-1.5 text-xs font-bold text-white hover:opacity-90"
                           >
                             <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
                             <span>
@@ -4858,7 +5095,7 @@ export function TeamTab({ data }: TeamTabProps) {
 
             {evolutionCandidates.length > 0 && (
               <div className="space-y-1.5">
-                <div className="text-xs font-semibold text-slate-300">
+                <div className="text-xs font-semibold text-[var(--pr-text-muted)]">
                   Evoluzioni suggerite:
                 </div>
                 <div className="flex flex-wrap gap-1.5">
@@ -4867,10 +5104,10 @@ export function TeamTab({ data }: TeamTabProps) {
                       key={cand.id}
                       type="button"
                       onClick={() => setEvolveTargetId(cand.id)}
-                      className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold ${
+                      className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-colors ${
                         evolveTargetId === cand.id
-                          ? 'border-purple-400 bg-purple-500/25 text-purple-100'
-                          : 'border-[#303a4f] bg-[#151922] text-slate-200 hover:bg-[#1c222e]'
+                          ? 'border-[var(--pr-accent-violet)] bg-[var(--pr-accent-violet)]/18 text-[var(--pr-accent-violet)]'
+                          : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface)] text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]'
                       }`}
                     >
                       <span>{cand.name}</span>
@@ -4893,7 +5130,7 @@ export function TeamTab({ data }: TeamTabProps) {
               <div>
                 <label
                   htmlFor="evolve-tp-cost"
-                  className="mb-1 block text-xs font-medium text-slate-300"
+                  className="mb-1 block text-xs font-medium text-[var(--pr-text-muted)]"
                 >
                   Costo PA (Rapido 10 / Medio 30 / Lento 50 / Narrativo 0)
                 </label>
@@ -4906,11 +5143,11 @@ export function TeamTab({ data }: TeamTabProps) {
                   onChange={(e) =>
                     setEvolveTpCost(Math.max(0, Number(e.target.value) || 0))
                   }
-                  className="font-mono-num w-full rounded-lg border border-[#303a4f] bg-[#10141c] px-3 py-2 text-sm text-slate-100"
+                  className="pr-input font-mono-num"
                 />
               </div>
 
-              <label className="flex items-center gap-2 self-end rounded-lg border border-[#283142] bg-[#10141c] px-3 py-2 text-xs text-slate-200">
+              <label className="pr-panel-inset flex items-center gap-2 self-end px-3 py-2 text-xs text-[var(--pr-text)]">
                 <input
                   type="checkbox"
                   checked={evolveFreeRetrain}
@@ -4921,11 +5158,11 @@ export function TeamTab({ data }: TeamTabProps) {
               </label>
             </div>
 
-            <div className="flex justify-end gap-2 border-t border-[#283142] pt-3">
+            <div className="flex justify-end gap-2 border-t border-[var(--pr-border)] pt-3">
               <button
                 type="button"
                 onClick={() => setEvolveModalOpen(false)}
-                className="rounded-lg border border-[#303a4f] bg-[#1c222e] px-4 py-2 text-xs font-semibold text-slate-200 hover:bg-[#262f40]"
+                className="pr-btn-secondary text-xs"
               >
                 Annulla
               </button>
@@ -4937,11 +5174,12 @@ export function TeamTab({ data }: TeamTabProps) {
                   evolveTargetId === selectedSpecies.id ||
                   selectedPokemon.trainingPoints < evolveTpCost
                 }
-                className="inline-flex items-center gap-1.5 rounded-lg bg-purple-500 px-4 py-2 text-xs font-bold text-white hover:bg-purple-400 disabled:cursor-not-allowed disabled:opacity-45"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--pr-accent-violet)] px-4 py-2 text-xs font-bold text-white transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45"
               >
                 <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>Conferma Evoluzione</span>
               </button>
+            </div>
             </div>
           </form>
         )}

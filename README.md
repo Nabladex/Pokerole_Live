@@ -1,4 +1,4 @@
-# Pokérole Live (`alpha-3.1.S`)
+# Pokérole Live (`alpha-4.0.S` — *Overhaul Estetico & Icone Corebook 3.0*)
 
 Web app statica per gestire e automatizzare sessioni del gioco di ruolo **Pokérole 3.0** (basata sul *Corebook ITA v3.0*), sia in modalità locale/offline che in multiplayer in tempo reale.
 
@@ -6,6 +6,14 @@ Progettata per azzerare calcoli e burocrazia al tavolo — con un'interfaccia st
 
 - **App Live:** https://nabladex.github.io/Pokerole_Live/
 - **Repository GitHub:** https://github.com/Nabladex/Pokerole_Live
+
+---
+
+## Novità `alpha-4.0.S` — *Overhaul Estetico & Icone Corebook 3.0*
+
+- **Design System Dual-Theme (senza FOUC):** nuova palette ispirata al manuale ufficiale con tema **Corebook Dark** (default) e tema chiaro **Pagina Manuale** su carta avorio calda, commutabili in qualsiasi momento dal toggle nella Navbar e applicati prima del primo render.
+- **Kit Icone SVG Custom (`src/components/icons/`):** set vettoriale dedicato e ispirato al Corebook 3.0 per i **18 Tipi**, gli **8 Ranghi**, le **3 Categorie Mossa**, gli **Stati Alterati**, le **5 Categorie Sociali / Gare**, i pallini stile scheda **`StatDots`**, **`D6SuccessIcon`**, **`PokeballIcon`**, **`HpHeartIcon`**, **`WillShieldIcon`**, **`GymBadgeIcon`** e **`ContestRibbonIcon`**.
+- **Restyling Ibrido Editoriale & Arena HUD:** estetica da scheda del manuale su Navbar, Scheda Allenatore, Squadra, Box PC, Pokédex, Gare, Pannello Master e dialoghi, abbinata a un'interfaccia HUD videogioco ad alta leggibilità nell'Arena Giocatore/Master — 100% responsive su smartphone.
 
 ---
 

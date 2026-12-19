@@ -6,7 +6,6 @@ import {
   CheckCircle2,
   Dices,
   Heart,
-  Loader2,
   Moon,
   PlusCircle,
   ShieldCheck,
@@ -20,6 +19,7 @@ import {
   getInventoryCount,
   normalizeTrainer,
 } from './engine';
+import { D6SuccessIcon, PokeballIcon } from './components/icons';
 import { Navbar } from './components/Navbar';
 import { PrivacyDialog } from './components/PrivacyDialog';
 import { WelcomeRoleScreen } from './components/WelcomeRoleScreen';
@@ -54,8 +54,11 @@ const SkillCheckDialog = lazy(() =>
 
 function ViewFallback() {
   return (
-    <div className="flex min-h-[30dvh] flex-col items-center justify-center gap-2 rounded-xl border border-[#283142] bg-[#151922]/60 py-10 text-slate-300">
-      <Loader2 className="h-5 w-5 animate-spin text-[#e5484d]" aria-hidden="true" />
+    <div className="pr-card flex min-h-[30dvh] flex-col items-center justify-center gap-2.5 py-10 text-[var(--pr-text-muted)]">
+      <PokeballIcon
+        size={28}
+        className="animate-pulse text-[var(--pr-accent-crimson)]"
+      />
       <span className="text-xs font-medium">Caricamento vista...</span>
     </div>
   );
@@ -245,18 +248,27 @@ function MasterItemRestDialog({
       ref={dialogRef}
       aria-labelledby={titleId}
       onClose={onClose}
-      className="max-h-[90dvh] w-[min(95vw,32rem)] overflow-y-auto"
+      className="pr-dialog max-h-[90dvh] w-[min(95vw,32rem)] overflow-y-auto"
     >
-      <div className="flex items-center justify-between border-b border-[#283142] bg-[#1c222e] px-4 py-3">
+      <div className="pr-sheet-header">
         <div className="flex items-center gap-2">
           {isRest ? (
-            <Moon className="h-5 w-5 text-indigo-300" aria-hidden="true" />
+            <Moon
+              className="h-5 w-5 shrink-0 text-[var(--pr-accent-violet)]"
+              aria-hidden="true"
+            />
           ) : request?.action === 'heal' ? (
-            <Heart className="h-5 w-5 text-emerald-400" aria-hidden="true" />
+            <Heart
+              className="h-5 w-5 shrink-0 text-[var(--pr-accent-emerald)]"
+              aria-hidden="true"
+            />
           ) : (
-            <Backpack className="h-5 w-5 text-amber-400" aria-hidden="true" />
+            <Backpack
+              className="h-5 w-5 shrink-0 text-[var(--pr-accent-gold)]"
+              aria-hidden="true"
+            />
           )}
-          <h2 id={titleId} className="text-base font-bold text-slate-100">
+          <h2 id={titleId} className="font-display text-base font-bold text-[var(--pr-text)]">
             {headingLabel}
           </h2>
         </div>
@@ -264,7 +276,7 @@ function MasterItemRestDialog({
           type="button"
           onClick={onClose}
           aria-label="Chiudi richiesta oggetto o riposo"
-          className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[#303a4f] bg-[#151922] text-slate-300 hover:bg-[#262f40] hover:text-white"
+          className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]"
         >
           <X className="h-4 w-4" aria-hidden="true" />
         </button>
@@ -272,7 +284,15 @@ function MasterItemRestDialog({
 
       <div className="space-y-4 p-4 text-xs">
         {request?.reason.trim() && (
-          <div className="rounded-xl border border-amber-400/45 bg-amber-500/10 px-3 py-2 text-amber-100">
+          <div
+            className="rounded-xl border px-3 py-2 text-[var(--pr-text)]"
+            style={{
+              borderColor:
+                'color-mix(in oklab, var(--pr-accent-gold) 48%, var(--pr-border))',
+              backgroundColor:
+                'color-mix(in oklab, var(--pr-accent-gold) 12%, var(--pr-surface-inset))',
+            }}
+          >
             <span className="font-bold">Nota del Master:</span>{' '}
             {request.reason.trim()}
           </div>
@@ -285,11 +305,19 @@ function MasterItemRestDialog({
                 type="button"
                 aria-pressed={restMode === 'camp'}
                 onClick={() => setRestMode('camp')}
-                className={`min-h-11 rounded-xl border px-3 py-2 font-bold transition-colors ${
+                className="min-h-11 rounded-xl border px-3 py-2 font-bold text-[var(--pr-text)] transition-colors"
+                style={
                   restMode === 'camp'
-                    ? 'border-indigo-400 bg-indigo-500/20 text-indigo-100'
-                    : 'border-[#303a4f] bg-[#10141c] text-slate-300'
-                }`}
+                    ? {
+                        borderColor: 'var(--pr-accent-violet)',
+                        backgroundColor:
+                          'color-mix(in oklab, var(--pr-accent-violet) 16%, var(--pr-surface))',
+                      }
+                    : {
+                        borderColor: 'var(--pr-border-strong)',
+                        backgroundColor: 'var(--pr-surface-inset)',
+                      }
+                }
               >
                 Riposo al Campo
               </button>
@@ -297,23 +325,31 @@ function MasterItemRestDialog({
                 type="button"
                 aria-pressed={restMode === 'pokecenter'}
                 onClick={() => setRestMode('pokecenter')}
-                className={`min-h-11 rounded-xl border px-3 py-2 font-bold transition-colors ${
+                className="min-h-11 rounded-xl border px-3 py-2 font-bold text-[var(--pr-text)] transition-colors"
+                style={
                   restMode === 'pokecenter'
-                    ? 'border-emerald-400 bg-emerald-500/20 text-emerald-100'
-                    : 'border-[#303a4f] bg-[#10141c] text-slate-300'
-                }`}
+                    ? {
+                        borderColor: 'var(--pr-accent-emerald)',
+                        backgroundColor:
+                          'color-mix(in oklab, var(--pr-accent-emerald) 16%, var(--pr-surface))',
+                      }
+                    : {
+                        borderColor: 'var(--pr-border-strong)',
+                        backgroundColor: 'var(--pr-surface-inset)',
+                      }
+                }
               >
                 Centro Pokémon
               </button>
             </div>
 
             {restMode === 'camp' && (
-              <label className="flex items-center gap-2 rounded-lg border border-[#283142] bg-[#10141c] px-3 py-2 text-slate-200">
+              <label className="flex items-center gap-2 rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] px-3 py-2 text-[var(--pr-text)]">
                 <input
                   type="checkbox"
                   checked={consumeFood}
                   onChange={(e) => setConsumeFood(e.target.checked)}
-                  className="h-4 w-4 rounded accent-indigo-400"
+                  className="h-4 w-4 rounded accent-[var(--pr-accent-violet)]"
                 />
                 <span>Consuma razioni dallo Zaino (se disponibili)</span>
               </label>
@@ -322,7 +358,8 @@ function MasterItemRestDialog({
             <button
               type="button"
               onClick={handleApplyRest}
-              className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-emerald-500 px-4 text-sm font-extrabold text-slate-950 hover:bg-emerald-400"
+              className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl px-4 text-sm font-extrabold text-white transition-opacity hover:opacity-95"
+              style={{ backgroundColor: 'var(--pr-accent-emerald)' }}
             >
               <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
               Esegui {restMode === 'camp' ? 'Riposo al Campo' : 'Cura al Centro Pokémon'}
@@ -335,7 +372,7 @@ function MasterItemRestDialog({
                 <div>
                   <label
                     htmlFor="mreq-item-pkmn"
-                    className="mb-1 block font-semibold text-slate-300"
+                    className="mb-1 block font-semibold text-[var(--pr-text-muted)]"
                   >
                     Pokémon bersaglio
                   </label>
@@ -343,7 +380,7 @@ function MasterItemRestDialog({
                     id="mreq-item-pkmn"
                     value={targetPokemon?.instanceId ?? ''}
                     onChange={(e) => setTargetPokemonId(e.target.value)}
-                    className="w-full rounded-lg border border-[#303a4f] bg-[#10141c] px-3 py-2 text-sm text-slate-100"
+                    className="pr-input"
                   >
                     {team.map((p) => (
                       <option key={p.instanceId} value={p.instanceId}>
@@ -356,7 +393,7 @@ function MasterItemRestDialog({
                 <div>
                   <label
                     htmlFor="mreq-item-select"
-                    className="mb-1 block font-semibold text-slate-300"
+                    className="mb-1 block font-semibold text-[var(--pr-text-muted)]"
                   >
                     Oggetto / Cura
                   </label>
@@ -369,7 +406,7 @@ function MasterItemRestDialog({
                       setConsumeFromBag(getInventoryCount(trainer, nextId) > 0);
                       setFeedbackMsg(null);
                     }}
-                    className="w-full rounded-lg border border-[#303a4f] bg-[#10141c] px-3 py-2 text-sm text-slate-100"
+                    className="pr-input"
                   >
                     {usableItems.map((it) => {
                       const qty = getInventoryCount(trainer, it.id);
@@ -381,26 +418,34 @@ function MasterItemRestDialog({
                     })}
                   </select>
                   {selectedItem && (
-                    <p className="mt-1 text-[11px] text-slate-400">
+                    <p className="mt-1 text-[11px] text-[var(--pr-text-muted)]">
                       {selectedItem.effectIt}
                     </p>
                   )}
                 </div>
 
                 {ownedQty > 0 && (
-                  <label className="flex items-center gap-2 rounded-lg border border-[#283142] bg-[#10141c] px-3 py-2 text-slate-200">
+                  <label className="flex items-center gap-2 rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] px-3 py-2 text-[var(--pr-text)]">
                     <input
                       type="checkbox"
                       checked={consumeFromBag}
                       onChange={(e) => setConsumeFromBag(e.target.checked)}
-                      className="h-4 w-4 rounded accent-amber-400"
+                      className="h-4 w-4 rounded accent-[var(--pr-accent-gold)]"
                     />
                     <span>Scala 1 unità dallo Zaino (disponibili: {ownedQty})</span>
                   </label>
                 )}
 
                 {feedbackMsg && (
-                  <p className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-amber-200">
+                  <p
+                    className="rounded-lg border px-3 py-2 text-[var(--pr-text)]"
+                    style={{
+                      borderColor:
+                        'color-mix(in oklab, var(--pr-accent-gold) 48%, var(--pr-border))',
+                      backgroundColor:
+                        'color-mix(in oklab, var(--pr-accent-gold) 12%, var(--pr-surface-inset))',
+                    }}
+                  >
                     {feedbackMsg}
                   </p>
                 )}
@@ -409,14 +454,15 @@ function MasterItemRestDialog({
                   type="button"
                   disabled={!selectedItem || !targetPokemon}
                   onClick={handleApplyItem}
-                  className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-emerald-500 px-4 text-sm font-extrabold text-slate-950 hover:bg-emerald-400 disabled:opacity-40"
+                  className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl px-4 text-sm font-extrabold text-white transition-opacity hover:opacity-95 disabled:opacity-40"
+                  style={{ backgroundColor: 'var(--pr-accent-emerald)' }}
                 >
                   <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
                   Usa {selectedItem?.nameIt ?? 'Oggetto'} su {targetPokemon?.nickname ?? 'Pokémon'}
                 </button>
               </>
             ) : (
-              <p className="text-slate-400">
+              <p className="text-[var(--pr-text-muted)]">
                 Nessun Pokémon in squadra su cui applicare un oggetto.
               </p>
             )}
@@ -428,7 +474,7 @@ function MasterItemRestDialog({
                   `${request?.action === 'heal' ? 'Cura' : 'Oggetto'} confermata${selectedItem ? ` (${selectedItem.nameIt})` : ''}`,
                 );
               }}
-              className="min-h-10 w-full rounded-lg border border-[#303a4f] bg-[#151922] px-3 text-xs font-semibold text-slate-200 hover:bg-[#1c222e]"
+              className="min-h-10 w-full rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-3 text-xs font-semibold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
             >
               Conferma senza consumare oggetti
             </button>
@@ -654,10 +700,10 @@ export function App() {
         activeTab !== 'arena'));
 
   return (
-    <div className="min-h-dvh overflow-x-clip bg-[#0d1015] text-slate-100 flex flex-col">
+    <div className="pr-app-shell flex flex-col overflow-x-clip">
       <a
         href="#main-content"
-        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-amber-400 focus:px-3 focus:py-2 focus:text-sm focus:font-bold focus:text-slate-950"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-[var(--pr-accent-gold)] focus:px-3 focus:py-2 focus:text-sm focus:font-bold focus:text-slate-950"
       >
         Vai al contenuto principale
       </a>
@@ -668,19 +714,25 @@ export function App() {
         <div
           role="status"
           aria-live="polite"
-          className="border-b border-amber-400/40 bg-amber-500/15 px-3 py-2 text-xs text-amber-100"
+          className="border-b px-3 py-2 text-xs text-[var(--pr-text)]"
+          style={{
+            borderColor:
+              'color-mix(in oklab, var(--pr-accent-gold) 48%, var(--pr-border))',
+            backgroundColor:
+              'color-mix(in oklab, var(--pr-accent-gold) 14%, var(--pr-surface))',
+          }}
         >
           <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2">
             <div className="flex min-w-0 items-center gap-2">
               <BellRing
-                className="h-4 w-4 shrink-0 text-amber-300"
+                className="h-4 w-4 shrink-0 text-[var(--pr-accent-gold)]"
                 aria-hidden="true"
               />
               <span className="truncate font-bold">
                 Richiesta Master: {describeMasterRequest(activeMasterRequest)}
               </span>
               {activeMasterRequest.reason.trim() && (
-                <span className="hidden truncate text-amber-100/85 sm:inline">
+                <span className="hidden truncate text-[var(--pr-text-muted)] sm:inline">
                   — {activeMasterRequest.reason.trim()}
                 </span>
               )}
@@ -691,7 +743,8 @@ export function App() {
                 setDismissedRequestId(null);
                 openRequestUi(activeMasterRequest);
               }}
-              className="min-h-8 shrink-0 rounded-lg bg-amber-400 px-3 py-1 text-xs font-extrabold text-slate-950 hover:bg-amber-300"
+              className="min-h-8 shrink-0 rounded-lg px-3 py-1 text-xs font-extrabold text-slate-950 transition-opacity hover:opacity-90"
+              style={{ backgroundColor: 'var(--pr-accent-gold)' }}
             >
               Riapri
             </button>
@@ -702,11 +755,14 @@ export function App() {
       <main
         id="main-content"
         tabIndex={-1}
-        className="mx-auto w-full max-w-7xl flex-1 px-4 py-6"
+        className="mx-auto w-full max-w-7xl flex-1 px-3 py-5 sm:px-4 sm:py-6"
       >
         {loading && (
-          <div className="flex min-h-[40dvh] flex-col items-center justify-center gap-3 text-slate-300">
-            <Loader2 className="h-7 w-7 animate-spin text-[#e5484d]" aria-hidden="true" />
+          <div className="flex min-h-[40dvh] flex-col items-center justify-center gap-3 text-[var(--pr-text-muted)]">
+            <PokeballIcon
+              size={34}
+              className="animate-pulse text-[var(--pr-accent-crimson)]"
+            />
             <p className="text-sm font-medium">
               Caricamento dati ufficiali Pokérole 3.0...
             </p>
@@ -716,13 +772,19 @@ export function App() {
         {error && (
           <div
             role="alert"
-            className="mx-auto max-w-xl rounded-xl border border-red-500/40 bg-red-500/10 p-5 text-sm text-red-200"
+            className="mx-auto max-w-xl rounded-xl border p-5 text-sm text-[var(--pr-text)]"
+            style={{
+              borderColor:
+                'color-mix(in oklab, var(--pr-accent-crimson) 48%, var(--pr-border))',
+              backgroundColor:
+                'color-mix(in oklab, var(--pr-accent-crimson) 12%, var(--pr-surface))',
+            }}
           >
-            <div className="flex items-center gap-2 font-bold">
-              <AlertCircle className="h-5 w-5" aria-hidden="true" />
+            <div className="flex items-center gap-2 font-bold text-[var(--pr-accent-crimson)]">
+              <AlertCircle className="h-5 w-5 shrink-0" aria-hidden="true" />
               <span>Errore nel caricamento del database Pokérole</span>
             </div>
-            <p className="mt-2 text-xs text-red-200/90">{error}</p>
+            <p className="mt-2 text-xs text-[var(--pr-text-muted)]">{error}</p>
           </div>
         )}
 
@@ -733,13 +795,27 @@ export function App() {
             {activeExtendedCheck && (
               <section
                 aria-label="Prova Estesa di Gruppo"
-                className={`mb-4 rounded-xl border p-3.5 text-xs shadow-sm ${
+                className="pr-card-editorial mb-4 text-xs"
+                style={
                   activeExtendedCheck.status === 'succeeded'
-                    ? 'border-emerald-500/45 bg-emerald-950/25 text-emerald-100'
+                    ? {
+                        borderColor:
+                          'color-mix(in oklab, var(--pr-accent-emerald) 55%, var(--pr-border))',
+                        backgroundColor:
+                          'color-mix(in oklab, var(--pr-accent-emerald) 10%, var(--pr-surface))',
+                      }
                     : activeExtendedCheck.status === 'failed'
-                      ? 'border-red-500/45 bg-red-950/25 text-red-100'
-                      : 'border-amber-400/40 bg-[#151922] text-slate-100'
-                }`}
+                      ? {
+                          borderColor:
+                            'color-mix(in oklab, var(--pr-accent-crimson) 55%, var(--pr-border))',
+                          backgroundColor:
+                            'color-mix(in oklab, var(--pr-accent-crimson) 10%, var(--pr-surface))',
+                        }
+                      : {
+                          borderColor:
+                            'color-mix(in oklab, var(--pr-accent-gold) 48%, var(--pr-border))',
+                        }
+                }
               >
                 {(() => {
                   const pct = Math.min(
@@ -754,24 +830,49 @@ export function App() {
                   const recentContribs = orderedContribs.slice(0, 3);
                   const olderContribs = orderedContribs.slice(3);
                   return (
-                    <div className="space-y-2.5">
+                    <div className="space-y-2.5 p-3.5 sm:p-4">
                       <div className="flex flex-wrap items-start justify-between gap-2">
                         <div className="min-w-0 space-y-1">
                           <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="font-extrabold text-sm text-slate-100">
+                            <D6SuccessIcon
+                              size={18}
+                              className="shrink-0 text-[var(--pr-accent-gold)]"
+                            />
+                            <span className="font-display text-sm font-extrabold text-[var(--pr-text)]">
                               {activeExtendedCheck.title}
                             </span>
                             <span
-                              className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                              className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold"
+                              style={
                                 activeExtendedCheck.status === 'active'
-                                  ? 'bg-emerald-500/20 text-emerald-300'
+                                  ? {
+                                      backgroundColor:
+                                        'color-mix(in oklab, var(--pr-accent-emerald) 18%, transparent)',
+                                      color:
+                                        'color-mix(in oklab, var(--pr-accent-emerald) 78%, var(--pr-text))',
+                                    }
                                   : activeExtendedCheck.status === 'succeeded'
-                                    ? 'bg-amber-500/25 text-amber-200'
-                                    : 'bg-red-500/25 text-red-200'
-                              }`}
+                                    ? {
+                                        backgroundColor:
+                                          'color-mix(in oklab, var(--pr-accent-gold) 22%, transparent)',
+                                        color:
+                                          'color-mix(in oklab, var(--pr-accent-gold) 78%, var(--pr-text))',
+                                      }
+                                    : {
+                                        backgroundColor:
+                                          'color-mix(in oklab, var(--pr-accent-crimson) 20%, transparent)',
+                                        color: 'var(--pr-accent-crimson)',
+                                      }
+                              }
                             >
                               {activeExtendedCheck.status === 'active' ? (
-                                <>🟢 In corso</>
+                                <>
+                                  <span
+                                    aria-hidden="true"
+                                    className="h-1.5 w-1.5 rounded-full bg-[var(--pr-accent-emerald)] animate-pulse"
+                                  />
+                                  In corso
+                                </>
                               ) : activeExtendedCheck.status === 'succeeded' ? (
                                 <>
                                   <Trophy className="h-3 w-3" aria-hidden="true" />
@@ -784,7 +885,7 @@ export function App() {
                                 </>
                               )}
                             </span>
-                            <span className="rounded-full border border-[#303a4f] bg-[#10141c] px-2 py-0.5 text-[10px] font-bold text-slate-300">
+                            <span className="font-mono-num rounded-full border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-2 py-0.5 text-[10px] font-bold text-[var(--pr-text-muted)]">
                               Round {activeExtendedCheck.currentRound}
                               {activeExtendedCheck.maxRounds
                                 ? ` / ${activeExtendedCheck.maxRounds}`
@@ -792,7 +893,17 @@ export function App() {
                             </span>
                             {(activeExtendedCheck.suggestedAttribute ||
                               activeExtendedCheck.suggestedSkill) && (
-                              <span className="rounded-full border border-sky-500/30 bg-sky-500/10 px-2 py-0.5 text-[10px] font-semibold text-sky-200">
+                              <span
+                                className="rounded-full border px-2 py-0.5 text-[10px] font-semibold"
+                                style={{
+                                  borderColor:
+                                    'color-mix(in oklab, var(--pr-accent-sky) 42%, var(--pr-border))',
+                                  backgroundColor:
+                                    'color-mix(in oklab, var(--pr-accent-sky) 12%, transparent)',
+                                  color:
+                                    'color-mix(in oklab, var(--pr-accent-sky) 76%, var(--pr-text))',
+                                }}
+                              >
                                 Suggerito:{' '}
                                 {[
                                   activeExtendedCheck.suggestedAttribute,
@@ -804,7 +915,7 @@ export function App() {
                             )}
                           </div>
                           {activeExtendedCheck.description && (
-                            <p className="text-[11px] text-slate-300">
+                            <p className="text-[11px] text-[var(--pr-text-muted)]">
                               {activeExtendedCheck.description}
                             </p>
                           )}
@@ -818,7 +929,8 @@ export function App() {
                                 setExtendedDialogToken((t) => t + 1);
                                 setExtendedDialogOpen(true);
                               }}
-                              className="inline-flex min-h-8 items-center gap-1.5 rounded-lg bg-amber-400 px-3 py-1 text-xs font-extrabold text-slate-950 hover:bg-amber-300"
+                              className="inline-flex min-h-8 items-center gap-1.5 rounded-lg px-3 py-1 text-xs font-extrabold text-slate-950 transition-opacity hover:opacity-90"
+                              style={{ backgroundColor: 'var(--pr-accent-gold)' }}
                             >
                               <Dices className="h-3.5 w-3.5" aria-hidden="true" />
                               <span>Contribuisci alla Prova</span>
@@ -837,7 +949,7 @@ export function App() {
                                       advanceLocalExtendedCheckRound();
                                     }
                                   }}
-                                  className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-[#303a4f] bg-[#10141c] px-2.5 py-1 text-[11px] font-bold text-slate-200 hover:bg-[#1c222e]"
+                                  className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-2.5 py-1 text-[11px] font-bold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
                                 >
                                   <PlusCircle
                                     className="h-3.5 w-3.5"
@@ -854,7 +966,13 @@ export function App() {
                                       closeLocalExtendedCheck();
                                     }
                                   }}
-                                  className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-red-500/40 bg-red-500/15 px-2.5 py-1 text-[11px] font-bold text-red-200 hover:bg-red-500/25"
+                                  className="inline-flex min-h-8 items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-bold text-[var(--pr-accent-crimson)] transition-colors hover:bg-[var(--pr-surface-hover)]"
+                                  style={{
+                                    borderColor:
+                                      'color-mix(in oklab, var(--pr-accent-crimson) 45%, var(--pr-border))',
+                                    backgroundColor:
+                                      'color-mix(in oklab, var(--pr-accent-crimson) 12%, transparent)',
+                                  }}
                                 >
                                   <span>Chiudi</span>
                                 </button>
@@ -872,7 +990,7 @@ export function App() {
                                 }
                               }}
                               title="Rimuovi barra Prova Estesa"
-                              className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-[#303a4f] bg-[#10141c] px-2.5 py-1 text-[11px] font-semibold text-slate-300 hover:bg-[#1c222e] hover:text-white"
+                              className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-2.5 py-1 text-[11px] font-semibold text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]"
                             >
                               <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                               <span className="hidden sm:inline">Rimuovi barra</span>
@@ -884,14 +1002,22 @@ export function App() {
                       {/* Animated progress bar */}
                       <div className="space-y-1">
                         <div className="flex items-center justify-between text-[11px] font-semibold">
-                          <span className="text-slate-300">Progresso di gruppo</span>
-                          <span className="font-mono-num text-amber-200">
+                          <span className="text-[var(--pr-text-muted)]">
+                            Progresso di gruppo
+                          </span>
+                          <span
+                            className="font-mono-num font-bold"
+                            style={{
+                              color:
+                                'color-mix(in oklab, var(--pr-accent-gold) 78%, var(--pr-text))',
+                            }}
+                          >
                             {activeExtendedCheck.currentSuccesses} /{' '}
                             {activeExtendedCheck.targetSuccesses} successi ({pct}%)
                           </span>
                         </div>
                         <div
-                          className="h-2.5 w-full overflow-hidden rounded-full bg-[#10141c] ring-1 ring-inset ring-[#283142]"
+                          className="h-2.5 w-full overflow-hidden rounded-full border border-[var(--pr-border)] bg-[var(--pr-surface-inset)]"
                           role="progressbar"
                           aria-valuenow={activeExtendedCheck.currentSuccesses}
                           aria-valuemin={0}
@@ -899,58 +1025,84 @@ export function App() {
                           aria-label={`Progresso prova estesa: ${activeExtendedCheck.currentSuccesses} su ${activeExtendedCheck.targetSuccesses} successi`}
                         >
                           <div
-                            className={`h-full rounded-full transition-all duration-500 ease-out ${
-                              activeExtendedCheck.status === 'succeeded'
-                                ? 'bg-emerald-400'
-                                : activeExtendedCheck.status === 'failed'
-                                  ? 'bg-red-500'
-                                  : 'bg-amber-400'
-                            }`}
-                            style={{ width: `${pct}%` }}
+                            className="h-full rounded-full transition-all duration-500 ease-out"
+                            style={{
+                              width: `${pct}%`,
+                              backgroundColor:
+                                activeExtendedCheck.status === 'succeeded'
+                                  ? 'var(--pr-accent-emerald)'
+                                  : activeExtendedCheck.status === 'failed'
+                                    ? 'var(--pr-accent-crimson)'
+                                    : 'var(--pr-accent-gold)',
+                            }}
                           />
                         </div>
                       </div>
 
                       {/* Contributions list */}
                       {orderedContribs.length > 0 && (
-                        <div className="space-y-1.5 border-t border-[#283142]/80 pt-2">
+                        <div className="space-y-1.5 border-t border-[var(--pr-border)] pt-2">
                           <ul className="flex flex-wrap gap-1.5">
                             {recentContribs.map((c) => (
                               <li
                                 key={c.id}
-                                className="rounded-md border border-[#283142] bg-[#10141c] px-2 py-0.5 text-[11px] text-slate-200"
+                                className="rounded-md border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] px-2 py-0.5 text-[11px] text-[var(--pr-text)]"
                               >
                                 <span className="font-semibold">{c.playerName}</span>{' '}
-                                <span className="text-slate-400">({c.actorName})</span>:{' '}
-                                <span className="font-mono-num font-bold text-emerald-300">
+                                <span className="text-[var(--pr-text-muted)]">
+                                  ({c.actorName})
+                                </span>
+                                :{' '}
+                                <span
+                                  className="font-mono-num font-bold"
+                                  style={{
+                                    color:
+                                      'color-mix(in oklab, var(--pr-accent-emerald) 78%, var(--pr-text))',
+                                  }}
+                                >
                                   +{c.successes}
                                 </span>{' '}
                                 successi{' '}
-                                <span className="text-slate-400">[R{c.round}]</span>
+                                <span className="text-[var(--pr-text-subtle)]">
+                                  [R{c.round}]
+                                </span>
                               </li>
                             ))}
                           </ul>
                           {olderContribs.length > 0 && (
-                            <details className="text-[11px] text-slate-300">
-                              <summary className="cursor-pointer font-semibold text-amber-300 hover:underline">
+                            <details className="text-[11px] text-[var(--pr-text-muted)]">
+                              <summary
+                                className="cursor-pointer font-semibold hover:underline"
+                                style={{
+                                  color:
+                                    'color-mix(in oklab, var(--pr-accent-gold) 78%, var(--pr-text))',
+                                }}
+                              >
                                 Mostra tutti i contributi ({orderedContribs.length})
                               </summary>
                               <ul className="mt-1.5 flex flex-wrap gap-1.5">
                                 {olderContribs.map((c) => (
                                   <li
                                     key={c.id}
-                                    className="rounded-md border border-[#283142] bg-[#10141c] px-2 py-0.5 text-[11px] text-slate-300"
+                                    className="rounded-md border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] px-2 py-0.5 text-[11px] text-[var(--pr-text-muted)]"
                                   >
-                                    <span className="font-semibold">{c.playerName}</span>{' '}
-                                    <span className="text-slate-400">
-                                      ({c.actorName})
-                                    </span>
-                                    :{' '}
-                                    <span className="font-mono-num font-bold text-emerald-300">
+                                    <span className="font-semibold text-[var(--pr-text)]">
+                                      {c.playerName}
+                                    </span>{' '}
+                                    <span>({c.actorName})</span>:{' '}
+                                    <span
+                                      className="font-mono-num font-bold"
+                                      style={{
+                                        color:
+                                          'color-mix(in oklab, var(--pr-accent-emerald) 78%, var(--pr-text))',
+                                      }}
+                                    >
                                       +{c.successes}
                                     </span>{' '}
                                     successi{' '}
-                                    <span className="text-slate-400">[R{c.round}]</span>
+                                    <span className="text-[var(--pr-text-subtle)]">
+                                      [R{c.round}]
+                                    </span>
                                   </li>
                                 ))}
                               </ul>
@@ -1051,10 +1203,10 @@ export function App() {
         onClose={() => setPrivacyOpen(false)}
       />
 
-      <footer className="border-t border-[#283142] bg-[#151922] px-4 py-3 text-center text-xs text-slate-400">
+      <footer className="border-t border-[var(--pr-border)] bg-[var(--pr-bg-elevated)] px-4 py-3 text-center text-xs text-[var(--pr-text-muted)]">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-center gap-x-2 gap-y-1">
           <span>
-            Pokérole 3.0 Companion GdR (<strong className="text-slate-200">alpha-3.1.S</strong>) • Salvataggio automatico su localStorage •{' '}
+            Pokérole 3.0 Companion GdR (<strong className="font-semibold text-[var(--pr-text)]">alpha-4.0.S</strong>) • Salvataggio automatico su localStorage •{' '}
             {roomCode && (roomStatus === 'connected' || roomStatus === 'reconnecting')
               ? `Stanza Live ${roomCode} (${roomStatus === 'connected' ? 'Connesso' : 'Riconnessione...'})`
               : 'Formule conformi al Corebook v3'}
@@ -1063,9 +1215,13 @@ export function App() {
           <button
             type="button"
             onClick={() => setPrivacyOpen(true)}
-            className="inline-flex items-center gap-1 font-medium text-sky-300 underline-offset-2 transition-colors hover:text-sky-200 hover:underline"
+            className="inline-flex items-center gap-1 font-semibold underline-offset-2 transition-opacity hover:opacity-80 hover:underline"
+            style={{
+              color:
+                'color-mix(in oklab, var(--pr-accent-sky) 80%, var(--pr-text))',
+            }}
           >
-            <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
+            <ShieldCheck className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
             <span>Privacy &amp; Info</span>
           </button>
         </div>

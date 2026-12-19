@@ -2,14 +2,12 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   BellRing,
   CheckCircle2,
-  Dices,
   Flag,
   Plus,
   Sparkles,
   Stethoscope,
   Swords,
   X,
-  Zap,
 } from 'lucide-react';
 import {
   RANK_CONFIGS,
@@ -42,6 +40,13 @@ import type {
   SocialAttributeKey,
   TrainerSkillKey,
 } from '../types';
+import {
+  ContestCategoryIcon,
+  D6SuccessIcon,
+  HpHeartIcon,
+  StatusIcon,
+  WillShieldIcon,
+} from './icons';
 import { DiceTray } from './DiceTray';
 
 interface SkillCheckDialogProps {
@@ -970,11 +975,20 @@ export function SkillCheckDialog({
       opposedPokemonOptions[0] ??
       null;
 
+    const isSocialSideAttr =
+      side.source === 'trainer'
+        ? ['tough', 'cool', 'beauty', 'cute', 'clever'].includes(side.trainerAttr)
+        : side.source === 'pokemon'
+          ? ['tough', 'cool', 'beauty', 'cute', 'clever'].includes(side.pokemonAttr)
+          : false;
+
     return (
-      <div className="space-y-2.5 rounded-xl border border-[#283142] bg-[#10141c] p-3 text-xs">
-        <div className="flex items-center justify-between gap-2">
-          <span className="font-bold text-slate-100">{title}</span>
-          <div className="inline-flex rounded-lg border border-[#303a4f] bg-[#151922] p-0.5">
+      <div className="pr-panel-inset space-y-2.5 p-3 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="font-display font-bold text-[var(--pr-text)]">
+            {title}
+          </span>
+          <div className="inline-flex rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] p-0.5">
             {(
               [
                 { id: 'trainer', label: 'Allenatore' },
@@ -994,8 +1008,8 @@ export function SkillCheckDialog({
                   onClick={() => setSide((s) => ({ ...s, source: tab.id }))}
                   className={`rounded-md px-2 py-1 text-[11px] font-semibold transition-colors disabled:opacity-40 ${
                     active
-                      ? 'bg-[#e5484d] text-white'
-                      : 'text-slate-300 hover:text-white'
+                      ? 'bg-[var(--pr-accent-crimson)] text-white shadow-sm'
+                      : 'text-[var(--pr-text-muted)] hover:text-[var(--pr-text)]'
                   }`}
                 >
                   {tab.label}
@@ -1010,9 +1024,16 @@ export function SkillCheckDialog({
             <div>
               <label
                 htmlFor={`${prefixId}-tr-attr`}
-                className="mb-1 block text-[11px] font-medium text-slate-300"
+                className="mb-1 flex items-center gap-1.5 text-[11px] font-semibold text-[var(--pr-text-muted)]"
               >
-                Attributo ({trainer.name})
+                {isSocialSideAttr && (
+                  <ContestCategoryIcon
+                    category={side.trainerAttr}
+                    size={13}
+                    className="text-[var(--pr-accent-teal)]"
+                  />
+                )}
+                <span>Attributo ({trainer.name})</span>
               </label>
               <select
                 id={`${prefixId}-tr-attr`}
@@ -1023,7 +1044,7 @@ export function SkillCheckDialog({
                     trainerAttr: e.target.value as TrainerAttrKey,
                   }))
                 }
-                className="w-full rounded-lg border border-[#303a4f] bg-[#151922] px-2.5 py-1.5 text-xs text-slate-100"
+                className="pr-input py-1.5 text-xs"
               >
                 {TRAINER_ATTR_LIST.map((k) => {
                   const val =
@@ -1046,7 +1067,7 @@ export function SkillCheckDialog({
             <div>
               <label
                 htmlFor={`${prefixId}-tr-skill`}
-                className="mb-1 block text-[11px] font-medium text-slate-300"
+                className="mb-1 block text-[11px] font-semibold text-[var(--pr-text-muted)]"
               >
                 Abilità
               </label>
@@ -1056,7 +1077,7 @@ export function SkillCheckDialog({
                 onChange={(e) =>
                   setSide((s) => ({ ...s, trainerSkill: e.target.value }))
                 }
-                className="w-full rounded-lg border border-[#303a4f] bg-[#151922] px-2.5 py-1.5 text-xs text-slate-100"
+                className="pr-input py-1.5 text-xs"
               >
                 <option value="none">— Nessuna Abilità (0) —</option>
                 {TRAINER_SKILL_GROUPS.map((g) => (
@@ -1087,7 +1108,7 @@ export function SkillCheckDialog({
             <div>
               <label
                 htmlFor={`${prefixId}-pk-sel`}
-                className="mb-1 block text-[11px] font-medium text-slate-300"
+                className="mb-1 block text-[11px] font-semibold text-[var(--pr-text-muted)]"
               >
                 Pokémon Sfidante
               </label>
@@ -1097,7 +1118,7 @@ export function SkillCheckDialog({
                 onChange={(e) =>
                   setSide((s) => ({ ...s, pokemonKey: e.target.value }))
                 }
-                className="w-full rounded-lg border border-[#303a4f] bg-[#151922] px-2.5 py-1.5 text-xs text-slate-100"
+                className="pr-input py-1.5 text-xs"
               >
                 {opposedPokemonOptions.map((o) => (
                   <option key={o.key} value={o.key}>
@@ -1110,9 +1131,16 @@ export function SkillCheckDialog({
               <div>
                 <label
                   htmlFor={`${prefixId}-pk-attr`}
-                  className="mb-1 block text-[11px] font-medium text-slate-300"
+                  className="mb-1 flex items-center gap-1 text-[11px] font-semibold text-[var(--pr-text-muted)]"
                 >
-                  Attributo
+                  {isSocialSideAttr && (
+                    <ContestCategoryIcon
+                      category={side.pokemonAttr}
+                      size={12}
+                      className="text-[var(--pr-accent-teal)]"
+                    />
+                  )}
+                  <span>Attributo</span>
                 </label>
                 <select
                   id={`${prefixId}-pk-attr`}
@@ -1123,7 +1151,7 @@ export function SkillCheckDialog({
                       pokemonAttr: e.target.value as AttributeOrTraitKey,
                     }))
                   }
-                  className="w-full rounded-lg border border-[#303a4f] bg-[#151922] px-2 py-1.5 text-xs text-slate-100"
+                  className="pr-input px-2 py-1.5 text-xs"
                 >
                   {POKEMON_ATTR_LIST.map((item) => (
                     <option key={item.key} value={item.key}>
@@ -1135,7 +1163,7 @@ export function SkillCheckDialog({
               <div>
                 <label
                   htmlFor={`${prefixId}-pk-skill`}
-                  className="mb-1 block text-[11px] font-medium text-slate-300"
+                  className="mb-1 block text-[11px] font-semibold text-[var(--pr-text-muted)]"
                 >
                   Abilità
                 </label>
@@ -1148,7 +1176,7 @@ export function SkillCheckDialog({
                       pokemonSkill: e.target.value as PokemonSkillKey | 'none',
                     }))
                   }
-                  className="w-full rounded-lg border border-[#303a4f] bg-[#151922] px-2 py-1.5 text-xs text-slate-100"
+                  className="pr-input px-2 py-1.5 text-xs"
                 >
                   <option value="none">— Nessuna (0) —</option>
                   {POKEMON_SKILL_LIST.map((it) => (
@@ -1167,7 +1195,7 @@ export function SkillCheckDialog({
             <div>
               <label
                 htmlFor={`${prefixId}-custom-name`}
-                className="mb-1 block text-[11px] font-medium text-slate-300"
+                className="mb-1 block text-[11px] font-semibold text-[var(--pr-text-muted)]"
               >
                 Nome Sfidante / PNG
               </label>
@@ -1179,14 +1207,14 @@ export function SkillCheckDialog({
                   setSide((s) => ({ ...s, customName: e.target.value }))
                 }
                 placeholder="Es. Guardia Rocket, Rivale, Masso..."
-                className="w-full rounded-lg border border-[#303a4f] bg-[#151922] px-2.5 py-1.5 text-xs text-slate-100"
+                className="pr-input py-1.5 text-xs"
               />
             </div>
             <div className="grid grid-cols-2 gap-2">
               <div>
                 <label
                   htmlFor={`${prefixId}-custom-pool`}
-                  className="mb-1 block text-[11px] font-medium text-slate-300"
+                  className="mb-1 block text-[11px] font-semibold text-[var(--pr-text-muted)]"
                 >
                   Pool Dadi (d6)
                 </label>
@@ -1205,13 +1233,13 @@ export function SkillCheckDialog({
                       ),
                     }))
                   }
-                  className="font-mono-num w-full rounded-lg border border-[#303a4f] bg-[#151922] px-2.5 py-1.5 text-xs text-slate-100"
+                  className="pr-input font-mono-num py-1.5 text-xs font-bold"
                 />
               </div>
               <div>
                 <label
                   htmlFor={`${prefixId}-custom-bonus`}
-                  className="mb-1 block text-[11px] font-medium text-slate-300"
+                  className="mb-1 block text-[11px] font-semibold text-[var(--pr-text-muted)]"
                 >
                   Mod. Successi (±)
                 </label>
@@ -1230,7 +1258,7 @@ export function SkillCheckDialog({
                       ),
                     }))
                   }
-                  className="font-mono-num w-full rounded-lg border border-[#303a4f] bg-[#151922] px-2.5 py-1.5 text-xs text-slate-100"
+                  className="pr-input font-mono-num py-1.5 text-xs font-bold"
                 />
               </div>
             </div>
@@ -1241,7 +1269,7 @@ export function SkillCheckDialog({
           <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
             <label
               htmlFor={`${prefixId}-extra-dice`}
-              className="inline-flex items-center gap-1.5 text-[11px] text-slate-300"
+              className="inline-flex items-center gap-1.5 text-[11px] text-[var(--pr-text-muted)]"
             >
               <span>Mod. Dadi:</span>
               <input
@@ -1259,18 +1287,18 @@ export function SkillCheckDialog({
                     ),
                   }))
                 }
-                className="font-mono-num w-14 rounded border border-[#303a4f] bg-[#151922] px-1.5 py-0.5 text-xs text-slate-100"
+                className="pr-input font-mono-num w-14 px-1.5 py-0.5 text-xs"
               />
             </label>
             {(side.source === 'trainer' || activeOpt?.isLocalOwned) && (
-              <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-200">
+              <label className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[var(--pr-text)]">
                 <input
                   type="checkbox"
                   checked={side.spendWill}
                   onChange={(e) =>
                     setSide((s) => ({ ...s, spendWill: e.target.checked }))
                   }
-                  className="h-3.5 w-3.5 rounded accent-sky-400"
+                  className="h-3.5 w-3.5 rounded accent-[var(--pr-accent-sky)]"
                 />
                 <span>+1 succ. (1 PV)</span>
               </label>
@@ -1283,46 +1311,78 @@ export function SkillCheckDialog({
 
   const latest = history[0] ?? null;
   const latestOpposed = opposedHistory[0] ?? null;
+  const activeStdAttrIsSocial =
+    actorKind === 'trainer'
+      ? ['tough', 'cool', 'beauty', 'cute', 'clever'].includes(trainerAttr)
+      : ['tough', 'cool', 'beauty', 'cute', 'clever'].includes(pokemonAttr);
 
   return (
     <dialog
       ref={dialogRef}
       aria-labelledby={titleId}
       onClose={onClose}
-      className="max-h-[92dvh] w-[min(96vw,48rem)] overflow-y-auto"
+      className="pr-dialog max-h-[92dvh] w-[min(96vw,48rem)] overflow-y-auto"
     >
-      <div className="flex items-center justify-between border-b border-[#283142] bg-[#1c222e] px-5 py-3.5">
-        <div className="flex items-center gap-2">
-          <Dices className="h-5 w-5 text-amber-400" aria-hidden="true" />
-          <h2 id={titleId} className="text-lg font-bold text-slate-100">
-            Prove Fuori Combattimento
-          </h2>
+      <div className="sticky top-0 z-10 border-b border-[var(--pr-border)] bg-[var(--pr-surface-alt)]">
+        {/* Corebook 3.0 Teal / Gold Dice Ribbon */}
+        <div
+          className="h-1 w-full"
+          style={{
+            background:
+              'linear-gradient(90deg, var(--pr-accent-teal) 0%, var(--pr-accent-gold) 55%, var(--pr-accent-crimson) 100%)',
+          }}
+          aria-hidden="true"
+        />
+        <div className="flex items-center justify-between gap-2 px-4 py-3 sm:px-5">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <D6SuccessIcon
+              size={22}
+              className="shrink-0 text-[var(--pr-accent-teal)]"
+            />
+            <div className="min-w-0">
+              <h2
+                id={titleId}
+                className="font-display truncate text-base font-bold text-[var(--pr-text)] sm:text-lg"
+              >
+                Prove Fuori Combattimento
+              </h2>
+              <p className="text-[11px] text-[var(--pr-text-muted)]">
+                Pool d6 Corebook 3.0 · successi 4–6
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Chiudi prove fuori combattimento"
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)] transition-colors hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]"
+          >
+            <X className="h-4 w-4" aria-hidden="true" />
+          </button>
         </div>
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="Chiudi prove fuori combattimento"
-          className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[#303a4f] bg-[#151922] text-slate-300 hover:bg-[#262f40] hover:text-white"
-        >
-          <X className="h-4 w-4" aria-hidden="true" />
-        </button>
       </div>
 
-      <div className="space-y-4 p-5">
+      <div className="space-y-4 p-4 sm:p-5">
         {masterRequest && (
           <div
             role="status"
             className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 text-xs ${
               masterRequestPending
-                ? 'border-amber-400/50 bg-amber-500/12 text-amber-100'
-                : 'border-emerald-500/45 bg-emerald-500/12 text-emerald-100'
+                ? 'border-[var(--pr-accent-gold)]/55 bg-[var(--pr-accent-gold)]/12 text-[var(--pr-text)]'
+                : 'border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-accent-emerald)]/12 text-[var(--pr-text)]'
             }`}
           >
             <div className="flex min-w-0 items-start gap-2">
               {masterRequestPending ? (
-                <BellRing className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" aria-hidden="true" />
+                <BellRing
+                  className="mt-0.5 h-4 w-4 shrink-0 text-[var(--pr-accent-gold)]"
+                  aria-hidden="true"
+                />
               ) : (
-                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-300" aria-hidden="true" />
+                <CheckCircle2
+                  className="mt-0.5 h-4 w-4 shrink-0 text-[var(--pr-accent-emerald)]"
+                  aria-hidden="true"
+                />
               )}
               <div className="min-w-0">
                 <p className="font-bold">
@@ -1331,7 +1391,7 @@ export function SkillCheckDialog({
                     : 'Richiesta del Master completata e inviata al Log'}
                 </p>
                 {masterRequest.reason.trim() && (
-                  <p className="mt-0.5 text-slate-200">
+                  <p className="mt-0.5 text-[var(--pr-text-muted)]">
                     Nota: {masterRequest.reason.trim()}
                   </p>
                 )}
@@ -1341,7 +1401,7 @@ export function SkillCheckDialog({
               <button
                 type="button"
                 onClick={onClose}
-                className="min-h-8 shrink-0 rounded-lg border border-emerald-400/40 bg-emerald-500/20 px-2.5 py-1 text-xs font-bold text-emerald-100 hover:bg-emerald-500/30"
+                className="min-h-8 shrink-0 rounded-lg border border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-accent-emerald)]/15 px-2.5 py-1 text-xs font-bold text-[var(--pr-accent-emerald)] hover:bg-[var(--pr-accent-emerald)]/25"
               >
                 Chiudi
               </button>
@@ -1350,18 +1410,18 @@ export function SkillCheckDialog({
         )}
 
         {/* Top-level view switcher: Prova Abilità vs Medicina */}
-        <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-[#283142] bg-[#10141c] p-1">
+        <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] p-1">
           <button
             type="button"
             aria-pressed={dialogView === 'skill'}
             onClick={() => setDialogView('skill')}
             className={`inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg text-xs font-bold transition-colors ${
               dialogView === 'skill'
-                ? 'bg-[#e5484d] text-white'
-                : 'text-slate-300 hover:bg-[#1c222e]'
+                ? 'bg-[var(--pr-accent-crimson)] text-white shadow-sm'
+                : 'text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]'
             }`}
           >
-            <Dices className="h-3.5 w-3.5" aria-hidden="true" />
+            <D6SuccessIcon size={14} />
             <span>Prova Abilità</span>
           </button>
           <button
@@ -1370,8 +1430,8 @@ export function SkillCheckDialog({
             onClick={() => setDialogView('medicine')}
             className={`inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg text-xs font-bold transition-colors ${
               dialogView === 'medicine'
-                ? 'bg-emerald-500 text-slate-950'
-                : 'text-slate-300 hover:bg-[#1c222e]'
+                ? 'bg-[var(--pr-accent-emerald)] text-white shadow-sm'
+                : 'text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]'
             }`}
           >
             <Stethoscope className="h-3.5 w-3.5" aria-hidden="true" />
@@ -1381,32 +1441,56 @@ export function SkillCheckDialog({
 
         {/* Extended Check active banner */}
         {dialogView === 'skill' && activeExtendedCheck?.status === 'active' && (
-          <div className="space-y-2 rounded-xl border border-amber-400/45 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-100">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap items-center gap-1.5">
-                <Flag className="h-3.5 w-3.5 text-amber-300" aria-hidden="true" />
-                <span className="font-bold">{activeExtendedCheck.title}</span>
-                <span className="rounded bg-[#10141c] px-1.5 py-0.5 font-mono-num text-[11px] font-semibold text-amber-200">
-                  {activeExtendedCheck.currentSuccesses} /{' '}
-                  {activeExtendedCheck.targetSuccesses} successi
-                </span>
-                <span className="rounded bg-[#10141c] px-1.5 py-0.5 text-[11px] text-slate-300">
-                  Round {activeExtendedCheck.currentRound}
-                  {activeExtendedCheck.maxRounds
-                    ? ` / ${activeExtendedCheck.maxRounds}`
-                    : ''}
-                </span>
+          <div className="pr-card-editorial">
+            <div className="space-y-2.5 p-3.5 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <D6SuccessIcon
+                    size={16}
+                    className="shrink-0 text-[var(--pr-accent-gold)]"
+                  />
+                  <span className="font-display font-bold text-[var(--pr-text)]">
+                    {activeExtendedCheck.title}
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="font-mono-num rounded-md border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/15 px-2 py-0.5 text-[11px] font-bold text-[var(--pr-accent-gold)]">
+                    {activeExtendedCheck.currentSuccesses} /{' '}
+                    {activeExtendedCheck.targetSuccesses} successi
+                  </span>
+                  <span className="font-mono-num rounded-md border border-[var(--pr-border)] bg-[var(--pr-surface-alt)] px-2 py-0.5 text-[11px] text-[var(--pr-text-muted)]">
+                    Round {activeExtendedCheck.currentRound}
+                    {activeExtendedCheck.maxRounds
+                      ? ` / ${activeExtendedCheck.maxRounds}`
+                      : ''}
+                  </span>
+                </div>
               </div>
+              <div className="h-2 overflow-hidden rounded-full border border-[var(--pr-border)] bg-[var(--pr-surface-inset)]">
+                <div
+                  className="h-full rounded-full bg-[var(--pr-accent-gold)] transition-all duration-300"
+                  style={{
+                    width: `${Math.min(
+                      100,
+                      Math.round(
+                        (activeExtendedCheck.currentSuccesses /
+                          Math.max(1, activeExtendedCheck.targetSuccesses)) *
+                          100,
+                      ),
+                    )}%`,
+                  }}
+                />
+              </div>
+              <label className="inline-flex cursor-pointer items-center gap-2 text-[11px] font-semibold text-[var(--pr-text)]">
+                <input
+                  type="checkbox"
+                  checked={attachToExtended}
+                  onChange={(e) => setAttachToExtended(e.target.checked)}
+                  className="h-4 w-4 rounded accent-[var(--pr-accent-gold)]"
+                />
+                <span>Somma questo tiro alla Prova Estesa attiva</span>
+              </label>
             </div>
-            <label className="inline-flex cursor-pointer items-center gap-2 text-[11px] font-medium text-amber-100">
-              <input
-                type="checkbox"
-                checked={attachToExtended}
-                onChange={(e) => setAttachToExtended(e.target.checked)}
-                className="h-4 w-4 rounded accent-amber-400"
-              />
-              <span>📌 Somma questo tiro alla Prova Estesa attiva</span>
-            </label>
           </div>
         )}
 
@@ -1414,15 +1498,16 @@ export function SkillCheckDialog({
         {dialogView === 'skill' &&
           isMasterOrLocal &&
           activeExtendedCheck?.status !== 'active' && (
-            <details className="rounded-xl border border-[#283142] bg-[#10141c] px-3.5 py-2 text-xs text-slate-200">
-              <summary className="cursor-pointer font-bold text-amber-300 hover:text-amber-200">
-                🏁 Avvia Nuova Prova Estesa
+            <details className="pr-panel-inset px-3.5 py-2.5 text-xs text-[var(--pr-text)]">
+              <summary className="cursor-pointer font-bold text-[var(--pr-accent-gold)] hover:opacity-90">
+                <Flag className="mr-1.5 inline h-3.5 w-3.5" aria-hidden="true" />
+                Avvia Nuova Prova Estesa
               </summary>
               <div className="mt-3 space-y-2.5">
                 <div>
                   <label
                     htmlFor="new-ext-title"
-                    className="mb-1 block text-[11px] font-medium text-slate-300"
+                    className="mb-1 block text-[11px] font-semibold text-[var(--pr-text-muted)]"
                   >
                     Titolo Prova Estesa
                   </label>
@@ -1432,14 +1517,14 @@ export function SkillCheckDialog({
                     value={newExtTitle}
                     onChange={(e) => setNewExtTitle(e.target.value)}
                     placeholder="Es. Disinnescare il generatore, Scalata della torre..."
-                    className="w-full rounded-lg border border-[#303a4f] bg-[#151922] px-2.5 py-1.5 text-xs text-slate-100"
+                    className="pr-input py-1.5 text-xs"
                   />
                 </div>
                 <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                   <div>
                     <label
                       htmlFor="new-ext-target"
-                      className="mb-1 block text-[11px] font-medium text-slate-300"
+                      className="mb-1 block text-[11px] font-semibold text-[var(--pr-text-muted)]"
                     >
                       Target successi
                     </label>
@@ -1452,13 +1537,13 @@ export function SkillCheckDialog({
                       onChange={(e) =>
                         setNewExtTarget(Math.max(1, Number(e.target.value) || 1))
                       }
-                      className="font-mono-num w-full rounded-lg border border-[#303a4f] bg-[#151922] px-2.5 py-1.5 text-xs text-slate-100"
+                      className="pr-input font-mono-num py-1.5 text-xs"
                     />
                   </div>
                   <div>
                     <label
                       htmlFor="new-ext-rounds"
-                      className="mb-1 block text-[11px] font-medium text-slate-300"
+                      className="mb-1 block text-[11px] font-semibold text-[var(--pr-text-muted)]"
                     >
                       Max round (opz.)
                     </label>
@@ -1470,13 +1555,13 @@ export function SkillCheckDialog({
                       value={newExtMaxRounds}
                       onChange={(e) => setNewExtMaxRounds(e.target.value)}
                       placeholder="∞"
-                      className="font-mono-num w-full rounded-lg border border-[#303a4f] bg-[#151922] px-2.5 py-1.5 text-xs text-slate-100"
+                      className="pr-input font-mono-num py-1.5 text-xs"
                     />
                   </div>
                   <div>
                     <label
                       htmlFor="new-ext-attr"
-                      className="mb-1 block text-[11px] font-medium text-slate-300"
+                      className="mb-1 block text-[11px] font-semibold text-[var(--pr-text-muted)]"
                     >
                       Attributo (opz.)
                     </label>
@@ -1486,13 +1571,13 @@ export function SkillCheckDialog({
                       value={newExtAttr}
                       onChange={(e) => setNewExtAttr(e.target.value)}
                       placeholder="es. insight"
-                      className="w-full rounded-lg border border-[#303a4f] bg-[#151922] px-2.5 py-1.5 text-xs text-slate-100"
+                      className="pr-input py-1.5 text-xs"
                     />
                   </div>
                   <div>
                     <label
                       htmlFor="new-ext-skill"
-                      className="mb-1 block text-[11px] font-medium text-slate-300"
+                      className="mb-1 block text-[11px] font-semibold text-[var(--pr-text-muted)]"
                     >
                       Abilità (opz.)
                     </label>
@@ -1502,7 +1587,7 @@ export function SkillCheckDialog({
                       value={newExtSkill}
                       onChange={(e) => setNewExtSkill(e.target.value)}
                       placeholder="es. science"
-                      className="w-full rounded-lg border border-[#303a4f] bg-[#151922] px-2.5 py-1.5 text-xs text-slate-100"
+                      className="pr-input py-1.5 text-xs"
                     />
                   </div>
                 </div>
@@ -1510,7 +1595,7 @@ export function SkillCheckDialog({
                   type="button"
                   disabled={!newExtTitle.trim()}
                   onClick={handleStartNewExtendedCheck}
-                  className="inline-flex min-h-9 w-full items-center justify-center gap-1.5 rounded-lg bg-amber-400 px-3 py-1.5 text-xs font-extrabold text-slate-950 hover:bg-amber-300 disabled:opacity-40"
+                  className="inline-flex min-h-9 w-full items-center justify-center gap-1.5 rounded-lg bg-[var(--pr-accent-gold)] px-3 py-1.5 text-xs font-extrabold text-slate-950 transition-opacity hover:opacity-90 disabled:opacity-40"
                 >
                   <Flag className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>Avvia Prova Estesa{isLive ? ' (Live)' : ''}</span>
@@ -1522,18 +1607,18 @@ export function SkillCheckDialog({
         {dialogView === 'skill' && (
           <>
         {/* Mode switcher: Prova Standard vs Tiro Contrapposto */}
-        <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-[#283142] bg-[#10141c] p-1">
+        <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] p-1">
           <button
             type="button"
             aria-pressed={checkMode === 'standard'}
             onClick={() => setCheckMode('standard')}
             className={`inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg text-xs font-bold transition-colors ${
               checkMode === 'standard'
-                ? 'bg-amber-500 text-slate-950'
-                : 'text-slate-300 hover:bg-[#1c222e]'
+                ? 'bg-[var(--pr-accent-gold)] text-slate-950 shadow-sm'
+                : 'text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]'
             }`}
           >
-            <Dices className="h-3.5 w-3.5" aria-hidden="true" />
+            <D6SuccessIcon size={14} />
             <span>Prova Standard (vs Difficoltà)</span>
           </button>
           <button
@@ -1542,8 +1627,8 @@ export function SkillCheckDialog({
             onClick={() => setCheckMode('opposed')}
             className={`inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg text-xs font-bold transition-colors ${
               checkMode === 'opposed'
-                ? 'bg-amber-500 text-slate-950'
-                : 'text-slate-300 hover:bg-[#1c222e]'
+                ? 'bg-[var(--pr-accent-gold)] text-slate-950 shadow-sm'
+                : 'text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]'
             }`}
           >
             <Swords className="h-3.5 w-3.5" aria-hidden="true" />
@@ -1554,15 +1639,15 @@ export function SkillCheckDialog({
         {checkMode === 'standard' ? (
           <>
             {/* Actor switcher */}
-            <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-[#283142] bg-[#10141c] p-1">
+            <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] p-1">
               <button
                 type="button"
                 aria-pressed={actorKind === 'trainer'}
                 onClick={() => setActorKind('trainer')}
                 className={`min-h-9 rounded-lg text-xs font-bold transition-colors ${
                   actorKind === 'trainer'
-                    ? 'bg-[#e5484d] text-white'
-                    : 'text-slate-300 hover:bg-[#1c222e]'
+                    ? 'bg-[var(--pr-accent-crimson)] text-white shadow-sm'
+                    : 'text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]'
                 }`}
               >
                 Allenatore ({trainer.name})
@@ -1574,8 +1659,8 @@ export function SkillCheckDialog({
                 onClick={() => setActorKind('pokemon')}
                 className={`min-h-9 rounded-lg text-xs font-bold transition-colors disabled:opacity-40 ${
                   actorKind === 'pokemon'
-                    ? 'bg-[#e5484d] text-white'
-                    : 'text-slate-300 hover:bg-[#1c222e]'
+                    ? 'bg-[var(--pr-accent-crimson)] text-white shadow-sm'
+                    : 'text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]'
                 }`}
               >
                 Pokémon ({team.length})
@@ -1594,7 +1679,7 @@ export function SkillCheckDialog({
                       setTrainerSkill(preset.skill);
                       setContextLabel(preset.label.split(' (')[0]);
                     }}
-                    className="rounded-md border border-[#303a4f] bg-[#151922] px-2 py-1 text-[11px] font-medium text-slate-300 hover:border-amber-400/50 hover:text-amber-200"
+                    className="rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-2 py-1 text-[11px] font-medium text-[var(--pr-text-muted)] transition-colors hover:border-[var(--pr-accent-gold)]/60 hover:text-[var(--pr-text)]"
                   >
                     {preset.label}
                   </button>
@@ -1608,7 +1693,7 @@ export function SkillCheckDialog({
                 <div className="sm:col-span-2">
                   <label
                     htmlFor="check-pkmn"
-                    className="mb-1 block text-xs font-medium text-slate-300"
+                    className="mb-1 block text-xs font-semibold text-[var(--pr-text-muted)]"
                   >
                     Pokémon che effettua la prova
                   </label>
@@ -1616,7 +1701,7 @@ export function SkillCheckDialog({
                     id="check-pkmn"
                     value={selectedPokemon?.instanceId ?? ''}
                     onChange={(e) => setSelectedPokemonId(e.target.value)}
-                    className="w-full rounded-lg border border-[#303a4f] bg-[#10141c] px-3 py-2 text-sm text-slate-100"
+                    className="pr-input"
                   >
                     {team.map((p) => (
                       <option key={p.instanceId} value={p.instanceId}>
@@ -1630,9 +1715,16 @@ export function SkillCheckDialog({
               <div>
                 <label
                   htmlFor="check-attr"
-                  className="mb-1 block text-xs font-medium text-slate-300"
+                  className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-[var(--pr-text-muted)]"
                 >
-                  Attributo / Tratto
+                  {activeStdAttrIsSocial && (
+                    <ContestCategoryIcon
+                      category={actorKind === 'trainer' ? trainerAttr : pokemonAttr}
+                      size={14}
+                      className="text-[var(--pr-accent-teal)]"
+                    />
+                  )}
+                  <span>Attributo / Tratto</span>
                 </label>
                 {actorKind === 'trainer' ? (
                   <select
@@ -1641,7 +1733,7 @@ export function SkillCheckDialog({
                     onChange={(e) =>
                       setTrainerAttr(e.target.value as TrainerAttrKey)
                     }
-                    className="w-full rounded-lg border border-[#303a4f] bg-[#10141c] px-3 py-2 text-sm text-slate-100"
+                    className="pr-input"
                   >
                     {TRAINER_ATTR_LIST.map((k) => {
                       const val =
@@ -1667,7 +1759,7 @@ export function SkillCheckDialog({
                     onChange={(e) =>
                       setPokemonAttr(e.target.value as AttributeOrTraitKey)
                     }
-                    className="w-full rounded-lg border border-[#303a4f] bg-[#10141c] px-3 py-2 text-sm text-slate-100"
+                    className="pr-input"
                   >
                     {POKEMON_ATTR_LIST.map((item) => (
                       <option key={item.key} value={item.key}>
@@ -1681,7 +1773,7 @@ export function SkillCheckDialog({
               <div>
                 <label
                   htmlFor="check-skill"
-                  className="mb-1 block text-xs font-medium text-slate-300"
+                  className="mb-1 block text-xs font-semibold text-[var(--pr-text-muted)]"
                 >
                   Abilità
                 </label>
@@ -1690,7 +1782,7 @@ export function SkillCheckDialog({
                     id="check-skill"
                     value={trainerSkill}
                     onChange={(e) => setTrainerSkill(e.target.value)}
-                    className="w-full rounded-lg border border-[#303a4f] bg-[#10141c] px-3 py-2 text-sm text-slate-100"
+                    className="pr-input"
                   >
                     <option value="none">— Nessuna Abilità (0) —</option>
                     {TRAINER_SKILL_GROUPS.map((g) => (
@@ -1719,7 +1811,7 @@ export function SkillCheckDialog({
                     onChange={(e) =>
                       setPokemonSkill(e.target.value as PokemonSkillKey | 'none')
                     }
-                    className="w-full rounded-lg border border-[#303a4f] bg-[#10141c] px-3 py-2 text-sm text-slate-100"
+                    className="pr-input"
                   >
                     <option value="none">— Nessuna Abilità (0) —</option>
                     {POKEMON_SKILL_LIST.map((it) => (
@@ -1734,7 +1826,7 @@ export function SkillCheckDialog({
               <div>
                 <label
                   htmlFor="check-diff"
-                  className="mb-1 block text-xs font-medium text-slate-300"
+                  className="mb-1 block text-xs font-semibold text-[var(--pr-text-muted)]"
                 >
                   Difficoltà (Successi richiesti)
                 </label>
@@ -1749,14 +1841,14 @@ export function SkillCheckDialog({
                       Math.min(10, Math.max(1, Number(e.target.value) || 1)),
                     )
                   }
-                  className="font-mono-num w-full rounded-lg border border-[#303a4f] bg-[#10141c] px-3 py-2 text-sm text-slate-100"
+                  className="pr-input font-mono-num font-bold"
                 />
               </div>
 
               <div>
                 <label
                   htmlFor="check-mod"
-                  className="mb-1 block text-xs font-medium text-slate-300"
+                  className="mb-1 block text-xs font-semibold text-[var(--pr-text-muted)]"
                 >
                   Dadi Extra / Penalità (−5..+5)
                 </label>
@@ -1771,14 +1863,14 @@ export function SkillCheckDialog({
                       Math.min(5, Math.max(-5, Number(e.target.value) || 0)),
                     )
                   }
-                  className="font-mono-num w-full rounded-lg border border-[#303a4f] bg-[#10141c] px-3 py-2 text-sm text-slate-100"
+                  className="pr-input font-mono-num font-bold"
                 />
               </div>
 
               <div className="sm:col-span-2">
                 <label
                   htmlFor="check-context"
-                  className="mb-1 block text-xs font-medium text-slate-300"
+                  className="mb-1 block text-xs font-semibold text-[var(--pr-text-muted)]"
                 >
                   Contesto / Azione (opzionale, appare nel Log)
                 </label>
@@ -1788,29 +1880,32 @@ export function SkillCheckDialog({
                   value={contextLabel}
                   onChange={(e) => setContextLabel(e.target.value)}
                   placeholder="Es. Esplorazione grotta, Allenamento resistenza, Cucina..."
-                  className="w-full rounded-lg border border-[#303a4f] bg-[#10141c] px-3 py-2 text-sm text-slate-100"
+                  className="pr-input"
                 />
               </div>
             </div>
 
             {/* Will Point options */}
-            <div className="flex flex-wrap items-center gap-4 rounded-xl border border-[#283142] bg-[#10141c] px-3.5 py-2.5 text-xs">
-              <label className="inline-flex items-center gap-1.5 text-slate-200">
+            <div className="pr-panel-inset flex flex-wrap items-center gap-4 px-3.5 py-2.5 text-xs">
+              <label className="inline-flex cursor-pointer items-center gap-1.5 font-medium text-[var(--pr-text)]">
                 <input
                   type="checkbox"
                   checked={spendWill}
                   onChange={(e) => setSpendWill(e.target.checked)}
-                  className="h-4 w-4 rounded accent-sky-400"
+                  className="h-4 w-4 rounded accent-[var(--pr-accent-sky)]"
                 />
-                <Zap className="h-3.5 w-3.5 text-sky-400" aria-hidden="true" />
+                <WillShieldIcon
+                  size={14}
+                  className="text-[var(--pr-accent-sky)]"
+                />
                 <span>Spendi 1 PV (+1 successo automatico)</span>
               </label>
-              <label className="inline-flex items-center gap-1.5 text-slate-200">
+              <label className="inline-flex cursor-pointer items-center gap-1.5 font-medium text-[var(--pr-text)]">
                 <input
                   type="checkbox"
                   checked={ignorePain}
                   onChange={(e) => setIgnorePain(e.target.checked)}
-                  className="h-4 w-4 rounded accent-amber-400"
+                  className="h-4 w-4 rounded accent-[var(--pr-accent-gold)]"
                 />
                 <span>Spendi 1 PV (ignora Dolore)</span>
               </label>
@@ -1819,32 +1914,32 @@ export function SkillCheckDialog({
             <button
               type="button"
               onClick={handleRoll}
-              className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#e5484d] px-4 py-2.5 text-sm font-bold text-white hover:bg-[#f2555a]"
+              className="pr-btn-primary min-h-11 w-full rounded-xl px-4 py-2.5 text-sm font-bold"
             >
-              <Dices className="h-4 w-4" aria-hidden="true" />
+              <D6SuccessIcon size={17} />
               <span>Tira Prova{isLive ? ' (invia al Log Live)' : ''}</span>
             </button>
 
             {latest && (
               <div
-                className={`space-y-2 rounded-xl border p-4 ${
+                className={`pr-card-editorial space-y-2.5 p-4 ${
                   latest.succeeded
-                    ? 'border-emerald-500/45 bg-emerald-500/10'
-                    : 'border-red-500/45 bg-red-500/10'
+                    ? 'border-[var(--pr-accent-emerald)]/55'
+                    : 'border-[var(--pr-accent-crimson)]/55'
                 }`}
               >
-                <div className="flex items-center justify-between gap-2 text-xs">
-                  <span className="font-bold text-slate-100">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <span className="font-display font-bold text-[var(--pr-text)]">
                     {latest.actorName} — {latest.attributeLabel}
                     {latest.skillLabel !== 'Nessuna'
                       ? ` + ${latest.skillLabel}`
                       : ''}
                   </span>
                   <span
-                    className={`inline-flex items-center gap-1 rounded px-2 py-0.5 font-bold ${
+                    className={`font-mono-num inline-flex items-center gap-1 rounded-md border px-2 py-0.5 font-bold ${
                       latest.succeeded
-                        ? 'bg-emerald-500/25 text-emerald-200'
-                        : 'bg-red-500/25 text-red-200'
+                        ? 'border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-accent-emerald)]/15 text-[var(--pr-accent-emerald)]'
+                        : 'border-[var(--pr-accent-crimson)]/50 bg-[var(--pr-accent-crimson)]/15 text-[var(--pr-accent-crimson)]'
                     }`}
                   >
                     {latest.isCriticalSuccess && (
@@ -1854,14 +1949,16 @@ export function SkillCheckDialog({
                   </span>
                 </div>
                 <DiceTray dice={latest.diceRoll.dice} label="Risultato d6" />
-                <p className="text-xs text-slate-200">{latest.summaryText}</p>
+                <p className="text-xs text-[var(--pr-text-muted)]">
+                  {latest.summaryText}
+                </p>
                 {activeExtendedCheck?.status === 'active' && latestRollId && (
-                  <div className="flex flex-wrap items-center gap-2 border-t border-[#283142]/70 pt-2">
+                  <div className="flex flex-wrap items-center gap-2 border-t border-[var(--pr-border)] pt-2">
                     {latestRollId in submittedRollIds ? (
-                      <span className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500/20 px-2.5 py-1 text-[11px] font-bold text-emerald-200">
+                      <span className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-accent-emerald)]/15 px-2.5 py-1 text-[11px] font-bold text-[var(--pr-accent-emerald)]">
                         <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
                         <span>
-                          ✅ Contributo inviato (+{submittedRollIds[latestRollId]}{' '}
+                          Contributo inviato (+{submittedRollIds[latestRollId]}{' '}
                           successi)
                         </span>
                       </span>
@@ -1871,7 +1968,7 @@ export function SkillCheckDialog({
                         onClick={() =>
                           handleSubmitExtendedContribution(latestRollId, latest)
                         }
-                        className="inline-flex min-h-8 items-center gap-1.5 rounded-lg bg-amber-400 px-3 py-1 text-[11px] font-extrabold text-slate-950 hover:bg-amber-300"
+                        className="inline-flex min-h-8 items-center gap-1.5 rounded-lg bg-[var(--pr-accent-gold)] px-3 py-1 text-[11px] font-extrabold text-slate-950 hover:opacity-90"
                       >
                         <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                         <span>
@@ -1880,7 +1977,7 @@ export function SkillCheckDialog({
                       </button>
                     )}
                     {extendedFeedback && (
-                      <span className="text-[11px] text-emerald-300">
+                      <span className="text-[11px] font-semibold text-[var(--pr-accent-emerald)]">
                         {extendedFeedback}
                       </span>
                     )}
@@ -1890,15 +1987,15 @@ export function SkillCheckDialog({
             )}
 
             {history.length > 1 && (
-              <div className="space-y-1.5 border-t border-[#283142] pt-3">
-                <h3 className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+              <div className="space-y-1.5 border-t border-[var(--pr-border)] pt-3">
+                <h3 className="font-display text-[11px] font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
                   Prove recenti
                 </h3>
-                <ul className="space-y-1 text-xs text-slate-300">
+                <ul className="space-y-1 text-xs text-[var(--pr-text-muted)]">
                   {history.slice(1, 5).map((h, idx) => (
                     <li
                       key={idx}
-                      className="rounded-lg border border-[#202736] bg-[#10141c] px-2.5 py-1.5"
+                      className="rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] px-2.5 py-1.5"
                     >
                       {h.summaryText}
                     </li>
@@ -1917,7 +2014,7 @@ export function SkillCheckDialog({
             <div>
               <label
                 htmlFor="opposed-context"
-                className="mb-1 block text-xs font-medium text-slate-300"
+                className="mb-1 block text-xs font-semibold text-[var(--pr-text-muted)]"
               >
                 Contesto della Contesa (opzionale, appare nel Log)
               </label>
@@ -1927,14 +2024,14 @@ export function SkillCheckDialog({
                 value={contextLabel}
                 onChange={(e) => setContextLabel(e.target.value)}
                 placeholder="Es. Braccio di ferro, Furtività vs Allerta, Gara di scatto..."
-                className="w-full rounded-lg border border-[#303a4f] bg-[#10141c] px-3 py-2 text-sm text-slate-100"
+                className="pr-input"
               />
             </div>
 
             <button
               type="button"
               onClick={handleOpposedRoll}
-              className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#e5484d] px-4 py-2.5 text-sm font-bold text-white hover:bg-[#f2555a]"
+              className="pr-btn-primary min-h-11 w-full rounded-xl px-4 py-2.5 text-sm font-bold"
             >
               <Swords className="h-4 w-4" aria-hidden="true" />
               <span>
@@ -1947,22 +2044,22 @@ export function SkillCheckDialog({
               <div
                 role="status"
                 aria-live="polite"
-                className={`space-y-3 rounded-xl border p-4 ${
+                className={`pr-card-editorial space-y-3 p-4 ${
                   latestOpposed.winner === 'tie'
-                    ? 'border-amber-500/45 bg-amber-500/10'
-                    : 'border-emerald-500/45 bg-emerald-500/10'
+                    ? 'border-[var(--pr-accent-gold)]/55'
+                    : 'border-[var(--pr-accent-emerald)]/55'
                 }`}
               >
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                  <span className="font-bold text-slate-100">
+                  <span className="font-display font-bold text-[var(--pr-text)]">
                     {latestOpposed.contenderA.name} vs{' '}
                     {latestOpposed.contenderB.name}
                   </span>
                   <span
-                    className={`rounded-md px-2.5 py-0.5 font-extrabold ${
+                    className={`rounded-md border px-2.5 py-0.5 font-extrabold ${
                       latestOpposed.winner === 'tie'
-                        ? 'bg-amber-500/25 text-amber-200'
-                        : 'bg-emerald-500/25 text-emerald-200'
+                        ? 'border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/15 text-[var(--pr-accent-gold)]'
+                        : 'border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-accent-emerald)]/15 text-[var(--pr-accent-emerald)]'
                     }`}
                   >
                     {latestOpposed.winner === 'tie'
@@ -1972,13 +2069,13 @@ export function SkillCheckDialog({
                 </div>
 
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                  <div className="rounded-lg border border-[#283142] bg-[#10141c] p-2.5">
+                  <div className="pr-panel-inset p-2.5">
                     <DiceTray
                       dice={latestOpposed.contenderA.diceRoll.dice}
                       label={`${latestOpposed.contenderA.name} (${latestOpposed.contenderA.labelIt}) → ${latestOpposed.contenderA.netSuccesses} succ.`}
                     />
                   </div>
-                  <div className="rounded-lg border border-[#283142] bg-[#10141c] p-2.5">
+                  <div className="pr-panel-inset p-2.5">
                     <DiceTray
                       dice={latestOpposed.contenderB.diceRoll.dice}
                       label={`${latestOpposed.contenderB.name} (${latestOpposed.contenderB.labelIt}) → ${latestOpposed.contenderB.netSuccesses} succ.`}
@@ -1986,22 +2083,22 @@ export function SkillCheckDialog({
                   </div>
                 </div>
 
-                <p className="text-xs text-slate-200">
+                <p className="text-xs text-[var(--pr-text-muted)]">
                   {latestOpposed.summaryText}
                 </p>
               </div>
             )}
 
             {opposedHistory.length > 1 && (
-              <div className="space-y-1.5 border-t border-[#283142] pt-3">
-                <h3 className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+              <div className="space-y-1.5 border-t border-[var(--pr-border)] pt-3">
+                <h3 className="font-display text-[11px] font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
                   Contese recenti
                 </h3>
-                <ul className="space-y-1 text-xs text-slate-300">
+                <ul className="space-y-1 text-xs text-[var(--pr-text-muted)]">
                   {opposedHistory.slice(1, 5).map((h, idx) => (
                     <li
                       key={idx}
-                      className="rounded-lg border border-[#202736] bg-[#10141c] px-2.5 py-1.5"
+                      className="rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] px-2.5 py-1.5"
                     >
                       {h.summaryText}
                     </li>
@@ -2016,23 +2113,29 @@ export function SkillCheckDialog({
 
         {dialogView === 'medicine' && (
           <div className="space-y-4">
-            <div className="rounded-xl border border-emerald-500/30 bg-emerald-950/20 px-3.5 py-2.5 text-xs text-emerald-100">
-              <p className="font-bold">
-                🩺 Prova Guidata Medicina (Fuori Lotta)
-              </p>
-              <p className="mt-0.5 text-[11px] text-emerald-200/85">
-                Usa Intuito ({trainer.insight}) + Medicina (
-                {trainer.skills?.medicine ?? 0}) + Bonus Rango (
-                {RANK_CONFIGS[trainer.rank].skillRollBonusDice})
-                {medicineBonusDice !== 0
-                  ? ` ${medicineBonusDice > 0 ? '+' : ''}${medicineBonusDice}`
-                  : ''}{' '}
-                = <strong className="font-mono-num">{medicinePoolPreview} d6</strong>
-              </p>
+            <div className="pr-card-editorial">
+              <div className="px-3.5 py-2.5 text-xs">
+                <p className="font-display flex items-center gap-1.5 font-bold text-[var(--pr-accent-emerald)]">
+                  <Stethoscope className="h-4 w-4" aria-hidden="true" />
+                  Prova Guidata Medicina (Fuori Lotta)
+                </p>
+                <p className="mt-0.5 text-[11px] text-[var(--pr-text-muted)]">
+                  Usa Intuito ({trainer.insight}) + Medicina (
+                  {trainer.skills?.medicine ?? 0}) + Bonus Rango (
+                  {RANK_CONFIGS[trainer.rank].skillRollBonusDice})
+                  {medicineBonusDice !== 0
+                    ? ` ${medicineBonusDice > 0 ? '+' : ''}${medicineBonusDice}`
+                    : ''}{' '}
+                  ={' '}
+                  <strong className="font-mono-num text-[var(--pr-text)]">
+                    {medicinePoolPreview} d6
+                  </strong>
+                </p>
+              </div>
             </div>
 
             {medicineTargetOptions.length === 0 ? (
-              <div className="rounded-xl border border-[#283142] bg-[#10141c] p-4 text-center text-xs text-slate-400">
+              <div className="pr-panel-inset p-4 text-center text-xs text-[var(--pr-text-muted)]">
                 Nessun Pokémon disponibile in squadra per applicare cure.
               </div>
             ) : (
@@ -2041,7 +2144,7 @@ export function SkillCheckDialog({
                 <div>
                   <label
                     htmlFor="med-target"
-                    className="mb-1 block text-xs font-medium text-slate-300"
+                    className="mb-1 block text-xs font-semibold text-[var(--pr-text-muted)]"
                   >
                     1. Bersaglio
                   </label>
@@ -2052,7 +2155,7 @@ export function SkillCheckDialog({
                       setMedicineTargetKey(e.target.value);
                       setMedicineResultMsg(null);
                     }}
-                    className="w-full rounded-lg border border-[#303a4f] bg-[#10141c] px-3 py-2 text-sm text-slate-100"
+                    className="pr-input"
                   >
                     {medicineTargetOptions.map((opt) => {
                       const lethal = opt.pokemon.lethalDamage ?? 0;
@@ -2075,7 +2178,11 @@ export function SkillCheckDialog({
                   </select>
                   {activeMedicineTarget && (
                     <div className="mt-1.5 flex flex-wrap gap-1.5 text-[11px]">
-                      <span className="rounded-md border border-[#283142] bg-[#10141c] px-2 py-0.5 text-slate-200">
+                      <span className="inline-flex items-center gap-1 rounded-md border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] px-2 py-0.5 text-[var(--pr-text)]">
+                        <HpHeartIcon
+                          size={12}
+                          className="text-[var(--pr-accent-crimson)]"
+                        />
                         PS:{' '}
                         <strong className="font-mono-num">
                           {activeMedicineTarget.pokemon.currentHp}/
@@ -2083,10 +2190,10 @@ export function SkillCheckDialog({
                         </strong>
                       </span>
                       <span
-                        className={`rounded-md border px-2 py-0.5 ${
+                        className={`rounded-md border px-2 py-0.5 font-medium ${
                           (activeMedicineTarget.pokemon.lethalDamage ?? 0) > 0
-                            ? 'border-red-500/45 bg-red-500/15 text-red-200'
-                            : 'border-[#283142] bg-[#10141c] text-slate-400'
+                            ? 'border-[var(--pr-accent-crimson)]/50 bg-[var(--pr-accent-crimson)]/15 text-[var(--pr-accent-crimson)]'
+                            : 'border-[var(--pr-border)] bg-[var(--pr-surface-inset)] text-[var(--pr-text-muted)]'
                         }`}
                       >
                         Danni Letali:{' '}
@@ -2095,12 +2202,18 @@ export function SkillCheckDialog({
                         </strong>
                       </span>
                       <span
-                        className={`rounded-md border px-2 py-0.5 ${
+                        className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 font-medium ${
                           activeMedicineTarget.pokemon.statuses.length > 0
-                            ? 'border-amber-500/45 bg-amber-500/15 text-amber-200'
-                            : 'border-[#283142] bg-[#10141c] text-slate-400'
+                            ? 'border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/15 text-[var(--pr-accent-gold)]'
+                            : 'border-[var(--pr-border)] bg-[var(--pr-surface-inset)] text-[var(--pr-text-muted)]'
                         }`}
                       >
+                        {activeMedicineTarget.pokemon.statuses.length > 0 && (
+                          <StatusIcon
+                            status={activeMedicineTarget.pokemon.statuses[0].id}
+                            size={12}
+                          />
+                        )}
                         Stati:{' '}
                         {activeMedicineTarget.pokemon.statuses.length > 0
                           ? activeMedicineTarget.pokemon.statuses.join(', ')
@@ -2112,7 +2225,7 @@ export function SkillCheckDialog({
 
                 {/* 2. Treatment mode */}
                 <div>
-                  <span className="mb-1 block text-xs font-medium text-slate-300">
+                  <span className="mb-1 block text-xs font-semibold text-[var(--pr-text-muted)]">
                     2. Tipo di Trattamento
                   </span>
                   <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-3">
@@ -2143,10 +2256,10 @@ export function SkillCheckDialog({
                           setMedicineMode(m.id);
                           setMedicineResultMsg(null);
                         }}
-                        className={`rounded-lg border p-2 text-left text-xs transition-colors ${
+                        className={`rounded-lg border p-2.5 text-left text-xs transition-colors ${
                           medicineMode === m.id
-                            ? 'border-emerald-400 bg-emerald-500/20 text-emerald-100'
-                            : 'border-[#283142] bg-[#10141c] text-slate-300 hover:border-[#3c4a64]'
+                            ? 'border-[var(--pr-accent-emerald)] bg-[var(--pr-accent-emerald)]/15 text-[var(--pr-text)]'
+                            : 'border-[var(--pr-border)] bg-[var(--pr-surface-inset)] text-[var(--pr-text-muted)] hover:border-[var(--pr-border-strong)] hover:text-[var(--pr-text)]'
                         }`}
                       >
                         <div className="font-bold">{m.label}</div>
@@ -2161,7 +2274,7 @@ export function SkillCheckDialog({
                   <div className="sm:col-span-2">
                     <label
                       htmlFor="med-item"
-                      className="mb-1 block text-xs font-medium text-slate-300"
+                      className="mb-1 block text-xs font-semibold text-[var(--pr-text-muted)]"
                     >
                       3. Oggetto dallo Zaino (opzionale)
                     </label>
@@ -2169,7 +2282,7 @@ export function SkillCheckDialog({
                       id="med-item"
                       value={medicineItemId}
                       onChange={(e) => setMedicineItemId(e.target.value)}
-                      className="w-full rounded-lg border border-[#303a4f] bg-[#10141c] px-3 py-2 text-xs text-slate-100"
+                      className="pr-input text-xs"
                     >
                       <option value="">
                         Nessun oggetto — solo prova Medicina
@@ -2185,7 +2298,7 @@ export function SkillCheckDialog({
                     <div>
                       <label
                         htmlFor="med-bonus"
-                        className="mb-1 block text-xs font-medium text-slate-300"
+                        className="mb-1 block text-xs font-semibold text-[var(--pr-text-muted)]"
                       >
                         Mod. Dadi
                       </label>
@@ -2200,13 +2313,13 @@ export function SkillCheckDialog({
                             Math.max(-5, Math.min(5, Math.trunc(Number(e.target.value) || 0))),
                           )
                         }
-                        className="font-mono-num w-full rounded-lg border border-[#303a4f] bg-[#10141c] px-2 py-2 text-xs text-slate-100"
+                        className="pr-input font-mono-num px-2 text-xs font-bold"
                       />
                     </div>
                     <div>
                       <label
                         htmlFor="med-diff"
-                        className="mb-1 block text-xs font-medium text-slate-300"
+                        className="mb-1 block text-xs font-semibold text-[var(--pr-text-muted)]"
                       >
                         Difficoltà
                       </label>
@@ -2221,19 +2334,19 @@ export function SkillCheckDialog({
                             Math.max(1, Math.min(10, Math.trunc(Number(e.target.value) || 1))),
                           )
                         }
-                        className="font-mono-num w-full rounded-lg border border-[#303a4f] bg-[#10141c] px-2 py-2 text-xs text-slate-100"
+                        className="pr-input font-mono-num px-2 text-xs font-bold"
                       />
                     </div>
                   </div>
                 </div>
 
                 {isMasterOrLocal && (
-                  <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-amber-200">
+                  <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-semibold text-[var(--pr-accent-gold)]">
                     <input
                       type="checkbox"
                       checked={medicineOverride}
                       onChange={(e) => setMedicineOverride(e.target.checked)}
-                      className="h-4 w-4 rounded accent-amber-400"
+                      className="h-4 w-4 rounded accent-[var(--pr-accent-gold)]"
                     />
                     <span>Override Master (applica cura anche con 0 successi / senza oggetto)</span>
                   </label>
@@ -2244,16 +2357,16 @@ export function SkillCheckDialog({
                   <button
                     type="button"
                     onClick={handleRollMedicine}
-                    className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-amber-400 px-4 py-2.5 text-sm font-extrabold text-slate-950 hover:bg-amber-300"
+                    className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-[var(--pr-accent-gold)] px-4 py-2.5 text-sm font-extrabold text-slate-950 transition-opacity hover:opacity-90"
                   >
-                    <Dices className="h-4 w-4" aria-hidden="true" />
+                    <D6SuccessIcon size={16} />
                     <span>Tira Prova Medicina ({medicinePoolPreview} d6)</span>
                   </button>
                   <button
                     type="button"
                     disabled={!medicineRoll && !(isMasterOrLocal && medicineOverride)}
                     onClick={() => void handleApplyMedicine()}
-                    className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-emerald-500 px-4 py-2.5 text-sm font-extrabold text-slate-950 hover:bg-emerald-400 disabled:opacity-40"
+                    className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-[var(--pr-accent-emerald)] px-4 py-2.5 text-sm font-extrabold text-white transition-opacity hover:opacity-90 disabled:opacity-40"
                   >
                     <Stethoscope className="h-4 w-4" aria-hidden="true" />
                     <span>Applica Cura</span>
@@ -2264,22 +2377,30 @@ export function SkillCheckDialog({
                 {medicineRoll && (
                   <div
                     role="status"
-                    className={`space-y-2 rounded-xl border p-3.5 text-xs ${
+                    className={`pr-card-editorial space-y-2 p-3.5 text-xs ${
                       medicineRoll.succeeded
-                        ? 'border-emerald-500/45 bg-emerald-500/10 text-emerald-100'
-                        : 'border-red-500/45 bg-red-500/10 text-red-100'
+                        ? 'border-[var(--pr-accent-emerald)]/55'
+                        : 'border-[var(--pr-accent-crimson)]/55'
                     }`}
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="font-bold">
+                      <span className="font-display font-bold text-[var(--pr-text)]">
                         Risultato Medicina ({medicineRoll.dicePool} d6)
                       </span>
-                      <span className="rounded bg-[#10141c] px-2 py-0.5 font-mono-num font-bold">
+                      <span
+                        className={`font-mono-num rounded-md border px-2 py-0.5 font-bold ${
+                          medicineRoll.succeeded
+                            ? 'border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-accent-emerald)]/15 text-[var(--pr-accent-emerald)]'
+                            : 'border-[var(--pr-accent-crimson)]/50 bg-[var(--pr-accent-crimson)]/15 text-[var(--pr-accent-crimson)]'
+                        }`}
+                      >
                         {medicineRoll.successes} / {medicineRoll.difficulty} succ.
                       </span>
                     </div>
                     <DiceTray dice={medicineRoll.roll.dice} label="Dadi Medicina" />
-                    <p>{medicineRoll.summaryIt}</p>
+                    <p className="text-[var(--pr-text-muted)]">
+                      {medicineRoll.summaryIt}
+                    </p>
                   </div>
                 )}
 
@@ -2289,11 +2410,10 @@ export function SkillCheckDialog({
                     role="status"
                     className={`rounded-xl border px-3.5 py-2.5 text-xs font-semibold ${
                       medicineResultMsg.ok
-                        ? 'border-emerald-500/45 bg-emerald-500/15 text-emerald-100'
-                        : 'border-red-500/45 bg-red-500/15 text-red-100'
+                        ? 'border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-accent-emerald)]/15 text-[var(--pr-accent-emerald)]'
+                        : 'border-[var(--pr-accent-crimson)]/50 bg-[var(--pr-accent-crimson)]/15 text-[var(--pr-accent-crimson)]'
                     }`}
                   >
-                    {medicineResultMsg.ok ? '✅ ' : '⚠️ '}
                     {medicineResultMsg.text}
                   </div>
                 )}

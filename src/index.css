@@ -1,31 +1,132 @@
 @import "tailwindcss";
 
+/* ==========================================================================
+   Pokérole Live — Corebook 3.0 Design System (alpha-4.0.S)
+   Palette calibrata visivamente sul manuale ufficiale Corebook 3.0 (ITA):
+   - Corebook Dark (default): antracite caldo editoriale + cremisi Poké Ball
+   - Pagina Manuale (light): avorio/carta calda stampata + inchiostro nitido
+   ========================================================================== */
+
 :root {
   color-scheme: dark;
 
-  --bg-canvas: #0d1015;
-  --bg-surface: #151922;
-  --bg-elevated: #1c222e;
-  --bg-inset: #10141c;
-
-  --border-subtle: #283142;
-  --border-strong: #39465e;
-
-  --text-primary: #f1f5f9;
-  --text-secondary: #94a3b8;
-  --text-muted: #64748b;
-
-  --accent-crimson: #e5484d;
-  --accent-crimson-hover: #f2555a;
-  --accent-amber: #f0b429;
-  --accent-emerald: #34d399;
-  --accent-sky: #38bdf8;
-
-  --font-sans: 'Inter', system-ui, -apple-system, sans-serif;
-  --font-display: 'Space Grotesk', 'Inter', system-ui, sans-serif;
+  /* Typography */
+  --font-sans: 'Plus Jakarta Sans', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-display: 'Outfit', 'Plus Jakarta Sans', system-ui, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
 
-  scrollbar-color: #39465e #10141c;
+  /* Corebook Dark — Layered Surfaces */
+  --pr-bg: #0e1117;
+  --pr-bg-elevated: #141923;
+  --pr-surface: #181e29;
+  --pr-surface-alt: #1e2533;
+  --pr-surface-hover: #242d3e;
+  --pr-surface-inset: #10141c;
+
+  /* Borders */
+  --pr-border: #2a3346;
+  --pr-border-strong: #3d4a64;
+  --pr-border-accent: rgba(229, 72, 77, 0.45);
+
+  /* Ink / Text */
+  --pr-text: #f3f5f8;
+  --pr-text-muted: #a3b0c4;
+  --pr-text-subtle: #707f99;
+
+  /* Corebook 3.0 Brand & Editorial Accents */
+  --pr-accent-crimson: #e04646;
+  --pr-accent-crimson-hover: #ee5959;
+  --pr-accent-gold: #f0b429;
+  --pr-accent-emerald: #2cc59a;
+  --pr-accent-teal: #18a99e;
+  --pr-accent-sky: #34a6d4;
+  --pr-accent-violet: #a76ec2;
+
+  /* HP Bar Semantics */
+  --pr-hp-high: #2cc59a;
+  --pr-hp-mid: #f0b429;
+  --pr-hp-low: #e5484d;
+
+  /* Stat Dots (stile pallini scheda Corebook 3.0) */
+  --pr-dot-filled: #18a99e;
+  --pr-dot-empty: #2a3346;
+  --pr-dot-limit: #4d5d7a;
+  --pr-dot-bonus: #f0b429;
+  --pr-dot-penalty: #e5484d;
+
+  /* Elevation & Radii */
+  --pr-radius-card: 14px;
+  --pr-radius-panel: 10px;
+  --pr-radius-btn: 9px;
+  --pr-shadow-card: 0 4px 20px rgba(0, 0, 0, 0.28);
+  --pr-shadow-dialog: 0 24px 64px rgba(0, 0, 0, 0.65);
+
+  /* Legacy CSS variable aliases (compatibility during 4.0 migration) */
+  --bg-canvas: var(--pr-bg);
+  --bg-surface: var(--pr-surface);
+  --bg-elevated: var(--pr-surface-alt);
+  --bg-inset: var(--pr-surface-inset);
+  --border-subtle: var(--pr-border);
+  --border-strong: var(--pr-border-strong);
+  --text-primary: var(--pr-text);
+  --text-secondary: var(--pr-text-muted);
+  --text-muted: var(--pr-text-subtle);
+  --accent-crimson: var(--pr-accent-crimson);
+  --accent-crimson-hover: var(--pr-accent-crimson-hover);
+  --accent-amber: var(--pr-accent-gold);
+  --accent-emerald: var(--pr-accent-emerald);
+  --accent-sky: var(--pr-accent-sky);
+
+  scrollbar-color: var(--pr-border-strong) var(--pr-surface-inset);
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+
+  /* Pagina Manuale — Carta Avorio Calda Corebook 3.0 */
+  --pr-bg: #eceae2;
+  --pr-bg-elevated: #f5f3ec;
+  --pr-surface: #fdfbf7;
+  --pr-surface-alt: #f0ede5;
+  --pr-surface-hover: #e6e1d5;
+  --pr-surface-inset: #e4e0d5;
+
+  /* Borders */
+  --pr-border: #d5cfc1;
+  --pr-border-strong: #b6ae9d;
+  --pr-border-accent: rgba(190, 39, 41, 0.42);
+
+  /* Ink / Text (WCAG AA+) */
+  --pr-text: #1c202a;
+  --pr-text-muted: #4b5466;
+  --pr-text-subtle: #667085;
+
+  /* Corebook 3.0 Calibrated Accents for Light Paper */
+  --pr-accent-crimson: #c22e2e;
+  --pr-accent-crimson-hover: #a82424;
+  --pr-accent-gold: #b87c0a;
+  --pr-accent-emerald: #137f60;
+  --pr-accent-teal: #0e7d74;
+  --pr-accent-sky: #1e749b;
+  --pr-accent-violet: #7c4499;
+
+  /* HP Bar Semantics */
+  --pr-hp-high: #158e6b;
+  --pr-hp-mid: #c4840d;
+  --pr-hp-low: #c93237;
+
+  /* Stat Dots */
+  --pr-dot-filled: #0f877d;
+  --pr-dot-empty: #d9d4c8;
+  --pr-dot-limit: #9e9687;
+  --pr-dot-bonus: #c4840d;
+  --pr-dot-penalty: #c93237;
+
+  /* Elevation */
+  --pr-shadow-card: 0 2px 12px rgba(34, 30, 22, 0.08);
+  --pr-shadow-dialog: 0 20px 56px rgba(24, 22, 18, 0.24);
+
+  scrollbar-color: var(--pr-border-strong) var(--pr-surface-inset);
 }
 
 @supports not (scrollbar-color: auto) {
@@ -34,10 +135,10 @@
     height: 10px;
   }
   ::-webkit-scrollbar-track {
-    background: #10141c;
+    background: var(--pr-surface-inset);
   }
   ::-webkit-scrollbar-thumb {
-    background: #39465e;
+    background: var(--pr-border-strong);
     border-radius: 5px;
   }
 }
@@ -46,8 +147,8 @@ html,
 body {
   margin: 0;
   min-height: 100dvh;
-  background-color: var(--bg-canvas);
-  color: var(--text-primary);
+  background-color: var(--pr-bg);
+  color: var(--pr-text);
   font-family: var(--font-sans);
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
@@ -56,6 +157,7 @@ body {
 h1,
 h2,
 h3,
+h4,
 .font-display {
   font-family: var(--font-display);
 }
@@ -70,20 +172,20 @@ h3,
 }
 
 :where(button, a, input, select, textarea, summary):focus-visible {
-  outline: 2px solid var(--accent-amber);
+  outline: 2px solid var(--pr-accent-gold);
   outline-offset: 2px;
 }
 
 dialog {
   margin: auto;
   padding: 0;
-  border: 1px solid var(--border-strong);
-  border-radius: 14px;
-  background-color: var(--bg-surface);
-  color: var(--text-primary);
+  border: 1px solid var(--pr-border-strong);
+  border-radius: var(--pr-radius-card);
+  background-color: var(--pr-surface);
+  color: var(--pr-text);
   max-width: min(92vw, 680px);
   width: 100%;
-  box-shadow: 0 24px 64px rgb(0 0 0 / 65%);
+  box-shadow: var(--pr-shadow-dialog);
 }
 
 dialog:modal {
@@ -91,12 +193,219 @@ dialog:modal {
 }
 
 dialog::backdrop {
-  background: rgb(6 8 12 / 78%);
+  background: rgb(6 8 12 / 72%);
   backdrop-filter: blur(4px);
   overflow: hidden;
   overscroll-behavior: contain;
 }
 
+:root[data-theme="light"] dialog::backdrop {
+  background: rgb(28 24 18 / 45%);
+}
+
+/* ==========================================================================
+   Reusable Corebook 3.0 Components (@layer components)
+   ========================================================================== */
+@layer components {
+  .pr-app-shell {
+    min-height: 100dvh;
+    background-color: var(--pr-bg);
+    background-image:
+      radial-gradient(ellipse 80% 45% at 50% -10%, color-mix(in oklab, var(--pr-accent-crimson) 9%, transparent), transparent),
+      radial-gradient(circle at 100% 100%, color-mix(in oklab, var(--pr-accent-sky) 6%, transparent), transparent);
+    color: var(--pr-text);
+  }
+
+  .pr-card {
+    background-color: var(--pr-surface);
+    border: 1px solid var(--pr-border);
+    border-radius: var(--pr-radius-card);
+    box-shadow: var(--pr-shadow-card);
+  }
+
+  .pr-card-editorial {
+    position: relative;
+    background-color: var(--pr-surface);
+    border: 1px solid var(--pr-border);
+    border-radius: var(--pr-radius-card);
+    box-shadow: var(--pr-shadow-card);
+    overflow: hidden;
+  }
+
+  .pr-card-editorial::before {
+    content: '';
+    display: block;
+    height: 3px;
+    width: 100%;
+    background: linear-gradient(
+      90deg,
+      var(--pr-accent-crimson) 0%,
+      var(--pr-accent-gold) 52%,
+      var(--pr-accent-sky) 100%
+    );
+  }
+
+  .pr-sheet-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.65rem 1rem;
+    background-color: var(--pr-surface-alt);
+    border-bottom: 1px solid var(--pr-border);
+    font-family: var(--font-display);
+    font-weight: 700;
+    letter-spacing: 0.01em;
+    color: var(--pr-text);
+  }
+
+  .pr-panel-inset {
+    background-color: var(--pr-surface-inset);
+    border: 1px solid var(--pr-border);
+    border-radius: var(--pr-radius-panel);
+  }
+
+  .pr-dialog {
+    background-color: var(--pr-surface);
+    color: var(--pr-text);
+    border: 1px solid var(--pr-border-strong);
+    border-radius: var(--pr-radius-card);
+    box-shadow: var(--pr-shadow-dialog);
+  }
+
+  .pr-btn-primary {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.4rem;
+    border-radius: var(--pr-radius-btn);
+    background-color: var(--pr-accent-crimson);
+    color: #fff;
+    font-weight: 600;
+    padding: 0.5rem 0.9rem;
+    border: 1px solid transparent;
+    transition: background-color 140ms ease, transform 100ms ease, opacity 140ms ease;
+    cursor: pointer;
+  }
+  .pr-btn-primary:hover:not(:disabled) {
+    background-color: var(--pr-accent-crimson-hover);
+  }
+  .pr-btn-primary:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
+
+  .pr-btn-secondary {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.4rem;
+    border-radius: var(--pr-radius-btn);
+    background-color: var(--pr-surface-alt);
+    color: var(--pr-text);
+    font-weight: 600;
+    padding: 0.5rem 0.9rem;
+    border: 1px solid var(--pr-border-strong);
+    transition: background-color 140ms ease, border-color 140ms ease;
+    cursor: pointer;
+  }
+  .pr-btn-secondary:hover:not(:disabled) {
+    background-color: var(--pr-surface-hover);
+  }
+  .pr-btn-secondary:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
+
+  .pr-btn-ghost {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.35rem;
+    border-radius: var(--pr-radius-btn);
+    background-color: transparent;
+    color: var(--pr-text-muted);
+    font-weight: 500;
+    padding: 0.4rem 0.7rem;
+    border: 1px solid transparent;
+    transition: background-color 140ms ease, color 140ms ease;
+    cursor: pointer;
+  }
+  .pr-btn-ghost:hover:not(:disabled) {
+    background-color: var(--pr-surface-hover);
+    color: var(--pr-text);
+  }
+
+  .pr-input {
+    width: 100%;
+    border-radius: var(--pr-radius-btn);
+    background-color: var(--pr-surface-inset);
+    color: var(--pr-text);
+    border: 1px solid var(--pr-border-strong);
+    padding: 0.45rem 0.7rem;
+    font-size: 0.875rem;
+    transition: border-color 140ms ease, box-shadow 140ms ease;
+  }
+  .pr-input:focus {
+    outline: none;
+    border-color: var(--pr-accent-sky);
+    box-shadow: 0 0 0 2px color-mix(in oklab, var(--pr-accent-sky) 25%, transparent);
+  }
+
+  .pr-hp-track {
+    width: 100%;
+    height: 0.55rem;
+    border-radius: 9999px;
+    background-color: var(--pr-surface-inset);
+    border: 1px solid var(--pr-border);
+    overflow: hidden;
+  }
+
+  .pr-hp-fill {
+    height: 100%;
+    border-radius: 9999px;
+    background-color: var(--pr-hp-high);
+    transition: width 260ms ease, background-color 220ms ease;
+  }
+}
+
+/* ==========================================================================
+   Light Theme Transition Guards for Legacy Hardcoded Surfaces
+   (keeps existing views fully legible until blocks 4.0-B..D migrate them)
+   ========================================================================== */
+:root[data-theme="light"] .bg-\[\#0d1015\] {
+  background-color: var(--pr-bg);
+}
+:root[data-theme="light"] .bg-\[\#10141c\] {
+  background-color: var(--pr-surface-inset);
+}
+:root[data-theme="light"] .bg-\[\#151922\] {
+  background-color: var(--pr-surface);
+}
+:root[data-theme="light"] .bg-\[\#161c28\],
+:root[data-theme="light"] .bg-\[\#1b212d\],
+:root[data-theme="light"] .bg-\[\#1c222e\] {
+  background-color: var(--pr-surface-alt);
+}
+:root[data-theme="light"] .border-\[\#283142\],
+:root[data-theme="light"] .border-\[\#303a4f\] {
+  border-color: var(--pr-border);
+}
+:root[data-theme="light"] .border-\[\#39465e\] {
+  border-color: var(--pr-border-strong);
+}
+:root[data-theme="light"] .text-slate-100,
+:root[data-theme="light"] .text-slate-200 {
+  color: var(--pr-text);
+}
+:root[data-theme="light"] .text-slate-300,
+:root[data-theme="light"] .text-slate-400 {
+  color: var(--pr-text-muted);
+}
+
+/* ==========================================================================
+   Animations & Performance Helpers
+   ========================================================================== */
 @keyframes dice-pop {
   0% {
     transform: scale(0.84);
@@ -114,7 +423,6 @@ dialog::backdrop {
   }
 }
 
-/* Defer off-screen layout/paint for long searchable pickers */
 .picker-item-deferred {
   content-visibility: auto;
   contain-intrinsic-size: auto none auto 64px;
@@ -126,7 +434,6 @@ dialog::backdrop {
   }
 }
 
-/* alpha-0.2: disclosure & tab polish (Giocatore) */
 .advanced-disclosure > summary {
   list-style: none;
 }
@@ -136,7 +443,7 @@ dialog::backdrop {
 .advanced-disclosure > summary::after {
   content: '▾';
   margin-inline-start: auto;
-  color: #94a3b8;
+  color: var(--pr-text-muted);
   transition: transform 150ms ease;
 }
 .advanced-disclosure[open] > summary::after {
@@ -144,6 +451,9 @@ dialog::backdrop {
 }
 @media (prefers-reduced-motion: reduce) {
   .advanced-disclosure > summary::after {
+    transition: none;
+  }
+  .pr-hp-fill {
     transition: none;
   }
 }

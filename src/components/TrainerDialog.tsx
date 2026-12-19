@@ -1,17 +1,12 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
-  Award,
   Check,
-  Heart,
   Minus,
   Plus,
-  Ribbon,
   RotateCcw,
   Sparkles,
-  Star,
   Trash2,
   X,
-  Zap,
 } from 'lucide-react';
 import {
   POKEROLE_NATURES_IT,
@@ -32,7 +27,17 @@ import type {
   StatusAilmentId,
   TrainerAgeGroup,
 } from '../types';
-import { DotTrack } from './DotTrack';
+import {
+  ContestCategoryIcon,
+  ContestRibbonIcon,
+  GymBadgeIcon,
+  HpHeartIcon,
+  PokeballIcon,
+  RankIcon,
+  StatDots,
+  StatusIcon,
+  WillShieldIcon,
+} from './icons';
 import { RankBadge } from './RankBadge';
 
 interface TrainerDialogProps {
@@ -60,6 +65,68 @@ const TRAINER_STATUS_OPTIONS: StatusAilmentId[] = [
   'confusion',
   'frozen',
 ];
+
+interface CorebookStatRowProps {
+  label: string;
+  value: number;
+  min: number;
+  max: number;
+  icon?: React.ReactNode;
+  onChange: (next: number) => void;
+}
+
+function CorebookStatRow({
+  label,
+  value,
+  min,
+  max,
+  icon,
+  onChange,
+}: CorebookStatRowProps) {
+  return (
+    <div className="flex items-center justify-between gap-2 rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface)] px-2.5 py-2">
+      <div className="flex min-w-0 items-center gap-1.5">
+        {icon}
+        <span className="truncate text-xs font-semibold text-[var(--pr-text)]">
+          {label}
+        </span>
+      </div>
+      <div className="flex shrink-0 items-center gap-1.5">
+        <button
+          type="button"
+          onClick={() => onChange(Math.max(min, value - 1))}
+          disabled={value <= min}
+          aria-label={`Riduci ${label}`}
+          className="inline-flex h-6 w-6 items-center justify-center rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] text-[var(--pr-text)] transition-colors hover:bg-[var(--pr-surface-hover)] disabled:opacity-40"
+        >
+          <Minus className="h-3 w-3" aria-hidden="true" />
+        </button>
+        <div className="flex min-w-[4.5rem] items-center justify-center sm:min-w-[5.25rem]">
+          <StatDots
+            value={value}
+            max={max}
+            size="sm"
+            interactive
+            onSelect={(next) => onChange(Math.max(min, Math.min(max, next)))}
+            ariaLabel={label}
+          />
+        </div>
+        <button
+          type="button"
+          onClick={() => onChange(Math.min(max, value + 1))}
+          disabled={value >= max}
+          aria-label={`Aumenta ${label}`}
+          className="inline-flex h-6 w-6 items-center justify-center rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] text-[var(--pr-text)] transition-colors hover:bg-[var(--pr-surface-hover)] disabled:opacity-40"
+        >
+          <Plus className="h-3 w-3" aria-hidden="true" />
+        </button>
+        <span className="font-mono-num w-4 text-right text-xs font-bold text-[var(--pr-text)]">
+          {value}
+        </span>
+      </div>
+    </div>
+  );
+}
 
 export function TrainerDialog({ open, onClose }: TrainerDialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -229,21 +296,42 @@ export function TrainerDialog({ open, onClose }: TrainerDialogProps) {
       ref={dialogRef}
       aria-labelledby={titleId}
       onClose={onClose}
-      className="max-h-[92dvh] w-[min(96vw,48rem)] overflow-y-auto"
+      className="pr-dialog max-h-[92dvh] w-[min(96vw,48rem)] overflow-y-auto"
     >
-      <div className="sticky top-0 z-10 border-b border-[#283142] bg-[#1c222e]">
-        <div className="flex items-center justify-between px-5 py-3.5">
-          <div className="flex items-center gap-3">
-            <h2 id={titleId} className="text-lg font-bold text-slate-100">
-              Scheda Allenatore
-            </h2>
+      <div className="sticky top-0 z-10 border-b border-[var(--pr-border)] bg-[var(--pr-surface-alt)]">
+        {/* Corebook 3.0 Chapter Ribbon */}
+        <div
+          className="h-1 w-full"
+          style={{
+            background:
+              'linear-gradient(90deg, var(--pr-accent-crimson) 0%, var(--pr-accent-gold) 52%, var(--pr-accent-teal) 100%)',
+          }}
+          aria-hidden="true"
+        />
+        <div className="flex items-center justify-between gap-2 px-4 py-3 sm:px-5">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <PokeballIcon
+              size={22}
+              className="shrink-0 text-[var(--pr-accent-crimson)]"
+            />
+            <div className="min-w-0">
+              <h2
+                id={titleId}
+                className="font-display truncate text-base font-bold text-[var(--pr-text)] sm:text-lg"
+              >
+                Scheda Allenatore
+              </h2>
+              <p className="text-[11px] text-[var(--pr-text-muted)]">
+                Corebook 3.0 · {trainer.name || 'Allenatore'}
+              </p>
+            </div>
             <RankBadge rank={trainer.rank} />
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Chiudi scheda Allenatore"
-            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[#303a4f] bg-[#151922] text-slate-300 hover:bg-[#262f40] hover:text-white"
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)] transition-colors hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]"
           >
             <X className="h-4 w-4" aria-hidden="true" />
           </button>
@@ -252,7 +340,7 @@ export function TrainerDialog({ open, onClose }: TrainerDialogProps) {
         <div
           role="tablist"
           aria-label="Sezioni Scheda Allenatore"
-          className="grid grid-cols-3 gap-1 border-t border-[#283142] bg-[#151922] p-1.5"
+          className="grid grid-cols-3 gap-1 border-t border-[var(--pr-border)] bg-[var(--pr-surface-inset)] p-1.5"
         >
           {(
             [
@@ -275,8 +363,8 @@ export function TrainerDialog({ open, onClose }: TrainerDialogProps) {
               onClick={() => setTab(t.id)}
               className={`min-h-9 rounded-lg px-2 py-1.5 text-[11px] font-semibold leading-tight transition-colors sm:text-xs ${
                 tab === t.id
-                  ? 'bg-[#e5484d] text-white'
-                  : 'text-slate-300 hover:bg-[#1c222e] hover:text-white'
+                  ? 'bg-[var(--pr-accent-crimson)] text-white shadow-sm'
+                  : 'text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]'
               }`}
             >
               {t.label}
@@ -285,122 +373,133 @@ export function TrainerDialog({ open, onClose }: TrainerDialogProps) {
         </div>
       </div>
 
-      <div className="space-y-5 p-5">
+      <div className="space-y-5 p-4 sm:p-5">
         {tab === 'profile' && (
           <>
-            <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
-              <div>
-                <label
-                  htmlFor="trainer-name"
-                  className="mb-1 block text-xs font-medium text-slate-300"
-                >
-                  Nome Allenatore
-                </label>
-                <input
-                  id="trainer-name"
-                  type="text"
-                  value={trainer.name}
-                  onChange={(e) => updateTrainer({ name: e.target.value })}
-                  className="w-full rounded-lg border border-[#303a4f] bg-[#10141c] px-3 py-2 text-sm text-slate-100"
-                />
+            <div className="pr-card-editorial">
+              <div className="pr-sheet-header text-xs uppercase tracking-wider">
+                <span>Identità Allenatore</span>
+                <span className="font-mono-num text-[11px] font-semibold text-[var(--pr-accent-crimson)]">
+                  p. 650
+                </span>
               </div>
+              <div className="grid grid-cols-1 gap-3.5 p-3.5 sm:grid-cols-2">
+                <div>
+                  <label
+                    htmlFor="trainer-name"
+                    className="mb-1 block text-xs font-semibold text-[var(--pr-text-muted)]"
+                  >
+                    Nome Allenatore
+                  </label>
+                  <input
+                    id="trainer-name"
+                    type="text"
+                    value={trainer.name}
+                    onChange={(e) => updateTrainer({ name: e.target.value })}
+                    className="pr-input"
+                  />
+                </div>
 
-              <div>
-                <label
-                  htmlFor="trainer-concept"
-                  className="mb-1 block text-xs font-medium text-slate-300"
-                >
-                  Idea / Concetto
-                </label>
-                <input
-                  id="trainer-concept"
-                  type="text"
-                  value={trainer.concept}
-                  onChange={(e) => updateTrainer({ concept: e.target.value })}
-                  className="w-full rounded-lg border border-[#303a4f] bg-[#10141c] px-3 py-2 text-sm text-slate-100"
-                />
-              </div>
+                <div>
+                  <label
+                    htmlFor="trainer-concept"
+                    className="mb-1 block text-xs font-semibold text-[var(--pr-text-muted)]"
+                  >
+                    Idea / Concetto
+                  </label>
+                  <input
+                    id="trainer-concept"
+                    type="text"
+                    value={trainer.concept}
+                    onChange={(e) => updateTrainer({ concept: e.target.value })}
+                    className="pr-input"
+                  />
+                </div>
 
-              <div>
-                <label
-                  htmlFor="trainer-rank"
-                  className="mb-1 block text-xs font-medium text-slate-300"
-                >
-                  Rango Allenatore
-                </label>
-                <select
-                  id="trainer-rank"
-                  value={trainer.rank}
-                  onChange={(e) =>
-                    updateTrainer({ rank: e.target.value as RankId })
-                  }
-                  className="w-full rounded-lg border border-[#303a4f] bg-[#10141c] px-3 py-2 text-sm text-slate-100"
-                >
-                  {RANK_ORDER.map((r) => (
-                    <option key={r} value={r}>
-                      {RANK_CONFIGS[r].nameIt} (Limite Abilità{' '}
-                      {RANK_CONFIGS[r].skillLimit})
-                    </option>
-                  ))}
-                </select>
-              </div>
+                <div>
+                  <label
+                    htmlFor="trainer-rank"
+                    className="mb-1 block text-xs font-semibold text-[var(--pr-text-muted)]"
+                  >
+                    Rango Allenatore
+                  </label>
+                  <select
+                    id="trainer-rank"
+                    value={trainer.rank}
+                    onChange={(e) =>
+                      updateTrainer({ rank: e.target.value as RankId })
+                    }
+                    className="pr-input"
+                  >
+                    {RANK_ORDER.map((r) => (
+                      <option key={r} value={r}>
+                        {RANK_CONFIGS[r].nameIt} (Limite Abilità{' '}
+                        {RANK_CONFIGS[r].skillLimit})
+                      </option>
+                    ))}
+                  </select>
+                </div>
 
-              <div>
-                <label
-                  htmlFor="trainer-age"
-                  className="mb-1 block text-xs font-medium text-slate-300"
-                >
-                  Fascia d&apos;Età
-                </label>
-                <select
-                  id="trainer-age"
-                  value={trainer.ageGroup}
-                  onChange={(e) =>
-                    updateTrainer({
-                      ageGroup: e.target.value as TrainerAgeGroup,
-                    })
-                  }
-                  className="w-full rounded-lg border border-[#303a4f] bg-[#10141c] px-3 py-2 text-sm text-slate-100"
-                >
-                  {AGE_LIST.map((ageId) => (
-                    <option key={ageId} value={ageId}>
-                      {TRAINER_AGE_CONFIGS[ageId].labelIt}
-                    </option>
-                  ))}
-                </select>
-              </div>
+                <div>
+                  <label
+                    htmlFor="trainer-age"
+                    className="mb-1 block text-xs font-semibold text-[var(--pr-text-muted)]"
+                  >
+                    Fascia d&apos;Età
+                  </label>
+                  <select
+                    id="trainer-age"
+                    value={trainer.ageGroup}
+                    onChange={(e) =>
+                      updateTrainer({
+                        ageGroup: e.target.value as TrainerAgeGroup,
+                      })
+                    }
+                    className="pr-input"
+                  >
+                    {AGE_LIST.map((ageId) => (
+                      <option key={ageId} value={ageId}>
+                        {TRAINER_AGE_CONFIGS[ageId].labelIt}
+                      </option>
+                    ))}
+                  </select>
+                </div>
 
-              <div className="sm:col-span-2">
-                <label
-                  htmlFor="trainer-nature"
-                  className="mb-1 block text-xs font-medium text-slate-300"
-                >
-                  Natura
-                </label>
-                <select
-                  id="trainer-nature"
-                  value={trainer.nature}
-                  onChange={(e) => updateTrainer({ nature: e.target.value })}
-                  className="w-full rounded-lg border border-[#303a4f] bg-[#10141c] px-3 py-2 text-sm text-slate-100"
-                >
-                  {POKEROLE_NATURES_IT.map((n) => (
-                    <option key={n} value={n}>
-                      {n}
-                    </option>
-                  ))}
-                </select>
+                <div className="sm:col-span-2">
+                  <label
+                    htmlFor="trainer-nature"
+                    className="mb-1 block text-xs font-semibold text-[var(--pr-text-muted)]"
+                  >
+                    Natura
+                  </label>
+                  <select
+                    id="trainer-nature"
+                    value={trainer.nature}
+                    onChange={(e) => updateTrainer({ nature: e.target.value })}
+                    className="pr-input"
+                  >
+                    {POKEROLE_NATURES_IT.map((n) => (
+                      <option key={n} value={n}>
+                        {n}
+                      </option>
+                    ))}
+                  </select>
+                </div>
               </div>
             </div>
 
             {/* Vitals & Statuses */}
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <div className="rounded-xl border border-[#283142] bg-[#10141c] p-3">
+              <div className="pr-panel-inset p-3.5">
                 <div className="flex items-center justify-between text-xs">
-                  <span className="flex items-center gap-1.5 font-semibold text-slate-300">
-                    <Heart className="h-3.5 w-3.5 text-[#e5484d]" aria-hidden="true" />
+                  <span className="flex items-center gap-1.5 font-semibold text-[var(--pr-text)]">
+                    <HpHeartIcon
+                      size={15}
+                      className="text-[var(--pr-accent-crimson)]"
+                    />
                     PS Allenatore (4 + Vit)
                   </span>
-                  <span className="font-mono-num text-sm font-bold text-slate-100">
+                  <span className="font-mono-num text-sm font-bold text-[var(--pr-text)]">
                     {trainer.currentHp ?? derived.maxHp}/{derived.maxHp}
                   </span>
                 </div>
@@ -416,7 +515,7 @@ export function TrainerDialog({ open, onClose }: TrainerDialogProps) {
                       })
                     }
                     aria-label="Riduci PS Allenatore"
-                    className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-[#303a4f] bg-[#1c222e] text-slate-200 hover:bg-[#262f40]"
+                    className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
                   >
                     <Minus className="h-3.5 w-3.5" aria-hidden="true" />
                   </button>
@@ -431,7 +530,7 @@ export function TrainerDialog({ open, onClose }: TrainerDialogProps) {
                       })
                     }
                     aria-label="Aumenta PS Allenatore"
-                    className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-[#303a4f] bg-[#1c222e] text-slate-200 hover:bg-[#262f40]"
+                    className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
                   >
                     <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                   </button>
@@ -444,26 +543,29 @@ export function TrainerDialog({ open, onClose }: TrainerDialogProps) {
                         statuses: [],
                       })
                     }
-                    className="ml-auto inline-flex items-center gap-1 rounded-md border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1.5 text-xs font-semibold text-emerald-200 hover:bg-emerald-500/25"
+                    className="ml-auto inline-flex items-center gap-1 rounded-md border border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-accent-emerald)]/15 px-2.5 py-1.5 text-xs font-semibold text-[var(--pr-accent-emerald)] transition-colors hover:bg-[var(--pr-accent-emerald)]/25"
                   >
                     <RotateCcw className="h-3 w-3" aria-hidden="true" />
                     Riposo
                   </button>
                 </div>
-                <p className="mt-1.5 text-[11px] text-slate-400">
+                <p className="mt-2 text-[11px] text-[var(--pr-text-muted)]">
                   {derived.pain.labelIt} • Dif {derived.defense} / Dif.Sp{' '}
                   {derived.spDefense} • Iniz {derived.baseInitiative} • Evas{' '}
                   {derived.evasionPool}d6
                 </p>
               </div>
 
-              <div className="rounded-xl border border-[#283142] bg-[#10141c] p-3">
+              <div className="pr-panel-inset p-3.5">
                 <div className="flex items-center justify-between text-xs">
-                  <span className="flex items-center gap-1.5 font-semibold text-slate-300">
-                    <Zap className="h-3.5 w-3.5 text-sky-400" aria-hidden="true" />
+                  <span className="flex items-center gap-1.5 font-semibold text-[var(--pr-text)]">
+                    <WillShieldIcon
+                      size={15}
+                      className="text-[var(--pr-accent-sky)]"
+                    />
                     Volontà (PV = 3 + Per)
                   </span>
-                  <span className="font-mono-num text-sm font-bold text-slate-100">
+                  <span className="font-mono-num text-sm font-bold text-[var(--pr-text)]">
                     {trainer.currentWill ?? derived.maxWill}/{derived.maxWill}
                   </span>
                 </div>
@@ -479,7 +581,7 @@ export function TrainerDialog({ open, onClose }: TrainerDialogProps) {
                       })
                     }
                     aria-label="Riduci PV Allenatore"
-                    className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-[#303a4f] bg-[#1c222e] text-slate-200 hover:bg-[#262f40]"
+                    className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
                   >
                     <Minus className="h-3.5 w-3.5" aria-hidden="true" />
                   </button>
@@ -494,12 +596,12 @@ export function TrainerDialog({ open, onClose }: TrainerDialogProps) {
                       })
                     }
                     aria-label="Aumenta PV Allenatore"
-                    className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-[#303a4f] bg-[#1c222e] text-slate-200 hover:bg-[#262f40]"
+                    className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
                   >
                     <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                   </button>
                 </div>
-                <div className="mt-2 flex flex-wrap gap-1">
+                <div className="mt-2.5 flex flex-wrap gap-1.5">
                   {TRAINER_STATUS_OPTIONS.map((stId) => {
                     const active = (trainer.statuses ?? []).some(
                       (s) => s.id === stId,
@@ -509,12 +611,13 @@ export function TrainerDialog({ open, onClose }: TrainerDialogProps) {
                         key={stId}
                         type="button"
                         onClick={() => toggleTrainerStatus(stId)}
-                        className={`rounded px-1.5 py-0.5 text-[10px] font-semibold transition-colors ${
+                        className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[10px] font-semibold transition-colors ${
                           active
-                            ? 'border border-amber-400 bg-amber-500/25 text-amber-100'
-                            : 'border border-[#283142] bg-[#151922] text-slate-400 hover:text-slate-200'
+                            ? 'border-[var(--pr-accent-gold)] bg-[var(--pr-accent-gold)]/20 text-[var(--pr-accent-gold)]'
+                            : 'border-[var(--pr-border)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)] hover:border-[var(--pr-border-strong)] hover:text-[var(--pr-text)]'
                         }`}
                       >
+                        <StatusIcon status={stId} size={12} />
                         {STATUS_LABELS_IT[stId]}
                       </button>
                     );
@@ -525,11 +628,14 @@ export function TrainerDialog({ open, onClose }: TrainerDialogProps) {
 
             {/* Pokédollari & Cariche Pietrachiave */}
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <div className="rounded-xl border border-[#283142] bg-[#10141c] p-3">
+              <div className="pr-panel-inset p-3.5">
                 <label
                   htmlFor="trainer-money"
-                  className="mb-1.5 block text-xs font-semibold text-slate-300"
+                  className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-[var(--pr-text)]"
                 >
+                  <span className="font-mono-num text-[var(--pr-accent-gold)]">
+                    ₽
+                  </span>
                   Pokédollari (₽)
                 </label>
                 <input
@@ -543,20 +649,21 @@ export function TrainerDialog({ open, onClose }: TrainerDialogProps) {
                       money: Math.max(0, Number(e.target.value) || 0),
                     })
                   }
-                  className="font-mono-num w-full rounded-lg border border-[#303a4f] bg-[#151922] px-3 py-2 text-sm text-slate-100"
+                  className="pr-input font-mono-num font-bold text-[var(--pr-accent-gold)]"
                 />
               </div>
 
-              <div className="rounded-xl border border-[#283142] bg-[#10141c] p-3">
+              <div className="pr-panel-inset p-3.5">
                 <div className="flex items-center justify-between text-xs">
-                  <span className="flex items-center gap-1.5 font-semibold text-slate-300">
+                  <span className="flex items-center gap-1.5 font-semibold text-[var(--pr-text)]">
                     <Sparkles
-                      className="h-3.5 w-3.5 text-purple-400"
+                      className="h-3.5 w-3.5 text-[var(--pr-accent-violet)]"
                       aria-hidden="true"
                     />
                     Cariche Pietrachiave
                   </span>
-                  <span className="font-mono-num text-sm font-bold text-slate-100">
+                  <span className="inline-flex items-center gap-1 rounded-full border border-[var(--pr-accent-violet)]/40 bg-[var(--pr-accent-violet)]/15 px-2 py-0.5 font-mono-num text-xs font-bold text-[var(--pr-accent-violet)]">
+                    <PokeballIcon size={12} />
                     {trainer.megaCharges ?? 10}/10
                   </span>
                 </div>
@@ -569,7 +676,7 @@ export function TrainerDialog({ open, onClose }: TrainerDialogProps) {
                       })
                     }
                     aria-label="Riduci Cariche Pietrachiave"
-                    className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-[#303a4f] bg-[#1c222e] text-slate-200 hover:bg-[#262f40]"
+                    className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
                   >
                     <Minus className="h-3.5 w-3.5" aria-hidden="true" />
                   </button>
@@ -581,14 +688,14 @@ export function TrainerDialog({ open, onClose }: TrainerDialogProps) {
                       })
                     }
                     aria-label="Aumenta Cariche Pietrachiave"
-                    className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-[#303a4f] bg-[#1c222e] text-slate-200 hover:bg-[#262f40]"
+                    className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
                   >
                     <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                   </button>
                   <button
                     type="button"
                     onClick={() => updateTrainer({ megaCharges: 10 })}
-                    className="ml-auto inline-flex items-center gap-1 rounded-md border border-purple-500/40 bg-purple-500/15 px-2.5 py-1.5 text-xs font-semibold text-purple-200 hover:bg-purple-500/25"
+                    className="ml-auto inline-flex items-center gap-1 rounded-md border border-[var(--pr-accent-violet)]/45 bg-[var(--pr-accent-violet)]/15 px-2.5 py-1.5 text-xs font-semibold text-[var(--pr-accent-violet)] transition-colors hover:bg-[var(--pr-accent-violet)]/25"
                   >
                     <RotateCcw className="h-3 w-3" aria-hidden="true" />
                     Ricarica 10/10
@@ -603,102 +710,100 @@ export function TrainerDialog({ open, onClose }: TrainerDialogProps) {
           <div className="space-y-4">
             {/* Physical & Social Attributes */}
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <div className="space-y-2 rounded-xl border border-[#283142] bg-[#10141c] p-3.5">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="font-bold uppercase tracking-wider text-slate-300">
+              <div className="pr-card-editorial">
+                <div className="pr-sheet-header text-xs">
+                  <span className="uppercase tracking-wider">
                     Attributi Fisici (1–5)
                   </span>
                   <span
                     className={`font-mono-num font-semibold ${
                       derived.attributeSpent > derived.attributeBudget
-                        ? 'text-amber-300'
-                        : 'text-emerald-300'
+                        ? 'text-[var(--pr-accent-gold)]'
+                        : 'text-[var(--pr-accent-emerald)]'
                     }`}
                   >
                     Spesi {derived.attributeSpent}/{derived.attributeBudget}
                   </span>
                 </div>
-                {(
-                  [
-                    { key: 'strength', label: 'Forza' },
-                    { key: 'dexterity', label: 'Destrezza' },
-                    { key: 'vitality', label: 'Vitalità' },
-                    { key: 'insight', label: 'Percezione' },
-                  ] as const
-                ).map(({ key, label }) => (
-                  <DotTrack
-                    key={key}
-                    label={label}
-                    value={trainer[key]}
-                    min={1}
-                    max={5}
-                    onDecrement={() =>
-                      updateTrainer({ [key]: Math.max(1, trainer[key] - 1) })
-                    }
-                    onIncrement={() =>
-                      updateTrainer({ [key]: Math.min(5, trainer[key] + 1) })
-                    }
-                  />
-                ))}
+                <div className="space-y-2 p-3">
+                  {(
+                    [
+                      { key: 'strength', label: 'Forza' },
+                      { key: 'dexterity', label: 'Destrezza' },
+                      { key: 'vitality', label: 'Vitalità' },
+                      { key: 'insight', label: 'Percezione' },
+                    ] as const
+                  ).map(({ key, label }) => (
+                    <CorebookStatRow
+                      key={key}
+                      label={label}
+                      value={trainer[key]}
+                      min={1}
+                      max={5}
+                      onChange={(next) => updateTrainer({ [key]: next })}
+                    />
+                  ))}
+                </div>
               </div>
 
-              <div className="space-y-2 rounded-xl border border-[#283142] bg-[#10141c] p-3.5">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="font-bold uppercase tracking-wider text-slate-300">
+              <div className="pr-card-editorial">
+                <div className="pr-sheet-header text-xs">
+                  <span className="uppercase tracking-wider">
                     Attributi Sociali (1–5)
                   </span>
                   <span
                     className={`font-mono-num font-semibold ${
                       derived.socialSpent > derived.socialBudget
-                        ? 'text-amber-300'
-                        : 'text-emerald-300'
+                        ? 'text-[var(--pr-accent-gold)]'
+                        : 'text-[var(--pr-accent-emerald)]'
                     }`}
                   >
                     Spesi {derived.socialSpent}/{derived.socialBudget}
                   </span>
                 </div>
-                {SOCIAL_ATTRS.map(({ key, label }) => {
-                  const cur = trainer.socialAttributes?.[key] ?? 1;
-                  const baseSoc = trainer.socialAttributes ?? {
-                    tough: 1,
-                    cool: 1,
-                    beauty: 1,
-                    cute: 1,
-                    clever: 1,
-                  };
-                  return (
-                    <DotTrack
-                      key={key}
-                      label={label}
-                      value={cur}
-                      min={1}
-                      max={5}
-                      onDecrement={() =>
-                        updateTrainer({
-                          socialAttributes: {
-                            ...baseSoc,
-                            [key]: Math.max(1, cur - 1),
-                          },
-                        })
-                      }
-                      onIncrement={() =>
-                        updateTrainer({
-                          socialAttributes: {
-                            ...baseSoc,
-                            [key]: Math.min(5, cur + 1),
-                          },
-                        })
-                      }
-                    />
-                  );
-                })}
+                <div className="space-y-2 p-3">
+                  {SOCIAL_ATTRS.map(({ key, label }) => {
+                    const cur = trainer.socialAttributes?.[key] ?? 1;
+                    const baseSoc = trainer.socialAttributes ?? {
+                      tough: 1,
+                      cool: 1,
+                      beauty: 1,
+                      cute: 1,
+                      clever: 1,
+                    };
+                    return (
+                      <CorebookStatRow
+                        key={key}
+                        label={label}
+                        value={cur}
+                        min={1}
+                        max={5}
+                        icon={
+                          <ContestCategoryIcon
+                            category={key}
+                            size={15}
+                            className="shrink-0 text-[var(--pr-accent-teal)]"
+                          />
+                        }
+                        onChange={(next) =>
+                          updateTrainer({
+                            socialAttributes: {
+                              ...baseSoc,
+                              [key]: next,
+                            },
+                          })
+                        }
+                      />
+                    );
+                  })}
+                </div>
               </div>
             </div>
 
-            <div className="rounded-xl border border-[#283142] bg-[#10141c] p-3">
+            <div className="pr-panel-inset p-3.5">
               <label
                 htmlFor="trainer-defense-mode"
-                className="mb-1 block text-xs font-medium text-slate-300"
+                className="mb-1.5 block text-xs font-semibold text-[var(--pr-text-muted)]"
               >
                 Regola Calcolo Difese (Corebook pag. 27)
               </label>
@@ -712,7 +817,7 @@ export function TrainerDialog({ open, onClose }: TrainerDialogProps) {
                     void setRoomDefenseMode(mode);
                   }
                 }}
-                className="w-full rounded-lg border border-[#303a4f] bg-[#151922] px-3 py-2 text-sm text-slate-100"
+                className="pr-input"
               >
                 <option value="videogame">
                   Opzione Videogioco (Difesa = Vitalità, Dif. Sp. = Percezione)
@@ -722,18 +827,24 @@ export function TrainerDialog({ open, onClose }: TrainerDialogProps) {
                 </option>
               </select>
             </div>
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#283142] bg-[#10141c] px-3.5 py-2.5 text-xs">
-              <span className="text-slate-300">
+
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface-alt)] px-3.5 py-2.5 text-xs">
+              <span className="text-[var(--pr-text-muted)]">
                 Limite per Rango{' '}
-                <strong>{RANK_CONFIGS[trainer.rank].nameIt}</strong>:{' '}
-                <strong className="font-mono-num">{derived.skillLimit}</strong>{' '}
+                <strong className="text-[var(--pr-text)]">
+                  {RANK_CONFIGS[trainer.rank].nameIt}
+                </strong>
+                :{' '}
+                <strong className="font-mono-num text-[var(--pr-text)]">
+                  {derived.skillLimit}
+                </strong>{' '}
                 punti per Abilità
               </span>
               <span
                 className={`font-mono-num font-bold ${
                   derived.skillSpent > derived.skillBudget
-                    ? 'text-amber-300'
-                    : 'text-emerald-300'
+                    ? 'text-[var(--pr-accent-gold)]'
+                    : 'text-[var(--pr-accent-emerald)]'
                 }`}
               >
                 Punti Abilità: {derived.skillSpent} / {derived.skillBudget}
@@ -744,32 +855,21 @@ export function TrainerDialog({ open, onClose }: TrainerDialogProps) {
               {TRAINER_SKILL_GROUPS.map((group) => (
                 <div
                   key={group.title}
-                  className="space-y-2 rounded-xl border border-[#283142] bg-[#10141c] p-3.5"
+                  className="pr-panel-inset space-y-2 p-3.5"
                 >
-                  <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400">
+                  <h3 className="font-display text-xs font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
                     {group.title}
                   </h3>
                   {group.items.map((item) => {
                     const cur = trainer.skills?.[item.key] ?? 0;
                     return (
-                      <DotTrack
+                      <CorebookStatRow
                         key={item.key}
                         label={item.label}
                         value={cur}
                         min={0}
                         max={derived.skillLimit}
-                        onDecrement={() => {
-                          const next = Math.max(0, cur - 1);
-                          updateTrainer({
-                            skills: {
-                              ...(trainer.skills ?? {}),
-                              [item.key]: next,
-                            },
-                            ...(item.key === 'throw' ? { throwSkill: next } : {}),
-                          });
-                        }}
-                        onIncrement={() => {
-                          const next = Math.min(derived.skillLimit, cur + 1);
+                        onChange={(next) => {
                           updateTrainer({
                             skills: {
                               ...(trainer.skills ?? {}),
@@ -786,12 +886,12 @@ export function TrainerDialog({ open, onClose }: TrainerDialogProps) {
             </div>
 
             {/* Extra Skills */}
-            <div className="space-y-2.5 rounded-xl border border-[#283142] bg-[#10141c] p-3.5">
-              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400">
+            <div className="pr-panel-inset space-y-2.5 p-3.5">
+              <h3 className="font-display text-xs font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
                 Abilità Extra (pag. 26)
               </h3>
               {(trainer.extraSkills ?? []).length === 0 ? (
-                <p className="text-xs text-slate-500">
+                <p className="text-xs text-[var(--pr-text-subtle)]">
                   Nessuna abilità extra aggiunta (es. Cucina, Guida, Musica,
                   Fotografia).
                 </p>
@@ -799,33 +899,16 @@ export function TrainerDialog({ open, onClose }: TrainerDialogProps) {
                 <div className="space-y-2">
                   {(trainer.extraSkills ?? []).map((ex) => (
                     <div key={ex.id} className="flex items-center gap-2">
-                      <div className="flex-1">
-                        <DotTrack
+                      <div className="min-w-0 flex-1">
+                        <CorebookStatRow
                           label={ex.name}
                           value={ex.value}
                           min={0}
                           max={derived.skillLimit}
-                          onDecrement={() =>
+                          onChange={(next) =>
                             updateTrainer({
                               extraSkills: (trainer.extraSkills ?? []).map((s) =>
-                                s.id === ex.id
-                                  ? { ...s, value: Math.max(0, s.value - 1) }
-                                  : s,
-                              ),
-                            })
-                          }
-                          onIncrement={() =>
-                            updateTrainer({
-                              extraSkills: (trainer.extraSkills ?? []).map((s) =>
-                                s.id === ex.id
-                                  ? {
-                                      ...s,
-                                      value: Math.min(
-                                        derived.skillLimit,
-                                        s.value + 1,
-                                      ),
-                                    }
-                                  : s,
+                                s.id === ex.id ? { ...s, value: next } : s,
                               ),
                             })
                           }
@@ -841,7 +924,7 @@ export function TrainerDialog({ open, onClose }: TrainerDialogProps) {
                           })
                         }
                         aria-label={`Rimuovi abilità ${ex.name}`}
-                        className="rounded-md border border-[#303a4f] bg-[#1c222e] p-1.5 text-slate-400 hover:text-red-300"
+                        className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] text-[var(--pr-text-muted)] transition-colors hover:border-[var(--pr-accent-crimson)]/50 hover:text-[var(--pr-accent-crimson)]"
                       >
                         <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                       </button>
@@ -862,12 +945,12 @@ export function TrainerDialog({ open, onClose }: TrainerDialogProps) {
                     }
                   }}
                   placeholder="Nuova abilità extra (es. Cucina)..."
-                  className="flex-1 rounded-lg border border-[#303a4f] bg-[#151922] px-3 py-1.5 text-xs text-slate-100"
+                  className="pr-input flex-1 text-xs"
                 />
                 <button
                   type="button"
                   onClick={handleAddExtraSkill}
-                  className="inline-flex items-center gap-1 rounded-lg bg-[#262f40] px-3 py-1.5 text-xs font-semibold text-slate-100 hover:bg-[#303a4f]"
+                  className="pr-btn-secondary shrink-0 px-3 py-1.5 text-xs"
                 >
                   <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                   Aggiungi
@@ -879,11 +962,15 @@ export function TrainerDialog({ open, onClose }: TrainerDialogProps) {
 
         {tab === 'milestones' && (
           <div className="space-y-4">
-            <div className="max-w-xs">
+            <div className="pr-panel-inset max-w-xs p-3">
               <label
                 htmlFor="trainer-badges"
-                className="mb-1 block text-xs font-medium text-slate-300"
+                className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-[var(--pr-text-muted)]"
               >
+                <GymBadgeIcon
+                  size={14}
+                  className="text-[var(--pr-accent-gold)]"
+                />
                 Totale Medaglie
               </label>
               <input
@@ -900,87 +987,101 @@ export function TrainerDialog({ open, onClose }: TrainerDialogProps) {
                     ),
                   })
                 }
-                className="font-mono-num w-full rounded-lg border border-[#303a4f] bg-[#10141c] px-3 py-2 text-sm text-slate-100"
+                className="pr-input font-mono-num font-bold"
               />
             </div>
 
             {/* Suggerimento Promozione Rango */}
             <div
-              className={`space-y-2.5 rounded-xl border p-3.5 ${
+              className={`pr-card-editorial ${
                 promo.canPromote && promo.nextRank
-                  ? 'border-emerald-500/50 bg-emerald-500/10'
-                  : 'border-[#283142] bg-[#10141c]'
+                  ? 'border-[var(--pr-accent-emerald)]/60'
+                  : ''
               }`}
             >
-              <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="pr-sheet-header text-xs">
                 <div className="flex items-center gap-2">
-                  <Star
-                    className={`h-4 w-4 ${
+                  <RankIcon
+                    rank={promo.nextRank ?? trainer.rank}
+                    size={16}
+                    className={
                       promo.canPromote && promo.nextRank
-                        ? 'text-amber-300'
-                        : 'text-slate-400'
-                    }`}
-                    aria-hidden="true"
+                        ? 'text-[var(--pr-accent-gold)]'
+                        : 'text-[var(--pr-text-muted)]'
+                    }
                   />
-                  <h3 className="text-xs font-bold uppercase tracking-wider text-slate-200">
+                  <h3 className="font-display uppercase tracking-wider">
                     Avanzamento Rango Allenatore
                   </h3>
                 </div>
                 {promo.canPromote && promo.nextRank && (
-                  <span className="inline-flex items-center gap-1 rounded-full border border-amber-400/50 bg-amber-500/20 px-2.5 py-0.5 text-[11px] font-bold text-amber-200">
+                  <span className="inline-flex items-center gap-1 rounded-full border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/15 px-2.5 py-0.5 text-[11px] font-bold text-[var(--pr-accent-gold)]">
                     <Sparkles className="h-3 w-3" aria-hidden="true" />
-                    Pronto per il Rango{' '}
-                    {RANK_CONFIGS[promo.nextRank]?.nameIt ?? promo.nextRank}!
+                    Pronto per {RANK_CONFIGS[promo.nextRank]?.nameIt ?? promo.nextRank}!
                   </span>
                 )}
               </div>
 
-              <div className="grid grid-cols-3 gap-2 text-center text-xs">
-                <div className="rounded-lg border border-[#283142] bg-[#151922] px-2 py-1.5">
-                  <div className="text-[10px] uppercase tracking-wider text-slate-400">
-                    Medaglie
+              <div className="space-y-3 p-3.5">
+                <div className="grid grid-cols-3 gap-2 text-center text-xs">
+                  <div className="pr-panel-inset px-2 py-2">
+                    <div className="flex items-center justify-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--pr-text-muted)]">
+                      <GymBadgeIcon
+                        size={12}
+                        className="text-[var(--pr-accent-gold)]"
+                      />
+                      Medaglie
+                    </div>
+                    <div className="font-mono-num mt-0.5 text-sm font-bold text-[var(--pr-accent-gold)]">
+                      {promo.badgeCount}
+                    </div>
                   </div>
-                  <div className="font-mono-num font-bold text-amber-300">
-                    {promo.badgeCount}
+                  <div className="pr-panel-inset px-2 py-2">
+                    <div className="flex items-center justify-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--pr-text-muted)]">
+                      <ContestRibbonIcon
+                        size={12}
+                        className="text-[var(--pr-accent-violet)]"
+                      />
+                      Fiocchi
+                    </div>
+                    <div className="font-mono-num mt-0.5 text-sm font-bold text-[var(--pr-accent-violet)]">
+                      {promo.ribbonCount}
+                    </div>
+                  </div>
+                  <div className="pr-panel-inset px-2 py-2">
+                    <div className="flex items-center justify-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--pr-text-muted)]">
+                      <PokeballIcon
+                        size={12}
+                        className="text-[var(--pr-accent-emerald)]"
+                      />
+                      Catturati
+                    </div>
+                    <div className="font-mono-num mt-0.5 text-sm font-bold text-[var(--pr-accent-emerald)]">
+                      {promo.caughtCount}
+                    </div>
                   </div>
                 </div>
-                <div className="rounded-lg border border-[#283142] bg-[#151922] px-2 py-1.5">
-                  <div className="text-[10px] uppercase tracking-wider text-slate-400">
-                    Fiocchi
-                  </div>
-                  <div className="font-mono-num font-bold text-pink-300">
-                    {promo.ribbonCount}
-                  </div>
-                </div>
-                <div className="rounded-lg border border-[#283142] bg-[#151922] px-2 py-1.5">
-                  <div className="text-[10px] uppercase tracking-wider text-slate-400">
-                    Catturati
-                  </div>
-                  <div className="font-mono-num font-bold text-emerald-300">
-                    {promo.caughtCount}
-                  </div>
-                </div>
-              </div>
 
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="text-[11px] leading-relaxed text-slate-300">
-                  {promo.reasonIt}
-                </p>
-                {promo.canPromote && promo.nextRank && (
-                  <button
-                    type="button"
-                    onClick={handlePromoteRank}
-                    className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white transition-colors hover:bg-emerald-500"
-                  >
-                    <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-                    Promuovi Rango
-                  </button>
-                )}
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-[11px] leading-relaxed text-[var(--pr-text-muted)]">
+                    {promo.reasonIt}
+                  </p>
+                  {promo.canPromote && promo.nextRank && (
+                    <button
+                      type="button"
+                      onClick={handlePromoteRank}
+                      className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-[var(--pr-accent-emerald)] px-3 py-1.5 text-xs font-bold text-white transition-opacity hover:opacity-90"
+                    >
+                      <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                      Promuovi Rango
+                    </button>
+                  )}
+                </div>
               </div>
             </div>
 
             {isRoomLive && uiRole === 'master' && (
-              <p className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-100">
+              <p className="rounded-lg border border-[var(--pr-accent-gold)]/40 bg-[var(--pr-accent-gold)]/10 px-3 py-2 text-[11px] font-medium text-[var(--pr-text)]">
                 Nota Master: in Stanza Live puoi assegnare Medaglie e Fiocchi ai
                 giocatori anche dal Pannello Master (blocco 3.0-J), oppure
                 direttamente qui per il tuo profilo.
@@ -988,21 +1089,21 @@ export function TrainerDialog({ open, onClose }: TrainerDialogProps) {
             )}
 
             {/* Astuccio Medaglie */}
-            <div className="space-y-2.5 rounded-xl border border-[#283142] bg-[#10141c] p-3.5">
+            <div className="pr-panel-inset space-y-2.5 p-3.5">
               <div className="flex items-center justify-between">
-                <h3 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-amber-300">
-                  <Award className="h-4 w-4" aria-hidden="true" />
+                <h3 className="font-display flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[var(--pr-accent-gold)]">
+                  <GymBadgeIcon size={16} />
                   Medaglie di Palestra ({(trainer.badgeList ?? []).length})
                 </h3>
                 {isRoomLive && (
-                  <span className="text-[10px] font-semibold text-emerald-300">
+                  <span className="text-[10px] font-semibold text-[var(--pr-accent-emerald)]">
                     Live Sync
                   </span>
                 )}
               </div>
 
               {(trainer.badgeList ?? []).length === 0 ? (
-                <p className="text-xs text-slate-500">
+                <p className="text-xs text-[var(--pr-text-subtle)]">
                   Nessuna medaglia nominata nell&apos;astuccio.
                 </p>
               ) : (
@@ -1010,9 +1111,12 @@ export function TrainerDialog({ open, onClose }: TrainerDialogProps) {
                   {(trainer.badgeList ?? []).map((b) => (
                     <span
                       key={b.id}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/15 px-2.5 py-1 text-xs font-semibold text-amber-100"
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/15 px-2.5 py-1 text-xs font-semibold text-[var(--pr-text)]"
                     >
-                      <Award className="h-3.5 w-3.5 text-amber-300" aria-hidden="true" />
+                      <GymBadgeIcon
+                        size={14}
+                        className="text-[var(--pr-accent-gold)]"
+                      />
                       <span>
                         {b.name}
                         {b.gym ? ` (${b.gym})` : ''}
@@ -1021,7 +1125,7 @@ export function TrainerDialog({ open, onClose }: TrainerDialogProps) {
                         type="button"
                         onClick={() => handleRemoveBadge(b.id)}
                         aria-label={`Rimuovi ${b.name}`}
-                        className="ml-0.5 text-amber-200/70 hover:text-red-300"
+                        className="ml-0.5 text-[var(--pr-text-muted)] hover:text-[var(--pr-accent-crimson)]"
                       >
                         <X className="h-3 w-3" aria-hidden="true" />
                       </button>
@@ -1043,13 +1147,13 @@ export function TrainerDialog({ open, onClose }: TrainerDialogProps) {
                   }}
                   placeholder="Nome Medaglia (es. Medaglia Sasso)..."
                   aria-label="Nome nuova medaglia"
-                  className="flex-1 rounded-lg border border-[#303a4f] bg-[#151922] px-3 py-1.5 text-xs text-slate-100"
+                  className="pr-input flex-1 text-xs"
                 />
                 <button
                   type="button"
                   disabled={awardBusy || !newBadgeName.trim()}
                   onClick={() => void handleAddBadge()}
-                  className="inline-flex items-center justify-center gap-1 rounded-lg bg-amber-500/20 px-3 py-1.5 text-xs font-semibold text-amber-200 hover:bg-amber-500/30 disabled:opacity-50"
+                  className="inline-flex shrink-0 items-center justify-center gap-1 rounded-lg border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/15 px-3 py-1.5 text-xs font-semibold text-[var(--pr-accent-gold)] transition-colors hover:bg-[var(--pr-accent-gold)]/25 disabled:opacity-50"
                 >
                   <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                   Aggiungi
@@ -1058,21 +1162,21 @@ export function TrainerDialog({ open, onClose }: TrainerDialogProps) {
             </div>
 
             {/* Bacheca Fiocchi Gara */}
-            <div className="space-y-2.5 rounded-xl border border-[#283142] bg-[#10141c] p-3.5">
+            <div className="pr-panel-inset space-y-2.5 p-3.5">
               <div className="flex items-center justify-between">
-                <h3 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-pink-300">
-                  <Ribbon className="h-4 w-4" aria-hidden="true" />
+                <h3 className="font-display flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[var(--pr-accent-violet)]">
+                  <ContestRibbonIcon size={16} />
                   Fiocchi Gara ({(trainer.ribbons ?? []).length})
                 </h3>
                 {isRoomLive && (
-                  <span className="text-[10px] font-semibold text-emerald-300">
+                  <span className="text-[10px] font-semibold text-[var(--pr-accent-emerald)]">
                     Live Sync
                   </span>
                 )}
               </div>
 
               {(trainer.ribbons ?? []).length === 0 ? (
-                <p className="text-xs text-slate-500">
+                <p className="text-xs text-[var(--pr-text-subtle)]">
                   Nessun fiocco gara conquistato finora.
                 </p>
               ) : (
@@ -1080,15 +1184,18 @@ export function TrainerDialog({ open, onClose }: TrainerDialogProps) {
                   {(trainer.ribbons ?? []).map((ribbon, idx) => (
                     <span
                       key={`${ribbon}-${idx}`}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-pink-500/40 bg-pink-500/15 px-2.5 py-1 text-xs font-semibold text-pink-100"
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--pr-accent-violet)]/45 bg-[var(--pr-accent-violet)]/15 px-2.5 py-1 text-xs font-semibold text-[var(--pr-text)]"
                     >
-                      <Ribbon className="h-3.5 w-3.5 text-pink-300" aria-hidden="true" />
+                      <ContestRibbonIcon
+                        size={14}
+                        className="text-[var(--pr-accent-violet)]"
+                      />
                       <span>{ribbon}</span>
                       <button
                         type="button"
                         onClick={() => handleRemoveRibbon(idx)}
                         aria-label={`Rimuovi ${ribbon}`}
-                        className="ml-0.5 text-pink-200/70 hover:text-red-300"
+                        className="ml-0.5 text-[var(--pr-text-muted)] hover:text-[var(--pr-accent-crimson)]"
                       >
                         <X className="h-3 w-3" aria-hidden="true" />
                       </button>
@@ -1110,13 +1217,13 @@ export function TrainerDialog({ open, onClose }: TrainerDialogProps) {
                   }}
                   placeholder="Nome Fiocco Gara (es. Fiocco Classe)..."
                   aria-label="Nome nuovo fiocco gara"
-                  className="flex-1 rounded-lg border border-[#303a4f] bg-[#151922] px-3 py-1.5 text-xs text-slate-100"
+                  className="pr-input flex-1 text-xs"
                 />
                 <button
                   type="button"
                   disabled={awardBusy || !newRibbonName.trim()}
                   onClick={() => void handleAddRibbon()}
-                  className="inline-flex items-center justify-center gap-1 rounded-lg bg-pink-500/20 px-3 py-1.5 text-xs font-semibold text-pink-200 hover:bg-pink-500/30 disabled:opacity-50"
+                  className="inline-flex shrink-0 items-center justify-center gap-1 rounded-lg border border-[var(--pr-accent-violet)]/50 bg-[var(--pr-accent-violet)]/15 px-3 py-1.5 text-xs font-semibold text-[var(--pr-accent-violet)] transition-colors hover:bg-[var(--pr-accent-violet)]/25 disabled:opacity-50"
                 >
                   <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                   Aggiungi
@@ -1125,12 +1232,12 @@ export function TrainerDialog({ open, onClose }: TrainerDialogProps) {
             </div>
 
             {/* Traguardi */}
-            <div className="space-y-2.5 rounded-xl border border-[#283142] bg-[#10141c] p-3.5">
+            <div className="pr-panel-inset space-y-2.5 p-3.5">
               <div className="flex items-center justify-between text-xs">
-                <h3 className="font-bold uppercase tracking-wider text-slate-300">
+                <h3 className="font-display font-bold uppercase tracking-wider text-[var(--pr-text)]">
                   Traguardi Lega (pag. 30–31)
                 </h3>
-                <span className="font-mono-num text-emerald-300">
+                <span className="font-mono-num font-semibold text-[var(--pr-accent-emerald)]">
                   {completedMilestones}/{(trainer.milestones ?? []).length}{' '}
                   completati
                 </span>
@@ -1140,7 +1247,7 @@ export function TrainerDialog({ open, onClose }: TrainerDialogProps) {
                 {(trainer.milestones ?? []).map((ms) => (
                   <li
                     key={ms.id}
-                    className="flex items-center justify-between gap-2 rounded-lg border border-[#202736] bg-[#151922] px-3 py-2 text-xs"
+                    className="flex items-center justify-between gap-2 rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface)] px-3 py-2 text-xs"
                   >
                     <button
                       type="button"
@@ -1158,17 +1265,19 @@ export function TrainerDialog({ open, onClose }: TrainerDialogProps) {
                       <span
                         className={`inline-flex h-4 w-4 shrink-0 items-center justify-center rounded border ${
                           ms.completed
-                            ? 'border-emerald-400 bg-emerald-500 text-slate-950'
-                            : 'border-[#303a4f] bg-[#10141c]'
+                            ? 'border-[var(--pr-accent-emerald)] bg-[var(--pr-accent-emerald)] text-white'
+                            : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)]'
                         }`}
                       >
-                        {ms.completed && <Check className="h-3 w-3" aria-hidden="true" />}
+                        {ms.completed && (
+                          <Check className="h-3 w-3" aria-hidden="true" />
+                        )}
                       </span>
                       <span
                         className={
                           ms.completed
-                            ? 'text-slate-400 line-through'
-                            : 'text-slate-100'
+                            ? 'text-[var(--pr-text-muted)] line-through'
+                            : 'text-[var(--pr-text)]'
                         }
                       >
                         {ms.label}
@@ -1184,7 +1293,7 @@ export function TrainerDialog({ open, onClose }: TrainerDialogProps) {
                         })
                       }
                       aria-label={`Rimuovi traguardo ${ms.label}`}
-                      className="text-slate-500 hover:text-red-300"
+                      className="text-[var(--pr-text-subtle)] hover:text-[var(--pr-accent-crimson)]"
                     >
                       <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                     </button>
@@ -1204,12 +1313,12 @@ export function TrainerDialog({ open, onClose }: TrainerDialogProps) {
                     }
                   }}
                   placeholder="Nuovo traguardo personalizzato..."
-                  className="flex-1 rounded-lg border border-[#303a4f] bg-[#151922] px-3 py-1.5 text-xs text-slate-100"
+                  className="pr-input flex-1 text-xs"
                 />
                 <button
                   type="button"
                   onClick={handleAddMilestone}
-                  className="inline-flex items-center gap-1 rounded-lg bg-[#262f40] px-3 py-1.5 text-xs font-semibold text-slate-100 hover:bg-[#303a4f]"
+                  className="pr-btn-secondary shrink-0 px-3 py-1.5 text-xs"
                 >
                   <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                   Aggiungi
@@ -1219,11 +1328,11 @@ export function TrainerDialog({ open, onClose }: TrainerDialogProps) {
           </div>
         )}
 
-        <div className="flex justify-end border-t border-[#283142] pt-3">
+        <div className="flex justify-end border-t border-[var(--pr-border)] pt-3">
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg bg-[#e5484d] px-4 py-2 text-sm font-semibold text-white hover:bg-[#f2555a]"
+            className="pr-btn-primary px-4 py-2 text-sm"
           >
             Salva e Chiudi
           </button>

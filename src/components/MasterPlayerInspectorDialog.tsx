@@ -1,19 +1,15 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeftRight,
-  Award,
   Backpack,
   ChevronDown,
   Coins,
   Egg,
-  Heart,
   Plus,
-  Shield,
   Sparkles,
   Trash2,
   UserCheck,
   X,
-  Zap,
 } from 'lucide-react';
 import {
   RANK_CONFIGS,
@@ -40,6 +36,14 @@ import type {
 import { PokemonSprite } from './PokemonSprite';
 import { RankBadge } from './RankBadge';
 import { TypeBadge } from './TypeBadge';
+import {
+  ContestRibbonIcon,
+  GymBadgeIcon,
+  HpHeartIcon,
+  PokeballIcon,
+  StatusIcon,
+  WillShieldIcon,
+} from './icons';
 
 export type MasterInspectorTab = 'team' | 'trainer';
 
@@ -298,7 +302,7 @@ export function MasterPlayerInspectorDialog({
     return (
       <div
         key={key}
-        className="rounded-xl border border-[#283142] bg-[#161c28] transition-colors hover:border-[#37435a]"
+        className="pr-card overflow-hidden transition-colors"
       >
         <div className="flex flex-wrap items-center justify-between gap-2 p-3">
           <button
@@ -318,11 +322,11 @@ export function MasterPlayerInspectorDialog({
             />
             <div className="min-w-0 flex-1 space-y-1">
               <div className="flex flex-wrap items-center gap-1.5">
-                <span className="truncate text-sm font-bold text-slate-100">
+                <span className="font-display truncate text-sm font-bold text-[var(--pr-text)]">
                   {pkmn.nickname}
                 </span>
                 {sp && sp.name !== pkmn.nickname && (
-                  <span className="text-[11px] text-slate-400">
+                  <span className="text-[11px] text-[var(--pr-text-muted)]">
                     ({sp.name})
                   </span>
                 )}
@@ -331,24 +335,41 @@ export function MasterPlayerInspectorDialog({
                   <TypeBadge key={t} type={t} typeChart={data.typeChart} />
                 ))}
               </div>
-              <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-300">
-                <span className="font-mono-num text-emerald-300">
+              <div className="flex flex-wrap items-center gap-2 text-[11px] text-[var(--pr-text-muted)]">
+                <span
+                  className="font-mono-num inline-flex items-center gap-1 font-semibold"
+                  style={{ color: 'var(--pr-accent-emerald)' }}
+                >
+                  <HpHeartIcon size={11} />
                   PS {pkmn.currentHp}/{maxHp}
                 </span>
-                <span className="text-slate-600">•</span>
-                <span className="font-mono-num text-sky-300">
+                <span className="text-[var(--pr-border-strong)]">•</span>
+                <span
+                  className="font-mono-num inline-flex items-center gap-1 font-semibold"
+                  style={{ color: 'var(--pr-accent-sky)' }}
+                >
+                  <WillShieldIcon size={11} />
                   PV {pkmn.currentWill}/{maxWill}
                 </span>
-                <span className="text-slate-600">•</span>
-                <span className="font-mono-num text-amber-300">
+                <span className="text-[var(--pr-border-strong)]">•</span>
+                <span
+                  className="font-mono-num font-semibold"
+                  style={{ color: 'var(--pr-accent-gold)' }}
+                >
                   PA {pkmn.trainingPoints}
                 </span>
-                <span className="text-slate-600">•</span>
-                <span className="text-slate-400">Abilità: {abilityName}</span>
+                <span className="text-[var(--pr-border-strong)]">•</span>
+                <span>Abilità: {abilityName}</span>
                 {heldItemName && (
                   <>
-                    <span className="text-slate-600">•</span>
-                    <span className="text-violet-300">🎒 {heldItemName}</span>
+                    <span className="text-[var(--pr-border-strong)]">•</span>
+                    <span
+                      className="inline-flex items-center gap-1 font-medium"
+                      style={{ color: 'var(--pr-accent-violet)' }}
+                    >
+                      <Backpack className="h-3 w-3" aria-hidden="true" />
+                      {heldItemName}
+                    </span>
                   </>
                 )}
               </div>
@@ -357,18 +378,25 @@ export function MasterPlayerInspectorDialog({
                   {pkmn.statuses.map((st) => (
                     <span
                       key={st.id}
-                      className="rounded border border-red-500/40 bg-red-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-red-200"
+                      className="inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-semibold"
+                      style={{
+                        borderColor: 'color-mix(in oklab, var(--pr-accent-crimson) 45%, transparent)',
+                        backgroundColor: 'color-mix(in oklab, var(--pr-accent-crimson) 12%, transparent)',
+                        color: 'var(--pr-accent-crimson)',
+                      }}
                     >
-                      {STATUS_LABELS_IT[st.id] ?? st.id}
+                      <StatusIcon status={st.id} size={11} />
+                      <span>{STATUS_LABELS_IT[st.id] ?? st.id}</span>
                     </span>
                   ))}
                 </div>
               )}
             </div>
             <ChevronDown
-              className={`h-4 w-4 shrink-0 text-slate-400 transition-transform ${
-                isExpanded ? 'rotate-180 text-amber-300' : ''
+              className={`h-4 w-4 shrink-0 text-[var(--pr-text-muted)] transition-transform ${
+                isExpanded ? 'rotate-180' : ''
               }`}
+              style={isExpanded ? { color: 'var(--pr-accent-gold)' } : undefined}
               aria-hidden="true"
             />
           </button>
@@ -384,7 +412,12 @@ export function MasterPlayerInspectorDialog({
                     : 'Serve almeno 1 Pokémon in Squadra'
                 }
                 onClick={() => void handleMovePokemon(pkmn, 'to_pc')}
-                className="inline-flex items-center gap-1 rounded-lg border border-sky-500/40 bg-sky-500/10 px-2.5 py-1 text-[11px] font-semibold text-sky-200 hover:bg-sky-500/20 disabled:opacity-40"
+                className="inline-flex min-h-8 items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-opacity hover:opacity-85 disabled:opacity-40"
+                style={{
+                  borderColor: 'color-mix(in oklab, var(--pr-accent-sky) 45%, transparent)',
+                  backgroundColor: 'color-mix(in oklab, var(--pr-accent-sky) 12%, transparent)',
+                  color: 'var(--pr-accent-sky)',
+                }}
               >
                 <ArrowLeftRight className="h-3 w-3" aria-hidden="true" />
                 <span>→ Box PC</span>
@@ -399,7 +432,12 @@ export function MasterPlayerInspectorDialog({
                     : 'Squadra già piena (6/6)'
                 }
                 onClick={() => void handleMovePokemon(pkmn, 'to_team')}
-                className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-semibold text-emerald-200 hover:bg-emerald-500/20 disabled:opacity-40"
+                className="inline-flex min-h-8 items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-opacity hover:opacity-85 disabled:opacity-40"
+                style={{
+                  borderColor: 'color-mix(in oklab, var(--pr-accent-emerald) 45%, transparent)',
+                  backgroundColor: 'color-mix(in oklab, var(--pr-accent-emerald) 12%, transparent)',
+                  color: 'var(--pr-accent-emerald)',
+                }}
               >
                 <ArrowLeftRight className="h-3 w-3" aria-hidden="true" />
                 <span>→ Squadra</span>
@@ -409,11 +447,11 @@ export function MasterPlayerInspectorDialog({
         </div>
 
         {isExpanded && (
-          <div className="space-y-3 border-t border-[#283142] bg-[#0f131b]/70 p-3 text-xs">
+          <div className="space-y-3 border-t border-[var(--pr-border)] bg-[var(--pr-surface-inset)] p-3 text-xs">
             {/* Attributi & Mosse */}
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <div className="rounded-lg border border-[#242c3c] bg-[#161c28] p-2.5">
-                <p className="mb-1.5 text-[11px] font-bold uppercase tracking-wide text-slate-400">
+              <div className="rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface)] p-2.5">
+                <p className="mb-1.5 text-[11px] font-bold uppercase tracking-wide text-[var(--pr-text-muted)]">
                   Attributi Principali
                 </p>
                 <div className="grid grid-cols-5 gap-1 text-center">
@@ -428,10 +466,12 @@ export function MasterPlayerInspectorDialog({
                   ).map(([lbl, val]) => (
                     <div
                       key={lbl}
-                      className="rounded border border-[#283142] bg-[#0f131b] py-1"
+                      className="rounded border border-[var(--pr-border)] bg-[var(--pr-surface-alt)] py-1"
                     >
-                      <div className="text-[10px] text-slate-400">{lbl}</div>
-                      <div className="font-mono-num text-xs font-bold text-slate-100">
+                      <div className="text-[10px] font-semibold text-[var(--pr-text-muted)]">
+                        {lbl}
+                      </div>
+                      <div className="font-mono-num text-xs font-bold text-[var(--pr-text)]">
                         {val}
                       </div>
                     </div>
@@ -439,18 +479,20 @@ export function MasterPlayerInspectorDialog({
                 </div>
               </div>
 
-              <div className="rounded-lg border border-[#242c3c] bg-[#161c28] p-2.5">
-                <p className="mb-1.5 text-[11px] font-bold uppercase tracking-wide text-slate-400">
+              <div className="rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface)] p-2.5">
+                <p className="mb-1.5 text-[11px] font-bold uppercase tracking-wide text-[var(--pr-text-muted)]">
                   Mosse Conosciute ({pkmn.knownMoveIds.length})
                 </p>
                 {pkmn.knownMoveIds.length === 0 ? (
-                  <p className="text-[11px] text-slate-500">Nessuna mossa.</p>
+                  <p className="text-[11px] text-[var(--pr-text-subtle)]">
+                    Nessuna mossa.
+                  </p>
                 ) : (
                   <div className="flex flex-wrap gap-1">
                     {pkmn.knownMoveIds.map((mid) => (
                       <span
                         key={mid}
-                        className="rounded border border-[#2c364b] bg-[#0f131b] px-1.5 py-0.5 text-[11px] text-slate-200"
+                        className="rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--pr-text)]"
                       >
                         {data.movesMap[mid]?.nameIt ?? mid}
                       </span>
@@ -463,9 +505,12 @@ export function MasterPlayerInspectorDialog({
             {/* Controlli rapidi PS / PV / PA */}
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
               {/* PS */}
-              <div className="flex items-center justify-between gap-2 rounded-lg border border-[#242c3c] bg-[#161c28] px-2.5 py-2">
-                <span className="inline-flex items-center gap-1 font-semibold text-emerald-300">
-                  <Heart className="h-3.5 w-3.5" aria-hidden="true" />
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface)] px-2.5 py-2">
+                <span
+                  className="font-mono-num inline-flex items-center gap-1 font-bold"
+                  style={{ color: 'var(--pr-accent-emerald)' }}
+                >
+                  <HpHeartIcon size={14} />
                   PS {pkmn.currentHp}/{maxHp}
                 </span>
                 <div className="flex items-center gap-1">
@@ -480,7 +525,12 @@ export function MasterPlayerInspectorDialog({
                         `${pkmn.nickname}: −1 PS.`,
                       )
                     }
-                    className="rounded border border-red-500/40 bg-red-500/15 px-2 py-0.5 font-bold text-red-200 hover:bg-red-500/25 disabled:opacity-40"
+                    className="rounded border px-2 py-0.5 font-bold transition-opacity hover:opacity-85 disabled:opacity-40"
+                    style={{
+                      borderColor: 'color-mix(in oklab, var(--pr-accent-crimson) 45%, transparent)',
+                      backgroundColor: 'color-mix(in oklab, var(--pr-accent-crimson) 12%, transparent)',
+                      color: 'var(--pr-accent-crimson)',
+                    }}
                   >
                     −1
                   </button>
@@ -495,7 +545,12 @@ export function MasterPlayerInspectorDialog({
                         `${pkmn.nickname}: +1 PS.`,
                       )
                     }
-                    className="rounded border border-emerald-500/40 bg-emerald-500/15 px-2 py-0.5 font-bold text-emerald-200 hover:bg-emerald-500/25 disabled:opacity-40"
+                    className="rounded border px-2 py-0.5 font-bold transition-opacity hover:opacity-85 disabled:opacity-40"
+                    style={{
+                      borderColor: 'color-mix(in oklab, var(--pr-accent-emerald) 45%, transparent)',
+                      backgroundColor: 'color-mix(in oklab, var(--pr-accent-emerald) 12%, transparent)',
+                      color: 'var(--pr-accent-emerald)',
+                    }}
                   >
                     +1
                   </button>
@@ -510,7 +565,12 @@ export function MasterPlayerInspectorDialog({
                         `${pkmn.nickname}: PS ripristinati al massimo (${maxHp}).`,
                       )
                     }
-                    className="rounded border border-emerald-400/50 bg-emerald-500/20 px-2 py-0.5 font-bold text-emerald-100 hover:bg-emerald-500/30 disabled:opacity-40"
+                    className="rounded border px-2 py-0.5 font-bold transition-opacity hover:opacity-85 disabled:opacity-40"
+                    style={{
+                      borderColor: 'color-mix(in oklab, var(--pr-accent-emerald) 55%, transparent)',
+                      backgroundColor: 'color-mix(in oklab, var(--pr-accent-emerald) 20%, transparent)',
+                      color: 'var(--pr-accent-emerald)',
+                    }}
                   >
                     Full
                   </button>
@@ -518,9 +578,12 @@ export function MasterPlayerInspectorDialog({
               </div>
 
               {/* PV */}
-              <div className="flex items-center justify-between gap-2 rounded-lg border border-[#242c3c] bg-[#161c28] px-2.5 py-2">
-                <span className="inline-flex items-center gap-1 font-semibold text-sky-300">
-                  <Zap className="h-3.5 w-3.5" aria-hidden="true" />
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface)] px-2.5 py-2">
+                <span
+                  className="font-mono-num inline-flex items-center gap-1 font-bold"
+                  style={{ color: 'var(--pr-accent-sky)' }}
+                >
+                  <WillShieldIcon size={14} />
                   PV {pkmn.currentWill}/{maxWill}
                 </span>
                 <div className="flex items-center gap-1">
@@ -535,7 +598,12 @@ export function MasterPlayerInspectorDialog({
                         `${pkmn.nickname}: −1 PV.`,
                       )
                     }
-                    className="rounded border border-red-500/40 bg-red-500/15 px-2 py-0.5 font-bold text-red-200 hover:bg-red-500/25 disabled:opacity-40"
+                    className="rounded border px-2 py-0.5 font-bold transition-opacity hover:opacity-85 disabled:opacity-40"
+                    style={{
+                      borderColor: 'color-mix(in oklab, var(--pr-accent-crimson) 45%, transparent)',
+                      backgroundColor: 'color-mix(in oklab, var(--pr-accent-crimson) 12%, transparent)',
+                      color: 'var(--pr-accent-crimson)',
+                    }}
                   >
                     −1
                   </button>
@@ -550,7 +618,12 @@ export function MasterPlayerInspectorDialog({
                         `${pkmn.nickname}: +1 PV.`,
                       )
                     }
-                    className="rounded border border-sky-500/40 bg-sky-500/15 px-2 py-0.5 font-bold text-sky-200 hover:bg-sky-500/25 disabled:opacity-40"
+                    className="rounded border px-2 py-0.5 font-bold transition-opacity hover:opacity-85 disabled:opacity-40"
+                    style={{
+                      borderColor: 'color-mix(in oklab, var(--pr-accent-sky) 45%, transparent)',
+                      backgroundColor: 'color-mix(in oklab, var(--pr-accent-sky) 12%, transparent)',
+                      color: 'var(--pr-accent-sky)',
+                    }}
                   >
                     +1
                   </button>
@@ -565,7 +638,12 @@ export function MasterPlayerInspectorDialog({
                         `${pkmn.nickname}: PV ripristinati al massimo (${maxWill}).`,
                       )
                     }
-                    className="rounded border border-sky-400/50 bg-sky-500/20 px-2 py-0.5 font-bold text-sky-100 hover:bg-sky-500/30 disabled:opacity-40"
+                    className="rounded border px-2 py-0.5 font-bold transition-opacity hover:opacity-85 disabled:opacity-40"
+                    style={{
+                      borderColor: 'color-mix(in oklab, var(--pr-accent-sky) 55%, transparent)',
+                      backgroundColor: 'color-mix(in oklab, var(--pr-accent-sky) 20%, transparent)',
+                      color: 'var(--pr-accent-sky)',
+                    }}
                   >
                     Full
                   </button>
@@ -573,8 +651,11 @@ export function MasterPlayerInspectorDialog({
               </div>
 
               {/* PA */}
-              <div className="flex items-center justify-between gap-2 rounded-lg border border-[#242c3c] bg-[#161c28] px-2.5 py-2">
-                <span className="inline-flex items-center gap-1 font-semibold text-amber-300">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface)] px-2.5 py-2">
+                <span
+                  className="font-mono-num inline-flex items-center gap-1 font-bold"
+                  style={{ color: 'var(--pr-accent-gold)' }}
+                >
                   <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
                   PA {pkmn.trainingPoints}
                 </span>
@@ -590,7 +671,12 @@ export function MasterPlayerInspectorDialog({
                         `${pkmn.nickname}: +1 PA.`,
                       )
                     }
-                    className="rounded border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 font-bold text-amber-200 hover:bg-amber-500/25 disabled:opacity-40"
+                    className="rounded border px-2 py-0.5 font-bold transition-opacity hover:opacity-85 disabled:opacity-40"
+                    style={{
+                      borderColor: 'color-mix(in oklab, var(--pr-accent-gold) 45%, transparent)',
+                      backgroundColor: 'color-mix(in oklab, var(--pr-accent-gold) 12%, transparent)',
+                      color: 'var(--pr-accent-gold)',
+                    }}
                   >
                     +1
                   </button>
@@ -605,7 +691,12 @@ export function MasterPlayerInspectorDialog({
                         `${pkmn.nickname}: +5 PA.`,
                       )
                     }
-                    className="rounded border border-amber-400/50 bg-amber-500/20 px-2 py-0.5 font-bold text-amber-100 hover:bg-amber-500/30 disabled:opacity-40"
+                    className="rounded border px-2 py-0.5 font-bold transition-opacity hover:opacity-85 disabled:opacity-40"
+                    style={{
+                      borderColor: 'color-mix(in oklab, var(--pr-accent-gold) 55%, transparent)',
+                      backgroundColor: 'color-mix(in oklab, var(--pr-accent-gold) 20%, transparent)',
+                      color: 'var(--pr-accent-gold)',
+                    }}
                   >
                     +5
                   </button>
@@ -614,9 +705,9 @@ export function MasterPlayerInspectorDialog({
             </div>
 
             {/* Stati Alterati */}
-            <div className="space-y-1.5 rounded-lg border border-[#242c3c] bg-[#161c28] p-2.5">
+            <div className="space-y-1.5 rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface)] p-2.5">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-[11px] font-bold uppercase tracking-wide text-slate-400">
+                <span className="text-[11px] font-bold uppercase tracking-wide text-[var(--pr-text-muted)]">
                   Stati Alterati
                 </span>
                 {pkmn.statuses.length > 0 && (
@@ -631,7 +722,8 @@ export function MasterPlayerInspectorDialog({
                         `Rimossi tutti gli stati alterati da ${pkmn.nickname}.`,
                       )
                     }
-                    className="text-[11px] font-semibold text-emerald-300 hover:underline disabled:opacity-40"
+                    className="text-[11px] font-semibold hover:underline disabled:opacity-40"
+                    style={{ color: 'var(--pr-accent-emerald)' }}
                   >
                     Cura tutti
                   </button>
@@ -647,13 +739,23 @@ export function MasterPlayerInspectorDialog({
                       disabled={busy}
                       aria-pressed={active}
                       onClick={() => toggleStatus(pkmn, location, stId)}
-                      className={`rounded-md border px-2 py-0.5 text-[11px] font-semibold transition-colors disabled:opacity-40 ${
+                      className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-semibold transition-colors disabled:opacity-40"
+                      style={
                         active
-                          ? 'border-red-400 bg-red-500/25 text-red-100'
-                          : 'border-[#2d374c] bg-[#0f131b] text-slate-300 hover:border-slate-500'
-                      }`}
+                          ? {
+                              borderColor: 'var(--pr-accent-crimson)',
+                              backgroundColor: 'color-mix(in oklab, var(--pr-accent-crimson) 18%, transparent)',
+                              color: 'var(--pr-accent-crimson)',
+                            }
+                          : {
+                              borderColor: 'var(--pr-border-strong)',
+                              backgroundColor: 'var(--pr-surface-alt)',
+                              color: 'var(--pr-text-muted)',
+                            }
+                      }
                     >
-                      {STATUS_LABELS_IT[stId]}
+                      <StatusIcon status={stId} size={12} />
+                      <span>{STATUS_LABELS_IT[stId]}</span>
                     </button>
                   );
                 })}
@@ -662,10 +764,10 @@ export function MasterPlayerInspectorDialog({
 
             {/* Strumento Tenuto & Note Rapide */}
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-              <div className="space-y-1 rounded-lg border border-[#242c3c] bg-[#161c28] p-2.5">
+              <div className="space-y-1 rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface)] p-2.5">
                 <label
                   htmlFor={`held-${key}`}
-                  className="block text-[11px] font-bold uppercase tracking-wide text-slate-400"
+                  className="block text-[11px] font-bold uppercase tracking-wide text-[var(--pr-text-muted)]"
                 >
                   Strumento Tenuto
                 </label>
@@ -684,7 +786,7 @@ export function MasterPlayerInspectorDialog({
                         : `Rimosso strumento tenuto da ${pkmn.nickname}.`,
                     );
                   }}
-                  className="w-full rounded-lg border border-[#303a4f] bg-[#0f131b] px-2 py-1.5 text-xs text-slate-100"
+                  className="pr-input py-1.5 text-xs"
                 >
                   <option value="">— Nessuno —</option>
                   {sortedItems.map((it) => (
@@ -695,10 +797,10 @@ export function MasterPlayerInspectorDialog({
                 </select>
               </div>
 
-              <div className="space-y-1 rounded-lg border border-[#242c3c] bg-[#161c28] p-2.5">
+              <div className="space-y-1 rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface)] p-2.5">
                 <label
                   htmlFor={`notes-${key}`}
-                  className="block text-[11px] font-bold uppercase tracking-wide text-slate-400"
+                  className="block text-[11px] font-bold uppercase tracking-wide text-[var(--pr-text-muted)]"
                 >
                   Note Rapide Master
                 </label>
@@ -714,7 +816,7 @@ export function MasterPlayerInspectorDialog({
                       }))
                     }
                     placeholder="Annotazioni rapide..."
-                    className="min-w-0 flex-1 rounded-lg border border-[#303a4f] bg-[#0f131b] px-2 py-1.5 text-xs text-slate-100"
+                    className="pr-input min-w-0 flex-1 py-1.5 text-xs placeholder:text-[var(--pr-text-subtle)]"
                   />
                   <button
                     type="button"
@@ -727,7 +829,12 @@ export function MasterPlayerInspectorDialog({
                         `Note salvate per ${pkmn.nickname}.`,
                       )
                     }
-                    className="rounded-lg border border-amber-500/40 bg-amber-500/15 px-2.5 py-1.5 text-xs font-bold text-amber-200 hover:bg-amber-500/25 disabled:opacity-40"
+                    className="rounded-lg border px-2.5 py-1.5 text-xs font-bold transition-opacity hover:opacity-85 disabled:opacity-40"
+                    style={{
+                      borderColor: 'color-mix(in oklab, var(--pr-accent-gold) 48%, transparent)',
+                      backgroundColor: 'color-mix(in oklab, var(--pr-accent-gold) 16%, transparent)',
+                      color: 'var(--pr-accent-gold)',
+                    }}
                   >
                     Salva
                   </button>
@@ -753,18 +860,44 @@ export function MasterPlayerInspectorDialog({
           onClose();
         }
       }}
-      className="m-auto w-[min(96vw,56rem)] max-h-[90vh] overflow-hidden rounded-2xl border border-[#283142] bg-[#0f131b] p-0 text-slate-100 shadow-2xl backdrop:bg-black/75 backdrop:backdrop-blur-xs"
+      className="pr-dialog m-auto max-h-[90dvh] w-[min(96vw,56rem)] overflow-hidden p-0"
     >
-      <div className="flex max-h-[90vh] flex-col">
+      <div className="flex max-h-[90dvh] flex-col">
+        <div
+          className="h-[3px] w-full shrink-0"
+          style={{
+            background:
+              'linear-gradient(90deg, var(--pr-accent-gold) 0%, var(--pr-accent-crimson) 55%, var(--pr-accent-sky) 100%)',
+          }}
+        />
         {/* Header */}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#283142] bg-[#161c28] px-4 py-3.5">
-          <div className="flex flex-wrap items-center gap-2">
-            <UserCheck className="h-5 w-5 text-amber-400" aria-hidden="true" />
-            <h2 id={titleId} className="text-base font-bold text-slate-100">
+        <div className="pr-sheet-header flex-wrap px-4 py-3">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <div
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border"
+              style={{
+                borderColor: 'color-mix(in oklab, var(--pr-accent-gold) 48%, transparent)',
+                backgroundColor: 'color-mix(in oklab, var(--pr-accent-gold) 14%, transparent)',
+                color: 'var(--pr-accent-gold)',
+              }}
+            >
+              <UserCheck className="h-4 w-4" aria-hidden="true" />
+            </div>
+            <h2
+              id={titleId}
+              className="font-display text-base font-bold text-[var(--pr-text)]"
+            >
               Ispezione Master — {player.trainerName}
             </h2>
             <RankBadge rank={player.trainerRank} />
-            <span className="font-mono-num rounded bg-amber-500/15 px-2 py-0.5 text-xs font-semibold text-amber-200">
+            <span
+              className="font-mono-num rounded border px-2 py-0.5 text-xs font-bold"
+              style={{
+                borderColor: 'color-mix(in oklab, var(--pr-accent-gold) 42%, transparent)',
+                backgroundColor: 'color-mix(in oklab, var(--pr-accent-gold) 14%, transparent)',
+                color: 'var(--pr-accent-gold)',
+              }}
+            >
               ₽{playerMoney.toLocaleString('it-IT')}
             </span>
           </div>
@@ -772,24 +905,33 @@ export function MasterPlayerInspectorDialog({
             type="button"
             aria-label="Chiudi ispezione giocatore"
             onClick={onClose}
-            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[#303a4f] bg-[#0f131b] text-slate-300 hover:bg-[#1f2737] hover:text-white"
+            className="pr-btn-ghost h-8 w-8 shrink-0 p-0"
           >
             <X className="h-4 w-4" aria-hidden="true" />
           </button>
         </div>
 
         {/* Tab Bar */}
-        <div className="flex flex-wrap items-center gap-2 border-b border-[#283142] bg-[#131823] px-4 py-2.5">
+        <div className="flex flex-wrap items-center gap-2 border-b border-[var(--pr-border)] bg-[var(--pr-surface-inset)] px-4 py-2.5">
           <button
             type="button"
             onClick={() => setActiveTab('team')}
-            className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-bold transition-colors ${
+            className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-bold transition-colors"
+            style={
               activeTab === 'team'
-                ? 'border-amber-400 bg-amber-500/20 text-amber-100'
-                : 'border-[#283142] bg-[#0f131b] text-slate-300 hover:bg-[#1a2130]'
-            }`}
+                ? {
+                    borderColor: 'var(--pr-accent-gold)',
+                    backgroundColor: 'color-mix(in oklab, var(--pr-accent-gold) 16%, transparent)',
+                    color: 'var(--pr-accent-gold)',
+                  }
+                : {
+                    borderColor: 'var(--pr-border)',
+                    backgroundColor: 'var(--pr-surface)',
+                    color: 'var(--pr-text-muted)',
+                  }
+            }
           >
-            <Shield className="h-3.5 w-3.5" aria-hidden="true" />
+            <PokeballIcon size={14} />
             <span>
               Squadra &amp; Box PC ({player.team.length}/6 • {pcBox.length} Box)
             </span>
@@ -797,14 +939,23 @@ export function MasterPlayerInspectorDialog({
           <button
             type="button"
             onClick={() => setActiveTab('trainer')}
-            className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-bold transition-colors ${
+            className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-bold transition-colors"
+            style={
               activeTab === 'trainer'
-                ? 'border-amber-400 bg-amber-500/20 text-amber-100'
-                : 'border-[#283142] bg-[#0f131b] text-slate-300 hover:bg-[#1a2130]'
-            }`}
+                ? {
+                    borderColor: 'var(--pr-accent-gold)',
+                    backgroundColor: 'color-mix(in oklab, var(--pr-accent-gold) 16%, transparent)',
+                    color: 'var(--pr-accent-gold)',
+                  }
+                : {
+                    borderColor: 'var(--pr-border)',
+                    backgroundColor: 'var(--pr-surface)',
+                    color: 'var(--pr-text-muted)',
+                  }
+            }
           >
             <Backpack className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Scheda Allenatore &amp; Zaino</span>
+            <span>Scheda &amp; Zaino</span>
           </button>
         </div>
 
@@ -812,18 +963,27 @@ export function MasterPlayerInspectorDialog({
         {feedback && (
           <div
             role="status"
-            className={`flex items-center justify-between gap-2 border-b px-4 py-2 text-xs font-semibold ${
+            className="flex items-center justify-between gap-2 border-b px-4 py-2 text-xs font-semibold"
+            style={
               feedback.kind === 'ok'
-                ? 'border-emerald-500/35 bg-emerald-500/15 text-emerald-200'
-                : 'border-red-500/35 bg-red-500/15 text-red-200'
-            }`}
+                ? {
+                    borderColor: 'color-mix(in oklab, var(--pr-accent-emerald) 35%, transparent)',
+                    backgroundColor: 'color-mix(in oklab, var(--pr-accent-emerald) 14%, transparent)',
+                    color: 'var(--pr-accent-emerald)',
+                  }
+                : {
+                    borderColor: 'color-mix(in oklab, var(--pr-accent-crimson) 35%, transparent)',
+                    backgroundColor: 'color-mix(in oklab, var(--pr-accent-crimson) 14%, transparent)',
+                    color: 'var(--pr-accent-crimson)',
+                  }
+            }
           >
             <span>{feedback.text}</span>
             <button
               type="button"
               aria-label="Chiudi avviso"
               onClick={() => setFeedback(null)}
-              className="rounded p-0.5 hover:bg-white/10"
+              className="rounded p-0.5 transition-opacity hover:opacity-75"
             >
               <X className="h-3.5 w-3.5" aria-hidden="true" />
             </button>
@@ -836,14 +996,20 @@ export function MasterPlayerInspectorDialog({
             <>
               {/* Squadra Attiva */}
               <section className="space-y-2.5">
-                <h3 className="flex items-center justify-between text-xs font-bold uppercase tracking-wider text-amber-300">
-                  <span>Squadra Attiva ({player.team.length}/6)</span>
-                  <span className="text-[11px] font-normal normal-case text-slate-400">
+                <h3
+                  className="font-display flex flex-wrap items-center justify-between gap-2 text-xs font-bold uppercase tracking-wider"
+                  style={{ color: 'var(--pr-accent-gold)' }}
+                >
+                  <span className="inline-flex items-center gap-1.5">
+                    <PokeballIcon size={14} />
+                    Squadra Attiva ({player.team.length}/6)
+                  </span>
+                  <span className="font-sans text-[11px] font-normal normal-case text-[var(--pr-text-muted)]">
                     Clicca su un Pokémon per aprire i controlli rapidi Master
                   </span>
                 </h3>
                 {player.team.length === 0 ? (
-                  <p className="rounded-xl border border-[#283142] bg-[#161c28] p-4 text-xs text-slate-400">
+                  <p className="pr-panel-inset p-4 text-xs text-[var(--pr-text-muted)]">
                     Nessun Pokémon in squadra.
                   </p>
                 ) : (
@@ -855,11 +1021,15 @@ export function MasterPlayerInspectorDialog({
 
               {/* Box PC */}
               <section className="space-y-2.5">
-                <h3 className="text-xs font-bold uppercase tracking-wider text-sky-300">
+                <h3
+                  className="font-display inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider"
+                  style={{ color: 'var(--pr-accent-sky)' }}
+                >
+                  <PokeballIcon size={14} />
                   Box PC ({pcBox.length})
                 </h3>
                 {pcBox.length === 0 ? (
-                  <p className="rounded-xl border border-[#283142] bg-[#161c28] p-4 text-xs text-slate-400">
+                  <p className="pr-panel-inset p-4 text-xs text-[var(--pr-text-muted)]">
                     Nessun Pokémon depositato nel Box PC.
                   </p>
                 ) : (
@@ -874,10 +1044,10 @@ export function MasterPlayerInspectorDialog({
               {/* Riga 1: Rango, Pokédollari, Cariche Pietrachiave */}
               <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
                 {/* Rango Allenatore */}
-                <div className="space-y-2 rounded-xl border border-[#283142] bg-[#161c28] p-3">
+                <div className="pr-panel-inset space-y-2 p-3">
                   <label
                     htmlFor="inspector-trainer-rank"
-                    className="block text-xs font-bold text-slate-200"
+                    className="block text-xs font-bold text-[var(--pr-text)]"
                   >
                     Rango Allenatore
                   </label>
@@ -892,7 +1062,7 @@ export function MasterPlayerInspectorDialog({
                         `Rango di ${player.trainerName} aggiornato a ${RANK_CONFIGS[nextRank].nameIt}.`,
                       );
                     }}
-                    className="w-full rounded-lg border border-[#303a4f] bg-[#0f131b] px-2.5 py-2 text-xs text-slate-100"
+                    className="pr-input py-2 text-xs"
                   >
                     {RANK_ORDER.map((r) => (
                       <option key={r} value={r}>
@@ -903,16 +1073,20 @@ export function MasterPlayerInspectorDialog({
                 </div>
 
                 {/* Pokédollari */}
-                <div className="space-y-2 rounded-xl border border-[#283142] bg-[#161c28] p-3">
-                  <div className="flex items-center justify-between text-xs font-bold text-slate-200">
+                <div className="pr-panel-inset space-y-2 p-3">
+                  <div className="flex items-center justify-between text-xs font-bold text-[var(--pr-text)]">
                     <span className="inline-flex items-center gap-1">
                       <Coins
-                        className="h-3.5 w-3.5 text-amber-400"
+                        className="h-3.5 w-3.5"
+                        style={{ color: 'var(--pr-accent-gold)' }}
                         aria-hidden="true"
                       />
                       Pokédollari
                     </span>
-                    <span className="font-mono-num text-amber-300">
+                    <span
+                      className="font-mono-num font-bold"
+                      style={{ color: 'var(--pr-accent-gold)' }}
+                    >
                       ₽{playerMoney.toLocaleString('it-IT')}
                     </span>
                   </div>
@@ -923,7 +1097,7 @@ export function MasterPlayerInspectorDialog({
                       aria-label="Imposta Pokédollari"
                       value={moneyInput}
                       onChange={(e) => setMoneyInput(e.target.value)}
-                      className="min-w-0 flex-1 rounded-lg border border-[#303a4f] bg-[#0f131b] px-2 py-1 text-xs text-slate-100"
+                      className="pr-input font-mono-num min-w-0 flex-1 py-1 text-xs"
                     />
                     <button
                       type="button"
@@ -939,7 +1113,12 @@ export function MasterPlayerInspectorDialog({
                           `Pokédollari di ${player.trainerName} impostati a ₽${val.toLocaleString('it-IT')}.`,
                         );
                       }}
-                      className="rounded-lg border border-amber-500/40 bg-amber-500/15 px-2.5 py-1 text-xs font-bold text-amber-200 hover:bg-amber-500/25 disabled:opacity-40"
+                      className="rounded-lg border px-2.5 py-1 text-xs font-bold transition-opacity hover:opacity-85 disabled:opacity-40"
+                      style={{
+                        borderColor: 'color-mix(in oklab, var(--pr-accent-gold) 45%, transparent)',
+                        backgroundColor: 'color-mix(in oklab, var(--pr-accent-gold) 15%, transparent)',
+                        color: 'var(--pr-accent-gold)',
+                      }}
                     >
                       Imposta
                     </button>
@@ -958,11 +1137,20 @@ export function MasterPlayerInspectorDialog({
                             `Pokédollari di ${player.trainerName}: ${delta > 0 ? `+${delta}` : delta}₽ (tot. ₽${next.toLocaleString('it-IT')}).`,
                           );
                         }}
-                        className={`rounded border px-2 py-0.5 text-[11px] font-bold disabled:opacity-40 ${
+                        className="font-mono-num rounded border px-2 py-0.5 text-[11px] font-bold transition-opacity hover:opacity-85 disabled:opacity-40"
+                        style={
                           delta < 0
-                            ? 'border-red-500/40 bg-red-500/15 text-red-200 hover:bg-red-500/25'
-                            : 'border-emerald-500/40 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25'
-                        }`}
+                            ? {
+                                borderColor: 'color-mix(in oklab, var(--pr-accent-crimson) 45%, transparent)',
+                                backgroundColor: 'color-mix(in oklab, var(--pr-accent-crimson) 12%, transparent)',
+                                color: 'var(--pr-accent-crimson)',
+                              }
+                            : {
+                                borderColor: 'color-mix(in oklab, var(--pr-accent-emerald) 45%, transparent)',
+                                backgroundColor: 'color-mix(in oklab, var(--pr-accent-emerald) 12%, transparent)',
+                                color: 'var(--pr-accent-emerald)',
+                              }
+                        }
                       >
                         {delta > 0 ? `+${delta}` : delta}₽
                       </button>
@@ -971,10 +1159,16 @@ export function MasterPlayerInspectorDialog({
                 </div>
 
                 {/* Cariche Pietrachiave */}
-                <div className="space-y-2 rounded-xl border border-[#283142] bg-[#161c28] p-3">
-                  <div className="flex items-center justify-between text-xs font-bold text-slate-200">
-                    <span>Cariche Pietrachiave</span>
-                    <span className="font-mono-num text-violet-300">
+                <div className="pr-panel-inset space-y-2 p-3">
+                  <div className="flex items-center justify-between text-xs font-bold text-[var(--pr-text)]">
+                    <span className="inline-flex items-center gap-1.5">
+                      <PokeballIcon size={13} />
+                      Cariche Pietrachiave
+                    </span>
+                    <span
+                      className="font-mono-num font-bold"
+                      style={{ color: 'var(--pr-accent-violet)' }}
+                    >
                       {playerMegaCharges}/{MAX_MEGA_CHARGES}
                     </span>
                   </div>
@@ -988,7 +1182,12 @@ export function MasterPlayerInspectorDialog({
                           `Cariche Pietrachiave: ${Math.max(0, playerMegaCharges - 1)}/${MAX_MEGA_CHARGES}.`,
                         )
                       }
-                      className="rounded border border-red-500/40 bg-red-500/15 px-2.5 py-1 text-xs font-bold text-red-200 hover:bg-red-500/25 disabled:opacity-40"
+                      className="rounded border px-2.5 py-1 text-xs font-bold transition-opacity hover:opacity-85 disabled:opacity-40"
+                      style={{
+                        borderColor: 'color-mix(in oklab, var(--pr-accent-crimson) 45%, transparent)',
+                        backgroundColor: 'color-mix(in oklab, var(--pr-accent-crimson) 12%, transparent)',
+                        color: 'var(--pr-accent-crimson)',
+                      }}
                     >
                       −1
                     </button>
@@ -1006,7 +1205,12 @@ export function MasterPlayerInspectorDialog({
                           `Cariche Pietrachiave: ${Math.min(MAX_MEGA_CHARGES, playerMegaCharges + 1)}/${MAX_MEGA_CHARGES}.`,
                         )
                       }
-                      className="rounded border border-violet-500/40 bg-violet-500/15 px-2.5 py-1 text-xs font-bold text-violet-200 hover:bg-violet-500/25 disabled:opacity-40"
+                      className="rounded border px-2.5 py-1 text-xs font-bold transition-opacity hover:opacity-85 disabled:opacity-40"
+                      style={{
+                        borderColor: 'color-mix(in oklab, var(--pr-accent-violet) 45%, transparent)',
+                        backgroundColor: 'color-mix(in oklab, var(--pr-accent-violet) 12%, transparent)',
+                        color: 'var(--pr-accent-violet)',
+                      }}
                     >
                       +1
                     </button>
@@ -1019,7 +1223,12 @@ export function MasterPlayerInspectorDialog({
                           `Pietrachiave ricaricata a ${MAX_MEGA_CHARGES}/${MAX_MEGA_CHARGES}.`,
                         )
                       }
-                      className="rounded border border-violet-400/50 bg-violet-500/25 px-2.5 py-1 text-xs font-bold text-violet-100 hover:bg-violet-500/35 disabled:opacity-40"
+                      className="rounded border px-2.5 py-1 text-xs font-bold transition-opacity hover:opacity-85 disabled:opacity-40"
+                      style={{
+                        borderColor: 'color-mix(in oklab, var(--pr-accent-violet) 55%, transparent)',
+                        backgroundColor: 'color-mix(in oklab, var(--pr-accent-violet) 20%, transparent)',
+                        color: 'var(--pr-accent-violet)',
+                      }}
                     >
                       Ricarica 10/10
                     </button>
@@ -1030,25 +1239,30 @@ export function MasterPlayerInspectorDialog({
               {/* Riga 2: Pokédex, Medaglie, Fiocchi & Uova */}
               <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
                 {/* Pokédex & Medaglie */}
-                <div className="space-y-3 rounded-xl border border-[#283142] bg-[#161c28] p-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#242c3c] pb-2 text-xs">
-                    <span className="font-bold text-slate-200">
-                      📖 Riepilogo Pokédex
+                <div className="pr-panel-inset space-y-3 p-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--pr-border)] pb-2 text-xs">
+                    <span className="inline-flex items-center gap-1.5 font-bold text-[var(--pr-text)]">
+                      <PokeballIcon size={13} />
+                      Riepilogo Pokédex
                     </span>
-                    <span className="font-mono-num text-slate-300">
-                      Visti <strong className="text-sky-300">{seenCount}</strong>{' '}
+                    <span className="font-mono-num text-[var(--pr-text-muted)]">
+                      Visti{' '}
+                      <strong style={{ color: 'var(--pr-accent-sky)' }}>
+                        {seenCount}
+                      </strong>{' '}
                       • Catturati{' '}
-                      <strong className="text-emerald-300">{caughtCount}</strong>
+                      <strong style={{ color: 'var(--pr-accent-emerald)' }}>
+                        {caughtCount}
+                      </strong>
                     </span>
                   </div>
 
                   <div className="space-y-2">
-                    <div className="flex items-center justify-between text-xs font-bold text-slate-200">
-                      <span className="inline-flex items-center gap-1">
-                        <Award
-                          className="h-3.5 w-3.5 text-amber-400"
-                          aria-hidden="true"
-                        />
+                    <div className="flex items-center justify-between text-xs font-bold text-[var(--pr-text)]">
+                      <span className="inline-flex items-center gap-1.5">
+                        <span style={{ color: 'var(--pr-accent-gold)' }}>
+                          <GymBadgeIcon size={14} />
+                        </span>
                         Medaglie ({badgeCount})
                       </span>
                     </div>
@@ -1057,9 +1271,15 @@ export function MasterPlayerInspectorDialog({
                         {badgeList.map((b) => (
                           <span
                             key={b.id}
-                            className="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-amber-100"
+                            className="inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold"
+                            style={{
+                              borderColor: 'color-mix(in oklab, var(--pr-accent-gold) 45%, transparent)',
+                              backgroundColor: 'color-mix(in oklab, var(--pr-accent-gold) 14%, transparent)',
+                              color: 'var(--pr-accent-gold)',
+                            }}
                           >
-                            <span>🏅 {b.name}</span>
+                            <GymBadgeIcon size={11} />
+                            <span>{b.name}</span>
                             <button
                               type="button"
                               disabled={busy}
@@ -1076,7 +1296,7 @@ export function MasterPlayerInspectorDialog({
                                   `Medaglia "${b.name}" rimossa.`,
                                 );
                               }}
-                              className="rounded-full p-0.5 hover:bg-red-500/30"
+                              className="rounded-full p-0.5 transition-opacity hover:opacity-75"
                             >
                               <X className="h-3 w-3" aria-hidden="true" />
                             </button>
@@ -1084,7 +1304,7 @@ export function MasterPlayerInspectorDialog({
                         ))}
                       </div>
                     ) : (
-                      <p className="text-[11px] text-slate-500">
+                      <p className="text-[11px] text-[var(--pr-text-subtle)]">
                         Nessuna medaglia nominale registrata.
                       </p>
                     )}
@@ -1094,7 +1314,7 @@ export function MasterPlayerInspectorDialog({
                         value={newBadgeName}
                         onChange={(e) => setNewBadgeName(e.target.value)}
                         placeholder="Nome medaglia (es. Medaglia Sasso)"
-                        className="min-w-0 flex-1 rounded-lg border border-[#303a4f] bg-[#0f131b] px-2.5 py-1.5 text-xs text-slate-100"
+                        className="pr-input min-w-0 flex-1 py-1.5 text-xs placeholder:text-[var(--pr-text-subtle)]"
                       />
                       <button
                         type="button"
@@ -1118,7 +1338,12 @@ export function MasterPlayerInspectorDialog({
                             `Assegnata medaglia "${name}".`,
                           );
                         }}
-                        className="inline-flex items-center gap-1 rounded-lg border border-amber-500/40 bg-amber-500/15 px-2.5 py-1.5 text-xs font-bold text-amber-200 hover:bg-amber-500/25 disabled:opacity-40"
+                        className="inline-flex shrink-0 items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-bold transition-opacity hover:opacity-85 disabled:opacity-40"
+                        style={{
+                          borderColor: 'color-mix(in oklab, var(--pr-accent-gold) 45%, transparent)',
+                          backgroundColor: 'color-mix(in oklab, var(--pr-accent-gold) 15%, transparent)',
+                          color: 'var(--pr-accent-gold)',
+                        }}
                       >
                         <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                         <span>Aggiungi</span>
@@ -1128,19 +1353,28 @@ export function MasterPlayerInspectorDialog({
                 </div>
 
                 {/* Fiocchi & Uova */}
-                <div className="space-y-3 rounded-xl border border-[#283142] bg-[#161c28] p-3">
+                <div className="pr-panel-inset space-y-3 p-3">
                   {/* Fiocchi */}
                   <div className="space-y-2">
-                    <div className="text-xs font-bold text-slate-200">
-                      🎀 Fiocchi ({ribbons.length})
+                    <div className="inline-flex items-center gap-1.5 text-xs font-bold text-[var(--pr-text)]">
+                      <span style={{ color: 'var(--pr-accent-crimson)' }}>
+                        <ContestRibbonIcon size={14} />
+                      </span>
+                      <span>Fiocchi ({ribbons.length})</span>
                     </div>
                     {ribbons.length > 0 ? (
                       <div className="flex flex-wrap gap-1.5">
                         {ribbons.map((rib, idx) => (
                           <span
                             key={`${rib}-${idx}`}
-                            className="inline-flex items-center gap-1 rounded-full border border-pink-500/40 bg-pink-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-pink-100"
+                            className="inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold"
+                            style={{
+                              borderColor: 'color-mix(in oklab, var(--pr-accent-crimson) 42%, transparent)',
+                              backgroundColor: 'color-mix(in oklab, var(--pr-accent-crimson) 12%, transparent)',
+                              color: 'var(--pr-accent-crimson)',
+                            }}
                           >
+                            <ContestRibbonIcon size={11} />
                             <span>{rib}</span>
                             <button
                               type="button"
@@ -1155,7 +1389,7 @@ export function MasterPlayerInspectorDialog({
                                   `Fiocco "${rib}" rimosso.`,
                                 );
                               }}
-                              className="rounded-full p-0.5 hover:bg-red-500/30"
+                              className="rounded-full p-0.5 transition-opacity hover:opacity-75"
                             >
                               <X className="h-3 w-3" aria-hidden="true" />
                             </button>
@@ -1163,7 +1397,7 @@ export function MasterPlayerInspectorDialog({
                         ))}
                       </div>
                     ) : (
-                      <p className="text-[11px] text-slate-500">
+                      <p className="text-[11px] text-[var(--pr-text-subtle)]">
                         Nessun fiocco assegnato.
                       </p>
                     )}
@@ -1173,7 +1407,7 @@ export function MasterPlayerInspectorDialog({
                         value={newRibbonName}
                         onChange={(e) => setNewRibbonName(e.target.value)}
                         placeholder="Nome fiocco (es. Fiocco Eleganza)"
-                        className="min-w-0 flex-1 rounded-lg border border-[#303a4f] bg-[#0f131b] px-2.5 py-1.5 text-xs text-slate-100"
+                        className="pr-input min-w-0 flex-1 py-1.5 text-xs placeholder:text-[var(--pr-text-subtle)]"
                       />
                       <button
                         type="button"
@@ -1187,7 +1421,12 @@ export function MasterPlayerInspectorDialog({
                             `Assegnato fiocco "${name}".`,
                           );
                         }}
-                        className="inline-flex items-center gap-1 rounded-lg border border-pink-500/40 bg-pink-500/15 px-2.5 py-1.5 text-xs font-bold text-pink-200 hover:bg-pink-500/25 disabled:opacity-40"
+                        className="inline-flex shrink-0 items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-bold transition-opacity hover:opacity-85 disabled:opacity-40"
+                        style={{
+                          borderColor: 'color-mix(in oklab, var(--pr-accent-crimson) 45%, transparent)',
+                          backgroundColor: 'color-mix(in oklab, var(--pr-accent-crimson) 14%, transparent)',
+                          color: 'var(--pr-accent-crimson)',
+                        }}
                       >
                         <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                         <span>Aggiungi</span>
@@ -1196,16 +1435,17 @@ export function MasterPlayerInspectorDialog({
                   </div>
 
                   {/* Uova */}
-                  <div className="space-y-1.5 border-t border-[#242c3c] pt-2.5">
-                    <div className="flex items-center gap-1 text-xs font-bold text-slate-200">
+                  <div className="space-y-1.5 border-t border-[var(--pr-border)] pt-2.5">
+                    <div className="flex items-center gap-1 text-xs font-bold text-[var(--pr-text)]">
                       <Egg
-                        className="h-3.5 w-3.5 text-emerald-400"
+                        className="h-3.5 w-3.5"
+                        style={{ color: 'var(--pr-accent-emerald)' }}
                         aria-hidden="true"
                       />
                       <span>Uova in Incubazione ({eggs.length})</span>
                     </div>
                     {eggs.length === 0 ? (
-                      <p className="text-[11px] text-slate-500">
+                      <p className="text-[11px] text-[var(--pr-text-subtle)]">
                         Nessun uovo in incubazione.
                       </p>
                     ) : (
@@ -1213,20 +1453,23 @@ export function MasterPlayerInspectorDialog({
                         {eggs.map((egg) => (
                           <li
                             key={egg.id}
-                            className="flex items-center justify-between gap-2 rounded-lg border border-[#242c3c] bg-[#0f131b] px-2.5 py-1.5 text-[11px]"
+                            className="flex items-center justify-between gap-2 rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface)] px-2.5 py-1.5 text-[11px]"
                           >
                             <div className="min-w-0">
-                              <span className="font-semibold text-slate-200">
+                              <span className="font-semibold text-[var(--pr-text)]">
                                 {egg.label}
                               </span>{' '}
                               {egg.speciesId && data.speciesMap[egg.speciesId] && (
-                                <span className="text-slate-400">
+                                <span className="text-[var(--pr-text-muted)]">
                                   ({data.speciesMap[egg.speciesId].name})
                                 </span>
                               )}
                             </div>
                             <div className="flex shrink-0 items-center gap-1.5">
-                              <span className="font-mono-num text-emerald-300">
+                              <span
+                                className="font-mono-num font-semibold"
+                                style={{ color: 'var(--pr-accent-emerald)' }}
+                              >
                                 {egg.daysRemaining}/{egg.totalDays}g
                               </span>
                               <button
@@ -1241,7 +1484,11 @@ export function MasterPlayerInspectorDialog({
                                     `Uovo "${egg.label}" rimosso.`,
                                   )
                                 }
-                                className="rounded border border-red-500/30 p-1 text-red-300 hover:bg-red-500/15 disabled:opacity-40"
+                                className="rounded border p-1 transition-opacity hover:opacity-80 disabled:opacity-40"
+                                style={{
+                                  borderColor: 'color-mix(in oklab, var(--pr-accent-crimson) 40%, transparent)',
+                                  color: 'var(--pr-accent-crimson)',
+                                }}
                               >
                                 <Trash2 className="h-3 w-3" aria-hidden="true" />
                               </button>
@@ -1255,150 +1502,174 @@ export function MasterPlayerInspectorDialog({
               </div>
 
               {/* Zaino del Giocatore */}
-              <section className="space-y-3 rounded-xl border border-[#283142] bg-[#161c28] p-3.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-emerald-300">
-                    <Backpack className="h-4 w-4" aria-hidden="true" />
-                    <span>
-                      Zaino di {player.trainerName} ({ownedInventoryEntries.length}{' '}
-                      tipi di oggetti)
-                    </span>
-                  </h3>
-                </div>
+              <section className="pr-card-editorial">
+                <div className="space-y-3 p-3.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3
+                      className="font-display flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider"
+                      style={{ color: 'var(--pr-accent-emerald)' }}
+                    >
+                      <Backpack className="h-4 w-4" aria-hidden="true" />
+                      <span>
+                        Zaino di {player.trainerName} ({ownedInventoryEntries.length}{' '}
+                        tipi di oggetti)
+                      </span>
+                    </h3>
+                  </div>
 
-                {/* Aggiungi oggetto rapido */}
-                <div className="flex flex-wrap items-center gap-2 rounded-lg border border-[#242c3c] bg-[#0f131b] p-2.5">
-                  <select
-                    aria-label="Oggetto da aggiungere allo zaino"
-                    value={addItemId}
-                    onChange={(e) => setAddItemId(e.target.value)}
-                    className="min-w-0 flex-1 rounded-lg border border-[#303a4f] bg-[#161c28] px-2.5 py-1.5 text-xs text-slate-100"
-                  >
-                    {sortedItems.map((it) => (
-                      <option key={it.id} value={it.id}>
-                        {it.nameIt}
-                      </option>
-                    ))}
-                  </select>
-                  <input
-                    type="number"
-                    min={1}
-                    max={99}
-                    aria-label="Quantità oggetto da aggiungere"
-                    value={addItemQty}
-                    onChange={(e) =>
-                      setAddItemQty(
-                        Math.max(1, Math.min(99, Number(e.target.value) || 1)),
-                      )
-                    }
-                    className="w-16 rounded-lg border border-[#303a4f] bg-[#161c28] px-2 py-1.5 text-xs text-slate-100"
-                  />
-                  <button
-                    type="button"
-                    disabled={busy || !addItemId}
-                    onClick={() => {
-                      const nextQty =
-                        (playerInventory[addItemId] ?? 0) + addItemQty;
-                      const nextInv = {
-                        ...playerInventory,
-                        [addItemId]: nextQty,
-                      };
-                      const itemName =
-                        data.itemsMap[addItemId]?.nameIt ?? addItemId;
-                      void handlePatchTrainer(
-                        { inventory: nextInv },
-                        `Aggiunto +${addItemQty}× ${itemName} allo zaino di ${player.trainerName}.`,
-                      );
-                    }}
-                    className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/40 bg-emerald-500/20 px-3 py-1.5 text-xs font-bold text-emerald-100 hover:bg-emerald-500/30 disabled:opacity-40"
-                  >
-                    <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>Aggiungi</span>
-                  </button>
-                </div>
+                  {/* Aggiungi oggetto rapido */}
+                  <div className="pr-panel-inset flex flex-wrap items-center gap-2 p-2.5">
+                    <select
+                      aria-label="Oggetto da aggiungere allo zaino"
+                      value={addItemId}
+                      onChange={(e) => setAddItemId(e.target.value)}
+                      className="pr-input min-w-0 flex-1 py-1.5 text-xs"
+                    >
+                      {sortedItems.map((it) => (
+                        <option key={it.id} value={it.id}>
+                          {it.nameIt}
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      type="number"
+                      min={1}
+                      max={99}
+                      aria-label="Quantità oggetto da aggiungere"
+                      value={addItemQty}
+                      onChange={(e) =>
+                        setAddItemQty(
+                          Math.max(1, Math.min(99, Number(e.target.value) || 1)),
+                        )
+                      }
+                      className="pr-input font-mono-num w-16 py-1.5 text-xs"
+                    />
+                    <button
+                      type="button"
+                      disabled={busy || !addItemId}
+                      onClick={() => {
+                        const nextQty =
+                          (playerInventory[addItemId] ?? 0) + addItemQty;
+                        const nextInv = {
+                          ...playerInventory,
+                          [addItemId]: nextQty,
+                        };
+                        const itemName =
+                          data.itemsMap[addItemId]?.nameIt ?? addItemId;
+                        void handlePatchTrainer(
+                          { inventory: nextInv },
+                          `Aggiunto +${addItemQty}× ${itemName} allo zaino di ${player.trainerName}.`,
+                        );
+                      }}
+                      className="inline-flex items-center gap-1 rounded-lg border px-3 py-1.5 text-xs font-bold transition-opacity hover:opacity-85 disabled:opacity-40"
+                      style={{
+                        borderColor: 'color-mix(in oklab, var(--pr-accent-emerald) 48%, transparent)',
+                        backgroundColor: 'color-mix(in oklab, var(--pr-accent-emerald) 16%, transparent)',
+                        color: 'var(--pr-accent-emerald)',
+                      }}
+                    >
+                      <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Aggiungi</span>
+                    </button>
+                  </div>
 
-                {/* Elenco oggetti posseduti */}
-                {ownedInventoryEntries.length === 0 ? (
-                  <p className="text-xs text-slate-500">
-                    Lo zaino del giocatore è vuoto.
-                  </p>
-                ) : (
-                  <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                    {ownedInventoryEntries.map(([itemId, qty]) => {
-                      const itemName =
-                        data.itemsMap[itemId]?.nameIt ?? itemId;
-                      return (
-                        <li
-                          key={itemId}
-                          className="flex items-center justify-between gap-2 rounded-lg border border-[#242c3c] bg-[#0f131b] px-2.5 py-2 text-xs"
-                        >
-                          <span className="truncate font-semibold text-slate-200">
-                            {itemName}
-                          </span>
-                          <div className="flex shrink-0 items-center gap-1">
-                            <button
-                              type="button"
-                              disabled={busy}
-                              aria-label={`Rimuovi 1 ${itemName}`}
-                              onClick={() => {
-                                const nextInv = { ...playerInventory };
-                                if (qty <= 1) {
-                                  delete nextInv[itemId];
-                                } else {
-                                  nextInv[itemId] = qty - 1;
-                                }
-                                void handlePatchTrainer(
-                                  { inventory: nextInv },
-                                  `−1× ${itemName} nello zaino di ${player.trainerName}.`,
-                                );
-                              }}
-                              className="rounded border border-red-500/40 bg-red-500/15 px-1.5 py-0.5 text-[11px] font-bold text-red-200 hover:bg-red-500/25 disabled:opacity-40"
-                            >
-                              −1
-                            </button>
-                            <span className="font-mono-num min-w-[2rem] text-center font-bold text-slate-100">
-                              ×{qty}
+                  {/* Elenco oggetti posseduti */}
+                  {ownedInventoryEntries.length === 0 ? (
+                    <p className="text-xs text-[var(--pr-text-subtle)]">
+                      Lo zaino del giocatore è vuoto.
+                    </p>
+                  ) : (
+                    <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                      {ownedInventoryEntries.map(([itemId, qty]) => {
+                        const itemName =
+                          data.itemsMap[itemId]?.nameIt ?? itemId;
+                        return (
+                          <li
+                            key={itemId}
+                            className="pr-panel-inset flex items-center justify-between gap-2 px-2.5 py-2 text-xs"
+                          >
+                            <span className="truncate font-semibold text-[var(--pr-text)]">
+                              {itemName}
                             </span>
-                            <button
-                              type="button"
-                              disabled={busy}
-                              aria-label={`Aggiungi 1 ${itemName}`}
-                              onClick={() => {
-                                const nextInv = {
-                                  ...playerInventory,
-                                  [itemId]: qty + 1,
-                                };
-                                void handlePatchTrainer(
-                                  { inventory: nextInv },
-                                  `+1× ${itemName} nello zaino di ${player.trainerName}.`,
-                                );
-                              }}
-                              className="rounded border border-emerald-500/40 bg-emerald-500/15 px-1.5 py-0.5 text-[11px] font-bold text-emerald-200 hover:bg-emerald-500/25 disabled:opacity-40"
-                            >
-                              +1
-                            </button>
-                            <button
-                              type="button"
-                              disabled={busy}
-                              aria-label={`Elimina tutti ${itemName}`}
-                              onClick={() => {
-                                const nextInv = { ...playerInventory };
-                                delete nextInv[itemId];
-                                void handlePatchTrainer(
-                                  { inventory: nextInv },
-                                  `Rimosso ${itemName} dallo zaino di ${player.trainerName}.`,
-                                );
-                              }}
-                              className="rounded border border-red-500/30 p-1 text-red-300 hover:bg-red-500/15 disabled:opacity-40"
-                            >
-                              <Trash2 className="h-3 w-3" aria-hidden="true" />
-                            </button>
-                          </div>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                )}
+                            <div className="flex shrink-0 items-center gap-1">
+                              <button
+                                type="button"
+                                disabled={busy}
+                                aria-label={`Rimuovi 1 ${itemName}`}
+                                onClick={() => {
+                                  const nextInv = { ...playerInventory };
+                                  if (qty <= 1) {
+                                    delete nextInv[itemId];
+                                  } else {
+                                    nextInv[itemId] = qty - 1;
+                                  }
+                                  void handlePatchTrainer(
+                                    { inventory: nextInv },
+                                    `−1× ${itemName} nello zaino di ${player.trainerName}.`,
+                                  );
+                                }}
+                                className="rounded border px-1.5 py-0.5 text-[11px] font-bold transition-opacity hover:opacity-85 disabled:opacity-40"
+                                style={{
+                                  borderColor: 'color-mix(in oklab, var(--pr-accent-crimson) 45%, transparent)',
+                                  backgroundColor: 'color-mix(in oklab, var(--pr-accent-crimson) 12%, transparent)',
+                                  color: 'var(--pr-accent-crimson)',
+                                }}
+                              >
+                                −1
+                              </button>
+                              <span className="font-mono-num min-w-[2rem] text-center font-bold text-[var(--pr-text)]">
+                                ×{qty}
+                              </span>
+                              <button
+                                type="button"
+                                disabled={busy}
+                                aria-label={`Aggiungi 1 ${itemName}`}
+                                onClick={() => {
+                                  const nextInv = {
+                                    ...playerInventory,
+                                    [itemId]: qty + 1,
+                                  };
+                                  void handlePatchTrainer(
+                                    { inventory: nextInv },
+                                    `+1× ${itemName} nello zaino di ${player.trainerName}.`,
+                                  );
+                                }}
+                                className="rounded border px-1.5 py-0.5 text-[11px] font-bold transition-opacity hover:opacity-85 disabled:opacity-40"
+                                style={{
+                                  borderColor: 'color-mix(in oklab, var(--pr-accent-emerald) 45%, transparent)',
+                                  backgroundColor: 'color-mix(in oklab, var(--pr-accent-emerald) 12%, transparent)',
+                                  color: 'var(--pr-accent-emerald)',
+                                }}
+                              >
+                                +1
+                              </button>
+                              <button
+                                type="button"
+                                disabled={busy}
+                                aria-label={`Elimina tutti ${itemName}`}
+                                onClick={() => {
+                                  const nextInv = { ...playerInventory };
+                                  delete nextInv[itemId];
+                                  void handlePatchTrainer(
+                                    { inventory: nextInv },
+                                    `Rimosso ${itemName} dallo zaino di ${player.trainerName}.`,
+                                  );
+                                }}
+                                className="rounded border p-1 transition-opacity hover:opacity-80 disabled:opacity-40"
+                                style={{
+                                  borderColor: 'color-mix(in oklab, var(--pr-accent-crimson) 40%, transparent)',
+                                  color: 'var(--pr-accent-crimson)',
+                                }}
+                              >
+                                <Trash2 className="h-3 w-3" aria-hidden="true" />
+                              </button>
+                            </div>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
+                </div>
               </section>
             </div>
           )}

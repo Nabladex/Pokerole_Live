@@ -14,6 +14,16 @@ import {
   X,
 } from 'lucide-react';
 import type { AppTab } from '../store/useGameStore';
+import {
+  ContestCategoryIcon,
+  D6SuccessIcon,
+  HpHeartIcon,
+  MoveCategoryIcon,
+  PokeballIcon,
+  RankIcon,
+  StatusIcon,
+  WillShieldIcon,
+} from './icons';
 
 export type HelpMainTab = 'cheatsheet' | 'guide';
 export type HelpGuideRole = 'player' | 'master';
@@ -431,6 +441,33 @@ const MASTER_GUIDE_GROUPS: GuideGroup[] = [
   },
 ];
 
+function renderCheatEntryIcon(title: string) {
+  const lower = title.toLowerCase();
+  if (lower.includes('difficolt')) return <D6SuccessIcon size={15} />;
+  if (lower.includes('dolore')) return <HpHeartIcon size={15} />;
+  if (lower.includes('volontà')) return <WillShieldIcon size={15} />;
+  if (lower.includes('azioni multiple')) return <D6SuccessIcon size={15} />;
+  if (lower.includes('scottatura')) return <StatusIcon status="burn1" size={16} />;
+  if (lower.includes('paralisi')) return <StatusIcon status="paralysis" size={16} />;
+  if (lower.includes('veleno')) return <StatusIcon status="poison" size={16} />;
+  if (lower.includes('sonno')) return <StatusIcon status="sleep" size={16} />;
+  if (lower.includes('confusione')) return <StatusIcon status="confusion" size={16} />;
+  if (lower.includes('congelamento')) return <StatusIcon status="frozen" size={16} />;
+  if (lower.includes('tentennamento')) return <StatusIcon status="flinch" size={16} />;
+  if (lower.includes('intrappolamento')) return <StatusIcon status="trapped" size={16} />;
+  if (lower.includes('precisione')) return <MoveCategoryIcon category="Physical" size={15} />;
+  if (lower.includes('schivata')) return <MoveCategoryIcon category="Support" size={15} />;
+  if (lower.includes('danno')) return <MoveCategoryIcon category="Special" size={15} />;
+  if (lower.includes('manovre')) return <ContestCategoryIcon category="tough" size={15} />;
+  if (lower.includes('lancio')) return <PokeballIcon size={15} />;
+  if (lower.includes('bonus ps')) return <HpHeartIcon size={15} />;
+  if (lower.includes('poké ball')) return <PokeballIcon size={15} />;
+  if (lower.includes('ranghi')) return <RankIcon rank="master" size={16} />;
+  if (lower.includes('meteo')) return <ContestCategoryIcon category="cool" size={15} />;
+  if (lower.includes('campi')) return <ContestCategoryIcon category="clever" size={15} />;
+  return null;
+}
+
 export function HelpReferenceDialog({
   open,
   onClose,
@@ -543,88 +580,121 @@ export function HelpReferenceDialog({
       aria-labelledby={titleId}
       onClose={onClose}
       onClick={handleBackdropClick}
-      className="max-h-[90dvh] w-[min(96vw,54rem)] overflow-y-auto rounded-2xl border border-[#283142] bg-[#0f131b] p-0 text-slate-100 shadow-2xl"
+      className="pr-dialog max-h-[90dvh] w-[min(96vw,54rem)] overflow-y-auto p-0"
     >
-      <div className="sticky top-0 z-10 border-b border-[#283142] bg-[#161c28] px-4 py-3.5 sm:px-5">
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <BookOpen className="h-5 w-5 text-sky-400" aria-hidden="true" />
-            <div>
-              <h2 id={titleId} className="text-base font-bold text-slate-100 sm:text-lg">
-                Regole &amp; Guida Rapida
-              </h2>
-              <p className="text-[11px] text-slate-400">
-                Cheat-sheet Pokérole 3.0 e scorciatoie verso tutte le sezioni
-              </p>
+      <div className="sticky top-0 z-10 border-b border-[var(--pr-border)] bg-[var(--pr-surface-alt)]">
+        <div
+          className="h-[3px] w-full shrink-0"
+          style={{
+            background:
+              'linear-gradient(90deg, var(--pr-accent-crimson) 0%, var(--pr-accent-gold) 52%, var(--pr-accent-sky) 100%)',
+          }}
+        />
+        <div className="px-4 py-3 sm:px-5">
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex min-w-0 items-center gap-2.5">
+              <div
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border"
+                style={{
+                  borderColor: 'color-mix(in oklab, var(--pr-accent-sky) 45%, transparent)',
+                  backgroundColor: 'color-mix(in oklab, var(--pr-accent-sky) 14%, transparent)',
+                  color: 'var(--pr-accent-sky)',
+                }}
+              >
+                <BookOpen className="h-5 w-5" aria-hidden="true" />
+              </div>
+              <div className="min-w-0">
+                <h2
+                  id={titleId}
+                  className="font-display truncate text-base font-bold text-[var(--pr-text)] sm:text-lg"
+                >
+                  Regole &amp; Guida Rapida
+                </h2>
+                <p className="text-[11px] text-[var(--pr-text-muted)]">
+                  Cheat-sheet Pokérole 3.0 e scorciatoie verso tutte le sezioni
+                </p>
+              </div>
             </div>
-          </div>
 
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Chiudi Regole e Guida"
-            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#303a4f] bg-[#0f131b] text-slate-300 hover:bg-[#262f40] hover:text-white"
-          >
-            <X className="h-4 w-4" aria-hidden="true" />
-          </button>
-        </div>
-
-        <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-          <div
-            role="tablist"
-            aria-label="Sezioni guida"
-            className="grid grid-cols-2 gap-1 rounded-xl border border-[#283142] bg-[#0f131b] p-1"
-          >
             <button
               type="button"
-              role="tab"
-              aria-selected={mainTab === 'cheatsheet'}
-              onClick={() => setMainTab('cheatsheet')}
-              className={`inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg px-3 text-xs font-bold transition-colors ${
-                mainTab === 'cheatsheet'
-                  ? 'bg-sky-500 text-slate-950'
-                  : 'text-slate-300 hover:bg-[#161c28] hover:text-white'
-              }`}
+              onClick={onClose}
+              aria-label="Chiudi Regole e Guida"
+              className="pr-btn-ghost h-8 w-8 shrink-0 p-0"
             >
-              <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Cheat-Sheet Pokérole 3.0</span>
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={mainTab === 'guide'}
-              onClick={() => setMainTab('guide')}
-              className={`inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg px-3 text-xs font-bold transition-colors ${
-                mainTab === 'guide'
-                  ? 'bg-amber-400 text-slate-950'
-                  : 'text-slate-300 hover:bg-[#161c28] hover:text-white'
-              }`}
-            >
-              <Compass className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Dove trovo cosa</span>
+              <X className="h-4 w-4" aria-hidden="true" />
             </button>
           </div>
 
-          <div className="relative sm:w-64">
-            <Search
-              className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400"
-              aria-hidden="true"
-            />
-            <label htmlFor={searchId} className="sr-only">
-              Filtra regole o funzioni
-            </label>
-            <input
-              id={searchId}
-              type="search"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder={
-                mainTab === 'cheatsheet'
-                  ? 'Cerca regola, stato, Ball...'
-                  : 'Cerca funzione o pannello...'
-              }
-              className="w-full rounded-lg border border-[#283142] bg-[#0f131b] py-1.5 pl-8 pr-3 text-xs text-slate-100 placeholder:text-slate-500 focus:border-sky-400/60 focus:outline-none"
-            />
+          <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+            <div
+              role="tablist"
+              aria-label="Sezioni guida"
+              className="pr-panel-inset grid grid-cols-2 gap-1 p-1"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mainTab === 'cheatsheet'}
+                onClick={() => setMainTab('cheatsheet')}
+                className="inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg px-3 text-xs font-bold transition-colors"
+                style={
+                  mainTab === 'cheatsheet'
+                    ? {
+                        backgroundColor: 'var(--pr-accent-crimson)',
+                        color: '#fff',
+                      }
+                    : {
+                        color: 'var(--pr-text-muted)',
+                      }
+                }
+              >
+                <BookOpen className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span className="truncate">Cheat-Sheet Corebook</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mainTab === 'guide'}
+                onClick={() => setMainTab('guide')}
+                className="inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg px-3 text-xs font-bold transition-colors"
+                style={
+                  mainTab === 'guide'
+                    ? {
+                        backgroundColor: 'var(--pr-accent-gold)',
+                        color: '#111827',
+                      }
+                    : {
+                        color: 'var(--pr-text-muted)',
+                      }
+                }
+              >
+                <Compass className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span className="truncate">Dove trovo cosa</span>
+              </button>
+            </div>
+
+            <div className="relative sm:w-64">
+              <Search
+                className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--pr-text-subtle)]"
+                aria-hidden="true"
+              />
+              <label htmlFor={searchId} className="sr-only">
+                Filtra regole o funzioni
+              </label>
+              <input
+                id={searchId}
+                type="search"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder={
+                  mainTab === 'cheatsheet'
+                    ? 'Cerca regola, stato, Ball...'
+                    : 'Cerca funzione o pannello...'
+                }
+                className="pr-input py-1.5 pl-8 pr-3 text-xs placeholder:text-[var(--pr-text-subtle)]"
+              />
+            </div>
           </div>
         </div>
       </div>
@@ -648,13 +718,22 @@ export function HelpReferenceDialog({
                       role="tab"
                       aria-selected={active}
                       onClick={() => setCheatSection(sec.id)}
-                      className={`inline-flex min-h-8 items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-semibold transition-colors ${
+                      className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-semibold transition-colors"
+                      style={
                         active
-                          ? 'border-sky-400/60 bg-sky-500/20 text-sky-100'
-                          : 'border-[#283142] bg-[#161c28] text-slate-300 hover:border-[#3b4861] hover:text-white'
-                      }`}
+                          ? {
+                              borderColor: 'var(--pr-accent-sky)',
+                              backgroundColor: 'color-mix(in oklab, var(--pr-accent-sky) 16%, transparent)',
+                              color: 'var(--pr-accent-sky)',
+                            }
+                          : {
+                              borderColor: 'var(--pr-border)',
+                              backgroundColor: 'var(--pr-surface-alt)',
+                              color: 'var(--pr-text-muted)',
+                            }
+                      }
                     >
-                      <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+                      <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                       <span className="hidden sm:inline">{sec.label}</span>
                       <span className="sm:hidden">{sec.shortLabel}</span>
                     </button>
@@ -664,7 +743,7 @@ export function HelpReferenceDialog({
             )}
 
             {filteredCheatSections.length === 0 ? (
-              <div className="rounded-xl border border-[#283142] bg-[#161c28] p-6 text-center text-xs text-slate-400">
+              <div className="pr-panel-inset p-6 text-center text-xs text-[var(--pr-text-muted)]">
                 Nessuna regola trovata per &ldquo;{query.trim()}&rdquo;.
               </div>
             ) : (
@@ -674,45 +753,69 @@ export function HelpReferenceDialog({
                   return (
                     <section key={sec.id} className="space-y-2.5">
                       {normalizedQuery && (
-                        <h3 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-sky-300">
-                          <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+                        <h3
+                          className="font-display flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider"
+                          style={{ color: 'var(--pr-accent-sky)' }}
+                        >
+                          <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                           <span>{sec.label}</span>
                         </h3>
                       )}
                       <div className="grid gap-3 sm:grid-cols-2">
-                        {sec.entries.map((entry) => (
-                          <article
-                            key={entry.title}
-                            className="rounded-xl border border-[#283142] bg-[#161c28] p-3.5"
-                          >
-                            <div className="flex flex-wrap items-start justify-between gap-2">
-                              <h4 className="text-sm font-bold text-slate-100">
-                                {entry.title}
-                              </h4>
-                              {entry.tag && (
-                                <span className="rounded-md border border-[#303a4f] bg-[#0f131b] px-1.5 py-0.5 text-[10px] font-semibold text-sky-200">
-                                  {entry.tag}
-                                </span>
-                              )}
-                            </div>
-                            <p className="mt-1.5 text-xs leading-relaxed text-slate-300">
-                              {entry.text}
-                            </p>
-                            {entry.bullets && (
-                              <ul className="mt-2 space-y-1 border-t border-[#283142] pt-2 text-xs text-slate-300">
-                                {entry.bullets.map((b) => (
-                                  <li key={b} className="flex items-start gap-1.5">
+                        {sec.entries.map((entry) => {
+                          const entryIcon = renderCheatEntryIcon(entry.title);
+                          return (
+                            <article
+                              key={entry.title}
+                              className="pr-card-editorial"
+                            >
+                              <div className="p-3.5">
+                                <div className="flex flex-wrap items-start justify-between gap-2">
+                                  <h4 className="font-display flex min-w-0 items-center gap-1.5 text-sm font-bold text-[var(--pr-text)]">
+                                    {entryIcon && (
+                                      <span
+                                        className="shrink-0"
+                                        style={{ color: 'var(--pr-accent-sky)' }}
+                                      >
+                                        {entryIcon}
+                                      </span>
+                                    )}
+                                    <span>{entry.title}</span>
+                                  </h4>
+                                  {entry.tag && (
                                     <span
-                                      className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-sky-400"
-                                      aria-hidden="true"
-                                    />
-                                    <span>{b}</span>
-                                  </li>
-                                ))}
-                              </ul>
-                            )}
-                          </article>
-                        ))}
+                                      className="font-mono-num shrink-0 rounded-md border px-1.5 py-0.5 text-[10px] font-semibold"
+                                      style={{
+                                        borderColor: 'color-mix(in oklab, var(--pr-accent-sky) 35%, transparent)',
+                                        backgroundColor: 'color-mix(in oklab, var(--pr-accent-sky) 10%, transparent)',
+                                        color: 'var(--pr-accent-sky)',
+                                      }}
+                                    >
+                                      {entry.tag}
+                                    </span>
+                                  )}
+                                </div>
+                                <p className="mt-1.5 text-xs leading-relaxed text-[var(--pr-text-muted)]">
+                                  {entry.text}
+                                </p>
+                                {entry.bullets && (
+                                  <ul className="mt-2 space-y-1 border-t border-[var(--pr-border)] pt-2 text-xs text-[var(--pr-text)]">
+                                    {entry.bullets.map((b) => (
+                                      <li key={b} className="flex items-start gap-1.5">
+                                        <span
+                                          className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full"
+                                          style={{ backgroundColor: 'var(--pr-accent-crimson)' }}
+                                          aria-hidden="true"
+                                        />
+                                        <span>{b}</span>
+                                      </li>
+                                    ))}
+                                  </ul>
+                                )}
+                              </div>
+                            </article>
+                          );
+                        })}
                       </div>
                     </section>
                   );
@@ -723,74 +826,89 @@ export function HelpReferenceDialog({
         ) : (
           <div className="space-y-4">
             {role === 'master' && (
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#283142] bg-[#161c28] px-3.5 py-2.5">
-                <span className="text-xs font-medium text-slate-300">
+              <div className="pr-panel-inset flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5">
+                <span className="text-xs font-medium text-[var(--pr-text-muted)]">
                   Visualizza percorso per:
                 </span>
                 <div
                   role="group"
                   aria-label="Ruolo guida"
-                  className="inline-flex rounded-lg border border-[#283142] bg-[#0f131b] p-0.5 text-xs"
+                  className="inline-flex rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface)] p-0.5 text-xs"
                 >
                   <button
                     type="button"
                     aria-pressed={guideRole === 'master'}
                     onClick={() => setGuideRole('master')}
-                    className={`inline-flex min-h-8 items-center gap-1 rounded-md px-2.5 font-semibold transition-colors ${
+                    className="inline-flex min-h-8 items-center gap-1 rounded-md px-2.5 font-semibold transition-colors"
+                    style={
                       guideRole === 'master'
-                        ? 'bg-amber-400 text-slate-950'
-                        : 'text-slate-300 hover:text-white'
-                    }`}
+                        ? {
+                            backgroundColor: 'var(--pr-accent-gold)',
+                            color: '#111827',
+                          }
+                        : {
+                            color: 'var(--pr-text-muted)',
+                          }
+                    }
                   >
                     <Crown className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>Master</span>
+                    <span>Guida Master</span>
                   </button>
                   <button
                     type="button"
                     aria-pressed={guideRole === 'player'}
                     onClick={() => setGuideRole('player')}
-                    className={`inline-flex min-h-8 items-center gap-1 rounded-md px-2.5 font-semibold transition-colors ${
+                    className="inline-flex min-h-8 items-center gap-1 rounded-md px-2.5 font-semibold transition-colors"
+                    style={
                       guideRole === 'player'
-                        ? 'bg-emerald-400 text-slate-950'
-                        : 'text-slate-300 hover:text-white'
-                    }`}
+                        ? {
+                            backgroundColor: 'var(--pr-accent-emerald)',
+                            color: '#0b1410',
+                          }
+                        : {
+                            color: 'var(--pr-text-muted)',
+                          }
+                    }
                   >
                     <Gamepad2 className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>Giocatore</span>
+                    <span>Guida Giocatore</span>
                   </button>
                 </div>
               </div>
             )}
 
             {filteredGuideGroups.length === 0 ? (
-              <div className="rounded-xl border border-[#283142] bg-[#161c28] p-6 text-center text-xs text-slate-400">
+              <div className="pr-panel-inset p-6 text-center text-xs text-[var(--pr-text-muted)]">
                 Nessuna voce trovata per &ldquo;{query.trim()}&rdquo;.
               </div>
             ) : (
               <div className="space-y-4">
                 {filteredGuideGroups.map((group) => (
                   <section key={group.heading} className="space-y-2">
-                    <h3 className="text-xs font-bold uppercase tracking-wider text-amber-300">
+                    <h3
+                      className="font-display text-xs font-bold uppercase tracking-wider"
+                      style={{ color: 'var(--pr-accent-gold)' }}
+                    >
                       {group.heading}
                     </h3>
                     <div className="grid gap-2.5 sm:grid-cols-2">
                       {group.items.map((item) => (
                         <div
                           key={item.title}
-                          className="flex flex-col justify-between gap-2.5 rounded-xl border border-[#283142] bg-[#161c28] p-3.5"
+                          className="pr-panel-inset flex flex-col justify-between gap-2.5 p-3.5"
                         >
                           <div>
-                            <h4 className="text-sm font-bold text-slate-100">
+                            <h4 className="font-display text-sm font-bold text-[var(--pr-text)]">
                               {item.title}
                             </h4>
-                            <p className="mt-1 text-xs leading-relaxed text-slate-400">
+                            <p className="mt-1 text-xs leading-relaxed text-[var(--pr-text-muted)]">
                               {item.where}
                             </p>
                           </div>
                           <button
                             type="button"
                             onClick={() => handleGo(item.target)}
-                            className="inline-flex min-h-8 w-fit items-center gap-1.5 rounded-lg border border-amber-400/40 bg-amber-500/15 px-3 py-1 text-xs font-bold text-amber-200 transition-colors hover:bg-amber-500/25"
+                            className="pr-btn-secondary min-h-8 w-fit px-3 py-1 text-xs"
                           >
                             <span>Vai</span>
                             <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />

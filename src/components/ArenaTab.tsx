@@ -4,18 +4,14 @@ import {
   ArrowLeftRight,
   CheckCircle2,
   Clock,
-  Dices,
-  Flame,
   Heart,
   Pause,
   Play,
   Plus,
   Radio,
   RefreshCw,
-  ScrollText,
   Shield,
   SkipForward,
-  SlidersHorizontal,
   Sparkles,
   Swords,
   Target,
@@ -240,6 +236,15 @@ import {
   type TurnTrackerState,
   type WeatherId,
 } from '../types';
+import {
+  D6SuccessIcon,
+  HpHeartIcon,
+  MoveCategoryIcon,
+  PokeballIcon,
+  RankIcon,
+  StatusIcon,
+  WillShieldIcon,
+} from './icons';
 import { DiceTray } from './DiceTray';
 import { PlayerArenaView, type PlayerCombatantGroup } from './PlayerArenaView';
 import { PokemonSprite } from './PokemonSprite';
@@ -5403,11 +5408,11 @@ export function ArenaTab({
             : undefined;
         const effClass = effPreview
           ? effPreview.immune
-            ? 'border-slate-500/50 bg-slate-500/20 text-slate-300'
+            ? 'border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] text-[var(--pr-text-muted)]'
             : effPreview.modifier > 0
-              ? 'border-emerald-400/50 bg-emerald-500/20 text-emerald-200'
+              ? 'border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-accent-emerald)]/20 text-[var(--pr-accent-emerald)]'
               : effPreview.modifier < 0
-                ? 'border-amber-400/50 bg-amber-500/20 text-amber-200'
+                ? 'border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/20 text-[var(--pr-accent-gold)]'
                 : undefined
           : undefined;
 
@@ -7572,16 +7577,16 @@ export function ArenaTab({
     );
 
     return (
-      <div className="space-y-3 rounded-2xl border border-[#283142] bg-[#151922] p-4">
+      <div className="space-y-3 rounded-2xl border border-[var(--pr-border)] bg-[var(--pr-surface)] p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2">
             <span
               className={`rounded-md px-2 py-0.5 text-[11px] font-bold tracking-wide ${
                 ownerBadge.kind === 'npc'
-                  ? 'border border-purple-400/45 bg-purple-500/20 text-purple-100'
+                  ? 'border border-[var(--pr-accent-violet)]/45 bg-[var(--pr-accent-violet)]/20 text-[var(--pr-accent-violet)]'
                   : ownerBadge.kind === 'wild'
-                    ? 'border border-amber-400/45 bg-amber-500/20 text-amber-100'
-                    : 'border border-sky-400/45 bg-sky-500/20 text-sky-100'
+                    ? 'border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/20 text-[var(--pr-accent-gold)]'
+                    : 'border border-[var(--pr-accent-sky)]/45 bg-[var(--pr-accent-sky)]/20 text-[var(--pr-accent-sky)]'
               }`}
             >
               {ownerBadge.kind === 'npc'
@@ -7593,14 +7598,14 @@ export function ArenaTab({
             <span
               className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
                 isAttacker
-                  ? 'border border-amber-400/45 bg-amber-500/15 text-amber-200'
-                  : 'border border-slate-500/40 bg-[#10141c] text-slate-300'
+                  ? 'border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/15 text-[var(--pr-accent-gold)]'
+                  : 'border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] text-[var(--pr-text-muted)]'
               }`}
             >
               {isAttacker ? '🎯 In azione' : '⊕ Bersaglio'}
             </span>
             {pkmn?.flinched && (
-              <span className="inline-flex items-center gap-1 rounded border border-rose-400/50 bg-rose-500/20 px-1.5 py-0.5 text-[10px] font-bold text-rose-200">
+              <span className="inline-flex items-center gap-1 rounded border border-[var(--pr-accent-crimson)]/50 bg-[var(--pr-accent-crimson)]/20 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-crimson)]">
                 <span>⚡ Tentennamento</span>
                 <button
                   type="button"
@@ -7611,14 +7616,14 @@ export function ArenaTab({
                     }))
                   }
                   aria-label="Rimuovi Tentennamento"
-                  className="text-rose-200 hover:text-white"
+                  className="text-[var(--pr-accent-crimson)] hover:text-[var(--pr-text)]"
                 >
                   ×
                 </button>
               </span>
             )}
             {pkmn && (pkmn.trappedRounds ?? 0) > 0 && (
-              <span className="inline-flex items-center gap-1 rounded border border-purple-400/50 bg-purple-500/20 px-1.5 py-0.5 text-[10px] font-bold text-purple-200">
+              <span className="inline-flex items-center gap-1 rounded border border-[var(--pr-accent-violet)]/50 bg-[var(--pr-accent-violet)]/20 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-violet)]">
                 <span>
                   ⛓️ Intrappolato (
                   {(pkmn.trappedRounds ?? 0) >= 99
@@ -7635,14 +7640,14 @@ export function ArenaTab({
                     }))
                   }
                   aria-label="Libera da Intrappolamento"
-                  className="text-purple-200 hover:text-white"
+                  className="text-[var(--pr-accent-violet)] hover:text-[var(--pr-text)]"
                 >
                   ×
                 </button>
               </span>
             )}
             {pkmn?.chargingMove && (
-              <span className="inline-flex items-center gap-1 rounded border border-amber-400/50 bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-bold text-amber-200">
+              <span className="inline-flex items-center gap-1 rounded border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/20 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-gold)]">
                 <span>⚡ Carica: {pkmn.chargingMove.moveNameIt}</span>
                 <button
                   type="button"
@@ -7653,14 +7658,14 @@ export function ArenaTab({
                     }))
                   }
                   aria-label="Annulla carica"
-                  className="text-amber-200 hover:text-white"
+                  className="text-[var(--pr-accent-gold)] hover:text-[var(--pr-text)]"
                 >
                   ×
                 </button>
               </span>
             )}
             {pkmn?.outOfRange && (
-              <span className="inline-flex items-center gap-1 rounded border border-sky-400/50 bg-sky-500/20 px-1.5 py-0.5 text-[10px] font-bold text-sky-200">
+              <span className="inline-flex items-center gap-1 rounded border border-[var(--pr-accent-sky)]/50 bg-[var(--pr-accent-sky)]/20 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-sky)]">
                 <span>🕳️ Fuori Tiro: {pkmn.outOfRange.moveNameIt}</span>
                 <button
                   type="button"
@@ -7671,14 +7676,14 @@ export function ArenaTab({
                     }))
                   }
                   aria-label="Rimuovi Fuori Tiro"
-                  className="text-sky-200 hover:text-white"
+                  className="text-[var(--pr-accent-sky)] hover:text-[var(--pr-text)]"
                 >
                   ×
                 </button>
               </span>
             )}
             {pkmn?.choiceLockedMoveId && (
-              <span className="inline-flex items-center gap-1 rounded border border-indigo-400/50 bg-indigo-500/20 px-1.5 py-0.5 text-[10px] font-bold text-indigo-200">
+              <span className="inline-flex items-center gap-1 rounded border border-[var(--pr-accent-violet)]/50 bg-[var(--pr-accent-violet)]/20 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-violet)]">
                 <span>
                   🔒{' '}
                   {data.movesMap[pkmn.choiceLockedMoveId]?.nameIt ??
@@ -7687,7 +7692,7 @@ export function ArenaTab({
               </span>
             )}
             {pkmn?.itemKnockedOff && (
-              <span className="inline-flex items-center gap-1 rounded border border-rose-400/45 bg-rose-500/15 px-1.5 py-0.5 text-[10px] font-bold text-rose-200">
+              <span className="inline-flex items-center gap-1 rounded border border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/15 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-crimson)]">
                 <span>🚫 Strumento rimosso</span>
                 {pkmn.heldItem && (
                   <span className="line-through opacity-70">
@@ -7697,12 +7702,12 @@ export function ArenaTab({
               </span>
             )}
             {isAirBalloonActive(pkmn, data.itemsMap) && (
-              <span className="inline-flex items-center gap-1 rounded border border-sky-400/50 bg-sky-500/20 px-1.5 py-0.5 text-[10px] font-bold text-sky-200">
+              <span className="inline-flex items-center gap-1 rounded border border-[var(--pr-accent-sky)]/50 bg-[var(--pr-accent-sky)]/20 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-sky)]">
                 🎈 Palloncino
               </span>
             )}
             {pkmn?.isSeeded && (
-              <span className="inline-flex items-center gap-1 rounded border border-emerald-400/50 bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-bold text-emerald-200">
+              <span className="inline-flex items-center gap-1 rounded border border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-accent-emerald)]/20 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-emerald)]">
                 <span>🌱 Parassiseme</span>
                 <button
                   type="button"
@@ -7713,14 +7718,14 @@ export function ArenaTab({
                     }))
                   }
                   aria-label="Rimuovi Parassiseme"
-                  className="text-emerald-200 hover:text-white"
+                  className="text-[var(--pr-accent-emerald)] hover:text-[var(--pr-text)]"
                 >
                   ×
                 </button>
               </span>
             )}
             {pkmn?.isCursed && (
-              <span className="inline-flex items-center gap-1 rounded border border-purple-400/50 bg-purple-500/20 px-1.5 py-0.5 text-[10px] font-bold text-purple-200">
+              <span className="inline-flex items-center gap-1 rounded border border-[var(--pr-accent-violet)]/50 bg-[var(--pr-accent-violet)]/20 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-violet)]">
                 <span>👻 Maledizione</span>
                 <button
                   type="button"
@@ -7731,7 +7736,7 @@ export function ArenaTab({
                     }))
                   }
                   aria-label="Rimuovi Maledizione"
-                  className="text-purple-200 hover:text-white"
+                  className="text-[var(--pr-accent-violet)] hover:text-[var(--pr-text)]"
                 >
                   ×
                 </button>
@@ -7749,8 +7754,8 @@ export function ArenaTab({
                 title="Clicca per alternare Fantasmanto Intatto / Rotto"
                 className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-bold ${
                   pkmn.disguiseBroken
-                    ? 'border-slate-500/50 bg-slate-700/40 text-slate-300'
-                    : 'border-violet-400/50 bg-violet-500/20 text-violet-200'
+                    ? 'border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)]/70 text-[var(--pr-text-muted)]'
+                    : 'border-[var(--pr-accent-violet)]/50 bg-[var(--pr-accent-violet)]/20 text-[var(--pr-accent-violet)]'
                 }`}
               >
                 🎭 Fantasmanto: {pkmn.disguiseBroken ? 'Rotto' : 'Intatto'}
@@ -7768,8 +7773,8 @@ export function ArenaTab({
                 title="Clicca per alternare Gelofaccia Intatta / Rotta"
                 className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-bold ${
                   pkmn.iceFaceBroken
-                    ? 'border-slate-500/50 bg-slate-700/40 text-slate-300'
-                    : 'border-cyan-400/50 bg-cyan-500/20 text-cyan-200'
+                    ? 'border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)]/70 text-[var(--pr-text-muted)]'
+                    : 'border-[var(--pr-accent-sky)]/50 bg-[var(--pr-accent-sky)]/20 text-[var(--pr-accent-sky)]'
                 }`}
               >
                 🧊 Gelofaccia: {pkmn.iceFaceBroken ? 'Rotta' : 'Intatta'}
@@ -7787,15 +7792,15 @@ export function ArenaTab({
                 title="Clicca per alternare Forma Scudo / Forma Spada"
                 className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-bold ${
                   pkmn.bladeFormeActive
-                    ? 'border-rose-400/50 bg-rose-500/20 text-rose-200'
-                    : 'border-sky-400/50 bg-sky-500/20 text-sky-200'
+                    ? 'border-[var(--pr-accent-crimson)]/50 bg-[var(--pr-accent-crimson)]/20 text-[var(--pr-accent-crimson)]'
+                    : 'border-[var(--pr-accent-sky)]/50 bg-[var(--pr-accent-sky)]/20 text-[var(--pr-accent-sky)]'
                 }`}
               >
                 {pkmn.bladeFormeActive ? '⚔️ Forma Spada' : '🛡️ Forma Scudo'}
               </button>
             )}
             {pkmn?.volatileAbilityId && (
-              <span className="inline-flex items-center gap-1 rounded border border-teal-400/50 bg-teal-500/20 px-1.5 py-0.5 text-[10px] font-bold text-teal-200">
+              <span className="inline-flex items-center gap-1 rounded border border-[var(--pr-accent-teal)]/50 bg-[var(--pr-accent-teal)]/20 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-teal)]">
                 <span>🧬 Traccia: {resolveAbilityNameIt(pkmn.volatileAbilityId)}</span>
                 <button
                   type="button"
@@ -7806,14 +7811,14 @@ export function ArenaTab({
                     }))
                   }
                   aria-label="Rimuovi Abilità Tracciata"
-                  className="text-teal-200 hover:text-white"
+                  className="text-[var(--pr-accent-teal)] hover:text-[var(--pr-text)]"
                 >
                   ×
                 </button>
               </span>
             )}
             {pkmn && (pkmn.substituteHp ?? 0) > 0 && (
-              <span className="inline-flex items-center gap-1 rounded border border-violet-400/60 bg-violet-500/20 px-1.5 py-0.5 text-[10px] font-bold text-violet-100">
+              <span className="inline-flex items-center gap-1 rounded border border-[var(--pr-accent-violet)]/60 bg-[var(--pr-accent-violet)]/20 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-violet)]">
                 <span>🪆 Sostituto: {pkmn.substituteHp} PS</span>
                 <button
                   type="button"
@@ -7829,7 +7834,7 @@ export function ArenaTab({
                   }}
                   aria-label="Rompi Sostituto"
                   title="Rompi / azzera Sostituto (override Master)"
-                  className="text-violet-200 hover:text-white"
+                  className="text-[var(--pr-accent-violet)] hover:text-[var(--pr-text)]"
                 >
                   ×
                 </button>
@@ -7840,8 +7845,8 @@ export function ArenaTab({
                 title="Ultimocanto: cadrà KO a 0 Round (si azzera sostituendo il Pokémon)"
                 className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-bold ${
                   pkmn.perishSongRounds === 1
-                    ? 'border-rose-400/80 bg-rose-500/30 text-rose-100'
-                    : 'border-amber-400/60 bg-amber-500/20 text-amber-100'
+                    ? 'border-[var(--pr-accent-crimson)]/80 bg-[var(--pr-accent-crimson)]/30 text-[var(--pr-accent-crimson)]'
+                    : 'border-[var(--pr-accent-gold)]/60 bg-[var(--pr-accent-gold)]/20 text-[var(--pr-accent-gold)]'
                 }`}
               >
                 <span>🎵 Ultimocanto: {pkmn.perishSongRounds}</span>
@@ -7859,14 +7864,14 @@ export function ArenaTab({
                   }}
                   aria-label="Azzera Ultimocanto"
                   title="Azzera Ultimocanto (override Master)"
-                  className="opacity-80 hover:text-white hover:opacity-100"
+                  className="opacity-80 hover:text-[var(--pr-text)] hover:opacity-100"
                 >
                   ×
                 </button>
               </span>
             )}
             {pkmn?.transformedState && (
-              <span className="inline-flex items-center gap-1.5 rounded border border-fuchsia-400/60 bg-fuchsia-500/20 px-1.5 py-0.5 text-[10px] font-bold text-fuchsia-100">
+              <span className="inline-flex items-center gap-1.5 rounded border border-[var(--pr-accent-violet)]/60 bg-[var(--pr-accent-violet)]/20 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-violet)]">
                 <span>
                   🎭 Trasformato in {pkmn.transformedState.copiedName}
                 </span>
@@ -7883,7 +7888,7 @@ export function ArenaTab({
                   }}
                   aria-label="Ripristina forma originale"
                   title="Ripristina specie, attributi, abilità e mosse originali"
-                  className="rounded border border-fuchsia-300/50 bg-fuchsia-500/25 px-1 py-0.2 text-[9px] font-bold text-fuchsia-50 hover:bg-fuchsia-500/40"
+                  className="rounded border border-[var(--pr-accent-violet)]/50 bg-[var(--pr-accent-violet)]/25 px-1 py-0.2 text-[9px] font-bold text-[var(--pr-accent-violet)] hover:bg-[var(--pr-accent-violet)]/40"
                 >
                   ↩️ Ripristina
                 </button>
@@ -7902,7 +7907,7 @@ export function ArenaTab({
                 const nextId = e.target.value || null;
                 handleSwitchCombatant(side, nextId);
               }}
-              className="rounded-lg border border-[#303a4f] bg-[#10141c] px-2.5 py-1.5 text-xs font-medium text-slate-100"
+              className="rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-2.5 py-1.5 text-xs font-medium text-[var(--pr-text)]"
             >
               {isLive
                 ? groupedRoomCombatants.map((group) => (
@@ -7945,10 +7950,10 @@ export function ArenaTab({
                   size="lg"
                 />
                 <div className="min-w-0">
-                  <h2 className="font-display truncate text-lg font-bold text-slate-100">
+                  <h2 className="font-display truncate text-lg font-bold text-[var(--pr-text)]">
                     {displayName}
                     {pkmn.transformedState && (
-                      <span className="ml-1.5 text-xs font-medium text-fuchsia-300">
+                      <span className="ml-1.5 text-xs font-medium text-[var(--pr-accent-violet)]">
                         ({pkmn.transformedState.copiedName}
                         {origSpeciesName ? ` · orig. ${origSpeciesName}` : ''})
                       </span>
@@ -7983,15 +7988,15 @@ export function ArenaTab({
                       `Iniziativa ${pkmn.nickname}: ${res.base} + d6(${res.die}) = ${res.total}`,
                     );
                   }}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-[#303a4f] bg-[#1c222e] px-2.5 py-1 text-xs font-medium text-slate-200 hover:bg-[#262f40]"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-2.5 py-1 text-xs font-medium text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
                 >
-                  <Zap className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
+                  <D6SuccessIcon size={14} className="text-[var(--pr-accent-gold)]" />
                   <span>
                     Iniziativa:{' '}
                     {initRoll ? `${initRoll.total}` : `Base ${derived.baseInitiative}`}
                   </span>
                 </button>
-                <span className="font-mono-num text-[11px] text-slate-400">
+                <span className="font-mono-num text-[11px] text-[var(--pr-text-muted)]">
                   Dif {derived.effectiveDefense} • D.Sp {derived.effectiveSpDefense}{' '}
                   • Schiv {derived.evasionPool}d6
                 </span>
@@ -7999,15 +8004,16 @@ export function ArenaTab({
             </div>
 
             {/* HP Controls */}
-            <div className="space-y-1.5 rounded-xl border border-[#283142] bg-[#10141c] p-3">
+            <div className="pr-panel-inset space-y-1.5 p-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="flex items-center gap-1.5 text-xs font-semibold text-slate-300">
-                  <Heart className="h-3.5 w-3.5 text-[#e5484d]" aria-hidden="true" />
+                <span className="flex items-center gap-1.5 text-xs font-semibold text-[var(--pr-text-muted)]">
+                  <HpHeartIcon size={14} className="text-[var(--pr-accent-crimson)]" />
                   <span>
-                    PS: <strong className="font-mono-num text-slate-100">{pkmn.currentHp}/{derived.maxHp}</strong>
+                    PS: <strong className="font-mono-num text-[var(--pr-text)]">{pkmn.currentHp}/{derived.maxHp}</strong>
                   </span>
-                  <span className="text-slate-400">•</span>
-                  <span className="font-mono-num text-sky-300">
+                  <span className="text-[var(--pr-text-muted)]">•</span>
+                  <span className="inline-flex items-center gap-1 font-mono-num text-[var(--pr-accent-sky)]">
+                    <WillShieldIcon size={13} className="text-[var(--pr-accent-sky)]" />
                     PV {pkmn.currentWill}/{derived.maxWill}
                   </span>
                 </span>
@@ -8020,7 +8026,7 @@ export function ArenaTab({
                         currentHp: Math.max(0, p.currentHp - 1),
                       }))
                     }
-                    className="rounded border border-[#303a4f] bg-[#1c222e] px-2 py-0.5 text-xs font-semibold text-slate-200 hover:bg-[#262f40]"
+                    className="rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-2 py-0.5 text-xs font-semibold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
                   >
                     −1
                   </button>
@@ -8032,7 +8038,7 @@ export function ArenaTab({
                         currentHp: Math.min(derived.maxHp, p.currentHp + 1),
                       }))
                     }
-                    className="rounded border border-[#303a4f] bg-[#1c222e] px-2 py-0.5 text-xs font-semibold text-slate-200 hover:bg-[#262f40]"
+                    className="rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-2 py-0.5 text-xs font-semibold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
                   >
                     +1
                   </button>
@@ -8045,28 +8051,30 @@ export function ArenaTab({
                         statuses: [],
                       })
                     }
-                    className="rounded border border-emerald-500/40 bg-emerald-500/15 px-2 py-0.5 text-xs font-semibold text-emerald-200 hover:bg-emerald-500/25"
+                    className="rounded border border-[var(--pr-accent-emerald)]/40 bg-[var(--pr-accent-emerald)]/15 px-2 py-0.5 text-xs font-semibold text-[var(--pr-accent-emerald)] hover:bg-[var(--pr-accent-emerald)]/25"
                   >
                     Cura
                   </button>
                 </div>
               </div>
 
-              <div className="h-2 w-full overflow-hidden rounded-full bg-[#1c222e]">
+              <div className="pr-hp-track">
                 <div
-                  className={`h-full transition-all ${
-                    hpPct > 50
-                      ? 'bg-emerald-500'
-                      : hpPct > 20
-                        ? 'bg-amber-400'
-                        : 'bg-red-500'
-                  }`}
-                  style={{ width: `${hpPct}%` }}
+                  className="pr-hp-fill"
+                  style={{
+                    width: `${hpPct}%`,
+                    backgroundColor:
+                      hpPct > 50
+                        ? 'var(--pr-hp-high)'
+                        : hpPct > 20
+                          ? 'var(--pr-hp-mid)'
+                          : 'var(--pr-hp-low)',
+                  }}
                 />
               </div>
 
               {derived.pain.fainted || derived.pain.penalty > 0 ? (
-                <div className="flex items-center gap-1 text-xs text-amber-300">
+                <div className="flex items-center gap-1 text-xs text-[var(--pr-accent-gold)]">
                   <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>{derived.pain.labelIt}</span>
                 </div>
@@ -8075,7 +8083,7 @@ export function ArenaTab({
 
             {/* Action Counter (Multiple Actions) */}
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-              <span className="font-medium text-slate-300">
+              <span className="font-medium text-[var(--pr-text-muted)]">
                 Azione del Round:
               </span>
               <div className="flex gap-1">
@@ -8090,8 +8098,8 @@ export function ArenaTab({
                     aria-pressed={actionNumber === num}
                     className={`font-mono-num rounded-md border px-2 py-1 text-xs font-semibold ${
                       actionNumber === num
-                        ? 'border-[#e5484d] bg-[#e5484d] text-white'
-                        : 'border-[#303a4f] bg-[#10141c] text-slate-300 hover:bg-[#1c222e]'
+                        ? 'border-[var(--pr-accent-crimson)] bg-[var(--pr-accent-crimson)] text-white'
+                        : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)]'
                     }`}
                     title={`${num}ª Azione: richiede ${num} ${num === 1 ? 'successo' : 'successi'}`}
                   >
@@ -8103,7 +8111,7 @@ export function ArenaTab({
 
             {/* Buff / Debuff Strip */}
             <div className="space-y-1.5">
-              <div className="flex items-center justify-between text-xs text-slate-400">
+              <div className="flex items-center justify-between text-xs text-[var(--pr-text-muted)]">
                 <span>Buff / Debuff Mosse (non cumulabili, pag. 78)</span>
                 <button
                   type="button"
@@ -8111,7 +8119,7 @@ export function ArenaTab({
                     if (isLive) void resetRoomModifiers(side);
                     else resetArenaModifiers(side);
                   }}
-                  className="text-[11px] text-slate-400 underline hover:text-slate-200"
+                  className="text-[11px] text-[var(--pr-text-muted)] underline hover:text-[var(--pr-text)]"
                 >
                   Azzera
                 </button>
@@ -8130,9 +8138,9 @@ export function ArenaTab({
                           ? `Aumento ↑${ch.buff} e Riduzione ↓${ch.debuff} attivi (netto ${val > 0 ? `+${val}` : val})`
                           : undefined
                       }
-                      className="flex flex-col items-center rounded-lg border border-[#283142] bg-[#10141c] px-1.5 py-1"
+                      className="flex flex-col items-center rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] px-1.5 py-1"
                     >
-                      <span className="text-[10px] text-slate-400">{label}</span>
+                      <span className="text-[10px] text-[var(--pr-text-muted)]">{label}</span>
                       <div className="mt-0.5 flex items-center gap-1">
                         <button
                           type="button"
@@ -8141,17 +8149,17 @@ export function ArenaTab({
                             else setArenaModifier(side, key, val - 1);
                           }}
                           aria-label={`Riduci ${label}`}
-                          className="h-5 w-5 rounded bg-[#1c222e] text-xs font-bold text-slate-300 hover:bg-[#262f40]"
+                          className="h-5 w-5 rounded bg-[var(--pr-surface-alt)] text-xs font-bold text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)]"
                         >
                           −
                         </button>
                         <span
                           className={`font-mono-num min-w-[1.5rem] text-center text-xs font-bold ${
                             val > 0
-                              ? 'text-emerald-300'
+                              ? 'text-[var(--pr-accent-emerald)]'
                               : val < 0
-                                ? 'text-red-300'
-                                : 'text-slate-400'
+                                ? 'text-[var(--pr-accent-crimson)]'
+                                : 'text-[var(--pr-text-muted)]'
                           }`}
                         >
                           {val > 0 ? `+${val}` : val}
@@ -8163,7 +8171,7 @@ export function ArenaTab({
                             else setArenaModifier(side, key, val + 1);
                           }}
                           aria-label={`Aumenta ${label}`}
-                          className="h-5 w-5 rounded bg-[#1c222e] text-xs font-bold text-slate-300 hover:bg-[#262f40]"
+                          className="h-5 w-5 rounded bg-[var(--pr-surface-alt)] text-xs font-bold text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)]"
                         >
                           +
                         </button>
@@ -8175,10 +8183,10 @@ export function ArenaTab({
             </div>
 
             {/* Active Statuses */}
-            <div className="space-y-1.5 border-t border-[#283142] pt-2.5">
+            <div className="space-y-1.5 border-t border-[var(--pr-border)] pt-2.5">
               <div className="flex flex-wrap items-center gap-1.5">
                 {pkmn.statuses.length === 0 ? (
-                  <span className="text-xs text-slate-400">
+                  <span className="text-xs text-[var(--pr-text-muted)]">
                     Nessuno stato alterato
                   </span>
                 ) : (
@@ -8192,9 +8200,9 @@ export function ArenaTab({
                     return (
                       <div
                         key={st.id}
-                        className="inline-flex items-center gap-1 rounded-md border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 text-xs text-amber-200"
+                        className="inline-flex items-center gap-1 rounded-md border border-[var(--pr-accent-gold)]/40 bg-[var(--pr-accent-gold)]/15 px-2 py-0.5 text-xs text-[var(--pr-accent-gold)]"
                       >
-                        <Flame className="h-3 w-3" aria-hidden="true" />
+                        <StatusIcon status={st.id} size={13} />
                         <span>{STATUS_LABELS_IT[st.id]}</span>
                         {canRollRecovery && (
                           <button
@@ -8204,7 +8212,7 @@ export function ArenaTab({
                               mutateCombatantPokemon(pkmnTargetId, rec.updatedPokemon);
                               logCombatEvent('status', rec.messageIt);
                             }}
-                            className="ml-1 rounded bg-amber-500/30 px-1.5 py-0.5 text-[10px] font-semibold hover:bg-amber-500/40"
+                            className="ml-1 rounded bg-[var(--pr-accent-gold)]/30 px-1.5 py-0.5 text-[10px] font-semibold hover:bg-[var(--pr-accent-gold)]/40"
                             title="Tira per curare/superare lo stato"
                           >
                             Tira
@@ -8219,7 +8227,7 @@ export function ArenaTab({
                             }))
                           }
                           aria-label={`Rimuovi ${STATUS_LABELS_IT[st.id]}`}
-                          className="ml-0.5 text-amber-200 hover:text-white"
+                          className="ml-0.5 text-[var(--pr-accent-gold)] hover:text-[var(--pr-text)]"
                         >
                           ×
                         </button>
@@ -8241,7 +8249,7 @@ export function ArenaTab({
                       [side]: e.target.value as StatusAilmentId,
                     }))
                   }
-                  className="min-w-0 flex-1 rounded-md border border-[#303a4f] bg-[#10141c] px-2 py-1 text-xs text-slate-200"
+                  className="min-w-0 flex-1 rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-2 py-1 text-xs text-[var(--pr-text)]"
                 >
                   {STATUS_OPTIONS.map((s) => (
                     <option key={s} value={s}>
@@ -8268,7 +8276,7 @@ export function ArenaTab({
                       );
                     }
                   }}
-                  className="rounded-md border border-[#303a4f] bg-[#1c222e] px-2.5 py-1 text-xs font-medium text-slate-200 hover:bg-[#262f40]"
+                  className="rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-2.5 py-1 text-xs font-medium text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
                 >
                   Infliggi
                 </button>
@@ -8286,7 +8294,7 @@ export function ArenaTab({
                 if (usable.length === 0) return null;
                 return (
                   <div className="flex flex-wrap items-center gap-1 pt-1">
-                    <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                    <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--pr-text-muted)]">
                       Zaino:
                     </span>
                     {usable.slice(0, 5).map((item) => (
@@ -8325,7 +8333,7 @@ export function ArenaTab({
                           }
                           logCombatEvent('info', res.messageIt);
                         }}
-                        className="rounded border border-emerald-500/35 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-semibold text-emerald-200 hover:bg-emerald-500/20"
+                        className="rounded border border-[var(--pr-accent-emerald)]/35 bg-[var(--pr-accent-emerald)]/10 px-2 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-emerald)] hover:bg-[var(--pr-accent-emerald)]/20"
                       >
                         {item.nameIt} (×{getInventoryCount(normTrainer, item.id)})
                       </button>
@@ -8336,7 +8344,7 @@ export function ArenaTab({
             </div>
           </>
         ) : (
-          <p className="text-sm text-slate-400">
+          <p className="text-sm text-[var(--pr-text-muted)]">
             Seleziona un Pokémon per questo slot.
           </p>
         )}
@@ -8991,18 +8999,18 @@ export function ArenaTab({
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-100">
+          <h1 className="font-display text-2xl font-bold tracking-tight text-[var(--pr-text)]">
             Arena — Combattimento &amp; Cattura
           </h1>
-          <p className="text-sm text-slate-400">
+          <p className="text-sm text-[var(--pr-text-muted)]">
             Calcolo automatico di Precisione, Schivata/Contrasto, Danni con
             STAB ed Efficacia Tipo, e Tiro Cattura secondo Pokérole 3.0.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center gap-1.5 rounded-lg border border-[#283142] bg-[#151922] px-2.5 py-1.5 text-xs">
-            <label htmlFor="arena-weather" className="text-slate-400">
+          <div className="flex items-center gap-1.5 rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface)] px-2.5 py-1.5 text-xs">
+            <label htmlFor="arena-weather" className="text-[var(--pr-text-muted)]">
               Meteo:
             </label>
             <select
@@ -9012,16 +9020,16 @@ export function ArenaTab({
                 const w = e.target.value as WeatherId;
                 applyWeatherChangeUnified(w);
               }}
-              className="bg-transparent font-medium text-slate-100 focus:outline-none"
+              className="bg-transparent font-medium text-[var(--pr-text)] focus:outline-none"
             >
-              <option value="none" className="bg-[#151922]">Normale</option>
-              <option value="sunny" className="bg-[#151922]">Sole</option>
-              <option value="rain" className="bg-[#151922]">Pioggia</option>
-              <option value="sandstorm" className="bg-[#151922]">Terrempesta</option>
-              <option value="hail" className="bg-[#151922]">Grandine / Neve</option>
+              <option value="none" className="bg-[var(--pr-surface)]">Normale</option>
+              <option value="sunny" className="bg-[var(--pr-surface)]">Sole</option>
+              <option value="rain" className="bg-[var(--pr-surface)]">Pioggia</option>
+              <option value="sandstorm" className="bg-[var(--pr-surface)]">Terrempesta</option>
+              <option value="hail" className="bg-[var(--pr-surface)]">Grandine / Neve</option>
             </select>
             {activeWeather !== 'none' && weatherRoundsLeft > 0 && (
-              <span className="font-mono-num rounded bg-sky-500/20 px-1.5 py-0.5 text-[10px] font-bold text-sky-200">
+              <span className="font-mono-num rounded bg-[var(--pr-accent-sky)]/20 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-sky)]">
                 {weatherRoundsLeft}R
               </span>
             )}
@@ -9036,20 +9044,20 @@ export function ArenaTab({
               if (isLive) void swapRoomCombatants();
               else swapArenaCombatants();
             }}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[#303a4f] bg-[#1c222e] px-3 py-1.5 text-xs font-semibold text-slate-200 hover:bg-[#262f40]"
+            className="pr-btn-secondary px-3 py-1.5 text-xs"
           >
             <ArrowLeftRight className="h-3.5 w-3.5" aria-hidden="true" />
             <span>Inverti Ruoli</span>
           </button>
 
-          <span className="font-mono-num rounded-lg border border-[#303a4f] bg-[#10141c] px-3 py-1.5 text-xs font-bold text-amber-300">
+          <span className="font-mono-num rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-3 py-1.5 text-xs font-bold text-[var(--pr-accent-gold)]">
             Round {activeArena.round}
           </span>
 
           <button
             type="button"
             onClick={handleEndRound}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-bold text-slate-950 hover:bg-amber-400"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--pr-accent-gold)] px-3 py-1.5 text-xs font-bold text-[#141923] hover:bg-[var(--pr-accent-gold)]/90"
           >
             <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
             <span>Fine Round</span>
@@ -9058,7 +9066,7 @@ export function ArenaTab({
           <button
             type="button"
             onClick={handleResetEncounterUnified}
-            className="rounded-lg border border-[#303a4f] bg-[#1c222e] px-2.5 py-1.5 text-xs text-slate-300 hover:bg-[#262f40]"
+            className="pr-btn-secondary px-2.5 py-1.5 text-xs text-[var(--pr-text-muted)]"
           >
             Reset
           </button>
@@ -9074,31 +9082,31 @@ export function ArenaTab({
         activeBattlefield.defenderHazards.length > 0) && (
         <div
           aria-label="Effetti di Campo attivi"
-          className="flex flex-wrap items-center gap-1.5 rounded-xl border border-[#283142] bg-[#151922] px-3.5 py-2 text-[11px]"
+          className="pr-panel-inset flex flex-wrap items-center gap-1.5 px-3.5 py-2 text-[11px]"
         >
-          <span className="font-bold uppercase tracking-wider text-slate-400">
+          <span className="font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
             Campo:
           </span>
           {activeBattlefield.terrain !== 'none' && (
-            <span className="rounded-md border border-emerald-400/45 bg-emerald-500/15 px-2 py-0.5 font-semibold text-emerald-200">
+            <span className="rounded-md border border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-accent-emerald)]/15 px-2 py-0.5 font-semibold text-[var(--pr-accent-emerald)]">
               {TERRAIN_LABELS_IT[activeBattlefield.terrain]}
               {terrainRoundsLeft > 0 ? ` (${terrainRoundsLeft} Rnd)` : ''}
             </span>
           )}
           {(activeBattlefield.attackerTailwindRounds ?? 0) > 0 && (
-            <span className="rounded-md border border-teal-400/50 bg-teal-500/15 px-2 py-0.5 font-semibold text-teal-200">
+            <span className="rounded-md border border-[var(--pr-accent-teal)]/50 bg-[var(--pr-accent-teal)]/15 px-2 py-0.5 font-semibold text-[var(--pr-accent-teal)]">
               🍃 Ventoincoda Att. ({activeBattlefield.attackerTailwindRounds} Rnd)
             </span>
           )}
           {(activeBattlefield.defenderTailwindRounds ?? 0) > 0 && (
-            <span className="rounded-md border border-teal-400/50 bg-teal-500/15 px-2 py-0.5 font-semibold text-teal-200">
+            <span className="rounded-md border border-[var(--pr-accent-teal)]/50 bg-[var(--pr-accent-teal)]/15 px-2 py-0.5 font-semibold text-[var(--pr-accent-teal)]">
               🍃 Ventoincoda Dif. ({activeBattlefield.defenderTailwindRounds} Rnd)
             </span>
           )}
           {activeBattlefield.attackerScreens.map((sc) => (
             <span
               key={`bar-atk-sc-${sc}`}
-              className="rounded-md border border-emerald-400/40 bg-emerald-500/10 px-2 py-0.5 font-semibold text-emerald-100"
+              className="rounded-md border border-[var(--pr-accent-emerald)]/40 bg-[var(--pr-accent-emerald)]/10 px-2 py-0.5 font-semibold text-[var(--pr-accent-emerald)]"
             >
               Att: {SCREEN_LABELS_IT[sc]}
             </span>
@@ -9106,7 +9114,7 @@ export function ArenaTab({
           {activeBattlefield.defenderScreens.map((sc) => (
             <span
               key={`bar-def-sc-${sc}`}
-              className="rounded-md border border-sky-400/40 bg-sky-500/10 px-2 py-0.5 font-semibold text-sky-100"
+              className="rounded-md border border-[var(--pr-accent-sky)]/40 bg-[var(--pr-accent-sky)]/10 px-2 py-0.5 font-semibold text-[var(--pr-accent-sky)]"
             >
               Dif: {SCREEN_LABELS_IT[sc]}
             </span>
@@ -9114,7 +9122,7 @@ export function ArenaTab({
           {activeBattlefield.defenderHazards.map((hz) => (
             <span
               key={`bar-def-hz-${hz}`}
-              className="rounded-md border border-amber-400/40 bg-amber-500/10 px-2 py-0.5 font-semibold text-amber-100"
+              className="rounded-md border border-[var(--pr-accent-gold)]/40 bg-[var(--pr-accent-gold)]/10 px-2 py-0.5 font-semibold text-[var(--pr-accent-gold)]"
             >
               {HAZARD_LABELS_IT[hz]}
             </span>
@@ -9139,18 +9147,18 @@ export function ArenaTab({
               <div
                 key={prompt.id}
                 role="status"
-                className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-400/50 bg-amber-500/15 px-4 py-2.5 text-xs text-amber-100 shadow-sm"
+                className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/15 px-4 py-2.5 text-xs text-[var(--pr-accent-gold)] shadow-sm"
               >
                 <div className="flex items-center gap-2">
                   <Sparkles
-                    className="h-4 w-4 shrink-0 text-amber-300"
+                    className="h-4 w-4 shrink-0 text-[var(--pr-accent-gold)]"
                     aria-hidden="true"
                   />
                   <span>
                     ✨ <strong>{prompt.pokemonName}</strong> entra in campo con{' '}
                     <strong>{prompt.abilityNameIt}</strong> → {prompt.summaryIt}
                     {multiTargetNames && (
-                      <span className="ml-1.5 inline-flex items-center rounded-md border border-amber-300/40 bg-amber-400/20 px-1.5 py-0.5 text-[11px] font-bold text-amber-50">
+                      <span className="ml-1.5 inline-flex items-center rounded-md border border-[var(--pr-accent-gold)]/40 bg-[var(--pr-accent-gold)]/20 px-1.5 py-0.5 text-[11px] font-bold text-[var(--pr-accent-gold)]">
                         su {multiTargetNames}
                       </span>
                     )}
@@ -9160,14 +9168,14 @@ export function ArenaTab({
                   <button
                     type="button"
                     onClick={() => void handleApplyPendingEntryAbility(prompt.id)}
-                    className="rounded-lg bg-amber-400 px-3 py-1 text-xs font-bold text-slate-950 transition-colors hover:bg-amber-300"
+                    className="rounded-lg bg-[var(--pr-accent-gold)] px-3 py-1 text-xs font-bold text-[#141923] transition-colors hover:bg-[var(--pr-accent-gold)]/90"
                   >
                     Applica
                   </button>
                   <button
                     type="button"
                     onClick={() => handleDismissPendingEntryAbility(prompt.id)}
-                    className="rounded-lg border border-amber-300/40 bg-[#10141c] px-2.5 py-1 text-xs font-semibold text-amber-100 transition-colors hover:bg-amber-500/20"
+                    className="rounded-lg border border-[var(--pr-accent-gold)]/40 bg-[var(--pr-surface-inset)] px-2.5 py-1 text-xs font-semibold text-[var(--pr-accent-gold)] transition-colors hover:bg-[var(--pr-accent-gold)]/20"
                   >
                     Ignora
                   </button>
@@ -9184,10 +9192,10 @@ export function ArenaTab({
           multiKoQueue.some((slot) => slot.candidateRefIds.length > 0))) && (
         <section
           aria-label="Subentro Multi-KO"
-          className="space-y-3 rounded-2xl border border-rose-500/55 bg-rose-500/15 p-4 text-xs text-rose-100 shadow-sm"
+          className="space-y-3 rounded-2xl border border-[var(--pr-accent-crimson)]/55 bg-[var(--pr-accent-crimson)]/15 p-4 text-xs text-[var(--pr-accent-crimson)] shadow-sm"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="font-bold text-rose-100">
+            <div className="font-bold text-[var(--pr-accent-crimson)]">
               🔄 Subentro Multi-KO ({multiKoQueue.length} Pokémon a 0 PS)
             </div>
             <button
@@ -9200,7 +9208,7 @@ export function ArenaTab({
                 )
               }
               onClick={() => void handleDeployAllMultiKoReplacements()}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-rose-500 px-3 py-1.5 text-xs font-bold text-white transition-colors hover:bg-rose-400 disabled:cursor-not-allowed disabled:opacity-45"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--pr-accent-crimson)] px-3 py-1.5 text-xs font-bold text-white transition-colors hover:bg-[var(--pr-accent-crimson-hover)] disabled:cursor-not-allowed disabled:opacity-45"
             >
               <Zap className="h-3.5 w-3.5" aria-hidden="true" />
               <span>⚡ Schiera Tutti i Sostituti</span>
@@ -9213,19 +9221,19 @@ export function ArenaTab({
               return (
                 <div
                   key={`mko-slot-${slot.koRefId}`}
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-400/35 bg-[#10141c]/90 px-3 py-2"
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--pr-accent-crimson)]/35 bg-[var(--pr-surface-inset)]/90 px-3 py-2"
                 >
                   <div className="flex items-center gap-2">
                     <span
                       className={`rounded px-1.5 py-0.5 text-[10px] font-bold uppercase ${
                         slot.side === 'ally'
-                          ? 'bg-sky-500/20 text-sky-200'
-                          : 'bg-rose-500/20 text-rose-200'
+                          ? 'bg-[var(--pr-accent-sky)]/20 text-[var(--pr-accent-sky)]'
+                          : 'bg-[var(--pr-accent-crimson)]/20 text-[var(--pr-accent-crimson)]'
                       }`}
                     >
                       {slot.side === 'ally' ? 'Alleato' : 'Avversario'}
                     </span>
-                    <span className="font-semibold text-rose-100">
+                    <span className="font-semibold text-[var(--pr-accent-crimson)]">
                       💀 {slot.koName}
                     </span>
                   </div>
@@ -9238,7 +9246,7 @@ export function ArenaTab({
                         [slot.koRefId]: e.target.value,
                       }))
                     }
-                    className="rounded-lg border border-rose-400/40 bg-[#151922] px-2.5 py-1 text-xs font-medium text-slate-100"
+                    className="rounded-lg border border-[var(--pr-accent-crimson)]/40 bg-[var(--pr-surface)] px-2.5 py-1 text-xs font-medium text-[var(--pr-text)]"
                   >
                     {slot.candidateRefIds.map((candId) => {
                       const candMon = combatantsById[candId];
@@ -9265,10 +9273,10 @@ export function ArenaTab({
       {koNpcPrompt && (
         <section
           aria-label="Cambio 1-clic squadra PNG"
-          className="space-y-2.5 rounded-2xl border border-rose-500/55 bg-rose-500/15 p-4 text-xs text-rose-100 shadow-sm"
+          className="space-y-2.5 rounded-2xl border border-[var(--pr-accent-crimson)]/55 bg-[var(--pr-accent-crimson)]/15 p-4 text-xs text-[var(--pr-accent-crimson)] shadow-sm"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="font-bold text-rose-100">
+            <div className="font-bold text-[var(--pr-accent-crimson)]">
               🔴 {koNpcPrompt.koPokemon.nickname} di{' '}
               {koNpcPrompt.npcTrainer.name} è KO! Manda il prossimo (
               {koNpcPrompt.aliveMembers.length}/{koNpcPrompt.totalCount}{' '}
@@ -9302,7 +9310,7 @@ export function ArenaTab({
                       koNpcPrompt.koRefId,
                     )
                   }
-                  className="inline-flex items-center gap-2 rounded-xl border border-rose-400/50 bg-[#151922] px-3 py-1.5 text-left text-xs text-slate-100 transition-colors hover:border-rose-300 hover:bg-rose-500/20"
+                  className="inline-flex items-center gap-2 rounded-xl border border-[var(--pr-accent-crimson)]/50 bg-[var(--pr-surface)] px-3 py-1.5 text-left text-xs text-[var(--pr-text)] transition-colors hover:border-[var(--pr-accent-crimson)] hover:bg-[var(--pr-accent-crimson)]/20"
                 >
                   {memberSp && (
                     <PokemonSprite
@@ -9316,7 +9324,7 @@ export function ArenaTab({
                       <span className="font-bold">{member.nickname}</span>
                       <RankBadge rank={member.rank} />
                     </div>
-                    <span className="font-mono-num text-[11px] text-emerald-300">
+                    <span className="font-mono-num text-[11px] text-[var(--pr-accent-emerald)]">
                       PS {member.currentHp}/{maxHp}
                     </span>
                   </div>
@@ -9374,21 +9382,21 @@ export function ArenaTab({
           return (
             <section
               aria-label="Fine Lotta e Ricompense"
-              className="space-y-3 rounded-2xl border border-emerald-400/55 bg-emerald-500/10 p-4 text-xs text-emerald-50 shadow-sm"
+              className="space-y-3 rounded-2xl border border-[var(--pr-accent-emerald)]/55 bg-[var(--pr-accent-emerald)]/10 p-4 text-xs text-[var(--pr-accent-emerald)] shadow-sm"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <h2 className="text-sm font-bold text-emerald-200">
+                  <h2 className="text-sm font-bold text-[var(--pr-accent-emerald)]">
                     🏆 Fine Lotta &amp; Ricompense
                   </h2>
-                  <p className="text-[11px] text-emerald-100/80">
+                  <p className="text-[11px] text-[var(--pr-accent-emerald)]/80">
                     {victoryCandidate.reasonLabel}
                     {victoryCandidate.summary.npcRank
                       ? ` • Rango PNG: ${RANK_CONFIGS[victoryCandidate.summary.npcRank].nameIt}`
                       : ''}
                   </p>
                 </div>
-                <span className="rounded-md border border-emerald-400/40 bg-emerald-500/20 px-2 py-0.5 text-[11px] font-bold text-emerald-200">
+                <span className="rounded-md border border-[var(--pr-accent-emerald)]/40 bg-[var(--pr-accent-emerald)]/20 px-2 py-0.5 text-[11px] font-bold text-[var(--pr-accent-emerald)]">
                   {victoryCandidate.summary.encounterKind === 'npc'
                     ? 'Lotta Allenatore PNG'
                     : 'Incontro Selvatico'}
@@ -9397,7 +9405,7 @@ export function ArenaTab({
 
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                 <label className="flex flex-col gap-1">
-                  <span className="text-[11px] font-semibold text-slate-300">
+                  <span className="text-[11px] font-semibold text-[var(--pr-text-muted)]">
                     ₽ Pokédollari
                   </span>
                   <input
@@ -9410,12 +9418,12 @@ export function ArenaTab({
                         money: Math.max(0, Number(e.target.value) || 0),
                       })
                     }
-                    className="font-mono-num rounded-lg border border-[#303a4f] bg-[#10141c] px-2.5 py-1.5 text-xs font-bold text-amber-200"
+                    className="font-mono-num rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-2.5 py-1.5 text-xs font-bold text-[var(--pr-accent-gold)]"
                   />
                 </label>
 
                 <label className="flex flex-col gap-1">
-                  <span className="text-[11px] font-semibold text-slate-300">
+                  <span className="text-[11px] font-semibold text-[var(--pr-text-muted)]">
                     +PA (Punti Allenamento)
                   </span>
                   <input
@@ -9429,12 +9437,12 @@ export function ArenaTab({
                         tp: Math.max(0, Number(e.target.value) || 0),
                       })
                     }
-                    className="font-mono-num rounded-lg border border-[#303a4f] bg-[#10141c] px-2.5 py-1.5 text-xs font-bold text-sky-200"
+                    className="font-mono-num rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-2.5 py-1.5 text-xs font-bold text-[var(--pr-accent-sky)]"
                   />
                 </label>
 
                 <div className="flex flex-col gap-1">
-                  <span className="text-[11px] font-semibold text-slate-300">
+                  <span className="text-[11px] font-semibold text-[var(--pr-text-muted)]">
                     Destinatari
                   </span>
                   {isLive && roomPlayersList.length > 0 ? (
@@ -9448,8 +9456,8 @@ export function ArenaTab({
                             onClick={() => toggleRecipientPlayer(p.playerId)}
                             className={`rounded-md border px-2 py-1 text-[11px] font-semibold transition-colors ${
                               checked
-                                ? 'border-emerald-400/70 bg-emerald-500/25 text-emerald-100'
-                                : 'border-[#303a4f] bg-[#10141c] text-slate-400 hover:text-slate-200'
+                                ? 'border-[var(--pr-accent-emerald)]/70 bg-[var(--pr-accent-emerald)]/25 text-[var(--pr-accent-emerald)]'
+                                : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] text-[var(--pr-text-muted)] hover:text-[var(--pr-text)]'
                             }`}
                           >
                             {checked ? '✓ ' : ''}
@@ -9459,7 +9467,7 @@ export function ArenaTab({
                       })}
                     </div>
                   ) : (
-                    <div className="rounded-lg border border-[#303a4f] bg-[#10141c] px-2.5 py-1.5 text-[11px] text-slate-200">
+                    <div className="rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-2.5 py-1.5 text-[11px] text-[var(--pr-text)]">
                       {trainer.name || 'Allenatore'} (
                       {victoryCandidate.summary.participantPokemonIds.length}{' '}
                       Pokémon partecipanti)
@@ -9468,14 +9476,14 @@ export function ArenaTab({
                 </div>
               </div>
 
-              <label className="flex items-center gap-2 text-[11px] text-slate-200">
+              <label className="flex items-center gap-2 text-[11px] text-[var(--pr-text)]">
                 <input
                   type="checkbox"
                   checked={cleanArenaVal}
                   onChange={(e) =>
                     updateVictoryForm({ cleanArena: e.target.checked })
                   }
-                  className="h-3.5 w-3.5 rounded accent-emerald-400"
+                  className="h-3.5 w-3.5 rounded accent-[var(--pr-accent-emerald)]"
                 />
                 <span>
                   Pulisci Turn Tracker, stati volatili, trasformazioni
@@ -9505,7 +9513,7 @@ export function ArenaTab({
                       victoryCandidate.key,
                     )
                   }
-                  className="rounded-lg bg-emerald-500 px-3.5 py-1.5 text-xs font-bold text-slate-950 transition-colors hover:bg-emerald-400"
+                  className="rounded-lg bg-[var(--pr-accent-emerald)] px-3.5 py-1.5 text-xs font-bold text-[#141923] transition-colors hover:bg-[var(--pr-accent-emerald)]/90"
                 >
                   🏆 Assegna Ricompense &amp; Chiudi Lotta
                 </button>
@@ -9521,14 +9529,14 @@ export function ArenaTab({
                       victoryCandidate.key,
                     )
                   }
-                  className="rounded-lg border border-sky-400/50 bg-sky-500/15 px-3 py-1.5 text-xs font-semibold text-sky-100 transition-colors hover:bg-sky-500/25"
+                  className="rounded-lg border border-[var(--pr-accent-sky)]/50 bg-[var(--pr-accent-sky)]/15 px-3 py-1.5 text-xs font-semibold text-[var(--pr-accent-sky)] transition-colors hover:bg-[var(--pr-accent-sky)]/25"
                 >
                   🧹 Solo Pulisci Arena
                 </button>
                 <button
                   type="button"
                   onClick={() => setDismissedVictoryKey(victoryCandidate.key)}
-                  className="rounded-lg border border-[#303a4f] bg-[#10141c] px-3 py-1.5 text-xs font-semibold text-slate-300 transition-colors hover:bg-[#1c222e]"
+                  className="rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-3 py-1.5 text-xs font-semibold text-[var(--pr-text-muted)] transition-colors hover:bg-[var(--pr-surface-hover)]"
                 >
                   Continua Scena (Ignora)
                 </button>
@@ -9540,19 +9548,20 @@ export function ArenaTab({
       {/* Barra Turni & Iniziativa Unificata (Blocco 2.1-C) */}
       <section
         aria-label="Barra Turni e Iniziativa"
-        className="space-y-3 rounded-2xl border border-[#2c374c] bg-[#151922] p-4 shadow-sm"
+        className="pr-card-editorial"
       >
+        <div className="space-y-3 p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-amber-300">
+            <span className="font-display inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[var(--pr-accent-gold)]">
               <Clock className="h-4 w-4" aria-hidden="true" />
               <span>Barra Turni</span>
             </span>
-            <span className="font-mono-num rounded-md border border-[#303a4f] bg-[#10141c] px-2 py-0.5 text-[11px] font-bold text-slate-200">
+            <span className="font-mono-num rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-2 py-0.5 text-[11px] font-bold text-[var(--pr-text)]">
               Round {activeTurnTracker.active ? activeTurnTracker.round : activeArena.round}
             </span>
             {activeTurnTracker.freeplayPaused && (
-              <span className="rounded-md border border-amber-400/50 bg-amber-500/20 px-2 py-0.5 text-[11px] font-bold text-amber-200">
+              <span className="rounded-md border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/20 px-2 py-0.5 text-[11px] font-bold text-[var(--pr-accent-gold)]">
                 Pausa Roleplay (Turno Libero)
               </span>
             )}
@@ -9563,8 +9572,8 @@ export function ArenaTab({
               title="Inverti ordine di Iniziativa (Distortozona)"
               className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-bold transition-colors ${
                 trickRoomActive
-                  ? 'border-fuchsia-400/70 bg-fuchsia-500/25 text-fuchsia-100'
-                  : 'border-[#303a4f] bg-[#10141c] text-slate-400 hover:text-slate-200'
+                  ? 'border-[var(--pr-accent-violet)]/70 bg-[var(--pr-accent-violet)]/25 text-[var(--pr-accent-violet)]'
+                  : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] text-[var(--pr-text-muted)] hover:text-[var(--pr-text)]'
               }`}
             >
               <span>Distortozona ⇅</span>
@@ -9575,9 +9584,9 @@ export function ArenaTab({
             <button
               type="button"
               onClick={handleStartBattleRollInitiatives}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-bold text-slate-950 transition-colors hover:bg-amber-400"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--pr-accent-gold)] px-3 py-1.5 text-xs font-bold text-[#141923] transition-colors hover:bg-[var(--pr-accent-gold)]/90"
             >
-              <Dices className="h-3.5 w-3.5" aria-hidden="true" />
+              <D6SuccessIcon size={15} />
               <span>
                 {activeTurnTracker.active
                   ? 'Ritira Iniziative'
@@ -9591,10 +9600,10 @@ export function ArenaTab({
                   type="button"
                   onClick={handleCompleteTurn}
                   disabled={!canAdvanceCurrentTurn}
-                  className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition-colors disabled:opacity-45 ${
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold text-white transition-opacity hover:opacity-90 disabled:opacity-45 ${
                     nextTurnPreview?.shouldEndRound
-                      ? 'bg-emerald-500 text-slate-950 hover:bg-emerald-400'
-                      : 'bg-sky-500 text-slate-950 hover:bg-sky-400'
+                      ? 'bg-[var(--pr-accent-emerald)]'
+                      : 'bg-[var(--pr-accent-sky)]'
                   }`}
                 >
                   <SkipForward className="h-3.5 w-3.5" aria-hidden="true" />
@@ -9609,9 +9618,9 @@ export function ArenaTab({
                   type="button"
                   onClick={handleDelayActiveTurn}
                   disabled={!activeTurnTracker.activeTurnRefId}
-                  className="inline-flex items-center gap-1 rounded-lg border border-[#303a4f] bg-[#1c222e] px-2.5 py-1.5 text-xs font-semibold text-slate-200 hover:bg-[#262f40] disabled:opacity-45"
+                  className="inline-flex items-center gap-1 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-2.5 py-1.5 text-xs font-semibold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)] disabled:opacity-45"
                 >
-                  <Clock className="h-3.5 w-3.5 text-amber-300" aria-hidden="true" />
+                  <Clock className="h-3.5 w-3.5 text-[var(--pr-accent-gold)]" aria-hidden="true" />
                   <span>Ritarda Turno</span>
                 </button>
 
@@ -9621,8 +9630,8 @@ export function ArenaTab({
                   aria-pressed={activeTurnTracker.freeplayPaused}
                   className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-colors ${
                     activeTurnTracker.freeplayPaused
-                      ? 'border-amber-400/60 bg-amber-500/20 text-amber-100 hover:bg-amber-500/30'
-                      : 'border-[#303a4f] bg-[#1c222e] text-slate-200 hover:bg-[#262f40]'
+                      ? 'border-[var(--pr-accent-gold)]/60 bg-[var(--pr-accent-gold)]/20 text-[var(--pr-accent-gold)] hover:bg-[var(--pr-accent-gold)]/30'
+                      : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]'
                   }`}
                 >
                   {activeTurnTracker.freeplayPaused ? (
@@ -9703,7 +9712,7 @@ export function ArenaTab({
                     aria-label="Aggiungi combattente alla barra turni"
                     value={addCombatantRefId}
                     onChange={(e) => setAddCombatantRefId(e.target.value)}
-                    className="max-w-[180px] rounded-lg border border-[#303a4f] bg-[#10141c] px-2 py-1.5 text-xs text-slate-200"
+                    className="max-w-[180px] rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-2 py-1.5 text-xs text-[var(--pr-text)]"
                   >
                     <option value="">+ Combattente…</option>
                     {availablePokemonOptions.length > 0 && (
@@ -9729,7 +9738,7 @@ export function ArenaTab({
                     type="button"
                     disabled={!addCombatantRefId}
                     onClick={() => handleAddCombatantToTracker(addCombatantRefId)}
-                    className="inline-flex items-center gap-1 rounded-lg border border-sky-500/45 bg-sky-500/15 px-2 py-1.5 text-xs font-bold text-sky-200 hover:bg-sky-500/25 disabled:opacity-40"
+                    className="inline-flex items-center gap-1 rounded-lg border border-[var(--pr-accent-sky)]/45 bg-[var(--pr-accent-sky)]/15 px-2 py-1.5 text-xs font-bold text-[var(--pr-accent-sky)] hover:bg-[var(--pr-accent-sky)]/25 disabled:opacity-40"
                     title="Aggiungi combattente selezionato"
                   >
                     <Plus className="h-3.5 w-3.5" aria-hidden="true" />
@@ -9746,7 +9755,7 @@ export function ArenaTab({
           activeTurnEntry?.entityKind === 'trainer' && (
             <div
               role="status"
-              className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-sky-400/50 bg-sky-500/15 px-3 py-2 text-xs text-sky-100"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--pr-accent-sky)]/50 bg-[var(--pr-accent-sky)]/15 px-3 py-2 text-xs text-[var(--pr-accent-sky)]"
             >
               <div className="flex items-center gap-2">
                 <span className="text-base" aria-hidden="true">
@@ -9768,7 +9777,7 @@ export function ArenaTab({
                         ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
                     }, 50);
                   }}
-                  className="rounded-lg border border-sky-300/45 bg-[#10141c] px-2.5 py-1 text-[11px] font-semibold text-sky-100 hover:bg-sky-500/25"
+                  className="rounded-lg border border-[var(--pr-accent-sky)]/45 bg-[var(--pr-surface-inset)] px-2.5 py-1 text-[11px] font-semibold text-[var(--pr-accent-sky)] hover:bg-[var(--pr-accent-sky)]/25"
                 >
                   🔴 Cattura
                 </button>
@@ -9782,7 +9791,7 @@ export function ArenaTab({
                         ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
                     }, 50);
                   }}
-                  className="rounded-lg border border-sky-300/45 bg-[#10141c] px-2.5 py-1 text-[11px] font-semibold text-sky-100 hover:bg-sky-500/25"
+                  className="rounded-lg border border-[var(--pr-accent-sky)]/45 bg-[var(--pr-surface-inset)] px-2.5 py-1 text-[11px] font-semibold text-[var(--pr-accent-sky)] hover:bg-[var(--pr-accent-sky)]/25"
                 >
                   🎲 Manovra / Prova
                 </button>
@@ -9796,7 +9805,7 @@ export function ArenaTab({
                         ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
                     }, 50);
                   }}
-                  className="rounded-lg border border-sky-300/45 bg-[#10141c] px-2.5 py-1 text-[11px] font-semibold text-sky-100 hover:bg-sky-500/25"
+                  className="rounded-lg border border-[var(--pr-accent-sky)]/45 bg-[var(--pr-surface-inset)] px-2.5 py-1 text-[11px] font-semibold text-[var(--pr-accent-sky)] hover:bg-[var(--pr-accent-sky)]/25"
                 >
                   🎒 Borsa
                 </button>
@@ -9826,11 +9835,11 @@ export function ArenaTab({
             return (
               <div
                 role="status"
-                className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-400/50 bg-rose-500/15 px-3 py-2 text-xs text-rose-100"
+                className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--pr-accent-crimson)]/50 bg-[var(--pr-accent-crimson)]/15 px-3 py-2 text-xs text-[var(--pr-accent-crimson)]"
               >
                 <div className="flex items-center gap-2">
                   <AlertTriangle
-                    className="h-4 w-4 shrink-0 text-rose-300"
+                    className="h-4 w-4 shrink-0 text-[var(--pr-accent-crimson)]"
                     aria-hidden="true"
                   />
                   <span>
@@ -9842,7 +9851,7 @@ export function ArenaTab({
                   type="button"
                   onClick={handleConsumeBlockingStatusAndAdvance}
                   disabled={!canAdvanceCurrentTurn}
-                  className="inline-flex items-center gap-1 rounded-lg bg-rose-500 px-3 py-1 text-xs font-bold text-white hover:bg-rose-400 disabled:opacity-45"
+                  className="inline-flex items-center gap-1 rounded-lg bg-[var(--pr-accent-crimson)] px-3 py-1 text-xs font-bold text-white hover:bg-[var(--pr-accent-crimson-hover)] disabled:opacity-45"
                 >
                   <span>Consuma stato e passa turno →</span>
                 </button>
@@ -9856,9 +9865,9 @@ export function ArenaTab({
           isOverRoundActionLimit(attackerTurnEntry) && (
             <div
               role="status"
-              className="flex items-center gap-2 rounded-xl border border-amber-400/45 bg-amber-500/10 px-3 py-1.5 text-xs text-amber-200"
+              className="flex items-center gap-2 rounded-xl border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/10 px-3 py-1.5 text-xs text-[var(--pr-accent-gold)]"
             >
-              <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-400" aria-hidden="true" />
+              <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-[var(--pr-accent-gold)]" aria-hidden="true" />
               <span>
                 <strong>{attackerTurnEntry.displayName}</strong> ha già eseguito{' '}
                 {attackerTurnEntry.actionsUsed}/{SOFT_MAX_ACTIONS_PER_ROUND} azioni in
@@ -9869,14 +9878,14 @@ export function ArenaTab({
         {switchLimitWarning && (
           <div
             role="status"
-            className="flex items-center justify-between gap-2 rounded-xl border border-amber-400/45 bg-amber-500/10 px-3 py-1.5 text-xs text-amber-200"
+            className="flex items-center justify-between gap-2 rounded-xl border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/10 px-3 py-1.5 text-xs text-[var(--pr-accent-gold)]"
           >
             <span>{switchLimitWarning}</span>
             <button
               type="button"
               onClick={() => setSwitchLimitWarning(null)}
               aria-label="Chiudi avviso cambio"
-              className="text-amber-200 hover:text-white"
+              className="text-[var(--pr-accent-gold)] hover:text-[var(--pr-text)]"
             >
               <X className="h-3.5 w-3.5" aria-hidden="true" />
             </button>
@@ -9885,7 +9894,7 @@ export function ArenaTab({
 
         {/* Slot ordinati dei combattenti */}
         {!activeTurnTracker.active || sortedTurnEntries.length === 0 ? (
-          <p className="text-xs text-slate-400">
+          <p className="text-xs text-[var(--pr-text-muted)]">
             Premi <strong>Avvia Lotta / Tira Iniziative</strong> per generare
             l&apos;ordine dei turni automatico e tracciare azioni (0/5) e reazioni.
           </p>
@@ -9924,12 +9933,12 @@ export function ArenaTab({
                   key={entry.refId}
                   className={`flex min-w-[205px] max-w-[240px] shrink-0 flex-col justify-between gap-2 rounded-xl border p-2.5 text-xs transition-colors ${
                     isCurrent
-                      ? 'border-emerald-400 bg-emerald-500/15 shadow-sm shadow-emerald-500/10'
+                      ? 'border-[var(--pr-accent-emerald)] bg-[var(--pr-accent-emerald)]/15 shadow-sm shadow-emerald-500/10'
                       : isKo
-                        ? 'border-slate-700/60 bg-[#0d1118] opacity-60'
+                        ? 'border-[var(--pr-border)] bg-[var(--pr-bg)] opacity-60'
                         : entry.turnCompleted
-                          ? 'border-[#263042] bg-[#10141c] opacity-80'
-                          : 'border-[#2d374b] bg-[#10141c]'
+                          ? 'border-[var(--pr-border)] bg-[var(--pr-surface-inset)] opacity-80'
+                          : 'border-[var(--pr-border)] bg-[var(--pr-surface-inset)]'
                   }`}
                 >
                   <div className="flex items-start justify-between gap-1.5">
@@ -9945,7 +9954,7 @@ export function ArenaTab({
                     >
                       {isTrainerEntry ? (
                         <span
-                          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-sky-400/40 bg-sky-500/20 text-base"
+                          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[var(--pr-accent-sky)]/40 bg-[var(--pr-accent-sky)]/20 text-base"
                           aria-label="Allenatore"
                         >
                           🧑
@@ -9957,25 +9966,25 @@ export function ArenaTab({
                           size="sm"
                         />
                       ) : (
-                        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#1c222e] text-[10px] font-bold text-slate-400">
+                        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[var(--pr-surface-alt)] text-[10px] font-bold text-[var(--pr-text-muted)]">
                           #{idx + 1}
                         </span>
                       )}
                       <div className="min-w-0">
                         <div className="flex items-center gap-1">
-                          <span className="font-mono-num text-[10px] font-bold text-amber-300">
+                          <span className="font-mono-num text-[10px] font-bold text-[var(--pr-accent-gold)]">
                             #{idx + 1}
                           </span>
-                          <span className="truncate font-bold text-slate-100">
+                          <span className="truncate font-bold text-[var(--pr-text)]">
                             {entry.displayName}
                           </span>
                         </div>
-                        <div className="font-mono-num text-[10px] text-slate-400">
-                          Iniz. <strong className="text-amber-200">{entry.initiativeTotal}</strong>{' '}
+                        <div className="font-mono-num text-[10px] text-[var(--pr-text-muted)]">
+                          Iniz. <strong className="text-[var(--pr-accent-gold)]">{entry.initiativeTotal}</strong>{' '}
                           ({entry.baseInitiative}+{entry.initiativeDie})
                         </div>
                         {isTrainerEntry && (
-                          <div className="font-mono-num text-[10px] text-sky-300">
+                          <div className="font-mono-num text-[10px] text-[var(--pr-accent-sky)]">
                             {normSelfTrainer
                               ? `PS ${normSelfTrainer.currentHp ?? (normSelfTrainer.vitality + 4)}/${normSelfTrainer.vitality + 4} • PV ${normSelfTrainer.currentWill ?? (normSelfTrainer.insight + 2)}/${normSelfTrainer.insight + 2}`
                               : 'Allenatore'}
@@ -9989,7 +9998,7 @@ export function ArenaTab({
                       onClick={() => handleRemoveCombatantFromTracker(entry.refId)}
                       aria-label={`Rimuovi ${entry.displayName} dalla barra turni`}
                       title="Rimuovi dalla barra turni"
-                      className="rounded p-0.5 text-slate-500 hover:bg-slate-700/40 hover:text-rose-300"
+                      className="rounded p-0.5 text-[var(--pr-text-subtle)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-accent-crimson)]"
                     >
                       <X className="h-3.5 w-3.5" aria-hidden="true" />
                     </button>
@@ -9998,61 +10007,61 @@ export function ArenaTab({
                   {/* Badge di stato */}
                   <div className="flex flex-wrap items-center gap-1">
                     {isCurrent && (
-                      <span className="rounded bg-emerald-500 px-1.5 py-0.5 text-[10px] font-bold text-slate-950">
+                      <span className="rounded bg-[var(--pr-accent-emerald)] px-1.5 py-0.5 text-[10px] font-bold text-[#141923]">
                         DI TURNO
                       </span>
                     )}
                     {isTrainerEntry && (
-                      <span className="rounded bg-sky-500/25 px-1.5 py-0.5 text-[10px] font-semibold text-sky-200">
+                      <span className="rounded bg-[var(--pr-accent-sky)]/25 px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-sky)]">
                         Allenatore
                       </span>
                     )}
                     {isKo && (
-                      <span className="rounded bg-rose-600/80 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                      <span className="rounded bg-[var(--pr-accent-crimson)]/80 px-1.5 py-0.5 text-[10px] font-bold text-white">
                         KO
                       </span>
                     )}
                     {!isKo && entry.turnCompleted && (
-                      <span className="rounded bg-slate-700/80 px-1.5 py-0.5 text-[10px] font-semibold text-slate-300">
+                      <span className="rounded bg-[var(--pr-surface-alt)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-text-muted)]">
                         Ha agito
                       </span>
                     )}
                     {!isKo && !entry.turnCompleted && entry.delayed && (
-                      <span className="rounded bg-amber-500/25 px-1.5 py-0.5 text-[10px] font-semibold text-amber-200">
+                      <span className="rounded bg-[var(--pr-accent-gold)]/25 px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-gold)]">
                         Ritardato
                       </span>
                     )}
                     {isFlinched && (
-                      <span className="rounded bg-rose-500/25 px-1.5 py-0.5 text-[10px] font-semibold text-rose-200">
+                      <span className="rounded bg-[var(--pr-accent-crimson)]/25 px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-crimson)]">
                         Tentennato
                       </span>
                     )}
                     {isRecharging && (
-                      <span className="rounded bg-purple-500/25 px-1.5 py-0.5 text-[10px] font-semibold text-purple-200">
+                      <span className="rounded bg-[var(--pr-accent-violet)]/25 px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-violet)]">
                         Ricarica
                       </span>
                     )}
                     {pkmn?.chargingMove && (
-                      <span className="rounded bg-amber-500/25 px-1.5 py-0.5 text-[10px] font-semibold text-amber-200">
+                      <span className="rounded bg-[var(--pr-accent-gold)]/25 px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-gold)]">
                         ⚡ Carica: {pkmn.chargingMove.moveNameIt}
                       </span>
                     )}
                     {pkmn?.outOfRange && (
-                      <span className="rounded bg-sky-500/25 px-1.5 py-0.5 text-[10px] font-semibold text-sky-200">
+                      <span className="rounded bg-[var(--pr-accent-sky)]/25 px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-sky)]">
                         🕳️ Fuori Tiro: {pkmn.outOfRange.moveNameIt}
                       </span>
                     )}
                   </div>
 
                   {/* Pallini Azioni usate (X/5) e pulsanti -1 / +1 */}
-                  <div className="flex items-center justify-between gap-1 border-t border-[#222b3b] pt-1.5">
+                  <div className="flex items-center justify-between gap-1 border-t border-[var(--pr-border)] pt-1.5">
                     <div
                       className="flex items-center gap-1"
                       title={`Azioni usate nel Round: ${entry.actionsUsed}/${SOFT_MAX_ACTIONS_PER_ROUND}`}
                     >
                       <span
                         className={`text-[11px] tracking-tight ${
-                          overLimit ? 'text-amber-300' : 'text-sky-300'
+                          overLimit ? 'text-[var(--pr-accent-gold)]' : 'text-[var(--pr-accent-sky)]'
                         }`}
                         aria-hidden="true"
                       >
@@ -10064,7 +10073,7 @@ export function ArenaTab({
                       </span>
                       <span
                         className={`font-mono-num text-[10px] font-bold ${
-                          overLimit ? 'text-amber-300' : 'text-slate-300'
+                          overLimit ? 'text-[var(--pr-accent-gold)]' : 'text-[var(--pr-text-muted)]'
                         }`}
                       >
                         {entry.actionsUsed}/{SOFT_MAX_ACTIONS_PER_ROUND}
@@ -10076,7 +10085,7 @@ export function ArenaTab({
                         onClick={() => handleAdjustTrackerActions(entry.refId, -1)}
                         disabled={entry.actionsUsed <= 0}
                         aria-label={`Riduci azioni di ${entry.displayName}`}
-                        className="font-mono-num rounded border border-[#303a4f] bg-[#151922] px-1.5 py-0.5 text-[10px] font-bold text-slate-300 hover:bg-[#222b3b] disabled:opacity-35"
+                        className="font-mono-num rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] disabled:opacity-35"
                       >
                         -1
                       </button>
@@ -10084,7 +10093,7 @@ export function ArenaTab({
                         type="button"
                         onClick={() => handleAdjustTrackerActions(entry.refId, 1)}
                         aria-label={`Aumenta azioni di ${entry.displayName}`}
-                        className="font-mono-num rounded border border-[#303a4f] bg-[#151922] px-1.5 py-0.5 text-[10px] font-bold text-slate-300 hover:bg-[#222b3b]"
+                        className="font-mono-num rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)]"
                       >
                         +1
                       </button>
@@ -10095,6 +10104,7 @@ export function ArenaTab({
             })}
           </div>
         )}
+        </div>
       </section>
 
       {/* Pannello Master Reazioni Parallele (Blocco 2.4-C) */}
@@ -10135,12 +10145,12 @@ export function ArenaTab({
             <section
               aria-label="Reazioni in Parallelo"
               role="status"
-              className="space-y-2.5 rounded-2xl border border-sky-400/60 bg-sky-500/15 px-4 py-3 text-xs text-sky-100 shadow-sm"
+              className="space-y-2.5 rounded-2xl border border-[var(--pr-accent-sky)]/60 bg-[var(--pr-accent-sky)]/15 px-4 py-3 text-xs text-[var(--pr-accent-sky)] shadow-sm"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-2 font-bold">
                   <Shield
-                    className="h-4 w-4 shrink-0 text-sky-300"
+                    className="h-4 w-4 shrink-0 text-[var(--pr-accent-sky)]"
                     aria-hidden="true"
                   />
                   <span>
@@ -10148,7 +10158,7 @@ export function ArenaTab({
                     risolte)
                   </span>
                   {firstPrompt && (
-                    <span className="font-normal text-sky-200/85">
+                    <span className="font-normal text-[var(--pr-accent-sky)]/85">
                       — {firstPrompt.attackerName} usa {firstPrompt.moveName} (
                       {firstPrompt.isNeverMiss
                         ? 'colpo sicuro'
@@ -10159,14 +10169,14 @@ export function ArenaTab({
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   {pendingCount > 0 && (
-                    <span className="inline-flex items-center gap-1 rounded-full border border-amber-400/45 bg-amber-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-amber-200">
+                    <span className="inline-flex items-center gap-1 rounded-full border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/15 px-2.5 py-0.5 text-[11px] font-semibold text-[var(--pr-accent-gold)]">
                       ⏳ {pendingCount} in attesa (puoi comunque risolvere)
                     </span>
                   )}
                   <button
                     type="button"
                     onClick={handleClearParallelReactions}
-                    className="rounded-lg border border-sky-300/40 bg-[#10141c] px-2.5 py-1 text-[11px] font-semibold text-sky-100 hover:bg-sky-500/20"
+                    className="rounded-lg border border-[var(--pr-accent-sky)]/40 bg-[var(--pr-surface-inset)] px-2.5 py-1 text-[11px] font-semibold text-[var(--pr-accent-sky)] hover:bg-[var(--pr-accent-sky)]/20"
                   >
                     Pulisci reazioni
                   </button>
@@ -10179,19 +10189,19 @@ export function ArenaTab({
                   return (
                     <div
                       key={pr.id}
-                      className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-sky-400/30 bg-[#10141c]/90 px-3 py-2"
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--pr-accent-sky)]/30 bg-[var(--pr-surface-inset)]/90 px-3 py-2"
                     >
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-bold text-slate-100">
+                        <span className="font-bold text-[var(--pr-text)]">
                           {pr.defenderName}
                         </span>
                         <span
                           className={`rounded-md px-2 py-0.5 text-[11px] font-semibold ${
                             isPending
-                              ? 'bg-amber-500/20 text-amber-200'
+                              ? 'bg-[var(--pr-accent-gold)]/20 text-[var(--pr-accent-gold)]'
                               : pr.reactionNegatedHit
-                                ? 'bg-emerald-500/20 text-emerald-200'
-                                : 'bg-sky-500/20 text-sky-200'
+                                ? 'bg-[var(--pr-accent-emerald)]/20 text-[var(--pr-accent-emerald)]'
+                                : 'bg-[var(--pr-accent-sky)]/20 text-[var(--pr-accent-sky)]'
                           }`}
                         >
                           {formatReactionOutcome(pr)}
@@ -10204,7 +10214,7 @@ export function ArenaTab({
                           onClick={() =>
                             handleQuickResolveParallelReaction(pr, 'evasion')
                           }
-                          className="rounded-lg bg-sky-500 px-2.5 py-1 text-[11px] font-bold text-slate-950 hover:bg-sky-400 disabled:opacity-40"
+                          className="rounded-lg bg-[var(--pr-accent-sky)] px-2.5 py-1 text-[11px] font-bold text-[#141923] hover:bg-[var(--pr-accent-sky)]/90 disabled:opacity-40"
                         >
                           Schiva
                         </button>
@@ -10213,7 +10223,7 @@ export function ArenaTab({
                           onClick={() =>
                             handleQuickResolveParallelReaction(pr, 'shield')
                           }
-                          className="rounded-lg border border-indigo-400/50 bg-indigo-500/20 px-2.5 py-1 text-[11px] font-bold text-indigo-100 hover:bg-indigo-500/30"
+                          className="rounded-lg border border-[var(--pr-accent-violet)]/50 bg-[var(--pr-accent-violet)]/20 px-2.5 py-1 text-[11px] font-bold text-[var(--pr-accent-violet)] hover:bg-[var(--pr-accent-violet)]/30"
                         >
                           Scudo
                         </button>
@@ -10222,7 +10232,7 @@ export function ArenaTab({
                           onClick={() =>
                             handleQuickResolveParallelReaction(pr, 'take_hit')
                           }
-                          className="rounded-lg border border-slate-500/60 bg-[#151922] px-2.5 py-1 text-[11px] font-semibold text-slate-200 hover:bg-[#1c222e]"
+                          className="rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2.5 py-1 text-[11px] font-semibold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
                         >
                           Incassa
                         </button>
@@ -10284,13 +10294,13 @@ export function ArenaTab({
             <section
               aria-label="Finestra di Reazione Automatica"
               role="status"
-              className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-sky-400/60 bg-sky-500/15 px-4 py-3 text-xs text-sky-100 shadow-sm"
+              className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--pr-accent-sky)]/60 bg-[var(--pr-accent-sky)]/15 px-4 py-3 text-xs text-[var(--pr-accent-sky)] shadow-sm"
             >
               {isMasterControlledDefender ? (
                 <>
                   <div className="flex items-center gap-2 font-semibold">
                     <Shield
-                      className="h-4 w-4 shrink-0 text-sky-300"
+                      className="h-4 w-4 shrink-0 text-[var(--pr-accent-sky)]"
                       aria-hidden="true"
                     />
                     <span>
@@ -10308,7 +10318,7 @@ export function ArenaTab({
                       type="button"
                       disabled={Boolean(pending.isNeverMiss)}
                       onClick={() => handleReaction('evasion')}
-                      className="inline-flex items-center gap-1 rounded-lg bg-sky-500 px-3 py-1.5 text-xs font-bold text-slate-950 hover:bg-sky-400 disabled:opacity-40"
+                      className="inline-flex items-center gap-1 rounded-lg bg-[var(--pr-accent-sky)] px-3 py-1.5 text-xs font-bold text-[#141923] hover:bg-[var(--pr-accent-sky)]/90 disabled:opacity-40"
                     >
                       <span>Schiva</span>
                     </button>
@@ -10316,7 +10326,7 @@ export function ArenaTab({
                       type="button"
                       disabled={selectedMove?.category === 'Support'}
                       onClick={() => handleReaction('clash')}
-                      className="inline-flex items-center gap-1 rounded-lg border border-sky-400/50 bg-[#151922] px-3 py-1.5 text-xs font-bold text-sky-100 hover:bg-[#1e2636] disabled:opacity-40"
+                      className="inline-flex items-center gap-1 rounded-lg border border-[var(--pr-accent-sky)]/50 bg-[var(--pr-surface)] px-3 py-1.5 text-xs font-bold text-[var(--pr-accent-sky)] hover:bg-[var(--pr-surface-hover)] disabled:opacity-40"
                     >
                       <span>Contrasta</span>
                     </button>
@@ -10336,8 +10346,8 @@ export function ArenaTab({
                           onClick={() => handleUseDefenderReactionMove(rm)}
                           className={`rounded-lg border px-2.5 py-1.5 text-xs font-bold ${
                             pr.targetImmune
-                              ? 'border-amber-400/55 bg-amber-500/15 text-amber-100 hover:bg-amber-500/25'
-                              : 'border-indigo-400/50 bg-indigo-500/20 text-indigo-100 hover:bg-indigo-500/30'
+                              ? 'border-[var(--pr-accent-gold)]/55 bg-[var(--pr-accent-gold)]/15 text-[var(--pr-accent-gold)] hover:bg-[var(--pr-accent-gold)]/25'
+                              : 'border-[var(--pr-accent-violet)]/50 bg-[var(--pr-accent-violet)]/20 text-[var(--pr-accent-violet)] hover:bg-[var(--pr-accent-violet)]/30'
                           }`}
                         >
                           {rm.nameIt}
@@ -10355,7 +10365,7 @@ export function ArenaTab({
                           summary: 'Incassa il colpo',
                         })
                       }
-                      className="rounded-lg border border-slate-500/60 bg-[#10141c] px-3 py-1.5 text-xs font-semibold text-slate-200 hover:bg-[#1c222e]"
+                      className="rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-3 py-1.5 text-xs font-semibold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
                     >
                       Incassa
                     </button>
@@ -10365,7 +10375,7 @@ export function ArenaTab({
                 <>
                   <div className="flex items-center gap-2 font-semibold">
                     <Clock
-                      className="h-4 w-4 shrink-0 animate-pulse text-amber-300"
+                      className="h-4 w-4 shrink-0 animate-pulse text-[var(--pr-accent-gold)]"
                       aria-hidden="true"
                     />
                     <span>
@@ -10387,7 +10397,7 @@ export function ArenaTab({
                         summary: 'Procede senza reazione',
                       })
                     }
-                    className="rounded-lg border border-amber-400/55 bg-amber-500/20 px-3 py-1.5 text-xs font-bold text-amber-100 hover:bg-amber-500/30"
+                    className="rounded-lg border border-[var(--pr-accent-gold)]/55 bg-[var(--pr-accent-gold)]/20 px-3 py-1.5 text-xs font-bold text-[var(--pr-accent-gold)] hover:bg-[var(--pr-accent-gold)]/30"
                   >
                     Procedi senza reazione (Incassa)
                   </button>
@@ -10401,21 +10411,21 @@ export function ArenaTab({
       {pendingPivotSwitch && (
         <section
           aria-label="Cambio Pivot pendente"
-          className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-sky-400/50 bg-sky-500/15 px-4 py-3 text-xs text-sky-100"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--pr-accent-sky)]/50 bg-[var(--pr-accent-sky)]/15 px-4 py-3 text-xs text-[var(--pr-accent-sky)]"
         >
           <div className="space-y-1">
-            <div className="flex flex-wrap items-center gap-2 font-bold text-sky-200">
+            <div className="flex flex-wrap items-center gap-2 font-bold text-[var(--pr-accent-sky)]">
               <span>
                 🔄 Cambio Pivot pendente ({pendingPivotSwitch.moveNameIt}) —{' '}
                 {pendingPivotSwitch.fromNickname}
               </span>
               {pendingPivotSwitch.isBatonPass && (
-                <span className="inline-flex items-center rounded-md border border-violet-400/60 bg-violet-500/25 px-2 py-0.5 text-[10px] font-bold text-violet-100">
+                <span className="inline-flex items-center rounded-md border border-[var(--pr-accent-violet)]/60 bg-[var(--pr-accent-violet)]/25 px-2 py-0.5 text-[10px] font-bold text-[var(--pr-accent-violet)]">
                   🔄 Staffetta: trasferisce modificatori / Sostituto / Parassiseme al subentrante
                 </span>
               )}
             </div>
-            <p className="text-[11px] text-sky-100/85">
+            <p className="text-[11px] text-[var(--pr-accent-sky)]/85">
               Seleziona il sostituto per mantenere Iniziativa e Azione #
               {pendingPivotSwitch.savedActionNumber}
               {pendingPivotSwitch.isBatonPass &&
@@ -10445,7 +10455,7 @@ export function ArenaTab({
                   outgoingPokemonId: pendingPivotSwitch.outgoingPokemonId,
                 });
               }}
-              className="rounded-lg border border-sky-400/50 bg-[#10141c] px-2.5 py-1.5 text-xs font-medium text-slate-100"
+              className="rounded-lg border border-[var(--pr-accent-sky)]/50 bg-[var(--pr-surface-inset)] px-2.5 py-1.5 text-xs font-medium text-[var(--pr-text)]"
             >
               <option value="">— Scegli sostituto —</option>
               {isLive
@@ -10471,7 +10481,7 @@ export function ArenaTab({
             <button
               type="button"
               onClick={() => setPendingPivotSwitch(null)}
-              className="rounded-lg border border-sky-400/40 bg-[#10141c] px-2.5 py-1.5 text-[11px] font-semibold text-sky-200 hover:bg-sky-500/20"
+              className="rounded-lg border border-[var(--pr-accent-sky)]/40 bg-[var(--pr-surface-inset)] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--pr-accent-sky)] hover:bg-[var(--pr-accent-sky)]/20"
             >
               Salta
             </button>
@@ -10484,15 +10494,15 @@ export function ArenaTab({
         <section
           aria-label="Uscita d'Emergenza"
           role="status"
-          className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-400/60 bg-amber-500/15 px-4 py-3 text-xs text-amber-100"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--pr-accent-gold)]/60 bg-[var(--pr-accent-gold)]/15 px-4 py-3 text-xs text-[var(--pr-accent-gold)]"
         >
           <div className="space-y-0.5">
-            <div className="font-bold text-amber-200">
+            <div className="font-bold text-[var(--pr-accent-gold)]">
               🏃 Uscita d&apos;Emergenza! {pendingEmergencyPivot.fromNickname} è
               sceso ≤ 50% PS e può ritirarsi subito (Cambio Pivot gratuito)
             </div>
             {emergencyPivotCandidates.length === 0 && (
-              <p className="text-[11px] text-amber-100/80">
+              <p className="text-[11px] text-[var(--pr-accent-gold)]/80">
                 Nessun compagno vivo disponibile per il cambio.
               </p>
             )}
@@ -10503,7 +10513,7 @@ export function ArenaTab({
                 key={`emerg-pivot-${cand.refId}`}
                 type="button"
                 onClick={() => handleCompleteEmergencyPivot(cand.refId)}
-                className="rounded-lg border border-amber-300/60 bg-amber-400 px-2.5 py-1.5 text-xs font-bold text-slate-950 hover:bg-amber-300"
+                className="rounded-lg border border-[var(--pr-accent-gold)]/60 bg-[var(--pr-accent-gold)] px-2.5 py-1.5 text-xs font-bold text-[#141923] hover:bg-[var(--pr-accent-gold)]/90"
               >
                 Manda {cand.pokemon.nickname} ({cand.pokemon.currentHp} PS)
               </button>
@@ -10511,7 +10521,7 @@ export function ArenaTab({
             <button
               type="button"
               onClick={() => setPendingEmergencyPivot(null)}
-              className="rounded-lg border border-amber-400/45 bg-[#10141c] px-2.5 py-1.5 text-xs font-semibold text-amber-100 hover:bg-amber-500/20"
+              className="rounded-lg border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-surface-inset)] px-2.5 py-1.5 text-xs font-semibold text-[var(--pr-accent-gold)] hover:bg-[var(--pr-accent-gold)]/20"
             >
               Ignora / Resta in campo
             </button>
@@ -10524,7 +10534,7 @@ export function ArenaTab({
         <section
           aria-label="Avviso Disobbedienza"
           role="status"
-          className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-500/45 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-100"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/10 px-4 py-2.5 text-xs text-[var(--pr-accent-gold)]"
         >
           <div>
             <span className="font-bold">⚠️ Rischio Disobbedienza:</span>{' '}
@@ -10534,7 +10544,7 @@ export function ArenaTab({
           <button
             type="button"
             onClick={handleRollCombatDisobedience}
-            className="rounded-lg bg-amber-500/25 px-3 py-1 text-xs font-bold text-amber-50 hover:bg-amber-500/35"
+            className="rounded-lg bg-[var(--pr-accent-gold)]/25 px-3 py-1 text-xs font-bold text-[var(--pr-accent-gold)] hover:bg-[var(--pr-accent-gold)]/35"
           >
             🎲 Tira Obbedienza
           </button>
@@ -10544,14 +10554,14 @@ export function ArenaTab({
       {/* IL CAMPO — Battle HUD Videogioco (1v1 / 2v2 / Orda con badge Allenatore/PNG/Selvatico e selezione 1-clic) */}
       <section
         aria-label="Il Campo di Battaglia"
-        className="space-y-3 rounded-2xl border border-[#283142] bg-gradient-to-b from-[#171d29] to-[#121620] p-4 shadow-sm"
+        className="space-y-3 rounded-2xl border border-[var(--pr-border)] bg-gradient-to-b from-[var(--pr-surface)] to-[var(--pr-surface-inset)] p-4 shadow-sm"
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <span className="text-xs font-bold uppercase tracking-wider text-slate-300">
+            <span className="text-xs font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
               🏟️ Il Campo
             </span>
-            <span className="rounded-full border border-[#303a4f] bg-[#10141c] px-2 py-0.5 text-[10px] font-semibold text-slate-300">
+            <span className="rounded-full border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-2 py-0.5 text-[10px] font-semibold text-[var(--pr-text-muted)]">
               {battleSides.format === '1v1'
                 ? '1v1'
                 : battleSides.format === '2v2'
@@ -10559,9 +10569,9 @@ export function ArenaTab({
                   : `Orda (${battleSides.allySideIds.length} vs ${battleSides.foeSideIds.length})`}
             </span>
           </div>
-          <span className="text-[11px] text-slate-400">
+          <span className="text-[11px] text-[var(--pr-text-muted)]">
             Tocca una card per metterla subito{' '}
-            <strong className="text-amber-300">🎯 In azione</strong>
+            <strong className="text-[var(--pr-accent-gold)]">🎯 In azione</strong>
           </span>
         </div>
 
@@ -10635,18 +10645,18 @@ export function ArenaTab({
                   }}
                   className={`flex flex-col justify-between gap-2.5 rounded-2xl border p-3.5 transition-all ${
                     isActing
-                      ? 'border-amber-400/75 bg-amber-500/10 shadow-[0_0_0_1px_rgba(251,191,36,0.25)]'
-                      : 'cursor-pointer border-[#2e394f] bg-[#151922] hover:border-sky-400/60 hover:bg-[#1a2130]'
+                      ? 'border-[var(--pr-accent-gold)] bg-[var(--pr-accent-gold)]/10 ring-2 ring-[var(--pr-accent-gold)]/40'
+                      : 'cursor-pointer border-[var(--pr-border)] bg-[var(--pr-surface)] hover:border-[var(--pr-accent-teal)]/70 hover:bg-[var(--pr-surface-hover)]'
                   }`}
                 >
                   <div className="flex flex-wrap items-center justify-between gap-1.5">
                     <span
                       className={`rounded-md px-2 py-0.5 text-[11px] font-bold tracking-wide ${
                         ownerBadge.kind === 'npc'
-                          ? 'border border-purple-400/45 bg-purple-500/20 text-purple-100'
+                          ? 'border border-[var(--pr-accent-violet)]/45 bg-[var(--pr-accent-violet)]/20 text-[var(--pr-accent-violet)]'
                           : ownerBadge.kind === 'wild'
-                            ? 'border border-amber-400/45 bg-amber-500/20 text-amber-100'
-                            : 'border border-sky-400/45 bg-sky-500/20 text-sky-100'
+                            ? 'border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/20 text-[var(--pr-accent-gold)]'
+                            : 'border border-[var(--pr-accent-sky)]/45 bg-[var(--pr-accent-sky)]/20 text-[var(--pr-accent-sky)]'
                       }`}
                     >
                       {ownerBadge.kind === 'npc'
@@ -10659,8 +10669,8 @@ export function ArenaTab({
                       <span
                         className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
                           isActing
-                            ? 'bg-amber-400 text-slate-950'
-                            : 'border border-sky-400/40 bg-sky-500/15 text-sky-200'
+                            ? 'bg-[var(--pr-accent-gold)] text-[#141923]'
+                            : 'border border-[var(--pr-accent-teal)]/50 bg-[var(--pr-accent-teal)]/15 text-[var(--pr-accent-teal)]'
                         }`}
                       >
                         {isActing ? '🎯 In azione' : '⊕ Bersaglio'}
@@ -10674,7 +10684,7 @@ export function ArenaTab({
                               handleSelectSlotAsAttacker(slot.refId);
                             }
                           }}
-                          className="rounded-md border border-amber-400/50 bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold text-amber-200 hover:bg-amber-400 hover:text-slate-950"
+                          className="rounded-md border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/15 px-2 py-0.5 text-[10px] font-bold text-[var(--pr-accent-gold)] hover:bg-[var(--pr-accent-gold)]/90 hover:text-[#141923]"
                         >
                           Usa ora
                         </button>
@@ -10698,10 +10708,10 @@ export function ArenaTab({
                             size="md"
                           />
                           <div className="min-w-0">
-                            <div className="font-display truncate text-base font-bold text-slate-100">
+                            <div className="font-display truncate text-base font-bold text-[var(--pr-text)]">
                               {displayName}
                               {isKo && (
-                                <span className="ml-1.5 rounded bg-rose-500/25 px-1.5 py-0.5 text-[10px] font-bold text-rose-200">
+                                <span className="ml-1.5 rounded bg-[var(--pr-accent-crimson)]/25 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-crimson)]">
                                   KO
                                 </span>
                               )}
@@ -10725,27 +10735,35 @@ export function ArenaTab({
                         </div>
 
                         <div className="shrink-0 text-right">
-                          <div className="font-mono-num text-xs font-bold text-slate-100">
-                            {hp}/{maxHp} PS
+                          <div className="font-mono-num inline-flex items-center justify-end gap-1 text-xs font-bold text-[var(--pr-text)]">
+                            <HpHeartIcon size={13} className="text-[var(--pr-accent-crimson)]" />
+                            <span>
+                              {hp}/{maxHp} PS
+                            </span>
                           </div>
-                          <div className="font-mono-num text-[11px] font-semibold text-violet-300">
-                            {slot.pkmn.currentWill}/{slot.derived?.maxWill ?? 0}{' '}
-                            PV
+                          <div className="font-mono-num flex items-center justify-end gap-1 text-[11px] font-semibold text-[var(--pr-accent-violet)]">
+                            <WillShieldIcon size={12} className="text-[var(--pr-accent-violet)]" />
+                            <span>
+                              {slot.pkmn.currentWill}/{slot.derived?.maxWill ?? 0}{' '}
+                              PV
+                            </span>
                           </div>
                         </div>
                       </div>
 
                       <div className="space-y-1">
-                        <div className="h-2 w-full overflow-hidden rounded-full bg-slate-800">
+                        <div className="pr-hp-track">
                           <div
-                            className={`h-full transition-all ${
-                              hpPct <= 25
-                                ? 'bg-rose-500'
-                                : hpPct <= 50
-                                  ? 'bg-amber-400'
-                                  : 'bg-emerald-400'
-                            }`}
-                            style={{ width: `${hpPct}%` }}
+                            className="pr-hp-fill"
+                            style={{
+                              width: `${hpPct}%`,
+                              backgroundColor:
+                                hpPct <= 25
+                                  ? 'var(--pr-hp-low)'
+                                  : hpPct <= 50
+                                    ? 'var(--pr-hp-mid)'
+                                    : 'var(--pr-hp-high)',
+                            }}
                           />
                         </div>
                         {(slot.pkmn.statuses.length > 0 ||
@@ -10755,18 +10773,20 @@ export function ArenaTab({
                             {slot.pkmn.statuses.map((st) => (
                               <span
                                 key={`${slot.side}-st-${st.id}`}
-                                className="rounded bg-purple-500/25 px-1.5 py-0.5 text-[10px] font-bold text-purple-200"
+                                className="inline-flex items-center gap-1 rounded bg-[var(--pr-accent-violet)]/20 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-violet)]"
                               >
-                                {STATUS_LABELS_IT[st.id]}
+                                <StatusIcon status={st.id} size={11} />
+                                <span>{STATUS_LABELS_IT[st.id]}</span>
                               </span>
                             ))}
                             {slot.pkmn.flinched && (
-                              <span className="rounded bg-rose-500/25 px-1.5 py-0.5 text-[10px] font-bold text-rose-200">
-                                ⚡ Tentennamento
+                              <span className="inline-flex items-center gap-1 rounded bg-[var(--pr-accent-crimson)]/20 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-crimson)]">
+                                <StatusIcon status="flinch" size={11} />
+                                <span>Tentennamento</span>
                               </span>
                             )}
                             {(slot.pkmn.substituteHp ?? 0) > 0 && (
-                              <span className="rounded bg-cyan-500/20 px-1.5 py-0.5 text-[10px] font-bold text-cyan-200">
+                              <span className="rounded bg-[var(--pr-accent-sky)]/20 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-sky)]">
                                 🧸 Sostituto ({slot.pkmn.substituteHp} PS)
                               </span>
                             )}
@@ -10775,7 +10795,7 @@ export function ArenaTab({
                       </div>
                     </>
                   ) : (
-                    <p className="py-3 text-xs text-slate-400">
+                    <p className="py-3 text-xs text-[var(--pr-text-muted)]">
                       Nessun Pokémon schierato. Vai su{' '}
                       <strong>🔄 Cambio &amp; Schieramento</strong>.
                     </p>
@@ -10792,21 +10812,21 @@ export function ArenaTab({
                   side: 'ally' as BattleSide,
                   title: 'Lato Alleati',
                   ids: battleSides.allySideIds,
-                  borderClass: 'border-sky-400/30',
-                  headerClass: 'text-sky-300',
+                  borderClass: 'border-[var(--pr-accent-sky)]/30',
+                  headerClass: 'text-[var(--pr-accent-sky)]',
                 },
                 {
                   side: 'foe' as BattleSide,
                   title: 'Lato Avversari / Orda',
                   ids: battleSides.foeSideIds,
-                  borderClass: 'border-rose-400/30',
-                  headerClass: 'text-rose-300',
+                  borderClass: 'border-[var(--pr-accent-crimson)]/30',
+                  headerClass: 'text-[var(--pr-accent-crimson)]',
                 },
               ] as const
             ).map((column) => (
               <div
                 key={`hud-multi-${column.side}`}
-                className={`space-y-2 rounded-xl border ${column.borderClass} bg-[#10141c]/80 p-2.5`}
+                className={`space-y-2 rounded-xl border ${column.borderClass} bg-[var(--pr-surface-inset)]/80 p-2.5`}
               >
                 <div
                   className={`flex items-center justify-between text-[11px] font-bold uppercase tracking-wider ${column.headerClass}`}
@@ -10815,7 +10835,7 @@ export function ArenaTab({
                   <span>{column.ids.length} in campo</span>
                 </div>
                 {column.ids.length === 0 ? (
-                  <p className="text-[11px] text-slate-400">
+                  <p className="text-[11px] text-[var(--pr-text-muted)]">
                     Nessun combattente schierato su questo lato.
                   </p>
                 ) : (
@@ -10859,22 +10879,22 @@ export function ArenaTab({
                       return (
                         <div
                           key={`hud-slot-${column.side}-${slotRefId}`}
-                          className={`flex flex-col justify-between gap-2 rounded-xl border p-2.5 transition-colors ${
+                          className={`flex flex-col justify-between gap-2 rounded-xl border p-2.5 transition-all ${
                             isCurrentAttacker
-                              ? 'border-amber-400/75 bg-amber-500/10'
+                              ? 'border-[var(--pr-accent-gold)] bg-[var(--pr-accent-gold)]/10 ring-2 ring-[var(--pr-accent-gold)]/40'
                               : isCurrentTarget
-                                ? 'border-emerald-400/65 bg-emerald-500/10'
-                                : 'border-[#283142] bg-[#151922]'
+                                ? 'border-[var(--pr-accent-teal)] bg-[var(--pr-accent-teal)]/10 ring-2 ring-[var(--pr-accent-teal)]/35'
+                                : 'border-[var(--pr-border)] bg-[var(--pr-surface)]'
                           }`}
                         >
                           <div className="flex items-center justify-between gap-1">
                             <span
                               className={`truncate rounded px-1.5 py-0.5 text-[10px] font-bold ${
                                 slotOwnerBadge.kind === 'npc'
-                                  ? 'bg-purple-500/20 text-purple-200'
+                                  ? 'bg-[var(--pr-accent-violet)]/20 text-[var(--pr-accent-violet)]'
                                   : slotOwnerBadge.kind === 'wild'
-                                    ? 'bg-amber-500/20 text-amber-200'
-                                    : 'bg-sky-500/20 text-sky-200'
+                                    ? 'bg-[var(--pr-accent-gold)]/20 text-[var(--pr-accent-gold)]'
+                                    : 'bg-[var(--pr-accent-sky)]/20 text-[var(--pr-accent-sky)]'
                               }`}
                             >
                               {slotOwnerBadge.kind === 'npc'
@@ -10890,7 +10910,7 @@ export function ArenaTab({
                               onClick={() =>
                                 handleRemoveSlotFromSide(column.side, slotRefId)
                               }
-                              className="rounded p-0.5 text-slate-400 hover:bg-slate-700/60 hover:text-white"
+                              className="rounded p-0.5 text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]"
                             >
                               <X className="h-3.5 w-3.5" aria-hidden="true" />
                             </button>
@@ -10899,18 +10919,21 @@ export function ArenaTab({
                           <div className="flex items-center gap-2">
                             {sp && <PokemonSprite species={sp} size="sm" />}
                             <div className="min-w-0">
-                              <div className="truncate text-xs font-bold text-slate-100">
+                              <div className="font-display truncate text-xs font-bold text-[var(--pr-text)]">
                                 {slotDisplayName}
                               </div>
-                              <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-slate-300">
-                                <span className="font-mono-num">
+                              <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-[var(--pr-text-muted)]">
+                                <span className="font-mono-num inline-flex items-center gap-0.5">
+                                  <HpHeartIcon size={10} className="text-[var(--pr-accent-crimson)]" />
                                   {mon.currentHp}/{maxHp} PS
                                 </span>
-                                <span className="font-mono-num text-violet-300">
+                                <span className="font-mono-num inline-flex items-center gap-0.5 text-[var(--pr-accent-violet)]">
+                                  <WillShieldIcon size={10} className="text-[var(--pr-accent-violet)]" />
                                   {mon.currentWill} PV
                                 </span>
                                 {mon.statuses[0] && (
-                                  <span className="rounded bg-purple-500/25 px-1 py-0.5 text-[9px] font-bold text-purple-200">
+                                  <span className="inline-flex items-center gap-0.5 rounded bg-[var(--pr-accent-violet)]/20 px-1 py-0.5 text-[9px] font-bold text-[var(--pr-accent-violet)]">
+                                    <StatusIcon status={mon.statuses[0].id} size={10} />
                                     {STATUS_LABELS_IT[mon.statuses[0].id]}
                                   </span>
                                 )}
@@ -10918,16 +10941,18 @@ export function ArenaTab({
                             </div>
                           </div>
 
-                          <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
+                          <div className="pr-hp-track">
                             <div
-                              className={`h-full transition-all ${
-                                hpPct <= 25
-                                  ? 'bg-rose-500'
-                                  : hpPct <= 50
-                                    ? 'bg-amber-400'
-                                    : 'bg-emerald-400'
-                              }`}
-                              style={{ width: `${hpPct}%` }}
+                              className="pr-hp-fill"
+                              style={{
+                                width: `${hpPct}%`,
+                                backgroundColor:
+                                  hpPct <= 25
+                                    ? 'var(--pr-hp-low)'
+                                    : hpPct <= 50
+                                      ? 'var(--pr-hp-mid)'
+                                      : 'var(--pr-hp-high)',
+                              }}
                             />
                           </div>
 
@@ -10937,14 +10962,14 @@ export function ArenaTab({
                             redirectAbility) && (
                             <div className="flex flex-wrap gap-1">
                               {isKo && (
-                                <span className="rounded bg-rose-500/25 px-1.5 py-0.5 text-[10px] font-bold text-rose-200">
+                                <span className="rounded bg-[var(--pr-accent-crimson)]/25 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-crimson)]">
                                   💀 KO
                                 </span>
                               )}
                               {slotRedirs.map((r) => (
                                 <span
                                   key={`hud-r-${r.refId}-${r.kind}`}
-                                  className="rounded bg-amber-500/25 px-1.5 py-0.5 text-[10px] font-bold text-amber-200"
+                                  className="rounded bg-[var(--pr-accent-gold)]/25 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-gold)]"
                                 >
                                   {r.kind === 'follow_me'
                                     ? '📣 Sonoqui'
@@ -10954,17 +10979,17 @@ export function ArenaTab({
                                 </span>
                               ))}
                               {telepathy && (
-                                <span className="rounded bg-fuchsia-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-fuchsia-200">
+                                <span className="rounded bg-[var(--pr-accent-violet)]/20 px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-violet)]">
                                   🧠 Telepatia
                                 </span>
                               )}
                               {redirectAbility === 'lightning-rod' && (
-                                <span className="rounded bg-yellow-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-yellow-200">
+                                <span className="rounded bg-[var(--pr-accent-gold)]/20 px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-gold)]">
                                   ⚡ Parafulmine
                                 </span>
                               )}
                               {redirectAbility === 'storm-drain' && (
-                                <span className="rounded bg-sky-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-sky-200">
+                                <span className="rounded bg-[var(--pr-accent-sky)]/20 px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-sky)]">
                                   💧 Acquascolo
                                 </span>
                               )}
@@ -10979,8 +11004,8 @@ export function ArenaTab({
                               }
                               className={`flex-1 rounded-md border px-2 py-1 text-[10px] font-bold transition-colors ${
                                 isCurrentAttacker
-                                  ? 'border-amber-400 bg-amber-400 text-slate-950'
-                                  : 'border-[#303a4f] bg-[#10141c] text-slate-200 hover:bg-[#1c222e]'
+                                  ? 'border-[var(--pr-accent-gold)] bg-[var(--pr-accent-gold)] text-[#141923]'
+                                  : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]'
                               }`}
                             >
                               {isCurrentAttacker
@@ -10994,8 +11019,8 @@ export function ArenaTab({
                               }
                               className={`flex-1 rounded-md border px-2 py-1 text-[10px] font-bold transition-colors ${
                                 isCurrentTarget
-                                  ? 'border-emerald-400 bg-emerald-500/25 text-emerald-100'
-                                  : 'border-[#303a4f] bg-[#10141c] text-slate-200 hover:bg-[#1c222e]'
+                                  ? 'border-[var(--pr-accent-emerald)] bg-[var(--pr-accent-emerald)]/25 text-[var(--pr-accent-emerald)]'
+                                  : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]'
                               }`}
                             >
                               ⊕ Bersaglio
@@ -11015,22 +11040,22 @@ export function ArenaTab({
       {/* BOX DIALOGO / ULTIMO EVENTO + Cassetto Cronologia & Dadi */}
       <section
         aria-label="Ultimo evento e cronologia lotta"
-        className="rounded-2xl border border-[#283142] bg-[#151922] px-4 py-3 text-xs"
+        className="pr-card px-4 py-3 text-xs"
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="min-w-0 flex-1">
             {activeArena.combatLog.length > 0 ? (
-              <p className="truncate text-slate-100">
-                <span className="font-mono-num mr-2 rounded bg-[#10141c] px-1.5 py-0.5 text-[10px] font-semibold text-amber-300">
+              <p className="truncate text-[var(--pr-text)]">
+                <span className="font-mono-num mr-2 rounded bg-[var(--pr-surface-inset)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-gold)]">
                   R{activeArena.combatLog[0].round}{' '}
                   {activeArena.combatLog[0].timestamp}
                 </span>
                 <span>{activeArena.combatLog[0].text}</span>
               </p>
             ) : (
-              <p className="text-slate-400">
+              <p className="text-[var(--pr-text-muted)]">
                 Pronto alla lotta: seleziona una mossa in{' '}
-                <strong className="text-slate-200">⚔️ Lotta</strong> oppure
+                <strong className="text-[var(--pr-text)]">⚔️ Lotta</strong> oppure
                 tocca un Pokémon sul campo per farlo agire.
               </p>
             )}
@@ -11042,11 +11067,11 @@ export function ArenaTab({
               aria-expanded={showCombatLogDrawer}
               className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
                 showCombatLogDrawer
-                  ? 'border-sky-400/60 bg-sky-500/20 text-sky-100'
-                  : 'border-[#303a4f] bg-[#10141c] text-slate-200 hover:bg-[#1c222e]'
+                  ? 'border-[var(--pr-accent-sky)]/60 bg-[var(--pr-accent-sky)]/20 text-[var(--pr-accent-sky)]'
+                  : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]'
               }`}
             >
-              <ScrollText className="h-3.5 w-3.5" aria-hidden="true" />
+              <D6SuccessIcon size={14} />
               <span>
                 Cronologia &amp; Dadi ({activeArena.combatLog.length})
               </span>
@@ -11055,9 +11080,9 @@ export function ArenaTab({
         </div>
 
         {showCombatLogDrawer && (
-          <div className="mt-3 space-y-2 border-t border-[#283142] pt-3">
+          <div className="mt-3 space-y-2 border-t border-[var(--pr-border)] pt-3">
             <div className="flex items-center justify-between">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+              <span className="font-display text-[11px] font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
                 Registro di Lotta completo
               </span>
               <button
@@ -11066,14 +11091,14 @@ export function ArenaTab({
                   if (isLive) void clearRoomLog();
                   else clearCombatLog();
                 }}
-                className="inline-flex items-center gap-1 rounded-md border border-[#303a4f] bg-[#1c222e] px-2.5 py-1 text-[11px] text-slate-300 hover:bg-[#262f40]"
+                className="inline-flex items-center gap-1 rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-2.5 py-1 text-[11px] text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)]"
               >
                 <Trash2 className="h-3 w-3" aria-hidden="true" />
                 <span>Pulisci</span>
               </button>
             </div>
             {activeArena.combatLog.length === 0 ? (
-              <p className="text-xs text-slate-400">
+              <p className="text-xs text-[var(--pr-text-muted)]">
                 Nessuna azione registrata in questo incontro.
               </p>
             ) : (
@@ -11081,12 +11106,12 @@ export function ArenaTab({
                 {activeArena.combatLog.map((entry) => (
                   <li
                     key={entry.id}
-                    className="flex items-start gap-2 rounded-lg border border-[#202736] bg-[#10141c] px-3 py-1.5"
+                    className="pr-panel-inset flex items-start gap-2 px-3 py-1.5"
                   >
-                    <span className="font-mono-num shrink-0 text-[11px] text-slate-400">
+                    <span className="font-mono-num shrink-0 text-[11px] text-[var(--pr-text-muted)]">
                       [R{entry.round}] {entry.timestamp}
                     </span>
-                    <span className="text-slate-200">{entry.text}</span>
+                    <span className="text-[var(--pr-text)]">{entry.text}</span>
                   </li>
                 ))}
               </ul>
@@ -11099,7 +11124,7 @@ export function ArenaTab({
       <nav
         role="tablist"
         aria-label="Console di battaglia Master"
-        className="grid grid-cols-2 gap-1.5 rounded-2xl border border-[#283142] bg-[#10141c] p-1.5 sm:grid-cols-4"
+        className="grid grid-cols-2 gap-1.5 rounded-2xl border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] p-1.5 sm:grid-cols-4"
       >
         {(
           [
@@ -11117,10 +11142,10 @@ export function ArenaTab({
               role="tab"
               aria-selected={active}
               onClick={() => setMasterArenaTab(tab.id)}
-              className={`rounded-xl px-3 py-2 text-xs font-bold transition-all ${
+              className={`font-display rounded-xl px-3 py-2 text-xs font-bold transition-all ${
                 active
-                  ? 'bg-[#e5484d] text-white shadow-sm'
-                  : 'text-slate-300 hover:bg-[#1a2130] hover:text-white'
+                  ? 'bg-[var(--pr-accent-crimson)] text-white shadow-sm'
+                  : 'text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]'
               }`}
             >
               {tab.label}
@@ -11133,14 +11158,15 @@ export function ArenaTab({
       {masterArenaTab === 'switch' && (
         <section
           aria-label="Cambio rapido squadre"
-          className="space-y-4 rounded-2xl border border-[#283142] bg-[#151922] p-4 text-xs"
+          className="pr-card space-y-4 p-4 text-xs"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h2 className="text-sm font-bold text-slate-100">
-                🔄 Cambio Rapido &amp; Squadre Schierabili
+              <h2 className="font-display flex items-center gap-1.5 text-sm font-bold text-[var(--pr-text)]">
+                <PokeballIcon size={15} className="text-[var(--pr-accent-crimson)]" />
+                <span>Cambio Rapido &amp; Squadre Schierabili</span>
               </h2>
-              <p className="text-[11px] text-slate-400">
+              <p className="text-[11px] text-[var(--pr-text-muted)]">
                 Seleziona con 1 clic qualsiasi Pokémon di PNG, Giocatori o
                 Selvatici come Pokémon in azione o come bersaglio.
               </p>
@@ -11154,7 +11180,7 @@ export function ArenaTab({
                 if (isLive) void swapRoomCombatants();
                 else swapArenaCombatants();
               }}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-amber-400/50 bg-amber-500/15 px-3 py-1.5 text-xs font-bold text-amber-100 hover:bg-amber-500/25"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/15 px-3 py-1.5 text-xs font-bold text-[var(--pr-accent-gold)] hover:bg-[var(--pr-accent-gold)]/25"
             >
               <ArrowLeftRight className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Scambia In azione ↔ Bersaglio</span>
@@ -11163,20 +11189,20 @@ export function ArenaTab({
 
           {activeNpcRoster.length > 0 && (
             <div className="space-y-2">
-              <div className="text-[11px] font-bold uppercase tracking-wider text-purple-300">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--pr-accent-violet)]">
                 🎭 Squadre Allenatori PNG (Subentro 1-clic)
               </div>
               <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
                 {activeNpcRoster.map((npc) => (
                   <div
                     key={`switch-npc-${npc.id}`}
-                    className="space-y-2 rounded-xl border border-purple-500/35 bg-[#10141c] p-3"
+                    className="space-y-2 rounded-xl border border-[var(--pr-accent-violet)]/35 bg-[var(--pr-surface-inset)] p-3"
                   >
                     <div className="flex items-center justify-between">
-                      <span className="font-bold text-purple-100">
+                      <span className="font-display font-bold text-[var(--pr-accent-violet)]">
                         {npc.name}
                       </span>
-                      <span className="text-[10px] text-slate-400">
+                      <span className="font-mono-num text-[10px] text-[var(--pr-text-muted)]">
                         {npc.team.filter((p) => p.currentHp > 0).length}/
                         {npc.team.length} vivi
                       </span>
@@ -11193,16 +11219,23 @@ export function ArenaTab({
                         return (
                           <div
                             key={`switch-npc-mon-${np.instanceId}`}
-                            className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#283142] bg-[#151922] px-2.5 py-1.5"
+                            className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface)] px-2.5 py-1.5"
                           >
-                            <div className="min-w-0">
-                              <span className="font-semibold text-slate-100">
+                            <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                              <span className="font-semibold text-[var(--pr-text)]">
                                 {formatCombatantDisplayName(liveMon, true)}
-                              </span>{' '}
-                              <span className="font-mono-num text-[10px] text-slate-400">
-                                ({liveMon.currentHp} PS ·{' '}
-                                {RANK_CONFIGS[liveMon.rank].nameIt})
                               </span>
+                              <span className="font-mono-num inline-flex items-center gap-0.5 text-[10px] text-[var(--pr-text-muted)]">
+                                <HpHeartIcon size={10} className="text-[var(--pr-accent-crimson)]" />
+                                {liveMon.currentHp} PS ·{' '}
+                                {RANK_CONFIGS[liveMon.rank].nameIt}
+                              </span>
+                              {liveMon.statuses[0] && (
+                                <span className="inline-flex items-center gap-0.5 rounded bg-[var(--pr-accent-violet)]/20 px-1 py-0.5 text-[9px] font-bold text-[var(--pr-accent-violet)]">
+                                  <StatusIcon status={liveMon.statuses[0].id} size={10} />
+                                  {STATUS_LABELS_IT[liveMon.statuses[0].id]}
+                                </span>
+                              )}
                             </div>
                             <div className="flex items-center gap-1">
                               <button
@@ -11215,7 +11248,7 @@ export function ArenaTab({
                                     'attacker',
                                   );
                                 }}
-                                className="rounded bg-amber-500/20 px-2 py-0.5 text-[10px] font-bold text-amber-200 hover:bg-amber-400 hover:text-slate-950 disabled:opacity-45"
+                                className="rounded bg-[var(--pr-accent-gold)]/20 px-2 py-0.5 text-[10px] font-bold text-[var(--pr-accent-gold)] hover:bg-[var(--pr-accent-gold)]/90 hover:text-[#141923] disabled:opacity-45"
                               >
                                 {isInAction ? 'In azione' : '🎯 In azione'}
                               </button>
@@ -11229,7 +11262,7 @@ export function ArenaTab({
                                     'defender',
                                   );
                                 }}
-                                className="rounded bg-sky-500/20 px-2 py-0.5 text-[10px] font-bold text-sky-200 hover:bg-sky-400 hover:text-slate-950 disabled:opacity-45"
+                                className="rounded bg-[var(--pr-accent-sky)]/20 px-2 py-0.5 text-[10px] font-bold text-[var(--pr-accent-sky)] hover:bg-[var(--pr-accent-sky)]/90 hover:text-white disabled:opacity-45"
                               >
                                 {isTarget
                                   ? 'Bersaglio'
@@ -11255,9 +11288,9 @@ export function ArenaTab({
             ).map((group) => (
               <div
                 key={`switch-grp-${group.key}`}
-                className="space-y-1.5 rounded-xl border border-[#283142] bg-[#10141c] p-3"
+                className="pr-panel-inset space-y-1.5 p-3"
               >
-                <div className="text-[11px] font-bold uppercase tracking-wider text-slate-300">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
                   {group.key === 'wild' ? '🌿 Selvatici' : `👤 ${group.label}`}
                 </div>
                 <div className="space-y-1">
@@ -11269,15 +11302,22 @@ export function ArenaTab({
                     return (
                       <div
                         key={`switch-item-${refId}`}
-                        className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#283142] bg-[#151922] px-2.5 py-1.5"
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface)] px-2.5 py-1.5"
                       >
-                        <div className="min-w-0">
-                          <span className="font-semibold text-slate-100">
+                        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                          <span className="font-semibold text-[var(--pr-text)]">
                             {formatCombatantDisplayName(mon)}
-                          </span>{' '}
-                          <span className="font-mono-num text-[10px] text-slate-400">
-                            ({mon.currentHp} PS)
                           </span>
+                          <span className="font-mono-num inline-flex items-center gap-0.5 text-[10px] text-[var(--pr-text-muted)]">
+                            <HpHeartIcon size={10} className="text-[var(--pr-accent-crimson)]" />
+                            {mon.currentHp} PS
+                          </span>
+                          {mon.statuses[0] && (
+                            <span className="inline-flex items-center gap-0.5 rounded bg-[var(--pr-accent-violet)]/20 px-1 py-0.5 text-[9px] font-bold text-[var(--pr-accent-violet)]">
+                              <StatusIcon status={mon.statuses[0].id} size={10} />
+                              {STATUS_LABELS_IT[mon.statuses[0].id]}
+                            </span>
+                          )}
                         </div>
                         <div className="flex items-center gap-1">
                           <button
@@ -11286,7 +11326,7 @@ export function ArenaTab({
                             onClick={() =>
                               handleSwitchCombatant('attacker', refId)
                             }
-                            className="rounded bg-amber-500/20 px-2 py-0.5 text-[10px] font-bold text-amber-200 hover:bg-amber-400 hover:text-slate-950 disabled:opacity-45"
+                            className="rounded bg-[var(--pr-accent-gold)]/20 px-2 py-0.5 text-[10px] font-bold text-[var(--pr-accent-gold)] hover:bg-[var(--pr-accent-gold)]/90 hover:text-[#141923] disabled:opacity-45"
                           >
                             {isInAction ? 'In azione' : '🎯 In azione'}
                           </button>
@@ -11296,7 +11336,7 @@ export function ArenaTab({
                             onClick={() =>
                               handleSwitchCombatant('defender', refId)
                             }
-                            className="rounded bg-sky-500/20 px-2 py-0.5 text-[10px] font-bold text-sky-200 hover:bg-sky-400 hover:text-slate-950 disabled:opacity-45"
+                            className="rounded bg-[var(--pr-accent-sky)]/20 px-2 py-0.5 text-[10px] font-bold text-[var(--pr-accent-sky)] hover:bg-[var(--pr-accent-sky)]/90 hover:text-white disabled:opacity-45"
                           >
                             {isTarget ? 'Bersaglio' : '⊕ Bersaglio'}
                           </button>
@@ -11316,14 +11356,15 @@ export function ArenaTab({
         <section
           id="arena-bag-section"
           aria-label="Azioni rapide, PV, Borsa e Fine Round"
-          className="space-y-3 rounded-2xl border border-[#283142] bg-[#151922] p-4 text-xs"
+          className="pr-card space-y-3 p-4 text-xs"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h2 className="text-sm font-bold text-slate-100">
-                🛡️ Azioni, Reazioni, PV &amp; Borsa in Lotta
+              <h2 className="font-display flex items-center gap-1.5 text-sm font-bold text-[var(--pr-text)]">
+                <WillShieldIcon size={15} className="text-[var(--pr-accent-sky)]" />
+                <span>Azioni, Reazioni, PV &amp; Borsa in Lotta</span>
               </h2>
-              <p className="text-[11px] text-slate-400">
+              <p className="text-[11px] text-[var(--pr-text-muted)]">
                 Reazioni difensive, spesa Punti Volontà, oggetti curativi dalla
                 borsa e chiusura del round.
               </p>
@@ -11331,7 +11372,7 @@ export function ArenaTab({
             <button
               type="button"
               onClick={handleEndRound}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-3.5 py-1.5 text-xs font-bold text-slate-950 hover:bg-amber-400"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--pr-accent-gold)] px-3.5 py-1.5 text-xs font-bold text-[#141923] hover:bg-[var(--pr-accent-gold)]/90"
             >
               <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Chiudi Round / Fine Round (R{activeArena.round})</span>
@@ -11340,8 +11381,8 @@ export function ArenaTab({
 
           <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
             {/* Reazioni rapide & PV */}
-            <div className="space-y-2 rounded-xl border border-[#283142] bg-[#10141c] p-3">
-              <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+            <div className="pr-panel-inset space-y-2 p-3">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
                 Reazioni Rapide &amp; Resisti al Dolore (PV)
               </div>
               <div className="flex flex-wrap gap-1.5">
@@ -11349,9 +11390,10 @@ export function ArenaTab({
                   type="button"
                   disabled={!effectiveAccuracyResult?.hit}
                   onClick={() => handleReaction('evasion')}
-                  className="rounded-lg bg-sky-500 px-3 py-1.5 text-xs font-bold text-slate-950 hover:bg-sky-400 disabled:opacity-40"
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--pr-accent-sky)] px-3 py-1.5 text-xs font-bold text-white transition-opacity hover:opacity-90 disabled:opacity-40"
                 >
-                  💨 Schiva
+                  <D6SuccessIcon size={13} />
+                  <span>Schiva</span>
                 </button>
                 <button
                   type="button"
@@ -11360,9 +11402,10 @@ export function ArenaTab({
                     selectedMove?.category === 'Support'
                   }
                   onClick={() => handleReaction('clash')}
-                  className="rounded-lg border border-sky-400/50 bg-[#151922] px-3 py-1.5 text-xs font-bold text-sky-100 hover:bg-[#1e2636] disabled:opacity-40"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--pr-accent-sky)]/50 bg-[var(--pr-surface)] px-3 py-1.5 text-xs font-bold text-[var(--pr-accent-sky)] hover:bg-[var(--pr-surface-hover)] disabled:opacity-40"
                 >
-                  ⚔️ Contrasta
+                  <D6SuccessIcon size={13} />
+                  <span>Contrasta</span>
                 </button>
                 {attacker && attackerRefId && (
                   <button
@@ -11387,7 +11430,7 @@ export function ArenaTab({
                         `✨ ${formatCombatantDisplayName(attacker)} spende 1 PV (Resisti al Dolore / Successo automatico).`,
                       );
                     }}
-                    className="rounded-lg border border-violet-400/50 bg-violet-500/15 px-3 py-1.5 text-xs font-bold text-violet-100 hover:bg-violet-500/25 disabled:opacity-40"
+                    className="rounded-lg border border-[var(--pr-accent-violet)]/50 bg-[var(--pr-accent-violet)]/15 px-3 py-1.5 text-xs font-bold text-[var(--pr-accent-violet)] hover:bg-[var(--pr-accent-violet)]/25 disabled:opacity-40"
                   >
                     ✨ Spendi 1 PV ({formatCombatantDisplayName(attacker)}:{' '}
                     {attacker.currentWill} PV)
@@ -11397,8 +11440,8 @@ export function ArenaTab({
             </div>
 
             {/* Borsa in lotta */}
-            <div className="space-y-2 rounded-xl border border-[#283142] bg-[#10141c] p-3">
-              <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+            <div className="space-y-2 rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] p-3">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
                 🎒 Borsa in Lotta (su{' '}
                 {attacker ? formatCombatantDisplayName(attacker) : '—'})
               </div>
@@ -11414,7 +11457,7 @@ export function ArenaTab({
                 );
                 if (!attacker || !attackerSpecies || !attackerRefId) {
                   return (
-                    <p className="text-[11px] text-slate-400">
+                    <p className="text-[11px] text-[var(--pr-text-muted)]">
                       Seleziona un Pokémon in azione per usare oggetti dalla
                       borsa.
                     </p>
@@ -11422,7 +11465,7 @@ export function ArenaTab({
                 }
                 if (usable.length === 0) {
                   return (
-                    <p className="text-[11px] text-slate-400">
+                    <p className="text-[11px] text-[var(--pr-text-muted)]">
                       Nessun oggetto curativo o bacca disponibile nella borsa
                       dell&apos;Allenatore.
                     </p>
@@ -11454,7 +11497,7 @@ export function ArenaTab({
                           }
                           logCombatEvent('info', res.messageIt);
                         }}
-                        className="rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1 text-[11px] font-semibold text-emerald-100 hover:bg-emerald-500/25"
+                        className="rounded-lg border border-[var(--pr-accent-emerald)]/40 bg-[var(--pr-accent-emerald)]/15 px-2.5 py-1 text-[11px] font-semibold text-[var(--pr-accent-emerald)] hover:bg-[var(--pr-accent-emerald)]/25"
                       >
                         {item.nameIt} (×{getInventoryCount(normTrainer, item.id)}
                         )
@@ -11472,20 +11515,17 @@ export function ArenaTab({
       {masterArenaTab === 'controls' && (
         <section
           aria-label="Override rapidi Master e Reset"
-          className="space-y-3 rounded-2xl border border-[#283142] bg-[#151922] p-4 text-xs"
+          className="pr-card space-y-3 p-4 text-xs"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-300">
-              <SlidersHorizontal
-                className="h-3.5 w-3.5 text-amber-400"
-                aria-hidden="true"
-              />
+            <span className="font-display inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
+              <RankIcon rank="master" size={16} className="text-[var(--pr-accent-gold)]" />
               Override Rapidi Master
             </span>
             <button
               type="button"
               onClick={handleResetEncounterUnified}
-              className="rounded-lg border border-rose-500/45 bg-rose-500/15 px-3 py-1 text-xs font-bold text-rose-200 hover:bg-rose-500/25"
+              className="rounded-lg border border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/15 px-3 py-1 text-xs font-bold text-[var(--pr-accent-crimson)] hover:bg-[var(--pr-accent-crimson)]/25"
             >
               Reset Arena
             </button>
@@ -11497,25 +11537,25 @@ export function ArenaTab({
                   key: 'allowFreeTransformations',
                   label: 'Trasformazioni libere',
                   activeClass:
-                    'border-fuchsia-400/60 bg-fuchsia-500/20 text-fuchsia-100',
+                    'border-[var(--pr-accent-violet)]/60 bg-[var(--pr-accent-violet)]/20 text-[var(--pr-accent-violet)]',
                 },
                 {
                   key: 'dynamaxSpotActive',
                   label: 'Punto Dynamax attivo',
                   activeClass:
-                    'border-rose-400/60 bg-rose-500/20 text-rose-100',
+                    'border-[var(--pr-accent-crimson)]/60 bg-[var(--pr-accent-crimson)]/20 text-[var(--pr-accent-crimson)]',
                 },
                 {
                   key: 'hideMoveEffectiveness',
                   label: 'Nascondi efficacia mosse',
                   activeClass:
-                    'border-amber-400/60 bg-amber-500/20 text-amber-100',
+                    'border-[var(--pr-accent-gold)]/60 bg-[var(--pr-accent-gold)]/20 text-[var(--pr-accent-gold)]',
                 },
                 {
                   key: 'freePokeballs',
                   label: 'Poké Ball illimitate',
                   activeClass:
-                    'border-emerald-400/60 bg-emerald-500/20 text-emerald-100',
+                    'border-[var(--pr-accent-emerald)]/60 bg-[var(--pr-accent-emerald)]/20 text-[var(--pr-accent-emerald)]',
                 },
               ] as Array<{
                 key: keyof MasterBattleOptions;
@@ -11536,12 +11576,12 @@ export function ArenaTab({
                   className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold transition-colors ${
                     active
                       ? opt.activeClass
-                      : 'border-[#303a4f] bg-[#10141c] text-slate-300 hover:bg-[#1c222e]'
+                      : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)]'
                   }`}
                 >
                   <span
                     className={`h-2 w-2 rounded-full ${
-                      active ? 'bg-current' : 'bg-slate-600'
+                      active ? 'bg-current' : 'bg-[var(--pr-border-strong)]'
                     }`}
                     aria-hidden="true"
                   />
@@ -11560,12 +11600,12 @@ export function ArenaTab({
           selectedMove &&
           (detectMoveMultiHit(selectedMove) > 1 ||
             Boolean(detectMoveTwoTurn(selectedMove))))) && (
-      <details open className="rounded-2xl border border-[#283142] bg-[#151922] px-4 py-3 text-xs">
-        <summary className="flex cursor-pointer flex-wrap items-center justify-between gap-2 font-bold text-slate-200">
+      <details open className="rounded-2xl border border-[var(--pr-border)] bg-[var(--pr-surface)] px-4 py-3 text-xs">
+        <summary className="flex cursor-pointer flex-wrap items-center justify-between gap-2 font-bold text-[var(--pr-text)]">
           <span>
             Combattimento Avanzato — Campo, Barriere, Trappole, Reazioni &amp; Fuga
           </span>
-          <span className="text-[11px] font-normal text-slate-400">
+          <span className="text-[11px] font-normal text-[var(--pr-text-muted)]">
             {TERRAIN_LABELS_IT[activeBattlefield.terrain]}
             {activeBattlefield.terrain !== 'none' && terrainRoundsLeft > 0
               ? ` (${terrainRoundsLeft}R)`
@@ -11590,14 +11630,14 @@ export function ArenaTab({
           </span>
         </summary>
 
-        <div className="mt-3 grid grid-cols-1 gap-3 border-t border-[#283142] pt-3 md:grid-cols-2">
+        <div className="mt-3 grid grid-cols-1 gap-3 border-t border-[var(--pr-border)] pt-3 md:grid-cols-2">
           {masterArenaTab === 'controls' && (
           <>
           {/* Terrain & Screens */}
-          <div className="space-y-2 rounded-xl border border-[#283142] bg-[#10141c] p-3">
+          <div className="space-y-2 rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] p-3">
             <label
               htmlFor="arena-terrain"
-              className="block text-[11px] font-bold uppercase tracking-wider text-slate-400"
+              className="block text-[11px] font-bold uppercase tracking-wider text-[var(--pr-text-muted)]"
             >
               Campo Attivo (Terrain)
               {activeBattlefield.terrain !== 'none' && terrainRoundsLeft > 0
@@ -11612,7 +11652,7 @@ export function ArenaTab({
                 if (t === 'none') setTerrainRoundsLeft(0);
                 patchBattlefield({ terrain: t });
               }}
-              className="w-full rounded-lg border border-[#303a4f] bg-[#151922] px-2.5 py-1.5 text-xs text-slate-100"
+              className="w-full rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2.5 py-1.5 text-xs text-[var(--pr-text)]"
             >
               {(['none', 'grassy', 'electric', 'psychic', 'misty'] as TerrainId[]).map(
                 (t) => (
@@ -11624,7 +11664,7 @@ export function ArenaTab({
             </select>
 
             <div className="pt-1">
-              <div className="mb-1 text-[11px] font-bold uppercase tracking-wider text-slate-400">
+              <div className="mb-1 text-[11px] font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
                 Ventoincoda (+2 Destrezza)
               </div>
               <div className="grid grid-cols-2 gap-1.5">
@@ -11646,7 +11686,7 @@ export function ArenaTab({
                 ).map((tw) => (
                   <div
                     key={tw.key}
-                    className="flex items-center justify-between gap-1 rounded-md border border-[#303a4f] bg-[#151922] px-2 py-1"
+                    className="flex items-center justify-between gap-1 rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-1"
                   >
                     <button
                       type="button"
@@ -11656,7 +11696,7 @@ export function ArenaTab({
                         })
                       }
                       className={`text-left text-[11px] font-semibold ${
-                        tw.rounds > 0 ? 'text-teal-200' : 'text-slate-300'
+                        tw.rounds > 0 ? 'text-[var(--pr-accent-teal)]' : 'text-[var(--pr-text-muted)]'
                       }`}
                     >
                       🍃 {tw.label} {tw.rounds > 0 ? `(${tw.rounds}R)` : 'Off'}
@@ -11670,7 +11710,7 @@ export function ArenaTab({
                             [tw.key]: Math.max(0, tw.rounds - 1),
                           })
                         }
-                        className="rounded bg-[#1c222e] px-1 text-[10px] font-bold text-slate-300 hover:bg-[#262f40]"
+                        className="rounded bg-[var(--pr-surface-alt)] px-1 text-[10px] font-bold text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)]"
                       >
                         −
                       </button>
@@ -11682,7 +11722,7 @@ export function ArenaTab({
                             [tw.key]: tw.rounds + 1,
                           })
                         }
-                        className="rounded bg-[#1c222e] px-1 text-[10px] font-bold text-slate-300 hover:bg-[#262f40]"
+                        className="rounded bg-[var(--pr-surface-alt)] px-1 text-[10px] font-bold text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)]"
                       >
                         +
                       </button>
@@ -11693,7 +11733,7 @@ export function ArenaTab({
             </div>
 
             <div className="pt-1">
-              <div className="mb-1 text-[11px] font-bold uppercase tracking-wider text-slate-400">
+              <div className="mb-1 text-[11px] font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
                 Barriere sul Difensore
               </div>
               <div className="flex flex-wrap gap-1.5">
@@ -11713,8 +11753,8 @@ export function ArenaTab({
                         }}
                         className={`rounded-md px-2 py-1 text-[11px] font-semibold ${
                           active
-                            ? 'border border-sky-400 bg-sky-500/20 text-sky-100'
-                            : 'border border-[#303a4f] bg-[#151922] text-slate-300'
+                            ? 'border border-[var(--pr-accent-sky)] bg-[var(--pr-accent-sky)]/20 text-[var(--pr-accent-sky)]'
+                            : 'border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)]'
                         }`}
                       >
                         {SCREEN_LABELS_IT[sc]}
@@ -11728,7 +11768,7 @@ export function ArenaTab({
 
             {activeBattlefield.attackerScreens.length > 0 && (
               <div className="pt-1">
-                <div className="mb-1 text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                <div className="mb-1 text-[11px] font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
                   Barriere sull&apos;Attaccante
                 </div>
                 <div className="flex flex-wrap gap-1.5">
@@ -11745,7 +11785,7 @@ export function ArenaTab({
                             ),
                           });
                         }}
-                        className="rounded-md border border-emerald-400/60 bg-emerald-500/20 px-2 py-1 text-[11px] font-semibold text-emerald-100"
+                        className="rounded-md border border-[var(--pr-accent-emerald)]/60 bg-[var(--pr-accent-emerald)]/20 px-2 py-1 text-[11px] font-semibold text-[var(--pr-accent-emerald)]"
                       >
                         {SCREEN_LABELS_IT[sc]}
                         {roundsLeft ? ` (${roundsLeft}R)` : ''} ×
@@ -11758,8 +11798,8 @@ export function ArenaTab({
           </div>
 
           {/* Entry Hazards */}
-          <div className="space-y-2 rounded-xl border border-[#283142] bg-[#10141c] p-3">
-            <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+          <div className="space-y-2 rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] p-3">
+            <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
               Trappole d&apos;Ingresso (Lato Difensore)
             </div>
             <div className="flex flex-wrap gap-1.5">
@@ -11779,8 +11819,8 @@ export function ArenaTab({
                     }}
                     className={`rounded-md px-2 py-1 text-[11px] font-semibold ${
                       active
-                        ? 'border border-amber-400 bg-amber-500/20 text-amber-100'
-                        : 'border border-[#303a4f] bg-[#151922] text-slate-300'
+                        ? 'border border-[var(--pr-accent-gold)] bg-[var(--pr-accent-gold)]/20 text-[var(--pr-accent-gold)]'
+                        : 'border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)]'
                     }`}
                   >
                     {HAZARD_LABELS_IT[hz]}
@@ -11817,7 +11857,7 @@ export function ArenaTab({
                   logCombatEvent('status', res.events.join(' • '));
                 }
               }}
-              className="w-full rounded-lg border border-amber-500/40 bg-amber-500/15 px-2.5 py-1.5 text-xs font-semibold text-amber-200 hover:bg-amber-500/25 disabled:opacity-40"
+              className="w-full rounded-lg border border-[var(--pr-accent-gold)]/40 bg-[var(--pr-accent-gold)]/15 px-2.5 py-1.5 text-xs font-semibold text-[var(--pr-accent-gold)] hover:bg-[var(--pr-accent-gold)]/25 disabled:opacity-40"
             >
               Applica Trappole all&apos;Ingresso del Difensore
             </button>
@@ -11827,8 +11867,8 @@ export function ArenaTab({
 
           {/* Multi-Hit, 2-Turn, Reaction Moves & Flee */}
           {(masterArenaTab === 'fight' || masterArenaTab === 'actions') && (
-          <div className="space-y-2 rounded-xl border border-[#283142] bg-[#10141c] p-3 md:col-span-2">
-            <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+          <div className="space-y-2 rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] p-3 md:col-span-2">
+            <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
               Azioni Speciali (Multi-Colpo / 2 Turni / Reazioni / Fuga)
             </div>
 
@@ -11904,7 +11944,7 @@ export function ArenaTab({
                     }`,
                   );
                 }}
-                className="w-full rounded-lg bg-[#e5484d] px-2.5 py-1.5 text-xs font-bold text-white hover:bg-[#f2555a]"
+                className="w-full rounded-lg bg-[var(--pr-accent-crimson)] px-2.5 py-1.5 text-xs font-bold text-white hover:bg-[var(--pr-accent-crimson-hover)]"
               >
                 Risolvi Multi-Colpo ({selectedMove.nameIt} ×
                 {detectMoveMultiHit(selectedMove)})
@@ -11912,7 +11952,7 @@ export function ArenaTab({
             )}
 
             {selectedMove && detectMoveTwoTurn(selectedMove) && attacker && (
-              <div className="flex items-center justify-between gap-2 rounded-lg border border-purple-500/35 bg-purple-500/10 px-2.5 py-1.5 text-[11px] text-purple-200">
+              <div className="flex items-center justify-between gap-2 rounded-lg border border-[var(--pr-accent-violet)]/35 bg-[var(--pr-accent-violet)]/10 px-2.5 py-1.5 text-[11px] text-[var(--pr-accent-violet)]">
                 <span>
                   {activeBattlefield.attackerChargingMoveId === selectedMove.id
                     ? `Pronto a rilasciare ${selectedMove.nameIt}!`
@@ -11942,7 +11982,7 @@ export function ArenaTab({
                         : `${attacker.nickname} inizia a caricare ${selectedMove.nameIt} (Turno 1/2).`,
                     );
                   }}
-                  className="rounded bg-purple-500/30 px-2 py-0.5 font-bold text-purple-100 hover:bg-purple-500/45"
+                  className="rounded bg-[var(--pr-accent-violet)]/30 px-2 py-0.5 font-bold text-[var(--pr-accent-violet)] hover:bg-[var(--pr-accent-violet)]/45"
                 >
                   {activeBattlefield.attackerChargingMoveId === selectedMove.id
                     ? 'Rilascia'
@@ -11995,8 +12035,8 @@ export function ArenaTab({
                           onClick={() => handleUseDefenderReactionMove(rm)}
                           className={`rounded border px-2 py-1 text-[11px] font-semibold ${
                             pr.targetImmune
-                              ? 'border-amber-400/50 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25'
-                              : 'border-sky-500/40 bg-sky-500/15 text-sky-200 hover:bg-sky-500/25'
+                              ? 'border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/15 text-[var(--pr-accent-gold)] hover:bg-[var(--pr-accent-gold)]/25'
+                              : 'border-[var(--pr-accent-sky)]/40 bg-[var(--pr-accent-sky)]/15 text-[var(--pr-accent-sky)] hover:bg-[var(--pr-accent-sky)]/25'
                           }`}
                         >
                           Reaz: {rm.nameIt}
@@ -12011,7 +12051,7 @@ export function ArenaTab({
 
             <div className="space-y-1.5">
               {attacker && (attacker.trappedRounds ?? 0) > 0 && (
-                <div className="rounded-lg border border-amber-400/45 bg-amber-500/15 px-2.5 py-1.5 text-[11px] text-amber-100">
+                <div className="rounded-lg border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/15 px-2.5 py-1.5 text-[11px] text-[var(--pr-accent-gold)]">
                   <div className="font-bold">
                     🕸️ {attacker.nickname} è Intrappolato (
                     {attacker.trappedRounds}R)
@@ -12023,7 +12063,7 @@ export function ArenaTab({
                       onChange={(e) =>
                         setEscapeMasterOverride(e.target.checked)
                       }
-                      className="h-3.5 w-3.5 rounded accent-amber-400"
+                      className="h-3.5 w-3.5 rounded accent-[var(--pr-accent-gold)]"
                     />
                     <span>Override Master (consenti fuga)</span>
                   </label>
@@ -12034,7 +12074,7 @@ export function ArenaTab({
                 (hasAbility(attacker.abilityId, 'run-away', 'fugafacile') ||
                   getHeldItemBattleMetadata(attacker.heldItem)
                     .smokeBallGuaranteedEscape) && (
-                  <div className="rounded-lg border border-emerald-400/40 bg-emerald-500/10 px-2.5 py-1 text-[11px] text-emerald-200">
+                  <div className="rounded-lg border border-[var(--pr-accent-emerald)]/40 bg-[var(--pr-accent-emerald)]/10 px-2.5 py-1 text-[11px] text-[var(--pr-accent-emerald)]">
                     ✨ Fuga automatica attiva (
                     {hasAbility(attacker.abilityId, 'run-away', 'fugafacile')
                       ? 'Fugafacile'
@@ -12047,7 +12087,7 @@ export function ArenaTab({
                 type="button"
                 disabled={!attacker || !defender}
                 onClick={() => handleAttemptWildEscape()}
-                className="w-full rounded-lg border border-[#303a4f] bg-[#1c222e] px-2.5 py-1.5 text-xs font-semibold text-slate-200 hover:bg-[#262f40] disabled:opacity-40"
+                className="w-full rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-2.5 py-1.5 text-xs font-semibold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)] disabled:opacity-40"
               >
                 🏃 Tenta Fuga (Des + Atletica/Furtività)
               </button>
@@ -12057,8 +12097,8 @@ export function ArenaTab({
                   role="status"
                   className={`space-y-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] ${
                     lastWildEscapeResult.escaped
-                      ? 'border-emerald-400/50 bg-emerald-500/15 text-emerald-100'
-                      : 'border-rose-400/40 bg-rose-500/10 text-rose-200'
+                      ? 'border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-accent-emerald)]/15 text-[var(--pr-accent-emerald)]'
+                      : 'border-[var(--pr-accent-crimson)]/40 bg-[var(--pr-accent-crimson)]/10 text-[var(--pr-accent-crimson)]'
                   }`}
                 >
                   <div>{lastWildEscapeResult.summaryText}</div>
@@ -12073,7 +12113,7 @@ export function ArenaTab({
                             '🏃 Fuga riuscita: Arena pulita e Turn Tracker chiuso.',
                         })
                       }
-                      className="w-full rounded-lg bg-emerald-500 px-2.5 py-1 text-xs font-bold text-slate-950 hover:bg-emerald-400"
+                      className="w-full rounded-lg bg-[var(--pr-accent-emerald)] px-2.5 py-1 text-xs font-bold text-[#141923] hover:bg-[var(--pr-accent-emerald)]/90"
                     >
                       🧹 Pulisci Arena dopo Fuga
                     </button>
@@ -12091,13 +12131,13 @@ export function ArenaTab({
 
       {/* Blocco 1 (alpha-1.0.S): Trasformazioni in Lotta & Morfosintonia */}
       {masterArenaTab === 'fight' && attacker && attackerSpecies && attackerRefId && (
-        <details className="rounded-2xl border border-purple-500/30 bg-[#151922] px-4 py-3 text-xs">
-          <summary className="flex cursor-pointer flex-wrap items-center justify-between gap-2 font-bold text-purple-200">
+        <details className="rounded-2xl border border-[var(--pr-accent-violet)]/30 bg-[var(--pr-surface)] px-4 py-3 text-xs">
+          <summary className="flex cursor-pointer flex-wrap items-center justify-between gap-2 font-bold text-[var(--pr-accent-violet)]">
             <span>
               Trasformazioni &amp; Morfosintonia — Mega, Dynamax/Gigamax, Tera,
               Mossa Z
             </span>
-            <span className="text-[11px] font-normal text-slate-300">
+            <span className="text-[11px] font-normal text-[var(--pr-text-muted)]">
               {TRANSFORMATION_LABELS_IT[
                 activeBattlefield.attackerTransform?.kind ?? 'none'
               ]}
@@ -12110,12 +12150,12 @@ export function ArenaTab({
             </span>
           </summary>
 
-          <div className="mt-3 grid grid-cols-1 gap-3 border-t border-[#283142] pt-3 md:grid-cols-3">
+          <div className="mt-3 grid grid-cols-1 gap-3 border-t border-[var(--pr-border)] pt-3 md:grid-cols-3">
             {/* Mega & Dynamax */}
-            <div className="space-y-2 rounded-xl border border-[#283142] bg-[#10141c] p-3">
-              <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-slate-400">
+            <div className="space-y-2 rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] p-3">
+              <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
                 <span>Megaevoluzione &amp; Dynamax</span>
-                <span className="font-mono-num text-purple-300">
+                <span className="font-mono-num text-[var(--pr-accent-violet)]">
                   Pietrachiave: {normalizeTrainer(trainer).megaCharges ?? 10}/10
                 </span>
               </div>
@@ -12135,7 +12175,7 @@ export function ArenaTab({
                         patchBattlefield({ attackerTransform: res.transform });
                         logCombatEvent('info', res.messageIt);
                       }}
-                      className="rounded-lg bg-purple-500/25 px-2.5 py-1 text-[11px] font-bold text-purple-100 hover:bg-purple-500/35"
+                      className="rounded-lg bg-[var(--pr-accent-violet)]/25 px-2.5 py-1 text-[11px] font-bold text-[var(--pr-accent-violet)] hover:bg-[var(--pr-accent-violet)]/35"
                     >
                       Mantieni Mega (−1)
                     </button>
@@ -12146,7 +12186,7 @@ export function ArenaTab({
                           attackerTransform: createEmptyTransformation(),
                         })
                       }
-                      className="rounded-lg border border-[#303a4f] bg-[#151922] px-2.5 py-1 text-[11px] text-slate-300"
+                      className="rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2.5 py-1 text-[11px] text-[var(--pr-text-muted)]"
                     >
                       Termina
                     </button>
@@ -12167,7 +12207,7 @@ export function ArenaTab({
                       }
                       logCombatEvent('info', res.messageIt);
                     }}
-                    className="rounded-lg border border-purple-500/45 bg-purple-500/15 px-2.5 py-1 text-[11px] font-bold text-purple-200 hover:bg-purple-500/25"
+                    className="rounded-lg border border-[var(--pr-accent-violet)]/45 bg-[var(--pr-accent-violet)]/15 px-2.5 py-1 text-[11px] font-bold text-[var(--pr-accent-violet)] hover:bg-[var(--pr-accent-violet)]/25"
                   >
                     Megaevolvi (−1 carica)
                   </button>
@@ -12191,7 +12231,7 @@ export function ArenaTab({
                     patchBattlefield({ attackerTransform: res.transform });
                     logCombatEvent('info', res.messageIt);
                   }}
-                  className="rounded-lg border border-red-500/45 bg-red-500/15 px-2.5 py-1 text-[11px] font-bold text-red-200 hover:bg-red-500/25 disabled:opacity-40"
+                  className="rounded-lg border border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/15 px-2.5 py-1 text-[11px] font-bold text-[var(--pr-accent-crimson)] hover:bg-[var(--pr-accent-crimson)]/25 disabled:opacity-40"
                 >
                   Dynamax (3R, PS×2)
                 </button>
@@ -12213,7 +12253,7 @@ export function ArenaTab({
                     patchBattlefield({ attackerTransform: res.transform });
                     logCombatEvent('info', res.messageIt);
                   }}
-                  className="rounded-lg border border-pink-500/45 bg-pink-500/15 px-2.5 py-1 text-[11px] font-bold text-pink-200 hover:bg-pink-500/25 disabled:opacity-40"
+                  className="rounded-lg border border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/15 px-2.5 py-1 text-[11px] font-bold text-[var(--pr-accent-crimson)] hover:bg-[var(--pr-accent-crimson)]/25 disabled:opacity-40"
                 >
                   Gigamax
                 </button>
@@ -12221,8 +12261,8 @@ export function ArenaTab({
             </div>
 
             {/* Terastallize & Z-Move */}
-            <div className="space-y-2 rounded-xl border border-[#283142] bg-[#10141c] p-3">
-              <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+            <div className="space-y-2 rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] p-3">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
                 Teracristallizzazione &amp; Mossa Z
               </div>
               <div className="flex gap-1.5">
@@ -12230,7 +12270,7 @@ export function ArenaTab({
                   aria-label="Tipo Tera"
                   value={teraSelect}
                   onChange={(e) => setTeraSelect(e.target.value as PokemonType)}
-                  className="flex-1 rounded-lg border border-[#303a4f] bg-[#151922] px-2 py-1 text-xs text-slate-100"
+                  className="flex-1 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-1 text-xs text-[var(--pr-text)]"
                 >
                   {(Object.keys(data.typeChart) as PokemonType[]).map((t) => (
                     <option key={t} value={t}>
@@ -12248,12 +12288,12 @@ export function ArenaTab({
                     patchBattlefield({ attackerTransform: res.transform });
                     logCombatEvent('info', res.messageIt);
                   }}
-                  className="rounded-lg border border-sky-400/45 bg-sky-500/15 px-2.5 py-1 text-[11px] font-bold text-sky-200 hover:bg-sky-500/25"
+                  className="rounded-lg border border-[var(--pr-accent-sky)]/45 bg-[var(--pr-accent-sky)]/15 px-2.5 py-1 text-[11px] font-bold text-[var(--pr-accent-sky)] hover:bg-[var(--pr-accent-sky)]/25"
                 >
                   Teracristallizza
                 </button>
               </div>
-              <label className="flex items-center justify-between gap-2 rounded-lg border border-amber-500/35 bg-amber-500/10 px-2.5 py-1.5 text-[11px] text-amber-100">
+              <label className="flex items-center justify-between gap-2 rounded-lg border border-[var(--pr-accent-gold)]/35 bg-[var(--pr-accent-gold)]/10 px-2.5 py-1.5 text-[11px] text-[var(--pr-accent-gold)]">
                 <span className="inline-flex items-center gap-1.5">
                   <input
                     type="checkbox"
@@ -12262,7 +12302,7 @@ export function ArenaTab({
                     )}
                     checked={useZMoveNext}
                     onChange={(e) => setUseZMoveNext(e.target.checked)}
-                    className="h-3.5 w-3.5 rounded accent-amber-400"
+                    className="h-3.5 w-3.5 rounded accent-[var(--pr-accent-gold)]"
                   />
                   <span>
                     {activeBattlefield.attackerTransform?.zMoveUsed
@@ -12277,14 +12317,14 @@ export function ArenaTab({
             {(() => {
               const synchro = getMorphosynchroInfo(attacker);
               return (
-                <div className="space-y-1.5 rounded-xl border border-[#283142] bg-[#10141c] p-3">
-                  <div className="flex items-center justify-between text-[11px] font-bold text-emerald-300">
+                <div className="space-y-1.5 rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] p-3">
+                  <div className="flex items-center justify-between text-[11px] font-bold text-[var(--pr-accent-emerald)]">
                     <span>Morfosintonia (Lv.{synchro.level})</span>
-                    <span className="font-mono-num text-slate-400">
+                    <span className="font-mono-num text-[var(--pr-text-muted)]">
                       Fel {attacker.happiness} + Lea {attacker.loyalty}
                     </span>
                   </div>
-                  <p className="text-[11px] text-slate-300">{synchro.titleIt}</p>
+                  <p className="text-[11px] text-[var(--pr-text-muted)]">{synchro.titleIt}</p>
                   {synchro.level >= 2 && attacker.statuses.length > 0 && (
                     <button
                       type="button"
@@ -12298,7 +12338,7 @@ export function ArenaTab({
                         }
                         logCombatEvent('status', res.summaryText);
                       }}
-                      className="w-full rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1 text-[11px] font-semibold text-emerald-200 hover:bg-emerald-500/25"
+                      className="w-full rounded-lg border border-[var(--pr-accent-emerald)]/40 bg-[var(--pr-accent-emerald)]/15 px-2.5 py-1 text-[11px] font-semibold text-[var(--pr-accent-emerald)] hover:bg-[var(--pr-accent-emerald)]/25"
                     >
                       5 Dadi Opp. Cura Stato (Morfosintonia)
                     </button>
@@ -12315,18 +12355,18 @@ export function ArenaTab({
         <details
           open
           id="arena-maneuvers-section"
-          className="rounded-2xl border border-[#283142] bg-[#151922] p-3.5"
+          className="rounded-2xl border border-[var(--pr-border)] bg-[var(--pr-surface)] p-3.5"
         >
-          <summary className="flex cursor-pointer list-none items-center justify-between gap-2 text-xs font-bold text-slate-200">
+          <summary className="flex cursor-pointer list-none items-center justify-between gap-2 text-xs font-bold text-[var(--pr-text)]">
             <span className="inline-flex items-center gap-2">
-              <Users className="h-4 w-4 text-sky-400" aria-hidden="true" />
+              <Users className="h-4 w-4 text-[var(--pr-accent-sky)]" aria-hidden="true" />
               {masterArenaTab === 'switch'
                 ? 'Bersagli Extra (2v2 / Orda)'
                 : masterArenaTab === 'controls'
                   ? 'Riparo (Cover) & Sfide Ambientali'
                   : 'Manovre Neutrali (Pokémon / Allenatore)'}
             </span>
-            <span className="text-[11px] font-normal text-slate-400">
+            <span className="text-[11px] font-normal text-[var(--pr-text-muted)]">
               {(activeBattlefield.extraDefenderIds?.length ?? 0) > 0
                 ? `+${activeBattlefield.extraDefenderIds?.length} bersagli · `
                 : ''}
@@ -12339,18 +12379,18 @@ export function ArenaTab({
             </span>
           </summary>
 
-          <div className="mt-3 space-y-3 border-t border-[#283142] pt-3">
+          <div className="mt-3 space-y-3 border-t border-[var(--pr-border)] pt-3">
             <div className="grid grid-cols-1 gap-3">
               {/* Schieramenti Multipli / Orda */}
               {masterArenaTab === 'switch' && (
-              <div className="space-y-2 rounded-xl border border-[#283142] bg-[#10141c] p-3">
-                <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-slate-400">
+              <div className="space-y-2 rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] p-3">
+                <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
                   <span>Schieramento 2v2 / Orda</span>
-                  <span className="font-mono-num text-sky-300">
+                  <span className="font-mono-num text-[var(--pr-accent-sky)]">
                     Max {RANK_CONFIGS[attacker.rank].maxTargets} bersagli
                   </span>
                 </div>
-                <p className="text-[11px] text-slate-400">
+                <p className="text-[11px] text-[var(--pr-text-muted)]">
                   Seleziona bersagli extra sul campo per mosse ad area / Orda:
                 </p>
                 <div className="flex max-h-28 flex-wrap gap-1.5 overflow-y-auto">
@@ -12386,8 +12426,8 @@ export function ArenaTab({
                           }}
                           className={`rounded-lg border px-2 py-1 text-[11px] font-semibold transition ${
                             active
-                              ? 'border-sky-400/60 bg-sky-500/20 text-sky-100'
-                              : 'border-[#2b3447] bg-[#151922] text-slate-400 hover:text-slate-200'
+                              ? 'border-[var(--pr-accent-sky)]/60 bg-[var(--pr-accent-sky)]/20 text-[var(--pr-accent-sky)]'
+                              : 'border-[var(--pr-border)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)] hover:text-[var(--pr-text)]'
                           }`}
                         >
                           {active ? '✓ ' : '+ '}
@@ -12472,7 +12512,7 @@ export function ArenaTab({
                           );
                         }
                       }}
-                      className="w-full rounded-lg bg-[#e5484d] px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-[#d63d42]"
+                      className="w-full rounded-lg bg-[var(--pr-accent-crimson)] px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-[var(--pr-accent-crimson-hover)]"
                     >
                       Applica {selectedMove.nameIt} a Tutti i Bersagli (
                       {Math.min(
@@ -12488,12 +12528,12 @@ export function ArenaTab({
 
               {/* Riparo & Sfide Ambientali */}
               {masterArenaTab === 'controls' && (
-              <div className="space-y-2 rounded-xl border border-[#283142] bg-[#10141c] p-3">
-                <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+              <div className="space-y-2 rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] p-3">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
                   Riparo (Cover) &amp; Sfida Ambientale
                 </div>
                 <div className="space-y-1.5">
-                  <label className="block text-[11px] text-slate-400">
+                  <label className="block text-[11px] text-[var(--pr-text-muted)]">
                     Riparo Difensore
                     <select
                       value={activeBattlefield.defenderCover ?? 'none'}
@@ -12502,7 +12542,7 @@ export function ArenaTab({
                           defenderCover: e.target.value as CoverLevel,
                         })
                       }
-                      className="mt-0.5 w-full rounded-lg border border-[#303a4f] bg-[#151922] px-2 py-1 text-xs text-slate-100"
+                      className="mt-0.5 w-full rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-1 text-xs text-[var(--pr-text)]"
                     >
                       {(Object.keys(COVER_CONFIGS) as CoverLevel[]).map((cid) => (
                         <option key={cid} value={cid}>
@@ -12511,7 +12551,7 @@ export function ArenaTab({
                       ))}
                     </select>
                   </label>
-                  <label className="block text-[11px] text-slate-400">
+                  <label className="block text-[11px] text-[var(--pr-text-muted)]">
                     Sfida Ambientale (p. 95)
                     <select
                       value={activeBattlefield.envChallenge ?? 'none'}
@@ -12520,7 +12560,7 @@ export function ArenaTab({
                           envChallenge: e.target.value as EnvChallengeId,
                         })
                       }
-                      className="mt-0.5 w-full rounded-lg border border-[#303a4f] bg-[#151922] px-2 py-1 text-xs text-slate-100"
+                      className="mt-0.5 w-full rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-1 text-xs text-[var(--pr-text)]"
                     >
                       {(Object.keys(ENV_CHALLENGE_CONFIGS) as EnvChallengeId[]).map(
                         (eid) => (
@@ -12533,7 +12573,7 @@ export function ArenaTab({
                   </label>
                   {activeBattlefield.envChallenge &&
                     activeBattlefield.envChallenge !== 'none' && (
-                      <p className="text-[10px] text-emerald-300">
+                      <p className="text-[10px] text-[var(--pr-accent-emerald)]">
                         {ENV_CHALLENGE_CONFIGS[activeBattlefield.envChallenge].effectIt}
                       </p>
                     )}
@@ -12543,8 +12583,8 @@ export function ArenaTab({
 
               {/* Manovre Neutrali */}
               {masterArenaTab === 'actions' && (
-              <div className="space-y-2 rounded-xl border border-[#283142] bg-[#10141c] p-3">
-                <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+              <div className="space-y-2 rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] p-3">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
                   Manovre Neutrali (Pokémon / Allenatore)
                 </div>
                 <div className="grid grid-cols-2 gap-1.5">
@@ -12564,15 +12604,15 @@ export function ArenaTab({
                           incrementCombatantActions(attackerRefId, 'attacker', 1);
                         }}
                         title={NEUTRAL_MANEUVERS[mid].effectIt}
-                        className="rounded-lg border border-[#2d374b] bg-[#151922] px-2 py-1 text-left text-[11px] font-semibold text-slate-200 hover:border-sky-500/45 hover:text-sky-200"
+                        className="rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface)] px-2 py-1 text-left text-[11px] font-semibold text-[var(--pr-text)] hover:border-[var(--pr-accent-sky)]/45 hover:text-[var(--pr-accent-sky)]"
                       >
                         {NEUTRAL_MANEUVERS[mid].nameIt.split(' ')[0]}
                       </button>
                     ),
                   )}
                 </div>
-                <div className="flex flex-wrap gap-1 border-t border-[#222a3a] pt-1.5">
-                  <span className="text-[10px] text-slate-500">Allenatore:</span>
+                <div className="flex flex-wrap gap-1 border-t border-[var(--pr-border)] pt-1.5">
+                  <span className="text-[10px] text-[var(--pr-text-subtle)]">Allenatore:</span>
                   {(['body-shield', 'stabilize', 'help'] as NeutralManeuverId[]).map(
                     (mid) => (
                       <button
@@ -12582,7 +12622,7 @@ export function ArenaTab({
                           const res = rollTrainerManeuver(trainer, mid);
                           logCombatEvent('info', res.summaryText);
                         }}
-                        className="rounded bg-indigo-500/20 px-2 py-0.5 text-[10px] font-semibold text-indigo-200 hover:bg-indigo-500/30"
+                        className="rounded bg-[var(--pr-accent-violet)]/20 px-2 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-violet)] hover:bg-[var(--pr-accent-violet)]/30"
                       >
                         {NEUTRAL_MANEUVERS[mid].nameIt.split(' ')[0]}
                       </button>
@@ -12600,24 +12640,24 @@ export function ArenaTab({
         <div
           className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 text-xs ${
             roomIsOnline && roomStatus === 'connected'
-              ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-100'
-              : 'border-amber-500/40 bg-amber-500/10 text-amber-100'
+              ? 'border-[var(--pr-accent-emerald)]/35 bg-[var(--pr-accent-emerald)]/10 text-[var(--pr-accent-emerald)]'
+              : 'border-[var(--pr-accent-gold)]/40 bg-[var(--pr-accent-gold)]/10 text-[var(--pr-accent-gold)]'
           }`}
         >
           <div className="flex flex-wrap items-center gap-2">
             {roomIsOnline && roomStatus === 'connected' ? (
               <Radio
-                className="h-4 w-4 text-emerald-400 animate-pulse"
+                className="h-4 w-4 text-[var(--pr-accent-emerald)] animate-pulse"
                 aria-hidden="true"
               />
             ) : (
-              <WifiOff className="h-4 w-4 text-amber-400" aria-hidden="true" />
+              <WifiOff className="h-4 w-4 text-[var(--pr-accent-gold)]" aria-hidden="true" />
             )}
             <span className="font-semibold">
               Arena Live Condivisa — Stanza{' '}
               <code className="font-mono-num font-bold">{roomCode}</code>
             </span>
-            <span className="inline-flex items-center gap-1 rounded bg-[#10141c]/70 px-2 py-0.5 text-[11px]">
+            <span className="inline-flex items-center gap-1 rounded bg-[var(--pr-surface-inset)]/70 px-2 py-0.5 text-[11px]">
               <Users className="h-3 w-3" aria-hidden="true" />
               <span>{Object.keys(roomDoc.players ?? {}).length} giocatori</span>
             </span>
@@ -12625,7 +12665,7 @@ export function ArenaTab({
 
           <div className="flex flex-wrap items-center gap-2 text-[11px] opacity-90">
             {roomErrorMessage && (
-              <span className="text-red-200 font-semibold">
+              <span className="text-[var(--pr-accent-crimson)] font-semibold">
                 {roomErrorMessage}
               </span>
             )}
@@ -12640,15 +12680,15 @@ export function ArenaTab({
       {masterArenaTab === 'switch' && (
       <section
         aria-label="Schieramento Lotta"
-        className="space-y-3 rounded-2xl border border-[#283142] bg-[#151922] px-4 py-3 text-xs"
+        className="space-y-3 rounded-2xl border border-[var(--pr-border)] bg-[var(--pr-surface)] px-4 py-3 text-xs"
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-400">
-              <Users className="h-3.5 w-3.5 text-sky-400" aria-hidden="true" />
+            <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
+              <Users className="h-3.5 w-3.5 text-[var(--pr-accent-sky)]" aria-hidden="true" />
               Formato
             </span>
-            <div className="inline-flex rounded-lg border border-[#303a4f] bg-[#10141c] p-0.5">
+            <div className="inline-flex rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] p-0.5">
               {(
                 [
                   { id: '1v1', label: '1v1' },
@@ -12664,8 +12704,8 @@ export function ArenaTab({
                     onClick={() => handleChangeBattleFormat(fmt.id)}
                     className={`rounded-md px-2.5 py-1 text-[11px] font-bold transition-colors ${
                       active
-                        ? 'bg-sky-500 text-slate-950'
-                        : 'text-slate-300 hover:text-white'
+                        ? 'bg-[var(--pr-accent-sky)] text-[#141923]'
+                        : 'text-[var(--pr-text-muted)] hover:text-[var(--pr-text)]'
                     }`}
                   >
                     {fmt.label}
@@ -12673,7 +12713,7 @@ export function ArenaTab({
                 );
               })}
             </div>
-            <span className="text-[11px] text-slate-400">
+            <span className="text-[11px] text-[var(--pr-text-muted)]">
               {battleSides.allySideIds.length} Alleati vs{' '}
               {battleSides.foeSideIds.length} Avversari
             </span>
@@ -12691,7 +12731,7 @@ export function ArenaTab({
                     else setAddAllyRefId('');
                   }}
                   disabled={allyBenchCandidates.length === 0}
-                  className="rounded-lg border border-sky-400/40 bg-[#10141c] px-2 py-1 text-[11px] font-semibold text-sky-100 disabled:opacity-45"
+                  className="rounded-lg border border-[var(--pr-accent-sky)]/40 bg-[var(--pr-surface-inset)] px-2 py-1 text-[11px] font-semibold text-[var(--pr-accent-sky)] disabled:opacity-45"
                 >
                   <option value="">
                     + Alleato ({battleSides.allySideIds.length}/4)
@@ -12715,7 +12755,7 @@ export function ArenaTab({
                     else setAddFoeRefId('');
                   }}
                   disabled={foeBenchCandidates.length === 0}
-                  className="rounded-lg border border-rose-400/40 bg-[#10141c] px-2 py-1 text-[11px] font-semibold text-rose-100 disabled:opacity-45"
+                  className="rounded-lg border border-[var(--pr-accent-crimson)]/40 bg-[var(--pr-surface-inset)] px-2 py-1 text-[11px] font-semibold text-[var(--pr-accent-crimson)] disabled:opacity-45"
                 >
                   <option value="">
                     + Avversario / Orda ({battleSides.foeSideIds.length}/5)
@@ -12734,28 +12774,28 @@ export function ArenaTab({
         {(battleSides.format !== '1v1' ||
           battleSides.allySideIds.length > 1 ||
           battleSides.foeSideIds.length > 1) && (
-          <div className="grid grid-cols-1 gap-3 border-t border-[#283142] pt-3 md:grid-cols-2">
+          <div className="grid grid-cols-1 gap-3 border-t border-[var(--pr-border)] pt-3 md:grid-cols-2">
             {(
               [
                 {
                   side: 'ally' as BattleSide,
                   title: 'Lato Alleati',
                   ids: battleSides.allySideIds,
-                  borderClass: 'border-sky-400/30',
-                  headerClass: 'text-sky-300',
+                  borderClass: 'border-[var(--pr-accent-sky)]/30',
+                  headerClass: 'text-[var(--pr-accent-sky)]',
                 },
                 {
                   side: 'foe' as BattleSide,
                   title: 'Lato Avversari / Orda',
                   ids: battleSides.foeSideIds,
-                  borderClass: 'border-rose-400/30',
-                  headerClass: 'text-rose-300',
+                  borderClass: 'border-[var(--pr-accent-crimson)]/30',
+                  headerClass: 'text-[var(--pr-accent-crimson)]',
                 },
               ] as const
             ).map((column) => (
               <div
                 key={column.side}
-                className={`space-y-2 rounded-xl border ${column.borderClass} bg-[#10141c]/80 p-2.5`}
+                className={`space-y-2 rounded-xl border ${column.borderClass} bg-[var(--pr-surface-inset)]/80 p-2.5`}
               >
                 <div
                   className={`flex items-center justify-between text-[11px] font-bold uppercase tracking-wider ${column.headerClass}`}
@@ -12764,7 +12804,7 @@ export function ArenaTab({
                   <span>{column.ids.length} in campo</span>
                 </div>
                 {column.ids.length === 0 ? (
-                  <p className="text-[11px] text-slate-400">
+                  <p className="text-[11px] text-[var(--pr-text-muted)]">
                     Nessun combattente schierato su questo lato.
                   </p>
                 ) : (
@@ -12795,12 +12835,12 @@ export function ArenaTab({
                       return (
                         <div
                           key={`slot-${column.side}-${slotRefId}`}
-                          className={`flex flex-col justify-between gap-2 rounded-xl border p-2.5 transition-colors ${
+                          className={`flex flex-col justify-between gap-2 rounded-xl border p-2.5 transition-all ${
                             isCurrentAttacker
-                              ? 'border-amber-400/70 bg-amber-500/10'
+                              ? 'border-[var(--pr-accent-gold)] bg-[var(--pr-accent-gold)]/10 ring-2 ring-[var(--pr-accent-gold)]/40'
                               : isCurrentTarget
-                                ? 'border-emerald-400/65 bg-emerald-500/10'
-                                : 'border-[#283142] bg-[#151922]'
+                                ? 'border-[var(--pr-accent-teal)] bg-[var(--pr-accent-teal)]/10 ring-2 ring-[var(--pr-accent-teal)]/35'
+                                : 'border-[var(--pr-border)] bg-[var(--pr-surface)]'
                           }`}
                         >
                           <div className="flex items-start justify-between gap-1.5">
@@ -12809,15 +12849,17 @@ export function ArenaTab({
                                 <PokemonSprite species={sp} size="sm" />
                               )}
                               <div className="min-w-0">
-                                <div className="truncate font-bold text-slate-100">
+                                <div className="font-display truncate font-bold text-[var(--pr-text)]">
                                   {mon.nickname}
                                 </div>
-                                <div className="flex items-center gap-1.5 text-[10px] text-slate-300">
-                                  <span className="font-mono-num">
+                                <div className="flex items-center gap-1.5 text-[10px] text-[var(--pr-text-muted)]">
+                                  <span className="font-mono-num inline-flex items-center gap-0.5">
+                                    <HpHeartIcon size={10} className="text-[var(--pr-accent-crimson)]" />
                                     {mon.currentHp}/{maxHp} PS
                                   </span>
                                   {mon.statuses[0] && (
-                                    <span className="rounded bg-purple-500/25 px-1 py-0.5 text-[9px] font-bold text-purple-200">
+                                    <span className="inline-flex items-center gap-0.5 rounded bg-[var(--pr-accent-violet)]/20 px-1 py-0.5 text-[9px] font-bold text-[var(--pr-accent-violet)]">
+                                      <StatusIcon status={mon.statuses[0].id} size={10} />
                                       {STATUS_LABELS_IT[mon.statuses[0].id]}
                                     </span>
                                   )}
@@ -12831,37 +12873,39 @@ export function ArenaTab({
                               onClick={() =>
                                 handleRemoveSlotFromSide(column.side, slotRefId)
                               }
-                              className="rounded p-0.5 text-slate-400 hover:bg-slate-700/60 hover:text-white"
+                              className="rounded p-0.5 text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]"
                             >
                               <X className="h-3.5 w-3.5" aria-hidden="true" />
                             </button>
                           </div>
 
                           {/* Barra PS */}
-                          <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
+                          <div className="pr-hp-track">
                             <div
-                              className={`h-full transition-all ${
-                                hpPct <= 25
-                                  ? 'bg-rose-500'
-                                  : hpPct <= 50
-                                    ? 'bg-amber-400'
-                                    : 'bg-emerald-400'
-                              }`}
-                              style={{ width: `${hpPct}%` }}
+                              className="pr-hp-fill"
+                              style={{
+                                width: `${hpPct}%`,
+                                backgroundColor:
+                                  hpPct <= 25
+                                    ? 'var(--pr-hp-low)'
+                                    : hpPct <= 50
+                                      ? 'var(--pr-hp-mid)'
+                                      : 'var(--pr-hp-high)',
+                              }}
                             />
                           </div>
 
                           {/* Badge stati/abilità 2v2 */}
                           <div className="flex flex-wrap gap-1">
                             {isKo && (
-                              <span className="rounded bg-rose-500/25 px-1.5 py-0.5 text-[10px] font-bold text-rose-200">
+                              <span className="rounded bg-[var(--pr-accent-crimson)]/25 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-crimson)]">
                                 💀 KO
                               </span>
                             )}
                             {slotRedirs.map((r) => (
                               <span
                                 key={`${r.refId}-${r.kind}`}
-                                className="rounded bg-amber-500/25 px-1.5 py-0.5 text-[10px] font-bold text-amber-200"
+                                className="rounded bg-[var(--pr-accent-gold)]/25 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-gold)]"
                               >
                                 {r.kind === 'follow_me'
                                   ? '📣 Sonoqui'
@@ -12871,17 +12915,17 @@ export function ArenaTab({
                               </span>
                             ))}
                             {telepathy && (
-                              <span className="rounded bg-fuchsia-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-fuchsia-200">
+                              <span className="rounded bg-[var(--pr-accent-violet)]/20 px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-violet)]">
                                 🧠 Telepatia
                               </span>
                             )}
                             {redirectAbility === 'lightning-rod' && (
-                              <span className="rounded bg-yellow-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-yellow-200">
+                              <span className="rounded bg-[var(--pr-accent-gold)]/20 px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-gold)]">
                                 ⚡ Parafulmine
                               </span>
                             )}
                             {redirectAbility === 'storm-drain' && (
-                              <span className="rounded bg-sky-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-sky-200">
+                              <span className="rounded bg-[var(--pr-accent-sky)]/20 px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-sky)]">
                                 💧 Acquascolo
                               </span>
                             )}
@@ -12896,8 +12940,8 @@ export function ArenaTab({
                               }
                               className={`flex-1 rounded-md border px-2 py-1 text-[10px] font-bold transition-colors ${
                                 isCurrentAttacker
-                                  ? 'border-amber-400 bg-amber-400 text-slate-950'
-                                  : 'border-[#303a4f] bg-[#10141c] text-slate-200 hover:bg-[#1c222e]'
+                                  ? 'border-[var(--pr-accent-gold)] bg-[var(--pr-accent-gold)] text-[#141923]'
+                                  : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]'
                               }`}
                             >
                               ⚔️ Attaccante
@@ -12909,8 +12953,8 @@ export function ArenaTab({
                               }
                               className={`flex-1 rounded-md border px-2 py-1 text-[10px] font-bold transition-colors ${
                                 isCurrentTarget
-                                  ? 'border-emerald-400 bg-emerald-500/25 text-emerald-100'
-                                  : 'border-[#303a4f] bg-[#10141c] text-slate-200 hover:bg-[#1c222e]'
+                                  ? 'border-[var(--pr-accent-emerald)] bg-[var(--pr-accent-emerald)]/25 text-[var(--pr-accent-emerald)]'
+                                  : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]'
                               }`}
                             >
                               🎯 Bersaglio
@@ -12981,35 +13025,35 @@ export function ArenaTab({
           {masterArenaTab === 'fight' && (
           <section
             aria-label="Motore di Attacco"
-            className="space-y-4 rounded-2xl border border-[#283142] bg-[#151922] p-5 xl:col-span-12"
+            className="pr-card space-y-4 p-5 xl:col-span-12"
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="flex items-center gap-2 text-lg font-bold text-slate-100">
-                <Swords className="h-5 w-5 text-[#e5484d]" aria-hidden="true" />
+              <h2 className="font-display flex items-center gap-2 text-lg font-bold text-[var(--pr-text)]">
+                <Swords className="h-5 w-5 text-[var(--pr-accent-crimson)]" aria-hidden="true" />
                 <span>Pannello Attacco</span>
               </h2>
               {moveEffectivenessPreview && !masterBattleOptions.hideMoveEffectiveness && (
                 <div className="flex flex-wrap items-center gap-1.5">
                   {selectedMove && (
-                    <span className="rounded-md border border-[#303a4f] bg-[#10141c] px-2 py-1 text-[11px] text-slate-300">
+                    <span className="rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-2 py-1 text-[11px] text-[var(--pr-text-muted)]">
                       Tipo: {getEffectiveMoveType(selectedMove, activeWeather)}
                     </span>
                   )}
                   <span
                     className={`rounded-md border px-2.5 py-1 text-xs font-semibold ${
                       moveEffectivenessPreview.immune
-                        ? 'border-slate-500/50 bg-slate-500/20 text-slate-300'
+                        ? 'border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] text-[var(--pr-text-muted)]'
                         : moveEffectivenessPreview.modifier > 0
-                          ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-200'
+                          ? 'border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-accent-emerald)]/15 text-[var(--pr-accent-emerald)]'
                           : moveEffectivenessPreview.modifier < 0
-                            ? 'border-amber-500/50 bg-amber-500/15 text-amber-200'
-                            : 'border-[#303a4f] bg-[#10141c] text-slate-300'
+                            ? 'border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/15 text-[var(--pr-accent-gold)]'
+                            : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] text-[var(--pr-text-muted)]'
                     }`}
                   >
                     {moveEffectivenessPreview.labelIt}
                   </span>
                   {moveEffectivenessPreview.bulletproofReduced && (
-                    <span className="rounded-md border border-sky-500/40 bg-sky-500/10 px-2 py-1 text-[11px] text-sky-200">
+                    <span className="rounded-md border border-[var(--pr-accent-sky)]/40 bg-[var(--pr-accent-sky)]/10 px-2 py-1 text-[11px] text-[var(--pr-accent-sky)]">
                       🛡️ Antiproiettile (−1d)
                     </span>
                   )}
@@ -13026,8 +13070,8 @@ export function ArenaTab({
                   role="status"
                   className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 text-xs ${
                     isOor
-                      ? 'border-sky-400/50 bg-sky-500/15 text-sky-100'
-                      : 'border-amber-400/50 bg-amber-500/15 text-amber-100'
+                      ? 'border-[var(--pr-accent-sky)]/50 bg-[var(--pr-accent-sky)]/15 text-[var(--pr-accent-sky)]'
+                      : 'border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/15 text-[var(--pr-accent-gold)]'
                   }`}
                 >
                   <div className="font-semibold">
@@ -13060,7 +13104,7 @@ export function ArenaTab({
                           });
                         }
                       }}
-                      className="inline-flex items-center gap-1.5 rounded-lg bg-amber-400 px-3 py-1.5 text-xs font-bold text-slate-950 hover:bg-amber-300"
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--pr-accent-gold)] px-3 py-1.5 text-xs font-bold text-[#141923] hover:bg-[var(--pr-accent-gold)]/90"
                     >
                       <span>
                         ⚡ {attacker.nickname} è pronto: Rilascia{' '}
@@ -13082,7 +13126,7 @@ export function ArenaTab({
                           `${attacker.nickname} annulla la carica di ${pendingTwoTurn.moveNameIt}.`,
                         );
                       }}
-                      className="rounded-lg border border-slate-500/50 bg-[#10141c]/80 px-2.5 py-1.5 text-xs font-semibold text-slate-200 hover:bg-[#1c222e]"
+                      className="rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)]/80 px-2.5 py-1.5 text-xs font-semibold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
                     >
                       Annulla carica
                     </button>
@@ -13094,10 +13138,10 @@ export function ArenaTab({
             {/* Move Selector — Griglia Visuale Mosse a 2 Colonne (stile Videogioco) */}
             <div className="space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-xs font-bold uppercase tracking-wider text-slate-300">
+                <span className="font-display text-xs font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
                   Mosse di {formatCombatantDisplayName(attacker)}
                 </span>
-                <span className="text-[11px] text-slate-400">
+                <span className="font-mono-num text-[11px] text-[var(--pr-text-muted)]">
                   {attacker.knownMoveIds.length} mosse conosciute
                 </span>
               </div>
@@ -13164,12 +13208,12 @@ export function ArenaTab({
                       }}
                       className={`flex flex-col gap-1.5 rounded-xl border px-3 py-2.5 text-left transition-all ${
                         isSelected
-                          ? 'border-amber-400/80 bg-amber-500/12 shadow-[0_0_0_1px_rgba(251,191,36,0.3)]'
-                          : 'border-[#2c364b] bg-[#10141c] hover:border-slate-500 hover:bg-[#171e2c]'
+                          ? 'border-[var(--pr-accent-gold)] bg-[var(--pr-accent-gold)]/12 ring-2 ring-[var(--pr-accent-gold)]/35'
+                          : 'border-[var(--pr-border)] bg-[var(--pr-surface-inset)] hover:border-[var(--pr-border-strong)] hover:bg-[var(--pr-surface-hover)]'
                       }`}
                     >
                       <div className="flex items-start justify-between gap-2">
-                        <span className="truncate text-sm font-bold text-slate-100">
+                        <span className="font-display truncate text-sm font-bold text-[var(--pr-text)]">
                           {m.nameIt}
                         </span>
                         <TypeBadge
@@ -13179,21 +13223,33 @@ export function ArenaTab({
                         />
                       </div>
                       <div className="flex flex-wrap items-center justify-between gap-1.5 text-[11px]">
-                        <span className="text-slate-300">
-                          {cat}
-                          {m.power > 0 ? ` • Pot ${m.power}` : ''}
-                          {isMultiHit ? ` • ×${detectMoveMultiHit(m)}` : ''}
+                        <span className="inline-flex items-center gap-1 text-[var(--pr-text-muted)]">
+                          <MoveCategoryIcon
+                            category={m.category}
+                            size={13}
+                            className="shrink-0 text-[var(--pr-text-muted)]"
+                          />
+                          <span>{cat}</span>
+                          {m.power > 0 ? (
+                            <span className="font-mono-num"> • Pot {m.power}</span>
+                          ) : null}
+                          {isMultiHit ? (
+                            <span className="font-mono-num">
+                              {' '}
+                              • ×{detectMoveMultiHit(m)}
+                            </span>
+                          ) : null}
                         </span>
                         {eff && (
                           <span
                             className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${
                               eff.immune
-                                ? 'bg-slate-700/80 text-slate-300'
+                                ? 'bg-[var(--pr-surface-alt)] text-[var(--pr-text-muted)]'
                                 : eff.modifier > 0
-                                  ? 'bg-emerald-500/20 text-emerald-200'
+                                  ? 'bg-[var(--pr-accent-emerald)]/20 text-[var(--pr-accent-emerald)]'
                                   : eff.modifier < 0
-                                    ? 'bg-rose-500/20 text-rose-200'
-                                    : 'bg-slate-800/80 text-slate-400'
+                                    ? 'bg-[var(--pr-accent-crimson)]/20 text-[var(--pr-accent-crimson)]'
+                                    : 'bg-[var(--pr-surface-alt)]/80 text-[var(--pr-text-muted)]'
                             }`}
                           >
                             {eff.labelIt}
@@ -13206,13 +13262,23 @@ export function ArenaTab({
               </div>
 
               {selectedMove && (
-                <div className="rounded-lg border border-[#283142] bg-[#10141c] p-3 text-xs text-slate-300">
+                <div className="pr-panel-inset p-3 text-xs text-[var(--pr-text-muted)]">
                   <div className="flex flex-wrap items-center gap-2">
                     <TypeBadge
                       type={selectedMove.type}
                       typeChart={data.typeChart}
                       size="sm"
                     />
+                    <span className="inline-flex items-center gap-1 rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-text)]">
+                      <MoveCategoryIcon category={selectedMove.category} size={12} />
+                      <span>
+                        {selectedMove.category === 'Physical'
+                          ? 'Fisico'
+                          : selectedMove.category === 'Special'
+                            ? 'Speciale'
+                            : 'Supporto'}
+                      </span>
+                    </span>
                     <span>{selectedMove.effectIt}</span>
                   </div>
                 </div>
@@ -13224,7 +13290,7 @@ export function ArenaTab({
                 {selectedMoveFormulaPills.map((pill) => (
                   <span
                     key={`${pill.kind}-${pill.text}`}
-                    className="rounded-md border border-violet-500/40 bg-violet-500/10 px-2.5 py-1 text-[11px] font-medium text-violet-100"
+                    className="rounded-md border border-[var(--pr-accent-violet)]/40 bg-[var(--pr-accent-violet)]/10 px-2.5 py-1 text-[11px] font-medium text-[var(--pr-accent-violet)]"
                   >
                     {pill.kind === 'formula' ? '📐 Formula Speciale: ' : '⚡ Bonus Dinamico: '}
                     {pill.text}
@@ -13236,19 +13302,19 @@ export function ArenaTab({
             {/* Live Previews */}
             {accuracyPreview && damagePreview && (
               <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                <div className="rounded-lg border border-[#283142] bg-[#10141c] px-3 py-2">
-                  <div className="text-[11px] font-medium text-slate-400">
+                <div className="rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] px-3 py-2">
+                  <div className="text-[11px] font-medium text-[var(--pr-text-muted)]">
                     Formula Precisione
                   </div>
-                  <div className="font-mono-num mt-0.5 text-xs text-slate-100">
+                  <div className="font-mono-num mt-0.5 text-xs text-[var(--pr-text)]">
                     {accuracyPreview.formulaText}
                   </div>
                 </div>
-                <div className="rounded-lg border border-[#283142] bg-[#10141c] px-3 py-2">
-                  <div className="text-[11px] font-medium text-slate-400">
+                <div className="rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] px-3 py-2">
+                  <div className="text-[11px] font-medium text-[var(--pr-text-muted)]">
                     Formula Danno Stimata
                   </div>
-                  <div className="font-mono-num mt-0.5 text-xs text-slate-100">
+                  <div className="font-mono-num mt-0.5 text-xs text-[var(--pr-text)]">
                     {damagePreview.formulaText}
                   </div>
                 </div>
@@ -13270,8 +13336,8 @@ export function ArenaTab({
                     <span
                       className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-[11px] font-semibold ${
                         bypassesSub
-                          ? 'border-emerald-400/50 bg-emerald-500/15 text-emerald-200'
-                          : 'border-violet-400/55 bg-violet-500/15 text-violet-200'
+                          ? 'border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-accent-emerald)]/15 text-[var(--pr-accent-emerald)]'
+                          : 'border-[var(--pr-accent-violet)]/55 bg-[var(--pr-accent-violet)]/15 text-[var(--pr-accent-violet)]'
                       }`}
                     >
                       {bypassesSub
@@ -13283,7 +13349,7 @@ export function ArenaTab({
               })()}
 
             {/* Tactical Options */}
-            <div className="flex flex-wrap items-center gap-4 text-xs text-slate-300">
+            <div className="flex flex-wrap items-center gap-4 text-xs text-[var(--pr-text-muted)]">
               <label className="inline-flex items-center gap-1.5">
                 <input
                   type="checkbox"
@@ -13291,18 +13357,18 @@ export function ArenaTab({
                   onChange={(e) =>
                     patchLiveBattle({ holdBackHalf: e.target.checked })
                   }
-                  className="h-4 w-4 rounded accent-amber-400"
+                  className="h-4 w-4 rounded accent-[var(--pr-accent-gold)]"
                 />
                 <span>Trattieni (½ Danni)</span>
               </label>
 
               {selectedMove && detectTwoTurnMove(selectedMove) && (
-                <label className="inline-flex items-center gap-1.5 text-amber-200">
+                <label className="inline-flex items-center gap-1.5 text-[var(--pr-accent-gold)]">
                   <input
                     type="checkbox"
                     checked={skipTwoTurnCharge}
                     onChange={(e) => setSkipTwoTurnCharge(e.target.checked)}
-                    className="h-4 w-4 rounded accent-amber-400"
+                    className="h-4 w-4 rounded accent-[var(--pr-accent-gold)]"
                   />
                   <span>Salta carica (1 turno)</span>
                 </label>
@@ -13313,7 +13379,7 @@ export function ArenaTab({
                   type="button"
                   disabled={attacker.currentWill <= 0}
                   onClick={handleSpendWillForPain}
-                  className="inline-flex items-center gap-1.5 rounded-md border border-sky-500/40 bg-sky-500/15 px-2.5 py-1 text-xs font-semibold text-sky-200 hover:bg-sky-500/25 disabled:cursor-not-allowed disabled:opacity-45"
+                  className="inline-flex items-center gap-1.5 rounded-md border border-[var(--pr-accent-sky)]/40 bg-[var(--pr-accent-sky)]/15 px-2.5 py-1 text-xs font-semibold text-[var(--pr-accent-sky)] hover:bg-[var(--pr-accent-sky)]/25 disabled:cursor-not-allowed disabled:opacity-45"
                   title="Spendi 1 PV per ignorare 1 Penalità da Dolore per il resto della Scena (pag. 28 e 66)"
                 >
                   <span>Resisti al Dolore (−1 PV)</span>
@@ -13323,7 +13389,7 @@ export function ArenaTab({
               {attackerDerived &&
                 attackerDerived.pain.penalty > 0 &&
                 attackerIgnoredPain > 0 && (
-                  <span className="rounded-md border border-emerald-500/40 bg-emerald-500/15 px-2 py-0.5 text-[11px] font-medium text-emerald-200">
+                  <span className="rounded-md border border-[var(--pr-accent-emerald)]/40 bg-[var(--pr-accent-emerald)]/15 px-2 py-0.5 text-[11px] font-medium text-[var(--pr-accent-emerald)]">
                     Dolore ignorato: {attackerIgnoredPain}/
                     {attackerDerived.pain.penalty}
                   </span>
@@ -13336,13 +13402,13 @@ export function ArenaTab({
                   onChange={(e) =>
                     patchLiveBattle({ shieldActive: e.target.checked })
                   }
-                  className="h-4 w-4 rounded accent-amber-400"
+                  className="h-4 w-4 rounded accent-[var(--pr-accent-gold)]"
                 />
                 <span>Scudo su Difensore (−3)</span>
               </label>
 
               <div className="flex items-center gap-1.5">
-                <label htmlFor="arena-extra-dice" className="text-slate-400">
+                <label htmlFor="arena-extra-dice" className="text-[var(--pr-text-muted)]">
                   Mod d6:
                 </label>
                 <input
@@ -13354,7 +13420,7 @@ export function ArenaTab({
                   onChange={(e) =>
                     patchLiveBattle({ extraDice: Number(e.target.value) || 0 })
                   }
-                  className="font-mono-num w-14 rounded border border-[#303a4f] bg-[#10141c] px-2 py-1 text-xs text-slate-100"
+                  className="font-mono-num w-14 rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-2 py-1 text-xs text-[var(--pr-text)]"
                 />
               </div>
             </div>
@@ -13363,10 +13429,10 @@ export function ArenaTab({
             {attackerHeldWarnings.length > 0 && (
               <div
                 role="status"
-                className="flex items-start gap-2 rounded-xl border border-amber-400/45 bg-amber-500/10 px-3 py-2 text-xs text-amber-100"
+                className="flex items-start gap-2 rounded-xl border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/10 px-3 py-2 text-xs text-[var(--pr-accent-gold)]"
               >
                 <AlertTriangle
-                  className="mt-0.5 h-4 w-4 shrink-0 text-amber-400"
+                  className="mt-0.5 h-4 w-4 shrink-0 text-[var(--pr-accent-gold)]"
                   aria-hidden="true"
                 />
                 <div className="space-y-0.5">
@@ -13388,19 +13454,19 @@ export function ArenaTab({
                 return (
                   <div
                     role="alert"
-                    className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-400/55 bg-rose-500/15 px-3 py-2 text-xs text-amber-100"
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--pr-accent-gold)]/55 bg-[var(--pr-accent-crimson)]/15 px-3 py-2 text-xs text-[var(--pr-accent-gold)]"
                   >
                     <span>
                       🕳️ {defender.nickname} è Fuori Tiro (
                       {defender.outOfRange.moveNameIt}): questa mossa mancherà il
                       bersaglio
                     </span>
-                    <label className="inline-flex items-center gap-1.5 font-semibold text-amber-200">
+                    <label className="inline-flex items-center gap-1.5 font-semibold text-[var(--pr-accent-gold)]">
                       <input
                         type="checkbox"
                         checked={overrideOutOfRange}
                         onChange={(e) => setOverrideOutOfRange(e.target.checked)}
-                        className="h-3.5 w-3.5 rounded accent-amber-400"
+                        className="h-3.5 w-3.5 rounded accent-[var(--pr-accent-gold)]"
                       />
                       <span>Override Master: colpisci comunque</span>
                     </label>
@@ -13410,7 +13476,7 @@ export function ArenaTab({
               return (
                 <div
                   role="status"
-                  className="flex items-center gap-2 rounded-xl border border-emerald-400/45 bg-emerald-500/15 px-3 py-2 text-xs font-medium text-emerald-200"
+                  className="flex items-center gap-2 rounded-xl border border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-accent-emerald)]/15 px-3 py-2 text-xs font-medium text-[var(--pr-accent-emerald)]"
                 >
                   <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
                   <span>
@@ -13426,11 +13492,11 @@ export function ArenaTab({
             {combatDisobedienceInfo?.requiresCheck && (
               <div
                 role="status"
-                className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-400/55 bg-amber-500/15 px-3 py-2 text-xs text-amber-100"
+                className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--pr-accent-gold)]/55 bg-[var(--pr-accent-gold)]/15 px-3 py-2 text-xs text-[var(--pr-accent-gold)]"
               >
                 <div className="flex items-center gap-2">
                   <AlertTriangle
-                    className="h-4 w-4 shrink-0 text-amber-300"
+                    className="h-4 w-4 shrink-0 text-[var(--pr-accent-gold)]"
                     aria-hidden="true"
                   />
                   <span>
@@ -13444,7 +13510,7 @@ export function ArenaTab({
                 <button
                   type="button"
                   onClick={handleRollCombatDisobedience}
-                  className="rounded-lg bg-amber-400 px-3 py-1 text-xs font-bold text-slate-950 transition-colors hover:bg-amber-300"
+                  className="rounded-lg bg-[var(--pr-accent-gold)] px-3 py-1 text-xs font-bold text-[#141923] transition-colors hover:bg-[var(--pr-accent-gold)]/90"
                 >
                   🎲 Tira Obbedienza
                 </button>
@@ -13461,10 +13527,10 @@ export function ArenaTab({
                 resolvedMoveTargets.exceedsRankLimit) && (
                 <div
                   aria-label="Bersagli attivi della mossa"
-                  className="space-y-2 rounded-xl border border-sky-400/35 bg-[#10141c] p-3 text-xs"
+                  className="space-y-2 rounded-xl border border-[var(--pr-accent-sky)]/35 bg-[var(--pr-surface-inset)] p-3 text-xs"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-sky-300">
+                    <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[var(--pr-accent-sky)]">
                       <Target className="h-3.5 w-3.5" aria-hidden="true" />
                       <span>
                         Bersagli Attivi ({resolvedMoveTargets.targetRefIds.length}
@@ -13476,7 +13542,7 @@ export function ArenaTab({
                       <button
                         type="button"
                         onClick={() => setManualTargetIds(undefined)}
-                        className="text-[11px] font-semibold text-sky-300 underline hover:text-sky-200"
+                        className="text-[11px] font-semibold text-[var(--pr-accent-sky)] underline hover:text-[var(--pr-accent-sky)]"
                       >
                         Ripristina auto
                       </button>
@@ -13486,7 +13552,7 @@ export function ArenaTab({
                   {/* Chip bersagli selezionati con efficacia tipo + rimozione rapida */}
                   <div className="flex flex-wrap items-center gap-1.5">
                     {resolvedMoveTargets.targetRefIds.length === 0 ? (
-                      <span className="text-[11px] text-slate-400">
+                      <span className="text-[11px] text-[var(--pr-text-muted)]">
                         Nessun bersaglio selezionato (mossa su di sé / campo o seleziona sotto).
                       </span>
                     ) : (
@@ -13523,8 +13589,8 @@ export function ArenaTab({
                             key={`active-target-${tId}`}
                             className={`inline-flex items-center gap-1.5 rounded-lg border px-2 py-1 text-[11px] font-semibold ${
                               isAlly
-                                ? 'border-sky-400/50 bg-sky-500/15 text-sky-100'
-                                : 'border-emerald-400/50 bg-emerald-500/15 text-emerald-100'
+                                ? 'border-[var(--pr-accent-sky)]/50 bg-[var(--pr-accent-sky)]/15 text-[var(--pr-accent-sky)]'
+                                : 'border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-accent-emerald)]/15 text-[var(--pr-accent-emerald)]'
                             }`}
                           >
                             <span>{tMon.nickname}</span>
@@ -13532,10 +13598,10 @@ export function ArenaTab({
                               <span
                                 className={`rounded px-1 py-0.5 text-[10px] font-bold ${
                                   eff.immune
-                                    ? 'bg-slate-600/60 text-slate-200'
+                                    ? 'bg-[var(--pr-border-strong)]/60 text-[var(--pr-text)]'
                                     : eff.modifier > 0
-                                      ? 'bg-emerald-500/30 text-emerald-100'
-                                      : 'bg-amber-500/30 text-amber-100'
+                                      ? 'bg-[var(--pr-accent-emerald)]/30 text-[var(--pr-accent-emerald)]'
+                                      : 'bg-[var(--pr-accent-gold)]/30 text-[var(--pr-accent-gold)]'
                                 }`}
                               >
                                 {eff.labelIt}
@@ -13569,7 +13635,7 @@ export function ArenaTab({
                             key={`add-target-${id}`}
                             type="button"
                             onClick={() => handleToggleManualTarget(id)}
-                            className="inline-flex items-center gap-1 rounded-lg border border-dashed border-[#364158] bg-[#151922] px-2 py-1 text-[11px] font-medium text-slate-300 hover:border-sky-400/60 hover:text-white"
+                            className="inline-flex items-center gap-1 rounded-lg border border-dashed border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-1 text-[11px] font-medium text-[var(--pr-text-muted)] hover:border-[var(--pr-accent-sky)]/60 hover:text-[var(--pr-text)]"
                           >
                             <Plus className="h-3 w-3" aria-hidden="true" />
                             <span>{m.nickname}</span>
@@ -13582,7 +13648,7 @@ export function ArenaTab({
                   {resolvedMoveTargets.redirection?.redirected && (
                     <div
                       role="status"
-                      className="flex flex-wrap items-center gap-2 rounded-lg border border-amber-400/55 bg-amber-500/15 px-2.5 py-1.5 text-[11px] text-amber-100"
+                      className="flex flex-wrap items-center gap-2 rounded-lg border border-[var(--pr-accent-gold)]/55 bg-[var(--pr-accent-gold)]/15 px-2.5 py-1.5 text-[11px] text-[var(--pr-accent-gold)]"
                     >
                       <span className="font-bold">
                         🔀 Bersaglio rediretto su{' '}
@@ -13597,7 +13663,7 @@ export function ArenaTab({
                       </span>
                       {resolvedMoveTargets.redirection
                         .absorbsMoveForSpecialBoost && (
-                        <span className="rounded-md border border-emerald-400/50 bg-emerald-500/20 px-2 py-0.5 text-[10px] font-bold text-emerald-200">
+                        <span className="rounded-md border border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-accent-emerald)]/20 px-2 py-0.5 text-[10px] font-bold text-[var(--pr-accent-emerald)]">
                           ✨ Assorbe la mossa: 0 danni e +1 Speciale
                         </span>
                       )}
@@ -13606,7 +13672,7 @@ export function ArenaTab({
 
                   {/* Chip Telepatia */}
                   {resolvedMoveTargets.immuneAllyIds.length > 0 && (
-                    <div className="inline-flex items-center gap-1.5 rounded-lg border border-fuchsia-400/45 bg-fuchsia-500/15 px-2.5 py-1 text-[11px] font-semibold text-fuchsia-100">
+                    <div className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--pr-accent-violet)]/45 bg-[var(--pr-accent-violet)]/15 px-2.5 py-1 text-[11px] font-semibold text-[var(--pr-accent-violet)]">
                       <span>
                         🧠 Telepatia:{' '}
                         {resolvedMoveTargets.immuneAllyIds
@@ -13621,10 +13687,10 @@ export function ArenaTab({
                   {resolvedMoveTargets.exceedsRankLimit && (
                     <div
                       role="status"
-                      className="flex items-center gap-1.5 rounded-lg border border-amber-400/50 bg-amber-500/10 px-2.5 py-1.5 text-[11px] text-amber-200"
+                      className="flex items-center gap-1.5 rounded-lg border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/10 px-2.5 py-1.5 text-[11px] text-[var(--pr-accent-gold)]"
                     >
                       <AlertTriangle
-                        className="h-3.5 w-3.5 shrink-0 text-amber-300"
+                        className="h-3.5 w-3.5 shrink-0 text-[var(--pr-accent-gold)]"
                         aria-hidden="true"
                       />
                       <span>
@@ -13645,9 +13711,9 @@ export function ArenaTab({
                 type="button"
                 disabled={!selectedMove}
                 onClick={() => handleRollAccuracy(true)}
-                className="inline-flex items-center gap-2 rounded-lg bg-[#e5484d] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#f2555a] disabled:opacity-50"
+                className="pr-btn-primary text-sm"
               >
-                <Dices className="h-4 w-4" aria-hidden="true" />
+                <D6SuccessIcon size={16} />
                 <span>Attacco Rapido (Prec. + Danni)</span>
               </button>
 
@@ -13655,8 +13721,9 @@ export function ArenaTab({
                 type="button"
                 disabled={!selectedMove}
                 onClick={() => handleRollAccuracy(false)}
-                className="inline-flex items-center gap-2 rounded-lg border border-[#303a4f] bg-[#1c222e] px-3.5 py-2 text-xs font-semibold text-slate-100 hover:bg-[#262f40]"
+                className="pr-btn-secondary px-3.5 py-2 text-xs"
               >
+                <D6SuccessIcon size={14} />
                 <span>1. Tira Precisione</span>
               </button>
 
@@ -13665,8 +13732,9 @@ export function ArenaTab({
                   <button
                     type="button"
                     onClick={handleRollDamageOnly}
-                    className="inline-flex items-center gap-2 rounded-lg border border-amber-500/50 bg-amber-500/20 px-3.5 py-2 text-xs font-semibold text-amber-200 hover:bg-amber-500/30"
+                    className="inline-flex items-center gap-2 rounded-lg border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/20 px-3.5 py-2 text-xs font-semibold text-[var(--pr-accent-gold)] hover:bg-[var(--pr-accent-gold)]/30"
                   >
+                    <D6SuccessIcon size={14} />
                     <span>2. Tira Danni</span>
                   </button>
                 )}
@@ -13675,18 +13743,18 @@ export function ArenaTab({
             {/* Live Results Area */}
             <div aria-live="polite" className="space-y-3">
               {effectiveAccuracyResult && (
-                <div className="space-y-3 rounded-xl border border-[#283142] bg-[#10141c] p-4">
+                <div className="pr-panel-inset space-y-3 p-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-slate-200">
+                    <span className="font-display text-xs font-semibold text-[var(--pr-text)]">
                       Esito Precisione
                     </span>
                     <span
                       className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-xs font-bold ${
                         effectiveAccuracyResult.isCriticalHit
-                          ? 'bg-amber-500/20 text-amber-200'
+                          ? 'bg-[var(--pr-accent-gold)]/20 text-[var(--pr-accent-gold)]'
                           : effectiveAccuracyResult.hit
-                            ? 'bg-emerald-500/20 text-emerald-200'
-                            : 'bg-red-500/20 text-red-200'
+                            ? 'bg-[var(--pr-accent-emerald)]/20 text-[var(--pr-accent-emerald)]'
+                            : 'bg-[var(--pr-accent-crimson)]/20 text-[var(--pr-accent-crimson)]'
                       }`}
                     >
                       {effectiveAccuracyResult.isCriticalHit ? (
@@ -13708,7 +13776,7 @@ export function ArenaTab({
                     </span>
                   </div>
 
-                  <p className="font-mono-num text-xs text-slate-300">
+                  <p className="font-mono-num text-xs text-[var(--pr-text-muted)]">
                     {effectiveAccuracyResult.summaryText}
                   </p>
 
@@ -13719,17 +13787,17 @@ export function ArenaTab({
 
                   {/* Defender Reaction Controls */}
                   {effectiveAccuracyResult.hit && (
-                    <div className="space-y-2 border-t border-[#283142] pt-3">
+                    <div className="space-y-2 border-t border-[var(--pr-border)] pt-3">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-xs font-semibold text-slate-300">
+                        <span className="text-xs font-semibold text-[var(--pr-text-muted)]">
                           Reazione {defender.nickname}:
                         </span>
                         <button
                           type="button"
                           onClick={() => handleReaction('evasion')}
-                          className="inline-flex items-center gap-1 rounded-md border border-[#303a4f] bg-[#1c222e] px-2.5 py-1 text-xs font-medium text-slate-200 hover:bg-[#262f40]"
+                          className="inline-flex items-center gap-1 rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-2.5 py-1 text-xs font-medium text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
                         >
-                          <Shield className="h-3.5 w-3.5 text-sky-400" aria-hidden="true" />
+                          <D6SuccessIcon size={13} className="text-[var(--pr-accent-sky)]" />
                           <span>Tira Schivata</span>
                         </button>
 
@@ -13741,7 +13809,7 @@ export function ArenaTab({
                               aria-label="Mossa per Contrasto"
                               value={activeClashMoveId}
                               onChange={(e) => setClashMoveId(e.target.value)}
-                              className="rounded-md border border-[#303a4f] bg-[#151922] px-2 py-1 text-xs text-slate-200"
+                              className="rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-1 text-xs text-[var(--pr-text)]"
                             >
                               {defender.knownMoveIds
                                 .filter(
@@ -13757,8 +13825,9 @@ export function ArenaTab({
                             <button
                               type="button"
                               onClick={() => handleReaction('clash')}
-                              className="inline-flex items-center gap-1 rounded-md border border-[#303a4f] bg-[#1c222e] px-2.5 py-1 text-xs font-medium text-slate-200 hover:bg-[#262f40]"
+                              className="inline-flex items-center gap-1 rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-2.5 py-1 text-xs font-medium text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
                             >
+                              <D6SuccessIcon size={13} className="text-[var(--pr-accent-gold)]" />
                               <span>Tira Contrasto</span>
                             </button>
                           </div>
@@ -13766,8 +13835,8 @@ export function ArenaTab({
                       </div>
 
                       {effectiveReactionResult && (
-                        <div className="space-y-2 rounded-lg border border-[#283142] bg-[#151922] p-3">
-                          <p className="font-mono-num text-xs text-slate-200">
+                        <div className="space-y-2 rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface)] p-3">
+                          <p className="font-mono-num text-xs text-[var(--pr-text)]">
                             {effectiveReactionResult.summaryText}
                           </p>
                           {effectiveReactionResult.allowed && (
@@ -13781,7 +13850,7 @@ export function ArenaTab({
                               <button
                                 type="button"
                                 onClick={handleApplyClashDamage}
-                                className="rounded-md bg-amber-500 px-3 py-1.5 text-xs font-bold text-slate-950 hover:bg-amber-400"
+                                className="rounded-md bg-[var(--pr-accent-gold)] px-3 py-1.5 text-xs font-bold text-[#141923] hover:bg-[var(--pr-accent-gold)]/90"
                               >
                                 Applica Danni Contrasto (Dif −
                                 {effectiveReactionResult.clashDamageToDefender} / Att −
@@ -13821,9 +13890,9 @@ export function ArenaTab({
                       );
 
                     return (
-                      <div className="space-y-2.5 border-t border-[#283142] pt-3">
+                      <div className="space-y-2.5 border-t border-[var(--pr-border)] pt-3">
                         {isWaitingLiveReaction && (
-                          <div className="inline-flex items-center gap-1.5 rounded-full border border-amber-400/40 bg-amber-500/15 px-2.5 py-1 text-[11px] font-medium text-amber-200">
+                          <div className="inline-flex items-center gap-1.5 rounded-full border border-[var(--pr-accent-gold)]/40 bg-[var(--pr-accent-gold)]/15 px-2.5 py-1 text-[11px] font-medium text-[var(--pr-accent-gold)]">
                             <span>
                               ⏳{' '}
                               {pendingParallelCount >= 2
@@ -13836,13 +13905,13 @@ export function ArenaTab({
                         <div className="flex flex-wrap items-center gap-2">
                           {hitResolved ? (
                             <div className="inline-flex flex-wrap items-center gap-2">
-                              <span className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-400/50 bg-emerald-500/20 px-3 py-1.5 text-xs font-bold text-emerald-200">
+                              <span className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-accent-emerald)]/20 px-3 py-1.5 text-xs font-bold text-[var(--pr-accent-emerald)]">
                                 <span>✅ Colpo risolto</span>
                               </span>
                               <button
                                 type="button"
                                 onClick={() => setHitResolved(false)}
-                                className="text-xs font-medium text-slate-300 underline hover:text-white"
+                                className="text-xs font-medium text-[var(--pr-text-muted)] underline hover:text-[var(--pr-text)]"
                               >
                                 Riapplica / Sblocca
                               </button>
@@ -13859,8 +13928,8 @@ export function ArenaTab({
                               }}
                               className={`inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-bold text-white transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
                                 isSupportOrStatus
-                                  ? 'bg-emerald-600 hover:bg-emerald-500'
-                                  : 'bg-[#e5484d] hover:bg-[#f2555a]'
+                                  ? 'bg-[var(--pr-accent-emerald)] hover:bg-[var(--pr-accent-emerald)]/90'
+                                  : 'bg-[var(--pr-accent-crimson)] hover:bg-[var(--pr-accent-crimson-hover)]'
                               }`}
                             >
                               <span>
@@ -13884,7 +13953,7 @@ export function ArenaTab({
                             type="button"
                             onClick={() => setShowHitExceptions((prev) => !prev)}
                             aria-expanded={showHitExceptions}
-                            className="inline-flex items-center gap-1 rounded-lg border border-[#303a4f] bg-[#151922] px-2.5 py-2 text-xs font-medium text-slate-300 hover:bg-[#1c222e] hover:text-white"
+                            className="inline-flex items-center gap-1 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2.5 py-2 text-xs font-medium text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]"
                           >
                             <span>
                               ⚙️ Eccezioni narrative {showHitExceptions ? '▴' : '▾'}
@@ -13898,40 +13967,40 @@ export function ArenaTab({
                             lastMultiHitSummary.redirectionNote) && (
                             <div
                               aria-label="Riepilogo esito multi-bersaglio"
-                              className="space-y-2 rounded-xl border border-emerald-400/35 bg-[#151922] p-3 text-xs"
+                              className="space-y-2 rounded-xl border border-[var(--pr-accent-emerald)]/35 bg-[var(--pr-surface)] p-3 text-xs"
                             >
                               <div className="flex flex-wrap items-center justify-between gap-2">
-                                <span className="font-bold text-emerald-200">
+                                <span className="font-bold text-[var(--pr-accent-emerald)]">
                                   📊 Esito {lastMultiHitSummary.moveName}
                                 </span>
                                 {lastMultiHitSummary.moxieGain > 0 && (
-                                  <span className="rounded-md border border-amber-400/50 bg-amber-500/20 px-2 py-0.5 text-[11px] font-bold text-amber-200">
+                                  <span className="rounded-md border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/20 px-2 py-0.5 text-[11px] font-bold text-[var(--pr-accent-gold)]">
                                     🔥 Arroganza +{lastMultiHitSummary.moxieGain}{' '}
                                     Forza!
                                   </span>
                                 )}
                               </div>
                               {lastMultiHitSummary.redirectionNote && (
-                                <p className="text-[11px] text-amber-100">
+                                <p className="text-[11px] text-[var(--pr-accent-gold)]">
                                   {lastMultiHitSummary.redirectionNote}
                                 </p>
                               )}
                               {lastMultiHitSummary.rows.length > 0 && (
-                                <div className="divide-y divide-[#242c3c] rounded-lg border border-[#242c3c] bg-[#10141c]">
+                                <div className="divide-y divide-[var(--pr-border)] rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface-inset)]">
                                   {lastMultiHitSummary.rows.map((row) => (
                                     <div
                                       key={`mhit-row-${row.targetRefId}`}
                                       className="flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5"
                                     >
                                       <div className="flex flex-wrap items-center gap-1.5">
-                                        <span className="font-bold text-slate-100">
+                                        <span className="font-bold text-[var(--pr-text)]">
                                           {row.targetName}
                                         </span>
                                         {row.effectivenessLabel && (
                                           <span
                                             className={`rounded border px-1.5 py-0.5 text-[10px] font-bold ${
                                               row.effectivenessClass ??
-                                              'border-slate-500/40 bg-slate-500/20 text-slate-200'
+                                              'border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] text-[var(--pr-text)]'
                                             }`}
                                           >
                                             {row.effectivenessLabel}
@@ -13939,15 +14008,15 @@ export function ArenaTab({
                                         )}
                                       </div>
                                       <div className="flex flex-wrap items-center gap-1.5">
-                                        <span className="font-mono-num font-semibold text-slate-200">
+                                        <span className="font-mono-num font-semibold text-[var(--pr-text)]">
                                           {row.outcomeText}
                                         </span>
                                         {row.badgeText && (
                                           <span
                                             className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${
                                               row.isKo
-                                                ? 'bg-rose-500/25 text-rose-200'
-                                                : 'bg-sky-500/20 text-sky-200'
+                                                ? 'bg-[var(--pr-accent-crimson)]/25 text-[var(--pr-accent-crimson)]'
+                                                : 'bg-[var(--pr-accent-sky)]/20 text-[var(--pr-accent-sky)]'
                                             }`}
                                           >
                                             {row.badgeText}
@@ -13962,7 +14031,7 @@ export function ArenaTab({
                           )}
 
                         {showHitExceptions && (
-                          <div className="space-y-1.5 rounded-lg border border-[#283142] bg-[#151922] p-3 text-xs text-slate-200">
+                          <div className="space-y-1.5 rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface)] p-3 text-xs text-[var(--pr-text)]">
                             <label className="flex items-center gap-2">
                               <input
                                 type="checkbox"
@@ -13973,7 +14042,7 @@ export function ArenaTab({
                                     applyDamageAndRecoil: e.target.checked,
                                   }))
                                 }
-                                className="h-3.5 w-3.5 rounded accent-amber-400"
+                                className="h-3.5 w-3.5 rounded accent-[var(--pr-accent-gold)]"
                               />
                               <span>
                                 Danno netto (Vigore/Focalnastro), contraccolpo &amp;
@@ -13990,7 +14059,7 @@ export function ArenaTab({
                                     applyMoveEffectsAndChance: e.target.checked,
                                   }))
                                 }
-                                className="h-3.5 w-3.5 rounded accent-amber-400"
+                                className="h-3.5 w-3.5 rounded accent-[var(--pr-accent-gold)]"
                               />
                               <span>
                                 Stato garantito, Dadi Opp., Tentennamento/Intrappolato/Ricarica,
@@ -14007,7 +14076,7 @@ export function ArenaTab({
                                     applyFieldDrainAndPivot: e.target.checked,
                                   }))
                                 }
-                                className="h-3.5 w-3.5 rounded accent-amber-400"
+                                className="h-3.5 w-3.5 rounded accent-[var(--pr-accent-gold)]"
                               />
                               <span>
                                 Meteo, Campo, Schermi, Trappole, Drain/Conchinella &amp;
@@ -14024,7 +14093,7 @@ export function ArenaTab({
                                     spendWillPoint: e.target.checked,
                                   }))
                                 }
-                                className="h-3.5 w-3.5 rounded accent-amber-400"
+                                className="h-3.5 w-3.5 rounded accent-[var(--pr-accent-gold)]"
                               />
                               <span>Spesa −1 PV per mosse con costo PV</span>
                             </label>
@@ -14038,7 +14107,7 @@ export function ArenaTab({
                                     applyContactAndBerries: e.target.checked,
                                   }))
                                 }
-                                className="h-3.5 w-3.5 rounded accent-amber-400"
+                                className="h-3.5 w-3.5 rounded accent-[var(--pr-accent-gold)]"
                               />
                               <span>
                                 Contatto reale (Bitorzolelmo, Cartavetro, Corpodifuoco,
@@ -14049,8 +14118,8 @@ export function ArenaTab({
                         )}
 
                         {isSupportOrStatus && (
-                          <details className="rounded-lg border border-[#283142] bg-[#151922]/70 px-3 py-2 text-xs text-slate-300">
-                            <summary className="cursor-pointer font-medium text-slate-400 hover:text-slate-200">
+                          <details className="rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface)]/70 px-3 py-2 text-xs text-[var(--pr-text-muted)]">
+                            <summary className="cursor-pointer font-medium text-[var(--pr-text-muted)] hover:text-[var(--pr-text)]">
                               Controlli singoli avanzati
                             </summary>
                             <div className="mt-2 flex flex-wrap items-center gap-2">
@@ -14060,7 +14129,7 @@ export function ArenaTab({
                                 onClick={() => {
                                   void handleApplyMoveEffects();
                                 }}
-                                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
+                                className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--pr-accent-emerald)] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[var(--pr-accent-emerald)]/90 disabled:opacity-50"
                               >
                                 <CheckCircle2
                                   className="h-4 w-4"
@@ -14082,18 +14151,18 @@ export function ArenaTab({
               )}
 
               {effectiveDamageResult && (
-                <div className="space-y-3 rounded-xl border border-[#283142] bg-[#10141c] p-4">
+                <div className="space-y-3 rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] p-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-slate-200">
+                    <span className="text-xs font-semibold text-[var(--pr-text)]">
                       Calcolo Danni
                     </span>
-                    <span className="font-mono-num rounded-md bg-[#e5484d]/20 px-2.5 py-1 text-sm font-bold text-red-200">
+                    <span className="font-mono-num rounded-md bg-[var(--pr-accent-crimson)]/20 px-2.5 py-1 text-sm font-bold text-[var(--pr-accent-crimson)]">
                       {effectiveDamageResult.finalDamage}{' '}
                       {effectiveDamageResult.finalDamage === 1 ? 'Danno' : 'Danni'}
                     </span>
                   </div>
 
-                  <p className="font-mono-num text-xs text-slate-200">
+                  <p className="font-mono-num text-xs text-[var(--pr-text)]">
                     {effectiveDamageResult.formulaSummaryText}
                   </p>
 
@@ -14107,7 +14176,7 @@ export function ArenaTab({
                   {effectiveDamageResult.chanceResults.map((ch, idx) => (
                     <div
                       key={idx}
-                      className="rounded-lg border border-[#283142] bg-[#151922] p-2.5"
+                      className="rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface)] p-2.5"
                     >
                       <DiceTray
                         dice={ch.roll.dice}
@@ -14118,7 +14187,7 @@ export function ArenaTab({
                   ))}
 
                   {effectiveDamageResult.staticAbilityRoll && (
-                    <div className="rounded-lg border border-[#283142] bg-[#151922] p-2.5">
+                    <div className="rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface)] p-2.5">
                       <DiceTray
                         dice={effectiveDamageResult.staticAbilityRoll.dice}
                         mode="chance"
@@ -14127,8 +14196,8 @@ export function ArenaTab({
                     </div>
                   )}
 
-                  <details className="rounded-lg border border-[#283142] bg-[#151922]/70 px-3 py-2 text-xs text-slate-300">
-                    <summary className="cursor-pointer font-medium text-slate-400 hover:text-slate-200">
+                  <details className="rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface)]/70 px-3 py-2 text-xs text-[var(--pr-text-muted)]">
+                    <summary className="cursor-pointer font-medium text-[var(--pr-text-muted)] hover:text-[var(--pr-text)]">
                       Controlli singoli avanzati
                     </summary>
                     <div className="mt-2 flex flex-wrap items-center gap-2">
@@ -14139,7 +14208,7 @@ export function ArenaTab({
                           (effectiveReactionResult?.succeeded ?? false)
                         }
                         onClick={handleApplyDamage}
-                        className="inline-flex items-center gap-1.5 rounded-lg bg-[#e5484d] px-4 py-2 text-xs font-bold text-white hover:bg-[#f2555a] disabled:cursor-not-allowed disabled:opacity-50"
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--pr-accent-crimson)] px-4 py-2 text-xs font-bold text-white hover:bg-[var(--pr-accent-crimson-hover)] disabled:cursor-not-allowed disabled:opacity-50"
                       >
                         <Heart className="h-4 w-4" aria-hidden="true" />
                         <span>
@@ -14161,7 +14230,7 @@ export function ArenaTab({
                           onClick={() => {
                             void handleApplyMoveEffects();
                           }}
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/50 bg-amber-500/20 px-3 py-2 text-xs font-semibold text-amber-200 hover:bg-amber-500/30 disabled:opacity-50"
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/20 px-3 py-2 text-xs font-semibold text-[var(--pr-accent-gold)] hover:bg-[var(--pr-accent-gold)]/30 disabled:opacity-50"
                         >
                           <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
                           <span>
@@ -14184,11 +14253,11 @@ export function ArenaTab({
           <section
             id="arena-capture-section"
             aria-label="Sezione Tenta Cattura"
-            className="space-y-4 rounded-2xl border border-[#283142] bg-[#151922] p-5 xl:col-span-12"
+            className="pr-card space-y-4 p-5 xl:col-span-12"
           >
             <div className="flex items-center justify-between gap-2">
-              <h2 className="flex items-center gap-2 text-lg font-bold text-slate-100">
-                <Target className="h-5 w-5 text-amber-400" aria-hidden="true" />
+              <h2 className="font-display flex items-center gap-2 text-lg font-bold text-[var(--pr-text)]">
+                <PokeballIcon size={20} className="text-[var(--pr-accent-crimson)]" />
                 <span>Tenta Cattura</span>
               </h2>
               <RankBadge rank={defender.rank} />
@@ -14196,29 +14265,32 @@ export function ArenaTab({
 
             {captureParams && (
               <div className="space-y-3">
-                <div className="rounded-xl border border-[#283142] bg-[#10141c] p-3.5 text-xs space-y-2">
+                <div className="pr-panel-inset space-y-2 p-3.5 text-xs">
                   <div className="flex items-center justify-between">
-                    <span className="text-slate-400">Bersaglio:</span>
-                    <span className="font-semibold text-slate-100">
-                      {defender.nickname} ({defender.currentHp}/
-                      {defenderDerived?.maxHp} PS)
+                    <span className="text-[var(--pr-text-muted)]">Bersaglio:</span>
+                    <span className="font-semibold text-[var(--pr-text)]">
+                      {defender.nickname} (
+                      <span className="font-mono-num">
+                        {defender.currentHp}/{defenderDerived?.maxHp} PS
+                      </span>
+                      )
                     </span>
                   </div>
                   <div className="flex items-center justify-between">
-                    <span className="text-slate-400">Successi Richiesti:</span>
-                    <span className="font-mono-num font-bold text-amber-300">
+                    <span className="text-[var(--pr-text-muted)]">Successi Richiesti:</span>
+                    <span className="font-mono-num font-bold text-[var(--pr-accent-gold)]">
                       {captureParams.requiredSuccesses}
                     </span>
                   </div>
                   <div className="flex items-center justify-between">
-                    <span className="text-slate-400">Bonus Indebolimento:</span>
-                    <span className="font-mono-num font-semibold text-emerald-300">
+                    <span className="text-[var(--pr-text-muted)]">Bonus Indebolimento:</span>
+                    <span className="font-mono-num font-semibold text-[var(--pr-accent-emerald)]">
                       +{captureParams.bonusSuccesses} (PS +{captureParams.hpBonus}
                       , Stati +{captureParams.statusBonus})
                     </span>
                   </div>
                   {captureParams.faintedPenalty && (
-                    <div className="flex items-center gap-1.5 rounded bg-red-500/15 px-2 py-1 text-red-200">
+                    <div className="flex items-center gap-1.5 rounded bg-[var(--pr-accent-crimson)]/15 px-2 py-1 text-[var(--pr-accent-crimson)]">
                       <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                       <span>
                         Bersaglio KO: tutti i bonus persi e Felicità/Lealtà 0 alla
@@ -14231,7 +14303,7 @@ export function ArenaTab({
                 <div className="space-y-2">
                   <label
                     htmlFor="capture-ball-select"
-                    className="block text-xs font-medium text-slate-300"
+                    className="block text-xs font-medium text-[var(--pr-text-muted)]"
                   >
                     Tipo di Poké Ball
                   </label>
@@ -14245,7 +14317,7 @@ export function ArenaTab({
                         captureResult: null,
                       });
                     }}
-                    className="w-full rounded-lg border border-[#303a4f] bg-[#10141c] px-3 py-2 text-sm text-slate-100"
+                    className="pr-input py-2 text-sm"
                   >
                     {BALL_IDS.map((id) => {
                       const owned = getInventoryCount(
@@ -14262,10 +14334,10 @@ export function ArenaTab({
                   </select>
                 </div>
 
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#283142] bg-[#10141c] px-3 py-1.5 text-xs text-slate-300">
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] px-3 py-1.5 text-xs text-[var(--pr-text-muted)]">
                   <span>
                     Scena attiva:{' '}
-                    <strong className="text-slate-100">
+                    <strong className="text-[var(--pr-text)]">
                       G{activeSceneClock.day} •{' '}
                       {TIME_OF_DAY_LABELS_IT[activeSceneClock.timeOfDay]} •{' '}
                       {SCENE_ENVIRONMENT_LABELS_IT[activeSceneClock.environment]}
@@ -14279,17 +14351,18 @@ export function ArenaTab({
                         setIsNightOverride(null);
                         setInWaterOverride(null);
                       }}
-                      className="rounded border border-amber-400/40 bg-amber-500/15 px-2 py-0.5 text-[11px] font-semibold text-amber-200 hover:bg-amber-500/25"
+                      className="rounded border border-[var(--pr-accent-gold)]/40 bg-[var(--pr-accent-gold)]/15 px-2 py-0.5 text-[11px] font-semibold text-[var(--pr-accent-gold)] hover:bg-[var(--pr-accent-gold)]/25"
                     >
                       Ripristina da Scena
                     </button>
                   )}
                 </div>
 
-                <div className="flex flex-wrap items-center gap-3 text-xs text-slate-300">
+                <div className="flex flex-wrap items-center gap-3 text-xs text-[var(--pr-text-muted)]">
                   {masterBattleOptions.freePokeballs ? (
-                    <span className="inline-flex items-center gap-1.5 rounded-md border border-emerald-400/45 bg-emerald-500/15 px-2 py-0.5 text-[11px] font-semibold text-emerald-200">
-                      Poké Ball illimitate (Override Master)
+                    <span className="inline-flex items-center gap-1.5 rounded-md border border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-accent-emerald)]/15 px-2 py-0.5 text-[11px] font-semibold text-[var(--pr-accent-emerald)]">
+                      <PokeballIcon size={12} />
+                      <span>Poké Ball illimitate (Override Master)</span>
                     </span>
                   ) : (
                     <label className="inline-flex items-center gap-1.5">
@@ -14297,7 +14370,7 @@ export function ArenaTab({
                         type="checkbox"
                         checked={consumeBallFromBag}
                         onChange={(e) => setConsumeBallFromBag(e.target.checked)}
-                        className="h-4 w-4 rounded accent-emerald-400"
+                        className="h-4 w-4 rounded accent-[var(--pr-accent-emerald)]"
                       />
                       <span>Consuma Ball dallo Zaino</span>
                     </label>
@@ -14309,7 +14382,7 @@ export function ArenaTab({
                           type="checkbox"
                           checked={inCave}
                           onChange={(e) => setInCaveOverride(e.target.checked)}
-                          className="h-4 w-4 rounded accent-amber-400"
+                          className="h-4 w-4 rounded accent-[var(--pr-accent-gold)]"
                         />
                         <span>Caverna (+4)</span>
                       </label>
@@ -14318,7 +14391,7 @@ export function ArenaTab({
                           type="checkbox"
                           checked={isNight}
                           onChange={(e) => setIsNightOverride(e.target.checked)}
-                          className="h-4 w-4 rounded accent-amber-400"
+                          className="h-4 w-4 rounded accent-[var(--pr-accent-gold)]"
                         />
                         <span>Notte (+5)</span>
                       </label>
@@ -14330,18 +14403,18 @@ export function ArenaTab({
                         type="checkbox"
                         checked={inWater}
                         onChange={(e) => setInWaterOverride(e.target.checked)}
-                        className="h-4 w-4 rounded accent-sky-400"
+                        className="h-4 w-4 rounded accent-[var(--pr-accent-sky)]"
                       />
                       <span>In Acqua (+4 dadi)</span>
                     </label>
                   )}
                 </div>
 
-                <div className="flex items-center justify-between rounded-lg border border-[#283142] bg-[#10141c] px-3 py-2 text-xs">
-                  <span className="font-mono-num text-slate-200">
+                <div className="flex items-center justify-between rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] px-3 py-2 text-xs">
+                  <span className="font-mono-num text-[var(--pr-text)]">
                     {captureParams.formulaText}
                   </span>
-                  <span className="font-mono-num font-bold text-amber-300">
+                  <span className="font-mono-num font-bold text-[var(--pr-accent-gold)]">
                     {Math.round(captureParams.probability * 100)}%
                   </span>
                 </div>
@@ -14350,7 +14423,7 @@ export function ArenaTab({
                   <button
                     type="button"
                     onClick={handleRollTrainerThrow}
-                    className="rounded-lg border border-[#303a4f] bg-[#1c222e] px-3 py-2 text-xs font-medium text-slate-200 hover:bg-[#262f40]"
+                    className="rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-3 py-2 text-xs font-medium text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
                   >
                     Tira Lancio ({Math.max(trainer.dexterity, trainer.strength)}
                     +{trainer.throwSkill} d6)
@@ -14359,7 +14432,7 @@ export function ArenaTab({
                   <button
                     type="button"
                     onClick={handleAttemptCapture}
-                    className="inline-flex flex-1 items-center justify-center gap-2 rounded-lg bg-amber-500 px-4 py-2 text-sm font-bold text-slate-950 hover:bg-amber-400"
+                    className="inline-flex flex-1 items-center justify-center gap-2 rounded-lg bg-[var(--pr-accent-gold)] px-4 py-2 text-sm font-bold text-[#141923] hover:bg-[var(--pr-accent-gold)]/90"
                   >
                     <Target className="h-4 w-4" aria-hidden="true" />
                     <span>Lancia Poké Ball</span>
@@ -14400,7 +14473,7 @@ export function ArenaTab({
                         setAddedCaughtMsg(msg);
                         logCombatEvent('capture', msg);
                       }}
-                      className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-emerald-500/45 bg-emerald-500/15 px-3 py-2 text-xs font-bold text-emerald-200 hover:bg-emerald-500/25"
+                      className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-accent-emerald)]/15 px-3 py-2 text-xs font-bold text-[var(--pr-accent-emerald)] hover:bg-[var(--pr-accent-emerald)]/25"
                     >
                       <Heart className="h-3.5 w-3.5" aria-hidden="true" />
                       <span>Recluta per Amicizia</span>
@@ -14409,14 +14482,14 @@ export function ArenaTab({
                 </div>
 
                 {addedCaughtMsg && !effectiveCaptureResult && (
-                  <p className="rounded-lg border border-amber-400/40 bg-amber-500/10 px-3 py-2 text-xs font-medium text-amber-200">
+                  <p className="rounded-lg border border-[var(--pr-accent-gold)]/40 bg-[var(--pr-accent-gold)]/10 px-3 py-2 text-xs font-medium text-[var(--pr-accent-gold)]">
                     {addedCaughtMsg}
                   </p>
                 )}
 
                 <div aria-live="polite" className="space-y-2">
                   {effectiveThrowRollResult && (
-                    <div className="rounded-lg border border-[#283142] bg-[#10141c] p-3">
+                    <div className="rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] p-3">
                       <DiceTray
                         dice={effectiveThrowRollResult.dice}
                         label={`Lancio di ${effectiveThrowRollResult.throwerName || trainer.name}`}
@@ -14428,26 +14501,26 @@ export function ArenaTab({
                     <div
                       className={`space-y-3 rounded-xl border p-4 ${
                         effectiveCaptureResult.outcome === 'caught'
-                          ? 'border-emerald-500/50 bg-emerald-500/10'
+                          ? 'border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-accent-emerald)]/10'
                           : effectiveCaptureResult.outcome === 'critical_failure'
-                            ? 'border-red-500/50 bg-red-500/10'
-                            : 'border-amber-500/50 bg-amber-500/10'
+                            ? 'border-[var(--pr-accent-crimson)]/50 bg-[var(--pr-accent-crimson)]/10'
+                            : 'border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/10'
                       }`}
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-sm font-bold text-slate-100">
+                        <span className="text-sm font-bold text-[var(--pr-text)]">
                           {effectiveCaptureResult.outcome === 'caught'
                             ? 'CATTURATO!'
                             : effectiveCaptureResult.outcome === 'critical_failure'
                               ? 'FALLIMENTO CRITICO!'
                               : 'QUASI CATTURATO!'}
                         </span>
-                        <span className="font-mono-num text-xs font-bold text-slate-200">
+                        <span className="font-mono-num text-xs font-bold text-[var(--pr-text)]">
                           {effectiveCaptureResult.totalSuccesses} /{' '}
                           {effectiveCaptureResult.parameters.requiredSuccesses}
                         </span>
                       </div>
-                      <p className="text-xs text-slate-200">
+                      <p className="text-xs text-[var(--pr-text)]">
                         {effectiveCaptureResult.summaryText}
                       </p>
 
@@ -14459,7 +14532,7 @@ export function ArenaTab({
                       )}
 
                       {ballFetchMsg && (
-                        <p className="rounded-lg border border-sky-400/45 bg-sky-500/15 px-3 py-2 text-xs font-semibold text-sky-100">
+                        <p className="rounded-lg border border-[var(--pr-accent-sky)]/45 bg-[var(--pr-accent-sky)]/15 px-3 py-2 text-xs font-semibold text-[var(--pr-accent-sky)]">
                           {ballFetchMsg}
                         </p>
                       )}
@@ -14470,13 +14543,13 @@ export function ArenaTab({
                             type="button"
                             onClick={() => void handleAddCaughtToTeam()}
                             disabled={Boolean(addedCaughtMsg)}
-                            className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-500 disabled:opacity-60"
+                            className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-[var(--pr-accent-emerald)] px-3 py-2 text-xs font-bold text-white hover:bg-[var(--pr-accent-emerald)]/90 disabled:opacity-60"
                           >
                             <UserPlus className="h-4 w-4" aria-hidden="true" />
                             <span>Aggiungi alla Squadra</span>
                           </button>
                           {addedCaughtMsg && (
-                            <p className="text-xs font-medium text-emerald-200">
+                            <p className="text-xs font-medium text-[var(--pr-accent-emerald)]">
                               {addedCaughtMsg}
                             </p>
                           )}

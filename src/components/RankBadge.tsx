@@ -1,30 +1,47 @@
 import { RANK_CONFIGS } from '../engine';
 import type { RankId } from '../types';
+import { RankIcon } from './icons';
 
 interface RankBadgeProps {
   rank: RankId;
   showTier?: boolean;
+  showIcon?: boolean;
+  size?: 'sm' | 'md';
 }
 
-export function RankBadge({ rank, showTier = false }: RankBadgeProps) {
+export function RankBadge({
+  rank,
+  showTier = false,
+  showIcon = true,
+  size = 'md',
+}: RankBadgeProps) {
   const cfg = RANK_CONFIGS[rank];
+  const iconSize = size === 'sm' ? 13 : 15;
+  const paddingClass =
+    size === 'sm' ? 'gap-1 px-2 py-0.5 text-[11px]' : 'gap-1.5 px-2.5 py-1 text-xs';
 
   return (
-    <span className="inline-flex items-center gap-1.5 rounded-md border border-[#303a4f] bg-[#1b212d] px-2.5 py-1 text-xs font-semibold text-slate-100">
-      <svg
-        aria-hidden="true"
-        viewBox="0 0 24 24"
-        className="h-3.5 w-3.5 shrink-0"
-      >
-        <circle cx="12" cy="12" r="10" fill="#10141c" stroke="#475569" strokeWidth="1.5" />
-        <path d="M2.5 12a9.5 9.5 0 0 1 19 0h-19Z" fill={cfg.color} />
-        <rect x="2" y="11" width="20" height="2" fill="#0d1015" />
-        <circle cx="12" cy="12" r="3.2" fill="#0d1015" />
-        <circle cx="12" cy="12" r="1.8" fill="#f1f5f9" />
-      </svg>
-      <span>{cfg.nameIt}</span>
+    <span
+      className={`inline-flex shrink-0 items-center rounded-md font-semibold text-[var(--pr-text)] ${paddingClass}`}
+      style={{
+        backgroundColor: `color-mix(in oklab, ${cfg.color} 14%, var(--pr-surface-alt))`,
+        border: `1px solid color-mix(in oklab, ${cfg.color} 42%, var(--pr-border))`,
+      }}
+    >
+      {showIcon && (
+        <span
+          aria-hidden="true"
+          className="inline-flex shrink-0 items-center justify-center"
+          style={{
+            color: `color-mix(in oklab, ${cfg.color} 86%, var(--pr-text))`,
+          }}
+        >
+          <RankIcon rank={rank} size={iconSize} className="shrink-0" />
+        </span>
+      )}
+      <span className="leading-none">{cfg.nameIt}</span>
       {showTier && (
-        <span className="font-mono-num text-[11px] text-slate-400">
+        <span className="font-mono-num text-[11px] font-medium text-[var(--pr-text-muted)]">
           R{cfg.tier}
         </span>
       )}
