@@ -23,6 +23,7 @@ import {
   doesMoveBypassSubstitute,
   evolvePokemon,
   executeManualNewDayTick,
+  executePokemonSwap,
   extractBatonPassPayload,
   getEffectiveAbilityId,
   isAirBalloonActive,
@@ -1841,6 +1842,79 @@ export function applyItemTransferInRoomDoc(
 }
 
 /**
+ * Pure helper computing Firestore partial field updates for an atomic Pokémon trade
+ * between two participants in a Live Room, updating both teams, Pokédex entries
+ * and generating fresh lastPatchId tokens for each participant.
+ */
+export function applyPokemonTradeInRoomDoc(
+  roomDoc: RoomDocument,
+  playerAId: string,
+  pokemonAId: string,
+  playerBId: string,
+  pokemonBId: string,
+  speciesMap: Record<string, PokemonSpecies>,
+  patchIdFactory: () => string = generatePatchId,
+  now: number = Date.now(),
+): {
+  ok: boolean;
+  errorIt?: string;
+  tradeEvoNames?: string[];
+  firestoreFields?: Record<string, unknown>;
+} {
+  const normalized = normalizeRoomDocument(roomDoc);
+  const pA = normalized.players?.[playerAId];
+  const pB = normalized.players?.[playerBId];
+  if (!pA || !pB || playerAId === playerBId) {
+    return {
+      ok: false,
+      errorIt: 'Seleziona due giocatori diversi.',
+    };
+  }
+  const pkmnA = pA.team.find((p) => p.instanceId === pokemonAId);
+  const pkmnB = pB.team.find((p) => p.instanceId === pokemonBId);
+  const swap = executePokemonSwap(
+    pA.team,
+    pokemonAId,
+    pB.team,
+    pokemonBId,
+    speciesMap,
+  );
+  if (!swap.ok) {
+    return { ok: false, errorIt: swap.errorIt };
+  }
+
+  const nextPokedexA = pkmnB
+    ? markSpeciesCaught(pA.pokedex, pkmnB.speciesId)
+    : normalizePokedexTracker(pA.pokedex);
+  const nextPokedexB = pkmnA
+    ? markSpeciesCaught(pB.pokedex, pkmnA.speciesId)
+    : normalizePokedexTracker(pB.pokedex);
+
+  const patchIdA = patchIdFactory();
+  let patchIdB = patchIdFactory();
+  if (patchIdB === patchIdA) {
+    patchIdB = `${patchIdB}_b`;
+  }
+
+  return {
+    ok: true,
+    tradeEvoNames: swap.tradeEvolutionTriggers.map(
+      (t) => `${t.pokemon.nickname} (${t.speciesName})`,
+    ),
+    firestoreFields: stripUndefined({
+      [`players.${playerAId}.team`]: swap.updatedTeamA,
+      [`players.${playerAId}.pokedex`]: nextPokedexA,
+      [`players.${playerAId}.updatedAt`]: now,
+      [`players.${playerAId}.lastPatchId`]: patchIdA,
+      [`players.${playerBId}.team`]: swap.updatedTeamB,
+      [`players.${playerBId}.pokedex`]: nextPokedexB,
+      [`players.${playerBId}.updatedAt`]: now,
+      [`players.${playerBId}.lastPatchId`]: patchIdB,
+    }),
+  };
+}
+
+/**
  * Pure helper computing Firestore partial updates for a Master Group Rest
  * (Camp Rest with optional ration consumption OR Pokémon Center full medical heal).
  */
@@ -2157,6 +2231,9 @@ function createClearedBattlefield(
     defenderChargingMoveId: null,
     attackerMustRecharge: false,
     defenderMustRecharge: false,
+    selectedTargetIds: [],
+    activeRedirections: [],
+    ballFetchTriggeredByRefIds: [],
   };
 }
 
@@ -2792,7 +2869,9 @@ export function resolveCombatHitResolutionState(params: {
   let nextArena = normalizeArenaState({
     ...params.arena,
     ...patch,
-    ...(payload.clearPendingReaction !== false ? { pendingReaction: null } : {}),
+    ...(payload.clearPendingReaction !== false
+      ? { pendingReaction: null, pendingReactions: [] }
+      : {}),
   });
 
   const autoNotes: string[] = [];
@@ -3740,6 +3819,7 @@ export function completeBattleWithRewardsInRoomDoc(
 
     nextArena = {
       ...nextArena,
+      round: 1,
       attackerActionNumber: 1,
       defenderActionNumber: 1,
       attackerModifiers: {},
@@ -3749,6 +3829,7 @@ export function completeBattleWithRewardsInRoomDoc(
       battlefield: createClearedBattlefield(nextArena.battlefield),
       turnTracker: createDefaultTurnTracker(1),
       pendingReaction: null,
+      pendingReactions: [],
       pendingEntryAbilities: [],
       activeNpcTrainerId: null,
     };
@@ -5932,8 +6013,49 @@ export function mergeSnapshotIntoRoomDoc(
   const data = snapshot.roomData;
   const mergedPlayers: Record<string, RoomPlayerEntry> = {};
   for (const [pid, entry] of Object.entries(data.players ?? {})) {
-    mergedPlayers[pid] = normalizeRoomPlayerEntry(entry);
+    const normalizedEntry = normalizeRoomPlayerEntry(entry);
+    const prevRemotePatchId = current.players?.[pid]?.lastPatchId;
+    let freshPatchId = generatePatchId();
+    if (
+      freshPatchId === normalizedEntry.lastPatchId ||
+      freshPatchId === prevRemotePatchId
+    ) {
+      freshPatchId = `${freshPatchId}_restore`;
+    }
+    mergedPlayers[pid] = {
+      ...normalizedEntry,
+      updatedAt: now,
+      lastPatchId: freshPatchId,
+    };
   }
+
+  const restoredWildRoster = Array.isArray(data.wildRoster)
+    ? data.wildRoster.map(normalizePokemonInstance)
+    : [];
+  const restoredNpcRoster =
+    data.npcRoster !== undefined ? normalizeNpcRoster(data.npcRoster) : undefined;
+
+  const validCombatantRefs = new Set<string>();
+  for (const [pid, entry] of Object.entries(mergedPlayers)) {
+    for (const pkmn of entry.team) {
+      validCombatantRefs.add(makeCombatantRef(pid, pkmn.instanceId));
+      validCombatantRefs.add(pkmn.instanceId);
+    }
+  }
+  for (const wild of restoredWildRoster) {
+    validCombatantRefs.add(makeCombatantRef('wild', wild.instanceId));
+    validCombatantRefs.add(wild.instanceId);
+  }
+
+  const safeAttackerId =
+    current.arena.attackerId && validCombatantRefs.has(current.arena.attackerId)
+      ? current.arena.attackerId
+      : null;
+  const safeDefenderId =
+    current.arena.defenderId && validCombatantRefs.has(current.arena.defenderId)
+      ? current.arena.defenderId
+      : null;
+
   return {
     ...current,
     roomCode: current.roomCode,
@@ -5941,20 +6063,31 @@ export function mergeSnapshotIntoRoomDoc(
     createdAt: current.createdAt,
     updatedAt: now,
     players: mergedPlayers,
-    wildRoster: Array.isArray(data.wildRoster)
-      ? data.wildRoster.map(normalizePokemonInstance)
-      : [],
-    ...(data.npcRoster !== undefined
-      ? { npcRoster: normalizeNpcRoster(data.npcRoster) }
-      : {}),
+    wildRoster: restoredWildRoster,
+    ...(restoredNpcRoster !== undefined ? { npcRoster: restoredNpcRoster } : {}),
     ...(data.sceneClock ? { sceneClock: data.sceneClock } : {}),
     campaignJournal: normalizeCampaignJournalState(data.campaignJournal),
     extendedCheck: data.extendedCheck ?? null,
     activeContest: data.activeContest ?? null,
-    arena: {
+    arena: normalizeArenaState({
       ...current.arena,
+      attackerId: safeAttackerId,
+      defenderId: safeDefenderId,
+      round: 1,
+      attackerActionNumber: 1,
+      defenderActionNumber: 1,
+      attackerModifiers: {},
+      defenderModifiers: {},
+      attackerModifierChannels: {},
+      defenderModifierChannels: {},
+      battlefield: createClearedBattlefield(current.arena.battlefield),
+      turnTracker: createDefaultTurnTracker(1),
+      pendingReaction: null,
+      pendingReactions: [],
+      pendingEntryAbilities: [],
+      activeNpcTrainerId: null,
       combatLog: Array.isArray(data.combatLog) ? data.combatLog : current.arena.combatLog,
-    },
+    }),
   };
 }
 

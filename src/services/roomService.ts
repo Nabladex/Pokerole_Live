@@ -75,6 +75,7 @@ import {
   applyPokedexMarkInRoomDoc,
   applyPokemonCenterHealInRoomDoc,
   applyPokemonPatchInRoomDoc,
+  applyPokemonTradeInRoomDoc,
   applyRemoveEggInRoomDoc,
   applyRemovePcBoxPokemonInRoomDoc,
   applyGiftPokemonInRoomDoc,
@@ -378,6 +379,11 @@ export async function joinLiveRoom(params: {
     role,
     team: [],
     pcBox: [],
+    pokedex: { seenSpeciesIds: [], caughtSpeciesIds: [] },
+    eggs: [],
+    ribbons: [],
+    badges: 0,
+    badgeList: [],
     joinedAt: now,
     updatedAt: now,
     lastPatchId: patchId,
@@ -445,10 +451,27 @@ export async function syncPlayerEntry(
   entry: RoomPlayerEntry,
 ): Promise<void> {
   const ref = getRoomDocRef(normalizeRoomCode(roomCode));
+  const prefix = `players.${entry.playerId}`;
   await updateDoc(
     ref,
     stripUndefined({
-      [`players.${entry.playerId}`]: entry,
+      [`${prefix}.playerId`]: entry.playerId,
+      [`${prefix}.trainerName`]: entry.trainerName,
+      [`${prefix}.trainerRank`]: entry.trainerRank,
+      [`${prefix}.role`]: entry.role,
+      [`${prefix}.team`]: entry.team,
+      [`${prefix}.pcBox`]: entry.pcBox,
+      [`${prefix}.money`]: entry.money,
+      [`${prefix}.inventory`]: entry.inventory,
+      [`${prefix}.megaCharges`]: entry.megaCharges,
+      [`${prefix}.pokedex`]: entry.pokedex,
+      [`${prefix}.eggs`]: entry.eggs,
+      [`${prefix}.ribbons`]: entry.ribbons,
+      [`${prefix}.badges`]: entry.badges,
+      [`${prefix}.badgeList`]: entry.badgeList,
+      [`${prefix}.joinedAt`]: entry.joinedAt,
+      [`${prefix}.updatedAt`]: entry.updatedAt,
+      [`${prefix}.lastPatchId`]: entry.lastPatchId,
       updatedAt: Date.now(),
     }),
   );
@@ -872,6 +895,50 @@ export async function transferRoomItemTransaction(
       }),
     );
     return { ok: true, qty: res.qty };
+  });
+}
+
+export async function tradeRoomPokemonTransaction(
+  roomCode: string,
+  playerAId: string,
+  pokemonAId: string,
+  playerBId: string,
+  pokemonBId: string,
+  speciesMap: Record<string, PokemonSpecies>,
+): Promise<{
+  ok: boolean;
+  errorIt?: string;
+  tradeEvoNames?: string[];
+}> {
+  const ref = getRoomDocRef(normalizeRoomCode(roomCode));
+  return runTransaction(db, async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists()) {
+      return { ok: false, errorIt: 'Stanza non trovata.' };
+    }
+    const roomDoc = normalizeRoomDocument(snap.data() as RoomDocument);
+    const now = Date.now();
+    const res = applyPokemonTradeInRoomDoc(
+      roomDoc,
+      playerAId,
+      pokemonAId,
+      playerBId,
+      pokemonBId,
+      speciesMap,
+      generatePatchId,
+      now,
+    );
+    if (!res.ok || !res.firestoreFields) {
+      return { ok: false, errorIt: res.errorIt };
+    }
+    tx.update(
+      ref,
+      stripUndefined({
+        ...res.firestoreFields,
+        updatedAt: now,
+      }),
+    );
+    return { ok: true, tradeEvoNames: res.tradeEvoNames };
   });
 }
 
