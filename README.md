@@ -1,4 +1,4 @@
-# Pokérole Live (`alpha-3.0.S`)
+# Pokérole Live (`alpha-3.1.S`)
 
 Web app statica per gestire e automatizzare sessioni del gioco di ruolo **Pokérole 3.0** (basata sul *Corebook ITA v3.0*), sia in modalità locale/offline che in multiplayer in tempo reale.
 
@@ -19,7 +19,7 @@ Progettata per azzerare calcoli e burocrazia al tavolo — con un'interfaccia st
 ### 2. Arena di Combattimento, Lotte 2v2 / Orde & Trasformazioni
 - **Doppia interfaccia selezionabile in qualsiasi momento:**
   - **Giocatore:** layout stile videogioco Pokémon (*Campo*, *Box Dialogo RPG*, menu *LOTTA / BORSA / CATTURA / SQUADRA / AZIONI*) con badge efficacia, selettore multi-colpo, cambi guidati su KO/Pivot e gestione automatica delle richieste dal Master.
-  - **Master:** pannello tattico completo con 4 toggle rapidi di override, subentro 1-clic per squadre PNG e card *Fine Lotta & Ricompense*.
+  - **Master:** console tattica intuitiva a 4 tab (`Lotta`, `Cambio & Schieramento`, `Azioni, Reazioni & Cattura`, `Controlli Master & Campo`) con etichette pulite Allenatore/PNG/`Selvatico`, selezione 1-clic delle card in campo, 4 toggle rapidi di override, subentro 1-clic per squadre PNG e card *Fine Lotta & Ricompense*.
 - **Flusso Lotta Zero Clic & Turni:** Barra Turni unificata (`TurnTracker`) con conteggio azioni `0/5`, Allenatore in turno, *Distortozona*, *Pausa Roleplay*, risoluzione colpo atomica 1-tocco e Finestra di Reazione Live 1-tocco (*Schiva / Contrasta / Mossa di Reazione / Incassa*).
 - **Lotte Multiple 2v2 & Orde (2–5 nemici):** schieramenti multipli, selezione bersagli 1-tocco, risoluzione ad area multi-bersaglio e coda di reazioni parallele in Stanza Live.
 - **Meccaniche avanzate:** Trasformazioni in lotta (**Megaevoluzione**, **Dynamax / Gigamax**, **Teracristallizzazione**, **Mosse Z**, **Morfosintonia**), *Sostituto*, *Staffetta*, *Ultimocanto*, *Trasformazione / Sosia*, *Raccattapalle*, Manovre Neutrali, Riparo, Meteo, Campi, Schermi, Trappole d'ingresso, Bacche e Strumenti Tenuti reattivi (*Assorbisfera*, *Bitorzolelmo*, *Erbachiara*, *Mentalerba*, *Palloncino*, *Vulneropolizza*, *Creta Luce*, *Focalnastro*, *Vigorerba*, ecc.).
@@ -30,9 +30,9 @@ Progettata per azzerare calcoli e burocrazia al tavolo — con un'interfaccia st
 - **Gare Pokémon (*Contests*):** modalità dedicata completa con fasi di Introduzione ed Esibizione, affinità categoria, *Hype* del pubblico, Intralcio/Jam e assegnazione del Fiocco.
 
 ### 4. Pannello Master, Mondo Vivo & Stanze Live
-- **Stanze Live su Firebase Firestore:** sincronizzazione in tempo reale tramite codice stanza (es. `PIKA-4821`) di Arena, squadre, Box PC, selvatici, Gare, Diario e log, isolata dal salvataggio offline su `localStorage`.
-- **Strumenti di Campagna:** **Richieste Rapide del Master** (*Prompt-to-Action* con apertura precompilata lato Giocatore), **Prove Estese di gruppo Live**, **Diario & Bacheca di Sessione condivisa**, **Orologio di Scena** con **Tick Manuale Nuovo Giorno** (+1/+N giorni) e **Centro Pokémon di Gruppo** 1-clic.
-- **Generazione & Gestione:** 8 Habitat, Generatore Orde, Roster Allenatori PNG / Capipalestra, Ricompense/Spese di gruppo, scambi Live di oggetti/Pokémon, Tiri Segreti, Cheat-Sheet Corebook e **Backup Campagna** (Export / Import Snapshot JSON della Stanza Live).
+- **Stanze Live su Firebase Firestore:** sincronizzazione in tempo reale tramite codice stanza (es. `PIKA-4821`) di Arena, squadre, Box PC, selvatici, Gare, Diario e log, isolata dal salvataggio offline su `localStorage`, con nome obbligatorio anti-duplicati al Join, ruolo Giocatore/Master bloccato durante la Stanza Live e toggle Master **Blocca "Aggiungi dal Pokédex"**.
+- **Strumenti di Campagna:** **Pannello Master a 5 tendine ordinate** con ispezione e modifica rapida di Squadra, Box PC e Scheda dei giocatori, form **Regala Pokémon a Giocatore**, **Richieste Rapide del Master** (*Prompt-to-Action*), **Prove Estese di gruppo Live**, **Diario & Bacheca di Sessione condivisa**, **Orologio di Scena** con **Tick Manuale Nuovo Giorno** (+1/+N giorni) e **Centro Pokémon di Gruppo** 1-clic.
+- **Generazione & Guida:** 8 Habitat, Generatore Orde, Roster Allenatori PNG / Capipalestra, Ricompense/Spese di gruppo, scambi Live di oggetti/Pokémon, Tiri Segreti, modale **Regole & Guida** (*Cheat-Sheet Corebook* + *Dove trovo cosa* adattata al ruolo per tutti) e **Backup Campagna** (Export / Import Snapshot JSON della Stanza Live).
 
 ---
 
@@ -40,7 +40,7 @@ Progettata per azzerare calcoli e burocrazia al tavolo — con un'interfaccia st
 
 - **Frontend:** React, TypeScript, Vite (con code-splitting lazy), Tailwind CSS, Lucide React
 - **Stato & Persistenza:** Zustand (`localStorage` + Export/Import JSON) + Firebase Firestore (Stanze Live)
-- **Qualità & Deploy:** Vitest (**168/168 test verdi**), TypeScript (`0` errori), Oxlint (`0` errori, `0` warning), GitHub Actions → GitHub Pages
+- **Qualità & Deploy:** Vitest (**175/175 test verdi**), TypeScript (`0` errori), Oxlint (`0` errori, `0` warning), GitHub Actions → GitHub Pages
 
 ### Sviluppo Locale
 
