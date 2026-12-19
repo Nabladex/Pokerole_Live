@@ -20,6 +20,7 @@ import {
 import { useGameStore } from '../store/useGameStore';
 import { useRoomStore } from '../store/useRoomStore';
 import { RankBadge } from './RankBadge';
+import { PokeballIcon, RankIcon } from './icons';
 
 interface LiveRoomDialogProps {
   open: boolean;
@@ -202,40 +203,89 @@ export function LiveRoomDialog({ open, onClose }: LiveRoomDialogProps) {
       ref={dialogRef}
       aria-labelledby={titleId}
       onClose={handleClose}
-      className="max-h-[90dvh] overflow-y-auto"
+      className="pr-dialog max-h-[90dvh] overflow-y-auto p-0"
     >
-      <div className="flex items-center justify-between border-b border-[#283142] bg-[#1c222e] px-5 py-4">
-        <div className="flex items-center gap-2.5">
-          <Radio
-            className={`h-5 w-5 ${
-              isInRoom
+      <div
+        className="h-[3px] w-full shrink-0"
+        style={{
+          background:
+            'linear-gradient(90deg, var(--pr-accent-crimson) 0%, var(--pr-accent-gold) 52%, var(--pr-accent-sky) 100%)',
+        }}
+      />
+      <div className="pr-sheet-header px-5 py-3.5">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <div
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border"
+            style={{
+              borderColor: isInRoom
                 ? status === 'reconnecting'
-                  ? 'text-amber-400'
-                  : 'text-emerald-400'
-                : 'text-slate-400'
-            }`}
-            aria-hidden="true"
-          />
-          <h2 id={titleId} className="text-lg font-bold text-slate-100">
-            Stanza Live Multiplayer
-          </h2>
+                  ? 'color-mix(in oklab, var(--pr-accent-gold) 48%, transparent)'
+                  : 'color-mix(in oklab, var(--pr-accent-emerald) 48%, transparent)'
+                : 'color-mix(in oklab, var(--pr-accent-crimson) 42%, transparent)',
+              backgroundColor: isInRoom
+                ? status === 'reconnecting'
+                  ? 'color-mix(in oklab, var(--pr-accent-gold) 14%, transparent)'
+                  : 'color-mix(in oklab, var(--pr-accent-emerald) 14%, transparent)'
+                : 'color-mix(in oklab, var(--pr-accent-crimson) 12%, transparent)',
+              color: isInRoom
+                ? status === 'reconnecting'
+                  ? 'var(--pr-accent-gold)'
+                  : 'var(--pr-accent-emerald)'
+                : 'var(--pr-accent-crimson)',
+            }}
+          >
+            <PokeballIcon size={20} />
+          </div>
+          <div className="min-w-0">
+            <h2
+              id={titleId}
+              className="font-display truncate text-base font-bold text-[var(--pr-text)] sm:text-lg"
+            >
+              Stanza Live Multiplayer
+            </h2>
+            <div className="flex items-center gap-1.5 text-[11px] font-medium text-[var(--pr-text-muted)]">
+              <Radio
+                className="h-3.5 w-3.5 shrink-0"
+                style={{
+                  color: isInRoom
+                    ? status === 'reconnecting'
+                      ? 'var(--pr-accent-gold)'
+                      : 'var(--pr-accent-emerald)'
+                    : 'var(--pr-text-subtle)',
+                }}
+                aria-hidden="true"
+              />
+              <span>
+                {isInRoom
+                  ? status === 'reconnecting'
+                    ? 'Riconnessione in corso...'
+                    : 'Sincronizzazione attiva'
+                  : 'Modalità locale'}
+              </span>
+            </div>
+          </div>
         </div>
 
         <button
           type="button"
           onClick={handleClose}
           aria-label="Chiudi modale Stanza Live"
-          className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[#303a4f] bg-[#151922] text-slate-300 hover:bg-[#262f40] hover:text-white"
+          className="pr-btn-ghost h-8 w-8 shrink-0 p-0"
         >
           <X className="h-4 w-4" aria-hidden="true" />
         </button>
       </div>
 
-      <div className="space-y-5 p-5">
+      <div className="space-y-5 p-4 sm:p-5">
         {errorMessage && (
           <div
             role="alert"
-            className="flex items-start gap-2 rounded-xl border border-red-500/40 bg-red-500/10 p-3 text-xs text-red-200"
+            className="flex items-start gap-2 rounded-xl border p-3 text-xs font-medium"
+            style={{
+              borderColor: 'color-mix(in oklab, var(--pr-accent-crimson) 45%, transparent)',
+              backgroundColor: 'color-mix(in oklab, var(--pr-accent-crimson) 12%, transparent)',
+              color: 'var(--pr-accent-crimson)',
+            }}
           >
             <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
             <span>{errorMessage}</span>
@@ -245,101 +295,128 @@ export function LiveRoomDialog({ open, onClose }: LiveRoomDialogProps) {
         {isInRoom && roomCode ? (
           <div className="space-y-4">
             {/* Active Room Status Card */}
-            <div className="rounded-xl border border-[#283142] bg-[#10141c] p-4 space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  {isOnline && status === 'connected' ? (
-                    <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-0.5 text-xs font-semibold text-emerald-200">
+            <div className="pr-card-editorial">
+              <div className="space-y-3 p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    {isOnline && status === 'connected' ? (
                       <span
-                        className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse"
-                        aria-hidden="true"
-                      />
-                      Connesso Live
-                    </span>
-                  ) : (
-                    <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-500/40 bg-amber-500/15 px-2.5 py-0.5 text-xs font-semibold text-amber-200">
-                      <WifiOff className="h-3.5 w-3.5" aria-hidden="true" />
-                      Riconnessione / Offline
-                    </span>
-                  )}
-
-                  <span
-                    className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-xs font-bold ${
-                      role === 'master'
-                        ? 'bg-amber-500/20 text-amber-200'
-                        : 'bg-sky-500/20 text-sky-200'
-                    }`}
-                  >
-                    {role === 'master' && (
-                      <Crown className="h-3 w-3" aria-hidden="true" />
-                    )}
-                    {role === 'master' ? 'Master' : 'Giocatore'}
-                  </span>
-                </div>
-
-                <span className="text-xs text-slate-400">
-                  {participants.length}{' '}
-                  {participants.length === 1 ? 'partecipante' : 'partecipanti'}
-                </span>
-              </div>
-
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#303a4f] bg-[#151922] px-3.5 py-2.5">
-                <div>
-                  <div className="text-[11px] uppercase tracking-wider text-slate-400">
-                    Codice Stanza
-                  </div>
-                  <code className="font-mono-num text-xl font-bold tracking-wider text-slate-100">
-                    {roomCode}
-                  </code>
-                </div>
-
-                <div className="relative flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={handleCopyCode}
-                    aria-label="Copia codice stanza"
-                    className="inline-flex min-h-8 min-w-8 items-center gap-1.5 rounded-lg border border-[#303a4f] bg-[#1c222e] px-3 py-1.5 text-xs font-semibold text-slate-100 hover:bg-[#262f40]"
-                  >
-                    {copyStatus === 'copied' ? (
-                      <Check
-                        className="h-3.5 w-3.5 text-emerald-400"
-                        aria-hidden="true"
-                      />
+                        className="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-semibold"
+                        style={{
+                          borderColor: 'color-mix(in oklab, var(--pr-accent-emerald) 45%, transparent)',
+                          backgroundColor: 'color-mix(in oklab, var(--pr-accent-emerald) 14%, transparent)',
+                          color: 'var(--pr-accent-emerald)',
+                        }}
+                      >
+                        <span
+                          className="h-2 w-2 animate-pulse rounded-full"
+                          style={{ backgroundColor: 'var(--pr-accent-emerald)' }}
+                          aria-hidden="true"
+                        />
+                        Connesso Live
+                      </span>
                     ) : (
-                      <Copy className="h-3.5 w-3.5 text-slate-300" aria-hidden="true" />
+                      <span
+                        className="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-semibold"
+                        style={{
+                          borderColor: 'color-mix(in oklab, var(--pr-accent-gold) 45%, transparent)',
+                          backgroundColor: 'color-mix(in oklab, var(--pr-accent-gold) 14%, transparent)',
+                          color: 'var(--pr-accent-gold)',
+                        }}
+                      >
+                        <WifiOff className="h-3.5 w-3.5" aria-hidden="true" />
+                        Riconnessione / Offline
+                      </span>
                     )}
-                    <span>
-                      {copyStatus === 'copied'
-                        ? 'Copiato'
-                        : copyStatus === 'failed'
-                          ? 'Errore'
-                          : 'Copia'}
+
+                    <span
+                      className="inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-xs font-bold"
+                      style={{
+                        borderColor:
+                          role === 'master'
+                            ? 'color-mix(in oklab, var(--pr-accent-gold) 45%, transparent)'
+                            : 'color-mix(in oklab, var(--pr-accent-sky) 45%, transparent)',
+                        backgroundColor:
+                          role === 'master'
+                            ? 'color-mix(in oklab, var(--pr-accent-gold) 14%, transparent)'
+                            : 'color-mix(in oklab, var(--pr-accent-sky) 14%, transparent)',
+                        color: role === 'master' ? 'var(--pr-accent-gold)' : 'var(--pr-accent-sky)',
+                      }}
+                    >
+                      {role === 'master' ? (
+                        <Crown className="h-3 w-3" aria-hidden="true" />
+                      ) : (
+                        <PokeballIcon size={12} />
+                      )}
+                      {role === 'master' ? 'Master' : 'Giocatore'}
                     </span>
-                  </button>
-                  <span
-                    role="status"
-                    className={`sr-only transition-opacity ${
-                      copyStatus === 'idle' ? 'opacity-0' : 'opacity-100'
-                    }`}
-                  >
-                    {copyStatus === 'copied'
-                      ? `Codice stanza ${roomCode} copiato${copyFeedbackSeq % 2 === 0 ? '' : '\u00A0'}`
-                      : copyStatus === 'failed'
-                        ? `Copia non riuscita${copyFeedbackSeq % 2 === 0 ? '' : '\u00A0'}`
-                        : ''}
+                  </div>
+
+                  <span className="font-mono-num text-xs text-[var(--pr-text-muted)]">
+                    {participants.length}{' '}
+                    {participants.length === 1 ? 'partecipante' : 'partecipanti'}
                   </span>
                 </div>
-              </div>
 
-              <p className="text-xs text-slate-400">
-                Condividi questo codice con i tuoi amici per sincronizzare Arena,
-                squadre, tiri di dado e catture in tempo reale.
-              </p>
+                <div className="pr-panel-inset flex flex-wrap items-center justify-between gap-3 px-3.5 py-2.5">
+                  <div>
+                    <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--pr-text-muted)]">
+                      Codice Stanza
+                    </div>
+                    <code className="font-mono-num text-xl font-bold tracking-wider text-[var(--pr-text)]">
+                      {roomCode}
+                    </code>
+                  </div>
+
+                  <div className="relative flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={handleCopyCode}
+                      aria-label="Copia codice stanza"
+                      className="pr-btn-secondary min-h-8 min-w-8 px-3 py-1.5 text-xs"
+                    >
+                      {copyStatus === 'copied' ? (
+                        <Check
+                          className="h-3.5 w-3.5"
+                          style={{ color: 'var(--pr-accent-emerald)' }}
+                          aria-hidden="true"
+                        />
+                      ) : (
+                        <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                      )}
+                      <span>
+                        {copyStatus === 'copied'
+                          ? 'Copiato'
+                          : copyStatus === 'failed'
+                            ? 'Errore'
+                            : 'Copia'}
+                      </span>
+                    </button>
+                    <span
+                      role="status"
+                      className={`sr-only transition-opacity ${
+                        copyStatus === 'idle' ? 'opacity-0' : 'opacity-100'
+                      }`}
+                    >
+                      {copyStatus === 'copied'
+                        ? `Codice stanza ${roomCode} copiato${copyFeedbackSeq % 2 === 0 ? '' : '\u00A0'}`
+                        : copyStatus === 'failed'
+                          ? `Copia non riuscita${copyFeedbackSeq % 2 === 0 ? '' : '\u00A0'}`
+                          : ''}
+                    </span>
+                  </div>
+                </div>
+
+                <p className="text-xs text-[var(--pr-text-muted)]">
+                  Condividi questo codice con i tuoi amici per sincronizzare Arena,
+                  squadre, tiri di dado e catture in tempo reale.
+                </p>
+              </div>
             </div>
 
             {/* Participants Roster */}
             <div className="space-y-2">
-              <h3 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-slate-400">
+              <h3 className="font-display flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
                 <Users className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>Partecipanti nella Stanza ({participants.length})</span>
               </h3>
@@ -350,32 +427,66 @@ export function LiveRoomDialog({ open, onClose }: LiveRoomDialogProps) {
                   return (
                     <li
                       key={p.playerId}
-                      className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#283142] bg-[#10141c] px-3.5 py-2.5"
+                      className="pr-panel-inset flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5"
                     >
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-sm font-bold text-slate-100">
+                        <span
+                          className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md border"
+                          style={{
+                            borderColor:
+                              p.role === 'master'
+                                ? 'color-mix(in oklab, var(--pr-accent-gold) 45%, transparent)'
+                                : 'var(--pr-border)',
+                            backgroundColor:
+                              p.role === 'master'
+                                ? 'color-mix(in oklab, var(--pr-accent-gold) 14%, transparent)'
+                                : 'var(--pr-surface-alt)',
+                            color:
+                              p.role === 'master'
+                                ? 'var(--pr-accent-gold)'
+                                : 'var(--pr-text-muted)',
+                          }}
+                        >
+                          {p.role === 'master' ? (
+                            <RankIcon rank={p.trainerRank} size={13} />
+                          ) : (
+                            <PokeballIcon size={13} />
+                          )}
+                        </span>
+                        <span className="font-display text-sm font-bold text-[var(--pr-text)]">
                           {p.trainerName}
                         </span>
                         {isMe && (
-                          <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-300">
+                          <span
+                            className="rounded px-1.5 py-0.5 text-[10px] font-bold"
+                            style={{
+                              backgroundColor: 'color-mix(in oklab, var(--pr-accent-emerald) 16%, transparent)',
+                              color: 'var(--pr-accent-emerald)',
+                            }}
+                          >
                             Tu
                           </span>
                         )}
                         <span
-                          className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-semibold ${
-                            p.role === 'master'
-                              ? 'bg-amber-500/20 text-amber-200'
-                              : 'bg-[#1c222e] text-slate-300'
-                          }`}
+                          className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-semibold"
+                          style={{
+                            backgroundColor:
+                              p.role === 'master'
+                                ? 'color-mix(in oklab, var(--pr-accent-gold) 16%, transparent)'
+                                : 'var(--pr-surface-alt)',
+                            color:
+                              p.role === 'master'
+                                ? 'var(--pr-accent-gold)'
+                                : 'var(--pr-text-muted)',
+                          }}
                         >
                           {p.role === 'master' ? 'Master' : 'Giocatore'}
                         </span>
                         <RankBadge rank={p.trainerRank} />
                       </div>
 
-                      <span className="font-mono-num text-xs text-slate-400">
-                        {p.team.length}{' '}
-                        {p.team.length === 1 ? 'Pokémon' : 'Pokémon'}
+                      <span className="font-mono-num text-xs text-[var(--pr-text-muted)]">
+                        {p.team.length} Pokémon
                       </span>
                     </li>
                   );
@@ -383,15 +494,20 @@ export function LiveRoomDialog({ open, onClose }: LiveRoomDialogProps) {
               </ul>
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#283142] pt-4">
-              <p className="text-xs text-slate-400">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--pr-border)] pt-4">
+              <p className="text-xs text-[var(--pr-text-muted)]">
                 Uscendo tornerai in modalità locale senza perdere la tua squadra.
               </p>
 
               <button
                 type="button"
                 onClick={handleLeaveRoom}
-                className="inline-flex items-center gap-2 rounded-lg border border-red-500/40 bg-red-500/15 px-4 py-2 text-xs font-bold text-red-200 hover:bg-red-500/25"
+                className="inline-flex items-center gap-2 rounded-[var(--pr-radius-btn)] border px-4 py-2 text-xs font-bold transition-colors"
+                style={{
+                  borderColor: 'color-mix(in oklab, var(--pr-accent-crimson) 48%, transparent)',
+                  backgroundColor: 'color-mix(in oklab, var(--pr-accent-crimson) 14%, transparent)',
+                  color: 'var(--pr-accent-crimson)',
+                }}
               >
                 <LogOut className="h-4 w-4" aria-hidden="true" />
                 <span>Esci dalla Stanza</span>
@@ -404,23 +520,28 @@ export function LiveRoomDialog({ open, onClose }: LiveRoomDialogProps) {
               <div
                 role="alertdialog"
                 aria-labelledby={`${joinNameId}-conflict-title`}
-                className="space-y-3 rounded-xl border border-amber-400/60 bg-amber-500/15 p-4 text-sm text-amber-50"
+                className="space-y-3 rounded-xl border p-4 text-sm text-[var(--pr-text)]"
+                style={{
+                  borderColor: 'color-mix(in oklab, var(--pr-accent-gold) 58%, transparent)',
+                  backgroundColor: 'color-mix(in oklab, var(--pr-accent-gold) 12%, transparent)',
+                }}
               >
                 <div className="flex items-start gap-2.5">
                   <AlertTriangle
-                    className="mt-0.5 h-5 w-5 shrink-0 text-amber-300"
+                    className="mt-0.5 h-5 w-5 shrink-0"
+                    style={{ color: 'var(--pr-accent-gold)' }}
                     aria-hidden="true"
                   />
                   <div className="space-y-1">
                     <h3
                       id={`${joinNameId}-conflict-title`}
-                      className="text-sm font-bold text-amber-100"
+                      className="font-display text-sm font-bold text-[var(--pr-text)]"
                     >
                       Nome già presente nella stanza
                     </h3>
-                    <p className="text-xs leading-relaxed text-amber-100/90">
+                    <p className="text-xs leading-relaxed text-[var(--pr-text-muted)]">
                       Esiste già un profilo chiamato{' '}
-                      <strong className="font-bold text-white">
+                      <strong className="font-bold text-[var(--pr-text)]">
                         {pendingNameConflict.existingName}
                       </strong>{' '}
                       in questa stanza ({pendingNameConflict.teamCount} Pokémon, ruolo{' '}
@@ -436,7 +557,8 @@ export function LiveRoomDialog({ open, onClose }: LiveRoomDialogProps) {
                     type="button"
                     disabled={isBusy}
                     onClick={() => void handleConfirmReclaim()}
-                    className="inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg bg-amber-400 px-3.5 text-xs font-extrabold text-slate-950 transition-colors hover:bg-amber-300 disabled:opacity-50"
+                    className="inline-flex min-h-9 items-center justify-center gap-1.5 rounded-[var(--pr-radius-btn)] px-3.5 text-xs font-extrabold text-slate-950 transition-opacity hover:opacity-90 disabled:opacity-50"
+                    style={{ backgroundColor: 'var(--pr-accent-gold)' }}
                   >
                     {isBusy && (
                       <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
@@ -447,7 +569,7 @@ export function LiveRoomDialog({ open, onClose }: LiveRoomDialogProps) {
                     type="button"
                     disabled={isBusy}
                     onClick={handleRejectReclaim}
-                    className="inline-flex min-h-9 items-center justify-center rounded-lg border border-amber-300/40 bg-[#151922] px-3.5 text-xs font-semibold text-amber-100 transition-colors hover:bg-[#1c222e] disabled:opacity-50"
+                    className="pr-btn-secondary min-h-9 px-3.5 text-xs"
                   >
                     No, cambio nome
                   </button>
@@ -459,25 +581,31 @@ export function LiveRoomDialog({ open, onClose }: LiveRoomDialogProps) {
               {/* Option 1: Create Room (Master) */}
               <form
                 onSubmit={handleCreateRoom}
-                className="flex flex-col justify-between space-y-4 rounded-xl border border-[#283142] bg-[#10141c] p-4"
+                className="pr-panel-inset flex flex-col justify-between space-y-4 p-4"
               >
                 <div className="space-y-3">
                   <div className="flex items-center gap-2">
-                    <Crown className="h-5 w-5 text-amber-400" aria-hidden="true" />
-                    <h3 className="text-sm font-bold text-slate-100">
+                    <Crown
+                      className="h-5 w-5 shrink-0"
+                      style={{ color: 'var(--pr-accent-gold)' }}
+                      aria-hidden="true"
+                    />
+                    <h3 className="font-display text-sm font-bold text-[var(--pr-text)]">
                       1. Crea Stanza (Master)
                     </h3>
                   </div>
-                  <p className="text-xs text-slate-400">
+                  <p className="text-xs text-[var(--pr-text-muted)]">
                     Genera un codice stanza breve (es.{' '}
-                    <code className="font-mono-num text-slate-300">PIKA-4821</code>
+                    <code className="font-mono-num font-semibold text-[var(--pr-text)]">
+                      PIKA-4821
+                    </code>
                     ) e condividilo con il gruppo.
                   </p>
 
                   <div>
                     <label
                       htmlFor={masterNameId}
-                      className="mb-1 block text-xs font-medium text-slate-300"
+                      className="mb-1 block text-xs font-medium text-[var(--pr-text-muted)]"
                     >
                       Nome Master / Allenatore
                     </label>
@@ -492,14 +620,18 @@ export function LiveRoomDialog({ open, onClose }: LiveRoomDialogProps) {
                       }}
                       placeholder="Es. Prof. Oak, Marco..."
                       aria-invalid={isMasterNameInvalid}
-                      className={`w-full rounded-lg border bg-[#151922] px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500 ${
+                      className="pr-input placeholder:text-[var(--pr-text-subtle)]"
+                      style={
                         isMasterNameInvalid
-                          ? 'border-amber-500/50'
-                          : 'border-[#303a4f]'
-                      }`}
+                          ? { borderColor: 'var(--pr-accent-gold)' }
+                          : undefined
+                      }
                     />
                     {isMasterNameInvalid && (
-                      <p className="mt-1 text-[11px] text-amber-200/90">
+                      <p
+                        className="mt-1 text-[11px] font-medium"
+                        style={{ color: 'var(--pr-accent-gold)' }}
+                      >
                         Inserisci il tuo nome reale (min. 2 caratteri, evita
                         &apos;Alex&apos; o &apos;Allenatore&apos;).
                       </p>
@@ -510,7 +642,8 @@ export function LiveRoomDialog({ open, onClose }: LiveRoomDialogProps) {
                 <button
                   type="submit"
                   disabled={isBusy || isMasterNameInvalid}
-                  className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-amber-500 px-4 py-2.5 text-sm font-bold text-slate-950 transition-colors hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-50"
+                  className="inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-[var(--pr-radius-btn)] px-4 py-2.5 text-sm font-bold text-slate-950 transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+                  style={{ backgroundColor: 'var(--pr-accent-gold)' }}
                 >
                   {isBusy ? (
                     <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
@@ -524,16 +657,20 @@ export function LiveRoomDialog({ open, onClose }: LiveRoomDialogProps) {
               {/* Option 2: Join Room (Player) */}
               <form
                 onSubmit={handleJoinRoom}
-                className="flex flex-col justify-between space-y-4 rounded-xl border border-[#283142] bg-[#10141c] p-4"
+                className="pr-panel-inset flex flex-col justify-between space-y-4 p-4"
               >
                 <div className="space-y-3">
                   <div className="flex items-center gap-2">
-                    <UserPlus className="h-5 w-5 text-sky-400" aria-hidden="true" />
-                    <h3 className="text-sm font-bold text-slate-100">
+                    <UserPlus
+                      className="h-5 w-5 shrink-0"
+                      style={{ color: 'var(--pr-accent-sky)' }}
+                      aria-hidden="true"
+                    />
+                    <h3 className="font-display text-sm font-bold text-[var(--pr-text)]">
                       2. Entra in Stanza (Giocatore)
                     </h3>
                   </div>
-                  <p className="text-xs text-slate-400">
+                  <p className="text-xs text-[var(--pr-text-muted)]">
                     Inserisci il codice fornito dal Master per collegare la tua
                     squadra in tempo reale.
                   </p>
@@ -541,7 +678,7 @@ export function LiveRoomDialog({ open, onClose }: LiveRoomDialogProps) {
                   <div>
                     <label
                       htmlFor={joinCodeId}
-                      className="mb-1 block text-xs font-medium text-slate-300"
+                      className="mb-1 block text-xs font-medium text-[var(--pr-text-muted)]"
                     >
                       Codice Stanza
                     </label>
@@ -556,14 +693,14 @@ export function LiveRoomDialog({ open, onClose }: LiveRoomDialogProps) {
                       }}
                       placeholder="Es. PIKA-4821"
                       autoComplete="off"
-                      className="font-mono-num w-full rounded-lg border border-[#303a4f] bg-[#151922] px-3 py-2 text-sm uppercase tracking-wider text-slate-100 placeholder:normal-case placeholder:tracking-normal placeholder:text-slate-500"
+                      className="pr-input font-mono-num uppercase tracking-wider placeholder:normal-case placeholder:tracking-normal placeholder:text-[var(--pr-text-subtle)]"
                     />
                   </div>
 
                   <div>
                     <label
                       htmlFor={joinNameId}
-                      className="mb-1 block text-xs font-medium text-slate-300"
+                      className="mb-1 block text-xs font-medium text-[var(--pr-text-muted)]"
                     >
                       Il tuo Nome Allenatore
                     </label>
@@ -579,14 +716,18 @@ export function LiveRoomDialog({ open, onClose }: LiveRoomDialogProps) {
                       }}
                       placeholder="Es. Marco, Giulia..."
                       aria-invalid={isJoinNameInvalid}
-                      className={`w-full rounded-lg border bg-[#151922] px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500 ${
+                      className="pr-input placeholder:text-[var(--pr-text-subtle)]"
+                      style={
                         isJoinNameInvalid
-                          ? 'border-amber-500/50'
-                          : 'border-[#303a4f]'
-                      }`}
+                          ? { borderColor: 'var(--pr-accent-gold)' }
+                          : undefined
+                      }
                     />
                     {isJoinNameInvalid && (
-                      <p className="mt-1 text-[11px] text-amber-200/90">
+                      <p
+                        className="mt-1 text-[11px] font-medium"
+                        style={{ color: 'var(--pr-accent-gold)' }}
+                      >
                         Inserisci il tuo nome reale (min. 2 caratteri, evita
                         &apos;Alex&apos; o &apos;Allenatore&apos;).
                       </p>
@@ -597,7 +738,7 @@ export function LiveRoomDialog({ open, onClose }: LiveRoomDialogProps) {
                 <button
                   type="submit"
                   disabled={isBusy || isJoinNameInvalid || !joinCodeInput.trim()}
-                  className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-[#e5484d] px-4 py-2.5 text-sm font-bold text-white transition-colors hover:bg-[#f2555a] disabled:cursor-not-allowed disabled:opacity-50"
+                  className="pr-btn-primary w-full py-2.5 text-sm font-bold"
                 >
                   {isBusy ? (
                     <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
