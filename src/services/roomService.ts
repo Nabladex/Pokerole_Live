@@ -523,36 +523,98 @@ export function subscribeToRoom(
   );
 }
 
+export const PLAYER_SYNC_DATA_FIELDS = [
+  'trainerName',
+  'trainerRank',
+  'team',
+  'pcBox',
+  'money',
+  'inventory',
+  'megaCharges',
+  'pokedex',
+  'eggs',
+  'ribbons',
+  'badges',
+  'badgeList',
+] as const;
+
+export type PlayerSyncDataField = (typeof PLAYER_SYNC_DATA_FIELDS)[number];
+
+function areSyncValuesEqual(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true;
+  if (a == null || b == null) return false;
+  if (typeof a !== typeof b) return false;
+  if (Array.isArray(a) || Array.isArray(b)) {
+    if (!Array.isArray(a) || !Array.isArray(b)) return false;
+    if (a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i += 1) {
+      if (!areSyncValuesEqual(a[i], b[i])) return false;
+    }
+    return true;
+  }
+  if (typeof a === 'object' && typeof b === 'object') {
+    const objA = a as Record<string, unknown>;
+    const objB = b as Record<string, unknown>;
+    const keysA = Object.keys(objA).filter((k) => objA[k] !== undefined);
+    const keysB = Object.keys(objB).filter((k) => objB[k] !== undefined);
+    if (keysA.length !== keysB.length) return false;
+    for (const k of keysA) {
+      if (!Object.prototype.hasOwnProperty.call(objB, k)) return false;
+      if (!areSyncValuesEqual(objA[k], objB[k])) return false;
+    }
+    return true;
+  }
+  return false;
+}
+
 export function buildPlayerSyncFirestoreFields(
   entry: RoomPlayerEntry,
   now = Date.now(),
+  previousSnapshot?: Partial<RoomPlayerEntry> | null,
 ): Record<string, unknown> {
   const prefix = `players.${entry.playerId}`;
-  return stripUndefined({
-    [`${prefix}.trainerName`]: entry.trainerName,
-    [`${prefix}.trainerRank`]: entry.trainerRank,
-    [`${prefix}.team`]: entry.team,
-    [`${prefix}.pcBox`]: entry.pcBox,
-    [`${prefix}.money`]: entry.money,
-    [`${prefix}.inventory`]: entry.inventory,
-    [`${prefix}.megaCharges`]: entry.megaCharges,
-    [`${prefix}.pokedex`]: entry.pokedex,
-    [`${prefix}.eggs`]: entry.eggs,
-    [`${prefix}.ribbons`]: entry.ribbons,
-    [`${prefix}.badges`]: entry.badges,
-    [`${prefix}.badgeList`]: entry.badgeList,
-    [`${prefix}.updatedAt`]: entry.updatedAt,
-    [`${prefix}.lastPatchId`]: entry.lastPatchId,
-    updatedAt: now,
-  });
+  const fields: Record<string, unknown> = {};
+  let changedDataFields = 0;
+
+  for (const field of PLAYER_SYNC_DATA_FIELDS) {
+    const nextValue = entry[field];
+    if (nextValue === undefined) continue;
+    if (
+      previousSnapshot != null &&
+      areSyncValuesEqual(nextValue, previousSnapshot[field])
+    ) {
+      continue;
+    }
+    fields[`${prefix}.${field}`] = nextValue;
+    changedDataFields += 1;
+  }
+
+  if (previousSnapshot != null && changedDataFields === 0) {
+    return {};
+  }
+
+  fields[`${prefix}.updatedAt`] = entry.updatedAt;
+  fields[`${prefix}.lastPatchId`] = entry.lastPatchId;
+  fields.updatedAt = now;
+
+  return stripUndefined(fields);
 }
 
 export async function syncPlayerEntry(
   roomCode: string,
   entry: RoomPlayerEntry,
+  previousSnapshot?: Partial<RoomPlayerEntry> | null,
 ): Promise<void> {
+  const fields = buildPlayerSyncFirestoreFields(
+    entry,
+    Date.now(),
+    previousSnapshot,
+  );
+  if (Object.keys(fields).length === 0) {
+    return;
+  }
   const ref = getRoomDocRef(normalizeRoomCode(roomCode));
-  await updateDoc(ref, buildPlayerSyncFirestoreFields(entry));
+  await updateDoc(ref, fields);
 }
 
 export async function updateRoomFields(

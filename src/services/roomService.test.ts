@@ -3983,4 +3983,488 @@ describe('Wave 1 — Blocco 1A: Sicurezza ruoli, anti-hijack e guardie', () => {
   });
 });
 
+describe('Wave 1 — Blocco 1B: Resilienza offline, diff sync e connectionSeq', () => {
+  type MockSnapCallback = (snap: {
+    exists: () => boolean;
+    data: () => RoomDocument | undefined;
+    metadata: { fromCache: boolean; hasPendingWrites: boolean };
+  }) => void;
+  type MockErrCallback = (err: unknown) => void;
+
+  function installSnapshotCapture() {
+    const subscriptions: Array<{
+      onNext: MockSnapCallback;
+      onError: MockErrCallback;
+      unsubscribe: ReturnType<typeof vi.fn>;
+    }> = [];
+
+    firestoreMocks.onSnapshot.mockImplementation(
+      (
+        _ref: unknown,
+        _opts: unknown,
+        onNext: MockSnapCallback,
+        onError: MockErrCallback,
+      ) => {
+        const unsubscribe = vi.fn();
+        subscriptions.push({ onNext, onError, unsubscribe });
+        return unsubscribe;
+      },
+    );
+
+    return {
+      subscriptions,
+      latest: () => subscriptions[subscriptions.length - 1],
+    };
+  }
+
+  function mockJoinTransaction(roomDoc: RoomDocument | null) {
+    const txUpdate = vi.fn();
+    const txSet = vi.fn();
+    firestoreMocks.runTransaction.mockImplementation(
+      async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) => {
+        const tx = {
+          get: vi.fn(async () => ({
+            exists: () => roomDoc !== null,
+            data: () => roomDoc,
+          })),
+          update: txUpdate,
+          set: txSet,
+        };
+        return cb(tx);
+      },
+    );
+    return { txUpdate, txSet };
+  }
+
+  beforeEach(async () => {
+    vi.useRealTimers();
+    firestoreMocks.runTransaction.mockReset();
+    firestoreMocks.updateDoc.mockReset();
+    firestoreMocks.onSnapshot.mockReset();
+    await useRoomStore.getState().leaveRoom();
+    useGameStore.getState().resetToDefaults();
+    useRoomStore.setState({
+      isOnline: true,
+      errorMessage: null,
+      pendingNameConflict: null,
+    });
+  });
+
+  it('P4-C03: snapshot { exists: false, fromCache: true } non disconnette la stanza; snapshot server { exists: false, fromCache: false } online chiude e pulisce la sessione', async () => {
+    const capture = installSnapshotCapture();
+    const room = buildFreshRoomDocument({
+      roomCode: 'PIKA-5101',
+      hostId: 'master-1',
+      trainerName: 'Oak',
+      trainerRank: 'master',
+      defenseMode: 'videogame',
+      patchId: 'init-5101',
+      now: 1000,
+    });
+    room.players['player-ash'] = {
+      playerId: 'player-ash',
+      trainerName: 'Ash',
+      trainerRank: 'rookie',
+      role: 'player',
+      team: [makeDummyPokemon('ash-mon-1', 'Pikachu', 6)],
+      pcBox: [],
+      joinedAt: 1001,
+      updatedAt: 1001,
+      lastPatchId: 'patch-ash-1',
+    };
+
+    useRoomStore.setState({ playerId: 'player-ash', isOnline: true });
+    mockJoinTransaction(room);
+
+    const joined = await useRoomStore.getState().joinRoom('PIKA-5101', 'Ash');
+    expect(joined).toBe(true);
+    expect(capture.subscriptions).toHaveLength(1);
+    const sub = capture.latest();
+
+    // 1) Snapshot da cache con exists: false -> resta in stanza in 'reconnecting', non cancella savedRoomCode
+    sub.onNext({
+      exists: () => false,
+      data: () => undefined,
+      metadata: { fromCache: true, hasPendingWrites: false },
+    });
+
+    const afterCacheMiss = useRoomStore.getState();
+    expect(afterCacheMiss.status).toBe('reconnecting');
+    expect(afterCacheMiss.isFromCache).toBe(true);
+    expect(afterCacheMiss.roomCode).toBe('PIKA-5101');
+    expect(afterCacheMiss.savedRoomCode).toBe('PIKA-5101');
+    expect(afterCacheMiss.savedRole).toBe('player');
+    expect(sub.unsubscribe).not.toHaveBeenCalled();
+    expect(useGameStore.getState().liveBackup).not.toBeNull();
+
+    // 2) Snapshot confermato dal server (!fromCache) con exists: false e online -> chiude e pulisce
+    sub.onNext({
+      exists: () => false,
+      data: () => undefined,
+      metadata: { fromCache: false, hasPendingWrites: false },
+    });
+
+    const afterServerDelete = useRoomStore.getState();
+    expect(afterServerDelete.status).toBe('error');
+    expect(afterServerDelete.roomCode).toBeNull();
+    expect(afterServerDelete.savedRoomCode).toBeNull();
+    expect(afterServerDelete.savedRole).toBeNull();
+    expect(afterServerDelete.roomDoc).toBeNull();
+    expect(sub.unsubscribe).toHaveBeenCalledTimes(1);
+    expect(useGameStore.getState().liveBackup).toBeNull();
+  });
+
+  it('P4-C04: onError pulisce il listener e setOnlineStatus(true) non forza mai connected con listener morto o isFromCache: true, ma riattacca la sottoscrizione', async () => {
+    const capture = installSnapshotCapture();
+    const room = buildFreshRoomDocument({
+      roomCode: 'PIKA-5202',
+      hostId: 'master-1',
+      trainerName: 'Oak',
+      trainerRank: 'master',
+      defenseMode: 'videogame',
+      patchId: 'init-5202',
+      now: 1000,
+    });
+    room.players['player-ash'] = {
+      playerId: 'player-ash',
+      trainerName: 'Ash',
+      trainerRank: 'rookie',
+      role: 'player',
+      team: [makeDummyPokemon('ash-mon-2', 'Charmander', 6)],
+      pcBox: [],
+      joinedAt: 1001,
+      updatedAt: 1001,
+      lastPatchId: 'patch-ash-2',
+    };
+
+    useRoomStore.setState({ playerId: 'player-ash', isOnline: true });
+    mockJoinTransaction(room);
+    await useRoomStore.getState().joinRoom('PIKA-5202', 'Ash');
+    const firstSub = capture.latest();
+
+    // 1) Snapshot fromCache -> stato 'reconnecting' e setOnlineStatus(true) NON forza 'connected'
+    firstSub.onNext({
+      exists: () => true,
+      data: () => room,
+      metadata: { fromCache: true, hasPendingWrites: false },
+    });
+    expect(useRoomStore.getState().status).toBe('reconnecting');
+    expect(useRoomStore.getState().isFromCache).toBe(true);
+
+    useRoomStore.getState().setOnlineStatus(true);
+    expect(useRoomStore.getState().status).toBe('reconnecting');
+    expect(capture.subscriptions).toHaveLength(1);
+
+    // 2) onError transitorio -> teardown del listener vecchio, preserva roomCode/savedRoomCode, stato 'reconnecting'
+    firstSub.onError({ code: 'unavailable', message: 'Network lost' });
+    expect(firstSub.unsubscribe).toHaveBeenCalledTimes(1);
+    expect(useRoomStore.getState().status).toBe('reconnecting');
+    expect(useRoomStore.getState().roomCode).toBe('PIKA-5202');
+    expect(useRoomStore.getState().savedRoomCode).toBe('PIKA-5202');
+
+    // 3) Torna online -> NON forza 'connected' col listener morto, ma riattacca onSnapshot
+    useRoomStore.getState().setOnlineStatus(true);
+    expect(useRoomStore.getState().status).toBe('reconnecting');
+    expect(capture.subscriptions).toHaveLength(2);
+
+    // 4) Il nuovo listener riceve uno snapshot confermato dal server -> ora passa a 'connected'
+    const secondSub = capture.latest();
+    secondSub.onNext({
+      exists: () => true,
+      data: () => room,
+      metadata: { fromCache: false, hasPendingWrites: false },
+    });
+    expect(useRoomStore.getState().status).toBe('connected');
+    expect(useRoomStore.getState().isFromCache).toBe(false);
+
+    // 5) Errore permission-denied -> teardown e stato 'error'
+    secondSub.onError({ code: 'permission-denied', message: 'Denied' });
+    expect(secondSub.unsubscribe).toHaveBeenCalledTimes(1);
+    expect(useRoomStore.getState().status).toBe('error');
+    expect(useRoomStore.getState().roomCode).toBe('PIKA-5202');
+  });
+
+  it('P4-C06: buildPlayerSyncFirestoreFields emette SOLO i sotto-campi modificati, esclude role/playerId/joinedAt, salta scritture vuote e fa merge/flush anti-race', async () => {
+    firestoreMocks.updateDoc.mockResolvedValue(undefined);
+
+    const prevEntry = {
+      playerId: 'player-1',
+      trainerName: 'Lucia',
+      trainerRank: 'rookie' as const,
+      role: 'player' as const,
+      team: [makeDummyPokemon('mon-1', 'Piplup', 6)],
+      pcBox: [],
+      money: 500,
+      inventory: { potion: 2 },
+      megaCharges: 1,
+      pokedex: { seenSpeciesIds: ['bulbasaur'], caughtSpeciesIds: [] },
+      eggs: [],
+      ribbons: ['Fiocco Bellezza'],
+      badges: 1,
+      badgeList: [],
+      joinedAt: 1000,
+      updatedAt: 2000,
+      lastPatchId: 'patch-prev',
+    };
+
+    // Solo money cambia -> gli altri sotto-campi NON devono essere nel payload
+    const nextEntry = {
+      ...prevEntry,
+      role: 'master' as const,
+      money: 750,
+      updatedAt: 3000,
+      lastPatchId: 'patch-next',
+    };
+
+    const diffFields = buildPlayerSyncFirestoreFields(nextEntry, 4000, prevEntry);
+    const keys = Object.keys(diffFields);
+    expect(keys).toEqual([
+      'players.player-1.money',
+      'players.player-1.updatedAt',
+      'players.player-1.lastPatchId',
+      'updatedAt',
+    ]);
+    expect(diffFields['players.player-1.money']).toBe(750);
+    expect(keys).not.toContain('players.player-1.team');
+    expect(keys).not.toContain('players.player-1.inventory');
+    expect(keys).not.toContain('players.player-1.badges');
+    expect(keys).not.toContain('players.player-1.role');
+    expect(keys).not.toContain('players.player-1.playerId');
+    expect(keys).not.toContain('players.player-1.joinedAt');
+
+    // Nessun campo modificato -> payload vuoto e syncPlayerEntry non chiama updateDoc
+    const noChangeFields = buildPlayerSyncFirestoreFields(
+      { ...prevEntry, updatedAt: 5000, lastPatchId: 'patch-noop' },
+      5000,
+      prevEntry,
+    );
+    expect(noChangeFields).toEqual({});
+    await syncPlayerEntry(
+      'PIKA-5303',
+      { ...prevEntry, updatedAt: 5000, lastPatchId: 'patch-noop' },
+      prevEntry,
+    );
+    expect(firestoreMocks.updateDoc).not.toHaveBeenCalled();
+
+    // Merge per campo su snapshot remoto con edit locale sul timer debounced + flush prima di transazione
+    vi.useFakeTimers();
+    const capture = installSnapshotCapture();
+    const room = buildFreshRoomDocument({
+      roomCode: 'PIKA-5303',
+      hostId: 'master-1',
+      trainerName: 'Oak',
+      trainerRank: 'master',
+      defenseMode: 'videogame',
+      patchId: 'init-5303',
+      now: 1000,
+    });
+    room.players['player-1'] = prevEntry;
+
+    useRoomStore.setState({ playerId: 'player-1', isOnline: true });
+    mockJoinTransaction(room);
+    await useRoomStore.getState().joinRoom('PIKA-5303', 'Lucia');
+    const sub = capture.latest();
+
+    // Utente modifica localmente trainerName (timer debounced attivo, non ancora scaduto)
+    useGameStore.setState((s) => ({
+      trainer: { ...s.trainer, name: 'Lucia Campione' },
+    }));
+
+    // Arriva uno snapshot remoto dal Master che aumenta money a 900
+    const remoteRewardDoc: RoomDocument = {
+      ...room,
+      players: {
+        ...room.players,
+        'player-1': {
+          ...prevEntry,
+          money: 900,
+          lastPatchId: 'patch-master-reward',
+        },
+      },
+    };
+    sub.onNext({
+      exists: () => true,
+      data: () => remoteRewardDoc,
+      metadata: { fromCache: false, hasPendingWrites: false },
+    });
+
+    // Merge per campo: money remoto (900) applicato, trainerName locale sporco ('Lucia Campione') preservato
+    expect(useGameStore.getState().trainer.money).toBe(900);
+    expect(useGameStore.getState().trainer.name).toBe('Lucia Campione');
+
+    // Parte una transazione server-side prima che scada il debounce -> flush invia SOLO trainerName
+    mockJoinTransaction(remoteRewardDoc);
+    await useRoomStore.getState().markRoomPokedexSeen('pikachu', 'player-1');
+    expect(firestoreMocks.updateDoc).toHaveBeenCalledTimes(1);
+    const flushedPayload = firestoreMocks.updateDoc.mock.calls[0][1] as Record<
+      string,
+      unknown
+    >;
+    expect(flushedPayload['players.player-1.trainerName']).toBe('Lucia Campione');
+    expect('players.player-1.money' in flushedPayload).toBe(false);
+    vi.useRealTimers();
+  });
+
+  it('P4-M08 + P4-M09: snapshot legacy senza lastPatchId idrata comunque useGameStore al primo snapshot', async () => {
+    const capture = installSnapshotCapture();
+    const legacyMon = makeDummyPokemon('legacy-eevee', 'Eevee Legacy', 5);
+    const legacyRoom = buildFreshRoomDocument({
+      roomCode: 'PIKA-5404',
+      hostId: 'master-1',
+      trainerName: 'Oak',
+      trainerRank: 'master',
+      defenseMode: 'videogame',
+      patchId: 'init-5404',
+      now: 1000,
+    });
+    legacyRoom.players['player-legacy'] = {
+      playerId: 'player-legacy',
+      trainerName: 'Red Legacy',
+      trainerRank: 'standard',
+      role: 'player',
+      team: [legacyMon],
+      pcBox: [],
+      money: 1234,
+      joinedAt: 1000,
+      updatedAt: 1000,
+      lastPatchId: '',
+    };
+
+    useRoomStore.setState({
+      playerId: 'player-legacy',
+      savedRoomCode: 'PIKA-5404',
+      savedRole: 'player',
+      status: 'disconnected',
+      isOnline: false,
+    });
+
+    await useRoomStore.getState().reconnectSavedRoom();
+    expect(capture.subscriptions).toHaveLength(1);
+    expect(useGameStore.getState().team).toEqual([]);
+
+    // Primo snapshot legacy privo di lastPatchId -> deve comunque idratare useGameStore
+    capture.latest().onNext({
+      exists: () => true,
+      data: () => legacyRoom,
+      metadata: { fromCache: false, hasPendingWrites: false },
+    });
+
+    const hydrated = useGameStore.getState();
+    expect(hydrated.team.map((p) => p.instanceId)).toEqual(['legacy-eevee']);
+    expect(hydrated.trainer.name).toBe('Red Legacy');
+    expect(hydrated.trainer.money).toBe(1234);
+  });
+
+  it('P4-M01 + P4-M02 + P4-N03 + P4-N04 + clearRoomLog: reconnectSavedRoom no-op se reconnecting attivo, clearRoomLog solo Master, connectionSeq, errore flush e fallback Arena NPC in leaveRoom', async () => {
+    const capture = installSnapshotCapture();
+    const room = buildFreshRoomDocument({
+      roomCode: 'PIKA-5505',
+      hostId: 'master-1',
+      trainerName: 'Oak',
+      trainerRank: 'master',
+      defenseMode: 'videogame',
+      patchId: 'init-5505',
+      now: 1000,
+    });
+    room.players['player-1'] = {
+      playerId: 'player-1',
+      trainerName: 'Brock',
+      trainerRank: 'rookie',
+      role: 'player',
+      team: [makeDummyPokemon('onix-1', 'Onix', 6)],
+      pcBox: [],
+      joinedAt: 1001,
+      updatedAt: 1001,
+      lastPatchId: 'patch-brock-1',
+    };
+
+    // 1) P4-N04: reconnectSavedRoom offline con listener già attivo è no-op
+    useRoomStore.setState({
+      playerId: 'player-1',
+      savedRoomCode: 'PIKA-5505',
+      savedRole: 'player',
+      status: 'disconnected',
+      isOnline: false,
+    });
+    await useRoomStore.getState().reconnectSavedRoom();
+    expect(useRoomStore.getState().status).toBe('reconnecting');
+    expect(capture.subscriptions).toHaveLength(1);
+
+    await useRoomStore.getState().reconnectSavedRoom();
+    expect(capture.subscriptions).toHaveLength(1);
+    expect(firestoreMocks.runTransaction).not.toHaveBeenCalled();
+
+    // 2) Micro-rifinitura 1A (P4-C02): clearRoomLog blocca i Giocatori con MASTER_ONLY_ERROR
+    useRoomStore.setState({
+      roomCode: 'PIKA-5505',
+      role: 'player',
+      status: 'connected',
+      roomDoc: room,
+      errorMessage: null,
+    });
+    await useRoomStore.getState().clearRoomLog();
+    expect(useRoomStore.getState().errorMessage).toContain('Master');
+    expect(firestoreMocks.updateDoc).not.toHaveBeenCalled();
+
+    // 3) P4-M02 + P4-N03: leaveRoom segnala errore flush mantenendo status disconnected e preserva NPC locale in Arena
+    const npcMon = makeDummyPokemon('local-npc-mon', 'Geodude PNG', 5, true);
+    const localState = useGameStore.getState();
+    const localTeamMonId =
+      localState.liveBackup?.team[0]?.instanceId ?? localState.team[0]?.instanceId;
+    useGameStore.setState({
+      npcRoster: [
+        {
+          id: 'npc-local-1',
+          name: 'Capopalestra',
+          title: 'Roccia',
+          rank: 'rookie',
+          team: [npcMon],
+        },
+      ],
+      arena: {
+        ...localState.arena,
+        attackerId: 'remote-invalid-id',
+        defenderId: 'local-npc-mon',
+      },
+    });
+    useGameStore.setState((s) => ({
+      trainer: { ...s.trainer, name: 'Brock Modificato' },
+    }));
+    firestoreMocks.updateDoc.mockRejectedValueOnce({
+      code: 'unavailable',
+      message: 'Offline during leave',
+    });
+
+    await useRoomStore.getState().leaveRoom();
+    expect(useRoomStore.getState().status).toBe('disconnected');
+    expect(useRoomStore.getState().roomCode).toBeNull();
+    expect(useRoomStore.getState().errorMessage).toBeTruthy();
+    // Solo attackerId invalido viene sostituito; defenderId (NPC locale) viene preservato
+    expect(useGameStore.getState().arena.attackerId).toBe(localTeamMonId ?? null);
+    expect(useGameStore.getState().arena.defenderId).toBe('local-npc-mon');
+
+    // 4) P4-M01: connectionSeq scarta una joinRoom asincrona obsoleta superata da leaveRoom
+    let resolveTx!: (val: unknown) => void;
+    firestoreMocks.runTransaction.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveTx = resolve;
+        }),
+    );
+    const pendingJoin = useRoomStore.getState().joinRoom('PIKA-5505', 'Brock');
+    await useRoomStore.getState().leaveRoom();
+    resolveTx({
+      ok: true,
+      roomCode: 'PIKA-5505',
+      role: 'player',
+      playerId: 'player-1',
+      roomDoc: room,
+    });
+    const joinOutcome = await pendingJoin;
+    expect(joinOutcome).toBe(false);
+    expect(useRoomStore.getState().status).toBe('disconnected');
+    expect(useRoomStore.getState().roomCode).toBeNull();
+  });
+});
+
 
