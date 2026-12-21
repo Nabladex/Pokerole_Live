@@ -1,4 +1,20 @@
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const firestoreMocks = vi.hoisted(() => ({
+  runTransaction: vi.fn(),
+  updateDoc: vi.fn(),
+  onSnapshot: vi.fn(),
+}));
+
+vi.mock('firebase/firestore', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('firebase/firestore')>();
+  return {
+    ...actual,
+    runTransaction: firestoreMocks.runTransaction,
+    updateDoc: firestoreMocks.updateDoc,
+    onSnapshot: firestoreMocks.onSnapshot,
+  };
+});
 import pokedexData from '../../public/data/pokedex.json';
 import {
   DEFAULT_SCENE_CLOCK,
@@ -94,9 +110,14 @@ import {
   type RoomDocument,
 } from './roomHelpers';
 import {
+  MASTER_NAME_RESERVED_ERROR,
+  advanceRoomRoundTransaction,
   buildFreshRoomDocument,
   buildMasterBattleOptionsFirestoreFields,
+  buildPlayerSyncFirestoreFields,
   findExistingPlayerEntry,
+  joinLiveRoom,
+  syncPlayerEntry,
 } from './roomService';
 import { selectPersistedState, useGameStore } from '../store/useGameStore';
 import {
@@ -3591,6 +3612,372 @@ describe('Blocco 3.1-A: lockManualPokedexAdd, regalo Pokemon, edit Master giocat
         box: originalState.box,
         selectedTeamId: originalState.selectedTeamId,
         trainer: originalState.trainer,
+      });
+    }
+  });
+});
+
+describe('Wave 1 — Blocco 1A: Sicurezza ruoli, anti-hijack e guardie', () => {
+  beforeEach(() => {
+    firestoreMocks.runTransaction.mockReset();
+    firestoreMocks.updateDoc.mockReset();
+    firestoreMocks.onSnapshot.mockReset();
+  });
+
+  function mockFirestoreDocTransaction(docData: RoomDocument | null) {
+    const txUpdate = vi.fn();
+    const txSet = vi.fn();
+    firestoreMocks.runTransaction.mockImplementation(
+      async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) => {
+        const tx = {
+          get: vi.fn(async () => ({
+            exists: () => docData !== null,
+            data: () => docData,
+          })),
+          update: txUpdate,
+          set: txSet,
+        };
+        return cb(tx);
+      },
+    );
+    return { txUpdate, txSet };
+  }
+
+  it('P4-C01: un Giocatore con playerId !== hostId che usa il nome del Master non può fare reclaim né ottenere role master (nemmeno con confirmReclaimExistingName: true)', async () => {
+    const room = buildFreshRoomDocument({
+      roomCode: 'PIKA-1101',
+      hostId: 'host-master-1',
+      trainerName: 'Prof. Oak',
+      trainerRank: 'master',
+      defenseMode: 'videogame',
+      patchId: 'init-1',
+      now: 1000,
+    });
+    room.players['player-ash'] = {
+      playerId: 'player-ash',
+      trainerName: 'Ash',
+      trainerRank: 'rookie',
+      role: 'player',
+      team: [],
+      pcBox: [],
+      joinedAt: 1001,
+      updatedAt: 1001,
+      lastPatchId: 'p-1',
+    };
+
+    // findExistingPlayerEntry non restituisce mai l'host/master per nome
+    expect(
+      findExistingPlayerEntry(room, 'attacker-99', '  prof. oak  '),
+    ).toBeNull();
+    expect(
+      findExistingPlayerEntry(room, 'attacker-99', 'PROF. OAK', {
+        allowNameReclaim: true,
+        preferNameReclaim: true,
+      }),
+    ).toBeNull();
+
+    // joinLiveRoom blocca anche con confirmReclaimExistingName: true e senza offrire reclaim
+    const { txUpdate } = mockFirestoreDocTransaction(room);
+    await expect(
+      joinLiveRoom({
+        roomCode: 'PIKA-1101',
+        playerId: 'attacker-99',
+        trainerName: '  prof. oak ',
+        trainerRank: 'rookie',
+        requireReclaimConfirmation: true,
+        confirmReclaimExistingName: true,
+      }),
+    ).rejects.toThrow(MASTER_NAME_RESERVED_ERROR);
+    expect(txUpdate).not.toHaveBeenCalled();
+
+    // Reclaim su un altro Giocatore bloccato se confirmReclaimExistingName !== true (anche senza requireReclaimConfirmation)
+    const conflictRes = await joinLiveRoom({
+      roomCode: 'PIKA-1101',
+      playerId: 'attacker-99',
+      trainerName: 'ash',
+      trainerRank: 'rookie',
+    });
+    expect(conflictRes.ok).toBe(false);
+    if (!conflictRes.ok) {
+      expect(conflictRes.nameConflict.existingPlayerId).toBe('player-ash');
+      expect(conflictRes.nameConflict.role).toBe('player');
+    }
+    expect(txUpdate).not.toHaveBeenCalled();
+
+    // P4-M04 edge case: client con players[playerId] già presente che conferma reclaim di un altro Giocatore non-Master
+    room.players['player-red'] = {
+      playerId: 'player-red',
+      trainerName: 'Red',
+      trainerRank: 'rookie',
+      role: 'player',
+      team: [],
+      pcBox: [],
+      joinedAt: 1002,
+      updatedAt: 1002,
+      lastPatchId: 'p-2',
+    };
+    const confirmedRes = await joinLiveRoom({
+      roomCode: 'PIKA-1101',
+      playerId: 'player-red',
+      trainerName: '  ASH ',
+      trainerRank: 'rookie',
+      confirmReclaimExistingName: true,
+    });
+    expect(confirmedRes.ok).toBe(true);
+    if (confirmedRes.ok) {
+      expect(confirmedRes.playerId).toBe('player-ash');
+      expect(confirmedRes.role).toBe('player');
+    }
+  });
+
+  it('P4-C02: syncPlayerEntry e buildPlayerSyncFirestoreFields non includono mai role, playerId o joinedAt', async () => {
+    firestoreMocks.updateDoc.mockResolvedValue(undefined);
+    const entry = {
+      playerId: 'player-1',
+      trainerName: 'Lucia',
+      trainerRank: 'rookie' as const,
+      role: 'master' as const,
+      team: [],
+      pcBox: [],
+      money: 500,
+      inventory: { potion: 2 },
+      megaCharges: 1,
+      pokedex: { seenSpeciesIds: [], caughtSpeciesIds: [] },
+      eggs: [],
+      ribbons: [],
+      badges: 0,
+      badgeList: [],
+      joinedAt: 123456,
+      updatedAt: 200000,
+      lastPatchId: 'patch-sync-1',
+    };
+
+    const fields = buildPlayerSyncFirestoreFields(entry, 300000);
+    const keys = Object.keys(fields);
+    expect(keys).not.toContain('players.player-1.role');
+    expect(keys).not.toContain('players.player-1.playerId');
+    expect(keys).not.toContain('players.player-1.joinedAt');
+    expect(keys).not.toContain('role');
+    expect(keys).not.toContain('playerId');
+    expect(keys).not.toContain('joinedAt');
+
+    await syncPlayerEntry('PIKA-1101', entry);
+    expect(firestoreMocks.updateDoc).toHaveBeenCalledTimes(1);
+    const sentPayload = firestoreMocks.updateDoc.mock.calls[0][1] as Record<
+      string,
+      unknown
+    >;
+    expect(Object.keys(sentPayload)).not.toContain('players.player-1.role');
+    expect(Object.keys(sentPayload)).not.toContain('players.player-1.playerId');
+    expect(Object.keys(sentPayload)).not.toContain('players.player-1.joinedAt');
+  });
+
+  it('P4-C02: le guardie di useRoomStore bloccano azioni Master-only e mutazioni su altri playerId quando role === player', async () => {
+    const original = useRoomStore.getState();
+    const room = buildFreshRoomDocument({
+      roomCode: 'PIKA-2202',
+      hostId: 'master-1',
+      trainerName: 'Master',
+      trainerRank: 'master',
+      defenseMode: 'videogame',
+      patchId: 'init-2',
+      now: 1000,
+    });
+    const ownMon = makeDummyPokemon('own-1', 'Pikachu');
+    const otherMon = makeDummyPokemon('other-1', 'Bulbasaur');
+    room.players['player-1'] = {
+      playerId: 'player-1',
+      trainerName: 'Ash',
+      trainerRank: 'rookie',
+      role: 'player',
+      team: [ownMon],
+      pcBox: [],
+      joinedAt: 1001,
+      updatedAt: 1001,
+      lastPatchId: 'p1',
+    };
+    room.players['player-2'] = {
+      playerId: 'player-2',
+      trainerName: 'Misty',
+      trainerRank: 'rookie',
+      role: 'player',
+      team: [otherMon],
+      pcBox: [],
+      joinedAt: 1002,
+      updatedAt: 1002,
+      lastPatchId: 'p2',
+    };
+
+    try {
+      useRoomStore.setState({
+        roomCode: 'PIKA-2202',
+        playerId: 'player-1',
+        role: 'player',
+        status: 'connected',
+        roomDoc: room,
+        errorMessage: null,
+      });
+
+      // Azioni Master-only rifiutate senza chiamare Firestore
+      await useRoomStore.getState().setRoomDefenseMode('videogame');
+      expect(useRoomStore.getState().errorMessage).toContain('Master');
+
+      useRoomStore.setState({ errorMessage: null });
+      await useRoomStore.getState().setRoomHideEnemyDetails(true);
+      expect(useRoomStore.getState().errorMessage).toContain('Master');
+
+      useRoomStore.setState({ errorMessage: null });
+      const rewardRes = await useRoomStore
+        .getState()
+        .grantRoomGroupReward(['player-1'], { moneyDelta: 500 });
+      expect(rewardRes.affectedCount).toBe(0);
+      expect(useRoomStore.getState().errorMessage).toContain('Master');
+
+      useRoomStore.setState({ errorMessage: null });
+      const snapRes = await useRoomStore
+        .getState()
+        .restoreRoomFromSnapshot('{}');
+      expect(snapRes.ok).toBe(false);
+      expect(useRoomStore.getState().errorMessage).toContain('Master');
+
+      useRoomStore.setState({ errorMessage: null });
+      const npc: NpcTrainer = {
+        id: 'npc-1',
+        name: 'Team Rocket',
+        title: 'Recluta',
+        rank: 'rookie',
+        team: [],
+      };
+      await useRoomStore.getState().saveRoomNpcTrainer(npc);
+      expect(useRoomStore.getState().errorMessage).toContain('Master');
+
+      // Operazioni PC Box / trade / ownership su altro playerId bloccate
+      useRoomStore.setState({ errorMessage: null });
+      const pcDepositRes = await useRoomStore
+        .getState()
+        .depositRoomPokemonToPcBox('other-1', 'player-2');
+      expect(pcDepositRes.ok).toBe(false);
+      expect(useRoomStore.getState().errorMessage).toContain('solo il tuo');
+
+      useRoomStore.setState({ errorMessage: null });
+      const tradeRes = await useRoomStore
+        .getState()
+        .tradeRoomMoney('player-2', 'player-1', 100);
+      expect(tradeRes.ok).toBe(false);
+      expect(useRoomStore.getState().errorMessage).toContain('solo il tuo');
+
+      useRoomStore.setState({ errorMessage: null });
+      const healOtherRes = await useRoomStore
+        .getState()
+        .applyRoomPokemonCenterHeal(['player-1', 'player-2'], { speciesMap });
+      expect(healOtherRes).toBeNull();
+      expect(useRoomStore.getState().errorMessage).toContain('solo il tuo');
+
+      // updateRoomPokemon su Pokémon in panchina di un altro giocatore (fuori Arena) bloccato
+      useRoomStore.setState({ errorMessage: null });
+      await useRoomStore
+        .getState()
+        .updateRoomPokemon('player-2:other-1', { currentHp: 0 });
+      expect(useRoomStore.getState().errorMessage).toContain('solo il tuo');
+
+      expect(firestoreMocks.runTransaction).not.toHaveBeenCalled();
+      expect(firestoreMocks.updateDoc).not.toHaveBeenCalled();
+    } finally {
+      useRoomStore.setState({
+        roomCode: original.roomCode,
+        playerId: original.playerId,
+        role: original.role,
+        status: original.status,
+        roomDoc: original.roomDoc,
+        errorMessage: original.errorMessage,
+      });
+    }
+  });
+
+  it('P4-M08, P4-N02 & P4-M03: removeRoomPcBoxPokemon/updateRoomPcBoxPokemon propagano { ok: false }, puliscono errorMessage al successo e advanceRoomRoundTransaction sincronizza turnTracker.round', async () => {
+    const original = useRoomStore.getState();
+    const boxMon = makeDummyPokemon('box-1', 'Eevee');
+    const room = buildFreshRoomDocument({
+      roomCode: 'PIKA-3303',
+      hostId: 'master-1',
+      trainerName: 'Master',
+      trainerRank: 'master',
+      defenseMode: 'videogame',
+      patchId: 'init-3',
+      now: 1000,
+    });
+    room.players['player-1'] = {
+      playerId: 'player-1',
+      trainerName: 'Ash',
+      trainerRank: 'rookie',
+      role: 'player',
+      team: [],
+      pcBox: [boxMon],
+      joinedAt: 1001,
+      updatedAt: 1001,
+      lastPatchId: 'p1',
+    };
+    room.arena.round = 2;
+    room.arena.turnTracker = createDefaultTurnTracker(2);
+
+    try {
+      useRoomStore.setState({
+        roomCode: 'PIKA-3303',
+        playerId: 'player-1',
+        role: 'player',
+        status: 'connected',
+        roomDoc: room,
+        errorMessage: null,
+      });
+
+      // Fallimento rimozione Box PC (stanza assente su Firestore) -> propaga { ok: false } e imposta errorMessage
+      mockFirestoreDocTransaction(null);
+      const failRemove = await useRoomStore
+        .getState()
+        .removeRoomPcBoxPokemon('box-1');
+      expect(failRemove.ok).toBe(false);
+      expect(useRoomStore.getState().errorMessage).toBeTruthy();
+
+      // Fallimento aggiornamento Pokémon inesistente nel Box PC -> propaga { ok: false } e imposta errorMessage
+      useRoomStore.setState({ errorMessage: null });
+      mockFirestoreDocTransaction(room);
+      const failUpdate = await useRoomStore
+        .getState()
+        .updateRoomPcBoxPokemon('non-existent', { nickname: 'Vaporeon' });
+      expect(failUpdate.ok).toBe(false);
+      expect(useRoomStore.getState().errorMessage).toBeTruthy();
+
+      // Mutazione riuscita pulisce errorMessage residuo
+      mockFirestoreDocTransaction(room);
+      const okUpdate = await useRoomStore
+        .getState()
+        .updateRoomPcBoxPokemon('box-1', { nickname: 'Jolteon' });
+      expect(okUpdate.ok).toBe(true);
+      expect(useRoomStore.getState().errorMessage).toBeNull();
+
+      // Anche applyRoomMoveStatChange riuscito pulisce errorMessage residuo
+      useRoomStore.setState({ errorMessage: 'Errore precedente' });
+      mockFirestoreDocTransaction(room);
+      await useRoomStore.getState().applyRoomMoveStatChange('attacker', 'strength', 1);
+      expect(useRoomStore.getState().errorMessage).toBeNull();
+
+      // advanceRoomRoundTransaction aggiorna arena.round e sincronizza arena.turnTracker.round
+      const { txUpdate } = mockFirestoreDocTransaction(room);
+      await advanceRoomRoundTransaction('PIKA-3303');
+      expect(txUpdate).toHaveBeenCalledTimes(1);
+      const roundPayload = txUpdate.mock.calls[0][1] as Record<string, unknown>;
+      expect(roundPayload['arena.round']).toBe(3);
+      expect(
+        (roundPayload['arena.turnTracker'] as { round: number }).round,
+      ).toBe(3);
+    } finally {
+      useRoomStore.setState({
+        roomCode: original.roomCode,
+        playerId: original.playerId,
+        role: original.role,
+        status: original.status,
+        roomDoc: original.roomDoc,
+        errorMessage: original.errorMessage,
       });
     }
   });
