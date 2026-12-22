@@ -227,9 +227,12 @@ import {
   applyTransformToPokemon,
   revertTransformOnPokemon,
   clearSwitchResetVolatiles,
+  adjustInventory,
+  getBallFetchPostBattleBall,
   resolveBallFetchRecovery,
 } from './index';
 import {
+  HELD_ITEM_EFFECTS,
   applyVitaminToPokemon,
   getHeldItemBattleMetadata,
   getHeldItemWarnings,
@@ -6631,8 +6634,12 @@ describe('v3.0.0 Blocco 3.0-A - Rifinitura Combattimento & Raccattapalle', () =>
     expect(cleaned.perishSongRounds).toBeUndefined();
   });
 
-  it('Raccattapalle: recupera la prima Poké Ball fallita una sola volta per lotta se senza strumento attivo', () => {
-    const yamper = mkMon('yamper', { abilityId: 'raccattapalle', currentHp: 8 });
+  it('Raccattapalle (Corebook 3.0): recupera Poké Ball distrutte senza limite 1/lotta né blocco strumento ed espone ball post-lotta per Rango', () => {
+    const yamper = mkMon('yamper', {
+      abilityId: 'raccattapalle',
+      rank: 'standard',
+      currentHp: 8,
+    });
 
     // Nessun trigger se la cattura riesce
     expect(
@@ -6643,9 +6650,20 @@ describe('v3.0.0 Blocco 3.0-A - Rifinitura Combattimento & Raccattapalle', () =>
       }).triggered,
     ).toBe(false);
 
-    // Primo fallimento -> recupera
+    // Nessun trigger se la Ball fallita NON è stata distrutta (ballDestroyed: false)
+    expect(
+      resolveBallFetchRecovery({
+        captureSucceeded: false,
+        ballDestroyed: false,
+        thrownBallId: 'ultra-ball',
+        activeAllies: [{ refId: 'y1', pokemon: yamper }],
+      }).triggered,
+    ).toBe(false);
+
+    // Primo fallimento critico (ball distrutta) -> recupera ed espone ball post-lotta di Rango Standard
     const first = resolveBallFetchRecovery({
       captureSucceeded: false,
+      ballDestroyed: true,
       thrownBallId: 'ultra-ball',
       activeAllies: [{ refId: 'y1', pokemon: yamper }],
     });
@@ -6653,29 +6671,35 @@ describe('v3.0.0 Blocco 3.0-A - Rifinitura Combattimento & Raccattapalle', () =>
     expect(first.allyRefId).toBe('y1');
     expect(first.recoveredBallId).toBe('ultra-ball');
     expect(first.nextTriggeredRefIds).toEqual(['y1']);
+    expect(first.postBattleBallId).toBe('great-ball');
+    expect(first.postBattleBallRank).toBe('standard');
 
-    // Secondo fallimento nella stessa lotta -> nessun trigger
+    // Secondo fallimento critico nella stessa lotta -> scatta comunque (nessun limite 1/lotta)
     const second = resolveBallFetchRecovery({
       captureSucceeded: false,
+      ballDestroyed: true,
       thrownBallId: 'great-ball',
       activeAllies: [{ refId: 'y1', pokemon: yamper }],
       alreadyTriggeredRefIds: first.nextTriggeredRefIds,
     });
-    expect(second.triggered).toBe(false);
+    expect(second.triggered).toBe(true);
+    expect(second.recoveredBallId).toBe('great-ball');
 
-    // Nessun trigger se tiene già uno strumento attivo
+    // Scatta anche se il Pokémon tiene già uno strumento attivo
     const holding = mkMon('yamper2', {
       abilityId: 'ball-fetch',
       heldItem: 'avanzi',
+      rank: 'ace',
       currentHp: 8,
     });
-    expect(
-      resolveBallFetchRecovery({
-        captureSucceeded: false,
-        thrownBallId: 'poke-ball',
-        activeAllies: [{ refId: 'y2', pokemon: holding }],
-      }).triggered,
-    ).toBe(false);
+    const third = resolveBallFetchRecovery({
+      captureSucceeded: false,
+      ballDestroyed: true,
+      thrownBallId: 'poke-ball',
+      activeAllies: [{ refId: 'y2', pokemon: holding }],
+    });
+    expect(third.triggered).toBe(true);
+    expect(third.postBattleBallId).toBe('ultra-ball');
   });
 });
 
@@ -7428,11 +7452,450 @@ describe('Blocco 3.1-A: fix evoluzioni cross-linea e nomi selvatici puliti', () 
   });
 });
 
+describe('Wave 2 — Blocco 2A: Dati Oggetti, Tipi, Strumenti, Cattura & Trasformazioni', () => {
+  const itemsList = itemsData as ItemData[];
+  const itemsMap = Object.fromEntries(itemsList.map((it) => [it.id, it])) as Record<
+    string,
+    ItemData
+  >;
 
+  it('P2-C04 / P2-D01: items.json contiene tutte le Pietre Evolutive mancanti + Pietraovale senza ID duplicati', () => {
+    expect(new Set(itemsList.map((it) => it.id)).size).toBe(itemsList.length);
 
+    const requiredStoneIds = [
+      'pietrasolare',
+      'pietragelo',
+      'pietrabrillo',
+      'pietralbore',
+      'neropietra',
+      'pietraovale',
+    ];
+    for (const id of requiredStoneIds) {
+      const entry = itemsMap[id];
+      expect(entry).toBeDefined();
+      expect(entry.category).toBe('evolution');
+      expect(entry.isEvolutionStone).toBe(true);
+      expect(entry.inBattleUsable).toBe(false);
+      expect(entry.nameIt.trim().length).toBeGreaterThan(0);
+    }
+  });
 
+  it('P2-M14 / P2-M15 / P2-N09: Vigorerba registrata, nessun heldItem: undefined e guardia su statuses non-array', () => {
+    expect(HELD_ITEM_EFFECTS.vigorerba?.powerHerb).toBe(true);
 
+    const pika = createPokemonFromSpecies(speciesMap.pikachu, 'rookie', movesMap);
+    const derived = calculateDerivedStats(pika, speciesMap.pikachu, 'videogame');
 
+    // Auto-berry HP: chiave heldItem rimossa (Firestore-safe)
+    const berryHpRes = tryTriggerHeldBerry(
+      { ...pika, currentHp: Math.floor(derived.maxHp / 2), heldItem: 'baccacedro' },
+      speciesMap.pikachu,
+      'videogame',
+      itemsMap,
+    );
+    expect(berryHpRes.triggered).toBe(true);
+    expect('heldItem' in berryHpRes.updatedPokemon).toBe(false);
 
+    // Auto-berry status: guardia su statuses non-array + rimozione chiave heldItem
+    const malformedMon = {
+      ...pika,
+      heldItem: 'baccaprugna',
+      statuses: undefined as unknown as PokemonInstance['statuses'],
+    };
+    const safeNoCrash = tryTriggerHeldBerry(
+      malformedMon,
+      speciesMap.pikachu,
+      'videogame',
+      itemsMap,
+    );
+    expect(safeNoCrash.triggered).toBe(false);
 
+    const berryStatusRes = tryTriggerHeldBerry(
+      {
+        ...pika,
+        heldItem: 'baccaprugna',
+        statuses: [{ id: 'burn1', roundsElapsed: 0, treatmentSuccesses: 0 }],
+      },
+      speciesMap.pikachu,
+      'videogame',
+      itemsMap,
+    );
+    expect(berryStatusRes.triggered).toBe(true);
+    expect('heldItem' in berryStatusRes.updatedPokemon).toBe(false);
 
+    // White Herb & Mental Herb: rimozione pulita chiave heldItem
+    const whiteRes = tryTriggerWhiteHerb(
+      { ...pika, heldItem: 'erbachiara' },
+      { defense: -2, spDefense: -2 },
+      itemsMap,
+    );
+    expect(whiteRes.triggered).toBe(true);
+    expect('heldItem' in whiteRes.updatedPokemon).toBe(false);
+
+    const mentalRes = tryTriggerMentalHerb(
+      { ...pika, heldItem: 'mentalerba', isInfatuated: true },
+      itemsMap,
+    );
+    expect(mentalRes.triggered).toBe(true);
+    expect('heldItem' in mentalRes.updatedPokemon).toBe(false);
+  });
+
+  it('P2-C01 / P2-M01: validazione Number.isFinite su items.ts, blocco PS-Su su KO e preservazione over-HP Dynamax su healFull', () => {
+    const trainer = normalizeTrainer({
+      money: 1000,
+      inventory: { pozione: 2, 'ps-su': 1 },
+    });
+    const potion = itemsMap.pozione;
+    const hpUp = itemsMap['ps-su'];
+
+    // Validazione Number.isFinite
+    expect(buyItem(trainer, potion, Number.NaN).ok).toBe(false);
+    expect(buyItem(trainer, potion, Number.POSITIVE_INFINITY).ok).toBe(false);
+    expect(buyItem(trainer, potion, 0).ok).toBe(false);
+    expect(sellItem(trainer, potion, Number.NaN).ok).toBe(false);
+    expect(sellItem(trainer, potion, Number.POSITIVE_INFINITY).ok).toBe(false);
+    expect(getSellPrice({ ...potion, price: Number.NaN })).toBe(0);
+
+    const invNaN = adjustInventory(trainer, 'pozione', Number.NaN);
+    expect(getInventoryCount(invNaN, 'pozione')).toBe(2);
+    const invInf = adjustInventory(trainer, 'pozione', Number.POSITIVE_INFINITY);
+    expect(getInventoryCount(invInf, 'pozione')).toBe(2);
+
+    const pika = createPokemonFromSpecies(speciesMap.pikachu, 'rookie', movesMap);
+    const rewardBad = applyRewardToTrainerAndTeam(trainer, [pika], {
+      moneyDelta: Number.NaN,
+      tpDelta: Number.POSITIVE_INFINITY,
+      itemId: 'pozione',
+      itemQty: Number.NaN,
+    });
+    expect(rewardBad.updatedTrainer.money).toBe(1000);
+    expect(rewardBad.actualMoneyDelta).toBe(0);
+    expect(rewardBad.tpDeltaApplied).toBe(0);
+    expect(rewardBad.itemQtyApplied).toBe(0);
+    expect(rewardBad.updatedTeam[0].trainingPoints).toBe(pika.trainingPoints);
+
+    // PS-Su su Pokémon KO non lo rianima né gli aggiunge PS
+    const koPika: PokemonInstance = { ...pika, currentHp: 0 };
+    const koVitaminRes = applyItemToPokemon(
+      trainer,
+      koPika,
+      speciesMap.pikachu,
+      hpUp,
+      'videogame',
+    );
+    expect(koVitaminRes.ok).toBe(false);
+    expect(koVitaminRes.updatedPokemon.currentHp).toBe(0);
+    expect(getInventoryCount(koVitaminRes.updatedTrainer, 'ps-su')).toBe(1);
+
+    // healFull su Pokémon Dynamax con over-HP: non riduce mai i PS bonus
+    const derived = calculateDerivedStats(pika, speciesMap.pikachu, 'videogame');
+    const dynaHp = derived.maxHp * 2;
+    const fullRestoreItem: ItemData = {
+      id: 'ricarica-totale-test',
+      nameIt: 'Ricarica Totale',
+      category: 'healing',
+      price: 3000,
+      descriptionIt: 'Cura tutti i PS e gli Stati.',
+      effectIt: 'Ripristina tutti i PS e cura ogni Problema di Stato.',
+      healFull: true,
+      curesStatuses: 'all',
+    };
+    const trainerWithRestore = normalizeTrainer({
+      inventory: { 'ricarica-totale-test': 2 },
+    });
+
+    const dynaBurned: PokemonInstance = {
+      ...pika,
+      currentHp: dynaHp,
+      statuses: [{ id: 'burn1', roundsElapsed: 0, treatmentSuccesses: 0 }],
+    };
+    const curedOverHp = applyItemToPokemon(
+      trainerWithRestore,
+      dynaBurned,
+      speciesMap.pikachu,
+      fullRestoreItem,
+      'videogame',
+    );
+    expect(curedOverHp.ok).toBe(true);
+    expect(curedOverHp.updatedPokemon.currentHp).toBe(dynaHp);
+    expect(curedOverHp.updatedPokemon.statuses).toHaveLength(0);
+
+    // Senza stati e già oltre maxHp: non spreca l'oggetto
+    const wastedOverHp = applyItemToPokemon(
+      curedOverHp.updatedTrainer,
+      curedOverHp.updatedPokemon,
+      speciesMap.pikachu,
+      fullRestoreItem,
+      'videogame',
+    );
+    expect(wastedOverHp.ok).toBe(false);
+    expect(wastedOverHp.updatedPokemon.currentHp).toBe(dynaHp);
+  });
+
+  it('P1-M26: cattura Shedinja 1/1 PS senza bonus +2 e pulizia completa dei volatili alla cattura', () => {
+    const oneHpSpecies: PokemonSpecies = {
+      ...speciesMap.pikachu,
+      id: 'shedinja-1hp-test',
+      name: 'Shedinja',
+      baseHp: 0,
+    };
+    const shedinja = createPokemonFromSpecies(oneHpSpecies, 'starter', movesMap, {
+      isWild: true,
+    });
+    shedinja.attributes.vitality = 1;
+    shedinja.currentHp = 1;
+    expect(calculateDerivedStats(shedinja, oneHpSpecies, 'videogame').maxHp).toBe(1);
+
+    const shedinjaParams = calculateCaptureParameters(
+      shedinja,
+      oneHpSpecies,
+      'poke-ball',
+    );
+    expect(shedinjaParams.hpBonus).toBe(0);
+
+    // Un Pokémon con maxHp > 1 a 1 PS riceve invece regolarmente +2
+    const wildPika = createPokemonFromSpecies(
+      speciesMap.pikachu,
+      'starter',
+      movesMap,
+      { isWild: true },
+    );
+    wildPika.currentHp = 1;
+    expect(
+      calculateCaptureParameters(wildPika, speciesMap.pikachu, 'poke-ball').hpBonus,
+    ).toBe(2);
+
+    // Pulizia di tutti i volatili di lotta + specialWildTag: 'none' senza chiavi undefined
+    const dirtyWild: PokemonInstance = {
+      ...wildPika,
+      specialWildTag: 'boss',
+      flinched: true,
+      isSeeded: true,
+      isCursed: true,
+      isInfatuated: true,
+      trappedRounds: 3,
+      tauntedRounds: 2,
+      encoreRounds: 2,
+      substituteHp: 2,
+      perishSongRounds: 2,
+      volatileAbilityId: 'intimidate',
+      itemKnockedOff: true,
+      itemConsumedInBattle: true,
+      sturdyUsedThisScene: true,
+      disguiseBroken: true,
+    };
+    const caughtMaster = attemptCapture(
+      dirtyWild,
+      speciesMap.pikachu,
+      'master-ball',
+    );
+    expect(caughtMaster.outcome).toBe('caught');
+    const c = caughtMaster.caughtPokemon!;
+    expect(c.specialWildTag).toBe('none');
+    expect('flinched' in c).toBe(false);
+    expect('isSeeded' in c).toBe(false);
+    expect('isCursed' in c).toBe(false);
+    expect('isInfatuated' in c).toBe(false);
+    expect('trappedRounds' in c).toBe(false);
+    expect('tauntedRounds' in c).toBe(false);
+    expect('encoreRounds' in c).toBe(false);
+    expect('substituteHp' in c).toBe(false);
+    expect('perishSongRounds' in c).toBe(false);
+    expect('volatileAbilityId' in c).toBe(false);
+    expect('itemKnockedOff' in c).toBe(false);
+    expect('itemConsumedInBattle' in c).toBe(false);
+    expect('sturdyUsedThisScene' in c).toBe(false);
+    expect('disguiseBroken' in c).toBe(false);
+  });
+
+  it('P1-M25 / P1-D03: getBallFetchPostBattleBall scala per Rango fino ad Asso e Raccattapalle rispetta ballDestroyed', () => {
+    expect(getBallFetchPostBattleBall('starter').ballId).toBe('poke-ball');
+    expect(getBallFetchPostBattleBall('rookie').ballId).toBe('poke-ball');
+    expect(getBallFetchPostBattleBall('standard').ballId).toBe('great-ball');
+    expect(getBallFetchPostBattleBall('advanced').ballId).toBe('great-ball');
+    expect(getBallFetchPostBattleBall('expert').ballId).toBe('ultra-ball');
+    expect(getBallFetchPostBattleBall('ace').ballId).toBe('ultra-ball');
+
+    const masterCap = getBallFetchPostBattleBall('master');
+    expect(masterCap.ballId).toBe('ultra-ball');
+    expect(masterCap.effectiveRank).toBe('ace');
+    const championCap = getBallFetchPostBattleBall('champion');
+    expect(championCap.ballId).toBe('ultra-ball');
+    expect(championCap.effectiveRank).toBe('ace');
+
+    const yamper = createPokemonFromSpecies(speciesMap.pikachu, 'champion', movesMap, {
+      abilityId: 'raccattapalle',
+    });
+    yamper.heldItem = 'avanzi';
+    expect(
+      resolveBallFetchRecovery({
+        captureSucceeded: false,
+        ballDestroyed: false,
+        thrownBallId: 'ultra-ball',
+        activeAllies: [{ refId: 'a1', pokemon: yamper }],
+      }).triggered,
+    ).toBe(false);
+
+    const rec = resolveBallFetchRecovery({
+      captureSucceeded: false,
+      ballDestroyed: true,
+      thrownBallId: 'ultra-ball',
+      activeAllies: [{ refId: 'a1', pokemon: yamper }],
+      alreadyTriggeredRefIds: ['a1'],
+    });
+    expect(rec.triggered).toBe(true);
+    expect(rec.postBattleBallId).toBe('ultra-ball');
+    expect(rec.postBattleBallRank).toBe('ace');
+    expect(rec.postBattleNoteIt).toContain('Ultra Ball');
+  });
+
+  it('P2-C02 / P2-M15: Dynamax blocca KO/duplicati, sottrae dynamaxHpBonus a scadenza e non emette undefined', () => {
+    const pika = createPokemonFromSpecies(speciesMap.pikachu, 'standard', movesMap);
+    const baseMaxHp = calculateDerivedStats(
+      pika,
+      speciesMap.pikachu,
+      'videogame',
+    ).maxHp;
+
+    // Blocco su Pokémon KO
+    const koRes = activateDynamax(
+      { ...pika, currentHp: 0 },
+      speciesMap.pikachu,
+      'videogame',
+    );
+    expect(koRes.ok).toBe(false);
+    expect(koRes.hpBonus).toBe(0);
+    expect(koRes.updatedPokemon.currentHp).toBe(0);
+
+    // Attivazione valida e blocco duplicato
+    const okDyna = activateDynamax(pika, speciesMap.pikachu, 'videogame');
+    expect(okDyna.ok).toBe(true);
+    expect(okDyna.hpBonus).toBe(baseMaxHp);
+    expect(okDyna.updatedPokemon.currentHp).toBe(baseMaxHp * 2);
+
+    const dupDyna = activateDynamax(
+      okDyna.updatedPokemon,
+      speciesMap.pikachu,
+      'videogame',
+      false,
+      okDyna.transform,
+    );
+    expect(dupDyna.ok).toBe(false);
+    expect(dupDyna.hpBonus).toBe(0);
+    expect(dupDyna.updatedPokemon.currentHp).toBe(baseMaxHp * 2);
+
+    // Scadenza dopo aver subito 3 danni: sottrae dynamaxHpBonus -> baseMaxHp - 3
+    const wounded = { ...okDyna.updatedPokemon, currentHp: baseMaxHp * 2 - 3 };
+    const expired = tickTransformationEndOfRound(
+      wounded,
+      speciesMap.pikachu,
+      'videogame',
+      { ...okDyna.transform, roundsRemaining: 1 },
+    );
+    expect(expired.transform.kind).toBe('none');
+    expect(expired.updatedPokemon.currentHp).toBe(Math.max(1, baseMaxHp - 3));
+    expect('roundsRemaining' in expired.transform).toBe(false);
+    expect('dynamaxHpBonus' in expired.transform).toBe(false);
+
+    // Scadenza con danno pesante (vivo ma sotto bonus): resta almeno 1 PS
+    const heavyWounded = { ...okDyna.updatedPokemon, currentHp: 2 };
+    const heavyExpired = tickTransformationEndOfRound(
+      heavyWounded,
+      speciesMap.pikachu,
+      'videogame',
+      { ...okDyna.transform, roundsRemaining: 1 },
+    );
+    expect(heavyExpired.updatedPokemon.currentHp).toBe(1);
+
+    // Scadenza da KO (0 PS): resta 0 PS
+    const koExpired = tickTransformationEndOfRound(
+      { ...okDyna.updatedPokemon, currentHp: 0 },
+      speciesMap.pikachu,
+      'videogame',
+      { ...okDyna.transform, roundsRemaining: 1 },
+    );
+    expect(koExpired.updatedPokemon.currentHp).toBe(0);
+  });
+
+  it('P2-M11 / P2-N08 / P2-D07: Mega duplicata/gratuita, Z-Move con knownMoveIds vuoto e Morfosintonia cumulativa 1..N', () => {
+    const trainerZero = normalizeTrainer({
+      megaCharges: 0,
+      inventory: { pietrachiave: 1, 'cerchio-z': 1 },
+    });
+
+    // activateMegaEvolution: allowFree a 0 cariche funziona senza consumare cariche e senza roundsRemaining: undefined
+    const freeMega = activateMegaEvolution(trainerZero, undefined, { allowFree: true });
+    expect(freeMega.ok).toBe(true);
+    expect(freeMega.updatedTrainer.megaCharges).toBe(0);
+    expect(freeMega.transform.kind).toBe('mega');
+    expect('roundsRemaining' in freeMega.transform).toBe(false);
+
+    // Doppia Mega bloccata (sia via current.kind sia via speciesId mega-*)
+    const dupMega = activateMegaEvolution(trainerZero, freeMega.transform, {
+      allowFree: true,
+    });
+    expect(dupMega.ok).toBe(false);
+    const megaSpeciesBlocked = activateMegaEvolution(trainerZero, undefined, {
+      allowFree: true,
+      speciesId: 'mega-charizard-x',
+    });
+    expect(megaSpeciesBlocked.ok).toBe(false);
+
+    // getAvailableTransformations: specie già Mega bloccata & Z-Move con knownMoveIds: [] non fa fallback su moves
+    const megaSpeciesFixture: PokemonSpecies = {
+      ...speciesMap.charizard,
+      id: 'mega-charizard-x',
+      name: 'Mega Charizard X',
+    };
+    const emptyMovesMon = createPokemonFromSpecies(
+      megaSpeciesFixture,
+      'expert',
+      movesMap,
+    );
+    emptyMovesMon.knownMoveIds = [];
+    emptyMovesMon.heldItem = 'pirium-z';
+
+    const avail = getAvailableTransformations(
+      trainerZero,
+      emptyMovesMon,
+      megaSpeciesFixture,
+      [movesMap.ember, movesMap.tackle],
+      { allowFreeTransformations: true, hasMegaForm: true, itemsMap },
+    );
+    expect(avail.mega.hasMegaForm).toBe(false);
+    expect(avail.mega.available).toBe(false);
+    expect(avail.zMove.compatibleZMoveIds).toEqual([]);
+    expect(avail.zMove.available).toBe(false);
+
+    // rollMorphosynchroStatusCure senza stati -> messaggio dedicato, mai "nessun 6 ottenuto"
+    const cleanMon = createPokemonFromSpecies(speciesMap.pikachu, 'standard', movesMap);
+    cleanMon.statuses = [];
+    const noStatusCure = rollMorphosynchroStatusCure(cleanMon, seqRng([1, 1, 1, 1, 1]));
+    expect(noStatusCure.cured).toBe(false);
+    expect(noStatusCure.summaryText).not.toContain('nessun 6 ottenuto');
+    expect(noStatusCure.summaryText).toContain('non ha Problemi di Stato');
+
+    // getMorphosynchroInfo espone livelli cumulativi 1..N
+    expect(getMorphosynchroInfo({ ...cleanMon, happiness: 1, loyalty: 1 }).unlockedLevels).toEqual([]);
+    expect(
+      getMorphosynchroInfo({ ...cleanMon, happiness: 2, loyalty: 2 }).unlockedLevels.map(
+        (u) => u.level,
+      ),
+    ).toEqual([1]);
+    expect(
+      getMorphosynchroInfo({ ...cleanMon, happiness: 3, loyalty: 3 }).unlockedLevels.map(
+        (u) => u.level,
+      ),
+    ).toEqual([1, 2]);
+    expect(
+      getMorphosynchroInfo({ ...cleanMon, happiness: 4, loyalty: 4 }).unlockedLevels.map(
+        (u) => u.level,
+      ),
+    ).toEqual([1, 2, 3]);
+    expect(
+      getMorphosynchroInfo({ ...cleanMon, happiness: 5, loyalty: 5 }).unlockedLevels.map(
+        (u) => u.level,
+      ),
+    ).toEqual([1, 2, 3, 4]);
+  });
+});

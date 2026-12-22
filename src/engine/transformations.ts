@@ -38,11 +38,45 @@ export function createEmptyTransformation(): ActiveTransformation {
 // Morfosintonia (Corebook 3.0 ITA pp. 614-615)
 // ---------------------------------------------------------------------------
 
+export interface MorphosynchroLevelEntry {
+  level: 1 | 2 | 3 | 4;
+  titleIt: string;
+  effectIt: string;
+}
+
+export const MORPHOSYNCHRO_LEVELS: readonly MorphosynchroLevelEntry[] = [
+  {
+    level: 1,
+    titleIt: 'Livello 1 — Voglio essere il migliore',
+    effectIt:
+      'Ritira tutti i dadi di un tiro e tieni il migliore; +PA bonus a fine battaglia pari al Rango Allenatore.',
+  },
+  {
+    level: 2,
+    titleIt: 'Livello 2 — Fiducia Reciproca',
+    effectIt:
+      '5 Dadi Opportunità per liberarsi da un Problema di Stato; Contrasto riuscito applica l’intero danno accumulato.',
+  },
+  {
+    level: 3,
+    titleIt: 'Livello 3 — Legame Profondo',
+    effectIt:
+      'Rafforza la sintonia in lotta combinando il rilancio completo, la cura da Stato e il Contrasto potenziato.',
+  },
+  {
+    level: 4,
+    titleIt: 'Livello 4 — Sintonia Totale (Legame Massimo)',
+    effectIt:
+      'Resiste a un colpo KO con 1 PS (1 volta per lotta), oltre a tutti gli effetti cumulativi dei Livelli 1–3.',
+  },
+] as const;
+
 export interface MorphosynchroInfo {
   level: 0 | 1 | 2 | 3 | 4;
   titleIt: string;
   bondTotal: number;
   benefitsIt: string[];
+  unlockedLevels: MorphosynchroLevelEntry[];
 }
 
 export function getMorphosynchroInfo(pokemon: PokemonInstance): MorphosynchroInfo {
@@ -58,9 +92,11 @@ export function getMorphosynchroInfo(pokemon: PokemonInstance): MorphosynchroInf
       benefitsIt: [
         'Ritira tutti i dadi di un tiro e tieni il migliore',
         '5 Dadi Opportunità per liberarsi da un Problema di Stato',
+        'Contrasto riuscito applica l’intero danno accumulato',
         'Resiste a un colpo KO con 1 PS (1 volta per lotta)',
         '+PA bonus pari al Rango Allenatore',
       ],
+      unlockedLevels: MORPHOSYNCHRO_LEVELS.slice(0, 4),
     };
   }
   if (h >= 4 && l >= 4) {
@@ -72,7 +108,9 @@ export function getMorphosynchroInfo(pokemon: PokemonInstance): MorphosynchroInf
         'Ritira tutti i dadi di un tiro e tieni il migliore',
         '5 Dadi Opportunità per liberarsi da un Problema di Stato',
         'Contrasto riuscito applica l’intero danno accumulato',
+        '+PA bonus a fine battaglia pari al Rango Allenatore',
       ],
+      unlockedLevels: MORPHOSYNCHRO_LEVELS.slice(0, 3),
     };
   }
   if (h >= 3 && l >= 3) {
@@ -81,9 +119,12 @@ export function getMorphosynchroInfo(pokemon: PokemonInstance): MorphosynchroInf
       titleIt: 'Livello 2 — Fiducia Reciproca',
       bondTotal,
       benefitsIt: [
+        'Ritira tutti i dadi di un tiro e tieni il migliore',
+        '+PA bonus a fine battaglia pari al Rango Allenatore',
         '5 Dadi Opportunità per liberarsi da un Problema di Stato',
         'Contrasto riuscito applica l’intero danno accumulato',
       ],
+      unlockedLevels: MORPHOSYNCHRO_LEVELS.slice(0, 2),
     };
   }
   if (h >= 2 && l >= 2) {
@@ -95,6 +136,7 @@ export function getMorphosynchroInfo(pokemon: PokemonInstance): MorphosynchroInf
         'Ritira tutti i dadi di un tiro e tieni il migliore',
         '+PA bonus a fine battaglia pari al Rango Allenatore',
       ],
+      unlockedLevels: MORPHOSYNCHRO_LEVELS.slice(0, 1),
     };
   }
   return {
@@ -102,6 +144,7 @@ export function getMorphosynchroInfo(pokemon: PokemonInstance): MorphosynchroInf
     titleIt: 'Livello 0 — Nessuna Morfosintonia',
     bondTotal,
     benefitsIt: ['Raggiungi Felicità ≥ 2 e Lealtà ≥ 2 per sbloccare il Livello 1.'],
+    unlockedLevels: [],
   };
 }
 
@@ -114,8 +157,17 @@ export function rollMorphosynchroStatusCure(
   updatedPokemon: PokemonInstance;
   summaryText: string;
 } {
+  const statuses = Array.isArray(pokemon.statuses) ? pokemon.statuses : [];
+  if (statuses.length === 0) {
+    return {
+      roll: { dice: [], triggered: false },
+      cured: false,
+      updatedPokemon: pokemon,
+      summaryText: `Morfosintonia: ${pokemon.nickname} non ha Problemi di Stato da curare.`,
+    };
+  }
   const roll = rollChanceDice(5, rng);
-  const cured = roll.triggered && pokemon.statuses.length > 0;
+  const cured = roll.triggered;
   const updatedPokemon: PokemonInstance = cured
     ? { ...pokemon, statuses: [] }
     : pokemon;
@@ -133,17 +185,37 @@ export function rollMorphosynchroStatusCure(
 // Megaevoluzione (Corebook 3.0 ITA p. 622)
 // ---------------------------------------------------------------------------
 
+export interface ActivateMegaEvolutionOptions {
+  allowFree?: boolean;
+  speciesId?: string;
+}
+
+function isAlreadyMegaSpeciesId(speciesId?: string): boolean {
+  if (!speciesId) return false;
+  const normalized = speciesId.trim().toLowerCase();
+  return normalized.startsWith('mega-') || normalized.includes('-mega');
+}
+
 export function activateMegaEvolution(
   trainer: Trainer,
   current?: ActiveTransformation,
+  options: ActivateMegaEvolutionOptions = {},
 ): {
   ok: boolean;
   updatedTrainer: Trainer;
   transform: ActiveTransformation;
   messageIt: string;
 } {
+  if (current?.kind === 'mega' || isAlreadyMegaSpeciesId(options.speciesId)) {
+    return {
+      ok: false,
+      updatedTrainer: trainer,
+      transform: current ?? createEmptyTransformation(),
+      messageIt: 'Il Pokémon è già in forma Megaevoluta.',
+    };
+  }
   const charges = trainer.megaCharges ?? MAX_MEGA_KEYSTONE_CHARGES;
-  if (charges <= 0) {
+  if (!options.allowFree && charges <= 0) {
     return {
       ok: false,
       updatedTrainer: trainer,
@@ -151,16 +223,21 @@ export function activateMegaEvolution(
       messageIt: 'Pietrachiave scarica (0/10 cariche Mega). Riposa per ricaricarla.',
     };
   }
-  const nextCharges = charges - 1;
+  const nextCharges = options.allowFree ? charges : charges - 1;
+  const nextTransform: ActiveTransformation = {
+    ...(current ?? createEmptyTransformation()),
+    kind: 'mega',
+  };
+  delete nextTransform.roundsRemaining;
   return {
     ok: true,
-    updatedTrainer: { ...trainer, megaCharges: nextCharges },
-    transform: {
-      ...(current ?? createEmptyTransformation()),
-      kind: 'mega',
-      roundsRemaining: undefined,
-    },
-    messageIt: `Megaevoluzione attivata! (−1 carica Mega, restano ${nextCharges}/10). +2 For/Spe, +1 Dif/Dif.Sp.`,
+    updatedTrainer: options.allowFree
+      ? trainer
+      : { ...trainer, megaCharges: nextCharges },
+    transform: nextTransform,
+    messageIt: options.allowFree
+      ? 'Megaevoluzione attivata (Override Master, 0 cariche spese)! +2 For/Spe, +1 Dif/Dif.Sp.'
+      : `Megaevoluzione attivata! (−1 carica Mega, restano ${nextCharges}/10). +2 For/Spe, +1 Dif/Dif.Sp.`,
   };
 }
 
@@ -210,15 +287,35 @@ export function activateDynamax(
   isGigamax = false,
   current?: ActiveTransformation,
 ): {
+  ok: boolean;
   updatedPokemon: PokemonInstance;
   transform: ActiveTransformation;
   hpBonus: number;
   messageIt: string;
 } {
+  if (pokemon.currentHp <= 0) {
+    return {
+      ok: false,
+      updatedPokemon: pokemon,
+      transform: current ?? createEmptyTransformation(),
+      hpBonus: 0,
+      messageIt: `${pokemon.nickname} è svenuto (0 PS) e non può attivare ${isGigamax ? 'Gigamax' : 'Dynamax'}.`,
+    };
+  }
+  if (current?.kind === 'dynamax' || current?.kind === 'gigamax') {
+    return {
+      ok: false,
+      updatedPokemon: pokemon,
+      transform: current,
+      hpBonus: 0,
+      messageIt: `${pokemon.nickname} è già in forma ${current.kind === 'gigamax' ? 'Gigamax' : 'Dynamax'}.`,
+    };
+  }
   const derived = calculateDerivedStats(pokemon, species, defenseMode);
   const hpBonus = derived.maxHp;
   const kind: TransformationKind = isGigamax ? 'gigamax' : 'dynamax';
   return {
+    ok: true,
     updatedPokemon: {
       ...pokemon,
       currentHp: pokemon.currentHp + hpBonus,
@@ -254,15 +351,20 @@ export function tickTransformationEndOfRound(
   const nextRounds = (current.roundsRemaining ?? 1) - 1;
   if (nextRounds <= 0) {
     const derived = calculateDerivedStats(pokemon, species, defenseMode);
-    const clampedHp = Math.min(derived.maxHp, Math.max(0, pokemon.currentHp));
+    const bonusToRemove = current.dynamaxHpBonus ?? derived.maxHp;
+    const nextHp =
+      pokemon.currentHp <= 0
+        ? 0
+        : Math.min(derived.maxHp, Math.max(1, pokemon.currentHp - bonusToRemove));
+    const nextTransform: ActiveTransformation = {
+      ...current,
+      kind: 'none',
+    };
+    delete nextTransform.roundsRemaining;
+    delete nextTransform.dynamaxHpBonus;
     return {
-      updatedPokemon: { ...pokemon, currentHp: clampedHp },
-      transform: {
-        ...current,
-        kind: 'none',
-        roundsRemaining: undefined,
-        dynamaxHpBonus: undefined,
-      },
+      updatedPokemon: { ...pokemon, currentHp: nextHp },
+      transform: nextTransform,
       eventIt: `${pokemon.nickname} torna alle dimensioni normali (fine ${current.kind === 'gigamax' ? 'Gigamax' : 'Dynamax'}).`,
     };
   }
@@ -526,13 +628,14 @@ export function getAvailableTransformations(
   const isFainted = pokemon.currentHp <= 0;
 
   // 1. Megaevoluzione
+  const isAlreadyMegaSpecies = isAlreadyMegaSpeciesId(species.id);
   const hasMegaStone = isMegaStoneItem(pokemon.heldItem, context.itemsMap);
-  const megaForms = getMegaFormsForSpecies(species, context.allSpecies);
-  const hasMegaForm = Boolean(
-    context.hasMegaForm ||
-      megaForms.length > 0 ||
-      species.id.startsWith('mega-'),
-  );
+  const megaForms = isAlreadyMegaSpecies
+    ? []
+    : getMegaFormsForSpecies(species, context.allSpecies);
+  const hasMegaForm =
+    !isAlreadyMegaSpecies &&
+    Boolean(context.hasMegaForm || megaForms.length > 0);
   const hasKeystone = hasBagItem(trainer, 'pietrachiave');
   const chargesRemaining = trainer.megaCharges ?? MAX_MEGA_KEYSTONE_CHARGES;
 
@@ -540,6 +643,8 @@ export function getAvailableTransformations(
   let megaReasonIt = '';
   if (isFainted) {
     megaReasonIt = `${pokemon.nickname} è svenuto.`;
+  } else if (isAlreadyMegaSpecies) {
+    megaReasonIt = `${species.name} è già in forma Megaevoluta.`;
   } else if (alreadyMainTransformed) {
     megaReasonIt = `Trasformazione già attiva (${TRANSFORMATION_LABELS_IT[activeKind]}).`;
   } else if (!hasMegaForm) {
@@ -564,7 +669,7 @@ export function getAvailableTransformations(
   const knownMoves =
     pokemon.knownMoveIds.length > 0
       ? moves.filter((m) => pokemon.knownMoveIds.includes(m.id))
-      : moves;
+      : [];
   const compatibleZMoveIds = heldZCrystalType
     ? knownMoves
         .filter((m) => m.type === heldZCrystalType)

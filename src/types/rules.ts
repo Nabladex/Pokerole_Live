@@ -95,6 +95,7 @@ export interface ActiveStatus {
   id: StatusAilmentId;
   roundsElapsed: number;
   treatmentSuccesses: number;
+  iceBlockHp?: number;
 }
 
 export type PokeBallId =
@@ -163,6 +164,7 @@ export interface ActiveTransformation {
   zMoveUsed?: boolean;
   dynamaxHpBonus?: number;
   synchroUsed?: boolean;
+  synchroLevelsUsed?: Array<1 | 2 | 3 | 4>;
 }
 
 export type CoverLevel = 'none' | 'quarter' | 'half' | 'threeQuarters' | 'full';
@@ -329,7 +331,13 @@ export interface TurnTrackerState {
   entries: CombatantTurnEntry[];
 }
 
-export type PendingReactionChoice = 'dodge' | 'clash' | 'reaction_move' | 'take_hit';
+export type PendingReactionChoice =
+  | 'dodge'
+  | 'clash'
+  | 'reaction_move'
+  | 'take_hit'
+  | 'shield'
+  | 'auto_immune';
 
 export interface PendingReactionPrompt {
   id: string;
@@ -349,13 +357,7 @@ export interface PendingReactionPrompt {
   batchId?: string;
   moveTarget?: import('./data').MoveTarget;
   targetIndex?: number;
-  reactionChoice?:
-    | 'dodge'
-    | 'clash'
-    | 'reaction_move'
-    | 'take_hit'
-    | 'shield'
-    | 'auto_immune';
+  reactionChoice?: PendingReactionChoice | null;
   reactionSuccesses?: number;
   reactionNegatedHit?: boolean;
   reactionDamageReduction?: number;

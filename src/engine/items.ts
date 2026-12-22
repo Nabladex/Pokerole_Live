@@ -34,7 +34,7 @@ export const ITEM_CATEGORY_LABELS_IT: Record<ItemCategory, string> = {
 
 /** Corebook 3.0 ITA p. 125: Pokémarket pays 50% of base price (or 500 ₽ for rare unsellable items if Master allows). */
 export function getSellPrice(item: ItemData): number {
-  if (item.price === null) return 0;
+  if (item.price === null || !Number.isFinite(item.price) || item.price <= 0) return 0;
   return Math.floor(item.price / 2);
 }
 
@@ -42,7 +42,8 @@ export function getInventoryCount(
   trainer: Trainer,
   itemId: string,
 ): number {
-  return Math.max(0, trainer.inventory?.[itemId] ?? 0);
+  const raw = trainer.inventory?.[itemId];
+  return typeof raw === 'number' && Number.isFinite(raw) ? Math.max(0, raw) : 0;
 }
 
 export function adjustInventory(
@@ -50,8 +51,12 @@ export function adjustInventory(
   itemId: string,
   delta: number,
 ): Trainer {
+  if (!Number.isFinite(delta)) return trainer;
   const prev = trainer.inventory ?? {};
-  const nextQty = Math.max(0, (prev[itemId] ?? 0) + delta);
+  const currentRaw = prev[itemId];
+  const currentQty =
+    typeof currentRaw === 'number' && Number.isFinite(currentRaw) ? currentRaw : 0;
+  const nextQty = Math.max(0, currentQty + Math.trunc(delta));
   const nextInv: Record<string, number> = { ...prev };
   if (nextQty <= 0) {
     delete nextInv[itemId];
@@ -76,8 +81,16 @@ export function buyItem(
   item: ItemData,
   quantity = 1,
 ): TradeResult {
-  const qty = Math.max(1, Math.floor(quantity));
-  if (item.price === null) {
+  if (!Number.isFinite(quantity) || quantity < 1) {
+    return {
+      ok: false,
+      updatedTrainer: trainer,
+      totalPrice: 0,
+      messageIt: 'Quantità non valida per l’acquisto.',
+    };
+  }
+  const qty = Math.floor(quantity);
+  if (item.price === null || !Number.isFinite(item.price) || item.price < 0) {
     return {
       ok: false,
       updatedTrainer: trainer,
@@ -85,13 +98,22 @@ export function buyItem(
       messageIt: `${item.nameIt} non è in vendita nei Pokémarket.`,
     };
   }
+  const currentMoney = Number.isFinite(trainer.money) ? trainer.money : 0;
   const totalPrice = item.price * qty;
-  if (trainer.money < totalPrice) {
+  if (!Number.isFinite(totalPrice)) {
+    return {
+      ok: false,
+      updatedTrainer: trainer,
+      totalPrice: 0,
+      messageIt: 'Importo totale non valido.',
+    };
+  }
+  if (currentMoney < totalPrice) {
     return {
       ok: false,
       updatedTrainer: trainer,
       totalPrice,
-      messageIt: `Pokédollari insufficienti: servono ₽${totalPrice} (hai ₽${trainer.money}).`,
+      messageIt: `Pokédollari insufficienti: servono ₽${totalPrice} (hai ₽${currentMoney}).`,
     };
   }
   const withItem = adjustInventory(trainer, item.id, qty);
@@ -99,7 +121,7 @@ export function buyItem(
     ok: true,
     updatedTrainer: {
       ...withItem,
-      money: trainer.money - totalPrice,
+      money: currentMoney - totalPrice,
     },
     totalPrice,
     messageIt: `Acquistato ${qty}× ${item.nameIt} per ₽${totalPrice}.`,
@@ -111,7 +133,15 @@ export function sellItem(
   item: ItemData,
   quantity = 1,
 ): TradeResult {
-  const qty = Math.max(1, Math.floor(quantity));
+  if (!Number.isFinite(quantity) || quantity < 1) {
+    return {
+      ok: false,
+      updatedTrainer: trainer,
+      totalPrice: 0,
+      messageIt: 'Quantità non valida per la vendita.',
+    };
+  }
+  const qty = Math.floor(quantity);
   const owned = getInventoryCount(trainer, item.id);
   if (owned < qty) {
     return {
@@ -131,12 +161,21 @@ export function sellItem(
     };
   }
   const totalPrice = unitSell * qty;
+  if (!Number.isFinite(totalPrice)) {
+    return {
+      ok: false,
+      updatedTrainer: trainer,
+      totalPrice: 0,
+      messageIt: 'Importo totale non valido.',
+    };
+  }
+  const currentMoney = Number.isFinite(trainer.money) ? trainer.money : 0;
   const withoutItem = adjustInventory(trainer, item.id, -qty);
   return {
     ok: true,
     updatedTrainer: {
       ...withoutItem,
-      money: trainer.money + totalPrice,
+      money: currentMoney + totalPrice,
     },
     totalPrice,
     messageIt: `Venduto ${qty}× ${item.nameIt} per ₽${totalPrice} (50%).`,
@@ -218,6 +257,14 @@ export function applyVitaminToPokemon(
   }
 
   if (target === 'hp') {
+    if (pokemon.currentHp <= 0) {
+      return {
+        ok: false,
+        updatedTrainer: trainer,
+        updatedPokemon: pokemon,
+        messageIt: `${pokemon.nickname} è svenuto (0 PS): non può assumere ${item.nameIt} da KO.`,
+      };
+    }
     const currentBonus = pokemon.vitaminHpBonus ?? 0;
     if (!allowOverride && currentBonus >= MAX_VITAMIN_HP_BONUS) {
       return {
@@ -361,11 +408,17 @@ export function applyItemToPokemon(
   }
 
   if (item.healFull) {
-    nextHp = derived.maxHp;
-    effects.push(`PS al massimo (${derived.maxHp})`);
+    if (nextHp < derived.maxHp) {
+      nextHp = derived.maxHp;
+      effects.push(`PS al massimo (${derived.maxHp})`);
+    } else {
+      nextHp = Math.max(nextHp, derived.maxHp);
+    }
   } else if (item.healHp && item.healHp > 0) {
     const before = nextHp;
-    nextHp = Math.min(derived.maxHp, nextHp + item.healHp);
+    if (nextHp < derived.maxHp) {
+      nextHp = Math.min(derived.maxHp, nextHp + item.healHp);
+    }
     const healed = nextHp - before;
     if (healed > 0) {
       effects.push(`+${healed} PS (${nextHp}/${derived.maxHp})`);
@@ -458,7 +511,7 @@ export function spendFreeMoney(
   amount: number,
   reasonIt?: string,
 ): TradeResult {
-  const cost = Math.floor(amount);
+  const cost = Number.isFinite(amount) ? Math.floor(amount) : NaN;
   if (!Number.isFinite(cost) || cost <= 0) {
     return {
       ok: false,
@@ -467,12 +520,13 @@ export function spendFreeMoney(
       messageIt: 'Inserisci un importo valido maggiore di ₽0.',
     };
   }
-  if (trainer.money < cost) {
+  const currentMoney = Number.isFinite(trainer.money) ? trainer.money : 0;
+  if (currentMoney < cost) {
     return {
       ok: false,
       updatedTrainer: trainer,
       totalPrice: cost,
-      messageIt: `Pokédollari insufficienti: servono ₽${cost} (hai ₽${trainer.money}).`,
+      messageIt: `Pokédollari insufficienti: servono ₽${cost} (hai ₽${currentMoney}).`,
     };
   }
   const cleanReason = reasonIt?.trim() || 'Spesa / Servizio';
@@ -480,7 +534,7 @@ export function spendFreeMoney(
     ok: true,
     updatedTrainer: {
       ...trainer,
-      money: trainer.money - cost,
+      money: currentMoney - cost,
     },
     totalPrice: cost,
     messageIt: `Pagato ₽${cost} per ${cleanReason}.`,
@@ -514,13 +568,22 @@ export function applyRewardToTrainerAndTeam(
   itemQtyApplied: number;
 } {
   let updatedTrainer: Trainer = { ...trainerInput };
-  const rawMoneyDelta = Math.trunc(reward.moneyDelta ?? 0);
-  const beforeMoney = Math.max(0, updatedTrainer.money ?? 0);
+  const rawMoneyDelta =
+    typeof reward.moneyDelta === 'number' && Number.isFinite(reward.moneyDelta)
+      ? Math.trunc(reward.moneyDelta)
+      : 0;
+  const beforeMoney =
+    typeof updatedTrainer.money === 'number' && Number.isFinite(updatedTrainer.money)
+      ? Math.max(0, updatedTrainer.money)
+      : 0;
   const nextMoney = Math.max(0, beforeMoney + rawMoneyDelta);
   updatedTrainer = { ...updatedTrainer, money: nextMoney };
 
   let itemQtyApplied = 0;
-  const rawItemQty = Math.trunc(reward.itemQty ?? 0);
+  const rawItemQty =
+    typeof reward.itemQty === 'number' && Number.isFinite(reward.itemQty)
+      ? Math.trunc(reward.itemQty)
+      : 0;
   if (reward.itemId && rawItemQty !== 0) {
     const beforeQty = getInventoryCount(updatedTrainer, reward.itemId);
     updatedTrainer = adjustInventory(updatedTrainer, reward.itemId, rawItemQty);
@@ -528,13 +591,19 @@ export function applyRewardToTrainerAndTeam(
     itemQtyApplied = afterQty - beforeQty;
   }
 
-  const tpDeltaApplied = Math.trunc(reward.tpDelta ?? 0);
+  const tpDeltaApplied =
+    typeof reward.tpDelta === 'number' && Number.isFinite(reward.tpDelta)
+      ? Math.trunc(reward.tpDelta)
+      : 0;
   const updatedTeam =
     tpDeltaApplied !== 0
-      ? team.map((p) => ({
-          ...p,
-          trainingPoints: Math.max(0, p.trainingPoints + tpDeltaApplied),
-        }))
+      ? team.map((p) => {
+          const currentTp = Number.isFinite(p.trainingPoints) ? p.trainingPoints : 0;
+          return {
+            ...p,
+            trainingPoints: Math.max(0, currentTp + tpDeltaApplied),
+          };
+        })
       : team;
 
   return {

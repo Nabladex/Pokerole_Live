@@ -2576,6 +2576,8 @@ const PENDING_REACTION_CHOICE_LABEL: Record<PendingReactionChoice, string> = {
   clash: 'Scontro',
   reaction_move: 'Mossa di Reazione',
   take_hit: 'Incassa il colpo',
+  shield: 'Mossa Scudo',
+  auto_immune: 'Immune',
 };
 
 export function formatPendingReactionPromptLog(
