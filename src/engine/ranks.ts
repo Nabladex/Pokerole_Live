@@ -226,8 +226,15 @@ export function getNextRank(rank: RankId): RankId | null {
   return RANK_ORDER[idx + 1];
 }
 
+export const MAX_COMBAT_STAT = 10;
+export const MAX_DEFENSE_STAT = 12;
+
 export function clampCombatStat(value: number): number {
-  return Math.min(10, Math.max(1, value));
+  return Math.min(MAX_COMBAT_STAT, Math.max(1, value));
+}
+
+export function clampDefenseStat(value: number): number {
+  return Math.min(MAX_DEFENSE_STAT, Math.max(1, value));
 }
 
 export interface PainPenalizationInfo {
@@ -288,7 +295,11 @@ export function getEffectivePhysicalAttribute(
   pokemon: PokemonInstance,
   attr: PhysicalAttributeKey,
   modifiers?: StatModifiers,
-  options?: { weather?: WeatherId; terrain?: TerrainId },
+  options?: {
+    weather?: WeatherId;
+    terrain?: TerrainId;
+    tailwindActive?: boolean;
+  },
 ): number {
   const isBladeStance =
     hasAbility(pokemon, 'accendilotta', 'stance-change') &&
@@ -304,6 +315,9 @@ export function getEffectivePhysicalAttribute(
   const held = isHeldItemActive(pokemon)
     ? getHeldItemEffect(pokemon.heldItem)
     : undefined;
+  const weatherKey = (options?.weather as string | undefined)
+    ?.trim()
+    .toLowerCase();
 
   if (attr === 'dexterity') {
     const moveMod = modifiers?.dexterity ?? 0;
@@ -325,8 +339,38 @@ export function getEffectivePhysicalAttribute(
     ) {
       abilityDexBonus += 2;
     }
-    // ITA Corebook p. 79: move/item reductions stop at 1.
-    let val = clampCombatStat(base + abilityDexBonus + combinedMod);
+    if (
+      (weatherKey === 'sunny' ||
+        weatherKey === 'sun' ||
+        weatherKey === 'harsh-sun') &&
+      hasAbility(pokemon, 'clorofilla', 'chlorophyll')
+    ) {
+      abilityDexBonus += 2;
+    }
+    if (
+      (weatherKey === 'rain' || weatherKey === 'heavy-rain') &&
+      hasAbility(pokemon, 'nuotovelox', 'swift-swim')
+    ) {
+      abilityDexBonus += 2;
+    }
+    if (
+      weatherKey === 'sandstorm' &&
+      hasAbility(pokemon, 'remasabbia', 'sand-rush')
+    ) {
+      abilityDexBonus += 2;
+    }
+    if (
+      weatherKey === 'hail' &&
+      hasAbility(pokemon, 'spalaneve', 'slush-rush')
+    ) {
+      abilityDexBonus += 2;
+    }
+    const tailwindBonus = options?.tailwindActive ? 2 : 0;
+    // ITA Corebook p. 79: positive Dex bonuses (weather/terrain/Tailwind) apply
+    // BEFORE Paralysis (−2) so a paralyzed Pokémon does not lose its speed bonuses.
+    let val = clampCombatStat(
+      base + abilityDexBonus + tailwindBonus + combinedMod,
+    );
     // ITA Corebook p. 90: Paralysis stacks with other reductions and can lower Dexterity down to 0.
     if (pokemon.statuses.some((s) => s.id === 'paralysis')) {
       val = Math.max(0, val - 2);
@@ -343,7 +387,9 @@ export function getEffectivePhysicalAttribute(
       abilityBonus += 2;
     }
     if (
-      options?.weather === 'sunny' &&
+      (weatherKey === 'sunny' ||
+        weatherKey === 'sun' ||
+        weatherKey === 'harsh-sun') &&
       hasAbility(pokemon, 'ritmo-doricalco', 'orichalcum-pulse')
     ) {
       abilityBonus += 2;
@@ -377,6 +423,7 @@ export function calculateDerivedStats(
     tailwindActive?: boolean;
     weather?: WeatherId;
     terrain?: TerrainId;
+    ignoreDefenderAbility?: boolean;
   },
 ): DerivedPokemonStats {
   const rankCfg = RANK_CONFIGS[pokemon.rank];
@@ -416,6 +463,7 @@ export function calculateDerivedStats(
   const defMove = modifiers?.defense ?? 0;
   const defItem = (held?.bonusDefense ?? 0) + evioliteBonus;
   const defAbility =
+    !options?.ignoreDefenderAbility &&
     options?.terrain === 'grassy' &&
     hasAbility(pokemon, 'peloderba', 'grass-pelt')
       ? 2
@@ -430,19 +478,20 @@ export function calculateDerivedStats(
     (spDefMove > 0 || spDefItem > 0 ? Math.max(0, spDefMove, spDefItem) : 0) +
     (spDefMove < 0 || spDefItem < 0 ? Math.min(0, spDefMove, spDefItem) : 0);
 
-  const effectiveDefense = clampCombatStat(baseDefense + defAbility + defMod);
-  const effectiveSpDefense = clampCombatStat(baseSpDefense + spDefMod);
+  const effectiveDefense = clampDefenseStat(baseDefense + defAbility + defMod);
+  const effectiveSpDefense = clampDefenseStat(baseSpDefense + spDefMod);
 
-  const attrOpts = { weather: options?.weather, terrain: options?.terrain };
-  const baseEffectiveDex = getEffectivePhysicalAttribute(
+  const attrOpts = {
+    weather: options?.weather,
+    terrain: options?.terrain,
+    tailwindActive: options?.tailwindActive,
+  };
+  const effectiveDexterity = getEffectivePhysicalAttribute(
     pokemon,
     'dexterity',
     modifiers,
     attrOpts,
   );
-  const effectiveDexterity = options?.tailwindActive
-    ? clampCombatStat(baseEffectiveDex + 2)
-    : baseEffectiveDex;
   const effectiveStrength = getEffectivePhysicalAttribute(
     pokemon,
     'strength',

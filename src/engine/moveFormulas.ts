@@ -17,7 +17,9 @@ import {
   hasAbility,
   isMoldBreakerAbility,
 } from './abilities';
+import { rollDicePool } from './dice';
 import { getHeldItemEffect, isHeldItemActive } from './heldItems';
+import { calculateDerivedStats } from './ranks';
 
 // ---------------------------------------------------------------------------
 // 1. Flag effettivi delle mosse (JSON + fallback canonico)
@@ -222,10 +224,30 @@ const RANK_SCALED_MOVE_IDS = new Set([
   'ombra-notturna',
 ]);
 
+export interface LastDamageTakenRecord {
+  amount: number;
+  category: 'physical' | 'special';
+  attackerId?: string;
+  damagePoolRolled?: number;
+}
+
+function getReactionBaseDamagePool(record?: LastDamageTakenRecord): number {
+  if (!record) return 0;
+  if (
+    typeof record.damagePoolRolled === 'number' &&
+    Number.isFinite(record.damagePoolRolled) &&
+    record.damagePoolRolled > 0
+  ) {
+    return Math.floor(record.damagePoolRolled);
+  }
+  return record.amount > 0 ? Math.floor(record.amount) : 0;
+}
+
 export function resolveSpecialDamageFormula(input: {
   move: MoveData;
   attacker: PokemonInstance;
   defender: PokemonInstance;
+  lastDamageTaken?: LastDamageTakenRecord;
 }): SpecialFixedDamageResult | null {
   const id = normMoveId(input.move.id);
   const { attacker, defender } = input;
@@ -291,45 +313,75 @@ export function resolveSpecialDamageFormula(input: {
   }
 
   if (id === 'contrattacco') {
-    const last = attacker.lastDamageTakenThisRound;
-    if (last && last.category === 'physical' && last.amount > 0) {
-      const pool = last.amount + 2;
+    const last =
+      input.lastDamageTaken ??
+      (attacker.lastDamageTakenThisRound as LastDamageTakenRecord | undefined);
+    const basePool =
+      last && last.category === 'physical'
+        ? getReactionBaseDamagePool(last)
+        : 0;
+    if (basePool > 0) {
+      const pool = basePool + 2;
       return {
         kind: 'reaction-pool',
         dicePoolOverride: pool,
         ignoreDefenses: true,
-        labelIt: `Contrattacco: ${pool} d6 (${last.amount} subiti + 2, ignora Difese)`,
+        labelIt: `Contrattacco: ${pool} d6 (${basePool} riserva subita + 2, ignora Difese)`,
       };
     }
-    return null;
+    return {
+      kind: 'fixed',
+      fixedDamage: 0,
+      ignoreDefenses: true,
+      labelIt: 'Contrattacco — Fallisce: nessun attacco compatibile subito in questo Round.',
+    };
   }
 
   if (id === 'specchiovelo') {
-    const last = attacker.lastDamageTakenThisRound;
-    if (last && last.category === 'special' && last.amount > 0) {
-      const pool = last.amount + 2;
+    const last =
+      input.lastDamageTaken ??
+      (attacker.lastDamageTakenThisRound as LastDamageTakenRecord | undefined);
+    const basePool =
+      last && last.category === 'special'
+        ? getReactionBaseDamagePool(last)
+        : 0;
+    if (basePool > 0) {
+      const pool = basePool + 2;
       return {
         kind: 'reaction-pool',
         dicePoolOverride: pool,
         ignoreDefenses: true,
-        labelIt: `Specchiovelo: ${pool} d6 (${last.amount} subiti + 2, ignora Difese)`,
+        labelIt: `Specchiovelo: ${pool} d6 (${basePool} riserva subita + 2, ignora Difese)`,
       };
     }
-    return null;
+    return {
+      kind: 'fixed',
+      fixedDamage: 0,
+      ignoreDefenses: true,
+      labelIt: 'Specchiovelo — Fallisce: nessun attacco compatibile subito in questo Round.',
+    };
   }
 
   if (id === 'metalscoppio') {
-    const last = attacker.lastDamageTakenThisRound;
-    if (last && last.amount > 0) {
-      const pool = last.amount + 2;
+    const last =
+      input.lastDamageTaken ??
+      (attacker.lastDamageTakenThisRound as LastDamageTakenRecord | undefined);
+    const basePool = getReactionBaseDamagePool(last);
+    if (basePool > 0) {
+      const pool = basePool + 2;
       return {
         kind: 'reaction-pool',
         dicePoolOverride: pool,
         ignoreDefenses: true,
-        labelIt: `Metalscoppio: ${pool} d6 (${last.amount} subiti + 2, ignora Difese)`,
+        labelIt: `Metalscoppio: ${pool} d6 (${basePool} riserva subita + 2, ignora Difese)`,
       };
     }
-    return null;
+    return {
+      kind: 'fixed',
+      fixedDamage: 0,
+      ignoreDefenses: true,
+      labelIt: 'Metalscoppio — Fallisce: nessun attacco compatibile subito in questo Round.',
+    };
   }
 
   return null;
@@ -393,9 +445,9 @@ export function resolveDynamicMoveBonus(input: {
     }
   }
 
-  if (id === 'sciagura' && defender.statuses.length > 0) {
+  if (id === 'sciagura' && defender.statuses.some((s) => s.id !== 'confusion')) {
     bonusDice += 2;
-    notes.push('Sciagura (+2 bersaglio con Stato)');
+    notes.push('Sciagura (+2 bersaglio con Stato alterato)');
   }
 
   if (id === 'velenoshock') {
@@ -424,12 +476,12 @@ export function resolveDynamicMoveBonus(input: {
     }
   }
 
-  if (id === 'elettrobolla') {
+  if (id === 'energisfera' || id === 'elettrobolla') {
     const diff = Math.max(0, attackerDexterity - defenderDexterity);
-    const bonus = Math.min(5, diff);
+    const bonus = Math.min(4, diff);
     if (bonus > 0) {
       bonusDice += bonus;
-      notes.push(`Elettrobolla (+${bonus} vantaggio Destrezza)`);
+      notes.push(`${move.nameIt || 'Energisfera'} (+${bonus} vantaggio Destrezza)`);
     }
   }
 
@@ -481,6 +533,13 @@ export function resolveDynamicMoveBonus(input: {
     }
   }
 
+  if (id === 'slavina') {
+    if (weather === 'hail') {
+      bonusDice += 2;
+      notes.push(`${move.nameIt || 'Slavina'} (+2 Neve/Grandine)`);
+    }
+  }
+
   if (id === 'vendetta' || id === 'valanga') {
     if (attacker.lastDamageTakenThisRound && attacker.lastDamageTakenThisRound.amount > 0) {
       bonusDice += 2;
@@ -523,18 +582,30 @@ export function resolveSpecialPostMoveEffects(input: {
   attackerTypes?: PokemonType[];
   defenderTypes?: PokemonType[];
   attackerMaxHp?: number;
+  attackerSpecies?: PokemonSpecies;
   attackerTransform?: ActiveTransformation;
   defenderTransform?: ActiveTransformation;
+  rng?: () => number;
 }): SpecialPostMoveFieldResult {
   const {
     move,
     attacker,
     defender,
     attackerMaxHp,
+    attackerSpecies,
     attackerTransform,
     defenderTransform,
   } = input;
   const id = normMoveId(move.id);
+
+  const resolvedAttackerMaxHp =
+    typeof attackerMaxHp === 'number' &&
+    Number.isFinite(attackerMaxHp) &&
+    attackerMaxHp > 0
+      ? Math.floor(attackerMaxHp)
+      : attackerSpecies
+        ? calculateDerivedStats(attacker, attackerSpecies, 'videogame').maxHp
+        : attacker.currentHp;
 
   const effAttackerTypes: PokemonType[] =
     attackerTransform?.kind === 'terastallize' && attackerTransform.teraType
@@ -603,8 +674,7 @@ export function resolveSpecialPostMoveEffects(input: {
       );
     }
   } else if (id === 'panciamburo') {
-    const maxHp = attackerMaxHp ?? attacker.currentHp;
-    const cost = Math.floor(maxHp / 2);
+    const cost = Math.floor(resolvedAttackerMaxHp / 2);
     if (attacker.currentHp > cost) {
       result.attackerSelfHpCost = cost;
       result.attackerStatChanges = { strength: 3 };
@@ -627,14 +697,19 @@ export function resolveSpecialPostMoveEffects(input: {
     result.eventsIt.push(
       `Gettaguscio: ${attacker.nickname} ottiene +2 Forza/Speciale/Destrezza e −2 Difesa/Dif. Sp.!`,
     );
-  } else if (id === 'maledizione') {
-    if (effAttackerTypes.includes('Ghost')) {
-      const maxHp = attackerMaxHp ?? attacker.currentHp;
-      const cost = Math.floor(maxHp / 2);
-      result.attackerSelfHpCost = cost;
+  } else if (id === 'maledizione' || id === 'maledizione-non-spettro') {
+    const isGhostCurse =
+      id === 'maledizione' && effAttackerTypes.includes('Ghost');
+    if (isGhostCurse) {
+      const damageDicePool = Math.max(1, Math.floor(resolvedAttackerMaxHp / 2));
+      const selfDamageRoll = rollDicePool(
+        damageDicePool,
+        input.rng ?? Math.random,
+      );
+      result.attackerSelfHpCost = selfDamageRoll.successes;
       result.applyCurseToDefender = true;
       result.eventsIt.push(
-        `Maledizione (Spettro): ${attacker.nickname} sacrifica ${cost} PS e maledice ${defender?.nickname ?? 'il bersaglio'}!`,
+        `Maledizione (Spettro): ${attacker.nickname} tira ${damageDicePool} d6 di danno neutrale (${selfDamageRoll.successes} ${selfDamageRoll.successes === 1 ? 'danno subito' : 'danni subiti'}) e maledice ${defender?.nickname ?? 'il bersaglio'} (−1 successo a tutti i tiri finché non viene rimossa)!`,
       );
     } else {
       result.attackerStatChanges = {
@@ -797,10 +872,12 @@ export function absorbDamageWithSubstitute(
 
   const nextSubHp = Math.max(0, currentSubHp - safeDamage);
   const broken = nextSubHp === 0;
-  const updatedDefender: PokemonInstance = {
-    ...defender,
-    substituteHp: broken ? undefined : nextSubHp,
-  };
+  const updatedDefender: PokemonInstance = { ...defender };
+  if (broken) {
+    delete updatedDefender.substituteHp;
+  } else {
+    updatedDefender.substituteHp = nextSubHp;
+  }
 
   return {
     absorbedBySubstitute: true,
@@ -939,6 +1016,14 @@ export function applyPerishSongToCombatant(
   actor?: Pick<PokemonInstance, 'abilityId' | 'volatileAbilityId'>,
   actorAbilityId?: string,
 ): ApplyPerishSongResult {
+  if (pokemon.currentHp <= 0) {
+    return {
+      applied: false,
+      updatedPokemon: pokemon,
+      noteIt: `${pokemon.nickname} è già KO e non può essere colpito da Ultimocanto.`,
+    };
+  }
+
   const actorIgnoresAbility =
     (actor ? isMoldBreakerAbility(actor) : false) ||
     (actorAbilityId ? isMoldBreakerAbility({ abilityId: actorAbilityId }) : false);
@@ -976,6 +1061,8 @@ export interface ApplyTransformInput {
   actor: PokemonInstance;
   target: PokemonInstance;
   targetSpecies: PokemonSpecies;
+  sourceSpecies?: PokemonSpecies;
+  actorSpecies?: PokemonSpecies;
   targetModifiers?: StatModifiers;
 }
 
@@ -990,6 +1077,7 @@ export function applyTransformToPokemon(
   input: ApplyTransformInput,
 ): ApplyTransformResult {
   const { actor, target, targetSpecies, targetModifiers } = input;
+  const actorSourceSpecies = input.sourceSpecies ?? input.actorSpecies;
 
   if (actor.transformedState) {
     return {
@@ -1020,12 +1108,13 @@ export function applyTransformToPokemon(
     copiedTypes: [...targetSpecies.types],
     ...(copiedAbilityId ? { copiedAbilityId } : {}),
     originalSpeciesId: actor.speciesId,
+    ...(actorSourceSpecies ? { originalBaseHp: actorSourceSpecies.baseHp } : {}),
     originalAbilityId: actor.abilityId,
     originalMoves: [...actor.knownMoveIds],
     originalAttributes: { ...actor.attributes },
   };
 
-  // Corebook 3.0 ITA: copia Attributi (preservando Vitalità/PS originali), Abilità e Mosse (mantenendo Trasformazione)
+  // Corebook 3.0 ITA: mantiene speciesId e Vitalità/PS originali; copia Attributi, Abilità e Mosse
   const copiedMoves = [...target.knownMoveIds];
   if (
     !copiedMoves.some((m) => TRANSFORM_MOVE_IDS.has(m.trim().toLowerCase())) &&
@@ -1039,15 +1128,18 @@ export function applyTransformToPokemon(
 
   const updatedActor: PokemonInstance = {
     ...actor,
-    speciesId: targetSpecies.id,
     knownMoveIds: copiedMoves,
     attributes: {
       ...target.attributes,
       vitality: actor.attributes.vitality,
     },
-    ...(copiedAbilityId ? { volatileAbilityId: copiedAbilityId } : {}),
     transformedState: snapshot,
   };
+  if (copiedAbilityId) {
+    updatedActor.volatileAbilityId = copiedAbilityId;
+  } else {
+    delete updatedActor.volatileAbilityId;
+  }
 
   return {
     ok: true,
@@ -1060,27 +1152,56 @@ export function applyTransformToPokemon(
 export function revertTransformOnPokemon(pokemon: PokemonInstance): PokemonInstance {
   const snap = pokemon.transformedState;
   if (!snap) return pokemon;
-  return {
+  const reverted: PokemonInstance = {
     ...pokemon,
     speciesId: snap.originalSpeciesId,
     abilityId: snap.originalAbilityId,
     knownMoveIds: [...snap.originalMoves],
     attributes: { ...snap.originalAttributes },
-    volatileAbilityId: undefined,
-    transformedState: undefined,
   };
+  delete reverted.volatileAbilityId;
+  delete reverted.transformedState;
+  return reverted;
+}
+
+export interface ClearSwitchVolatilesOptions {
+  preserveBatonPass?: boolean;
 }
 
 /**
- * Resets volatile conditions that always clear on a normal switch-out:
- * Transform snapshot, Substitute HP, and Perish Song countdown.
+ * Resets volatile conditions that clear on switch-out via key deletion
+ * (Firestore-safe, zero literal `: undefined`), optionally preserving
+ * Baton Pass fields and never touching `sturdyUsedThisScene`.
  */
-export function clearSwitchResetVolatiles(pokemon: PokemonInstance): PokemonInstance {
+export function clearSwitchResetVolatiles(
+  pokemon: PokemonInstance,
+  options?: ClearSwitchVolatilesOptions,
+): PokemonInstance {
   const reverted = revertTransformOnPokemon(pokemon);
-  return {
-    ...reverted,
-    substituteHp: undefined,
-    perishSongRounds: undefined,
-  };
+  const cleaned: PokemonInstance = { ...reverted };
+  const preserveBatonPass = Boolean(options?.preserveBatonPass);
+
+  delete cleaned.flinched;
+  delete cleaned.trappedRounds;
+  delete cleaned.choiceLockedMoveId;
+  delete cleaned.chargingMove;
+  delete cleaned.outOfRange;
+  delete cleaned.isCursed;
+  delete cleaned.isInfatuated;
+  delete cleaned.tauntedRounds;
+  delete cleaned.encoreRounds;
+  delete cleaned.transformedState;
+  delete cleaned.volatileAbilityId;
+  delete cleaned.bladeFormeActive;
+  delete cleaned.emergencyExitTriggered;
+  delete cleaned.lastDamageTakenThisRound;
+
+  if (!preserveBatonPass) {
+    delete cleaned.isSeeded;
+    delete cleaned.substituteHp;
+    delete cleaned.perishSongRounds;
+  }
+
+  return cleaned;
 }
 
