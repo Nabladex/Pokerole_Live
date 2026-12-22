@@ -92,7 +92,6 @@ export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
   const trainer = useGameStore((s) => s.trainer);
   const team = useGameStore((s) => s.team);
   const box = useGameStore((s) => s.box);
-  const uiRole = useGameStore((s) => s.uiRole);
   const markLocalPokedexSeen = useGameStore((s) => s.markLocalPokedexSeen);
   const markLocalPokedexCaught = useGameStore((s) => s.markLocalPokedexCaught);
   const syncLocalPokedexFromRoster = useGameStore(
@@ -101,18 +100,18 @@ export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
 
   const roomStatus = useRoomStore((s) => s.status);
   const roomCode = useRoomStore((s) => s.roomCode);
+  const roomRole = useRoomStore((s) => s.role);
   const roomDoc = useRoomStore((s) => s.roomDoc);
   const roomPlayerId = useRoomStore((s) => s.playerId);
   const markRoomPokedexSeen = useRoomStore((s) => s.markRoomPokedexSeen);
   const markRoomPokedexCaught = useRoomStore((s) => s.markRoomPokedexCaught);
 
-  const isRoomLive = Boolean(
-    roomCode &&
-      roomDoc &&
-      (roomStatus === 'connected' || roomStatus === 'reconnecting'),
+  const isRoomActive = Boolean(
+    roomCode && (roomStatus === 'connected' || roomStatus === 'reconnecting'),
   );
-  const isMasterLive = isRoomLive && uiRole === 'master';
-  const canQuickMark = !isRoomLive || uiRole === 'master';
+  const isRoomLive = Boolean(isRoomActive && roomDoc);
+  const isMasterLive = isRoomLive && roomRole === 'master';
+  const canQuickMark = !isRoomActive || roomRole === 'master';
 
   const [selectedPlayerId, setSelectedPlayerId] = useState<string>('');
   const [statusFilter, setStatusFilter] = useState<PokedexStatusFilter>('all');

@@ -1,4 +1,20 @@
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const firestoreMocks = vi.hoisted(() => ({
+  runTransaction: vi.fn(),
+  updateDoc: vi.fn(),
+  onSnapshot: vi.fn(),
+}));
+
+vi.mock('firebase/firestore', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('firebase/firestore')>();
+  return {
+    ...actual,
+    runTransaction: firestoreMocks.runTransaction,
+    updateDoc: firestoreMocks.updateDoc,
+    onSnapshot: firestoreMocks.onSnapshot,
+  };
+});
 import pokedexData from '../../public/data/pokedex.json';
 import {
   DEFAULT_SCENE_CLOCK,
@@ -8,6 +24,7 @@ import {
 } from '../engine';
 import {
   DEFAULT_MASTER_BATTLE_OPTIONS,
+  DEFAULT_ROOM_PLAYER_MONEY,
   addCaughtOrObtainedPokemonToLists,
   applyAddEggInRoomDoc,
   applyAwardBadgeInRoomDoc,
@@ -33,9 +50,12 @@ import {
   applyItemTransferInRoomDoc,
   applyManualNewDayTickInRoomDoc,
   applyMoneyTransferInRoomDoc,
+  applyMultiTargetCombatHitInArena,
   applyMultiTargetCombatHitInRoomDoc,
   applyPokedexMarkInRoomDoc,
   applyPokemonPatchInRoomDoc,
+  applyRemoveEggInRoomDoc,
+  applyPokemonTradeInRoomDoc,
   applyRemovePcBoxPokemonInRoomDoc,
   applyResolvePendingReactionByIdInRoomDoc,
   applySetPendingReactionsInRoomDoc,
@@ -64,11 +84,13 @@ import {
   normalizeBattlefieldState,
   normalizeMasterBattleOptions,
   normalizeMasterRequest,
+  normalizeNpcRoster,
   normalizePendingEntryAbilities,
   normalizePendingReaction,
   normalizePendingReactions,
   normalizePokemonInstance,
   normalizeRoomDocument,
+  normalizeRoomPlayerEntry,
   normalizeTurnTracker,
   parseLiveRoomSnapshotJson,
   recordBallFetchInArena,
@@ -94,9 +116,15 @@ import {
   type RoomDocument,
 } from './roomHelpers';
 import {
+  MASTER_NAME_RESERVED_ERROR,
+  advanceRoomRoundTransaction,
   buildFreshRoomDocument,
   buildMasterBattleOptionsFirestoreFields,
+  buildPlayerSyncFirestoreFields,
   findExistingPlayerEntry,
+  joinLiveRoom,
+  syncPlayerEntry,
+  patchRoomPokemonTransaction,
 } from './roomService';
 import { selectPersistedState, useGameStore } from '../store/useGameStore';
 import {
@@ -3596,4 +3624,3076 @@ describe('Blocco 3.1-A: lockManualPokedexAdd, regalo Pokemon, edit Master giocat
   });
 });
 
+describe('Wave 1 — Blocco 1A: Sicurezza ruoli, anti-hijack e guardie', () => {
+  beforeEach(() => {
+    firestoreMocks.runTransaction.mockReset();
+    firestoreMocks.updateDoc.mockReset();
+    firestoreMocks.onSnapshot.mockReset();
+  });
 
+  function mockFirestoreDocTransaction(docData: RoomDocument | null) {
+    const txUpdate = vi.fn();
+    const txSet = vi.fn();
+    firestoreMocks.runTransaction.mockImplementation(
+      async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) => {
+        const tx = {
+          get: vi.fn(async () => ({
+            exists: () => docData !== null,
+            data: () => docData,
+          })),
+          update: txUpdate,
+          set: txSet,
+        };
+        return cb(tx);
+      },
+    );
+    return { txUpdate, txSet };
+  }
+
+  it('P4-C01: un Giocatore con playerId !== hostId che usa il nome del Master non può fare reclaim né ottenere role master (nemmeno con confirmReclaimExistingName: true)', async () => {
+    const room = buildFreshRoomDocument({
+      roomCode: 'PIKA-1101',
+      hostId: 'host-master-1',
+      trainerName: 'Prof. Oak',
+      trainerRank: 'master',
+      defenseMode: 'videogame',
+      patchId: 'init-1',
+      now: 1000,
+    });
+    room.players['player-ash'] = {
+      playerId: 'player-ash',
+      trainerName: 'Ash',
+      trainerRank: 'rookie',
+      role: 'player',
+      team: [],
+      pcBox: [],
+      joinedAt: 1001,
+      updatedAt: 1001,
+      lastPatchId: 'p-1',
+    };
+
+    // findExistingPlayerEntry non restituisce mai l'host/master per nome
+    expect(
+      findExistingPlayerEntry(room, 'attacker-99', '  prof. oak  '),
+    ).toBeNull();
+    expect(
+      findExistingPlayerEntry(room, 'attacker-99', 'PROF. OAK', {
+        allowNameReclaim: true,
+        preferNameReclaim: true,
+      }),
+    ).toBeNull();
+
+    // joinLiveRoom blocca anche con confirmReclaimExistingName: true e senza offrire reclaim
+    const { txUpdate } = mockFirestoreDocTransaction(room);
+    await expect(
+      joinLiveRoom({
+        roomCode: 'PIKA-1101',
+        playerId: 'attacker-99',
+        trainerName: '  prof. oak ',
+        trainerRank: 'rookie',
+        requireReclaimConfirmation: true,
+        confirmReclaimExistingName: true,
+      }),
+    ).rejects.toThrow(MASTER_NAME_RESERVED_ERROR);
+    expect(txUpdate).not.toHaveBeenCalled();
+
+    // Reclaim su un altro Giocatore bloccato se confirmReclaimExistingName !== true (anche senza requireReclaimConfirmation)
+    const conflictRes = await joinLiveRoom({
+      roomCode: 'PIKA-1101',
+      playerId: 'attacker-99',
+      trainerName: 'ash',
+      trainerRank: 'rookie',
+    });
+    expect(conflictRes.ok).toBe(false);
+    if (!conflictRes.ok) {
+      expect(conflictRes.nameConflict.existingPlayerId).toBe('player-ash');
+      expect(conflictRes.nameConflict.role).toBe('player');
+    }
+    expect(txUpdate).not.toHaveBeenCalled();
+
+    // P4-M04 edge case: client con players[playerId] già presente che conferma reclaim di un altro Giocatore non-Master
+    room.players['player-red'] = {
+      playerId: 'player-red',
+      trainerName: 'Red',
+      trainerRank: 'rookie',
+      role: 'player',
+      team: [],
+      pcBox: [],
+      joinedAt: 1002,
+      updatedAt: 1002,
+      lastPatchId: 'p-2',
+    };
+    const confirmedRes = await joinLiveRoom({
+      roomCode: 'PIKA-1101',
+      playerId: 'player-red',
+      trainerName: '  ASH ',
+      trainerRank: 'rookie',
+      confirmReclaimExistingName: true,
+    });
+    expect(confirmedRes.ok).toBe(true);
+    if (confirmedRes.ok) {
+      expect(confirmedRes.playerId).toBe('player-ash');
+      expect(confirmedRes.role).toBe('player');
+    }
+  });
+
+  it('P4-C02: syncPlayerEntry e buildPlayerSyncFirestoreFields non includono mai role, playerId o joinedAt', async () => {
+    firestoreMocks.updateDoc.mockResolvedValue(undefined);
+    const entry = {
+      playerId: 'player-1',
+      trainerName: 'Lucia',
+      trainerRank: 'rookie' as const,
+      role: 'master' as const,
+      team: [],
+      pcBox: [],
+      money: 500,
+      inventory: { potion: 2 },
+      megaCharges: 1,
+      pokedex: { seenSpeciesIds: [], caughtSpeciesIds: [] },
+      eggs: [],
+      ribbons: [],
+      badges: 0,
+      badgeList: [],
+      joinedAt: 123456,
+      updatedAt: 200000,
+      lastPatchId: 'patch-sync-1',
+    };
+
+    const fields = buildPlayerSyncFirestoreFields(entry, 300000);
+    const keys = Object.keys(fields);
+    expect(keys).not.toContain('players.player-1.role');
+    expect(keys).not.toContain('players.player-1.playerId');
+    expect(keys).not.toContain('players.player-1.joinedAt');
+    expect(keys).not.toContain('role');
+    expect(keys).not.toContain('playerId');
+    expect(keys).not.toContain('joinedAt');
+
+    await syncPlayerEntry('PIKA-1101', entry);
+    expect(firestoreMocks.updateDoc).toHaveBeenCalledTimes(1);
+    const sentPayload = firestoreMocks.updateDoc.mock.calls[0][1] as Record<
+      string,
+      unknown
+    >;
+    expect(Object.keys(sentPayload)).not.toContain('players.player-1.role');
+    expect(Object.keys(sentPayload)).not.toContain('players.player-1.playerId');
+    expect(Object.keys(sentPayload)).not.toContain('players.player-1.joinedAt');
+  });
+
+  it('P4-C02: le guardie di useRoomStore bloccano azioni Master-only e mutazioni su altri playerId quando role === player', async () => {
+    const original = useRoomStore.getState();
+    const room = buildFreshRoomDocument({
+      roomCode: 'PIKA-2202',
+      hostId: 'master-1',
+      trainerName: 'Master',
+      trainerRank: 'master',
+      defenseMode: 'videogame',
+      patchId: 'init-2',
+      now: 1000,
+    });
+    const ownMon = makeDummyPokemon('own-1', 'Pikachu');
+    const otherMon = makeDummyPokemon('other-1', 'Bulbasaur');
+    room.players['player-1'] = {
+      playerId: 'player-1',
+      trainerName: 'Ash',
+      trainerRank: 'rookie',
+      role: 'player',
+      team: [ownMon],
+      pcBox: [],
+      joinedAt: 1001,
+      updatedAt: 1001,
+      lastPatchId: 'p1',
+    };
+    room.players['player-2'] = {
+      playerId: 'player-2',
+      trainerName: 'Misty',
+      trainerRank: 'rookie',
+      role: 'player',
+      team: [otherMon],
+      pcBox: [],
+      joinedAt: 1002,
+      updatedAt: 1002,
+      lastPatchId: 'p2',
+    };
+
+    try {
+      useRoomStore.setState({
+        roomCode: 'PIKA-2202',
+        playerId: 'player-1',
+        role: 'player',
+        status: 'connected',
+        roomDoc: room,
+        errorMessage: null,
+      });
+
+      // Azioni Master-only rifiutate senza chiamare Firestore
+      await useRoomStore.getState().setRoomDefenseMode('videogame');
+      expect(useRoomStore.getState().errorMessage).toContain('Master');
+
+      useRoomStore.setState({ errorMessage: null });
+      await useRoomStore.getState().setRoomHideEnemyDetails(true);
+      expect(useRoomStore.getState().errorMessage).toContain('Master');
+
+      useRoomStore.setState({ errorMessage: null });
+      const rewardRes = await useRoomStore
+        .getState()
+        .grantRoomGroupReward(['player-1'], { moneyDelta: 500 });
+      expect(rewardRes.affectedCount).toBe(0);
+      expect(useRoomStore.getState().errorMessage).toContain('Master');
+
+      useRoomStore.setState({ errorMessage: null });
+      const snapRes = await useRoomStore
+        .getState()
+        .restoreRoomFromSnapshot('{}');
+      expect(snapRes.ok).toBe(false);
+      expect(useRoomStore.getState().errorMessage).toContain('Master');
+
+      useRoomStore.setState({ errorMessage: null });
+      const npc: NpcTrainer = {
+        id: 'npc-1',
+        name: 'Team Rocket',
+        title: 'Recluta',
+        rank: 'rookie',
+        team: [],
+      };
+      await useRoomStore.getState().saveRoomNpcTrainer(npc);
+      expect(useRoomStore.getState().errorMessage).toContain('Master');
+
+      // Operazioni PC Box / trade / ownership su altro playerId bloccate
+      useRoomStore.setState({ errorMessage: null });
+      const pcDepositRes = await useRoomStore
+        .getState()
+        .depositRoomPokemonToPcBox('other-1', 'player-2');
+      expect(pcDepositRes.ok).toBe(false);
+      expect(useRoomStore.getState().errorMessage).toContain('solo il tuo');
+
+      useRoomStore.setState({ errorMessage: null });
+      const tradeRes = await useRoomStore
+        .getState()
+        .tradeRoomMoney('player-2', 'player-1', 100);
+      expect(tradeRes.ok).toBe(false);
+      expect(useRoomStore.getState().errorMessage).toContain('solo il tuo');
+
+      useRoomStore.setState({ errorMessage: null });
+      const healOtherRes = await useRoomStore
+        .getState()
+        .applyRoomPokemonCenterHeal(['player-1', 'player-2'], { speciesMap });
+      expect(healOtherRes).toBeNull();
+      expect(useRoomStore.getState().errorMessage).toContain('solo il tuo');
+
+      // updateRoomPokemon su Pokémon in panchina di un altro giocatore (fuori Arena) bloccato
+      useRoomStore.setState({ errorMessage: null });
+      await useRoomStore
+        .getState()
+        .updateRoomPokemon('player-2:other-1', { currentHp: 0 });
+      expect(useRoomStore.getState().errorMessage).toContain('solo il tuo');
+
+      expect(firestoreMocks.runTransaction).not.toHaveBeenCalled();
+      expect(firestoreMocks.updateDoc).not.toHaveBeenCalled();
+    } finally {
+      useRoomStore.setState({
+        roomCode: original.roomCode,
+        playerId: original.playerId,
+        role: original.role,
+        status: original.status,
+        roomDoc: original.roomDoc,
+        errorMessage: original.errorMessage,
+      });
+    }
+  });
+
+  it('P4-M08, P4-N02 & P4-M03: removeRoomPcBoxPokemon/updateRoomPcBoxPokemon propagano { ok: false }, puliscono errorMessage al successo e advanceRoomRoundTransaction sincronizza turnTracker.round', async () => {
+    const original = useRoomStore.getState();
+    const boxMon = makeDummyPokemon('box-1', 'Eevee');
+    const room = buildFreshRoomDocument({
+      roomCode: 'PIKA-3303',
+      hostId: 'master-1',
+      trainerName: 'Master',
+      trainerRank: 'master',
+      defenseMode: 'videogame',
+      patchId: 'init-3',
+      now: 1000,
+    });
+    room.players['player-1'] = {
+      playerId: 'player-1',
+      trainerName: 'Ash',
+      trainerRank: 'rookie',
+      role: 'player',
+      team: [],
+      pcBox: [boxMon],
+      joinedAt: 1001,
+      updatedAt: 1001,
+      lastPatchId: 'p1',
+    };
+    room.arena.round = 2;
+    room.arena.turnTracker = createDefaultTurnTracker(2);
+
+    try {
+      useRoomStore.setState({
+        roomCode: 'PIKA-3303',
+        playerId: 'player-1',
+        role: 'player',
+        status: 'connected',
+        roomDoc: room,
+        errorMessage: null,
+      });
+
+      // Fallimento rimozione Box PC (stanza assente su Firestore) -> propaga { ok: false } e imposta errorMessage
+      mockFirestoreDocTransaction(null);
+      const failRemove = await useRoomStore
+        .getState()
+        .removeRoomPcBoxPokemon('box-1');
+      expect(failRemove.ok).toBe(false);
+      expect(useRoomStore.getState().errorMessage).toBeTruthy();
+
+      // Fallimento aggiornamento Pokémon inesistente nel Box PC -> propaga { ok: false } e imposta errorMessage
+      useRoomStore.setState({ errorMessage: null });
+      mockFirestoreDocTransaction(room);
+      const failUpdate = await useRoomStore
+        .getState()
+        .updateRoomPcBoxPokemon('non-existent', { nickname: 'Vaporeon' });
+      expect(failUpdate.ok).toBe(false);
+      expect(useRoomStore.getState().errorMessage).toBeTruthy();
+
+      // Mutazione riuscita pulisce errorMessage residuo
+      mockFirestoreDocTransaction(room);
+      const okUpdate = await useRoomStore
+        .getState()
+        .updateRoomPcBoxPokemon('box-1', { nickname: 'Jolteon' });
+      expect(okUpdate.ok).toBe(true);
+      expect(useRoomStore.getState().errorMessage).toBeNull();
+
+      // Anche applyRoomMoveStatChange riuscito pulisce errorMessage residuo
+      useRoomStore.setState({ errorMessage: 'Errore precedente' });
+      mockFirestoreDocTransaction(room);
+      await useRoomStore.getState().applyRoomMoveStatChange('attacker', 'strength', 1);
+      expect(useRoomStore.getState().errorMessage).toBeNull();
+
+      // advanceRoomRoundTransaction aggiorna arena.round e sincronizza arena.turnTracker.round
+      const { txUpdate } = mockFirestoreDocTransaction(room);
+      await advanceRoomRoundTransaction('PIKA-3303');
+      expect(txUpdate).toHaveBeenCalledTimes(1);
+      const roundPayload = txUpdate.mock.calls[0][1] as Record<string, unknown>;
+      expect(roundPayload['arena.round']).toBe(3);
+      expect(
+        (roundPayload['arena.turnTracker'] as { round: number }).round,
+      ).toBe(3);
+    } finally {
+      useRoomStore.setState({
+        roomCode: original.roomCode,
+        playerId: original.playerId,
+        role: original.role,
+        status: original.status,
+        roomDoc: original.roomDoc,
+        errorMessage: original.errorMessage,
+      });
+    }
+  });
+});
+
+describe('Wave 1 — Blocco 1B: Resilienza offline, diff sync e connectionSeq', () => {
+  type MockSnapCallback = (snap: {
+    exists: () => boolean;
+    data: () => RoomDocument | undefined;
+    metadata: { fromCache: boolean; hasPendingWrites: boolean };
+  }) => void;
+  type MockErrCallback = (err: unknown) => void;
+
+  function installSnapshotCapture() {
+    const subscriptions: Array<{
+      onNext: MockSnapCallback;
+      onError: MockErrCallback;
+      unsubscribe: ReturnType<typeof vi.fn>;
+    }> = [];
+
+    firestoreMocks.onSnapshot.mockImplementation(
+      (
+        _ref: unknown,
+        _opts: unknown,
+        onNext: MockSnapCallback,
+        onError: MockErrCallback,
+      ) => {
+        const unsubscribe = vi.fn();
+        subscriptions.push({ onNext, onError, unsubscribe });
+        return unsubscribe;
+      },
+    );
+
+    return {
+      subscriptions,
+      latest: () => subscriptions[subscriptions.length - 1],
+    };
+  }
+
+  function mockJoinTransaction(roomDoc: RoomDocument | null) {
+    const txUpdate = vi.fn();
+    const txSet = vi.fn();
+    firestoreMocks.runTransaction.mockImplementation(
+      async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) => {
+        const tx = {
+          get: vi.fn(async () => ({
+            exists: () => roomDoc !== null,
+            data: () => roomDoc,
+          })),
+          update: txUpdate,
+          set: txSet,
+        };
+        return cb(tx);
+      },
+    );
+    return { txUpdate, txSet };
+  }
+
+  beforeEach(async () => {
+    vi.useRealTimers();
+    firestoreMocks.runTransaction.mockReset();
+    firestoreMocks.updateDoc.mockReset();
+    firestoreMocks.onSnapshot.mockReset();
+    await useRoomStore.getState().leaveRoom();
+    useGameStore.getState().resetToDefaults();
+    useRoomStore.setState({
+      isOnline: true,
+      errorMessage: null,
+      pendingNameConflict: null,
+    });
+  });
+
+  it('P4-C03: snapshot { exists: false, fromCache: true } non disconnette la stanza; snapshot server { exists: false, fromCache: false } online chiude e pulisce la sessione', async () => {
+    const capture = installSnapshotCapture();
+    const room = buildFreshRoomDocument({
+      roomCode: 'PIKA-5101',
+      hostId: 'master-1',
+      trainerName: 'Oak',
+      trainerRank: 'master',
+      defenseMode: 'videogame',
+      patchId: 'init-5101',
+      now: 1000,
+    });
+    room.players['player-ash'] = {
+      playerId: 'player-ash',
+      trainerName: 'Ash',
+      trainerRank: 'rookie',
+      role: 'player',
+      team: [makeDummyPokemon('ash-mon-1', 'Pikachu', 6)],
+      pcBox: [],
+      joinedAt: 1001,
+      updatedAt: 1001,
+      lastPatchId: 'patch-ash-1',
+    };
+
+    useRoomStore.setState({ playerId: 'player-ash', isOnline: true });
+    mockJoinTransaction(room);
+
+    const joined = await useRoomStore.getState().joinRoom('PIKA-5101', 'Ash');
+    expect(joined).toBe(true);
+    expect(capture.subscriptions).toHaveLength(1);
+    const sub = capture.latest();
+
+    // 1) Snapshot da cache con exists: false -> resta in stanza in 'reconnecting', non cancella savedRoomCode
+    sub.onNext({
+      exists: () => false,
+      data: () => undefined,
+      metadata: { fromCache: true, hasPendingWrites: false },
+    });
+
+    const afterCacheMiss = useRoomStore.getState();
+    expect(afterCacheMiss.status).toBe('reconnecting');
+    expect(afterCacheMiss.isFromCache).toBe(true);
+    expect(afterCacheMiss.roomCode).toBe('PIKA-5101');
+    expect(afterCacheMiss.savedRoomCode).toBe('PIKA-5101');
+    expect(afterCacheMiss.savedRole).toBe('player');
+    expect(sub.unsubscribe).not.toHaveBeenCalled();
+    expect(useGameStore.getState().liveBackup).not.toBeNull();
+
+    // 2) Snapshot confermato dal server (!fromCache) con exists: false e online -> chiude e pulisce
+    sub.onNext({
+      exists: () => false,
+      data: () => undefined,
+      metadata: { fromCache: false, hasPendingWrites: false },
+    });
+
+    const afterServerDelete = useRoomStore.getState();
+    expect(afterServerDelete.status).toBe('error');
+    expect(afterServerDelete.roomCode).toBeNull();
+    expect(afterServerDelete.savedRoomCode).toBeNull();
+    expect(afterServerDelete.savedRole).toBeNull();
+    expect(afterServerDelete.roomDoc).toBeNull();
+    expect(sub.unsubscribe).toHaveBeenCalledTimes(1);
+    expect(useGameStore.getState().liveBackup).toBeNull();
+  });
+
+  it('P4-C04: onError pulisce il listener e setOnlineStatus(true) non forza mai connected con listener morto o isFromCache: true, ma riattacca la sottoscrizione', async () => {
+    const capture = installSnapshotCapture();
+    const room = buildFreshRoomDocument({
+      roomCode: 'PIKA-5202',
+      hostId: 'master-1',
+      trainerName: 'Oak',
+      trainerRank: 'master',
+      defenseMode: 'videogame',
+      patchId: 'init-5202',
+      now: 1000,
+    });
+    room.players['player-ash'] = {
+      playerId: 'player-ash',
+      trainerName: 'Ash',
+      trainerRank: 'rookie',
+      role: 'player',
+      team: [makeDummyPokemon('ash-mon-2', 'Charmander', 6)],
+      pcBox: [],
+      joinedAt: 1001,
+      updatedAt: 1001,
+      lastPatchId: 'patch-ash-2',
+    };
+
+    useRoomStore.setState({ playerId: 'player-ash', isOnline: true });
+    mockJoinTransaction(room);
+    await useRoomStore.getState().joinRoom('PIKA-5202', 'Ash');
+    const firstSub = capture.latest();
+
+    // 1) Snapshot fromCache -> stato 'reconnecting' e setOnlineStatus(true) NON forza 'connected'
+    firstSub.onNext({
+      exists: () => true,
+      data: () => room,
+      metadata: { fromCache: true, hasPendingWrites: false },
+    });
+    expect(useRoomStore.getState().status).toBe('reconnecting');
+    expect(useRoomStore.getState().isFromCache).toBe(true);
+
+    useRoomStore.getState().setOnlineStatus(true);
+    expect(useRoomStore.getState().status).toBe('reconnecting');
+    expect(capture.subscriptions).toHaveLength(1);
+
+    // 2) onError transitorio -> teardown del listener vecchio, preserva roomCode/savedRoomCode, stato 'reconnecting'
+    firstSub.onError({ code: 'unavailable', message: 'Network lost' });
+    expect(firstSub.unsubscribe).toHaveBeenCalledTimes(1);
+    expect(useRoomStore.getState().status).toBe('reconnecting');
+    expect(useRoomStore.getState().roomCode).toBe('PIKA-5202');
+    expect(useRoomStore.getState().savedRoomCode).toBe('PIKA-5202');
+
+    // 3) Torna online -> NON forza 'connected' col listener morto, ma riattacca onSnapshot
+    useRoomStore.getState().setOnlineStatus(true);
+    expect(useRoomStore.getState().status).toBe('reconnecting');
+    expect(capture.subscriptions).toHaveLength(2);
+
+    // 4) Il nuovo listener riceve uno snapshot confermato dal server -> ora passa a 'connected'
+    const secondSub = capture.latest();
+    secondSub.onNext({
+      exists: () => true,
+      data: () => room,
+      metadata: { fromCache: false, hasPendingWrites: false },
+    });
+    expect(useRoomStore.getState().status).toBe('connected');
+    expect(useRoomStore.getState().isFromCache).toBe(false);
+
+    // 5) Errore permission-denied -> teardown e stato 'error'
+    secondSub.onError({ code: 'permission-denied', message: 'Denied' });
+    expect(secondSub.unsubscribe).toHaveBeenCalledTimes(1);
+    expect(useRoomStore.getState().status).toBe('error');
+    expect(useRoomStore.getState().roomCode).toBe('PIKA-5202');
+  });
+
+  it('P4-C06: buildPlayerSyncFirestoreFields emette SOLO i sotto-campi modificati, esclude role/playerId/joinedAt, salta scritture vuote e fa merge/flush anti-race', async () => {
+    firestoreMocks.updateDoc.mockResolvedValue(undefined);
+
+    const prevEntry = {
+      playerId: 'player-1',
+      trainerName: 'Lucia',
+      trainerRank: 'rookie' as const,
+      role: 'player' as const,
+      team: [makeDummyPokemon('mon-1', 'Piplup', 6)],
+      pcBox: [],
+      money: 500,
+      inventory: { potion: 2 },
+      megaCharges: 1,
+      pokedex: { seenSpeciesIds: ['bulbasaur'], caughtSpeciesIds: [] },
+      eggs: [],
+      ribbons: ['Fiocco Bellezza'],
+      badges: 1,
+      badgeList: [],
+      joinedAt: 1000,
+      updatedAt: 2000,
+      lastPatchId: 'patch-prev',
+    };
+
+    // Solo money cambia -> gli altri sotto-campi NON devono essere nel payload
+    const nextEntry = {
+      ...prevEntry,
+      role: 'master' as const,
+      money: 750,
+      updatedAt: 3000,
+      lastPatchId: 'patch-next',
+    };
+
+    const diffFields = buildPlayerSyncFirestoreFields(nextEntry, 4000, prevEntry);
+    const keys = Object.keys(diffFields);
+    expect(keys).toEqual([
+      'players.player-1.money',
+      'players.player-1.updatedAt',
+      'players.player-1.lastPatchId',
+      'updatedAt',
+    ]);
+    expect(diffFields['players.player-1.money']).toBe(750);
+    expect(keys).not.toContain('players.player-1.team');
+    expect(keys).not.toContain('players.player-1.inventory');
+    expect(keys).not.toContain('players.player-1.badges');
+    expect(keys).not.toContain('players.player-1.role');
+    expect(keys).not.toContain('players.player-1.playerId');
+    expect(keys).not.toContain('players.player-1.joinedAt');
+
+    // Nessun campo modificato -> payload vuoto e syncPlayerEntry non chiama updateDoc
+    const noChangeFields = buildPlayerSyncFirestoreFields(
+      { ...prevEntry, updatedAt: 5000, lastPatchId: 'patch-noop' },
+      5000,
+      prevEntry,
+    );
+    expect(noChangeFields).toEqual({});
+    await syncPlayerEntry(
+      'PIKA-5303',
+      { ...prevEntry, updatedAt: 5000, lastPatchId: 'patch-noop' },
+      prevEntry,
+    );
+    expect(firestoreMocks.updateDoc).not.toHaveBeenCalled();
+
+    // Merge per campo su snapshot remoto con edit locale sul timer debounced + flush prima di transazione
+    vi.useFakeTimers();
+    const capture = installSnapshotCapture();
+    const room = buildFreshRoomDocument({
+      roomCode: 'PIKA-5303',
+      hostId: 'master-1',
+      trainerName: 'Oak',
+      trainerRank: 'master',
+      defenseMode: 'videogame',
+      patchId: 'init-5303',
+      now: 1000,
+    });
+    room.players['player-1'] = prevEntry;
+
+    useRoomStore.setState({ playerId: 'player-1', isOnline: true });
+    mockJoinTransaction(room);
+    await useRoomStore.getState().joinRoom('PIKA-5303', 'Lucia');
+    const sub = capture.latest();
+
+    // Utente modifica localmente trainerName (timer debounced attivo, non ancora scaduto)
+    useGameStore.setState((s) => ({
+      trainer: { ...s.trainer, name: 'Lucia Campione' },
+    }));
+
+    // Arriva uno snapshot remoto dal Master che aumenta money a 900
+    const remoteRewardDoc: RoomDocument = {
+      ...room,
+      players: {
+        ...room.players,
+        'player-1': {
+          ...prevEntry,
+          money: 900,
+          lastPatchId: 'patch-master-reward',
+        },
+      },
+    };
+    sub.onNext({
+      exists: () => true,
+      data: () => remoteRewardDoc,
+      metadata: { fromCache: false, hasPendingWrites: false },
+    });
+
+    // Merge per campo: money remoto (900) applicato, trainerName locale sporco ('Lucia Campione') preservato
+    expect(useGameStore.getState().trainer.money).toBe(900);
+    expect(useGameStore.getState().trainer.name).toBe('Lucia Campione');
+
+    // Parte una transazione server-side prima che scada il debounce -> flush invia SOLO trainerName
+    mockJoinTransaction(remoteRewardDoc);
+    await useRoomStore.getState().markRoomPokedexSeen('pikachu', 'player-1');
+    expect(firestoreMocks.updateDoc).toHaveBeenCalledTimes(1);
+    const flushedPayload = firestoreMocks.updateDoc.mock.calls[0][1] as Record<
+      string,
+      unknown
+    >;
+    expect(flushedPayload['players.player-1.trainerName']).toBe('Lucia Campione');
+    expect('players.player-1.money' in flushedPayload).toBe(false);
+    vi.useRealTimers();
+  });
+
+  it('P4-M08 + P4-M09: snapshot legacy senza lastPatchId idrata comunque useGameStore al primo snapshot', async () => {
+    const capture = installSnapshotCapture();
+    const legacyMon = makeDummyPokemon('legacy-eevee', 'Eevee Legacy', 5);
+    const legacyRoom = buildFreshRoomDocument({
+      roomCode: 'PIKA-5404',
+      hostId: 'master-1',
+      trainerName: 'Oak',
+      trainerRank: 'master',
+      defenseMode: 'videogame',
+      patchId: 'init-5404',
+      now: 1000,
+    });
+    legacyRoom.players['player-legacy'] = {
+      playerId: 'player-legacy',
+      trainerName: 'Red Legacy',
+      trainerRank: 'standard',
+      role: 'player',
+      team: [legacyMon],
+      pcBox: [],
+      money: 1234,
+      joinedAt: 1000,
+      updatedAt: 1000,
+      lastPatchId: '',
+    };
+
+    useRoomStore.setState({
+      playerId: 'player-legacy',
+      savedRoomCode: 'PIKA-5404',
+      savedRole: 'player',
+      status: 'disconnected',
+      isOnline: false,
+    });
+
+    await useRoomStore.getState().reconnectSavedRoom();
+    expect(capture.subscriptions).toHaveLength(1);
+    expect(useGameStore.getState().team).toEqual([]);
+
+    // Primo snapshot legacy privo di lastPatchId -> deve comunque idratare useGameStore
+    capture.latest().onNext({
+      exists: () => true,
+      data: () => legacyRoom,
+      metadata: { fromCache: false, hasPendingWrites: false },
+    });
+
+    const hydrated = useGameStore.getState();
+    expect(hydrated.team.map((p) => p.instanceId)).toEqual(['legacy-eevee']);
+    expect(hydrated.trainer.name).toBe('Red Legacy');
+    expect(hydrated.trainer.money).toBe(1234);
+  });
+
+  it('P4-M01 + P4-M02 + P4-N03 + P4-N04 + clearRoomLog: reconnectSavedRoom no-op se reconnecting attivo, clearRoomLog solo Master, connectionSeq, errore flush e fallback Arena NPC in leaveRoom', async () => {
+    const capture = installSnapshotCapture();
+    const room = buildFreshRoomDocument({
+      roomCode: 'PIKA-5505',
+      hostId: 'master-1',
+      trainerName: 'Oak',
+      trainerRank: 'master',
+      defenseMode: 'videogame',
+      patchId: 'init-5505',
+      now: 1000,
+    });
+    room.players['player-1'] = {
+      playerId: 'player-1',
+      trainerName: 'Brock',
+      trainerRank: 'rookie',
+      role: 'player',
+      team: [makeDummyPokemon('onix-1', 'Onix', 6)],
+      pcBox: [],
+      joinedAt: 1001,
+      updatedAt: 1001,
+      lastPatchId: 'patch-brock-1',
+    };
+
+    // 1) P4-N04: reconnectSavedRoom offline con listener già attivo è no-op
+    useRoomStore.setState({
+      playerId: 'player-1',
+      savedRoomCode: 'PIKA-5505',
+      savedRole: 'player',
+      status: 'disconnected',
+      isOnline: false,
+    });
+    await useRoomStore.getState().reconnectSavedRoom();
+    expect(useRoomStore.getState().status).toBe('reconnecting');
+    expect(capture.subscriptions).toHaveLength(1);
+
+    await useRoomStore.getState().reconnectSavedRoom();
+    expect(capture.subscriptions).toHaveLength(1);
+    expect(firestoreMocks.runTransaction).not.toHaveBeenCalled();
+
+    // 2) Micro-rifinitura 1A (P4-C02): clearRoomLog blocca i Giocatori con MASTER_ONLY_ERROR
+    useRoomStore.setState({
+      roomCode: 'PIKA-5505',
+      role: 'player',
+      status: 'connected',
+      roomDoc: room,
+      errorMessage: null,
+    });
+    await useRoomStore.getState().clearRoomLog();
+    expect(useRoomStore.getState().errorMessage).toContain('Master');
+    expect(firestoreMocks.updateDoc).not.toHaveBeenCalled();
+
+    // 3) P4-M02 + P4-N03: leaveRoom segnala errore flush mantenendo status disconnected e preserva NPC locale in Arena
+    const npcMon = makeDummyPokemon('local-npc-mon', 'Geodude PNG', 5, true);
+    const localState = useGameStore.getState();
+    const localTeamMonId =
+      localState.liveBackup?.team[0]?.instanceId ?? localState.team[0]?.instanceId;
+    const localNpcRoster = [
+      {
+        id: 'npc-local-1',
+        name: 'Capopalestra',
+        title: 'Roccia',
+        rank: 'rookie' as const,
+        team: [npcMon],
+      },
+    ];
+    const localArenaWithInvalidAttacker = {
+      ...(localState.liveBackup?.arena ?? localState.arena),
+      attackerId: 'remote-invalid-id',
+      defenderId: 'local-npc-mon',
+    };
+    useGameStore.setState({
+      npcRoster: localNpcRoster,
+      arena: localArenaWithInvalidAttacker,
+      ...(localState.liveBackup
+        ? {
+            liveBackup: {
+              ...localState.liveBackup,
+              npcRoster: localNpcRoster,
+              arena: localArenaWithInvalidAttacker,
+            },
+          }
+        : {}),
+    });
+    useGameStore.setState((s) => ({
+      trainer: { ...s.trainer, name: 'Brock Modificato' },
+    }));
+    firestoreMocks.updateDoc.mockRejectedValueOnce({
+      code: 'unavailable',
+      message: 'Offline during leave',
+    });
+
+    await useRoomStore.getState().leaveRoom();
+    expect(useRoomStore.getState().status).toBe('disconnected');
+    expect(useRoomStore.getState().roomCode).toBeNull();
+    expect(useRoomStore.getState().errorMessage).toBeTruthy();
+    // Solo attackerId invalido viene sostituito; defenderId (NPC locale) viene preservato
+    expect(useGameStore.getState().arena.attackerId).toBe(localTeamMonId ?? null);
+    expect(useGameStore.getState().arena.defenderId).toBe('local-npc-mon');
+
+    // 4) P4-M01: connectionSeq scarta una joinRoom asincrona obsoleta superata da leaveRoom
+    let resolveTx!: (val: unknown) => void;
+    firestoreMocks.runTransaction.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveTx = resolve;
+        }),
+    );
+    const pendingJoin = useRoomStore.getState().joinRoom('PIKA-5505', 'Brock');
+    await useRoomStore.getState().leaveRoom();
+    resolveTx({
+      ok: true,
+      roomCode: 'PIKA-5505',
+      role: 'player',
+      playerId: 'player-1',
+      roomDoc: room,
+    });
+    const joinOutcome = await pendingJoin;
+    expect(joinOutcome).toBe(false);
+    expect(useRoomStore.getState().status).toBe('disconnected');
+    expect(useRoomStore.getState().roomCode).toBeNull();
+  });
+});
+
+describe('Wave 1 — Blocco 1C: Isolamento Locale ↔ Live, JSON & npcRoster', () => {
+  beforeEach(() => {
+    firestoreMocks.runTransaction.mockReset();
+    firestoreMocks.updateDoc.mockReset();
+    firestoreMocks.onSnapshot.mockReset();
+  });
+
+  function mockFirestoreDocTransaction1C(docData: RoomDocument | null) {
+    const txUpdate = vi.fn();
+    const txSet = vi.fn();
+    firestoreMocks.runTransaction.mockImplementation(
+      async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) => {
+        const tx = {
+          get: vi.fn(async () => ({
+            exists: () => docData !== null,
+            data: () => docData,
+          })),
+          update: txUpdate,
+          set: txSet,
+        };
+        return cb(tx);
+      },
+    );
+    return { txUpdate, txSet };
+  }
+
+  it('P4-C05: buildFreshRoomDocument, joinLiveRoom e enterLiveSession (1ª e 2ª chiamata) non contaminano la Stanza Live con dati locali', async () => {
+    const freshRoom = buildFreshRoomDocument({
+      roomCode: 'PIKA-1005',
+      hostId: 'host-1c',
+      trainerName: 'Master Oak',
+      trainerRank: 'master',
+      defenseMode: 'videogame',
+      patchId: 'patch-init-1c',
+      now: 1000,
+    });
+    expect(freshRoom.players['host-1c'].money).toBe(DEFAULT_ROOM_PLAYER_MONEY);
+    expect(freshRoom.players['host-1c'].inventory).toEqual({});
+    expect(freshRoom.players['host-1c'].megaCharges).toBe(10);
+
+    mockFirestoreDocTransaction1C(freshRoom);
+    const joinRes = await joinLiveRoom({
+      roomCode: 'PIKA-1005',
+      playerId: 'plr-new-1c',
+      trainerName: 'Serena',
+      trainerRank: 'rookie',
+    });
+    expect(joinRes.ok).toBe(true);
+    if (joinRes.ok) {
+      const joinedEntry = joinRes.roomDoc.players['plr-new-1c'];
+      expect(joinedEntry.money).toBe(DEFAULT_ROOM_PLAYER_MONEY);
+      expect(joinedEntry.inventory).toEqual({});
+      expect(joinedEntry.megaCharges).toBe(10);
+    }
+
+    try {
+      useGameStore.getState().resetToDefaults();
+      useGameStore.getState().updateTrainer({
+        name: 'LocaleRicco',
+        money: 9999,
+        inventory: { 'master-ball': 7 },
+        megaCharges: 2,
+        pokedex: { seenSpeciesIds: ['mew'], caughtSpeciesIds: ['mew'] },
+        eggs: [
+          {
+            id: 'egg-local-1',
+            label: 'Uovo Locale',
+            daysRemaining: 3,
+            totalDays: 5,
+            createdAt: 100,
+          },
+        ],
+        ribbons: ['Fiocco Locale'],
+        badges: 4,
+        badgeList: [{ id: 'b-1', name: 'Medaglia Sasso' }],
+      });
+
+      // 1ª chiamata enterLiveSession senza campi economici/collezioni -> default puliti
+      useGameStore.getState().enterLiveSession({
+        team: [makeDummyPokemon('live-mon-1', 'Eevee Live')],
+        trainerName: 'LivePlayer1',
+        trainerRank: 'standard',
+      });
+      const firstLive = useGameStore.getState().trainer;
+      expect(firstLive.name).toBe('LivePlayer1');
+      expect(firstLive.money).toBe(DEFAULT_ROOM_PLAYER_MONEY);
+      expect(firstLive.inventory).toEqual({});
+      expect(firstLive.megaCharges).toBe(10);
+      expect(firstLive.pokedex).toEqual({
+        seenSpeciesIds: [],
+        caughtSpeciesIds: [],
+      });
+      expect(firstLive.eggs).toEqual([]);
+      expect(firstLive.ribbons).toEqual([]);
+      expect(firstLive.badges).toBe(0);
+      expect(firstLive.badgeList).toEqual([]);
+
+      // 2ª chiamata enterLiveSession con liveBackup già attivo -> nessuna fuga né dal backup locale né dalla 1ª sessione
+      useGameStore.getState().updateTrainer({
+        money: 123,
+        inventory: { pozione: 5 },
+        megaCharges: 1,
+      });
+      useGameStore.getState().enterLiveSession({
+        team: [makeDummyPokemon('live-mon-2', 'Vulpix Live')],
+        trainerName: 'LivePlayer2',
+        trainerRank: 'rookie',
+      });
+      const secondLive = useGameStore.getState().trainer;
+      expect(secondLive.name).toBe('LivePlayer2');
+      expect(secondLive.money).toBe(DEFAULT_ROOM_PLAYER_MONEY);
+      expect(secondLive.inventory).toEqual({});
+      expect(secondLive.megaCharges).toBe(10);
+      expect(secondLive.pokedex).toEqual({
+        seenSpeciesIds: [],
+        caughtSpeciesIds: [],
+      });
+      expect(secondLive.eggs).toEqual([]);
+      expect(secondLive.ribbons).toEqual([]);
+      expect(secondLive.badges).toBe(0);
+      expect(secondLive.badgeList).toEqual([]);
+
+      // Il backup locale è intatto all'uscita
+      useGameStore.getState().exitLiveSession();
+      const restored = useGameStore.getState().trainer;
+      expect(restored.name).toBe('LocaleRicco');
+      expect(restored.money).toBe(9999);
+      expect(restored.inventory).toEqual({ 'master-ball': 7 });
+      expect(restored.megaCharges).toBe(2);
+      expect(restored.badges).toBe(4);
+    } finally {
+      useGameStore.getState().resetToDefaults();
+    }
+  });
+
+  it('P4-C07: importStateJson è bloccato in Stanza Live e resetToDefaults azzera tutti i campi di sessione', () => {
+    try {
+      useGameStore.getState().resetToDefaults();
+      const exportedJson = useGameStore.getState().exportStateJson();
+
+      const npc: NpcTrainer = {
+        id: 'npc-c07',
+        name: 'Brock',
+        title: 'Capopalestra',
+        rank: 'rookie',
+        team: [makeDummyPokemon('npc-onix', 'Onix', 6, true)],
+      };
+      useGameStore.getState().saveNpcTrainer(npc);
+      useGameStore.getState().setUiRole('master');
+      useGameStore.getState().startLocalExtendedCheck({
+        title: 'Prova C07',
+        targetSuccesses: 3,
+      });
+      useGameStore.getState().saveLocalCampaignJournal({
+        pinnedSummary: 'Appunti C07',
+        objectives: [],
+        entries: [],
+        updatedAt: 50,
+      });
+
+      const liveMon = makeDummyPokemon('live-c07', 'LiveMon');
+      const liveBoxMon = makeDummyPokemon('live-box-c07', 'LiveBoxMon');
+      useGameStore.getState().enterLiveSession({
+        team: [liveMon],
+        pcBox: [liveBoxMon],
+        trainerName: 'LiveC07',
+        trainerRank: 'rookie',
+      });
+      useGameStore.getState().sendMasterRequest({
+        kind: 'skill_check',
+        targetPlayerIds: 'all',
+        subject: 'trainer',
+        reason: 'Richiesta attiva in stanza',
+        attribute: 'strength',
+        skill: 'athletic',
+      });
+
+      const beforeImport = useGameStore.getState();
+      const importRes = useGameStore.getState().importStateJson(exportedJson);
+      expect(importRes.ok).toBe(false);
+      if (!importRes.ok) {
+        expect(importRes.error).toContain('Stanza Live');
+      }
+      const afterBlockedImport = useGameStore.getState();
+      expect(afterBlockedImport.team).toEqual(beforeImport.team);
+      expect(afterBlockedImport.box).toEqual(beforeImport.box);
+      expect(afterBlockedImport.trainer).toEqual(beforeImport.trainer);
+      expect(afterBlockedImport.liveBackup).toEqual(beforeImport.liveBackup);
+
+      // resetToDefaults pulisce anche liveBackup, npcRoster, uiRole, activeMasterRequest e stato v3.0
+      useGameStore.getState().saveNpcTrainer(npc);
+      useGameStore.getState().resetToDefaults();
+      const afterReset = useGameStore.getState();
+      expect(afterReset.liveBackup).toBeNull();
+      expect(afterReset.npcRoster).toEqual([]);
+      expect(afterReset.uiRole).toBeNull();
+      expect(afterReset.activeMasterRequest).toBeNull();
+      expect(afterReset.extendedCheck).toBeNull();
+      expect(afterReset.campaignJournal.pinnedSummary).toBe('');
+      expect(afterReset.activeContest).toBeNull();
+      expect(afterReset.lastNewDayReport).toBeNull();
+    } finally {
+      useGameStore.getState().resetToDefaults();
+    }
+  });
+
+  it('P4-M06: enterLiveSession, selectPersistedState ed exitLiveSession isolano integralmente arena, meteo, orologio, defenseMode, roster e azzerano activeMasterRequest', () => {
+    try {
+      useGameStore.getState().resetToDefaults();
+      const localWild = makeDummyPokemon('wild-local-m06', 'Zubat Locale', 4, true);
+      const localNpc: NpcTrainer = {
+        id: 'npc-local-m06',
+        name: 'Misty',
+        title: 'Capopalestra',
+        rank: 'standard',
+        team: [makeDummyPokemon('npc-staryu', 'Staryu', 5, true)],
+      };
+
+      useGameStore.getState().setDefenseMode('tabletop');
+      useGameStore.getState().setWeather('rain');
+      useGameStore.getState().updateSceneClock({
+        day: 5,
+        timeOfDay: 'night',
+        environment: 'cave',
+        sceneCount: 8,
+      });
+      useGameStore.getState().addWildPokemon(localWild);
+      useGameStore.getState().saveNpcTrainer(localNpc);
+      useGameStore.getState().updateArenaBattlefield({
+        terrain: 'grassy',
+        attackerHazards: ['spikes'],
+        defenderScreens: ['reflect'],
+      });
+      useGameStore.getState().setArenaAttacker('starter-bulbasaur');
+      useGameStore.getState().setArenaModifier('attacker', 'strength', 2);
+      useGameStore.getState().advanceArenaRound();
+      useGameStore.getState().advanceArenaRound();
+      useGameStore.getState().advanceArenaRound();
+      expect(useGameStore.getState().arena.round).toBe(4);
+
+      useGameStore.getState().enterLiveSession({
+        team: [makeDummyPokemon('live-m06', 'LivePika')],
+        trainerName: 'LiveM06',
+        trainerRank: 'rookie',
+      });
+
+      const rightAfterEnter = useGameStore.getState();
+      expect(rightAfterEnter.arena.round).toBe(1);
+      expect(rightAfterEnter.arena.attackerId).toBeNull();
+      expect(rightAfterEnter.arena.battlefield).toBeUndefined();
+      expect(rightAfterEnter.activeMasterRequest).toBeNull();
+
+      // Mutazioni pesanti durante la sessione Live
+      useGameStore.getState().setDefenseMode('videogame');
+      useGameStore.getState().setWeather('sandstorm');
+      useGameStore.getState().updateSceneClock({ day: 99, timeOfDay: 'day' });
+      useGameStore
+        .getState()
+        .addWildPokemon(makeDummyPokemon('wild-live-m06', 'LiveWild', 3, true));
+      useGameStore.getState().saveNpcTrainer({
+        id: 'npc-live-m06',
+        name: 'Team Rocket Live',
+        title: 'Recluta',
+        rank: 'starter',
+        team: [],
+      });
+      useGameStore.getState().updateArenaBattlefield({ terrain: 'electric' });
+      useGameStore.getState().setArenaAttacker('live-m06');
+      useGameStore.getState().advanceArenaRound();
+      useGameStore.getState().sendMasterRequest({
+        kind: 'skill_check',
+        targetPlayerIds: 'all',
+        subject: 'trainer',
+        reason: 'Richiesta Master Live',
+        attribute: 'insight',
+        skill: 'alert',
+      });
+      expect(useGameStore.getState().activeMasterRequest).not.toBeNull();
+
+      // selectPersistedState conserva integralmente i valori locali originali (incluso round 4)
+      const persisted = selectPersistedState(useGameStore.getState());
+      expect(persisted.defenseMode).toBe('tabletop');
+      expect(persisted.weather).toBe('rain');
+      expect(persisted.sceneClock).toEqual({
+        day: 5,
+        timeOfDay: 'night',
+        environment: 'cave',
+        sceneCount: 8,
+      });
+      expect(persisted.wildRoster.some((w) => w.instanceId === 'wild-local-m06')).toBe(true);
+      expect(persisted.wildRoster.some((w) => w.instanceId === 'wild-live-m06')).toBe(false);
+      expect(persisted.npcRoster.map((n) => n.id)).toEqual(['npc-local-m06']);
+      expect(persisted.arena.round).toBe(4);
+      expect(persisted.arena.attackerId).toBe('starter-bulbasaur');
+      expect(persisted.arena.attackerModifiers.strength).toBe(2);
+      expect(persisted.arena.battlefield?.terrain).toBe('grassy');
+
+      // exitLiveSession ripristina tutto e azzera activeMasterRequest
+      useGameStore.getState().exitLiveSession();
+      const restored = useGameStore.getState();
+      expect(restored.liveBackup).toBeNull();
+      expect(restored.activeMasterRequest).toBeNull();
+      expect(restored.defenseMode).toBe('tabletop');
+      expect(restored.weather).toBe('rain');
+      expect(restored.sceneClock).toEqual({
+        day: 5,
+        timeOfDay: 'night',
+        environment: 'cave',
+        sceneCount: 8,
+      });
+      expect(restored.wildRoster.some((w) => w.instanceId === 'wild-local-m06')).toBe(true);
+      expect(restored.wildRoster.some((w) => w.instanceId === 'wild-live-m06')).toBe(false);
+      expect(restored.npcRoster.map((n) => n.id)).toEqual(['npc-local-m06']);
+      expect(restored.arena.round).toBe(4);
+      expect(restored.arena.attackerId).toBe('starter-bulbasaur');
+      expect(restored.arena.attackerModifiers.strength).toBe(2);
+      expect(restored.arena.battlefield?.terrain).toBe('grassy');
+    } finally {
+      useGameStore.getState().resetToDefaults();
+    }
+  });
+
+  it('P4-M07: exportStateJson include npcRoster/weather, importStateJson valida e sanitizza difensivamente, resetLocalSession azzera tutti i campi v3.0', () => {
+    try {
+      useGameStore.getState().resetToDefaults();
+      const npc: NpcTrainer = {
+        id: 'npc-m07',
+        name: 'Lt. Surge',
+        title: 'Capopalestra',
+        rank: 'standard',
+        team: [makeDummyPokemon('npc-raichu', 'Raichu', 7, true)],
+      };
+      useGameStore.getState().saveNpcTrainer(npc);
+      useGameStore.getState().setWeather('hail');
+
+      const exported = JSON.parse(useGameStore.getState().exportStateJson()) as {
+        weather?: string;
+        npcRoster?: NpcTrainer[];
+      };
+      expect(exported.weather).toBe('hail');
+      expect(exported.npcRoster).toHaveLength(1);
+      expect(exported.npcRoster?.[0].id).toBe('npc-m07');
+
+      // Rifiuta trainer non oggetto piano (stringa o array)
+      const badStringTrainer = useGameStore.getState().importStateJson(
+        JSON.stringify({
+          version: 1,
+          trainer: 'bad',
+          team: [makeDummyPokemon('t-1', 'Bulba')],
+        }),
+      );
+      expect(badStringTrainer.ok).toBe(false);
+
+      const badArrayTrainer = useGameStore.getState().importStateJson(
+        JSON.stringify({
+          version: 1,
+          trainer: [],
+          team: [makeDummyPokemon('t-1', 'Bulba')],
+        }),
+      );
+      expect(badArrayTrainer.ok).toBe(false);
+
+      // Ignora elementi null/corrotti in box, wildRoster e npcRoster senza crashare e allinea trainer.pcBox
+      const dirtyJson = JSON.stringify({
+        version: 1,
+        exportedAt: '2026-01-01T00:00:00.000Z',
+        defenseMode: 'videogame',
+        weather: 'sunny',
+        trainer: { name: 'RedClean', money: 1500 },
+        team: [makeDummyPokemon('clean-team-1', 'Charmander')],
+        box: [null, 'corrupt', makeDummyPokemon('clean-box-1', 'Squirtle')],
+        wildRoster: [null, 42, makeDummyPokemon('clean-wild-1', 'Rattata', 4, true)],
+        npcRoster: [
+          null,
+          { bad: true },
+          {
+            id: 'npc-clean',
+            name: 'Erika',
+            title: 'Capopalestra',
+            rank: 'standard',
+            team: [null, makeDummyPokemon('npc-gloom', 'Gloom', 5, true)],
+          },
+        ],
+      });
+      const dirtyRes = useGameStore.getState().importStateJson(dirtyJson);
+      expect(dirtyRes.ok).toBe(true);
+      const afterDirty = useGameStore.getState();
+      expect(afterDirty.weather).toBe('sunny');
+      expect(afterDirty.box.map((p) => p.instanceId)).toEqual(['clean-box-1']);
+      expect(afterDirty.trainer.pcBox?.map((p) => p.instanceId)).toEqual([
+        'clean-box-1',
+      ]);
+      expect(afterDirty.wildRoster.map((p) => p.instanceId)).toEqual([
+        'clean-wild-1',
+      ]);
+      expect(afterDirty.npcRoster).toHaveLength(1);
+      expect(afterDirty.npcRoster[0].team.map((p) => p.instanceId)).toEqual([
+        'npc-gloom',
+      ]);
+
+      // Se wildRoster e npcRoster sono omessi nel JSON, vengono azzerati a [] (non preservati dalla sessione precedente)
+      const minimalJson = JSON.stringify({
+        version: 1,
+        exportedAt: '2026-01-01T00:00:00.000Z',
+        defenseMode: 'videogame',
+        trainer: { name: 'BlueMinimal' },
+        team: [makeDummyPokemon('min-1', 'Eevee')],
+      });
+      const minRes = useGameStore.getState().importStateJson(minimalJson);
+      expect(minRes.ok).toBe(true);
+      expect(useGameStore.getState().wildRoster).toEqual([]);
+      expect(useGameStore.getState().npcRoster).toEqual([]);
+
+      // resetLocalSession azzera tutti i campi v3.0 residui + activeMasterRequest
+      useGameStore.getState().saveNpcTrainer(npc);
+      useGameStore.getState().startLocalExtendedCheck({
+        title: 'Prova Reset',
+        targetSuccesses: 3,
+      });
+      useGameStore.getState().saveLocalCampaignJournal({
+        pinnedSummary: 'Diario Reset',
+        objectives: [{ id: 'o-r', text: 'Obiettivo', completed: false }],
+        entries: [],
+        updatedAt: 100,
+      });
+      useGameStore.getState().setLocalActiveContest(
+        createContestState({
+          title: 'Gara Reset',
+          category: 'cool',
+          rank: 'rookie',
+          maxRounds: 1,
+          participants: [],
+        }),
+      );
+      useGameStore.getState().runLocalManualNewDayTick({
+        options: {
+          days: 1,
+          applyLongRest: false,
+          rechargeKeyStone: false,
+          advanceDaycare: false,
+          healLethalDamage: false,
+          consumeRations: false,
+          advanceEggs: false,
+          triggerHoneyGather: false,
+          triggerRegenerator: false,
+          triggerPickup: false,
+        },
+        speciesMap,
+      });
+      useGameStore.getState().sendMasterRequest({
+        kind: 'skill_check',
+        targetPlayerIds: 'all',
+        subject: 'trainer',
+        reason: 'Richiesta da azzerare',
+        attribute: 'strength',
+        skill: 'athletic',
+      });
+
+      useGameStore.getState().resetLocalSession();
+      const afterResetLocal = useGameStore.getState();
+      expect(afterResetLocal.npcRoster).toEqual([]);
+      expect(afterResetLocal.extendedCheck).toBeNull();
+      expect(afterResetLocal.campaignJournal).toEqual({
+        pinnedSummary: '',
+        objectives: [],
+        entries: [],
+        updatedAt: 0,
+      });
+      expect(afterResetLocal.activeContest).toBeNull();
+      expect(afterResetLocal.lastNewDayReport).toBeNull();
+      expect(afterResetLocal.activeMasterRequest).toBeNull();
+      expect(afterResetLocal.sceneClock).toEqual(DEFAULT_SCENE_CLOCK);
+    } finally {
+      useGameStore.getState().resetToDefaults();
+    }
+  });
+
+  it('P4-N01: updatePokemon e applyLocalBatonPassSwitch trovano e aggiornano correttamente i Pokémon in npcRoster', () => {
+    try {
+      useGameStore.getState().resetToDefaults();
+      const npcMon1 = makeDummyPokemon('npc-bp-1', 'Eevee PNG', 6, true);
+      const npcMon2 = makeDummyPokemon('npc-bp-2', 'Umbreon PNG', 6, true);
+      const npc: NpcTrainer = {
+        id: 'npc-n01',
+        name: 'Rivale PNG',
+        title: 'Allenatore',
+        rank: 'standard',
+        team: [npcMon1, npcMon2],
+      };
+      useGameStore.getState().saveNpcTrainer(npc);
+
+      // updatePokemon aggiorna un Pokémon dentro npcRoster
+      useGameStore
+        .getState()
+        .updatePokemon('npc-bp-1', { currentHp: 2, substituteHp: 3 });
+      const afterUpdate = useGameStore.getState().npcRoster[0].team[0];
+      expect(afterUpdate.currentHp).toBe(2);
+      expect(afterUpdate.substituteHp).toBe(3);
+
+      // applyLocalBatonPassSwitch trasferisce modificatori e Sostituto tra Pokémon dello stesso PNG
+      useGameStore.getState().setArenaDefender('npc-bp-1');
+      useGameStore.getState().setArenaModifier('defender', 'strength', 2);
+      const switched = useGameStore.getState().applyLocalBatonPassSwitch({
+        side: 'defender',
+        outgoingPokemonId: 'npc-bp-1',
+        incomingPokemonId: 'npc-bp-2',
+        incomingRefId: 'npc-bp-2',
+      });
+      expect(switched).toBe(true);
+      const afterSwitch = useGameStore.getState();
+      expect(afterSwitch.arena.defenderId).toBe('npc-bp-2');
+      expect(afterSwitch.arena.defenderModifiers.strength).toBe(2);
+      expect(afterSwitch.npcRoster[0].team[0].substituteHp).toBeUndefined();
+      expect(afterSwitch.npcRoster[0].team[1].substituteHp).toBe(3);
+    } finally {
+      useGameStore.getState().resetToDefaults();
+    }
+  });
+});
+
+describe('Wave 1 — Blocco 1D: Arena, Reazioni, Abilità, Switch & Fine Round (roomHelpers)', () => {
+  function mk1dSpecies(id: string, name: string, baseHp: number): PokemonSpecies {
+    return {
+      id,
+      dexNumber: 900,
+      name,
+      types: ['Normal'],
+      baseHp,
+      attributes: {
+        strength: { base: 2, max: 5 },
+        dexterity: { base: 2, max: 5 },
+        vitality: { base: 2, max: 5 },
+        special: { base: 2, max: 5 },
+        insight: { base: 2, max: 5 },
+      },
+      skills: {},
+      abilities: [],
+      movesByRank: {},
+    } as unknown as PokemonSpecies;
+  }
+
+  function mk1dMon(
+    instanceId: string,
+    nickname: string,
+    overrides: Partial<PokemonInstance> = {},
+  ): PokemonInstance {
+    return normalizePokemonInstance({
+      ...makeDummyPokemon(instanceId, nickname, 6, false),
+      ...overrides,
+    });
+  }
+
+  function mk1dRoom(code: string): RoomDocument {
+    return normalizeRoomDocument(
+      buildFreshRoomDocument({
+        roomCode: code,
+        hostId: 'master-1',
+        trainerName: 'Master',
+        trainerRank: 'master',
+        defenseMode: 'videogame',
+        patchId: `init_${code}`,
+        now: 1000,
+      }),
+    );
+  }
+
+  it('P3-C01: normalizePendingReactions, normalizeArenaState e resolvePendingReactionByIdInArena recuperano, risolvono e chiudono una reazione 1v1 legacy su arena.pendingReaction', () => {
+    const legacyPrompt = createPendingReactionPrompt(
+      {
+        attackerRefId: 'plr_1:atk-1',
+        attackerName: 'Pikachu',
+        defenderRefId: 'wild:def-1',
+        defenderName: 'Rattata',
+        moveId: 'quick-attack',
+        moveName: 'Attacco Rapido',
+        accuracySuccesses: 2,
+      },
+      1000,
+    );
+
+    expect(normalizePendingReactions([], legacyPrompt)).toHaveLength(1);
+    expect(normalizePendingReactions([], legacyPrompt)[0].id).toBe(legacyPrompt.id);
+
+    const normalizedArena = normalizeArenaState({
+      ...createEmptyArenaState(),
+      pendingReaction: legacyPrompt,
+      pendingReactions: [],
+    });
+    expect(normalizedArena.pendingReaction?.id).toBe(legacyPrompt.id);
+    expect(normalizedArena.pendingReactions).toHaveLength(1);
+
+    const resolvedRes = resolvePendingReactionByIdInArena({
+      arena: {
+        ...createEmptyArenaState(),
+        pendingReaction: legacyPrompt,
+        pendingReactions: [],
+      },
+      resolution: {
+        promptId: legacyPrompt.id,
+        choice: 'dodge',
+        summary: 'Schivato in extremis',
+      },
+      now: 1010,
+    });
+    expect(resolvedRes.updated).toBe(true);
+    expect(resolvedRes.prompt?.status).toBe('resolved');
+    expect(resolvedRes.nextArena.pendingReaction).toBeNull();
+
+    const dismissedRes = resolvePendingReactionByIdInArena({
+      arena: {
+        ...createEmptyArenaState(),
+        pendingReaction: legacyPrompt,
+        pendingReactions: [],
+      },
+      resolution: {
+        promptId: legacyPrompt.id,
+        status: 'dismissed',
+        summary: 'Chiusa dal Master',
+      },
+      now: 1020,
+    });
+    expect(dismissedRes.updated).toBe(true);
+    expect(dismissedRes.prompt?.status).toBe('dismissed');
+    expect(dismissedRes.nextArena.pendingReaction).toBeNull();
+    expect(dismissedRes.nextArena.pendingReactions).toEqual([]);
+  });
+
+  it('P3-C02 & P3-M03: Sosia su slot secondario preserva vitality e copia modifierChannels (con e senza opponentSpecies); Prepotenza multi-bersaglio valuta ogni bersaglio singolarmente', () => {
+    const targetSpecies =
+      speciesMap.charmander ?? Object.values(speciesMap)[0];
+    const allyPrimary = mk1dMon('ally-1', 'Bulbasaur');
+    const dittoSlot2 = mk1dMon('ditto-2', 'Ditto', {
+      speciesId: 'ditto',
+      abilityId: 'sosia',
+      attributes: {
+        strength: 1,
+        dexterity: 2,
+        vitality: 2,
+        special: 1,
+        insight: 2,
+      },
+      currentHp: 5,
+      knownMoveIds: ['transform'],
+    });
+    const foePrimary = mk1dMon('foe-1', 'Zubat', { isWild: true });
+    const foeSlot2 = mk1dMon('foe-2', 'Charmander', {
+      speciesId: targetSpecies.id,
+      isWild: true,
+      abilityId: 'blaze',
+      attributes: {
+        strength: 4,
+        dexterity: 4,
+        vitality: 5,
+        special: 3,
+        insight: 3,
+      },
+      knownMoveIds: ['ember', 'scratch'],
+    });
+
+    const imposterPrompt: PendingEntryAbilityPrompt = {
+      id: 'ea-imposter-2v2',
+      combatantRefId: 'plr_1:ditto-2',
+      targetRefId: 'wild:foe-2',
+      pokemonId: 'ditto-2',
+      pokemonName: 'Ditto',
+      side: 'attacker',
+      abilityId: 'sosia',
+      abilityNameIt: 'Sosia',
+      effectKind: 'imposter',
+      summaryIt: 'Copia statistiche e mosse del bersaglio',
+    };
+
+    const baseRoom = mk1dRoom('SOSIA2');
+    const room: RoomDocument = normalizeRoomDocument({
+      ...baseRoom,
+      players: {
+        ...baseRoom.players,
+        plr_1: {
+          playerId: 'plr_1',
+          trainerName: 'Red',
+          trainerRank: 'rookie',
+          role: 'player',
+          team: [allyPrimary, dittoSlot2],
+          pcBox: [],
+          joinedAt: 1000,
+          updatedAt: 1000,
+          lastPatchId: 'init_p1',
+        },
+      },
+      wildRoster: [foePrimary, foeSlot2],
+      arena: {
+        ...baseRoom.arena,
+        attackerId: 'plr_1:ally-1',
+        defenderId: 'wild:foe-1',
+        defenderModifiers: { strength: 2, defense: -1 },
+        defenderModifierChannels: {
+          strength: { buff: 2, debuff: 0 },
+          defense: { buff: 0, debuff: 1 },
+        },
+        battlefield: {
+          terrain: 'none',
+          attackerHazards: [],
+          defenderHazards: [],
+          attackerScreens: [],
+          defenderScreens: [],
+          battleFormat: '2v2',
+          allySideIds: ['plr_1:ally-1', 'plr_1:ditto-2'],
+          foeSideIds: ['wild:foe-1', 'wild:foe-2'],
+        },
+        pendingEntryAbilities: [imposterPrompt],
+      },
+    });
+
+    // Senza opponentSpecies né speciesMap: salva comunque transformedState reversibile preservando vitality e copia modifierChannels
+    const noSpeciesRes = applyEntryAbilityPromptInRoomDoc(
+      room,
+      'ea-imposter-2v2',
+      undefined,
+      2005,
+    );
+    expect(noSpeciesRes.applied).toBe(true);
+    expect(noSpeciesRes.updatedActorPokemon?.transformedState?.copiedSpeciesId).toBe(
+      targetSpecies.id,
+    );
+    expect(
+      noSpeciesRes.updatedActorPokemon?.transformedState?.originalAttributes.vitality,
+    ).toBe(2);
+    expect(noSpeciesRes.updatedActorPokemon?.attributes.vitality).toBe(2);
+    expect(noSpeciesRes.updatedActorPokemon?.attributes.strength).toBe(4);
+    expect(noSpeciesRes.updatedActorPokemon?.knownMoveIds).toContain('ember');
+    expect(noSpeciesRes.nextArena.attackerModifiers.strength).toBe(2);
+    expect(noSpeciesRes.nextArena.attackerModifierChannels?.strength).toEqual({
+      buff: 2,
+      debuff: 0,
+    });
+    expect(noSpeciesRes.nextArena.attackerModifierChannels?.defense).toEqual({
+      buff: 0,
+      debuff: 1,
+    });
+    expect(hasUndefinedDeep(noSpeciesRes.firestoreFields)).toBe(false);
+
+    // Con speciesMap: risolve opponentSpecies automaticamente e copia anche i tipi
+    const withSpeciesRes = applyEntryAbilityPromptInRoomDoc(
+      room,
+      'ea-imposter-2v2',
+      { speciesMap },
+      2010,
+    );
+    expect(withSpeciesRes.applied).toBe(true);
+    expect(withSpeciesRes.updatedActorPokemon?.transformedState?.copiedTypes).toEqual(
+      targetSpecies.types,
+    );
+    expect(withSpeciesRes.updatedActorPokemon?.attributes.vitality).toBe(2);
+    expect(withSpeciesRes.nextArena.attackerModifierChannels?.strength).toEqual({
+      buff: 2,
+      debuff: 0,
+    });
+
+    // P3-M03: Prepotenza multi-bersaglio su 3 bersagli eterogenei (Inversione, Corpochiaro, standard)
+    const intimActor = mk1dMon('gyara-1', 'Gyarados', { abilityId: 'prepotenza' });
+    const foeContrary = mk1dMon('foe-a', 'Malamar', {
+      abilityId: 'inversione',
+      isWild: true,
+    });
+    const foeImmune = mk1dMon('foe-b', 'Metang', {
+      abilityId: 'corpochiaro',
+      isWild: true,
+    });
+    const foeNormal = mk1dMon('foe-c', 'Machoke', {
+      abilityId: 'overgrow',
+      isWild: true,
+    });
+
+    const intimPrompt: PendingEntryAbilityPrompt = {
+      id: 'ea-intim-multi',
+      combatantRefId: 'plr_1:gyara-1',
+      targetRefIds: ['wild:foe-a', 'wild:foe-b', 'wild:foe-c'],
+      pokemonId: 'gyara-1',
+      pokemonName: 'Gyarados',
+      side: 'attacker',
+      abilityId: 'prepotenza',
+      abilityNameIt: 'Prepotenza',
+      effectKind: 'intimidate',
+      summaryIt: 'Riduce la Forza degli avversari',
+    };
+
+    const intimRes = applyEntryAbilityPromptInArena({
+      arena: {
+        ...createEmptyArenaState(),
+        attackerId: 'plr_1:gyara-1',
+        defenderId: 'wild:foe-a',
+        pendingEntryAbilities: [intimPrompt],
+      },
+      weather: 'none',
+      promptId: 'ea-intim-multi',
+      options: {
+        actorPokemon: intimActor,
+        opponentPokemonsByRef: {
+          'wild:foe-a': foeContrary,
+          'wild:foe-b': foeImmune,
+          'wild:foe-c': foeNormal,
+        },
+      },
+      now: 2025,
+    });
+
+    expect(intimRes.applied).toBe(true);
+    expect(intimRes.immuneTargetRefIds).toEqual(['wild:foe-b']);
+    expect(intimRes.affectedTargetRefIds).toEqual(['wild:foe-a', 'wild:foe-c']);
+    expect(intimRes.nextArena.defenderModifierChannels?.strength).toEqual({
+      buff: 1,
+      debuff: 1,
+    });
+    expect(intimRes.nextArena.defenderModifiers.strength).toBe(0);
+    expect(intimRes.logEntry?.text).toContain('Inversione');
+    expect(intimRes.logEntry?.text).toContain('Metang: immune');
+    expect(intimRes.logEntry?.text).toContain('Machoke: -1 Forza');
+  });
+
+  it('P3-C05 & P3-M05: subentro Multi-KO pulisce uscenti, resetta slot primari e sincronizza wildRoster; deployNpcReplacementInRoomDoc preserva flag di scena e aggiorna battlefield', () => {
+    const allyOut = mk1dMon('ally-out', 'Pikachu', {
+      currentHp: 0,
+      isSeeded: true,
+      flinched: true,
+      substituteHp: 2,
+    });
+    const allyIn = mk1dMon('ally-in', 'Eevee', { currentHp: 6 });
+    const allyKeep = mk1dMon('ally-keep', 'Squirtle', { currentHp: 5 });
+
+    const foeOut = mk1dMon('foe-out', 'Zubat', {
+      currentHp: 0,
+      isWild: true,
+      flinched: true,
+      perishSongRounds: 2,
+    });
+    const foeKeep = mk1dMon('foe-keep', 'Geodude', { currentHp: 5, isWild: true });
+    const npcSub = mk1dMon('npc-sub', 'Arcanine', {
+      currentHp: 7,
+      isWild: true,
+      itemKnockedOff: true,
+      disguiseBroken: true,
+      flinched: true,
+    });
+
+    const npcTrainer: NpcTrainer = {
+      id: 'npc-gym',
+      name: 'Blaine',
+      title: 'Capopalestra',
+      rank: 'standard',
+      team: [npcSub],
+    };
+
+    const baseRoom = mk1dRoom('MKO1D1');
+    const room: RoomDocument = normalizeRoomDocument({
+      ...baseRoom,
+      players: {
+        ...baseRoom.players,
+        plr_1: {
+          playerId: 'plr_1',
+          trainerName: 'Ash',
+          trainerRank: 'rookie',
+          role: 'player',
+          team: [allyOut, allyIn, allyKeep],
+          pcBox: [],
+          joinedAt: 1000,
+          updatedAt: 1000,
+          lastPatchId: 'init_ash',
+        },
+      },
+      wildRoster: [foeOut, foeKeep],
+      npcRoster: [npcTrainer],
+      arena: {
+        ...baseRoom.arena,
+        attackerId: 'plr_1:ally-out',
+        defenderId: 'wild:foe-out',
+        attackerActionNumber: 3,
+        defenderActionNumber: 2,
+        attackerModifiers: { strength: 2 },
+        attackerModifierChannels: { strength: { buff: 2, debuff: 0 } },
+        defenderModifiers: { defense: 1 },
+        defenderModifierChannels: { defense: { buff: 1, debuff: 0 } },
+        battlefield: {
+          terrain: 'none',
+          attackerHazards: [],
+          defenderHazards: [],
+          attackerScreens: [],
+          defenderScreens: [],
+          battleFormat: '2v2',
+          allySideIds: ['plr_1:ally-out', 'plr_1:ally-keep'],
+          foeSideIds: ['wild:foe-out', 'wild:foe-keep'],
+          extraAttackerIds: ['plr_1:ally-keep'],
+          extraDefenderIds: ['wild:foe-keep'],
+        },
+        turnTracker: {
+          ...createDefaultTurnTracker(1),
+          active: true,
+          activeTurnRefId: 'plr_1:ally-out',
+          entries: [
+            {
+              refId: 'plr_1:ally-out',
+              displayName: 'Pikachu',
+              side: 'players',
+              baseInitiative: 4,
+              initiativeDie: 3,
+              initiativeTotal: 7,
+              actionsUsed: 1,
+              turnCompleted: false,
+            },
+            {
+              refId: 'wild:foe-out',
+              displayName: 'Zubat',
+              side: 'foes',
+              baseInitiative: 3,
+              initiativeDie: 2,
+              initiativeTotal: 5,
+              actionsUsed: 0,
+              turnCompleted: false,
+            },
+          ],
+        },
+      },
+    });
+
+    const mkoRes = deployMultiKoReplacementsInRoomDoc(
+      room,
+      {
+        replacements: [
+          {
+            side: 'ally',
+            replacedRefId: 'plr_1:ally-out',
+            replacementRefId: 'plr_1:ally-in',
+            replacementDisplayName: 'Eevee',
+            replacementBaseInitiative: 3,
+            replacementOwnerId: 'plr_1',
+          },
+          {
+            side: 'foe',
+            replacedRefId: 'wild:foe-out',
+            replacementRefId: 'wild:npc-sub',
+            replacementDisplayName: 'Arcanine',
+            replacementBaseInitiative: 4,
+          },
+        ],
+      },
+      'patch_mko_1d',
+      3000,
+    );
+
+    expect(mkoRes.nextArena.attackerId).toBe('plr_1:ally-in');
+    expect(mkoRes.nextArena.defenderId).toBe('wild:npc-sub');
+    expect(mkoRes.nextArena.attackerModifiers).toEqual({});
+    expect(mkoRes.nextArena.attackerModifierChannels).toEqual({});
+    expect(mkoRes.nextArena.attackerActionNumber).toBe(1);
+    expect(mkoRes.nextArena.defenderModifiers).toEqual({});
+    expect(mkoRes.nextArena.defenderModifierChannels).toEqual({});
+    expect(mkoRes.nextArena.defenderActionNumber).toBe(1);
+    expect(mkoRes.nextArena.battlefield?.allySideIds).toEqual([
+      'plr_1:ally-in',
+      'plr_1:ally-keep',
+    ]);
+    expect(mkoRes.nextArena.battlefield?.foeSideIds).toEqual([
+      'wild:npc-sub',
+      'wild:foe-keep',
+    ]);
+    expect(
+      mkoRes.nextArena.turnTracker?.entries.map((e) => e.refId),
+    ).not.toContain('plr_1:ally-out');
+    expect(
+      mkoRes.nextArena.turnTracker?.entries.map((e) => e.refId),
+    ).not.toContain('wild:foe-out');
+
+    const syncedAshTeam = mkoRes.firestoreFields[
+      'players.plr_1.team'
+    ] as PokemonInstance[];
+    const cleanedAllyOut = syncedAshTeam.find((p) => p.instanceId === 'ally-out');
+    expect(cleanedAllyOut?.isSeeded).toBe(false);
+    expect(cleanedAllyOut?.flinched).toBe(false);
+    expect(cleanedAllyOut?.substituteHp).toBeUndefined();
+
+    const syncedWild = mkoRes.firestoreFields.wildRoster as PokemonInstance[];
+    expect(syncedWild.some((p) => p.instanceId === 'npc-sub')).toBe(true);
+    const cleanedFoeOut = syncedWild.find((p) => p.instanceId === 'foe-out');
+    expect(cleanedFoeOut?.flinched).toBe(false);
+    expect(cleanedFoeOut?.perishSongRounds).toBeUndefined();
+    expect(hasUndefinedDeep(mkoRes.firestoreFields)).toBe(false);
+
+    // P3-M05: deployNpcReplacementInRoomDoc preserva i flag di scena sul rientrante e aggiorna i lati battlefield
+    const npcDeploy = deployNpcReplacementInRoomDoc(
+      room,
+      {
+        npcTrainerId: 'npc-gym',
+        nextPokemonId: 'npc-sub',
+        slot: 'defender',
+        replacedCombatantRefId: 'wild:foe-out',
+      },
+      'patch_npc_1d',
+      3050,
+    );
+    expect(npcDeploy.ok).toBe(true);
+    expect(npcDeploy.nextPokemon?.itemKnockedOff).toBe(true);
+    expect(npcDeploy.nextPokemon?.disguiseBroken).toBe(true);
+    expect(npcDeploy.nextPokemon?.flinched).toBe(false);
+    expect(npcDeploy.nextArena?.battlefield?.foeSideIds).toContain(
+      makeCombatantRef('wild', 'npc-sub'),
+    );
+    expect(npcDeploy.nextArena?.battlefield?.foeSideIds).not.toContain(
+      'wild:foe-out',
+    );
+    expect(hasUndefinedDeep(npcDeploy.firestoreFields)).toBe(false);
+  });
+
+  it('P3-M01 & P3-M02: Privazione blocca Vulneropolizza, Sostituto blocca debuff secondari, Uscita d’Emergenza scatta prima di Baccacedro senza doppio trigger ed Erbachiara preserva i buff positivi', () => {
+    const attacker = mk1dMon('atk-m01', 'Weavile');
+    const wpDefender = mk1dMon('def-wp', 'Dragonite', {
+      heldItem: 'vulneropolizza',
+      currentHp: 5,
+    });
+
+    // Privazione rimuove Vulneropolizza sullo stesso colpo -> Vulneropolizza NON deve attivarsi
+    const knockRes = resolveCombatHitResolutionState({
+      arena: createEmptyArenaState(),
+      weather: 'none',
+      payload: {
+        attackerPokemon: attacker,
+        defenderPokemon: wpDefender,
+        netDamage: 3,
+        damageResult: {
+          knockOffDefenderItem: true,
+          consumeDefenderWeaknessPolicy: true,
+        },
+      },
+      now: 4000,
+    });
+    expect(knockRes.defenderPokemon?.itemKnockedOff).toBe(true);
+    expect(knockRes.defenderPokemon?.itemConsumedInBattle).toBeFalsy();
+    expect(knockRes.nextArena.defenderModifiers.strength).toBeUndefined();
+    expect(knockRes.nextArena.defenderModifiers.special).toBeUndefined();
+
+    // Sostituto blocca debuff statistici secondari su mossa non sonora
+    const subDefender = mk1dMon('def-sub', 'Snorlax', {
+      substituteHp: 2,
+      currentHp: 6,
+    });
+    const tackleMove = {
+      id: 'tackle',
+      name: 'Tackle',
+      nameIt: 'Azione',
+      type: 'Normal',
+      category: 'Physical',
+      power: 2,
+    } as unknown as MoveData;
+    const subRes = resolveCombatHitResolutionState({
+      arena: createEmptyArenaState(),
+      weather: 'none',
+      payload: {
+        attackerPokemon: attacker,
+        defenderPokemon: subDefender,
+        move: tackleMove,
+        defenderStatChanges: { defense: -1 },
+        postMoveEffects: {
+          defenderStatBoosts: { strength: -1 },
+          applyLeechSeedToDefender: true,
+        },
+      },
+      now: 4010,
+    });
+    expect(subRes.nextArena.defenderModifiers.defense).toBeUndefined();
+    expect(subRes.nextArena.defenderModifiers.strength).toBeUndefined();
+    expect(subRes.defenderPokemon?.isSeeded).toBeFalsy();
+
+    // Uscita d'Emergenza scatta PRIMA che Baccacedro riporti i PS sopra metà
+    const wimpSpecies = mk1dSpecies('golisopod-test', 'Golisopod', 5);
+    const wimpDefender = mk1dMon('def-wimp', 'Golisopod', {
+      speciesId: wimpSpecies.id,
+      abilityId: 'passoindietro',
+      heldItem: 'baccacedro',
+      attributes: {
+        strength: 3,
+        dexterity: 2,
+        vitality: 3,
+        special: 2,
+        insight: 2,
+      },
+      currentHp: 3,
+    });
+    const wimpRes = resolveCombatHitResolutionState({
+      arena: createEmptyArenaState(),
+      weather: 'none',
+      payload: {
+        attackerPokemon: attacker,
+        defenderPokemon: wimpDefender,
+        defenderSpecies: wimpSpecies,
+        defenderHpBeforeHit: 6,
+        defenderMaxHp: 8,
+        netDamage: 3,
+      },
+      now: 4020,
+    });
+    expect(wimpRes.defenderEmergencyPivotPokemonId).toBe('def-wimp');
+    expect(wimpRes.defenderPokemon?.emergencyExitTriggered).toBe(true);
+    expect(wimpRes.defenderPokemon?.currentHp).toBe(6);
+    expect(wimpRes.defenderPokemon?.itemConsumedInBattle).toBe(true);
+
+    // Se il Pokémon era già <= 50% PS prima del colpo, NON deve scattare Uscita d'Emergenza
+    const alreadyLowRes = resolveCombatHitResolutionState({
+      arena: createEmptyArenaState(),
+      weather: 'none',
+      payload: {
+        attackerPokemon: attacker,
+        defenderPokemon: { ...wimpDefender, currentHp: 2, heldItem: undefined },
+        defenderSpecies: wimpSpecies,
+        defenderHpBeforeHit: 4,
+        defenderMaxHp: 8,
+        damageResult: { triggerDefenderPivot: true },
+      },
+      now: 4025,
+    });
+    expect(alreadyLowRes.defenderEmergencyPivotPokemonId).toBeUndefined();
+
+    // P3-M02: Erbachiara (clearNegativeModifiers) azzera debuff preservando buff positivi
+    const herbAttacker = mk1dMon('atk-herb', 'Cloyster', {
+      heldItem: 'erbachiara',
+      currentHp: 6,
+    });
+    const herbRes = resolveCombatHitResolutionState({
+      arena: {
+        ...createEmptyArenaState(),
+        attackerModifiers: { strength: 1 },
+        attackerModifierChannels: { strength: { buff: 1, debuff: 0 } },
+      },
+      weather: 'none',
+      payload: {
+        attackerPokemon: herbAttacker,
+        attackerStatChanges: { strength: -2 },
+      },
+      now: 4030,
+    });
+    expect(herbRes.attackerPokemon?.itemConsumedInBattle).toBe(true);
+    expect(herbRes.nextArena.attackerModifiers.strength).toBe(1);
+    expect(herbRes.nextArena.attackerModifierChannels?.strength).toEqual({
+      buff: 1,
+      debuff: 0,
+    });
+  });
+
+  it('P3-M04 & P3-M06: applyMultiTargetCombatHitInArena usa il lato reale e canali [-3,+3]; applyBatonPassSwitchInArena aggiorna turnTracker (isPivot), battlefield e resetta ActionNumber', () => {
+    const bossMoxie = mk1dMon('boss-moxie', 'Salamence', {
+      isWild: true,
+      abilityId: 'arroganza',
+    });
+    const hitRes = applyMultiTargetCombatHitInArena({
+      arena: {
+        ...createEmptyArenaState(),
+        attackerId: 'plr_1:ally-1',
+        defenderId: 'wild:boss-moxie',
+        defenderModifiers: { strength: 2 },
+        defenderModifierChannels: { strength: { buff: 2, debuff: 0 } },
+      },
+      existingAttacker: bossMoxie,
+      payload: {
+        attackerRefId: 'wild:boss-moxie',
+        moxieStacksGained: 3,
+        targetResolutions: [
+          { targetRefId: 'plr_1:ally-1', damageDealt: 5, koTriggered: true },
+        ],
+        logEntries: [],
+      },
+      now: 5000,
+    });
+    expect(hitRes.nextArena.attackerModifiers.strength).toBeUndefined();
+    expect(hitRes.nextArena.defenderModifiers.strength).toBe(3);
+    expect(hitRes.nextArena.defenderModifierChannels?.strength).toEqual({
+      buff: 3,
+      debuff: 0,
+    });
+
+    // P3-M06: Staffetta aggiorna turnTracker con isPivot, aggiorna battlefield e resetta ActionNumber a 1
+    const bpOut = mk1dMon('bp-out', 'Ninjask', { substituteHp: 2 });
+    const bpIn = mk1dMon('bp-in', 'Scizor');
+    const bpRes = applyBatonPassSwitchInArena({
+      arena: {
+        ...createEmptyArenaState(),
+        attackerId: 'plr_1:bp-out',
+        defenderId: 'wild:foe-1',
+        attackerActionNumber: 3,
+        attackerModifiers: { strength: 2 },
+        attackerModifierChannels: { strength: { buff: 2, debuff: 0 } },
+        battlefield: {
+          terrain: 'none',
+          attackerHazards: [],
+          defenderHazards: [],
+          attackerScreens: [],
+          defenderScreens: [],
+          battleFormat: '2v2',
+          allySideIds: ['plr_1:bp-out', 'plr_1:ally-2'],
+          foeSideIds: ['wild:foe-1', 'wild:foe-2'],
+        },
+        turnTracker: {
+          ...createDefaultTurnTracker(1),
+          active: true,
+          activeTurnRefId: 'plr_1:bp-out',
+          entries: [
+            {
+              refId: 'plr_1:bp-out',
+              displayName: 'Ninjask',
+              side: 'players',
+              baseInitiative: 6,
+              initiativeDie: 5,
+              initiativeTotal: 11,
+              actionsUsed: 1,
+              turnCompleted: false,
+            },
+          ],
+        },
+      },
+      side: 'attacker',
+      outgoingPokemon: bpOut,
+      incomingPokemon: bpIn,
+      incomingRefId: 'plr_1:bp-in',
+      now: 5010,
+    });
+
+    expect(bpRes.nextArena.attackerId).toBe('plr_1:bp-in');
+    expect(bpRes.nextArena.attackerActionNumber).toBe(1);
+    expect(bpRes.nextArena.attackerModifiers.strength).toBe(2);
+    expect(bpRes.nextArena.battlefield?.allySideIds).toEqual([
+      'plr_1:bp-in',
+      'plr_1:ally-2',
+    ]);
+    const switchedEntry = bpRes.nextArena.turnTracker?.entries.find(
+      (e) => e.refId === 'plr_1:bp-in',
+    );
+    expect(switchedEntry).toBeDefined();
+    expect(switchedEntry?.turnCompleted).toBe(false);
+    expect(
+      bpRes.nextArena.turnTracker?.entries.some((e) => e.refId === 'plr_1:bp-out'),
+    ).toBe(false);
+  });
+
+  it('P3-M07 & P3-M11: applyPokemonPatchInRoomDoc gestisce team mancante e sincronizza npcRoster; applyEndOfRoundTickInArena evita overheal da Parassiseme e logga sul round in chiusura', () => {
+    const npcMon = mk1dMon('npc-sync-1', 'Ninetales', {
+      isWild: true,
+      currentHp: 6,
+    });
+    const baseRoom = mk1dRoom('SYNC1D');
+    const partialRoom: RoomDocument = {
+      ...baseRoom,
+      players: {
+        ...baseRoom.players,
+        broken_plr: {
+          playerId: 'broken_plr',
+          trainerName: 'Parziale',
+          trainerRank: 'rookie',
+          role: 'player',
+          team: undefined as unknown as PokemonInstance[],
+          joinedAt: 1000,
+          updatedAt: 1000,
+          lastPatchId: 'init_b',
+        },
+      },
+      wildRoster: [npcMon],
+      npcRoster: [
+        {
+          id: 'npc-sync',
+          name: 'Lorelei',
+          title: 'Superquattro',
+          rank: 'ace',
+          team: [npcMon],
+        },
+      ],
+    };
+
+    // Bare instanceId attraversa anche i players parziali senza crashare e sincronizza wildRoster + npcRoster
+    const patchRes = applyPokemonPatchInRoomDoc(
+      partialRoom,
+      'npc-sync-1',
+      (p) => ({ ...p, currentHp: 2 }),
+      'patch_npc_sync',
+      6000,
+    );
+    expect(patchRes).not.toBeNull();
+    expect(patchRes?.target).toBe('wild');
+    if (patchRes?.target === 'wild') {
+      expect(patchRes.updatedWildRoster[0].currentHp).toBe(2);
+      expect(patchRes.updatedNpcRoster?.[0].team[0].currentHp).toBe(2);
+      expect(
+        (patchRes.firestoreFields?.npcRoster as NpcTrainer[] | undefined)?.[0]?.team[0]?.currentHp,
+      ).toBe(2);
+      expect(hasUndefinedDeep(patchRes.firestoreFields)).toBe(false);
+    }
+
+    // P3-M11: Parassiseme non fa overheal (con species e senza maxHp/species) e log etichettati sul round in chiusura
+    const normalSpecies = mk1dSpecies('norm-test', 'Eevee', 3);
+    const seededAttacker = mk1dMon('atk-seed', 'Eevee', {
+      speciesId: normalSpecies.id,
+      attributes: {
+        strength: 2,
+        dexterity: 2,
+        vitality: 3,
+        special: 2,
+        insight: 2,
+      },
+      currentHp: 5,
+      isSeeded: true,
+    });
+    const fullHpDefender = mk1dMon('def-leech', 'Snorlax', {
+      speciesId: normalSpecies.id,
+      attributes: {
+        strength: 2,
+        dexterity: 2,
+        vitality: 3,
+        special: 2,
+        insight: 2,
+      },
+      currentHp: 6, // maxHp derivato = baseHp(3) + vitality(3) = 6
+    });
+
+    const eorWithSpecies = applyEndOfRoundTickInArena({
+      arena: { ...createEmptyArenaState(), round: 3 },
+      weather: 'none',
+      attacker: seededAttacker,
+      defender: fullHpDefender,
+      attackerSpecies: normalSpecies,
+      defenderSpecies: normalSpecies,
+      advanceRound: true,
+      rng: () => 0.99,
+      now: 6010,
+    });
+    expect(eorWithSpecies.nextArena.round).toBe(4);
+    expect(eorWithSpecies.updatedAttacker?.currentHp).toBe(3);
+    expect(eorWithSpecies.updatedDefender?.currentHp).toBe(6);
+    expect(eorWithSpecies.nextArena.combatLog.length).toBeGreaterThan(0);
+    for (const entry of eorWithSpecies.nextArena.combatLog) {
+      expect(entry.round).toBe(3);
+    }
+
+    // Beneficiario ferito (5/6 PS) con defenderSpecies recupera solo fino al maxHp derivato (6, non 7)
+    const eorCappedHeal = applyEndOfRoundTickInArena({
+      arena: { ...createEmptyArenaState(), round: 4 },
+      weather: 'none',
+      attacker: seededAttacker,
+      defender: { ...fullHpDefender, currentHp: 5 },
+      attackerSpecies: normalSpecies,
+      defenderSpecies: normalSpecies,
+      advanceRound: true,
+      rng: () => 0.99,
+      now: 6015,
+    });
+    expect(eorCappedHeal.updatedDefender?.currentHp).toBe(6);
+    expect(eorCappedHeal.nextArena.combatLog[0]?.round).toBe(4);
+
+    // Senza defenderSpecies né defenderMaxHp: nessun overheal rispetto ai PS correnti
+    const eorNoSpecies = applyEndOfRoundTickInArena({
+      arena: { ...createEmptyArenaState(), round: 5 },
+      weather: 'none',
+      attacker: seededAttacker,
+      defender: { ...fullHpDefender, currentHp: 5 },
+      attackerSpecies: normalSpecies,
+      advanceRound: true,
+      rng: () => 0.99,
+      now: 6020,
+    });
+    expect(eorNoSpecies.nextArena.round).toBe(6);
+    expect(eorNoSpecies.updatedDefender?.currentHp).toBe(5);
+    expect(eorNoSpecies.nextArena.combatLog[0]?.round).toBe(5);
+  });
+});
+
+describe('Wave 1 — Blocco 1E: Normalizzatori, Snapshot, Economia, Master Edit & Integrità Firestore (roomHelpers)', () => {
+  function hasUndefinedValue(val: unknown): boolean {
+    if (val === undefined) return true;
+    if (val === null || typeof val !== 'object') return false;
+    if (Array.isArray(val)) return val.some(hasUndefinedValue);
+    return Object.values(val as Record<string, unknown>).some(hasUndefinedValue);
+  }
+
+  function make1ePokemon(
+    instanceId: string,
+    nickname: string,
+    overrides: Partial<PokemonInstance> = {},
+  ): PokemonInstance {
+    return {
+      instanceId,
+      speciesId: 'bulbasaur',
+      nickname,
+      rank: 'rookie',
+      abilityId: 'overgrow',
+      nature: 'Calma',
+      isWild: false,
+      attributes: {
+        strength: 2,
+        dexterity: 2,
+        vitality: 3,
+        special: 3,
+        insight: 2,
+      },
+      socialAttributes: {
+        tough: 2,
+        cool: 2,
+        beauty: 2,
+        cute: 2,
+        clever: 2,
+      },
+      skills: { brawl: 1, channel: 1, alert: 1 },
+      currentHp: 6,
+      currentWill: 4,
+      trainingPoints: 0,
+      happiness: 2,
+      loyalty: 2,
+      knownMoveIds: ['tackle'],
+      statuses: [],
+      ...overrides,
+    };
+  }
+
+  function make1eRoom(overrides: Partial<RoomDocument> = {}): RoomDocument {
+    const monA = make1ePokemon('mon-a', 'Bulba');
+    const monB = make1ePokemon('mon-b', 'Ivysaur');
+    return {
+      roomCode: 'PIKA-1234',
+      hostId: 'host-1',
+      createdAt: 1000,
+      updatedAt: 1000,
+      defenseMode: 'videogame',
+      weather: 'none',
+      sceneClock: { ...DEFAULT_SCENE_CLOCK },
+      arena: createEmptyArenaState(),
+      wildRoster: [],
+      npcRoster: [],
+      players: {
+        'host-1': {
+          playerId: 'host-1',
+          trainerName: 'Master',
+          trainerRank: 'starter',
+          role: 'master',
+          team: [],
+          pcBox: [],
+          joinedAt: 1000,
+          updatedAt: 1000,
+          lastPatchId: 'init-host',
+        },
+        p1: {
+          playerId: 'p1',
+          trainerName: 'Ash',
+          trainerRank: 'rookie',
+          role: 'player',
+          team: [monA],
+          pcBox: [],
+          joinedAt: 1000,
+          updatedAt: 1000,
+          lastPatchId: 'init-p1',
+        },
+        p2: {
+          playerId: 'p2',
+          trainerName: 'Misty',
+          trainerRank: 'rookie',
+          role: 'player',
+          team: [monB],
+          pcBox: [],
+          money: 1500,
+          joinedAt: 1000,
+          updatedAt: 1000,
+          lastPatchId: 'init-p2',
+        },
+      },
+      liveBattle: createEmptyLiveBattle(1000),
+      ...overrides,
+    };
+  }
+
+  it('1E.1 (P3-C03 + P3-M09): default ₽2000 nel Tick Nuovo Giorno, no-op su days<=0, deduplica player e trainerOutcomesByPlayer', () => {
+    const room = make1eRoom();
+    const baseOpts = {
+      days: 0,
+      applyLongRest: true,
+      rechargeKeyStone: true,
+      advanceDaycare: false,
+      healLethalDamage: false,
+      consumeRations: false,
+      advanceEggs: false,
+      triggerHoneyGather: false,
+      triggerRegenerator: false,
+      triggerPickup: false,
+    };
+
+    for (const invalidDays of [0, -2, Number.NaN]) {
+      const noopRes = applyManualNewDayTickInRoomDoc(
+        room,
+        {
+          targetPlayerIds: ['p1', 'p2'],
+          options: { ...baseOpts, days: invalidDays },
+          speciesMap,
+        },
+        'patch-noop',
+        5000,
+      );
+      expect(noopRes.applied).toBe(false);
+      expect(noopRes.updatedPlayerIds).toEqual([]);
+      expect(noopRes.nextSceneClock.day).toBe(1);
+      expect(Object.keys(noopRes.firestoreFields)).toEqual([]);
+    }
+
+    const tickRes = applyManualNewDayTickInRoomDoc(
+      room,
+      {
+        targetPlayerIds: ['p1', 'p1', 'p2', 'p2'],
+        options: { ...baseOpts, days: 1 },
+        speciesMap,
+      },
+      'patch-day1',
+      5100,
+    );
+    expect(tickRes.applied).toBe(true);
+    expect(tickRes.updatedPlayerIds).toEqual(['p1', 'p2']);
+    expect(tickRes.firestoreFields['players.p1.money']).toBe(
+      DEFAULT_ROOM_PLAYER_MONEY,
+    );
+    expect(tickRes.firestoreFields['players.p2.money']).toBe(1500);
+    expect(tickRes.report.trainerOutcomesByPlayer?.p1?.trainerName).toBe('Ash');
+    expect(tickRes.report.trainerOutcomesByPlayer?.p2?.trainerName).toBe('Misty');
+    expect(hasUndefinedValue(tickRes.firestoreFields)).toBe(false);
+
+    const healRes = applyPokemonCenterHealInRoomDoc(
+      room,
+      ['p1', 'p1', 'p2'],
+      { speciesMap },
+      'patch-heal',
+      5200,
+    );
+    expect(healRes.healedPlayerIds).toEqual(['p1', 'p2']);
+    expect(healRes.firestoreFields.updatedAt).toBe(5200);
+  });
+
+  it('1E.2 (P3-C04): snapshot round-trip metadati stanza, anti-lockout host e pulizia completa battlefield/residui', () => {
+    const sourceNpc: NpcTrainer = {
+      id: 'npc-1',
+      name: 'Brock',
+      title: 'Capopalestra',
+      rank: 'rookie',
+      team: [make1ePokemon('npc-onix', 'Onix')],
+    };
+    const sourceRoom = make1eRoom({
+      hostId: 'old-host',
+      defenseMode: 'tabletop',
+      weather: 'rain',
+      hideEnemyDetails: true,
+      npcRoster: [sourceNpc],
+      sceneClock: { day: 4, timeOfDay: 'night', environment: 'cave', sceneCount: 3 },
+      lastNewDayReport: {
+        daysAdvanced: 1,
+        summaryLinesIt: ['Giorno 4 completato'],
+        readyToHatchEggIds: [],
+        pickupFinds: [],
+        honeyGatherPokedollars: 0,
+        daycarePaByPokemonId: {},
+        rationsConsumed: 0,
+        warningsIt: [],
+        trainerOutcome: {
+          trainerName: 'Ash',
+          restApplied: true,
+          keyStoneRecharged: true,
+          rationsConsumed: 0,
+          lethalHealedCount: 0,
+          honeyGatherPokedollars: 0,
+          pickupFinds: [],
+          daycarePaByPokemonId: {},
+          readyToHatchEggIds: [],
+          regeneratorHealedByPokemonId: {},
+          warningsIt: [],
+        },
+      },
+      arena: {
+        ...createEmptyArenaState(),
+        allowFreeTransformations: true,
+        freePokeballs: true,
+        lockManualPokedexAdd: true,
+      },
+      players: {
+        'old-host': {
+          playerId: 'old-host',
+          trainerName: 'Old Master',
+          trainerRank: 'starter',
+          role: 'master',
+          team: [],
+          pcBox: [],
+          joinedAt: 1000,
+          updatedAt: 1000,
+          lastPatchId: 'old-h',
+        },
+        p1: {
+          playerId: 'p1',
+          trainerName: 'Ash',
+          trainerRank: 'rookie',
+          role: 'player',
+          team: [make1ePokemon('mon-a', 'Bulba')],
+          pcBox: [],
+          joinedAt: 1000,
+          updatedAt: 1000,
+          lastPatchId: 'old-p1',
+        },
+      },
+    });
+
+    const exportedJson = exportLiveRoomSnapshotJson(sourceRoom);
+    const parsed = parseLiveRoomSnapshotJson(exportedJson);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+
+    expect(parsed.snapshot.roomData.defenseMode).toBe('tabletop');
+    expect(parsed.snapshot.roomData.weather).toBe('rain');
+    expect(parsed.snapshot.roomData.hideEnemyDetails).toBe(true);
+    expect(parsed.snapshot.roomData.masterBattleOptions?.freePokeballs).toBe(true);
+    expect(parsed.snapshot.roomData.lastNewDayReport?.daysAdvanced).toBe(1);
+
+    const legacySnapshot = {
+      ...parsed.snapshot,
+      roomData: {
+        ...parsed.snapshot.roomData,
+      },
+    };
+    delete legacySnapshot.roomData.npcRoster;
+    delete legacySnapshot.roomData.sceneClock;
+
+    const dirtyTargetRoom = make1eRoom({
+      roomCode: 'CHAR-9999',
+      hostId: 'new-host',
+      npcRoster: [sourceNpc],
+      sceneClock: { day: 9, timeOfDay: 'night', environment: 'water', sceneCount: 7 },
+      masterRequest: {
+        id: 'req-old',
+        createdAt: 900,
+        targetPlayerIds: 'all',
+        subject: 'trainer',
+        kind: 'skill_check',
+        reason: 'Vecchia richiesta',
+        completedBy: [],
+      },
+      initiativeOrder: [
+        {
+          refId: 'p1:mon-a',
+          name: 'Bulba',
+          ownerName: 'Ash',
+          initiative: 5,
+          isWild: false,
+        },
+      ],
+      activeTurnIndex: 2,
+      arena: {
+        ...createEmptyArenaState(),
+        battlefield: {
+          terrain: 'grassy',
+          attackerHazards: ['stealth-rock'],
+          defenderHazards: ['spikes'],
+          attackerScreens: ['reflect'],
+          defenderScreens: ['light-screen'],
+          battleFormat: '2v2',
+          allySideIds: ['p1:mon-a', 'p2:mon-b'],
+          foeSideIds: ['wild:w1'],
+          extraAttackerIds: ['p2:mon-b'],
+          extraDefenderIds: ['wild:w2'],
+          attackerTransform: { kind: 'mega' },
+          defenderTransform: { kind: 'dynamax', roundsRemaining: 2 },
+          attackerCover: 'half',
+          defenderCover: 'full',
+          envChallenge: 'sewer',
+          attackerTailwindRounds: 3,
+          defenderTailwindRounds: 2,
+          selectedTargetIds: ['wild:w1'],
+          activeRedirections: [
+            {
+              refId: 'p1:mon-a',
+              side: 'ally',
+              kind: 'follow_me',
+              sourceLabel: 'Sonoqui',
+              round: 1,
+            },
+          ],
+          ballFetchTriggeredByRefIds: ['p1:mon-a'],
+        },
+      },
+    });
+
+    const merged = mergeSnapshotIntoRoomDoc(dirtyTargetRoom, legacySnapshot, 8000);
+    expect(merged.players['new-host']?.role).toBe('master');
+    expect(merged.players['old-host']).toBeUndefined();
+    expect(merged.npcRoster).toEqual([]);
+    expect(merged.sceneClock).toEqual(DEFAULT_SCENE_CLOCK);
+    expect(merged.masterRequest).toBeNull();
+    expect(merged.initiativeOrder).toBeUndefined();
+    expect(merged.activeTurnIndex).toBeUndefined();
+    expect(merged.defenseMode).toBe('tabletop');
+    expect(merged.weather).toBe('rain');
+    expect(merged.hideEnemyDetails).toBe(true);
+    expect(merged.arena.freePokeballs).toBe(true);
+    expect(merged.arena.lockManualPokedexAdd).toBe(true);
+
+    const bf = merged.arena.battlefield;
+    expect(bf?.battleFormat).toBe('1v1');
+    expect(bf?.allySideIds).toEqual([]);
+    expect(bf?.foeSideIds).toEqual([]);
+    expect(bf?.extraAttackerIds).toEqual([]);
+    expect(bf?.extraDefenderIds).toEqual([]);
+    expect(bf?.selectedTargetIds).toEqual([]);
+    expect(bf?.activeRedirections).toEqual([]);
+    expect(bf?.ballFetchTriggeredByRefIds).toEqual([]);
+    expect(bf && 'attackerTransform' in bf).toBe(false);
+    expect(bf && 'defenderTransform' in bf).toBe(false);
+    expect(bf && 'attackerCover' in bf).toBe(false);
+    expect(bf && 'defenderCover' in bf).toBe(false);
+    expect(bf && 'envChallenge' in bf).toBe(false);
+    expect(bf && 'attackerTailwindRounds' in bf).toBe(false);
+    expect(bf && 'defenderTailwindRounds' in bf).toBe(false);
+  });
+
+  it('1E.3 (P3-C06 + P3-N04): sanitizzazione NaN/Infinity, fallback trainingPoints ?? 0 e log narrativo grantVictory', () => {
+    const legacyMon = make1ePokemon('legacy-1', 'LegacyBulba');
+    delete (legacyMon as unknown as Record<string, unknown>).trainingPoints;
+    const room = make1eRoom({
+      players: {
+        ...make1eRoom().players,
+        p1: {
+          ...make1eRoom().players.p1,
+          team: [legacyMon],
+        },
+      },
+    });
+
+    const nanReward = applyGroupRewardInRoomDoc(
+      room,
+      ['p1'],
+      {
+        moneyDelta: Number.NaN,
+        tpDelta: Number.POSITIVE_INFINITY,
+        itemId: 'potion',
+        itemQty: Number.NaN,
+      },
+      () => 'p-nan',
+      6000,
+    );
+    expect(nanReward.affectedCount).toBe(0);
+
+    const validReward = applyGroupRewardInRoomDoc(
+      room,
+      ['p1'],
+      { moneyDelta: 250, tpDelta: 3 },
+      () => 'p-ok',
+      6010,
+    );
+    expect(validReward.updatedEntries.p1?.team[0]?.trainingPoints).toBe(3);
+    expect(validReward.firestoreFields.updatedAt).toBe(6010);
+
+    const battleEnd = completeBattleWithRewardsInRoomDoc(
+      room,
+      {
+        grantRewards: true,
+        moneyDelta: Number.NaN,
+        trainingPointsDelta: 2,
+        grantVictory: true,
+        targetPlayerIds: ['p1'],
+        cleanArena: false,
+      },
+      () => 'p-battle',
+      6020,
+    );
+    const updatedTeam = battleEnd.firestoreFields['players.p1.team'] as
+      | PokemonInstance[]
+      | undefined;
+    expect(updatedTeam?.[0]?.trainingPoints).toBe(2);
+    expect(battleEnd.nextArena.combatLog[0]?.text).toContain(
+      'Vittoria registrata nel diario/log di lotta',
+    );
+
+    const started = applyStartExtendedCheckInRoomDoc(
+      room,
+      { title: 'Scala la rupe', targetSuccesses: 5 },
+      6030,
+    );
+    const contrib = applyExtendedCheckContributionInRoomDoc(
+      { ...room, extendedCheck: started.extendedCheck },
+      {
+        playerId: 'p1',
+        playerName: 'Ash',
+        actorName: 'Bulba',
+        successes: Number.NaN,
+        diceRolled: Number.POSITIVE_INFINITY,
+      },
+      6040,
+    );
+    expect(contrib.ok).toBe(true);
+    expect(contrib.extendedCheck?.currentSuccesses).toBe(0);
+    expect(
+      Number.isFinite(contrib.extendedCheck?.contributions[0]?.diceRolled ?? Number.NaN),
+    ).toBe(true);
+  });
+
+  it('1E.4 (P3-M08 + P3-M13): normalizzatori resilienti, Gare con try/catch e guardia Prova Estesa conclusa', () => {
+    const safePlayer = normalizeRoomPlayerEntry(
+      null as unknown as RoomDocument['players'][string],
+    );
+    expect(safePlayer.trainerName).toBe('');
+    expect(safePlayer.team).toEqual([]);
+
+    const safeMon = normalizePokemonInstance({
+      ...make1ePokemon('m-corrupt', 'Corrupt'),
+      chargingMove: 'invalid' as unknown as PokemonInstance['chargingMove'],
+    });
+    expect(safeMon.chargingMove).toBeNull();
+
+    const safeNpcs = normalizeNpcRoster([
+      null,
+      'corrupt',
+      {
+        id: 'npc-ok',
+        name: 'Brock',
+        title: 'Capopalestra',
+        rank: 'rookie',
+        team: [null, make1ePokemon('np-1', 'Geodude')],
+      },
+    ]);
+    expect(safeNpcs).toHaveLength(1);
+    expect(safeNpcs[0]?.team).toHaveLength(1);
+
+    expect(
+      normalizeMasterRequest({ id: 'r1', kind: 'unknown_kind', reason: 123 }),
+    ).toBeNull();
+    const validReq = normalizeMasterRequest({
+      id: 'r2',
+      kind: 'skill_check',
+      reason: null,
+      targetPlayerIds: 'all',
+      subject: 'trainer',
+      createdAt: 100,
+      completedBy: [],
+    });
+    expect(validReq?.reason).toBe('');
+
+    const arrayPlayersSnapshot = parseLiveRoomSnapshotJson(
+      JSON.stringify({
+        format: 'pokerole-live-room-snapshot',
+        version: '3.0',
+        roomData: { players: [] },
+      }),
+    );
+    expect(arrayPlayersSnapshot.ok).toBe(false);
+
+    const baseRoom = make1eRoom();
+    const normCorruptDoc = normalizeRoomDocument({
+      ...baseRoom,
+      extendedCheck: 'corrupt' as unknown as RoomDocument['extendedCheck'],
+      activeContest: {
+        id: 'c-bad',
+        title: 'Gara',
+        category: 'cool',
+        rank: 'rookie',
+        phase: 'introduction',
+        currentRound: 1,
+        maxRounds: 2,
+        crowdHype: 0,
+        participants: 'not-an-array',
+        activeTurnIndex: 0,
+        appeals: 'not-an-array',
+        updatedAt: 100,
+      } as unknown as RoomDocument['activeContest'],
+    });
+    expect(normCorruptDoc.extendedCheck).toBeNull();
+    expect(Array.isArray(normCorruptDoc.activeContest?.participants)).toBe(true);
+    expect(normCorruptDoc.activeContest?.participants).toEqual([]);
+
+    const contest = createContestState({
+      title: 'Coppa Grazia',
+      category: 'cute',
+      rank: 'rookie',
+      maxRounds: 1,
+      participants: [
+        {
+          id: 'cp-1',
+          refId: 'p1:mon-a',
+          name: 'Bulba',
+          speciesId: 'bulbasaur',
+          ownerPlayerId: 'p1',
+          ownerName: 'Ash',
+          socialStats: { tough: 2, cool: 2, beauty: 2, cute: 3, clever: 2 },
+          performSkill: 2,
+        },
+      ],
+    });
+    const contestRoom: RoomDocument = { ...baseRoom, activeContest: contest };
+    const badIntro = applyContestIntroInRoomDoc(contestRoom, 'missing-id', {}, 7000);
+    expect(badIntro.ok).toBe(false);
+    expect(typeof badIntro.reason).toBe('string');
+
+    const badAppeal = applyContestAppealInRoomDoc(
+      contestRoom,
+      {
+        participantId: 'missing-id',
+        move: { id: 'tackle', name: 'Tackle', nameIt: 'Azione', type: 'Normal', category: 'Physical' },
+      },
+      7010,
+    );
+    expect(badAppeal.ok).toBe(false);
+    expect(typeof badAppeal.reason).toBe('string');
+
+    const badRibbon = applyAwardContestRibbonInRoomDoc(normCorruptDoc, undefined, 'rib-x', 7020);
+    expect(badRibbon.ok).toBe(false);
+
+    const closedExtRes = applyExtendedCheckContributionInRoomDoc(
+      {
+        ...baseRoom,
+        extendedCheck: {
+          id: 'ec-done',
+          title: 'Già completata',
+          targetSuccesses: 3,
+          currentSuccesses: 3,
+          currentRound: 1,
+          status: 'succeeded',
+          contributions: [],
+          createdAt: 100,
+          closedAt: 200,
+        },
+      },
+      {
+        playerId: 'p1',
+        playerName: 'Ash',
+        actorName: 'Bulba',
+        successes: 2,
+        diceRolled: 4,
+      },
+      7030,
+    );
+    expect(closedExtRes.ok).toBe(false);
+    expect(closedExtRes.reason).toContain('già conclusa');
+  });
+
+  it('1E.5 (P3-M10): blocco deposito/scambio su Pokémon in Arena e switch-out/riallineamento su swap e Master move', () => {
+    const monA = make1ePokemon('mon-a', 'Bulba', {
+      flinched: true,
+      isSeeded: true,
+      trappedRounds: 2,
+    });
+    const monB = make1ePokemon('mon-b', 'Squirtle');
+    const monC = make1ePokemon('mon-c', 'Charmander');
+    const monD = make1ePokemon('mon-d', 'Psyduck');
+    const refA = makeCombatantRef('p1', 'mon-a');
+    const tracker = createDefaultTurnTracker(1);
+    tracker.active = true;
+    tracker.activeTurnRefId = refA;
+    tracker.entries = [
+      {
+        refId: refA,
+        ownerId: 'p1',
+        displayName: 'Bulba',
+        side: 'players',
+        baseInitiative: 3,
+        initiativeDie: 4,
+        initiativeTotal: 7,
+        actionsUsed: 0,
+        turnCompleted: false,
+      },
+    ];
+
+    const room = make1eRoom({
+      arena: {
+        ...createEmptyArenaState(),
+        attackerId: refA,
+        attackerModifiers: { strength: 2 },
+        battlefield: {
+          terrain: 'none',
+          attackerHazards: [],
+          defenderHazards: [],
+          attackerScreens: [],
+          defenderScreens: [],
+          battleFormat: '1v1',
+          allySideIds: [refA],
+          foeSideIds: [],
+        },
+        turnTracker: tracker,
+      },
+      players: {
+        ...make1eRoom().players,
+        p1: {
+          ...make1eRoom().players.p1,
+          team: [monA, monB],
+          pcBox: [monC],
+        },
+        p2: {
+          ...make1eRoom().players.p2,
+          team: [monD],
+        },
+      },
+    });
+
+    const depositBlocked = applyDepositPokemonInRoomDoc(room, 'p1', 'mon-a', 'dep-1', 8000);
+    expect(depositBlocked.ok).toBe(false);
+
+    const tradeBlocked = applyPokemonTradeInRoomDoc(
+      room,
+      'p1',
+      'mon-a',
+      'p2',
+      'mon-d',
+      speciesMap,
+      () => 'trd-1',
+      8010,
+    );
+    expect(tradeBlocked.ok).toBe(false);
+
+    const swapRes = applySwapTeamPcBoxInRoomDoc(room, 'p1', 'mon-a', 'mon-c', 'swp-1', 8020);
+    expect(swapRes.ok).toBe(true);
+    const boxedAfterSwap = swapRes.updatedEntry?.pcBox?.find((p) => p.instanceId === 'mon-a');
+    expect(boxedAfterSwap?.flinched).toBe(false);
+    expect(boxedAfterSwap?.isSeeded).toBe(false);
+    expect(boxedAfterSwap?.trappedRounds).toBe(0);
+    expect(swapRes.nextArena?.attackerId).toBe(makeCombatantRef('p1', 'mon-c'));
+    expect(swapRes.firestoreFields?.arena).toBeDefined();
+    expect(swapRes.firestoreFields?.updatedAt).toBe(8020);
+
+    const masterMoveRes = applyMasterMovePlayerPokemonInRoomDoc(
+      room,
+      'p1',
+      'mon-a',
+      'to_pc',
+      'mm-1',
+      8030,
+    );
+    expect(masterMoveRes.ok).toBe(true);
+    expect(masterMoveRes.updatedPokemon?.flinched).toBe(false);
+    expect(masterMoveRes.updatedPokemon?.isSeeded).toBe(false);
+    const realignedArena = masterMoveRes.firestoreFields?.arena as RoomDocument['arena'] | undefined;
+    expect(realignedArena).toBeDefined();
+    expect(realignedArena?.attackerId).toBeNull();
+    expect(realignedArena?.battlefield?.allySideIds).toEqual([]);
+    expect(realignedArena?.turnTracker?.entries).toEqual([]);
+  });
+
+  it('1E.6 (P3-M12 + P3-M14): evoluzione con check inventario/heldItem e sanitizzazione Master Edit', () => {
+    const oldSpecies = speciesMap.bulbasaur as PokemonSpecies;
+    const newSpecies = speciesMap.ivysaur as PokemonSpecies;
+    const room = make1eRoom();
+
+    const missingItemEvo = applyEvolutionInRoomDoc(
+      room,
+      {
+        targetPlayerId: 'p1',
+        pokemonId: 'mon-a',
+        oldSpecies,
+        newSpecies,
+        defenseMode: 'videogame',
+        consumeInventoryItemId: 'leaf-stone',
+      },
+      'evo-fail',
+      9000,
+    );
+    expect(missingItemEvo.ok).toBe(false);
+
+    const noHeldEvo = applyEvolutionInRoomDoc(
+      room,
+      {
+        targetPlayerId: 'p1',
+        pokemonId: 'mon-a',
+        oldSpecies,
+        newSpecies,
+        defenseMode: 'videogame',
+        consumeHeldItem: true,
+      },
+      'evo-no-held',
+      9010,
+    );
+    expect(noHeldEvo.ok).toBe(true);
+    expect(noHeldEvo.messageIt).not.toContain('strumento tenuto consumato');
+
+    const roomWithHeld = make1eRoom({
+      players: {
+        ...room.players,
+        p1: {
+          ...room.players.p1,
+          team: [make1ePokemon('mon-a', 'Bulba', { heldItem: 'everstone' })],
+        },
+      },
+    });
+    const heldEvo = applyEvolutionInRoomDoc(
+      roomWithHeld,
+      {
+        targetPlayerId: 'p1',
+        pokemonId: 'mon-a',
+        oldSpecies,
+        newSpecies,
+        defenseMode: 'videogame',
+        consumeHeldItem: true,
+      },
+      'evo-held',
+      9020,
+    );
+    expect(heldEvo.ok).toBe(true);
+    expect(heldEvo.messageIt).toContain('strumento tenuto consumato');
+    expect(heldEvo.updatedPokemon && 'heldItem' in heldEvo.updatedPokemon).toBe(false);
+    expect(hasUndefinedValue(heldEvo.firestoreFields)).toBe(false);
+
+    const masterPkmnEdit = applyMasterUpdatePlayerPokemonInRoomDoc(
+      roomWithHeld,
+      'p1',
+      'mon-a',
+      { nickname: undefined, heldItem: '' } as unknown as Partial<PokemonInstance>,
+      'team',
+      'me-1',
+      9030,
+    );
+    expect(masterPkmnEdit.ok).toBe(true);
+    expect(masterPkmnEdit.updatedPokemon?.nickname).toBe('Bulba');
+    expect(
+      masterPkmnEdit.updatedPokemon && 'heldItem' in masterPkmnEdit.updatedPokemon,
+    ).toBe(false);
+    expect(masterPkmnEdit.firestoreFields?.updatedAt).toBe(9030);
+
+    const emptyNameOnly = applyMasterUpdatePlayerTrainerInRoomDoc(
+      room,
+      'p1',
+      { trainerName: '   ' },
+      'mt-0',
+      9040,
+    );
+    expect(emptyNameOnly.ok).toBe(false);
+
+    const masterTrainerEdit = applyMasterUpdatePlayerTrainerInRoomDoc(
+      room,
+      'p1',
+      {
+        trainerName: '   ',
+        money: -500,
+        megaCharges: Number.NaN,
+        badges: 0,
+        badgeList: [{ id: 'b1', name: 'Medaglia Sasso', gym: 'Plumbeopoli' }],
+      },
+      'mt-1',
+      9050,
+    );
+    expect(masterTrainerEdit.ok).toBe(true);
+    expect(masterTrainerEdit.updatedEntry?.trainerName).toBe('Ash');
+    expect(masterTrainerEdit.updatedEntry?.money).toBe(0);
+    expect(masterTrainerEdit.updatedEntry?.megaCharges).toBe(0);
+    expect(masterTrainerEdit.updatedEntry?.badges).toBe(1);
+    expect(masterTrainerEdit.firestoreFields?.updatedAt).toBe(9050);
+    expect(hasUndefinedValue(masterTrainerEdit.firestoreFields)).toBe(false);
+  });
+
+  it('1E.7 (P3-N01/N02/N03/N05/N06 + P3-M07): rigenerazione instanceId duplicati, rimozioni inesistenti e persistenza npcRoster in patchRoomPokemonTransaction', async () => {
+    const room = make1eRoom();
+    const collidingWild = make1ePokemon('mon-a', 'WildBulba', { isWild: true });
+
+    const caughtRes = applyCaughtPokemonInRoomDoc(room, 'p1', collidingWild, 'cat-1', 9500);
+    expect(caughtRes.ok).toBe(true);
+    const addedCatch = caughtRes.updatedEntry?.team[1];
+    expect(addedCatch?.isWild).toBe(false);
+    expect(addedCatch?.instanceId).not.toBe('mon-a');
+    expect(caughtRes.firestoreFields?.updatedAt).toBe(9500);
+
+    const giftRes = applyGiftPokemonInRoomDoc(room, 'p1', collidingWild, {}, 'gft-1', 9510);
+    expect(giftRes.ok).toBe(true);
+    const addedGift = giftRes.updatedEntry?.team[1];
+    expect(addedGift?.isWild).toBe(false);
+    expect(addedGift?.instanceId).not.toBe('mon-a');
+    expect(giftRes.firestoreFields?.updatedAt).toBe(9510);
+
+    const removePcMissing = applyRemovePcBoxPokemonInRoomDoc(room, 'p1', 'nonexistent', 'rm-1', 9520);
+    expect(removePcMissing.ok).toBe(false);
+    expect(removePcMissing.firestoreFields).toBeUndefined();
+
+    const removeEggMissing = applyRemoveEggInRoomDoc(room, 'p1', 'egg-missing', 'rm-2', 9530);
+    expect(removeEggMissing.ok).toBe(false);
+    expect(removeEggMissing.firestoreFields).toBeUndefined();
+
+    // P3-M07: patchRoomPokemonTransaction scrive tutto res.firestoreFields incluso npcRoster
+    const npcMon = make1ePokemon('npc-mon-1', 'Onix', { currentHp: 8, isWild: true });
+    const npcRoom = make1eRoom({
+      wildRoster: [npcMon],
+      npcRoster: [
+        {
+          id: 'npc-brock',
+          name: 'Brock',
+          title: 'Capopalestra',
+          rank: 'rookie',
+          team: [npcMon],
+        },
+      ],
+    });
+    const txUpdate = vi.fn();
+    firestoreMocks.runTransaction.mockImplementationOnce(async (_db, callback) =>
+      callback({
+        get: async () => ({
+          exists: () => true,
+          data: () => npcRoom,
+        }),
+        update: txUpdate,
+      }),
+    );
+
+    await patchRoomPokemonTransaction(
+      'PIKA-1234',
+      makeCombatantRef('wild', 'npc-mon-1'),
+      (p) => ({ ...p, currentHp: 2 }),
+      'patch-1e-npc',
+    );
+
+    expect(txUpdate).toHaveBeenCalledTimes(1);
+    const writtenFields = (txUpdate.mock.calls[0]?.[1] ?? {}) as Record<string, unknown>;
+    const writtenWild = writtenFields.wildRoster as PokemonInstance[] | undefined;
+    const writtenNpc = writtenFields.npcRoster as NpcTrainer[] | undefined;
+    expect(writtenWild?.[0]?.currentHp).toBe(2);
+    expect(writtenNpc?.[0]?.team?.[0]?.currentHp).toBe(2);
+    expect(typeof writtenFields.updatedAt).toBe('number');
+    expect(hasUndefinedValue(writtenFields)).toBe(false);
+  });
+});

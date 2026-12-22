@@ -3,7 +3,6 @@ import { persist } from 'zustand/middleware';
 import {
   createDefaultTurnTracker,
   normalizePokedexTracker,
-  normalizeSceneClock,
   type BatonPassPayload,
   type ContestAppealInput,
   type CreateExtendedCheckInput,
@@ -69,14 +68,18 @@ import {
   type RoomEvolutionPayload,
   type RoomLiveBattleState,
   type RoomNameConflict,
+  type RoomPlayerEntry,
   type RoomRole,
   type RoomVitaminPayload,
 } from '../services/roomHelpers';
 import {
+  MASTER_NAME_RESERVED_ERROR,
+  PLAYER_SYNC_DATA_FIELDS,
   addRoomCaughtPokemonTransaction,
   addRoomEggTransaction,
   adjustRoomCombatantActionCountTransaction,
   advanceRoomExtendedCheckRoundTransaction,
+  advanceRoomRoundTransaction,
   appendRoomCombatLogTransaction,
   applyRoomBatonPassSwitchTransaction,
   applyRoomEntryAbilityPromptTransaction,
@@ -86,6 +89,7 @@ import {
   awardRoomContestRibbonTransaction,
   awardRoomPlayerBadgeTransaction,
   awardRoomPlayerRibbonTransaction,
+  buildPlayerSyncFirestoreFields,
   clearRoomExtendedCheckTransaction,
   clearRoomMasterRequestTransaction,
   clearRoomPendingReactionsTransaction,
@@ -116,6 +120,7 @@ import {
   patchRoomPokemonTransaction,
   recordRoomBallFetchTransaction,
   removeRoomEggTransaction,
+  removeRoomNpcTrainerTransaction,
   removeRoomPcBoxPokemonTransaction,
   resolveRoomPendingReactionByIdTransaction,
   resolveRoomPendingReactionTransaction,
@@ -125,24 +130,29 @@ import {
   runRoomGroupRestTransaction,
   runRoomManualNewDayTickTransaction,
   saveRoomCampaignJournalTransaction,
+  saveRoomNpcTrainerTransaction,
   sendRoomMasterRequestTransaction,
   sendWildToRoomArenaTransaction,
   setRoomActiveContestTransaction,
   setRoomBattleFormationTransaction,
   setRoomPendingReactionTransaction,
   setRoomPendingReactionsTransaction,
+  setRoomSceneClockTransaction,
   startRoomExtendedCheckTransaction,
   submitRoomExtendedCheckContributionTransaction,
   subscribeToRoom,
+  swapRoomCombatantsTransaction,
   swapRoomTeamWithPcBoxTransaction,
   syncPlayerEntry,
   tradeRoomPokemonTransaction,
   transferRoomItemTransaction,
   transferRoomMoneyTransaction,
+  updateRoomBattlefieldTransaction,
   updateRoomFields,
   updateRoomPcBoxPokemonTransaction,
   updateRoomTurnTrackerTransaction,
   withdrawRoomPokemonFromPcBoxTransaction,
+  type PlayerSyncDataField,
   type UpdateRoomTurnTrackerParams,
 } from '../services/roomService';
 
@@ -150,72 +160,273 @@ let unsubscribeRoom: (() => void) | null = null;
 let unsubscribeLocalStore: (() => void) | null = null;
 let syncDebounceTimer: ReturnType<typeof setTimeout> | null = null;
 const pendingPatchIds = new Set<string>();
+const MAX_PENDING_PATCH_IDS = 50;
 let lastAppliedRemotePatchId: string | null = null;
+let hasHydratedRemoteSelf = false;
 let suppressLocalSync = false;
+let connectionSeq = 0;
 
-function cancelPendingLocalSync(): void {
+const dirtyLocalFields = new Set<PlayerSyncDataField>();
+let hasPendingLocalSync = false;
+let activeLocalSyncFlushPromise: Promise<{
+  ok: boolean;
+  errorMessage?: string;
+}> | null = null;
+
+function rememberPendingPatchId(patchId: string): void {
+  pendingPatchIds.add(patchId);
+  while (pendingPatchIds.size > MAX_PENDING_PATCH_IDS) {
+    const oldest = pendingPatchIds.values().next().value;
+    if (oldest === undefined) break;
+    pendingPatchIds.delete(oldest);
+  }
+}
+
+function isUnrecoverableListenerError(err: unknown): boolean {
+  if (err && typeof err === 'object' && 'code' in err) {
+    const code = String((err as { code?: unknown }).code);
+    return code === 'permission-denied' || code === 'unauthenticated';
+  }
+  return false;
+}
+
+function cancelPendingLocalSync(options?: { clearDirty?: boolean }): void {
   if (syncDebounceTimer !== null) {
     clearTimeout(syncDebounceTimer);
     syncDebounceTimer = null;
   }
+  if (options?.clearDirty) {
+    dirtyLocalFields.clear();
+    hasPendingLocalSync = false;
+  }
 }
 
-export function applyRemotePlayerSnapshotToGameStore(remoteSelf: {
-  trainerName?: string;
-  trainerRank?: RankId;
-  team: PokemonInstance[];
-  pcBox?: PokemonInstance[];
-  money?: number;
-  inventory?: Record<string, number>;
-  megaCharges?: number;
-  pokedex?: PokedexTracker;
-  eggs?: PokemonEgg[];
-  ribbons?: string[];
-  badges?: number;
-  badgeList?: TrainerBadge[];
-}): void {
+function buildLocalPlayerEntry(
+  roomState: RoomStoreState,
+  patchId: string,
+  now: number,
+): RoomPlayerEntry | null {
+  const existing = roomState.roomDoc?.players?.[roomState.playerId];
+  if (!existing) return null;
+  const freshGame = useGameStore.getState();
+  return {
+    playerId: roomState.playerId,
+    trainerName:
+      freshGame.trainer.name.trim() ||
+      (roomState.role === 'master' ? 'Master' : 'Allenatore'),
+    trainerRank: freshGame.trainer.rank,
+    role: roomState.role ?? 'player',
+    team: freshGame.team,
+    pcBox: freshGame.box,
+    money: freshGame.trainer.money,
+    inventory: freshGame.trainer.inventory,
+    megaCharges: freshGame.trainer.megaCharges,
+    pokedex: freshGame.trainer.pokedex,
+    eggs: freshGame.trainer.eggs,
+    ribbons: freshGame.trainer.ribbons,
+    badges: freshGame.trainer.badges,
+    badgeList: freshGame.trainer.badgeList,
+    joinedAt: existing.joinedAt ?? now,
+    updatedAt: now,
+    lastPatchId: patchId,
+  };
+}
+
+function buildDiffBaseline(
+  entry: RoomPlayerEntry,
+  previousRemote: RoomPlayerEntry,
+  fieldsToSync: ReadonlySet<PlayerSyncDataField>,
+): Partial<RoomPlayerEntry> {
+  if (fieldsToSync.size === 0) {
+    return previousRemote;
+  }
+  const baseline: Partial<RoomPlayerEntry> = { ...previousRemote };
+  for (const field of PLAYER_SYNC_DATA_FIELDS) {
+    if (!fieldsToSync.has(field)) {
+      (baseline as Record<string, unknown>)[field] = entry[field];
+    }
+  }
+  return baseline;
+}
+
+async function flushPendingLocalSync(
+  get: () => RoomStoreState,
+  set: (partial: Partial<RoomStoreState>) => void,
+  options?: {
+    allowWhileDisconnecting?: boolean;
+    silentStatusUpdate?: boolean;
+  },
+): Promise<{ ok: boolean; errorMessage?: string }> {
+  if (activeLocalSyncFlushPromise) {
+    await activeLocalSyncFlushPromise;
+  }
+
+  const hasQueuedWork =
+    syncDebounceTimer !== null ||
+    hasPendingLocalSync ||
+    dirtyLocalFields.size > 0;
+  if (!hasQueuedWork) {
+    return { ok: true };
+  }
+
+  if (syncDebounceTimer !== null) {
+    clearTimeout(syncDebounceTimer);
+    syncDebounceTimer = null;
+  }
+
+  const roomState = get();
+  const targetRoomCode = roomState.roomCode;
+  if (!targetRoomCode) {
+    dirtyLocalFields.clear();
+    hasPendingLocalSync = false;
+    return { ok: true };
+  }
+
+  const previousRemote = roomState.roomDoc?.players?.[roomState.playerId];
+  if (!previousRemote) {
+    hasPendingLocalSync = true;
+    return { ok: false };
+  }
+
+  if (
+    !options?.allowWhileDisconnecting &&
+    roomState.status !== 'connected' &&
+    roomState.status !== 'reconnecting'
+  ) {
+    return { ok: true };
+  }
+
+  const flushingFields = new Set(dirtyLocalFields);
+  dirtyLocalFields.clear();
+  hasPendingLocalSync = false;
+
+  const now = Date.now();
+  const patchId = generatePatchId();
+  const nextEntry = buildLocalPlayerEntry(roomState, patchId, now);
+  if (!nextEntry) {
+    return { ok: true };
+  }
+
+  const diffBaseline = buildDiffBaseline(
+    nextEntry,
+    previousRemote,
+    flushingFields,
+  );
+  const diffFields = buildPlayerSyncFirestoreFields(
+    nextEntry,
+    now,
+    diffBaseline,
+  );
+  if (Object.keys(diffFields).length === 0) {
+    return { ok: true };
+  }
+
+  rememberPendingPatchId(patchId);
+
+  const runFlush = (async (): Promise<{
+    ok: boolean;
+    errorMessage?: string;
+  }> => {
+    try {
+      await syncPlayerEntry(targetRoomCode, nextEntry, diffBaseline);
+      return { ok: true };
+    } catch (err) {
+      pendingPatchIds.delete(patchId);
+      const errorText = formatFirestoreError(err);
+      if (!options?.silentStatusUpdate && get().roomCode === targetRoomCode) {
+        for (const field of flushingFields) {
+          dirtyLocalFields.add(field);
+        }
+        hasPendingLocalSync = true;
+        set({
+          status: 'reconnecting',
+          errorMessage: errorText,
+        });
+      }
+      return { ok: false, errorMessage: errorText };
+    } finally {
+      activeLocalSyncFlushPromise = null;
+    }
+  })();
+
+  activeLocalSyncFlushPromise = runFlush;
+  return runFlush;
+}
+
+export function applyRemotePlayerSnapshotToGameStore(
+  remoteSelf: {
+    trainerName?: string;
+    trainerRank?: RankId;
+    team?: PokemonInstance[];
+    pcBox?: PokemonInstance[];
+    money?: number;
+    inventory?: Record<string, number>;
+    megaCharges?: number;
+    pokedex?: PokedexTracker;
+    eggs?: PokemonEgg[];
+    ribbons?: string[];
+    badges?: number;
+    badgeList?: TrainerBadge[];
+  },
+  skipFields?: ReadonlySet<PlayerSyncDataField>,
+): void {
   suppressLocalSync = true;
   try {
     const localState = useGameStore.getState();
-    const remotePcBox = normalizePcBox(remoteSelf.pcBox);
+    const shouldApply = (field: PlayerSyncDataField): boolean =>
+      !skipFields || !skipFields.has(field);
+
+    const applyTeam = shouldApply('team') && remoteSelf.team !== undefined;
+    const applyPcBox = shouldApply('pcBox');
+    const nextTeam = applyTeam ? remoteSelf.team! : localState.team;
+    const remotePcBox = applyPcBox
+      ? normalizePcBox(remoteSelf.pcBox)
+      : localState.box;
     const hasSelected =
       localState.selectedTeamId &&
-      remoteSelf.team.some(
-        (p) => p.instanceId === localState.selectedTeamId,
-      );
+      nextTeam.some((p) => p.instanceId === localState.selectedTeamId);
+
     useGameStore.setState({
-      team: remoteSelf.team,
-      box: remotePcBox,
-      selectedTeamId: hasSelected
-        ? localState.selectedTeamId
-        : (remoteSelf.team[0]?.instanceId ?? null),
+      ...(applyTeam
+        ? {
+            team: nextTeam,
+            selectedTeamId: hasSelected
+              ? localState.selectedTeamId
+              : (nextTeam[0]?.instanceId ?? null),
+          }
+        : {}),
+      ...(applyPcBox ? { box: remotePcBox } : {}),
       trainer: {
         ...localState.trainer,
-        pcBox: remotePcBox,
-        ...(remoteSelf.trainerName !== undefined
+        ...(applyPcBox ? { pcBox: remotePcBox } : {}),
+        ...(shouldApply('trainerName') && remoteSelf.trainerName !== undefined
           ? { name: remoteSelf.trainerName }
           : {}),
-        ...(remoteSelf.trainerRank !== undefined
+        ...(shouldApply('trainerRank') && remoteSelf.trainerRank !== undefined
           ? { rank: remoteSelf.trainerRank }
           : {}),
-        ...(remoteSelf.money !== undefined ? { money: remoteSelf.money } : {}),
-        ...(remoteSelf.inventory !== undefined
+        ...(shouldApply('money') && remoteSelf.money !== undefined
+          ? { money: remoteSelf.money }
+          : {}),
+        ...(shouldApply('inventory') && remoteSelf.inventory !== undefined
           ? { inventory: remoteSelf.inventory }
           : {}),
-        ...(remoteSelf.megaCharges !== undefined
+        ...(shouldApply('megaCharges') && remoteSelf.megaCharges !== undefined
           ? { megaCharges: remoteSelf.megaCharges }
           : {}),
-        ...(remoteSelf.pokedex !== undefined
+        ...(shouldApply('pokedex') && remoteSelf.pokedex !== undefined
           ? { pokedex: normalizePokedexTracker(remoteSelf.pokedex) }
           : {}),
-        ...(remoteSelf.eggs !== undefined ? { eggs: remoteSelf.eggs } : {}),
-        ...(remoteSelf.ribbons !== undefined
+        ...(shouldApply('eggs') && remoteSelf.eggs !== undefined
+          ? { eggs: remoteSelf.eggs }
+          : {}),
+        ...(shouldApply('ribbons') && remoteSelf.ribbons !== undefined
           ? { ribbons: remoteSelf.ribbons }
           : {}),
-        ...(remoteSelf.badges !== undefined
+        ...(shouldApply('badges') && remoteSelf.badges !== undefined
           ? { badges: remoteSelf.badges }
           : {}),
-        ...(remoteSelf.badgeList !== undefined
+        ...(shouldApply('badgeList') && remoteSelf.badgeList !== undefined
           ? { badgeList: remoteSelf.badgeList }
           : {}),
       },
@@ -225,8 +436,10 @@ export function applyRemotePlayerSnapshotToGameStore(remoteSelf: {
   }
 }
 
-function teardownSubscriptions() {
-  cancelPendingLocalSync();
+function teardownSubscriptions(options?: {
+  preservePendingLocalSync?: boolean;
+}) {
+  cancelPendingLocalSync({ clearDirty: !options?.preservePendingLocalSync });
   if (unsubscribeRoom) {
     unsubscribeRoom();
     unsubscribeRoom = null;
@@ -237,6 +450,7 @@ function teardownSubscriptions() {
   }
   pendingPatchIds.clear();
   lastAppliedRemotePatchId = null;
+  hasHydratedRemoteSelf = false;
 }
 
 interface RoomStoreState {
@@ -431,14 +645,14 @@ interface RoomStoreState {
   removeRoomPcBoxPokemon: (
     instanceId: string,
     targetPlayerId?: string,
-  ) => Promise<void>;
+  ) => Promise<{ ok: boolean; reason?: string }>;
   updateRoomPcBoxPokemon: (
     instanceId: string,
     updater:
       | Partial<PokemonInstance>
       | ((prev: PokemonInstance) => PokemonInstance),
     targetPlayerId?: string,
-  ) => Promise<void>;
+  ) => Promise<{ ok: boolean; reason?: string }>;
 
   addRoomWild: (pokemon: PokemonInstance) => Promise<void>;
   removeRoomWild: (instanceId: string) => Promise<void>;
@@ -632,20 +846,33 @@ function attachRoomListeners(
   roomCode: string,
   set: (partial: Partial<RoomStoreState>) => void,
   get: () => RoomStoreState,
+  options?: {
+    initialSelfPatchId?: string;
+    preservePendingLocalSync?: boolean;
+  },
 ) {
-  if (unsubscribeRoom) {
-    unsubscribeRoom();
-    unsubscribeRoom = null;
-  }
-  if (unsubscribeLocalStore) {
-    unsubscribeLocalStore();
-    unsubscribeLocalStore = null;
+  teardownSubscriptions({
+    preservePendingLocalSync: options?.preservePendingLocalSync,
+  });
+  if (options?.initialSelfPatchId) {
+    rememberPendingPatchId(options.initialSelfPatchId);
+    lastAppliedRemotePatchId = options.initialSelfPatchId;
+    hasHydratedRemoteSelf = true;
   }
 
   unsubscribeRoom = subscribeToRoom(
     roomCode,
     (event) => {
+      const currentState = get();
+
       if (!event.exists || !event.data) {
+        if (event.fromCache || !currentState.isOnline) {
+          set({
+            status: 'reconnecting',
+            isFromCache: true,
+          });
+          return;
+        }
         teardownSubscriptions();
         useGameStore.getState().exitLiveSession();
         set({
@@ -656,6 +883,7 @@ function attachRoomListeners(
           savedRole: null,
           roomDoc: null,
           isFromCache: false,
+          pendingNameConflict: null,
           errorMessage:
             'La stanza non esiste più o è stata chiusa. La tua squadra locale è al sicuro.',
         });
@@ -663,31 +891,59 @@ function attachRoomListeners(
       }
 
       const remoteDoc = event.data;
-      const currentState = get();
       const playerId = currentState.playerId;
       const remoteSelf = remoteDoc.players?.[playerId];
 
-      // Anti-echo: sync remote changes targeting our own team only if they didn't originate here
+      // Anti-echo + merge per campo su edit locali pendenti + idratazione legacy senza lastPatchId
       if (!remoteSelf) {
-        cancelPendingLocalSync();
+        cancelPendingLocalSync({ clearDirty: true });
       } else if (remoteSelf.lastPatchId) {
         if (pendingPatchIds.has(remoteSelf.lastPatchId)) {
           lastAppliedRemotePatchId = remoteSelf.lastPatchId;
+          hasHydratedRemoteSelf = true;
           if (!event.hasPendingWrites) {
             pendingPatchIds.delete(remoteSelf.lastPatchId);
           }
         } else if (remoteSelf.lastPatchId !== lastAppliedRemotePatchId) {
-          cancelPendingLocalSync();
           lastAppliedRemotePatchId = remoteSelf.lastPatchId;
+          hasHydratedRemoteSelf = true;
+          const hasLocalPending =
+            syncDebounceTimer !== null ||
+            hasPendingLocalSync ||
+            dirtyLocalFields.size > 0;
+          if (hasLocalPending) {
+            applyRemotePlayerSnapshotToGameStore(remoteSelf, dirtyLocalFields);
+          } else {
+            applyRemotePlayerSnapshotToGameStore(remoteSelf);
+          }
+        }
+      } else if (!hasHydratedRemoteSelf && lastAppliedRemotePatchId === null) {
+        hasHydratedRemoteSelf = true;
+        const hasLocalPending =
+          syncDebounceTimer !== null ||
+          hasPendingLocalSync ||
+          dirtyLocalFields.size > 0;
+        if (hasLocalPending) {
+          applyRemotePlayerSnapshotToGameStore(remoteSelf, dirtyLocalFields);
+        } else {
           applyRemotePlayerSnapshotToGameStore(remoteSelf);
         }
       }
 
-      const nextStatus: RoomConnectionStatus = !currentState.isOnline
-        ? 'reconnecting'
-        : event.fromCache && !currentState.roomDoc
+      // P4-M09: Alla conferma server senza scritture pendenti, svuota eventuali patchId coalesced
+      if (!event.hasPendingWrites && !event.fromCache) {
+        pendingPatchIds.clear();
+      }
+
+      const nextStatus: RoomConnectionStatus =
+        !currentState.isOnline || event.fromCache
           ? 'reconnecting'
           : 'connected';
+
+      const authoritativeRole: RoomRole =
+        remoteDoc.hostId === playerId || remoteSelf?.role === 'master'
+          ? 'master'
+          : 'player';
 
       useGameStore
         .getState()
@@ -695,36 +951,89 @@ function attachRoomListeners(
 
       set({
         roomDoc: remoteDoc,
+        role: authoritativeRole,
+        ...(currentState.savedRole !== authoritativeRole
+          ? { savedRole: authoritativeRole }
+          : {}),
         isFromCache: event.fromCache,
         status: nextStatus,
         errorMessage: null,
       });
+
+      if (
+        !event.fromCache &&
+        currentState.isOnline &&
+        hasPendingLocalSync &&
+        syncDebounceTimer === null
+      ) {
+        void flushPendingLocalSync(get, set);
+      }
     },
     (err) => {
+      teardownSubscriptions({ preservePendingLocalSync: true });
+      const unrecoverable = isUnrecoverableListenerError(err);
       set({
-        status: get().isOnline ? 'error' : 'reconnecting',
+        status: unrecoverable ? 'error' : 'reconnecting',
         errorMessage: formatFirestoreError(err),
       });
     },
   );
 
-  // Local -> Remote auto-sync (debounced partial update of players.{playerId})
+  // Local -> Remote auto-sync (debounced field-level diff update of players.{playerId})
   unsubscribeLocalStore = useGameStore.subscribe((state, prevState) => {
     if (suppressLocalSync) return;
-    const teamChanged = state.team !== prevState.team;
-    const boxChanged = state.box !== prevState.box;
-    const trainerChanged =
-      state.trainer.name !== prevState.trainer.name ||
-      state.trainer.rank !== prevState.trainer.rank ||
-      state.trainer.money !== prevState.trainer.money ||
-      state.trainer.inventory !== prevState.trainer.inventory ||
-      state.trainer.megaCharges !== prevState.trainer.megaCharges ||
-      state.trainer.pokedex !== prevState.trainer.pokedex ||
-      state.trainer.eggs !== prevState.trainer.eggs ||
-      state.trainer.ribbons !== prevState.trainer.ribbons ||
-      state.trainer.badges !== prevState.trainer.badges ||
-      state.trainer.badgeList !== prevState.trainer.badgeList;
-    if (!teamChanged && !boxChanged && !trainerChanged) return;
+    let changed = false;
+    if (state.team !== prevState.team) {
+      dirtyLocalFields.add('team');
+      changed = true;
+    }
+    if (state.box !== prevState.box) {
+      dirtyLocalFields.add('pcBox');
+      changed = true;
+    }
+    if (state.trainer.name !== prevState.trainer.name) {
+      dirtyLocalFields.add('trainerName');
+      changed = true;
+    }
+    if (state.trainer.rank !== prevState.trainer.rank) {
+      dirtyLocalFields.add('trainerRank');
+      changed = true;
+    }
+    if (state.trainer.money !== prevState.trainer.money) {
+      dirtyLocalFields.add('money');
+      changed = true;
+    }
+    if (state.trainer.inventory !== prevState.trainer.inventory) {
+      dirtyLocalFields.add('inventory');
+      changed = true;
+    }
+    if (state.trainer.megaCharges !== prevState.trainer.megaCharges) {
+      dirtyLocalFields.add('megaCharges');
+      changed = true;
+    }
+    if (state.trainer.pokedex !== prevState.trainer.pokedex) {
+      dirtyLocalFields.add('pokedex');
+      changed = true;
+    }
+    if (state.trainer.eggs !== prevState.trainer.eggs) {
+      dirtyLocalFields.add('eggs');
+      changed = true;
+    }
+    if (state.trainer.ribbons !== prevState.trainer.ribbons) {
+      dirtyLocalFields.add('ribbons');
+      changed = true;
+    }
+    if (state.trainer.badges !== prevState.trainer.badges) {
+      dirtyLocalFields.add('badges');
+      changed = true;
+    }
+    if (state.trainer.badgeList !== prevState.trainer.badgeList) {
+      dirtyLocalFields.add('badgeList');
+      changed = true;
+    }
+    if (!changed) return;
+
+    hasPendingLocalSync = true;
 
     if (syncDebounceTimer !== null) {
       clearTimeout(syncDebounceTimer);
@@ -732,52 +1041,231 @@ function attachRoomListeners(
 
     syncDebounceTimer = setTimeout(() => {
       syncDebounceTimer = null;
-      const roomState = get();
-      if (
-        !roomState.roomCode ||
-        !roomState.roomDoc ||
-        !roomState.roomDoc.players?.[roomState.playerId] ||
-        (roomState.status !== 'connected' && roomState.status !== 'reconnecting')
-      ) {
-        return;
-      }
-
-      const freshGame = useGameStore.getState();
-      const patchId = generatePatchId();
-      pendingPatchIds.add(patchId);
-      const existingJoinedAt =
-        roomState.roomDoc.players[roomState.playerId]?.joinedAt ?? Date.now();
-      const now = Date.now();
-
-      void syncPlayerEntry(roomState.roomCode, {
-        playerId: roomState.playerId,
-        trainerName:
-          freshGame.trainer.name.trim() ||
-          (roomState.role === 'master' ? 'Master' : 'Allenatore'),
-        trainerRank: freshGame.trainer.rank,
-        role: roomState.role ?? 'player',
-        team: freshGame.team,
-        pcBox: freshGame.box,
-        money: freshGame.trainer.money,
-        inventory: freshGame.trainer.inventory,
-        megaCharges: freshGame.trainer.megaCharges,
-        pokedex: freshGame.trainer.pokedex,
-        eggs: freshGame.trainer.eggs,
-        ribbons: freshGame.trainer.ribbons,
-        badges: freshGame.trainer.badges,
-        badgeList: freshGame.trainer.badgeList,
-        joinedAt: existingJoinedAt,
-        updatedAt: now,
-        lastPatchId: patchId,
-      }).catch((err) => {
-        pendingPatchIds.delete(patchId);
-        set({
-          status: get().isOnline ? 'reconnecting' : 'reconnecting',
-          errorMessage: formatFirestoreError(err),
-        });
-      });
+      void flushPendingLocalSync(get, set);
     }, 250);
   });
+}
+
+async function executeJoinRoom(
+  rawCode: string,
+  trainerNameOverride: string | undefined,
+  options:
+    | {
+        requireReclaimConfirmation?: boolean;
+        confirmReclaimExistingName?: boolean;
+      }
+    | undefined,
+  seq: number,
+  set: (partial: Partial<RoomStoreState>) => void,
+  get: () => RoomStoreState,
+): Promise<boolean> {
+  const prevState = get();
+  if (
+    prevState.roomCode &&
+    (prevState.status === 'connected' || prevState.status === 'reconnecting') &&
+    (syncDebounceTimer !== null ||
+      hasPendingLocalSync ||
+      dirtyLocalFields.size > 0)
+  ) {
+    teardownSubscriptions({ preservePendingLocalSync: true });
+    await flushPendingLocalSync(get, set, {
+      allowWhileDisconnecting: true,
+      silentStatusUpdate: true,
+    });
+    if (seq !== connectionSeq) return false;
+  }
+
+  teardownSubscriptions();
+  set({
+    status: 'connecting',
+    roomCode: null,
+    role: null,
+    roomDoc: null,
+    isFromCache: false,
+    errorMessage: null,
+    pendingNameConflict: null,
+  });
+
+  const game = useGameStore.getState();
+  const localTrainer = game.liveBackup?.trainer ?? game.trainer;
+  const playerId = get().playerId;
+
+  try {
+    // Si carica solo lo stato salvato su Firestore: la squadra locale
+    // non viene mai scritta nella stanza.
+    const joinResult = await joinLiveRoom({
+      roomCode: rawCode,
+      playerId,
+      trainerName: trainerNameOverride?.trim() || localTrainer.name,
+      trainerRank: localTrainer.rank,
+      requireReclaimConfirmation: options?.requireReclaimConfirmation,
+      confirmReclaimExistingName: options?.confirmReclaimExistingName,
+    });
+
+    if (seq !== connectionSeq) return false;
+
+    if (!joinResult.ok) {
+      teardownSubscriptions();
+      if (useGameStore.getState().liveBackup) {
+        useGameStore.getState().exitLiveSession();
+      }
+      if (joinResult.nameConflict.role === 'master') {
+        set({
+          status: 'error',
+          roomCode: null,
+          role: null,
+          roomDoc: null,
+          isFromCache: false,
+          pendingNameConflict: null,
+          errorMessage: MASTER_NAME_RESERVED_ERROR,
+        });
+        return false;
+      }
+      set({
+        status: 'disconnected',
+        roomCode: null,
+        role: null,
+        roomDoc: null,
+        isFromCache: false,
+        pendingNameConflict: joinResult.nameConflict,
+        errorMessage: null,
+      });
+      return false;
+    }
+
+    const { roomCode, roomDoc, playerId: effectiveId } = joinResult;
+    const role: RoomRole =
+      roomDoc.hostId === effectiveId ||
+      (joinResult.role === 'master' &&
+        roomDoc.players[effectiveId]?.role === 'master')
+        ? 'master'
+        : 'player';
+
+    const self = roomDoc.players[effectiveId];
+
+    useGameStore.getState().enterLiveSession({
+      team: self?.team ?? [],
+      pcBox: normalizePcBox(self?.pcBox),
+      trainerName: self?.trainerName ?? localTrainer.name,
+      trainerRank: self?.trainerRank ?? localTrainer.rank,
+      money: self?.money,
+      inventory: self?.inventory,
+      megaCharges: self?.megaCharges,
+      pokedex: self?.pokedex,
+      eggs: self?.eggs,
+      ribbons: self?.ribbons,
+      badges: self?.badges,
+      badgeList: self?.badgeList,
+    });
+
+    set({
+      playerId: effectiveId,
+      status: 'connected',
+      roomCode,
+      role,
+      savedRoomCode: roomCode,
+      savedRole: role,
+      roomDoc,
+      isFromCache: false,
+      errorMessage: null,
+      pendingNameConflict: null,
+    });
+
+    attachRoomListeners(roomCode, set, get, {
+      initialSelfPatchId: self?.lastPatchId,
+    });
+    return true;
+  } catch (err) {
+    if (seq !== connectionSeq) return false;
+    teardownSubscriptions();
+    if (useGameStore.getState().liveBackup) {
+      useGameStore.getState().exitLiveSession();
+    }
+    set({
+      status: 'error',
+      roomCode: null,
+      role: null,
+      roomDoc: null,
+      isFromCache: false,
+      pendingNameConflict: null,
+      errorMessage: formatFirestoreError(err),
+    });
+    return false;
+  }
+}
+
+const MASTER_ONLY_ERROR = 'Azione consentita solo al Master della stanza.';
+const OWNERSHIP_ONLY_ERROR =
+  'Puoi modificare solo il tuo allenatore e la tua squadra.';
+
+function requireMasterRole(
+  state: RoomStoreState,
+  set: (partial: Partial<RoomStoreState>) => void,
+): boolean {
+  if (state.role === 'master') return true;
+  set({ errorMessage: MASTER_ONLY_ERROR });
+  return false;
+}
+
+function requirePlayerOwnership(
+  state: RoomStoreState,
+  set: (partial: Partial<RoomStoreState>) => void,
+  targetPlayerId: string | null | undefined,
+): boolean {
+  if (state.role === 'master') return true;
+  if (targetPlayerId && targetPlayerId === state.playerId) return true;
+  set({ errorMessage: OWNERSHIP_ONLY_ERROR });
+  return false;
+}
+
+function isPokemonRefAllowedForPlayer(
+  state: RoomStoreState,
+  refId: string,
+): boolean {
+  if (state.role === 'master') return true;
+  const playerId = state.playerId;
+  if (refId.startsWith(`${playerId}:`)) return true;
+
+  const roomDoc = state.roomDoc;
+  const ownTeam = roomDoc?.players?.[playerId]?.team ?? [];
+  if (!refId.includes(':') && ownTeam.some((p) => p.instanceId === refId)) {
+    return true;
+  }
+
+  const arena = roomDoc?.arena;
+  if (!arena) return false;
+  if (arena.attackerId === refId || arena.defenderId === refId) return true;
+
+  const bf = arena.battlefield;
+  if (bf) {
+    if (bf.selectedTargetIds?.includes(refId)) return true;
+    if (bf.allySideIds?.includes(refId)) return true;
+    if (bf.foeSideIds?.includes(refId)) return true;
+    if (bf.extraAttackerIds?.includes(refId)) return true;
+    if (bf.extraDefenderIds?.includes(refId)) return true;
+  }
+
+  if (arena.turnTracker?.entries?.some((e) => e.refId === refId)) {
+    return true;
+  }
+
+  if (
+    arena.pendingReaction &&
+    (arena.pendingReaction.attackerRefId === refId ||
+      arena.pendingReaction.defenderRefId === refId)
+  ) {
+    return true;
+  }
+
+  if (
+    arena.pendingReactions?.some(
+      (r) => r.attackerRefId === refId || r.defenderRefId === refId,
+    )
+  ) {
+    return true;
+  }
+
+  return false;
 }
 
 async function runRoomMutation(
@@ -820,18 +1308,96 @@ export const useRoomStore = create<RoomStoreState>()(
 
       setOnlineStatus: (online) => {
         const cur = get();
-        const nextStatus: RoomConnectionStatus =
-          cur.roomCode && (cur.status === 'connected' || cur.status === 'reconnecting')
-            ? online
-              ? 'connected'
-              : 'reconnecting'
-            : cur.status;
-        set({ isOnline: online, status: nextStatus });
+        if (!online) {
+          const nextStatus: RoomConnectionStatus =
+            cur.roomCode &&
+            (cur.status === 'connected' || cur.status === 'reconnecting')
+              ? 'reconnecting'
+              : cur.status;
+          set({ isOnline: false, status: nextStatus });
+          return;
+        }
+
+        const activeCode = cur.roomCode ?? cur.savedRoomCode;
+        if (!activeCode) {
+          set({ isOnline: true });
+          return;
+        }
+
+        const canBeConnected = Boolean(
+          cur.roomCode &&
+            unsubscribeRoom !== null &&
+            cur.roomDoc !== null &&
+            !cur.isFromCache &&
+            (cur.status === 'connected' || cur.status === 'reconnecting'),
+        );
+
+        if (canBeConnected) {
+          set({ isOnline: true, status: 'connected' });
+          if (hasPendingLocalSync && syncDebounceTimer === null) {
+            void flushPendingLocalSync(get, set);
+          }
+          return;
+        }
+
+        const needsListenerRecovery =
+          unsubscribeRoom === null || cur.status === 'error';
+
+        if (needsListenerRecovery) {
+          if (cur.roomCode) {
+            const normalized = normalizeRoomCode(cur.roomCode);
+            set({
+              isOnline: true,
+              status: 'reconnecting',
+              roomCode: normalized,
+              role: cur.role ?? cur.savedRole ?? 'player',
+            });
+            attachRoomListeners(normalized, set, get, {
+              preservePendingLocalSync: true,
+            });
+          } else {
+            set({ isOnline: true });
+            void get().reconnectSavedRoom();
+          }
+          return;
+        }
+
+        set({
+          isOnline: true,
+          status: cur.roomCode ? 'reconnecting' : cur.status,
+        });
       },
 
       createRoom: async (trainerNameOverride) => {
+        const seq = ++connectionSeq;
+        const prevState = get();
+
+        if (
+          prevState.roomCode &&
+          (prevState.status === 'connected' ||
+            prevState.status === 'reconnecting') &&
+          (syncDebounceTimer !== null ||
+            hasPendingLocalSync ||
+            dirtyLocalFields.size > 0)
+        ) {
+          teardownSubscriptions({ preservePendingLocalSync: true });
+          await flushPendingLocalSync(get, set, {
+            allowWhileDisconnecting: true,
+            silentStatusUpdate: true,
+          });
+          if (seq !== connectionSeq) return false;
+        }
+
         teardownSubscriptions();
-        set({ status: 'connecting', errorMessage: null });
+        set({
+          status: 'connecting',
+          roomCode: null,
+          role: null,
+          roomDoc: null,
+          isFromCache: false,
+          errorMessage: null,
+          pendingNameConflict: null,
+        });
 
         const game = useGameStore.getState();
         const playerId = get().playerId;
@@ -849,12 +1415,9 @@ export const useRoomStore = create<RoomStoreState>()(
             defenseMode: game.defenseMode,
           });
 
+          if (seq !== connectionSeq) return false;
+
           const self = roomDoc.players[playerId];
-          const selfPatch = self?.lastPatchId;
-          if (selfPatch) {
-            pendingPatchIds.add(selfPatch);
-            lastAppliedRemotePatchId = selfPatch;
-          }
 
           useGameStore.getState().enterLiveSession({
             team: self?.team ?? [],
@@ -880,13 +1443,26 @@ export const useRoomStore = create<RoomStoreState>()(
             roomDoc,
             isFromCache: false,
             errorMessage: null,
+            pendingNameConflict: null,
           });
 
-          attachRoomListeners(roomCode, set, get);
+          attachRoomListeners(roomCode, set, get, {
+            initialSelfPatchId: self?.lastPatchId,
+          });
           return true;
         } catch (err) {
+          if (seq !== connectionSeq) return false;
+          teardownSubscriptions();
+          if (useGameStore.getState().liveBackup) {
+            useGameStore.getState().exitLiveSession();
+          }
           set({
             status: 'error',
+            roomCode: null,
+            role: null,
+            roomDoc: null,
+            isFromCache: false,
+            pendingNameConflict: null,
             errorMessage: formatFirestoreError(err),
           });
           return false;
@@ -894,125 +1470,47 @@ export const useRoomStore = create<RoomStoreState>()(
       },
 
       joinRoom: async (rawCode, trainerNameOverride, options) => {
-        teardownSubscriptions();
-        set({
-          status: 'connecting',
-          errorMessage: null,
-          pendingNameConflict: null,
-        });
-
-        const game = useGameStore.getState();
-        const localTrainer = game.liveBackup?.trainer ?? game.trainer;
-        const playerId = get().playerId;
-
-        try {
-          // Si carica solo lo stato salvato su Firestore: la squadra locale
-          // non viene mai scritta nella stanza.
-          const joinResult = await joinLiveRoom({
-            roomCode: rawCode,
-            playerId,
-            trainerName: trainerNameOverride?.trim() || localTrainer.name,
-            trainerRank: localTrainer.rank,
-            requireReclaimConfirmation: options?.requireReclaimConfirmation,
-            confirmReclaimExistingName: options?.confirmReclaimExistingName,
-          });
-
-          if (!joinResult.ok) {
-            set({
-              status: 'disconnected',
-              pendingNameConflict: joinResult.nameConflict,
-              errorMessage: null,
-            });
-            return false;
-          }
-
-          const { roomCode, role, roomDoc, playerId: effectiveId } = joinResult;
-
-          const self = roomDoc.players[effectiveId];
-          if (self?.lastPatchId) {
-            pendingPatchIds.add(self.lastPatchId);
-            lastAppliedRemotePatchId = self.lastPatchId;
-          }
-
-          useGameStore.getState().enterLiveSession({
-            team: self?.team ?? [],
-            pcBox: normalizePcBox(self?.pcBox),
-            trainerName: self?.trainerName ?? localTrainer.name,
-            trainerRank: self?.trainerRank ?? localTrainer.rank,
-            money: self?.money,
-            inventory: self?.inventory,
-            megaCharges: self?.megaCharges,
-            pokedex: self?.pokedex,
-            eggs: self?.eggs,
-            ribbons: self?.ribbons,
-            badges: self?.badges,
-            badgeList: self?.badgeList,
-          });
-
-          set({
-            playerId: effectiveId,
-            status: 'connected',
-            roomCode,
-            role,
-            savedRoomCode: roomCode,
-            savedRole: role,
-            roomDoc,
-            isFromCache: false,
-            errorMessage: null,
-            pendingNameConflict: null,
-          });
-
-          attachRoomListeners(roomCode, set, get);
-          return true;
-        } catch (err) {
-          set({
-            status: 'error',
-            errorMessage: formatFirestoreError(err),
-          });
-          return false;
-        }
+        const seq = ++connectionSeq;
+        return executeJoinRoom(
+          rawCode,
+          trainerNameOverride,
+          options,
+          seq,
+          set,
+          get,
+        );
       },
 
       leaveRoom: async () => {
+        const seq = ++connectionSeq;
         const { roomCode, playerId, status } = get();
-
-        // Invia subito eventuali modifiche in attesa alla stanza (non si perdono).
-        if (
+        const shouldFlush = Boolean(
           roomCode &&
-          (status === 'connected' || status === 'reconnecting') &&
-          syncDebounceTimer !== null
-        ) {
-          clearTimeout(syncDebounceTimer);
-          syncDebounceTimer = null;
-          const fresh = useGameStore.getState();
-          const roomState = get();
-          const prev = roomState.roomDoc?.players?.[playerId];
-          if (prev) {
-            await syncPlayerEntry(roomCode, {
-              playerId,
-              trainerName:
-                fresh.trainer.name.trim() ||
-                (roomState.role === 'master' ? 'Master' : 'Allenatore'),
-              trainerRank: fresh.trainer.rank,
-              role: roomState.role ?? 'player',
-              team: fresh.team,
-              pcBox: fresh.box,
-              money: fresh.trainer.money,
-              inventory: fresh.trainer.inventory,
-              megaCharges: fresh.trainer.megaCharges,
-              pokedex: fresh.trainer.pokedex,
-              eggs: fresh.trainer.eggs,
-              ribbons: fresh.trainer.ribbons,
-              badges: fresh.trainer.badges,
-              badgeList: fresh.trainer.badgeList,
-              joinedAt: prev.joinedAt ?? Date.now(),
-              updatedAt: Date.now(),
-              lastPatchId: generatePatchId(),
-            }).catch(() => {});
+            (status === 'connected' || status === 'reconnecting') &&
+            (syncDebounceTimer !== null ||
+              hasPendingLocalSync ||
+              dirtyLocalFields.size > 0),
+        );
+
+        // Ferma prima i listener così nessun evento remoto o nuovo debounce interferisce col flush
+        teardownSubscriptions({ preservePendingLocalSync: true });
+
+        let flushErrorMessage: string | null = null;
+        if (shouldFlush) {
+          const flushRes = await flushPendingLocalSync(get, set, {
+            allowWhileDisconnecting: true,
+            silentStatusUpdate: true,
+          });
+          if (!flushRes.ok) {
+            flushErrorMessage =
+              flushRes.errorMessage ??
+              'Impossibile completare la sincronizzazione finale prima di uscire dalla stanza.';
           }
         }
 
-        teardownSubscriptions();
+        if (seq !== connectionSeq) return;
+
+        cancelPendingLocalSync({ clearDirty: true });
 
         set({
           status: 'disconnected',
@@ -1022,30 +1520,49 @@ export const useRoomStore = create<RoomStoreState>()(
           savedRole: null,
           roomDoc: null,
           isFromCache: false,
-          errorMessage: null,
+          pendingNameConflict: null,
+          errorMessage: flushErrorMessage,
         });
 
         // Ripristina la sessione locale (squadra e profilo da localStorage)
         useGameStore.getState().exitLiveSession();
 
-        // Ensure local Arena fallback IDs remain valid offline
+        // Ensure local Arena fallback IDs remain valid offline (including local NPC roster)
         const local = useGameStore.getState();
         const localTeamIds = new Set(local.team.map((p) => p.instanceId));
         const localWildIds = new Set(local.wildRoster.map((w) => w.instanceId));
-        const allLocalIds = new Set([...localTeamIds, ...localWildIds]);
+        const localNpcIds = new Set(
+          local.npcRoster.flatMap((npc) => npc.team.map((p) => p.instanceId)),
+        );
+        const allLocalIds = new Set([
+          ...localTeamIds,
+          ...localWildIds,
+          ...localNpcIds,
+        ]);
 
-        if (
-          (local.arena.attackerId && !allLocalIds.has(local.arena.attackerId)) ||
-          (local.arena.defenderId && !allLocalIds.has(local.arena.defenderId))
-        ) {
+        const attackerInvalid = Boolean(
+          local.arena.attackerId && !allLocalIds.has(local.arena.attackerId),
+        );
+        const defenderInvalid = Boolean(
+          local.arena.defenderId && !allLocalIds.has(local.arena.defenderId),
+        );
+
+        if (attackerInvalid || defenderInvalid) {
+          const nextAttackerId = attackerInvalid
+            ? (local.team[0]?.instanceId ?? null)
+            : local.arena.attackerId;
+          const nextDefenderId = defenderInvalid
+            ? (local.wildRoster[0]?.instanceId ??
+                local.npcRoster[0]?.team[0]?.instanceId ??
+                local.team.find((p) => p.instanceId !== nextAttackerId)
+                  ?.instanceId ??
+                null)
+            : local.arena.defenderId;
           useGameStore.setState({
             arena: {
               ...local.arena,
-              attackerId: local.team[0]?.instanceId ?? null,
-              defenderId:
-                local.wildRoster[0]?.instanceId ??
-                local.team[1]?.instanceId ??
-                null,
+              attackerId: nextAttackerId,
+              defenderId: nextDefenderId,
             },
           });
         }
@@ -1058,9 +1575,15 @@ export const useRoomStore = create<RoomStoreState>()(
 
       reconnectSavedRoom: async () => {
         const { savedRoomCode, savedRole, status, isOnline } = get();
-        if (!savedRoomCode || status === 'connected' || status === 'connecting') {
+        if (
+          !savedRoomCode ||
+          status === 'connected' ||
+          status === 'connecting' ||
+          (status === 'reconnecting' && unsubscribeRoom !== null)
+        ) {
           return;
         }
+        const seq = ++connectionSeq;
         const normalized = normalizeRoomCode(savedRoomCode);
         if (!isOnline) {
           const gameState = useGameStore.getState();
@@ -1082,20 +1605,37 @@ export const useRoomStore = create<RoomStoreState>()(
               suppressLocalSync = false;
             }
           }
+          if (seq !== connectionSeq) return;
           set({
             status: 'reconnecting',
             roomCode: normalized,
             role: savedRole ?? 'player',
+            errorMessage: null,
+            pendingNameConflict: null,
           });
-          attachRoomListeners(normalized, set, get);
+          attachRoomListeners(normalized, set, get, {
+            preservePendingLocalSync: true,
+          });
           return;
         }
 
-        const ok = await get().joinRoom(normalized);
+        const ok = await executeJoinRoom(
+          normalized,
+          undefined,
+          undefined,
+          seq,
+          set,
+          get,
+        );
+        if (seq !== connectionSeq) return;
         if (!ok && get().status === 'error') {
           // If the saved room was deleted cleanly, return quietly to offline mode
           const msg = get().errorMessage ?? '';
           if (msg.includes('Stanza non trovata')) {
+            teardownSubscriptions();
+            if (useGameStore.getState().liveBackup) {
+              useGameStore.getState().exitLiveSession();
+            }
             set({
               status: 'disconnected',
               roomCode: null,
@@ -1103,6 +1643,8 @@ export const useRoomStore = create<RoomStoreState>()(
               savedRoomCode: null,
               savedRole: null,
               roomDoc: null,
+              isFromCache: false,
+              pendingNameConflict: null,
               errorMessage: null,
             });
           }
@@ -1111,8 +1653,13 @@ export const useRoomStore = create<RoomStoreState>()(
 
       updateRoomPokemon: async (refId, updater) => {
         const current = get();
+        if (!current.roomCode) return;
+        if (!isPokemonRefAllowedForPlayer(current, refId)) {
+          set({ errorMessage: OWNERSHIP_ONLY_ERROR });
+          return;
+        }
         if (refId.startsWith(`${current.playerId}:`) || !refId.includes(':')) {
-          cancelPendingLocalSync();
+          await flushPendingLocalSync(get, set);
         }
         await runRoomMutation(get, set, async (roomCode) => {
           const patchId = generatePatchId();
@@ -1159,27 +1706,8 @@ export const useRoomStore = create<RoomStoreState>()(
       },
 
       swapRoomCombatants: async () => {
-        await runRoomMutation(get, set, async (roomCode, state) => {
-          const arena = state.roomDoc?.arena;
-          if (!arena) return;
-          await updateRoomFields(roomCode, {
-            'arena.attackerId': arena.defenderId,
-            'arena.defenderId': arena.attackerId,
-            'arena.attackerModifiers': arena.defenderModifiers ?? {},
-            'arena.defenderModifiers': arena.attackerModifiers ?? {},
-            'arena.attackerModifierChannels':
-              arena.defenderModifierChannels ?? {},
-            'arena.defenderModifierChannels':
-              arena.attackerModifierChannels ?? {},
-            'arena.attackerActionNumber': arena.defenderActionNumber ?? 1,
-            'arena.defenderActionNumber': arena.attackerActionNumber ?? 1,
-            'liveBattle.selectedMoveId': '',
-            'liveBattle.accuracyResult': null,
-            'liveBattle.reactionResult': null,
-            'liveBattle.damageResult': null,
-            'liveBattle.damageApplied': false,
-            'liveBattle.effectsApplied': false,
-          });
+        await runRoomMutation(get, set, async (roomCode) => {
+          await swapRoomCombatantsTransaction(roomCode);
         });
       },
 
@@ -1224,12 +1752,16 @@ export const useRoomStore = create<RoomStoreState>()(
           return { changed: false, netValue: 0, buff: 0, debuff: 0 };
         }
         try {
-          return await applyRoomMoveStatChangeTransaction(
+          const res = await applyRoomMoveStatChangeTransaction(
             state.roomCode,
             side,
             key,
             delta,
           );
+          if (get().errorMessage) {
+            set({ errorMessage: null });
+          }
+          return res;
         } catch (err) {
           set({ errorMessage: formatFirestoreError(err) });
           return { changed: false, netValue: 0, buff: 0, debuff: 0 };
@@ -1253,13 +1785,8 @@ export const useRoomStore = create<RoomStoreState>()(
       },
 
       advanceRoomRound: async () => {
-        await runRoomMutation(get, set, async (roomCode, state) => {
-          const nextRound = (state.roomDoc?.arena?.round ?? 1) + 1;
-          await updateRoomFields(roomCode, {
-            'arena.round': nextRound,
-            'arena.attackerActionNumber': 1,
-            'arena.defenderActionNumber': 1,
-          });
+        await runRoomMutation(get, set, async (roomCode) => {
+          await advanceRoomRoundTransaction(roomCode);
         });
       },
 
@@ -1413,7 +1940,7 @@ export const useRoomStore = create<RoomStoreState>()(
       commitRoomMultiTargetCombatHit: async (payload) => {
         const state = get();
         if (!state.roomCode) return null;
-        cancelPendingLocalSync();
+        await flushPendingLocalSync(get, set);
         const patchId = generatePatchId();
         try {
           const res = await commitRoomMultiTargetCombatHitTransaction(
@@ -1432,7 +1959,7 @@ export const useRoomStore = create<RoomStoreState>()(
       deployRoomMultiKoReplacements: async (payload) => {
         const state = get();
         if (!state.roomCode) return null;
-        cancelPendingLocalSync();
+        await flushPendingLocalSync(get, set);
         const patchId = generatePatchId();
         try {
           const res = await deployRoomMultiKoReplacementsTransaction(
@@ -1451,7 +1978,7 @@ export const useRoomStore = create<RoomStoreState>()(
       commitRoomCombatHitResolution: async (payload) => {
         const state = get();
         if (!state.roomCode) return null;
-        cancelPendingLocalSync();
+        await flushPendingLocalSync(get, set);
         const patchId = generatePatchId();
         try {
           const res = await commitRoomCombatHitResolutionTransaction(
@@ -1508,7 +2035,7 @@ export const useRoomStore = create<RoomStoreState>()(
       applyRoomEntryAbilityPrompt: async (promptId, options) => {
         const state = get();
         if (!state.roomCode) return null;
-        cancelPendingLocalSync();
+        await flushPendingLocalSync(get, set);
         try {
           const res = await applyRoomEntryAbilityPromptTransaction(
             state.roomCode,
@@ -1530,7 +2057,10 @@ export const useRoomStore = create<RoomStoreState>()(
         if (!state.roomCode) {
           return { ok: false, reason: 'Non connesso a una Stanza Live.' };
         }
-        cancelPendingLocalSync();
+        if (!requireMasterRole(state, set)) {
+          return { ok: false, reason: MASTER_ONLY_ERROR };
+        }
+        await flushPendingLocalSync(get, set);
         const patchId = generatePatchId();
         try {
           const res = await deployRoomNpcReplacementTransaction(
@@ -1552,7 +2082,8 @@ export const useRoomStore = create<RoomStoreState>()(
       completeRoomBattleWithRewards: async (payload) => {
         const state = get();
         if (!state.roomCode) return null;
-        cancelPendingLocalSync();
+        if (!requireMasterRole(state, set)) return null;
+        await flushPendingLocalSync(get, set);
         try {
           const res = await completeRoomBattleWithRewardsTransaction(
             state.roomCode,
@@ -1569,41 +2100,42 @@ export const useRoomStore = create<RoomStoreState>()(
       },
 
       setRoomWeather: async (weather) => {
+        const state = get();
+        if (!state.roomCode) return;
+        if (!requireMasterRole(state, set)) return;
         await runRoomMutation(get, set, async (roomCode) => {
           await updateRoomFields(roomCode, { weather });
         });
       },
 
       setRoomSceneClock: async (patch) => {
+        const state = get();
+        if (!state.roomCode) return;
+        if (!requireMasterRole(state, set)) return;
         await runRoomMutation(get, set, async (roomCode) => {
-          const cur = normalizeSceneClock(get().roomDoc?.sceneClock);
-          const nextClock = normalizeSceneClock({ ...cur, ...patch });
-          await updateRoomFields(roomCode, { sceneClock: nextClock });
+          await setRoomSceneClockTransaction(roomCode, patch);
         });
       },
 
       updateRoomBattlefield: async (patch) => {
         await runRoomMutation(get, set, async (roomCode) => {
-          const prev = get().roomDoc?.arena.battlefield ?? {
-            terrain: 'none',
-            attackerHazards: [],
-            defenderHazards: [],
-            attackerScreens: [],
-            defenderScreens: [],
-          };
-          await updateRoomFields(roomCode, {
-            'arena.battlefield': { ...prev, ...patch },
-          });
+          await updateRoomBattlefieldTransaction(roomCode, patch);
         });
       },
 
       patchRoomMasterBattleOptions: async (patch) => {
+        const state = get();
+        if (!state.roomCode) return;
+        if (!requireMasterRole(state, set)) return;
         await runRoomMutation(get, set, async (roomCode) => {
           await patchRoomMasterBattleOptionsService(roomCode, patch);
         });
       },
 
       setRoomDefenseMode: async (defenseMode) => {
+        const state = get();
+        if (!state.roomCode) return;
+        if (!requireMasterRole(state, set)) return;
         await runRoomMutation(get, set, async (roomCode) => {
           await updateRoomFields(roomCode, { defenseMode });
         });
@@ -1635,6 +2167,9 @@ export const useRoomStore = create<RoomStoreState>()(
       },
 
       sendRoomMasterRequest: async (input) => {
+        const state = get();
+        if (!state.roomCode) return;
+        if (!requireMasterRole(state, set)) return;
         const request = createMasterActionRequest(input);
         await runRoomMutation(get, set, async (roomCode) => {
           await sendRoomMasterRequestTransaction(roomCode, request);
@@ -1660,12 +2195,18 @@ export const useRoomStore = create<RoomStoreState>()(
       },
 
       clearRoomMasterRequest: async () => {
+        const state = get();
+        if (!state.roomCode) return;
+        if (!requireMasterRole(state, set)) return;
         await runRoomMutation(get, set, async (roomCode) => {
           await clearRoomMasterRequestTransaction(roomCode);
         });
       },
 
       clearRoomLog: async () => {
+        const state = get();
+        if (!state.roomCode) return;
+        if (!requireMasterRole(state, set)) return;
         await runRoomMutation(get, set, async (roomCode) => {
           await updateRoomFields(roomCode, { 'arena.combatLog': [] });
         });
@@ -1677,8 +2218,11 @@ export const useRoomStore = create<RoomStoreState>()(
           return { ok: false, reason: 'Non connesso a una Stanza Live.' };
         }
         const effectiveTargetId = targetPlayerId ?? state.playerId;
+        if (!requirePlayerOwnership(state, set, effectiveTargetId)) {
+          return { ok: false, reason: OWNERSHIP_ONLY_ERROR };
+        }
         if (effectiveTargetId === state.playerId) {
-          cancelPendingLocalSync();
+          await flushPendingLocalSync(get, set);
         }
         try {
           const res = await addRoomCaughtPokemonTransaction(
@@ -1703,8 +2247,11 @@ export const useRoomStore = create<RoomStoreState>()(
           return { ok: false, reason: 'Non connesso a una Stanza Live.' };
         }
         const effectiveTargetId = targetPlayerId ?? state.playerId;
+        if (!requirePlayerOwnership(state, set, effectiveTargetId)) {
+          return { ok: false, reason: OWNERSHIP_ONLY_ERROR };
+        }
         if (effectiveTargetId === state.playerId) {
-          cancelPendingLocalSync();
+          await flushPendingLocalSync(get, set);
         }
         try {
           const res = await depositRoomPokemonToPcBoxTransaction(
@@ -1729,8 +2276,11 @@ export const useRoomStore = create<RoomStoreState>()(
           return { ok: false, reason: 'Non connesso a una Stanza Live.' };
         }
         const effectiveTargetId = targetPlayerId ?? state.playerId;
+        if (!requirePlayerOwnership(state, set, effectiveTargetId)) {
+          return { ok: false, reason: OWNERSHIP_ONLY_ERROR };
+        }
         if (effectiveTargetId === state.playerId) {
-          cancelPendingLocalSync();
+          await flushPendingLocalSync(get, set);
         }
         try {
           const res = await withdrawRoomPokemonFromPcBoxTransaction(
@@ -1759,8 +2309,11 @@ export const useRoomStore = create<RoomStoreState>()(
           return { ok: false, reason: 'Non connesso a una Stanza Live.' };
         }
         const effectiveTargetId = targetPlayerId ?? state.playerId;
+        if (!requirePlayerOwnership(state, set, effectiveTargetId)) {
+          return { ok: false, reason: OWNERSHIP_ONLY_ERROR };
+        }
         if (effectiveTargetId === state.playerId) {
-          cancelPendingLocalSync();
+          await flushPendingLocalSync(get, set);
         }
         try {
           const res = await swapRoomTeamWithPcBoxTransaction(
@@ -1781,37 +2334,82 @@ export const useRoomStore = create<RoomStoreState>()(
       },
 
       removeRoomPcBoxPokemon: async (instanceId, targetPlayerId) => {
-        const current = get();
-        const effectiveTargetId = targetPlayerId ?? current.playerId;
-        if (effectiveTargetId === current.playerId) {
-          cancelPendingLocalSync();
+        const state = get();
+        if (!state.roomCode) {
+          return { ok: false, reason: 'Non connesso a una Stanza Live.' };
         }
-        await runRoomMutation(get, set, async (roomCode) => {
-          await removeRoomPcBoxPokemonTransaction(
-            roomCode,
+        const effectiveTargetId = targetPlayerId ?? state.playerId;
+        if (!requirePlayerOwnership(state, set, effectiveTargetId)) {
+          return { ok: false, reason: OWNERSHIP_ONLY_ERROR };
+        }
+        if (effectiveTargetId === state.playerId) {
+          await flushPendingLocalSync(get, set);
+        }
+        try {
+          const res = await removeRoomPcBoxPokemonTransaction(
+            state.roomCode,
             effectiveTargetId,
             instanceId,
           );
-        });
+          if (!res.ok) {
+            set({
+              errorMessage:
+                res.reason ?? 'Impossibile rimuovere il Pokémon dal Box PC.',
+            });
+            return res;
+          }
+          if (get().errorMessage) {
+            set({ errorMessage: null });
+          }
+          return res;
+        } catch (err) {
+          const msg = formatFirestoreError(err);
+          set({ errorMessage: msg });
+          return { ok: false, reason: msg };
+        }
       },
 
       updateRoomPcBoxPokemon: async (instanceId, updater, targetPlayerId) => {
-        const current = get();
-        const effectiveTargetId = targetPlayerId ?? current.playerId;
-        if (effectiveTargetId === current.playerId) {
-          cancelPendingLocalSync();
+        const state = get();
+        if (!state.roomCode) {
+          return { ok: false, reason: 'Non connesso a una Stanza Live.' };
         }
-        await runRoomMutation(get, set, async (roomCode) => {
-          await updateRoomPcBoxPokemonTransaction(
-            roomCode,
+        const effectiveTargetId = targetPlayerId ?? state.playerId;
+        if (!requirePlayerOwnership(state, set, effectiveTargetId)) {
+          return { ok: false, reason: OWNERSHIP_ONLY_ERROR };
+        }
+        if (effectiveTargetId === state.playerId) {
+          await flushPendingLocalSync(get, set);
+        }
+        try {
+          const res = await updateRoomPcBoxPokemonTransaction(
+            state.roomCode,
             effectiveTargetId,
             instanceId,
             updater,
           );
-        });
+          if (!res.ok) {
+            set({
+              errorMessage:
+                res.reason ?? 'Impossibile aggiornare il Pokémon nel Box PC.',
+            });
+            return res;
+          }
+          if (get().errorMessage) {
+            set({ errorMessage: null });
+          }
+          return res;
+        } catch (err) {
+          const msg = formatFirestoreError(err);
+          set({ errorMessage: msg });
+          return { ok: false, reason: msg };
+        }
       },
 
       addRoomWild: async (pokemon) => {
+        const state = get();
+        if (!state.roomCode) return;
+        if (!requireMasterRole(state, set)) return;
         await runRoomMutation(get, set, async (roomCode) => {
           await mutateRoomWildRosterTransaction(roomCode, (prevWild) => ({
             nextWild: [pokemon, ...prevWild.slice(0, 14)],
@@ -1820,6 +2418,9 @@ export const useRoomStore = create<RoomStoreState>()(
       },
 
       removeRoomWild: async (instanceId) => {
+        const state = get();
+        if (!state.roomCode) return;
+        if (!requireMasterRole(state, set)) return;
         await runRoomMutation(get, set, async (roomCode) => {
           const targetRef = makeCombatantRef('wild', instanceId);
           await mutateRoomWildRosterTransaction(
@@ -1845,6 +2446,9 @@ export const useRoomStore = create<RoomStoreState>()(
       },
 
       sendRoomWildToArena: async (pokemon) => {
+        const state = get();
+        if (!state.roomCode) return;
+        if (!requireMasterRole(state, set)) return;
         await runRoomMutation(get, set, async (roomCode) => {
           const actorName =
             useGameStore.getState().trainer.name.trim() || 'Master';
@@ -1862,22 +2466,34 @@ export const useRoomStore = create<RoomStoreState>()(
       },
 
       setRoomHideEnemyDetails: async (hidden) => {
+        const state = get();
+        if (!state.roomCode) return;
+        if (!requireMasterRole(state, set)) return;
         await runRoomMutation(get, set, async (roomCode) => {
           await updateRoomFields(roomCode, { hideEnemyDetails: hidden });
         });
       },
 
       grantRoomPlayerReward: async (targetPlayerId, reward) => {
+        const state = get();
+        if (!state.roomCode) return;
+        if (!requireMasterRole(state, set)) return;
         await get().grantRoomGroupReward([targetPlayerId], reward);
       },
 
       grantRoomGroupReward: async (targetPlayerIds, reward) => {
         const state = get();
-        if (!state.roomCode || targetPlayerIds.length === 0) {
+        if (!state.roomCode) {
+          return { affectedCount: 0, affectedNames: [] };
+        }
+        if (!requireMasterRole(state, set)) {
+          return { affectedCount: 0, affectedNames: [] };
+        }
+        if (targetPlayerIds.length === 0) {
           return { affectedCount: 0, affectedNames: [] };
         }
         if (targetPlayerIds.includes(state.playerId)) {
-          cancelPendingLocalSync();
+          await flushPendingLocalSync(get, set);
         }
         try {
           const res = await grantRoomGroupRewardTransaction(
@@ -1897,7 +2513,21 @@ export const useRoomStore = create<RoomStoreState>()(
 
       runRoomGroupRest: async (targetPlayerIds, speciesMap, options) => {
         const state = get();
-        if (!state.roomCode || targetPlayerIds.length === 0) {
+        if (!state.roomCode) {
+          return {
+            affectedCount: 0,
+            affectedNames: [],
+            totalFoodConsumed: 0,
+          };
+        }
+        if (!requireMasterRole(state, set)) {
+          return {
+            affectedCount: 0,
+            affectedNames: [],
+            totalFoodConsumed: 0,
+          };
+        }
+        if (targetPlayerIds.length === 0) {
           return {
             affectedCount: 0,
             affectedNames: [],
@@ -1905,7 +2535,7 @@ export const useRoomStore = create<RoomStoreState>()(
           };
         }
         if (targetPlayerIds.includes(state.playerId)) {
-          cancelPendingLocalSync();
+          await flushPendingLocalSync(get, set);
         }
         try {
           const defenseMode =
@@ -1932,22 +2562,20 @@ export const useRoomStore = create<RoomStoreState>()(
       },
 
       saveRoomNpcTrainer: async (npc) => {
+        const state = get();
+        if (!state.roomCode) return;
+        if (!requireMasterRole(state, set)) return;
         await runRoomMutation(get, set, async (roomCode) => {
-          const prev = get().roomDoc?.npcRoster ?? [];
-          const exists = prev.some((n) => n.id === npc.id);
-          const next = exists
-            ? prev.map((n) => (n.id === npc.id ? npc : n))
-            : [npc, ...prev];
-          await updateRoomFields(roomCode, { npcRoster: next });
+          await saveRoomNpcTrainerTransaction(roomCode, npc);
         });
       },
 
       removeRoomNpcTrainer: async (npcId) => {
+        const state = get();
+        if (!state.roomCode) return;
+        if (!requireMasterRole(state, set)) return;
         await runRoomMutation(get, set, async (roomCode) => {
-          const prev = get().roomDoc?.npcRoster ?? [];
-          await updateRoomFields(roomCode, {
-            npcRoster: prev.filter((n) => n.id !== npcId),
-          });
+          await removeRoomNpcTrainerTransaction(roomCode, npcId);
         });
       },
 
@@ -1956,8 +2584,11 @@ export const useRoomStore = create<RoomStoreState>()(
         if (!state.roomCode) {
           return { ok: false, errorIt: 'Non connesso a una Stanza Live.' };
         }
+        if (!requirePlayerOwnership(state, set, fromPlayerId)) {
+          return { ok: false, errorIt: OWNERSHIP_ONLY_ERROR };
+        }
         if (fromPlayerId === state.playerId || toPlayerId === state.playerId) {
-          cancelPendingLocalSync();
+          await flushPendingLocalSync(get, set);
         }
         try {
           const res = await transferRoomItemTransaction(
@@ -1983,8 +2614,11 @@ export const useRoomStore = create<RoomStoreState>()(
         if (!state.roomCode) {
           return { ok: false, errorIt: 'Non connesso a una Stanza Live.' };
         }
+        if (!requirePlayerOwnership(state, set, fromPlayerId)) {
+          return { ok: false, errorIt: OWNERSHIP_ONLY_ERROR };
+        }
         if (fromPlayerId === state.playerId || toPlayerId === state.playerId) {
-          cancelPendingLocalSync();
+          await flushPendingLocalSync(get, set);
         }
         try {
           const res = await transferRoomMoneyTransaction(
@@ -2015,8 +2649,11 @@ export const useRoomStore = create<RoomStoreState>()(
         if (!state.roomCode) {
           return { ok: false, errorIt: 'Non connesso a una Stanza Live.' };
         }
+        if (!requirePlayerOwnership(state, set, playerAId)) {
+          return { ok: false, errorIt: OWNERSHIP_ONLY_ERROR };
+        }
         if (playerAId === state.playerId || playerBId === state.playerId) {
-          cancelPendingLocalSync();
+          await flushPendingLocalSync(get, set);
         }
         try {
           const res = await tradeRoomPokemonTransaction(
@@ -2043,8 +2680,11 @@ export const useRoomStore = create<RoomStoreState>()(
         if (!state.roomCode) {
           return { ok: false, messageIt: 'Non connesso a una Stanza Live.' };
         }
+        if (!requirePlayerOwnership(state, set, payload.targetPlayerId)) {
+          return { ok: false, messageIt: OWNERSHIP_ONLY_ERROR };
+        }
         if (payload.targetPlayerId === state.playerId) {
-          cancelPendingLocalSync();
+          await flushPendingLocalSync(get, set);
         }
         const patchId = generatePatchId();
         try {
@@ -2069,8 +2709,11 @@ export const useRoomStore = create<RoomStoreState>()(
         if (!state.roomCode) {
           return { ok: false, messageIt: 'Non connesso a una Stanza Live.' };
         }
+        if (!requirePlayerOwnership(state, set, payload.targetPlayerId)) {
+          return { ok: false, messageIt: OWNERSHIP_ONLY_ERROR };
+        }
         if (payload.targetPlayerId === state.playerId) {
-          cancelPendingLocalSync();
+          await flushPendingLocalSync(get, set);
         }
         const patchId = generatePatchId();
         try {
@@ -2094,7 +2737,7 @@ export const useRoomStore = create<RoomStoreState>()(
       applyRoomBatonPassSwitch: async (payload) => {
         const state = get();
         if (!state.roomCode) return false;
-        cancelPendingLocalSync();
+        await flushPendingLocalSync(get, set);
         const patchId = generatePatchId();
         try {
           const res = await applyRoomBatonPassSwitchTransaction(
@@ -2118,6 +2761,9 @@ export const useRoomStore = create<RoomStoreState>()(
         if (!state.roomCode) return false;
         try {
           const res = await recordRoomBallFetchTransaction(state.roomCode, refId);
+          if (res && get().errorMessage) {
+            set({ errorMessage: null });
+          }
           return Boolean(res);
         } catch (err) {
           set({ errorMessage: formatFirestoreError(err) });
@@ -2130,8 +2776,11 @@ export const useRoomStore = create<RoomStoreState>()(
         if (!state.roomCode) return false;
         const list = Array.isArray(speciesIds) ? speciesIds : [speciesIds];
         const target = targetPlayerId ?? state.playerId;
+        if (!requirePlayerOwnership(state, set, target)) {
+          return false;
+        }
         if (target === 'all' || target === state.playerId) {
-          cancelPendingLocalSync();
+          await flushPendingLocalSync(get, set);
         }
         const patchId = generatePatchId();
         try {
@@ -2143,6 +2792,9 @@ export const useRoomStore = create<RoomStoreState>()(
           );
           if (!res) {
             return false;
+          }
+          if (get().errorMessage) {
+            set({ errorMessage: null });
           }
           return true;
         } catch (err) {
@@ -2156,8 +2808,11 @@ export const useRoomStore = create<RoomStoreState>()(
         if (!state.roomCode) return false;
         const list = Array.isArray(speciesIds) ? speciesIds : [speciesIds];
         const target = targetPlayerId ?? state.playerId;
+        if (!requirePlayerOwnership(state, set, target)) {
+          return false;
+        }
         if (target === 'all' || target === state.playerId) {
-          cancelPendingLocalSync();
+          await flushPendingLocalSync(get, set);
         }
         const patchId = generatePatchId();
         try {
@@ -2170,6 +2825,9 @@ export const useRoomStore = create<RoomStoreState>()(
           if (!res) {
             return false;
           }
+          if (get().errorMessage) {
+            set({ errorMessage: null });
+          }
           return true;
         } catch (err) {
           set({ errorMessage: formatFirestoreError(err) });
@@ -2180,8 +2838,11 @@ export const useRoomStore = create<RoomStoreState>()(
       awardRoomPlayerBadge: async (targetPlayerId, badgeName) => {
         const state = get();
         if (!state.roomCode) return { ok: false, added: false, totalBadges: 0 };
+        if (!requireMasterRole(state, set)) {
+          return { ok: false, added: false, totalBadges: 0 };
+        }
         if (targetPlayerId === state.playerId) {
-          cancelPendingLocalSync();
+          await flushPendingLocalSync(get, set);
         }
         const patchId = generatePatchId();
         try {
@@ -2194,6 +2855,9 @@ export const useRoomStore = create<RoomStoreState>()(
           if (!res) {
             return { ok: false, added: false, totalBadges: 0 };
           }
+          if (res.ok && get().errorMessage) {
+            set({ errorMessage: null });
+          }
           return res;
         } catch (err) {
           set({ errorMessage: formatFirestoreError(err) });
@@ -2204,8 +2868,11 @@ export const useRoomStore = create<RoomStoreState>()(
       awardRoomPlayerRibbon: async (targetPlayerId, ribbonName) => {
         const state = get();
         if (!state.roomCode) return { ok: false, added: false, totalRibbons: 0 };
+        if (!requireMasterRole(state, set)) {
+          return { ok: false, added: false, totalRibbons: 0 };
+        }
         if (targetPlayerId === state.playerId) {
-          cancelPendingLocalSync();
+          await flushPendingLocalSync(get, set);
         }
         const patchId = generatePatchId();
         try {
@@ -2218,6 +2885,9 @@ export const useRoomStore = create<RoomStoreState>()(
           if (!res) {
             return { ok: false, added: false, totalRibbons: 0 };
           }
+          if (res.ok && get().errorMessage) {
+            set({ errorMessage: null });
+          }
           return res;
         } catch (err) {
           set({ errorMessage: formatFirestoreError(err) });
@@ -2228,8 +2898,16 @@ export const useRoomStore = create<RoomStoreState>()(
       startRoomExtendedCheck: async (input) => {
         const state = get();
         if (!state.roomCode) return null;
+        if (!requireMasterRole(state, set)) return null;
         try {
-          return await startRoomExtendedCheckTransaction(state.roomCode, input);
+          const res = await startRoomExtendedCheckTransaction(
+            state.roomCode,
+            input,
+          );
+          if (get().errorMessage) {
+            set({ errorMessage: null });
+          }
+          return res;
         } catch (err) {
           set({ errorMessage: formatFirestoreError(err) });
           return null;
@@ -2240,10 +2918,14 @@ export const useRoomStore = create<RoomStoreState>()(
         const state = get();
         if (!state.roomCode) return null;
         try {
-          return await submitRoomExtendedCheckContributionTransaction(
+          const res = await submitRoomExtendedCheckContributionTransaction(
             state.roomCode,
             contribution,
           );
+          if (get().errorMessage) {
+            set({ errorMessage: null });
+          }
+          return res;
         } catch (err) {
           set({ errorMessage: formatFirestoreError(err) });
           return null;
@@ -2253,8 +2935,15 @@ export const useRoomStore = create<RoomStoreState>()(
       advanceRoomExtendedCheckRound: async () => {
         const state = get();
         if (!state.roomCode) return null;
+        if (!requireMasterRole(state, set)) return null;
         try {
-          return await advanceRoomExtendedCheckRoundTransaction(state.roomCode);
+          const res = await advanceRoomExtendedCheckRoundTransaction(
+            state.roomCode,
+          );
+          if (get().errorMessage) {
+            set({ errorMessage: null });
+          }
+          return res;
         } catch (err) {
           set({ errorMessage: formatFirestoreError(err) });
           return null;
@@ -2264,8 +2953,16 @@ export const useRoomStore = create<RoomStoreState>()(
       closeRoomExtendedCheck: async (forcedStatus) => {
         const state = get();
         if (!state.roomCode) return null;
+        if (!requireMasterRole(state, set)) return null;
         try {
-          return await closeRoomExtendedCheckTransaction(state.roomCode, forcedStatus);
+          const res = await closeRoomExtendedCheckTransaction(
+            state.roomCode,
+            forcedStatus,
+          );
+          if (get().errorMessage) {
+            set({ errorMessage: null });
+          }
+          return res;
         } catch (err) {
           set({ errorMessage: formatFirestoreError(err) });
           return null;
@@ -2275,8 +2972,12 @@ export const useRoomStore = create<RoomStoreState>()(
       clearRoomExtendedCheck: async () => {
         const state = get();
         if (!state.roomCode) return;
+        if (!requireMasterRole(state, set)) return;
         try {
           await clearRoomExtendedCheckTransaction(state.roomCode);
+          if (get().errorMessage) {
+            set({ errorMessage: null });
+          }
         } catch (err) {
           set({ errorMessage: formatFirestoreError(err) });
         }
@@ -2285,16 +2986,21 @@ export const useRoomStore = create<RoomStoreState>()(
       runRoomManualNewDayTick: async (payload) => {
         const state = get();
         if (!state.roomCode) return null;
+        if (!requireMasterRole(state, set)) return null;
         if (payload.targetPlayerIds.includes(state.playerId)) {
-          cancelPendingLocalSync();
+          await flushPendingLocalSync(get, set);
         }
         const patchId = generatePatchId();
         try {
-          return await runRoomManualNewDayTickTransaction(
+          const res = await runRoomManualNewDayTickTransaction(
             state.roomCode,
             payload,
             patchId,
           );
+          if (get().errorMessage) {
+            set({ errorMessage: null });
+          }
+          return res;
         } catch (err) {
           set({ errorMessage: formatFirestoreError(err) });
           return null;
@@ -2304,17 +3010,29 @@ export const useRoomStore = create<RoomStoreState>()(
       applyRoomPokemonCenterHeal: async (targetPlayerIds, options) => {
         const state = get();
         if (!state.roomCode) return null;
+        const isAllowedTargets =
+          state.role === 'master' ||
+          (targetPlayerIds.length > 0 &&
+            targetPlayerIds.every((id) => id === state.playerId));
+        if (!isAllowedTargets) {
+          set({ errorMessage: OWNERSHIP_ONLY_ERROR });
+          return null;
+        }
         if (targetPlayerIds.includes(state.playerId)) {
-          cancelPendingLocalSync();
+          await flushPendingLocalSync(get, set);
         }
         const patchId = generatePatchId();
         try {
-          return await applyRoomPokemonCenterHealTransaction(
+          const res = await applyRoomPokemonCenterHealTransaction(
             state.roomCode,
             targetPlayerIds,
             options,
             patchId,
           );
+          if (get().errorMessage) {
+            set({ errorMessage: null });
+          }
+          return res;
         } catch (err) {
           set({ errorMessage: formatFirestoreError(err) });
           return null;
@@ -2324,17 +3042,24 @@ export const useRoomStore = create<RoomStoreState>()(
       addRoomEgg: async (targetPlayerId, input) => {
         const state = get();
         if (!state.roomCode) return null;
+        if (!requirePlayerOwnership(state, set, targetPlayerId)) {
+          return null;
+        }
         if (targetPlayerId === state.playerId) {
-          cancelPendingLocalSync();
+          await flushPendingLocalSync(get, set);
         }
         const patchId = generatePatchId();
         try {
-          return await addRoomEggTransaction(
+          const res = await addRoomEggTransaction(
             state.roomCode,
             targetPlayerId,
             input,
             patchId,
           );
+          if (get().errorMessage) {
+            set({ errorMessage: null });
+          }
+          return res;
         } catch (err) {
           set({ errorMessage: formatFirestoreError(err) });
           return null;
@@ -2344,17 +3069,24 @@ export const useRoomStore = create<RoomStoreState>()(
       removeRoomEgg: async (targetPlayerId, eggId) => {
         const state = get();
         if (!state.roomCode) return false;
+        if (!requirePlayerOwnership(state, set, targetPlayerId)) {
+          return false;
+        }
         if (targetPlayerId === state.playerId) {
-          cancelPendingLocalSync();
+          await flushPendingLocalSync(get, set);
         }
         const patchId = generatePatchId();
         try {
-          return await removeRoomEggTransaction(
+          const res = await removeRoomEggTransaction(
             state.roomCode,
             targetPlayerId,
             eggId,
             patchId,
           );
+          if (res && get().errorMessage) {
+            set({ errorMessage: null });
+          }
+          return res;
         } catch (err) {
           set({ errorMessage: formatFirestoreError(err) });
           return false;
@@ -2364,12 +3096,15 @@ export const useRoomStore = create<RoomStoreState>()(
       hatchRoomEgg: async (targetPlayerId, eggId, species, movesMap) => {
         const state = get();
         if (!state.roomCode) return { ok: false, reason: 'Nessuna stanza attiva.' };
+        if (!requirePlayerOwnership(state, set, targetPlayerId)) {
+          return { ok: false, reason: OWNERSHIP_ONLY_ERROR };
+        }
         if (targetPlayerId === state.playerId) {
-          cancelPendingLocalSync();
+          await flushPendingLocalSync(get, set);
         }
         const patchId = generatePatchId();
         try {
-          return await hatchRoomEggTransaction(
+          const res = await hatchRoomEggTransaction(
             state.roomCode,
             targetPlayerId,
             eggId,
@@ -2377,6 +3112,10 @@ export const useRoomStore = create<RoomStoreState>()(
             movesMap,
             patchId,
           );
+          if (res.ok && get().errorMessage) {
+            set({ errorMessage: null });
+          }
+          return res;
         } catch (err) {
           const msg = formatFirestoreError(err);
           set({ errorMessage: msg });
@@ -2387,8 +3126,16 @@ export const useRoomStore = create<RoomStoreState>()(
       saveRoomCampaignJournal: async (journal) => {
         const state = get();
         if (!state.roomCode) return null;
+        if (!requireMasterRole(state, set)) return null;
         try {
-          return await saveRoomCampaignJournalTransaction(state.roomCode, journal);
+          const res = await saveRoomCampaignJournalTransaction(
+            state.roomCode,
+            journal,
+          );
+          if (get().errorMessage) {
+            set({ errorMessage: null });
+          }
+          return res;
         } catch (err) {
           set({ errorMessage: formatFirestoreError(err) });
           return null;
@@ -2398,8 +3145,16 @@ export const useRoomStore = create<RoomStoreState>()(
       setRoomActiveContest: async (contest) => {
         const state = get();
         if (!state.roomCode) return null;
+        if (!requireMasterRole(state, set)) return null;
         try {
-          return await setRoomActiveContestTransaction(state.roomCode, contest);
+          const res = await setRoomActiveContestTransaction(
+            state.roomCode,
+            contest,
+          );
+          if (get().errorMessage) {
+            set({ errorMessage: null });
+          }
+          return res;
         } catch (err) {
           set({ errorMessage: formatFirestoreError(err) });
           return null;
@@ -2410,10 +3165,18 @@ export const useRoomStore = create<RoomStoreState>()(
         const state = get();
         if (!state.roomCode) return null;
         try {
-          return await rollRoomContestIntroTransaction(state.roomCode, participantId, {
-            bonusDice,
-            advancePhaseWhenAllDone,
-          });
+          const res = await rollRoomContestIntroTransaction(
+            state.roomCode,
+            participantId,
+            {
+              bonusDice,
+              advancePhaseWhenAllDone,
+            },
+          );
+          if (get().errorMessage) {
+            set({ errorMessage: null });
+          }
+          return res;
         } catch (err) {
           set({ errorMessage: formatFirestoreError(err) });
           return null;
@@ -2424,7 +3187,14 @@ export const useRoomStore = create<RoomStoreState>()(
         const state = get();
         if (!state.roomCode) return null;
         try {
-          return await rollRoomContestAppealTransaction(state.roomCode, input);
+          const res = await rollRoomContestAppealTransaction(
+            state.roomCode,
+            input,
+          );
+          if (get().errorMessage) {
+            set({ errorMessage: null });
+          }
+          return res;
         } catch (err) {
           set({ errorMessage: formatFirestoreError(err) });
           return null;
@@ -2434,16 +3204,21 @@ export const useRoomStore = create<RoomStoreState>()(
       awardRoomContestRibbon: async (targetPlayerId) => {
         const state = get();
         if (!state.roomCode) return { ok: false };
+        if (!requireMasterRole(state, set)) return { ok: false };
         if (!targetPlayerId || targetPlayerId === state.playerId) {
-          cancelPendingLocalSync();
+          await flushPendingLocalSync(get, set);
         }
         const patchId = generatePatchId();
         try {
-          return await awardRoomContestRibbonTransaction(
+          const res = await awardRoomContestRibbonTransaction(
             state.roomCode,
             targetPlayerId,
             patchId,
           );
+          if (res.ok && get().errorMessage) {
+            set({ errorMessage: null });
+          }
+          return res;
         } catch (err) {
           set({ errorMessage: formatFirestoreError(err) });
           return { ok: false };
@@ -2465,16 +3240,27 @@ export const useRoomStore = create<RoomStoreState>()(
             playersRestoredCount: 0,
           };
         }
+        if (!requireMasterRole(state, set)) {
+          return {
+            ok: false,
+            error: MASTER_ONLY_ERROR,
+            playersRestoredCount: 0,
+          };
+        }
         const parsed = parseLiveRoomSnapshotJson(rawJson);
         if (!parsed.ok) {
           return { ok: false, error: parsed.error, playersRestoredCount: 0 };
         }
-        cancelPendingLocalSync();
+        cancelPendingLocalSync({ clearDirty: true });
         try {
-          return await restoreRoomFromSnapshotTransaction(
+          const res = await restoreRoomFromSnapshotTransaction(
             state.roomCode,
             parsed.snapshot,
           );
+          if (res.ok && get().errorMessage) {
+            set({ errorMessage: null });
+          }
+          return res;
         } catch (err) {
           const msg = formatFirestoreError(err);
           set({ errorMessage: msg });
@@ -2484,22 +3270,32 @@ export const useRoomStore = create<RoomStoreState>()(
 
       giftRoomPokemonToPlayer: async (targetPlayerId, pokemon, sourceLabel) => {
         const state = get();
-        if (!state.roomCode || state.role !== 'master') {
+        if (!state.roomCode) {
           return {
             ok: false,
-            reason: 'Solo il Master può consegnare Pokémon in stanza.',
+            reason: 'Non connesso a una Stanza Live.',
+          };
+        }
+        if (!requireMasterRole(state, set)) {
+          return {
+            ok: false,
+            reason: MASTER_ONLY_ERROR,
           };
         }
         if (targetPlayerId === state.playerId) {
-          cancelPendingLocalSync();
+          await flushPendingLocalSync(get, set);
         }
         try {
-          return await giftRoomPokemonToPlayerTransaction(
+          const res = await giftRoomPokemonToPlayerTransaction(
             state.roomCode,
             targetPlayerId,
             pokemon,
             { sourceLabel },
           );
+          if (res.ok && get().errorMessage) {
+            set({ errorMessage: null });
+          }
+          return res;
         } catch (err) {
           const msg = formatFirestoreError(err);
           set({ errorMessage: msg });
@@ -2514,23 +3310,33 @@ export const useRoomStore = create<RoomStoreState>()(
         location,
       ) => {
         const state = get();
-        if (!state.roomCode || state.role !== 'master') {
+        if (!state.roomCode) {
           return {
             ok: false,
-            reason: 'Solo il Master può modificare i Pokémon dei giocatori.',
+            reason: 'Non connesso a una Stanza Live.',
+          };
+        }
+        if (!requireMasterRole(state, set)) {
+          return {
+            ok: false,
+            reason: MASTER_ONLY_ERROR,
           };
         }
         if (targetPlayerId === state.playerId) {
-          cancelPendingLocalSync();
+          await flushPendingLocalSync(get, set);
         }
         try {
-          return await masterUpdateRoomPlayerPokemonTransaction(
+          const res = await masterUpdateRoomPlayerPokemonTransaction(
             state.roomCode,
             targetPlayerId,
             pokemonId,
             patch,
             location,
           );
+          if (res.ok && get().errorMessage) {
+            set({ errorMessage: null });
+          }
+          return res;
         } catch (err) {
           const msg = formatFirestoreError(err);
           set({ errorMessage: msg });
@@ -2544,22 +3350,32 @@ export const useRoomStore = create<RoomStoreState>()(
         direction,
       ) => {
         const state = get();
-        if (!state.roomCode || state.role !== 'master') {
+        if (!state.roomCode) {
           return {
             ok: false,
-            reason: 'Solo il Master può spostare i Pokémon dei giocatori.',
+            reason: 'Non connesso a una Stanza Live.',
+          };
+        }
+        if (!requireMasterRole(state, set)) {
+          return {
+            ok: false,
+            reason: MASTER_ONLY_ERROR,
           };
         }
         if (targetPlayerId === state.playerId) {
-          cancelPendingLocalSync();
+          await flushPendingLocalSync(get, set);
         }
         try {
-          return await masterMoveRoomPlayerPokemonTransaction(
+          const res = await masterMoveRoomPlayerPokemonTransaction(
             state.roomCode,
             targetPlayerId,
             pokemonId,
             direction,
           );
+          if (res.ok && get().errorMessage) {
+            set({ errorMessage: null });
+          }
+          return res;
         } catch (err) {
           const msg = formatFirestoreError(err);
           set({ errorMessage: msg });
@@ -2569,21 +3385,31 @@ export const useRoomStore = create<RoomStoreState>()(
 
       masterUpdateRoomPlayerTrainer: async (targetPlayerId, trainerPatch) => {
         const state = get();
-        if (!state.roomCode || state.role !== 'master') {
+        if (!state.roomCode) {
           return {
             ok: false,
-            reason: 'Solo il Master può modificare la scheda dei giocatori.',
+            reason: 'Non connesso a una Stanza Live.',
+          };
+        }
+        if (!requireMasterRole(state, set)) {
+          return {
+            ok: false,
+            reason: MASTER_ONLY_ERROR,
           };
         }
         if (targetPlayerId === state.playerId) {
-          cancelPendingLocalSync();
+          await flushPendingLocalSync(get, set);
         }
         try {
-          return await masterUpdateRoomPlayerTrainerTransaction(
+          const res = await masterUpdateRoomPlayerTrainerTransaction(
             state.roomCode,
             targetPlayerId,
             trainerPatch,
           );
+          if (res.ok && get().errorMessage) {
+            set({ errorMessage: null });
+          }
+          return res;
         } catch (err) {
           const msg = formatFirestoreError(err);
           set({ errorMessage: msg });
