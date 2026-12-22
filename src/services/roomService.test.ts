@@ -24,6 +24,7 @@ import {
 } from '../engine';
 import {
   DEFAULT_MASTER_BATTLE_OPTIONS,
+  DEFAULT_ROOM_PLAYER_MONEY,
   addCaughtOrObtainedPokemonToLists,
   applyAddEggInRoomDoc,
   applyAwardBadgeInRoomDoc,
@@ -4411,21 +4412,32 @@ describe('Wave 1 — Blocco 1B: Resilienza offline, diff sync e connectionSeq', 
     const localState = useGameStore.getState();
     const localTeamMonId =
       localState.liveBackup?.team[0]?.instanceId ?? localState.team[0]?.instanceId;
-    useGameStore.setState({
-      npcRoster: [
-        {
-          id: 'npc-local-1',
-          name: 'Capopalestra',
-          title: 'Roccia',
-          rank: 'rookie',
-          team: [npcMon],
-        },
-      ],
-      arena: {
-        ...localState.arena,
-        attackerId: 'remote-invalid-id',
-        defenderId: 'local-npc-mon',
+    const localNpcRoster = [
+      {
+        id: 'npc-local-1',
+        name: 'Capopalestra',
+        title: 'Roccia',
+        rank: 'rookie' as const,
+        team: [npcMon],
       },
+    ];
+    const localArenaWithInvalidAttacker = {
+      ...(localState.liveBackup?.arena ?? localState.arena),
+      attackerId: 'remote-invalid-id',
+      defenderId: 'local-npc-mon',
+    };
+    useGameStore.setState({
+      npcRoster: localNpcRoster,
+      arena: localArenaWithInvalidAttacker,
+      ...(localState.liveBackup
+        ? {
+            liveBackup: {
+              ...localState.liveBackup,
+              npcRoster: localNpcRoster,
+              arena: localArenaWithInvalidAttacker,
+            },
+          }
+        : {}),
     });
     useGameStore.setState((s) => ({
       trainer: { ...s.trainer, name: 'Brock Modificato' },
@@ -4467,4 +4479,522 @@ describe('Wave 1 — Blocco 1B: Resilienza offline, diff sync e connectionSeq', 
   });
 });
 
+describe('Wave 1 — Blocco 1C: Isolamento Locale ↔ Live, JSON & npcRoster', () => {
+  beforeEach(() => {
+    firestoreMocks.runTransaction.mockReset();
+    firestoreMocks.updateDoc.mockReset();
+    firestoreMocks.onSnapshot.mockReset();
+  });
 
+  function mockFirestoreDocTransaction1C(docData: RoomDocument | null) {
+    const txUpdate = vi.fn();
+    const txSet = vi.fn();
+    firestoreMocks.runTransaction.mockImplementation(
+      async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) => {
+        const tx = {
+          get: vi.fn(async () => ({
+            exists: () => docData !== null,
+            data: () => docData,
+          })),
+          update: txUpdate,
+          set: txSet,
+        };
+        return cb(tx);
+      },
+    );
+    return { txUpdate, txSet };
+  }
+
+  it('P4-C05: buildFreshRoomDocument, joinLiveRoom e enterLiveSession (1ª e 2ª chiamata) non contaminano la Stanza Live con dati locali', async () => {
+    const freshRoom = buildFreshRoomDocument({
+      roomCode: 'PIKA-1005',
+      hostId: 'host-1c',
+      trainerName: 'Master Oak',
+      trainerRank: 'master',
+      defenseMode: 'videogame',
+      patchId: 'patch-init-1c',
+      now: 1000,
+    });
+    expect(freshRoom.players['host-1c'].money).toBe(DEFAULT_ROOM_PLAYER_MONEY);
+    expect(freshRoom.players['host-1c'].inventory).toEqual({});
+    expect(freshRoom.players['host-1c'].megaCharges).toBe(10);
+
+    mockFirestoreDocTransaction1C(freshRoom);
+    const joinRes = await joinLiveRoom({
+      roomCode: 'PIKA-1005',
+      playerId: 'plr-new-1c',
+      trainerName: 'Serena',
+      trainerRank: 'rookie',
+    });
+    expect(joinRes.ok).toBe(true);
+    if (joinRes.ok) {
+      const joinedEntry = joinRes.roomDoc.players['plr-new-1c'];
+      expect(joinedEntry.money).toBe(DEFAULT_ROOM_PLAYER_MONEY);
+      expect(joinedEntry.inventory).toEqual({});
+      expect(joinedEntry.megaCharges).toBe(10);
+    }
+
+    try {
+      useGameStore.getState().resetToDefaults();
+      useGameStore.getState().updateTrainer({
+        name: 'LocaleRicco',
+        money: 9999,
+        inventory: { 'master-ball': 7 },
+        megaCharges: 2,
+        pokedex: { seenSpeciesIds: ['mew'], caughtSpeciesIds: ['mew'] },
+        eggs: [
+          {
+            id: 'egg-local-1',
+            label: 'Uovo Locale',
+            daysRemaining: 3,
+            totalDays: 5,
+            createdAt: 100,
+          },
+        ],
+        ribbons: ['Fiocco Locale'],
+        badges: 4,
+        badgeList: [{ id: 'b-1', name: 'Medaglia Sasso' }],
+      });
+
+      // 1ª chiamata enterLiveSession senza campi economici/collezioni -> default puliti
+      useGameStore.getState().enterLiveSession({
+        team: [makeDummyPokemon('live-mon-1', 'Eevee Live')],
+        trainerName: 'LivePlayer1',
+        trainerRank: 'standard',
+      });
+      const firstLive = useGameStore.getState().trainer;
+      expect(firstLive.name).toBe('LivePlayer1');
+      expect(firstLive.money).toBe(DEFAULT_ROOM_PLAYER_MONEY);
+      expect(firstLive.inventory).toEqual({});
+      expect(firstLive.megaCharges).toBe(10);
+      expect(firstLive.pokedex).toEqual({
+        seenSpeciesIds: [],
+        caughtSpeciesIds: [],
+      });
+      expect(firstLive.eggs).toEqual([]);
+      expect(firstLive.ribbons).toEqual([]);
+      expect(firstLive.badges).toBe(0);
+      expect(firstLive.badgeList).toEqual([]);
+
+      // 2ª chiamata enterLiveSession con liveBackup già attivo -> nessuna fuga né dal backup locale né dalla 1ª sessione
+      useGameStore.getState().updateTrainer({
+        money: 123,
+        inventory: { pozione: 5 },
+        megaCharges: 1,
+      });
+      useGameStore.getState().enterLiveSession({
+        team: [makeDummyPokemon('live-mon-2', 'Vulpix Live')],
+        trainerName: 'LivePlayer2',
+        trainerRank: 'rookie',
+      });
+      const secondLive = useGameStore.getState().trainer;
+      expect(secondLive.name).toBe('LivePlayer2');
+      expect(secondLive.money).toBe(DEFAULT_ROOM_PLAYER_MONEY);
+      expect(secondLive.inventory).toEqual({});
+      expect(secondLive.megaCharges).toBe(10);
+      expect(secondLive.pokedex).toEqual({
+        seenSpeciesIds: [],
+        caughtSpeciesIds: [],
+      });
+      expect(secondLive.eggs).toEqual([]);
+      expect(secondLive.ribbons).toEqual([]);
+      expect(secondLive.badges).toBe(0);
+      expect(secondLive.badgeList).toEqual([]);
+
+      // Il backup locale è intatto all'uscita
+      useGameStore.getState().exitLiveSession();
+      const restored = useGameStore.getState().trainer;
+      expect(restored.name).toBe('LocaleRicco');
+      expect(restored.money).toBe(9999);
+      expect(restored.inventory).toEqual({ 'master-ball': 7 });
+      expect(restored.megaCharges).toBe(2);
+      expect(restored.badges).toBe(4);
+    } finally {
+      useGameStore.getState().resetToDefaults();
+    }
+  });
+
+  it('P4-C07: importStateJson è bloccato in Stanza Live e resetToDefaults azzera tutti i campi di sessione', () => {
+    try {
+      useGameStore.getState().resetToDefaults();
+      const exportedJson = useGameStore.getState().exportStateJson();
+
+      const npc: NpcTrainer = {
+        id: 'npc-c07',
+        name: 'Brock',
+        title: 'Capopalestra',
+        rank: 'rookie',
+        team: [makeDummyPokemon('npc-onix', 'Onix', 6, true)],
+      };
+      useGameStore.getState().saveNpcTrainer(npc);
+      useGameStore.getState().setUiRole('master');
+      useGameStore.getState().startLocalExtendedCheck({
+        title: 'Prova C07',
+        targetSuccesses: 3,
+      });
+      useGameStore.getState().saveLocalCampaignJournal({
+        pinnedSummary: 'Appunti C07',
+        objectives: [],
+        entries: [],
+        updatedAt: 50,
+      });
+
+      const liveMon = makeDummyPokemon('live-c07', 'LiveMon');
+      const liveBoxMon = makeDummyPokemon('live-box-c07', 'LiveBoxMon');
+      useGameStore.getState().enterLiveSession({
+        team: [liveMon],
+        pcBox: [liveBoxMon],
+        trainerName: 'LiveC07',
+        trainerRank: 'rookie',
+      });
+      useGameStore.getState().sendMasterRequest({
+        kind: 'skill_check',
+        targetPlayerIds: 'all',
+        subject: 'trainer',
+        reason: 'Richiesta attiva in stanza',
+        attribute: 'strength',
+        skill: 'athletic',
+      });
+
+      const beforeImport = useGameStore.getState();
+      const importRes = useGameStore.getState().importStateJson(exportedJson);
+      expect(importRes.ok).toBe(false);
+      if (!importRes.ok) {
+        expect(importRes.error).toContain('Stanza Live');
+      }
+      const afterBlockedImport = useGameStore.getState();
+      expect(afterBlockedImport.team).toEqual(beforeImport.team);
+      expect(afterBlockedImport.box).toEqual(beforeImport.box);
+      expect(afterBlockedImport.trainer).toEqual(beforeImport.trainer);
+      expect(afterBlockedImport.liveBackup).toEqual(beforeImport.liveBackup);
+
+      // resetToDefaults pulisce anche liveBackup, npcRoster, uiRole, activeMasterRequest e stato v3.0
+      useGameStore.getState().saveNpcTrainer(npc);
+      useGameStore.getState().resetToDefaults();
+      const afterReset = useGameStore.getState();
+      expect(afterReset.liveBackup).toBeNull();
+      expect(afterReset.npcRoster).toEqual([]);
+      expect(afterReset.uiRole).toBeNull();
+      expect(afterReset.activeMasterRequest).toBeNull();
+      expect(afterReset.extendedCheck).toBeNull();
+      expect(afterReset.campaignJournal.pinnedSummary).toBe('');
+      expect(afterReset.activeContest).toBeNull();
+      expect(afterReset.lastNewDayReport).toBeNull();
+    } finally {
+      useGameStore.getState().resetToDefaults();
+    }
+  });
+
+  it('P4-M06: enterLiveSession, selectPersistedState ed exitLiveSession isolano integralmente arena, meteo, orologio, defenseMode, roster e azzerano activeMasterRequest', () => {
+    try {
+      useGameStore.getState().resetToDefaults();
+      const localWild = makeDummyPokemon('wild-local-m06', 'Zubat Locale', 4, true);
+      const localNpc: NpcTrainer = {
+        id: 'npc-local-m06',
+        name: 'Misty',
+        title: 'Capopalestra',
+        rank: 'standard',
+        team: [makeDummyPokemon('npc-staryu', 'Staryu', 5, true)],
+      };
+
+      useGameStore.getState().setDefenseMode('tabletop');
+      useGameStore.getState().setWeather('rain');
+      useGameStore.getState().updateSceneClock({
+        day: 5,
+        timeOfDay: 'night',
+        environment: 'cave',
+        sceneCount: 8,
+      });
+      useGameStore.getState().addWildPokemon(localWild);
+      useGameStore.getState().saveNpcTrainer(localNpc);
+      useGameStore.getState().updateArenaBattlefield({
+        terrain: 'grassy',
+        attackerHazards: ['spikes'],
+        defenderScreens: ['reflect'],
+      });
+      useGameStore.getState().setArenaAttacker('starter-bulbasaur');
+      useGameStore.getState().setArenaModifier('attacker', 'strength', 2);
+      useGameStore.getState().advanceArenaRound();
+      useGameStore.getState().advanceArenaRound();
+      useGameStore.getState().advanceArenaRound();
+      expect(useGameStore.getState().arena.round).toBe(4);
+
+      useGameStore.getState().enterLiveSession({
+        team: [makeDummyPokemon('live-m06', 'LivePika')],
+        trainerName: 'LiveM06',
+        trainerRank: 'rookie',
+      });
+
+      const rightAfterEnter = useGameStore.getState();
+      expect(rightAfterEnter.arena.round).toBe(1);
+      expect(rightAfterEnter.arena.attackerId).toBeNull();
+      expect(rightAfterEnter.arena.battlefield).toBeUndefined();
+      expect(rightAfterEnter.activeMasterRequest).toBeNull();
+
+      // Mutazioni pesanti durante la sessione Live
+      useGameStore.getState().setDefenseMode('videogame');
+      useGameStore.getState().setWeather('sandstorm');
+      useGameStore.getState().updateSceneClock({ day: 99, timeOfDay: 'day' });
+      useGameStore
+        .getState()
+        .addWildPokemon(makeDummyPokemon('wild-live-m06', 'LiveWild', 3, true));
+      useGameStore.getState().saveNpcTrainer({
+        id: 'npc-live-m06',
+        name: 'Team Rocket Live',
+        title: 'Recluta',
+        rank: 'starter',
+        team: [],
+      });
+      useGameStore.getState().updateArenaBattlefield({ terrain: 'electric' });
+      useGameStore.getState().setArenaAttacker('live-m06');
+      useGameStore.getState().advanceArenaRound();
+      useGameStore.getState().sendMasterRequest({
+        kind: 'skill_check',
+        targetPlayerIds: 'all',
+        subject: 'trainer',
+        reason: 'Richiesta Master Live',
+        attribute: 'insight',
+        skill: 'alert',
+      });
+      expect(useGameStore.getState().activeMasterRequest).not.toBeNull();
+
+      // selectPersistedState conserva integralmente i valori locali originali (incluso round 4)
+      const persisted = selectPersistedState(useGameStore.getState());
+      expect(persisted.defenseMode).toBe('tabletop');
+      expect(persisted.weather).toBe('rain');
+      expect(persisted.sceneClock).toEqual({
+        day: 5,
+        timeOfDay: 'night',
+        environment: 'cave',
+        sceneCount: 8,
+      });
+      expect(persisted.wildRoster.some((w) => w.instanceId === 'wild-local-m06')).toBe(true);
+      expect(persisted.wildRoster.some((w) => w.instanceId === 'wild-live-m06')).toBe(false);
+      expect(persisted.npcRoster.map((n) => n.id)).toEqual(['npc-local-m06']);
+      expect(persisted.arena.round).toBe(4);
+      expect(persisted.arena.attackerId).toBe('starter-bulbasaur');
+      expect(persisted.arena.attackerModifiers.strength).toBe(2);
+      expect(persisted.arena.battlefield?.terrain).toBe('grassy');
+
+      // exitLiveSession ripristina tutto e azzera activeMasterRequest
+      useGameStore.getState().exitLiveSession();
+      const restored = useGameStore.getState();
+      expect(restored.liveBackup).toBeNull();
+      expect(restored.activeMasterRequest).toBeNull();
+      expect(restored.defenseMode).toBe('tabletop');
+      expect(restored.weather).toBe('rain');
+      expect(restored.sceneClock).toEqual({
+        day: 5,
+        timeOfDay: 'night',
+        environment: 'cave',
+        sceneCount: 8,
+      });
+      expect(restored.wildRoster.some((w) => w.instanceId === 'wild-local-m06')).toBe(true);
+      expect(restored.wildRoster.some((w) => w.instanceId === 'wild-live-m06')).toBe(false);
+      expect(restored.npcRoster.map((n) => n.id)).toEqual(['npc-local-m06']);
+      expect(restored.arena.round).toBe(4);
+      expect(restored.arena.attackerId).toBe('starter-bulbasaur');
+      expect(restored.arena.attackerModifiers.strength).toBe(2);
+      expect(restored.arena.battlefield?.terrain).toBe('grassy');
+    } finally {
+      useGameStore.getState().resetToDefaults();
+    }
+  });
+
+  it('P4-M07: exportStateJson include npcRoster/weather, importStateJson valida e sanitizza difensivamente, resetLocalSession azzera tutti i campi v3.0', () => {
+    try {
+      useGameStore.getState().resetToDefaults();
+      const npc: NpcTrainer = {
+        id: 'npc-m07',
+        name: 'Lt. Surge',
+        title: 'Capopalestra',
+        rank: 'standard',
+        team: [makeDummyPokemon('npc-raichu', 'Raichu', 7, true)],
+      };
+      useGameStore.getState().saveNpcTrainer(npc);
+      useGameStore.getState().setWeather('hail');
+
+      const exported = JSON.parse(useGameStore.getState().exportStateJson()) as {
+        weather?: string;
+        npcRoster?: NpcTrainer[];
+      };
+      expect(exported.weather).toBe('hail');
+      expect(exported.npcRoster).toHaveLength(1);
+      expect(exported.npcRoster?.[0].id).toBe('npc-m07');
+
+      // Rifiuta trainer non oggetto piano (stringa o array)
+      const badStringTrainer = useGameStore.getState().importStateJson(
+        JSON.stringify({
+          version: 1,
+          trainer: 'bad',
+          team: [makeDummyPokemon('t-1', 'Bulba')],
+        }),
+      );
+      expect(badStringTrainer.ok).toBe(false);
+
+      const badArrayTrainer = useGameStore.getState().importStateJson(
+        JSON.stringify({
+          version: 1,
+          trainer: [],
+          team: [makeDummyPokemon('t-1', 'Bulba')],
+        }),
+      );
+      expect(badArrayTrainer.ok).toBe(false);
+
+      // Ignora elementi null/corrotti in box, wildRoster e npcRoster senza crashare e allinea trainer.pcBox
+      const dirtyJson = JSON.stringify({
+        version: 1,
+        exportedAt: '2026-01-01T00:00:00.000Z',
+        defenseMode: 'videogame',
+        weather: 'sunny',
+        trainer: { name: 'RedClean', money: 1500 },
+        team: [makeDummyPokemon('clean-team-1', 'Charmander')],
+        box: [null, 'corrupt', makeDummyPokemon('clean-box-1', 'Squirtle')],
+        wildRoster: [null, 42, makeDummyPokemon('clean-wild-1', 'Rattata', 4, true)],
+        npcRoster: [
+          null,
+          { bad: true },
+          {
+            id: 'npc-clean',
+            name: 'Erika',
+            title: 'Capopalestra',
+            rank: 'standard',
+            team: [null, makeDummyPokemon('npc-gloom', 'Gloom', 5, true)],
+          },
+        ],
+      });
+      const dirtyRes = useGameStore.getState().importStateJson(dirtyJson);
+      expect(dirtyRes.ok).toBe(true);
+      const afterDirty = useGameStore.getState();
+      expect(afterDirty.weather).toBe('sunny');
+      expect(afterDirty.box.map((p) => p.instanceId)).toEqual(['clean-box-1']);
+      expect(afterDirty.trainer.pcBox?.map((p) => p.instanceId)).toEqual([
+        'clean-box-1',
+      ]);
+      expect(afterDirty.wildRoster.map((p) => p.instanceId)).toEqual([
+        'clean-wild-1',
+      ]);
+      expect(afterDirty.npcRoster).toHaveLength(1);
+      expect(afterDirty.npcRoster[0].team.map((p) => p.instanceId)).toEqual([
+        'npc-gloom',
+      ]);
+
+      // Se wildRoster e npcRoster sono omessi nel JSON, vengono azzerati a [] (non preservati dalla sessione precedente)
+      const minimalJson = JSON.stringify({
+        version: 1,
+        exportedAt: '2026-01-01T00:00:00.000Z',
+        defenseMode: 'videogame',
+        trainer: { name: 'BlueMinimal' },
+        team: [makeDummyPokemon('min-1', 'Eevee')],
+      });
+      const minRes = useGameStore.getState().importStateJson(minimalJson);
+      expect(minRes.ok).toBe(true);
+      expect(useGameStore.getState().wildRoster).toEqual([]);
+      expect(useGameStore.getState().npcRoster).toEqual([]);
+
+      // resetLocalSession azzera tutti i campi v3.0 residui + activeMasterRequest
+      useGameStore.getState().saveNpcTrainer(npc);
+      useGameStore.getState().startLocalExtendedCheck({
+        title: 'Prova Reset',
+        targetSuccesses: 3,
+      });
+      useGameStore.getState().saveLocalCampaignJournal({
+        pinnedSummary: 'Diario Reset',
+        objectives: [{ id: 'o-r', text: 'Obiettivo', completed: false }],
+        entries: [],
+        updatedAt: 100,
+      });
+      useGameStore.getState().setLocalActiveContest(
+        createContestState({
+          title: 'Gara Reset',
+          category: 'cool',
+          rank: 'rookie',
+          maxRounds: 1,
+          participants: [],
+        }),
+      );
+      useGameStore.getState().runLocalManualNewDayTick({
+        options: {
+          days: 1,
+          applyLongRest: false,
+          rechargeKeyStone: false,
+          advanceDaycare: false,
+          healLethalDamage: false,
+          consumeRations: false,
+          advanceEggs: false,
+          triggerHoneyGather: false,
+          triggerRegenerator: false,
+          triggerPickup: false,
+        },
+        speciesMap,
+      });
+      useGameStore.getState().sendMasterRequest({
+        kind: 'skill_check',
+        targetPlayerIds: 'all',
+        subject: 'trainer',
+        reason: 'Richiesta da azzerare',
+        attribute: 'strength',
+        skill: 'athletic',
+      });
+
+      useGameStore.getState().resetLocalSession();
+      const afterResetLocal = useGameStore.getState();
+      expect(afterResetLocal.npcRoster).toEqual([]);
+      expect(afterResetLocal.extendedCheck).toBeNull();
+      expect(afterResetLocal.campaignJournal).toEqual({
+        pinnedSummary: '',
+        objectives: [],
+        entries: [],
+        updatedAt: 0,
+      });
+      expect(afterResetLocal.activeContest).toBeNull();
+      expect(afterResetLocal.lastNewDayReport).toBeNull();
+      expect(afterResetLocal.activeMasterRequest).toBeNull();
+      expect(afterResetLocal.sceneClock).toEqual(DEFAULT_SCENE_CLOCK);
+    } finally {
+      useGameStore.getState().resetToDefaults();
+    }
+  });
+
+  it('P4-N01: updatePokemon e applyLocalBatonPassSwitch trovano e aggiornano correttamente i Pokémon in npcRoster', () => {
+    try {
+      useGameStore.getState().resetToDefaults();
+      const npcMon1 = makeDummyPokemon('npc-bp-1', 'Eevee PNG', 6, true);
+      const npcMon2 = makeDummyPokemon('npc-bp-2', 'Umbreon PNG', 6, true);
+      const npc: NpcTrainer = {
+        id: 'npc-n01',
+        name: 'Rivale PNG',
+        title: 'Allenatore',
+        rank: 'standard',
+        team: [npcMon1, npcMon2],
+      };
+      useGameStore.getState().saveNpcTrainer(npc);
+
+      // updatePokemon aggiorna un Pokémon dentro npcRoster
+      useGameStore
+        .getState()
+        .updatePokemon('npc-bp-1', { currentHp: 2, substituteHp: 3 });
+      const afterUpdate = useGameStore.getState().npcRoster[0].team[0];
+      expect(afterUpdate.currentHp).toBe(2);
+      expect(afterUpdate.substituteHp).toBe(3);
+
+      // applyLocalBatonPassSwitch trasferisce modificatori e Sostituto tra Pokémon dello stesso PNG
+      useGameStore.getState().setArenaDefender('npc-bp-1');
+      useGameStore.getState().setArenaModifier('defender', 'strength', 2);
+      const switched = useGameStore.getState().applyLocalBatonPassSwitch({
+        side: 'defender',
+        outgoingPokemonId: 'npc-bp-1',
+        incomingPokemonId: 'npc-bp-2',
+        incomingRefId: 'npc-bp-2',
+      });
+      expect(switched).toBe(true);
+      const afterSwitch = useGameStore.getState();
+      expect(afterSwitch.arena.defenderId).toBe('npc-bp-2');
+      expect(afterSwitch.arena.defenderModifiers.strength).toBe(2);
+      expect(afterSwitch.npcRoster[0].team[0].substituteHp).toBeUndefined();
+      expect(afterSwitch.npcRoster[0].team[1].substituteHp).toBe(3);
+    } finally {
+      useGameStore.getState().resetToDefaults();
+    }
+  });
+});

@@ -46,6 +46,7 @@ import type {
 } from '../types';
 import { db, getRoomDocRef } from './firebase';
 import {
+  DEFAULT_ROOM_PLAYER_MONEY,
   applyAddEggInRoomDoc,
   applyAdvanceExtendedCheckRoundInRoomDoc,
   applyAwardBadgeInRoomDoc,
@@ -230,6 +231,9 @@ export function buildFreshRoomDocument(params: {
     role: 'master',
     team: [],
     pcBox: [],
+    money: DEFAULT_ROOM_PLAYER_MONEY,
+    inventory: {},
+    megaCharges: 10,
     pokedex: { seenSpeciesIds: [], caughtSpeciesIds: [] },
     eggs: [],
     ribbons: [],
@@ -455,6 +459,9 @@ export async function joinLiveRoom(params: {
       role,
       team: [],
       pcBox: [],
+      money: DEFAULT_ROOM_PLAYER_MONEY,
+      inventory: {},
+      megaCharges: 10,
       pokedex: { seenSpeciesIds: [], caughtSpeciesIds: [] },
       eggs: [],
       ribbons: [],

@@ -69,6 +69,7 @@ import type {
 } from '../types';
 import {
   DEFAULT_MASTER_BATTLE_OPTIONS,
+  DEFAULT_ROOM_PLAYER_MONEY,
   addCaughtOrObtainedPokemonToLists,
   applyBatonPassSwitchInArena,
   applyBattleFormationInArena,
@@ -79,6 +80,7 @@ import {
   cleanPokemonOnSwitchOut,
   clearPendingReactionBatchInArena,
   completeMasterActionRequest,
+  createEmptyArenaState,
   createEmptyCampaignJournal,
   createMasterActionRequest,
   depositPokemonToPcBox,
@@ -125,6 +127,12 @@ export interface LiveSessionBackup {
   box: PokemonInstance[];
   selectedTeamId: string | null;
   trainer: Trainer;
+  arena?: ArenaState;
+  defenseMode?: DefenseRuleMode;
+  weather?: WeatherId;
+  sceneClock?: SceneClock;
+  wildRoster?: PokemonInstance[];
+  npcRoster?: NpcTrainer[];
   turnTracker?: TurnTrackerState;
   pendingReaction?: PendingReactionPrompt | null;
   pendingReactions?: PendingReactionPrompt[];
@@ -135,6 +143,96 @@ export interface LiveSessionBackup {
   campaignJournal?: CampaignJournalState;
   activeContest?: ContestState | null;
   lastNewDayReport?: ManualNewDayReport | null;
+}
+
+const VALID_WEATHER_IDS: ReadonlySet<WeatherId> = new Set([
+  'none',
+  'sunny',
+  'rain',
+  'sandstorm',
+  'hail',
+]);
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function normalizeWeatherValue(raw: unknown): WeatherId {
+  return typeof raw === 'string' && VALID_WEATHER_IDS.has(raw as WeatherId)
+    ? (raw as WeatherId)
+    : 'none';
+}
+
+function isValidPokemonRecord(raw: unknown): raw is PokemonInstance {
+  if (!isPlainRecord(raw)) return false;
+  return (
+    typeof raw.instanceId === 'string' &&
+    raw.instanceId.trim().length > 0 &&
+    typeof raw.speciesId === 'string' &&
+    raw.speciesId.trim().length > 0 &&
+    isPlainRecord(raw.attributes) &&
+    Array.isArray(raw.knownMoveIds)
+  );
+}
+
+function sanitizePokemonArray(raw: unknown): PokemonInstance[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter(isValidPokemonRecord)
+    .map((mon) => normalizePokemonInstance(mon));
+}
+
+function sanitizeNpcRosterArray(raw: unknown): NpcTrainer[] {
+  if (!Array.isArray(raw)) return [];
+  const validNpcs: NpcTrainer[] = [];
+  for (const item of raw) {
+    if (!isPlainRecord(item)) continue;
+    if (
+      typeof item.id !== 'string' ||
+      item.id.trim().length === 0 ||
+      typeof item.name !== 'string'
+    ) {
+      continue;
+    }
+    validNpcs.push({
+      id: item.id,
+      name: item.name,
+      title: typeof item.title === 'string' ? item.title : '',
+      rank:
+        typeof item.rank === 'string'
+          ? (item.rank as NpcTrainer['rank'])
+          : 'rookie',
+      team: sanitizePokemonArray(item.team),
+    });
+  }
+  return normalizeNpcRoster(validNpcs);
+}
+
+function restoreArenaFromBackup(
+  backup: LiveSessionBackup,
+  fallbackArena: ArenaState,
+): ArenaState {
+  if (backup.arena) {
+    return normalizeArenaState(backup.arena);
+  }
+  const fallbackRound = backup.turnTracker?.round ?? fallbackArena.round;
+  return normalizeArenaState({
+    ...fallbackArena,
+    round: fallbackRound,
+    ...(backup.battlefield !== undefined
+      ? { battlefield: normalizeBattlefieldState(backup.battlefield) }
+      : {}),
+    turnTracker: normalizeTurnTracker(backup.turnTracker, fallbackRound),
+    pendingReaction: normalizePendingReaction(backup.pendingReaction),
+    pendingReactions: normalizePendingReactions(
+      backup.pendingReactions,
+      backup.pendingReaction,
+    ),
+    activeNpcTrainerId: backup.activeNpcTrainerId ?? null,
+    pendingEntryAbilities: normalizePendingEntryAbilities(
+      backup.pendingEntryAbilities,
+    ),
+  });
 }
 
 function createInitialTrainer(): Trainer {
@@ -597,17 +695,19 @@ export function selectPersistedState(state: GameStoreState) {
   return {
     activeTab: state.activeTab,
     uiRole: state.uiRole,
-    defenseMode: state.defenseMode,
-    weather: state.weather,
-    sceneClock: state.sceneClock,
+    defenseMode: state.liveBackup?.defenseMode ?? state.defenseMode,
+    weather: state.liveBackup?.weather ?? state.weather,
+    sceneClock: state.liveBackup?.sceneClock
+      ? normalizeSceneClock(state.liveBackup.sceneClock)
+      : state.sceneClock,
     trainer: state.liveBackup?.trainer ?? state.trainer,
     team: state.liveBackup?.team ?? state.team,
     box: state.liveBackup?.box ?? state.box,
     selectedTeamId: state.liveBackup
       ? state.liveBackup.selectedTeamId
       : state.selectedTeamId,
-    wildRoster: state.wildRoster,
-    npcRoster: state.npcRoster,
+    wildRoster: state.liveBackup?.wildRoster ?? state.wildRoster,
+    npcRoster: state.liveBackup?.npcRoster ?? state.npcRoster,
     extendedCheck: state.liveBackup
       ? (state.liveBackup.extendedCheck ?? null)
       : state.extendedCheck,
@@ -621,23 +721,7 @@ export function selectPersistedState(state: GameStoreState) {
       ? (state.liveBackup.lastNewDayReport ?? null)
       : state.lastNewDayReport,
     arena: state.liveBackup
-      ? {
-          ...state.arena,
-          ...(state.liveBackup.battlefield !== undefined
-            ? { battlefield: state.liveBackup.battlefield }
-            : {}),
-          turnTracker:
-            state.liveBackup.turnTracker ?? createDefaultTurnTracker(state.arena.round),
-          pendingReaction: state.liveBackup.pendingReaction ?? null,
-          pendingReactions: normalizePendingReactions(
-            state.liveBackup.pendingReactions,
-            state.liveBackup.pendingReaction,
-          ),
-          activeNpcTrainerId: state.liveBackup.activeNpcTrainerId ?? null,
-          pendingEntryAbilities: normalizePendingEntryAbilities(
-            state.liveBackup.pendingEntryAbilities,
-          ),
-        }
+      ? restoreArenaFromBackup(state.liveBackup, state.arena)
       : state.arena,
   };
 }
@@ -711,27 +795,41 @@ export const useGameStore = create<GameStoreState>()(
         set((state) => {
           const normalizedBox = normalizePcBox(pcBox);
           const isFirstEntry = !state.liveBackup;
+          const cleanTrainer = createInitialTrainer();
+          const nextBadgeList = badgeList !== undefined ? [...badgeList] : [];
+          const nextBadges =
+            badges !== undefined
+              ? Math.max(badges, nextBadgeList.length)
+              : nextBadgeList.length;
+          const backupArena = normalizeArenaState(state.arena);
+
           return {
             liveBackup: state.liveBackup ?? {
               team: state.team,
               box: state.box,
               selectedTeamId: state.selectedTeamId,
               trainer: state.trainer,
+              arena: backupArena,
+              defenseMode: state.defenseMode,
+              weather: state.weather,
+              sceneClock: normalizeSceneClock(state.sceneClock),
+              wildRoster: state.wildRoster,
+              npcRoster: state.npcRoster,
               turnTracker: normalizeTurnTracker(
-                state.arena.turnTracker,
-                state.arena.round,
+                backupArena.turnTracker,
+                backupArena.round,
               ),
               pendingReaction: normalizePendingReaction(
-                state.arena.pendingReaction,
+                backupArena.pendingReaction,
               ),
               pendingReactions: normalizePendingReactions(
-                state.arena.pendingReactions,
-                state.arena.pendingReaction,
+                backupArena.pendingReactions,
+                backupArena.pendingReaction,
               ),
-              battlefield: normalizeBattlefieldState(state.arena.battlefield),
-              activeNpcTrainerId: state.arena.activeNpcTrainerId ?? null,
+              battlefield: normalizeBattlefieldState(backupArena.battlefield),
+              activeNpcTrainerId: backupArena.activeNpcTrainerId ?? null,
               pendingEntryAbilities: normalizePendingEntryAbilities(
-                state.arena.pendingEntryAbilities,
+                backupArena.pendingEntryAbilities,
               ),
               extendedCheck: state.extendedCheck,
               campaignJournal: state.campaignJournal,
@@ -741,54 +839,38 @@ export const useGameStore = create<GameStoreState>()(
             team,
             box: normalizedBox,
             selectedTeamId: team[0]?.instanceId ?? null,
+            activeMasterRequest: null,
             trainer: {
-              ...(state.liveBackup?.trainer ?? state.trainer),
+              ...cleanTrainer,
               name: trainerName,
               rank: trainerRank,
               pcBox: normalizedBox,
-              ...(money !== undefined ? { money } : {}),
-              ...(inventory !== undefined ? { inventory } : {}),
-              ...(megaCharges !== undefined ? { megaCharges } : {}),
-              ...(pokedex !== undefined
-                ? { pokedex: normalizePokedexTracker(pokedex) }
-                : isFirstEntry
-                  ? { pokedex: { seenSpeciesIds: [], caughtSpeciesIds: [] } }
-                  : {}),
-              ...(eggs !== undefined
-                ? { eggs }
-                : isFirstEntry
-                  ? { eggs: [] }
-                  : {}),
-              ...(ribbons !== undefined
-                ? { ribbons }
-                : isFirstEntry
-                  ? { ribbons: [] }
-                  : {}),
-              ...(badges !== undefined
-                ? { badges }
-                : isFirstEntry
-                  ? { badges: 0 }
-                  : {}),
-              ...(badgeList !== undefined
-                ? { badgeList }
-                : isFirstEntry
-                  ? { badgeList: [] }
-                  : {}),
+              money: money !== undefined ? money : DEFAULT_ROOM_PLAYER_MONEY,
+              inventory: inventory !== undefined ? { ...inventory } : {},
+              megaCharges:
+                megaCharges !== undefined
+                  ? megaCharges
+                  : cleanTrainer.megaCharges,
+              pokedex:
+                pokedex !== undefined
+                  ? normalizePokedexTracker(pokedex)
+                  : { seenSpeciesIds: [], caughtSpeciesIds: [] },
+              eggs: eggs !== undefined ? [...eggs] : [],
+              ribbons: ribbons !== undefined ? [...ribbons] : [],
+              badges: nextBadges,
+              badgeList: nextBadgeList,
             },
             ...(isFirstEntry
               ? {
+                  weather: 'none' as WeatherId,
+                  sceneClock: { ...DEFAULT_SCENE_CLOCK },
+                  wildRoster: [],
+                  npcRoster: [],
                   extendedCheck: null,
                   campaignJournal: createEmptyCampaignJournal(0),
                   activeContest: null,
                   lastNewDayReport: null,
-                  arena: {
-                    ...state.arena,
-                    turnTracker: createDefaultTurnTracker(1),
-                    pendingReaction: null,
-                    pendingReactions: [],
-                    activeNpcTrainerId: null,
-                    pendingEntryAbilities: [],
-                  },
+                  arena: createEmptyArenaState(),
                 }
               : {}),
           };
@@ -802,40 +884,24 @@ export const useGameStore = create<GameStoreState>()(
                 box: state.liveBackup.box ?? [],
                 selectedTeamId: state.liveBackup.selectedTeamId,
                 trainer: state.liveBackup.trainer,
+                defenseMode: state.liveBackup.defenseMode ?? state.defenseMode,
+                weather: state.liveBackup.weather ?? state.weather,
+                sceneClock: state.liveBackup.sceneClock
+                  ? normalizeSceneClock(state.liveBackup.sceneClock)
+                  : state.sceneClock,
+                wildRoster: state.liveBackup.wildRoster ?? state.wildRoster,
+                npcRoster: state.liveBackup.npcRoster ?? state.npcRoster,
                 extendedCheck: state.liveBackup.extendedCheck ?? null,
                 campaignJournal: normalizeCampaignJournalState(
                   state.liveBackup.campaignJournal,
                 ),
                 activeContest: state.liveBackup.activeContest ?? null,
                 lastNewDayReport: state.liveBackup.lastNewDayReport ?? null,
-                arena: {
-                  ...state.arena,
-                  ...(state.liveBackup.battlefield !== undefined
-                    ? {
-                        battlefield: normalizeBattlefieldState(
-                          state.liveBackup.battlefield,
-                        ),
-                      }
-                    : {}),
-                  turnTracker: normalizeTurnTracker(
-                    state.liveBackup.turnTracker,
-                    state.arena.round,
-                  ),
-                  pendingReaction: normalizePendingReaction(
-                    state.liveBackup.pendingReaction,
-                  ),
-                  pendingReactions: normalizePendingReactions(
-                    state.liveBackup.pendingReactions,
-                    state.liveBackup.pendingReaction,
-                  ),
-                  activeNpcTrainerId: state.liveBackup.activeNpcTrainerId ?? null,
-                  pendingEntryAbilities: normalizePendingEntryAbilities(
-                    state.liveBackup.pendingEntryAbilities,
-                  ),
-                },
+                arena: restoreArenaFromBackup(state.liveBackup, state.arena),
+                activeMasterRequest: null,
                 liveBackup: null,
               }
-            : {},
+            : { activeMasterRequest: null },
         ),
 
       resetLocalSession: () =>
@@ -846,29 +912,18 @@ export const useGameStore = create<GameStoreState>()(
           defenseMode: 'videogame',
           weather: 'none',
           sceneClock: { ...DEFAULT_SCENE_CLOCK },
+          activeMasterRequest: null,
           trainer: createInitialTrainer(),
           team: [],
           box: [],
           selectedTeamId: null,
           wildRoster: [],
-          arena: {
-            attackerId: null,
-            defenderId: null,
-            round: 1,
-            attackerActionNumber: 1,
-            defenderActionNumber: 1,
-            attackerModifiers: {},
-            defenderModifiers: {},
-            attackerModifierChannels: {},
-            defenderModifierChannels: {},
-            combatLog: [],
-            turnTracker: createDefaultTurnTracker(1),
-            pendingReaction: null,
-            pendingReactions: [],
-            activeNpcTrainerId: null,
-            pendingEntryAbilities: [],
-            ...DEFAULT_MASTER_BATTLE_OPTIONS,
-          },
+          npcRoster: [],
+          arena: createEmptyArenaState(),
+          extendedCheck: null,
+          campaignJournal: createEmptyCampaignJournal(0),
+          activeContest: null,
+          lastNewDayReport: null,
         }),
       setDefenseMode: (mode) => set({ defenseMode: mode }),
       setWeather: (weather) => set({ weather }),
@@ -1163,6 +1218,10 @@ export const useGameStore = create<GameStoreState>()(
             box: nextBox,
             trainer: { ...state.trainer, pcBox: nextBox },
             wildRoster: state.wildRoster.map(apply),
+            npcRoster: state.npcRoster.map((npc) => ({
+              ...npc,
+              team: npc.team.map(apply),
+            })),
           };
         }),
 
@@ -2270,6 +2329,7 @@ export const useGameStore = create<GameStoreState>()(
         const exportedBox = state.liveBackup?.box ?? state.box;
         const baseTrainer = state.liveBackup?.trainer ?? state.trainer;
         const payload: AppSavePayload & {
+          weather?: WeatherId;
           extendedCheck?: ExtendedCheckState | null;
           campaignJournal?: CampaignJournalState;
           activeContest?: ContestState | null;
@@ -2277,12 +2337,16 @@ export const useGameStore = create<GameStoreState>()(
         } = {
           version: 1,
           exportedAt: new Date().toISOString(),
-          defenseMode: state.defenseMode,
+          defenseMode: state.liveBackup?.defenseMode ?? state.defenseMode,
+          weather: state.liveBackup?.weather ?? state.weather,
           trainer: { ...baseTrainer, pcBox: exportedBox },
           team: state.liveBackup?.team ?? state.team,
           box: exportedBox,
-          wildRoster: state.wildRoster,
-          sceneClock: normalizeSceneClock(state.sceneClock),
+          wildRoster: state.liveBackup?.wildRoster ?? state.wildRoster,
+          npcRoster: state.liveBackup?.npcRoster ?? state.npcRoster,
+          sceneClock: normalizeSceneClock(
+            state.liveBackup?.sceneClock ?? state.sceneClock,
+          ),
           extendedCheck: state.liveBackup
             ? (state.liveBackup.extendedCheck ?? null)
             : state.extendedCheck,
@@ -2300,21 +2364,20 @@ export const useGameStore = create<GameStoreState>()(
       },
 
       importStateJson: (raw) => {
+        if (get().liveBackup !== null) {
+          return {
+            ok: false,
+            error:
+              'Esci prima dalla Stanza Live per importare un backup JSON locale (oppure usa Ripristina Snapshot nel Pannello Master).',
+          };
+        }
         try {
-          const parsed = JSON.parse(raw) as Partial<
-            AppSavePayload & {
-              extendedCheck?: ExtendedCheckState | null;
-              campaignJournal?: CampaignJournalState;
-              activeContest?: ContestState | null;
-              lastNewDayReport?: ManualNewDayReport | null;
-            }
-          >;
+          const parsedUnknown: unknown = JSON.parse(raw);
           if (
-            !parsed ||
-            typeof parsed !== 'object' ||
-            parsed.version !== 1 ||
-            !parsed.trainer ||
-            !Array.isArray(parsed.team)
+            !isPlainRecord(parsedUnknown) ||
+            parsedUnknown.version !== 1 ||
+            !isPlainRecord(parsedUnknown.trainer) ||
+            !Array.isArray(parsedUnknown.team)
           ) {
             return {
               ok: false,
@@ -2322,15 +2385,18 @@ export const useGameStore = create<GameStoreState>()(
                 'File JSON non valido: struttura Pokérole 3.0 (versione 1) non riconosciuta.',
             };
           }
+          const parsed = parsedUnknown as Partial<
+            AppSavePayload & {
+              weather?: WeatherId;
+              extendedCheck?: ExtendedCheckState | null;
+              campaignJournal?: CampaignJournalState;
+              activeContest?: ContestState | null;
+              lastNewDayReport?: ManualNewDayReport | null;
+            }
+          > & { trainer: Partial<Trainer>; team: unknown[] };
 
           for (const p of parsed.team) {
-            if (
-              !p ||
-              typeof p.instanceId !== 'string' ||
-              typeof p.speciesId !== 'string' ||
-              !p.attributes ||
-              !Array.isArray(p.knownMoveIds)
-            ) {
+            if (!isValidPokemonRecord(p)) {
               return {
                 ok: false,
                 error:
@@ -2339,24 +2405,27 @@ export const useGameStore = create<GameStoreState>()(
             }
           }
 
-          const importedTeam = parsed.team
-            .slice(0, 6)
-            .map(normalizePokemonInstance);
+          const importedTeam = sanitizePokemonArray(parsed.team.slice(0, 6));
           const importedBox = Array.isArray(parsed.box)
-            ? normalizePcBox(parsed.box)
-            : Array.isArray(parsed.trainer?.pcBox)
-              ? normalizePcBox(parsed.trainer.pcBox)
+            ? sanitizePokemonArray(parsed.box)
+            : Array.isArray(parsed.trainer.pcBox)
+              ? sanitizePokemonArray(parsed.trainer.pcBox)
               : [];
           const importedWild = Array.isArray(parsed.wildRoster)
-            ? parsed.wildRoster.map(normalizePokemonInstance)
-            : get().wildRoster;
+            ? sanitizePokemonArray(parsed.wildRoster)
+            : [];
           const importedNpc = Array.isArray(parsed.npcRoster)
-            ? normalizeNpcRoster(parsed.npcRoster)
-            : get().npcRoster;
+            ? sanitizeNpcRosterArray(parsed.npcRoster)
+            : [];
+          const importedWeather =
+            parsed.weather !== undefined
+              ? normalizeWeatherValue(parsed.weather)
+              : 'none';
 
           set((state) => ({
             defenseMode:
               parsed.defenseMode === 'tabletop' ? 'tabletop' : 'videogame',
+            weather: importedWeather,
             sceneClock: parsed.sceneClock
               ? normalizeSceneClock(parsed.sceneClock)
               : state.sceneClock,
@@ -2410,14 +2479,18 @@ export const useGameStore = create<GameStoreState>()(
       resetToDefaults: () =>
         set({
           activeTab: 'team',
+          uiRole: null,
+          liveBackup: null,
           defenseMode: 'videogame',
           weather: 'none',
           sceneClock: { ...DEFAULT_SCENE_CLOCK },
+          activeMasterRequest: null,
           trainer: createInitialTrainer(),
           team: createInitialTeam(),
           box: [],
           selectedTeamId: 'starter-bulbasaur',
           wildRoster: createInitialWildRoster(),
+          npcRoster: [],
           arena: createInitialArena(),
           extendedCheck: null,
           campaignJournal: createEmptyCampaignJournal(0),
@@ -2709,7 +2782,10 @@ export const useGameStore = create<GameStoreState>()(
         const state = get();
         const findPoke = (id: string) =>
           state.team.find((p) => p.instanceId === id) ??
-          state.wildRoster.find((p) => p.instanceId === id);
+          state.wildRoster.find((p) => p.instanceId === id) ??
+          state.npcRoster
+            .flatMap((npc) => npc.team)
+            .find((p) => p.instanceId === id);
         const outgoing = findPoke(payload.outgoingPokemonId);
         const incoming = findPoke(payload.incomingPokemonId);
         if (!outgoing || !incoming) return false;
@@ -2733,6 +2809,10 @@ export const useGameStore = create<GameStoreState>()(
           arena: res.nextArena,
           team: replaceInList(state.team),
           wildRoster: replaceInList(state.wildRoster),
+          npcRoster: state.npcRoster.map((npc) => ({
+            ...npc,
+            team: replaceInList(npc.team),
+          })),
         });
         return true;
       },
@@ -2746,23 +2826,59 @@ export const useGameStore = create<GameStoreState>()(
       name: 'pokerole-3-companion-v1',
       partialize: selectPersistedState,
       merge: (persisted, current) => {
-        const p = (persisted ?? {}) as Partial<GameStoreState>;
+        const p = (isPlainRecord(persisted) ? persisted : {}) as Partial<GameStoreState>;
+        const mergedTeam = Array.isArray(p.team)
+          ? sanitizePokemonArray(p.team)
+          : current.team;
+        const mergedBox = Array.isArray(p.box)
+          ? sanitizePokemonArray(p.box)
+          : isPlainRecord(p.trainer) && Array.isArray(p.trainer.pcBox)
+            ? sanitizePokemonArray(p.trainer.pcBox)
+            : current.box;
+        const mergedWildRoster = Array.isArray(p.wildRoster)
+          ? sanitizePokemonArray(p.wildRoster)
+          : current.wildRoster;
+        const mergedNpcRoster = Array.isArray(p.npcRoster)
+          ? sanitizeNpcRosterArray(p.npcRoster)
+          : current.npcRoster;
+        const mergedSceneClock = p.sceneClock
+          ? normalizeSceneClock(p.sceneClock)
+          : current.sceneClock;
+        const mergedWeather =
+          p.weather !== undefined
+            ? normalizeWeatherValue(p.weather)
+            : current.weather;
+        const mergedTrainer = isPlainRecord(p.trainer)
+          ? {
+              ...normalizeTrainer({
+                ...current.trainer,
+                ...(p.trainer as Partial<Trainer>),
+              }),
+              pcBox: mergedBox,
+            }
+          : {
+              ...current.trainer,
+              pcBox: mergedBox,
+            };
+
         return {
           ...current,
           ...p,
-          trainer: p.trainer
-            ? normalizeTrainer({ ...current.trainer, ...p.trainer })
-            : current.trainer,
-          box: Array.isArray(p.box)
-            ? p.box
-            : Array.isArray(p.trainer?.pcBox)
-              ? p.trainer.pcBox
-              : current.box,
+          weather: mergedWeather,
+          sceneClock: mergedSceneClock,
+          trainer: mergedTrainer,
+          team: mergedTeam,
+          box: mergedBox,
+          wildRoster: mergedWildRoster,
+          npcRoster: mergedNpcRoster,
           extendedCheck: p.extendedCheck ?? null,
           campaignJournal: normalizeCampaignJournalState(p.campaignJournal),
           activeContest: p.activeContest ?? null,
           lastNewDayReport: p.lastNewDayReport ?? null,
-          arena: normalizeArenaState({ ...current.arena, ...(p.arena ?? {}) }),
+          arena: normalizeArenaState({
+            ...current.arena,
+            ...(isPlainRecord(p.arena) ? (p.arena as Partial<ArenaState>) : {}),
+          }),
         };
       },
     },
