@@ -18,16 +18,22 @@ import {
   applyItemToPokemon,
   getInventoryCount,
   normalizeTrainer,
+  runPartyRest,
 } from './engine';
 import { D6SuccessIcon, PokeballIcon } from './components/icons';
 import { Navbar } from './components/Navbar';
 import { PrivacyDialog } from './components/PrivacyDialog';
 import { WelcomeRoleScreen } from './components/WelcomeRoleScreen';
 import { useGameData, type GameData } from './hooks/useGameData';
-import { isMasterRequestPendingFor } from './services/roomHelpers';
+import {
+  generatePatchId,
+  isMasterRequestPendingFor,
+} from './services/roomHelpers';
+import { syncPlayerEntry } from './services/roomService';
 import { useGameStore } from './store/useGameStore';
 import { useRoomStore } from './store/useRoomStore';
 import type {
+  DefenseRuleMode,
   GroupRestMode,
   MasterActionRequest,
   MasterItemOrRestRequest,
@@ -89,13 +95,51 @@ function describeMasterRequest(req: MasterActionRequest): string {
   return `${req.action === 'deploy' ? 'Schiera Pokémon' : 'Cambia Pokémon'} (${subj})`;
 }
 
+async function flushLivePlayerToRoom(): Promise<void> {
+  const roomState = useRoomStore.getState();
+  if (
+    !roomState.roomCode ||
+    !roomState.roomDoc ||
+    !roomState.roomDoc.players?.[roomState.playerId] ||
+    (roomState.status !== 'connected' && roomState.status !== 'reconnecting')
+  ) {
+    return;
+  }
+  const freshGame = useGameStore.getState();
+  const existingJoinedAt =
+    roomState.roomDoc.players[roomState.playerId]?.joinedAt ?? Date.now();
+  const now = Date.now();
+  await syncPlayerEntry(roomState.roomCode, {
+    playerId: roomState.playerId,
+    trainerName:
+      freshGame.trainer.name.trim() ||
+      (roomState.role === 'master' ? 'Master' : 'Allenatore'),
+    trainerRank: freshGame.trainer.rank,
+    role: roomState.role ?? 'player',
+    team: freshGame.team,
+    pcBox: freshGame.box,
+    money: freshGame.trainer.money,
+    inventory: freshGame.trainer.inventory,
+    megaCharges: freshGame.trainer.megaCharges,
+    pokedex: freshGame.trainer.pokedex,
+    eggs: freshGame.trainer.eggs,
+    ribbons: freshGame.trainer.ribbons,
+    badges: freshGame.trainer.badges,
+    badgeList: freshGame.trainer.badgeList,
+    joinedAt: existingJoinedAt,
+    updatedAt: now,
+    lastPatchId: generatePatchId(),
+  });
+}
+
 interface MasterItemRestDialogProps {
   open: boolean;
   request: MasterItemOrRestRequest | null;
   data: GameData | null;
   isLive: boolean;
+  activeDefenseMode: DefenseRuleMode;
   onClose: () => void;
-  onComplete: (outcome: string) => void;
+  onComplete: (outcome: string) => void | Promise<void>;
 }
 
 function MasterItemRestDialog({
@@ -103,6 +147,7 @@ function MasterItemRestDialog({
   request,
   data,
   isLive,
+  activeDefenseMode,
   onClose,
   onComplete,
 }: MasterItemRestDialogProps) {
@@ -112,16 +157,10 @@ function MasterItemRestDialog({
   const rawTrainer = useGameStore((s) => s.trainer);
   const team = useGameStore((s) => s.team);
   const selectedTeamId = useGameStore((s) => s.selectedTeamId);
-  const defenseMode = useGameStore((s) => s.defenseMode);
   const updateTrainer = useGameStore((s) => s.updateTrainer);
   const updatePokemon = useGameStore((s) => s.updatePokemon);
-  const applyLocalPartyRest = useGameStore((s) => s.applyLocalPartyRest);
   const appendCombatLog = useGameStore((s) => s.appendCombatLog);
-  const roomDoc = useRoomStore((s) => s.roomDoc);
   const appendRoomLog = useRoomStore((s) => s.appendRoomLog);
-
-  const activeDefenseMode =
-    isLive && roomDoc ? roomDoc.defenseMode : defenseMode;
   const trainer = useMemo(() => normalizeTrainer(rawTrainer), [rawTrainer]);
 
   const requestItemId = request?.itemId;
@@ -150,6 +189,7 @@ function MasterItemRestDialog({
   const [consumeFromBag, setConsumeFromBag] = useState<boolean>(true);
   const [restMode, setRestMode] = useState<GroupRestMode>('camp');
   const [consumeFood, setConsumeFood] = useState<boolean>(true);
+  const [busy, setBusy] = useState<boolean>(false);
   const [feedbackMsg, setFeedbackMsg] = useState<string | null>(null);
   const [lastInitReqId, setLastInitReqId] = useState<string | null>(null);
 
@@ -201,8 +241,8 @@ function MasterItemRestDialog({
     }
   };
 
-  const handleApplyItem = () => {
-    if (!data || !selectedItem || !targetPokemon) return;
+  const handleApplyItem = async () => {
+    if (busy || !data || !selectedItem || !targetPokemon) return;
     const sp = data.speciesMap[targetPokemon.speciesId];
     if (!sp) return;
     const shouldConsume = consumeFromBag && ownedQty > 0;
@@ -218,22 +258,78 @@ function MasterItemRestDialog({
       setFeedbackMsg(res.messageIt);
       return;
     }
-    if (shouldConsume) {
-      updateTrainer({ inventory: res.updatedTrainer.inventory });
+    setBusy(true);
+    setFeedbackMsg(null);
+    try {
+      if (shouldConsume) {
+        updateTrainer({ inventory: res.updatedTrainer.inventory });
+      }
+      updatePokemon(targetPokemon.instanceId, res.updatedPokemon);
+      if (isLive) {
+        await flushLivePlayerToRoom();
+      }
+      logEvent(res.messageIt);
+      await onComplete(res.messageIt);
+    } catch {
+      setFeedbackMsg(
+        'Errore di sincronizzazione con la Stanza Live. Riprova tra un istante.',
+      );
+    } finally {
+      setBusy(false);
     }
-    updatePokemon(targetPokemon.instanceId, res.updatedPokemon);
-    logEvent(res.messageIt);
-    onComplete(res.messageIt);
   };
 
-  const handleApplyRest = () => {
-    if (!data) return;
-    const res = applyLocalPartyRest(data.speciesMap, {
-      mode: restMode,
-      consumeFood: restMode === 'camp' ? consumeFood : false,
-    });
-    logEvent(res.summaryText);
-    onComplete(res.summaryText);
+  const handleApplyRest = async () => {
+    if (busy || !data) return;
+    setBusy(true);
+    setFeedbackMsg(null);
+    try {
+      const res = runPartyRest(
+        trainer,
+        team,
+        data.speciesMap,
+        activeDefenseMode,
+        {
+          mode: restMode,
+          consumeFood: restMode === 'camp' ? consumeFood : false,
+        },
+      );
+      useGameStore.setState((state) => ({
+        trainer: {
+          ...normalizeTrainer(res.updatedTrainer),
+          pcBox: state.box,
+        },
+        team: res.updatedTeam,
+      }));
+      if (isLive) {
+        await flushLivePlayerToRoom();
+      }
+      logEvent(res.summaryText);
+      await onComplete(res.summaryText);
+    } catch {
+      setFeedbackMsg(
+        'Errore di sincronizzazione con la Stanza Live. Riprova tra un istante.',
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleConfirmWithoutItem = async () => {
+    if (busy) return;
+    setBusy(true);
+    setFeedbackMsg(null);
+    try {
+      await onComplete(
+        `${request?.action === 'heal' ? 'Cura' : 'Oggetto'} confermata${selectedItem ? ` (${selectedItem.nameIt})` : ''}`,
+      );
+    } catch {
+      setFeedbackMsg(
+        'Errore di sincronizzazione con la Stanza Live. Riprova tra un istante.',
+      );
+    } finally {
+      setBusy(false);
+    }
   };
 
   const isRest = request?.action === 'rest';
@@ -247,6 +343,9 @@ function MasterItemRestDialog({
     <dialog
       ref={dialogRef}
       aria-labelledby={titleId}
+      onCancel={(e) => {
+        if (busy) e.preventDefault();
+      }}
       onClose={onClose}
       className="pr-dialog max-h-[90dvh] w-[min(95vw,32rem)] overflow-y-auto"
     >
@@ -274,9 +373,10 @@ function MasterItemRestDialog({
         </div>
         <button
           type="button"
+          disabled={busy}
           onClick={onClose}
           aria-label="Chiudi richiesta oggetto o riposo"
-          className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]"
+          className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)] disabled:cursor-not-allowed disabled:opacity-40"
         >
           <X className="h-4 w-4" aria-hidden="true" />
         </button>
@@ -303,9 +403,10 @@ function MasterItemRestDialog({
             <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
+                disabled={busy}
                 aria-pressed={restMode === 'camp'}
                 onClick={() => setRestMode('camp')}
-                className="min-h-11 rounded-xl border px-3 py-2 font-bold text-[var(--pr-text)] transition-colors"
+                className="min-h-11 rounded-xl border px-3 py-2 font-bold text-[var(--pr-text)] transition-colors disabled:cursor-not-allowed disabled:opacity-50"
                 style={
                   restMode === 'camp'
                     ? {
@@ -323,9 +424,10 @@ function MasterItemRestDialog({
               </button>
               <button
                 type="button"
+                disabled={busy}
                 aria-pressed={restMode === 'pokecenter'}
                 onClick={() => setRestMode('pokecenter')}
-                className="min-h-11 rounded-xl border px-3 py-2 font-bold text-[var(--pr-text)] transition-colors"
+                className="min-h-11 rounded-xl border px-3 py-2 font-bold text-[var(--pr-text)] transition-colors disabled:cursor-not-allowed disabled:opacity-50"
                 style={
                   restMode === 'pokecenter'
                     ? {
@@ -347,6 +449,7 @@ function MasterItemRestDialog({
               <label className="flex items-center gap-2 rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] px-3 py-2 text-[var(--pr-text)]">
                 <input
                   type="checkbox"
+                  disabled={busy}
                   checked={consumeFood}
                   onChange={(e) => setConsumeFood(e.target.checked)}
                   className="h-4 w-4 rounded accent-[var(--pr-accent-violet)]"
@@ -355,14 +458,31 @@ function MasterItemRestDialog({
               </label>
             )}
 
+            {feedbackMsg && (
+              <p
+                className="rounded-lg border px-3 py-2 text-[var(--pr-text)]"
+                style={{
+                  borderColor:
+                    'color-mix(in oklab, var(--pr-accent-gold) 48%, var(--pr-border))',
+                  backgroundColor:
+                    'color-mix(in oklab, var(--pr-accent-gold) 12%, var(--pr-surface-inset))',
+                }}
+              >
+                {feedbackMsg}
+              </p>
+            )}
+
             <button
               type="button"
-              onClick={handleApplyRest}
-              className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl px-4 text-sm font-extrabold text-white transition-opacity hover:opacity-95"
+              disabled={busy}
+              onClick={() => void handleApplyRest()}
+              className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl px-4 text-sm font-extrabold text-white transition-opacity hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-50"
               style={{ backgroundColor: 'var(--pr-accent-emerald)' }}
             >
               <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
-              Esegui {restMode === 'camp' ? 'Riposo al Campo' : 'Cura al Centro Pokémon'}
+              {busy
+                ? 'Sincronizzazione...'
+                : `Esegui ${restMode === 'camp' ? 'Riposo al Campo' : 'Cura al Centro Pokémon'}`}
             </button>
           </div>
         ) : (
@@ -378,9 +498,10 @@ function MasterItemRestDialog({
                   </label>
                   <select
                     id="mreq-item-pkmn"
+                    disabled={busy}
                     value={targetPokemon?.instanceId ?? ''}
                     onChange={(e) => setTargetPokemonId(e.target.value)}
-                    className="pr-input"
+                    className="pr-input disabled:cursor-not-allowed disabled:opacity-60"
                   >
                     {team.map((p) => (
                       <option key={p.instanceId} value={p.instanceId}>
@@ -399,6 +520,7 @@ function MasterItemRestDialog({
                   </label>
                   <select
                     id="mreq-item-select"
+                    disabled={busy}
                     value={selectedItemId}
                     onChange={(e) => {
                       const nextId = e.target.value;
@@ -406,7 +528,7 @@ function MasterItemRestDialog({
                       setConsumeFromBag(getInventoryCount(trainer, nextId) > 0);
                       setFeedbackMsg(null);
                     }}
-                    className="pr-input"
+                    className="pr-input disabled:cursor-not-allowed disabled:opacity-60"
                   >
                     {usableItems.map((it) => {
                       const qty = getInventoryCount(trainer, it.id);
@@ -428,6 +550,7 @@ function MasterItemRestDialog({
                   <label className="flex items-center gap-2 rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] px-3 py-2 text-[var(--pr-text)]">
                     <input
                       type="checkbox"
+                      disabled={busy}
                       checked={consumeFromBag}
                       onChange={(e) => setConsumeFromBag(e.target.checked)}
                       className="h-4 w-4 rounded accent-[var(--pr-accent-gold)]"
@@ -452,13 +575,15 @@ function MasterItemRestDialog({
 
                 <button
                   type="button"
-                  disabled={!selectedItem || !targetPokemon}
-                  onClick={handleApplyItem}
-                  className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl px-4 text-sm font-extrabold text-white transition-opacity hover:opacity-95 disabled:opacity-40"
+                  disabled={busy || !selectedItem || !targetPokemon}
+                  onClick={() => void handleApplyItem()}
+                  className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl px-4 text-sm font-extrabold text-white transition-opacity hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-40"
                   style={{ backgroundColor: 'var(--pr-accent-emerald)' }}
                 >
                   <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
-                  Usa {selectedItem?.nameIt ?? 'Oggetto'} su {targetPokemon?.nickname ?? 'Pokémon'}
+                  {busy
+                    ? 'Sincronizzazione...'
+                    : `Usa ${selectedItem?.nameIt ?? 'Oggetto'} su ${targetPokemon?.nickname ?? 'Pokémon'}`}
                 </button>
               </>
             ) : (
@@ -469,12 +594,9 @@ function MasterItemRestDialog({
 
             <button
               type="button"
-              onClick={() => {
-                onComplete(
-                  `${request?.action === 'heal' ? 'Cura' : 'Oggetto'} confermata${selectedItem ? ` (${selectedItem.nameIt})` : ''}`,
-                );
-              }}
-              className="min-h-10 w-full rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-3 text-xs font-semibold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
+              disabled={busy}
+              onClick={() => void handleConfirmWithoutItem()}
+              className="min-h-10 w-full rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-3 text-xs font-semibold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)] disabled:cursor-not-allowed disabled:opacity-40"
             >
               Conferma senza consumare oggetti
             </button>
@@ -492,6 +614,7 @@ export function App() {
   const setActiveTab = useGameStore((s) => s.setActiveTab);
   const activeMasterRequest = useGameStore((s) => s.activeMasterRequest);
   const completeMasterRequest = useGameStore((s) => s.completeMasterRequest);
+  const defenseMode = useGameStore((s) => s.defenseMode);
   const trainerName = useGameStore((s) => s.trainer.name);
   const localExtendedCheck = useGameStore((s) => s.extendedCheck);
   const advanceLocalExtendedCheckRound = useGameStore(
@@ -520,7 +643,10 @@ export function App() {
 
   const { data, loading, error } = useGameData();
 
-  const isRoleLockedLive = roomStatus === 'connected';
+  const isRoomLive = Boolean(
+    roomCode && (roomStatus === 'connected' || roomStatus === 'reconnecting'),
+  );
+  const isRoleLockedLive = isRoomLive;
   const expectedLiveRole: 'player' | 'master' =
     roomRole === 'master' ? 'master' : 'player';
   const effectiveUiRole: 'player' | 'master' | null = isRoleLockedLive
@@ -529,19 +655,17 @@ export function App() {
   const activeTab =
     effectiveUiRole === 'player' && storedTab === 'master' ? 'team' : storedTab;
 
-  const isLive = Boolean(
-    roomCode &&
-      roomDoc &&
-      (roomStatus === 'connected' || roomStatus === 'reconnecting'),
-  );
+  const isLive = Boolean(isRoomLive && roomDoc);
+  const activeDefenseMode: DefenseRuleMode =
+    isLive && roomDoc ? roomDoc.defenseMode : defenseMode;
   const isLocalMaster = isRoleLockedLive
     ? expectedLiveRole === 'master'
-    : uiRole === 'master' || (isLive && roomRole === 'master');
+    : uiRole === 'master';
   const isLocalPlayer = effectiveUiRole !== null && !isLocalMaster;
   const activeExtendedCheck = isLive
     ? (roomDoc?.extendedCheck ?? null)
     : localExtendedCheck;
-  const canManageExtendedCheck = isLocalMaster || !isLive;
+  const canManageExtendedCheck = isLocalMaster || !isRoomLive;
   const isRequestPending =
     isLocalPlayer && isMasterRequestPendingFor(activeMasterRequest, playerId);
 
@@ -551,6 +675,7 @@ export function App() {
   const [locallyCompletedRequestId, setLocallyCompletedRequestId] = useState<
     string | null
   >(null);
+  const [manualSkillCheckOpen, setManualSkillCheckOpen] = useState(false);
   const [skillRequestOpen, setSkillRequestOpen] = useState(false);
   const [extendedDialogOpen, setExtendedDialogOpen] = useState(false);
   const [extendedDialogToken, setExtendedDialogToken] = useState(0);
@@ -596,17 +721,33 @@ export function App() {
   }, [pendingArenaRedirectId, setActiveTab]);
 
   useEffect(() => {
-    if (roomStatus !== 'connected') return;
+    if (!isRoleLockedLive) return;
     if (uiRole !== expectedLiveRole) {
       setUiRole(expectedLiveRole);
     }
     if (expectedLiveRole === 'player' && storedTab === 'master') {
       setActiveTab('team');
     }
-  }, [roomStatus, expectedLiveRole, uiRole, storedTab, setUiRole, setActiveTab]);
+  }, [
+    isRoleLockedLive,
+    expectedLiveRole,
+    uiRole,
+    storedTab,
+    setUiRole,
+    setActiveTab,
+  ]);
+
+  const handleOpenManualSkillCheck = () => {
+    setSkillRequestOpen(false);
+    setExtendedDialogOpen(false);
+    setSkillRequestSnapshot(null);
+    setManualSkillCheckOpen(true);
+  };
 
   const openRequestUi = (req: MasterActionRequest) => {
     if (req.kind === 'skill_check') {
+      setManualSkillCheckOpen(false);
+      setExtendedDialogOpen(false);
       setSkillRequestSnapshot(req);
       setSkillRequestOpen(true);
       return;
@@ -640,6 +781,8 @@ export function App() {
   ) {
     setLastHandledRequestId(activeMasterRequest.id);
     if (activeMasterRequest.kind === 'skill_check') {
+      setManualSkillCheckOpen(false);
+      setExtendedDialogOpen(false);
       setSkillRequestSnapshot(activeMasterRequest);
       setSkillRequestOpen(true);
     } else if (activeMasterRequest.kind === 'item_or_rest') {
@@ -650,7 +793,7 @@ export function App() {
     }
   }
 
-  const handleCompleteMasterRequest = (outcome: string) => {
+  const handleCompleteMasterRequest = async (outcome: string) => {
     if (
       !activeMasterRequest ||
       !isMasterRequestPendingFor(activeMasterRequest, playerId)
@@ -658,19 +801,19 @@ export function App() {
       return;
     }
     const cleanOutcome = outcome.trim() || 'Completata';
-    setLocallyCompletedRequestId(activeMasterRequest.id);
-    setDismissedRequestId(null);
-    if (activeMasterRequest.kind === 'item_or_rest') {
-      setItemRestOpen(false);
-    }
     if (isLive) {
-      void completeRoomMasterRequest(cleanOutcome);
+      await completeRoomMasterRequest(cleanOutcome);
     } else {
       completeMasterRequest(
         playerId,
         trainerName.trim() || 'Allenatore',
         cleanOutcome,
       );
+    }
+    setLocallyCompletedRequestId(activeMasterRequest.id);
+    setDismissedRequestId(null);
+    if (activeMasterRequest.kind === 'item_or_rest') {
+      setItemRestOpen(false);
     }
   };
 
@@ -708,7 +851,7 @@ export function App() {
         Vai al contenuto principale
       </a>
 
-      <Navbar data={data} />
+      <Navbar data={data} onOpenSkillCheck={handleOpenManualSkillCheck} />
 
       {showReopenBanner && activeMasterRequest && (
         <div
@@ -926,6 +1069,9 @@ export function App() {
                             <button
                               type="button"
                               onClick={() => {
+                                setManualSkillCheckOpen(false);
+                                setSkillRequestOpen(false);
+                                setSkillRequestSnapshot(null);
                                 setExtendedDialogToken((t) => t + 1);
                                 setExtendedDialogOpen(true);
                               }}
@@ -1136,14 +1282,17 @@ export function App() {
         )}
       </main>
 
-      {(skillRequestOpen || extendedDialogOpen) && (
+      {(manualSkillCheckOpen || skillRequestOpen || extendedDialogOpen) && (
         <Suspense fallback={null}>
           <SkillCheckDialog
-            open={skillRequestOpen || extendedDialogOpen}
+            open={manualSkillCheckOpen || skillRequestOpen || extendedDialogOpen}
             onClose={() => {
+              const wasMasterSkillRequest = skillRequestOpen;
+              setManualSkillCheckOpen(false);
               setSkillRequestOpen(false);
               setExtendedDialogOpen(false);
               if (
+                wasMasterSkillRequest &&
                 activeMasterRequest &&
                 skillRequestSnapshot &&
                 activeMasterRequest.id === skillRequestSnapshot.id &&
@@ -1151,11 +1300,18 @@ export function App() {
               ) {
                 setDismissedRequestId(activeMasterRequest.id);
               }
+              setSkillRequestSnapshot(null);
             }}
             data={data}
-            masterRequest={extendedDialogOpen ? null : skillRequestSnapshot}
+            masterRequest={
+              skillRequestOpen && !extendedDialogOpen && !manualSkillCheckOpen
+                ? skillRequestSnapshot
+                : null
+            }
             masterRequestPending={Boolean(
-              !extendedDialogOpen &&
+              skillRequestOpen &&
+                !extendedDialogOpen &&
+                !manualSkillCheckOpen &&
                 skillRequestSnapshot &&
                 activeMasterRequest?.id === skillRequestSnapshot.id &&
                 isEffectivePending,
@@ -1185,7 +1341,8 @@ export function App() {
             : null
         }
         data={data}
-        isLive={isLive}
+        isLive={isRoomLive}
+        activeDefenseMode={activeDefenseMode}
         onClose={() => {
           setItemRestOpen(false);
           if (

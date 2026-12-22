@@ -141,15 +141,20 @@ export function TrainerDialog({ open, onClose }: TrainerDialogProps) {
   const defenseMode = useGameStore((s) => s.defenseMode);
   const setDefenseMode = useGameStore((s) => s.setDefenseMode);
 
+  const roomCode = useRoomStore((s) => s.roomCode);
   const roomStatus = useRoomStore((s) => s.status);
+  const roomRole = useRoomStore((s) => s.role);
   const roomDoc = useRoomStore((s) => s.roomDoc);
   const roomPlayerId = useRoomStore((s) => s.playerId);
   const setRoomDefenseMode = useRoomStore((s) => s.setRoomDefenseMode);
   const awardRoomPlayerBadge = useRoomStore((s) => s.awardRoomPlayerBadge);
   const awardRoomPlayerRibbon = useRoomStore((s) => s.awardRoomPlayerRibbon);
-  const isRoomLive = Boolean(
-    roomDoc && (roomStatus === 'connected' || roomStatus === 'reconnecting'),
+  const isRoomActive = Boolean(
+    roomCode && (roomStatus === 'connected' || roomStatus === 'reconnecting'),
   );
+  const isRoomLive = Boolean(roomDoc && isRoomActive);
+  const isMaster = isRoomActive ? roomRole === 'master' : uiRole === 'master';
+  const isLiveReadOnlyDefenseMode = isRoomActive && roomRole !== 'master';
   const activeDefenseMode =
     isRoomLive && roomDoc ? roomDoc.defenseMode : defenseMode;
   const liveSelf = isRoomLive && roomDoc ? roomDoc.players?.[roomPlayerId] : null;
@@ -810,14 +815,21 @@ export function TrainerDialog({ open, onClose }: TrainerDialogProps) {
               <select
                 id="trainer-defense-mode"
                 value={activeDefenseMode}
+                disabled={isLiveReadOnlyDefenseMode}
+                title={
+                  isLiveReadOnlyDefenseMode
+                    ? 'Solo il Master può cambiare la regola Difese in Stanza Live'
+                    : undefined
+                }
                 onChange={(e) => {
+                  if (isLiveReadOnlyDefenseMode) return;
                   const mode = e.target.value as 'videogame' | 'tabletop';
                   setDefenseMode(mode);
                   if (isRoomLive) {
                     void setRoomDefenseMode(mode);
                   }
                 }}
-                className="pr-input"
+                className="pr-input disabled:cursor-not-allowed disabled:opacity-60"
               >
                 <option value="videogame">
                   Opzione Videogioco (Difesa = Vitalità, Dif. Sp. = Percezione)
@@ -826,6 +838,11 @@ export function TrainerDialog({ open, onClose }: TrainerDialogProps) {
                   Opzione da Tavolo (Difesa &amp; Dif. Sp. = Vitalità)
                 </option>
               </select>
+              {isLiveReadOnlyDefenseMode && (
+                <p className="mt-1.5 text-[11px] text-[var(--pr-text-muted)]">
+                  Solo il Master può cambiare la regola Difese in Stanza Live.
+                </p>
+              )}
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface-alt)] px-3.5 py-2.5 text-xs">
@@ -1080,7 +1097,7 @@ export function TrainerDialog({ open, onClose }: TrainerDialogProps) {
               </div>
             </div>
 
-            {isRoomLive && uiRole === 'master' && (
+            {isRoomLive && isMaster && (
               <p className="rounded-lg border border-[var(--pr-accent-gold)]/40 bg-[var(--pr-accent-gold)]/10 px-3 py-2 text-[11px] font-medium text-[var(--pr-text)]">
                 Nota Master: in Stanza Live puoi assegnare Medaglie e Fiocchi ai
                 giocatori anche dal Pannello Master (blocco 3.0-J), oppure

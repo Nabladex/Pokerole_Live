@@ -133,6 +133,7 @@ export function ShopBagDialog({ open, onClose, data }: ShopBagDialogProps) {
 
   const roomStatus = useRoomStore((s) => s.status);
   const roomCode = useRoomStore((s) => s.roomCode);
+  const roomRole = useRoomStore((s) => s.role);
   const roomDoc = useRoomStore((s) => s.roomDoc);
   const roomPlayerId = useRoomStore((s) => s.playerId);
   const tradeRoomItem = useRoomStore((s) => s.tradeRoomItem);
@@ -140,11 +141,11 @@ export function ShopBagDialog({ open, onClose, data }: ShopBagDialogProps) {
   const appendRoomLog = useRoomStore((s) => s.appendRoomLog);
   const applyRoomVitaminOnPokemon = useRoomStore((s) => s.applyRoomVitaminOnPokemon);
 
-  const isLive = Boolean(
-    roomCode &&
-      roomDoc &&
-      (roomStatus === 'connected' || roomStatus === 'reconnecting'),
+  const isRoomActive = Boolean(
+    roomCode && (roomStatus === 'connected' || roomStatus === 'reconnecting'),
   );
+  const isLive = Boolean(isRoomActive && roomDoc);
+  const isMaster = isRoomActive ? roomRole === 'master' : uiRole === 'master';
   const activeDefenseMode =
     isLive && roomDoc ? roomDoc.defenseMode : defenseMode;
 
@@ -212,9 +213,9 @@ export function ShopBagDialog({ open, onClose, data }: ShopBagDialogProps) {
   const shopItems = useMemo(() => {
     return allItems.filter((item) => {
       if (category !== 'all' && item.category !== category) return false;
-      return uiRole === 'master' ? true : item.price !== null;
+      return isMaster ? true : item.price !== null;
     });
-  }, [allItems, category, uiRole]);
+  }, [allItems, category, isMaster]);
 
   const handleBuy = (item: ItemData, qty = 1) => {
     const res = buyItem(trainer, item, qty);
@@ -239,6 +240,7 @@ export function ShopBagDialog({ open, onClose, data }: ShopBagDialogProps) {
   };
 
   const handleMasterGrant = (item: ItemData) => {
+    if (!isMaster) return;
     const next = adjustInventory(trainer, item.id, 1);
     updateTrainer({ inventory: next.inventory });
     setNotice({
@@ -254,7 +256,7 @@ export function ShopBagDialog({ open, onClose, data }: ShopBagDialogProps) {
 
     if (isVitaminItem(item)) {
       if (vitaminBusy) return;
-      const allowOverride = uiRole === 'master' && masterVitaminOverride;
+      const allowOverride = isMaster && masterVitaminOverride;
       if (isLive) {
         setVitaminBusy(true);
         try {
@@ -403,7 +405,7 @@ export function ShopBagDialog({ open, onClose, data }: ShopBagDialogProps) {
     }
   };
 
-  const canOverrideCraft = !isLive || uiRole === 'master';
+  const canOverrideCraft = !isRoomActive || isMaster;
 
   const handleRollCraftCheck = (recipeId: string, skillLabelIt: string) => {
     const lower = skillLabelIt.toLowerCase();
@@ -801,7 +803,7 @@ export function ShopBagDialog({ open, onClose, data }: ShopBagDialogProps) {
                     Vitamine: {selectedVitaminsUsed}/{MAX_TOTAL_VITAMINS_PER_POKEMON}
                   </span>
                 )}
-                {uiRole === 'master' && (
+                {isMaster && (
                   <label className="ml-auto flex cursor-pointer items-center gap-1.5 text-[11px] font-semibold text-[var(--pr-accent-gold)]">
                     <input
                       type="checkbox"
@@ -884,13 +886,13 @@ export function ShopBagDialog({ open, onClose, data }: ShopBagDialogProps) {
                         {vitaminHint && (
                           <p
                             className={`mt-1 text-[11px] font-semibold ${
-                              vitaminBlocked && !(uiRole === 'master' && masterVitaminOverride)
+                              vitaminBlocked && !(isMaster && masterVitaminOverride)
                                 ? 'text-[var(--pr-accent-gold)]'
                                 : 'text-[var(--pr-accent-emerald)]'
                             }`}
                           >
                             {vitaminHint}
-                            {vitaminBlocked && !(uiRole === 'master' && masterVitaminOverride)
+                            {vitaminBlocked && !(isMaster && masterVitaminOverride)
                               ? ' • Limite raggiunto'
                               : ''}
                           </p>
@@ -990,7 +992,7 @@ export function ShopBagDialog({ open, onClose, data }: ShopBagDialogProps) {
                         Solo Loot / Master
                       </span>
                     )}
-                    {uiRole === 'master' && (
+                    {isMaster && (
                       <button
                         type="button"
                         onClick={() => handleMasterGrant(item)}

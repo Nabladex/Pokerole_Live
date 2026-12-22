@@ -189,7 +189,6 @@ export function SkillCheckDialog({
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleId = useId();
 
-  const uiRole = useGameStore((s) => s.uiRole);
   const rawTrainer = useGameStore((s) => s.trainer);
   const team = useGameStore((s) => s.team);
   const wildRoster = useGameStore((s) => s.wildRoster);
@@ -220,13 +219,11 @@ export function SkillCheckDialog({
     (s) => s.submitRoomExtendedCheckContribution,
   );
 
-  const isLive = Boolean(
-    roomCode &&
-      roomDoc &&
-      (roomStatus === 'connected' || roomStatus === 'reconnecting'),
+  const isRoomActive = Boolean(
+    roomCode && (roomStatus === 'connected' || roomStatus === 'reconnecting'),
   );
-  const isMasterOrLocal =
-    uiRole === 'master' || (isLive && roomRole === 'master') || !isLive;
+  const isLive = Boolean(isRoomActive && roomDoc);
+  const isMasterOrLocal = isRoomActive ? roomRole === 'master' : true;
   const activeExtendedCheck = isLive
     ? (roomDoc?.extendedCheck ?? null)
     : localExtendedCheck;
@@ -587,6 +584,7 @@ export function SkillCheckDialog({
   };
 
   const handleStartNewExtendedCheck = () => {
+    if (!isMasterOrLocal) return;
     const cleanTitle = newExtTitle.trim();
     if (!cleanTitle) return;
     const parsedMaxRounds = Number.parseInt(newExtMaxRounds, 10);

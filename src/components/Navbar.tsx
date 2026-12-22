@@ -51,9 +51,13 @@ import { PokeballIcon } from './icons';
 import { LiveRoomDialog } from './LiveRoomDialog';
 import { PokedexDialog } from './PokedexDialog';
 import { ShopBagDialog } from './ShopBagDialog';
-import { SkillCheckDialog } from './SkillCheckDialog';
 import { ThemeSwitch } from './ThemeSwitch';
 import { TrainerDialog } from './TrainerDialog';
+
+const LIVE_DEFENSE_MODE_LOCK_TITLE =
+  'Solo il Master può cambiare la regola Difese in Stanza Live';
+const LIVE_IMPORT_BLOCKED_MSG =
+  'Disabilitato in Stanza Live: esci dalla stanza per importare un backup locale oppure usa Ripristina Snapshot nel Pannello Master.';
 
 const TABS: Array<{ id: AppTab; label: string; icon: typeof Users }> = [
   { id: 'team', label: 'Squadra & Schede', icon: Users },
@@ -62,7 +66,12 @@ const TABS: Array<{ id: AppTab; label: string; icon: typeof Users }> = [
   { id: 'master', label: 'Pannello Master', icon: Crown },
 ];
 
-export function Navbar({ data }: { data: GameData | null }) {
+interface NavbarProps {
+  data: GameData | null;
+  onOpenSkillCheck?: () => void;
+}
+
+export function Navbar({ data, onOpenSkillCheck }: NavbarProps) {
   const activeTab = useGameStore((s) => s.activeTab);
   const setActiveTab = useGameStore((s) => s.setActiveTab);
   const uiRole = useGameStore((s) => s.uiRole);
@@ -87,7 +96,11 @@ export function Navbar({ data }: { data: GameData | null }) {
   const roomIsOnline = useRoomStore((s) => s.isOnline);
   const setRoomDefenseMode = useRoomStore((s) => s.setRoomDefenseMode);
 
-  const isRoleLockedLive = roomStatus === 'connected';
+  const isRoomLive = Boolean(
+    roomCode && (roomStatus === 'connected' || roomStatus === 'reconnecting'),
+  );
+  const isRoleLockedLive = isRoomLive;
+  const isLiveReadOnlyDefenseMode = isRoomLive && roomRole !== 'master';
   const effectiveUiRole: 'player' | 'master' | null = isRoleLockedLive
     ? roomRole === 'master'
       ? 'master'
@@ -95,10 +108,6 @@ export function Navbar({ data }: { data: GameData | null }) {
     : uiRole;
   const visibleTabs =
     effectiveUiRole === 'player' ? TABS.filter((t) => t.id !== 'master') : TABS;
-
-  const isRoomLive = Boolean(
-    roomCode && (roomStatus === 'connected' || roomStatus === 'reconnecting'),
-  );
   const hasActiveContest = Boolean(
     isRoomLive ? roomDoc?.activeContest : localActiveContest,
   );
@@ -124,7 +133,6 @@ export function Navbar({ data }: { data: GameData | null }) {
   const dataMenuRef = useRef<HTMLDivElement>(null);
   const copyTimerRef = useRef<number | null>(null);
   const [trainerOpen, setTrainerOpen] = useState(false);
-  const [checksOpen, setChecksOpen] = useState(false);
   const [shopOpen, setShopOpen] = useState(false);
   const [pokedexOpen, setPokedexOpen] = useState(false);
   const [journalOpen, setJournalOpen] = useState(false);
@@ -206,7 +214,7 @@ export function Navbar({ data }: { data: GameData | null }) {
         setShopOpen(true);
         break;
       case 'checks':
-        setChecksOpen(true);
+        onOpenSkillCheck?.();
         break;
       case 'room':
         setRoomOpen(true);
@@ -305,12 +313,21 @@ export function Navbar({ data }: { data: GameData | null }) {
   };
 
   const handleImportClick = () => {
+    if (isRoomLive) {
+      showToast('error', LIVE_IMPORT_BLOCKED_MSG);
+      return;
+    }
     fileInputRef.current?.click();
   };
 
   const handleFileChange = async (
     event: React.ChangeEvent<HTMLInputElement>,
   ) => {
+    if (isRoomLive) {
+      event.target.value = '';
+      showToast('error', LIVE_IMPORT_BLOCKED_MSG);
+      return;
+    }
     const file = event.target.files?.[0];
     event.target.value = '';
     if (!file) return;
@@ -514,7 +531,14 @@ export function Navbar({ data }: { data: GameData | null }) {
             </span>
           </div>
 
-          <div className="hidden items-center gap-1.5 rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] px-2.5 py-1.5 lg:flex">
+          <div
+            title={
+              isLiveReadOnlyDefenseMode
+                ? LIVE_DEFENSE_MODE_LOCK_TITLE
+                : undefined
+            }
+            className="hidden items-center gap-1.5 rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] px-2.5 py-1.5 lg:flex"
+          >
             <Shield
               className="h-3.5 w-3.5 shrink-0 text-[var(--pr-text-muted)]"
               aria-hidden="true"
@@ -528,14 +552,21 @@ export function Navbar({ data }: { data: GameData | null }) {
             <select
               id="defense-rule-select"
               value={effectiveDefenseMode}
+              disabled={isLiveReadOnlyDefenseMode}
+              title={
+                isLiveReadOnlyDefenseMode
+                  ? LIVE_DEFENSE_MODE_LOCK_TITLE
+                  : undefined
+              }
               onChange={(e) => {
+                if (isLiveReadOnlyDefenseMode) return;
                 const mode = e.target.value as 'videogame' | 'tabletop';
                 setDefenseMode(mode);
                 if (isRoomLive) {
                   void setRoomDefenseMode(mode);
                 }
               }}
-              className="bg-transparent text-xs font-semibold text-[var(--pr-text)] focus:outline-none"
+              className="bg-transparent text-xs font-semibold text-[var(--pr-text)] focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
             >
               <option
                 value="videogame"
@@ -692,7 +723,7 @@ export function Navbar({ data }: { data: GameData | null }) {
 
           <button
             type="button"
-            onClick={() => setChecksOpen(true)}
+            onClick={() => onOpenSkillCheck?.()}
             className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-2.5 py-1.5 text-xs font-medium text-[var(--pr-text)] transition-colors hover:bg-[var(--pr-surface-hover)]"
           >
             <Dices
@@ -767,7 +798,7 @@ export function Navbar({ data }: { data: GameData | null }) {
               <div
                 role="menu"
                 aria-label="Gestione dati locali"
-                className="absolute right-0 z-40 mt-1.5 w-52 rounded-xl border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] p-1.5 shadow-xl"
+                className="absolute right-0 z-40 mt-1.5 w-56 rounded-xl border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] p-1.5 shadow-xl"
               >
                 <button
                   type="button"
@@ -788,11 +819,14 @@ export function Navbar({ data }: { data: GameData | null }) {
                 <button
                   type="button"
                   role="menuitem"
+                  disabled={isRoomLive}
+                  title={isRoomLive ? LIVE_IMPORT_BLOCKED_MSG : undefined}
                   onClick={() => {
+                    if (isRoomLive) return;
                     setDataMenuOpen(false);
                     handleImportClick();
                   }}
-                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-[var(--pr-text)] transition-colors hover:bg-[var(--pr-surface-hover)]"
+                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-[var(--pr-text)] transition-colors hover:bg-[var(--pr-surface-hover)] disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   <Upload
                     className="h-3.5 w-3.5 shrink-0 text-[var(--pr-accent-sky)]"
@@ -800,6 +834,13 @@ export function Navbar({ data }: { data: GameData | null }) {
                   />
                   <span>Importa JSON</span>
                 </button>
+                {isRoomLive && (
+                  <p className="px-2.5 pb-1.5 text-[10px] leading-snug text-[var(--pr-text-muted)]">
+                    Disabilitato in Stanza Live: esci dalla stanza per importare
+                    un backup locale oppure usa Ripristina Snapshot nel Pannello
+                    Master.
+                  </p>
+                )}
 
                 <div
                   className="my-1 border-t border-[var(--pr-border)]"
@@ -836,6 +877,7 @@ export function Navbar({ data }: { data: GameData | null }) {
             ref={fileInputRef}
             type="file"
             accept="application/json,.json"
+            disabled={isRoomLive}
             onChange={handleFileChange}
             className="sr-only"
             aria-label="Seleziona file JSON da importare"
@@ -937,11 +979,6 @@ export function Navbar({ data }: { data: GameData | null }) {
       <ShopBagDialog
         open={shopOpen}
         onClose={() => setShopOpen(false)}
-        data={data}
-      />
-      <SkillCheckDialog
-        open={checksOpen}
-        onClose={() => setChecksOpen(false)}
         data={data}
       />
       <LiveRoomDialog open={roomOpen} onClose={() => setRoomOpen(false)} />
