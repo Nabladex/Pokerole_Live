@@ -50,6 +50,7 @@ import {
   applyItemTransferInRoomDoc,
   applyManualNewDayTickInRoomDoc,
   applyMoneyTransferInRoomDoc,
+  applyMultiTargetCombatHitInArena,
   applyMultiTargetCombatHitInRoomDoc,
   applyPokedexMarkInRoomDoc,
   applyPokemonPatchInRoomDoc,
@@ -4996,5 +4997,853 @@ describe('Wave 1 — Blocco 1C: Isolamento Locale ↔ Live, JSON & npcRoster', (
     } finally {
       useGameStore.getState().resetToDefaults();
     }
+  });
+});
+
+describe('Wave 1 — Blocco 1D: Arena, Reazioni, Abilità, Switch & Fine Round (roomHelpers)', () => {
+  function mk1dSpecies(id: string, name: string, baseHp: number): PokemonSpecies {
+    return {
+      id,
+      dexNumber: 900,
+      name,
+      types: ['Normal'],
+      baseHp,
+      attributes: {
+        strength: { base: 2, max: 5 },
+        dexterity: { base: 2, max: 5 },
+        vitality: { base: 2, max: 5 },
+        special: { base: 2, max: 5 },
+        insight: { base: 2, max: 5 },
+      },
+      skills: {},
+      abilities: [],
+      movesByRank: {},
+    } as unknown as PokemonSpecies;
+  }
+
+  function mk1dMon(
+    instanceId: string,
+    nickname: string,
+    overrides: Partial<PokemonInstance> = {},
+  ): PokemonInstance {
+    return normalizePokemonInstance({
+      ...makeDummyPokemon(instanceId, nickname, 6, false),
+      ...overrides,
+    });
+  }
+
+  function mk1dRoom(code: string): RoomDocument {
+    return normalizeRoomDocument(
+      buildFreshRoomDocument({
+        roomCode: code,
+        hostId: 'master-1',
+        trainerName: 'Master',
+        trainerRank: 'master',
+        defenseMode: 'videogame',
+        patchId: `init_${code}`,
+        now: 1000,
+      }),
+    );
+  }
+
+  it('P3-C01: normalizePendingReactions, normalizeArenaState e resolvePendingReactionByIdInArena recuperano, risolvono e chiudono una reazione 1v1 legacy su arena.pendingReaction', () => {
+    const legacyPrompt = createPendingReactionPrompt(
+      {
+        attackerRefId: 'plr_1:atk-1',
+        attackerName: 'Pikachu',
+        defenderRefId: 'wild:def-1',
+        defenderName: 'Rattata',
+        moveId: 'quick-attack',
+        moveName: 'Attacco Rapido',
+        accuracySuccesses: 2,
+      },
+      1000,
+    );
+
+    expect(normalizePendingReactions([], legacyPrompt)).toHaveLength(1);
+    expect(normalizePendingReactions([], legacyPrompt)[0].id).toBe(legacyPrompt.id);
+
+    const normalizedArena = normalizeArenaState({
+      ...createEmptyArenaState(),
+      pendingReaction: legacyPrompt,
+      pendingReactions: [],
+    });
+    expect(normalizedArena.pendingReaction?.id).toBe(legacyPrompt.id);
+    expect(normalizedArena.pendingReactions).toHaveLength(1);
+
+    const resolvedRes = resolvePendingReactionByIdInArena({
+      arena: {
+        ...createEmptyArenaState(),
+        pendingReaction: legacyPrompt,
+        pendingReactions: [],
+      },
+      resolution: {
+        promptId: legacyPrompt.id,
+        choice: 'dodge',
+        summary: 'Schivato in extremis',
+      },
+      now: 1010,
+    });
+    expect(resolvedRes.updated).toBe(true);
+    expect(resolvedRes.prompt?.status).toBe('resolved');
+    expect(resolvedRes.nextArena.pendingReaction).toBeNull();
+
+    const dismissedRes = resolvePendingReactionByIdInArena({
+      arena: {
+        ...createEmptyArenaState(),
+        pendingReaction: legacyPrompt,
+        pendingReactions: [],
+      },
+      resolution: {
+        promptId: legacyPrompt.id,
+        status: 'dismissed',
+        summary: 'Chiusa dal Master',
+      },
+      now: 1020,
+    });
+    expect(dismissedRes.updated).toBe(true);
+    expect(dismissedRes.prompt?.status).toBe('dismissed');
+    expect(dismissedRes.nextArena.pendingReaction).toBeNull();
+    expect(dismissedRes.nextArena.pendingReactions).toEqual([]);
+  });
+
+  it('P3-C02 & P3-M03: Sosia su slot secondario preserva vitality e copia modifierChannels (con e senza opponentSpecies); Prepotenza multi-bersaglio valuta ogni bersaglio singolarmente', () => {
+    const targetSpecies =
+      speciesMap.charmander ?? Object.values(speciesMap)[0];
+    const allyPrimary = mk1dMon('ally-1', 'Bulbasaur');
+    const dittoSlot2 = mk1dMon('ditto-2', 'Ditto', {
+      speciesId: 'ditto',
+      abilityId: 'sosia',
+      attributes: {
+        strength: 1,
+        dexterity: 2,
+        vitality: 2,
+        special: 1,
+        insight: 2,
+      },
+      currentHp: 5,
+      knownMoveIds: ['transform'],
+    });
+    const foePrimary = mk1dMon('foe-1', 'Zubat', { isWild: true });
+    const foeSlot2 = mk1dMon('foe-2', 'Charmander', {
+      speciesId: targetSpecies.id,
+      isWild: true,
+      abilityId: 'blaze',
+      attributes: {
+        strength: 4,
+        dexterity: 4,
+        vitality: 5,
+        special: 3,
+        insight: 3,
+      },
+      knownMoveIds: ['ember', 'scratch'],
+    });
+
+    const imposterPrompt: PendingEntryAbilityPrompt = {
+      id: 'ea-imposter-2v2',
+      combatantRefId: 'plr_1:ditto-2',
+      targetRefId: 'wild:foe-2',
+      pokemonId: 'ditto-2',
+      pokemonName: 'Ditto',
+      side: 'attacker',
+      abilityId: 'sosia',
+      abilityNameIt: 'Sosia',
+      effectKind: 'imposter',
+      summaryIt: 'Copia statistiche e mosse del bersaglio',
+    };
+
+    const baseRoom = mk1dRoom('SOSIA2');
+    const room: RoomDocument = normalizeRoomDocument({
+      ...baseRoom,
+      players: {
+        ...baseRoom.players,
+        plr_1: {
+          playerId: 'plr_1',
+          trainerName: 'Red',
+          trainerRank: 'rookie',
+          role: 'player',
+          team: [allyPrimary, dittoSlot2],
+          pcBox: [],
+          joinedAt: 1000,
+          updatedAt: 1000,
+          lastPatchId: 'init_p1',
+        },
+      },
+      wildRoster: [foePrimary, foeSlot2],
+      arena: {
+        ...baseRoom.arena,
+        attackerId: 'plr_1:ally-1',
+        defenderId: 'wild:foe-1',
+        defenderModifiers: { strength: 2, defense: -1 },
+        defenderModifierChannels: {
+          strength: { buff: 2, debuff: 0 },
+          defense: { buff: 0, debuff: 1 },
+        },
+        battlefield: {
+          terrain: 'none',
+          attackerHazards: [],
+          defenderHazards: [],
+          attackerScreens: [],
+          defenderScreens: [],
+          battleFormat: '2v2',
+          allySideIds: ['plr_1:ally-1', 'plr_1:ditto-2'],
+          foeSideIds: ['wild:foe-1', 'wild:foe-2'],
+        },
+        pendingEntryAbilities: [imposterPrompt],
+      },
+    });
+
+    // Senza opponentSpecies né speciesMap: salva comunque transformedState reversibile preservando vitality e copia modifierChannels
+    const noSpeciesRes = applyEntryAbilityPromptInRoomDoc(
+      room,
+      'ea-imposter-2v2',
+      undefined,
+      2005,
+    );
+    expect(noSpeciesRes.applied).toBe(true);
+    expect(noSpeciesRes.updatedActorPokemon?.transformedState?.copiedSpeciesId).toBe(
+      targetSpecies.id,
+    );
+    expect(
+      noSpeciesRes.updatedActorPokemon?.transformedState?.originalAttributes.vitality,
+    ).toBe(2);
+    expect(noSpeciesRes.updatedActorPokemon?.attributes.vitality).toBe(2);
+    expect(noSpeciesRes.updatedActorPokemon?.attributes.strength).toBe(4);
+    expect(noSpeciesRes.updatedActorPokemon?.knownMoveIds).toContain('ember');
+    expect(noSpeciesRes.nextArena.attackerModifiers.strength).toBe(2);
+    expect(noSpeciesRes.nextArena.attackerModifierChannels?.strength).toEqual({
+      buff: 2,
+      debuff: 0,
+    });
+    expect(noSpeciesRes.nextArena.attackerModifierChannels?.defense).toEqual({
+      buff: 0,
+      debuff: 1,
+    });
+    expect(hasUndefinedDeep(noSpeciesRes.firestoreFields)).toBe(false);
+
+    // Con speciesMap: risolve opponentSpecies automaticamente e copia anche i tipi
+    const withSpeciesRes = applyEntryAbilityPromptInRoomDoc(
+      room,
+      'ea-imposter-2v2',
+      { speciesMap },
+      2010,
+    );
+    expect(withSpeciesRes.applied).toBe(true);
+    expect(withSpeciesRes.updatedActorPokemon?.transformedState?.copiedTypes).toEqual(
+      targetSpecies.types,
+    );
+    expect(withSpeciesRes.updatedActorPokemon?.attributes.vitality).toBe(2);
+    expect(withSpeciesRes.nextArena.attackerModifierChannels?.strength).toEqual({
+      buff: 2,
+      debuff: 0,
+    });
+
+    // P3-M03: Prepotenza multi-bersaglio su 3 bersagli eterogenei (Inversione, Corpochiaro, standard)
+    const intimActor = mk1dMon('gyara-1', 'Gyarados', { abilityId: 'prepotenza' });
+    const foeContrary = mk1dMon('foe-a', 'Malamar', {
+      abilityId: 'inversione',
+      isWild: true,
+    });
+    const foeImmune = mk1dMon('foe-b', 'Metang', {
+      abilityId: 'corpochiaro',
+      isWild: true,
+    });
+    const foeNormal = mk1dMon('foe-c', 'Machoke', {
+      abilityId: 'overgrow',
+      isWild: true,
+    });
+
+    const intimPrompt: PendingEntryAbilityPrompt = {
+      id: 'ea-intim-multi',
+      combatantRefId: 'plr_1:gyara-1',
+      targetRefIds: ['wild:foe-a', 'wild:foe-b', 'wild:foe-c'],
+      pokemonId: 'gyara-1',
+      pokemonName: 'Gyarados',
+      side: 'attacker',
+      abilityId: 'prepotenza',
+      abilityNameIt: 'Prepotenza',
+      effectKind: 'intimidate',
+      summaryIt: 'Riduce la Forza degli avversari',
+    };
+
+    const intimRes = applyEntryAbilityPromptInArena({
+      arena: {
+        ...createEmptyArenaState(),
+        attackerId: 'plr_1:gyara-1',
+        defenderId: 'wild:foe-a',
+        pendingEntryAbilities: [intimPrompt],
+      },
+      weather: 'none',
+      promptId: 'ea-intim-multi',
+      options: {
+        actorPokemon: intimActor,
+        opponentPokemonsByRef: {
+          'wild:foe-a': foeContrary,
+          'wild:foe-b': foeImmune,
+          'wild:foe-c': foeNormal,
+        },
+      },
+      now: 2025,
+    });
+
+    expect(intimRes.applied).toBe(true);
+    expect(intimRes.immuneTargetRefIds).toEqual(['wild:foe-b']);
+    expect(intimRes.affectedTargetRefIds).toEqual(['wild:foe-a', 'wild:foe-c']);
+    expect(intimRes.nextArena.defenderModifierChannels?.strength).toEqual({
+      buff: 1,
+      debuff: 1,
+    });
+    expect(intimRes.nextArena.defenderModifiers.strength).toBe(0);
+    expect(intimRes.logEntry?.text).toContain('Inversione');
+    expect(intimRes.logEntry?.text).toContain('Metang: immune');
+    expect(intimRes.logEntry?.text).toContain('Machoke: -1 Forza');
+  });
+
+  it('P3-C05 & P3-M05: subentro Multi-KO pulisce uscenti, resetta slot primari e sincronizza wildRoster; deployNpcReplacementInRoomDoc preserva flag di scena e aggiorna battlefield', () => {
+    const allyOut = mk1dMon('ally-out', 'Pikachu', {
+      currentHp: 0,
+      isSeeded: true,
+      flinched: true,
+      substituteHp: 2,
+    });
+    const allyIn = mk1dMon('ally-in', 'Eevee', { currentHp: 6 });
+    const allyKeep = mk1dMon('ally-keep', 'Squirtle', { currentHp: 5 });
+
+    const foeOut = mk1dMon('foe-out', 'Zubat', {
+      currentHp: 0,
+      isWild: true,
+      flinched: true,
+      perishSongRounds: 2,
+    });
+    const foeKeep = mk1dMon('foe-keep', 'Geodude', { currentHp: 5, isWild: true });
+    const npcSub = mk1dMon('npc-sub', 'Arcanine', {
+      currentHp: 7,
+      isWild: true,
+      itemKnockedOff: true,
+      disguiseBroken: true,
+      flinched: true,
+    });
+
+    const npcTrainer: NpcTrainer = {
+      id: 'npc-gym',
+      name: 'Blaine',
+      title: 'Capopalestra',
+      rank: 'standard',
+      team: [npcSub],
+    };
+
+    const baseRoom = mk1dRoom('MKO1D1');
+    const room: RoomDocument = normalizeRoomDocument({
+      ...baseRoom,
+      players: {
+        ...baseRoom.players,
+        plr_1: {
+          playerId: 'plr_1',
+          trainerName: 'Ash',
+          trainerRank: 'rookie',
+          role: 'player',
+          team: [allyOut, allyIn, allyKeep],
+          pcBox: [],
+          joinedAt: 1000,
+          updatedAt: 1000,
+          lastPatchId: 'init_ash',
+        },
+      },
+      wildRoster: [foeOut, foeKeep],
+      npcRoster: [npcTrainer],
+      arena: {
+        ...baseRoom.arena,
+        attackerId: 'plr_1:ally-out',
+        defenderId: 'wild:foe-out',
+        attackerActionNumber: 3,
+        defenderActionNumber: 2,
+        attackerModifiers: { strength: 2 },
+        attackerModifierChannels: { strength: { buff: 2, debuff: 0 } },
+        defenderModifiers: { defense: 1 },
+        defenderModifierChannels: { defense: { buff: 1, debuff: 0 } },
+        battlefield: {
+          terrain: 'none',
+          attackerHazards: [],
+          defenderHazards: [],
+          attackerScreens: [],
+          defenderScreens: [],
+          battleFormat: '2v2',
+          allySideIds: ['plr_1:ally-out', 'plr_1:ally-keep'],
+          foeSideIds: ['wild:foe-out', 'wild:foe-keep'],
+          extraAttackerIds: ['plr_1:ally-keep'],
+          extraDefenderIds: ['wild:foe-keep'],
+        },
+        turnTracker: {
+          ...createDefaultTurnTracker(1),
+          active: true,
+          activeTurnRefId: 'plr_1:ally-out',
+          entries: [
+            {
+              refId: 'plr_1:ally-out',
+              displayName: 'Pikachu',
+              side: 'players',
+              baseInitiative: 4,
+              initiativeDie: 3,
+              initiativeTotal: 7,
+              actionsUsed: 1,
+              turnCompleted: false,
+            },
+            {
+              refId: 'wild:foe-out',
+              displayName: 'Zubat',
+              side: 'foes',
+              baseInitiative: 3,
+              initiativeDie: 2,
+              initiativeTotal: 5,
+              actionsUsed: 0,
+              turnCompleted: false,
+            },
+          ],
+        },
+      },
+    });
+
+    const mkoRes = deployMultiKoReplacementsInRoomDoc(
+      room,
+      {
+        replacements: [
+          {
+            side: 'ally',
+            replacedRefId: 'plr_1:ally-out',
+            replacementRefId: 'plr_1:ally-in',
+            replacementDisplayName: 'Eevee',
+            replacementBaseInitiative: 3,
+            replacementOwnerId: 'plr_1',
+          },
+          {
+            side: 'foe',
+            replacedRefId: 'wild:foe-out',
+            replacementRefId: 'wild:npc-sub',
+            replacementDisplayName: 'Arcanine',
+            replacementBaseInitiative: 4,
+          },
+        ],
+      },
+      'patch_mko_1d',
+      3000,
+    );
+
+    expect(mkoRes.nextArena.attackerId).toBe('plr_1:ally-in');
+    expect(mkoRes.nextArena.defenderId).toBe('wild:npc-sub');
+    expect(mkoRes.nextArena.attackerModifiers).toEqual({});
+    expect(mkoRes.nextArena.attackerModifierChannels).toEqual({});
+    expect(mkoRes.nextArena.attackerActionNumber).toBe(1);
+    expect(mkoRes.nextArena.defenderModifiers).toEqual({});
+    expect(mkoRes.nextArena.defenderModifierChannels).toEqual({});
+    expect(mkoRes.nextArena.defenderActionNumber).toBe(1);
+    expect(mkoRes.nextArena.battlefield?.allySideIds).toEqual([
+      'plr_1:ally-in',
+      'plr_1:ally-keep',
+    ]);
+    expect(mkoRes.nextArena.battlefield?.foeSideIds).toEqual([
+      'wild:npc-sub',
+      'wild:foe-keep',
+    ]);
+    expect(
+      mkoRes.nextArena.turnTracker?.entries.map((e) => e.refId),
+    ).not.toContain('plr_1:ally-out');
+    expect(
+      mkoRes.nextArena.turnTracker?.entries.map((e) => e.refId),
+    ).not.toContain('wild:foe-out');
+
+    const syncedAshTeam = mkoRes.firestoreFields[
+      'players.plr_1.team'
+    ] as PokemonInstance[];
+    const cleanedAllyOut = syncedAshTeam.find((p) => p.instanceId === 'ally-out');
+    expect(cleanedAllyOut?.isSeeded).toBe(false);
+    expect(cleanedAllyOut?.flinched).toBe(false);
+    expect(cleanedAllyOut?.substituteHp).toBeUndefined();
+
+    const syncedWild = mkoRes.firestoreFields.wildRoster as PokemonInstance[];
+    expect(syncedWild.some((p) => p.instanceId === 'npc-sub')).toBe(true);
+    const cleanedFoeOut = syncedWild.find((p) => p.instanceId === 'foe-out');
+    expect(cleanedFoeOut?.flinched).toBe(false);
+    expect(cleanedFoeOut?.perishSongRounds).toBeUndefined();
+    expect(hasUndefinedDeep(mkoRes.firestoreFields)).toBe(false);
+
+    // P3-M05: deployNpcReplacementInRoomDoc preserva i flag di scena sul rientrante e aggiorna i lati battlefield
+    const npcDeploy = deployNpcReplacementInRoomDoc(
+      room,
+      {
+        npcTrainerId: 'npc-gym',
+        nextPokemonId: 'npc-sub',
+        slot: 'defender',
+        replacedCombatantRefId: 'wild:foe-out',
+      },
+      'patch_npc_1d',
+      3050,
+    );
+    expect(npcDeploy.ok).toBe(true);
+    expect(npcDeploy.nextPokemon?.itemKnockedOff).toBe(true);
+    expect(npcDeploy.nextPokemon?.disguiseBroken).toBe(true);
+    expect(npcDeploy.nextPokemon?.flinched).toBe(false);
+    expect(npcDeploy.nextArena?.battlefield?.foeSideIds).toContain(
+      makeCombatantRef('wild', 'npc-sub'),
+    );
+    expect(npcDeploy.nextArena?.battlefield?.foeSideIds).not.toContain(
+      'wild:foe-out',
+    );
+    expect(hasUndefinedDeep(npcDeploy.firestoreFields)).toBe(false);
+  });
+
+  it('P3-M01 & P3-M02: Privazione blocca Vulneropolizza, Sostituto blocca debuff secondari, Uscita d’Emergenza scatta prima di Baccacedro senza doppio trigger ed Erbachiara preserva i buff positivi', () => {
+    const attacker = mk1dMon('atk-m01', 'Weavile');
+    const wpDefender = mk1dMon('def-wp', 'Dragonite', {
+      heldItem: 'vulneropolizza',
+      currentHp: 5,
+    });
+
+    // Privazione rimuove Vulneropolizza sullo stesso colpo -> Vulneropolizza NON deve attivarsi
+    const knockRes = resolveCombatHitResolutionState({
+      arena: createEmptyArenaState(),
+      weather: 'none',
+      payload: {
+        attackerPokemon: attacker,
+        defenderPokemon: wpDefender,
+        netDamage: 3,
+        damageResult: {
+          knockOffDefenderItem: true,
+          consumeDefenderWeaknessPolicy: true,
+        },
+      },
+      now: 4000,
+    });
+    expect(knockRes.defenderPokemon?.itemKnockedOff).toBe(true);
+    expect(knockRes.defenderPokemon?.itemConsumedInBattle).toBeFalsy();
+    expect(knockRes.nextArena.defenderModifiers.strength).toBeUndefined();
+    expect(knockRes.nextArena.defenderModifiers.special).toBeUndefined();
+
+    // Sostituto blocca debuff statistici secondari su mossa non sonora
+    const subDefender = mk1dMon('def-sub', 'Snorlax', {
+      substituteHp: 2,
+      currentHp: 6,
+    });
+    const tackleMove = {
+      id: 'tackle',
+      name: 'Tackle',
+      nameIt: 'Azione',
+      type: 'Normal',
+      category: 'Physical',
+      power: 2,
+    } as unknown as MoveData;
+    const subRes = resolveCombatHitResolutionState({
+      arena: createEmptyArenaState(),
+      weather: 'none',
+      payload: {
+        attackerPokemon: attacker,
+        defenderPokemon: subDefender,
+        move: tackleMove,
+        defenderStatChanges: { defense: -1 },
+        postMoveEffects: {
+          defenderStatBoosts: { strength: -1 },
+          applyLeechSeedToDefender: true,
+        },
+      },
+      now: 4010,
+    });
+    expect(subRes.nextArena.defenderModifiers.defense).toBeUndefined();
+    expect(subRes.nextArena.defenderModifiers.strength).toBeUndefined();
+    expect(subRes.defenderPokemon?.isSeeded).toBeFalsy();
+
+    // Uscita d'Emergenza scatta PRIMA che Baccacedro riporti i PS sopra metà
+    const wimpSpecies = mk1dSpecies('golisopod-test', 'Golisopod', 5);
+    const wimpDefender = mk1dMon('def-wimp', 'Golisopod', {
+      speciesId: wimpSpecies.id,
+      abilityId: 'passoindietro',
+      heldItem: 'baccacedro',
+      attributes: {
+        strength: 3,
+        dexterity: 2,
+        vitality: 3,
+        special: 2,
+        insight: 2,
+      },
+      currentHp: 3,
+    });
+    const wimpRes = resolveCombatHitResolutionState({
+      arena: createEmptyArenaState(),
+      weather: 'none',
+      payload: {
+        attackerPokemon: attacker,
+        defenderPokemon: wimpDefender,
+        defenderSpecies: wimpSpecies,
+        defenderHpBeforeHit: 6,
+        defenderMaxHp: 8,
+        netDamage: 3,
+      },
+      now: 4020,
+    });
+    expect(wimpRes.defenderEmergencyPivotPokemonId).toBe('def-wimp');
+    expect(wimpRes.defenderPokemon?.emergencyExitTriggered).toBe(true);
+    expect(wimpRes.defenderPokemon?.currentHp).toBe(6);
+    expect(wimpRes.defenderPokemon?.itemConsumedInBattle).toBe(true);
+
+    // Se il Pokémon era già <= 50% PS prima del colpo, NON deve scattare Uscita d'Emergenza
+    const alreadyLowRes = resolveCombatHitResolutionState({
+      arena: createEmptyArenaState(),
+      weather: 'none',
+      payload: {
+        attackerPokemon: attacker,
+        defenderPokemon: { ...wimpDefender, currentHp: 2, heldItem: undefined },
+        defenderSpecies: wimpSpecies,
+        defenderHpBeforeHit: 4,
+        defenderMaxHp: 8,
+        damageResult: { triggerDefenderPivot: true },
+      },
+      now: 4025,
+    });
+    expect(alreadyLowRes.defenderEmergencyPivotPokemonId).toBeUndefined();
+
+    // P3-M02: Erbachiara (clearNegativeModifiers) azzera debuff preservando buff positivi
+    const herbAttacker = mk1dMon('atk-herb', 'Cloyster', {
+      heldItem: 'erbachiara',
+      currentHp: 6,
+    });
+    const herbRes = resolveCombatHitResolutionState({
+      arena: {
+        ...createEmptyArenaState(),
+        attackerModifiers: { strength: 1 },
+        attackerModifierChannels: { strength: { buff: 1, debuff: 0 } },
+      },
+      weather: 'none',
+      payload: {
+        attackerPokemon: herbAttacker,
+        attackerStatChanges: { strength: -2 },
+      },
+      now: 4030,
+    });
+    expect(herbRes.attackerPokemon?.itemConsumedInBattle).toBe(true);
+    expect(herbRes.nextArena.attackerModifiers.strength).toBe(1);
+    expect(herbRes.nextArena.attackerModifierChannels?.strength).toEqual({
+      buff: 1,
+      debuff: 0,
+    });
+  });
+
+  it('P3-M04 & P3-M06: applyMultiTargetCombatHitInArena usa il lato reale e canali [-3,+3]; applyBatonPassSwitchInArena aggiorna turnTracker (isPivot), battlefield e resetta ActionNumber', () => {
+    const bossMoxie = mk1dMon('boss-moxie', 'Salamence', {
+      isWild: true,
+      abilityId: 'arroganza',
+    });
+    const hitRes = applyMultiTargetCombatHitInArena({
+      arena: {
+        ...createEmptyArenaState(),
+        attackerId: 'plr_1:ally-1',
+        defenderId: 'wild:boss-moxie',
+        defenderModifiers: { strength: 2 },
+        defenderModifierChannels: { strength: { buff: 2, debuff: 0 } },
+      },
+      existingAttacker: bossMoxie,
+      payload: {
+        attackerRefId: 'wild:boss-moxie',
+        moxieStacksGained: 3,
+        targetResolutions: [
+          { targetRefId: 'plr_1:ally-1', damageDealt: 5, koTriggered: true },
+        ],
+        logEntries: [],
+      },
+      now: 5000,
+    });
+    expect(hitRes.nextArena.attackerModifiers.strength).toBeUndefined();
+    expect(hitRes.nextArena.defenderModifiers.strength).toBe(3);
+    expect(hitRes.nextArena.defenderModifierChannels?.strength).toEqual({
+      buff: 3,
+      debuff: 0,
+    });
+
+    // P3-M06: Staffetta aggiorna turnTracker con isPivot, aggiorna battlefield e resetta ActionNumber a 1
+    const bpOut = mk1dMon('bp-out', 'Ninjask', { substituteHp: 2 });
+    const bpIn = mk1dMon('bp-in', 'Scizor');
+    const bpRes = applyBatonPassSwitchInArena({
+      arena: {
+        ...createEmptyArenaState(),
+        attackerId: 'plr_1:bp-out',
+        defenderId: 'wild:foe-1',
+        attackerActionNumber: 3,
+        attackerModifiers: { strength: 2 },
+        attackerModifierChannels: { strength: { buff: 2, debuff: 0 } },
+        battlefield: {
+          terrain: 'none',
+          attackerHazards: [],
+          defenderHazards: [],
+          attackerScreens: [],
+          defenderScreens: [],
+          battleFormat: '2v2',
+          allySideIds: ['plr_1:bp-out', 'plr_1:ally-2'],
+          foeSideIds: ['wild:foe-1', 'wild:foe-2'],
+        },
+        turnTracker: {
+          ...createDefaultTurnTracker(1),
+          active: true,
+          activeTurnRefId: 'plr_1:bp-out',
+          entries: [
+            {
+              refId: 'plr_1:bp-out',
+              displayName: 'Ninjask',
+              side: 'players',
+              baseInitiative: 6,
+              initiativeDie: 5,
+              initiativeTotal: 11,
+              actionsUsed: 1,
+              turnCompleted: false,
+            },
+          ],
+        },
+      },
+      side: 'attacker',
+      outgoingPokemon: bpOut,
+      incomingPokemon: bpIn,
+      incomingRefId: 'plr_1:bp-in',
+      now: 5010,
+    });
+
+    expect(bpRes.nextArena.attackerId).toBe('plr_1:bp-in');
+    expect(bpRes.nextArena.attackerActionNumber).toBe(1);
+    expect(bpRes.nextArena.attackerModifiers.strength).toBe(2);
+    expect(bpRes.nextArena.battlefield?.allySideIds).toEqual([
+      'plr_1:bp-in',
+      'plr_1:ally-2',
+    ]);
+    const switchedEntry = bpRes.nextArena.turnTracker?.entries.find(
+      (e) => e.refId === 'plr_1:bp-in',
+    );
+    expect(switchedEntry).toBeDefined();
+    expect(switchedEntry?.turnCompleted).toBe(false);
+    expect(
+      bpRes.nextArena.turnTracker?.entries.some((e) => e.refId === 'plr_1:bp-out'),
+    ).toBe(false);
+  });
+
+  it('P3-M07 & P3-M11: applyPokemonPatchInRoomDoc gestisce team mancante e sincronizza npcRoster; applyEndOfRoundTickInArena evita overheal da Parassiseme e logga sul round in chiusura', () => {
+    const npcMon = mk1dMon('npc-sync-1', 'Ninetales', {
+      isWild: true,
+      currentHp: 6,
+    });
+    const baseRoom = mk1dRoom('SYNC1D');
+    const partialRoom: RoomDocument = {
+      ...baseRoom,
+      players: {
+        ...baseRoom.players,
+        broken_plr: {
+          playerId: 'broken_plr',
+          trainerName: 'Parziale',
+          trainerRank: 'rookie',
+          role: 'player',
+          team: undefined as unknown as PokemonInstance[],
+          joinedAt: 1000,
+          updatedAt: 1000,
+          lastPatchId: 'init_b',
+        },
+      },
+      wildRoster: [npcMon],
+      npcRoster: [
+        {
+          id: 'npc-sync',
+          name: 'Lorelei',
+          title: 'Superquattro',
+          rank: 'ace',
+          team: [npcMon],
+        },
+      ],
+    };
+
+    // Bare instanceId attraversa anche i players parziali senza crashare e sincronizza wildRoster + npcRoster
+    const patchRes = applyPokemonPatchInRoomDoc(
+      partialRoom,
+      'npc-sync-1',
+      (p) => ({ ...p, currentHp: 2 }),
+      'patch_npc_sync',
+      6000,
+    );
+    expect(patchRes).not.toBeNull();
+    expect(patchRes?.target).toBe('wild');
+    if (patchRes?.target === 'wild') {
+      expect(patchRes.updatedWildRoster[0].currentHp).toBe(2);
+      expect(patchRes.updatedNpcRoster?.[0].team[0].currentHp).toBe(2);
+      expect(
+        (patchRes.firestoreFields?.npcRoster as NpcTrainer[] | undefined)?.[0]?.team[0]?.currentHp,
+      ).toBe(2);
+      expect(hasUndefinedDeep(patchRes.firestoreFields)).toBe(false);
+    }
+
+    // P3-M11: Parassiseme non fa overheal (con species e senza maxHp/species) e log etichettati sul round in chiusura
+    const normalSpecies = mk1dSpecies('norm-test', 'Eevee', 3);
+    const seededAttacker = mk1dMon('atk-seed', 'Eevee', {
+      speciesId: normalSpecies.id,
+      attributes: {
+        strength: 2,
+        dexterity: 2,
+        vitality: 3,
+        special: 2,
+        insight: 2,
+      },
+      currentHp: 5,
+      isSeeded: true,
+    });
+    const fullHpDefender = mk1dMon('def-leech', 'Snorlax', {
+      speciesId: normalSpecies.id,
+      attributes: {
+        strength: 2,
+        dexterity: 2,
+        vitality: 3,
+        special: 2,
+        insight: 2,
+      },
+      currentHp: 6, // maxHp derivato = baseHp(3) + vitality(3) = 6
+    });
+
+    const eorWithSpecies = applyEndOfRoundTickInArena({
+      arena: { ...createEmptyArenaState(), round: 3 },
+      weather: 'none',
+      attacker: seededAttacker,
+      defender: fullHpDefender,
+      attackerSpecies: normalSpecies,
+      defenderSpecies: normalSpecies,
+      advanceRound: true,
+      rng: () => 0.99,
+      now: 6010,
+    });
+    expect(eorWithSpecies.nextArena.round).toBe(4);
+    expect(eorWithSpecies.updatedAttacker?.currentHp).toBe(3);
+    expect(eorWithSpecies.updatedDefender?.currentHp).toBe(6);
+    expect(eorWithSpecies.nextArena.combatLog.length).toBeGreaterThan(0);
+    for (const entry of eorWithSpecies.nextArena.combatLog) {
+      expect(entry.round).toBe(3);
+    }
+
+    // Beneficiario ferito (5/6 PS) con defenderSpecies recupera solo fino al maxHp derivato (6, non 7)
+    const eorCappedHeal = applyEndOfRoundTickInArena({
+      arena: { ...createEmptyArenaState(), round: 4 },
+      weather: 'none',
+      attacker: seededAttacker,
+      defender: { ...fullHpDefender, currentHp: 5 },
+      attackerSpecies: normalSpecies,
+      defenderSpecies: normalSpecies,
+      advanceRound: true,
+      rng: () => 0.99,
+      now: 6015,
+    });
+    expect(eorCappedHeal.updatedDefender?.currentHp).toBe(6);
+    expect(eorCappedHeal.nextArena.combatLog[0]?.round).toBe(4);
+
+    // Senza defenderSpecies né defenderMaxHp: nessun overheal rispetto ai PS correnti
+    const eorNoSpecies = applyEndOfRoundTickInArena({
+      arena: { ...createEmptyArenaState(), round: 5 },
+      weather: 'none',
+      attacker: seededAttacker,
+      defender: { ...fullHpDefender, currentHp: 5 },
+      attackerSpecies: normalSpecies,
+      advanceRound: true,
+      rng: () => 0.99,
+      now: 6020,
+    });
+    expect(eorNoSpecies.nextArena.round).toBe(6);
+    expect(eorNoSpecies.updatedDefender?.currentHp).toBe(5);
+    expect(eorNoSpecies.nextArena.combatLog[0]?.round).toBe(5);
   });
 });
