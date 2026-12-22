@@ -171,6 +171,10 @@ export interface RoomLiveBattleState {
   updatedAt: number;
 }
 
+export type RoomManualNewDayReport = ManualNewDayReport & {
+  trainerOutcomesByPlayer?: Record<string, ManualNewDayReport['trainerOutcome']>;
+};
+
 export interface RoomDocument {
   roomCode: string;
   hostId: string;
@@ -196,7 +200,7 @@ export interface RoomDocument {
   /** v3.0.0: Gara Pokémon attiva */
   activeContest?: ContestState | null;
   /** v3.0.0: Ultimo report del tick manuale Nuovo Giorno */
-  lastNewDayReport?: ManualNewDayReport | null;
+  lastNewDayReport?: RoomManualNewDayReport | null;
 }
 
 export interface RoomCombatant {
@@ -284,6 +288,35 @@ export function stripUndefined<T>(value: T): T {
     }
   }
   return out as T;
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function sanitizeFiniteInt(value: unknown): number {
+  return typeof value === 'number' && Number.isFinite(value)
+    ? Math.trunc(value)
+    : 0;
+}
+
+function buildUniquePokemonInstanceId(
+  preferredId: string,
+  existingIds: ReadonlySet<string>,
+  now: number,
+): string {
+  const trimmed = typeof preferredId === 'string' ? preferredId.trim() : '';
+  if (trimmed.length > 0 && !existingIds.has(trimmed)) {
+    return trimmed;
+  }
+  const base = trimmed.length > 0 ? trimmed : 'pkmn';
+  let candidate = `${base}_${now.toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+  let counter = 1;
+  while (existingIds.has(candidate)) {
+    candidate = `${base}_${now.toString(36)}_${counter}`;
+    counter += 1;
+  }
+  return candidate;
 }
 
 export function makeCombatantRef(
@@ -472,6 +505,7 @@ export function applyPokemonPatchInRoomDoc(
         [`players.${entry.playerId}.team`]: nextTeam,
         [`players.${entry.playerId}.updatedAt`]: now,
         [`players.${entry.playerId}.lastPatchId`]: nextPatchId,
+        updatedAt: now,
       }),
     };
   };
@@ -607,9 +641,13 @@ const VALID_TERRAIN_IDS: ReadonlySet<TerrainId> = new Set([
 ]);
 
 export function normalizePokemonInstance(raw: PokemonInstance): PokemonInstance {
+  const safeRaw: PokemonInstance = isPlainObject(raw)
+    ? raw
+    : ({} as PokemonInstance);
+
   let chargingMove: PokemonInstance['chargingMove'] = null;
-  if (raw.chargingMove && typeof raw.chargingMove === 'object') {
-    const cm = raw.chargingMove as {
+  if (isPlainObject(safeRaw.chargingMove)) {
+    const cm = safeRaw.chargingMove as {
       moveId?: unknown;
       moveNameIt?: unknown;
       startedRound?: unknown;
@@ -630,8 +668,8 @@ export function normalizePokemonInstance(raw: PokemonInstance): PokemonInstance 
   }
 
   let outOfRange: PokemonInstance['outOfRange'] = null;
-  if (raw.outOfRange && typeof raw.outOfRange === 'object') {
-    const oor = raw.outOfRange as {
+  if (isPlainObject(safeRaw.outOfRange)) {
+    const oor = safeRaw.outOfRange as {
       moveId?: unknown;
       moveNameIt?: unknown;
       zone?: unknown;
@@ -656,7 +694,7 @@ export function normalizePokemonInstance(raw: PokemonInstance): PokemonInstance 
   }
 
   return {
-    ...raw,
+    ...safeRaw,
     chargingMove,
     outOfRange,
   };
@@ -1177,16 +1215,24 @@ export function normalizeArenaState(
 
 export function normalizePcBox(raw: unknown): PokemonInstance[] {
   return Array.isArray(raw)
-    ? (raw as PokemonInstance[]).map(normalizePokemonInstance)
+    ? raw
+        .filter((item): item is PokemonInstance => isPlainObject(item))
+        .map(normalizePokemonInstance)
     : [];
 }
 
 export function normalizeNpcRoster(raw: unknown): NpcTrainer[] {
   if (!Array.isArray(raw)) return [];
-  return (raw as NpcTrainer[]).map((npc) => ({
-    ...npc,
-    team: Array.isArray(npc.team) ? npc.team.map(normalizePokemonInstance) : [],
-  }));
+  return raw
+    .filter((npc): npc is NpcTrainer => isPlainObject(npc))
+    .map((npc) => ({
+      ...npc,
+      team: Array.isArray(npc.team)
+        ? npc.team
+            .filter((member): member is PokemonInstance => isPlainObject(member))
+            .map(normalizePokemonInstance)
+        : [],
+    }));
 }
 
 export function createEmptyCampaignJournal(now: number = 0): CampaignJournalState {
@@ -1201,67 +1247,136 @@ export function createEmptyCampaignJournal(now: number = 0): CampaignJournalStat
 export function normalizeCampaignJournalState(
   raw?: Partial<CampaignJournalState> | null,
 ): CampaignJournalState {
-  if (!raw || typeof raw !== 'object') {
+  if (!isPlainObject(raw)) {
     return createEmptyCampaignJournal(0);
   }
   return {
     pinnedSummary: typeof raw.pinnedSummary === 'string' ? raw.pinnedSummary : '',
     objectives: Array.isArray(raw.objectives)
-      ? raw.objectives.filter((o) => o && typeof o.id === 'string' && typeof o.text === 'string')
+      ? raw.objectives.filter(
+          (o) => isPlainObject(o) && typeof o.id === 'string' && typeof o.text === 'string',
+        )
       : [],
     entries: Array.isArray(raw.entries)
-      ? raw.entries.filter((e) => e && typeof e.id === 'string' && typeof e.title === 'string')
+      ? raw.entries.filter(
+          (e) => isPlainObject(e) && typeof e.id === 'string' && typeof e.title === 'string',
+        )
       : [],
     updatedAt: typeof raw.updatedAt === 'number' && Number.isFinite(raw.updatedAt) ? raw.updatedAt : 0,
   };
 }
 
-export function normalizeRoomPlayerEntry(entry: RoomPlayerEntry): RoomPlayerEntry {
-  const pokedex = normalizePokedexTracker(entry.pokedex);
-  const eggs = Array.isArray(entry.eggs) ? entry.eggs.filter(Boolean) : [];
-  const ribbons = Array.isArray(entry.ribbons)
-    ? entry.ribbons.filter((r): r is string => typeof r === 'string' && r.trim().length > 0)
+export function normalizeRoomPlayerEntry(entry: Partial<RoomPlayerEntry>): RoomPlayerEntry {
+  const safeEntry: Partial<RoomPlayerEntry> = isPlainObject(entry) ? entry : {};
+  const pokedex = normalizePokedexTracker(safeEntry.pokedex);
+  const eggs = Array.isArray(safeEntry.eggs)
+    ? safeEntry.eggs.filter((egg): egg is PokemonEgg => isPlainObject(egg))
     : [];
-  const badgeList = Array.isArray(entry.badgeList)
-    ? entry.badgeList.filter((b) => b && typeof b.name === 'string' && b.name.trim().length > 0)
+  const ribbons = Array.isArray(safeEntry.ribbons)
+    ? safeEntry.ribbons.filter((r): r is string => typeof r === 'string' && r.trim().length > 0)
+    : [];
+  const badgeList = Array.isArray(safeEntry.badgeList)
+    ? safeEntry.badgeList.filter(
+        (b): b is TrainerBadge =>
+          isPlainObject(b) && typeof b.name === 'string' && b.name.trim().length > 0,
+      )
     : [];
   const badges = Math.max(
-    typeof entry.badges === 'number' && Number.isFinite(entry.badges) ? Math.floor(entry.badges) : 0,
+    typeof safeEntry.badges === 'number' && Number.isFinite(safeEntry.badges)
+      ? Math.max(0, Math.floor(safeEntry.badges))
+      : 0,
     badgeList.length,
   );
+  const role: RoomRole = safeEntry.role === 'master' ? 'master' : 'player';
   return {
-    ...entry,
-    team: Array.isArray(entry.team)
-      ? entry.team.map(normalizePokemonInstance)
+    ...(safeEntry as RoomPlayerEntry),
+    playerId: typeof safeEntry.playerId === 'string' ? safeEntry.playerId : '',
+    trainerName: typeof safeEntry.trainerName === 'string' ? safeEntry.trainerName : '',
+    trainerRank:
+      typeof safeEntry.trainerRank === 'string'
+        ? (safeEntry.trainerRank as RankId)
+        : 'starter',
+    role,
+    team: Array.isArray(safeEntry.team)
+      ? safeEntry.team
+          .filter((member): member is PokemonInstance => isPlainObject(member))
+          .map(normalizePokemonInstance)
       : [],
-    pcBox: normalizePcBox(entry.pcBox),
+    pcBox: normalizePcBox(safeEntry.pcBox),
     pokedex,
     eggs,
     ribbons,
     badges,
     badgeList,
+    joinedAt:
+      typeof safeEntry.joinedAt === 'number' && Number.isFinite(safeEntry.joinedAt)
+        ? safeEntry.joinedAt
+        : 0,
+    updatedAt:
+      typeof safeEntry.updatedAt === 'number' && Number.isFinite(safeEntry.updatedAt)
+        ? safeEntry.updatedAt
+        : 0,
+    lastPatchId: typeof safeEntry.lastPatchId === 'string' ? safeEntry.lastPatchId : '',
+  };
+}
+
+function normalizeExtendedCheckState(raw: unknown): ExtendedCheckState | null {
+  if (!isPlainObject(raw)) return null;
+  const ec = raw as Partial<ExtendedCheckState>;
+  return {
+    ...(ec as ExtendedCheckState),
+    contributions: Array.isArray(ec.contributions) ? ec.contributions : [],
+  };
+}
+
+function normalizeContestState(raw: unknown): ContestState | null {
+  if (!isPlainObject(raw)) return null;
+  const c = raw as Partial<ContestState>;
+  return {
+    ...(c as ContestState),
+    participants: Array.isArray(c.participants)
+      ? (c.participants.filter((p) => isPlainObject(p)) as unknown as ContestState['participants'])
+      : [],
+    appeals: Array.isArray(c.appeals)
+      ? (c.appeals.filter((a) => isPlainObject(a)) as unknown as ContestState['appeals'])
+      : [],
   };
 }
 
 export function normalizeRoomDocument(doc: RoomDocument): RoomDocument {
+  const safeDoc: RoomDocument = isPlainObject(doc) ? doc : ({} as RoomDocument);
   const normalizedPlayers: Record<string, RoomPlayerEntry> = {};
-  for (const [pid, entry] of Object.entries(doc.players ?? {})) {
-    normalizedPlayers[pid] = normalizeRoomPlayerEntry(entry);
+  if (isPlainObject(safeDoc.players)) {
+    for (const [pid, entry] of Object.entries(safeDoc.players)) {
+      if (!isPlainObject(entry)) continue;
+      const norm = normalizeRoomPlayerEntry(entry as unknown as RoomPlayerEntry);
+      normalizedPlayers[pid] = {
+        ...norm,
+        playerId: norm.playerId || pid,
+      };
+    }
   }
   return {
-    ...doc,
-    arena: normalizeArenaState(doc.arena),
-    wildRoster: Array.isArray(doc.wildRoster)
-      ? doc.wildRoster.map(normalizePokemonInstance)
+    ...safeDoc,
+    arena: normalizeArenaState(safeDoc.arena),
+    wildRoster: Array.isArray(safeDoc.wildRoster)
+      ? safeDoc.wildRoster
+          .filter((item): item is PokemonInstance => isPlainObject(item))
+          .map(normalizePokemonInstance)
       : [],
-    ...(doc.npcRoster !== undefined
-      ? { npcRoster: normalizeNpcRoster(doc.npcRoster) }
+    ...(safeDoc.npcRoster !== undefined
+      ? { npcRoster: normalizeNpcRoster(safeDoc.npcRoster) }
+      : {}),
+    ...(safeDoc.masterRequest !== undefined
+      ? { masterRequest: normalizeMasterRequest(safeDoc.masterRequest) }
       : {}),
     players: normalizedPlayers,
-    extendedCheck: doc.extendedCheck ?? null,
-    campaignJournal: normalizeCampaignJournalState(doc.campaignJournal),
-    activeContest: doc.activeContest ?? null,
-    lastNewDayReport: doc.lastNewDayReport ?? null,
+    extendedCheck: normalizeExtendedCheckState(safeDoc.extendedCheck),
+    campaignJournal: normalizeCampaignJournalState(safeDoc.campaignJournal),
+    activeContest: normalizeContestState(safeDoc.activeContest),
+    lastNewDayReport: isPlainObject(safeDoc.lastNewDayReport)
+      ? (safeDoc.lastNewDayReport as unknown as RoomManualNewDayReport)
+      : null,
   };
 }
 
@@ -1416,6 +1531,170 @@ export function updatePokemonInPcBox(
   });
 }
 
+const ARENA_DEPLOYED_GUARD_ERROR =
+  'Ritira prima il Pokémon dall’Arena attiva prima di depositarlo o scambiarlo.';
+
+function isPokemonDeployedInArena(
+  arena: ArenaState | undefined,
+  playerId: string,
+  instanceId: string,
+): boolean {
+  if (!arena || !instanceId) return false;
+  const fullRef = makeCombatantRef(playerId, instanceId);
+  const matches = (ref: string | null | undefined): boolean =>
+    ref === fullRef || ref === instanceId;
+
+  if (matches(arena.attackerId) || matches(arena.defenderId)) {
+    return true;
+  }
+  const bf = arena.battlefield;
+  if (bf) {
+    if (
+      (Array.isArray(bf.allySideIds) && bf.allySideIds.some(matches)) ||
+      (Array.isArray(bf.foeSideIds) && bf.foeSideIds.some(matches)) ||
+      (Array.isArray(bf.extraAttackerIds) && bf.extraAttackerIds.some(matches)) ||
+      (Array.isArray(bf.extraDefenderIds) && bf.extraDefenderIds.some(matches))
+    ) {
+      return true;
+    }
+  }
+  if (
+    arena.turnTracker &&
+    Array.isArray(arena.turnTracker.entries) &&
+    arena.turnTracker.entries.some((e) => matches(e.refId))
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function realignArenaAfterSwitchOut(params: {
+  arena: ArenaState;
+  playerId: string;
+  outgoingInstanceId: string;
+  replacement?: PokemonInstance;
+}): ArenaState {
+  const arena = normalizeArenaState(params.arena);
+  const fullOutRef = makeCombatantRef(params.playerId, params.outgoingInstanceId);
+  const matchesOut = (ref: string | null | undefined): boolean =>
+    ref === fullOutRef || ref === params.outgoingInstanceId;
+
+  const replacementRef = params.replacement
+    ? makeCombatantRef(params.playerId, params.replacement.instanceId)
+    : null;
+
+  const replaceOrRemoveList = (list: string[] | undefined): string[] => {
+    if (!Array.isArray(list)) return [];
+    const mapped = replacementRef
+      ? list.map((id) => (matchesOut(id) ? replacementRef : id))
+      : list.filter((id) => !matchesOut(id));
+    return Array.from(new Set(mapped));
+  };
+
+  let nextAttackerId = arena.attackerId;
+  let nextDefenderId = arena.defenderId;
+  let resetAttackerPrimary = false;
+  let resetDefenderPrimary = false;
+
+  if (matchesOut(nextAttackerId)) {
+    nextAttackerId = replacementRef;
+    resetAttackerPrimary = true;
+  }
+  if (matchesOut(nextDefenderId)) {
+    nextDefenderId = replacementRef;
+    resetDefenderPrimary = true;
+  }
+
+  let nextBattlefield = arena.battlefield;
+  if (nextBattlefield) {
+    const prevSides = resolveBattleSides(arena);
+    const nextAllies = replaceOrRemoveList(prevSides.allySideIds);
+    const nextFoes = replaceOrRemoveList(prevSides.foeSideIds);
+    const nextExtraAtk = replaceOrRemoveList(nextBattlefield.extraAttackerIds);
+    const nextExtraDef = replaceOrRemoveList(nextBattlefield.extraDefenderIds);
+    const nextSelected = replaceOrRemoveList(nextBattlefield.selectedTargetIds);
+    const nextRedirections = (nextBattlefield.activeRedirections ?? []).filter(
+      (r) => !matchesOut(r.refId),
+    );
+    const synced = syncBattlefieldSides(
+      {
+        ...nextBattlefield,
+        extraAttackerIds: nextExtraAtk,
+        extraDefenderIds: nextExtraDef,
+        selectedTargetIds: nextSelected,
+        activeRedirections: nextRedirections,
+      },
+      nextAllies,
+      nextFoes,
+      prevSides.format,
+    );
+    nextBattlefield = normalizeBattlefieldState(synced);
+    if (!nextAttackerId && nextAllies.length > 0 && resetAttackerPrimary) {
+      nextAttackerId = nextAllies[0];
+    }
+    if (!nextDefenderId && nextFoes.length > 0 && resetDefenderPrimary) {
+      nextDefenderId = nextFoes[0];
+    }
+  }
+
+  let nextTracker = arena.turnTracker;
+  if (nextTracker) {
+    const entries = Array.isArray(nextTracker.entries) ? nextTracker.entries : [];
+    if (entries.some((e) => matchesOut(e.refId))) {
+      if (replacementRef && params.replacement) {
+        const replacementNickname = params.replacement.nickname;
+        const nextEntries = entries.map((e) =>
+          matchesOut(e.refId)
+            ? {
+                ...e,
+                refId: replacementRef,
+                displayName: replacementNickname,
+              }
+            : e,
+        );
+        nextTracker = {
+          ...nextTracker,
+          entries: nextEntries,
+          activeTurnRefId: matchesOut(nextTracker.activeTurnRefId)
+            ? replacementRef
+            : nextTracker.activeTurnRefId,
+        };
+      } else {
+        const nextEntries = entries.filter((e) => !matchesOut(e.refId));
+        nextTracker = {
+          ...nextTracker,
+          entries: nextEntries,
+          activeTurnRefId: matchesOut(nextTracker.activeTurnRefId)
+            ? nextEntries[0]?.refId ?? null
+            : nextTracker.activeTurnRefId,
+        };
+      }
+    }
+  }
+
+  return normalizeArenaState({
+    ...arena,
+    attackerId: nextAttackerId,
+    defenderId: nextDefenderId,
+    ...(resetAttackerPrimary
+      ? {
+          attackerModifiers: {},
+          attackerModifierChannels: {},
+          attackerActionNumber: 1,
+        }
+      : {}),
+    ...(resetDefenderPrimary
+      ? {
+          defenderModifiers: {},
+          defenderModifierChannels: {},
+          defenderActionNumber: 1,
+        }
+      : {}),
+    ...(nextBattlefield ? { battlefield: nextBattlefield } : {}),
+    ...(nextTracker ? { turnTracker: nextTracker } : {}),
+  });
+}
+
 export function applyCaughtPokemonInRoomDoc(
   roomDoc: RoomDocument,
   playerId: string,
@@ -1429,14 +1708,29 @@ export function applyCaughtPokemonInRoomDoc(
   updatedEntry?: RoomPlayerEntry;
   firestoreFields?: Record<string, unknown>;
 } {
-  const entry = roomDoc.players?.[playerId];
+  const normalized = normalizeRoomDocument(roomDoc);
+  const entry = normalized.players[playerId];
   if (!entry) {
     return { ok: false, reason: 'Giocatore non trovato nella stanza.' };
   }
   const team = Array.isArray(entry.team) ? entry.team : [];
   const pcBox = normalizePcBox(entry.pcBox);
-  const res = addCaughtOrObtainedPokemonToLists(team, pcBox, pokemon);
-  const nextPokedex = markSpeciesCaught(entry.pokedex, pokemon.speciesId);
+  const existingIds = new Set<string>([
+    ...team.map((p) => p.instanceId),
+    ...pcBox.map((p) => p.instanceId),
+  ]);
+  const uniqueInstanceId = buildUniquePokemonInstanceId(
+    pokemon.instanceId,
+    existingIds,
+    now,
+  );
+  const normalizedPokemon = normalizePokemonInstance({
+    ...pokemon,
+    instanceId: uniqueInstanceId,
+    isWild: false,
+  });
+  const res = addCaughtOrObtainedPokemonToLists(team, pcBox, normalizedPokemon);
+  const nextPokedex = markSpeciesCaught(entry.pokedex, normalizedPokemon.speciesId);
   const updatedEntry: RoomPlayerEntry = {
     ...entry,
     team: res.team,
@@ -1449,13 +1743,14 @@ export function applyCaughtPokemonInRoomDoc(
     ok: true,
     destination: res.destination,
     updatedEntry,
-    firestoreFields: {
+    firestoreFields: stripUndefined({
       [`players.${playerId}.team`]: res.team,
       [`players.${playerId}.pcBox`]: res.pcBox,
       [`players.${playerId}.pokedex`]: nextPokedex,
       [`players.${playerId}.updatedAt`]: now,
       [`players.${playerId}.lastPatchId`]: patchId,
-    },
+      updatedAt: now,
+    }),
   };
 }
 
@@ -1471,9 +1766,13 @@ export function applyDepositPokemonInRoomDoc(
   updatedEntry?: RoomPlayerEntry;
   firestoreFields?: Record<string, unknown>;
 } {
-  const entry = roomDoc.players?.[playerId];
+  const normalized = normalizeRoomDocument(roomDoc);
+  const entry = normalized.players[playerId];
   if (!entry) {
     return { ok: false, reason: 'Giocatore non trovato nella stanza.' };
+  }
+  if (isPokemonDeployedInArena(normalized.arena, playerId, instanceId)) {
+    return { ok: false, reason: ARENA_DEPLOYED_GUARD_ERROR };
   }
   const res = depositPokemonToPcBox(
     Array.isArray(entry.team) ? entry.team : [],
@@ -1493,12 +1792,13 @@ export function applyDepositPokemonInRoomDoc(
   return {
     ok: true,
     updatedEntry,
-    firestoreFields: {
+    firestoreFields: stripUndefined({
       [`players.${playerId}.team`]: res.team,
       [`players.${playerId}.pcBox`]: res.pcBox,
       [`players.${playerId}.updatedAt`]: now,
       [`players.${playerId}.lastPatchId`]: patchId,
-    },
+      updatedAt: now,
+    }),
   };
 }
 
@@ -1514,7 +1814,8 @@ export function applyWithdrawPokemonInRoomDoc(
   updatedEntry?: RoomPlayerEntry;
   firestoreFields?: Record<string, unknown>;
 } {
-  const entry = roomDoc.players?.[playerId];
+  const normalized = normalizeRoomDocument(roomDoc);
+  const entry = normalized.players[playerId];
   if (!entry) {
     return { ok: false, reason: 'Giocatore non trovato nella stanza.' };
   }
@@ -1536,12 +1837,13 @@ export function applyWithdrawPokemonInRoomDoc(
   return {
     ok: true,
     updatedEntry,
-    firestoreFields: {
+    firestoreFields: stripUndefined({
       [`players.${playerId}.team`]: res.team,
       [`players.${playerId}.pcBox`]: res.pcBox,
       [`players.${playerId}.updatedAt`]: now,
       [`players.${playerId}.lastPatchId`]: patchId,
-    },
+      updatedAt: now,
+    }),
   };
 }
 
@@ -1556,9 +1858,11 @@ export function applySwapTeamPcBoxInRoomDoc(
   ok: boolean;
   reason?: string;
   updatedEntry?: RoomPlayerEntry;
+  nextArena?: ArenaState;
   firestoreFields?: Record<string, unknown>;
 } {
-  const entry = roomDoc.players?.[playerId];
+  const normalized = normalizeRoomDocument(roomDoc);
+  const entry = normalized.players[playerId];
   if (!entry) {
     return { ok: false, reason: 'Giocatore non trovato nella stanza.' };
   }
@@ -1571,22 +1875,46 @@ export function applySwapTeamPcBoxInRoomDoc(
   if (!res.ok) {
     return { ok: false, reason: res.reason };
   }
+
+  const wasInArena = isPokemonDeployedInArena(
+    normalized.arena,
+    playerId,
+    teamInstanceId,
+  );
+  const nextPcBox = wasInArena
+    ? res.pcBox.map((p) =>
+        p.instanceId === teamInstanceId ? cleanPokemonOnSwitchOut(p) : p,
+      )
+    : res.pcBox;
+  const incomingMon = res.team.find((p) => p.instanceId === pcBoxInstanceId);
+  const nextArena = wasInArena
+    ? realignArenaAfterSwitchOut({
+        arena: normalized.arena,
+        playerId,
+        outgoingInstanceId: teamInstanceId,
+        replacement: incomingMon,
+      })
+    : undefined;
+
   const updatedEntry: RoomPlayerEntry = {
     ...entry,
     team: res.team,
-    pcBox: res.pcBox,
+    pcBox: nextPcBox,
     updatedAt: now,
     lastPatchId: patchId,
   };
   return {
     ok: true,
     updatedEntry,
-    firestoreFields: {
+    ...(nextArena ? { nextArena } : {}),
+    firestoreFields: stripUndefined({
       [`players.${playerId}.team`]: res.team,
-      [`players.${playerId}.pcBox`]: res.pcBox,
+      [`players.${playerId}.pcBox`]: nextPcBox,
       [`players.${playerId}.updatedAt`]: now,
       [`players.${playerId}.lastPatchId`]: patchId,
-    },
+      ...(nextArena ? { arena: nextArena } : {}),
+      updatedAt: now,
+    }),
   };
 }
 
@@ -1602,12 +1930,16 @@ export function applyRemovePcBoxPokemonInRoomDoc(
   updatedEntry?: RoomPlayerEntry;
   firestoreFields?: Record<string, unknown>;
 } {
-  const entry = roomDoc.players?.[playerId];
+  const normalized = normalizeRoomDocument(roomDoc);
+  const entry = normalized.players[playerId];
   if (!entry) {
     return { ok: false, reason: 'Giocatore non trovato nella stanza.' };
   }
   const pcBox = normalizePcBox(entry.pcBox);
   const nextPcBox = removePokemonFromPcBox(pcBox, instanceId);
+  if (nextPcBox.length === pcBox.length) {
+    return { ok: false, reason: 'Pokémon non trovato nel Box PC.' };
+  }
   const updatedEntry: RoomPlayerEntry = {
     ...entry,
     pcBox: nextPcBox,
@@ -1617,11 +1949,12 @@ export function applyRemovePcBoxPokemonInRoomDoc(
   return {
     ok: true,
     updatedEntry,
-    firestoreFields: {
+    firestoreFields: stripUndefined({
       [`players.${playerId}.pcBox`]: nextPcBox,
       [`players.${playerId}.updatedAt`]: now,
       [`players.${playerId}.lastPatchId`]: patchId,
-    },
+      updatedAt: now,
+    }),
   };
 }
 
@@ -1640,7 +1973,8 @@ export function applyUpdatePcBoxPokemonInRoomDoc(
   updatedEntry?: RoomPlayerEntry;
   firestoreFields?: Record<string, unknown>;
 } {
-  const entry = roomDoc.players?.[playerId];
+  const normalized = normalizeRoomDocument(roomDoc);
+  const entry = normalized.players[playerId];
   if (!entry) {
     return { ok: false, reason: 'Giocatore non trovato nella stanza.' };
   }
@@ -1658,11 +1992,12 @@ export function applyUpdatePcBoxPokemonInRoomDoc(
   return {
     ok: true,
     updatedEntry,
-    firestoreFields: {
+    firestoreFields: stripUndefined({
       [`players.${playerId}.pcBox`]: nextPcBox,
       [`players.${playerId}.updatedAt`]: now,
       [`players.${playerId}.lastPatchId`]: patchId,
-    },
+      updatedAt: now,
+    }),
   };
 }
 
@@ -1684,9 +2019,10 @@ export function applyGroupRewardInRoomDoc(
   updatedEntries: Record<string, RoomPlayerEntry>;
   firestoreFields: Record<string, unknown>;
 } {
-  const moneyDelta = Math.trunc(reward.moneyDelta ?? 0);
-  const tpDelta = Math.trunc(reward.tpDelta ?? 0);
-  const itemQty = Math.trunc(reward.itemQty ?? 0);
+  const normalized = normalizeRoomDocument(roomDoc);
+  const moneyDelta = sanitizeFiniteInt(reward.moneyDelta);
+  const tpDelta = sanitizeFiniteInt(reward.tpDelta);
+  const itemQty = sanitizeFiniteInt(reward.itemQty);
   const hasMoney = moneyDelta !== 0;
   const hasTp = tpDelta !== 0;
   const hasItem = Boolean(reward.itemId && itemQty !== 0);
@@ -1706,17 +2042,21 @@ export function applyGroupRewardInRoomDoc(
   }
 
   for (const pid of uniqueIds) {
-    const entry = roomDoc.players?.[pid];
+    const entry = normalized.players[pid];
     if (!entry) continue;
 
     const patchId = patchIdFactory();
-    const curMoney = entry.money ?? DEFAULT_ROOM_PLAYER_MONEY;
+    const curMoney =
+      typeof entry.money === 'number' && Number.isFinite(entry.money)
+        ? entry.money
+        : DEFAULT_ROOM_PLAYER_MONEY;
     const nextMoney = hasMoney ? Math.max(0, curMoney + moneyDelta) : entry.money;
 
     let nextInventory = entry.inventory;
     if (hasItem && reward.itemId) {
       const inv = { ...(entry.inventory ?? {}) };
-      const nextQty = Math.max(0, (inv[reward.itemId] ?? 0) + itemQty);
+      const curItemQty = sanitizeFiniteInt(inv[reward.itemId]);
+      const nextQty = Math.max(0, curItemQty + itemQty);
       if (nextQty <= 0) {
         delete inv[reward.itemId];
       } else {
@@ -1728,7 +2068,7 @@ export function applyGroupRewardInRoomDoc(
     const nextTeam = hasTp
       ? (entry.team ?? []).map((p) => ({
           ...p,
-          trainingPoints: Math.max(0, p.trainingPoints + tpDelta),
+          trainingPoints: Math.max(0, sanitizeFiniteInt(p.trainingPoints ?? 0) + tpDelta),
         }))
       : entry.team;
 
@@ -1757,11 +2097,15 @@ export function applyGroupRewardInRoomDoc(
     firestoreFields[`players.${pid}.lastPatchId`] = patchId;
   }
 
+  if (affectedNames.length > 0) {
+    firestoreFields.updatedAt = now;
+  }
+
   return {
     affectedCount: affectedNames.length,
     affectedNames,
     updatedEntries,
-    firestoreFields,
+    firestoreFields: stripUndefined(firestoreFields),
   };
 }
 
@@ -1784,8 +2128,9 @@ export function applyMoneyTransferInRoomDoc(
   toNextMoney?: number;
   firestoreFields?: Record<string, unknown>;
 } {
-  const fromP = roomDoc.players?.[fromPlayerId];
-  const toP = roomDoc.players?.[toPlayerId];
+  const normalized = normalizeRoomDocument(roomDoc);
+  const fromP = normalized.players[fromPlayerId];
+  const toP = normalized.players[toPlayerId];
   if (!fromP || !toP || fromPlayerId === toPlayerId) {
     return {
       ok: false,
@@ -1819,14 +2164,15 @@ export function applyMoneyTransferInRoomDoc(
     amount: safeAmount,
     fromNextMoney,
     toNextMoney,
-    firestoreFields: {
+    firestoreFields: stripUndefined({
       [`players.${fromPlayerId}.money`]: fromNextMoney,
       [`players.${fromPlayerId}.updatedAt`]: now,
       [`players.${fromPlayerId}.lastPatchId`]: patchId,
       [`players.${toPlayerId}.money`]: toNextMoney,
       [`players.${toPlayerId}.updatedAt`]: now,
       [`players.${toPlayerId}.lastPatchId`]: patchId,
-    },
+      updatedAt: now,
+    }),
   };
 }
 
@@ -1850,8 +2196,9 @@ export function applyItemTransferInRoomDoc(
   toNextInv?: Record<string, number>;
   firestoreFields?: Record<string, unknown>;
 } {
-  const fromP = roomDoc.players?.[fromPlayerId];
-  const toP = roomDoc.players?.[toPlayerId];
+  const normalized = normalizeRoomDocument(roomDoc);
+  const fromP = normalized.players[fromPlayerId];
+  const toP = normalized.players[toPlayerId];
   if (!fromP || !toP || fromPlayerId === toPlayerId) {
     return {
       ok: false,
@@ -1889,14 +2236,15 @@ export function applyItemTransferInRoomDoc(
     qty: safeQty,
     fromNextInv: fromInv,
     toNextInv: toInv,
-    firestoreFields: {
+    firestoreFields: stripUndefined({
       [`players.${fromPlayerId}.inventory`]: fromInv,
       [`players.${fromPlayerId}.updatedAt`]: now,
       [`players.${fromPlayerId}.lastPatchId`]: patchId,
       [`players.${toPlayerId}.inventory`]: toInv,
       [`players.${toPlayerId}.updatedAt`]: now,
       [`players.${toPlayerId}.lastPatchId`]: patchId,
-    },
+      updatedAt: now,
+    }),
   };
 }
 
@@ -1917,6 +2265,7 @@ export function applyPokemonTradeInRoomDoc(
 ): {
   ok: boolean;
   errorIt?: string;
+  reason?: string;
   tradeEvoNames?: string[];
   firestoreFields?: Record<string, unknown>;
 } {
@@ -1927,6 +2276,17 @@ export function applyPokemonTradeInRoomDoc(
     return {
       ok: false,
       errorIt: 'Seleziona due giocatori diversi.',
+      reason: 'Seleziona due giocatori diversi.',
+    };
+  }
+  if (
+    isPokemonDeployedInArena(normalized.arena, playerAId, pokemonAId) ||
+    isPokemonDeployedInArena(normalized.arena, playerBId, pokemonBId)
+  ) {
+    return {
+      ok: false,
+      errorIt: ARENA_DEPLOYED_GUARD_ERROR,
+      reason: ARENA_DEPLOYED_GUARD_ERROR,
     };
   }
   const pkmnA = pA.team.find((p) => p.instanceId === pokemonAId);
@@ -1969,6 +2329,7 @@ export function applyPokemonTradeInRoomDoc(
       [`players.${playerBId}.pokedex`]: nextPokedexB,
       [`players.${playerBId}.updatedAt`]: now,
       [`players.${playerBId}.lastPatchId`]: patchIdB,
+      updatedAt: now,
     }),
   };
 }
@@ -1992,6 +2353,7 @@ export function applyGroupRestInRoomDoc(
   updatedEntries: Record<string, RoomPlayerEntry>;
   firestoreFields: Record<string, unknown>;
 } {
+  const normalized = normalizeRoomDocument(roomDoc);
   const uniqueIds = Array.from(new Set(targetPlayerIds));
   const updatedEntries: Record<string, RoomPlayerEntry> = {};
   const firestoreFields: Record<string, unknown> = {};
@@ -1999,7 +2361,7 @@ export function applyGroupRestInRoomDoc(
   let totalFoodConsumed = 0;
 
   for (const pid of uniqueIds) {
-    const entry = roomDoc.players?.[pid];
+    const entry = normalized.players[pid];
     if (!entry) continue;
 
     const tempTrainer = normalizeTrainer({
@@ -2045,16 +2407,18 @@ export function applyGroupRestInRoomDoc(
     firestoreFields[`players.${pid}.lastPatchId`] = patchId;
   }
 
+  if (affectedNames.length > 0) {
+    firestoreFields.updatedAt = now;
+  }
+
   return {
     affectedCount: affectedNames.length,
     affectedNames,
     totalFoodConsumed,
     updatedEntries,
-    firestoreFields,
+    firestoreFields: stripUndefined(firestoreFields),
   };
 }
-
-
 
 const MASTER_REQUEST_KIND_LABEL: Record<MasterActionRequest['kind'], string> = {
   skill_check: 'Prova abilità',
@@ -2077,16 +2441,28 @@ export function createMasterActionRequest(
 
 /** Normalizza una richiesta letta da Firestore (retrocompatibile: null se assente/invalida). */
 export function normalizeMasterRequest(raw: unknown): MasterActionRequest | null {
-  if (!raw || typeof raw !== 'object') return null;
+  if (!isPlainObject(raw)) return null;
   const r = raw as Partial<MasterActionRequest>;
-  if (typeof r.id !== 'string' || typeof r.kind !== 'string') return null;
+  if (
+    typeof r.id !== 'string' ||
+    !r.id.trim() ||
+    typeof r.kind !== 'string' ||
+    !Object.prototype.hasOwnProperty.call(MASTER_REQUEST_KIND_LABEL, r.kind)
+  ) {
+    return null;
+  }
   return {
     ...(r as MasterActionRequest),
+    reason: typeof r.reason === 'string' ? r.reason : '',
     targetPlayerIds:
-      r.targetPlayerIds === 'all' || Array.isArray(r.targetPlayerIds)
-        ? r.targetPlayerIds
-        : 'all',
-    completedBy: Array.isArray(r.completedBy) ? r.completedBy : [],
+      r.targetPlayerIds === 'all'
+        ? 'all'
+        : Array.isArray(r.targetPlayerIds)
+          ? r.targetPlayerIds.filter((id): id is string => typeof id === 'string')
+          : 'all',
+    completedBy: Array.isArray(r.completedBy)
+      ? r.completedBy.filter((id): id is string => typeof id === 'string')
+      : [],
   };
 }
 
@@ -2277,15 +2653,18 @@ function makeLocalLogEntry(
 function createClearedBattlefield(
   prev?: BattlefieldState,
 ): BattlefieldState {
-  return {
-    ...(prev ?? {}),
+  const cleaned: BattlefieldState = {
+    ...(isPlainObject(prev) ? prev : {}),
     terrain: 'none',
     attackerHazards: [],
     defenderHazards: [],
     attackerScreens: [],
     defenderScreens: [],
-    attackerTailwindRounds: 0,
-    defenderTailwindRounds: 0,
+    battleFormat: '1v1',
+    allySideIds: [],
+    foeSideIds: [],
+    extraAttackerIds: [],
+    extraDefenderIds: [],
     attackerChargingMoveId: null,
     defenderChargingMoveId: null,
     attackerMustRecharge: false,
@@ -2294,6 +2673,17 @@ function createClearedBattlefield(
     activeRedirections: [],
     ballFetchTriggeredByRefIds: [],
   };
+  const record = cleaned as unknown as Record<string, unknown>;
+  delete record.attackerTransform;
+  delete record.defenderTransform;
+  delete record.attackerCover;
+  delete record.defenderCover;
+  delete record.envChallenge;
+  delete record.terrainRoundsLeft;
+  delete record.screenRoundsLeft;
+  delete record.attackerTailwindRounds;
+  delete record.defenderTailwindRounds;
+  return cleaned;
 }
 
 /**
@@ -3753,10 +4143,10 @@ export function applyEnqueueEntryAbilityPromptsInRoomDoc(
   );
   return {
     nextQueue,
-    firestoreFields: {
+    firestoreFields: stripUndefined({
       'arena.pendingEntryAbilities': nextQueue,
       updatedAt: now,
-    },
+    }),
   };
 }
 
@@ -3775,10 +4165,10 @@ export function applyDismissEntryAbilityPromptInRoomDoc(
   );
   return {
     nextQueue,
-    firestoreFields: {
+    firestoreFields: stripUndefined({
       'arena.pendingEntryAbilities': nextQueue,
       updatedAt: now,
-    },
+    }),
   };
 }
 
@@ -4205,8 +4595,8 @@ export function completeBattleWithRewardsInRoomDoc(
   const participantSet = new Set(
     (payload.participantPokemonIds ?? []).filter(Boolean),
   );
-  const moneyDelta = Math.trunc(payload.moneyDelta ?? 0);
-  const tpDelta = Math.trunc(payload.trainingPointsDelta ?? 0);
+  const moneyDelta = sanitizeFiniteInt(payload.moneyDelta);
+  const tpDelta = sanitizeFiniteInt(payload.trainingPointsDelta);
 
   const affectedPlayerIds: string[] = [];
   let updatedPokemonCount = 0;
@@ -4234,7 +4624,10 @@ export function completeBattleWithRewardsInRoomDoc(
       ) {
         updated = {
           ...updated,
-          trainingPoints: Math.max(0, (updated.trainingPoints ?? 0) + tpDelta),
+          trainingPoints: Math.max(
+            0,
+            sanitizeFiniteInt(updated.trainingPoints ?? 0) + tpDelta,
+          ),
         };
         changed = true;
         updatedPokemonCount += 1;
@@ -4302,7 +4695,9 @@ export function completeBattleWithRewardsInRoomDoc(
   if (payload.grantRewards) {
     if (moneyDelta !== 0) rewardParts.push(`₽${moneyDelta > 0 ? `+${moneyDelta}` : moneyDelta}`);
     if (tpDelta !== 0) rewardParts.push(`${tpDelta > 0 ? `+${tpDelta}` : tpDelta} PA`);
-    if (payload.grantVictory) rewardParts.push('+1 Vittoria');
+    if (payload.grantVictory) {
+      rewardParts.push('Vittoria registrata nel diario/log di lotta (+1 Vittoria)');
+    }
   }
   const summaryText =
     payload.logMessage?.trim() ||
@@ -4644,6 +5039,22 @@ export function applyEvolutionInRoomDoc(
     return { ok: false, messageIt: 'Pokémon non trovato nella squadra del giocatore.' };
   }
 
+  const nextInventory = { ...(player.inventory ?? {}) };
+  if (payload.consumeInventoryItemId) {
+    const curCount = nextInventory[payload.consumeInventoryItemId] ?? 0;
+    if (curCount <= 0) {
+      return {
+        ok: false,
+        messageIt: `Strumento evolutivo mancante nello Zaino (${payload.consumeInventoryItemId}).`,
+      };
+    }
+    if (curCount > 1) {
+      nextInventory[payload.consumeInventoryItemId] = curCount - 1;
+    } else {
+      delete nextInventory[payload.consumeInventoryItemId];
+    }
+  }
+
   const evo = evolvePokemon(
     pokemon,
     payload.oldSpecies,
@@ -4656,33 +5067,25 @@ export function applyEvolutionInRoomDoc(
     },
   );
 
-  let nextPokemon: PokemonInstance = evo.updatedPokemon;
-  if (payload.consumeHeldItem && nextPokemon.heldItem) {
-    nextPokemon = {
-      ...nextPokemon,
-      heldItem: undefined,
-    };
-  }
-
-  const nextInventory = { ...(player.inventory ?? {}) };
-  if (payload.consumeInventoryItemId) {
-    const curCount = nextInventory[payload.consumeInventoryItemId] ?? 0;
-    if (curCount > 1) {
-      nextInventory[payload.consumeInventoryItemId] = curCount - 1;
-    } else {
-      delete nextInventory[payload.consumeInventoryItemId];
-    }
+  const nextPokemon: PokemonInstance = { ...evo.updatedPokemon };
+  const heldItemConsumed = Boolean(payload.consumeHeldItem && nextPokemon.heldItem);
+  if (heldItemConsumed) {
+    delete nextPokemon.heldItem;
   }
 
   const nextTeam = player.team.map((p) =>
     p.instanceId === payload.pokemonId ? nextPokemon : p,
   );
   const nextPokedex = markSpeciesCaught(player.pokedex, payload.newSpecies.id);
-  const consumedNote = payload.consumeHeldItem
-    ? ` (strumento tenuto consumato)`
-    : payload.consumeInventoryItemId
-      ? ` (consumato ${payload.consumeInventoryItemId} dallo Zaino)`
-      : '';
+  const consumedParts: string[] = [];
+  if (heldItemConsumed) {
+    consumedParts.push('strumento tenuto consumato');
+  }
+  if (payload.consumeInventoryItemId) {
+    consumedParts.push(`consumato ${payload.consumeInventoryItemId} dallo Zaino`);
+  }
+  const consumedNote =
+    consumedParts.length > 0 ? ` (${consumedParts.join(', ')})` : '';
   const messageIt = `${pokemon.nickname} si è evoluto in ${payload.newSpecies.name}!${consumedNote}`;
   const logEntry = makeLocalLogEntry(
     normalizedDoc.arena.round,
@@ -5799,7 +6202,7 @@ function buildSyntheticTrainerFromRoomPlayer(entry: RoomPlayerEntry): Trainer {
   return normalizeTrainer({
     name: entry.trainerName,
     rank: entry.trainerRank,
-    money: entry.money ?? 0,
+    money: entry.money ?? DEFAULT_ROOM_PLAYER_MONEY,
     inventory: entry.inventory ?? {},
     megaCharges: entry.megaCharges ?? 10,
     pcBox: entry.pcBox ?? [],
@@ -5985,6 +6388,10 @@ export function applyPokedexMarkInRoomDoc(
     firestoreFields[`players.${pid}.lastPatchId`] = patchId;
   }
 
+  if (playerIds.length > 0) {
+    firestoreFields.updatedAt = now;
+  }
+
   return {
     updatedPlayerIds: playerIds,
     firestoreFields: stripUndefined(firestoreFields),
@@ -6033,6 +6440,7 @@ export function applyAwardBadgeInRoomDoc(
       [`players.${targetPlayerId}.updatedAt`]: now,
       [`players.${targetPlayerId}.lastPatchId`]: patchId,
       ...(logEntry ? { arena: nextArena } : {}),
+      updatedAt: now,
     }),
   };
 }
@@ -6078,6 +6486,7 @@ export function applyAwardRibbonInRoomDoc(
       [`players.${targetPlayerId}.updatedAt`]: now,
       [`players.${targetPlayerId}.lastPatchId`]: patchId,
       ...(logEntry ? { arena: nextArena } : {}),
+      updatedAt: now,
     }),
   };
 }
@@ -6122,6 +6531,7 @@ export function applyExtendedCheckContributionInRoomDoc(
   now: number = Date.now(),
 ): {
   ok: boolean;
+  reason?: string;
   extendedCheck: ExtendedCheckState | null;
   firestoreFields?: Record<string, unknown>;
 } {
@@ -6129,8 +6539,24 @@ export function applyExtendedCheckContributionInRoomDoc(
   if (!normalized.extendedCheck) {
     return { ok: false, extendedCheck: null };
   }
+  if (normalized.extendedCheck.status !== 'active') {
+    return {
+      ok: false,
+      reason: 'La Prova Estesa è già conclusa.',
+      extendedCheck: normalized.extendedCheck,
+    };
+  }
+  const safeSuccesses = Math.max(0, sanitizeFiniteInt(contribution.successes));
+  const safeDiceRolled = Math.max(0, sanitizeFiniteInt(contribution.diceRolled));
+  const safeRound =
+    contribution.round !== undefined
+      ? Math.max(1, sanitizeFiniteInt(contribution.round))
+      : undefined;
   const extendedCheck = addExtendedCheckContribution(normalized.extendedCheck, {
     ...contribution,
+    successes: safeSuccesses,
+    diceRolled: safeDiceRolled,
+    ...(safeRound !== undefined ? { round: safeRound } : {}),
     timestamp: contribution.timestamp ?? now,
   });
   const outcomeNote =
@@ -6140,7 +6566,7 @@ export function applyExtendedCheckContributionInRoomDoc(
   const logEntry = makeLocalLogEntry(
     normalized.arena.round,
     'info',
-    `🧭 ${contribution.actorName} contribuisce +${Math.max(0, Math.floor(contribution.successes))} successi a "${extendedCheck.title}" (${extendedCheck.currentSuccesses}/${extendedCheck.targetSuccesses}).${outcomeNote}`,
+    `🧭 ${contribution.actorName} contribuisce +${safeSuccesses} successi a "${extendedCheck.title}" (${extendedCheck.currentSuccesses}/${extendedCheck.targetSuccesses}).${outcomeNote}`,
     now,
   );
   const nextArena: ArenaState = {
@@ -6244,17 +6670,53 @@ export function applyManualNewDayTickInRoomDoc(
   patchId: string = generatePatchId(),
   now: number = Date.now(),
 ): {
-  report: ManualNewDayReport;
+  applied: boolean;
+  report: RoomManualNewDayReport;
   updatedPlayerIds: string[];
   nextSceneClock: SceneClock;
   firestoreFields: Record<string, unknown>;
 } {
   const normalized = normalizeRoomDocument(roomDoc);
   const opts = payload.options;
-  const safeDays = Math.max(0, Math.floor(opts.days || 0));
+  const safeDays = sanitizeFiniteInt(opts.days);
   const prevClock: SceneClock = normalized.sceneClock ?? {
     ...DEFAULT_SCENE_CLOCK,
   };
+  const emptyOutcome: ManualNewDayReport['trainerOutcome'] = {
+    trainerName: '',
+    restApplied: false,
+    keyStoneRecharged: false,
+    rationsConsumed: 0,
+    lethalHealedCount: 0,
+    honeyGatherPokedollars: 0,
+    pickupFinds: [],
+    daycarePaByPokemonId: {},
+    readyToHatchEggIds: [],
+    regeneratorHealedByPokemonId: {},
+    warningsIt: [],
+  };
+
+  if (safeDays <= 0) {
+    return {
+      applied: false,
+      report: {
+        daysAdvanced: 0,
+        summaryLinesIt: ['Nessun giorno avanzato (days <= 0).'],
+        readyToHatchEggIds: [],
+        pickupFinds: [],
+        honeyGatherPokedollars: 0,
+        daycarePaByPokemonId: {},
+        rationsConsumed: 0,
+        warningsIt: [],
+        trainerOutcome: emptyOutcome,
+        trainerOutcomesByPlayer: {},
+      },
+      updatedPlayerIds: [],
+      nextSceneClock: prevClock,
+      firestoreFields: {},
+    };
+  }
+
   const nextSceneClock: SceneClock = {
     ...prevClock,
     day: prevClock.day + safeDays,
@@ -6269,24 +6731,17 @@ export function applyManualNewDayTickInRoomDoc(
   const readyToHatchEggIds: string[] = [];
   const pickupFinds: ManualNewDayReport['pickupFinds'] = [];
   const daycarePaByPokemonId: Record<string, number> = {};
+  const trainerOutcomesByPlayer: Record<
+    string,
+    ManualNewDayReport['trainerOutcome']
+  > = {};
   let honeyGatherPokedollars = 0;
   let rationsConsumed = 0;
-  let lastOutcome: ManualNewDayReport['trainerOutcome'] = {
-    trainerName: '',
-    restApplied: false,
-    keyStoneRecharged: false,
-    rationsConsumed: 0,
-    lethalHealedCount: 0,
-    honeyGatherPokedollars: 0,
-    pickupFinds: [],
-    daycarePaByPokemonId: {},
-    readyToHatchEggIds: [],
-    regeneratorHealedByPokemonId: {},
-    warningsIt: [],
-  };
+  let lastOutcome: ManualNewDayReport['trainerOutcome'] = emptyOutcome;
 
+  const uniqueTargetPlayerIds = Array.from(new Set(payload.targetPlayerIds));
   const updatedPlayerIds: string[] = [];
-  for (const pid of payload.targetPlayerIds) {
+  for (const pid of uniqueTargetPlayerIds) {
     const entry = normalized.players[pid];
     if (!entry) continue;
     const tick = executeManualNewDayTick({
@@ -6297,7 +6752,7 @@ export function applyManualNewDayTickInRoomDoc(
       speciesMap: payload.speciesMap,
       itemsMap: payload.itemsMap,
       defenseMode: normalized.defenseMode,
-      options: opts,
+      options: { ...opts, days: safeDays },
       rng: payload.rng,
     });
     updatedPlayerIds.push(pid);
@@ -6319,10 +6774,11 @@ export function applyManualNewDayTickInRoomDoc(
     summaryLinesIt.push(
       `${entry.trainerName}: ${tick.report.summaryLinesIt.join(' • ')}`,
     );
+    trainerOutcomesByPlayer[pid] = tick.report.trainerOutcome;
     lastOutcome = tick.report.trainerOutcome;
   }
 
-  const report: ManualNewDayReport = {
+  const report: RoomManualNewDayReport = {
     daysAdvanced: safeDays,
     summaryLinesIt:
       summaryLinesIt.length > 0
@@ -6335,6 +6791,7 @@ export function applyManualNewDayTickInRoomDoc(
     rationsConsumed,
     warningsIt,
     trainerOutcome: lastOutcome,
+    trainerOutcomesByPlayer,
   };
 
   const logEntry = makeLocalLogEntry(
@@ -6352,6 +6809,7 @@ export function applyManualNewDayTickInRoomDoc(
   firestoreFields.arena = nextArena;
 
   return {
+    applied: true,
     report,
     updatedPlayerIds,
     nextSceneClock,
@@ -6382,6 +6840,7 @@ export function applyAddEggInRoomDoc(
       [`players.${targetPlayerId}.eggs`]: nextEggs,
       [`players.${targetPlayerId}.updatedAt`]: now,
       [`players.${targetPlayerId}.lastPatchId`]: patchId,
+      updatedAt: now,
     }),
   };
 }
@@ -6394,18 +6853,24 @@ export function applyRemoveEggInRoomDoc(
   now: number = Date.now(),
 ): {
   ok: boolean;
+  reason?: string;
   firestoreFields?: Record<string, unknown>;
 } {
   const normalized = normalizeRoomDocument(roomDoc);
   const entry = normalized.players[targetPlayerId];
-  if (!entry) return { ok: false };
-  const nextEggs = (entry.eggs ?? []).filter((e) => e.id !== eggId);
+  if (!entry) return { ok: false, reason: 'Giocatore non trovato nella stanza.' };
+  const prevEggs = entry.eggs ?? [];
+  const nextEggs = prevEggs.filter((e) => e.id !== eggId);
+  if (nextEggs.length === prevEggs.length) {
+    return { ok: false, reason: 'Uovo non trovato.' };
+  }
   return {
     ok: true,
     firestoreFields: stripUndefined({
       [`players.${targetPlayerId}.eggs`]: nextEggs,
       [`players.${targetPlayerId}.updatedAt`]: now,
       [`players.${targetPlayerId}.lastPatchId`]: patchId,
+      updatedAt: now,
     }),
   };
 }
@@ -6465,6 +6930,7 @@ export function applyHatchEggInRoomDoc(
       [`players.${targetPlayerId}.updatedAt`]: now,
       [`players.${targetPlayerId}.lastPatchId`]: patchId,
       arena: nextArena,
+      updatedAt: now,
     }),
   };
 }
@@ -6489,7 +6955,8 @@ export function applyPokemonCenterHealInRoomDoc(
   const healedPlayerIds: string[] = [];
   let totalHealedCount = 0;
 
-  for (const pid of targetPlayerIds) {
+  const uniqueTargetPlayerIds = Array.from(new Set(targetPlayerIds));
+  for (const pid of uniqueTargetPlayerIds) {
     const entry = normalized.players[pid];
     if (!entry) continue;
     const res = applyPokemonCenterHeal({
@@ -6576,6 +7043,7 @@ export function applyContestIntroInRoomDoc(
   now: number = Date.now(),
 ): {
   ok: boolean;
+  reason?: string;
   activeContest: ContestState | null;
   summaryIt?: string;
   firestoreFields?: Record<string, unknown>;
@@ -6584,10 +7052,22 @@ export function applyContestIntroInRoomDoc(
   if (!normalized.activeContest) {
     return { ok: false, activeContest: null };
   }
-  const res = rollContestIntroduction(normalized.activeContest, participantId, {
-    ...options,
-    now,
-  });
+  let res: ReturnType<typeof rollContestIntroduction>;
+  try {
+    res = rollContestIntroduction(normalized.activeContest, participantId, {
+      ...options,
+      now,
+    });
+  } catch (err) {
+    return {
+      ok: false,
+      reason:
+        err instanceof Error
+          ? err.message
+          : 'Impossibile eseguire il tiro di introduzione della Gara.',
+      activeContest: normalized.activeContest,
+    };
+  }
   const logEntry = makeLocalLogEntry(
     normalized.arena.round,
     'info',
@@ -6616,6 +7096,7 @@ export function applyContestAppealInRoomDoc(
   now: number = Date.now(),
 ): {
   ok: boolean;
+  reason?: string;
   activeContest: ContestState | null;
   finished?: boolean;
   firestoreFields?: Record<string, unknown>;
@@ -6624,7 +7105,19 @@ export function applyContestAppealInRoomDoc(
   if (!normalized.activeContest) {
     return { ok: false, activeContest: null };
   }
-  const res = rollContestAppeal(normalized.activeContest, { ...input, now });
+  let res: ReturnType<typeof rollContestAppeal>;
+  try {
+    res = rollContestAppeal(normalized.activeContest, { ...input, now });
+  } catch (err) {
+    return {
+      ok: false,
+      reason:
+        err instanceof Error
+          ? err.message
+          : 'Impossibile eseguire il turno di esibizione della Gara.',
+      activeContest: normalized.activeContest,
+    };
+  }
   const logEntry = makeLocalLogEntry(
     normalized.arena.round,
     'info',
@@ -6659,7 +7152,7 @@ export function applyAwardContestRibbonInRoomDoc(
 } {
   const normalized = normalizeRoomDocument(roomDoc);
   const contest = normalized.activeContest;
-  if (!contest) return { ok: false };
+  if (!contest || !Array.isArray(contest.participants)) return { ok: false };
   const winner = contest.participants.find((p) => p.id === contest.winnerParticipantId);
   const pid = targetPlayerId ?? winner?.ownerPlayerId;
   if (!pid || !normalized.players[pid]) return { ok: false };
@@ -6701,11 +7194,25 @@ export interface LiveRoomCampaignSnapshot {
     extendedCheck: ExtendedCheckState | null;
     activeContest: ContestState | null;
     combatLog: CombatLogEntry[];
+    defenseMode?: DefenseRuleMode;
+    weather?: WeatherId;
+    hideEnemyDetails?: boolean;
+    lastNewDayReport?: RoomManualNewDayReport | null;
+    masterBattleOptions?: MasterBattleOptions;
   };
 }
 
 export function exportLiveRoomSnapshotJson(room: RoomDocument): string {
   const normalized = normalizeRoomDocument(room);
+  const arenaWithNestedOpts = normalized.arena as ArenaState & {
+    masterBattleOptions?: Partial<MasterBattleOptions>;
+  };
+  const masterBattleOptions = normalizeMasterBattleOptions({
+    ...normalized.arena,
+    ...(isPlainObject(arenaWithNestedOpts.masterBattleOptions)
+      ? arenaWithNestedOpts.masterBattleOptions
+      : {}),
+  });
   const snapshot: LiveRoomCampaignSnapshot = {
     format: 'pokerole-live-room-snapshot',
     version: '3.0',
@@ -6722,6 +7229,11 @@ export function exportLiveRoomSnapshotJson(room: RoomDocument): string {
       extendedCheck: normalized.extendedCheck ?? null,
       activeContest: normalized.activeContest ?? null,
       combatLog: normalized.arena.combatLog ?? [],
+      defenseMode: normalized.defenseMode,
+      weather: normalized.weather,
+      hideEnemyDetails: Boolean(normalized.hideEnemyDetails),
+      lastNewDayReport: normalized.lastNewDayReport ?? null,
+      masterBattleOptions,
     },
   };
   return JSON.stringify(snapshot, null, 2);
@@ -6739,7 +7251,7 @@ export function parseLiveRoomSnapshotJson(
   } catch {
     return { ok: false, error: 'JSON malformato: impossibile analizzare lo snapshot.' };
   }
-  if (!parsed || typeof parsed !== 'object') {
+  if (!isPlainObject(parsed)) {
     return { ok: false, error: 'Formato snapshot non valido.' };
   }
   const obj = parsed as Partial<LiveRoomCampaignSnapshot>;
@@ -6749,33 +7261,88 @@ export function parseLiveRoomSnapshotJson(
   if (obj.version !== '3.0') {
     return { ok: false, error: `Versione snapshot non supportata: ${String(obj.version)}.` };
   }
-  if (!obj.roomData || typeof obj.roomData !== 'object' || !obj.roomData.players || typeof obj.roomData.players !== 'object') {
+  if (!isPlainObject(obj.roomData) || !isPlainObject(obj.roomData.players)) {
     return { ok: false, error: 'Dati giocatori mancanti nello snapshot.' };
   }
   const normalizedPlayers: Record<string, RoomPlayerEntry> = {};
   for (const [pid, entry] of Object.entries(obj.roomData.players)) {
-    normalizedPlayers[pid] = normalizeRoomPlayerEntry(entry);
+    if (!isPlainObject(entry)) continue;
+    const rawEntry = entry as Partial<RoomPlayerEntry>;
+    const safePlayerId =
+      typeof rawEntry.playerId === 'string' && rawEntry.playerId.trim().length > 0
+        ? rawEntry.playerId
+        : pid;
+    normalizedPlayers[pid] = normalizeRoomPlayerEntry({
+      ...rawEntry,
+      playerId: safePlayerId,
+    });
   }
+  const rawRoomData = obj.roomData;
+  const defenseMode =
+    rawRoomData.defenseMode === 'videogame' || rawRoomData.defenseMode === 'tabletop'
+      ? rawRoomData.defenseMode
+      : undefined;
+  const weather =
+    typeof rawRoomData.weather === 'string' &&
+    VALID_WEATHER_IDS.has(rawRoomData.weather as WeatherId)
+      ? (rawRoomData.weather as WeatherId)
+      : undefined;
+  const hideEnemyDetails =
+    typeof rawRoomData.hideEnemyDetails === 'boolean'
+      ? rawRoomData.hideEnemyDetails
+      : undefined;
+  const hasLastNewDayReport =
+    rawRoomData.lastNewDayReport === null ||
+    isPlainObject(rawRoomData.lastNewDayReport);
+  const masterBattleOptions = isPlainObject(rawRoomData.masterBattleOptions)
+    ? normalizeMasterBattleOptions(
+        rawRoomData.masterBattleOptions as Partial<MasterBattleOptions>,
+      )
+    : undefined;
   return {
     ok: true,
     snapshot: {
       format: 'pokerole-live-room-snapshot',
       version: '3.0',
-      exportedAt: typeof obj.exportedAt === 'number' ? obj.exportedAt : Date.now(),
+      exportedAt:
+        typeof obj.exportedAt === 'number' && Number.isFinite(obj.exportedAt)
+          ? obj.exportedAt
+          : Date.now(),
       sourceRoomCode: typeof obj.sourceRoomCode === 'string' ? obj.sourceRoomCode : '',
       roomData: {
         players: normalizedPlayers,
-        wildRoster: Array.isArray(obj.roomData.wildRoster)
-          ? obj.roomData.wildRoster.map(normalizePokemonInstance)
+        wildRoster: Array.isArray(rawRoomData.wildRoster)
+          ? rawRoomData.wildRoster
+              .filter(isPlainObject)
+              .map((p) => normalizePokemonInstance(p as unknown as PokemonInstance))
           : [],
-        ...(obj.roomData.npcRoster !== undefined
-          ? { npcRoster: normalizeNpcRoster(obj.roomData.npcRoster) }
+        ...(rawRoomData.npcRoster !== undefined
+          ? { npcRoster: normalizeNpcRoster(rawRoomData.npcRoster) }
           : {}),
-        ...(obj.roomData.sceneClock ? { sceneClock: obj.roomData.sceneClock } : {}),
-        campaignJournal: normalizeCampaignJournalState(obj.roomData.campaignJournal),
-        extendedCheck: obj.roomData.extendedCheck ?? null,
-        activeContest: obj.roomData.activeContest ?? null,
-        combatLog: Array.isArray(obj.roomData.combatLog) ? obj.roomData.combatLog : [],
+        ...(isPlainObject(rawRoomData.sceneClock)
+          ? {
+              sceneClock: {
+                ...DEFAULT_SCENE_CLOCK,
+                ...(rawRoomData.sceneClock as Partial<SceneClock>),
+              },
+            }
+          : {}),
+        campaignJournal: normalizeCampaignJournalState(rawRoomData.campaignJournal),
+        extendedCheck: normalizeExtendedCheckState(rawRoomData.extendedCheck),
+        activeContest: normalizeContestState(rawRoomData.activeContest),
+        combatLog: Array.isArray(rawRoomData.combatLog)
+          ? rawRoomData.combatLog.filter(isPlainObject) as unknown as CombatLogEntry[]
+          : [],
+        ...(defenseMode !== undefined ? { defenseMode } : {}),
+        ...(weather !== undefined ? { weather } : {}),
+        ...(hideEnemyDetails !== undefined ? { hideEnemyDetails } : {}),
+        ...(hasLastNewDayReport
+          ? {
+              lastNewDayReport:
+                rawRoomData.lastNewDayReport as RoomManualNewDayReport | null,
+            }
+          : {}),
+        ...(masterBattleOptions !== undefined ? { masterBattleOptions } : {}),
       },
     },
   };
@@ -6790,6 +7357,7 @@ export function mergeSnapshotIntoRoomDoc(
   const data = snapshot.roomData;
   const mergedPlayers: Record<string, RoomPlayerEntry> = {};
   for (const [pid, entry] of Object.entries(data.players ?? {})) {
+    if (!isPlainObject(entry)) continue;
     const normalizedEntry = normalizeRoomPlayerEntry(entry);
     const prevRemotePatchId = current.players?.[pid]?.lastPatchId;
     let freshPatchId = generatePatchId();
@@ -6806,11 +7374,80 @@ export function mergeSnapshotIntoRoomDoc(
     };
   }
 
+  // Anti-lockout host: garantisce che current.hostId mantenga sempre un'entry role === 'master'
+  if (current.hostId) {
+    if (mergedPlayers[current.hostId]) {
+      mergedPlayers[current.hostId] = {
+        ...mergedPlayers[current.hostId],
+        playerId: current.hostId,
+        role: 'master',
+      };
+    } else {
+      const snapshotMasterKey = Object.keys(mergedPlayers).find(
+        (pid) => mergedPlayers[pid]?.role === 'master',
+      );
+      if (snapshotMasterKey) {
+        const remappedMaster = mergedPlayers[snapshotMasterKey];
+        delete mergedPlayers[snapshotMasterKey];
+        mergedPlayers[current.hostId] = {
+          ...remappedMaster,
+          playerId: current.hostId,
+          role: 'master',
+          updatedAt: now,
+        };
+      } else if (current.players?.[current.hostId]) {
+        mergedPlayers[current.hostId] = {
+          ...normalizeRoomPlayerEntry(current.players[current.hostId]),
+          playerId: current.hostId,
+          role: 'master',
+          updatedAt: now,
+          lastPatchId: `${generatePatchId()}_host`,
+        };
+      } else {
+        mergedPlayers[current.hostId] = normalizeRoomPlayerEntry({
+          playerId: current.hostId,
+          trainerName: 'Master',
+          trainerRank: 'starter',
+          role: 'master',
+          team: [],
+          joinedAt: now,
+          updatedAt: now,
+          lastPatchId: `${generatePatchId()}_host`,
+        });
+      }
+    }
+  }
+
   const restoredWildRoster = Array.isArray(data.wildRoster)
-    ? data.wildRoster.map(normalizePokemonInstance)
+    ? data.wildRoster
+        .filter(isPlainObject)
+        .map((p) => normalizePokemonInstance(p as unknown as PokemonInstance))
     : [];
   const restoredNpcRoster =
-    data.npcRoster !== undefined ? normalizeNpcRoster(data.npcRoster) : undefined;
+    data.npcRoster !== undefined ? normalizeNpcRoster(data.npcRoster) : [];
+  const restoredSceneClock: SceneClock = isPlainObject(data.sceneClock)
+    ? { ...DEFAULT_SCENE_CLOCK, ...data.sceneClock }
+    : { ...DEFAULT_SCENE_CLOCK };
+  const restoredDefenseMode: DefenseRuleMode =
+    data.defenseMode === 'videogame' || data.defenseMode === 'tabletop'
+      ? data.defenseMode
+      : current.defenseMode;
+  const restoredWeather: WeatherId =
+    typeof data.weather === 'string' && VALID_WEATHER_IDS.has(data.weather)
+      ? data.weather
+      : current.weather;
+  const restoredHideEnemyDetails =
+    typeof data.hideEnemyDetails === 'boolean'
+      ? data.hideEnemyDetails
+      : Boolean(current.hideEnemyDetails);
+  const restoredLastNewDayReport: RoomManualNewDayReport | null = isPlainObject(
+    data.lastNewDayReport,
+  )
+    ? data.lastNewDayReport
+    : null;
+  const restoredMasterBattleOptions = isPlainObject(data.masterBattleOptions)
+    ? normalizeMasterBattleOptions(data.masterBattleOptions)
+    : normalizeMasterBattleOptions(current.arena);
 
   const validCombatantRefs = new Set<string>();
   for (const [pid, entry] of Object.entries(mergedPlayers)) {
@@ -6833,21 +7470,28 @@ export function mergeSnapshotIntoRoomDoc(
       ? current.arena.defenderId
       : null;
 
-  return {
+  const mergedDoc: RoomDocument = {
     ...current,
     roomCode: current.roomCode,
     hostId: current.hostId,
     createdAt: current.createdAt,
     updatedAt: now,
+    defenseMode: restoredDefenseMode,
+    weather: restoredWeather,
+    hideEnemyDetails: restoredHideEnemyDetails,
     players: mergedPlayers,
     wildRoster: restoredWildRoster,
-    ...(restoredNpcRoster !== undefined ? { npcRoster: restoredNpcRoster } : {}),
-    ...(data.sceneClock ? { sceneClock: data.sceneClock } : {}),
+    npcRoster: restoredNpcRoster,
+    sceneClock: restoredSceneClock,
+    masterRequest: null,
+    lastNewDayReport: restoredLastNewDayReport,
+    liveBattle: createEmptyLiveBattle(now),
     campaignJournal: normalizeCampaignJournalState(data.campaignJournal),
-    extendedCheck: data.extendedCheck ?? null,
-    activeContest: data.activeContest ?? null,
+    extendedCheck: normalizeExtendedCheckState(data.extendedCheck),
+    activeContest: normalizeContestState(data.activeContest),
     arena: normalizeArenaState({
       ...current.arena,
+      ...restoredMasterBattleOptions,
       attackerId: safeAttackerId,
       defenderId: safeDefenderId,
       round: 1,
@@ -6866,6 +7510,11 @@ export function mergeSnapshotIntoRoomDoc(
       combatLog: Array.isArray(data.combatLog) ? data.combatLog : current.arena.combatLog,
     }),
   };
+
+  delete mergedDoc.initiativeOrder;
+  delete mergedDoc.activeTurnIndex;
+
+  return stripUndefined(mergedDoc);
 }
 
 // ---------------------------------------------------------------------------
@@ -6897,17 +7546,23 @@ export function applyGiftPokemonInRoomDoc(
   patchId: string = generatePatchId(),
   now: number = Date.now(),
 ): ApplyGiftPokemonResult {
-  const entry = roomDoc.players?.[targetPlayerId];
+  const normalizedDoc = normalizeRoomDocument(roomDoc);
+  const entry = normalizedDoc.players[targetPlayerId];
   if (!entry) {
     return { ok: false, reason: 'Giocatore destinatario non trovato nella stanza.' };
   }
 
-  const normalizedPkmn = normalizePokemonInstance({
-    ...pokemon,
-    isWild: false,
-  });
   const team = Array.isArray(entry.team) ? entry.team : [];
   const pcBox = normalizePcBox(entry.pcBox);
+  const existingIds = new Set<string>([
+    ...team.map((p) => p.instanceId),
+    ...pcBox.map((p) => p.instanceId),
+  ]);
+  const normalizedPkmn = normalizePokemonInstance({
+    ...pokemon,
+    instanceId: buildUniquePokemonInstanceId(pokemon.instanceId, existingIds, now),
+    isWild: false,
+  });
   const res = addCaughtOrObtainedPokemonToLists(team, pcBox, normalizedPkmn);
   const destination: GiftPokemonDestination = res.destination;
   const nextPokedex = markSpeciesCaught(entry.pokedex, normalizedPkmn.speciesId);
@@ -6927,26 +7582,27 @@ export function applyGiftPokemonInRoomDoc(
     ? ` (${options.sourceLabel.trim()})`
     : '';
   const logEntry = makeLocalLogEntry(
-    roomDoc.arena?.round ?? 1,
+    normalizedDoc.arena.round,
     'info',
     `🎁 ${sender} ha consegnato ${normalizedPkmn.nickname} a ${entry.trainerName} (${destLabel})${sourceSuffix}.`,
     now,
   );
-  const nextCombatLog = [logEntry, ...(roomDoc.arena?.combatLog ?? [])].slice(0, 40);
+  const nextCombatLog = [logEntry, ...(normalizedDoc.arena.combatLog ?? [])].slice(0, 40);
 
   return {
     ok: true,
     destination,
     updatedEntry,
     logEntry,
-    firestoreFields: {
+    firestoreFields: stripUndefined({
       [`players.${targetPlayerId}.team`]: res.team,
       [`players.${targetPlayerId}.pcBox`]: res.pcBox,
       [`players.${targetPlayerId}.pokedex`]: nextPokedex,
       [`players.${targetPlayerId}.updatedAt`]: now,
       [`players.${targetPlayerId}.lastPatchId`]: patchId,
       'arena.combatLog': nextCombatLog,
-    },
+      updatedAt: now,
+    }),
   };
 }
 
@@ -6973,7 +7629,8 @@ export function applyMasterUpdatePlayerPokemonInRoomDoc(
   patchId: string = generatePatchId(),
   now: number = Date.now(),
 ): ApplyMasterPlayerEditResult {
-  const entry = roomDoc.players?.[targetPlayerId];
+  const normalizedDoc = normalizeRoomDocument(roomDoc);
+  const entry = normalizedDoc.players[targetPlayerId];
   if (!entry) {
     return { ok: false, reason: 'Giocatore non trovato nella stanza.' };
   }
@@ -6985,14 +7642,33 @@ export function applyMasterUpdatePlayerPokemonInRoomDoc(
         : []
       : normalizePcBox(entry.pcBox);
 
+  const cleanedPatch: Record<string, unknown> = {};
+  if (isPlainObject(patch)) {
+    for (const [k, v] of Object.entries(patch as Record<string, unknown>)) {
+      if (v !== undefined) {
+        cleanedPatch[k] = v;
+      }
+    }
+  }
+  const shouldClearHeldItem =
+    'heldItem' in cleanedPatch &&
+    (cleanedPatch.heldItem === '' || cleanedPatch.heldItem === null);
+  if (shouldClearHeldItem) {
+    delete cleanedPatch.heldItem;
+  }
+
   let updatedPokemon: PokemonInstance | null = null;
   const nextList = list.map((member) => {
     if (member.instanceId !== pokemonId) return member;
-    updatedPokemon = normalizePokemonInstance({
+    const merged: PokemonInstance = {
       ...member,
-      ...patch,
+      ...(cleanedPatch as Partial<PokemonInstance>),
       instanceId: member.instanceId,
-    });
+    };
+    if (shouldClearHeldItem) {
+      delete merged.heldItem;
+    }
+    updatedPokemon = normalizePokemonInstance(merged);
     return updatedPokemon;
   });
 
@@ -7016,30 +7692,33 @@ export function applyMasterUpdatePlayerPokemonInRoomDoc(
   const whereLabel = location === 'team' ? 'Squadra' : 'Box PC';
   const pkmnName = (updatedPokemon as PokemonInstance).nickname;
   const logEntry = makeLocalLogEntry(
-    roomDoc.arena?.round ?? 1,
+    normalizedDoc.arena.round,
     'info',
     `🛠️ Il Master ha aggiornato ${pkmnName} di ${entry.trainerName} (${whereLabel}).`,
     now,
   );
-  const nextCombatLog = [logEntry, ...(roomDoc.arena?.combatLog ?? [])].slice(0, 40);
+  const nextCombatLog = [logEntry, ...(normalizedDoc.arena.combatLog ?? [])].slice(0, 40);
 
   return {
     ok: true,
     updatedEntry,
     updatedPokemon,
     logEntry,
-    firestoreFields: {
+    firestoreFields: stripUndefined({
       [`players.${targetPlayerId}.${location}`]: nextList,
       [`players.${targetPlayerId}.updatedAt`]: now,
       [`players.${targetPlayerId}.lastPatchId`]: patchId,
       'arena.combatLog': nextCombatLog,
-    },
+      updatedAt: now,
+    }),
   };
 }
 
 /**
  * Permette al Master di spostare un Pokémon di un giocatore tra Squadra e Box PC
  * rispettando le guardie canoniche (min. 1 in squadra, max 6 in squadra).
+ * Se un Pokémon viene spostato nel Box PC mentre è schierato in Arena, viene
+ * pulito con cleanPokemonOnSwitchOut e l'Arena viene riallineata.
  */
 export function applyMasterMovePlayerPokemonInRoomDoc(
   roomDoc: RoomDocument,
@@ -7049,37 +7728,120 @@ export function applyMasterMovePlayerPokemonInRoomDoc(
   patchId: string = generatePatchId(),
   now: number = Date.now(),
 ): ApplyMasterPlayerEditResult {
-  const res =
-    direction === 'to_pc'
-      ? applyDepositPokemonInRoomDoc(roomDoc, targetPlayerId, pokemonId, patchId, now)
-      : applyWithdrawPokemonInRoomDoc(roomDoc, targetPlayerId, pokemonId, patchId, now);
+  const normalizedDoc = normalizeRoomDocument(roomDoc);
 
-  if (!res.ok || !res.updatedEntry || !res.firestoreFields) {
-    return { ok: false, reason: res.reason };
+  if (direction === 'to_team') {
+    const res = applyWithdrawPokemonInRoomDoc(
+      normalizedDoc,
+      targetPlayerId,
+      pokemonId,
+      patchId,
+      now,
+    );
+    if (!res.ok || !res.updatedEntry || !res.firestoreFields) {
+      return { ok: false, reason: res.reason };
+    }
+    const movedPokemon = res.updatedEntry.team.find(
+      (p) => p.instanceId === pokemonId,
+    );
+    const logEntry = makeLocalLogEntry(
+      normalizedDoc.arena.round,
+      'info',
+      `🛠️ Il Master ha spostato ${movedPokemon?.nickname ?? 'un Pokémon'} di ${res.updatedEntry.trainerName} in Squadra.`,
+      now,
+    );
+    const nextCombatLog = [logEntry, ...(normalizedDoc.arena.combatLog ?? [])].slice(0, 40);
+    return {
+      ok: true,
+      updatedEntry: res.updatedEntry,
+      updatedPokemon: movedPokemon,
+      logEntry,
+      firestoreFields: stripUndefined({
+        ...res.firestoreFields,
+        'arena.combatLog': nextCombatLog,
+        updatedAt: now,
+      }),
+    };
   }
 
-  const movedPokemon =
-    direction === 'to_pc'
-      ? normalizePcBox(res.updatedEntry.pcBox).find((p) => p.instanceId === pokemonId)
-      : res.updatedEntry.team.find((p) => p.instanceId === pokemonId);
-  const destLabel = direction === 'to_pc' ? 'nel Box PC' : 'in Squadra';
+  const entry = normalizedDoc.players[targetPlayerId];
+  if (!entry) {
+    return { ok: false, reason: 'Giocatore non trovato nella stanza.' };
+  }
+  const team = Array.isArray(entry.team) ? entry.team : [];
+  const pcBox = normalizePcBox(entry.pcBox);
+  const depositRes = depositPokemonToPcBox(team, pcBox, pokemonId);
+  if (!depositRes.ok) {
+    return { ok: false, reason: depositRes.reason };
+  }
+
+  const wasDeployedInArena = isPokemonDeployedInArena(
+    normalizedDoc.arena,
+    targetPlayerId,
+    pokemonId,
+  );
+  const nextPcBox = wasDeployedInArena
+    ? depositRes.pcBox.map((p) =>
+        p.instanceId === pokemonId ? cleanPokemonOnSwitchOut(p) : p,
+      )
+    : depositRes.pcBox;
+  const movedPokemon = nextPcBox.find((p) => p.instanceId === pokemonId);
+
+  const updatedEntry: RoomPlayerEntry = {
+    ...entry,
+    team: depositRes.team,
+    pcBox: nextPcBox,
+    updatedAt: now,
+    lastPatchId: patchId,
+  };
+
   const logEntry = makeLocalLogEntry(
-    roomDoc.arena?.round ?? 1,
+    normalizedDoc.arena.round,
     'info',
-    `🛠️ Il Master ha spostato ${movedPokemon?.nickname ?? 'un Pokémon'} di ${res.updatedEntry.trainerName} ${destLabel}.`,
+    `🛠️ Il Master ha spostato ${movedPokemon?.nickname ?? 'un Pokémon'} di ${updatedEntry.trainerName} nel Box PC.`,
     now,
   );
-  const nextCombatLog = [logEntry, ...(roomDoc.arena?.combatLog ?? [])].slice(0, 40);
 
+  if (wasDeployedInArena) {
+    const realigned = realignArenaAfterSwitchOut({
+      arena: normalizedDoc.arena,
+      playerId: targetPlayerId,
+      outgoingInstanceId: pokemonId,
+    });
+    const nextArena: ArenaState = {
+      ...realigned,
+      combatLog: [logEntry, ...(realigned.combatLog ?? [])].slice(0, 40),
+    };
+    return {
+      ok: true,
+      updatedEntry,
+      updatedPokemon: movedPokemon,
+      logEntry,
+      firestoreFields: stripUndefined({
+        [`players.${targetPlayerId}.team`]: depositRes.team,
+        [`players.${targetPlayerId}.pcBox`]: nextPcBox,
+        [`players.${targetPlayerId}.updatedAt`]: now,
+        [`players.${targetPlayerId}.lastPatchId`]: patchId,
+        arena: nextArena,
+        updatedAt: now,
+      }),
+    };
+  }
+
+  const nextCombatLog = [logEntry, ...(normalizedDoc.arena.combatLog ?? [])].slice(0, 40);
   return {
     ok: true,
-    updatedEntry: res.updatedEntry,
+    updatedEntry,
     updatedPokemon: movedPokemon,
     logEntry,
-    firestoreFields: {
-      ...res.firestoreFields,
+    firestoreFields: stripUndefined({
+      [`players.${targetPlayerId}.team`]: depositRes.team,
+      [`players.${targetPlayerId}.pcBox`]: nextPcBox,
+      [`players.${targetPlayerId}.updatedAt`]: now,
+      [`players.${targetPlayerId}.lastPatchId`]: patchId,
       'arena.combatLog': nextCombatLog,
-    },
+      updatedAt: now,
+    }),
   };
 }
 
@@ -7115,7 +7877,8 @@ export function applyMasterUpdatePlayerTrainerInRoomDoc(
   logEntry?: CombatLogEntry;
   firestoreFields?: Record<string, unknown>;
 } {
-  const entry = roomDoc.players?.[targetPlayerId];
+  const normalizedDoc = normalizeRoomDocument(roomDoc);
+  const entry = normalizedDoc.players[targetPlayerId];
   if (!entry) {
     return { ok: false, reason: 'Giocatore non trovato nella stanza.' };
   }
@@ -7132,16 +7895,72 @@ export function applyMasterUpdatePlayerTrainerInRoomDoc(
     allowedFields[`players.${targetPlayerId}.${String(key)}`] = value;
   };
 
-  assign('trainerName', trainerPatch.trainerName);
-  assign('trainerRank', trainerPatch.trainerRank);
-  assign('money', trainerPatch.money);
-  assign('inventory', trainerPatch.inventory);
-  assign('megaCharges', trainerPatch.megaCharges);
-  assign('pokedex', trainerPatch.pokedex);
-  assign('eggs', trainerPatch.eggs);
-  assign('ribbons', trainerPatch.ribbons);
-  assign('badges', trainerPatch.badges);
-  assign('badgeList', trainerPatch.badgeList);
+  if (typeof trainerPatch.trainerName === 'string') {
+    const trimmedName = trainerPatch.trainerName.trim();
+    if (trimmedName.length > 0) {
+      assign('trainerName', trimmedName);
+    }
+  }
+  if (
+    typeof trainerPatch.trainerRank === 'string' &&
+    trainerPatch.trainerRank.trim().length > 0
+  ) {
+    assign('trainerRank', trainerPatch.trainerRank);
+  }
+  if (trainerPatch.money !== undefined) {
+    assign('money', Math.max(0, sanitizeFiniteInt(trainerPatch.money)));
+  }
+  if (isPlainObject(trainerPatch.inventory)) {
+    const cleanInv: Record<string, number> = {};
+    for (const [itemId, qty] of Object.entries(trainerPatch.inventory)) {
+      const safeQty = sanitizeFiniteInt(qty);
+      if (itemId.trim().length > 0 && safeQty > 0) {
+        cleanInv[itemId] = safeQty;
+      }
+    }
+    assign('inventory', cleanInv);
+  }
+  if (trainerPatch.megaCharges !== undefined) {
+    assign('megaCharges', Math.max(0, sanitizeFiniteInt(trainerPatch.megaCharges)));
+  }
+  if (isPlainObject(trainerPatch.pokedex)) {
+    assign('pokedex', normalizePokedexTracker(trainerPatch.pokedex));
+  }
+  if (Array.isArray(trainerPatch.eggs)) {
+    assign(
+      'eggs',
+      trainerPatch.eggs.filter(isPlainObject) as unknown as PokemonEgg[],
+    );
+  }
+  if (Array.isArray(trainerPatch.ribbons)) {
+    assign(
+      'ribbons',
+      trainerPatch.ribbons
+        .filter((r): r is string => typeof r === 'string')
+        .map((r) => r.trim())
+        .filter((r) => r.length > 0),
+    );
+  }
+  if (Array.isArray(trainerPatch.badgeList)) {
+    assign(
+      'badgeList',
+      trainerPatch.badgeList.filter(isPlainObject) as unknown as TrainerBadge[],
+    );
+  }
+  if (trainerPatch.badges !== undefined) {
+    assign('badges', Math.max(0, sanitizeFiniteInt(trainerPatch.badges)));
+  }
+
+  const effectiveBadgeListLen = Array.isArray(nextEntry.badgeList)
+    ? nextEntry.badgeList.length
+    : 0;
+  const currentBadges = Math.max(0, sanitizeFiniteInt(nextEntry.badges ?? 0));
+  if (
+    (trainerPatch.badgeList !== undefined || trainerPatch.badges !== undefined) &&
+    currentBadges < effectiveBadgeListLen
+  ) {
+    assign('badges', effectiveBadgeListLen);
+  }
 
   if (Object.keys(allowedFields).length === 0) {
     return { ok: false, reason: 'Nessuna modifica da applicare.' };
@@ -7151,23 +7970,24 @@ export function applyMasterUpdatePlayerTrainerInRoomDoc(
   nextEntry.lastPatchId = patchId;
 
   const logEntry = makeLocalLogEntry(
-    roomDoc.arena?.round ?? 1,
+    normalizedDoc.arena.round,
     'info',
     `🛠️ Il Master ha aggiornato la scheda Allenatore di ${nextEntry.trainerName}.`,
     now,
   );
-  const nextCombatLog = [logEntry, ...(roomDoc.arena?.combatLog ?? [])].slice(0, 40);
+  const nextCombatLog = [logEntry, ...(normalizedDoc.arena.combatLog ?? [])].slice(0, 40);
 
   return {
     ok: true,
     updatedEntry: nextEntry,
     logEntry,
-    firestoreFields: {
+    firestoreFields: stripUndefined({
       ...allowedFields,
       [`players.${targetPlayerId}.updatedAt`]: now,
       [`players.${targetPlayerId}.lastPatchId`]: patchId,
       'arena.combatLog': nextCombatLog,
-    },
+      updatedAt: now,
+    }),
   };
 }
 

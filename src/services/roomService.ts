@@ -666,30 +666,15 @@ export async function patchRoomPokemonTransaction(
       now,
     );
 
-    if (res.target === 'player') {
-      const playerFields = syncRes.dirtyPlayerIds.includes(res.playerId)
-        ? syncRes.firestoreFields
-        : {
-            ...syncRes.firestoreFields,
-            [`players.${res.playerId}`]: res.updatedEntry,
-          };
-      tx.update(
-        ref,
-        stripUndefined({
-          ...playerFields,
-          updatedAt: now,
-        }),
-      );
-    } else {
-      tx.update(
-        ref,
-        stripUndefined({
-          ...syncRes.firestoreFields,
-          wildRoster: res.updatedWildRoster,
-          updatedAt: now,
-        }),
-      );
-    }
+    tx.update(
+      ref,
+      stripUndefined({
+        ...syncRes.firestoreFields,
+        ...res.firestoreFields,
+        ...(res.target === 'wild' ? { wildRoster: res.updatedWildRoster } : {}),
+        updatedAt: now,
+      }),
+    );
   });
 }
 
