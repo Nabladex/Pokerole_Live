@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import type {
   AbilityData,
   ItemData,
@@ -81,18 +81,29 @@ export function useGameData(): {
   data: GameData | null;
   loading: boolean;
   error: string | null;
+  reload: () => void;
 } {
   const [data, setData] = useState<GameData | null>(cachedData);
   const [loading, setLoading] = useState<boolean>(!cachedData);
   const [error, setError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState<number>(0);
+
+  const reload = useCallback(() => {
+    cachedData = null;
+    inflightPromise = null;
+    setError(null);
+    setLoading(true);
+    setAttempt((n) => n + 1);
+  }, []);
 
   useEffect(() => {
-    if (cachedData) return;
+    if (cachedData && attempt === 0) return;
     let active = true;
     loadGameData()
       .then((loaded) => {
         if (!active) return;
         setData(loaded);
+        setError(null);
         setLoading(false);
       })
       .catch((err: unknown) => {
@@ -105,7 +116,7 @@ export function useGameData(): {
     return () => {
       active = false;
     };
-  }, []);
+  }, [attempt]);
 
-  return { data, loading, error };
+  return { data, loading, error, reload };
 }

@@ -410,6 +410,8 @@ interface GameStoreState {
   activeTab: AppTab;
   uiRole: UiRole | null;
   roomDialogOpen: boolean;
+  /** Sotto-sezione Master in attesa di essere aperta dal link rapido Guida (non persistita). */
+  pendingMasterSection: string | null;
   liveBackup: LiveSessionBackup | null;
   defenseMode: DefenseRuleMode;
   weather: WeatherId;
@@ -427,6 +429,7 @@ interface GameStoreState {
   setActiveTab: (tab: AppTab) => void;
   setUiRole: (role: UiRole) => void;
   setRoomDialogOpen: (open: boolean) => void;
+  setPendingMasterSection: (section: string | null) => void;
   enterLiveSession: (params: {
     team: PokemonInstance[];
     pcBox?: PokemonInstance[];
@@ -732,6 +735,7 @@ export const useGameStore = create<GameStoreState>()(
       activeTab: 'team',
       uiRole: null,
       roomDialogOpen: false,
+      pendingMasterSection: null,
       liveBackup: null,
       defenseMode: 'videogame',
       weather: 'none',
@@ -774,6 +778,8 @@ export const useGameStore = create<GameStoreState>()(
               : state.activeTab,
         })),
       setRoomDialogOpen: (open) => set({ roomDialogOpen: open }),
+      setPendingMasterSection: (section) =>
+        set({ pendingMasterSection: section }),
 
       // Isolamento Stanza Live: la squadra/profilo locali vengono messi da parte
       // (e restano quelli salvati in localStorage); dentro la stanza si vede
@@ -908,6 +914,8 @@ export const useGameStore = create<GameStoreState>()(
         set({
           activeTab: 'team',
           uiRole: null,
+          roomDialogOpen: false,
+          pendingMasterSection: null,
           liveBackup: null,
           defenseMode: 'videogame',
           weather: 'none',

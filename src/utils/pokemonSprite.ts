@@ -479,6 +479,23 @@ function getSafeLocalStorage(): Storage | null {
   return null;
 }
 
+function isValidCachedSpriteValue(value: unknown): value is string {
+  if (typeof value !== 'string') return false;
+  const trimmed = value.trim();
+  if (!trimmed || trimmed !== value) return false;
+  if (trimmed === SPRITE_CACHE_MISS_TOKEN) return true;
+  if (/^[1-9]\d*$/.test(trimmed)) return true;
+  if (/^https:\/\//i.test(trimmed)) {
+    try {
+      const parsed = new URL(trimmed);
+      return parsed.protocol === 'https:' && parsed.hostname.length > 0;
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
 function hydrateCacheFromStorage(): void {
   if (storageHydrated) return;
   storageHydrated = true;
@@ -488,13 +505,19 @@ function hydrateCacheFromStorage(): void {
     const raw = storage.getItem(SPRITE_CACHE_STORAGE_KEY);
     if (!raw) return;
     const parsed = JSON.parse(raw) as unknown;
-    if (parsed && typeof parsed === 'object') {
+    let hadInvalid = false;
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
       for (const [slug, value] of Object.entries(
         parsed as Record<string, unknown>,
       )) {
-        if (typeof value === 'string' && value.length > 0) {
+        if (isValidCachedSpriteValue(value)) {
           memoryFormCache.set(slug, value);
+        } else {
+          hadInvalid = true;
         }
+      }
+      if (hadInvalid) {
+        persistCacheToStorage();
       }
     }
   } catch {
@@ -518,10 +541,18 @@ function persistCacheToStorage(): void {
 
 export function getCachedFormSprite(formSlug: string): string | undefined {
   hydrateCacheFromStorage();
-  return memoryFormCache.get(formSlug);
+  const cached = memoryFormCache.get(formSlug);
+  if (cached === undefined) return undefined;
+  if (!isValidCachedSpriteValue(cached)) {
+    memoryFormCache.delete(formSlug);
+    persistCacheToStorage();
+    return undefined;
+  }
+  return cached;
 }
 
 export function setCachedFormSprite(formSlug: string, value: string): void {
+  if (!isValidCachedSpriteValue(value)) return;
   hydrateCacheFromStorage();
   memoryFormCache.set(formSlug, value);
   persistCacheToStorage();

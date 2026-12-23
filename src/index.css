@@ -1,87 +1,20 @@
 @import "tailwindcss";
 
 /* ==========================================================================
-   Pokérole Live — Corebook 3.0 Design System (alpha-4.0.S)
+   Pokérole Live — Corebook 3.0 Design System (alpha-4.3.S)
    Palette calibrata visivamente sul manuale ufficiale Corebook 3.0 (ITA):
-   - Corebook Dark (default): antracite caldo editoriale + cremisi Poké Ball
-   - Pagina Manuale (light): avorio/carta calda stampata + inchiostro nitido
+   - Pagina Manuale (default / light): avorio/carta calda stampata + inchiostro nitido
+   - Corebook Dark (dark): antracite caldo editoriale + cremisi Poké Ball
    ========================================================================== */
 
-:root {
-  color-scheme: dark;
+:root,
+:root[data-theme="light"] {
+  color-scheme: light;
 
   /* Typography */
   --font-sans: 'Plus Jakarta Sans', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
   --font-display: 'Outfit', 'Plus Jakarta Sans', system-ui, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
-
-  /* Corebook Dark — Layered Surfaces */
-  --pr-bg: #0e1117;
-  --pr-bg-elevated: #141923;
-  --pr-surface: #181e29;
-  --pr-surface-alt: #1e2533;
-  --pr-surface-hover: #242d3e;
-  --pr-surface-inset: #10141c;
-
-  /* Borders */
-  --pr-border: #2a3346;
-  --pr-border-strong: #3d4a64;
-  --pr-border-accent: rgba(229, 72, 77, 0.45);
-
-  /* Ink / Text */
-  --pr-text: #f3f5f8;
-  --pr-text-muted: #a3b0c4;
-  --pr-text-subtle: #707f99;
-
-  /* Corebook 3.0 Brand & Editorial Accents */
-  --pr-accent-crimson: #e04646;
-  --pr-accent-crimson-hover: #ee5959;
-  --pr-accent-gold: #f0b429;
-  --pr-accent-emerald: #2cc59a;
-  --pr-accent-teal: #18a99e;
-  --pr-accent-sky: #34a6d4;
-  --pr-accent-violet: #a76ec2;
-
-  /* HP Bar Semantics */
-  --pr-hp-high: #2cc59a;
-  --pr-hp-mid: #f0b429;
-  --pr-hp-low: #e5484d;
-
-  /* Stat Dots (stile pallini scheda Corebook 3.0) */
-  --pr-dot-filled: #18a99e;
-  --pr-dot-empty: #2a3346;
-  --pr-dot-limit: #4d5d7a;
-  --pr-dot-bonus: #f0b429;
-  --pr-dot-penalty: #e5484d;
-
-  /* Elevation & Radii */
-  --pr-radius-card: 14px;
-  --pr-radius-panel: 10px;
-  --pr-radius-btn: 9px;
-  --pr-shadow-card: 0 4px 20px rgba(0, 0, 0, 0.28);
-  --pr-shadow-dialog: 0 24px 64px rgba(0, 0, 0, 0.65);
-
-  /* Legacy CSS variable aliases (compatibility during 4.0 migration) */
-  --bg-canvas: var(--pr-bg);
-  --bg-surface: var(--pr-surface);
-  --bg-elevated: var(--pr-surface-alt);
-  --bg-inset: var(--pr-surface-inset);
-  --border-subtle: var(--pr-border);
-  --border-strong: var(--pr-border-strong);
-  --text-primary: var(--pr-text);
-  --text-secondary: var(--pr-text-muted);
-  --text-muted: var(--pr-text-subtle);
-  --accent-crimson: var(--pr-accent-crimson);
-  --accent-crimson-hover: var(--pr-accent-crimson-hover);
-  --accent-amber: var(--pr-accent-gold);
-  --accent-emerald: var(--pr-accent-emerald);
-  --accent-sky: var(--pr-accent-sky);
-
-  scrollbar-color: var(--pr-border-strong) var(--pr-surface-inset);
-}
-
-:root[data-theme="light"] {
-  color-scheme: light;
 
   /* Pagina Manuale — Carta Avorio Calda Corebook 3.0 */
   --pr-bg: #eceae2;
@@ -110,21 +43,101 @@
   --pr-accent-sky: #1e749b;
   --pr-accent-violet: #7c4499;
 
+  /* High-Contrast On-Accent Ink Tokens */
+  --pr-on-accent: #ffffff;
+  --pr-on-emerald: #ffffff;
+  --pr-on-sky: #ffffff;
+  --pr-on-violet: #ffffff;
+
   /* HP Bar Semantics */
   --pr-hp-high: #158e6b;
   --pr-hp-mid: #c4840d;
   --pr-hp-low: #c93237;
 
-  /* Stat Dots */
+  /* Stat Dots (stile pallini scheda Corebook 3.0) */
   --pr-dot-filled: #0f877d;
   --pr-dot-empty: #d9d4c8;
   --pr-dot-limit: #9e9687;
   --pr-dot-bonus: #c4840d;
   --pr-dot-penalty: #c93237;
 
-  /* Elevation */
+  /* Elevation & Radii */
+  --pr-radius-card: 14px;
+  --pr-radius-panel: 10px;
+  --pr-radius-btn: 9px;
   --pr-shadow-card: 0 2px 12px rgba(34, 30, 22, 0.08);
   --pr-shadow-dialog: 0 20px 56px rgba(24, 22, 18, 0.24);
+
+  /* Legacy CSS variable aliases (compatibility during 4.0 migration) */
+  --bg-canvas: var(--pr-bg);
+  --bg-surface: var(--pr-surface);
+  --bg-elevated: var(--pr-surface-alt);
+  --bg-inset: var(--pr-surface-inset);
+  --border-subtle: var(--pr-border);
+  --border-strong: var(--pr-border-strong);
+  --text-primary: var(--pr-text);
+  --text-secondary: var(--pr-text-muted);
+  --text-muted: var(--pr-text-subtle);
+  --accent-crimson: var(--pr-accent-crimson);
+  --accent-crimson-hover: var(--pr-accent-crimson-hover);
+  --accent-amber: var(--pr-accent-gold);
+  --accent-emerald: var(--pr-accent-emerald);
+  --accent-sky: var(--pr-accent-sky);
+
+  scrollbar-color: var(--pr-border-strong) var(--pr-surface-inset);
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  /* Corebook Dark — Layered Surfaces */
+  --pr-bg: #0e1117;
+  --pr-bg-elevated: #141923;
+  --pr-surface: #181e29;
+  --pr-surface-alt: #1e2533;
+  --pr-surface-hover: #242d3e;
+  --pr-surface-inset: #10141c;
+
+  /* Borders */
+  --pr-border: #2a3346;
+  --pr-border-strong: #3d4a64;
+  --pr-border-accent: rgba(229, 72, 77, 0.45);
+
+  /* Ink / Text */
+  --pr-text: #f3f5f8;
+  --pr-text-muted: #a3b0c4;
+  --pr-text-subtle: #707f99;
+
+  /* Corebook 3.0 Brand & Editorial Accents */
+  --pr-accent-crimson: #e04646;
+  --pr-accent-crimson-hover: #ee5959;
+  --pr-accent-gold: #f0b429;
+  --pr-accent-emerald: #2cc59a;
+  --pr-accent-teal: #18a99e;
+  --pr-accent-sky: #34a6d4;
+  --pr-accent-violet: #a76ec2;
+
+  /* High-Contrast On-Accent Ink Tokens */
+  --pr-on-accent: #ffffff;
+  --pr-on-emerald: #062119;
+  --pr-on-sky: #061b26;
+  --pr-on-violet: #170a21;
+
+  /* HP Bar Semantics */
+  --pr-hp-high: #2cc59a;
+  --pr-hp-mid: #f0b429;
+  --pr-hp-low: #e5484d;
+
+  /* Stat Dots */
+  --pr-dot-filled: #18a99e;
+  --pr-dot-empty: #2a3346;
+  --pr-dot-limit: #4d5d7a;
+  --pr-dot-bonus: #f0b429;
+  --pr-dot-penalty: #e5484d;
+
+  /* Elevation */
+  --pr-shadow-card: 0 4px 20px rgba(0, 0, 0, 0.28);
+  --pr-shadow-dialog: 0 24px 64px rgba(0, 0, 0, 0.65);
 
   scrollbar-color: var(--pr-border-strong) var(--pr-surface-inset);
 }
@@ -143,21 +156,58 @@
   }
 }
 
-html,
-body {
-  margin: 0;
-  min-height: 100dvh;
-  background-color: var(--pr-bg);
-  color: var(--pr-text);
-  font-family: var(--font-sans);
-  line-height: 1.5;
-  -webkit-font-smoothing: antialiased;
+@layer base {
+  html,
+  body {
+    margin: 0;
+    min-height: 100dvh;
+    background-color: var(--pr-bg);
+    color: var(--pr-text);
+    font-family: var(--font-sans);
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-family: var(--font-display);
+  }
+
+  :where(button, a, input, select, textarea, summary):focus-visible {
+    outline: 2px solid var(--pr-accent-gold);
+    outline-offset: 2px;
+  }
+
+  dialog {
+    margin: auto;
+    padding: 0;
+    border: 1px solid var(--pr-border-strong);
+    border-radius: var(--pr-radius-card);
+    background-color: var(--pr-surface);
+    color: var(--pr-text);
+    max-width: min(92vw, 680px);
+    width: 100%;
+    box-shadow: var(--pr-shadow-dialog);
+  }
+
+  dialog:modal {
+    overscroll-behavior: contain;
+  }
+
+  dialog::backdrop {
+    background: rgb(28 24 18 / 45%);
+    backdrop-filter: blur(4px);
+    overflow: hidden;
+    overscroll-behavior: contain;
+  }
+
+  :root[data-theme="dark"] dialog::backdrop {
+    background: rgb(6 8 12 / 72%);
+  }
 }
 
-h1,
-h2,
-h3,
-h4,
 .font-display {
   font-family: var(--font-display);
 }
@@ -169,38 +219,6 @@ h4,
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
-}
-
-:where(button, a, input, select, textarea, summary):focus-visible {
-  outline: 2px solid var(--pr-accent-gold);
-  outline-offset: 2px;
-}
-
-dialog {
-  margin: auto;
-  padding: 0;
-  border: 1px solid var(--pr-border-strong);
-  border-radius: var(--pr-radius-card);
-  background-color: var(--pr-surface);
-  color: var(--pr-text);
-  max-width: min(92vw, 680px);
-  width: 100%;
-  box-shadow: var(--pr-shadow-dialog);
-}
-
-dialog:modal {
-  overscroll-behavior: contain;
-}
-
-dialog::backdrop {
-  background: rgb(6 8 12 / 72%);
-  backdrop-filter: blur(4px);
-  overflow: hidden;
-  overscroll-behavior: contain;
-}
-
-:root[data-theme="light"] dialog::backdrop {
-  background: rgb(28 24 18 / 45%);
 }
 
 /* ==========================================================================
@@ -280,7 +298,7 @@ dialog::backdrop {
     gap: 0.4rem;
     border-radius: var(--pr-radius-btn);
     background-color: var(--pr-accent-crimson);
-    color: #fff;
+    color: var(--pr-on-accent);
     font-weight: 600;
     padding: 0.5rem 0.9rem;
     border: 1px solid transparent;
@@ -370,37 +388,39 @@ dialog::backdrop {
 }
 
 /* ==========================================================================
-   Light Theme Transition Guards for Legacy Hardcoded Surfaces
-   (keeps existing views fully legible until blocks 4.0-B..D migrate them)
+   Light Theme Transition Guards for Legacy Hardcoded Surfaces (@layer base)
+   (keeps existing views fully legible without overriding Tailwind utilities)
    ========================================================================== */
-:root[data-theme="light"] .bg-\[\#0d1015\] {
-  background-color: var(--pr-bg);
-}
-:root[data-theme="light"] .bg-\[\#10141c\] {
-  background-color: var(--pr-surface-inset);
-}
-:root[data-theme="light"] .bg-\[\#151922\] {
-  background-color: var(--pr-surface);
-}
-:root[data-theme="light"] .bg-\[\#161c28\],
-:root[data-theme="light"] .bg-\[\#1b212d\],
-:root[data-theme="light"] .bg-\[\#1c222e\] {
-  background-color: var(--pr-surface-alt);
-}
-:root[data-theme="light"] .border-\[\#283142\],
-:root[data-theme="light"] .border-\[\#303a4f\] {
-  border-color: var(--pr-border);
-}
-:root[data-theme="light"] .border-\[\#39465e\] {
-  border-color: var(--pr-border-strong);
-}
-:root[data-theme="light"] .text-slate-100,
-:root[data-theme="light"] .text-slate-200 {
-  color: var(--pr-text);
-}
-:root[data-theme="light"] .text-slate-300,
-:root[data-theme="light"] .text-slate-400 {
-  color: var(--pr-text-muted);
+@layer base {
+  :root[data-theme="light"] .bg-\[\#0d1015\] {
+    background-color: var(--pr-bg);
+  }
+  :root[data-theme="light"] .bg-\[\#10141c\] {
+    background-color: var(--pr-surface-inset);
+  }
+  :root[data-theme="light"] .bg-\[\#151922\] {
+    background-color: var(--pr-surface);
+  }
+  :root[data-theme="light"] .bg-\[\#161c28\],
+  :root[data-theme="light"] .bg-\[\#1b212d\],
+  :root[data-theme="light"] .bg-\[\#1c222e\] {
+    background-color: var(--pr-surface-alt);
+  }
+  :root[data-theme="light"] .border-\[\#283142\],
+  :root[data-theme="light"] .border-\[\#303a4f\] {
+    border-color: var(--pr-border);
+  }
+  :root[data-theme="light"] .border-\[\#39465e\] {
+    border-color: var(--pr-border-strong);
+  }
+  :root[data-theme="light"] .text-slate-100,
+  :root[data-theme="light"] .text-slate-200 {
+    color: var(--pr-text);
+  }
+  :root[data-theme="light"] .text-slate-300,
+  :root[data-theme="light"] .text-slate-400 {
+    color: var(--pr-text-muted);
+  }
 }
 
 /* ==========================================================================

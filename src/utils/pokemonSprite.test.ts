@@ -275,3 +275,112 @@ describe('pokemonSprite resolution, form mapping, cache & fallback chain', () =>
     }
   });
 });
+
+describe('Wave 3 — Blocco 3A: sprite cache validation (P9-N02)', () => {
+  beforeEach(() => {
+    clearPokemonSpriteCache();
+  });
+
+  it('discards corrupt or unsafe localStorage sprite cache entries while preserving valid ones', () => {
+    const fakeStorage = new Map<string, string>();
+    fakeStorage.set(
+      SPRITE_CACHE_STORAGE_KEY,
+      JSON.stringify({
+        'pikachu-corrupt-js': 'javascript:alert(1)',
+        'pikachu-corrupt-http': 'http://example.com/sprite.png',
+        'pikachu-corrupt-text': 'not-a-valid-sprite',
+        'pikachu-corrupt-zero': '0',
+        'pikachu-valid-id': '10080',
+        'pikachu-valid-url': `${POKEAPI_PIXEL_SPRITE_BASE}/10081.png`,
+        'pikachu-valid-miss': SPRITE_CACHE_MISS_TOKEN,
+      }),
+    );
+    const storageStub: Storage = {
+      get length() {
+        return fakeStorage.size;
+      },
+      clear: () => fakeStorage.clear(),
+      getItem: (k: string) => fakeStorage.get(k) ?? null,
+      key: (i: number) => Array.from(fakeStorage.keys())[i] ?? null,
+      removeItem: (k: string) => {
+        fakeStorage.delete(k);
+      },
+      setItem: (k: string, v: string) => {
+        fakeStorage.set(k, v);
+      },
+    };
+    vi.stubGlobal('localStorage', storageStub);
+    try {
+      expect(getCachedFormSprite('pikachu-corrupt-js')).toBeUndefined();
+      expect(getCachedFormSprite('pikachu-corrupt-http')).toBeUndefined();
+      expect(getCachedFormSprite('pikachu-corrupt-text')).toBeUndefined();
+      expect(getCachedFormSprite('pikachu-corrupt-zero')).toBeUndefined();
+
+      expect(getCachedFormSprite('pikachu-valid-id')).toBe('10080');
+      expect(getCachedFormSprite('pikachu-valid-url')).toBe(
+        `${POKEAPI_PIXEL_SPRITE_BASE}/10081.png`,
+      );
+      expect(getCachedFormSprite('pikachu-valid-miss')).toBe(
+        SPRITE_CACHE_MISS_TOKEN,
+      );
+
+      const syncAfterPurge = resolvePokemonSpriteSync({
+        dexNumber: 25,
+        id: 'pikachu-corrupt-js',
+        name: 'Pikachu',
+      });
+      expect(syncAfterPurge.needsAsyncLookup).toBe(true);
+    } finally {
+      clearPokemonSpriteCache();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('re-fetches form sprite via PokéAPI when localStorage contains an invalid cached value', async () => {
+    const fakeStorage = new Map<string, string>();
+    fakeStorage.set(
+      SPRITE_CACHE_STORAGE_KEY,
+      JSON.stringify({
+        'pikachu-pop-star': 'data:text/html,<script>alert(1)</script>',
+      }),
+    );
+    const storageStub: Storage = {
+      get length() {
+        return fakeStorage.size;
+      },
+      clear: () => fakeStorage.clear(),
+      getItem: (k: string) => fakeStorage.get(k) ?? null,
+      key: (i: number) => Array.from(fakeStorage.keys())[i] ?? null,
+      removeItem: (k: string) => {
+        fakeStorage.delete(k);
+      },
+      setItem: (k: string, v: string) => {
+        fakeStorage.set(k, v);
+      },
+    };
+    vi.stubGlobal('localStorage', storageStub);
+    try {
+      const resolvedUrl = `${POKEAPI_PIXEL_SPRITE_BASE}/10082.png`;
+      const mockFetch = vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          id: 10082,
+          sprites: { front_default: resolvedUrl },
+        }),
+      });
+
+      const url = await fetchPokemonFormSprite(
+        'pikachu-pop-star',
+        mockFetch as unknown as typeof fetch,
+      );
+      expect(url).toBe(resolvedUrl);
+      expect(mockFetch).toHaveBeenCalledTimes(1);
+      expect(getCachedFormSprite('pikachu-pop-star')).toBe(resolvedUrl);
+    } finally {
+      clearPokemonSpriteCache();
+      vi.unstubAllGlobals();
+    }
+  });
+});
+

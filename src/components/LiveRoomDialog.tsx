@@ -53,6 +53,7 @@ export function LiveRoomDialog({ open, onClose }: LiveRoomDialogProps) {
   const joinNameId = useId();
   const masterNameId = useId();
   const copyTimerRef = useRef<number | null>(null);
+  const reclaimFocusTimerRef = useRef<number | null>(null);
 
   const trainer = useGameStore((s) => s.trainer);
   const updateTrainer = useGameStore((s) => s.updateTrainer);
@@ -84,6 +85,7 @@ export function LiveRoomDialog({ open, onClose }: LiveRoomDialogProps) {
     'idle',
   );
   const [copyFeedbackSeq, setCopyFeedbackSeq] = useState(0);
+  const [leaving, setLeaving] = useState(false);
 
   if (open && !wasOpen) {
     setWasOpen(true);
@@ -105,6 +107,19 @@ export function LiveRoomDialog({ open, onClose }: LiveRoomDialogProps) {
       dialog.close();
     }
   }, [open]);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+        copyTimerRef.current = null;
+      }
+      if (reclaimFocusTimerRef.current !== null) {
+        window.clearTimeout(reclaimFocusTimerRef.current);
+        reclaimFocusTimerRef.current = null;
+      }
+    };
+  }, []);
 
   const handleClose = () => {
     clearPendingNameConflict();
@@ -146,48 +161,61 @@ export function LiveRoomDialog({ open, onClose }: LiveRoomDialogProps) {
     if (isMasterNameInvalid) return;
     clearError();
     clearPendingNameConflict();
-    if (cleanMasterName !== trainer.name.trim()) {
+    const previousName = trainer.name.trim();
+    const ok = await createRoom(cleanMasterName);
+    if (ok && cleanMasterName !== previousName) {
       updateTrainer({ name: cleanMasterName });
     }
-    await createRoom(cleanMasterName);
   };
 
   const handleJoinRoom = async (e: React.FormEvent) => {
     e.preventDefault();
     if (isJoinNameInvalid || !joinCodeInput.trim()) return;
     clearError();
-    if (cleanJoinName !== trainer.name.trim()) {
-      updateTrainer({ name: cleanJoinName });
-    }
-    await joinRoom(joinCodeInput, cleanJoinName, {
+    const previousName = trainer.name.trim();
+    const ok = await joinRoom(joinCodeInput, cleanJoinName, {
       requireReclaimConfirmation: true,
     });
+    if (ok && cleanJoinName !== previousName) {
+      updateTrainer({ name: cleanJoinName });
+    }
   };
 
   const handleConfirmReclaim = async () => {
     if (isJoinNameInvalid || !joinCodeInput.trim()) return;
     clearError();
-    if (cleanJoinName !== trainer.name.trim()) {
-      updateTrainer({ name: cleanJoinName });
-    }
-    await joinRoom(joinCodeInput, cleanJoinName, {
+    const previousName = trainer.name.trim();
+    const ok = await joinRoom(joinCodeInput, cleanJoinName, {
       requireReclaimConfirmation: true,
       confirmReclaimExistingName: true,
     });
+    if (ok && cleanJoinName !== previousName) {
+      updateTrainer({ name: cleanJoinName });
+    }
   };
 
   const handleRejectReclaim = () => {
     clearPendingNameConflict();
-    window.setTimeout(() => {
+    if (reclaimFocusTimerRef.current !== null) {
+      window.clearTimeout(reclaimFocusTimerRef.current);
+    }
+    reclaimFocusTimerRef.current = window.setTimeout(() => {
       joinNameInputRef.current?.focus();
       joinNameInputRef.current?.select();
+      reclaimFocusTimerRef.current = null;
     }, 0);
   };
 
   const handleLeaveRoom = async () => {
-    clearError();
-    clearPendingNameConflict();
-    await leaveRoom();
+    if (leaving) return;
+    setLeaving(true);
+    try {
+      clearError();
+      clearPendingNameConflict();
+      await leaveRoom();
+    } finally {
+      setLeaving(false);
+    }
   };
 
   const participants = roomDoc
@@ -501,16 +529,21 @@ export function LiveRoomDialog({ open, onClose }: LiveRoomDialogProps) {
 
               <button
                 type="button"
-                onClick={handleLeaveRoom}
-                className="inline-flex items-center gap-2 rounded-[var(--pr-radius-btn)] border px-4 py-2 text-xs font-bold transition-colors"
+                disabled={leaving || isBusy}
+                onClick={() => void handleLeaveRoom()}
+                className="inline-flex items-center gap-2 rounded-[var(--pr-radius-btn)] border px-4 py-2 text-xs font-bold transition-colors disabled:cursor-not-allowed disabled:opacity-50"
                 style={{
                   borderColor: 'color-mix(in oklab, var(--pr-accent-crimson) 48%, transparent)',
                   backgroundColor: 'color-mix(in oklab, var(--pr-accent-crimson) 14%, transparent)',
                   color: 'var(--pr-accent-crimson)',
                 }}
               >
-                <LogOut className="h-4 w-4" aria-hidden="true" />
-                <span>Esci dalla Stanza</span>
+                {leaving ? (
+                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                ) : (
+                  <LogOut className="h-4 w-4" aria-hidden="true" />
+                )}
+                <span>{leaving ? 'Uscita...' : 'Esci dalla Stanza'}</span>
               </button>
             </div>
           </div>

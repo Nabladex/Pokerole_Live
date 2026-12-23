@@ -109,7 +109,7 @@ export function RankIcon({ rank, size = 16, className, title }: RankIconProps) {
         cx="12"
         cy="12"
         r="1.9"
-        fill={canonical === 'starter' ? 'currentColor' : '#f8fafc'}
+        fill={canonical === 'starter' ? 'currentColor' : 'var(--pr-text)'}
       />
     </svg>
   );

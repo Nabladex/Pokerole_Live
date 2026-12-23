@@ -15,7 +15,7 @@ export function RankBadge({
   showIcon = true,
   size = 'md',
 }: RankBadgeProps) {
-  const cfg = RANK_CONFIGS[rank];
+  const cfg = RANK_CONFIGS[rank] ?? RANK_CONFIGS.starter;
   const iconSize = size === 'sm' ? 13 : 15;
   const paddingClass =
     size === 'sm' ? 'gap-1 px-2 py-0.5 text-[11px]' : 'gap-1.5 px-2.5 py-1 text-xs';
@@ -36,7 +36,7 @@ export function RankBadge({
             color: `color-mix(in oklab, ${cfg.color} 86%, var(--pr-text))`,
           }}
         >
-          <RankIcon rank={rank} size={iconSize} className="shrink-0" />
+          <RankIcon rank={cfg.id} size={iconSize} className="shrink-0" />
         </span>
       )}
       <span className="leading-none">{cfg.nameIt}</span>

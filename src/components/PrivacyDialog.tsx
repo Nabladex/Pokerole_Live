@@ -59,7 +59,7 @@ export function PrivacyDialog({ open, onClose }: PrivacyDialogProps) {
                 Privacy &amp; Trasparenza
               </h2>
               <p className="font-mono-num text-[11px] font-medium text-[var(--pr-text-muted)]">
-                Pokérole Live • v3.0.0
+                Pokérole 3.0 • alpha-4.3.S
               </p>
             </div>
           </div>
@@ -130,7 +130,7 @@ export function PrivacyDialog({ open, onClose }: PrivacyDialogProps) {
             <p>
               Puoi esportare in qualsiasi momento un backup completo in formato
               JSON oppure cancellare tutti i dati salvati sul dispositivo tramite
-              il pulsante <strong className="text-[var(--pr-text)]">Reset Sessione Locale</strong>{' '}
+              il menu <strong className="text-[var(--pr-text)]">Dati → Reset Sessione</strong>{' '}
               nella barra superiore.
             </p>
           </section>

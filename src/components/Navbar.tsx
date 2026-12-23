@@ -132,6 +132,8 @@ export function Navbar({ data, onOpenSkillCheck }: NavbarProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const dataMenuRef = useRef<HTMLDivElement>(null);
   const copyTimerRef = useRef<number | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+  const resetTimerRef = useRef<number | null>(null);
   const [trainerOpen, setTrainerOpen] = useState(false);
   const [shopOpen, setShopOpen] = useState(false);
   const [pokedexOpen, setPokedexOpen] = useState(false);
@@ -147,11 +149,29 @@ export function Navbar({ data, onOpenSkillCheck }: NavbarProps) {
   const [dataMenuOpen, setDataMenuOpen] = useState(false);
   const [navCopied, setNavCopied] = useState(false);
   const [resetConfirm, setResetConfirm] = useState(false);
+  const [resetBusy, setResetBusy] = useState(false);
   const [dismissedSceneTag, setDismissedSceneTag] = useState<string>('');
   const [toast, setToast] = useState<{
     kind: 'success' | 'error';
     text: string;
   } | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+        copyTimerRef.current = null;
+      }
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+        toastTimerRef.current = null;
+      }
+      if (resetTimerRef.current !== null) {
+        window.clearTimeout(resetTimerRef.current);
+        resetTimerRef.current = null;
+      }
+    };
+  }, []);
 
   useEffect(() => {
     const handleOpenHelp = (event: Event) => {
@@ -241,8 +261,12 @@ export function Navbar({ data, onOpenSkillCheck }: NavbarProps) {
       : [];
 
   const showToast = (kind: 'success' | 'error', text: string) => {
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
     setToast({ kind, text });
-    window.setTimeout(() => {
+    toastTimerRef.current = window.setTimeout(() => {
+      toastTimerRef.current = null;
       setToast((current) => (current?.text === text ? null : current));
     }, 4500);
   };
@@ -285,16 +309,37 @@ export function Navbar({ data, onOpenSkillCheck }: NavbarProps) {
   };
 
   const handleResetLocal = async () => {
+    if (resetBusy) return;
     if (!resetConfirm) {
       setResetConfirm(true);
-      window.setTimeout(() => setResetConfirm(false), 5000);
+      if (resetTimerRef.current !== null) {
+        window.clearTimeout(resetTimerRef.current);
+      }
+      resetTimerRef.current = window.setTimeout(() => {
+        resetTimerRef.current = null;
+        setResetConfirm(false);
+      }, 5000);
       return;
     }
+    if (resetTimerRef.current !== null) {
+      window.clearTimeout(resetTimerRef.current);
+      resetTimerRef.current = null;
+    }
     setResetConfirm(false);
-    // Disconnette soltanto il client: la Stanza Live su Firestore non viene toccata.
-    await useRoomStore.getState().leaveRoom();
-    useGameStore.getState().resetLocalSession();
-    showToast('success', 'Sessione locale azzerata. Le Stanze Live non sono state toccate.');
+    setResetBusy(true);
+    try {
+      // Disconnette soltanto il client: la Stanza Live su Firestore non viene toccata.
+      await useRoomStore.getState().leaveRoom();
+      useGameStore.getState().resetLocalSession();
+      showToast(
+        'success',
+        'Sessione locale azzerata. Le Stanze Live non sono state toccate.',
+      );
+    } catch {
+      showToast('error', 'Errore durante il reset della sessione locale.');
+    } finally {
+      setResetBusy(false);
+    }
   };
 
   const handleExport = () => {
@@ -386,50 +431,52 @@ export function Navbar({ data, onOpenSkillCheck }: NavbarProps) {
           </div>
         </div>
 
-        <nav aria-label="Principale" className="order-3 w-full md:order-2 md:w-auto">
-          <div
-            role="tablist"
-            aria-label="Sezioni principali"
-            className={`grid gap-1 rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] p-1 md:flex ${visibleTabs.length === 4 ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-3'}`}
-          >
-            {visibleTabs.map((tab) => {
-              const Icon = tab.icon;
-              const selected = activeTab === tab.id;
-              const showLiveDot = tab.id === 'contest' && hasActiveContest;
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={selected}
-                  id={`tab-${tab.id}`}
-                  onClick={() => setActiveTab(tab.id)}
-                  className={`relative inline-flex min-h-9 flex-col items-center justify-center gap-1 rounded-lg px-2 py-1.5 text-[11px] font-semibold transition-all sm:flex-row sm:gap-2 sm:px-3 sm:py-2 sm:text-sm ${
-                    selected
-                      ? 'bg-[var(--pr-accent-crimson)] text-white shadow-xs'
-                      : 'text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]'
-                  }`}
-                >
-                  <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
-                  <span className="text-center leading-tight">{tab.label}</span>
-                  {selected && (
-                    <span
-                      aria-hidden="true"
-                      className="pointer-events-none absolute inset-x-2.5 bottom-0.5 hidden h-0.5 rounded-full bg-[var(--pr-accent-gold)] sm:block"
-                    />
-                  )}
-                  {showLiveDot && (
-                    <span
-                      className="inline-flex h-2 w-2 shrink-0 rounded-full bg-[var(--pr-accent-gold)] ring-2 ring-[var(--pr-accent-gold)]/40 animate-pulse"
-                      title="Gara Pokémon in corso"
-                      aria-label="Gara Pokémon in corso"
-                    />
-                  )}
-                </button>
-              );
-            })}
-          </div>
-        </nav>
+        {effectiveUiRole !== null && (
+          <nav aria-label="Principale" className="order-3 w-full md:order-2 md:w-auto">
+            <div
+              role="tablist"
+              aria-label="Sezioni principali"
+              className={`grid gap-1 rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] p-1 md:flex ${visibleTabs.length === 4 ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-3'}`}
+            >
+              {visibleTabs.map((tab) => {
+                const Icon = tab.icon;
+                const selected = activeTab === tab.id;
+                const showLiveDot = tab.id === 'contest' && hasActiveContest;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={selected}
+                    id={`tab-${tab.id}`}
+                    onClick={() => setActiveTab(tab.id)}
+                    className={`relative inline-flex min-h-9 flex-col items-center justify-center gap-1 rounded-lg px-2 py-1.5 text-[11px] font-semibold transition-all sm:flex-row sm:gap-2 sm:px-3 sm:py-2 sm:text-sm ${
+                      selected
+                        ? 'bg-[var(--pr-accent-crimson)] text-white shadow-xs'
+                        : 'text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]'
+                    }`}
+                  >
+                    <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    <span className="text-center leading-tight">{tab.label}</span>
+                    {selected && (
+                      <span
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-x-2.5 bottom-0.5 hidden h-0.5 rounded-full bg-[var(--pr-accent-gold)] sm:block"
+                      />
+                    )}
+                    {showLiveDot && (
+                      <span
+                        className="inline-flex h-2 w-2 shrink-0 rounded-full bg-[var(--pr-accent-gold)] ring-2 ring-[var(--pr-accent-gold)]/40 animate-pulse"
+                        title="Gara Pokémon in corso"
+                        aria-label="Gara Pokémon in corso"
+                      />
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </nav>
+        )}
 
         <div className="order-2 flex items-center md:order-2">
           <ThemeSwitch />
@@ -775,7 +822,13 @@ export function Navbar({ data, onOpenSkillCheck }: NavbarProps) {
               aria-expanded={dataMenuOpen}
               onClick={() => {
                 setDataMenuOpen((prev) => {
-                  if (prev) setResetConfirm(false);
+                  if (prev) {
+                    setResetConfirm(false);
+                    if (resetTimerRef.current !== null) {
+                      window.clearTimeout(resetTimerRef.current);
+                      resetTimerRef.current = null;
+                    }
+                  }
                   return !prev;
                 });
               }}
@@ -850,13 +903,15 @@ export function Navbar({ data, onOpenSkillCheck }: NavbarProps) {
                 <button
                   type="button"
                   role="menuitem"
+                  disabled={resetBusy}
                   onClick={() => {
+                    if (resetBusy) return;
                     if (resetConfirm) {
                       setDataMenuOpen(false);
                     }
                     void handleResetLocal();
                   }}
-                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold transition-colors"
+                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50"
                   style={{
                     backgroundColor: resetConfirm
                       ? 'color-mix(in oklab, var(--pr-accent-crimson) 20%, transparent)'
@@ -866,7 +921,11 @@ export function Navbar({ data, onOpenSkillCheck }: NavbarProps) {
                 >
                   <RotateCcw className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                   <span>
-                    {resetConfirm ? 'Conferma reset?' : 'Reset Sessione'}
+                    {resetBusy
+                      ? 'Azzeramento...'
+                      : resetConfirm
+                        ? 'Conferma reset?'
+                        : 'Reset Sessione'}
                   </span>
                 </button>
               </div>

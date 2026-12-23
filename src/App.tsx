@@ -1,4 +1,14 @@
-import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState } from 'react';
+import {
+  Component,
+  lazy,
+  Suspense,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import {
   AlertCircle,
   Backpack,
@@ -8,6 +18,8 @@ import {
   Heart,
   Moon,
   PlusCircle,
+  RefreshCw,
+  RotateCcw,
   ShieldCheck,
   Trash2,
   Trophy,
@@ -68,6 +80,87 @@ function ViewFallback() {
       <span className="text-xs font-medium">Caricamento vista...</span>
     </div>
   );
+}
+
+interface AppErrorBoundaryProps {
+  children: ReactNode;
+  onReturnHome: () => void;
+}
+
+interface AppErrorBoundaryState {
+  hasError: boolean;
+  errorMessage: string | null;
+}
+
+class AppErrorBoundary extends Component<
+  AppErrorBoundaryProps,
+  AppErrorBoundaryState
+> {
+  constructor(props: AppErrorBoundaryProps) {
+    super(props);
+    this.state = { hasError: false, errorMessage: null };
+  }
+
+  static getDerivedStateFromError(error: unknown): AppErrorBoundaryState {
+    return {
+      hasError: true,
+      errorMessage:
+        error instanceof Error ? error.message : 'Errore runtime imprevisto.',
+    };
+  }
+
+  private handleReload = () => {
+    window.location.reload();
+  };
+
+  private handleReturnHome = () => {
+    this.props.onReturnHome();
+    this.setState({ hasError: false, errorMessage: null });
+  };
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div
+          role="alert"
+          className="pr-card mx-auto my-8 max-w-xl p-6 text-sm text-[var(--pr-text)]"
+        >
+          <div className="flex items-center gap-2 font-bold text-[var(--pr-accent-crimson)]">
+            <AlertCircle className="h-5 w-5 shrink-0" aria-hidden="true" />
+            <span>Si è verificato un errore imprevisto</span>
+          </div>
+          <p className="mt-2 text-xs text-[var(--pr-text-muted)]">
+            La schermata corrente ha riscontrato un problema durante il
+            rendering. I tuoi dati salvati non sono stati modificati.
+          </p>
+          {this.state.errorMessage && (
+            <p className="font-mono-num mt-2 rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] px-3 py-2 text-[11px] text-[var(--pr-text-muted)]">
+              {this.state.errorMessage}
+            </p>
+          )}
+          <div className="mt-4 flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={this.handleReload}
+              className="pr-btn-primary text-xs"
+            >
+              <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Ricarica</span>
+            </button>
+            <button
+              type="button"
+              onClick={this.handleReturnHome}
+              className="pr-btn-secondary text-xs"
+            >
+              <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Torna alla home</span>
+            </button>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
 }
 
 function describeMasterRequest(req: MasterActionRequest): string {
@@ -641,7 +734,7 @@ export function App() {
   const closeRoomExtendedCheck = useRoomStore((s) => s.closeRoomExtendedCheck);
   const clearRoomExtendedCheck = useRoomStore((s) => s.clearRoomExtendedCheck);
 
-  const { data, loading, error } = useGameData();
+  const { data, loading, error, reload } = useGameData();
 
   const isRoomLive = Boolean(
     roomCode && (roomStatus === 'connected' || roomStatus === 'reconnecting'),
@@ -690,6 +783,8 @@ export function App() {
   const [pendingArenaRedirectId, setPendingArenaRedirectId] = useState<
     string | null
   >(null);
+  const [extBusy, setExtBusy] = useState(false);
+  const completingRequestIdRef = useRef<string | null>(null);
 
   const isEffectivePending =
     isRequestPending &&
@@ -765,55 +860,101 @@ export function App() {
       lastHandledRequestId !== null ||
       dismissedRequestId !== null ||
       locallyCompletedRequestId !== null ||
+      skillRequestOpen ||
+      skillRequestSnapshot !== null ||
       itemRestOpen ||
       pendingArenaRedirectId !== null
     ) {
       setLastHandledRequestId(null);
       setDismissedRequestId(null);
       setLocallyCompletedRequestId(null);
+      setSkillRequestOpen(false);
+      setSkillRequestSnapshot(null);
       setItemRestOpen(false);
       setPendingArenaRedirectId(null);
     }
-  } else if (
-    isEffectivePending &&
-    dismissedRequestId !== activeMasterRequest.id &&
-    lastHandledRequestId !== activeMasterRequest.id
-  ) {
-    setLastHandledRequestId(activeMasterRequest.id);
-    if (activeMasterRequest.kind === 'skill_check') {
-      setManualSkillCheckOpen(false);
-      setExtendedDialogOpen(false);
-      setSkillRequestSnapshot(activeMasterRequest);
-      setSkillRequestOpen(true);
-    } else if (activeMasterRequest.kind === 'item_or_rest') {
-      setItemRestOpen(true);
-    } else {
-      setPendingArenaRedirectId(activeMasterRequest.id);
-      setArenaFocusToken((t) => t + 1);
+  } else {
+    if (
+      (skillRequestOpen || skillRequestSnapshot !== null) &&
+      (activeMasterRequest.kind !== 'skill_check' ||
+        (skillRequestSnapshot !== null &&
+          skillRequestSnapshot.id !== activeMasterRequest.id))
+    ) {
+      setSkillRequestOpen(false);
+      setSkillRequestSnapshot(null);
+    }
+    if (itemRestOpen && activeMasterRequest.kind !== 'item_or_rest') {
+      setItemRestOpen(false);
+    }
+    if (
+      isEffectivePending &&
+      dismissedRequestId !== activeMasterRequest.id &&
+      lastHandledRequestId !== activeMasterRequest.id
+    ) {
+      setLastHandledRequestId(activeMasterRequest.id);
+      if (activeMasterRequest.kind === 'skill_check') {
+        setManualSkillCheckOpen(false);
+        setExtendedDialogOpen(false);
+        setSkillRequestSnapshot(activeMasterRequest);
+        setSkillRequestOpen(true);
+      } else if (activeMasterRequest.kind === 'item_or_rest') {
+        setItemRestOpen(true);
+      } else {
+        setPendingArenaRedirectId(activeMasterRequest.id);
+        setArenaFocusToken((t) => t + 1);
+      }
     }
   }
 
   const handleCompleteMasterRequest = async (outcome: string) => {
+    const requestSnapshot = activeMasterRequest;
     if (
-      !activeMasterRequest ||
-      !isMasterRequestPendingFor(activeMasterRequest, playerId)
+      !requestSnapshot ||
+      !isMasterRequestPendingFor(requestSnapshot, playerId) ||
+      completingRequestIdRef.current === requestSnapshot.id
     ) {
       return;
     }
     const cleanOutcome = outcome.trim() || 'Completata';
-    if (isLive) {
-      await completeRoomMasterRequest(cleanOutcome);
-    } else {
-      completeMasterRequest(
-        playerId,
-        trainerName.trim() || 'Allenatore',
-        cleanOutcome,
-      );
+    completingRequestIdRef.current = requestSnapshot.id;
+    try {
+      if (isLive) {
+        useRoomStore.getState().clearError();
+        await completeRoomMasterRequest(cleanOutcome);
+        if (useRoomStore.getState().errorMessage) {
+          return;
+        }
+      } else {
+        completeMasterRequest(
+          playerId,
+          trainerName.trim() || 'Allenatore',
+          cleanOutcome,
+        );
+      }
+      setLocallyCompletedRequestId(requestSnapshot.id);
+      setDismissedRequestId(null);
+      if (requestSnapshot.kind === 'item_or_rest') {
+        setItemRestOpen(false);
+      } else if (requestSnapshot.kind === 'skill_check') {
+        setSkillRequestOpen(false);
+        setSkillRequestSnapshot(null);
+      }
+    } finally {
+      if (completingRequestIdRef.current === requestSnapshot.id) {
+        completingRequestIdRef.current = null;
+      }
     }
-    setLocallyCompletedRequestId(activeMasterRequest.id);
-    setDismissedRequestId(null);
-    if (activeMasterRequest.kind === 'item_or_rest') {
-      setItemRestOpen(false);
+  };
+
+  const runExtendedCheckAction = async (
+    action: () => unknown,
+  ) => {
+    if (extBusy) return;
+    setExtBusy(true);
+    try {
+      await action();
+    } finally {
+      setExtBusy(false);
     }
   };
 
@@ -900,6 +1041,7 @@ export function App() {
         tabIndex={-1}
         className="mx-auto w-full max-w-7xl flex-1 px-3 py-5 sm:px-4 sm:py-6"
       >
+        <AppErrorBoundary onReturnHome={() => setActiveTab('team')}>
         {loading && (
           <div className="flex min-h-[40dvh] flex-col items-center justify-center gap-3 text-[var(--pr-text-muted)]">
             <PokeballIcon
@@ -928,6 +1070,16 @@ export function App() {
               <span>Errore nel caricamento del database Pokérole</span>
             </div>
             <p className="mt-2 text-xs text-[var(--pr-text-muted)]">{error}</p>
+            <div className="mt-4">
+              <button
+                type="button"
+                onClick={reload}
+                className="pr-btn-primary text-xs"
+              >
+                <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Riprova</span>
+              </button>
+            </div>
           </div>
         )}
 
@@ -1088,14 +1240,15 @@ export function App() {
                               <>
                                 <button
                                   type="button"
+                                  disabled={extBusy}
                                   onClick={() => {
-                                    if (isLive) {
-                                      void advanceRoomExtendedCheckRound();
-                                    } else {
-                                      advanceLocalExtendedCheckRound();
-                                    }
+                                    void runExtendedCheckAction(() =>
+                                      isLive
+                                        ? advanceRoomExtendedCheckRound()
+                                        : advanceLocalExtendedCheckRound(),
+                                    );
                                   }}
-                                  className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-2.5 py-1 text-[11px] font-bold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
+                                  className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-2.5 py-1 text-[11px] font-bold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)] disabled:cursor-not-allowed disabled:opacity-50"
                                 >
                                   <PlusCircle
                                     className="h-3.5 w-3.5"
@@ -1105,14 +1258,15 @@ export function App() {
                                 </button>
                                 <button
                                   type="button"
+                                  disabled={extBusy}
                                   onClick={() => {
-                                    if (isLive) {
-                                      void closeRoomExtendedCheck();
-                                    } else {
-                                      closeLocalExtendedCheck();
-                                    }
+                                    void runExtendedCheckAction(() =>
+                                      isLive
+                                        ? closeRoomExtendedCheck()
+                                        : closeLocalExtendedCheck(),
+                                    );
                                   }}
-                                  className="inline-flex min-h-8 items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-bold text-[var(--pr-accent-crimson)] transition-colors hover:bg-[var(--pr-surface-hover)]"
+                                  className="inline-flex min-h-8 items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-bold text-[var(--pr-accent-crimson)] transition-colors hover:bg-[var(--pr-surface-hover)] disabled:cursor-not-allowed disabled:opacity-50"
                                   style={{
                                     borderColor:
                                       'color-mix(in oklab, var(--pr-accent-crimson) 45%, var(--pr-border))',
@@ -1128,15 +1282,16 @@ export function App() {
                           {canManageExtendedCheck && (
                             <button
                               type="button"
+                              disabled={extBusy}
                               onClick={() => {
-                                if (isLive) {
-                                  void clearRoomExtendedCheck();
-                                } else {
-                                  clearLocalExtendedCheck();
-                                }
+                                void runExtendedCheckAction(() =>
+                                  isLive
+                                    ? clearRoomExtendedCheck()
+                                    : clearLocalExtendedCheck(),
+                                );
                               }}
                               title="Rimuovi barra Prova Estesa"
-                              className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-2.5 py-1 text-[11px] font-semibold text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]"
+                              className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-2.5 py-1 text-[11px] font-semibold text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)] disabled:cursor-not-allowed disabled:opacity-50"
                             >
                               <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                               <span className="hidden sm:inline">Rimuovi barra</span>
@@ -1280,6 +1435,7 @@ export function App() {
             </div>
           </>
         )}
+        </AppErrorBoundary>
       </main>
 
       {(manualSkillCheckOpen || skillRequestOpen || extendedDialogOpen) && (
