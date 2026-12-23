@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Check,
@@ -73,8 +73,22 @@ interface DraftParticipant {
   sourceLabel: string;
 }
 
+function getCategoryMeta(cat: ContestCategory | string | undefined) {
+  if (cat && cat in CONTEST_CATEGORIES_META) {
+    return CONTEST_CATEGORIES_META[cat as ContestCategory];
+  }
+  return CONTEST_CATEGORIES_META.beauty;
+}
+
+function getRankConfig(rankId: RankId | string | undefined) {
+  if (rankId && rankId in RANK_CONFIGS) {
+    return RANK_CONFIGS[rankId as RankId];
+  }
+  return RANK_CONFIGS.starter;
+}
+
 function getDefaultSocialForRank(rank: RankId): Record<ContestCategory, number> {
-  const tier = RANK_CONFIGS[rank]?.tier ?? 1;
+  const tier = getRankConfig(rank).tier ?? 1;
   const base = Math.max(1, Math.min(4, Math.ceil(tier / 2)));
   const bonus = Math.min(5, base + (tier >= 4 ? 1 : 0));
   return {
@@ -87,7 +101,7 @@ function getDefaultSocialForRank(rank: RankId): Record<ContestCategory, number> 
 }
 
 function getDefaultPerformForRank(rank: RankId): number {
-  const tier = RANK_CONFIGS[rank]?.tier ?? 1;
+  const tier = getRankConfig(rank).tier ?? 1;
   return Math.max(0, Math.min(5, Math.floor(tier / 2)));
 }
 
@@ -105,7 +119,102 @@ function normalizeSocialStats(
 
 function clampStat(val: number, min: number, max: number): number {
   if (!Number.isFinite(val)) return min;
-  return Math.max(min, Math.min(max, Math.floor(val)));
+  return Math.max(min, Math.min(max, Math.trunc(val)));
+}
+
+function parseClampedDraft(
+  raw: string | undefined,
+  fallback: number,
+  min: number,
+  max: number,
+): number {
+  if (raw === undefined) return clampStat(fallback, min, max);
+  const trimmed = raw.trim();
+  if (trimmed === '' || trimmed === '-' || trimmed === '+') {
+    return clampStat(fallback, min, max);
+  }
+  const parsed = Number(trimmed);
+  if (!Number.isFinite(parsed)) {
+    return clampStat(fallback, min, max);
+  }
+  return clampStat(parsed, min, max);
+}
+
+function reconcileContestRoundAfterAppeal(
+  prevContest: ContestState,
+  updatedContest: ContestState,
+): ContestState {
+  const performedAfter = new Set(
+    updatedContest.appeals
+      .filter((entry) => entry.round === prevContest.currentRound)
+      .map((entry) => entry.participantId),
+  );
+  const remainingIndices: number[] = [];
+  updatedContest.participants.forEach((p, idx) => {
+    if (!performedAfter.has(p.id)) {
+      remainingIndices.push(idx);
+    }
+  });
+
+  if (remainingIndices.length > 0) {
+    const preferredNext =
+      remainingIndices.find((idx) => idx >= updatedContest.activeTurnIndex) ??
+      remainingIndices[0];
+    if (
+      updatedContest.phase === 'results' ||
+      updatedContest.currentRound !== prevContest.currentRound
+    ) {
+      const restContest: ContestState = { ...updatedContest };
+      delete restContest.winnerParticipantId;
+      delete restContest.awardedRibbonName;
+      return {
+        ...restContest,
+        phase: 'appeal',
+        currentRound: prevContest.currentRound,
+        activeTurnIndex: preferredNext,
+        updatedAt: Date.now(),
+      };
+    }
+    if (updatedContest.activeTurnIndex !== preferredNext) {
+      return {
+        ...updatedContest,
+        activeTurnIndex: preferredNext,
+        updatedAt: Date.now(),
+      };
+    }
+    return updatedContest;
+  }
+
+  if (
+    updatedContest.phase === 'appeal' &&
+    updatedContest.currentRound === prevContest.currentRound
+  ) {
+    if (prevContest.currentRound >= prevContest.maxRounds) {
+      const finalStandings = computeContestStandings(updatedContest);
+      const winnerId = finalStandings[0]?.id;
+      const ribbonName = buildContestRibbonName(
+        updatedContest.title,
+        updatedContest.category,
+        updatedContest.rank,
+      );
+      return {
+        ...updatedContest,
+        phase: 'results',
+        activeTurnIndex: 0,
+        ...(winnerId ? { winnerParticipantId: winnerId } : {}),
+        awardedRibbonName: ribbonName,
+        updatedAt: Date.now(),
+      };
+    }
+    return {
+      ...updatedContest,
+      currentRound: prevContest.currentRound + 1,
+      activeTurnIndex: 0,
+      updatedAt: Date.now(),
+    };
+  }
+
+  return updatedContest;
 }
 
 function getParticipantDisplayName(pokemon: PokemonInstance, speciesMap: Record<string, PokemonSpecies>): string {
@@ -137,12 +246,16 @@ export function ContestView({ data }: { data: GameData | null }) {
   const awardRoomContestRibbon = useRoomStore((s) => s.awardRoomContestRibbon);
 
   const isLive = Boolean(
-    roomCode && (roomStatus === 'connected' || roomStatus === 'reconnecting'),
+    roomCode &&
+      roomDoc &&
+      (roomStatus === 'connected' || roomStatus === 'reconnecting'),
   );
   const canManage = !isLive || roomRole === 'master';
   const activeContest: ContestState | null = isLive
     ? (roomDoc?.activeContest ?? null)
     : localActiveContest;
+  const activeContestId = activeContest?.id ?? '';
+  const poolScopeKey = isLive ? `live:${roomCode ?? ''}` : 'local';
 
   const speciesMap = useMemo(() => data?.speciesMap ?? {}, [data]);
   const movesMap = useMemo(() => data?.movesMap ?? {}, [data]);
@@ -154,55 +267,104 @@ export function ContestView({ data }: { data: GameData | null }) {
   const [category, setCategory] = useState<ContestCategory>('beauty');
   const [rank, setRank] = useState<RankId>('rookie');
   const [maxRounds, setMaxRounds] = useState<number>(3);
-  const [draftParticipants, setDraftParticipants] = useState<DraftParticipant[]>([]);
+  const [draftState, setDraftState] = useState<{
+    scopeKey: string;
+    items: DraftParticipant[];
+  }>({ scopeKey: poolScopeKey, items: [] });
+  const draftParticipants =
+    draftState.scopeKey === poolScopeKey ? draftState.items : [];
+  const updateDraftParticipants = (
+    updater: (prev: DraftParticipant[]) => DraftParticipant[],
+  ) => {
+    setDraftState((prev) => {
+      const base = prev.scopeKey === poolScopeKey ? prev.items : [];
+      return { scopeKey: poolScopeKey, items: updater(base) };
+    });
+  };
   const [rivalSpeciesId, setRivalSpeciesId] = useState<string>('');
   const [rivalName, setRivalName] = useState('');
   const [rivalOwnerName, setRivalOwnerName] = useState('Rivale PNG');
   const [rivalSocialStats, setRivalSocialStats] = useState<Record<ContestCategory, number>>(() =>
     getDefaultSocialForRank('rookie'),
   );
+  const [rivalSocialDrafts, setRivalSocialDrafts] = useState<
+    Partial<Record<ContestCategory, string>>
+  >({});
   const [rivalPerform, setRivalPerform] = useState<number>(() => getDefaultPerformForRank('rookie'));
+  const [rivalPerformDraft, setRivalPerformDraft] = useState<string | null>(null);
+  const [draftPerformDrafts, setDraftPerformDrafts] = useState<Record<string, string>>({});
 
   // --- Active Contest UI State ---
   const [busyAction, setBusyAction] = useState(false);
+  const busyActionRef = useRef(false);
   const [confirmClose, setConfirmClose] = useState(false);
   const [feedback, setFeedback] = useState<{ kind: 'info' | 'success' | 'error'; text: string } | null>(null);
   const [introBonusById, setIntroBonusById] = useState<Record<string, number>>({});
+  const [introBonusDraftById, setIntroBonusDraftById] = useState<Record<string, string>>({});
 
   // Appeal panel state
   const [selectedMoveId, setSelectedMoveId] = useState<string>('');
   const [overrideCategory, setOverrideCategory] = useState<ContestCategory | ''>('');
   const [jamTargetId, setJamTargetId] = useState<string>('');
   const [appealBonusDice, setAppealBonusDice] = useState<number>(0);
+  const [appealBonusDraft, setAppealBonusDraft] = useState<string | null>(null);
   const [moveSearch, setMoveSearch] = useState('');
   const [moveCategoryFilter, setMoveCategoryFilter] = useState<ContestCategory | 'all'>('all');
   const [showAllMovesSearch, setShowAllMovesSearch] = useState(false);
 
-  // Results award target (for NPC wins in Live)
-  const [awardTargetPlayerId, setAwardTargetPlayerId] = useState<string>('');
+  // Results award target (scoped to activeContestId so stale choices reset cleanly)
+  const [awardTargetState, setAwardTargetState] = useState<{
+    contestId: string;
+    playerId: string;
+  }>({ contestId: '', playerId: '' });
+  const awardTargetPlayerId =
+    awardTargetState.contestId === activeContestId ? awardTargetState.playerId : '';
+  const setAwardTargetPlayerId = (playerId: string) => {
+    setAwardTargetState({ contestId: activeContestId, playerId });
+  };
+  const [localNpcAwardState, setLocalNpcAwardState] = useState<{
+    contestId: string;
+    allowed: boolean;
+  }>({ contestId: '', allowed: false });
+  const localNpcAwardAllowed =
+    localNpcAwardState.contestId === activeContestId && localNpcAwardState.allowed;
+
+  const runBusyAction = async <T,>(fn: () => Promise<T>): Promise<T | null> => {
+    if (busyActionRef.current) return null;
+    busyActionRef.current = true;
+    setBusyAction(true);
+    try {
+      return await fn();
+    } finally {
+      busyActionRef.current = false;
+      setBusyAction(false);
+    }
+  };
 
   // --- Candidate Pokémon lookup ---
   const playerPokemonPool = useMemo(() => {
     if (isLive && roomDoc) {
-      return Object.values(roomDoc.players ?? {}).flatMap((player) =>
-        (player.team ?? []).map((pokemon) => ({
-          key: `player-${player.playerId}-${pokemon.instanceId}`,
-          refId: pokemon.instanceId,
-          pokemon,
-          ownerPlayerId: player.playerId,
-          ownerName: player.trainerName || 'Allenatore',
-          performSkill:
-            pokemon.skills?.perform ??
-            (player.playerId === myPlayerId ? (trainer.skills?.perform ?? 0) : 0),
-          sourceLabel: player.role === 'master' ? 'Master' : 'Giocatore',
-        })),
-      );
+      return Object.values(roomDoc.players ?? {})
+        .filter((player) => Boolean(player?.playerId))
+        .flatMap((player) =>
+          (player.team ?? []).map((pokemon) => ({
+            key: `player-${player.playerId}-${pokemon.instanceId}`,
+            refId: pokemon.instanceId,
+            pokemon,
+            ownerPlayerId: player.playerId,
+            ownerName: player.trainerName || 'Allenatore',
+            performSkill:
+              pokemon.skills?.perform ??
+              (player.playerId === myPlayerId ? (trainer.skills?.perform ?? 0) : 0),
+            sourceLabel: player.role === 'master' ? 'Master' : 'Giocatore',
+          })),
+        );
     }
     return localTeam.map((pokemon) => ({
       key: `local-${pokemon.instanceId}`,
       refId: pokemon.instanceId,
       pokemon,
-      ownerPlayerId: undefined,
+      ownerPlayerId: 'local-player',
       ownerName: trainer.name || 'Allenatore',
       performSkill: pokemon.skills?.perform ?? trainer.skills?.perform ?? 0,
       sourceLabel: 'Squadra',
@@ -210,7 +372,9 @@ export function ContestView({ data }: { data: GameData | null }) {
   }, [isLive, roomDoc, myPlayerId, localTeam, trainer.name, trainer.skills?.perform]);
 
   const rosterNpcPool = useMemo(() => {
-    const fromWild = wildRoster.map((pokemon) => ({
+    const sourceWild = isLive && roomDoc ? (roomDoc.wildRoster ?? []) : wildRoster;
+    const sourceNpc = isLive && roomDoc ? (roomDoc.npcRoster ?? []) : npcRoster;
+    const fromWild = sourceWild.map((pokemon) => ({
       key: `wild-${pokemon.instanceId}`,
       refId: pokemon.instanceId,
       pokemon,
@@ -218,7 +382,7 @@ export function ContestView({ data }: { data: GameData | null }) {
       performSkill: pokemon.skills?.perform ?? 0,
       sourceLabel: 'Roster Selvatici',
     }));
-    const fromNpc = npcRoster.flatMap((npc) =>
+    const fromNpc = sourceNpc.flatMap((npc) =>
       (npc.team ?? []).map((pokemon) => ({
         key: `npc-${npc.id}-${pokemon.instanceId}`,
         refId: pokemon.instanceId,
@@ -229,7 +393,7 @@ export function ContestView({ data }: { data: GameData | null }) {
       })),
     );
     return [...fromNpc, ...fromWild];
-  }, [wildRoster, npcRoster]);
+  }, [isLive, roomDoc, wildRoster, npcRoster]);
 
   const myOwnLiveTeam = useMemo(() => {
     if (isLive && roomDoc?.players?.[myPlayerId]?.team) {
@@ -238,12 +402,28 @@ export function ContestView({ data }: { data: GameData | null }) {
     return localTeam;
   }, [isLive, roomDoc, myPlayerId, localTeam]);
 
-  const findPokemonByRefId = (refId: string): PokemonInstance | null => {
+  const findPokemonByRefId = (
+    refId: string,
+    ownerPlayerId?: string,
+  ): PokemonInstance | null => {
     if (isLive && roomDoc) {
+      if (ownerPlayerId) {
+        const owned = (roomDoc.players?.[ownerPlayerId]?.team ?? []).find(
+          (poke) => poke.instanceId === refId,
+        );
+        if (owned) return owned;
+      }
       for (const p of Object.values(roomDoc.players ?? {})) {
         const found = (p.team ?? []).find((poke) => poke.instanceId === refId);
         if (found) return found;
       }
+      return (
+        (roomDoc.wildRoster ?? []).find((poke) => poke.instanceId === refId) ??
+        (roomDoc.npcRoster ?? [])
+          .flatMap((n) => n.team ?? [])
+          .find((poke) => poke.instanceId === refId) ??
+        null
+      );
     }
     return (
       localTeam.find((poke) => poke.instanceId === refId) ??
@@ -253,15 +433,40 @@ export function ContestView({ data }: { data: GameData | null }) {
     );
   };
 
+  // --- Computed Contest View Models (needed by handlers) ---
+  const performedIdsInCurrentRound = useMemo(() => {
+    if (!activeContest || activeContest.phase !== 'appeal') {
+      return new Set<string>();
+    }
+    return new Set(
+      activeContest.appeals
+        .filter((entry) => entry.round === activeContest.currentRound)
+        .map((entry) => entry.participantId),
+    );
+  }, [activeContest]);
+
+  const standings = useMemo(
+    () => (activeContest ? computeContestStandings(activeContest) : []),
+    [activeContest],
+  );
+
+  // --- Helper: check ownership ---
+  const isOwnerOfParticipant = (p: ContestParticipant): boolean => {
+    if (!isLive) return true;
+    return Boolean(p.ownerPlayerId && p.ownerPlayerId === myPlayerId);
+  };
+
   // --- Handlers: Setup ---
   const handleRankChange = (nextRank: RankId) => {
     setRank(nextRank);
     setRivalSocialStats(getDefaultSocialForRank(nextRank));
+    setRivalSocialDrafts({});
     setRivalPerform(getDefaultPerformForRank(nextRank));
+    setRivalPerformDraft(null);
   };
 
   const toggleDraftCandidate = (candidate: DraftParticipant) => {
-    setDraftParticipants((prev) => {
+    updateDraftParticipants((prev) => {
       const exists = prev.some((p) => p.key === candidate.key);
       if (exists) return prev.filter((p) => p.key !== candidate.key);
       return [...prev, candidate];
@@ -269,7 +474,7 @@ export function ContestView({ data }: { data: GameData | null }) {
   };
 
   const updateDraftPerform = (key: string, nextPerform: number) => {
-    setDraftParticipants((prev) =>
+    updateDraftParticipants((prev) =>
       prev.map((p) =>
         p.key === key ? { ...p, performSkill: clampStat(nextPerform, 0, 5) } : p,
       ),
@@ -277,11 +482,30 @@ export function ContestView({ data }: { data: GameData | null }) {
   };
 
   const handleAddQuickRival = () => {
+    if (!canManage) return;
     const sp = rivalSpeciesId ? speciesMap[rivalSpeciesId] : null;
     if (!sp) {
       setFeedback({ kind: 'error', text: 'Seleziona una specie per il rivale PNG.' });
       return;
     }
+    const committedSocial: Record<ContestCategory, number> = {
+      cool: parseClampedDraft(rivalSocialDrafts.cool, rivalSocialStats.cool, 1, 5),
+      beauty: parseClampedDraft(rivalSocialDrafts.beauty, rivalSocialStats.beauty, 1, 5),
+      cute: parseClampedDraft(rivalSocialDrafts.cute, rivalSocialStats.cute, 1, 5),
+      clever: parseClampedDraft(rivalSocialDrafts.clever, rivalSocialStats.clever, 1, 5),
+      tough: parseClampedDraft(rivalSocialDrafts.tough, rivalSocialStats.tough, 1, 5),
+    };
+    const committedPerform = parseClampedDraft(
+      rivalPerformDraft ?? undefined,
+      rivalPerform,
+      0,
+      5,
+    );
+    setRivalSocialStats(committedSocial);
+    setRivalSocialDrafts({});
+    setRivalPerform(committedPerform);
+    setRivalPerformDraft(null);
+
     const nowId = `rival-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
     const displayName = rivalName.trim() || sp.name;
     const candidate: DraftParticipant = {
@@ -290,215 +514,385 @@ export function ContestView({ data }: { data: GameData | null }) {
       name: displayName,
       speciesId: sp.id,
       ownerName: rivalOwnerName.trim() || 'Rivale PNG',
-      socialStats: normalizeSocialStats(rivalSocialStats),
-      performSkill: clampStat(rivalPerform, 0, 5),
+      socialStats: normalizeSocialStats(committedSocial),
+      performSkill: committedPerform,
       sourceLabel: 'Rivale PNG',
     };
-    setDraftParticipants((prev) => [...prev, candidate]);
+    updateDraftParticipants((prev) => [...prev, candidate]);
     setRivalName('');
     setFeedback({ kind: 'info', text: `${displayName} aggiunto ai partecipanti.` });
   };
 
   const handleStartContest = async () => {
+    if (!canManage) return;
     if (draftParticipants.length === 0) {
       setFeedback({ kind: 'error', text: 'Aggiungi almeno 1 partecipante per avviare la Gara.' });
       return;
     }
-    setBusyAction(true);
-    setFeedback(null);
-    const created = createContestState({
-      title: title.trim() || 'Coppa Smeraldo',
-      category,
-      rank,
-      maxRounds,
-      initialPhase: 'introduction',
-      participants: draftParticipants.map((p) => ({
+    await runBusyAction(async () => {
+      setFeedback(null);
+      const resolvedParticipants = draftParticipants.map((p) => ({
         refId: p.refId,
         name: p.name,
         speciesId: p.speciesId,
-        ownerPlayerId: p.ownerPlayerId,
+        ...(p.ownerPlayerId ? { ownerPlayerId: p.ownerPlayerId } : {}),
         ownerName: p.ownerName,
         socialStats: p.socialStats,
-        performSkill: p.performSkill,
-      })),
-    });
+        performSkill: parseClampedDraft(
+          draftPerformDrafts[p.key],
+          p.performSkill,
+          0,
+          5,
+        ),
+      }));
+      const created = createContestState({
+        title: title.trim() || 'Coppa Smeraldo',
+        category,
+        rank,
+        maxRounds,
+        initialPhase: 'introduction',
+        participants: resolvedParticipants,
+      });
 
-    const saved = isLive
-      ? await setRoomActiveContest(created)
-      : setLocalActiveContest(created);
+      let saved: ContestState | null = null;
+      let errorText: string | undefined;
+      if (isLive) {
+        const res = await setRoomActiveContest(created);
+        if (!res.ok || !res.contest) {
+          errorText = res.errorIt;
+        } else {
+          saved = res.contest;
+        }
+      } else {
+        saved = setLocalActiveContest(created);
+      }
 
-    setBusyAction(false);
-    if (!saved) {
-      setFeedback({ kind: 'error', text: 'Impossibile avviare la Gara. Riprova.' });
-      return;
-    }
-    setConfirmClose(false);
-    setSelectedMoveId('');
-    setOverrideCategory('');
-    setJamTargetId('');
-    setAppealBonusDice(0);
-    setShowAllMovesSearch(false);
-    setFeedback({
-      kind: 'success',
-      text: `Gara "${saved.title}" avviata! Fase Introduzione aperta.`,
+      if (!saved) {
+        setFeedback({
+          kind: 'error',
+          text: errorText || 'Impossibile avviare la Gara. Riprova.',
+        });
+        return;
+      }
+      setDraftPerformDrafts({});
+      setIntroBonusById({});
+      setIntroBonusDraftById({});
+      setAwardTargetState({ contestId: '', playerId: '' });
+      setLocalNpcAwardState({ contestId: '', allowed: false });
+      setConfirmClose(false);
+      setSelectedMoveId('');
+      setOverrideCategory('');
+      setJamTargetId('');
+      setAppealBonusDice(0);
+      setAppealBonusDraft(null);
+      setShowAllMovesSearch(false);
+      setFeedback({
+        kind: 'success',
+        text: `Gara "${saved.title}" avviata! Fase Introduzione aperta.`,
+      });
     });
   };
 
   const handleCloseContest = async () => {
-    setBusyAction(true);
-    const res = isLive
-      ? await setRoomActiveContest(null)
-      : (setLocalActiveContest(null), null);
-    void res;
-    setBusyAction(false);
-    setConfirmClose(false);
-    setFeedback({ kind: 'info', text: 'Gara chiusa.' });
+    if (!canManage) return;
+    await runBusyAction(async () => {
+      if (isLive) {
+        const res = await setRoomActiveContest(null);
+        if (!res.ok) {
+          setFeedback({
+            kind: 'error',
+            text: res.errorIt || 'Impossibile chiudere la Gara. Riprova.',
+          });
+          return;
+        }
+      } else {
+        setLocalActiveContest(null);
+      }
+      setConfirmClose(false);
+      setAwardTargetState({ contestId: '', playerId: '' });
+      setLocalNpcAwardState({ contestId: '', allowed: false });
+      setIntroBonusById({});
+      setIntroBonusDraftById({});
+      setAppealBonusDice(0);
+      setAppealBonusDraft(null);
+      setFeedback({ kind: 'info', text: 'Gara chiusa.' });
+    });
   };
 
   const handleRollIntro = async (participant: ContestParticipant) => {
-    const bonus = clampStat(introBonusById[participant.id] ?? 0, -4, 6);
-    setBusyAction(true);
-    setFeedback(null);
-    const updated = isLive
-      ? await rollRoomContestIntro(participant.id, bonus, true)
-      : rollLocalContestIntro(participant.id, bonus, true);
-    setBusyAction(false);
+    if (!activeContest) return;
+    if (!canManage && !isOwnerOfParticipant(participant)) return;
+    if (activeContest.phase !== 'introduction' || participant.introCompleted) return;
+    const bonus = parseClampedDraft(
+      introBonusDraftById[participant.id],
+      introBonusById[participant.id] ?? 0,
+      -4,
+      6,
+    );
+    setIntroBonusById((prev) => ({ ...prev, [participant.id]: bonus }));
+    setIntroBonusDraftById((prev) => {
+      const next = { ...prev };
+      delete next[participant.id];
+      return next;
+    });
 
-    if (!updated) {
-      setFeedback({ kind: 'error', text: 'Errore nel tiro di Introduzione.' });
-      return;
-    }
-    const rolled = updated.participants.find((p) => p.id === participant.id);
-    if (updated.phase === 'appeal') {
-      setFeedback({
-        kind: 'success',
-        text: `Introduzione di ${participant.name}: ${rolled?.introScore ?? 0} pt! Tutte le introduzioni completate → Fase Esibizione!`,
-      });
-    } else {
-      setFeedback({
-        kind: 'success',
-        text: `Introduzione di ${participant.name}: ${rolled?.introScore ?? 0} pt.`,
-      });
-    }
+    await runBusyAction(async () => {
+      setFeedback(null);
+      let updated: ContestState | null = null;
+      let errorText: string | undefined;
+      if (isLive) {
+        const res = await rollRoomContestIntro(participant.id, bonus, true);
+        if (!res.ok || !res.contest) {
+          errorText = res.errorIt;
+        } else {
+          updated = res.contest;
+        }
+      } else {
+        updated = rollLocalContestIntro(participant.id, bonus, true);
+      }
+
+      if (!updated) {
+        setFeedback({
+          kind: 'error',
+          text: errorText || 'Errore nel tiro di Introduzione.',
+        });
+        return;
+      }
+      const rolled = updated.participants.find((p) => p.id === participant.id);
+      if (updated.phase === 'appeal') {
+        setFeedback({
+          kind: 'success',
+          text: `Introduzione di ${participant.name}: ${rolled?.introScore ?? 0} pt! Tutte le introduzioni completate → Fase Esibizione!`,
+        });
+      } else {
+        setFeedback({
+          kind: 'success',
+          text: `Introduzione di ${participant.name}: ${rolled?.introScore ?? 0} pt.`,
+        });
+      }
+    });
   };
 
   const handleAdvanceToAppeal = async () => {
-    if (!activeContest) return;
-    setBusyAction(true);
-    const sortedParticipants = [...activeContest.participants].sort(
-      (a, b) => b.introScore - a.introScore,
-    );
-    const nextContest: ContestState = {
-      ...activeContest,
-      phase: 'appeal',
-      participants: sortedParticipants,
-      activeTurnIndex: 0,
-      updatedAt: Date.now(),
-    };
-    const saved = isLive
-      ? await setRoomActiveContest(nextContest)
-      : setLocalActiveContest(nextContest);
-    setBusyAction(false);
-    if (saved) {
-      setFeedback({ kind: 'success', text: 'Fase Esibizione avviata manualmente!' });
+    if (!activeContest || !canManage) return;
+    if (activeContest.participants.length === 0) {
+      setFeedback({ kind: 'error', text: 'Nessun partecipante registrato nella Gara.' });
+      return;
     }
+    await runBusyAction(async () => {
+      const sortedParticipants = [...activeContest.participants].sort(
+        (a, b) => b.introScore - a.introScore,
+      );
+      const nextContest: ContestState = {
+        ...activeContest,
+        phase: 'appeal',
+        participants: sortedParticipants,
+        activeTurnIndex: 0,
+        updatedAt: Date.now(),
+      };
+      if (isLive) {
+        const res = await setRoomActiveContest(nextContest);
+        if (!res.ok) {
+          setFeedback({
+            kind: 'error',
+            text: res.errorIt || 'Impossibile avviare la Fase Esibizione.',
+          });
+          return;
+        }
+      } else {
+        const saved = setLocalActiveContest(nextContest);
+        if (!saved) {
+          setFeedback({ kind: 'error', text: 'Impossibile avviare la Fase Esibizione.' });
+          return;
+        }
+      }
+      setFeedback({ kind: 'success', text: 'Fase Esibizione avviata manualmente!' });
+    });
   };
 
   const handleChangeActiveTurn = async (nextIndex: number) => {
-    if (!activeContest || !canManage) return;
-    const bounded = Math.max(0, Math.min(activeContest.participants.length - 1, nextIndex));
+    if (!activeContest || !canManage || activeContest.participants.length === 0) return;
+    if (!Number.isFinite(nextIndex)) return;
+    const bounded = Math.max(
+      0,
+      Math.min(activeContest.participants.length - 1, Math.trunc(nextIndex)),
+    );
+    const target = activeContest.participants[bounded];
+    if (!target) return;
+    if (performedIdsInCurrentRound.has(target.id)) {
+      setFeedback({
+        kind: 'error',
+        text: `${target.name} si è già esibito nel round corrente.`,
+      });
+      return;
+    }
     const nextContest: ContestState = {
       ...activeContest,
       activeTurnIndex: bounded,
       updatedAt: Date.now(),
     };
-    setBusyAction(true);
-    const saved = isLive
-      ? await setRoomActiveContest(nextContest)
-      : setLocalActiveContest(nextContest);
-    setBusyAction(false);
-    if (saved) {
+    await runBusyAction(async () => {
+      if (isLive) {
+        const res = await setRoomActiveContest(nextContest);
+        if (!res.ok) {
+          setFeedback({
+            kind: 'error',
+            text: res.errorIt || 'Impossibile cambiare turno attivo.',
+          });
+          return;
+        }
+      } else {
+        const saved = setLocalActiveContest(nextContest);
+        if (!saved) {
+          setFeedback({ kind: 'error', text: 'Impossibile cambiare turno attivo.' });
+          return;
+        }
+      }
       setSelectedMoveId('');
       setOverrideCategory('');
       setJamTargetId('');
-    }
+    });
   };
 
   const handleRollAppeal = async (actor: ContestParticipant, move: MoveData) => {
     if (!activeContest) return;
-    setBusyAction(true);
-    setFeedback(null);
-    const input = {
-      participantId: actor.id,
-      move,
-      overrideCategory: overrideCategory || undefined,
-      applyJamToParticipantId: jamTargetId || undefined,
-      bonusDice: clampStat(appealBonusDice, -4, 6),
-    };
-    const updated = isLive
-      ? await rollRoomContestAppeal(input)
-      : rollLocalContestAppeal(input);
-    setBusyAction(false);
-
-    if (!updated) {
-      setFeedback({ kind: 'error', text: 'Errore durante l’esibizione.' });
-      return;
-    }
-    const lastEntry = updated.appeals[updated.appeals.length - 1];
-    setJamTargetId('');
-    setOverrideCategory('');
-    setAppealBonusDice(0);
-    setSelectedMoveId('');
-    setShowAllMovesSearch(false);
-
-    if (lastEntry) {
-      const prefix = updated.phase === 'results' ? 'Gara conclusa! ' : '';
+    if (!canManage && !isOwnerOfParticipant(actor)) return;
+    if (activeContest.phase !== 'appeal' || activeContest.participants.length === 0) return;
+    if (performedIdsInCurrentRound.has(actor.id)) {
       setFeedback({
-        kind: 'success',
-        text: `${prefix}${actor.name} usa ${lastEntry.moveName}: ${lastEntry.successes} succ.${
-          lastEntry.crowdBonus > 0 ? ` + ${lastEntry.crowdBonus} Applauso!` : ''
-        } (${lastEntry.totalPoints} pt totali). ${lastEntry.noteIt}`,
+        kind: 'error',
+        text: `${actor.name} si è già esibito nel round corrente.`,
       });
-    }
-  };
-
-  const handleAwardRibbon = async (targetPlayerId?: string) => {
-    if (!activeContest) return;
-    setBusyAction(true);
-    setFeedback(null);
-    const res = isLive
-      ? await awardRoomContestRibbon(targetPlayerId)
-      : awardLocalContestRibbon();
-    setBusyAction(false);
-    if (!res.ok) {
-      setFeedback({ kind: 'error', text: 'Impossibile consegnare il Fiocco al momento.' });
       return;
     }
-    setFeedback({
-      kind: 'success',
-      text: `Fiocco consegnato: ${res.ribbonName || activeContest.awardedRibbonName || 'Fiocco Gara'}!`,
+
+    const committedBonus = parseClampedDraft(
+      appealBonusDraft ?? undefined,
+      appealBonusDice,
+      -2,
+      4,
+    );
+    setAppealBonusDice(committedBonus);
+    setAppealBonusDraft(null);
+
+    await runBusyAction(async () => {
+      setFeedback(null);
+      const input = {
+        participantId: actor.id,
+        move,
+        ...(overrideCategory ? { overrideCategory } : {}),
+        ...(jamTargetId ? { applyJamToParticipantId: jamTargetId } : {}),
+        bonusDice: committedBonus,
+      };
+      let updated: ContestState | null = null;
+      let errorText: string | undefined;
+      if (isLive) {
+        const res = await rollRoomContestAppeal(input);
+        if (!res.ok || !res.contest) {
+          errorText = res.errorIt;
+        } else {
+          updated = res.contest;
+        }
+      } else {
+        const prevContest = activeContest;
+        const localUpdated = rollLocalContestAppeal(input);
+        if (localUpdated && localUpdated.appeals.length > prevContest.appeals.length) {
+          const reconciled = reconcileContestRoundAfterAppeal(prevContest, localUpdated);
+          updated = reconciled !== localUpdated ? setLocalActiveContest(reconciled) : localUpdated;
+        } else {
+          errorText = 'Non è il turno di questo partecipante o la Gara è conclusa.';
+        }
+      }
+
+      if (!updated) {
+        setFeedback({
+          kind: 'error',
+          text: errorText || 'Errore durante l’esibizione.',
+        });
+        return;
+      }
+      const lastEntry = updated.appeals[updated.appeals.length - 1];
+      setJamTargetId('');
+      setOverrideCategory('');
+      setAppealBonusDice(0);
+      setAppealBonusDraft(null);
+      setSelectedMoveId('');
+      setShowAllMovesSearch(false);
+
+      if (lastEntry) {
+        const prefix = updated.phase === 'results' ? 'Gara conclusa! ' : '';
+        setFeedback({
+          kind: 'success',
+          text: `${prefix}${actor.name} usa ${lastEntry.moveName}: ${lastEntry.successes} succ.${
+            lastEntry.crowdBonus > 0 ? ` + ${lastEntry.crowdBonus} Applauso!` : ''
+          } (${lastEntry.totalPoints} pt totali). ${lastEntry.noteIt}`,
+        });
+      }
     });
   };
 
-  // --- Helper: check ownership ---
-  const isOwnerOfParticipant = (p: ContestParticipant): boolean => {
-    if (!isLive) return true;
-    return Boolean(p.ownerPlayerId && p.ownerPlayerId === myPlayerId);
+  const handleAwardRibbon = async (
+    targetPlayerId: string | undefined,
+    isNpcWin: boolean,
+  ) => {
+    if (!activeContest || !canManage) return;
+    if (isLive && isNpcWin && !targetPlayerId) {
+      setFeedback({
+        kind: 'error',
+        text: 'Vincitore PNG: seleziona esplicitamente un giocatore destinatario prima di consegnare il Fiocco.',
+      });
+      return;
+    }
+    if (!isLive && isNpcWin && !localNpcAwardAllowed) {
+      setFeedback({
+        kind: 'error',
+        text: 'Vincitore PNG: conferma esplicitamente l’assegnazione al tuo Allenatore per procedere.',
+      });
+      return;
+    }
+
+    await runBusyAction(async () => {
+      setFeedback(null);
+      const res = isLive
+        ? await awardRoomContestRibbon(targetPlayerId)
+        : awardLocalContestRibbon();
+      if (!res.ok) {
+        const errText = 'errorIt' in res && typeof res.errorIt === 'string' ? res.errorIt : undefined;
+        setFeedback({
+          kind: 'error',
+          text: errText || 'Impossibile consegnare il Fiocco al momento.',
+        });
+        return;
+      }
+      setAwardTargetState({ contestId: '', playerId: '' });
+      setLocalNpcAwardState({ contestId: '', allowed: false });
+      setFeedback({
+        kind: 'success',
+        text: `Fiocco consegnato: ${res.ribbonName || activeContest.awardedRibbonName || 'Fiocco Gara'}!`,
+      });
+    });
   };
 
-  // --- Computed Contest View Models ---
-  const standings = useMemo(
-    () => (activeContest ? computeContestStandings(activeContest) : []),
-    [activeContest],
-  );
+  const safeTurnIndex =
+    activeContest && activeContest.participants.length > 0
+      ? Math.max(
+          0,
+          Math.min(
+            activeContest.participants.length - 1,
+            Number.isFinite(activeContest.activeTurnIndex)
+              ? Math.trunc(activeContest.activeTurnIndex)
+              : 0,
+          ),
+        )
+      : -1;
 
   const activeParticipant =
-    activeContest && activeContest.phase === 'appeal'
-      ? activeContest.participants[activeContest.activeTurnIndex] ?? activeContest.participants[0] ?? null
+    activeContest && activeContest.phase === 'appeal' && safeTurnIndex >= 0
+      ? (activeContest.participants[safeTurnIndex] ?? null)
       : null;
 
   const activePokemonInstance = activeParticipant
-    ? findPokemonByRefId(activeParticipant.refId)
+    ? findPokemonByRefId(activeParticipant.refId, activeParticipant.ownerPlayerId)
     : null;
 
   const activeKnownMoves: MoveData[] = useMemo(() => {
@@ -588,7 +982,7 @@ export function ContestView({ data }: { data: GameData | null }) {
                         </div>
                         <div className="mt-1.5 flex flex-wrap gap-1.5">
                           {CATEGORY_ORDER.map((cat) => {
-                            const meta = CONTEST_CATEGORIES_META[cat];
+                            const meta = getCategoryMeta(cat);
                             return (
                               <span
                                 key={cat}
@@ -616,6 +1010,8 @@ export function ContestView({ data }: { data: GameData | null }) {
       );
     }
 
+    const setupCatMeta = getCategoryMeta(category);
+
     return (
       <section className="mx-auto max-w-5xl space-y-5 px-3 py-5 sm:px-6">
         <div className="pr-card-editorial">
@@ -637,13 +1033,13 @@ export function ContestView({ data }: { data: GameData | null }) {
                 <span
                   className="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-bold"
                   style={{
-                    borderColor: CONTEST_CATEGORIES_META[category].color,
-                    color: CONTEST_CATEGORIES_META[category].color,
-                    backgroundColor: `${CONTEST_CATEGORIES_META[category].color}1f`,
+                    borderColor: setupCatMeta.color,
+                    color: setupCatMeta.color,
+                    backgroundColor: `${setupCatMeta.color}1f`,
                   }}
                 >
                   <ContestCategoryIcon category={category} size={14} />
-                  {CONTEST_CATEGORIES_META[category].labelIt}
+                  {setupCatMeta.labelIt}
                 </span>
                 <RankBadge rank={rank} />
               </div>
@@ -707,11 +1103,12 @@ export function ContestView({ data }: { data: GameData | null }) {
                 <select
                   value={rank}
                   onChange={(e) => handleRankChange(e.target.value as RankId)}
+                  aria-label="Rango Gara"
                   className="pr-input"
                 >
                   {RANK_ORDER.map((r) => (
                     <option key={r} value={r}>
-                      {RANK_CONFIGS[r].nameIt}
+                      {getRankConfig(r).nameIt}
                     </option>
                   ))}
                 </select>
@@ -727,6 +1124,7 @@ export function ContestView({ data }: { data: GameData | null }) {
                       key={r}
                       type="button"
                       aria-pressed={maxRounds === r}
+                      aria-label={`Imposta ${r} round di esibizione`}
                       onClick={() => setMaxRounds(r)}
                       className="font-mono-num min-h-9 flex-1 rounded-xl border px-2 py-2 text-xs font-bold transition-colors"
                       style={
@@ -757,13 +1155,14 @@ export function ContestView({ data }: { data: GameData | null }) {
               </span>
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
                 {CATEGORY_ORDER.map((cat) => {
-                  const meta = CONTEST_CATEGORIES_META[cat];
+                  const meta = getCategoryMeta(cat);
                   const selected = category === cat;
                   return (
                     <button
                       key={cat}
                       type="button"
                       aria-pressed={selected}
+                      aria-label={`Seleziona categoria ${meta.labelIt}`}
                       onClick={() => setCategory(cat)}
                       style={{
                         borderColor: selected ? meta.color : 'var(--pr-border)',
@@ -779,7 +1178,7 @@ export function ContestView({ data }: { data: GameData | null }) {
                 })}
               </div>
               <p className="mt-2 text-[11px] text-[var(--pr-text-muted)]">
-                {CONTEST_CATEGORIES_META[category].descriptionIt}
+                {setupCatMeta.descriptionIt}
               </p>
             </div>
           </div>
@@ -879,10 +1278,14 @@ export function ContestView({ data }: { data: GameData | null }) {
                         </div>
                         <button
                           type="button"
+                          aria-pressed={isAdded}
+                          aria-label={
+                            isAdded
+                              ? `Rimuovi ${name} dalla Gara`
+                              : `Aggiungi ${name} alla Gara`
+                          }
                           onClick={() => toggleDraftCandidate(draftItem)}
-                          className={`min-h-8 shrink-0 text-xs ${
-                            isAdded ? 'pr-btn-secondary px-2.5 py-1.5' : 'pr-btn-secondary px-2.5 py-1.5'
-                          }`}
+                          className="pr-btn-secondary min-h-8 shrink-0 px-2.5 py-1.5 text-xs"
                           style={
                             isAdded
                               ? {
@@ -962,7 +1365,7 @@ export function ContestView({ data }: { data: GameData | null }) {
                                 {name}
                               </div>
                               <div className="truncate text-[10px] text-[var(--pr-text-muted)]">
-                                {item.ownerName} • {CONTEST_CATEGORIES_META[category].labelIt}:{' '}
+                                {item.ownerName} • {setupCatMeta.labelIt}:{' '}
                                 <span className="font-mono-num font-bold text-[var(--pr-text)]">
                                   {social[category]}
                                 </span>
@@ -971,6 +1374,12 @@ export function ContestView({ data }: { data: GameData | null }) {
                           </div>
                           <button
                             type="button"
+                            aria-pressed={isAdded}
+                            aria-label={
+                              isAdded
+                                ? `Rimuovi ${name} dalla Gara`
+                                : `Aggiungi ${name} alla Gara`
+                            }
                             onClick={() => toggleDraftCandidate(draftItem)}
                             className="shrink-0 rounded-md border px-2 py-1 text-[11px] font-semibold transition-colors"
                             style={
@@ -1034,29 +1443,50 @@ export function ContestView({ data }: { data: GameData | null }) {
                 </div>
 
                 <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-6">
-                  {CATEGORY_ORDER.map((cat) => (
-                    <label key={cat} className="block">
-                      <span className="inline-flex max-w-full items-center gap-0.5 truncate text-[10px] text-[var(--pr-text-muted)]">
-                        <span style={{ color: CONTEST_CATEGORIES_META[cat].color }}>
-                          <ContestCategoryIcon category={cat} size={10} />
+                  {CATEGORY_ORDER.map((cat) => {
+                    const catInfo = getCategoryMeta(cat);
+                    return (
+                      <label key={cat} className="block">
+                        <span className="inline-flex max-w-full items-center gap-0.5 truncate text-[10px] text-[var(--pr-text-muted)]">
+                          <span style={{ color: catInfo.color }}>
+                            <ContestCategoryIcon category={cat} size={10} />
+                          </span>
+                          <span className="truncate">{catInfo.labelIt}</span>
                         </span>
-                        <span className="truncate">{CONTEST_CATEGORIES_META[cat].labelIt}</span>
-                      </span>
-                      <input
-                        type="number"
-                        min={1}
-                        max={5}
-                        value={rivalSocialStats[cat]}
-                        onChange={(e) =>
-                          setRivalSocialStats((prev) => ({
-                            ...prev,
-                            [cat]: clampStat(Number(e.target.value), 1, 5),
-                          }))
-                        }
-                        className="pr-input font-mono-num mt-0.5 px-2 py-1 text-xs font-bold"
-                      />
-                    </label>
-                  ))}
+                        <input
+                          type="number"
+                          min={1}
+                          max={5}
+                          aria-label={`${catInfo.labelIt} rivale PNG`}
+                          value={rivalSocialDrafts[cat] ?? String(rivalSocialStats[cat])}
+                          onChange={(e) =>
+                            setRivalSocialDrafts((prev) => ({
+                              ...prev,
+                              [cat]: e.target.value,
+                            }))
+                          }
+                          onBlur={() => {
+                            const committed = parseClampedDraft(
+                              rivalSocialDrafts[cat],
+                              rivalSocialStats[cat],
+                              1,
+                              5,
+                            );
+                            setRivalSocialStats((prev) => ({
+                              ...prev,
+                              [cat]: committed,
+                            }));
+                            setRivalSocialDrafts((prev) => {
+                              const next = { ...prev };
+                              delete next[cat];
+                              return next;
+                            });
+                          }}
+                          className="pr-input font-mono-num mt-0.5 px-2 py-1 text-xs font-bold"
+                        />
+                      </label>
+                    );
+                  })}
                   <label className="block">
                     <span className="inline-flex max-w-full items-center gap-0.5 truncate text-[10px] text-[var(--pr-text-muted)]">
                       <Sparkles className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
@@ -1066,8 +1496,19 @@ export function ContestView({ data }: { data: GameData | null }) {
                       type="number"
                       min={0}
                       max={5}
-                      value={rivalPerform}
-                      onChange={(e) => setRivalPerform(clampStat(Number(e.target.value), 0, 5))}
+                      aria-label="Abilità Esibire rivale PNG"
+                      value={rivalPerformDraft ?? String(rivalPerform)}
+                      onChange={(e) => setRivalPerformDraft(e.target.value)}
+                      onBlur={() => {
+                        const committed = parseClampedDraft(
+                          rivalPerformDraft ?? undefined,
+                          rivalPerform,
+                          0,
+                          5,
+                        );
+                        setRivalPerform(committed);
+                        setRivalPerformDraft(null);
+                      }}
                       className="pr-input font-mono-num mt-0.5 px-2 py-1 text-xs font-bold"
                     />
                   </label>
@@ -1131,12 +1572,12 @@ export function ContestView({ data }: { data: GameData | null }) {
                               {p.name}
                             </div>
                             <div className="truncate text-[10px] text-[var(--pr-text-muted)]">
-                              {p.ownerName} • {CONTEST_CATEGORIES_META[category].labelIt}:{' '}
+                              {p.ownerName} • {setupCatMeta.labelIt}:{' '}
                               <span
                                 className="font-mono-num font-bold"
                                 style={{ color: 'var(--pr-accent-gold)' }}
                               >
-                                {p.socialStats[category]}
+                                {p.socialStats?.[category] ?? 1}
                               </span>
                             </div>
                           </div>
@@ -1148,17 +1589,44 @@ export function ContestView({ data }: { data: GameData | null }) {
                               type="number"
                               min={0}
                               max={5}
-                              value={p.performSkill}
-                              onChange={(e) => updateDraftPerform(p.key, Number(e.target.value))}
+                              aria-label={`Abilità Esibire per ${p.name}`}
+                              value={draftPerformDrafts[p.key] ?? String(p.performSkill)}
+                              onChange={(e) =>
+                                setDraftPerformDrafts((prev) => ({
+                                  ...prev,
+                                  [p.key]: e.target.value,
+                                }))
+                              }
+                              onBlur={() => {
+                                const committed = parseClampedDraft(
+                                  draftPerformDrafts[p.key],
+                                  p.performSkill,
+                                  0,
+                                  5,
+                                );
+                                updateDraftPerform(p.key, committed);
+                                setDraftPerformDrafts((prev) => {
+                                  const next = { ...prev };
+                                  delete next[p.key];
+                                  return next;
+                                });
+                              }}
                               className="pr-input font-mono-num w-12 px-1.5 py-0.5 text-center text-xs font-bold"
                             />
                           </label>
                           <button
                             type="button"
                             aria-label={`Rimuovi ${p.name}`}
-                            onClick={() =>
-                              setDraftParticipants((prev) => prev.filter((item) => item.key !== p.key))
-                            }
+                            onClick={() => {
+                              updateDraftParticipants((prev) =>
+                                prev.filter((item) => item.key !== p.key),
+                              );
+                              setDraftPerformDrafts((prev) => {
+                                const next = { ...prev };
+                                delete next[p.key];
+                                return next;
+                              });
+                            }}
                             className="pr-btn-ghost rounded-lg p-1.5 hover:text-[var(--pr-accent-crimson)]"
                           >
                             <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
@@ -1200,13 +1668,15 @@ export function ContestView({ data }: { data: GameData | null }) {
   }
 
   // --- Active Contest (introduction / appeal / results) ---
-  const catMeta = CONTEST_CATEGORIES_META[activeContest.category];
+  const catMeta = getCategoryMeta(activeContest.category);
   const phases: Array<{ id: 'introduction' | 'appeal' | 'results'; label: string }> = [
     { id: 'introduction', label: '1. Introduzione' },
     { id: 'appeal', label: '2. Esibizione' },
     { id: 'results', label: '3. Premiazione' },
   ];
-  const allIntroDone = activeContest.participants.every((p) => Boolean(p.introCompleted));
+  const allIntroDone =
+    activeContest.participants.length > 0 &&
+    activeContest.participants.every((p) => Boolean(p.introCompleted));
   const winnerParticipant =
     standings.find((p) => p.id === activeContest.winnerParticipantId) ?? standings[0] ?? null;
   const ribbonName =
@@ -1214,8 +1684,20 @@ export function ContestView({ data }: { data: GameData | null }) {
     buildContestRibbonName(activeContest.title, activeContest.category, activeContest.rank);
 
   const livePlayersList = isLive && roomDoc ? Object.values(roomDoc.players ?? {}) : [];
-  const effectiveAwardTargetId =
-    awardTargetPlayerId || winnerParticipant?.ownerPlayerId || '';
+  const winnerOwnerPlayerId = isLive
+    ? winnerParticipant?.ownerPlayerId &&
+      roomDoc?.players?.[winnerParticipant.ownerPlayerId]
+      ? winnerParticipant.ownerPlayerId
+      : ''
+    : winnerParticipant &&
+        (winnerParticipant.ownerPlayerId === 'local-player' ||
+          localTeam.some((poke) => poke.instanceId === winnerParticipant.refId))
+      ? 'local-player'
+      : '';
+  const isNpcWinner = Boolean(winnerParticipant && !winnerOwnerPlayerId);
+  const effectiveAwardTargetId = isLive
+    ? winnerOwnerPlayerId || awardTargetPlayerId
+    : winnerOwnerPlayerId;
 
   return (
     <section className="mx-auto max-w-6xl space-y-5 px-3 py-4 sm:px-6 sm:py-5">
@@ -1302,6 +1784,7 @@ export function ContestView({ data }: { data: GameData | null }) {
                     </button>
                     <button
                       type="button"
+                      disabled={busyAction}
                       onClick={() => setConfirmClose(false)}
                       className="pr-btn-secondary px-2.5 py-1.5 text-xs"
                     >
@@ -1311,6 +1794,8 @@ export function ContestView({ data }: { data: GameData | null }) {
                 ) : (
                   <button
                     type="button"
+                    disabled={busyAction}
+                    aria-label="Chiudi o annulla Gara"
                     onClick={() => setConfirmClose(true)}
                     className="pr-btn-secondary px-3 py-1.5 text-xs hover:text-[var(--pr-accent-crimson)]"
                   >
@@ -1429,7 +1914,7 @@ export function ContestView({ data }: { data: GameData | null }) {
             {canManage && (
               <button
                 type="button"
-                disabled={busyAction}
+                disabled={busyAction || activeContest.participants.length === 0}
                 onClick={handleAdvanceToAppeal}
                 className="inline-flex min-h-8 items-center gap-1 rounded-lg border px-3 py-1.5 text-xs font-bold transition-opacity hover:opacity-85 disabled:opacity-50"
                 style={
@@ -1437,7 +1922,7 @@ export function ContestView({ data }: { data: GameData | null }) {
                     ? {
                         borderColor: 'var(--pr-accent-emerald)',
                         backgroundColor: 'var(--pr-accent-emerald)',
-                        color: '#0b1410',
+                        color: 'var(--pr-on-emerald)',
                       }
                     : {
                         borderColor: 'color-mix(in oklab, var(--pr-accent-gold) 48%, transparent)',
@@ -1490,7 +1975,7 @@ export function ContestView({ data }: { data: GameData | null }) {
                           </span>
                           {catMeta.labelIt}:{' '}
                           <strong className="font-mono-num text-[var(--pr-text)]">
-                            {p.socialStats[activeContest.category]}
+                            {p.socialStats?.[activeContest.category] ?? 1}
                           </strong>
                         </span>
                         <span className="pr-panel-inset px-1.5 py-0.5 text-[var(--pr-text-muted)]">
@@ -1526,13 +2011,30 @@ export function ContestView({ data }: { data: GameData | null }) {
                             type="number"
                             min={-4}
                             max={6}
-                            value={bonusVal}
+                            value={introBonusDraftById[p.id] ?? String(bonusVal)}
                             onChange={(e) =>
-                              setIntroBonusById((prev) => ({
+                              setIntroBonusDraftById((prev) => ({
                                 ...prev,
-                                [p.id]: clampStat(Number(e.target.value), -4, 6),
+                                [p.id]: e.target.value,
                               }))
                             }
+                            onBlur={() => {
+                              const committed = parseClampedDraft(
+                                introBonusDraftById[p.id],
+                                bonusVal,
+                                -4,
+                                6,
+                              );
+                              setIntroBonusById((prev) => ({
+                                ...prev,
+                                [p.id]: committed,
+                              }));
+                              setIntroBonusDraftById((prev) => {
+                                const next = { ...prev };
+                                delete next[p.id];
+                                return next;
+                              });
+                            }}
                             aria-label={`Bonus dadi per ${p.name}`}
                             className="font-mono-num w-10 bg-transparent text-center font-bold text-[var(--pr-text)] focus:outline-none"
                           />
@@ -1562,6 +2064,11 @@ export function ContestView({ data }: { data: GameData | null }) {
       )}
 
       {/* PHASE 2: APPEAL */}
+      {activeContest.phase === 'appeal' && !activeParticipant && (
+        <div className="pr-card p-6 text-center text-sm text-[var(--pr-text-muted)]">
+          Nessun partecipante disponibile nella fase Esibizione.
+        </div>
+      )}
       {activeContest.phase === 'appeal' && activeParticipant && (
         <div className="grid gap-5 lg:grid-cols-3">
           <div className="space-y-4 lg:col-span-2">
@@ -1606,15 +2113,21 @@ export function ContestView({ data }: { data: GameData | null }) {
                     <label className="block text-[11px] text-[var(--pr-text-muted)]">
                       <span className="mb-1 block">Cambia turno (Master)</span>
                       <select
-                        value={activeContest.activeTurnIndex}
+                        value={safeTurnIndex >= 0 ? safeTurnIndex : ''}
+                        disabled={busyAction || activeContest.participants.length === 0}
+                        aria-label="Cambia turno attivo della Gara"
                         onChange={(e) => handleChangeActiveTurn(Number(e.target.value))}
-                        className="pr-input py-1.5 text-xs font-semibold"
+                        className="pr-input py-1.5 text-xs font-semibold disabled:opacity-50"
                       >
-                        {activeContest.participants.map((p, idx) => (
-                          <option key={p.id} value={idx}>
-                            {idx + 1}. {p.name} ({p.ownerName})
-                          </option>
-                        ))}
+                        {activeContest.participants.map((p, idx) => {
+                          const alreadyDone = performedIdsInCurrentRound.has(p.id);
+                          return (
+                            <option key={p.id} value={idx} disabled={alreadyDone}>
+                              {idx + 1}. {p.name} ({p.ownerName})
+                              {alreadyDone ? ' — Già esibito' : ''}
+                            </option>
+                          );
+                        })}
                       </select>
                     </label>
                   )}
@@ -1646,6 +2159,7 @@ export function ContestView({ data }: { data: GameData | null }) {
                   {activeKnownMoves.length > 0 && (
                     <button
                       type="button"
+                      aria-pressed={showAllMovesSearch}
                       onClick={() => setShowAllMovesSearch((v) => !v)}
                       className="pr-btn-secondary min-h-8 px-2.5 py-1 text-[11px]"
                     >
@@ -1660,7 +2174,7 @@ export function ContestView({ data }: { data: GameData | null }) {
                   <div className="grid gap-2 sm:grid-cols-2">
                     {activeKnownMoves.map((move) => {
                       const detectedCat = getMoveContestCategory(move);
-                      const detectedMeta = CONTEST_CATEGORIES_META[detectedCat];
+                      const detectedMeta = getCategoryMeta(detectedCat);
                       const matchesContest = detectedCat === activeContest.category;
                       const isRepeated = move.id === activeParticipant.lastMoveId;
                       const isSelected = selectedMoveId === move.id;
@@ -1668,6 +2182,7 @@ export function ContestView({ data }: { data: GameData | null }) {
                         <button
                           key={move.id}
                           type="button"
+                          aria-pressed={isSelected}
                           onClick={() => {
                             setSelectedMoveId(move.id);
                             setOverrideCategory('');
@@ -1750,6 +2265,7 @@ export function ContestView({ data }: { data: GameData | null }) {
                           value={moveSearch}
                           onChange={(e) => setMoveSearch(e.target.value)}
                           placeholder="Cerca mossa per nome..."
+                          aria-label="Cerca mossa per nome"
                           className="pr-input py-2 pl-8 pr-3 text-xs placeholder:text-[var(--pr-text-subtle)]"
                         />
                       </div>
@@ -1764,7 +2280,7 @@ export function ContestView({ data }: { data: GameData | null }) {
                         <option value="all">Tutte le categorie</option>
                         {CATEGORY_ORDER.map((cat) => (
                           <option key={cat} value={cat}>
-                            {CONTEST_CATEGORIES_META[cat].labelIt}
+                            {getCategoryMeta(cat).labelIt}
                           </option>
                         ))}
                       </select>
@@ -1772,7 +2288,7 @@ export function ContestView({ data }: { data: GameData | null }) {
                     <div className="grid max-h-56 gap-1.5 overflow-y-auto pr-1 sm:grid-cols-2">
                       {filteredAllMoves.map((move) => {
                         const detectedCat = getMoveContestCategory(move);
-                        const detectedMeta = CONTEST_CATEGORIES_META[detectedCat];
+                        const detectedMeta = getCategoryMeta(detectedCat);
                         const isSelected = selectedMoveId === move.id;
                         const matchesContest = detectedCat === activeContest.category;
                         const isRepeated = move.id === activeParticipant.lastMoveId;
@@ -1780,6 +2296,7 @@ export function ContestView({ data }: { data: GameData | null }) {
                           <button
                             key={move.id}
                             type="button"
+                            aria-pressed={isSelected}
                             onClick={() => {
                               setSelectedMoveId(move.id);
                               setOverrideCategory('');
@@ -1847,19 +2364,20 @@ export function ContestView({ data }: { data: GameData | null }) {
                     </span>
                     <select
                       value={overrideCategory}
+                      aria-label="Override categoria mossa"
                       onChange={(e) => setOverrideCategory(e.target.value as ContestCategory | '')}
                       className="pr-input py-1.5 text-xs"
                     >
                       <option value="">
                         Auto (
                         {selectedMove
-                          ? CONTEST_CATEGORIES_META[getMoveContestCategory(selectedMove)].labelIt
+                          ? getCategoryMeta(getMoveContestCategory(selectedMove)).labelIt
                           : 'Rilevata'}
                         )
                       </option>
                       {CATEGORY_ORDER.map((cat) => (
                         <option key={cat} value={cat}>
-                          {CONTEST_CATEGORIES_META[cat].labelIt}
+                          {getCategoryMeta(cat).labelIt}
                         </option>
                       ))}
                     </select>
@@ -1871,6 +2389,7 @@ export function ContestView({ data }: { data: GameData | null }) {
                     </span>
                     <select
                       value={jamTargetId}
+                      aria-label="Seleziona rivale da intralciare"
                       onChange={(e) => setJamTargetId(e.target.value)}
                       className="pr-input py-1.5 text-xs"
                     >
@@ -1893,8 +2412,19 @@ export function ContestView({ data }: { data: GameData | null }) {
                       type="number"
                       min={-2}
                       max={4}
-                      value={appealBonusDice}
-                      onChange={(e) => setAppealBonusDice(clampStat(Number(e.target.value), -2, 4))}
+                      aria-label="Bonus o malus dadi esibizione"
+                      value={appealBonusDraft ?? String(appealBonusDice)}
+                      onChange={(e) => setAppealBonusDraft(e.target.value)}
+                      onBlur={() => {
+                        const committed = parseClampedDraft(
+                          appealBonusDraft ?? undefined,
+                          appealBonusDice,
+                          -2,
+                          4,
+                        );
+                        setAppealBonusDice(committed);
+                        setAppealBonusDraft(null);
+                      }}
                       className="pr-input font-mono-num py-1.5 text-xs font-bold"
                     />
                   </label>
@@ -1902,15 +2432,21 @@ export function ContestView({ data }: { data: GameData | null }) {
 
                 <button
                   type="button"
-                  disabled={busyAction || !selectedMove}
+                  disabled={
+                    busyAction ||
+                    !selectedMove ||
+                    performedIdsInCurrentRound.has(activeParticipant.id)
+                  }
                   onClick={() => selectedMove && handleRollAppeal(activeParticipant, selectedMove)}
                   className="pr-btn-primary w-full py-3 text-sm font-bold"
                 >
                   <D6SuccessIcon size={16} />
                   <span>
-                    {selectedMove
-                      ? `Esegui Esibizione con ${selectedMove.nameIt || selectedMove.name}!`
-                      : 'Seleziona una mossa per esibirti'}
+                    {performedIdsInCurrentRound.has(activeParticipant.id)
+                      ? `${activeParticipant.name} si è già esibito in questo round`
+                      : selectedMove
+                        ? `Esegui Esibizione con ${selectedMove.nameIt || selectedMove.name}!`
+                        : 'Seleziona una mossa per esibirti'}
                   </span>
                 </button>
               </div>
@@ -1967,8 +2503,19 @@ export function ContestView({ data }: { data: GameData | null }) {
                           size="sm"
                         />
                         <div className="min-w-0">
-                          <div className="font-display truncate text-xs font-bold text-[var(--pr-text)]">
-                            {p.name}
+                          <div className="font-display flex items-center gap-1.5 truncate text-xs font-bold text-[var(--pr-text)]">
+                            <span className="truncate">{p.name}</span>
+                            {performedIdsInCurrentRound.has(p.id) && (
+                              <span
+                                className="shrink-0 rounded px-1 py-0.5 text-[9px] font-bold"
+                                style={{
+                                  backgroundColor: 'var(--pr-accent-emerald)',
+                                  color: 'var(--pr-on-emerald)',
+                                }}
+                              >
+                                Già esibito
+                              </span>
+                            )}
                           </div>
                           <div className="font-mono-num text-[10px] text-[var(--pr-text-muted)]">
                             Intro {p.introScore} + Esib. {p.appealScore}
@@ -2001,7 +2548,7 @@ export function ContestView({ data }: { data: GameData | null }) {
                     const actor = activeContest.participants.find(
                       (p) => p.id === entry.participantId,
                     );
-                    const mMeta = CONTEST_CATEGORIES_META[entry.moveCategory];
+                    const mMeta = getCategoryMeta(entry.moveCategory);
                     return (
                       <div
                         key={entry.id}
@@ -2133,37 +2680,75 @@ export function ContestView({ data }: { data: GameData | null }) {
                   </div>
                 ) : canManage ? (
                   <div className="space-y-3">
-                    {isLive && winnerParticipant && !winnerParticipant.ownerPlayerId && (
+                    {isNpcWinner && (
                       <div
                         className="flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs text-[var(--pr-text)]"
                         style={{
-                          borderColor: 'color-mix(in oklab, var(--pr-accent-gold) 40%, transparent)',
-                          backgroundColor: 'color-mix(in oklab, var(--pr-accent-gold) 10%, transparent)',
+                          borderColor: 'color-mix(in oklab, var(--pr-accent-gold) 45%, transparent)',
+                          backgroundColor: 'color-mix(in oklab, var(--pr-accent-gold) 12%, transparent)',
                         }}
                       >
-                        <span>
-                          Vittoria del rivale PNG — oppure assegna comunque il Fiocco a un giocatore:
-                        </span>
-                        <select
-                          value={awardTargetPlayerId}
-                          onChange={(e) => setAwardTargetPlayerId(e.target.value)}
-                          className="pr-input w-auto py-1 text-xs"
-                        >
-                          <option value="">Seleziona giocatore...</option>
-                          {livePlayersList.map((pl) => (
-                            <option key={pl.playerId} value={pl.playerId}>
-                              {pl.trainerName}
-                            </option>
-                          ))}
-                        </select>
+                        <div className="flex items-start gap-2">
+                          <AlertTriangle
+                            className="mt-0.5 h-4 w-4 shrink-0"
+                            style={{ color: 'var(--pr-accent-gold)' }}
+                            aria-hidden="true"
+                          />
+                          <span>
+                            {isLive
+                              ? 'Vincitore PNG senza giocatore proprietario: consegna automatica bloccata per evitare di assegnare il Fiocco al giocatore sbagliato. Se vuoi assegnarlo comunque, seleziona un giocatore:'
+                              : 'Ha vinto un concorrente PNG: la consegna automatica al tuo Allenatore è bloccata.'}
+                          </span>
+                        </div>
+                        {isLive ? (
+                          <select
+                            value={awardTargetPlayerId}
+                            disabled={busyAction}
+                            aria-label="Seleziona giocatore destinatario del Fiocco"
+                            onChange={(e) => setAwardTargetPlayerId(e.target.value)}
+                            className="pr-input w-auto py-1 text-xs disabled:opacity-50"
+                          >
+                            <option value="">Seleziona giocatore...</option>
+                            {livePlayersList.map((pl) => (
+                              <option key={pl.playerId} value={pl.playerId}>
+                                {pl.trainerName}
+                              </option>
+                            ))}
+                          </select>
+                        ) : (
+                          <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-semibold text-[var(--pr-text)]">
+                            <input
+                              type="checkbox"
+                              checked={localNpcAwardAllowed}
+                              disabled={busyAction}
+                              onChange={(e) =>
+                                setLocalNpcAwardState({
+                                  contestId: activeContestId,
+                                  allowed: e.target.checked,
+                                })
+                              }
+                            />
+                            <span>Assegna comunque il Fiocco al mio Allenatore</span>
+                          </label>
+                        )}
                       </div>
                     )}
                     <button
                       type="button"
-                      disabled={busyAction || (isLive && !effectiveAwardTargetId)}
-                      onClick={() => handleAwardRibbon(effectiveAwardTargetId || undefined)}
-                      className="inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-bold text-slate-950 transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
-                      style={{ backgroundColor: 'var(--pr-accent-gold)' }}
+                      disabled={
+                        busyAction ||
+                        (isLive
+                          ? !effectiveAwardTargetId
+                          : isNpcWinner && !localNpcAwardAllowed)
+                      }
+                      onClick={() =>
+                        handleAwardRibbon(effectiveAwardTargetId || undefined, isNpcWinner)
+                      }
+                      className="inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-bold transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+                      style={{
+                        backgroundColor: 'var(--pr-accent-gold)',
+                        color: 'var(--pr-on-accent)',
+                      }}
                     >
                       <Gift className="h-4 w-4" aria-hidden="true" />
                       <span>Consegna Fiocco al Vincitore</span>
@@ -2213,11 +2798,20 @@ export function ContestView({ data }: { data: GameData | null }) {
                         className="font-mono-num flex h-7 w-7 items-center justify-center rounded-lg text-xs font-black"
                         style={
                           idx === 0
-                            ? { backgroundColor: '#f0b429', color: '#111827' }
+                            ? {
+                                backgroundColor: 'var(--pr-accent-gold)',
+                                color: 'var(--pr-on-accent)',
+                              }
                             : idx === 1
-                              ? { backgroundColor: '#cbd5e1', color: '#0f172a' }
+                              ? {
+                                  backgroundColor: 'var(--pr-accent-sky)',
+                                  color: 'var(--pr-on-sky)',
+                                }
                               : idx === 2
-                                ? { backgroundColor: '#d97706', color: '#ffffff' }
+                                ? {
+                                    backgroundColor: 'var(--pr-accent-violet)',
+                                    color: 'var(--pr-on-violet)',
+                                  }
                                 : {
                                     backgroundColor: 'var(--pr-surface-alt)',
                                     color: 'var(--pr-text-muted)',

@@ -122,7 +122,10 @@ import {
   adjustRoomEggDaysTransaction,
   advanceRoomRoundTransaction,
   applyRoomMedicineTransaction,
+  awardRoomContestRibbonTransaction,
   buildFreshRoomDocument,
+  rollRoomContestAppealTransaction,
+  setRoomActiveContestTransaction,
   buildMasterBattleOptionsFirestoreFields,
   buildPlayerSyncFirestoreFields,
   findExistingPlayerEntry,
@@ -7047,6 +7050,307 @@ describe('Wave 3 — Blocco 3C-1: P8-C09 Uova atomiche & Riposo al Campo self-on
       expect(allowedSelf.affectedCount).toBe(1);
       expect(allowedSelf.affectedNames).toContain('Misty');
       expect(txUpdate).toHaveBeenCalledTimes(1);
+    } finally {
+      useRoomStore.setState({
+        roomCode: null,
+        status: 'disconnected',
+        role: 'player',
+        playerId: '',
+        roomDoc: null,
+        errorMessage: null,
+      });
+    }
+  });
+});
+
+describe('Wave 3 — Blocco 3C-2: Gare Live difensive, turni per round, premio PNG e return strutturati', () => {
+  function hasUndefinedValueDeep(value: unknown): boolean {
+    if (value === undefined) return true;
+    if (Array.isArray(value)) {
+      return value.some((item) => hasUndefinedValueDeep(item));
+    }
+    if (value && typeof value === 'object') {
+      return Object.values(value as Record<string, unknown>).some((v) =>
+        hasUndefinedValueDeep(v),
+      );
+    }
+    return false;
+  }
+
+  function makeContestRoom(): RoomDocument {
+    const doc = buildFreshRoomDocument({
+      roomCode: 'CNT-3C20',
+      hostId: 'master-1',
+      trainerName: 'Master',
+      trainerRank: 'rookie',
+      defenseMode: 'videogame',
+      patchId: 'init-master',
+      now: 1000,
+    });
+    doc.players['master-1'].team = [makeDummyPokemon('mon-m1', 'Bulba', 6, false)];
+    doc.players['player-2'] = {
+      playerId: 'player-2',
+      trainerName: 'Lucinda',
+      trainerRank: 'rookie',
+      role: 'player',
+      team: [makeDummyPokemon('mon-p2', 'Piplup', 6, false)],
+      pcBox: [],
+      money: DEFAULT_ROOM_PLAYER_MONEY,
+      inventory: {},
+      ribbons: [],
+      joinedAt: 1000,
+      updatedAt: 1000,
+      lastPatchId: 'init-p2',
+    };
+    return doc;
+  }
+
+  it('valida stato Gara, impedisce esibizioni duplicate nel round, riconcilia turni fuori ordine e protegge il Fiocco (P8-C10, P8-C11, P8-C13)', async () => {
+    const room = makeContestRoom();
+    const emptyContest = createContestState({
+      title: 'Gara Vuota',
+      category: 'beauty',
+      rank: 'rookie',
+      maxRounds: 1,
+      participants: [],
+    });
+    const rejectedEmpty = applyContestStateInRoomDoc(room, emptyContest, 2000);
+    expect(rejectedEmpty.ok).toBe(false);
+    expect(rejectedEmpty.firestoreFields).toBeUndefined();
+
+    const contest = createContestState({
+      id: 'contest-3c2',
+      title: 'Coppa Smeraldo',
+      category: 'beauty',
+      rank: 'rookie',
+      maxRounds: 1,
+      initialPhase: 'appeal',
+      participants: [
+        {
+          id: 'p-lucinda',
+          refId: 'mon-p2',
+          name: 'Piplup',
+          speciesId: 'bulbasaur',
+          ownerPlayerId: 'player-2',
+          ownerName: 'Lucinda',
+          socialStats: { tough: 2, cool: 2, beauty: 4, cute: 3, clever: 2 },
+          performSkill: 2,
+        },
+        {
+          id: 'p-npc',
+          refId: 'rival-1',
+          name: 'Milotic PNG',
+          speciesId: 'bulbasaur',
+          ownerName: 'Rivale PNG',
+          socialStats: { tough: 2, cool: 2, beauty: 5, cute: 2, clever: 2 },
+          performSkill: 3,
+        },
+      ],
+    });
+    contest.activeTurnIndex = 1;
+    const roomWithContest: RoomDocument = { ...room, activeContest: contest };
+
+    const introWrongPhase = applyContestIntroInRoomDoc(
+      roomWithContest,
+      'p-lucinda',
+      {},
+      2050,
+    );
+    expect(introWrongPhase.ok).toBe(false);
+    expect(introWrongPhase.firestoreFields).toBeUndefined();
+
+    const beautyMove = {
+      id: 'bubble-beam',
+      name: 'Bubble Beam',
+      nameIt: 'Bollaraggio',
+      type: 'Water' as const,
+      category: 'Special' as const,
+    };
+
+    const appeal1 = applyContestAppealInRoomDoc(
+      roomWithContest,
+      { participantId: 'p-npc', move: beautyMove, rng: () => 0.9 },
+      2100,
+    );
+    expect(appeal1.ok).toBe(true);
+    expect(appeal1.finished).toBe(false);
+    expect(appeal1.activeContest?.phase).toBe('appeal');
+    expect(appeal1.activeContest?.activeTurnIndex).toBe(0);
+    expect(hasUndefinedValueDeep(appeal1.firestoreFields)).toBe(false);
+
+    const dupRoom: RoomDocument = { ...room, activeContest: appeal1.activeContest };
+    const duplicateRes = applyContestAppealInRoomDoc(
+      dupRoom,
+      { participantId: 'p-npc', move: beautyMove, rng: () => 0.9 },
+      2150,
+    );
+    expect(duplicateRes.ok).toBe(false);
+    expect(duplicateRes.firestoreFields).toBeUndefined();
+
+    const appeal2 = applyContestAppealInRoomDoc(
+      dupRoom,
+      { participantId: 'p-lucinda', move: beautyMove, rng: () => 0.1 },
+      2200,
+    );
+    expect(appeal2.ok).toBe(true);
+    expect(appeal2.finished).toBe(true);
+    expect(appeal2.activeContest?.phase).toBe('results');
+    expect(appeal2.activeContest?.winnerParticipantId).toBe('p-npc');
+    expect(hasUndefinedValueDeep(appeal2.firestoreFields)).toBe(false);
+
+    const resultsRoom: RoomDocument = { ...room, activeContest: appeal2.activeContest };
+    const npcNoTarget = applyAwardContestRibbonInRoomDoc(
+      resultsRoom,
+      undefined,
+      'rib-npc-1',
+      2300,
+    );
+    expect(npcNoTarget.ok).toBe(false);
+    expect(npcNoTarget.firestoreFields).toBeUndefined();
+
+    const playerWinContest = {
+      ...appeal2.activeContest!,
+      winnerParticipantId: 'p-lucinda',
+    };
+    const priorityAward = applyAwardContestRibbonInRoomDoc(
+      { ...room, activeContest: playerWinContest },
+      'master-1',
+      'rib-prio-1',
+      2350,
+    );
+    expect(priorityAward.ok).toBe(true);
+    expect(priorityAward.firestoreFields?.['players.player-2.ribbons']).toBeDefined();
+    expect(priorityAward.firestoreFields?.['players.master-1.ribbons']).toBeUndefined();
+    expect(hasUndefinedValueDeep(priorityAward.firestoreFields)).toBe(false);
+
+    const txUpdateDouble = vi.fn();
+    const awardedRoom: RoomDocument = {
+      ...room,
+      activeContest: { ...playerWinContest, ribbonAwarded: true },
+    };
+    firestoreMocks.runTransaction.mockImplementationOnce(async (_db, callback) =>
+      callback({
+        get: async () => ({ exists: () => true, data: () => awardedRoom }),
+        update: txUpdateDouble,
+      }),
+    );
+    const doubleTx = await awardRoomContestRibbonTransaction('CNT-3C20', 'player-2');
+    expect(doubleTx.ok).toBe(false);
+    expect(doubleTx.errorIt).toBeTruthy();
+    expect(txUpdateDouble).not.toHaveBeenCalled();
+
+    firestoreMocks.runTransaction.mockImplementationOnce(async (_db, callback) =>
+      callback({
+        get: async () => ({ exists: () => false, data: () => undefined }),
+        update: vi.fn(),
+      }),
+    );
+    const missingAppeal = await rollRoomContestAppealTransaction('CNT-3C20', {
+      participantId: 'p-lucinda',
+      move: beautyMove,
+    });
+    expect(missingAppeal.ok).toBe(false);
+    expect(missingAppeal.errorIt).toBeTruthy();
+  });
+
+  it('restituisce { ok, contest, errorIt } nelle azioni Gara dello store e applica guardie Master/proprietario (P8-M02, P8-C12)', async () => {
+    const room = makeContestRoom();
+    const activeContest = createContestState({
+      id: 'contest-store-3c2',
+      title: 'Coppa Diamante',
+      category: 'cool',
+      rank: 'rookie',
+      maxRounds: 2,
+      initialPhase: 'introduction',
+      participants: [
+        {
+          id: 'p-master',
+          refId: 'mon-m1',
+          name: 'Bulba',
+          speciesId: 'bulbasaur',
+          ownerPlayerId: 'master-1',
+          ownerName: 'Master',
+          socialStats: { tough: 2, cool: 3, beauty: 2, cute: 2, clever: 2 },
+          performSkill: 2,
+        },
+        {
+          id: 'p-lucinda',
+          refId: 'mon-p2',
+          name: 'Piplup',
+          speciesId: 'bulbasaur',
+          ownerPlayerId: 'player-2',
+          ownerName: 'Lucinda',
+          socialStats: { tough: 2, cool: 3, beauty: 2, cute: 2, clever: 2 },
+          performSkill: 2,
+        },
+      ],
+    });
+    room.activeContest = activeContest;
+    firestoreMocks.runTransaction.mockClear();
+
+    try {
+      useRoomStore.setState({
+        roomCode: 'CNT-3C20',
+        status: 'connected',
+        role: 'player',
+        playerId: 'player-2',
+        roomDoc: room,
+        errorMessage: null,
+      });
+
+      const blockedClose = await useRoomStore.getState().setRoomActiveContest(null);
+      expect(blockedClose.ok).toBe(false);
+      expect(blockedClose.errorIt).toBeTruthy();
+
+      const blockedAward = await useRoomStore
+        .getState()
+        .awardRoomContestRibbon('player-2');
+      expect(blockedAward.ok).toBe(false);
+      expect(blockedAward.errorIt).toBeTruthy();
+
+      const blockedOtherIntro = await useRoomStore
+        .getState()
+        .rollRoomContestIntro('p-master', 0, true);
+      expect(blockedOtherIntro.ok).toBe(false);
+      expect(blockedOtherIntro.errorIt).toBeTruthy();
+      expect(firestoreMocks.runTransaction).not.toHaveBeenCalled();
+
+      useRoomStore.setState({
+        roomCode: 'CNT-3C20',
+        status: 'connected',
+        role: 'master',
+        playerId: 'master-1',
+        roomDoc: room,
+        errorMessage: null,
+      });
+
+      firestoreMocks.runTransaction.mockRejectedValueOnce(new Error('network-down'));
+      const failedClose = await useRoomStore.getState().setRoomActiveContest(null);
+      expect(failedClose.ok).toBe(false);
+      expect(failedClose.contest).toBeNull();
+      expect(failedClose.errorIt).toContain('network-down');
+
+      const txUpdateClose = vi.fn();
+      firestoreMocks.runTransaction.mockImplementationOnce(async (_db, callback) =>
+        callback({
+          get: async () => ({ exists: () => true, data: () => room }),
+          update: txUpdateClose,
+        }),
+      );
+      const okClose = await setRoomActiveContestTransaction('CNT-3C20', null);
+      expect(okClose.ok).toBe(true);
+      expect(okClose.activeContest).toBeNull();
+      expect(txUpdateClose).toHaveBeenCalledTimes(1);
+
+      firestoreMocks.runTransaction.mockImplementationOnce(async (_db, callback) =>
+        callback({
+          get: async () => ({ exists: () => true, data: () => room }),
+          update: vi.fn(),
+        }),
+      );
+      const storeClose = await useRoomStore.getState().setRoomActiveContest(null);
+      expect(storeClose.ok).toBe(true);
+      expect(storeClose.contest).toBeNull();
     } finally {
       useRoomStore.setState({
         roomCode: null,
