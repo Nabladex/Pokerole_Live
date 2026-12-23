@@ -1,7 +1,10 @@
 import type {
+  ActiveTransformation,
   MoveData,
   PendingEntryAbilityPrompt,
   PokemonInstance,
+  PokemonSpecies,
+  PokemonTransformSnapshot,
   PokemonType,
   StatModifiers,
   StatusAilmentId,
@@ -110,6 +113,7 @@ export const ABILITY_ID_ALIASES: Record<string, string> = {
   'clear-body': 'corpochiaro',
   'inner-focus': 'forza-interiore',
   forzainteriore: 'forza-interiore',
+  fuocodentro: 'forza-interiore',
   'white-smoke': 'fumo-bianco',
   fumobianco: 'fumo-bianco',
   fumochiaro: 'fumo-bianco',
@@ -208,7 +212,7 @@ const UNIGNORABLE_BY_MOLD_BREAKER = new Set([
   'fantasmanto',
   'gelofaccia',
   'accendilotta',
-  'scudoprisma',
+  'prism-armor',
 ]);
 
 export function isMoldBreakerAbility(source?: AbilitySource): boolean {
@@ -753,9 +757,14 @@ export interface EntryAbilityApplicationResult {
     knownMoveIds: string[];
     volatileAbilityId?: string;
     modifiers?: StatModifiers;
+    transformedState?: PokemonTransformSnapshot;
   };
+  transformedState?: PokemonTransformSnapshot;
+  updatedActor?: PokemonInstance;
   logText: string;
 }
+
+const IMPOSTER_TRANSFORM_MOVE_IDS = new Set(['trasformazione', 'transform']);
 
 /**
  * Pure helper ready for store integration (Blocco 2.3-D): computes the exact
@@ -764,10 +773,14 @@ export interface EntryAbilityApplicationResult {
 export function resolveEntryAbilityApplication(
   prompt: PendingEntryAbilityPrompt,
   options?: {
+    actor?: PokemonInstance;
+    actorSpecies?: PokemonSpecies;
     opponent?: PokemonInstance;
+    opponentSpecies?: PokemonSpecies;
     opponentModifiers?: StatModifiers;
   },
 ): EntryAbilityApplicationResult {
+  const actor = options?.actor;
   const opponent = options?.opponent;
   switch (prompt.effectKind) {
     case 'weather':
@@ -784,11 +797,26 @@ export function resolveEntryAbilityApplication(
         terrainRounds: prompt.terrainRounds,
         logText: prompt.summaryIt,
       };
-    case 'intimidate':
+    case 'intimidate': {
+      const isMultiTargetPrompt =
+        Array.isArray(prompt.targetRefIds) && prompt.targetRefIds.length >= 2;
+      if (opponent && !isMultiTargetPrompt) {
+        if ((opponent.substituteHp ?? 0) > 0) {
+          return {
+            logText: `${prompt.pokemonName} (${prompt.abilityNameIt}): ${opponent.nickname} è protetto da un Sostituto ed è immune a Prepotenza.`,
+          };
+        }
+        if (isImmuneToIntimidate(opponent)) {
+          return {
+            logText: `${prompt.pokemonName} (${prompt.abilityNameIt}): ${opponent.nickname} è immune a Prepotenza.`,
+          };
+        }
+      }
       return {
         opponentStatChanges: { strength: -1 },
         logText: prompt.summaryIt,
       };
+    }
     case 'download':
     case 'intrepid-sword':
     case 'dauntless-shield':
@@ -820,18 +848,95 @@ export function resolveEntryAbilityApplication(
       if (!opponent) {
         return { logText: prompt.summaryIt };
       }
+      if (actor?.transformedState) {
+        return {
+          logText: `${prompt.pokemonName} (${prompt.abilityNameIt}): già trasformato in ${actor.transformedState.copiedName}.`,
+        };
+      }
+      if ((opponent.substituteHp ?? 0) > 0) {
+        return {
+          logText: `${prompt.pokemonName} (${prompt.abilityNameIt}): Trasformazione fallisce perché ${opponent.nickname} è protetto da un Sostituto.`,
+        };
+      }
+      if (opponent.transformedState) {
+        return {
+          logText: `${prompt.pokemonName} (${prompt.abilityNameIt}): Trasformazione fallisce perché ${opponent.nickname} è già trasformato.`,
+        };
+      }
+
       const oppAbility = getEffectiveAbilityId(opponent);
+      const copiedAbilityId = canCopyAbilityWithTrace(oppAbility)
+        ? oppAbility
+        : undefined;
+      const oppSpecies = options?.opponentSpecies;
+      const actorSpecies = options?.actorSpecies;
+
+      const copiedAttributes: PokemonInstance['attributes'] = {
+        ...opponent.attributes,
+        ...(actor ? { vitality: actor.attributes.vitality } : {}),
+      };
+
+      const copiedMoves = [...opponent.knownMoveIds];
+      if (
+        actor &&
+        !copiedMoves.some((m) =>
+          IMPOSTER_TRANSFORM_MOVE_IDS.has(m.trim().toLowerCase()),
+        )
+      ) {
+        const ownTransform = actor.knownMoveIds.find((m) =>
+          IMPOSTER_TRANSFORM_MOVE_IDS.has(m.trim().toLowerCase()),
+        );
+        if (ownTransform) {
+          copiedMoves.push(ownTransform);
+        }
+      }
+
+      const transformedState: PokemonTransformSnapshot = {
+        copiedSpeciesId: opponent.speciesId,
+        copiedName: oppSpecies?.name || opponent.nickname || opponent.speciesId,
+        copiedTypes: oppSpecies ? [...oppSpecies.types] : [],
+        ...(copiedAbilityId ? { copiedAbilityId } : {}),
+        originalSpeciesId: actor ? actor.speciesId : prompt.pokemonId,
+        ...(actorSpecies ? { originalBaseHp: actorSpecies.baseHp } : {}),
+        originalAbilityId: actor ? actor.abilityId : prompt.abilityId,
+        originalMoves: actor ? [...actor.knownMoveIds] : [],
+        originalAttributes: actor
+          ? { ...actor.attributes }
+          : { ...opponent.attributes },
+      };
+
+      const transformSnapshot: NonNullable<
+        EntryAbilityApplicationResult['transformSnapshot']
+      > = {
+        attributes: copiedAttributes,
+        knownMoveIds: copiedMoves,
+        ...(copiedAbilityId ? { volatileAbilityId: copiedAbilityId } : {}),
+        ...(options?.opponentModifiers
+          ? { modifiers: { ...options.opponentModifiers } }
+          : {}),
+        transformedState,
+      };
+
+      let updatedActor: PokemonInstance | undefined;
+      if (actor) {
+        const nextActor: PokemonInstance = {
+          ...actor,
+          attributes: copiedAttributes,
+          knownMoveIds: copiedMoves,
+          transformedState,
+        };
+        if (copiedAbilityId) {
+          nextActor.volatileAbilityId = copiedAbilityId;
+        } else {
+          delete nextActor.volatileAbilityId;
+        }
+        updatedActor = nextActor;
+      }
+
       return {
-        transformSnapshot: {
-          attributes: { ...opponent.attributes },
-          knownMoveIds: [...opponent.knownMoveIds],
-          volatileAbilityId: canCopyAbilityWithTrace(oppAbility)
-            ? oppAbility
-            : undefined,
-          modifiers: options?.opponentModifiers
-            ? { ...options.opponentModifiers }
-            : undefined,
-        },
+        transformSnapshot,
+        transformedState,
+        ...(updatedActor ? { updatedActor } : {}),
         logText: prompt.summaryIt,
       };
     }
@@ -1279,9 +1384,18 @@ const SAFETY_GOGGLES_SLUGS = new Set([
   'safety_goggles',
 ]);
 
+export interface PowderImmunityOptions {
+  activeTransform?:
+    | ActiveTransformation
+    | { kind?: string; teraType?: PokemonType }
+    | null;
+  attacker?: AbilitySource | null;
+}
+
 /**
  * alpha-2.4.S: Checks whether a Pokémon is immune to powder/spore moves
- * (Grass type, Copricapo / Overcoat ability, or Visierafiltrante / Safety Goggles).
+ * (Grass type or active Tera Grass, Copricapo / Overcoat ability respecting
+ * Mold Breaker, or Visierafiltrante / Safety Goggles).
  */
 export function isImmuneToPowderMove(
   pokemon?: Pick<
@@ -1289,16 +1403,29 @@ export function isImmuneToPowderMove(
     'abilityId' | 'volatileAbilityId' | 'heldItem' | 'itemKnockedOff' | 'itemConsumedInBattle' | 'teraType'
   > | null,
   species?: { types?: readonly string[] } | null,
+  options?: PowderImmunityOptions,
 ): boolean {
   if (!pokemon && !species) return false;
-  const activeTypes = pokemon?.teraType
-    ? [pokemon.teraType]
-    : species?.types ?? [];
+  const transform = options?.activeTransform;
+  const activeTeraType =
+    transform &&
+    (transform.kind === 'terastallize' || transform.kind === 'tera') &&
+    transform.teraType
+      ? transform.teraType
+      : undefined;
+  const activeTypes: readonly string[] = activeTeraType
+    ? [activeTeraType]
+    : (species?.types ?? []);
   if (activeTypes.includes('Grass')) {
     return true;
   }
-  if (pokemon && hasAbility(pokemon, 'copricapo', 'overcoat')) {
-    return true;
+  if (pokemon) {
+    const effectiveDefenderAbility = options?.attacker
+      ? getDefenderEffectiveAbilityForAttack(options.attacker, pokemon)
+      : getEffectiveAbilityId(pokemon);
+    if (effectiveDefenderAbility === 'copricapo') {
+      return true;
+    }
   }
   if (
     pokemon?.heldItem &&

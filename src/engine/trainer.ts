@@ -148,25 +148,40 @@ const SOCIAL_KEYS: readonly SocialAttributeKey[] = [
 ];
 
 export function normalizeTrainer(raw: Partial<Trainer>): Trainer {
-  const vitality = Math.min(5, Math.max(1, raw.vitality ?? 2));
-  const insight = Math.min(5, Math.max(1, raw.insight ?? 2));
-  const rank = raw.rank ?? 'rookie';
+  const rawRank = raw.rank;
+  const rank: RankId =
+    typeof rawRank === 'string' && rawRank in RANK_CONFIGS
+      ? (rawRank as RankId)
+      : 'rookie';
   const rankCfg = RANK_CONFIGS[rank];
+  const rawAge = raw.ageGroup;
+  const ageGroup: TrainerAgeGroup =
+    typeof rawAge === 'string' && rawAge in TRAINER_AGE_CONFIGS
+      ? (rawAge as TrainerAgeGroup)
+      : 'teen';
+  const attrCap = 5 + rankCfg.attributeLimitBonus;
+  const clampAttr = (val: unknown, fallback: number): number => {
+    const num = typeof val === 'number' && Number.isFinite(val) ? val : fallback;
+    return Math.min(attrCap, Math.max(1, num));
+  };
+
+  const vitality = clampAttr(raw.vitality, 2);
+  const insight = clampAttr(raw.insight, 2);
   const maxHp = 4 + vitality + rankCfg.flatStatBonus;
   const maxWill = 3 + insight + rankCfg.flatStatBonus;
 
   const existingSkills = raw.skills ?? {};
   const throwVal =
-    typeof existingSkills.throw === 'number'
+    typeof existingSkills.throw === 'number' && Number.isFinite(existingSkills.throw)
       ? existingSkills.throw
       : (raw.throwSkill ?? 2);
 
   const socialAttributes: Record<SocialAttributeKey, number> = {
-    tough: Math.min(5, Math.max(1, raw.socialAttributes?.tough ?? 1)),
-    cool: Math.min(5, Math.max(1, raw.socialAttributes?.cool ?? 1)),
-    beauty: Math.min(5, Math.max(1, raw.socialAttributes?.beauty ?? 1)),
-    cute: Math.min(5, Math.max(1, raw.socialAttributes?.cute ?? 1)),
-    clever: Math.min(5, Math.max(1, raw.socialAttributes?.clever ?? 1)),
+    tough: clampAttr(raw.socialAttributes?.tough, 1),
+    cool: clampAttr(raw.socialAttributes?.cool, 1),
+    beauty: clampAttr(raw.socialAttributes?.beauty, 1),
+    cute: clampAttr(raw.socialAttributes?.cute, 1),
+    clever: clampAttr(raw.socialAttributes?.clever, 1),
   };
 
   const skills: Partial<Record<TrainerSkillKey, number>> = {
@@ -179,12 +194,12 @@ export function normalizeTrainer(raw: Partial<Trainer>): Trainer {
 
   return {
     name: raw.name ?? 'Alex',
-    ageGroup: raw.ageGroup ?? 'teen',
+    ageGroup,
     rank,
     nature: raw.nature ?? 'Audace',
     concept: raw.concept ?? 'Allenatore Esploratore',
-    strength: Math.min(5, Math.max(1, raw.strength ?? 2)),
-    dexterity: Math.min(5, Math.max(1, raw.dexterity ?? 2)),
+    strength: clampAttr(raw.strength, 2),
+    dexterity: clampAttr(raw.dexterity, 2),
     vitality,
     insight,
     throwSkill: skills.throw ?? 0,
@@ -357,12 +372,18 @@ export function rollTrainerSkillCheck(
   const rankCfg = RANK_CONFIGS[trainer.rank];
   const derived = calculateTrainerDerivedStats(trainer);
 
+  const isParalyzed = (trainer.statuses ?? []).some((s) => s.id === 'paralysis');
+  const effDex = isParalyzed
+    ? Math.max(0, trainer.dexterity - 2)
+    : trainer.dexterity;
+
   let attrValue = 1;
   if (input.attribute === 'will') {
     attrValue = derived.maxWill;
+  } else if (input.attribute === 'dexterity') {
+    attrValue = effDex;
   } else if (
     input.attribute === 'strength' ||
-    input.attribute === 'dexterity' ||
     input.attribute === 'vitality' ||
     input.attribute === 'insight'
   ) {
@@ -416,7 +437,10 @@ export function rollTrainerSkillCheck(
   );
   const succeeded = netSuccesses >= requiredSuccesses;
   const isCriticalSuccess = succeeded && netSuccesses >= requiredSuccesses + 3;
-  const isCriticalFailure = !succeeded && netSuccesses <= requiredSuccesses - 3;
+  const isCriticalFailure =
+    !succeeded &&
+    (netSuccesses <= requiredSuccesses - 3 ||
+      (netSuccesses === 0 && diceRoll.successes === 0));
 
   const attrLabel = TRAINER_ATTR_LABELS_IT[input.attribute];
   const parts = [`${attrValue} ${attrLabel}`];
@@ -506,22 +530,23 @@ export function rollPokemonSkillCheck(
   rng: () => number = Math.random,
 ): SkillCheckResult {
   const { pokemon, species, defenseMode } = input;
-  const rankCfg = RANK_CONFIGS[pokemon.rank];
+  const rankCfg = RANK_CONFIGS[pokemon.rank] ?? RANK_CONFIGS.rookie;
   const derived = calculateDerivedStats(pokemon, species, defenseMode);
 
   let attrValue = 1;
   if (input.attribute === 'will') {
     attrValue = derived.maxWill;
+  } else if (input.attribute === 'dexterity') {
+    attrValue = derived.effectiveDexterity;
   } else if (
     input.attribute === 'strength' ||
-    input.attribute === 'dexterity' ||
     input.attribute === 'vitality' ||
     input.attribute === 'special' ||
     input.attribute === 'insight'
   ) {
-    attrValue = pokemon.attributes[input.attribute];
+    attrValue = pokemon.attributes?.[input.attribute] ?? 1;
   } else {
-    attrValue = pokemon.socialAttributes[input.attribute];
+    attrValue = pokemon.socialAttributes?.[input.attribute] ?? 1;
   }
 
   const skillLabel =
@@ -529,7 +554,7 @@ export function rollPokemonSkillCheck(
       ? POKEMON_SKILL_LABELS_IT[input.skill]
       : 'Nessuna';
   const skillValue =
-    input.skill && input.skill !== 'none' ? (pokemon.skills[input.skill] ?? 0) : 0;
+    input.skill && input.skill !== 'none' ? (pokemon.skills?.[input.skill] ?? 0) : 0;
 
   const extraDice = input.extraDice ?? 0;
   const dicePool = Math.max(
@@ -543,7 +568,9 @@ export function rollPokemonSkillCheck(
     input.attribute === 'will'
       ? 0
       : derived.pain.penalty;
-  const confusionPenalty = pokemon.statuses.some((s) => s.id === 'confusion')
+  const confusionPenalty = (pokemon.statuses ?? []).some(
+    (s) => s.id === 'confusion',
+  )
     ? rankCfg.tier <= 3
       ? 1
       : rankCfg.tier <= 6
@@ -559,7 +586,10 @@ export function rollPokemonSkillCheck(
   );
   const succeeded = netSuccesses >= requiredSuccesses;
   const isCriticalSuccess = succeeded && netSuccesses >= requiredSuccesses + 3;
-  const isCriticalFailure = !succeeded && netSuccesses <= requiredSuccesses - 3;
+  const isCriticalFailure =
+    !succeeded &&
+    (netSuccesses <= requiredSuccesses - 3 ||
+      (netSuccesses === 0 && diceRoll.successes === 0));
 
   const attrLabel = POKEMON_ATTR_LABELS_IT[input.attribute];
   const parts = [`${attrValue} ${attrLabel}`];
@@ -891,6 +921,8 @@ export interface TrainerRankPromotionEvaluation {
   ribbonCount: number;
   caughtCount: number;
   reasonIt: string;
+  metCriteria?: string[];
+  masterDiscretionAllowed?: boolean;
 }
 
 const RANK_PROMOTION_THRESHOLDS: Partial<
@@ -909,12 +941,17 @@ export function evaluateTrainerRankPromotion(
   trainer: Trainer,
   team: readonly PokemonInstance[],
   pcBox: readonly PokemonInstance[] = [],
+  options?: { masterOverride?: boolean },
 ): TrainerRankPromotionEvaluation {
-  const currentRank = trainer.rank;
+  const safeTrainer = normalizeTrainer(trainer);
+  const currentRank = safeTrainer.rank;
   const nextRank = getNextRank(currentRank);
-  const badgeCount = Math.max(trainer.badges ?? 0, trainer.badgeList?.length ?? 0);
-  const ribbonCount = trainer.ribbons?.length ?? 0;
-  const syncedDex = syncPokedexFromRoster(trainer.pokedex, team, pcBox);
+  const badgeCount = Math.max(
+    safeTrainer.badges ?? 0,
+    safeTrainer.badgeList?.length ?? 0,
+  );
+  const ribbonCount = safeTrainer.ribbons?.length ?? 0;
+  const syncedDex = syncPokedexFromRoster(safeTrainer.pokedex, team, pcBox);
   const caughtCount = syncedDex.caughtSpeciesIds.length;
 
   if (!nextRank) {
@@ -926,26 +963,49 @@ export function evaluateTrainerRankPromotion(
       ribbonCount,
       caughtCount,
       reasonIt: 'Hai già raggiunto il Rango massimo (Campione).',
+      metCriteria: [],
+      masterDiscretionAllowed: false,
     };
   }
 
   const req = RANK_PROMOTION_THRESHOLDS[nextRank] ?? { minBadges: 0, minCaught: 0 };
-  const missing: string[] = [];
-  if (badgeCount < req.minBadges) {
-    missing.push(`${req.minBadges - badgeCount} Medaglie`);
+  const metCriteria: string[] = [];
+  const suggestions: string[] = [];
+
+  if (req.minBadges > 0) {
+    if (badgeCount >= req.minBadges) {
+      metCriteria.push(`${badgeCount}/${req.minBadges} Medaglie`);
+    } else {
+      suggestions.push(`${req.minBadges} Medaglie (hai ${badgeCount})`);
+    }
   }
-  if (caughtCount < req.minCaught) {
-    missing.push(`${req.minCaught - caughtCount} catture Pokédex`);
+  if (req.minCaught > 0) {
+    if (caughtCount >= req.minCaught) {
+      metCriteria.push(`${caughtCount}/${req.minCaught} catture Pokédex`);
+    } else {
+      suggestions.push(`${req.minCaught} catture Pokédex (hai ${caughtCount})`);
+    }
   }
-  if ((req.minRibbons ?? 0) > ribbonCount) {
-    missing.push(`${(req.minRibbons ?? 0) - ribbonCount} Fiocchi`);
+  if ((req.minRibbons ?? 0) > 0) {
+    const minRibbons = req.minRibbons ?? 0;
+    if (ribbonCount >= minRibbons) {
+      metCriteria.push(`${ribbonCount}/${minRibbons} Fiocchi`);
+    } else {
+      suggestions.push(`${minRibbons} Fiocchi (hai ${ribbonCount})`);
+    }
   }
 
+  const hasApplicableCriteria =
+    req.minBadges > 0 || req.minCaught > 0 || (req.minRibbons ?? 0) > 0;
+  const milestoneMet = !hasApplicableCriteria || metCriteria.length > 0;
+  const masterOverride = Boolean(options?.masterOverride);
   const nextLabel = RANK_CONFIGS[nextRank]?.nameIt ?? nextRank;
-  const canPromote = missing.length === 0;
-  const reasonIt = canPromote
-    ? `Requisiti soddisfatti per promuovere l'Allenatore a ${nextLabel} (${badgeCount} Medaglie, ${caughtCount} catture, ${ribbonCount} Fiocchi).`
-    : `Per salire a ${nextLabel} mancano: ${missing.join(', ')} (attuale: ${badgeCount} Medaglie, ${caughtCount} catture, ${ribbonCount} Fiocchi).`;
+  const canPromote = milestoneMet || masterOverride;
+  const reasonIt = milestoneMet
+    ? `Traguardo suggerito raggiunto per promuovere l'Allenatore a ${nextLabel} (${metCriteria.join(' · ') || 'requisiti soddisfatti'}).`
+    : masterOverride
+      ? `Promozione a ${nextLabel} autorizzata a discrezione del Master (${badgeCount} Medaglie, ${caughtCount} catture, ${ribbonCount} Fiocchi).`
+      : `Per salire a ${nextLabel} raggiungi almeno uno dei traguardi suggeriti: ${suggestions.join(' oppure ')} (o approvazione del Master).`;
 
   return {
     canPromote,
@@ -955,6 +1015,8 @@ export function evaluateTrainerRankPromotion(
     ribbonCount,
     caughtCount,
     reasonIt,
+    metCriteria,
+    masterDiscretionAllowed: true,
   };
 }
 

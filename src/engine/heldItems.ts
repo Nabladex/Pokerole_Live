@@ -51,6 +51,7 @@ export const HELD_ITEM_EFFECTS: Record<string, HeldItemEffect> = {
   'palla-fumo': { smokeBall: true },
   erbachiara: { whiteHerb: true },
   mentalerba: { mentalHerb: true },
+  vigorerba: { powerHerb: true },
   palloncino: { airBalloon: true },
   vulneropolizza: { weaknessPolicy: true },
   'creta-luce': { lightClay: true },
@@ -236,12 +237,12 @@ export function tryTriggerHeldBerry(
     const updatedPokemon: PokemonInstance = {
       ...pokemon,
       currentHp: nextHp,
-      heldItem: undefined,
       itemConsumedInBattle: true,
       ...(pokemon.lethalDamage !== undefined || nextLethal > 0
         ? { lethalDamage: nextLethal }
         : {}),
     };
+    delete updatedPokemon.heldItem;
 
     return {
       triggered: true,
@@ -252,7 +253,8 @@ export function tryTriggerHeldBerry(
   }
 
   if (trigger === 'status_ailment') {
-    if (pokemon.statuses.length === 0) {
+    const currentStatuses = Array.isArray(pokemon.statuses) ? pokemon.statuses : [];
+    if (currentStatuses.length === 0) {
       return {
         triggered: false,
         consumedItemId: null,
@@ -264,9 +266,9 @@ export function tryTriggerHeldBerry(
     const updatedPokemon: PokemonInstance = {
       ...pokemon,
       statuses: [],
-      heldItem: undefined,
       itemConsumedInBattle: true,
     };
+    delete updatedPokemon.heldItem;
 
     return {
       triggered: true,
@@ -353,14 +355,15 @@ export function tryTriggerWhiteHerb(
 
   const itemName = itemsMap?.[heldId]?.nameIt ?? 'Erbachiara';
   const labels = clearedChannels.map((k) => STAT_MODIFIER_LABELS_IT[k] ?? k);
+  const updatedPokemon: PokemonInstance = {
+    ...pokemon,
+    itemConsumedInBattle: true,
+  };
+  delete updatedPokemon.heldItem;
   return {
     triggered: true,
     consumedItemId: heldId,
-    updatedPokemon: {
-      ...pokemon,
-      heldItem: undefined,
-      itemConsumedInBattle: true,
-    },
+    updatedPokemon,
     updatedModifiers: nextModifiers,
     clearedChannels,
     logText: `${pokemon.nickname} consuma automaticamente ${itemName} e ripristina: ${labels.join(', ')}!`,
@@ -427,9 +430,9 @@ export function tryTriggerMentalHerb(
 
   updatedPokemon = {
     ...updatedPokemon,
-    heldItem: undefined,
     itemConsumedInBattle: true,
   };
+  delete updatedPokemon.heldItem;
   const itemName = itemsMap?.[heldId]?.nameIt ?? 'Mentalerba';
   return {
     triggered: true,

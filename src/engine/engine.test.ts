@@ -5,16 +5,29 @@ import typeChartData from '../../public/data/typeChart.json';
 import abilitiesData from '../../public/data/abilities.json';
 import itemsData from '../../public/data/items.json';
 import { isHeldItemActive } from './heldItems';
-import { isItemRemovableByKnockOff } from './moveFormulas';
+import {
+  isItemRemovableByKnockOff,
+  resolveDynamicMoveBonus,
+  resolveSpecialDamageFormula,
+  resolveSpecialPostMoveEffects,
+} from './moveFormulas';
+import {
+  MAX_DEFENSE_STAT,
+  clampCombatStat,
+  clampDefenseStat,
+  getEffectivePhysicalAttribute,
+} from './ranks';
 import type { PokemonInstance } from '../types';
 import {
   canUseMoveAsPriorityReaction,
   checkEmergencyExitTrigger,
   checkStatusImmunityByAbility,
+  getDefenderEffectiveAbilityForAttack,
   getEffectiveAbilityId,
   getTypeRedirectAbility,
   hasTelepathyAbility,
   isImmuneToIndirectDamage,
+  isImmuneToIntimidate,
   isImmuneToPowderMove,
   resolveEntryAbilityApplication,
   resolveStanceChangeBeforeMove,
@@ -105,6 +118,7 @@ import {
   deriveCaptureFlagsFromSceneClock,
   detectMoveMultiHit,
   detectMoveRecoil,
+  detectMoveTwoTurn,
   evolvePokemon,
   executeItemTrade,
   executeMoneyTransfer,
@@ -145,12 +159,14 @@ import {
   normalizeAbilityId,
   normalizeSceneClock,
   normalizeTrainer,
+  pickSpeciesForHabitat,
   probabilityAtLeastSuccesses,
   processEndOfRoundStatuses,
   rankUpPokemon,
   recruitWildByFriendship,
   rememberMoveWithTp,
   resolveEntryHazardsOnSwitch,
+  resolveFreezeIceBlockDamage,
   resolveMultiHitAttack,
   resolveOneHpSurvival,
   resolveOpposedSkillCheck,
@@ -187,6 +203,8 @@ import {
   rollTurnTrackerInitiatives,
   canUserRespondToPendingReaction,
   resolveArenaTurnBannerState,
+  getActionPenaltySummary,
+  isMasterControlledActor,
   getNextActionNumberForEntry,
   isOverRoundActionLimit,
   isOverRoundSwitchLimit,
@@ -227,9 +245,12 @@ import {
   applyTransformToPokemon,
   revertTransformOnPokemon,
   clearSwitchResetVolatiles,
+  adjustInventory,
+  getBallFetchPostBattleBall,
   resolveBallFetchRecovery,
 } from './index';
 import {
+  HELD_ITEM_EFFECTS,
   applyVitaminToPokemon,
   getHeldItemBattleMetadata,
   getHeldItemWarnings,
@@ -893,7 +914,8 @@ describe('Combat Engine (combat.ts)', () => {
     expect(combinedDebuffPara.effectiveDexterity).toBe(0);
 
     // Badly Poisoned escalates by +1 each round
-    const p1 = inflictStatus(rattata, speciesMap.rattata, 'poison');
+    const healthyRattata = { ...rattata, currentHp: 12 };
+    const p1 = inflictStatus(healthyRattata, speciesMap.rattata, 'poison');
     const p2 = inflictStatus(p1.updatedPokemon, speciesMap.rattata, 'poison');
     expect(p2.appliedId).toBe('badlyPoisoned');
     const round1 = processEndOfRoundStatuses(p2.updatedPokemon);
@@ -1930,10 +1952,10 @@ describe('alpha-1.0.S Blocco 2: Riparo, Manovre Neutrali, Sfide Ambientali, Diso
   it('resolves Neutral Maneuvers, Disobedience checks, and Environmental Challenges', () => {
     const pika = createPokemonFromSpecies(
       speciesMap.pikachu,
-      'advanced',
+      'rookie',
       movesMap,
     );
-    pika.loyalty = 1;
+    pika.loyalty = 3;
     const trainer = normalizeTrainer({
       rank: 'starter',
       socialAttributes: { cool: 3, tough: 1, beauty: 1, cute: 1, clever: 1 },
@@ -1942,13 +1964,15 @@ describe('alpha-1.0.S Blocco 2: Riparo, Manovre Neutrali, Sfide Ambientali, Diso
 
     const disob = getDisobedienceStatus(pika, trainer.rank);
     expect(disob.required).toBe(true);
-    expect(disob.difficulty).toBeGreaterThanOrEqual(2);
+    expect(disob.level).toBe('low');
+    expect(disob.difficulty).toBe(3);
 
     const obeyRoll = rollDisobedienceCheck(
       trainer,
       pika,
-      seqRng([6, 6, 6, 6, 6]),
+      seqRng([6, 6, 6]),
     );
+    expect(obeyRoll.dicePool).toBe(3);
     expect(obeyRoll.obeys).toBe(true);
 
     const pkmnMan = rollPokemonManeuver(
@@ -2749,7 +2773,7 @@ describe('alpha-1.1.S Blocco 3: SceneClock, Cattura Automatica, Promemoria Abili
     p2.currentHp = 2;
     p2.lethalDamage = 4;
 
-    // Camp rest without consuming food leaves food untouched and reduces lethalDamage by 2
+    // Camp rest without consuming food leaves food untouched and reduces lethalDamage by 1 (Corebook pp. 65, 67, 76)
     const campNoFood = runPartyRest(
       trainer,
       [p1, p2],
@@ -2759,8 +2783,8 @@ describe('alpha-1.1.S Blocco 3: SceneClock, Cattura Automatica, Promemoria Abili
     );
     expect(campNoFood.foodConsumed).toBe(0);
     expect(getInventoryCount(campNoFood.updatedTrainer, 'cibo-pokemon')).toBe(1);
-    expect(campNoFood.updatedTeam[0].lethalDamage).toBe(1);
-    expect(campNoFood.updatedTeam[1].lethalDamage).toBe(2);
+    expect(campNoFood.updatedTeam[0].lethalDamage).toBe(2);
+    expect(campNoFood.updatedTeam[1].lethalDamage).toBe(3);
     expect(campNoFood.updatedTrainer.megaCharges).toBe(10);
 
     // Pokémon Center rest heals everything, clears lethalDamage to 0, and consumes 0 food
@@ -3040,14 +3064,14 @@ describe('alpha-2.0.S Blocco 2.0-A & 2.0-B: Trasformazioni, Bacche, Vigore/Focal
     expect(vestWarn.length).toBeGreaterThan(0);
   });
 
-  it('resolves 1 HP survival (Vigore / Focalnastro) at full HP only and Conchinella healing (2.0-B)', () => {
+  it('resolves 1 HP survival (Vigore 1/Scena / Focalnastro any HP>=1) and centralized Conchinella healing (2.0-B / Corebook 3.0)', () => {
     const geodude = createPokemonFromSpecies(
       speciesMap.geodude,
       'rookie',
       movesMap,
       { abilityId: 'vigore' },
     );
-    // Vigore at full HP -> survives at 1 HP without consuming item
+    // Vigore at full HP -> survives at 1 HP once per Scene without consuming item
     const sturdyRes = resolveOneHpSurvival(
       geodude,
       speciesMap.geodude,
@@ -3058,30 +3082,44 @@ describe('alpha-2.0.S Blocco 2.0-A & 2.0-B: Trasformazioni, Bacche, Vigore/Focal
     expect(sturdyRes.survivedAtOneHp).toBe(true);
     expect(sturdyRes.resultingHp).toBe(1);
     expect(sturdyRes.sturdyTriggered).toBe(true);
+    expect(sturdyRes.sturdyUsedThisScene).toBe(true);
     expect(sturdyRes.consumeFocusSash).toBe(false);
     expect(sturdyRes.logNoteIt).toContain('Vigore');
 
-    // Vigore below full HP -> faints normally
-    const woundedGeodude = { ...geodude, currentHp: geodude.currentHp - 1 };
-    const sturdyFail = resolveOneHpSurvival(
+    // Corebook 3.0 (P1-D01): Vigore works from any HP >= 1 once per Scene, then fails when sturdyUsedThisScene is true
+    const woundedGeodude = { ...geodude, currentHp: Math.max(1, geodude.currentHp - 1) };
+    const sturdyWounded = applyDamageToPokemon(
       woundedGeodude,
       speciesMap.geodude,
       99,
       'videogame',
       { itemsMap },
     );
-    expect(sturdyFail.survivedAtOneHp).toBe(false);
-    expect(sturdyFail.resultingHp).toBe(0);
+    expect(sturdyWounded.sturdyTriggered).toBe(true);
+    expect(sturdyWounded.updatedPokemon.currentHp).toBe(1);
+    expect(sturdyWounded.updatedPokemon.sturdyUsedThisScene).toBe(true);
 
-    // Focalnastro at full HP -> survives at 1 HP and marks sash consumed
+    const sturdySecondHit = applyDamageToPokemon(
+      sturdyWounded.updatedPokemon,
+      speciesMap.geodude,
+      99,
+      'videogame',
+      { itemsMap },
+    );
+    expect(sturdySecondHit.sturdyTriggered).toBe(false);
+    expect(sturdySecondHit.fainted).toBe(true);
+    expect(sturdySecondHit.updatedPokemon.currentHp).toBe(0);
+
+    // Corebook 3.0 p. 131 (P1-D02): Focalnastro works from any HP >= 1 (single use) and deletes heldItem
     const pika = createPokemonFromSpecies(
       speciesMap.pikachu,
       'rookie',
       movesMap,
     );
     pika.heldItem = 'focalnastro';
+    const woundedPika = { ...pika, currentHp: Math.max(1, pika.currentHp - 1) };
     const sashRes = applyDamageToPokemon(
-      pika,
+      woundedPika,
       speciesMap.pikachu,
       99,
       'videogame',
@@ -3091,12 +3129,12 @@ describe('alpha-2.0.S Blocco 2.0-A & 2.0-B: Trasformazioni, Bacche, Vigore/Focal
     expect(sashRes.consumeFocusSash).toBe(true);
     expect(sashRes.updatedPokemon.currentHp).toBe(1);
     expect(sashRes.updatedPokemon.heldItem).toBeUndefined();
+    expect('heldItem' in sashRes.updatedPokemon).toBe(false);
     expect(sashRes.survivalNoteIt).toContain('Focalnastro');
 
-    // Focalnastro below full HP -> does NOT trigger
-    const woundedPika = { ...pika, currentHp: pika.currentHp - 1 };
+    // After Focalnastro is consumed, next lethal hit faints normally
     const sashFail = applyDamageToPokemon(
-      woundedPika,
+      sashRes.updatedPokemon,
       speciesMap.pikachu,
       99,
       'videogame',
@@ -3106,7 +3144,7 @@ describe('alpha-2.0.S Blocco 2.0-A & 2.0-B: Trasformazioni, Bacche, Vigore/Focal
     expect(sashFail.fainted).toBe(true);
     expect(sashFail.updatedPokemon.currentHp).toBe(0);
 
-    // Conchinella healing in rollDamage when damage > 0
+    // Corebook 3.0 (P1-M02): Conchinella healing is centralized in resolvePostMoveEffects (not duplicated in rollDamage)
     const charmander = createPokemonFromSpecies(
       speciesMap.charmander,
       'rookie',
@@ -3131,8 +3169,15 @@ describe('alpha-2.0.S Blocco 2.0-A & 2.0-B: Trasformazioni, Bacche, Vigore/Focal
       seqRng([6, 5, 4, 2]),
     );
     expect(dmgWithBell.finalDamage).toBeGreaterThan(0);
-    expect(dmgWithBell.shellBellHealToAttacker).toBe(1);
-    expect(dmgWithBell.shellBellNote).toContain('Conchinella');
+    expect(dmgWithBell.shellBellHealToAttacker).toBeUndefined();
+    const postBellHit = resolvePostMoveEffects({
+      move: movesMap.ember,
+      damageDealt: dmgWithBell.finalDamage,
+      attacker: charmander,
+      defender: bulbasaur,
+      itemsMap,
+    });
+    expect(postBellHit.shellBellHealHp).toBe(1);
 
     // Conchinella does NOT heal when damage == 0 (resisted)
     const squirtle = createPokemonFromSpecies(
@@ -3154,6 +3199,14 @@ describe('alpha-2.0.S Blocco 2.0-A & 2.0-B: Trasformazioni, Bacche, Vigore/Focal
     );
     expect(zeroDmgBell.finalDamage).toBe(0);
     expect(zeroDmgBell.shellBellHealToAttacker).toBeUndefined();
+    const postBellZero = resolvePostMoveEffects({
+      move: movesMap.ember,
+      damageDealt: zeroDmgBell.finalDamage,
+      attacker: charmander,
+      defender: squirtle,
+      itemsMap,
+    });
+    expect(postBellZero.shellBellHealHp).toBe(0);
   });
 
   it('resolves post-move effects deterministically: Drain, Shell Bell, Weather+Rock, Terrain, Screens, Hazards, Pivot & Volatile badges (2.0-B)', () => {
@@ -4224,8 +4277,8 @@ describe('alpha-2.2.S - Flusso Lotta Zero Clic', () => {
       { ownerId: 'p1', side: 'players', rng: () => 0.5 },
     );
     expect(trainerEntry.entityKind).toBe('trainer');
-    expect(trainerEntry.baseInitiative).toBe(5);
-    expect(trainerEntry.initiativeTotal).toBe(5 + trainerEntry.initiativeDie);
+    expect(trainerEntry.baseInitiative).toBe(4);
+    expect(trainerEntry.initiativeTotal).toBe(4 + trainerEntry.initiativeDie);
 
     const tracker = upsertCombatantInTracker(
       createDefaultTurnTracker(1),
@@ -4283,11 +4336,11 @@ describe('alpha-2.2.S - Flusso Lotta Zero Clic', () => {
       choiceLockedMoveId: 'azione',
     });
     const cleaned = cleanPokemonAfterBattle(dirty);
-    expect(cleaned.chargingMove).toBeNull();
-    expect(cleaned.outOfRange).toBeNull();
-    expect(cleaned.flinched).toBe(false);
-    expect(cleaned.trappedRounds).toBe(0);
-    expect(cleaned.choiceLockedMoveId).toBeNull();
+    expect(cleaned.chargingMove).toBeUndefined();
+    expect(cleaned.outOfRange).toBeUndefined();
+    expect(cleaned.flinched).toBeUndefined();
+    expect(cleaned.trappedRounds).toBeUndefined();
+    expect(cleaned.choiceLockedMoveId).toBeUndefined();
     // Persistent fields preserved
     expect(cleaned.currentHp).toBe(3);
     expect(cleaned.currentWill).toBe(2);
@@ -4644,7 +4697,8 @@ describe('alpha-2.3.S Blocco A - Formule Mosse Speciali & Campo', () => {
       attackerMaxHp: 8,
     });
     expect(ghostCurse.applyCurseToDefender).toBe(true);
-    expect(ghostCurse.attackerSelfHpCost).toBe(4);
+    expect(ghostCurse.attackerSelfHpCost ?? 0).toBeGreaterThanOrEqual(0);
+    expect(ghostCurse.attackerSelfHpCost ?? 0).toBeLessThanOrEqual(4);
 
     const normalCurse = resolvePostMoveEffects({
       move: mkMove({ id: 'maledizione', nameIt: 'Maledizione', category: 'Support' }),
@@ -4676,17 +4730,17 @@ describe('alpha-2.3.S Blocco A - Formule Mosse Speciali & Campo', () => {
       vitaminHpBonus: 2,
     });
     const cleaned = cleanPokemonAfterBattle(dirty);
-    expect(cleaned.itemKnockedOff).toBe(false);
-    expect(cleaned.isSeeded).toBe(false);
-    expect(cleaned.isCursed).toBe(false);
-    expect(cleaned.isInfatuated).toBe(false);
-    expect(cleaned.tauntedRounds).toBe(0);
-    expect(cleaned.encoreRounds).toBe(0);
+    expect(cleaned.itemKnockedOff).toBeUndefined();
+    expect(cleaned.isSeeded).toBeUndefined();
+    expect(cleaned.isCursed).toBeUndefined();
+    expect(cleaned.isInfatuated).toBeUndefined();
+    expect(cleaned.tauntedRounds).toBeUndefined();
+    expect(cleaned.encoreRounds).toBeUndefined();
     expect(cleaned.volatileAbilityId).toBeUndefined();
-    expect(cleaned.disguiseBroken).toBe(false);
-    expect(cleaned.iceFaceBroken).toBe(false);
+    expect(cleaned.disguiseBroken).toBeUndefined();
+    expect(cleaned.iceFaceBroken).toBeUndefined();
     expect(cleaned.bladeFormeActive).toBeUndefined();
-    expect(cleaned.emergencyExitTriggered).toBe(false);
+    expect(cleaned.emergencyExitTriggered).toBeUndefined();
     expect(cleaned.lastDamageTakenThisRound).toBeUndefined();
     expect(cleaned.heldItem).toBe('avanzi');
     expect(cleaned.vitaminBoosts).toEqual({ strength: 1 });
@@ -5737,7 +5791,8 @@ describe('alpha-2.3.S - Integrazione Incrociata Mosse, Abilità & Oggetti', () =
     expect(defActive.effectiveSpDefense).toBe(defKnocked.effectiveSpDefense + 1);
 
     const evoCleaned = cleanPokemonAfterBattle(evoKnocked);
-    expect(evoCleaned.itemKnockedOff).toBe(false);
+    expect(evoCleaned.itemKnockedOff).toBeUndefined();
+    expect('itemKnockedOff' in evoCleaned).toBe(false);
     expect(evoCleaned.heldItem).toBe('eviolite');
     expect(calculateDerivedStats(evoCleaned, sp, 'videogame').effectiveDefense).toBe(
       defActive.effectiveDefense,
@@ -5753,7 +5808,8 @@ describe('alpha-2.3.S - Integrazione Incrociata Mosse, Abilità & Oggetti', () =
     expect(eorKnocked.updatedPokemon.heldItem).toBe('avanzi');
 
     const leftCleaned = cleanPokemonAfterBattle(eorKnocked.updatedPokemon);
-    expect(leftCleaned.itemKnockedOff).toBe(false);
+    expect(leftCleaned.itemKnockedOff).toBeUndefined();
+    expect('itemKnockedOff' in leftCleaned).toBe(false);
     const eorRestored = processEndOfRoundStatuses(leftCleaned, sp, 'videogame', {
       itemsMap: itemsById,
     });
@@ -6195,7 +6251,7 @@ describe('alpha-2.4.S - Lotte Multiple 2v2 & Orde (multiBattle)', () => {
     expect(plan.activeTargetIds).toEqual(['f2', 'f3']);
     const willCharges = plan.items.filter((i) => i.chargeWillPointOnce);
     expect(willCharges).toHaveLength(1);
-    expect(willCharges[0].targetRefId).toBe('f2');
+    expect(willCharges[0].targetRefId).toBe('f1');
 
     const aggregated = aggregateMultiTargetOutcome({
       attacker,
@@ -6602,7 +6658,8 @@ describe('v3.0.0 Blocco 3.0-A - Rifinitura Combattimento & Raccattapalle', () =>
       targetModifiers: { special: 2 },
     });
     expect(okRes.ok).toBe(true);
-    expect(okRes.updatedActor.speciesId).toBe('charizard');
+    expect(okRes.updatedActor.speciesId).toBe('ditto');
+    expect(okRes.updatedActor.transformedState?.copiedSpeciesId).toBe('charizard');
     expect(okRes.updatedActor.currentHp).toBe(5);
     expect(okRes.updatedActor.attributes.vitality).toBe(2);
     expect(okRes.updatedActor.attributes.special).toBe(5);
@@ -6631,8 +6688,12 @@ describe('v3.0.0 Blocco 3.0-A - Rifinitura Combattimento & Raccattapalle', () =>
     expect(cleaned.perishSongRounds).toBeUndefined();
   });
 
-  it('Raccattapalle: recupera la prima Poké Ball fallita una sola volta per lotta se senza strumento attivo', () => {
-    const yamper = mkMon('yamper', { abilityId: 'raccattapalle', currentHp: 8 });
+  it('Raccattapalle (Corebook 3.0): recupera Poké Ball distrutte senza limite 1/lotta né blocco strumento ed espone ball post-lotta per Rango', () => {
+    const yamper = mkMon('yamper', {
+      abilityId: 'raccattapalle',
+      rank: 'standard',
+      currentHp: 8,
+    });
 
     // Nessun trigger se la cattura riesce
     expect(
@@ -6643,9 +6704,20 @@ describe('v3.0.0 Blocco 3.0-A - Rifinitura Combattimento & Raccattapalle', () =>
       }).triggered,
     ).toBe(false);
 
-    // Primo fallimento -> recupera
+    // Nessun trigger se la Ball fallita NON è stata distrutta (ballDestroyed: false)
+    expect(
+      resolveBallFetchRecovery({
+        captureSucceeded: false,
+        ballDestroyed: false,
+        thrownBallId: 'ultra-ball',
+        activeAllies: [{ refId: 'y1', pokemon: yamper }],
+      }).triggered,
+    ).toBe(false);
+
+    // Primo fallimento critico (ball distrutta) -> recupera ed espone ball post-lotta di Rango Standard
     const first = resolveBallFetchRecovery({
       captureSucceeded: false,
+      ballDestroyed: true,
       thrownBallId: 'ultra-ball',
       activeAllies: [{ refId: 'y1', pokemon: yamper }],
     });
@@ -6653,29 +6725,35 @@ describe('v3.0.0 Blocco 3.0-A - Rifinitura Combattimento & Raccattapalle', () =>
     expect(first.allyRefId).toBe('y1');
     expect(first.recoveredBallId).toBe('ultra-ball');
     expect(first.nextTriggeredRefIds).toEqual(['y1']);
+    expect(first.postBattleBallId).toBe('great-ball');
+    expect(first.postBattleBallRank).toBe('standard');
 
-    // Secondo fallimento nella stessa lotta -> nessun trigger
+    // Secondo fallimento critico nella stessa lotta -> scatta comunque (nessun limite 1/lotta)
     const second = resolveBallFetchRecovery({
       captureSucceeded: false,
+      ballDestroyed: true,
       thrownBallId: 'great-ball',
       activeAllies: [{ refId: 'y1', pokemon: yamper }],
       alreadyTriggeredRefIds: first.nextTriggeredRefIds,
     });
-    expect(second.triggered).toBe(false);
+    expect(second.triggered).toBe(true);
+    expect(second.recoveredBallId).toBe('great-ball');
 
-    // Nessun trigger se tiene già uno strumento attivo
+    // Scatta anche se il Pokémon tiene già uno strumento attivo
     const holding = mkMon('yamper2', {
       abilityId: 'ball-fetch',
       heldItem: 'avanzi',
+      rank: 'ace',
       currentHp: 8,
     });
-    expect(
-      resolveBallFetchRecovery({
-        captureSucceeded: false,
-        thrownBallId: 'poke-ball',
-        activeAllies: [{ refId: 'y2', pokemon: holding }],
-      }).triggered,
-    ).toBe(false);
+    const third = resolveBallFetchRecovery({
+      captureSucceeded: false,
+      ballDestroyed: true,
+      thrownBallId: 'poke-ball',
+      activeAllies: [{ refId: 'y2', pokemon: holding }],
+    });
+    expect(third.triggered).toBe(true);
+    expect(third.postBattleBallId).toBe('ultra-ball');
   });
 });
 
@@ -7428,11 +7506,4412 @@ describe('Blocco 3.1-A: fix evoluzioni cross-linea e nomi selvatici puliti', () 
   });
 });
 
+describe('Wave 2 — Blocco 2A: Dati Oggetti, Tipi, Strumenti, Cattura & Trasformazioni', () => {
+  const itemsList = itemsData as ItemData[];
+  const itemsMap = Object.fromEntries(itemsList.map((it) => [it.id, it])) as Record<
+    string,
+    ItemData
+  >;
 
+  it('P2-C04 / P2-D01: items.json contiene tutte le Pietre Evolutive mancanti + Pietraovale senza ID duplicati', () => {
+    expect(new Set(itemsList.map((it) => it.id)).size).toBe(itemsList.length);
 
+    const requiredStoneIds = [
+      'pietrasolare',
+      'pietragelo',
+      'pietrabrillo',
+      'pietralbore',
+      'neropietra',
+      'pietraovale',
+    ];
+    for (const id of requiredStoneIds) {
+      const entry = itemsMap[id];
+      expect(entry).toBeDefined();
+      expect(entry.category).toBe('evolution');
+      expect(entry.isEvolutionStone).toBe(true);
+      expect(entry.inBattleUsable).toBe(false);
+      expect(entry.nameIt.trim().length).toBeGreaterThan(0);
+    }
+  });
 
+  it('P2-M14 / P2-M15 / P2-N09: Vigorerba registrata, nessun heldItem: undefined e guardia su statuses non-array', () => {
+    expect(HELD_ITEM_EFFECTS.vigorerba?.powerHerb).toBe(true);
 
+    const pika = createPokemonFromSpecies(speciesMap.pikachu, 'rookie', movesMap);
+    const derived = calculateDerivedStats(pika, speciesMap.pikachu, 'videogame');
 
+    // Auto-berry HP: chiave heldItem rimossa (Firestore-safe)
+    const berryHpRes = tryTriggerHeldBerry(
+      { ...pika, currentHp: Math.floor(derived.maxHp / 2), heldItem: 'baccacedro' },
+      speciesMap.pikachu,
+      'videogame',
+      itemsMap,
+    );
+    expect(berryHpRes.triggered).toBe(true);
+    expect('heldItem' in berryHpRes.updatedPokemon).toBe(false);
 
+    // Auto-berry status: guardia su statuses non-array + rimozione chiave heldItem
+    const malformedMon = {
+      ...pika,
+      heldItem: 'baccaprugna',
+      statuses: undefined as unknown as PokemonInstance['statuses'],
+    };
+    const safeNoCrash = tryTriggerHeldBerry(
+      malformedMon,
+      speciesMap.pikachu,
+      'videogame',
+      itemsMap,
+    );
+    expect(safeNoCrash.triggered).toBe(false);
 
+    const berryStatusRes = tryTriggerHeldBerry(
+      {
+        ...pika,
+        heldItem: 'baccaprugna',
+        statuses: [{ id: 'burn1', roundsElapsed: 0, treatmentSuccesses: 0 }],
+      },
+      speciesMap.pikachu,
+      'videogame',
+      itemsMap,
+    );
+    expect(berryStatusRes.triggered).toBe(true);
+    expect('heldItem' in berryStatusRes.updatedPokemon).toBe(false);
 
+    // White Herb & Mental Herb: rimozione pulita chiave heldItem
+    const whiteRes = tryTriggerWhiteHerb(
+      { ...pika, heldItem: 'erbachiara' },
+      { defense: -2, spDefense: -2 },
+      itemsMap,
+    );
+    expect(whiteRes.triggered).toBe(true);
+    expect('heldItem' in whiteRes.updatedPokemon).toBe(false);
+
+    const mentalRes = tryTriggerMentalHerb(
+      { ...pika, heldItem: 'mentalerba', isInfatuated: true },
+      itemsMap,
+    );
+    expect(mentalRes.triggered).toBe(true);
+    expect('heldItem' in mentalRes.updatedPokemon).toBe(false);
+  });
+
+  it('P2-C01 / P2-M01: validazione Number.isFinite su items.ts, blocco PS-Su su KO e preservazione over-HP Dynamax su healFull', () => {
+    const trainer = normalizeTrainer({
+      money: 1000,
+      inventory: { pozione: 2, 'ps-su': 1 },
+    });
+    const potion = itemsMap.pozione;
+    const hpUp = itemsMap['ps-su'];
+
+    // Validazione Number.isFinite
+    expect(buyItem(trainer, potion, Number.NaN).ok).toBe(false);
+    expect(buyItem(trainer, potion, Number.POSITIVE_INFINITY).ok).toBe(false);
+    expect(buyItem(trainer, potion, 0).ok).toBe(false);
+    expect(sellItem(trainer, potion, Number.NaN).ok).toBe(false);
+    expect(sellItem(trainer, potion, Number.POSITIVE_INFINITY).ok).toBe(false);
+    expect(getSellPrice({ ...potion, price: Number.NaN })).toBe(0);
+
+    const invNaN = adjustInventory(trainer, 'pozione', Number.NaN);
+    expect(getInventoryCount(invNaN, 'pozione')).toBe(2);
+    const invInf = adjustInventory(trainer, 'pozione', Number.POSITIVE_INFINITY);
+    expect(getInventoryCount(invInf, 'pozione')).toBe(2);
+
+    const pika = createPokemonFromSpecies(speciesMap.pikachu, 'rookie', movesMap);
+    const rewardBad = applyRewardToTrainerAndTeam(trainer, [pika], {
+      moneyDelta: Number.NaN,
+      tpDelta: Number.POSITIVE_INFINITY,
+      itemId: 'pozione',
+      itemQty: Number.NaN,
+    });
+    expect(rewardBad.updatedTrainer.money).toBe(1000);
+    expect(rewardBad.actualMoneyDelta).toBe(0);
+    expect(rewardBad.tpDeltaApplied).toBe(0);
+    expect(rewardBad.itemQtyApplied).toBe(0);
+    expect(rewardBad.updatedTeam[0].trainingPoints).toBe(pika.trainingPoints);
+
+    // PS-Su su Pokémon KO non lo rianima né gli aggiunge PS
+    const koPika: PokemonInstance = { ...pika, currentHp: 0 };
+    const koVitaminRes = applyItemToPokemon(
+      trainer,
+      koPika,
+      speciesMap.pikachu,
+      hpUp,
+      'videogame',
+    );
+    expect(koVitaminRes.ok).toBe(false);
+    expect(koVitaminRes.updatedPokemon.currentHp).toBe(0);
+    expect(getInventoryCount(koVitaminRes.updatedTrainer, 'ps-su')).toBe(1);
+
+    // healFull su Pokémon Dynamax con over-HP: non riduce mai i PS bonus
+    const derived = calculateDerivedStats(pika, speciesMap.pikachu, 'videogame');
+    const dynaHp = derived.maxHp * 2;
+    const fullRestoreItem: ItemData = {
+      id: 'ricarica-totale-test',
+      nameIt: 'Ricarica Totale',
+      category: 'healing',
+      price: 3000,
+      descriptionIt: 'Cura tutti i PS e gli Stati.',
+      effectIt: 'Ripristina tutti i PS e cura ogni Problema di Stato.',
+      healFull: true,
+      curesStatuses: 'all',
+    };
+    const trainerWithRestore = normalizeTrainer({
+      inventory: { 'ricarica-totale-test': 2 },
+    });
+
+    const dynaBurned: PokemonInstance = {
+      ...pika,
+      currentHp: dynaHp,
+      statuses: [{ id: 'burn1', roundsElapsed: 0, treatmentSuccesses: 0 }],
+    };
+    const curedOverHp = applyItemToPokemon(
+      trainerWithRestore,
+      dynaBurned,
+      speciesMap.pikachu,
+      fullRestoreItem,
+      'videogame',
+    );
+    expect(curedOverHp.ok).toBe(true);
+    expect(curedOverHp.updatedPokemon.currentHp).toBe(dynaHp);
+    expect(curedOverHp.updatedPokemon.statuses).toHaveLength(0);
+
+    // Senza stati e già oltre maxHp: non spreca l'oggetto
+    const wastedOverHp = applyItemToPokemon(
+      curedOverHp.updatedTrainer,
+      curedOverHp.updatedPokemon,
+      speciesMap.pikachu,
+      fullRestoreItem,
+      'videogame',
+    );
+    expect(wastedOverHp.ok).toBe(false);
+    expect(wastedOverHp.updatedPokemon.currentHp).toBe(dynaHp);
+  });
+
+  it('P1-M26: cattura Shedinja 1/1 PS senza bonus +2 e pulizia completa dei volatili alla cattura', () => {
+    const oneHpSpecies: PokemonSpecies = {
+      ...speciesMap.pikachu,
+      id: 'shedinja-1hp-test',
+      name: 'Shedinja',
+      baseHp: 0,
+    };
+    const shedinja = createPokemonFromSpecies(oneHpSpecies, 'starter', movesMap, {
+      isWild: true,
+    });
+    shedinja.attributes.vitality = 1;
+    shedinja.currentHp = 1;
+    expect(calculateDerivedStats(shedinja, oneHpSpecies, 'videogame').maxHp).toBe(1);
+
+    const shedinjaParams = calculateCaptureParameters(
+      shedinja,
+      oneHpSpecies,
+      'poke-ball',
+    );
+    expect(shedinjaParams.hpBonus).toBe(0);
+
+    // Un Pokémon con maxHp > 1 a 1 PS riceve invece regolarmente +2
+    const wildPika = createPokemonFromSpecies(
+      speciesMap.pikachu,
+      'starter',
+      movesMap,
+      { isWild: true },
+    );
+    wildPika.currentHp = 1;
+    expect(
+      calculateCaptureParameters(wildPika, speciesMap.pikachu, 'poke-ball').hpBonus,
+    ).toBe(2);
+
+    // Pulizia di tutti i volatili di lotta + specialWildTag: 'none' senza chiavi undefined
+    const dirtyWild: PokemonInstance = {
+      ...wildPika,
+      specialWildTag: 'boss',
+      flinched: true,
+      isSeeded: true,
+      isCursed: true,
+      isInfatuated: true,
+      trappedRounds: 3,
+      tauntedRounds: 2,
+      encoreRounds: 2,
+      substituteHp: 2,
+      perishSongRounds: 2,
+      volatileAbilityId: 'intimidate',
+      itemKnockedOff: true,
+      itemConsumedInBattle: true,
+      sturdyUsedThisScene: true,
+      disguiseBroken: true,
+    };
+    const caughtMaster = attemptCapture(
+      dirtyWild,
+      speciesMap.pikachu,
+      'master-ball',
+    );
+    expect(caughtMaster.outcome).toBe('caught');
+    const c = caughtMaster.caughtPokemon!;
+    expect(c.specialWildTag).toBe('none');
+    expect('flinched' in c).toBe(false);
+    expect('isSeeded' in c).toBe(false);
+    expect('isCursed' in c).toBe(false);
+    expect('isInfatuated' in c).toBe(false);
+    expect('trappedRounds' in c).toBe(false);
+    expect('tauntedRounds' in c).toBe(false);
+    expect('encoreRounds' in c).toBe(false);
+    expect('substituteHp' in c).toBe(false);
+    expect('perishSongRounds' in c).toBe(false);
+    expect('volatileAbilityId' in c).toBe(false);
+    expect('itemKnockedOff' in c).toBe(false);
+    expect('itemConsumedInBattle' in c).toBe(false);
+    expect('sturdyUsedThisScene' in c).toBe(false);
+    expect('disguiseBroken' in c).toBe(false);
+  });
+
+  it('P1-M25 / P1-D03: getBallFetchPostBattleBall scala per Rango fino ad Asso e Raccattapalle rispetta ballDestroyed', () => {
+    expect(getBallFetchPostBattleBall('starter').ballId).toBe('poke-ball');
+    expect(getBallFetchPostBattleBall('rookie').ballId).toBe('poke-ball');
+    expect(getBallFetchPostBattleBall('standard').ballId).toBe('great-ball');
+    expect(getBallFetchPostBattleBall('advanced').ballId).toBe('great-ball');
+    expect(getBallFetchPostBattleBall('expert').ballId).toBe('ultra-ball');
+    expect(getBallFetchPostBattleBall('ace').ballId).toBe('ultra-ball');
+
+    const masterCap = getBallFetchPostBattleBall('master');
+    expect(masterCap.ballId).toBe('ultra-ball');
+    expect(masterCap.effectiveRank).toBe('ace');
+    const championCap = getBallFetchPostBattleBall('champion');
+    expect(championCap.ballId).toBe('ultra-ball');
+    expect(championCap.effectiveRank).toBe('ace');
+
+    const yamper = createPokemonFromSpecies(speciesMap.pikachu, 'champion', movesMap, {
+      abilityId: 'raccattapalle',
+    });
+    yamper.heldItem = 'avanzi';
+    expect(
+      resolveBallFetchRecovery({
+        captureSucceeded: false,
+        ballDestroyed: false,
+        thrownBallId: 'ultra-ball',
+        activeAllies: [{ refId: 'a1', pokemon: yamper }],
+      }).triggered,
+    ).toBe(false);
+
+    const rec = resolveBallFetchRecovery({
+      captureSucceeded: false,
+      ballDestroyed: true,
+      thrownBallId: 'ultra-ball',
+      activeAllies: [{ refId: 'a1', pokemon: yamper }],
+      alreadyTriggeredRefIds: ['a1'],
+    });
+    expect(rec.triggered).toBe(true);
+    expect(rec.postBattleBallId).toBe('ultra-ball');
+    expect(rec.postBattleBallRank).toBe('ace');
+    expect(rec.postBattleNoteIt).toContain('Ultra Ball');
+  });
+
+  it('P2-C02 / P2-M15: Dynamax blocca KO/duplicati, sottrae dynamaxHpBonus a scadenza e non emette undefined', () => {
+    const pika = createPokemonFromSpecies(speciesMap.pikachu, 'standard', movesMap);
+    const baseMaxHp = calculateDerivedStats(
+      pika,
+      speciesMap.pikachu,
+      'videogame',
+    ).maxHp;
+
+    // Blocco su Pokémon KO
+    const koRes = activateDynamax(
+      { ...pika, currentHp: 0 },
+      speciesMap.pikachu,
+      'videogame',
+    );
+    expect(koRes.ok).toBe(false);
+    expect(koRes.hpBonus).toBe(0);
+    expect(koRes.updatedPokemon.currentHp).toBe(0);
+
+    // Attivazione valida e blocco duplicato
+    const okDyna = activateDynamax(pika, speciesMap.pikachu, 'videogame');
+    expect(okDyna.ok).toBe(true);
+    expect(okDyna.hpBonus).toBe(baseMaxHp);
+    expect(okDyna.updatedPokemon.currentHp).toBe(baseMaxHp * 2);
+
+    const dupDyna = activateDynamax(
+      okDyna.updatedPokemon,
+      speciesMap.pikachu,
+      'videogame',
+      false,
+      okDyna.transform,
+    );
+    expect(dupDyna.ok).toBe(false);
+    expect(dupDyna.hpBonus).toBe(0);
+    expect(dupDyna.updatedPokemon.currentHp).toBe(baseMaxHp * 2);
+
+    // Scadenza dopo aver subito 3 danni: sottrae dynamaxHpBonus -> baseMaxHp - 3
+    const wounded = { ...okDyna.updatedPokemon, currentHp: baseMaxHp * 2 - 3 };
+    const expired = tickTransformationEndOfRound(
+      wounded,
+      speciesMap.pikachu,
+      'videogame',
+      { ...okDyna.transform, roundsRemaining: 1 },
+    );
+    expect(expired.transform.kind).toBe('none');
+    expect(expired.updatedPokemon.currentHp).toBe(Math.max(1, baseMaxHp - 3));
+    expect('roundsRemaining' in expired.transform).toBe(false);
+    expect('dynamaxHpBonus' in expired.transform).toBe(false);
+
+    // Scadenza con danno pesante (vivo ma sotto bonus): resta almeno 1 PS
+    const heavyWounded = { ...okDyna.updatedPokemon, currentHp: 2 };
+    const heavyExpired = tickTransformationEndOfRound(
+      heavyWounded,
+      speciesMap.pikachu,
+      'videogame',
+      { ...okDyna.transform, roundsRemaining: 1 },
+    );
+    expect(heavyExpired.updatedPokemon.currentHp).toBe(1);
+
+    // Scadenza da KO (0 PS): resta 0 PS
+    const koExpired = tickTransformationEndOfRound(
+      { ...okDyna.updatedPokemon, currentHp: 0 },
+      speciesMap.pikachu,
+      'videogame',
+      { ...okDyna.transform, roundsRemaining: 1 },
+    );
+    expect(koExpired.updatedPokemon.currentHp).toBe(0);
+  });
+
+  it('P2-M11 / P2-N08 / P2-D07: Mega duplicata/gratuita, Z-Move con knownMoveIds vuoto e Morfosintonia cumulativa 1..N', () => {
+    const trainerZero = normalizeTrainer({
+      megaCharges: 0,
+      inventory: { pietrachiave: 1, 'cerchio-z': 1 },
+    });
+
+    // activateMegaEvolution: allowFree a 0 cariche funziona senza consumare cariche e senza roundsRemaining: undefined
+    const freeMega = activateMegaEvolution(trainerZero, undefined, { allowFree: true });
+    expect(freeMega.ok).toBe(true);
+    expect(freeMega.updatedTrainer.megaCharges).toBe(0);
+    expect(freeMega.transform.kind).toBe('mega');
+    expect('roundsRemaining' in freeMega.transform).toBe(false);
+
+    // Doppia Mega bloccata (sia via current.kind sia via speciesId mega-*)
+    const dupMega = activateMegaEvolution(trainerZero, freeMega.transform, {
+      allowFree: true,
+    });
+    expect(dupMega.ok).toBe(false);
+    const megaSpeciesBlocked = activateMegaEvolution(trainerZero, undefined, {
+      allowFree: true,
+      speciesId: 'mega-charizard-x',
+    });
+    expect(megaSpeciesBlocked.ok).toBe(false);
+
+    // getAvailableTransformations: specie già Mega bloccata & Z-Move con knownMoveIds: [] non fa fallback su moves
+    const megaSpeciesFixture: PokemonSpecies = {
+      ...speciesMap.charizard,
+      id: 'mega-charizard-x',
+      name: 'Mega Charizard X',
+    };
+    const emptyMovesMon = createPokemonFromSpecies(
+      megaSpeciesFixture,
+      'expert',
+      movesMap,
+    );
+    emptyMovesMon.knownMoveIds = [];
+    emptyMovesMon.heldItem = 'pirium-z';
+
+    const avail = getAvailableTransformations(
+      trainerZero,
+      emptyMovesMon,
+      megaSpeciesFixture,
+      [movesMap.ember, movesMap.tackle],
+      { allowFreeTransformations: true, hasMegaForm: true, itemsMap },
+    );
+    expect(avail.mega.hasMegaForm).toBe(false);
+    expect(avail.mega.available).toBe(false);
+    expect(avail.zMove.compatibleZMoveIds).toEqual([]);
+    expect(avail.zMove.available).toBe(false);
+
+    // rollMorphosynchroStatusCure senza stati -> messaggio dedicato, mai "nessun 6 ottenuto"
+    const cleanMon = createPokemonFromSpecies(speciesMap.pikachu, 'standard', movesMap);
+    cleanMon.statuses = [];
+    const noStatusCure = rollMorphosynchroStatusCure(cleanMon, seqRng([1, 1, 1, 1, 1]));
+    expect(noStatusCure.cured).toBe(false);
+    expect(noStatusCure.summaryText).not.toContain('nessun 6 ottenuto');
+    expect(noStatusCure.summaryText).toContain('non ha Problemi di Stato');
+
+    // getMorphosynchroInfo espone livelli cumulativi 1..N
+    expect(getMorphosynchroInfo({ ...cleanMon, happiness: 1, loyalty: 1 }).unlockedLevels).toEqual([]);
+    expect(
+      getMorphosynchroInfo({ ...cleanMon, happiness: 2, loyalty: 2 }).unlockedLevels.map(
+        (u) => u.level,
+      ),
+    ).toEqual([1]);
+    expect(
+      getMorphosynchroInfo({ ...cleanMon, happiness: 3, loyalty: 3 }).unlockedLevels.map(
+        (u) => u.level,
+      ),
+    ).toEqual([1, 2]);
+    expect(
+      getMorphosynchroInfo({ ...cleanMon, happiness: 4, loyalty: 4 }).unlockedLevels.map(
+        (u) => u.level,
+      ),
+    ).toEqual([1, 2, 3]);
+    expect(
+      getMorphosynchroInfo({ ...cleanMon, happiness: 5, loyalty: 5 }).unlockedLevels.map(
+        (u) => u.level,
+      ),
+    ).toEqual([1, 2, 3, 4]);
+  });
+});
+
+describe('Wave 2 — Blocco 2B: Abilità, Formule Mosse & Statistiche Derivate', () => {
+  const mkSpecies2B = (
+    overrides: Partial<PokemonSpecies> = {},
+  ): PokemonSpecies => ({
+    id: 'test-sp-2b',
+    dexNumber: 999,
+    name: 'TestMon2B',
+    types: ['Normal'],
+    baseHp: 6,
+    suggestedRank: 'standard',
+    evolutiveStage: 'Final',
+    evolutionInfoIt: '',
+    heightM: 1,
+    weightKg: 30,
+    attributes: {
+      strength: { min: 1, max: 5 },
+      dexterity: { min: 1, max: 5 },
+      vitality: { min: 1, max: 5 },
+      special: { min: 1, max: 5 },
+      insight: { min: 1, max: 5 },
+    },
+    abilities: ['overgrow'],
+    descriptionIt: '',
+    learnset: [],
+    ...overrides,
+  });
+
+  const mkMon2B = (
+    overrides: Partial<PokemonInstance> = {},
+  ): PokemonInstance => ({
+    instanceId: 'mon-2b',
+    speciesId: 'test-sp-2b',
+    nickname: 'TestMon2B',
+    rank: 'standard',
+    abilityId: 'overgrow',
+    nature: 'Seria',
+    isAlpha: false,
+    isWild: false,
+    attributes: { strength: 2, dexterity: 2, vitality: 2, special: 2, insight: 2 },
+    socialAttributes: { tough: 1, cool: 1, beauty: 1, cute: 1, clever: 1 },
+    skills: { brawl: 1, clash: 1, evasion: 1, channel: 1, alert: 1 },
+    currentHp: 8,
+    currentWill: 5,
+    trainingPoints: 0,
+    happiness: 2,
+    loyalty: 2,
+    knownMoveIds: ['azione'],
+    statuses: [],
+    ...overrides,
+  });
+
+  const mkMove2B = (overrides: Partial<MoveData> = {}): MoveData => ({
+    id: 'test-move-2b',
+    name: 'Test Move 2B',
+    nameIt: 'Mossa Test 2B',
+    type: 'Normal',
+    category: 'Physical',
+    power: 2,
+    accuracyAttributes: ['strength'],
+    accuracySkills: ['brawl'],
+    effectIt: '',
+    target: 'single',
+    ...overrides,
+  });
+
+  it('P1-C02: Rompiforma/Teravolt/Piroturbina non ignorano Scudoprisma (prism-armor)', () => {
+    expect(
+      getDefenderEffectiveAbilityForAttack('rompiforma', 'scudoprisma'),
+    ).toBe('prism-armor');
+    expect(
+      getDefenderEffectiveAbilityForAttack('teravolt', 'prism-armor'),
+    ).toBe('prism-armor');
+    expect(
+      getDefenderEffectiveAbilityForAttack('piroturbina', 'scudoprisma'),
+    ).toBe('prism-armor');
+    // Le abilità ignorabili restano soppresse da Rompiforma
+    expect(
+      getDefenderEffectiveAbilityForAttack('rompiforma', 'filtro'),
+    ).toBe('');
+    expect(
+      getDefenderEffectiveAbilityForAttack('rompiforma', 'levitazione'),
+    ).toBe('');
+  });
+
+  it('P1-C12 & P1-C13: Sosia e Trasformazione preservano speciesId, vitality e maxHp, popolando transformedState e originalBaseHp', () => {
+    const dittoSp = mkSpecies2B({ id: 'ditto', name: 'Ditto', baseHp: 4, types: ['Normal'] });
+    const snorlaxSp = mkSpecies2B({ id: 'snorlax', name: 'Snorlax', baseHp: 12, types: ['Normal'] });
+
+    const ditto = mkMon2B({
+      instanceId: 'ditto-2b',
+      speciesId: 'ditto',
+      nickname: 'Ditto',
+      abilityId: 'sosia',
+      attributes: { strength: 1, dexterity: 2, vitality: 2, special: 1, insight: 2 },
+      currentHp: 6,
+      knownMoveIds: ['trasformazione'],
+    });
+    const snorlax = mkMon2B({
+      instanceId: 'snorlax-2b',
+      speciesId: 'snorlax',
+      nickname: 'Snorlax',
+      abilityId: 'grassospesso',
+      attributes: { strength: 5, dexterity: 1, vitality: 6, special: 2, insight: 4 },
+      currentHp: 18,
+      knownMoveIds: ['corposcontro', 'riposo'],
+    });
+
+    const maxHpBefore = calculateDerivedStats(ditto, dittoSp, 'videogame').maxHp;
+
+    // 1. Sosia via resolveEntryAbilityApplication
+    const prompt = detectEntryAbilityPrompt({
+      combatantRefId: 'ditto-ref',
+      pokemonId: ditto.instanceId,
+      pokemonName: ditto.nickname,
+      side: 'player',
+      abilityId: 'sosia',
+      opponentRefId: 'snorlax-ref',
+    });
+    expect(prompt).not.toBeNull();
+    const imposterRes = resolveEntryAbilityApplication(prompt!, {
+      actor: ditto,
+      actorSpecies: dittoSp,
+      opponent: snorlax,
+      opponentSpecies: snorlaxSp,
+      opponentModifiers: { strength: 1 },
+    });
+    expect(imposterRes.transformSnapshot?.attributes.vitality).toBe(2);
+    expect(imposterRes.transformSnapshot?.attributes.strength).toBe(5);
+    expect(imposterRes.transformedState?.originalSpeciesId).toBe('ditto');
+    expect(imposterRes.transformedState?.originalBaseHp).toBe(4);
+    expect(imposterRes.transformedState?.copiedSpeciesId).toBe('snorlax');
+    expect(imposterRes.updatedActor?.speciesId).toBe('ditto');
+    expect(imposterRes.updatedActor?.attributes.vitality).toBe(2);
+    expect(
+      calculateDerivedStats(imposterRes.updatedActor!, dittoSp, 'videogame').maxHp,
+    ).toBe(maxHpBefore);
+    expect(Object.values(imposterRes.transformSnapshot ?? {})).not.toContain(undefined);
+
+    // 2. Trasformazione via applyTransformToPokemon + revertTransformOnPokemon
+    const tr = applyTransformToPokemon({
+      actor: ditto,
+      target: snorlax,
+      targetSpecies: snorlaxSp,
+      sourceSpecies: dittoSp,
+    });
+    expect(tr.ok).toBe(true);
+    expect(tr.updatedActor.speciesId).toBe('ditto');
+    expect(tr.updatedActor.attributes.vitality).toBe(2);
+    expect(tr.updatedActor.transformedState?.copiedSpeciesId).toBe('snorlax');
+    expect(tr.updatedActor.transformedState?.originalBaseHp).toBe(4);
+    expect(calculateDerivedStats(tr.updatedActor, dittoSp, 'videogame').maxHp).toBe(maxHpBefore);
+
+    const reverted = revertTransformOnPokemon(tr.updatedActor);
+    expect(reverted.speciesId).toBe('ditto');
+    expect('transformedState' in reverted).toBe(false);
+    expect('volatileAbilityId' in reverted).toBe(false);
+  });
+
+  it('P1-C14: Prepotenza non emette opponentStatChanges contro avversari immuni o con Sostituto', () => {
+    const prompt = detectEntryAbilityPrompt({
+      combatantRefId: 'arcanine-ref',
+      pokemonId: 'arcanine-1',
+      pokemonName: 'Arcanine',
+      side: 'player',
+      abilityId: 'prepotenza',
+    });
+    expect(prompt).not.toBeNull();
+
+    expect(isImmuneToIntimidate('fuocodentro')).toBe(true);
+
+    const immuneAbilities = ['corpochiaro', 'ipertaglio', 'fuocodentro', 'mente-locale'];
+    for (const ab of immuneAbilities) {
+      const res = resolveEntryAbilityApplication(prompt!, {
+        opponent: mkMon2B({ nickname: 'Difensore', abilityId: ab }),
+      });
+      expect(res.opponentStatChanges).toBeUndefined();
+      expect(res.logText.toLowerCase()).toContain('immune');
+    }
+
+    const subRes = resolveEntryAbilityApplication(prompt!, {
+      opponent: mkMon2B({ nickname: 'ConSostituto', abilityId: 'overgrow', substituteHp: 2 }),
+    });
+    expect(subRes.opponentStatChanges).toBeUndefined();
+    expect(subRes.logText).toContain('Sostituto');
+
+    const normalRes = resolveEntryAbilityApplication(prompt!, {
+      opponent: mkMon2B({ nickname: 'Normale', abilityId: 'overgrow' }),
+    });
+    expect(normalRes.opponentStatChanges).toEqual({ strength: -1 });
+  });
+
+  it('P1-C15: isImmuneToPowderMove ignora teraType latente, riconosce Tera Erba attiva e Rompiforma su Copricapo', () => {
+    const normalSp = mkSpecies2B({ types: ['Normal'] });
+    const grassSp = mkSpecies2B({ types: ['Grass'] });
+
+    // teraType latente senza Teracristallizzazione attiva NON rende immune
+    const latentGrassTera = mkMon2B({ teraType: 'Grass', abilityId: 'overgrow' });
+    expect(isImmuneToPowderMove(latentGrassTera, normalSp)).toBe(false);
+
+    // Tera Erba attiva (sia 'terastallize' che alias 'tera') rende immune
+    expect(
+      isImmuneToPowderMove(latentGrassTera, normalSp, {
+        activeTransform: { kind: 'terastallize', teraType: 'Grass' },
+      }),
+    ).toBe(true);
+    expect(
+      isImmuneToPowderMove(latentGrassTera, normalSp, {
+        activeTransform: { kind: 'tera', teraType: 'Grass' },
+      }),
+    ).toBe(true);
+
+    // Tera Fuoco attiva su specie Erba sostituisce il tipo difensivo -> non più immune
+    expect(
+      isImmuneToPowderMove(mkMon2B({ abilityId: 'overgrow' }), grassSp, {
+        activeTransform: { kind: 'terastallize', teraType: 'Fire' },
+      }),
+    ).toBe(false);
+
+    // Copricapo protegge normalmente, ma è ignorato da Rompiforma
+    const overcoatMon = mkMon2B({ abilityId: 'copricapo' });
+    expect(isImmuneToPowderMove(overcoatMon, normalSp)).toBe(true);
+    expect(
+      isImmuneToPowderMove(overcoatMon, normalSp, {
+        attacker: mkMon2B({ abilityId: 'rompiforma' }),
+      }),
+    ).toBe(false);
+
+    // Visierafiltrante resta immune anche contro Rompiforma
+    expect(
+      isImmuneToPowderMove(mkMon2B({ heldItem: 'visierafiltrante' }), normalSp, {
+        attacker: mkMon2B({ abilityId: 'rompiforma' }),
+      }),
+    ).toBe(true);
+  });
+
+  it('P1-C05 & P1-M17: energisfera (cap +4), slavina (+2 con Grandine/Neve) e Sciagura (ignora Confusione)', () => {
+    const atk = mkMon2B();
+    const def = mkMon2B();
+
+    const electroBall = resolveDynamicMoveBonus({
+      move: mkMove2B({ id: 'energisfera', nameIt: 'Energisfera', type: 'Electric', category: 'Special' }),
+      attacker: atk,
+      defender: def,
+      attackerDexterity: 8,
+      defenderDexterity: 2,
+    });
+    expect(electroBall.bonusDice).toBe(4);
+
+    const avalancheHail = resolveDynamicMoveBonus({
+      move: mkMove2B({ id: 'slavina', nameIt: 'Slavina', type: 'Ice', category: 'Physical' }),
+      attacker: atk,
+      defender: def,
+      attackerDexterity: 2,
+      defenderDexterity: 2,
+      weather: 'hail',
+    });
+    expect(avalancheHail.bonusDice).toBe(2);
+
+    const avalancheClear = resolveDynamicMoveBonus({
+      move: mkMove2B({ id: 'slavina', nameIt: 'Slavina', type: 'Ice', category: 'Physical' }),
+      attacker: atk,
+      defender: def,
+      attackerDexterity: 2,
+      defenderDexterity: 2,
+      weather: 'none',
+    });
+    expect(avalancheClear.bonusDice).toBe(0);
+
+    // P1-M17: Sciagura non si attiva con la sola Confusione, ma si attiva con stati reali
+    const hexConfused = resolveDynamicMoveBonus({
+      move: mkMove2B({ id: 'sciagura', nameIt: 'Sciagura', type: 'Ghost', category: 'Special' }),
+      attacker: atk,
+      defender: mkMon2B({ statuses: [{ id: 'confusion', roundsElapsed: 0, treatmentSuccesses: 0 }] }),
+      attackerDexterity: 2,
+      defenderDexterity: 2,
+    });
+    expect(hexConfused.bonusDice).toBe(0);
+
+    const hexBurned = resolveDynamicMoveBonus({
+      move: mkMove2B({ id: 'sciagura', nameIt: 'Sciagura', type: 'Ghost', category: 'Special' }),
+      attacker: atk,
+      defender: mkMon2B({ statuses: [{ id: 'burn1', roundsElapsed: 0, treatmentSuccesses: 0 }] }),
+      attackerDexterity: 2,
+      defenderDexterity: 2,
+    });
+    expect(hexBurned.bonusDice).toBe(2);
+  });
+
+  it('P1-C06 & P1-D06: Contrattacco/Specchiovelo/Metalscoppio usano damagePoolRolled + 2 e falliscono a 0 danni senza attacco compatibile', () => {
+    const def = mkMon2B();
+    const counterMove = mkMove2B({ id: 'contrattacco', nameIt: 'Contrattacco', type: 'Fight', category: 'Physical', power: 0 });
+    const mirrorMove = mkMove2B({ id: 'specchiovelo', nameIt: 'Specchiovelo', type: 'Psychic', category: 'Special', power: 0 });
+    const metalMove = mkMove2B({ id: 'metalscoppio', nameIt: 'Metalscoppio', type: 'Steel', category: 'Physical', power: 0 });
+
+    // P1-D06: damagePoolRolled + 2, ignoreDefenses: true
+    const counterPool = resolveSpecialDamageFormula({
+      move: counterMove,
+      attacker: mkMon2B(),
+      defender: def,
+      lastDamageTaken: { amount: 2, category: 'physical', damagePoolRolled: 7 },
+    });
+    expect(counterPool?.kind).toBe('reaction-pool');
+    expect(counterPool?.dicePoolOverride).toBe(9);
+    expect(counterPool?.ignoreDefenses).toBe(true);
+
+    // Retrocompatibilità senza damagePoolRolled -> fallback amount + 2
+    const mirrorFallback = resolveSpecialDamageFormula({
+      move: mirrorMove,
+      attacker: mkMon2B({ lastDamageTakenThisRound: { amount: 4, category: 'special' } }),
+      defender: def,
+    });
+    expect(mirrorFallback?.dicePoolOverride).toBe(6);
+    expect(mirrorFallback?.ignoreDefenses).toBe(true);
+
+    // P1-C06: nessun attacco compatibile -> fixedDamage: 0 (MAI null!)
+    const counterFail = resolveSpecialDamageFormula({
+      move: counterMove,
+      attacker: mkMon2B({ lastDamageTakenThisRound: { amount: 4, category: 'special' } }),
+      defender: def,
+    });
+    expect(counterFail).not.toBeNull();
+    expect(counterFail?.fixedDamage).toBe(0);
+    expect(counterFail?.ignoreDefenses).toBe(true);
+    expect(counterFail?.labelIt).toContain('Fallisce');
+
+    const metalFail = resolveSpecialDamageFormula({
+      move: metalMove,
+      attacker: mkMon2B(),
+      defender: def,
+    });
+    expect(metalFail).not.toBeNull();
+    expect(metalFail?.fixedDamage).toBe(0);
+    expect(metalFail?.ignoreDefenses).toBe(true);
+  });
+
+  it('P1-M22 & P1-M23: clearSwitchResetVolatiles pulisce tutti i volatili preservando sturdyUsedThisScene e Staffetta; Ultimocanto ignora KO', () => {
+    const dirty = mkMon2B({
+      flinched: true,
+      trappedRounds: 2,
+      choiceLockedMoveId: 'azione',
+      chargingMove: { moveId: 'solarraggio', moveNameIt: 'Solarraggio', startedRound: 1 },
+      outOfRange: { moveId: 'volo', moveNameIt: 'Volo', zone: 'sky', startedRound: 1 },
+      isSeeded: true,
+      isCursed: true,
+      isInfatuated: true,
+      tauntedRounds: 2,
+      encoreRounds: 2,
+      substituteHp: 2,
+      perishSongRounds: 2,
+      volatileAbilityId: 'prepotenza',
+      bladeFormeActive: true,
+      emergencyExitTriggered: true,
+      lastDamageTakenThisRound: { amount: 3, category: 'physical' },
+      sturdyUsedThisScene: true,
+    });
+
+    const cleaned = clearSwitchResetVolatiles(dirty);
+    const clearedKeys: Array<keyof PokemonInstance> = [
+      'flinched',
+      'trappedRounds',
+      'choiceLockedMoveId',
+      'chargingMove',
+      'outOfRange',
+      'isSeeded',
+      'isCursed',
+      'isInfatuated',
+      'tauntedRounds',
+      'encoreRounds',
+      'substituteHp',
+      'perishSongRounds',
+      'transformedState',
+      'volatileAbilityId',
+      'bladeFormeActive',
+      'emergencyExitTriggered',
+      'lastDamageTakenThisRound',
+    ];
+    for (const key of clearedKeys) {
+      expect(key in cleaned).toBe(false);
+    }
+    expect(cleaned.sturdyUsedThisScene).toBe(true);
+
+    // preserveBatonPass conserva isSeeded, substituteHp e perishSongRounds
+    const batonCleaned = clearSwitchResetVolatiles(dirty, { preserveBatonPass: true });
+    expect(batonCleaned.isSeeded).toBe(true);
+    expect(batonCleaned.substituteHp).toBe(2);
+    expect(batonCleaned.perishSongRounds).toBe(2);
+    expect('isCursed' in batonCleaned).toBe(false);
+    expect('flinched' in batonCleaned).toBe(false);
+    expect(batonCleaned.sturdyUsedThisScene).toBe(true);
+
+    // P1-M23: guardia KO su Ultimocanto
+    const koMon = mkMon2B({ currentHp: 0 });
+    const perishKo = applyPerishSongToCombatant(koMon);
+    expect(perishKo.applied).toBe(false);
+    expect(perishKo.updatedPokemon.perishSongRounds).toBeUndefined();
+  });
+
+  it('P1-M24 & P1-D07: Maledizione Spettro tira metà PS dadi neutrali con rng, maledizione-non-spettro e Panciamburo usano attackerMaxHp', () => {
+    const ghost = mkMon2B({ nickname: 'Gengar', currentHp: 6 });
+    const target = mkMon2B({ nickname: 'Snorlax', currentHp: 12 });
+
+    // Maledizione Spettro: maxHp = 8 -> 4 d6 neutrali; con seqRng([6, 4, 2, 1]) -> 2 successi
+    const ghostCurse = resolveSpecialPostMoveEffects({
+      move: mkMove2B({ id: 'maledizione', nameIt: 'Maledizione', category: 'Support' }),
+      attacker: ghost,
+      defender: target,
+      attackerTypes: ['Ghost'],
+      attackerMaxHp: 8,
+      rng: seqRng([6, 4, 2, 1]),
+    });
+    expect(ghostCurse.applyCurseToDefender).toBe(true);
+    expect(ghostCurse.attackerSelfHpCost).toBe(2);
+    expect(ghostCurse.eventsIt[0]).toContain('−1 successo a tutti i tiri');
+
+    // Slug esplicito 'maledizione-non-spettro' -> sempre ramo non-Spettro (0 costo PS)
+    const nonGhostCurse = resolveSpecialPostMoveEffects({
+      move: mkMove2B({ id: 'maledizione-non-spettro', nameIt: 'Maledizione', category: 'Support' }),
+      attacker: ghost,
+      defender: target,
+      attackerTypes: ['Ghost'],
+      attackerMaxHp: 8,
+    });
+    expect(nonGhostCurse.applyCurseToDefender).toBe(false);
+    expect(nonGhostCurse.attackerSelfHpCost).toBe(0);
+    expect(nonGhostCurse.attackerStatChanges).toEqual({ strength: 1, defense: 1, dexterity: -1 });
+
+    // Panciamburo con currentHp basso (4) ma maxHp noto (10) -> costo 5, fallisce invece di dimezzare currentHp
+    const lowHpMon = mkMon2B({ nickname: 'Snorlax', currentHp: 4 });
+    const bellyFail = resolveSpecialPostMoveEffects({
+      move: mkMove2B({ id: 'panciamburo', nameIt: 'Panciamburo', category: 'Support' }),
+      attacker: lowHpMon,
+      attackerMaxHp: 10,
+    });
+    expect(bellyFail.attackerSelfHpCost).toBe(0);
+    expect(bellyFail.attackerStatChanges).toEqual({});
+  });
+
+  it('P1-M08, P1-M14 & P1-M15: Meteo velocità + Ventoincoda prima di Paralisi, Peloderba ignorabile e tetto Difese a 12', () => {
+    // P1-M08: 4 abilità meteo (+2 Destrezza) anche via volatileAbilityId e applicate prima di Paralisi
+    const paralyzedChloro = mkMon2B({
+      abilityId: 'overgrow',
+      volatileAbilityId: 'clorofilla',
+      attributes: { strength: 2, dexterity: 2, vitality: 2, special: 2, insight: 2 },
+      statuses: [{ id: 'paralysis', roundsElapsed: 0, treatmentSuccesses: 0 }],
+    });
+    expect(
+      getEffectivePhysicalAttribute(paralyzedChloro, 'dexterity', undefined, { weather: 'sunny' }),
+    ).toBe(2); // 2 + 2 (Clorofilla) - 2 (Paralisi) = 2
+    expect(
+      getEffectivePhysicalAttribute(
+        mkMon2B({ abilityId: 'nuotovelox', attributes: { strength: 2, dexterity: 2, vitality: 2, special: 2, insight: 2 } }),
+        'dexterity',
+        undefined,
+        { weather: 'rain' },
+      ),
+    ).toBe(4);
+    expect(
+      getEffectivePhysicalAttribute(
+        mkMon2B({ abilityId: 'remasabbia', attributes: { strength: 2, dexterity: 2, vitality: 2, special: 2, insight: 2 } }),
+        'dexterity',
+        undefined,
+        { weather: 'sandstorm' },
+      ),
+    ).toBe(4);
+    expect(
+      getEffectivePhysicalAttribute(
+        mkMon2B({ abilityId: 'spalaneve', attributes: { strength: 2, dexterity: 2, vitality: 2, special: 2, insight: 2 } }),
+        'dexterity',
+        undefined,
+        { weather: 'hail' },
+      ),
+    ).toBe(4);
+
+    // Ventoincoda (+2) applicato PRIMA della Paralisi (-2): dex 1 + 2 - 2 = 1 (non 0 + 2 = 2!)
+    const paralyzedSlow = mkMon2B({
+      attributes: { strength: 2, dexterity: 1, vitality: 2, special: 2, insight: 2 },
+      statuses: [{ id: 'paralysis', roundsElapsed: 0, treatmentSuccesses: 0 }],
+    });
+    const twStats = calculateDerivedStats(paralyzedSlow, mkSpecies2B(), 'videogame', undefined, {
+      tailwindActive: true,
+    });
+    expect(twStats.effectiveDexterity).toBe(1);
+
+    // P1-M14: Peloderba ignorabile con ignoreDefenderAbility: true
+    const grassPeltMon = mkMon2B({ abilityId: 'peloderba' });
+    const sp = mkSpecies2B();
+    const withPelt = calculateDerivedStats(grassPeltMon, sp, 'videogame', undefined, {
+      terrain: 'grassy',
+    });
+    const ignoredPelt = calculateDerivedStats(grassPeltMon, sp, 'videogame', undefined, {
+      terrain: 'grassy',
+      ignoreDefenderAbility: true,
+    });
+    expect(withPelt.effectiveDefense).toBe(ignoredPelt.effectiveDefense + 2);
+
+    // P1-M15: Tetto Difese a 12 (MAX_DEFENSE_STAT), clampCombatStat resta 10
+    expect(MAX_DEFENSE_STAT).toBe(12);
+    expect(clampCombatStat(15)).toBe(10);
+    expect(clampDefenseStat(15)).toBe(12);
+    const tankMon = mkMon2B({
+      rank: 'master', // flatStatBonus +3
+      abilityId: 'peloderba',
+      attributes: { strength: 2, dexterity: 2, vitality: 7, special: 2, insight: 7 },
+    });
+    const tankDerived = calculateDerivedStats(
+      tankMon,
+      sp,
+      'videogame',
+      { defense: 3, spDefense: 3 },
+      { terrain: 'grassy' },
+    );
+    expect(tankDerived.effectiveDefense).toBe(12);
+    expect(tankDerived.effectiveSpDefense).toBe(12);
+  });
+});
+
+describe('Wave 2 — Blocco 2C: Combattimento Corebook — Precisione, Danni, Sopravvivenza & Reazioni', () => {
+  const itemsMap2C = Object.fromEntries(
+    (itemsData as ItemData[]).map((i) => [i.id, i]),
+  ) as Record<string, ItemData>;
+
+  function mkMon2C(overrides: Partial<PokemonInstance> = {}): PokemonInstance {
+    return {
+      instanceId: 'mon-2c',
+      speciesId: 'test-2c',
+      nickname: 'Tester',
+      rank: 'starter',
+      abilityId: 'none',
+      nature: 'Seria',
+      attributes: {
+        strength: 3,
+        dexterity: 3,
+        vitality: 3,
+        special: 3,
+        insight: 3,
+      },
+      socialAttributes: { tough: 1, cool: 1, beauty: 1, cute: 1, clever: 1 },
+      skills: { brawl: 2, channel: 2, clash: 2, evasion: 2, alert: 2, athletic: 2 },
+      currentHp: 7,
+      currentWill: 5,
+      trainingPoints: 0,
+      happiness: 2,
+      loyalty: 3,
+      knownMoveIds: [],
+      statuses: [],
+      ...overrides,
+    };
+  }
+
+  function mkSpecies2C(
+    overrides: Partial<PokemonSpecies> = {},
+  ): PokemonSpecies {
+    return {
+      id: 'test-2c',
+      dexNumber: 999,
+      name: 'Testmon',
+      types: ['Normal'],
+      baseHp: 4,
+      suggestedRank: 'starter',
+      evolutiveStage: 'Final',
+      evolutionInfoIt: '',
+      heightM: 1,
+      weightKg: 30,
+      attributes: {
+        strength: { min: 1, max: 7 },
+        dexterity: { min: 1, max: 7 },
+        vitality: { min: 1, max: 7 },
+        special: { min: 1, max: 7 },
+        insight: { min: 1, max: 7 },
+      },
+      abilities: [],
+      descriptionIt: '',
+      learnset: [],
+      ...overrides,
+    };
+  }
+
+  function mkMove2C(overrides: Partial<MoveData> = {}): MoveData {
+    return {
+      id: 'test-move',
+      name: 'Test Move',
+      nameIt: 'Mossa Test',
+      type: 'Normal',
+      category: 'Physical',
+      power: 2,
+      accuracyAttributes: ['dexterity'],
+      accuracySkills: ['brawl'],
+      target: 'single',
+      effectIt: '',
+      ...overrides,
+    };
+  }
+
+  it('P1-C04 / P1-M19 / P1-C07 / P1-D07 / P1-M06: Precisione con terreno, volatileAbility, Rompiforma, Maledizione e Corpo Aureo', () => {
+    const sp = mkSpecies2C({ types: ['Fire'] });
+    const moveDex = mkMove2C({
+      id: 'palla-clima',
+      nameIt: 'Palla Clima',
+      type: 'Normal',
+      category: 'Special',
+      accuracyAttributes: ['dexterity'],
+      accuracySkills: ['channel'],
+    });
+
+    // Terrain Electric + volatileAbilityId surge-surfer -> +2 Dex in accuracy pool
+    const surfer = mkMon2C({
+      abilityId: 'none',
+      volatileAbilityId: 'codasurf',
+    });
+    const accNoTerrain = calculateAccuracyPool({
+      attacker: surfer,
+      attackerSpecies: sp,
+      move: moveDex,
+      actionNumber: 1,
+      defenseMode: 'videogame',
+      terrain: 'none',
+    });
+    const accElectric = calculateAccuracyPool({
+      attacker: surfer,
+      attackerSpecies: sp,
+      move: moveDex,
+      actionNumber: 1,
+      defenseMode: 'videogame',
+      terrain: 'electric',
+    });
+    expect(accElectric.attributeValue).toBe(accNoTerrain.attributeValue + 2);
+    expect(accElectric.dicePool).toBe(accNoTerrain.dicePool + 2);
+
+    // P1-M19: Rompiforma ignora Intricopiedi (tangled-feet) del difensore confuso
+    const confusedDefender = mkMon2C({
+      abilityId: 'tangled-feet',
+      statuses: [{ id: 'confusion', roundsElapsed: 0, treatmentSuccesses: 0 }],
+    });
+    const normalAtk = calculateAccuracyPool({
+      attacker: mkMon2C({ abilityId: 'none' }),
+      attackerSpecies: sp,
+      defender: confusedDefender,
+      move: moveDex,
+      actionNumber: 1,
+      defenseMode: 'videogame',
+    });
+    const moldAtk = calculateAccuracyPool({
+      attacker: mkMon2C({ abilityId: 'rompiforma' }),
+      attackerSpecies: sp,
+      defender: confusedDefender,
+      move: moveDex,
+      actionNumber: 1,
+      defenseMode: 'videogame',
+    });
+    expect(normalAtk.tangledFeetPenalty).toBe(2);
+    expect(moldAtk.tangledFeetPenalty).toBe(0);
+
+    // P1-D07: Maledizione Spettro (-1 successo al tiro di Precisione)
+    const cursedMon = mkMon2C({ isCursed: true });
+    const cursedAcc = calculateAccuracyPool({
+      attacker: cursedMon,
+      attackerSpecies: sp,
+      move: moveDex,
+      actionNumber: 1,
+      defenseMode: 'videogame',
+    });
+    expect(cursedAcc.cursedPenalty).toBe(1);
+    expect(cursedAcc.removedSuccesses).toBe(1);
+    expect(cursedAcc.formulaText).toContain('Maledizione');
+
+    // P1-C07: Palla Clima sotto Sole (Fire) beneficia dell'immunità al dolore di Aiutofuoco
+    const woundedBlaze = mkMon2C({ abilityId: 'blaze', currentHp: 2 });
+    const accNoSun = calculateAccuracyPool({
+      attacker: woundedBlaze,
+      attackerSpecies: sp,
+      move: moveDex,
+      actionNumber: 1,
+      defenseMode: 'videogame',
+      weather: 'none',
+    });
+    const accSun = calculateAccuracyPool({
+      attacker: woundedBlaze,
+      attackerSpecies: sp,
+      move: moveDex,
+      actionNumber: 1,
+      defenseMode: 'videogame',
+      weather: 'sunny',
+    });
+    expect(accNoSun.painPenalty).toBeGreaterThan(0);
+    expect(accSun.painPenalty).toBe(0);
+
+    // P1-M06: Corpo Aureo blocca mosse Support avversarie in rollAccuracy ma NON target: 'self' ed è ignorato da Rompiforma
+    const gholdengo = mkMon2C({ nickname: 'Gholdengo', abilityId: 'corpo-aureo' });
+    const foeSupport = mkMove2C({
+      id: 'tuononda',
+      nameIt: 'Tuononda',
+      category: 'Support',
+      power: 0,
+      target: 'single',
+    });
+    const selfSupport = mkMove2C({
+      id: 'danzaspada',
+      nameIt: 'Danzaspada',
+      category: 'Support',
+      power: 0,
+      target: 'self',
+    });
+    const blockedRoll = rollAccuracy(
+      {
+        attacker: mkMon2C(),
+        attackerSpecies: sp,
+        defender: gholdengo,
+        move: foeSupport,
+        actionNumber: 1,
+        defenseMode: 'videogame',
+      },
+      seqRng([6, 6, 6, 6, 6]),
+    );
+    expect(blockedRoll.breakdown.blockedByGoodAsGold).toBe(true);
+    expect(blockedRoll.hit).toBe(false);
+
+    const selfRoll = rollAccuracy(
+      {
+        attacker: mkMon2C(),
+        attackerSpecies: sp,
+        defender: gholdengo,
+        move: selfSupport,
+        actionNumber: 1,
+        defenseMode: 'videogame',
+      },
+      seqRng([6, 6, 6, 6, 6]),
+    );
+    expect(selfRoll.breakdown.blockedByGoodAsGold).toBeUndefined();
+    expect(selfRoll.hit).toBe(true);
+
+    const moldSupportRoll = rollAccuracy(
+      {
+        attacker: mkMon2C({ abilityId: 'mold-breaker' }),
+        attackerSpecies: sp,
+        defender: gholdengo,
+        move: foeSupport,
+        actionNumber: 1,
+        defenseMode: 'videogame',
+      },
+      seqRng([6, 6, 6, 6, 6]),
+    );
+    expect(moldSupportRoll.breakdown.blockedByGoodAsGold).toBeUndefined();
+    expect(moldSupportRoll.hit).toBe(true);
+  });
+
+  it('P1-C03 / P1-C07 / P1-M08 / P1-M14 / P1-M15 / P1-M16 / P1-M17: Pool Danni, terreno, tipo effettivo, tetto difese 12, Rompiforma e Pelledura', () => {
+    const fireSp = mkSpecies2C({ types: ['Fire'] });
+    const normalSp = mkSpecies2C({ types: ['Normal'] });
+
+    // P1-C03: terrain: 'electric' propagato a getEffectivePhysicalAttribute (dexterity con surge-surfer)
+    const dexMove = mkMove2C({
+      id: 'attacco-rapido',
+      category: 'Physical',
+      damageAttributes: ['dexterity'],
+      power: 2,
+    });
+    const surfer = mkMon2C({
+      abilityId: 'codasurf',
+      attributes: { strength: 2, dexterity: 3, vitality: 3, special: 2, insight: 2 },
+    });
+    const dmgElectric = calculateDamagePool(
+      {
+        attacker: surfer,
+        attackerSpecies: normalSp,
+        defender: mkMon2C(),
+        defenderSpecies: normalSp,
+        move: dexMove,
+        defenseMode: 'videogame',
+        terrain: 'electric',
+      },
+      typeChart,
+    );
+    expect(dmgElectric.attackStatLabel).toBe('Destrezza');
+    expect(dmgElectric.attackStatValue).toBe(5);
+
+    // P1-C07: Palla Clima sotto Sole usa Fire per STAB, Tera Fire e Aiutofuoco
+    const weatherBall = mkMove2C({
+      id: 'palla-clima',
+      nameIt: 'Palla Clima',
+      type: 'Normal',
+      category: 'Special',
+      power: 2,
+    });
+    const blazeMon = mkMon2C({ abilityId: 'blaze', currentHp: 2 });
+    const wbSun = calculateDamagePool(
+      {
+        attacker: blazeMon,
+        attackerSpecies: fireSp,
+        defender: mkMon2C(),
+        defenderSpecies: normalSp,
+        move: weatherBall,
+        defenseMode: 'videogame',
+        weather: 'sunny',
+        attackerTransform: { kind: 'terastallize', teraType: 'Fire' },
+      },
+      typeChart,
+    );
+    expect(wbSun.stab).toBe(2);
+    expect(wbSun.abilityBonus).toBe(2);
+
+    // P1-M08: Clorofilla non duplica il +2 in Precisione (delega a ranks.ts, applicato prima di Paralisi -2)
+    const chloroParalyzed = mkMon2C({
+      abilityId: 'chlorophyll',
+      attributes: { strength: 2, dexterity: 2, vitality: 3, special: 2, insight: 2 },
+      statuses: [{ id: 'paralysis', roundsElapsed: 0, treatmentSuccesses: 0 }],
+    });
+    const accChloro = calculateAccuracyPool({
+      attacker: chloroParalyzed,
+      attackerSpecies: normalSp,
+      move: dexMove,
+      actionNumber: 1,
+      defenseMode: 'videogame',
+      weather: 'sunny',
+    });
+    // dex 2 + 2 (Clorofilla) - 2 (Paralisi) = 2 (NON 4!)
+    expect(accChloro.attributeValue).toBe(2);
+
+    // P1-M14: Rompiforma ignora Peloderba del difensore sotto Campo Erboso
+    const grassPeltDef = mkMon2C({ abilityId: 'peloderba' });
+    const dmgVsPelt = calculateDamagePool(
+      {
+        attacker: mkMon2C(),
+        attackerSpecies: normalSp,
+        defender: grassPeltDef,
+        defenderSpecies: normalSp,
+        move: mkMove2C(),
+        defenseMode: 'videogame',
+        terrain: 'grassy',
+      },
+      typeChart,
+    );
+    const dmgMoldVsPelt = calculateDamagePool(
+      {
+        attacker: mkMon2C({ abilityId: 'mold-breaker' }),
+        attackerSpecies: normalSp,
+        defender: grassPeltDef,
+        defenderSpecies: normalSp,
+        move: mkMove2C(),
+        defenseMode: 'videogame',
+        terrain: 'grassy',
+      },
+      typeChart,
+    );
+    expect(dmgVsPelt.targetDefenseValue).toBe(dmgMoldVsPelt.targetDefenseValue + 2);
+
+    // P1-M15: Tetto Difese uniforme a 12 (anche con Tempesta di Sabbia su Roccia + Mega)
+    const rockSp = mkSpecies2C({ types: ['Rock'] });
+    const rockTank = mkMon2C({
+      rank: 'master',
+      attributes: { strength: 2, dexterity: 2, vitality: 7, special: 2, insight: 7 },
+    });
+    const specialMove = mkMove2C({ category: 'Special', type: 'Normal', power: 3 });
+    const sandMegaDmg = calculateDamagePool(
+      {
+        attacker: mkMon2C(),
+        attackerSpecies: normalSp,
+        defender: rockTank,
+        defenderSpecies: rockSp,
+        move: specialMove,
+        defenseMode: 'videogame',
+        weather: 'sandstorm',
+        defenderModifiers: { spDefense: 1 },
+        defenderTransform: { kind: 'mega' },
+      },
+      typeChart,
+    );
+    expect(sandMegaDmg.targetDefenseValue).toBe(12);
+
+    // P1-M16: vitaminHpBonus incluso nel calcolo maxHp di isPinchAbilityActive + supporto Aiutinsetto (Swarm)
+    // baseHp 4 + vitality 3 = 7 (half = 3); con vitaminHpBonus 3 -> maxHp = 10 (half = 5); currentHp = 4 attiva Aiutinsetto!
+    const bugMove = mkMove2C({ type: 'Bug', category: 'Physical', power: 2 });
+    const swarmVit = mkMon2C({
+      abilityId: 'aiutinsetto',
+      vitaminHpBonus: 3,
+      currentHp: 4,
+    });
+    const swarmNoVit = mkMon2C({
+      abilityId: 'aiutinsetto',
+      currentHp: 4,
+    });
+    const dmgSwarmVit = calculateDamagePool(
+      {
+        attacker: swarmVit,
+        attackerSpecies: normalSp,
+        defender: mkMon2C(),
+        defenderSpecies: normalSp,
+        move: bugMove,
+        defenseMode: 'videogame',
+      },
+      typeChart,
+    );
+    const dmgSwarmNoVit = calculateDamagePool(
+      {
+        attacker: swarmNoVit,
+        attackerSpecies: normalSp,
+        defender: mkMon2C(),
+        defenderSpecies: normalSp,
+        move: bugMove,
+        defenseMode: 'videogame',
+      },
+      typeChart,
+    );
+    expect(dmgSwarmVit.abilityBonus).toBe(2);
+    expect(dmgSwarmNoVit.abilityBonus).toBe(0);
+
+    // P1-M17: Pelledura (marvel-scale) NON si attiva con la sola Confusione, SI attiva con Burn1
+    const msConfused = mkMon2C({
+      abilityId: 'marvel-scale',
+      statuses: [{ id: 'confusion', roundsElapsed: 0, treatmentSuccesses: 0 }],
+    });
+    const msBurned = mkMon2C({
+      abilityId: 'marvel-scale',
+      statuses: [{ id: 'burn1', roundsElapsed: 0, treatmentSuccesses: 0 }],
+    });
+    const dmgMsConfused = calculateDamagePool(
+      {
+        attacker: mkMon2C(),
+        attackerSpecies: normalSp,
+        defender: msConfused,
+        defenderSpecies: normalSp,
+        move: mkMove2C(),
+        defenseMode: 'videogame',
+      },
+      typeChart,
+    );
+    const dmgMsBurned = calculateDamagePool(
+      {
+        attacker: mkMon2C(),
+        attackerSpecies: normalSp,
+        defender: msBurned,
+        defenderSpecies: normalSp,
+        move: mkMove2C(),
+        defenseMode: 'videogame',
+      },
+      typeChart,
+    );
+    expect(dmgMsBurned.targetDefenseValue).toBe(dmgMsConfused.targetDefenseValue + 2);
+  });
+
+  it('P1-M13 / P1-C06 / P1-D06 / P1-D05: ignoreAllImmunities, Antisuono fallback, Contrattacco, damagePoolRolled e Scudoprisma', () => {
+    const normalSp = mkSpecies2C({ types: ['Normal'] });
+    const grassSp = mkSpecies2C({ types: ['Grass'] });
+
+    // P1-M13: Sonicboom ignora Magidifesa, Vento Propizio e Riparo Completo
+    const sonicboom = mkMove2C({
+      id: 'sonicboom',
+      nameIt: 'Sonicboom',
+      type: 'Normal',
+      category: 'Special',
+      power: 0,
+      isWind: true,
+    });
+    const wonderDef = mkMon2C({ abilityId: 'magidifesa' });
+    const sbBreakdown = calculateDamagePool(
+      {
+        attacker: mkMon2C(),
+        attackerSpecies: normalSp,
+        defender: wonderDef,
+        defenderSpecies: normalSp,
+        move: sonicboom,
+        defenseMode: 'videogame',
+        defenderCover: 'full',
+      },
+      typeChart,
+    );
+    expect(sbBreakdown.immune).toBe(false);
+    expect(sbBreakdown.fixedDamage).toBe(1);
+    expect(sbBreakdown.ignoreAllImmunities).toBe(true);
+
+    // P1-M13: Antisuono usa moveFlags.isSound (anche senza isSound: true sul MoveData)
+    const fallbackSound = mkMove2C({
+      id: 'granvoce',
+      nameIt: 'Granvoce',
+      category: 'Special',
+      power: 3,
+    });
+    const soundproofDef = mkMon2C({ abilityId: 'antisuono' });
+    const spBreakdown = calculateDamagePool(
+      {
+        attacker: mkMon2C(),
+        attackerSpecies: normalSp,
+        defender: soundproofDef,
+        defenderSpecies: normalSp,
+        move: fallbackSound,
+        defenseMode: 'videogame',
+      },
+      typeChart,
+    );
+    expect(spBreakdown.immune).toBe(true);
+    expect(spBreakdown.typeEffectiveness.labelIt).toContain('Antisuono');
+
+    // P1-C06 / P1-D06: Contrattacco senza attacco compatibile -> fixedDamage: 0 (no fallback); con damagePoolRolled: 6 -> 8 d6
+    const counterMove = mkMove2C({
+      id: 'contrattacco',
+      nameIt: 'Contrattacco',
+      type: 'Fight',
+      category: 'Physical',
+      power: 0,
+    });
+    const counterFail = rollDamage(
+      {
+        attacker: mkMon2C(),
+        attackerSpecies: normalSp,
+        defender: mkMon2C(),
+        defenderSpecies: normalSp,
+        move: counterMove,
+        defenseMode: 'videogame',
+      },
+      typeChart,
+      seqRng([6, 6, 6, 6, 6]),
+    );
+    expect(counterFail.breakdown.fixedDamage).toBe(0);
+    expect(counterFail.finalDamage).toBe(0);
+    expect(counterFail.damagePoolRolled).toBe(0);
+
+    const counterOk = rollDamage(
+      {
+        attacker: mkMon2C(),
+        attackerSpecies: normalSp,
+        defender: mkMon2C(),
+        defenderSpecies: normalSp,
+        move: counterMove,
+        defenseMode: 'videogame',
+        lastDamageTaken: { amount: 2, category: 'physical', damagePoolRolled: 6 },
+      },
+      typeChart,
+      seqRng([6, 6, 6, 6, 6, 6, 6, 6]),
+    );
+    expect(counterOk.breakdown.finalDicePool).toBe(8);
+    expect(counterOk.damagePoolRolled).toBe(8);
+    expect(counterOk.finalDamage).toBeGreaterThanOrEqual(8);
+
+    // P1-D05: Scudoprisma riduce di -2 il danno totale finale su mosse Super Efficaci (min 1) e NON è ignorato da Rompiforma
+    const fireMove = mkMove2C({
+      id: 'braciere',
+      type: 'Fire',
+      category: 'Special',
+      power: 3,
+    });
+    const prismDef = mkMon2C({ abilityId: 'scudoprisma' });
+    const filterDef = mkMon2C({ abilityId: 'filtro' });
+    const plainDef = mkMon2C({ abilityId: 'none' });
+
+    const dmgPlain = rollDamage(
+      {
+        attacker: mkMon2C({ abilityId: 'mold-breaker' }),
+        attackerSpecies: normalSp,
+        defender: plainDef,
+        defenderSpecies: grassSp,
+        move: fireMove,
+        defenseMode: 'videogame',
+      },
+      typeChart,
+      seqRng([6, 6, 6, 6, 6, 6]),
+    );
+    const dmgPrismMold = rollDamage(
+      {
+        attacker: mkMon2C({ abilityId: 'mold-breaker' }),
+        attackerSpecies: normalSp,
+        defender: prismDef,
+        defenderSpecies: grassSp,
+        move: fireMove,
+        defenseMode: 'videogame',
+      },
+      typeChart,
+      seqRng([6, 6, 6, 6, 6, 6]),
+    );
+    const dmgFilterMold = rollDamage(
+      {
+        attacker: mkMon2C({ abilityId: 'mold-breaker' }),
+        attackerSpecies: normalSp,
+        defender: filterDef,
+        defenderSpecies: grassSp,
+        move: fireMove,
+        defenseMode: 'videogame',
+      },
+      typeChart,
+      seqRng([6, 6, 6, 6, 6, 6]),
+    );
+    expect(dmgPrismMold.finalDamage).toBe(Math.max(1, dmgPlain.finalDamage - 2));
+    expect(dmgPrismMold.formulaSummaryText).toContain('Scudoprisma');
+    expect(dmgFilterMold.finalDamage).toBe(dmgPlain.finalDamage);
+
+    // Minimo 1 danno con Scudoprisma quando il danno prima della riduzione era 2 (1 succ + 1 SE)
+    const dmgPrismMin1 = rollDamage(
+      {
+        attacker: mkMon2C(),
+        attackerSpecies: normalSp,
+        defender: prismDef,
+        defenderSpecies: grassSp,
+        move: fireMove,
+        defenseMode: 'videogame',
+      },
+      typeChart,
+      seqRng([6, 1, 1, 1, 1, 1]),
+    );
+    expect(dmgPrismMin1.finalDamage).toBe(1);
+  });
+
+  it('P1-C08 / P1-C09 / P1-M01 / P1-M02 / P1-M05 / P1-M18: flusso fixedDamage unificato, Sostituto, hpAfter post-sopravvivenza, Vulneropolizza, contatto e Vento Propizio', () => {
+    const normalSp = mkSpecies2C({ types: ['Normal'] });
+    const grassSp = mkSpecies2C({ types: ['Grass'] });
+
+    // P1-C08: Ira di Drago (fixedDamage: 2) passa da Fantasmanto -> 0 danni + disguiseBroken; Sonicboom lo bypassa
+    const dragonRage = mkMove2C({
+      id: 'ira-di-drago',
+      nameIt: 'Ira di Drago',
+      type: 'Dragon',
+      category: 'Special',
+      power: 0,
+    });
+    const mimikyu = mkMon2C({ abilityId: 'fantasmanto', disguiseBroken: false });
+    const drVsDisguise = rollDamage(
+      {
+        attacker: mkMon2C(),
+        attackerSpecies: normalSp,
+        defender: mimikyu,
+        defenderSpecies: normalSp,
+        move: dragonRage,
+        defenseMode: 'videogame',
+      },
+      typeChart,
+    );
+    expect(drVsDisguise.finalDamage).toBe(0);
+    expect(drVsDisguise.setDisguiseBroken).toBe(true);
+
+    const sonicboom = mkMove2C({
+      id: 'sonicboom',
+      nameIt: 'Sonicboom',
+      type: 'Normal',
+      category: 'Special',
+      power: 0,
+    });
+    const sbVsDisguise = rollDamage(
+      {
+        attacker: mkMon2C(),
+        attackerSpecies: normalSp,
+        defender: mimikyu,
+        defenderSpecies: normalSp,
+        move: sonicboom,
+        defenseMode: 'videogame',
+      },
+      typeChart,
+    );
+    expect(sbVsDisguise.finalDamage).toBe(1);
+    expect(sbVsDisguise.setDisguiseBroken).toBeUndefined();
+
+    // P1-C09: Sostituto attivo sopprime Cartavetro, Palloncino, Vulneropolizza e Fuggifuggi
+    const fireContact = mkMove2C({
+      id: 'rogodenti',
+      type: 'Fire',
+      category: 'Physical',
+      power: 3,
+      isRanged: false,
+    });
+    const subDefender = mkMon2C({
+      abilityId: 'rough-skin',
+      heldItem: 'vulneropolizza',
+      substituteHp: 2,
+      currentHp: 6,
+    });
+    const dmgVsSub = rollDamage(
+      {
+        attacker: mkMon2C(),
+        attackerSpecies: normalSp,
+        defender: subDefender,
+        defenderSpecies: grassSp,
+        move: fireContact,
+        defenseMode: 'videogame',
+        itemsMap: itemsMap2C,
+      },
+      typeChart,
+      seqRng([6, 6, 6, 6, 6]),
+    );
+    expect(dmgVsSub.contactRecoilToAttacker).toBeUndefined();
+    expect(dmgVsSub.consumeDefenderWeaknessPolicy).toBeUndefined();
+
+    // P1-C09: hpAfter calcolato DOPO resolveOneHpSurvival (Vigore salva a 1 PS -> Vulneropolizza si attiva; Focalnastro salva a 1 PS -> Fuggifuggi si attiva!)
+    const sturdyPolicyDef = mkMon2C({
+      abilityId: 'vigore',
+      heldItem: 'vulneropolizza',
+      currentHp: 2,
+    });
+    const lethalVsSturdyPolicy = rollDamage(
+      {
+        attacker: mkMon2C(),
+        attackerSpecies: normalSp,
+        defender: sturdyPolicyDef,
+        defenderSpecies: grassSp,
+        move: fireContact,
+        defenseMode: 'videogame',
+        itemsMap: itemsMap2C,
+      },
+      typeChart,
+      seqRng([6, 6, 6, 6, 6]),
+    );
+    expect(lethalVsSturdyPolicy.finalDamage).toBeGreaterThanOrEqual(2);
+    expect(lethalVsSturdyPolicy.consumeDefenderWeaknessPolicy).toBe(true);
+
+    const sashExitDef = mkMon2C({
+      abilityId: 'fuggifuggi',
+      heldItem: 'focalnastro',
+      currentHp: 5, // maxHp 7 -> threshold 3; 5 > 3 e post-survival hpAfter = 1 <= 3
+    });
+    const lethalVsSashExit = rollDamage(
+      {
+        attacker: mkMon2C({ attributes: { strength: 7, dexterity: 3, vitality: 3, special: 3, insight: 3 } }),
+        attackerSpecies: normalSp,
+        defender: sashExitDef,
+        defenderSpecies: grassSp,
+        move: fireContact,
+        defenseMode: 'videogame',
+        itemsMap: itemsMap2C,
+      },
+      typeChart,
+      seqRng([6, 6, 6, 6, 6, 6, 6, 6, 6, 6]),
+    );
+    expect(lethalVsSashExit.triggerDefenderPivot).toBe(true);
+
+    // P1-M18: Vulneropolizza controlla superefficacia pura anche se Filtro azzera typeMod (+1 -> 0)
+    const filterPolicyDef = mkMon2C({
+      abilityId: 'filtro',
+      heldItem: 'vulneropolizza',
+      currentHp: 7,
+    });
+    const filterPolicyHit = rollDamage(
+      {
+        attacker: mkMon2C(),
+        attackerSpecies: normalSp,
+        defender: filterPolicyDef,
+        defenderSpecies: grassSp,
+        move: fireContact,
+        defenseMode: 'videogame',
+        itemsMap: itemsMap2C,
+      },
+      typeChart,
+      seqRng([6, 1, 1, 1, 1]),
+    );
+    expect(filterPolicyHit.typeModifierApplied).toBe(0);
+    expect(filterPolicyHit.consumeDefenderWeaknessPolicy).toBe(true);
+
+    // P1-M01: rollDamage non tira più stati da contatto (static/flame-body), lasciando solo Cartavetro/Bitorzolelmo
+    const staticDef = mkMon2C({ abilityId: 'static' });
+    const hitStatic = rollDamage(
+      {
+        attacker: mkMon2C(),
+        attackerSpecies: normalSp,
+        defender: staticDef,
+        defenderSpecies: normalSp,
+        move: mkMove2C({ category: 'Physical', isRanged: false }),
+        defenseMode: 'videogame',
+      },
+      typeChart,
+      seqRng([6, 6, 6, 6, 6]),
+    );
+    expect(hitStatic.staticAbilityRoll).toBeUndefined();
+
+    // P1-M05: Vento Propizio bloccato da Rompiforma sia in rollDamage che in resolvePostMoveEffects
+    const gustMove = mkMove2C({
+      id: 'gust',
+      nameIt: 'Raffica',
+      type: 'Flying',
+      category: 'Special',
+      power: 2,
+    });
+    const windRiderDef = mkMon2C({ abilityId: 'vento-propizio' });
+    const normalWind = rollDamage(
+      {
+        attacker: mkMon2C(),
+        attackerSpecies: normalSp,
+        defender: windRiderDef,
+        defenderSpecies: normalSp,
+        move: gustMove,
+        defenseMode: 'videogame',
+      },
+      typeChart,
+      seqRng([6, 6, 6, 6]),
+    );
+    expect(normalWind.finalDamage).toBe(0);
+    expect(normalWind.defenderStatBoosts?.strength).toBe(1);
+
+    const moldWind = rollDamage(
+      {
+        attacker: mkMon2C({ abilityId: 'mold-breaker' }),
+        attackerSpecies: normalSp,
+        defender: windRiderDef,
+        defenderSpecies: normalSp,
+        move: gustMove,
+        defenseMode: 'videogame',
+      },
+      typeChart,
+      seqRng([6, 6, 6, 6]),
+    );
+    expect(moldWind.finalDamage).toBeGreaterThan(0);
+    expect(moldWind.defenderStatBoosts?.strength).toBeUndefined();
+
+    const postWindMold = resolvePostMoveEffects({
+      move: gustMove,
+      damageDealt: moldWind.finalDamage,
+      attacker: mkMon2C({ abilityId: 'mold-breaker' }),
+      defender: windRiderDef,
+    });
+    expect(postWindMold.defenderStatBoosts?.strength).toBeUndefined();
+  });
+
+  it('P1-C16 / P1-D01 / P1-D02: Sopravvivenza 1 PS — Vigore (1/Scena + Mold Breaker), Focalnastro (qualsiasi HP>=1) e Bandana (da 1 PS)', () => {
+    const sp = mkSpecies2C();
+
+    // Vigore resiste anche da 1 PS contro OHKO e imposta sturdyUsedThisScene: true
+    const sturdyMon = mkMon2C({ abilityId: 'vigore', currentHp: 1 });
+    const ohkoSaved = applyDamageToPokemon(sturdyMon, sp, 1, 'videogame', {
+      isOhko: true,
+    });
+    expect(ohkoSaved.sturdyTriggered).toBe(true);
+    expect(ohkoSaved.updatedPokemon.currentHp).toBe(1);
+    expect(ohkoSaved.updatedPokemon.sturdyUsedThisScene).toBe(true);
+
+    // Rompiforma bypassa Vigore
+    const moldBypass = applyDamageToPokemon(sturdyMon, sp, 5, 'videogame', {
+      attacker: mkMon2C({ abilityId: 'teravolt' }),
+    });
+    expect(moldBypass.sturdyTriggered).toBe(false);
+    expect(moldBypass.fainted).toBe(true);
+    expect(moldBypass.updatedPokemon.currentHp).toBe(0);
+
+    // Focalnastro salva da 1 PS (qualsiasi currentHp >= 1), rimuove heldItem con delete
+    const sashAtOne = mkMon2C({ heldItem: 'focalnastro', currentHp: 1 });
+    const sashSaved = applyDamageToPokemon(sashAtOne, sp, 5, 'videogame', {
+      itemsMap: itemsMap2C,
+    });
+    expect(sashSaved.focusSashTriggered).toBe(true);
+    expect(sashSaved.consumeFocusSash).toBe(true);
+    expect(sashSaved.updatedPokemon.currentHp).toBe(1);
+    expect('heldItem' in sashSaved.updatedPokemon).toBe(false);
+    expect(sashSaved.updatedPokemon.itemConsumedInBattle).toBe(true);
+
+    // Bandana funziona anche da currentHp === 1 (4-6 salva senza consumare; 1-3 KO)
+    const bandAtOne = mkMon2C({ heldItem: 'bandana', currentHp: 1 });
+    const bandSaved = applyDamageToPokemon(bandAtOne, sp, 5, 'videogame', {
+      itemsMap: itemsMap2C,
+      rng: seqRng([5]),
+    });
+    expect(bandSaved.focusBandTriggered).toBe(true);
+    expect(bandSaved.updatedPokemon.currentHp).toBe(1);
+    expect(bandSaved.updatedPokemon.heldItem).toBe('bandana');
+
+    const bandFailed = applyDamageToPokemon(bandAtOne, sp, 5, 'videogame', {
+      itemsMap: itemsMap2C,
+      rng: seqRng([2]),
+    });
+    expect(bandFailed.focusBandTriggered).toBeUndefined();
+    expect(bandFailed.fainted).toBe(true);
+    expect(bandFailed.updatedPokemon.currentHp).toBe(0);
+  });
+
+  it('P1-M09 / P1-M11: Multi-colpo stateful (Sostituto, Focalnastro, KO immediato, Baccacedro) e Reazioni contestuali', () => {
+    const sp = mkSpecies2C();
+    const attacker = mkMon2C({
+      attributes: { strength: 5, dexterity: 5, vitality: 3, special: 3, insight: 3 },
+      skills: { brawl: 4, channel: 2, clash: 2, evasion: 2, alert: 2, athletic: 2 },
+    });
+    const multiMove = mkMove2C({
+      id: 'doppiasberla',
+      nameIt: 'Doppiasberla',
+      power: 3,
+      effectIt: 'Azione Doppia',
+    });
+
+    // Multi-colpo rompe Sostituto al colpo 1 (0 danni ai PS) e colpisce i PS reali al colpo 2
+    const subDef = mkMon2C({ substituteHp: 2, currentHp: 7 });
+    const subMulti = resolveMultiHitAttack(
+      {
+        attacker,
+        attackerSpecies: sp,
+        defender: subDef,
+        move: multiMove,
+        actionNumber: 1,
+        defenseMode: 'videogame',
+      },
+      {
+        attacker,
+        attackerSpecies: sp,
+        defender: subDef,
+        defenderSpecies: sp,
+        move: multiMove,
+        defenseMode: 'videogame',
+        itemsMap: itemsMap2C,
+      },
+      2,
+      typeChart,
+      seqRng([6]),
+    );
+    expect(subMulti.hitsAttempted).toBe(2);
+    expect(subMulti.hitsLanded).toBe(2);
+    expect(subMulti.updatedDefender?.substituteHp ?? 0).toBe(0);
+    expect(subMulti.updatedDefender!.currentHp).toBeLessThan(7);
+
+    // Multi-colpo con Focalnastro: colpo 1 lascia a 1 PS e consuma Focalnastro, colpo 2 manda KO e ferma la sequenza (2/5)
+    const sashDef = mkMon2C({ heldItem: 'focalnastro', currentHp: 2 });
+    const sashMulti = resolveMultiHitAttack(
+      {
+        attacker,
+        attackerSpecies: sp,
+        defender: sashDef,
+        move: multiMove,
+        actionNumber: 1,
+        defenseMode: 'videogame',
+      },
+      {
+        attacker,
+        attackerSpecies: sp,
+        defender: sashDef,
+        defenderSpecies: sp,
+        move: multiMove,
+        defenseMode: 'videogame',
+        itemsMap: itemsMap2C,
+      },
+      5,
+      typeChart,
+      seqRng([6]),
+    );
+    expect(sashMulti.hitsAttempted).toBe(2);
+    expect(sashMulti.defenderFainted).toBe(true);
+    expect(sashMulti.updatedDefender?.currentHp).toBe(0);
+    expect('heldItem' in sashMulti.updatedDefender!).toBe(false);
+
+    // P1-M11: resolveReaction propaga meteo/terreno/tailwind + Tera + getEffectiveMoveType + volatileAbilityId
+    const fastDef = mkMon2C({
+      abilityId: 'none',
+      volatileAbilityId: 'codasurf',
+      attributes: { strength: 2, dexterity: 3, vitality: 3, special: 2, insight: 2 },
+      skills: { evasion: 2, clash: 2 },
+    });
+    const evaBase = resolveReaction(
+      'evasion',
+      fastDef,
+      sp,
+      sp,
+      1,
+      multiMove,
+      'videogame',
+      typeChart,
+      {},
+      seqRng([6]),
+    );
+    const evaBoosted = resolveReaction(
+      'evasion',
+      fastDef,
+      sp,
+      sp,
+      1,
+      multiMove,
+      'videogame',
+      typeChart,
+      { terrain: 'electric', defenderTailwindActive: true },
+      seqRng([6]),
+    );
+    // +2 codasurf +2 tailwind = +4 dadi Evasione
+    expect(evaBoosted.dicePool).toBe(evaBase.dicePool + 4);
+
+    // Clash: Palla Clima sotto Sole (Fire) vs difensore Tera Grass -> 1 + 1 = 2 danni al difensore
+    const weatherBall = mkMove2C({
+      id: 'palla-clima',
+      type: 'Normal',
+      category: 'Special',
+      power: 2,
+    });
+    const groundClash = mkMove2C({
+      id: 'terremoto',
+      type: 'Ground',
+      category: 'Physical',
+      power: 3,
+    });
+    const balloonAttacker = mkMon2C({ heldItem: 'palloncino' });
+    const clashRes = resolveReaction(
+      'clash',
+      fastDef,
+      sp,
+      sp,
+      1,
+      weatherBall,
+      'videogame',
+      typeChart,
+      {
+        clashMove: groundClash,
+        attacker: balloonAttacker,
+        weather: 'sunny',
+        defenderTransform: { kind: 'terastallize', teraType: 'Grass' },
+      },
+      seqRng([6]),
+    );
+    expect(clashRes.succeeded).toBe(true);
+    expect(clashRes.clashDamageToDefender).toBe(2);
+    expect(clashRes.clashDamageToAttacker).toBe(0);
+  });
+
+  it('P1-C01 / P1-M20 / P1-M21: detectMoveTwoTurn, Elettroraggio sotto Pioggia e Nullodifesa su entrambi i lati', () => {
+    // P1-C01: "ricarica" non viene più intercettato come sottostringa "carica"
+    expect(
+      detectMoveTwoTurn(mkMove2C({ effectIt: 'Richiede 1 turno di ricarica.' })),
+    ).toBe('recharge');
+    expect(
+      detectMoveTwoTurn(mkMove2C({ effectIt: 'Mossa caricata: colpisce al turno 2.' })),
+    ).toBe('charge');
+    expect(
+      detectMoveTwoTurn(mkMove2C({ effectIt: 'Il Pokémon carica energia al turno 1.' })),
+    ).toBe('charge');
+    expect(
+      detectMoveTwoTurn(mkMove2C({ effectIt: 'Va Fuori Tiro in volo.' })),
+    ).toBe('outOfRange');
+
+    // P1-M20: Elettroraggio (+1 Speciale turno 1, salta carica sotto Pioggia)
+    const electroShot = mkMove2C({
+      id: 'elettroraggio',
+      nameIt: 'Elettroraggio',
+      type: 'Electric',
+      category: 'Special',
+      power: 4,
+    });
+    const esDry = evaluateTwoTurnMoveStart({ move: electroShot, weather: 'none' });
+    expect(esDry.isTwoTurn).toBe(true);
+    expect(esDry.skipCharge).toBe(false);
+    expect(esDry.turn1SelfBuffs).toEqual([
+      { target: 'self', stat: 'special', delta: 1 },
+    ]);
+
+    const esRain = evaluateTwoTurnMoveStart({ move: electroShot, weather: 'rain' });
+    expect(esRain.isTwoTurn).toBe(true);
+    expect(esRain.skipCharge).toBe(true);
+    expect(esRain.turn1SelfBuffs).toEqual([
+      { target: 'self', stat: 'special', delta: 1 },
+    ]);
+
+    // P1-M21: Nullodifesa sul difensore Fuori Tiro (o via volatileAbilityId sull'attaccante) permette di colpire
+    const flyingDefender = mkMon2C({
+      abilityId: 'nullodifesa',
+      outOfRange: { moveId: 'volo', moveNameIt: 'Volo', zone: 'sky', startedRound: 1 },
+    });
+    const tackle = mkMove2C({ id: 'azione', nameIt: 'Azione', neverMiss: false });
+    expect(checkOutOfRangeIntangibility(flyingDefender, tackle).canHit).toBe(true);
+
+    const normalFlying = mkMon2C({
+      abilityId: 'none',
+      outOfRange: { moveId: 'volo', moveNameIt: 'Volo', zone: 'sky', startedRound: 1 },
+    });
+    expect(
+      checkOutOfRangeIntangibility(normalFlying, tackle, {
+        attacker: mkMon2C({ abilityId: 'none', volatileAbilityId: 'no-guard' }),
+      }).canHit,
+    ).toBe(true);
+    expect(checkOutOfRangeIntangibility(normalFlying, tackle).canHit).toBe(false);
+  });
+
+  it('P1-C17 / P1-M06 / P1-M12: Preview Vento/Suono/Corpo Aureo, PostMove Corpo Aureo, Fuga e Arroganza con volatileAbilityId', () => {
+    const sp = mkSpecies2C();
+
+    // P1-C17: gust (EN) e raffica (IT) riconosciute come vento; granvoce riconosciuta come suono anche senza isSound
+    const windRider = mkMon2C({ abilityId: 'vento-propizio' });
+    expect(
+      getMoveEffectivenessPreview(
+        { id: 'gust', type: 'Flying', category: 'Special' },
+        windRider,
+        sp,
+        typeChart,
+      ).tag,
+    ).toBe('immune');
+
+    const soundproof = mkMon2C({ abilityId: 'antisuono' });
+    expect(
+      getMoveEffectivenessPreview(
+        { id: 'granvoce', type: 'Normal', category: 'Special' },
+        soundproof,
+        sp,
+        typeChart,
+      ).tag,
+    ).toBe('immune');
+
+    // P1-M06: Preview Corpo Aureo blocca target: 'single', non target: 'self'; resolvePostMoveEffects blocca Parassiseme salvo Rompiforma
+    const gholdengo = mkMon2C({ abilityId: 'corpo-aureo' });
+    expect(
+      getMoveEffectivenessPreview(
+        { id: 'danzaspada', type: 'Normal', category: 'Support', target: 'self' },
+        gholdengo,
+        sp,
+        typeChart,
+      ).tag,
+    ).toBe('none');
+    expect(
+      getMoveEffectivenessPreview(
+        { id: 'parassiseme', type: 'Grass', category: 'Support', target: 'single' },
+        gholdengo,
+        sp,
+        typeChart,
+      ).tag,
+    ).toBe('immune');
+
+    const leechSeed = mkMove2C({
+      id: 'parassiseme',
+      nameIt: 'Parassiseme',
+      type: 'Grass',
+      category: 'Support',
+      power: 0,
+      target: 'single',
+    });
+    const postBlocked = resolvePostMoveEffects({
+      move: leechSeed,
+      damageDealt: 0,
+      attacker: mkMon2C(),
+      defender: gholdengo,
+      defenderTypes: ['Steel', 'Ghost'],
+    });
+    expect(postBlocked.blockedByGoodAsGold).toBe(true);
+    expect(postBlocked.applyLeechSeedToDefender).toBeUndefined();
+
+    const postMold = resolvePostMoveEffects({
+      move: leechSeed,
+      damageDealt: 0,
+      attacker: mkMon2C({ abilityId: 'mold-breaker' }),
+      defender: gholdengo,
+      defenderTypes: ['Steel', 'Ghost'],
+    });
+    expect(postMold.blockedByGoodAsGold).toBeUndefined();
+    expect(postMold.applyLeechSeedToDefender).toBe(true);
+
+    // P1-M12: volatileAbilityId su rollFleeAttempt, evaluateWildEscape (e Palla Fumo itemKnockedOff) e resolveMoxieOnKo
+    const volatileRunner = mkMon2C({
+      abilityId: 'none',
+      volatileAbilityId: 'fugafacile',
+      trappedRounds: 3,
+    });
+    const opp = mkMon2C({ nickname: 'Rivale' });
+    expect(rollFleeAttempt(volatileRunner, opp, seqRng([1])).escaped).toBe(true);
+    const wildEsc = evaluateWildEscape(volatileRunner, opp, { rng: seqRng([1]) });
+    expect(wildEsc.escaped).toBe(true);
+    expect(wildEsc.autoEscapeSource).toBe('run-away');
+
+    const knockedSmoke = mkMon2C({
+      heldItem: 'palla-fumo',
+      itemKnockedOff: true,
+    });
+    const knockedEsc = evaluateWildEscape(knockedSmoke, opp, { rng: seqRng([1, 1, 1, 1, 1, 6, 6, 6, 6, 6]) });
+    expect(knockedEsc.autoEscapeSource).toBeUndefined();
+
+    const volatileMoxie = mkMon2C({
+      abilityId: 'none',
+      volatileAbilityId: 'arroganza',
+    });
+    const moxieRes = resolveMoxieOnKo({
+      attacker: volatileMoxie,
+      defenderHpAfter: 0,
+    });
+    expect(moxieRes.triggered).toBe(true);
+    expect(moxieRes.netStrength).toBe(1);
+  });
+});
+
+describe('Wave 2 — Blocco 2D: Stati, Fine Round, Trappole Corebook & Multi-Battaglia', () => {
+  const mkSpecies2D = (
+    overrides: Partial<PokemonSpecies> = {},
+  ): PokemonSpecies => ({
+    id: 'test-sp-2d',
+    dexNumber: 997,
+    name: 'TestMon2D',
+    types: ['Normal'],
+    baseHp: 8,
+    suggestedRank: 'standard',
+    evolutiveStage: 'Final',
+    evolutionInfoIt: '',
+    heightM: 1,
+    weightKg: 35,
+    attributes: {
+      strength: { min: 1, max: 5 },
+      dexterity: { min: 1, max: 5 },
+      vitality: { min: 1, max: 5 },
+      special: { min: 1, max: 5 },
+      insight: { min: 1, max: 5 },
+    },
+    abilities: ['overgrow'],
+    descriptionIt: '',
+    learnset: [],
+    ...overrides,
+  });
+
+  const mkMon2D = (
+    overrides: Partial<PokemonInstance> = {},
+  ): PokemonInstance => ({
+    instanceId: 'mon-2d',
+    speciesId: 'test-sp-2d',
+    nickname: 'Tester2D',
+    rank: 'standard',
+    abilityId: 'overgrow',
+    nature: 'Seria',
+    isAlpha: false,
+    isWild: false,
+    attributes: { strength: 3, dexterity: 3, vitality: 2, special: 3, insight: 3 },
+    socialAttributes: { tough: 1, cool: 1, beauty: 1, cute: 1, clever: 1 },
+    skills: { brawl: 2, clash: 2, evasion: 2, channel: 2, alert: 1 },
+    currentHp: 10,
+    currentWill: 6,
+    trainingPoints: 0,
+    happiness: 2,
+    loyalty: 2,
+    knownMoveIds: ['azione'],
+    statuses: [],
+    ...overrides,
+  });
+
+  const mkMove2D = (overrides: Partial<MoveData> = {}): MoveData => ({
+    id: 'test-move-2d',
+    name: 'Test Move 2D',
+    nameIt: 'Mossa Test 2D',
+    type: 'Normal',
+    category: 'Physical',
+    power: 2,
+    accuracyAttributes: ['strength'],
+    accuracySkills: ['brawl'],
+    effectIt: '',
+    target: 'single',
+    ...overrides,
+  });
+
+  const baseBf2D = {
+    terrain: 'none' as const,
+    attackerHazards: [],
+    defenderHazards: [],
+    attackerScreens: [],
+    defenderScreens: [],
+    attackerChargingMoveId: null,
+    defenderChargingMoveId: null,
+    attackerMustRecharge: false,
+    defenderMustRecharge: false,
+  };
+
+  it('P1-C11 & P1-D10 (inflictStatus): guardia KO, blocco riapplicazione senza reset, Velencura/Antifuoco e iceBlockHp=5 su frozen', () => {
+    const sp = mkSpecies2D();
+
+    // Guardia KO
+    const koRes = inflictStatus(mkMon2D({ currentHp: 0 }), sp, 'burn1');
+    expect(koRes.applied).toBe(false);
+    expect(koRes.appliedId).toBeNull();
+    expect(koRes.immediateDamage).toBe(0);
+    expect(koRes.updatedPokemon.statuses).toHaveLength(0);
+
+    // Non-scalabile già presente (paralysis): non resetta roundsElapsed/treatmentSuccesses
+    const paralyzed = mkMon2D({
+      statuses: [{ id: 'paralysis', roundsElapsed: 3, treatmentSuccesses: 2 }],
+    });
+    const rePara = inflictStatus(paralyzed, sp, 'paralysis');
+    expect(rePara.applied).toBe(false);
+    expect(rePara.appliedId).toBeNull();
+    expect(rePara.updatedPokemon.statuses[0]).toEqual({
+      id: 'paralysis',
+      roundsElapsed: 3,
+      treatmentSuccesses: 2,
+    });
+
+    // burn3 e badlyPoisoned già al grado massimo: non resettano né infliggono nuovo immediateDamage
+    const maxBurn = mkMon2D({
+      currentHp: 10,
+      statuses: [{ id: 'burn3', roundsElapsed: 2, treatmentSuccesses: 4 }],
+    });
+    const reBurn3 = inflictStatus(maxBurn, sp, 'burn1');
+    expect(reBurn3.applied).toBe(false);
+    expect(reBurn3.appliedId).toBeNull();
+    expect(reBurn3.immediateDamage).toBe(0);
+    expect(reBurn3.updatedPokemon.currentHp).toBe(10);
+    expect(reBurn3.updatedPokemon.statuses[0].roundsElapsed).toBe(2);
+    expect(reBurn3.updatedPokemon.statuses[0].treatmentSuccesses).toBe(4);
+
+    const maxPoison = mkMon2D({
+      currentHp: 10,
+      statuses: [{ id: 'badlyPoisoned', roundsElapsed: 2, treatmentSuccesses: 1 }],
+    });
+    const reBadly = inflictStatus(maxPoison, sp, 'poison');
+    expect(reBadly.applied).toBe(false);
+    expect(reBadly.appliedId).toBeNull();
+    expect(reBadly.immediateDamage).toBe(0);
+    expect(reBadly.updatedPokemon.statuses[0].roundsElapsed).toBe(2);
+
+    // Velencura esclude danno immediato su Veleno / Intossicazione
+    const phMon = mkMon2D({ abilityId: 'poison-heal', currentHp: 10 });
+    const phRes = inflictStatus(phMon, sp, 'poison');
+    expect(phRes.applied).toBe(true);
+    expect(phRes.appliedId).toBe('poison');
+    expect(phRes.immediateDamage).toBe(0);
+    expect(phRes.updatedPokemon.currentHp).toBe(10);
+
+    // Antifuoco: 0 danni su burn1 e burn2, 3 danni su burn3
+    const hpMon = mkMon2D({ abilityId: 'heatproof', currentHp: 10 });
+    const hpB1 = inflictStatus(hpMon, sp, 'burn1');
+    expect(hpB1.immediateDamage).toBe(0);
+    const hpB2 = inflictStatus(hpB1.updatedPokemon, sp, 'burn1');
+    expect(hpB2.appliedId).toBe('burn2');
+    expect(hpB2.immediateDamage).toBe(0);
+    const hpB3 = inflictStatus(hpB2.updatedPokemon, sp, 'burn1');
+    expect(hpB3.appliedId).toBe('burn3');
+    expect(hpB3.immediateDamage).toBe(3);
+    expect(hpB3.updatedPokemon.currentHp).toBe(7);
+
+    // Congelamento inizializza blocco di ghiaccio da 5 PS
+    const frzRes = inflictStatus(mkMon2D(), sp, 'frozen');
+    expect(frzRes.applied).toBe(true);
+    expect(frzRes.appliedId).toBe('frozen');
+    expect(frzRes.updatedPokemon.statuses[0]).toEqual({
+      id: 'frozen',
+      roundsElapsed: 0,
+      treatmentSuccesses: 0,
+      iceBlockHp: 5,
+    });
+  });
+
+  it('P1-C10 & P1-D04 (processEndOfRoundStatuses): guardia KO e Velencura con log condizionato + assorbimento totale al 3° Round', () => {
+    const sp = mkSpecies2D({ baseHp: 8 }); // maxHp = 8 + 2 = 10
+
+    // Pokémon già KO: 0 danni, 0 eventi (nessun log spurio da meteo/sfere/stati)
+    const koMon = mkMon2D({
+      currentHp: 0,
+      abilityId: 'velencura',
+      heldItem: 'fiammosfera',
+      statuses: [{ id: 'poison', roundsElapsed: 1, treatmentSuccesses: 0 }],
+      perishSongRounds: 1,
+    });
+    const koTick = processEndOfRoundStatuses(koMon, sp, 'videogame', {
+      weather: 'sandstorm',
+      terrain: 'grassy',
+    });
+    expect(koTick.totalDamage).toBe(0);
+    expect(koTick.events).toHaveLength(0);
+    expect(koTick.updatedPokemon.currentHp).toBe(0);
+
+    // Velencura a PS pieni: nessun log "recupera ... PS" spurio
+    const fullPh = mkMon2D({
+      abilityId: 'poison-heal',
+      currentHp: 10,
+      statuses: [{ id: 'poison', roundsElapsed: 0, treatmentSuccesses: 0 }],
+    });
+    const fullTick = processEndOfRoundStatuses(fullPh, sp, 'videogame');
+    expect(fullTick.updatedPokemon.currentHp).toBe(10);
+    expect(fullTick.events.some((e) => e.includes('recupera'))).toBe(false);
+    expect(fullTick.updatedPokemon.statuses[0].roundsElapsed).toBe(1);
+
+    // Velencura al 3° Round (roundsElapsed 2 -> nextRounds 3): cura +1 PS se ferito e assorbe/rimuove il veleno
+    const r3Ph = mkMon2D({
+      abilityId: 'velencura',
+      currentHp: 7,
+      statuses: [{ id: 'badlyPoisoned', roundsElapsed: 2, treatmentSuccesses: 0 }],
+    });
+    const r3Tick = processEndOfRoundStatuses(r3Ph, sp, 'videogame');
+    expect(r3Tick.updatedPokemon.currentHp).toBe(8);
+    expect(r3Tick.updatedPokemon.statuses).toHaveLength(0);
+    expect(r3Tick.events.some((e) => e.includes('assorbe e guarisce'))).toBe(true);
+    expect(r3Tick.events.some((e) => e.includes('recupera 1 PS grazie a Velencura'))).toBe(true);
+  });
+
+  it('P1-D07, P1-D08 & P1-M07: Maledizione (-1 Reazione, 0 tick EOR), Sandstorm Tera, Copripioggia/Solarpotere, Sfere, Campo Erboso 4R e delete perishSongRounds su KO', () => {
+    const normalSp = mkSpecies2D({ types: ['Normal'], baseHp: 8 }); // maxHp 10
+    const flyingSp = mkSpecies2D({ types: ['Flying'], baseHp: 8 });
+    const rockSp = mkSpecies2D({ types: ['Rock'], baseHp: 8 });
+
+    // P1-D07: Maledizione Spettro non infligge tick a fine round, ma toglie -1 successo in resolveReaction
+    const cursedMon = mkMon2D({ isCursed: true, currentHp: 8 });
+    const curseEor = processEndOfRoundStatuses(cursedMon, normalSp, 'videogame');
+    expect(curseEor.totalDamage).toBe(0);
+    expect(curseEor.updatedPokemon.currentHp).toBe(8);
+
+    const cursedEvade = resolveReaction(
+      'evasion',
+      cursedMon,
+      normalSp,
+      normalSp,
+      3,
+      mkMove2D(),
+      'videogame',
+      typeChart,
+      undefined,
+      seqRng([6, 6, 6, 1, 1]), // 3 successi - 1 Maledizione = 2 netti < 3
+    );
+    expect(cursedEvade.removedSuccesses).toBe(1);
+    expect(cursedEvade.netSuccesses).toBe(2);
+    expect(cursedEvade.succeeded).toBe(false);
+
+    // P1-M07: Sandstorm rispetta Tera attivo (Normal Tera Rock -> immune; Rock Tera Fire -> 1 danno)
+    const teraRockSand = processEndOfRoundStatuses(
+      mkMon2D({ currentHp: 10 }),
+      normalSp,
+      'videogame',
+      {
+        weather: 'sandstorm',
+        activeTransform: { kind: 'terastallize', teraType: 'Rock' },
+      },
+    );
+    expect(teraRockSand.totalDamage).toBe(0);
+
+    const teraFireOnRockSand = processEndOfRoundStatuses(
+      mkMon2D({ currentHp: 10 }),
+      rockSp,
+      'videogame',
+      {
+        weather: 'sandstorm',
+        activeTransform: { kind: 'terastallize', teraType: 'Fire' },
+      },
+    );
+    expect(teraFireOnRockSand.totalDamage).toBe(1);
+
+    // P1-M07: Copripioggia (+1 PS sotto Pioggia) e Solarpotere (-1 PS sotto Sole)
+    const rainDishRes = processEndOfRoundStatuses(
+      mkMon2D({ abilityId: 'copripioggia', currentHp: 6 }),
+      normalSp,
+      'videogame',
+      { weather: 'rain' },
+    );
+    expect(rainDishRes.updatedPokemon.currentHp).toBe(7);
+
+    const solarPowerRes = processEndOfRoundStatuses(
+      mkMon2D({ abilityId: 'solarpotere', currentHp: 8 }),
+      normalSp,
+      'videogame',
+      { weather: 'sunny' },
+    );
+    expect(solarPowerRes.totalDamage).toBe(1);
+    expect(solarPowerRes.updatedPokemon.currentHp).toBe(7);
+
+    // P1-M07: Fiammosfera / Tossicsfera propagano immediateDamage in totalDamage e nextHp
+    const flameOrbRes = processEndOfRoundStatuses(
+      mkMon2D({ heldItem: 'fiammosfera', currentHp: 10 }),
+      normalSp,
+      'videogame',
+    );
+    expect(flameOrbRes.totalDamage).toBe(1);
+    expect(flameOrbRes.updatedPokemon.currentHp).toBe(9);
+    expect(flameOrbRes.updatedPokemon.statuses.some((s) => s.id === 'burn1')).toBe(true);
+
+    const toxicOrbRes = processEndOfRoundStatuses(
+      mkMon2D({ heldItem: 'tossicsfera', currentHp: 10 }),
+      normalSp,
+      'videogame',
+    );
+    expect(toxicOrbRes.totalDamage).toBe(2);
+    expect(toxicOrbRes.updatedPokemon.currentHp).toBe(8);
+    expect(toxicOrbRes.updatedPokemon.statuses.some((s) => s.id === 'poison')).toBe(true);
+
+    // P1-D08: Campo Erboso dura 4 Round e cura anche Volanti/Levitazione sul lato attivo (rispetta grassyTerrainAppliesToSide)
+    const grassyPost = resolvePostMoveEffects({
+      move: mkMove2D({ id: 'campo-erboso', nameIt: 'Campo Erboso', category: 'Support' }),
+      damageDealt: 0,
+      attacker: mkMon2D(),
+    });
+    expect(grassyPost.terrainRounds).toBe(4);
+
+    const flyingGrassy = processEndOfRoundStatuses(
+      mkMon2D({ abilityId: 'levitazione', currentHp: 6 }),
+      flyingSp,
+      'videogame',
+      { terrain: 'grassy', grassyTerrainAppliesToSide: true },
+    );
+    expect(flyingGrassy.updatedPokemon.currentHp).toBe(7);
+
+    const otherSideGrassy = processEndOfRoundStatuses(
+      mkMon2D({ currentHp: 6 }),
+      normalSp,
+      'videogame',
+      { terrain: 'grassy', grassyTerrainAppliesToSide: false },
+    );
+    expect(otherSideGrassy.updatedPokemon.currentHp).toBe(6);
+
+    // P1-M07: delete perishSongRounds su KO (sia da scadenza Ultimocanto sia da KO per Bruciatura)
+    const perishExpire = processEndOfRoundStatuses(
+      mkMon2D({ currentHp: 5, perishSongRounds: 1 }),
+      normalSp,
+      'videogame',
+    );
+    expect(perishExpire.perishSongFainted).toBe(true);
+    expect(perishExpire.updatedPokemon.currentHp).toBe(0);
+    expect('perishSongRounds' in perishExpire.updatedPokemon).toBe(false);
+
+    const burnKoPerish = processEndOfRoundStatuses(
+      mkMon2D({
+        currentHp: 1,
+        perishSongRounds: 3,
+        statuses: [{ id: 'burn1', roundsElapsed: 0, treatmentSuccesses: 0 }],
+      }),
+      normalSp,
+      'videogame',
+    );
+    expect(burnKoPerish.updatedPokemon.currentHp).toBe(0);
+    expect('perishSongRounds' in burnKoPerish.updatedPokemon).toBe(false);
+  });
+
+  it('P1-D10: Confusione mantiene lo stato in lotta (actsNormallyThisRound) e Blocco di Ghiaccio 5 PS / Difesa 2 + shatter immediato', () => {
+    // Confusione: superare il tiro abilita l'azione nel Round senza rimuovere 'confusion'
+    const confused = mkMon2D({
+      rank: 'rookie',
+      attributes: { strength: 2, dexterity: 2, vitality: 2, special: 2, insight: 4 },
+      statuses: [{ id: 'confusion', roundsElapsed: 1, treatmentSuccesses: 0 }],
+    });
+    const confPass = rollStatusRecovery(confused, 'confusion', seqRng([6, 6, 6, 1])); // 3 - 1 = 2 >= 2
+    expect(confPass.cured).toBe(false);
+    expect(confPass.actsNormallyThisRound).toBe(true);
+    expect(confPass.updatedPokemon.statuses.some((s) => s.id === 'confusion')).toBe(true);
+
+    const confFail = rollStatusRecovery(confused, 'confusion', seqRng([6, 1, 1, 1])); // 1 - 1 = 0 < 2
+    expect(confFail.cured).toBe(false);
+    expect(confFail.actsNormallyThisRound).toBe(false);
+
+    // Congelamento: blocco 5 PS / Difesa 2
+    const frozen = mkMon2D({
+      statuses: [
+        { id: 'frozen', roundsElapsed: 0, treatmentSuccesses: 0, iceBlockHp: 5 },
+      ],
+    });
+    const recFrozen = rollStatusRecovery(frozen, 'frozen');
+    expect(recFrozen.cured).toBe(false);
+    expect(recFrozen.messageIt).toContain('5/5 PS');
+
+    const hit1 = resolveFreezeIceBlockDamage(frozen, {
+      incomingDamage: 4,
+      moveType: 'Normal',
+    }); // max(1, 4 - 2) = 2 -> 3 PS rimasti
+    expect(hit1.shattered).toBe(false);
+    expect(hit1.damageToIceBlock).toBe(2);
+    expect(hit1.remainingIceBlockHp).toBe(3);
+
+    const hit2 = resolveFreezeIceBlockDamage(hit1.updatedPokemon, {
+      incomingDamage: 1,
+      moveType: 'Water',
+    }); // min 1 -> 2 PS rimasti
+    expect(hit2.shattered).toBe(false);
+    expect(hit2.damageToIceBlock).toBe(1);
+    expect(hit2.remainingIceBlockHp).toBe(2);
+
+    const hit3 = resolveFreezeIceBlockDamage(hit2.updatedPokemon, {
+      incomingDamage: 4,
+      moveType: 'Normal',
+    }); // 2 danni -> 0 PS, si frantuma!
+    expect(hit3.shattered).toBe(true);
+    expect(hit3.remainingIceBlockHp).toBe(0);
+    expect(hit3.updatedPokemon.statuses).toHaveLength(0);
+
+    // Mossa superefficace sul Ghiaccio (Fire/Fight/Rock/Steel) frantuma all'istante
+    const fireShatter = resolveFreezeIceBlockDamage(frozen, {
+      incomingDamage: 1,
+      moveType: 'Fire',
+    });
+    expect(fireShatter.shattered).toBe(true);
+    expect(fireShatter.updatedPokemon.statuses).toHaveLength(0);
+  });
+
+  it('P1-M03 & P1-M04: Rompiforma bypassa Forza Interiore sul Tentennamento e log/costo PS coerenti su effetti bloccati da Sostituto/Corpo Aureo', () => {
+    const innerDef = mkMon2D({ nickname: 'Lucario', abilityId: 'fuocodentro' });
+    const moldAtk = mkMon2D({ nickname: 'Haxorus', abilityId: 'rompiforma' });
+    const fakeOut = mkMove2D({ id: 'bruciapelo', nameIt: 'Bruciapelo', category: 'Physical' });
+
+    // Senza Rompiforma: Forza Interiore blocca Tentennamento senza log contraddittorio "Tentenna!"
+    const normalFlinch = resolvePostMoveEffects({
+      move: fakeOut,
+      damageDealt: 2,
+      attacker: mkMon2D({ abilityId: 'overgrow' }),
+      defender: innerDef,
+    });
+    expect(normalFlinch.applyFlinchToDefender).toBe(false);
+    expect(normalFlinch.eventsIt.some((e) => e.includes('Tentenna!'))).toBe(false);
+
+    // Con Rompiforma: bypassa Forza Interiore sia in resolvePostMoveEffects sia in applyVolatileBadges
+    const moldFlinch = resolvePostMoveEffects({
+      move: fakeOut,
+      damageDealt: 2,
+      attacker: moldAtk,
+      defender: innerDef,
+    });
+    expect(moldFlinch.applyFlinchToDefender).toBe(true);
+    expect(moldFlinch.eventsIt.some((e) => e.includes('Tentenna!'))).toBe(true);
+    expect(
+      applyVolatileBadges(innerDef, { flinched: true }, { attackerAbility: moldAtk }).flinched,
+    ).toBe(true);
+
+    // Maledizione Spettro bloccata da Sostituto: 0 costo PS sull'attaccante e nessun log contraddittorio
+    const subDef = mkMon2D({ nickname: 'Blissey', substituteHp: 2 });
+    const blockedCurse = resolvePostMoveEffects({
+      move: mkMove2D({ id: 'maledizione', nameIt: 'Maledizione', category: 'Support' }),
+      damageDealt: 0,
+      attacker: mkMon2D({ nickname: 'Gengar', currentHp: 8 }),
+      defender: subDef,
+      attackerTypes: ['Ghost'],
+      attackerMaxHp: 8,
+    });
+    expect(blockedCurse.blockedBySubstitute).toBe(true);
+    expect(blockedCurse.applyCurseToDefender).toBeUndefined();
+    expect(blockedCurse.attackerSelfHpCost).toBeUndefined();
+    expect(blockedCurse.eventsIt.some((e) => e.includes('Maledizione (Spettro)'))).toBe(false);
+
+    // Parassiseme bloccato da Corpo Aureo: nessun log "infettato da Parassiseme"
+    const gholdengo = mkMon2D({ nickname: 'Gholdengo', abilityId: 'corpo-aureo' });
+    const blockedSeed = resolvePostMoveEffects({
+      move: mkMove2D({ id: 'parassiseme', nameIt: 'Parassiseme', category: 'Support' }),
+      damageDealt: 0,
+      attacker: mkMon2D(),
+      defender: gholdengo,
+      defenderTypes: ['Steel', 'Ghost'],
+    });
+    expect(blockedSeed.blockedByGoodAsGold).toBe(true);
+    expect(blockedSeed.applyLeechSeedToDefender).toBeUndefined();
+    expect(blockedSeed.eventsIt.some((e) => e.includes('infettato da Parassiseme'))).toBe(false);
+  });
+
+  it('P1-M10 & P1-D09 (resolveEntryHazardsOnSwitch): item attivo, danno diretto + stop su KO, Levitoroccia 0 su resistenza, Fielepunte Corebook e Rete Vischiosa con abilità', () => {
+    const steelSp = mkSpecies2D({ types: ['Steel'] });
+    const fireFlySp = mkSpecies2D({ types: ['Fire', 'Flying'] });
+    const normalSp = mkSpecies2D({ types: ['Normal'] });
+    const poisonSp = mkSpecies2D({ types: ['Poison'] });
+
+    // Levitoroccia su resistente Roccia (Steel): 0 danni (P1-D09)
+    const steelSr = resolveEntryHazardsOnSwitch(
+      mkMon2D({ currentHp: 10 }),
+      steelSp,
+      ['stealth-rock'],
+      typeChart,
+    );
+    expect(steelSr.totalDamage).toBe(0);
+    expect(steelSr.updatedPokemon.currentHp).toBe(10);
+
+    // Scarponi Robusti rimossi (itemKnockedOff) + Sostituto/Vigore/Focalnastro bypassati + stop immediato su KO
+    const knockedBootsKo = resolveEntryHazardsOnSwitch(
+      mkMon2D({
+        currentHp: 2,
+        abilityId: 'vigore',
+        heldItem: 'scarponi-robust',
+        itemKnockedOff: true,
+        substituteHp: 2,
+      }),
+      fireFlySp,
+      ['stealth-rock', 'spikes', 'sticky-web'],
+      typeChart,
+    );
+    expect(knockedBootsKo.updatedPokemon.currentHp).toBe(0);
+    expect(knockedBootsKo.totalDamage).toBe(2);
+    expect(knockedBootsKo.dexModifierDelta).toBe(0);
+
+    // Palloncino consumato in lotta: NON protegge più da Punte/Rete Vischiosa
+    const poppedBalloon = resolveEntryHazardsOnSwitch(
+      mkMon2D({ currentHp: 10, heldItem: 'palloncino', itemConsumedInBattle: true }),
+      normalSp,
+      ['spikes', 'sticky-web'],
+      typeChart,
+    );
+    expect(poppedBalloon.totalDamage).toBe(1);
+    expect(poppedBalloon.dexModifierDelta).toBe(-1);
+
+    // Fielepunte Corebook 3.0: poison base su fallimento Dado Opportunità (2), badlyPoisoned su 6, non rimossa da tipo Veleno
+    const tspPoison = resolveEntryHazardsOnSwitch(
+      mkMon2D({ currentHp: 10 }),
+      normalSp,
+      ['toxic-spikes', 'toxic-spikes'],
+      typeChart,
+      'videogame',
+      { rng: seqRng([2]) },
+    );
+    expect(tspPoison.updatedPokemon.statuses[0]?.id).toBe('poison');
+    expect(tspPoison.clearedToxicSpikes).toBe(false);
+
+    const tspBadly = resolveEntryHazardsOnSwitch(
+      mkMon2D({ currentHp: 10 }),
+      normalSp,
+      ['toxic-spikes'],
+      typeChart,
+      'videogame',
+      { rng: seqRng([6]) },
+    );
+    expect(tspBadly.updatedPokemon.statuses[0]?.id).toBe('badlyPoisoned');
+
+    const poisonSwitch = resolveEntryHazardsOnSwitch(
+      mkMon2D({ currentHp: 10 }),
+      poisonSp,
+      ['toxic-spikes'],
+      typeChart,
+      'videogame',
+      { rng: seqRng([6]) },
+    );
+    expect(poisonSwitch.updatedPokemon.statuses).toHaveLength(0);
+    expect(poisonSwitch.clearedToxicSpikes).toBe(false);
+
+    // Rete Vischiosa filtrata da Corpochiaro (0) e Inversione (+1)
+    const clearWeb = resolveEntryHazardsOnSwitch(
+      mkMon2D({ abilityId: 'corpochiaro' }),
+      normalSp,
+      ['sticky-web'],
+      typeChart,
+    );
+    expect(clearWeb.dexModifierDelta).toBe(0);
+
+    const contraryWeb = resolveEntryHazardsOnSwitch(
+      mkMon2D({ abilityId: 'inversione' }),
+      normalSp,
+      ['sticky-web'],
+      typeChart,
+    );
+    expect(contraryWeb.dexModifierDelta).toBe(1);
+  });
+
+  it('P2-M03 & P2-D06 (multiBattle): Wide Guard escluso da BODYGUARD_SLUGS, Polverabbia solo Physical/Special e assorbimento post-redirezione', () => {
+    // Wide Guard ("Bodyguard" IT) NON deve essere classificato come Fai da Scudo
+    expect(
+      detectRedirectionMoveEffect(
+        { id: 'bodyguard', name: 'Wide Guard', nameIt: 'Bodyguard' },
+        'f2',
+        'foe',
+        1,
+      ),
+    ).toBeNull();
+    expect(
+      detectRedirectionMoveEffect(
+        { id: 'fai-da-scudo', name: 'Follow Guard', nameIt: 'Fai da Scudo' },
+        'f2',
+        'foe',
+        1,
+      )?.kind,
+    ).toBe('bodyguard');
+
+    const sides = resolveBattleSides({
+      attackerId: 'a1',
+      defenderId: 'f1',
+      battlefield: syncBattlefieldSides(baseBf2D, ['a1', 'a2'], ['f1', 'f2']),
+    });
+    const combatantsById: Record<string, PokemonInstance> = {
+      a1: mkMon2D({ instanceId: 'a1', nickname: 'Attacker' }),
+      a2: mkMon2D({ instanceId: 'a2', nickname: 'Ally' }),
+      f1: mkMon2D({ instanceId: 'f1', nickname: 'Target1' }),
+      f2: mkMon2D({ instanceId: 'f2', nickname: 'Raichu', abilityId: 'parafulmine' }),
+    };
+
+    // P2-D06: Polverabbia NON redirige mosse di Supporto, ma redirige Physical/Special
+    const rageEffect = detectRedirectionMoveEffect(
+      { id: 'polverabbia', name: 'Rage Powder', nameIt: 'Polverabbia' },
+      'f2',
+      'foe',
+      1,
+    )!;
+    const rageSupport = resolveTargetRedirection({
+      moveType: 'Normal',
+      moveCategory: 'Support',
+      attackerRefId: 'a1',
+      originalTargetId: 'f1',
+      sides,
+      combatantsById,
+      activeRedirections: [rageEffect],
+    });
+    expect(rageSupport.redirected).toBe(false);
+    expect(rageSupport.effectiveTargetId).toBe('f1');
+
+    const ragePhysical = resolveTargetRedirection({
+      moveType: 'Normal',
+      moveCategory: 'Physical',
+      attackerRefId: 'a1',
+      originalTargetId: 'f1',
+      sides,
+      combatantsById,
+      activeRedirections: [rageEffect],
+    });
+    expect(ragePhysical.redirected).toBe(true);
+    expect(ragePhysical.effectiveTargetId).toBe('f2');
+
+    // P2-M03: Fai da Scudo verso un alleato con Parafulmine NON salta il controllo assorbimento!
+    const guardEffect = detectRedirectionMoveEffect(
+      { id: 'fai-da-scudo', name: 'Follow Guard', nameIt: 'Fai da Scudo' },
+      'f2',
+      'foe',
+      1,
+      'f1',
+    )!;
+    const guardAbsorb = resolveTargetRedirection({
+      moveType: 'Electric',
+      moveCategory: 'Special',
+      attackerRefId: 'a1',
+      originalTargetId: 'f1',
+      sides,
+      combatantsById,
+      activeRedirections: [guardEffect],
+    });
+    expect(guardAbsorb.redirected).toBe(true);
+    expect(guardAbsorb.effectiveTargetId).toBe('f2');
+    expect(guardAbsorb.absorbsMoveForSpecialBoost).toBe(true);
+    expect(guardAbsorb.absorptionAbility).toBe('lightning-rod');
+  });
+
+  it('P2-C06 & P2-M04: single esclude attackerRefId, manualTargetIds pulisce redirection obsoleta, PV su indice 0 e aggregateMultiTargetOutcome salta ability_absorbed', () => {
+    const sides = resolveBattleSides({
+      attackerId: 'a1',
+      defenderId: 'f1',
+      battlefield: syncBattlefieldSides(baseBf2D, ['a1', 'a2'], ['f1', 'f2']),
+    });
+    const combatantsById: Record<string, PokemonInstance> = {
+      a1: mkMon2D({ instanceId: 'a1', nickname: 'A1' }),
+      a2: mkMon2D({ instanceId: 'a2', nickname: 'A2' }),
+      f1: mkMon2D({ instanceId: 'f1', nickname: 'F1' }),
+      f2: mkMon2D({ instanceId: 'f2', nickname: 'F2', abilityId: 'parafulmine' }),
+    };
+
+    // single esclude attackerRefId come primaryTargetId
+    const noSelf = resolveMoveTargetsForBattle({
+      move: {
+        id: 'tackle',
+        name: 'Tackle',
+        nameIt: 'Azione',
+        type: 'Normal',
+        target: 'single',
+        category: 'Physical',
+      },
+      attackerRefId: 'a1',
+      attackerRank: 'standard',
+      primaryTargetId: 'a1',
+      sides,
+      combatantsById,
+    });
+    expect(noSelf.targetRefIds).toEqual(['f1']);
+
+    // manualTargetIds diverso dal suggerito pulisce redirection obsoleta
+    const manualOverride = resolveMoveTargetsForBattle({
+      move: {
+        id: 'thunderbolt',
+        name: 'Thunderbolt',
+        nameIt: 'Fulmine',
+        type: 'Electric',
+        target: 'single',
+        category: 'Special',
+      },
+      attackerRefId: 'a1',
+      attackerRank: 'standard',
+      primaryTargetId: 'f1',
+      manualTargetIds: ['f1'],
+      sides,
+      combatantsById,
+    });
+    expect(manualOverride.suggestedTargetRefIds).toEqual(['f2']);
+    expect(manualOverride.targetRefIds).toEqual(['f1']);
+    expect(manualOverride.redirection).toBeNull();
+
+    // P2-C06: chargeWillPointOnce è true su indice 0 anche se TUTTI i target sono negati/assorbiti
+    const allNegatedPlan = evaluateMultiTargetBatchPlan({
+      move: {
+        id: 'rock-slide',
+        name: 'Rock Slide',
+        nameIt: 'Frana',
+        type: 'Rock',
+        target: 'allFoes',
+        costsWillPoint: true,
+      },
+      attacker: combatantsById.a1,
+      targetEntries: [
+        { targetRefId: 'f1', targetName: 'F1' },
+        { targetRefId: 'f2', targetName: 'F2' },
+      ],
+      pendingReactionsByTargetRefId: {
+        f1: {
+          id: 'rx1',
+          attackerRefId: 'a1',
+          attackerName: 'A1',
+          defenderRefId: 'f1',
+          defenderName: 'F1',
+          moveId: 'rock-slide',
+          moveName: 'Frana',
+          accuracySuccesses: 2,
+          status: 'resolved',
+          createdAt: 1,
+          reactionChoice: 'dodge',
+          reactionNegatedHit: true,
+        },
+        f2: {
+          id: 'rx2',
+          attackerRefId: 'a1',
+          attackerName: 'A1',
+          defenderRefId: 'f2',
+          defenderName: 'F2',
+          moveId: 'rock-slide',
+          moveName: 'Frana',
+          accuracySuccesses: 2,
+          status: 'resolved',
+          createdAt: 2,
+          reactionChoice: 'dodge',
+          reactionNegatedHit: true,
+        },
+      },
+    });
+    expect(allNegatedPlan.items[0].chargeWillPointOnce).toBe(true);
+    expect(allNegatedPlan.items[1].chargeWillPointOnce).toBe(false);
+
+    // P2-M04: aggregateMultiTargetOutcome salta sempre status === 'ability_absorbed' anche senza absorptionAbility
+    const agg = aggregateMultiTargetOutcome({
+      attacker: combatantsById.a1,
+      perTargetResults: [
+        {
+          targetRefId: 'f2',
+          targetName: 'F2',
+          status: 'ability_absorbed',
+          damageDealt: 9,
+          hpAfter: 0,
+        },
+      ],
+    });
+    expect(agg.totalDamageDealt).toBe(0);
+    expect(agg.koTargetRefIds).toEqual([]);
+  });
+
+  it('P2-C03 & P2-N07: detectMultiEntryAbilities usa volatileAbilityId/stats reali avversario e buildMultiKoReplacementQueue clona candidateRefIds', () => {
+    const sides = resolveBattleSides({
+      attackerId: 'a1',
+      defenderId: 'f1',
+      battlefield: syncBattlefieldSides(baseBf2D, ['a1', 'a2'], ['f1', 'f2']),
+    });
+    const foeSpecies = mkSpecies2D({ id: 'foe-sp', baseHp: 8 });
+    const combatantsById: Record<string, PokemonInstance> = {
+      a1: mkMon2D({ instanceId: 'a1', nickname: 'Porygon2', abilityId: 'download' }),
+      a2: mkMon2D({ instanceId: 'a2', nickname: 'Gardevoir', abilityId: 'traccia' }),
+      f1: mkMon2D({
+        instanceId: 'f1',
+        speciesId: 'foe-sp',
+        nickname: 'Blissey',
+        abilityId: 'overgrow',
+        volatileAbilityId: 'prepotenza',
+        attributes: { strength: 2, dexterity: 2, vitality: 1, special: 2, insight: 5 },
+        heldItem: 'avanzi',
+        currentWill: 5,
+      }),
+      f2: mkMon2D({ instanceId: 'f2', speciesId: 'foe-sp', nickname: 'F2' }),
+    };
+
+    const prompts = detectMultiEntryAbilities({
+      enteringCombatants: [
+        { refId: 'a1', side: 'player', pokemon: combatantsById.a1 },
+        { refId: 'a2', side: 'player', pokemon: combatantsById.a2 },
+      ],
+      sides,
+      combatantsById,
+      speciesById: { 'foe-sp': foeSpecies },
+    });
+    // Download vede effectiveDefense (1) < effectiveSpDefense (5) -> boost Forza (+1 strength)
+    const downloadPrompt = prompts.find((p) => p.effectKind === 'download');
+    expect(downloadPrompt?.statBoost).toEqual({ strength: 1 });
+    // Traccia legge volatileAbilityId ('prepotenza') dell'avversario!
+    const tracePrompt = prompts.find((p) => p.effectKind === 'trace');
+    expect(tracePrompt?.copiedAbilityId).toBe('prepotenza');
+
+    // P2-N07: copie difensive indipendenti in buildMultiKoReplacementQueue
+    const koCombatants: Record<string, PokemonInstance> = {
+      a1: mkMon2D({ instanceId: 'a1', currentHp: 0 }),
+      a2: mkMon2D({ instanceId: 'a2', currentHp: 0 }),
+      a3: mkMon2D({ instanceId: 'a3', currentHp: 10 }),
+      f1: mkMon2D({ instanceId: 'f1', currentHp: 10 }),
+      f2: mkMon2D({ instanceId: 'f2', currentHp: 10 }),
+    };
+    const queue = buildMultiKoReplacementQueue({
+      sides,
+      combatantsById: koCombatants,
+      availableBenchBySide: { ally: ['a3'], foe: [] },
+    });
+    expect(queue).toHaveLength(2);
+    expect(queue[0].candidateRefIds).not.toBe(queue[1].candidateRefIds);
+    queue[0].candidateRefIds.push('mutated');
+    expect(queue[1].candidateRefIds).toEqual(['a3']);
+  });
+});
+
+describe('Wave 2 — Blocco 2E: Incontri, Leveling, Evoluzioni Corebook & Gare', () => {
+  const mkSpecies2E = (
+    overrides: Partial<PokemonSpecies> = {},
+  ): PokemonSpecies => ({
+    id: 'test-sp-2e',
+    dexNumber: 996,
+    name: 'TestMon2E',
+    types: ['Normal'],
+    baseHp: 6,
+    suggestedRank: 'starter',
+    evolutiveStage: 'First',
+    evolutionInfoIt: 'Medio',
+    heightM: 1,
+    weightKg: 25,
+    attributes: {
+      strength: { min: 2, max: 4 },
+      dexterity: { min: 2, max: 4 },
+      vitality: { min: 2, max: 4 },
+      special: { min: 2, max: 4 },
+      insight: { min: 2, max: 4 },
+    },
+    abilities: ['overgrow', 'chlorophyll'],
+    descriptionIt: '',
+    learnset: [
+      { moveId: 'azione', rank: 'starter' },
+      { moveId: 'lanciafiamme', rank: 'advanced' },
+      { moveId: 'iper-raggio', rank: 'master' },
+    ],
+    ...overrides,
+  });
+
+  const mkMon2E = (
+    overrides: Partial<PokemonInstance> = {},
+  ): PokemonInstance => ({
+    instanceId: 'mon-2e',
+    speciesId: 'test-sp-2e',
+    nickname: 'TestMon2E',
+    rank: 'rookie',
+    abilityId: 'overgrow',
+    nature: 'Audace',
+    isAlpha: false,
+    isWild: false,
+    attributes: { strength: 2, dexterity: 2, vitality: 2, special: 2, insight: 2 },
+    socialAttributes: { tough: 1, cool: 1, beauty: 1, cute: 1, clever: 1 },
+    skills: { brawl: 2, perform: 2 },
+    currentHp: 8,
+    currentWill: 5,
+    trainingPoints: 0,
+    happiness: 4,
+    loyalty: 4,
+    knownMoveIds: ['azione'],
+    statuses: [],
+    ...overrides,
+  });
+
+  it('P2-C01 / P2-N01 / P2-N11 (encounters.ts): executeItemTrade rifiuta quantità invalide, habitat gestisce pokedex vuoto e inoltra rng, orde e tiri segreti normalizzano NaN/Infinity', () => {
+    const fromT = normalizeTrainer({
+      name: 'Alice',
+      inventory: { pozione: 5 },
+    });
+    const toT = normalizeTrainer({
+      name: 'Bob',
+      inventory: { pozione: 1 },
+    });
+
+    for (const badQty of [
+      Number.NaN,
+      Number.POSITIVE_INFINITY,
+      Number.NEGATIVE_INFINITY,
+      0,
+      -2,
+      1.5,
+    ]) {
+      const res = executeItemTrade(fromT, toT, 'pozione', badQty);
+      expect(res.ok).toBe(false);
+      expect(getInventoryCount(res.updatedFrom, 'pozione')).toBe(5);
+      expect(getInventoryCount(res.updatedTo, 'pozione')).toBe(1);
+    }
+
+    const okTrade = executeItemTrade(fromT, toT, 'pozione', 2);
+    expect(okTrade.ok).toBe(true);
+    expect(getInventoryCount(okTrade.updatedFrom, 'pozione')).toBe(3);
+    expect(getInventoryCount(okTrade.updatedTo, 'pozione')).toBe(3);
+
+    // P2-N01: pokedex vuoto gestito senza crash / -1
+    expect(pickSpeciesForHabitat('forest', [])).toBeNull();
+    const emptyEnc = generateHabitatEncounter(
+      'forest',
+      'rookie',
+      [],
+      movesMap,
+      'videogame',
+      () => 0.5,
+    );
+    expect(emptyEnc.emptyPokedexFallback).toBe(true);
+    expect(emptyEnc.species).toBeDefined();
+    expect(emptyEnc.pokemon.speciesId).toBe(emptyEnc.species.id);
+
+    // P2-N01: inoltro rng deterministico in generateHabitatEncounter (anche con rng() === 1)
+    const spPool = [
+      mkSpecies2E({ id: 'sp-a', name: 'AlphaGrass', types: ['Grass'] }),
+      mkSpecies2E({ id: 'sp-b', name: 'BetaGrass', types: ['Grass'] }),
+    ];
+    const enc1 = generateHabitatEncounter(
+      'forest',
+      'rookie',
+      spPool,
+      movesMap,
+      'videogame',
+      () => 0.99,
+    );
+    const enc2 = generateHabitatEncounter(
+      'forest',
+      'rookie',
+      spPool,
+      movesMap,
+      'videogame',
+      () => 0.99,
+    );
+    expect(enc1.species.id).toBe('sp-b');
+    expect(enc1.pokemon.nature).toBe(enc2.pokemon.nature);
+    expect(enc1.pokemon.abilityId).toBe(enc2.pokemon.abilityId);
+    expect(enc1.pokemon.socialAttributes).toEqual(enc2.pokemon.socialAttributes);
+
+    const encEdge = generateHabitatEncounter(
+      'forest',
+      'rookie',
+      spPool,
+      movesMap,
+      'videogame',
+      () => 1,
+    );
+    expect(encEdge.species.id).toBe('sp-b');
+    expect(encEdge.pokemon.nature).toBeDefined();
+    expect(encEdge.pokemon.abilityId).toBeDefined();
+
+    // P2-N11: generateHordeEncounter & createSecretMasterRoll normalizzano NaN / Infinity
+    const hordeNaN = generateHordeEncounter(
+      spPool[0],
+      'rookie',
+      Number.NaN,
+      movesMap,
+      'videogame',
+      () => 0.25,
+    );
+    expect(hordeNaN).toHaveLength(2);
+    const hordeInf = generateHordeEncounter(
+      spPool[0],
+      'rookie',
+      Number.POSITIVE_INFINITY,
+      movesMap,
+      'videogame',
+      () => 0.25,
+    );
+    expect(hordeInf).toHaveLength(2);
+    expect(hordeNaN[0].nature).toBe(hordeInf[0].nature);
+
+    const secNaN = createSecretMasterRoll('Test NaN', Number.NaN, () => 0.9);
+    expect(secNaN.dicePool).toBe(1);
+    expect(secNaN.dice).toHaveLength(1);
+    const secInf = createSecretMasterRoll('Test Inf', Number.POSITIVE_INFINITY, () => 0.9);
+    expect(secInf.dicePool).toBe(1);
+    expect(secInf.dice).toHaveLength(1);
+  });
+
+  it('P2-M10 / P2-M15 / P2-D08 (encounters.ts): MASTER_CHEAT_SHEET Corebook 3.0 e cleanPokemonAfterBattle Firestore-safe con rimozione Confusione', () => {
+    const lastHpRow = MASTER_CHEAT_SHEET.painPenalties.find((r) =>
+      r.labelIt.toLowerCase().includes('1 ps'),
+    );
+    expect(lastHpRow?.valueIt).toContain('3');
+    expect(lastHpRow?.valueIt).not.toContain('2');
+
+    const poisonRow = MASTER_CHEAT_SHEET.statusEffects.find((r) =>
+      r.labelIt.toLowerCase().includes('veleno'),
+    );
+    expect(poisonRow?.valueIt).toContain('2 danni');
+    expect(poisonRow?.noteIt).toContain('+1/round');
+
+    const dirty = mkMon2E({
+      currentHp: 4,
+      currentWill: 3,
+      lethalDamage: 1,
+      heldItem: 'avanzi',
+      vitaminBoosts: { strength: 1 },
+      vitaminHpBonus: 2,
+      statuses: [
+        { id: 'confusion', roundsElapsed: 0, treatmentSuccesses: 0 },
+        { id: 'burn1', roundsElapsed: 0, treatmentSuccesses: 0 },
+        { id: 'paralysis', roundsElapsed: 0, treatmentSuccesses: 0 },
+      ],
+      flinched: true,
+      sturdyUsedThisScene: true,
+      itemKnockedOff: true,
+      itemConsumedInBattle: true,
+      trappedRounds: 2,
+      choiceLockedMoveId: 'azione',
+      chargingMove: { moveId: 'solarraggio', moveNameIt: 'Solarraggio', startedRound: 1 },
+      outOfRange: { moveId: 'volo', moveNameIt: 'Volo', zone: 'sky', startedRound: 1 },
+      isSeeded: true,
+      isCursed: true,
+      isInfatuated: true,
+      tauntedRounds: 2,
+      encoreRounds: 2,
+      substituteHp: 2,
+      perishSongRounds: 2,
+      volatileAbilityId: 'intimidate',
+      disguiseBroken: true,
+      iceFaceBroken: true,
+      bladeFormeActive: true,
+      emergencyExitTriggered: true,
+      lastDamageTakenThisRound: { amount: 2, category: 'physical' },
+    });
+
+    const cleaned = cleanPokemonAfterBattle(dirty);
+
+    // P2-D08: Confusione rimossa, stati persistenti preservati
+    expect(cleaned.statuses.map((s) => s.id)).toEqual(['burn1', 'paralysis']);
+
+    // P2-M15: zero chiavi con valore undefined e campi volatili rimossi con delete
+    const undefinedEntries = Object.entries(cleaned).filter(
+      ([, v]) => v === undefined,
+    );
+    expect(undefinedEntries).toHaveLength(0);
+    expect('flinched' in cleaned).toBe(false);
+    expect('sturdyUsedThisScene' in cleaned).toBe(false);
+    expect('itemKnockedOff' in cleaned).toBe(false);
+    expect('itemConsumedInBattle' in cleaned).toBe(false);
+    expect('volatileAbilityId' in cleaned).toBe(false);
+    expect('bladeFormeActive' in cleaned).toBe(false);
+    expect('lastDamageTakenThisRound' in cleaned).toBe(false);
+    expect('chargingMove' in cleaned).toBe(false);
+    expect('substituteHp' in cleaned).toBe(false);
+    expect('perishSongRounds' in cleaned).toBe(false);
+    expect('transformedState' in cleaned).toBe(false);
+
+    // Campi persistenti preservati
+    expect(cleaned.currentHp).toBe(4);
+    expect(cleaned.currentWill).toBe(3);
+    expect(cleaned.lethalDamage).toBe(1);
+    expect(cleaned.heldItem).toBe('avanzi');
+    expect(cleaned.vitaminBoosts).toEqual({ strength: 1 });
+    expect(cleaned.vitaminHpBonus).toBe(2);
+  });
+
+  it('P2-M02 (encounters.ts + leveling.ts): executePokemonSwap e getEvolutionReadiness usano parseEvolutionRequirement come fonte unica', () => {
+    const kadabraNoText = mkSpecies2E({
+      id: 'kadabra',
+      name: 'Kadabra',
+      evolutiveStage: 'Second',
+      evolutionInfoIt: '',
+    });
+    const alakazamSp = mkSpecies2E({
+      id: 'alakazam',
+      name: 'Alakazam',
+      evolutiveStage: 'Final',
+      evolutionInfoIt: '',
+    });
+    const pikachuSp = mkSpecies2E({
+      id: 'pikachu',
+      name: 'Pikachu',
+      evolutiveStage: 'Second',
+      evolutionInfoIt: 'Pietratuono',
+    });
+
+    expect(parseEvolutionRequirement(kadabraNoText).isTradeEvolution).toBe(true);
+
+    const kadabraMon = mkMon2E({ instanceId: 'k-1', speciesId: 'kadabra', nickname: 'Kadabra' });
+    const pikaMon = mkMon2E({ instanceId: 'p-1', speciesId: 'pikachu', nickname: 'Pikachu' });
+
+    const swapRes = executePokemonSwap(
+      [kadabraMon],
+      'k-1',
+      [pikaMon],
+      'p-1',
+      { kadabra: kadabraNoText, pikachu: pikachuSp },
+    );
+    expect(swapRes.ok).toBe(true);
+    expect(swapRes.tradeEvolutionTriggers).toHaveLength(1);
+    expect(swapRes.tradeEvolutionTriggers[0].speciesName).toBe('Kadabra');
+
+    const readiness = getEvolutionReadiness(
+      kadabraMon,
+      kadabraNoText,
+      [kadabraNoText, alakazamSp],
+    );
+    expect(readiness.triggerKind).toBe('trade');
+    expect(readiness.isReady).toBe(false);
+  });
+
+  it('P2-C05 (leveling.ts): evolvePokemon e retrainPokemon preservano vitaminBoosts/vitaminHpBonus clampando gli attributi al cap specie+rango', () => {
+    const baseSp = mkSpecies2E({
+      id: 'evo-base',
+      name: 'EvoBase',
+      attributes: {
+        strength: { min: 2, max: 4 },
+        dexterity: { min: 2, max: 4 },
+        vitality: { min: 2, max: 4 },
+        special: { min: 2, max: 4 },
+        insight: { min: 2, max: 4 },
+      },
+    });
+    const nextSp = mkSpecies2E({
+      id: 'evo-next',
+      name: 'EvoNext',
+      evolutiveStage: 'Second',
+      attributes: {
+        strength: { min: 3, max: 4 }, // con vitBoost 2 -> 3+2=5 clampato al cap 4
+        dexterity: { min: 2, max: 5 }, // con vitBoost 1 -> 2+1=3
+        vitality: { min: 2, max: 5 },
+        special: { min: 2, max: 5 },
+        insight: { min: 2, max: 5 },
+      },
+    });
+
+    const boostedMon = mkMon2E({
+      speciesId: 'evo-base',
+      nickname: 'EvoBase',
+      rank: 'standard',
+      trainingPoints: 40,
+      attributes: { strength: 4, dexterity: 4, vitality: 3, special: 2, insight: 2 },
+      vitaminBoosts: { strength: 2, dexterity: 1 },
+      vitaminHpBonus: 3,
+    });
+
+    // evolvePokemon con freeRetrain: true -> min + vitBoost clampato al cap, vitaminBoosts preservato
+    const evoRetrain = evolvePokemon(boostedMon, baseSp, nextSp, 'videogame', {
+      tpCost: 10,
+      freeRetrain: true,
+    });
+    expect(evoRetrain.ok).toBe(true);
+    expect(evoRetrain.updatedPokemon.attributes.strength).toBe(4);
+    expect(evoRetrain.updatedPokemon.attributes.dexterity).toBe(3);
+    expect(evoRetrain.updatedPokemon.vitaminBoosts).toEqual({ strength: 2, dexterity: 1 });
+    expect(evoRetrain.updatedPokemon.vitaminHpBonus).toBe(3);
+
+    // evolvePokemon senza freeRetrain -> preserva vitamine e punti allenati
+    const evoKeep = evolvePokemon(boostedMon, baseSp, nextSp, 'videogame', {
+      tpCost: 10,
+      freeRetrain: false,
+    });
+    expect(evoKeep.ok).toBe(true);
+    expect(evoKeep.updatedPokemon.attributes.strength).toBe(4);
+    expect(evoKeep.updatedPokemon.attributes.dexterity).toBe(4);
+    expect(evoKeep.updatedPokemon.vitaminBoosts).toEqual({ strength: 2, dexterity: 1 });
+    expect(evoKeep.updatedPokemon.vitaminHpBonus).toBe(3);
+
+    // retrainPokemon -> ripristina min + vitBoost (clampato al cap) e preserva vitaminHpBonus (mai NaN)
+    const retrained = retrainPokemon(boostedMon, baseSp, 'videogame', {
+      spendTp: true,
+    });
+    expect(retrained.ok).toBe(true);
+    expect(retrained.updatedPokemon.attributes.strength).toBe(4);
+    expect(retrained.updatedPokemon.attributes.dexterity).toBe(3);
+    expect(retrained.updatedPokemon.vitaminBoosts).toEqual({ strength: 2, dexterity: 1 });
+    expect(retrained.updatedPokemon.vitaminHpBonus).toBe(3);
+
+    const nanVitMon = mkMon2E({
+      speciesId: 'evo-base',
+      rank: 'starter',
+      trainingPoints: 10,
+      vitaminBoosts: { strength: Number.NaN },
+      vitaminHpBonus: Number.NaN,
+    });
+    const cleanRetrain = retrainPokemon(nanVitMon, baseSp, 'videogame', {
+      spendTp: false,
+    });
+    expect(Number.isNaN(cleanRetrain.updatedPokemon.attributes.strength)).toBe(false);
+    expect('vitaminHpBonus' in cleanRetrain.updatedPokemon).toBe(false);
+  });
+
+  it('P2-D01 (leveling.ts): Feebas evolve solo con Bellezza >= 5 (non via scambio) e Happiny richiede Pietraovale (heldItem o inventario)', () => {
+    const feebasSp = mkSpecies2E({
+      id: 'feebas',
+      name: 'Feebas',
+      evolutiveStage: 'First',
+      evolutionInfoIt: 'Scambio tenendo Squama Bella',
+    });
+    const miloticSp = mkSpecies2E({
+      id: 'milotic',
+      name: 'Milotic',
+      evolutiveStage: 'Final',
+      evolutionInfoIt: '',
+    });
+
+    // Feebas rimosso dagli scambi
+    expect(parseEvolutionRequirement(feebasSp).isTradeEvolution).toBe(false);
+    const swapFeebas = executePokemonSwap(
+      [mkMon2E({ instanceId: 'f-1', speciesId: 'feebas', nickname: 'Feebas' })],
+      'f-1',
+      [mkMon2E({ instanceId: 'm-1', speciesId: 'milotic', nickname: 'Milotic' })],
+      'm-1',
+      { feebas: feebasSp, milotic: miloticSp },
+    );
+    expect(swapFeebas.tradeEvolutionTriggers).toHaveLength(0);
+
+    const feebas4 = mkMon2E({
+      speciesId: 'feebas',
+      nickname: 'Feebas',
+      socialAttributes: { tough: 1, cool: 1, beauty: 4, cute: 1, clever: 1 },
+    });
+    const feebas5 = mkMon2E({
+      speciesId: 'feebas',
+      nickname: 'Feebas',
+      socialAttributes: { tough: 1, cool: 1, beauty: 5, cute: 1, clever: 1 },
+    });
+    const rFeebas4 = getEvolutionReadiness(feebas4, feebasSp, [feebasSp, miloticSp]);
+    expect(rFeebas4.isReady).toBe(false);
+    expect(rFeebas4.triggerKind).toBe('special');
+
+    const rFeebas5 = getEvolutionReadiness(feebas5, feebasSp, [feebasSp, miloticSp]);
+    expect(rFeebas5.isReady).toBe(true);
+    expect(rFeebas5.triggerKind).toBe('special');
+    expect(rFeebas5.readyOptions[0]?.targetSpecies.id).toBe('milotic');
+
+    // Happiny -> Chansey con Pietraovale / oval-stone
+    const happinySp = mkSpecies2E({
+      id: 'happiny',
+      name: 'Happiny',
+      evolutiveStage: 'First',
+      evolutionInfoIt: 'Plot Device',
+    });
+    const chanseySp = mkSpecies2E({
+      id: 'chansey',
+      name: 'Chansey',
+      evolutiveStage: 'Second',
+      evolutionInfoIt: 'Felicità 4',
+    });
+
+    const happinyNone = mkMon2E({ speciesId: 'happiny', nickname: 'Happiny' });
+    const rHapNone = getEvolutionReadiness(
+      happinyNone,
+      happinySp,
+      [happinySp, chanseySp],
+      { inventory: {} },
+    );
+    expect(rHapNone.isReady).toBe(false);
+    expect(rHapNone.acceptedStoneItemIds).toContain('pietraovale');
+
+    const rHapHeld = getEvolutionReadiness(
+      { ...happinyNone, heldItem: 'oval-stone' },
+      happinySp,
+      [happinySp, chanseySp],
+      { inventory: {} },
+    );
+    expect(rHapHeld.isReady).toBe(true);
+    expect(rHapHeld.requiredStoneItemId).toBe('pietraovale');
+
+    const rHapBag = getEvolutionReadiness(
+      happinyNone,
+      happinySp,
+      [happinySp, chanseySp],
+      { inventory: { pietraovale: 1 } },
+    );
+    expect(rHapBag.isReady).toBe(true);
+    expect(rHapBag.requiredStoneItemId).toBe('pietraovale');
+  });
+
+  it('P2-M13 (leveling.ts): guardia PA su rankUpPokemon/evolvePokemon/retrainPokemon e blocco mossa già nota / tpCost invalido su learnMoveOvercomeLimits', () => {
+    const sp = mkSpecies2E();
+    const evoSp = mkSpecies2E({ id: 'evo-2e', name: 'Evo2E', evolutiveStage: 'Second' });
+    const lowTpMon = mkMon2E({
+      rank: 'standard',
+      trainingPoints: 2,
+      happiness: 4,
+      loyalty: 4,
+      knownMoveIds: ['azione'],
+    });
+
+    // rankUpPokemon con PA insufficienti -> ok: false, stato invariato, tpSpent: 0
+    const badRank = rankUpPokemon(lowTpMon, sp, 'videogame', { spendTp: true });
+    expect(badRank.ok).toBe(false);
+    expect(badRank.tpSpent).toBe(0);
+    expect(badRank.newRank).toBe('standard');
+    expect(badRank.updatedPokemon.rank).toBe('standard');
+    expect(badRank.updatedPokemon.trainingPoints).toBe(2);
+
+    // evolvePokemon con PA insufficienti o tpCost NaN -> ok: false, tpSpent: 0
+    const badEvo = evolvePokemon(lowTpMon, sp, evoSp, 'videogame', { tpCost: 30 });
+    expect(badEvo.ok).toBe(false);
+    expect(badEvo.tpSpent).toBe(0);
+    expect(badEvo.updatedPokemon.speciesId).toBe(lowTpMon.speciesId);
+    expect(badEvo.updatedPokemon.trainingPoints).toBe(2);
+
+    const nanEvo = evolvePokemon(lowTpMon, sp, evoSp, 'videogame', { tpCost: Number.NaN });
+    expect(nanEvo.ok).toBe(false);
+    expect(nanEvo.tpSpent).toBe(0);
+
+    // retrainPokemon con PA insufficienti -> ok: false, tpSpent: 0, skills/attrs invariati
+    const badRetrain = retrainPokemon(lowTpMon, sp, 'videogame', { spendTp: true });
+    expect(badRetrain.ok).toBe(false);
+    expect(badRetrain.tpSpent).toBe(0);
+    expect(badRetrain.updatedPokemon.trainingPoints).toBe(2);
+    expect(badRetrain.updatedPokemon.skills).toEqual(lowTpMon.skills);
+
+    // learnMoveOvercomeLimits: blocca mossa già nota senza scalare PA
+    const richMon = mkMon2E({
+      rank: 'rookie',
+      trainingPoints: 30,
+      happiness: 4,
+      loyalty: 4,
+      knownMoveIds: ['azione', 'lanciafiamme'],
+    });
+    const dupMove = learnMoveOvercomeLimits(richMon, sp, 'lanciafiamme', 'advanced', {
+      spendTp: true,
+    });
+    expect(dupMove.ok).toBe(false);
+
+    // learnMoveOvercomeLimits: blocca mossa di rango <= attuale (tpCost 0) evitando sovrascrittura indebita
+    const zeroCostMove = learnMoveOvercomeLimits(
+      mkMon2E({ rank: 'advanced', trainingPoints: 30, knownMoveIds: [] }),
+      sp,
+      'azione',
+      'starter',
+      { spendTp: true },
+    );
+    expect(zeroCostMove.ok).toBe(false);
+
+    // learnMoveOvercomeLimits: blocca se PA insufficienti e riesce se validi
+    const lowOvercome = learnMoveOvercomeLimits(
+      mkMon2E({ rank: 'rookie', trainingPoints: 5, knownMoveIds: ['azione'] }),
+      sp,
+      'lanciafiamme',
+      'advanced',
+      { spendTp: true },
+    );
+    expect(lowOvercome.ok).toBe(false);
+
+    const okOvercome = learnMoveOvercomeLimits(
+      mkMon2E({ rank: 'rookie', trainingPoints: 20, knownMoveIds: ['azione'] }),
+      sp,
+      'lanciafiamme',
+      'advanced',
+      { spendTp: true },
+    );
+    expect(okOvercome.ok).toBe(true);
+    if (okOvercome.ok) {
+      expect(okOvercome.tpSpent).toBe(10);
+      expect(okOvercome.updatedPokemon.trainingPoints).toBe(10);
+      expect(okOvercome.updatedPokemon.knownMoveIds).toContain('lanciafiamme');
+    }
+  });
+
+  it('P2-N04 (leveling.ts): generateWildPokemon rispetta happiness/loyalty/isWild e clampa indice Nature/Abilità con rng() === 1', () => {
+    const sp = mkSpecies2E();
+    const custom = generateWildPokemon(
+      sp,
+      'rookie',
+      movesMap,
+      { happiness: 5, loyalty: 4, isWild: false },
+      () => 1,
+    );
+    expect(custom.happiness).toBe(5);
+    expect(custom.loyalty).toBe(4);
+    expect(custom.isWild).toBe(false);
+    expect(custom.nature).toBe(POKEROLE_NATURES_IT[POKEROLE_NATURES_IT.length - 1]);
+    expect(custom.abilityId).toBe(sp.abilities[sp.abilities.length - 1]);
+
+    const nanRng = generateWildPokemon(sp, 'rookie', movesMap, {}, () => Number.NaN);
+    expect(POKEROLE_NATURES_IT).toContain(nanRng.nature);
+    expect(sp.abilities).toContain(nanRng.abilityId);
+  });
+
+  it('P2-M12 / P2-N11 (contests.ts): createContestState normalizza NaN/Infinity e rollContestAppeal blocca fuori turno e fase results', () => {
+    const contest = createContestState({
+      title: 'Gara Bellezza',
+      category: 'beauty',
+      rank: 'standard',
+      maxRounds: Number.NaN,
+      now: Number.NaN,
+      initialPhase: 'appeal',
+      participants: [
+        {
+          id: 'p1',
+          refId: 'r1',
+          name: 'Milotic',
+          speciesId: 'milotic',
+          ownerName: 'Alice',
+          socialStats: {
+            tough: Number.NaN,
+            cool: Number.POSITIVE_INFINITY,
+            beauty: 5,
+            cute: 2,
+            clever: 2,
+          },
+          performSkill: Number.NaN,
+        },
+        {
+          id: 'p2',
+          refId: 'r2',
+          name: 'Gardevoir',
+          speciesId: 'gardevoir',
+          ownerName: 'Bob',
+          socialStats: { tough: 1, cool: 2, beauty: 4, cute: 3, clever: 3 },
+          performSkill: 2,
+        },
+      ],
+    });
+
+    // P2-N11: nessun NaN/Infinity nello stato iniziale
+    expect(contest.maxRounds).toBe(3);
+    expect(Number.isFinite(contest.updatedAt)).toBe(true);
+    expect(contest.participants[0].socialStats.tough).toBe(1);
+    expect(contest.participants[0].socialStats.cool).toBe(1);
+    expect(contest.participants[0].performSkill).toBe(0);
+
+    const beautyMove = {
+      id: 'geloraggio',
+      name: 'Ice Beam',
+      nameIt: 'Geloraggio',
+      type: 'Ice' as const,
+      category: 'Special' as const,
+    };
+
+    // P2-M12: blocco chiamata fuori turno (activeTurnIndex = 0 -> tocca a p1, non p2)
+    const outOfTurn = rollContestAppeal(contest, {
+      participantId: 'p2',
+      move: beautyMove,
+      rng: () => 0.9,
+      now: 1000,
+    });
+    expect(outOfTurn.ok).toBe(false);
+    expect(outOfTurn.errorIt).toBeTruthy();
+    expect(outOfTurn.contest.appeals).toHaveLength(0);
+    expect(outOfTurn.contest.activeTurnIndex).toBe(0);
+    expect(outOfTurn.contest.participants[1].appealScore).toBe(0);
+
+    // P2-M12: blocco partecipante inesistente senza lanciare eccezione
+    const unknownP = rollContestAppeal(contest, {
+      participantId: 'inesistente',
+      move: beautyMove,
+      rng: () => 0.9,
+      now: 1001,
+    });
+    expect(unknownP.ok).toBe(false);
+    expect(unknownP.contest.appeals).toHaveLength(0);
+
+    // Completa una gara da 1 round fino a phase === 'results'
+    const shortContest = createContestState({
+      title: 'Gara Lampo',
+      category: 'beauty',
+      rank: 'starter',
+      maxRounds: 1,
+      initialPhase: 'appeal',
+      participants: contest.participants.map((p) => ({
+        id: p.id,
+        refId: p.refId,
+        name: p.name,
+        speciesId: p.speciesId,
+        ownerName: p.ownerName,
+        socialStats: p.socialStats,
+        performSkill: p.performSkill,
+      })),
+      now: 2000,
+    });
+    const turn1 = rollContestAppeal(shortContest, {
+      participantId: 'p1',
+      move: beautyMove,
+      rng: () => 0.9,
+      now: 2001,
+    });
+    expect(turn1.ok).toBe(true);
+    expect(turn1.contest.activeTurnIndex).toBe(1);
+
+    const turn2 = rollContestAppeal(turn1.contest, {
+      participantId: 'p2',
+      move: beautyMove,
+      rng: () => 0.9,
+      now: 2002,
+    });
+    expect(turn2.ok).toBe(true);
+    expect(turn2.finished).toBe(true);
+    expect(turn2.contest.phase).toBe('results');
+    const appealsBeforePost = turn2.contest.appeals.length;
+    const scoreBeforePost = turn2.contest.participants[0].totalScore;
+
+    // P2-M12: blocco chiamata quando phase === 'results'
+    const afterFinish = rollContestAppeal(turn2.contest, {
+      participantId: 'p1',
+      move: beautyMove,
+      rng: () => 0.9,
+      now: 2003,
+    });
+    expect(afterFinish.ok).toBe(false);
+    expect(afterFinish.finished).toBe(true);
+    expect(afterFinish.contest.appeals).toHaveLength(appealsBeforePost);
+    expect(afterFinish.contest.participants[0].totalScore).toBe(scoreBeforePost);
+  });
+});
+
+describe('Wave 2 — Blocco 2F: Allenatore, TurnTracker, Manovre & Fuori Combattimento Corebook', () => {
+  const pokedex = pokedexData as PokemonSpecies[];
+  const speciesMap = Object.fromEntries(pokedex.map((s) => [s.id, s])) as Record<
+    string,
+    PokemonSpecies
+  >;
+  const movesList = movesData as MoveData[];
+  const movesMap = Object.fromEntries(movesList.map((m) => [m.id, m])) as Record<
+    string,
+    MoveData
+  >;
+
+  const makeRngSeq = (rolls: number[]): (() => number) => {
+    let i = 0;
+    return () => {
+      const face = rolls[i % rolls.length];
+      i += 1;
+      return (face - 0.5) / 6;
+    };
+  };
+
+  it('P2-M09 / P2-N09 / P2-D03: normalizeTrainer sicuro, Campione non troncato, Paralisi Dex min 0, critFail D1-2, Pokémon legacy e promozione OR + Master override', () => {
+    const legacyTrainer = normalizeTrainer({
+      name: 'Legacy',
+      rank: 'unknown-rank' as never,
+      ageGroup: 'ancient' as never,
+    });
+    expect(legacyTrainer.rank).toBe('rookie');
+    expect(legacyTrainer.ageGroup).toBe('teen');
+
+    const champion = normalizeTrainer({
+      name: 'Camilla',
+      rank: 'champion',
+      strength: 7,
+      dexterity: 6,
+      vitality: 6,
+      insight: 7,
+      socialAttributes: { tough: 7, cool: 6, beauty: 7, cute: 5, clever: 6 },
+    });
+    expect(champion.strength).toBe(7);
+    expect(champion.dexterity).toBe(6);
+    expect(champion.socialAttributes?.tough).toBe(7);
+
+    // Paralisi -2 Destrezza con pavimento 0 (Corebook p. 90) + isCriticalFailure coerente a Difficoltà 1-2
+    const paralyzedTrainer = normalizeTrainer({
+      name: 'Ash',
+      rank: 'rookie',
+      dexterity: 2,
+      skills: { athletic: 1 },
+      statuses: [{ id: 'paralysis', roundsElapsed: 0, treatmentSuccesses: 0 }],
+    });
+    const trainerDexCheck = rollTrainerSkillCheck(
+      {
+        trainer: paralyzedTrainer,
+        attribute: 'dexterity',
+        skill: 'athletic',
+        requiredSuccesses: 1,
+      },
+      makeRngSeq([1]),
+    );
+    expect(trainerDexCheck.attributeValue).toBe(0);
+    expect(trainerDexCheck.dicePool).toBe(1);
+    expect(trainerDexCheck.succeeded).toBe(false);
+    expect(trainerDexCheck.isCriticalFailure).toBe(true);
+
+    const trainerDiff2NormalFail = rollTrainerSkillCheck(
+      {
+        trainer: normalizeTrainer({ name: 'Ash', rank: 'rookie', strength: 3 }),
+        attribute: 'strength',
+        requiredSuccesses: 2,
+      },
+      makeRngSeq([6, 1, 1]),
+    );
+    expect(trainerDiff2NormalFail.succeeded).toBe(false);
+    expect(trainerDiff2NormalFail.isCriticalFailure).toBe(false);
+
+    // Pokémon Paralizzato (Dex min 0) + Pokémon legacy senza socialAttributes/statuses
+    const pika = createPokemonFromSpecies(speciesMap.pikachu, 'rookie', movesMap);
+    pika.attributes.dexterity = 2;
+    pika.skills.stealth = 0;
+    pika.statuses = [{ id: 'paralysis', roundsElapsed: 0, treatmentSuccesses: 0 }];
+    const pikaDex = rollPokemonSkillCheck(
+      {
+        pokemon: pika,
+        species: speciesMap.pikachu,
+        defenseMode: 'videogame',
+        attribute: 'dexterity',
+        skill: 'stealth',
+        requiredSuccesses: 1,
+      },
+      makeRngSeq([1]),
+    );
+    expect(pikaDex.attributeValue).toBe(0);
+    expect(pikaDex.dicePool).toBe(0);
+    expect(pikaDex.isCriticalFailure).toBe(true);
+
+    const legacyMon = {
+      ...createPokemonFromSpecies(speciesMap.pikachu, 'rookie', movesMap),
+      socialAttributes: undefined,
+      statuses: undefined,
+    } as unknown as PokemonInstance;
+    const legacyCheck = rollPokemonSkillCheck(
+      {
+        pokemon: legacyMon,
+        species: speciesMap.pikachu,
+        defenseMode: 'videogame',
+        attribute: 'cool',
+        requiredSuccesses: 1,
+      },
+      makeRngSeq([6]),
+    );
+    expect(legacyCheck.attributeValue).toBe(1);
+    expect(legacyCheck.succeeded).toBe(true);
+
+    // P2-D03: Promozione Rango Allenatore con Traguardi in OR + Master override
+    const badgeOnly = evaluateTrainerRankPromotion(
+      normalizeTrainer({ name: 'Misty', rank: 'rookie', badges: 1 }),
+      [],
+    );
+    expect(badgeOnly.canPromote).toBe(true);
+    expect(badgeOnly.metCriteria?.length).toBeGreaterThan(0);
+
+    const dexOnly = evaluateTrainerRankPromotion(
+      normalizeTrainer({
+        name: 'Goh',
+        rank: 'rookie',
+        badges: 0,
+        pokedex: {
+          seenSpeciesIds: ['pikachu', 'bulbasaur', 'charmander', 'squirtle', 'eevee', 'mew'],
+          caughtSpeciesIds: ['pikachu', 'bulbasaur', 'charmander', 'squirtle', 'eevee', 'mew'],
+        },
+      }),
+      [],
+    );
+    expect(dexOnly.canPromote).toBe(true);
+
+    const noMilestones = evaluateTrainerRankPromotion(
+      normalizeTrainer({ name: 'Novizio', rank: 'rookie', badges: 0 }),
+      [],
+    );
+    expect(noMilestones.canPromote).toBe(false);
+    expect(noMilestones.masterDiscretionAllowed).toBe(true);
+
+    const withOverride = evaluateTrainerRankPromotion(
+      normalizeTrainer({ name: 'Novizio', rank: 'rookie', badges: 0 }),
+      [],
+      [],
+      { masterOverride: true },
+    );
+    expect(withOverride.canPromote).toBe(true);
+  });
+
+  it('P2-M05 / P2-M06: createTrainerTurnEntry usa calculateTrainerDerivedStats e banner usa Diff. azione con cap 5', () => {
+    const masterParalyzed = normalizeTrainer({
+      name: 'Lance',
+      rank: 'master',
+      dexterity: 2,
+      skills: { athletic: 4, alert: 1 },
+      statuses: [{ id: 'paralysis', roundsElapsed: 0, treatmentSuccesses: 0 }],
+    });
+    const derived = calculateTrainerDerivedStats(masterParalyzed);
+    const entry = createTrainerTurnEntry(masterParalyzed, {
+      ownerId: 'p1',
+      side: 'players',
+      rng: () => 0.5,
+    });
+    expect(derived.baseInitiative).toBe(4); // effDex(0) + alert(1) + flatStatBonus(3)
+    expect(entry.baseInitiative).toBe(derived.baseInitiative);
+    expect(entry.initiativeTotal).toBe(derived.baseInitiative + entry.initiativeDie);
+
+    expect(getActionPenaltySummary(0)).toBe('');
+    expect(getActionPenaltySummary(1)).toBe('Diff. azione 2 successi');
+    expect(getActionPenaltySummary(4)).toBe('Diff. azione 5 successi');
+    expect(getActionPenaltySummary(7)).toBe('Diff. azione 5 successi');
+
+    let tracker = rollTurnTrackerInitiatives(
+      [
+        {
+          refId: 'p1:pika',
+          ownerId: 'p1',
+          displayName: 'Pikachu',
+          side: 'players',
+          baseInitiative: 6,
+          currentHp: 6,
+        },
+      ],
+      { rng: () => 0.5 },
+    );
+    tracker = recordCombatantAction(tracker, 'p1:pika', 2);
+    const banner = resolveArenaTurnBannerState({
+      combatantCount: 1,
+      turnTracker: tracker,
+      isLive: false,
+      isMaster: true,
+    });
+    expect(banner.subtextIt).toContain('Diff. azione 3 successi');
+    expect(banner.subtextIt).not.toContain('Malus azioni');
+  });
+
+  it('P2-M07: upsert ricalcola initiativeTotal, non riapre KO/completati e switch non-pivot riallinea activeTurnRefId', () => {
+    let tracker = rollTurnTrackerInitiatives(
+      [
+        {
+          refId: 'p1:fast',
+          ownerId: 'p1',
+          displayName: 'Jolteon',
+          side: 'players',
+          baseInitiative: 8,
+          currentHp: 6,
+        },
+        {
+          refId: 'foe:mid',
+          ownerId: 'wild',
+          displayName: 'Machoke',
+          side: 'foes',
+          baseInitiative: 5,
+          currentHp: 6,
+        },
+      ],
+      { rng: () => 0.5 }, // die = 4 => Jolteon 12, Machoke 9
+    );
+
+    // Upsert con nuovo baseInitiative ricalcola initiativeTotal
+    tracker = upsertCombatantInTracker(tracker, {
+      refId: 'foe:mid',
+      ownerId: 'wild',
+      displayName: 'Machoke',
+      side: 'foes',
+      baseInitiative: 10,
+    });
+    const updatedMachoke = tracker.entries.find((e) => e.refId === 'foe:mid')!;
+    expect(updatedMachoke.initiativeTotal).toBe(10 + updatedMachoke.initiativeDie);
+
+    // Non riapre turno quando tracker.activeTurnRefId === null se KO o completato
+    const roundDoneTracker = {
+      ...tracker,
+      activeTurnRefId: null,
+      entries: tracker.entries.map((e) => ({ ...e, turnCompleted: true })),
+    };
+    const upsertCompleted = upsertCombatantInTracker(roundDoneTracker, {
+      refId: 'p1:fast',
+      ownerId: 'p1',
+      displayName: 'Jolteon',
+      side: 'players',
+      baseInitiative: 9,
+      currentHp: 6,
+    });
+    expect(upsertCompleted.activeTurnRefId).toBeNull();
+
+    const upsertKo = upsertCombatantInTracker(roundDoneTracker, {
+      refId: 'p1:ko-mon',
+      ownerId: 'p1',
+      displayName: 'Magikarp',
+      side: 'players',
+      baseInitiative: 3,
+      currentHp: 0,
+    });
+    expect(upsertKo.activeTurnRefId).toBeNull();
+
+    // Switch non-pivot di attivo veloce verso sostituto lento -> activeTurnRefId si riallinea al combattente più veloce in attesa
+    const freshTracker = rollTurnTrackerInitiatives(
+      [
+        {
+          refId: 'p1:fast',
+          ownerId: 'p1',
+          displayName: 'Jolteon',
+          side: 'players',
+          baseInitiative: 8,
+          currentHp: 6,
+        },
+        {
+          refId: 'foe:mid',
+          ownerId: 'wild',
+          displayName: 'Machoke',
+          side: 'foes',
+          baseInitiative: 6,
+          currentHp: 6,
+        },
+      ],
+      { rng: () => 0.5 }, // die=4 => Jolteon 12 (attivo), Machoke 10
+    );
+    const switched = replaceCombatantOnSwitch(
+      freshTracker,
+      'p1:fast',
+      {
+        refId: 'p1:slow',
+        ownerId: 'p1',
+        displayName: 'Snorlax',
+        baseInitiative: 1,
+        currentHp: 10,
+      },
+      {
+        isPivot: false,
+        hpByRefId: { 'p1:slow': 10, 'foe:mid': 6 },
+        rng: () => 0.0, // die=1 => Snorlax 2 (< Machoke 10)
+      },
+    );
+    expect(switched.tracker.activeTurnRefId).toBe('foe:mid');
+  });
+
+  it('P2-N06 / P2-N11: delayActiveTurn solo sul turno attivo, advanceTurn esclude trainer, npc:/foe: Master-controlled e guardie NaN/Infinity', () => {
+    const tracker = rollTurnTrackerInitiatives(
+      [
+        {
+          refId: 'p1:pika',
+          ownerId: 'p1',
+          displayName: 'Pikachu',
+          side: 'players',
+          baseInitiative: 7,
+          currentHp: 6,
+        },
+        {
+          refId: 'npc:rivale:eevee',
+          ownerId: 'npc',
+          displayName: 'Eevee',
+          side: 'foes',
+          baseInitiative: 5,
+          currentHp: 6,
+          entityKind: 'pokemon',
+        },
+        {
+          refId: 'trainer:rivale',
+          ownerId: 'npc',
+          displayName: 'Rivale',
+          side: 'foes',
+          baseInitiative: 4,
+          currentHp: 8,
+          entityKind: 'trainer',
+        },
+      ],
+      { rng: () => 0.5 },
+    );
+
+    const hpMap = {
+      'p1:pika': 6,
+      'npc:rivale:eevee': 6,
+      'trainer:rivale': 8,
+    };
+
+    // delayActiveTurn su slot NON attivo è no-op
+    const ignoredDelay = delayActiveTurn(tracker, 'npc:rivale:eevee', hpMap);
+    expect(ignoredDelay).toBe(tracker);
+    expect(
+      ignoredDelay.entries.find((e) => e.refId === 'npc:rivale:eevee')?.delayed,
+    ).toBe(false);
+
+    // advanceTurn: quando tocca a p1:pika o all'altro lato, esclude trainer dai bersagli suggeriti
+    const trWithPlayerMonAndTrainer = rollTurnTrackerInitiatives(
+      [
+        {
+          refId: 'npc:rivale:eevee',
+          ownerId: 'npc',
+          displayName: 'Eevee',
+          side: 'foes',
+          baseInitiative: 9,
+          currentHp: 6,
+          entityKind: 'pokemon',
+        },
+        {
+          refId: 'p1:pika',
+          ownerId: 'p1',
+          displayName: 'Pikachu',
+          side: 'players',
+          baseInitiative: 6,
+          currentHp: 6,
+          entityKind: 'pokemon',
+        },
+        {
+          refId: 'trainer:p1',
+          ownerId: 'p1',
+          displayName: 'Ash',
+          side: 'players',
+          baseInitiative: 3,
+          currentHp: 8,
+          entityKind: 'trainer',
+        },
+      ],
+      { rng: () => 0.5 },
+    );
+    const advFromFoe = advanceTurn(trWithPlayerMonAndTrainer, {
+      'npc:rivale:eevee': 6,
+      'p1:pika': 6,
+      'trainer:p1': 8,
+    });
+    expect(advFromFoe.nextActiveRefId).toBe('p1:pika');
+    // Ora tocca a p1:pika; se passiamo da un altro combattente a npc:rivale:eevee con trainer:p1 e p1:pika vivi, suggerisce SOLO p1:pika
+    const advBack = advanceTurn(
+      {
+        ...trWithPlayerMonAndTrainer,
+        activeTurnRefId: 'trainer:p1',
+      },
+      {
+        'npc:rivale:eevee': 6,
+        'p1:pika': 6,
+        'trainer:p1': 8,
+      },
+    );
+    expect(advBack.nextActiveRefId).toBe('npc:rivale:eevee');
+    expect(advBack.autoSuggestedDefenderRefId).toBe('p1:pika');
+
+    // isMasterControlledActor riconosce prefissi npc: e foe:
+    expect(isMasterControlledActor('custom-npc-id', 'npc:rivale:eevee')).toBe(true);
+    expect(isMasterControlledActor('custom-foe-id', 'foe:boss:mewtwo')).toBe(true);
+    expect(isMasterControlledActor('player-1', 'player:player-1:pika')).toBe(false);
+
+    // P2-N11: NaN e Infinity non corrompono actionsUsed
+    const nanRec = recordCombatantAction(tracker, 'p1:pika', Number.NaN);
+    expect(nanRec.entries.find((e) => e.refId === 'p1:pika')?.actionsUsed).toBe(0);
+    const infAdj = adjustCombatantActions(tracker, 'p1:pika', Number.POSITIVE_INFINITY);
+    expect(infAdj.entries.find((e) => e.refId === 'p1:pika')?.actionsUsed).toBe(0);
+  });
+
+  it('P2-M08 / P2-N05: manovre con Paralisi (min 0), Dolore (esente Vitalità), Confusione e guardie sfida ambientale (KO, duplicato, immunità abilità)', () => {
+    const pika = createPokemonFromSpecies(speciesMap.pikachu, 'rookie', movesMap);
+    pika.attributes.dexterity = 2;
+    pika.attributes.strength = 3;
+    pika.attributes.vitality = 3;
+    pika.skills.brawl = 1;
+    pika.skills.athletic = 1;
+    pika.currentHp = 1; // Dolore -2
+    pika.statuses = [
+      { id: 'paralysis', roundsElapsed: 0, treatmentSuccesses: 0 },
+      { id: 'confusion', roundsElapsed: 0, treatmentSuccesses: 0 },
+    ];
+
+    // Disarm usa Destrezza effettiva (2 - 2 = 0) + Rissa(1) = 1 dado
+    const disarmRes = rollPokemonManeuver(
+      pika,
+      speciesMap.pikachu,
+      'disarm',
+      'videogame',
+      makeRngSeq([6]),
+    );
+    expect(disarmRes.dicePool).toBe(1);
+    expect(disarmRes.netSuccesses).toBe(0); // 1 succ - dolore - confusione => 0
+
+    // Body-shield usa Vitalità: ESENTE da Penalità Dolore (Corebook p. 65), subisce solo Confusione (-1)
+    const shieldRes = rollPokemonManeuver(
+      pika,
+      speciesMap.pikachu,
+      'body-shield',
+      'videogame',
+      makeRngSeq([6, 6, 6, 6]),
+    );
+    expect(shieldRes.dicePool).toBe(4); // 3 vit + 1 athletic
+    expect(shieldRes.netSuccesses).toBe(3); // 4 - 0 dolore - 1 confusione
+
+    // Allenatore con Dolore e Paralisi: shove subisce Dolore, body-shield (Vitalità) è esente
+    const hurtTrainer = normalizeTrainer({
+      name: 'Brock',
+      rank: 'rookie',
+      strength: 3,
+      dexterity: 2,
+      vitality: 3,
+      skills: { athletic: 1, brawl: 1 },
+      currentHp: 1, // Dolore -2
+      statuses: [{ id: 'paralysis', roundsElapsed: 0, treatmentSuccesses: 0 }],
+    });
+    const trDisarm = rollTrainerManeuver(hurtTrainer, 'disarm', makeRngSeq([6]));
+    expect(trDisarm.dicePool).toBe(1); // effDex(0) + brawl(1)
+    expect(trDisarm.netSuccesses).toBe(0); // 1 - 2 dolore => 0
+
+    const trShield = rollTrainerManeuver(
+      hurtTrainer,
+      'body-shield',
+      makeRngSeq([6, 6, 6, 6]),
+    );
+    expect(trShield.netSuccesses).toBe(4); // esente da Dolore
+
+    // P2-N05: Sfida ambientale — KO, stato già presente e immunità abilità
+    const koMon = createPokemonFromSpecies(speciesMap.pikachu, 'rookie', movesMap);
+    koMon.currentHp = 0;
+    expect(
+      rollEnvChallengeEndOfRound(koMon, speciesMap.pikachu, 'sewer', makeRngSeq([6, 6]))
+        .triggered,
+    ).toBe(false);
+
+    const poisonedMon = createPokemonFromSpecies(speciesMap.pikachu, 'rookie', movesMap);
+    poisonedMon.statuses = [{ id: 'poison', roundsElapsed: 0, treatmentSuccesses: 0 }];
+    expect(
+      rollEnvChallengeEndOfRound(
+        poisonedMon,
+        speciesMap.pikachu,
+        'sewer',
+        makeRngSeq([6, 6]),
+      ).triggered,
+    ).toBe(false);
+
+    const insomniaMon = createPokemonFromSpecies(speciesMap.pikachu, 'rookie', movesMap, {
+      abilityId: 'insonnia',
+    });
+    expect(
+      rollEnvChallengeEndOfRound(
+        insomniaMon,
+        speciesMap.pikachu,
+        'enchanted-flowers',
+        makeRngSeq([6, 6]),
+      ).triggered,
+    ).toBe(false);
+  });
+
+  it('P2-D02: Disobbedienza Corebook solo per delta Rango (+1 Bassa = sola Lealtà vs Diff 3, +2+ Alta = indipendente)', () => {
+    const starterTrainer = normalizeTrainer({
+      name: 'Red',
+      rank: 'starter',
+      socialAttributes: { cool: 5, tough: 5, beauty: 5, cute: 5, clever: 5 },
+      skills: { empathy: 5, intimidate: 5 },
+    });
+
+    // Pari rango anche con Lealtà 0 => nessuna disobbedienza
+    const sameRank = createPokemonFromSpecies(speciesMap.pikachu, 'starter', movesMap);
+    sameRank.loyalty = 0;
+    const sameStatus = getDisobedienceStatus(sameRank, starterTrainer.rank);
+    expect(sameStatus.required).toBe(false);
+    expect(sameStatus.level).toBe('none');
+    expect(rollDisobedienceCheck(starterTrainer, sameRank, makeRngSeq([1])).obeys).toBe(
+      true,
+    );
+
+    // +1 Rango => Bassa Disobbedienza: tira SOLO Lealtà (3 d6) vs Difficoltà 3
+    const plusOne = createPokemonFromSpecies(speciesMap.pikachu, 'rookie', movesMap);
+    plusOne.loyalty = 3;
+    const lowStatus = getDisobedienceStatus(plusOne, starterTrainer.rank);
+    expect(lowStatus.required).toBe(true);
+    expect(lowStatus.level).toBe('low');
+    expect(lowStatus.difficulty).toBe(3);
+    expect(lowStatus.trainingTpMultiplier).toBe(0.5);
+
+    const lowPass = rollDisobedienceCheck(starterTrainer, plusOne, makeRngSeq([6, 6, 6]));
+    expect(lowPass.dicePool).toBe(3);
+    expect(lowPass.obeys).toBe(true);
+
+    const lowFail = rollDisobedienceCheck(starterTrainer, plusOne, makeRngSeq([6, 6, 1]));
+    expect(lowFail.dicePool).toBe(3);
+    expect(lowFail.obeys).toBe(false);
+
+    // +2 Ranghi => Alta Disobbedienza: agisce di testa propria, obeys = false, 0 PA
+    const plusTwo = createPokemonFromSpecies(speciesMap.pikachu, 'standard', movesMap);
+    plusTwo.loyalty = 5;
+    const highStatus = getDisobedienceStatus(plusTwo, starterTrainer.rank);
+    expect(highStatus.required).toBe(true);
+    expect(highStatus.level).toBe('high');
+    expect(highStatus.actsIndependently).toBe(true);
+    expect(highStatus.trainingTpMultiplier).toBe(0);
+
+    const highRoll = rollDisobedienceCheck(
+      starterTrainer,
+      plusTwo,
+      makeRngSeq([6, 6, 6, 6, 6]),
+    );
+    expect(highRoll.dicePool).toBe(0);
+    expect(highRoll.obeys).toBe(false);
+  });
+
+  it('P2-C07 / P2-D05 / P2-N02: razioni days*team.length, Rigenergia prima di applyLongRest, CampRest 1 Letale senza Felicità gratis, guardie ExtendedCheck e specie mancante', () => {
+    const monA = createPokemonFromSpecies(speciesMap.pikachu, 'rookie', movesMap, {
+      instanceId: 'm1',
+      abilityId: 'rigenergia',
+    });
+    monA.currentHp = 2;
+    monA.lethalDamage = 3;
+    monA.happiness = 2;
+    const monB = createPokemonFromSpecies(speciesMap.bulbasaur, 'rookie', movesMap, {
+      instanceId: 'm2',
+    });
+    monB.happiness = 2;
+    const monC = createPokemonFromSpecies(speciesMap.charmander, 'rookie', movesMap, {
+      instanceId: 'm3',
+    });
+
+    const trainer = normalizeTrainer({
+      name: 'Brock',
+      inventory: { 'cibo-pokemon': 10 },
+    });
+
+    const tick = executeManualNewDayTick({
+      trainer,
+      team: [monA, monB, monC],
+      speciesMap,
+      options: {
+        ...DEFAULT_MANUAL_NEW_DAY_OPTIONS,
+        days: 2,
+        applyLongRest: true,
+        consumeRations: true,
+        triggerRegenerator: true,
+      },
+      rng: () => 0.9,
+    });
+    // 2 giorni * 3 Pokémon = 6 razioni consumate (restano 4)
+    expect(tick.report.rationsConsumed).toBe(6);
+    expect(tick.trainer.inventory?.['cibo-pokemon']).toBe(4);
+    // Rigenergia valutata PRIMA di applyLongRest registra cure reali > 0
+    expect(
+      tick.report.trainerOutcome?.regeneratorHealedByPokemonId['m1'],
+    ).toBeGreaterThan(0);
+
+    // Squadra vuota: skip razioni senza warning
+    const emptyTick = executeManualNewDayTick({
+      trainer,
+      team: [],
+      speciesMap,
+      options: {
+        ...DEFAULT_MANUAL_NEW_DAY_OPTIONS,
+        days: 2,
+        consumeRations: true,
+      },
+    });
+    expect(emptyTick.report.rationsConsumed).toBe(0);
+    expect(emptyTick.report.warningsIt).toHaveLength(0);
+
+    // P2-D05: runCampRest guarisce 1 Danno Letale e NON regala +1 Felicità se consumeFood === false
+    const campNoFood = runCampRest(trainer, [monA, monB], speciesMap, 'videogame', false);
+    expect(campNoFood.updatedTeam[0].lethalDamage).toBe(2); // 3 -> 2
+    expect(campNoFood.updatedTeam[0].happiness).toBe(2); // invariata senza cibo
+    expect(campNoFood.updatedTeam[1].happiness).toBe(2);
+
+    // P2-N02: addExtendedCheckContribution ignora contributi se check non è 'active'
+    let ext = createExtendedCheck({
+      title: 'Test',
+      targetSuccesses: 2,
+      now: 1000,
+    });
+    ext = addExtendedCheckContribution(ext, {
+      playerId: 'p1',
+      playerName: 'A',
+      actorName: 'Pikachu',
+      successes: 2,
+      diceRolled: 3,
+      timestamp: 1001,
+    });
+    expect(ext.status).toBe('succeeded');
+    const afterClosed = addExtendedCheckContribution(ext, {
+      playerId: 'p2',
+      playerName: 'B',
+      actorName: 'Eevee',
+      successes: 3,
+      diceRolled: 4,
+      timestamp: 1002,
+    });
+    expect(afterClosed.contributions).toHaveLength(1);
+    expect(afterClosed.currentSuccesses).toBe(2);
+
+    // P2-N02: resolveOutOfCombatDailyAbilities skippa Rigenergia se specie mancante
+    const unknownMon = {
+      ...monA,
+      speciesId: 'missingno-unknown',
+      currentHp: 2,
+    };
+    const dailyMissing = resolveOutOfCombatDailyAbilities({
+      team: [unknownMon],
+      speciesMap,
+      days: 1,
+      triggerHoneyGather: false,
+      triggerRegenerator: true,
+      triggerPickup: false,
+    });
+    expect(dailyMissing.updatedTeam[0].currentHp).toBe(2);
+    expect(dailyMissing.regeneratorHealedByPokemonId['m1']).toBeUndefined();
+  });
+
+  it('P2-C08 / P2-N03 / P2-D04 / P2-N11: medicina non spreca oggetti / blocca KO & Dynamax, allenamento critico D+3 con penalità/disobbedienza/delta reali, pensione rollDie e NaN', () => {
+    const healthyMon = createPokemonFromSpecies(speciesMap.pikachu, 'rookie', movesMap);
+    healthyMon.currentHp = 8;
+    healthyMon.statuses = [];
+    healthyMon.lethalDamage = 0;
+
+    // Trattamento fallito (0 successi) o non applicabile (status su sano) NON consuma oggetto
+    const failMed = applyMedicineTreatment({
+      targetPokemon: { ...healthyMon, currentHp: 4 },
+      targetMaxHp: 8,
+      successes: 0,
+      mode: 'hp',
+      consumedItemId: 'pozione',
+      trainerInventory: { pozione: 2 },
+    });
+    expect(failMed.ok).toBe(false);
+    expect(failMed.updatedInventory?.pozione).toBe(2);
+
+    const statusOnHealthy = applyMedicineTreatment({
+      targetPokemon: healthyMon,
+      targetMaxHp: 8,
+      successes: 2,
+      mode: 'status',
+      consumedItemId: 'antidoto',
+      trainerInventory: { antidoto: 1 },
+    });
+    expect(statusOnHealthy.ok).toBe(false);
+    expect(statusOnHealthy.updatedInventory?.antidoto).toBe(1);
+
+    // Non rianima KO con pozione normale, ma sì con Revitalizzante
+    const koMon = { ...healthyMon, currentHp: 0 };
+    const potionOnKo = applyMedicineTreatment({
+      targetPokemon: koMon,
+      targetMaxHp: 8,
+      successes: 2,
+      mode: 'hp',
+      consumedItemId: 'pozione',
+      trainerInventory: { pozione: 1 },
+    });
+    expect(potionOnKo.ok).toBe(false);
+    expect(potionOnKo.updatedPokemon.currentHp).toBe(0);
+    expect(potionOnKo.updatedInventory?.pozione).toBe(1);
+
+    const reviveOnKo = applyMedicineTreatment({
+      targetPokemon: koMon,
+      targetMaxHp: 8,
+      successes: 2,
+      mode: 'hp',
+      consumedItemId: 'revitalizzante',
+      trainerInventory: { revitalizzante: 1 },
+    });
+    expect(reviveOnKo.ok).toBe(true);
+    expect(reviveOnKo.updatedPokemon.currentHp).toBe(4);
+    expect(reviveOnKo.updatedInventory?.revitalizzante).toBeUndefined();
+
+    // Non taglia i PS di un Pokémon Dynamax (currentHp > targetMaxHp)
+    const dynamaxMon = { ...healthyMon, currentHp: 18 };
+    const healDynamax = applyMedicineTreatment({
+      targetPokemon: dynamaxMon,
+      targetMaxHp: 10,
+      successes: 2,
+      mode: 'hp',
+      consumedItemId: 'pozione',
+      trainerInventory: { pozione: 1 },
+    });
+    expect(healDynamax.ok).toBe(false);
+    expect(healDynamax.updatedPokemon.currentHp).toBe(18);
+    expect(healDynamax.updatedInventory?.pozione).toBe(1);
+
+    // P2-D04 & P2-N03: Allenamento critico a diff + 3, Disobbedienza e delta reali post-clamping
+    const trainee = createPokemonFromSpecies(speciesMap.pikachu, 'rookie', movesMap);
+    trainee.attributes.strength = 3;
+    trainee.skills.brawl = 2; // 5 d6
+    trainee.happiness = 5; // già al massimo
+    trainee.loyalty = 3;
+
+    // 4 successi a diff 2 => successo normale (NON critico: soglia critico è 2 + 3 = 5)
+    const nonCrit = runTrainingSession(
+      trainee,
+      'strength',
+      'brawl',
+      2,
+      makeRngSeq([6, 6, 6, 6, 1]),
+    );
+    expect(nonCrit.succeeded).toBe(true);
+    expect(nonCrit.tpGained).toBe(2);
+    expect(nonCrit.loyaltyDelta).toBe(0);
+    expect(nonCrit.happinessDelta).toBe(0); // già a 5 => delta reale 0
+    expect(nonCrit.summaryText).not.toContain('Felicità');
+
+    // 5 successi a diff 2 => Critico (+3 PA, +1 Lealtà)
+    const crit = runTrainingSession(
+      trainee,
+      'strength',
+      'brawl',
+      2,
+      makeRngSeq([6, 6, 6, 6, 6]),
+    );
+    expect(crit.tpGained).toBe(3);
+    expect(crit.loyaltyDelta).toBe(1);
+
+    // Bassa Disobbedienza (+1 Rango) dimezza i PA (floor(3/2) = 1), Alta Disobbedienza (+2) dà 0 PA
+    const lowDisobTrain = runTrainingSession(
+      trainee,
+      'strength',
+      'brawl',
+      2,
+      makeRngSeq([6, 6, 6, 6, 6]),
+      { trainerRank: 'starter' },
+    );
+    expect(lowDisobTrain.tpGained).toBe(1);
+
+    const highDisobMon = createPokemonFromSpecies(speciesMap.pikachu, 'standard', movesMap);
+    const highDisobTrain = runTrainingSession(
+      highDisobMon,
+      'strength',
+      'brawl',
+      2,
+      makeRngSeq([6, 6, 6, 6, 6]),
+      { trainerRank: 'starter' },
+    );
+    expect(highDisobTrain.tpGained).toBe(0);
+
+    // P2-N03: Pensione — NaN/0 rifiutati senza +1 Felicità, rng() === 1 clampato a 6 via rollDie
+    const daycareNaN = runDaycareStay(trainee, Number.NaN);
+    expect(daycareNaN.days).toBe(0);
+    expect(daycareNaN.tpGained).toBe(0);
+    expect(daycareNaN.happinessDelta).toBe(0);
+
+    const daycareMaxRng = runDaycareStay({ ...trainee, happiness: 5 }, 2, () => 1);
+    expect(daycareMaxRng.dailyRolls).toEqual([6, 6]);
+    expect(daycareMaxRng.tpGained).toBe(12);
+    expect(daycareMaxRng.happinessDelta).toBe(0);
+
+    // P2-N11: createExtendedCheck e executeCraftingRecipe con NaN
+    const safeExt = createExtendedCheck({
+      title: 'Safe',
+      targetSuccesses: Number.NaN,
+      maxRounds: Number.POSITIVE_INFINITY,
+      now: 1234,
+    });
+    expect(safeExt.targetSuccesses).toBe(1);
+    expect(safeExt.maxRounds).toBeUndefined();
+
+    const craftFailNaN = executeCraftingRecipe({
+      trainer: normalizeTrainer({ name: 'Artigiano', money: 500 }),
+      recipeId: 'craft-poke-ball',
+      craftingSuccesses: Number.NaN,
+    });
+    expect(craftFailNaN.ok).toBe(false);
+  });
+});

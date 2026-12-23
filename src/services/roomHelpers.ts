@@ -2576,6 +2576,8 @@ const PENDING_REACTION_CHOICE_LABEL: Record<PendingReactionChoice, string> = {
   clash: 'Scontro',
   reaction_move: 'Mossa di Reazione',
   take_hit: 'Incassa il colpo',
+  shield: 'Mossa Scudo',
+  auto_immune: 'Immune',
 };
 
 export function formatPendingReactionPromptLog(
@@ -7115,6 +7117,15 @@ export function applyContestAppealInRoomDoc(
         err instanceof Error
           ? err.message
           : 'Impossibile eseguire il turno di esibizione della Gara.',
+      activeContest: normalized.activeContest,
+    };
+  }
+  if (res.ok === false) {
+    return {
+      ok: false,
+      reason:
+        res.errorIt ??
+        'Impossibile eseguire il turno di esibizione della Gara.',
       activeContest: normalized.activeContest,
     };
   }

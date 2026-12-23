@@ -26,7 +26,7 @@ export interface PokemonTransformSnapshot {
   originalAbilityId: string;
   originalMoves: string[];
   originalAttributes: PokemonInstance['attributes'];
-  originalTypesOverride?: PokemonType[];
+  originalBaseHp?: number;
 }
 
 export interface PokemonInstance {
@@ -83,6 +83,7 @@ export interface PokemonInstance {
   iceFaceBroken?: boolean;
   bladeFormeActive?: boolean;
   emergencyExitTriggered?: boolean;
+  sturdyUsedThisScene?: boolean;
   lastDamageTakenThisRound?: {
     amount: number;
     category: 'physical' | 'special';

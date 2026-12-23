@@ -444,6 +444,73 @@
     "isEvolutionStone": true
   },
   {
+    "id": "pietrasolare",
+    "nameIt": "Pietrasolare",
+    "category": "evolution",
+    "price": null,
+    "rarity": "Rara",
+    "descriptionIt": "Pietra evolutiva che splende come il sole.",
+    "effectIt": "Induce l'evoluzione di specie compatibili.",
+    "inBattleUsable": false,
+    "isEvolutionStone": true
+  },
+  {
+    "id": "pietragelo",
+    "nameIt": "Pietragelo",
+    "category": "evolution",
+    "price": null,
+    "rarity": "Rara",
+    "descriptionIt": "Pietra evolutiva dal freddo bagliore cristallino.",
+    "effectIt": "Induce l'evoluzione di specie compatibili.",
+    "inBattleUsable": false,
+    "isEvolutionStone": true,
+    "evolutionType": "Ice"
+  },
+  {
+    "id": "pietrabrillo",
+    "nameIt": "Pietrabrillo",
+    "category": "evolution",
+    "price": null,
+    "rarity": "Rara",
+    "descriptionIt": "Pietra evolutiva che brilla di luce pura e intensa.",
+    "effectIt": "Induce l'evoluzione di specie compatibili.",
+    "inBattleUsable": false,
+    "isEvolutionStone": true
+  },
+  {
+    "id": "pietralbore",
+    "nameIt": "Pietralbore",
+    "category": "evolution",
+    "price": null,
+    "rarity": "Rara",
+    "descriptionIt": "Pietra evolutiva lucente come gli occhi all'alba.",
+    "effectIt": "Induce l'evoluzione di specie compatibili.",
+    "inBattleUsable": false,
+    "isEvolutionStone": true
+  },
+  {
+    "id": "neropietra",
+    "nameIt": "Neropietra",
+    "category": "evolution",
+    "price": null,
+    "rarity": "Rara",
+    "descriptionIt": "Pietra evolutiva scura e permeata di energia ombrosa.",
+    "effectIt": "Induce l'evoluzione di specie compatibili.",
+    "inBattleUsable": false,
+    "isEvolutionStone": true
+  },
+  {
+    "id": "pietraovale",
+    "nameIt": "Pietraovale",
+    "category": "evolution",
+    "price": null,
+    "rarity": "Rara",
+    "descriptionIt": "Pietra liscia a forma d'uovo, molto apprezzata da Happiny.",
+    "effectIt": "Strumento evolutivo che induce l'evoluzione di Happiny in Chansey.",
+    "inBattleUsable": false,
+    "isEvolutionStone": true
+  },
+  {
     "id": "acqua-magica",
     "nameIt": "Acqua Magica",
     "category": "held",

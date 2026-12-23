@@ -682,8 +682,8 @@ describe('Live Room Helpers & Conflict-Free Sync', () => {
     expect(campPatch.updatedEntries.plr_alice.inventory?.['cibo-pokemon']).toBe(1);
     expect(campPatch.updatedEntries.plr_alice.megaCharges).toBe(10);
     expect(campPatch.updatedEntries.plr_alice.team[0].statuses).toEqual([]);
-    expect(campPatch.updatedEntries.plr_alice.team[0].lethalDamage).toBe(1);
-    expect(campPatch.updatedEntries.plr_bob.team[0].lethalDamage).toBe(2);
+    expect(campPatch.updatedEntries.plr_alice.team[0].lethalDamage).toBe(2);
+    expect(campPatch.updatedEntries.plr_bob.team[0].lethalDamage).toBe(3);
     expect(campPatch.updatedEntries.plr_master).toBeUndefined();
 
     // 2) Pokémon Center full medical heal clears all lethalDamage without consuming rations
@@ -1680,12 +1680,12 @@ describe('Blocco 2.2-B: normalizzazione, transazioni atomiche e store locale', (
       endRes.firestoreFields['players.plr_alice.team'] as PokemonInstance[]
     )[0];
     expect(afterMon.trainingPoints).toBe(3);
-    // Transient flags cleared
-    expect(afterMon.flinched).toBe(false);
-    expect(afterMon.trappedRounds).toBe(0);
-    expect(afterMon.choiceLockedMoveId).toBeNull();
-    expect(afterMon.chargingMove).toBeNull();
-    expect(afterMon.outOfRange).toBeNull();
+    // Transient flags cleared via delete (P2-M15 Firestore-safe)
+    expect(afterMon.flinched).toBeUndefined();
+    expect(afterMon.trappedRounds).toBeUndefined();
+    expect(afterMon.choiceLockedMoveId).toBeUndefined();
+    expect(afterMon.chargingMove).toBeUndefined();
+    expect(afterMon.outOfRange).toBeUndefined();
     // Persistent HP, Will, lethalDamage, statuses preserved!
     expect(afterMon.currentHp).toBe(2);
     expect(afterMon.currentWill).toBe(1);

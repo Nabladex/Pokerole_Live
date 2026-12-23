@@ -1,6 +1,6 @@
 import { rollDicePool } from './dice';
 import { adjustInventory, getInventoryCount } from './items';
-import { generateWildPokemon, parseEvolutionInfo } from './leveling';
+import { generateWildPokemon, parseEvolutionRequirement } from './leveling';
 import { clearSwitchResetVolatiles } from './moveFormulas';
 import type {
   BattleVictorySummary,
@@ -86,17 +86,50 @@ export const HABITAT_CONFIGS: Record<HabitatId, HabitatConfig> = {
   },
 };
 
+const EMPTY_POKEDEX_FALLBACK_SPECIES: PokemonSpecies = {
+  id: 'unknown-wild',
+  dexNumber: 0,
+  name: 'Pokémon Sconosciuto',
+  types: ['Normal'],
+  baseHp: 4,
+  suggestedRank: 'starter',
+  evolutiveStage: 'Final',
+  evolutionInfoIt: '',
+  heightM: 1,
+  weightKg: 20,
+  attributes: {
+    strength: { min: 1, max: 5 },
+    dexterity: { min: 1, max: 5 },
+    vitality: { min: 1, max: 5 },
+    special: { min: 1, max: 5 },
+    insight: { min: 1, max: 5 },
+  },
+  abilities: ['run-away'],
+  descriptionIt: 'Specie segnaposto generata in assenza di voci nel Pokédex.',
+  learnset: [],
+};
+
 export function pickSpeciesForHabitat(
   habitatId: HabitatId,
   pokedex: PokemonSpecies[],
   rng: () => number = Math.random,
-): PokemonSpecies {
+): PokemonSpecies | null {
+  if (!Array.isArray(pokedex) || pokedex.length === 0) {
+    return null;
+  }
   const cfg = HABITAT_CONFIGS[habitatId];
   const matching = pokedex.filter((sp) =>
     sp.types.some((t) => cfg.types.includes(t)),
   );
   const pool = matching.length > 0 ? matching : pokedex;
-  const idx = Math.min(pool.length - 1, Math.floor(rng() * pool.length));
+  const rawRoll = rng();
+  const safeRoll = Number.isFinite(rawRoll)
+    ? Math.max(0, Math.min(0.999999999999, rawRoll))
+    : 0;
+  const idx = Math.max(
+    0,
+    Math.min(pool.length - 1, Math.floor(safeRoll * pool.length)),
+  );
   return pool[idx];
 }
 
@@ -119,13 +152,28 @@ export function generateHabitatEncounter(
   movesMap: Record<string, MoveData>,
   defenseMode: DefenseRuleMode = 'videogame',
   rng: () => number = Math.random,
-): { habitat: HabitatConfig; species: PokemonSpecies; pokemon: PokemonInstance } {
+): {
+  habitat: HabitatConfig;
+  species: PokemonSpecies;
+  pokemon: PokemonInstance;
+  emptyPokedexFallback?: boolean;
+} {
   const habitat = HABITAT_CONFIGS[habitatId];
-  const species = pickSpeciesForHabitat(habitatId, pokedex, rng);
-  const pokemon = generateWildPokemon(species, rank, movesMap, {
-    defenseMode,
-    nickname: `${species.name} (${habitat.nameIt.split(' ')[0]})`,
-  });
+  const picked = pickSpeciesForHabitat(habitatId, pokedex, rng);
+  const species = picked ?? EMPTY_POKEDEX_FALLBACK_SPECIES;
+  const pokemon = generateWildPokemon(
+    species,
+    rank,
+    movesMap,
+    {
+      defenseMode,
+      nickname: `${species.name} (${habitat.nameIt.split(' ')[0]})`,
+    },
+    rng,
+  );
+  if (!picked) {
+    return { habitat, species, pokemon, emptyPokedexFallback: true };
+  }
   return { habitat, species, pokemon };
 }
 
@@ -139,14 +187,23 @@ export function generateHordeEncounter(
   count: number,
   movesMap: Record<string, MoveData>,
   defenseMode: DefenseRuleMode = 'videogame',
+  rng: () => number = Math.random,
 ): PokemonInstance[] {
-  const safeCount = Math.max(2, Math.min(5, Math.floor(count)));
+  const safeCount = Number.isFinite(count)
+    ? Math.max(2, Math.min(5, Math.floor(count)))
+    : 2;
   const horde: PokemonInstance[] = [];
   for (let i = 1; i <= safeCount; i++) {
-    const member = generateWildPokemon(species, rank, movesMap, {
-      defenseMode,
-      nickname: `${species.name} #${i}`,
-    });
+    const member = generateWildPokemon(
+      species,
+      rank,
+      movesMap,
+      {
+        defenseMode,
+        nickname: `${species.name} #${i}`,
+      },
+      rng,
+    );
     horde.push({
       ...member,
       instanceId: `horde-${Date.now()}-${i}-${Math.random().toString(36).slice(2, 6)}`,
@@ -174,7 +231,9 @@ export function createSecretMasterRoll(
   dicePool: number,
   rng: () => number = Math.random,
 ): SecretRollEntry {
-  const safePool = Math.max(1, Math.min(20, Math.floor(dicePool)));
+  const safePool = Number.isFinite(dicePool)
+    ? Math.max(1, Math.min(20, Math.floor(dicePool)))
+    : 1;
   const roll = rollDicePool(safePool, rng);
   return {
     id: `sec-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -205,7 +264,15 @@ export function executeItemTrade(
   updatedFrom: Trainer;
   updatedTo: Trainer;
 } {
-  const safeQty = Math.max(1, Math.floor(quantity));
+  if (!Number.isFinite(quantity) || !Number.isInteger(quantity) || quantity <= 0) {
+    return {
+      ok: false,
+      errorIt: 'Quantità non valida: inserisci un numero intero positivo.',
+      updatedFrom: fromTrainer,
+      updatedTo: toTrainer,
+    };
+  }
+  const safeQty = quantity;
   const owned = getInventoryCount(fromTrainer, itemId);
   if (owned < safeQty) {
     return {
@@ -300,7 +367,7 @@ export function executePokemonSwap(
 
   const tradeEvolutionTriggers: PokemonTradeResult['tradeEvolutionTriggers'] = [];
   const spB = speciesMap[pkmnB.speciesId];
-  if (spB && parseEvolutionInfo(spB).requiresTrade) {
+  if (spB && parseEvolutionRequirement(spB).isTradeEvolution) {
     tradeEvolutionTriggers.push({
       recipient: 'A',
       pokemon: pkmnB,
@@ -308,7 +375,7 @@ export function executePokemonSwap(
     });
   }
   const spA = speciesMap[pkmnA.speciesId];
-  if (spA && parseEvolutionInfo(spA).requiresTrade) {
+  if (spA && parseEvolutionRequirement(spA).isTradeEvolution) {
     tradeEvolutionTriggers.push({
       recipient: 'B',
       pokemon: pkmnA,
@@ -379,8 +446,8 @@ export const MASTER_CHEAT_SHEET: {
     },
     {
       labelIt: 'Ultimo PS (≤ 1 PS)',
-      valueIt: '−2 successi',
-      noteIt: 'Ignorabile per 1 scena spendendo 1 PV.',
+      valueIt: '−3 successi',
+      noteIt: 'Ignorabile per 1 scena spendendo 1 PV (Corebook p. 65).',
     },
     {
       labelIt: '0 PS (K.O.)',
@@ -400,9 +467,9 @@ export const MASTER_CHEAT_SHEET: {
       noteIt: 'Riduce Iniziativa/Schivata e ostacola i movimenti.',
     },
     {
-      labelIt: 'Veleno / Tossina',
-      valueIt: '1 danno / 2 Let.',
-      noteIt: 'Danni a fine Round; Iperavvelenamento infligge Letali.',
+      labelIt: 'Veleno / Intossicazione',
+      valueIt: '2 danni / 2+1/round',
+      noteIt: '2 danni all’applicazione e a fine Round; Intossicazione scala di +1/round.',
     },
     {
       labelIt: 'Sonno / Gelo',
@@ -894,27 +961,33 @@ export function cleanPokemonAfterBattle(
   pokemon: PokemonInstance,
 ): PokemonInstance {
   const base = clearSwitchResetVolatiles(pokemon);
-  return {
+  const cleaned: PokemonInstance = {
     ...base,
-    chargingMove: null,
-    outOfRange: null,
-    flinched: false,
-    trappedRounds: 0,
-    choiceLockedMoveId: null,
-    itemKnockedOff: false,
-    itemConsumedInBattle: false,
-    isSeeded: false,
-    isCursed: false,
-    isInfatuated: false,
-    tauntedRounds: 0,
-    encoreRounds: 0,
-    volatileAbilityId: undefined,
-    disguiseBroken: false,
-    iceFaceBroken: false,
-    bladeFormeActive: undefined,
-    emergencyExitTriggered: false,
-    lastDamageTakenThisRound: undefined,
+    statuses: Array.isArray(base.statuses)
+      ? base.statuses.filter((s) => s.id !== 'confusion')
+      : [],
   };
+  delete cleaned.chargingMove;
+  delete cleaned.outOfRange;
+  delete cleaned.flinched;
+  delete cleaned.trappedRounds;
+  delete cleaned.choiceLockedMoveId;
+  delete cleaned.itemKnockedOff;
+  delete cleaned.itemConsumedInBattle;
+  delete cleaned.isSeeded;
+  delete cleaned.isCursed;
+  delete cleaned.isInfatuated;
+  delete cleaned.tauntedRounds;
+  delete cleaned.encoreRounds;
+  delete cleaned.substituteHp;
+  delete cleaned.perishSongRounds;
+  delete cleaned.transformedState;
+  delete cleaned.volatileAbilityId;
+  delete cleaned.disguiseBroken;
+  delete cleaned.iceFaceBroken;
+  delete cleaned.bladeFormeActive;
+  delete cleaned.emergencyExitTriggered;
+  delete cleaned.sturdyUsedThisScene;
+  delete cleaned.lastDamageTakenThisRound;
+  return cleaned;
 }
-
-

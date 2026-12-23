@@ -4,13 +4,13 @@ import {
   rollDicePool,
   type DiceRollResult,
 } from './dice';
-import { isHeldItemActive } from './heldItems';
 import { RANK_CONFIGS, calculateDerivedStats } from './ranks';
 import type {
   DefenseRuleMode,
   PokeBallId,
   PokemonInstance,
   PokemonSpecies,
+  RankId,
 } from '../types';
 
 export interface PokeBallConfig {
@@ -220,7 +220,7 @@ export function calculateCaptureParameters(
   let statusBonus = 0;
 
   if (!faintedPenalty) {
-    if (wildPokemon.currentHp === 1) {
+    if (wildPokemon.currentHp === 1 && wildPokemon.currentHp < derived.maxHp) {
       hpBonus = 2;
     } else if (wildPokemon.currentHp <= Math.floor(derived.maxHp / 2)) {
       hpBonus = 1;
@@ -273,6 +273,45 @@ export function calculateCaptureParameters(
   };
 }
 
+function sanitizeCapturedPokemon(wildPokemon: PokemonInstance): PokemonInstance {
+  const snap = wildPokemon.transformedState;
+  const cleaned: PokemonInstance = {
+    ...wildPokemon,
+    ...(snap
+      ? {
+          speciesId: snap.originalSpeciesId,
+          abilityId: snap.originalAbilityId,
+          knownMoveIds: [...snap.originalMoves],
+          attributes: { ...snap.originalAttributes },
+        }
+      : {}),
+    specialWildTag: 'none',
+  };
+  delete cleaned.flinched;
+  delete cleaned.trappedRounds;
+  delete cleaned.choiceLockedMoveId;
+  delete cleaned.chargingMove;
+  delete cleaned.outOfRange;
+  delete cleaned.itemKnockedOff;
+  delete cleaned.itemConsumedInBattle;
+  delete cleaned.isSeeded;
+  delete cleaned.isCursed;
+  delete cleaned.isInfatuated;
+  delete cleaned.tauntedRounds;
+  delete cleaned.encoreRounds;
+  delete cleaned.substituteHp;
+  delete cleaned.perishSongRounds;
+  delete cleaned.transformedState;
+  delete cleaned.volatileAbilityId;
+  delete cleaned.disguiseBroken;
+  delete cleaned.iceFaceBroken;
+  delete cleaned.bladeFormeActive;
+  delete cleaned.emergencyExitTriggered;
+  delete cleaned.sturdyUsedThisScene;
+  delete cleaned.lastDamageTakenThisRound;
+  return cleaned;
+}
+
 export function attemptCapture(
   wildPokemon: PokemonInstance,
   species: PokemonSpecies,
@@ -302,8 +341,9 @@ export function attemptCapture(
   if (parameters.ball.isAutomatic) {
     const happiness = parameters.faintedPenalty ? 0 : 2;
     const loyalty = parameters.faintedPenalty ? 0 : 1;
+    const baseCaught = sanitizeCapturedPokemon(wildPokemon);
     const caughtPokemon: PokemonInstance = {
-      ...wildPokemon,
+      ...baseCaught,
       instanceId: `caught-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
       isWild: false,
       happiness,
@@ -339,14 +379,15 @@ export function attemptCapture(
       ? 0
       : 2 + (ballId === 'luxury-ball' || ballId === 'premier-ball' ? 1 : 0);
     const baseLoyalty = parameters.faintedPenalty ? 0 : 1;
+    const baseCaught = sanitizeCapturedPokemon(wildPokemon);
     const derived = calculateDerivedStats(
-      wildPokemon,
+      baseCaught,
       species,
       options.defenseMode ?? 'videogame',
     );
 
     caughtPokemon = {
-      ...wildPokemon,
+      ...baseCaught,
       instanceId: `caught-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
       isWild: false,
       happiness: baseHappiness,
@@ -397,10 +438,11 @@ export function recruitWildByFriendship(
       recruited: null,
     };
   }
+  const baseRecruited = sanitizeCapturedPokemon(wildPokemon);
   return {
     ok: true,
     recruited: {
-      ...wildPokemon,
+      ...baseRecruited,
       instanceId: `friend-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
       isWild: false,
       specialWildTag: 'none',
@@ -410,11 +452,43 @@ export function recruitWildByFriendship(
   };
 }
 
+export interface BallFetchPostBattleBall {
+  ballId: PokeBallId;
+  ballNameIt: string;
+  effectiveRank: RankId;
+  noteIt: string;
+}
+
+/**
+ * Corebook 3.0 ITA — Raccattapalle (Ball Fetch):
+ * a fine lotta il Pokémon può trovare 1 Poké Ball del proprio Rango (fino al Rango Asso).
+ */
+export function getBallFetchPostBattleBall(rank: RankId): BallFetchPostBattleBall {
+  const effectiveRank: RankId =
+    rank === 'master' || rank === 'champion' ? 'ace' : rank;
+  let ballId: PokeBallId = 'poke-ball';
+  if (effectiveRank === 'standard' || effectiveRank === 'advanced') {
+    ballId = 'great-ball';
+  } else if (effectiveRank === 'expert' || effectiveRank === 'ace') {
+    ballId = 'ultra-ball';
+  }
+  const ballNameIt = POKEBALL_CONFIGS[ballId].nameIt;
+  const rankNameIt = RANK_CONFIGS[effectiveRank].nameIt;
+  return {
+    ballId,
+    ballNameIt,
+    effectiveRank,
+    noteIt: `A fine lotta Raccattapalle permette di recuperare 1 ${ballNameIt} (Rango ${rankNameIt}, max Asso).`,
+  };
+}
+
 export interface ResolveBallFetchInput {
   captureSucceeded: boolean;
   thrownBallId: string;
   activeAllies: Array<{ refId: string; pokemon: PokemonInstance }>;
   alreadyTriggeredRefIds?: string[];
+  /** Corebook 3.0: Raccattapalle scatta solo se la Poké Ball fallita viene distrutta (default true per retrocompatibilità). */
+  ballDestroyed?: boolean;
 }
 
 export interface ResolveBallFetchResult {
@@ -423,17 +497,23 @@ export interface ResolveBallFetchResult {
   allyName?: string;
   recoveredBallId?: string;
   nextTriggeredRefIds?: string[];
+  postBattleBallId?: PokeBallId;
+  postBattleBallNameIt?: string;
+  postBattleBallRank?: RankId;
+  postBattleNoteIt?: string;
   noteIt?: string;
 }
 
 /**
- * Raccattapalle (Ball Fetch): recovers the first failed Poké Ball once per battle
- * if an active, conscious ally with Ball Fetch is not holding an active item.
+ * Corebook 3.0 ITA — Raccattapalle (Ball Fetch):
+ * recupera una Poké Ball distrutta da un fallimento critico (senza limite 1/lotta né
+ * restrizione sullo strumento tenuto) e a fine lotta permette di trovare 1 Poké Ball
+ * del Rango del Pokémon (fino ad Asso).
  */
 export function resolveBallFetchRecovery(
   input: ResolveBallFetchInput,
 ): ResolveBallFetchResult {
-  if (input.captureSucceeded) {
+  if (input.captureSucceeded || input.ballDestroyed === false) {
     return { triggered: false };
   }
 
@@ -441,23 +521,27 @@ export function resolveBallFetchRecovery(
   const eligible = input.activeAllies.find(
     (ally) =>
       ally.pokemon.currentHp > 0 &&
-      hasAbility(ally.pokemon, 'ball-fetch', 'raccattapalle') &&
-      !isHeldItemActive(ally.pokemon) &&
-      !triggeredSet.has(ally.refId),
+      hasAbility(ally.pokemon, 'ball-fetch', 'raccattapalle'),
   );
 
   if (!eligible) {
     return { triggered: false };
   }
 
-  const nextTriggeredRefIds = [...triggeredSet, eligible.refId];
+  triggeredSet.add(eligible.refId);
+  const nextTriggeredRefIds = Array.from(triggeredSet);
+  const postBattle = getBallFetchPostBattleBall(eligible.pokemon.rank);
   return {
     triggered: true,
     allyRefId: eligible.refId,
     allyName: eligible.pokemon.nickname,
     recoveredBallId: input.thrownBallId,
     nextTriggeredRefIds,
-    noteIt: `Raccattapalle (${eligible.pokemon.nickname}): recupera la ${input.thrownBallId} fallita!`,
+    postBattleBallId: postBattle.ballId,
+    postBattleBallNameIt: postBattle.ballNameIt,
+    postBattleBallRank: postBattle.effectiveRank,
+    postBattleNoteIt: postBattle.noteIt,
+    noteIt: `Raccattapalle (${eligible.pokemon.nickname}): recupera la ${input.thrownBallId} distrutta! ${postBattle.noteIt}`,
   };
 }
 
