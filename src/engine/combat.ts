@@ -786,7 +786,8 @@ export function resolveReaction(
         derived.pain.penalty - Math.max(0, options?.ignoredPainSuccesses ?? 0),
       );
   const confusionPenalty = getConfusionPenaltyIfActive(defender);
-  const removedSuccesses = painPenalty + confusionPenalty;
+  const cursedPenalty = defender.isCursed ? 1 : 0;
+  const removedSuccesses = painPenalty + confusionPenalty + cursedPenalty;
 
   const diceRoll = rollDicePool(dicePool, rng);
   const netSuccesses = Math.max(0, diceRoll.successes - removedSuccesses);
@@ -2186,6 +2187,7 @@ function getInflictionDamage(statusId: StatusAilmentId): number {
 }
 
 export interface InflictStatusResult {
+  applied: boolean;
   updatedPokemon: PokemonInstance;
   appliedId: StatusAilmentId | null;
   immediateDamage: number;
@@ -2196,10 +2198,24 @@ export function inflictStatus(
   pokemon: PokemonInstance,
   species: PokemonSpecies,
   statusId: StatusAilmentId,
-  options?: { attackerAbility?: string },
+  options?: {
+    attackerAbility?:
+      | string
+      | Pick<PokemonInstance, 'abilityId' | 'volatileAbilityId'>;
+  },
 ): InflictStatusResult {
+  if (pokemon.currentHp <= 0) {
+    return {
+      applied: false,
+      updatedPokemon: pokemon,
+      appliedId: null,
+      immediateDamage: 0,
+      blockedReason: `${pokemon.nickname} è già K.O. e non può subire ${STATUS_LABELS_IT[statusId]}.`,
+    };
+  }
   if (isImmuneToStatus(species, statusId)) {
     return {
+      applied: false,
       updatedPokemon: pokemon,
       appliedId: null,
       immediateDamage: 0,
@@ -2209,6 +2225,7 @@ export function inflictStatus(
   const abImmunity = checkStatusImmunityByAbility(pokemon, statusId, options);
   if (abImmunity.immune) {
     return {
+      applied: false,
       updatedPokemon: pokemon,
       appliedId: null,
       immediateDamage: 0,
@@ -2227,8 +2244,15 @@ export function inflictStatus(
 
   if (statusId === 'burn1' || statusId === 'burn2' || statusId === 'burn3') {
     if (hasBurn3) {
-      targetId = 'burn3';
-    } else if (hasBurn2) {
+      return {
+        applied: false,
+        updatedPokemon: pokemon,
+        appliedId: null,
+        immediateDamage: 0,
+        blockedReason: `${pokemon.nickname} ha già ${STATUS_LABELS_IT.burn3} al grado massimo.`,
+      };
+    }
+    if (hasBurn2) {
       targetId = 'burn3';
     } else if (hasBurn1 && statusId === 'burn1') {
       targetId = 'burn2';
@@ -2242,23 +2266,65 @@ export function inflictStatus(
   } else if (statusId === 'poison' || statusId === 'badlyPoisoned') {
     const hasPoison = nextStatuses.some((s) => s.id === 'poison');
     const hasBadly = nextStatuses.some((s) => s.id === 'badlyPoisoned');
-    if (hasPoison || hasBadly) {
+    if (hasBadly) {
+      return {
+        applied: false,
+        updatedPokemon: pokemon,
+        appliedId: null,
+        immediateDamage: 0,
+        blockedReason: `${pokemon.nickname} ha già ${STATUS_LABELS_IT.badlyPoisoned} al grado massimo.`,
+      };
+    }
+    if (hasPoison) {
       targetId = 'badlyPoisoned';
     }
     nextStatuses = nextStatuses.filter(
       (s) => s.id !== 'poison' && s.id !== 'badlyPoisoned',
     );
     nextStatuses.push({ id: targetId, roundsElapsed: 0, treatmentSuccesses: 0 });
-  } else if (!nextStatuses.some((s) => s.id === statusId)) {
-    nextStatuses.push({ id: statusId, roundsElapsed: 0, treatmentSuccesses: 0 });
+  } else {
+    if (nextStatuses.some((s) => s.id === statusId)) {
+      return {
+        applied: false,
+        updatedPokemon: pokemon,
+        appliedId: null,
+        immediateDamage: 0,
+        blockedReason: `${pokemon.nickname} è già affetto da ${STATUS_LABELS_IT[statusId]}.`,
+      };
+    }
+    if (statusId === 'frozen') {
+      nextStatuses.push({
+        id: 'frozen',
+        roundsElapsed: 0,
+        treatmentSuccesses: 0,
+        iceBlockHp: FREEZE_ICE_BLOCK_MAX_HP,
+      });
+    } else {
+      nextStatuses.push({ id: statusId, roundsElapsed: 0, treatmentSuccesses: 0 });
+    }
   }
 
-  const immediateDamage = isImmuneToIndirectDamage(pokemon)
-    ? 0
-    : getInflictionDamage(targetId);
+  const effectiveAb = getEffectiveAbilityId(pokemon);
+  const magicGuard = isImmuneToIndirectDamage(pokemon);
+  const poisonHealImmune =
+    effectiveAb === 'velencura' &&
+    (targetId === 'poison' || targetId === 'badlyPoisoned');
+  const hasHeatproof = effectiveAb === 'antifuoco';
+
+  let immediateDamage = 0;
+  if (!magicGuard && !poisonHealImmune) {
+    if (hasHeatproof && (targetId === 'burn1' || targetId === 'burn2')) {
+      immediateDamage = 0;
+    } else if (hasHeatproof && targetId === 'burn3') {
+      immediateDamage = 3;
+    } else {
+      immediateDamage = getInflictionDamage(targetId);
+    }
+  }
   const nextHp = Math.max(0, pokemon.currentHp - immediateDamage);
 
   return {
+    applied: true,
     updatedPokemon: {
       ...pokemon,
       currentHp: nextHp,
@@ -2276,6 +2342,7 @@ export function processEndOfRoundStatuses(
   options?: {
     weather?: WeatherId;
     terrain?: TerrainId;
+    grassyTerrainAppliesToSide?: boolean;
     rng?: () => number;
     activeTransform?: ActiveTransformation;
     itemsMap?: Record<string, ItemData>;
@@ -2288,8 +2355,16 @@ export function processEndOfRoundStatuses(
   perishSongFainted?: boolean;
   events: string[];
 } {
+  if (pokemon.currentHp <= 0) {
+    return {
+      updatedPokemon: pokemon,
+      totalDamage: 0,
+      events: [],
+    };
+  }
+
   let totalDamage = 0;
-  let totalHeal = 0;
+  let poisonHealTicks = 0;
   let leechSeedHealForOpponent = 0;
   let speedBoostTriggered = false;
   let perishSongFainted = false;
@@ -2302,8 +2377,19 @@ export function processEndOfRoundStatuses(
   const hasSandForce = effectiveAb === 'silicoforza';
   const hasIceBody = effectiveAb === 'corpogelo';
   const hasDrySkin = effectiveAb === 'dry-skin';
+  const hasRainDish = effectiveAb === 'rain-dish';
+  const hasSolarPower = effectiveAb === 'solar-power';
 
-  const updatedStatuses = pokemon.statuses.map((status) => {
+  const effectiveTypes: PokemonType[] = species
+    ? options?.activeTransform?.kind === 'terastallize' &&
+      options.activeTransform.teraType
+      ? [options.activeTransform.teraType]
+      : species.types
+    : [];
+
+  const updatedStatuses: ActiveStatus[] = [];
+  for (const status of pokemon.statuses) {
+    const nextRounds = status.roundsElapsed + 1;
     let tickDamage = 0;
     switch (status.id) {
       case 'burn1':
@@ -2329,8 +2415,13 @@ export function processEndOfRoundStatuses(
       hasPoisonHeal &&
       (status.id === 'poison' || status.id === 'badlyPoisoned')
     ) {
-      totalHeal += 1;
-      events.push(`${pokemon.nickname} recupera 1 PS grazie a Velencura.`);
+      poisonHealTicks += 1;
+      if (nextRounds >= 3) {
+        events.push(
+          `${pokemon.nickname} assorbe e guarisce completamente da ${STATUS_LABELS_IT[status.id]} grazie a Velencura (3 Round)!`,
+        );
+        continue;
+      }
     } else if (tickDamage > 0 && !magicGuard) {
       totalDamage += tickDamage;
       events.push(
@@ -2340,41 +2431,41 @@ export function processEndOfRoundStatuses(
       );
     }
 
-    return {
+    updatedStatuses.push({
       ...status,
-      roundsElapsed: status.roundsElapsed + 1,
-    };
-  });
+      roundsElapsed: nextRounds,
+    });
+  }
 
-  // Sandstorm end-of-round damage (Corebook p. 93)
+  // Sandstorm end-of-round damage (Corebook p. 93) — respects active Terastallize types
   if (
     options?.weather === 'sandstorm' &&
     species &&
-    pokemon.currentHp > 0 &&
     !magicGuard &&
     !hasOvercoat &&
     !hasSandForce &&
-    !species.types.includes('Rock') &&
-    !species.types.includes('Ground') &&
-    !species.types.includes('Steel')
+    !effectiveTypes.includes('Rock') &&
+    !effectiveTypes.includes('Ground') &&
+    !effectiveTypes.includes('Steel')
   ) {
     totalDamage += 1;
     events.push(`${pokemon.nickname} subisce 1 danno dalla Tempesta di Sabbia.`);
   }
 
   // Dry Skin / Pellearsa under Sunny weather
-  if (
-    options?.weather === 'sunny' &&
-    hasDrySkin &&
-    pokemon.currentHp > 0 &&
-    !magicGuard
-  ) {
+  if (options?.weather === 'sunny' && hasDrySkin && !magicGuard) {
     totalDamage += 1;
     events.push(`${pokemon.nickname} subisce 1 danno (Pellearsa sotto Sole Cocente).`);
   }
 
+  // Solar Power / Solarpotere under Sunny weather
+  if (options?.weather === 'sunny' && hasSolarPower && !magicGuard) {
+    totalDamage += 1;
+    events.push(`${pokemon.nickname} subisce 1 danno (Solarpotere sotto Sole Cocente).`);
+  }
+
   // Parassiseme (Corebook 3.0 ITA: 2 dadi danno neutrale a fine Round, cura l'avversario)
-  if (pokemon.isSeeded && pokemon.currentHp > 0 && !magicGuard) {
+  if (pokemon.isSeeded && !magicGuard) {
     const seedRoll = rollDicePool(2, options?.rng ?? Math.random);
     const seedDmg = seedRoll.successes;
     if (seedDmg > 0) {
@@ -2388,14 +2479,6 @@ export function processEndOfRoundStatuses(
     } else {
       events.push(`${pokemon.nickname} resiste a Parassiseme questo Round (0 successi su 2 d6).`);
     }
-  }
-
-  // Maledizione Spettro (danno continuo di fine Round)
-  if (pokemon.isCursed && pokemon.currentHp > 0 && !magicGuard) {
-    totalDamage += 1;
-    events.push(
-      `${pokemon.nickname} subisce 1 danno dalla Maledizione Spettrale.`,
-    );
   }
 
   let nextHp = Math.max(0, pokemon.currentHp - totalDamage);
@@ -2420,11 +2503,23 @@ export function processEndOfRoundStatuses(
 
   const maxHp = species
     ? calculateDerivedStats(nextPokemon, species, defenseMode).maxHp
-    : Math.max(pokemon.currentHp, nextHp + totalHeal);
+    : Math.max(pokemon.currentHp, nextHp + poisonHealTicks);
 
-  if (totalHeal > 0 && nextHp > 0 && nextHp < maxHp) {
-    nextHp = Math.min(maxHp, nextHp + totalHeal);
+  // Velencura (Poison Heal): logga la cura solo quando recupera effettivamente PS
+  if (poisonHealTicks > 0 && nextHp > 0 && nextHp < maxHp) {
+    const healed = Math.min(maxHp - nextHp, poisonHealTicks);
+    nextHp += healed;
     nextPokemon = { ...nextPokemon, currentHp: nextHp };
+    events.push(
+      `${pokemon.nickname} recupera ${healed} PS grazie a Velencura.`,
+    );
+  }
+
+  // Copripioggia (Rain Dish): heals 1 HP under Rain
+  if (options?.weather === 'rain' && hasRainDish && nextHp > 0 && nextHp < maxHp) {
+    nextHp = Math.min(maxHp, nextHp + 1);
+    nextPokemon = { ...nextPokemon, currentHp: nextHp };
+    events.push(`${pokemon.nickname} recupera 1 PS (Copripioggia sotto Pioggia).`);
   }
 
   // Corpogelo (Ice Body): heals 1 HP under Hail/Snow
@@ -2434,13 +2529,17 @@ export function processEndOfRoundStatuses(
     events.push(`${pokemon.nickname} recupera 1 PS (Corpogelo sotto Neve/Grandine).`);
   }
 
-  // Grassy Terrain end-of-round healing (Corebook p. 82)
-  if (options?.terrain === 'grassy' && nextHp > 0 && species) {
-    if (nextHp < maxHp) {
-      nextHp = Math.min(maxHp, nextHp + 1);
-      nextPokemon = { ...nextPokemon, currentHp: nextHp };
-      events.push(`${pokemon.nickname} recupera 1 PS (Campo Erboso).`);
-    }
+  // Grassy Terrain end-of-round healing (Corebook 3.0 — P1-D08: cura tutti sul lato attivo)
+  if (
+    options?.terrain === 'grassy' &&
+    (options.grassyTerrainAppliesToSide ?? true) &&
+    nextHp > 0 &&
+    species &&
+    nextHp < maxHp
+  ) {
+    nextHp = Math.min(maxHp, nextHp + 1);
+    nextPokemon = { ...nextPokemon, currentHp: nextHp };
+    events.push(`${pokemon.nickname} recupera 1 PS (Campo Erboso).`);
   }
 
   // Acceleratore (Speed Boost): +1 Dexterity at end of Round
@@ -2449,27 +2548,19 @@ export function processEndOfRoundStatuses(
     events.push(`${pokemon.nickname} ottiene +1 Destrezza (Acceleratore)!`);
   }
 
-  const held = isHeldItemActive(pokemon)
-    ? getHeldItemEffect(pokemon.heldItem, options?.itemsMap)
-    : undefined;
-  if (held?.leftovers && nextHp > 0 && species) {
-    const derived = calculateDerivedStats(nextPokemon, species, defenseMode);
-    if (nextHp < derived.maxHp) {
-      nextHp = Math.min(derived.maxHp, nextHp + 1);
-      nextPokemon = { ...nextPokemon, currentHp: nextHp };
-      events.push(`${pokemon.nickname} recupera 1 PS (Avanzi).`);
-    }
+  const held =
+    isHeldItemActive(pokemon) && !pokemon.itemConsumedInBattle
+      ? getHeldItemEffect(pokemon.heldItem, options?.itemsMap)
+      : undefined;
+  if (held?.leftovers && nextHp > 0 && species && nextHp < maxHp) {
+    nextHp = Math.min(maxHp, nextHp + 1);
+    nextPokemon = { ...nextPokemon, currentHp: nextHp };
+    events.push(`${pokemon.nickname} recupera 1 PS (Avanzi).`);
   }
   if (held?.blackSludge && nextHp > 0 && species) {
-    const effectiveTypes: PokemonType[] =
-      options?.activeTransform?.kind === 'terastallize' &&
-      options.activeTransform.teraType
-        ? [options.activeTransform.teraType]
-        : species.types;
     if (effectiveTypes.includes('Poison')) {
-      const derived = calculateDerivedStats(nextPokemon, species, defenseMode);
-      if (nextHp < derived.maxHp) {
-        nextHp = Math.min(derived.maxHp, nextHp + 1);
+      if (nextHp < maxHp) {
+        nextHp = Math.min(maxHp, nextHp + 1);
         nextPokemon = { ...nextPokemon, currentHp: nextHp };
         events.push(`${pokemon.nickname} recupera 1 PS (Fangopece).`);
       }
@@ -2493,6 +2584,8 @@ export function processEndOfRoundStatuses(
       const res = inflictStatus(nextPokemon, species, 'burn1');
       if (res.appliedId) {
         nextPokemon = res.updatedPokemon;
+        nextHp = res.updatedPokemon.currentHp;
+        totalDamage += res.immediateDamage;
         events.push(`${pokemon.nickname} si scotta (Fiammosfera).`);
       }
     }
@@ -2505,6 +2598,8 @@ export function processEndOfRoundStatuses(
       const res = inflictStatus(nextPokemon, species, 'poison');
       if (res.appliedId) {
         nextPokemon = res.updatedPokemon;
+        nextHp = res.updatedPokemon.currentHp;
+        totalDamage += res.immediateDamage;
         events.push(`${pokemon.nickname} si avvelena (Tossicsfera).`);
       }
     }
@@ -2520,16 +2615,24 @@ export function processEndOfRoundStatuses(
       );
     } else {
       totalDamage += nextPokemon.currentHp;
-      nextPokemon = {
+      const faintedCopy: PokemonInstance = {
         ...nextPokemon,
-        perishSongRounds: undefined,
         currentHp: 0,
       };
+      delete faintedCopy.perishSongRounds;
+      nextPokemon = faintedCopy;
       perishSongFainted = true;
       events.push(
         `💀 Ultimocanto si compie: ${pokemon.nickname} cade KO!`,
       );
     }
+  }
+
+  // Rimuovi pulitamente perishSongRounds se il Pokémon scende a 0 PS durante il fine round
+  if (nextPokemon.currentHp <= 0 && 'perishSongRounds' in nextPokemon) {
+    const cleanedKo: PokemonInstance = { ...nextPokemon };
+    delete cleanedKo.perishSongRounds;
+    nextPokemon = cleanedKo;
   }
 
   return {
@@ -2542,6 +2645,115 @@ export function processEndOfRoundStatuses(
   };
 }
 
+export const FREEZE_ICE_BLOCK_MAX_HP = 5;
+export const FREEZE_ICE_BLOCK_DEFENSE = 2;
+
+const ICE_SHATTER_TYPES: ReadonlySet<PokemonType> = new Set([
+  'Fire',
+  'Fight',
+  'Rock',
+  'Steel',
+]);
+
+export interface FreezeIceBlockDamageInput {
+  /** Danno grezzo inflitto al blocco di ghiaccio prima della sua Difesa 2. */
+  incomingDamage?: number;
+  /** Tipo della mossa in arrivo (Fuoco, Lotta, Roccia, Acciaio frantumano subito). */
+  moveType?: PokemonType;
+  /** Flag esplicito per mosse che scongelano / rompono il ghiaccio all'istante. */
+  breaksIce?: boolean;
+}
+
+export interface FreezeIceBlockDamageResult {
+  updatedPokemon: PokemonInstance;
+  wasFrozen: boolean;
+  shattered: boolean;
+  damageToIceBlock: number;
+  remainingIceBlockHp: number;
+  messageIt: string;
+}
+
+/**
+ * Corebook 3.0 p. 88 (P1-D10):
+ * Un Pokémon Congelato è intrappolato in un blocco di ghiaccio da 5 PS e Difesa 2.
+ * Qualsiasi mossa superefficace sul Tipo Ghiaccio (Fuoco, Lotta, Roccia, Acciaio)
+ * o che rompe il ghiaccio lo frantuma istantaneamente; altrimenti il blocco subisce
+ * `max(1, incomingDamage - 2)` danni (se colpito) e si frantuma a <= 0 PS.
+ */
+export function resolveFreezeIceBlockDamage(
+  pokemon: PokemonInstance,
+  input: FreezeIceBlockDamageInput,
+): FreezeIceBlockDamageResult {
+  const frozenStatus = pokemon.statuses.find((s) => s.id === 'frozen');
+  if (!frozenStatus) {
+    return {
+      updatedPokemon: pokemon,
+      wasFrozen: false,
+      shattered: false,
+      damageToIceBlock: 0,
+      remainingIceBlockHp: 0,
+      messageIt: `${pokemon.nickname} non è congelato.`,
+    };
+  }
+
+  const currentIceHp = Math.max(
+    1,
+    frozenStatus.iceBlockHp ?? FREEZE_ICE_BLOCK_MAX_HP,
+  );
+  const instantShatter =
+    Boolean(input.breaksIce) ||
+    Boolean(input.moveType && ICE_SHATTER_TYPES.has(input.moveType));
+
+  if (instantShatter) {
+    return {
+      updatedPokemon: {
+        ...pokemon,
+        statuses: pokemon.statuses.filter((s) => s.id !== 'frozen'),
+      },
+      wasFrozen: true,
+      shattered: true,
+      damageToIceBlock: currentIceHp,
+      remainingIceBlockHp: 0,
+      messageIt: `Il blocco di ghiaccio attorno a ${pokemon.nickname} si frantuma all'istante (${input.moveType ?? 'mossa sciogli-ghiaccio'}): ${pokemon.nickname} è libero dal Congelamento!`,
+    };
+  }
+
+  const raw = Math.max(0, Math.floor(input.incomingDamage ?? 0));
+  if (raw <= 0) {
+    return {
+      updatedPokemon: pokemon,
+      wasFrozen: true,
+      shattered: false,
+      damageToIceBlock: 0,
+      remainingIceBlockHp: currentIceHp,
+      messageIt: `Il blocco di ghiaccio attorno a ${pokemon.nickname} resta intatto (${currentIceHp}/${FREEZE_ICE_BLOCK_MAX_HP} PS).`,
+    };
+  }
+
+  const damageToIceBlock = Math.max(1, raw - FREEZE_ICE_BLOCK_DEFENSE);
+  const nextIceHp = Math.max(0, currentIceHp - damageToIceBlock);
+  const shattered = nextIceHp <= 0;
+  const nextStatuses = shattered
+    ? pokemon.statuses.filter((s) => s.id !== 'frozen')
+    : pokemon.statuses.map((s) =>
+        s.id === 'frozen' ? { ...s, iceBlockHp: nextIceHp } : s,
+      );
+
+  return {
+    updatedPokemon: {
+      ...pokemon,
+      statuses: nextStatuses,
+    },
+    wasFrozen: true,
+    shattered,
+    damageToIceBlock,
+    remainingIceBlockHp: nextIceHp,
+    messageIt: shattered
+      ? `Il blocco di ghiaccio attorno a ${pokemon.nickname} subisce ${damageToIceBlock} ${damageToIceBlock === 1 ? 'danno' : 'danni'} e si frantuma: ${pokemon.nickname} è scongelato!`
+      : `Il blocco di ghiaccio attorno a ${pokemon.nickname} subisce ${damageToIceBlock} ${damageToIceBlock === 1 ? 'danno' : 'danni'} (Difesa 2 applicata, ${nextIceHp}/${FREEZE_ICE_BLOCK_MAX_HP} PS rimasti).`,
+  };
+}
+
 export function rollStatusRecovery(
   pokemon: PokemonInstance,
   statusId: StatusAilmentId,
@@ -2550,6 +2762,7 @@ export function rollStatusRecovery(
   updatedPokemon: PokemonInstance;
   roll: DiceRollResult;
   cured: boolean;
+  actsNormallyThisRound?: boolean;
   messageIt: string;
 } {
   const rankCfg = RANK_CONFIGS[pokemon.rank];
@@ -2618,9 +2831,21 @@ export function rollStatusRecovery(
       updatedPokemon: pokemon,
       roll,
       cured: false,
+      actsNormallyThisRound: actsNormally,
       messageIt: actsNormally
-        ? `${pokemon.nickname} supera la Confusione per questo Round (${net} netti ≥ 2)!`
+        ? `${pokemon.nickname} supera la Confusione per questo Round (${net} netti ≥ 2, agisce normalmente senza rimuovere lo stato)!`
         : `${pokemon.nickname} resta confuso questo Round (${net} netti < 2).`,
+    };
+  }
+
+  if (statusId === 'frozen') {
+    const iceHp = existing.iceBlockHp ?? FREEZE_ICE_BLOCK_MAX_HP;
+    return {
+      updatedPokemon: pokemon,
+      roll: { dice: [], successes: 0, diceCount: 0 },
+      cured: false,
+      actsNormallyThisRound: false,
+      messageIt: `${pokemon.nickname} è congelato nel blocco di ghiaccio (${iceHp}/${FREEZE_ICE_BLOCK_MAX_HP} PS, Difesa ${FREEZE_ICE_BLOCK_DEFENSE}): frantuma il blocco o usa una mossa superefficace contro il Tipo Ghiaccio.`,
     };
   }
 
@@ -2864,6 +3089,7 @@ export interface EntryHazardSwitchResult {
   updatedPokemon: PokemonInstance;
   totalDamage: number;
   dexModifierDelta: number;
+  clearedToxicSpikes?: boolean;
   events: string[];
 }
 
@@ -2873,44 +3099,66 @@ export function resolveEntryHazardsOnSwitch(
   species: PokemonSpecies,
   hazards: EntryHazardId[],
   typeChart: TypeChart,
-  defenseMode: DefenseRuleMode = 'videogame',
+  _defenseMode: DefenseRuleMode = 'videogame',
+  options?: {
+    rng?: () => number;
+    itemsMap?: Record<string, ItemData>;
+    activeTransform?: ActiveTransformation;
+  },
 ): EntryHazardSwitchResult {
-  if (hazards.length === 0) {
+  if (hazards.length === 0 || pokemon.currentHp <= 0) {
     return {
       updatedPokemon: pokemon,
       totalDamage: 0,
       dexModifierDelta: 0,
+      clearedToxicSpikes: false,
       events: [],
     };
   }
 
-  const held = isHeldItemActive(pokemon)
-    ? getHeldItemEffect(pokemon.heldItem)
+  const itemActive = isHeldItemActive(pokemon) && !pokemon.itemConsumedInBattle;
+  const activeHeldItem = itemActive ? pokemon.heldItem : undefined;
+  const held = activeHeldItem
+    ? getHeldItemEffect(activeHeldItem, options?.itemsMap)
     : undefined;
   if (held?.heavyDutyBoots) {
     return {
       updatedPokemon: pokemon,
       totalDamage: 0,
       dexModifierDelta: 0,
+      clearedToxicSpikes: false,
       events: [
         `${pokemon.nickname} ignora le trappole grazie agli Scarponi Robusti.`,
       ],
     };
   }
 
+  const effectiveTypes: PokemonType[] =
+    options?.activeTransform?.kind === 'terastallize' &&
+    options.activeTransform.teraType
+      ? [options.activeTransform.teraType]
+      : species.types;
+  const effectiveSpecies: PokemonSpecies =
+    effectiveTypes === species.types
+      ? species
+      : { ...species, types: effectiveTypes as PokemonSpecies['types'] };
+
   const isAirborne =
-    species.types.includes('Flying') ||
+    effectiveTypes.includes('Flying') ||
     hasAbility(pokemon, 'levitate') ||
-    isAirBalloonActive(pokemon);
+    (itemActive && isAirBalloonActive(pokemon));
   const immuneToHazardDamage =
     isImmuneToIndirectDamage(pokemon) || hasAbility(pokemon, 'magidifesa');
 
-  let current = { ...pokemon };
+  let current: PokemonInstance = { ...pokemon };
   let totalDamage = 0;
   let dexModifierDelta = 0;
+  let processedToxicSpikes = false;
   const events: string[] = [];
 
   for (const hz of hazards) {
+    if (current.currentHp <= 0) break;
+
     if (hz === 'stealth-rock') {
       if (immuneToHazardDamage) {
         events.push(
@@ -2922,18 +3170,29 @@ export function resolveEntryHazardsOnSwitch(
       }
       const rockEff = getTypeEffectiveness(
         'Rock',
-        species.types,
+        effectiveTypes,
         typeChart,
-        getEffectiveAbilityId(pokemon),
-        pokemon.heldItem,
+        getEffectiveAbilityId(current),
+        activeHeldItem,
       );
-      const dmg = Math.max(1, 1 + rockEff.modifier);
-      const res = applyDamageToPokemon(current, species, dmg, defenseMode);
-      current = res.updatedPokemon;
-      totalDamage += res.actualDamage;
+      // Corebook 3.0 (P1-D09): Levitoroccia può essere ridotta a 0 danni in caso di resistenza alla Roccia
+      const rawDmg = rockEff.immune ? 0 : Math.max(0, 1 + rockEff.modifier);
+      if (rawDmg <= 0) {
+        events.push(`${pokemon.nickname} resiste a Levitoroccia (0 danni).`);
+        continue;
+      }
+      const actualDmg = Math.min(current.currentHp, rawDmg);
+      current = {
+        ...current,
+        currentHp: Math.max(0, current.currentHp - actualDmg),
+      };
+      totalDamage += actualDmg;
       events.push(
-        `${pokemon.nickname} subisce ${res.actualDamage} danni da Levitoroccia.`,
+        `${pokemon.nickname} subisce ${actualDmg} ${
+          actualDmg === 1 ? 'danno' : 'danni'
+        } da Levitoroccia.`,
       );
+      if (current.currentHp <= 0) break;
     } else if (hz === 'spikes' && !isAirborne) {
       if (immuneToHazardDamage) {
         events.push(
@@ -2943,22 +3202,52 @@ export function resolveEntryHazardsOnSwitch(
         );
         continue;
       }
-      const res = applyDamageToPokemon(current, species, 1, defenseMode);
-      current = res.updatedPokemon;
-      totalDamage += res.actualDamage;
-      events.push(
-        `${pokemon.nickname} subisce ${res.actualDamage} danno da Punte.`,
-      );
-    } else if (hz === 'toxic-spikes' && !isAirborne) {
-      const st = inflictStatus(current, species, 'poison');
+      const actualDmg = Math.min(current.currentHp, 1);
+      current = {
+        ...current,
+        currentHp: Math.max(0, current.currentHp - actualDmg),
+      };
+      totalDamage += actualDmg;
+      events.push(`${pokemon.nickname} subisce ${actualDmg} danno da Punte.`);
+      if (current.currentHp <= 0) break;
+    } else if (hz === 'toxic-spikes' && !isAirborne && !processedToxicSpikes) {
+      // Corebook 3.0 (P1-D09): nessuno strato cumulabile e nessuna rimozione da parte dei tipo Veleno.
+      // Chi entra subisce Avvelenamento (poison) + 1 Dado Opportunità: se esce 6, subisce Intossicazione (badlyPoisoned).
+      processedToxicSpikes = true;
+      const chance = rollChanceDice(1, options?.rng ?? Math.random);
+      const targetStatus: StatusAilmentId = chance.triggered
+        ? 'badlyPoisoned'
+        : 'poison';
+      const st = inflictStatus(current, effectiveSpecies, targetStatus);
       if (st.appliedId) {
         current = st.updatedPokemon;
         totalDamage += st.immediateDamage;
-        events.push(`${pokemon.nickname} viene avvelenato da Fielepunte.`);
+        events.push(
+          st.appliedId === 'badlyPoisoned'
+            ? `${pokemon.nickname} subisce Intossicazione da Fielepunte (Dado Opportunità riuscito)!`
+            : `${pokemon.nickname} viene avvelenato da Fielepunte.`,
+        );
+        if (current.currentHp <= 0) break;
       }
     } else if (hz === 'sticky-web' && !isAirborne) {
-      dexModifierDelta = -1;
-      events.push(`${pokemon.nickname} subisce −1 Destrezza da Rete Vischiosa.`);
+      const webRes = resolveStatChangeWithAbilities({
+        target: current,
+        stat: 'dexterity',
+        delta: -1,
+        isSelfInflicted: false,
+      });
+      if (webRes.blocked) {
+        events.push(
+          `${pokemon.nickname} ignora Rete Vischiosa (${webRes.reasonIt ?? 'Abilità'}).`,
+        );
+      } else {
+        dexModifierDelta = webRes.effectiveDelta;
+        events.push(
+          webRes.inverted
+            ? `${pokemon.nickname} ottiene +1 Destrezza da Rete Vischiosa (Inversione)!`
+            : `${pokemon.nickname} subisce −1 Destrezza da Rete Vischiosa.`,
+        );
+      }
     }
   }
 
@@ -2966,6 +3255,7 @@ export function resolveEntryHazardsOnSwitch(
     updatedPokemon: current,
     totalDamage,
     dexModifierDelta,
+    clearedToxicSpikes: false,
     events,
   };
 }
@@ -3424,20 +3714,7 @@ export function resolvePostMoveEffects(
   );
   const applyFlinchToDefender =
     flinchFromChance || GUARANTEED_FLINCH_MOVE_IDS.has(moveId);
-  if (applyFlinchToDefender) {
-    eventsIt.push(`${defender?.nickname ?? 'Il bersaglio'} Tentenna!`);
-  }
-
   const applyTrappedRoundsToDefender = detectTrappedRoundsFromMove(move);
-  if (applyTrappedRoundsToDefender > 0) {
-    eventsIt.push(
-      `${defender?.nickname ?? 'Il bersaglio'} è Intrappolato (${
-        applyTrappedRoundsToDefender >= 99
-          ? 'intera scena'
-          : `${applyTrappedRoundsToDefender} Round`
-      })!`,
-    );
-  }
 
   // 9. Pulizia Campo, Effetti Persistenti & Setup Speciali (alpha-2.3.S)
   const specialPost = resolveSpecialPostMoveEffects({
@@ -3450,9 +3727,6 @@ export function resolvePostMoveEffects(
     attackerTransform: input.attackerTransform,
     defenderTransform: input.defenderTransform,
   });
-  if (specialPost.eventsIt.length > 0) {
-    eventsIt.push(...specialPost.eventsIt);
-  }
 
   // 10. Abilità reattive del difensore su colpo subito (Spargisemi, Sputasabbia, Vento Propizio)
   let reactiveWeather = nextWeather;
@@ -3556,10 +3830,13 @@ export function resolvePostMoveEffects(
   }
 
   const blockedTargetEffect = blockedBySubstitute || blockedByGoodAsGold;
+  const flinchImmunity = defender
+    ? checkStatusImmunityByAbility(defender, 'flinched', {
+        attackerAbility: attacker,
+      })
+    : { immune: false };
   const effectiveFlinch =
-    !blockedTargetEffect &&
-    applyFlinchToDefender &&
-    !(defender && checkStatusImmunityByAbility(defender, 'flinched').immune);
+    !blockedTargetEffect && applyFlinchToDefender && !flinchImmunity.immune;
   const effectiveTrappedRounds = blockedTargetEffect
     ? 0
     : applyTrappedRoundsToDefender;
@@ -3570,6 +3847,40 @@ export function resolvePostMoveEffects(
   const effectiveTransform = !blockedByGoodAsGold && triggersTransform;
   const effectiveResetDefenderStatModifiers =
     !blockedByGoodAsGold && Boolean(specialPost.resetDefenderStatModifiers);
+
+  const ghostCurseBlocked =
+    Boolean(specialPost.applyCurseToDefender) && !effectiveCurse;
+  const effectiveAttackerSelfHpCost = ghostCurseBlocked
+    ? 0
+    : specialPost.attackerSelfHpCost;
+
+  // Log descrittivi accodati solo dopo i filtri Sostituto / Corpo Aureo / immunità (P1-M04)
+  if (effectiveFlinch) {
+    eventsIt.push(`${defender?.nickname ?? 'Il bersaglio'} Tentenna!`);
+  } else if (applyFlinchToDefender && !blockedTargetEffect && flinchImmunity.immune) {
+    eventsIt.push(
+      `${defender?.nickname ?? 'Il bersaglio'} non Tentenna (${flinchImmunity.reasonIt ?? 'Abilità'}).`,
+    );
+  }
+
+  if (effectiveTrappedRounds > 0) {
+    eventsIt.push(
+      `${defender?.nickname ?? 'Il bersaglio'} è Intrappolato (${
+        effectiveTrappedRounds >= 99
+          ? 'intera scena'
+          : `${effectiveTrappedRounds} Round`
+      })!`,
+    );
+  }
+
+  const specialPostTargetBlocked =
+    (Boolean(specialPost.applyLeechSeedToDefender) && !effectiveLeechSeed) ||
+    ghostCurseBlocked ||
+    (Boolean(specialPost.resetDefenderStatModifiers) &&
+      !effectiveResetDefenderStatModifiers);
+  if (!specialPostTargetBlocked && specialPost.eventsIt.length > 0) {
+    eventsIt.push(...specialPost.eventsIt);
+  }
 
   return {
     drainHealHp,
@@ -3608,8 +3919,8 @@ export function resolvePostMoveEffects(
       : {}),
     ...(effectiveLeechSeed ? { applyLeechSeedToDefender: true } : {}),
     ...(effectiveCurse ? { applyCurseToDefender: true } : {}),
-    ...(specialPost.attackerSelfHpCost > 0
-      ? { attackerSelfHpCost: specialPost.attackerSelfHpCost }
+    ...(effectiveAttackerSelfHpCost > 0
+      ? { attackerSelfHpCost: effectiveAttackerSelfHpCost }
       : {}),
     ...(Object.keys(specialPost.attackerStatChanges).length > 0
       ? { attackerStatChanges: specialPost.attackerStatChanges }
@@ -3625,9 +3936,17 @@ export function resolvePostMoveEffects(
 export function applyVolatileBadges(
   pokemon: PokemonInstance,
   badges: { flinched?: boolean; trappedRounds?: number },
+  options?: {
+    attackerAbility?:
+      | string
+      | Pick<PokemonInstance, 'abilityId' | 'volatileAbilityId'>;
+  },
 ): PokemonInstance {
   let next = pokemon;
-  if (badges.flinched && !checkStatusImmunityByAbility(pokemon, 'flinched').immune) {
+  if (
+    badges.flinched &&
+    !checkStatusImmunityByAbility(pokemon, 'flinched', options).immune
+  ) {
     next = { ...next, flinched: true };
   }
   if (badges.trappedRounds && badges.trappedRounds > 0) {

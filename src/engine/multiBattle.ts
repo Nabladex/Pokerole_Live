@@ -15,6 +15,7 @@ import type {
 } from '../types';
 import {
   detectEntryAbilityPrompt,
+  getEffectiveAbilityId,
   getTypeRedirectAbility,
   hasAbility,
   hasTelepathyAbility,
@@ -22,7 +23,9 @@ import {
   isImmuneToPowderMove,
   isMoldBreakerAbility,
 } from './abilities';
-import { RANK_CONFIGS } from './ranks';
+import { isHeldItemActive } from './heldItems';
+import { getEffectiveMoveFlags } from './moveFormulas';
+import { RANK_CONFIGS, calculateDerivedStats } from './ranks';
 
 export interface ResolvedBattleSides {
   allySideIds: string[];
@@ -43,11 +46,14 @@ export interface TargetRedirectionResolution {
     | 'storm-drain';
   sourceLabel?: string;
   absorbsMoveForSpecialBoost?: boolean;
+  absorptionAbility?: 'lightning-rod' | 'storm-drain';
+  absorbedByAbility?: string;
   noteIt?: string;
 }
 
 export interface ResolveMoveTargetsInput {
-  move: Pick<MoveData, 'id' | 'name' | 'nameIt' | 'type' | 'target' | 'category'>;
+  move: Pick<MoveData, 'id' | 'name' | 'nameIt' | 'type' | 'target' | 'category'> &
+    Partial<Pick<MoveData, 'isWind' | 'isSound' | 'isPunch' | 'isBullet'>>;
   attackerRefId: string;
   attackerRank: RankId;
   primaryTargetId?: string | null;
@@ -268,7 +274,7 @@ export function getRankMaxTargets(rank: RankId): number {
 
 const FOLLOW_ME_SLUGS = new Set(['sonoqui', 'follow-me']);
 const RAGE_POWDER_SLUGS = new Set(['polverabbia', 'rage-powder']);
-const BODYGUARD_SLUGS = new Set(['fai-da-scudo', 'bodyguard']);
+const BODYGUARD_SLUGS = new Set(['fai-da-scudo']);
 
 /**
  * Detects if a move creates a round-long target redirection effect
@@ -326,6 +332,8 @@ export function pruneExpiredRedirections(
 
 export interface ResolveTargetRedirectionInput {
   moveType: PokemonType;
+  moveCategory?: MoveData['category'];
+  isWindMove?: boolean;
   attackerRefId: string;
   originalTargetId: string;
   sides: ResolvedBattleSides;
@@ -334,17 +342,63 @@ export interface ResolveTargetRedirectionInput {
   activeRedirections?: TargetRedirectionEffect[];
 }
 
+function detectTargetAbsorbingAbility(
+  target: PokemonInstance | undefined,
+  moveType: PokemonType,
+  isWindMove?: boolean,
+): {
+  abilityId: string;
+  labelIt: string;
+  specialBoostAbility?: 'lightning-rod' | 'storm-drain';
+} | null {
+  if (!target) return null;
+  const typeRedirect = getTypeRedirectAbility(target, moveType);
+  if (typeRedirect) {
+    return {
+      abilityId: typeRedirect,
+      labelIt: typeRedirect === 'lightning-rod' ? 'Parafulmine' : 'Acquascolo',
+      specialBoostAbility: typeRedirect,
+    };
+  }
+  const ab = getEffectiveAbilityId(target);
+  if (moveType === 'Electric' && ab === 'volt-absorb') {
+    return { abilityId: ab, labelIt: 'Assorbivolt' };
+  }
+  if (moveType === 'Electric' && ab === 'motor-drive') {
+    return { abilityId: ab, labelIt: 'Elettrorapid' };
+  }
+  if (moveType === 'Water' && ab === 'water-absorb') {
+    return { abilityId: ab, labelIt: 'Assorbacqua' };
+  }
+  if (moveType === 'Water' && ab === 'dry-skin') {
+    return { abilityId: ab, labelIt: 'Pellearsa' };
+  }
+  if (moveType === 'Grass' && ab === 'sap-sipper') {
+    return { abilityId: ab, labelIt: 'Mangiaerba' };
+  }
+  if (moveType === 'Fire' && ab === 'flash-fire') {
+    return { abilityId: ab, labelIt: 'Fuocardore' };
+  }
+  if (isWindMove && ab === 'vento-propizio') {
+    return { abilityId: ab, labelIt: 'Vento Propizio' };
+  }
+  return null;
+}
+
 /**
  * Resolves single-foe target redirection in priority order:
  * 1. Fai da Scudo (bodyguard) protecting the target or its side
- * 2. Sonoqui (follow_me) / Polverabbia (rage_powder, skipped if attacker is powder-immune)
+ * 2. Sonoqui (follow_me) / Polverabbia (rage_powder: Physical/Special only, skipped if attacker is powder-immune)
  * 3. Parafulmine (lightning-rod) / Acquascolo (storm-drain), skipped if Mold Breaker
+ * Also checks absorbing abilities on the final redirected target (P2-M03).
  */
 export function resolveTargetRedirection(
   input: ResolveTargetRedirectionInput,
 ): TargetRedirectionResolution {
   const {
     moveType,
+    moveCategory,
+    isWindMove,
     attackerRefId,
     originalTargetId,
     sides,
@@ -355,10 +409,13 @@ export function resolveTargetRedirection(
 
   const defenderSide = getCombatantSide(originalTargetId, sides);
   const attacker = combatantsById[attackerRefId];
-  const attackerSpecies = attacker && speciesById ? speciesById[attacker.speciesId] : undefined;
+  const attackerSpecies =
+    attacker && speciesById ? speciesById[attacker.speciesId] : undefined;
+
+  let redirectedOutcome: TargetRedirectionResolution | null = null;
 
   if (defenderSide) {
-    // 1. Bodyguard / Fai da Scudo
+    // 1. Fai da Scudo (bodyguard)
     const bodyguard = activeRedirections.find(
       (effect) =>
         effect.kind === 'bodyguard' &&
@@ -368,8 +425,9 @@ export function resolveTargetRedirection(
         (!effect.protectedRefId || effect.protectedRefId === originalTargetId),
     );
     if (bodyguard) {
-      const guardianName = combatantsById[bodyguard.refId]?.nickname ?? bodyguard.refId;
-      return {
+      const guardianName =
+        combatantsById[bodyguard.refId]?.nickname ?? bodyguard.refId;
+      redirectedOutcome = {
         redirected: true,
         originalTargetId,
         effectiveTargetId: bodyguard.refId,
@@ -379,26 +437,71 @@ export function resolveTargetRedirection(
       };
     }
 
-    // 2. Follow Me / Rage Powder
-    const attackerPowderImmune = isImmuneToPowderMove(attacker, attackerSpecies);
-    const lure = activeRedirections.find((effect) => {
-      if (effect.side !== defenderSide) return false;
-      if (effect.kind !== 'follow_me' && effect.kind !== 'rage_powder') return false;
-      if (!isCombatantAlive(effect.refId, combatantsById)) return false;
-      if (effect.kind === 'rage_powder' && attackerPowderImmune) return false;
-      return true;
-    });
-    if (lure) {
-      const lureName = combatantsById[lure.refId]?.nickname ?? lure.refId;
-      return {
-        redirected: lure.refId !== originalTargetId,
-        originalTargetId,
-        effectiveTargetId: lure.refId,
-        reason: lure.kind,
-        sourceLabel: lure.sourceLabel,
-        noteIt: `${lure.sourceLabel}: il bersaglio viene attirato su ${lureName}.`,
-      };
+    // 2. Follow Me / Rage Powder (P2-D06: Polverabbia redirige solo mosse Fisiche/Speciali, non Supporto)
+    if (!redirectedOutcome) {
+      const attackerPowderImmune = isImmuneToPowderMove(
+        attacker,
+        attackerSpecies,
+      );
+      const lure = activeRedirections.find((effect) => {
+        if (effect.side !== defenderSide) return false;
+        if (effect.kind !== 'follow_me' && effect.kind !== 'rage_powder') {
+          return false;
+        }
+        if (!isCombatantAlive(effect.refId, combatantsById)) return false;
+        if (
+          effect.kind === 'rage_powder' &&
+          (attackerPowderImmune || moveCategory === 'Support')
+        ) {
+          return false;
+        }
+        return true;
+      });
+      if (lure) {
+        const lureName = combatantsById[lure.refId]?.nickname ?? lure.refId;
+        redirectedOutcome = {
+          redirected: lure.refId !== originalTargetId,
+          originalTargetId,
+          effectiveTargetId: lure.refId,
+          reason: lure.kind,
+          sourceLabel: lure.sourceLabel,
+          noteIt: `${lure.sourceLabel}: il bersaglio viene attirato su ${lureName}.`,
+        };
+      }
     }
+  }
+
+  // P2-M03: Anche dopo Fai da Scudo / Sonoqui / Polverabbia, controlla sempre le abilità di assorbimento sul bersaglio finale
+  if (redirectedOutcome) {
+    if (!isMoldBreakerAbility(attacker)) {
+      const finalTarget = combatantsById[redirectedOutcome.effectiveTargetId];
+      const absorbed = detectTargetAbsorbingAbility(
+        finalTarget,
+        moveType,
+        isWindMove,
+      );
+      if (absorbed) {
+        const targetName =
+          finalTarget?.nickname ?? redirectedOutcome.effectiveTargetId;
+        const absorbNote = absorbed.specialBoostAbility
+          ? `${absorbed.labelIt}: ${targetName} assorbe la mossa (${moveType}) e ottiene +1 Speciale.`
+          : `${absorbed.labelIt}: ${targetName} assorbe la mossa (${moveType}).`;
+        return {
+          ...redirectedOutcome,
+          ...(absorbed.specialBoostAbility
+            ? {
+                absorbsMoveForSpecialBoost: true,
+                absorptionAbility: absorbed.specialBoostAbility,
+              }
+            : {}),
+          absorbedByAbility: absorbed.abilityId,
+          noteIt: redirectedOutcome.noteIt
+            ? `${redirectedOutcome.noteIt} ${absorbNote}`
+            : absorbNote,
+        };
+      }
+    }
+    return redirectedOutcome;
   }
 
   // 3. Parafulmine (Lightning Rod) / Acquascolo (Storm Drain)
@@ -429,6 +532,8 @@ export function resolveTargetRedirection(
           reason: ability,
           sourceLabel: abilityLabel,
           absorbsMoveForSpecialBoost: true,
+          absorptionAbility: ability,
+          absorbedByAbility: ability,
           noteIt: `${abilityLabel}: ${candidateName} assorbe la mossa (${moveType}) e ottiene +1 Speciale.`,
         };
       }
@@ -476,13 +581,18 @@ export function resolveMoveTargetsForBattle(
 
   switch (move.target) {
     case 'single': {
+      // P2-M04: Escludi attackerRefId come bersaglio singolo di default
       const baseTarget =
-        primaryTargetId && isCombatantAlive(primaryTargetId, combatantsById)
+        primaryTargetId &&
+        primaryTargetId !== attackerRefId &&
+        isCombatantAlive(primaryTargetId, combatantsById)
           ? primaryTargetId
           : livingFoes[0];
       if (baseTarget) {
         redirection = resolveTargetRedirection({
           moveType: move.type,
+          moveCategory: move.category,
+          isWindMove: getEffectiveMoveFlags(move).isWind,
           attackerRefId,
           originalTargetId: baseTarget,
           sides,
@@ -541,6 +651,21 @@ export function resolveMoveTargetsForBattle(
       ? dedupeIds(manualTargetIds)
       : suggestedTargetRefIds;
 
+  // P2-M04: Se l'override manuale cambia i bersagli rispetto al suggerito, pulisci i metadati redirection obsoleti
+  const manualOverridesSuggested =
+    manualTargetIds !== undefined &&
+    (targetRefIds.length !== suggestedTargetRefIds.length ||
+      targetRefIds.some((id, idx) => id !== suggestedTargetRefIds[idx]));
+  if (manualOverridesSuggested && redirection) {
+    if (redirection.noteIt) {
+      const noteIdx = notesIt.indexOf(redirection.noteIt);
+      if (noteIdx !== -1) {
+        notesIt.splice(noteIdx, 1);
+      }
+    }
+    redirection = null;
+  }
+
   const exceedsRankLimit = targetRefIds.length > maxTargetsForRank;
   const softWarning = exceedsRankLimit
     ? `Attenzione: selezionati ${targetRefIds.length} bersagli, ma il Rango attuale suggerisce max ${maxTargetsForRank} bersaglio/i.`
@@ -559,7 +684,8 @@ export function resolveMoveTargetsForBattle(
 }
 
 export interface EvaluateMultiTargetBatchPlanInput {
-  move: Pick<MoveData, 'id' | 'name' | 'nameIt' | 'type' | 'target'>;
+  move: Pick<MoveData, 'id' | 'name' | 'nameIt' | 'type' | 'target'> &
+    Partial<Pick<MoveData, 'costsWillPoint'>>;
   attacker: Pick<PokemonInstance, 'instanceId' | 'nickname' | 'abilityId'>;
   targetEntries: MultiTargetBatchEntry[];
   pendingReactionsByTargetRefId?: Record<string, PendingReactionPrompt | undefined>;
@@ -569,12 +695,13 @@ export interface EvaluateMultiTargetBatchPlanInput {
 /**
  * Evaluates a parallel multi-target batch, marking negated reactions,
  * ability absorptions, damage reduction, and guaranteeing Will Point /
- * one-shot move costs are charged only once across the batch.
+ * one-shot move costs are charged once on index 0 when the move costs WP (P2-C06).
  */
 export function evaluateMultiTargetBatchPlan(
   input: EvaluateMultiTargetBatchPlanInput,
 ): MultiTargetBatchPlan {
   const {
+    move,
     targetEntries,
     pendingReactionsByTargetRefId = {},
     redirection,
@@ -585,10 +712,19 @@ export function evaluateMultiTargetBatchPlan(
   const negatedTargetIds: string[] = [];
   const absorbedTargetIds: string[] = [];
   let assignedFirstActive = false;
+  const shouldChargeWill = move.costsWillPoint !== false;
+  const redirectAbsorbAbility =
+    redirection?.absorptionAbility ??
+    (redirection?.reason === 'lightning-rod' ||
+    redirection?.reason === 'storm-drain'
+      ? redirection.reason
+      : undefined);
 
-  for (const entry of targetEntries) {
+  for (let index = 0; index < targetEntries.length; index += 1) {
+    const entry = targetEntries[index];
     const targetName = entry.targetName ?? entry.targetRefId;
     const reaction = pendingReactionsByTargetRefId[entry.targetRefId];
+    const chargeWillPointOnce = shouldChargeWill && index === 0;
 
     if (reaction?.reactionNegatedHit) {
       negatedTargetIds.push(entry.targetRefId);
@@ -599,7 +735,7 @@ export function evaluateMultiTargetBatchPlan(
         reactionChoice: reaction.reactionChoice,
         reactionDamageReduction: reaction.reactionDamageReduction ?? 0,
         absorbsMoveForSpecialBoost: false,
-        chargeWillPointOnce: false,
+        chargeWillPointOnce,
         isFirstActiveTarget: false,
         noteIt:
           reaction.reactionSummary ??
@@ -609,10 +745,9 @@ export function evaluateMultiTargetBatchPlan(
     }
 
     if (
-      redirection?.absorbsMoveForSpecialBoost &&
+      redirection &&
       redirection.effectiveTargetId === entry.targetRefId &&
-      (redirection.reason === 'lightning-rod' ||
-        redirection.reason === 'storm-drain')
+      (Boolean(redirectAbsorbAbility) || Boolean(redirection.absorbedByAbility))
     ) {
       absorbedTargetIds.push(entry.targetRefId);
       items.push({
@@ -621,9 +756,13 @@ export function evaluateMultiTargetBatchPlan(
         status: 'ability_absorbed',
         reactionChoice: 'auto_immune',
         reactionDamageReduction: 0,
-        absorbsMoveForSpecialBoost: true,
-        absorptionAbility: redirection.reason,
-        chargeWillPointOnce: false,
+        absorbsMoveForSpecialBoost: Boolean(
+          redirection.absorbsMoveForSpecialBoost,
+        ),
+        ...(redirectAbsorbAbility
+          ? { absorptionAbility: redirectAbsorbAbility }
+          : {}),
+        chargeWillPointOnce,
         isFirstActiveTarget: false,
         noteIt: redirection.noteIt,
       });
@@ -641,7 +780,7 @@ export function evaluateMultiTargetBatchPlan(
       reactionChoice: reaction?.reactionChoice,
       reactionDamageReduction: reaction?.reactionDamageReduction ?? 0,
       absorbsMoveForSpecialBoost: false,
-      chargeWillPointOnce: isFirstActiveTarget,
+      chargeWillPointOnce,
       isFirstActiveTarget,
       noteIt: reaction?.reactionSummary,
     });
@@ -689,17 +828,25 @@ export function aggregateMultiTargetOutcome(
       continue;
     }
 
-    if (res.status === 'ability_absorbed' && res.absorptionAbility) {
-      absorbedBoostTargets.push({
-        targetRefId: res.targetRefId,
-        targetName: res.targetName,
-        ability: res.absorptionAbility,
-      });
+    if (res.status === 'ability_absorbed') {
+      if (res.absorptionAbility) {
+        absorbedBoostTargets.push({
+          targetRefId: res.targetRefId,
+          targetName: res.targetName,
+          ability: res.absorptionAbility,
+        });
+      }
       const label =
-        res.absorptionAbility === 'lightning-rod' ? 'Parafulmine' : 'Acquascolo';
+        res.absorptionAbility === 'lightning-rod'
+          ? 'Parafulmine'
+          : res.absorptionAbility === 'storm-drain'
+            ? 'Acquascolo'
+            : 'Abilità';
       logLines.push(
         res.noteIt ??
-          `${res.targetName} (${label}): mossa assorbita (0 danni, +1 Speciale).`,
+          `${res.targetName} (${label}): mossa assorbita (0 danni${
+            res.absorptionAbility ? ', +1 Speciale' : ''
+          }).`,
       );
       continue;
     }
@@ -762,16 +909,46 @@ export interface DetectMultiEntryAbilitiesInput {
 export function detectMultiEntryAbilities(
   input: DetectMultiEntryAbilitiesInput,
 ): PendingEntryAbilityPrompt[] {
-  const { enteringCombatants, sides, combatantsById, activeBattlefield } = input;
+  const {
+    enteringCombatants,
+    sides,
+    combatantsById,
+    speciesById,
+    activeBattlefield,
+  } = input;
   const prompts: PendingEntryAbilityPrompt[] = [];
 
   for (const entry of enteringCombatants) {
     const livingFoes = getFoesOf(entry.refId, sides).filter((id) =>
       isCombatantAlive(id, combatantsById),
     );
+    // P2-C03: Usa getEffectiveAbilityId (rispetta volatileAbilityId) e passa tutti i dati reali dell'avversario
     const opponentAbilities = livingFoes
-      .map((id) => combatantsById[id]?.abilityId)
+      .map((id) => getEffectiveAbilityId(combatantsById[id]))
       .filter((ab): ab is string => Boolean(ab));
+
+    const primaryFoeId = livingFoes[0];
+    const primaryFoe = primaryFoeId ? combatantsById[primaryFoeId] : undefined;
+    const primaryFoeSpecies =
+      primaryFoe && speciesById ? speciesById[primaryFoe.speciesId] : undefined;
+    const foeDerived =
+      primaryFoe && primaryFoeSpecies
+        ? calculateDerivedStats(
+            primaryFoe,
+            primaryFoeSpecies,
+            'videogame',
+            undefined,
+            {
+              weather: activeBattlefield?.weather,
+              terrain: activeBattlefield?.terrain,
+            },
+          )
+        : undefined;
+
+    const actorHeldItemId =
+      isHeldItemActive(entry.pokemon) && !entry.pokemon.itemConsumedInBattle
+        ? entry.pokemon.heldItem
+        : undefined;
 
     const prompt = detectEntryAbilityPrompt({
       combatantRefId: entry.refId,
@@ -780,10 +957,22 @@ export function detectMultiEntryAbilities(
       side: entry.side,
       abilityId: entry.pokemon.abilityId,
       volatileAbilityId: entry.pokemon.volatileAbilityId,
-      heldItemId: entry.pokemon.heldItem,
+      heldItemId: actorHeldItemId,
       currentWeather: activeBattlefield?.weather,
       currentTerrain: activeBattlefield?.terrain,
       opponentAbilityIds: opponentAbilities,
+      opponentEffectiveDefense:
+        foeDerived?.effectiveDefense ?? primaryFoe?.attributes.vitality,
+      opponentEffectiveSpDefense:
+        foeDerived?.effectiveSpDefense ?? primaryFoe?.attributes.insight,
+      opponentHeldItem: primaryFoe?.heldItem,
+      opponentItemKnockedOff: Boolean(
+        primaryFoe?.itemKnockedOff || primaryFoe?.itemConsumedInBattle,
+      ),
+      opponentCurrentWill: primaryFoe?.currentWill,
+      opponentRefId: primaryFoeId,
+      opponentHasSubstitute: (primaryFoe?.substituteHp ?? 0) > 0,
+      opponentIsTransformed: Boolean(primaryFoe?.transformedState),
       promptId: entry.promptId,
     });
 
@@ -843,7 +1032,7 @@ export function buildMultiKoReplacementQueue(
         side,
         koRefId: refId,
         koName: mon.nickname,
-        candidateRefIds: benchCandidates,
+        candidateRefIds: [...benchCandidates],
       });
     }
   };
