@@ -73,6 +73,7 @@ import {
   applyHatchEggInRoomDoc,
   applyItemTransferInRoomDoc,
   applyManualNewDayTickInRoomDoc,
+  applyMedicineTreatmentInRoomDoc,
   applyMoneyTransferInRoomDoc,
   applyMultiTargetCombatHitInRoomDoc,
   applyPokedexMarkInRoomDoc,
@@ -135,6 +136,7 @@ import {
   type ResolvePendingReactionByIdInput,
   type RoomDocument,
   type RoomEvolutionPayload,
+  type RoomMedicineTreatmentPayload,
   type RoomNameConflict,
   type RoomPlayerEntry,
   type RoomRole,
@@ -1775,6 +1777,44 @@ export async function applyRoomVitaminTransaction(
       messageIt: res.messageIt,
       updatedPokemon: res.updatedPokemon,
       updatedInventory: res.updatedInventory,
+    };
+  });
+}
+
+export async function applyRoomMedicineTransaction(
+  roomCode: string,
+  payload: RoomMedicineTreatmentPayload,
+  nextPatchId: string = generatePatchId(),
+): Promise<{
+  ok: boolean;
+  summaryIt: string;
+  updatedPokemon?: PokemonInstance;
+  updatedInventory?: Record<string, number>;
+}> {
+  const ref = getRoomDocRef(normalizeRoomCode(roomCode));
+  return runTransaction(db, async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists()) {
+      return { ok: false, summaryIt: 'Stanza non trovata.' };
+    }
+    const roomDoc = snap.data() as RoomDocument;
+    const res = applyMedicineTreatmentInRoomDoc(
+      roomDoc,
+      payload,
+      nextPatchId,
+      Date.now(),
+    );
+    if (!res.ok || !res.firestoreFields) {
+      return { ok: false, summaryIt: res.summaryIt };
+    }
+    tx.update(ref, stripUndefined(res.firestoreFields));
+    return {
+      ok: true,
+      summaryIt: res.summaryIt,
+      ...(res.updatedPokemon ? { updatedPokemon: res.updatedPokemon } : {}),
+      ...(res.updatedInventory
+        ? { updatedInventory: res.updatedInventory }
+        : {}),
     };
   });
 }

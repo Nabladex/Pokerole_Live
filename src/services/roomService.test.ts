@@ -49,6 +49,7 @@ import {
   applyHatchEggInRoomDoc,
   applyItemTransferInRoomDoc,
   applyManualNewDayTickInRoomDoc,
+  applyMedicineTreatmentInRoomDoc,
   applyMoneyTransferInRoomDoc,
   applyMultiTargetCombatHitInArena,
   applyMultiTargetCombatHitInRoomDoc,
@@ -118,6 +119,7 @@ import {
 import {
   MASTER_NAME_RESERVED_ERROR,
   advanceRoomRoundTransaction,
+  applyRoomMedicineTransaction,
   buildFreshRoomDocument,
   buildMasterBattleOptionsFirestoreFields,
   buildPlayerSyncFirestoreFields,
@@ -6695,5 +6697,169 @@ describe('Wave 1 — Blocco 1E: Normalizzatori, Snapshot, Economia, Master Edit 
     expect(writtenNpc?.[0]?.team?.[0]?.currentHp).toBe(2);
     expect(typeof writtenFields.updatedAt).toBe('number');
     expect(hasUndefinedValue(writtenFields)).toBe(false);
+  });
+});
+
+describe('Wave 3 — Blocco 3B: P9-M03 Medicina atomica in Stanza Live', () => {
+  function hasUndefinedValueDeep(value: unknown): boolean {
+    if (value === undefined) return true;
+    if (Array.isArray(value)) {
+      return value.some((item) => hasUndefinedValueDeep(item));
+    }
+    if (value && typeof value === 'object') {
+      return Object.values(value as Record<string, unknown>).some((v) =>
+        hasUndefinedValueDeep(v),
+      );
+    }
+    return false;
+  }
+
+  function makeMedicineRoom(): RoomDocument {
+    const hurtMon = makeDummyPokemon('mon-med-1', 'Bulba', 3, false);
+    const allyMon = makeDummyPokemon('mon-med-2', 'Charm', 4, false);
+    const doc = buildFreshRoomDocument({
+      roomCode: 'MED-1001',
+      hostId: 'master-1',
+      trainerName: 'Master',
+      trainerRank: 'rookie',
+      defenseMode: 'videogame',
+      patchId: 'init-m1',
+      now: 1000,
+    });
+    doc.players['master-1'] = {
+      ...doc.players['master-1'],
+      team: [hurtMon],
+      inventory: { pozione: 2 },
+    };
+    doc.players['player-2'] = {
+      playerId: 'player-2',
+      trainerName: 'Misty',
+      trainerRank: 'rookie',
+      role: 'player',
+      team: [allyMon],
+      pcBox: [],
+      money: DEFAULT_ROOM_PLAYER_MONEY,
+      inventory: { antidoto: 1 },
+      joinedAt: 1000,
+      updatedAt: 1000,
+      lastPatchId: 'init-p2',
+    };
+    return doc;
+  }
+
+  it('aggiorna atomicamente Pokémon bersaglio, inventario attore e log arena (anche Master su altro giocatore)', async () => {
+    const room = makeMedicineRoom();
+
+    const helperRes = applyMedicineTreatmentInRoomDoc(
+      room,
+      {
+        actorPlayerId: 'master-1',
+        targetPlayerId: 'player-2',
+        pokemonId: 'mon-med-2',
+        targetMaxHp: 8,
+        successes: 2,
+        mode: 'hp',
+        consumedItemId: 'pozione',
+      },
+      'med-patch-1',
+      12345,
+    );
+
+    expect(helperRes.ok).toBe(true);
+    expect(helperRes.updatedPokemon?.currentHp).toBe(8);
+    expect(helperRes.updatedInventory).toEqual({ pozione: 1 });
+    expect(helperRes.firestoreFields).toBeDefined();
+    expect(hasUndefinedValueDeep(helperRes.firestoreFields)).toBe(false);
+    expect(helperRes.firestoreFields?.['players.player-2.team']).toBeDefined();
+    expect(helperRes.firestoreFields?.['players.master-1.inventory']).toEqual({
+      pozione: 1,
+    });
+    expect(helperRes.firestoreFields?.['players.master-1.lastPatchId']).toBe(
+      'med-patch-1',
+    );
+    expect(helperRes.firestoreFields?.updatedAt).toBe(12345);
+
+    const txUpdate = vi.fn();
+    firestoreMocks.runTransaction.mockImplementationOnce(async (_db, callback) =>
+      callback({
+        get: async () => ({
+          exists: () => true,
+          data: () => room,
+        }),
+        update: txUpdate,
+      }),
+    );
+
+    const txRes = await applyRoomMedicineTransaction(
+      'MED-1001',
+      {
+        actorPlayerId: 'master-1',
+        targetPlayerId: 'master-1',
+        pokemonId: 'mon-med-1',
+        targetMaxHp: 8,
+        successes: 2,
+        mode: 'hp',
+        consumedItemId: 'pozione',
+      },
+      'med-patch-2',
+    );
+
+    expect(txRes.ok).toBe(true);
+    expect(txRes.updatedPokemon?.currentHp).toBe(7);
+    expect(txRes.updatedInventory).toEqual({ pozione: 1 });
+    expect(txUpdate).toHaveBeenCalledTimes(1);
+    const written = (txUpdate.mock.calls[0]?.[1] ?? {}) as Record<string, unknown>;
+    expect(written['players.master-1.inventory']).toEqual({ pozione: 1 });
+    expect(hasUndefinedValueDeep(written)).toBe(false);
+  });
+
+  it('non esegue scritture Firestore quando applyMedicineTreatment restituisce ok: false', async () => {
+    const room = makeMedicineRoom();
+
+    const failedHelper = applyMedicineTreatmentInRoomDoc(
+      room,
+      {
+        actorPlayerId: 'player-2',
+        targetPlayerId: 'player-2',
+        pokemonId: 'mon-med-2',
+        targetMaxHp: 8,
+        successes: 2,
+        mode: 'hp',
+        consumedItemId: 'pozione-inesistente',
+      },
+      'med-fail-1',
+      12399,
+    );
+
+    expect(failedHelper.ok).toBe(false);
+    expect(failedHelper.firestoreFields).toBeUndefined();
+
+    const txUpdate = vi.fn();
+    firestoreMocks.runTransaction.mockImplementationOnce(async (_db, callback) =>
+      callback({
+        get: async () => ({
+          exists: () => true,
+          data: () => room,
+        }),
+        update: txUpdate,
+      }),
+    );
+
+    const failedTx = await applyRoomMedicineTransaction(
+      'MED-1001',
+      {
+        actorPlayerId: 'player-2',
+        targetPlayerId: 'player-2',
+        pokemonId: 'mon-med-2',
+        targetMaxHp: 8,
+        successes: 0,
+        mode: 'hp',
+        consumedItemId: 'antidoto',
+      },
+      'med-fail-2',
+    );
+
+    expect(failedTx.ok).toBe(false);
+    expect(txUpdate).not.toHaveBeenCalled();
   });
 });

@@ -11,9 +11,9 @@ import {
 } from 'lucide-react';
 import {
   RANK_CONFIGS,
+  STATUS_LABELS_IT,
   TRAINER_ATTR_LABELS_IT,
   TRAINER_SKILL_GROUPS,
-  applyMedicineTreatment,
   calculateDerivedStats,
   calculateTrainerDerivedStats,
   compareSkillCheckResults,
@@ -55,11 +55,34 @@ interface SkillCheckDialogProps {
   data: GameData | null;
   masterRequest?: MasterSkillCheckRequest | null;
   masterRequestPending?: boolean;
-  onCompleteMasterRequest?: (outcome: string) => void;
+  onCompleteMasterRequest?: (outcome: string) => void | Promise<void>;
   initialMode?: 'standard' | 'extended' | 'medicine';
   extendedPrefillToken?: number;
   prefillAttribute?: string;
   prefillSkill?: string;
+}
+
+function clampInt(
+  raw: string,
+  min: number,
+  max: number,
+  fallback: number,
+): number {
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed === '-') return fallback;
+  const parsed = Number(trimmed);
+  if (!Number.isFinite(parsed)) return fallback;
+  return Math.max(min, Math.min(max, Math.trunc(parsed)));
+}
+
+function formatStatusLabels(
+  statuses: PokemonInstance['statuses'] | undefined,
+): string {
+  if (!Array.isArray(statuses) || statuses.length === 0) return '';
+  return statuses
+    .map((s) => STATUS_LABELS_IT[s.id] ?? s.id)
+    .filter(Boolean)
+    .join(', ');
 }
 
 type TrainerAttrKey =
@@ -80,10 +103,13 @@ interface OpposedSideState {
   pokemonAttr: AttributeOrTraitKey;
   pokemonSkill: PokemonSkillKey | 'none';
   extraDice: number;
+  extraDiceDraft: string;
   spendWill: boolean;
   customName: string;
   customPool: number;
+  customPoolDraft: string;
   customBonusSuccesses: number;
+  customBonusSuccessesDraft: string;
 }
 
 interface RosterPokemonOption {
@@ -213,7 +239,9 @@ export function SkillCheckDialog({
   const roomDoc = useRoomStore((s) => s.roomDoc);
   const roomPlayerId = useRoomStore((s) => s.playerId);
   const appendRoomLog = useRoomStore((s) => s.appendRoomLog);
-  const updateRoomPokemon = useRoomStore((s) => s.updateRoomPokemon);
+  const applyRoomMedicineTreatment = useRoomStore(
+    (s) => s.applyRoomMedicineTreatment,
+  );
   const startRoomExtendedCheck = useRoomStore((s) => s.startRoomExtendedCheck);
   const submitRoomExtendedCheckContribution = useRoomStore(
     (s) => s.submitRoomExtendedCheckContribution,
@@ -275,11 +303,15 @@ export function SkillCheckDialog({
     'athletic',
   );
   const [extraDice, setExtraDice] = useState<number>(0);
+  const [extraDiceDraft, setExtraDiceDraft] = useState<string>('0');
   const [difficulty, setDifficulty] = useState<number>(1);
+  const [difficultyDraft, setDifficultyDraft] = useState<string>('1');
   const [contextLabel, setContextLabel] = useState<string>('');
   const [spendWill, setSpendWill] = useState<boolean>(false);
   const [ignorePain, setIgnorePain] = useState<boolean>(false);
   const [history, setHistory] = useState<SkillCheckResult[]>([]);
+  const [submitting, setSubmitting] = useState<boolean>(false);
+  const submittingRef = useRef<boolean>(false);
 
   // Extended Check state
   const [attachToExtended, setAttachToExtended] = useState<boolean>(
@@ -292,6 +324,7 @@ export function SkillCheckDialog({
   const [extendedFeedback, setExtendedFeedback] = useState<string | null>(null);
   const [newExtTitle, setNewExtTitle] = useState<string>('');
   const [newExtTarget, setNewExtTarget] = useState<number>(5);
+  const [newExtTargetDraft, setNewExtTargetDraft] = useState<string>('5');
   const [newExtMaxRounds, setNewExtMaxRounds] = useState<string>('');
   const [newExtAttr, setNewExtAttr] = useState<string>('');
   const [newExtSkill, setNewExtSkill] = useState<string>('');
@@ -334,8 +367,14 @@ export function SkillCheckDialog({
   );
   const [medicineItemId, setMedicineItemId] = useState<string>('');
   const [medicineBonusDice, setMedicineBonusDice] = useState<number>(0);
+  const [medicineBonusDiceDraft, setMedicineBonusDiceDraft] =
+    useState<string>('0');
   const [medicineDifficulty, setMedicineDifficulty] = useState<number>(1);
+  const [medicineDifficultyDraft, setMedicineDifficultyDraft] =
+    useState<string>('1');
   const [medicineOverride, setMedicineOverride] = useState<boolean>(false);
+  const [medicineBusy, setMedicineBusy] = useState<boolean>(false);
+  const medicineBusyRef = useRef<boolean>(false);
   const [medicineRoll, setMedicineRoll] = useState<ReturnType<
     typeof evaluateMedicineCheck
   > | null>(null);
@@ -352,10 +391,13 @@ export function SkillCheckDialog({
     pokemonAttr: 'strength',
     pokemonSkill: 'athletic',
     extraDice: 0,
+    extraDiceDraft: '0',
     spendWill: false,
     customName: 'Sfidante A',
     customPool: 4,
+    customPoolDraft: '4',
     customBonusSuccesses: 0,
+    customBonusSuccessesDraft: '0',
   }));
 
   const [sideB, setSideB] = useState<OpposedSideState>(() => ({
@@ -366,10 +408,13 @@ export function SkillCheckDialog({
     pokemonAttr: 'dexterity',
     pokemonSkill: 'stealth',
     extraDice: 0,
+    extraDiceDraft: '0',
     spendWill: false,
     customName: 'Avversario / PNG',
     customPool: 4,
+    customPoolDraft: '4',
     customBonusSuccesses: 0,
+    customBonusSuccessesDraft: '0',
   }));
 
   const [opposedHistory, setOpposedHistory] = useState<
@@ -431,7 +476,9 @@ export function SkillCheckDialog({
     setPokemonAttr(resolvedAttr);
     setPokemonSkill(nextPokemonSkill);
     setExtraDice(mod);
+    setExtraDiceDraft(String(mod));
     setDifficulty(1);
+    setDifficultyDraft('1');
     setContextLabel(masterRequest.reason.trim());
     setSpendWill(false);
     setIgnorePain(false);
@@ -453,6 +500,7 @@ export function SkillCheckDialog({
         pokemonAttr: resolvedAttr,
         pokemonSkill: nextPokemonSkill,
         extraDice: mod,
+        extraDiceDraft: String(mod),
         spendWill: false,
       }));
       setSideB((prev) => ({
@@ -466,7 +514,8 @@ export function SkillCheckDialog({
     }
   }
 
-  const handleRoll = () => {
+  const handleRoll = async () => {
+    if (submittingRef.current) return;
     let result: SkillCheckResult | null = null;
     const willCost = (spendWill ? 1 : 0) + (ignorePain ? 1 : 0);
 
@@ -534,36 +583,84 @@ export function SkillCheckDialog({
       appendCombatLog('check', result.summaryText);
     }
 
-    if (attachToExtended && activeExtendedCheck?.status === 'active') {
-      const payload = {
-        playerId: roomPlayerId || 'local',
-        playerName: trainer.name.trim() || 'Allenatore',
-        actorName: result.actorName,
-        successes: result.netSuccesses,
-        diceRolled: result.dicePool,
-        note: contextLabel.trim() || undefined,
-      };
-      if (isLive) {
-        void submitRoomExtendedCheckContribution(payload);
-      } else {
+    const shouldSubmitExtended = Boolean(
+      attachToExtended && activeExtendedCheck?.status === 'active',
+    );
+    const shouldCompleteMaster = Boolean(
+      masterRequest && masterRequestPending && onCompleteMasterRequest,
+    );
+
+    if (!isLive) {
+      if (shouldSubmitExtended) {
+        const payload = {
+          playerId: roomPlayerId || 'local',
+          playerName: trainer.name.trim() || 'Allenatore',
+          actorName: result.actorName,
+          successes: result.netSuccesses,
+          diceRolled: result.dicePool,
+          ...(contextLabel.trim() ? { note: contextLabel.trim() } : {}),
+        };
         submitLocalExtendedCheckContribution(payload);
+        setSubmittedRollIds((prev) => ({
+          ...prev,
+          [rollId]: result!.netSuccesses,
+        }));
+        setExtendedFeedback(
+          `Contributo inviato (+${result.netSuccesses} successi)`,
+        );
       }
-      setSubmittedRollIds((prev) => ({ ...prev, [rollId]: result!.netSuccesses }));
-      setExtendedFeedback(
-        `Contributo inviato (+${result.netSuccesses} successi)`,
-      );
+      if (shouldCompleteMaster && onCompleteMasterRequest) {
+        const outcome = `${result.actorName}: ${result.netSuccesses}/${result.requiredSuccesses} succ. (${result.succeeded ? 'Riuscita' : 'Fallita'})`;
+        await Promise.resolve(onCompleteMasterRequest(outcome));
+      }
+      return;
     }
 
-    if (masterRequest && masterRequestPending && onCompleteMasterRequest) {
-      const outcome = `${result.actorName}: ${result.netSuccesses}/${result.requiredSuccesses} succ. (${result.succeeded ? 'Riuscita' : 'Fallita'})`;
-      onCompleteMasterRequest(outcome);
+    if (!shouldSubmitExtended && !shouldCompleteMaster) return;
+
+    submittingRef.current = true;
+    setSubmitting(true);
+    try {
+      if (shouldSubmitExtended) {
+        const payload = {
+          playerId: roomPlayerId || 'local',
+          playerName: trainer.name.trim() || 'Allenatore',
+          actorName: result.actorName,
+          successes: result.netSuccesses,
+          diceRolled: result.dicePool,
+          ...(contextLabel.trim() ? { note: contextLabel.trim() } : {}),
+        };
+        const updated = await submitRoomExtendedCheckContribution(payload);
+        if (updated) {
+          setSubmittedRollIds((prev) => ({
+            ...prev,
+            [rollId]: result!.netSuccesses,
+          }));
+          setExtendedFeedback(
+            `Contributo inviato (+${result.netSuccesses} successi)`,
+          );
+        } else {
+          setExtendedFeedback(
+            'Invio contributo Live non riuscito: riprova dal pulsante sotto.',
+          );
+        }
+      }
+
+      if (shouldCompleteMaster && onCompleteMasterRequest) {
+        const outcome = `${result.actorName}: ${result.netSuccesses}/${result.requiredSuccesses} succ. (${result.succeeded ? 'Riuscita' : 'Fallita'})`;
+        await Promise.resolve(onCompleteMasterRequest(outcome));
+      }
+    } finally {
+      submittingRef.current = false;
+      setSubmitting(false);
     }
   };
 
-  const handleSubmitExtendedContribution = (
+  const handleSubmitExtendedContribution = async (
     rollId: string,
     result: SkillCheckResult,
   ) => {
+    if (submittingRef.current) return;
     if (!activeExtendedCheck || activeExtendedCheck.status !== 'active') return;
     if (rollId in submittedRollIds) return;
     const payload = {
@@ -572,38 +669,73 @@ export function SkillCheckDialog({
       actorName: result.actorName,
       successes: result.netSuccesses,
       diceRolled: result.dicePool,
-      note: contextLabel.trim() || undefined,
+      ...(contextLabel.trim() ? { note: contextLabel.trim() } : {}),
     };
-    if (isLive) {
-      void submitRoomExtendedCheckContribution(payload);
-    } else {
+    if (!isLive) {
       submitLocalExtendedCheckContribution(payload);
+      setSubmittedRollIds((prev) => ({ ...prev, [rollId]: result.netSuccesses }));
+      setExtendedFeedback(`Contributo inviato (+${result.netSuccesses} successi)`);
+      return;
     }
-    setSubmittedRollIds((prev) => ({ ...prev, [rollId]: result.netSuccesses }));
-    setExtendedFeedback(`Contributo inviato (+${result.netSuccesses} successi)`);
+    submittingRef.current = true;
+    setSubmitting(true);
+    try {
+      const updated = await submitRoomExtendedCheckContribution(payload);
+      if (updated) {
+        setSubmittedRollIds((prev) => ({
+          ...prev,
+          [rollId]: result.netSuccesses,
+        }));
+        setExtendedFeedback(
+          `Contributo inviato (+${result.netSuccesses} successi)`,
+        );
+      } else {
+        setExtendedFeedback(
+          'Invio contributo Live non riuscito: riprova tra un istante.',
+        );
+      }
+    } finally {
+      submittingRef.current = false;
+      setSubmitting(false);
+    }
   };
 
-  const handleStartNewExtendedCheck = () => {
+  const handleStartNewExtendedCheck = async () => {
+    if (submittingRef.current) return;
     if (!isMasterOrLocal) return;
     const cleanTitle = newExtTitle.trim();
     if (!cleanTitle) return;
-    const parsedMaxRounds = Number.parseInt(newExtMaxRounds, 10);
+    const safeTarget = clampInt(newExtTargetDraft, 1, 50, newExtTarget);
+    const trimmedMaxRounds = newExtMaxRounds.trim();
+    const parsedMaxRounds = trimmedMaxRounds
+      ? clampInt(trimmedMaxRounds, 1, 30, 0)
+      : 0;
     const input = {
       title: cleanTitle,
-      targetSuccesses: Math.max(1, Math.floor(newExtTarget || 5)),
-      ...(Number.isFinite(parsedMaxRounds) && parsedMaxRounds > 0
-        ? { maxRounds: parsedMaxRounds }
-        : {}),
+      targetSuccesses: safeTarget,
+      ...(parsedMaxRounds > 0 ? { maxRounds: parsedMaxRounds } : {}),
       ...(newExtAttr.trim() ? { suggestedAttribute: newExtAttr.trim() } : {}),
       ...(newExtSkill.trim() ? { suggestedSkill: newExtSkill.trim() } : {}),
     };
     if (isLive) {
-      void startRoomExtendedCheck(input);
+      submittingRef.current = true;
+      setSubmitting(true);
+      try {
+        const created = await startRoomExtendedCheck(input);
+        if (!created) {
+          setExtendedFeedback('Impossibile avviare la Prova Estesa Live.');
+          return;
+        }
+      } finally {
+        submittingRef.current = false;
+        setSubmitting(false);
+      }
     } else {
       startLocalExtendedCheck(input);
     }
     setNewExtTitle('');
     setNewExtTarget(5);
+    setNewExtTargetDraft('5');
     setNewExtMaxRounds('');
     setNewExtAttr('');
     setNewExtSkill('');
@@ -623,6 +755,7 @@ export function SkillCheckDialog({
           return {
             key: c.refId,
             refId: c.refId,
+            ownerId: c.ownerId,
             ownerName: c.ownerName,
             isLocalOwner: c.isLocalOwner,
             pokemon: c.pokemon,
@@ -638,6 +771,7 @@ export function SkillCheckDialog({
       return {
         key: p.instanceId,
         refId: p.instanceId,
+        ownerId: 'local',
         ownerName: trainer.name.trim() || 'Allenatore',
         isLocalOwner: true,
         pokemon: p,
@@ -678,11 +812,11 @@ export function SkillCheckDialog({
   }, [trainer.inventory, data]);
 
   const medicinePoolPreview = useMemo(() => {
-    const rankCfg = RANK_CONFIGS[trainer.rank];
+    const rankCfg = RANK_CONFIGS[trainer.rank] ?? RANK_CONFIGS.starter;
     const medSkill = trainer.skills?.medicine ?? 0;
     return Math.max(
       1,
-      trainer.insight + medSkill + rankCfg.skillRollBonusDice + Math.floor(medicineBonusDice),
+      trainer.insight + medSkill + rankCfg.skillRollBonusDice + Math.trunc(medicineBonusDice),
     );
   }, [trainer.rank, trainer.insight, trainer.skills?.medicine, medicineBonusDice]);
 
@@ -702,6 +836,7 @@ export function SkillCheckDialog({
   };
 
   const handleApplyMedicine = async () => {
+    if (medicineBusyRef.current) return;
     if (!activeMedicineTarget) {
       setMedicineResultMsg({
         ok: false,
@@ -712,47 +847,53 @@ export function SkillCheckDialog({
     const successes = medicineRoll?.successes ?? 0;
     const consumedItemId = medicineItemId || undefined;
     const allowOverride = isMasterOrLocal && medicineOverride;
+    const isReviveItem = consumedItemId
+      ? Boolean(data?.itemsMap[consumedItemId]?.revive)
+      : undefined;
 
-    if (!isLive) {
-      const res = applyLocalMedicineTreatment({
+    medicineBusyRef.current = true;
+    setMedicineBusy(true);
+    try {
+      if (!isLive) {
+        const res = applyLocalMedicineTreatment({
+          pokemonId: activeMedicineTarget.pokemon.instanceId,
+          targetMaxHp: activeMedicineTarget.maxHp,
+          successes,
+          mode: medicineMode,
+          consumedItemId,
+          allowMasterOverride: allowOverride,
+        });
+        setMedicineResultMsg({ ok: res.ok, text: res.summaryIt });
+        if (res.ok) {
+          appendCombatLog('info', res.summaryIt);
+        }
+        return;
+      }
+
+      const res = await applyRoomMedicineTreatment({
+        actorPlayerId: roomPlayerId,
+        targetPlayerId: activeMedicineTarget.ownerId,
         pokemonId: activeMedicineTarget.pokemon.instanceId,
         targetMaxHp: activeMedicineTarget.maxHp,
         successes,
         mode: medicineMode,
-        consumedItemId,
+        ...(consumedItemId ? { consumedItemId } : {}),
         allowMasterOverride: allowOverride,
+        ...(isReviveItem !== undefined ? { isReviveItem } : {}),
       });
       setMedicineResultMsg({ ok: res.ok, text: res.summaryIt });
-      if (res.ok) {
-        appendCombatLog('info', res.summaryIt);
-      }
-      return;
-    }
-
-    const res = applyMedicineTreatment({
-      targetPokemon: activeMedicineTarget.pokemon,
-      targetMaxHp: activeMedicineTarget.maxHp,
-      successes,
-      mode: medicineMode,
-      consumedItemId,
-      trainerInventory: trainer.inventory,
-      allowMasterOverride: allowOverride,
-    });
-    setMedicineResultMsg({ ok: res.ok, text: res.summaryIt });
-    if (res.ok) {
-      await updateRoomPokemon(activeMedicineTarget.refId, () => res.updatedPokemon);
-      if (res.updatedInventory && consumedItemId) {
-        updateTrainer({ inventory: res.updatedInventory });
-      }
-      void appendRoomLog(
-        medicineMode === 'status' ? 'status' : 'info',
-        res.summaryIt,
-      );
+    } finally {
+      medicineBusyRef.current = false;
+      setMedicineBusy(false);
     }
   };
 
   const evaluateOpposedSide = (
     side: OpposedSideState,
+    willBudget?: {
+      trainerWill: number;
+      pokemonWillById: Map<string, number>;
+    },
   ): {
     skillRes: SkillCheckResult | null;
     contender: OpposedContenderRoll;
@@ -765,16 +906,18 @@ export function SkillCheckDialog({
       const stdSkill = !isExtra
         ? (side.trainerSkill as TrainerSkillKey | 'none')
         : 'none';
-      const curWill = trainer.currentWill ?? trainerDerived.maxWill;
-      const canPayWill = !side.spendWill || curWill >= 1;
+      const curWill = willBudget
+        ? willBudget.trainerWill
+        : (trainer.currentWill ?? trainerDerived.maxWill);
+      const canPayWill = side.spendWill && curWill >= 1;
       const r = rollTrainerSkillCheck({
-        trainer,
+        trainer: { ...trainer, currentWill: curWill },
         attribute: side.trainerAttr,
         skill: stdSkill,
         extraSkillId,
         extraDice: side.extraDice,
         requiredSuccesses: 1,
-        spendWillForSuccess: side.spendWill && canPayWill,
+        spendWillForSuccess: canPayWill,
       });
       return {
         skillRes: r,
@@ -790,7 +933,7 @@ export function SkillCheckDialog({
           penaltySuccesses: r.painPenalty + r.confusionPenalty,
           netSuccesses: r.netSuccesses,
         },
-        willSpentOnTrainer: side.spendWill && canPayWill ? 1 : 0,
+        willSpentOnTrainer: canPayWill ? 1 : 0,
         willSpentOnPokemonId: null,
       };
     }
@@ -802,10 +945,12 @@ export function SkillCheckDialog({
         opposedPokemonOptions[0];
       const sp = data.speciesMap[opt.pokemon.speciesId];
       if (!sp) return null;
-      const canPayWill =
-        side.spendWill && opt.isLocalOwned && opt.pokemon.currentWill >= 1;
+      const curPkmnWill =
+        willBudget?.pokemonWillById.get(opt.pokemon.instanceId) ??
+        opt.pokemon.currentWill;
+      const canPayWill = side.spendWill && opt.isLocalOwned && curPkmnWill >= 1;
       const r = rollPokemonSkillCheck({
-        pokemon: opt.pokemon,
+        pokemon: { ...opt.pokemon, currentWill: curPkmnWill },
         species: sp,
         defenseMode: activeDefenseMode,
         attribute: side.pokemonAttr,
@@ -833,7 +978,7 @@ export function SkillCheckDialog({
       };
     }
 
-    const safePool = Math.max(0, Math.min(30, Math.floor(side.customPool)));
+    const safePool = Math.max(0, Math.min(30, Math.trunc(side.customPool)));
     const delta = Math.trunc(side.customBonusSuccesses);
     const bonus = delta > 0 ? delta : 0;
     const penalty = delta < 0 ? Math.abs(delta) : 0;
@@ -855,7 +1000,8 @@ export function SkillCheckDialog({
     };
   };
 
-  const handleOpposedRoll = () => {
+  const handleOpposedRoll = async () => {
+    if (submittingRef.current) return;
     let result: OpposedSkillCheckResult | null = null;
 
     if (sideA.source === 'custom' && sideB.source === 'custom') {
@@ -877,9 +1023,37 @@ export function SkillCheckDialog({
         contextLabel: contextLabel.trim() || undefined,
       });
     } else {
-      const evalA = evaluateOpposedSide(sideA);
-      const evalB = evaluateOpposedSide(sideB);
-      if (!evalA || !evalB) return;
+      const initialTrainerWill = trainer.currentWill ?? trainerDerived.maxWill;
+      const pokemonWillById = new Map<string, number>();
+      for (const opt of opposedPokemonOptions) {
+        pokemonWillById.set(opt.pokemon.instanceId, opt.pokemon.currentWill);
+      }
+
+      const evalA = evaluateOpposedSide(sideA, {
+        trainerWill: initialTrainerWill,
+        pokemonWillById,
+      });
+      if (!evalA) return;
+
+      const remainingTrainerWill = Math.max(
+        0,
+        initialTrainerWill - evalA.willSpentOnTrainer,
+      );
+      const remainingPokemonWillById = new Map(pokemonWillById);
+      if (evalA.willSpentOnPokemonId) {
+        const prevWill =
+          remainingPokemonWillById.get(evalA.willSpentOnPokemonId) ?? 0;
+        remainingPokemonWillById.set(
+          evalA.willSpentOnPokemonId,
+          Math.max(0, prevWill - 1),
+        );
+      }
+
+      const evalB = evaluateOpposedSide(sideB, {
+        trainerWill: remainingTrainerWill,
+        pokemonWillById: remainingPokemonWillById,
+      });
+      if (!evalB) return;
 
       if (evalA.skillRes && evalB.skillRes) {
         result = compareSkillCheckResults(
@@ -920,24 +1094,28 @@ export function SkillCheckDialog({
       const totalTrainerWill =
         evalA.willSpentOnTrainer + evalB.willSpentOnTrainer;
       if (totalTrainerWill > 0) {
-        const curWill = trainer.currentWill ?? trainerDerived.maxWill;
         updateTrainer({
-          currentWill: Math.max(0, curWill - totalTrainerWill),
+          currentWill: Math.max(0, initialTrainerWill - totalTrainerWill),
         });
       }
+
+      const pokemonWillCostById = new Map<string, number>();
       if (evalA.willSpentOnPokemonId) {
-        updatePokemon(evalA.willSpentOnPokemonId, (p) => ({
-          ...p,
-          currentWill: Math.max(0, p.currentWill - 1),
-        }));
+        pokemonWillCostById.set(
+          evalA.willSpentOnPokemonId,
+          (pokemonWillCostById.get(evalA.willSpentOnPokemonId) ?? 0) + 1,
+        );
       }
-      if (
-        evalB.willSpentOnPokemonId &&
-        evalB.willSpentOnPokemonId !== evalA.willSpentOnPokemonId
-      ) {
-        updatePokemon(evalB.willSpentOnPokemonId, (p) => ({
+      if (evalB.willSpentOnPokemonId) {
+        pokemonWillCostById.set(
+          evalB.willSpentOnPokemonId,
+          (pokemonWillCostById.get(evalB.willSpentOnPokemonId) ?? 0) + 1,
+        );
+      }
+      for (const [pokemonId, cost] of pokemonWillCostById.entries()) {
+        updatePokemon(pokemonId, (p) => ({
           ...p,
-          currentWill: Math.max(0, p.currentWill - 1),
+          currentWill: Math.max(0, p.currentWill - cost),
         }));
       }
     }
@@ -958,7 +1136,14 @@ export function SkillCheckDialog({
         result.winner === 'tie'
           ? `${result.contenderA.name} (${result.contenderA.netSuccesses}) vs ${result.contenderB.name} (${result.contenderB.netSuccesses}) → Pareggio`
           : `${result.contenderA.name} (${result.contenderA.netSuccesses}) vs ${result.contenderB.name} (${result.contenderB.netSuccesses}) → Vince ${result.winnerName} (+${result.netMargin})`;
-      onCompleteMasterRequest(outcome);
+      submittingRef.current = true;
+      setSubmitting(true);
+      try {
+        await Promise.resolve(onCompleteMasterRequest(outcome));
+      } finally {
+        submittingRef.current = false;
+        setSubmitting(false);
+      }
     }
   };
 
@@ -1221,15 +1406,27 @@ export function SkillCheckDialog({
                   type="number"
                   min={1}
                   max={25}
-                  value={side.customPool}
-                  onChange={(e) =>
+                  value={side.customPoolDraft}
+                  onChange={(e) => {
+                    const raw = e.target.value;
                     setSide((s) => ({
                       ...s,
-                      customPool: Math.max(
-                        1,
-                        Math.min(25, Math.trunc(Number(e.target.value) || 1)),
-                      ),
-                    }))
+                      customPoolDraft: raw,
+                      customPool:
+                        raw.trim() === ''
+                          ? s.customPool
+                          : clampInt(raw, 1, 25, s.customPool),
+                    }));
+                  }}
+                  onBlur={() =>
+                    setSide((s) => {
+                      const next = clampInt(s.customPoolDraft, 1, 25, 1);
+                      return {
+                        ...s,
+                        customPool: next,
+                        customPoolDraft: String(next),
+                      };
+                    })
                   }
                   className="pr-input font-mono-num py-1.5 text-xs font-bold"
                 />
@@ -1246,15 +1443,32 @@ export function SkillCheckDialog({
                   type="number"
                   min={-5}
                   max={5}
-                  value={side.customBonusSuccesses}
-                  onChange={(e) =>
+                  value={side.customBonusSuccessesDraft}
+                  onChange={(e) => {
+                    const raw = e.target.value;
                     setSide((s) => ({
                       ...s,
-                      customBonusSuccesses: Math.max(
+                      customBonusSuccessesDraft: raw,
+                      customBonusSuccesses:
+                        raw.trim() === '' || raw.trim() === '-'
+                          ? s.customBonusSuccesses
+                          : clampInt(raw, -5, 5, s.customBonusSuccesses),
+                    }));
+                  }}
+                  onBlur={() =>
+                    setSide((s) => {
+                      const next = clampInt(
+                        s.customBonusSuccessesDraft,
                         -5,
-                        Math.min(5, Math.trunc(Number(e.target.value) || 0)),
-                      ),
-                    }))
+                        5,
+                        0,
+                      );
+                      return {
+                        ...s,
+                        customBonusSuccesses: next,
+                        customBonusSuccessesDraft: String(next),
+                      };
+                    })
                   }
                   className="pr-input font-mono-num py-1.5 text-xs font-bold"
                 />
@@ -1275,15 +1489,27 @@ export function SkillCheckDialog({
                 type="number"
                 min={-5}
                 max={5}
-                value={side.extraDice}
-                onChange={(e) =>
+                value={side.extraDiceDraft}
+                onChange={(e) => {
+                  const raw = e.target.value;
                   setSide((s) => ({
                     ...s,
-                    extraDice: Math.max(
-                      -5,
-                      Math.min(5, Math.trunc(Number(e.target.value) || 0)),
-                    ),
-                  }))
+                    extraDiceDraft: raw,
+                    extraDice:
+                      raw.trim() === '' || raw.trim() === '-'
+                        ? s.extraDice
+                        : clampInt(raw, -5, 5, s.extraDice),
+                  }));
+                }}
+                onBlur={() =>
+                  setSide((s) => {
+                    const next = clampInt(s.extraDiceDraft, -5, 5, 0);
+                    return {
+                      ...s,
+                      extraDice: next,
+                      extraDiceDraft: String(next),
+                    };
+                  })
                 }
                 className="pr-input font-mono-num w-14 px-1.5 py-0.5 text-xs"
               />
@@ -1531,10 +1757,19 @@ export function SkillCheckDialog({
                       type="number"
                       min={1}
                       max={50}
-                      value={newExtTarget}
-                      onChange={(e) =>
-                        setNewExtTarget(Math.max(1, Number(e.target.value) || 1))
-                      }
+                      value={newExtTargetDraft}
+                      onChange={(e) => {
+                        const raw = e.target.value;
+                        setNewExtTargetDraft(raw);
+                        if (raw.trim() !== '') {
+                          setNewExtTarget(clampInt(raw, 1, 50, newExtTarget));
+                        }
+                      }}
+                      onBlur={() => {
+                        const next = clampInt(newExtTargetDraft, 1, 50, 5);
+                        setNewExtTarget(next);
+                        setNewExtTargetDraft(String(next));
+                      }}
                       className="pr-input font-mono-num py-1.5 text-xs"
                     />
                   </div>
@@ -1552,6 +1787,14 @@ export function SkillCheckDialog({
                       max={30}
                       value={newExtMaxRounds}
                       onChange={(e) => setNewExtMaxRounds(e.target.value)}
+                      onBlur={() => {
+                        if (!newExtMaxRounds.trim()) {
+                          setNewExtMaxRounds('');
+                          return;
+                        }
+                        const clamped = clampInt(newExtMaxRounds, 1, 30, 1);
+                        setNewExtMaxRounds(String(clamped));
+                      }}
                       placeholder="∞"
                       className="pr-input font-mono-num py-1.5 text-xs"
                     />
@@ -1591,12 +1834,16 @@ export function SkillCheckDialog({
                 </div>
                 <button
                   type="button"
-                  disabled={!newExtTitle.trim()}
-                  onClick={handleStartNewExtendedCheck}
+                  disabled={!newExtTitle.trim() || submitting}
+                  onClick={() => void handleStartNewExtendedCheck()}
                   className="inline-flex min-h-9 w-full items-center justify-center gap-1.5 rounded-lg bg-[var(--pr-accent-gold)] px-3 py-1.5 text-xs font-extrabold text-slate-950 transition-opacity hover:opacity-90 disabled:opacity-40"
                 >
                   <Flag className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Avvia Prova Estesa{isLive ? ' (Live)' : ''}</span>
+                  <span>
+                    {submitting
+                      ? 'Avvio in corso...'
+                      : `Avvia Prova Estesa${isLive ? ' (Live)' : ''}`}
+                  </span>
                 </button>
               </div>
             </details>
@@ -1833,12 +2080,19 @@ export function SkillCheckDialog({
                   type="number"
                   min={1}
                   max={10}
-                  value={difficulty}
-                  onChange={(e) =>
-                    setDifficulty(
-                      Math.min(10, Math.max(1, Number(e.target.value) || 1)),
-                    )
-                  }
+                  value={difficultyDraft}
+                  onChange={(e) => {
+                    const raw = e.target.value;
+                    setDifficultyDraft(raw);
+                    if (raw.trim() !== '') {
+                      setDifficulty(clampInt(raw, 1, 10, difficulty));
+                    }
+                  }}
+                  onBlur={() => {
+                    const next = clampInt(difficultyDraft, 1, 10, 1);
+                    setDifficulty(next);
+                    setDifficultyDraft(String(next));
+                  }}
                   className="pr-input font-mono-num font-bold"
                 />
               </div>
@@ -1855,12 +2109,19 @@ export function SkillCheckDialog({
                   type="number"
                   min={-5}
                   max={5}
-                  value={extraDice}
-                  onChange={(e) =>
-                    setExtraDice(
-                      Math.min(5, Math.max(-5, Number(e.target.value) || 0)),
-                    )
-                  }
+                  value={extraDiceDraft}
+                  onChange={(e) => {
+                    const raw = e.target.value;
+                    setExtraDiceDraft(raw);
+                    if (raw.trim() !== '' && raw.trim() !== '-') {
+                      setExtraDice(clampInt(raw, -5, 5, extraDice));
+                    }
+                  }}
+                  onBlur={() => {
+                    const next = clampInt(extraDiceDraft, -5, 5, 0);
+                    setExtraDice(next);
+                    setExtraDiceDraft(String(next));
+                  }}
                   className="pr-input font-mono-num font-bold"
                 />
               </div>
@@ -1911,11 +2172,16 @@ export function SkillCheckDialog({
 
             <button
               type="button"
-              onClick={handleRoll}
-              className="pr-btn-primary min-h-11 w-full rounded-xl px-4 py-2.5 text-sm font-bold"
+              disabled={submitting}
+              onClick={() => void handleRoll()}
+              className="pr-btn-primary min-h-11 w-full rounded-xl px-4 py-2.5 text-sm font-bold disabled:opacity-50"
             >
               <D6SuccessIcon size={17} />
-              <span>Tira Prova{isLive ? ' (invia al Log Live)' : ''}</span>
+              <span>
+                {submitting
+                  ? 'Invio in corso...'
+                  : `Tira Prova${isLive ? ' (invia al Log Live)' : ''}`}
+              </span>
             </button>
 
             {latest && (
@@ -1963,14 +2229,20 @@ export function SkillCheckDialog({
                     ) : (
                       <button
                         type="button"
+                        disabled={submitting}
                         onClick={() =>
-                          handleSubmitExtendedContribution(latestRollId, latest)
+                          void handleSubmitExtendedContribution(
+                            latestRollId,
+                            latest,
+                          )
                         }
-                        className="inline-flex min-h-8 items-center gap-1.5 rounded-lg bg-[var(--pr-accent-gold)] px-3 py-1 text-[11px] font-extrabold text-slate-950 hover:opacity-90"
+                        className="inline-flex min-h-8 items-center gap-1.5 rounded-lg bg-[var(--pr-accent-gold)] px-3 py-1 text-[11px] font-extrabold text-slate-950 hover:opacity-90 disabled:opacity-50"
                       >
                         <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                         <span>
-                          Invia +{latest.netSuccesses} successi alla Prova Estesa
+                          {submitting
+                            ? 'Invio...'
+                            : `Invia +${latest.netSuccesses} successi alla Prova Estesa`}
                         </span>
                       </button>
                     )}
@@ -2028,13 +2300,15 @@ export function SkillCheckDialog({
 
             <button
               type="button"
-              onClick={handleOpposedRoll}
-              className="pr-btn-primary min-h-11 w-full rounded-xl px-4 py-2.5 text-sm font-bold"
+              disabled={submitting}
+              onClick={() => void handleOpposedRoll()}
+              className="pr-btn-primary min-h-11 w-full rounded-xl px-4 py-2.5 text-sm font-bold disabled:opacity-50"
             >
               <Swords className="h-4 w-4" aria-hidden="true" />
               <span>
-                Tira Contrapposto (A vs B)
-                {isLive ? ' — invia al Log Live' : ''}
+                {submitting
+                  ? 'Invio in corso...'
+                  : `Tira Contrapposto (A vs B)${isLive ? ' — invia al Log Live' : ''}`}
               </span>
             </button>
 
@@ -2120,7 +2394,7 @@ export function SkillCheckDialog({
                 <p className="mt-0.5 text-[11px] text-[var(--pr-text-muted)]">
                   Usa Intuito ({trainer.insight}) + Medicina (
                   {trainer.skills?.medicine ?? 0}) + Bonus Rango (
-                  {RANK_CONFIGS[trainer.rank].skillRollBonusDice})
+                  {(RANK_CONFIGS[trainer.rank] ?? RANK_CONFIGS.starter).skillRollBonusDice})
                   {medicineBonusDice !== 0
                     ? ` ${medicineBonusDice > 0 ? '+' : ''}${medicineBonusDice}`
                     : ''}{' '}
@@ -2157,10 +2431,10 @@ export function SkillCheckDialog({
                   >
                     {medicineTargetOptions.map((opt) => {
                       const lethal = opt.pokemon.lethalDamage ?? 0;
-                      const statusTxt =
-                        opt.pokemon.statuses.length > 0
-                          ? ` • Stati: ${opt.pokemon.statuses.join(', ')}`
-                          : '';
+                      const statusLabels = formatStatusLabels(opt.pokemon.statuses);
+                      const statusTxt = statusLabels
+                        ? ` • Stati: ${statusLabels}`
+                        : '';
                       const lethalTxt = lethal > 0 ? ` • Letali: ${lethal}` : '';
                       const ownerTxt =
                         isLive && isMasterOrLocal ? ` (${opt.ownerName})` : '';
@@ -2174,7 +2448,10 @@ export function SkillCheckDialog({
                       );
                     })}
                   </select>
-                  {activeMedicineTarget && (
+                  {activeMedicineTarget && (() => {
+                    const targetStatuses = activeMedicineTarget.pokemon.statuses ?? [];
+                    const targetStatusLabels = formatStatusLabels(targetStatuses);
+                    return (
                     <div className="mt-1.5 flex flex-wrap gap-1.5 text-[11px]">
                       <span className="inline-flex items-center gap-1 rounded-md border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] px-2 py-0.5 text-[var(--pr-text)]">
                         <HpHeartIcon
@@ -2201,24 +2478,22 @@ export function SkillCheckDialog({
                       </span>
                       <span
                         className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 font-medium ${
-                          activeMedicineTarget.pokemon.statuses.length > 0
+                          targetStatuses.length > 0
                             ? 'border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/15 text-[var(--pr-accent-gold)]'
                             : 'border-[var(--pr-border)] bg-[var(--pr-surface-inset)] text-[var(--pr-text-muted)]'
                         }`}
                       >
-                        {activeMedicineTarget.pokemon.statuses.length > 0 && (
+                        {targetStatuses.length > 0 && (
                           <StatusIcon
-                            status={activeMedicineTarget.pokemon.statuses[0].id}
+                            status={targetStatuses[0].id}
                             size={12}
                           />
                         )}
-                        Stati:{' '}
-                        {activeMedicineTarget.pokemon.statuses.length > 0
-                          ? activeMedicineTarget.pokemon.statuses.join(', ')
-                          : 'Nessuno'}
+                        Stati: {targetStatusLabels || 'Nessuno'}
                       </span>
                     </div>
-                  )}
+                    );
+                  })()}
                 </div>
 
                 {/* 2. Treatment mode */}
@@ -2305,12 +2580,21 @@ export function SkillCheckDialog({
                         type="number"
                         min={-5}
                         max={5}
-                        value={medicineBonusDice}
-                        onChange={(e) =>
-                          setMedicineBonusDice(
-                            Math.max(-5, Math.min(5, Math.trunc(Number(e.target.value) || 0))),
-                          )
-                        }
+                        value={medicineBonusDiceDraft}
+                        onChange={(e) => {
+                          const raw = e.target.value;
+                          setMedicineBonusDiceDraft(raw);
+                          if (raw.trim() !== '' && raw.trim() !== '-') {
+                            setMedicineBonusDice(
+                              clampInt(raw, -5, 5, medicineBonusDice),
+                            );
+                          }
+                        }}
+                        onBlur={() => {
+                          const next = clampInt(medicineBonusDiceDraft, -5, 5, 0);
+                          setMedicineBonusDice(next);
+                          setMedicineBonusDiceDraft(String(next));
+                        }}
                         className="pr-input font-mono-num px-2 text-xs font-bold"
                       />
                     </div>
@@ -2326,12 +2610,21 @@ export function SkillCheckDialog({
                         type="number"
                         min={1}
                         max={10}
-                        value={medicineDifficulty}
-                        onChange={(e) =>
-                          setMedicineDifficulty(
-                            Math.max(1, Math.min(10, Math.trunc(Number(e.target.value) || 1))),
-                          )
-                        }
+                        value={medicineDifficultyDraft}
+                        onChange={(e) => {
+                          const raw = e.target.value;
+                          setMedicineDifficultyDraft(raw);
+                          if (raw.trim() !== '') {
+                            setMedicineDifficulty(
+                              clampInt(raw, 1, 10, medicineDifficulty),
+                            );
+                          }
+                        }}
+                        onBlur={() => {
+                          const next = clampInt(medicineDifficultyDraft, 1, 10, 1);
+                          setMedicineDifficulty(next);
+                          setMedicineDifficultyDraft(String(next));
+                        }}
                         className="pr-input font-mono-num px-2 text-xs font-bold"
                       />
                     </div>
@@ -2354,20 +2647,26 @@ export function SkillCheckDialog({
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                   <button
                     type="button"
+                    disabled={medicineBusy}
                     onClick={handleRollMedicine}
-                    className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-[var(--pr-accent-gold)] px-4 py-2.5 text-sm font-extrabold text-slate-950 transition-opacity hover:opacity-90"
+                    className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-[var(--pr-accent-gold)] px-4 py-2.5 text-sm font-extrabold text-slate-950 transition-opacity hover:opacity-90 disabled:opacity-40"
                   >
                     <D6SuccessIcon size={16} />
                     <span>Tira Prova Medicina ({medicinePoolPreview} d6)</span>
                   </button>
                   <button
                     type="button"
-                    disabled={!medicineRoll && !(isMasterOrLocal && medicineOverride)}
+                    disabled={
+                      medicineBusy ||
+                      (!medicineRoll && !(isMasterOrLocal && medicineOverride))
+                    }
                     onClick={() => void handleApplyMedicine()}
                     className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-[var(--pr-accent-emerald)] px-4 py-2.5 text-sm font-extrabold text-white transition-opacity hover:opacity-90 disabled:opacity-40"
                   >
                     <Stethoscope className="h-4 w-4" aria-hidden="true" />
-                    <span>Applica Cura</span>
+                    <span>
+                      {medicineBusy ? 'Applicazione...' : 'Applica Cura'}
+                    </span>
                   </button>
                 </div>
 

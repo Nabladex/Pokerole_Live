@@ -80,6 +80,36 @@ function isVitaminItem(item: ItemData): boolean {
   return item.category === 'vitamin' || Boolean(getVitaminTarget(item));
 }
 
+function isConsumableItem(item: ItemData): boolean {
+  return Boolean(
+    item.healHp ||
+      item.healFull ||
+      item.revive ||
+      item.curesStatuses ||
+      item.curesLethal ||
+      item.happinessDelta ||
+      item.grantsGigamax ||
+      item.id === 'funghi-dynamax' ||
+      isVitaminItem(item) ||
+      item.category === 'tm',
+  );
+}
+
+const MAX_MONEY_AMOUNT = 99_999_999;
+
+function clampInt(
+  raw: string,
+  min: number,
+  max: number,
+  fallback: number,
+): number {
+  const trimmed = raw.trim();
+  if (!trimmed) return fallback;
+  const parsed = Number(trimmed);
+  if (!Number.isFinite(parsed)) return fallback;
+  return Math.max(min, Math.min(max, Math.trunc(parsed)));
+}
+
 function ItemCategoryBadgeIcon({
   category,
   size = 13,
@@ -162,15 +192,25 @@ export function ShopBagDialog({ open, onClose, data }: ShopBagDialogProps) {
   const [expenseAmount, setExpenseAmount] = useState<number>(
     FREE_EXPENSE_PRESETS[0].defaultCost,
   );
+  const [expenseAmountDraft, setExpenseAmountDraft] = useState<string>(
+    String(FREE_EXPENSE_PRESETS[0].defaultCost),
+  );
   const [transferTargetId, setTransferTargetId] = useState<string>('');
   const [transferMoneyAmount, setTransferMoneyAmount] = useState<number>(100);
+  const [transferMoneyAmountDraft, setTransferMoneyAmountDraft] =
+    useState<string>('100');
   const [transferItemId, setTransferItemId] = useState<string>('');
   const [transferItemQty, setTransferItemQty] = useState<number>(1);
+  const [transferItemQtyDraft, setTransferItemQtyDraft] = useState<string>('1');
+  const [transferBusy, setTransferBusy] = useState(false);
+  const transferBusyRef = useRef(false);
   const [masterVitaminOverride, setMasterVitaminOverride] = useState(false);
   const [vitaminBusy, setVitaminBusy] = useState(false);
   const [craftingSuccessesByRecipe, setCraftingSuccessesByRecipe] = useState<
     Record<string, number | undefined>
   >({});
+  const [craftingSuccessesDraftByRecipe, setCraftingSuccessesDraftByRecipe] =
+    useState<Record<string, string>>({});
   const [craftingDiceByRecipe, setCraftingDiceByRecipe] = useState<
     Record<string, string>
   >({});
@@ -249,10 +289,39 @@ export function ShopBagDialog({ open, onClose, data }: ShopBagDialogProps) {
     });
   };
 
-  const handleUseOnPokemon = async (item: ItemData) => {
+  const handleUseOnPokemon = async (
+    item: ItemData,
+    actionMode?: 'use' | 'equip',
+  ) => {
     if (!selectedPokemon || !data) return;
     const sp = data.speciesMap[selectedPokemon.speciesId];
     if (!sp) return;
+
+    const canEquip =
+      isEquippableHeldItem(item) &&
+      !isVitaminItem(item) &&
+      item.category !== 'tm';
+    const shouldEquip =
+      actionMode === 'equip'
+        ? canEquip
+        : actionMode === 'use'
+          ? false
+          : canEquip && !isConsumableItem(item);
+
+    if (shouldEquip) {
+      const prevHeld = selectedPokemon.heldItem;
+      let nextTrainer = adjustInventory(trainer, item.id, -1);
+      if (prevHeld) {
+        nextTrainer = adjustInventory(nextTrainer, prevHeld, 1);
+      }
+      updateTrainer({ inventory: nextTrainer.inventory });
+      updatePokemon(selectedPokemon.instanceId, { heldItem: item.id });
+      setNotice({
+        ok: true,
+        text: `${item.nameIt} equipaggiato su ${selectedPokemon.nickname}.`,
+      });
+      return;
+    }
 
     if (isVitaminItem(item)) {
       if (vitaminBusy) return;
@@ -283,21 +352,6 @@ export function ShopBagDialog({ open, onClose, data }: ShopBagDialogProps) {
         });
         setNotice({ ok: res.ok, text: res.messageIt });
       }
-      return;
-    }
-
-    if (isEquippableHeldItem(item) && !item.healHp && !item.curesStatuses) {
-      const prevHeld = selectedPokemon.heldItem;
-      let nextTrainer = adjustInventory(trainer, item.id, -1);
-      if (prevHeld) {
-        nextTrainer = adjustInventory(nextTrainer, prevHeld, 1);
-      }
-      updateTrainer({ inventory: nextTrainer.inventory });
-      updatePokemon(selectedPokemon.instanceId, { heldItem: item.id });
-      setNotice({
-        ok: true,
-        text: `${item.nameIt} equipaggiato su ${selectedPokemon.nickname}.`,
-      });
       return;
     }
 
@@ -367,41 +421,68 @@ export function ShopBagDialog({ open, onClose, data }: ShopBagDialogProps) {
     null;
 
   const handleQuickMoneyTransfer = async () => {
+    if (transferBusyRef.current) return;
     if (!effectiveTransferTarget) return;
-    const res = await tradeRoomMoney(
-      roomPlayerId,
-      effectiveTransferTarget.playerId,
+    const safeAmount = clampInt(
+      transferMoneyAmountDraft,
+      1,
+      MAX_MONEY_AMOUNT,
       transferMoneyAmount,
     );
-    if (res.ok) {
-      const msg = `💸 ${trainer.name} trasferisce ₽${transferMoneyAmount.toLocaleString('it-IT')} a ${effectiveTransferTarget.trainerName}.`;
-      void appendRoomLog('info', msg);
-      setNotice({ ok: true, text: msg });
-    } else {
-      setNotice({
-        ok: false,
-        text: res.errorIt ?? 'Trasferimento Pokédollari fallito.',
-      });
+    setTransferMoneyAmount(safeAmount);
+    setTransferMoneyAmountDraft(String(safeAmount));
+    transferBusyRef.current = true;
+    setTransferBusy(true);
+    try {
+      const res = await tradeRoomMoney(
+        roomPlayerId,
+        effectiveTransferTarget.playerId,
+        safeAmount,
+      );
+      if (res.ok) {
+        const msg = `💸 ${trainer.name} trasferisce ₽${safeAmount.toLocaleString('it-IT')} a ${effectiveTransferTarget.trainerName}.`;
+        void appendRoomLog('info', msg);
+        setNotice({ ok: true, text: msg });
+      } else {
+        setNotice({
+          ok: false,
+          text: res.errorIt ?? 'Trasferimento Pokédollari fallito.',
+        });
+      }
+    } finally {
+      transferBusyRef.current = false;
+      setTransferBusy(false);
     }
   };
 
   const handleQuickItemTransfer = async () => {
+    if (transferBusyRef.current) return;
     if (!effectiveTransferTarget || !effectiveTransferItem) return;
-    const res = await tradeRoomItem(
-      roomPlayerId,
-      effectiveTransferTarget.playerId,
-      effectiveTransferItem.id,
-      transferItemQty,
-    );
-    if (res.ok) {
-      const msg = `🎒 ${trainer.name} trasferisce ${transferItemQty}× ${effectiveTransferItem.nameIt} a ${effectiveTransferTarget.trainerName}.`;
-      void appendRoomLog('info', msg);
-      setNotice({ ok: true, text: msg });
-    } else {
-      setNotice({
-        ok: false,
-        text: res.errorIt ?? 'Trasferimento oggetto fallito.',
-      });
+    const safeQty = clampInt(transferItemQtyDraft, 1, 99, transferItemQty);
+    setTransferItemQty(safeQty);
+    setTransferItemQtyDraft(String(safeQty));
+    transferBusyRef.current = true;
+    setTransferBusy(true);
+    try {
+      const res = await tradeRoomItem(
+        roomPlayerId,
+        effectiveTransferTarget.playerId,
+        effectiveTransferItem.id,
+        safeQty,
+      );
+      if (res.ok) {
+        const msg = `🎒 ${trainer.name} trasferisce ${safeQty}× ${effectiveTransferItem.nameIt} a ${effectiveTransferTarget.trainerName}.`;
+        void appendRoomLog('info', msg);
+        setNotice({ ok: true, text: msg });
+      } else {
+        setNotice({
+          ok: false,
+          text: res.errorIt ?? 'Trasferimento oggetto fallito.',
+        });
+      }
+    } finally {
+      transferBusyRef.current = false;
+      setTransferBusy(false);
     }
   };
 
@@ -417,9 +498,14 @@ export function ShopBagDialog({ open, onClose, data }: ShopBagDialogProps) {
     const baseAttr = trainer.socialAttributes?.clever ?? trainer.insight ?? 1;
     const pool = Math.max(2, baseAttr + skillVal);
     const rolled = rollDicePool(pool);
+    const clampedSuccesses = Math.max(0, Math.min(20, Math.trunc(rolled.successes)));
     setCraftingSuccessesByRecipe((prev) => ({
       ...prev,
-      [recipeId]: rolled.successes,
+      [recipeId]: clampedSuccesses,
+    }));
+    setCraftingSuccessesDraftByRecipe((prev) => ({
+      ...prev,
+      [recipeId]: String(clampedSuccesses),
     }));
     setCraftingDiceByRecipe((prev) => ({
       ...prev,
@@ -455,22 +541,6 @@ export function ShopBagDialog({ open, onClose, data }: ShopBagDialogProps) {
     }
     setNotice({ ok: res.ok, text: res.summaryIt });
   };
-
-  const isUsableItem = (item: ItemData) =>
-    Boolean(
-      item.healHp ||
-        item.healFull ||
-        item.revive ||
-        item.curesStatuses ||
-        item.curesLethal ||
-        item.happinessDelta ||
-        item.grantsGigamax ||
-        item.id === 'funghi-dynamax' ||
-        isVitaminItem(item) ||
-        isEquippableHeldItem(item) ||
-        item.category === 'held' ||
-        item.category === 'tm',
-    );
 
   const selectedSpecies =
     selectedPokemon && data ? data.speciesMap[selectedPokemon.speciesId] : null;
@@ -584,6 +654,7 @@ export function ShopBagDialog({ open, onClose, data }: ShopBagDialogProps) {
                   onClick={() => {
                     setExpenseReason(preset.labelIt);
                     setExpenseAmount(preset.defaultCost);
+                    setExpenseAmountDraft(String(preset.defaultCost));
                   }}
                   className="rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-1 text-[11px] font-medium text-[var(--pr-text-muted)] transition-colors hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]"
                 >
@@ -604,11 +675,28 @@ export function ShopBagDialog({ open, onClose, data }: ShopBagDialogProps) {
             <input
               type="number"
               min={1}
+              max={MAX_MONEY_AMOUNT}
               step={50}
-              value={expenseAmount}
-              onChange={(e) =>
-                setExpenseAmount(Math.max(1, Math.trunc(Number(e.target.value) || 1)))
-              }
+              value={expenseAmountDraft}
+              onChange={(e) => {
+                const raw = e.target.value;
+                setExpenseAmountDraft(raw);
+                if (raw.trim() !== '') {
+                  setExpenseAmount(
+                    clampInt(raw, 1, MAX_MONEY_AMOUNT, expenseAmount),
+                  );
+                }
+              }}
+              onBlur={() => {
+                const next = clampInt(
+                  expenseAmountDraft,
+                  1,
+                  MAX_MONEY_AMOUNT,
+                  1,
+                );
+                setExpenseAmount(next);
+                setExpenseAmountDraft(String(next));
+              }}
               aria-label="Importo spesa libera in Pokédollari"
               className="pr-input font-mono-num w-24 py-1.5 text-xs font-bold"
             />
@@ -640,8 +728,9 @@ export function ShopBagDialog({ open, onClose, data }: ShopBagDialogProps) {
                 <select
                   id="bag-transfer-target"
                   value={effectiveTransferTarget.playerId}
+                  disabled={transferBusy}
                   onChange={(e) => setTransferTargetId(e.target.value)}
-                  className="pr-input w-auto px-2 py-1 text-xs"
+                  className="pr-input w-auto px-2 py-1 text-xs disabled:opacity-40"
                 >
                   {otherRoomPlayers.map((p) => (
                     <option key={p.playerId} value={p.playerId}>
@@ -656,30 +745,51 @@ export function ShopBagDialog({ open, onClose, data }: ShopBagDialogProps) {
                 <input
                   type="number"
                   min={1}
+                  max={MAX_MONEY_AMOUNT}
                   step={50}
-                  value={transferMoneyAmount}
-                  onChange={(e) =>
-                    setTransferMoneyAmount(
-                      Math.max(1, Math.trunc(Number(e.target.value) || 1)),
-                    )
-                  }
+                  value={transferMoneyAmountDraft}
+                  disabled={transferBusy}
+                  onChange={(e) => {
+                    const raw = e.target.value;
+                    setTransferMoneyAmountDraft(raw);
+                    if (raw.trim() !== '') {
+                      setTransferMoneyAmount(
+                        clampInt(
+                          raw,
+                          1,
+                          MAX_MONEY_AMOUNT,
+                          transferMoneyAmount,
+                        ),
+                      );
+                    }
+                  }}
+                  onBlur={() => {
+                    const next = clampInt(
+                      transferMoneyAmountDraft,
+                      1,
+                      MAX_MONEY_AMOUNT,
+                      1,
+                    );
+                    setTransferMoneyAmount(next);
+                    setTransferMoneyAmountDraft(String(next));
+                  }}
                   aria-label="Pokédollari da inviare"
-                  className="pr-input font-mono-num min-w-0 flex-1 py-1 text-xs"
+                  className="pr-input font-mono-num min-w-0 flex-1 py-1 text-xs disabled:opacity-40"
                 />
                 <button
                   type="button"
-                  disabled={trainer.money < transferMoneyAmount}
+                  disabled={transferBusy || trainer.money < transferMoneyAmount}
                   onClick={() => void handleQuickMoneyTransfer()}
                   className="shrink-0 rounded-lg border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/15 px-3 py-1 text-xs font-bold text-[var(--pr-accent-gold)] transition-colors hover:bg-[var(--pr-accent-gold)]/25 disabled:opacity-40"
                 >
-                  Invia ₽{transferMoneyAmount}
+                  {transferBusy ? 'Invio...' : `Invia ₽${transferMoneyAmount}`}
                 </button>
               </div>
               <div className="flex gap-1.5">
                 <select
                   aria-label="Oggetto dello Zaino da inviare"
                   value={effectiveTransferItem?.id ?? ''}
-                  disabled={ownedBagItemsAll.length === 0}
+                  disabled={transferBusy || ownedBagItemsAll.length === 0}
                   onChange={(e) => setTransferItemId(e.target.value)}
                   className="pr-input min-w-0 flex-1 px-2 py-1 text-xs disabled:opacity-40"
                 >
@@ -697,21 +807,29 @@ export function ShopBagDialog({ open, onClose, data }: ShopBagDialogProps) {
                   type="number"
                   min={1}
                   max={99}
-                  value={transferItemQty}
-                  onChange={(e) =>
-                    setTransferItemQty(
-                      Math.max(
-                        1,
-                        Math.min(99, Math.trunc(Number(e.target.value) || 1)),
-                      ),
-                    )
-                  }
+                  value={transferItemQtyDraft}
+                  disabled={transferBusy}
+                  onChange={(e) => {
+                    const raw = e.target.value;
+                    setTransferItemQtyDraft(raw);
+                    if (raw.trim() !== '') {
+                      setTransferItemQty(
+                        clampInt(raw, 1, 99, transferItemQty),
+                      );
+                    }
+                  }}
+                  onBlur={() => {
+                    const next = clampInt(transferItemQtyDraft, 1, 99, 1);
+                    setTransferItemQty(next);
+                    setTransferItemQtyDraft(String(next));
+                  }}
                   aria-label="Quantità oggetto da inviare"
-                  className="pr-input font-mono-num w-14 px-2 py-1 text-xs"
+                  className="pr-input font-mono-num w-14 px-2 py-1 text-xs disabled:opacity-40"
                 />
                 <button
                   type="button"
                   disabled={
+                    transferBusy ||
                     !effectiveTransferItem ||
                     getInventoryCount(trainer, effectiveTransferItem.id) <
                       transferItemQty
@@ -719,7 +837,7 @@ export function ShopBagDialog({ open, onClose, data }: ShopBagDialogProps) {
                   onClick={() => void handleQuickItemTransfer()}
                   className="shrink-0 rounded-lg border border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-accent-emerald)]/15 px-2.5 py-1 text-xs font-bold text-[var(--pr-accent-emerald)] transition-colors hover:bg-[var(--pr-accent-emerald)]/25 disabled:opacity-40"
                 >
-                  Invia ×{transferItemQty}
+                  {transferBusy ? 'Invio...' : `Invia ×${transferItemQty}`}
                 </button>
               </div>
             </div>
@@ -830,10 +948,11 @@ export function ShopBagDialog({ open, onClose, data }: ShopBagDialogProps) {
                   const sellPrice = getSellPrice(item);
                   const vitTarget = getVitaminTarget(item);
                   const isVit = isVitaminItem(item);
-                  const isEquip =
+                  const canEquip =
                     isEquippableHeldItem(item) &&
-                    !item.healHp &&
-                    !item.curesStatuses;
+                    !isVit &&
+                    item.category !== 'tm';
+                  const canConsume = isConsumableItem(item);
                   let vitaminHint: string | null = null;
                   let vitaminBlocked = false;
                   if (isVit && selectedPokemon && vitTarget) {
@@ -900,18 +1019,29 @@ export function ShopBagDialog({ open, onClose, data }: ShopBagDialogProps) {
                       </div>
 
                       <div className="flex flex-wrap items-center gap-1.5">
-                        {selectedPokemon && isUsableItem(item) && (
+                        {selectedPokemon && canConsume && (
                           <button
                             type="button"
                             disabled={isVit && vitaminBusy}
-                            onClick={() => void handleUseOnPokemon(item)}
+                            onClick={() => void handleUseOnPokemon(item, 'use')}
                             className="rounded-lg border border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-accent-emerald)]/15 px-3 py-1.5 text-xs font-semibold text-[var(--pr-accent-emerald)] transition-colors hover:bg-[var(--pr-accent-emerald)]/25 disabled:opacity-40"
                           >
-                            {isVit
-                              ? 'Somministra'
-                              : isEquip
-                                ? 'Equipaggia'
-                                : 'Usa'}
+                            {isVit ? 'Somministra' : 'Usa'}
+                          </button>
+                        )}
+                        {selectedPokemon && canEquip && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void handleUseOnPokemon(item, 'equip')
+                            }
+                            className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                              canConsume
+                                ? 'border-[var(--pr-accent-sky)]/50 bg-[var(--pr-accent-sky)]/15 text-[var(--pr-accent-sky)] hover:bg-[var(--pr-accent-sky)]/25'
+                                : 'border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-accent-emerald)]/15 text-[var(--pr-accent-emerald)] hover:bg-[var(--pr-accent-emerald)]/25'
+                            }`}
+                          >
+                            Equipaggia
                           </button>
                         )}
                         {sellPrice > 0 && (
@@ -1158,14 +1288,49 @@ export function ShopBagDialog({ open, onClose, data }: ShopBagDialogProps) {
                             type="number"
                             min={0}
                             max={20}
-                            value={successes ?? ''}
+                            value={
+                              craftingSuccessesDraftByRecipe[recipe.id] ??
+                              (successes !== undefined ? String(successes) : '')
+                            }
                             placeholder="opz."
                             onChange={(e) => {
                               const raw = e.target.value;
+                              setCraftingSuccessesDraftByRecipe((prev) => ({
+                                ...prev,
+                                [recipe.id]: raw,
+                              }));
+                              const trimmed = raw.trim();
                               setCraftingSuccessesByRecipe((prev) => ({
                                 ...prev,
                                 [recipe.id]:
-                                  raw === '' ? undefined : Math.max(0, Number(raw) || 0),
+                                  trimmed === ''
+                                    ? undefined
+                                    : clampInt(trimmed, 0, 20, 0),
+                              }));
+                            }}
+                            onBlur={() => {
+                              const draft =
+                                craftingSuccessesDraftByRecipe[recipe.id] ?? '';
+                              const trimmed = draft.trim();
+                              if (!trimmed) {
+                                setCraftingSuccessesDraftByRecipe((prev) => ({
+                                  ...prev,
+                                  [recipe.id]: '',
+                                }));
+                                setCraftingSuccessesByRecipe((prev) => ({
+                                  ...prev,
+                                  [recipe.id]: undefined,
+                                }));
+                                return;
+                              }
+                              const next = clampInt(trimmed, 0, 20, 0);
+                              setCraftingSuccessesDraftByRecipe((prev) => ({
+                                ...prev,
+                                [recipe.id]: String(next),
+                              }));
+                              setCraftingSuccessesByRecipe((prev) => ({
+                                ...prev,
+                                [recipe.id]: next,
                               }));
                             }}
                             aria-label={`Successi prova per ${recipe.nameIt}`}

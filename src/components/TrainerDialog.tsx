@@ -128,9 +128,25 @@ function CorebookStatRow({
   );
 }
 
+const MAX_TRAINER_MONEY = 99_999_999;
+
+function clampInt(
+  raw: string,
+  min: number,
+  max: number,
+  fallback: number,
+): number {
+  const trimmed = raw.trim();
+  if (!trimmed) return fallback;
+  const parsed = Number(trimmed);
+  if (!Number.isFinite(parsed)) return fallback;
+  return Math.max(min, Math.min(max, Math.trunc(parsed)));
+}
+
 export function TrainerDialog({ open, onClose }: TrainerDialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleId = useId();
+  const tabsId = useId();
   const rawTrainer = useGameStore((s) => s.trainer);
   const team = useGameStore((s) => s.team);
   const box = useGameStore((s) => s.box);
@@ -165,9 +181,7 @@ export function TrainerDialog({ open, onClose }: TrainerDialogProps) {
     return {
       ...base,
       badges:
-        typeof liveSelf.badges === 'number'
-          ? Math.max(base.badges, liveSelf.badges)
-          : base.badges,
+        typeof liveSelf.badges === 'number' ? liveSelf.badges : base.badges,
       badgeList:
         liveSelf.badgeList !== undefined ? liveSelf.badgeList : base.badgeList,
       ribbons: liveSelf.ribbons !== undefined ? liveSelf.ribbons : base.ribbons,
@@ -194,6 +208,9 @@ export function TrainerDialog({ open, onClose }: TrainerDialogProps) {
   const [newRibbonName, setNewRibbonName] = useState('');
   const [newMilestoneLabel, setNewMilestoneLabel] = useState('');
   const [awardBusy, setAwardBusy] = useState(false);
+  const awardBusyRef = useRef(false);
+  const [moneyDraft, setMoneyDraft] = useState<string | null>(null);
+  const [badgesDraft, setBadgesDraft] = useState<string | null>(null);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -226,21 +243,24 @@ export function TrainerDialog({ open, onClose }: TrainerDialogProps) {
   };
 
   const handleAddBadge = async () => {
+    if (awardBusyRef.current) return;
     const trimmed = newBadgeName.trim();
     if (!trimmed) return;
     if (isRoomLive) {
+      awardBusyRef.current = true;
       setAwardBusy(true);
       try {
         const res = await awardRoomPlayerBadge(roomPlayerId, trimmed);
-        if (res.added) {
-          awardLocalBadge(trimmed);
+        if (res.ok) {
+          setNewBadgeName('');
         }
       } finally {
+        awardBusyRef.current = false;
         setAwardBusy(false);
       }
-    } else {
-      awardLocalBadge(trimmed);
+      return;
     }
+    awardLocalBadge(trimmed);
     setNewBadgeName('');
   };
 
@@ -250,21 +270,24 @@ export function TrainerDialog({ open, onClose }: TrainerDialogProps) {
   };
 
   const handleAddRibbon = async () => {
+    if (awardBusyRef.current) return;
     const trimmed = newRibbonName.trim();
     if (!trimmed) return;
     if (isRoomLive) {
+      awardBusyRef.current = true;
       setAwardBusy(true);
       try {
         const res = await awardRoomPlayerRibbon(roomPlayerId, trimmed);
-        if (res.added) {
-          awardLocalRibbon(trimmed);
+        if (res.ok) {
+          setNewRibbonName('');
         }
       } finally {
+        awardBusyRef.current = false;
         setAwardBusy(false);
       }
-    } else {
-      awardLocalRibbon(trimmed);
+      return;
     }
+    awardLocalRibbon(trimmed);
     setNewRibbonName('');
   };
 
@@ -362,9 +385,11 @@ export function TrainerDialog({ open, onClose }: TrainerDialogProps) {
           ).map((t) => (
             <button
               key={t.id}
+              id={`${tabsId}-tab-${t.id}`}
               type="button"
               role="tab"
               aria-selected={tab === t.id}
+              aria-controls={`${tabsId}-panel-${t.id}`}
               onClick={() => setTab(t.id)}
               className={`min-h-9 rounded-lg px-2 py-1.5 text-[11px] font-semibold leading-tight transition-colors sm:text-xs ${
                 tab === t.id
@@ -380,7 +405,12 @@ export function TrainerDialog({ open, onClose }: TrainerDialogProps) {
 
       <div className="space-y-5 p-4 sm:p-5">
         {tab === 'profile' && (
-          <>
+          <div
+            role="tabpanel"
+            id={`${tabsId}-panel-profile`}
+            aria-labelledby={`${tabsId}-tab-profile`}
+            className="space-y-5"
+          >
             <div className="pr-card-editorial">
               <div className="pr-sheet-header text-xs uppercase tracking-wider">
                 <span>Identità Allenatore</span>
@@ -436,12 +466,14 @@ export function TrainerDialog({ open, onClose }: TrainerDialogProps) {
                     }
                     className="pr-input"
                   >
-                    {RANK_ORDER.map((r) => (
-                      <option key={r} value={r}>
-                        {RANK_CONFIGS[r].nameIt} (Limite Abilità{' '}
-                        {RANK_CONFIGS[r].skillLimit})
-                      </option>
-                    ))}
+                    {RANK_ORDER.map((r) => {
+                      const cfg = RANK_CONFIGS[r] ?? RANK_CONFIGS.starter;
+                      return (
+                        <option key={r} value={r}>
+                          {cfg.nameIt} (Limite Abilità {cfg.skillLimit})
+                        </option>
+                      );
+                    })}
                   </select>
                 </div>
 
@@ -647,13 +679,31 @@ export function TrainerDialog({ open, onClose }: TrainerDialogProps) {
                   id="trainer-money"
                   type="number"
                   min={0}
+                  max={MAX_TRAINER_MONEY}
                   step={100}
-                  value={trainer.money}
-                  onChange={(e) =>
-                    updateTrainer({
-                      money: Math.max(0, Number(e.target.value) || 0),
-                    })
-                  }
+                  value={moneyDraft ?? String(trainer.money)}
+                  onChange={(e) => {
+                    const raw = e.target.value;
+                    setMoneyDraft(raw);
+                    if (raw.trim() !== '') {
+                      updateTrainer({
+                        money: clampInt(
+                          raw,
+                          0,
+                          MAX_TRAINER_MONEY,
+                          trainer.money,
+                        ),
+                      });
+                    }
+                  }}
+                  onBlur={() => {
+                    if (moneyDraft !== null) {
+                      updateTrainer({
+                        money: clampInt(moneyDraft, 0, MAX_TRAINER_MONEY, 0),
+                      });
+                      setMoneyDraft(null);
+                    }
+                  }}
                   className="pr-input font-mono-num font-bold text-[var(--pr-accent-gold)]"
                 />
               </div>
@@ -708,11 +758,16 @@ export function TrainerDialog({ open, onClose }: TrainerDialogProps) {
                 </div>
               </div>
             </div>
-          </>
+          </div>
         )}
 
         {tab === 'skills' && (
-          <div className="space-y-4">
+          <div
+            role="tabpanel"
+            id={`${tabsId}-panel-skills`}
+            aria-labelledby={`${tabsId}-tab-skills`}
+            className="space-y-4"
+          >
             {/* Physical & Social Attributes */}
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div className="pr-card-editorial">
@@ -849,7 +904,7 @@ export function TrainerDialog({ open, onClose }: TrainerDialogProps) {
               <span className="text-[var(--pr-text-muted)]">
                 Limite per Rango{' '}
                 <strong className="text-[var(--pr-text)]">
-                  {RANK_CONFIGS[trainer.rank].nameIt}
+                  {(RANK_CONFIGS[trainer.rank] ?? RANK_CONFIGS.starter).nameIt}
                 </strong>
                 :{' '}
                 <strong className="font-mono-num text-[var(--pr-text)]">
@@ -978,7 +1033,12 @@ export function TrainerDialog({ open, onClose }: TrainerDialogProps) {
         )}
 
         {tab === 'milestones' && (
-          <div className="space-y-4">
+          <div
+            role="tabpanel"
+            id={`${tabsId}-panel-milestones`}
+            aria-labelledby={`${tabsId}-tab-milestones`}
+            className="space-y-4"
+          >
             <div className="pr-panel-inset max-w-xs p-3">
               <label
                 htmlFor="trainer-badges"
@@ -995,15 +1055,24 @@ export function TrainerDialog({ open, onClose }: TrainerDialogProps) {
                 type="number"
                 min={0}
                 max={18}
-                value={trainer.badges}
-                onChange={(e) =>
-                  updateTrainer({
-                    badges: Math.min(
-                      18,
-                      Math.max(0, Number(e.target.value) || 0),
-                    ),
-                  })
-                }
+                value={badgesDraft ?? String(trainer.badges)}
+                onChange={(e) => {
+                  const raw = e.target.value;
+                  setBadgesDraft(raw);
+                  if (raw.trim() !== '') {
+                    updateTrainer({
+                      badges: clampInt(raw, 0, 18, trainer.badges),
+                    });
+                  }
+                }}
+                onBlur={() => {
+                  if (badgesDraft !== null) {
+                    updateTrainer({
+                      badges: clampInt(badgesDraft, 0, 18, 0),
+                    });
+                    setBadgesDraft(null);
+                  }
+                }}
                 className="pr-input font-mono-num font-bold"
               />
             </div>
@@ -1034,7 +1103,8 @@ export function TrainerDialog({ open, onClose }: TrainerDialogProps) {
                 {promo.canPromote && promo.nextRank && (
                   <span className="inline-flex items-center gap-1 rounded-full border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/15 px-2.5 py-0.5 text-[11px] font-bold text-[var(--pr-accent-gold)]">
                     <Sparkles className="h-3 w-3" aria-hidden="true" />
-                    Pronto per {RANK_CONFIGS[promo.nextRank]?.nameIt ?? promo.nextRank}!
+                    Pronto per{' '}
+                    {(RANK_CONFIGS[promo.nextRank] ?? RANK_CONFIGS.starter).nameIt}!
                   </span>
                 )}
               </div>
@@ -1159,6 +1229,7 @@ export function TrainerDialog({ open, onClose }: TrainerDialogProps) {
                   onKeyDown={(e) => {
                     if (e.key === 'Enter') {
                       e.preventDefault();
+                      if (awardBusy) return;
                       void handleAddBadge();
                     }
                   }}
@@ -1229,6 +1300,7 @@ export function TrainerDialog({ open, onClose }: TrainerDialogProps) {
                   onKeyDown={(e) => {
                     if (e.key === 'Enter') {
                       e.preventDefault();
+                      if (awardBusy) return;
                       void handleAddRibbon();
                     }
                   }}

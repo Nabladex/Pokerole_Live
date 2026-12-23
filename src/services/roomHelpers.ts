@@ -3,6 +3,7 @@ import {
   addExtendedCheckContribution,
   advanceExtendedCheckRound,
   applyBatonPassPayload,
+  applyMedicineTreatment,
   applyNonStackingStatChange,
   applyPerishSongToCombatant,
   applyPokemonCenterHeal,
@@ -5003,6 +5004,107 @@ export function applyVitaminInRoomDoc(
       arena: nextArena,
       updatedAt: now,
     }),
+  };
+}
+
+export interface RoomMedicineTreatmentPayload {
+  actorPlayerId: string;
+  targetPlayerId: string;
+  pokemonId: string;
+  targetMaxHp: number;
+  successes: number;
+  mode: 'lethal' | 'status' | 'hp';
+  consumedItemId?: string;
+  allowMasterOverride?: boolean;
+  isReviveItem?: boolean;
+}
+
+export function applyMedicineTreatmentInRoomDoc(
+  roomDoc: RoomDocument,
+  payload: RoomMedicineTreatmentPayload,
+  patchId: string = generatePatchId(),
+  now: number = Date.now(),
+): {
+  ok: boolean;
+  summaryIt: string;
+  updatedPokemon?: PokemonInstance;
+  updatedInventory?: Record<string, number>;
+  firestoreFields?: Record<string, unknown>;
+} {
+  const normalizedDoc = normalizeRoomDocument(roomDoc);
+  const targetPlayer = normalizedDoc.players[payload.targetPlayerId];
+  const actorPlayer = normalizedDoc.players[payload.actorPlayerId];
+  if (!targetPlayer || !actorPlayer) {
+    return { ok: false, summaryIt: 'Giocatore non trovato nella Stanza.' };
+  }
+  const pokemon = targetPlayer.team.find((p) => p.instanceId === payload.pokemonId);
+  if (!pokemon) {
+    return {
+      ok: false,
+      summaryIt: 'Pokémon non trovato nella squadra del giocatore.',
+    };
+  }
+
+  const actorInventory: Record<string, number> = {
+    ...(actorPlayer.inventory ?? {}),
+  };
+
+  const res = applyMedicineTreatment({
+    targetPokemon: pokemon,
+    targetMaxHp: payload.targetMaxHp,
+    successes: payload.successes,
+    mode: payload.mode,
+    ...(payload.consumedItemId ? { consumedItemId: payload.consumedItemId } : {}),
+    trainerInventory: actorInventory,
+    allowMasterOverride: Boolean(payload.allowMasterOverride),
+    ...(payload.isReviveItem !== undefined
+      ? { isReviveItem: payload.isReviveItem }
+      : {}),
+  });
+
+  if (!res.ok) {
+    return { ok: false, summaryIt: res.summaryIt };
+  }
+
+  const nextTeam = targetPlayer.team.map((p) =>
+    p.instanceId === payload.pokemonId ? res.updatedPokemon : p,
+  );
+  const nextInventory = res.updatedInventory
+    ? { ...res.updatedInventory }
+    : actorInventory;
+  const logEntry = makeLocalLogEntry(
+    normalizedDoc.arena.round,
+    payload.mode === 'status' ? 'status' : 'info',
+    res.summaryIt,
+    now,
+  );
+  const nextArena: ArenaState = {
+    ...normalizedDoc.arena,
+    combatLog: [logEntry, ...(normalizedDoc.arena.combatLog ?? [])].slice(0, 40),
+  };
+
+  const fields: Record<string, unknown> = {
+    [`players.${payload.targetPlayerId}.team`]: nextTeam,
+    [`players.${payload.targetPlayerId}.updatedAt`]: now,
+    [`players.${payload.targetPlayerId}.lastPatchId`]: patchId,
+    arena: nextArena,
+    updatedAt: now,
+  };
+
+  if (payload.consumedItemId) {
+    fields[`players.${payload.actorPlayerId}.inventory`] = nextInventory;
+    if (payload.actorPlayerId !== payload.targetPlayerId) {
+      fields[`players.${payload.actorPlayerId}.updatedAt`] = now;
+      fields[`players.${payload.actorPlayerId}.lastPatchId`] = patchId;
+    }
+  }
+
+  return {
+    ok: true,
+    summaryIt: res.summaryIt,
+    updatedPokemon: res.updatedPokemon,
+    ...(payload.consumedItemId ? { updatedInventory: nextInventory } : {}),
+    firestoreFields: stripUndefined(fields),
   };
 }
 

@@ -118,7 +118,8 @@ export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
   const [typeFilter, setTypeFilter] = useState<PokemonType | ''>('');
   const [searchQuery, setSearchQuery] = useState('');
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
-  const [busyId, setBusyId] = useState<string | null>(null);
+  const [busyIds, setBusyIds] = useState<ReadonlySet<string>>(() => new Set());
+  const busyIdsRef = useRef<Set<string>>(new Set());
   const [syncBusy, setSyncBusy] = useState(false);
   const [selectedSpecies, setSelectedSpecies] = useState<PokemonSpecies | null>(
     null,
@@ -126,6 +127,7 @@ export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(
     null,
   );
+  const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -136,6 +138,15 @@ export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
       dialog.close();
     }
   }, [open]);
+
+  useEffect(() => {
+    return () => {
+      if (noticeTimerRef.current !== null) {
+        clearTimeout(noticeTimerRef.current);
+        noticeTimerRef.current = null;
+      }
+    };
+  }, []);
 
   const roomPlayers = useMemo(() => {
     if (!isRoomLive || !roomDoc) return [];
@@ -203,13 +214,18 @@ export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
   const hasMore = visibleCount < filteredSpecies.length;
 
   const pushNotice = (ok: boolean, text: string) => {
+    if (noticeTimerRef.current !== null) {
+      clearTimeout(noticeTimerRef.current);
+    }
     setNotice({ ok, text });
-    window.setTimeout(() => {
+    noticeTimerRef.current = setTimeout(() => {
+      noticeTimerRef.current = null;
       setNotice((cur) => (cur?.text === text ? null : cur));
     }, 3500);
   };
 
   const handleSyncFromRoster = async () => {
+    if (!canQuickMark || syncBusy) return;
     if (isRoomLive && effectiveTargetPlayer) {
       const targetTeam = effectiveTargetPlayer.team ?? [];
       const targetBox = effectiveTargetPlayer.pcBox ?? [];
@@ -255,8 +271,11 @@ export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
   };
 
   const handleMarkSeen = async (speciesId: string, speciesName: string) => {
+    if (!canQuickMark) return;
     if (isRoomLive && effectiveTargetPlayer) {
-      setBusyId(speciesId);
+      if (busyIdsRef.current.has(speciesId)) return;
+      busyIdsRef.current.add(speciesId);
+      setBusyIds(new Set(busyIdsRef.current));
       try {
         const ok = await markRoomPokedexSeen(
           speciesId,
@@ -268,7 +287,8 @@ export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
           pushNotice(false, 'Aggiornamento Pokédex Live fallito.');
         }
       } finally {
-        setBusyId(null);
+        busyIdsRef.current.delete(speciesId);
+        setBusyIds(new Set(busyIdsRef.current));
       }
       return;
     }
@@ -277,8 +297,11 @@ export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
   };
 
   const handleMarkCaught = async (speciesId: string, speciesName: string) => {
+    if (!canQuickMark) return;
     if (isRoomLive && effectiveTargetPlayer) {
-      setBusyId(speciesId);
+      if (busyIdsRef.current.has(speciesId)) return;
+      busyIdsRef.current.add(speciesId);
+      setBusyIds(new Set(busyIdsRef.current));
       try {
         const ok = await markRoomPokedexCaught(
           speciesId,
@@ -290,7 +313,8 @@ export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
           pushNotice(false, 'Aggiornamento Pokédex Live fallito.');
         }
       } finally {
-        setBusyId(null);
+        busyIdsRef.current.delete(speciesId);
+        setBusyIds(new Set(busyIdsRef.current));
       }
       return;
     }
@@ -418,18 +442,24 @@ export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
           </div>
 
           <div className="flex items-center sm:justify-end">
-            <button
-              type="button"
-              onClick={handleSyncFromRoster}
-              disabled={syncBusy}
-              className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-accent-emerald)]/15 px-3 py-2 text-xs font-semibold text-[var(--pr-accent-emerald)] transition-colors hover:bg-[var(--pr-accent-emerald)]/25 disabled:opacity-50 sm:w-auto"
-            >
-              <RefreshCw
-                className={`h-3.5 w-3.5 ${syncBusy ? 'animate-spin' : ''}`}
-                aria-hidden="true"
-              />
-              <span>Sincronizza da Squadra &amp; Box</span>
-            </button>
+            {canQuickMark ? (
+              <button
+                type="button"
+                onClick={() => void handleSyncFromRoster()}
+                disabled={syncBusy}
+                className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-accent-emerald)]/15 px-3 py-2 text-xs font-semibold text-[var(--pr-accent-emerald)] transition-colors hover:bg-[var(--pr-accent-emerald)]/25 disabled:opacity-50 sm:w-auto"
+              >
+                <RefreshCw
+                  className={`h-3.5 w-3.5 ${syncBusy ? 'animate-spin' : ''}`}
+                  aria-hidden="true"
+                />
+                <span>Sincronizza da Squadra &amp; Box</span>
+              </button>
+            ) : (
+              <span className="text-[11px] font-medium text-[var(--pr-text-muted)]">
+                Aggiornamento Pokédex gestito dal Master
+              </span>
+            )}
           </div>
         </div>
 
@@ -702,16 +732,13 @@ export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
             {visibleSpecies.map((sp) => {
               const isCaught = caughtSet.has(sp.id);
               const isSeen = isCaught || seenSet.has(sp.id);
-              const isBusy = busyId === sp.id;
+              const isBusy = busyIds.has(sp.id);
               const isSelected = selectedSpecies?.id === sp.id;
 
               return (
-                <div
+                <article
                   key={sp.id}
-                  onClick={() =>
-                    setSelectedSpecies((cur) => (cur?.id === sp.id ? null : sp))
-                  }
-                  className={`flex cursor-pointer flex-col justify-between gap-2.5 rounded-xl border p-3 transition-colors ${
+                  className={`flex flex-col justify-between gap-2.5 rounded-xl border p-3 transition-colors ${
                     isSelected
                       ? 'border-[var(--pr-accent-crimson)] bg-[var(--pr-surface-alt)] shadow-sm'
                       : isCaught
@@ -721,8 +748,15 @@ export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
                           : 'border-[var(--pr-border)] bg-[var(--pr-surface-inset)] hover:border-[var(--pr-border-strong)]'
                   }`}
                 >
-                  <div className="flex items-start gap-3">
-                    <div
+                  <button
+                    type="button"
+                    aria-pressed={isSelected}
+                    onClick={() =>
+                      setSelectedSpecies((cur) => (cur?.id === sp.id ? null : sp))
+                    }
+                    className="flex w-full cursor-pointer items-start gap-3 rounded-lg text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--pr-accent-crimson)]"
+                  >
+                    <span
                       className={`shrink-0 rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface)] p-1 ${
                         isSeen ? '' : 'opacity-40 grayscale'
                       }`}
@@ -732,9 +766,9 @@ export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
                         typeChart={data.typeChart}
                         size="md"
                       />
-                    </div>
-                    <div className="min-w-0 flex-1 space-y-1">
-                      <div className="flex items-center justify-between gap-1">
+                    </span>
+                    <span className="min-w-0 flex-1 space-y-1">
+                      <span className="flex items-center justify-between gap-1">
                         <span className="font-mono-num text-[11px] font-semibold text-[var(--pr-text-muted)]">
                           #{String(sp.dexNumber).padStart(3, '0')}
                         </span>
@@ -760,13 +794,13 @@ export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
                             Sconosciuto
                           </span>
                         )}
-                      </div>
+                      </span>
 
-                      <h3 className="font-display truncate text-sm font-bold text-[var(--pr-text)]">
+                      <span className="font-display block truncate text-sm font-bold text-[var(--pr-text)]">
                         {sp.name}
-                      </h3>
+                      </span>
 
-                      <div className="flex flex-wrap items-center gap-1">
+                      <span className="flex flex-wrap items-center gap-1">
                         {sp.types.map((t) => (
                           <TypeBadge
                             key={t}
@@ -776,20 +810,17 @@ export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
                           />
                         ))}
                         <RankBadge rank={sp.suggestedRank} />
-                      </div>
-                    </div>
-                  </div>
+                      </span>
+                    </span>
+                  </button>
 
                   {canQuickMark && !isCaught && (
-                    <div
-                      className="flex items-center gap-1.5 border-t border-[var(--pr-border)] pt-2"
-                      onClick={(e) => e.stopPropagation()}
-                    >
+                    <div className="flex items-center gap-1.5 border-t border-[var(--pr-border)] pt-2">
                       {!isSeen && (
                         <button
                           type="button"
                           disabled={isBusy}
-                          onClick={() => handleMarkSeen(sp.id, sp.name)}
+                          onClick={() => void handleMarkSeen(sp.id, sp.name)}
                           className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg border border-[var(--pr-accent-sky)]/45 bg-[var(--pr-accent-sky)]/12 px-2 py-1.5 text-[11px] font-semibold text-[var(--pr-accent-sky)] transition-colors hover:bg-[var(--pr-accent-sky)]/22 disabled:opacity-50"
                         >
                           <Eye className="h-3 w-3" aria-hidden="true" />
@@ -799,7 +830,7 @@ export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
                       <button
                         type="button"
                         disabled={isBusy}
-                        onClick={() => handleMarkCaught(sp.id, sp.name)}
+                        onClick={() => void handleMarkCaught(sp.id, sp.name)}
                         className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg border border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-accent-emerald)]/12 px-2 py-1.5 text-[11px] font-semibold text-[var(--pr-accent-emerald)] transition-colors hover:bg-[var(--pr-accent-emerald)]/22 disabled:opacity-50"
                       >
                         <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
@@ -807,7 +838,7 @@ export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
                       </button>
                     </div>
                   )}
-                </div>
+                </article>
               );
             })}
           </div>

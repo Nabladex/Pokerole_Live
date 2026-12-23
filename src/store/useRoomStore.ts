@@ -67,6 +67,7 @@ import {
   type RoomDocument,
   type RoomEvolutionPayload,
   type RoomLiveBattleState,
+  type RoomMedicineTreatmentPayload,
   type RoomNameConflict,
   type RoomPlayerEntry,
   type RoomRole,
@@ -83,6 +84,7 @@ import {
   appendRoomCombatLogTransaction,
   applyRoomBatonPassSwitchTransaction,
   applyRoomEntryAbilityPromptTransaction,
+  applyRoomMedicineTransaction,
   applyRoomMoveStatChangeTransaction,
   applyRoomPokemonCenterHealTransaction,
   applyRoomVitaminTransaction,
@@ -709,6 +711,14 @@ interface RoomStoreState {
   ) => Promise<{
     ok: boolean;
     messageIt: string;
+    updatedPokemon?: PokemonInstance;
+    updatedInventory?: Record<string, number>;
+  }>;
+  applyRoomMedicineTreatment: (
+    payload: RoomMedicineTreatmentPayload,
+  ) => Promise<{
+    ok: boolean;
+    summaryIt: string;
     updatedPokemon?: PokemonInstance;
     updatedInventory?: Record<string, number>;
   }>;
@@ -2701,6 +2711,41 @@ export const useRoomStore = create<RoomStoreState>()(
           const msg = formatFirestoreError(err);
           set({ errorMessage: msg });
           return { ok: false, messageIt: msg };
+        }
+      },
+
+      applyRoomMedicineTreatment: async (payload) => {
+        const state = get();
+        if (!state.roomCode) {
+          return { ok: false, summaryIt: 'Non connesso a una Stanza Live.' };
+        }
+        if (
+          !requirePlayerOwnership(state, set, payload.targetPlayerId) ||
+          !requirePlayerOwnership(state, set, payload.actorPlayerId)
+        ) {
+          return { ok: false, summaryIt: OWNERSHIP_ONLY_ERROR };
+        }
+        if (
+          payload.targetPlayerId === state.playerId ||
+          payload.actorPlayerId === state.playerId
+        ) {
+          await flushPendingLocalSync(get, set);
+        }
+        const patchId = generatePatchId();
+        try {
+          const res = await applyRoomMedicineTransaction(
+            state.roomCode,
+            payload,
+            patchId,
+          );
+          if (res.ok && get().errorMessage) {
+            set({ errorMessage: null });
+          }
+          return res;
+        } catch (err) {
+          const msg = formatFirestoreError(err);
+          set({ errorMessage: msg });
+          return { ok: false, summaryIt: msg };
         }
       },
 
