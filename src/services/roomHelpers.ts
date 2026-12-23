@@ -7120,6 +7120,15 @@ export function applyContestAppealInRoomDoc(
       activeContest: normalized.activeContest,
     };
   }
+  if (res.ok === false) {
+    return {
+      ok: false,
+      reason:
+        res.errorIt ??
+        'Impossibile eseguire il turno di esibizione della Gara.',
+      activeContest: normalized.activeContest,
+    };
+  }
   const logEntry = makeLocalLogEntry(
     normalized.arena.round,
     'info',

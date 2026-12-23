@@ -127,9 +127,24 @@ export interface CreateContestStateInput {
   now?: number;
 }
 
+function clampFiniteInt(
+  value: number | undefined,
+  fallback: number,
+  min: number,
+  max: number,
+): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    return fallback;
+  }
+  return Math.max(min, Math.min(max, Math.floor(value)));
+}
+
 export function createContestState(input: CreateContestStateInput): ContestState {
-  const now = input.now ?? Date.now();
-  const maxRounds = Math.max(1, Math.min(10, Math.floor(input.maxRounds ?? 3)));
+  const now =
+    typeof input.now === 'number' && Number.isFinite(input.now)
+      ? Math.floor(input.now)
+      : Date.now();
+  const maxRounds = clampFiniteInt(input.maxRounds, 3, 1, 10);
   const participants: ContestParticipant[] = input.participants.map((p, idx) => ({
     id: p.id?.trim() || `cp-${idx + 1}-${p.refId}`,
     refId: p.refId,
@@ -138,13 +153,13 @@ export function createContestState(input: CreateContestStateInput): ContestState
     ...(p.ownerPlayerId ? { ownerPlayerId: p.ownerPlayerId } : {}),
     ownerName: p.ownerName.trim() || 'Partecipante',
     socialStats: {
-      tough: Math.max(1, Math.min(5, p.socialStats.tough ?? 1)),
-      cool: Math.max(1, Math.min(5, p.socialStats.cool ?? 1)),
-      beauty: Math.max(1, Math.min(5, p.socialStats.beauty ?? 1)),
-      cute: Math.max(1, Math.min(5, p.socialStats.cute ?? 1)),
-      clever: Math.max(1, Math.min(5, p.socialStats.clever ?? 1)),
+      tough: clampFiniteInt(p.socialStats?.tough, 1, 1, 5),
+      cool: clampFiniteInt(p.socialStats?.cool, 1, 1, 5),
+      beauty: clampFiniteInt(p.socialStats?.beauty, 1, 1, 5),
+      cute: clampFiniteInt(p.socialStats?.cute, 1, 1, 5),
+      clever: clampFiniteInt(p.socialStats?.clever, 1, 1, 5),
     },
-    performSkill: Math.max(0, Math.min(5, p.performSkill ?? 0)),
+    performSkill: clampFiniteInt(p.performSkill, 0, 0, 5),
     introScore: 0,
     appealScore: 0,
     totalScore: 0,
@@ -187,16 +202,23 @@ export function rollContestIntroduction(
   } = {},
 ): ContestIntroductionResult {
   const rng = options.rng ?? Math.random;
-  const now = options.now ?? Date.now();
+  const now =
+    typeof options.now === 'number' && Number.isFinite(options.now)
+      ? Math.floor(options.now)
+      : Date.now();
   const idx = contest.participants.findIndex((p) => p.id === participantId);
   if (idx === -1) {
     throw new Error(`Partecipante non trovato: ${participantId}`);
   }
 
   const target = contest.participants[idx];
-  const socialStat = target.socialStats[contest.category] ?? 1;
-  const bonusDice = Math.floor(options.bonusDice ?? 0);
-  const dicePool = Math.max(1, socialStat + target.performSkill + bonusDice);
+  const socialStat = clampFiniteInt(target.socialStats[contest.category], 1, 1, 5);
+  const performSkill = clampFiniteInt(target.performSkill, 0, 0, 5);
+  const bonusDice =
+    typeof options.bonusDice === 'number' && Number.isFinite(options.bonusDice)
+      ? Math.floor(options.bonusDice)
+      : 0;
+  const dicePool = Math.max(1, socialStat + performSkill + bonusDice);
   const roll = rollDicePool(dicePool, rng);
   const introScore = roll.successes;
 
@@ -257,6 +279,8 @@ export interface ContestAppealInput {
 }
 
 export interface ContestAppealResult {
+  ok?: boolean;
+  errorIt?: string;
   contest: ContestState;
   entry: ContestAppealEntry;
   roll: DiceRollResult;
@@ -269,32 +293,98 @@ export function rollContestAppeal(
   input: ContestAppealInput,
 ): ContestAppealResult {
   const rng = input.rng ?? Math.random;
-  const now = input.now ?? Date.now();
+  const now =
+    typeof input.now === 'number' && Number.isFinite(input.now)
+      ? Math.floor(input.now)
+      : Date.now();
+  const moveCategory = input.overrideCategory ?? getMoveContestCategory(input.move);
+  const moveName = input.move.nameIt || input.move.name || input.move.id;
+  const hypeBefore = clampFiniteInt(contest.crowdHype, 0, 0, 5);
+
+  const buildBlockedResult = (
+    errorIt: string,
+    finished: boolean,
+  ): ContestAppealResult => ({
+    ok: false,
+    errorIt,
+    contest,
+    entry: {
+      id: `appeal-blocked-${contest.currentRound}-${input.participantId}-${now}`,
+      round: contest.currentRound,
+      participantId: input.participantId,
+      moveId: input.move.id,
+      moveName,
+      moveCategory,
+      dicePool: 0,
+      successes: 0,
+      jamApplied: 0,
+      hypeBefore,
+      hypeAfter: hypeBefore,
+      crowdBonus: 0,
+      repeatPenalty: false,
+      totalPoints: 0,
+      noteIt: errorIt,
+    },
+    roll: {
+      dice: [],
+      successes: 0,
+      diceCount: 0,
+    },
+    finished,
+  });
+
+  // P2-M12: blocca appelli a gara già conclusa
+  if (contest.phase === 'results') {
+    return buildBlockedResult(
+      'La Gara è già conclusa: non è possibile registrare altri appelli.',
+      true,
+    );
+  }
+
   const idx = contest.participants.findIndex((p) => p.id === input.participantId);
   if (idx === -1) {
-    throw new Error(`Partecipante non trovato: ${input.participantId}`);
+    return buildBlockedResult(
+      `Partecipante non trovato: ${input.participantId}.`,
+      false,
+    );
+  }
+
+  // P2-M12: verifica che il partecipante corrisponda al turno corrente
+  const currentTurnParticipant = contest.participants[contest.activeTurnIndex];
+  if (
+    !currentTurnParticipant ||
+    currentTurnParticipant.id !== input.participantId
+  ) {
+    return buildBlockedResult(
+      currentTurnParticipant
+        ? `Non è il turno di questo partecipante (turno attuale: ${currentTurnParticipant.name}).`
+        : 'Nessun partecipante attivo per questo turno.',
+      false,
+    );
   }
 
   const actor = contest.participants[idx];
-  const moveCategory = input.overrideCategory ?? getMoveContestCategory(input.move);
   const categoryMatches = moveCategory === contest.category;
   const repeatPenalty = Boolean(actor.lastMoveId && actor.lastMoveId === input.move.id);
   const wasJammed = Boolean(actor.isJammed);
 
-  const baseSocial = actor.socialStats[moveCategory] ?? 1;
+  const baseSocial = clampFiniteInt(actor.socialStats[moveCategory], 1, 1, 5);
+  const performSkill = clampFiniteInt(actor.performSkill, 0, 0, 5);
   const affinityBonus = categoryMatches ? 1 : 0;
   const repeatDiceMod = repeatPenalty ? -2 : 0;
   const jamDiceMod = wasJammed ? -1 : 0;
-  const extraDice = Math.floor(input.bonusDice ?? 0);
+  const extraDice =
+    typeof input.bonusDice === 'number' && Number.isFinite(input.bonusDice)
+      ? Math.floor(input.bonusDice)
+      : 0;
   const dicePool = Math.max(
     1,
-    baseSocial + actor.performSkill + affinityBonus + repeatDiceMod + jamDiceMod + extraDice,
+    baseSocial + performSkill + affinityBonus + repeatDiceMod + jamDiceMod + extraDice,
   );
 
   const roll = rollDicePool(dicePool, rng);
   const successes = roll.successes;
 
-  const hypeBefore = Math.max(0, Math.min(5, contest.crowdHype ?? 0));
   let hypeAfter = hypeBefore;
   let crowdBonus = 0;
   if (categoryMatches) {
@@ -333,7 +423,6 @@ export function rollContestAppeal(
     return p;
   });
 
-  const moveName = input.move.nameIt || input.move.name || input.move.id;
   const notes: string[] = [];
   if (categoryMatches) notes.push('In categoria (+1 dado, +1 Emozione)');
   if (repeatPenalty) notes.push('Mossa ripetuta (-2 dadi)');
@@ -407,6 +496,7 @@ export function rollContestAppeal(
   };
 
   return {
+    ok: true,
     contest: nextContest,
     entry,
     roll,

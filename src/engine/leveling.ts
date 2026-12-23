@@ -225,6 +225,8 @@ export function canRankUp(
 }
 
 export interface RankUpResult {
+  ok?: boolean;
+  errorIt?: string;
   updatedPokemon: PokemonInstance;
   previousRank: RankId;
   newRank: RankId;
@@ -254,12 +256,33 @@ export function rankUpPokemon(
   const nextCfg = RANK_CONFIGS[nextRank];
 
   const oldStats = calculateDerivedStats(pokemon, species, defenseMode);
+  const availableTp = Number.isFinite(pokemon.trainingPoints)
+    ? Math.max(0, pokemon.trainingPoints)
+    : 0;
   const tpSpent = options.spendTp ? nextCfg.rankUpTpCost : 0;
+
+  if (options.spendTp && availableTp < tpSpent) {
+    return {
+      ok: false,
+      errorIt: `Punti Allenamento insufficienti per salire a ${nextCfg.nameIt} (richiesti: ${tpSpent} PA, disponibili: ${availableTp} PA).`,
+      updatedPokemon: pokemon,
+      previousRank,
+      newRank: previousRank,
+      gainedAttributePoints: 0,
+      gainedSocialPoints: 0,
+      gainedSkillPoints: 0,
+      newSkillLimit: prevCfg.skillLimit,
+      newMaxHp: oldStats.maxHp,
+      newMaxWill: oldStats.maxWill,
+      newlyUnlockedMoveIds: [],
+      tpSpent: 0,
+    };
+  }
 
   const updatedPokemon: PokemonInstance = {
     ...pokemon,
     rank: nextRank,
-    trainingPoints: Math.max(0, pokemon.trainingPoints - tpSpent),
+    trainingPoints: availableTp - tpSpent,
   };
 
   const newStats = calculateDerivedStats(updatedPokemon, species, defenseMode);
@@ -276,6 +299,7 @@ export function rankUpPokemon(
   );
 
   return {
+    ok: true,
     updatedPokemon,
     previousRank,
     newRank: nextRank,
@@ -382,13 +406,23 @@ export function generateWildPokemon(
   const archetype = options.archetype ?? 'balanced';
   const budget = getRankBudget(rank);
 
+  const pickSafeIndex = (length: number): number => {
+    if (length <= 1) return 0;
+    const raw = rng();
+    const safe = Number.isFinite(raw)
+      ? Math.max(0, Math.min(0.999999999999, raw))
+      : 0;
+    return Math.max(0, Math.min(length - 1, Math.floor(safe * length)));
+  };
+
   const chosenAbility =
     options.abilityId ??
-    species.abilities[Math.floor(rng() * species.abilities.length)] ??
-    species.abilities[0];
+    (species.abilities.length > 0
+      ? species.abilities[pickSafeIndex(species.abilities.length)]
+      : 'overgrow');
   const chosenNature =
     options.nature ??
-    POKEROLE_NATURES_IT[Math.floor(rng() * POKEROLE_NATURES_IT.length)];
+    POKEROLE_NATURES_IT[pickSafeIndex(POKEROLE_NATURES_IT.length)];
 
   const attributes: Record<PhysicalAttributeKey, number> = {
     strength: species.attributes.strength.min,
@@ -426,7 +460,7 @@ export function generateWildPokemon(
     clever: 1,
   };
   let socialRemaining = budget.socialPoints;
-  let socialIdx = Math.floor(rng() * SOCIAL_KEYS.length);
+  let socialIdx = pickSafeIndex(SOCIAL_KEYS.length);
   let socialSafety = 0;
   while (socialRemaining > 0 && socialSafety < 100) {
     socialSafety++;
@@ -516,6 +550,15 @@ export function generateWildPokemon(
     if (!spentInPass) break;
   }
 
+  const resolvedHappiness =
+    options.happiness !== undefined && Number.isFinite(options.happiness)
+      ? Math.max(0, Math.min(5, Math.floor(options.happiness)))
+      : 2;
+  const resolvedLoyalty =
+    options.loyalty !== undefined && Number.isFinite(options.loyalty)
+      ? Math.max(0, Math.min(5, Math.floor(options.loyalty)))
+      : 2;
+
   const wildPokemon: PokemonInstance = {
     instanceId:
       options.instanceId ??
@@ -526,15 +569,15 @@ export function generateWildPokemon(
     abilityId: chosenAbility,
     nature: chosenNature,
     isAlpha: options.isAlpha ?? false,
-    isWild: true,
+    isWild: options.isWild ?? true,
     attributes,
     socialAttributes,
     skills,
     currentHp: 0,
     currentWill: 0,
     trainingPoints: 0,
-    happiness: 2,
-    loyalty: 2,
+    happiness: resolvedHappiness,
+    loyalty: resolvedLoyalty,
     knownMoveIds: selectedMoveIds,
     statuses: [],
   };
@@ -683,7 +726,46 @@ export function findEvolutionCandidates(
   return candidates.slice(0, 8);
 }
 
+function getSanitizedVitaminBoost(
+  pokemon: PokemonInstance,
+  key: PhysicalAttributeKey,
+): number {
+  const raw = pokemon.vitaminBoosts?.[key];
+  if (typeof raw !== 'number' || !Number.isFinite(raw)) return 0;
+  return Math.max(0, Math.floor(raw));
+}
+
+function buildPreservedVitaminFields(
+  pokemon: PokemonInstance,
+): Partial<Pick<PokemonInstance, 'vitaminBoosts' | 'vitaminHpBonus'>> {
+  const out: Partial<Pick<PokemonInstance, 'vitaminBoosts' | 'vitaminHpBonus'>> = {};
+  if (pokemon.vitaminBoosts) {
+    const cleanBoosts: Partial<Record<PhysicalAttributeKey, number>> = {};
+    let hasAny = false;
+    for (const key of PHYSICAL_KEYS) {
+      const v = getSanitizedVitaminBoost(pokemon, key);
+      if (v > 0) {
+        cleanBoosts[key] = v;
+        hasAny = true;
+      }
+    }
+    if (hasAny) {
+      out.vitaminBoosts = cleanBoosts;
+    }
+  }
+  if (
+    typeof pokemon.vitaminHpBonus === 'number' &&
+    Number.isFinite(pokemon.vitaminHpBonus) &&
+    pokemon.vitaminHpBonus > 0
+  ) {
+    out.vitaminHpBonus = Math.floor(pokemon.vitaminHpBonus);
+  }
+  return out;
+}
+
 export interface EvolvePokemonResult {
+  ok?: boolean;
+  errorIt?: string;
   updatedPokemon: PokemonInstance;
   tpSpent: number;
   oldMaxHp: number;
@@ -704,21 +786,53 @@ export function evolvePokemon(
   } = {},
 ): EvolvePokemonResult {
   const oldDerived = calculateDerivedStats(pokemon, oldSpecies, defenseMode);
-  const tpSpent = Math.max(0, Math.floor(options.tpCost ?? 0));
+  const rawTpCost = options.tpCost ?? 0;
+  if (!Number.isFinite(rawTpCost) || rawTpCost < 0) {
+    return {
+      ok: false,
+      errorIt: 'Costo in Punti Allenamento non valido.',
+      updatedPokemon: pokemon,
+      tpSpent: 0,
+      oldMaxHp: oldDerived.maxHp,
+      newMaxHp: oldDerived.maxHp,
+      newMaxWill: oldDerived.maxWill,
+      retrained: false,
+    };
+  }
+  const tpSpent = Math.floor(rawTpCost);
+  const availableTp = Number.isFinite(pokemon.trainingPoints)
+    ? Math.max(0, pokemon.trainingPoints)
+    : 0;
+  if (tpSpent > availableTp) {
+    return {
+      ok: false,
+      errorIt: `Punti Allenamento insufficienti per evolvere (richiesti: ${tpSpent} PA, disponibili: ${availableTp} PA).`,
+      updatedPokemon: pokemon,
+      tpSpent: 0,
+      oldMaxHp: oldDerived.maxHp,
+      newMaxHp: oldDerived.maxHp,
+      newMaxWill: oldDerived.maxWill,
+      retrained: false,
+    };
+  }
 
   const nextAttributes = {} as Record<PhysicalAttributeKey, number>;
   for (const key of PHYSICAL_KEYS) {
+    const newCap = getEffectiveAttributeMax(newSpecies, pokemon.rank, key);
+    const vitBoost = getSanitizedVitaminBoost(pokemon, key);
     if (options.freeRetrain) {
-      nextAttributes[key] = newSpecies.attributes[key].min;
-    } else {
-      const bonusAboveOldMin = Math.max(
-        0,
-        pokemon.attributes[key] - oldSpecies.attributes[key].min,
-      );
-      const newCap = getEffectiveAttributeMax(newSpecies, pokemon.rank, key);
       nextAttributes[key] = Math.min(
         newCap,
-        newSpecies.attributes[key].min + bonusAboveOldMin,
+        newSpecies.attributes[key].min + vitBoost,
+      );
+    } else {
+      const trainedAboveOldBase = Math.max(
+        0,
+        pokemon.attributes[key] - (oldSpecies.attributes[key].min + vitBoost),
+      );
+      nextAttributes[key] = Math.min(
+        newCap,
+        newSpecies.attributes[key].min + vitBoost + trainedAboveOldBase,
       );
     }
   }
@@ -739,6 +853,7 @@ export function evolvePokemon(
     !options.keepNickname &&
     pokemon.nickname.trim().toLowerCase() === oldSpecies.name.trim().toLowerCase();
 
+  const preservedVitamins = buildPreservedVitaminFields(pokemon);
   const updatedPokemon: PokemonInstance = {
     ...pokemon,
     speciesId: newSpecies.id,
@@ -747,8 +862,18 @@ export function evolvePokemon(
     attributes: nextAttributes,
     socialAttributes: nextSocialAttributes,
     skills: nextSkills,
-    trainingPoints: Math.max(0, pokemon.trainingPoints - tpSpent),
+    trainingPoints: availableTp - tpSpent,
   };
+  if (preservedVitamins.vitaminBoosts) {
+    updatedPokemon.vitaminBoosts = preservedVitamins.vitaminBoosts;
+  } else {
+    delete updatedPokemon.vitaminBoosts;
+  }
+  if (preservedVitamins.vitaminHpBonus !== undefined) {
+    updatedPokemon.vitaminHpBonus = preservedVitamins.vitaminHpBonus;
+  } else {
+    delete updatedPokemon.vitaminHpBonus;
+  }
 
   const newDerived = calculateDerivedStats(
     updatedPokemon,
@@ -768,6 +893,7 @@ export function evolvePokemon(
   );
 
   return {
+    ok: true,
     updatedPokemon,
     tpSpent,
     oldMaxHp: oldDerived.maxHp,
@@ -862,10 +988,35 @@ export function learnMoveOvercomeLimits(
   moveRank: RankId,
   options: { spendTp?: boolean; replaceMoveId?: string } = {},
 ): { ok: true; updatedPokemon: PokemonInstance; tpSpent: number } | { ok: false; reasonIt: string } {
+  if (pokemon.knownMoveIds.includes(moveId)) {
+    return {
+      ok: false,
+      reasonIt: 'Il Pokémon conosce già questa mossa.',
+    };
+  }
+
   const spendTp = options.spendTp ?? true;
   const check = canOvercomeLimits(pokemon, species, moveRank, spendTp);
   if (!check.allowed) {
     return { ok: false, reasonIt: check.reasonIt ?? 'Requisiti non soddisfatti.' };
+  }
+  if (!Number.isFinite(check.tpCost) || check.tpCost <= 0) {
+    return {
+      ok: false,
+      reasonIt:
+        'Questa mossa è già accessibile al Rango attuale del Pokémon (non richiede Supera i Limiti).',
+    };
+  }
+
+  const availableTp = Number.isFinite(pokemon.trainingPoints)
+    ? Math.max(0, pokemon.trainingPoints)
+    : 0;
+  const tpSpent = spendTp ? check.tpCost : 0;
+  if (spendTp && availableTp < tpSpent) {
+    return {
+      ok: false,
+      reasonIt: `Servono ${tpSpent} PA per Superare i Limiti (attuali: ${availableTp}).`,
+    };
   }
 
   const maxMoves = pokemon.attributes.insight + 3;
@@ -897,7 +1048,6 @@ export function learnMoveOvercomeLimits(
     nextKnown.push(moveId);
   }
 
-  const tpSpent = spendTp ? check.tpCost : 0;
   return {
     ok: true,
     tpSpent,
@@ -905,7 +1055,7 @@ export function learnMoveOvercomeLimits(
       ...pokemon,
       knownMoveIds: nextKnown,
       overcomeLimitMoveId: moveId,
-      trainingPoints: Math.max(0, pokemon.trainingPoints - tpSpent),
+      trainingPoints: availableTp - tpSpent,
     },
   };
 }
@@ -919,6 +1069,8 @@ export function getRetrainTpCost(rank: RankId): number {
 }
 
 export interface RetrainResult {
+  ok?: boolean;
+  errorIt?: string;
   updatedPokemon: PokemonInstance;
   tpSpent: number;
   newMaxMoves: number;
@@ -933,16 +1085,36 @@ export function retrainPokemon(
 ): RetrainResult {
   const spendTp = options.spendTp ?? true;
   const tpSpent = spendTp ? getRetrainTpCost(pokemon.rank) : 0;
+  const availableTp = Number.isFinite(pokemon.trainingPoints)
+    ? Math.max(0, pokemon.trainingPoints)
+    : 0;
 
+  if (spendTp && availableTp < tpSpent) {
+    const oldDerived = calculateDerivedStats(pokemon, species, defenseMode);
+    return {
+      ok: false,
+      errorIt: `Punti Allenamento insufficienti per il riallenamento (richiesti: ${tpSpent} PA, disponibili: ${availableTp} PA).`,
+      updatedPokemon: pokemon,
+      tpSpent: 0,
+      newMaxMoves: oldDerived.maxKnownMoves,
+      excessMovesCount: Math.max(
+        0,
+        pokemon.knownMoveIds.length - oldDerived.maxKnownMoves,
+      ),
+    };
+  }
+
+  const nextAttributes = {} as Record<PhysicalAttributeKey, number>;
+  for (const key of PHYSICAL_KEYS) {
+    const cap = getEffectiveAttributeMax(species, pokemon.rank, key);
+    const vitBoost = getSanitizedVitaminBoost(pokemon, key);
+    nextAttributes[key] = Math.min(cap, species.attributes[key].min + vitBoost);
+  }
+
+  const preservedVitamins = buildPreservedVitaminFields(pokemon);
   const updatedPokemon: PokemonInstance = {
     ...pokemon,
-    attributes: {
-      strength: species.attributes.strength.min,
-      dexterity: species.attributes.dexterity.min,
-      vitality: species.attributes.vitality.min,
-      special: species.attributes.special.min,
-      insight: species.attributes.insight.min,
-    },
+    attributes: nextAttributes,
     socialAttributes: {
       tough: 1,
       cool: 1,
@@ -951,14 +1123,25 @@ export function retrainPokemon(
       clever: 1,
     },
     skills: {},
-    trainingPoints: Math.max(0, pokemon.trainingPoints - tpSpent),
+    trainingPoints: availableTp - tpSpent,
   };
+  if (preservedVitamins.vitaminBoosts) {
+    updatedPokemon.vitaminBoosts = preservedVitamins.vitaminBoosts;
+  } else {
+    delete updatedPokemon.vitaminBoosts;
+  }
+  if (preservedVitamins.vitaminHpBonus !== undefined) {
+    updatedPokemon.vitaminHpBonus = preservedVitamins.vitaminHpBonus;
+  } else {
+    delete updatedPokemon.vitaminHpBonus;
+  }
 
   const derived = calculateDerivedStats(updatedPokemon, species, defenseMode);
   updatedPokemon.currentHp = Math.min(pokemon.currentHp, derived.maxHp);
   updatedPokemon.currentWill = Math.min(pokemon.currentWill, derived.maxWill);
 
   return {
+    ok: true,
     updatedPokemon,
     tpSpent,
     newMaxMoves: derived.maxKnownMoves,
@@ -1059,6 +1242,11 @@ const EVOLUTION_STONE_PATTERNS: Array<{
     labelIt: 'Neropietra',
     patterns: ['neropietra', 'dusk stone'],
   },
+  {
+    itemId: 'pietraovale',
+    labelIt: 'Pietraovale',
+    patterns: ['pietraovale', 'oval stone', 'oval-stone'],
+  },
 ];
 
 const STONE_LABEL_BY_ID: Record<string, string> = Object.fromEntries(
@@ -1070,8 +1258,10 @@ const CROSS_GEN_EVOLUTION_IDS: Record<string, string[]> = {
   cleffa: ['clefairy'],
   igglybuff: ['jigglypuff'],
   golbat: ['crobat'],
+  happiny: ['chansey'],
   chansey: ['blissey'],
   togepi: ['togetic'],
+  feebas: ['milotic'],
   riolu: ['lucario'],
   eevee: [
     'vaporeon',
@@ -1095,7 +1285,8 @@ const EEVEE_STONE_TARGETS: Record<string, string> = {
 
 function detectAcceptedStones(species: PokemonSpecies): string[] {
   const txt = (species.evolutionInfoIt ?? '').toLowerCase();
-  if (species.id === 'eevee' || txt.includes('metodi differenti')) {
+  const speciesIdLower = species.id.toLowerCase();
+  if (speciesIdLower === 'eevee' || txt.includes('metodi differenti')) {
     return [
       'pietrafocaia',
       'pietraidrica',
@@ -1103,6 +1294,9 @@ function detectAcceptedStones(species: PokemonSpecies): string[] {
       'pietrafoglia',
       'pietragelo',
     ];
+  }
+  if (speciesIdLower === 'happiny') {
+    return ['pietraovale'];
   }
   const found: string[] = [];
   for (const spec of EVOLUTION_STONE_PATTERNS) {
@@ -1166,19 +1360,39 @@ export function getEvolutionReadiness(
   }
 
   const infoLower = (species.evolutionInfoIt ?? '').toLowerCase();
+  const speciesIdLower = species.id.toLowerCase();
   const parsed = parseEvolutionInfo(species);
+  const evoReq = parseEvolutionRequirement(species, options?.itemsMap);
   const candidates = getEvolutionTargetCandidates(species, pokedex);
   const acceptedStoneItemIds = detectAcceptedStones(species);
   const isEeveeLike =
-    species.id === 'eevee' || infoLower.includes('metodi differenti');
+    speciesIdLower === 'eevee' || infoLower.includes('metodi differenti');
 
-  const hasItemInBag = (itemId: string): boolean =>
-    (trainer?.inventory?.[itemId] ?? 0) > 0;
+  const normalizeEvoItemId = (raw?: string | null): string =>
+    (raw ?? '').trim().toLowerCase().replace(/\s+/g, '-');
+  const getItemAliases = (itemId: string): string[] =>
+    itemId === 'pietraovale' ? ['pietraovale', 'oval-stone'] : [itemId];
+  const isItemHeldByPokemon = (itemId: string): boolean => {
+    const heldNorm = normalizeEvoItemId(pokemon.heldItem);
+    return Boolean(heldNorm && getItemAliases(itemId).includes(heldNorm));
+  };
+  const hasItemInBag = (itemId: string): boolean => {
+    if (!trainer?.inventory) return false;
+    const aliases = getItemAliases(itemId);
+    for (const [invKey, qty] of Object.entries(trainer.inventory)) {
+      if (qty > 0 && aliases.includes(normalizeEvoItemId(invKey))) {
+        return true;
+      }
+    }
+    return false;
+  };
+  const hasEvolutionItem = (itemId: string): boolean =>
+    isItemHeldByPokemon(itemId) || hasItemInBag(itemId);
   const getStoneLabel = (itemId: string): string =>
     options?.itemsMap?.[itemId]?.nameIt ?? STONE_LABEL_BY_ID[itemId] ?? itemId;
 
   const availableStoneId =
-    acceptedStoneItemIds.find((id) => hasItemInBag(id)) ?? null;
+    acceptedStoneItemIds.find((id) => hasEvolutionItem(id)) ?? null;
 
   // Happiness / Loyalty thresholds
   const happyMatch = infoLower.match(/felicit[àa]\s*(\d+)/);
@@ -1191,12 +1405,54 @@ export function getEvolutionReadiness(
     ? Number(loyaltyMatch?.[1] ?? 4)
     : null;
 
+  // Special Corebook 3.0 evolution (P2-D01): Feebas -> Milotic (Bellezza >= 5)
+  const isBeautyEvolution =
+    speciesIdLower === 'feebas' ||
+    infoLower.includes('bellezza 5') ||
+    infoLower.includes('beauty 5');
+  if (isBeautyEvolution) {
+    const requiredBeauty = 5;
+    const currentBeauty = Number.isFinite(pokemon.socialAttributes?.beauty)
+      ? pokemon.socialAttributes.beauty
+      : 1;
+    const meetsBeauty = currentBeauty >= requiredBeauty;
+    const reasonIt = meetsBeauty
+      ? `Bellezza sufficiente (${currentBeauty}/${requiredBeauty}).`
+      : `Serve Bellezza ≥ ${requiredBeauty} (attuale: ${currentBeauty}).`;
+
+    const allOptions: EvolutionReadinessOption[] = candidates.map((target) => ({
+      targetSpecies: target,
+      triggerKind: 'special',
+      isReady: meetsBeauty,
+      requiredStoneItemId: null,
+      reasonIt,
+    }));
+    const readyOptions = allOptions.filter((o) => o.isReady);
+
+    return {
+      isReady: meetsBeauty,
+      canEvolveAtAll: true,
+      triggerKind: 'special',
+      readyOptions,
+      allOptions,
+      requiredStoneItemId: null,
+      acceptedStoneItemIds: [],
+      requiredTp: 0,
+      requiredRank: null,
+      requiredHappiness: null,
+      requiredLoyalty: null,
+      summaryIt: meetsBeauty
+        ? `${pokemon.nickname} è pronto ad evolversi per Bellezza (${currentBeauty}/${requiredBeauty})!`
+        : reasonIt,
+    };
+  }
+
   // Special multi-branch case: Eevee
   if (isEeveeLike) {
     const allOptions: EvolutionReadinessOption[] = candidates.map((target) => {
       const stoneId = EEVEE_STONE_TARGETS[target.id];
       if (stoneId) {
-        const hasStone = hasItemInBag(stoneId);
+        const hasStone = hasEvolutionItem(stoneId);
         return {
           targetSpecies: target,
           triggerKind: 'stone',
@@ -1251,13 +1507,17 @@ export function getEvolutionReadiness(
     };
   }
 
-  // Stone evolution
+  // Stone / Plot Device evolution (including Happiny -> Chansey con Pietraovale)
   if (acceptedStoneItemIds.length > 0) {
     const stoneReady = availableStoneId !== null;
     const neededLabels = acceptedStoneItemIds.map(getStoneLabel).join(' / ');
+    const heldMatch =
+      availableStoneId !== null && isItemHeldByPokemon(availableStoneId);
     const reasonIt = stoneReady
-      ? `${getStoneLabel(availableStoneId)} disponibile nello Zaino.`
-      : `Serve ${neededLabels} nello Zaino.`;
+      ? heldMatch
+        ? `${getStoneLabel(availableStoneId)} tenuta dal Pokémon.`
+        : `${getStoneLabel(availableStoneId)} disponibile nello Zaino.`
+      : `Serve ${neededLabels} (tenuta dal Pokémon o nello Zaino).`;
 
     const allOptions: EvolutionReadinessOption[] = candidates.map((target) => ({
       targetSpecies: target,
@@ -1282,7 +1542,7 @@ export function getEvolutionReadiness(
       requiredLoyalty: null,
       summaryIt: stoneReady
         ? `${pokemon.nickname} può evolversi usando ${getStoneLabel(availableStoneId)}!`
-        : `${pokemon.nickname} richiede ${neededLabels} nello Zaino.`,
+        : `${pokemon.nickname} richiede ${neededLabels} (tenuta dal Pokémon o nello Zaino).`,
     };
   }
 
@@ -1354,8 +1614,8 @@ export function getEvolutionReadiness(
     };
   }
 
-  // Trade-only evolution
-  if (parsed.requiresTrade && parsed.speed === null) {
+  // Trade-only evolution (P2-M02: fonte canonica parseEvolutionRequirement)
+  if (evoReq.isTradeEvolution && parsed.speed === null) {
     const reasonIt = 'Richiede uno Scambio (o approvazione del Master).';
     const allOptions: EvolutionReadinessOption[] = candidates.map((target) => ({
       targetSpecies: target,
@@ -1476,7 +1736,6 @@ const TRADE_EVOLUTION_SPECS: Record<string, TradeEvolutionSpec> = {
   magmar: { isTradeEvolution: true, itemIds: ['magmatore'] },
   dusclops: { isTradeEvolution: true, itemIds: ['terrorpanno'] },
   clamperl: { isTradeEvolution: true, itemIds: ['dente-abissi', 'squama-abissi'] },
-  feebas: { isTradeEvolution: true, itemIds: ['squama-bella'] },
   spritzee: { isTradeEvolution: true, itemIds: ['bustina-aromi'] },
   swirlix: { isTradeEvolution: true, itemIds: ['dolcespuma'] },
   boldore: { isTradeEvolution: true, itemIds: [] },
@@ -1501,22 +1760,28 @@ export function parseEvolutionRequirement(
   itemsMap?: Record<string, ItemData>,
 ): EvolutionRequirement {
   const txt = (species.evolutionInfoIt ?? '').toLowerCase();
-  const canonical = TRADE_EVOLUTION_SPECS[species.id.toLowerCase()];
-  const isTradeEvolution = Boolean(canonical?.isTradeEvolution || txt.includes('scambio'));
+  const speciesIdLower = species.id.toLowerCase();
+  const isFeebas = speciesIdLower === 'feebas';
+  const canonical = TRADE_EVOLUTION_SPECS[speciesIdLower];
+  const isTradeEvolution = isFeebas
+    ? false
+    : Boolean(canonical?.isTradeEvolution || txt.includes('scambio'));
 
   const acceptedSet = new Set<string>();
-  if (canonical) {
-    for (const id of canonical.itemIds) {
-      acceptedSet.add(id);
+  if (!isFeebas) {
+    if (canonical) {
+      for (const id of canonical.itemIds) {
+        acceptedSet.add(id);
+      }
     }
-  }
-  for (const [itemId, labelIt] of Object.entries(TRADE_EVOLUTION_ITEM_LABELS_IT)) {
-    if (txt.includes(labelIt.toLowerCase()) || txt.includes(itemId)) {
-      acceptedSet.add(itemId);
+    for (const [itemId, labelIt] of Object.entries(TRADE_EVOLUTION_ITEM_LABELS_IT)) {
+      if (txt.includes(labelIt.toLowerCase()) || txt.includes(itemId)) {
+        acceptedSet.add(itemId);
+      }
     }
-  }
-  for (const stoneId of detectAcceptedStones(species)) {
-    acceptedSet.add(stoneId);
+    for (const stoneId of detectAcceptedStones(species)) {
+      acceptedSet.add(stoneId);
+    }
   }
 
   const acceptedItemIds = [...acceptedSet];
@@ -1577,31 +1842,40 @@ export function resolveEvolutionItemConsumption(
     STONE_LABEL_BY_ID[itemId] ??
     itemId;
 
+  const normalizeItemKey = (raw?: string | null): string => {
+    const norm = (raw ?? '').trim().toLowerCase().replace(/\s+/g, '-');
+    return norm === 'oval-stone' ? 'pietraovale' : norm;
+  };
+
   // 1. Prefer held item on the Pokémon
-  if (pokemon.heldItem && requirement.acceptedItemIds.includes(pokemon.heldItem)) {
+  const heldCanonical = normalizeItemKey(pokemon.heldItem);
+  if (heldCanonical && requirement.acceptedItemIds.includes(heldCanonical)) {
     return {
       canProceed: true,
       requirement,
       consumeHeldItem: true,
       consumeInventoryItemId: null,
-      matchedItemId: pokemon.heldItem,
-      matchedItemNameIt: getLabel(pokemon.heldItem),
+      matchedItemId: heldCanonical,
+      matchedItemNameIt: getLabel(heldCanonical),
       warning: null,
     };
   }
 
   // 2. Fallback to Trainer's inventory bag
-  for (const itemId of requirement.acceptedItemIds) {
-    if ((inventory?.[itemId] ?? 0) > 0) {
-      return {
-        canProceed: true,
-        requirement,
-        consumeHeldItem: false,
-        consumeInventoryItemId: itemId,
-        matchedItemId: itemId,
-        matchedItemNameIt: getLabel(itemId),
-        warning: null,
-      };
+  if (inventory) {
+    for (const [invKey, qty] of Object.entries(inventory)) {
+      const invCanonical = normalizeItemKey(invKey);
+      if (qty > 0 && requirement.acceptedItemIds.includes(invCanonical)) {
+        return {
+          canProceed: true,
+          requirement,
+          consumeHeldItem: false,
+          consumeInventoryItemId: invKey,
+          matchedItemId: invCanonical,
+          matchedItemNameIt: getLabel(invCanonical),
+          warning: null,
+        };
+      }
     }
   }
 
@@ -1617,4 +1891,3 @@ export function resolveEvolutionItemConsumption(
     warning: `${expectedNames} non trovato su ${pokemon.nickname} né nello Zaino: evoluzione comunque consentita come scelta narrativa / del Master.`,
   };
 }
-

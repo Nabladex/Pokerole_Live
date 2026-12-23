@@ -1680,12 +1680,12 @@ describe('Blocco 2.2-B: normalizzazione, transazioni atomiche e store locale', (
       endRes.firestoreFields['players.plr_alice.team'] as PokemonInstance[]
     )[0];
     expect(afterMon.trainingPoints).toBe(3);
-    // Transient flags cleared
-    expect(afterMon.flinched).toBe(false);
-    expect(afterMon.trappedRounds).toBe(0);
-    expect(afterMon.choiceLockedMoveId).toBeNull();
-    expect(afterMon.chargingMove).toBeNull();
-    expect(afterMon.outOfRange).toBeNull();
+    // Transient flags cleared via delete (P2-M15 Firestore-safe)
+    expect(afterMon.flinched).toBeUndefined();
+    expect(afterMon.trappedRounds).toBeUndefined();
+    expect(afterMon.choiceLockedMoveId).toBeUndefined();
+    expect(afterMon.chargingMove).toBeUndefined();
+    expect(afterMon.outOfRange).toBeUndefined();
     // Persistent HP, Will, lethalDamage, statuses preserved!
     expect(afterMon.currentHp).toBe(2);
     expect(afterMon.currentWill).toBe(1);
