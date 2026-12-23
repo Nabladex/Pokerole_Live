@@ -27,6 +27,7 @@ import {
   DEFAULT_ROOM_PLAYER_MONEY,
   addCaughtOrObtainedPokemonToLists,
   applyAddEggInRoomDoc,
+  applyAdjustEggDaysInRoomDoc,
   applyAwardBadgeInRoomDoc,
   applyAwardContestRibbonInRoomDoc,
   applyAwardRibbonInRoomDoc,
@@ -118,6 +119,7 @@ import {
 } from './roomHelpers';
 import {
   MASTER_NAME_RESERVED_ERROR,
+  adjustRoomEggDaysTransaction,
   advanceRoomRoundTransaction,
   applyRoomMedicineTransaction,
   buildFreshRoomDocument,
@@ -6861,5 +6863,199 @@ describe('Wave 3 — Blocco 3B: P9-M03 Medicina atomica in Stanza Live', () => {
 
     expect(failedTx.ok).toBe(false);
     expect(txUpdate).not.toHaveBeenCalled();
+  });
+});
+
+describe('Wave 3 — Blocco 3C-1: P8-C09 Uova atomiche & Riposo al Campo self-only in Live', () => {
+  function hasUndefinedValueDeep(value: unknown): boolean {
+    if (value === undefined) return true;
+    if (Array.isArray(value)) {
+      return value.some((item) => hasUndefinedValueDeep(item));
+    }
+    if (value && typeof value === 'object') {
+      return Object.values(value as Record<string, unknown>).some((v) =>
+        hasUndefinedValueDeep(v),
+      );
+    }
+    return false;
+  }
+
+  function makeEggAndCampRoom(): RoomDocument {
+    const masterMon = makeDummyPokemon('mon-egg-m1', 'Bulba', 4, false);
+    const playerMon = makeDummyPokemon('mon-egg-p2', 'Squirtle', 3, false);
+    const doc = buildFreshRoomDocument({
+      roomCode: 'EGG-1001',
+      hostId: 'master-1',
+      trainerName: 'Master',
+      trainerRank: 'rookie',
+      defenseMode: 'videogame',
+      patchId: 'init-egg-m1',
+      now: 1000,
+    });
+    doc.players['master-1'].team = [masterMon];
+    doc.players['player-2'] = {
+      playerId: 'player-2',
+      trainerName: 'Misty',
+      trainerRank: 'rookie',
+      role: 'player',
+      team: [playerMon],
+      pcBox: [],
+      money: DEFAULT_ROOM_PLAYER_MONEY,
+      inventory: { 'cibo-pokemon': 2 },
+      eggs: [
+        {
+          id: 'egg-1',
+          speciesId: 'bulbasaur',
+          label: 'Uovo di Bulbasaur',
+          totalDays: 5,
+          daysRemaining: 3,
+          createdAt: 1000,
+        },
+      ],
+      joinedAt: 1000,
+      updatedAt: 1000,
+      lastPatchId: 'init-p2',
+    };
+    return doc;
+  }
+
+  it('aggiorna atomicamente i giorni di un Uovo con clamping 0..60 e senza scritture su errore', async () => {
+    const room = makeEggAndCampRoom();
+
+    const helperRes = applyAdjustEggDaysInRoomDoc(
+      room,
+      'player-2',
+      'egg-1',
+      -5,
+      'egg-patch-1',
+      22000,
+    );
+    expect(helperRes.ok).toBe(true);
+    expect(helperRes.egg?.daysRemaining).toBe(0);
+    expect(helperRes.egg?.totalDays).toBe(5);
+    expect(helperRes.firestoreFields).toBeDefined();
+    expect(hasUndefinedValueDeep(helperRes.firestoreFields)).toBe(false);
+    expect(helperRes.firestoreFields?.['players.player-2.eggs']).toBeDefined();
+    expect(helperRes.firestoreFields?.['players.player-2.lastPatchId']).toBe(
+      'egg-patch-1',
+    );
+    expect(helperRes.firestoreFields?.updatedAt).toBe(22000);
+
+    const invalidDelta = applyAdjustEggDaysInRoomDoc(
+      room,
+      'player-2',
+      'egg-1',
+      Number.NaN,
+      'egg-patch-nan',
+      22001,
+    );
+    expect(invalidDelta.ok).toBe(false);
+    expect(invalidDelta.firestoreFields).toBeUndefined();
+
+    const txUpdate = vi.fn();
+    firestoreMocks.runTransaction.mockImplementationOnce(async (_db, callback) =>
+      callback({
+        get: async () => ({
+          exists: () => true,
+          data: () => room,
+        }),
+        update: txUpdate,
+      }),
+    );
+
+    const txRes = await adjustRoomEggDaysTransaction(
+      'EGG-1001',
+      'player-2',
+      'egg-1',
+      -1,
+      'egg-patch-2',
+    );
+    expect(txRes.ok).toBe(true);
+    expect(txRes.egg?.daysRemaining).toBe(2);
+    expect(txUpdate).toHaveBeenCalledTimes(1);
+    const written = (txUpdate.mock.calls[0]?.[1] ?? {}) as Record<string, unknown>;
+    expect(hasUndefinedValueDeep(written)).toBe(false);
+
+    const txUpdateMissing = vi.fn();
+    firestoreMocks.runTransaction.mockImplementationOnce(async (_db, callback) =>
+      callback({
+        get: async () => ({
+          exists: () => true,
+          data: () => room,
+        }),
+        update: txUpdateMissing,
+      }),
+    );
+    const missingRes = await adjustRoomEggDaysTransaction(
+      'EGG-1001',
+      'player-2',
+      'egg-missing',
+      -1,
+      'egg-patch-3',
+    );
+    expect(missingRes.ok).toBe(false);
+    expect(txUpdateMissing).not.toHaveBeenCalled();
+  });
+
+  it('consente a un Giocatore non-Master il Riposo al Campo solo sulla propria squadra in Live', async () => {
+    const room = makeEggAndCampRoom();
+    firestoreMocks.runTransaction.mockClear();
+
+    useRoomStore.setState({
+      roomCode: 'EGG-1001',
+      status: 'connected',
+      role: 'player',
+      playerId: 'player-2',
+      roomDoc: room,
+      errorMessage: null,
+    });
+
+    try {
+      const blockedOther = await useRoomStore.getState().runRoomGroupRest(
+        ['master-1'],
+        speciesMap,
+        { mode: 'camp', consumeFood: true },
+      );
+      expect(blockedOther.affectedCount).toBe(0);
+      expect(useRoomStore.getState().errorMessage).toBeTruthy();
+      expect(firestoreMocks.runTransaction).not.toHaveBeenCalled();
+
+      const blockedMixed = await useRoomStore.getState().runRoomGroupRest(
+        ['player-2', 'master-1'],
+        speciesMap,
+        { mode: 'camp', consumeFood: true },
+      );
+      expect(blockedMixed.affectedCount).toBe(0);
+      expect(firestoreMocks.runTransaction).not.toHaveBeenCalled();
+
+      const txUpdate = vi.fn();
+      firestoreMocks.runTransaction.mockImplementationOnce(async (_db, callback) =>
+        callback({
+          get: async () => ({
+            exists: () => true,
+            data: () => room,
+          }),
+          update: txUpdate,
+        }),
+      );
+
+      const allowedSelf = await useRoomStore.getState().runRoomGroupRest(
+        ['player-2'],
+        speciesMap,
+        { mode: 'camp', consumeFood: true },
+      );
+      expect(allowedSelf.affectedCount).toBe(1);
+      expect(allowedSelf.affectedNames).toContain('Misty');
+      expect(txUpdate).toHaveBeenCalledTimes(1);
+    } finally {
+      useRoomStore.setState({
+        roomCode: null,
+        status: 'disconnected',
+        role: 'player',
+        playerId: '',
+        roomDoc: null,
+        errorMessage: null,
+      });
+    }
   });
 });

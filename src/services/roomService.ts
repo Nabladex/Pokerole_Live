@@ -48,6 +48,7 @@ import { db, getRoomDocRef } from './firebase';
 import {
   DEFAULT_ROOM_PLAYER_MONEY,
   applyAddEggInRoomDoc,
+  applyAdjustEggDaysInRoomDoc,
   applyAdvanceExtendedCheckRoundInRoomDoc,
   applyAwardBadgeInRoomDoc,
   applyAwardContestRibbonInRoomDoc,
@@ -2317,6 +2318,34 @@ export async function removeRoomEggTransaction(
     if (!res.ok || !res.firestoreFields) return false;
     tx.update(ref, stripUndefined(res.firestoreFields));
     return true;
+  });
+}
+
+export async function adjustRoomEggDaysTransaction(
+  roomCode: string,
+  targetPlayerId: string,
+  eggId: string,
+  delta: number,
+  nextPatchId: string = generatePatchId(),
+): Promise<{ ok: boolean; egg?: PokemonEgg; reason?: string }> {
+  const ref = getRoomDocRef(normalizeRoomCode(roomCode));
+  return runTransaction(db, async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists()) return { ok: false, reason: 'Stanza non trovata.' };
+    const doc = normalizeRoomDocument(snap.data() as RoomDocument);
+    const res = applyAdjustEggDaysInRoomDoc(
+      doc,
+      targetPlayerId,
+      eggId,
+      delta,
+      nextPatchId,
+      Date.now(),
+    );
+    if (!res.ok || !res.firestoreFields) {
+      return { ok: false, reason: res.reason };
+    }
+    tx.update(ref, stripUndefined(res.firestoreFields));
+    return { ok: true, egg: res.egg };
   });
 }
 

@@ -6979,6 +6979,54 @@ export function applyRemoveEggInRoomDoc(
   };
 }
 
+export function applyAdjustEggDaysInRoomDoc(
+  roomDoc: RoomDocument,
+  targetPlayerId: string,
+  eggId: string,
+  delta: number,
+  patchId: string = generatePatchId(),
+  now: number = Date.now(),
+): {
+  ok: boolean;
+  egg?: PokemonEgg;
+  reason?: string;
+  firestoreFields?: Record<string, unknown>;
+} {
+  if (!Number.isFinite(delta)) {
+    return { ok: false, reason: 'Variazione giorni non valida.' };
+  }
+  const normalized = normalizeRoomDocument(roomDoc);
+  const entry = normalized.players[targetPlayerId];
+  if (!entry) return { ok: false, reason: 'Giocatore non trovato nella stanza.' };
+  const prevEggs = entry.eggs ?? [];
+  let updatedEgg: PokemonEgg | undefined;
+  const safeDelta = Math.trunc(delta);
+  const nextEggs = prevEggs.map((egg) => {
+    if (egg.id !== eggId) return egg;
+    const nextDays = Math.min(60, Math.max(0, egg.daysRemaining + safeDelta));
+    const nextTotal = Math.min(60, Math.max(egg.totalDays, nextDays, 1));
+    updatedEgg = {
+      ...egg,
+      daysRemaining: nextDays,
+      totalDays: nextTotal,
+    };
+    return updatedEgg;
+  });
+  if (!updatedEgg) {
+    return { ok: false, reason: 'Uovo non trovato.' };
+  }
+  return {
+    ok: true,
+    egg: updatedEgg,
+    firestoreFields: stripUndefined({
+      [`players.${targetPlayerId}.eggs`]: nextEggs,
+      [`players.${targetPlayerId}.updatedAt`]: now,
+      [`players.${targetPlayerId}.lastPatchId`]: patchId,
+      updatedAt: now,
+    }),
+  };
+}
+
 export function applyHatchEggInRoomDoc(
   roomDoc: RoomDocument,
   targetPlayerId: string,

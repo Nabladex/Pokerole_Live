@@ -1,8 +1,9 @@
-import { useId, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { Archive, ArrowUpCircle, Pencil, Sparkles, Swords } from 'lucide-react';
 import {
   STATUS_LABELS_IT,
   getEffectiveAttributeMax,
+  getEffectiveAttributeMin,
   type EvolutionReadinessResult,
   type calculateDerivedStats,
 } from '../engine';
@@ -78,10 +79,21 @@ export function PlayerSummarySheet({
 }: PlayerSummarySheetProps) {
   const [tab, setTab] = useState<'stats' | 'moves'>('stats');
   const baseId = useId();
+  const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const statuses = pokemon.statuses ?? [];
+  const knownMoveIds = pokemon.knownMoveIds ?? [];
+  const skills = pokemon.skills ?? {};
+  const socialAttributes = pokemon.socialAttributes ?? {
+    tough: 1,
+    cool: 1,
+    beauty: 1,
+    cute: 1,
+    clever: 1,
+  };
+  const safeMaxHp = Math.max(0, derived.maxHp);
+  const clampedHp = Math.min(safeMaxHp, Math.max(0, pokemon.currentHp));
   const ratio =
-    derived.maxHp > 0
-      ? Math.max(0, Math.min(1, pokemon.currentHp / derived.maxHp))
-      : 0;
+    safeMaxHp > 0 ? Math.max(0, Math.min(1, clampedHp / safeMaxHp)) : 0;
   const hpColorVar =
     ratio > 0.5
       ? 'var(--pr-hp-high)'
@@ -91,12 +103,30 @@ export function PlayerSummarySheet({
   const ability = data.abilitiesMap[pokemon.abilityId];
   const trainedSkills = skillGroups
     .flatMap((g) => g.items)
-    .filter((s) => (pokemon.skills[s.key] ?? 0) > 0);
+    .filter((s) => (skills[s.key] ?? 0) > 0);
 
   const tabs = [
     { id: 'stats', label: 'Statistiche' },
     { id: 'moves', label: 'Mosse' },
   ] as const;
+
+  const handleTabKeyDown = (
+    e: React.KeyboardEvent<HTMLButtonElement>,
+    idx: number,
+  ) => {
+    let nextIdx: number | null = null;
+    if (e.key === 'ArrowRight') nextIdx = (idx + 1) % tabs.length;
+    else if (e.key === 'ArrowLeft')
+      nextIdx = (idx - 1 + tabs.length) % tabs.length;
+    else if (e.key === 'Home') nextIdx = 0;
+    else if (e.key === 'End') nextIdx = tabs.length - 1;
+    if (nextIdx === null) return;
+    e.preventDefault();
+    const nextTab = tabs[nextIdx];
+    if (!nextTab) return;
+    setTab(nextTab.id);
+    tabRefs.current[nextIdx]?.focus();
+  };
 
   return (
     <section
@@ -274,8 +304,8 @@ export function PlayerSummarySheet({
             role="progressbar"
             aria-label={`PS di ${pokemon.nickname}`}
             aria-valuemin={0}
-            aria-valuemax={derived.maxHp}
-            aria-valuenow={pokemon.currentHp}
+            aria-valuemax={safeMaxHp}
+            aria-valuenow={clampedHp}
             className="pr-hp-track h-2.5"
           >
             <div
@@ -319,14 +349,14 @@ export function PlayerSummarySheet({
                 {pokemon.currentWill}/{derived.maxWill}
               </span>
             </span>
-            {pokemon.statuses.length === 0 ? (
+            {statuses.length === 0 ? (
               <span className="text-xs text-[var(--pr-text-subtle)]">
                 Nessuno stato alterato
               </span>
             ) : (
-              pokemon.statuses.map((st) => (
+              statuses.map((st, idx) => (
                 <span
-                  key={st.id}
+                  key={`${st.id}-${idx}`}
                   className="inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-xs font-semibold"
                   style={{
                     color: 'var(--pr-accent-gold)',
@@ -337,7 +367,7 @@ export function PlayerSummarySheet({
                   }}
                 >
                   <StatusIcon status={st.id} size={13} className="shrink-0" />
-                  {STATUS_LABELS_IT[st.id]}
+                  {STATUS_LABELS_IT[st.id] ?? st.id}
                 </span>
               ))
             )}
@@ -349,16 +379,21 @@ export function PlayerSummarySheet({
           aria-label="Sezioni della scheda"
           className="flex border-b border-[var(--pr-border)]"
         >
-          {tabs.map((t) => (
+          {tabs.map((t, idx) => (
             <button
               key={t.id}
+              ref={(el) => {
+                tabRefs.current[idx] = el;
+              }}
               type="button"
               role="tab"
               id={`${baseId}-tab-${t.id}`}
               aria-selected={tab === t.id}
               aria-controls={`${baseId}-panel-${t.id}`}
+              tabIndex={tab === t.id ? 0 : -1}
               data-summary-tab
               onClick={() => setTab(t.id)}
+              onKeyDown={(e) => handleTabKeyDown(e, idx)}
               className={`min-h-11 flex-1 border-b-2 px-4 text-sm font-semibold transition-colors sm:flex-none ${
                 tab === t.id
                   ? 'border-[var(--pr-accent-crimson)] text-[var(--pr-text)]'
@@ -387,7 +422,7 @@ export function PlayerSummarySheet({
                 readOnly
                 label={label}
                 value={pokemon.attributes[key]}
-                min={species.attributes[key].min}
+                min={getEffectiveAttributeMin(pokemon, species, key)}
                 max={getEffectiveAttributeMax(species, pokemon.rank, key)}
               />
             ))}
@@ -399,7 +434,7 @@ export function PlayerSummarySheet({
             </h3>
             {socialAttrs.map(({ key, label }) => {
               const contestColor = COREBOOK_CONTEST_COLORS[key];
-              const value = pokemon.socialAttributes[key];
+              const value = socialAttributes[key] ?? 1;
               return (
                 <div
                   key={key}
@@ -454,7 +489,7 @@ export function PlayerSummarySheet({
                   key={s.key}
                   readOnly
                   label={s.label}
-                  value={pokemon.skills[s.key] ?? 0}
+                  value={skills[s.key] ?? 0}
                   min={0}
                   max={skillLimit}
                 />
@@ -472,7 +507,7 @@ export function PlayerSummarySheet({
                       key={s.key}
                       readOnly
                       label={s.label}
-                      value={pokemon.skills[s.key] ?? 0}
+                      value={skills[s.key] ?? 0}
                       min={0}
                       max={skillLimit}
                     />
@@ -488,22 +523,41 @@ export function PlayerSummarySheet({
           aria-labelledby={`${baseId}-tab-moves`}
           hidden={tab !== 'moves'}
         >
-          {pokemon.knownMoveIds.length === 0 ? (
+          {knownMoveIds.length === 0 ? (
             <p className="text-sm text-[var(--pr-text-muted)]">
               Nessuna mossa conosciuta.
             </p>
           ) : (
             <ul className="grid gap-2.5 sm:grid-cols-2">
-              {pokemon.knownMoveIds.map((id) => {
+              {knownMoveIds.map((id, idx) => {
                 const mv = data.movesMap[id];
-                if (!mv) return null;
+                if (!mv) {
+                  return (
+                    <li
+                      key={`${id}-${idx}`}
+                      className="rounded-xl border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/10 p-3"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="truncate font-mono-num text-sm font-bold text-[var(--pr-text)]">
+                          {id}
+                        </span>
+                        <span className="shrink-0 rounded-md border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-surface)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-gold)]">
+                          Mossa legacy
+                        </span>
+                      </div>
+                      <p className="mt-1 text-xs text-[var(--pr-text-muted)]">
+                        ID mossa non presente nel database corrente.
+                      </p>
+                    </li>
+                  );
+                }
                 const color =
                   COREBOOK_TYPE_COLORS[mv.type] ??
                   data.typeChart[mv.type]?.color ??
                   '#94a3b8';
                 return (
                   <li
-                    key={id}
+                    key={`${id}-${idx}`}
                     style={{
                       borderColor: `color-mix(in oklab, ${color} 55%, var(--pr-border))`,
                       backgroundColor: `color-mix(in oklab, ${color} 11%, var(--pr-surface))`,

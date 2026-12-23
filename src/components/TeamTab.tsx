@@ -50,7 +50,6 @@ import {
   learnMoveOvercomeLimits,
   normalizeTrainer,
   parseEvolutionInfo,
-  parseEvolutionRequirement,
   rankUpPokemon,
   rememberMoveWithTp,
   resolveEvolutionItemConsumption,
@@ -198,6 +197,144 @@ function hpFillColor(pct: number): string {
   return 'var(--pr-hp-low)';
 }
 
+function clampInt(
+  raw: string,
+  min: number,
+  max: number,
+  fallback: number,
+): number {
+  const trimmed = raw.trim();
+  if (!trimmed) return fallback;
+  const parsed = Number(trimmed);
+  if (!Number.isFinite(parsed)) return fallback;
+  return Math.min(max, Math.max(min, Math.trunc(parsed)));
+}
+
+const BRANCH_TARGET_EVO_ITEMS: Record<string, string[]> = {
+  vaporeon: ['pietraidrica'],
+  jolteon: ['pietratuono'],
+  flareon: ['pietrafocaia'],
+  leafeon: ['pietrafoglia'],
+  glaceon: ['pietragelo'],
+  espeon: [],
+  umbreon: [],
+  sylveon: [],
+  vileplume: ['pietrafoglia'],
+  bellossom: ['pietrasolare'],
+  poliwrath: ['pietraidrica'],
+  politoed: ['roccia-di-re'],
+  slowbro: [],
+  slowking: ['roccia-di-re'],
+  huntail: ['dente-abissi'],
+  gorebyss: ['squama-abissi'],
+  gardevoir: [],
+  gallade: ['pietralbore'],
+  glalie: [],
+  froslass: ['pietralbore'],
+};
+
+function normalizeEvolutionItemKey(raw?: string | null): string {
+  const norm = (raw ?? '').trim().toLowerCase().replace(/\s+/g, '-');
+  return norm === 'oval-stone' ? 'pietraovale' : norm;
+}
+
+function resolveTargetEvolutionItemStatus(
+  pokemon: PokemonInstance,
+  species: PokemonSpecies,
+  targetSpeciesId: string,
+  inventory: Record<string, number> | undefined,
+  itemsMap: Record<string, ItemData>,
+) {
+  const base = resolveEvolutionItemConsumption(
+    pokemon,
+    species,
+    inventory,
+    itemsMap,
+  );
+  const targetKey = targetSpeciesId.trim().toLowerCase();
+  const branchItems = targetKey ? BRANCH_TARGET_EVO_ITEMS[targetKey] : undefined;
+  if (branchItems === undefined) {
+    return base;
+  }
+  const filteredAccepted =
+    branchItems.length === 0
+      ? []
+      : base.requirement.acceptedItemIds.filter((id) =>
+          branchItems.includes(id),
+        );
+  const effectiveAccepted =
+    filteredAccepted.length > 0 ? filteredAccepted : branchItems;
+
+  const getLabel = (itemId: string): string =>
+    itemsMap[itemId]?.nameIt ?? itemId;
+  const requiredItemId = effectiveAccepted[0];
+  const requiredItemNameIt = requiredItemId
+    ? getLabel(requiredItemId)
+    : undefined;
+  const nextRequirement = {
+    isTradeEvolution:
+      base.requirement.isTradeEvolution &&
+      (effectiveAccepted.length > 0 ||
+        base.requirement.acceptedItemIds.length === 0),
+    ...(requiredItemId ? { requiredItemId } : {}),
+    ...(requiredItemNameIt ? { requiredItemNameIt } : {}),
+    acceptedItemIds: effectiveAccepted,
+  };
+
+  if (effectiveAccepted.length === 0) {
+    return {
+      canProceed: true,
+      requirement: nextRequirement,
+      consumeHeldItem: false,
+      consumeInventoryItemId: null,
+      matchedItemId: null,
+      matchedItemNameIt: null,
+      warning: null,
+    };
+  }
+
+  const heldCanonical = normalizeEvolutionItemKey(pokemon.heldItem);
+  if (heldCanonical && effectiveAccepted.includes(heldCanonical)) {
+    return {
+      canProceed: true,
+      requirement: nextRequirement,
+      consumeHeldItem: true,
+      consumeInventoryItemId: null,
+      matchedItemId: heldCanonical,
+      matchedItemNameIt: getLabel(heldCanonical),
+      warning: null,
+    };
+  }
+
+  if (inventory) {
+    for (const [invKey, qty] of Object.entries(inventory)) {
+      const invCanonical = normalizeEvolutionItemKey(invKey);
+      if (qty > 0 && effectiveAccepted.includes(invCanonical)) {
+        return {
+          canProceed: true,
+          requirement: nextRequirement,
+          consumeHeldItem: false,
+          consumeInventoryItemId: invKey,
+          matchedItemId: invCanonical,
+          matchedItemNameIt: getLabel(invCanonical),
+          warning: null,
+        };
+      }
+    }
+  }
+
+  const expectedNames = effectiveAccepted.map(getLabel).join(' / ');
+  return {
+    canProceed: true,
+    requirement: nextRequirement,
+    consumeHeldItem: false,
+    consumeInventoryItemId: null,
+    matchedItemId: null,
+    matchedItemNameIt: null,
+    warning: `${expectedNames} non trovato su ${pokemon.nickname} né nello Zaino: evoluzione comunque consentita come scelta narrativa / del Master.`,
+  };
+}
+
 interface CorebookStatRowProps {
   label: string;
   value: number;
@@ -227,9 +364,10 @@ function CorebookStatRow({
 }: CorebookStatRowProps) {
   const canDec = value > min;
   const canInc = canIncrement && value < max;
+  const baseDotValue = Math.max(0, value - bonus);
 
   return (
-    <div className="flex items-center justify-between gap-2 rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface)] px-3 py-2">
+    <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface)] px-3 py-2">
       <div className="flex min-w-0 items-center gap-2">
         {icon && <span className="shrink-0">{icon}</span>}
         <span className="truncate text-sm font-medium text-[var(--pr-text)]">
@@ -242,12 +380,12 @@ function CorebookStatRow({
         )}
       </div>
 
-      <div className="flex shrink-0 items-center gap-2">
+      <div className="flex flex-wrap items-center justify-end gap-2">
         <StatDots
-          value={value}
+          value={baseDotValue}
           max={max}
           bonus={bonus}
-          totalSlots={Math.max(5, max, value + bonus)}
+          totalSlots={Math.max(5, max, value)}
           size="sm"
           interactive={Boolean(onSelect)}
           onSelect={onSelect}
@@ -340,30 +478,28 @@ export function TeamTab({ data }: TeamTabProps) {
   );
   const addRoomEgg = useRoomStore((s) => s.addRoomEgg);
   const removeRoomEgg = useRoomStore((s) => s.removeRoomEgg);
+  const adjustRoomEggDays = useRoomStore((s) => s.adjustRoomEggDays);
   const hatchRoomEgg = useRoomStore((s) => s.hatchRoomEgg);
-  const markRoomPokedexCaught = useRoomStore((s) => s.markRoomPokedexCaught);
+  const runRoomGroupRest = useRoomStore((s) => s.runRoomGroupRest);
 
   const isLive = Boolean(
     roomCode &&
       roomDoc &&
       (roomStatus === 'connected' || roomStatus === 'reconnecting'),
   );
+  const isMasterControl = isLive ? roomRole === 'master' : uiRole === 'master';
   const activeDefenseMode =
     isLive && roomDoc ? roomDoc.defenseMode : defenseMode;
   const lockManualPokedexAdd = isLive
     ? roomDoc?.arena?.lockManualPokedexAdd
     : arena.lockManualPokedexAdd;
   const isPokedexAddLocked =
-    Boolean(lockManualPokedexAdd) &&
-    roomStatus === 'connected' &&
-    roomRole !== 'master';
+    Boolean(lockManualPokedexAdd) && isLive && roomRole !== 'master';
   const [activeSubTab, setActiveSubTab] = useState<
     'squadra' | 'box' | 'uova' | 'compagni'
   >('squadra');
   const effectiveSubTab =
-    activeSubTab === 'compagni' && roomStatus !== 'connected'
-      ? 'squadra'
-      : activeSubTab;
+    activeSubTab === 'compagni' && !isLive ? 'squadra' : activeSubTab;
   const [editAccordions, setEditAccordions] = useState<{
     identity: boolean;
     stats: boolean;
@@ -399,6 +535,15 @@ export function TeamTab({ data }: TeamTabProps) {
       for (const ref of roomDoc.arena.battlefield?.extraDefenderIds ?? []) {
         addRef(ref);
       }
+      for (const ref of roomDoc.arena.battlefield?.allySideIds ?? []) {
+        addRef(ref);
+      }
+      for (const ref of roomDoc.arena.battlefield?.foeSideIds ?? []) {
+        addRef(ref);
+      }
+      for (const entry of roomDoc.arena.turnTracker?.entries ?? []) {
+        addRef(entry.refId);
+      }
     } else {
       if (arena.attackerId) ids.add(arena.attackerId);
       if (arena.defenderId) ids.add(arena.defenderId);
@@ -407,6 +552,15 @@ export function TeamTab({ data }: TeamTabProps) {
       }
       for (const id of arena.battlefield?.extraDefenderIds ?? []) {
         ids.add(id);
+      }
+      for (const id of arena.battlefield?.allySideIds ?? []) {
+        ids.add(id);
+      }
+      for (const id of arena.battlefield?.foeSideIds ?? []) {
+        ids.add(id);
+      }
+      for (const entry of arena.turnTracker?.entries ?? []) {
+        if (entry.refId) ids.add(entry.refId);
       }
     }
     return ids;
@@ -455,24 +609,32 @@ export function TeamTab({ data }: TeamTabProps) {
     ? activeArenaInstanceIds.has(selectedPokemon.instanceId)
     : false;
 
+  const roomScopeKey = roomCode ?? 'local';
+  const selectionScopeKey = `${roomScopeKey}::${selectedPokemon?.instanceId ?? 'none'}`;
+
   const [addModalOpen, setAddModalOpen] = useState(false);
   const [movesModalOpen, setMovesModalOpen] = useState(false);
   const [evolveModalOpen, setEvolveModalOpen] = useState(false);
   const [evolveTargetId, setEvolveTargetId] = useState<string>('');
   const [evolveTpCost, setEvolveTpCost] = useState<number>(30);
+  const [evolveTpCostDraft, setEvolveTpCostDraft] = useState<string>('30');
   const [trainAttr, setTrainAttr] = useState<PhysicalAttributeKey>('strength');
   const [trainSkill, setTrainSkill] = useState<PokemonSkillKey>('athletic');
   const [daycareDays, setDaycareDays] = useState<number>(1);
+  const [daycareDaysDraft, setDaycareDaysDraft] = useState<string>('1');
   const [consumeCampFood, setConsumeCampFood] = useState<boolean>(true);
-  const [outOfCombatNotice, setOutOfCombatNotice] = useState<string | null>(
-    null,
-  );
+  const [campRestBusy, setCampRestBusy] = useState<boolean>(false);
+  const [outOfCombatNoticeState, setOutOfCombatNoticeState] = useState<{
+    scope: string;
+    text: string;
+  } | null>(null);
   const [centerIncludePcBox, setCenterIncludePcBox] = useState<boolean>(false);
   const [centerRechargeKeyStone, setCenterRechargeKeyStone] =
     useState<boolean>(true);
   const [centerOptionsOpen, setCenterOptionsOpen] = useState<boolean>(false);
   const [centerBusy, setCenterBusy] = useState<boolean>(false);
-  const [centerNotice, setCenterNotice] = useState<{
+  const [centerNoticeState, setCenterNoticeState] = useState<{
+    scope: string;
     ok: boolean;
     text: string;
   } | null>(null);
@@ -483,9 +645,11 @@ export function TeamTab({ data }: TeamTabProps) {
   const [eggSpeciesPickerOpen, setEggSpeciesPickerOpen] =
     useState<boolean>(false);
   const [eggTotalDays, setEggTotalDays] = useState<number>(5);
+  const [eggTotalDaysDraft, setEggTotalDaysDraft] = useState<string>('5');
   const [eggNotes, setEggNotes] = useState<string>('');
   const [eggBusy, setEggBusy] = useState<boolean>(false);
-  const [eggNotice, setEggNotice] = useState<{
+  const [eggNoticeState, setEggNoticeState] = useState<{
+    scope: string;
     ok: boolean;
     text: string;
   } | null>(null);
@@ -507,7 +671,8 @@ export function TeamTab({ data }: TeamTabProps) {
   const injuredPokemonCount = useMemo(
     () =>
       team.filter(
-        (pkmn) => (pkmn.lethalDamage ?? 0) > 0 || pkmn.statuses.length > 0,
+        (pkmn) =>
+          (pkmn.lethalDamage ?? 0) > 0 || (pkmn.statuses ?? []).length > 0,
       ).length,
     [team],
   );
@@ -517,22 +682,95 @@ export function TeamTab({ data }: TeamTabProps) {
   const [vitaminBusy, setVitaminBusy] = useState<boolean>(false);
   const [masterVitaminOverride, setMasterVitaminOverride] =
     useState<boolean>(false);
-  const [progressionNotice, setProgressionNotice] = useState<string | null>(null);
+  const [progressionNoticeState, setProgressionNoticeState] = useState<{
+    scope: string;
+    text: string;
+  } | null>(null);
   const [pcBoxBusy, setPcBoxBusy] = useState(false);
   const [swapTargetBoxId, setSwapTargetBoxId] = useState<string | null>(null);
   const [confirmReleaseBoxId, setConfirmReleaseBoxId] = useState<string | null>(
     null,
   );
-  const [pcBoxNotice, setPcBoxNotice] = useState<{
+  const [pcBoxNoticeState, setPcBoxNoticeState] = useState<{
+    scope: string;
     ok: boolean;
     text: string;
   } | null>(null);
-  const [overcomeError, setOvercomeError] = useState<string | null>(null);
+  const [overcomeErrorState, setOvercomeErrorState] = useState<{
+    scope: string;
+    text: string;
+  } | null>(null);
   const [isEditMode, setIsEditMode] = useState(false);
-  const [rankUpBanner, setRankUpBanner] = useState<RankUpResult | null>(null);
-  const [statusFeedback, setStatusFeedback] = useState<string | null>(null);
+  const [rankUpBannerState, setRankUpBannerState] = useState<{
+    scope: string;
+    result: RankUpResult;
+  } | null>(null);
+  const [statusFeedbackState, setStatusFeedbackState] = useState<{
+    scope: string;
+    text: string;
+  } | null>(null);
   const [statusToAdd, setStatusToAdd] = useState<StatusAilmentId>('paralysis');
   const [spendTpOnRankUp, setSpendTpOnRankUp] = useState(false);
+  const [armedDeleteScopeKey, setArmedDeleteScopeKey] = useState<string | null>(
+    null,
+  );
+  const deleteConfirmTimerRef = useRef<number | null>(null);
+
+  const outOfCombatNotice =
+    outOfCombatNoticeState?.scope === roomScopeKey
+      ? outOfCombatNoticeState.text
+      : null;
+  const setOutOfCombatNotice = (text: string | null) =>
+    setOutOfCombatNoticeState(text ? { scope: roomScopeKey, text } : null);
+
+  const centerNotice =
+    centerNoticeState?.scope === roomScopeKey ? centerNoticeState : null;
+  const setCenterNotice = (notice: { ok: boolean; text: string } | null) =>
+    setCenterNoticeState(notice ? { scope: roomScopeKey, ...notice } : null);
+
+  const eggNotice =
+    eggNoticeState?.scope === roomScopeKey ? eggNoticeState : null;
+  const setEggNotice = (notice: { ok: boolean; text: string } | null) =>
+    setEggNoticeState(notice ? { scope: roomScopeKey, ...notice } : null);
+
+  const pcBoxNotice =
+    pcBoxNoticeState?.scope === roomScopeKey ? pcBoxNoticeState : null;
+  const setPcBoxNotice = (notice: { ok: boolean; text: string } | null) =>
+    setPcBoxNoticeState(notice ? { scope: roomScopeKey, ...notice } : null);
+
+  const progressionNotice =
+    progressionNoticeState?.scope === selectionScopeKey
+      ? progressionNoticeState.text
+      : null;
+  const setProgressionNotice = (text: string | null) =>
+    setProgressionNoticeState(text ? { scope: selectionScopeKey, text } : null);
+
+  const overcomeError =
+    overcomeErrorState?.scope === selectionScopeKey
+      ? overcomeErrorState.text
+      : null;
+  const setOvercomeError = (text: string | null) =>
+    setOvercomeErrorState(text ? { scope: selectionScopeKey, text } : null);
+
+  const rankUpBanner =
+    rankUpBannerState?.scope === selectionScopeKey
+      ? rankUpBannerState.result
+      : null;
+  const setRankUpBanner = (result: RankUpResult | null) =>
+    setRankUpBannerState(result ? { scope: selectionScopeKey, result } : null);
+
+  const statusFeedback =
+    statusFeedbackState?.scope === selectionScopeKey
+      ? statusFeedbackState.text
+      : null;
+  const setStatusFeedback = (text: string | null) =>
+    setStatusFeedbackState(text ? { scope: selectionScopeKey, text } : null);
+
+  const effectiveMasterVitaminOverride =
+    isMasterControl && masterVitaminOverride;
+  const isDeleteArmed = Boolean(
+    selectedPokemon && armedDeleteScopeKey === selectionScopeKey,
+  );
 
   // Add Pokémon Modal state
   const [newSpeciesId, setNewSpeciesId] = useState<string>(
@@ -558,6 +796,8 @@ export function TeamTab({ data }: TeamTabProps) {
   const addDialogRef = useRef<HTMLDialogElement>(null);
   const movesDialogRef = useRef<HTMLDialogElement>(null);
   const evolveDialogRef = useRef<HTMLDialogElement>(null);
+  const subTabRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const subTabsBaseId = useId();
   const addTitleId = useId();
   const movesTitleId = useId();
   const evolveTitleId = useId();
@@ -565,6 +805,26 @@ export function TeamTab({ data }: TeamTabProps) {
   const moveTypeId = useId();
   const moveCategoryId = useId();
   const moveRankId = useId();
+
+  const isMovesDialogOpen = movesModalOpen && Boolean(selectedPokemon);
+  const isEvolveDialogOpen = evolveModalOpen && Boolean(selectedPokemon);
+
+  useEffect(() => {
+    if (isMasterControl || !masterVitaminOverride) return;
+    const rafId = window.requestAnimationFrame(() => {
+      setMasterVitaminOverride(false);
+    });
+    return () => window.cancelAnimationFrame(rafId);
+  }, [isMasterControl, masterVitaminOverride]);
+
+  useEffect(() => {
+    return () => {
+      if (deleteConfirmTimerRef.current !== null) {
+        window.clearTimeout(deleteConfirmTimerRef.current);
+        deleteConfirmTimerRef.current = null;
+      }
+    };
+  }, []);
 
   useEffect(() => {
     const d = addDialogRef.current;
@@ -576,16 +836,65 @@ export function TeamTab({ data }: TeamTabProps) {
   useEffect(() => {
     const d = movesDialogRef.current;
     if (!d) return;
-    if (movesModalOpen && !d.open) d.showModal();
-    else if (!movesModalOpen && d.open) d.close();
-  }, [movesModalOpen]);
+    if (isMovesDialogOpen && !d.open) d.showModal();
+    else if (!isMovesDialogOpen && d.open) d.close();
+  }, [isMovesDialogOpen]);
 
   useEffect(() => {
     const d = evolveDialogRef.current;
     if (!d) return;
-    if (evolveModalOpen && !d.open) d.showModal();
-    else if (!evolveModalOpen && d.open) d.close();
-  }, [evolveModalOpen]);
+    if (isEvolveDialogOpen && !d.open) d.showModal();
+    else if (!isEvolveDialogOpen && d.open) d.close();
+  }, [isEvolveDialogOpen]);
+
+  const clearDeleteConfirmTimer = () => {
+    if (deleteConfirmTimerRef.current !== null) {
+      window.clearTimeout(deleteConfirmTimerRef.current);
+      deleteConfirmTimerRef.current = null;
+    }
+  };
+
+  const handleDeleteSelectedPokemon = () => {
+    if (!selectedPokemon || isSelectedInArena) return;
+    if (armedDeleteScopeKey !== selectionScopeKey) {
+      clearDeleteConfirmTimer();
+      setArmedDeleteScopeKey(selectionScopeKey);
+      deleteConfirmTimerRef.current = window.setTimeout(() => {
+        setArmedDeleteScopeKey(null);
+        deleteConfirmTimerRef.current = null;
+      }, 5000);
+      return;
+    }
+    clearDeleteConfirmTimer();
+    setArmedDeleteScopeKey(null);
+    setMovesModalOpen(false);
+    setEvolveModalOpen(false);
+    removePokemonFromTeam(selectedPokemon.instanceId);
+  };
+
+  const visibleSubTabs: Array<'squadra' | 'box' | 'uova' | 'compagni'> = isLive
+    ? ['squadra', 'box', 'uova', 'compagni']
+    : ['squadra', 'box', 'uova'];
+
+  const handleSubTabKeyDown = (
+    e: React.KeyboardEvent<HTMLButtonElement>,
+    currentId: 'squadra' | 'box' | 'uova' | 'compagni',
+  ) => {
+    const idx = visibleSubTabs.indexOf(currentId);
+    if (idx < 0) return;
+    let nextIdx: number | null = null;
+    if (e.key === 'ArrowRight') nextIdx = (idx + 1) % visibleSubTabs.length;
+    else if (e.key === 'ArrowLeft')
+      nextIdx = (idx - 1 + visibleSubTabs.length) % visibleSubTabs.length;
+    else if (e.key === 'Home') nextIdx = 0;
+    else if (e.key === 'End') nextIdx = visibleSubTabs.length - 1;
+    if (nextIdx === null) return;
+    e.preventDefault();
+    const nextTabId = visibleSubTabs[nextIdx];
+    if (!nextTabId) return;
+    setActiveSubTab(nextTabId);
+    subTabRefs.current[nextIdx]?.focus();
+  };
 
   const handleOpenAddModal = () => {
     if (isPokedexAddLocked) return;
@@ -611,20 +920,18 @@ export function TeamTab({ data }: TeamTabProps) {
 
   const handleCreatePokemon = (e: React.FormEvent) => {
     e.preventDefault();
+    if (isPokedexAddLocked) return;
     const sp = data.speciesMap[newSpeciesId];
     if (!sp) return;
     const created = createPokemonFromSpecies(sp, newRank, data.movesMap, {
       nickname: newNickname,
       abilityId: newAbilityId,
-      defenseMode,
+      defenseMode: activeDefenseMode,
     });
     const res = addPokemonToTeam(created);
     if (!res.ok) {
       setStatusFeedback(res.reason ?? 'Squadra al completo.');
     } else {
-      if (isLive && roomPlayerId) {
-        void markRoomPokedexCaught([created.speciesId], roomPlayerId);
-      }
       setRankUpBanner(null);
       setAddModalOpen(false);
     }
@@ -645,7 +952,6 @@ export function TeamTab({ data }: TeamTabProps) {
           const msg = `🏥 Centro Pokémon: ${res.totalHealedCount} Pokémon curati al 100% (PS, PV, stati e Danni Letali azzerati)${centerIncludePcBox ? ' · incluso Box PC' : ''}${centerRechargeKeyStone ? ' · Pietrachiave 10/10' : ''}.`;
           setCenterNotice({ ok: true, text: msg });
           setOutOfCombatNotice(msg);
-          void appendRoomLog('info', msg);
         } else {
           setCenterNotice({
             ok: false,
@@ -678,7 +984,7 @@ export function TeamTab({ data }: TeamTabProps) {
     const label =
       eggLabel.trim() ||
       (linkedSpecies ? `Uovo di ${linkedSpecies.name}` : 'Uovo Misterioso');
-    const totalDays = Math.max(1, Math.floor(eggTotalDays) || 5);
+    const totalDays = Math.min(60, Math.max(1, Math.trunc(eggTotalDays) || 5));
     const notes = eggNotes.trim() || undefined;
 
     if (isLive) {
@@ -700,6 +1006,7 @@ export function TeamTab({ data }: TeamTabProps) {
           setEggSpeciesId('');
           setEggSpeciesPickerOpen(false);
           setEggTotalDays(5);
+          setEggTotalDaysDraft('5');
           setEggNotes('');
           setAddEggFormOpen(false);
           setEggsPanelOpen(true);
@@ -727,17 +1034,38 @@ export function TeamTab({ data }: TeamTabProps) {
       setEggSpeciesId('');
       setEggSpeciesPickerOpen(false);
       setEggTotalDays(5);
+      setEggTotalDaysDraft('5');
       setEggNotes('');
       setAddEggFormOpen(false);
       setEggsPanelOpen(true);
     }
   };
 
-  const handleAdjustEggDays = (eggId: string, delta: number) => {
+  const handleAdjustEggDays = async (eggId: string, delta: number) => {
+    if (eggBusy) return;
+    if (isLive) {
+      if (!roomPlayerId) return;
+      setEggBusy(true);
+      try {
+        const res = await adjustRoomEggDays(roomPlayerId, eggId, delta);
+        if (!res.ok) {
+          setEggNotice({
+            ok: false,
+            text:
+              res.reason ??
+              'Impossibile aggiornare i giorni dell’uovo nella Stanza Live.',
+          });
+        }
+      } finally {
+        setEggBusy(false);
+      }
+      return;
+    }
+    const safeDelta = Math.trunc(delta);
     const nextEggs = eggs.map((egg) => {
       if (egg.id !== eggId) return egg;
-      const nextDays = Math.max(0, egg.daysRemaining + delta);
-      const nextTotal = Math.max(egg.totalDays, nextDays, 1);
+      const nextDays = Math.min(60, Math.max(0, egg.daysRemaining + safeDelta));
+      const nextTotal = Math.min(60, Math.max(egg.totalDays, nextDays, 1));
       return {
         ...egg,
         daysRemaining: nextDays,
@@ -745,6 +1073,49 @@ export function TeamTab({ data }: TeamTabProps) {
       };
     });
     updateTrainer({ eggs: nextEggs });
+  };
+
+  const handleCampRest = async () => {
+    if (campRestBusy || team.length === 0) return;
+    if (isLive) {
+      if (!roomPlayerId) return;
+      setCampRestBusy(true);
+      try {
+        const res = await runRoomGroupRest([roomPlayerId], data.speciesMap, {
+          mode: 'camp',
+          consumeFood: consumeCampFood,
+        });
+        if (res.affectedCount > 0) {
+          const foodText =
+            res.totalFoodConsumed > 0
+              ? ` · consumat${res.totalFoodConsumed === 1 ? 'a' : 'e'} ${res.totalFoodConsumed} razion${res.totalFoodConsumed === 1 ? 'e' : 'i'} di Cibo Pokémon`
+              : '';
+          const msg = `🏕️ Riposo al Campo completato in Stanza Live: squadra recuperata e Pietrachiave 10/10${foodText}.`;
+          setOutOfCombatNotice(msg);
+          void appendRoomLog('info', msg);
+        } else {
+          setOutOfCombatNotice(
+            'Impossibile completare il Riposo al Campo nella Stanza Live.',
+          );
+        }
+      } finally {
+        setCampRestBusy(false);
+      }
+      return;
+    }
+    const res = runCampRest(
+      trainer,
+      team,
+      data.speciesMap,
+      activeDefenseMode,
+      consumeCampFood,
+    );
+    updateTrainer(res.updatedTrainer);
+    for (const p of res.updatedTeam) {
+      updatePokemon(p.instanceId, p);
+    }
+    setOutOfCombatNotice(res.summaryText);
+    appendCombatLog('info', res.summaryText);
   };
 
   const handleRemoveEgg = async (egg: PokemonEgg) => {
@@ -802,7 +1173,6 @@ export function TeamTab({ data }: TeamTabProps) {
           const msg = `🐣 ${egg.label} si è schiuso! È nato ${species.name} → aggiunto in ${destLabel} e registrato nel Pokédex.`;
           setEggNotice({ ok: true, text: msg });
           setHatchingEggId(null);
-          void appendRoomLog('info', msg);
         } else {
           setEggNotice({
             ok: false,
@@ -846,8 +1216,12 @@ export function TeamTab({ data }: TeamTabProps) {
 
   const derived = useMemo(() => {
     if (!selectedPokemon || !selectedSpecies) return null;
-    return calculateDerivedStats(selectedPokemon, selectedSpecies, defenseMode);
-  }, [selectedPokemon, selectedSpecies, defenseMode]);
+    return calculateDerivedStats(
+      selectedPokemon,
+      selectedSpecies,
+      activeDefenseMode,
+    );
+  }, [selectedPokemon, selectedSpecies, activeDefenseMode]);
 
   const spending = useMemo(() => {
     if (!selectedPokemon || !selectedSpecies) return null;
@@ -879,11 +1253,15 @@ export function TeamTab({ data }: TeamTabProps) {
           [key]: nextVal,
         },
       };
-      const oldStats = calculateDerivedStats(prev, selectedSpecies, defenseMode);
+      const oldStats = calculateDerivedStats(
+        prev,
+        selectedSpecies,
+        activeDefenseMode,
+      );
       const newStats = calculateDerivedStats(
         updated,
         selectedSpecies,
-        defenseMode,
+        activeDefenseMode,
       );
       if (newStats.maxHp > oldStats.maxHp) {
         updated.currentHp = Math.min(
@@ -907,7 +1285,7 @@ export function TeamTab({ data }: TeamTabProps) {
 
   const handleChangeSocial = (key: SocialAttributeKey, delta: number) => {
     if (!selectedPokemon || !spending) return;
-    const curVal = selectedPokemon.socialAttributes[key];
+    const curVal = selectedPokemon.socialAttributes?.[key] ?? 1;
     const nextVal = curVal + delta;
     if (nextVal < 1 || nextVal > 5) return;
     if (delta > 0 && spending.socialPointsRemaining <= 0) return;
@@ -915,7 +1293,13 @@ export function TeamTab({ data }: TeamTabProps) {
     updatePokemon(selectedPokemon.instanceId, (prev) => ({
       ...prev,
       socialAttributes: {
-        ...prev.socialAttributes,
+        ...(prev.socialAttributes ?? {
+          tough: 1,
+          cool: 1,
+          beauty: 1,
+          cute: 1,
+          clever: 1,
+        }),
         [key]: nextVal,
       },
     }));
@@ -923,7 +1307,7 @@ export function TeamTab({ data }: TeamTabProps) {
 
   const handleChangeSkill = (key: PokemonSkillKey, delta: number) => {
     if (!selectedPokemon || !spending) return;
-    const curVal = selectedPokemon.skills[key] ?? 0;
+    const curVal = selectedPokemon.skills?.[key] ?? 0;
     const nextVal = curVal + delta;
     if (nextVal < 0 || nextVal > spending.skillLimit) return;
     if (delta > 0 && spending.skillPointsRemaining <= 0) return;
@@ -931,7 +1315,7 @@ export function TeamTab({ data }: TeamTabProps) {
     updatePokemon(selectedPokemon.instanceId, (prev) => ({
       ...prev,
       skills: {
-        ...prev.skills,
+        ...(prev.skills ?? {}),
         [key]: nextVal,
       },
     }));
@@ -941,15 +1325,14 @@ export function TeamTab({ data }: TeamTabProps) {
     if (!selectedPokemon || !selectedSpecies) return;
     const nextRank = getNextRank(selectedPokemon.rank);
     if (!nextRank) return;
-    const tpCost = RANK_CONFIGS[nextRank].rankUpTpCost;
-    const shouldSpendTp =
-      spendTpOnRankUp && selectedPokemon.trainingPoints >= tpCost;
+    const tpCost = (RANK_CONFIGS[nextRank] ?? RANK_CONFIGS.starter).rankUpTpCost;
+    if (spendTpOnRankUp && selectedPokemon.trainingPoints < tpCost) return;
 
     const result = rankUpPokemon(
       selectedPokemon,
       selectedSpecies,
-      defenseMode,
-      { spendTp: shouldSpendTp },
+      activeDefenseMode,
+      { spendTp: spendTpOnRankUp },
     );
     updatePokemon(selectedPokemon.instanceId, result.updatedPokemon);
     setRankUpBanner(result);
@@ -958,27 +1341,43 @@ export function TeamTab({ data }: TeamTabProps) {
   const handleToggleMove = (moveId: string) => {
     if (!selectedPokemon || !derived) return;
     setOvercomeError(null);
-    const knows = selectedPokemon.knownMoveIds.includes(moveId);
+    const knownMoveIds = selectedPokemon.knownMoveIds ?? [];
+    const knows = knownMoveIds.includes(moveId);
     if (knows) {
-      updatePokemon(selectedPokemon.instanceId, (prev) => ({
-        ...prev,
-        knownMoveIds: prev.knownMoveIds.filter((id) => id !== moveId),
-        overcomeLimitMoveId:
-          prev.overcomeLimitMoveId === moveId
-            ? undefined
-            : prev.overcomeLimitMoveId,
-      }));
+      updatePokemon(selectedPokemon.instanceId, (prev) => {
+        const nextKnown = (prev.knownMoveIds ?? []).filter(
+          (id) => id !== moveId,
+        );
+        if (prev.overcomeLimitMoveId === moveId) {
+          const nextPrev = {
+            ...prev,
+            knownMoveIds: nextKnown,
+          };
+          delete nextPrev.overcomeLimitMoveId;
+          return nextPrev;
+        }
+        return {
+          ...prev,
+          knownMoveIds: nextKnown,
+        };
+      });
     } else {
-      if (selectedPokemon.knownMoveIds.length >= derived.maxKnownMoves) return;
-      updatePokemon(selectedPokemon.instanceId, (prev) => ({
-        ...prev,
-        knownMoveIds: [...prev.knownMoveIds, moveId],
-      }));
+      if (moveMode === 'all' && !isMasterControl) return;
+      if (knownMoveIds.length >= derived.maxKnownMoves) return;
+      updatePokemon(selectedPokemon.instanceId, (prev) => {
+        const currentIds = prev.knownMoveIds ?? [];
+        if (currentIds.includes(moveId)) return prev;
+        return {
+          ...prev,
+          knownMoveIds: [...currentIds, moveId],
+        };
+      });
     }
   };
 
   const handleLearnOvercomeLimits = (moveId: string, moveRank: RankId) => {
     if (!selectedPokemon || !selectedSpecies) return;
+    if ((selectedPokemon.knownMoveIds ?? []).includes(moveId)) return;
     const res = learnMoveOvercomeLimits(
       selectedPokemon,
       selectedSpecies,
@@ -1016,7 +1415,7 @@ export function TeamTab({ data }: TeamTabProps) {
 
   const handleQuickUseVitamin = async (item: ItemData) => {
     if (!selectedPokemon || !selectedSpecies || vitaminBusy) return;
-    const allowOverride = uiRole === 'master' && masterVitaminOverride;
+    const allowOverride = effectiveMasterVitaminOverride;
     if (isLive) {
       setVitaminBusy(true);
       try {
@@ -1053,39 +1452,58 @@ export function TeamTab({ data }: TeamTabProps) {
     [selectedSpecies, data.pokedex],
   );
 
-  const evolutionRequirement = useMemo(
-    () =>
-      selectedSpecies
-        ? parseEvolutionRequirement(selectedSpecies, data.itemsMap)
-        : null,
-    [selectedSpecies, data.itemsMap],
-  );
-
   const evolutionItemStatus = useMemo(
     () =>
       selectedPokemon && selectedSpecies
-        ? resolveEvolutionItemConsumption(
+        ? resolveTargetEvolutionItemStatus(
             selectedPokemon,
             selectedSpecies,
+            evolveTargetId,
             normalizedTrainer.inventory,
             data.itemsMap,
           )
         : null,
-    [selectedPokemon, selectedSpecies, normalizedTrainer.inventory, data.itemsMap],
+    [
+      selectedPokemon,
+      selectedSpecies,
+      evolveTargetId,
+      normalizedTrainer.inventory,
+      data.itemsMap,
+    ],
   );
+
+  const handleSelectEvolveTarget = (nextTargetId: string) => {
+    setEvolveTargetId(nextTargetId);
+    if (!selectedPokemon || !selectedSpecies) return;
+    const nextItemStatus = resolveTargetEvolutionItemStatus(
+      selectedPokemon,
+      selectedSpecies,
+      nextTargetId,
+      normalizedTrainer.inventory,
+      data.itemsMap,
+    );
+    setEvolveConsumeItem(
+      Boolean(
+        nextItemStatus.consumeHeldItem || nextItemStatus.consumeInventoryItemId,
+      ),
+    );
+  };
 
   const handleOpenEvolveModal = () => {
     if (!selectedPokemon || !selectedSpecies) return;
     const info = parseEvolutionInfo(selectedSpecies);
     const firstCand = evolutionCandidates[0] ?? selectedSpecies;
-    const itemStatus = resolveEvolutionItemConsumption(
+    const itemStatus = resolveTargetEvolutionItemStatus(
       selectedPokemon,
       selectedSpecies,
+      firstCand.id,
       normalizedTrainer.inventory,
       data.itemsMap,
     );
+    const suggestedCost = Math.min(100, Math.max(0, Math.trunc(info.suggestedTpCost)));
     setEvolveTargetId(firstCand.id);
-    setEvolveTpCost(info.suggestedTpCost);
+    setEvolveTpCost(suggestedCost);
+    setEvolveTpCostDraft(String(suggestedCost));
     setEvolveFreeRetrain(false);
     setEvolveConsumeItem(
       Boolean(itemStatus.consumeHeldItem || itemStatus.consumeInventoryItemId),
@@ -1098,6 +1516,7 @@ export function TeamTab({ data }: TeamTabProps) {
     if (!selectedPokemon || !selectedSpecies || evolveBusy) return;
     const nextSpecies = data.speciesMap[evolveTargetId];
     if (!nextSpecies || nextSpecies.id === selectedSpecies.id) return;
+    const clampedTpCost = Math.min(100, Math.max(0, Math.trunc(evolveTpCost)));
 
     const consumeHeldItem = Boolean(
       evolveConsumeItem && evolutionItemStatus?.consumeHeldItem,
@@ -1116,15 +1535,12 @@ export function TeamTab({ data }: TeamTabProps) {
           oldSpecies: selectedSpecies,
           newSpecies: nextSpecies,
           defenseMode: activeDefenseMode,
-          tpCost: evolveTpCost,
+          tpCost: clampedTpCost,
           freeRetrain: evolveFreeRetrain,
           consumeHeldItem,
           consumeInventoryItemId,
         });
         if (res.ok) {
-          if (roomPlayerId) {
-            void markRoomPokedexCaught([nextSpecies.id], roomPlayerId);
-          }
           setEvolveModalOpen(false);
         }
         setProgressionNotice(res.messageIt);
@@ -1136,7 +1552,7 @@ export function TeamTab({ data }: TeamTabProps) {
         pokemonId: selectedPokemon.instanceId,
         oldSpecies: selectedSpecies,
         newSpecies: nextSpecies,
-        tpCost: evolveTpCost,
+        tpCost: clampedTpCost,
         freeRetrain: evolveFreeRetrain,
         consumeHeldItem,
         consumeInventoryItemId,
@@ -1153,7 +1569,9 @@ export function TeamTab({ data }: TeamTabProps) {
     stoneItemId: string,
   ) => {
     if (!selectedPokemon || !selectedSpecies || evolveBusy) return;
-    const isHeldStone = selectedPokemon.heldItem === stoneItemId;
+    const isHeldStone =
+      normalizeEvolutionItemKey(selectedPokemon.heldItem) ===
+      normalizeEvolutionItemKey(stoneItemId);
     if (!isHeldStone && getInventoryCount(normalizedTrainer, stoneItemId) <= 0) {
       setProgressionNotice(
         `Nessun ${data.itemsMap[stoneItemId]?.nameIt ?? stoneItemId} disponibile nello Zaino.`,
@@ -1171,14 +1589,11 @@ export function TeamTab({ data }: TeamTabProps) {
           newSpecies: targetSpecies,
           defenseMode: activeDefenseMode,
           tpCost: 0,
-          freeRetrain: evolveFreeRetrain,
+          freeRetrain: false,
           consumeHeldItem: isHeldStone,
           consumeInventoryItemId: isHeldStone ? null : stoneItemId,
         });
         if (res.ok) {
-          if (roomPlayerId) {
-            void markRoomPokedexCaught([targetSpecies.id], roomPlayerId);
-          }
           setEvolveModalOpen(false);
         }
         setProgressionNotice(res.messageIt);
@@ -1191,7 +1606,7 @@ export function TeamTab({ data }: TeamTabProps) {
         oldSpecies: selectedSpecies,
         newSpecies: targetSpecies,
         tpCost: 0,
-        freeRetrain: evolveFreeRetrain,
+        freeRetrain: false,
         consumeHeldItem: isHeldStone,
         consumeInventoryItemId: isHeldStone ? null : stoneItemId,
       });
@@ -1310,7 +1725,16 @@ export function TeamTab({ data }: TeamTabProps) {
     setPcBoxBusy(true);
     try {
       if (isLive) {
-        await removeRoomPcBoxPokemon(instanceId);
+        const res = await removeRoomPcBoxPokemon(instanceId);
+        if (!res.ok) {
+          setPcBoxNotice({
+            ok: false,
+            text:
+              res.reason ??
+              `Impossibile rilasciare ${nickname} dal Box PC nella Stanza Live.`,
+          });
+          return;
+        }
       } else {
         removePokemonFromBox(instanceId);
       }
@@ -1328,9 +1752,14 @@ export function TeamTab({ data }: TeamTabProps) {
     if (!selectedPokemon || !selectedSpecies) return;
     const cost = getRetrainTpCost(selectedPokemon.rank);
     if (spendTp && selectedPokemon.trainingPoints < cost) return;
-    const res = retrainPokemon(selectedPokemon, selectedSpecies, defenseMode, {
-      spendTp,
-    });
+    const res = retrainPokemon(
+      selectedPokemon,
+      selectedSpecies,
+      activeDefenseMode,
+      {
+        spendTp,
+      },
+    );
     updatePokemon(selectedPokemon.instanceId, res.updatedPokemon);
     setProgressionNotice(
       `${selectedPokemon.nickname} riallenato${
@@ -1359,7 +1788,9 @@ export function TeamTab({ data }: TeamTabProps) {
   };
 
   const nextRankId = selectedPokemon ? getNextRank(selectedPokemon.rank) : null;
-  const nextRankConfig = nextRankId ? RANK_CONFIGS[nextRankId] : null;
+  const nextRankConfig = nextRankId
+    ? (RANK_CONFIGS[nextRankId] ?? RANK_CONFIGS.starter)
+    : null;
   const isDisobedient = selectedPokemon
     ? getRankIndex(selectedPokemon.rank) > getRankIndex(trainer.rank)
     : false;
@@ -1626,13 +2057,20 @@ export function TeamTab({ data }: TeamTabProps) {
         className="flex items-center gap-2 overflow-x-auto pb-1"
       >
         <button
+          ref={(el) => {
+            subTabRefs.current[0] = el;
+          }}
           type="button"
           role="tab"
+          id={`${subTabsBaseId}-tab-squadra`}
           aria-selected={effectiveSubTab === 'squadra'}
+          aria-controls={`${subTabsBaseId}-panel-squadra`}
+          tabIndex={effectiveSubTab === 'squadra' ? 0 : -1}
           onClick={() => setActiveSubTab('squadra')}
+          onKeyDown={(e) => handleSubTabKeyDown(e, 'squadra')}
           className={`inline-flex shrink-0 items-center gap-2 rounded-full border px-3.5 py-2 text-xs font-semibold transition-colors ${
             effectiveSubTab === 'squadra'
-              ? 'border-[var(--pr-accent-crimson)] bg-[var(--pr-accent-crimson)] text-white'
+              ? 'border-[var(--pr-accent-crimson)] bg-[var(--pr-accent-crimson)] text-[var(--pr-on-accent)]'
               : 'border-[var(--pr-border)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]'
           }`}
         >
@@ -1641,7 +2079,7 @@ export function TeamTab({ data }: TeamTabProps) {
           <span
             className={`font-mono-num rounded-full px-1.5 py-0.5 text-[10px] ${
               effectiveSubTab === 'squadra'
-                ? 'bg-white/20 text-white'
+                ? 'bg-white/20 text-[var(--pr-on-accent)]'
                 : 'bg-[var(--pr-surface-inset)] text-[var(--pr-text-muted)]'
             }`}
           >
@@ -1650,13 +2088,20 @@ export function TeamTab({ data }: TeamTabProps) {
         </button>
 
         <button
+          ref={(el) => {
+            subTabRefs.current[1] = el;
+          }}
           type="button"
           role="tab"
+          id={`${subTabsBaseId}-tab-box`}
           aria-selected={effectiveSubTab === 'box'}
+          aria-controls={`${subTabsBaseId}-panel-box`}
+          tabIndex={effectiveSubTab === 'box' ? 0 : -1}
           onClick={() => setActiveSubTab('box')}
+          onKeyDown={(e) => handleSubTabKeyDown(e, 'box')}
           className={`inline-flex shrink-0 items-center gap-2 rounded-full border px-3.5 py-2 text-xs font-semibold transition-colors ${
             effectiveSubTab === 'box'
-              ? 'border-[var(--pr-accent-sky)] bg-[var(--pr-accent-sky)] text-white'
+              ? 'border-[var(--pr-accent-sky)] bg-[var(--pr-accent-sky)] text-[var(--pr-on-sky)]'
               : 'border-[var(--pr-border)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]'
           }`}
         >
@@ -1665,7 +2110,7 @@ export function TeamTab({ data }: TeamTabProps) {
           <span
             className={`font-mono-num rounded-full px-1.5 py-0.5 text-[10px] ${
               effectiveSubTab === 'box'
-                ? 'bg-white/20 text-white'
+                ? 'bg-white/20 text-[var(--pr-on-sky)]'
                 : 'bg-[var(--pr-surface-inset)] text-[var(--pr-text-muted)]'
             }`}
           >
@@ -1674,10 +2119,17 @@ export function TeamTab({ data }: TeamTabProps) {
         </button>
 
         <button
+          ref={(el) => {
+            subTabRefs.current[2] = el;
+          }}
           type="button"
           role="tab"
+          id={`${subTabsBaseId}-tab-uova`}
           aria-selected={effectiveSubTab === 'uova'}
+          aria-controls={`${subTabsBaseId}-panel-uova`}
+          tabIndex={effectiveSubTab === 'uova' ? 0 : -1}
           onClick={() => setActiveSubTab('uova')}
+          onKeyDown={(e) => handleSubTabKeyDown(e, 'uova')}
           className={`inline-flex shrink-0 items-center gap-2 rounded-full border px-3.5 py-2 text-xs font-semibold transition-colors ${
             effectiveSubTab === 'uova'
               ? 'border-[var(--pr-accent-gold)] bg-[var(--pr-accent-gold)] text-slate-950'
@@ -1699,15 +2151,22 @@ export function TeamTab({ data }: TeamTabProps) {
           </span>
         </button>
 
-        {roomStatus === 'connected' && (
+        {isLive && (
           <button
+            ref={(el) => {
+              subTabRefs.current[3] = el;
+            }}
             type="button"
             role="tab"
+            id={`${subTabsBaseId}-tab-compagni`}
             aria-selected={effectiveSubTab === 'compagni'}
+            aria-controls={`${subTabsBaseId}-panel-compagni`}
+            tabIndex={effectiveSubTab === 'compagni' ? 0 : -1}
             onClick={() => setActiveSubTab('compagni')}
+            onKeyDown={(e) => handleSubTabKeyDown(e, 'compagni')}
             className={`inline-flex shrink-0 items-center gap-2 rounded-full border px-3.5 py-2 text-xs font-semibold transition-colors ${
               effectiveSubTab === 'compagni'
-                ? 'border-[var(--pr-accent-emerald)] bg-[var(--pr-accent-emerald)] text-white'
+                ? 'border-[var(--pr-accent-emerald)] bg-[var(--pr-accent-emerald)] text-[var(--pr-on-emerald)]'
                 : 'border-[var(--pr-border)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]'
             }`}
           >
@@ -1716,7 +2175,7 @@ export function TeamTab({ data }: TeamTabProps) {
             <span
               className={`font-mono-num rounded-full px-1.5 py-0.5 text-[10px] ${
                 effectiveSubTab === 'compagni'
-                  ? 'bg-white/20 text-white'
+                  ? 'bg-white/20 text-[var(--pr-on-emerald)]'
                   : 'bg-[var(--pr-surface-inset)] text-[var(--pr-text-muted)]'
               }`}
             >
@@ -1726,6 +2185,12 @@ export function TeamTab({ data }: TeamTabProps) {
         )}
       </div>
 
+      <div
+        role="tabpanel"
+        id={`${subTabsBaseId}-panel-${effectiveSubTab}`}
+        aria-labelledby={`${subTabsBaseId}-tab-${effectiveSubTab}`}
+        className="space-y-6"
+      >
       {/* Team Roster Strip */}
       {effectiveSubTab === 'squadra' && (
       <section aria-label="Elenco squadra attiva">
@@ -1784,8 +2249,12 @@ export function TeamTab({ data }: TeamTabProps) {
                   key={pkmn.instanceId}
                   type="button"
                   onClick={() => {
+                    clearDeleteConfirmTimer();
+                    setArmedDeleteScopeKey(null);
                     setSelectedTeamId(pkmn.instanceId);
                     setIsEditMode(false);
+                    setMovesModalOpen(false);
+                    setEvolveModalOpen(false);
                     setRankUpBanner(null);
                     setStatusFeedback(null);
                   }}
@@ -1854,15 +2323,15 @@ export function TeamTab({ data }: TeamTabProps) {
                         </span>
                       </span>
                       <span className="inline-flex items-center gap-2">
-                        {pkmn.statuses.length > 0 && (
+                        {(pkmn.statuses ?? []).length > 0 && (
                           <span className="inline-flex items-center gap-1">
-                            {pkmn.statuses.slice(0, 3).map((st) => (
+                            {(pkmn.statuses ?? []).slice(0, 3).map((st, idx) => (
                               <StatusIcon
-                                key={st.id}
+                                key={`${st.id}-${idx}`}
                                 status={st.id}
                                 size={13}
                                 className="text-[var(--pr-accent-gold)]"
-                                title={STATUS_LABELS_IT[st.id]}
+                                title={STATUS_LABELS_IT[st.id] ?? st.id}
                               />
                             ))}
                           </span>
@@ -2250,12 +2719,19 @@ export function TeamTab({ data }: TeamTabProps) {
                       type="number"
                       min={1}
                       max={60}
-                      value={eggTotalDays}
-                      onChange={(e) =>
-                        setEggTotalDays(
-                          Math.max(1, Number(e.target.value) || 1),
-                        )
-                      }
+                      value={eggTotalDaysDraft}
+                      onChange={(e) => {
+                        const raw = e.target.value;
+                        setEggTotalDaysDraft(raw);
+                        if (raw.trim() !== '') {
+                          setEggTotalDays(clampInt(raw, 1, 60, 5));
+                        }
+                      }}
+                      onBlur={() => {
+                        const clamped = clampInt(eggTotalDaysDraft, 1, 60, 5);
+                        setEggTotalDays(clamped);
+                        setEggTotalDaysDraft(String(clamped));
+                      }}
                       className="pr-input font-mono-num py-1.5 text-xs"
                     />
                   </label>
@@ -2467,7 +2943,7 @@ export function TeamTab({ data }: TeamTabProps) {
                           <button
                             type="button"
                             disabled={eggBusy || egg.daysRemaining <= 0}
-                            onClick={() => handleAdjustEggDays(egg.id, -1)}
+                            onClick={() => void handleAdjustEggDays(egg.id, -1)}
                             title="Riduci di 1 giorno"
                             className="pr-btn-secondary font-mono-num min-h-8 px-2 py-1 text-xs"
                           >
@@ -2475,8 +2951,8 @@ export function TeamTab({ data }: TeamTabProps) {
                           </button>
                           <button
                             type="button"
-                            disabled={eggBusy}
-                            onClick={() => handleAdjustEggDays(egg.id, 1)}
+                            disabled={eggBusy || egg.daysRemaining >= 60}
+                            onClick={() => void handleAdjustEggDays(egg.id, 1)}
                             title="Aggiungi 1 giorno"
                             className="pr-btn-secondary font-mono-num min-h-8 px-2 py-1 text-xs"
                           >
@@ -2643,8 +3119,8 @@ export function TeamTab({ data }: TeamTabProps) {
                   <RankIcon rank={rankUpBanner.newRank} size={18} />
                   <span>
                     Passaggio di Rango completato:{' '}
-                    {RANK_CONFIGS[rankUpBanner.previousRank].nameIt} →{' '}
-                    {RANK_CONFIGS[rankUpBanner.newRank].nameIt}!
+                    {(RANK_CONFIGS[rankUpBanner.previousRank] ?? RANK_CONFIGS.starter).nameIt} →{' '}
+                    {(RANK_CONFIGS[rankUpBanner.newRank] ?? RANK_CONFIGS.starter).nameIt}!
                   </span>
                 </div>
                 <p className="text-xs text-[var(--pr-text-muted)]">
@@ -2884,11 +3360,28 @@ export function TeamTab({ data }: TeamTabProps) {
 
               <button
                 type="button"
-                onClick={() => removePokemonFromTeam(selectedPokemon.instanceId)}
-                aria-label={`Rimuovi ${selectedPokemon.nickname} dalla squadra`}
-                className="pr-btn-secondary px-2.5 py-2 text-xs text-[var(--pr-text-muted)] hover:border-[var(--pr-accent-crimson)]/60 hover:text-[var(--pr-accent-crimson)]"
+                disabled={isSelectedInArena}
+                onClick={handleDeleteSelectedPokemon}
+                title={
+                  isSelectedInArena
+                    ? 'Impossibile rimuovere un Pokémon attualmente in campo in Arena'
+                    : isDeleteArmed
+                      ? 'Clicca di nuovo entro 5 secondi per confermare la rimozione'
+                      : `Rimuovi ${selectedPokemon.nickname} dalla squadra`
+                }
+                aria-label={
+                  isDeleteArmed
+                    ? `Conferma rimozione di ${selectedPokemon.nickname} dalla squadra`
+                    : `Rimuovi ${selectedPokemon.nickname} dalla squadra`
+                }
+                className={
+                  isDeleteArmed
+                    ? 'inline-flex items-center gap-1.5 rounded-lg border border-[var(--pr-accent-crimson)] bg-[var(--pr-accent-crimson)] px-2.5 py-2 text-xs font-bold text-[var(--pr-on-accent)] transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40'
+                    : 'pr-btn-secondary px-2.5 py-2 text-xs text-[var(--pr-text-muted)] hover:border-[var(--pr-accent-crimson)]/60 hover:text-[var(--pr-accent-crimson)] disabled:cursor-not-allowed disabled:opacity-40'
+                }
               >
                 <Trash2 className="h-4 w-4" aria-hidden="true" />
+                {isDeleteArmed && <span>Conferma?</span>}
               </button>
             </div>
           </div>
@@ -2908,11 +3401,13 @@ export function TeamTab({ data }: TeamTabProps) {
                 {selectedEvolutionReadiness.readyOptions
                   .filter(
                     (opt) =>
-                      opt.requiredStoneItemId &&
-                      getInventoryCount(
-                        normalizedTrainer,
-                        opt.requiredStoneItemId,
-                      ) > 0,
+                      Boolean(opt.requiredStoneItemId) &&
+                      (normalizeEvolutionItemKey(selectedPokemon.heldItem) ===
+                        normalizeEvolutionItemKey(opt.requiredStoneItemId) ||
+                        getInventoryCount(
+                          normalizedTrainer,
+                          opt.requiredStoneItemId!,
+                        ) > 0),
                   )
                   .map((opt) => {
                     const stoneId = opt.requiredStoneItemId!;
@@ -2922,10 +3417,14 @@ export function TeamTab({ data }: TeamTabProps) {
                       <button
                         key={`${opt.targetSpecies.id}-${stoneId}`}
                         type="button"
+                        disabled={evolveBusy}
                         onClick={() =>
-                          handleOneClickStoneEvolve(opt.targetSpecies, stoneId)
+                          void handleOneClickStoneEvolve(
+                            opt.targetSpecies,
+                            stoneId,
+                          )
                         }
-                        className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-[var(--pr-accent-violet)] px-3 py-1.5 text-xs font-bold text-white hover:opacity-90"
+                        className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-[var(--pr-accent-violet)] px-3 py-1.5 text-xs font-bold text-[var(--pr-on-violet)] hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
                       >
                         <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
                         <span>
@@ -2950,7 +3449,7 @@ export function TeamTab({ data }: TeamTabProps) {
               <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
               <span>
                 <strong>Disobbedienza (pag. 29):</strong> questo Pokémon ha un
-                Rango superiore all&apos;Allenatore ({RANK_CONFIGS[trainer.rank].nameIt}).
+                Rango superiore all&apos;Allenatore ({(RANK_CONFIGS[trainer.rank] ?? RANK_CONFIGS.starter).nameIt}).
               </span>
             </div>
           )}
@@ -3127,6 +3626,7 @@ export function TeamTab({ data }: TeamTabProps) {
                     updatePokemon(selectedPokemon.instanceId, {
                       currentHp: derived.maxHp,
                       currentWill: derived.maxWill,
+                      lethalDamage: 0,
                       statuses: [],
                     })
                   }
@@ -3340,27 +3840,29 @@ export function TeamTab({ data }: TeamTabProps) {
                 Stati Alterati
               </div>
               <div className="flex flex-wrap gap-1.5">
-                {selectedPokemon.statuses.length === 0 ? (
+                {(selectedPokemon.statuses ?? []).length === 0 ? (
                   <span className="text-xs font-medium text-[var(--pr-accent-emerald)]">
                     In salute
                   </span>
                 ) : (
-                  selectedPokemon.statuses.map((st) => (
+                  (selectedPokemon.statuses ?? []).map((st, idx) => (
                     <span
-                      key={st.id}
+                      key={`${st.id}-${idx}`}
                       className="inline-flex items-center gap-1 rounded-md border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/15 px-2 py-0.5 text-xs font-medium text-[var(--pr-accent-gold)]"
                     >
                       <StatusIcon status={st.id} size={13} className="shrink-0" />
-                      <span>{STATUS_LABELS_IT[st.id]}</span>
+                      <span>{STATUS_LABELS_IT[st.id] ?? st.id}</span>
                       <button
                         type="button"
                         onClick={() =>
                           updatePokemon(selectedPokemon.instanceId, (p) => ({
                             ...p,
-                            statuses: p.statuses.filter((s) => s.id !== st.id),
+                            statuses: (p.statuses ?? []).filter(
+                              (s) => s.id !== st.id,
+                            ),
                           }))
                         }
-                        aria-label={`Rimuovi ${STATUS_LABELS_IT[st.id]}`}
+                        aria-label={`Rimuovi ${STATUS_LABELS_IT[st.id] ?? st.id}`}
                         className="rounded hover:text-[var(--pr-text)]"
                       >
                         <X className="h-3 w-3" aria-hidden="true" />
@@ -3416,7 +3918,7 @@ export function TeamTab({ data }: TeamTabProps) {
               },
               {
                 label: 'Limite Mosse',
-                value: `${selectedPokemon.knownMoveIds.length}/${derived.maxKnownMoves}`,
+                value: `${(selectedPokemon.knownMoveIds ?? []).length}/${derived.maxKnownMoves}`,
               },
             ].map((stat) => (
               <div
@@ -3520,11 +4022,11 @@ export function TeamTab({ data }: TeamTabProps) {
                       💊 Vitamine ({selectedVitaminsUsed}/
                       {MAX_TOTAL_VITAMINS_PER_POKEMON})
                     </span>
-                    {uiRole === 'master' && ownedVitamins.length > 0 && (
+                    {isMasterControl && ownedVitamins.length > 0 && (
                       <label className="flex cursor-pointer items-center gap-1.5 text-[11px] text-[var(--pr-accent-gold)]">
                         <input
                           type="checkbox"
-                          checked={masterVitaminOverride}
+                          checked={effectiveMasterVitaminOverride}
                           onChange={(e) =>
                             setMasterVitaminOverride(e.target.checked)
                           }
@@ -3589,7 +4091,7 @@ export function TeamTab({ data }: TeamTabProps) {
                         title={label}
                       />
                     }
-                    value={selectedPokemon.socialAttributes[key]}
+                    value={selectedPokemon.socialAttributes?.[key] ?? 1}
                     min={1}
                     max={5}
                     canIncrement={spending.socialPointsRemaining > 0}
@@ -3629,7 +4131,7 @@ export function TeamTab({ data }: TeamTabProps) {
                     <CorebookStatRow
                       key={key}
                       label={label}
-                      value={selectedPokemon.skills[key] ?? 0}
+                      value={selectedPokemon.skills?.[key] ?? 0}
                       min={0}
                       max={spending.skillLimit}
                       canIncrement={spending.skillPointsRemaining > 0}
@@ -3659,8 +4161,8 @@ export function TeamTab({ data }: TeamTabProps) {
                   3. Mosse Conosciute, Learnset, Ricorda Mossa / Tutor
                 </span>
                 <span className="font-mono-num rounded-md border border-[var(--pr-border)] bg-[var(--pr-surface)] px-2 py-0.5 text-[11px] font-semibold text-[var(--pr-text-muted)]">
-                  {selectedPokemon.knownMoveIds.length}/{derived.maxKnownMoves}{' '}
-                  mosse
+                  {(selectedPokemon.knownMoveIds ?? []).length}/
+                  {derived.maxKnownMoves} mosse
                 </span>
               </span>
               <ChevronDown
@@ -3677,8 +4179,8 @@ export function TeamTab({ data }: TeamTabProps) {
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h2 className="font-display text-base font-bold text-[var(--pr-text)]">
-                  Mosse Conosciute ({selectedPokemon.knownMoveIds.length}/
-                  {derived.maxKnownMoves})
+                  Mosse Conosciute ({(selectedPokemon.knownMoveIds ?? []).length}
+                  /{derived.maxKnownMoves})
                 </h2>
                 <p className="text-xs text-[var(--pr-text-muted)]">
                   Limite massimo = Percezione + 3 ({selectedPokemon.attributes.insight}{' '}
@@ -3695,16 +4197,47 @@ export function TeamTab({ data }: TeamTabProps) {
               </button>
             </div>
 
-            {selectedPokemon.knownMoveIds.length === 0 ? (
+            {(selectedPokemon.knownMoveIds ?? []).length === 0 ? (
               <p className="text-sm text-[var(--pr-text-muted)]">
                 Nessuna mossa assegnata. Apri &ldquo;Gestisci Mosse&rdquo; per
                 imparare le mosse del tuo Rango.
               </p>
             ) : (
               <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-                {selectedPokemon.knownMoveIds.map((moveId) => {
+                {(selectedPokemon.knownMoveIds ?? []).map((moveId, idx) => {
                   const move = data.movesMap[moveId];
-                  if (!move) return null;
+                  if (!move) {
+                    return (
+                      <div
+                        key={`${moveId}-${idx}`}
+                        className="flex flex-col justify-between gap-2 rounded-xl border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/10 p-3.5"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="font-mono-num text-sm font-bold text-[var(--pr-text)]">
+                            {moveId}
+                          </span>
+                          <div className="flex items-center gap-1.5">
+                            <span className="rounded-md border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-surface)] px-2 py-0.5 text-[10px] font-bold text-[var(--pr-accent-gold)]">
+                              Mossa legacy
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => handleToggleMove(moveId)}
+                              aria-label={`Rimuovi mossa legacy ${moveId}`}
+                              className="inline-flex items-center gap-1 rounded-md border border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/12 px-2 py-0.5 text-[11px] font-semibold text-[var(--pr-accent-crimson)] hover:bg-[var(--pr-accent-crimson)]/20"
+                            >
+                              <X className="h-3 w-3" aria-hidden="true" />
+                              <span>Rimuovi</span>
+                            </button>
+                          </div>
+                        </div>
+                        <p className="text-xs text-[var(--pr-text-muted)]">
+                          ID mossa non trovato nel database corrente: puoi
+                          rimuoverla per liberare lo slot.
+                        </p>
+                      </div>
+                    );
+                  }
                   const accFormula = `${move.accuracyAttributes
                     .map((a) => ATTR_SHORT_IT[a] ?? a)
                     .join('/')} + ${move.accuracySkills
@@ -3719,7 +4252,7 @@ export function TeamTab({ data }: TeamTabProps) {
 
                   return (
                     <div
-                      key={move.id}
+                      key={`${move.id}-${idx}`}
                       className="flex flex-col justify-between gap-2 rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface)] p-3.5"
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -3810,7 +4343,7 @@ export function TeamTab({ data }: TeamTabProps) {
                   <p className="text-xs text-[var(--pr-text-muted)]">
                     Rango attuale:{' '}
                     <strong className="text-[var(--pr-text)]">
-                      {RANK_CONFIGS[selectedPokemon.rank].nameIt}
+                      {(RANK_CONFIGS[selectedPokemon.rank] ?? RANK_CONFIGS.starter).nameIt}
                     </strong>
                     {nextRankConfig
                       ? ` → Prossimo: ${nextRankConfig.nameIt}`
@@ -3820,7 +4353,12 @@ export function TeamTab({ data }: TeamTabProps) {
                     <button
                       type="button"
                       onClick={handleRankUp}
-                      className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-500"
+                      disabled={
+                        spendTpOnRankUp &&
+                        selectedPokemon.trainingPoints <
+                          nextRankConfig.rankUpTpCost
+                      }
+                      className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-[var(--pr-accent-emerald)] px-3 py-1.5 text-xs font-semibold text-[var(--pr-on-emerald)] hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45"
                     >
                       <RankIcon rank={nextRankConfig.id} size={14} />
                       <span>Promuovi a {nextRankConfig.nameIt}</span>
@@ -3843,11 +4381,17 @@ export function TeamTab({ data }: TeamTabProps) {
                     {selectedEvolutionReadiness?.readyOptions
                       .filter(
                         (opt) =>
-                          opt.requiredStoneItemId &&
-                          getInventoryCount(
-                            normalizedTrainer,
-                            opt.requiredStoneItemId,
-                          ) > 0,
+                          Boolean(opt.requiredStoneItemId) &&
+                          (normalizeEvolutionItemKey(
+                            selectedPokemon.heldItem,
+                          ) ===
+                            normalizeEvolutionItemKey(
+                              opt.requiredStoneItemId,
+                            ) ||
+                            getInventoryCount(
+                              normalizedTrainer,
+                              opt.requiredStoneItemId!,
+                            ) > 0),
                       )
                       .map((opt) => {
                         const stoneId = opt.requiredStoneItemId!;
@@ -3857,13 +4401,14 @@ export function TeamTab({ data }: TeamTabProps) {
                           <button
                             key={`prog-${opt.targetSpecies.id}-${stoneId}`}
                             type="button"
+                            disabled={evolveBusy}
                             onClick={() =>
-                              handleOneClickStoneEvolve(
+                              void handleOneClickStoneEvolve(
                                 opt.targetSpecies,
                                 stoneId,
                               )
                             }
-                            className="inline-flex min-h-9 items-center gap-1 rounded-lg bg-[var(--pr-accent-violet)] px-2.5 py-1.5 text-xs font-bold text-white hover:opacity-90"
+                            className="inline-flex min-h-9 items-center gap-1 rounded-lg bg-[var(--pr-accent-violet)] px-2.5 py-1.5 text-xs font-bold text-[var(--pr-on-violet)] hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
                           >
                             <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
                             <span>
@@ -4025,17 +4570,17 @@ export function TeamTab({ data }: TeamTabProps) {
                         <RankBadge rank={participant.trainerRank} />
                       </div>
                       <span className="font-mono-num text-xs text-[var(--pr-text-muted)]">
-                        {participant.team.length} Pokémon
+                        {(participant.team ?? []).length} Pokémon
                       </span>
                     </div>
 
-                    {participant.team.length === 0 ? (
+                    {(participant.team ?? []).length === 0 ? (
                       <p className="text-xs text-[var(--pr-text-subtle)]">
                         Nessun Pokémon in squadra al momento.
                       </p>
                     ) : (
                       <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
-                        {participant.team.map((pkmn) => {
+                        {(participant.team ?? []).map((pkmn) => {
                           const sp = data.speciesMap[pkmn.speciesId];
                           const stats = sp
                             ? calculateDerivedStats(pkmn, sp, roomDefMode)
@@ -4097,16 +4642,18 @@ export function TeamTab({ data }: TeamTabProps) {
                                     <HpHeartIcon size={11} className="shrink-0 text-[var(--pr-accent-crimson)]" />
                                     PS {pkmn.currentHp}/{maxHp}
                                   </span>
-                                  {pkmn.statuses.length > 0 && (
+                                  {(pkmn.statuses ?? []).length > 0 && (
                                     <span className="inline-flex items-center gap-1 text-[var(--pr-accent-gold)]">
-                                      {pkmn.statuses.slice(0, 3).map((st) => (
-                                        <StatusIcon
-                                          key={st.id}
-                                          status={st.id}
-                                          size={12}
-                                          title={STATUS_LABELS_IT[st.id]}
-                                        />
-                                      ))}
+                                      {(pkmn.statuses ?? [])
+                                        .slice(0, 3)
+                                        .map((st, idx) => (
+                                          <StatusIcon
+                                            key={`${st.id}-${idx}`}
+                                            status={st.id}
+                                            size={12}
+                                            title={STATUS_LABELS_IT[st.id] ?? st.id}
+                                          />
+                                        ))}
                                     </span>
                                   )}
                                 </div>
@@ -4120,28 +4667,30 @@ export function TeamTab({ data }: TeamTabProps) {
                                   />
                                 </div>
 
-                                <div className="flex items-center gap-1.5 pt-1">
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      void setRoomAttacker(refId);
-                                      setActiveTab('arena');
-                                    }}
-                                    className="pr-btn-secondary flex-1 px-2 py-1 text-[11px]"
-                                  >
-                                    Attaccante
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      void setRoomDefender(refId);
-                                      setActiveTab('arena');
-                                    }}
-                                    className="pr-btn-secondary flex-1 px-2 py-1 text-[11px]"
-                                  >
-                                    Difensore
-                                  </button>
-                                </div>
+                                {roomRole === 'master' && (
+                                  <div className="flex items-center gap-1.5 pt-1">
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        void setRoomAttacker(refId);
+                                        setActiveTab('arena');
+                                      }}
+                                      className="pr-btn-secondary flex-1 px-2 py-1 text-[11px]"
+                                    >
+                                      Attaccante
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        void setRoomDefender(refId);
+                                        setActiveTab('arena');
+                                      }}
+                                      className="pr-btn-secondary flex-1 px-2 py-1 text-[11px]"
+                                    >
+                                      Difensore
+                                    </button>
+                                  </div>
+                                )}
                               </div>
                             </div>
                           );
@@ -4321,31 +4870,19 @@ export function TeamTab({ data }: TeamTabProps) {
                 />
                 <span>
                   Consuma Cibo Pokémon (
-                  {getInventoryCount(normalizeTrainer(trainer), 'cibo-pokemon')}{' '}
+                  {getInventoryCount(normalizedTrainer, 'cibo-pokemon')}{' '}
                   disp.)
                 </span>
               </label>
               <button
                 type="button"
-                onClick={() => {
-                  const res = runCampRest(
-                    trainer,
-                    team,
-                    data.speciesMap,
-                    defenseMode,
-                    consumeCampFood,
-                  );
-                  updateTrainer(res.updatedTrainer);
-                  for (const p of res.updatedTeam) {
-                    updatePokemon(p.instanceId, p);
-                  }
-                  setOutOfCombatNotice(res.summaryText);
-                  if (isLive) void appendRoomLog('info', res.summaryText);
-                  else appendCombatLog('info', res.summaryText);
-                }}
-                className="w-full rounded-lg border border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-accent-emerald)]/15 px-3 py-1.5 text-xs font-bold text-[var(--pr-accent-emerald)] transition-colors hover:bg-[var(--pr-accent-emerald)]/25"
+                disabled={campRestBusy || team.length === 0}
+                onClick={() => void handleCampRest()}
+                className="w-full rounded-lg border border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-accent-emerald)]/15 px-3 py-1.5 text-xs font-bold text-[var(--pr-accent-emerald)] transition-colors hover:bg-[var(--pr-accent-emerald)]/25 disabled:cursor-not-allowed disabled:opacity-50"
               >
-                Riposa &amp; Recupera PS / PV / Mega (10/10)
+                {campRestBusy
+                  ? 'Riposo in corso...'
+                  : 'Riposa & Recupera PS / PV / Mega (10/10)'}
               </button>
             </div>
 
@@ -4360,16 +4897,29 @@ export function TeamTab({ data }: TeamTabProps) {
                     type="number"
                     min={1}
                     max={14}
-                    value={daycareDays}
-                    onChange={(e) =>
-                      setDaycareDays(Math.max(1, Number(e.target.value) || 1))
-                    }
+                    value={daycareDaysDraft}
+                    onChange={(e) => {
+                      const raw = e.target.value;
+                      setDaycareDaysDraft(raw);
+                      if (raw.trim() !== '') {
+                        setDaycareDays(clampInt(raw, 1, 14, 1));
+                      }
+                    }}
+                    onBlur={() => {
+                      const clamped = clampInt(daycareDaysDraft, 1, 14, 1);
+                      setDaycareDays(clamped);
+                      setDaycareDaysDraft(String(clamped));
+                    }}
                     className="pr-input font-mono-num w-16 px-2 py-1 text-xs"
                   />
                   <button
                     type="button"
                     onClick={() => {
-                      const res = runDaycareStay(selectedPokemon, daycareDays);
+                      const safeDays = Math.min(
+                        14,
+                        Math.max(1, Math.trunc(daycareDays) || 1),
+                      );
+                      const res = runDaycareStay(selectedPokemon, safeDays);
                       updatePokemon(
                         selectedPokemon.instanceId,
                         res.updatedPokemon,
@@ -4393,6 +4943,18 @@ export function TeamTab({ data }: TeamTabProps) {
         </div>
       </details>
       )}
+      </div>
+      {visibleSubTabs
+        .filter((tabId) => tabId !== effectiveSubTab)
+        .map((tabId) => (
+          <div
+            key={tabId}
+            role="tabpanel"
+            id={`${subTabsBaseId}-panel-${tabId}`}
+            aria-labelledby={`${subTabsBaseId}-tab-${tabId}`}
+            hidden
+          />
+        ))}
 
       {/* Add Pokémon Modal */}
       <dialog
@@ -4462,7 +5024,7 @@ export function TeamTab({ data }: TeamTabProps) {
               >
                 {RANK_ORDER.map((r) => (
                   <option key={r} value={r}>
-                    {RANK_CONFIGS[r].nameIt}
+                    {(RANK_CONFIGS[r] ?? RANK_CONFIGS.starter).nameIt}
                   </option>
                 ))}
               </select>
@@ -4527,9 +5089,9 @@ export function TeamTab({ data }: TeamTabProps) {
             </h2>
             {selectedPokemon && derived && (
               <p className="font-mono-num text-xs font-normal text-[var(--pr-text-muted)]">
-                Selezionate: {selectedPokemon.knownMoveIds.length} /{' '}
+                Selezionate: {(selectedPokemon.knownMoveIds ?? []).length} /{' '}
                 {derived.maxKnownMoves} (Rango{' '}
-                {RANK_CONFIGS[selectedPokemon.rank].nameIt})
+                {(RANK_CONFIGS[selectedPokemon.rank] ?? RANK_CONFIGS.starter).nameIt})
               </p>
             )}
           </div>
@@ -4562,7 +5124,7 @@ export function TeamTab({ data }: TeamTabProps) {
                     }}
                     className={`rounded-md px-2.5 py-1 text-xs font-semibold transition-colors ${
                       moveMode === 'species'
-                        ? 'bg-[var(--pr-accent-crimson)] text-white'
+                        ? 'bg-[var(--pr-accent-crimson)] text-[var(--pr-on-accent)]'
                         : 'text-[var(--pr-text-muted)] hover:text-[var(--pr-text)]'
                     }`}
                   >
@@ -4578,7 +5140,7 @@ export function TeamTab({ data }: TeamTabProps) {
                     }}
                     className={`rounded-md px-2.5 py-1 text-xs font-semibold transition-colors ${
                       moveMode === 'all'
-                        ? 'bg-[var(--pr-accent-crimson)] text-white'
+                        ? 'bg-[var(--pr-accent-crimson)] text-[var(--pr-on-accent)]'
                         : 'text-[var(--pr-text-muted)] hover:text-[var(--pr-text)]'
                     }`}
                   >
@@ -4675,7 +5237,7 @@ export function TeamTab({ data }: TeamTabProps) {
                       <option value="">Tutti i Ranghi</option>
                       {RANK_ORDER.map((r) => (
                         <option key={r} value={r}>
-                          {RANK_CONFIGS[r].nameIt}
+                          {(RANK_CONFIGS[r] ?? RANK_CONFIGS.starter).nameIt}
                         </option>
                       ))}
                     </select>
@@ -4712,13 +5274,10 @@ export function TeamTab({ data }: TeamTabProps) {
               ) : (
                 filteredMoves
                   .slice(0, moveVisibleCount)
-                  .map(({ move, rank, unlocked, isCurrentRank }) => {
-                    const isKnown = selectedPokemon.knownMoveIds.includes(
-                      move.id,
-                    );
-                    const atCap =
-                      selectedPokemon.knownMoveIds.length >=
-                      derived.maxKnownMoves;
+                  .map(({ move, rank, unlocked, isCurrentRank }, idx) => {
+                    const knownMoveIds = selectedPokemon.knownMoveIds ?? [];
+                    const isKnown = knownMoveIds.includes(move.id);
+                    const atCap = knownMoveIds.length >= derived.maxKnownMoves;
                     const categoryLabel =
                       move.category === 'Physical'
                         ? 'Fisica'
@@ -4728,7 +5287,7 @@ export function TeamTab({ data }: TeamTabProps) {
 
                     return (
                       <div
-                        key={move.id}
+                        key={`${move.id}-${idx}`}
                         className={`picker-item-deferred flex items-center justify-between gap-3 rounded-xl border p-3 ${
                           unlocked
                             ? 'border-[var(--pr-border)] bg-[var(--pr-surface-inset)]'
@@ -4773,32 +5332,42 @@ export function TeamTab({ data }: TeamTabProps) {
                         </div>
 
                         {!unlocked && moveMode === 'species' && rank ? (
-                          (() => {
-                            const oc = canOvercomeLimits(
-                              selectedPokemon,
-                              selectedSpecies,
-                              rank,
-                              true,
-                            );
-                            return (
-                              <button
-                                type="button"
-                                disabled={!oc.allowed || (atCap && !isKnown)}
-                                title={
-                                  oc.reasonIt ??
-                                  `Supera i Limiti (pag. 115): impara per ${oc.tpCost} PA`
-                                }
-                                onClick={() =>
-                                  handleLearnOvercomeLimits(move.id, rank)
-                                }
-                                className="shrink-0 rounded-lg border border-[var(--pr-accent-violet)]/50 bg-[var(--pr-accent-violet)]/15 px-2.5 py-1.5 text-[11px] font-semibold text-[var(--pr-accent-violet)] transition-colors hover:bg-[var(--pr-accent-violet)]/25 disabled:cursor-not-allowed disabled:opacity-40"
-                              >
-                                {oc.allowed
-                                  ? `Supera Limiti (${oc.tpCost} PA)`
-                                  : `Rango ${RANK_CONFIGS[rank].nameIt}`}
-                              </button>
-                            );
-                          })()
+                          isKnown ? (
+                            <button
+                              type="button"
+                              onClick={() => handleToggleMove(move.id)}
+                              className="shrink-0 rounded-lg border border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-accent-emerald)]/15 px-3 py-1.5 text-xs font-semibold text-[var(--pr-accent-emerald)] transition-colors hover:bg-[var(--pr-accent-emerald)]/25"
+                            >
+                              Dimentica
+                            </button>
+                          ) : (
+                            (() => {
+                              const oc = canOvercomeLimits(
+                                selectedPokemon,
+                                selectedSpecies,
+                                rank,
+                                true,
+                              );
+                              return (
+                                <button
+                                  type="button"
+                                  disabled={!oc.allowed || isKnown || atCap}
+                                  title={
+                                    oc.reasonIt ??
+                                    `Supera i Limiti (pag. 115): impara per ${oc.tpCost} PA`
+                                  }
+                                  onClick={() =>
+                                    handleLearnOvercomeLimits(move.id, rank)
+                                  }
+                                  className="shrink-0 rounded-lg border border-[var(--pr-accent-violet)]/50 bg-[var(--pr-accent-violet)]/15 px-2.5 py-1.5 text-[11px] font-semibold text-[var(--pr-accent-violet)] transition-colors hover:bg-[var(--pr-accent-violet)]/25 disabled:cursor-not-allowed disabled:opacity-40"
+                                >
+                                  {oc.allowed
+                                    ? `Supera Limiti (${oc.tpCost} PA)`
+                                    : `Rango ${(RANK_CONFIGS[rank] ?? RANK_CONFIGS.starter).nameIt}`}
+                                </button>
+                              );
+                            })()
+                          )
                         ) : (
                           <div className="flex shrink-0 items-center gap-1.5">
                             {!isKnown && !atCap && moveMode === 'species' && (
@@ -4852,18 +5421,22 @@ export function TeamTab({ data }: TeamTabProps) {
                                 Tutor (3 PA)
                               </button>
                             )}
-                            <button
-                              type="button"
-                              disabled={!isKnown && atCap}
-                              onClick={() => handleToggleMove(move.id)}
-                              className={`shrink-0 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
-                                isKnown
-                                  ? 'border border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-accent-emerald)]/15 text-[var(--pr-accent-emerald)] hover:bg-[var(--pr-accent-emerald)]/25'
-                                  : 'pr-btn-secondary py-1.5 text-xs'
-                              }`}
-                            >
-                              {isKnown ? 'Dimentica' : 'Impara'}
-                            </button>
+                            {(isKnown ||
+                              moveMode !== 'all' ||
+                              isMasterControl) && (
+                              <button
+                                type="button"
+                                disabled={!isKnown && atCap}
+                                onClick={() => handleToggleMove(move.id)}
+                                className={`shrink-0 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
+                                  isKnown
+                                    ? 'border border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-accent-emerald)]/15 text-[var(--pr-accent-emerald)] hover:bg-[var(--pr-accent-emerald)]/25'
+                                    : 'pr-btn-secondary py-1.5 text-xs'
+                                }`}
+                              >
+                                {isKnown ? 'Dimentica' : 'Impara'}
+                              </button>
+                            )}
                           </div>
                         )}
                       </div>
@@ -4942,14 +5515,15 @@ export function TeamTab({ data }: TeamTabProps) {
               </span>
               <span className="inline-flex items-center gap-1 rounded-md border border-[var(--pr-border)] bg-[var(--pr-surface)] px-2 py-0.5 text-[11px] font-semibold text-[var(--pr-text)]">
                 <RankIcon rank={selectedPokemon.rank} size={13} />
-                <span>{RANK_CONFIGS[selectedPokemon.rank].nameIt}</span>
+                <span>
+                  {(RANK_CONFIGS[selectedPokemon.rank] ?? RANK_CONFIGS.starter).nameIt}
+                </span>
               </span>
             </div>
 
-            {evolutionRequirement &&
-              (evolutionRequirement.isTradeEvolution ||
-                evolutionRequirement.acceptedItemIds.length > 0) &&
-              evolutionItemStatus && (
+            {evolutionItemStatus &&
+              (evolutionItemStatus.requirement.isTradeEvolution ||
+                evolutionItemStatus.requirement.acceptedItemIds.length > 0) && (
                 <div
                   className={`space-y-2 rounded-xl border p-3 text-xs ${
                     evolutionItemStatus.consumeHeldItem
@@ -4962,7 +5536,7 @@ export function TeamTab({ data }: TeamTabProps) {
                   }`}
                 >
                   <div className="flex flex-wrap items-center gap-2">
-                    {evolutionRequirement.isTradeEvolution && (
+                    {evolutionItemStatus.requirement.isTradeEvolution && (
                       <span className="rounded-full border border-[var(--pr-accent-violet)]/45 bg-[var(--pr-accent-violet)]/15 px-2 py-0.5 text-[11px] font-bold text-[var(--pr-accent-violet)]">
                         🔄 Evoluzione da Scambio
                       </span>
@@ -5018,8 +5592,8 @@ export function TeamTab({ data }: TeamTabProps) {
                   {evolutionItemStatus.warning && (
                     <p className="text-[var(--pr-accent-gold)]">
                       ⚠️{' '}
-                      {evolutionRequirement.requiredItemNameIt
-                        ? `${evolutionRequirement.requiredItemNameIt} non trovato su Pokémon o Zaino — puoi comunque evolvere per scelta narrativa / scambio Master`
+                      {evolutionItemStatus.requirement.requiredItemNameIt
+                        ? `${evolutionItemStatus.requirement.requiredItemNameIt} non trovato su Pokémon o Zaino — puoi comunque evolvere per scelta narrativa / scambio Master`
                         : evolutionItemStatus.warning}
                     </p>
                   )}
@@ -5044,26 +5618,38 @@ export function TeamTab({ data }: TeamTabProps) {
                 <p>{selectedEvolutionReadiness.summaryIt}</p>
                 {selectedEvolutionReadiness.readyOptions.some(
                   (opt) =>
-                    opt.requiredStoneItemId &&
-                    getInventoryCount(
-                      normalizedTrainer,
-                      opt.requiredStoneItemId,
-                    ) > 0,
+                    Boolean(opt.requiredStoneItemId) &&
+                    (normalizeEvolutionItemKey(selectedPokemon.heldItem) ===
+                      normalizeEvolutionItemKey(opt.requiredStoneItemId) ||
+                      getInventoryCount(
+                        normalizedTrainer,
+                        opt.requiredStoneItemId!,
+                      ) > 0),
                 ) && (
                   <div className="flex flex-wrap gap-1.5 pt-1">
                     {selectedEvolutionReadiness.readyOptions
                       .filter(
                         (opt) =>
-                          opt.requiredStoneItemId &&
-                          getInventoryCount(
-                            normalizedTrainer,
-                            opt.requiredStoneItemId,
-                          ) > 0,
+                          Boolean(opt.requiredStoneItemId) &&
+                          (normalizeEvolutionItemKey(
+                            selectedPokemon.heldItem,
+                          ) ===
+                            normalizeEvolutionItemKey(
+                              opt.requiredStoneItemId,
+                            ) ||
+                            getInventoryCount(
+                              normalizedTrainer,
+                              opt.requiredStoneItemId!,
+                            ) > 0),
                       )
                       .map((opt) => {
                         const stoneId = opt.requiredStoneItemId!;
                         const stoneName =
                           data.itemsMap[stoneId]?.nameIt ?? stoneId;
+                        const isHeldStone =
+                          normalizeEvolutionItemKey(
+                            selectedPokemon.heldItem,
+                          ) === normalizeEvolutionItemKey(stoneId);
                         const qty = getInventoryCount(
                           normalizedTrainer,
                           stoneId,
@@ -5072,18 +5658,20 @@ export function TeamTab({ data }: TeamTabProps) {
                           <button
                             key={`${opt.targetSpecies.id}-${stoneId}`}
                             type="button"
+                            disabled={evolveBusy}
                             onClick={() =>
-                              handleOneClickStoneEvolve(
+                              void handleOneClickStoneEvolve(
                                 opt.targetSpecies,
                                 stoneId,
                               )
                             }
-                            className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-[var(--pr-accent-violet)] px-3 py-1.5 text-xs font-bold text-white hover:opacity-90"
+                            className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-[var(--pr-accent-violet)] px-3 py-1.5 text-xs font-bold text-[var(--pr-on-violet)] hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
                           >
                             <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
                             <span>
                               Usa {stoneName} → Evolvi in{' '}
-                              {opt.targetSpecies.name} (×{qty})
+                              {opt.targetSpecies.name}{' '}
+                              {isHeldStone ? '(Tenuto)' : `(×${qty})`}
                             </span>
                           </button>
                         );
@@ -5103,7 +5691,7 @@ export function TeamTab({ data }: TeamTabProps) {
                     <button
                       key={cand.id}
                       type="button"
-                      onClick={() => setEvolveTargetId(cand.id)}
+                      onClick={() => handleSelectEvolveTarget(cand.id)}
                       className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-colors ${
                         evolveTargetId === cand.id
                           ? 'border-[var(--pr-accent-violet)] bg-[var(--pr-accent-violet)]/18 text-[var(--pr-accent-violet)]'
@@ -5121,7 +5709,7 @@ export function TeamTab({ data }: TeamTabProps) {
               pokedex={data.pokedex}
               typeChart={data.typeChart}
               selectedSpeciesId={evolveTargetId || selectedSpecies.id}
-              onSelect={(sp) => setEvolveTargetId(sp.id)}
+              onSelect={(sp) => handleSelectEvolveTarget(sp.id)}
               idPrefix="evolve-species"
               label="Specie evoluta (cerca nel Pokédex)"
             />
@@ -5139,10 +5727,19 @@ export function TeamTab({ data }: TeamTabProps) {
                   type="number"
                   min={0}
                   max={100}
-                  value={evolveTpCost}
-                  onChange={(e) =>
-                    setEvolveTpCost(Math.max(0, Number(e.target.value) || 0))
-                  }
+                  value={evolveTpCostDraft}
+                  onChange={(e) => {
+                    const raw = e.target.value;
+                    setEvolveTpCostDraft(raw);
+                    if (raw.trim() !== '') {
+                      setEvolveTpCost(clampInt(raw, 0, 100, 0));
+                    }
+                  }}
+                  onBlur={() => {
+                    const clamped = clampInt(evolveTpCostDraft, 0, 100, 0);
+                    setEvolveTpCost(clamped);
+                    setEvolveTpCostDraft(String(clamped));
+                  }}
                   className="pr-input font-mono-num"
                 />
               </div>
@@ -5174,7 +5771,7 @@ export function TeamTab({ data }: TeamTabProps) {
                   evolveTargetId === selectedSpecies.id ||
                   selectedPokemon.trainingPoints < evolveTpCost
                 }
-                className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--pr-accent-violet)] px-4 py-2 text-xs font-bold text-white transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--pr-accent-violet)] px-4 py-2 text-xs font-bold text-[var(--pr-on-violet)] transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45"
               >
                 <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>Conferma Evoluzione</span>

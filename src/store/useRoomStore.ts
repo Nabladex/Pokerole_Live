@@ -79,6 +79,7 @@ import {
   addRoomCaughtPokemonTransaction,
   addRoomEggTransaction,
   adjustRoomCombatantActionCountTransaction,
+  adjustRoomEggDaysTransaction,
   advanceRoomExtendedCheckRoundTransaction,
   advanceRoomRoundTransaction,
   appendRoomCombatLogTransaction,
@@ -790,6 +791,11 @@ interface RoomStoreState {
     input: { speciesId?: string; label: string; totalDays?: number; notes?: string },
   ) => Promise<PokemonEgg | null>;
   removeRoomEgg: (targetPlayerId: string, eggId: string) => Promise<boolean>;
+  adjustRoomEggDays: (
+    targetPlayerId: string,
+    eggId: string,
+    delta: number,
+  ) => Promise<{ ok: boolean; egg?: PokemonEgg; reason?: string }>;
   hatchRoomEgg: (
     targetPlayerId: string,
     eggId: string,
@@ -2530,7 +2536,12 @@ export const useRoomStore = create<RoomStoreState>()(
             totalFoodConsumed: 0,
           };
         }
-        if (!requireMasterRole(state, set)) {
+        const isAllowedTargets =
+          state.role === 'master' ||
+          (targetPlayerIds.length > 0 &&
+            targetPlayerIds.every((id) => id === state.playerId));
+        if (!isAllowedTargets) {
+          set({ errorMessage: OWNERSHIP_ONLY_ERROR });
           return {
             affectedCount: 0,
             affectedNames: [],
@@ -3135,6 +3146,37 @@ export const useRoomStore = create<RoomStoreState>()(
         } catch (err) {
           set({ errorMessage: formatFirestoreError(err) });
           return false;
+        }
+      },
+
+      adjustRoomEggDays: async (targetPlayerId, eggId, delta) => {
+        const state = get();
+        if (!state.roomCode) {
+          return { ok: false, reason: 'Nessuna stanza attiva.' };
+        }
+        if (!requirePlayerOwnership(state, set, targetPlayerId)) {
+          return { ok: false, reason: OWNERSHIP_ONLY_ERROR };
+        }
+        if (targetPlayerId === state.playerId) {
+          await flushPendingLocalSync(get, set);
+        }
+        const patchId = generatePatchId();
+        try {
+          const res = await adjustRoomEggDaysTransaction(
+            state.roomCode,
+            targetPlayerId,
+            eggId,
+            delta,
+            patchId,
+          );
+          if (res.ok && get().errorMessage) {
+            set({ errorMessage: null });
+          }
+          return res;
+        } catch (err) {
+          const msg = formatFirestoreError(err);
+          set({ errorMessage: msg });
+          return { ok: false, reason: msg };
         }
       },
 
