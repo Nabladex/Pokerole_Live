@@ -3,6 +3,7 @@ import {
   addExtendedCheckContribution,
   advanceExtendedCheckRound,
   applyBatonPassPayload,
+  applyMedicineTreatment,
   applyNonStackingStatChange,
   applyPerishSongToCombatant,
   applyPokemonCenterHeal,
@@ -17,6 +18,7 @@ import {
   cleanPokemonAfterBattle,
   clearSwitchResetVolatiles,
   closeExtendedCheck,
+  computeContestStandings,
   createDefaultTurnTracker,
   createExtendedCheck,
   createPokemonEgg,
@@ -5006,6 +5008,107 @@ export function applyVitaminInRoomDoc(
   };
 }
 
+export interface RoomMedicineTreatmentPayload {
+  actorPlayerId: string;
+  targetPlayerId: string;
+  pokemonId: string;
+  targetMaxHp: number;
+  successes: number;
+  mode: 'lethal' | 'status' | 'hp';
+  consumedItemId?: string;
+  allowMasterOverride?: boolean;
+  isReviveItem?: boolean;
+}
+
+export function applyMedicineTreatmentInRoomDoc(
+  roomDoc: RoomDocument,
+  payload: RoomMedicineTreatmentPayload,
+  patchId: string = generatePatchId(),
+  now: number = Date.now(),
+): {
+  ok: boolean;
+  summaryIt: string;
+  updatedPokemon?: PokemonInstance;
+  updatedInventory?: Record<string, number>;
+  firestoreFields?: Record<string, unknown>;
+} {
+  const normalizedDoc = normalizeRoomDocument(roomDoc);
+  const targetPlayer = normalizedDoc.players[payload.targetPlayerId];
+  const actorPlayer = normalizedDoc.players[payload.actorPlayerId];
+  if (!targetPlayer || !actorPlayer) {
+    return { ok: false, summaryIt: 'Giocatore non trovato nella Stanza.' };
+  }
+  const pokemon = targetPlayer.team.find((p) => p.instanceId === payload.pokemonId);
+  if (!pokemon) {
+    return {
+      ok: false,
+      summaryIt: 'Pokémon non trovato nella squadra del giocatore.',
+    };
+  }
+
+  const actorInventory: Record<string, number> = {
+    ...(actorPlayer.inventory ?? {}),
+  };
+
+  const res = applyMedicineTreatment({
+    targetPokemon: pokemon,
+    targetMaxHp: payload.targetMaxHp,
+    successes: payload.successes,
+    mode: payload.mode,
+    ...(payload.consumedItemId ? { consumedItemId: payload.consumedItemId } : {}),
+    trainerInventory: actorInventory,
+    allowMasterOverride: Boolean(payload.allowMasterOverride),
+    ...(payload.isReviveItem !== undefined
+      ? { isReviveItem: payload.isReviveItem }
+      : {}),
+  });
+
+  if (!res.ok) {
+    return { ok: false, summaryIt: res.summaryIt };
+  }
+
+  const nextTeam = targetPlayer.team.map((p) =>
+    p.instanceId === payload.pokemonId ? res.updatedPokemon : p,
+  );
+  const nextInventory = res.updatedInventory
+    ? { ...res.updatedInventory }
+    : actorInventory;
+  const logEntry = makeLocalLogEntry(
+    normalizedDoc.arena.round,
+    payload.mode === 'status' ? 'status' : 'info',
+    res.summaryIt,
+    now,
+  );
+  const nextArena: ArenaState = {
+    ...normalizedDoc.arena,
+    combatLog: [logEntry, ...(normalizedDoc.arena.combatLog ?? [])].slice(0, 40),
+  };
+
+  const fields: Record<string, unknown> = {
+    [`players.${payload.targetPlayerId}.team`]: nextTeam,
+    [`players.${payload.targetPlayerId}.updatedAt`]: now,
+    [`players.${payload.targetPlayerId}.lastPatchId`]: patchId,
+    arena: nextArena,
+    updatedAt: now,
+  };
+
+  if (payload.consumedItemId) {
+    fields[`players.${payload.actorPlayerId}.inventory`] = nextInventory;
+    if (payload.actorPlayerId !== payload.targetPlayerId) {
+      fields[`players.${payload.actorPlayerId}.updatedAt`] = now;
+      fields[`players.${payload.actorPlayerId}.lastPatchId`] = patchId;
+    }
+  }
+
+  return {
+    ok: true,
+    summaryIt: res.summaryIt,
+    updatedPokemon: res.updatedPokemon,
+    ...(payload.consumedItemId ? { updatedInventory: nextInventory } : {}),
+    firestoreFields: stripUndefined(fields),
+  };
+}
+
 export interface RoomEvolutionPayload {
   targetPlayerId: string;
   pokemonId: string;
@@ -6877,6 +6980,54 @@ export function applyRemoveEggInRoomDoc(
   };
 }
 
+export function applyAdjustEggDaysInRoomDoc(
+  roomDoc: RoomDocument,
+  targetPlayerId: string,
+  eggId: string,
+  delta: number,
+  patchId: string = generatePatchId(),
+  now: number = Date.now(),
+): {
+  ok: boolean;
+  egg?: PokemonEgg;
+  reason?: string;
+  firestoreFields?: Record<string, unknown>;
+} {
+  if (!Number.isFinite(delta)) {
+    return { ok: false, reason: 'Variazione giorni non valida.' };
+  }
+  const normalized = normalizeRoomDocument(roomDoc);
+  const entry = normalized.players[targetPlayerId];
+  if (!entry) return { ok: false, reason: 'Giocatore non trovato nella stanza.' };
+  const prevEggs = entry.eggs ?? [];
+  let updatedEgg: PokemonEgg | undefined;
+  const safeDelta = Math.trunc(delta);
+  const nextEggs = prevEggs.map((egg) => {
+    if (egg.id !== eggId) return egg;
+    const nextDays = Math.min(60, Math.max(0, egg.daysRemaining + safeDelta));
+    const nextTotal = Math.min(60, Math.max(egg.totalDays, nextDays, 1));
+    updatedEgg = {
+      ...egg,
+      daysRemaining: nextDays,
+      totalDays: nextTotal,
+    };
+    return updatedEgg;
+  });
+  if (!updatedEgg) {
+    return { ok: false, reason: 'Uovo non trovato.' };
+  }
+  return {
+    ok: true,
+    egg: updatedEgg,
+    firestoreFields: stripUndefined({
+      [`players.${targetPlayerId}.eggs`]: nextEggs,
+      [`players.${targetPlayerId}.updatedAt`]: now,
+      [`players.${targetPlayerId}.lastPatchId`]: patchId,
+      updatedAt: now,
+    }),
+  };
+}
+
 export function applyHatchEggInRoomDoc(
   roomDoc: RoomDocument,
   targetPlayerId: string,
@@ -7020,16 +7171,63 @@ export function applyCampaignJournalInRoomDoc(
   };
 }
 
+const VALID_CONTEST_PHASES: ReadonlySet<ContestState['phase']> = new Set([
+  'setup',
+  'introduction',
+  'appeal',
+  'results',
+]);
+
 export function applyContestStateInRoomDoc(
   _roomDoc: RoomDocument,
   contest: ContestState | null,
   now: number = Date.now(),
 ): {
+  ok: boolean;
+  reason?: string;
   activeContest: ContestState | null;
-  firestoreFields: Record<string, unknown>;
+  firestoreFields?: Record<string, unknown>;
 } {
-  const next = contest ? { ...contest, updatedAt: now } : null;
+  if (contest === null) {
+    return {
+      ok: true,
+      activeContest: null,
+      firestoreFields: stripUndefined({
+        activeContest: null,
+        updatedAt: now,
+      }),
+    };
+  }
+  if (!Array.isArray(contest.participants) || contest.participants.length === 0) {
+    return {
+      ok: false,
+      reason: 'La Gara richiede almeno 1 partecipante.',
+      activeContest: null,
+    };
+  }
+  if (!VALID_CONTEST_PHASES.has(contest.phase)) {
+    return {
+      ok: false,
+      reason: 'Fase Gara non valida.',
+      activeContest: null,
+    };
+  }
+  const boundedTurnIndex = Math.max(
+    0,
+    Math.min(
+      contest.participants.length - 1,
+      Number.isFinite(contest.activeTurnIndex)
+        ? Math.trunc(contest.activeTurnIndex)
+        : 0,
+    ),
+  );
+  const next: ContestState = {
+    ...contest,
+    activeTurnIndex: boundedTurnIndex,
+    updatedAt: now,
+  };
   return {
+    ok: true,
     activeContest: next,
     firestoreFields: stripUndefined({
       activeContest: next,
@@ -7051,12 +7249,46 @@ export function applyContestIntroInRoomDoc(
   firestoreFields?: Record<string, unknown>;
 } {
   const normalized = normalizeRoomDocument(roomDoc);
-  if (!normalized.activeContest) {
-    return { ok: false, activeContest: null };
+  const current = normalized.activeContest;
+  if (!current) {
+    return {
+      ok: false,
+      reason: 'Nessuna Gara attiva nella stanza.',
+      activeContest: null,
+    };
+  }
+  if (current.phase !== 'introduction') {
+    return {
+      ok: false,
+      reason: 'La Gara non è nella fase Introduzione.',
+      activeContest: current,
+    };
+  }
+  if (!Array.isArray(current.participants) || current.participants.length === 0) {
+    return {
+      ok: false,
+      reason: 'Nessun partecipante registrato nella Gara.',
+      activeContest: current,
+    };
+  }
+  const targetParticipant = current.participants.find((p) => p.id === participantId);
+  if (!targetParticipant) {
+    return {
+      ok: false,
+      reason: 'Partecipante non trovato nella Gara.',
+      activeContest: current,
+    };
+  }
+  if (targetParticipant.introCompleted) {
+    return {
+      ok: false,
+      reason: `${targetParticipant.name} ha già completato l'Introduzione.`,
+      activeContest: current,
+    };
   }
   let res: ReturnType<typeof rollContestIntroduction>;
   try {
-    res = rollContestIntroduction(normalized.activeContest, participantId, {
+    res = rollContestIntroduction(current, participantId, {
       ...options,
       now,
     });
@@ -7067,7 +7299,7 @@ export function applyContestIntroInRoomDoc(
         err instanceof Error
           ? err.message
           : 'Impossibile eseguire il tiro di introduzione della Gara.',
-      activeContest: normalized.activeContest,
+      activeContest: current,
     };
   }
   const logEntry = makeLocalLogEntry(
@@ -7104,12 +7336,46 @@ export function applyContestAppealInRoomDoc(
   firestoreFields?: Record<string, unknown>;
 } {
   const normalized = normalizeRoomDocument(roomDoc);
-  if (!normalized.activeContest) {
-    return { ok: false, activeContest: null };
+  const current = normalized.activeContest;
+  if (!current) {
+    return {
+      ok: false,
+      reason: 'Nessuna Gara attiva nella stanza.',
+      activeContest: null,
+    };
+  }
+  if (current.phase !== 'appeal') {
+    return {
+      ok: false,
+      reason:
+        current.phase === 'results'
+          ? 'La Gara è già conclusa: non è possibile registrare altri appelli.'
+          : 'La Gara non è nella fase Esibizione.',
+      activeContest: current,
+    };
+  }
+  if (!Array.isArray(current.participants) || current.participants.length === 0) {
+    return {
+      ok: false,
+      reason: 'Nessun partecipante registrato nella Gara.',
+      activeContest: current,
+    };
+  }
+  const alreadyPerformedThisRound = current.appeals.some(
+    (entry) =>
+      entry.round === current.currentRound &&
+      entry.participantId === input.participantId,
+  );
+  if (alreadyPerformedThisRound) {
+    return {
+      ok: false,
+      reason: 'Questo partecipante si è già esibito nel round corrente.',
+      activeContest: current,
+    };
   }
   let res: ReturnType<typeof rollContestAppeal>;
   try {
-    res = rollContestAppeal(normalized.activeContest, { ...input, now });
+    res = rollContestAppeal(current, { ...input, now });
   } catch (err) {
     return {
       ok: false,
@@ -7117,7 +7383,7 @@ export function applyContestAppealInRoomDoc(
         err instanceof Error
           ? err.message
           : 'Impossibile eseguire il turno di esibizione della Gara.',
-      activeContest: normalized.activeContest,
+      activeContest: current,
     };
   }
   if (res.ok === false) {
@@ -7126,9 +7392,82 @@ export function applyContestAppealInRoomDoc(
       reason:
         res.errorIt ??
         'Impossibile eseguire il turno di esibizione della Gara.',
-      activeContest: normalized.activeContest,
+      activeContest: current,
     };
   }
+
+  // P8-C13: riconcilia l'avanzamento del turno/round rispetto ai partecipanti già esibiti nel round corrente
+  let finalContest: ContestState = res.contest;
+  let finalFinished = res.finished;
+  const performedAfter = new Set(
+    finalContest.appeals
+      .filter((entry) => entry.round === current.currentRound)
+      .map((entry) => entry.participantId),
+  );
+  const remainingIndices: number[] = [];
+  finalContest.participants.forEach((p, idx) => {
+    if (!performedAfter.has(p.id)) {
+      remainingIndices.push(idx);
+    }
+  });
+
+  if (remainingIndices.length > 0) {
+    const preferredNext =
+      remainingIndices.find((idx) => idx >= finalContest.activeTurnIndex) ??
+      remainingIndices[0];
+    if (
+      finalContest.phase === 'results' ||
+      finalContest.currentRound !== current.currentRound
+    ) {
+      const restContest: ContestState = { ...finalContest };
+      delete restContest.winnerParticipantId;
+      delete restContest.awardedRibbonName;
+      finalContest = {
+        ...restContest,
+        phase: 'appeal',
+        currentRound: current.currentRound,
+        activeTurnIndex: preferredNext,
+        updatedAt: now,
+      };
+      finalFinished = false;
+    } else if (finalContest.activeTurnIndex !== preferredNext) {
+      finalContest = {
+        ...finalContest,
+        activeTurnIndex: preferredNext,
+        updatedAt: now,
+      };
+    }
+  } else if (
+    finalContest.phase === 'appeal' &&
+    finalContest.currentRound === current.currentRound
+  ) {
+    if (current.currentRound >= current.maxRounds) {
+      const standings = computeContestStandings(finalContest);
+      const winnerId = standings[0]?.id;
+      const ribbonName = buildContestRibbonName(
+        finalContest.title,
+        finalContest.category,
+        finalContest.rank,
+      );
+      finalContest = {
+        ...finalContest,
+        phase: 'results',
+        activeTurnIndex: 0,
+        ...(winnerId ? { winnerParticipantId: winnerId } : {}),
+        awardedRibbonName: ribbonName,
+        updatedAt: now,
+      };
+      finalFinished = true;
+    } else {
+      finalContest = {
+        ...finalContest,
+        currentRound: current.currentRound + 1,
+        activeTurnIndex: 0,
+        updatedAt: now,
+      };
+    }
+  }
+
   const logEntry = makeLocalLogEntry(
     normalized.arena.round,
     'info',
@@ -7141,10 +7480,10 @@ export function applyContestAppealInRoomDoc(
   };
   return {
     ok: true,
-    activeContest: res.contest,
-    finished: res.finished,
+    activeContest: finalContest,
+    finished: finalFinished,
     firestoreFields: stripUndefined({
-      activeContest: res.contest,
+      activeContest: finalContest,
       arena: nextArena,
       updatedAt: now,
     }),
@@ -7158,15 +7497,42 @@ export function applyAwardContestRibbonInRoomDoc(
   now: number = Date.now(),
 ): {
   ok: boolean;
+  reason?: string;
   ribbonName?: string;
   firestoreFields?: Record<string, unknown>;
 } {
   const normalized = normalizeRoomDocument(roomDoc);
   const contest = normalized.activeContest;
-  if (!contest || !Array.isArray(contest.participants)) return { ok: false };
-  const winner = contest.participants.find((p) => p.id === contest.winnerParticipantId);
-  const pid = targetPlayerId ?? winner?.ownerPlayerId;
-  if (!pid || !normalized.players[pid]) return { ok: false };
+  if (!contest || !Array.isArray(contest.participants)) {
+    return { ok: false, reason: 'Nessuna Gara attiva nella stanza.' };
+  }
+  if (contest.phase !== 'results') {
+    return {
+      ok: false,
+      reason: 'Il Fiocco può essere consegnato solo nella fase Premiazione.',
+    };
+  }
+  if (contest.ribbonAwarded) {
+    return {
+      ok: false,
+      reason: 'Il Fiocco di questa Gara è già stato consegnato.',
+    };
+  }
+  const winner =
+    contest.participants.find((p) => p.id === contest.winnerParticipantId) ??
+    computeContestStandings(contest)[0];
+  // P8-C11: winner.ownerPlayerId (se presente e valido) ha sempre priorità su eventuali target manuali
+  const winnerPid =
+    winner?.ownerPlayerId && normalized.players[winner.ownerPlayerId]
+      ? winner.ownerPlayerId
+      : undefined;
+  const pid = winnerPid ?? targetPlayerId;
+  if (!pid || !normalized.players[pid]) {
+    return {
+      ok: false,
+      reason: 'Nessun giocatore destinatario valido selezionato per il Fiocco.',
+    };
+  }
 
   const ribbonName =
     contest.awardedRibbonName ||

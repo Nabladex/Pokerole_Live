@@ -13,7 +13,8 @@ import {
   Target,
   X,
 } from 'lucide-react';
-import type { AppTab } from '../store/useGameStore';
+import { RANK_CONFIGS, RANK_ORDER } from '../engine';
+import { useGameStore, type AppTab } from '../store/useGameStore';
 import {
   ContestCategoryIcon,
   D6SuccessIcon,
@@ -279,16 +280,10 @@ const CHEAT_SECTIONS: CheatSectionConfig[] = [
         title: 'I 8 Ranghi di Pokérole 3.0',
         tag: 'Progressione',
         text: 'La scala di crescita degli Allenatori e dei Pokémon (dal primo viaggio alla Lega):',
-        bullets: [
-          '1. Iniziale (Starter)',
-          '2. Principiante (Beginner)',
-          '3. Dilettante (Amateur)',
-          '4. Asso (Ace)',
-          '5. Professionista (Pro)',
-          '6. Master',
-          '7. Campione (Champion)',
-          '8. Leggenda (oltre la scala standard)',
-        ],
+        bullets: RANK_ORDER.map((id, idx) => {
+          const cfg = RANK_CONFIGS[id];
+          return `${idx + 1}. ${cfg.nameIt} (${cfg.nameEn})`;
+        }),
       },
     ],
   },
@@ -481,6 +476,7 @@ export function HelpReferenceDialog({
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const searchId = useId();
+  const tabsBaseId = useId();
 
   const [mainTab, setMainTab] = useState<HelpMainTab>(initialTab);
   const [cheatSection, setCheatSection] =
@@ -563,13 +559,7 @@ export function HelpReferenceDialog({
   const handleGo = (target: HelpNavTarget) => {
     onClose();
     if (target.kind === 'tab' && target.masterSection) {
-      window.setTimeout(() => {
-        window.dispatchEvent(
-          new CustomEvent<MasterSectionEventDetail>(MASTER_SECTION_EVENT, {
-            detail: { section: target.masterSection as string },
-          }),
-        );
-      }, 0);
+      useGameStore.getState().setPendingMasterSection(target.masterSection);
     }
     onNavigate(target);
   };
@@ -634,15 +624,17 @@ export function HelpReferenceDialog({
             >
               <button
                 type="button"
+                id={`${tabsBaseId}-tab-cheatsheet`}
                 role="tab"
                 aria-selected={mainTab === 'cheatsheet'}
+                aria-controls={`${tabsBaseId}-panel-cheatsheet`}
                 onClick={() => setMainTab('cheatsheet')}
                 className="inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg px-3 text-xs font-bold transition-colors"
                 style={
                   mainTab === 'cheatsheet'
                     ? {
                         backgroundColor: 'var(--pr-accent-crimson)',
-                        color: '#fff',
+                        color: 'var(--pr-on-accent)',
                       }
                     : {
                         color: 'var(--pr-text-muted)',
@@ -654,8 +646,10 @@ export function HelpReferenceDialog({
               </button>
               <button
                 type="button"
+                id={`${tabsBaseId}-tab-guide`}
                 role="tab"
                 aria-selected={mainTab === 'guide'}
+                aria-controls={`${tabsBaseId}-panel-guide`}
                 onClick={() => setMainTab('guide')}
                 className="inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg px-3 text-xs font-bold transition-colors"
                 style={
@@ -701,7 +695,12 @@ export function HelpReferenceDialog({
 
       <div className="space-y-4 p-4 sm:p-5">
         {mainTab === 'cheatsheet' ? (
-          <>
+          <div
+            role="tabpanel"
+            id={`${tabsBaseId}-panel-cheatsheet`}
+            aria-labelledby={`${tabsBaseId}-tab-cheatsheet`}
+            className="space-y-4"
+          >
             {!normalizedQuery && (
               <div
                 role="tablist"
@@ -714,9 +713,11 @@ export function HelpReferenceDialog({
                   return (
                     <button
                       key={sec.id}
+                      id={`${tabsBaseId}-cheat-tab-${sec.id}`}
                       type="button"
                       role="tab"
                       aria-selected={active}
+                      aria-controls={`${tabsBaseId}-cheat-panel-${sec.id}`}
                       onClick={() => setCheatSection(sec.id)}
                       className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-semibold transition-colors"
                       style={
@@ -751,7 +752,13 @@ export function HelpReferenceDialog({
                 {filteredCheatSections.map((sec) => {
                   const Icon = sec.icon;
                   return (
-                    <section key={sec.id} className="space-y-2.5">
+                    <section
+                      key={sec.id}
+                      role={!normalizedQuery ? 'tabpanel' : undefined}
+                      id={!normalizedQuery ? `${tabsBaseId}-cheat-panel-${sec.id}` : undefined}
+                      aria-labelledby={!normalizedQuery ? `${tabsBaseId}-cheat-tab-${sec.id}` : undefined}
+                      className="space-y-2.5"
+                    >
                       {normalizedQuery && (
                         <h3
                           className="font-display flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider"
@@ -822,9 +829,14 @@ export function HelpReferenceDialog({
                 })}
               </div>
             )}
-          </>
+          </div>
         ) : (
-          <div className="space-y-4">
+          <div
+            role="tabpanel"
+            id={`${tabsBaseId}-panel-guide`}
+            aria-labelledby={`${tabsBaseId}-tab-guide`}
+            className="space-y-4"
+          >
             {role === 'master' && (
               <div className="pr-panel-inset flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5">
                 <span className="text-xs font-medium text-[var(--pr-text-muted)]">
@@ -863,7 +875,7 @@ export function HelpReferenceDialog({
                       guideRole === 'player'
                         ? {
                             backgroundColor: 'var(--pr-accent-emerald)',
-                            color: '#0b1410',
+                            color: 'var(--pr-on-emerald)',
                           }
                         : {
                             color: 'var(--pr-text-muted)',

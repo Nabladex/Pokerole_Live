@@ -8,13 +8,13 @@ import {
   PokeballIcon,
   RankIcon,
 } from './icons';
-import { ThemeSwitch } from './ThemeSwitch';
 
 export function WelcomeRoleScreen() {
   const nameInputId = useId();
   const trainerName = useGameStore((s) => s.trainer.name);
   const updateTrainer = useGameStore((s) => s.updateTrainer);
   const setUiRole = useGameStore((s) => s.setUiRole);
+  const setActiveTab = useGameStore((s) => s.setActiveTab);
   const setRoomDialogOpen = useGameStore((s) => s.setRoomDialogOpen);
   const teamEmpty = useGameStore((s) => s.team.length === 0);
 
@@ -29,6 +29,7 @@ export function WelcomeRoleScreen() {
     if (isNameInvalid) return;
     updateTrainer({ name: cleanName });
     setUiRole(role);
+    setActiveTab(role === 'master' ? 'master' : 'team');
     if (openRoom) {
       setRoomDialogOpen(true);
     }
@@ -39,9 +40,6 @@ export function WelcomeRoleScreen() {
       aria-labelledby="welcome-title"
       className="relative mx-auto max-w-3xl py-4 sm:py-10"
     >
-      <div className="mb-4 flex justify-end sm:mb-2">
-        <ThemeSwitch />
-      </div>
 
       {/* Hero Cover Header */}
       <div className="pr-card-editorial p-5 text-center sm:p-7">

@@ -48,6 +48,7 @@ import { db, getRoomDocRef } from './firebase';
 import {
   DEFAULT_ROOM_PLAYER_MONEY,
   applyAddEggInRoomDoc,
+  applyAdjustEggDaysInRoomDoc,
   applyAdvanceExtendedCheckRoundInRoomDoc,
   applyAwardBadgeInRoomDoc,
   applyAwardContestRibbonInRoomDoc,
@@ -73,6 +74,7 @@ import {
   applyHatchEggInRoomDoc,
   applyItemTransferInRoomDoc,
   applyManualNewDayTickInRoomDoc,
+  applyMedicineTreatmentInRoomDoc,
   applyMoneyTransferInRoomDoc,
   applyMultiTargetCombatHitInRoomDoc,
   applyPokedexMarkInRoomDoc,
@@ -135,6 +137,7 @@ import {
   type ResolvePendingReactionByIdInput,
   type RoomDocument,
   type RoomEvolutionPayload,
+  type RoomMedicineTreatmentPayload,
   type RoomNameConflict,
   type RoomPlayerEntry,
   type RoomRole,
@@ -1779,6 +1782,44 @@ export async function applyRoomVitaminTransaction(
   });
 }
 
+export async function applyRoomMedicineTransaction(
+  roomCode: string,
+  payload: RoomMedicineTreatmentPayload,
+  nextPatchId: string = generatePatchId(),
+): Promise<{
+  ok: boolean;
+  summaryIt: string;
+  updatedPokemon?: PokemonInstance;
+  updatedInventory?: Record<string, number>;
+}> {
+  const ref = getRoomDocRef(normalizeRoomCode(roomCode));
+  return runTransaction(db, async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists()) {
+      return { ok: false, summaryIt: 'Stanza non trovata.' };
+    }
+    const roomDoc = snap.data() as RoomDocument;
+    const res = applyMedicineTreatmentInRoomDoc(
+      roomDoc,
+      payload,
+      nextPatchId,
+      Date.now(),
+    );
+    if (!res.ok || !res.firestoreFields) {
+      return { ok: false, summaryIt: res.summaryIt };
+    }
+    tx.update(ref, stripUndefined(res.firestoreFields));
+    return {
+      ok: true,
+      summaryIt: res.summaryIt,
+      ...(res.updatedPokemon ? { updatedPokemon: res.updatedPokemon } : {}),
+      ...(res.updatedInventory
+        ? { updatedInventory: res.updatedInventory }
+        : {}),
+    };
+  });
+}
+
 export async function evolveRoomPokemonTransaction(
   roomCode: string,
   payload: RoomEvolutionPayload,
@@ -2280,6 +2321,34 @@ export async function removeRoomEggTransaction(
   });
 }
 
+export async function adjustRoomEggDaysTransaction(
+  roomCode: string,
+  targetPlayerId: string,
+  eggId: string,
+  delta: number,
+  nextPatchId: string = generatePatchId(),
+): Promise<{ ok: boolean; egg?: PokemonEgg; reason?: string }> {
+  const ref = getRoomDocRef(normalizeRoomCode(roomCode));
+  return runTransaction(db, async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists()) return { ok: false, reason: 'Stanza non trovata.' };
+    const doc = normalizeRoomDocument(snap.data() as RoomDocument);
+    const res = applyAdjustEggDaysInRoomDoc(
+      doc,
+      targetPlayerId,
+      eggId,
+      delta,
+      nextPatchId,
+      Date.now(),
+    );
+    if (!res.ok || !res.firestoreFields) {
+      return { ok: false, reason: res.reason };
+    }
+    tx.update(ref, stripUndefined(res.firestoreFields));
+    return { ok: true, egg: res.egg };
+  });
+}
+
 export async function hatchRoomEggTransaction(
   roomCode: string,
   targetPlayerId: string,
@@ -2337,15 +2406,24 @@ export async function saveRoomCampaignJournalTransaction(
 export async function setRoomActiveContestTransaction(
   roomCode: string,
   contest: ContestState | null,
-): Promise<ContestState | null> {
+): Promise<{ ok: boolean; activeContest: ContestState | null; errorIt?: string }> {
   const ref = getRoomDocRef(normalizeRoomCode(roomCode));
   return runTransaction(db, async (tx) => {
     const snap = await tx.get(ref);
-    if (!snap.exists()) return null;
+    if (!snap.exists()) {
+      return { ok: false, activeContest: null, errorIt: 'Stanza non trovata.' };
+    }
     const doc = normalizeRoomDocument(snap.data() as RoomDocument);
     const res = applyContestStateInRoomDoc(doc, contest, Date.now());
+    if (!res.ok || !res.firestoreFields) {
+      return {
+        ok: false,
+        activeContest: doc.activeContest ?? null,
+        errorIt: res.reason ?? 'Impossibile aggiornare lo stato della Gara.',
+      };
+    }
     tx.update(ref, stripUndefined(res.firestoreFields));
-    return res.activeContest;
+    return { ok: true, activeContest: res.activeContest };
   });
 }
 
@@ -2353,32 +2431,48 @@ export async function rollRoomContestIntroTransaction(
   roomCode: string,
   participantId: string,
   options: { bonusDice?: number; advancePhaseWhenAllDone?: boolean } = {},
-): Promise<ContestState | null> {
+): Promise<{ ok: boolean; activeContest: ContestState | null; errorIt?: string }> {
   const ref = getRoomDocRef(normalizeRoomCode(roomCode));
   return runTransaction(db, async (tx) => {
     const snap = await tx.get(ref);
-    if (!snap.exists()) return null;
+    if (!snap.exists()) {
+      return { ok: false, activeContest: null, errorIt: 'Stanza non trovata.' };
+    }
     const doc = normalizeRoomDocument(snap.data() as RoomDocument);
     const res = applyContestIntroInRoomDoc(doc, participantId, options, Date.now());
-    if (!res.ok || !res.firestoreFields) return null;
+    if (!res.ok || !res.firestoreFields) {
+      return {
+        ok: false,
+        activeContest: res.activeContest,
+        errorIt: res.reason ?? 'Errore nel tiro di Introduzione.',
+      };
+    }
     tx.update(ref, stripUndefined(res.firestoreFields));
-    return res.activeContest;
+    return { ok: true, activeContest: res.activeContest };
   });
 }
 
 export async function rollRoomContestAppealTransaction(
   roomCode: string,
   input: ContestAppealInput,
-): Promise<ContestState | null> {
+): Promise<{ ok: boolean; activeContest: ContestState | null; errorIt?: string }> {
   const ref = getRoomDocRef(normalizeRoomCode(roomCode));
   return runTransaction(db, async (tx) => {
     const snap = await tx.get(ref);
-    if (!snap.exists()) return null;
+    if (!snap.exists()) {
+      return { ok: false, activeContest: null, errorIt: 'Stanza non trovata.' };
+    }
     const doc = normalizeRoomDocument(snap.data() as RoomDocument);
     const res = applyContestAppealInRoomDoc(doc, input, Date.now());
-    if (!res.ok || !res.firestoreFields) return null;
+    if (!res.ok || !res.firestoreFields) {
+      return {
+        ok: false,
+        activeContest: res.activeContest,
+        errorIt: res.reason ?? 'Errore durante l’esibizione.',
+      };
+    }
     tx.update(ref, stripUndefined(res.firestoreFields));
-    return res.activeContest;
+    return { ok: true, activeContest: res.activeContest };
   });
 }
 
@@ -2386,14 +2480,19 @@ export async function awardRoomContestRibbonTransaction(
   roomCode: string,
   targetPlayerId?: string,
   nextPatchId: string = generatePatchId(),
-): Promise<{ ok: boolean; ribbonName?: string }> {
+): Promise<{ ok: boolean; ribbonName?: string; errorIt?: string }> {
   const ref = getRoomDocRef(normalizeRoomCode(roomCode));
   return runTransaction(db, async (tx) => {
     const snap = await tx.get(ref);
-    if (!snap.exists()) return { ok: false };
+    if (!snap.exists()) return { ok: false, errorIt: 'Stanza non trovata.' };
     const doc = normalizeRoomDocument(snap.data() as RoomDocument);
     const res = applyAwardContestRibbonInRoomDoc(doc, targetPlayerId, nextPatchId, Date.now());
-    if (!res.ok || !res.firestoreFields) return { ok: false };
+    if (!res.ok || !res.firestoreFields) {
+      return {
+        ok: false,
+        errorIt: res.reason ?? 'Impossibile consegnare il Fiocco al momento.',
+      };
+    }
     tx.update(ref, stripUndefined(res.firestoreFields));
     return { ok: true, ribbonName: res.ribbonName };
   });

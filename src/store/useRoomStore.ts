@@ -67,6 +67,7 @@ import {
   type RoomDocument,
   type RoomEvolutionPayload,
   type RoomLiveBattleState,
+  type RoomMedicineTreatmentPayload,
   type RoomNameConflict,
   type RoomPlayerEntry,
   type RoomRole,
@@ -78,11 +79,13 @@ import {
   addRoomCaughtPokemonTransaction,
   addRoomEggTransaction,
   adjustRoomCombatantActionCountTransaction,
+  adjustRoomEggDaysTransaction,
   advanceRoomExtendedCheckRoundTransaction,
   advanceRoomRoundTransaction,
   appendRoomCombatLogTransaction,
   applyRoomBatonPassSwitchTransaction,
   applyRoomEntryAbilityPromptTransaction,
+  applyRoomMedicineTransaction,
   applyRoomMoveStatChangeTransaction,
   applyRoomPokemonCenterHealTransaction,
   applyRoomVitaminTransaction,
@@ -712,6 +715,14 @@ interface RoomStoreState {
     updatedPokemon?: PokemonInstance;
     updatedInventory?: Record<string, number>;
   }>;
+  applyRoomMedicineTreatment: (
+    payload: RoomMedicineTreatmentPayload,
+  ) => Promise<{
+    ok: boolean;
+    summaryIt: string;
+    updatedPokemon?: PokemonInstance;
+    updatedInventory?: Record<string, number>;
+  }>;
   evolveRoomPokemon: (
     payload: RoomEvolutionPayload,
   ) => Promise<{
@@ -780,6 +791,11 @@ interface RoomStoreState {
     input: { speciesId?: string; label: string; totalDays?: number; notes?: string },
   ) => Promise<PokemonEgg | null>;
   removeRoomEgg: (targetPlayerId: string, eggId: string) => Promise<boolean>;
+  adjustRoomEggDays: (
+    targetPlayerId: string,
+    eggId: string,
+    delta: number,
+  ) => Promise<{ ok: boolean; egg?: PokemonEgg; reason?: string }>;
   hatchRoomEgg: (
     targetPlayerId: string,
     eggId: string,
@@ -796,18 +812,18 @@ interface RoomStoreState {
   ) => Promise<CampaignJournalState | null>;
   setRoomActiveContest: (
     contest: ContestState | null,
-  ) => Promise<ContestState | null>;
+  ) => Promise<{ ok: boolean; contest: ContestState | null; errorIt?: string }>;
   rollRoomContestIntro: (
     participantId: string,
     bonusDice?: number,
     advancePhaseWhenAllDone?: boolean,
-  ) => Promise<ContestState | null>;
+  ) => Promise<{ ok: boolean; contest: ContestState | null; errorIt?: string }>;
   rollRoomContestAppeal: (
     input: ContestAppealInput,
-  ) => Promise<ContestState | null>;
+  ) => Promise<{ ok: boolean; contest: ContestState | null; errorIt?: string }>;
   awardRoomContestRibbon: (
     targetPlayerId?: string,
-  ) => Promise<{ ok: boolean; ribbonName?: string }>;
+  ) => Promise<{ ok: boolean; ribbonName?: string; errorIt?: string }>;
   exportCurrentRoomSnapshotJson: () => string | null;
   restoreRoomFromSnapshot: (
     rawJson: string,
@@ -2520,7 +2536,12 @@ export const useRoomStore = create<RoomStoreState>()(
             totalFoodConsumed: 0,
           };
         }
-        if (!requireMasterRole(state, set)) {
+        const isAllowedTargets =
+          state.role === 'master' ||
+          (targetPlayerIds.length > 0 &&
+            targetPlayerIds.every((id) => id === state.playerId));
+        if (!isAllowedTargets) {
+          set({ errorMessage: OWNERSHIP_ONLY_ERROR });
           return {
             affectedCount: 0,
             affectedNames: [],
@@ -2701,6 +2722,41 @@ export const useRoomStore = create<RoomStoreState>()(
           const msg = formatFirestoreError(err);
           set({ errorMessage: msg });
           return { ok: false, messageIt: msg };
+        }
+      },
+
+      applyRoomMedicineTreatment: async (payload) => {
+        const state = get();
+        if (!state.roomCode) {
+          return { ok: false, summaryIt: 'Non connesso a una Stanza Live.' };
+        }
+        if (
+          !requirePlayerOwnership(state, set, payload.targetPlayerId) ||
+          !requirePlayerOwnership(state, set, payload.actorPlayerId)
+        ) {
+          return { ok: false, summaryIt: OWNERSHIP_ONLY_ERROR };
+        }
+        if (
+          payload.targetPlayerId === state.playerId ||
+          payload.actorPlayerId === state.playerId
+        ) {
+          await flushPendingLocalSync(get, set);
+        }
+        const patchId = generatePatchId();
+        try {
+          const res = await applyRoomMedicineTransaction(
+            state.roomCode,
+            payload,
+            patchId,
+          );
+          if (res.ok && get().errorMessage) {
+            set({ errorMessage: null });
+          }
+          return res;
+        } catch (err) {
+          const msg = formatFirestoreError(err);
+          set({ errorMessage: msg });
+          return { ok: false, summaryIt: msg };
         }
       },
 
@@ -3093,6 +3149,37 @@ export const useRoomStore = create<RoomStoreState>()(
         }
       },
 
+      adjustRoomEggDays: async (targetPlayerId, eggId, delta) => {
+        const state = get();
+        if (!state.roomCode) {
+          return { ok: false, reason: 'Nessuna stanza attiva.' };
+        }
+        if (!requirePlayerOwnership(state, set, targetPlayerId)) {
+          return { ok: false, reason: OWNERSHIP_ONLY_ERROR };
+        }
+        if (targetPlayerId === state.playerId) {
+          await flushPendingLocalSync(get, set);
+        }
+        const patchId = generatePatchId();
+        try {
+          const res = await adjustRoomEggDaysTransaction(
+            state.roomCode,
+            targetPlayerId,
+            eggId,
+            delta,
+            patchId,
+          );
+          if (res.ok && get().errorMessage) {
+            set({ errorMessage: null });
+          }
+          return res;
+        } catch (err) {
+          const msg = formatFirestoreError(err);
+          set({ errorMessage: msg });
+          return { ok: false, reason: msg };
+        }
+      },
+
       hatchRoomEgg: async (targetPlayerId, eggId, species, movesMap) => {
         const state = get();
         if (!state.roomCode) return { ok: false, reason: 'Nessuna stanza attiva.' };
@@ -3144,26 +3231,55 @@ export const useRoomStore = create<RoomStoreState>()(
 
       setRoomActiveContest: async (contest) => {
         const state = get();
-        if (!state.roomCode) return null;
-        if (!requireMasterRole(state, set)) return null;
+        if (!state.roomCode) {
+          return {
+            ok: false,
+            contest: null,
+            errorIt: 'Nessuna stanza Live attiva.',
+          };
+        }
+        if (!requireMasterRole(state, set)) {
+          return { ok: false, contest: null, errorIt: MASTER_ONLY_ERROR };
+        }
         try {
           const res = await setRoomActiveContestTransaction(
             state.roomCode,
             contest,
           );
+          if (!res.ok) {
+            const msg = res.errorIt ?? 'Impossibile aggiornare la Gara.';
+            set({ errorMessage: msg });
+            return { ok: false, contest: res.activeContest, errorIt: msg };
+          }
           if (get().errorMessage) {
             set({ errorMessage: null });
           }
-          return res;
+          return { ok: true, contest: res.activeContest };
         } catch (err) {
-          set({ errorMessage: formatFirestoreError(err) });
-          return null;
+          const msg = formatFirestoreError(err);
+          set({ errorMessage: msg });
+          return { ok: false, contest: null, errorIt: msg };
         }
       },
 
       rollRoomContestIntro: async (participantId, bonusDice, advancePhaseWhenAllDone) => {
         const state = get();
-        if (!state.roomCode) return null;
+        if (!state.roomCode) {
+          return {
+            ok: false,
+            contest: null,
+            errorIt: 'Nessuna stanza Live attiva.',
+          };
+        }
+        if (state.role !== 'master') {
+          const target = state.roomDoc?.activeContest?.participants?.find(
+            (p) => p.id === participantId,
+          );
+          if (!target || target.ownerPlayerId !== state.playerId) {
+            set({ errorMessage: OWNERSHIP_ONLY_ERROR });
+            return { ok: false, contest: null, errorIt: OWNERSHIP_ONLY_ERROR };
+          }
+        }
         try {
           const res = await rollRoomContestIntroTransaction(
             state.roomCode,
@@ -3173,38 +3289,69 @@ export const useRoomStore = create<RoomStoreState>()(
               advancePhaseWhenAllDone,
             },
           );
+          if (!res.ok) {
+            const msg = res.errorIt ?? 'Errore nel tiro di Introduzione.';
+            set({ errorMessage: msg });
+            return { ok: false, contest: res.activeContest, errorIt: msg };
+          }
           if (get().errorMessage) {
             set({ errorMessage: null });
           }
-          return res;
+          return { ok: true, contest: res.activeContest };
         } catch (err) {
-          set({ errorMessage: formatFirestoreError(err) });
-          return null;
+          const msg = formatFirestoreError(err);
+          set({ errorMessage: msg });
+          return { ok: false, contest: null, errorIt: msg };
         }
       },
 
       rollRoomContestAppeal: async (input) => {
         const state = get();
-        if (!state.roomCode) return null;
+        if (!state.roomCode) {
+          return {
+            ok: false,
+            contest: null,
+            errorIt: 'Nessuna stanza Live attiva.',
+          };
+        }
+        if (state.role !== 'master') {
+          const target = state.roomDoc?.activeContest?.participants?.find(
+            (p) => p.id === input.participantId,
+          );
+          if (!target || target.ownerPlayerId !== state.playerId) {
+            set({ errorMessage: OWNERSHIP_ONLY_ERROR });
+            return { ok: false, contest: null, errorIt: OWNERSHIP_ONLY_ERROR };
+          }
+        }
         try {
           const res = await rollRoomContestAppealTransaction(
             state.roomCode,
             input,
           );
+          if (!res.ok) {
+            const msg = res.errorIt ?? 'Errore durante l’esibizione.';
+            set({ errorMessage: msg });
+            return { ok: false, contest: res.activeContest, errorIt: msg };
+          }
           if (get().errorMessage) {
             set({ errorMessage: null });
           }
-          return res;
+          return { ok: true, contest: res.activeContest };
         } catch (err) {
-          set({ errorMessage: formatFirestoreError(err) });
-          return null;
+          const msg = formatFirestoreError(err);
+          set({ errorMessage: msg });
+          return { ok: false, contest: null, errorIt: msg };
         }
       },
 
       awardRoomContestRibbon: async (targetPlayerId) => {
         const state = get();
-        if (!state.roomCode) return { ok: false };
-        if (!requireMasterRole(state, set)) return { ok: false };
+        if (!state.roomCode) {
+          return { ok: false, errorIt: 'Nessuna stanza Live attiva.' };
+        }
+        if (!requireMasterRole(state, set)) {
+          return { ok: false, errorIt: MASTER_ONLY_ERROR };
+        }
         if (!targetPlayerId || targetPlayerId === state.playerId) {
           await flushPendingLocalSync(get, set);
         }
@@ -3215,13 +3362,20 @@ export const useRoomStore = create<RoomStoreState>()(
             targetPlayerId,
             patchId,
           );
-          if (res.ok && get().errorMessage) {
+          if (!res.ok) {
+            const msg =
+              res.errorIt ?? 'Impossibile consegnare il Fiocco al momento.';
+            set({ errorMessage: msg });
+            return { ok: false, errorIt: msg };
+          }
+          if (get().errorMessage) {
             set({ errorMessage: null });
           }
-          return res;
+          return { ok: true, ribbonName: res.ribbonName };
         } catch (err) {
-          set({ errorMessage: formatFirestoreError(err) });
-          return { ok: false };
+          const msg = formatFirestoreError(err);
+          set({ errorMessage: msg });
+          return { ok: false, errorIt: msg };
         }
       },
 

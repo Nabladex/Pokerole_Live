@@ -27,6 +27,7 @@ import {
   DEFAULT_ROOM_PLAYER_MONEY,
   addCaughtOrObtainedPokemonToLists,
   applyAddEggInRoomDoc,
+  applyAdjustEggDaysInRoomDoc,
   applyAwardBadgeInRoomDoc,
   applyAwardContestRibbonInRoomDoc,
   applyAwardRibbonInRoomDoc,
@@ -49,6 +50,7 @@ import {
   applyHatchEggInRoomDoc,
   applyItemTransferInRoomDoc,
   applyManualNewDayTickInRoomDoc,
+  applyMedicineTreatmentInRoomDoc,
   applyMoneyTransferInRoomDoc,
   applyMultiTargetCombatHitInArena,
   applyMultiTargetCombatHitInRoomDoc,
@@ -117,8 +119,13 @@ import {
 } from './roomHelpers';
 import {
   MASTER_NAME_RESERVED_ERROR,
+  adjustRoomEggDaysTransaction,
   advanceRoomRoundTransaction,
+  applyRoomMedicineTransaction,
+  awardRoomContestRibbonTransaction,
   buildFreshRoomDocument,
+  rollRoomContestAppealTransaction,
+  setRoomActiveContestTransaction,
   buildMasterBattleOptionsFirestoreFields,
   buildPlayerSyncFirestoreFields,
   findExistingPlayerEntry,
@@ -6695,5 +6702,664 @@ describe('Wave 1 — Blocco 1E: Normalizzatori, Snapshot, Economia, Master Edit 
     expect(writtenNpc?.[0]?.team?.[0]?.currentHp).toBe(2);
     expect(typeof writtenFields.updatedAt).toBe('number');
     expect(hasUndefinedValue(writtenFields)).toBe(false);
+  });
+});
+
+describe('Wave 3 — Blocco 3B: P9-M03 Medicina atomica in Stanza Live', () => {
+  function hasUndefinedValueDeep(value: unknown): boolean {
+    if (value === undefined) return true;
+    if (Array.isArray(value)) {
+      return value.some((item) => hasUndefinedValueDeep(item));
+    }
+    if (value && typeof value === 'object') {
+      return Object.values(value as Record<string, unknown>).some((v) =>
+        hasUndefinedValueDeep(v),
+      );
+    }
+    return false;
+  }
+
+  function makeMedicineRoom(): RoomDocument {
+    const hurtMon = makeDummyPokemon('mon-med-1', 'Bulba', 3, false);
+    const allyMon = makeDummyPokemon('mon-med-2', 'Charm', 4, false);
+    const doc = buildFreshRoomDocument({
+      roomCode: 'MED-1001',
+      hostId: 'master-1',
+      trainerName: 'Master',
+      trainerRank: 'rookie',
+      defenseMode: 'videogame',
+      patchId: 'init-m1',
+      now: 1000,
+    });
+    doc.players['master-1'] = {
+      ...doc.players['master-1'],
+      team: [hurtMon],
+      inventory: { pozione: 2 },
+    };
+    doc.players['player-2'] = {
+      playerId: 'player-2',
+      trainerName: 'Misty',
+      trainerRank: 'rookie',
+      role: 'player',
+      team: [allyMon],
+      pcBox: [],
+      money: DEFAULT_ROOM_PLAYER_MONEY,
+      inventory: { antidoto: 1 },
+      joinedAt: 1000,
+      updatedAt: 1000,
+      lastPatchId: 'init-p2',
+    };
+    return doc;
+  }
+
+  it('aggiorna atomicamente Pokémon bersaglio, inventario attore e log arena (anche Master su altro giocatore)', async () => {
+    const room = makeMedicineRoom();
+
+    const helperRes = applyMedicineTreatmentInRoomDoc(
+      room,
+      {
+        actorPlayerId: 'master-1',
+        targetPlayerId: 'player-2',
+        pokemonId: 'mon-med-2',
+        targetMaxHp: 8,
+        successes: 2,
+        mode: 'hp',
+        consumedItemId: 'pozione',
+      },
+      'med-patch-1',
+      12345,
+    );
+
+    expect(helperRes.ok).toBe(true);
+    expect(helperRes.updatedPokemon?.currentHp).toBe(8);
+    expect(helperRes.updatedInventory).toEqual({ pozione: 1 });
+    expect(helperRes.firestoreFields).toBeDefined();
+    expect(hasUndefinedValueDeep(helperRes.firestoreFields)).toBe(false);
+    expect(helperRes.firestoreFields?.['players.player-2.team']).toBeDefined();
+    expect(helperRes.firestoreFields?.['players.master-1.inventory']).toEqual({
+      pozione: 1,
+    });
+    expect(helperRes.firestoreFields?.['players.master-1.lastPatchId']).toBe(
+      'med-patch-1',
+    );
+    expect(helperRes.firestoreFields?.updatedAt).toBe(12345);
+
+    const txUpdate = vi.fn();
+    firestoreMocks.runTransaction.mockImplementationOnce(async (_db, callback) =>
+      callback({
+        get: async () => ({
+          exists: () => true,
+          data: () => room,
+        }),
+        update: txUpdate,
+      }),
+    );
+
+    const txRes = await applyRoomMedicineTransaction(
+      'MED-1001',
+      {
+        actorPlayerId: 'master-1',
+        targetPlayerId: 'master-1',
+        pokemonId: 'mon-med-1',
+        targetMaxHp: 8,
+        successes: 2,
+        mode: 'hp',
+        consumedItemId: 'pozione',
+      },
+      'med-patch-2',
+    );
+
+    expect(txRes.ok).toBe(true);
+    expect(txRes.updatedPokemon?.currentHp).toBe(7);
+    expect(txRes.updatedInventory).toEqual({ pozione: 1 });
+    expect(txUpdate).toHaveBeenCalledTimes(1);
+    const written = (txUpdate.mock.calls[0]?.[1] ?? {}) as Record<string, unknown>;
+    expect(written['players.master-1.inventory']).toEqual({ pozione: 1 });
+    expect(hasUndefinedValueDeep(written)).toBe(false);
+  });
+
+  it('non esegue scritture Firestore quando applyMedicineTreatment restituisce ok: false', async () => {
+    const room = makeMedicineRoom();
+
+    const failedHelper = applyMedicineTreatmentInRoomDoc(
+      room,
+      {
+        actorPlayerId: 'player-2',
+        targetPlayerId: 'player-2',
+        pokemonId: 'mon-med-2',
+        targetMaxHp: 8,
+        successes: 2,
+        mode: 'hp',
+        consumedItemId: 'pozione-inesistente',
+      },
+      'med-fail-1',
+      12399,
+    );
+
+    expect(failedHelper.ok).toBe(false);
+    expect(failedHelper.firestoreFields).toBeUndefined();
+
+    const txUpdate = vi.fn();
+    firestoreMocks.runTransaction.mockImplementationOnce(async (_db, callback) =>
+      callback({
+        get: async () => ({
+          exists: () => true,
+          data: () => room,
+        }),
+        update: txUpdate,
+      }),
+    );
+
+    const failedTx = await applyRoomMedicineTransaction(
+      'MED-1001',
+      {
+        actorPlayerId: 'player-2',
+        targetPlayerId: 'player-2',
+        pokemonId: 'mon-med-2',
+        targetMaxHp: 8,
+        successes: 0,
+        mode: 'hp',
+        consumedItemId: 'antidoto',
+      },
+      'med-fail-2',
+    );
+
+    expect(failedTx.ok).toBe(false);
+    expect(txUpdate).not.toHaveBeenCalled();
+  });
+});
+
+describe('Wave 3 — Blocco 3C-1: P8-C09 Uova atomiche & Riposo al Campo self-only in Live', () => {
+  function hasUndefinedValueDeep(value: unknown): boolean {
+    if (value === undefined) return true;
+    if (Array.isArray(value)) {
+      return value.some((item) => hasUndefinedValueDeep(item));
+    }
+    if (value && typeof value === 'object') {
+      return Object.values(value as Record<string, unknown>).some((v) =>
+        hasUndefinedValueDeep(v),
+      );
+    }
+    return false;
+  }
+
+  function makeEggAndCampRoom(): RoomDocument {
+    const masterMon = makeDummyPokemon('mon-egg-m1', 'Bulba', 4, false);
+    const playerMon = makeDummyPokemon('mon-egg-p2', 'Squirtle', 3, false);
+    const doc = buildFreshRoomDocument({
+      roomCode: 'EGG-1001',
+      hostId: 'master-1',
+      trainerName: 'Master',
+      trainerRank: 'rookie',
+      defenseMode: 'videogame',
+      patchId: 'init-egg-m1',
+      now: 1000,
+    });
+    doc.players['master-1'].team = [masterMon];
+    doc.players['player-2'] = {
+      playerId: 'player-2',
+      trainerName: 'Misty',
+      trainerRank: 'rookie',
+      role: 'player',
+      team: [playerMon],
+      pcBox: [],
+      money: DEFAULT_ROOM_PLAYER_MONEY,
+      inventory: { 'cibo-pokemon': 2 },
+      eggs: [
+        {
+          id: 'egg-1',
+          speciesId: 'bulbasaur',
+          label: 'Uovo di Bulbasaur',
+          totalDays: 5,
+          daysRemaining: 3,
+          createdAt: 1000,
+        },
+      ],
+      joinedAt: 1000,
+      updatedAt: 1000,
+      lastPatchId: 'init-p2',
+    };
+    return doc;
+  }
+
+  it('aggiorna atomicamente i giorni di un Uovo con clamping 0..60 e senza scritture su errore', async () => {
+    const room = makeEggAndCampRoom();
+
+    const helperRes = applyAdjustEggDaysInRoomDoc(
+      room,
+      'player-2',
+      'egg-1',
+      -5,
+      'egg-patch-1',
+      22000,
+    );
+    expect(helperRes.ok).toBe(true);
+    expect(helperRes.egg?.daysRemaining).toBe(0);
+    expect(helperRes.egg?.totalDays).toBe(5);
+    expect(helperRes.firestoreFields).toBeDefined();
+    expect(hasUndefinedValueDeep(helperRes.firestoreFields)).toBe(false);
+    expect(helperRes.firestoreFields?.['players.player-2.eggs']).toBeDefined();
+    expect(helperRes.firestoreFields?.['players.player-2.lastPatchId']).toBe(
+      'egg-patch-1',
+    );
+    expect(helperRes.firestoreFields?.updatedAt).toBe(22000);
+
+    const invalidDelta = applyAdjustEggDaysInRoomDoc(
+      room,
+      'player-2',
+      'egg-1',
+      Number.NaN,
+      'egg-patch-nan',
+      22001,
+    );
+    expect(invalidDelta.ok).toBe(false);
+    expect(invalidDelta.firestoreFields).toBeUndefined();
+
+    const txUpdate = vi.fn();
+    firestoreMocks.runTransaction.mockImplementationOnce(async (_db, callback) =>
+      callback({
+        get: async () => ({
+          exists: () => true,
+          data: () => room,
+        }),
+        update: txUpdate,
+      }),
+    );
+
+    const txRes = await adjustRoomEggDaysTransaction(
+      'EGG-1001',
+      'player-2',
+      'egg-1',
+      -1,
+      'egg-patch-2',
+    );
+    expect(txRes.ok).toBe(true);
+    expect(txRes.egg?.daysRemaining).toBe(2);
+    expect(txUpdate).toHaveBeenCalledTimes(1);
+    const written = (txUpdate.mock.calls[0]?.[1] ?? {}) as Record<string, unknown>;
+    expect(hasUndefinedValueDeep(written)).toBe(false);
+
+    const txUpdateMissing = vi.fn();
+    firestoreMocks.runTransaction.mockImplementationOnce(async (_db, callback) =>
+      callback({
+        get: async () => ({
+          exists: () => true,
+          data: () => room,
+        }),
+        update: txUpdateMissing,
+      }),
+    );
+    const missingRes = await adjustRoomEggDaysTransaction(
+      'EGG-1001',
+      'player-2',
+      'egg-missing',
+      -1,
+      'egg-patch-3',
+    );
+    expect(missingRes.ok).toBe(false);
+    expect(txUpdateMissing).not.toHaveBeenCalled();
+  });
+
+  it('consente a un Giocatore non-Master il Riposo al Campo solo sulla propria squadra in Live', async () => {
+    const room = makeEggAndCampRoom();
+    firestoreMocks.runTransaction.mockClear();
+
+    useRoomStore.setState({
+      roomCode: 'EGG-1001',
+      status: 'connected',
+      role: 'player',
+      playerId: 'player-2',
+      roomDoc: room,
+      errorMessage: null,
+    });
+
+    try {
+      const blockedOther = await useRoomStore.getState().runRoomGroupRest(
+        ['master-1'],
+        speciesMap,
+        { mode: 'camp', consumeFood: true },
+      );
+      expect(blockedOther.affectedCount).toBe(0);
+      expect(useRoomStore.getState().errorMessage).toBeTruthy();
+      expect(firestoreMocks.runTransaction).not.toHaveBeenCalled();
+
+      const blockedMixed = await useRoomStore.getState().runRoomGroupRest(
+        ['player-2', 'master-1'],
+        speciesMap,
+        { mode: 'camp', consumeFood: true },
+      );
+      expect(blockedMixed.affectedCount).toBe(0);
+      expect(firestoreMocks.runTransaction).not.toHaveBeenCalled();
+
+      const txUpdate = vi.fn();
+      firestoreMocks.runTransaction.mockImplementationOnce(async (_db, callback) =>
+        callback({
+          get: async () => ({
+            exists: () => true,
+            data: () => room,
+          }),
+          update: txUpdate,
+        }),
+      );
+
+      const allowedSelf = await useRoomStore.getState().runRoomGroupRest(
+        ['player-2'],
+        speciesMap,
+        { mode: 'camp', consumeFood: true },
+      );
+      expect(allowedSelf.affectedCount).toBe(1);
+      expect(allowedSelf.affectedNames).toContain('Misty');
+      expect(txUpdate).toHaveBeenCalledTimes(1);
+    } finally {
+      useRoomStore.setState({
+        roomCode: null,
+        status: 'disconnected',
+        role: 'player',
+        playerId: '',
+        roomDoc: null,
+        errorMessage: null,
+      });
+    }
+  });
+});
+
+describe('Wave 3 — Blocco 3C-2: Gare Live difensive, turni per round, premio PNG e return strutturati', () => {
+  function hasUndefinedValueDeep(value: unknown): boolean {
+    if (value === undefined) return true;
+    if (Array.isArray(value)) {
+      return value.some((item) => hasUndefinedValueDeep(item));
+    }
+    if (value && typeof value === 'object') {
+      return Object.values(value as Record<string, unknown>).some((v) =>
+        hasUndefinedValueDeep(v),
+      );
+    }
+    return false;
+  }
+
+  function makeContestRoom(): RoomDocument {
+    const doc = buildFreshRoomDocument({
+      roomCode: 'CNT-3C20',
+      hostId: 'master-1',
+      trainerName: 'Master',
+      trainerRank: 'rookie',
+      defenseMode: 'videogame',
+      patchId: 'init-master',
+      now: 1000,
+    });
+    doc.players['master-1'].team = [makeDummyPokemon('mon-m1', 'Bulba', 6, false)];
+    doc.players['player-2'] = {
+      playerId: 'player-2',
+      trainerName: 'Lucinda',
+      trainerRank: 'rookie',
+      role: 'player',
+      team: [makeDummyPokemon('mon-p2', 'Piplup', 6, false)],
+      pcBox: [],
+      money: DEFAULT_ROOM_PLAYER_MONEY,
+      inventory: {},
+      ribbons: [],
+      joinedAt: 1000,
+      updatedAt: 1000,
+      lastPatchId: 'init-p2',
+    };
+    return doc;
+  }
+
+  it('valida stato Gara, impedisce esibizioni duplicate nel round, riconcilia turni fuori ordine e protegge il Fiocco (P8-C10, P8-C11, P8-C13)', async () => {
+    const room = makeContestRoom();
+    const emptyContest = createContestState({
+      title: 'Gara Vuota',
+      category: 'beauty',
+      rank: 'rookie',
+      maxRounds: 1,
+      participants: [],
+    });
+    const rejectedEmpty = applyContestStateInRoomDoc(room, emptyContest, 2000);
+    expect(rejectedEmpty.ok).toBe(false);
+    expect(rejectedEmpty.firestoreFields).toBeUndefined();
+
+    const contest = createContestState({
+      id: 'contest-3c2',
+      title: 'Coppa Smeraldo',
+      category: 'beauty',
+      rank: 'rookie',
+      maxRounds: 1,
+      initialPhase: 'appeal',
+      participants: [
+        {
+          id: 'p-lucinda',
+          refId: 'mon-p2',
+          name: 'Piplup',
+          speciesId: 'bulbasaur',
+          ownerPlayerId: 'player-2',
+          ownerName: 'Lucinda',
+          socialStats: { tough: 2, cool: 2, beauty: 4, cute: 3, clever: 2 },
+          performSkill: 2,
+        },
+        {
+          id: 'p-npc',
+          refId: 'rival-1',
+          name: 'Milotic PNG',
+          speciesId: 'bulbasaur',
+          ownerName: 'Rivale PNG',
+          socialStats: { tough: 2, cool: 2, beauty: 5, cute: 2, clever: 2 },
+          performSkill: 3,
+        },
+      ],
+    });
+    contest.activeTurnIndex = 1;
+    const roomWithContest: RoomDocument = { ...room, activeContest: contest };
+
+    const introWrongPhase = applyContestIntroInRoomDoc(
+      roomWithContest,
+      'p-lucinda',
+      {},
+      2050,
+    );
+    expect(introWrongPhase.ok).toBe(false);
+    expect(introWrongPhase.firestoreFields).toBeUndefined();
+
+    const beautyMove = {
+      id: 'bubble-beam',
+      name: 'Bubble Beam',
+      nameIt: 'Bollaraggio',
+      type: 'Water' as const,
+      category: 'Special' as const,
+    };
+
+    const appeal1 = applyContestAppealInRoomDoc(
+      roomWithContest,
+      { participantId: 'p-npc', move: beautyMove, rng: () => 0.9 },
+      2100,
+    );
+    expect(appeal1.ok).toBe(true);
+    expect(appeal1.finished).toBe(false);
+    expect(appeal1.activeContest?.phase).toBe('appeal');
+    expect(appeal1.activeContest?.activeTurnIndex).toBe(0);
+    expect(hasUndefinedValueDeep(appeal1.firestoreFields)).toBe(false);
+
+    const dupRoom: RoomDocument = { ...room, activeContest: appeal1.activeContest };
+    const duplicateRes = applyContestAppealInRoomDoc(
+      dupRoom,
+      { participantId: 'p-npc', move: beautyMove, rng: () => 0.9 },
+      2150,
+    );
+    expect(duplicateRes.ok).toBe(false);
+    expect(duplicateRes.firestoreFields).toBeUndefined();
+
+    const appeal2 = applyContestAppealInRoomDoc(
+      dupRoom,
+      { participantId: 'p-lucinda', move: beautyMove, rng: () => 0.1 },
+      2200,
+    );
+    expect(appeal2.ok).toBe(true);
+    expect(appeal2.finished).toBe(true);
+    expect(appeal2.activeContest?.phase).toBe('results');
+    expect(appeal2.activeContest?.winnerParticipantId).toBe('p-npc');
+    expect(hasUndefinedValueDeep(appeal2.firestoreFields)).toBe(false);
+
+    const resultsRoom: RoomDocument = { ...room, activeContest: appeal2.activeContest };
+    const npcNoTarget = applyAwardContestRibbonInRoomDoc(
+      resultsRoom,
+      undefined,
+      'rib-npc-1',
+      2300,
+    );
+    expect(npcNoTarget.ok).toBe(false);
+    expect(npcNoTarget.firestoreFields).toBeUndefined();
+
+    const playerWinContest = {
+      ...appeal2.activeContest!,
+      winnerParticipantId: 'p-lucinda',
+    };
+    const priorityAward = applyAwardContestRibbonInRoomDoc(
+      { ...room, activeContest: playerWinContest },
+      'master-1',
+      'rib-prio-1',
+      2350,
+    );
+    expect(priorityAward.ok).toBe(true);
+    expect(priorityAward.firestoreFields?.['players.player-2.ribbons']).toBeDefined();
+    expect(priorityAward.firestoreFields?.['players.master-1.ribbons']).toBeUndefined();
+    expect(hasUndefinedValueDeep(priorityAward.firestoreFields)).toBe(false);
+
+    const txUpdateDouble = vi.fn();
+    const awardedRoom: RoomDocument = {
+      ...room,
+      activeContest: { ...playerWinContest, ribbonAwarded: true },
+    };
+    firestoreMocks.runTransaction.mockImplementationOnce(async (_db, callback) =>
+      callback({
+        get: async () => ({ exists: () => true, data: () => awardedRoom }),
+        update: txUpdateDouble,
+      }),
+    );
+    const doubleTx = await awardRoomContestRibbonTransaction('CNT-3C20', 'player-2');
+    expect(doubleTx.ok).toBe(false);
+    expect(doubleTx.errorIt).toBeTruthy();
+    expect(txUpdateDouble).not.toHaveBeenCalled();
+
+    firestoreMocks.runTransaction.mockImplementationOnce(async (_db, callback) =>
+      callback({
+        get: async () => ({ exists: () => false, data: () => undefined }),
+        update: vi.fn(),
+      }),
+    );
+    const missingAppeal = await rollRoomContestAppealTransaction('CNT-3C20', {
+      participantId: 'p-lucinda',
+      move: beautyMove,
+    });
+    expect(missingAppeal.ok).toBe(false);
+    expect(missingAppeal.errorIt).toBeTruthy();
+  });
+
+  it('restituisce { ok, contest, errorIt } nelle azioni Gara dello store e applica guardie Master/proprietario (P8-M02, P8-C12)', async () => {
+    const room = makeContestRoom();
+    const activeContest = createContestState({
+      id: 'contest-store-3c2',
+      title: 'Coppa Diamante',
+      category: 'cool',
+      rank: 'rookie',
+      maxRounds: 2,
+      initialPhase: 'introduction',
+      participants: [
+        {
+          id: 'p-master',
+          refId: 'mon-m1',
+          name: 'Bulba',
+          speciesId: 'bulbasaur',
+          ownerPlayerId: 'master-1',
+          ownerName: 'Master',
+          socialStats: { tough: 2, cool: 3, beauty: 2, cute: 2, clever: 2 },
+          performSkill: 2,
+        },
+        {
+          id: 'p-lucinda',
+          refId: 'mon-p2',
+          name: 'Piplup',
+          speciesId: 'bulbasaur',
+          ownerPlayerId: 'player-2',
+          ownerName: 'Lucinda',
+          socialStats: { tough: 2, cool: 3, beauty: 2, cute: 2, clever: 2 },
+          performSkill: 2,
+        },
+      ],
+    });
+    room.activeContest = activeContest;
+    firestoreMocks.runTransaction.mockClear();
+
+    try {
+      useRoomStore.setState({
+        roomCode: 'CNT-3C20',
+        status: 'connected',
+        role: 'player',
+        playerId: 'player-2',
+        roomDoc: room,
+        errorMessage: null,
+      });
+
+      const blockedClose = await useRoomStore.getState().setRoomActiveContest(null);
+      expect(blockedClose.ok).toBe(false);
+      expect(blockedClose.errorIt).toBeTruthy();
+
+      const blockedAward = await useRoomStore
+        .getState()
+        .awardRoomContestRibbon('player-2');
+      expect(blockedAward.ok).toBe(false);
+      expect(blockedAward.errorIt).toBeTruthy();
+
+      const blockedOtherIntro = await useRoomStore
+        .getState()
+        .rollRoomContestIntro('p-master', 0, true);
+      expect(blockedOtherIntro.ok).toBe(false);
+      expect(blockedOtherIntro.errorIt).toBeTruthy();
+      expect(firestoreMocks.runTransaction).not.toHaveBeenCalled();
+
+      useRoomStore.setState({
+        roomCode: 'CNT-3C20',
+        status: 'connected',
+        role: 'master',
+        playerId: 'master-1',
+        roomDoc: room,
+        errorMessage: null,
+      });
+
+      firestoreMocks.runTransaction.mockRejectedValueOnce(new Error('network-down'));
+      const failedClose = await useRoomStore.getState().setRoomActiveContest(null);
+      expect(failedClose.ok).toBe(false);
+      expect(failedClose.contest).toBeNull();
+      expect(failedClose.errorIt).toContain('network-down');
+
+      const txUpdateClose = vi.fn();
+      firestoreMocks.runTransaction.mockImplementationOnce(async (_db, callback) =>
+        callback({
+          get: async () => ({ exists: () => true, data: () => room }),
+          update: txUpdateClose,
+        }),
+      );
+      const okClose = await setRoomActiveContestTransaction('CNT-3C20', null);
+      expect(okClose.ok).toBe(true);
+      expect(okClose.activeContest).toBeNull();
+      expect(txUpdateClose).toHaveBeenCalledTimes(1);
+
+      firestoreMocks.runTransaction.mockImplementationOnce(async (_db, callback) =>
+        callback({
+          get: async () => ({ exists: () => true, data: () => room }),
+          update: vi.fn(),
+        }),
+      );
+      const storeClose = await useRoomStore.getState().setRoomActiveContest(null);
+      expect(storeClose.ok).toBe(true);
+      expect(storeClose.contest).toBeNull();
+    } finally {
+      useRoomStore.setState({
+        roomCode: null,
+        status: 'disconnected',
+        role: 'player',
+        playerId: '',
+        roomDoc: null,
+        errorMessage: null,
+      });
+    }
   });
 });

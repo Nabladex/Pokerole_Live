@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   BellRing,
   BookmarkPlus,
@@ -720,54 +720,76 @@ export function MasterTab({ data }: MasterTabProps) {
     });
   };
 
+  const pendingMasterSection = useGameStore((s) => s.pendingMasterSection);
+  const setPendingMasterSection = useGameStore(
+    (s) => s.setPendingMasterSection,
+  );
+  const sectionHighlightTimerRef = useRef<number | null>(null);
+
+  const openMasterSection = useCallback((section: string | undefined) => {
+    let targetAccordion: MasterAccordionId | null = null;
+    if (section === 'scene') {
+      targetAccordion = 'scene';
+      setSceneSubTab('clock');
+    } else if (section === 'encounters') {
+      targetAccordion = 'wild';
+      setWildSubTab('manual');
+    } else if (section === 'requests') {
+      targetAccordion = 'toolkit';
+      setToolkitSubTab('requests');
+    } else if (section === 'players') {
+      targetAccordion = 'players';
+      setPlayersSubTab('roster');
+    } else if (section === 'rewards') {
+      targetAccordion = 'players';
+      setPlayersSubTab('rewards');
+    }
+    if (!targetAccordion) return;
+    const accId = targetAccordion;
+    setOpenAccordions((prev) => ({ ...prev, [accId]: true }));
+    setHighlightedAccordion(accId);
+    if (sectionHighlightTimerRef.current !== null) {
+      window.clearTimeout(sectionHighlightTimerRef.current);
+    }
+    sectionHighlightTimerRef.current = window.setTimeout(() => {
+      setHighlightedAccordion((curr) => (curr === accId ? null : curr));
+      sectionHighlightTimerRef.current = null;
+    }, 2400);
+    window.requestAnimationFrame(() => {
+      accordionRefs.current[accId]?.scrollIntoView({
+        behavior: 'smooth',
+        block: 'start',
+      });
+    });
+  }, []);
+
   useEffect(() => {
-    let highlightTimer: number | null = null;
     const handleMasterSection = (ev: Event) => {
       const detail = (ev as CustomEvent<MasterSectionEventDetail>).detail;
-      const section = detail?.section;
-      let targetAccordion: MasterAccordionId | null = null;
-      if (section === 'scene') {
-        targetAccordion = 'scene';
-        setSceneSubTab('clock');
-      } else if (section === 'encounters') {
-        targetAccordion = 'wild';
-        setWildSubTab('manual');
-      } else if (section === 'requests') {
-        targetAccordion = 'toolkit';
-        setToolkitSubTab('requests');
-      } else if (section === 'players') {
-        targetAccordion = 'players';
-        setPlayersSubTab('roster');
-      } else if (section === 'rewards') {
-        targetAccordion = 'players';
-        setPlayersSubTab('rewards');
-      }
-      if (!targetAccordion) return;
-      const accId = targetAccordion;
-      setOpenAccordions((prev) => ({ ...prev, [accId]: true }));
-      setHighlightedAccordion(accId);
-      if (highlightTimer !== null) {
-        window.clearTimeout(highlightTimer);
-      }
-      highlightTimer = window.setTimeout(() => {
-        setHighlightedAccordion((curr) => (curr === accId ? null : curr));
-      }, 2400);
-      window.requestAnimationFrame(() => {
-        accordionRefs.current[accId]?.scrollIntoView({
-          behavior: 'smooth',
-          block: 'start',
-        });
-      });
+      openMasterSection(detail?.section);
     };
 
     window.addEventListener(MASTER_SECTION_EVENT, handleMasterSection);
     return () => {
       window.removeEventListener(MASTER_SECTION_EVENT, handleMasterSection);
-      if (highlightTimer !== null) {
-        window.clearTimeout(highlightTimer);
+      if (sectionHighlightTimerRef.current !== null) {
+        window.clearTimeout(sectionHighlightTimerRef.current);
+        sectionHighlightTimerRef.current = null;
       }
     };
-  }, []);
+  }, [openMasterSection]);
+
+  useEffect(() => {
+    if (!pendingMasterSection) return;
+    const section = pendingMasterSection;
+    const rafId = window.requestAnimationFrame(() => {
+      openMasterSection(section);
+      setPendingMasterSection(null);
+    });
+    return () => {
+      window.cancelAnimationFrame(rafId);
+    };
+  }, [openMasterSection, pendingMasterSection, setPendingMasterSection]);
 
   const [preview, setPreview] = useState<PokemonInstance>(() =>
     generateWildPokemon(

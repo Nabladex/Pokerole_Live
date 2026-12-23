@@ -1,11 +1,12 @@
 export type AppTheme = 'dark' | 'light';
 
+export const DEFAULT_THEME: AppTheme = 'light';
 export const THEME_STORAGE_KEY = 'pokerole-theme';
 
 const themeListeners = new Set<() => void>();
 
 function normalizeTheme(value: string | null | undefined): AppTheme {
-  return value === 'dark' ? 'dark' : 'light';
+  return value === 'dark' ? 'dark' : DEFAULT_THEME;
 }
 
 export function getStoredTheme(): AppTheme {
@@ -20,11 +21,11 @@ export function getStoredTheme(): AppTheme {
     try {
       return normalizeTheme(window.localStorage.getItem(THEME_STORAGE_KEY));
     } catch {
-      return 'light';
+      return DEFAULT_THEME;
     }
   }
 
-  return 'light';
+  return DEFAULT_THEME;
 }
 
 export function applyTheme(theme: AppTheme): void {

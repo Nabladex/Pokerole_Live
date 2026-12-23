@@ -53,15 +53,21 @@ export function PokemonSprite({
     speciesId ??
     species?.id ??
     (species && 'speciesId' in species ? species.speciesId : undefined);
-  const effectiveName = name ?? species?.name ?? effectiveId ?? 'Pokémon';
+  const explicitName = name ?? species?.name;
+  const effectiveName = explicitName ?? effectiveId ?? 'Pokémon';
   const effectiveForm =
     form ?? (species && 'form' in species ? species.form : undefined);
   const effectiveType: PokemonType =
     primaryType ?? species?.types?.[0] ?? 'Normal';
 
+  const hasSpriteIdentity =
+    effectiveDex > 0 ||
+    Boolean(effectiveId?.trim()) ||
+    Boolean(explicitName?.trim());
+
   const syncResolution = useMemo(
     () =>
-      effectiveDex > 0
+      hasSpriteIdentity
         ? resolvePokemonSpriteSync({
             dexNumber: effectiveDex,
             id: effectiveId,
@@ -69,7 +75,7 @@ export function PokemonSprite({
             form: effectiveForm,
           })
         : null,
-    [effectiveDex, effectiveId, effectiveName, effectiveForm],
+    [hasSpriteIdentity, effectiveDex, effectiveId, effectiveName, effectiveForm],
   );
 
   const [asyncLookup, setAsyncLookup] = useState<{
