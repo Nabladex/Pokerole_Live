@@ -116,6 +116,9 @@ import {
   resolveRoomCombatant,
   stripUndefined,
   type RoomDocument,
+  ARENA_DEPLOYED_GUARD_ERROR,
+  MAX_ROOM_PLAYER_MONEY,
+  isPokemonDeployedInArena,
 } from './roomHelpers';
 import {
   MASTER_NAME_RESERVED_ERROR,
@@ -132,6 +135,9 @@ import {
   joinLiveRoom,
   syncPlayerEntry,
   patchRoomPokemonTransaction,
+  masterMoveRoomPlayerPokemonTransaction,
+  masterUpdateRoomPlayerPokemonTransaction,
+  masterUpdateRoomPlayerTrainerTransaction,
 } from './roomService';
 import { selectPersistedState, useGameStore } from '../store/useGameStore';
 import {
@@ -7351,6 +7357,382 @@ describe('Wave 3 — Blocco 3C-2: Gare Live difensive, turni per round, premio P
       const storeClose = await useRoomStore.getState().setRoomActiveContest(null);
       expect(storeClose.ok).toBe(true);
       expect(storeClose.contest).toBeNull();
+    } finally {
+      useRoomStore.setState({
+        roomCode: null,
+        status: 'disconnected',
+        role: 'player',
+        playerId: '',
+        roomDoc: null,
+        errorMessage: null,
+      });
+    }
+  });
+});
+
+describe('Wave 4 — Blocco 4A-1: Inspector Master, Medaglie Legacy & Transazioni Atomiche', () => {
+  function hasUndefinedValueDeep(value: unknown): boolean {
+    if (value === undefined) return true;
+    if (Array.isArray(value)) {
+      return value.some((item) => hasUndefinedValueDeep(item));
+    }
+    if (value && typeof value === 'object') {
+      return Object.values(value as Record<string, unknown>).some((v) =>
+        hasUndefinedValueDeep(v),
+      );
+    }
+    return false;
+  }
+
+  function makeWave4InspectorRoom(roomCode: string, now: number): RoomDocument {
+    const doc = buildFreshRoomDocument({
+      roomCode,
+      hostId: 'master-1',
+      trainerName: 'Master',
+      trainerRank: 'master',
+      defenseMode: 'videogame',
+      patchId: `init-${roomCode}`,
+      now,
+    });
+    const monA: PokemonInstance = {
+      ...makeDummyPokemon('mon-w4-a', 'Staryu', 4, false),
+      currentWill: 3,
+      trainingPoints: 2,
+      statuses: [{ id: 'burn1', roundsElapsed: 1, treatmentSuccesses: 0 }],
+      heldItem: 'oran-berry',
+      notes: 'Nota iniziale',
+    };
+    const monB = makeDummyPokemon('mon-w4-b', 'Psyduck', 6, false);
+    doc.players['player-2'] = {
+      playerId: 'player-2',
+      trainerName: 'Misty',
+      trainerRank: 'rookie',
+      role: 'player',
+      team: [monA, monB],
+      pcBox: [],
+      money: 1500,
+      inventory: { potion: 2, 'poke-ball': 3 },
+      megaCharges: 8,
+      pokedex: { seenSpeciesIds: ['bulbasaur'], caughtSpeciesIds: ['bulbasaur'] },
+      badges: 5,
+      badgeList: [
+        { id: 'b-1', name: 'Medaglia Cascata' },
+        { id: 'b-2', name: 'Medaglia Tuono' },
+      ],
+      ribbons: ['Fiocco Bellezza', 'Fiocco Classe'],
+      eggs: [
+        {
+          id: 'egg-a',
+          speciesId: 'bulbasaur',
+          label: 'Uovo A',
+          totalDays: 5,
+          daysRemaining: 3,
+          createdAt: now,
+        },
+        {
+          id: 'egg-b',
+          speciesId: 'bulbasaur',
+          label: 'Uovo B',
+          totalDays: 4,
+          daysRemaining: 2,
+          createdAt: now + 1,
+        },
+      ],
+      joinedAt: now,
+      updatedAt: now,
+      lastPatchId: 'init-p2',
+    };
+    return doc;
+  }
+
+  it('preserva medaglie legacy, valida Pokédollari/Zaino e applica operazioni atomiche su collezioni e Pokémon (P7-C06, P7-C07, P7-M10)', async () => {
+    const room = makeWave4InspectorRoom('W4A1-1001', 1000);
+
+    // P7-C06: rimozione medaglia nominale preserva le 3 medaglie numeriche legacy (5 -> 4, non 1)
+    const badgeRes = applyMasterUpdatePlayerTrainerInRoomDoc(
+      room,
+      'player-2',
+      { removeBadgeId: 'b-1' },
+      'w4-badge-1',
+      1100,
+    );
+    expect(badgeRes.ok).toBe(true);
+    expect(badgeRes.updatedEntry?.badgeList).toEqual([
+      { id: 'b-2', name: 'Medaglia Tuono' },
+    ]);
+    expect(badgeRes.updatedEntry?.badges).toBe(4);
+    expect(hasUndefinedValueDeep(badgeRes.firestoreFields)).toBe(false);
+
+    // P7-C07: clamp sicuro Pokédollari (Infinity -> 0, overflow -> MAX_ROOM_PLAYER_MONEY, delta atomico)
+    const infMoney = applyMasterUpdatePlayerTrainerInRoomDoc(
+      room,
+      'player-2',
+      { money: Number.POSITIVE_INFINITY },
+      'w4-money-inf',
+      1110,
+    );
+    expect(infMoney.ok).toBe(true);
+    expect(infMoney.updatedEntry?.money).toBe(0);
+
+    const overflowMoney = applyMasterUpdatePlayerTrainerInRoomDoc(
+      room,
+      'player-2',
+      { money: 2_500_000_000 },
+      'w4-money-max',
+      1120,
+    );
+    expect(overflowMoney.ok).toBe(true);
+    expect(overflowMoney.updatedEntry?.money).toBe(MAX_ROOM_PLAYER_MONEY);
+
+    const deltaMoney = applyMasterUpdatePlayerTrainerInRoomDoc(
+      room,
+      'player-2',
+      { moneyDelta: 500, megaChargesDelta: 5 },
+      'w4-money-delta',
+      1130,
+    );
+    expect(deltaMoney.ok).toBe(true);
+    expect(deltaMoney.updatedEntry?.money).toBe(2000);
+    expect(deltaMoney.updatedEntry?.megaCharges).toBe(10);
+
+    // P7-C07 + P7-M10: inventario atomico (tronca decimali, preserva altri item, rimuove target)
+    const invRes = applyMasterUpdatePlayerTrainerInRoomDoc(
+      room,
+      'player-2',
+      {
+        inventoryDeltas: { potion: 1.9, antidote: 2.7 },
+        removeInventoryItemIds: ['poke-ball'],
+        addRibbon: 'Fiocco Grazia',
+        removeEggId: 'egg-a',
+      },
+      'w4-inv-1',
+      1140,
+    );
+    expect(invRes.ok).toBe(true);
+    expect(invRes.updatedEntry?.inventory).toEqual({ potion: 3, antidote: 2 });
+    expect(invRes.updatedEntry?.ribbons).toEqual([
+      'Fiocco Bellezza',
+      'Fiocco Classe',
+      'Fiocco Grazia',
+    ]);
+    expect(invRes.updatedEntry?.eggs?.map((e) => e.id)).toEqual(['egg-b']);
+    expect(hasUndefinedValueDeep(invRes.firestoreFields)).toBe(false);
+
+    const remRibbon = applyMasterUpdatePlayerTrainerInRoomDoc(
+      room,
+      'player-2',
+      { removeRibbon: { name: 'Fiocco Classe', index: 1 } },
+      'w4-rib-1',
+      1145,
+    );
+    expect(remRibbon.ok).toBe(true);
+    expect(remRibbon.updatedEntry?.ribbons).toEqual(['Fiocco Bellezza']);
+
+    // P7-M10: operazioni atomiche sul Pokémon senza overwrite di stati concorrenti né : undefined
+    const pkmnRes = applyMasterUpdatePlayerPokemonInRoomDoc(
+      room,
+      'player-2',
+      'mon-w4-a',
+      {
+        atomicOps: {
+          toggleStatusId: 'paralysis',
+          hpDelta: 5,
+          maxHp: 6,
+          willDelta: -1,
+          maxWill: 5,
+          tpDelta: 3,
+          clearHeldItem: true,
+          clearNotes: true,
+        },
+      },
+      'team',
+      'w4-pkmn-1',
+      1150,
+    );
+    expect(pkmnRes.ok).toBe(true);
+    expect(pkmnRes.updatedPokemon?.statuses.map((s) => s.id)).toEqual([
+      'burn1',
+      'paralysis',
+    ]);
+    expect(pkmnRes.updatedPokemon?.currentHp).toBe(6);
+    expect(pkmnRes.updatedPokemon?.currentWill).toBe(2);
+    expect(pkmnRes.updatedPokemon?.trainingPoints).toBe(5);
+    expect(pkmnRes.updatedPokemon?.heldItem).toBeUndefined();
+    expect(pkmnRes.updatedPokemon?.notes).toBeUndefined();
+    expect(hasUndefinedValueDeep(pkmnRes.firestoreFields)).toBe(false);
+
+    // Transazioni Firestore reali via mock
+    const txUpdateTrainer = vi.fn();
+    firestoreMocks.runTransaction.mockImplementationOnce(async (_db, callback) =>
+      callback({
+        get: async () => ({ exists: () => true, data: () => room }),
+        update: txUpdateTrainer,
+      }),
+    );
+    const txTrainerRes = await masterUpdateRoomPlayerTrainerTransaction(
+      'W4A1-1001',
+      'player-2',
+      { removeBadgeId: 'b-1', inventoryDeltas: { potion: 1.5 } },
+    );
+    expect(txTrainerRes.ok).toBe(true);
+    expect(txUpdateTrainer).toHaveBeenCalledTimes(1);
+    expect(
+      hasUndefinedValueDeep(txUpdateTrainer.mock.calls[0]?.[1]),
+    ).toBe(false);
+
+    const txUpdatePkmn = vi.fn();
+    firestoreMocks.runTransaction.mockImplementationOnce(async (_db, callback) =>
+      callback({
+        get: async () => ({ exists: () => true, data: () => room }),
+        update: txUpdatePkmn,
+      }),
+    );
+    const txPkmnRes = await masterUpdateRoomPlayerPokemonTransaction(
+      'W4A1-1001',
+      'player-2',
+      'mon-w4-a',
+      { atomicOps: { toggleStatusId: 'burn1', clearNotes: true } },
+      'team',
+    );
+    expect(txPkmnRes.ok).toBe(true);
+    expect(txPkmnRes.updatedPokemon?.statuses).toEqual([]);
+    expect(txUpdatePkmn).toHaveBeenCalledTimes(1);
+    expect(hasUndefinedValueDeep(txUpdatePkmn.mock.calls[0]?.[1])).toBe(false);
+  });
+
+  it('blocca lo spostamento nel Box PC di Pokémon schierati in Arena (P7-M11) preservando retrocompatibilità 1E.5 e guardie Master (P4-C02)', async () => {
+    const room = makeWave4InspectorRoom('W4A1-2002', 2000);
+    const deployedRef = makeCombatantRef('player-2', 'mon-w4-a');
+    const tracker = createDefaultTurnTracker(1);
+    tracker.active = true;
+    tracker.activeTurnRefId = deployedRef;
+    tracker.entries = [
+      {
+        refId: deployedRef,
+        ownerId: 'player-2',
+        displayName: 'Staryu',
+        side: 'players',
+        baseInitiative: 3,
+        initiativeDie: 4,
+        initiativeTotal: 7,
+        actionsUsed: 0,
+        turnCompleted: false,
+      },
+    ];
+    room.arena = {
+      ...createEmptyArenaState(),
+      attackerId: deployedRef,
+      battlefield: {
+        terrain: 'none',
+        attackerHazards: [],
+        defenderHazards: [],
+        attackerScreens: [],
+        defenderScreens: [],
+        battleFormat: '1v1',
+        allySideIds: [deployedRef],
+        foeSideIds: [],
+      },
+      turnTracker: tracker,
+    };
+
+    expect(isPokemonDeployedInArena(room.arena, 'player-2', 'mon-w4-a')).toBe(
+      true,
+    );
+    expect(isPokemonDeployedInArena(room.arena, 'player-2', 'mon-w4-b')).toBe(
+      false,
+    );
+
+    // P7-M11: con blockIfDeployedInArena: true blocca esplicitamente senza scritture
+    const blockedRes = applyMasterMovePlayerPokemonInRoomDoc(
+      room,
+      'player-2',
+      'mon-w4-a',
+      'to_pc',
+      'w4-block-1',
+      2100,
+      { blockIfDeployedInArena: true },
+    );
+    expect(blockedRes.ok).toBe(false);
+    expect(blockedRes.reason).toBe(ARENA_DEPLOYED_GUARD_ERROR);
+    expect(blockedRes.firestoreFields).toBeUndefined();
+
+    // Retrocompatibilità 1E.5: senza options riallinea l'Arena come prima
+    const compatRes = applyMasterMovePlayerPokemonInRoomDoc(
+      room,
+      'player-2',
+      'mon-w4-a',
+      'to_pc',
+      'w4-compat-1',
+      2105,
+    );
+    expect(compatRes.ok).toBe(true);
+    const realignedArena = compatRes.firestoreFields?.arena as
+      | RoomDocument['arena']
+      | undefined;
+    expect(realignedArena?.attackerId).toBeNull();
+
+    // Transazione: non esegue update se bloccata
+    const txUpdateBlocked = vi.fn();
+    firestoreMocks.runTransaction.mockImplementationOnce(async (_db, callback) =>
+      callback({
+        get: async () => ({ exists: () => true, data: () => room }),
+        update: txUpdateBlocked,
+      }),
+    );
+    const txBlocked = await masterMoveRoomPlayerPokemonTransaction(
+      'W4A1-2002',
+      'player-2',
+      'mon-w4-a',
+      'to_pc',
+      { blockIfDeployedInArena: true },
+    );
+    expect(txBlocked.ok).toBe(false);
+    expect(txBlocked.reason).toBe(ARENA_DEPLOYED_GUARD_ERROR);
+    expect(txUpdateBlocked).not.toHaveBeenCalled();
+
+    // Guardie store P4-C02 + P7-M11
+    firestoreMocks.runTransaction.mockClear();
+    try {
+      useRoomStore.setState({
+        roomCode: 'W4A1-2002',
+        status: 'connected',
+        role: 'player',
+        playerId: 'player-2',
+        roomDoc: room,
+        errorMessage: null,
+      });
+      const nonMasterMove = await useRoomStore
+        .getState()
+        .masterMoveRoomPlayerPokemon('player-2', 'mon-w4-b', 'to_pc', {
+          blockIfDeployedInArena: true,
+        });
+      expect(nonMasterMove.ok).toBe(false);
+      expect(firestoreMocks.runTransaction).not.toHaveBeenCalled();
+
+      useRoomStore.setState({
+        roomCode: 'W4A1-2002',
+        status: 'connected',
+        role: 'master',
+        playerId: 'master-1',
+        roomDoc: room,
+        errorMessage: null,
+      });
+      const txUpdateStore = vi.fn();
+      firestoreMocks.runTransaction.mockImplementationOnce(
+        async (_db, callback) =>
+          callback({
+            get: async () => ({ exists: () => true, data: () => room }),
+            update: txUpdateStore,
+          }),
+      );
+      const masterBlocked = await useRoomStore
+        .getState()
+        .masterMoveRoomPlayerPokemon('player-2', 'mon-w4-a', 'to_pc', {
+          blockIfDeployedInArena: true,
+        });
+      expect(masterBlocked.ok).toBe(false);
+      expect(masterBlocked.reason).toBe(ARENA_DEPLOYED_GUARD_ERROR);
+      expect(txUpdateStore).not.toHaveBeenCalled();
     } finally {
       useRoomStore.setState({
         roomCode: null,

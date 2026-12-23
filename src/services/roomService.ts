@@ -130,7 +130,9 @@ import {
   type DeployNpcReplacementPayload,
   type GiftPokemonDestination,
   type LiveRoomCampaignSnapshot,
+  type MasterMovePlayerPokemonOptions,
   type MasterPlayerPokemonLocation,
+  type MasterPlayerPokemonPatch,
   type MasterPlayerTrainerPatch,
   type MultiKoReplacementsPayload,
   type MultiTargetCombatHitPayload,
@@ -2566,7 +2568,7 @@ export async function masterUpdateRoomPlayerPokemonTransaction(
   roomCode: string,
   targetPlayerId: string,
   pokemonId: string,
-  patch: Partial<PokemonInstance>,
+  patch: MasterPlayerPokemonPatch,
   location: MasterPlayerPokemonLocation,
 ): Promise<{
   ok: boolean;
@@ -2609,6 +2611,7 @@ export async function masterMoveRoomPlayerPokemonTransaction(
   targetPlayerId: string,
   pokemonId: string,
   direction: 'to_pc' | 'to_team',
+  options?: MasterMovePlayerPokemonOptions,
 ): Promise<{
   ok: boolean;
   reason?: string;
@@ -2628,6 +2631,7 @@ export async function masterMoveRoomPlayerPokemonTransaction(
       direction,
       generatePatchId(),
       now,
+      options,
     );
     if (!res.ok || !res.firestoreFields) {
       return { ok: false, reason: res.reason };

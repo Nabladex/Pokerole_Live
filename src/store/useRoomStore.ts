@@ -58,7 +58,9 @@ import {
   type DeployNpcReplacementPayload,
   type GiftPokemonDestination,
   type InitiativeEntry,
+  type MasterMovePlayerPokemonOptions,
   type MasterPlayerPokemonLocation,
+  type MasterPlayerPokemonPatch,
   type MasterPlayerTrainerPatch,
   type MultiKoReplacementsPayload,
   type MultiTargetCombatHitPayload,
@@ -840,7 +842,7 @@ interface RoomStoreState {
   masterUpdateRoomPlayerPokemon: (
     targetPlayerId: string,
     pokemonId: string,
-    patch: Partial<PokemonInstance>,
+    patch: MasterPlayerPokemonPatch,
     location: MasterPlayerPokemonLocation,
   ) => Promise<{
     ok: boolean;
@@ -851,6 +853,7 @@ interface RoomStoreState {
     targetPlayerId: string,
     pokemonId: string,
     direction: 'to_pc' | 'to_team',
+    options?: MasterMovePlayerPokemonOptions,
   ) => Promise<{ ok: boolean; reason?: string }>;
   masterUpdateRoomPlayerTrainer: (
     targetPlayerId: string,
@@ -3502,6 +3505,7 @@ export const useRoomStore = create<RoomStoreState>()(
         targetPlayerId,
         pokemonId,
         direction,
+        options,
       ) => {
         const state = get();
         if (!state.roomCode) {
@@ -3525,6 +3529,7 @@ export const useRoomStore = create<RoomStoreState>()(
             targetPlayerId,
             pokemonId,
             direction,
+            options,
           );
           if (res.ok && get().errorMessage) {
             set({ errorMessage: null });

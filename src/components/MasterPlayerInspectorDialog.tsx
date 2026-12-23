@@ -1,4 +1,11 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import {
+  type KeyboardEvent,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import {
   ArrowLeftRight,
   Backpack,
@@ -19,14 +26,17 @@ import {
 } from '../engine';
 import type { GameData } from '../hooks/useGameData';
 import {
+  ARENA_DEPLOYED_GUARD_ERROR,
   DEFAULT_ROOM_PLAYER_MONEY,
+  MAX_ROOM_PLAYER_MONEY,
+  isPokemonDeployedInArena,
   type MasterPlayerPokemonLocation,
+  type MasterPlayerPokemonPatch,
   type MasterPlayerTrainerPatch,
   type RoomPlayerEntry,
 } from '../services/roomHelpers';
 import { useRoomStore } from '../store/useRoomStore';
 import type {
-  ActiveStatus,
   DefenseRuleMode,
   PokemonInstance,
   RankId,
@@ -70,6 +80,19 @@ const INSPECTOR_STATUS_IDS: StatusAilmentId[] = [
 
 const MAX_MEGA_CHARGES = 10;
 
+const DEFAULT_POKEMON_ATTRIBUTES: PokemonInstance['attributes'] = {
+  strength: 1,
+  dexterity: 1,
+  vitality: 1,
+  special: 1,
+  insight: 1,
+};
+
+function clampItemQuantity(raw: number): number {
+  if (!Number.isFinite(raw)) return 1;
+  return Math.min(99, Math.max(1, Math.trunc(raw)));
+}
+
 export function MasterPlayerInspectorDialog({
   open,
   onClose,
@@ -79,8 +102,21 @@ export function MasterPlayerInspectorDialog({
   defenseMode,
 }: MasterPlayerInspectorDialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
-  const titleId = useId();
+  const busyRef = useRef(false);
+  const autoClosedMissingPlayerRef = useRef(false);
+  const teamTabRef = useRef<HTMLButtonElement>(null);
+  const trainerTabRef = useRef<HTMLButtonElement>(null);
 
+  const titleId = useId();
+  const controlPrefixId = useId();
+  const teamTabId = `${controlPrefixId}-tab-team`;
+  const trainerTabId = `${controlPrefixId}-tab-trainer`;
+  const teamPanelId = `${controlPrefixId}-panel-team`;
+  const trainerPanelId = `${controlPrefixId}-panel-trainer`;
+  const rankSelectId = `${controlPrefixId}-trainer-rank`;
+
+  const roomCode = useRoomStore((s) => s.roomCode);
+  const roomArena = useRoomStore((s) => s.roomDoc?.arena);
   const masterUpdateRoomPlayerPokemon = useRoomStore(
     (s) => s.masterUpdateRoomPlayerPokemon,
   );
@@ -102,8 +138,11 @@ export function MasterPlayerInspectorDialog({
     text: string;
   } | null>(null);
 
-  // Trainer sheet drafts
-  const [moneyInput, setMoneyInput] = useState<string>('');
+  // Trainer sheet drafts (moneyDraft tracks dirty user edits without useEffect setState)
+  const [moneyDraft, setMoneyDraft] = useState<{
+    playerId: string;
+    value: string;
+  } | null>(null);
   const [newBadgeName, setNewBadgeName] = useState('');
   const [newRibbonName, setNewRibbonName] = useState('');
   const [addItemId, setAddItemId] = useState<string>(
@@ -113,7 +152,7 @@ export function MasterPlayerInspectorDialog({
 
   const [lastSyncKey, setLastSyncKey] = useState<string>('');
   const syncKey =
-    open && player ? `${player.playerId}:${initialTab}` : '';
+    open && player ? `${roomCode ?? ''}:${player.playerId}:${initialTab}` : '';
 
   if (open && player && syncKey !== lastSyncKey) {
     setLastSyncKey(syncKey);
@@ -121,22 +160,43 @@ export function MasterPlayerInspectorDialog({
     setExpandedPokemonKey(null);
     setNoteDrafts({});
     setFeedback(null);
-    setMoneyInput(String(player.money ?? DEFAULT_ROOM_PLAYER_MONEY));
+    setMoneyDraft(null);
     setNewBadgeName('');
     setNewRibbonName('');
+    setAddItemQty(1);
   } else if ((!open || !player) && lastSyncKey !== '') {
     setLastSyncKey('');
+    setExpandedPokemonKey(null);
+    setNoteDrafts({});
+    setFeedback(null);
+    setMoneyDraft(null);
+    setNewBadgeName('');
+    setNewRibbonName('');
   }
 
   useEffect(() => {
     const dialog = dialogRef.current;
-    if (!dialog) return;
-    if (open && player && !dialog.open) {
-      dialog.showModal();
-    } else if ((!open || !player) && dialog.open) {
+    if (open && player) {
+      autoClosedMissingPlayerRef.current = false;
+      if (dialog && !dialog.open) {
+        dialog.showModal();
+      }
+      return;
+    }
+
+    if (dialog?.open) {
       dialog.close();
     }
-  }, [open, player]);
+
+    if (open && !player) {
+      if (!autoClosedMissingPlayerRef.current) {
+        autoClosedMissingPlayerRef.current = true;
+        onClose();
+      }
+    } else {
+      autoClosedMissingPlayerRef.current = false;
+    }
+  }, [open, player, onClose]);
 
   const sortedItems = useMemo(
     () =>
@@ -146,40 +206,104 @@ export function MasterPlayerInspectorDialog({
     [data.items],
   );
 
+  const handleTabKeyDown = (e: KeyboardEvent<HTMLButtonElement>) => {
+    if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+      e.preventDefault();
+      const nextTab: MasterInspectorTab =
+        activeTab === 'team' ? 'trainer' : 'team';
+      setActiveTab(nextTab);
+      if (nextTab === 'team') {
+        teamTabRef.current?.focus();
+      } else {
+        trainerTabRef.current?.focus();
+      }
+      return;
+    }
+    if (e.key === 'Home') {
+      e.preventDefault();
+      setActiveTab('team');
+      teamTabRef.current?.focus();
+      return;
+    }
+    if (e.key === 'End') {
+      e.preventDefault();
+      setActiveTab('trainer');
+      trainerTabRef.current?.focus();
+    }
+  };
+
   if (!player) {
     return (
       <dialog
         ref={dialogRef}
-        aria-labelledby={titleId}
+        aria-label="Ispezione giocatore"
+        onCancel={(e) => {
+          e.preventDefault();
+          onClose();
+        }}
+        onClick={(e) => {
+          if (e.target === dialogRef.current) {
+            onClose();
+          }
+        }}
         className="hidden"
       />
     );
   }
 
-  const pcBox = player.pcBox ?? [];
-  const playerMoney = player.money ?? DEFAULT_ROOM_PLAYER_MONEY;
-  const playerMegaCharges = player.megaCharges ?? MAX_MEGA_CHARGES;
-  const playerInventory = player.inventory ?? {};
+  const team = Array.isArray(player.team) ? player.team : [];
+  const pcBox = Array.isArray(player.pcBox) ? player.pcBox : [];
+  const playerMoney =
+    typeof player.money === 'number' && Number.isFinite(player.money)
+      ? Math.min(MAX_ROOM_PLAYER_MONEY, Math.max(0, Math.trunc(player.money)))
+      : DEFAULT_ROOM_PLAYER_MONEY;
+  const displayedMoneyInput =
+    moneyDraft && moneyDraft.playerId === player.playerId
+      ? moneyDraft.value
+      : String(playerMoney);
+  const playerMegaCharges =
+    typeof player.megaCharges === 'number' && Number.isFinite(player.megaCharges)
+      ? Math.min(MAX_MEGA_CHARGES, Math.max(0, Math.trunc(player.megaCharges)))
+      : MAX_MEGA_CHARGES;
+  const playerInventory: Record<string, number> =
+    player.inventory && typeof player.inventory === 'object'
+      ? player.inventory
+      : {};
   const ownedInventoryEntries = Object.entries(playerInventory)
-    .filter(([, qty]) => qty > 0)
+    .filter(([, qty]) => typeof qty === 'number' && Number.isFinite(qty) && qty > 0)
     .sort(([aId], [bId]) => {
       const aName = data.itemsMap[aId]?.nameIt ?? aId;
       const bName = data.itemsMap[bId]?.nameIt ?? bId;
       return aName.localeCompare(bName, 'it');
     });
-  const badgeList: TrainerBadge[] = player.badgeList ?? [];
-  const badgeCount = Math.max(player.badges ?? 0, badgeList.length);
-  const ribbons = player.ribbons ?? [];
-  const eggs = player.eggs ?? [];
-  const seenCount = player.pokedex?.seenSpeciesIds?.length ?? 0;
-  const caughtCount = player.pokedex?.caughtSpeciesIds?.length ?? 0;
+  const badgeList: TrainerBadge[] = Array.isArray(player.badgeList)
+    ? player.badgeList
+    : [];
+  const badgeCount = Math.max(
+    typeof player.badges === 'number' && Number.isFinite(player.badges)
+      ? Math.max(0, Math.trunc(player.badges))
+      : 0,
+    badgeList.length,
+  );
+  const ribbons = Array.isArray(player.ribbons) ? player.ribbons : [];
+  const eggs = Array.isArray(player.eggs) ? player.eggs : [];
+  const seenList = player.pokedex?.seenSpeciesIds;
+  const caughtList = player.pokedex?.caughtSpeciesIds;
+  const seenCount = Array.isArray(seenList) ? seenList.length : 0;
+  const caughtCount = Array.isArray(caughtList) ? caughtList.length : 0;
+  const safeTrainerRank: RankId =
+    typeof player.trainerRank === 'string' && player.trainerRank in RANK_CONFIGS
+      ? player.trainerRank
+      : 'starter';
 
   const handlePatchPokemon = async (
     pkmn: PokemonInstance,
     location: MasterPlayerPokemonLocation,
-    patch: Partial<PokemonInstance>,
+    patch: MasterPlayerPokemonPatch,
     successMsg: string,
-  ) => {
+  ): Promise<boolean> => {
+    if (busyRef.current) return false;
+    busyRef.current = true;
     setBusy(true);
     try {
       const res = await masterUpdateRoomPlayerPokemon(
@@ -190,13 +314,15 @@ export function MasterPlayerInspectorDialog({
       );
       if (res.ok) {
         setFeedback({ kind: 'ok', text: successMsg });
-      } else {
-        setFeedback({
-          kind: 'err',
-          text: res.reason ?? 'Impossibile aggiornare il Pokémon.',
-        });
+        return true;
       }
+      setFeedback({
+        kind: 'err',
+        text: res.reason ?? 'Impossibile aggiornare il Pokémon.',
+      });
+      return false;
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
   };
@@ -204,13 +330,16 @@ export function MasterPlayerInspectorDialog({
   const handleMovePokemon = async (
     pkmn: PokemonInstance,
     direction: 'to_pc' | 'to_team',
-  ) => {
+  ): Promise<boolean> => {
+    if (busyRef.current) return false;
+    busyRef.current = true;
     setBusy(true);
     try {
       const res = await masterMoveRoomPlayerPokemon(
         player.playerId,
         pkmn.instanceId,
         direction,
+        { blockIfDeployedInArena: true },
       );
       if (res.ok) {
         setFeedback({
@@ -220,13 +349,15 @@ export function MasterPlayerInspectorDialog({
               ? `${pkmn.nickname} spostato nel Box PC.`
               : `${pkmn.nickname} spostato in Squadra.`,
         });
-      } else {
-        setFeedback({
-          kind: 'err',
-          text: res.reason ?? 'Impossibile spostare il Pokémon.',
-        });
+        return true;
       }
+      setFeedback({
+        kind: 'err',
+        text: res.reason ?? 'Impossibile spostare il Pokémon.',
+      });
+      return false;
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
   };
@@ -234,7 +365,9 @@ export function MasterPlayerInspectorDialog({
   const handlePatchTrainer = async (
     trainerPatch: MasterPlayerTrainerPatch,
     successMsg: string,
-  ) => {
+  ): Promise<boolean> => {
+    if (busyRef.current) return false;
+    busyRef.current = true;
     setBusy(true);
     try {
       const res = await masterUpdateRoomPlayerTrainer(
@@ -243,13 +376,15 @@ export function MasterPlayerInspectorDialog({
       );
       if (res.ok) {
         setFeedback({ kind: 'ok', text: successMsg });
-      } else {
-        setFeedback({
-          kind: 'err',
-          text: res.reason ?? 'Impossibile aggiornare la scheda Allenatore.',
-        });
+        return true;
       }
+      setFeedback({
+        kind: 'err',
+        text: res.reason ?? 'Impossibile aggiornare la scheda Allenatore.',
+      });
+      return false;
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
   };
@@ -259,20 +394,15 @@ export function MasterPlayerInspectorDialog({
     location: MasterPlayerPokemonLocation,
     statusId: StatusAilmentId,
   ) => {
-    const exists = pkmn.statuses.some((s) => s.id === statusId);
-    const nextStatuses: ActiveStatus[] = exists
-      ? pkmn.statuses.filter((s) => s.id !== statusId)
-      : [
-          ...pkmn.statuses,
-          { id: statusId, roundsElapsed: 0, treatmentSuccesses: 0 },
-        ];
+    const pkmnStatuses = Array.isArray(pkmn.statuses) ? pkmn.statuses : [];
+    const exists = pkmnStatuses.some((s) => s.id === statusId);
     void handlePatchPokemon(
       pkmn,
       location,
-      { statuses: nextStatuses },
+      { atomicOps: { toggleStatusId: statusId } },
       exists
-        ? `Rimosso stato ${STATUS_LABELS_IT[statusId]} da ${pkmn.nickname}.`
-        : `Applicato stato ${STATUS_LABELS_IT[statusId]} a ${pkmn.nickname}.`,
+        ? `Rimosso stato ${STATUS_LABELS_IT[statusId] ?? statusId} da ${pkmn.nickname}.`
+        : `Applicato stato ${STATUS_LABELS_IT[statusId] ?? statusId} a ${pkmn.nickname}.`,
     );
   };
 
@@ -283,21 +413,59 @@ export function MasterPlayerInspectorDialog({
     const key = `${location}:${pkmn.instanceId}`;
     const isExpanded = expandedPokemonKey === key;
     const sp = data.speciesMap[pkmn.speciesId];
+    const pkmnAttributes = pkmn.attributes ?? DEFAULT_POKEMON_ATTRIBUTES;
+    const pkmnStatuses = Array.isArray(pkmn.statuses) ? pkmn.statuses : [];
+    const pkmnKnownMoveIds = Array.isArray(pkmn.knownMoveIds)
+      ? pkmn.knownMoveIds
+      : [];
+    const pkmnCurrentHp =
+      typeof pkmn.currentHp === 'number' && Number.isFinite(pkmn.currentHp)
+        ? Math.max(0, Math.trunc(pkmn.currentHp))
+        : 0;
+    const pkmnCurrentWill =
+      typeof pkmn.currentWill === 'number' && Number.isFinite(pkmn.currentWill)
+        ? Math.max(0, Math.trunc(pkmn.currentWill))
+        : 0;
+    const pkmnTrainingPoints =
+      typeof pkmn.trainingPoints === 'number' &&
+      Number.isFinite(pkmn.trainingPoints)
+        ? Math.max(0, Math.trunc(pkmn.trainingPoints))
+        : 0;
+    const spTypes = sp && Array.isArray(sp.types) ? sp.types : [];
+
     const stats = sp
-      ? calculateDerivedStats(pkmn, sp, defenseMode)
+      ? calculateDerivedStats(
+          { ...pkmn, attributes: pkmnAttributes },
+          sp,
+          defenseMode,
+        )
       : null;
-    const maxHp = stats?.maxHp ?? Math.max(1, pkmn.currentHp);
-    const maxWill = stats?.maxWill ?? Math.max(1, pkmn.currentWill);
+    const maxHp = stats?.maxHp ?? Math.max(1, pkmnCurrentHp);
+    const maxWill = stats?.maxWill ?? Math.max(1, pkmnCurrentWill);
     const abilityName =
-      data.abilitiesMap[pkmn.abilityId]?.nameIt ?? pkmn.abilityId;
+      data.abilitiesMap[pkmn.abilityId]?.nameIt ?? pkmn.abilityId ?? '—';
     const heldItemName = pkmn.heldItem
       ? (data.itemsMap[pkmn.heldItem]?.nameIt ?? pkmn.heldItem)
       : null;
+    const hasLegacyHeldItem = Boolean(
+      pkmn.heldItem && !sortedItems.some((it) => it.id === pkmn.heldItem),
+    );
     const noteValue =
       noteDrafts[key] !== undefined ? noteDrafts[key] : (pkmn.notes ?? '');
 
-    const canMoveToPc = location === 'team' && player.team.length > 1;
-    const canMoveToTeam = location === 'pcBox' && player.team.length < 6;
+    const deployedInArena =
+      location === 'team' &&
+      isPokemonDeployedInArena(roomArena, player.playerId, pkmn.instanceId);
+    const canMoveToPc =
+      location === 'team' && team.length > 1 && !deployedInArena;
+    const moveToPcTitle = deployedInArena
+      ? ARENA_DEPLOYED_GUARD_ERROR
+      : team.length <= 1
+        ? 'Serve almeno 1 Pokémon in Squadra'
+        : 'Sposta nel Box PC';
+    const canMoveToTeam = location === 'pcBox' && team.length < 6;
+    const heldSelectId = `${controlPrefixId}-held-${key}`;
+    const notesInputId = `${controlPrefixId}-notes-${key}`;
 
     return (
       <div
@@ -331,9 +499,23 @@ export function MasterPlayerInspectorDialog({
                   </span>
                 )}
                 <RankBadge rank={pkmn.rank} />
-                {sp?.types.map((t) => (
+                {spTypes.map((t) => (
                   <TypeBadge key={t} type={t} typeChart={data.typeChart} />
                 ))}
+                {deployedInArena && (
+                  <span
+                    className="rounded border px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide"
+                    style={{
+                      borderColor:
+                        'color-mix(in oklab, var(--pr-accent-gold) 50%, transparent)',
+                      backgroundColor:
+                        'color-mix(in oklab, var(--pr-accent-gold) 16%, transparent)',
+                      color: 'var(--pr-accent-gold)',
+                    }}
+                  >
+                    In Arena
+                  </span>
+                )}
               </div>
               <div className="flex flex-wrap items-center gap-2 text-[11px] text-[var(--pr-text-muted)]">
                 <span
@@ -341,7 +523,7 @@ export function MasterPlayerInspectorDialog({
                   style={{ color: 'var(--pr-accent-emerald)' }}
                 >
                   <HpHeartIcon size={11} />
-                  PS {pkmn.currentHp}/{maxHp}
+                  PS {pkmnCurrentHp}/{maxHp}
                 </span>
                 <span className="text-[var(--pr-border-strong)]">•</span>
                 <span
@@ -349,14 +531,14 @@ export function MasterPlayerInspectorDialog({
                   style={{ color: 'var(--pr-accent-sky)' }}
                 >
                   <WillShieldIcon size={11} />
-                  PV {pkmn.currentWill}/{maxWill}
+                  PV {pkmnCurrentWill}/{maxWill}
                 </span>
                 <span className="text-[var(--pr-border-strong)]">•</span>
                 <span
                   className="font-mono-num font-semibold"
                   style={{ color: 'var(--pr-accent-gold)' }}
                 >
-                  PA {pkmn.trainingPoints}
+                  PA {pkmnTrainingPoints}
                 </span>
                 <span className="text-[var(--pr-border-strong)]">•</span>
                 <span>Abilità: {abilityName}</span>
@@ -373,11 +555,11 @@ export function MasterPlayerInspectorDialog({
                   </>
                 )}
               </div>
-              {pkmn.statuses.length > 0 && (
+              {pkmnStatuses.length > 0 && (
                 <div className="flex flex-wrap gap-1 pt-0.5">
-                  {pkmn.statuses.map((st) => (
+                  {pkmnStatuses.map((st, idx) => (
                     <span
-                      key={st.id}
+                      key={`${st.id}-${idx}`}
                       className="inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-semibold"
                       style={{
                         borderColor: 'color-mix(in oklab, var(--pr-accent-crimson) 45%, transparent)',
@@ -406,10 +588,11 @@ export function MasterPlayerInspectorDialog({
               <button
                 type="button"
                 disabled={busy || !canMoveToPc}
-                title={
-                  canMoveToPc
-                    ? 'Sposta nel Box PC'
-                    : 'Serve almeno 1 Pokémon in Squadra'
+                title={moveToPcTitle}
+                aria-label={
+                  deployedInArena
+                    ? `${pkmn.nickname} è schierato in Arena: ritiralo prima di spostarlo nel Box PC`
+                    : `Sposta ${pkmn.nickname} nel Box PC`
                 }
                 onClick={() => void handleMovePokemon(pkmn, 'to_pc')}
                 className="inline-flex min-h-8 items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-opacity hover:opacity-85 disabled:opacity-40"
@@ -431,6 +614,7 @@ export function MasterPlayerInspectorDialog({
                     ? 'Sposta in Squadra'
                     : 'Squadra già piena (6/6)'
                 }
+                aria-label={`Sposta ${pkmn.nickname} in Squadra`}
                 onClick={() => void handleMovePokemon(pkmn, 'to_team')}
                 className="inline-flex min-h-8 items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-opacity hover:opacity-85 disabled:opacity-40"
                 style={{
@@ -457,11 +641,11 @@ export function MasterPlayerInspectorDialog({
                 <div className="grid grid-cols-5 gap-1 text-center">
                   {(
                     [
-                      ['FOR', pkmn.attributes.strength],
-                      ['DES', pkmn.attributes.dexterity],
-                      ['VIT', pkmn.attributes.vitality],
-                      ['SPE', pkmn.attributes.special],
-                      ['PER', pkmn.attributes.insight],
+                      ['FOR', pkmnAttributes.strength ?? 1],
+                      ['DES', pkmnAttributes.dexterity ?? 1],
+                      ['VIT', pkmnAttributes.vitality ?? 1],
+                      ['SPE', pkmnAttributes.special ?? 1],
+                      ['PER', pkmnAttributes.insight ?? 1],
                     ] as const
                   ).map(([lbl, val]) => (
                     <div
@@ -481,17 +665,17 @@ export function MasterPlayerInspectorDialog({
 
               <div className="rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface)] p-2.5">
                 <p className="mb-1.5 text-[11px] font-bold uppercase tracking-wide text-[var(--pr-text-muted)]">
-                  Mosse Conosciute ({pkmn.knownMoveIds.length})
+                  Mosse Conosciute ({pkmnKnownMoveIds.length})
                 </p>
-                {pkmn.knownMoveIds.length === 0 ? (
+                {pkmnKnownMoveIds.length === 0 ? (
                   <p className="text-[11px] text-[var(--pr-text-subtle)]">
                     Nessuna mossa.
                   </p>
                 ) : (
                   <div className="flex flex-wrap gap-1">
-                    {pkmn.knownMoveIds.map((mid) => (
+                    {pkmnKnownMoveIds.map((mid, idx) => (
                       <span
-                        key={mid}
+                        key={`${mid}-${idx}`}
                         className="rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--pr-text)]"
                       >
                         {data.movesMap[mid]?.nameIt ?? mid}
@@ -511,17 +695,18 @@ export function MasterPlayerInspectorDialog({
                   style={{ color: 'var(--pr-accent-emerald)' }}
                 >
                   <HpHeartIcon size={14} />
-                  PS {pkmn.currentHp}/{maxHp}
+                  PS {pkmnCurrentHp}/{maxHp}
                 </span>
                 <div className="flex items-center gap-1">
                   <button
                     type="button"
-                    disabled={busy || pkmn.currentHp <= 0}
+                    disabled={busy || pkmnCurrentHp <= 0}
+                    aria-label={`Riduci 1 PS a ${pkmn.nickname}`}
                     onClick={() =>
                       void handlePatchPokemon(
                         pkmn,
                         location,
-                        { currentHp: Math.max(0, pkmn.currentHp - 1) },
+                        { atomicOps: { hpDelta: -1, maxHp } },
                         `${pkmn.nickname}: −1 PS.`,
                       )
                     }
@@ -536,12 +721,13 @@ export function MasterPlayerInspectorDialog({
                   </button>
                   <button
                     type="button"
-                    disabled={busy || pkmn.currentHp >= maxHp}
+                    disabled={busy || pkmnCurrentHp >= maxHp}
+                    aria-label={`Aumenta 1 PS a ${pkmn.nickname}`}
                     onClick={() =>
                       void handlePatchPokemon(
                         pkmn,
                         location,
-                        { currentHp: Math.min(maxHp, pkmn.currentHp + 1) },
+                        { atomicOps: { hpDelta: 1, maxHp } },
                         `${pkmn.nickname}: +1 PS.`,
                       )
                     }
@@ -556,7 +742,8 @@ export function MasterPlayerInspectorDialog({
                   </button>
                   <button
                     type="button"
-                    disabled={busy || pkmn.currentHp === maxHp}
+                    disabled={busy || pkmnCurrentHp === maxHp}
+                    aria-label={`Ripristina PS al massimo per ${pkmn.nickname}`}
                     onClick={() =>
                       void handlePatchPokemon(
                         pkmn,
@@ -584,17 +771,18 @@ export function MasterPlayerInspectorDialog({
                   style={{ color: 'var(--pr-accent-sky)' }}
                 >
                   <WillShieldIcon size={14} />
-                  PV {pkmn.currentWill}/{maxWill}
+                  PV {pkmnCurrentWill}/{maxWill}
                 </span>
                 <div className="flex items-center gap-1">
                   <button
                     type="button"
-                    disabled={busy || pkmn.currentWill <= 0}
+                    disabled={busy || pkmnCurrentWill <= 0}
+                    aria-label={`Riduci 1 PV a ${pkmn.nickname}`}
                     onClick={() =>
                       void handlePatchPokemon(
                         pkmn,
                         location,
-                        { currentWill: Math.max(0, pkmn.currentWill - 1) },
+                        { atomicOps: { willDelta: -1, maxWill } },
                         `${pkmn.nickname}: −1 PV.`,
                       )
                     }
@@ -609,12 +797,13 @@ export function MasterPlayerInspectorDialog({
                   </button>
                   <button
                     type="button"
-                    disabled={busy || pkmn.currentWill >= maxWill}
+                    disabled={busy || pkmnCurrentWill >= maxWill}
+                    aria-label={`Aumenta 1 PV a ${pkmn.nickname}`}
                     onClick={() =>
                       void handlePatchPokemon(
                         pkmn,
                         location,
-                        { currentWill: Math.min(maxWill, pkmn.currentWill + 1) },
+                        { atomicOps: { willDelta: 1, maxWill } },
                         `${pkmn.nickname}: +1 PV.`,
                       )
                     }
@@ -629,7 +818,8 @@ export function MasterPlayerInspectorDialog({
                   </button>
                   <button
                     type="button"
-                    disabled={busy || pkmn.currentWill === maxWill}
+                    disabled={busy || pkmnCurrentWill === maxWill}
+                    aria-label={`Ripristina PV al massimo per ${pkmn.nickname}`}
                     onClick={() =>
                       void handlePatchPokemon(
                         pkmn,
@@ -657,17 +847,18 @@ export function MasterPlayerInspectorDialog({
                   style={{ color: 'var(--pr-accent-gold)' }}
                 >
                   <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-                  PA {pkmn.trainingPoints}
+                  PA {pkmnTrainingPoints}
                 </span>
                 <div className="flex items-center gap-1">
                   <button
                     type="button"
                     disabled={busy}
+                    aria-label={`Aggiungi 1 PA a ${pkmn.nickname}`}
                     onClick={() =>
                       void handlePatchPokemon(
                         pkmn,
                         location,
-                        { trainingPoints: pkmn.trainingPoints + 1 },
+                        { atomicOps: { tpDelta: 1 } },
                         `${pkmn.nickname}: +1 PA.`,
                       )
                     }
@@ -683,11 +874,12 @@ export function MasterPlayerInspectorDialog({
                   <button
                     type="button"
                     disabled={busy}
+                    aria-label={`Aggiungi 5 PA a ${pkmn.nickname}`}
                     onClick={() =>
                       void handlePatchPokemon(
                         pkmn,
                         location,
-                        { trainingPoints: pkmn.trainingPoints + 5 },
+                        { atomicOps: { tpDelta: 5 } },
                         `${pkmn.nickname}: +5 PA.`,
                       )
                     }
@@ -710,7 +902,7 @@ export function MasterPlayerInspectorDialog({
                 <span className="text-[11px] font-bold uppercase tracking-wide text-[var(--pr-text-muted)]">
                   Stati Alterati
                 </span>
-                {pkmn.statuses.length > 0 && (
+                {pkmnStatuses.length > 0 && (
                   <button
                     type="button"
                     disabled={busy}
@@ -718,7 +910,7 @@ export function MasterPlayerInspectorDialog({
                       void handlePatchPokemon(
                         pkmn,
                         location,
-                        { statuses: [] },
+                        { atomicOps: { clearStatuses: true } },
                         `Rimossi tutti gli stati alterati da ${pkmn.nickname}.`,
                       )
                     }
@@ -731,7 +923,7 @@ export function MasterPlayerInspectorDialog({
               </div>
               <div className="flex flex-wrap gap-1.5">
                 {INSPECTOR_STATUS_IDS.map((stId) => {
-                  const active = pkmn.statuses.some((s) => s.id === stId);
+                  const active = pkmnStatuses.some((s) => s.id === stId);
                   return (
                     <button
                       key={stId}
@@ -755,7 +947,7 @@ export function MasterPlayerInspectorDialog({
                       }
                     >
                       <StatusIcon status={stId} size={12} />
-                      <span>{STATUS_LABELS_IT[stId]}</span>
+                      <span>{STATUS_LABELS_IT[stId] ?? stId}</span>
                     </button>
                   );
                 })}
@@ -766,21 +958,24 @@ export function MasterPlayerInspectorDialog({
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               <div className="space-y-1 rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface)] p-2.5">
                 <label
-                  htmlFor={`held-${key}`}
+                  htmlFor={heldSelectId}
                   className="block text-[11px] font-bold uppercase tracking-wide text-[var(--pr-text-muted)]"
                 >
                   Strumento Tenuto
                 </label>
                 <select
-                  id={`held-${key}`}
+                  id={heldSelectId}
                   disabled={busy}
                   value={pkmn.heldItem ?? ''}
                   onChange={(e) => {
-                    const nextItem = e.target.value || undefined;
+                    const nextItem = e.target.value;
+                    const patch: MasterPlayerPokemonPatch = nextItem
+                      ? { heldItem: nextItem }
+                      : { atomicOps: { clearHeldItem: true } };
                     void handlePatchPokemon(
                       pkmn,
                       location,
-                      { heldItem: nextItem },
+                      patch,
                       nextItem
                         ? `Assegnato ${data.itemsMap[nextItem]?.nameIt ?? nextItem} a ${pkmn.nickname}.`
                         : `Rimosso strumento tenuto da ${pkmn.nickname}.`,
@@ -789,6 +984,11 @@ export function MasterPlayerInspectorDialog({
                   className="pr-input py-1.5 text-xs"
                 >
                   <option value="">— Nessuno —</option>
+                  {hasLegacyHeldItem && pkmn.heldItem && (
+                    <option value={pkmn.heldItem}>
+                      {`${data.itemsMap[pkmn.heldItem]?.nameIt ?? pkmn.heldItem} (legacy)`}
+                    </option>
+                  )}
                   {sortedItems.map((it) => (
                     <option key={it.id} value={it.id}>
                       {it.nameIt}
@@ -799,14 +999,14 @@ export function MasterPlayerInspectorDialog({
 
               <div className="space-y-1 rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface)] p-2.5">
                 <label
-                  htmlFor={`notes-${key}`}
+                  htmlFor={notesInputId}
                   className="block text-[11px] font-bold uppercase tracking-wide text-[var(--pr-text-muted)]"
                 >
                   Note Rapide Master
                 </label>
                 <div className="flex items-center gap-1.5">
                   <input
-                    id={`notes-${key}`}
+                    id={notesInputId}
                     type="text"
                     value={noteValue}
                     onChange={(e) =>
@@ -821,14 +1021,27 @@ export function MasterPlayerInspectorDialog({
                   <button
                     type="button"
                     disabled={busy}
-                    onClick={() =>
+                    onClick={() => {
+                      const trimmed = noteValue.trim();
+                      const patch: MasterPlayerPokemonPatch = trimmed
+                        ? { notes: trimmed }
+                        : { atomicOps: { clearNotes: true } };
                       void handlePatchPokemon(
                         pkmn,
                         location,
-                        { notes: noteValue.trim() || undefined },
+                        patch,
                         `Note salvate per ${pkmn.nickname}.`,
-                      )
-                    }
+                      ).then((ok) => {
+                        if (ok) {
+                          setNoteDrafts((prev) => {
+                            if (!(key in prev)) return prev;
+                            const next = { ...prev };
+                            delete next[key];
+                            return next;
+                          });
+                        }
+                      });
+                    }}
                     className="rounded-lg border px-2.5 py-1.5 text-xs font-bold transition-opacity hover:opacity-85 disabled:opacity-40"
                     style={{
                       borderColor: 'color-mix(in oklab, var(--pr-accent-gold) 48%, transparent)',
@@ -860,7 +1073,7 @@ export function MasterPlayerInspectorDialog({
           onClose();
         }
       }}
-      className="pr-dialog m-auto max-h-[90dvh] w-[min(96vw,56rem)] overflow-hidden p-0"
+      className="pr-dialog m-auto max-h-[90dvh] w-[min(96vw,56rem)] max-w-[min(96vw,56rem)] overflow-hidden p-0"
     >
       <div className="flex max-h-[90dvh] flex-col">
         <div
@@ -889,7 +1102,7 @@ export function MasterPlayerInspectorDialog({
             >
               Ispezione Master — {player.trainerName}
             </h2>
-            <RankBadge rank={player.trainerRank} />
+            <RankBadge rank={safeTrainerRank} />
             <span
               className="font-mono-num rounded border px-2 py-0.5 text-xs font-bold"
               style={{
@@ -912,10 +1125,21 @@ export function MasterPlayerInspectorDialog({
         </div>
 
         {/* Tab Bar */}
-        <div className="flex flex-wrap items-center gap-2 border-b border-[var(--pr-border)] bg-[var(--pr-surface-inset)] px-4 py-2.5">
+        <div
+          role="tablist"
+          aria-label="Sezioni ispezione giocatore"
+          className="flex flex-wrap items-center gap-2 border-b border-[var(--pr-border)] bg-[var(--pr-surface-inset)] px-4 py-2.5"
+        >
           <button
+            ref={teamTabRef}
+            id={teamTabId}
             type="button"
+            role="tab"
+            aria-selected={activeTab === 'team'}
+            aria-controls={teamPanelId}
+            tabIndex={activeTab === 'team' ? 0 : -1}
             onClick={() => setActiveTab('team')}
+            onKeyDown={handleTabKeyDown}
             className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-bold transition-colors"
             style={
               activeTab === 'team'
@@ -933,12 +1157,19 @@ export function MasterPlayerInspectorDialog({
           >
             <PokeballIcon size={14} />
             <span>
-              Squadra &amp; Box PC ({player.team.length}/6 • {pcBox.length} Box)
+              Squadra &amp; Box PC ({team.length}/6 • {pcBox.length} Box)
             </span>
           </button>
           <button
+            ref={trainerTabRef}
+            id={trainerTabId}
             type="button"
+            role="tab"
+            aria-selected={activeTab === 'trainer'}
+            aria-controls={trainerPanelId}
+            tabIndex={activeTab === 'trainer' ? 0 : -1}
             onClick={() => setActiveTab('trainer')}
+            onKeyDown={handleTabKeyDown}
             className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-bold transition-colors"
             style={
               activeTab === 'trainer'
@@ -991,7 +1222,12 @@ export function MasterPlayerInspectorDialog({
         )}
 
         {/* Body */}
-        <div className="flex-1 space-y-5 overflow-y-auto p-4">
+        <div
+          id={activeTab === 'team' ? teamPanelId : trainerPanelId}
+          role="tabpanel"
+          aria-labelledby={activeTab === 'team' ? teamTabId : trainerTabId}
+          className="flex-1 space-y-5 overflow-y-auto p-4"
+        >
           {activeTab === 'team' ? (
             <>
               {/* Squadra Attiva */}
@@ -1002,19 +1238,19 @@ export function MasterPlayerInspectorDialog({
                 >
                   <span className="inline-flex items-center gap-1.5">
                     <PokeballIcon size={14} />
-                    Squadra Attiva ({player.team.length}/6)
+                    Squadra Attiva ({team.length}/6)
                   </span>
                   <span className="font-sans text-[11px] font-normal normal-case text-[var(--pr-text-muted)]">
                     Clicca su un Pokémon per aprire i controlli rapidi Master
                   </span>
                 </h3>
-                {player.team.length === 0 ? (
+                {team.length === 0 ? (
                   <p className="pr-panel-inset p-4 text-xs text-[var(--pr-text-muted)]">
                     Nessun Pokémon in squadra.
                   </p>
                 ) : (
                   <div className="space-y-2">
-                    {player.team.map((pkmn) => renderPokemonCard(pkmn, 'team'))}
+                    {team.map((pkmn) => renderPokemonCard(pkmn, 'team'))}
                   </div>
                 )}
               </section>
@@ -1046,27 +1282,30 @@ export function MasterPlayerInspectorDialog({
                 {/* Rango Allenatore */}
                 <div className="pr-panel-inset space-y-2 p-3">
                   <label
-                    htmlFor="inspector-trainer-rank"
+                    htmlFor={rankSelectId}
                     className="block text-xs font-bold text-[var(--pr-text)]"
                   >
                     Rango Allenatore
                   </label>
                   <select
-                    id="inspector-trainer-rank"
+                    id={rankSelectId}
                     disabled={busy}
-                    value={player.trainerRank}
+                    value={safeTrainerRank}
                     onChange={(e) => {
                       const nextRank = e.target.value as RankId;
+                      const nextLabel = (
+                        RANK_CONFIGS[nextRank] ?? RANK_CONFIGS.starter
+                      ).nameIt;
                       void handlePatchTrainer(
                         { trainerRank: nextRank },
-                        `Rango di ${player.trainerName} aggiornato a ${RANK_CONFIGS[nextRank].nameIt}.`,
+                        `Rango di ${player.trainerName} aggiornato a ${nextLabel}.`,
                       );
                     }}
                     className="pr-input py-2 text-xs"
                   >
                     {RANK_ORDER.map((r) => (
                       <option key={r} value={r}>
-                        {RANK_CONFIGS[r].nameIt}
+                        {(RANK_CONFIGS[r] ?? RANK_CONFIGS.starter).nameIt}
                       </option>
                     ))}
                   </select>
@@ -1094,24 +1333,43 @@ export function MasterPlayerInspectorDialog({
                     <input
                       type="number"
                       min={0}
+                      max={MAX_ROOM_PLAYER_MONEY}
+                      step={1}
                       aria-label="Imposta Pokédollari"
-                      value={moneyInput}
-                      onChange={(e) => setMoneyInput(e.target.value)}
+                      value={displayedMoneyInput}
+                      onChange={(e) =>
+                        setMoneyDraft({
+                          playerId: player.playerId,
+                          value: e.target.value,
+                        })
+                      }
                       className="pr-input font-mono-num min-w-0 flex-1 py-1 text-xs"
                     />
                     <button
                       type="button"
                       disabled={busy}
                       onClick={() => {
-                        const val = Math.max(
-                          0,
-                          Math.floor(Number(moneyInput) || 0),
+                        const rawText = displayedMoneyInput.trim();
+                        const parsed = rawText === '' ? Number.NaN : Number(rawText);
+                        if (!Number.isFinite(parsed)) {
+                          setFeedback({
+                            kind: 'err',
+                            text: 'Inserisci un importo valido di Pokédollari.',
+                          });
+                          return;
+                        }
+                        const val = Math.min(
+                          MAX_ROOM_PLAYER_MONEY,
+                          Math.max(0, Math.trunc(parsed)),
                         );
-                        setMoneyInput(String(val));
                         void handlePatchTrainer(
                           { money: val },
                           `Pokédollari di ${player.trainerName} impostati a ₽${val.toLocaleString('it-IT')}.`,
-                        );
+                        ).then((ok) => {
+                          if (ok) {
+                            setMoneyDraft(null);
+                          }
+                        });
                       }}
                       className="rounded-lg border px-2.5 py-1 text-xs font-bold transition-opacity hover:opacity-85 disabled:opacity-40"
                       style={{
@@ -1129,13 +1387,20 @@ export function MasterPlayerInspectorDialog({
                         key={delta}
                         type="button"
                         disabled={busy}
+                        aria-label={`${delta > 0 ? `Aggiungi ${delta}` : `Sottrai ${Math.abs(delta)}`} Pokédollari`}
                         onClick={() => {
-                          const next = Math.max(0, playerMoney + delta);
-                          setMoneyInput(String(next));
-                          void handlePatchTrainer(
-                            { money: next },
-                            `Pokédollari di ${player.trainerName}: ${delta > 0 ? `+${delta}` : delta}₽ (tot. ₽${next.toLocaleString('it-IT')}).`,
+                          const preview = Math.min(
+                            MAX_ROOM_PLAYER_MONEY,
+                            Math.max(0, playerMoney + delta),
                           );
+                          void handlePatchTrainer(
+                            { moneyDelta: delta },
+                            `Pokédollari di ${player.trainerName}: ${delta > 0 ? `+${delta}` : delta}₽ (tot. ₽${preview.toLocaleString('it-IT')}).`,
+                          ).then((ok) => {
+                            if (ok) {
+                              setMoneyDraft(null);
+                            }
+                          });
                         }}
                         className="font-mono-num rounded border px-2 py-0.5 text-[11px] font-bold transition-opacity hover:opacity-85 disabled:opacity-40"
                         style={
@@ -1176,9 +1441,10 @@ export function MasterPlayerInspectorDialog({
                     <button
                       type="button"
                       disabled={busy || playerMegaCharges <= 0}
+                      aria-label="Riduci 1 carica Pietrachiave"
                       onClick={() =>
                         void handlePatchTrainer(
-                          { megaCharges: Math.max(0, playerMegaCharges - 1) },
+                          { megaChargesDelta: -1 },
                           `Cariche Pietrachiave: ${Math.max(0, playerMegaCharges - 1)}/${MAX_MEGA_CHARGES}.`,
                         )
                       }
@@ -1194,14 +1460,10 @@ export function MasterPlayerInspectorDialog({
                     <button
                       type="button"
                       disabled={busy || playerMegaCharges >= MAX_MEGA_CHARGES}
+                      aria-label="Aumenta 1 carica Pietrachiave"
                       onClick={() =>
                         void handlePatchTrainer(
-                          {
-                            megaCharges: Math.min(
-                              MAX_MEGA_CHARGES,
-                              playerMegaCharges + 1,
-                            ),
-                          },
+                          { megaChargesDelta: 1 },
                           `Cariche Pietrachiave: ${Math.min(MAX_MEGA_CHARGES, playerMegaCharges + 1)}/${MAX_MEGA_CHARGES}.`,
                         )
                       }
@@ -1217,6 +1479,7 @@ export function MasterPlayerInspectorDialog({
                     <button
                       type="button"
                       disabled={busy || playerMegaCharges === MAX_MEGA_CHARGES}
+                      aria-label="Ricarica Pietrachiave al massimo"
                       onClick={() =>
                         void handlePatchTrainer(
                           { megaCharges: MAX_MEGA_CHARGES },
@@ -1285,14 +1548,8 @@ export function MasterPlayerInspectorDialog({
                               disabled={busy}
                               aria-label={`Rimuovi medaglia ${b.name}`}
                               onClick={() => {
-                                const nextList = badgeList.filter(
-                                  (x) => x.id !== b.id,
-                                );
                                 void handlePatchTrainer(
-                                  {
-                                    badgeList: nextList,
-                                    badges: nextList.length,
-                                  },
+                                  { removeBadgeId: b.id },
                                   `Medaglia "${b.name}" rimossa.`,
                                 );
                               }}
@@ -1311,6 +1568,7 @@ export function MasterPlayerInspectorDialog({
                     <div className="flex items-center gap-1.5">
                       <input
                         type="text"
+                        aria-label="Nome nuova medaglia"
                         value={newBadgeName}
                         onChange={(e) => setNewBadgeName(e.target.value)}
                         placeholder="Nome medaglia (es. Medaglia Sasso)"
@@ -1322,21 +1580,18 @@ export function MasterPlayerInspectorDialog({
                         onClick={() => {
                           const name = newBadgeName.trim();
                           if (!name) return;
-                          const nextList: TrainerBadge[] = [
-                            ...badgeList,
-                            {
-                              id: `badge-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
-                              name,
-                            },
-                          ];
-                          setNewBadgeName('');
+                          const newBadge: TrainerBadge = {
+                            id: `badge-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+                            name,
+                          };
                           void handlePatchTrainer(
-                            {
-                              badgeList: nextList,
-                              badges: Math.max(badgeCount + 1, nextList.length),
-                            },
+                            { addBadge: newBadge },
                             `Assegnata medaglia "${name}".`,
-                          );
+                          ).then((ok) => {
+                            if (ok) {
+                              setNewBadgeName('');
+                            }
+                          });
                         }}
                         className="inline-flex shrink-0 items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-bold transition-opacity hover:opacity-85 disabled:opacity-40"
                         style={{
@@ -1381,11 +1636,8 @@ export function MasterPlayerInspectorDialog({
                               disabled={busy}
                               aria-label={`Rimuovi fiocco ${rib}`}
                               onClick={() => {
-                                const nextRibbons = ribbons.filter(
-                                  (_, i) => i !== idx,
-                                );
                                 void handlePatchTrainer(
-                                  { ribbons: nextRibbons },
+                                  { removeRibbon: { name: rib, index: idx } },
                                   `Fiocco "${rib}" rimosso.`,
                                 );
                               }}
@@ -1404,6 +1656,7 @@ export function MasterPlayerInspectorDialog({
                     <div className="flex items-center gap-1.5">
                       <input
                         type="text"
+                        aria-label="Nome nuovo fiocco"
                         value={newRibbonName}
                         onChange={(e) => setNewRibbonName(e.target.value)}
                         placeholder="Nome fiocco (es. Fiocco Eleganza)"
@@ -1415,11 +1668,14 @@ export function MasterPlayerInspectorDialog({
                         onClick={() => {
                           const name = newRibbonName.trim();
                           if (!name) return;
-                          setNewRibbonName('');
                           void handlePatchTrainer(
-                            { ribbons: [...ribbons, name] },
+                            { addRibbon: name },
                             `Assegnato fiocco "${name}".`,
-                          );
+                          ).then((ok) => {
+                            if (ok) {
+                              setNewRibbonName('');
+                            }
+                          });
                         }}
                         className="inline-flex shrink-0 items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-bold transition-opacity hover:opacity-85 disabled:opacity-40"
                         style={{
@@ -1478,9 +1734,7 @@ export function MasterPlayerInspectorDialog({
                                 aria-label={`Rimuovi uovo ${egg.label}`}
                                 onClick={() =>
                                   void handlePatchTrainer(
-                                    {
-                                      eggs: eggs.filter((e) => e.id !== egg.id),
-                                    },
+                                    { removeEggId: egg.id },
                                     `Uovo "${egg.label}" rimosso.`,
                                   )
                                 }
@@ -1535,12 +1789,11 @@ export function MasterPlayerInspectorDialog({
                       type="number"
                       min={1}
                       max={99}
+                      step={1}
                       aria-label="Quantità oggetto da aggiungere"
                       value={addItemQty}
                       onChange={(e) =>
-                        setAddItemQty(
-                          Math.max(1, Math.min(99, Number(e.target.value) || 1)),
-                        )
+                        setAddItemQty(clampItemQuantity(Number(e.target.value)))
                       }
                       className="pr-input font-mono-num w-16 py-1.5 text-xs"
                     />
@@ -1548,18 +1801,17 @@ export function MasterPlayerInspectorDialog({
                       type="button"
                       disabled={busy || !addItemId}
                       onClick={() => {
-                        const nextQty =
-                          (playerInventory[addItemId] ?? 0) + addItemQty;
-                        const nextInv = {
-                          ...playerInventory,
-                          [addItemId]: nextQty,
-                        };
+                        const safeQty = clampItemQuantity(addItemQty);
                         const itemName =
                           data.itemsMap[addItemId]?.nameIt ?? addItemId;
                         void handlePatchTrainer(
-                          { inventory: nextInv },
-                          `Aggiunto +${addItemQty}× ${itemName} allo zaino di ${player.trainerName}.`,
-                        );
+                          { inventoryDeltas: { [addItemId]: safeQty } },
+                          `Aggiunto +${safeQty}× ${itemName} allo zaino di ${player.trainerName}.`,
+                        ).then((ok) => {
+                          if (ok) {
+                            setAddItemQty(1);
+                          }
+                        });
                       }}
                       className="inline-flex items-center gap-1 rounded-lg border px-3 py-1.5 text-xs font-bold transition-opacity hover:opacity-85 disabled:opacity-40"
                       style={{
@@ -1583,6 +1835,7 @@ export function MasterPlayerInspectorDialog({
                       {ownedInventoryEntries.map(([itemId, qty]) => {
                         const itemName =
                           data.itemsMap[itemId]?.nameIt ?? itemId;
+                        const safeDisplayQty = Math.max(1, Math.trunc(qty));
                         return (
                           <li
                             key={itemId}
@@ -1597,14 +1850,8 @@ export function MasterPlayerInspectorDialog({
                                 disabled={busy}
                                 aria-label={`Rimuovi 1 ${itemName}`}
                                 onClick={() => {
-                                  const nextInv = { ...playerInventory };
-                                  if (qty <= 1) {
-                                    delete nextInv[itemId];
-                                  } else {
-                                    nextInv[itemId] = qty - 1;
-                                  }
                                   void handlePatchTrainer(
-                                    { inventory: nextInv },
+                                    { inventoryDeltas: { [itemId]: -1 } },
                                     `−1× ${itemName} nello zaino di ${player.trainerName}.`,
                                   );
                                 }}
@@ -1618,19 +1865,15 @@ export function MasterPlayerInspectorDialog({
                                 −1
                               </button>
                               <span className="font-mono-num min-w-[2rem] text-center font-bold text-[var(--pr-text)]">
-                                ×{qty}
+                                ×{safeDisplayQty}
                               </span>
                               <button
                                 type="button"
                                 disabled={busy}
                                 aria-label={`Aggiungi 1 ${itemName}`}
                                 onClick={() => {
-                                  const nextInv = {
-                                    ...playerInventory,
-                                    [itemId]: qty + 1,
-                                  };
                                   void handlePatchTrainer(
-                                    { inventory: nextInv },
+                                    { inventoryDeltas: { [itemId]: 1 } },
                                     `+1× ${itemName} nello zaino di ${player.trainerName}.`,
                                   );
                                 }}
@@ -1648,10 +1891,8 @@ export function MasterPlayerInspectorDialog({
                                 disabled={busy}
                                 aria-label={`Elimina tutti ${itemName}`}
                                 onClick={() => {
-                                  const nextInv = { ...playerInventory };
-                                  delete nextInv[itemId];
                                   void handlePatchTrainer(
-                                    { inventory: nextInv },
+                                    { removeInventoryItemIds: [itemId] },
                                     `Rimosso ${itemName} dallo zaino di ${player.trainerName}.`,
                                   );
                                 }}
