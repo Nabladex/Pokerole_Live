@@ -1,6 +1,7 @@
+import { checkStatusImmunityByAbility } from './abilities';
 import { rollChanceDice, rollDicePool, type DiceRollResult } from './dice';
 import { RANK_CONFIGS, calculateDerivedStats } from './ranks';
-import { normalizeTrainer } from './trainer';
+import { calculateTrainerDerivedStats, normalizeTrainer } from './trainer';
 import type {
   CoverLevel,
   DefenseRuleMode,
@@ -124,8 +125,21 @@ export function rollEnvChallengeEndOfRound(
   statusToApply: StatusAilmentId | null;
   summaryIt: string | null;
 } {
+  if (pokemon.currentHp <= 0) {
+    return { triggered: false, statusToApply: null, summaryIt: null };
+  }
   const cfg = ENV_CHALLENGE_CONFIGS[envChallenge];
   if (!cfg || !cfg.endOfRoundStatus || !cfg.endOfRoundChanceDice) {
+    return { triggered: false, statusToApply: null, summaryIt: null };
+  }
+  const targetStatus = cfg.endOfRoundStatus;
+  const existingStatuses = pokemon.statuses ?? [];
+  const alreadyHasStatus = existingStatuses.some(
+    (s) =>
+      s.id === targetStatus ||
+      (targetStatus === 'poison' && s.id === 'badlyPoisoned'),
+  );
+  if (alreadyHasStatus) {
     return { triggered: false, statusToApply: null, summaryIt: null };
   }
   if (
@@ -140,14 +154,17 @@ export function rollEnvChallengeEndOfRound(
   ) {
     return { triggered: false, statusToApply: null, summaryIt: null };
   }
+  if (checkStatusImmunityByAbility(pokemon, targetStatus).immune) {
+    return { triggered: false, statusToApply: null, summaryIt: null };
+  }
   const roll = rollChanceDice(cfg.endOfRoundChanceDice, rng);
   if (!roll.triggered) {
     return { triggered: false, statusToApply: null, summaryIt: null };
   }
   return {
     triggered: true,
-    statusToApply: cfg.endOfRoundStatus,
-    summaryIt: `🌿 ${cfg.labelIt}: ${pokemon.nickname} subisce ${cfg.endOfRoundStatus === 'sleep' ? 'Sonno' : 'Veleno'} (Dadi Opp.: ${roll.dice.join(', ')})!`,
+    statusToApply: targetStatus,
+    summaryIt: `🌿 ${cfg.labelIt}: ${pokemon.nickname} subisce ${targetStatus === 'sleep' ? 'Sonno' : 'Veleno'} (Dadi Opp.: ${roll.dice.join(', ')})!`,
   };
 }
 
@@ -249,12 +266,29 @@ export function rollPokemonManeuver(
 ): ManeuverRollResult {
   const maneuver = NEUTRAL_MANEUVERS[maneuverId];
   const derived = calculateDerivedStats(pokemon, species, defenseMode);
-  const rankCfg = RANK_CONFIGS[pokemon.rank];
-  const attrVal = pokemon.attributes[maneuver.attribute] ?? 1;
-  const skillVal = pokemon.skills[maneuver.skill] ?? 0;
-  const dicePool = Math.max(1, attrVal + skillVal + rankCfg.skillRollBonusDice);
+  const rankCfg = RANK_CONFIGS[pokemon.rank] ?? RANK_CONFIGS.rookie;
+  const attrVal =
+    maneuver.attribute === 'dexterity'
+      ? derived.effectiveDexterity
+      : (pokemon.attributes?.[maneuver.attribute] ?? 1);
+  const skillVal = pokemon.skills?.[maneuver.skill] ?? 0;
+  const dicePool = Math.max(0, attrVal + skillVal + rankCfg.skillRollBonusDice);
   const diceRoll = rollDicePool(dicePool, rng);
-  const netSuccesses = Math.max(0, diceRoll.successes - derived.pain.penalty);
+  const painPenalty =
+    maneuver.attribute === 'vitality' ? 0 : derived.pain.penalty;
+  const confusionPenalty = (pokemon.statuses ?? []).some(
+    (s) => s.id === 'confusion',
+  )
+    ? rankCfg.tier <= 3
+      ? 1
+      : rankCfg.tier <= 6
+        ? 2
+        : 3
+    : 0;
+  const netSuccesses = Math.max(
+    0,
+    diceRoll.successes - painPenalty - confusionPenalty,
+  );
   const succeeded = netSuccesses >= maneuver.requiredSuccesses;
 
   return {
@@ -276,21 +310,40 @@ export function rollTrainerManeuver(
   rng: () => number = Math.random,
 ): ManeuverRollResult {
   const trainer = normalizeTrainer(trainerInput);
+  const derived = calculateTrainerDerivedStats(trainer);
   const maneuver = NEUTRAL_MANEUVERS[maneuverId];
   const skillKey = maneuver.trainerSkill;
+  const isParalyzed = (trainer.statuses ?? []).some((s) => s.id === 'paralysis');
+  const effDex = isParalyzed
+    ? Math.max(0, trainer.dexterity - 2)
+    : trainer.dexterity;
   const attrMap: Record<PhysicalAttributeKey, number> = {
     strength: trainer.strength,
-    dexterity: trainer.dexterity,
+    dexterity: effDex,
     vitality: trainer.vitality,
     special: trainer.insight,
     insight: trainer.insight,
   };
   const attrVal = attrMap[maneuver.attribute] ?? 2;
   const skillVal = trainer.skills?.[skillKey] ?? 0;
-  const rankCfg = RANK_CONFIGS[trainer.rank];
-  const dicePool = Math.max(1, attrVal + skillVal + rankCfg.skillRollBonusDice);
+  const rankCfg = RANK_CONFIGS[trainer.rank] ?? RANK_CONFIGS.rookie;
+  const dicePool = Math.max(0, attrVal + skillVal + rankCfg.skillRollBonusDice);
   const diceRoll = rollDicePool(dicePool, rng);
-  const netSuccesses = diceRoll.successes;
+  const painPenalty =
+    maneuver.attribute === 'vitality' ? 0 : derived.pain.penalty;
+  const confusionPenalty = (trainer.statuses ?? []).some(
+    (s) => s.id === 'confusion',
+  )
+    ? rankCfg.tier <= 3
+      ? 1
+      : rankCfg.tier <= 6
+        ? 2
+        : 3
+    : 0;
+  const netSuccesses = Math.max(
+    0,
+    diceRoll.successes - painPenalty - confusionPenalty,
+  );
   const succeeded = netSuccesses >= maneuver.requiredSuccesses;
 
   return {
@@ -307,11 +360,16 @@ export function rollTrainerManeuver(
 }
 
 // ---------------------------------------------------------------------------
-// Disobbedienza (Corebook 3.0 ITA pp. 29, 110)
+// Disobbedienza (Corebook 3.0 ITA pp. 28-29, 109-110)
 // ---------------------------------------------------------------------------
+
+export type DisobedienceLevel = 'none' | 'low' | 'high';
 
 export interface DisobedienceStatus {
   required: boolean;
+  level: DisobedienceLevel;
+  actsIndependently: boolean;
+  trainingTpMultiplier: number;
   reasonIt: string;
   difficulty: number;
 }
@@ -320,33 +378,40 @@ export function getDisobedienceStatus(
   pokemon: PokemonInstance,
   trainerRank: RankId,
 ): DisobedienceStatus {
-  const rankDiff = RANK_CONFIGS[pokemon.rank].tier - RANK_CONFIGS[trainerRank].tier;
-  const lowLoyalty = pokemon.loyalty <= 1;
-  const rankTooHigh = rankDiff >= 2;
+  const pokemonTier = (RANK_CONFIGS[pokemon.rank] ?? RANK_CONFIGS.rookie).tier;
+  const trainerTier = (RANK_CONFIGS[trainerRank] ?? RANK_CONFIGS.rookie).tier;
+  const rankDiff = pokemonTier - trainerTier;
 
-  if (!lowLoyalty && !rankTooHigh) {
+  if (rankDiff <= 0) {
     return {
       required: false,
+      level: 'none',
+      actsIndependently: false,
+      trainingTpMultiplier: 1,
       reasonIt: 'Il Pokémon obbedisce normalmente.',
       difficulty: 0,
     };
   }
 
-  let difficulty = 1;
-  const reasons: string[] = [];
-  if (lowLoyalty) {
-    difficulty += pokemon.loyalty === 0 ? 2 : 1;
-    reasons.push(`Lealtà bassa (${pokemon.loyalty}/5)`);
-  }
-  if (rankTooHigh) {
-    difficulty += rankDiff - 1;
-    reasons.push(`Rango superiore di +${rankDiff} rispetto all'Allenatore`);
+  if (rankDiff === 1) {
+    return {
+      required: true,
+      level: 'low',
+      actsIndependently: false,
+      trainingTpMultiplier: 0.5,
+      reasonIt:
+        'Bassa Disobbedienza (+1 Rango rispetto all’Allenatore): tira sola Lealtà (Difficoltà 3) in lotta; guadagna metà PA in allenamento.',
+      difficulty: 3,
+    };
   }
 
   return {
     required: true,
-    reasonIt: reasons.join(' · '),
-    difficulty: Math.min(5, difficulty),
+    level: 'high',
+    actsIndependently: true,
+    trainingTpMultiplier: 0,
+    reasonIt: `Alta Disobbedienza (+${rankDiff} Ranghi rispetto all’Allenatore): agisce di testa propria in lotta e guadagna 0 PA in allenamento.`,
+    difficulty: 0,
   };
 }
 
@@ -363,29 +428,42 @@ export function rollDisobedienceCheck(
 } {
   const trainer = normalizeTrainer(trainerInput);
   const status = getDisobedienceStatus(pokemon, trainer.rank);
-  const socialBest = Math.max(
-    trainer.socialAttributes?.cool ?? 1,
-    trainer.socialAttributes?.tough ?? 1,
-    trainer.socialAttributes?.cute ?? 1,
+
+  if (!status.required || status.level === 'none') {
+    const emptyRoll: DiceRollResult = { dice: [], successes: 0, diceCount: 0 };
+    return {
+      status,
+      dicePool: 0,
+      diceRoll: emptyRoll,
+      obeys: true,
+      summaryText: `${pokemon.nickname} obbedisce normalmente (nessun tiro richiesto).`,
+    };
+  }
+
+  if (status.level === 'high' || status.actsIndependently) {
+    const emptyRoll: DiceRollResult = { dice: [], successes: 0, diceCount: 0 };
+    return {
+      status,
+      dicePool: 0,
+      diceRoll: emptyRoll,
+      obeys: false,
+      summaryText: `⚠️ Alta Disobbedienza per ${pokemon.nickname}: agisce completamente di testa propria e ignora gli ordini!`,
+    };
+  }
+
+  const loyaltyPool = Math.max(
+    0,
+    Number.isFinite(pokemon.loyalty) ? Math.floor(pokemon.loyalty) : 0,
   );
-  const skillBest = Math.max(
-    trainer.skills?.intimidate ?? 0,
-    trainer.skills?.etiquette ?? 0,
-    trainer.skills?.empathy ?? 0,
-  );
-  const dicePool = Math.max(
-    1,
-    socialBest + skillBest + RANK_CONFIGS[trainer.rank].skillRollBonusDice,
-  );
-  const diceRoll = rollDicePool(dicePool, rng);
+  const diceRoll = rollDicePool(loyaltyPool, rng);
   const obeys = diceRoll.successes >= status.difficulty;
 
   return {
     status,
-    dicePool,
+    dicePool: loyaltyPool,
     diceRoll,
     obeys,
-    summaryText: `⚠️ Prova Disobbedienza per ${pokemon.nickname} (${dicePool} d6 vs diff. ${status.difficulty} → ${diceRoll.successes} succ.): ${
+    summaryText: `⚠️ Bassa Disobbedienza per ${pokemon.nickname} (${loyaltyPool} d6 Lealtà vs diff. ${status.difficulty} → ${diceRoll.successes} succ.): ${
       obeys
         ? 'OBBEDISCE ed esegue il comando!'
         : 'DISOBBEDISCE! Ignora l’ordine, oziando o scegliendo un’altra azione.'

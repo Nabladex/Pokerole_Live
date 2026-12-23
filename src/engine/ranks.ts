@@ -372,7 +372,7 @@ export function getEffectivePhysicalAttribute(
       base + abilityDexBonus + tailwindBonus + combinedMod,
     );
     // ITA Corebook p. 90: Paralysis stacks with other reductions and can lower Dexterity down to 0.
-    if (pokemon.statuses.some((s) => s.id === 'paralysis')) {
+    if ((pokemon.statuses ?? []).some((s) => s.id === 'paralysis')) {
       val = Math.max(0, val - 2);
     }
     return val;
@@ -382,7 +382,7 @@ export function getEffectivePhysicalAttribute(
   let moveMod = 0;
   let itemMod = 0;
   if (attr === 'strength') {
-    const hasStatusAilment = pokemon.statuses.some((s) => s.id !== 'confusion');
+    const hasStatusAilment = (pokemon.statuses ?? []).some((s) => s.id !== 'confusion');
     if (hasAbility(pokemon, 'guts') && hasStatusAilment) {
       abilityBonus += 2;
     }

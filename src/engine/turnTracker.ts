@@ -6,6 +6,7 @@ import type {
   TurnTrackerState,
 } from '../types/rules';
 import { rollInitiative } from './dice';
+import { calculateTrainerDerivedStats } from './trainer';
 
 export interface TurnTrackerCombatantInput {
   refId: string;
@@ -24,6 +25,7 @@ export interface TurnTrackerSwitchInput {
   displayName: string;
   side?: CombatantTurnSide;
   baseInitiative: number;
+  currentHp?: number;
   initiativeDie?: number;
   initiativeTotal?: number;
 }
@@ -165,6 +167,7 @@ export function recordCombatantAction(
   refId: string,
   count = 1,
 ): TurnTrackerState {
+  if (!Number.isFinite(count)) return tracker;
   const increment = Math.max(0, Math.floor(count));
   if (increment === 0) return tracker;
 
@@ -172,9 +175,10 @@ export function recordCombatantAction(
   const entries = tracker.entries.map((entry) => {
     if (entry.refId !== refId) return entry;
     changed = true;
+    const currentActions = Number.isFinite(entry.actionsUsed) ? entry.actionsUsed : 0;
     return {
       ...entry,
-      actionsUsed: Math.max(0, entry.actionsUsed + increment),
+      actionsUsed: Math.max(0, currentActions + increment),
     };
   });
 
@@ -186,6 +190,7 @@ export function adjustCombatantActions(
   refId: string,
   delta: number,
 ): TurnTrackerState {
+  if (!Number.isFinite(delta)) return tracker;
   const step = Math.trunc(delta);
   if (step === 0) return tracker;
 
@@ -193,9 +198,10 @@ export function adjustCombatantActions(
   const entries = tracker.entries.map((entry) => {
     if (entry.refId !== refId) return entry;
     changed = true;
+    const currentActions = Number.isFinite(entry.actionsUsed) ? entry.actionsUsed : 0;
     return {
       ...entry,
-      actionsUsed: Math.max(0, entry.actionsUsed + step),
+      actionsUsed: Math.max(0, currentActions + step),
     };
   });
 
@@ -209,6 +215,7 @@ export function replaceCombatantOnSwitch(
   options: {
     isPivot: boolean;
     trickRoomActive?: boolean;
+    hpByRefId?: Record<string, number>;
     rng?: () => number;
   },
 ): SwitchReplacementResult {
@@ -222,10 +229,16 @@ export function replaceCombatantOnSwitch(
   }
 
   const oldEntry = tracker.entries[oldIndex];
-  const nextActiveTurnRefId =
-    tracker.activeTurnRefId === oldRefId
-      ? replacement.refId
-      : tracker.activeTurnRefId;
+  const isEntryAlive = (entryRefId: string, fallbackHp?: number): boolean => {
+    if (options.hpByRefId && entryRefId in options.hpByRefId) {
+      return (options.hpByRefId[entryRefId] ?? 0) > 0;
+    }
+    if (fallbackHp !== undefined && Number.isFinite(fallbackHp)) {
+      return fallbackHp > 0;
+    }
+    return true;
+  };
+  const replacementAlive = isEntryAlive(replacement.refId, replacement.currentHp);
 
   if (options.isPivot) {
     const updatedEntry: CombatantTurnEntry = {
@@ -247,6 +260,23 @@ export function replaceCombatantOnSwitch(
     const entries = tracker.entries.map((entry, idx) =>
       idx === oldIndex ? updatedEntry : entry,
     );
+
+    let nextActiveTurnRefId = tracker.activeTurnRefId;
+    if (tracker.activeTurnRefId === oldRefId) {
+      if (!updatedEntry.turnCompleted && replacementAlive) {
+        nextActiveTurnRefId = replacement.refId;
+      } else {
+        const nextEligible = entries.find(
+          (entry) =>
+            !entry.turnCompleted &&
+            isEntryAlive(
+              entry.refId,
+              entry.refId === replacement.refId ? replacement.currentHp : undefined,
+            ),
+        );
+        nextActiveTurnRefId = nextEligible ? nextEligible.refId : null;
+      }
+    }
 
     return {
       tracker: {
@@ -294,6 +324,19 @@ export function replaceCombatantOnSwitch(
     trickRoomActive: options.trickRoomActive,
   });
 
+  let nextActiveTurnRefId = tracker.activeTurnRefId;
+  if (tracker.activeTurnRefId === oldRefId) {
+    const nextEligible = sortedEntries.find(
+      (entry) =>
+        !entry.turnCompleted &&
+        isEntryAlive(
+          entry.refId,
+          entry.refId === replacement.refId ? replacement.currentHp : undefined,
+        ),
+    );
+    nextActiveTurnRefId = nextEligible ? nextEligible.refId : null;
+  }
+
   return {
     tracker: {
       ...tracker,
@@ -310,6 +353,7 @@ export function upsertCombatantInTracker(
   combatant: TurnTrackerUpsertInput,
   options?: {
     trickRoomActive?: boolean;
+    hpByRefId?: Record<string, number>;
     rng?: () => number;
   },
 ): TurnTrackerState {
@@ -320,14 +364,22 @@ export function upsertCombatantInTracker(
   let nextEntries: CombatantTurnEntry[];
   if (existingIndex !== -1) {
     const existing = tracker.entries[existingIndex];
+    const nextDie = combatant.initiativeDie ?? existing.initiativeDie;
+    const nextTotal =
+      combatant.initiativeTotal !== undefined
+        ? combatant.initiativeTotal
+        : combatant.baseInitiative !== existing.baseInitiative ||
+            combatant.initiativeDie !== undefined
+          ? combatant.baseInitiative + nextDie
+          : existing.initiativeTotal;
     const updated: CombatantTurnEntry = {
       ...existing,
       ...(combatant.ownerId !== undefined ? { ownerId: combatant.ownerId } : {}),
       displayName: combatant.displayName,
       side: combatant.side,
       baseInitiative: combatant.baseInitiative,
-      initiativeDie: combatant.initiativeDie ?? existing.initiativeDie,
-      initiativeTotal: combatant.initiativeTotal ?? existing.initiativeTotal,
+      initiativeDie: nextDie,
+      initiativeTotal: nextTotal,
       ...(combatant.entityKind !== undefined
         ? { entityKind: combatant.entityKind }
         : {}),
@@ -374,9 +426,19 @@ export function upsertCombatantInTracker(
     trickRoomActive: options?.trickRoomActive,
   });
 
+  const targetEntry = sorted.find((entry) => entry.refId === combatant.refId);
+  const targetHp =
+    options?.hpByRefId && combatant.refId in options.hpByRefId
+      ? (options.hpByRefId[combatant.refId] ?? 0)
+      : (combatant.currentHp ?? 1);
+  const canActivateUpserted = Boolean(
+    targetEntry && !targetEntry.turnCompleted && targetHp > 0,
+  );
   const nextActiveTurnRefId =
     tracker.active && tracker.activeTurnRefId === null
-      ? combatant.refId
+      ? canActivateUpserted
+        ? combatant.refId
+        : null
       : tracker.activeTurnRefId;
 
   return {
@@ -424,6 +486,7 @@ export function delayActiveTurn(
   hpByRefId: Record<string, number>,
   trickRoomActive = false,
 ): TurnTrackerState {
+  if (tracker.activeTurnRefId !== refId) return tracker;
   const targetExists = tracker.entries.some((entry) => entry.refId === refId);
   if (!targetExists) return tracker;
 
@@ -510,7 +573,10 @@ export function advanceTurn(
   const otherSide: CombatantTurnSide =
     nextEntry.side === 'players' ? 'foes' : 'players';
   const aliveOpponents = sortedEntries.filter(
-    (entry) => entry.side === otherSide && (hpByRefId[entry.refId] ?? 0) > 0,
+    (entry) =>
+      entry.side === otherSide &&
+      entry.entityKind !== 'trainer' &&
+      (hpByRefId[entry.refId] ?? 0) > 0,
   );
   const autoSuggestedDefenderRefId =
     aliveOpponents.length === 1 ? aliveOpponents[0].refId : null;
@@ -572,18 +638,19 @@ export interface CreateTrainerTurnEntryOptions {
 }
 
 /**
- * alpha-2.2.S: Creates a TurnTracker entry for a Trainer with initiative
- * Destrezza + max(Atletica, Allerta) + 1d6.
+ * Creates a TurnTracker entry for a Trainer using the canonical Corebook 3.0
+ * `calculateTrainerDerivedStats(trainer).baseInitiative` (effDex + Allerta + flatStatBonus) + 1d6.
  */
 export function createTrainerTurnEntry(
-  trainer: Pick<Trainer, 'name' | 'dexterity' | 'skills'>,
+  trainer: Partial<Trainer> & Pick<Trainer, 'name'>,
   options?: CreateTrainerTurnEntryOptions,
 ): CombatantTurnEntry {
   const trainerId = options?.trainerId ?? options?.ownerId ?? trainer.name;
   const refId = options?.refId ?? `trainer:${trainerId}`;
-  const athletic = trainer.skills?.athletic ?? 0;
-  const alert = trainer.skills?.alert ?? 0;
-  const baseInitiative = Math.max(0, (trainer.dexterity ?? 0) + Math.max(athletic, alert));
+  const baseInitiative = Math.max(
+    0,
+    calculateTrainerDerivedStats(trainer as Trainer).baseInitiative,
+  );
   const roll = rollInitiative(baseInitiative, options?.rng);
 
   return {
@@ -619,7 +686,7 @@ export interface PendingReactionPermission {
   waitingForLabel: string;
 }
 
-function isMasterControlledActor(
+export function isMasterControlledActor(
   ownerId: string | undefined,
   refId: string | undefined,
   isNpcOrWildFlag?: boolean,
@@ -629,7 +696,14 @@ function isMasterControlledActor(
   if (!normalizedOwner || normalizedOwner === 'wild' || normalizedOwner === 'npc') {
     return true;
   }
-  if (refId && refId.startsWith('wild:')) return true;
+  if (
+    refId &&
+    (refId.startsWith('wild:') ||
+      refId.startsWith('npc:') ||
+      refId.startsWith('foe:'))
+  ) {
+    return true;
+  }
   return false;
 }
 
@@ -1027,8 +1101,8 @@ export function resolveArenaTurnBannerState(
 
   // 8. Turno standard
   const actorName = activeEntry?.displayName ?? 'Combattente';
-  const penaltyText =
-    actionPenaltyDice > 0 ? ` · Malus azioni -${actionPenaltyDice}d` : '';
+  const penaltySummary = getActionPenaltySummary(actionsUsed);
+  const penaltyText = penaltySummary ? ` · ${penaltySummary}` : '';
   return {
     ...baseState,
     phase: 'active_turn',
@@ -1042,6 +1116,15 @@ export function resolveArenaTurnBannerState(
       ? `Azioni usate: ${actionsUsed}/${maxActions}${penaltyText}${needsAttackerSync ? ' · Attaccante da riallineare' : ''}`
       : `Round ${turnTracker.round} attivo.`,
   };
+}
+
+export function getActionPenaltySummary(actionsUsed: number): string {
+  const safeActions = Number.isFinite(actionsUsed)
+    ? Math.max(0, Math.floor(actionsUsed))
+    : 0;
+  if (safeActions <= 0) return '';
+  const nextDifficulty = Math.min(SOFT_MAX_ACTIONS_PER_ROUND, safeActions + 1);
+  return `Diff. azione ${nextDifficulty} successi`;
 }
 
 

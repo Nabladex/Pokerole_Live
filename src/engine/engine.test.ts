@@ -203,6 +203,8 @@ import {
   rollTurnTrackerInitiatives,
   canUserRespondToPendingReaction,
   resolveArenaTurnBannerState,
+  getActionPenaltySummary,
+  isMasterControlledActor,
   getNextActionNumberForEntry,
   isOverRoundActionLimit,
   isOverRoundSwitchLimit,
@@ -1950,10 +1952,10 @@ describe('alpha-1.0.S Blocco 2: Riparo, Manovre Neutrali, Sfide Ambientali, Diso
   it('resolves Neutral Maneuvers, Disobedience checks, and Environmental Challenges', () => {
     const pika = createPokemonFromSpecies(
       speciesMap.pikachu,
-      'advanced',
+      'rookie',
       movesMap,
     );
-    pika.loyalty = 1;
+    pika.loyalty = 3;
     const trainer = normalizeTrainer({
       rank: 'starter',
       socialAttributes: { cool: 3, tough: 1, beauty: 1, cute: 1, clever: 1 },
@@ -1962,13 +1964,15 @@ describe('alpha-1.0.S Blocco 2: Riparo, Manovre Neutrali, Sfide Ambientali, Diso
 
     const disob = getDisobedienceStatus(pika, trainer.rank);
     expect(disob.required).toBe(true);
-    expect(disob.difficulty).toBeGreaterThanOrEqual(2);
+    expect(disob.level).toBe('low');
+    expect(disob.difficulty).toBe(3);
 
     const obeyRoll = rollDisobedienceCheck(
       trainer,
       pika,
-      seqRng([6, 6, 6, 6, 6]),
+      seqRng([6, 6, 6]),
     );
+    expect(obeyRoll.dicePool).toBe(3);
     expect(obeyRoll.obeys).toBe(true);
 
     const pkmnMan = rollPokemonManeuver(
@@ -2769,7 +2773,7 @@ describe('alpha-1.1.S Blocco 3: SceneClock, Cattura Automatica, Promemoria Abili
     p2.currentHp = 2;
     p2.lethalDamage = 4;
 
-    // Camp rest without consuming food leaves food untouched and reduces lethalDamage by 2
+    // Camp rest without consuming food leaves food untouched and reduces lethalDamage by 1 (Corebook pp. 65, 67, 76)
     const campNoFood = runPartyRest(
       trainer,
       [p1, p2],
@@ -2779,8 +2783,8 @@ describe('alpha-1.1.S Blocco 3: SceneClock, Cattura Automatica, Promemoria Abili
     );
     expect(campNoFood.foodConsumed).toBe(0);
     expect(getInventoryCount(campNoFood.updatedTrainer, 'cibo-pokemon')).toBe(1);
-    expect(campNoFood.updatedTeam[0].lethalDamage).toBe(1);
-    expect(campNoFood.updatedTeam[1].lethalDamage).toBe(2);
+    expect(campNoFood.updatedTeam[0].lethalDamage).toBe(2);
+    expect(campNoFood.updatedTeam[1].lethalDamage).toBe(3);
     expect(campNoFood.updatedTrainer.megaCharges).toBe(10);
 
     // Pokémon Center rest heals everything, clears lethalDamage to 0, and consumes 0 food
@@ -4273,8 +4277,8 @@ describe('alpha-2.2.S - Flusso Lotta Zero Clic', () => {
       { ownerId: 'p1', side: 'players', rng: () => 0.5 },
     );
     expect(trainerEntry.entityKind).toBe('trainer');
-    expect(trainerEntry.baseInitiative).toBe(5);
-    expect(trainerEntry.initiativeTotal).toBe(5 + trainerEntry.initiativeDie);
+    expect(trainerEntry.baseInitiative).toBe(4);
+    expect(trainerEntry.initiativeTotal).toBe(4 + trainerEntry.initiativeDie);
 
     const tracker = upsertCombatantInTracker(
       createDefaultTurnTracker(1),
@@ -11096,5 +11100,818 @@ describe('Wave 2 — Blocco 2E: Incontri, Leveling, Evoluzioni Corebook & Gare',
     expect(afterFinish.finished).toBe(true);
     expect(afterFinish.contest.appeals).toHaveLength(appealsBeforePost);
     expect(afterFinish.contest.participants[0].totalScore).toBe(scoreBeforePost);
+  });
+});
+
+describe('Wave 2 — Blocco 2F: Allenatore, TurnTracker, Manovre & Fuori Combattimento Corebook', () => {
+  const pokedex = pokedexData as PokemonSpecies[];
+  const speciesMap = Object.fromEntries(pokedex.map((s) => [s.id, s])) as Record<
+    string,
+    PokemonSpecies
+  >;
+  const movesList = movesData as MoveData[];
+  const movesMap = Object.fromEntries(movesList.map((m) => [m.id, m])) as Record<
+    string,
+    MoveData
+  >;
+
+  const makeRngSeq = (rolls: number[]): (() => number) => {
+    let i = 0;
+    return () => {
+      const face = rolls[i % rolls.length];
+      i += 1;
+      return (face - 0.5) / 6;
+    };
+  };
+
+  it('P2-M09 / P2-N09 / P2-D03: normalizeTrainer sicuro, Campione non troncato, Paralisi Dex min 0, critFail D1-2, Pokémon legacy e promozione OR + Master override', () => {
+    const legacyTrainer = normalizeTrainer({
+      name: 'Legacy',
+      rank: 'unknown-rank' as never,
+      ageGroup: 'ancient' as never,
+    });
+    expect(legacyTrainer.rank).toBe('rookie');
+    expect(legacyTrainer.ageGroup).toBe('teen');
+
+    const champion = normalizeTrainer({
+      name: 'Camilla',
+      rank: 'champion',
+      strength: 7,
+      dexterity: 6,
+      vitality: 6,
+      insight: 7,
+      socialAttributes: { tough: 7, cool: 6, beauty: 7, cute: 5, clever: 6 },
+    });
+    expect(champion.strength).toBe(7);
+    expect(champion.dexterity).toBe(6);
+    expect(champion.socialAttributes?.tough).toBe(7);
+
+    // Paralisi -2 Destrezza con pavimento 0 (Corebook p. 90) + isCriticalFailure coerente a Difficoltà 1-2
+    const paralyzedTrainer = normalizeTrainer({
+      name: 'Ash',
+      rank: 'rookie',
+      dexterity: 2,
+      skills: { athletic: 1 },
+      statuses: [{ id: 'paralysis', roundsElapsed: 0, treatmentSuccesses: 0 }],
+    });
+    const trainerDexCheck = rollTrainerSkillCheck(
+      {
+        trainer: paralyzedTrainer,
+        attribute: 'dexterity',
+        skill: 'athletic',
+        requiredSuccesses: 1,
+      },
+      makeRngSeq([1]),
+    );
+    expect(trainerDexCheck.attributeValue).toBe(0);
+    expect(trainerDexCheck.dicePool).toBe(1);
+    expect(trainerDexCheck.succeeded).toBe(false);
+    expect(trainerDexCheck.isCriticalFailure).toBe(true);
+
+    const trainerDiff2NormalFail = rollTrainerSkillCheck(
+      {
+        trainer: normalizeTrainer({ name: 'Ash', rank: 'rookie', strength: 3 }),
+        attribute: 'strength',
+        requiredSuccesses: 2,
+      },
+      makeRngSeq([6, 1, 1]),
+    );
+    expect(trainerDiff2NormalFail.succeeded).toBe(false);
+    expect(trainerDiff2NormalFail.isCriticalFailure).toBe(false);
+
+    // Pokémon Paralizzato (Dex min 0) + Pokémon legacy senza socialAttributes/statuses
+    const pika = createPokemonFromSpecies(speciesMap.pikachu, 'rookie', movesMap);
+    pika.attributes.dexterity = 2;
+    pika.skills.stealth = 0;
+    pika.statuses = [{ id: 'paralysis', roundsElapsed: 0, treatmentSuccesses: 0 }];
+    const pikaDex = rollPokemonSkillCheck(
+      {
+        pokemon: pika,
+        species: speciesMap.pikachu,
+        defenseMode: 'videogame',
+        attribute: 'dexterity',
+        skill: 'stealth',
+        requiredSuccesses: 1,
+      },
+      makeRngSeq([1]),
+    );
+    expect(pikaDex.attributeValue).toBe(0);
+    expect(pikaDex.dicePool).toBe(0);
+    expect(pikaDex.isCriticalFailure).toBe(true);
+
+    const legacyMon = {
+      ...createPokemonFromSpecies(speciesMap.pikachu, 'rookie', movesMap),
+      socialAttributes: undefined,
+      statuses: undefined,
+    } as unknown as PokemonInstance;
+    const legacyCheck = rollPokemonSkillCheck(
+      {
+        pokemon: legacyMon,
+        species: speciesMap.pikachu,
+        defenseMode: 'videogame',
+        attribute: 'cool',
+        requiredSuccesses: 1,
+      },
+      makeRngSeq([6]),
+    );
+    expect(legacyCheck.attributeValue).toBe(1);
+    expect(legacyCheck.succeeded).toBe(true);
+
+    // P2-D03: Promozione Rango Allenatore con Traguardi in OR + Master override
+    const badgeOnly = evaluateTrainerRankPromotion(
+      normalizeTrainer({ name: 'Misty', rank: 'rookie', badges: 1 }),
+      [],
+    );
+    expect(badgeOnly.canPromote).toBe(true);
+    expect(badgeOnly.metCriteria?.length).toBeGreaterThan(0);
+
+    const dexOnly = evaluateTrainerRankPromotion(
+      normalizeTrainer({
+        name: 'Goh',
+        rank: 'rookie',
+        badges: 0,
+        pokedex: {
+          seenSpeciesIds: ['pikachu', 'bulbasaur', 'charmander', 'squirtle', 'eevee', 'mew'],
+          caughtSpeciesIds: ['pikachu', 'bulbasaur', 'charmander', 'squirtle', 'eevee', 'mew'],
+        },
+      }),
+      [],
+    );
+    expect(dexOnly.canPromote).toBe(true);
+
+    const noMilestones = evaluateTrainerRankPromotion(
+      normalizeTrainer({ name: 'Novizio', rank: 'rookie', badges: 0 }),
+      [],
+    );
+    expect(noMilestones.canPromote).toBe(false);
+    expect(noMilestones.masterDiscretionAllowed).toBe(true);
+
+    const withOverride = evaluateTrainerRankPromotion(
+      normalizeTrainer({ name: 'Novizio', rank: 'rookie', badges: 0 }),
+      [],
+      [],
+      { masterOverride: true },
+    );
+    expect(withOverride.canPromote).toBe(true);
+  });
+
+  it('P2-M05 / P2-M06: createTrainerTurnEntry usa calculateTrainerDerivedStats e banner usa Diff. azione con cap 5', () => {
+    const masterParalyzed = normalizeTrainer({
+      name: 'Lance',
+      rank: 'master',
+      dexterity: 2,
+      skills: { athletic: 4, alert: 1 },
+      statuses: [{ id: 'paralysis', roundsElapsed: 0, treatmentSuccesses: 0 }],
+    });
+    const derived = calculateTrainerDerivedStats(masterParalyzed);
+    const entry = createTrainerTurnEntry(masterParalyzed, {
+      ownerId: 'p1',
+      side: 'players',
+      rng: () => 0.5,
+    });
+    expect(derived.baseInitiative).toBe(4); // effDex(0) + alert(1) + flatStatBonus(3)
+    expect(entry.baseInitiative).toBe(derived.baseInitiative);
+    expect(entry.initiativeTotal).toBe(derived.baseInitiative + entry.initiativeDie);
+
+    expect(getActionPenaltySummary(0)).toBe('');
+    expect(getActionPenaltySummary(1)).toBe('Diff. azione 2 successi');
+    expect(getActionPenaltySummary(4)).toBe('Diff. azione 5 successi');
+    expect(getActionPenaltySummary(7)).toBe('Diff. azione 5 successi');
+
+    let tracker = rollTurnTrackerInitiatives(
+      [
+        {
+          refId: 'p1:pika',
+          ownerId: 'p1',
+          displayName: 'Pikachu',
+          side: 'players',
+          baseInitiative: 6,
+          currentHp: 6,
+        },
+      ],
+      { rng: () => 0.5 },
+    );
+    tracker = recordCombatantAction(tracker, 'p1:pika', 2);
+    const banner = resolveArenaTurnBannerState({
+      combatantCount: 1,
+      turnTracker: tracker,
+      isLive: false,
+      isMaster: true,
+    });
+    expect(banner.subtextIt).toContain('Diff. azione 3 successi');
+    expect(banner.subtextIt).not.toContain('Malus azioni');
+  });
+
+  it('P2-M07: upsert ricalcola initiativeTotal, non riapre KO/completati e switch non-pivot riallinea activeTurnRefId', () => {
+    let tracker = rollTurnTrackerInitiatives(
+      [
+        {
+          refId: 'p1:fast',
+          ownerId: 'p1',
+          displayName: 'Jolteon',
+          side: 'players',
+          baseInitiative: 8,
+          currentHp: 6,
+        },
+        {
+          refId: 'foe:mid',
+          ownerId: 'wild',
+          displayName: 'Machoke',
+          side: 'foes',
+          baseInitiative: 5,
+          currentHp: 6,
+        },
+      ],
+      { rng: () => 0.5 }, // die = 4 => Jolteon 12, Machoke 9
+    );
+
+    // Upsert con nuovo baseInitiative ricalcola initiativeTotal
+    tracker = upsertCombatantInTracker(tracker, {
+      refId: 'foe:mid',
+      ownerId: 'wild',
+      displayName: 'Machoke',
+      side: 'foes',
+      baseInitiative: 10,
+    });
+    const updatedMachoke = tracker.entries.find((e) => e.refId === 'foe:mid')!;
+    expect(updatedMachoke.initiativeTotal).toBe(10 + updatedMachoke.initiativeDie);
+
+    // Non riapre turno quando tracker.activeTurnRefId === null se KO o completato
+    const roundDoneTracker = {
+      ...tracker,
+      activeTurnRefId: null,
+      entries: tracker.entries.map((e) => ({ ...e, turnCompleted: true })),
+    };
+    const upsertCompleted = upsertCombatantInTracker(roundDoneTracker, {
+      refId: 'p1:fast',
+      ownerId: 'p1',
+      displayName: 'Jolteon',
+      side: 'players',
+      baseInitiative: 9,
+      currentHp: 6,
+    });
+    expect(upsertCompleted.activeTurnRefId).toBeNull();
+
+    const upsertKo = upsertCombatantInTracker(roundDoneTracker, {
+      refId: 'p1:ko-mon',
+      ownerId: 'p1',
+      displayName: 'Magikarp',
+      side: 'players',
+      baseInitiative: 3,
+      currentHp: 0,
+    });
+    expect(upsertKo.activeTurnRefId).toBeNull();
+
+    // Switch non-pivot di attivo veloce verso sostituto lento -> activeTurnRefId si riallinea al combattente più veloce in attesa
+    const freshTracker = rollTurnTrackerInitiatives(
+      [
+        {
+          refId: 'p1:fast',
+          ownerId: 'p1',
+          displayName: 'Jolteon',
+          side: 'players',
+          baseInitiative: 8,
+          currentHp: 6,
+        },
+        {
+          refId: 'foe:mid',
+          ownerId: 'wild',
+          displayName: 'Machoke',
+          side: 'foes',
+          baseInitiative: 6,
+          currentHp: 6,
+        },
+      ],
+      { rng: () => 0.5 }, // die=4 => Jolteon 12 (attivo), Machoke 10
+    );
+    const switched = replaceCombatantOnSwitch(
+      freshTracker,
+      'p1:fast',
+      {
+        refId: 'p1:slow',
+        ownerId: 'p1',
+        displayName: 'Snorlax',
+        baseInitiative: 1,
+        currentHp: 10,
+      },
+      {
+        isPivot: false,
+        hpByRefId: { 'p1:slow': 10, 'foe:mid': 6 },
+        rng: () => 0.0, // die=1 => Snorlax 2 (< Machoke 10)
+      },
+    );
+    expect(switched.tracker.activeTurnRefId).toBe('foe:mid');
+  });
+
+  it('P2-N06 / P2-N11: delayActiveTurn solo sul turno attivo, advanceTurn esclude trainer, npc:/foe: Master-controlled e guardie NaN/Infinity', () => {
+    const tracker = rollTurnTrackerInitiatives(
+      [
+        {
+          refId: 'p1:pika',
+          ownerId: 'p1',
+          displayName: 'Pikachu',
+          side: 'players',
+          baseInitiative: 7,
+          currentHp: 6,
+        },
+        {
+          refId: 'npc:rivale:eevee',
+          ownerId: 'npc',
+          displayName: 'Eevee',
+          side: 'foes',
+          baseInitiative: 5,
+          currentHp: 6,
+          entityKind: 'pokemon',
+        },
+        {
+          refId: 'trainer:rivale',
+          ownerId: 'npc',
+          displayName: 'Rivale',
+          side: 'foes',
+          baseInitiative: 4,
+          currentHp: 8,
+          entityKind: 'trainer',
+        },
+      ],
+      { rng: () => 0.5 },
+    );
+
+    const hpMap = {
+      'p1:pika': 6,
+      'npc:rivale:eevee': 6,
+      'trainer:rivale': 8,
+    };
+
+    // delayActiveTurn su slot NON attivo è no-op
+    const ignoredDelay = delayActiveTurn(tracker, 'npc:rivale:eevee', hpMap);
+    expect(ignoredDelay).toBe(tracker);
+    expect(
+      ignoredDelay.entries.find((e) => e.refId === 'npc:rivale:eevee')?.delayed,
+    ).toBe(false);
+
+    // advanceTurn: quando tocca a p1:pika o all'altro lato, esclude trainer dai bersagli suggeriti
+    const trWithPlayerMonAndTrainer = rollTurnTrackerInitiatives(
+      [
+        {
+          refId: 'npc:rivale:eevee',
+          ownerId: 'npc',
+          displayName: 'Eevee',
+          side: 'foes',
+          baseInitiative: 9,
+          currentHp: 6,
+          entityKind: 'pokemon',
+        },
+        {
+          refId: 'p1:pika',
+          ownerId: 'p1',
+          displayName: 'Pikachu',
+          side: 'players',
+          baseInitiative: 6,
+          currentHp: 6,
+          entityKind: 'pokemon',
+        },
+        {
+          refId: 'trainer:p1',
+          ownerId: 'p1',
+          displayName: 'Ash',
+          side: 'players',
+          baseInitiative: 3,
+          currentHp: 8,
+          entityKind: 'trainer',
+        },
+      ],
+      { rng: () => 0.5 },
+    );
+    const advFromFoe = advanceTurn(trWithPlayerMonAndTrainer, {
+      'npc:rivale:eevee': 6,
+      'p1:pika': 6,
+      'trainer:p1': 8,
+    });
+    expect(advFromFoe.nextActiveRefId).toBe('p1:pika');
+    // Ora tocca a p1:pika; se passiamo da un altro combattente a npc:rivale:eevee con trainer:p1 e p1:pika vivi, suggerisce SOLO p1:pika
+    const advBack = advanceTurn(
+      {
+        ...trWithPlayerMonAndTrainer,
+        activeTurnRefId: 'trainer:p1',
+      },
+      {
+        'npc:rivale:eevee': 6,
+        'p1:pika': 6,
+        'trainer:p1': 8,
+      },
+    );
+    expect(advBack.nextActiveRefId).toBe('npc:rivale:eevee');
+    expect(advBack.autoSuggestedDefenderRefId).toBe('p1:pika');
+
+    // isMasterControlledActor riconosce prefissi npc: e foe:
+    expect(isMasterControlledActor('custom-npc-id', 'npc:rivale:eevee')).toBe(true);
+    expect(isMasterControlledActor('custom-foe-id', 'foe:boss:mewtwo')).toBe(true);
+    expect(isMasterControlledActor('player-1', 'player:player-1:pika')).toBe(false);
+
+    // P2-N11: NaN e Infinity non corrompono actionsUsed
+    const nanRec = recordCombatantAction(tracker, 'p1:pika', Number.NaN);
+    expect(nanRec.entries.find((e) => e.refId === 'p1:pika')?.actionsUsed).toBe(0);
+    const infAdj = adjustCombatantActions(tracker, 'p1:pika', Number.POSITIVE_INFINITY);
+    expect(infAdj.entries.find((e) => e.refId === 'p1:pika')?.actionsUsed).toBe(0);
+  });
+
+  it('P2-M08 / P2-N05: manovre con Paralisi (min 0), Dolore (esente Vitalità), Confusione e guardie sfida ambientale (KO, duplicato, immunità abilità)', () => {
+    const pika = createPokemonFromSpecies(speciesMap.pikachu, 'rookie', movesMap);
+    pika.attributes.dexterity = 2;
+    pika.attributes.strength = 3;
+    pika.attributes.vitality = 3;
+    pika.skills.brawl = 1;
+    pika.skills.athletic = 1;
+    pika.currentHp = 1; // Dolore -2
+    pika.statuses = [
+      { id: 'paralysis', roundsElapsed: 0, treatmentSuccesses: 0 },
+      { id: 'confusion', roundsElapsed: 0, treatmentSuccesses: 0 },
+    ];
+
+    // Disarm usa Destrezza effettiva (2 - 2 = 0) + Rissa(1) = 1 dado
+    const disarmRes = rollPokemonManeuver(
+      pika,
+      speciesMap.pikachu,
+      'disarm',
+      'videogame',
+      makeRngSeq([6]),
+    );
+    expect(disarmRes.dicePool).toBe(1);
+    expect(disarmRes.netSuccesses).toBe(0); // 1 succ - dolore - confusione => 0
+
+    // Body-shield usa Vitalità: ESENTE da Penalità Dolore (Corebook p. 65), subisce solo Confusione (-1)
+    const shieldRes = rollPokemonManeuver(
+      pika,
+      speciesMap.pikachu,
+      'body-shield',
+      'videogame',
+      makeRngSeq([6, 6, 6, 6]),
+    );
+    expect(shieldRes.dicePool).toBe(4); // 3 vit + 1 athletic
+    expect(shieldRes.netSuccesses).toBe(3); // 4 - 0 dolore - 1 confusione
+
+    // Allenatore con Dolore e Paralisi: shove subisce Dolore, body-shield (Vitalità) è esente
+    const hurtTrainer = normalizeTrainer({
+      name: 'Brock',
+      rank: 'rookie',
+      strength: 3,
+      dexterity: 2,
+      vitality: 3,
+      skills: { athletic: 1, brawl: 1 },
+      currentHp: 1, // Dolore -2
+      statuses: [{ id: 'paralysis', roundsElapsed: 0, treatmentSuccesses: 0 }],
+    });
+    const trDisarm = rollTrainerManeuver(hurtTrainer, 'disarm', makeRngSeq([6]));
+    expect(trDisarm.dicePool).toBe(1); // effDex(0) + brawl(1)
+    expect(trDisarm.netSuccesses).toBe(0); // 1 - 2 dolore => 0
+
+    const trShield = rollTrainerManeuver(
+      hurtTrainer,
+      'body-shield',
+      makeRngSeq([6, 6, 6, 6]),
+    );
+    expect(trShield.netSuccesses).toBe(4); // esente da Dolore
+
+    // P2-N05: Sfida ambientale — KO, stato già presente e immunità abilità
+    const koMon = createPokemonFromSpecies(speciesMap.pikachu, 'rookie', movesMap);
+    koMon.currentHp = 0;
+    expect(
+      rollEnvChallengeEndOfRound(koMon, speciesMap.pikachu, 'sewer', makeRngSeq([6, 6]))
+        .triggered,
+    ).toBe(false);
+
+    const poisonedMon = createPokemonFromSpecies(speciesMap.pikachu, 'rookie', movesMap);
+    poisonedMon.statuses = [{ id: 'poison', roundsElapsed: 0, treatmentSuccesses: 0 }];
+    expect(
+      rollEnvChallengeEndOfRound(
+        poisonedMon,
+        speciesMap.pikachu,
+        'sewer',
+        makeRngSeq([6, 6]),
+      ).triggered,
+    ).toBe(false);
+
+    const insomniaMon = createPokemonFromSpecies(speciesMap.pikachu, 'rookie', movesMap, {
+      abilityId: 'insonnia',
+    });
+    expect(
+      rollEnvChallengeEndOfRound(
+        insomniaMon,
+        speciesMap.pikachu,
+        'enchanted-flowers',
+        makeRngSeq([6, 6]),
+      ).triggered,
+    ).toBe(false);
+  });
+
+  it('P2-D02: Disobbedienza Corebook solo per delta Rango (+1 Bassa = sola Lealtà vs Diff 3, +2+ Alta = indipendente)', () => {
+    const starterTrainer = normalizeTrainer({
+      name: 'Red',
+      rank: 'starter',
+      socialAttributes: { cool: 5, tough: 5, beauty: 5, cute: 5, clever: 5 },
+      skills: { empathy: 5, intimidate: 5 },
+    });
+
+    // Pari rango anche con Lealtà 0 => nessuna disobbedienza
+    const sameRank = createPokemonFromSpecies(speciesMap.pikachu, 'starter', movesMap);
+    sameRank.loyalty = 0;
+    const sameStatus = getDisobedienceStatus(sameRank, starterTrainer.rank);
+    expect(sameStatus.required).toBe(false);
+    expect(sameStatus.level).toBe('none');
+    expect(rollDisobedienceCheck(starterTrainer, sameRank, makeRngSeq([1])).obeys).toBe(
+      true,
+    );
+
+    // +1 Rango => Bassa Disobbedienza: tira SOLO Lealtà (3 d6) vs Difficoltà 3
+    const plusOne = createPokemonFromSpecies(speciesMap.pikachu, 'rookie', movesMap);
+    plusOne.loyalty = 3;
+    const lowStatus = getDisobedienceStatus(plusOne, starterTrainer.rank);
+    expect(lowStatus.required).toBe(true);
+    expect(lowStatus.level).toBe('low');
+    expect(lowStatus.difficulty).toBe(3);
+    expect(lowStatus.trainingTpMultiplier).toBe(0.5);
+
+    const lowPass = rollDisobedienceCheck(starterTrainer, plusOne, makeRngSeq([6, 6, 6]));
+    expect(lowPass.dicePool).toBe(3);
+    expect(lowPass.obeys).toBe(true);
+
+    const lowFail = rollDisobedienceCheck(starterTrainer, plusOne, makeRngSeq([6, 6, 1]));
+    expect(lowFail.dicePool).toBe(3);
+    expect(lowFail.obeys).toBe(false);
+
+    // +2 Ranghi => Alta Disobbedienza: agisce di testa propria, obeys = false, 0 PA
+    const plusTwo = createPokemonFromSpecies(speciesMap.pikachu, 'standard', movesMap);
+    plusTwo.loyalty = 5;
+    const highStatus = getDisobedienceStatus(plusTwo, starterTrainer.rank);
+    expect(highStatus.required).toBe(true);
+    expect(highStatus.level).toBe('high');
+    expect(highStatus.actsIndependently).toBe(true);
+    expect(highStatus.trainingTpMultiplier).toBe(0);
+
+    const highRoll = rollDisobedienceCheck(
+      starterTrainer,
+      plusTwo,
+      makeRngSeq([6, 6, 6, 6, 6]),
+    );
+    expect(highRoll.dicePool).toBe(0);
+    expect(highRoll.obeys).toBe(false);
+  });
+
+  it('P2-C07 / P2-D05 / P2-N02: razioni days*team.length, Rigenergia prima di applyLongRest, CampRest 1 Letale senza Felicità gratis, guardie ExtendedCheck e specie mancante', () => {
+    const monA = createPokemonFromSpecies(speciesMap.pikachu, 'rookie', movesMap, {
+      instanceId: 'm1',
+      abilityId: 'rigenergia',
+    });
+    monA.currentHp = 2;
+    monA.lethalDamage = 3;
+    monA.happiness = 2;
+    const monB = createPokemonFromSpecies(speciesMap.bulbasaur, 'rookie', movesMap, {
+      instanceId: 'm2',
+    });
+    monB.happiness = 2;
+    const monC = createPokemonFromSpecies(speciesMap.charmander, 'rookie', movesMap, {
+      instanceId: 'm3',
+    });
+
+    const trainer = normalizeTrainer({
+      name: 'Brock',
+      inventory: { 'cibo-pokemon': 10 },
+    });
+
+    const tick = executeManualNewDayTick({
+      trainer,
+      team: [monA, monB, monC],
+      speciesMap,
+      options: {
+        ...DEFAULT_MANUAL_NEW_DAY_OPTIONS,
+        days: 2,
+        applyLongRest: true,
+        consumeRations: true,
+        triggerRegenerator: true,
+      },
+      rng: () => 0.9,
+    });
+    // 2 giorni * 3 Pokémon = 6 razioni consumate (restano 4)
+    expect(tick.report.rationsConsumed).toBe(6);
+    expect(tick.trainer.inventory?.['cibo-pokemon']).toBe(4);
+    // Rigenergia valutata PRIMA di applyLongRest registra cure reali > 0
+    expect(
+      tick.report.trainerOutcome?.regeneratorHealedByPokemonId['m1'],
+    ).toBeGreaterThan(0);
+
+    // Squadra vuota: skip razioni senza warning
+    const emptyTick = executeManualNewDayTick({
+      trainer,
+      team: [],
+      speciesMap,
+      options: {
+        ...DEFAULT_MANUAL_NEW_DAY_OPTIONS,
+        days: 2,
+        consumeRations: true,
+      },
+    });
+    expect(emptyTick.report.rationsConsumed).toBe(0);
+    expect(emptyTick.report.warningsIt).toHaveLength(0);
+
+    // P2-D05: runCampRest guarisce 1 Danno Letale e NON regala +1 Felicità se consumeFood === false
+    const campNoFood = runCampRest(trainer, [monA, monB], speciesMap, 'videogame', false);
+    expect(campNoFood.updatedTeam[0].lethalDamage).toBe(2); // 3 -> 2
+    expect(campNoFood.updatedTeam[0].happiness).toBe(2); // invariata senza cibo
+    expect(campNoFood.updatedTeam[1].happiness).toBe(2);
+
+    // P2-N02: addExtendedCheckContribution ignora contributi se check non è 'active'
+    let ext = createExtendedCheck({
+      title: 'Test',
+      targetSuccesses: 2,
+      now: 1000,
+    });
+    ext = addExtendedCheckContribution(ext, {
+      playerId: 'p1',
+      playerName: 'A',
+      actorName: 'Pikachu',
+      successes: 2,
+      diceRolled: 3,
+      timestamp: 1001,
+    });
+    expect(ext.status).toBe('succeeded');
+    const afterClosed = addExtendedCheckContribution(ext, {
+      playerId: 'p2',
+      playerName: 'B',
+      actorName: 'Eevee',
+      successes: 3,
+      diceRolled: 4,
+      timestamp: 1002,
+    });
+    expect(afterClosed.contributions).toHaveLength(1);
+    expect(afterClosed.currentSuccesses).toBe(2);
+
+    // P2-N02: resolveOutOfCombatDailyAbilities skippa Rigenergia se specie mancante
+    const unknownMon = {
+      ...monA,
+      speciesId: 'missingno-unknown',
+      currentHp: 2,
+    };
+    const dailyMissing = resolveOutOfCombatDailyAbilities({
+      team: [unknownMon],
+      speciesMap,
+      days: 1,
+      triggerHoneyGather: false,
+      triggerRegenerator: true,
+      triggerPickup: false,
+    });
+    expect(dailyMissing.updatedTeam[0].currentHp).toBe(2);
+    expect(dailyMissing.regeneratorHealedByPokemonId['m1']).toBeUndefined();
+  });
+
+  it('P2-C08 / P2-N03 / P2-D04 / P2-N11: medicina non spreca oggetti / blocca KO & Dynamax, allenamento critico D+3 con penalità/disobbedienza/delta reali, pensione rollDie e NaN', () => {
+    const healthyMon = createPokemonFromSpecies(speciesMap.pikachu, 'rookie', movesMap);
+    healthyMon.currentHp = 8;
+    healthyMon.statuses = [];
+    healthyMon.lethalDamage = 0;
+
+    // Trattamento fallito (0 successi) o non applicabile (status su sano) NON consuma oggetto
+    const failMed = applyMedicineTreatment({
+      targetPokemon: { ...healthyMon, currentHp: 4 },
+      targetMaxHp: 8,
+      successes: 0,
+      mode: 'hp',
+      consumedItemId: 'pozione',
+      trainerInventory: { pozione: 2 },
+    });
+    expect(failMed.ok).toBe(false);
+    expect(failMed.updatedInventory?.pozione).toBe(2);
+
+    const statusOnHealthy = applyMedicineTreatment({
+      targetPokemon: healthyMon,
+      targetMaxHp: 8,
+      successes: 2,
+      mode: 'status',
+      consumedItemId: 'antidoto',
+      trainerInventory: { antidoto: 1 },
+    });
+    expect(statusOnHealthy.ok).toBe(false);
+    expect(statusOnHealthy.updatedInventory?.antidoto).toBe(1);
+
+    // Non rianima KO con pozione normale, ma sì con Revitalizzante
+    const koMon = { ...healthyMon, currentHp: 0 };
+    const potionOnKo = applyMedicineTreatment({
+      targetPokemon: koMon,
+      targetMaxHp: 8,
+      successes: 2,
+      mode: 'hp',
+      consumedItemId: 'pozione',
+      trainerInventory: { pozione: 1 },
+    });
+    expect(potionOnKo.ok).toBe(false);
+    expect(potionOnKo.updatedPokemon.currentHp).toBe(0);
+    expect(potionOnKo.updatedInventory?.pozione).toBe(1);
+
+    const reviveOnKo = applyMedicineTreatment({
+      targetPokemon: koMon,
+      targetMaxHp: 8,
+      successes: 2,
+      mode: 'hp',
+      consumedItemId: 'revitalizzante',
+      trainerInventory: { revitalizzante: 1 },
+    });
+    expect(reviveOnKo.ok).toBe(true);
+    expect(reviveOnKo.updatedPokemon.currentHp).toBe(4);
+    expect(reviveOnKo.updatedInventory?.revitalizzante).toBeUndefined();
+
+    // Non taglia i PS di un Pokémon Dynamax (currentHp > targetMaxHp)
+    const dynamaxMon = { ...healthyMon, currentHp: 18 };
+    const healDynamax = applyMedicineTreatment({
+      targetPokemon: dynamaxMon,
+      targetMaxHp: 10,
+      successes: 2,
+      mode: 'hp',
+      consumedItemId: 'pozione',
+      trainerInventory: { pozione: 1 },
+    });
+    expect(healDynamax.ok).toBe(false);
+    expect(healDynamax.updatedPokemon.currentHp).toBe(18);
+    expect(healDynamax.updatedInventory?.pozione).toBe(1);
+
+    // P2-D04 & P2-N03: Allenamento critico a diff + 3, Disobbedienza e delta reali post-clamping
+    const trainee = createPokemonFromSpecies(speciesMap.pikachu, 'rookie', movesMap);
+    trainee.attributes.strength = 3;
+    trainee.skills.brawl = 2; // 5 d6
+    trainee.happiness = 5; // già al massimo
+    trainee.loyalty = 3;
+
+    // 4 successi a diff 2 => successo normale (NON critico: soglia critico è 2 + 3 = 5)
+    const nonCrit = runTrainingSession(
+      trainee,
+      'strength',
+      'brawl',
+      2,
+      makeRngSeq([6, 6, 6, 6, 1]),
+    );
+    expect(nonCrit.succeeded).toBe(true);
+    expect(nonCrit.tpGained).toBe(2);
+    expect(nonCrit.loyaltyDelta).toBe(0);
+    expect(nonCrit.happinessDelta).toBe(0); // già a 5 => delta reale 0
+    expect(nonCrit.summaryText).not.toContain('Felicità');
+
+    // 5 successi a diff 2 => Critico (+3 PA, +1 Lealtà)
+    const crit = runTrainingSession(
+      trainee,
+      'strength',
+      'brawl',
+      2,
+      makeRngSeq([6, 6, 6, 6, 6]),
+    );
+    expect(crit.tpGained).toBe(3);
+    expect(crit.loyaltyDelta).toBe(1);
+
+    // Bassa Disobbedienza (+1 Rango) dimezza i PA (floor(3/2) = 1), Alta Disobbedienza (+2) dà 0 PA
+    const lowDisobTrain = runTrainingSession(
+      trainee,
+      'strength',
+      'brawl',
+      2,
+      makeRngSeq([6, 6, 6, 6, 6]),
+      { trainerRank: 'starter' },
+    );
+    expect(lowDisobTrain.tpGained).toBe(1);
+
+    const highDisobMon = createPokemonFromSpecies(speciesMap.pikachu, 'standard', movesMap);
+    const highDisobTrain = runTrainingSession(
+      highDisobMon,
+      'strength',
+      'brawl',
+      2,
+      makeRngSeq([6, 6, 6, 6, 6]),
+      { trainerRank: 'starter' },
+    );
+    expect(highDisobTrain.tpGained).toBe(0);
+
+    // P2-N03: Pensione — NaN/0 rifiutati senza +1 Felicità, rng() === 1 clampato a 6 via rollDie
+    const daycareNaN = runDaycareStay(trainee, Number.NaN);
+    expect(daycareNaN.days).toBe(0);
+    expect(daycareNaN.tpGained).toBe(0);
+    expect(daycareNaN.happinessDelta).toBe(0);
+
+    const daycareMaxRng = runDaycareStay({ ...trainee, happiness: 5 }, 2, () => 1);
+    expect(daycareMaxRng.dailyRolls).toEqual([6, 6]);
+    expect(daycareMaxRng.tpGained).toBe(12);
+    expect(daycareMaxRng.happinessDelta).toBe(0);
+
+    // P2-N11: createExtendedCheck e executeCraftingRecipe con NaN
+    const safeExt = createExtendedCheck({
+      title: 'Safe',
+      targetSuccesses: Number.NaN,
+      maxRounds: Number.POSITIVE_INFINITY,
+      now: 1234,
+    });
+    expect(safeExt.targetSuccesses).toBe(1);
+    expect(safeExt.maxRounds).toBeUndefined();
+
+    const craftFailNaN = executeCraftingRecipe({
+      trainer: normalizeTrainer({ name: 'Artigiano', money: 500 }),
+      recipeId: 'craft-poke-ball',
+      craftingSuccesses: Number.NaN,
+    });
+    expect(craftFailNaN.ok).toBe(false);
   });
 });

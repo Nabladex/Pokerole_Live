@@ -682,8 +682,8 @@ describe('Live Room Helpers & Conflict-Free Sync', () => {
     expect(campPatch.updatedEntries.plr_alice.inventory?.['cibo-pokemon']).toBe(1);
     expect(campPatch.updatedEntries.plr_alice.megaCharges).toBe(10);
     expect(campPatch.updatedEntries.plr_alice.team[0].statuses).toEqual([]);
-    expect(campPatch.updatedEntries.plr_alice.team[0].lethalDamage).toBe(1);
-    expect(campPatch.updatedEntries.plr_bob.team[0].lethalDamage).toBe(2);
+    expect(campPatch.updatedEntries.plr_alice.team[0].lethalDamage).toBe(2);
+    expect(campPatch.updatedEntries.plr_bob.team[0].lethalDamage).toBe(3);
     expect(campPatch.updatedEntries.plr_master).toBeUndefined();
 
     // 2) Pokémon Center full medical heal clears all lethalDamage without consuming rations

@@ -1,8 +1,9 @@
 import { hasAbility, normalizeAbilityId } from './abilities';
-import { rollDicePool, type DiceRollResult } from './dice';
+import { rollDicePool, rollDie, type DiceRollResult } from './dice';
 import { adjustInventory, getInventoryCount } from './items';
 import { createPokemonFromSpecies, getLearnableMovesForRank } from './leveling';
-import { RANK_CONFIGS, calculateDerivedStats } from './ranks';
+import { getDisobedienceStatus, type DisobedienceLevel } from './maneuvers';
+import { RANK_CONFIGS, calculateDerivedStats, getPainPenalization } from './ranks';
 import { MAX_MEGA_KEYSTONE_CHARGES } from './transformations';
 import { calculateTrainerDerivedStats, normalizeTrainer } from './trainer';
 import type {
@@ -20,6 +21,7 @@ import type {
   PokemonInstance,
   PokemonSkillKey,
   PokemonSpecies,
+  RankId,
   SceneClock,
   SceneEnvironmentId,
   TimeOfDayId,
@@ -30,6 +32,14 @@ import type {
 // Sessione di Allenamento (Corebook 3.0 ITA p. 113)
 // ---------------------------------------------------------------------------
 
+export interface TrainingSessionOptions {
+  species?: PokemonSpecies;
+  defenseMode?: DefenseRuleMode;
+  maxHp?: number;
+  trainerRank?: RankId;
+  disobedienceLevel?: DisobedienceLevel;
+}
+
 export interface TrainingSessionResult {
   dicePool: number;
   roll: DiceRollResult;
@@ -39,6 +49,10 @@ export interface TrainingSessionResult {
   loyaltyDelta: number;
   updatedPokemon: PokemonInstance;
   summaryText: string;
+  netSuccesses?: number;
+  painPenalty?: number;
+  confusionPenalty?: number;
+  disobedienceLevel?: DisobedienceLevel;
 }
 
 export function runTrainingSession(
@@ -47,26 +61,75 @@ export function runTrainingSession(
   skill: PokemonSkillKey,
   difficulty = 2,
   rng: () => number = Math.random,
+  options?: TrainingSessionOptions,
 ): TrainingSessionResult {
-  const rankCfg = RANK_CONFIGS[pokemon.rank];
+  const safeDifficulty = Number.isFinite(difficulty)
+    ? Math.max(1, Math.floor(difficulty))
+    : 2;
+  const rankCfg = RANK_CONFIGS[pokemon.rank] ?? RANK_CONFIGS.rookie;
+  const statuses = pokemon.statuses ?? [];
+  const isParalyzed = statuses.some((s) => s.id === 'paralysis');
+  const rawAttr = pokemon.attributes?.[attribute] ?? 1;
+  const attrVal =
+    attribute === 'dexterity' && isParalyzed
+      ? Math.max(0, rawAttr - 2)
+      : rawAttr;
   const dicePool = Math.max(
-    1,
-    (pokemon.attributes[attribute] ?? 1) +
-      (pokemon.skills[skill] ?? 0) +
-      rankCfg.skillRollBonusDice,
+    0,
+    attrVal + (pokemon.skills?.[skill] ?? 0) + rankCfg.skillRollBonusDice,
   );
+  const painPenalty =
+    attribute === 'vitality'
+      ? 0
+      : options?.species
+        ? calculateDerivedStats(
+            pokemon,
+            options.species,
+            options.defenseMode ?? 'videogame',
+          ).pain.penalty
+        : typeof options?.maxHp === 'number' &&
+            Number.isFinite(options.maxHp) &&
+            options.maxHp > 0
+          ? getPainPenalization(pokemon.currentHp, options.maxHp).penalty
+          : 0;
+  const confusionPenalty = statuses.some((s) => s.id === 'confusion')
+    ? rankCfg.tier <= 3
+      ? 1
+      : rankCfg.tier <= 6
+        ? 2
+        : 3
+    : 0;
+
   const roll = rollDicePool(dicePool, rng);
-  const succeeded = roll.successes >= difficulty;
-  const critical = roll.successes >= difficulty + 2;
-  const tpGained = critical ? 3 : succeeded ? 2 : 1;
-  const happinessDelta = succeeded ? 1 : 0;
-  const loyaltyDelta = critical ? 1 : 0;
+  const netSuccesses = Math.max(0, roll.successes - painPenalty - confusionPenalty);
+  const succeeded = netSuccesses >= safeDifficulty;
+  const critical = succeeded && netSuccesses >= safeDifficulty + 3;
+
+  const disobedienceLevel: DisobedienceLevel =
+    options?.disobedienceLevel ??
+    (options?.trainerRank
+      ? getDisobedienceStatus(pokemon, options.trainerRank).level
+      : 'none');
+  const rawTp = critical ? 3 : succeeded ? 2 : 1;
+  const tpGained =
+    disobedienceLevel === 'high'
+      ? 0
+      : disobedienceLevel === 'low'
+        ? Math.floor(rawTp / 2)
+        : rawTp;
+
+  const rawHappinessDelta = succeeded ? 1 : 0;
+  const rawLoyaltyDelta = critical ? 1 : 0;
+  const nextHappiness = Math.min(5, Math.max(0, pokemon.happiness + rawHappinessDelta));
+  const nextLoyalty = Math.min(5, Math.max(0, pokemon.loyalty + rawLoyaltyDelta));
+  const happinessDelta = nextHappiness - pokemon.happiness;
+  const loyaltyDelta = nextLoyalty - pokemon.loyalty;
 
   const updatedPokemon: PokemonInstance = {
     ...pokemon,
     trainingPoints: pokemon.trainingPoints + tpGained,
-    happiness: Math.min(5, pokemon.happiness + happinessDelta),
-    loyalty: Math.min(5, pokemon.loyalty + loyaltyDelta),
+    happiness: nextHappiness,
+    loyalty: nextLoyalty,
   };
 
   return {
@@ -77,14 +140,18 @@ export function runTrainingSession(
     happinessDelta,
     loyaltyDelta,
     updatedPokemon,
-    summaryText: `🏋️ Allenamento di ${pokemon.nickname} (${dicePool} d6 vs diff. ${difficulty} → ${roll.successes} succ.): +${tpGained} PA${
-      happinessDelta > 0 ? ', +1 Felicità' : ''
-    }${loyaltyDelta > 0 ? ', +1 Lealtà' : ''}!`,
+    netSuccesses,
+    painPenalty,
+    confusionPenalty,
+    disobedienceLevel,
+    summaryText: `🏋️ Allenamento di ${pokemon.nickname} (${dicePool} d6 vs diff. ${safeDifficulty} → ${netSuccesses} succ.): +${tpGained} PA${
+      happinessDelta > 0 ? `, +${happinessDelta} Felicità` : ''
+    }${loyaltyDelta > 0 ? `, +${loyaltyDelta} Lealtà` : ''}!`,
   };
 }
 
 // ---------------------------------------------------------------------------
-// Riposo / Accampamento (Corebook 3.0 ITA pp. 110-112)
+// Riposo / Accampamento (Corebook 3.0 ITA pp. 65, 67, 76, 110-112)
 // ---------------------------------------------------------------------------
 
 export interface CampRestResult {
@@ -123,13 +190,13 @@ export function runCampRest(
     const sp = speciesMap[p.speciesId];
     if (!sp) return p;
     const d = calculateDerivedStats(p, sp, defenseMode);
-    const wasFed = !consumeFood || idx < foodConsumed;
+    const wasFed = consumeFood && idx < foodConsumed;
     return {
       ...p,
       currentHp: d.maxHp,
       currentWill: d.maxWill,
       statuses: [],
-      lethalDamage: Math.max(0, (p.lethalDamage ?? 0) - 2),
+      lethalDamage: Math.max(0, (p.lethalDamage ?? 0) - 1),
       happiness: wasFed ? Math.min(5, p.happiness + 1) : p.happiness,
     };
   });
@@ -165,22 +232,37 @@ export function runDaycareStay(
   days: number,
   rng: () => number = Math.random,
 ): DaycareStayResult {
-  const safeDays = Math.max(1, Math.min(30, Math.floor(days)));
+  if (!Number.isFinite(days) || Math.floor(days) <= 0) {
+    return {
+      days: 0,
+      dailyRolls: [],
+      tpGained: 0,
+      happinessDelta: 0,
+      loyaltyDelta: 0,
+      updatedPokemon: pokemon,
+      summaryText: `🏡 Pensione: durata non valida per ${pokemon.nickname} (nessun effetto applicato).`,
+    };
+  }
+  const safeDays = Math.min(30, Math.floor(days));
   const dailyRolls: number[] = [];
   let tpGained = 0;
   for (let i = 0; i < safeDays; i++) {
-    const d6 = Math.floor(rng() * 6) + 1;
+    const d6 = rollDie(rng);
     dailyRolls.push(d6);
     tpGained += d6;
   }
-  const happinessDelta = 1;
-  const loyaltyDelta = safeDays >= 5 ? -1 : 0;
+  const rawHappinessDelta = 1;
+  const rawLoyaltyDelta = safeDays >= 5 ? -1 : 0;
+  const nextHappiness = Math.min(5, Math.max(0, pokemon.happiness + rawHappinessDelta));
+  const nextLoyalty = Math.min(5, Math.max(0, pokemon.loyalty + rawLoyaltyDelta));
+  const happinessDelta = nextHappiness - pokemon.happiness;
+  const loyaltyDelta = nextLoyalty - pokemon.loyalty;
 
   const updatedPokemon: PokemonInstance = {
     ...pokemon,
     trainingPoints: pokemon.trainingPoints + tpGained,
-    happiness: Math.min(5, pokemon.happiness + happinessDelta),
-    loyalty: Math.max(0, pokemon.loyalty + loyaltyDelta),
+    happiness: nextHappiness,
+    loyalty: nextLoyalty,
   };
 
   return {
@@ -190,9 +272,9 @@ export function runDaycareStay(
     happinessDelta,
     loyaltyDelta,
     updatedPokemon,
-    summaryText: `🏡 Pensione (${safeDays} ${safeDays === 1 ? 'giorno' : 'giorni'}): ${pokemon.nickname} guadagna +${tpGained} PA (${dailyRolls.join('+')}), +1 Felicità${
-      loyaltyDelta < 0 ? ', −1 Lealtà (assenza prolungata)' : ''
-    }.`,
+    summaryText: `🏡 Pensione (${safeDays} ${safeDays === 1 ? 'giorno' : 'giorni'}): ${pokemon.nickname} guadagna +${tpGained} PA (${dailyRolls.join('+')})${
+      happinessDelta > 0 ? `, +${happinessDelta} Felicità` : ''
+    }${loyaltyDelta < 0 ? `, ${loyaltyDelta} Lealtà (assenza prolungata)` : ''}.`,
   };
 }
 
@@ -668,7 +750,20 @@ export interface CreateExtendedCheckInput {
 }
 
 export function createExtendedCheck(input: CreateExtendedCheckInput): ExtendedCheckState {
-  const now = input.now ?? Date.now();
+  const now =
+    typeof input.now === 'number' && Number.isFinite(input.now)
+      ? input.now
+      : Date.now();
+  const targetSuccesses = Number.isFinite(input.targetSuccesses)
+    ? Math.max(1, Math.floor(input.targetSuccesses))
+    : 1;
+  const safeMaxRounds =
+    typeof input.maxRounds === 'number' &&
+    Number.isFinite(input.maxRounds) &&
+    input.maxRounds > 0
+      ? Math.floor(input.maxRounds)
+      : null;
+
   return {
     id: input.id?.trim() || `ext-${now}`,
     title: input.title.trim() || 'Prova Estesa',
@@ -677,11 +772,9 @@ export function createExtendedCheck(input: CreateExtendedCheckInput): ExtendedCh
       ? { suggestedAttribute: input.suggestedAttribute.trim() }
       : {}),
     ...(input.suggestedSkill?.trim() ? { suggestedSkill: input.suggestedSkill.trim() } : {}),
-    targetSuccesses: Math.max(1, Math.floor(input.targetSuccesses)),
+    targetSuccesses,
     currentSuccesses: 0,
-    ...(typeof input.maxRounds === 'number' && input.maxRounds > 0
-      ? { maxRounds: Math.floor(input.maxRounds) }
-      : {}),
+    ...(safeMaxRounds !== null ? { maxRounds: safeMaxRounds } : {}),
     currentRound: 1,
     status: 'active',
     contributions: [],
@@ -697,23 +790,36 @@ export function addExtendedCheckContribution(
     timestamp?: number;
   },
 ): ExtendedCheckState {
-  const timestamp = contribution.timestamp ?? Date.now();
+  if (check.status !== 'active') return check;
+  const timestamp =
+    typeof contribution.timestamp === 'number' && Number.isFinite(contribution.timestamp)
+      ? contribution.timestamp
+      : Date.now();
+  const safeSuccesses = Number.isFinite(contribution.successes)
+    ? Math.max(0, Math.floor(contribution.successes))
+    : 0;
+  const safeDiceRolled = Number.isFinite(contribution.diceRolled)
+    ? Math.max(0, Math.floor(contribution.diceRolled))
+    : 0;
+  const safeRound =
+    typeof contribution.round === 'number' && Number.isFinite(contribution.round)
+      ? Math.max(1, Math.floor(contribution.round))
+      : check.currentRound;
   const entry: ExtendedCheckContribution = {
     id: contribution.id?.trim() || `extc-${timestamp}-${check.contributions.length + 1}`,
     playerId: contribution.playerId,
     playerName: contribution.playerName,
     actorName: contribution.actorName,
-    successes: Math.max(0, Math.floor(contribution.successes)),
-    diceRolled: Math.max(0, Math.floor(contribution.diceRolled)),
-    round: contribution.round ?? check.currentRound,
+    successes: safeSuccesses,
+    diceRolled: safeDiceRolled,
+    round: safeRound,
     ...(contribution.note?.trim() ? { note: contribution.note.trim() } : {}),
     timestamp,
   };
 
   const currentSuccesses = check.currentSuccesses + entry.successes;
   const reachedTarget = currentSuccesses >= check.targetSuccesses;
-  const nextStatus =
-    check.status === 'active' && reachedTarget ? 'succeeded' : check.status;
+  const nextStatus = reachedTarget ? 'succeeded' : 'active';
 
   return {
     ...check,
@@ -889,7 +995,16 @@ export function resolveOutOfCombatDailyAbilities(input: {
   itemsMap?: Record<string, ItemData>;
   rng?: () => number;
 }): OutOfCombatDailyAbilitiesResult {
-  const safeDays = Math.max(1, Math.floor(input.days));
+  if (!Number.isFinite(input.days) || Math.floor(input.days) <= 0) {
+    return {
+      updatedTeam: [...input.team],
+      honeyGatherPokedollars: 0,
+      regeneratorHealedByPokemonId: {},
+      pickupFinds: [],
+      notesIt: [],
+    };
+  }
+  const safeDays = Math.floor(input.days);
   const rng = input.rng ?? Math.random;
   const defenseMode = input.defenseMode ?? 'videogame';
   let honeyGatherPokedollars = 0;
@@ -920,28 +1035,28 @@ export function resolveOutOfCombatDailyAbilities(input: {
 
     if (input.triggerRegenerator && hasAbility(p, 'rigenergia')) {
       const sp = input.speciesMap?.[p.speciesId];
-      const maxHp = sp
-        ? calculateDerivedStats(p, sp, defenseMode).maxHp
-        : Math.max(p.currentHp, 10);
-      const hpMissing = Math.max(0, maxHp - p.currentHp);
-      const lethal = p.lethalDamage ?? 0;
+      if (sp) {
+        const maxHp = calculateDerivedStats(p, sp, defenseMode).maxHp;
+        const hpMissing = Math.max(0, maxHp - p.currentHp);
+        const lethal = p.lethalDamage ?? 0;
 
-      if (hpMissing > 0) {
-        const healAmount = Math.min(hpMissing, 4 * safeDays);
-        nextP = {
-          ...nextP,
-          currentHp: nextP.currentHp + healAmount,
-        };
-        regeneratorHealedByPokemonId[p.instanceId] = healAmount;
-        notesIt.push(`${p.nickname} (Rigenergia): recupera +${healAmount} PS.`);
-      } else if (lethal > 0) {
-        const lethalHeal = Math.min(lethal, 2 * safeDays);
-        nextP = {
-          ...nextP,
-          lethalDamage: lethal - lethalHeal,
-        };
-        regeneratorHealedByPokemonId[p.instanceId] = lethalHeal;
-        notesIt.push(`${p.nickname} (Rigenergia): cura ${lethalHeal} Danni Letali.`);
+        if (hpMissing > 0) {
+          const healAmount = Math.min(hpMissing, 4 * safeDays);
+          nextP = {
+            ...nextP,
+            currentHp: nextP.currentHp + healAmount,
+          };
+          regeneratorHealedByPokemonId[p.instanceId] = healAmount;
+          notesIt.push(`${p.nickname} (Rigenergia): recupera +${healAmount} PS.`);
+        } else if (lethal > 0) {
+          const lethalHeal = Math.min(lethal, 2 * safeDays);
+          nextP = {
+            ...nextP,
+            lethalDamage: lethal - lethalHeal,
+          };
+          regeneratorHealedByPokemonId[p.instanceId] = lethalHeal;
+          notesIt.push(`${p.nickname} (Rigenergia): cura ${lethalHeal} Danni Letali.`);
+        }
       }
     }
 
@@ -990,7 +1105,11 @@ export function executeManualNewDayTick(input: {
   pcBox: PokemonInstance[];
   report: ManualNewDayReport;
 } {
-  const safeDays = Math.max(1, Math.floor(input.options.days || 1));
+  const rawDays = input.options.days;
+  const safeDays =
+    typeof rawDays === 'number' && Number.isFinite(rawDays)
+      ? Math.max(0, Math.floor(rawDays))
+      : 1;
   const opts = input.options;
   const defenseMode = input.defenseMode ?? 'videogame';
   const rng = input.rng ?? Math.random;
@@ -1009,6 +1128,21 @@ export function executeManualNewDayTick(input: {
   let keyStoneRecharged = false;
 
   const trDerived = calculateTrainerDerivedStats(trainer, defenseMode);
+
+  // Valuta le abilità giornaliere (es. Rigenergia) PRIMA del riposo lungo,
+  // così hpMissing riflette i danni reali della squadra.
+  const dailyAb = resolveOutOfCombatDailyAbilities({
+    team,
+    speciesMap: input.speciesMap,
+    defenseMode,
+    days: safeDays,
+    triggerHoneyGather: opts.triggerHoneyGather,
+    triggerRegenerator: opts.triggerRegenerator,
+    triggerPickup: opts.triggerPickup,
+    itemsMap: input.itemsMap,
+    rng,
+  });
+  team = dailyAb.updatedTeam;
 
   if (opts.applyLongRest) {
     restApplied = true;
@@ -1041,7 +1175,7 @@ export function executeManualNewDayTick(input: {
     summaryLinesIt.push('Pietrachiave ricaricata (10/10 Cariche Mega).');
   }
 
-  if (opts.healLethalDamage) {
+  if (opts.healLethalDamage && safeDays > 0) {
     team = team.map((p) => {
       const prev = p.lethalDamage ?? 0;
       if (prev <= 0) return p;
@@ -1059,9 +1193,9 @@ export function executeManualNewDayTick(input: {
     }
   }
 
-  if (opts.consumeRations) {
+  if (opts.consumeRations && team.length > 0 && safeDays > 0) {
     const available = getInventoryCount(trainer, 'cibo-pokemon');
-    const desired = safeDays;
+    const desired = safeDays * team.length;
     rationsConsumed = Math.min(available, desired);
     if (rationsConsumed > 0) {
       trainer = adjustInventory(trainer, 'cibo-pokemon', -rationsConsumed);
@@ -1074,7 +1208,7 @@ export function executeManualNewDayTick(input: {
     }
   }
 
-  if (opts.advanceDaycare && input.daycareIds && input.daycareIds.length > 0) {
+  if (opts.advanceDaycare && safeDays > 0 && input.daycareIds && input.daycareIds.length > 0) {
     const daycareSet = new Set(input.daycareIds);
     const applyStay = (p: PokemonInstance): PokemonInstance => {
       if (!daycareSet.has(p.instanceId)) return p;
@@ -1087,7 +1221,7 @@ export function executeManualNewDayTick(input: {
     pcBox = pcBox.map(applyStay);
   }
 
-  if (opts.advanceEggs && (trainer.eggs?.length ?? 0) > 0) {
+  if (opts.advanceEggs && safeDays > 0 && (trainer.eggs?.length ?? 0) > 0) {
     const eggRes = advanceEggsByDays(trainer.eggs ?? [], safeDays);
     trainer = {
       ...trainer,
@@ -1102,19 +1236,6 @@ export function executeManualNewDayTick(input: {
       summaryLinesIt.push(`Avanzata incubazione uova di ${safeDays} giorni.`);
     }
   }
-
-  const dailyAb = resolveOutOfCombatDailyAbilities({
-    team,
-    speciesMap: input.speciesMap,
-    defenseMode,
-    days: safeDays,
-    triggerHoneyGather: opts.triggerHoneyGather,
-    triggerRegenerator: opts.triggerRegenerator,
-    triggerPickup: opts.triggerPickup,
-    itemsMap: input.itemsMap,
-    rng,
-  });
-  team = dailyAb.updatedTeam;
 
   if (dailyAb.honeyGatherPokedollars > 0) {
     trainer = {
@@ -1235,8 +1356,14 @@ export function evaluateMedicineCheck(input: {
   const trainer = normalizeTrainer(input.trainer);
   const rankCfg = RANK_CONFIGS[trainer.rank];
   const medicineSkill = trainer.skills?.medicine ?? 0;
-  const bonusDice = Math.floor(input.bonusDice ?? 0);
-  const difficulty = Math.max(1, Math.floor(input.difficulty ?? 1));
+  const bonusDice =
+    typeof input.bonusDice === 'number' && Number.isFinite(input.bonusDice)
+      ? Math.floor(input.bonusDice)
+      : 0;
+  const difficulty =
+    typeof input.difficulty === 'number' && Number.isFinite(input.difficulty)
+      ? Math.max(1, Math.floor(input.difficulty))
+      : 1;
   const dicePool = Math.max(
     1,
     trainer.insight + medicineSkill + rankCfg.skillRollBonusDice + bonusDice,
@@ -1264,6 +1391,7 @@ export function applyMedicineTreatment(input: {
   consumedItemId?: string;
   trainerInventory?: Record<string, number>;
   allowMasterOverride?: boolean;
+  isReviveItem?: boolean;
 }): {
   ok: boolean;
   updatedPokemon: PokemonInstance;
@@ -1271,26 +1399,35 @@ export function applyMedicineTreatment(input: {
   summaryIt: string;
 } {
   const allowOverride = Boolean(input.allowMasterOverride);
-  const successes = Math.max(0, Math.floor(input.successes));
-  let updatedInventory = input.trainerInventory
+  const updatedInventory = input.trainerInventory
     ? { ...input.trainerInventory }
     : undefined;
 
-  if (input.consumedItemId && updatedInventory) {
-    const qty = updatedInventory[input.consumedItemId] ?? 0;
-    if (qty <= 0 && !allowOverride) {
+  if (
+    !Number.isFinite(input.successes) ||
+    !Number.isFinite(input.targetMaxHp) ||
+    input.targetMaxHp <= 0
+  ) {
+    return {
+      ok: false,
+      updatedPokemon: input.targetPokemon,
+      ...(updatedInventory ? { updatedInventory } : {}),
+      summaryIt: 'Parametri non validi per il trattamento medico.',
+    };
+  }
+
+  const successes = Math.max(0, Math.floor(input.successes));
+  const consumedId = input.consumedItemId;
+
+  if (consumedId && updatedInventory) {
+    const qty = updatedInventory[consumedId] ?? 0;
+    if (!Number.isFinite(qty) || (qty <= 0 && !allowOverride)) {
       return {
         ok: false,
         updatedPokemon: input.targetPokemon,
         updatedInventory,
-        summaryIt: `Oggetto ${input.consumedItemId} mancante nell'inventario.`,
+        summaryIt: `Oggetto ${consumedId} mancante nell'inventario.`,
       };
-    }
-    if (qty > 0) {
-      updatedInventory[input.consumedItemId] = qty - 1;
-      if (updatedInventory[input.consumedItemId] === 0) {
-        delete updatedInventory[input.consumedItemId];
-      }
     }
   }
 
@@ -1303,10 +1440,30 @@ export function applyMedicineTreatment(input: {
     };
   }
 
+  const decrementConsumedItem = (): void => {
+    if (!consumedId || !updatedInventory) return;
+    const qty = updatedInventory[consumedId] ?? 0;
+    if (qty > 0) {
+      updatedInventory[consumedId] = qty - 1;
+      if (updatedInventory[consumedId] === 0) {
+        delete updatedInventory[consumedId];
+      }
+    }
+  };
+
   const effectiveSuccesses = Math.max(1, successes);
   if (input.mode === 'lethal') {
     const prev = input.targetPokemon.lethalDamage ?? 0;
+    if (prev <= 0) {
+      return {
+        ok: false,
+        updatedPokemon: input.targetPokemon,
+        ...(updatedInventory ? { updatedInventory } : {}),
+        summaryIt: `${input.targetPokemon.nickname} non ha Danni Letali da curare.`,
+      };
+    }
     const healed = Math.min(prev, effectiveSuccesses);
+    decrementConsumedItem();
     return {
       ok: true,
       updatedPokemon: {
@@ -1319,7 +1476,17 @@ export function applyMedicineTreatment(input: {
   }
 
   if (input.mode === 'status') {
-    const nextStatuses = input.targetPokemon.statuses.slice(1);
+    const statuses = input.targetPokemon.statuses ?? [];
+    if (statuses.length === 0) {
+      return {
+        ok: false,
+        updatedPokemon: input.targetPokemon,
+        ...(updatedInventory ? { updatedInventory } : {}),
+        summaryIt: `${input.targetPokemon.nickname} non ha stati alterati da rimuovere.`,
+      };
+    }
+    const nextStatuses = statuses.slice(1);
+    decrementConsumedItem();
     return {
       ok: true,
       updatedPokemon: {
@@ -1331,15 +1498,40 @@ export function applyMedicineTreatment(input: {
     };
   }
 
+  const isRevive =
+    Boolean(input.isReviveItem) ||
+    Boolean(consumedId && /revitalizz|revive/i.test(consumedId));
+  if (input.targetPokemon.currentHp <= 0 && !isRevive) {
+    return {
+      ok: false,
+      updatedPokemon: input.targetPokemon,
+      ...(updatedInventory ? { updatedInventory } : {}),
+      summaryIt: `${input.targetPokemon.nickname} è KO: serve un Revitalizzante per rianimarlo.`,
+    };
+  }
+  if (input.targetPokemon.currentHp >= input.targetMaxHp) {
+    return {
+      ok: false,
+      updatedPokemon: input.targetPokemon,
+      ...(updatedInventory ? { updatedInventory } : {}),
+      summaryIt: `${input.targetPokemon.nickname} è già al massimo dei PS.`,
+    };
+  }
+
   const hpGain = Math.min(
     Math.max(0, input.targetMaxHp - input.targetPokemon.currentHp),
     effectiveSuccesses * 2,
   );
+  const nextHp = Math.max(
+    input.targetPokemon.currentHp,
+    Math.min(input.targetMaxHp, input.targetPokemon.currentHp + hpGain),
+  );
+  decrementConsumedItem();
   return {
     ok: true,
     updatedPokemon: {
       ...input.targetPokemon,
-      currentHp: Math.min(input.targetMaxHp, input.targetPokemon.currentHp + hpGain),
+      currentHp: nextHp,
     },
     ...(updatedInventory ? { updatedInventory } : {}),
     summaryIt: `${input.targetPokemon.nickname}: recuperati +${hpGain} PS tramite Medicina.`,
@@ -1406,12 +1598,14 @@ export function canCraftRecipe(
   if (!recipe) {
     return { ok: false, missingIt: [`Ricetta sconosciuta: ${recipeId}`] };
   }
+  const safeMoney = Number.isFinite(pokedollars) ? Math.max(0, pokedollars) : 0;
   const missingIt: string[] = [];
-  if (pokedollars < recipe.pokedollarCost) {
-    missingIt.push(`₽${recipe.pokedollarCost - pokedollars}`);
+  if (safeMoney < recipe.pokedollarCost) {
+    missingIt.push(`₽${recipe.pokedollarCost - safeMoney}`);
   }
   for (const ing of recipe.ingredients) {
-    const have = inventory?.[ing.itemId] ?? 0;
+    const rawHave = inventory?.[ing.itemId] ?? 0;
+    const have = Number.isFinite(rawHave) ? Math.max(0, rawHave) : 0;
     if (have < ing.quantity) {
       missingIt.push(`${ing.quantity - have}x ${ing.itemId}`);
     }
@@ -1453,14 +1647,18 @@ export function executeCraftingRecipe(input: {
 
   if (
     typeof input.craftingSuccesses === 'number' &&
-    input.craftingSuccesses < recipe.difficulty &&
+    (!Number.isFinite(input.craftingSuccesses) ||
+      input.craftingSuccesses < recipe.difficulty) &&
     !allowOverride
   ) {
+    const shownSuccesses = Number.isFinite(input.craftingSuccesses)
+      ? input.craftingSuccesses
+      : 0;
     return {
       ok: false,
       trainer,
       recipe,
-      summaryIt: `Prova di ${recipe.skillLabelIt} fallita (${input.craftingSuccesses}/${recipe.difficulty} successi).`,
+      summaryIt: `Prova di ${recipe.skillLabelIt} fallita (${shownSuccesses}/${recipe.difficulty} successi).`,
     };
   }
 
