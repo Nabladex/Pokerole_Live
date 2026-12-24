@@ -1,4 +1,4 @@
-# Pokérole Live (`alpha-4.3.S` — *Blindatura Sincronizzazione Live & Snapshot*)
+# Pokérole Live (`alpha-5.0.S` — *Stabilizzazione Totale, Architettura Modulare & Ciclo di Vita Arena*)
 
 Web app statica per gestire e automatizzare sessioni del gioco di ruolo **Pokérole 3.0** (basata sul *Corebook ITA v3.0*), sia in modalità locale/offline che in multiplayer in tempo reale.
 
