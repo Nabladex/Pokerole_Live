@@ -400,7 +400,7 @@ export function Navbar({ data, onOpenSkillCheck }: NavbarProps) {
   };
 
   return (
-    <header className="sticky top-0 z-30 border-b border-[#232323] bg-[#3C3C3B] text-[#F1F1F3] shadow-sm">
+    <header className="relative z-30 border-b border-[#232323] bg-[#3C3C3B] text-[#F1F1F3] shadow-sm md:sticky md:top-0">
       <div
         aria-hidden="true"
         className="h-[3px] w-full"

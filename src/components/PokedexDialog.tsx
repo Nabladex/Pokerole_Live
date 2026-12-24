@@ -634,12 +634,12 @@ export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
           </div>
           );
         })() : (
-          <div className="pr-sketch-container pr-paper-surface flex items-center gap-3 rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface-alt)] px-4 py-3 text-xs text-[var(--pr-text-muted)]">
+          <div className="pr-sketch-container pr-paper-surface flex min-h-20 items-center gap-3 rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface-alt)] px-4 py-4 text-xs text-[var(--pr-text-muted)]">
             <img
               src={squirtleSketchImg}
               alt=""
               aria-hidden="true"
-              className="pr-sketch-watermark pr-sketch-subtle right-2 top-1/2 w-28 -translate-y-1/2 object-contain"
+              className="pr-sketch-watermark pr-sketch-subtle right-3 top-1/2 h-24 w-24 -translate-y-1/2 object-contain"
             />
             <PokeballIcon size={18} className="shrink-0 text-[var(--pr-pokedex-red)]" />
             <span>

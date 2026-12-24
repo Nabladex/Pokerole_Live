@@ -349,15 +349,15 @@
     pointer-events: none;
     user-select: none;
     z-index: -1;
-    filter: grayscale(100%) contrast(1.18);
+    filter: grayscale(100%) contrast(1.42) brightness(1.12);
     mix-blend-mode: multiply;
     opacity: 0.11;
-    -webkit-mask-image: radial-gradient(ellipse 85% 85% at 50% 50%, #000 55%, transparent 100%);
-    mask-image: radial-gradient(ellipse 85% 85% at 50% 50%, #000 55%, transparent 100%);
+    -webkit-mask-image: radial-gradient(ellipse 72% 72% at 50% 50%, #000 26%, transparent 74%);
+    mask-image: radial-gradient(ellipse 72% 72% at 50% 50%, #000 26%, transparent 74%);
   }
 
   :root[data-theme="dark"] .pr-sketch-watermark {
-    filter: grayscale(100%) invert(1) contrast(1.1);
+    filter: grayscale(100%) invert(1) contrast(1.45) brightness(0.82);
     mix-blend-mode: screen;
     opacity: 0.08;
   }
@@ -371,11 +371,11 @@
   }
 
   .pr-sketch-hero {
-    opacity: 0.14;
+    opacity: 0.13;
   }
 
   :root[data-theme="dark"] .pr-sketch-hero {
-    opacity: 0.1;
+    opacity: 0.09;
   }
 
   .pr-card {
