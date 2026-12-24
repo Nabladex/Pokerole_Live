@@ -349,33 +349,91 @@
     pointer-events: none;
     user-select: none;
     z-index: -1;
-    filter: grayscale(100%) contrast(1.42) brightness(1.12);
-    mix-blend-mode: multiply;
-    opacity: 0.11;
-    -webkit-mask-image: radial-gradient(ellipse 72% 72% at 50% 50%, #000 26%, transparent 74%);
-    mask-image: radial-gradient(ellipse 72% 72% at 50% 50%, #000 26%, transparent 74%);
+    opacity: 0.12;
   }
 
   :root[data-theme="dark"] .pr-sketch-watermark {
-    filter: grayscale(100%) invert(1) contrast(1.45) brightness(0.82);
-    mix-blend-mode: screen;
-    opacity: 0.08;
+    filter: invert(1);
+    opacity: 0.09;
   }
 
   .pr-sketch-subtle {
-    opacity: 0.08;
+    opacity: 0.10;
   }
 
   :root[data-theme="dark"] .pr-sketch-subtle {
-    opacity: 0.06;
+    opacity: 0.07;
   }
 
   .pr-sketch-hero {
-    opacity: 0.13;
+    opacity: 0.15;
   }
 
   :root[data-theme="dark"] .pr-sketch-hero {
-    opacity: 0.09;
+    opacity: 0.11;
+  }
+
+  /* ==========================================================================
+     Stitch Corebook 3.0 Signature Hardware Chassis & Stat Panels
+     ========================================================================== */
+  .pr-pokedex-chassis {
+    background-color: #b82525;
+    border: 2px solid #8c1818;
+    border-radius: 16px;
+    color: #ffffff;
+    box-shadow: 0 4px 16px rgba(140, 24, 24, 0.22);
+  }
+
+  :root[data-theme="dark"] .pr-pokedex-chassis {
+    background-color: #8f1d1d;
+    border-color: #5e1111;
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.42);
+  }
+
+  .pr-pokedex-screen {
+    background-color: var(--pr-surface);
+    color: var(--pr-text);
+    border: 1.5px solid var(--pr-border-strong);
+    border-radius: 12px;
+  }
+
+  .pr-attr-bar {
+    background-color: #267d73;
+    color: #ffffff;
+    border-radius: 8px;
+  }
+
+  :root[data-theme="dark"] .pr-attr-bar {
+    background-color: #1f6860;
+  }
+
+  .pr-social-bar {
+    background-color: #5d732d;
+    color: #ffffff;
+    border-radius: 8px;
+  }
+
+  :root[data-theme="dark"] .pr-social-bar {
+    background-color: #4d6025;
+  }
+
+  .pr-skill-panel {
+    background-color: #981f24;
+    color: #ffffff;
+    border-radius: 10px;
+    border: 1px solid rgba(255, 255, 255, 0.18);
+  }
+
+  :root[data-theme="dark"] .pr-skill-panel {
+    background-color: #74161a;
+  }
+
+  .pr-ability-box {
+    position: relative;
+    background-color: var(--pr-surface-alt);
+    border: 1.5px solid var(--pr-border-strong);
+    border-radius: 14px;
+    color: var(--pr-text);
   }
 
   .pr-card {

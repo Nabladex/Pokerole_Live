@@ -3,10 +3,9 @@ import teamOneSketchImg from '../../assets/corebook/sketches/team-1.webp';
 import { Plus, Radio, Sparkles } from 'lucide-react';
 import { STATUS_LABELS_IT, calculateDerivedStats } from '../../engine';
 import type { GameData } from '../../hooks/useGameData';
-import { HpHeartIcon, PokeballIcon, StatusIcon, WillShieldIcon } from '../icons';
+import { PokeballIcon, StatusIcon } from '../icons';
 import { PlayerSummarySheet } from '../PlayerSummarySheet';
 import { PokemonSprite } from '../PokemonSprite';
-import { RankBadge } from '../RankBadge';
 import { TypeBadge } from '../TypeBadge';
 import { PHYSICAL_ATTRS, SOCIAL_ATTRS, SKILL_GROUPS, hpFillColor } from './helpers';
 import type { TeamTabCtx } from './useTeamTabController';
@@ -101,7 +100,7 @@ export function SquadraSubTab({ ctx, data }: SquadraSubTabProps) {
             </div>
           </div>
         ) : (
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
             {team.map((pkmn) => {
               const sp = data.speciesMap[pkmn.speciesId];
               if (!sp) return null;
@@ -112,6 +111,7 @@ export function SquadraSubTab({ ctx, data }: SquadraSubTabProps) {
                 stats.maxHp > 0
                   ? Math.min(100, Math.max(0, Math.round((pkmn.currentHp / stats.maxHp) * 100)))
                   : 0;
+              const primaryType = sp.types[0];
 
               return (
                 <button
@@ -128,101 +128,107 @@ export function SquadraSubTab({ ctx, data }: SquadraSubTabProps) {
                     setStatusFeedback(null);
                   }}
                   aria-pressed={isSelected}
-                  className={`pr-card flex flex-col gap-2 p-3.5 text-left transition-colors ${
+                  className={`flex min-h-[82px] flex-col justify-between rounded-xl border-2 px-2.5 py-2 text-left transition-all ${
                     isSelected
-                      ? 'border-[var(--pr-accent-crimson)] bg-[var(--pr-surface-alt)] ring-1 ring-[var(--pr-accent-crimson)]/40'
-                      : 'hover:border-[var(--pr-accent-teal)]/60 hover:bg-[var(--pr-surface-hover)]'
+                      ? 'border-[#8C1818] bg-[#B82525] text-white shadow-sm'
+                      : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface)] text-[var(--pr-text)] hover:border-[#B82525]/60 hover:bg-[var(--pr-surface-hover)]'
                   }`}
                 >
-                  <div className="flex items-start justify-between gap-2.5">
-                    <div className="flex min-w-0 items-center gap-3">
-                      <PokemonSprite
-                        species={sp}
-                        typeChart={data.typeChart}
-                        size="md"
+                  <div className="flex w-full items-center justify-between gap-1">
+                    <span
+                      className={`font-mono-num text-[10px] font-bold ${
+                        isSelected ? 'text-[#F9EAC7]' : 'text-[var(--pr-text-muted)]'
+                      }`}
+                    >
+                      #{String(sp.dexNumber).padStart(3, '0')}
+                    </span>
+                    {isSelected ? (
+                      <span
+                        aria-hidden="true"
+                        className="h-2.5 w-2.5 rounded-full bg-[#38B6C9] ring-1 ring-white/80"
                       />
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2">
-                          <span className="font-display truncate text-base font-bold text-[var(--pr-text)]">
-                            {pkmn.nickname}
-                          </span>
-                          <span className="font-mono-num text-xs text-[var(--pr-text-muted)]">
-                            #{String(sp.dexNumber).padStart(3, '0')}
-                          </span>
-                        </div>
-                        <span className="block truncate text-xs text-[var(--pr-text-muted)]">
-                          {sp.name}
-                        </span>
-                        <div className="mt-1 flex flex-wrap items-center gap-1">
-                          {sp.types.map((t) => (
-                            <TypeBadge
-                              key={t}
-                              type={t}
-                              typeChart={data.typeChart}
-                              size="sm"
-                            />
-                          ))}
-                          {pkmn.canGigamax && (
-                            <span
-                              title="Fattore Gigamax attivo"
-                              className="inline-flex items-center rounded border border-[var(--pr-accent-crimson)]/50 bg-[var(--pr-accent-crimson)]/15 px-1.5 py-0.5 text-[10px] font-extrabold tracking-wider text-[var(--pr-accent-crimson)]"
-                            >
-                              G-MAX
-                            </span>
-                          )}
-                          {readiness?.isReady && (
-                            <span className="inline-flex items-center gap-0.5 rounded border border-[var(--pr-accent-violet)]/50 bg-[var(--pr-accent-violet)]/15 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-violet)]">
-                              <Sparkles className="h-2.5 w-2.5" aria-hidden="true" />
-                              Pronto ad evolversi
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-                    <RankBadge rank={pkmn.rank} />
+                    ) : (
+                      <TypeBadge type={primaryType} typeChart={data.typeChart} size="xs" showIcon={false} />
+                    )}
                   </div>
 
-                  <div className="mt-1 space-y-1">
-                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                      <span className="inline-flex items-center gap-1 font-medium text-[var(--pr-text-muted)]">
-                        <HpHeartIcon size={12} className="shrink-0 text-[var(--pr-accent-crimson)]" />
-                        <span>PS</span>
-                        <span className="font-mono-num font-semibold text-[var(--pr-text)]">
-                          {pkmn.currentHp}/{stats.maxHp}
-                        </span>
+                  <div className="flex items-center gap-1.5 py-0.5">
+                    <PokemonSprite
+                      species={sp}
+                      typeChart={data.typeChart}
+                      size="xs"
+                      className="shrink-0"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <span
+                        className={`font-display block truncate text-xs font-extrabold leading-tight ${
+                          isSelected ? 'text-white' : 'text-[var(--pr-text)]'
+                        }`}
+                      >
+                        {pkmn.nickname}
                       </span>
-                      <span className="inline-flex items-center gap-2">
-                        {(pkmn.statuses ?? []).length > 0 && (
-                          <span className="inline-flex items-center gap-1">
-                            {(pkmn.statuses ?? []).slice(0, 3).map((st, idx) => (
-                              <StatusIcon
-                                key={`${st.id}-${idx}`}
-                                status={st.id}
-                                size={13}
-                                className="text-[var(--pr-accent-gold)]"
-                                title={STATUS_LABELS_IT[st.id] ?? st.id}
-                              />
-                            ))}
-                          </span>
-                        )}
-                        <span className="inline-flex items-center gap-1 font-medium text-[var(--pr-text-muted)]">
-                          <WillShieldIcon size={12} className="shrink-0 text-[var(--pr-accent-sky)]" />
-                          <span className="font-mono-num font-semibold text-[var(--pr-text)]">
-                            {pkmn.currentWill}/{stats.maxWill}
-                          </span>
-                        </span>
+                      <span
+                        className={`font-mono-num text-[10px] font-bold ${
+                          isSelected ? 'text-white/90' : 'text-[var(--pr-text-muted)]'
+                        }`}
+                      >
+                        PS {pkmn.currentHp}/{stats.maxHp}
                       </span>
                     </div>
-                    <div className="pr-hp-track">
+                  </div>
+
+                  <div className="space-y-1">
+                    {(readiness?.isReady || (pkmn.statuses ?? []).length > 0) && (
+                      <div className="flex flex-wrap items-center gap-1">
+                        {readiness?.isReady && (
+                          <span className="inline-flex items-center gap-0.5 rounded bg-[#D99B26] px-1 py-0.25 text-[8px] font-black text-[#1C1C1B]">
+                            <Sparkles className="h-2 w-2" aria-hidden="true" />
+                            EVO
+                          </span>
+                        )}
+                        {(pkmn.statuses ?? []).slice(0, 2).map((st, idx) => (
+                          <StatusIcon
+                            key={`${st.id}-${idx}`}
+                            status={st.id}
+                            size={11}
+                            className={isSelected ? 'text-[#F9EAC7]' : 'text-[var(--pr-accent-gold)]'}
+                            title={STATUS_LABELS_IT[st.id] ?? st.id}
+                          />
+                        ))}
+                      </div>
+                    )}
+                    <div
+                      className={`h-1 w-full overflow-hidden rounded-full ${
+                        isSelected ? 'bg-black/25' : 'bg-[var(--pr-surface-inset)]'
+                      }`}
+                    >
                       <div
-                        className="pr-hp-fill"
+                        className="h-full rounded-full transition-all"
                         style={{
                           width: `${hpPct}%`,
-                          backgroundColor: hpFillColor(hpPct),
+                          backgroundColor: isSelected ? '#4ADE80' : hpFillColor(hpPct),
                         }}
                       />
                     </div>
                   </div>
+                </button>
+              );
+            })}
+
+            {Array.from({ length: Math.max(0, 6 - team.length) }, (_, idx) => {
+              const slotNum = team.length + idx + 1;
+              return (
+                <button
+                  key={`empty-slot-${slotNum}`}
+                  type="button"
+                  disabled={isPokedexAddLocked}
+                  onClick={handleOpenAddModal}
+                  className="flex min-h-[82px] flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed border-[var(--pr-border)] bg-[var(--pr-surface-alt)]/55 px-2 py-2 text-[var(--pr-text-muted)] transition-colors hover:border-[#B82525]/60 hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)] disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <PokeballIcon size={18} className="opacity-55" />
+                  <span className="font-display text-[11px] font-bold">
+                    Slot {slotNum}
+                  </span>
                 </button>
               );
             })}

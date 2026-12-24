@@ -70,9 +70,20 @@ export function PokemonEditorPanel({ ctx, data }: PokemonEditorPanelProps) {
         spending && (
         <section
           aria-label={`Scheda di ${selectedPokemon.nickname}`}
-          className="pr-card-editorial"
+          className="pr-pokedex-chassis overflow-hidden"
         >
-          <div className="space-y-5 p-4 sm:p-6">
+          <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5">
+            <div className="flex items-center gap-2" aria-hidden="true">
+              <span className="h-5 w-5 rounded-full border-2 border-white bg-[#38B6C9] shadow-inner" />
+              <span className="h-2.5 w-2.5 rounded-full border border-black/25 bg-[#FF5A5A]" />
+              <span className="h-2.5 w-2.5 rounded-full border border-black/25 bg-[#FFDD00]" />
+              <span className="h-2.5 w-2.5 rounded-full border border-black/25 bg-[#4ADE80]" />
+            </div>
+            <span className="font-display text-[11px] font-extrabold uppercase tracking-[0.14em] text-[#F9EAC7]">
+              Scheda Pokémon — {selectedPokemon.nickname}
+            </span>
+          </div>
+          <div className="m-1.5 mt-0 space-y-5 rounded-xl border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] p-4 text-[var(--pr-text)] sm:m-2 sm:mt-0 sm:p-5">
           {rankUpBanner && (
             <div
               role="status"
