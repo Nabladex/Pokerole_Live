@@ -718,9 +718,13 @@ describe('Live Room Helpers & Conflict-Free Sync', () => {
     expect(campPatch.totalFoodConsumed).toBe(1);
     expect(campPatch.updatedEntries.plr_alice.inventory?.['cibo-pokemon']).toBe(1);
     expect(campPatch.updatedEntries.plr_alice.megaCharges).toBe(10);
-    expect(campPatch.updatedEntries.plr_alice.team[0].statuses).toEqual([]);
-    expect(campPatch.updatedEntries.plr_alice.team[0].lethalDamage).toBe(2);
-    expect(campPatch.updatedEntries.plr_bob.team[0].lethalDamage).toBe(3);
+    // Corebook 3.0 natural rest (8h): +1 HP, chronic statuses preserved, unstabilized lethal damage unhealed
+    expect(campPatch.updatedEntries.plr_alice.team[0].currentHp).toBe(2);
+    expect(campPatch.updatedEntries.plr_alice.team[0].statuses).toEqual([
+      { id: 'poison', roundsElapsed: 1, treatmentSuccesses: 0 },
+    ]);
+    expect(campPatch.updatedEntries.plr_alice.team[0].lethalDamage).toBe(3);
+    expect(campPatch.updatedEntries.plr_bob.team[0].lethalDamage).toBe(4);
     expect(campPatch.updatedEntries.plr_master).toBeUndefined();
 
     // 2) Pokémon Center full medical heal clears all lethalDamage without consuming rations

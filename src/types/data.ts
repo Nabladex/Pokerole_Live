@@ -197,5 +197,6 @@ export interface ItemData {
   autoTriggerCondition?: BerryAutoTriggerCondition;
   vitaminAttribute?: PhysicalAttributeKey | 'hp';
   tradeEvolutionItem?: boolean;
+  isSingleUse?: boolean;
 }
 
