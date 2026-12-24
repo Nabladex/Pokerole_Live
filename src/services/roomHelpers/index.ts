@@ -13,6 +13,7 @@ export {
   stripUndefined,
   makeCombatantRef,
   parseCombatantRef,
+  createClearedBattlefield,
   createEmptyLiveBattle,
   buildRoomCombatants,
   resolveRoomCombatant,

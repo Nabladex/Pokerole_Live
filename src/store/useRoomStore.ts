@@ -42,6 +42,8 @@ import type {
 } from '../types';
 import { useGameStore } from './useGameStore';
 import {
+  createClearedBattlefield,
+  createEmptyLiveBattle,
   createMasterActionRequest,
   exportLiveRoomSnapshotJson,
   generatePatchId,
@@ -524,6 +526,7 @@ interface RoomStoreState {
   }>;
   resetRoomModifiers: (side: 'attacker' | 'defender') => Promise<void>;
   advanceRoomRound: () => Promise<void>;
+  startRoomArenaBattle: (format?: import('../types').BattleFormat) => Promise<boolean>;
   resetRoomEncounter: () => Promise<boolean>;
   setRoomTurnTracker: (params: UpdateRoomTurnTrackerParams) => Promise<void>;
   adjustRoomCombatantActions: (
@@ -1714,6 +1717,7 @@ export const useRoomStore = create<RoomStoreState>()(
       setRoomAttacker: async (refId) => {
         return runRoomMutation(get, set, async (roomCode) => {
           await updateRoomFields(roomCode, {
+            ...(refId !== null ? { 'arena.battleStatus': 'active' } : {}),
             'arena.attackerId': refId,
             'arena.attackerModifiers': {},
             'arena.attackerModifierChannels': {},
@@ -1724,6 +1728,7 @@ export const useRoomStore = create<RoomStoreState>()(
             'liveBattle.damageResult': null,
             'liveBattle.damageApplied': false,
             'liveBattle.effectsApplied': false,
+            'liveBattle.hitResolved': false,
           });
         });
       },
@@ -1731,6 +1736,7 @@ export const useRoomStore = create<RoomStoreState>()(
       setRoomDefender: async (refId) => {
         return runRoomMutation(get, set, async (roomCode) => {
           await updateRoomFields(roomCode, {
+            ...(refId !== null ? { 'arena.battleStatus': 'active' } : {}),
             'arena.defenderId': refId,
             'arena.defenderModifiers': {},
             'arena.defenderModifierChannels': {},
@@ -1740,6 +1746,7 @@ export const useRoomStore = create<RoomStoreState>()(
             'liveBattle.damageResult': null,
             'liveBattle.damageApplied': false,
             'liveBattle.effectsApplied': false,
+            'liveBattle.hitResolved': false,
             'liveBattle.captureResult': null,
           });
         });
@@ -1830,12 +1837,29 @@ export const useRoomStore = create<RoomStoreState>()(
         });
       },
 
-      resetRoomEncounter: async () => {
+      startRoomArenaBattle: async (format) => {
         const state = get();
         if (!state.roomCode) return false;
         if (!requireMasterRole(state, set)) return false;
         return runRoomMutation(get, set, async (roomCode) => {
           await updateRoomFields(roomCode, {
+            'arena.battleStatus': 'active',
+            ...(format ? { 'arena.battlefield.battleFormat': format } : {}),
+            updatedAt: Date.now(),
+          });
+        });
+      },
+
+      resetRoomEncounter: async () => {
+        const state = get();
+        if (!state.roomCode) return false;
+        if (!requireMasterRole(state, set)) return false;
+        return runRoomMutation(get, set, async (roomCode) => {
+          const now = Date.now();
+          await updateRoomFields(roomCode, {
+            'arena.battleStatus': 'idle',
+            'arena.attackerId': null,
+            'arena.defenderId': null,
             'arena.round': 1,
             'arena.attackerActionNumber': 1,
             'arena.defenderActionNumber': 1,
@@ -1843,23 +1867,16 @@ export const useRoomStore = create<RoomStoreState>()(
             'arena.defenderModifiers': {},
             'arena.attackerModifierChannels': {},
             'arena.defenderModifierChannels': {},
+            'arena.modifiersByRefId': {},
+            'arena.modifierChannelsByRefId': {},
+            'arena.battlefield': createClearedBattlefield(),
             'arena.turnTracker': createDefaultTurnTracker(1),
             'arena.pendingReaction': null,
             'arena.pendingReactions': [],
-            'arena.battlefield.selectedTargetIds': [],
-            'arena.battlefield.activeRedirections': [],
             'arena.activeNpcTrainerId': null,
             'arena.pendingEntryAbilities': [],
-            'liveBattle.sceneIgnoredPain': {},
-            'liveBattle.attackerInit': null,
-            'liveBattle.defenderInit': null,
-            'liveBattle.accuracyResult': null,
-            'liveBattle.reactionResult': null,
-            'liveBattle.damageResult': null,
-            'liveBattle.damageApplied': false,
-            'liveBattle.effectsApplied': false,
-            'liveBattle.captureResult': null,
-            'liveBattle.throwRollResult': null,
+            liveBattle: createEmptyLiveBattle(now),
+            updatedAt: now,
           });
         });
       },

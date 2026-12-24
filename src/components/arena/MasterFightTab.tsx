@@ -788,6 +788,7 @@ export function MasterFightTab({ ctx }: { ctx: MasterUiCtx }) {
                           damageResult: null,
                           damageApplied: false,
                           effectsApplied: false,
+                          hitResolved: false,
                         });
                       }}
                       style={{
@@ -1512,7 +1513,14 @@ export function MasterFightTab({ ctx }: { ctx: MasterUiCtx }) {
                               </span>
                               <button
                                 type="button"
-                                onClick={() => setHitResolved(false)}
+                                onClick={() => {
+                                  setHitResolved(false);
+                                  void patchLiveBattle({
+                                    hitResolved: false,
+                                    damageApplied: false,
+                                    effectsApplied: false,
+                                  });
+                                }}
                                 className="text-xs font-medium text-[var(--pr-text-muted)] underline hover:text-[var(--pr-text)]"
                               >
                                 Riapplica / Sblocca

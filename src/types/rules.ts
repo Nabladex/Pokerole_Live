@@ -30,6 +30,8 @@ export type RankId =
 
 export type DefenseRuleMode = 'videogame' | 'tabletop';
 
+export type ArenaBattleStatus = 'idle' | 'active';
+
 export type PhysicalAttributeKey =
   | 'strength'
   | 'dexterity'

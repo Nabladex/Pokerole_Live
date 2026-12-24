@@ -409,6 +409,7 @@ export function useArenaTurnTracker(params: UseArenaTurnTrackerParams) {
       damageResult: null,
       damageApplied: false,
       effectsApplied: false,
+      hitResolved: false,
     });
 
     syncTurnTrackerUpdate({
@@ -626,6 +627,7 @@ export function useArenaTurnTracker(params: UseArenaTurnTrackerParams) {
       damageResult: null,
       damageApplied: false,
       effectsApplied: false,
+      hitResolved: false,
     });
     syncTurnTrackerUpdate({
       tracker: nextTracker,

@@ -288,6 +288,7 @@ export function createEmptyLiveBattle(now: number = Date.now()): RoomLiveBattleS
     damageResult: null,
     damageApplied: false,
     effectsApplied: false,
+    hitResolved: false,
     throwRollResult: null,
     captureResult: null,
     lastActorName: null,

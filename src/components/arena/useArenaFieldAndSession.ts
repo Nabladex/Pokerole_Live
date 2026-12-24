@@ -171,7 +171,7 @@ export function useArenaFieldAndSession({
       : undefined;
 
   useEffect(() => {
-    if (!activeArenaSpeciesKey) return;
+    if (activeArena.battleStatus !== 'active' || !activeArenaSpeciesKey) return;
     const scopeKey = isLive ? `live:${roomCode ?? ''}` : 'local';
     const knownLocalSeen = new Set<string>(trainer.pokedex?.seenSpeciesIds ?? []);
     if (roomSelfSeenIds) {
@@ -204,6 +204,7 @@ export function useArenaFieldAndSession({
       markLocalPokedexSeen(toMark);
     }
   }, [
+    activeArena.battleStatus,
     activeArenaSpeciesKey,
     activeArenaSpeciesIds,
     isLive,

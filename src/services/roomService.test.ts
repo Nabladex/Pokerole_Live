@@ -8128,4 +8128,311 @@ describe('Wave 6 & 7 — Bag Item Atomico, Victory Guard & Auth UID (P5A-C02, P5
   });
 });
 
+describe('Arena lifecycle (idle <-> active) & liveBattle.hitResolved sync', () => {
+  it('createEmptyLiveBattle e normalizeRoomDocument normalizzano hitResolved con fallback legacy', () => {
+    const emptyBattle = createEmptyLiveBattle(1000);
+    expect(emptyBattle.hitResolved).toBe(false);
+
+    const doc = buildFreshRoomDocument({
+      roomCode: 'LIFE-1001',
+      hostId: 'host-1',
+      trainerName: 'Master',
+      trainerRank: 'starter',
+      defenseMode: 'videogame',
+      patchId: 'p-life-1',
+      now: 1000,
+    });
+
+    // Legacy room without hitResolved, but damageApplied && effectsApplied both true
+    const legacyResolved = {
+      ...doc,
+      liveBattle: {
+        ...emptyBattle,
+        damageApplied: true,
+        effectsApplied: true,
+      },
+    };
+    delete legacyResolved.liveBattle.hitResolved;
+    expect(normalizeRoomDocument(legacyResolved).liveBattle.hitResolved).toBe(
+      true,
+    );
+
+    // Legacy room without hitResolved and only damageApplied true -> still false
+    const legacyPartial = {
+      ...doc,
+      liveBattle: {
+        ...emptyBattle,
+        damageApplied: true,
+        effectsApplied: false,
+      },
+    };
+    delete legacyPartial.liveBattle.hitResolved;
+    expect(normalizeRoomDocument(legacyPartial).liveBattle.hitResolved).toBe(
+      false,
+    );
+
+    // Explicit hitResolved: false overrides damageApplied && effectsApplied (Riapplica / Sblocca)
+    const explicitUnlocked = {
+      ...doc,
+      liveBattle: {
+        ...emptyBattle,
+        damageApplied: true,
+        effectsApplied: true,
+        hitResolved: false,
+      },
+    };
+    expect(normalizeRoomDocument(explicitUnlocked).liveBattle.hitResolved).toBe(
+      false,
+    );
+  });
+
+  it('ciclo completo idle -> active (manuale & auto-avvio) -> idle (reset & fine lotta)', () => {
+    const freshArena = createEmptyArenaState();
+    expect(freshArena.battleStatus).toBe('idle');
+
+    // Local store: startArenaBattle
+    useGameStore.getState().resetArenaEncounter();
+    expect(useGameStore.getState().arena.battleStatus).toBe('idle');
+
+    useGameStore.getState().startArenaBattle('2v2');
+    expect(useGameStore.getState().arena.battleStatus).toBe('active');
+    expect(useGameStore.getState().arena.battlefield?.battleFormat).toBe('2v2');
+
+    useGameStore.getState().resetArenaEncounter();
+    expect(useGameStore.getState().arena.battleStatus).toBe('idle');
+    expect(useGameStore.getState().arena.attackerId).toBeNull();
+    expect(useGameStore.getState().arena.defenderId).toBeNull();
+
+    // Auto-start from sendWildToArenaAsDefender & sendPokemonToArenaAsAttacker
+    const wildMon = {
+      ...makeDummyPokemon('wild-life-1', 'Pidgey', 5),
+      speciesId: 'pidgey',
+    };
+    const playerMon = {
+      ...makeDummyPokemon('ally-life-1', 'Pikachu', 6),
+      speciesId: 'pikachu',
+    };
+    useGameStore.setState({ team: [playerMon], wildRoster: [wildMon] });
+
+    useGameStore.getState().sendWildToArenaAsDefender(wildMon);
+    expect(useGameStore.getState().arena.battleStatus).toBe('active');
+    expect(useGameStore.getState().arena.defenderId).toBe('wild-life-1');
+
+    useGameStore.getState().resetArenaEncounter();
+    expect(useGameStore.getState().arena.battleStatus).toBe('idle');
+
+    useGameStore.getState().sendPokemonToArenaAsAttacker('ally-life-1');
+    expect(useGameStore.getState().arena.battleStatus).toBe('active');
+    expect(useGameStore.getState().arena.attackerId).toBe('ally-life-1');
+
+    // Clean closure via completeBattleWithRewards({ cleanArena: true })
+    useGameStore.getState().completeBattleWithRewards({
+      grantRewards: false,
+      cleanArena: true,
+    });
+    expect(useGameStore.getState().arena.battleStatus).toBe('idle');
+    expect(useGameStore.getState().arena.attackerId).toBeNull();
+    expect(useGameStore.getState().arena.defenderId).toBeNull();
+
+    // Live room helpers: formation & NPC auto-start + clean battle close
+    const roomDoc = buildFreshRoomDocument({
+      roomCode: 'LIFE-2002',
+      hostId: 'host-1',
+      trainerName: 'Master',
+      trainerRank: 'starter',
+      defenseMode: 'videogame',
+      patchId: 'p-life-2',
+      now: 1000,
+    });
+    expect(roomDoc.arena.battleStatus).toBe('idle');
+
+    const formed = applyBattleFormationInRoomDoc(
+      roomDoc,
+      {
+        allySideIds: ['host-1:ally-life-1'],
+        foeSideIds: ['wild:wild-life-1'],
+        battleFormat: 'horde',
+      },
+      2000,
+    );
+    expect(formed.nextArena.battleStatus).toBe('active');
+    expect(formed.nextArena.battlefield?.battleFormat).toBe('horde');
+
+    const docWithNpc: RoomDocument = {
+      ...roomDoc,
+      npcRoster: [
+        {
+          id: 'npc-life-1',
+          name: 'Rivale',
+          title: 'Allenatore',
+          rank: 'rookie',
+          team: [wildMon],
+        },
+      ],
+    };
+    const npcDeployed = deployNpcReplacementInRoomDoc(
+      docWithNpc,
+      {
+        npcTrainerId: 'npc-life-1',
+        nextPokemonId: wildMon.instanceId,
+        slot: 'defender',
+        updatedNextPokemon: wildMon,
+      },
+      'patch-npc-deploy',
+      2500,
+    );
+    expect(npcDeployed.ok).toBe(true);
+    if (npcDeployed.ok && npcDeployed.nextArena) {
+      expect(npcDeployed.nextArena.battleStatus).toBe('active');
+    }
+
+    const activeRoom: RoomDocument = {
+      ...roomDoc,
+      arena: formed.nextArena,
+      liveBattle: {
+        ...createEmptyLiveBattle(2000),
+        damageApplied: true,
+        effectsApplied: true,
+        hitResolved: true,
+      },
+    };
+    const closed = completeBattleWithRewardsInRoomDoc(
+      activeRoom,
+      {
+        grantRewards: false,
+        cleanArena: true,
+      },
+      () => 'patch-life-close',
+      3000,
+    );
+    expect(closed.nextArena.battleStatus).toBe('idle');
+    expect(closed.nextArena.attackerId).toBeNull();
+    expect(closed.nextArena.defenderId).toBeNull();
+    expect(
+      (closed.firestoreFields.liveBattle as { hitResolved?: boolean })
+        ?.hitResolved,
+    ).toBe(false);
+  });
+
+  it('fallback retrocompatibile per Arena e Snapshot legacy senza battleStatus', () => {
+    // 1. Vuota -> idle
+    expect(normalizeArenaState({ round: 1 }).battleStatus).toBe('idle');
+
+    // 2. Solo attaccante (no difensore, no tracker, no reazione) -> idle
+    expect(normalizeArenaState({ attackerId: 'p1:m1' }).battleStatus).toBe(
+      'idle',
+    );
+
+    // 3. Sia attaccante sia difensore -> active
+    expect(
+      normalizeArenaState({ attackerId: 'p1:m1', defenderId: 'wild:w1' })
+        .battleStatus,
+    ).toBe('active');
+
+    // 4. turnTracker.active === true -> active
+    expect(
+      normalizeArenaState({
+        turnTracker: {
+          active: true,
+          freeplayPaused: false,
+          round: 2,
+          activeTurnRefId: 'p1:m1',
+          entries: [],
+        },
+      }).battleStatus,
+    ).toBe('active');
+
+    // 5. Reazione pendente -> active
+    const pending = createPendingReactionPrompt(
+      {
+        attackerRefId: 'p1:m1',
+        attackerName: 'Pikachu',
+        defenderRefId: 'wild:w1',
+        defenderName: 'Pidgey',
+        moveId: 'thunder-shock',
+        moveName: 'Tuonoshock',
+        accuracySuccesses: 2,
+      },
+      5000,
+    );
+    expect(normalizeArenaState({ pendingReaction: pending }).battleStatus).toBe(
+      'active',
+    );
+
+    // 6. mergeSnapshotIntoRoomDoc non eredita battleStatus='active' sporco dalla stanza di destinazione
+    const dirtyActiveRoom = buildFreshRoomDocument({
+      roomCode: 'LIFE-3003',
+      hostId: 'host-1',
+      trainerName: 'Master',
+      trainerRank: 'starter',
+      defenseMode: 'videogame',
+      patchId: 'p-dirty',
+      now: 1000,
+    });
+    dirtyActiveRoom.arena.battleStatus = 'active';
+    dirtyActiveRoom.arena.attackerId = 'host-1:atk-snap';
+    dirtyActiveRoom.arena.defenderId = 'wild:def-snap';
+
+    const emptySnap = parseLiveRoomSnapshotJson(
+      exportLiveRoomSnapshotJson(
+        buildFreshRoomDocument({
+          roomCode: 'LIFE-SNAP',
+          hostId: 'host-1',
+          trainerName: 'Master',
+          trainerRank: 'starter',
+          defenseMode: 'videogame',
+          patchId: 'p-snap',
+          now: 1000,
+        }),
+      ),
+    );
+    expect(emptySnap.ok).toBe(true);
+    if (emptySnap.ok) {
+      const mergedIdle = mergeSnapshotIntoRoomDoc(
+        dirtyActiveRoom,
+        emptySnap.snapshot,
+        4000,
+      );
+      expect(mergedIdle.arena.attackerId).toBeNull();
+      expect(mergedIdle.arena.defenderId).toBeNull();
+      expect(mergedIdle.arena.battleStatus).toBe('idle');
+    }
+
+    const activeSource = buildFreshRoomDocument({
+      roomCode: 'LIFE-SRC2',
+      hostId: 'host-1',
+      trainerName: 'Master',
+      trainerRank: 'starter',
+      defenseMode: 'videogame',
+      patchId: 'p-src2',
+      now: 1000,
+    });
+    const atkMon = {
+      ...makeDummyPokemon('atk-snap', 'Pikachu', 6),
+      speciesId: 'pikachu',
+    };
+    const defMon = {
+      ...makeDummyPokemon('def-snap', 'Pidgey', 5),
+      speciesId: 'pidgey',
+    };
+    activeSource.players['host-1'].team = [atkMon];
+    activeSource.wildRoster = [defMon];
+    const activeSnap = parseLiveRoomSnapshotJson(
+      exportLiveRoomSnapshotJson(activeSource),
+    );
+    expect(activeSnap.ok).toBe(true);
+    if (activeSnap.ok) {
+      const mergedActive = mergeSnapshotIntoRoomDoc(
+        dirtyActiveRoom,
+        activeSnap.snapshot,
+        5000,
+      );
+      expect(mergedActive.arena.attackerId).toBe('host-1:atk-snap');
+      expect(mergedActive.arena.defenderId).toBe('wild:def-snap');
+      expect(mergedActive.arena.battleStatus).toBe('active');
+    }
+  });
+});
+
+
 

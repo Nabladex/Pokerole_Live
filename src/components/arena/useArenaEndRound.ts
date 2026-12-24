@@ -481,6 +481,7 @@ export function useArenaEndRound(params: UseArenaEndRoundParams) {
         damageResult: null,
         damageApplied: false,
         effectsApplied: false,
+        hitResolved: false,
       });
 
       if (activeTurnTracker.active) {
@@ -585,6 +586,7 @@ export function useArenaEndRound(params: UseArenaEndRoundParams) {
         damageResult: null,
         damageApplied: false,
         effectsApplied: false,
+        hitResolved: false,
       });
 
       syncTurnTrackerUpdate({

@@ -123,6 +123,7 @@ export function useArenaDerivedState(data: GameData) {
     (s) => s.patchMasterBattleOptions,
   );
   const advanceArenaRound = useGameStore((s) => s.advanceArenaRound);
+  const startArenaBattle = useGameStore((s) => s.startArenaBattle);
   const resetArenaEncounter = useGameStore((s) => s.resetArenaEncounter);
   const setArenaTurnTracker = useGameStore((s) => s.setArenaTurnTracker);
   const toggleArenaFreeplayPause = useGameStore(
@@ -201,6 +202,7 @@ export function useArenaDerivedState(data: GameData) {
   );
   const resetRoomModifiers = useRoomStore((s) => s.resetRoomModifiers);
   const advanceRoomRound = useRoomStore((s) => s.advanceRoomRound);
+  const startRoomArenaBattle = useRoomStore((s) => s.startRoomArenaBattle);
   const resetRoomEncounter = useRoomStore((s) => s.resetRoomEncounter);
   const setRoomTurnTracker = useRoomStore((s) => s.setRoomTurnTracker);
   const adjustRoomCombatantActions = useRoomStore(
@@ -758,6 +760,11 @@ export function useArenaDerivedState(data: GameData) {
   const effectiveEffectsApplied = liveBattle
     ? liveBattle.effectsApplied
     : effectsAppliedForRoll;
+  const effectiveHitResolved = liveBattle
+    ? typeof liveBattle.hitResolved === 'boolean'
+      ? liveBattle.hitResolved
+      : Boolean(liveBattle.damageApplied && liveBattle.effectsApplied)
+    : hitResolved;
   const effectiveBallId = liveBattle ? liveBattle.ballId : ballId;
   const effectiveThrowRollResult = liveBattle
     ? liveBattle.throwRollResult
@@ -1317,10 +1324,9 @@ export function useArenaDerivedState(data: GameData) {
     }
   };
 
-  const patchLiveBattle = (patch: Partial<RoomLiveBattleState>) => {
+  const patchLiveBattle = (patch: Partial<RoomLiveBattleState>): Promise<void> => {
     if (isLive) {
-      void updateRoomLiveBattle(patch);
-      return;
+      return updateRoomLiveBattle(patch);
     }
     if ('selectedMoveId' in patch && patch.selectedMoveId !== undefined) {
       setSelectedMoveId(patch.selectedMoveId);
@@ -1361,12 +1367,16 @@ export function useArenaDerivedState(data: GameData) {
     if ('effectsApplied' in patch && patch.effectsApplied !== undefined) {
       setEffectsAppliedForRoll(patch.effectsApplied);
     }
+    if ('hitResolved' in patch && patch.hitResolved !== undefined) {
+      setHitResolved(Boolean(patch.hitResolved));
+    }
     if ('throwRollResult' in patch && patch.throwRollResult !== undefined) {
       setThrowRollResult(patch.throwRollResult);
     }
     if ('captureResult' in patch && patch.captureResult !== undefined) {
       setCaptureResult(patch.captureResult);
     }
+    return Promise.resolve();
   };
 
   const attackerHeldWarnings = useMemo(() => {
@@ -1475,6 +1485,7 @@ export function useArenaDerivedState(data: GameData) {
     updateArenaBattlefield,
     patchMasterBattleOptions,
     advanceArenaRound,
+    startArenaBattle,
     resetArenaEncounter,
     setArenaTurnTracker,
     toggleArenaFreeplayPause,
@@ -1517,6 +1528,7 @@ export function useArenaDerivedState(data: GameData) {
     applyRoomMoveStatChange,
     resetRoomModifiers,
     advanceRoomRound,
+    startRoomArenaBattle,
     resetRoomEncounter,
     setRoomTurnTracker,
     adjustRoomCombatantActions,
@@ -1675,6 +1687,7 @@ export function useArenaDerivedState(data: GameData) {
     effectiveDamageResult,
     effectiveDamageApplied,
     effectiveEffectsApplied,
+    effectiveHitResolved,
     effectiveBallId,
     effectiveThrowRollResult,
     effectiveCaptureResult,

@@ -80,6 +80,7 @@ import {
   cleanPokemonOnSwitchOut,
   clearPendingReactionBatchInArena,
   completeMasterActionRequest,
+  createClearedBattlefield,
   createEmptyArenaState,
   createEmptyCampaignJournal,
   createMasterActionRequest,
@@ -528,6 +529,7 @@ interface GameStoreState {
   updateArenaBattlefield: (patch: Partial<import('../types').BattlefieldState>) => void;
   patchMasterBattleOptions: (patch: Partial<MasterBattleOptions>) => void;
   advanceArenaRound: () => void;
+  startArenaBattle: (format?: import('../types').BattleFormat) => void;
   resetArenaEncounter: () => void;
   setArenaTurnTracker: (tracker: TurnTrackerState) => void;
   patchArenaTurnTracker: (patch: Partial<TurnTrackerState>) => void;
@@ -1274,6 +1276,7 @@ export const useGameStore = create<GameStoreState>()(
               : {}),
             arena: {
               ...state.arena,
+              ...(instanceId !== null ? { battleStatus: 'active' as const } : {}),
               attackerId: instanceId,
               attackerModifiers: {},
               attackerModifierChannels: {},
@@ -1303,6 +1306,7 @@ export const useGameStore = create<GameStoreState>()(
               : {}),
             arena: {
               ...state.arena,
+              ...(instanceId !== null ? { battleStatus: 'active' as const } : {}),
               defenderId: instanceId,
               defenderModifiers: {},
               defenderModifierChannels: {},
@@ -1354,6 +1358,7 @@ export const useGameStore = create<GameStoreState>()(
           activeTab: 'arena',
           arena: {
             ...state.arena,
+            battleStatus: 'active',
             attackerId: instanceId,
             attackerModifiers: {},
             attackerModifierChannels: {},
@@ -1377,6 +1382,7 @@ export const useGameStore = create<GameStoreState>()(
             wildRoster: nextWild,
             arena: {
               ...state.arena,
+              battleStatus: 'active',
               defenderId: pokemon.instanceId,
               defenderModifiers: {},
               defenderModifierChannels: {},
@@ -1512,41 +1518,46 @@ export const useGameStore = create<GameStoreState>()(
           },
         })),
 
+      startArenaBattle: (format) =>
+        set((state) => {
+          const nextBf = format
+            ? normalizeBattlefieldState({
+                ...(state.arena.battlefield ?? createClearedBattlefield()),
+                battleFormat: format,
+              })
+            : state.arena.battlefield;
+          return {
+            arena: {
+              ...state.arena,
+              battleStatus: 'active',
+              ...(nextBf ? { battlefield: nextBf } : {}),
+            },
+          };
+        }),
+
       resetArenaEncounter: () =>
         set((state) => ({
           arena: {
-            ...state.arena,
-            round: 1,
-            attackerActionNumber: 1,
-            defenderActionNumber: 1,
-            attackerModifiers: {},
-            defenderModifiers: {},
-            attackerModifierChannels: {},
-            defenderModifierChannels: {},
-            ...(state.arena.battlefield
-              ? {
-                  battlefield: {
-                    ...state.arena.battlefield,
-                    selectedTargetIds: [],
-                    activeRedirections: [],
-                  },
-                }
-              : {}),
-            turnTracker: createDefaultTurnTracker(1),
-            pendingReaction: null,
-            pendingReactions: [],
-            activeNpcTrainerId: null,
-            pendingEntryAbilities: [],
+            ...createEmptyArenaState(),
+            ...normalizeMasterBattleOptions(state.arena),
+            battleStatus: 'idle',
+            battlefield: createClearedBattlefield(),
+            modifiersByRefId: {},
+            modifierChannelsByRefId: {},
           },
         })),
 
       setArenaTurnTracker: (tracker) =>
-        set((state) => ({
-          arena: {
-            ...state.arena,
-            turnTracker: normalizeTurnTracker(tracker, state.arena.round),
-          },
-        })),
+        set((state) => {
+          const normalized = normalizeTurnTracker(tracker, state.arena.round);
+          return {
+            arena: {
+              ...state.arena,
+              ...(normalized.active ? { battleStatus: 'active' as const } : {}),
+              turnTracker: normalized,
+            },
+          };
+        }),
 
       patchArenaTurnTracker: (patch) =>
         set((state) => {
@@ -2166,6 +2177,7 @@ export const useGameStore = create<GameStoreState>()(
             npcRoster: nextNpcRoster,
             arena: normalizeArenaState({
               ...baseArena,
+              battleStatus: 'active',
               turnTracker: nextTracker,
               pendingEntryAbilities: nextQueue,
               combatLog: [
@@ -2235,26 +2247,19 @@ export const useGameStore = create<GameStoreState>()(
             nextWeather = 'none';
             nextArena = {
               ...nextArena,
+              battleStatus: 'idle',
+              attackerId: null,
+              defenderId: null,
+              round: 1,
               attackerActionNumber: 1,
               defenderActionNumber: 1,
               attackerModifiers: {},
               defenderModifiers: {},
               attackerModifierChannels: {},
               defenderModifierChannels: {},
-              battlefield: {
-                ...(nextArena.battlefield ?? {}),
-                terrain: 'none',
-                attackerHazards: [],
-                defenderHazards: [],
-                attackerScreens: [],
-                defenderScreens: [],
-                attackerChargingMoveId: null,
-                defenderChargingMoveId: null,
-                attackerMustRecharge: false,
-                defenderMustRecharge: false,
-                selectedTargetIds: [],
-                activeRedirections: [],
-              },
+              modifiersByRefId: {},
+              modifierChannelsByRefId: {},
+              battlefield: createClearedBattlefield(),
               turnTracker: createDefaultTurnTracker(1),
               pendingReaction: null,
               pendingReactions: [],

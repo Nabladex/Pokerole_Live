@@ -25,6 +25,7 @@ export function SquadraSubTab({ ctx, data }: SquadraSubTabProps) {
     handleDepositToBox,
     handleOpenAddModal,
     handleOpenEvolveModal,
+    isArenaIdleForLivePlayer,
     isEditMode,
     isLive,
     isPokedexAddLocked,
@@ -250,6 +251,12 @@ export function SquadraSubTab({ ctx, data }: SquadraSubTabProps) {
             }
             canDepositToBox={team.length > 1 && !pcBoxBusy}
             isInArena={isSelectedInArena}
+            sendToArenaDisabled={isArenaIdleForLivePlayer}
+            sendToArenaTitle={
+              isArenaIdleForLivePlayer
+                ? 'Attendi che il Master avvii una battaglia'
+                : undefined
+            }
             onSendToArena={() => {
               if (isLive) {
                 void setRoomAttacker(

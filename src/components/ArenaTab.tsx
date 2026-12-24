@@ -22,6 +22,7 @@ import {
   rollMorphosynchroStatusCure,
 } from '../engine';
 import {
+  type BattleFormat,
   type PendingReactionPrompt,
   type PokemonInstance,
   type PokemonType,
@@ -44,6 +45,7 @@ import { useArenaCaptureAndEscape } from './arena/useArenaCaptureAndEscape';
 import { useArenaEndRound } from './arena/useArenaEndRound';
 import { useArenaTurnTracker } from './arena/useArenaTurnTracker';
 import { ArenaBattleHud } from './arena/ArenaBattleHud';
+import { ArenaIdleScreen } from './arena/ArenaIdleScreen';
 import { ArenaMasterBanners } from './arena/ArenaMasterBanners';
 import { ArenaReactionsAndPivot } from './arena/ArenaReactionsAndPivot';
 import { ArenaTurnTrackerBar } from './arena/ArenaTurnTrackerBar';
@@ -68,13 +70,13 @@ export function ArenaTab({
   const {
     uiRole, team, wildRoster, trainer, swapArenaCombatants, setArenaActionNumber,
     setArenaModifier, applyArenaMoveStatChange, resetArenaModifiers,
-    updateArenaBattlefield, advanceArenaRound, setArenaTurnTracker,
+    updateArenaBattlefield, advanceArenaRound, startArenaBattle, setArenaTurnTracker,
     toggleArenaFreeplayPause, applyTurnSelectionToArena, enqueueEntryAbilityPrompts,
     appendCombatLog, clearCombatLog, updateTrainer, addCaughtOrObtainedPokemon,
     removeWildPokemon, recordLocalBallFetch, roomStatus, roomCode, roomDoc,
     roomPlayerId, roomIsOnline, roomErrorMessage, swapRoomCombatants,
     setRoomActionNumber, setRoomModifier, applyRoomMoveStatChange, resetRoomModifiers,
-    advanceRoomRound, setRoomTurnTracker, adjustRoomCombatantActions,
+    advanceRoomRound, startRoomArenaBattle, setRoomTurnTracker, adjustRoomCombatantActions,
     enqueueRoomEntryAbilityPrompts, updateRoomBattlefield, clearRoomLog,
     addRoomCaughtPokemon, removeRoomWild, recordRoomBallFetch, applyRoomBagItem,
     isLive, isRoomMaster, activeDefenseMode, activeWeather, activeSceneClock,
@@ -91,7 +93,7 @@ export function ArenaTab({
     roomPlayersList, defaultVictoryPlayerIds, victoryCandidate, attackerOwnerTrainer,
     combatDisobedienceInfo, effectiveAttackerActionNumber,
     effectiveDefenderActionNumber, canAdvanceCurrentTurn, setClashMoveId,
-    setPostMoveAppliedForRoll, hitChecklist, setHitChecklist, hitResolved,
+    setPostMoveAppliedForRoll, hitChecklist, setHitChecklist,
     setHitResolved, showHitExceptions, setShowHitExceptions, setWillSpentForRoll,
     skipTwoTurnCharge, setSkipTwoTurnCharge, overrideOutOfRange, setOverrideOutOfRange,
     weatherRoundsLeft, setWeatherRoundsLeft, terrainRoundsLeft, setTerrainRoundsLeft,
@@ -101,7 +103,7 @@ export function ArenaTab({
     effectiveHoldBackHalf, effectiveShieldActive, effectiveExtraDice,
     effectiveSceneIgnoredPain, effectiveAttackerInit, effectiveDefenderInit,
     effectiveAccuracyResult, effectiveReactionResult, effectiveDamageResult,
-    effectiveDamageApplied, effectiveEffectsApplied, effectiveBallId,
+    effectiveDamageApplied, effectiveEffectsApplied, effectiveHitResolved, effectiveBallId,
     effectiveThrowRollResult, effectiveCaptureResult, attackerIgnoredPain,
     defenderIgnoredPain, activeMoveId, activeClashMoveId, selectedMove, clashMove,
     manualTargetIds, setManualTargetIds, addAllyRefId, setAddAllyRefId, addFoeRefId,
@@ -386,6 +388,54 @@ export function ArenaTab({
     derived,
     incrementCombatantActions,
   });
+
+  const isMasterViewAdmin = isLive ? isRoomMaster : true;
+  const isArenaIdle = (activeArena.battleStatus ?? 'idle') === 'idle';
+
+  const handleStartArenaBattle = (format: BattleFormat) => {
+    if (isLive) {
+      void startRoomArenaBattle(format);
+      return;
+    }
+    startArenaBattle(format);
+  };
+
+  if (isArenaIdle) {
+    return (
+      <div className="space-y-4">
+        {isLive && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface)] px-3.5 py-2 text-xs">
+            <span className="inline-flex items-center gap-1.5 font-semibold text-[var(--pr-text)]">
+              {roomIsOnline ? (
+                <Radio
+                  className="h-3.5 w-3.5 text-[var(--pr-accent-emerald)]"
+                  aria-hidden="true"
+                />
+              ) : (
+                <WifiOff
+                  className="h-3.5 w-3.5 text-[var(--pr-accent-crimson)]"
+                  aria-hidden="true"
+                />
+              )}
+              Stanza Live {roomCode}
+            </span>
+            <span className="text-[var(--pr-text-muted)]">
+              {roomStatus === 'reconnecting'
+                ? 'Riconnessione in corso...'
+                : roomIsOnline
+                  ? 'Connesso'
+                  : 'Offline'}
+            </span>
+          </div>
+        )}
+        <ArenaIdleScreen
+          isLive={isLive}
+          isMaster={isMasterViewAdmin}
+          onStartBattle={handleStartArenaBattle}
+        />
+      </div>
+    );
+  }
 
   if (uiRole === 'player' || (isLive && !isRoomMaster)) {
     const normPlayerTrainer = normalizeTrainer(trainer);
@@ -908,8 +958,15 @@ export function ArenaTab({
         onChangeHitChecklist={(patch) =>
           setHitChecklist((prev) => ({ ...prev, ...patch }))
         }
-        hitResolved={hitResolved}
-        onUnlockHitResolved={() => setHitResolved(false)}
+        hitResolved={effectiveHitResolved}
+        onUnlockHitResolved={() => {
+          setHitResolved(false);
+          void patchLiveBattle({
+            hitResolved: false,
+            damageApplied: false,
+            effectsApplied: false,
+          });
+        }}
         onResolveHitOneTap={() => {
           void handleResolveHitOneTap();
         }}
@@ -1074,8 +1131,6 @@ export function ArenaTab({
     );
   }
 
-  const isMasterViewAdmin = isLive ? isRoomMaster : true;
-
   const isMasterPromptDefenderNpcOrWild = (
     prompt: PendingReactionPrompt,
   ): boolean =>
@@ -1136,7 +1191,7 @@ export function ArenaTab({
     accuracyHit:
       Boolean(effectiveAccuracyResult?.hit) &&
       !effectiveReactionResult?.succeeded,
-    hitResolved,
+    hitResolved: effectiveHitResolved,
     attackerRefId,
     attackerOwnerId: attackerRefId
       ? (combatantOwnerById[attackerRefId] ?? null)
@@ -1236,7 +1291,7 @@ export function ArenaTab({
     selectedMove,
     hitChecklist,
     setHitChecklist,
-    hitResolved,
+    hitResolved: effectiveHitResolved,
     setHitResolved,
     showHitExceptions,
     setShowHitExceptions,
