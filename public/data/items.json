@@ -633,7 +633,8 @@
     "price": null,
     "rarity": "Rara",
     "descriptionIt": "Spuntino che rinvigorisce costantemente il portatore.",
-    "effectIt": "Recupera 1 PS alla fine di ogni Round.",
+    "effectIt": "Recupera 1 PS alla fine di ogni Round; si consuma dopo aver curato 3 PS totali.",
+    "autoConsumeInBattle": true,
     "heldEffect": {
       "leftovers": true
     }
@@ -657,7 +658,7 @@
     "price": null,
     "rarity": "Rara",
     "descriptionIt": "Sfera che amplifica gli attacchi a costo della vitalità.",
-    "effectIt": "+2 Dadi Extra ai Danni, ma il portatore subisce 1 danno dopo l'attacco.",
+    "effectIt": "+2 Dadi Extra ai Danni, ma il portatore subisce Contraccolpo (ritira i successi del danno ignorando le difese).",
     "heldEffect": {
       "lifeOrb": true,
       "bonusDamageDice": 2
@@ -669,22 +670,22 @@
     "category": "held",
     "price": null,
     "rarity": "Rara",
-    "descriptionIt": "Fascia che massimizza la potenza fisica.",
-    "effectIt": "+2 Forza (non cumulabile con mosse).",
+    "descriptionIt": "Fascia che massimizza la potenza fisica di una mossa scelta.",
+    "effectIt": "+3 Potenza a una mossa Fisica scelta; −3 Potenza a tutte le altre mosse d'attacco.",
     "heldEffect": {
-      "bonusStrength": 2
+      "choiceItemKind": "band"
     }
   },
   {
-    "id": "occhialiscelta",
-    "nameIt": "Occhialiscelta",
+    "id": "lentiscelta",
+    "nameIt": "Lentiscelta",
     "category": "held",
     "price": null,
     "rarity": "Rara",
-    "descriptionIt": "Occhiali che amplificano gli attacchi speciali.",
-    "effectIt": "+2 Speciale (non cumulabile con mosse).",
+    "descriptionIt": "Lenti che amplificano la potenza speciale di una mossa scelta.",
+    "effectIt": "+3 Potenza a una mossa Speciale scelta; −3 Potenza a tutte le altre mosse d'attacco.",
     "heldEffect": {
-      "bonusSpecial": 2
+      "choiceItemKind": "specs"
     }
   },
   {
@@ -694,8 +695,9 @@
     "price": null,
     "rarity": "Rara",
     "descriptionIt": "Colpisci veloce prima di chiunque altro.",
-    "effectIt": "+3 Iniziativa.",
+    "effectIt": "+3 Iniziativa e Reazione 5 a una mossa scelta; −3 Potenza a tutte le altre mosse d'attacco.",
     "heldEffect": {
+      "choiceItemKind": "scarf",
       "bonusInitiative": 3
     }
   },
@@ -1503,7 +1505,7 @@
     "price": null,
     "rarity": "Rara",
     "descriptionIt": "Contratto d’assicurazione tattico che si attiva in caso di colpo critico o superefficace.",
-    "effectIt": "Uso singolo: se il portatore sopravvive a una mossa Superefficace, ottiene +2 Forza e +2 Speciale.",
+    "effectIt": "Uso singolo: se il portatore sopravvive a una mossa Superefficace, ottiene +1 Forza e +1 Speciale.",
     "inBattleUsable": false,
     "isHeldUsable": true,
     "autoConsumeInBattle": true,
@@ -1555,16 +1557,30 @@
   },
   {
     "id": "grandilente",
-    "nameIt": "Grandilente",
+    "nameIt": "Grandelente",
     "category": "held",
     "price": 1500,
     "rarity": "Non comune",
     "descriptionIt": "Lente d’ingrandimento che aiuta a mirare con maggiore precisione.",
-    "effectIt": "+1 dado al pool di Precisione delle mosse del portatore.",
+    "effectIt": "+2 dadi al pool di Precisione delle mosse del portatore.",
     "inBattleUsable": false,
     "isHeldUsable": true,
     "heldEffect": {
       "wideLens": true
+    }
+  },
+  {
+    "id": "visierantisabbia",
+    "nameIt": "Visierantisabbia",
+    "category": "held",
+    "price": 1500,
+    "rarity": "Non comune",
+    "descriptionIt": "Occhiali protettivi contro la sabbia e le polveri sottili.",
+    "effectIt": "Rende il portatore immune ai danni della Tempesta di Sabbia e alle mosse Polvere/Spora.",
+    "inBattleUsable": false,
+    "isHeldUsable": true,
+    "heldEffect": {
+      "safetyGoggles": true
     }
   },
   {
@@ -1640,12 +1656,13 @@
     "price": 3000,
     "rarity": "Rara",
     "descriptionIt": "Corona antica dotata di una misteriosa aura regale.",
-    "effectIt": "Strumento da scambio: induce l’evoluzione di Poliwhirl (Politoed) e Slowpoke (Slowking) se tenuto durante lo scambio.",
+    "effectIt": "Aggiunge 1 Dado Chance di Tentennamento alle mosse Speciali. Strumento da scambio: induce l’evoluzione di Poliwhirl (Politoed) e Slowpoke (Slowking) se tenuto durante lo scambio.",
     "inBattleUsable": false,
     "isHeldUsable": true,
     "tradeEvolutionItem": true,
     "heldEffect": {
-      "tradeEvolutionItem": true
+      "tradeEvolutionItem": true,
+      "kingsRock": true
     }
   },
   {

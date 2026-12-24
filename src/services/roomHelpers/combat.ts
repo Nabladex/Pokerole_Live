@@ -287,7 +287,7 @@ export function resolveCombatHitResolutionState(params: {
         arena: nextArena,
         targetSide: defenderSide,
         targetPokemon: defender,
-        changes: { strength: 2, special: 2 },
+        changes: { strength: 1, special: 1 },
         isSelfInflicted: true,
         logs: autoNotes,
       });
@@ -298,7 +298,7 @@ export function resolveCombatHitResolutionState(params: {
       delete nextDef.heldItem;
       defender = nextDef;
       autoNotes.push(
-        `🛡️ Vulneropolizza di ${defender.nickname}: +2 Forza, +2 Speciale (strumento consumato)!`,
+        `🛡️ Vulneropolizza di ${defender.nickname}: +1 Forza, +1 Speciale (strumento consumato)!`,
       );
     }
   }

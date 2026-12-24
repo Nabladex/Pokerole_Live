@@ -432,7 +432,7 @@ export function processEndOfRoundStatuses(
     options?.weather,
     pokemon,
     effectiveTypes,
-    { hasSpecies: Boolean(species) },
+    { hasSpecies: Boolean(species), itemsMap: options?.itemsMap },
   );
   if (weatherDot.damage > 0) {
     totalDamage += weatherDot.damage;
@@ -543,8 +543,29 @@ export function processEndOfRoundStatuses(
       : undefined;
   if (held?.leftovers && nextHp > 0 && species && nextHp < maxHp) {
     nextHp = Math.min(maxHp, nextHp + 1);
-    nextPokemon = { ...nextPokemon, currentHp: nextHp };
-    events.push(`${pokemon.nickname} recupera 1 PS (Avanzi).`);
+    const nextHealedTotal = (nextPokemon.leftoversHealedTotal ?? 0) + 1;
+    if (nextHealedTotal >= 3) {
+      const consumed: PokemonInstance = {
+        ...nextPokemon,
+        currentHp: nextHp,
+        itemConsumedInBattle: true,
+      };
+      delete consumed.heldItem;
+      delete consumed.leftoversHealedTotal;
+      nextPokemon = consumed;
+      events.push(
+        `${pokemon.nickname} recupera 1 PS (Avanzi: 3/3 PS curati, strumento consumato!).`,
+      );
+    } else {
+      nextPokemon = {
+        ...nextPokemon,
+        currentHp: nextHp,
+        leftoversHealedTotal: nextHealedTotal,
+      };
+      events.push(
+        `${pokemon.nickname} recupera 1 PS (Avanzi: ${nextHealedTotal}/3 PS).`,
+      );
+    }
   }
   if (held?.blackSludge && nextHp > 0 && species) {
     if (effectiveTypes.includes('Poison')) {

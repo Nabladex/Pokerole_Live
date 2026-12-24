@@ -183,6 +183,12 @@ export function applyMasterUpdatePlayerPokemonInRoomDoc(
 
     if (shouldClearHeldItem) {
       delete merged.heldItem;
+      delete merged.leftoversHealedTotal;
+    } else if (
+      'heldItem' in cleanedPatch &&
+      cleanedPatch.heldItem !== member.heldItem
+    ) {
+      delete merged.leftoversHealedTotal;
     }
     if (shouldClearNotes) {
       delete merged.notes;

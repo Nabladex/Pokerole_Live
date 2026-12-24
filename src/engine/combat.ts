@@ -551,7 +551,7 @@ export function calculateAccuracyPool(input: AccuracyInput): AccuracyBreakdown {
   const wideLensBonus =
     isHeldItemActive(attacker) &&
     getHeldItemEffect(attacker.heldItem)?.wideLens
-      ? 1
+      ? 2
       : 0;
   const envSkillBonus = getEnvChallengeSkillBonus(envChallenge, chosenSkill);
   const totalExtra =
@@ -1641,6 +1641,18 @@ export function calculateDamagePool(
       heldItemBonus += attackerHeld.bonusDamageDice;
     }
   }
+  if (attackerHeld?.choiceItemKind && attacker.choiceLockedMoveId) {
+    if (move.id === attacker.choiceLockedMoveId) {
+      if (
+        (attackerHeld.choiceItemKind === 'band' && !isSpecial) ||
+        (attackerHeld.choiceItemKind === 'specs' && isSpecial)
+      ) {
+        heldItemBonus += 3;
+      }
+    } else {
+      heldItemBonus -= 3;
+    }
+  }
 
   const attackerDex = getEffectivePhysicalAttribute(
     attacker,
@@ -1716,7 +1728,9 @@ export function calculateDamagePool(
   if (fieldBonus !== 0) {
     terms.push(`${fieldBonus > 0 ? '+' : ''}${fieldBonus} Campo/Meteo`);
   }
-  if (heldItemBonus > 0) terms.push(`${heldItemBonus} Strumento`);
+  if (heldItemBonus !== 0) {
+    terms.push(`${heldItemBonus} Strumento`);
+  }
   if (transformDamageBonus > 0) {
     terms.push(`+${transformDamageBonus} Max/Z`);
   }
@@ -1906,6 +1920,9 @@ export function resolveDamageRollWithDice(
     }
   }
 
+  const attackerHeld = isHeldItemActive(input.attacker)
+    ? getHeldItemEffect(input.attacker.heldItem, input.itemsMap)
+    : undefined;
   const chanceResults: ChanceEffectRoll[] = [];
   const suppressSecondary =
     isFixedDamage ||
@@ -1913,20 +1930,45 @@ export function resolveDamageRollWithDice(
     attackerAb === 'sheer-force';
   const sereneGraceBonus = attackerAb === 'serene-grace' ? 2 : 0;
   const freezeWeatherBonus = getWeatherFreezeChanceBonus(input.weather);
+  const kingsRockFlinchBonus =
+    Boolean(attackerHeld?.kingsRock) && input.move.category === 'Special'
+      ? 1
+      : 0;
+  let kingsRockMergedIntoExistingFlinch = false;
   if (!suppressSecondary && input.move.chanceEffects) {
     for (const effect of input.move.chanceEffects) {
       const weatherChanceExtra =
         effect.status === 'frozen' ? freezeWeatherBonus : 0;
+      const kingsRockExtra =
+        !kingsRockMergedIntoExistingFlinch &&
+        kingsRockFlinchBonus > 0 &&
+        effect.status === 'flinch'
+          ? kingsRockFlinchBonus
+          : 0;
+      if (kingsRockExtra > 0) {
+        kingsRockMergedIntoExistingFlinch = true;
+      }
       chanceResults.push({
         descriptionIt: effect.descriptionIt,
         status: effect.status,
         statChange: effect.statChange,
         roll: rollChanceDice(
-          effect.dice + sereneGraceBonus + weatherChanceExtra,
+          effect.dice + sereneGraceBonus + weatherChanceExtra + kingsRockExtra,
           rng,
         ),
       });
     }
+  }
+  if (
+    !suppressSecondary &&
+    kingsRockFlinchBonus > 0 &&
+    !kingsRockMergedIntoExistingFlinch
+  ) {
+    chanceResults.push({
+      descriptionIt: 'Roccia di Re: Tentennamento',
+      status: 'flinch',
+      roll: rollChanceDice(kingsRockFlinchBonus + sereneGraceBonus, rng),
+    });
   }
 
   const defenderHasActiveSubstitute =
@@ -1951,22 +1993,30 @@ export function resolveDamageRollWithDice(
     }
   }
 
-  const attackerHeld = isHeldItemActive(input.attacker)
-    ? getHeldItemEffect(input.attacker.heldItem, input.itemsMap)
-    : undefined;
   const attackerMagicGuard = isImmuneToIndirectDamage(input.attacker);
   if (attackerMagicGuard) {
     contactRecoilToAttacker = 0;
   }
   const lifeOrbApplies =
     Boolean(attackerHeld?.lifeOrb) && !(isFixedDamage && dmg === 0);
-  const lifeOrbRecoilToAttacker =
-    lifeOrbApplies && !attackerMagicGuard ? 1 : undefined;
-  const lifeOrbNote = lifeOrbApplies
-    ? attackerMagicGuard
-      ? 'Assorbisfera: danno bloccato da Magicscudo!'
-      : 'Assorbisfera: attaccante subisce 1 danno!'
-    : undefined;
+  let lifeOrbRecoilToAttacker: number | undefined;
+  let lifeOrbNote: string | undefined;
+  if (lifeOrbApplies) {
+    if (attackerMagicGuard) {
+      lifeOrbNote = 'Assorbisfera: danno da Contraccolpo bloccato da Magicscudo!';
+    } else if (rolledSuccesses > 0) {
+      const recoil = rollRecoilDamage(rolledSuccesses, rng);
+      lifeOrbRecoilToAttacker = recoil.recoilDamage;
+      lifeOrbNote =
+        recoil.recoilDamage > 0
+          ? `Assorbisfera (Contraccolpo ${rolledSuccesses} d6): attaccante subisce ${recoil.recoilDamage} ${recoil.recoilDamage === 1 ? 'danno' : 'danni'}!`
+          : `Assorbisfera (Contraccolpo ${rolledSuccesses} d6): 0 danni all'attaccante.`;
+    } else {
+      lifeOrbRecoilToAttacker = 0;
+      lifeOrbNote =
+        'Assorbisfera (Contraccolpo): 0 successi danno → 0 danni di contraccolpo.';
+    }
+  }
 
   // B.4: Fantasmanto (Disguise) & Gelofaccia (Ice Face)
   let setDisguiseBroken: boolean | undefined;
@@ -2077,14 +2127,14 @@ export function resolveDamageRollWithDice(
         target: input.defender,
         source: input.defender,
         stat: 'strength',
-        delta: 2,
+        delta: 1,
         isSelfInflicted: true,
       });
       const spcRes = resolveStatChangeWithAbilities({
         target: input.defender,
         source: input.defender,
         stat: 'special',
-        delta: 2,
+        delta: 1,
         isSelfInflicted: true,
       });
       if (strRes.effectiveDelta !== 0) {

@@ -37,9 +37,10 @@ export const HELD_ITEM_EFFECTS: Record<string, HeldItemEffect> = {
   avanzi: { leftovers: true },
   focalnastro: { focusSash: true },
   assorbisfera: { lifeOrb: true, bonusDamageDice: 2 },
-  bendascelta: { bonusStrength: 2 },
-  occhialiscelta: { bonusSpecial: 2 },
-  stolascelta: { bonusInitiative: 3 },
+  bendascelta: { choiceItemKind: 'band' },
+  lentiscelta: { choiceItemKind: 'specs' },
+  occhialiscelta: { choiceItemKind: 'specs' },
+  stolascelta: { choiceItemKind: 'scarf', bonusInitiative: 3 },
   'corpetto-assalto': { bonusSpDefense: 2 },
   bitorzolelmo: { rockyHelmet: true },
   'scarponi-robust': { heavyDutyBoots: true },
@@ -58,9 +59,12 @@ export const HELD_ITEM_EFFECTS: Record<string, HeldItemEffect> = {
   fangopece: { blackSludge: true },
   bandana: { focusBand: true },
   grandilente: { wideLens: true },
+  grandelente: { wideLens: true },
+  visierantisabbia: { safetyGoggles: true },
+  visierafiltrante: { safetyGoggles: true },
 
   // Strumenti Evolutivi da Scambio
-  'roccia-di-re': { tradeEvolutionItem: true },
+  'roccia-di-re': { tradeEvolutionItem: true, kingsRock: true },
   elettrorizzatore: { tradeEvolutionItem: true },
   magmatore: { tradeEvolutionItem: true },
   copertura: { tradeEvolutionItem: true },
@@ -449,6 +453,7 @@ export function tryTriggerMentalHerb(
 
 export const CHOICE_ITEM_IDS = new Set([
   'bendascelta',
+  'lentiscelta',
   'occhialiscelta',
   'stolascelta',
 ]);
@@ -518,7 +523,7 @@ export function getHeldItemBattleMetadata(
     smokeBallGuaranteedEscape: Boolean(effect?.smokeBall),
     weatherRock,
     weatherBonusRounds,
-    isChoiceItem: CHOICE_ITEM_IDS.has(heldItemId),
+    isChoiceItem: CHOICE_ITEM_IDS.has(heldItemId) || Boolean(effect?.choiceItemKind),
     isAssaultVest: heldItemId === 'corpetto-assalto',
   };
 }
@@ -546,17 +551,27 @@ export function getHeldItemWarnings(
   const itemName = itemsMap?.[heldId]?.nameIt ?? heldId;
 
   if (meta.isChoiceItem) {
+    const effect = getHeldItemEffect(heldId, itemsMap);
+    const kind = effect?.choiceItemKind;
+    const chosenEffectLabel =
+      kind === 'band'
+        ? '+3 Potenza alla mossa Fisica scelta'
+        : kind === 'specs'
+          ? '+3 Potenza alla mossa Speciale scelta'
+          : kind === 'scarf'
+            ? 'Reazione 5 alla mossa scelta'
+            : '+3 Potenza alla mossa scelta';
     if (
       pokemon.choiceLockedMoveId &&
       move &&
       move.id !== pokemon.choiceLockedMoveId
     ) {
       warnings.push(
-        `${itemName}: ${pokemon.nickname} è vincolato alla mossa "${pokemon.choiceLockedMoveId}" finché non viene sostituito.`,
+        `${itemName}: ${pokemon.nickname} ha scelto "${pokemon.choiceLockedMoveId}" (${chosenEffectLabel}); le altre mosse d'attacco subiscono −3 Potenza finché non viene sostituito.`,
       );
     } else if (!pokemon.choiceLockedMoveId && move) {
       warnings.push(
-        `${itemName}: usare ${move.nameIt} vincolerà ${pokemon.nickname} a questa mossa fino alla sostituzione.`,
+        `${itemName}: scegliere ${move.nameIt} assegnerà ${chosenEffectLabel} e −3 Potenza alle altre mosse d'attacco fino alla sostituzione.`,
       );
     }
   }

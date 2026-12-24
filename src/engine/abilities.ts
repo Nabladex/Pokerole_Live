@@ -1081,22 +1081,47 @@ export function resolveStatChangeWithAbilities(
 export interface PriorityReactionCheckResult {
   canReact: boolean;
   abilityId?: 'burla' | 'aliraffica';
+  itemId?: 'stolascelta';
+  reactionPriority?: number;
   targetImmune?: boolean;
   reasonIt?: string;
 }
 
 /**
- * Checks whether a move gains Reazione 1 / Priority Reaction from Burla (Support)
- * or Aliraffica (Flying, checking full HP condition when maxHp is provided).
+ * Checks whether a move gains Priority Reaction from Stolascelta (Reazione 5 on
+ * the chosen move), Burla (Reazione 1 on Support), or Aliraffica (Reazione 1 on
+ * Flying at full HP when maxHp is provided).
  * Also flags Dark-type immunity against opponent Prankster Support moves.
  */
 export function canUseMoveAsPriorityReaction(
-  pokemon: Pick<PokemonInstance, 'abilityId' | 'volatileAbilityId' | 'currentHp'> & {
-    maxHp?: number;
-  },
-  move: Pick<MoveData, 'category' | 'type'>,
+  pokemon: Pick<PokemonInstance, 'abilityId' | 'volatileAbilityId' | 'currentHp'> &
+    Partial<
+      Pick<
+        PokemonInstance,
+        'heldItem' | 'itemKnockedOff' | 'itemConsumedInBattle' | 'choiceLockedMoveId'
+      >
+    > & {
+      maxHp?: number;
+    },
+  move: Pick<MoveData, 'category' | 'type'> & Partial<Pick<MoveData, 'id'>>,
   targetTypes?: readonly PokemonType[],
 ): PriorityReactionCheckResult {
+  if (
+    pokemon.heldItem &&
+    !pokemon.itemKnockedOff &&
+    !pokemon.itemConsumedInBattle &&
+    pokemon.heldItem.trim().toLowerCase() === 'stolascelta' &&
+    pokemon.choiceLockedMoveId &&
+    move.id &&
+    move.id === pokemon.choiceLockedMoveId
+  ) {
+    return {
+      canReact: true,
+      itemId: 'stolascelta',
+      reactionPriority: 5,
+      reasonIt: 'Stolascelta: la mossa scelta ottiene Reazione 5.',
+    };
+  }
   const ab = getEffectiveAbilityId(pokemon);
   if (ab === 'burla' && move.category === 'Support') {
     const targetIsDark = Boolean(targetTypes?.includes('Dark'));
@@ -1111,6 +1136,7 @@ export function canUseMoveAsPriorityReaction(
     return {
       canReact: true,
       abilityId: 'burla',
+      reactionPriority: 1,
       reasonIt: 'Burla: la mossa di Supporto ottiene Reazione 1.',
     };
   }
@@ -1125,6 +1151,7 @@ export function canUseMoveAsPriorityReaction(
     return {
       canReact: true,
       abilityId: 'aliraffica',
+      reactionPriority: 1,
       reasonIt: 'Aliraffica: la mossa di Tipo Volante ottiene Reazione 1.',
     };
   }
@@ -1383,6 +1410,7 @@ export function getTypeRedirectAbility(
 }
 
 const SAFETY_GOGGLES_SLUGS = new Set([
+  'visierantisabbia',
   'visierafiltrante',
   'safety-goggles',
   'safety_goggles',

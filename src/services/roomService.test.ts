@@ -1918,8 +1918,8 @@ describe('alpha-2.3.S Blocco D - Store & Transazioni Live Mosse, Abilità e Ogge
     const afterWp = (resWp.firestoreFields.wildRoster as PokemonInstance[])[0];
     expect(afterWp.heldItem).toBeUndefined();
     expect(afterWp.itemConsumedInBattle).toBe(true);
-    expect(resWp.nextArena.defenderModifiers.strength).toBe(2);
-    expect(resWp.nextArena.defenderModifiers.special).toBe(2);
+    expect(resWp.nextArena.defenderModifiers.strength).toBe(1);
+    expect(resWp.nextArena.defenderModifiers.special).toBe(1);
     expect(hasUndefinedDeep(resWp.firestoreFields)).toBe(false);
   });
 
