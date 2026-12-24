@@ -308,6 +308,7 @@ function sanitizeCapturedPokemon(wildPokemon: PokemonInstance): PokemonInstance 
   delete cleaned.bladeFormeActive;
   delete cleaned.emergencyExitTriggered;
   delete cleaned.sturdyUsedThisScene;
+  delete cleaned.hitByCatastrofeThisBattle;
   delete cleaned.lastDamageTakenThisRound;
   return cleaned;
 }

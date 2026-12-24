@@ -471,6 +471,7 @@ export function computeSelectedMoveFormulaPills(params: {
       move: selectedMove,
       attacker,
       defender,
+      defenderSpecies,
     });
     if (special) {
       pills.push({
