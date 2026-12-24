@@ -1,6 +1,7 @@
 import type {
   ActiveTransformation,
   BattlefieldState,
+  DefenseRuleMode,
   DetailedStatModifiers,
   ItemData,
   MoveData,
@@ -225,9 +226,11 @@ export interface SpecialFixedDamageResult {
   kind: 'fixed' | 'fractional' | 'endeavor' | 'ohko' | 'rank-pool' | 'reaction-pool';
   fixedDamage?: number;
   dicePoolOverride?: number;
+  maxDamageCap?: number;
   ignoreDefenses: boolean;
   ignoreAllImmunities?: boolean;
   applyLethalDamage?: number;
+  warningIt?: string;
   labelIt: string;
 }
 
@@ -236,12 +239,6 @@ const OHKO_MOVE_IDS = new Set([
   'perforcorno',
   'abisso',
   'purogelo',
-]);
-
-const FRACTIONAL_HALF_MOVE_IDS = new Set([
-  'superzanna',
-  'ira-della-natura',
-  'catastrofe',
 ]);
 
 const RANK_SCALED_MOVE_IDS = new Set([
@@ -272,10 +269,28 @@ export function resolveSpecialDamageFormula(input: {
   move: MoveData;
   attacker: PokemonInstance;
   defender: PokemonInstance;
+  defenderMaxHp?: number;
+  defenderSpecies?: PokemonSpecies;
+  defenseMode?: DefenseRuleMode;
+  alreadyHitByRuination?: boolean;
+  ignoreRuinationLimit?: boolean;
   lastDamageTaken?: LastDamageTakenRecord;
 }): SpecialFixedDamageResult | null {
   const id = normMoveId(input.move.id);
   const { attacker, defender } = input;
+
+  const resolvedDefenderMaxHp =
+    typeof input.defenderMaxHp === 'number' &&
+    Number.isFinite(input.defenderMaxHp) &&
+    input.defenderMaxHp > 0
+      ? Math.floor(input.defenderMaxHp)
+      : input.defenderSpecies
+        ? calculateDerivedStats(
+            defender,
+            input.defenderSpecies,
+            input.defenseMode ?? 'videogame',
+          ).maxHp
+        : Math.max(0, defender.currentHp);
 
   if (id === 'sonicboom') {
     return {
@@ -306,23 +321,87 @@ export function resolveSpecialDamageFormula(input: {
     };
   }
 
-  if (FRACTIONAL_HALF_MOVE_IDS.has(id)) {
-    const half = Math.max(1, Math.floor(Math.max(0, defender.currentHp) / 2));
+  if (id === 'superzanna') {
+    const pool = Math.min(
+      10,
+      Math.max(1, Math.floor(Math.max(0, defender.currentHp) / 2)),
+    );
     return {
       kind: 'fractional',
-      fixedDamage: half,
+      dicePoolOverride: pool,
       ignoreDefenses: true,
-      labelIt: `${input.move.nameIt}: ${half} danni fissi (½ PS attuali)`,
+      labelIt: `${input.move.nameIt}: ${pool} d6 Tipo Normale (½ PS rimanenti, max 10, ignora Difese)`,
+    };
+  }
+
+  if (id === 'ira-della-natura') {
+    if (defender.currentHp <= 1) {
+      return {
+        kind: 'fractional',
+        fixedDamage: 0,
+        ignoreDefenses: true,
+        labelIt: `${input.move.nameIt} — Fallisce: il bersaglio ha ${defender.currentHp <= 0 ? '0' : '1'} PS rimanente.`,
+      };
+    }
+    const pool = Math.min(10, Math.floor(defender.currentHp / 2));
+    return {
+      kind: 'fractional',
+      dicePoolOverride: pool,
+      ignoreDefenses: true,
+      labelIt: `${input.move.nameIt}: ${pool} d6 (½ PS rimanenti per difetto, max 10, ignora Difese)`,
+    };
+  }
+
+  if (id === 'catastrofe') {
+    const alreadyHit = Boolean(
+      input.alreadyHitByRuination ?? defender.hitByCatastrofeThisBattle,
+    );
+    if (alreadyHit && !input.ignoreRuinationLimit) {
+      return {
+        kind: 'fractional',
+        fixedDamage: 0,
+        ignoreDefenses: true,
+        labelIt: `${input.move.nameIt} — Fallisce: il bersaglio è già stato colpito da Catastrofe in questa lotta.`,
+      };
+    }
+    const pool = Math.max(1, resolvedDefenderMaxHp);
+    const warningIt =
+      alreadyHit && input.ignoreRuinationLimit
+        ? '⚠️ Override Master: bersaglio già colpito da Catastrofe in questa lotta.'
+        : undefined;
+    return {
+      kind: 'fractional',
+      dicePoolOverride: pool,
+      ignoreDefenses: true,
+      ...(warningIt ? { warningIt } : {}),
+      labelIt: `${input.move.nameIt}: ${pool} d6 (PS totali del bersaglio, ignora Difese)${warningIt ? ` [${warningIt}]` : ''}`,
     };
   }
 
   if (id === 'rimonta') {
-    const diff = Math.max(0, defender.currentHp - attacker.currentHp);
+    const pool = Math.min(
+      10,
+      Math.max(0, resolvedDefenderMaxHp - Math.max(0, attacker.currentHp)),
+    );
+    const maxDamageCap = Math.max(
+      0,
+      Math.max(0, defender.currentHp) - Math.max(0, attacker.currentHp),
+    );
+    if (pool <= 0) {
+      return {
+        kind: 'endeavor',
+        fixedDamage: 0,
+        maxDamageCap: 0,
+        ignoreDefenses: true,
+        labelIt: `Rimonta — Fallisce: i PS attuali dell'attaccante sono pari o superiori ai PS massimi del bersaglio.`,
+      };
+    }
     return {
       kind: 'endeavor',
-      fixedDamage: diff,
+      dicePoolOverride: pool,
+      maxDamageCap,
       ignoreDefenses: true,
-      labelIt: `Rimonta: ${diff} danni (porta i PS del bersaglio pari a quelli dell'attaccante)`,
+      labelIt: `Rimonta: ${pool} d6 Tipo Normale (PS max bersaglio − PS attaccante, max 10, cap ${maxDamageCap} danni, ignora Difese)`,
     };
   }
 
@@ -565,7 +644,7 @@ export function resolveDynamicMoveBonus(input: {
     }
   }
 
-  if (id === 'vendetta' || id === 'valanga') {
+  if (id === 'vendetta' || id === 'slavina') {
     if (attacker.lastDamageTakenThisRound && attacker.lastDamageTakenThisRound.amount > 0) {
       bonusDice += 2;
       notes.push(`${move.nameIt} (+2 danno subito nel Round)`);
@@ -588,6 +667,7 @@ export interface SpecialPostMoveFieldResult {
   clearAttackerHazards: boolean;
   clearAllHazards: boolean;
   clearAllScreens: boolean;
+  clearTerrain: boolean;
   clearAttackerTrapped: boolean;
   clearAttackerLeechSeed: boolean;
   resetAllStatModifiers: boolean;
@@ -595,6 +675,7 @@ export interface SpecialPostMoveFieldResult {
   setAttackerTailwindRounds: number;
   applyLeechSeedToDefender: boolean;
   applyCurseToDefender: boolean;
+  markDefenderHitByCatastrofe: boolean;
   attackerSelfHpCost: number;
   attackerStatChanges: Partial<StatModifiers>;
   eventsIt: string[];
@@ -646,6 +727,7 @@ export function resolveSpecialPostMoveEffects(input: {
     clearAttackerHazards: false,
     clearAllHazards: false,
     clearAllScreens: false,
+    clearTerrain: false,
     clearAttackerTrapped: false,
     clearAttackerLeechSeed: false,
     resetAllStatModifiers: false,
@@ -653,6 +735,7 @@ export function resolveSpecialPostMoveEffects(input: {
     setAttackerTailwindRounds: 0,
     applyLeechSeedToDefender: false,
     applyCurseToDefender: false,
+    markDefenderHitByCatastrofe: false,
     attackerSelfHpCost: 0,
     attackerStatChanges: {},
     eventsIt: [],
@@ -660,18 +743,22 @@ export function resolveSpecialPostMoveEffects(input: {
 
   if (id === 'rapigiro') {
     result.clearAttackerHazards = true;
+    result.clearTerrain = true;
     result.clearAttackerTrapped = true;
     result.clearAttackerLeechSeed = true;
     result.attackerStatChanges = { dexterity: 1 };
     result.eventsIt.push(
-      `Rapigiro rimuove Trappole, Intrappolamento e Parassiseme dal lato di ${attacker.nickname} (+1 Destrezza).`,
+      `Rapigiro rimuove Trappole, Campi (Terrain), Intrappolamento e Parassiseme dal lato di ${attacker.nickname} (+1 Destrezza).`,
     );
   } else if (id === 'scacciabruma') {
     result.clearAllHazards = true;
     result.clearAllScreens = true;
+    result.clearTerrain = true;
     result.eventsIt.push(
-      'Scacciabruma rimuove tutti gli Schermi e le Trappole dal Campo di Lotta.',
+      'Scacciabruma rimuove tutti gli Schermi, le Trappole e i Campi (Terrain) dal Campo di Lotta.',
     );
+  } else if (id === 'catastrofe') {
+    result.markDefenderHitByCatastrofe = true;
   } else if (id === 'nube') {
     result.resetAllStatModifiers = true;
     result.eventsIt.push(
@@ -699,18 +786,16 @@ export function resolveSpecialPostMoveEffects(input: {
       );
     }
   } else if (id === 'panciamburo') {
-    const cost = Math.floor(resolvedAttackerMaxHp / 2);
-    if (attacker.currentHp > cost) {
-      result.attackerSelfHpCost = cost;
-      result.attackerStatChanges = { strength: 3 };
-      result.eventsIt.push(
-        `Panciamburo: ${attacker.nickname} sacrifica ${cost} PS e aumenta la Forza di +3!`,
-      );
-    } else {
-      result.eventsIt.push(
-        `Panciamburo fallisce: ${attacker.nickname} non ha PS sufficienti.`,
-      );
-    }
+    const damageDicePool = Math.max(1, Math.floor(resolvedAttackerMaxHp / 2));
+    const selfDamageRoll = rollDicePool(
+      damageDicePool,
+      input.rng ?? Math.random,
+    );
+    result.attackerSelfHpCost = selfDamageRoll.successes;
+    result.attackerStatChanges = { strength: 3 };
+    result.eventsIt.push(
+      `Panciamburo: ${attacker.nickname} tira ${damageDicePool} d6 di danno neutrale a sé stesso (${selfDamageRoll.successes} ${selfDamageRoll.successes === 1 ? 'danno subito' : 'danni subiti'}) e aumenta la Forza di +3!`,
+    );
   } else if (id === 'gettaguscio') {
     result.attackerStatChanges = {
       strength: 2,

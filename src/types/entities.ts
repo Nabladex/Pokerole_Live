@@ -84,6 +84,7 @@ export interface PokemonInstance {
   bladeFormeActive?: boolean;
   emergencyExitTriggered?: boolean;
   sturdyUsedThisScene?: boolean;
+  hitByCatastrofeThisBattle?: boolean;
   lastDamageTakenThisRound?: {
     amount: number;
     category: 'physical' | 'special';

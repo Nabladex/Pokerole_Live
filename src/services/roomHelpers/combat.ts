@@ -403,6 +403,10 @@ export function resolveCombatHitResolutionState(params: {
       bf = { ...bf, attackerHazards: [], defenderHazards: [] };
       bfDirty = true;
     }
+    if (post.clearTerrain) {
+      bf = { ...bf, terrain: 'none', terrainRoundsLeft: 0 };
+      bfDirty = true;
+    }
     if (post.clearAllScreens) {
       bf = { ...bf, attackerScreens: [], defenderScreens: [] };
       bfDirty = true;
@@ -483,6 +487,9 @@ export function resolveCombatHitResolutionState(params: {
         }
         if (post.applyCurseToDefender) {
           defender = { ...defender, isCursed: true };
+        }
+        if (post.markDefenderHitByCatastrofe) {
+          defender = { ...defender, hitByCatastrofeThisBattle: true };
         }
       }
     }

@@ -402,6 +402,8 @@ export function usePlayerArenaController(p: PlayerArenaViewProps) {
       move: p.selectedMove,
       attacker: p.attacker,
       defender: p.defender,
+      defenderMaxHp: p.defenderDerived?.maxHp,
+      defenderSpecies: p.defenderSpecies,
     });
     if (special) {
       const hidesTargetHp =

@@ -909,6 +909,9 @@ export interface DamageInput {
   envChallenge?: EnvChallengeId;
   itemsMap?: Record<string, ItemData>;
   lastDamageTaken?: LastDamageTakenRecord;
+  defenderMaxHp?: number;
+  alreadyHitByRuination?: boolean;
+  ignoreRuinationLimit?: boolean;
 }
 
 export interface DamageBreakdown {
@@ -929,6 +932,8 @@ export interface DamageBreakdown {
   typeEffectiveness: TypeEffectivenessResult;
   formulaText: string;
   fixedDamage?: number;
+  maxDamageCap?: number;
+  warningIt?: string;
   ignoreAllImmunities?: boolean;
   isOhko?: boolean;
   blockedByWindRider?: boolean;
@@ -1017,6 +1022,11 @@ export function calculateDamagePool(
     move,
     attacker,
     defender,
+    defenderMaxHp: input.defenderMaxHp,
+    defenderSpecies,
+    defenseMode,
+    alreadyHitByRuination: input.alreadyHitByRuination,
+    ignoreRuinationLimit: input.ignoreRuinationLimit,
     lastDamageTaken: input.lastDamageTaken,
   });
   const ignoreAllImmunities = Boolean(specialFormula?.ignoreAllImmunities);
@@ -1559,6 +1569,10 @@ export function calculateDamagePool(
     damagePainPenalty,
     typeEffectiveness,
     formulaText,
+    ...(specialFormula?.maxDamageCap !== undefined
+      ? { maxDamageCap: specialFormula.maxDamageCap }
+      : {}),
+    ...(specialFormula?.warningIt ? { warningIt: specialFormula.warningIt } : {}),
     ...(dynamicBonus.knockOffDefenderItem ? { knockOffDefenderItem: true } : {}),
     ...(dynamicBonus.bonusDice !== 0 ? { dynamicBonusDice: dynamicBonus.bonusDice } : {}),
     ...(dynamicBonus.notes.length > 0 ? { dynamicBonusNotes: dynamicBonus.notes } : {}),
@@ -1610,6 +1624,7 @@ export function rollDamage(
   let dmg: number;
   let screenReduction = 0;
   let prismArmorApplied = false;
+  let cappedByMaxDamage = false;
 
   if (isFixedDamage) {
     diceRoll = { dice: [], successes: 0, diceCount: 0 };
@@ -1666,6 +1681,14 @@ export function rollDamage(
     if (defAb === 'prism-armor' && pureTypeModifier > 0 && dmg > 0) {
       dmg = Math.max(1, dmg - 2);
       prismArmorApplied = true;
+    }
+
+    if (
+      breakdown.maxDamageCap !== undefined &&
+      dmg > breakdown.maxDamageCap
+    ) {
+      dmg = Math.max(0, breakdown.maxDamageCap);
+      cappedByMaxDamage = true;
     }
   }
 
@@ -1899,6 +1922,7 @@ export function rollDamage(
     if (screenReduction > 0) parts.push('(−1 Schermo)');
     if (input.shieldReduction) parts.push(`(−${input.shieldReduction} Scudo)`);
     if (prismArmorApplied) parts.push('(−2 Scudoprisma)');
+    if (cappedByMaxDamage) parts.push(`(cap ${breakdown.maxDamageCap} PS)`);
     if (setDisguiseBroken) parts.push('(Fantasmanto rotto)');
     if (setIceFaceBroken) parts.push('(Gelofaccia rotto)');
     if (popDefenderAirBalloon) parts.push('(Palloncino scoppiato)');
@@ -3503,6 +3527,7 @@ export interface PostMoveEffectsInput {
   terrain?: TerrainId;
   chanceResults?: ChanceEffectRoll[];
   itemsMap?: Record<string, ItemData>;
+  rng?: () => number;
 }
 
 export interface PostMoveEffectsResult {
@@ -3531,6 +3556,7 @@ export interface PostMoveEffectsResult {
   clearAttackerHazards?: boolean;
   clearAllHazards?: boolean;
   clearAllScreens?: boolean;
+  clearTerrain?: boolean;
   clearAttackerTrapped?: boolean;
   clearAttackerLeechSeed?: boolean;
   resetAllStatModifiers?: boolean;
@@ -3538,6 +3564,7 @@ export interface PostMoveEffectsResult {
   setAttackerTailwindRounds?: number;
   applyLeechSeedToDefender?: boolean;
   applyCurseToDefender?: boolean;
+  markDefenderHitByCatastrofe?: boolean;
   attackerSelfHpCost?: number;
   attackerStatChanges?: Partial<StatModifiers>;
   defenderStatBoosts?: Partial<StatModifiers>;
@@ -3726,6 +3753,7 @@ export function resolvePostMoveEffects(
     attackerMaxHp: input.attackerMaxHp,
     attackerTransform: input.attackerTransform,
     defenderTransform: input.defenderTransform,
+    rng: input.rng,
   });
 
   // 10. Abilità reattive del difensore su colpo subito (Spargisemi, Sputasabbia, Vento Propizio)
@@ -3908,6 +3936,7 @@ export function resolvePostMoveEffects(
     ...(specialPost.clearAttackerHazards ? { clearAttackerHazards: true } : {}),
     ...(specialPost.clearAllHazards ? { clearAllHazards: true } : {}),
     ...(specialPost.clearAllScreens ? { clearAllScreens: true } : {}),
+    ...(specialPost.clearTerrain ? { clearTerrain: true } : {}),
     ...(specialPost.clearAttackerTrapped ? { clearAttackerTrapped: true } : {}),
     ...(specialPost.clearAttackerLeechSeed ? { clearAttackerLeechSeed: true } : {}),
     ...(specialPost.resetAllStatModifiers ? { resetAllStatModifiers: true } : {}),
@@ -3919,6 +3948,9 @@ export function resolvePostMoveEffects(
       : {}),
     ...(effectiveLeechSeed ? { applyLeechSeedToDefender: true } : {}),
     ...(effectiveCurse ? { applyCurseToDefender: true } : {}),
+    ...(specialPost.markDefenderHitByCatastrofe
+      ? { markDefenderHitByCatastrofe: true }
+      : {}),
     ...(effectiveAttackerSelfHpCost > 0
       ? { attackerSelfHpCost: effectiveAttackerSelfHpCost }
       : {}),

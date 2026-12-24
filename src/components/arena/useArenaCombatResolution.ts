@@ -214,6 +214,11 @@ export function useArenaCombatResolution({
 
     // 3. Terrain, Screens, Entry Hazards & Tailwind
     const bfPatch: Partial<BattlefieldState> = {};
+    if (postRes.clearTerrain) {
+      bfPatch.terrain = 'none';
+      bfPatch.terrainRoundsLeft = 0;
+      setTerrainRoundsLeft(0);
+    }
     if (postRes.nextTerrain) {
       bfPatch.terrain = postRes.nextTerrain;
       setTerrainRoundsLeft(postRes.terrainRounds);
@@ -325,6 +330,9 @@ export function useArenaCombatResolution({
       }
       if (nextDefender && postRes.applyCurseToDefender) {
         nextDefender = { ...nextDefender, isCursed: true };
+      }
+      if (nextDefender && postRes.markDefenderHitByCatastrofe) {
+        nextDefender = { ...nextDefender, hitByCatastrofeThisBattle: true };
       }
     }
 
