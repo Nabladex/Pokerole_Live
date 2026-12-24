@@ -1,11 +1,16 @@
 import { makeCombatantRef } from '../../services/roomHelpers';
 import teamOneSketchImg from '../../assets/corebook/sketches/team-1.webp';
-import { Plus, Radio, Sparkles } from 'lucide-react';
-import { STATUS_LABELS_IT, calculateDerivedStats } from '../../engine';
+import { Plus, Radio, Sparkles, UserRound } from 'lucide-react';
+import {
+  STATUS_LABELS_IT,
+  calculateDerivedStats,
+  calculateTrainerDerivedStats,
+} from '../../engine';
 import type { GameData } from '../../hooks/useGameData';
 import { PokeballIcon, StatusIcon } from '../icons';
 import { PlayerSummarySheet } from '../PlayerSummarySheet';
 import { PokemonSprite } from '../PokemonSprite';
+import { RankBadge } from '../RankBadge';
 import { TypeBadge } from '../TypeBadge';
 import { PHYSICAL_ATTRS, SOCIAL_ATTRS, SKILL_GROUPS, hpFillColor } from './helpers';
 import type { TeamTabCtx } from './useTeamTabController';
@@ -30,6 +35,7 @@ export function SquadraSubTab({ ctx, data }: SquadraSubTabProps) {
     isLive,
     isPokedexAddLocked,
     isSelectedInArena,
+    normalizedTrainer,
     pcBoxBusy,
     roomPlayerId,
     selectedEvolutionReadiness,
@@ -50,6 +56,15 @@ export function SquadraSubTab({ ctx, data }: SquadraSubTabProps) {
     team,
     uiRole,
   } = ctx;
+
+  const trainerDerived = calculateTrainerDerivedStats(
+    normalizedTrainer,
+    activeDefenseMode,
+  );
+  const trainerHp = normalizedTrainer.currentHp ?? trainerDerived.maxHp;
+  const trainerWill = normalizedTrainer.currentWill ?? trainerDerived.maxWill;
+  const trainerName = normalizedTrainer.name.trim() || 'Allenatore';
+  const badgeCount = Math.max(0, normalizedTrainer.badges ?? 0);
 
   return (
     <>
@@ -100,7 +115,46 @@ export function SquadraSubTab({ ctx, data }: SquadraSubTabProps) {
             </div>
           </div>
         ) : (
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
+          <div className="grid grid-cols-1 gap-3 lg:grid-cols-[340px_1fr] lg:items-stretch">
+            {/* Trainer Profile Card (avatar/token placeholder matching Stitch mockup) */}
+            <div
+              aria-label={`Profilo Allenatore ${trainerName}`}
+              className="flex items-center gap-3 rounded-xl border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-3.5 py-2.5 shadow-xs"
+            >
+              <div
+                title="Spazio riservato per foto profilo / token personaggio"
+                className="relative flex h-14 w-14 shrink-0 items-center justify-center rounded-xl border-2 border-[#3C3C3B] bg-[var(--pr-surface-alt)] text-[var(--pr-text-muted)] shadow-inner"
+              >
+                <UserRound className="h-7 w-7 opacity-75" aria-hidden="true" />
+                <span
+                  aria-hidden="true"
+                  className="absolute -bottom-1 -right-1 flex h-4.5 w-4.5 items-center justify-center rounded-full border border-[var(--pr-surface)] bg-[var(--pr-pokedex-red)] text-white shadow-xs"
+                >
+                  <PokeballIcon size={10} />
+                </span>
+              </div>
+              <div className="min-w-0 flex-1 space-y-1.5">
+                <div className="flex flex-wrap items-center justify-between gap-1.5">
+                  <span className="font-display truncate text-sm font-extrabold text-[var(--pr-text)]">
+                    {trainerName}
+                  </span>
+                  <RankBadge rank={normalizedTrainer.rank} size="sm" />
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
+                  <span className="font-mono-num rounded-md bg-[#3C3C3B] px-1.5 py-0.5 font-extrabold text-white">
+                    PS {trainerHp}/{trainerDerived.maxHp}
+                  </span>
+                  <span className="font-mono-num rounded-md bg-[#267D73] px-1.5 py-0.5 font-extrabold text-white">
+                    PV {trainerWill}/{trainerDerived.maxWill}
+                  </span>
+                  <span className="font-medium text-[var(--pr-text-muted)]">
+                    {badgeCount} {badgeCount === 1 ? 'Medaglia' : 'Medaglie'}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
             {team.map((pkmn) => {
               const sp = data.speciesMap[pkmn.speciesId];
               if (!sp) return null;
@@ -232,6 +286,7 @@ export function SquadraSubTab({ ctx, data }: SquadraSubTabProps) {
                 </button>
               );
             })}
+            </div>
           </div>
         )}
       </section>
