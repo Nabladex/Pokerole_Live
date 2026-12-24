@@ -555,30 +555,30 @@ export function ShopBagDialog({ open, onClose, data }: ShopBagDialogProps) {
       onClose={onClose}
       className="pr-dialog max-h-[92dvh] w-[min(96vw,52rem)] overflow-y-auto"
     >
-      <div className="sticky top-0 z-10 border-b border-[var(--pr-border)] bg-[var(--pr-surface-alt)]">
+      <div className="sticky top-0 z-10 border-b border-[#232323] bg-[#3C3C3B] text-white">
         {/* Corebook 3.0 Gold / Crimson Header Ribbon */}
         <div
-          className="h-1 w-full"
+          className="h-[3px] w-full"
           style={{
             background:
-              'linear-gradient(90deg, var(--pr-accent-gold) 0%, var(--pr-accent-crimson) 55%, var(--pr-accent-emerald) 100%)',
+              'linear-gradient(90deg, #D99B26 0%, #B82525 55%, #1E6B40 100%)',
           }}
           aria-hidden="true"
         />
         <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 sm:px-5">
           <div className="flex min-w-0 flex-wrap items-center gap-2.5">
             <ShoppingBag
-              className="h-5 w-5 shrink-0 text-[var(--pr-accent-emerald)]"
+              className="h-5 w-5 shrink-0 text-[#4ADE80]"
               aria-hidden="true"
             />
             <h2
               id={titleId}
-              className="font-display text-base font-bold text-[var(--pr-text)] sm:text-lg"
+              className="font-display text-base font-extrabold text-white sm:text-lg"
             >
               Zaino &amp; Pokémarket
             </h2>
-            <span className="font-mono-num inline-flex items-center gap-1 rounded-lg border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/15 px-2.5 py-0.5 text-xs font-bold text-[var(--pr-accent-gold)]">
-              <Coins className="h-3.5 w-3.5" aria-hidden="true" />
+            <span className="font-mono-num inline-flex items-center gap-1 rounded-lg border border-[#D99B26]/60 bg-[#D99B26]/22 px-2.5 py-0.5 text-xs font-bold text-[#F9EAC7]">
+              <Coins className="h-3.5 w-3.5 text-[#E8B13E]" aria-hidden="true" />
               ₽{trainer.money.toLocaleString('it-IT')}
             </span>
           </div>

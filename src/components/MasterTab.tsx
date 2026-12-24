@@ -1,4 +1,5 @@
 import { SCENE_ENVIRONMENT_LABELS_IT, TIME_OF_DAY_LABELS_IT } from '../engine';
+import salamenceSketchImg from '../assets/corebook/sketches/salamence.webp';
 import { MasterPlayerInspectorDialog } from './MasterPlayerInspectorDialog';
 import { D6SuccessIcon, GymBadgeIcon, PokeballIcon, RankIcon } from './icons';
 import { BellRing, ChevronDown } from 'lucide-react';
@@ -56,7 +57,13 @@ export function MasterTab({ data }: MasterTabProps) {
   } = ctrl;
 
   return (
-    <div className="space-y-4">
+    <div className="pr-sketch-container space-y-4 rounded-2xl p-1 sm:p-2">
+      <img
+        src={salamenceSketchImg}
+        alt=""
+        aria-hidden="true"
+        className="pr-sketch-watermark pr-sketch-subtle pointer-events-none right-0 top-10 hidden w-[420px] max-w-[52%] object-contain sm:block"
+      />
       <MasterStickyHeader {...ctrl} />
 
 

@@ -1,4 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import squirtleSketchImg from '../assets/corebook/sketches/squirtle.webp';
 import {
   CheckCircle2,
   Eye,
@@ -16,6 +17,8 @@ import { useGameStore } from '../store/useGameStore';
 import { useRoomStore } from '../store/useRoomStore';
 import type { PhysicalAttributeKey, PokemonSpecies, PokemonType } from '../types';
 import {
+  COREBOOK_TYPE_COLORS,
+  getContrastTextForHex,
   HpHeartIcon,
   MoveCategoryIcon,
   PokeballIcon,
@@ -341,13 +344,13 @@ export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
       className="pr-dialog m-auto max-h-[92vh] w-[min(96vw,960px)] overflow-y-auto p-0"
     >
       {/* Header sticky */}
-      <div className="sticky top-0 z-10 border-b border-[var(--pr-border)] bg-[var(--pr-surface-alt)]">
+      <div className="sticky top-0 z-10 border-b border-[#232323] bg-[#3C3C3B] text-white">
         {/* Pokédex Crimson Editorial Ribbon */}
         <div
-          className="h-1 w-full"
+          className="h-[3px] w-full"
           style={{
             background:
-              'linear-gradient(90deg, var(--pr-accent-crimson) 0%, var(--pr-accent-crimson) 60%, var(--pr-accent-gold) 100%)',
+              'linear-gradient(90deg, #B82525 0%, #B82525 60%, #D99B26 100%)',
           }}
           aria-hidden="true"
         />
@@ -355,16 +358,16 @@ export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
           <div className="flex min-w-0 items-center gap-2.5">
             <PokeballIcon
               size={22}
-              className="shrink-0 text-[var(--pr-accent-crimson)]"
+              className="shrink-0 text-[#E04646]"
             />
             <div className="min-w-0">
               <h2
                 id={titleId}
-                className="font-display truncate text-base font-bold text-[var(--pr-text)] sm:text-lg"
+                className="font-display truncate text-base font-extrabold text-white sm:text-lg"
               >
                 Pokédex — {targetDisplayName}
               </h2>
-              <p className="text-[11px] text-[var(--pr-text-muted)]">
+              <p className="text-[11px] text-[#D3D3CE]">
                 {stats.totalCount} specie catalogate ·{' '}
                 {isRoomLive ? 'Sincronizzazione Live' : 'Salvataggio Locale'}
               </p>
@@ -476,25 +479,29 @@ export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
           </div>
         )}
 
-        {/* Selected Species Editorial Detail Card */}
-        {selectedSpecies && data && (
-          <div className="pr-card-editorial">
-            <div className="pr-sheet-header text-xs">
+        {/* Selected Species Editorial Detail Card (aligned to Corebook p.138) */}
+        {selectedSpecies && data ? (() => {
+          const primaryTypeColor =
+            COREBOOK_TYPE_COLORS[selectedSpecies.types[0]] ?? '#7D8591';
+          const headerInk = getContrastTextForHex(primaryTypeColor);
+          return (
+          <div className="pr-paper-surface overflow-hidden rounded-xl border-2 border-[var(--pr-border-strong)] bg-[var(--pr-surface)] shadow-md">
+            <div
+              className="flex items-center justify-between gap-2 px-3.5 py-2"
+              style={{
+                backgroundColor: primaryTypeColor,
+                color: headerInk,
+              }}
+            >
               <div className="flex min-w-0 items-center gap-2">
                 <PokeballIcon
-                  size={15}
-                  className={
-                    caughtSet.has(selectedSpecies.id)
-                      ? 'text-[var(--pr-accent-crimson)]'
-                      : seenSet.has(selectedSpecies.id)
-                        ? 'text-[var(--pr-accent-sky)]'
-                        : 'text-[var(--pr-text-subtle)]'
-                  }
+                  size={16}
+                  className="shrink-0 opacity-95"
                 />
-                <span className="font-mono-num text-[var(--pr-text-muted)]">
+                <span className="font-mono-num text-xs font-extrabold opacity-90">
                   #{String(selectedSpecies.dexNumber).padStart(3, '0')}
                 </span>
-                <span className="font-display truncate text-sm font-bold text-[var(--pr-text)]">
+                <span className="font-display truncate text-base font-extrabold tracking-tight">
                   {selectedSpecies.name}
                 </span>
               </div>
@@ -502,7 +509,7 @@ export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
                 type="button"
                 onClick={() => setSelectedSpecies(null)}
                 aria-label="Chiudi dettaglio specie"
-                className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]"
+                className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-black/20 bg-black/15 text-current transition-colors hover:bg-black/25"
               >
                 <X className="h-3.5 w-3.5" aria-hidden="true" />
               </button>
@@ -624,6 +631,20 @@ export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
                 )}
               </div>
             </div>
+          </div>
+          );
+        })() : (
+          <div className="pr-sketch-container pr-paper-surface flex items-center gap-3 rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface-alt)] px-4 py-3 text-xs text-[var(--pr-text-muted)]">
+            <img
+              src={squirtleSketchImg}
+              alt=""
+              aria-hidden="true"
+              className="pr-sketch-watermark pr-sketch-subtle right-2 top-1/2 w-28 -translate-y-1/2 object-contain"
+            />
+            <PokeballIcon size={18} className="shrink-0 text-[var(--pr-pokedex-red)]" />
+            <span>
+              Seleziona una specie dall&apos;elenco per aprire la scheda Pokédex in stile Corebook 3.0.
+            </span>
           </div>
         )}
 

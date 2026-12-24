@@ -1,5 +1,7 @@
 import { useId, useState } from 'react';
 import { Crown, Gamepad2, UserRound } from 'lucide-react';
+import startersSketchImg from '../assets/corebook/sketches/starters.webp';
+import squirtleSketchImg from '../assets/corebook/sketches/squirtle.webp';
 import { isPlaceholderTrainerName } from '../services/roomHelpers';
 import { useGameStore } from '../store/useGameStore';
 import {
@@ -38,41 +40,44 @@ export function WelcomeRoleScreen() {
   return (
     <section
       aria-labelledby="welcome-title"
-      className="relative mx-auto max-w-3xl py-4 sm:py-10"
+      className="pr-sketch-container mx-auto max-w-4xl rounded-3xl px-2 py-4 sm:px-6 sm:py-10"
     >
+      {/* Side paper-sketch watermarks (fade softly into the paper center) */}
+      <img
+        src={startersSketchImg}
+        alt=""
+        aria-hidden="true"
+        className="pr-sketch-watermark pr-sketch-hero pointer-events-none -left-16 top-6 hidden w-72 object-contain md:block"
+      />
+      <img
+        src={squirtleSketchImg}
+        alt=""
+        aria-hidden="true"
+        className="pr-sketch-watermark pr-sketch-hero pointer-events-none -right-14 bottom-2 hidden w-64 object-contain md:block"
+      />
 
       {/* Hero Cover Header */}
-      <div className="pr-card-editorial p-5 text-center sm:p-7">
-        <div
-          className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl border text-[var(--pr-accent-crimson)] shadow-xs"
-          style={{
-            backgroundColor:
-              'color-mix(in oklab, var(--pr-accent-crimson) 12%, var(--pr-surface-alt))',
-            borderColor:
-              'color-mix(in oklab, var(--pr-accent-crimson) 40%, var(--pr-border))',
-          }}
-        >
-          <PokeballIcon size={32} className="shrink-0" />
+      <div className="pr-card-editorial pr-paper-surface mx-auto max-w-3xl overflow-hidden text-center">
+        <div className="bg-[#3C3C3B] px-5 py-3 text-center text-white sm:px-7">
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl border border-white/20 bg-[#B82525] text-white shadow-xs">
+            <PokeballIcon size={28} className="shrink-0" />
+          </div>
+          <p className="mt-2.5 text-[10px] font-bold uppercase tracking-[0.18em] text-[#F9EAC7]">
+            Corebook 3.0 • Edizione Companion
+          </p>
+          <h1
+            id="welcome-title"
+            className="font-display mt-1 text-2xl font-extrabold tracking-tight text-white sm:text-3xl"
+          >
+            Benvenuto in Pokérole 3.0 Companion
+          </h1>
         </div>
-        <p
-          className="mt-3 text-[11px] font-bold uppercase tracking-[0.16em]"
-          style={{
-            color:
-              'color-mix(in oklab, var(--pr-accent-crimson) 82%, var(--pr-text))',
-          }}
-        >
-          Corebook 3.0 • Edizione Companion
-        </p>
-        <h1
-          id="welcome-title"
-          className="font-display mt-1.5 text-2xl font-extrabold tracking-tight text-[var(--pr-text)] sm:text-3xl"
-        >
-          Benvenuto in Pokérole 3.0 Companion
-        </h1>
-        <p className="mx-auto mt-2 max-w-xl text-sm text-[var(--pr-text-muted)]">
-          Inserisci il tuo nome e scegli come vuoi giocare. Potrai cambiare ruolo
-          dalla barra in alto quando non sei in una Stanza Live.
-        </p>
+        <div className="px-5 py-3.5 sm:px-7">
+          <p className="mx-auto max-w-xl text-sm text-[var(--pr-text-muted)]">
+            Inserisci il tuo nome e scegli come vuoi giocare. Potrai cambiare ruolo
+            dalla barra in alto quando non sei in una Stanza Live.
+          </p>
+        </div>
       </div>
 
       {/* Trainer Name Input Card */}

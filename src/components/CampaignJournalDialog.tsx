@@ -124,22 +124,15 @@ export function CampaignJournalDialog({
               'linear-gradient(90deg, var(--pr-accent-gold) 0%, var(--pr-accent-crimson) 55%, var(--pr-accent-sky) 100%)',
           }}
         />
-        <div className="pr-sheet-header px-4 py-3">
+        <div className="flex items-center justify-between gap-2 border-b border-[#232323] bg-[#3C3C3B] px-4 py-3 text-white">
           <div className="flex min-w-0 items-center gap-2.5">
-            <div
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border"
-              style={{
-                borderColor: 'color-mix(in oklab, var(--pr-accent-gold) 45%, transparent)',
-                backgroundColor: 'color-mix(in oklab, var(--pr-accent-gold) 14%, transparent)',
-                color: 'var(--pr-accent-gold)',
-              }}
-            >
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#E8B13E]/50 bg-[#D99B26]/20 text-[#F9EAC7]">
               <ScrollText className="h-5 w-5" aria-hidden="true" />
             </div>
             <div className="min-w-0">
               <h2
                 id={titleId}
-                className="font-display truncate text-base font-bold text-[var(--pr-text)]"
+                className="font-display truncate text-base font-extrabold text-white"
               >
                 Diario &amp; Bacheca di Campagna
               </h2>

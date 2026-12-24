@@ -326,13 +326,13 @@ export function TrainerDialog({ open, onClose }: TrainerDialogProps) {
       onClose={onClose}
       className="pr-dialog max-h-[92dvh] w-[min(96vw,48rem)] overflow-y-auto"
     >
-      <div className="sticky top-0 z-10 border-b border-[var(--pr-border)] bg-[var(--pr-surface-alt)]">
+      <div className="sticky top-0 z-10 border-b border-[#232323] bg-[#3C3C3B] text-white">
         {/* Corebook 3.0 Chapter Ribbon */}
         <div
-          className="h-1 w-full"
+          className="h-[3px] w-full"
           style={{
             background:
-              'linear-gradient(90deg, var(--pr-accent-crimson) 0%, var(--pr-accent-gold) 52%, var(--pr-accent-teal) 100%)',
+              'linear-gradient(90deg, #B82525 0%, #D99B26 52%, #267D73 100%)',
           }}
           aria-hidden="true"
         />
@@ -340,16 +340,16 @@ export function TrainerDialog({ open, onClose }: TrainerDialogProps) {
           <div className="flex min-w-0 items-center gap-2.5">
             <PokeballIcon
               size={22}
-              className="shrink-0 text-[var(--pr-accent-crimson)]"
+              className="shrink-0 text-[#E04646]"
             />
             <div className="min-w-0">
               <h2
                 id={titleId}
-                className="font-display truncate text-base font-bold text-[var(--pr-text)] sm:text-lg"
+                className="font-display truncate text-base font-extrabold text-white sm:text-lg"
               >
                 Scheda Allenatore
               </h2>
-              <p className="text-[11px] text-[var(--pr-text-muted)]">
+              <p className="text-[11px] text-[#D3D3CE]">
                 Corebook 3.0 · {trainer.name || 'Allenatore'}
               </p>
             </div>

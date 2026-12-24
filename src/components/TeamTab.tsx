@@ -1,4 +1,5 @@
 import { Archive, Plus, Radio, SlidersHorizontal, Sparkles, X } from 'lucide-react';
+import teamOneSketchImg from '../assets/corebook/sketches/team-1.webp';
 import { HpHeartIcon, PokeballIcon } from './icons';
 import { AddPokemonModal } from './team/AddPokemonModal';
 import { EggsDaycareSubTab } from './team/EggsDaycareSubTab';
@@ -43,32 +44,38 @@ export function TeamTab({ data }: TeamTabProps) {
   } = ctx;
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+    <div className="pr-sketch-container space-y-6 rounded-2xl p-1 sm:p-2">
+      <img
+        src={teamOneSketchImg}
+        alt=""
+        aria-hidden="true"
+        className="pr-sketch-watermark pr-sketch-subtle pointer-events-none right-0 top-4 hidden w-[360px] max-w-[48%] object-contain sm:block"
+      />
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#232323] bg-[#3C3C3B] px-4 py-3 text-white shadow-sm">
         <div>
-          <h1 className="font-display flex items-center gap-2 text-2xl font-bold tracking-tight text-[var(--pr-text)]">
+          <h1 className="font-display flex items-center gap-2 text-xl font-extrabold tracking-tight text-white sm:text-2xl">
             <PokeballIcon
               size={22}
-              className="shrink-0 text-[var(--pr-accent-crimson)]"
+              className="shrink-0 text-[#E04646]"
             />
             <span>Squadra &amp; Schede Pokémon</span>
           </h1>
-          <p className="text-sm text-[var(--pr-text-muted)]">
+          <p className="text-xs text-[#D3D3CE]">
             Gestisci la tua squadra (max 6), distribuisci i punti nel rispetto
             dei limiti di specie e sali di Rango in un clic.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex items-stretch overflow-hidden rounded-[var(--pr-radius-btn)] border border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-accent-emerald)]/12">
+          <div className="inline-flex items-stretch overflow-hidden rounded-[var(--pr-radius-btn)] border border-[#4ADE80]/45 bg-[#1E6B40]/35">
             <button
               type="button"
               disabled={centerBusy || (team.length === 0 && (!centerIncludePcBox || box.length === 0))}
               onClick={() => void handlePokemonCenterHeal()}
-              className="inline-flex min-h-10 items-center gap-1.5 px-3 py-2 text-sm font-semibold text-[var(--pr-accent-emerald)] transition-colors hover:bg-[var(--pr-accent-emerald)]/20 disabled:cursor-not-allowed disabled:opacity-50"
+              className="inline-flex min-h-10 items-center gap-1.5 px-3 py-2 text-sm font-bold text-[#F1F1F3] transition-colors hover:bg-[#1E6B40]/60 disabled:cursor-not-allowed disabled:opacity-50"
               title="Cura al 100% PS, PV, stati alterati e Danni Letali"
             >
-              <HpHeartIcon size={15} className="shrink-0" />
+              <HpHeartIcon size={15} className="shrink-0 text-[#4ADE80]" />
               <span>{centerBusy ? 'Cura in corso...' : 'Centro Pokémon'}</span>
             </button>
             <button
@@ -77,7 +84,7 @@ export function TeamTab({ data }: TeamTabProps) {
               aria-expanded={centerOptionsOpen}
               aria-label="Opzioni Centro Pokémon"
               title="Opzioni Centro Pokémon (Box PC e Pietrachiave)"
-              className="inline-flex min-h-10 items-center border-l border-[var(--pr-accent-emerald)]/35 px-2.5 text-[var(--pr-accent-emerald)] transition-colors hover:bg-[var(--pr-accent-emerald)]/20"
+              className="inline-flex min-h-10 items-center border-l border-[#4ADE80]/35 px-2.5 text-[#F1F1F3] transition-colors hover:bg-[#1E6B40]/60"
             >
               <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
             </button>
