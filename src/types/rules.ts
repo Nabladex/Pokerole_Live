@@ -541,6 +541,13 @@ export const DEFAULT_MANUAL_NEW_DAY_OPTIONS: ManualNewDayOptions = {
   triggerPickup: true,
 };
 
+export interface ExpiredVitaminSummary {
+  pokemonId: string;
+  pokemonName: string;
+  itemId: string;
+  target: string;
+}
+
 export interface ManualNewDayTrainerOutcome {
   trainerName: string;
   restApplied: boolean;
@@ -552,6 +559,8 @@ export interface ManualNewDayTrainerOutcome {
   daycarePaByPokemonId: Record<string, number>;
   readyToHatchEggIds: string[];
   regeneratorHealedByPokemonId: Record<string, number>;
+  expiredVitamins?: ExpiredVitaminSummary[];
+  healLocksClearedCount?: number;
   warningsIt: string[];
 }
 
@@ -563,6 +572,8 @@ export interface ManualNewDayReport {
   honeyGatherPokedollars: number;
   daycarePaByPokemonId: Record<string, number>;
   rationsConsumed: number;
+  expiredVitamins?: ExpiredVitaminSummary[];
+  healLocksClearedCount?: number;
   warningsIt: string[];
   trainerOutcome: ManualNewDayTrainerOutcome;
 }

@@ -155,6 +155,7 @@ import {
   getBallConsumptionDelta,
   getDisobedienceStatus,
   getDynamaxMoveNameIt,
+  getEffectiveAttributeMax,
   getEntryAbilityPrompt,
   getEvolutionReadiness,
   getInventoryCount,
@@ -243,6 +244,7 @@ import {
   advanceTurn,
   startNextRoundInTracker,
   buildBattleVictorySummary,
+  calculateBattleTrainingPoints,
   checkOutOfRangeIntangibility,
   cleanPokemonAfterBattle,
   createTrainerTurnEntry,
@@ -1367,12 +1369,12 @@ describe('Blocco 2: Items Catalog, Pokémarket, Bag Usage & Held Items in Combat
     let trainer = normalizeTrainer({ money: 1000, inventory: {} });
     const bought = buyItem(trainer, itemsMap.pozione, 2);
     expect(bought.ok).toBe(true);
-    expect(bought.updatedTrainer.money).toBe(400);
+    expect(bought.updatedTrainer.money).toBe(200);
     expect(getInventoryCount(bought.updatedTrainer, 'pozione')).toBe(2);
 
     const sold = sellItem(bought.updatedTrainer, itemsMap.pozione, 1);
     expect(sold.ok).toBe(true);
-    expect(sold.updatedTrainer.money).toBe(550);
+    expect(sold.updatedTrainer.money).toBe(400);
     expect(getInventoryCount(sold.updatedTrainer, 'pozione')).toBe(1);
 
     trainer = sold.updatedTrainer;
@@ -4304,17 +4306,40 @@ describe('alpha-2.2.S - Flusso Lotta Zero Clic', () => {
     const runAwayTrapped = makeMon({ nickname: 'Eevee', trappedRounds: 2, abilityId: 'fugafacile' });
     expect(evaluateWildEscape(runAwayTrapped, opp).autoEscapeSource).toBe('run-away');
 
-    // Disobbedienza
+    // Disobbedienza (Corebook 3.0 ITA pp. 29, 110)
     const trainer = { name: 'Ash', rank: 'starter' as const, insight: 2 };
-    const highRankMon = makeMon({ nickname: 'Charizard', rank: 'advanced', loyalty: 2 });
-    const info = getCombatDisobedienceInfo(highRankMon, trainer);
-    expect(info.requiresCheck).toBe(true);
-    expect(info.rankGap).toBeGreaterThan(0);
 
-    const obeyRoll = rollCombatDisobedienceCheck(highRankMon, trainer, () => 0.99);
+    // +1 Rango (Scarsa Obbedienza): tira sola Lealtà contro Difficoltà 3
+    const plusOneMon = makeMon({ nickname: 'Charmeleon', rank: 'rookie', loyalty: 3 });
+    const plusOneInfo = getCombatDisobedienceInfo(plusOneMon, trainer);
+    expect(plusOneInfo.requiresCheck).toBe(true);
+    expect(plusOneInfo.rankGap).toBe(1);
+    expect(plusOneInfo.dicePool).toBe(3);
+    expect(plusOneInfo.difficulty).toBe(3);
+
+    const obeyRoll = rollCombatDisobedienceCheck(plusOneMon, trainer, () => 0.99);
     expect(obeyRoll.obeys).toBe(true);
-    const failRoll = rollCombatDisobedienceCheck(highRankMon, trainer, () => 0.01);
+    expect(obeyRoll.roll?.diceCount).toBe(3);
+    const failRoll = rollCombatDisobedienceCheck(plusOneMon, trainer, () => 0.01);
     expect(failRoll.obeys).toBe(false);
+    expect(failRoll.roll?.diceCount).toBe(3);
+
+    // +2 o più Ranghi (Disobbedienza Estrema): fallimento automatico senza tiro
+    const highRankMon = makeMon({ nickname: 'Charizard', rank: 'advanced', loyalty: 5 });
+    const highInfo = getCombatDisobedienceInfo(highRankMon, trainer);
+    expect(highInfo.requiresCheck).toBe(true);
+    expect(highInfo.rankGap).toBe(3);
+    expect(highInfo.dicePool).toBe(0);
+    expect(highInfo.difficulty).toBe(0);
+
+    let highRankRngCalled = false;
+    const highRoll = rollCombatDisobedienceCheck(highRankMon, trainer, () => {
+      highRankRngCalled = true;
+      return 0.99;
+    });
+    expect(highRoll.obeys).toBe(false);
+    expect(highRoll.roll).toBeUndefined();
+    expect(highRankRngCalled).toBe(false);
   });
 
   it('gestisce Allenatore nel turnTracker e Fine Lotta/PNG in encounters', () => {
@@ -5644,13 +5669,13 @@ describe('alpha-2.3.S Blocco C - Strumenti Reattivi, Vitamine & Evoluzioni Scamb
     expect(protOverride.updatedPokemon.attributes.strength).toBe(4);
     expect(protOverride.updatedPokemon.vitaminBoosts?.strength).toBe(2);
 
-    // PS-Su aumenta maxHp e currentHp
+    // PS-Su aumenta PS Base (+2), maxHp e currentHp (Corebook v3.0 p. 128)
     const derivedBefore = calculateDerivedStats(mon, sp, 'videogame').maxHp;
     const hpUp = applyVitaminToPokemon(trainer, mon, sp, itemsById['ps-su'], 'videogame');
     expect(hpUp.ok).toBe(true);
-    expect(hpUp.updatedPokemon.vitaminHpBonus).toBe(1);
-    expect(calculateDerivedStats(hpUp.updatedPokemon, sp, 'videogame').maxHp).toBe(derivedBefore + 1);
-    expect(hpUp.updatedPokemon.currentHp).toBe(mon.currentHp + 1);
+    expect(hpUp.updatedPokemon.vitaminHpBonus).toBe(2);
+    expect(calculateDerivedStats(hpUp.updatedPokemon, sp, 'videogame').maxHp).toBe(derivedBefore + 2);
+    expect(hpUp.updatedPokemon.currentHp).toBe(mon.currentHp + 2);
   });
 
   it('rileva Evoluzioni da Scambio (Onix, Porygon, Porygon 2) e risolve consumo da heldItem/Zaino o avviso morbido', () => {
@@ -11250,7 +11275,7 @@ describe('Wave 2 — Blocco 2F: Allenatore, TurnTracker, Manovre & Fuori Combatt
     expect(champion.dexterity).toBe(6);
     expect(champion.socialAttributes?.tough).toBe(7);
 
-    // Paralisi -2 Destrezza con pavimento 0 (Corebook p. 90) + isCriticalFailure coerente a Difficoltà 1-2
+    // Paralisi -2 Destrezza con pavimento 0 (Corebook p. 90) + Difficoltà 1-2 sicure (nessun Fallimento Critico, p. 35)
     const paralyzedTrainer = normalizeTrainer({
       name: 'Ash',
       rank: 'rookie',
@@ -11270,7 +11295,7 @@ describe('Wave 2 — Blocco 2F: Allenatore, TurnTracker, Manovre & Fuori Combatt
     expect(trainerDexCheck.attributeValue).toBe(0);
     expect(trainerDexCheck.dicePool).toBe(1);
     expect(trainerDexCheck.succeeded).toBe(false);
-    expect(trainerDexCheck.isCriticalFailure).toBe(true);
+    expect(trainerDexCheck.isCriticalFailure).toBe(false);
 
     const trainerDiff2NormalFail = rollTrainerSkillCheck(
       {
@@ -11301,7 +11326,7 @@ describe('Wave 2 — Blocco 2F: Allenatore, TurnTracker, Manovre & Fuori Combatt
     );
     expect(pikaDex.attributeValue).toBe(0);
     expect(pikaDex.dicePool).toBe(0);
-    expect(pikaDex.isCriticalFailure).toBe(true);
+    expect(pikaDex.isCriticalFailure).toBe(false);
 
     const legacyMon = {
       ...createPokemonFromSpecies(speciesMap.pikachu, 'rookie', movesMap),
@@ -14410,6 +14435,1226 @@ describe('Corebook v3.0 ITA Unified Transformation Combat Resolver & Dynamic Sta
     expect(mods.dynamaxDamageBonusDice).toBe(2);
     expect(mods.zMoveDamageBonusDice).toBe(7);
     expect(mods.totalDamageBonusDice).toBe(9);
+  });
+});
+
+describe('Corebook ITA v3.0 Combat Alignment (Lethal Damage, Clash, Flee, Disobedience)', () => {
+  it('accumulates Lethal Damage on fainted targets, tracks lethal overflow, and preserves 1-HP survival caps [p. 67]', () => {
+    // 1. Fainted target (currentHp === 0) accumulates full incoming damage into lethalDamage even without isLethal
+    const faintedBulba = createPokemonFromSpecies(
+      speciesMap.bulbasaur,
+      'rookie',
+      movesMap,
+    );
+    faintedBulba.currentHp = 0;
+    faintedBulba.lethalDamage = 1;
+
+    const faintedHit = applyDamageToPokemon(
+      faintedBulba,
+      speciesMap.bulbasaur,
+      4,
+      'videogame',
+    );
+    expect(faintedHit.actualDamage).toBe(0);
+    expect(faintedHit.updatedPokemon.currentHp).toBe(0);
+    expect(faintedHit.updatedPokemon.lethalDamage).toBe(5);
+    expect(faintedHit.fainted).toBe(true);
+
+    // 0 damage on fainted target should not mutate undefined lethalDamage
+    const faintedNoDamage = createPokemonFromSpecies(
+      speciesMap.bulbasaur,
+      'rookie',
+      movesMap,
+    );
+    faintedNoDamage.currentHp = 0;
+    const zeroHit = applyDamageToPokemon(
+      faintedNoDamage,
+      speciesMap.bulbasaur,
+      0,
+      'videogame',
+    );
+    expect(zeroHit.updatedPokemon.lethalDamage).toBeUndefined();
+
+    // 2. Conscious target hit by lethal overflow adds full incoming damage to lethalDamage
+    const consciousBulba = createPokemonFromSpecies(
+      speciesMap.bulbasaur,
+      'rookie',
+      movesMap,
+    );
+    consciousBulba.currentHp = 3;
+    const overflowHit = applyDamageToPokemon(
+      consciousBulba,
+      speciesMap.bulbasaur,
+      7,
+      'videogame',
+      { isLethal: true },
+    );
+    expect(overflowHit.actualDamage).toBe(3);
+    expect(overflowHit.updatedPokemon.currentHp).toBe(0);
+    expect(overflowHit.updatedPokemon.lethalDamage).toBe(7);
+
+    // 3. Sturdy 1-HP survival with lethal hit still caps lethalDamage to actualDamage
+    const sturdyBulba = createPokemonFromSpecies(
+      speciesMap.bulbasaur,
+      'rookie',
+      movesMap,
+      { abilityId: 'sturdy' },
+    );
+    const sturdyHit = applyDamageToPokemon(
+      sturdyBulba,
+      speciesMap.bulbasaur,
+      20,
+      'videogame',
+      { isLethal: true },
+    );
+    expect(sturdyHit.sturdyTriggered).toBe(true);
+    expect(sturdyHit.updatedPokemon.currentHp).toBe(1);
+    expect(sturdyHit.updatedPokemon.lethalDamage).toBe(sturdyHit.actualDamage);
+    expect(sturdyHit.updatedPokemon.lethalDamage).toBeLessThan(20);
+  });
+
+  it('rejects illegal Clash reactions (fixed-damage/ignoreDefenses, non-Area vs Area, Support clashMove) [p. 74]', () => {
+    const squirtle = createPokemonFromSpecies(
+      speciesMap.squirtle,
+      'rookie',
+      movesMap,
+    );
+    squirtle.attributes.special = 3;
+    squirtle.skills.clash = 2;
+    const attacker = createPokemonFromSpecies(
+      speciesMap.pikachu,
+      'rookie',
+      movesMap,
+    );
+
+    const fixedDamageMove: MoveData = {
+      ...movesMap['water-gun'],
+      id: 'sonicboom',
+      name: 'Sonic Boom',
+      nameIt: 'Sonicboom',
+      category: 'Special',
+      target: 'single',
+    };
+    const ignoreDefenseMove: MoveData = {
+      ...movesMap.tackle,
+      id: 'movimento-sismico',
+      name: 'Seismic Toss',
+      nameIt: 'Movimento Sismico',
+      category: 'Physical',
+      target: 'single',
+    };
+    const areaIncomingMove: MoveData = {
+      ...movesMap['water-gun'],
+      id: 'surf-test',
+      nameIt: 'Surf',
+      target: 'area',
+      category: 'Special',
+    };
+    const areaClashMove: MoveData = {
+      ...movesMap['water-gun'],
+      id: 'discharge-test',
+      nameIt: 'Scarica',
+      target: 'area',
+      category: 'Special',
+    };
+    const singleTargetClashMove: MoveData = {
+      ...movesMap['water-gun'],
+      target: 'single',
+      category: 'Special',
+    };
+    const supportClashMove: MoveData = {
+      ...movesMap['water-gun'],
+      id: 'growl-test',
+      nameIt: 'Ruggito',
+      category: 'Support',
+      target: 'single',
+    };
+
+    // 1. Fixed-damage incoming move cannot be clashed
+    const fixedClash = resolveReaction(
+      'clash',
+      squirtle,
+      speciesMap.squirtle,
+      speciesMap.pikachu,
+      2,
+      fixedDamageMove,
+      'videogame',
+      typeChart,
+      { attacker, clashMove: singleTargetClashMove },
+      seqRng([6, 6, 6, 6, 6]),
+    );
+    expect(fixedClash.allowed).toBe(false);
+    expect(fixedClash.blockedReason).toBeTruthy();
+
+    // 2. Defense-ignoring incoming move (rank-scaled) cannot be clashed
+    const ignoreDefClash = resolveReaction(
+      'clash',
+      squirtle,
+      speciesMap.squirtle,
+      speciesMap.pikachu,
+      2,
+      ignoreDefenseMove,
+      'videogame',
+      typeChart,
+      { attacker, clashMove: singleTargetClashMove },
+      seqRng([6, 6, 6, 6, 6]),
+    );
+    expect(ignoreDefClash.allowed).toBe(false);
+    expect(ignoreDefClash.blockedReason).toBeTruthy();
+
+    // 3. Area incoming move cannot be clashed with a non-Area move (or without a clashMove)
+    const nonAreaVsArea = resolveReaction(
+      'clash',
+      squirtle,
+      speciesMap.squirtle,
+      speciesMap.pikachu,
+      2,
+      areaIncomingMove,
+      'videogame',
+      typeChart,
+      { attacker, clashMove: singleTargetClashMove },
+      seqRng([6, 6, 6, 6, 6]),
+    );
+    expect(nonAreaVsArea.allowed).toBe(false);
+    expect(nonAreaVsArea.blockedReason).toContain('Area');
+
+    const missingMoveVsArea = resolveReaction(
+      'clash',
+      squirtle,
+      speciesMap.squirtle,
+      speciesMap.pikachu,
+      2,
+      areaIncomingMove,
+      'videogame',
+      typeChart,
+      { attacker },
+      seqRng([6, 6, 6, 6, 6]),
+    );
+    expect(missingMoveVsArea.allowed).toBe(false);
+
+    // Area vs Area is allowed
+    const areaVsArea = resolveReaction(
+      'clash',
+      squirtle,
+      speciesMap.squirtle,
+      speciesMap.pikachu,
+      2,
+      areaIncomingMove,
+      'videogame',
+      typeChart,
+      { attacker, clashMove: areaClashMove },
+      seqRng([6, 6, 1, 1, 1]),
+    );
+    expect(areaVsArea.allowed).toBe(true);
+    expect(areaVsArea.succeeded).toBe(true);
+
+    // 4. Support clashMove is rejected
+    const supportClash = resolveReaction(
+      'clash',
+      squirtle,
+      speciesMap.squirtle,
+      speciesMap.pikachu,
+      2,
+      movesMap['thunder-shock'],
+      'videogame',
+      typeChart,
+      { attacker, clashMove: supportClashMove },
+      seqRng([6, 6, 6, 6, 6]),
+    );
+    expect(supportClash.allowed).toBe(false);
+    expect(supportClash.blockedReason).toContain('Supporto');
+
+    // 5. Master override keeps roleplay non-blocking
+    const overriddenClash = resolveReaction(
+      'clash',
+      squirtle,
+      speciesMap.squirtle,
+      speciesMap.pikachu,
+      2,
+      fixedDamageMove,
+      'videogame',
+      typeChart,
+      { attacker, clashMove: singleTargetClashMove, masterOverride: true },
+      seqRng([6, 6, 1, 1, 1]),
+    );
+    expect(overriddenClash.allowed).toBe(true);
+  });
+
+  it('uses Dexterity + athletic for both sides in rollFleeAttempt and blocks escape on ties [p. 70, 544]', () => {
+    const runner = createPokemonFromSpecies(
+      speciesMap.pikachu,
+      'starter',
+      movesMap,
+      { abilityId: 'static' },
+    );
+    runner.attributes.dexterity = 2;
+    runner.skills.athletic = 1;
+    runner.skills.stealth = 5; // must be ignored
+
+    const opponent = createPokemonFromSpecies(
+      speciesMap.squirtle,
+      'starter',
+      movesMap,
+      { abilityId: 'torrent' },
+    );
+    opponent.attributes.dexterity = 2;
+    opponent.skills.athletic = 1;
+    opponent.skills.alert = 5; // must be ignored
+
+    // Pool check: both must roll 2 + 1 = 3 dice (NOT 7 dice from stealth/alert)
+    // Tie check: runner rolls [6, 6, 1] -> 2 successes, opponent rolls [6, 6, 1] -> 2 successes -> escaped: false
+    const tieFlee = rollFleeAttempt(
+      runner,
+      opponent,
+      seqRng([6, 6, 1, 6, 6, 1]),
+    );
+    expect(tieFlee.runnerRoll.diceCount).toBe(3);
+    expect(tieFlee.opponentRoll.diceCount).toBe(3);
+    expect(tieFlee.runnerRoll.successes).toBe(2);
+    expect(tieFlee.opponentRoll.successes).toBe(2);
+    expect(tieFlee.escaped).toBe(false);
+
+    // Strictly more successes -> escaped: true
+    const winFlee = rollFleeAttempt(
+      runner,
+      opponent,
+      seqRng([6, 6, 6, 6, 6, 1]),
+    );
+    expect(winFlee.runnerRoll.successes).toBe(3);
+    expect(winFlee.opponentRoll.successes).toBe(2);
+    expect(winFlee.escaped).toBe(true);
+
+    // Run Away / Fugafacile still auto-escapes
+    const runAwayRunner = createPokemonFromSpecies(
+      speciesMap.rattata,
+      'starter',
+      movesMap,
+      { abilityId: 'fugafacile' },
+    );
+    expect(rollFleeAttempt(runAwayRunner, opponent, seqRng([1])).escaped).toBe(
+      true,
+    );
+  });
+
+  it('delegates combat disobedience to Corebook rank-gap rules (equal rank, +1 Loyalty vs 3, +2 auto-fail) [p. 29, 110]', () => {
+    const trainer = {
+      rank: 'starter' as const,
+      insight: 5,
+      socialAttributes: { tough: 5, cool: 5, cute: 5, clever: 5, beauty: 5 },
+    };
+
+    // Equal rank with low loyalty (<= 1) does NOT trigger disobedience
+    const lowLoyaltyEqual = createPokemonFromSpecies(
+      speciesMap.pikachu,
+      'starter',
+      movesMap,
+    );
+    lowLoyaltyEqual.loyalty = 1;
+    const equalInfo = getCombatDisobedienceInfo(lowLoyaltyEqual, trainer);
+    expect(equalInfo.requiresCheck).toBe(false);
+    expect(equalInfo.rankGap).toBe(0);
+    expect(equalInfo.dicePool).toBe(0);
+    expect(equalInfo.difficulty).toBe(0);
+    const equalRes = rollCombatDisobedienceCheck(
+      lowLoyaltyEqual,
+      trainer,
+      seqRng([1]),
+    );
+    expect(equalRes.obeys).toBe(true);
+    expect(equalRes.roll).toBeUndefined();
+
+    // +1 Rank rolls only Pokémon Loyalty vs difficulty 3 (ignores trainer insight/social)
+    const plusOne = createPokemonFromSpecies(
+      speciesMap.pikachu,
+      'rookie',
+      movesMap,
+    );
+    plusOne.loyalty = 4;
+    const plusOneInfo = getCombatDisobedienceInfo(plusOne, trainer);
+    expect(plusOneInfo.requiresCheck).toBe(true);
+    expect(plusOneInfo.rankGap).toBe(1);
+    expect(plusOneInfo.dicePool).toBe(4);
+    expect(plusOneInfo.difficulty).toBe(3);
+
+    const plusOneFail = rollCombatDisobedienceCheck(
+      plusOne,
+      trainer,
+      seqRng([6, 6, 1, 1]), // 2 < 3
+    );
+    expect(plusOneFail.obeys).toBe(false);
+    expect(plusOneFail.roll?.diceCount).toBe(4);
+    expect(plusOneFail.roll?.successes).toBe(2);
+
+    const plusOnePass = rollCombatDisobedienceCheck(
+      plusOne,
+      trainer,
+      seqRng([6, 5, 4, 1]), // 3 >= 3
+    );
+    expect(plusOnePass.obeys).toBe(true);
+    expect(plusOnePass.roll?.successes).toBe(3);
+
+    // +2 Ranks fails automatically without rolling
+    const plusTwo = createPokemonFromSpecies(
+      speciesMap.pikachu,
+      'standard',
+      movesMap,
+    );
+    plusTwo.loyalty = 5;
+    const plusTwoInfo = getCombatDisobedienceInfo(plusTwo, trainer);
+    expect(plusTwoInfo.requiresCheck).toBe(true);
+    expect(plusTwoInfo.rankGap).toBe(2);
+    expect(plusTwoInfo.dicePool).toBe(0);
+    expect(plusTwoInfo.difficulty).toBe(0);
+
+    let rolled = false;
+    const plusTwoRes = rollCombatDisobedienceCheck(plusTwo, trainer, () => {
+      rolled = true;
+      return 0.99;
+    });
+    expect(plusTwoRes.obeys).toBe(false);
+    expect(plusTwoRes.roll).toBeUndefined();
+    expect(rolled).toBe(false);
+  });
+});
+
+describe('Corebook 3.0 ITA fixes: skill checks, trade bond penalty, additive battle PA, and MASTER_CHEAT_SHEET', () => {
+  const pokedex = pokedexData as PokemonSpecies[];
+  const speciesMap = Object.fromEntries(pokedex.map((s) => [s.id, s])) as Record<
+    string,
+    PokemonSpecies
+  >;
+  const movesList = movesData as MoveData[];
+  const movesMap = Object.fromEntries(movesList.map((m) => [m.id, m])) as Record<
+    string,
+    MoveData
+  >;
+
+  const makeRngSeq = (rolls: number[]): (() => number) => {
+    let i = 0;
+    return () => {
+      const face = rolls[i % rolls.length];
+      i += 1;
+      return (face - 0.5) / 6;
+    };
+  };
+
+  it('keeps Sfidare il Destino automatic Willpower success unremovable under Pain and Confusion penalties (Corebook p. 28)', () => {
+    // Trainer at 1 HP (-3 Pain Penalty) + Confusion (-1 at Rookie) rolling 0 successes
+    const hurtTrainer = normalizeTrainer({
+      name: 'Red',
+      rank: 'rookie',
+      strength: 2,
+      vitality: 2,
+      currentHp: 1,
+      statuses: [{ id: 'confusion', roundsElapsed: 0, treatmentSuccesses: 0 }],
+    });
+    const trainerCheck = rollTrainerSkillCheck(
+      {
+        trainer: hurtTrainer,
+        attribute: 'strength',
+        requiredSuccesses: 1,
+        spendWillForSuccess: true,
+      },
+      makeRngSeq([1, 2]),
+    );
+    expect(trainerCheck.painPenalty).toBe(3);
+    expect(trainerCheck.confusionPenalty).toBe(1);
+    expect(trainerCheck.bonusWillSuccess).toBe(1);
+    expect(trainerCheck.diceRoll.successes).toBe(0);
+    expect(trainerCheck.netSuccesses).toBe(1);
+    expect(trainerCheck.succeeded).toBe(true);
+
+    // Pokémon at 1 HP (-3 Pain Penalty) + Confusion (-1 at Rookie) rolling 0 successes
+    const hurtPika = createPokemonFromSpecies(speciesMap.pikachu, 'rookie', movesMap);
+    hurtPika.currentHp = 1;
+    hurtPika.statuses = [{ id: 'confusion', roundsElapsed: 0, treatmentSuccesses: 0 }];
+    const pikaCheck = rollPokemonSkillCheck(
+      {
+        pokemon: hurtPika,
+        species: speciesMap.pikachu,
+        defenseMode: 'videogame',
+        attribute: 'strength',
+        requiredSuccesses: 1,
+        spendWillForSuccess: true,
+      },
+      makeRngSeq([1, 1, 1, 1]),
+    );
+    expect(pikaCheck.painPenalty).toBe(3);
+    expect(pikaCheck.confusionPenalty).toBe(1);
+    expect(pikaCheck.bonusWillSuccess).toBe(1);
+    expect(pikaCheck.diceRoll.successes).toBe(0);
+    expect(pikaCheck.netSuccesses).toBe(1);
+    expect(pikaCheck.succeeded).toBe(true);
+  });
+
+  it('triggers Critical Failure only when netSuccesses <= requiredSuccesses - 3 (Difficulty 1-2 safe, Corebook p. 35)', () => {
+    const trainer = normalizeTrainer({ name: 'Leaf', rank: 'rookie', strength: 4 });
+    const pika = createPokemonFromSpecies(speciesMap.pikachu, 'rookie', movesMap);
+    pika.attributes.strength = 4;
+
+    // Difficulty 1 & 2 with 0 rolled successes: never Critical Failure
+    for (const diff of [1, 2]) {
+      const trRes = rollTrainerSkillCheck(
+        { trainer, attribute: 'strength', requiredSuccesses: diff },
+        makeRngSeq([1, 1, 1, 1]),
+      );
+      expect(trRes.succeeded).toBe(false);
+      expect(trRes.isCriticalFailure).toBe(false);
+
+      const pkRes = rollPokemonSkillCheck(
+        {
+          pokemon: pika,
+          species: speciesMap.pikachu,
+          defenseMode: 'videogame',
+          attribute: 'strength',
+          requiredSuccesses: diff,
+        },
+        makeRngSeq([1, 1, 1, 1]),
+      );
+      expect(pkRes.succeeded).toBe(false);
+      expect(pkRes.isCriticalFailure).toBe(false);
+    }
+
+    // Difficulty 3: 0 net successes => Critical Failure; 1 net success => normal failure
+    const trDiff3Crit = rollTrainerSkillCheck(
+      { trainer, attribute: 'strength', requiredSuccesses: 3 },
+      makeRngSeq([1, 1, 1, 1]),
+    );
+    expect(trDiff3Crit.isCriticalFailure).toBe(true);
+
+    const trDiff3Normal = rollTrainerSkillCheck(
+      { trainer, attribute: 'strength', requiredSuccesses: 3 },
+      makeRngSeq([6, 1, 1, 1]),
+    );
+    expect(trDiff3Normal.succeeded).toBe(false);
+    expect(trDiff3Normal.isCriticalFailure).toBe(false);
+
+    const pkDiff3Crit = rollPokemonSkillCheck(
+      {
+        pokemon: pika,
+        species: speciesMap.pikachu,
+        defenseMode: 'videogame',
+        attribute: 'strength',
+        requiredSuccesses: 3,
+      },
+      makeRngSeq([1, 1, 1, 1]),
+    );
+    expect(pkDiff3Crit.isCriticalFailure).toBe(true);
+
+    const pkDiff3Normal = rollPokemonSkillCheck(
+      {
+        pokemon: pika,
+        species: speciesMap.pikachu,
+        defenseMode: 'videogame',
+        attribute: 'strength',
+        requiredSuccesses: 3,
+      },
+      makeRngSeq([6, 1, 1, 1]),
+    );
+    expect(pkDiff3Normal.succeeded).toBe(false);
+    expect(pkDiff3Normal.isCriticalFailure).toBe(false);
+
+    // Difficulty 4: 1 net success => Critical Failure (1 <= 4 - 3); 2 net successes => normal failure
+    const trDiff4Crit = rollTrainerSkillCheck(
+      { trainer, attribute: 'strength', requiredSuccesses: 4 },
+      makeRngSeq([6, 1, 1, 1]),
+    );
+    expect(trDiff4Crit.isCriticalFailure).toBe(true);
+
+    const trDiff4Normal = rollTrainerSkillCheck(
+      { trainer, attribute: 'strength', requiredSuccesses: 4 },
+      makeRngSeq([6, 6, 1, 1]),
+    );
+    expect(trDiff4Normal.succeeded).toBe(false);
+    expect(trDiff4Normal.isCriticalFailure).toBe(false);
+  });
+
+  it('deducts -1 Happiness and -1 Loyalty on executePokemonSwap (clamped at 0, non-mutating, with skipBondPenalty override)', () => {
+    const poliwhirl = createPokemonFromSpecies(speciesMap.poliwhirl, 'standard', movesMap);
+    poliwhirl.happiness = 3;
+    poliwhirl.loyalty = 2;
+
+    const pika = createPokemonFromSpecies(speciesMap.pikachu, 'standard', movesMap);
+    pika.happiness = 0;
+    pika.loyalty = 1;
+
+    const swap = executePokemonSwap(
+      [poliwhirl],
+      poliwhirl.instanceId,
+      [pika],
+      pika.instanceId,
+      speciesMap,
+    );
+    expect(swap.ok).toBe(true);
+    // Cloned and updated
+    expect(swap.updatedTeamA[0].speciesId).toBe('pikachu');
+    expect(swap.updatedTeamA[0].happiness).toBe(0); // clamped at 0
+    expect(swap.updatedTeamA[0].loyalty).toBe(0); // 1 - 1 = 0
+    expect(swap.updatedTeamB[0].speciesId).toBe('poliwhirl');
+    expect(swap.updatedTeamB[0].happiness).toBe(2); // 3 - 1 = 2
+    expect(swap.updatedTeamB[0].loyalty).toBe(1); // 2 - 1 = 1
+    // Inputs not mutated
+    expect(poliwhirl.happiness).toBe(3);
+    expect(poliwhirl.loyalty).toBe(2);
+    expect(pika.happiness).toBe(0);
+    expect(pika.loyalty).toBe(1);
+    // tradeEvolutionTriggers receives the cloned Pokémon with updated bond
+    const evoTrigger = swap.tradeEvolutionTriggers.find(
+      (t) => t.speciesName === 'Poliwhirl',
+    );
+    expect(evoTrigger?.pokemon).toBe(swap.updatedTeamB[0]);
+    expect(evoTrigger?.pokemon.happiness).toBe(2);
+    expect(evoTrigger?.pokemon.loyalty).toBe(1);
+
+    // Master override: skipBondPenalty preserves happiness & loyalty
+    const overrideSwap = executePokemonSwap(
+      [poliwhirl],
+      poliwhirl.instanceId,
+      [pika],
+      pika.instanceId,
+      speciesMap,
+      { skipBondPenalty: true },
+    );
+    expect(overrideSwap.ok).toBe(true);
+    expect(overrideSwap.updatedTeamB[0].happiness).toBe(3);
+    expect(overrideSwap.updatedTeamB[0].loyalty).toBe(2);
+    expect(overrideSwap.updatedTeamA[0].happiness).toBe(0);
+    expect(overrideSwap.updatedTeamA[0].loyalty).toBe(1);
+
+    // Legacy missing happiness/loyalty fields default safely to 0
+    const legacyMon = {
+      ...pika,
+      happiness: undefined as unknown as number,
+      loyalty: undefined as unknown as number,
+    };
+    const legacySwap = executePokemonSwap(
+      [poliwhirl],
+      poliwhirl.instanceId,
+      [legacyMon],
+      legacyMon.instanceId,
+      speciesMap,
+    );
+    expect(legacySwap.ok).toBe(true);
+    expect(legacySwap.updatedTeamA[0].happiness).toBe(0);
+    expect(legacySwap.updatedTeamA[0].loyalty).toBe(0);
+  });
+
+  it('computes additive battle Training Points (PA) per Corebook 3.0 ITA p. 108', () => {
+    // Rank difference vs strongest opponent (single opponent, won = +2)
+    expect(
+      calculateBattleTrainingPoints({
+        participantRank: 'standard',
+        strongestOpponentRank: 'rookie', // participant higher => +0
+        opponentCount: 1,
+        outcome: 'won',
+      }),
+    ).toBe(2);
+    expect(
+      calculateBattleTrainingPoints({
+        participantRank: 'standard',
+        strongestOpponentRank: 'standard', // equal => +1
+        opponentCount: 1,
+        outcome: 'won',
+      }),
+    ).toBe(3);
+    expect(
+      calculateBattleTrainingPoints({
+        participantRank: 'standard',
+        strongestOpponentRank: 'advanced', // 1 lower => +2
+        opponentCount: 1,
+        outcome: 'won',
+      }),
+    ).toBe(4);
+    expect(
+      calculateBattleTrainingPoints({
+        participantRank: 'rookie',
+        strongestOpponentRank: 'advanced', // 2 lower => +3
+        opponentCount: 1,
+        outcome: 'won',
+      }),
+    ).toBe(5);
+    expect(
+      calculateBattleTrainingPoints({
+        participantRank: 'starter',
+        strongestOpponentRank: 'champion', // 2+ lower => +3
+        opponentCount: 1,
+        outcome: 'won',
+      }),
+    ).toBe(5);
+
+    // Outcome variations (equal rank = +1, single opponent = +0)
+    expect(
+      calculateBattleTrainingPoints({
+        participantRank: 'standard',
+        strongestOpponentRank: 'standard',
+        opponentCount: 1,
+        outcome: 'lost',
+      }),
+    ).toBe(2);
+    expect(
+      calculateBattleTrainingPoints({
+        participantRank: 'standard',
+        strongestOpponentRank: 'standard',
+        opponentCount: 1,
+        outcome: 'won_fainted_or_recalled',
+      }),
+    ).toBe(2);
+
+    // Multiple opponents (+2) stacked with 2+ ranks lower (+3) and won (+2) = 7
+    expect(
+      calculateBattleTrainingPoints({
+        participantRank: 'rookie',
+        strongestOpponentRank: 'expert',
+        opponentCount: 3,
+        outcome: 'won',
+      }),
+    ).toBe(7);
+
+    // buildBattleVictorySummary uses additive formula and falls back cleanly
+    const npcSummary = buildBattleVictorySummary({
+      encounterKind: 'npc',
+      npcTrainer: { id: 'npc-gym', name: 'Misty', rank: 'advanced' },
+      participantPokemonIds: ['p1'],
+      participantRank: 'rookie',
+      strongestOpponentRank: 'advanced',
+      opponentCount: 2,
+      outcome: 'won',
+    });
+    expect(npcSummary.suggestedTrainingPoints).toBe(7); // 3 (2 lower) + 2 (won) + 2 (2 opponents)
+
+    const fallbackWildSummary = buildBattleVictorySummary({
+      encounterKind: 'wild',
+      participantPokemonIds: ['p1'],
+    });
+    expect(fallbackWildSummary.suggestedTrainingPoints).toBe(3); // 1 (equal fallback) + 2 (won fallback) + 0
+
+    const fallbackDefeatSummary = buildBattleVictorySummary({
+      encounterKind: 'wild',
+      participantPokemonIds: ['p1'],
+      grantVictory: false,
+    });
+    expect(fallbackDefeatSummary.suggestedTrainingPoints).toBe(2); // 1 (equal fallback) + 1 (lost) + 0
+  });
+
+  it('aligns MASTER_CHEAT_SHEET difficulties, Pain Penalty PV cost, Burn, Sleep, and Freeze with Corebook 3.0 ITA', () => {
+    expect(MASTER_CHEAT_SHEET.difficulties.map((d) => d.labelIt)).toEqual([
+      'Fastidioso',
+      'Impegnativo',
+      'Difficile',
+      'Molto Difficile',
+      'Quasi Impossibile',
+    ]);
+    expect(MASTER_CHEAT_SHEET.difficulties[0].noteIt.toLowerCase()).toContain('p. 35');
+    expect(MASTER_CHEAT_SHEET.difficulties[0].noteIt.toLowerCase()).toContain('nessun fallimento critico');
+    expect(MASTER_CHEAT_SHEET.difficulties[1].noteIt.toLowerCase()).toContain('nessun fallimento critico');
+
+    const lastHpRow = MASTER_CHEAT_SHEET.painPenalties.find((r) =>
+      r.labelIt.toLowerCase().includes('1 ps'),
+    );
+    expect(lastHpRow?.valueIt).toContain('3');
+    expect(lastHpRow?.noteIt).toContain('3 PV');
+    expect(lastHpRow?.noteIt).toContain('p. 66');
+
+    const burnRow = MASTER_CHEAT_SHEET.statusEffects.find((r) =>
+      r.labelIt.toLowerCase().includes('bruciatura'),
+    );
+    expect(burnRow?.noteIt.toLowerCase()).toContain('applicazione');
+    expect(burnRow?.noteIt).toContain('+1/round');
+    expect(burnRow?.noteIt).toContain('p. 88');
+
+    const sleepFreezeRow = MASTER_CHEAT_SHEET.statusEffects.find((r) =>
+      r.labelIt.toLowerCase().includes('sonno'),
+    );
+    expect(sleepFreezeRow?.noteIt).toContain('Percezione');
+    expect(sleepFreezeRow?.noteIt.toLowerCase()).toContain('inizio turno');
+    expect(sleepFreezeRow?.noteIt).toContain('5');
+    expect(sleepFreezeRow?.noteIt.toLowerCase()).toContain('superefficace');
+    expect(sleepFreezeRow?.noteIt.toLowerCase()).toContain('ghiaccio');
+  });
+});
+
+describe('Corebook v3.0 Item Rules, Vitamins, Caramella Rara & Daily Timers', () => {
+  const itemsMap = Object.fromEntries(
+    (itemsData as ItemData[]).map((i) => [i.id, i]),
+  ) as Record<string, ItemData>;
+
+  it('verifies Corebook v3.0 prices, Iperpozione 14-unit heal, custom Poké Balls price: null, and Pregio vs Chic Ball Felicità', () => {
+    // Potions & Status Cures [p. 122]
+    expect(itemsMap.pozione.price).toBe(400);
+    expect(itemsMap.iperpozione.healHp).toBe(14);
+    expect(itemsMap['pozione-max'].price).toBe(1700);
+    expect(itemsMap['ricarica-totale'].price).toBe(2000);
+    expect(itemsMap.antigelo.price).toBe(250);
+    expect(itemsMap.antiscottatura.price).toBe(250);
+    expect(itemsMap.sveglia.price).toBe(250);
+    expect(itemsMap.antiparalisi.price).toBe(200);
+
+    // Evolution Stones [p. 129]
+    expect(itemsMap.pietrafocaia.price).toBe(5000);
+    expect(itemsMap.pietratuono.price).toBe(5000);
+    expect(itemsMap.pietraidrica.price).toBe(5000);
+    expect(itemsMap.pietrafoglia.price).toBe(3500);
+    expect(itemsMap.pietrasolare.price).toBe(3500);
+    expect(itemsMap.pietralunare.price).toBe(3500);
+    expect(itemsMap.pietragelo.price).toBe(3500);
+    expect(itemsMap.neropietra.price).toBe(10000);
+    expect(itemsMap.pietrabrillo.price).toBe(10000);
+    expect(itemsMap.pietralbore.price).toBe(10000);
+
+    // Custom Poké Balls not sold in Pokémarkets [p. 102, 126]
+    for (const ballId of [
+      'repeat-ball',
+      'premier-ball',
+      'nest-ball',
+      'safari-ball',
+      'dynamax-ball',
+    ]) {
+      expect(itemsMap[ballId].price).toBeNull();
+      const buyRes = buyItem(normalizeTrainer({ money: 50000 }), itemsMap[ballId], 1);
+      expect(buyRes.ok).toBe(false);
+    }
+
+    // Vitamins & Caramella Rara [p. 128]
+    expect(itemsMap.ferro.vitaminAttribute).toBe('defense');
+    expect(itemsMap.zinco.vitaminAttribute).toBe('spDefense');
+    expect(itemsMap['pp-su'].price).toBe(9800);
+    expect(itemsMap['pp-su'].vitaminAttribute).toBe('will');
+    expect(itemsMap['caramella-rara'].price).toBeNull();
+    expect(itemsMap['caramella-rara'].isRareCandy).toBe(true);
+
+    // Pregio Ball grants NO extra Felicità while Chic Ball grants +1 Felicità
+    const wildPika = createPokemonFromSpecies(speciesMap.pikachu, 'starter', movesMap, {
+      isWild: true,
+    });
+    const alwaysSix = () => 0.99;
+    const premierCatch = attemptCapture(
+      wildPika,
+      speciesMap.pikachu,
+      'premier-ball',
+      {},
+      alwaysSix,
+    );
+    expect(premierCatch.outcome).toBe('caught');
+    expect(premierCatch.caughtPokemon?.happiness).toBe(2);
+
+    const luxuryCatch = attemptCapture(
+      wildPika,
+      speciesMap.pikachu,
+      'luxury-ball',
+      {},
+      alwaysSix,
+    );
+    expect(luxuryCatch.outcome).toBe('caught');
+    expect(luxuryCatch.caughtPokemon?.happiness).toBe(3);
+  });
+
+  it('applies all 7 distinct Vitamins without 5-vitamin cap, maps Ferro/Zinco/PP-su/PS-Su accurately, and enforces same-type stacking with Master override', () => {
+    const sp = speciesMap.bulbasaur;
+    let mon = createPokemonFromSpecies(sp, 'standard', movesMap);
+    const derivedBefore = calculateDerivedStats(mon, sp, 'videogame');
+    const vitBefore = mon.attributes.vitality;
+    const insBefore = mon.attributes.insight;
+    const spentBefore = getSpentPoints(mon, sp).attributePointsSpent;
+
+    let trainer = normalizeTrainer({
+      inventory: {
+        'ps-su': 2,
+        proteina: 2,
+        ferro: 2,
+        calcio: 2,
+        zinco: 2,
+        carburante: 2,
+        'pp-su': 2,
+      },
+    });
+
+    // Apply all 7 distinct vitamins in sequence (previously blocked at 5)
+    for (const vitId of [
+      'ps-su',
+      'proteina',
+      'ferro',
+      'calcio',
+      'zinco',
+      'carburante',
+      'pp-su',
+    ]) {
+      const res = applyVitaminToPokemon(trainer, mon, sp, itemsMap[vitId], 'videogame');
+      expect(res.ok, `Expected ${vitId} to succeed`).toBe(true);
+      trainer = res.updatedTrainer;
+      mon = res.updatedPokemon;
+    }
+
+    // Verify all 7 are tracked with 30-day timers
+    expect(mon.activeVitamins).toHaveLength(7);
+    expect(mon.activeVitamins?.every((v) => v.daysRemaining === 30)).toBe(true);
+
+    // Ferro & Zinco & PP-su did NOT mutate vitality or insight
+    expect(mon.attributes.vitality).toBe(vitBefore);
+    expect(mon.attributes.insight).toBe(insBefore);
+    expect(getSpentPoints(mon, sp).attributePointsSpent).toBe(spentBefore);
+
+    // Verify derived stat gains: PS-Su +2 HP, Ferro +1 Def, Zinco +1 SpDef, PP-su +2 Will
+    const derivedAfter = calculateDerivedStats(mon, sp, 'videogame');
+    expect(derivedAfter.maxHp).toBe(derivedBefore.maxHp + 2);
+    expect(derivedAfter.baseDefense).toBe(derivedBefore.baseDefense + 1);
+    expect(derivedAfter.baseSpDefense).toBe(derivedBefore.baseSpDefense + 1);
+    expect(derivedAfter.maxWill).toBe(derivedBefore.maxWill + 2);
+
+    // Same-type stacking blocked with soft warning
+    const stackBlocked = applyVitaminToPokemon(
+      trainer,
+      mon,
+      sp,
+      itemsMap.ferro,
+      'videogame',
+    );
+    expect(stackBlocked.ok).toBe(false);
+    expect(stackBlocked.warningCode).toBe('vitamin_same_type_stack');
+    expect(stackBlocked.warningIt).toBeTruthy();
+
+    // Master override bypasses same-type stacking
+    const stackOverride = applyVitaminToPokemon(
+      trainer,
+      mon,
+      sp,
+      itemsMap.ferro,
+      'videogame',
+      { allowMasterOverride: true },
+    );
+    expect(stackOverride.ok).toBe(true);
+    expect(stackOverride.warningCode).toBe('vitamin_same_type_stack');
+    expect(
+      calculateDerivedStats(stackOverride.updatedPokemon, sp, 'videogame').baseDefense,
+    ).toBe(derivedBefore.baseDefense + 2);
+  });
+
+  it('allows Caramella Rara to break species/rank attribute limits once permanently, with Master override for repeat use', () => {
+    const sp = speciesMap.pikachu;
+    const mon = createPokemonFromSpecies(sp, 'starter', movesMap);
+    const maxStr = getEffectiveAttributeMax(sp, mon.rank, 'strength');
+    mon.attributes.strength = maxStr; // Already at species + rank cap
+    const spentBefore = getSpentPoints(mon, sp).attributePointsSpent;
+
+    const trainer = normalizeTrainer({
+      inventory: { 'caramella-rara': 2 },
+    });
+
+    const first = applyItemToPokemon(
+      trainer,
+      mon,
+      sp,
+      itemsMap['caramella-rara'],
+      'videogame',
+      { targetAttribute: 'strength' },
+    );
+    expect(first.ok).toBe(true);
+    expect(first.updatedPokemon.attributes.strength).toBe(maxStr + 1);
+    expect(first.updatedPokemon.rareCandyUsedCount).toBe(1);
+    expect(first.updatedPokemon.activeVitamins).toBeUndefined();
+    expect(getSpentPoints(first.updatedPokemon, sp).attributePointsSpent).toBe(spentBefore);
+
+    // Second Caramella Rara blocked with soft warning
+    const secondBlocked = applyItemToPokemon(
+      first.updatedTrainer,
+      first.updatedPokemon,
+      sp,
+      itemsMap['caramella-rara'],
+      'videogame',
+      { targetAttribute: 'dexterity' },
+    );
+    expect(secondBlocked.ok).toBe(false);
+    expect(secondBlocked.warningCode).toBe('rare_candy_limit');
+    expect(secondBlocked.warningIt).toBeTruthy();
+
+    // Master override allows second Caramella Rara
+    const secondOverride = applyItemToPokemon(
+      first.updatedTrainer,
+      first.updatedPokemon,
+      sp,
+      itemsMap['caramella-rara'],
+      'videogame',
+      { targetAttribute: 'dexterity', allowMasterOverride: true },
+    );
+    expect(secondOverride.ok).toBe(true);
+    expect(secondOverride.warningCode).toBe('rare_candy_limit');
+    expect(secondOverride.updatedPokemon.rareCandyUsedCount).toBe(2);
+
+    // Permanent: survives 30-day tick
+    const tick = executeManualNewDayTick({
+      trainer: first.updatedTrainer,
+      team: [first.updatedPokemon],
+      speciesMap,
+      itemsMap,
+      options: { ...DEFAULT_MANUAL_NEW_DAY_OPTIONS, days: 40, consumeRations: false },
+    });
+    expect(tick.team[0].attributes.strength).toBe(maxStr + 1);
+  });
+
+  it('decrements 30-day vitamin timers, expires boosts cleanly, and clears next-day heal lock in executeManualNewDayTick', () => {
+    const sp = speciesMap.bulbasaur;
+    let mon = createPokemonFromSpecies(sp, 'standard', movesMap);
+    const derivedBase = calculateDerivedStats(mon, sp, 'videogame');
+    const baseStr = mon.attributes.strength;
+
+    let trainer = normalizeTrainer({
+      inventory: { 'ps-su': 1, proteina: 1, ferro: 1, zinco: 1, 'pp-su': 1, 'pozione-max': 1 },
+    });
+    for (const id of ['ps-su', 'proteina', 'ferro', 'zinco', 'pp-su']) {
+      const r = applyVitaminToPokemon(trainer, mon, sp, itemsMap[id], 'videogame');
+      expect(r.ok).toBe(true);
+      trainer = r.updatedTrainer;
+      mon = r.updatedPokemon;
+    }
+
+    // Use Pozione Max to set healLockedUntilNextDay
+    mon.currentHp = 2;
+    const maxPot = applyItemToPokemon(trainer, mon, sp, itemsMap['pozione-max'], 'videogame');
+    expect(maxPot.ok).toBe(true);
+    expect(maxPot.updatedPokemon.healLockedUntilNextDay).toBe(true);
+
+    // 0-day tick does NOT clear heal lock or decrement timers
+    const tick0 = executeManualNewDayTick({
+      trainer: maxPot.updatedTrainer,
+      team: [maxPot.updatedPokemon],
+      speciesMap,
+      itemsMap,
+      options: { ...DEFAULT_MANUAL_NEW_DAY_OPTIONS, days: 0, consumeRations: false },
+    });
+    expect(tick0.team[0].healLockedUntilNextDay).toBe(true);
+    expect(tick0.team[0].activeVitamins?.[0].daysRemaining).toBe(30);
+
+    // 10-day tick clears heal lock and reduces vitamin timers to 20 days
+    const tick10 = executeManualNewDayTick({
+      trainer: tick0.trainer,
+      team: tick0.team,
+      speciesMap,
+      itemsMap,
+      options: { ...DEFAULT_MANUAL_NEW_DAY_OPTIONS, days: 10, consumeRations: false },
+    });
+    expect(tick10.team[0].healLockedUntilNextDay).toBeUndefined();
+    expect(tick10.report.healLocksClearedCount).toBe(1);
+    expect(tick10.team[0].activeVitamins?.every((v) => v.daysRemaining === 20)).toBe(true);
+
+    // 20-day tick expires all 5 active vitamins cleanly and restores base stats
+    const tick30 = executeManualNewDayTick({
+      trainer: tick10.trainer,
+      team: tick10.team,
+      speciesMap,
+      itemsMap,
+      options: { ...DEFAULT_MANUAL_NEW_DAY_OPTIONS, days: 20, consumeRations: false },
+    });
+    const afterMon = tick30.team[0];
+    expect(afterMon.activeVitamins).toBeUndefined();
+    expect(afterMon.vitaminHpBonus).toBeUndefined();
+    expect(afterMon.vitaminDefenseBonus).toBeUndefined();
+    expect(afterMon.vitaminSpDefenseBonus).toBeUndefined();
+    expect(afterMon.vitaminWillBonus).toBeUndefined();
+    expect(afterMon.vitaminBoosts).toBeUndefined();
+    expect(afterMon.attributes.strength).toBe(baseStr);
+    const derivedAfter = calculateDerivedStats(afterMon, sp, 'videogame');
+    expect(derivedAfter.maxHp).toBe(derivedBase.maxHp);
+    expect(derivedAfter.baseDefense).toBe(derivedBase.baseDefense);
+    expect(derivedAfter.baseSpDefense).toBe(derivedBase.baseSpDefense);
+    expect(derivedAfter.maxWill).toBe(derivedBase.maxWill);
+    expect(tick30.report.expiredVitamins).toHaveLength(5);
+    expect(tick30.report.summaryLinesIt.some((l) => l.includes('Vitamine scadute'))).toBe(true);
+  });
+
+  it('enforces 3 PS/Round battle cap, Pozione Max / Ricarica Totale / Cura Completa exemptions & lock, 2:1 Lethal healing, and fainted stabilization', () => {
+    const sp = speciesMap.snorlax ?? speciesMap.bulbasaur;
+    const baseMon = createPokemonFromSpecies(sp, 'ace', movesMap);
+    const derived = calculateDerivedStats(baseMon, sp, 'videogame');
+
+    // 1. 3 PS/Round battle cap for standard potions (Iperpozione 14 -> capped to 3 in battle)
+    const damaged: PokemonInstance = { ...baseMon, currentHp: 1 };
+    const trainer = normalizeTrainer({
+      inventory: {
+        iperpozione: 3,
+        pozione: 4,
+        superpozione: 2,
+        'pozione-max': 2,
+        'ricarica-totale': 2,
+      },
+    });
+    const hyperBattle = applyItemToPokemon(
+      trainer,
+      damaged,
+      sp,
+      itemsMap.iperpozione,
+      'videogame',
+      { inBattle: true },
+    );
+    expect(hyperBattle.ok).toBe(true);
+    expect(hyperBattle.updatedPokemon.currentHp).toBe(4); // 1 + 3
+    expect(hyperBattle.updatedPokemon.battleHpHealedThisRound).toBe(3);
+    expect(hyperBattle.warningCode).toBe('battle_heal_round_cap');
+
+    // Second potion same round blocked by 3 PS/Round cap
+    const blockedSameRound = applyItemToPokemon(
+      hyperBattle.updatedTrainer,
+      hyperBattle.updatedPokemon,
+      sp,
+      itemsMap.pozione,
+      'videogame',
+      { inBattle: true },
+    );
+    expect(blockedSameRound.ok).toBe(false);
+    expect(blockedSameRound.warningCode).toBe('battle_heal_round_cap');
+
+    // Master override bypasses 3 PS/Round cap
+    const overrideBattle = applyItemToPokemon(
+      trainer,
+      damaged,
+      sp,
+      itemsMap.iperpozione,
+      'videogame',
+      { inBattle: true, allowMasterOverride: true },
+    );
+    expect(overrideBattle.ok).toBe(true);
+    expect(overrideBattle.updatedPokemon.currentHp).toBe(Math.min(derived.maxHp, 1 + 14));
+    expect(overrideBattle.warningCode).toBe('battle_heal_round_cap');
+
+    // 2. Exemptions: cura-completa, pozione-max, ricarica-totale bypass 3 PS/Round cap
+    const curaCompletaItem: ItemData = {
+      id: 'cura-completa',
+      nameIt: 'Cura Completa',
+      category: 'healing',
+      price: 1500,
+      descriptionIt: 'Rimedio speciale.',
+      effectIt: 'Cura 6 PS in lotta senza limite.',
+      healHp: 6,
+      inBattleUsable: true,
+    };
+    const ccRes = applyItemToPokemon(
+      normalizeTrainer({ inventory: { 'cura-completa': 1 } }),
+      damaged,
+      sp,
+      curaCompletaItem,
+      'videogame',
+      { inBattle: true },
+    );
+    expect(ccRes.ok).toBe(true);
+    expect(ccRes.updatedPokemon.currentHp).toBe(Math.min(derived.maxHp, 1 + 6));
+    expect(ccRes.warningCode).toBeUndefined();
+
+    // Pozione Max & Ricarica Totale exempt from 3 PS/Round cap AND set next-day heal lock
+    const fullRestoreRes = applyItemToPokemon(
+      trainer,
+      { ...damaged, statuses: [{ id: 'poison', roundsElapsed: 0, treatmentSuccesses: 0 }] },
+      sp,
+      itemsMap['ricarica-totale'],
+      'videogame',
+      { inBattle: true },
+    );
+    expect(fullRestoreRes.ok).toBe(true);
+    expect(fullRestoreRes.updatedPokemon.currentHp).toBe(derived.maxHp);
+    expect(fullRestoreRes.updatedPokemon.statuses).toHaveLength(0);
+    expect(fullRestoreRes.updatedPokemon.healLockedUntilNextDay).toBe(true);
+
+    // Subsequent heal blocked by next-day heal lock until Master override
+    const lockedHeal = applyItemToPokemon(
+      fullRestoreRes.updatedTrainer,
+      { ...fullRestoreRes.updatedPokemon, currentHp: 2 },
+      sp,
+      itemsMap.pozione,
+      'videogame',
+    );
+    expect(lockedHeal.ok).toBe(false);
+    expect(lockedHeal.warningCode).toBe('next_day_heal_lock');
+
+    const lockOverride = applyItemToPokemon(
+      fullRestoreRes.updatedTrainer,
+      { ...fullRestoreRes.updatedPokemon, currentHp: 2 },
+      sp,
+      itemsMap.pozione,
+      'videogame',
+      { allowMasterOverride: true },
+    );
+    expect(lockOverride.ok).toBe(true);
+    expect(lockOverride.updatedPokemon.currentHp).toBe(4);
+    expect(lockOverride.warningCode).toBe('next_day_heal_lock');
+
+    // 3. 2 potion units per 1 Lethal Damage (out of combat: Superpozione 4 units -> 1 Lethal (2u) + 2 HP)
+    const lethalMon: PokemonInstance = {
+      ...baseMon,
+      currentHp: 3,
+      lethalDamage: 1,
+    };
+    const lethalHeal = applyItemToPokemon(
+      trainer,
+      lethalMon,
+      sp,
+      itemsMap.superpozione,
+      'videogame',
+    );
+    expect(lethalHeal.ok).toBe(true);
+    expect(lethalHeal.updatedPokemon.lethalDamage).toBe(0);
+    expect(lethalHeal.updatedPokemon.currentHp).toBe(5); // 2 units for 1 Lethal, 2 units for +2 HP
+
+    // 4. Fainted wound stabilization at 0 PS (cures Lethal Damage without raising currentHp above 0)
+    const faintedMon: PokemonInstance = {
+      ...baseMon,
+      currentHp: 0,
+      lethalDamage: 2,
+    };
+    const faintedStab = applyItemToPokemon(
+      trainer,
+      faintedMon,
+      sp,
+      itemsMap.superpozione,
+      'videogame',
+    );
+    expect(faintedStab.ok).toBe(true);
+    expect(faintedStab.updatedPokemon.currentHp).toBe(0);
+    expect(faintedStab.updatedPokemon.lethalDamage).toBe(0); // 4 units -> 2 Lethal cured
+    expect(faintedStab.messageIt).toContain('stabilizzate');
+
+    // Even with 0 Lethal Damage, potion stabilizes a fainted Pokémon without reviving it
+    const faintedNoLethal = applyItemToPokemon(
+      trainer,
+      { ...baseMon, currentHp: 0, lethalDamage: 0 },
+      sp,
+      itemsMap.pozione,
+      'videogame',
+    );
+    expect(faintedNoLethal.ok).toBe(true);
+    expect(faintedNoLethal.updatedPokemon.currentHp).toBe(0);
+  });
+
+  it('preserves backward compatibility with legacy PokemonInstance saves defining only vitaminBoosts and vitaminHpBonus', () => {
+    const sp = speciesMap.pikachu;
+    const base = createPokemonFromSpecies(sp, 'standard', movesMap);
+    const derivedClean = calculateDerivedStats(base, sp, 'videogame');
+
+    const legacyMon: PokemonInstance = {
+      ...base,
+      attributes: {
+        ...base.attributes,
+        strength: base.attributes.strength + 1,
+      },
+      vitaminBoosts: { strength: 1 },
+      vitaminHpBonus: 2,
+    };
+    // No activeVitamins, no vitaminDefenseBonus/SpDefenseBonus/WillBonus, no healLockedUntilNextDay
+    const derivedLegacy = calculateDerivedStats(legacyMon, sp, 'videogame');
+    expect(derivedLegacy.maxHp).toBe(derivedClean.maxHp + 2);
+    expect(derivedLegacy.baseDefense).toBe(derivedClean.baseDefense);
+    expect(derivedLegacy.baseSpDefense).toBe(derivedClean.baseSpDefense);
+    expect(derivedLegacy.maxWill).toBe(derivedClean.maxWill);
+    expect(getSpentPoints(legacyMon, sp).attributePointsSpent).toBe(
+      getSpentPoints(base, sp).attributePointsSpent,
+    );
+
+    // Daily tick on legacy Pokémon without activeVitamins leaves legacy boosts intact and does not crash
+    const tick = executeManualNewDayTick({
+      trainer: normalizeTrainer({}),
+      team: [legacyMon],
+      speciesMap,
+      itemsMap,
+      options: { ...DEFAULT_MANUAL_NEW_DAY_OPTIONS, days: 35, consumeRations: false },
+    });
+    expect(tick.team[0].vitaminBoosts).toEqual({ strength: 1 });
+    expect(tick.team[0].vitaminHpBonus).toBe(2);
   });
 });
 
