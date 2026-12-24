@@ -1,0 +1,2621 @@
+import { type GroupRewardPayload, type HabitatId, type MultiEntryCombatantInput, type NarrativeAbilityReminder, type QuickLootResult, type QuickNpcCategory, type QuickNpcProfile, RANK_CONFIGS, SCENE_ENVIRONMENT_LABELS_IT, type SecretRollEntry, TIME_OF_DAY_LABELS_IT, type TravelComplication, type TurnTrackerCombatantInput, advanceSceneClock, calculateDerivedStats, createDefaultTurnTracker, createPokemonFromSpecies, detectMultiEntryAbilities, evaluateTrainerRankPromotion, findNpcTrainerForPokemon, generateWildPokemon, getNarrativeAbilityReminders, normalizeSceneClock, normalizeTrainer, resolveBattleSides, rollTurnTrackerInitiatives, sortTurnEntries, syncBattlefieldSides, upsertCombatantInTracker } from '../../engine';
+import { type BattleFormationPayload, type LiveRoomCampaignSnapshot, makeCombatantRef, normalizeCampaignJournalState, normalizeMasterBattleOptions, parseLiveRoomSnapshotJson } from '../../services/roomHelpers';
+import { useGameStore } from '../../store/useGameStore';
+import { useRoomStore } from '../../store/useRoomStore';
+import { type AttributeOrTraitKey, type BattleFormat, type BattlefieldState, type CampaignJournalEntry, type CampaignJournalState, type CampaignObjective, DEFAULT_MANUAL_NEW_DAY_OPTIONS, type ExtendedCheckState, type GroupRestMode, type ManualNewDayOptions, type ManualNewDayReport, type MasterActionRequest, type MasterActionRequestInput, type MasterRequestSubject, type MasterRequestTargets, type NpcTrainer, type PokemonInstance, type RankId, type SceneClock, type SceneEnvironmentId, type SkillKey, type TurnTrackerState, type WildArchetype } from '../../types';
+import { HELP_OPEN_EVENT, type HelpOpenEventDetail, MASTER_SECTION_EVENT, type MasterSectionEventDetail } from '../HelpReferenceDialog';
+import type { MasterInspectorTab } from '../MasterPlayerInspectorDialog';
+import type { MasterAccordionId, NpcSubTab, PlayersSubTab, SceneSubTab, ToolkitSubTab, WildSubTab } from './types';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import type { GameData } from '../../hooks/useGameData';
+
+export function useMasterTabController(data: GameData) {
+  const defenseMode = useGameStore((s) => s.defenseMode);
+  const localWeather = useGameStore((s) => s.weather);
+  const localSceneClock = useGameStore((s) => s.sceneClock);
+  const rawTrainer = useGameStore((s) => s.trainer);
+  const team = useGameStore((s) => s.team);
+  const wildRoster = useGameStore((s) => s.wildRoster);
+  const npcRoster = useGameStore((s) => s.npcRoster);
+  const localArena = useGameStore((s) => s.arena);
+  const setActiveTab = useGameStore((s) => s.setActiveTab);
+  const setRoomDialogOpen = useGameStore((s) => s.setRoomDialogOpen);
+  const addWildPokemon = useGameStore((s) => s.addWildPokemon);
+  const removeWildPokemon = useGameStore((s) => s.removeWildPokemon);
+  const sendWildToArenaAsDefender = useGameStore(
+    (s) => s.sendWildToArenaAsDefender,
+  );
+  const setArenaBattleFormation = useGameStore(
+    (s) => s.setArenaBattleFormation,
+  );
+  const deployNpcReplacement = useGameStore((s) => s.deployNpcReplacement);
+  const saveNpcTrainer = useGameStore((s) => s.saveNpcTrainer);
+  const removeNpcTrainer = useGameStore((s) => s.removeNpcTrainer);
+  const updateSceneClock = useGameStore((s) => s.updateSceneClock);
+  const applyLocalGroupReward = useGameStore((s) => s.applyLocalGroupReward);
+  const applyLocalPartyRest = useGameStore((s) => s.applyLocalPartyRest);
+  const appendCombatLog = useGameStore((s) => s.appendCombatLog);
+  const localBox = useGameStore((s) => s.box);
+  const localActiveMasterRequest = useGameStore((s) => s.activeMasterRequest);
+  const sendMasterRequest = useGameStore((s) => s.sendMasterRequest);
+  const clearMasterRequest = useGameStore((s) => s.clearMasterRequest);
+  const localExtendedCheck = useGameStore((s) => s.extendedCheck);
+  const localCampaignJournal = useGameStore((s) => s.campaignJournal);
+  const localLastNewDayReport = useGameStore((s) => s.lastNewDayReport);
+  const runLocalManualNewDayTick = useGameStore(
+    (s) => s.runLocalManualNewDayTick,
+  );
+  const applyLocalPokemonCenterHeal = useGameStore(
+    (s) => s.applyLocalPokemonCenterHeal,
+  );
+  const startLocalExtendedCheck = useGameStore(
+    (s) => s.startLocalExtendedCheck,
+  );
+  const advanceLocalExtendedCheckRound = useGameStore(
+    (s) => s.advanceLocalExtendedCheckRound,
+  );
+  const closeLocalExtendedCheck = useGameStore(
+    (s) => s.closeLocalExtendedCheck,
+  );
+  const clearLocalExtendedCheck = useGameStore(
+    (s) => s.clearLocalExtendedCheck,
+  );
+  const awardLocalBadge = useGameStore((s) => s.awardLocalBadge);
+  const awardLocalRibbon = useGameStore((s) => s.awardLocalRibbon);
+  const addLocalEgg = useGameStore((s) => s.addLocalEgg);
+  const saveLocalCampaignJournal = useGameStore(
+    (s) => s.saveLocalCampaignJournal,
+  );
+  const giftLocalPokemon = useGameStore((s) => s.giftLocalPokemon);
+  const patchMasterBattleOptions = useGameStore(
+    (s) => s.patchMasterBattleOptions,
+  );
+
+  const roomStatus = useRoomStore((s) => s.status);
+  const roomCode = useRoomStore((s) => s.roomCode);
+  const roomRole = useRoomStore((s) => s.role);
+  const roomDoc = useRoomStore((s) => s.roomDoc);
+  const addRoomWild = useRoomStore((s) => s.addRoomWild);
+  const saveRoomWildBatch = useRoomStore((s) => s.saveRoomWildBatch);
+  const removeRoomWild = useRoomStore((s) => s.removeRoomWild);
+  const sendRoomWildToArena = useRoomStore((s) => s.sendRoomWildToArena);
+  const setRoomBattleFormation = useRoomStore((s) => s.setRoomBattleFormation);
+  const deployRoomNpcReplacement = useRoomStore(
+    (s) => s.deployRoomNpcReplacement,
+  );
+  const setRoomAttacker = useRoomStore((s) => s.setRoomAttacker);
+  const setRoomDefender = useRoomStore((s) => s.setRoomDefender);
+  const updateRoomPokemon = useRoomStore((s) => s.updateRoomPokemon);
+  const setRoomHideEnemyDetails = useRoomStore(
+    (s) => s.setRoomHideEnemyDetails,
+  );
+  const setRoomSceneClock = useRoomStore((s) => s.setRoomSceneClock);
+  const grantRoomPlayerReward = useRoomStore((s) => s.grantRoomPlayerReward);
+  const grantRoomGroupReward = useRoomStore((s) => s.grantRoomGroupReward);
+  const runRoomGroupRest = useRoomStore((s) => s.runRoomGroupRest);
+  const saveRoomNpcTrainer = useRoomStore((s) => s.saveRoomNpcTrainer);
+  const removeRoomNpcTrainer = useRoomStore((s) => s.removeRoomNpcTrainer);
+  const tradeRoomItem = useRoomStore((s) => s.tradeRoomItem);
+  const tradeRoomMoney = useRoomStore((s) => s.tradeRoomMoney);
+  const tradeRoomPokemon = useRoomStore((s) => s.tradeRoomPokemon);
+  const appendRoomLog = useRoomStore((s) => s.appendRoomLog);
+  const sendRoomMasterRequest = useRoomStore((s) => s.sendRoomMasterRequest);
+  const clearRoomMasterRequest = useRoomStore((s) => s.clearRoomMasterRequest);
+  const runRoomManualNewDayTick = useRoomStore(
+    (s) => s.runRoomManualNewDayTick,
+  );
+  const applyRoomPokemonCenterHeal = useRoomStore(
+    (s) => s.applyRoomPokemonCenterHeal,
+  );
+  const startRoomExtendedCheck = useRoomStore((s) => s.startRoomExtendedCheck);
+  const advanceRoomExtendedCheckRound = useRoomStore(
+    (s) => s.advanceRoomExtendedCheckRound,
+  );
+  const closeRoomExtendedCheck = useRoomStore((s) => s.closeRoomExtendedCheck);
+  const clearRoomExtendedCheck = useRoomStore((s) => s.clearRoomExtendedCheck);
+  const awardRoomPlayerBadge = useRoomStore((s) => s.awardRoomPlayerBadge);
+  const awardRoomPlayerRibbon = useRoomStore((s) => s.awardRoomPlayerRibbon);
+  const addRoomEgg = useRoomStore((s) => s.addRoomEgg);
+  const saveRoomCampaignJournal = useRoomStore(
+    (s) => s.saveRoomCampaignJournal,
+  );
+  const exportCurrentRoomSnapshotJson = useRoomStore(
+    (s) => s.exportCurrentRoomSnapshotJson,
+  );
+  const restoreRoomFromSnapshot = useRoomStore(
+    (s) => s.restoreRoomFromSnapshot,
+  );
+  const giftRoomPokemonToPlayer = useRoomStore(
+    (s) => s.giftRoomPokemonToPlayer,
+  );
+  const patchRoomMasterBattleOptions = useRoomStore(
+    (s) => s.patchRoomMasterBattleOptions,
+  );
+
+  const isLive = Boolean(
+    roomCode &&
+      roomDoc &&
+      roomRole === 'master' &&
+      (roomStatus === 'connected' || roomStatus === 'reconnecting'),
+  );
+  const liveScopeKey = isLive && roomCode ? roomCode : null;
+  const roomScopeKey = liveScopeKey ?? '__local__';
+  const activeDefenseMode =
+    isLive && roomDoc ? roomDoc.defenseMode : defenseMode;
+  const activeWeather = isLive && roomDoc ? roomDoc.weather : localWeather;
+  const activeSceneClock =
+    isLive && roomDoc
+      ? normalizeSceneClock(roomDoc.sceneClock)
+      : normalizeSceneClock(localSceneClock);
+  const activeArena = isLive && roomDoc ? roomDoc.arena : localArena;
+  const lockManualPokedexAdd =
+    normalizeMasterBattleOptions(activeArena).lockManualPokedexAdd;
+  const activeTurnTracker =
+    activeArena.turnTracker ?? createDefaultTurnTracker(activeArena.round);
+  const sortedTurnEntries = sortTurnEntries(activeTurnTracker.entries);
+  const activeWildRoster =
+    isLive && roomDoc ? (roomDoc.wildRoster ?? []) : wildRoster;
+  const activeNpcRoster =
+    isLive && roomDoc ? (roomDoc.npcRoster ?? []) : npcRoster;
+  const activeMasterRequest: MasterActionRequest | null =
+    isLive && roomDoc
+      ? (roomDoc.masterRequest ?? null)
+      : localActiveMasterRequest;
+  const activeExtendedCheck: ExtendedCheckState | null =
+    isLive && roomDoc ? (roomDoc.extendedCheck ?? null) : localExtendedCheck;
+  const activeCampaignJournal: CampaignJournalState =
+    isLive && roomDoc
+      ? normalizeCampaignJournalState(roomDoc.campaignJournal)
+      : normalizeCampaignJournalState(localCampaignJournal);
+  const activeLastNewDayReport: ManualNewDayReport | null =
+    isLive && roomDoc
+      ? (roomDoc.lastNewDayReport ?? null)
+      : localLastNewDayReport;
+  const localTrainer = normalizeTrainer(rawTrainer);
+
+  // Blocco 3.0-J: Tick Manuale Nuovo Giorno & Centro Pokémon di Gruppo
+  const [newDayPanelOpen, setNewDayPanelOpen] = useState<boolean>(true);
+  const [tickOptions, setTickOptions] = useState<ManualNewDayOptions>(() => ({
+    ...DEFAULT_MANUAL_NEW_DAY_OPTIONS,
+  }));
+  const [tickSelectedPlayerIds, setTickSelectedPlayerIds] = useState<
+    string[] | null
+  >(null);
+  const [daycareSelectionState, setDaycareSelectionState] = useState<{
+    scopeKey: string;
+    byPlayer: Record<string, string[]>;
+  }>(() => ({ scopeKey: '__local__', byPlayer: {} }));
+  const [localDaycareIds, setLocalDaycareIds] = useState<string[]>([]);
+  const liveDaycareByPlayer =
+    daycareSelectionState.scopeKey === roomScopeKey
+      ? daycareSelectionState.byPlayer
+      : {};
+  const [pokeCenterIncludePcBox, setPokeCenterIncludePcBox] =
+    useState<boolean>(true);
+  const [pokeCenterRechargeKeyStone, setPokeCenterRechargeKeyStone] =
+    useState<boolean>(true);
+  const [tickBusy, setTickBusy] = useState<boolean>(false);
+
+  // Blocco 3.0-J: Medaglie, Fiocchi & Uova (1-clic)
+  const [awardTargetId, setAwardTargetId] = useState<string>('all');
+  const [badgeNameInput, setBadgeNameInput] = useState<string>('');
+  const [ribbonNameInput, setRibbonNameInput] = useState<string>('');
+  const [eggPanelOpen, setEggPanelOpen] = useState<boolean>(false);
+  const [eggLabelInput, setEggLabelInput] = useState<string>('Uovo Misterioso');
+  const [eggSpeciesId, setEggSpeciesId] = useState<string>('');
+  const [eggDaysInput, setEggDaysInput] = useState<number>(5);
+
+  // Blocco 3.0-J: Prove Estese di Gruppo Live
+  const [extCheckPanelOpen, setExtCheckPanelOpen] = useState<boolean>(true);
+  const [extTitle, setExtTitle] = useState<string>('');
+  const [extDescription, setExtDescription] = useState<string>('');
+  const [extTargetSuccesses, setExtTargetSuccesses] = useState<number>(6);
+  const [extMaxRounds, setExtMaxRounds] = useState<string>('');
+  const [extSuggestedAttr, setExtSuggestedAttr] = useState<string>('');
+  const [extSuggestedSkill, setExtSuggestedSkill] = useState<string>('');
+
+  // Blocco 3.0-J: Diario & Bacheca di Sessione Condivisa
+  const [pinnedDraftState, setPinnedDraftState] = useState<{
+    scopeKey: string;
+    value: string | null;
+  }>(() => ({ scopeKey: '__local__', value: null }));
+  const pinnedDraft =
+    pinnedDraftState.scopeKey === roomScopeKey ? pinnedDraftState.value : null;
+  const setPinnedDraft = useCallback(
+    (value: string | null) => {
+      setPinnedDraftState({ scopeKey: roomScopeKey, value });
+    },
+    [roomScopeKey],
+  );
+  const [newObjectiveText, setNewObjectiveText] = useState<string>('');
+  const [newEntryTitle, setNewEntryTitle] = useState<string>('');
+  const [newEntryCategory, setNewEntryCategory] =
+    useState<CampaignJournalEntry['category']>('note');
+  const [newEntryBody, setNewEntryBody] = useState<string>('');
+
+  // Blocco 3.0-J: Snapshot JSON Stanza Live (scope-keyed su roomCode — P7-M05)
+  const [snapshotStatusState, setSnapshotStatusState] = useState<{
+    scopeKey: string | null;
+    msg: { kind: 'ok' | 'error'; text: string } | null;
+  }>({ scopeKey: null, msg: null });
+  const snapshotStatusMsg =
+    liveScopeKey !== null && snapshotStatusState.scopeKey === liveScopeKey
+      ? snapshotStatusState.msg
+      : null;
+  const setSnapshotStatusMsg = useCallback(
+    (
+      msg: { kind: 'ok' | 'error'; text: string } | null,
+      explicitScope?: string | null,
+    ) => {
+      setSnapshotStatusState({
+        scopeKey: explicitScope !== undefined ? explicitScope : liveScopeKey,
+        msg,
+      });
+    },
+    [liveScopeKey],
+  );
+  const [pendingSnapshotState, setPendingSnapshotState] = useState<{
+    scopeKey: string | null;
+    data: {
+      rawJson: string;
+      snapshot: LiveRoomCampaignSnapshot;
+    } | null;
+  }>({ scopeKey: null, data: null });
+  const pendingSnapshot =
+    liveScopeKey !== null && pendingSnapshotState.scopeKey === liveScopeKey
+      ? pendingSnapshotState.data
+      : null;
+  const setPendingSnapshot = useCallback(
+    (
+      data: {
+        rawJson: string;
+        snapshot: LiveRoomCampaignSnapshot;
+      } | null,
+      explicitScope?: string | null,
+    ) => {
+      setPendingSnapshotState({
+        scopeKey: explicitScope !== undefined ? explicitScope : liveScopeKey,
+        data,
+      });
+    },
+    [liveScopeKey],
+  );
+  const [snapshotRestoring, setSnapshotRestoring] = useState<boolean>(false);
+
+  const [rewardItemId, setRewardItemId] = useState<string>(
+    data.items[0]?.id ?? 'poke-ball',
+  );
+  const tabIdPrefix = useId();
+  const handleTabListKeyDown = <T extends string>(
+    e: React.KeyboardEvent<HTMLButtonElement>,
+    group: string,
+    tabs: readonly T[],
+    current: T,
+    onSelect: (next: T) => void,
+  ) => {
+    const idx = tabs.indexOf(current);
+    if (idx < 0) return;
+    let nextIdx: number | null = null;
+    if (e.key === 'ArrowRight') nextIdx = (idx + 1) % tabs.length;
+    else if (e.key === 'ArrowLeft')
+      nextIdx = (idx - 1 + tabs.length) % tabs.length;
+    else if (e.key === 'Home') nextIdx = 0;
+    else if (e.key === 'End') nextIdx = tabs.length - 1;
+    if (nextIdx === null) return;
+    e.preventDefault();
+    const nextTab = tabs[nextIdx];
+    onSelect(nextTab);
+    const nextEl = document.getElementById(
+      `${tabIdPrefix}-${group}-tab-${nextTab}`,
+    );
+    nextEl?.focus();
+  };
+  const [rewardItemQty, setRewardItemQty] = useState<number>(1);
+  const [groupMoneyDraft, setGroupMoneyDraft] = useState<string>('500');
+  const parsedGroupMoneyDelta = (() => {
+    const n = Number.parseInt(groupMoneyDraft.trim(), 10);
+    return Number.isFinite(n) ? n : 0;
+  })();
+  const [groupTpDelta, setGroupTpDelta] = useState<number>(1);
+  const [selectedRewardPlayerIds, setSelectedRewardPlayerIds] = useState<
+    string[] | null
+  >(null);
+  const [consumeRestFood, setConsumeRestFood] = useState<boolean>(true);
+  const [sceneReminders, setSceneReminders] = useState<
+    NarrativeAbilityReminder[]
+  >([]);
+  const [masterToast, setMasterToast] = useState<{
+    kind: 'ok' | 'error';
+    text: string;
+  } | null>(null);
+  const showMasterToast = useCallback(
+    (text: string, kind: 'ok' | 'error' = 'ok') => {
+      setMasterToast({ kind, text });
+    },
+    [setMasterToast],
+  );
+  const getLiveError = useCallback(
+    (fallback: string): string =>
+      useRoomStore.getState().errorMessage ?? fallback,
+    [],
+  );
+
+  // P7-M02: Lock in-flight per azione asincrona Live
+  const busyActionsRef = useRef<Set<string>>(new Set());
+  const [busyActions, setBusyActions] = useState<Set<string>>(() => new Set());
+  const isActionBusy = useCallback(
+    (key: string): boolean => busyActions.has(key),
+    [busyActions],
+  );
+  const runBusyAction = useCallback(
+    async <T,>(key: string, fn: () => Promise<T>): Promise<T | undefined> => {
+      if (busyActionsRef.current.has(key)) return undefined;
+      busyActionsRef.current.add(key);
+      setBusyActions(new Set(busyActionsRef.current));
+      try {
+        return await fn();
+      } finally {
+        busyActionsRef.current.delete(key);
+        setBusyActions(new Set(busyActionsRef.current));
+      }
+    },
+    [],
+  );
+
+  // Blocco 2A (alpha-1.2.S): Richiedi Azione / Tiro ai giocatori
+  const [reqTargetMode, setReqTargetMode] = useState<'all' | 'custom'>('all');
+  const [reqTargetIds, setReqTargetIds] = useState<string[]>([]);
+  const [reqSubject, setReqSubject] = useState<MasterRequestSubject>('pokemon');
+  const [reqReason, setReqReason] = useState<string>('');
+  const [reqAttr, setReqAttr] = useState<AttributeOrTraitKey>('insight');
+  const [reqSkill, setReqSkill] = useState<SkillKey | ''>('alert');
+  const [reqModifierDraft, setReqModifierDraft] = useState<string>('0');
+  const parsedReqModifier = (() => {
+    const n = Number.parseInt(reqModifierDraft.trim(), 10);
+    if (!Number.isFinite(n)) return 0;
+    return Math.max(-6, Math.min(6, n));
+  })();
+  const [reqOpposed, setReqOpposed] = useState<boolean>(false);
+  const [reqOpposedLabel, setReqOpposedLabel] = useState<string>('');
+  const [reqItemId, setReqItemId] = useState<string>('');
+
+  // Blocco 4 state: Habitat, Horde, NPC Roster, Secret Rolls, Live Trade
+  const [selectedHabitat, setSelectedHabitat] = useState<HabitatId>('forest');
+  const [hordeCount, setHordeCount] = useState<number>(3);
+  const [npcName, setNpcName] = useState('');
+  const [npcTitle, setNpcTitle] = useState('Capopalestra');
+  const [npcRank, setNpcRank] = useState<RankId>('standard');
+  const [editingNpcId, setEditingNpcId] = useState<string | null>(null);
+  const [npcDraftTeam, setNpcDraftTeam] = useState<PokemonInstance[]>([]);
+  const [secretLabel, setSecretLabel] = useState('');
+  const [secretPool, setSecretPool] = useState<number>(4);
+  const [secretRolls, setSecretRolls] = useState<SecretRollEntry[]>([]);
+  const [tradeFromId, setTradeFromId] = useState<string>('');
+  const [tradeToId, setTradeToId] = useState<string>('');
+  const [tradeItemId, setTradeItemId] = useState<string>(
+    data.items[0]?.id ?? 'poke-ball',
+  );
+  const [tradeItemQty, setTradeItemQty] = useState<number>(1);
+  const [tradeMoneyAmount, setTradeMoneyAmount] = useState<number>(200);
+  const [tradePkmnAId, setTradePkmnAId] = useState<string>('');
+  const [tradePkmnBId, setTradePkmnBId] = useState<string>('');
+
+  // Blocco 3.1-D: 5 Tendine tematiche (tutte chiuse di default) & Sotto-tab
+  const [openAccordions, setOpenAccordions] = useState<
+    Record<MasterAccordionId, boolean>
+  >({
+    scene: false,
+    wild: false,
+    npc: false,
+    toolkit: false,
+    players: false,
+  });
+  const [sceneSubTab, setSceneSubTab] = useState<SceneSubTab>('clock');
+  const [wildSubTab, setWildSubTab] = useState<WildSubTab>('manual');
+  const [npcSubTab, setNpcSubTab] = useState<NpcSubTab>('roster');
+  const [toolkitSubTab, setToolkitSubTab] = useState<ToolkitSubTab>('requests');
+  const [playersSubTab, setPlayersSubTab] = useState<PlayersSubTab>('roster');
+  const [highlightedAccordion, setHighlightedAccordion] =
+    useState<MasterAccordionId | null>(null);
+  const accordionRefs = useRef<
+    Record<MasterAccordionId, HTMLDivElement | null>
+  >({
+    scene: null,
+    wild: null,
+    npc: null,
+    toolkit: null,
+    players: null,
+  });
+  const setAccordionRef = useCallback(
+    (id: MasterAccordionId, el: HTMLDivElement | null) => {
+      accordionRefs.current[id] = el;
+    },
+    [],
+  );
+
+  // Blocco 3.1-D: Modale Ispezione/Modifica Giocatori Master (scope-keyed — P7-M05)
+  const [inspectorTargetState, setInspectorTargetState] = useState<{
+    scopeKey: string | null;
+    target: {
+      playerId: string;
+      initialTab: MasterInspectorTab;
+    } | null;
+  }>({ scopeKey: null, target: null });
+  const inspectorTarget =
+    liveScopeKey !== null &&
+    inspectorTargetState.scopeKey === liveScopeKey &&
+    inspectorTargetState.target &&
+    Boolean(roomDoc?.players?.[inspectorTargetState.target.playerId])
+      ? inspectorTargetState.target
+      : null;
+  const setInspectorTarget = useCallback(
+    (
+      target: {
+        playerId: string;
+        initialTab: MasterInspectorTab;
+      } | null,
+    ) => {
+      setInspectorTargetState({
+        scopeKey: liveScopeKey,
+        target,
+      });
+    },
+    [liveScopeKey],
+  );
+
+  // Toolkit Rapido Master (alpha-1.1.S Blocco 4): 3 micro-generatori
+  const [quickNpcCat, setQuickNpcCat] = useState<QuickNpcCategory>('any');
+  const [quickNpcResult, setQuickNpcResult] = useState<QuickNpcProfile | null>(
+    null,
+  );
+  const [travelEnvFilter, setTravelEnvFilter] = useState<
+    SceneEnvironmentId | 'any'
+  >('any');
+  const [travelResult, setTravelResult] = useState<TravelComplication | null>(
+    null,
+  );
+  const [lootRank, setLootRank] = useState<RankId>('rookie');
+  const [lootResult, setLootResult] = useState<QuickLootResult | null>(null);
+
+  const initialSpecies = data.speciesMap?.pidgey ?? data.pokedex?.[0] ?? null;
+  const [speciesId, setSpeciesId] = useState<string>(initialSpecies?.id ?? '');
+  const [rank, setRank] = useState<RankId>(
+    initialSpecies?.suggestedRank ?? 'starter',
+  );
+  const [archetype, setArchetype] = useState<WildArchetype>('balanced');
+  const [nickname, setNickname] = useState('');
+  const [isAlpha, setIsAlpha] = useState(false);
+  const [specialWildTag, setSpecialWildTag] = useState<
+    'none' | 'boss' | 'shadow' | 'uncatchable'
+  >('none');
+
+  // Blocco 3.1-D: Regala Pokémon
+  const [giftTargetPlayerId, setGiftTargetPlayerId] = useState<string>('');
+  const [giftSpeciesId, setGiftSpeciesId] = useState<string>(
+    data.speciesMap?.bulbasaur?.id ?? initialSpecies?.id ?? '',
+  );
+  const [giftRank, setGiftRank] = useState<RankId>('starter');
+  const [giftNickname, setGiftNickname] = useState<string>('');
+  const [giftSourceLabel, setGiftSourceLabel] = useState<string>('');
+  const [giftBusy, setGiftBusy] = useState<boolean>(false);
+
+  const toggleAccordion = (id: MasterAccordionId) => {
+    setOpenAccordions((prev) => ({ ...prev, [id]: !prev[id] }));
+  };
+
+  const expandAllAccordions = () => {
+    setOpenAccordions({
+      scene: true,
+      wild: true,
+      npc: true,
+      toolkit: true,
+      players: true,
+    });
+  };
+
+  const collapseAllAccordions = () => {
+    setOpenAccordions({
+      scene: false,
+      wild: false,
+      npc: false,
+      toolkit: false,
+      players: false,
+    });
+  };
+
+  const pendingMasterSection = useGameStore((s) => s.pendingMasterSection);
+  const setPendingMasterSection = useGameStore(
+    (s) => s.setPendingMasterSection,
+  );
+  const sectionHighlightTimerRef = useRef<number | null>(null);
+
+  const openMasterSection = useCallback((section: string | undefined) => {
+    let targetAccordion: MasterAccordionId | null = null;
+    if (section === 'scene') {
+      targetAccordion = 'scene';
+      setSceneSubTab('clock');
+    } else if (section === 'encounters') {
+      targetAccordion = 'wild';
+      setWildSubTab('manual');
+    } else if (section === 'requests') {
+      targetAccordion = 'toolkit';
+      setToolkitSubTab('requests');
+    } else if (section === 'players') {
+      targetAccordion = 'players';
+      setPlayersSubTab('roster');
+    } else if (section === 'rewards') {
+      targetAccordion = 'players';
+      setPlayersSubTab('rewards');
+    }
+    if (!targetAccordion) return;
+    const accId = targetAccordion;
+    setOpenAccordions((prev) => ({ ...prev, [accId]: true }));
+    setHighlightedAccordion(accId);
+    if (sectionHighlightTimerRef.current !== null) {
+      window.clearTimeout(sectionHighlightTimerRef.current);
+    }
+    sectionHighlightTimerRef.current = window.setTimeout(() => {
+      setHighlightedAccordion((curr) => (curr === accId ? null : curr));
+      sectionHighlightTimerRef.current = null;
+    }, 2400);
+    window.requestAnimationFrame(() => {
+      accordionRefs.current[accId]?.scrollIntoView({
+        behavior: 'smooth',
+        block: 'start',
+      });
+    });
+  }, [setPlayersSubTab, setSceneSubTab, setToolkitSubTab, setWildSubTab]);
+
+  useEffect(() => {
+    const handleMasterSection = (ev: Event) => {
+      const detail = (ev as CustomEvent<MasterSectionEventDetail>).detail;
+      openMasterSection(detail?.section);
+    };
+
+    window.addEventListener(MASTER_SECTION_EVENT, handleMasterSection);
+    return () => {
+      window.removeEventListener(MASTER_SECTION_EVENT, handleMasterSection);
+      if (sectionHighlightTimerRef.current !== null) {
+        window.clearTimeout(sectionHighlightTimerRef.current);
+        sectionHighlightTimerRef.current = null;
+      }
+    };
+  }, [openMasterSection]);
+
+  useEffect(() => {
+    if (!pendingMasterSection) return;
+    const section = pendingMasterSection;
+    const rafId = window.requestAnimationFrame(() => {
+      openMasterSection(section);
+      setPendingMasterSection(null);
+    });
+    return () => {
+      window.cancelAnimationFrame(rafId);
+    };
+  }, [openMasterSection, pendingMasterSection, setPendingMasterSection]);
+
+  const [preview, setPreview] = useState<PokemonInstance | null>(() =>
+    initialSpecies
+      ? generateWildPokemon(
+          initialSpecies,
+          initialSpecies.suggestedRank ?? 'starter',
+          data.movesMap,
+          { defenseMode: activeDefenseMode },
+        )
+      : null,
+  );
+  const [savedNotice, setSavedNotice] = useState<string | null>(null);
+
+  const handleGenerate = (e?: React.FormEvent) => {
+    e?.preventDefault();
+    const sp = data.speciesMap[speciesId];
+    if (!sp) {
+      showMasterToast('Nessuna specie disponibile nel Pokédex.', 'error');
+      return;
+    }
+    const generated = generateWildPokemon(sp, rank, data.movesMap, {
+      archetype,
+      nickname,
+      isAlpha,
+      defenseMode: activeDefenseMode,
+    });
+    setPreview({
+      ...generated,
+      specialWildTag,
+    });
+    setSavedNotice(null);
+  };
+
+  const handleSaveWild = async (pokemon: PokemonInstance): Promise<boolean> => {
+    const res = await runBusyAction(`wild-save:${pokemon.instanceId}`, async () => {
+      if (isLive) {
+        const ok = await addRoomWild(pokemon);
+        if (!ok) {
+          showMasterToast(
+            getLiveError(`Impossibile salvare ${pokemon.nickname} nella stanza.`),
+            'error',
+          );
+          return false;
+        }
+        setSavedNotice(
+          `${pokemon.nickname} salvato negli Incontri della Stanza ${roomCode}.`,
+        );
+        return true;
+      }
+      addWildPokemon(pokemon);
+      setSavedNotice(`${pokemon.nickname} salvato negli Incontri.`);
+      return true;
+    });
+    return res ?? false;
+  };
+
+  const sendWildToArenaCore = async (
+    pokemon: PokemonInstance,
+    explicitNpcTrainerId?: string | null,
+  ): Promise<boolean> => {
+    const resolvedNpc =
+      (explicitNpcTrainerId
+        ? activeNpcRoster.find((n) => n.id === explicitNpcTrainerId)
+        : undefined) ??
+      findNpcTrainerForPokemon(
+        activeNpcRoster,
+        pokemon.instanceId,
+        activeArena.activeNpcTrainerId,
+      );
+
+    if (isLive) {
+      const sent = await sendRoomWildToArena(pokemon);
+      if (!sent) {
+        showMasterToast(
+          getLiveError(`Impossibile inviare ${pokemon.nickname} in Arena.`),
+          'error',
+        );
+        return false;
+      }
+      if (resolvedNpc) {
+        const dep = await deployRoomNpcReplacement({
+          npcTrainerId: resolvedNpc.id,
+          nextPokemonId: pokemon.instanceId,
+          slot: 'defender',
+          updatedNextPokemon: pokemon,
+        });
+        if (!dep.ok) {
+          showMasterToast(
+            dep.reason ??
+              `Impossibile associare il PNG ${resolvedNpc.name} in Arena.`,
+            'error',
+          );
+          return false;
+        }
+      }
+      setActiveTab('arena');
+      return true;
+    }
+
+    sendWildToArenaAsDefender(pokemon);
+    if (resolvedNpc) {
+      deployNpcReplacement({
+        npcTrainerId: resolvedNpc.id,
+        nextPokemonId: pokemon.instanceId,
+        slot: 'defender',
+        updatedNextPokemon: pokemon,
+      });
+    }
+    return true;
+  };
+
+  const handleSendWildToArena = async (
+    pokemon: PokemonInstance,
+    explicitNpcTrainerId?: string | null,
+  ): Promise<boolean> => {
+    const res = await runBusyAction(
+      `wild-arena:${pokemon.instanceId}`,
+      async () => sendWildToArenaCore(pokemon, explicitNpcTrainerId),
+    );
+    return res ?? false;
+  };
+
+  const handleDeleteWild = async (instanceId: string) => {
+    await runBusyAction(`wild-del:${instanceId}`, async () => {
+      if (isLive) {
+        const ok = await removeRoomWild(instanceId);
+        if (!ok) {
+          showMasterToast(
+            getLiveError('Impossibile eliminare il Pokémon selvatico.'),
+            'error',
+          );
+        }
+      } else {
+        removeWildPokemon(instanceId);
+      }
+    });
+  };
+
+  const previewSpecies = preview
+    ? data.speciesMap[preview.speciesId]
+    : undefined;
+  const previewDerived =
+    preview && previewSpecies
+      ? calculateDerivedStats(preview, previewSpecies, activeDefenseMode)
+      : null;
+
+  const roomParticipants = roomDoc
+    ? Object.values(roomDoc.players ?? {}).sort((a, b) => {
+        if (a.role === 'master' && b.role !== 'master') return -1;
+        if (b.role === 'master' && a.role !== 'master') return 1;
+        return a.trainerName.localeCompare(b.trainerName, 'it');
+      })
+    : [];
+
+  const toMasterCombatantRef = (ownerId: string, instanceId: string): string =>
+    isLive ? makeCombatantRef(ownerId, instanceId) : instanceId;
+
+  const livingWildRoster = activeWildRoster.filter((w) => w.currentHp > 0);
+  const livingParticipantPokemonCount = isLive
+    ? roomParticipants.reduce(
+        (sum, p) => sum + (p.team ?? []).filter((pkmn) => pkmn.currentHp > 0).length,
+        0,
+      )
+    : team.filter((pkmn) => pkmn.currentHp > 0).length;
+
+  const saveWildBatch = async (
+    pokemons: readonly PokemonInstance[],
+  ): Promise<boolean> => {
+    const deduped: PokemonInstance[] = [];
+    const seen = new Set<string>();
+    for (const pkmn of pokemons) {
+      if (!pkmn?.instanceId || seen.has(pkmn.instanceId)) continue;
+      seen.add(pkmn.instanceId);
+      deduped.push(pkmn);
+    }
+    if (deduped.length === 0) return true;
+
+    if (isLive) {
+      const ok = await saveRoomWildBatch(deduped);
+      if (!ok) {
+        showMasterToast(
+          getLiveError('Impossibile salvare il gruppo di incontri nella stanza.'),
+          'error',
+        );
+        return false;
+      }
+      return true;
+    }
+
+    const existingIds = new Set(activeWildRoster.map((w) => w.instanceId));
+    for (const pkmn of deduped) {
+      if (existingIds.has(pkmn.instanceId)) continue;
+      existingIds.add(pkmn.instanceId);
+      addWildPokemon(pkmn);
+    }
+    return true;
+  };
+
+  const buildMasterCombatantsMap = (
+    extraById?: Record<string, PokemonInstance>,
+  ): Record<string, PokemonInstance> => {
+    const map: Record<string, PokemonInstance> = {};
+    if (isLive) {
+      for (const p of roomParticipants) {
+        for (const pkmn of p.team ?? []) {
+          map[makeCombatantRef(p.playerId, pkmn.instanceId)] = pkmn;
+        }
+      }
+      for (const w of activeWildRoster) {
+        map[makeCombatantRef('wild', w.instanceId)] = w;
+      }
+      for (const npc of activeNpcRoster) {
+        for (const pkmn of npc.team ?? []) {
+          const ref = makeCombatantRef('wild', pkmn.instanceId);
+          if (!map[ref]) map[ref] = pkmn;
+        }
+      }
+    } else {
+      for (const pkmn of team) {
+        map[pkmn.instanceId] = pkmn;
+      }
+      for (const w of activeWildRoster) {
+        map[w.instanceId] = w;
+      }
+      for (const npc of activeNpcRoster) {
+        for (const pkmn of npc.team ?? []) {
+          if (!map[pkmn.instanceId]) map[pkmn.instanceId] = pkmn;
+        }
+      }
+    }
+    if (extraById) {
+      Object.assign(map, extraById);
+    }
+    return map;
+  };
+
+  const resolveAutoAllyEntries = (
+    combatantsById: Record<string, PokemonInstance>,
+    targetCount = 2,
+  ): Array<{ refId: string; pokemon: PokemonInstance; ownerId?: string }> => {
+    const currentSides = resolveBattleSides(activeArena);
+    const chosen: Array<{
+      refId: string;
+      pokemon: PokemonInstance;
+      ownerId?: string;
+    }> = [];
+    const chosenSet = new Set<string>();
+
+    const pushEntry = (
+      refId: string,
+      pokemon: PokemonInstance | undefined,
+      ownerId?: string,
+    ) => {
+      if (!pokemon || pokemon.currentHp <= 0) return;
+      if (chosenSet.has(refId)) return;
+      chosenSet.add(refId);
+      chosen.push({ refId, pokemon, ownerId });
+    };
+
+    // 1. Mantieni gli alleati vivi già schierati in Arena
+    for (const allyId of currentSides.allySideIds) {
+      const pkmn = combatantsById[allyId];
+      if (!pkmn || pkmn.currentHp <= 0) continue;
+      let ownerId: string | undefined;
+      if (isLive) {
+        const sep = allyId.indexOf(':');
+        ownerId = sep > 0 ? allyId.slice(0, sep) : undefined;
+      }
+      pushEntry(allyId, pkmn, ownerId);
+    }
+
+    // 2. Auto-completa fino a targetCount senza sovrascrivere chi è già schierato
+    if (chosen.length < targetCount) {
+      if (isLive) {
+        const prioritizedPlayers = [...roomParticipants].sort((a, b) => {
+          if (a.role === 'player' && b.role !== 'player') return -1;
+          if (b.role === 'player' && a.role !== 'player') return 1;
+          return 0;
+        });
+        // Primo pass: 1° Pokémon vivo da ciascun giocatore
+        for (const p of prioritizedPlayers) {
+          if (chosen.length >= targetCount) break;
+          const firstAlive = (p.team ?? []).find(
+            (pkmn) =>
+              pkmn.currentHp > 0 &&
+              !chosenSet.has(makeCombatantRef(p.playerId, pkmn.instanceId)),
+          );
+          if (firstAlive) {
+            pushEntry(
+              makeCombatantRef(p.playerId, firstAlive.instanceId),
+              firstAlive,
+              p.playerId,
+            );
+          }
+        }
+        // Secondo pass: eventuali ulteriori Pokémon vivi dalla stessa squadra (es. giocatore singolo)
+        if (chosen.length < targetCount) {
+          for (const p of prioritizedPlayers) {
+            for (const pkmn of p.team ?? []) {
+              if (chosen.length >= targetCount) break;
+              pushEntry(
+                makeCombatantRef(p.playerId, pkmn.instanceId),
+                pkmn,
+                p.playerId,
+              );
+            }
+            if (chosen.length >= targetCount) break;
+          }
+        }
+      } else {
+        for (const pkmn of team) {
+          if (chosen.length >= targetCount) break;
+          pushEntry(pkmn.instanceId, pkmn);
+        }
+      }
+    }
+
+    return chosen;
+  };
+
+  const buildTurnInputForMaster = (
+    refId: string,
+    pkmn: PokemonInstance,
+    side: 'players' | 'foes',
+    ownerId?: string,
+    trainerId?: string,
+  ): TurnTrackerCombatantInput => {
+    const sp = data.speciesMap[pkmn.speciesId];
+    const tailwindActive =
+      side === 'players'
+        ? (activeArena.battlefield?.attackerTailwindRounds ?? 0) > 0
+        : (activeArena.battlefield?.defenderTailwindRounds ?? 0) > 0;
+    const baseInitiative = sp
+      ? calculateDerivedStats(pkmn, sp, activeDefenseMode, undefined, {
+          tailwindActive,
+          weather: activeWeather,
+          terrain: activeArena.battlefield?.terrain,
+        }).baseInitiative
+      : 1;
+    return {
+      refId,
+      ...(ownerId ? { ownerId } : {}),
+      displayName: pkmn.nickname,
+      side,
+      baseInitiative,
+      currentHp: pkmn.currentHp,
+      entityKind: 'pokemon',
+      ...(trainerId ? { trainerId } : {}),
+    };
+  };
+
+  const deployMultiFormationToArena = async (params: {
+    foePokemons: PokemonInstance[];
+    battleFormat: BattleFormat;
+    npcTrainerId?: string | null;
+    npcTrainerName?: string;
+    logText?: string;
+    toastText?: string;
+  }): Promise<boolean> => {
+    const {
+      foePokemons,
+      battleFormat,
+      npcTrainerId,
+      npcTrainerName,
+      logText,
+      toastText,
+    } = params;
+    const dedupedFoes: PokemonInstance[] = [];
+    const seenFoeIds = new Set<string>();
+    for (const pkmn of foePokemons) {
+      if (seenFoeIds.has(pkmn.instanceId)) continue;
+      seenFoeIds.add(pkmn.instanceId);
+      dedupedFoes.push(pkmn);
+    }
+    if (dedupedFoes.length === 0) return false;
+
+    const foeEntries = dedupedFoes.map((pokemon) => ({
+      refId: toMasterCombatantRef('wild', pokemon.instanceId),
+      pokemon,
+      ownerId: isLive ? 'wild' : undefined,
+    }));
+
+    const extraById: Record<string, PokemonInstance> = {};
+    for (const entry of foeEntries) {
+      extraById[entry.refId] = entry.pokemon;
+    }
+    const combatantsById = buildMasterCombatantsMap(extraById);
+    const currentSides = resolveBattleSides(activeArena);
+    const prevAllySet = new Set(currentSides.allySideIds);
+    const allyEntries = resolveAutoAllyEntries(combatantsById, 2);
+
+    const allySideIds = allyEntries.map((e) => e.refId);
+    const foeSideIds = foeEntries.map((e) => e.refId);
+
+    const allTurnInputs: TurnTrackerCombatantInput[] = [
+      ...allyEntries.map((e) =>
+        buildTurnInputForMaster(e.refId, e.pokemon, 'players', e.ownerId),
+      ),
+      ...foeEntries.map((e) =>
+        buildTurnInputForMaster(
+          e.refId,
+          e.pokemon,
+          'foes',
+          e.ownerId,
+          npcTrainerId ?? undefined,
+        ),
+      ),
+    ];
+
+    let nextTracker: TurnTrackerState;
+    if (activeTurnTracker.active) {
+      nextTracker = activeTurnTracker;
+      for (const input of allTurnInputs) {
+        nextTracker = upsertCombatantInTracker(nextTracker, input);
+      }
+    } else {
+      nextTracker = rollTurnTrackerInitiatives(allTurnInputs, {
+        round: activeArena.round || 1,
+      });
+    }
+
+    const baseBattlefield: BattlefieldState = activeArena.battlefield ?? {
+      terrain: 'none',
+      attackerHazards: [],
+      defenderHazards: [],
+      attackerScreens: [],
+      defenderScreens: [],
+    };
+    const nextSides = resolveBattleSides({
+      attackerId: allySideIds[0] ?? null,
+      defenderId: foeSideIds[0] ?? null,
+      battlefield: syncBattlefieldSides(
+        baseBattlefield,
+        allySideIds,
+        foeSideIds,
+        battleFormat,
+      ),
+    });
+
+    const newlyEnteringAllies = allyEntries.filter(
+      (e) => !prevAllySet.has(e.refId),
+    );
+    const enteringCombatants: MultiEntryCombatantInput[] = [
+      ...newlyEnteringAllies.map((e) => ({
+        refId: e.refId,
+        pokemon: e.pokemon,
+        side: 'player' as const,
+      })),
+      ...foeEntries.map((e) => ({
+        refId: e.refId,
+        pokemon: e.pokemon,
+        side: 'foe' as const,
+      })),
+    ];
+
+    const newEntryPrompts = detectMultiEntryAbilities({
+      enteringCombatants,
+      sides: nextSides,
+      combatantsById,
+      speciesById: data.speciesMap,
+      activeBattlefield: {
+        terrain: baseBattlefield.terrain,
+        weather: activeWeather,
+      },
+      itemsById: data.itemsMap,
+    });
+
+    const existingPrompts = activeArena.pendingEntryAbilities ?? [];
+    const existingPromptIds = new Set(existingPrompts.map((p) => p.id));
+    const mergedPrompts =
+      newEntryPrompts.length > 0
+        ? [
+            ...existingPrompts,
+            ...newEntryPrompts.filter((p) => !existingPromptIds.has(p.id)),
+          ]
+        : existingPrompts;
+
+    const names = foeEntries.map((e) => e.pokemon.nickname).join(', ');
+    const defaultLog = npcTrainerName
+      ? `⚔️ Coppia 2v2 di ${npcTrainerName} schierata in Arena: ${foeEntries.map((e) => e.pokemon.nickname).join(' & ')}!`
+      : `🐺 Orda (${foeEntries.length} nemici) schierata in Arena: ${names}!`;
+
+    const payload: BattleFormationPayload = {
+      allySideIds,
+      foeSideIds,
+      battleFormat,
+      attackerId: allySideIds[0] ?? null,
+      defenderId: foeSideIds[0] ?? null,
+      activeNpcTrainerId: npcTrainerId ?? null,
+      turnTracker: nextTracker,
+      ...(mergedPrompts.length > 0
+        ? { pendingEntryAbilities: mergedPrompts }
+        : {}),
+      logEntry: {
+        kind: 'info',
+        text: logText ?? defaultLog,
+      },
+    };
+
+    if (isLive && roomCode) {
+      try {
+        const nextArena = await setRoomBattleFormation(payload);
+        if (!nextArena) {
+          showMasterToast(
+            getLiveError('Impossibile aggiornare la formazione in Arena.'),
+            'error',
+          );
+          return false;
+        }
+      } catch (err) {
+        showMasterToast(
+          err instanceof Error
+            ? err.message
+            : getLiveError('Errore durante lo schieramento in Arena.'),
+          'error',
+        );
+        return false;
+      }
+    } else {
+      setArenaBattleFormation(payload);
+    }
+
+    showMasterToast(toastText ?? logText ?? defaultLog);
+    setActiveTab('arena');
+    return true;
+  };
+
+  const deployTwoAlliesToArena = async (): Promise<void> => {
+    await runBusyAction('deploy-two-allies', async () => {
+      const combatantsById = buildMasterCombatantsMap();
+      const allyEntries = resolveAutoAllyEntries(combatantsById, 2);
+      if (allyEntries.length < 2) return;
+
+      const currentSides = resolveBattleSides(activeArena);
+      const allySideIds = allyEntries.map((e) => e.refId);
+      const foeSideIds = currentSides.foeSideIds;
+      const nextFormat: BattleFormat = foeSideIds.length >= 3 ? 'horde' : '2v2';
+      const names = allyEntries.map((e) => e.pokemon.nickname).join(' & ');
+
+      const payload: BattleFormationPayload = {
+        allySideIds,
+        foeSideIds,
+        battleFormat: nextFormat,
+        attackerId: allySideIds[0] ?? null,
+        defenderId: foeSideIds[0] ?? activeArena.defenderId ?? null,
+        logEntry: {
+          kind: 'info',
+          text: `🤝 Coppia alleata schierata (2v2): ${names}!`,
+        },
+      };
+
+      if (isLive) {
+        try {
+          const nextArena = await setRoomBattleFormation(payload);
+          if (!nextArena) {
+            showMasterToast(
+              getLiveError('Impossibile schierare la coppia alleata in Arena.'),
+              'error',
+            );
+            return;
+          }
+        } catch (err) {
+          showMasterToast(
+            err instanceof Error
+              ? err.message
+              : getLiveError('Errore durante lo schieramento degli alleati.'),
+            'error',
+          );
+          return;
+        }
+      } else {
+        setArenaBattleFormation(payload);
+      }
+      showMasterToast(`🤝 Alleati 2v2 schierati: ${names}!`);
+    });
+  };
+
+  const defaultRewardTargets = roomParticipants.some((p) => p.role === 'player')
+    ? roomParticipants
+        .filter((p) => p.role === 'player')
+        .map((p) => p.playerId)
+    : roomParticipants.map((p) => p.playerId);
+
+  const effectiveRewardTargetIds = (
+    selectedRewardPlayerIds ?? defaultRewardTargets
+  ).filter((id) => roomParticipants.some((p) => p.playerId === id));
+
+  const toggleRewardTarget = (playerId: string) => {
+    const cur = effectiveRewardTargetIds;
+    const next = cur.includes(playerId)
+      ? cur.filter((id) => id !== playerId)
+      : [...cur, playerId];
+    setSelectedRewardPlayerIds(next);
+  };
+
+  const validReqTargetIds = reqTargetIds.filter((id) =>
+    roomParticipants.some((p) => p.playerId === id),
+  );
+
+  const toggleReqTarget = (playerId: string) => {
+    setReqTargetMode('custom');
+    setReqTargetIds((prev) =>
+      prev.includes(playerId)
+        ? prev.filter((id) => id !== playerId)
+        : [...prev, playerId],
+    );
+  };
+
+  const resolveReqTargets = (): MasterRequestTargets | null => {
+    if (!isLive || reqTargetMode === 'all') return 'all';
+    if (validReqTargetIds.length === 0) {
+      showMasterToast(
+        'Seleziona almeno un giocatore destinatario oppure imposta "Tutti".',
+        'error',
+      );
+      return null;
+    }
+    return validReqTargetIds;
+  };
+
+  const handleSendMasterRequest = async (input: MasterActionRequestInput) => {
+    await runBusyAction('master-req-send', async () => {
+      if (isLive) {
+        const ok = await sendRoomMasterRequest(input);
+        if (!ok) {
+          showMasterToast(
+            getLiveError('Impossibile inviare la richiesta ai giocatori.'),
+            'error',
+          );
+          return;
+        }
+      } else {
+        sendMasterRequest(input);
+      }
+      const targetLabel =
+        input.targetPlayerIds === 'all'
+          ? isLive
+            ? 'tutti i giocatori'
+            : localTrainer.name
+          : `${input.targetPlayerIds.length} giocator${input.targetPlayerIds.length === 1 ? 'e' : 'i'}`;
+      showMasterToast(`📣 Richiesta inviata a ${targetLabel}.`);
+    });
+  };
+
+  const handleClearMasterRequest = async () => {
+    await runBusyAction('master-req-clear', async () => {
+      if (isLive) {
+        const ok = await clearRoomMasterRequest();
+        if (!ok) {
+          showMasterToast(
+            getLiveError('Impossibile chiudere la richiesta Master.'),
+            'error',
+          );
+          return;
+        }
+      } else {
+        clearMasterRequest();
+      }
+      showMasterToast('Richiesta Master chiusa.');
+    });
+  };
+
+  const activeRequestTargetCount = activeMasterRequest
+    ? activeMasterRequest.targetPlayerIds === 'all'
+      ? isLive
+        ? defaultRewardTargets.length
+        : 1
+      : activeMasterRequest.targetPlayerIds.length
+    : 0;
+
+  const handleExecuteGroupReward = async (reward: GroupRewardPayload) => {
+    const parts: string[] = [];
+    const mDelta = Math.trunc(reward.moneyDelta ?? 0);
+    const tpDelta = Math.trunc(reward.tpDelta ?? 0);
+    const iQty = Math.trunc(reward.itemQty ?? 0);
+
+    if (mDelta !== 0) {
+      parts.push(
+        `${mDelta > 0 ? '+' : '−'}₽${Math.abs(mDelta).toLocaleString('it-IT')}`,
+      );
+    }
+    if (tpDelta !== 0) {
+      parts.push(`${tpDelta > 0 ? '+' : ''}${tpDelta} PA (squadra)`);
+    }
+    if (reward.itemId && iQty !== 0) {
+      const itemName = data.itemsMap[reward.itemId]?.nameIt ?? reward.itemId;
+      parts.push(`${iQty > 0 ? '+' : ''}${iQty}× ${itemName}`);
+    }
+
+    if (parts.length === 0) {
+      showMasterToast('Imposta un valore diverso da 0 prima di applicare.', 'error');
+      return;
+    }
+
+    await runBusyAction('group-reward', async () => {
+      if (isLive) {
+        if (effectiveRewardTargetIds.length === 0) {
+          showMasterToast(
+            'Seleziona almeno un partecipante destinatario.',
+            'error',
+          );
+          return;
+        }
+        const res = await grantRoomGroupReward(effectiveRewardTargetIds, reward);
+        if (res.affectedCount > 0) {
+          const msg = `💰 [Master] ${parts.join(', ')} → ${res.affectedNames.join(', ')}.`;
+          showMasterToast(msg);
+          void appendRoomLog('info', msg);
+        } else {
+          showMasterToast(
+            getLiveError('Nessun partecipante aggiornato.'),
+            'error',
+          );
+        }
+      } else {
+        applyLocalGroupReward(reward);
+        const msg = `💰 [Master Locale] ${parts.join(', ')} → ${localTrainer.name}.`;
+        showMasterToast(msg);
+        appendCombatLog('info', msg);
+      }
+    });
+  };
+
+  const collectNarrativeRoster = () => {
+    if (isLive && roomParticipants.length > 0) {
+      return roomParticipants.flatMap((p) =>
+        (p.team ?? []).map((pokemon) => ({
+          ownerName: p.trainerName,
+          pokemon,
+        })),
+      );
+    }
+    return team.map((pokemon) => ({
+      ownerName: localTrainer.name,
+      pokemon,
+    }));
+  };
+
+  const handleUpdateSceneClock = async (
+    nextClock: SceneClock,
+    reminderEvent?: 'scene' | 'day',
+    logPrefix?: string,
+  ) => {
+    await runBusyAction('scene-clock', async () => {
+      if (isLive) {
+        const ok = await setRoomSceneClock(nextClock);
+        if (!ok) {
+          showMasterToast(
+            getLiveError('Impossibile aggiornare l’orologio di scena.'),
+            'error',
+          );
+          return;
+        }
+      } else {
+        updateSceneClock(nextClock);
+      }
+
+      if (reminderEvent) {
+        const reminders = getNarrativeAbilityReminders(
+          collectNarrativeRoster(),
+          reminderEvent,
+        );
+        setSceneReminders(reminders);
+        const clockLabel = `Giorno ${nextClock.day} • ${TIME_OF_DAY_LABELS_IT[nextClock.timeOfDay]} • ${SCENE_ENVIRONMENT_LABELS_IT[nextClock.environment]} (Scena #${nextClock.sceneCount})`;
+        const remNote =
+          reminders.length > 0
+            ? ` — Promemoria abilità: ${reminders.map((r) => `${r.pokemonNickname} (${r.abilityNameIt})`).join(', ')}`
+            : '';
+        const msg = `🕒 [Master] ${logPrefix ?? 'Scena aggiornata'}: ${clockLabel}${remNote}.`;
+        showMasterToast(msg);
+        if (isLive) void appendRoomLog('info', msg);
+        else appendCombatLog('info', msg);
+      }
+    });
+  };
+
+  const handleAdvanceSceneAction = (
+    action: 'next-scene' | 'toggle-time' | 'next-day',
+  ) => {
+    const { nextClock, dayChanged } = advanceSceneClock(
+      activeSceneClock,
+      action,
+    );
+    const label =
+      action === 'next-day'
+        ? 'Nuovo Giorno'
+        : action === 'toggle-time'
+          ? dayChanged
+            ? 'Alba / Nuovo Giorno'
+            : 'Cambio Fascia Oraria'
+          : 'Nuova Scena';
+    void handleUpdateSceneClock(nextClock, dayChanged ? 'day' : 'scene', label);
+  };
+
+  // --- Blocco 3.0-J: Handlers Campagna Master ---
+  const allRoomPlayerIds = roomParticipants.map((p) => p.playerId);
+  const effectiveTickTargetIds = (
+    tickSelectedPlayerIds ?? defaultRewardTargets
+  ).filter((id) => roomParticipants.some((p) => p.playerId === id));
+
+  const toggleTickTarget = (playerId: string) => {
+    const cur = effectiveTickTargetIds;
+    const next = cur.includes(playerId)
+      ? cur.filter((id) => id !== playerId)
+      : [...cur, playerId];
+    setTickSelectedPlayerIds(next);
+  };
+
+  const toggleLiveDaycarePokemon = (playerId: string, instanceId: string) => {
+    setDaycareSelectionState((prev) => {
+      const baseByPlayer =
+        prev.scopeKey === roomScopeKey ? prev.byPlayer : {};
+      const current = baseByPlayer[playerId] ?? [];
+      const next = current.includes(instanceId)
+        ? current.filter((id) => id !== instanceId)
+        : [...current, instanceId];
+      return {
+        scopeKey: roomScopeKey,
+        byPlayer: {
+          ...baseByPlayer,
+          [playerId]: next,
+        },
+      };
+    });
+  };
+
+  const toggleLocalDaycarePokemon = (instanceId: string) => {
+    setLocalDaycareIds((prev) =>
+      prev.includes(instanceId)
+        ? prev.filter((id) => id !== instanceId)
+        : [...prev, instanceId],
+    );
+  };
+
+  const selectAllBoxForDaycare = () => {
+    if (isLive) {
+      const byPlayer: Record<string, string[]> = {};
+      for (const p of roomParticipants) {
+        if (!effectiveTickTargetIds.includes(p.playerId)) continue;
+        const boxIds = (p.pcBox ?? []).map((pkmn) => pkmn.instanceId);
+        if (boxIds.length > 0) {
+          byPlayer[p.playerId] = boxIds;
+        }
+      }
+      setDaycareSelectionState({ scopeKey: roomScopeKey, byPlayer });
+    } else {
+      setLocalDaycareIds(localBox.map((pkmn) => pkmn.instanceId));
+    }
+  };
+
+  const clearDaycareSelection = () => {
+    if (isLive) {
+      setDaycareSelectionState({ scopeKey: roomScopeKey, byPlayer: {} });
+    } else {
+      setLocalDaycareIds([]);
+    }
+  };
+
+  const handleRunPokemonCenterGroupHeal = async (
+    overrideTargetIds?: string[],
+  ) => {
+    if (tickBusy) return;
+    await runBusyAction('pokecenter-heal', async () => {
+      setTickBusy(true);
+      try {
+        if (isLive) {
+          const targets = overrideTargetIds ?? effectiveTickTargetIds;
+          if (targets.length === 0) {
+            showMasterToast(
+              'Seleziona almeno un giocatore bersaglio per il Centro Pokémon.',
+              'error',
+            );
+            return;
+          }
+          const res = await applyRoomPokemonCenterHeal(targets, {
+            speciesMap: data.speciesMap,
+            includePcBox: pokeCenterIncludePcBox,
+            rechargeKeyStone: pokeCenterRechargeKeyStone,
+          });
+          if (res) {
+            const msg = `🏥 [Master] Centro Pokémon (Gruppo): curati ${res.totalHealedCount} Pokémon su ${res.healedPlayerIds.length} giocator${res.healedPlayerIds.length === 1 ? 'e' : 'i'}${pokeCenterIncludePcBox ? ' (Box PC incluso)' : ''}${pokeCenterRechargeKeyStone ? ' + Pietrachiave 10/10' : ''}.`;
+            showMasterToast(msg);
+          } else {
+            showMasterToast(
+              getLiveError('Nessun giocatore aggiornato dal Centro Pokémon.'),
+              'error',
+            );
+          }
+        } else {
+          const res = applyLocalPokemonCenterHeal({
+            speciesMap: data.speciesMap,
+            includePcBox: pokeCenterIncludePcBox,
+            rechargeKeyStone: pokeCenterRechargeKeyStone,
+          });
+          const msg = `🏥 [Master Locale] ${res.summaryIt}`;
+          showMasterToast(msg);
+          appendCombatLog('info', msg);
+        }
+      } finally {
+        setTickBusy(false);
+      }
+    });
+  };
+
+  const handleExecuteGroupRest = async (mode: GroupRestMode) => {
+    if (mode === 'pokecenter') {
+      await handleRunPokemonCenterGroupHeal(effectiveRewardTargetIds);
+      return;
+    }
+    const consumeFood = consumeRestFood;
+    await runBusyAction('group-rest', async () => {
+      if (isLive) {
+        if (effectiveRewardTargetIds.length === 0) {
+          showMasterToast(
+            'Seleziona almeno un partecipante destinatario.',
+            'error',
+          );
+          return;
+        }
+        const res = await runRoomGroupRest(
+          effectiveRewardTargetIds,
+          data.speciesMap,
+          { mode, consumeFood },
+        );
+        if (res.affectedCount > 0) {
+          const msg = `⛺ [Master] Accampamento di Gruppo: riposo applicato${
+            consumeFood
+              ? ` (${res.totalFoodConsumed} razioni Cibo Pokémon consumate)`
+              : ' (senza consumo razioni)'
+          } → ${res.affectedNames.join(', ')}.`;
+          showMasterToast(msg);
+          void appendRoomLog('info', msg);
+        } else {
+          showMasterToast(
+            getLiveError('Nessun partecipante aggiornato.'),
+            'error',
+          );
+        }
+      } else {
+        const res = applyLocalPartyRest(data.speciesMap, { mode, consumeFood });
+        showMasterToast(res.summaryText);
+        appendCombatLog('info', res.summaryText);
+      }
+    });
+  };
+
+  const handleRunManualNewDayTick = async () => {
+    if (tickBusy) return;
+    await runBusyAction('new-day-tick', async () => {
+      const safeDays = Math.max(
+        1,
+        Math.min(365, Math.trunc(tickOptions.days) || 1),
+      );
+      const opts: ManualNewDayOptions = { ...tickOptions, days: safeDays };
+      setTickBusy(true);
+      try {
+        if (isLive) {
+          if (effectiveTickTargetIds.length === 0) {
+            showMasterToast(
+              'Seleziona almeno un giocatore bersaglio per il Tick Nuovo Giorno.',
+              'error',
+            );
+            return;
+          }
+          const daycareIdsByPlayer: Record<string, string[]> = {};
+          if (opts.advanceDaycare) {
+            for (const pid of effectiveTickTargetIds) {
+              const p = roomParticipants.find((x) => x.playerId === pid);
+              if (!p) continue;
+              const validIds = new Set(
+                [...(p.team ?? []), ...(p.pcBox ?? [])].map(
+                  (pkmn) => pkmn.instanceId,
+                ),
+              );
+              const selected = (liveDaycareByPlayer[pid] ?? []).filter((id) =>
+                validIds.has(id),
+              );
+              if (selected.length > 0) {
+                daycareIdsByPlayer[pid] = selected;
+              }
+            }
+          }
+          const report = await runRoomManualNewDayTick({
+            targetPlayerIds: effectiveTickTargetIds,
+            options: opts,
+            speciesMap: data.speciesMap,
+            itemsMap: data.itemsMap,
+            ...(opts.advanceDaycare && Object.keys(daycareIdsByPlayer).length > 0
+              ? { daycareIdsByPlayer }
+              : {}),
+          });
+          if (report) {
+            const msg = `☀️ [Master] Tick Nuovo Giorno (+${report.daysAdvanced}g) completato per ${effectiveTickTargetIds.length} giocator${effectiveTickTargetIds.length === 1 ? 'e' : 'i'}.`;
+            showMasterToast(msg);
+          } else {
+            showMasterToast(
+              getLiveError(
+                'Impossibile eseguire il Tick Nuovo Giorno nella stanza.',
+              ),
+              'error',
+            );
+          }
+        } else {
+          const validLocalIds = new Set(
+            [...team, ...localBox].map((pkmn) => pkmn.instanceId),
+          );
+          const daycareIds = opts.advanceDaycare
+            ? localDaycareIds.filter((id) => validLocalIds.has(id))
+            : [];
+          const report = runLocalManualNewDayTick({
+            options: opts,
+            speciesMap: data.speciesMap,
+            itemsMap: data.itemsMap,
+            ...(daycareIds.length > 0 ? { daycareIds } : {}),
+          });
+          const msg = `☀️ [Master Locale] Tick Nuovo Giorno (+${report.daysAdvanced}g) completato.`;
+          showMasterToast(msg);
+          appendCombatLog('info', msg);
+        }
+      } finally {
+        setTickBusy(false);
+      }
+    });
+  };
+
+  const effectiveAwardTargetId =
+    awardTargetId === 'all' ||
+    roomParticipants.some((p) => p.playerId === awardTargetId)
+      ? awardTargetId
+      : 'all';
+
+  const resolveAwardTargetIds = (): string[] => {
+    if (!isLive) return [];
+    if (effectiveAwardTargetId === 'all') {
+      return defaultRewardTargets.length > 0
+        ? defaultRewardTargets
+        : allRoomPlayerIds;
+    }
+    return [effectiveAwardTargetId];
+  };
+
+  const handleAwardBadge = async () => {
+    const trimmed = badgeNameInput.trim();
+    if (!trimmed) {
+      showMasterToast(
+        'Inserisci il nome della Medaglia da consegnare.',
+        'error',
+      );
+      return;
+    }
+    await runBusyAction('award-badge', async () => {
+      if (isLive) {
+        const targets = resolveAwardTargetIds();
+        if (targets.length === 0) {
+          showMasterToast('Nessun giocatore destinatario disponibile.', 'error');
+          return;
+        }
+        let okCount = 0;
+        let failCount = 0;
+        let addedCount = 0;
+        for (const pid of targets) {
+          const res = await awardRoomPlayerBadge(pid, trimmed);
+          if (res.ok) {
+            okCount += 1;
+            if (res.added) addedCount += 1;
+          } else {
+            failCount += 1;
+          }
+        }
+        if (okCount === 0) {
+          showMasterToast(
+            getLiveError(`Impossibile consegnare la Medaglia "${trimmed}".`),
+            'error',
+          );
+          return;
+        }
+        const msg =
+          addedCount > 0
+            ? `🏅 [Master] Medaglia "${trimmed}" consegnata a ${addedCount} giocator${addedCount === 1 ? 'e' : 'i'}${failCount > 0 ? ` (${failCount} non riusciti)` : ''}.`
+            : `🏅 Medaglia "${trimmed}" già presente sui destinatari selezionati.`;
+        showMasterToast(msg, failCount > 0 && addedCount === 0 ? 'error' : 'ok');
+        if (failCount === 0) {
+          setBadgeNameInput('');
+        }
+      } else {
+        const res = awardLocalBadge(trimmed);
+        const msg = res.added
+          ? `🏅 [Master Locale] Medaglia "${trimmed}" consegnata a ${localTrainer.name} (totale: ${res.totalBadges}).`
+          : `🏅 ${localTrainer.name} possiede già la Medaglia "${trimmed}".`;
+        showMasterToast(msg);
+        if (res.added) appendCombatLog('info', msg);
+        setBadgeNameInput('');
+      }
+    });
+  };
+
+  const handleAwardRibbon = async () => {
+    const trimmed = ribbonNameInput.trim();
+    if (!trimmed) {
+      showMasterToast(
+        'Inserisci il nome del Fiocco Gara da consegnare.',
+        'error',
+      );
+      return;
+    }
+    await runBusyAction('award-ribbon', async () => {
+      if (isLive) {
+        const targets = resolveAwardTargetIds();
+        if (targets.length === 0) {
+          showMasterToast('Nessun giocatore destinatario disponibile.', 'error');
+          return;
+        }
+        let okCount = 0;
+        let failCount = 0;
+        let addedCount = 0;
+        for (const pid of targets) {
+          const res = await awardRoomPlayerRibbon(pid, trimmed);
+          if (res.ok) {
+            okCount += 1;
+            if (res.added) addedCount += 1;
+          } else {
+            failCount += 1;
+          }
+        }
+        if (okCount === 0) {
+          showMasterToast(
+            getLiveError(`Impossibile consegnare il Fiocco "${trimmed}".`),
+            'error',
+          );
+          return;
+        }
+        const msg =
+          addedCount > 0
+            ? `🎀 [Master] Fiocco "${trimmed}" consegnato a ${addedCount} giocator${addedCount === 1 ? 'e' : 'i'}${failCount > 0 ? ` (${failCount} non riusciti)` : ''}.`
+            : `🎀 Fiocco "${trimmed}" già presente sui destinatari selezionati.`;
+        showMasterToast(msg, failCount > 0 && addedCount === 0 ? 'error' : 'ok');
+        if (failCount === 0) {
+          setRibbonNameInput('');
+        }
+      } else {
+        const res = awardLocalRibbon(trimmed);
+        const msg = res.added
+          ? `🎀 [Master Locale] Fiocco "${trimmed}" consegnato a ${localTrainer.name} (totale: ${res.totalRibbons}).`
+          : `🎀 ${localTrainer.name} possiede già il Fiocco "${trimmed}".`;
+        showMasterToast(msg);
+        if (res.added) appendCombatLog('info', msg);
+        setRibbonNameInput('');
+      }
+    });
+  };
+
+  const handleAwardEgg = async () => {
+    const label = eggLabelInput.trim() || 'Uovo Misterioso';
+    const totalDays = Math.max(1, Math.min(99, Math.trunc(eggDaysInput) || 5));
+    const speciesIdVal = eggSpeciesId.trim() || undefined;
+    const eggInput = {
+      label,
+      totalDays,
+      ...(speciesIdVal ? { speciesId: speciesIdVal } : {}),
+    };
+    await runBusyAction('award-egg', async () => {
+      if (isLive) {
+        const targets = resolveAwardTargetIds();
+        if (targets.length === 0) {
+          showMasterToast('Nessun giocatore destinatario disponibile.', 'error');
+          return;
+        }
+        let addedCount = 0;
+        let failCount = 0;
+        for (const pid of targets) {
+          const res = await addRoomEgg(pid, eggInput);
+          if (res) addedCount += 1;
+          else failCount += 1;
+        }
+        if (addedCount === 0) {
+          showMasterToast(
+            getLiveError(`Impossibile consegnare "${label}".`),
+            'error',
+          );
+          return;
+        }
+        const msg = `🥚 [Master] "${label}" (${totalDays}g alla schiusa) consegnato a ${addedCount} giocator${addedCount === 1 ? 'e' : 'i'}${failCount > 0 ? ` (${failCount} non riusciti)` : ''}.`;
+        showMasterToast(msg);
+        void appendRoomLog('info', msg);
+        if (failCount === 0) {
+          setEggLabelInput('Uovo Misterioso');
+          setEggSpeciesId('');
+          setEggDaysInput(5);
+        }
+      } else {
+        addLocalEgg(eggInput);
+        const msg = `🥚 [Master Locale] "${label}" (${totalDays}g alla schiusa) consegnato a ${localTrainer.name}.`;
+        showMasterToast(msg);
+        appendCombatLog('info', msg);
+        setEggLabelInput('Uovo Misterioso');
+        setEggSpeciesId('');
+        setEggDaysInput(5);
+      }
+    });
+  };
+
+  const handleStartExtendedCheck = async () => {
+    const title = extTitle.trim();
+    if (!title) {
+      showMasterToast('Inserisci un titolo per la Prova Estesa.', 'error');
+      return;
+    }
+    const targetSuccesses = Math.max(
+      1,
+      Math.min(99, Math.trunc(extTargetSuccesses) || 6),
+    );
+    const parsedMaxRounds = Number.parseInt(extMaxRounds.trim(), 10);
+    const maxRounds =
+      Number.isFinite(parsedMaxRounds) && parsedMaxRounds > 0
+        ? Math.max(1, Math.min(50, parsedMaxRounds))
+        : undefined;
+    const payload = {
+      title,
+      ...(extDescription.trim() ? { description: extDescription.trim() } : {}),
+      targetSuccesses,
+      ...(maxRounds ? { maxRounds } : {}),
+      ...(extSuggestedAttr.trim()
+        ? { suggestedAttribute: extSuggestedAttr.trim() }
+        : {}),
+      ...(extSuggestedSkill.trim()
+        ? { suggestedSkill: extSuggestedSkill.trim() }
+        : {}),
+    };
+    await runBusyAction('ext-start', async () => {
+      if (isLive) {
+        const created = await startRoomExtendedCheck(payload);
+        if (!created) {
+          showMasterToast(
+            getLiveError('Impossibile avviare la Prova Estesa nella stanza.'),
+            'error',
+          );
+          return;
+        }
+        const msg = `🏁 [Master] Prova Estesa avviata: "${created.title}" (0/${created.targetSuccesses} successi).`;
+        showMasterToast(msg);
+      } else {
+        const created = startLocalExtendedCheck(payload);
+        const msg = `🏁 [Master Locale] Prova Estesa avviata: "${created.title}" (0/${created.targetSuccesses} successi).`;
+        showMasterToast(msg);
+        appendCombatLog('info', msg);
+      }
+      setExtTitle('');
+      setExtDescription('');
+      setExtMaxRounds('');
+      setExtSuggestedAttr('');
+      setExtSuggestedSkill('');
+    });
+  };
+
+  const handleAdvanceExtendedCheckRound = async () => {
+    await runBusyAction('ext-round', async () => {
+      if (isLive) {
+        const next = await advanceRoomExtendedCheckRound();
+        if (!next) {
+          showMasterToast(
+            getLiveError('Impossibile avanzare il round della Prova Estesa.'),
+            'error',
+          );
+          return;
+        }
+        showMasterToast(
+          `🏁 Prova Estesa "${next.title}": Round ${next.currentRound}${next.maxRounds ? `/${next.maxRounds}` : ''}.`,
+        );
+      } else {
+        const next = advanceLocalExtendedCheckRound();
+        if (next) {
+          showMasterToast(
+            `🏁 Prova Estesa "${next.title}": Round ${next.currentRound}${next.maxRounds ? `/${next.maxRounds}` : ''}.`,
+          );
+        }
+      }
+    });
+  };
+
+  const handleCloseExtendedCheck = async (status: 'succeeded' | 'failed') => {
+    const label = status === 'succeeded' ? 'RIUSCITA ✅' : 'FALLITA ❌';
+    await runBusyAction('ext-close', async () => {
+      if (isLive) {
+        const next = await closeRoomExtendedCheck(status);
+        if (!next) {
+          showMasterToast(
+            getLiveError('Impossibile chiudere la Prova Estesa.'),
+            'error',
+          );
+          return;
+        }
+        const msg = `🏁 [Master] Prova Estesa "${next.title}" chiusa come ${label} (${next.currentSuccesses}/${next.targetSuccesses}).`;
+        showMasterToast(msg);
+      } else {
+        const next = closeLocalExtendedCheck(status);
+        if (next) {
+          const msg = `🏁 [Master Locale] Prova Estesa "${next.title}" chiusa come ${label} (${next.currentSuccesses}/${next.targetSuccesses}).`;
+          showMasterToast(msg);
+          appendCombatLog('info', msg);
+        }
+      }
+    });
+  };
+
+  const handleClearExtendedCheck = async () => {
+    await runBusyAction('ext-clear', async () => {
+      if (isLive) {
+        const ok = await clearRoomExtendedCheck();
+        if (!ok) {
+          showMasterToast(
+            getLiveError('Impossibile rimuovere la Prova Estesa.'),
+            'error',
+          );
+          return;
+        }
+      } else {
+        clearLocalExtendedCheck();
+      }
+      showMasterToast('🏁 Prova Estesa rimossa.');
+    });
+  };
+
+  const effectivePinnedSummary =
+    pinnedDraft ?? activeCampaignJournal.pinnedSummary;
+
+  const persistCampaignJournal = async (
+    nextJournal: CampaignJournalState,
+    toastLabel?: string,
+  ): Promise<boolean> => {
+    const payload: CampaignJournalState = {
+      ...nextJournal,
+      updatedAt: Date.now(),
+    };
+    if (isLive) {
+      const saved = await saveRoomCampaignJournal(payload);
+      if (!saved) {
+        showMasterToast(
+          getLiveError('Impossibile salvare il Diario nella Stanza Live.'),
+          'error',
+        );
+        return false;
+      }
+    } else {
+      saveLocalCampaignJournal(payload);
+    }
+    if (toastLabel) {
+      showMasterToast(toastLabel);
+    }
+    return true;
+  };
+
+  const handleSavePinnedSummary = async () => {
+    await runBusyAction('journal-pinned', async () => {
+      const ok = await persistCampaignJournal(
+        {
+          ...activeCampaignJournal,
+          pinnedSummary: effectivePinnedSummary.trim(),
+        },
+        '📖 Bacheca di sessione salvata e sincronizzata.',
+      );
+      if (ok) {
+        setPinnedDraft(null);
+      }
+    });
+  };
+
+  const handleAddObjective = async () => {
+    const text = newObjectiveText.trim();
+    if (!text) return;
+    await runBusyAction('journal-obj-add', async () => {
+      const obj: CampaignObjective = {
+        id: `obj-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        text,
+        completed: false,
+      };
+      const ok = await persistCampaignJournal(
+        {
+          ...activeCampaignJournal,
+          objectives: [...activeCampaignJournal.objectives, obj],
+        },
+        `📌 Obiettivo aggiunto: "${text}".`,
+      );
+      if (ok) {
+        setNewObjectiveText('');
+      }
+    });
+  };
+
+  const handleToggleObjective = async (objectiveId: string) => {
+    await runBusyAction(`journal-obj-toggle:${objectiveId}`, async () => {
+      const nextObjectives = activeCampaignJournal.objectives.map((o) =>
+        o.id === objectiveId ? { ...o, completed: !o.completed } : o,
+      );
+      await persistCampaignJournal({
+        ...activeCampaignJournal,
+        objectives: nextObjectives,
+      });
+    });
+  };
+
+  const handleRemoveObjective = async (objectiveId: string) => {
+    await runBusyAction(`journal-obj-del:${objectiveId}`, async () => {
+      const nextObjectives = activeCampaignJournal.objectives.filter(
+        (o) => o.id !== objectiveId,
+      );
+      await persistCampaignJournal({
+        ...activeCampaignJournal,
+        objectives: nextObjectives,
+      });
+    });
+  };
+
+  const handleAddJournalEntry = async () => {
+    const title = newEntryTitle.trim();
+    const body = newEntryBody.trim();
+    if (!title && !body) {
+      showMasterToast(
+        'Inserisci almeno un titolo o un testo per la voce.',
+        'error',
+      );
+      return;
+    }
+    await runBusyAction('journal-entry-add', async () => {
+      const entry: CampaignJournalEntry = {
+        id: `jrn-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        title: title || 'Nota di sessione',
+        body,
+        category: newEntryCategory,
+        updatedAt: Date.now(),
+      };
+      const ok = await persistCampaignJournal(
+        {
+          ...activeCampaignJournal,
+          entries: [entry, ...activeCampaignJournal.entries],
+        },
+        `📖 Voce "${entry.title}" salvata nel Diario.`,
+      );
+      if (ok) {
+        setNewEntryTitle('');
+        setNewEntryBody('');
+      }
+    });
+  };
+
+  const handleRemoveJournalEntry = async (entryId: string) => {
+    await runBusyAction(`journal-entry-del:${entryId}`, async () => {
+      const nextEntries = activeCampaignJournal.entries.filter(
+        (e) => e.id !== entryId,
+      );
+      await persistCampaignJournal(
+        {
+          ...activeCampaignJournal,
+          entries: nextEntries,
+        },
+        '📖 Voce rimossa dal Diario.',
+      );
+    });
+  };
+
+  const handleExportRoomSnapshot = () => {
+    if (!isLive || !roomCode || !roomDoc) return;
+    const json = exportCurrentRoomSnapshotJson();
+    if (!json) {
+      setSnapshotStatusMsg({
+        kind: 'error',
+        text: 'Impossibile generare lo snapshot della stanza corrente.',
+      });
+      return;
+    }
+    const today = new Date().toISOString().slice(0, 10);
+    const filename = `pokerole-stanza-${roomCode}-${today}.json`;
+    const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    const playersCount = Object.keys(roomDoc.players ?? {}).length;
+    const wildCount = (roomDoc.wildRoster ?? []).length;
+    const npcCount = (roomDoc.npcRoster ?? []).length;
+    const msg = `💾 Snapshot scaricato (${filename}): ${playersCount} giocator${playersCount === 1 ? 'e' : 'i'}, ${wildCount} selvatici, ${npcCount} PNG.`;
+    setSnapshotStatusMsg({ kind: 'ok', text: msg });
+    showMasterToast(msg);
+  };
+
+  const handleSelectSnapshotFile = (
+    event: React.ChangeEvent<HTMLInputElement>,
+  ) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file || !liveScopeKey) return;
+    const scopeAtStart = liveScopeKey;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (
+        useRoomStore.getState().roomCode !== scopeAtStart ||
+        useRoomStore.getState().role !== 'master'
+      ) {
+        return;
+      }
+      const rawJson = typeof reader.result === 'string' ? reader.result : '';
+      const parsed = parseLiveRoomSnapshotJson(rawJson);
+      if (!parsed.ok) {
+        setPendingSnapshot(null, scopeAtStart);
+        setSnapshotStatusMsg({ kind: 'error', text: parsed.error }, scopeAtStart);
+        return;
+      }
+      setSnapshotStatusMsg(null, scopeAtStart);
+      setPendingSnapshot({ rawJson, snapshot: parsed.snapshot }, scopeAtStart);
+    };
+    reader.onerror = () => {
+      setPendingSnapshot(null, scopeAtStart);
+      setSnapshotStatusMsg(
+        {
+          kind: 'error',
+          text: 'Errore nella lettura del file selezionato.',
+        },
+        scopeAtStart,
+      );
+    };
+    reader.readAsText(file);
+  };
+
+  const handleConfirmRestoreSnapshot = async () => {
+    if (!pendingSnapshot || snapshotRestoring) return;
+    const scopeAtStart = liveScopeKey;
+    setSnapshotRestoring(true);
+    try {
+      const res = await restoreRoomFromSnapshot(pendingSnapshot.rawJson);
+      if (res.ok) {
+        const msg = `✅ Ripristinati ${res.playersRestoredCount} giocatori e tutti i dati di campagna!`;
+        setSnapshotStatusMsg({ kind: 'ok', text: msg }, scopeAtStart);
+        showMasterToast(msg);
+        setPendingSnapshot(null, scopeAtStart);
+      } else {
+        setSnapshotStatusMsg(
+          {
+            kind: 'error',
+            text: res.error ?? 'Ripristino snapshot fallito.',
+          },
+          scopeAtStart,
+        );
+      }
+    } finally {
+      setSnapshotRestoring(false);
+    }
+  };
+
+  const localRankEval = evaluateTrainerRankPromotion(
+    localTrainer,
+    team,
+    localBox,
+  );
+
+  const openHelpDialog = (tab: 'cheatsheet' | 'guide') => {
+    window.dispatchEvent(
+      new CustomEvent<HelpOpenEventDetail>(HELP_OPEN_EVENT, {
+        detail: { tab, guideRole: 'master' },
+      }),
+    );
+  };
+
+  const handleToggleLockPokedex = async () => {
+    await runBusyAction('toggle-pokedex-lock', async () => {
+      const nextLocked = !lockManualPokedexAdd;
+      if (isLive) {
+        const ok = await patchRoomMasterBattleOptions({
+          lockManualPokedexAdd: nextLocked,
+        });
+        if (!ok) {
+          showMasterToast(
+            getLiveError('Impossibile aggiornare il blocco del Pokédex.'),
+            'error',
+          );
+          return;
+        }
+      } else {
+        patchMasterBattleOptions({ lockManualPokedexAdd: nextLocked });
+      }
+      showMasterToast(
+        nextLocked
+          ? '🔒 Aggiunta manuale dal Pokédex bloccata per i Giocatori.'
+          : '🔓 Aggiunta manuale dal Pokédex nuovamente consentita ai Giocatori.',
+      );
+    });
+  };
+
+  const liveGiftCandidates = isLive ? roomParticipants : [];
+
+  const resolvedGiftTargetPlayer = isLive
+    ? (liveGiftCandidates.find((p) => p.playerId === giftTargetPlayerId) ??
+      liveGiftCandidates.find((p) => p.role !== 'master') ??
+      liveGiftCandidates[0] ??
+      null)
+    : null;
+
+  const giftTargetTeamLength = isLive
+    ? (resolvedGiftTargetPlayer?.team ?? []).length
+    : team.length;
+  const giftWillGoToPc = giftTargetTeamLength >= 6;
+
+  const handleGiftPokemon = async () => {
+    const sp = data.speciesMap[giftSpeciesId];
+    if (!sp || giftBusy) return;
+    setGiftBusy(true);
+    try {
+      const cleanName = giftNickname.trim() || sp.name;
+      const pkmn = createPokemonFromSpecies(sp, giftRank, data.movesMap, {
+        nickname: cleanName,
+        defenseMode: activeDefenseMode,
+        isWild: false,
+      });
+      const source = giftSourceLabel.trim() || undefined;
+      const giftRankName = (RANK_CONFIGS[giftRank] ?? RANK_CONFIGS.starter).nameIt;
+
+      if (isLive) {
+        if (!resolvedGiftTargetPlayer) {
+          showMasterToast(
+            'Nessun giocatore disponibile nella Stanza Live.',
+            'error',
+          );
+          return;
+        }
+        const res = await giftRoomPokemonToPlayer(
+          resolvedGiftTargetPlayer.playerId,
+          pkmn,
+          source,
+        );
+        if (res.ok) {
+          const destText =
+            res.destination === 'sent_to_pc' ? 'nel Box PC' : 'in Squadra';
+          showMasterToast(
+            `🎁 ${pkmn.nickname} (${giftRankName}) consegnato a ${resolvedGiftTargetPlayer.trainerName} (${destText})!`,
+          );
+          setGiftNickname('');
+        } else {
+          showMasterToast(
+            res.reason ?? 'Consegna Pokémon non riuscita.',
+            'error',
+          );
+        }
+      } else {
+        const res = giftLocalPokemon(pkmn, source);
+        const destText =
+          res.destination === 'sent_to_pc' ? 'nel Box PC' : 'in Squadra';
+        showMasterToast(
+          `🎁 ${pkmn.nickname} (${giftRankName}) aggiunto alla Sessione Locale (${destText})!`,
+        );
+        setGiftNickname('');
+      }
+    } finally {
+      setGiftBusy(false);
+    }
+  };
+
+  const handleStartEditNpc = (npc: NpcTrainer) => {
+    setEditingNpcId(npc.id);
+    setNpcName(npc.name);
+    setNpcTitle(npc.title);
+    setNpcRank(npc.rank);
+    setNpcDraftTeam(npc.team ?? []);
+    setNpcSubTab('editor');
+  };
+
+  const handleResetNpcEditor = () => {
+    setEditingNpcId(null);
+    setNpcName('');
+    setNpcTitle('Capopalestra');
+    setNpcRank('standard');
+    setNpcDraftTeam([]);
+  };
+
+  const handleSaveNpcEditor = async () => {
+    const name = npcName.trim() || 'Allenatore PNG';
+    const title = npcTitle.trim() || 'PNG';
+    let teamToSave: PokemonInstance[];
+    if (npcDraftTeam.length > 0) {
+      teamToSave = npcDraftTeam;
+    } else if (preview) {
+      teamToSave = [
+        {
+          ...preview,
+          instanceId: `npc-pkmn-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          nickname: `${preview.nickname} (${name})`,
+          specialWildTag: 'uncatchable',
+        },
+      ];
+    } else {
+      showMasterToast(
+        'Aggiungi almeno un Pokémon alla squadra PNG prima di salvare.',
+        'error',
+      );
+      return;
+    }
+    const npcPayload: NpcTrainer = {
+      id:
+        editingNpcId ??
+        `npc-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      name,
+      title,
+      rank: npcRank,
+      team: teamToSave,
+    };
+    await runBusyAction('npc-save', async () => {
+      if (isLive) {
+        const ok = await saveRoomNpcTrainer(npcPayload);
+        if (!ok) {
+          showMasterToast(
+            getLiveError(`Impossibile salvare il PNG ${name}.`),
+            'error',
+          );
+          return;
+        }
+      } else {
+        saveNpcTrainer(npcPayload);
+      }
+      showMasterToast(
+        editingNpcId
+          ? `👑 PNG ${title} ${name} aggiornato (${teamToSave.length} Pokémon)!`
+          : `👑 PNG ${title} ${name} creato con ${teamToSave.length} Pokémon!`,
+      );
+      handleResetNpcEditor();
+      setNpcSubTab('roster');
+    });
+  };
+
+  const inspectedPlayer =
+    inspectorTarget && isLive && roomDoc
+      ? (roomDoc.players?.[inspectorTarget.playerId] ?? null)
+      : null;
+
+
+  return {
+    setAccordionRef,
+    activeArena,
+    activeCampaignJournal,
+    activeDefenseMode,
+    activeExtendedCheck,
+    activeLastNewDayReport,
+    activeMasterRequest,
+    activeNpcRoster,
+    activeRequestTargetCount,
+    activeSceneClock,
+    activeTurnTracker,
+    activeWildRoster,
+    allRoomPlayerIds,
+    appendCombatLog,
+    appendRoomLog,
+    archetype,
+    badgeNameInput,
+    clearDaycareSelection,
+    collapseAllAccordions,
+    consumeRestFood,
+    data,
+    defaultRewardTargets,
+    defenseMode,
+    deployMultiFormationToArena,
+    deployTwoAlliesToArena,
+    editingNpcId,
+    effectiveAwardTargetId,
+    effectivePinnedSummary,
+    effectiveRewardTargetIds,
+    effectiveTickTargetIds,
+    eggDaysInput,
+    eggLabelInput,
+    eggPanelOpen,
+    eggSpeciesId,
+    expandAllAccordions,
+    extCheckPanelOpen,
+    extDescription,
+    extMaxRounds,
+    extSuggestedAttr,
+    extSuggestedSkill,
+    extTargetSuccesses,
+    extTitle,
+    getLiveError,
+    giftBusy,
+    giftNickname,
+    giftRank,
+    giftSourceLabel,
+    giftSpeciesId,
+    giftTargetTeamLength,
+    giftWillGoToPc,
+    grantRoomPlayerReward,
+    groupMoneyDraft,
+    groupTpDelta,
+    handleAddJournalEntry,
+    handleAddObjective,
+    handleAdvanceExtendedCheckRound,
+    handleAdvanceSceneAction,
+    handleAwardBadge,
+    handleAwardEgg,
+    handleAwardRibbon,
+    handleClearExtendedCheck,
+    handleClearMasterRequest,
+    handleCloseExtendedCheck,
+    handleConfirmRestoreSnapshot,
+    handleDeleteWild,
+    handleExecuteGroupRest,
+    handleExecuteGroupReward,
+    handleExportRoomSnapshot,
+    handleGenerate,
+    handleGiftPokemon,
+    handleRemoveJournalEntry,
+    handleRemoveObjective,
+    handleResetNpcEditor,
+    handleRunManualNewDayTick,
+    handleRunPokemonCenterGroupHeal,
+    handleSaveNpcEditor,
+    handleSavePinnedSummary,
+    handleSaveWild,
+    handleSelectSnapshotFile,
+    handleSendMasterRequest,
+    handleSendWildToArena,
+    handleStartEditNpc,
+    handleStartExtendedCheck,
+    handleTabListKeyDown,
+    handleToggleLockPokedex,
+    handleToggleObjective,
+    handleUpdateSceneClock,
+    highlightedAccordion,
+    hordeCount,
+    inspectedPlayer,
+    inspectorTarget,
+    isActionBusy,
+    isAlpha,
+    isLive,
+    liveDaycareByPlayer,
+    liveGiftCandidates,
+    livingParticipantPokemonCount,
+    livingWildRoster,
+    localBox,
+    localDaycareIds,
+    localRankEval,
+    localTrainer,
+    lockManualPokedexAdd,
+    lootRank,
+    lootResult,
+    masterToast,
+    newDayPanelOpen,
+    newEntryBody,
+    newEntryCategory,
+    newEntryTitle,
+    newObjectiveText,
+    nickname,
+    npcDraftTeam,
+    npcName,
+    npcRank,
+    npcRoster,
+    npcSubTab,
+    npcTitle,
+    openAccordions,
+    openHelpDialog,
+    parsedGroupMoneyDelta,
+    parsedReqModifier,
+    pendingSnapshot,
+    pinnedDraft,
+    playersSubTab,
+    pokeCenterIncludePcBox,
+    pokeCenterRechargeKeyStone,
+    preview,
+    previewDerived,
+    previewSpecies,
+    quickNpcCat,
+    quickNpcResult,
+    rank,
+    removeNpcTrainer,
+    removeRoomNpcTrainer,
+    reqAttr,
+    reqItemId,
+    reqModifierDraft,
+    reqOpposed,
+    reqOpposedLabel,
+    reqReason,
+    reqSkill,
+    reqSubject,
+    reqTargetMode,
+    resolveReqTargets,
+    resolvedGiftTargetPlayer,
+    rewardItemId,
+    rewardItemQty,
+    ribbonNameInput,
+    roomCode,
+    roomDoc,
+    roomParticipants,
+    runBusyAction,
+    saveNpcTrainer,
+    saveRoomNpcTrainer,
+    saveWildBatch,
+    savedNotice,
+    sceneReminders,
+    sceneSubTab,
+    secretLabel,
+    secretPool,
+    secretRolls,
+    selectAllBoxForDaycare,
+    selectedHabitat,
+    sendWildToArenaCore,
+    setActiveTab,
+    setArchetype,
+    setAwardTargetId,
+    setBadgeNameInput,
+    setConsumeRestFood,
+    setEggDaysInput,
+    setEggLabelInput,
+    setEggPanelOpen,
+    setEggSpeciesId,
+    setExtCheckPanelOpen,
+    setExtDescription,
+    setExtMaxRounds,
+    setExtSuggestedAttr,
+    setExtSuggestedSkill,
+    setExtTargetSuccesses,
+    setExtTitle,
+    setGiftNickname,
+    setGiftRank,
+    setGiftSourceLabel,
+    setGiftSpeciesId,
+    setGiftTargetPlayerId,
+    setGroupMoneyDraft,
+    setGroupTpDelta,
+    setHordeCount,
+    setInspectorTarget,
+    setIsAlpha,
+    setLootRank,
+    setLootResult,
+    setMasterToast,
+    setNewDayPanelOpen,
+    setNewEntryBody,
+    setNewEntryCategory,
+    setNewEntryTitle,
+    setNewObjectiveText,
+    setNickname,
+    setNpcDraftTeam,
+    setNpcName,
+    setNpcRank,
+    setNpcSubTab,
+    setNpcTitle,
+    setPendingSnapshot,
+    setPinnedDraft,
+    setPlayersSubTab,
+    setPokeCenterIncludePcBox,
+    setPokeCenterRechargeKeyStone,
+    setPreview,
+    setQuickNpcCat,
+    setQuickNpcResult,
+    setRank,
+    setReqAttr,
+    setReqItemId,
+    setReqModifierDraft,
+    setReqOpposed,
+    setReqOpposedLabel,
+    setReqReason,
+    setReqSkill,
+    setReqSubject,
+    setReqTargetMode,
+    setRewardItemId,
+    setRewardItemQty,
+    setRibbonNameInput,
+    setRoomAttacker,
+    setRoomDefender,
+    setRoomDialogOpen,
+    setRoomHideEnemyDetails,
+    setSavedNotice,
+    setSceneReminders,
+    setSceneSubTab,
+    setSecretLabel,
+    setSecretPool,
+    setSecretRolls,
+    setSelectedHabitat,
+    setSelectedRewardPlayerIds,
+    setSpecialWildTag,
+    setSpeciesId,
+    setTickOptions,
+    setTickSelectedPlayerIds,
+    setToolkitSubTab,
+    setTradeFromId,
+    setTradeItemId,
+    setTradeItemQty,
+    setTradeMoneyAmount,
+    setTradePkmnAId,
+    setTradePkmnBId,
+    setTradeToId,
+    setTravelEnvFilter,
+    setTravelResult,
+    setWildSubTab,
+    showMasterToast,
+    snapshotRestoring,
+    snapshotStatusMsg,
+    sortedTurnEntries,
+    specialWildTag,
+    speciesId,
+    tabIdPrefix,
+    team,
+    tickBusy,
+    tickOptions,
+    toggleAccordion,
+    toggleLiveDaycarePokemon,
+    toggleLocalDaycarePokemon,
+    toggleReqTarget,
+    toggleRewardTarget,
+    toggleTickTarget,
+    toolkitSubTab,
+    tradeFromId,
+    tradeItemId,
+    tradeItemQty,
+    tradeMoneyAmount,
+    tradePkmnAId,
+    tradePkmnBId,
+    tradeRoomItem,
+    tradeRoomMoney,
+    tradeRoomPokemon,
+    tradeToId,
+    travelEnvFilter,
+    travelResult,
+    updateRoomPokemon,
+    validReqTargetIds,
+    wildRoster,
+    wildSubTab,
+  };
+}
+
+export type MasterTabCtx = ReturnType<typeof useMasterTabController>;
