@@ -11,6 +11,7 @@ import {
 } from 'react';
 import {
   AlertCircle,
+  AlertTriangle,
   Backpack,
   BellRing,
   CheckCircle2,
@@ -41,7 +42,10 @@ import {
   generatePatchId,
   isMasterRequestPendingFor,
 } from './services/roomHelpers';
-import { syncPlayerEntry } from './services/roomService';
+import {
+  HOST_AUTH_MISMATCH_WARNING,
+  syncPlayerEntry,
+} from './services/roomService';
 import { useGameStore } from './store/useGameStore';
 import { useRoomStore } from './store/useRoomStore';
 import type {
@@ -725,6 +729,10 @@ export function App() {
   const roomRole = useRoomStore((s) => s.role);
   const roomDoc = useRoomStore((s) => s.roomDoc);
   const playerId = useRoomStore((s) => s.playerId);
+  const hostAuthMismatch = useRoomStore((s) => s.hostAuthMismatch);
+  const [dismissedHostMismatchRoom, setDismissedHostMismatchRoom] = useState<
+    string | null
+  >(null);
   const completeRoomMasterRequest = useRoomStore(
     (s) => s.completeRoomMasterRequest,
   );
@@ -1091,6 +1099,39 @@ export function App() {
 
         {data && effectiveUiRole !== null && (
           <>
+            {isRoomLive &&
+              roomCode &&
+              hostAuthMismatch &&
+              dismissedHostMismatchRoom !== roomCode && (
+                <div
+                  role="status"
+                  className="mb-4 flex items-start justify-between gap-3 rounded-xl border p-3.5 text-xs font-medium text-[var(--pr-text)]"
+                  style={{
+                    borderColor:
+                      'color-mix(in oklab, var(--pr-accent-gold) 52%, var(--pr-border))',
+                    backgroundColor:
+                      'color-mix(in oklab, var(--pr-accent-gold) 12%, var(--pr-surface))',
+                  }}
+                >
+                  <div className="flex items-start gap-2.5">
+                    <AlertTriangle
+                      className="mt-0.5 h-4 w-4 shrink-0"
+                      style={{ color: 'var(--pr-accent-gold)' }}
+                      aria-hidden="true"
+                    />
+                    <span>{HOST_AUTH_MISMATCH_WARNING}</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setDismissedHostMismatchRoom(roomCode)}
+                    aria-label="Chiudi avviso sessione Master"
+                    className="pr-btn-ghost h-7 w-7 shrink-0 p-0"
+                  >
+                    <X className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
+                </div>
+              )}
+
             {activeExtendedCheck && (
               <section
                 aria-label="Prova Estesa di Gruppo"

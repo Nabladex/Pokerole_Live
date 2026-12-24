@@ -1,9 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import firestoreRulesText from '../../firestore.rules?raw';
 
 const firestoreMocks = vi.hoisted(() => ({
   runTransaction: vi.fn(),
   updateDoc: vi.fn(),
   onSnapshot: vi.fn(),
+}));
+
+const authMocks = vi.hoisted(() => ({
+  authInstance: { currentUser: { uid: 'test-anon-uid' } as { uid: string } | null },
+  signInAnonymously: vi.fn(async () => ({ user: { uid: 'test-anon-uid' } })),
 }));
 
 vi.mock('firebase/firestore', async (importOriginal) => {
@@ -20,8 +26,9 @@ vi.mock('firebase/auth', async (importOriginal) => {
   const actual = await importOriginal<typeof import('firebase/auth')>();
   return {
     ...actual,
-    getAuth: () => ({ currentUser: { uid: 'test-anon-uid' } }),
-    signInAnonymously: vi.fn(async () => ({ user: { uid: 'test-anon-uid' } })),
+    getAuth: () => authMocks.authInstance,
+    signInAnonymously: (...args: unknown[]) =>
+      authMocks.signInAnonymously(...(args as [])),
   };
 });
 import pokedexData from '../../public/data/pokedex.json';
@@ -133,12 +140,17 @@ import {
   mergeWildRosterBatch,
 } from './roomHelpers';
 import {
+  ANONYMOUS_AUTH_UNAVAILABLE_ERROR,
+  HOST_AUTH_MISMATCH_WARNING,
   MASTER_NAME_RESERVED_ERROR,
   adjustRoomEggDaysTransaction,
   advanceRoomRoundTransaction,
   applyRoomMedicineTransaction,
   awardRoomContestRibbonTransaction,
   buildFreshRoomDocument,
+  createLiveRoom,
+  deriveAuthoritativeRoomRole,
+  hasHostAuthUidMismatch,
   rollRoomContestAppealTransaction,
   setRoomActiveContestTransaction,
   buildMasterBattleOptionsFirestoreFields,
@@ -8433,6 +8445,322 @@ describe('Arena lifecycle (idle <-> active) & liveBattle.hitResolved sync', () =
     }
   });
 });
+
+describe('Weather allowlist, host/role lock, fail-fast auth, and host UID mismatch', () => {
+  const NON_MASTER_ALLOWED_TOP_KEYS = new Set([
+    'players',
+    'arena',
+    'weather',
+    'liveBattle',
+    'wildRoster',
+    'npcRoster',
+    'extendedCheck',
+    'activeContest',
+    'masterRequest',
+    'updatedAt',
+  ]);
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    authMocks.authInstance.currentUser = { uid: 'test-anon-uid' };
+    authMocks.signInAnonymously.mockImplementation(async () => ({
+      user: { uid: 'test-anon-uid' },
+    }));
+  });
+
+  it('produces allowlisted top-level fields with string weather for combat hit resolution and entry abilities', () => {
+    const baseDoc = buildFreshRoomDocument({
+      roomCode: 'WTHR-1001',
+      hostId: 'host-1',
+      masterUid: 'master-uid-1',
+      trainerName: 'Master',
+      trainerRank: 'starter',
+      defenseMode: 'videogame',
+      patchId: 'p-init',
+      now: 1000,
+    });
+    const playerMon = {
+      ...makeDummyPokemon('p-vulpix', 'Vulpix', 6),
+      speciesId: 'vulpix',
+      ability: 'Siccità',
+    };
+    const wildMon = {
+      ...makeDummyPokemon('w-pidgey', 'Pidgey', 5),
+      speciesId: 'pidgey',
+    };
+    baseDoc.players['player-2'] = {
+      ...baseDoc.players['host-1'],
+      playerId: 'player-2',
+      authUid: 'player-uid-2',
+      trainerName: 'Ash',
+      role: 'player',
+      team: [playerMon],
+    };
+    baseDoc.wildRoster = [wildMon];
+    baseDoc.arena.attackerId = 'player-2:p-vulpix';
+    baseDoc.arena.defenderId = 'wild:w-pidgey';
+
+    const hitRes = applyCombatHitResolutionInRoomDoc(
+      baseDoc,
+      {
+        attackerPokemon: playerMon,
+        defenderPokemon: wildMon,
+        weather: 'sunny',
+      },
+      'patch-weather-hit',
+      2000,
+    );
+    expect(hitRes.nextWeather).toBe('sunny');
+    expect(hitRes.firestoreFields.weather).toBe('sunny');
+    expect(typeof hitRes.firestoreFields.weather).toBe('string');
+    for (const key of Object.keys(hitRes.firestoreFields)) {
+      const topLevelKey = key.split('.')[0];
+      expect(NON_MASTER_ALLOWED_TOP_KEYS.has(topLevelKey)).toBe(true);
+    }
+
+    const prompt: PendingEntryAbilityPrompt = {
+      id: 'ea-drought-1',
+      combatantRefId: 'player-2:p-vulpix',
+      pokemonId: 'p-vulpix',
+      pokemonName: 'Vulpix',
+      side: 'attacker',
+      abilityId: 'siccita',
+      abilityNameIt: 'Siccità',
+      effectKind: 'weather',
+      weather: 'sunny',
+      weatherRounds: 5,
+      summaryIt: 'Evoca Sole Intenso.',
+    };
+    baseDoc.arena.pendingEntryAbilities = [prompt];
+    const abilityRes = applyEntryAbilityPromptInRoomDoc(
+      baseDoc,
+      prompt.id,
+      undefined,
+      2200,
+    );
+    expect(abilityRes.applied).toBe(true);
+    expect(abilityRes.nextWeather).toBe('sunny');
+    expect(abilityRes.firestoreFields.weather).toBe('sunny');
+    expect(typeof abilityRes.firestoreFields.weather).toBe('string');
+    for (const key of Object.keys(abilityRes.firestoreFields)) {
+      const topLevelKey = key.split('.')[0];
+      expect(NON_MASTER_ALLOWED_TOP_KEYS.has(topLevelKey)).toBe(true);
+    }
+  });
+
+  it('derives authoritativeRole strictly from hostId, ignoring tampered non-host role: master', async () => {
+    const doc = buildFreshRoomDocument({
+      roomCode: 'ROLE-2002',
+      hostId: 'host-1',
+      masterUid: 'master-uid-1',
+      trainerName: 'Master',
+      trainerRank: 'starter',
+      defenseMode: 'videogame',
+      patchId: 'p-init',
+      now: 1000,
+    });
+    doc.players['player-2'] = {
+      ...doc.players['host-1'],
+      playerId: 'player-2',
+      authUid: 'test-anon-uid',
+      trainerName: 'Sneaky',
+      role: 'master', // tampered remote entry
+    };
+
+    expect(deriveAuthoritativeRoomRole(doc, 'host-1')).toBe('master');
+    expect(deriveAuthoritativeRoomRole(doc, 'player-2')).toBe('player');
+
+    const txUpdate = vi.fn();
+    firestoreMocks.runTransaction.mockImplementationOnce(
+      async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) =>
+        cb({
+          get: async () => ({ exists: () => true, data: () => doc }),
+          update: txUpdate,
+          set: vi.fn(),
+        }),
+    );
+
+    const joinRes = await joinLiveRoom({
+      roomCode: 'ROLE-2002',
+      playerId: 'player-2',
+      trainerName: 'Sneaky',
+      trainerRank: 'starter',
+    });
+    expect(joinRes.ok).toBe(true);
+    if (joinRes.ok) {
+      expect(joinRes.role).toBe('player');
+    }
+
+    // Verify useRoomStore snapshot handler ignores remoteSelf.role === 'master' for non-host
+    let snapshotCallback: ((snap: unknown) => void) | null = null;
+    firestoreMocks.onSnapshot.mockImplementationOnce(
+      (_ref: unknown, _opts: unknown, onNext: (snap: unknown) => void) => {
+        snapshotCallback = onNext;
+        return () => {};
+      },
+    );
+    firestoreMocks.runTransaction.mockImplementationOnce(
+      async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) =>
+        cb({
+          get: async () => ({ exists: () => true, data: () => doc }),
+          update: vi.fn(),
+          set: vi.fn(),
+        }),
+    );
+
+    useRoomStore.setState({ playerId: 'player-2' });
+    const joined = await useRoomStore.getState().joinRoom('ROLE-2002', 'Sneaky');
+    expect(joined).toBe(true);
+    expect(useRoomStore.getState().role).toBe('player');
+    expect(snapshotCallback).not.toBeNull();
+    snapshotCallback!({
+      exists: () => true,
+      data: () => doc,
+      metadata: { fromCache: false, hasPendingWrites: false },
+    });
+    expect(useRoomStore.getState().role).toBe('player');
+    expect(useRoomStore.getState().hostAuthMismatch).toBe(false);
+
+    await useRoomStore.getState().leaveRoom();
+  });
+
+  it('fails fast in createLiveRoom and joinLiveRoom when anonymous auth is unavailable without calling runTransaction', async () => {
+    authMocks.authInstance.currentUser = null;
+    authMocks.signInAnonymously.mockRejectedValueOnce(
+      new Error('auth/operation-not-allowed'),
+    );
+
+    await expect(
+      createLiveRoom({
+        hostId: 'host-1',
+        trainerName: 'Master',
+        trainerRank: 'starter',
+        defenseMode: 'videogame',
+      }),
+    ).rejects.toThrow(ANONYMOUS_AUTH_UNAVAILABLE_ERROR);
+    expect(firestoreMocks.runTransaction).not.toHaveBeenCalled();
+
+    authMocks.signInAnonymously.mockRejectedValueOnce(
+      new Error('auth/operation-not-allowed'),
+    );
+    await expect(
+      joinLiveRoom({
+        roomCode: 'PIKA-1234',
+        playerId: 'player-2',
+        trainerName: 'Ash',
+        trainerRank: 'starter',
+      }),
+    ).rejects.toThrow(ANONYMOUS_AUTH_UNAVAILABLE_ERROR);
+    expect(firestoreMocks.runTransaction).not.toHaveBeenCalled();
+
+    // Store action surfaces the localized error message cleanly
+    authMocks.signInAnonymously.mockRejectedValueOnce(
+      new Error('auth/operation-not-allowed'),
+    );
+    const created = await useRoomStore.getState().createRoom('Master');
+    expect(created).toBe(false);
+    expect(useRoomStore.getState().status).toBe('error');
+    expect(useRoomStore.getState().errorMessage).toBe(
+      ANONYMOUS_AUTH_UNAVAILABLE_ERROR,
+    );
+    expect(firestoreMocks.runTransaction).not.toHaveBeenCalled();
+  });
+
+  it('detects host authUid mismatch on rejoin/snapshot and does not bind authUid on legacy host entries', async () => {
+    const boundDoc = buildFreshRoomDocument({
+      roomCode: 'HOST-3003',
+      hostId: 'host-1',
+      masterUid: 'original-master-uid',
+      trainerName: 'Master',
+      trainerRank: 'starter',
+      defenseMode: 'videogame',
+      patchId: 'p-init',
+      now: 1000,
+    });
+
+    expect(
+      hasHostAuthUidMismatch(boundDoc, 'host-1', 'new-session-uid'),
+    ).toBe(true);
+    expect(
+      hasHostAuthUidMismatch(boundDoc, 'host-1', 'original-master-uid'),
+    ).toBe(false);
+    expect(
+      hasHostAuthUidMismatch(boundDoc, 'player-2', 'new-session-uid'),
+    ).toBe(false);
+    expect(hasHostAuthUidMismatch(boundDoc, 'host-1', null)).toBe(false);
+    expect(HOST_AUTH_MISMATCH_WARNING).toContain('Snapshot JSON');
+
+    // Legacy room without masterUid does not trigger mismatch and joinLiveRoom does not write host authUid
+    const legacyDoc = buildFreshRoomDocument({
+      roomCode: 'LEGC-4004',
+      hostId: 'host-1',
+      trainerName: 'Master',
+      trainerRank: 'starter',
+      defenseMode: 'videogame',
+      patchId: 'p-init',
+      now: 1000,
+    });
+    expect(
+      hasHostAuthUidMismatch(legacyDoc, 'host-1', 'new-session-uid'),
+    ).toBe(false);
+
+    const legacyUpdate = vi.fn();
+    firestoreMocks.runTransaction.mockImplementationOnce(
+      async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) =>
+        cb({
+          get: async () => ({ exists: () => true, data: () => legacyDoc }),
+          update: legacyUpdate,
+          set: vi.fn(),
+        }),
+    );
+    const legacyJoin = await joinLiveRoom({
+      roomCode: 'LEGC-4004',
+      playerId: 'host-1',
+      trainerName: 'Master',
+      trainerRank: 'starter',
+    });
+    expect(legacyJoin.ok).toBe(true);
+    expect(legacyUpdate).toHaveBeenCalledTimes(1);
+    const updatedFields = legacyUpdate.mock.calls[0][1] as Record<
+      string,
+      unknown
+    >;
+    expect(updatedFields['players.host-1.authUid']).toBeUndefined();
+
+    // Store tracks hostAuthMismatch when host rejoins with a different anonymous UID
+    authMocks.authInstance.currentUser = { uid: 'different-session-uid' };
+    firestoreMocks.onSnapshot.mockImplementationOnce(() => () => {});
+    firestoreMocks.runTransaction.mockImplementationOnce(
+      async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) =>
+        cb({
+          get: async () => ({ exists: () => true, data: () => boundDoc }),
+          update: vi.fn(),
+          set: vi.fn(),
+        }),
+    );
+    useRoomStore.setState({ playerId: 'host-1' });
+    const rejoined = await useRoomStore
+      .getState()
+      .joinRoom('HOST-3003', 'Master');
+    expect(rejoined).toBe(true);
+    expect(useRoomStore.getState().role).toBe('master');
+    expect(useRoomStore.getState().hostAuthMismatch).toBe(true);
+
+    await useRoomStore.getState().leaveRoom();
+    expect(useRoomStore.getState().hostAuthMismatch).toBe(false);
+  });
+
+  it('enforces weather allowlist, legacy host lock, and non-host role lock in firestore.rules', () => {
+    expect(firestoreRulesText).toContain("'weather'");
+    expect(firestoreRulesText).toContain('request.resource.data.weather is string');
+    expect(firestoreRulesText).toContain('!isLegacyUnboundRoom()');
+    expect(firestoreRulesText).toContain('masterUidUnchanged()');
+    expect(firestoreRulesText).toContain('hostEntryUnchanged()');
+    expect(firestoreRulesText).toContain('nonHostRolesValid()');
+    expect(firestoreRulesText).toContain("players[keys[idx]].role != 'master'");
+  });
+});
+
 
 
 

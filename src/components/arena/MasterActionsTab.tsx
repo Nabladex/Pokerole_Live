@@ -507,6 +507,8 @@ export function MasterActionsTab({ ctx }: { ctx: MasterUiCtx }) {
                             attackerSpecies,
                             mid,
                             activeDefenseMode,
+                            Math.random,
+                            { actionNumber: Math.max(1, activeArena.attackerActionNumber) },
                           );
                           logCombatEvent('info', res.summaryText);
                           incrementCombatantActions(attackerRefId, 'attacker', 1);

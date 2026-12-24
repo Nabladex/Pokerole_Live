@@ -17,6 +17,7 @@ import {
   isPlaceholderTrainerName,
   normalizeRoomCode,
 } from '../services/roomHelpers';
+import { HOST_AUTH_MISMATCH_WARNING } from '../services/roomService';
 import { useGameStore } from '../store/useGameStore';
 import { useRoomStore } from '../store/useRoomStore';
 import { RankBadge } from './RankBadge';
@@ -64,6 +65,7 @@ export function LiveRoomDialog({ open, onClose }: LiveRoomDialogProps) {
   const playerId = useRoomStore((s) => s.playerId);
   const roomDoc = useRoomStore((s) => s.roomDoc);
   const isOnline = useRoomStore((s) => s.isOnline);
+  const hostAuthMismatch = useRoomStore((s) => s.hostAuthMismatch);
   const errorMessage = useRoomStore((s) => s.errorMessage);
   const pendingNameConflict = useRoomStore((s) => s.pendingNameConflict);
   const clearError = useRoomStore((s) => s.clearError);
@@ -322,6 +324,25 @@ export function LiveRoomDialog({ open, onClose }: LiveRoomDialogProps) {
 
         {isInRoom && roomCode ? (
           <div className="space-y-4">
+            {hostAuthMismatch && (
+              <div
+                role="status"
+                className="flex items-start gap-2 rounded-xl border p-3 text-xs font-medium"
+                style={{
+                  borderColor: 'color-mix(in oklab, var(--pr-accent-gold) 48%, transparent)',
+                  backgroundColor: 'color-mix(in oklab, var(--pr-accent-gold) 12%, transparent)',
+                  color: 'var(--pr-text)',
+                }}
+              >
+                <AlertTriangle
+                  className="mt-0.5 h-4 w-4 shrink-0"
+                  style={{ color: 'var(--pr-accent-gold)' }}
+                  aria-hidden="true"
+                />
+                <span>{HOST_AUTH_MISMATCH_WARNING}</span>
+              </div>
+            )}
+
             {/* Active Room Status Card */}
             <div className="pr-card-editorial">
               <div className="space-y-3 p-4">

@@ -4474,9 +4474,11 @@ describe('alpha-2.3.S Blocco A - Formule Mosse Speciali & Campo', () => {
     expect(sonicboomGhost.finalDamage).toBe(1);
 
     const superFangNorm = rollDamage(
-      { attacker: atk, attackerSpecies: spNorm, defender: def, defenderSpecies: spNorm, move: mkMove({ id: 'superzanna', type: 'Normal', category: 'Physical', power: 0 }), defenseMode: 'videogame' },
+      { attacker: atk, attackerSpecies: spNorm, defender: def, defenderSpecies: spNorm, move: mkMove({ id: 'superzanna', type: 'Normal', category: 'Physical', power: 0 }), defenseMode: 'videogame', ignorePainWithWill: true },
       chart,
+      () => 0.99,
     );
+    expect(superFangNorm.breakdown.finalDicePool).toBe(3);
     expect(superFangNorm.finalDamage).toBe(3);
 
     const superFangGhost = rollDamage(
@@ -4487,9 +4489,11 @@ describe('alpha-2.3.S Blocco A - Formule Mosse Speciali & Campo', () => {
     expect(superFangGhost.finalDamage).toBe(0);
 
     const endeavor = rollDamage(
-      { attacker: atk, attackerSpecies: spNorm, defender: def, defenderSpecies: spNorm, move: mkMove({ id: 'rimonta', type: 'Normal', category: 'Physical', power: 0 }), defenseMode: 'videogame' },
+      { attacker: atk, attackerSpecies: spNorm, defender: def, defenderSpecies: spNorm, move: mkMove({ id: 'rimonta', type: 'Normal', category: 'Physical', power: 0 }), defenseMode: 'videogame', ignorePainWithWill: true },
       chart,
+      () => 0.99,
     );
+    expect(endeavor.breakdown.maxDamageCap).toBe(4);
     expect(endeavor.finalDamage).toBe(4);
 
     const sheerColdIce = rollDamage(
@@ -4685,6 +4689,7 @@ describe('alpha-2.3.S Blocco A - Formule Mosse Speciali & Campo', () => {
       damageDealt: 0,
       attacker: atk,
       attackerMaxHp: 8,
+      rng: () => 0.99,
     });
     expect(belly.attackerSelfHpCost).toBe(4);
     expect(belly.attackerStatChanges?.strength).toBe(3);
@@ -8409,15 +8414,18 @@ describe('Wave 2 — Blocco 2B: Abilità, Formule Mosse & Statistiche Derivate',
     expect(nonGhostCurse.attackerSelfHpCost).toBe(0);
     expect(nonGhostCurse.attackerStatChanges).toEqual({ strength: 1, defense: 1, dexterity: -1 });
 
-    // Panciamburo con currentHp basso (4) ma maxHp noto (10) -> costo 5, fallisce invece di dimezzare currentHp
+    // Panciamburo (Corebook 3.0 p. 513): tira floor(maxHp/2) = 5 d6 di danno neutrale a sé stesso e aumenta Forza di +3
     const lowHpMon = mkMon2B({ nickname: 'Snorlax', currentHp: 4 });
-    const bellyFail = resolveSpecialPostMoveEffects({
+    let bellyIdx = 0;
+    const bellyRolls = [0.99, 0.99, 0.1, 0.1, 0.1]; // 2 successi su 5 d6
+    const bellyRollRes = resolveSpecialPostMoveEffects({
       move: mkMove2B({ id: 'panciamburo', nameIt: 'Panciamburo', category: 'Support' }),
       attacker: lowHpMon,
       attackerMaxHp: 10,
+      rng: () => bellyRolls[bellyIdx++] ?? 0.1,
     });
-    expect(bellyFail.attackerSelfHpCost).toBe(0);
-    expect(bellyFail.attackerStatChanges).toEqual({});
+    expect(bellyRollRes.attackerSelfHpCost).toBe(2);
+    expect(bellyRollRes.attackerStatChanges).toEqual({ strength: 3 });
   });
 
   it('P1-M08, P1-M14 & P1-M15: Meteo velocità + Ventoincoda prima di Paralisi, Peloderba ignorabile e tetto Difese a 12', () => {
@@ -11568,24 +11576,31 @@ describe('Wave 2 — Blocco 2F: Allenatore, TurnTracker, Manovre & Fuori Combatt
     expect(disarmRes.dicePool).toBe(1);
     expect(disarmRes.netSuccesses).toBe(0); // 1 succ - dolore - confusione => 0
 
-    // Body-shield usa Vitalità: ESENTE da Penalità Dolore (Corebook p. 65), subisce solo Confusione (-1)
+    // Body-shield (Difendi un Alleato, Corebook p. 544) usa Volontà (maxWill) senza Abilità:
+    // ESENTE da Penalità Dolore, subisce solo Confusione (-1)
+    const pikaMaxWill = calculateDerivedStats(
+      pika,
+      speciesMap.pikachu,
+      'videogame',
+    ).maxWill;
     const shieldRes = rollPokemonManeuver(
       pika,
       speciesMap.pikachu,
       'body-shield',
       'videogame',
-      makeRngSeq([6, 6, 6, 6]),
+      makeRngSeq(Array(pikaMaxWill).fill(6)),
     );
-    expect(shieldRes.dicePool).toBe(4); // 3 vit + 1 athletic
-    expect(shieldRes.netSuccesses).toBe(3); // 4 - 0 dolore - 1 confusione
+    expect(shieldRes.dicePool).toBe(pikaMaxWill);
+    expect(shieldRes.netSuccesses).toBe(pikaMaxWill - 1); // maxWill - 0 dolore - 1 confusione
 
-    // Allenatore con Dolore e Paralisi: shove subisce Dolore, body-shield (Vitalità) è esente
+    // Allenatore con Dolore e Paralisi: disarm subisce Dolore, body-shield (Volontà) è esente
     const hurtTrainer = normalizeTrainer({
       name: 'Brock',
       rank: 'rookie',
       strength: 3,
       dexterity: 2,
       vitality: 3,
+      insight: 2,
       skills: { athletic: 1, brawl: 1 },
       currentHp: 1, // Dolore -2
       statuses: [{ id: 'paralysis', roundsElapsed: 0, treatmentSuccesses: 0 }],
@@ -11594,12 +11609,14 @@ describe('Wave 2 — Blocco 2F: Allenatore, TurnTracker, Manovre & Fuori Combatt
     expect(trDisarm.dicePool).toBe(1); // effDex(0) + brawl(1)
     expect(trDisarm.netSuccesses).toBe(0); // 1 - 2 dolore => 0
 
+    const trMaxWill = calculateTrainerDerivedStats(hurtTrainer).maxWill;
     const trShield = rollTrainerManeuver(
       hurtTrainer,
       'body-shield',
-      makeRngSeq([6, 6, 6, 6]),
+      makeRngSeq(Array(trMaxWill).fill(6)),
     );
-    expect(trShield.netSuccesses).toBe(4); // esente da Dolore
+    expect(trShield.dicePool).toBe(trMaxWill);
+    expect(trShield.netSuccesses).toBe(trMaxWill); // esente da Dolore
 
     // P2-N05: Sfida ambientale — KO, stato già presente e immunità abilità
     const koMon = createPokemonFromSpecies(speciesMap.pikachu, 'rookie', movesMap);
@@ -12859,3 +12876,400 @@ describe('Corebook v3.0 — Weather, Terrain, Environment & Status Modules', () 
   });
 });
 
+describe('Corebook v3.0 — Formule Speciali, Slavina, Pulizia Campi e Manovre Neutrali', () => {
+  const makeRngSeq = (faces: number[]) => {
+    let i = 0;
+    return () => {
+      const f = faces[i % faces.length] ?? 1;
+      i += 1;
+      return (f - 0.5) / 6;
+    };
+  };
+
+  const baseSpecies = (overrides: Partial<PokemonSpecies> = {}): PokemonSpecies => ({
+    ...speciesMap.pikachu,
+    id: 'test-mon',
+    name: 'Testmon',
+    types: ['Normal'],
+    baseHp: 6,
+    abilities: ['overgrow'],
+    ...overrides,
+  });
+
+  const baseMon = (overrides: Partial<PokemonInstance> = {}): PokemonInstance => ({
+    instanceId: 'mon-1',
+    speciesId: 'test-mon',
+    nickname: 'Testmon',
+    rank: 'rookie',
+    abilityId: 'overgrow',
+    nature: 'Audace',
+    attributes: { strength: 3, dexterity: 3, vitality: 3, special: 3, insight: 3 },
+    socialAttributes: { tough: 1, cool: 1, beauty: 1, cute: 1, clever: 1 },
+    skills: { brawl: 1, athletic: 1, alert: 1, nature: 3 },
+    currentHp: 9,
+    currentWill: 6,
+    trainingPoints: 0,
+    happiness: 3,
+    loyalty: 3,
+    knownMoveIds: [],
+    statuses: [],
+    ...overrides,
+  });
+
+  const baseMove = (overrides: Partial<MoveData> = {}): MoveData => ({
+    id: 'tackle',
+    name: 'Tackle',
+    nameIt: 'Azione',
+    type: 'Normal',
+    category: 'Physical',
+    power: 0,
+    accuracyAttributes: ['dexterity'],
+    accuracySkills: ['brawl'],
+    damageAttributes: ['strength'],
+    target: 'single',
+    effectIt: '',
+    ...overrides,
+  });
+
+  it('Superzanna tira metà PS rimanenti (cap a 10 d6 Normale), ignora Difese e rispetta immunità Spettro', () => {
+    const atk = baseMon({ currentHp: 8 });
+    const tankDef = baseMon({ currentHp: 26 });
+    const spAtk = baseSpecies({ types: ['Normal'] });
+    const spNorm = baseSpecies({ types: ['Normal'], baseHp: 24 });
+    const spGhost = baseSpecies({ types: ['Ghost'], baseHp: 24 });
+    const move = baseMove({ id: 'superzanna', nameIt: 'Superzanna', type: 'Normal', category: 'Physical' });
+
+    const capped = rollDamage(
+      {
+        attacker: atk,
+        attackerSpecies: spAtk,
+        defender: tankDef,
+        defenderSpecies: spNorm,
+        move,
+        defenseMode: 'videogame',
+      },
+      typeChart,
+      makeRngSeq([6, 6, 6, 1, 1, 1, 1, 1, 1, 1]),
+    );
+    expect(capped.breakdown.finalDicePool).toBe(10);
+    expect(capped.diceRoll.diceCount).toBe(10);
+    expect(capped.finalDamage).toBe(3);
+
+    const ghostImmune = rollDamage(
+      {
+        attacker: atk,
+        attackerSpecies: spNorm,
+        defender: tankDef,
+        defenderSpecies: spGhost,
+        move,
+        defenseMode: 'videogame',
+      },
+      typeChart,
+      makeRngSeq([6, 6, 6]),
+    );
+    expect(ghostImmune.breakdown.immune).toBe(true);
+    expect(ghostImmune.finalDamage).toBe(0);
+  });
+
+  it('Ira della Natura fallisce a 1 PS e tira metà PS rimanenti per difetto (max 10 d6)', () => {
+    const atk = baseMon({ currentHp: 8 });
+    const spNorm = baseSpecies({ types: ['Normal'] });
+    const move = baseMove({ id: 'ira-della-natura', nameIt: 'Ira della Natura', type: 'Fairy', category: 'Special' });
+
+    const oneHpFail = rollDamage(
+      {
+        attacker: atk,
+        attackerSpecies: spNorm,
+        defender: baseMon({ currentHp: 1 }),
+        defenderSpecies: spNorm,
+        move,
+        defenseMode: 'videogame',
+      },
+      typeChart,
+      makeRngSeq([6, 6]),
+    );
+    expect(oneHpFail.breakdown.fixedDamage).toBe(0);
+    expect(oneHpFail.finalDamage).toBe(0);
+
+    const halfRoll = rollDamage(
+      {
+        attacker: atk,
+        attackerSpecies: spNorm,
+        defender: baseMon({ currentHp: 9 }),
+        defenderSpecies: spNorm,
+        move,
+        defenseMode: 'videogame',
+      },
+      typeChart,
+      makeRngSeq([6, 6, 1, 1]),
+    );
+    expect(halfRoll.breakdown.finalDicePool).toBe(4);
+    expect(halfRoll.finalDamage).toBe(2);
+  });
+
+  it('Catastrofe tira i PS totali del bersaglio, fallisce al secondo colpo in lotta, supporta override Master e si pulisce a fine lotta', () => {
+    const atk = baseMon({ currentHp: 8 });
+    const def = baseMon({ currentHp: 5, attributes: { strength: 2, dexterity: 2, vitality: 4, special: 2, insight: 2 } });
+    const spNorm = baseSpecies({ types: ['Normal'], baseHp: 8 }); // maxHp = 8 + 4 = 12
+    const move = baseMove({ id: 'catastrofe', nameIt: 'Catastrofe', type: 'Dark', category: 'Special', isLethal: true });
+
+    const firstHit = rollDamage(
+      {
+        attacker: atk,
+        attackerSpecies: spNorm,
+        defender: def,
+        defenderSpecies: spNorm,
+        move,
+        defenseMode: 'videogame',
+      },
+      typeChart,
+      makeRngSeq([6, 6, 6, 6, 1, 1, 1, 1, 1, 1, 1, 1]),
+    );
+    expect(firstHit.breakdown.finalDicePool).toBe(12);
+    expect(firstHit.finalDamage).toBe(4);
+
+    const post = resolvePostMoveEffects({
+      move,
+      damageDealt: firstHit.finalDamage,
+      attacker: atk,
+      defender: def,
+    });
+    expect(post.markDefenderHitByCatastrofe).toBe(true);
+
+    const alreadyHitDef = { ...def, hitByCatastrofeThisBattle: true };
+    const secondHit = rollDamage(
+      {
+        attacker: atk,
+        attackerSpecies: spNorm,
+        defender: alreadyHitDef,
+        defenderSpecies: spNorm,
+        move,
+        defenseMode: 'videogame',
+      },
+      typeChart,
+      makeRngSeq([6, 6, 6]),
+    );
+    expect(secondHit.breakdown.fixedDamage).toBe(0);
+    expect(secondHit.finalDamage).toBe(0);
+
+    const masterOverride = rollDamage(
+      {
+        attacker: atk,
+        attackerSpecies: spNorm,
+        defender: alreadyHitDef,
+        defenderSpecies: spNorm,
+        move,
+        defenseMode: 'videogame',
+        ignoreRuinationLimit: true,
+      },
+      typeChart,
+      makeRngSeq([6, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]),
+    );
+    expect(masterOverride.breakdown.finalDicePool).toBe(12);
+    expect(masterOverride.breakdown.warningIt).toContain('Override Master');
+    expect(masterOverride.finalDamage).toBe(1);
+
+    const cleaned = cleanPokemonAfterBattle(alreadyHitDef);
+    expect(cleaned.hitByCatastrofeThisBattle).toBeUndefined();
+  });
+
+  it('Rimonta tira (PS max bersaglio − PS attaccante, max 10) e non riduce i PS sotto quelli dell’attaccante', () => {
+    const atk = baseMon({ currentHp: 4 });
+    const def = baseMon({ currentHp: 6, attributes: { strength: 2, dexterity: 2, vitality: 4, special: 2, insight: 2 } });
+    const spNorm = baseSpecies({ types: ['Normal'], baseHp: 12 }); // maxHp = 16 -> diff = 12 -> cap 10 d6
+    const move = baseMove({ id: 'rimonta', nameIt: 'Rimonta', type: 'Normal', category: 'Physical' });
+
+    const capped = rollDamage(
+      {
+        attacker: atk,
+        attackerSpecies: spNorm,
+        defender: def,
+        defenderSpecies: spNorm,
+        move,
+        defenseMode: 'videogame',
+        ignorePainWithWill: true,
+      },
+      typeChart,
+      makeRngSeq([6, 6, 6, 6, 6, 6, 6, 6, 6, 6]),
+    );
+    expect(capped.breakdown.finalDicePool).toBe(10);
+    expect(capped.breakdown.maxDamageCap).toBe(2); // 6 - 4 = 2
+    expect(capped.finalDamage).toBe(2);
+
+    // Se defender.currentHp <= attacker.currentHp, maxDamageCap = 0 => 0 danni
+    const floorZero = rollDamage(
+      {
+        attacker: baseMon({ currentHp: 7 }),
+        attackerSpecies: spNorm,
+        defender: baseMon({ currentHp: 5 }),
+        defenderSpecies: spNorm,
+        move,
+        defenseMode: 'videogame',
+        ignorePainWithWill: true,
+      },
+      typeChart,
+      makeRngSeq([6, 6, 6, 6, 6]),
+    );
+    expect(floorZero.breakdown.maxDamageCap).toBe(0);
+    expect(floorZero.finalDamage).toBe(0);
+  });
+
+  it('Panciamburo tira metà PS massimi come danno neutrale con rng inoltrato da resolvePostMoveEffects', () => {
+    const atk = baseMon({ currentHp: 10 });
+    const move = baseMove({ id: 'panciamburo', nameIt: 'Panciamburo', type: 'Normal', category: 'Support' });
+    const post = resolvePostMoveEffects({
+      move,
+      damageDealt: 0,
+      attacker: atk,
+      attackerMaxHp: 12, // 6 d6
+      rng: makeRngSeq([6, 5, 4, 1, 2, 3]), // 3 successi
+    });
+    expect(post.attackerSelfHpCost).toBe(3);
+    expect(post.attackerStatChanges?.strength).toBe(3);
+  });
+
+  it('Slavina somma +2 da Neve/Grandine e +2 da danno subito nel Round (+4 dadi)', () => {
+    const atk = baseMon({
+      lastDamageTakenThisRound: { amount: 2, category: 'physical' },
+    });
+    const def = baseMon();
+    const slavina = baseMove({ id: 'slavina', nameIt: 'Slavina', type: 'Ice', category: 'Physical', power: 2 });
+
+    const bonus = resolveDynamicMoveBonus({
+      move: slavina,
+      attacker: atk,
+      defender: def,
+      attackerDexterity: 3,
+      defenderDexterity: 3,
+      weather: 'hail',
+    });
+    expect(bonus.bonusDice).toBe(4);
+  });
+
+  it('Rapigiro e Scacciabruma impostano clearTerrain: true', () => {
+    const atk = baseMon();
+    const def = baseMon();
+
+    const rapidSpin = resolvePostMoveEffects({
+      move: baseMove({ id: 'rapigiro', nameIt: 'Rapigiro', type: 'Normal', category: 'Physical', power: 2 }),
+      damageDealt: 1,
+      attacker: atk,
+      defender: def,
+    });
+    expect(rapidSpin.clearTerrain).toBe(true);
+    expect(rapidSpin.clearAttackerHazards).toBe(true);
+
+    const defog = resolvePostMoveEffects({
+      move: baseMove({ id: 'scacciabruma', nameIt: 'Scacciabruma', type: 'Flying', category: 'Support' }),
+      damageDealt: 0,
+      attacker: atk,
+      defender: def,
+    });
+    expect(defog.clearTerrain).toBe(true);
+    expect(defog.clearAllHazards).toBe(true);
+    expect(defog.clearAllScreens).toBe(true);
+  });
+
+  it('Manovre Neutrali: Afferrare (Atletica/Rissa), Difendi un Alleato (Volontà + avviso Lealtà), Stabilizzare (-Danni Letali, no Natura), Aiutare (Dadi Opp. max +6) e scaling multi-azione', () => {
+    const sp = baseSpecies();
+    const mon = baseMon({
+      attributes: { strength: 3, dexterity: 2, vitality: 2, special: 2, insight: 3 },
+      skills: { athletic: 3, brawl: 1, nature: 4, alert: 2 },
+      loyalty: 2,
+    });
+    const trainer = normalizeTrainer({
+      name: 'Misty',
+      rank: 'rookie',
+      strength: 2,
+      dexterity: 3,
+      vitality: 2,
+      insight: 3,
+      skills: { athletic: 3, brawl: 1, medicine: 2, alert: 1 },
+    });
+
+    // 1. Grapple usa la migliore tra Atletica (3) e Rissa (1) di default, o quella scelta
+    const grappleAuto = rollPokemonManeuver(mon, sp, 'grapple', 'videogame', makeRngSeq([6, 1, 1, 1, 1, 1]));
+    expect(grappleAuto.dicePool).toBe(6); // 3 str + 3 athletic
+    expect(grappleAuto.requiredSuccesses).toBe(1);
+    expect(grappleAuto.succeeded).toBe(true);
+    expect(grappleAuto.maneuver.effectIt).toContain('Forza o Destrezza');
+
+    const grappleBrawl = rollPokemonManeuver(mon, sp, 'grapple', 'videogame', makeRngSeq([6, 1, 1, 1]), {
+      grappleSkill: 'brawl',
+    });
+    expect(grappleBrawl.dicePool).toBe(4); // 3 str + 1 brawl
+
+    // 2. Body-shield usa maxWill senza abilità ed emette avviso morbido per Lealtà <= 2 senza bloccare
+    const expectedMaxWill = calculateDerivedStats(mon, sp, 'videogame').maxWill; // 3 + 3 = 6
+    const shieldLowLoyalty = rollPokemonManeuver(
+      mon,
+      sp,
+      'body-shield',
+      'videogame',
+      makeRngSeq([6, 1, 1, 1, 1, 1]),
+    );
+    expect(shieldLowLoyalty.dicePool).toBe(expectedMaxWill);
+    expect(shieldLowLoyalty.succeeded).toBe(true);
+    expect(shieldLowLoyalty.warningIt).toContain('Lealtà');
+
+    // 3. Stabilize: Pokémon usa Acume + 0 (ignora Natura = 4) e sottrae targetLethalDamage
+    const pkmnStab = rollPokemonManeuver(mon, sp, 'stabilize', 'videogame', makeRngSeq([6, 6, 1]), {
+      targetLethalDamage: 2,
+    });
+    expect(pkmnStab.dicePool).toBe(3); // 3 insight + 0 (no nature fallback)
+    expect(pkmnStab.netSuccesses).toBe(0); // 2 succ - 2 lethal = 0
+    expect(pkmnStab.succeeded).toBe(false);
+
+    // Allenatore usa Acume (3) + Medicina (2) = 5 d6 e sottrae targetLethalDamage
+    const trStab = rollTrainerManeuver(trainer, 'stabilize', makeRngSeq([6, 6, 6, 1, 1]), {
+      targetLethalDamage: 2,
+    });
+    expect(trStab.dicePool).toBe(5);
+    expect(trStab.netSuccesses).toBe(1); // 3 - 2 = 1 >= 1
+    expect(trStab.succeeded).toBe(true);
+
+    // 4. Help tira Dadi Opportunità sul pool dell'alleato (cap a +6 dadi bonus)
+    const helpCap = rollPokemonManeuver(
+      mon,
+      sp,
+      'help',
+      'videogame',
+      makeRngSeq([6, 6, 6, 6, 6, 6, 6, 6]),
+      { helpDicePool: 8 },
+    );
+    expect(helpCap.isChanceRoll).toBe(true);
+    expect(helpCap.dicePool).toBe(8);
+    expect(helpCap.bonusDiceGranted).toBe(6);
+    expect(helpCap.succeeded).toBe(true);
+
+    const helpMiss = rollTrainerManeuver(
+      trainer,
+      'help',
+      makeRngSeq([5, 5, 4, 3]),
+      { helpDicePool: 4 },
+    );
+    expect(helpMiss.bonusDiceGranted).toBe(0);
+    expect(helpMiss.succeeded).toBe(false);
+
+    // 5. Scaling multi-azione (actionNumber - 1, tetto a 5)
+    const multiPkmn = rollPokemonManeuver(
+      mon,
+      sp,
+      'grapple',
+      'videogame',
+      makeRngSeq([6, 6, 1, 1, 1, 1]),
+      { actionNumber: 3 },
+    );
+    expect(multiPkmn.requiredSuccesses).toBe(3); // base 1 + (3 - 1) = 3
+    expect(multiPkmn.succeeded).toBe(false);
+
+    const multiCap = rollTrainerManeuver(
+      trainer,
+      'shove',
+      makeRngSeq([6, 6, 6, 6, 6]),
+      { actionNumber: 6 },
+    );
+    expect(multiCap.requiredSuccesses).toBe(5); // cap a 5
+    expect(multiCap.succeeded).toBe(true);
+  });
+});

@@ -1,4 +1,4 @@
-import { rollDicePool, type DiceRollResult } from './dice';
+import { rollChanceDice, rollDicePool, type DiceRollResult } from './dice';
 import { RANK_CONFIGS, calculateDerivedStats } from './ranks';
 import { calculateTrainerDerivedStats, normalizeTrainer } from './trainer';
 import type {
@@ -91,9 +91,9 @@ export type NeutralManeuverId =
 export interface NeutralManeuverConfig {
   id: NeutralManeuverId;
   nameIt: string;
-  attribute: PhysicalAttributeKey;
-  skill: PokemonSkillKey;
-  trainerSkill: TrainerSkillKey;
+  attribute: PhysicalAttributeKey | 'will';
+  skill: PokemonSkillKey | null;
+  trainerSkill: TrainerSkillKey | null;
   requiredSuccesses: number;
   effectIt: string;
 }
@@ -105,8 +105,9 @@ export const NEUTRAL_MANEUVERS: Record<NeutralManeuverId, NeutralManeuverConfig>
     attribute: 'strength',
     skill: 'brawl',
     trainerSkill: 'brawl',
-    requiredSuccesses: 2,
-    effectIt: 'Blocca il bersaglio sul posto (non può fuggire né schivare finché non si libera).',
+    requiredSuccesses: 1,
+    effectIt:
+      'Tiro Contrapposto (Forza + Atletica o Rissa; il bersaglio resiste con Forza o Destrezza). Blocca il bersaglio sul posto (non può fuggire né schivare finché non si libera).',
   },
   disarm: {
     id: 'disarm',
@@ -128,32 +129,42 @@ export const NEUTRAL_MANEUVERS: Record<NeutralManeuverId, NeutralManeuverConfig>
   },
   'body-shield': {
     id: 'body-shield',
-    nameIt: 'Fai da Scudo',
-    attribute: 'vitality',
-    skill: 'athletic',
-    trainerSkill: 'athletic',
+    nameIt: 'Difendi un Alleato',
+    attribute: 'will',
+    skill: null,
+    trainerSkill: null,
     requiredSuccesses: 1,
-    effectIt: 'Ti interponi tra un attacco e un alleato, assorbendo i danni al suo posto.',
+    effectIt:
+      'Tira Volontà (senza Abilità; per i Pokémon richiede normalmente Lealtà > 2). Ti interponi tra un attacco e un alleato, assorbendo i danni al suo posto.',
   },
   stabilize: {
     id: 'stabilize',
-    nameIt: 'Stabilizzare Alleato',
+    nameIt: 'Stabilizzare un Alleato',
     attribute: 'insight',
-    skill: 'nature',
+    skill: null,
     trainerSkill: 'medicine',
-    requiredSuccesses: 2,
-    effectIt: 'Ferma danni letali o stabilizza un alleato a 0 PS in pericolo di vita.',
+    requiredSuccesses: 1,
+    effectIt:
+      'Acume + Medicina (−1 successo per ogni Danno Letale del bersaglio). Ferma danni letali o stabilizza un alleato a 0 PS in pericolo di vita.',
   },
   help: {
     id: 'help',
-    nameIt: 'Aiuto / Assistenza',
+    nameIt: 'Aiutare un Altro',
     attribute: 'insight',
     skill: 'alert',
     trainerSkill: 'alert',
     requiredSuccesses: 1,
-    effectIt: 'Concede +2 dadi al prossimo tiro di un alleato in questo Round.',
+    effectIt:
+      'Tira Dadi Opportunità pari alla riserva dell’azione dell’alleato: ogni 6 ottenuto concede +1 dado bonus all’alleato (fino a +6 dadi).',
   },
 };
+
+export interface ManeuverRollOptions {
+  actionNumber?: number;
+  grappleSkill?: 'athletic' | 'brawl';
+  targetLethalDamage?: number;
+  helpDicePool?: number;
+}
 
 export interface ManeuverRollResult {
   maneuver: NeutralManeuverConfig;
@@ -161,7 +172,12 @@ export interface ManeuverRollResult {
   dicePool: number;
   diceRoll: DiceRollResult;
   netSuccesses: number;
+  requiredSuccesses: number;
+  actionNumber: number;
   succeeded: boolean;
+  bonusDiceGranted?: number;
+  isChanceRoll?: boolean;
+  warningIt?: string;
   summaryText: string;
 }
 
@@ -171,19 +187,16 @@ export function rollPokemonManeuver(
   maneuverId: NeutralManeuverId,
   defenseMode: DefenseRuleMode,
   rng: () => number = Math.random,
+  options?: ManeuverRollOptions,
 ): ManeuverRollResult {
   const maneuver = NEUTRAL_MANEUVERS[maneuverId];
   const derived = calculateDerivedStats(pokemon, species, defenseMode);
   const rankCfg = RANK_CONFIGS[pokemon.rank] ?? RANK_CONFIGS.rookie;
-  const attrVal =
-    maneuver.attribute === 'dexterity'
-      ? derived.effectiveDexterity
-      : (pokemon.attributes?.[maneuver.attribute] ?? 1);
-  const skillVal = pokemon.skills?.[maneuver.skill] ?? 0;
-  const dicePool = Math.max(0, attrVal + skillVal + rankCfg.skillRollBonusDice);
-  const diceRoll = rollDicePool(dicePool, rng);
-  const painPenalty =
-    maneuver.attribute === 'vitality' ? 0 : derived.pain.penalty;
+  const safeActionNumber = Math.max(1, Math.floor(options?.actionNumber ?? 1));
+  const effectiveRequiredSuccesses = Math.min(
+    5,
+    maneuver.requiredSuccesses + Math.max(0, safeActionNumber - 1),
+  );
   const confusionPenalty = (pokemon.statuses ?? []).some(
     (s) => s.id === 'confusion',
   )
@@ -193,11 +206,96 @@ export function rollPokemonManeuver(
         ? 2
         : 3
     : 0;
+
+  if (maneuverId === 'help') {
+    const fallbackPool = Math.max(
+      1,
+      (pokemon.attributes?.insight ?? 1) +
+        (pokemon.skills?.alert ?? 0) +
+        rankCfg.skillRollBonusDice,
+    );
+    const dicePool =
+      options?.helpDicePool !== undefined
+        ? Math.max(0, Math.floor(options.helpDicePool))
+        : fallbackPool;
+    const chanceRoll = rollChanceDice(dicePool, rng);
+    const sixes = chanceRoll.dice.filter((d) => d === 6).length;
+    const diceRoll: DiceRollResult = {
+      dice: chanceRoll.dice,
+      successes: sixes,
+      diceCount: dicePool,
+    };
+    const netSuccesses = sixes;
+    const succeeded = netSuccesses >= effectiveRequiredSuccesses;
+    const bonusDiceGranted = succeeded ? Math.min(6, sixes) : 0;
+
+    return {
+      maneuver,
+      actorName: pokemon.nickname,
+      dicePool,
+      diceRoll,
+      netSuccesses,
+      requiredSuccesses: effectiveRequiredSuccesses,
+      actionNumber: safeActionNumber,
+      succeeded,
+      bonusDiceGranted,
+      isChanceRoll: true,
+      summaryText: `🤸 ${pokemon.nickname} usa ${maneuver.nameIt} (${dicePool} Dadi Opp. → ${sixes} × "6" / richiesti ${effectiveRequiredSuccesses}): ${
+        succeeded
+          ? `RIUSCITA! Concede +${bonusDiceGranted} ${bonusDiceGranted === 1 ? 'dado' : 'dadi'} bonus all’alleato (max +6).`
+          : 'Fallita.'
+      }`,
+    };
+  }
+
+  let dicePool: number;
+  let warningIt: string | undefined;
+
+  if (maneuverId === 'body-shield') {
+    dicePool = Math.max(0, derived.maxWill);
+    if ((pokemon.loyalty ?? 0) <= 2) {
+      warningIt = `⚠️ Avviso Lealtà (${pokemon.loyalty ?? 0}/5): Difendi un Alleato richiede normalmente Lealtà > 2 (override Master consentito).`;
+    }
+  } else if (maneuverId === 'grapple') {
+    const attrVal = pokemon.attributes?.strength ?? 1;
+    const athleticVal = pokemon.skills?.athletic ?? 0;
+    const brawlVal = pokemon.skills?.brawl ?? 0;
+    const skillVal =
+      options?.grappleSkill === 'athletic'
+        ? athleticVal
+        : options?.grappleSkill === 'brawl'
+          ? brawlVal
+          : Math.max(athleticVal, brawlVal);
+    dicePool = Math.max(0, attrVal + skillVal + rankCfg.skillRollBonusDice);
+  } else if (maneuverId === 'stabilize') {
+    const attrVal = pokemon.attributes?.insight ?? 1;
+    // Pokémon non possiedono l'Abilità Medicina (nessun fallback su Natura)
+    dicePool = Math.max(0, attrVal + rankCfg.skillRollBonusDice);
+  } else {
+    const attrVal =
+      maneuver.attribute === 'dexterity'
+        ? derived.effectiveDexterity
+        : maneuver.attribute === 'will'
+          ? derived.maxWill
+          : (pokemon.attributes?.[maneuver.attribute] ?? 1);
+    const skillVal = maneuver.skill ? (pokemon.skills?.[maneuver.skill] ?? 0) : 0;
+    dicePool = Math.max(0, attrVal + skillVal + rankCfg.skillRollBonusDice);
+  }
+
+  const diceRoll = rollDicePool(dicePool, rng);
+  const painPenalty =
+    maneuver.attribute === 'vitality' || maneuver.attribute === 'will'
+      ? 0
+      : derived.pain.penalty;
+  const lethalPenalty =
+    maneuverId === 'stabilize'
+      ? Math.max(0, Math.floor(options?.targetLethalDamage ?? 0))
+      : 0;
   const netSuccesses = Math.max(
     0,
-    diceRoll.successes - painPenalty - confusionPenalty,
+    diceRoll.successes - painPenalty - confusionPenalty - lethalPenalty,
   );
-  const succeeded = netSuccesses >= maneuver.requiredSuccesses;
+  const succeeded = netSuccesses >= effectiveRequiredSuccesses;
 
   return {
     maneuver,
@@ -205,10 +303,13 @@ export function rollPokemonManeuver(
     dicePool,
     diceRoll,
     netSuccesses,
+    requiredSuccesses: effectiveRequiredSuccesses,
+    actionNumber: safeActionNumber,
     succeeded,
-    summaryText: `🤸 ${pokemon.nickname} usa ${maneuver.nameIt} (${dicePool} d6 → ${netSuccesses} succ. netti / richiesti ${maneuver.requiredSuccesses}): ${
+    ...(warningIt ? { warningIt } : {}),
+    summaryText: `🤸 ${pokemon.nickname} usa ${maneuver.nameIt} (${dicePool} d6 → ${netSuccesses} succ. netti / richiesti ${effectiveRequiredSuccesses}): ${
       succeeded ? `RIUSCITA! ${maneuver.effectIt}` : 'Fallita.'
-    }`,
+    }${warningIt ? ` ${warningIt}` : ''}`,
   };
 }
 
@@ -216,29 +317,17 @@ export function rollTrainerManeuver(
   trainerInput: Trainer,
   maneuverId: NeutralManeuverId,
   rng: () => number = Math.random,
+  options?: ManeuverRollOptions,
 ): ManeuverRollResult {
   const trainer = normalizeTrainer(trainerInput);
   const derived = calculateTrainerDerivedStats(trainer);
   const maneuver = NEUTRAL_MANEUVERS[maneuverId];
-  const skillKey = maneuver.trainerSkill;
-  const isParalyzed = (trainer.statuses ?? []).some((s) => s.id === 'paralysis');
-  const effDex = isParalyzed
-    ? Math.max(0, trainer.dexterity - 2)
-    : trainer.dexterity;
-  const attrMap: Record<PhysicalAttributeKey, number> = {
-    strength: trainer.strength,
-    dexterity: effDex,
-    vitality: trainer.vitality,
-    special: trainer.insight,
-    insight: trainer.insight,
-  };
-  const attrVal = attrMap[maneuver.attribute] ?? 2;
-  const skillVal = trainer.skills?.[skillKey] ?? 0;
   const rankCfg = RANK_CONFIGS[trainer.rank] ?? RANK_CONFIGS.rookie;
-  const dicePool = Math.max(0, attrVal + skillVal + rankCfg.skillRollBonusDice);
-  const diceRoll = rollDicePool(dicePool, rng);
-  const painPenalty =
-    maneuver.attribute === 'vitality' ? 0 : derived.pain.penalty;
+  const safeActionNumber = Math.max(1, Math.floor(options?.actionNumber ?? 1));
+  const effectiveRequiredSuccesses = Math.min(
+    5,
+    maneuver.requiredSuccesses + Math.max(0, safeActionNumber - 1),
+  );
   const confusionPenalty = (trainer.statuses ?? []).some(
     (s) => s.id === 'confusion',
   )
@@ -248,11 +337,94 @@ export function rollTrainerManeuver(
         ? 2
         : 3
     : 0;
+
+  if (maneuverId === 'help') {
+    const fallbackPool = Math.max(
+      1,
+      trainer.insight + (trainer.skills?.alert ?? 0) + rankCfg.skillRollBonusDice,
+    );
+    const dicePool =
+      options?.helpDicePool !== undefined
+        ? Math.max(0, Math.floor(options.helpDicePool))
+        : fallbackPool;
+    const chanceRoll = rollChanceDice(dicePool, rng);
+    const sixes = chanceRoll.dice.filter((d) => d === 6).length;
+    const diceRoll: DiceRollResult = {
+      dice: chanceRoll.dice,
+      successes: sixes,
+      diceCount: dicePool,
+    };
+    const netSuccesses = sixes;
+    const succeeded = netSuccesses >= effectiveRequiredSuccesses;
+    const bonusDiceGranted = succeeded ? Math.min(6, sixes) : 0;
+
+    return {
+      maneuver,
+      actorName: trainer.name || 'Allenatore',
+      dicePool,
+      diceRoll,
+      netSuccesses,
+      requiredSuccesses: effectiveRequiredSuccesses,
+      actionNumber: safeActionNumber,
+      succeeded,
+      bonusDiceGranted,
+      isChanceRoll: true,
+      summaryText: `🧑 ${trainer.name || 'Allenatore'} usa ${maneuver.nameIt} (${dicePool} Dadi Opp. → ${sixes} × "6" / richiesti ${effectiveRequiredSuccesses}): ${
+        succeeded
+          ? `RIUSCITA! Concede +${bonusDiceGranted} ${bonusDiceGranted === 1 ? 'dado' : 'dadi'} bonus all’alleato (max +6).`
+          : 'Fallita.'
+      }`,
+    };
+  }
+
+  const isParalyzed = (trainer.statuses ?? []).some((s) => s.id === 'paralysis');
+  const effDex = isParalyzed
+    ? Math.max(0, trainer.dexterity - 2)
+    : trainer.dexterity;
+  const attrMap: Record<PhysicalAttributeKey | 'will', number> = {
+    strength: trainer.strength,
+    dexterity: effDex,
+    vitality: trainer.vitality,
+    special: trainer.insight,
+    insight: trainer.insight,
+    will: derived.maxWill,
+  };
+
+  let dicePool: number;
+  if (maneuverId === 'body-shield') {
+    dicePool = Math.max(0, derived.maxWill);
+  } else if (maneuverId === 'grapple') {
+    const athleticVal = trainer.skills?.athletic ?? 0;
+    const brawlVal = trainer.skills?.brawl ?? 0;
+    const skillVal =
+      options?.grappleSkill === 'athletic'
+        ? athleticVal
+        : options?.grappleSkill === 'brawl'
+          ? brawlVal
+          : Math.max(athleticVal, brawlVal);
+    dicePool = Math.max(0, trainer.strength + skillVal + rankCfg.skillRollBonusDice);
+  } else {
+    const attrVal = attrMap[maneuver.attribute] ?? 2;
+    const skillVal = maneuver.trainerSkill
+      ? (trainer.skills?.[maneuver.trainerSkill] ?? 0)
+      : 0;
+    dicePool = Math.max(0, attrVal + skillVal + rankCfg.skillRollBonusDice);
+  }
+
+  const diceRoll = rollDicePool(dicePool, rng);
+  const painPenalty =
+    maneuver.attribute === 'vitality' || maneuver.attribute === 'will'
+      ? 0
+      : derived.pain.penalty;
+  const lethalPenalty =
+    maneuverId === 'stabilize'
+      ? Math.max(0, Math.floor(options?.targetLethalDamage ?? 0))
+      : 0;
   const netSuccesses = Math.max(
     0,
-    diceRoll.successes - painPenalty - confusionPenalty,
+    diceRoll.successes - painPenalty - confusionPenalty - lethalPenalty,
   );
-  const succeeded = netSuccesses >= maneuver.requiredSuccesses;
+  const succeeded = netSuccesses >= effectiveRequiredSuccesses;
 
   return {
     maneuver,
@@ -260,8 +432,10 @@ export function rollTrainerManeuver(
     dicePool,
     diceRoll,
     netSuccesses,
+    requiredSuccesses: effectiveRequiredSuccesses,
+    actionNumber: safeActionNumber,
     succeeded,
-    summaryText: `🧑 ${trainer.name || 'Allenatore'} usa ${maneuver.nameIt} (${dicePool} d6 → ${netSuccesses} succ. / richiesti ${maneuver.requiredSuccesses}): ${
+    summaryText: `🧑 ${trainer.name || 'Allenatore'} usa ${maneuver.nameIt} (${dicePool} d6 → ${netSuccesses} succ. / richiesti ${effectiveRequiredSuccesses}): ${
       succeeded ? `RIUSCITA! ${maneuver.effectIt}` : 'Fallita.'
     }`,
   };
