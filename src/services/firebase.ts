@@ -1,4 +1,5 @@
 import { getApp, getApps, initializeApp } from 'firebase/app';
+import { getAuth, signInAnonymously, type Auth } from 'firebase/auth';
 import {
   collection,
   doc,
@@ -21,6 +22,41 @@ export const firebaseApp =
   getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
 
 export const db = getFirestore(firebaseApp);
+export const auth: Auth = getAuth(firebaseApp);
+
+let pendingAuthPromise: Promise<string | null> | null = null;
+
+export function getCurrentAuthUid(): string | null {
+  try {
+    return auth.currentUser?.uid ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Ensures the client holds a Firebase Anonymous Auth session.
+ * Deduplicates concurrent calls and gracefully falls back to `null`
+ * if Anonymous Auth is disabled in Firebase Console or unavailable in tests/offline.
+ */
+export async function ensureFirebaseAuth(): Promise<string | null> {
+  const existing = getCurrentAuthUid();
+  if (existing) return existing;
+  if (pendingAuthPromise) return pendingAuthPromise;
+  pendingAuthPromise = signInAnonymously(auth)
+    .then((cred) => cred.user?.uid ?? null)
+    .catch((err: unknown) => {
+      console.warn(
+        '[Firebase Auth] Accesso anonimo non disponibile (verifica che Anonymous Auth sia abilitato su Firebase Console):',
+        err,
+      );
+      return null;
+    })
+    .finally(() => {
+      pendingAuthPromise = null;
+    });
+  return pendingAuthPromise;
+}
 
 export const ROOMS_COLLECTION = 'rooms';
 

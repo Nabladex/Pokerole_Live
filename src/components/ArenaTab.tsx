@@ -549,7 +549,7 @@ export function ArenaTab({
   );
   const recordRoomBallFetch = useRoomStore((s) => s.recordRoomBallFetch);
   const markRoomPokedexSeen = useRoomStore((s) => s.markRoomPokedexSeen);
-  const useRoomBagItem = useRoomStore((s) => s.useRoomBagItem);
+  const applyRoomBagItem = useRoomStore((s) => s.applyRoomBagItem);
 
   const isLive = Boolean(
     roomCode &&
@@ -8924,7 +8924,7 @@ export function ArenaTab({
           const targetSp = data.speciesMap[entry.pokemon.speciesId];
           if (!targetSp) return null;
           if (isLive && roomPlayerId) {
-            void useRoomBagItem({
+            void applyRoomBagItem({
               actorPlayerId: roomPlayerId,
               targetRefId,
               item,

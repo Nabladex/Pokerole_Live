@@ -123,6 +123,7 @@ export type RoomConnectionStatus =
 
 export interface RoomPlayerEntry {
   playerId: string;
+  authUid?: string;
   trainerName: string;
   trainerRank: RankId;
   role: RoomRole;
@@ -186,6 +187,7 @@ export type RoomManualNewDayReport = ManualNewDayReport & {
 export interface RoomDocument {
   roomCode: string;
   hostId: string;
+  masterUid?: string;
   createdAt: number;
   updatedAt: number;
   defenseMode: DefenseRuleMode;
@@ -1299,6 +1301,9 @@ export function normalizeRoomPlayerEntry(entry: Partial<RoomPlayerEntry>): RoomP
   return {
     ...(safeEntry as RoomPlayerEntry),
     playerId: typeof safeEntry.playerId === 'string' ? safeEntry.playerId : '',
+    ...(typeof safeEntry.authUid === 'string' && safeEntry.authUid.length > 0
+      ? { authUid: safeEntry.authUid }
+      : {}),
     trainerName: typeof safeEntry.trainerName === 'string' ? safeEntry.trainerName : '',
     trainerRank:
       typeof safeEntry.trainerRank === 'string'
@@ -1366,6 +1371,9 @@ export function normalizeRoomDocument(doc: RoomDocument): RoomDocument {
   }
   return {
     ...safeDoc,
+    ...(typeof safeDoc.masterUid === 'string' && safeDoc.masterUid.length > 0
+      ? { masterUid: safeDoc.masterUid }
+      : {}),
     arena: normalizeArenaState(safeDoc.arena),
     wildRoster: Array.isArray(safeDoc.wildRoster)
       ? safeDoc.wildRoster

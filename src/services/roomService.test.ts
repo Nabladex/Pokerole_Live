@@ -15,6 +15,15 @@ vi.mock('firebase/firestore', async (importOriginal) => {
     onSnapshot: firestoreMocks.onSnapshot,
   };
 });
+
+vi.mock('firebase/auth', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('firebase/auth')>();
+  return {
+    ...actual,
+    getAuth: () => ({ currentUser: { uid: 'test-anon-uid' } }),
+    signInAnonymously: vi.fn(async () => ({ user: { uid: 'test-anon-uid' } })),
+  };
+});
 import pokedexData from '../../public/data/pokedex.json';
 import {
   DEFAULT_SCENE_CLOCK,
@@ -31,6 +40,7 @@ import {
   applyAwardBadgeInRoomDoc,
   applyAwardContestRibbonInRoomDoc,
   applyAwardRibbonInRoomDoc,
+  applyBagItemInRoomDoc,
   applyBatonPassSwitchInArena,
   applyBattleFormationInRoomDoc,
   applyCaughtPokemonInRoomDoc,
@@ -7977,4 +7987,145 @@ describe('Wave 4 — Blocco 4A-2a: MasterTab, Guardie Ruolo, Wild Batch & Formaz
     expect(hasUndefinedValueDeep(tickRes.firestoreFields)).toBe(false);
   });
 });
+
+describe('Wave 6 & 7 — Bag Item Atomico, Victory Guard & Auth UID (P5A-C02, P5B-C05, P9-C02)', () => {
+  const baseSpecies = pokedexData[0] as unknown as PokemonSpecies;
+
+  it('applyBagItemInRoomDoc decrementa inventario e cura il bersaglio atomicamente (P5A-C02)', () => {
+    const mon: PokemonInstance = {
+      instanceId: 'pika-bag-1',
+      speciesId: baseSpecies.id,
+      nickname: 'PikaBag',
+      rank: 'starter',
+      abilityId: baseSpecies.abilities?.[0] ?? 'static',
+      nature: 'Hardy',
+      attributes: {
+        strength: 2,
+        dexterity: 2,
+        vitality: 2,
+        special: 2,
+        insight: 2,
+      },
+      socialAttributes: { tough: 1, cool: 1, beauty: 1, cute: 1, clever: 1 },
+      skills: {},
+      currentHp: 1,
+      currentWill: 3,
+      trainingPoints: 0,
+      happiness: 2,
+      loyalty: 2,
+      knownMoveIds: [],
+      statuses: [],
+    };
+    const doc = buildFreshRoomDocument({
+      roomCode: 'PIKA-7777',
+      hostId: 'host-1',
+      masterUid: 'uid-host',
+      trainerName: 'Master',
+      trainerRank: 'starter',
+      defenseMode: 'videogame',
+      patchId: 'p0',
+      now: 1000,
+    });
+    doc.players['host-1'].team = [mon];
+    doc.players['host-1'].inventory = { pozione: 2 };
+
+    const potionItem = {
+      id: 'pozione',
+      nameIt: 'Pozione',
+      nameEn: 'Potion',
+      category: 'healing' as const,
+      price: 200,
+      descriptionIt: 'Cura 2 PS',
+      effectIt: 'Cura 2 PS',
+      healHp: 2,
+    };
+
+    const res = applyBagItemInRoomDoc(
+      doc,
+      {
+        actorPlayerId: 'host-1',
+        targetRefId: mon.instanceId,
+        item: potionItem,
+        targetSpecies: baseSpecies,
+        defenseMode: 'videogame',
+      },
+      'patch-bag-1',
+      2000,
+    );
+    expect(res.ok).toBe(true);
+    expect(res.updatedPokemon?.currentHp).toBe(3);
+    expect(res.updatedInventory?.pozione).toBe(1);
+    expect(res.firestoreFields?.['players.host-1.inventory']).toEqual({ pozione: 1 });
+    expect(Object.values(res.firestoreFields ?? {}).includes(undefined)).toBe(false);
+
+    // Fails cleanly when item is out of stock
+    const emptyDoc: RoomDocument = {
+      ...doc,
+      players: {
+        ...doc.players,
+        'host-1': { ...doc.players['host-1'], inventory: {} },
+      },
+    };
+    const failRes = applyBagItemInRoomDoc(
+      emptyDoc,
+      {
+        actorPlayerId: 'host-1',
+        targetRefId: mon.instanceId,
+        item: potionItem,
+        targetSpecies: baseSpecies,
+        defenseMode: 'videogame',
+      },
+      'patch-bag-2',
+      2100,
+    );
+    expect(failRes.ok).toBe(false);
+  });
+
+  it('completeBattleWithRewardsInRoomDoc non premia tutti se targetPlayerIds è esplicitamente [] (P5B-C05)', () => {
+    const doc = buildFreshRoomDocument({
+      roomCode: 'PIKA-8888',
+      hostId: 'host-1',
+      trainerName: 'Master',
+      trainerRank: 'starter',
+      defenseMode: 'videogame',
+      patchId: 'p0',
+      now: 1000,
+    });
+    const res = completeBattleWithRewardsInRoomDoc(
+      doc,
+      {
+        grantRewards: true,
+        moneyDelta: 500,
+        trainingPointsDelta: 2,
+        grantVictory: false,
+        targetPlayerIds: [],
+        cleanArena: false,
+      },
+      () => 'patch-vic',
+      2000,
+    );
+    expect(res.affectedPlayerIds).toEqual([]);
+    expect(res.firestoreFields['players.host-1.money']).toBeUndefined();
+  });
+
+  it('buildFreshRoomDocument e normalizeRoomDocument preservano masterUid e authUid (P9-C02)', () => {
+    const doc = buildFreshRoomDocument({
+      roomCode: 'PIKA-9999',
+      hostId: 'host-auth',
+      masterUid: 'uid-master-123',
+      trainerName: 'MasterAuth',
+      trainerRank: 'standard',
+      defenseMode: 'videogame',
+      patchId: 'p-auth',
+      now: 1000,
+    });
+    expect(doc.masterUid).toBe('uid-master-123');
+    expect(doc.players['host-auth'].authUid).toBe('uid-master-123');
+
+    const normalized = normalizeRoomDocument(doc);
+    expect(normalized.masterUid).toBe('uid-master-123');
+    expect(normalized.players['host-auth'].authUid).toBe('uid-master-123');
+  });
+});
+
 

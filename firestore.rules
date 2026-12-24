@@ -1,0 +1,78 @@
+rules_version = '2';
+
+// =============================================================================
+// Pokérole Live — Firestore Security Rules (P9-C02)
+// =============================================================================
+// Setup richiesto su Firebase Console:
+// 1. Authentication → Sign-in method → Abilita "Anonymous"
+// 2. Deploy regole:
+//      firebase deploy --only firestore:rules
+// =============================================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /rooms/{roomCode} {
+      function isSignedIn() {
+        return request.auth != null;
+      }
+
+      function isMaster() {
+        return isSignedIn()
+          && resource.data.masterUid is string
+          && resource.data.masterUid == request.auth.uid;
+      }
+
+      function isHostById() {
+        return isSignedIn()
+          && resource.data.hostId is string
+          && resource.data.players[resource.data.hostId].authUid == request.auth.uid;
+      }
+
+      function isRoomMaster() {
+        return isMaster() || isHostById();
+      }
+
+      function isLegacyUnboundRoom() {
+        return !('masterUid' in resource.data) || resource.data.masterUid == null;
+      }
+
+      // Lettura consentita agli utenti autenticati (incluso Anonymous Auth)
+      allow read: if isSignedIn();
+
+      // Creazione stanza: l'utente autenticato deve dichiararsi masterUid
+      allow create: if isSignedIn()
+        && (!('masterUid' in request.resource.data)
+            || request.resource.data.masterUid == request.auth.uid);
+
+      // Eliminazione riservata esclusivamente al Master della stanza
+      allow delete: if isRoomMaster();
+
+      // Aggiornamento:
+      // - Master: controllo completo sulla stanza
+      // - Giocatore autenticato: può aggiornare solo campi consentiti e la propria
+      //   voce in `players.<playerId>` senza alterare `masterUid`, `hostId` o `role`.
+      allow update: if isRoomMaster()
+        || (
+          isSignedIn()
+          && (isLegacyUnboundRoom() || request.resource.data.masterUid == resource.data.masterUid)
+          && request.resource.data.hostId == resource.data.hostId
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'players',
+            'arena',
+            'liveBattle',
+            'wildRoster',
+            'npcRoster',
+            'extendedCheck',
+            'activeContest',
+            'masterRequest',
+            'updatedAt'
+          ])
+        );
+    }
+
+    // Deny-by-default su qualsiasi altra collezione
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

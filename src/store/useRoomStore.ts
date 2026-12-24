@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
+import { ensureFirebaseAuth } from '../services/firebase';
 import {
   createDefaultTurnTracker,
   normalizePokedexTracker,
@@ -159,7 +160,7 @@ import {
   updateRoomFields,
   updateRoomPcBoxPokemonTransaction,
   updateRoomTurnTrackerTransaction,
-  useBagItemInRoomTransaction,
+  applyBagItemInRoomTransaction,
   withdrawRoomPokemonFromPcBoxTransaction,
   type PlayerSyncDataField,
   type UpdateRoomTurnTrackerParams,
@@ -730,7 +731,7 @@ interface RoomStoreState {
     updatedPokemon?: PokemonInstance;
     updatedInventory?: Record<string, number>;
   }>;
-  useRoomBagItem: (
+  applyRoomBagItem: (
     payload: RoomBagItemPayload,
   ) => Promise<{
     ok: boolean;
@@ -1656,6 +1657,8 @@ export const useRoomStore = create<RoomStoreState>()(
           return;
         }
 
+        await ensureFirebaseAuth();
+        if (seq !== connectionSeq) return;
         const ok = await executeJoinRoom(
           normalized,
           undefined,
@@ -2798,7 +2801,7 @@ export const useRoomStore = create<RoomStoreState>()(
         }
       },
 
-      useRoomBagItem: async (payload) => {
+      applyRoomBagItem: async (payload) => {
         const state = get();
         if (!state.roomCode) {
           return { ok: false, messageIt: 'Non connesso a una Stanza Live.' };
@@ -2811,7 +2814,7 @@ export const useRoomStore = create<RoomStoreState>()(
         }
         const patchId = generatePatchId();
         try {
-          const res = await useBagItemInRoomTransaction(
+          const res = await applyBagItemInRoomTransaction(
             state.roomCode,
             payload,
             patchId,

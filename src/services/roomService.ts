@@ -44,7 +44,7 @@ import type {
   TurnTrackerState,
   WeatherId,
 } from '../types';
-import { db, getRoomDocRef } from './firebase';
+import { db, ensureFirebaseAuth, getCurrentAuthUid, getRoomDocRef } from './firebase';
 import {
   DEFAULT_ROOM_PLAYER_MONEY,
   applyAddEggInRoomDoc,
@@ -191,6 +191,7 @@ export async function createLiveRoom(params: {
   defenseMode: DefenseRuleMode;
 }): Promise<{ roomCode: string; roomDoc: RoomDocument }> {
   const cleanName = params.trainerName.trim() || 'Master';
+  const authUid = getCurrentAuthUid() ?? (await ensureFirebaseAuth());
 
   for (let attempt = 0; attempt < 5; attempt++) {
     const candidate = generateRoomCode();
@@ -205,6 +206,7 @@ export async function createLiveRoom(params: {
       const freshDoc = buildFreshRoomDocument({
         roomCode: candidate,
         hostId: params.hostId,
+        ...(authUid ? { masterUid: authUid } : {}),
         trainerName: cleanName,
         trainerRank: params.trainerRank,
         defenseMode: params.defenseMode,
@@ -226,6 +228,7 @@ export async function createLiveRoom(params: {
 export function buildFreshRoomDocument(params: {
   roomCode: string;
   hostId: string;
+  masterUid?: string;
   trainerName: string;
   trainerRank: RankId;
   defenseMode: DefenseRuleMode;
@@ -234,6 +237,7 @@ export function buildFreshRoomDocument(params: {
 }): RoomDocument {
   const hostEntry: RoomPlayerEntry = {
     playerId: params.hostId,
+    ...(params.masterUid ? { authUid: params.masterUid } : {}),
     trainerName: params.trainerName,
     trainerRank: params.trainerRank,
     role: 'master',
@@ -255,6 +259,7 @@ export function buildFreshRoomDocument(params: {
   return {
     roomCode: params.roomCode,
     hostId: params.hostId,
+    ...(params.masterUid ? { masterUid: params.masterUid } : {}),
     createdAt: params.now,
     updatedAt: params.now,
     defenseMode: params.defenseMode,
@@ -359,6 +364,7 @@ export async function joinLiveRoom(params: {
   const cleanName = params.trainerName.trim() || 'Allenatore';
   const wanted = cleanName.toLowerCase();
   const confirmReclaim = params.confirmReclaimExistingName === true;
+  const authUid = getCurrentAuthUid() ?? (await ensureFirebaseAuth());
 
   return runTransaction(db, async (tx) => {
     const snap = await tx.get(ref);
@@ -432,16 +438,20 @@ export async function joinLiveRoom(params: {
 
     if (existingEntry) {
       // Voce già salvata: si aggiornano solo i metadati, mai la squadra o il ruolo.
+      const bindAuthUid =
+        authUid && !existingEntry.authUid ? authUid : undefined;
       tx.update(
         ref,
         stripUndefined({
           [`players.${effectiveId}.updatedAt`]: now,
           [`players.${effectiveId}.lastPatchId`]: patchId,
+          ...(bindAuthUid ? { [`players.${effectiveId}.authUid`]: bindAuthUid } : {}),
           updatedAt: now,
         }),
       );
       const merged: RoomPlayerEntry = {
         ...existingEntry,
+        ...(bindAuthUid ? { authUid: bindAuthUid } : {}),
         role,
         pcBox: normalizePcBox(existingEntry.pcBox),
         updatedAt: now,
@@ -462,6 +472,7 @@ export async function joinLiveRoom(params: {
 
     const entry: RoomPlayerEntry = {
       playerId: effectiveId,
+      ...(authUid ? { authUid } : {}),
       trainerName: cleanName,
       trainerRank: params.trainerRank,
       role,
@@ -1839,7 +1850,7 @@ export async function applyRoomMedicineTransaction(
   });
 }
 
-export async function useBagItemInRoomTransaction(
+export async function applyBagItemInRoomTransaction(
   roomCode: string,
   payload: RoomBagItemPayload,
   nextPatchId: string = generatePatchId(),
