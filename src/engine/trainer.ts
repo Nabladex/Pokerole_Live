@@ -431,16 +431,15 @@ export function rollTrainerSkillCheck(
 
   const diceRoll = rollDicePool(dicePool, rng);
   const bonusWillSuccess = input.spendWillForSuccess ? 1 : 0;
-  const netSuccesses = Math.max(
+  const rolledNetSuccesses = Math.max(
     0,
-    diceRoll.successes - painPenalty - confusionPenalty + bonusWillSuccess,
+    diceRoll.successes - painPenalty - confusionPenalty,
   );
+  const netSuccesses = rolledNetSuccesses + bonusWillSuccess;
   const succeeded = netSuccesses >= requiredSuccesses;
   const isCriticalSuccess = succeeded && netSuccesses >= requiredSuccesses + 3;
   const isCriticalFailure =
-    !succeeded &&
-    (netSuccesses <= requiredSuccesses - 3 ||
-      (netSuccesses === 0 && diceRoll.successes === 0));
+    !succeeded && netSuccesses <= requiredSuccesses - 3;
 
   const attrLabel = TRAINER_ATTR_LABELS_IT[input.attribute];
   const parts = [`${attrValue} ${attrLabel}`];
@@ -580,16 +579,15 @@ export function rollPokemonSkillCheck(
 
   const diceRoll = rollDicePool(dicePool, rng);
   const bonusWillSuccess = input.spendWillForSuccess ? 1 : 0;
-  const netSuccesses = Math.max(
+  const rolledNetSuccesses = Math.max(
     0,
-    diceRoll.successes - painPenalty - confusionPenalty + bonusWillSuccess,
+    diceRoll.successes - painPenalty - confusionPenalty,
   );
+  const netSuccesses = rolledNetSuccesses + bonusWillSuccess;
   const succeeded = netSuccesses >= requiredSuccesses;
   const isCriticalSuccess = succeeded && netSuccesses >= requiredSuccesses + 3;
   const isCriticalFailure =
-    !succeeded &&
-    (netSuccesses <= requiredSuccesses - 3 ||
-      (netSuccesses === 0 && diceRoll.successes === 0));
+    !succeeded && netSuccesses <= requiredSuccesses - 3;
 
   const attrLabel = POKEMON_ATTR_LABELS_IT[input.attribute];
   const parts = [`${attrValue} ${attrLabel}`];

@@ -48,7 +48,11 @@ import {
   getPainPenalization,
   getRankIndex,
 } from './ranks';
-import { COVER_CONFIGS } from './maneuvers';
+import {
+  COVER_CONFIGS,
+  getDisobedienceStatus,
+  rollDisobedienceCheck,
+} from './maneuvers';
 import {
   BASE_WEATHER_ROUNDS,
   WEATHER_LABELS_IT,
@@ -81,6 +85,10 @@ import {
   getConfusionPenaltyIfActive,
   inflictStatus,
 } from './statuses';
+import {
+  resolveCombatStatCap,
+  resolveTransformationCombatModifiers,
+} from './transformations';
 import type {
   ActiveTransformation,
   AttributeOrTraitKey,
@@ -398,11 +406,13 @@ function getAttributeScore(
   modifiers?: StatModifiers,
   weather?: WeatherId,
   terrain?: TerrainId,
+  activeTransform?: ActiveTransformation,
 ): number {
   if (attr === 'will') {
     return calculateDerivedStats(pokemon, species, defenseMode, modifiers, {
       weather,
       terrain,
+      activeTransform,
     }).maxWill;
   }
   if (PHYSICAL_KEYS.includes(attr)) {
@@ -410,11 +420,16 @@ function getAttributeScore(
       pokemon,
       attr as PhysicalAttributeKey,
       modifiers,
-      { weather, terrain },
+      { weather, terrain, activeTransform, speciesId: species.id },
     );
     const ab = getEffectiveAbilityId(pokemon);
     if (isSunnyWeather(weather) && attr === 'special' && ab === 'solar-power') {
-      val = clampCombatStat(val + 2);
+      const statCap = resolveCombatStatCap({
+        rank: pokemon.rank,
+        transform: activeTransform,
+        speciesId: species.id,
+      });
+      val = clampCombatStat(val + 2, statCap);
     }
     return val;
   }
@@ -437,6 +452,8 @@ export interface AccuracyInput {
   weather?: WeatherId;
   terrain?: TerrainId;
   envChallenge?: EnvChallengeId;
+  attackerTransform?: ActiveTransformation;
+  defenderTransform?: ActiveTransformation;
 }
 
 export interface AccuracyBreakdown {
@@ -489,6 +506,8 @@ export function calculateAccuracyPool(input: AccuracyInput): AccuracyBreakdown {
     weather,
     terrain,
     envChallenge = 'none',
+    attackerTransform,
+    defenderTransform,
   } = input;
 
   const attrCandidates = move.accuracyAttributes;
@@ -506,6 +525,7 @@ export function calculateAccuracyPool(input: AccuracyInput): AccuracyBreakdown {
         attackerModifiers,
         weather,
         terrain,
+        attackerTransform,
       );
       if (score > bestScore) {
         bestScore = score;
@@ -522,6 +542,7 @@ export function calculateAccuracyPool(input: AccuracyInput): AccuracyBreakdown {
     attackerModifiers,
     weather,
     terrain,
+    attackerTransform,
   );
 
   const skillCandidates = move.accuracySkills;
@@ -550,6 +571,15 @@ export function calculateAccuracyPool(input: AccuracyInput): AccuracyBreakdown {
   const attackerAb = getEffectiveAbilityId(attacker);
   const defenderAb = getDefenderEffectiveAbilityForAttack(attacker, defender);
   const effectiveMoveType = getEffectiveMoveType(move, weather);
+  const transformMods = resolveTransformationCombatModifiers({
+    attacker,
+    attackerSpecies,
+    defender,
+    move,
+    effectiveMoveType,
+    attackerTransform,
+    defenderTransform,
+  });
   const compoundEyesBonus = attackerAb === 'compound-eyes' ? 2 : 0;
   const wideLensBonus =
     isHeldItemActive(attacker) &&
@@ -562,7 +592,8 @@ export function calculateAccuracyPool(input: AccuracyInput): AccuracyBreakdown {
     accuracyPositiveBuff +
     compoundEyesBonus +
     wideLensBonus +
-    envSkillBonus;
+    envSkillBonus +
+    transformMods.accuracyBonusDice;
 
   const dicePool = Math.max(
     0,
@@ -575,7 +606,7 @@ export function calculateAccuracyPool(input: AccuracyInput): AccuracyBreakdown {
     attackerSpecies,
     defenseMode,
     attackerModifiers,
-    { weather, terrain },
+    { weather, terrain, activeTransform: attackerTransform },
   );
 
   const lowAccuracyPenalty = move.lowAccuracy ?? 0;
@@ -889,12 +920,88 @@ export function resolveReaction(
         summaryText: 'Contrasto non consentito.',
       };
     }
+
+    if (!options?.masterOverride) {
+      // Corebook v3.0 ITA [p. 74]: le mosse a danno fisso o che ignorano le Difese non possono essere Contrastate
+      const specialIncomingFormula = resolveSpecialDamageFormula({
+        move: incomingMove,
+        attacker: options?.attacker ?? defender,
+        defender,
+        defenderSpecies,
+        defenseMode,
+      });
+      if (
+        specialIncomingFormula &&
+        (specialIncomingFormula.fixedDamage !== undefined ||
+          specialIncomingFormula.ignoreDefenses)
+      ) {
+        return {
+          allowed: false,
+          blockedReason:
+            'Le mosse a danno fisso o che ignorano le Difese non possono essere Contrastate.',
+          reactionType,
+          dicePool: 0,
+          diceRoll: { dice: [], successes: 0, diceCount: 0 },
+          removedSuccesses: 0,
+          netSuccesses: 0,
+          neededSuccesses: attackerNetSuccesses,
+          succeeded: false,
+          clashDamageToDefender: 0,
+          clashDamageToAttacker: 0,
+          summaryText:
+            'Contrasto non consentito (mossa a danno fisso o che ignora le Difese).',
+        };
+      }
+
+      // Corebook v3.0 ITA [p. 74]: per Contrastare serve una mossa Fisica o Speciale, non di Supporto
+      if (options?.clashMove?.category === 'Support') {
+        return {
+          allowed: false,
+          blockedReason:
+            'Non puoi Contrastare usando una mossa di Supporto: scegli una mossa Fisica o Speciale.',
+          reactionType,
+          dicePool: 0,
+          diceRoll: { dice: [], successes: 0, diceCount: 0 },
+          removedSuccesses: 0,
+          netSuccesses: 0,
+          neededSuccesses: attackerNetSuccesses,
+          succeeded: false,
+          clashDamageToDefender: 0,
+          clashDamageToAttacker: 0,
+          summaryText: 'Contrasto non consentito (mossa di Supporto).',
+        };
+      }
+
+      // Corebook v3.0 ITA [p. 74]: una mossa ad Area può essere Contrastata solo con una mossa ad Area
+      if (
+        incomingMove.target === 'area' &&
+        options?.clashMove?.target !== 'area'
+      ) {
+        return {
+          allowed: false,
+          blockedReason:
+            'Una mossa ad Area può essere Contrastata solo con un’altra mossa ad Area.',
+          reactionType,
+          dicePool: 0,
+          diceRoll: { dice: [], successes: 0, diceCount: 0 },
+          removedSuccesses: 0,
+          netSuccesses: 0,
+          neededSuccesses: attackerNetSuccesses,
+          succeeded: false,
+          clashDamageToDefender: 0,
+          clashDamageToAttacker: 0,
+          summaryText: 'Contrasto non consentito (richiesta una mossa ad Area).',
+        };
+      }
+    }
   }
 
   const statContext = {
     weather: options?.weather,
     terrain: options?.terrain,
     tailwindActive: options?.defenderTailwindActive ?? options?.tailwindActive,
+    activeTransform: options?.defenderTransform,
+    speciesId: defenderSpecies.id,
   };
   const derived = calculateDerivedStats(
     defender,
@@ -925,7 +1032,12 @@ export function resolveReaction(
       isSunnyWeather(options?.weather) &&
       getEffectiveAbilityId(defender) === 'solar-power'
     ) {
-      attrVal = clampCombatStat(attrVal + 2);
+      const defenderStatCap = resolveCombatStatCap({
+        rank: defender.rank,
+        transform: options?.defenderTransform,
+        speciesId: defenderSpecies.id,
+      });
+      attrVal = clampCombatStat(attrVal + 2, defenderStatCap);
     }
     const skillVal = defender.skills.clash ?? 0;
     dicePool = attrVal + skillVal + rankCfg.skillRollBonusDice;
@@ -1185,6 +1297,18 @@ export function calculateDamagePool(
 
   const effectiveMoveType = getEffectiveMoveType(move, weather);
   const moveFlags = getEffectiveMoveFlags(move);
+  const transformMods = resolveTransformationCombatModifiers({
+    attacker,
+    attackerSpecies,
+    defender,
+    defenderSpecies,
+    move,
+    effectiveMoveType,
+    attackerTransform: input.attackerTransform,
+    defenderTransform: input.defenderTransform,
+    useZMove: input.useZMove,
+    effectiveAttackerTypes,
+  });
   const specialFormula = resolveSpecialDamageFormula({
     move,
     attacker,
@@ -1198,7 +1322,7 @@ export function calculateDamagePool(
   });
   const ignoreAllImmunities = Boolean(specialFormula?.ignoreAllImmunities);
 
-  const typeEffectiveness = ignoreAllImmunities
+  const rawTypeEffectiveness = ignoreAllImmunities
     ? { modifier: 0 as const, immune: false, labelIt: 'Neutro (ignora immunità)' }
     : getTypeEffectiveness(
         effectiveMoveType,
@@ -1208,6 +1332,17 @@ export function calculateDamagePool(
         isHeldItemActive(defender) ? defender.heldItem : undefined,
         weather,
       );
+
+  const typeEffectiveness: TypeEffectivenessResult =
+    !ignoreAllImmunities &&
+    transformMods.teraVsTeraSuperEffective &&
+    !rawTypeEffectiveness.immune
+      ? {
+          modifier: 1,
+          immune: false,
+          labelIt: 'Super Efficace (+1, Tera vs Tera)',
+        }
+      : rawTypeEffectiveness;
 
   if (move.category === 'Support') {
     const blockedByGoodAsGold =
@@ -1388,6 +1523,7 @@ export function calculateDamagePool(
       weather,
       terrain: input.terrain,
       ignoreDefenderAbility: isMoldBreakerAbility(attacker),
+      activeTransform: input.defenderTransform,
     },
   );
 
@@ -1405,9 +1541,6 @@ export function calculateDamagePool(
     targetDefenseValue = clampDefenseStat(targetDefenseValue + 1);
   }
   if (isSnowOrHailWeather(weather) && !isSpecial && effectiveDefenderTypes.includes('Ice')) {
-    targetDefenseValue = clampDefenseStat(targetDefenseValue + 1);
-  }
-  if (input.defenderTransform?.kind === 'mega') {
     targetDefenseValue = clampDefenseStat(targetDefenseValue + 1);
   }
   if (!isInfiltrator && coverCfg.defenseBonus > 0) {
@@ -1491,12 +1624,18 @@ export function calculateDamagePool(
     attacker,
     isSpecial ? 'special' : 'strength',
     isDefenderUnaware ? undefined : attackerModifiers,
-    { weather, terrain: input.terrain },
+    {
+      weather,
+      terrain: input.terrain,
+      activeTransform: input.attackerTransform,
+      speciesId: attackerSpecies.id,
+    },
   );
 
   if (!isSpecial && (attackerAb === 'huge-power' || attackerAb === 'pure-power')) {
     attackStatValue = clampCombatStat(
       attackStatValue + getPowerAbilityStrengthBonus(attacker.rank),
+      transformMods.attackerStatCap,
     );
   }
 
@@ -1505,7 +1644,12 @@ export function calculateDamagePool(
       attacker,
       'dexterity',
       isDefenderUnaware ? undefined : attackerModifiers,
-      { weather, terrain: input.terrain },
+      {
+        weather,
+        terrain: input.terrain,
+        activeTransform: input.attackerTransform,
+        speciesId: attackerSpecies.id,
+      },
     );
     if (dexVal > attackStatValue) {
       attackStatValue = dexVal;
@@ -1518,27 +1662,16 @@ export function calculateDamagePool(
     isSunnyWeather(weather) &&
     attackerAb === 'solar-power'
   ) {
-    attackStatValue = clampCombatStat(attackStatValue + 2);
-  }
-
-  if (input.attackerTransform?.kind === 'mega') {
-    attackStatValue = clampCombatStat(attackStatValue + 2);
+    attackStatValue = clampCombatStat(
+      attackStatValue + 2,
+      transformMods.attackerStatCap,
+    );
   }
 
   const hasBaseStab = effectiveAttackerTypes.includes(effectiveMoveType);
-  const isTeraMatch =
-    input.attackerTransform?.kind === 'terastallize' &&
-    input.attackerTransform.teraType === effectiveMoveType;
-  let stab = hasBaseStab ? (attackerAb === 'adaptability' ? 2 : 1) : 0;
-  if (isTeraMatch) {
-    stab = hasBaseStab ? Math.max(stab, 2) : Math.max(stab, 1);
-  }
+  const stab = hasBaseStab ? (attackerAb === 'adaptability' ? 2 : 1) : 0;
 
-  const transformDamageBonus =
-    (input.attackerTransform?.kind === 'dynamax' ||
-    input.attackerTransform?.kind === 'gigamax'
-      ? 2
-      : 0) + (input.useZMove ? 3 : 0);
+  const transformDamageBonus = transformMods.totalDamageBonusDice;
   const criticalBonus =
     isCriticalHit && !holdBackCritical
       ? attackerAb === 'sniper'
@@ -1617,7 +1750,12 @@ export function calculateDamagePool(
     attacker,
     'dexterity',
     attackerModifiers,
-    { weather, terrain: input.terrain },
+    {
+      weather,
+      terrain: input.terrain,
+      activeTransform: input.attackerTransform,
+      speciesId: attackerSpecies.id,
+    },
   );
   const dynamicBonus = resolveDynamicMoveBonus({
     move,
@@ -2356,10 +2494,23 @@ export function applyDamageToPokemon(
   );
   const nextHp = survival.resultingHp;
 
+  const safeDamage = Math.max(0, Math.floor(damage));
   const actualDamage = Math.max(0, pokemon.currentHp - nextHp);
-  const nextLethal = options?.isLethal
-    ? (pokemon.lethalDamage ?? 0) + actualDamage
-    : pokemon.lethalDamage;
+  const survivedAtOneHp = Boolean(
+    survival.survivedAtOneHp ||
+      survival.sturdyTriggered ||
+      survival.focusSashTriggered ||
+      survival.focusBandTriggered,
+  );
+  // Corebook v3.0 ITA [p. 67]: i danni inflitti a un Pokémon esausto diventano Danni Letali;
+  // le mosse Letali infliggono tutti i Danni Letali in entrata (salvo effetti di sopravvivenza a 1 PS).
+  let nextLethal = pokemon.lethalDamage;
+  if (pokemon.currentHp <= 0 && safeDamage > 0) {
+    nextLethal = (pokemon.lethalDamage ?? 0) + safeDamage;
+  } else if (options?.isLethal) {
+    const lethalAdded = survivedAtOneHp ? actualDamage : safeDamage;
+    nextLethal = (pokemon.lethalDamage ?? 0) + lethalAdded;
+  }
 
   const updatedPokemon: PokemonInstance = {
     ...pokemon,
@@ -2796,7 +2947,7 @@ export interface FleeAttemptResult {
   summaryText: string;
 }
 
-/** Corebook 3.0 Flee check: Dex + max(Athletic, Stealth) vs Opponent Dex + Alert (Run Away auto-succeeds). */
+/** Corebook 3.0 ITA [p. 70, 544] Flee check: Dex + Athletic vs Opponent Dex + Athletic; ties block escape (Run Away auto-succeeds). */
 export function rollFleeAttempt(
   runner: PokemonInstance,
   opponent: PokemonInstance,
@@ -2811,23 +2962,19 @@ export function rollFleeAttempt(
     };
   }
 
-  const runnerSkill = Math.max(
-    runner.skills.athletic ?? 0,
-    runner.skills.stealth ?? 0,
-  );
   const runnerPool =
     getEffectivePhysicalAttribute(runner, 'dexterity') +
-    runnerSkill +
+    (runner.skills.athletic ?? 0) +
     RANK_CONFIGS[runner.rank].skillRollBonusDice;
 
   const oppPool =
     getEffectivePhysicalAttribute(opponent, 'dexterity') +
-    (opponent.skills.alert ?? 0) +
+    (opponent.skills.athletic ?? 0) +
     RANK_CONFIGS[opponent.rank].skillRollBonusDice;
 
   const runnerRoll = rollDicePool(runnerPool, rng);
   const opponentRoll = rollDicePool(oppPool, rng);
-  const escaped = runnerRoll.successes >= opponentRoll.successes;
+  const escaped = runnerRoll.successes > opponentRoll.successes;
 
   return {
     runnerRoll,
@@ -4155,58 +4302,63 @@ export interface DisobedienceCheckResult extends CombatDisobedienceInfo {
 }
 
 /**
- * alpha-2.2.S: Corebook 3.0 ITA Disobedience evaluation based on rank gap
- * (Pokemon rank > Trainer rank, matching TeamTab.tsx) or low loyalty (<= 1).
+ * Corebook 3.0 ITA [p. 29, 110] Disobedience evaluation delegated to
+ * `getDisobedienceStatus` in `maneuvers.ts` (rank gap only: +1 rolls Loyalty vs 3,
+ * +2 or more enforces automatic Extreme Disobedience).
  */
 export function getCombatDisobedienceInfo(
   pokemon: Pick<PokemonInstance, 'rank' | 'loyalty'>,
   trainer: Pick<Trainer, 'rank' | 'insight' | 'socialAttributes'>,
 ): CombatDisobedienceInfo {
-  const rankGap = Math.max(0, getRankIndex(pokemon.rank) - getRankIndex(trainer.rank));
+  const status = getDisobedienceStatus(
+    pokemon as PokemonInstance,
+    trainer.rank,
+  );
+  const rankGap = Math.max(
+    0,
+    getRankIndex(pokemon.rank) - getRankIndex(trainer.rank),
+  );
   const lowLoyalty = pokemon.loyalty <= 1;
-  const requiresCheck = rankGap > 0 || lowLoyalty;
 
-  if (!requiresCheck) {
+  if (!status.required || status.level === 'none') {
     return {
       requiresCheck: false,
       rankGap: 0,
-      lowLoyalty: false,
+      lowLoyalty,
       difficulty: 0,
       dicePool: 0,
     };
   }
 
-  const difficulty = Math.max(1, rankGap + (lowLoyalty ? 1 : 0));
-  const socialLead = Math.max(
-    trainer.socialAttributes?.tough ?? 0,
-    trainer.socialAttributes?.cool ?? 0,
-    trainer.socialAttributes?.cute ?? 0,
-    trainer.socialAttributes?.clever ?? 0,
-    trainer.socialAttributes?.beauty ?? 0,
-  );
-  const dicePool = Math.max(1, (trainer.insight ?? 1) + Math.max(pokemon.loyalty, 0) + (socialLead > 0 ? 1 : 0));
+  if (status.level === 'high' || status.actsIndependently) {
+    return {
+      requiresCheck: true,
+      reasonIt: status.reasonIt,
+      rankGap,
+      lowLoyalty,
+      difficulty: 0,
+      dicePool: 0,
+    };
+  }
 
-  const reasons: string[] = [];
-  if (rankGap > 0) {
-    reasons.push(`Rango Pokémon superiore di ${rankGap} al Rango Allenatore`);
-  }
-  if (lowLoyalty) {
-    reasons.push(`Lealtà bassa (${pokemon.loyalty}/5)`);
-  }
+  const loyaltyPool = Math.max(
+    0,
+    Number.isFinite(pokemon.loyalty) ? Math.floor(pokemon.loyalty) : 0,
+  );
 
   return {
     requiresCheck: true,
-    reasonIt: reasons.join(' e '),
+    reasonIt: status.reasonIt,
     rankGap,
     lowLoyalty,
-    difficulty,
-    dicePool,
+    difficulty: status.difficulty,
+    dicePool: loyaltyPool,
   };
 }
 
 /**
- * alpha-2.2.S: Rolls the obedience check when required by rank gap or low loyalty.
- * Named `rollCombatDisobedienceCheck` to avoid colliding with `maneuvers.ts`'s `rollDisobedienceCheck`.
+ * Corebook 3.0 ITA [p. 29, 110] Combat disobedience check delegated to
+ * `rollDisobedienceCheck` in `maneuvers.ts`.
  */
 export function rollCombatDisobedienceCheck(
   pokemon: Pick<PokemonInstance, 'nickname' | 'rank' | 'loyalty'>,
@@ -4214,23 +4366,33 @@ export function rollCombatDisobedienceCheck(
   rng: () => number = Math.random,
 ): DisobedienceCheckResult {
   const info = getCombatDisobedienceInfo(pokemon, trainer);
+  const res = rollDisobedienceCheck(
+    trainer as Trainer,
+    pokemon as PokemonInstance,
+    rng,
+  );
+
   if (!info.requiresCheck) {
     return {
       ...info,
       obeys: true,
-      summaryIt: `${pokemon.nickname} obbedisce senza problemi.`,
+      summaryIt: res.summaryText,
     };
   }
 
-  const roll = rollDicePool(info.dicePool, rng);
-  const obeys = roll.successes >= info.difficulty;
+  if (res.status.level === 'high' || res.status.actsIndependently) {
+    return {
+      ...info,
+      obeys: false,
+      summaryIt: res.summaryText,
+    };
+  }
+
   return {
     ...info,
-    roll,
-    obeys,
-    summaryIt: obeys
-      ? `Obbedienza (${info.dicePool}d6 → ${roll.successes}/${info.difficulty}): ${pokemon.nickname} esegue l’ordine!`
-      : `Disobbedienza (${info.dicePool}d6 → ${roll.successes}/${info.difficulty}): ${pokemon.nickname} ignora l’ordine!`,
+    roll: res.diceRoll,
+    obeys: res.obeys,
+    summaryIt: res.summaryText,
   };
 }
 

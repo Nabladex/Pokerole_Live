@@ -104,7 +104,7 @@ export const POKEBALL_CONFIGS: Record<PokeBallId, PokeBallConfig> = {
     id: 'premier-ball',
     nameIt: 'Pregio Ball',
     baseDice: 4,
-    descriptionIt: '4 dadi commemorativi (+1 Felicità iniziale alla cattura).',
+    descriptionIt: 'Sigillo standard da 4 dadi (Poké Ball commemorativa).',
   },
   'nest-ball': {
     id: 'nest-ball',
@@ -311,6 +311,7 @@ function sanitizeCapturedPokemon(wildPokemon: PokemonInstance): PokemonInstance 
   delete cleaned.sturdyUsedThisScene;
   delete cleaned.hitByCatastrofeThisBattle;
   delete cleaned.lastDamageTakenThisRound;
+  delete cleaned.battleHpHealedThisRound;
   return cleaned;
 }
 
@@ -379,7 +380,7 @@ export function attemptCapture(
   if (outcome === 'caught') {
     const baseHappiness = parameters.faintedPenalty
       ? 0
-      : 2 + (ballId === 'luxury-ball' || ballId === 'premier-ball' ? 1 : 0);
+      : 2 + (ballId === 'luxury-ball' ? 1 : 0);
     const baseLoyalty = parameters.faintedPenalty ? 0 : 1;
     const baseCaught = sanitizeCapturedPokemon(wildPokemon);
     const derived = calculateDerivedStats(
