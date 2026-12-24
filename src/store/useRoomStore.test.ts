@@ -370,3 +370,501 @@ describe('useRoomStore reconnect timer, auth gate, cleanup, and unload flush', (
     expect(snapshotHandlers).toHaveLength(1);
   });
 });
+
+describe('useRoomStore flush failure gates and in-flight sync races', () => {
+  let snapshotHandlers: SnapshotHandlers[];
+
+  beforeEach(async () => {
+    vi.useFakeTimers();
+    snapshotHandlers = [];
+    firestoreMocks.runTransaction.mockReset();
+    firestoreMocks.updateDoc.mockReset();
+    firestoreMocks.updateDoc.mockResolvedValue(undefined);
+    firestoreMocks.onSnapshot.mockReset();
+    firestoreMocks.onSnapshot.mockImplementation(
+      (
+        _ref: unknown,
+        _opts: unknown,
+        onNext: (snap: unknown) => void,
+        onError: (err: unknown) => void,
+      ) => {
+        const unsubscribe = vi.fn();
+        snapshotHandlers.push({ onNext, onError, unsubscribe });
+        return unsubscribe;
+      },
+    );
+
+    authMocks.authInstance.currentUser = { uid: 'test-anon-uid' };
+    authMocks.signInAnonymously.mockReset();
+    authMocks.signInAnonymously.mockImplementation(async () => {
+      authMocks.authInstance.currentUser = { uid: 'test-anon-uid' };
+      return { user: { uid: 'test-anon-uid' } };
+    });
+
+    await useRoomStore.getState().leaveRoom();
+    useGameStore.getState().resetLocalSession();
+    useRoomStore.setState({
+      playerId: 'player-1',
+      savedRoomCode: null,
+      savedRole: null,
+      status: 'disconnected',
+      roomCode: null,
+      role: null,
+      roomDoc: null,
+      isFromCache: false,
+      isOnline: true,
+      hostAuthMismatch: false,
+      errorMessage: null,
+      pendingNameConflict: null,
+    });
+  });
+
+  afterEach(async () => {
+    await useRoomStore.getState().leaveRoom();
+    vi.useRealTimers();
+  });
+
+  async function joinRoomAs(
+    roomCode: string,
+    playerId = 'player-1',
+    asMaster = false,
+  ) {
+    const doc = makeRoomDoc(roomCode, playerId);
+    if (asMaster) {
+      doc.hostId = playerId;
+      doc.masterUid = 'test-anon-uid';
+      doc.players[playerId] = {
+        ...doc.players[playerId],
+        role: 'master',
+      };
+    }
+    firestoreMocks.runTransaction.mockImplementationOnce(
+      async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) =>
+        cb({
+          get: async () => ({ exists: () => true, data: () => doc }),
+          update: vi.fn(),
+          set: vi.fn(),
+        }),
+    );
+    useRoomStore.setState({ playerId, isOnline: true });
+    const ok = await useRoomStore.getState().joinRoom(roomCode, 'Ash');
+    expect(ok).toBe(true);
+    firestoreMocks.runTransaction.mockReset();
+    return doc;
+  }
+
+  it('aborts transactional mutations without calling runTransaction when flushPendingLocalSync fails, preserving errorMessage and dirty fields', async () => {
+    await joinRoomAs('GATE-1001', 'player-1', true);
+
+    // Dirty local state
+    useGameStore.setState((state) => ({
+      trainer: { ...state.trainer, money: 555 },
+    }));
+
+    firestoreMocks.updateDoc.mockRejectedValue({
+      code: 'unavailable',
+      message: 'Network down',
+    });
+
+    // 1. boolean failure return (updateRoomPokemon)
+    const updateRes = await useRoomStore
+      .getState()
+      .updateRoomPokemon('player-1:poke-1', { currentHp: 3 });
+    expect(updateRes).toBe(false);
+    expect(firestoreMocks.runTransaction).not.toHaveBeenCalled();
+    expect(useRoomStore.getState().errorMessage).toBeTruthy();
+
+    // 2. null failure return (commitRoomCombatHitResolution)
+    const hitRes = await useRoomStore
+      .getState()
+      .commitRoomCombatHitResolution({} as never);
+    expect(hitRes).toBeNull();
+    expect(firestoreMocks.runTransaction).not.toHaveBeenCalled();
+    expect(useRoomStore.getState().errorMessage).toBeTruthy();
+
+    // 3. { ok: false, reason } failure return (addRoomCaughtPokemon)
+    const catchRes = await useRoomStore
+      .getState()
+      .addRoomCaughtPokemon({ instanceId: 'p-new' } as never, 'player-1');
+    expect(catchRes.ok).toBe(false);
+    expect(catchRes.reason).toBeTruthy();
+    expect(firestoreMocks.runTransaction).not.toHaveBeenCalled();
+
+    // 4. { ok: false, errorIt } failure return (tradeRoomMoney)
+    const tradeRes = await useRoomStore
+      .getState()
+      .tradeRoomMoney('player-1', 'host-1', 50);
+    expect(tradeRes.ok).toBe(false);
+    expect(tradeRes.errorIt).toBeTruthy();
+    expect(firestoreMocks.runTransaction).not.toHaveBeenCalled();
+
+    // 5. { ok: false, messageIt } failure return (applyRoomBagItem)
+    const bagRes = await useRoomStore
+      .getState()
+      .applyRoomBagItem({ actorPlayerId: 'player-1' } as never);
+    expect(bagRes.ok).toBe(false);
+    expect(bagRes.messageIt).toBeTruthy();
+    expect(firestoreMocks.runTransaction).not.toHaveBeenCalled();
+
+    // 6. { ok: false, summaryIt } failure return (applyRoomMedicineTreatment)
+    const medRes = await useRoomStore.getState().applyRoomMedicineTreatment({
+      actorPlayerId: 'player-1',
+      targetPlayerId: 'player-1',
+    } as never);
+    expect(medRes.ok).toBe(false);
+    expect(medRes.summaryIt).toBeTruthy();
+    expect(firestoreMocks.runTransaction).not.toHaveBeenCalled();
+
+    // 7. { affectedCount: 0, affectedNames: [] } failure return (grantRoomGroupReward)
+    const rewardRes = await useRoomStore
+      .getState()
+      .grantRoomGroupReward(['player-1'], { money: 100 } as never);
+    expect(rewardRes).toEqual({ affectedCount: 0, affectedNames: [] });
+    expect(firestoreMocks.runTransaction).not.toHaveBeenCalled();
+
+    // 8. { affectedCount: 0, affectedNames: [], totalFoodConsumed: 0 } (runRoomGroupRest)
+    const restRes = await useRoomStore
+      .getState()
+      .runRoomGroupRest(['player-1'], {}, { mode: 'overnight' } as never);
+    expect(restRes).toEqual({
+      affectedCount: 0,
+      affectedNames: [],
+      totalFoodConsumed: 0,
+    });
+    expect(firestoreMocks.runTransaction).not.toHaveBeenCalled();
+
+    // 9. badge/ribbon/master edit failure returns
+    const badgeRes = await useRoomStore
+      .getState()
+      .awardRoomPlayerBadge('player-1', 'Boulder Badge');
+    expect(badgeRes).toEqual({ ok: false, added: false, totalBadges: 0 });
+    const ribbonRes = await useRoomStore
+      .getState()
+      .awardRoomPlayerRibbon('player-1', 'Cool Ribbon');
+    expect(ribbonRes).toEqual({ ok: false, added: false, totalRibbons: 0 });
+    const masterEditRes = await useRoomStore
+      .getState()
+      .masterUpdateRoomPlayerTrainer('player-1', { money: 999 });
+    expect(masterEditRes.ok).toBe(false);
+    expect(masterEditRes.reason).toBeTruthy();
+    expect(firestoreMocks.runTransaction).not.toHaveBeenCalled();
+
+    // Dirty local edit (money: 555) must still be preserved and flush when network recovers
+    firestoreMocks.updateDoc.mockReset();
+    firestoreMocks.updateDoc.mockResolvedValue(undefined);
+    const retryRes = await useRoomStore.getState().flushPendingSync();
+    expect(retryRes.ok).toBe(true);
+    expect(firestoreMocks.updateDoc).toHaveBeenCalledTimes(1);
+    const written = firestoreMocks.updateDoc.mock.calls[0][1] as Record<
+      string,
+      unknown
+    >;
+    expect(written['players.player-1.money']).toBe(555);
+  });
+
+  it('aborts joinRoom and createRoom when pre-transition flush fails, keeping current room active and retaining dirty edits', async () => {
+    const originalDoc = await joinRoomAs('STAY-2001');
+    expect(snapshotHandlers).toHaveLength(1);
+
+    // Make unsynced local edit
+    useGameStore.setState((state) => ({
+      trainer: { ...state.trainer, money: 888 },
+    }));
+
+    firestoreMocks.updateDoc.mockRejectedValueOnce({
+      code: 'unavailable',
+      message: 'Offline during room switch',
+    });
+
+    // Attempt to switch rooms -> must abort
+    const joined = await useRoomStore.getState().joinRoom('NEXT-2002', 'Ash');
+    expect(joined).toBe(false);
+    expect(firestoreMocks.runTransaction).not.toHaveBeenCalled();
+    expect(useRoomStore.getState().roomCode).toBe('STAY-2001');
+    expect(useRoomStore.getState().errorMessage).toBeTruthy();
+    // Listener must have been restored on STAY-2001
+    expect(snapshotHandlers).toHaveLength(2);
+
+    // Attempt to create a new room while flush still fails -> must also abort
+    firestoreMocks.updateDoc.mockRejectedValueOnce({
+      code: 'unavailable',
+      message: 'Offline during room create',
+    });
+    const created = await useRoomStore.getState().createRoom('Ash');
+    expect(created).toBe(false);
+    expect(firestoreMocks.runTransaction).not.toHaveBeenCalled();
+    expect(useRoomStore.getState().roomCode).toBe('STAY-2001');
+    expect(useRoomStore.getState().errorMessage).toBeTruthy();
+    expect(snapshotHandlers).toHaveLength(3);
+
+    // When connectivity returns and the restored listener receives a snapshot, preserved dirty edit flushes
+    firestoreMocks.updateDoc.mockReset();
+    firestoreMocks.updateDoc.mockResolvedValue(undefined);
+    snapshotHandlers[2].onNext({
+      exists: () => true,
+      data: () => originalDoc,
+      metadata: { fromCache: false, hasPendingWrites: false },
+    });
+    await Promise.resolve();
+
+    expect(firestoreMocks.updateDoc).toHaveBeenCalledTimes(1);
+    const written = firestoreMocks.updateDoc.mock.calls[0][1] as Record<
+      string,
+      unknown
+    >;
+    expect(written['players.player-1.money']).toBe(888);
+  });
+
+  it('still allows leaveRoom to exit when final flush fails while reporting the flush error', async () => {
+    await joinRoomAs('EXIT-3001');
+    useGameStore.setState((state) => ({
+      trainer: { ...state.trainer, money: 321 },
+    }));
+
+    firestoreMocks.updateDoc.mockRejectedValueOnce({
+      code: 'unavailable',
+      message: 'Cannot flush before leave',
+    });
+
+    await useRoomStore.getState().leaveRoom();
+    expect(useRoomStore.getState().status).toBe('disconnected');
+    expect(useRoomStore.getState().roomCode).toBeNull();
+    expect(useRoomStore.getState().errorMessage).toBeTruthy();
+  });
+
+  it('serializes concurrent flushPendingSync callers so both wait for Flush 1 and Flush 2 to settle', async () => {
+    await joinRoomAs('SERL-4001');
+
+    let resolveFlush1!: () => void;
+    let resolveFlush2!: () => void;
+    firestoreMocks.updateDoc
+      .mockImplementationOnce(
+        () =>
+          new Promise<void>((resolve) => {
+            resolveFlush1 = resolve;
+          }),
+      )
+      .mockImplementationOnce(
+        () =>
+          new Promise<void>((resolve) => {
+            resolveFlush2 = resolve;
+          }),
+      );
+
+    // Trigger Flush 1
+    useGameStore.setState((state) => ({
+      trainer: { ...state.trainer, money: 200 },
+    }));
+    const flush1Promise = useRoomStore.getState().flushPendingSync();
+    expect(firestoreMocks.updateDoc).toHaveBeenCalledTimes(1);
+
+    // Make a second edit while Flush 1 is in flight
+    useGameStore.setState((state) => ({
+      trainer: { ...state.trainer, money: 300 },
+    }));
+
+    // Two concurrent callers await flushPendingSync while Flush 1 is in flight
+    let callerAResolved = false;
+    let callerBResolved = false;
+    const callerA = useRoomStore
+      .getState()
+      .flushPendingSync()
+      .then((res) => {
+        callerAResolved = true;
+        return res;
+      });
+    const callerB = useRoomStore
+      .getState()
+      .flushPendingSync()
+      .then((res) => {
+        callerBResolved = true;
+        return res;
+      });
+
+    // Resolve Flush 1 -> Flush 2 starts, neither Caller A nor Caller B should resolve yet
+    resolveFlush1();
+    await flush1Promise;
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(firestoreMocks.updateDoc).toHaveBeenCalledTimes(2);
+    expect(callerAResolved).toBe(false);
+    expect(callerBResolved).toBe(false);
+
+    // Resolve Flush 2 -> both Caller A and Caller B settle with { ok: true }
+    resolveFlush2();
+    const [resA, resB] = await Promise.all([callerA, callerB]);
+    expect(resA.ok).toBe(true);
+    expect(resB.ok).toBe(true);
+    expect(callerAResolved).toBe(true);
+    expect(callerBResolved).toBe(true);
+  });
+
+  it('does not delete Flush 2 in-flight patchId from pendingPatchIds when Flush 1 server snapshot arrives', async () => {
+    const doc = await joinRoomAs('ECHO-5001');
+
+    let resolveFlush2!: () => void;
+    firestoreMocks.updateDoc
+      .mockResolvedValueOnce(undefined)
+      .mockImplementationOnce(
+        () =>
+          new Promise<void>((resolve) => {
+            resolveFlush2 = resolve;
+          }),
+      );
+
+    // Flush 1: money -> 200 (resolves immediately)
+    useGameStore.setState((state) => ({
+      trainer: { ...state.trainer, money: 200 },
+    }));
+    const flush1Res = await useRoomStore.getState().flushPendingSync();
+    expect(flush1Res.ok).toBe(true);
+    const patchId1 = (
+      firestoreMocks.updateDoc.mock.calls[0][1] as Record<string, unknown>
+    )['players.player-1.lastPatchId'] as string;
+    expect(patchId1).toBeTruthy();
+
+    // Flush 2: money -> 300 (remains in flight)
+    useGameStore.setState((state) => ({
+      trainer: { ...state.trainer, money: 300 },
+    }));
+    const flush2Promise = useRoomStore.getState().flushPendingSync();
+    expect(firestoreMocks.updateDoc).toHaveBeenCalledTimes(2);
+    const patchId2 = (
+      firestoreMocks.updateDoc.mock.calls[1][1] as Record<string, unknown>
+    )['players.player-1.lastPatchId'] as string;
+    expect(patchId2).toBeTruthy();
+    expect(patchId2).not.toBe(patchId1);
+
+    // Flush 1 server-confirmed snapshot arrives while Flush 2 is still in flight
+    snapshotHandlers[0].onNext({
+      exists: () => true,
+      data: () => ({
+        ...doc,
+        players: {
+          ...doc.players,
+          'player-1': {
+            ...doc.players['player-1'],
+            money: 200,
+            lastPatchId: patchId1,
+          },
+        },
+      }),
+      metadata: { fromCache: false, hasPendingWrites: false },
+    });
+
+    // Local state must still be 300 (Flush 1 echo suppressed)
+    expect(useGameStore.getState().trainer.money).toBe(300);
+
+    // Resolve Flush 2
+    resolveFlush2();
+    const flush2Res = await flush2Promise;
+    expect(flush2Res.ok).toBe(true);
+
+    // Flush 2 server-confirmed echo arrives with stale trainerName to verify echo suppression:
+    // if patchId2 was mistakenly cleared by Flush 1's snapshot, applyRemotePlayerSnapshotToGameStore
+    // would overwrite trainer.name with 'Stale Echo Name'.
+    snapshotHandlers[0].onNext({
+      exists: () => true,
+      data: () => ({
+        ...doc,
+        players: {
+          ...doc.players,
+          'player-1': {
+            ...doc.players['player-1'],
+            money: 300,
+            trainerName: 'Stale Echo Name',
+            lastPatchId: patchId2,
+          },
+        },
+      }),
+      metadata: { fromCache: false, hasPendingWrites: false },
+    });
+
+    expect(useGameStore.getState().trainer.name).toBe('Ash');
+    expect(useGameStore.getState().trainer.money).toBe(300);
+  });
+
+  it('detects rapid A -> B -> A revert before roomDoc updates and writes A to Firestore', async () => {
+    const doc = await joinRoomAs('RVRT-6001');
+    // Initial state A: money === 100
+    expect(useGameStore.getState().trainer.money).toBe(100);
+
+    // Edit A -> B (100 -> 250) and flush without delivering onSnapshot (roomDoc still has 100)
+    useGameStore.setState((state) => ({
+      trainer: { ...state.trainer, money: 250 },
+    }));
+    const flush1Res = await useRoomStore.getState().flushPendingSync();
+    expect(flush1Res.ok).toBe(true);
+    expect(firestoreMocks.updateDoc).toHaveBeenCalledTimes(1);
+    expect(
+      (firestoreMocks.updateDoc.mock.calls[0][1] as Record<string, unknown>)[
+        'players.player-1.money'
+      ],
+    ).toBe(250);
+    expect(useRoomStore.getState().roomDoc?.players['player-1'].money).toBe(
+      100,
+    );
+
+    // Revert B -> A (250 -> 100) before roomDoc updates
+    useGameStore.setState((state) => ({
+      trainer: { ...state.trainer, money: 100 },
+    }));
+    const flush2Res = await useRoomStore.getState().flushPendingSync();
+    expect(flush2Res.ok).toBe(true);
+    expect(firestoreMocks.updateDoc).toHaveBeenCalledTimes(2);
+    const writtenRevert = firestoreMocks.updateDoc.mock.calls[1][1] as Record<
+      string,
+      unknown
+    >;
+    expect(writtenRevert['players.player-1.money']).toBe(100);
+    const patchId2 = writtenRevert['players.player-1.lastPatchId'] as string;
+
+    // Confirm Flush 2 via server snapshot, then receive a remote update to 500, then revert back to 100
+    snapshotHandlers[0].onNext({
+      exists: () => true,
+      data: () => ({
+        ...doc,
+        players: {
+          ...doc.players,
+          'player-1': {
+            ...doc.players['player-1'],
+            money: 100,
+            lastPatchId: patchId2,
+          },
+        },
+      }),
+      metadata: { fromCache: false, hasPendingWrites: false },
+    });
+
+    snapshotHandlers[0].onNext({
+      exists: () => true,
+      data: () => ({
+        ...doc,
+        players: {
+          ...doc.players,
+          'player-1': {
+            ...doc.players['player-1'],
+            money: 500,
+            lastPatchId: 'remote-master-grant',
+          },
+        },
+      }),
+      metadata: { fromCache: false, hasPendingWrites: false },
+    });
+    expect(useGameStore.getState().trainer.money).toBe(500);
+
+    // Editing 500 -> 100 after server confirmation must still emit a write (lastSentSelfSnapshot was cleared)
+    useGameStore.setState((state) => ({
+      trainer: { ...state.trainer, money: 100 },
+    }));
+    const flush3Res = await useRoomStore.getState().flushPendingSync();
+    expect(flush3Res.ok).toBe(true);
+    expect(firestoreMocks.updateDoc).toHaveBeenCalledTimes(3);
+    expect(
+      (firestoreMocks.updateDoc.mock.calls[2][1] as Record<string, unknown>)[
+        'players.player-1.money'
+      ],
+    ).toBe(100);
+  });
+});
