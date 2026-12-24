@@ -15,7 +15,6 @@ import {
   ITEM_CATEGORY_LABELS_IT,
   MAX_TOTAL_VITAMINS_PER_POKEMON,
   MAX_VITAMIN_BOOST_PER_ATTRIBUTE,
-  MAX_VITAMIN_HP_BONUS,
   adjustInventory,
   applyItemToPokemon,
   applyTmItemToPokemon,
@@ -35,7 +34,7 @@ import { isEquippableHeldItem } from '../engine/heldItems';
 import type { GameData } from '../hooks/useGameData';
 import { useGameStore } from '../store/useGameStore';
 import { useRoomStore } from '../store/useRoomStore';
-import type { ItemCategory, ItemData, PhysicalAttributeKey } from '../types';
+import type { ItemCategory, ItemData, VitaminTarget } from '../types';
 import {
   D6SuccessIcon,
   HpHeartIcon,
@@ -63,16 +62,19 @@ const CATEGORIES: Array<{ id: ItemCategory | 'all'; label: string }> = [
   { id: 'tm', label: 'MT / DT' },
 ];
 
-const VITAMIN_TARGET_LABELS_IT: Record<PhysicalAttributeKey | 'hp', string> = {
-  hp: 'PS Max',
+const VITAMIN_TARGET_LABELS_IT: Record<VitaminTarget, string> = {
+  hp: 'PS Base',
   strength: 'Forza',
   dexterity: 'Destrezza',
   vitality: 'Vitalità',
   special: 'Speciale',
   insight: 'Percezione',
+  defense: 'Difesa',
+  spDefense: 'Difesa Speciale',
+  will: 'Volontà (PV Max)',
 };
 
-function getVitaminTarget(item: ItemData): PhysicalAttributeKey | 'hp' | undefined {
+function getVitaminTarget(item: ItemData): VitaminTarget | undefined {
   return item.vitaminAttribute ?? item.heldEffect?.vitaminAttribute;
 }
 
@@ -959,10 +961,20 @@ export function ShopBagDialog({ open, onClose, data }: ShopBagDialogProps) {
                     const label = VITAMIN_TARGET_LABELS_IT[vitTarget];
                     if (vitTarget === 'hp') {
                       const curBonus = selectedPokemon.vitaminHpBonus ?? 0;
-                      vitaminHint = `Anteprima: +1 ${label} (${curBonus}/${MAX_VITAMIN_HP_BONUS} usati)`;
-                      vitaminBlocked =
-                        selectedVitaminsUsed >= MAX_TOTAL_VITAMINS_PER_POKEMON ||
-                        curBonus >= MAX_VITAMIN_HP_BONUS;
+                      vitaminHint = `Anteprima: +2 ${label} (30 gg • attuale +${curBonus})`;
+                      vitaminBlocked = curBonus > 0;
+                    } else if (vitTarget === 'defense') {
+                      const curBonus = selectedPokemon.vitaminDefenseBonus ?? 0;
+                      vitaminHint = `Anteprima: +1 ${label} (30 gg • attuale +${curBonus})`;
+                      vitaminBlocked = curBonus > 0;
+                    } else if (vitTarget === 'spDefense') {
+                      const curBonus = selectedPokemon.vitaminSpDefenseBonus ?? 0;
+                      vitaminHint = `Anteprima: +1 ${label} (30 gg • attuale +${curBonus})`;
+                      vitaminBlocked = curBonus > 0;
+                    } else if (vitTarget === 'will') {
+                      const curBonus = selectedPokemon.vitaminWillBonus ?? 0;
+                      vitaminHint = `Anteprima: +2 ${label} (30 gg • attuale +${curBonus})`;
+                      vitaminBlocked = curBonus > 0;
                     } else {
                       const curBoost = selectedPokemon.vitaminBoosts?.[vitTarget] ?? 0;
                       const curVal = selectedPokemon.attributes[vitTarget];
@@ -975,7 +987,6 @@ export function ShopBagDialog({ open, onClose, data }: ShopBagDialogProps) {
                         : curVal + 1;
                       vitaminHint = `Anteprima: +1 ${label} (${curVal}→${curVal + 1}/${maxVal} • ${curBoost}/${MAX_VITAMIN_BOOST_PER_ATTRIBUTE})`;
                       vitaminBlocked =
-                        selectedVitaminsUsed >= MAX_TOTAL_VITAMINS_PER_POKEMON ||
                         curBoost >= MAX_VITAMIN_BOOST_PER_ATTRIBUTE ||
                         curVal >= maxVal;
                     }

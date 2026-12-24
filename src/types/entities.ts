@@ -16,6 +16,14 @@ import type {
   TrainerSkillKey,
   TurnTrackerState,
 } from './rules';
+import type { VitaminTarget } from './data';
+
+export interface ActiveVitaminEffect {
+  itemId: string;
+  target: VitaminTarget;
+  amount: number;
+  daysRemaining: number;
+}
 
 export interface PokemonTransformSnapshot {
   copiedSpeciesId: string;
@@ -93,6 +101,14 @@ export interface PokemonInstance {
   };
   vitaminBoosts?: Partial<Record<PhysicalAttributeKey, number>>;
   vitaminHpBonus?: number;
+  vitaminDefenseBonus?: number;
+  vitaminSpDefenseBonus?: number;
+  vitaminWillBonus?: number;
+  activeVitamins?: ActiveVitaminEffect[];
+  rareCandyUsedCount?: number;
+  rareCandyBoosts?: Partial<Record<PhysicalAttributeKey, number>>;
+  healLockedUntilNextDay?: boolean;
+  battleHpHealedThisRound?: number;
   notes?: string;
 }
 
