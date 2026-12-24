@@ -28,6 +28,7 @@ import {
 } from '../../engine';
 import { isHeldItemActive } from '../../engine/heldItems';
 import {
+  computeMultiClashAttackerDamageDelta,
   detectMultiEntryAbilities,
   resolveBattleSides,
   syncBattlefieldSides,
@@ -587,17 +588,29 @@ export function useArenaReactionsAndSwitch({
           prompt.attackerRefId &&
           prompt.attackerRefId !== prompt.defenderRefId
         ) {
-          const aDmg = applyDamageToPokemon(
-            atkMon,
-            atkSp,
-            res.clashDamageToAttacker,
-            activeDefenseMode,
-            { itemsMap: data.itemsMap },
-          );
-          const aBerry = applyHeldBerryCheck(aDmg.updatedPokemon, atkSp);
-          mutateCombatantPokemon(prompt.attackerRefId, aBerry.pokemon);
-          clashNotes.push(`${atkMon.nickname} −${aDmg.actualDamage} PS`);
-          if (aBerry.logText) clashNotes.push(aBerry.logText);
+          const clashDelta = computeMultiClashAttackerDamageDelta({
+            incomingClashDamage: res.clashDamageToAttacker,
+            batchId: prompt.batchId,
+            existingPrompts: activePendingReactions,
+            excludePromptId: prompt.id,
+          });
+          if (clashDelta.delta > 0) {
+            const aDmg = applyDamageToPokemon(
+              atkMon,
+              atkSp,
+              clashDelta.delta,
+              activeDefenseMode,
+              { itemsMap: data.itemsMap },
+            );
+            const aBerry = applyHeldBerryCheck(aDmg.updatedPokemon, atkSp);
+            mutateCombatantPokemon(prompt.attackerRefId, aBerry.pokemon);
+            clashNotes.push(`${atkMon.nickname} −${aDmg.actualDamage} PS`);
+            if (aBerry.logText) clashNotes.push(aBerry.logText);
+          } else {
+            clashNotes.push(
+              `${atkMon.nickname} 0 PS aggiuntivi (cap Contrasto ${clashDelta.effectiveMaxClashDamage} PS)`,
+            );
+          }
         }
       }
 
@@ -610,6 +623,11 @@ export function useArenaReactionsAndSwitch({
         reactionSuccesses: res.netSuccesses,
         reactionNegatedHit: res.succeeded,
         reactionDamageReduction: 0,
+        ...(reactKind === 'clash' &&
+        res.succeeded &&
+        res.clashDamageToAttacker > 0
+          ? { clashDamageToAttacker: res.clashDamageToAttacker }
+          : {}),
         summary: res.succeeded
           ? choice === 'dodge'
             ? `Schivato (${res.netSuccesses} succ., 0 danni)`

@@ -5,7 +5,7 @@ import type {
   PendingReactionPrompt,
   TurnTrackerState,
 } from '../types/rules';
-import { rollInitiative } from './dice';
+import { rollDie, rollInitiative } from './dice';
 import { calculateTrainerDerivedStats } from './trainer';
 
 export interface TurnTrackerCombatantInput {
@@ -69,6 +69,102 @@ export function createDefaultTurnTracker(round = 1): TurnTrackerState {
   };
 }
 
+export const DEFAULT_INITIATIVE_TIE_BREAK_MAX_ROUNDS = 10;
+
+/**
+ * Re-rolls Initiative tie-break dice for groups tied on both `initiativeTotal`
+ * and `baseInitiative` (Corebook ITA v3.0 p. 56), assigning descending
+ * `initiativeTieBreaker` ranks so UI sorting stays pure and deterministic.
+ */
+export function resolveInitiativeTies(
+  entries: readonly CombatantTurnEntry[],
+  options?: {
+    rng?: () => number;
+    maxRounds?: number;
+  },
+): CombatantTurnEntry[] {
+  const maxRounds = Math.max(
+    1,
+    Math.floor(options?.maxRounds ?? DEFAULT_INITIATIVE_TIE_BREAK_MAX_ROUNDS),
+  );
+  const groupsByKey = new Map<string, number[]>();
+
+  for (let i = 0; i < entries.length; i += 1) {
+    const entry = entries[i];
+    if (entry.awaitingNextRoundInitiative) continue;
+    const key = `${entry.initiativeTotal}:${entry.baseInitiative}`;
+    const existing = groupsByKey.get(key);
+    if (existing) {
+      existing.push(i);
+    } else {
+      groupsByKey.set(key, [i]);
+    }
+  }
+
+  let hasAnyTie = false;
+  for (const indices of groupsByKey.values()) {
+    if (indices.length > 1) {
+      hasAnyTie = true;
+      break;
+    }
+  }
+  if (!hasAnyTie) {
+    return entries.map((entry) => ({ ...entry }));
+  }
+
+  const nextEntries = entries.map((entry) => ({ ...entry }));
+
+  for (const indices of groupsByKey.values()) {
+    if (indices.length <= 1) continue;
+
+    let buckets: number[][] = [indices];
+    for (let round = 0; round < maxRounds; round += 1) {
+      let anyBucketSplitNeeded = false;
+      const nextBuckets: number[][] = [];
+
+      for (const bucket of buckets) {
+        if (bucket.length <= 1) {
+          nextBuckets.push(bucket);
+          continue;
+        }
+        anyBucketSplitNeeded = true;
+        const byDie = new Map<number, number[]>();
+        for (const idx of bucket) {
+          const die = rollDie(options?.rng);
+          const list = byDie.get(die);
+          if (list) {
+            list.push(idx);
+          } else {
+            byDie.set(die, [idx]);
+          }
+        }
+        const sortedDice = Array.from(byDie.keys()).sort((a, b) => b - a);
+        for (const die of sortedDice) {
+          nextBuckets.push(byDie.get(die)!);
+        }
+      }
+
+      buckets = nextBuckets;
+      if (!anyBucketSplitNeeded || buckets.every((b) => b.length <= 1)) {
+        break;
+      }
+    }
+
+    let rank = indices.length;
+    for (const bucket of buckets) {
+      for (const idx of bucket) {
+        nextEntries[idx] = {
+          ...nextEntries[idx],
+          initiativeTieBreaker: rank,
+        };
+      }
+      rank -= bucket.length;
+    }
+  }
+
+  return nextEntries;
+}
+
 export function sortTurnEntries(
   entries: readonly CombatantTurnEntry[],
   options?: { trickRoomActive?: boolean },
@@ -91,6 +187,12 @@ export function sortTurnEntries(
       return trickRoom
         ? a.baseInitiative - b.baseInitiative
         : b.baseInitiative - a.baseInitiative;
+    }
+
+    const aTieBreaker = a.initiativeTieBreaker ?? 0;
+    const bTieBreaker = b.initiativeTieBreaker ?? 0;
+    if (aTieBreaker !== bTieBreaker) {
+      return bTieBreaker - aTieBreaker;
     }
 
     return a.refId.localeCompare(b.refId);
@@ -130,7 +232,10 @@ export function rollTurnTrackerInitiatives(
     };
   });
 
-  const sorted = sortTurnEntries(entries, {
+  const tieResolved = resolveInitiativeTies(entries, {
+    rng: options?.rng,
+  });
+  const sorted = sortTurnEntries(tieResolved, {
     trickRoomActive: options?.trickRoomActive,
   });
   const firstAlive = sorted.find((entry) => (hpByRefId[entry.refId] ?? 0) > 0);
@@ -290,15 +395,9 @@ export function replaceCombatantOnSwitch(
   }
 
   const switchesUsedThisRound = (oldEntry.switchesUsedThisRound ?? 0) + 1;
-  const rolled =
-    replacement.initiativeDie !== undefined &&
-    replacement.initiativeTotal !== undefined
-      ? {
-          die: replacement.initiativeDie,
-          total: replacement.initiativeTotal,
-        }
-      : rollInitiative(replacement.baseInitiative, options.rng);
 
+  // Corebook ITA v3.0 [p. 69]: A Pokémon switched in mid-round (non-pivot)
+  // cannot act in the current round and rolls Initiative at the start of the next round.
   const updatedEntry: CombatantTurnEntry = {
     refId: replacement.refId,
     ...(replacement.ownerId !== undefined
@@ -309,11 +408,12 @@ export function replaceCombatantOnSwitch(
     displayName: replacement.displayName,
     side: replacement.side ?? oldEntry.side,
     baseInitiative: replacement.baseInitiative,
-    initiativeDie: rolled.die,
-    initiativeTotal: rolled.total,
+    initiativeDie: 0,
+    initiativeTotal: 0,
     actionsUsed: 0,
     switchesUsedThisRound,
-    turnCompleted: oldEntry.turnCompleted,
+    turnCompleted: true,
+    awaitingNextRoundInitiative: true,
     delayed: false,
   };
 
@@ -329,6 +429,7 @@ export function replaceCombatantOnSwitch(
     const nextEligible = sortedEntries.find(
       (entry) =>
         !entry.turnCompleted &&
+        !entry.awaitingNextRoundInitiative &&
         isEntryAlive(
           entry.refId,
           entry.refId === replacement.refId ? replacement.currentHp : undefined,
@@ -525,6 +626,7 @@ export function jumpToCombatantTurn(
       ...entry,
       turnCompleted: false,
       delayed: false,
+      awaitingNextRoundInitiative: false,
     };
   });
 
@@ -596,17 +698,35 @@ export function advanceTurn(
 export function startNextRoundInTracker(
   tracker: TurnTrackerState,
   hpByRefId: Record<string, number>,
-  options?: { nextRound: number; trickRoomActive?: boolean },
+  options?: { nextRound?: number; trickRoomActive?: boolean; rng?: () => number },
 ): TurnTrackerState {
-  const resetEntries = tracker.entries.map((entry) => ({
-    ...entry,
-    actionsUsed: 0,
-    switchesUsedThisRound: 0,
-    turnCompleted: false,
-    delayed: false,
-  }));
+  const resetEntries = tracker.entries.map((entry) => {
+    if (entry.awaitingNextRoundInitiative) {
+      const rolled = rollInitiative(entry.baseInitiative, options?.rng);
+      return {
+        ...entry,
+        initiativeDie: rolled.die,
+        initiativeTotal: rolled.total,
+        awaitingNextRoundInitiative: false,
+        actionsUsed: 0,
+        switchesUsedThisRound: 0,
+        turnCompleted: false,
+        delayed: false,
+      };
+    }
+    return {
+      ...entry,
+      actionsUsed: 0,
+      switchesUsedThisRound: 0,
+      turnCompleted: false,
+      delayed: false,
+    };
+  });
 
-  const sortedEntries = sortTurnEntries(resetEntries, {
+  const tieResolved = resolveInitiativeTies(resetEntries, {
+    rng: options?.rng,
+  });
+  const sortedEntries = sortTurnEntries(tieResolved, {
     trickRoomActive: options?.trickRoomActive,
   });
   const firstAlive = sortedEntries.find(

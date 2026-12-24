@@ -447,6 +447,15 @@ export function normalizeTurnEntry(raw: unknown): CombatantTurnEntry | null {
       : undefined;
   const entityKind: 'pokemon' | 'trainer' =
     e.entityKind === 'trainer' ? 'trainer' : 'pokemon';
+  const awaitingNextRoundInitiative =
+    typeof e.awaitingNextRoundInitiative === 'boolean'
+      ? e.awaitingNextRoundInitiative
+      : undefined;
+  const initiativeTieBreaker =
+    typeof e.initiativeTieBreaker === 'number' &&
+    Number.isFinite(e.initiativeTieBreaker)
+      ? e.initiativeTieBreaker
+      : undefined;
   return {
     refId: e.refId,
     ...(ownerId !== undefined ? { ownerId } : {}),
@@ -478,6 +487,10 @@ export function normalizeTurnEntry(raw: unknown): CombatantTurnEntry | null {
         : 0,
     turnCompleted: Boolean(e.turnCompleted),
     delayed: Boolean(e.delayed),
+    ...(awaitingNextRoundInitiative !== undefined
+      ? { awaitingNextRoundInitiative }
+      : {}),
+    ...(initiativeTieBreaker !== undefined ? { initiativeTieBreaker } : {}),
     entityKind,
     ...(trainerId !== undefined ? { trainerId } : {}),
   };
@@ -658,6 +671,11 @@ export function normalizePendingReaction(
     Number.isFinite(r.reactionDamageReduction)
       ? Math.max(0, r.reactionDamageReduction)
       : undefined;
+  const clashDamageToAttacker =
+    typeof r.clashDamageToAttacker === 'number' &&
+    Number.isFinite(r.clashDamageToAttacker)
+      ? Math.max(0, r.clashDamageToAttacker)
+      : undefined;
   const reactionSummary =
     typeof r.reactionSummary === 'string' && r.reactionSummary.trim().length > 0
       ? r.reactionSummary.trim()
@@ -701,6 +719,9 @@ export function normalizePendingReaction(
     ...(reactionNegatedHit !== undefined ? { reactionNegatedHit } : {}),
     ...(reactionDamageReduction !== undefined
       ? { reactionDamageReduction }
+      : {}),
+    ...(clashDamageToAttacker !== undefined
+      ? { clashDamageToAttacker }
       : {}),
     ...(reactionSummary !== undefined ? { reactionSummary } : {}),
     ...(redirectedFromRefId !== undefined ? { redirectedFromRefId } : {}),

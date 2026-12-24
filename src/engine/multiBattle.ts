@@ -12,6 +12,7 @@ import type {
   RankId,
   TargetRedirectionEffect,
   TargetRedirectionKind,
+  TypeChart,
   WeatherId,
 } from '../types';
 import {
@@ -24,6 +25,13 @@ import {
   isImmuneToPowderMove,
   isMoldBreakerAbility,
 } from './abilities';
+import {
+  calculateDamagePool,
+  resolveDamageRollWithDice,
+  type DamageInput,
+  type DamageRollResult,
+} from './combat';
+import { rollDicePool, type DiceRollResult } from './dice';
 import { isHeldItemActive } from './heldItems';
 import { getEffectiveMoveFlags } from './moveFormulas';
 import { RANK_CONFIGS, calculateDerivedStats } from './ranks';
@@ -79,11 +87,13 @@ export interface ResolveMoveTargetsResult {
 export interface MultiTargetBatchEntry {
   targetRefId: string;
   targetName?: string;
+  effectiveDefense?: number;
 }
 
 export interface MultiTargetBatchPlanItem {
   targetRefId: string;
   targetName: string;
+  effectiveDefense?: number;
   status: 'active' | 'reaction_negated' | 'ability_absorbed';
   reactionChoice?: PendingReactionPrompt['reactionChoice'];
   reactionDamageReduction: number;
@@ -109,6 +119,7 @@ export interface PerTargetOutcomeInput {
   hpAfter: number;
   drainHeal?: number;
   recoilDamage?: number;
+  clashDamageToAttacker?: number;
   absorptionAbility?: 'lightning-rod' | 'storm-drain';
   noteIt?: string;
 }
@@ -120,6 +131,7 @@ export interface MultiTargetAggregatedOutcome {
   totalDamageDealt: number;
   totalDrainHeal: number;
   totalRecoilDamage: number;
+  cappedClashDamageToAttacker: number;
   absorbedBoostTargets: Array<{
     targetRefId: string;
     targetName: string;
@@ -127,6 +139,32 @@ export interface MultiTargetAggregatedOutcome {
   }>;
   negatedTargetRefIds: string[];
   logLines: string[];
+}
+
+export interface ProgressiveDamageTargetInput {
+  targetRefId: string;
+  effectiveDefense?: number;
+  damageInput: DamageInput;
+}
+
+export interface ProgressiveDamageTargetResult {
+  targetRefId: string;
+  effectiveDefense: number;
+  damagePool: number;
+  additionalDiceRolled: number;
+  damageRoll: DamageRollResult;
+}
+
+export interface ProgressiveMultiTargetDamageResult {
+  sharedDice: number[];
+  results: ProgressiveDamageTargetResult[];
+  resultsByTargetRefId: Record<string, DamageRollResult>;
+}
+
+export interface MultiClashAttackerDamageDeltaResult {
+  delta: number;
+  maxPreviousClashDamage: number;
+  effectiveMaxClashDamage: number;
 }
 
 export interface MultiEntryCombatantInput {
@@ -625,7 +663,13 @@ export function resolveMoveTargetsForBattle(
           keptAllies.push(allyId);
         }
       }
-      suggestedTargetRefIds = dedupeIds([...livingFoes, ...keptAllies]);
+      // Corebook ITA v3.0 [p. 73]: Area moves fill up to maxTargetsForRank from
+      // living foes first and spill over to non-Telepathy allies only for remaining slots.
+      const remainingAllySlots = Math.max(0, maxTargetsForRank - livingFoes.length);
+      suggestedTargetRefIds = dedupeIds([
+        ...livingFoes,
+        ...keptAllies.slice(0, remainingAllySlots),
+      ]);
       break;
     }
     case 'ally': {
@@ -637,7 +681,11 @@ export function resolveMoveTargetsForBattle(
       break;
     }
     case 'allies': {
-      suggestedTargetRefIds = livingAllies;
+      // Corebook ITA v3.0 [p. 72]: Ally-range moves include the living user alongside living allies.
+      const livingAlliesWithSelf = getAlliesOf(attackerRefId, sides, true).filter(
+        (id) => isCombatantAlive(id, combatantsById),
+      );
+      suggestedTargetRefIds = livingAlliesWithSelf;
       break;
     }
     case 'self':
@@ -708,11 +756,9 @@ export function evaluateMultiTargetBatchPlan(
     redirection,
   } = input;
 
-  const items: MultiTargetBatchPlanItem[] = [];
-  const activeTargetIds: string[] = [];
+  const rawItems: MultiTargetBatchPlanItem[] = [];
   const negatedTargetIds: string[] = [];
   const absorbedTargetIds: string[] = [];
-  let assignedFirstActive = false;
   const shouldChargeWill = move.costsWillPoint !== false;
   const redirectAbsorbAbility =
     redirection?.absorptionAbility ??
@@ -725,18 +771,20 @@ export function evaluateMultiTargetBatchPlan(
     const entry = targetEntries[index];
     const targetName = entry.targetName ?? entry.targetRefId;
     const reaction = pendingReactionsByTargetRefId[entry.targetRefId];
-    const chargeWillPointOnce = shouldChargeWill && index === 0;
 
     if (reaction?.reactionNegatedHit) {
       negatedTargetIds.push(entry.targetRefId);
-      items.push({
+      rawItems.push({
         targetRefId: entry.targetRefId,
         targetName,
+        ...(entry.effectiveDefense !== undefined
+          ? { effectiveDefense: entry.effectiveDefense }
+          : {}),
         status: 'reaction_negated',
         reactionChoice: reaction.reactionChoice,
         reactionDamageReduction: reaction.reactionDamageReduction ?? 0,
         absorbsMoveForSpecialBoost: false,
-        chargeWillPointOnce,
+        chargeWillPointOnce: false,
         isFirstActiveTarget: false,
         noteIt:
           reaction.reactionSummary ??
@@ -751,9 +799,12 @@ export function evaluateMultiTargetBatchPlan(
       (Boolean(redirectAbsorbAbility) || Boolean(redirection.absorbedByAbility))
     ) {
       absorbedTargetIds.push(entry.targetRefId);
-      items.push({
+      rawItems.push({
         targetRefId: entry.targetRefId,
         targetName,
+        ...(entry.effectiveDefense !== undefined
+          ? { effectiveDefense: entry.effectiveDefense }
+          : {}),
         status: 'ability_absorbed',
         reactionChoice: 'auto_immune',
         reactionDamageReduction: 0,
@@ -763,29 +814,54 @@ export function evaluateMultiTargetBatchPlan(
         ...(redirectAbsorbAbility
           ? { absorptionAbility: redirectAbsorbAbility }
           : {}),
-        chargeWillPointOnce,
+        chargeWillPointOnce: false,
         isFirstActiveTarget: false,
         noteIt: redirection.noteIt,
       });
       continue;
     }
 
-    const isFirstActiveTarget = !assignedFirstActive;
-    assignedFirstActive = true;
-    activeTargetIds.push(entry.targetRefId);
-
-    items.push({
+    rawItems.push({
       targetRefId: entry.targetRefId,
       targetName,
+      ...(entry.effectiveDefense !== undefined
+        ? { effectiveDefense: entry.effectiveDefense }
+        : {}),
       status: 'active',
       reactionChoice: reaction?.reactionChoice,
       reactionDamageReduction: reaction?.reactionDamageReduction ?? 0,
       absorbsMoveForSpecialBoost: false,
-      chargeWillPointOnce,
-      isFirstActiveTarget,
+      chargeWillPointOnce: false,
+      isFirstActiveTarget: false,
       noteIt: reaction?.reactionSummary,
     });
   }
+
+  // Corebook ITA v3.0 [p. 73]: Sort active targets from highest effectiveDefense to lowest
+  // for progressive shared-pool damage resolution (stable when equal or omitted).
+  const sortedActive = rawItems
+    .filter((item) => item.status === 'active')
+    .sort((a, b) => {
+      const aDef = a.effectiveDefense ?? -Infinity;
+      const bDef = b.effectiveDefense ?? -Infinity;
+      if (aDef === bDef) return 0;
+      return bDef - aDef;
+    });
+
+  let activeCursor = 0;
+  const items: MultiTargetBatchPlanItem[] = rawItems.map((item, idx) => {
+    const resolvedItem =
+      item.status === 'active' ? sortedActive[activeCursor++] : item;
+    return {
+      ...resolvedItem,
+      chargeWillPointOnce: shouldChargeWill && idx === 0,
+      isFirstActiveTarget:
+        resolvedItem.status === 'active' &&
+        resolvedItem === sortedActive[0],
+    };
+  });
+
+  const activeTargetIds = sortedActive.map((item) => item.targetRefId);
 
   return {
     items,
@@ -795,20 +871,165 @@ export function evaluateMultiTargetBatchPlan(
   };
 }
 
+/**
+ * Corebook ITA v3.0 [p. 73]: Rolls multi-target damage progressively from
+ * highest Defense/Sp. Defense down to lowest using one shared dice pool.
+ * Each target rolls only `Math.max(0, targetPool - sharedDice.length)` new dice,
+ * then applies its own type effectiveness, screen, shield, and ability modifiers.
+ */
+export function rollProgressiveMultiTargetDamage(params: {
+  targets: readonly ProgressiveDamageTargetInput[];
+  typeChart: TypeChart;
+  rng?: () => number;
+}): ProgressiveMultiTargetDamageResult {
+  const { targets, typeChart, rng = Math.random } = params;
+
+  const prepared = targets.map((target, index) => {
+    const breakdown = calculateDamagePool(target.damageInput, typeChart);
+    const effectiveDefense =
+      target.effectiveDefense !== undefined &&
+      Number.isFinite(target.effectiveDefense)
+        ? target.effectiveDefense
+        : breakdown.targetDefenseValue;
+    return {
+      target,
+      index,
+      breakdown,
+      effectiveDefense,
+    };
+  });
+
+  prepared.sort((a, b) => {
+    if (b.effectiveDefense !== a.effectiveDefense) {
+      return b.effectiveDefense - a.effectiveDefense;
+    }
+    return a.index - b.index;
+  });
+
+  const sharedDice: number[] = [];
+  const results: ProgressiveDamageTargetResult[] = [];
+  const resultsByTargetRefId: Record<string, DamageRollResult> = {};
+
+  for (const entry of prepared) {
+    const { target, breakdown, effectiveDefense } = entry;
+    let additionalDiceRolled = 0;
+    let damageRoll: DamageRollResult;
+
+    if (
+      breakdown.isSupport ||
+      breakdown.immune ||
+      breakdown.fixedDamage !== undefined
+    ) {
+      damageRoll = resolveDamageRollWithDice(
+        target.damageInput,
+        typeChart,
+        breakdown,
+        { dice: [], successes: 0, diceCount: 0 },
+        rng,
+      );
+    } else {
+      const targetPool = Math.max(0, Math.floor(breakdown.finalDicePool));
+      additionalDiceRolled = Math.max(0, targetPool - sharedDice.length);
+      if (additionalDiceRolled > 0) {
+        const extraRoll = rollDicePool(additionalDiceRolled, rng);
+        sharedDice.push(...extraRoll.dice);
+      }
+      const prefixDice = sharedDice.slice(0, targetPool);
+      let prefixSuccesses = 0;
+      for (const die of prefixDice) {
+        if (die >= 4) prefixSuccesses += 1;
+      }
+      const sharedDiceRoll: DiceRollResult = {
+        dice: prefixDice,
+        successes: prefixSuccesses,
+        diceCount: targetPool,
+      };
+      damageRoll = resolveDamageRollWithDice(
+        target.damageInput,
+        typeChart,
+        breakdown,
+        sharedDiceRoll,
+        rng,
+      );
+    }
+
+    results.push({
+      targetRefId: target.targetRefId,
+      effectiveDefense,
+      damagePool: breakdown.finalDicePool,
+      additionalDiceRolled,
+      damageRoll,
+    });
+    resultsByTargetRefId[target.targetRefId] = damageRoll;
+  }
+
+  return {
+    sharedDice,
+    results,
+    resultsByTargetRefId,
+  };
+}
+
+/**
+ * Corebook ITA v3.0 [p. 75]: When multiple defenders Clash the same move
+ * (sharing a `batchId`), only the single highest Clash damage applies to the
+ * attacker. Returns the incremental damage delta to apply now.
+ */
+export function computeMultiClashAttackerDamageDelta(params: {
+  incomingClashDamage: number;
+  batchId?: string;
+  existingPrompts: readonly PendingReactionPrompt[];
+  excludePromptId?: string;
+}): MultiClashAttackerDamageDeltaResult {
+  const safeIncoming =
+    Number.isFinite(params.incomingClashDamage)
+      ? Math.max(0, params.incomingClashDamage)
+      : 0;
+
+  let maxPreviousClashDamage = 0;
+  if (params.batchId) {
+    for (const prompt of params.existingPrompts) {
+      if (prompt.id === params.excludePromptId) continue;
+      if (prompt.batchId !== params.batchId) continue;
+      if (prompt.status !== 'resolved') continue;
+      const isClash =
+        prompt.reactionChoice === 'clash' || prompt.resolvedChoice === 'clash';
+      if (!isClash) continue;
+      if (
+        typeof prompt.clashDamageToAttacker === 'number' &&
+        Number.isFinite(prompt.clashDamageToAttacker) &&
+        prompt.clashDamageToAttacker > maxPreviousClashDamage
+      ) {
+        maxPreviousClashDamage = prompt.clashDamageToAttacker;
+      }
+    }
+  }
+
+  const delta = Math.max(0, safeIncoming - maxPreviousClashDamage);
+  const effectiveMaxClashDamage = Math.max(maxPreviousClashDamage, safeIncoming);
+  return {
+    delta,
+    maxPreviousClashDamage,
+    effectiveMaxClashDamage,
+  };
+}
+
 export interface AggregateMultiTargetOutcomeInput {
   attacker: Pick<PokemonInstance, 'nickname' | 'abilityId' | 'volatileAbilityId'>;
   perTargetResults: PerTargetOutcomeInput[];
   attackerMaxHp?: number;
+  batchReactions?: readonly PendingReactionPrompt[];
 }
 
 /**
  * Aggregates damage, KOs, Moxie (Arroganza) stacks (+1 Strength per KO in the batch),
- * drain healing, recoil, and Italian log lines across a resolved multi-target batch.
+ * drain healing, recoil, capped multi-Clash damage, and Italian log lines across
+ * a resolved multi-target batch.
  */
 export function aggregateMultiTargetOutcome(
   input: AggregateMultiTargetOutcomeInput,
 ): MultiTargetAggregatedOutcome {
-  const { attacker, perTargetResults, attackerMaxHp } = input;
+  const { attacker, perTargetResults, attackerMaxHp, batchReactions } = input;
   const attackerHasMoxie = hasAbility(attacker, 'arroganza', 'moxie');
 
   const koTargetRefIds: string[] = [];
@@ -819,8 +1040,31 @@ export function aggregateMultiTargetOutcome(
   let totalDamageDealt = 0;
   let totalDrainHeal = 0;
   let totalRecoilDamage = 0;
+  let cappedClashDamageToAttacker = 0;
+
+  if (batchReactions) {
+    for (const pr of batchReactions) {
+      if (
+        pr.status === 'resolved' &&
+        (pr.reactionChoice === 'clash' || pr.resolvedChoice === 'clash') &&
+        typeof pr.clashDamageToAttacker === 'number' &&
+        Number.isFinite(pr.clashDamageToAttacker) &&
+        pr.clashDamageToAttacker > cappedClashDamageToAttacker
+      ) {
+        cappedClashDamageToAttacker = pr.clashDamageToAttacker;
+      }
+    }
+  }
 
   for (const res of perTargetResults) {
+    if (
+      typeof res.clashDamageToAttacker === 'number' &&
+      Number.isFinite(res.clashDamageToAttacker) &&
+      res.clashDamageToAttacker > cappedClashDamageToAttacker
+    ) {
+      cappedClashDamageToAttacker = res.clashDamageToAttacker;
+    }
+
     if (res.status === 'reaction_negated') {
       negatedTargetRefIds.push(res.targetRefId);
       logLines.push(
@@ -880,6 +1124,12 @@ export function aggregateMultiTargetOutcome(
     );
   }
 
+  if (cappedClashDamageToAttacker > 0) {
+    logLines.push(
+      `Contrasto: danno massimo applicato a ${attacker.nickname} (${cappedClashDamageToAttacker} PS).`,
+    );
+  }
+
   return {
     koTargetRefIds,
     moxieStacks,
@@ -887,6 +1137,7 @@ export function aggregateMultiTargetOutcome(
     totalDamageDealt,
     totalDrainHeal,
     totalRecoilDamage,
+    cappedClashDamageToAttacker,
     absorbedBoostTargets,
     negatedTargetRefIds,
     logLines,
