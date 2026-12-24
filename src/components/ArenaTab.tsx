@@ -55,6 +55,7 @@ import {
   calculateCaptureParameters,
   calculateDamagePool,
   calculateDerivedStats,
+  calculateTrainerDerivedStats,
   canUseMoveAsPriorityReaction,
   canUserAdvanceTurn,
   canUserRespondToPendingReaction,
@@ -5579,7 +5580,7 @@ export function ArenaTab({
               )
             : null;
         const effLabel =
-          effPreview && effPreview.labelIt !== 'Neutro'
+          effPreview && effPreview.tag !== 'neutral' && effPreview.tag !== 'none'
             ? effPreview.labelIt
             : undefined;
         const effClass = effPreview
@@ -8571,11 +8572,11 @@ export function ArenaTab({
                 );
                 if (usable.length === 0) return null;
                 return (
-                  <div className="flex flex-wrap items-center gap-1 pt-1">
+                  <div className="flex max-h-32 flex-wrap items-center gap-1 overflow-y-auto pt-1">
                     <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--pr-text-muted)]">
                       Zaino:
                     </span>
-                    {usable.slice(0, 5).map((item) => (
+                    {usable.map((item) => (
                       <button
                         key={item.id}
                         type="button"
@@ -8630,7 +8631,7 @@ export function ArenaTab({
     );
   };
 
-  if (uiRole === 'player') {
+  if (uiRole === 'player' || (isLive && !isRoomMaster)) {
     const normPlayerTrainer = normalizeTrainer(trainer);
     const playerOwnTeam: Array<{ refId: string; pokemon: PokemonInstance }> =
       isLive
@@ -9549,7 +9550,7 @@ export function ArenaTab({
           <button
             type="button"
             onClick={handleEndRound}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--pr-accent-gold)] px-3 py-1.5 text-xs font-bold text-[#141923] hover:bg-[var(--pr-accent-gold)]/90"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--pr-accent-gold)] px-3 py-1.5 text-xs font-bold text-[var(--pr-on-accent)] hover:bg-[var(--pr-accent-gold)]/90"
           >
             <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
             <span>Fine Round</span>
@@ -9806,7 +9807,7 @@ export function ArenaTab({
                   <button
                     type="button"
                     onClick={() => void handleApplyPendingEntryAbility(prompt.id)}
-                    className="rounded-lg bg-[var(--pr-accent-gold)] px-3 py-1 text-xs font-bold text-[#141923] transition-colors hover:bg-[var(--pr-accent-gold)]/90"
+                    className="rounded-lg bg-[var(--pr-accent-gold)] px-3 py-1 text-xs font-bold text-[var(--pr-on-accent)] transition-colors hover:bg-[var(--pr-accent-gold)]/90"
                   >
                     Applica
                   </button>
@@ -10133,6 +10134,7 @@ export function ArenaTab({
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
+                  disabled={isLive && selectedPlayerIds.length === 0}
                   onClick={() =>
                     void handleCompleteBattleWithRewards(
                       {
@@ -10151,7 +10153,7 @@ export function ArenaTab({
                       victoryCandidate.key,
                     )
                   }
-                  className="rounded-lg bg-[var(--pr-accent-emerald)] px-3.5 py-1.5 text-xs font-bold text-[#141923] transition-colors hover:bg-[var(--pr-accent-emerald)]/90"
+                  className="rounded-lg bg-[var(--pr-accent-emerald)] px-3.5 py-1.5 text-xs font-bold text-[var(--pr-on-accent)] transition-colors hover:bg-[var(--pr-accent-emerald)]/90 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   🏆 Assegna Ricompense &amp; Chiudi Lotta
                 </button>
@@ -10222,7 +10224,7 @@ export function ArenaTab({
             <button
               type="button"
               onClick={handleStartBattleRollInitiatives}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--pr-accent-gold)] px-3 py-1.5 text-xs font-bold text-[#141923] transition-colors hover:bg-[var(--pr-accent-gold)]/90"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--pr-accent-gold)] px-3 py-1.5 text-xs font-bold text-[var(--pr-on-accent)] transition-colors hover:bg-[var(--pr-accent-gold)]/90"
             >
               <D6SuccessIcon size={15} />
               <span>
@@ -10296,7 +10298,7 @@ export function ArenaTab({
                     .filter((c) => !trackedIds.has(c.refId))
                     .map((c) => ({
                       refId: c.refId,
-                      label: `${c.pokemon.nickname} (${c.ownerId === 'wild' ? 'Selv.' : c.ownerName})`,
+                      label: `${c.pokemon.nickname} (${c.ownerName || (c.ownerId === 'wild' ? 'Selv.' : '')})`,
                     }))
                 : allLocalCombatants
                     .filter((p) => !trackedIds.has(p.instanceId))
@@ -10619,7 +10621,13 @@ export function ArenaTab({
                         {isTrainerEntry && (
                           <div className="font-mono-num text-[10px] text-[var(--pr-accent-sky)]">
                             {normSelfTrainer
-                              ? `PS ${normSelfTrainer.currentHp ?? (normSelfTrainer.vitality + 4)}/${normSelfTrainer.vitality + 4} • PV ${normSelfTrainer.currentWill ?? (normSelfTrainer.insight + 2)}/${normSelfTrainer.insight + 2}`
+                              ? (() => {
+                                  const tDerived = calculateTrainerDerivedStats(
+                                    normSelfTrainer,
+                                    activeDefenseMode,
+                                  );
+                                  return `PS ${normSelfTrainer.currentHp ?? tDerived.maxHp}/${tDerived.maxHp} • PV ${normSelfTrainer.currentWill ?? tDerived.maxWill}/${tDerived.maxWill}`;
+                                })()
                               : 'Allenatore'}
                           </div>
                         )}
@@ -10640,7 +10648,7 @@ export function ArenaTab({
                   {/* Badge di stato */}
                   <div className="flex flex-wrap items-center gap-1">
                     {isCurrent && (
-                      <span className="rounded bg-[var(--pr-accent-emerald)] px-1.5 py-0.5 text-[10px] font-bold text-[#141923]">
+                      <span className="rounded bg-[var(--pr-accent-emerald)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-on-accent)]">
                         DI TURNO
                       </span>
                     )}
@@ -10754,13 +10762,10 @@ export function ArenaTab({
 
           const formatReactionOutcome = (r: PendingReactionPrompt): string => {
             if (r.status === 'pending') return '⏳ In attesa';
-            if (r.reactionNegatedHit || r.reactionChoice === 'dodge') {
-              return r.reactionNegatedHit
-                ? '💨 Schivato (0 danni)'
-                : `💨 ${r.reactionSummary ?? 'Schivata fallita'}`;
-            }
             if (r.reactionChoice === 'clash') {
-              return `⚔️ ${r.reactionSummary ?? 'Contrasto'}`;
+              return r.reactionNegatedHit
+                ? `⚔️ ${r.reactionSummary ?? 'Contrasto riuscito'}`
+                : `⚔️ ${r.reactionSummary ?? 'Contrasto fallito'}`;
             }
             if (
               r.reactionChoice === 'shield' ||
@@ -10770,6 +10775,11 @@ export function ArenaTab({
             }
             if (r.reactionChoice === 'reaction_move') {
               return `⚡ ${r.reactionSummary ?? 'Mossa Reazione'}`;
+            }
+            if (r.reactionChoice === 'dodge' || r.reactionNegatedHit) {
+              return r.reactionNegatedHit
+                ? '💨 Schivato (0 danni)'
+                : `💨 ${r.reactionSummary ?? 'Schivata fallita'}`;
             }
             return `💥 ${r.reactionSummary ?? 'Incassa'}`;
           };
@@ -11206,7 +11216,7 @@ export function ArenaTab({
                 key={`emerg-pivot-${cand.refId}`}
                 type="button"
                 onClick={() => handleCompleteEmergencyPivot(cand.refId)}
-                className="rounded-lg border border-[var(--pr-accent-gold)]/60 bg-[var(--pr-accent-gold)] px-2.5 py-1.5 text-xs font-bold text-[#141923] hover:bg-[var(--pr-accent-gold)]/90"
+                className="rounded-lg border border-[var(--pr-accent-gold)]/60 bg-[var(--pr-accent-gold)] px-2.5 py-1.5 text-xs font-bold text-[var(--pr-on-accent)] hover:bg-[var(--pr-accent-gold)]/90"
               >
                 Manda {cand.pokemon.nickname} ({cand.pokemon.currentHp} PS)
               </button>
@@ -11374,7 +11384,7 @@ export function ArenaTab({
                       <span
                         className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
                           isActing
-                            ? 'bg-[var(--pr-accent-gold)] text-[#141923]'
+                            ? 'bg-[var(--pr-accent-gold)] text-[var(--pr-on-accent)]'
                             : 'border border-[var(--pr-accent-teal)]/50 bg-[var(--pr-accent-teal)]/15 text-[var(--pr-accent-teal)]'
                         }`}
                       >
@@ -11389,7 +11399,7 @@ export function ArenaTab({
                               handleSelectSlotAsAttacker(slot.refId);
                             }
                           }}
-                          className="rounded-md border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/15 px-2 py-0.5 text-[10px] font-bold text-[var(--pr-accent-gold)] hover:bg-[var(--pr-accent-gold)]/90 hover:text-[#141923]"
+                          className="rounded-md border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/15 px-2 py-0.5 text-[10px] font-bold text-[var(--pr-accent-gold)] hover:bg-[var(--pr-accent-gold)]/90 hover:text-[var(--pr-on-accent)]"
                         >
                           Usa ora
                         </button>
@@ -11722,7 +11732,7 @@ export function ArenaTab({
                               }
                               className={`flex-1 rounded-md border px-2 py-1 text-[10px] font-bold transition-colors ${
                                 isCurrentAttacker
-                                  ? 'border-[var(--pr-accent-gold)] bg-[var(--pr-accent-gold)] text-[#141923]'
+                                  ? 'border-[var(--pr-accent-gold)] bg-[var(--pr-accent-gold)] text-[var(--pr-on-accent)]'
                                   : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]'
                               }`}
                             >
@@ -11966,7 +11976,7 @@ export function ArenaTab({
                                     'attacker',
                                   );
                                 }}
-                                className="rounded bg-[var(--pr-accent-gold)]/20 px-2 py-0.5 text-[10px] font-bold text-[var(--pr-accent-gold)] hover:bg-[var(--pr-accent-gold)]/90 hover:text-[#141923] disabled:opacity-45"
+                                className="rounded bg-[var(--pr-accent-gold)]/20 px-2 py-0.5 text-[10px] font-bold text-[var(--pr-accent-gold)] hover:bg-[var(--pr-accent-gold)]/90 hover:text-[var(--pr-on-accent)] disabled:opacity-45"
                               >
                                 {isInAction ? 'In azione' : '🎯 In azione'}
                               </button>
@@ -12044,7 +12054,7 @@ export function ArenaTab({
                             onClick={() =>
                               handleSwitchCombatant('attacker', refId)
                             }
-                            className="rounded bg-[var(--pr-accent-gold)]/20 px-2 py-0.5 text-[10px] font-bold text-[var(--pr-accent-gold)] hover:bg-[var(--pr-accent-gold)]/90 hover:text-[#141923] disabled:opacity-45"
+                            className="rounded bg-[var(--pr-accent-gold)]/20 px-2 py-0.5 text-[10px] font-bold text-[var(--pr-accent-gold)] hover:bg-[var(--pr-accent-gold)]/90 hover:text-[var(--pr-on-accent)] disabled:opacity-45"
                           >
                             {isInAction ? 'In azione' : '🎯 In azione'}
                           </button>
@@ -12090,7 +12100,7 @@ export function ArenaTab({
             <button
               type="button"
               onClick={handleEndRound}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--pr-accent-gold)] px-3.5 py-1.5 text-xs font-bold text-[#141923] hover:bg-[var(--pr-accent-gold)]/90"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--pr-accent-gold)] px-3.5 py-1.5 text-xs font-bold text-[var(--pr-on-accent)] hover:bg-[var(--pr-accent-gold)]/90"
             >
               <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Chiudi Round / Fine Round (R{activeArena.round})</span>
@@ -12191,7 +12201,7 @@ export function ArenaTab({
                 }
                 return (
                   <div className="flex flex-wrap gap-1.5">
-                    {usable.slice(0, 8).map((item) => (
+                    {usable.map((item) => (
                       <button
                         key={`tab3-bag-${item.id}`}
                         type="button"
@@ -12791,7 +12801,7 @@ export function ArenaTab({
                             '🏃 Fuga riuscita: Arena pulita e Turn Tracker chiuso.',
                         })
                       }
-                      className="w-full rounded-lg bg-[var(--pr-accent-emerald)] px-2.5 py-1 text-xs font-bold text-[#141923] hover:bg-[var(--pr-accent-emerald)]/90"
+                      className="w-full rounded-lg bg-[var(--pr-accent-emerald)] px-2.5 py-1 text-xs font-bold text-[var(--pr-on-accent)] hover:bg-[var(--pr-accent-emerald)]/90"
                     >
                       🧹 Pulisci Arena dopo Fuga
                     </button>
@@ -13340,7 +13350,7 @@ export function ArenaTab({
                         title={NEUTRAL_MANEUVERS[mid].effectIt}
                         className="rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface)] px-2 py-1 text-left text-[11px] font-semibold text-[var(--pr-text)] hover:border-[var(--pr-accent-sky)]/45 hover:text-[var(--pr-accent-sky)]"
                       >
-                        {NEUTRAL_MANEUVERS[mid].nameIt.split(' ')[0]}
+                        {NEUTRAL_MANEUVERS[mid].nameIt.split(' (')[0]}
                       </button>
                     ),
                   )}
@@ -13358,7 +13368,7 @@ export function ArenaTab({
                         }}
                         className="rounded bg-[var(--pr-accent-violet)]/20 px-2 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-violet)] hover:bg-[var(--pr-accent-violet)]/30"
                       >
-                        {NEUTRAL_MANEUVERS[mid].nameIt.split(' ')[0]}
+                        {NEUTRAL_MANEUVERS[mid].nameIt.split(' (')[0]}
                       </button>
                     ),
                   )}
@@ -13438,7 +13448,7 @@ export function ArenaTab({
                     onClick={() => handleChangeBattleFormat(fmt.id)}
                     className={`rounded-md px-2.5 py-1 text-[11px] font-bold transition-colors ${
                       active
-                        ? 'bg-[var(--pr-accent-sky)] text-[#141923]'
+                        ? 'bg-[var(--pr-accent-sky)] text-[var(--pr-on-accent)]'
                         : 'text-[var(--pr-text-muted)] hover:text-[var(--pr-text)]'
                     }`}
                   >
@@ -13674,7 +13684,7 @@ export function ArenaTab({
                               }
                               className={`flex-1 rounded-md border px-2 py-1 text-[10px] font-bold transition-colors ${
                                 isCurrentAttacker
-                                  ? 'border-[var(--pr-accent-gold)] bg-[var(--pr-accent-gold)] text-[#141923]'
+                                  ? 'border-[var(--pr-accent-gold)] bg-[var(--pr-accent-gold)] text-[var(--pr-on-accent)]'
                                   : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]'
                               }`}
                             >
@@ -13838,7 +13848,7 @@ export function ArenaTab({
                           });
                         }
                       }}
-                      className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--pr-accent-gold)] px-3 py-1.5 text-xs font-bold text-[#141923] hover:bg-[var(--pr-accent-gold)]/90"
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--pr-accent-gold)] px-3 py-1.5 text-xs font-bold text-[var(--pr-on-accent)] hover:bg-[var(--pr-accent-gold)]/90"
                     >
                       <span>
                         ⚡ {attacker.nickname} è pronto: Rilascia{' '}
@@ -14182,7 +14192,7 @@ export function ArenaTab({
               const oorCheck = checkOutOfRangeIntangibility(
                 defender,
                 selectedMove,
-                { attackerAbilityId: attacker.abilityId },
+                { attackerAbilityId: getEffectiveAbilityId(attacker) },
               );
               if (!oorCheck.canHit) {
                 return (
@@ -14244,7 +14254,7 @@ export function ArenaTab({
                 <button
                   type="button"
                   onClick={handleRollCombatDisobedience}
-                  className="rounded-lg bg-[var(--pr-accent-gold)] px-3 py-1 text-xs font-bold text-[#141923] transition-colors hover:bg-[var(--pr-accent-gold)]/90"
+                  className="rounded-lg bg-[var(--pr-accent-gold)] px-3 py-1 text-xs font-bold text-[var(--pr-on-accent)] transition-colors hover:bg-[var(--pr-accent-gold)]/90"
                 >
                   🎲 Tira Obbedienza
                 </button>
@@ -14328,7 +14338,7 @@ export function ArenaTab({
                             }`}
                           >
                             <span>{tMon.nickname}</span>
-                            {eff && eff.labelIt !== 'Neutro' && (
+                            {eff && eff.tag !== 'neutral' && eff.tag !== 'none' && (
                               <span
                                 className={`rounded px-1 py-0.5 text-[10px] font-bold ${
                                   eff.immune
@@ -14584,7 +14594,7 @@ export function ArenaTab({
                               <button
                                 type="button"
                                 onClick={handleApplyClashDamage}
-                                className="rounded-md bg-[var(--pr-accent-gold)] px-3 py-1.5 text-xs font-bold text-[#141923] hover:bg-[var(--pr-accent-gold)]/90"
+                                className="rounded-md bg-[var(--pr-accent-gold)] px-3 py-1.5 text-xs font-bold text-[var(--pr-on-accent)] hover:bg-[var(--pr-accent-gold)]/90"
                               >
                                 Applica Danni Contrasto (Dif −
                                 {effectiveReactionResult.clashDamageToDefender} / Att −
@@ -15166,7 +15176,7 @@ export function ArenaTab({
                   <button
                     type="button"
                     onClick={handleAttemptCapture}
-                    className="inline-flex flex-1 items-center justify-center gap-2 rounded-lg bg-[var(--pr-accent-gold)] px-4 py-2 text-sm font-bold text-[#141923] hover:bg-[var(--pr-accent-gold)]/90"
+                    className="inline-flex flex-1 items-center justify-center gap-2 rounded-lg bg-[var(--pr-accent-gold)] px-4 py-2 text-sm font-bold text-[var(--pr-on-accent)] hover:bg-[var(--pr-accent-gold)]/90"
                   >
                     <Target className="h-4 w-4" aria-hidden="true" />
                     <span>Lancia Poké Ball</span>
