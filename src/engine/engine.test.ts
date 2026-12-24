@@ -237,6 +237,7 @@ import {
   advanceTurn,
   startNextRoundInTracker,
   buildBattleVictorySummary,
+  calculateBattleTrainingPoints,
   checkOutOfRangeIntangibility,
   cleanPokemonAfterBattle,
   createTrainerTurnEntry,
@@ -11221,7 +11222,7 @@ describe('Wave 2 — Blocco 2F: Allenatore, TurnTracker, Manovre & Fuori Combatt
     expect(champion.dexterity).toBe(6);
     expect(champion.socialAttributes?.tough).toBe(7);
 
-    // Paralisi -2 Destrezza con pavimento 0 (Corebook p. 90) + isCriticalFailure coerente a Difficoltà 1-2
+    // Paralisi -2 Destrezza con pavimento 0 (Corebook p. 90) + Difficoltà 1-2 sicure (nessun Fallimento Critico, p. 35)
     const paralyzedTrainer = normalizeTrainer({
       name: 'Ash',
       rank: 'rookie',
@@ -11241,7 +11242,7 @@ describe('Wave 2 — Blocco 2F: Allenatore, TurnTracker, Manovre & Fuori Combatt
     expect(trainerDexCheck.attributeValue).toBe(0);
     expect(trainerDexCheck.dicePool).toBe(1);
     expect(trainerDexCheck.succeeded).toBe(false);
-    expect(trainerDexCheck.isCriticalFailure).toBe(true);
+    expect(trainerDexCheck.isCriticalFailure).toBe(false);
 
     const trainerDiff2NormalFail = rollTrainerSkillCheck(
       {
@@ -11272,7 +11273,7 @@ describe('Wave 2 — Blocco 2F: Allenatore, TurnTracker, Manovre & Fuori Combatt
     );
     expect(pikaDex.attributeValue).toBe(0);
     expect(pikaDex.dicePool).toBe(0);
-    expect(pikaDex.isCriticalFailure).toBe(true);
+    expect(pikaDex.isCriticalFailure).toBe(false);
 
     const legacyMon = {
       ...createPokemonFromSpecies(speciesMap.pikachu, 'rookie', movesMap),
@@ -13879,6 +13880,362 @@ describe('Corebook ITA v3.0 alignment: turn tracker & multi-battle rules', () =>
     expect(
       agg.logLines.some((l) => l.includes('Contrasto') && l.includes('5 PS')),
     ).toBe(true);
+  });
+});
+
+describe('Corebook 3.0 ITA fixes: skill checks, trade bond penalty, additive battle PA, and MASTER_CHEAT_SHEET', () => {
+  const pokedex = pokedexData as PokemonSpecies[];
+  const speciesMap = Object.fromEntries(pokedex.map((s) => [s.id, s])) as Record<
+    string,
+    PokemonSpecies
+  >;
+  const movesList = movesData as MoveData[];
+  const movesMap = Object.fromEntries(movesList.map((m) => [m.id, m])) as Record<
+    string,
+    MoveData
+  >;
+
+  const makeRngSeq = (rolls: number[]): (() => number) => {
+    let i = 0;
+    return () => {
+      const face = rolls[i % rolls.length];
+      i += 1;
+      return (face - 0.5) / 6;
+    };
+  };
+
+  it('keeps Sfidare il Destino automatic Willpower success unremovable under Pain and Confusion penalties (Corebook p. 28)', () => {
+    // Trainer at 1 HP (-3 Pain Penalty) + Confusion (-1 at Rookie) rolling 0 successes
+    const hurtTrainer = normalizeTrainer({
+      name: 'Red',
+      rank: 'rookie',
+      strength: 2,
+      vitality: 2,
+      currentHp: 1,
+      statuses: [{ id: 'confusion', roundsElapsed: 0, treatmentSuccesses: 0 }],
+    });
+    const trainerCheck = rollTrainerSkillCheck(
+      {
+        trainer: hurtTrainer,
+        attribute: 'strength',
+        requiredSuccesses: 1,
+        spendWillForSuccess: true,
+      },
+      makeRngSeq([1, 2]),
+    );
+    expect(trainerCheck.painPenalty).toBe(3);
+    expect(trainerCheck.confusionPenalty).toBe(1);
+    expect(trainerCheck.bonusWillSuccess).toBe(1);
+    expect(trainerCheck.diceRoll.successes).toBe(0);
+    expect(trainerCheck.netSuccesses).toBe(1);
+    expect(trainerCheck.succeeded).toBe(true);
+
+    // Pokémon at 1 HP (-3 Pain Penalty) + Confusion (-1 at Rookie) rolling 0 successes
+    const hurtPika = createPokemonFromSpecies(speciesMap.pikachu, 'rookie', movesMap);
+    hurtPika.currentHp = 1;
+    hurtPika.statuses = [{ id: 'confusion', roundsElapsed: 0, treatmentSuccesses: 0 }];
+    const pikaCheck = rollPokemonSkillCheck(
+      {
+        pokemon: hurtPika,
+        species: speciesMap.pikachu,
+        defenseMode: 'videogame',
+        attribute: 'strength',
+        requiredSuccesses: 1,
+        spendWillForSuccess: true,
+      },
+      makeRngSeq([1, 1, 1, 1]),
+    );
+    expect(pikaCheck.painPenalty).toBe(3);
+    expect(pikaCheck.confusionPenalty).toBe(1);
+    expect(pikaCheck.bonusWillSuccess).toBe(1);
+    expect(pikaCheck.diceRoll.successes).toBe(0);
+    expect(pikaCheck.netSuccesses).toBe(1);
+    expect(pikaCheck.succeeded).toBe(true);
+  });
+
+  it('triggers Critical Failure only when netSuccesses <= requiredSuccesses - 3 (Difficulty 1-2 safe, Corebook p. 35)', () => {
+    const trainer = normalizeTrainer({ name: 'Leaf', rank: 'rookie', strength: 4 });
+    const pika = createPokemonFromSpecies(speciesMap.pikachu, 'rookie', movesMap);
+    pika.attributes.strength = 4;
+
+    // Difficulty 1 & 2 with 0 rolled successes: never Critical Failure
+    for (const diff of [1, 2]) {
+      const trRes = rollTrainerSkillCheck(
+        { trainer, attribute: 'strength', requiredSuccesses: diff },
+        makeRngSeq([1, 1, 1, 1]),
+      );
+      expect(trRes.succeeded).toBe(false);
+      expect(trRes.isCriticalFailure).toBe(false);
+
+      const pkRes = rollPokemonSkillCheck(
+        {
+          pokemon: pika,
+          species: speciesMap.pikachu,
+          defenseMode: 'videogame',
+          attribute: 'strength',
+          requiredSuccesses: diff,
+        },
+        makeRngSeq([1, 1, 1, 1]),
+      );
+      expect(pkRes.succeeded).toBe(false);
+      expect(pkRes.isCriticalFailure).toBe(false);
+    }
+
+    // Difficulty 3: 0 net successes => Critical Failure; 1 net success => normal failure
+    const trDiff3Crit = rollTrainerSkillCheck(
+      { trainer, attribute: 'strength', requiredSuccesses: 3 },
+      makeRngSeq([1, 1, 1, 1]),
+    );
+    expect(trDiff3Crit.isCriticalFailure).toBe(true);
+
+    const trDiff3Normal = rollTrainerSkillCheck(
+      { trainer, attribute: 'strength', requiredSuccesses: 3 },
+      makeRngSeq([6, 1, 1, 1]),
+    );
+    expect(trDiff3Normal.succeeded).toBe(false);
+    expect(trDiff3Normal.isCriticalFailure).toBe(false);
+
+    const pkDiff3Crit = rollPokemonSkillCheck(
+      {
+        pokemon: pika,
+        species: speciesMap.pikachu,
+        defenseMode: 'videogame',
+        attribute: 'strength',
+        requiredSuccesses: 3,
+      },
+      makeRngSeq([1, 1, 1, 1]),
+    );
+    expect(pkDiff3Crit.isCriticalFailure).toBe(true);
+
+    const pkDiff3Normal = rollPokemonSkillCheck(
+      {
+        pokemon: pika,
+        species: speciesMap.pikachu,
+        defenseMode: 'videogame',
+        attribute: 'strength',
+        requiredSuccesses: 3,
+      },
+      makeRngSeq([6, 1, 1, 1]),
+    );
+    expect(pkDiff3Normal.succeeded).toBe(false);
+    expect(pkDiff3Normal.isCriticalFailure).toBe(false);
+
+    // Difficulty 4: 1 net success => Critical Failure (1 <= 4 - 3); 2 net successes => normal failure
+    const trDiff4Crit = rollTrainerSkillCheck(
+      { trainer, attribute: 'strength', requiredSuccesses: 4 },
+      makeRngSeq([6, 1, 1, 1]),
+    );
+    expect(trDiff4Crit.isCriticalFailure).toBe(true);
+
+    const trDiff4Normal = rollTrainerSkillCheck(
+      { trainer, attribute: 'strength', requiredSuccesses: 4 },
+      makeRngSeq([6, 6, 1, 1]),
+    );
+    expect(trDiff4Normal.succeeded).toBe(false);
+    expect(trDiff4Normal.isCriticalFailure).toBe(false);
+  });
+
+  it('deducts -1 Happiness and -1 Loyalty on executePokemonSwap (clamped at 0, non-mutating, with skipBondPenalty override)', () => {
+    const poliwhirl = createPokemonFromSpecies(speciesMap.poliwhirl, 'standard', movesMap);
+    poliwhirl.happiness = 3;
+    poliwhirl.loyalty = 2;
+
+    const pika = createPokemonFromSpecies(speciesMap.pikachu, 'standard', movesMap);
+    pika.happiness = 0;
+    pika.loyalty = 1;
+
+    const swap = executePokemonSwap(
+      [poliwhirl],
+      poliwhirl.instanceId,
+      [pika],
+      pika.instanceId,
+      speciesMap,
+    );
+    expect(swap.ok).toBe(true);
+    // Cloned and updated
+    expect(swap.updatedTeamA[0].speciesId).toBe('pikachu');
+    expect(swap.updatedTeamA[0].happiness).toBe(0); // clamped at 0
+    expect(swap.updatedTeamA[0].loyalty).toBe(0); // 1 - 1 = 0
+    expect(swap.updatedTeamB[0].speciesId).toBe('poliwhirl');
+    expect(swap.updatedTeamB[0].happiness).toBe(2); // 3 - 1 = 2
+    expect(swap.updatedTeamB[0].loyalty).toBe(1); // 2 - 1 = 1
+    // Inputs not mutated
+    expect(poliwhirl.happiness).toBe(3);
+    expect(poliwhirl.loyalty).toBe(2);
+    expect(pika.happiness).toBe(0);
+    expect(pika.loyalty).toBe(1);
+    // tradeEvolutionTriggers receives the cloned Pokémon with updated bond
+    const evoTrigger = swap.tradeEvolutionTriggers.find(
+      (t) => t.speciesName === 'Poliwhirl',
+    );
+    expect(evoTrigger?.pokemon).toBe(swap.updatedTeamB[0]);
+    expect(evoTrigger?.pokemon.happiness).toBe(2);
+    expect(evoTrigger?.pokemon.loyalty).toBe(1);
+
+    // Master override: skipBondPenalty preserves happiness & loyalty
+    const overrideSwap = executePokemonSwap(
+      [poliwhirl],
+      poliwhirl.instanceId,
+      [pika],
+      pika.instanceId,
+      speciesMap,
+      { skipBondPenalty: true },
+    );
+    expect(overrideSwap.ok).toBe(true);
+    expect(overrideSwap.updatedTeamB[0].happiness).toBe(3);
+    expect(overrideSwap.updatedTeamB[0].loyalty).toBe(2);
+    expect(overrideSwap.updatedTeamA[0].happiness).toBe(0);
+    expect(overrideSwap.updatedTeamA[0].loyalty).toBe(1);
+
+    // Legacy missing happiness/loyalty fields default safely to 0
+    const legacyMon = {
+      ...pika,
+      happiness: undefined as unknown as number,
+      loyalty: undefined as unknown as number,
+    };
+    const legacySwap = executePokemonSwap(
+      [poliwhirl],
+      poliwhirl.instanceId,
+      [legacyMon],
+      legacyMon.instanceId,
+      speciesMap,
+    );
+    expect(legacySwap.ok).toBe(true);
+    expect(legacySwap.updatedTeamA[0].happiness).toBe(0);
+    expect(legacySwap.updatedTeamA[0].loyalty).toBe(0);
+  });
+
+  it('computes additive battle Training Points (PA) per Corebook 3.0 ITA p. 108', () => {
+    // Rank difference vs strongest opponent (single opponent, won = +2)
+    expect(
+      calculateBattleTrainingPoints({
+        participantRank: 'standard',
+        strongestOpponentRank: 'rookie', // participant higher => +0
+        opponentCount: 1,
+        outcome: 'won',
+      }),
+    ).toBe(2);
+    expect(
+      calculateBattleTrainingPoints({
+        participantRank: 'standard',
+        strongestOpponentRank: 'standard', // equal => +1
+        opponentCount: 1,
+        outcome: 'won',
+      }),
+    ).toBe(3);
+    expect(
+      calculateBattleTrainingPoints({
+        participantRank: 'standard',
+        strongestOpponentRank: 'advanced', // 1 lower => +2
+        opponentCount: 1,
+        outcome: 'won',
+      }),
+    ).toBe(4);
+    expect(
+      calculateBattleTrainingPoints({
+        participantRank: 'rookie',
+        strongestOpponentRank: 'advanced', // 2 lower => +3
+        opponentCount: 1,
+        outcome: 'won',
+      }),
+    ).toBe(5);
+    expect(
+      calculateBattleTrainingPoints({
+        participantRank: 'starter',
+        strongestOpponentRank: 'champion', // 2+ lower => +3
+        opponentCount: 1,
+        outcome: 'won',
+      }),
+    ).toBe(5);
+
+    // Outcome variations (equal rank = +1, single opponent = +0)
+    expect(
+      calculateBattleTrainingPoints({
+        participantRank: 'standard',
+        strongestOpponentRank: 'standard',
+        opponentCount: 1,
+        outcome: 'lost',
+      }),
+    ).toBe(2);
+    expect(
+      calculateBattleTrainingPoints({
+        participantRank: 'standard',
+        strongestOpponentRank: 'standard',
+        opponentCount: 1,
+        outcome: 'won_fainted_or_recalled',
+      }),
+    ).toBe(2);
+
+    // Multiple opponents (+2) stacked with 2+ ranks lower (+3) and won (+2) = 7
+    expect(
+      calculateBattleTrainingPoints({
+        participantRank: 'rookie',
+        strongestOpponentRank: 'expert',
+        opponentCount: 3,
+        outcome: 'won',
+      }),
+    ).toBe(7);
+
+    // buildBattleVictorySummary uses additive formula and falls back cleanly
+    const npcSummary = buildBattleVictorySummary({
+      encounterKind: 'npc',
+      npcTrainer: { id: 'npc-gym', name: 'Misty', rank: 'advanced' },
+      participantPokemonIds: ['p1'],
+      participantRank: 'rookie',
+      strongestOpponentRank: 'advanced',
+      opponentCount: 2,
+      outcome: 'won',
+    });
+    expect(npcSummary.suggestedTrainingPoints).toBe(7); // 3 (2 lower) + 2 (won) + 2 (2 opponents)
+
+    const fallbackWildSummary = buildBattleVictorySummary({
+      encounterKind: 'wild',
+      participantPokemonIds: ['p1'],
+    });
+    expect(fallbackWildSummary.suggestedTrainingPoints).toBe(3); // 1 (equal fallback) + 2 (won fallback) + 0
+
+    const fallbackDefeatSummary = buildBattleVictorySummary({
+      encounterKind: 'wild',
+      participantPokemonIds: ['p1'],
+      grantVictory: false,
+    });
+    expect(fallbackDefeatSummary.suggestedTrainingPoints).toBe(2); // 1 (equal fallback) + 1 (lost) + 0
+  });
+
+  it('aligns MASTER_CHEAT_SHEET difficulties, Pain Penalty PV cost, Burn, Sleep, and Freeze with Corebook 3.0 ITA', () => {
+    expect(MASTER_CHEAT_SHEET.difficulties.map((d) => d.labelIt)).toEqual([
+      'Fastidioso',
+      'Impegnativo',
+      'Difficile',
+      'Molto Difficile',
+      'Quasi Impossibile',
+    ]);
+    expect(MASTER_CHEAT_SHEET.difficulties[0].noteIt.toLowerCase()).toContain('p. 35');
+    expect(MASTER_CHEAT_SHEET.difficulties[0].noteIt.toLowerCase()).toContain('nessun fallimento critico');
+    expect(MASTER_CHEAT_SHEET.difficulties[1].noteIt.toLowerCase()).toContain('nessun fallimento critico');
+
+    const lastHpRow = MASTER_CHEAT_SHEET.painPenalties.find((r) =>
+      r.labelIt.toLowerCase().includes('1 ps'),
+    );
+    expect(lastHpRow?.valueIt).toContain('3');
+    expect(lastHpRow?.noteIt).toContain('3 PV');
+    expect(lastHpRow?.noteIt).toContain('p. 66');
+
+    const burnRow = MASTER_CHEAT_SHEET.statusEffects.find((r) =>
+      r.labelIt.toLowerCase().includes('bruciatura'),
+    );
+    expect(burnRow?.noteIt.toLowerCase()).toContain('applicazione');
+    expect(burnRow?.noteIt).toContain('+1/round');
+    expect(burnRow?.noteIt).toContain('p. 88');
+
+    const sleepFreezeRow = MASTER_CHEAT_SHEET.statusEffects.find((r) =>
+      r.labelIt.toLowerCase().includes('sonno'),
+    );
+    expect(sleepFreezeRow?.noteIt).toContain('Percezione');
+    expect(sleepFreezeRow?.noteIt.toLowerCase()).toContain('inizio turno');
+    expect(sleepFreezeRow?.noteIt).toContain('5');
+    expect(sleepFreezeRow?.noteIt.toLowerCase()).toContain('superefficace');
+    expect(sleepFreezeRow?.noteIt.toLowerCase()).toContain('ghiaccio');
   });
 });
 
