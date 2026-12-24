@@ -571,6 +571,9 @@ export function ShopBagDialog({ open, onClose, data }: ShopBagDialogProps) {
               className="h-5 w-5 shrink-0 text-[#4ADE80]"
               aria-hidden="true"
             />
+            <span className="rounded-md bg-[#A84E7D] px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-white">
+              Strumenti
+            </span>
             <h2
               id={titleId}
               className="font-display text-base font-extrabold text-white sm:text-lg"

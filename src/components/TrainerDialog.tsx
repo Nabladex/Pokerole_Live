@@ -770,16 +770,16 @@ export function TrainerDialog({ open, onClose }: TrainerDialogProps) {
           >
             {/* Physical & Social Attributes */}
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <div className="pr-card-editorial">
-                <div className="pr-sheet-header text-xs">
-                  <span className="uppercase tracking-wider">
+              <div className="overflow-hidden rounded-2xl border-2 border-[#267D73] bg-[var(--pr-surface)] shadow-xs">
+                <div className="flex items-center justify-between gap-2 bg-[#267D73] px-3.5 py-2 text-xs text-white">
+                  <span className="font-display font-extrabold uppercase tracking-wider">
                     Attributi Fisici (1–5)
                   </span>
                   <span
-                    className={`font-mono-num font-semibold ${
+                    className={`font-mono-num rounded px-1.5 py-0.5 text-[10px] font-bold ${
                       derived.attributeSpent > derived.attributeBudget
-                        ? 'text-[var(--pr-accent-gold)]'
-                        : 'text-[var(--pr-accent-emerald)]'
+                        ? 'bg-[#D99B26] text-[#1C1C1B]'
+                        : 'bg-black/20 text-white'
                     }`}
                   >
                     Spesi {derived.attributeSpent}/{derived.attributeBudget}
@@ -806,16 +806,16 @@ export function TrainerDialog({ open, onClose }: TrainerDialogProps) {
                 </div>
               </div>
 
-              <div className="pr-card-editorial">
-                <div className="pr-sheet-header text-xs">
-                  <span className="uppercase tracking-wider">
+              <div className="overflow-hidden rounded-2xl border-2 border-[#5D732D] bg-[var(--pr-surface)] shadow-xs">
+                <div className="flex items-center justify-between gap-2 bg-[#5D732D] px-3.5 py-2 text-xs text-white">
+                  <span className="font-display font-extrabold uppercase tracking-wider">
                     Attributi Sociali (1–5)
                   </span>
                   <span
-                    className={`font-mono-num font-semibold ${
+                    className={`font-mono-num rounded px-1.5 py-0.5 text-[10px] font-bold ${
                       derived.socialSpent > derived.socialBudget
-                        ? 'text-[var(--pr-accent-gold)]'
-                        : 'text-[var(--pr-accent-emerald)]'
+                        ? 'bg-[#D99B26] text-[#1C1C1B]'
+                        : 'bg-black/20 text-white'
                     }`}
                   >
                     Spesi {derived.socialSpent}/{derived.socialBudget}

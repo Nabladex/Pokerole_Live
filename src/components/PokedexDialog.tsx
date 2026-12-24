@@ -515,64 +515,50 @@ export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
               </button>
             </div>
 
-            <div className="grid grid-cols-1 gap-4 p-4 sm:grid-cols-2">
-              <div className="space-y-3">
-                <div className="flex items-start gap-3">
-                  <div className="shrink-0 rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] p-1.5">
-                    <PokemonSprite
-                      species={selectedSpecies}
-                      typeChart={data.typeChart}
-                      size="lg"
-                    />
+            <div className="grid grid-cols-1 gap-3.5 p-4 lg:grid-cols-[210px_1fr_1.15fr]">
+              {/* Col 1 — Sprite, Height/Weight, Flavor */}
+              <div className="space-y-2.5">
+                <div className="relative flex items-center justify-center rounded-xl border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] p-3 shadow-2xs">
+                  <PokeballIcon
+                    size={16}
+                    className="absolute left-2 top-2 text-[var(--pr-text-muted)] opacity-75"
+                  />
+                  <PokemonSprite
+                    species={selectedSpecies}
+                    typeChart={data.typeChart}
+                    size="xl"
+                  />
+                </div>
+
+                <div className="grid grid-cols-2 gap-1.5 text-center">
+                  <div className="rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface-alt)] px-2 py-1.5">
+                    <p className="text-[9px] font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
+                      Altezza
+                    </p>
+                    <p className="font-mono-num text-xs font-extrabold text-[var(--pr-text)]">
+                      {selectedSpecies.heightM}m
+                    </p>
                   </div>
-                  <div className="min-w-0 space-y-1.5">
-                    <div className="flex flex-wrap items-center gap-1">
-                      {selectedSpecies.types.map((t) => (
-                        <TypeBadge
-                          key={t}
-                          type={t}
-                          typeChart={data.typeChart}
-                          size="sm"
-                        />
-                      ))}
-                      <RankBadge rank={selectedSpecies.suggestedRank} />
-                    </div>
-                    <div className="flex flex-wrap items-center gap-2 text-xs font-semibold">
-                      <span className="inline-flex items-center gap-1 text-[var(--pr-accent-crimson)]">
-                        <HpHeartIcon size={14} />
-                        PS Base:{' '}
-                        <span className="font-mono-num text-[var(--pr-text)]">
-                          {selectedSpecies.baseHp}
-                        </span>
-                      </span>
-                      <span className="font-mono-num text-[11px] text-[var(--pr-text-muted)]">
-                        {selectedSpecies.heightM}m · {selectedSpecies.weightKg}kg
-                      </span>
-                    </div>
-                    {selectedSpecies.abilities.length > 0 && (
-                      <p className="text-[11px] text-[var(--pr-text-muted)]">
-                        <strong className="text-[var(--pr-text)]">
-                          Abilità:
-                        </strong>{' '}
-                        {selectedSpecies.abilities
-                          .map((id) => data.abilitiesMap[id]?.name ?? id)
-                          .join(' · ')}
-                      </p>
-                    )}
+                  <div className="rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface-alt)] px-2 py-1.5">
+                    <p className="text-[9px] font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
+                      Peso
+                    </p>
+                    <p className="font-mono-num text-xs font-extrabold text-[var(--pr-text)]">
+                      {selectedSpecies.weightKg}kg
+                    </p>
                   </div>
                 </div>
+
                 {selectedSpecies.descriptionIt && (
-                  <p className="text-xs leading-relaxed text-[var(--pr-text-muted)]">
+                  <p className="rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface-alt)] p-2.5 text-[11px] leading-snug text-[var(--pr-text-muted)]">
                     {selectedSpecies.descriptionIt}
                   </p>
                 )}
               </div>
 
-              <div className="space-y-3">
-                <div className="pr-panel-inset space-y-1.5 p-3">
-                  <h4 className="font-display text-[11px] font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
-                    Statistiche Base / Limiti
-                  </h4>
+              {/* Col 2 — 5 Dot-Rating Attributes + PS Base + Rank + Abilities */}
+              <div className="space-y-2.5">
+                <div className="rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface-alt)] p-3 space-y-1.5">
                   {ATTR_LABELS_IT.map(({ key, label }) => {
                     const attr = selectedSpecies.attributes[key];
                     return (
@@ -580,7 +566,7 @@ export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
                         key={key}
                         className="flex items-center justify-between gap-2 text-xs"
                       >
-                        <span className="w-20 shrink-0 font-semibold text-[var(--pr-text)]">
+                        <span className="font-display w-24 shrink-0 text-[11px] font-extrabold uppercase tracking-wide text-[var(--pr-text)]">
                           {label}
                         </span>
                         <StatDots
@@ -589,7 +575,7 @@ export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
                           size="xs"
                           ariaLabel={`${label} base ${attr.min} su limite ${attr.max}`}
                         />
-                        <span className="font-mono-num w-10 shrink-0 text-right text-[11px] font-bold text-[var(--pr-text-muted)]">
+                        <span className="font-mono-num w-8 shrink-0 text-right text-[10px] font-bold text-[var(--pr-text-muted)]">
                           {attr.min}/{attr.max}
                         </span>
                       </div>
@@ -597,36 +583,93 @@ export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
                   })}
                 </div>
 
-                {selectedSpecies.learnset.length > 0 && (
-                  <div className="pr-panel-inset space-y-1.5 p-3">
-                    <h4 className="font-display text-[11px] font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
-                      Mosse Principali ({selectedSpecies.learnset.length})
-                    </h4>
-                    <div className="max-h-32 space-y-1 overflow-y-auto pr-1">
-                      {selectedSpecies.learnset.slice(0, 12).map((entry, idx) => {
-                        const move = data.movesMap[entry.moveId];
-                        return (
-                          <div
-                            key={`${entry.moveId}-${idx}`}
-                            className="flex items-center justify-between gap-2 rounded-md border border-[var(--pr-border)] bg-[var(--pr-surface)] px-2 py-1 text-[11px]"
-                          >
-                            <div className="flex min-w-0 items-center gap-1.5">
-                              {move && (
-                                <MoveCategoryIcon
-                                  category={move.category}
-                                  size={13}
-                                  className="shrink-0 text-[var(--pr-accent-teal)]"
-                                />
-                              )}
-                              <span className="truncate font-semibold text-[var(--pr-text)]">
-                                {move?.name ?? entry.moveId}
-                              </span>
-                            </div>
-                            <RankBadge rank={entry.rank} />
+                <div className="grid grid-cols-2 gap-2">
+                  <div className="flex flex-col items-center justify-center rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface-alt)] px-2 py-2 text-center">
+                    <span className="inline-flex items-center gap-1 text-[9px] font-extrabold uppercase tracking-wider text-[var(--pr-text-muted)]">
+                      <HpHeartIcon size={11} className="text-[var(--pr-pokedex-red)]" />
+                      PS Base
+                    </span>
+                    <span className="font-display text-2xl font-extrabold leading-tight text-[var(--pr-text)]">
+                      {selectedSpecies.baseHp}
+                    </span>
+                  </div>
+                  <div className="flex flex-col items-center justify-center gap-1 rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface-alt)] px-2 py-2 text-center">
+                    <span className="text-[9px] font-extrabold uppercase tracking-wider text-[var(--pr-text-muted)]">
+                      Rango Suggerito
+                    </span>
+                    <RankBadge rank={selectedSpecies.suggestedRank} size="sm" />
+                  </div>
+                </div>
+
+                {selectedSpecies.abilities.length > 0 && (
+                  <div className="rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface-alt)] px-3 py-2 text-xs">
+                    <p className="text-[9px] font-extrabold uppercase tracking-wider text-[var(--pr-text-muted)]">
+                      Abilità
+                    </p>
+                    <p className="font-bold text-[var(--pr-text)]">
+                      {selectedSpecies.abilities
+                        .map((id) => data.abilitiesMap[id]?.nameIt ?? data.abilitiesMap[id]?.name ?? id)
+                        .join(' · ')}
+                    </p>
+                  </div>
+                )}
+
+                <div className="flex flex-wrap gap-1">
+                  {selectedSpecies.types.map((t) => (
+                    <TypeBadge key={t} type={t} typeChart={data.typeChart} size="sm" />
+                  ))}
+                </div>
+              </div>
+
+              {/* Col 3 — Compact Striped Learnset Table */}
+              <div className="flex flex-col overflow-hidden rounded-xl border border-[var(--pr-border-strong)] bg-[var(--pr-surface)]">
+                <div
+                  className="grid grid-cols-[90px_76px_1fr] items-center gap-1 px-2.5 py-1.5 text-[10px] font-extrabold uppercase tracking-wider"
+                  style={{
+                    backgroundColor: primaryTypeColor,
+                    color: headerInk,
+                  }}
+                >
+                  <span>Rango</span>
+                  <span>Tipo</span>
+                  <span>Nome della Mossa</span>
+                </div>
+                {selectedSpecies.learnset.length === 0 ? (
+                  <p className="p-4 text-center text-xs text-[var(--pr-text-muted)]">
+                    Nessuna mossa catalogata.
+                  </p>
+                ) : (
+                  <div className="max-h-64 divide-y divide-[var(--pr-border)] overflow-y-auto">
+                    {selectedSpecies.learnset.map((entry, idx) => {
+                      const move = data.movesMap[entry.moveId];
+                      return (
+                        <div
+                          key={`${entry.moveId}-${idx}`}
+                          className="grid grid-cols-[90px_76px_1fr] items-center gap-1.5 px-2.5 py-1.5 text-[11px] odd:bg-[var(--pr-surface)] even:bg-[var(--pr-surface-alt)]/55"
+                        >
+                          <RankBadge rank={entry.rank} size="sm" />
+                          <div className="min-w-0">
+                            {move ? (
+                              <TypeBadge type={move.type} typeChart={data.typeChart} size="xs" showIcon={false} />
+                            ) : (
+                              <span className="text-[10px] text-[var(--pr-text-subtle)]">—</span>
+                            )}
                           </div>
-                        );
-                      })}
-                    </div>
+                          <div className="flex min-w-0 items-center gap-1.5">
+                            {move && (
+                              <MoveCategoryIcon
+                                category={move.category}
+                                size={12}
+                                className="shrink-0"
+                              />
+                            )}
+                            <span className="truncate font-semibold text-[var(--pr-text)]">
+                              {move?.nameIt ?? move?.name ?? entry.moveId}
+                            </span>
+                          </div>
+                        </div>
+                      );
+                    })}
                   </div>
                 )}
               </div>
