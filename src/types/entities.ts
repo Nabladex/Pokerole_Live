@@ -167,6 +167,7 @@ export interface CombatLogEntry {
 }
 
 export interface ArenaState extends MasterBattleOptions {
+  battleStatus?: import('./rules').ArenaBattleStatus;
   attackerId: string | null;
   defenderId: string | null;
   round: number;

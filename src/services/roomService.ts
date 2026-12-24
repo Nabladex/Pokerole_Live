@@ -808,10 +808,13 @@ export async function sendRoomMasterRequestTransaction(
     if (!snap.exists()) return false;
     const roomDoc = snap.data() as RoomDocument;
     const entry = buildLogEntry(roomDoc, 'info', formatMasterRequestLog(request));
+    const activatesArena =
+      request.kind === 'arena_reaction' || request.kind === 'switch_pokemon';
     tx.update(
       ref,
       stripUndefined({
         masterRequest: request,
+        ...(activatesArena ? { 'arena.battleStatus': 'active' } : {}),
         'arena.combatLog': [entry, ...(roomDoc.arena?.combatLog ?? [])].slice(0, 40),
         updatedAt: Date.now(),
       }),
@@ -936,6 +939,7 @@ export async function sendWildToRoomArenaTransaction(
       ref,
       stripUndefined({
         wildRoster: nextWild,
+        'arena.battleStatus': 'active',
         'arena.defenderId': makeCombatantRef('wild', pokemon.instanceId),
         'arena.defenderModifiers': {},
         'arena.defenderModifierChannels': {},
@@ -1426,6 +1430,7 @@ export async function updateRoomTurnTrackerTransaction(
 
     const fields: Record<string, unknown> = {
       'arena.turnTracker': normalizedTracker,
+      ...(normalizedTracker.active ? { 'arena.battleStatus': 'active' } : {}),
       updatedAt: now,
     };
 

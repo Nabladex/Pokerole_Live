@@ -500,6 +500,7 @@ export function useArenaCombatResolution({
           damageResult: null,
           damageApplied: false,
           effectsApplied: false,
+          hitResolved: false,
         });
         return;
       }
@@ -649,6 +650,7 @@ export function useArenaCombatResolution({
           damageResult: null,
           damageApplied: false,
           effectsApplied: false,
+          hitResolved: false,
         });
         return;
       }
@@ -793,6 +795,7 @@ export function useArenaCombatResolution({
       damageResult: nextDamage,
       damageApplied: false,
       effectsApplied: false,
+      hitResolved: false,
     });
 
     // Open Automatic Reaction Window (single in 1v1, parallel batch in 2v2/Horde or multi-target)
@@ -953,6 +956,7 @@ export function useArenaCombatResolution({
       damageResult: dmg,
       damageApplied: false,
       effectsApplied: false,
+      hitResolved: false,
     });
     const dmgNotes = [
       ...(consumedZMove ? ['✨ MOSSA Z!'] : []),

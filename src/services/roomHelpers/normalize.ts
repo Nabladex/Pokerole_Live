@@ -3,6 +3,7 @@ import {
   normalizePokedexTracker,
 } from '../../engine';
 import type {
+  ArenaBattleStatus,
   ArenaState,
   BattleFormat,
   BattlefieldState,
@@ -38,12 +39,14 @@ import {
   VALID_REDIRECTION_KINDS,
   VALID_TERRAIN_IDS,
   VALID_WEATHER_IDS,
+  createEmptyLiveBattle,
   generatePatchId,
   isPlainObject,
   parseCombatantRef,
   stripUndefined,
   type PendingReactionExtendedChoice,
   type RoomDocument,
+  type RoomLiveBattleState,
   type RoomManualNewDayReport,
   type RoomPlayerEntry,
   type RoomRole,
@@ -726,6 +729,7 @@ export function normalizePendingReactions(
 /** Arena vuota: nessun combattente attivo, log vuoto, modificatori azzerati. */
 export function createEmptyArenaState(): ArenaState {
   return {
+    battleStatus: 'idle',
     attackerId: null,
     defenderId: null,
     round: 1,
@@ -745,6 +749,24 @@ export function createEmptyArenaState(): ArenaState {
   };
 }
 
+function inferArenaBattleStatus(params: {
+  rawStatus: unknown;
+  turnTracker: TurnTrackerState;
+  pendingReaction: PendingReactionPrompt | null;
+  pendingReactions: PendingReactionPrompt[];
+  attackerId: string | null;
+  defenderId: string | null;
+}): ArenaBattleStatus {
+  if (params.rawStatus === 'idle' || params.rawStatus === 'active') {
+    return params.rawStatus;
+  }
+  if (params.turnTracker.active) return 'active';
+  if (params.pendingReaction?.status === 'pending') return 'active';
+  if (params.pendingReactions.some((p) => p.status === 'pending')) return 'active';
+  if (params.attackerId && params.defenderId) return 'active';
+  return 'idle';
+}
+
 export function normalizeArenaState(
   raw?: Partial<ArenaState> | null,
 ): ArenaState {
@@ -756,17 +778,29 @@ export function normalizeArenaState(
     raw.activeNpcTrainerId.trim().length > 0
       ? raw.activeNpcTrainerId
       : null;
+  const attackerId = raw.attackerId ?? null;
+  const defenderId = raw.defenderId ?? null;
+  const turnTracker = normalizeTurnTracker(raw.turnTracker, round);
   const pendingReaction = normalizePendingReaction(raw.pendingReaction);
   const pendingReactions = normalizePendingReactions(
     raw.pendingReactions,
     pendingReaction,
   );
   const battlefield = normalizeBattlefieldState(raw.battlefield);
+  const battleStatus = inferArenaBattleStatus({
+    rawStatus: raw.battleStatus,
+    turnTracker,
+    pendingReaction,
+    pendingReactions,
+    attackerId,
+    defenderId,
+  });
   return {
     ...base,
     ...raw,
-    attackerId: raw.attackerId ?? null,
-    defenderId: raw.defenderId ?? null,
+    battleStatus,
+    attackerId,
+    defenderId,
     round,
     attackerActionNumber:
       typeof raw.attackerActionNumber === 'number' ? raw.attackerActionNumber : 1,
@@ -778,7 +812,7 @@ export function normalizeArenaState(
     defenderModifierChannels: raw.defenderModifierChannels ?? {},
     ...(battlefield !== undefined ? { battlefield } : {}),
     combatLog: Array.isArray(raw.combatLog) ? raw.combatLog : [],
-    turnTracker: normalizeTurnTracker(raw.turnTracker, round),
+    turnTracker,
     pendingReaction,
     pendingReactions,
     activeNpcTrainerId,
@@ -922,6 +956,26 @@ export function normalizeContestState(raw: unknown): ContestState | null {
   };
 }
 
+export function normalizeLiveBattleState(
+  raw?: Partial<RoomLiveBattleState> | null,
+): RoomLiveBattleState {
+  const base = createEmptyLiveBattle(0);
+  if (!isPlainObject(raw)) return base;
+  const damageApplied = Boolean(raw.damageApplied);
+  const effectsApplied = Boolean(raw.effectsApplied);
+  const hitResolved =
+    typeof raw.hitResolved === 'boolean'
+      ? raw.hitResolved
+      : damageApplied && effectsApplied;
+  return {
+    ...base,
+    ...raw,
+    damageApplied,
+    effectsApplied,
+    hitResolved,
+  };
+}
+
 export function normalizeRoomDocument(doc: RoomDocument): RoomDocument {
   const safeDoc: RoomDocument = isPlainObject(doc) ? doc : ({} as RoomDocument);
   const normalizedPlayers: Record<string, RoomPlayerEntry> = {};
@@ -941,6 +995,7 @@ export function normalizeRoomDocument(doc: RoomDocument): RoomDocument {
       ? { masterUid: safeDoc.masterUid }
       : {}),
     arena: normalizeArenaState(safeDoc.arena),
+    liveBattle: normalizeLiveBattleState(safeDoc.liveBattle),
     wildRoster: Array.isArray(safeDoc.wildRoster)
       ? safeDoc.wildRoster
           .filter((item): item is PokemonInstance => isPlainObject(item))

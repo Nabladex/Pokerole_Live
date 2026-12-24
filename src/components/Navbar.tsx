@@ -34,7 +34,10 @@ import {
   normalizeSceneClock,
 } from '../engine';
 import type { GameData } from '../hooks/useGameData';
-import { normalizeCampaignJournalState } from '../services/roomHelpers';
+import {
+  normalizeArenaState,
+  normalizeCampaignJournalState,
+} from '../services/roomHelpers';
 import { useGameStore, type AppTab } from '../store/useGameStore';
 import { useRoomStore } from '../store/useRoomStore';
 import { CampaignJournalDialog } from './CampaignJournalDialog';
@@ -80,6 +83,7 @@ export function Navbar({ data, onOpenSkillCheck }: NavbarProps) {
   const setRoomOpen = useGameStore((s) => s.setRoomDialogOpen);
   const defenseMode = useGameStore((s) => s.defenseMode);
   const setDefenseMode = useGameStore((s) => s.setDefenseMode);
+  const localArena = useGameStore((s) => s.arena);
   const localSceneClock = useGameStore((s) => s.sceneClock);
   const localActiveContest = useGameStore((s) => s.activeContest);
   const localCampaignJournal = useGameStore((s) => s.campaignJournal);
@@ -111,6 +115,9 @@ export function Navbar({ data, onOpenSkillCheck }: NavbarProps) {
   const hasActiveContest = Boolean(
     isRoomLive ? roomDoc?.activeContest : localActiveContest,
   );
+  const hasActiveBattle =
+    normalizeArenaState(isRoomLive && roomDoc ? roomDoc.arena : localArena)
+      .battleStatus === 'active';
   const effectiveDefenseMode =
     isRoomLive && roomDoc ? roomDoc.defenseMode : defenseMode;
   const effectiveSceneClock =
@@ -426,7 +433,7 @@ export function Navbar({ data, onOpenSkillCheck }: NavbarProps) {
               Pokérole 3.0
             </span>
             <span className="block truncate text-[11px] font-medium text-[var(--pr-text-muted)]">
-              Companion GdR • alpha-4.3.S
+              Companion GdR • alpha-5.0.S
             </span>
           </div>
         </div>
@@ -441,7 +448,8 @@ export function Navbar({ data, onOpenSkillCheck }: NavbarProps) {
               {visibleTabs.map((tab) => {
                 const Icon = tab.icon;
                 const selected = activeTab === tab.id;
-                const showLiveDot = tab.id === 'contest' && hasActiveContest;
+                const showLiveContestDot = tab.id === 'contest' && hasActiveContest;
+                const showLiveBattleDot = tab.id === 'arena' && hasActiveBattle;
                 return (
                   <button
                     key={tab.id}
@@ -464,11 +472,22 @@ export function Navbar({ data, onOpenSkillCheck }: NavbarProps) {
                         className="pointer-events-none absolute inset-x-2.5 bottom-0.5 hidden h-0.5 rounded-full bg-[var(--pr-accent-gold)] sm:block"
                       />
                     )}
-                    {showLiveDot && (
+                    {showLiveContestDot && (
                       <span
                         className="inline-flex h-2 w-2 shrink-0 rounded-full bg-[var(--pr-accent-gold)] ring-2 ring-[var(--pr-accent-gold)]/40 animate-pulse"
                         title="Gara Pokémon in corso"
                         aria-label="Gara Pokémon in corso"
+                      />
+                    )}
+                    {showLiveBattleDot && (
+                      <span
+                        className={`inline-flex h-2 w-2 shrink-0 rounded-full bg-[var(--pr-accent-crimson)] ring-2 animate-pulse ${
+                          selected
+                            ? 'ring-white/80'
+                            : 'ring-[var(--pr-accent-crimson)]/40'
+                        }`}
+                        title="Battaglia in corso"
+                        aria-label="Battaglia in corso"
                       />
                     )}
                   </button>

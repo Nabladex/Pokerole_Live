@@ -336,7 +336,7 @@ const PLAYER_GUIDE_GROUPS: GuideGroup[] = [
       },
       {
         title: 'Arena & Reazioni Live',
-        where: 'Tab "Arena": scegli mosse, manovre neutrali e rispondi a Schivata/Contrasto Live.',
+        where: 'Tab "Arena": un pallino rosso pulsante indica una battaglia in corso. Quando l\'Arena è in attesa vedi "Nessuna battaglia in corso"; appena il Master avvia lo scontro puoi inviare il tuo Pokémon, scegliere mosse e rispondere a Schivata/Contrasto Live.',
         target: { kind: 'tab', tab: 'arena' },
       },
       {
@@ -409,7 +409,7 @@ const MASTER_GUIDE_GROUPS: GuideGroup[] = [
     items: [
       {
         title: 'Gestisci Arena, turni & reazioni',
-        where: 'Tab "Arena": controlla ordine, meteo, campi, danni e richieste ai giocatori.',
+        where: 'Tab "Arena": pallino rosso pulsante quando una lotta è attiva. Avvia in 1 clic (1v1, 2v2/Orda, Arena Libera) oppure invia selvatici/PNG dal Pannello Master per attivarla in automatico. Chiudila in modo pulito con Reset Incontro, Assegna Ricompense & Chiudi Lotta o Pulisci Arena dopo Fuga.',
         target: { kind: 'tab', tab: 'arena' },
       },
       {

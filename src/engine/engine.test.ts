@@ -7479,6 +7479,21 @@ describe('Blocco 3.1-A: fix evoluzioni cross-linea e nomi selvatici puliti', () 
     expect(hitReady.phase).toBe('resolve_hit');
     expect(hitReady.actionRequiredByMe).toBe(true);
 
+    // 3b. hitResolved: true chiude resolve_hit anche per il Giocatore (non Master)
+    const hitDonePlayer = resolveArenaTurnBannerState({
+      combatantCount: 2,
+      turnTracker: activeTracker,
+      isLive: true,
+      isMaster: false,
+      localPlayerId: 'pB',
+      accuracyHit: true,
+      hitResolved: true,
+      attackerOwnerId: 'wild',
+      attackerRefId: 'wild:w1',
+    });
+    expect(hitDonePlayer.phase).toBe('active_turn');
+    expect(hitDonePlayer.phase).not.toBe('resolve_hit');
+
     // 4. active_turn con needsAttackerSync
     const activeTurn = resolveArenaTurnBannerState({
       combatantCount: 2,

@@ -32,6 +32,7 @@ export function PokemonEditorPanel({ ctx, data }: PokemonEditorPanelProps) {
     handleRetrain,
     isDeleteArmed,
     isDisobedient,
+    isArenaIdleForLivePlayer,
     isEditMode,
     isLive,
     isSelectedInArena,
@@ -276,6 +277,12 @@ export function PokemonEditorPanel({ ctx, data }: PokemonEditorPanelProps) {
 
               <button
                 type="button"
+                disabled={isArenaIdleForLivePlayer}
+                title={
+                  isArenaIdleForLivePlayer
+                    ? 'Attendi che il Master avvii una battaglia'
+                    : undefined
+                }
                 onClick={() => {
                   if (isLive) {
                     void setRoomAttacker(
@@ -286,7 +293,7 @@ export function PokemonEditorPanel({ ctx, data }: PokemonEditorPanelProps) {
                     sendPokemonToArenaAsAttacker(selectedPokemon.instanceId);
                   }
                 }}
-                className="pr-btn-secondary px-3.5 py-2 text-xs"
+                className="pr-btn-secondary px-3.5 py-2 text-xs disabled:cursor-not-allowed disabled:opacity-45"
               >
                 <Swords className="h-4 w-4 text-[var(--pr-accent-crimson)]" aria-hidden="true" />
                 <span>Invia in Arena</span>

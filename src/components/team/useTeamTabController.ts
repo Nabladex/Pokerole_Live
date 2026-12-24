@@ -33,7 +33,10 @@ import {
   type RankUpResult,
 } from '../../engine';
 import type { GameData } from '../../hooks/useGameData';
-import { parseCombatantRef } from '../../services/roomHelpers';
+import {
+  normalizeArenaState,
+  parseCombatantRef,
+} from '../../services/roomHelpers';
 import { useGameStore } from '../../store/useGameStore';
 import { useRoomStore } from '../../store/useRoomStore';
 import type {
@@ -127,6 +130,10 @@ export function useTeamTabController(data: GameData) {
     : arena.lockManualPokedexAdd;
   const isPokedexAddLocked =
     Boolean(lockManualPokedexAdd) && isLive && roomRole !== 'master';
+  const isArenaIdleForLivePlayer =
+    isLive &&
+    roomRole !== 'master' &&
+    normalizeArenaState(roomDoc?.arena).battleStatus !== 'active';
   const [activeSubTab, setActiveSubTab] = useState<
     'squadra' | 'box' | 'uova' | 'compagni'
   >('squadra');
@@ -1636,6 +1643,7 @@ export function useTeamTabController(data: GameData) {
     roomCode,
     roomDoc,
     roomPlayerId,
+    isArenaIdleForLivePlayer,
     roomRole,
     selectedEvolutionReadiness,
     selectedPokemon,

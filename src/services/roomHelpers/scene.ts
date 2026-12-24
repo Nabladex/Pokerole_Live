@@ -151,6 +151,7 @@ export function applyBattleFormationInArena(
 
   return {
     ...normalizedArena,
+    battleStatus: 'active',
     attackerId: nextAttackerId,
     defenderId: nextDefenderId,
     ...(payload.activeNpcTrainerId !== undefined
@@ -504,6 +505,7 @@ export function mergeSnapshotIntoRoomDoc(
     arena: normalizeArenaState({
       ...current.arena,
       ...restoredMasterBattleOptions,
+      battleStatus: undefined,
       attackerId: safeAttackerId,
       defenderId: safeDefenderId,
       round: 1,

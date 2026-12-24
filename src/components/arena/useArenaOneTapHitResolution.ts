@@ -227,7 +227,11 @@ export function useArenaOneTapHitResolution({
       setActionIncrementedForRoll(false);
       setPostMoveAppliedForRoll(true);
       setHitResolved(true);
-      patchLiveBattle({ damageApplied: true, effectsApplied: true });
+      await patchLiveBattle({
+        damageApplied: true,
+        effectsApplied: true,
+        hitResolved: true,
+      });
       return;
     }
 
@@ -890,7 +894,11 @@ export function useArenaOneTapHitResolution({
       setActionIncrementedForRoll(false);
       setPostMoveAppliedForRoll(true);
       setHitResolved(true);
-      patchLiveBattle({ damageApplied: true, effectsApplied: true });
+      await patchLiveBattle({
+        damageApplied: true,
+        effectsApplied: true,
+        hitResolved: true,
+      });
       return;
     }
 
@@ -1556,12 +1564,13 @@ export function useArenaOneTapHitResolution({
 
     setPostMoveAppliedForRoll(true);
     setHitResolved(true);
-    patchLiveBattle({
+    await patchLiveBattle({
       ...(rolledDamageNow && resolvedDamage
         ? { damageResult: resolvedDamage }
         : {}),
       damageApplied: true,
       effectsApplied: true,
+      hitResolved: true,
     });
     } finally {
       resolveHitInFlightRef.current = false;

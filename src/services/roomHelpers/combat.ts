@@ -73,6 +73,7 @@ import {
   DEFAULT_ROOM_PLAYER_MONEY,
   buildRoomCombatants,
   createClearedBattlefield,
+  createEmptyLiveBattle,
   generatePatchId,
   makeCombatantRef,
   makeLocalLogEntry,
@@ -881,6 +882,7 @@ export function deployNpcReplacementInRoomDoc(
   const baseArena: ArenaState = {
     ...normalizedDoc.arena,
     ...(payload.arenaPatch ?? {}),
+    battleStatus: 'active',
     ...(syncedBattlefield ? { battlefield: syncedBattlefield } : {}),
     activeNpcTrainerId: payload.npcTrainerId,
     ...(payload.slot === 'attacker'
@@ -1104,6 +1106,9 @@ export function completeBattleWithRewardsInRoomDoc(
 
     nextArena = {
       ...nextArena,
+      battleStatus: 'idle',
+      attackerId: null,
+      defenderId: null,
       round: 1,
       attackerActionNumber: 1,
       defenderActionNumber: 1,
@@ -1111,13 +1116,16 @@ export function completeBattleWithRewardsInRoomDoc(
       defenderModifiers: {},
       attackerModifierChannels: {},
       defenderModifierChannels: {},
-      battlefield: createClearedBattlefield(nextArena.battlefield),
+      modifiersByRefId: {},
+      modifierChannelsByRefId: {},
+      battlefield: createClearedBattlefield(),
       turnTracker: createDefaultTurnTracker(1),
       pendingReaction: null,
       pendingReactions: [],
       pendingEntryAbilities: [],
       activeNpcTrainerId: null,
     };
+    firestoreFields.liveBattle = createEmptyLiveBattle(now);
   }
 
   const rewardParts: string[] = [];

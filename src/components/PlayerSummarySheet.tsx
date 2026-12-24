@@ -56,6 +56,8 @@ interface PlayerSummarySheetProps {
   onDepositToBox?: () => void;
   canDepositToBox?: boolean;
   isInArena?: boolean;
+  sendToArenaDisabled?: boolean;
+  sendToArenaTitle?: string;
   onSendToArena: () => void;
   onEdit: () => void;
 }
@@ -74,6 +76,8 @@ export function PlayerSummarySheet({
   onDepositToBox,
   canDepositToBox = true,
   isInArena = false,
+  sendToArenaDisabled = false,
+  sendToArenaTitle,
   onSendToArena,
   onEdit,
 }: PlayerSummarySheetProps) {
@@ -238,8 +242,10 @@ export function PlayerSummarySheet({
             )}
             <button
               type="button"
+              disabled={sendToArenaDisabled}
+              title={sendToArenaTitle}
               onClick={onSendToArena}
-              className="pr-btn-primary min-h-11 flex-1 text-sm sm:flex-none"
+              className="pr-btn-primary min-h-11 flex-1 text-sm disabled:cursor-not-allowed disabled:opacity-45 sm:flex-none"
             >
               <Swords className="h-4 w-4 shrink-0" aria-hidden="true" />
               Invia in Arena

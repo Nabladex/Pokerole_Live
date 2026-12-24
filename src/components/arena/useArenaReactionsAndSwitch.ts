@@ -310,13 +310,16 @@ export function useArenaReactionsAndSwitch({
       if (stickyWebDrop) {
         applyArenaMoveStatChange(side, 'dexterity', -1);
       }
-      patchLiveBattle({
-        accuracyResult: null,
-        reactionResult: null,
-        damageResult: null,
-        captureResult: null,
-      });
     }
+    void patchLiveBattle({
+      accuracyResult: null,
+      reactionResult: null,
+      damageResult: null,
+      damageApplied: false,
+      effectsApplied: false,
+      hitResolved: false,
+      captureResult: null,
+    });
   };
 
 
@@ -341,7 +344,12 @@ export function useArenaReactionsAndSwitch({
     );
     const defIgnoredPain = effectiveSceneIgnoredPain[prompt.defenderRefId] ?? 0;
 
+    const isSingle1v1Reaction = activePendingReactions.length <= 1;
     let payload: ResolvePendingReactionByIdInput;
+    let liveBattleSyncPatch: Partial<{
+      reactionResult: ReactionResult;
+      shieldActive: boolean;
+    }> | null = null;
     if (action === 'evasion' && targetMon && targetSp && promptAtkSp && moveObj) {
       const targetMods =
         activeArena.modifiersByRefId?.[prompt.defenderRefId] ??
@@ -377,6 +385,9 @@ export function useArenaReactionsAndSwitch({
         );
         return;
       }
+      if (isSingle1v1Reaction) {
+        liveBattleSyncPatch = { reactionResult: res };
+      }
       payload = {
         promptId: prompt.id,
         batchId: prompt.batchId,
@@ -402,6 +413,9 @@ export function useArenaReactionsAndSwitch({
             .find((m): m is MoveData => Boolean(m?.isShield))
         : undefined;
       const reduction = defShieldMove?.shieldReduction ?? 3;
+      if (isSingle1v1Reaction) {
+        liveBattleSyncPatch = { shieldActive: true };
+      }
       payload = {
         promptId: prompt.id,
         batchId: prompt.batchId,
@@ -438,6 +452,9 @@ export function useArenaReactionsAndSwitch({
       void resolveRoomPendingReactionById(payload);
     } else {
       resolveArenaPendingReactionById(payload);
+    }
+    if (liveBattleSyncPatch) {
+      void patchLiveBattle(liveBattleSyncPatch);
     }
   };
 
@@ -476,7 +493,12 @@ export function useArenaReactionsAndSwitch({
     );
     const defIgnoredPain = effectiveSceneIgnoredPain[prompt.defenderRefId] ?? 0;
 
+    const isSingle1v1Reaction = activePendingReactions.length <= 1;
     let payload: ResolvePendingReactionByIdInput;
+    let liveBattleSyncPatch: Partial<{
+      reactionResult: ReactionResult;
+      shieldActive: boolean;
+    }> | null = null;
     if (
       (choice === 'dodge' || choice === 'clash') &&
       targetMon &&
@@ -535,6 +557,9 @@ export function useArenaReactionsAndSwitch({
           `${targetMon.nickname} non può usare ${choice === 'dodge' ? 'Schivata' : 'Contrasto'}: ${res.blockedReason ?? res.summaryText}`,
         );
         return;
+      }
+      if (isSingle1v1Reaction) {
+        liveBattleSyncPatch = { reactionResult: res };
       }
 
       const clashNotes: string[] = [];
@@ -605,6 +630,31 @@ export function useArenaReactionsAndSwitch({
         reactionMove.id === 'detect' ||
         reactionMove.id === 'spiky-shield' ||
         reactionMove.id === 'kings-shield';
+      if (isSingle1v1Reaction) {
+        if (isProtect) {
+          liveBattleSyncPatch = {
+            reactionResult: {
+              allowed: true,
+              reactionType: 'evasion',
+              dicePool: 0,
+              diceRoll: {
+                dice: [],
+                successes: 0,
+                diceCount: 0,
+              },
+              removedSuccesses: 0,
+              netSuccesses: 0,
+              neededSuccesses: 0,
+              succeeded: true,
+              clashDamageToDefender: 0,
+              clashDamageToAttacker: 0,
+              summaryText: `${reactionMove.nameIt} blocca l'attacco!`,
+            },
+          };
+        } else if (reduction > 0) {
+          liveBattleSyncPatch = { shieldActive: true };
+        }
+      }
       payload = {
         promptId: prompt.id,
         batchId: prompt.batchId,
@@ -647,6 +697,9 @@ export function useArenaReactionsAndSwitch({
       void resolveRoomPendingReactionById(payload);
     } else {
       resolveArenaPendingReactionById(payload);
+    }
+    if (liveBattleSyncPatch) {
+      void patchLiveBattle(liveBattleSyncPatch);
     }
   };
 
