@@ -1,0 +1,698 @@
+import {
+  Trash2,
+  X,
+} from 'lucide-react';
+import {
+  STATUS_LABELS_IT,
+  calculateDerivedStats,
+} from '../../engine';
+import {
+  getTypeRedirectAbility,
+  hasTelepathyAbility,
+} from '../../engine/abilities';
+import type {
+  BattleSide,
+  PokemonType,
+} from '../../types';
+import {
+  D6SuccessIcon,
+  HpHeartIcon,
+  StatusIcon,
+  WillShieldIcon,
+} from '../icons';
+import { PokemonSprite } from '../PokemonSprite';
+import { RankBadge } from '../RankBadge';
+import { TypeBadge } from '../TypeBadge';
+import {
+  formatCombatantDisplayName,
+  resolveCombatantOwnerBadge,
+} from './helpers';
+import type { MasterUiCtx } from './masterUiTypes';
+
+export function ArenaBattleHud({ ctx }: { ctx: MasterUiCtx }) {
+  const {
+    data,
+    trainer,
+    clearCombatLog,
+    clearRoomLog,
+    isLive,
+    activeDefenseMode,
+    activeArena,
+    activeBattlefield,
+    activeNpcRoster,
+    roomCombatants,
+    attacker,
+    defender,
+    attackerRefId,
+    defenderRefId,
+    attackerSpecies,
+    defenderSpecies,
+    activeTurnTracker,
+    activeTurnEntry,
+    showCombatLogDrawer,
+    setShowCombatLogDrawer,
+    combatantsById,
+    battleSides,
+    activeRedirections,
+    resolvedMoveTargets,
+    attackerDerived,
+    defenderDerived,
+    handleRemoveSlotFromSide,
+    handleSelectSlotAsAttacker,
+    handleToggleManualTarget,
+  } = ctx;
+
+  return (
+    <>
+      {/* IL CAMPO — Battle HUD Videogioco (1v1 / 2v2 / Orda con badge Allenatore/PNG/Selvatico e selezione 1-clic) */}
+      <section
+        aria-label="Il Campo di Battaglia"
+        className="space-y-3 rounded-2xl border border-[var(--pr-border)] bg-gradient-to-b from-[var(--pr-surface)] to-[var(--pr-surface-inset)] p-4 shadow-sm"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <span className="text-xs font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
+              🏟️ Il Campo
+            </span>
+            <span className="rounded-full border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-2 py-0.5 text-[10px] font-semibold text-[var(--pr-text-muted)]">
+              {battleSides.format === '1v1'
+                ? '1v1'
+                : battleSides.format === '2v2'
+                  ? '2v2'
+                  : `Orda (${battleSides.allySideIds.length} vs ${battleSides.foeSideIds.length})`}
+            </span>
+          </div>
+          <span className="text-[11px] text-[var(--pr-text-muted)]">
+            Tocca una card per metterla subito{' '}
+            <strong className="text-[var(--pr-accent-gold)]">🎯 In azione</strong>
+          </span>
+        </div>
+
+        {battleSides.format === '1v1' &&
+        battleSides.allySideIds.length <= 1 &&
+        battleSides.foeSideIds.length <= 1 ? (
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+            {(
+              [
+                {
+                  side: 'attacker' as const,
+                  pkmn: attacker,
+                  refId: attackerRefId,
+                  derived: attackerDerived,
+                  sp: attackerSpecies,
+                },
+                {
+                  side: 'defender' as const,
+                  pkmn: defender,
+                  refId: defenderRefId,
+                  derived: defenderDerived,
+                  sp: defenderSpecies,
+                },
+              ] as const
+            ).map((slot) => {
+              const isActing = slot.side === 'attacker';
+              const ownerBadge = resolveCombatantOwnerBadge({
+                pkmn: slot.pkmn,
+                refId: slot.refId,
+                isLive,
+                roomCombatants,
+                npcRoster: activeNpcRoster,
+                activeNpcTrainerId: activeArena.activeNpcTrainerId,
+                localTrainerName: trainer.name.trim() || 'Allenatore',
+              });
+              const displayName = formatCombatantDisplayName(
+                slot.pkmn,
+                ownerBadge.kind === 'npc',
+              );
+              const maxHp = Math.max(
+                1,
+                slot.derived?.maxHp ?? slot.pkmn?.currentHp ?? 1,
+              );
+              const hp = slot.pkmn?.currentHp ?? 0;
+              const hpPct = Math.max(
+                0,
+                Math.min(100, Math.round((hp / maxHp) * 100)),
+              );
+              const isKo = Boolean(slot.pkmn && hp <= 0);
+              const isTurnActive = Boolean(
+                activeTurnTracker.active &&
+                  activeTurnEntry &&
+                  slot.refId &&
+                  activeTurnEntry.refId === slot.refId &&
+                  !isKo,
+              );
+              const canFocus = Boolean(!isActing && slot.refId);
+              const slotTransform =
+                slot.side === 'attacker'
+                  ? activeBattlefield.attackerTransform
+                  : activeBattlefield.defenderTransform;
+              const hudTypes: PokemonType[] =
+                slotTransform?.kind === 'terastallize' && slotTransform.teraType
+                  ? [slotTransform.teraType]
+                  : slot.pkmn?.transformedState?.copiedTypes?.length
+                    ? slot.pkmn.transformedState.copiedTypes
+                    : (slot.sp?.types ?? []);
+
+              return (
+                <div
+                  key={`hud-1v1-${slot.side}`}
+                  className={`flex flex-col justify-between gap-2.5 rounded-2xl border p-3.5 transition-all ${
+                    isActing
+                      ? 'border-[var(--pr-accent-gold)] bg-[var(--pr-accent-gold)]/10 ring-2 ring-[var(--pr-accent-gold)]/40'
+                      : `border-[var(--pr-border)] bg-[var(--pr-surface)] ${canFocus ? 'hover:border-[var(--pr-accent-teal)]/70 hover:bg-[var(--pr-surface-hover)]' : ''}`
+                  }`}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-1.5">
+                    <div
+                      onClick={() => {
+                        if (canFocus && slot.refId) {
+                          handleSelectSlotAsAttacker(slot.refId);
+                        }
+                      }}
+                      role={canFocus ? 'button' : undefined}
+                      tabIndex={canFocus ? 0 : undefined}
+                      onKeyDown={(e) => {
+                        if (
+                          canFocus &&
+                          slot.refId &&
+                          (e.key === 'Enter' || e.key === ' ')
+                        ) {
+                          e.preventDefault();
+                          handleSelectSlotAsAttacker(slot.refId);
+                        }
+                      }}
+                      className={`flex flex-1 flex-wrap items-center justify-between gap-1.5 ${
+                        canFocus ? 'cursor-pointer' : ''
+                      }`}
+                    >
+                      <span
+                        className={`rounded-md px-2 py-0.5 text-[11px] font-bold tracking-wide ${
+                          ownerBadge.kind === 'npc'
+                            ? 'border border-[var(--pr-accent-violet)]/45 bg-[var(--pr-accent-violet)]/20 text-[var(--pr-accent-violet)]'
+                            : ownerBadge.kind === 'wild'
+                              ? 'border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/20 text-[var(--pr-accent-gold)]'
+                              : 'border border-[var(--pr-accent-sky)]/45 bg-[var(--pr-accent-sky)]/20 text-[var(--pr-accent-sky)]'
+                        }`}
+                      >
+                        {ownerBadge.kind === 'npc'
+                          ? `🎭 ${ownerBadge.label}`
+                          : ownerBadge.kind === 'wild'
+                            ? '🌿 Selvatico'
+                            : `👤 ${ownerBadge.label}`}
+                      </span>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {isTurnActive && (
+                          <span className="rounded-full border border-[var(--pr-accent-emerald)]/60 bg-[var(--pr-accent-emerald)]/20 px-2 py-0.5 text-[10px] font-bold text-[var(--pr-accent-emerald)]">
+                            ▶ DI TURNO
+                          </span>
+                        )}
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                            isActing
+                              ? 'bg-[var(--pr-accent-gold)] text-[var(--pr-on-accent)]'
+                              : 'border border-[var(--pr-accent-teal)]/50 bg-[var(--pr-accent-teal)]/15 text-[var(--pr-accent-teal)]'
+                          }`}
+                        >
+                          {isActing ? '🎯 In azione' : '⊕ Bersaglio'}
+                        </span>
+                      </div>
+                    </div>
+                    {canFocus && slot.refId && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (slot.refId) {
+                            handleSelectSlotAsAttacker(slot.refId);
+                          }
+                        }}
+                        className="shrink-0 rounded-md border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/15 px-2 py-0.5 text-[10px] font-bold text-[var(--pr-accent-gold)] hover:bg-[var(--pr-accent-gold)]/90 hover:text-[var(--pr-on-accent)]"
+                      >
+                        Usa ora
+                      </button>
+                    )}
+                  </div>
+
+                  {slot.pkmn && slot.sp ? (
+                    <>
+                      <div className="flex items-center justify-between gap-3">
+                        <div className="flex min-w-0 items-center gap-2.5">
+                          <PokemonSprite
+                            species={
+                              slot.pkmn.transformedState
+                                ? (data.speciesMap[
+                                    slot.pkmn.transformedState.copiedSpeciesId
+                                  ] ?? slot.sp)
+                                : slot.sp
+                            }
+                            typeChart={data.typeChart}
+                            size="md"
+                          />
+                          <div className="min-w-0">
+                            <div className="font-display truncate text-base font-bold text-[var(--pr-text)]">
+                              {displayName}
+                              {isKo && (
+                                <span className="ml-1.5 rounded bg-[var(--pr-accent-crimson)]/25 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-crimson)]">
+                                  KO
+                                </span>
+                              )}
+                            </div>
+                            <div className="mt-0.5 flex flex-wrap items-center gap-1">
+                              {hudTypes.map((t) => (
+                                <TypeBadge
+                                  key={`${slot.side}-hud-t-${t}`}
+                                  type={t}
+                                  typeChart={data.typeChart}
+                                  size="sm"
+                                />
+                              ))}
+                              <RankBadge rank={slot.pkmn.rank} />
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="shrink-0 text-right">
+                          <div className="font-mono-num inline-flex items-center justify-end gap-1 text-xs font-bold text-[var(--pr-text)]">
+                            <HpHeartIcon size={13} className="text-[var(--pr-accent-crimson)]" />
+                            <span>
+                              {hp}/{maxHp} PS
+                            </span>
+                          </div>
+                          <div className="font-mono-num flex items-center justify-end gap-1 text-[11px] font-semibold text-[var(--pr-accent-violet)]">
+                            <WillShieldIcon size={12} className="text-[var(--pr-accent-violet)]" />
+                            <span>
+                              {slot.pkmn.currentWill}/{slot.derived?.maxWill ?? 0}{' '}
+                              PV
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="space-y-1">
+                        <div className="pr-hp-track">
+                          <div
+                            className="pr-hp-fill"
+                            style={{
+                              width: `${hpPct}%`,
+                              backgroundColor:
+                                hpPct <= 25
+                                  ? 'var(--pr-hp-low)'
+                                  : hpPct <= 50
+                                    ? 'var(--pr-hp-mid)'
+                                    : 'var(--pr-hp-high)',
+                            }}
+                          />
+                        </div>
+                        {(slot.pkmn.statuses.length > 0 ||
+                          slot.pkmn.flinched ||
+                          (slot.pkmn.substituteHp ?? 0) > 0) && (
+                          <div className="flex flex-wrap gap-1 pt-0.5">
+                            {slot.pkmn.statuses.map((st) => (
+                              <span
+                                key={`${slot.side}-st-${st.id}`}
+                                className="inline-flex items-center gap-1 rounded bg-[var(--pr-accent-violet)]/20 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-violet)]"
+                              >
+                                <StatusIcon status={st.id} size={11} />
+                                <span>{STATUS_LABELS_IT[st.id]}</span>
+                              </span>
+                            ))}
+                            {slot.pkmn.flinched && (
+                              <span className="inline-flex items-center gap-1 rounded bg-[var(--pr-accent-crimson)]/20 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-crimson)]">
+                                <StatusIcon status="flinch" size={11} />
+                                <span>Tentennamento</span>
+                              </span>
+                            )}
+                            {(slot.pkmn.substituteHp ?? 0) > 0 && (
+                              <span className="rounded bg-[var(--pr-accent-sky)]/20 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-sky)]">
+                                🧸 Sostituto ({slot.pkmn.substituteHp} PS)
+                              </span>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    </>
+                  ) : (
+                    <p className="py-3 text-xs text-[var(--pr-text-muted)]">
+                      Nessun Pokémon schierato. Vai su{' '}
+                      <strong>🔄 Cambio &amp; Schieramento</strong>.
+                    </p>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+            {(
+              [
+                {
+                  side: 'ally' as BattleSide,
+                  title: 'Lato Alleati',
+                  ids: battleSides.allySideIds,
+                  borderClass: 'border-[var(--pr-accent-sky)]/30',
+                  headerClass: 'text-[var(--pr-accent-sky)]',
+                },
+                {
+                  side: 'foe' as BattleSide,
+                  title: 'Lato Avversari / Orda',
+                  ids: battleSides.foeSideIds,
+                  borderClass: 'border-[var(--pr-accent-crimson)]/30',
+                  headerClass: 'text-[var(--pr-accent-crimson)]',
+                },
+              ] as const
+            ).map((column) => (
+              <div
+                key={`hud-multi-${column.side}`}
+                className={`space-y-2 rounded-xl border ${column.borderClass} bg-[var(--pr-surface-inset)]/80 p-2.5`}
+              >
+                <div
+                  className={`flex items-center justify-between text-[11px] font-bold uppercase tracking-wider ${column.headerClass}`}
+                >
+                  <span>{column.title}</span>
+                  <span>{column.ids.length} in campo</span>
+                </div>
+                {column.ids.length === 0 ? (
+                  <p className="text-[11px] text-[var(--pr-text-muted)]">
+                    Nessun combattente schierato su questo lato.
+                  </p>
+                ) : (
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    {column.ids.map((slotRefId) => {
+                      const mon = combatantsById[slotRefId];
+                      if (!mon) return null;
+                      const sp = data.speciesMap[mon.speciesId];
+                      const derived = sp
+                        ? calculateDerivedStats(mon, sp, activeDefenseMode)
+                        : null;
+                      const maxHp = Math.max(1, derived?.maxHp ?? mon.currentHp);
+                      const hpPct = Math.max(
+                        0,
+                        Math.min(100, Math.round((mon.currentHp / maxHp) * 100)),
+                      );
+                      const isCurrentAttacker = slotRefId === attackerRefId;
+                      const isCurrentTarget =
+                        resolvedMoveTargets?.targetRefIds.includes(slotRefId) ??
+                        false;
+                      const slotOwnerBadge = resolveCombatantOwnerBadge({
+                        pkmn: mon,
+                        refId: slotRefId,
+                        isLive,
+                        roomCombatants,
+                        npcRoster: activeNpcRoster,
+                        activeNpcTrainerId: activeArena.activeNpcTrainerId,
+                        localTrainerName: trainer.name.trim() || 'Allenatore',
+                      });
+                      const slotDisplayName = formatCombatantDisplayName(
+                        mon,
+                        slotOwnerBadge.kind === 'npc',
+                      );
+                      const slotRedirs = activeRedirections.filter(
+                        (r) => r.refId === slotRefId,
+                      );
+                      const redirectAbility = getTypeRedirectAbility(mon);
+                      const telepathy = hasTelepathyAbility(mon);
+                      const isKo = mon.currentHp <= 0;
+                      const isTurnActive = Boolean(
+                        activeTurnTracker.active &&
+                          activeTurnEntry &&
+                          activeTurnEntry.refId === slotRefId &&
+                          !isKo,
+                      );
+
+                      return (
+                        <div
+                          key={`hud-slot-${column.side}-${slotRefId}`}
+                          className={`flex flex-col justify-between gap-2 rounded-xl border p-2.5 transition-all ${
+                            isCurrentAttacker
+                              ? 'border-[var(--pr-accent-gold)] bg-[var(--pr-accent-gold)]/10 ring-2 ring-[var(--pr-accent-gold)]/40'
+                              : isCurrentTarget
+                                ? 'border-[var(--pr-accent-teal)] bg-[var(--pr-accent-teal)]/10 ring-2 ring-[var(--pr-accent-teal)]/35'
+                                : 'border-[var(--pr-border)] bg-[var(--pr-surface)]'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-1">
+                            <div className="flex min-w-0 flex-wrap items-center gap-1">
+                              <span
+                                className={`truncate rounded px-1.5 py-0.5 text-[10px] font-bold ${
+                                  slotOwnerBadge.kind === 'npc'
+                                    ? 'bg-[var(--pr-accent-violet)]/20 text-[var(--pr-accent-violet)]'
+                                    : slotOwnerBadge.kind === 'wild'
+                                      ? 'bg-[var(--pr-accent-gold)]/20 text-[var(--pr-accent-gold)]'
+                                      : 'bg-[var(--pr-accent-sky)]/20 text-[var(--pr-accent-sky)]'
+                                }`}
+                              >
+                                {slotOwnerBadge.kind === 'npc'
+                                  ? `🎭 ${slotOwnerBadge.label}`
+                                  : slotOwnerBadge.kind === 'wild'
+                                    ? '🌿 Selvatico'
+                                    : `👤 ${slotOwnerBadge.label}`}
+                              </span>
+                              {isTurnActive && (
+                                <span className="shrink-0 rounded-full border border-[var(--pr-accent-emerald)]/60 bg-[var(--pr-accent-emerald)]/20 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-emerald)]">
+                                  ▶ DI TURNO
+                                </span>
+                              )}
+                            </div>
+                            <button
+                              type="button"
+                              title="Rimuovi dallo schieramento"
+                              aria-label={`Rimuovi ${slotDisplayName} dallo schieramento`}
+                              onClick={() =>
+                                handleRemoveSlotFromSide(column.side, slotRefId)
+                              }
+                              className="rounded p-0.5 text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]"
+                            >
+                              <X className="h-3.5 w-3.5" aria-hidden="true" />
+                            </button>
+                          </div>
+
+                          <div className="flex items-center gap-2">
+                            {sp && (
+                              <PokemonSprite
+                                species={
+                                  mon.transformedState
+                                    ? (data.speciesMap[
+                                        mon.transformedState.copiedSpeciesId
+                                      ] ?? sp)
+                                    : sp
+                                }
+                                size="sm"
+                              />
+                            )}
+                            <div className="min-w-0">
+                              <div className="font-display truncate text-xs font-bold text-[var(--pr-text)]">
+                                {slotDisplayName}
+                              </div>
+                              <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-[var(--pr-text-muted)]">
+                                <span className="font-mono-num inline-flex items-center gap-0.5">
+                                  <HpHeartIcon size={10} className="text-[var(--pr-accent-crimson)]" />
+                                  {mon.currentHp}/{maxHp} PS
+                                </span>
+                                <span className="font-mono-num inline-flex items-center gap-0.5 text-[var(--pr-accent-violet)]">
+                                  <WillShieldIcon size={10} className="text-[var(--pr-accent-violet)]" />
+                                  {mon.currentWill} PV
+                                </span>
+                                {mon.statuses.slice(0, 2).map((st) => (
+                                  <span
+                                    key={st.id}
+                                    title={STATUS_LABELS_IT[st.id]}
+                                    className="inline-flex items-center gap-0.5 rounded bg-[var(--pr-accent-violet)]/20 px-1 py-0.5 text-[9px] font-bold text-[var(--pr-accent-violet)]"
+                                  >
+                                    <StatusIcon status={st.id} size={10} />
+                                    {STATUS_LABELS_IT[st.id]}
+                                  </span>
+                                ))}
+                                {mon.statuses.length > 2 && (
+                                  <span
+                                    title={mon.statuses
+                                      .map((s) => STATUS_LABELS_IT[s.id])
+                                      .join(', ')}
+                                    className="inline-flex items-center rounded bg-[var(--pr-accent-violet)]/25 px-1 py-0.5 text-[9px] font-bold text-[var(--pr-accent-violet)]"
+                                  >
+                                    +{mon.statuses.length - 2}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="pr-hp-track">
+                            <div
+                              className="pr-hp-fill"
+                              style={{
+                                width: `${hpPct}%`,
+                                backgroundColor:
+                                  hpPct <= 25
+                                    ? 'var(--pr-hp-low)'
+                                    : hpPct <= 50
+                                      ? 'var(--pr-hp-mid)'
+                                      : 'var(--pr-hp-high)',
+                              }}
+                            />
+                          </div>
+
+                          {(isKo ||
+                            slotRedirs.length > 0 ||
+                            telepathy ||
+                            redirectAbility) && (
+                            <div className="flex flex-wrap gap-1">
+                              {isKo && (
+                                <span className="rounded bg-[var(--pr-accent-crimson)]/25 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-crimson)]">
+                                  💀 KO
+                                </span>
+                              )}
+                              {slotRedirs.map((r) => (
+                                <span
+                                  key={`hud-r-${r.refId}-${r.kind}`}
+                                  className="rounded bg-[var(--pr-accent-gold)]/25 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-gold)]"
+                                >
+                                  {r.kind === 'follow_me'
+                                    ? '📣 Sonoqui'
+                                    : r.kind === 'rage_powder'
+                                      ? '🍄 Polverabbia'
+                                      : '🛡️ Fai da Scudo'}
+                                </span>
+                              ))}
+                              {telepathy && (
+                                <span className="rounded bg-[var(--pr-accent-violet)]/20 px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-violet)]">
+                                  🧠 Telepatia
+                                </span>
+                              )}
+                              {redirectAbility === 'lightning-rod' && (
+                                <span className="rounded bg-[var(--pr-accent-gold)]/20 px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-gold)]">
+                                  ⚡ Parafulmine
+                                </span>
+                              )}
+                              {redirectAbility === 'storm-drain' && (
+                                <span className="rounded bg-[var(--pr-accent-sky)]/20 px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-sky)]">
+                                  💧 Acquascolo
+                                </span>
+                              )}
+                            </div>
+                          )}
+
+                          <div className="flex flex-wrap items-center gap-1 pt-0.5">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleSelectSlotAsAttacker(slotRefId)
+                              }
+                              className={`flex-1 rounded-md border px-2 py-1 text-[10px] font-bold transition-colors ${
+                                isCurrentAttacker
+                                  ? 'border-[var(--pr-accent-gold)] bg-[var(--pr-accent-gold)] text-[var(--pr-on-accent)]'
+                                  : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]'
+                              }`}
+                            >
+                              {isCurrentAttacker
+                                ? '🎯 In azione'
+                                : '🎯 Metti in azione'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleToggleManualTarget(slotRefId)
+                              }
+                              className={`flex-1 rounded-md border px-2 py-1 text-[10px] font-bold transition-colors ${
+                                isCurrentTarget
+                                  ? 'border-[var(--pr-accent-emerald)] bg-[var(--pr-accent-emerald)]/25 text-[var(--pr-accent-emerald)]'
+                                  : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]'
+                              }`}
+                            >
+                              ⊕ Bersaglio
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {/* BOX DIALOGO / ULTIMO EVENTO + Cassetto Cronologia & Dadi */}
+      <section
+        aria-label="Ultimo evento e cronologia lotta"
+        className="pr-card px-4 py-3 text-xs"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="min-w-0 flex-1">
+            {activeArena.combatLog.length > 0 ? (
+              <p className="truncate text-[var(--pr-text)]">
+                <span className="font-mono-num mr-2 rounded bg-[var(--pr-surface-inset)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-gold)]">
+                  R{activeArena.combatLog[0].round}{' '}
+                  {activeArena.combatLog[0].timestamp}
+                </span>
+                <span>{activeArena.combatLog[0].text}</span>
+              </p>
+            ) : (
+              <p className="text-[var(--pr-text-muted)]">
+                Pronto alla lotta: seleziona una mossa in{' '}
+                <strong className="text-[var(--pr-text)]">⚔️ Lotta</strong> oppure
+                tocca un Pokémon sul campo per farlo agire.
+              </p>
+            )}
+          </div>
+          <div className="flex shrink-0 items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setShowCombatLogDrawer((v) => !v)}
+              aria-expanded={showCombatLogDrawer}
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                showCombatLogDrawer
+                  ? 'border-[var(--pr-accent-sky)]/60 bg-[var(--pr-accent-sky)]/20 text-[var(--pr-accent-sky)]'
+                  : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]'
+              }`}
+            >
+              <D6SuccessIcon size={14} />
+              <span>
+                Cronologia &amp; Dadi ({activeArena.combatLog.length})
+              </span>
+            </button>
+          </div>
+        </div>
+
+        {showCombatLogDrawer && (
+          <div className="mt-3 space-y-2 border-t border-[var(--pr-border)] pt-3">
+            <div className="flex items-center justify-between">
+              <span className="font-display text-[11px] font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
+                Registro di Lotta completo
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  if (isLive) void clearRoomLog();
+                  else clearCombatLog();
+                }}
+                className="inline-flex items-center gap-1 rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-2.5 py-1 text-[11px] text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)]"
+              >
+                <Trash2 className="h-3 w-3" aria-hidden="true" />
+                <span>Pulisci</span>
+              </button>
+            </div>
+            {activeArena.combatLog.length === 0 ? (
+              <p className="text-xs text-[var(--pr-text-muted)]">
+                Nessuna azione registrata in questo incontro.
+              </p>
+            ) : (
+              <ul className="max-h-56 space-y-1.5 overflow-y-auto pr-1 text-xs">
+                {activeArena.combatLog.map((entry) => (
+                  <li
+                    key={entry.id}
+                    className="pr-panel-inset flex items-start gap-2 px-3 py-1.5"
+                  >
+                    <span className="font-mono-num shrink-0 text-[11px] text-[var(--pr-text-muted)]">
+                      [R{entry.round}] {entry.timestamp}
+                    </span>
+                    <span className="text-[var(--pr-text)]">{entry.text}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
+      </section>
+    </>
+  );
+}

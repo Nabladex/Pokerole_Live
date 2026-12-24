@@ -1,0 +1,1863 @@
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Heart,
+  Plus,
+  Sparkles,
+  Swords,
+  Target,
+  X,
+} from 'lucide-react';
+import {
+  RANK_CONFIGS,
+  TERRAIN_LABELS_IT,
+  TRANSFORMATION_LABELS_IT,
+  activateDynamax,
+  activateMegaEvolution,
+  activateTerastallize,
+  applyDamageToPokemon,
+  checkOutOfRangeIntangibility,
+  createEmptyTransformation,
+  detectMoveMultiHit,
+  detectMoveTwoTurn,
+  detectTwoTurnMove,
+  doesMoveBypassSubstitute,
+  getEffectiveAbilityId,
+  getEffectiveMoveType,
+  getMorphosynchroInfo,
+  getMoveEffectivenessPreview,
+  getZMoveMaxEffects,
+  maintainMegaEvolution,
+  normalizeTrainer,
+  resolveMultiHitAttack,
+  rollMorphosynchroStatusCure,
+} from '../../engine';
+import { getCombatantSide } from '../../engine/multiBattle';
+import type {
+  MoveData,
+  PokemonInstance,
+  PokemonType,
+} from '../../types';
+import {
+  D6SuccessIcon,
+  MoveCategoryIcon,
+} from '../icons';
+import { DiceTray } from '../DiceTray';
+import { TypeBadge } from '../TypeBadge';
+import { formatCombatantDisplayName } from './helpers';
+import type { MasterUiCtx } from './masterUiTypes';
+
+export function MultiHitTwoTurnButton({ ctx }: { ctx: MasterUiCtx }) {
+  const {
+    data,
+    activeDefenseMode,
+    activeWeather,
+    activeArena,
+    activeBattlefield,
+    attacker,
+    defender,
+    attackerRefId,
+    defenderRefId,
+    attackerSpecies,
+    defenderSpecies,
+    effectiveAttackerActionNumber,
+    effectiveHoldBackHalf,
+    effectiveShieldActive,
+    effectiveExtraDice,
+    effectiveReactionResult,
+    attackerIgnoredPain,
+    selectedMove,
+    hitChecklist,
+    overrideOutOfRange,
+    resolveHitBusy,
+    mutateCombatantPokemon,
+    logCombatEvent,
+    applyHeldBerryCheck,
+    incrementCombatantActions,
+  } = ctx;
+
+  return (
+    <>
+            {selectedMove && detectMoveMultiHit(selectedMove) > 1 && attacker && attackerSpecies && defender && defenderSpecies && defenderRefId && (
+              <button
+                type="button"
+                disabled={resolveHitBusy}
+                onClick={() => {
+                  if (effectiveReactionResult?.succeeded) {
+                    logCombatEvent(
+                      'reaction',
+                      `Multi-Colpo ${selectedMove.nameIt} annullato dalla reazione riuscita di ${defender.nickname}!`,
+                    );
+                    return;
+                  }
+                  const attackerEffectiveAbility = getEffectiveAbilityId(attacker);
+                  if (defender.outOfRange) {
+                    const oorCheck = checkOutOfRangeIntangibility(
+                      defender,
+                      selectedMove,
+                      { attackerAbilityId: attackerEffectiveAbility },
+                    );
+                    if (!oorCheck.canHit && !overrideOutOfRange) {
+                      logCombatEvent(
+                        'attack',
+                        `🕳️ ${defender.nickname} è Fuori Tiro (${defender.outOfRange.moveNameIt}): Multi-Colpo ${selectedMove.nameIt} manca il bersaglio!`,
+                      );
+                      incrementCombatantActions(attackerRefId, 'attacker', 1);
+                      return;
+                    }
+                  }
+                  const defenderShieldMove = defender.knownMoveIds
+                    .map((id) => data.movesMap[id])
+                    .find((m): m is MoveData => Boolean(m?.isShield));
+                  const defenderShieldReduction = effectiveShieldActive
+                    ? (defenderShieldMove?.shieldReduction ?? 3)
+                    : 0;
+                  const bypassSubstitute = doesMoveBypassSubstitute(
+                    selectedMove,
+                    attacker,
+                    attackerEffectiveAbility,
+                  );
+                  const maxHits = detectMoveMultiHit(selectedMove);
+                  const res = resolveMultiHitAttack(
+                    {
+                      attacker,
+                      attackerSpecies,
+                      move: selectedMove,
+                      defender,
+                      actionNumber: effectiveAttackerActionNumber,
+                      defenseMode: activeDefenseMode,
+                      attackerModifiers: activeArena.attackerModifiers,
+                      ignoredPainSuccesses: attackerIgnoredPain,
+                      extraDice: effectiveExtraDice,
+                      weather: activeWeather,
+                      envChallenge: activeBattlefield.envChallenge,
+                    },
+                    {
+                      attacker,
+                      attackerSpecies,
+                      defender,
+                      defenderSpecies,
+                      move: selectedMove,
+                      defenseMode: activeDefenseMode,
+                      attackerModifiers: activeArena.attackerModifiers,
+                      defenderModifiers: activeArena.defenderModifiers,
+                      ignoredPainSuccesses: attackerIgnoredPain,
+                      holdBackHalf: effectiveHoldBackHalf,
+                      shieldReduction: defenderShieldReduction,
+                      weather: activeWeather,
+                      terrain: activeBattlefield.terrain,
+                      defenderScreens: activeBattlefield.defenderScreens,
+                      attackerTransform: activeBattlefield.attackerTransform,
+                      defenderTransform: activeBattlefield.defenderTransform,
+                      defenderCover: activeBattlefield.defenderCover,
+                      envChallenge: activeBattlefield.envChallenge,
+                      itemsMap: data.itemsMap,
+                    },
+                    maxHits,
+                    data.typeChart,
+                  );
+                  incrementCombatantActions(attackerRefId, 'attacker', res.hitsAttempted);
+                  const extraNotes: string[] = [];
+                  if (res.totalDamage > 0) {
+                    const applied = applyDamageToPokemon(
+                      defender,
+                      defenderSpecies,
+                      res.totalDamage,
+                      activeDefenseMode,
+                      { itemsMap: data.itemsMap, bypassSubstitute },
+                    );
+                    if (applied.survivalNoteIt) {
+                      extraNotes.push(applied.survivalNoteIt);
+                    }
+                    let nextDef = applied.updatedPokemon;
+                    if (hitChecklist.applyContactAndBerries) {
+                      const berry = applyHeldBerryCheck(nextDef, defenderSpecies);
+                      if (berry.logText) extraNotes.push(berry.logText);
+                      nextDef = berry.pokemon;
+                    }
+                    mutateCombatantPokemon(defenderRefId, nextDef);
+                  }
+                  logCombatEvent(
+                    'attack',
+                    `Multi-Colpo ${selectedMove.nameIt} (×${res.hitsAttempted}): ${res.hitsLanded} colpi a segno, ${res.totalDamage} danni totali. ${res.perHitLogs.join(' | ')}${
+                      extraNotes.length > 0 ? ` • ${extraNotes.join(' • ')}` : ''
+                    }`,
+                  );
+                }}
+                className="w-full rounded-lg bg-[var(--pr-accent-crimson)] px-2.5 py-1.5 text-xs font-bold text-white hover:bg-[var(--pr-accent-crimson-hover)] disabled:cursor-not-allowed disabled:opacity-45"
+              >
+                Risolvi Multi-Colpo ({selectedMove.nameIt} ×
+                {detectMoveMultiHit(selectedMove)})
+              </button>
+            )}
+    </>
+  );
+}
+
+export function MasterFightTab({ ctx }: { ctx: MasterUiCtx }) {
+  const {
+    data,
+    trainer,
+    updateTrainer,
+    isLive,
+    activeDefenseMode,
+    activeWeather,
+    activeArena,
+    masterBattleOptions,
+    activeBattlefield,
+    patchBattlefield,
+    attacker,
+    defender,
+    attackerRefId,
+    defenderRefId,
+    attackerSpecies,
+    defenderSpecies,
+    combatDisobedienceInfo,
+    effectiveHoldBackHalf,
+    effectiveShieldActive,
+    effectiveExtraDice,
+    effectiveAccuracyResult,
+    effectiveReactionResult,
+    effectiveDamageResult,
+    effectiveDamageApplied,
+    effectiveEffectsApplied,
+    attackerIgnoredPain,
+    activeMoveId,
+    activeClashMoveId,
+    setClashMoveId,
+    selectedMove,
+    hitChecklist,
+    setHitChecklist,
+    hitResolved,
+    setHitResolved,
+    showHitExceptions,
+    setShowHitExceptions,
+    setWillSpentForRoll,
+    skipTwoTurnCharge,
+    setSkipTwoTurnCharge,
+    overrideOutOfRange,
+    setOverrideOutOfRange,
+    terrainRoundsLeft,
+    teraSelect,
+    setTeraSelect,
+    useZMoveNext,
+    setUseZMoveNext,
+    manualTargetIds,
+    setManualTargetIds,
+    lastMultiHitSummary,
+    setLastMultiHitSummary,
+    resolveHitBusy,
+    clashDamageApplied,
+    combatantsById,
+    battleSides,
+    resolvedMoveTargets,
+    activePendingReactions,
+    attackerDerived,
+    moveEffectivenessPreview,
+    selectedMoveFormulaPills,
+    accuracyPreview,
+    damagePreview,
+    attackerHeldWarnings,
+    mutateCombatantPokemon,
+    logCombatEvent,
+    patchLiveBattle,
+    clearActivePendingReaction,
+    handleToggleManualTarget,
+    handleSpendWillForPain,
+    handleRollAccuracy,
+    handleRollDamageOnly,
+    handleReaction,
+    handleApplyClashDamage,
+    handleResolveHitOneTap,
+    handleApplyDamage,
+    handleApplyMoveEffects,
+    handleRollCombatDisobedience,
+  } = ctx;
+
+  return (
+    <>
+      {selectedMove &&
+        (detectMoveMultiHit(selectedMove) > 1 ||
+          Boolean(detectMoveTwoTurn(selectedMove))) && (
+          <details open className="rounded-2xl border border-[var(--pr-border)] bg-[var(--pr-surface)] px-4 py-3 text-xs">
+        <summary className="flex cursor-pointer flex-wrap items-center justify-between gap-2 font-bold text-[var(--pr-text)]">
+          <span>
+            Combattimento Avanzato — Campo, Barriere, Trappole, Reazioni &amp; Fuga
+          </span>
+          <span className="text-[11px] font-normal text-[var(--pr-text-muted)]">
+            {TERRAIN_LABELS_IT[activeBattlefield.terrain]}
+            {activeBattlefield.terrain !== 'none' && terrainRoundsLeft > 0
+              ? ` (${terrainRoundsLeft}R)`
+              : ''}
+            {(activeBattlefield.attackerTailwindRounds ?? 0) > 0
+              ? ` • 🍃 Ventoincoda Att. (${activeBattlefield.attackerTailwindRounds} Rnd)`
+              : ''}
+            {(activeBattlefield.defenderTailwindRounds ?? 0) > 0
+              ? ` • 🍃 Ventoincoda Dif. (${activeBattlefield.defenderTailwindRounds} Rnd)`
+              : ''}
+            {activeBattlefield.attackerScreens.length +
+              activeBattlefield.defenderScreens.length >
+            0
+              ? ` • Barriere: ${
+                  activeBattlefield.attackerScreens.length +
+                  activeBattlefield.defenderScreens.length
+                }`
+              : ''}
+            {activeBattlefield.defenderHazards.length > 0
+              ? ` • Trappole: ${activeBattlefield.defenderHazards.length}`
+              : ''}
+          </span>
+        </summary>
+
+            <div className="mt-3 grid grid-cols-1 gap-3 border-t border-[var(--pr-border)] pt-3 md:grid-cols-2">
+              <div className="space-y-2 rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] p-3 md:col-span-2">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
+                  Azioni Speciali (Multi-Colpo / 2 Turni / Reazioni / Fuga)
+                </div>
+                <MultiHitTwoTurnButton ctx={ctx} />
+              </div>
+            </div>
+          </details>
+        )}
+
+      {/* Blocco 1 (alpha-1.0.S): Trasformazioni in Lotta & Morfosintonia */}
+      {attacker && attackerSpecies && attackerRefId && (
+        <details className="rounded-2xl border border-[var(--pr-accent-violet)]/30 bg-[var(--pr-surface)] px-4 py-3 text-xs">
+          <summary className="flex cursor-pointer flex-wrap items-center justify-between gap-2 font-bold text-[var(--pr-accent-violet)]">
+            <span>
+              Trasformazioni &amp; Morfosintonia — Mega, Dynamax/Gigamax, Tera,
+              Mossa Z
+            </span>
+            <span className="text-[11px] font-normal text-[var(--pr-text-muted)]">
+              {TRANSFORMATION_LABELS_IT[
+                activeBattlefield.attackerTransform?.kind ?? 'none'
+              ]}
+              {activeBattlefield.attackerTransform?.roundsRemaining
+                ? ` (${activeBattlefield.attackerTransform.roundsRemaining}R)`
+                : ''}
+              {activeBattlefield.attackerTransform?.teraType
+                ? ` [${activeBattlefield.attackerTransform.teraType}]`
+                : ''}
+            </span>
+          </summary>
+
+          <div className="mt-3 grid grid-cols-1 gap-3 border-t border-[var(--pr-border)] pt-3 md:grid-cols-3">
+            {/* Mega & Dynamax */}
+            <div className="space-y-2 rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] p-3">
+              <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
+                <span>Megaevoluzione &amp; Dynamax</span>
+                <span className="font-mono-num text-[var(--pr-accent-violet)]">
+                  Pietrachiave: {normalizeTrainer(trainer).megaCharges ?? 10}/10
+                </span>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {activeBattlefield.attackerTransform?.kind === 'mega' ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const allowFree = Boolean(
+                          masterBattleOptions.allowFreeTransformations,
+                        );
+                        if (allowFree) {
+                          patchBattlefield({
+                            attackerTransform: {
+                              ...(activeBattlefield.attackerTransform ?? { kind: 'mega' }),
+                              kind: 'mega',
+                            },
+                          });
+                          logCombatEvent(
+                            'info',
+                            'Megaevoluzione mantenuta gratuitamente (Trasformazioni libere attive).',
+                          );
+                          return;
+                        }
+                        const res = maintainMegaEvolution(
+                          normalizeTrainer(trainer),
+                          activeBattlefield.attackerTransform,
+                        );
+                        updateTrainer({
+                          megaCharges: res.updatedTrainer.megaCharges,
+                        });
+                        patchBattlefield({ attackerTransform: res.transform });
+                        logCombatEvent('info', res.messageIt);
+                      }}
+                      className="rounded-lg bg-[var(--pr-accent-violet)]/25 px-2.5 py-1 text-[11px] font-bold text-[var(--pr-accent-violet)] hover:bg-[var(--pr-accent-violet)]/35"
+                    >
+                      {masterBattleOptions.allowFreeTransformations
+                        ? 'Mantieni Mega (Libero)'
+                        : 'Mantieni Mega (−1)'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const prevTr = activeBattlefield.attackerTransform;
+                        if (
+                          attacker &&
+                          attackerRefId &&
+                          attackerDerived &&
+                          (prevTr?.kind === 'dynamax' || prevTr?.kind === 'gigamax')
+                        ) {
+                          const clamped = Math.min(attacker.currentHp, attackerDerived.maxHp);
+                          if (clamped !== attacker.currentHp) {
+                            mutateCombatantPokemon(attackerRefId, (p) => ({
+                              ...p,
+                              currentHp: clamped,
+                            }));
+                          }
+                        }
+                        patchBattlefield({
+                          attackerTransform: createEmptyTransformation(),
+                        });
+                      }}
+                      className="rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2.5 py-1 text-[11px] text-[var(--pr-text-muted)]"
+                    >
+                      Termina
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const allowFree = Boolean(
+                        masterBattleOptions.allowFreeTransformations,
+                      );
+                      const prevTr = activeBattlefield.attackerTransform;
+                      const res = activateMegaEvolution(
+                        normalizeTrainer(trainer),
+                        prevTr,
+                        { allowFree },
+                      );
+                      if (res.ok) {
+                        if (
+                          attacker &&
+                          attackerRefId &&
+                          attackerDerived &&
+                          (prevTr?.kind === 'dynamax' || prevTr?.kind === 'gigamax')
+                        ) {
+                          const clamped = Math.min(attacker.currentHp, attackerDerived.maxHp);
+                          if (clamped !== attacker.currentHp) {
+                            mutateCombatantPokemon(attackerRefId, (p) => ({
+                              ...p,
+                              currentHp: clamped,
+                            }));
+                          }
+                        }
+                        if (!allowFree) {
+                          updateTrainer({
+                            megaCharges: res.updatedTrainer.megaCharges,
+                          });
+                        }
+                        patchBattlefield({ attackerTransform: res.transform });
+                      }
+                      logCombatEvent('info', res.messageIt);
+                    }}
+                    className="rounded-lg border border-[var(--pr-accent-violet)]/45 bg-[var(--pr-accent-violet)]/15 px-2.5 py-1 text-[11px] font-bold text-[var(--pr-accent-violet)] hover:bg-[var(--pr-accent-violet)]/25"
+                  >
+                    {masterBattleOptions.allowFreeTransformations
+                      ? 'Megaevolvi (Libero)'
+                      : 'Megaevolvi (−1 carica)'}
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  disabled={
+                    activeBattlefield.attackerTransform?.kind === 'dynamax' ||
+                    activeBattlefield.attackerTransform?.kind === 'gigamax'
+                  }
+                  onClick={() => {
+                    const res = activateDynamax(
+                      attacker,
+                      attackerSpecies,
+                      activeDefenseMode,
+                      false,
+                      activeBattlefield.attackerTransform,
+                    );
+                    mutateCombatantPokemon(attackerRefId, res.updatedPokemon);
+                    patchBattlefield({ attackerTransform: res.transform });
+                    logCombatEvent('info', res.messageIt);
+                  }}
+                  className="rounded-lg border border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/15 px-2.5 py-1 text-[11px] font-bold text-[var(--pr-accent-crimson)] hover:bg-[var(--pr-accent-crimson)]/25 disabled:opacity-40"
+                >
+                  Dynamax (3R, PS×2)
+                </button>
+                <button
+                  type="button"
+                  disabled={
+                    activeBattlefield.attackerTransform?.kind === 'dynamax' ||
+                    activeBattlefield.attackerTransform?.kind === 'gigamax'
+                  }
+                  onClick={() => {
+                    const res = activateDynamax(
+                      attacker,
+                      attackerSpecies,
+                      activeDefenseMode,
+                      true,
+                      activeBattlefield.attackerTransform,
+                    );
+                    mutateCombatantPokemon(attackerRefId, res.updatedPokemon);
+                    patchBattlefield({ attackerTransform: res.transform });
+                    logCombatEvent('info', res.messageIt);
+                  }}
+                  className="rounded-lg border border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/15 px-2.5 py-1 text-[11px] font-bold text-[var(--pr-accent-crimson)] hover:bg-[var(--pr-accent-crimson)]/25 disabled:opacity-40"
+                >
+                  Gigamax
+                </button>
+              </div>
+            </div>
+
+            {/* Terastallize & Z-Move */}
+            <div className="space-y-2 rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] p-3">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
+                Teracristallizzazione &amp; Mossa Z
+              </div>
+              <div className="flex gap-1.5">
+                <select
+                  aria-label="Tipo Tera"
+                  value={teraSelect}
+                  onChange={(e) => setTeraSelect(e.target.value as PokemonType)}
+                  className="flex-1 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-1 text-xs text-[var(--pr-text)]"
+                >
+                  {(Object.keys(data.typeChart) as PokemonType[]).map((t) => (
+                    <option key={t} value={t}>
+                      {data.typeChart[t].nameIt}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const res = activateTerastallize(
+                      teraSelect,
+                      activeBattlefield.attackerTransform,
+                    );
+                    patchBattlefield({ attackerTransform: res.transform });
+                    logCombatEvent('info', res.messageIt);
+                  }}
+                  className="rounded-lg border border-[var(--pr-accent-sky)]/45 bg-[var(--pr-accent-sky)]/15 px-2.5 py-1 text-[11px] font-bold text-[var(--pr-accent-sky)] hover:bg-[var(--pr-accent-sky)]/25"
+                >
+                  Teracristallizza
+                </button>
+              </div>
+              <label className="flex items-center justify-between gap-2 rounded-lg border border-[var(--pr-accent-gold)]/35 bg-[var(--pr-accent-gold)]/10 px-2.5 py-1.5 text-[11px] text-[var(--pr-accent-gold)]">
+                <span className="inline-flex items-center gap-1.5">
+                  <input
+                    type="checkbox"
+                    disabled={Boolean(
+                      activeBattlefield.attackerTransform?.zMoveUsed,
+                    )}
+                    checked={useZMoveNext}
+                    onChange={(e) => setUseZMoveNext(e.target.checked)}
+                    className="h-3.5 w-3.5 rounded accent-[var(--pr-accent-gold)]"
+                  />
+                  <span>
+                    {activeBattlefield.attackerTransform?.zMoveUsed
+                      ? 'Mossa Z già usata'
+                      : `Potenzia con Mossa Z (+3 dadi, max ${getZMoveMaxEffects(attacker.rank)} eff.)`}
+                  </span>
+                </span>
+              </label>
+            </div>
+
+            {/* Morfosintonia */}
+            {(() => {
+              const synchro = getMorphosynchroInfo(attacker);
+              return (
+                <div className="space-y-1.5 rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] p-3">
+                  <div className="flex items-center justify-between text-[11px] font-bold text-[var(--pr-accent-emerald)]">
+                    <span>Morfosintonia (Lv.{synchro.level})</span>
+                    <span className="font-mono-num text-[var(--pr-text-muted)]">
+                      Fel {attacker.happiness} + Lea {attacker.loyalty}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-[var(--pr-text-muted)]">{synchro.titleIt}</p>
+                  {synchro.level >= 2 && attacker.statuses.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const res = rollMorphosynchroStatusCure(attacker);
+                        if (res.cured) {
+                          mutateCombatantPokemon(
+                            attackerRefId,
+                            res.updatedPokemon,
+                          );
+                        }
+                        logCombatEvent('status', res.summaryText);
+                      }}
+                      className="w-full rounded-lg border border-[var(--pr-accent-emerald)]/40 bg-[var(--pr-accent-emerald)]/15 px-2.5 py-1 text-[11px] font-semibold text-[var(--pr-accent-emerald)] hover:bg-[var(--pr-accent-emerald)]/25"
+                    >
+                      5 Dadi Opp. Cura Stato (Morfosintonia)
+                    </button>
+                  )}
+                </div>
+              );
+            })()}
+          </div>
+        </details>
+      )}
+
+      {/* Combat Action Engine (Tab 1: Lotta) */}
+      {attacker &&
+        defender &&
+        attackerSpecies &&
+        defenderSpecies && (
+          <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
+          <section
+            aria-label="Motore di Attacco"
+            className="pr-card space-y-4 p-5 xl:col-span-12"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="font-display flex items-center gap-2 text-lg font-bold text-[var(--pr-text)]">
+                <Swords className="h-5 w-5 text-[var(--pr-accent-crimson)]" aria-hidden="true" />
+                <span>Pannello Attacco</span>
+              </h2>
+              {moveEffectivenessPreview && !masterBattleOptions.hideMoveEffectiveness && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {selectedMove &&
+                    (() => {
+                      const effType = getEffectiveMoveType(
+                        selectedMove,
+                        activeWeather,
+                      );
+                      return (
+                        <span className="rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-2 py-1 text-[11px] text-[var(--pr-text-muted)]">
+                          Tipo: {data.typeChart[effType]?.nameIt ?? effType}
+                        </span>
+                      );
+                    })()}
+                  <span
+                    className={`rounded-md border px-2.5 py-1 text-xs font-semibold ${
+                      moveEffectivenessPreview.immune
+                        ? 'border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] text-[var(--pr-text-muted)]'
+                        : moveEffectivenessPreview.modifier > 0
+                          ? 'border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-accent-emerald)]/15 text-[var(--pr-accent-emerald)]'
+                          : moveEffectivenessPreview.modifier < 0
+                            ? 'border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/15 text-[var(--pr-accent-gold)]'
+                            : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] text-[var(--pr-text-muted)]'
+                    }`}
+                  >
+                    {moveEffectivenessPreview.labelIt}
+                  </span>
+                  {moveEffectivenessPreview.bulletproofReduced && (
+                    <span className="rounded-md border border-[var(--pr-accent-sky)]/40 bg-[var(--pr-accent-sky)]/10 px-2 py-1 text-[11px] text-[var(--pr-accent-sky)]">
+                      🛡️ Antiproiettile (−1d)
+                    </span>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* Two-Turn Move Ready Banner (Turn 2 Release) */}
+            {(attacker.chargingMove || attacker.outOfRange) && (() => {
+              const pendingTwoTurn = attacker.chargingMove ?? attacker.outOfRange!;
+              const isOor = Boolean(attacker.outOfRange);
+              return (
+                <div
+                  role="status"
+                  className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 text-xs ${
+                    isOor
+                      ? 'border-[var(--pr-accent-sky)]/50 bg-[var(--pr-accent-sky)]/15 text-[var(--pr-accent-sky)]'
+                      : 'border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/15 text-[var(--pr-accent-gold)]'
+                  }`}
+                >
+                  <div className="font-semibold">
+                    {isOor ? '🕳️' : '⚡'} {attacker.nickname} è pronto:{' '}
+                    <span className="underline">{pendingTwoTurn.moveNameIt}</span>{' '}
+                    (Turno 2/2)
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const chargedMove =
+                          data.movesMap[pendingTwoTurn.moveId] ?? selectedMove;
+                        const clearedAttacker: PokemonInstance = {
+                          ...attacker,
+                          chargingMove: null,
+                          outOfRange: null,
+                        };
+                        if (attackerRefId) {
+                          mutateCombatantPokemon(attackerRefId, clearedAttacker);
+                        }
+                        patchLiveBattle({
+                          selectedMoveId: pendingTwoTurn.moveId,
+                        });
+                        if (chargedMove) {
+                          handleRollAccuracy(true, {
+                            forceReleaseTwoTurn: true,
+                            moveOverride: chargedMove,
+                            attackerOverride: clearedAttacker,
+                          });
+                        }
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--pr-accent-gold)] px-3 py-1.5 text-xs font-bold text-[var(--pr-on-accent)] hover:bg-[var(--pr-accent-gold)]/90"
+                    >
+                      <span>
+                        ⚡ {attacker.nickname} è pronto: Rilascia{' '}
+                        {pendingTwoTurn.moveNameIt}!
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (attackerRefId) {
+                          mutateCombatantPokemon(attackerRefId, (p) => ({
+                            ...p,
+                            chargingMove: null,
+                            outOfRange: null,
+                          }));
+                        }
+                        logCombatEvent(
+                          'info',
+                          `${attacker.nickname} annulla la carica di ${pendingTwoTurn.moveNameIt}.`,
+                        );
+                      }}
+                      className="rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)]/80 px-2.5 py-1.5 text-xs font-semibold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
+                    >
+                      Annulla carica
+                    </button>
+                  </div>
+                </div>
+              );
+            })()}
+
+            {/* Move Selector — Griglia Visuale Mosse a 2 Colonne (stile Videogioco) */}
+            <div className="space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-display text-xs font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
+                  Mosse di {formatCombatantDisplayName(attacker)}
+                </span>
+                <span className="font-mono-num text-[11px] text-[var(--pr-text-muted)]">
+                  {attacker.knownMoveIds.length} mosse conosciute
+                </span>
+              </div>
+              <div
+                id="arena-move-select"
+                role="radiogroup"
+                aria-label={`Mosse di ${formatCombatantDisplayName(attacker)}`}
+                className="grid grid-cols-1 gap-2 sm:grid-cols-2"
+              >
+                {attacker.knownMoveIds.map((mId) => {
+                  const m = data.movesMap[mId];
+                  if (!m) return null;
+                  const isSelected = activeMoveId === m.id;
+                  const cat =
+                    m.category === 'Physical'
+                      ? 'Fisico'
+                      : m.category === 'Special'
+                        ? 'Speciale'
+                        : 'Supporto';
+                  const effType = getEffectiveMoveType(m, activeWeather);
+                  const typeColor =
+                    data.typeChart[effType]?.color ?? '#64748b';
+                  const eff =
+                    !masterBattleOptions.hideMoveEffectiveness &&
+                    m.category !== 'Support'
+                      ? getMoveEffectivenessPreview(
+                          m,
+                          defender,
+                          defenderSpecies,
+                          data.typeChart,
+                          {
+                            defenderTransform:
+                              activeBattlefield.defenderTransform,
+                            attackerAbilityId: getEffectiveAbilityId(attacker),
+                            weather: activeWeather,
+                          },
+                        )
+                      : null;
+                  const isMultiHit = detectMoveMultiHit(m) > 1;
+                  return (
+                    <button
+                      key={m.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={isSelected}
+                      onClick={() => {
+                        clearActivePendingReaction();
+                        setHitResolved(false);
+                        setWillSpentForRoll(false);
+                        setOverrideOutOfRange(false);
+                        setManualTargetIds(undefined);
+                        setLastMultiHitSummary(null);
+                        patchLiveBattle({
+                          selectedMoveId: m.id,
+                          accuracyResult: null,
+                          reactionResult: null,
+                          damageResult: null,
+                          damageApplied: false,
+                          effectsApplied: false,
+                        });
+                      }}
+                      style={{
+                        borderLeftColor: typeColor,
+                        borderLeftWidth: '4px',
+                      }}
+                      className={`flex flex-col gap-1.5 rounded-xl border px-3 py-2.5 text-left transition-all ${
+                        isSelected
+                          ? 'border-[var(--pr-accent-gold)] bg-[var(--pr-accent-gold)]/12 ring-2 ring-[var(--pr-accent-gold)]/35'
+                          : 'border-[var(--pr-border)] bg-[var(--pr-surface-inset)] hover:border-[var(--pr-border-strong)] hover:bg-[var(--pr-surface-hover)]'
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <span className="font-display truncate text-sm font-bold text-[var(--pr-text)]">
+                          {m.nameIt}
+                        </span>
+                        <TypeBadge
+                          type={effType}
+                          typeChart={data.typeChart}
+                          size="sm"
+                        />
+                      </div>
+                      <div className="flex flex-wrap items-center justify-between gap-1.5 text-[11px]">
+                        <span className="inline-flex items-center gap-1 text-[var(--pr-text-muted)]">
+                          <MoveCategoryIcon
+                            category={m.category}
+                            size={13}
+                            className="shrink-0 text-[var(--pr-text-muted)]"
+                          />
+                          <span>{cat}</span>
+                          {m.power > 0 ? (
+                            <span className="font-mono-num"> • Pot {m.power}</span>
+                          ) : null}
+                          {isMultiHit ? (
+                            <span className="font-mono-num">
+                              {' '}
+                              • ×{detectMoveMultiHit(m)}
+                            </span>
+                          ) : null}
+                        </span>
+                        {eff && (
+                          <span
+                            className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${
+                              eff.immune
+                                ? 'bg-[var(--pr-surface-alt)] text-[var(--pr-text-muted)]'
+                                : eff.modifier > 0
+                                  ? 'bg-[var(--pr-accent-emerald)]/20 text-[var(--pr-accent-emerald)]'
+                                  : eff.modifier < 0
+                                    ? 'bg-[var(--pr-accent-crimson)]/20 text-[var(--pr-accent-crimson)]'
+                                    : 'bg-[var(--pr-surface-alt)]/80 text-[var(--pr-text-muted)]'
+                            }`}
+                          >
+                            {eff.labelIt}
+                          </span>
+                        )}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {selectedMove && (
+                <div className="pr-panel-inset p-3 text-xs text-[var(--pr-text-muted)]">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <TypeBadge
+                      type={getEffectiveMoveType(selectedMove, activeWeather)}
+                      typeChart={data.typeChart}
+                      size="sm"
+                    />
+                    <span className="inline-flex items-center gap-1 rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-text)]">
+                      <MoveCategoryIcon category={selectedMove.category} size={12} />
+                      <span>
+                        {selectedMove.category === 'Physical'
+                          ? 'Fisico'
+                          : selectedMove.category === 'Special'
+                            ? 'Speciale'
+                            : 'Supporto'}
+                      </span>
+                    </span>
+                    <span>{selectedMove.effectIt}</span>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {selectedMoveFormulaPills.length > 0 && (
+              <div className="flex flex-wrap gap-2">
+                {selectedMoveFormulaPills.map((pill) => (
+                  <span
+                    key={`${pill.kind}-${pill.text}`}
+                    className="rounded-md border border-[var(--pr-accent-violet)]/40 bg-[var(--pr-accent-violet)]/10 px-2.5 py-1 text-[11px] font-medium text-[var(--pr-accent-violet)]"
+                  >
+                    {pill.kind === 'formula' ? '📐 Formula Speciale: ' : '⚡ Bonus Dinamico: '}
+                    {pill.text}
+                  </span>
+                ))}
+              </div>
+            )}
+
+            {/* Live Previews */}
+            {accuracyPreview && damagePreview && (
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                <div className="rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] px-3 py-2">
+                  <div className="text-[11px] font-medium text-[var(--pr-text-muted)]">
+                    Formula Precisione
+                  </div>
+                  <div className="font-mono-num mt-0.5 text-xs text-[var(--pr-text)]">
+                    {accuracyPreview.formulaText}
+                  </div>
+                </div>
+                <div className="rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] px-3 py-2">
+                  <div className="text-[11px] font-medium text-[var(--pr-text-muted)]">
+                    Formula Danno Stimata
+                  </div>
+                  <div className="font-mono-num mt-0.5 text-xs text-[var(--pr-text)]">
+                    {damagePreview.formulaText}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Micro-etichetta Sostituto nell'anteprima mossa */}
+            {selectedMove &&
+              attacker &&
+              defender &&
+              (defender.substituteHp ?? 0) > 0 && (() => {
+                const bypassesSub = doesMoveBypassSubstitute(
+                  selectedMove,
+                  attacker,
+                  getEffectiveAbilityId(attacker),
+                );
+                return (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span
+                      className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-[11px] font-semibold ${
+                        bypassesSub
+                          ? 'border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-accent-emerald)]/15 text-[var(--pr-accent-emerald)]'
+                          : 'border-[var(--pr-accent-violet)]/55 bg-[var(--pr-accent-violet)]/15 text-[var(--pr-accent-violet)]'
+                      }`}
+                    >
+                      {bypassesSub
+                        ? '🔊 Bypassa Sostituto'
+                        : `🪆 Colpisce Sostituto (${defender.substituteHp} PS)`}
+                    </span>
+                  </div>
+                );
+              })()}
+
+            {/* Tactical Options */}
+            <div className="flex flex-wrap items-center gap-4 text-xs text-[var(--pr-text-muted)]">
+              <label className="inline-flex items-center gap-1.5">
+                <input
+                  type="checkbox"
+                  checked={effectiveHoldBackHalf}
+                  onChange={(e) =>
+                    patchLiveBattle({ holdBackHalf: e.target.checked })
+                  }
+                  className="h-4 w-4 rounded accent-[var(--pr-accent-gold)]"
+                />
+                <span>Trattieni (½ Danni)</span>
+              </label>
+
+              {selectedMove && detectTwoTurnMove(selectedMove) && (
+                <label className="inline-flex items-center gap-1.5 text-[var(--pr-accent-gold)]">
+                  <input
+                    type="checkbox"
+                    checked={skipTwoTurnCharge}
+                    onChange={(e) => setSkipTwoTurnCharge(e.target.checked)}
+                    className="h-4 w-4 rounded accent-[var(--pr-accent-gold)]"
+                  />
+                  <span>Salta carica (1 turno)</span>
+                </label>
+              )}
+
+              {attackerDerived && attackerDerived.pain.penalty > attackerIgnoredPain && (
+                <button
+                  type="button"
+                  disabled={attacker.currentWill <= 0}
+                  onClick={handleSpendWillForPain}
+                  className="inline-flex items-center gap-1.5 rounded-md border border-[var(--pr-accent-sky)]/40 bg-[var(--pr-accent-sky)]/15 px-2.5 py-1 text-xs font-semibold text-[var(--pr-accent-sky)] hover:bg-[var(--pr-accent-sky)]/25 disabled:cursor-not-allowed disabled:opacity-45"
+                  title="Spendi 1 PV per ignorare 1 Penalità da Dolore per il resto della Scena (pag. 28 e 66)"
+                >
+                  <span>Resisti al Dolore (−1 PV)</span>
+                </button>
+              )}
+
+              {attackerDerived &&
+                attackerDerived.pain.penalty > 0 &&
+                attackerIgnoredPain > 0 && (
+                  <span className="rounded-md border border-[var(--pr-accent-emerald)]/40 bg-[var(--pr-accent-emerald)]/15 px-2 py-0.5 text-[11px] font-medium text-[var(--pr-accent-emerald)]">
+                    Dolore ignorato: {attackerIgnoredPain}/
+                    {attackerDerived.pain.penalty}
+                  </span>
+                )}
+
+              <label className="inline-flex items-center gap-1.5">
+                <input
+                  type="checkbox"
+                  checked={effectiveShieldActive}
+                  onChange={(e) =>
+                    patchLiveBattle({ shieldActive: e.target.checked })
+                  }
+                  className="h-4 w-4 rounded accent-[var(--pr-accent-gold)]"
+                />
+                <span>Scudo su Difensore (−3)</span>
+              </label>
+
+              <div className="flex items-center gap-1.5">
+                <label htmlFor="arena-extra-dice" className="text-[var(--pr-text-muted)]">
+                  Mod d6:
+                </label>
+                <input
+                  id="arena-extra-dice"
+                  type="number"
+                  min={-4}
+                  max={6}
+                  value={effectiveExtraDice}
+                  onChange={(e) =>
+                    patchLiveBattle({ extraDice: Number(e.target.value) || 0 })
+                  }
+                  className="font-mono-num w-14 rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-2 py-1 text-xs text-[var(--pr-text)]"
+                />
+              </div>
+            </div>
+
+            {/* Non-blocking Held Item Warnings (Strumenti Scelta / Corpetto Assalto) */}
+            {attackerHeldWarnings.length > 0 && (
+              <div
+                role="status"
+                className="flex items-start gap-2 rounded-xl border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/10 px-3 py-2 text-xs text-[var(--pr-accent-gold)]"
+              >
+                <AlertTriangle
+                  className="mt-0.5 h-4 w-4 shrink-0 text-[var(--pr-accent-gold)]"
+                  aria-hidden="true"
+                />
+                <div className="space-y-0.5">
+                  {attackerHeldWarnings.map((w, idx) => {
+                    const dupCount = attackerHeldWarnings
+                      .slice(0, idx)
+                      .filter((prev) => prev === w).length;
+                    return <p key={`held-warn-${w}-${dupCount}`}>{w}</p>;
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* Out-of-Range Intangibility Banner on Defender */}
+            {defender.outOfRange && selectedMove && (() => {
+              const oorCheck = checkOutOfRangeIntangibility(
+                defender,
+                selectedMove,
+                { attackerAbilityId: getEffectiveAbilityId(attacker) },
+              );
+              if (!oorCheck.canHit) {
+                return (
+                  <div
+                    role="alert"
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--pr-accent-gold)]/55 bg-[var(--pr-accent-crimson)]/15 px-3 py-2 text-xs text-[var(--pr-accent-gold)]"
+                  >
+                    <span>
+                      🕳️ {defender.nickname} è Fuori Tiro (
+                      {defender.outOfRange.moveNameIt}): questa mossa mancherà il
+                      bersaglio
+                    </span>
+                    <label className="inline-flex items-center gap-1.5 font-semibold text-[var(--pr-accent-gold)]">
+                      <input
+                        type="checkbox"
+                        checked={overrideOutOfRange}
+                        onChange={(e) => setOverrideOutOfRange(e.target.checked)}
+                        className="h-3.5 w-3.5 rounded accent-[var(--pr-accent-gold)]"
+                      />
+                      <span>Override Master: colpisci comunque</span>
+                    </label>
+                  </div>
+                );
+              }
+              return (
+                <div
+                  role="status"
+                  className="flex items-center gap-2 rounded-xl border border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-accent-emerald)]/15 px-3 py-2 text-xs font-medium text-[var(--pr-accent-emerald)]"
+                >
+                  <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  <span>
+                    Eccezione valida: {selectedMove.nameIt} può colpire{' '}
+                    {defender.nickname} anche Fuori Tiro (
+                    {defender.outOfRange.moveNameIt})
+                  </span>
+                </div>
+              );
+            })()}
+
+            {/* Check Disobbedienza pre-attacco (Blocco 2.2-D) */}
+            {combatDisobedienceInfo?.requiresCheck && (
+              <div
+                role="status"
+                className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--pr-accent-gold)]/55 bg-[var(--pr-accent-gold)]/15 px-3 py-2 text-xs text-[var(--pr-accent-gold)]"
+              >
+                <div className="flex items-center gap-2">
+                  <AlertTriangle
+                    className="h-4 w-4 shrink-0 text-[var(--pr-accent-gold)]"
+                    aria-hidden="true"
+                  />
+                  <span>
+                    <strong>
+                      ⚠️ Rischio Disobbedienza ({combatDisobedienceInfo.reasonIt})
+                    </strong>{' '}
+                    — Pool {combatDisobedienceInfo.dicePool}d6, Diff.{' '}
+                    {combatDisobedienceInfo.difficulty}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleRollCombatDisobedience}
+                  className="rounded-lg bg-[var(--pr-accent-gold)] px-3 py-1 text-xs font-bold text-[var(--pr-on-accent)] transition-colors hover:bg-[var(--pr-accent-gold)]/90"
+                >
+                  🎲 Tira Obbedienza
+                </button>
+              </div>
+            )}
+
+            {/* Fascia Bersagli Attivi (Blocco 2.4-C) */}
+            {selectedMove &&
+              resolvedMoveTargets &&
+              (battleSides.format !== '1v1' ||
+                resolvedMoveTargets.targetRefIds.length >= 2 ||
+                Boolean(resolvedMoveTargets.redirection?.redirected) ||
+                resolvedMoveTargets.immuneAllyIds.length > 0 ||
+                resolvedMoveTargets.exceedsRankLimit) && (
+                <div
+                  aria-label="Bersagli attivi della mossa"
+                  className="space-y-2 rounded-xl border border-[var(--pr-accent-sky)]/35 bg-[var(--pr-surface-inset)] p-3 text-xs"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[var(--pr-accent-sky)]">
+                      <Target className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>
+                        Bersagli Attivi ({resolvedMoveTargets.targetRefIds.length}
+                        /{resolvedMoveTargets.maxTargetsForRank} Rango{' '}
+                        {RANK_CONFIGS[attacker.rank]?.nameIt ?? attacker.rank})
+                      </span>
+                    </span>
+                    {manualTargetIds !== undefined && (
+                      <button
+                        type="button"
+                        onClick={() => setManualTargetIds(undefined)}
+                        className="text-[11px] font-semibold text-[var(--pr-accent-sky)] underline hover:text-[var(--pr-accent-sky)]"
+                      >
+                        Ripristina auto
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Chip bersagli selezionati con efficacia tipo + rimozione rapida */}
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {resolvedMoveTargets.targetRefIds.length === 0 ? (
+                      <span className="text-[11px] text-[var(--pr-text-muted)]">
+                        Nessun bersaglio selezionato (mossa su di sé / campo o seleziona sotto).
+                      </span>
+                    ) : (
+                      resolvedMoveTargets.targetRefIds.map((tId) => {
+                        const tMon = combatantsById[tId];
+                        if (!tMon) return null;
+                        const tSp = data.speciesMap[tMon.speciesId];
+                        const eff =
+                          tSp &&
+                          selectedMove.category !== 'Support' &&
+                          !masterBattleOptions.hideMoveEffectiveness
+                            ? getMoveEffectivenessPreview(
+                                selectedMove,
+                                tMon,
+                                tSp,
+                                data.typeChart,
+                                {
+                                  weather: activeWeather,
+                                  attackerAbilityId:
+                                    getEffectiveAbilityId(attacker),
+                                  defenderTransform:
+                                    tId === defenderRefId
+                                      ? activeBattlefield.defenderTransform
+                                      : undefined,
+                                },
+                              )
+                            : null;
+                        const isAlly =
+                          getCombatantSide(tId, battleSides) ===
+                          getCombatantSide(attackerRefId ?? '', battleSides);
+
+                        return (
+                          <span
+                            key={`active-target-${tId}`}
+                            className={`inline-flex items-center gap-1.5 rounded-lg border px-2 py-1 text-[11px] font-semibold ${
+                              isAlly
+                                ? 'border-[var(--pr-accent-sky)]/50 bg-[var(--pr-accent-sky)]/15 text-[var(--pr-accent-sky)]'
+                                : 'border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-accent-emerald)]/15 text-[var(--pr-accent-emerald)]'
+                            }`}
+                          >
+                            <span>{tMon.nickname}</span>
+                            {eff && eff.tag !== 'neutral' && eff.tag !== 'none' && (
+                              <span
+                                className={`rounded px-1 py-0.5 text-[10px] font-bold ${
+                                  eff.immune
+                                    ? 'bg-[var(--pr-border-strong)]/60 text-[var(--pr-text)]'
+                                    : eff.modifier > 0
+                                      ? 'bg-[var(--pr-accent-emerald)]/30 text-[var(--pr-accent-emerald)]'
+                                      : 'bg-[var(--pr-accent-gold)]/30 text-[var(--pr-accent-gold)]'
+                                }`}
+                              >
+                                {eff.labelIt}
+                              </span>
+                            )}
+                            <button
+                              type="button"
+                              aria-label={`Rimuovi ${tMon.nickname} dai bersagli`}
+                              onClick={() => handleToggleManualTarget(tId)}
+                              className="rounded p-0.5 hover:bg-black/30"
+                            >
+                              <X className="h-3 w-3" aria-hidden="true" />
+                            </button>
+                          </span>
+                        );
+                      })
+                    )}
+
+                    {/* Pulsanti + rapidi per altri combattenti schierati */}
+                    {battleSides.allActiveIds
+                      .filter(
+                        (id) =>
+                          id !== attackerRefId &&
+                          !resolvedMoveTargets.targetRefIds.includes(id) &&
+                          Boolean(combatantsById[id]),
+                      )
+                      .map((id) => {
+                        const m = combatantsById[id]!;
+                        return (
+                          <button
+                            key={`add-target-${id}`}
+                            type="button"
+                            onClick={() => handleToggleManualTarget(id)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-dashed border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-1 text-[11px] font-medium text-[var(--pr-text-muted)] hover:border-[var(--pr-accent-sky)]/60 hover:text-[var(--pr-text)]"
+                          >
+                            <Plus className="h-3 w-3" aria-hidden="true" />
+                            <span>{m.nickname}</span>
+                          </button>
+                        );
+                      })}
+                  </div>
+
+                  {/* Banner Redirezione attiva */}
+                  {resolvedMoveTargets.redirection?.redirected && (
+                    <div
+                      role="status"
+                      className="flex flex-wrap items-center gap-2 rounded-lg border border-[var(--pr-accent-gold)]/55 bg-[var(--pr-accent-gold)]/15 px-2.5 py-1.5 text-[11px] text-[var(--pr-accent-gold)]"
+                    >
+                      <span className="font-bold">
+                        🔀 Bersaglio rediretto su{' '}
+                        {combatantsById[
+                          resolvedMoveTargets.redirection.effectiveTargetId
+                        ]?.nickname ??
+                          resolvedMoveTargets.redirection.effectiveTargetId}
+                        :{' '}
+                        {resolvedMoveTargets.redirection.noteIt ??
+                          resolvedMoveTargets.redirection.sourceLabel ??
+                          resolvedMoveTargets.redirection.reason}
+                      </span>
+                      {resolvedMoveTargets.redirection
+                        .absorbsMoveForSpecialBoost && (
+                        <span className="rounded-md border border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-accent-emerald)]/20 px-2 py-0.5 text-[10px] font-bold text-[var(--pr-accent-emerald)]">
+                          ✨ Assorbe la mossa: 0 danni e +1 Speciale
+                        </span>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Chip Telepatia */}
+                  {resolvedMoveTargets.immuneAllyIds.length > 0 && (
+                    <div className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--pr-accent-violet)]/45 bg-[var(--pr-accent-violet)]/15 px-2.5 py-1 text-[11px] font-semibold text-[var(--pr-accent-violet)]">
+                      <span>
+                        🧠 Telepatia:{' '}
+                        {resolvedMoveTargets.immuneAllyIds
+                          .map((id) => combatantsById[id]?.nickname ?? id)
+                          .join(', ')}{' '}
+                        protetti dai danni ad area
+                      </span>
+                    </div>
+                  )}
+
+                  {/* Avviso morbido non bloccante maxTargets per Rango */}
+                  {resolvedMoveTargets.exceedsRankLimit && (
+                    <div
+                      role="status"
+                      className="flex items-center gap-1.5 rounded-lg border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/10 px-2.5 py-1.5 text-[11px] text-[var(--pr-accent-gold)]"
+                    >
+                      <AlertTriangle
+                        className="h-3.5 w-3.5 shrink-0 text-[var(--pr-accent-gold)]"
+                        aria-hidden="true"
+                      />
+                      <span>
+                        ⚠️ Rango{' '}
+                        {RANK_CONFIGS[attacker.rank]?.nameIt ?? attacker.rank}:
+                        limite consigliato{' '}
+                        {resolvedMoveTargets.maxTargetsForRank} bersagli — puoi
+                        comunque procedere
+                      </span>
+                    </div>
+                  )}
+                </div>
+              )}
+
+            {/* Roll Action Buttons */}
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={!selectedMove}
+                onClick={() => handleRollAccuracy(true)}
+                className="pr-btn-primary text-sm"
+              >
+                <D6SuccessIcon size={16} />
+                <span>Attacco Rapido (Prec. + Danni)</span>
+              </button>
+
+              <button
+                type="button"
+                disabled={!selectedMove}
+                onClick={() => handleRollAccuracy(false)}
+                className="pr-btn-secondary px-3.5 py-2 text-xs"
+              >
+                <D6SuccessIcon size={14} />
+                <span>1. Tira Precisione</span>
+              </button>
+
+              {effectiveAccuracyResult?.hit &&
+                selectedMove?.category !== 'Support' && (
+                  <button
+                    type="button"
+                    onClick={handleRollDamageOnly}
+                    className="inline-flex items-center gap-2 rounded-lg border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/20 px-3.5 py-2 text-xs font-semibold text-[var(--pr-accent-gold)] hover:bg-[var(--pr-accent-gold)]/30"
+                  >
+                    <D6SuccessIcon size={14} />
+                    <span>2. Tira Danni</span>
+                  </button>
+                )}
+            </div>
+
+            {/* Live Results Area */}
+            <div aria-live="polite" className="space-y-3">
+              {effectiveAccuracyResult && (
+                <div className="pr-panel-inset space-y-3 p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-display text-xs font-semibold text-[var(--pr-text)]">
+                      Esito Precisione
+                    </span>
+                    <span
+                      className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-xs font-bold ${
+                        effectiveAccuracyResult.isCriticalHit
+                          ? 'bg-[var(--pr-accent-gold)]/20 text-[var(--pr-accent-gold)]'
+                          : effectiveAccuracyResult.hit
+                            ? 'bg-[var(--pr-accent-emerald)]/20 text-[var(--pr-accent-emerald)]'
+                            : 'bg-[var(--pr-accent-crimson)]/20 text-[var(--pr-accent-crimson)]'
+                      }`}
+                    >
+                      {effectiveAccuracyResult.isCriticalHit ? (
+                        <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                      ) : effectiveAccuracyResult.hit ? (
+                        <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                      ) : (
+                        <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
+                      )}
+                      <span>
+                        {effectiveAccuracyResult.isCriticalHit
+                          ? 'COLPO CRITICO! (+2 dadi Danno)'
+                          : effectiveAccuracyResult.hit
+                            ? `Colpisce! (${effectiveAccuracyResult.netSuccesses} vs ${effectiveAccuracyResult.breakdown.requiredSuccesses})`
+                            : effectiveAccuracyResult.isCriticalFailure
+                              ? 'Fallimento Critico!'
+                              : `Mancato (${effectiveAccuracyResult.netSuccesses} vs ${effectiveAccuracyResult.breakdown.requiredSuccesses})`}
+                      </span>
+                    </span>
+                  </div>
+
+                  <p className="font-mono-num text-xs text-[var(--pr-text-muted)]">
+                    {effectiveAccuracyResult.summaryText}
+                  </p>
+
+                  <DiceTray
+                    dice={effectiveAccuracyResult.diceRoll.dice}
+                    label="Dadi Precisione"
+                  />
+
+                  {/* Defender Reaction Controls */}
+                  {effectiveAccuracyResult.hit && (
+                    <div className="space-y-2 border-t border-[var(--pr-border)] pt-3">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-xs font-semibold text-[var(--pr-text-muted)]">
+                          Reazione {defender.nickname}:
+                        </span>
+                        <button
+                          type="button"
+                          disabled={
+                            Boolean(effectiveReactionResult) ||
+                            Boolean(selectedMove?.neverMiss) ||
+                            resolveHitBusy
+                          }
+                          onClick={() => handleReaction('evasion')}
+                          className="inline-flex items-center gap-1 rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-2.5 py-1 text-xs font-medium text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)] disabled:cursor-not-allowed disabled:opacity-45"
+                        >
+                          <D6SuccessIcon size={13} className="text-[var(--pr-accent-sky)]" />
+                          <span>Tira Schivata</span>
+                        </button>
+
+                        {defender.knownMoveIds.some(
+                          (id) => data.movesMap[id]?.category !== 'Support',
+                        ) && (
+                          <div className="flex items-center gap-1.5">
+                            <select
+                              aria-label="Mossa per Contrasto"
+                              value={activeClashMoveId}
+                              onChange={(e) => setClashMoveId(e.target.value)}
+                              className="rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-1 text-xs text-[var(--pr-text)]"
+                            >
+                              {defender.knownMoveIds
+                                .filter(
+                                  (id) =>
+                                    data.movesMap[id]?.category !== 'Support',
+                                )
+                                .map((id) => (
+                                  <option key={id} value={id}>
+                                    {data.movesMap[id]?.nameIt ?? id}
+                                  </option>
+                                ))}
+                            </select>
+                            <button
+                              type="button"
+                              disabled={
+                                Boolean(effectiveReactionResult) ||
+                                selectedMove?.category === 'Support' ||
+                                resolveHitBusy
+                              }
+                              onClick={() => handleReaction('clash')}
+                              className="inline-flex items-center gap-1 rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-2.5 py-1 text-xs font-medium text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)] disabled:cursor-not-allowed disabled:opacity-45"
+                            >
+                              <D6SuccessIcon size={13} className="text-[var(--pr-accent-gold)]" />
+                              <span>Tira Contrasto</span>
+                            </button>
+                          </div>
+                        )}
+                      </div>
+
+                      {effectiveReactionResult && (
+                        <div className="space-y-2 rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface)] p-3">
+                          <p className="font-mono-num text-xs text-[var(--pr-text)]">
+                            {effectiveReactionResult.summaryText}
+                          </p>
+                          {effectiveReactionResult.allowed && (
+                            <DiceTray
+                              dice={effectiveReactionResult.diceRoll.dice}
+                              label="Dadi Reazione"
+                            />
+                          )}
+                          {effectiveReactionResult.succeeded &&
+                            effectiveReactionResult.reactionType === 'clash' && (
+                              <button
+                                type="button"
+                                disabled={clashDamageApplied}
+                                onClick={handleApplyClashDamage}
+                                className="rounded-md bg-[var(--pr-accent-gold)] px-3 py-1.5 text-xs font-bold text-[var(--pr-on-accent)] hover:bg-[var(--pr-accent-gold)]/90 disabled:cursor-not-allowed disabled:opacity-45"
+                              >
+                                {clashDamageApplied
+                                  ? 'Danni Contrasto Applicati'
+                                  : `Applica Danni Contrasto (Dif −${effectiveReactionResult.clashDamageToDefender} / Att −${effectiveReactionResult.clashDamageToAttacker})`}
+                              </button>
+                            )}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* One-Tap Hit Resolution CTA (Master View) */}
+                  {effectiveAccuracyResult.hit && selectedMove && (() => {
+                    const isSupportOrStatus = selectedMove.category === 'Support';
+                    const targetsOpponent =
+                      selectedMove.target !== 'self' &&
+                      selectedMove.target !== 'ally' &&
+                      selectedMove.target !== 'allies' &&
+                      selectedMove.target !== 'battlefield';
+                    const pendingParallelCount = activePendingReactions.filter(
+                      (r) => r.status === 'pending',
+                    ).length;
+                    const isWaitingLiveReaction =
+                      targetsOpponent &&
+                      (pendingParallelCount > 0 ||
+                        (activeArena.pendingReaction?.status === 'pending' &&
+                          (!isLive ||
+                            (Boolean(activeArena.pendingReaction.defenderOwnerId) &&
+                              activeArena.pendingReaction.defenderOwnerId !== 'wild'))));
+                    const activeTargetCount =
+                      resolvedMoveTargets?.targetRefIds.length ?? 1;
+                    const isMultiBatchCta =
+                      activeTargetCount >= 2 ||
+                      Boolean(
+                        resolvedMoveTargets?.redirection
+                          ?.absorbsMoveForSpecialBoost,
+                      );
+
+                    return (
+                      <div className="space-y-2.5 border-t border-[var(--pr-border)] pt-3">
+                        {isWaitingLiveReaction && (
+                          <div className="inline-flex items-center gap-1.5 rounded-full border border-[var(--pr-accent-gold)]/40 bg-[var(--pr-accent-gold)]/15 px-2.5 py-1 text-[11px] font-medium text-[var(--pr-accent-gold)]">
+                            <span>
+                              ⏳{' '}
+                              {pendingParallelCount >= 2
+                                ? `In attesa di ${pendingParallelCount} reazioni in parallelo (puoi comunque procedere)...`
+                                : 'In attesa della reazione del difensore...'}
+                            </span>
+                          </div>
+                        )}
+
+                        <div className="flex flex-wrap items-center gap-2">
+                          {hitResolved ? (
+                            <div className="inline-flex flex-wrap items-center gap-2">
+                              <span className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-accent-emerald)]/20 px-3 py-1.5 text-xs font-bold text-[var(--pr-accent-emerald)]">
+                                <span>✅ Colpo risolto</span>
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => setHitResolved(false)}
+                                className="text-xs font-medium text-[var(--pr-text-muted)] underline hover:text-[var(--pr-text)]"
+                              >
+                                Riapplica / Sblocca
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={
+                                resolveHitBusy ||
+                                (!isMultiBatchCta &&
+                                  (effectiveReactionResult?.succeeded ?? false))
+                              }
+                              onClick={() => {
+                                void handleResolveHitOneTap();
+                              }}
+                              className={`inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-bold text-white transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
+                                isSupportOrStatus
+                                  ? 'bg-[var(--pr-accent-emerald)] hover:bg-[var(--pr-accent-emerald)]/90'
+                                  : 'bg-[var(--pr-accent-crimson)] hover:bg-[var(--pr-accent-crimson-hover)]'
+                              }`}
+                            >
+                              <span>
+                                {!isMultiBatchCta &&
+                                effectiveReactionResult?.succeeded
+                                  ? 'Attacco evitato dalla Reazione'
+                                  : isMultiBatchCta
+                                    ? `⚡ Risolvi su ${activeTargetCount} ${
+                                        activeTargetCount === 1
+                                          ? 'Bersaglio'
+                                          : 'Bersagli'
+                                      }`
+                                    : isSupportOrStatus
+                                      ? '✨ Risolvi Mossa (Effetti & Campo)'
+                                      : '⚡ Risolvi Colpo (Danni + Effetti)'}
+                              </span>
+                            </button>
+                          )}
+
+                          <button
+                            type="button"
+                            onClick={() => setShowHitExceptions((prev) => !prev)}
+                            aria-expanded={showHitExceptions}
+                            className="inline-flex items-center gap-1 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2.5 py-2 text-xs font-medium text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]"
+                          >
+                            <span>
+                              ⚙️ Eccezioni narrative {showHitExceptions ? '▴' : '▾'}
+                            </span>
+                          </button>
+                        </div>
+
+                        {/* Riepilogo Visivo Post-Colpo Multi-Bersaglio (Blocco 2.4-C) */}
+                        {lastMultiHitSummary &&
+                          (lastMultiHitSummary.rows.length > 0 ||
+                            lastMultiHitSummary.redirectionNote) && (
+                            <div
+                              aria-label="Riepilogo esito multi-bersaglio"
+                              className="space-y-2 rounded-xl border border-[var(--pr-accent-emerald)]/35 bg-[var(--pr-surface)] p-3 text-xs"
+                            >
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <span className="font-bold text-[var(--pr-accent-emerald)]">
+                                  📊 Esito {lastMultiHitSummary.moveName}
+                                </span>
+                                {lastMultiHitSummary.moxieGain > 0 && (
+                                  <span className="rounded-md border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/20 px-2 py-0.5 text-[11px] font-bold text-[var(--pr-accent-gold)]">
+                                    🔥 Arroganza +{lastMultiHitSummary.moxieGain}{' '}
+                                    Forza!
+                                  </span>
+                                )}
+                              </div>
+                              {lastMultiHitSummary.redirectionNote && (
+                                <p className="text-[11px] text-[var(--pr-accent-gold)]">
+                                  {lastMultiHitSummary.redirectionNote}
+                                </p>
+                              )}
+                              {lastMultiHitSummary.rows.length > 0 && (
+                                <div className="divide-y divide-[var(--pr-border)] rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface-inset)]">
+                                  {lastMultiHitSummary.rows.map((row) => (
+                                    <div
+                                      key={`mhit-row-${row.targetRefId}`}
+                                      className="flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5"
+                                    >
+                                      <div className="flex flex-wrap items-center gap-1.5">
+                                        <span className="font-bold text-[var(--pr-text)]">
+                                          {row.targetName}
+                                        </span>
+                                        {row.effectivenessLabel && (
+                                          <span
+                                            className={`rounded border px-1.5 py-0.5 text-[10px] font-bold ${
+                                              row.effectivenessClass ??
+                                              'border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] text-[var(--pr-text)]'
+                                            }`}
+                                          >
+                                            {row.effectivenessLabel}
+                                          </span>
+                                        )}
+                                      </div>
+                                      <div className="flex flex-wrap items-center gap-1.5">
+                                        <span className="font-mono-num font-semibold text-[var(--pr-text)]">
+                                          {row.outcomeText}
+                                        </span>
+                                        {row.badgeText && (
+                                          <span
+                                            className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${
+                                              row.isKo
+                                                ? 'bg-[var(--pr-accent-crimson)]/25 text-[var(--pr-accent-crimson)]'
+                                                : 'bg-[var(--pr-accent-sky)]/20 text-[var(--pr-accent-sky)]'
+                                            }`}
+                                          >
+                                            {row.badgeText}
+                                          </span>
+                                        )}
+                                      </div>
+                                    </div>
+                                  ))}
+                                </div>
+                              )}
+                            </div>
+                          )}
+
+                        {showHitExceptions && (
+                          <div className="space-y-1.5 rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface)] p-3 text-xs text-[var(--pr-text)]">
+                            <label className="flex items-center gap-2">
+                              <input
+                                type="checkbox"
+                                checked={hitChecklist.applyDamageAndRecoil}
+                                onChange={(e) =>
+                                  setHitChecklist((prev) => ({
+                                    ...prev,
+                                    applyDamageAndRecoil: e.target.checked,
+                                  }))
+                                }
+                                className="h-3.5 w-3.5 rounded accent-[var(--pr-accent-gold)]"
+                              />
+                              <span>
+                                Danno netto (Vigore/Focalnastro), contraccolpo &amp;
+                                Assorbisfera
+                              </span>
+                            </label>
+                            <label className="flex items-center gap-2">
+                              <input
+                                type="checkbox"
+                                checked={hitChecklist.applyMoveEffectsAndChance}
+                                onChange={(e) =>
+                                  setHitChecklist((prev) => ({
+                                    ...prev,
+                                    applyMoveEffectsAndChance: e.target.checked,
+                                  }))
+                                }
+                                className="h-3.5 w-3.5 rounded accent-[var(--pr-accent-gold)]"
+                              />
+                              <span>
+                                Stato garantito, Dadi Opp., Tentennamento/Intrappolato/Ricarica,
+                                cure &amp; stat
+                              </span>
+                            </label>
+                            <label className="flex items-center gap-2">
+                              <input
+                                type="checkbox"
+                                checked={hitChecklist.applyFieldDrainAndPivot}
+                                onChange={(e) =>
+                                  setHitChecklist((prev) => ({
+                                    ...prev,
+                                    applyFieldDrainAndPivot: e.target.checked,
+                                  }))
+                                }
+                                className="h-3.5 w-3.5 rounded accent-[var(--pr-accent-gold)]"
+                              />
+                              <span>
+                                Meteo, Campo, Schermi, Trappole, Drain/Conchinella &amp;
+                                cambio Pivot
+                              </span>
+                            </label>
+                            <label className="flex items-center gap-2">
+                              <input
+                                type="checkbox"
+                                checked={hitChecklist.spendWillPoint}
+                                onChange={(e) =>
+                                  setHitChecklist((prev) => ({
+                                    ...prev,
+                                    spendWillPoint: e.target.checked,
+                                  }))
+                                }
+                                className="h-3.5 w-3.5 rounded accent-[var(--pr-accent-gold)]"
+                              />
+                              <span>Spesa −1 PV per mosse con costo PV</span>
+                            </label>
+                            <label className="flex items-center gap-2">
+                              <input
+                                type="checkbox"
+                                checked={hitChecklist.applyContactAndBerries}
+                                onChange={(e) =>
+                                  setHitChecklist((prev) => ({
+                                    ...prev,
+                                    applyContactAndBerries: e.target.checked,
+                                  }))
+                                }
+                                className="h-3.5 w-3.5 rounded accent-[var(--pr-accent-gold)]"
+                              />
+                              <span>
+                                Contatto reale (Bitorzolelmo, Cartavetro, Corpodifuoco,
+                                Statico…), Arroganza &amp; Bacche
+                              </span>
+                            </label>
+                          </div>
+                        )}
+
+                        {isSupportOrStatus && (
+                          <details className="rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface)]/70 px-3 py-2 text-xs text-[var(--pr-text-muted)]">
+                            <summary className="cursor-pointer font-medium text-[var(--pr-text-muted)] hover:text-[var(--pr-text)]">
+                              Controlli singoli avanzati
+                            </summary>
+                            <div className="mt-2 flex flex-wrap items-center gap-2">
+                              <button
+                                type="button"
+                                disabled={effectiveEffectsApplied}
+                                onClick={() => {
+                                  void handleApplyMoveEffects();
+                                }}
+                                className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--pr-accent-emerald)] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[var(--pr-accent-emerald)]/90 disabled:opacity-50"
+                              >
+                                <CheckCircle2
+                                  className="h-4 w-4"
+                                  aria-hidden="true"
+                                />
+                                <span>
+                                  {effectiveEffectsApplied
+                                    ? 'Effetti Supporto Applicati'
+                                    : 'Applica Effetti Mossa di Supporto'}
+                                </span>
+                              </button>
+                            </div>
+                          </details>
+                        )}
+                      </div>
+                    );
+                  })()}
+                </div>
+              )}
+
+              {effectiveDamageResult && (
+                <div className="space-y-3 rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-[var(--pr-text)]">
+                      Calcolo Danni
+                    </span>
+                    <span className="font-mono-num rounded-md bg-[var(--pr-accent-crimson)]/20 px-2.5 py-1 text-sm font-bold text-[var(--pr-accent-crimson)]">
+                      {effectiveDamageResult.finalDamage}{' '}
+                      {effectiveDamageResult.finalDamage === 1 ? 'Danno' : 'Danni'}
+                    </span>
+                  </div>
+
+                  <p className="font-mono-num text-xs text-[var(--pr-text)]">
+                    {effectiveDamageResult.formulaSummaryText}
+                  </p>
+
+                  {!effectiveDamageResult.breakdown.immune && (
+                    <DiceTray
+                      dice={effectiveDamageResult.diceRoll.dice}
+                      label="Dadi Danno"
+                    />
+                  )}
+
+                  {effectiveDamageResult.chanceResults.map((ch, idx) => {
+                    const dupCount = effectiveDamageResult.chanceResults
+                      .slice(0, idx)
+                      .filter(
+                        (prev) => prev.descriptionIt === ch.descriptionIt,
+                      ).length;
+                    return (
+                      <div
+                        key={`chance-${ch.descriptionIt}-${dupCount}`}
+                        className="rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface)] p-2.5"
+                      >
+                        <DiceTray
+                          dice={ch.roll.dice}
+                          mode="chance"
+                          label={ch.descriptionIt}
+                        />
+                      </div>
+                    );
+                  })}
+
+                  {effectiveDamageResult.staticAbilityRoll && (
+                    <div className="rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface)] p-2.5">
+                      <DiceTray
+                        dice={effectiveDamageResult.staticAbilityRoll.dice}
+                        mode="chance"
+                        label={`Abilità Statico (${defender.nickname}): 3 Dadi Opp. per Paralisi`}
+                      />
+                    </div>
+                  )}
+
+                  <details className="rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface)]/70 px-3 py-2 text-xs text-[var(--pr-text-muted)]">
+                    <summary className="cursor-pointer font-medium text-[var(--pr-text-muted)] hover:text-[var(--pr-text)]">
+                      Controlli singoli avanzati
+                    </summary>
+                    <div className="mt-2 flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={
+                          effectiveDamageApplied ||
+                          (effectiveReactionResult?.succeeded ?? false)
+                        }
+                        onClick={handleApplyDamage}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--pr-accent-crimson)] px-4 py-2 text-xs font-bold text-white hover:bg-[var(--pr-accent-crimson-hover)] disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        <Heart className="h-4 w-4" aria-hidden="true" />
+                        <span>
+                          {effectiveReactionResult?.succeeded
+                            ? 'Attacco evitato dalla Reazione'
+                            : effectiveDamageApplied
+                              ? 'Danno Applicato'
+                              : `Applica Danno (−${effectiveDamageResult.finalDamage} PS a ${defender.nickname})`}
+                        </span>
+                      </button>
+
+                      {(effectiveDamageResult.chanceResults.some(
+                        (c) => c.roll.triggered,
+                      ) ||
+                        effectiveDamageResult.staticAbilityRoll?.triggered) && (
+                        <button
+                          type="button"
+                          disabled={effectiveEffectsApplied}
+                          onClick={() => {
+                            void handleApplyMoveEffects();
+                          }}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/20 px-3 py-2 text-xs font-semibold text-[var(--pr-accent-gold)] hover:bg-[var(--pr-accent-gold)]/30 disabled:opacity-50"
+                        >
+                          <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>
+                            {effectiveEffectsApplied
+                              ? 'Effetti Applicati'
+                              : 'Applica Stati / Effetti'}
+                          </span>
+                        </button>
+                      )}
+                    </div>
+                  </details>
+                </div>
+              )}
+            </div>
+          </section>
+          </div>
+        )}
+    </>
+  );
+}

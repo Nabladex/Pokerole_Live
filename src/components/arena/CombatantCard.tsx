@@ -1,0 +1,910 @@
+import { AlertTriangle } from 'lucide-react';
+import {
+  RANK_CONFIGS,
+  STATUS_LABELS_IT,
+  applyItemToPokemon,
+  getInventoryCount,
+  hasAbility,
+  inflictStatus,
+  normalizeTrainer,
+  revertTransformOnPokemon,
+  rollInitiative,
+  rollStatusRecovery,
+} from '../../engine';
+import { isAirBalloonActive } from '../../engine/heldItems';
+import type {
+  PokemonType,
+  StatusAilmentId,
+} from '../../types';
+import {
+  D6SuccessIcon,
+  HpHeartIcon,
+  StatusIcon,
+  WillShieldIcon,
+} from '../icons';
+import { PokemonSprite } from '../PokemonSprite';
+import { RankBadge } from '../RankBadge';
+import { TypeBadge } from '../TypeBadge';
+import {
+  MODIFIER_KEYS,
+  STATUS_OPTIONS,
+  formatCombatantDisplayName,
+  resolveCombatantOwnerBadge,
+} from './helpers';
+import type { CombatantCardProps } from './masterUiTypes';
+
+export function CombatantCard({
+  side,
+  pkmn,
+  combatantRefId,
+  derived,
+  initRoll,
+  actionNumber,
+  modifiers,
+  modifierChannels,
+  ctx,
+}: CombatantCardProps) {
+  const {
+    data,
+    trainer,
+    setArenaActionNumber,
+    setArenaModifier,
+    resetArenaModifiers,
+    updateTrainer,
+    setRoomActionNumber,
+    setRoomModifier,
+    resetRoomModifiers,
+    isLive,
+    activeDefenseMode,
+    activeArena,
+    activeBattlefield,
+    activeNpcRoster,
+    roomCombatants,
+    groupedRoomCombatants,
+    groupedLocalCombatants,
+    attackerRefId,
+    defenderRefId,
+    activeTurnTracker,
+    isTrackerAutoCounting,
+    inflictTargetSide,
+    setInflictTargetSide,
+    resolveAbilityNameIt,
+    mutateCombatantPokemon,
+    logCombatEvent,
+    patchLiveBattle,
+    applyHeldBerryCheck,
+    handleSwitchCombatant,
+    handleAdjustTrackerActions,
+    incrementCombatantActions,
+  } = ctx;
+
+    const isAttacker = side === 'attacker';
+    const sp = pkmn ? data.speciesMap[pkmn.speciesId] : undefined;
+    const displaySpecies = pkmn?.transformedState
+      ? (data.speciesMap[pkmn.transformedState.copiedSpeciesId] ?? sp)
+      : sp;
+    const sideTransform = isAttacker
+      ? activeBattlefield.attackerTransform
+      : activeBattlefield.defenderTransform;
+    const displayTypes: PokemonType[] =
+      sideTransform?.kind === 'terastallize' && sideTransform.teraType
+        ? [sideTransform.teraType]
+        : pkmn?.transformedState?.copiedTypes?.length
+          ? pkmn.transformedState.copiedTypes
+          : (displaySpecies?.types ?? []);
+    const origSpeciesName = pkmn?.transformedState
+      ? (data.speciesMap[pkmn.transformedState.originalSpeciesId]?.name ??
+        pkmn.transformedState.originalSpeciesId)
+      : null;
+    const pkmnTargetId = combatantRefId ?? pkmn?.instanceId ?? '';
+    const effectiveMaxHp = derived
+      ? derived.maxHp +
+        (sideTransform?.kind === 'dynamax' || sideTransform?.kind === 'gigamax'
+          ? (sideTransform.dynamaxHpBonus ?? 0)
+          : 0)
+      : 0;
+    const hpPct =
+      pkmn && effectiveMaxHp > 0
+        ? Math.min(100, Math.max(0, Math.round((pkmn.currentHp / effectiveMaxHp) * 100)))
+        : 0;
+    const ownerBadge = resolveCombatantOwnerBadge({
+      pkmn,
+      refId: combatantRefId,
+      isLive,
+      roomCombatants,
+      npcRoster: activeNpcRoster,
+      activeNpcTrainerId: activeArena.activeNpcTrainerId,
+      localTrainerName: trainer.name.trim() || 'Allenatore',
+    });
+    const displayName = formatCombatantDisplayName(
+      pkmn,
+      ownerBadge.kind === 'npc',
+    );
+
+    return (
+      <div className="space-y-3 rounded-2xl border border-[var(--pr-border)] bg-[var(--pr-surface)] p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <span
+              className={`rounded-md px-2 py-0.5 text-[11px] font-bold tracking-wide ${
+                ownerBadge.kind === 'npc'
+                  ? 'border border-[var(--pr-accent-violet)]/45 bg-[var(--pr-accent-violet)]/20 text-[var(--pr-accent-violet)]'
+                  : ownerBadge.kind === 'wild'
+                    ? 'border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/20 text-[var(--pr-accent-gold)]'
+                    : 'border border-[var(--pr-accent-sky)]/45 bg-[var(--pr-accent-sky)]/20 text-[var(--pr-accent-sky)]'
+              }`}
+            >
+              {ownerBadge.kind === 'npc'
+                ? `🎭 ${ownerBadge.label}`
+                : ownerBadge.kind === 'wild'
+                  ? '🌿 Selvatico'
+                  : `👤 ${ownerBadge.label}`}
+            </span>
+            <span
+              className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                isAttacker
+                  ? 'border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/15 text-[var(--pr-accent-gold)]'
+                  : 'border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] text-[var(--pr-text-muted)]'
+              }`}
+            >
+              {isAttacker ? '🎯 In azione' : '⊕ Bersaglio'}
+            </span>
+            {pkmn?.flinched && (
+              <span className="inline-flex items-center gap-1 rounded border border-[var(--pr-accent-crimson)]/50 bg-[var(--pr-accent-crimson)]/20 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-crimson)]">
+                <span>⚡ Tentennamento</span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    mutateCombatantPokemon(pkmnTargetId, (p) => ({
+                      ...p,
+                      flinched: false,
+                    }))
+                  }
+                  aria-label="Rimuovi Tentennamento"
+                  className="text-[var(--pr-accent-crimson)] hover:text-[var(--pr-text)]"
+                >
+                  ×
+                </button>
+              </span>
+            )}
+            {pkmn && (pkmn.trappedRounds ?? 0) > 0 && (
+              <span className="inline-flex items-center gap-1 rounded border border-[var(--pr-accent-violet)]/50 bg-[var(--pr-accent-violet)]/20 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-violet)]">
+                <span>
+                  ⛓️ Intrappolato (
+                  {(pkmn.trappedRounds ?? 0) >= 99
+                    ? 'Scena'
+                    : `${pkmn.trappedRounds}R`}
+                  )
+                </span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    mutateCombatantPokemon(pkmnTargetId, (p) => ({
+                      ...p,
+                      trappedRounds: 0,
+                    }))
+                  }
+                  aria-label="Libera da Intrappolamento"
+                  className="text-[var(--pr-accent-violet)] hover:text-[var(--pr-text)]"
+                >
+                  ×
+                </button>
+              </span>
+            )}
+            {pkmn?.chargingMove && (
+              <span className="inline-flex items-center gap-1 rounded border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/20 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-gold)]">
+                <span>⚡ Carica: {pkmn.chargingMove.moveNameIt}</span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    mutateCombatantPokemon(pkmnTargetId, (p) => ({
+                      ...p,
+                      chargingMove: null,
+                    }))
+                  }
+                  aria-label="Annulla carica"
+                  className="text-[var(--pr-accent-gold)] hover:text-[var(--pr-text)]"
+                >
+                  ×
+                </button>
+              </span>
+            )}
+            {pkmn?.outOfRange && (
+              <span className="inline-flex items-center gap-1 rounded border border-[var(--pr-accent-sky)]/50 bg-[var(--pr-accent-sky)]/20 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-sky)]">
+                <span>🕳️ Fuori Tiro: {pkmn.outOfRange.moveNameIt}</span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    mutateCombatantPokemon(pkmnTargetId, (p) => ({
+                      ...p,
+                      outOfRange: null,
+                    }))
+                  }
+                  aria-label="Rimuovi Fuori Tiro"
+                  className="text-[var(--pr-accent-sky)] hover:text-[var(--pr-text)]"
+                >
+                  ×
+                </button>
+              </span>
+            )}
+            {pkmn?.choiceLockedMoveId && (
+              <span className="inline-flex items-center gap-1 rounded border border-[var(--pr-accent-violet)]/50 bg-[var(--pr-accent-violet)]/20 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-violet)]">
+                <span>
+                  🔒{' '}
+                  {data.movesMap[pkmn.choiceLockedMoveId]?.nameIt ??
+                    pkmn.choiceLockedMoveId}
+                </span>
+              </span>
+            )}
+            {pkmn?.itemKnockedOff && (
+              <span className="inline-flex items-center gap-1 rounded border border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/15 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-crimson)]">
+                <span>🚫 Strumento rimosso</span>
+                {pkmn.heldItem && (
+                  <span className="line-through opacity-70">
+                    {data.itemsMap[pkmn.heldItem]?.nameIt ?? pkmn.heldItem}
+                  </span>
+                )}
+              </span>
+            )}
+            {isAirBalloonActive(pkmn, data.itemsMap) && (
+              <span className="inline-flex items-center gap-1 rounded border border-[var(--pr-accent-sky)]/50 bg-[var(--pr-accent-sky)]/20 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-sky)]">
+                🎈 Palloncino
+              </span>
+            )}
+            {pkmn?.isSeeded && (
+              <span className="inline-flex items-center gap-1 rounded border border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-accent-emerald)]/20 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-emerald)]">
+                <span>🌱 Parassiseme</span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    mutateCombatantPokemon(pkmnTargetId, (p) => ({
+                      ...p,
+                      isSeeded: false,
+                    }))
+                  }
+                  aria-label="Rimuovi Parassiseme"
+                  className="text-[var(--pr-accent-emerald)] hover:text-[var(--pr-text)]"
+                >
+                  ×
+                </button>
+              </span>
+            )}
+            {pkmn?.isCursed && (
+              <span className="inline-flex items-center gap-1 rounded border border-[var(--pr-accent-violet)]/50 bg-[var(--pr-accent-violet)]/20 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-violet)]">
+                <span>👻 Maledizione</span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    mutateCombatantPokemon(pkmnTargetId, (p) => ({
+                      ...p,
+                      isCursed: false,
+                    }))
+                  }
+                  aria-label="Rimuovi Maledizione"
+                  className="text-[var(--pr-accent-violet)] hover:text-[var(--pr-text)]"
+                >
+                  ×
+                </button>
+              </span>
+            )}
+            {pkmn && hasAbility(pkmn, 'fantasmanto', 'disguise') && (
+              <button
+                type="button"
+                onClick={() =>
+                  mutateCombatantPokemon(pkmnTargetId, (p) => ({
+                    ...p,
+                    disguiseBroken: !p.disguiseBroken,
+                  }))
+                }
+                title="Clicca per alternare Fantasmanto Intatto / Rotto"
+                className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-bold ${
+                  pkmn.disguiseBroken
+                    ? 'border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)]/70 text-[var(--pr-text-muted)]'
+                    : 'border-[var(--pr-accent-violet)]/50 bg-[var(--pr-accent-violet)]/20 text-[var(--pr-accent-violet)]'
+                }`}
+              >
+                🎭 Fantasmanto: {pkmn.disguiseBroken ? 'Rotto' : 'Intatto'}
+              </button>
+            )}
+            {pkmn && hasAbility(pkmn, 'gelofaccia', 'ice-face') && (
+              <button
+                type="button"
+                onClick={() =>
+                  mutateCombatantPokemon(pkmnTargetId, (p) => ({
+                    ...p,
+                    iceFaceBroken: !p.iceFaceBroken,
+                  }))
+                }
+                title="Clicca per alternare Gelofaccia Intatta / Rotta"
+                className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-bold ${
+                  pkmn.iceFaceBroken
+                    ? 'border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)]/70 text-[var(--pr-text-muted)]'
+                    : 'border-[var(--pr-accent-sky)]/50 bg-[var(--pr-accent-sky)]/20 text-[var(--pr-accent-sky)]'
+                }`}
+              >
+                🧊 Gelofaccia: {pkmn.iceFaceBroken ? 'Rotta' : 'Intatta'}
+              </button>
+            )}
+            {pkmn && hasAbility(pkmn, 'accendilotta', 'stance-change') && (
+              <button
+                type="button"
+                onClick={() =>
+                  mutateCombatantPokemon(pkmnTargetId, (p) => ({
+                    ...p,
+                    bladeFormeActive: !p.bladeFormeActive,
+                  }))
+                }
+                title="Clicca per alternare Forma Scudo / Forma Spada"
+                className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-bold ${
+                  pkmn.bladeFormeActive
+                    ? 'border-[var(--pr-accent-crimson)]/50 bg-[var(--pr-accent-crimson)]/20 text-[var(--pr-accent-crimson)]'
+                    : 'border-[var(--pr-accent-sky)]/50 bg-[var(--pr-accent-sky)]/20 text-[var(--pr-accent-sky)]'
+                }`}
+              >
+                {pkmn.bladeFormeActive ? '⚔️ Forma Spada' : '🛡️ Forma Scudo'}
+              </button>
+            )}
+            {pkmn?.volatileAbilityId && (
+              <span className="inline-flex items-center gap-1 rounded border border-[var(--pr-accent-teal)]/50 bg-[var(--pr-accent-teal)]/20 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-teal)]">
+                <span>🧬 Traccia: {resolveAbilityNameIt(pkmn.volatileAbilityId)}</span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    mutateCombatantPokemon(pkmnTargetId, (p) => ({
+                      ...p,
+                      volatileAbilityId: undefined,
+                    }))
+                  }
+                  aria-label="Rimuovi Abilità Tracciata"
+                  className="text-[var(--pr-accent-teal)] hover:text-[var(--pr-text)]"
+                >
+                  ×
+                </button>
+              </span>
+            )}
+            {pkmn && (pkmn.substituteHp ?? 0) > 0 && (
+              <span className="inline-flex items-center gap-1 rounded border border-[var(--pr-accent-violet)]/60 bg-[var(--pr-accent-violet)]/20 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-violet)]">
+                <span>🪆 Sostituto: {pkmn.substituteHp} PS</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    mutateCombatantPokemon(pkmnTargetId, (p) => ({
+                      ...p,
+                      substituteHp: undefined,
+                    }));
+                    logCombatEvent(
+                      'info',
+                      `🪆 Sostituto di ${pkmn.nickname} rimosso manualmente.`,
+                    );
+                  }}
+                  aria-label="Rompi Sostituto"
+                  title="Rompi / azzera Sostituto (override Master)"
+                  className="text-[var(--pr-accent-violet)] hover:text-[var(--pr-text)]"
+                >
+                  ×
+                </button>
+              </span>
+            )}
+            {pkmn && (pkmn.perishSongRounds ?? 0) > 0 && (
+              <span
+                title="Ultimocanto: cadrà KO a 0 Round (si azzera sostituendo il Pokémon)"
+                className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-bold ${
+                  pkmn.perishSongRounds === 1
+                    ? 'border-[var(--pr-accent-crimson)]/80 bg-[var(--pr-accent-crimson)]/30 text-[var(--pr-accent-crimson)]'
+                    : 'border-[var(--pr-accent-gold)]/60 bg-[var(--pr-accent-gold)]/20 text-[var(--pr-accent-gold)]'
+                }`}
+              >
+                <span>🎵 Ultimocanto: {pkmn.perishSongRounds}</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    mutateCombatantPokemon(pkmnTargetId, (p) => ({
+                      ...p,
+                      perishSongRounds: undefined,
+                    }));
+                    logCombatEvent(
+                      'info',
+                      `🎵 Contatore Ultimocanto di ${pkmn.nickname} azzerato manualmente.`,
+                    );
+                  }}
+                  aria-label="Azzera Ultimocanto"
+                  title="Azzera Ultimocanto (override Master)"
+                  className="opacity-80 hover:text-[var(--pr-text)] hover:opacity-100"
+                >
+                  ×
+                </button>
+              </span>
+            )}
+            {pkmn?.transformedState && (
+              <span className="inline-flex items-center gap-1.5 rounded border border-[var(--pr-accent-violet)]/60 bg-[var(--pr-accent-violet)]/20 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-violet)]">
+                <span>
+                  🎭 Trasformato in {pkmn.transformedState.copiedName}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    mutateCombatantPokemon(pkmnTargetId, (p) =>
+                      revertTransformOnPokemon(p),
+                    );
+                    logCombatEvent(
+                      'info',
+                      `↩️ ${pkmn.nickname} torna alla sua forma originale.`,
+                    );
+                  }}
+                  aria-label="Ripristina forma originale"
+                  title="Ripristina specie, attributi, abilità e mosse originali"
+                  className="rounded border border-[var(--pr-accent-violet)]/50 bg-[var(--pr-accent-violet)]/25 px-1 py-0.2 text-[9px] font-bold text-[var(--pr-accent-violet)] hover:bg-[var(--pr-accent-violet)]/40"
+                >
+                  ↩️ Ripristina
+                </button>
+              </span>
+            )}
+          </div>
+
+          <div className="flex items-center gap-2">
+            <label htmlFor={`select-${side}`} className="sr-only">
+              Seleziona Pokémon {isAttacker ? 'in azione' : 'bersaglio'}
+            </label>
+            <select
+              id={`select-${side}`}
+              value={combatantRefId ?? ''}
+              onChange={(e) => {
+                const nextId = e.target.value || null;
+                handleSwitchCombatant(side, nextId);
+              }}
+              className="rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-2.5 py-1.5 text-xs font-medium text-[var(--pr-text)]"
+            >
+              {isLive
+                ? groupedRoomCombatants.map((group) => (
+                    <optgroup key={group.key} label={group.label}>
+                      {group.items.map((c) => (
+                        <option key={c.refId} value={c.refId}>
+                          {formatCombatantDisplayName(
+                            c.pokemon,
+                            group.key.startsWith('npc:'),
+                          )}{' '}
+                          ({RANK_CONFIGS[c.pokemon.rank].nameIt})
+                        </option>
+                      ))}
+                    </optgroup>
+                  ))
+                : groupedLocalCombatants.map((group) => (
+                    <optgroup key={group.key} label={group.label}>
+                      {group.items.map((p) => (
+                        <option key={p.instanceId} value={p.instanceId}>
+                          {formatCombatantDisplayName(
+                            p,
+                            group.key.startsWith('npc:'),
+                          )}{' '}
+                          ({RANK_CONFIGS[p.rank].nameIt})
+                        </option>
+                      ))}
+                    </optgroup>
+                  ))}
+            </select>
+          </div>
+        </div>
+
+        {pkmn && sp && derived ? (
+          <>
+            <div className="flex flex-wrap items-center justify-between gap-2.5">
+              <div className="flex min-w-0 items-center gap-3">
+                <PokemonSprite
+                  species={displaySpecies ?? sp}
+                  typeChart={data.typeChart}
+                  size="lg"
+                />
+                <div className="min-w-0">
+                  <h2 className="font-display truncate text-lg font-bold text-[var(--pr-text)]">
+                    {displayName}
+                    {pkmn.transformedState && (
+                      <span className="ml-1.5 text-xs font-medium text-[var(--pr-accent-violet)]">
+                        ({pkmn.transformedState.copiedName}
+                        {origSpeciesName ? ` · orig. ${origSpeciesName}` : ''})
+                      </span>
+                    )}
+                  </h2>
+                  <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                    {displayTypes.map((t) => (
+                      <TypeBadge
+                        key={t}
+                        type={t}
+                        typeChart={data.typeChart}
+                        size="sm"
+                      />
+                    ))}
+                    <RankBadge rank={pkmn.rank} />
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex flex-col items-end gap-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const res = rollInitiative(derived.baseInitiative);
+                    patchLiveBattle(
+                      isAttacker
+                        ? { attackerInit: res }
+                        : { defenderInit: res },
+                    );
+                    logCombatEvent(
+                      'info',
+                      `Iniziativa ${pkmn.nickname}: ${res.base} + d6(${res.die}) = ${res.total}`,
+                    );
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-2.5 py-1 text-xs font-medium text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
+                >
+                  <D6SuccessIcon size={14} className="text-[var(--pr-accent-gold)]" />
+                  <span>
+                    Iniziativa:{' '}
+                    {initRoll ? `${initRoll.total}` : `Base ${derived.baseInitiative}`}
+                  </span>
+                </button>
+                <span className="font-mono-num text-[11px] text-[var(--pr-text-muted)]">
+                  Dif {derived.effectiveDefense} • D.Sp {derived.effectiveSpDefense}{' '}
+                  • Schiv {derived.evasionPool}d6
+                </span>
+              </div>
+            </div>
+
+            {/* HP Controls */}
+            <div className="pr-panel-inset space-y-1.5 p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="flex items-center gap-1.5 text-xs font-semibold text-[var(--pr-text-muted)]">
+                  <HpHeartIcon size={14} className="text-[var(--pr-accent-crimson)]" />
+                  <span>
+                    PS: <strong className="font-mono-num text-[var(--pr-text)]">{pkmn.currentHp}/{derived.maxHp}</strong>
+                  </span>
+                  <span className="text-[var(--pr-text-muted)]">•</span>
+                  <span className="inline-flex items-center gap-1 font-mono-num text-[var(--pr-accent-sky)]">
+                    <WillShieldIcon size={13} className="text-[var(--pr-accent-sky)]" />
+                    PV {pkmn.currentWill}/{derived.maxWill}
+                  </span>
+                </span>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      mutateCombatantPokemon(pkmnTargetId, (p) => ({
+                        ...p,
+                        currentHp: Math.max(0, p.currentHp - 1),
+                      }))
+                    }
+                    className="rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-2 py-0.5 text-xs font-semibold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
+                  >
+                    −1
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      mutateCombatantPokemon(pkmnTargetId, (p) => ({
+                        ...p,
+                        currentHp: Math.min(derived.maxHp, p.currentHp + 1),
+                      }))
+                    }
+                    className="rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-2 py-0.5 text-xs font-semibold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
+                  >
+                    +1
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      mutateCombatantPokemon(pkmnTargetId, {
+                        currentHp: derived.maxHp,
+                        currentWill: derived.maxWill,
+                        statuses: [],
+                      })
+                    }
+                    className="rounded border border-[var(--pr-accent-emerald)]/40 bg-[var(--pr-accent-emerald)]/15 px-2 py-0.5 text-xs font-semibold text-[var(--pr-accent-emerald)] hover:bg-[var(--pr-accent-emerald)]/25"
+                  >
+                    Cura
+                  </button>
+                </div>
+              </div>
+
+              <div className="pr-hp-track">
+                <div
+                  className="pr-hp-fill"
+                  style={{
+                    width: `${hpPct}%`,
+                    backgroundColor:
+                      hpPct > 50
+                        ? 'var(--pr-hp-high)'
+                        : hpPct > 20
+                          ? 'var(--pr-hp-mid)'
+                          : 'var(--pr-hp-low)',
+                  }}
+                />
+              </div>
+
+              {derived.pain.fainted || derived.pain.penalty > 0 ? (
+                <div className="flex items-center gap-1 text-xs text-[var(--pr-accent-gold)]">
+                  <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>{derived.pain.labelIt}</span>
+                </div>
+              ) : null}
+            </div>
+
+            {/* Action Counter (Multiple Actions) */}
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="font-medium text-[var(--pr-text-muted)]">
+                Azione del Round:
+              </span>
+              <div className="flex gap-1">
+                {[1, 2, 3, 4, 5].map((num) => (
+                  <button
+                    key={num}
+                    type="button"
+                    onClick={() => {
+                      if (
+                        isTrackerAutoCounting &&
+                        activeTurnTracker.entries.some(
+                          (e) => e.refId === pkmnTargetId,
+                        )
+                      ) {
+                        const delta = num - actionNumber;
+                        if (delta !== 0) {
+                          handleAdjustTrackerActions(pkmnTargetId, delta);
+                        }
+                        return;
+                      }
+                      if (isLive) void setRoomActionNumber(side, num);
+                      else setArenaActionNumber(side, num);
+                    }}
+                    aria-pressed={actionNumber === num}
+                    className={`font-mono-num rounded-md border px-2 py-1 text-xs font-semibold ${
+                      actionNumber === num
+                        ? 'border-[var(--pr-accent-crimson)] bg-[var(--pr-accent-crimson)] text-white'
+                        : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)]'
+                    }`}
+                    title={`${num}ª Azione: richiede ${num} ${num === 1 ? 'successo' : 'successi'}`}
+                  >
+                    {num}ª
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Buff / Debuff Strip */}
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between text-xs text-[var(--pr-text-muted)]">
+                <span>Buff / Debuff Mosse (non cumulabili, pag. 78)</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (isLive) void resetRoomModifiers(side);
+                    else resetArenaModifiers(side);
+                  }}
+                  className="text-[11px] text-[var(--pr-text-muted)] underline hover:text-[var(--pr-text)]"
+                >
+                  Azzera
+                </button>
+              </div>
+              <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-6">
+                {MODIFIER_KEYS.map(({ key, label }) => {
+                  const val = modifiers[key] ?? 0;
+                  const ch = modifierChannels?.[key];
+                  const hasDualChannel =
+                    Boolean(ch && ch.buff > 0 && ch.debuff > 0);
+                  return (
+                    <div
+                      key={key}
+                      title={
+                        hasDualChannel && ch
+                          ? `Aumento ↑${ch.buff} e Riduzione ↓${ch.debuff} attivi (netto ${val > 0 ? `+${val}` : val})`
+                          : undefined
+                      }
+                      className="flex flex-col items-center rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] px-1.5 py-1"
+                    >
+                      <span className="text-[10px] text-[var(--pr-text-muted)]">{label}</span>
+                      <div className="mt-0.5 flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (isLive) void setRoomModifier(side, key, val - 1);
+                            else setArenaModifier(side, key, val - 1);
+                          }}
+                          aria-label={`Riduci ${label}`}
+                          className="h-5 w-5 rounded bg-[var(--pr-surface-alt)] text-xs font-bold text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)]"
+                        >
+                          −
+                        </button>
+                        <span
+                          className={`font-mono-num min-w-[1.5rem] text-center text-xs font-bold ${
+                            val > 0
+                              ? 'text-[var(--pr-accent-emerald)]'
+                              : val < 0
+                                ? 'text-[var(--pr-accent-crimson)]'
+                                : 'text-[var(--pr-text-muted)]'
+                          }`}
+                        >
+                          {val > 0 ? `+${val}` : val}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (isLive) void setRoomModifier(side, key, val + 1);
+                            else setArenaModifier(side, key, val + 1);
+                          }}
+                          aria-label={`Aumenta ${label}`}
+                          className="h-5 w-5 rounded bg-[var(--pr-surface-alt)] text-xs font-bold text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)]"
+                        >
+                          +
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Active Statuses */}
+            <div className="space-y-1.5 border-t border-[var(--pr-border)] pt-2.5">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {pkmn.statuses.length === 0 ? (
+                  <span className="text-xs text-[var(--pr-text-muted)]">
+                    Nessuno stato alterato
+                  </span>
+                ) : (
+                  pkmn.statuses.map((st) => {
+                    const canRollRecovery =
+                      st.id === 'burn1' ||
+                      st.id === 'burn2' ||
+                      st.id === 'burn3' ||
+                      st.id === 'sleep' ||
+                      st.id === 'confusion';
+                    return (
+                      <div
+                        key={st.id}
+                        className="inline-flex items-center gap-1 rounded-md border border-[var(--pr-accent-gold)]/40 bg-[var(--pr-accent-gold)]/15 px-2 py-0.5 text-xs text-[var(--pr-accent-gold)]"
+                      >
+                        <StatusIcon status={st.id} size={13} />
+                        <span>{STATUS_LABELS_IT[st.id]}</span>
+                        {canRollRecovery && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const rec = rollStatusRecovery(pkmn, st.id);
+                              mutateCombatantPokemon(pkmnTargetId, rec.updatedPokemon);
+                              logCombatEvent('status', rec.messageIt);
+                            }}
+                            className="ml-1 rounded bg-[var(--pr-accent-gold)]/30 px-1.5 py-0.5 text-[10px] font-semibold hover:bg-[var(--pr-accent-gold)]/40"
+                            title="Tira per curare/superare lo stato"
+                          >
+                            Tira
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() =>
+                            mutateCombatantPokemon(pkmnTargetId, (p) => ({
+                              ...p,
+                              statuses: p.statuses.filter((s) => s.id !== st.id),
+                            }))
+                          }
+                          aria-label={`Rimuovi ${STATUS_LABELS_IT[st.id]}`}
+                          className="ml-0.5 text-[var(--pr-accent-gold)] hover:text-[var(--pr-text)]"
+                        >
+                          ×
+                        </button>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+              <div className="flex items-center gap-1.5">
+                <label htmlFor={`arena-status-${side}`} className="sr-only">
+                  Infliggi stato a {pkmn.nickname}
+                </label>
+                <select
+                  id={`arena-status-${side}`}
+                  value={inflictTargetSide[side]}
+                  onChange={(e) =>
+                    setInflictTargetSide((prev) => ({
+                      ...prev,
+                      [side]: e.target.value as StatusAilmentId,
+                    }))
+                  }
+                  className="min-w-0 flex-1 rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-2 py-1 text-xs text-[var(--pr-text)]"
+                >
+                  {STATUS_OPTIONS.map((s) => (
+                    <option key={s} value={s}>
+                      {STATUS_LABELS_IT[s]}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const res = inflictStatus(pkmn, sp, inflictTargetSide[side]);
+                    if (res.blockedReason) {
+                      logCombatEvent('status', res.blockedReason);
+                    } else {
+                      const berry = applyHeldBerryCheck(res.updatedPokemon, sp);
+                      mutateCombatantPokemon(pkmnTargetId, berry.pokemon);
+                      logCombatEvent(
+                        'status',
+                        `${pkmn.nickname} affetto da ${STATUS_LABELS_IT[res.appliedId!]}${
+                          res.immediateDamage > 0
+                            ? ` (−${res.immediateDamage} PS)`
+                            : ''
+                        }.${berry.logText ? ` • ${berry.logText}` : ''}`,
+                      );
+                    }
+                  }}
+                  className="rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-2.5 py-1 text-xs font-medium text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
+                >
+                  Infliggi
+                </button>
+              </div>
+              {(() => {
+                const normTrainer = normalizeTrainer(trainer);
+                const usable = data.items.filter(
+                  (it) =>
+                    it.inBattleUsable &&
+                    (it.category === 'healing' ||
+                      it.category === 'status' ||
+                      it.category === 'berry') &&
+                    getInventoryCount(normTrainer, it.id) > 0,
+                );
+                if (usable.length === 0) return null;
+                return (
+                  <div className="flex max-h-32 flex-wrap items-center gap-1 overflow-y-auto pt-1">
+                    <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--pr-text-muted)]">
+                      Zaino:
+                    </span>
+                    {usable.map((item) => (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => {
+                          const res = applyItemToPokemon(
+                            normTrainer,
+                            pkmn,
+                            sp,
+                            item,
+                            activeDefenseMode,
+                            { inBattle: true, consumeFromBag: true },
+                          );
+                          if (res.ok) {
+                            updateTrainer({
+                              inventory: res.updatedTrainer.inventory,
+                            });
+                            mutateCombatantPokemon(
+                              pkmnTargetId,
+                              res.updatedPokemon,
+                            );
+                            if (isTrackerAutoCounting) {
+                              const actRef =
+                                activeTurnTracker.activeTurnRefId ??
+                                pkmnTargetId;
+                              const actSide =
+                                actRef === attackerRefId
+                                  ? 'attacker'
+                                  : actRef === defenderRefId
+                                    ? 'defender'
+                                    : null;
+                              incrementCombatantActions(actRef, actSide, 1);
+                            }
+                          }
+                          logCombatEvent('info', res.messageIt);
+                        }}
+                        className="rounded border border-[var(--pr-accent-emerald)]/35 bg-[var(--pr-accent-emerald)]/10 px-2 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-emerald)] hover:bg-[var(--pr-accent-emerald)]/20"
+                      >
+                        {item.nameIt} (×{getInventoryCount(normTrainer, item.id)})
+                      </button>
+                    ))}
+                  </div>
+                );
+              })()}
+            </div>
+          </>
+        ) : (
+          <p className="text-sm text-[var(--pr-text-muted)]">
+            Seleziona un Pokémon per questo slot.
+          </p>
+        )}
+      </div>
+    );
+}
