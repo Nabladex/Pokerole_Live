@@ -1,10 +1,10 @@
 @import "tailwindcss";
 
 /* ==========================================================================
-   Pokérole Live — Corebook 3.0 Design System (alpha-4.3.S)
-   Palette calibrata visivamente sul manuale ufficiale Corebook 3.0 (ITA):
-   - Pagina Manuale (default / light): avorio/carta calda stampata + inchiostro nitido
-   - Corebook Dark (dark): antracite caldo editoriale + cremisi Poké Ball
+   Pokérole Live — Corebook 3.0 + Stitch Design System (feat/corebook-stitch-ui)
+   Palette calibrata sul manuale ufficiale Corebook 3.0 (ITA) & Stitch:
+   - Pagina Manuale (default / light): carta neutra calda + inchiostro nitido
+   - Corebook Dark (dark): antracite caldo editoriale + rosso Pokédex
    ========================================================================== */
 
 :root,
@@ -13,35 +13,80 @@
 
   /* Typography */
   --font-sans: 'Plus Jakarta Sans', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
-  --font-display: 'Outfit', 'Plus Jakarta Sans', system-ui, sans-serif;
+  --font-display: 'Exo 2', 'Plus Jakarta Sans', system-ui, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
 
-  /* Pagina Manuale — Carta Avorio Calda Corebook 3.0 */
-  --pr-bg: #eceae2;
-  --pr-bg-elevated: #f5f3ec;
-  --pr-surface: #fdfbf7;
-  --pr-surface-alt: #f0ede5;
-  --pr-surface-hover: #e6e1d5;
-  --pr-surface-inset: #e4e0d5;
+  /* Pagina Manuale — Carta Calda Corebook 3.0 / Stitch */
+  --pr-bg: #ecece8;
+  --pr-bg-elevated: #f5f5f2;
+  --pr-surface: #ffffff;
+  --pr-surface-alt: #e2e2de;
+  --pr-surface-hover: #d8d8d3;
+  --pr-surface-inset: #d3d3ce;
+  --pr-container: var(--pr-surface-alt);
+  --pr-container-high: var(--pr-surface-inset);
 
   /* Borders */
-  --pr-border: #d5cfc1;
-  --pr-border-strong: #b6ae9d;
-  --pr-border-accent: rgba(190, 39, 41, 0.42);
+  --pr-border: #b5b5af;
+  --pr-border-strong: #414042;
+  --pr-border-accent: rgba(184, 37, 37, 0.42);
 
   /* Ink / Text (WCAG AA+) */
-  --pr-text: #1c202a;
-  --pr-text-muted: #4b5466;
-  --pr-text-subtle: #667085;
+  --pr-text: #232323;
+  --pr-text-muted: #5a5a58;
+  --pr-text-subtle: #6e6e6b;
+
+  /* Corebook 3.0 / Stitch Semantic Accents */
+  --pr-primary: #3c3c3b;
+  --pr-pokedex-red: #b82525;
+  --pr-pokedex-red-dark: #8c1818;
+  --pr-pokedex-lens: #38b6c9;
+  --pr-pokedex-gold: #d99b26;
+  --pr-pokedex-cream: #f9eac7;
+  --pr-attr-teal: #267d73;
+  --pr-social-olive: #5d732d;
+  --pr-skill-crimson: #981f24;
 
   /* Corebook 3.0 Calibrated Accents for Light Paper */
-  --pr-accent-crimson: #c22e2e;
-  --pr-accent-crimson-hover: #a82424;
-  --pr-accent-gold: #b87c0a;
-  --pr-accent-emerald: #137f60;
-  --pr-accent-teal: #0e7d74;
-  --pr-accent-sky: #1e749b;
-  --pr-accent-violet: #7c4499;
+  --pr-accent-crimson: #b82525;
+  --pr-accent-crimson-hover: #8c1818;
+  --pr-accent-gold: #d99b26;
+  --pr-accent-emerald: #1e6b40;
+  --pr-accent-teal: #267d73;
+  --pr-accent-sky: #38b6c9;
+  --pr-accent-violet: #844294;
+
+  /* Move Categories */
+  --pr-cat-physical: #d93620;
+  --pr-cat-special: #43669e;
+  --pr-cat-support: #7a7365;
+
+  /* Status Conditions */
+  --pr-status-healthy: #1e6b40;
+  --pr-status-burn: #d9531e;
+  --pr-status-freeze: #3a96a8;
+  --pr-status-paralysis: #c4af18;
+  --pr-status-poison: #844294;
+
+  /* 18 Pokémon Types (Corebook 3.0 / Stitch) */
+  --pr-type-normal: #9e9d76;
+  --pr-type-steel: #7d8591;
+  --pr-type-water: #316eb0;
+  --pr-type-dark: #5a4a3f;
+  --pr-type-bug: #749b1e;
+  --pr-type-dragon: #6b3fa0;
+  --pr-type-electric: #d99e12;
+  --pr-type-grass: #649e36;
+  --pr-type-fairy: #bd7398;
+  --pr-type-fire: #c93e18;
+  --pr-type-ice: #389fa3;
+  --pr-type-fighting: #8c3a2b;
+  --pr-type-psychic: #c94473;
+  --pr-type-rock: #a88d4e;
+  --pr-type-ghost: #4e5698;
+  --pr-type-ground: #a8893d;
+  --pr-type-poison: #944494;
+  --pr-type-flying: #6880b8;
 
   /* High-Contrast On-Accent Ink Tokens */
   --pr-on-accent: #ffffff;
@@ -50,16 +95,16 @@
   --pr-on-violet: #ffffff;
 
   /* HP Bar Semantics */
-  --pr-hp-high: #158e6b;
-  --pr-hp-mid: #c4840d;
-  --pr-hp-low: #c93237;
+  --pr-hp-high: #1e6b40;
+  --pr-hp-mid: #d99b26;
+  --pr-hp-low: #b82525;
 
   /* Stat Dots (stile pallini scheda Corebook 3.0) */
-  --pr-dot-filled: #0f877d;
-  --pr-dot-empty: #d9d4c8;
-  --pr-dot-limit: #9e9687;
-  --pr-dot-bonus: #c4840d;
-  --pr-dot-penalty: #c93237;
+  --pr-dot-filled: #267d73;
+  --pr-dot-empty: #d3d3ce;
+  --pr-dot-limit: #8e8e88;
+  --pr-dot-bonus: #d99b26;
+  --pr-dot-penalty: #b82525;
 
   /* Elevation & Radii */
   --pr-radius-card: 14px;
@@ -91,30 +136,43 @@
   color-scheme: dark;
 
   /* Corebook Dark — Layered Surfaces */
-  --pr-bg: #0e1117;
-  --pr-bg-elevated: #141923;
-  --pr-surface: #181e29;
-  --pr-surface-alt: #1e2533;
-  --pr-surface-hover: #242d3e;
-  --pr-surface-inset: #10141c;
+  --pr-bg: #1c1c1b;
+  --pr-bg-elevated: #212120;
+  --pr-surface: #262625;
+  --pr-surface-alt: #30302e;
+  --pr-surface-hover: #383836;
+  --pr-surface-inset: #3c3c3b;
+  --pr-container: var(--pr-surface-alt);
+  --pr-container-high: var(--pr-surface-inset);
 
   /* Borders */
-  --pr-border: #2a3346;
-  --pr-border-strong: #3d4a64;
-  --pr-border-accent: rgba(229, 72, 77, 0.45);
+  --pr-border: #4c4c4b;
+  --pr-border-strong: #706f6f;
+  --pr-border-accent: rgba(217, 64, 64, 0.48);
 
   /* Ink / Text */
-  --pr-text: #f3f5f8;
-  --pr-text-muted: #a3b0c4;
-  --pr-text-subtle: #707f99;
+  --pr-text: #f1f1f3;
+  --pr-text-muted: #bdbdb8;
+  --pr-text-subtle: #969690;
+
+  /* Corebook 3.0 / Stitch Semantic Accents (Dark) */
+  --pr-primary: #f1f1f3;
+  --pr-pokedex-red: #d94040;
+  --pr-pokedex-red-dark: #b82525;
+  --pr-pokedex-lens: #47c5d8;
+  --pr-pokedex-gold: #e8b13e;
+  --pr-pokedex-cream: #3a3324;
+  --pr-attr-teal: #34a599;
+  --pr-social-olive: #87a348;
+  --pr-skill-crimson: #c94248;
 
   /* Corebook 3.0 Brand & Editorial Accents */
-  --pr-accent-crimson: #e04646;
-  --pr-accent-crimson-hover: #ee5959;
-  --pr-accent-gold: #f0b429;
-  --pr-accent-emerald: #2cc59a;
-  --pr-accent-teal: #18a99e;
-  --pr-accent-sky: #34a6d4;
+  --pr-accent-crimson: #d94040;
+  --pr-accent-crimson-hover: #e65555;
+  --pr-accent-gold: #e8b13e;
+  --pr-accent-emerald: #2ea164;
+  --pr-accent-teal: #34a599;
+  --pr-accent-sky: #47c5d8;
   --pr-accent-violet: #a76ec2;
 
   /* High-Contrast On-Accent Ink Tokens */
@@ -124,16 +182,16 @@
   --pr-on-violet: #170a21;
 
   /* HP Bar Semantics */
-  --pr-hp-high: #2cc59a;
-  --pr-hp-mid: #f0b429;
-  --pr-hp-low: #e5484d;
+  --pr-hp-high: #2ea164;
+  --pr-hp-mid: #e8b13e;
+  --pr-hp-low: #d94040;
 
   /* Stat Dots */
-  --pr-dot-filled: #18a99e;
-  --pr-dot-empty: #2a3346;
-  --pr-dot-limit: #4d5d7a;
-  --pr-dot-bonus: #f0b429;
-  --pr-dot-penalty: #e5484d;
+  --pr-dot-filled: #34a599;
+  --pr-dot-empty: #3c3c3b;
+  --pr-dot-limit: #706f6f;
+  --pr-dot-bonus: #e8b13e;
+  --pr-dot-penalty: #d94040;
 
   /* Elevation */
   --pr-shadow-card: 0 4px 20px rgba(0, 0, 0, 0.28);
@@ -226,12 +284,98 @@
    ========================================================================== */
 @layer components {
   .pr-app-shell {
+    position: relative;
+    isolation: isolate;
     min-height: 100dvh;
     background-color: var(--pr-bg);
     background-image:
       radial-gradient(ellipse 80% 45% at 50% -10%, color-mix(in oklab, var(--pr-accent-crimson) 9%, transparent), transparent),
       radial-gradient(circle at 100% 100%, color-mix(in oklab, var(--pr-accent-sky) 6%, transparent), transparent);
     color: var(--pr-text);
+  }
+
+  .pr-app-shell::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: -1;
+    background-image: url('./assets/corebook/paper-grain.webp');
+    background-size: 420px auto;
+    background-repeat: repeat;
+    opacity: 0.16;
+    mix-blend-mode: multiply;
+  }
+
+  :root[data-theme="dark"] .pr-app-shell::before {
+    opacity: 0.07;
+    mix-blend-mode: soft-light;
+    filter: invert(1);
+  }
+
+  .pr-paper-surface {
+    position: relative;
+    isolation: isolate;
+  }
+
+  .pr-paper-surface::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    z-index: -1;
+    border-radius: inherit;
+    background-image: url('./assets/corebook/paper-grain.webp');
+    background-size: 360px auto;
+    background-repeat: repeat;
+    opacity: 0.1;
+    mix-blend-mode: multiply;
+  }
+
+  :root[data-theme="dark"] .pr-paper-surface::before {
+    opacity: 0.05;
+    mix-blend-mode: soft-light;
+    filter: invert(1);
+  }
+
+  .pr-sketch-container {
+    position: relative;
+    overflow: hidden;
+    isolation: isolate;
+  }
+
+  .pr-sketch-watermark {
+    position: absolute;
+    pointer-events: none;
+    user-select: none;
+    z-index: -1;
+    filter: grayscale(100%) contrast(1.18);
+    mix-blend-mode: multiply;
+    opacity: 0.11;
+    -webkit-mask-image: radial-gradient(ellipse 85% 85% at 50% 50%, #000 55%, transparent 100%);
+    mask-image: radial-gradient(ellipse 85% 85% at 50% 50%, #000 55%, transparent 100%);
+  }
+
+  :root[data-theme="dark"] .pr-sketch-watermark {
+    filter: grayscale(100%) invert(1) contrast(1.1);
+    mix-blend-mode: screen;
+    opacity: 0.08;
+  }
+
+  .pr-sketch-subtle {
+    opacity: 0.08;
+  }
+
+  :root[data-theme="dark"] .pr-sketch-subtle {
+    opacity: 0.06;
+  }
+
+  .pr-sketch-hero {
+    opacity: 0.14;
+  }
+
+  :root[data-theme="dark"] .pr-sketch-hero {
+    opacity: 0.1;
   }
 
   .pr-card {
