@@ -17,12 +17,15 @@ export {
   createEmptyLiveBattle,
   buildRoomCombatants,
   resolveRoomCombatant,
+  extractTrainerSheetFromTrainer,
+  buildSyntheticTrainerFromRoomPlayer,
   isPlaceholderTrainerName,
   findRoomNameConflict,
 } from './shared';
 export type {
   RoomRole,
   RoomConnectionStatus,
+  RoomPlayerTrainerSheet,
   RoomPlayerEntry,
   InitiativeEntry,
   RoomThrowRollResult,
@@ -48,6 +51,7 @@ export {
   normalizeNpcRoster,
   createEmptyCampaignJournal,
   normalizeCampaignJournalState,
+  normalizeRoomPlayerTrainerSheet,
   normalizeRoomPlayerEntry,
   normalizeMasterRequest,
   normalizeRoomDocument,

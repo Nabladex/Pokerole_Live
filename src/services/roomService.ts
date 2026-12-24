@@ -601,11 +601,12 @@ export const PLAYER_SYNC_DATA_FIELDS = [
   'ribbons',
   'badges',
   'badgeList',
+  'trainerSheet',
 ] as const;
 
 export type PlayerSyncDataField = (typeof PLAYER_SYNC_DATA_FIELDS)[number];
 
-function areSyncValuesEqual(a: unknown, b: unknown): boolean {
+export function areSyncValuesEqual(a: unknown, b: unknown): boolean {
   if (Object.is(a, b)) return true;
   if (a == null || b == null) return false;
   if (typeof a !== typeof b) return false;

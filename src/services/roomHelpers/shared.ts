@@ -7,6 +7,7 @@ import {
   type ReactionResult,
 } from '../../engine';
 import type {
+  ActiveStatus,
   ArenaState,
   BattleFormat,
   BattlefieldState,
@@ -28,10 +29,15 @@ import type {
   PokemonInstance,
   RankId,
   SceneClock,
+  SocialAttributeKey,
   TargetRedirectionKind,
   TerrainId,
   Trainer,
+  TrainerAgeGroup,
   TrainerBadge,
+  TrainerExtraSkill,
+  TrainerMilestone,
+  TrainerSkillKey,
   WeatherId,
 } from '../../types';
 
@@ -43,6 +49,24 @@ export type RoomConnectionStatus =
   | 'connected'
   | 'reconnecting'
   | 'error';
+
+export interface RoomPlayerTrainerSheet {
+  concept?: string;
+  ageGroup?: TrainerAgeGroup;
+  nature?: string;
+  currentHp?: number;
+  currentWill?: number;
+  statuses?: ActiveStatus[];
+  strength?: number;
+  dexterity?: number;
+  vitality?: number;
+  insight?: number;
+  socialAttributes?: Record<SocialAttributeKey, number>;
+  skills?: Partial<Record<TrainerSkillKey, number>>;
+  throwSkill?: number;
+  extraSkills?: TrainerExtraSkill[];
+  milestones?: TrainerMilestone[];
+}
 
 export interface RoomPlayerEntry {
   playerId: string;
@@ -60,6 +84,7 @@ export interface RoomPlayerEntry {
   ribbons?: string[];
   badges?: number;
   badgeList?: TrainerBadge[];
+  trainerSheet?: RoomPlayerTrainerSheet;
   joinedAt: number;
   updatedAt: number;
   lastPatchId: string;
@@ -508,8 +533,43 @@ export const EXTENDED_REACTION_CHOICE_LABEL: Record<
   auto_immune: 'Immunità automatica',
 };
 
+export function extractTrainerSheetFromTrainer(
+  trainer: Trainer,
+): RoomPlayerTrainerSheet {
+  return {
+    concept: trainer.concept,
+    ageGroup: trainer.ageGroup,
+    nature: trainer.nature,
+    currentHp: trainer.currentHp,
+    currentWill: trainer.currentWill,
+    statuses: trainer.statuses,
+    strength: trainer.strength,
+    dexterity: trainer.dexterity,
+    vitality: trainer.vitality,
+    insight: trainer.insight,
+    socialAttributes: trainer.socialAttributes,
+    skills: trainer.skills,
+    throwSkill: trainer.throwSkill,
+    extraSkills: trainer.extraSkills,
+    milestones: trainer.milestones,
+  };
+}
+
 export function buildSyntheticTrainerFromRoomPlayer(entry: RoomPlayerEntry): Trainer {
+  const sheet = entry.trainerSheet;
+  const mergedSkills =
+    sheet?.skills !== undefined
+      ? {
+          ...sheet.skills,
+          ...(typeof sheet.throwSkill === 'number' &&
+          sheet.skills.throw === undefined
+            ? { throw: sheet.throwSkill }
+            : {}),
+        }
+      : undefined;
   return normalizeTrainer({
+    ...(sheet ?? {}),
+    ...(mergedSkills !== undefined ? { skills: mergedSkills } : {}),
     name: entry.trainerName,
     rank: entry.trainerRank,
     money: entry.money ?? DEFAULT_ROOM_PLAYER_MONEY,

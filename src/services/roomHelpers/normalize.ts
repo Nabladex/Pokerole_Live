@@ -1,8 +1,11 @@
 import {
+  TRAINER_AGE_CONFIGS,
+  TRAINER_SKILL_LABELS_IT,
   createDefaultTurnTracker,
   normalizePokedexTracker,
 } from '../../engine';
 import type {
+  ActiveStatus,
   ArenaBattleStatus,
   ArenaState,
   BattleFormat,
@@ -22,10 +25,15 @@ import type {
   PokemonEgg,
   PokemonInstance,
   RankId,
+  SocialAttributeKey,
   TargetRedirectionEffect,
   TargetRedirectionKind,
   TerrainId,
+  TrainerAgeGroup,
   TrainerBadge,
+  TrainerExtraSkill,
+  TrainerMilestone,
+  TrainerSkillKey,
   TurnTrackerState,
   WeatherId,
 } from '../../types';
@@ -49,6 +57,7 @@ import {
   type RoomLiveBattleState,
   type RoomManualNewDayReport,
   type RoomPlayerEntry,
+  type RoomPlayerTrainerSheet,
   type RoomRole,
 } from './shared';
 
@@ -897,8 +906,144 @@ export function normalizeCampaignJournalState(
   };
 }
 
+const SOCIAL_ATTRIBUTE_KEYS: readonly SocialAttributeKey[] = [
+  'tough',
+  'cool',
+  'beauty',
+  'cute',
+  'clever',
+];
+
+export function normalizeRoomPlayerTrainerSheet(
+  raw: unknown,
+): RoomPlayerTrainerSheet | undefined {
+  if (!isPlainObject(raw)) return undefined;
+  const sheet: RoomPlayerTrainerSheet = {};
+
+  if (typeof raw.concept === 'string') {
+    sheet.concept = raw.concept;
+  }
+  if (typeof raw.ageGroup === 'string' && raw.ageGroup in TRAINER_AGE_CONFIGS) {
+    sheet.ageGroup = raw.ageGroup as TrainerAgeGroup;
+  }
+  if (typeof raw.nature === 'string') {
+    sheet.nature = raw.nature;
+  }
+  if (typeof raw.currentHp === 'number' && Number.isFinite(raw.currentHp)) {
+    sheet.currentHp = Math.max(0, Math.floor(raw.currentHp));
+  }
+  if (typeof raw.currentWill === 'number' && Number.isFinite(raw.currentWill)) {
+    sheet.currentWill = Math.max(0, Math.floor(raw.currentWill));
+  }
+  if (Array.isArray(raw.statuses)) {
+    sheet.statuses = raw.statuses
+      .filter((s): s is ActiveStatus => isPlainObject(s) && typeof s.id === 'string')
+      .map((s) => ({
+        id: s.id,
+        roundsElapsed:
+          typeof s.roundsElapsed === 'number' && Number.isFinite(s.roundsElapsed)
+            ? Math.max(0, Math.floor(s.roundsElapsed))
+            : 0,
+        treatmentSuccesses:
+          typeof s.treatmentSuccesses === 'number' &&
+          Number.isFinite(s.treatmentSuccesses)
+            ? Math.max(0, Math.floor(s.treatmentSuccesses))
+            : 0,
+        ...(typeof s.iceBlockHp === 'number' && Number.isFinite(s.iceBlockHp)
+          ? { iceBlockHp: Math.max(0, Math.floor(s.iceBlockHp)) }
+          : {}),
+        ...(typeof s.disabledMoveId === 'string' && s.disabledMoveId.length > 0
+          ? { disabledMoveId: s.disabledMoveId }
+          : {}),
+      }));
+  }
+  if (typeof raw.strength === 'number' && Number.isFinite(raw.strength)) {
+    sheet.strength = Math.max(1, Math.floor(raw.strength));
+  }
+  if (typeof raw.dexterity === 'number' && Number.isFinite(raw.dexterity)) {
+    sheet.dexterity = Math.max(1, Math.floor(raw.dexterity));
+  }
+  if (typeof raw.vitality === 'number' && Number.isFinite(raw.vitality)) {
+    sheet.vitality = Math.max(1, Math.floor(raw.vitality));
+  }
+  if (typeof raw.insight === 'number' && Number.isFinite(raw.insight)) {
+    sheet.insight = Math.max(1, Math.floor(raw.insight));
+  }
+  if (isPlainObject(raw.socialAttributes)) {
+    const social = raw.socialAttributes as Record<string, unknown>;
+    const normalizedSocial: Record<SocialAttributeKey, number> = {
+      tough: 1,
+      cool: 1,
+      beauty: 1,
+      cute: 1,
+      clever: 1,
+    };
+    for (const key of SOCIAL_ATTRIBUTE_KEYS) {
+      const v = social[key];
+      if (typeof v === 'number' && Number.isFinite(v)) {
+        normalizedSocial[key] = Math.max(1, Math.floor(v));
+      }
+    }
+    sheet.socialAttributes = normalizedSocial;
+  }
+  if (isPlainObject(raw.skills)) {
+    const rawSkills = raw.skills as Record<string, unknown>;
+    const normalizedSkills: Partial<Record<TrainerSkillKey, number>> = {};
+    for (const [k, v] of Object.entries(rawSkills)) {
+      if (
+        k in TRAINER_SKILL_LABELS_IT &&
+        typeof v === 'number' &&
+        Number.isFinite(v)
+      ) {
+        normalizedSkills[k as TrainerSkillKey] = Math.min(
+          5,
+          Math.max(0, Math.floor(v)),
+        );
+      }
+    }
+    sheet.skills = normalizedSkills;
+  }
+  if (typeof raw.throwSkill === 'number' && Number.isFinite(raw.throwSkill)) {
+    sheet.throwSkill = Math.min(5, Math.max(0, Math.floor(raw.throwSkill)));
+  }
+  if (Array.isArray(raw.extraSkills)) {
+    sheet.extraSkills = raw.extraSkills
+      .filter(
+        (es): es is TrainerExtraSkill =>
+          isPlainObject(es) &&
+          typeof es.id === 'string' &&
+          typeof es.name === 'string' &&
+          typeof es.value === 'number' &&
+          Number.isFinite(es.value),
+      )
+      .map((es) => ({
+        id: es.id,
+        name: es.name,
+        value: Math.min(5, Math.max(0, Math.floor(es.value))),
+      }));
+  }
+  if (Array.isArray(raw.milestones)) {
+    sheet.milestones = raw.milestones
+      .filter(
+        (m): m is TrainerMilestone =>
+          isPlainObject(m) &&
+          typeof m.id === 'string' &&
+          typeof m.label === 'string' &&
+          typeof m.completed === 'boolean',
+      )
+      .map((m) => ({
+        id: m.id,
+        label: m.label,
+        completed: m.completed,
+      }));
+  }
+
+  return sheet;
+}
+
 export function normalizeRoomPlayerEntry(entry: Partial<RoomPlayerEntry>): RoomPlayerEntry {
   const safeEntry: Partial<RoomPlayerEntry> = isPlainObject(entry) ? entry : {};
+  const { trainerSheet: rawTrainerSheet, ...restSafeEntry } = safeEntry;
   const pokedex = normalizePokedexTracker(safeEntry.pokedex);
   const eggs = Array.isArray(safeEntry.eggs)
     ? safeEntry.eggs.filter((egg): egg is PokemonEgg => isPlainObject(egg))
@@ -918,9 +1063,10 @@ export function normalizeRoomPlayerEntry(entry: Partial<RoomPlayerEntry>): RoomP
       : 0,
     badgeList.length,
   );
+  const trainerSheet = normalizeRoomPlayerTrainerSheet(rawTrainerSheet);
   const role: RoomRole = safeEntry.role === 'master' ? 'master' : 'player';
   return {
-    ...(safeEntry as RoomPlayerEntry),
+    ...(restSafeEntry as RoomPlayerEntry),
     playerId: typeof safeEntry.playerId === 'string' ? safeEntry.playerId : '',
     ...(typeof safeEntry.authUid === 'string' && safeEntry.authUid.length > 0
       ? { authUid: safeEntry.authUid }
@@ -942,6 +1088,7 @@ export function normalizeRoomPlayerEntry(entry: Partial<RoomPlayerEntry>): RoomP
     ribbons,
     badges,
     badgeList,
+    ...(trainerSheet !== undefined ? { trainerSheet } : {}),
     joinedAt:
       typeof safeEntry.joinedAt === 'number' && Number.isFinite(safeEntry.joinedAt)
         ? safeEntry.joinedAt
