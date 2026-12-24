@@ -152,6 +152,7 @@ import {
   getBallConsumptionDelta,
   getDisobedienceStatus,
   getDynamaxMoveNameIt,
+  getEffectiveAttributeMax,
   getEntryAbilityPrompt,
   getEvolutionReadiness,
   getInventoryCount,
@@ -1361,12 +1362,12 @@ describe('Blocco 2: Items Catalog, Pokémarket, Bag Usage & Held Items in Combat
     let trainer = normalizeTrainer({ money: 1000, inventory: {} });
     const bought = buyItem(trainer, itemsMap.pozione, 2);
     expect(bought.ok).toBe(true);
-    expect(bought.updatedTrainer.money).toBe(400);
+    expect(bought.updatedTrainer.money).toBe(200);
     expect(getInventoryCount(bought.updatedTrainer, 'pozione')).toBe(2);
 
     const sold = sellItem(bought.updatedTrainer, itemsMap.pozione, 1);
     expect(sold.ok).toBe(true);
-    expect(sold.updatedTrainer.money).toBe(550);
+    expect(sold.updatedTrainer.money).toBe(400);
     expect(getInventoryCount(sold.updatedTrainer, 'pozione')).toBe(1);
 
     trainer = sold.updatedTrainer;
@@ -5632,13 +5633,13 @@ describe('alpha-2.3.S Blocco C - Strumenti Reattivi, Vitamine & Evoluzioni Scamb
     expect(protOverride.updatedPokemon.attributes.strength).toBe(4);
     expect(protOverride.updatedPokemon.vitaminBoosts?.strength).toBe(2);
 
-    // PS-Su aumenta maxHp e currentHp
+    // PS-Su aumenta PS Base (+2), maxHp e currentHp (Corebook v3.0 p. 128)
     const derivedBefore = calculateDerivedStats(mon, sp, 'videogame').maxHp;
     const hpUp = applyVitaminToPokemon(trainer, mon, sp, itemsById['ps-su'], 'videogame');
     expect(hpUp.ok).toBe(true);
-    expect(hpUp.updatedPokemon.vitaminHpBonus).toBe(1);
-    expect(calculateDerivedStats(hpUp.updatedPokemon, sp, 'videogame').maxHp).toBe(derivedBefore + 1);
-    expect(hpUp.updatedPokemon.currentHp).toBe(mon.currentHp + 1);
+    expect(hpUp.updatedPokemon.vitaminHpBonus).toBe(2);
+    expect(calculateDerivedStats(hpUp.updatedPokemon, sp, 'videogame').maxHp).toBe(derivedBefore + 2);
+    expect(hpUp.updatedPokemon.currentHp).toBe(mon.currentHp + 2);
   });
 
   it('rileva Evoluzioni da Scambio (Onix, Porygon, Porygon 2) e risolve consumo da heldItem/Zaino o avviso morbido', () => {
@@ -14235,6 +14236,491 @@ describe('Corebook 3.0 ITA fixes: skill checks, trade bond penalty, additive bat
     expect(sleepFreezeRow?.noteIt).toContain('5');
     expect(sleepFreezeRow?.noteIt.toLowerCase()).toContain('superefficace');
     expect(sleepFreezeRow?.noteIt.toLowerCase()).toContain('ghiaccio');
+  });
+});
+
+describe('Corebook v3.0 Item Rules, Vitamins, Caramella Rara & Daily Timers', () => {
+  const itemsMap = Object.fromEntries(
+    (itemsData as ItemData[]).map((i) => [i.id, i]),
+  ) as Record<string, ItemData>;
+
+  it('verifies Corebook v3.0 prices, Iperpozione 14-unit heal, custom Poké Balls price: null, and Pregio vs Chic Ball Felicità', () => {
+    // Potions & Status Cures [p. 122]
+    expect(itemsMap.pozione.price).toBe(400);
+    expect(itemsMap.iperpozione.healHp).toBe(14);
+    expect(itemsMap['pozione-max'].price).toBe(1700);
+    expect(itemsMap['ricarica-totale'].price).toBe(2000);
+    expect(itemsMap.antigelo.price).toBe(250);
+    expect(itemsMap.antiscottatura.price).toBe(250);
+    expect(itemsMap.sveglia.price).toBe(250);
+    expect(itemsMap.antiparalisi.price).toBe(200);
+
+    // Evolution Stones [p. 129]
+    expect(itemsMap.pietrafocaia.price).toBe(5000);
+    expect(itemsMap.pietratuono.price).toBe(5000);
+    expect(itemsMap.pietraidrica.price).toBe(5000);
+    expect(itemsMap.pietrafoglia.price).toBe(3500);
+    expect(itemsMap.pietrasolare.price).toBe(3500);
+    expect(itemsMap.pietralunare.price).toBe(3500);
+    expect(itemsMap.pietragelo.price).toBe(3500);
+    expect(itemsMap.neropietra.price).toBe(10000);
+    expect(itemsMap.pietrabrillo.price).toBe(10000);
+    expect(itemsMap.pietralbore.price).toBe(10000);
+
+    // Custom Poké Balls not sold in Pokémarkets [p. 102, 126]
+    for (const ballId of [
+      'repeat-ball',
+      'premier-ball',
+      'nest-ball',
+      'safari-ball',
+      'dynamax-ball',
+    ]) {
+      expect(itemsMap[ballId].price).toBeNull();
+      const buyRes = buyItem(normalizeTrainer({ money: 50000 }), itemsMap[ballId], 1);
+      expect(buyRes.ok).toBe(false);
+    }
+
+    // Vitamins & Caramella Rara [p. 128]
+    expect(itemsMap.ferro.vitaminAttribute).toBe('defense');
+    expect(itemsMap.zinco.vitaminAttribute).toBe('spDefense');
+    expect(itemsMap['pp-su'].price).toBe(9800);
+    expect(itemsMap['pp-su'].vitaminAttribute).toBe('will');
+    expect(itemsMap['caramella-rara'].price).toBeNull();
+    expect(itemsMap['caramella-rara'].isRareCandy).toBe(true);
+
+    // Pregio Ball grants NO extra Felicità while Chic Ball grants +1 Felicità
+    const wildPika = createPokemonFromSpecies(speciesMap.pikachu, 'starter', movesMap, {
+      isWild: true,
+    });
+    const alwaysSix = () => 0.99;
+    const premierCatch = attemptCapture(
+      wildPika,
+      speciesMap.pikachu,
+      'premier-ball',
+      {},
+      alwaysSix,
+    );
+    expect(premierCatch.outcome).toBe('caught');
+    expect(premierCatch.caughtPokemon?.happiness).toBe(2);
+
+    const luxuryCatch = attemptCapture(
+      wildPika,
+      speciesMap.pikachu,
+      'luxury-ball',
+      {},
+      alwaysSix,
+    );
+    expect(luxuryCatch.outcome).toBe('caught');
+    expect(luxuryCatch.caughtPokemon?.happiness).toBe(3);
+  });
+
+  it('applies all 7 distinct Vitamins without 5-vitamin cap, maps Ferro/Zinco/PP-su/PS-Su accurately, and enforces same-type stacking with Master override', () => {
+    const sp = speciesMap.bulbasaur;
+    let mon = createPokemonFromSpecies(sp, 'standard', movesMap);
+    const derivedBefore = calculateDerivedStats(mon, sp, 'videogame');
+    const vitBefore = mon.attributes.vitality;
+    const insBefore = mon.attributes.insight;
+    const spentBefore = getSpentPoints(mon, sp).attributePointsSpent;
+
+    let trainer = normalizeTrainer({
+      inventory: {
+        'ps-su': 2,
+        proteina: 2,
+        ferro: 2,
+        calcio: 2,
+        zinco: 2,
+        carburante: 2,
+        'pp-su': 2,
+      },
+    });
+
+    // Apply all 7 distinct vitamins in sequence (previously blocked at 5)
+    for (const vitId of [
+      'ps-su',
+      'proteina',
+      'ferro',
+      'calcio',
+      'zinco',
+      'carburante',
+      'pp-su',
+    ]) {
+      const res = applyVitaminToPokemon(trainer, mon, sp, itemsMap[vitId], 'videogame');
+      expect(res.ok, `Expected ${vitId} to succeed`).toBe(true);
+      trainer = res.updatedTrainer;
+      mon = res.updatedPokemon;
+    }
+
+    // Verify all 7 are tracked with 30-day timers
+    expect(mon.activeVitamins).toHaveLength(7);
+    expect(mon.activeVitamins?.every((v) => v.daysRemaining === 30)).toBe(true);
+
+    // Ferro & Zinco & PP-su did NOT mutate vitality or insight
+    expect(mon.attributes.vitality).toBe(vitBefore);
+    expect(mon.attributes.insight).toBe(insBefore);
+    expect(getSpentPoints(mon, sp).attributePointsSpent).toBe(spentBefore);
+
+    // Verify derived stat gains: PS-Su +2 HP, Ferro +1 Def, Zinco +1 SpDef, PP-su +2 Will
+    const derivedAfter = calculateDerivedStats(mon, sp, 'videogame');
+    expect(derivedAfter.maxHp).toBe(derivedBefore.maxHp + 2);
+    expect(derivedAfter.baseDefense).toBe(derivedBefore.baseDefense + 1);
+    expect(derivedAfter.baseSpDefense).toBe(derivedBefore.baseSpDefense + 1);
+    expect(derivedAfter.maxWill).toBe(derivedBefore.maxWill + 2);
+
+    // Same-type stacking blocked with soft warning
+    const stackBlocked = applyVitaminToPokemon(
+      trainer,
+      mon,
+      sp,
+      itemsMap.ferro,
+      'videogame',
+    );
+    expect(stackBlocked.ok).toBe(false);
+    expect(stackBlocked.warningCode).toBe('vitamin_same_type_stack');
+    expect(stackBlocked.warningIt).toBeTruthy();
+
+    // Master override bypasses same-type stacking
+    const stackOverride = applyVitaminToPokemon(
+      trainer,
+      mon,
+      sp,
+      itemsMap.ferro,
+      'videogame',
+      { allowMasterOverride: true },
+    );
+    expect(stackOverride.ok).toBe(true);
+    expect(stackOverride.warningCode).toBe('vitamin_same_type_stack');
+    expect(
+      calculateDerivedStats(stackOverride.updatedPokemon, sp, 'videogame').baseDefense,
+    ).toBe(derivedBefore.baseDefense + 2);
+  });
+
+  it('allows Caramella Rara to break species/rank attribute limits once permanently, with Master override for repeat use', () => {
+    const sp = speciesMap.pikachu;
+    const mon = createPokemonFromSpecies(sp, 'starter', movesMap);
+    const maxStr = getEffectiveAttributeMax(sp, mon.rank, 'strength');
+    mon.attributes.strength = maxStr; // Already at species + rank cap
+    const spentBefore = getSpentPoints(mon, sp).attributePointsSpent;
+
+    const trainer = normalizeTrainer({
+      inventory: { 'caramella-rara': 2 },
+    });
+
+    const first = applyItemToPokemon(
+      trainer,
+      mon,
+      sp,
+      itemsMap['caramella-rara'],
+      'videogame',
+      { targetAttribute: 'strength' },
+    );
+    expect(first.ok).toBe(true);
+    expect(first.updatedPokemon.attributes.strength).toBe(maxStr + 1);
+    expect(first.updatedPokemon.rareCandyUsedCount).toBe(1);
+    expect(first.updatedPokemon.activeVitamins).toBeUndefined();
+    expect(getSpentPoints(first.updatedPokemon, sp).attributePointsSpent).toBe(spentBefore);
+
+    // Second Caramella Rara blocked with soft warning
+    const secondBlocked = applyItemToPokemon(
+      first.updatedTrainer,
+      first.updatedPokemon,
+      sp,
+      itemsMap['caramella-rara'],
+      'videogame',
+      { targetAttribute: 'dexterity' },
+    );
+    expect(secondBlocked.ok).toBe(false);
+    expect(secondBlocked.warningCode).toBe('rare_candy_limit');
+    expect(secondBlocked.warningIt).toBeTruthy();
+
+    // Master override allows second Caramella Rara
+    const secondOverride = applyItemToPokemon(
+      first.updatedTrainer,
+      first.updatedPokemon,
+      sp,
+      itemsMap['caramella-rara'],
+      'videogame',
+      { targetAttribute: 'dexterity', allowMasterOverride: true },
+    );
+    expect(secondOverride.ok).toBe(true);
+    expect(secondOverride.warningCode).toBe('rare_candy_limit');
+    expect(secondOverride.updatedPokemon.rareCandyUsedCount).toBe(2);
+
+    // Permanent: survives 30-day tick
+    const tick = executeManualNewDayTick({
+      trainer: first.updatedTrainer,
+      team: [first.updatedPokemon],
+      speciesMap,
+      itemsMap,
+      options: { ...DEFAULT_MANUAL_NEW_DAY_OPTIONS, days: 40, consumeRations: false },
+    });
+    expect(tick.team[0].attributes.strength).toBe(maxStr + 1);
+  });
+
+  it('decrements 30-day vitamin timers, expires boosts cleanly, and clears next-day heal lock in executeManualNewDayTick', () => {
+    const sp = speciesMap.bulbasaur;
+    let mon = createPokemonFromSpecies(sp, 'standard', movesMap);
+    const derivedBase = calculateDerivedStats(mon, sp, 'videogame');
+    const baseStr = mon.attributes.strength;
+
+    let trainer = normalizeTrainer({
+      inventory: { 'ps-su': 1, proteina: 1, ferro: 1, zinco: 1, 'pp-su': 1, 'pozione-max': 1 },
+    });
+    for (const id of ['ps-su', 'proteina', 'ferro', 'zinco', 'pp-su']) {
+      const r = applyVitaminToPokemon(trainer, mon, sp, itemsMap[id], 'videogame');
+      expect(r.ok).toBe(true);
+      trainer = r.updatedTrainer;
+      mon = r.updatedPokemon;
+    }
+
+    // Use Pozione Max to set healLockedUntilNextDay
+    mon.currentHp = 2;
+    const maxPot = applyItemToPokemon(trainer, mon, sp, itemsMap['pozione-max'], 'videogame');
+    expect(maxPot.ok).toBe(true);
+    expect(maxPot.updatedPokemon.healLockedUntilNextDay).toBe(true);
+
+    // 0-day tick does NOT clear heal lock or decrement timers
+    const tick0 = executeManualNewDayTick({
+      trainer: maxPot.updatedTrainer,
+      team: [maxPot.updatedPokemon],
+      speciesMap,
+      itemsMap,
+      options: { ...DEFAULT_MANUAL_NEW_DAY_OPTIONS, days: 0, consumeRations: false },
+    });
+    expect(tick0.team[0].healLockedUntilNextDay).toBe(true);
+    expect(tick0.team[0].activeVitamins?.[0].daysRemaining).toBe(30);
+
+    // 10-day tick clears heal lock and reduces vitamin timers to 20 days
+    const tick10 = executeManualNewDayTick({
+      trainer: tick0.trainer,
+      team: tick0.team,
+      speciesMap,
+      itemsMap,
+      options: { ...DEFAULT_MANUAL_NEW_DAY_OPTIONS, days: 10, consumeRations: false },
+    });
+    expect(tick10.team[0].healLockedUntilNextDay).toBeUndefined();
+    expect(tick10.report.healLocksClearedCount).toBe(1);
+    expect(tick10.team[0].activeVitamins?.every((v) => v.daysRemaining === 20)).toBe(true);
+
+    // 20-day tick expires all 5 active vitamins cleanly and restores base stats
+    const tick30 = executeManualNewDayTick({
+      trainer: tick10.trainer,
+      team: tick10.team,
+      speciesMap,
+      itemsMap,
+      options: { ...DEFAULT_MANUAL_NEW_DAY_OPTIONS, days: 20, consumeRations: false },
+    });
+    const afterMon = tick30.team[0];
+    expect(afterMon.activeVitamins).toBeUndefined();
+    expect(afterMon.vitaminHpBonus).toBeUndefined();
+    expect(afterMon.vitaminDefenseBonus).toBeUndefined();
+    expect(afterMon.vitaminSpDefenseBonus).toBeUndefined();
+    expect(afterMon.vitaminWillBonus).toBeUndefined();
+    expect(afterMon.vitaminBoosts).toBeUndefined();
+    expect(afterMon.attributes.strength).toBe(baseStr);
+    const derivedAfter = calculateDerivedStats(afterMon, sp, 'videogame');
+    expect(derivedAfter.maxHp).toBe(derivedBase.maxHp);
+    expect(derivedAfter.baseDefense).toBe(derivedBase.baseDefense);
+    expect(derivedAfter.baseSpDefense).toBe(derivedBase.baseSpDefense);
+    expect(derivedAfter.maxWill).toBe(derivedBase.maxWill);
+    expect(tick30.report.expiredVitamins).toHaveLength(5);
+    expect(tick30.report.summaryLinesIt.some((l) => l.includes('Vitamine scadute'))).toBe(true);
+  });
+
+  it('enforces 3 PS/Round battle cap, Pozione Max / Ricarica Totale / Cura Completa exemptions & lock, 2:1 Lethal healing, and fainted stabilization', () => {
+    const sp = speciesMap.snorlax ?? speciesMap.bulbasaur;
+    const baseMon = createPokemonFromSpecies(sp, 'ace', movesMap);
+    const derived = calculateDerivedStats(baseMon, sp, 'videogame');
+
+    // 1. 3 PS/Round battle cap for standard potions (Iperpozione 14 -> capped to 3 in battle)
+    const damaged: PokemonInstance = { ...baseMon, currentHp: 1 };
+    const trainer = normalizeTrainer({
+      inventory: {
+        iperpozione: 3,
+        pozione: 4,
+        superpozione: 2,
+        'pozione-max': 2,
+        'ricarica-totale': 2,
+      },
+    });
+    const hyperBattle = applyItemToPokemon(
+      trainer,
+      damaged,
+      sp,
+      itemsMap.iperpozione,
+      'videogame',
+      { inBattle: true },
+    );
+    expect(hyperBattle.ok).toBe(true);
+    expect(hyperBattle.updatedPokemon.currentHp).toBe(4); // 1 + 3
+    expect(hyperBattle.updatedPokemon.battleHpHealedThisRound).toBe(3);
+    expect(hyperBattle.warningCode).toBe('battle_heal_round_cap');
+
+    // Second potion same round blocked by 3 PS/Round cap
+    const blockedSameRound = applyItemToPokemon(
+      hyperBattle.updatedTrainer,
+      hyperBattle.updatedPokemon,
+      sp,
+      itemsMap.pozione,
+      'videogame',
+      { inBattle: true },
+    );
+    expect(blockedSameRound.ok).toBe(false);
+    expect(blockedSameRound.warningCode).toBe('battle_heal_round_cap');
+
+    // Master override bypasses 3 PS/Round cap
+    const overrideBattle = applyItemToPokemon(
+      trainer,
+      damaged,
+      sp,
+      itemsMap.iperpozione,
+      'videogame',
+      { inBattle: true, allowMasterOverride: true },
+    );
+    expect(overrideBattle.ok).toBe(true);
+    expect(overrideBattle.updatedPokemon.currentHp).toBe(Math.min(derived.maxHp, 1 + 14));
+    expect(overrideBattle.warningCode).toBe('battle_heal_round_cap');
+
+    // 2. Exemptions: cura-completa, pozione-max, ricarica-totale bypass 3 PS/Round cap
+    const curaCompletaItem: ItemData = {
+      id: 'cura-completa',
+      nameIt: 'Cura Completa',
+      category: 'healing',
+      price: 1500,
+      descriptionIt: 'Rimedio speciale.',
+      effectIt: 'Cura 6 PS in lotta senza limite.',
+      healHp: 6,
+      inBattleUsable: true,
+    };
+    const ccRes = applyItemToPokemon(
+      normalizeTrainer({ inventory: { 'cura-completa': 1 } }),
+      damaged,
+      sp,
+      curaCompletaItem,
+      'videogame',
+      { inBattle: true },
+    );
+    expect(ccRes.ok).toBe(true);
+    expect(ccRes.updatedPokemon.currentHp).toBe(Math.min(derived.maxHp, 1 + 6));
+    expect(ccRes.warningCode).toBeUndefined();
+
+    // Pozione Max & Ricarica Totale exempt from 3 PS/Round cap AND set next-day heal lock
+    const fullRestoreRes = applyItemToPokemon(
+      trainer,
+      { ...damaged, statuses: [{ id: 'poison', roundsElapsed: 0, treatmentSuccesses: 0 }] },
+      sp,
+      itemsMap['ricarica-totale'],
+      'videogame',
+      { inBattle: true },
+    );
+    expect(fullRestoreRes.ok).toBe(true);
+    expect(fullRestoreRes.updatedPokemon.currentHp).toBe(derived.maxHp);
+    expect(fullRestoreRes.updatedPokemon.statuses).toHaveLength(0);
+    expect(fullRestoreRes.updatedPokemon.healLockedUntilNextDay).toBe(true);
+
+    // Subsequent heal blocked by next-day heal lock until Master override
+    const lockedHeal = applyItemToPokemon(
+      fullRestoreRes.updatedTrainer,
+      { ...fullRestoreRes.updatedPokemon, currentHp: 2 },
+      sp,
+      itemsMap.pozione,
+      'videogame',
+    );
+    expect(lockedHeal.ok).toBe(false);
+    expect(lockedHeal.warningCode).toBe('next_day_heal_lock');
+
+    const lockOverride = applyItemToPokemon(
+      fullRestoreRes.updatedTrainer,
+      { ...fullRestoreRes.updatedPokemon, currentHp: 2 },
+      sp,
+      itemsMap.pozione,
+      'videogame',
+      { allowMasterOverride: true },
+    );
+    expect(lockOverride.ok).toBe(true);
+    expect(lockOverride.updatedPokemon.currentHp).toBe(4);
+    expect(lockOverride.warningCode).toBe('next_day_heal_lock');
+
+    // 3. 2 potion units per 1 Lethal Damage (out of combat: Superpozione 4 units -> 1 Lethal (2u) + 2 HP)
+    const lethalMon: PokemonInstance = {
+      ...baseMon,
+      currentHp: 3,
+      lethalDamage: 1,
+    };
+    const lethalHeal = applyItemToPokemon(
+      trainer,
+      lethalMon,
+      sp,
+      itemsMap.superpozione,
+      'videogame',
+    );
+    expect(lethalHeal.ok).toBe(true);
+    expect(lethalHeal.updatedPokemon.lethalDamage).toBe(0);
+    expect(lethalHeal.updatedPokemon.currentHp).toBe(5); // 2 units for 1 Lethal, 2 units for +2 HP
+
+    // 4. Fainted wound stabilization at 0 PS (cures Lethal Damage without raising currentHp above 0)
+    const faintedMon: PokemonInstance = {
+      ...baseMon,
+      currentHp: 0,
+      lethalDamage: 2,
+    };
+    const faintedStab = applyItemToPokemon(
+      trainer,
+      faintedMon,
+      sp,
+      itemsMap.superpozione,
+      'videogame',
+    );
+    expect(faintedStab.ok).toBe(true);
+    expect(faintedStab.updatedPokemon.currentHp).toBe(0);
+    expect(faintedStab.updatedPokemon.lethalDamage).toBe(0); // 4 units -> 2 Lethal cured
+    expect(faintedStab.messageIt).toContain('stabilizzate');
+
+    // Even with 0 Lethal Damage, potion stabilizes a fainted Pokémon without reviving it
+    const faintedNoLethal = applyItemToPokemon(
+      trainer,
+      { ...baseMon, currentHp: 0, lethalDamage: 0 },
+      sp,
+      itemsMap.pozione,
+      'videogame',
+    );
+    expect(faintedNoLethal.ok).toBe(true);
+    expect(faintedNoLethal.updatedPokemon.currentHp).toBe(0);
+  });
+
+  it('preserves backward compatibility with legacy PokemonInstance saves defining only vitaminBoosts and vitaminHpBonus', () => {
+    const sp = speciesMap.pikachu;
+    const base = createPokemonFromSpecies(sp, 'standard', movesMap);
+    const derivedClean = calculateDerivedStats(base, sp, 'videogame');
+
+    const legacyMon: PokemonInstance = {
+      ...base,
+      attributes: {
+        ...base.attributes,
+        strength: base.attributes.strength + 1,
+      },
+      vitaminBoosts: { strength: 1 },
+      vitaminHpBonus: 2,
+    };
+    // No activeVitamins, no vitaminDefenseBonus/SpDefenseBonus/WillBonus, no healLockedUntilNextDay
+    const derivedLegacy = calculateDerivedStats(legacyMon, sp, 'videogame');
+    expect(derivedLegacy.maxHp).toBe(derivedClean.maxHp + 2);
+    expect(derivedLegacy.baseDefense).toBe(derivedClean.baseDefense);
+    expect(derivedLegacy.baseSpDefense).toBe(derivedClean.baseSpDefense);
+    expect(derivedLegacy.maxWill).toBe(derivedClean.maxWill);
+    expect(getSpentPoints(legacyMon, sp).attributePointsSpent).toBe(
+      getSpentPoints(base, sp).attributePointsSpent,
+    );
+
+    // Daily tick on legacy Pokémon without activeVitamins leaves legacy boosts intact and does not crash
+    const tick = executeManualNewDayTick({
+      trainer: normalizeTrainer({}),
+      team: [legacyMon],
+      speciesMap,
+      itemsMap,
+      options: { ...DEFAULT_MANUAL_NEW_DAY_OPTIONS, days: 35, consumeRations: false },
+    });
+    expect(tick.team[0].vitaminBoosts).toEqual({ strength: 1 });
+    expect(tick.team[0].vitaminHpBonus).toBe(2);
   });
 });
 
