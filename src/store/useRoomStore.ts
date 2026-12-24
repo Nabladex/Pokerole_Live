@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
-import { ensureFirebaseAuth } from '../services/firebase';
+import { ensureFirebaseAuth, getCurrentAuthUid } from '../services/firebase';
 import {
   createDefaultTurnTracker,
   normalizePokedexTracker,
@@ -112,12 +112,14 @@ import {
   deployRoomMultiKoReplacementsTransaction,
   deployRoomNpcReplacementTransaction,
   depositRoomPokemonToPcBoxTransaction,
+  deriveAuthoritativeRoomRole,
   dismissRoomEntryAbilityPromptTransaction,
   enqueueRoomEntryAbilityPromptsTransaction,
   evolveRoomPokemonTransaction,
   formatFirestoreError,
   giftRoomPokemonToPlayerTransaction,
   grantRoomGroupRewardTransaction,
+  hasHostAuthUidMismatch,
   hatchRoomEggTransaction,
   joinLiveRoom,
   leaveLiveRoom,
@@ -476,6 +478,7 @@ interface RoomStoreState {
   roomDoc: RoomDocument | null;
   isFromCache: boolean;
   isOnline: boolean;
+  hostAuthMismatch: boolean;
   errorMessage: string | null;
   pendingNameConflict: RoomNameConflict | null;
 
@@ -919,6 +922,7 @@ function attachRoomListeners(
           savedRole: null,
           roomDoc: null,
           isFromCache: false,
+          hostAuthMismatch: false,
           pendingNameConflict: null,
           errorMessage:
             'La stanza non esiste più o è stata chiusa. La tua squadra locale è al sicuro.',
@@ -976,10 +980,15 @@ function attachRoomListeners(
           ? 'reconnecting'
           : 'connected';
 
-      const authoritativeRole: RoomRole =
-        remoteDoc.hostId === playerId || remoteSelf?.role === 'master'
-          ? 'master'
-          : 'player';
+      const authoritativeRole: RoomRole = deriveAuthoritativeRoomRole(
+        remoteDoc,
+        playerId,
+      );
+      const hostAuthMismatch = hasHostAuthUidMismatch(
+        remoteDoc,
+        playerId,
+        getCurrentAuthUid(),
+      );
 
       useGameStore
         .getState()
@@ -992,6 +1001,7 @@ function attachRoomListeners(
           ? { savedRole: authoritativeRole }
           : {}),
         isFromCache: event.fromCache,
+        hostAuthMismatch,
         status: nextStatus,
         errorMessage: null,
       });
@@ -1118,6 +1128,7 @@ async function executeJoinRoom(
     role: null,
     roomDoc: null,
     isFromCache: false,
+    hostAuthMismatch: false,
     errorMessage: null,
     pendingNameConflict: null,
   });
@@ -1152,6 +1163,7 @@ async function executeJoinRoom(
           role: null,
           roomDoc: null,
           isFromCache: false,
+          hostAuthMismatch: false,
           pendingNameConflict: null,
           errorMessage: MASTER_NAME_RESERVED_ERROR,
         });
@@ -1163,6 +1175,7 @@ async function executeJoinRoom(
         role: null,
         roomDoc: null,
         isFromCache: false,
+        hostAuthMismatch: false,
         pendingNameConflict: joinResult.nameConflict,
         errorMessage: null,
       });
@@ -1170,12 +1183,12 @@ async function executeJoinRoom(
     }
 
     const { roomCode, roomDoc, playerId: effectiveId } = joinResult;
-    const role: RoomRole =
-      roomDoc.hostId === effectiveId ||
-      (joinResult.role === 'master' &&
-        roomDoc.players[effectiveId]?.role === 'master')
-        ? 'master'
-        : 'player';
+    const role: RoomRole = deriveAuthoritativeRoomRole(roomDoc, effectiveId);
+    const hostAuthMismatch = hasHostAuthUidMismatch(
+      roomDoc,
+      effectiveId,
+      getCurrentAuthUid(),
+    );
 
     const self = roomDoc.players[effectiveId];
 
@@ -1203,6 +1216,7 @@ async function executeJoinRoom(
       savedRole: role,
       roomDoc,
       isFromCache: false,
+      hostAuthMismatch,
       errorMessage: null,
       pendingNameConflict: null,
     });
@@ -1223,6 +1237,7 @@ async function executeJoinRoom(
       role: null,
       roomDoc: null,
       isFromCache: false,
+      hostAuthMismatch: false,
       pendingNameConflict: null,
       errorMessage: formatFirestoreError(err),
     });
@@ -1341,6 +1356,7 @@ export const useRoomStore = create<RoomStoreState>()(
       roomDoc: null,
       isFromCache: false,
       isOnline: typeof navigator !== 'undefined' ? navigator.onLine : true,
+      hostAuthMismatch: false,
       errorMessage: null,
       pendingNameConflict: null,
 
@@ -1436,6 +1452,7 @@ export const useRoomStore = create<RoomStoreState>()(
           role: null,
           roomDoc: null,
           isFromCache: false,
+          hostAuthMismatch: false,
           errorMessage: null,
           pendingNameConflict: null,
         });
@@ -1483,6 +1500,7 @@ export const useRoomStore = create<RoomStoreState>()(
             savedRole: 'master',
             roomDoc,
             isFromCache: false,
+            hostAuthMismatch: false,
             errorMessage: null,
             pendingNameConflict: null,
           });
@@ -1503,6 +1521,7 @@ export const useRoomStore = create<RoomStoreState>()(
             role: null,
             roomDoc: null,
             isFromCache: false,
+            hostAuthMismatch: false,
             pendingNameConflict: null,
             errorMessage: formatFirestoreError(err),
           });
@@ -1561,6 +1580,7 @@ export const useRoomStore = create<RoomStoreState>()(
           savedRole: null,
           roomDoc: null,
           isFromCache: false,
+          hostAuthMismatch: false,
           pendingNameConflict: null,
           errorMessage: flushErrorMessage,
         });
@@ -1687,6 +1707,7 @@ export const useRoomStore = create<RoomStoreState>()(
               savedRole: null,
               roomDoc: null,
               isFromCache: false,
+              hostAuthMismatch: false,
               pendingNameConflict: null,
               errorMessage: null,
             });
