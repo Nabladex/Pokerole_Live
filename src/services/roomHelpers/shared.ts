@@ -369,6 +369,10 @@ export const VALID_WEATHER_IDS: ReadonlySet<WeatherId> = new Set([
   'rain',
   'sandstorm',
   'hail',
+  'snow',
+  'harsh-sunlight',
+  'heavy-rain',
+  'strong-winds',
 ]);
 
 export const VALID_TERRAIN_IDS: ReadonlySet<TerrainId> = new Set([

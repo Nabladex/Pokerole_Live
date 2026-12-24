@@ -342,7 +342,8 @@ export function getEffectivePhysicalAttribute(
     if (
       (weatherKey === 'sunny' ||
         weatherKey === 'sun' ||
-        weatherKey === 'harsh-sun') &&
+        weatherKey === 'harsh-sun' ||
+        weatherKey === 'harsh-sunlight') &&
       hasAbility(pokemon, 'clorofilla', 'chlorophyll')
     ) {
       abilityDexBonus += 2;
@@ -360,7 +361,7 @@ export function getEffectivePhysicalAttribute(
       abilityDexBonus += 2;
     }
     if (
-      weatherKey === 'hail' &&
+      (weatherKey === 'hail' || weatherKey === 'snow') &&
       hasAbility(pokemon, 'spalaneve', 'slush-rush')
     ) {
       abilityDexBonus += 2;
@@ -389,7 +390,8 @@ export function getEffectivePhysicalAttribute(
     if (
       (weatherKey === 'sunny' ||
         weatherKey === 'sun' ||
-        weatherKey === 'harsh-sun') &&
+        weatherKey === 'harsh-sun' ||
+        weatherKey === 'harsh-sunlight') &&
       hasAbility(pokemon, 'ritmo-doricalco', 'orichalcum-pulse')
     ) {
       abilityBonus += 2;

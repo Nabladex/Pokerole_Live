@@ -454,10 +454,14 @@ const ENTRY_ABILITY_BASE_ROUNDS = 4;
 
 const WEATHER_LABELS_IT: Record<WeatherId, string> = {
   none: 'Nessuno',
-  sunny: 'Giornodisole',
+  sunny: 'Sole Cocente',
   rain: 'Pioggia',
-  sandstorm: 'Terrempesta',
-  hail: 'Neve/Grandine',
+  sandstorm: 'Tempesta di Sabbia',
+  hail: 'Bufera',
+  snow: 'Neve',
+  'harsh-sunlight': 'Desertico',
+  'heavy-rain': 'Temporale',
+  'strong-winds': 'Vento Misterioso',
 };
 
 const TERRAIN_ENTRY_LABELS_IT: Record<TerrainId, string> = {
@@ -1258,7 +1262,7 @@ export function shouldRestoreIceFace(
   return (
     hasAbility(pokemon, 'gelofaccia', 'ice-face') &&
     Boolean(pokemon.iceFaceBroken) &&
-    weather === 'hail'
+    (weather === 'hail' || weather === 'snow')
   );
 }
 

@@ -82,7 +82,21 @@ import {
   resolveOutOfCombatDailyAbilities,
 } from './outOfCombat';
 import { DEFAULT_MANUAL_NEW_DAY_OPTIONS } from '../types';
+import { STATUS_SHORT } from '../components/playerArena/helpers';
+import { VALID_WEATHER_IDS } from '../services/roomHelpers/shared';
+import * as weatherModule from './weather';
+import * as terrainModule from './terrain';
+import * as environmentModule from './environment';
+import * as statusesModule from './statuses';
+import * as combatModule from './combat';
+import * as maneuversModule from './maneuvers';
 import {
+  WEATHER_LABELS_IT,
+  applyTerrainActivationEffects,
+  getEnvChallengeSkillBonus,
+  isPokemonGrounded,
+  STATUS_LABELS_IT,
+  ENV_CHALLENGE_CONFIGS,
   DEFAULT_SCENE_CLOCK,
   getEffectiveMoveFlags,
   getEffectiveMoveType,
@@ -11930,3 +11944,918 @@ describe('Wave 2 — Blocco 2F: Allenatore, TurnTracker, Manovre & Fuori Combatt
     expect(craftFailNaN.ok).toBe(false);
   });
 });
+
+describe('Corebook v3.0 — Weather, Terrain, Environment & Status Modules', () => {
+  const mkRng = (rolls: number[]): (() => number) => {
+    let i = 0;
+    return () => {
+      const face = rolls[i % rolls.length] ?? 1;
+      i += 1;
+      return (face - 0.5) / 6;
+    };
+  };
+
+  const makeSpecies = (
+    id: string,
+    types: PokemonSpecies['types'],
+  ): PokemonSpecies => ({
+    id,
+    dexNumber: 999,
+    name: id,
+    types,
+    baseHp: 4,
+    suggestedRank: 'standard',
+    evolutiveStage: 'Final',
+    evolutionInfoIt: '',
+    heightM: 1,
+    weightKg: 20,
+    attributes: {
+      strength: { min: 1, max: 5 },
+      dexterity: { min: 1, max: 5 },
+      vitality: { min: 1, max: 5 },
+      special: { min: 1, max: 5 },
+      insight: { min: 1, max: 5 },
+    },
+    abilities: [],
+    descriptionIt: '',
+    learnset: [],
+  });
+
+  const makeMon = (overrides: Partial<PokemonInstance> = {}): PokemonInstance => ({
+    instanceId: 'test-mon',
+    speciesId: 'normal-mon',
+    nickname: 'TestMon',
+    rank: 'standard',
+    nature: 'Docile',
+    abilityId: 'none',
+    attributes: {
+      strength: 3,
+      dexterity: 3,
+      vitality: 2,
+      special: 3,
+      insight: 2,
+    },
+    socialAttributes: { tough: 1, cool: 1, beauty: 1, cute: 1, clever: 1 },
+    skills: {
+      brawl: 2,
+      channel: 2,
+      clash: 2,
+      evasion: 2,
+      alert: 1,
+      athletic: 2,
+      nature: 1,
+      stealth: 1,
+      charm: 1,
+      etiquette: 1,
+      intimidate: 1,
+      perform: 1,
+    },
+    currentHp: 10,
+    currentWill: 5,
+    statuses: [],
+    knownMoveIds: [],
+    happiness: 2,
+    loyalty: 2,
+    trainingPoints: 0,
+    ...overrides,
+  });
+
+  const makeMove = (overrides: Partial<MoveData> = {}): MoveData => ({
+    id: 'test-move',
+    name: 'Test Move',
+    nameIt: 'Mossa Test',
+    type: 'Normal',
+    category: 'Special',
+    power: 3,
+    accuracyAttributes: ['dexterity'],
+    accuracySkills: ['channel'],
+    target: 'single',
+    effectIt: '',
+    ...overrides,
+  });
+
+  const normalSp = makeSpecies('normal-mon', ['Normal']);
+  const fireSp = makeSpecies('fire-mon', ['Fire']);
+  const iceSp = makeSpecies('ice-mon', ['Ice']);
+  const flyingSp = makeSpecies('flying-mon', ['Flying']);
+  const waterFlyingSp = makeSpecies('water-flying-mon', ['Water', 'Flying']);
+
+  it('exports all extracted weather, terrain, environment, and status modules with legacy re-exports intact', () => {
+    expect(combatModule.WEATHER_LABELS_IT).toBe(weatherModule.WEATHER_LABELS_IT);
+    expect(combatModule.isPokemonGrounded).toBe(terrainModule.isPokemonGrounded);
+    expect(combatModule.ENV_CHALLENGE_CONFIGS).toBe(
+      environmentModule.ENV_CHALLENGE_CONFIGS,
+    );
+    expect(maneuversModule.ENV_CHALLENGE_CONFIGS).toBe(
+      environmentModule.ENV_CHALLENGE_CONFIGS,
+    );
+    expect(maneuversModule.rollEnvChallengeEndOfRound).toBe(
+      environmentModule.rollEnvChallengeEndOfRound,
+    );
+    expect(combatModule.inflictStatus).toBe(statusesModule.inflictStatus);
+    expect(combatModule.resolveContactStatusAbilities).toBe(
+      statusesModule.resolveContactStatusAbilities,
+    );
+  });
+
+  it('Sole Cocente [p. 92]: reduces Water total final damage by 1 (not dice pool) and blocks Freeze with Master override', () => {
+    const atk = makeMon({ nickname: 'Squirtle' });
+    const def = makeMon({ nickname: 'Rattata' });
+    const waterMove = makeMove({ id: 'pistolacqua', type: 'Water', power: 3 });
+
+    const poolNone = calculateDamagePool(
+      {
+        attacker: atk,
+        attackerSpecies: normalSp,
+        defender: def,
+        defenderSpecies: normalSp,
+        move: waterMove,
+        defenseMode: 'videogame',
+        weather: 'none',
+      },
+      typeChart,
+    );
+    const poolSunny = calculateDamagePool(
+      {
+        attacker: atk,
+        attackerSpecies: normalSp,
+        defender: def,
+        defenderSpecies: normalSp,
+        move: waterMove,
+        defenseMode: 'videogame',
+        weather: 'sunny',
+      },
+      typeChart,
+    );
+    // Dice pool is unchanged (no -1 die penalty)
+    expect(poolSunny.finalDicePool).toBe(poolNone.finalDicePool);
+
+    // Final damage is reduced by 1 under Sole Cocente
+    const dmgNone = rollDamage(
+      {
+        attacker: atk,
+        attackerSpecies: normalSp,
+        defender: def,
+        defenderSpecies: normalSp,
+        move: waterMove,
+        defenseMode: 'videogame',
+        weather: 'none',
+      },
+      typeChart,
+      mkRng([6, 6, 6, 6]),
+    );
+    const dmgSunny = rollDamage(
+      {
+        attacker: atk,
+        attackerSpecies: normalSp,
+        defender: def,
+        defenderSpecies: normalSp,
+        move: waterMove,
+        defenseMode: 'videogame',
+        weather: 'sunny',
+      },
+      typeChart,
+      mkRng([6, 6, 6, 6]),
+    );
+    expect(dmgSunny.finalDamage).toBe(dmgNone.finalDamage - 1);
+
+    // Freeze blocked under Sole Cocente, allowed with masterOverride
+    const blockedFreeze = inflictStatus(def, normalSp, 'frozen', {
+      weather: 'sunny',
+    });
+    expect(blockedFreeze.applied).toBe(false);
+    expect(blockedFreeze.blockedReason).toContain('Sole Cocente');
+
+    const overriddenFreeze = inflictStatus(def, normalSp, 'frozen', {
+      weather: 'sunny',
+      masterOverride: true,
+    });
+    expect(overriddenFreeze.applied).toBe(true);
+    expect(overriddenFreeze.appliedId).toBe('frozen');
+  });
+
+  it('Pioggia [p. 92]: reduces Fire total final damage by 1 (not dice pool) and blocks Burn 2/3 with Master override', () => {
+    const atk = makeMon({ nickname: 'Charmander' });
+    const def = makeMon({ nickname: 'Rattata' });
+    const fireMove = makeMove({ id: 'braciere', type: 'Fire', power: 3 });
+
+    const poolNone = calculateDamagePool(
+      {
+        attacker: atk,
+        attackerSpecies: normalSp,
+        defender: def,
+        defenderSpecies: normalSp,
+        move: fireMove,
+        defenseMode: 'videogame',
+        weather: 'none',
+      },
+      typeChart,
+    );
+    const poolRain = calculateDamagePool(
+      {
+        attacker: atk,
+        attackerSpecies: normalSp,
+        defender: def,
+        defenderSpecies: normalSp,
+        move: fireMove,
+        defenseMode: 'videogame',
+        weather: 'rain',
+      },
+      typeChart,
+    );
+    expect(poolRain.finalDicePool).toBe(poolNone.finalDicePool);
+
+    const dmgNone = rollDamage(
+      {
+        attacker: atk,
+        attackerSpecies: normalSp,
+        defender: def,
+        defenderSpecies: normalSp,
+        move: fireMove,
+        defenseMode: 'videogame',
+        weather: 'none',
+      },
+      typeChart,
+      mkRng([6, 6, 6, 6]),
+    );
+    const dmgRain = rollDamage(
+      {
+        attacker: atk,
+        attackerSpecies: normalSp,
+        defender: def,
+        defenderSpecies: normalSp,
+        move: fireMove,
+        defenseMode: 'videogame',
+        weather: 'rain',
+      },
+      typeChart,
+      mkRng([6, 6, 6, 6]),
+    );
+    expect(dmgRain.finalDamage).toBe(dmgNone.finalDamage - 1);
+
+    // Burn 1 is allowed under Rain, but Burn 2, Burn 3, and Burn 1 -> Burn 2 escalation are blocked
+    const burn1Ok = inflictStatus(def, normalSp, 'burn1', { weather: 'rain' });
+    expect(burn1Ok.applied).toBe(true);
+
+    const burn2Blocked = inflictStatus(def, normalSp, 'burn2', {
+      weather: 'rain',
+    });
+    expect(burn2Blocked.applied).toBe(false);
+    expect(burn2Blocked.blockedReason).toContain('Pioggia');
+
+    const burnEscalateBlocked = inflictStatus(
+      burn1Ok.updatedPokemon,
+      normalSp,
+      'burn1',
+      { weather: 'rain' },
+    );
+    expect(burnEscalateBlocked.applied).toBe(false);
+
+    const burn3Override = inflictStatus(def, normalSp, 'burn3', {
+      weather: 'rain',
+      masterOverride: true,
+    });
+    expect(burn3Override.applied).toBe(true);
+    expect(burn3Override.appliedId).toBe('burn3');
+  });
+
+  it('Neve, Bufera, and Extreme Weathers [p. 93-94]: Freeze +1 Chance Die, 7 HP / Def 3 Ice Block, Bufera DoT, Desertico/Temporale/Vento Misterioso', () => {
+    const atk = makeMon({ nickname: 'Glaceon' });
+    const def = makeMon({ nickname: 'Eevee' });
+    const iceBeam = makeMove({
+      id: 'geloraggio',
+      type: 'Ice',
+      power: 3,
+      chanceEffects: [
+        { dice: 1, status: 'frozen', descriptionIt: '1 Dado Opp. Congelamento' },
+      ],
+    });
+
+    // +1 Freeze Chance Die under snow and hail (bufera)
+    const rollSnow = rollDamage(
+      {
+        attacker: atk,
+        attackerSpecies: iceSp,
+        defender: def,
+        defenderSpecies: normalSp,
+        move: iceBeam,
+        defenseMode: 'videogame',
+        weather: 'snow',
+      },
+      typeChart,
+      mkRng([6, 6, 6, 6, 6, 6, 1, 6]),
+    );
+    expect(rollSnow.chanceResults[0]?.roll.dice).toHaveLength(2);
+
+    const rollHail = rollDamage(
+      {
+        attacker: atk,
+        attackerSpecies: iceSp,
+        defender: def,
+        defenderSpecies: normalSp,
+        move: iceBeam,
+        defenseMode: 'videogame',
+        weather: 'hail',
+      },
+      typeChart,
+      mkRng([6, 6, 6, 6, 6, 6, 1, 6]),
+    );
+    expect(rollHail.chanceResults[0]?.roll.dice).toHaveLength(2);
+
+    // Snow upgrades Freeze Ice Block to 7 HP & Defense 3
+    const frozenInSnow = inflictStatus(def, normalSp, 'frozen', {
+      weather: 'snow',
+    });
+    expect(frozenInSnow.applied).toBe(true);
+    expect(frozenInSnow.updatedPokemon.statuses[0]?.iceBlockHp).toBe(7);
+
+    const iceHitSnow = resolveFreezeIceBlockDamage(frozenInSnow.updatedPokemon, {
+      incomingDamage: 5,
+      moveType: 'Normal',
+      weather: 'snow',
+    });
+    // max(1, 5 - 3) = 2 damage -> 5 HP left
+    expect(iceHitSnow.damageToIceBlock).toBe(2);
+    expect(iceHitSnow.remainingIceBlockHp).toBe(5);
+    expect(iceHitSnow.shattered).toBe(false);
+
+    // Bufera ('hail') deals 1 Neutral end-of-round damage to non-Ice; Ice is immune; Snow deals 0
+    const hailDotNonIce = processEndOfRoundStatuses(def, normalSp, 'videogame', {
+      weather: 'hail',
+    });
+    expect(hailDotNonIce.totalDamage).toBe(1);
+    expect(hailDotNonIce.updatedPokemon.currentHp).toBe(9);
+
+    const hailDotIce = processEndOfRoundStatuses(atk, iceSp, 'videogame', {
+      weather: 'hail',
+    });
+    expect(hailDotIce.totalDamage).toBe(0);
+
+    const snowDotNonIce = processEndOfRoundStatuses(def, normalSp, 'videogame', {
+      weather: 'snow',
+    });
+    expect(snowDotNonIce.totalDamage).toBe(0);
+
+    // Desertico ('harsh-sunlight') blocks Water damage unless masterOverride
+    const waterMove = makeMove({ id: 'idropompa', type: 'Water', power: 4 });
+    const blockedWater = rollDamage(
+      {
+        attacker: atk,
+        attackerSpecies: normalSp,
+        defender: def,
+        defenderSpecies: normalSp,
+        move: waterMove,
+        defenseMode: 'videogame',
+        weather: 'harsh-sunlight',
+      },
+      typeChart,
+      mkRng([6, 6, 6, 6]),
+    );
+    expect(blockedWater.breakdown.immune).toBe(true);
+    expect(blockedWater.finalDamage).toBe(0);
+
+    const overrideWater = rollDamage(
+      {
+        attacker: atk,
+        attackerSpecies: normalSp,
+        defender: def,
+        defenderSpecies: normalSp,
+        move: waterMove,
+        defenseMode: 'videogame',
+        weather: 'harsh-sunlight',
+        masterOverride: true,
+      },
+      typeChart,
+      mkRng([6, 6, 6, 6]),
+    );
+    expect(overrideWater.breakdown.immune).toBe(false);
+    expect(overrideWater.finalDamage).toBeGreaterThan(0);
+
+    // Temporale ('heavy-rain') blocks Fire damage unless masterOverride
+    const fireMove = makeMove({ id: 'lanciafiamme', type: 'Fire', power: 4 });
+    const blockedFire = rollDamage(
+      {
+        attacker: atk,
+        attackerSpecies: normalSp,
+        defender: def,
+        defenderSpecies: normalSp,
+        move: fireMove,
+        defenseMode: 'videogame',
+        weather: 'heavy-rain',
+      },
+      typeChart,
+      mkRng([6, 6, 6, 6]),
+    );
+    expect(blockedFire.breakdown.immune).toBe(true);
+    expect(blockedFire.finalDamage).toBe(0);
+
+    // Vento Misterioso ('strong-winds') removes Flying weaknesses
+    const electricVsFlyingNormal = getTypeEffectiveness(
+      'Electric',
+      flyingSp.types,
+      typeChart,
+    );
+    expect(electricVsFlyingNormal.modifier).toBe(1);
+
+    const electricVsFlyingWinds = getTypeEffectiveness(
+      'Electric',
+      flyingSp.types,
+      typeChart,
+      undefined,
+      undefined,
+      'strong-winds',
+    );
+    expect(electricVsFlyingWinds.modifier).toBe(0);
+
+    // Dual-type Water/Flying: Electric is +2 normally, +1 under strong-winds (Water weakness preserved)
+    const electricVsWaterFlyingWinds = getTypeEffectiveness(
+      'Electric',
+      waterFlyingSp.types,
+      typeChart,
+      undefined,
+      undefined,
+      'strong-winds',
+    );
+    expect(electricVsWaterFlyingWinds.modifier).toBe(1);
+  });
+
+  it('Terrains & Groundedness [p. 475, 486, 523]: Misty Dragon Power 0 & status cure/immunity, Electric Sleep cure/immunity, Psychic reaction block, airborne exemptions', () => {
+    const groundedMon = makeMon({ nickname: 'Pikachu' });
+    const flyingMon = makeMon({ nickname: 'Pidgeot' });
+    const levitateMon = makeMon({ nickname: 'Gengar', abilityId: 'levitate' });
+    const balloonMon = makeMon({
+      nickname: 'Heatran',
+      heldItem: 'palloncino',
+    });
+    const poppedBalloonMon = makeMon({
+      nickname: 'HeatranPopped',
+      heldItem: 'palloncino',
+      itemConsumedInBattle: true,
+    });
+
+    expect(isPokemonGrounded(groundedMon, normalSp)).toBe(true);
+    expect(isPokemonGrounded(flyingMon, flyingSp)).toBe(false);
+    expect(isPokemonGrounded(levitateMon, normalSp)).toBe(false);
+    expect(isPokemonGrounded(balloonMon, normalSp)).toBe(false);
+    expect(isPokemonGrounded(poppedBalloonMon, normalSp)).toBe(true);
+
+    // Misty Terrain: Dragon Physical & Special move Power = 0
+    const dragonClaw = makeMove({
+      id: 'dragartigli',
+      type: 'Dragon',
+      category: 'Physical',
+      power: 4,
+    });
+    const dragonPoolMisty = calculateDamagePool(
+      {
+        attacker: groundedMon,
+        attackerSpecies: normalSp,
+        defender: groundedMon,
+        defenderSpecies: normalSp,
+        move: dragonClaw,
+        defenseMode: 'videogame',
+        terrain: 'misty',
+      },
+      typeChart,
+    );
+    expect(dragonPoolMisty.movePower).toBe(0);
+
+    // Misty Terrain: cures statuses on activation for grounded, not airborne
+    const burnedGrounded = makeMon({
+      statuses: [{ id: 'burn1', roundsElapsed: 0, treatmentSuccesses: 0 }],
+    });
+    const mistyCure = applyTerrainActivationEffects(
+      'misty',
+      burnedGrounded,
+      normalSp,
+    );
+    expect(mistyCure.updatedPokemon.statuses).toHaveLength(0);
+    expect(mistyCure.curedStatuses).toEqual(['burn1']);
+
+    const burnedFlying = makeMon({
+      statuses: [{ id: 'burn1', roundsElapsed: 0, treatmentSuccesses: 0 }],
+    });
+    const mistyAirborne = applyTerrainActivationEffects(
+      'misty',
+      burnedFlying,
+      flyingSp,
+    );
+    expect(mistyAirborne.updatedPokemon.statuses).toHaveLength(1);
+
+    // Misty Terrain: blocks new statuses on grounded (override bypasses), allows on airborne
+    expect(
+      inflictStatus(groundedMon, normalSp, 'paralysis', { terrain: 'misty' })
+        .applied,
+    ).toBe(false);
+    expect(
+      inflictStatus(groundedMon, normalSp, 'paralysis', {
+        terrain: 'misty',
+        masterOverride: true,
+      }).applied,
+    ).toBe(true);
+    expect(
+      inflictStatus(levitateMon, normalSp, 'paralysis', { terrain: 'misty' })
+        .applied,
+    ).toBe(true);
+
+    // Electric Terrain: cures Sleep on activation & blocks Sleep on grounded, allows on airborne
+    const sleepingGrounded = makeMon({
+      statuses: [{ id: 'sleep', roundsElapsed: 0, treatmentSuccesses: 0 }],
+    });
+    const electricCure = applyTerrainActivationEffects(
+      'electric',
+      sleepingGrounded,
+      normalSp,
+    );
+    expect(electricCure.updatedPokemon.statuses).toHaveLength(0);
+    expect(electricCure.curedStatuses).toEqual(['sleep']);
+
+    expect(
+      inflictStatus(groundedMon, normalSp, 'sleep', { terrain: 'electric' })
+        .applied,
+    ).toBe(false);
+    expect(
+      inflictStatus(balloonMon, normalSp, 'sleep', { terrain: 'electric' })
+        .applied,
+    ).toBe(true);
+
+    // Psychic Terrain: blocks Reaction & Delayed Reaction moves on grounded in resolveReaction
+    const quickAttack = makeMove({
+      id: 'attacco-rapido',
+      category: 'Physical',
+      reaction: 1,
+    });
+    const delayedMove = makeMove({
+      id: 'mossa-ritardata',
+      category: 'Physical',
+      lateReaction: 1,
+    });
+
+    const psychicBlocked = resolveReaction(
+      'evasion',
+      groundedMon,
+      normalSp,
+      normalSp,
+      2,
+      quickAttack,
+      'videogame',
+      typeChart,
+      { terrain: 'psychic' },
+      mkRng([6, 6, 6]),
+    );
+    expect(psychicBlocked.allowed).toBe(false);
+    expect(psychicBlocked.blockedReason).toContain('Campo Psichico');
+
+    const psychicDelayedBlocked = resolveReaction(
+      'clash',
+      groundedMon,
+      normalSp,
+      normalSp,
+      2,
+      delayedMove,
+      'videogame',
+      typeChart,
+      { terrain: 'psychic' },
+      mkRng([6, 6, 6]),
+    );
+    expect(psychicDelayedBlocked.allowed).toBe(false);
+
+    // Master override bypasses Psychic Terrain block
+    const psychicOverridden = resolveReaction(
+      'evasion',
+      groundedMon,
+      normalSp,
+      normalSp,
+      2,
+      quickAttack,
+      'videogame',
+      typeChart,
+      { terrain: 'psychic', masterOverride: true },
+      mkRng([6, 6, 6]),
+    );
+    expect(psychicOverridden.allowed).toBe(true);
+
+    // Airborne Pokémon (Flying / Levitate / Palloncino) exempt from Psychic Terrain block
+    const psychicFlyingAllowed = resolveReaction(
+      'evasion',
+      flyingMon,
+      flyingSp,
+      normalSp,
+      2,
+      quickAttack,
+      'videogame',
+      typeChart,
+      { terrain: 'psychic' },
+      mkRng([6, 6, 6]),
+    );
+    expect(psychicFlyingAllowed.allowed).toBe(true);
+  });
+
+  it('Environmental Challenges [p. 95]: all five challenges match Corebook rules', () => {
+    const atk = makeMon({ nickname: 'Bulbasaur' });
+    const def = makeMon({ nickname: 'Eevee' });
+    const rangedMove = makeMove({
+      id: 'fogliame',
+      type: 'Grass',
+      isRanged: true,
+      power: 3,
+    });
+
+    // 1. enchanted-flowers: no end-of-round Sleep, blocks Evasion (override bypasses), -2 incoming damage
+    expect(
+      rollEnvChallengeEndOfRound(def, normalSp, 'enchanted-flowers', mkRng([6, 6, 6]))
+        .triggered,
+    ).toBe(false);
+
+    const flowerEvasionBlocked = resolveReaction(
+      'evasion',
+      def,
+      normalSp,
+      normalSp,
+      1,
+      rangedMove,
+      'videogame',
+      typeChart,
+      { envChallenge: 'enchanted-flowers' },
+      mkRng([6, 6]),
+    );
+    expect(flowerEvasionBlocked.allowed).toBe(false);
+    expect(flowerEvasionBlocked.blockedReason).toContain('Fiori Incantevoli');
+
+    const flowerEvasionOverride = resolveReaction(
+      'evasion',
+      def,
+      normalSp,
+      normalSp,
+      1,
+      rangedMove,
+      'videogame',
+      typeChart,
+      { envChallenge: 'enchanted-flowers', masterOverride: true },
+      mkRng([6, 6]),
+    );
+    expect(flowerEvasionOverride.allowed).toBe(true);
+
+    const dmgNoEnv = rollDamage(
+      {
+        attacker: atk,
+        attackerSpecies: normalSp,
+        defender: def,
+        defenderSpecies: normalSp,
+        move: rangedMove,
+        defenseMode: 'videogame',
+      },
+      typeChart,
+      mkRng([6, 6, 6, 6]),
+    );
+    const dmgFlowers = rollDamage(
+      {
+        attacker: atk,
+        attackerSpecies: normalSp,
+        defender: def,
+        defenderSpecies: normalSp,
+        move: rangedMove,
+        defenseMode: 'videogame',
+        envChallenge: 'enchanted-flowers',
+      },
+      typeChart,
+      mkRng([6, 6, 6, 6]),
+    );
+    expect(dmgFlowers.finalDamage).toBe(Math.max(0, dmgNoEnv.finalDamage - 2));
+
+    // 2. sewer: 3 Chance Dice for Poison
+    expect(ENV_CHALLENGE_CONFIGS.sewer.endOfRoundChanceDice).toBe(3);
+    const sewerHitOn3rd = rollEnvChallengeEndOfRound(
+      def,
+      normalSp,
+      'sewer',
+      mkRng([1, 1, 6]),
+    );
+    expect(sewerHitOn3rd.triggered).toBe(true);
+    expect(sewerHitOn3rd.statusToApply).toBe('poison');
+
+    // 3. dense-jungle: no -1 Ranged accuracy penalty, +2 dice to Stealth & Nature
+    const accRangedNone = calculateAccuracyPool({
+      attacker: atk,
+      attackerSpecies: normalSp,
+      move: rangedMove,
+      actionNumber: 1,
+      defenseMode: 'videogame',
+      envChallenge: 'none',
+    });
+    const accRangedJungle = calculateAccuracyPool({
+      attacker: atk,
+      attackerSpecies: normalSp,
+      move: rangedMove,
+      actionNumber: 1,
+      defenseMode: 'videogame',
+      envChallenge: 'dense-jungle',
+    });
+    expect(accRangedJungle.removedSuccesses).toBe(accRangedNone.removedSuccesses);
+    expect(getEnvChallengeSkillBonus('dense-jungle', 'stealth')).toBe(2);
+    expect(getEnvChallengeSkillBonus('dense-jungle', 'nature')).toBe(2);
+    expect(getEnvChallengeSkillBonus('dense-jungle', 'brawl')).toBe(0);
+
+    // 4. elevated-platforms: no +1 Ranged damage die; end-of-round Dex + Athletic balance check (2 Neutral dmg on fail)
+    const poolRangedNone = calculateDamagePool(
+      {
+        attacker: atk,
+        attackerSpecies: normalSp,
+        defender: def,
+        defenderSpecies: normalSp,
+        move: rangedMove,
+        defenseMode: 'videogame',
+        envChallenge: 'none',
+      },
+      typeChart,
+    );
+    const poolRangedElevated = calculateDamagePool(
+      {
+        attacker: atk,
+        attackerSpecies: normalSp,
+        defender: def,
+        defenderSpecies: normalSp,
+        move: rangedMove,
+        defenseMode: 'videogame',
+        envChallenge: 'elevated-platforms',
+      },
+      typeChart,
+    );
+    expect(poolRangedElevated.finalDicePool).toBe(poolRangedNone.finalDicePool);
+
+    const balanceFail = rollEnvChallengeEndOfRound(
+      def,
+      normalSp,
+      'elevated-platforms',
+      mkRng([1, 1, 1, 1, 1]),
+    );
+    expect(balanceFail.triggered).toBe(true);
+    expect(balanceFail.damageToApply).toBe(2);
+
+    const balancePass = rollEnvChallengeEndOfRound(
+      def,
+      normalSp,
+      'elevated-platforms',
+      mkRng([6, 1, 1, 1, 1]),
+    );
+    expect(balancePass.triggered).toBe(false);
+    expect(balancePass.damageToApply).toBe(0);
+
+    // 5. sprinklers: no Water/Electric/Fire dice mods, treats all Pokémon on field as Water type
+    const electricMove = makeMove({ id: 'tuonoshock', type: 'Electric', power: 2 });
+    const sprinklersPool = calculateDamagePool(
+      {
+        attacker: atk,
+        attackerSpecies: fireSp,
+        defender: def,
+        defenderSpecies: normalSp,
+        move: electricMove,
+        defenseMode: 'videogame',
+        envChallenge: 'sprinklers',
+      },
+      typeChart,
+    );
+    // Defender is treated as Water -> Electric is Super Effective (+1)
+    expect(sprinklersPool.typeEffectiveness.modifier).toBe(1);
+    // No +1 Electric dice bonus: rawPool = special(3) + power(2) - spDef(2) = 3
+    expect(sprinklersPool.finalDicePool).toBe(3);
+
+    const waterMove = makeMove({ id: 'pistolacqua', type: 'Water', power: 2 });
+    const sprinklersWaterStab = calculateDamagePool(
+      {
+        attacker: atk,
+        attackerSpecies: fireSp,
+        defender: def,
+        defenderSpecies: fireSp,
+        move: waterMove,
+        defenseMode: 'videogame',
+        envChallenge: 'sprinklers',
+      },
+      typeChart,
+    );
+    // Attacker is treated as Water -> gains Water STAB (+1), Defender treated as Water -> resists Water (-1)
+    expect(sprinklersWaterStab.stab).toBe(1);
+    expect(sprinklersWaterStab.typeEffectiveness.modifier).toBe(-1);
+  });
+
+  it('Statuses [p. 88-89, 91]: confusion self-damage, contact status stacking/escalation, infatuation & disabled, and backward compatibility', () => {
+    const confusedMon = makeMon({
+      nickname: 'Psyduck',
+      statuses: [{ id: 'confusion', roundsElapsed: 0, treatmentSuccesses: 0 }],
+    });
+    const move = makeMove({ id: 'azione', category: 'Physical' });
+
+    // Confused + missed -> confusionSelfDamage = 1
+    const confusedMiss = rollAccuracy(
+      {
+        attacker: confusedMon,
+        attackerSpecies: normalSp,
+        move,
+        actionNumber: 1,
+        defenseMode: 'videogame',
+      },
+      mkRng([1, 1, 1, 1, 1]),
+    );
+    expect(confusedMiss.hit).toBe(false);
+    expect(confusedMiss.confusionSelfDamage).toBe(1);
+
+    // Confused + hit -> confusionSelfDamage = 0
+    const confusedHit = rollAccuracy(
+      {
+        attacker: confusedMon,
+        attackerSpecies: normalSp,
+        move,
+        actionNumber: 1,
+        defenseMode: 'videogame',
+      },
+      mkRng([6, 6, 6, 6, 6]),
+    );
+    expect(confusedHit.hit).toBe(true);
+    expect(confusedHit.confusionSelfDamage).toBe(0);
+
+    // Contact abilities stack statuses and allow Burn/Poison escalation
+    const paralyzedAttacker = makeMon({
+      nickname: 'Attacker',
+      abilityId: 'velentocco',
+      statuses: [{ id: 'paralysis', roundsElapsed: 0, treatmentSuccesses: 0 }],
+    });
+    const poisonedFlameDefender = makeMon({
+      nickname: 'Magmar',
+      abilityId: 'corpodifuoco',
+      statuses: [{ id: 'poison', roundsElapsed: 0, treatmentSuccesses: 0 }],
+    });
+    const contactStacked = resolveContactStatusAbilities({
+      attacker: paralyzedAttacker,
+      defender: poisonedFlameDefender,
+      attackerTypes: ['Normal'],
+      defenderTypes: ['Fire'],
+      move: { category: 'Physical', isRanged: false },
+      rng: () => 0.99,
+    });
+    expect(contactStacked.attackerStatus).toBe('burn1');
+    expect(contactStacked.defenderStatus).toBe('poison');
+
+    // Escalate Burn 1 -> Burn 2 and Poison -> Badly Poisoned via inflictStatus
+    const burnedAttacker = makeMon({
+      statuses: [{ id: 'burn1', roundsElapsed: 0, treatmentSuccesses: 0 }],
+    });
+    const contactBurnEsc = resolveContactStatusAbilities({
+      attacker: burnedAttacker,
+      defender: poisonedFlameDefender,
+      attackerTypes: ['Normal'],
+      defenderTypes: ['Fire'],
+      move: { category: 'Physical', isRanged: false },
+      rng: () => 0.99,
+    });
+    expect(contactBurnEsc.attackerStatus).toBe('burn1');
+    const escalatedBurn = inflictStatus(
+      burnedAttacker,
+      normalSp,
+      contactBurnEsc.attackerStatus!,
+    );
+    expect(escalatedBurn.applied).toBe(true);
+    expect(escalatedBurn.appliedId).toBe('burn2');
+
+    const escalatedPoison = inflictStatus(
+      poisonedFlameDefender,
+      fireSp,
+      contactStacked.defenderStatus!,
+    );
+    expect(escalatedPoison.applied).toBe(true);
+    expect(escalatedPoison.appliedId).toBe('badlyPoisoned');
+
+    // Infatuation & Disabled infliction, optional disabledMoveId, and labels
+    expect(STATUS_LABELS_IT.infatuation).toBe('Infatuazione');
+    expect(STATUS_LABELS_IT.disabled).toBe('Inibizione');
+    expect(STATUS_SHORT.infatuation).toBe('INF');
+    expect(STATUS_SHORT.disabled).toBe('INI');
+
+    const infRes = inflictStatus(makeMon(), normalSp, 'infatuation');
+    expect(infRes.applied).toBe(true);
+    expect(infRes.updatedPokemon.statuses[0]?.id).toBe('infatuation');
+
+    const disRes = inflictStatus(makeMon(), normalSp, 'disabled', {
+      disabledMoveId: 'fulmine',
+    });
+    expect(disRes.applied).toBe(true);
+    expect(disRes.updatedPokemon.statuses[0]?.id).toBe('disabled');
+    expect(disRes.updatedPokemon.statuses[0]?.disabledMoveId).toBe('fulmine');
+
+    // Backward compatibility: persisted 'hail' weather & ActiveStatus without disabledMoveId
+    expect(VALID_WEATHER_IDS.has('hail')).toBe(true);
+    expect(VALID_WEATHER_IDS.has('snow')).toBe(true);
+    expect(VALID_WEATHER_IDS.has('harsh-sunlight')).toBe(true);
+    expect(VALID_WEATHER_IDS.has('heavy-rain')).toBe(true);
+    expect(VALID_WEATHER_IDS.has('strong-winds')).toBe(true);
+    expect(WEATHER_LABELS_IT.hail).toBe('Bufera');
+    expect(WEATHER_LABELS_IT.snow).toBe('Neve');
+
+    const legacyDisabledMon = makeMon({
+      statuses: [{ id: 'disabled', roundsElapsed: 1, treatmentSuccesses: 0 }],
+    });
+    expect(legacyDisabledMon.statuses[0]?.disabledMoveId).toBeUndefined();
+    const legacyEor = processEndOfRoundStatuses(legacyDisabledMon, normalSp);
+    expect(legacyEor.updatedPokemon.statuses[0]?.roundsElapsed).toBe(2);
+  });
+});
+

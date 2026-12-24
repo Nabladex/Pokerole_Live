@@ -198,10 +198,10 @@ export function getEffectiveMoveType(
 ): PokemonType {
   const id = normMoveId(move.id);
   if (id === 'palla-clima' && weather && weather !== 'none') {
-    if (weather === 'sunny') return 'Fire';
-    if (weather === 'rain') return 'Water';
+    if (weather === 'sunny' || weather === 'harsh-sunlight') return 'Fire';
+    if (weather === 'rain' || weather === 'heavy-rain') return 'Water';
     if (weather === 'sandstorm') return 'Rock';
-    if (weather === 'hail') return 'Ice';
+    if (weather === 'hail' || weather === 'snow') return 'Ice';
   }
   return move.type;
 }
@@ -559,9 +559,9 @@ export function resolveDynamicMoveBonus(input: {
   }
 
   if (id === 'slavina') {
-    if (weather === 'hail') {
+    if (weather === 'hail' || weather === 'snow') {
       bonusDice += 2;
-      notes.push(`${move.nameIt || 'Slavina'} (+2 Neve/Grandine)`);
+      notes.push(`${move.nameIt || 'Slavina'} (+2 Neve/Bufera)`);
     }
   }
 

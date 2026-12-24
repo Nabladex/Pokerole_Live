@@ -39,6 +39,8 @@ export const STATUS_SHORT: Record<StatusAilmentId, string> = {
   sleep: 'SON',
   confusion: 'CON',
   frozen: 'GEL',
+  infatuation: 'INF',
+  disabled: 'INI',
 };
 
 export const MODIFIER_KEYS: Array<{ key: keyof StatModifiers; label: string }> = [
