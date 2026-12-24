@@ -210,6 +210,9 @@ let activeLocalSyncFlushPromise: Promise<{
   ok: boolean;
   errorMessage?: string;
 }> | null = null;
+let lastSentSelfSnapshot: RoomPlayerEntry | null = null;
+const LOCAL_SYNC_FLUSH_ERROR =
+  'Impossibile completare la sincronizzazione locale. Riprova.';
 
 function rememberPendingPatchId(patchId: string): void {
   pendingPatchIds.add(patchId);
@@ -295,8 +298,11 @@ async function flushPendingLocalSync(
     silentStatusUpdate?: boolean;
   },
 ): Promise<{ ok: boolean; errorMessage?: string }> {
-  if (activeLocalSyncFlushPromise) {
-    await activeLocalSyncFlushPromise;
+  while (activeLocalSyncFlushPromise) {
+    const activeResult = await activeLocalSyncFlushPromise;
+    if (!activeResult.ok) {
+      return activeResult;
+    }
   }
 
   const hasQueuedWork =
@@ -323,7 +329,10 @@ async function flushPendingLocalSync(
   const previousRemote = roomState.roomDoc?.players?.[roomState.playerId];
   if (!previousRemote) {
     hasPendingLocalSync = true;
-    return { ok: false };
+    if (!options?.silentStatusUpdate) {
+      set({ errorMessage: LOCAL_SYNC_FLUSH_ERROR });
+    }
+    return { ok: false, errorMessage: LOCAL_SYNC_FLUSH_ERROR };
   }
 
   if (
@@ -345,9 +354,10 @@ async function flushPendingLocalSync(
     return { ok: true };
   }
 
+  const diffBaselineSource = lastSentSelfSnapshot ?? previousRemote;
   const diffBaseline = buildDiffBaseline(
     nextEntry,
-    previousRemote,
+    diffBaselineSource,
     flushingFields,
   );
   const diffFields = buildPlayerSyncFirestoreFields(
@@ -367,19 +377,24 @@ async function flushPendingLocalSync(
   }> => {
     try {
       await syncPlayerEntry(targetRoomCode, nextEntry, diffBaseline);
+      if (get().roomCode === targetRoomCode) {
+        lastSentSelfSnapshot = nextEntry;
+      }
       return { ok: true };
     } catch (err) {
       pendingPatchIds.delete(patchId);
       const errorText = formatFirestoreError(err);
-      if (!options?.silentStatusUpdate && get().roomCode === targetRoomCode) {
+      if (get().roomCode === targetRoomCode) {
         for (const field of flushingFields) {
           dirtyLocalFields.add(field);
         }
         hasPendingLocalSync = true;
-        set({
-          status: 'reconnecting',
-          errorMessage: errorText,
-        });
+        if (!options?.silentStatusUpdate) {
+          set({
+            status: 'reconnecting',
+            errorMessage: errorText,
+          });
+        }
       }
       return { ok: false, errorMessage: errorText };
     } finally {
@@ -495,6 +510,7 @@ function teardownSubscriptions(options?: {
   pendingPatchIds.clear();
   lastAppliedRemotePatchId = null;
   hasHydratedRemoteSelf = false;
+  lastSentSelfSnapshot = null;
 }
 
 interface RoomStoreState {
@@ -1036,13 +1052,21 @@ function attachRoomListeners(
       const remoteSelf = remoteDoc.players?.[playerId];
 
       // Anti-echo + merge per campo su edit locali pendenti + idratazione legacy senza lastPatchId
+      let matchedPendingPatchId = false;
       if (!remoteSelf) {
         cancelPendingLocalSync({ clearDirty: true });
+        lastSentSelfSnapshot = null;
       } else if (remoteSelf.lastPatchId) {
         if (pendingPatchIds.has(remoteSelf.lastPatchId)) {
+          matchedPendingPatchId = true;
           lastAppliedRemotePatchId = remoteSelf.lastPatchId;
           hasHydratedRemoteSelf = true;
-          if (!event.hasPendingWrites) {
+          if (!event.hasPendingWrites && !event.fromCache) {
+            for (const id of pendingPatchIds) {
+              pendingPatchIds.delete(id);
+              if (id === remoteSelf.lastPatchId) break;
+            }
+          } else if (!event.hasPendingWrites) {
             pendingPatchIds.delete(remoteSelf.lastPatchId);
           }
         } else if (remoteSelf.lastPatchId !== lastAppliedRemotePatchId) {
@@ -1072,8 +1096,18 @@ function attachRoomListeners(
       }
 
       // P4-M09: Alla conferma server senza scritture pendenti, svuota eventuali patchId coalesced
-      if (!event.hasPendingWrites && !event.fromCache) {
-        pendingPatchIds.clear();
+      // solo se non c'è un flush in volo e non ci sono patch più recenti ancora in attesa di conferma
+      if (
+        !event.hasPendingWrites &&
+        !event.fromCache &&
+        activeLocalSyncFlushPromise === null
+      ) {
+        if (!matchedPendingPatchId) {
+          pendingPatchIds.clear();
+        }
+        if (pendingPatchIds.size === 0) {
+          lastSentSelfSnapshot = null;
+        }
       }
 
       const nextStatus: RoomConnectionStatus =
@@ -1247,11 +1281,19 @@ async function executeJoinRoom(
       dirtyLocalFields.size > 0)
   ) {
     teardownSubscriptions({ preservePendingLocalSync: true });
-    await flushPendingLocalSync(get, set, {
+    const flushRes = await flushPendingLocalSync(get, set, {
       allowWhileDisconnecting: true,
       silentStatusUpdate: true,
     });
     if (seq !== connectionSeq) return false;
+    if (!flushRes.ok) {
+      const errorText = flushRes.errorMessage ?? LOCAL_SYNC_FLUSH_ERROR;
+      attachRoomListeners(prevState.roomCode, set, get, {
+        preservePendingLocalSync: true,
+      });
+      set({ errorMessage: errorText });
+      return false;
+    }
   }
 
   teardownSubscriptions();
@@ -1595,11 +1637,19 @@ export const useRoomStore = create<RoomStoreState>()(
             dirtyLocalFields.size > 0)
         ) {
           teardownSubscriptions({ preservePendingLocalSync: true });
-          await flushPendingLocalSync(get, set, {
+          const flushRes = await flushPendingLocalSync(get, set, {
             allowWhileDisconnecting: true,
             silentStatusUpdate: true,
           });
           if (seq !== connectionSeq) return false;
+          if (!flushRes.ok) {
+            const errorText = flushRes.errorMessage ?? LOCAL_SYNC_FLUSH_ERROR;
+            attachRoomListeners(prevState.roomCode, set, get, {
+              preservePendingLocalSync: true,
+            });
+            set({ errorMessage: errorText });
+            return false;
+          }
         }
 
         teardownSubscriptions();
@@ -1881,7 +1931,8 @@ export const useRoomStore = create<RoomStoreState>()(
           return false;
         }
         if (refId.startsWith(`${current.playerId}:`) || !refId.includes(':')) {
-          await flushPendingLocalSync(get, set);
+          const flushRes = await flushPendingLocalSync(get, set);
+          if (!flushRes.ok) return false;
         }
         return runRoomMutation(get, set, async (roomCode) => {
           const patchId = generatePatchId();
@@ -2180,7 +2231,8 @@ export const useRoomStore = create<RoomStoreState>()(
       commitRoomMultiTargetCombatHit: async (payload) => {
         const state = get();
         if (!state.roomCode) return null;
-        await flushPendingLocalSync(get, set);
+        const flushRes = await flushPendingLocalSync(get, set);
+        if (!flushRes.ok) return null;
         const patchId = generatePatchId();
         try {
           const res = await commitRoomMultiTargetCombatHitTransaction(
@@ -2199,7 +2251,8 @@ export const useRoomStore = create<RoomStoreState>()(
       deployRoomMultiKoReplacements: async (payload) => {
         const state = get();
         if (!state.roomCode) return null;
-        await flushPendingLocalSync(get, set);
+        const flushRes = await flushPendingLocalSync(get, set);
+        if (!flushRes.ok) return null;
         const patchId = generatePatchId();
         try {
           const res = await deployRoomMultiKoReplacementsTransaction(
@@ -2218,7 +2271,8 @@ export const useRoomStore = create<RoomStoreState>()(
       commitRoomCombatHitResolution: async (payload) => {
         const state = get();
         if (!state.roomCode) return null;
-        await flushPendingLocalSync(get, set);
+        const flushRes = await flushPendingLocalSync(get, set);
+        if (!flushRes.ok) return null;
         const patchId = generatePatchId();
         try {
           const res = await commitRoomCombatHitResolutionTransaction(
@@ -2275,7 +2329,8 @@ export const useRoomStore = create<RoomStoreState>()(
       applyRoomEntryAbilityPrompt: async (promptId, options) => {
         const state = get();
         if (!state.roomCode) return null;
-        await flushPendingLocalSync(get, set);
+        const flushRes = await flushPendingLocalSync(get, set);
+        if (!flushRes.ok) return null;
         try {
           const res = await applyRoomEntryAbilityPromptTransaction(
             state.roomCode,
@@ -2300,7 +2355,13 @@ export const useRoomStore = create<RoomStoreState>()(
         if (!requireMasterRole(state, set)) {
           return { ok: false, reason: MASTER_ONLY_ERROR };
         }
-        await flushPendingLocalSync(get, set);
+        const flushRes = await flushPendingLocalSync(get, set);
+        if (!flushRes.ok) {
+          return {
+            ok: false,
+            reason: flushRes.errorMessage ?? LOCAL_SYNC_FLUSH_ERROR,
+          };
+        }
         const patchId = generatePatchId();
         try {
           const res = await deployRoomNpcReplacementTransaction(
@@ -2323,7 +2384,8 @@ export const useRoomStore = create<RoomStoreState>()(
         const state = get();
         if (!state.roomCode) return null;
         if (!requireMasterRole(state, set)) return null;
-        await flushPendingLocalSync(get, set);
+        const flushRes = await flushPendingLocalSync(get, set);
+        if (!flushRes.ok) return null;
         try {
           const res = await completeRoomBattleWithRewardsTransaction(
             state.roomCode,
@@ -2462,7 +2524,13 @@ export const useRoomStore = create<RoomStoreState>()(
           return { ok: false, reason: OWNERSHIP_ONLY_ERROR };
         }
         if (effectiveTargetId === state.playerId) {
-          await flushPendingLocalSync(get, set);
+          const flushRes = await flushPendingLocalSync(get, set);
+          if (!flushRes.ok) {
+            return {
+              ok: false,
+              reason: flushRes.errorMessage ?? LOCAL_SYNC_FLUSH_ERROR,
+            };
+          }
         }
         try {
           const res = await addRoomCaughtPokemonTransaction(
@@ -2491,7 +2559,13 @@ export const useRoomStore = create<RoomStoreState>()(
           return { ok: false, reason: OWNERSHIP_ONLY_ERROR };
         }
         if (effectiveTargetId === state.playerId) {
-          await flushPendingLocalSync(get, set);
+          const flushRes = await flushPendingLocalSync(get, set);
+          if (!flushRes.ok) {
+            return {
+              ok: false,
+              reason: flushRes.errorMessage ?? LOCAL_SYNC_FLUSH_ERROR,
+            };
+          }
         }
         try {
           const res = await depositRoomPokemonToPcBoxTransaction(
@@ -2520,7 +2594,13 @@ export const useRoomStore = create<RoomStoreState>()(
           return { ok: false, reason: OWNERSHIP_ONLY_ERROR };
         }
         if (effectiveTargetId === state.playerId) {
-          await flushPendingLocalSync(get, set);
+          const flushRes = await flushPendingLocalSync(get, set);
+          if (!flushRes.ok) {
+            return {
+              ok: false,
+              reason: flushRes.errorMessage ?? LOCAL_SYNC_FLUSH_ERROR,
+            };
+          }
         }
         try {
           const res = await withdrawRoomPokemonFromPcBoxTransaction(
@@ -2553,7 +2633,13 @@ export const useRoomStore = create<RoomStoreState>()(
           return { ok: false, reason: OWNERSHIP_ONLY_ERROR };
         }
         if (effectiveTargetId === state.playerId) {
-          await flushPendingLocalSync(get, set);
+          const flushRes = await flushPendingLocalSync(get, set);
+          if (!flushRes.ok) {
+            return {
+              ok: false,
+              reason: flushRes.errorMessage ?? LOCAL_SYNC_FLUSH_ERROR,
+            };
+          }
         }
         try {
           const res = await swapRoomTeamWithPcBoxTransaction(
@@ -2583,7 +2669,13 @@ export const useRoomStore = create<RoomStoreState>()(
           return { ok: false, reason: OWNERSHIP_ONLY_ERROR };
         }
         if (effectiveTargetId === state.playerId) {
-          await flushPendingLocalSync(get, set);
+          const flushRes = await flushPendingLocalSync(get, set);
+          if (!flushRes.ok) {
+            return {
+              ok: false,
+              reason: flushRes.errorMessage ?? LOCAL_SYNC_FLUSH_ERROR,
+            };
+          }
         }
         try {
           const res = await removeRoomPcBoxPokemonTransaction(
@@ -2619,7 +2711,13 @@ export const useRoomStore = create<RoomStoreState>()(
           return { ok: false, reason: OWNERSHIP_ONLY_ERROR };
         }
         if (effectiveTargetId === state.playerId) {
-          await flushPendingLocalSync(get, set);
+          const flushRes = await flushPendingLocalSync(get, set);
+          if (!flushRes.ok) {
+            return {
+              ok: false,
+              reason: flushRes.errorMessage ?? LOCAL_SYNC_FLUSH_ERROR,
+            };
+          }
         }
         try {
           const res = await updateRoomPcBoxPokemonTransaction(
@@ -2746,7 +2844,10 @@ export const useRoomStore = create<RoomStoreState>()(
           return { affectedCount: 0, affectedNames: [] };
         }
         if (targetPlayerIds.includes(state.playerId)) {
-          await flushPendingLocalSync(get, set);
+          const flushRes = await flushPendingLocalSync(get, set);
+          if (!flushRes.ok) {
+            return { affectedCount: 0, affectedNames: [] };
+          }
         }
         try {
           const res = await grantRoomGroupRewardTransaction(
@@ -2793,7 +2894,14 @@ export const useRoomStore = create<RoomStoreState>()(
           };
         }
         if (targetPlayerIds.includes(state.playerId)) {
-          await flushPendingLocalSync(get, set);
+          const flushRes = await flushPendingLocalSync(get, set);
+          if (!flushRes.ok) {
+            return {
+              affectedCount: 0,
+              affectedNames: [],
+              totalFoodConsumed: 0,
+            };
+          }
         }
         try {
           const defenseMode =
@@ -2846,7 +2954,13 @@ export const useRoomStore = create<RoomStoreState>()(
           return { ok: false, errorIt: OWNERSHIP_ONLY_ERROR };
         }
         if (fromPlayerId === state.playerId || toPlayerId === state.playerId) {
-          await flushPendingLocalSync(get, set);
+          const flushRes = await flushPendingLocalSync(get, set);
+          if (!flushRes.ok) {
+            return {
+              ok: false,
+              errorIt: flushRes.errorMessage ?? LOCAL_SYNC_FLUSH_ERROR,
+            };
+          }
         }
         try {
           const res = await transferRoomItemTransaction(
@@ -2876,7 +2990,13 @@ export const useRoomStore = create<RoomStoreState>()(
           return { ok: false, errorIt: OWNERSHIP_ONLY_ERROR };
         }
         if (fromPlayerId === state.playerId || toPlayerId === state.playerId) {
-          await flushPendingLocalSync(get, set);
+          const flushRes = await flushPendingLocalSync(get, set);
+          if (!flushRes.ok) {
+            return {
+              ok: false,
+              errorIt: flushRes.errorMessage ?? LOCAL_SYNC_FLUSH_ERROR,
+            };
+          }
         }
         try {
           const res = await transferRoomMoneyTransaction(
@@ -2911,7 +3031,13 @@ export const useRoomStore = create<RoomStoreState>()(
           return { ok: false, errorIt: OWNERSHIP_ONLY_ERROR };
         }
         if (playerAId === state.playerId || playerBId === state.playerId) {
-          await flushPendingLocalSync(get, set);
+          const flushRes = await flushPendingLocalSync(get, set);
+          if (!flushRes.ok) {
+            return {
+              ok: false,
+              errorIt: flushRes.errorMessage ?? LOCAL_SYNC_FLUSH_ERROR,
+            };
+          }
         }
         try {
           const res = await tradeRoomPokemonTransaction(
@@ -2942,7 +3068,13 @@ export const useRoomStore = create<RoomStoreState>()(
           return { ok: false, messageIt: OWNERSHIP_ONLY_ERROR };
         }
         if (payload.targetPlayerId === state.playerId) {
-          await flushPendingLocalSync(get, set);
+          const flushRes = await flushPendingLocalSync(get, set);
+          if (!flushRes.ok) {
+            return {
+              ok: false,
+              messageIt: flushRes.errorMessage ?? LOCAL_SYNC_FLUSH_ERROR,
+            };
+          }
         }
         const patchId = generatePatchId();
         try {
@@ -2977,7 +3109,13 @@ export const useRoomStore = create<RoomStoreState>()(
           payload.targetPlayerId === state.playerId ||
           payload.actorPlayerId === state.playerId
         ) {
-          await flushPendingLocalSync(get, set);
+          const flushRes = await flushPendingLocalSync(get, set);
+          if (!flushRes.ok) {
+            return {
+              ok: false,
+              summaryIt: flushRes.errorMessage ?? LOCAL_SYNC_FLUSH_ERROR,
+            };
+          }
         }
         const patchId = generatePatchId();
         try {
@@ -3006,7 +3144,13 @@ export const useRoomStore = create<RoomStoreState>()(
           return { ok: false, messageIt: OWNERSHIP_ONLY_ERROR };
         }
         if (payload.actorPlayerId === state.playerId) {
-          await flushPendingLocalSync(get, set);
+          const flushRes = await flushPendingLocalSync(get, set);
+          if (!flushRes.ok) {
+            return {
+              ok: false,
+              messageIt: flushRes.errorMessage ?? LOCAL_SYNC_FLUSH_ERROR,
+            };
+          }
         }
         const patchId = generatePatchId();
         try {
@@ -3035,7 +3179,13 @@ export const useRoomStore = create<RoomStoreState>()(
           return { ok: false, messageIt: OWNERSHIP_ONLY_ERROR };
         }
         if (payload.targetPlayerId === state.playerId) {
-          await flushPendingLocalSync(get, set);
+          const flushRes = await flushPendingLocalSync(get, set);
+          if (!flushRes.ok) {
+            return {
+              ok: false,
+              messageIt: flushRes.errorMessage ?? LOCAL_SYNC_FLUSH_ERROR,
+            };
+          }
         }
         const patchId = generatePatchId();
         try {
@@ -3059,7 +3209,8 @@ export const useRoomStore = create<RoomStoreState>()(
       applyRoomBatonPassSwitch: async (payload) => {
         const state = get();
         if (!state.roomCode) return false;
-        await flushPendingLocalSync(get, set);
+        const flushRes = await flushPendingLocalSync(get, set);
+        if (!flushRes.ok) return false;
         const patchId = generatePatchId();
         try {
           const res = await applyRoomBatonPassSwitchTransaction(
@@ -3102,7 +3253,8 @@ export const useRoomStore = create<RoomStoreState>()(
           return false;
         }
         if (target === 'all' || target === state.playerId) {
-          await flushPendingLocalSync(get, set);
+          const flushRes = await flushPendingLocalSync(get, set);
+          if (!flushRes.ok) return false;
         }
         const patchId = generatePatchId();
         try {
@@ -3134,7 +3286,8 @@ export const useRoomStore = create<RoomStoreState>()(
           return false;
         }
         if (target === 'all' || target === state.playerId) {
-          await flushPendingLocalSync(get, set);
+          const flushRes = await flushPendingLocalSync(get, set);
+          if (!flushRes.ok) return false;
         }
         const patchId = generatePatchId();
         try {
@@ -3164,7 +3317,10 @@ export const useRoomStore = create<RoomStoreState>()(
           return { ok: false, added: false, totalBadges: 0 };
         }
         if (targetPlayerId === state.playerId) {
-          await flushPendingLocalSync(get, set);
+          const flushRes = await flushPendingLocalSync(get, set);
+          if (!flushRes.ok) {
+            return { ok: false, added: false, totalBadges: 0 };
+          }
         }
         const patchId = generatePatchId();
         try {
@@ -3194,7 +3350,10 @@ export const useRoomStore = create<RoomStoreState>()(
           return { ok: false, added: false, totalRibbons: 0 };
         }
         if (targetPlayerId === state.playerId) {
-          await flushPendingLocalSync(get, set);
+          const flushRes = await flushPendingLocalSync(get, set);
+          if (!flushRes.ok) {
+            return { ok: false, added: false, totalRibbons: 0 };
+          }
         }
         const patchId = generatePatchId();
         try {
@@ -3312,7 +3471,8 @@ export const useRoomStore = create<RoomStoreState>()(
         if (!state.roomCode) return null;
         if (!requireMasterRole(state, set)) return null;
         if (payload.targetPlayerIds.includes(state.playerId)) {
-          await flushPendingLocalSync(get, set);
+          const flushRes = await flushPendingLocalSync(get, set);
+          if (!flushRes.ok) return null;
         }
         const patchId = generatePatchId();
         try {
@@ -3343,7 +3503,8 @@ export const useRoomStore = create<RoomStoreState>()(
           return null;
         }
         if (targetPlayerIds.includes(state.playerId)) {
-          await flushPendingLocalSync(get, set);
+          const flushRes = await flushPendingLocalSync(get, set);
+          if (!flushRes.ok) return null;
         }
         const patchId = generatePatchId();
         try {
@@ -3370,7 +3531,8 @@ export const useRoomStore = create<RoomStoreState>()(
           return null;
         }
         if (targetPlayerId === state.playerId) {
-          await flushPendingLocalSync(get, set);
+          const flushRes = await flushPendingLocalSync(get, set);
+          if (!flushRes.ok) return null;
         }
         const patchId = generatePatchId();
         try {
@@ -3397,7 +3559,8 @@ export const useRoomStore = create<RoomStoreState>()(
           return false;
         }
         if (targetPlayerId === state.playerId) {
-          await flushPendingLocalSync(get, set);
+          const flushRes = await flushPendingLocalSync(get, set);
+          if (!flushRes.ok) return false;
         }
         const patchId = generatePatchId();
         try {
@@ -3426,7 +3589,13 @@ export const useRoomStore = create<RoomStoreState>()(
           return { ok: false, reason: OWNERSHIP_ONLY_ERROR };
         }
         if (targetPlayerId === state.playerId) {
-          await flushPendingLocalSync(get, set);
+          const flushRes = await flushPendingLocalSync(get, set);
+          if (!flushRes.ok) {
+            return {
+              ok: false,
+              reason: flushRes.errorMessage ?? LOCAL_SYNC_FLUSH_ERROR,
+            };
+          }
         }
         const patchId = generatePatchId();
         try {
@@ -3455,7 +3624,13 @@ export const useRoomStore = create<RoomStoreState>()(
           return { ok: false, reason: OWNERSHIP_ONLY_ERROR };
         }
         if (targetPlayerId === state.playerId) {
-          await flushPendingLocalSync(get, set);
+          const flushRes = await flushPendingLocalSync(get, set);
+          if (!flushRes.ok) {
+            return {
+              ok: false,
+              reason: flushRes.errorMessage ?? LOCAL_SYNC_FLUSH_ERROR,
+            };
+          }
         }
         const patchId = generatePatchId();
         try {
@@ -3621,7 +3796,13 @@ export const useRoomStore = create<RoomStoreState>()(
           return { ok: false, errorIt: MASTER_ONLY_ERROR };
         }
         if (!targetPlayerId || targetPlayerId === state.playerId) {
-          await flushPendingLocalSync(get, set);
+          const flushRes = await flushPendingLocalSync(get, set);
+          if (!flushRes.ok) {
+            return {
+              ok: false,
+              errorIt: flushRes.errorMessage ?? LOCAL_SYNC_FLUSH_ERROR,
+            };
+          }
         }
         const patchId = generatePatchId();
         try {
@@ -3705,7 +3886,13 @@ export const useRoomStore = create<RoomStoreState>()(
           };
         }
         if (targetPlayerId === state.playerId) {
-          await flushPendingLocalSync(get, set);
+          const flushRes = await flushPendingLocalSync(get, set);
+          if (!flushRes.ok) {
+            return {
+              ok: false,
+              reason: flushRes.errorMessage ?? LOCAL_SYNC_FLUSH_ERROR,
+            };
+          }
         }
         try {
           const res = await giftRoomPokemonToPlayerTransaction(
@@ -3745,7 +3932,13 @@ export const useRoomStore = create<RoomStoreState>()(
           };
         }
         if (targetPlayerId === state.playerId) {
-          await flushPendingLocalSync(get, set);
+          const flushRes = await flushPendingLocalSync(get, set);
+          if (!flushRes.ok) {
+            return {
+              ok: false,
+              reason: flushRes.errorMessage ?? LOCAL_SYNC_FLUSH_ERROR,
+            };
+          }
         }
         try {
           const res = await masterUpdateRoomPlayerPokemonTransaction(
@@ -3786,7 +3979,13 @@ export const useRoomStore = create<RoomStoreState>()(
           };
         }
         if (targetPlayerId === state.playerId) {
-          await flushPendingLocalSync(get, set);
+          const flushRes = await flushPendingLocalSync(get, set);
+          if (!flushRes.ok) {
+            return {
+              ok: false,
+              reason: flushRes.errorMessage ?? LOCAL_SYNC_FLUSH_ERROR,
+            };
+          }
         }
         try {
           const res = await masterMoveRoomPlayerPokemonTransaction(
@@ -3822,7 +4021,13 @@ export const useRoomStore = create<RoomStoreState>()(
           };
         }
         if (targetPlayerId === state.playerId) {
-          await flushPendingLocalSync(get, set);
+          const flushRes = await flushPendingLocalSync(get, set);
+          if (!flushRes.ok) {
+            return {
+              ok: false,
+              reason: flushRes.errorMessage ?? LOCAL_SYNC_FLUSH_ERROR,
+            };
+          }
         }
         try {
           const res = await masterUpdateRoomPlayerTrainerTransaction(
