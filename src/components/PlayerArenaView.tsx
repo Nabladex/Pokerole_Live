@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Backpack,
@@ -58,7 +58,10 @@ import {
   isAirBalloonActive,
 } from '../engine/heldItems';
 import { hasTelepathyAbility } from '../engine/abilities';
-import { doesMoveBypassSubstitute } from '../engine/moveFormulas';
+import {
+  doesMoveBypassSubstitute,
+  getEffectiveMoveFlags,
+} from '../engine/moveFormulas';
 import type {
   MultiKoReplacementSlot,
   ResolveMoveTargetsResult,
@@ -407,7 +410,7 @@ function resolveEffectiveMaxHpForPokemon(
           pokemon.attributes.vitality +
           (pokemon.isAlpha ? 2 : 0) +
           (pokemon.vitaminHpBonus ?? 0) +
-          RANK_CONFIGS[pokemon.rank].flatStatBonus
+          (RANK_CONFIGS[pokemon.rank] ?? RANK_CONFIGS.starter).flatStatBonus
         : undefined;
   if (baseMaxHp === undefined) return undefined;
   if (
@@ -417,6 +420,26 @@ function resolveEffectiveMaxHpForPokemon(
     return baseMaxHp + (transform.dynamaxHpBonus ?? baseMaxHp);
   }
   return baseMaxHp;
+}
+
+function formatEffectivenessMultiplier(eff: {
+  tag: string;
+  multiplier: number;
+}): string {
+  if (eff.tag === 'immune' || eff.multiplier === 0) return '×0';
+  if (eff.multiplier >= 4) return '×4';
+  if (eff.multiplier >= 2) return '×2';
+  if (eff.multiplier <= 0.25) return '¼';
+  if (eff.multiplier < 1) return '½';
+  return '×1';
+}
+
+function toSpeciesTypes(
+  types: readonly PokemonType[] | undefined,
+  fallback: PokemonSpecies['types'],
+): PokemonSpecies['types'] {
+  if (!types || types.length === 0) return fallback;
+  return types.length >= 2 ? [types[0], types[1]] : [types[0]];
 }
 
 function hpFillVar(ratio: number): string {
@@ -579,9 +602,16 @@ function HudCard({
     );
   }
   const cleanName = formatDisplayName(pokemon.nickname);
+  const effectiveMaxHp =
+    resolveEffectiveMaxHpForPokemon(
+      pokemon,
+      species,
+      derived.maxHp,
+      transform,
+    ) ?? derived.maxHp;
   const ratio =
-    derived.maxHp > 0
-      ? Math.max(0, Math.min(1, pokemon.currentHp / derived.maxHp))
+    effectiveMaxHp > 0
+      ? Math.max(0, Math.min(1, pokemon.currentHp / effectiveMaxHp))
       : 0;
   const painActive = Math.max(0, derived.pain.penalty - ignoredPain) > 0;
   const isMega = transform?.kind === 'mega';
@@ -711,15 +741,19 @@ function HudCard({
             PS
           </span>
           <span className="font-mono-num font-bold text-[var(--pr-text)]">
-            {hideNumbers ? '???' : `${pokemon.currentHp}/${derived.maxHp}`}
+            {hideNumbers ? '???' : `${pokemon.currentHp}/${effectiveMaxHp}`}
           </span>
         </div>
         <div
           role="progressbar"
           aria-label={`PS di ${cleanName}`}
           aria-valuemin={hideNumbers ? undefined : 0}
-          aria-valuemax={hideNumbers ? undefined : derived.maxHp}
-          aria-valuenow={hideNumbers ? undefined : pokemon.currentHp}
+          aria-valuemax={hideNumbers ? undefined : effectiveMaxHp}
+          aria-valuenow={
+            hideNumbers
+              ? undefined
+              : Math.max(0, Math.min(effectiveMaxHp, pokemon.currentHp))
+          }
           aria-valuetext={
             hideNumbers
               ? pokemon.currentHp <= 0
@@ -1089,11 +1123,33 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
     null,
   );
   const [showHitExceptions, setShowHitExceptions] = useState(false);
-  const [playerMultiKoSelections, setPlayerMultiKoSelections] = useState<
-    Record<string, string>
-  >({});
+  const [playerMultiKoSelectionState, setPlayerMultiKoSelectionState] =
+    useState<{ scopeKey: string; selections: Record<string, string> }>({
+      scopeKey: '',
+      selections: {},
+    });
+  const [lastAutoTeamKey, setLastAutoTeamKey] = useState<string | null>(null);
+  const [isAddingCaught, setIsAddingCaught] = useState(false);
+  const addingCaughtRef = useRef(false);
+  const [rolledMoveMeta, setRolledMoveMeta] = useState<{
+    resultKey: string | null;
+    moveLabel: string;
+  }>({ resultKey: null, moveLabel: '' });
   const historyRef = useRef<HTMLDialogElement>(null);
-  const lastAutoTeamKeyRef = useRef<string | null>(null);
+
+  const handleAddCaughtClick = async () => {
+    if (addingCaughtRef.current || isAddingCaught || Boolean(p.addedCaughtMsg)) {
+      return;
+    }
+    addingCaughtRef.current = true;
+    setIsAddingCaught(true);
+    try {
+      await Promise.resolve(p.onAddCaught());
+    } finally {
+      addingCaughtRef.current = false;
+      setIsAddingCaught(false);
+    }
+  };
 
   const allSpecies = useMemo(
     () => Object.values(p.data.speciesMap),
@@ -1148,31 +1204,32 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
 
   const isAttackerKo = Boolean(p.attacker && p.attacker.currentHp <= 0);
   const hasPivot = Boolean(p.pendingPivotSwitch);
-  const autoTeamKey = hasPivot
-    ? `pivot:${p.pendingPivotSwitch!.fromRefId}:${p.pendingPivotSwitch!.moveNameIt}`
-    : isAttackerKo && p.attackerRefId
-      ? `ko:${p.attackerRefId}`
-      : null;
+  const ownsPivotSource = Boolean(
+    hasPivot &&
+      p.pendingPivotSwitch &&
+      controlsAttacker &&
+      isRefOwnedByLocalPlayer(p.pendingPivotSwitch.fromRefId),
+  );
+  const ownsKoAttacker = Boolean(
+    isAttackerKo &&
+      controlsAttacker &&
+      isRefOwnedByLocalPlayer(p.attackerRefId),
+  );
 
-  useEffect(() => {
-    if (autoTeamKey && lastAutoTeamKeyRef.current !== autoTeamKey) {
-      lastAutoTeamKeyRef.current = autoTeamKey;
-      setTeamSide('attacker');
-      setPanel('team');
-    } else if (!autoTeamKey) {
-      lastAutoTeamKeyRef.current = null;
-    }
-  }, [autoTeamKey]);
-
-  const selectedMoveMaxHits = p.selectedMove
-    ? detectMoveMultiHit(p.selectedMove)
-    : 1;
-  const multiHitCount =
+  const selectedMoveMaxHits = Math.max(
+    1,
+    p.selectedMove ? detectMoveMultiHit(p.selectedMove) : 1,
+  );
+  const rawMultiHitCount =
     multiHitSelection?.moveId === p.activeMoveId
       ? multiHitSelection.count
       : selectedMoveMaxHits > 1
         ? selectedMoveMaxHits
         : 1;
+  const multiHitCount = Math.max(
+    1,
+    Math.min(selectedMoveMaxHits, rawMultiHitCount),
+  );
 
   // Keep bag target pointing at a valid Pokémon in the player's own team
   const effectiveBagTargetRefId = useMemo(() => {
@@ -1457,13 +1514,38 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
     p.data.itemsMap,
   ]);
 
+  const accuracyResultKey = p.accuracyResult
+    ? `${p.accuracyResult.summaryText}|${p.accuracyResult.netSuccesses}|${p.accuracyResult.diceRoll.dice.join(',')}`
+    : null;
+  const pendingReactionMoveLabel =
+    p.arena.pendingReaction?.moveName ??
+    p.arena.pendingReactions?.[0]?.moveName ??
+    null;
+  const currentSelectedMoveLabel = p.selectedMove
+    ? isAttackerDynamax
+      ? mapMoveToDynamaxMove(p.selectedMove, isAttackerGigamax).dynamaxNameIt
+      : p.selectedMove.nameIt
+    : '';
+  if (accuracyResultKey && rolledMoveMeta.resultKey !== accuracyResultKey) {
+    setRolledMoveMeta({
+      resultKey: accuracyResultKey,
+      moveLabel: pendingReactionMoveLabel ?? currentSelectedMoveLabel,
+    });
+  } else if (!accuracyResultKey && rolledMoveMeta.resultKey !== null) {
+    setRolledMoveMeta({ resultKey: null, moveLabel: '' });
+  }
+
   const message = (() => {
     if (p.captureResult) return p.captureResult.summaryText;
-    if (p.accuracyResult && p.attacker && p.selectedMove) {
-      const moveLabel = isAttackerDynamax
-        ? mapMoveToDynamaxMove(p.selectedMove, isAttackerGigamax).dynamaxNameIt
-        : p.selectedMove.nameIt;
-      const base = `${p.attacker.nickname} usa ${moveLabel}!`;
+    if (p.accuracyResult && p.attacker) {
+      const moveLabel =
+        pendingReactionMoveLabel ??
+        (rolledMoveMeta.resultKey === accuracyResultKey
+          ? rolledMoveMeta.moveLabel
+          : currentSelectedMoveLabel);
+      const base = moveLabel
+        ? `${p.attacker.nickname} usa ${moveLabel}!`
+        : `${p.attacker.nickname} attacca!`;
       if (!hit) return `${base} Mancato!`;
       const crit = p.accuracyResult.isCriticalHit ? ' Colpo critico!' : '';
       const succ = `${p.accuracyResult.netSuccesses} ${p.accuracyResult.netSuccesses === 1 ? 'successo' : 'successi'}`;
@@ -1982,9 +2064,46 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
     );
   }, [isMultiBattle, p.multiKoQueue, p.isLive, p.ownTeam]);
 
+  const autoTeamKey =
+    playerMultiKoSlots.length > 0
+      ? null
+      : ownsPivotSource
+        ? `pivot:${p.pendingPivotSwitch!.fromRefId}:${p.pendingPivotSwitch!.moveNameIt}`
+        : ownsKoAttacker && p.attackerRefId
+          ? `ko:${p.attackerRefId}`
+          : null;
+  if (autoTeamKey && lastAutoTeamKey !== autoTeamKey) {
+    setLastAutoTeamKey(autoTeamKey);
+    setTeamSide('attacker');
+    setPanel('team');
+  } else if (!autoTeamKey && lastAutoTeamKey !== null) {
+    setLastAutoTeamKey(null);
+  }
+
+  const playerMultiKoScopeKey = useMemo(
+    () => playerMultiKoSlots.map((slot) => slot.koRefId).join('|'),
+    [playerMultiKoSlots],
+  );
+  if (
+    !playerMultiKoScopeKey &&
+    (playerMultiKoSelectionState.scopeKey !== '' ||
+      Object.keys(playerMultiKoSelectionState.selections).length > 0)
+  ) {
+    setPlayerMultiKoSelectionState({ scopeKey: '', selections: {} });
+  }
+  const playerMultiKoSelections = useMemo(
+    () =>
+      playerMultiKoScopeKey &&
+      playerMultiKoSelectionState.scopeKey === playerMultiKoScopeKey
+        ? playerMultiKoSelectionState.selections
+        : {},
+    [playerMultiKoScopeKey, playerMultiKoSelectionState],
+  );
+
   const effectivePlayerMultiKoSelections = useMemo(() => {
     const result: Record<string, string> = {};
     const used = new Set<string>();
+    // Pass 1: lock explicit valid user choices across all slots first
     for (const slot of playerMultiKoSlots) {
       const explicit = playerMultiKoSelections[slot.koRefId];
       if (explicit === '__none__') {
@@ -1998,8 +2117,11 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
       ) {
         result[slot.koRefId] = explicit;
         used.add(explicit);
-        continue;
       }
+    }
+    // Pass 2: auto-assign remaining free candidates to undecided slots
+    for (const slot of playerMultiKoSlots) {
+      if (slot.koRefId in result) continue;
       const autoCand = slot.candidateRefIds.find((id) => !used.has(id));
       if (autoCand) {
         result[slot.koRefId] = autoCand;
@@ -2010,6 +2132,11 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
     }
     return result;
   }, [playerMultiKoSlots, playerMultiKoSelections]);
+
+  const hasAnyPlayerMultiKoReplacement = playerMultiKoSlots.some((slot) => {
+    const chosen = effectivePlayerMultiKoSelections[slot.koRefId];
+    return Boolean(chosen && chosen !== '__none__');
+  });
 
   const getDefenderReactionMovesForPrompt = (
     prompt: PendingReactionPrompt,
@@ -2135,6 +2262,14 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
     controlsAttacker && p.attacker?.outOfRange,
   );
   const pendingEntryAbilities = p.pendingEntryAbilities ?? [];
+  const moveRequiresTarget = (mv?: MoveData): boolean =>
+    Boolean(mv && mv.target !== 'self' && mv.target !== 'battlefield');
+  const hasValidTarget = isMultiBattle
+    ? activeTargetIds.some((id) => {
+        const mon = combatantByRefId.get(id);
+        return Boolean(mon && mon.currentHp > 0);
+      })
+    : Boolean(p.defender && p.defender.currentHp > 0);
 
   return (
     <div className="mx-auto max-w-3xl space-y-4">
@@ -3357,9 +3492,14 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                         value={chosen}
                         onChange={(e) => {
                           const val = e.target.value;
-                          setPlayerMultiKoSelections((prev) => ({
-                            ...prev,
-                            [slot.koRefId]: val,
+                          setPlayerMultiKoSelectionState((prev) => ({
+                            scopeKey: playerMultiKoScopeKey,
+                            selections: {
+                              ...(prev.scopeKey === playerMultiKoScopeKey
+                                ? prev.selections
+                                : {}),
+                              [slot.koRefId]: val,
+                            },
                           }));
                         }}
                         className="pr-input min-h-9 text-xs font-semibold"
@@ -3382,6 +3522,7 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
               </div>
               <button
                 type="button"
+                disabled={!hasAnyPlayerMultiKoReplacement}
                 onClick={() => {
                   const confirmed: PlayerMultiKoConfirmedEntry[] = [];
                   for (const slot of playerMultiKoSlots) {
@@ -3396,10 +3537,13 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                     });
                   }
                   if (confirmed.length === 0) return;
-                  setPlayerMultiKoSelections({});
+                  setPlayerMultiKoSelectionState({
+                    scopeKey: '',
+                    selections: {},
+                  });
                   p.onDeployMultiKoReplacements?.(confirmed);
                 }}
-                className="pr-btn-primary min-h-10 w-full px-3.5 py-2 text-xs sm:w-auto"
+                className="pr-btn-primary min-h-10 w-full px-3.5 py-2 text-xs disabled:cursor-not-allowed disabled:opacity-45 sm:w-auto"
               >
                 <PokeballIcon size={14} className="shrink-0" />
                 Manda in campo i sostituti
@@ -3455,41 +3599,43 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
       )}
 
       {/* Banner rapido KO / Pivot se il pannello SQUADRA è chiuso */}
-      {(hasPivot || isAttackerKo) && panel !== 'team' && (
-        <div
-          className={`pr-card-editorial border-2 ${
-            hasPivot && p.pendingPivotSwitch?.isBatonPass
-              ? 'border-[var(--pr-accent-violet)]/65'
-              : 'border-[var(--pr-accent-sky)]/65'
-          }`}
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 text-xs text-[var(--pr-text)]">
-            <div className="min-w-0 flex-1 space-y-0.5">
-              <div className="flex flex-wrap items-center gap-2 font-bold">
-                <RefreshCw
-                  className={`h-4 w-4 shrink-0 ${
-                    hasPivot && p.pendingPivotSwitch?.isBatonPass
-                      ? 'text-[var(--pr-accent-violet)]'
-                      : 'text-[var(--pr-accent-sky)]'
-                  }`}
-                  aria-hidden="true"
-                />
-                {hasPivot && p.pendingPivotSwitch?.isBatonPass ? (
-                  <>
-                    <span className="rounded border border-[var(--pr-accent-violet)]/45 bg-[var(--pr-accent-violet)]/14 px-1.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-[var(--pr-accent-violet)]">
-                      🔄 Staffetta pronta!
+      {(ownsPivotSource || ownsKoAttacker) &&
+        playerMultiKoSlots.length === 0 &&
+        panel !== 'team' && (
+          <div
+            className={`pr-card-editorial border-2 ${
+              ownsPivotSource && p.pendingPivotSwitch?.isBatonPass
+                ? 'border-[var(--pr-accent-violet)]/65'
+                : 'border-[var(--pr-accent-sky)]/65'
+            }`}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 text-xs text-[var(--pr-text)]">
+              <div className="min-w-0 flex-1 space-y-0.5">
+                <div className="flex flex-wrap items-center gap-2 font-bold">
+                  <RefreshCw
+                    className={`h-4 w-4 shrink-0 ${
+                      ownsPivotSource && p.pendingPivotSwitch?.isBatonPass
+                        ? 'text-[var(--pr-accent-violet)]'
+                        : 'text-[var(--pr-accent-sky)]'
+                    }`}
+                    aria-hidden="true"
+                  />
+                  {ownsPivotSource && p.pendingPivotSwitch?.isBatonPass ? (
+                    <>
+                      <span className="rounded border border-[var(--pr-accent-violet)]/45 bg-[var(--pr-accent-violet)]/14 px-1.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-[var(--pr-accent-violet)]">
+                        🔄 Staffetta pronta!
+                      </span>
+                      <span>Chi mandi in campo?</span>
+                    </>
+                  ) : (
+                    <span>
+                      {ownsPivotSource && p.pendingPivotSwitch
+                        ? `Cambio Pivot (${p.pendingPivotSwitch.moveNameIt}) — Chi mandi in campo?`
+                        : `${p.attacker?.nickname ?? 'Il tuo Pokémon'} è KO (0 PS) — Chi mandi in campo?`}
                     </span>
-                    <span>Chi mandi in campo?</span>
-                  </>
-                ) : (
-                  <span>
-                    {hasPivot && p.pendingPivotSwitch
-                      ? `Cambio Pivot (${p.pendingPivotSwitch.moveNameIt}) — Chi mandi in campo?`
-                      : `${p.attacker?.nickname ?? 'Il tuo Pokémon'} è KO (0 PS) — Chi mandi in campo?`}
-                  </span>
-                )}
-              </div>
-              {hasPivot && p.pendingPivotSwitch?.isBatonPass && (
+                  )}
+                </div>
+                {ownsPivotSource && p.pendingPivotSwitch?.isBatonPass && (
                 <p className="text-[11px] text-[var(--pr-text-muted)]">
                   {p.pendingPivotSwitch.batonPassSummaryNotes &&
                   p.pendingPivotSwitch.batonPassSummaryNotes.length > 0
@@ -3676,11 +3822,16 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
             {p.captureResult?.caughtPokemon && (
               <button
                 type="button"
-                onClick={p.onAddCaught}
-                className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-[var(--pr-accent-emerald)] px-3 text-xs font-extrabold text-white transition-opacity hover:opacity-90"
+                disabled={isAddingCaught || Boolean(p.addedCaughtMsg)}
+                onClick={() => void handleAddCaughtClick()}
+                className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-[var(--pr-accent-emerald)] px-3 text-xs font-extrabold text-white transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45"
               >
                 <PokeballIcon size={14} className="shrink-0" />
-                Aggiungi alla squadra
+                {p.addedCaughtMsg
+                  ? 'Aggiunto alla squadra'
+                  : isAddingCaught
+                    ? 'Aggiunta in corso...'
+                    : 'Aggiungi alla squadra'}
               </button>
             )}
             <button
@@ -4190,19 +4341,39 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
               (Turno 2/2)
             </div>
             <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
-              {p.onReleaseTwoTurnMove && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    p.onReleaseTwoTurnMove?.();
-                    setPanel(null);
-                  }}
-                  className="pr-btn-primary min-h-11 flex-1 px-3.5 py-2 text-xs sm:flex-none"
-                >
-                  <D6SuccessIcon size={14} className="shrink-0" />
-                  Rilascia {attackerPendingTwoTurn.moveNameIt}!
-                </button>
-              )}
+              {p.onReleaseTwoTurnMove &&
+                (() => {
+                  const pendingTwoTurnMove =
+                    p.data.movesMap[attackerPendingTwoTurn.moveId];
+                  const twoTurnNeedsTarget = pendingTwoTurnMove
+                    ? moveRequiresTarget(pendingTwoTurnMove)
+                    : true;
+                  const canReleaseTwoTurn = Boolean(
+                    !isAttackerKo && (!twoTurnNeedsTarget || hasValidTarget),
+                  );
+                  return (
+                    <button
+                      type="button"
+                      disabled={!canReleaseTwoTurn}
+                      title={
+                        !canReleaseTwoTurn
+                          ? isAttackerKo
+                            ? 'Il Pokémon è KO'
+                            : 'Seleziona un bersaglio valido'
+                          : undefined
+                      }
+                      onClick={() => {
+                        setRolledMoveMeta({ resultKey: null, moveLabel: '' });
+                        p.onReleaseTwoTurnMove?.();
+                        setPanel(null);
+                      }}
+                      className="pr-btn-primary min-h-11 flex-1 px-3.5 py-2 text-xs disabled:cursor-not-allowed disabled:opacity-45 sm:flex-none"
+                    >
+                      <D6SuccessIcon size={14} className="shrink-0" />
+                      Rilascia {attackerPendingTwoTurn.moveNameIt}!
+                    </button>
+                  );
+                })()}
               {p.onCancelTwoTurnMove && (
                 <button
                   type="button"
@@ -4276,7 +4447,9 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
               'team',
               'border-[var(--pr-accent-emerald)] bg-[var(--pr-accent-emerald)] text-white',
             )} ${
-              (hasPivot || isAttackerKo) && panel !== 'team'
+              (ownsPivotSource || ownsKoAttacker) &&
+              playerMultiKoSlots.length === 0 &&
+              panel !== 'team'
                 ? 'ring-2 ring-[var(--pr-accent-emerald)]/75'
                 : ''
             }`}
@@ -4286,16 +4459,18 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
               className={`shrink-0 ${panel === 'team' ? 'text-white' : 'text-[var(--pr-accent-emerald)]'}`}
             />
             SQUADRA
-            {hasPivot && (
+            {ownsPivotSource && playerMultiKoSlots.length === 0 && (
               <span className="rounded bg-[var(--pr-accent-sky)] px-1 py-0.5 text-[9px] font-black text-white">
                 PIVOT
               </span>
             )}
-            {!hasPivot && isAttackerKo && (
-              <span className="rounded bg-[var(--pr-accent-crimson)] px-1 py-0.5 text-[9px] font-black text-white">
-                KO
-              </span>
-            )}
+            {!ownsPivotSource &&
+              ownsKoAttacker &&
+              playerMultiKoSlots.length === 0 && (
+                <span className="rounded bg-[var(--pr-accent-crimson)] px-1 py-0.5 text-[9px] font-black text-white">
+                  KO
+                </span>
+              )}
           </button>
           <button
             type="button"
@@ -4530,14 +4705,34 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                         !isZCompatible,
                     );
 
+                    const effMoveFlags = getEffectiveMoveFlags(mv);
+                    const effDefenderTypes =
+                      p.defender && p.defenderSpecies
+                        ? resolveEffectivePokemonTypes(
+                            p.defender,
+                            p.defenderSpecies,
+                            allSpecies,
+                            p.data.speciesMap,
+                            p.battlefield.defenderTransform,
+                          )
+                        : undefined;
                     const eff =
                       p.defender &&
                       p.defenderSpecies &&
                       !p.masterBattleOptions.hideMoveEffectiveness
                         ? getMoveEffectivenessPreview(
-                            mv,
+                            {
+                              ...mv,
+                              isSound: effMoveFlags.isSound,
+                              isWind: effMoveFlags.isWind,
+                            },
                             p.defender,
-                            p.defenderSpecies,
+                            {
+                              types: toSpeciesTypes(
+                                effDefenderTypes,
+                                p.defenderSpecies.types,
+                              ),
+                            },
                             p.data.typeChart,
                             {
                               defenderTransform: p.battlefield.defenderTransform,
@@ -4562,7 +4757,10 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                     const oorCheck =
                       p.defender?.outOfRange && mv.category !== 'Support'
                         ? checkOutOfRangeIntangibility(p.defender, mv, {
-                            attackerAbilityId: p.attacker?.abilityId,
+                            attacker: p.attacker ?? undefined,
+                            attackerAbilityId:
+                              p.attacker?.volatileAbilityId ??
+                              p.attacker?.abilityId,
                           })
                         : null;
 
@@ -4650,12 +4848,16 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                           <div className="flex flex-wrap items-center gap-1 pt-0.5">
                             {eff && eff.tag === 'super' && (
                               <span className="rounded border border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-accent-emerald)]/15 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-emerald)]">
-                                Superefficace
+                                {eff.multiplier >= 4
+                                  ? 'Superefficace ×4'
+                                  : 'Superefficace ×2'}
                               </span>
                             )}
                             {eff && eff.tag === 'not_very' && (
                               <span className="rounded border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/15 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-gold)]">
-                                Non molto efficace
+                                {eff.multiplier <= 0.25
+                                  ? 'Non molto efficace ¼'
+                                  : 'Non molto efficace ½'}
                               </span>
                             )}
                             {eff && eff.tag === 'immune' && (
@@ -4664,8 +4866,8 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                                 className="rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-text-muted)]"
                               >
                                 {eff.labelIt.startsWith('Immune (')
-                                  ? eff.labelIt
-                                  : 'Inefficace'}
+                                  ? `${eff.labelIt} ×0`
+                                  : 'Inefficace ×0'}
                               </span>
                             )}
                             {oorCheck && !oorCheck.canHit && (
@@ -4741,7 +4943,12 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                     const selectedOorCheck = checkOutOfRangeIntangibility(
                       p.defender,
                       p.selectedMove,
-                      { attackerAbilityId: p.attacker?.abilityId },
+                      {
+                        attacker: p.attacker ?? undefined,
+                        attackerAbilityId:
+                          p.attacker?.volatileAbilityId ??
+                          p.attacker?.abilityId,
+                      },
                     );
                     return selectedOorCheck.canHit ? (
                       <div
@@ -4772,7 +4979,10 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                       aria-label="Numero di colpi multi-colpo"
                       className="flex items-center gap-1"
                     >
-                      {[1, 2, 3, 4, 5].map((n) => (
+                      {Array.from(
+                        { length: selectedMoveMaxHits },
+                        (_, idx) => idx + 1,
+                      ).map((n) => (
                         <button
                           key={n}
                           type="button"
@@ -4883,6 +5093,25 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                           const tSp = tMon
                             ? p.data.speciesMap[tMon.speciesId]
                             : undefined;
+                          const tTransform =
+                            tId === p.defenderRefId
+                              ? p.battlefield.defenderTransform
+                              : tId === p.attackerRefId
+                                ? p.battlefield.attackerTransform
+                                : undefined;
+                          const tEffectiveTypes =
+                            tMon && tSp
+                              ? resolveEffectivePokemonTypes(
+                                  tMon,
+                                  tSp,
+                                  allSpecies,
+                                  p.data.speciesMap,
+                                  tTransform,
+                                )
+                              : undefined;
+                          const selectedMoveFlags = p.selectedMove
+                            ? getEffectiveMoveFlags(p.selectedMove)
+                            : null;
                           const eff =
                             tMon &&
                             tSp &&
@@ -4890,11 +5119,25 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                             !p.masterBattleOptions.hideMoveEffectiveness &&
                             p.selectedMove.category !== 'Support'
                               ? getMoveEffectivenessPreview(
-                                  p.selectedMove,
+                                  {
+                                    ...p.selectedMove,
+                                    isSound:
+                                      selectedMoveFlags?.isSound ??
+                                      p.selectedMove.isSound,
+                                    isWind:
+                                      selectedMoveFlags?.isWind ??
+                                      p.selectedMove.isWind,
+                                  },
                                   tMon,
-                                  tSp,
+                                  {
+                                    types: toSpeciesTypes(
+                                      tEffectiveTypes,
+                                      tSp.types,
+                                    ),
+                                  },
                                   p.data.typeChart,
                                   {
+                                    defenderTransform: tTransform,
                                     attackerAbilityId:
                                       p.attacker?.volatileAbilityId ??
                                       p.attacker?.abilityId,
@@ -4921,13 +5164,7 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                                         : 'border border-[var(--pr-border)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)]'
                                   }`}
                                 >
-                                  {eff.tag === 'super'
-                                    ? '×2'
-                                    : eff.tag === 'not_very'
-                                      ? '½'
-                                      : eff.tag === 'immune'
-                                        ? '×0'
-                                        : '×1'}
+                                  {formatEffectivenessMultiplier(eff)}
                                 </span>
                               )}
                               <span className="opacity-80">×</span>
@@ -5003,6 +5240,25 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                             effectiveAttackerAbilityId,
                           )
                         : false;
+                    const selectedNeedsTarget = moveRequiresTarget(
+                      p.selectedMove,
+                    );
+                    const blockedByPendingTwoTurn = Boolean(
+                      attackerPendingTwoTurn &&
+                        attackerPendingTwoTurn.moveId !== p.selectedMove.id,
+                    );
+                    const canUseSelectedMove = Boolean(
+                      !isAttackerKo &&
+                        (!selectedNeedsTarget || hasValidTarget) &&
+                        !blockedByPendingTwoTurn,
+                    );
+                    const useMoveDisabledTitle = isAttackerKo
+                      ? 'Il Pokémon è KO'
+                      : blockedByPendingTwoTurn
+                        ? `Carica attiva: rilascia o annulla ${attackerPendingTwoTurn!.moveNameIt}`
+                        : selectedNeedsTarget && !hasValidTarget
+                          ? 'Seleziona un bersaglio valido'
+                          : undefined;
                     return (
                       <div className="space-y-1.5">
                         {defenderSubHp > 0 && (
@@ -5024,7 +5280,13 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                         )}
                         <button
                           type="button"
+                          disabled={!canUseSelectedMove}
+                          title={useMoveDisabledTitle}
                           onClick={() => {
+                            setRolledMoveMeta({
+                              resultKey: null,
+                              moveLabel: '',
+                            });
                             if (useMulti) {
                               p.onUseMultiHit(multiHitCount);
                             } else {
@@ -5032,7 +5294,7 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                             }
                             setPanel(null);
                           }}
-                          className={`font-display inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl px-4 text-sm font-extrabold transition-opacity hover:opacity-90 ${
+                          className={`font-display inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl px-4 text-sm font-extrabold transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45 ${
                             isSelectedZActive
                               ? 'border-2 border-[var(--pr-accent-gold)] bg-[var(--pr-accent-gold)]/22 text-[var(--pr-text)]'
                               : 'bg-[var(--pr-accent-crimson)] text-white'
@@ -5244,7 +5506,7 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                             }`}
                           />
                           <span className="truncate">
-                            {POKEBALL_CONFIGS[id].nameIt}
+                            {POKEBALL_CONFIGS[id]?.nameIt ?? id}
                           </span>
                         </span>
                         <span
@@ -5313,31 +5575,57 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                       )}
                     </div>
                   )}
-                <div className="flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    onClick={p.onRollThrow}
-                    className="pr-btn-secondary min-h-11 flex-1 px-3 text-sm"
-                  >
-                    <D6SuccessIcon size={16} className="shrink-0" />
-                    Tira il lancio
-                  </button>
-                  <button
-                    type="button"
-                    onClick={p.onAttemptCapture}
-                    disabled={!p.defender || !canThrowSelected}
-                    className="font-display inline-flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-lg bg-[var(--pr-accent-sky)] px-3 text-sm font-extrabold text-white transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45"
-                  >
-                    <PokeballIcon size={16} className="shrink-0" />
-                    Lancia {POKEBALL_CONFIGS[p.ballId].nameIt}!
-                  </button>
-                </div>
-                {!canThrowSelected && (
-                  <p className="text-[11px] font-semibold text-[var(--pr-accent-gold)]">
-                    Nessuna {POKEBALL_CONFIGS[p.ballId].nameIt} nello Zaino.
-                    Seleziona un&apos;altra Ball disponibile.
-                  </p>
-                )}
+                {(() => {
+                  const isWildCatchTarget =
+                    !p.isNpcBattle && Boolean(p.defender?.isWild);
+                  const catchDisabledReason = p.isNpcBattle
+                    ? 'Non puoi catturare il Pokémon di un Allenatore PNG.'
+                    : !p.defender
+                      ? 'Seleziona un Pokémon selvatico come bersaglio per lanciare una Poké Ball.'
+                      : !p.defender.isWild
+                        ? 'Puoi lanciare una Poké Ball solo contro un Pokémon selvatico.'
+                        : null;
+                  const selectedBallLabel =
+                    POKEBALL_CONFIGS[p.ballId]?.nameIt ?? p.ballId;
+                  return (
+                    <>
+                      {catchDisabledReason && (
+                        <div
+                          role="status"
+                          className="rounded-lg border border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/12 px-2.5 py-1.5 text-[11px] font-semibold text-[var(--pr-accent-crimson)]"
+                        >
+                          🚫 {catchDisabledReason}
+                        </div>
+                      )}
+                      <div className="flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          onClick={p.onRollThrow}
+                          disabled={!isWildCatchTarget}
+                          className="pr-btn-secondary min-h-11 flex-1 px-3 text-sm disabled:cursor-not-allowed disabled:opacity-45"
+                        >
+                          <D6SuccessIcon size={16} className="shrink-0" />
+                          Tira il lancio
+                        </button>
+                        <button
+                          type="button"
+                          onClick={p.onAttemptCapture}
+                          disabled={!isWildCatchTarget || !canThrowSelected}
+                          className="font-display inline-flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-lg bg-[var(--pr-accent-sky)] px-3 text-sm font-extrabold text-white transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45"
+                        >
+                          <PokeballIcon size={16} className="shrink-0" />
+                          Lancia {selectedBallLabel}!
+                        </button>
+                      </div>
+                      {isWildCatchTarget && !canThrowSelected && (
+                        <p className="text-[11px] font-semibold text-[var(--pr-accent-gold)]">
+                          Nessuna {selectedBallLabel} nello Zaino. Seleziona
+                          un&apos;altra Ball disponibile.
+                        </p>
+                      )}
+                    </>
+                  );
+                })()}
                 {p.throwResult && (
                   <p className="text-xs text-[var(--pr-text-muted)]">
                     Lancio di{' '}
@@ -5505,151 +5793,205 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                         Nessun Pokémon disponibile.
                       </p>
                     )}
-                    {visibleTeamGroups.map((g) => (
-                      <div key={g.key}>
-                        <h3 className="mb-1 text-[11px] font-bold uppercase tracking-wide text-[var(--pr-text-muted)]">
-                          {g.label}
-                        </h3>
-                        <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                          {g.items.map((it) => {
-                            const current =
-                              effectiveTeamSide === 'attacker'
-                                ? p.attackerRefId
-                                : p.defenderRefId;
-                            const sp = p.data.speciesMap[it.pokemon.speciesId];
-                            const cleanNickname = formatDisplayName(
-                              it.pokemon.nickname,
-                            );
-                            const isKo = it.pokemon.currentHp <= 0;
-                            const hideItemHp = isEnemyDetailsHiddenForRef(
-                              it.refId,
-                              it.pokemon,
-                            );
-                            const estMaxHp = sp
-                              ? Math.max(
-                                  it.pokemon.currentHp,
-                                  sp.baseHp +
-                                    (it.pokemon.attributes?.vitality ?? 1),
-                                )
-                              : Math.max(1, it.pokemon.currentHp);
-                            const hpRatio = Math.max(
-                              0,
-                              Math.min(1, it.pokemon.currentHp / estMaxHp),
-                            );
-                            const firstStatus = it.pokemon.statuses[0];
-                            const isPivotSelf = Boolean(
-                              hasPivot &&
-                                effectiveTeamSide === 'attacker' &&
-                                p.pendingPivotSwitch?.fromRefId === it.refId,
-                            );
-                            return (
-                              <li key={it.refId}>
-                                <button
-                                  type="button"
-                                  aria-pressed={current === it.refId}
-                                  disabled={isPivotSelf}
-                                  onClick={() => {
-                                    if (
-                                      hasPivot &&
-                                      effectiveTeamSide === 'attacker'
-                                    ) {
-                                      p.onCompletePivotSwitch(it.refId);
-                                      setPanel(null);
-                                    } else {
-                                      p.onSelectCombatant(
-                                        effectiveTeamSide,
-                                        it.refId,
-                                      );
-                                      if (
-                                        isAttackerKo &&
-                                        effectiveTeamSide === 'attacker'
-                                      ) {
-                                        setPanel(null);
-                                      }
-                                    }
-                                  }}
-                                  className={`flex min-h-14 w-full items-center gap-2 rounded-xl border-2 px-2.5 py-1.5 text-left text-sm font-semibold transition-colors disabled:opacity-40 ${
-                                    current === it.refId
-                                      ? 'border-[var(--pr-accent-emerald)] bg-[var(--pr-accent-emerald)]/12 text-[var(--pr-text)]'
-                                      : 'border-[var(--pr-border)] bg-[var(--pr-surface-alt)] text-[var(--pr-text)] hover:border-[var(--pr-border-strong)] hover:bg-[var(--pr-surface-hover)]'
-                                  }`}
-                                >
-                                  <PokemonSprite
-                                    species={sp}
-                                    speciesId={it.pokemon.speciesId}
-                                    name={sp?.name ?? cleanNickname}
-                                    typeChart={p.data.typeChart}
-                                    size="xs"
-                                  />
-                                  <div className="min-w-0 flex-1">
-                                    <div className="flex items-center justify-between gap-1">
-                                      <span className="font-display truncate text-xs font-bold text-[var(--pr-text)]">
-                                        {cleanNickname}
-                                      </span>
-                                      <span className="flex shrink-0 items-center gap-1">
-                                        {firstStatus && !isKo && (
-                                          <StatusIcon
-                                            status={firstStatus.id}
-                                            size={12}
-                                            className="text-[var(--pr-accent-gold)]"
-                                            title={
-                                              STATUS_LABELS_IT[firstStatus.id]
-                                            }
-                                          />
-                                        )}
-                                        <span className="inline-flex items-center gap-0.5 font-mono-num text-[10px] font-bold">
-                                          <HpHeartIcon
-                                            size={10}
-                                            className={`shrink-0 ${
-                                              hideItemHp
-                                                ? 'text-[var(--pr-text-subtle)]'
-                                                : hpTextClass(hpRatio)
-                                            }`}
-                                          />
-                                          <span
-                                            className={
-                                              isKo
-                                                ? 'text-[var(--pr-accent-crimson)]'
-                                                : 'text-[var(--pr-text-muted)]'
-                                            }
-                                          >
-                                            {isKo
-                                              ? 'KO'
-                                              : hideItemHp
-                                                ? '???'
-                                                : `${it.pokemon.currentHp} PS`}
+                    {(() => {
+                      const isForcedAttackerSwitch = Boolean(
+                        effectiveTeamSide === 'attacker' &&
+                          (hasPivot || isAttackerKo),
+                      );
+                      const forcedSwitchSourceRefId = hasPivot
+                        ? (p.pendingPivotSwitch?.fromRefId ?? null)
+                        : isAttackerKo
+                          ? p.attackerRefId
+                          : null;
+                      const forcedSwitchOwnerGroupKey =
+                        isForcedAttackerSwitch && forcedSwitchSourceRefId
+                          ? (visibleTeamGroups.find((grp) =>
+                              grp.items.some(
+                                (item) =>
+                                  item.refId === forcedSwitchSourceRefId,
+                              ),
+                            )?.key ?? null)
+                          : null;
+                      return visibleTeamGroups.map((g) => {
+                        const isForeignGroupBlocked = Boolean(
+                          isForcedAttackerSwitch &&
+                            ((forcedSwitchOwnerGroupKey &&
+                              g.key !== forcedSwitchOwnerGroupKey) ||
+                              (!forcedSwitchOwnerGroupKey &&
+                                !g.items.some((item) =>
+                                  isRefOwnedByLocalPlayer(item.refId),
+                                ))),
+                        );
+                        return (
+                          <div key={g.key}>
+                            <h3 className="mb-1 text-[11px] font-bold uppercase tracking-wide text-[var(--pr-text-muted)]">
+                              {g.label}
+                            </h3>
+                            <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                              {g.items.map((it) => {
+                                const current =
+                                  effectiveTeamSide === 'attacker'
+                                    ? p.attackerRefId
+                                    : p.defenderRefId;
+                                const sp =
+                                  p.data.speciesMap[it.pokemon.speciesId];
+                                const cleanNickname = formatDisplayName(
+                                  it.pokemon.nickname,
+                                );
+                                const isKo = it.pokemon.currentHp <= 0;
+                                const hideItemHp = isEnemyDetailsHiddenForRef(
+                                  it.refId,
+                                  it.pokemon,
+                                );
+                                const estMaxHp = sp
+                                  ? Math.max(
+                                      it.pokemon.currentHp,
+                                      sp.baseHp +
+                                        (it.pokemon.attributes?.vitality ?? 1),
+                                    )
+                                  : Math.max(1, it.pokemon.currentHp);
+                                const hpRatio = Math.max(
+                                  0,
+                                  Math.min(1, it.pokemon.currentHp / estMaxHp),
+                                );
+                                const firstStatus = it.pokemon.statuses[0];
+                                const isPivotSelf = Boolean(
+                                  hasPivot &&
+                                    effectiveTeamSide === 'attacker' &&
+                                    p.pendingPivotSwitch?.fromRefId ===
+                                      it.refId,
+                                );
+                                const isKoBlocked = Boolean(
+                                  isForcedAttackerSwitch && isKo,
+                                );
+                                const isDisabledForSwitch =
+                                  isPivotSelf ||
+                                  isKoBlocked ||
+                                  isForeignGroupBlocked;
+                                const disabledSwitchTitle = isPivotSelf
+                                  ? 'Già in campo'
+                                  : isKoBlocked
+                                    ? 'Pokémon KO non selezionabile'
+                                    : isForeignGroupBlocked
+                                      ? 'Gruppo altrui non selezionabile durante il cambio forzato'
+                                      : undefined;
+                                return (
+                                  <li key={it.refId}>
+                                    <button
+                                      type="button"
+                                      aria-pressed={current === it.refId}
+                                      disabled={isDisabledForSwitch}
+                                      title={disabledSwitchTitle}
+                                      onClick={() => {
+                                        if (isDisabledForSwitch) return;
+                                        if (
+                                          hasPivot &&
+                                          effectiveTeamSide === 'attacker'
+                                        ) {
+                                          p.onCompletePivotSwitch(it.refId);
+                                          setPanel(null);
+                                        } else {
+                                          p.onSelectCombatant(
+                                            effectiveTeamSide,
+                                            it.refId,
+                                          );
+                                          if (
+                                            isAttackerKo &&
+                                            effectiveTeamSide === 'attacker'
+                                          ) {
+                                            setPanel(null);
+                                          }
+                                        }
+                                      }}
+                                      className={`flex min-h-14 w-full items-center gap-2 rounded-xl border-2 px-2.5 py-1.5 text-left text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
+                                        current === it.refId
+                                          ? 'border-[var(--pr-accent-emerald)] bg-[var(--pr-accent-emerald)]/12 text-[var(--pr-text)]'
+                                          : 'border-[var(--pr-border)] bg-[var(--pr-surface-alt)] text-[var(--pr-text)] hover:border-[var(--pr-border-strong)] hover:bg-[var(--pr-surface-hover)]'
+                                      }`}
+                                    >
+                                      <PokemonSprite
+                                        species={sp}
+                                        speciesId={it.pokemon.speciesId}
+                                        name={sp?.name ?? cleanNickname}
+                                        typeChart={p.data.typeChart}
+                                        size="xs"
+                                      />
+                                      <div className="min-w-0 flex-1">
+                                        <div className="flex items-center justify-between gap-1">
+                                          <span className="font-display truncate text-xs font-bold text-[var(--pr-text)]">
+                                            {cleanNickname}
                                           </span>
-                                        </span>
-                                      </span>
-                                    </div>
-                                    <div className="mt-1 flex items-center gap-2">
-                                      <div className="pr-hp-track !h-1.5 flex-1">
-                                        <div
-                                          className="pr-hp-fill"
-                                          style={{
-                                            width: hideItemHp
-                                              ? isKo
-                                                ? '0%'
-                                                : '100%'
-                                              : `${hpRatio * 100}%`,
-                                            backgroundColor: hideItemHp
-                                              ? 'var(--pr-text-subtle)'
-                                              : hpFillVar(hpRatio),
-                                          }}
-                                        />
+                                          <span className="flex shrink-0 items-center gap-1">
+                                            {firstStatus && !isKo && (
+                                              <StatusIcon
+                                                status={firstStatus.id}
+                                                size={12}
+                                                className="text-[var(--pr-accent-gold)]"
+                                                title={
+                                                  STATUS_LABELS_IT[
+                                                    firstStatus.id
+                                                  ]
+                                                }
+                                              />
+                                            )}
+                                            <span className="inline-flex items-center gap-0.5 font-mono-num text-[10px] font-bold">
+                                              <HpHeartIcon
+                                                size={10}
+                                                className={`shrink-0 ${
+                                                  hideItemHp
+                                                    ? 'text-[var(--pr-text-subtle)]'
+                                                    : hpTextClass(hpRatio)
+                                                }`}
+                                              />
+                                              <span
+                                                className={
+                                                  isKo
+                                                    ? 'text-[var(--pr-accent-crimson)]'
+                                                    : 'text-[var(--pr-text-muted)]'
+                                                }
+                                              >
+                                                {isKo
+                                                  ? 'KO'
+                                                  : hideItemHp
+                                                    ? '???'
+                                                    : `${it.pokemon.currentHp} PS`}
+                                              </span>
+                                            </span>
+                                          </span>
+                                        </div>
+                                        <div className="mt-1 flex items-center gap-2">
+                                          <div className="pr-hp-track !h-1.5 flex-1">
+                                            <div
+                                              className="pr-hp-fill"
+                                              style={{
+                                                width: hideItemHp
+                                                  ? isKo
+                                                    ? '0%'
+                                                    : '100%'
+                                                  : `${hpRatio * 100}%`,
+                                                backgroundColor: hideItemHp
+                                                  ? 'var(--pr-text-subtle)'
+                                                  : hpFillVar(hpRatio),
+                                              }}
+                                            />
+                                          </div>
+                                          <span className="shrink-0 text-[9px] font-semibold text-[var(--pr-text-muted)]">
+                                            {(
+                                              RANK_CONFIGS[it.pokemon.rank] ??
+                                              RANK_CONFIGS.starter
+                                            ).nameIt}
+                                          </span>
+                                        </div>
                                       </div>
-                                      <span className="shrink-0 text-[9px] font-semibold text-[var(--pr-text-muted)]">
-                                        {RANK_CONFIGS[it.pokemon.rank].nameIt}
-                                      </span>
-                                    </div>
-                                  </div>
-                                </button>
-                              </li>
-                            );
-                          })}
-                        </ul>
-                      </div>
-                    ))}
+                                    </button>
+                                  </li>
+                                );
+                              })}
+                            </ul>
+                          </div>
+                        );
+                      });
+                    })()}
                   </div>
                   {!isLiveNonMaster && (
                     <button
@@ -5782,10 +6124,11 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
               (() => {
                 const hasRunAway = Boolean(
                   p.attacker &&
-                    hasAbility(p.attacker.abilityId, 'run-away', 'fugafacile'),
+                    hasAbility(p.attacker, 'run-away', 'fugafacile'),
                 );
                 const hasSmokeBall = Boolean(
                   p.attacker &&
+                    !p.attacker.itemKnockedOff &&
                     getHeldItemBattleMetadata(
                       p.attacker.heldItem,
                       p.data.itemsMap,
@@ -5802,7 +6145,7 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                       </div>
                     ) : (
                       <>
-                        {(hasRunAway || hasSmokeBall) && (
+                        {(hasRunAway || (hasSmokeBall && !isTrappedBlocked)) && (
                           <div className="rounded-lg border border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-accent-emerald)]/14 px-2.5 py-1 text-[11px] font-bold text-[var(--pr-accent-emerald)]">
                             ✨ Fuga automatica attiva (
                             {hasRunAway ? 'Fugafacile' : 'Palla Fumo'})
