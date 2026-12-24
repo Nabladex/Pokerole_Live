@@ -2410,7 +2410,7 @@ describe('alpha-1.1.S Blocco 1: Normalizzazione Abilità IT/EN, Strumenti, Mosse
     charmander.heldItem = 'assorbisfera';
     bulba.heldItem = 'bitorzolelmo';
 
-    // Contact physical move triggers BOTH Life Orb (1) and Rocky Helmet (1)
+    // Contact physical move triggers BOTH Life Orb (Contraccolpo reroll) and Rocky Helmet (1)
     const contactHit = rollDamage(
       {
         attacker: charmander,
@@ -2421,8 +2421,10 @@ describe('alpha-1.1.S Blocco 1: Normalizzazione Abilità IT/EN, Strumenti, Mosse
         defenseMode: 'videogame',
       },
       typeChart,
-      seqRng([5, 5, 1, 1, 1, 1]),
+      // First 5 dice = damage pool (2 successes: 5, 5, 1, 1, 1); next 2 dice = Contraccolpo (5, 1 -> 1 recoil)
+      seqRng([5, 5, 1, 1, 1, 5, 1]),
     );
+    expect(contactHit.rolledSuccesses).toBe(2);
     expect(contactHit.lifeOrbRecoilToAttacker).toBe(1);
     expect(contactHit.lifeOrbNote).toContain('Assorbisfera');
     expect(contactHit.contactRecoilToAttacker).toBe(1);
@@ -2440,11 +2442,11 @@ describe('alpha-1.1.S Blocco 1: Normalizzazione Abilità IT/EN, Strumenti, Mosse
         defenseMode: 'videogame',
       },
       typeChart,
-      seqRng([5, 5, 1, 1, 1, 1]),
+      seqRng([5, 5, 1, 1, 1, 5, 1]),
     );
     expect(stackedContact.contactRecoilToAttacker).toBe(2);
 
-    // Special/ranged move triggers Life Orb (1) but NOT Rocky Helmet
+    // Special/ranged move triggers Life Orb (Contraccolpo reroll) but NOT Rocky Helmet
     const specialHit = rollDamage(
       {
         attacker: charmander,
@@ -2455,7 +2457,7 @@ describe('alpha-1.1.S Blocco 1: Normalizzazione Abilità IT/EN, Strumenti, Mosse
         defenseMode: 'videogame',
       },
       typeChart,
-      seqRng([5, 5, 1, 1, 1, 1]),
+      seqRng([5, 5, 1, 1, 1, 1, 1, 5, 1]),
     );
     expect(specialHit.lifeOrbRecoilToAttacker).toBe(1);
     expect(specialHit.contactRecoilToAttacker).toBeUndefined();
@@ -5549,8 +5551,8 @@ describe('alpha-2.3.S Blocco C - Strumenti Reattivi, Vitamine & Evoluzioni Scamb
       () => 0.6,
     );
     expect(wpHit.consumeDefenderWeaknessPolicy).toBe(true);
-    expect(wpHit.defenderStatBoosts?.strength).toBe(2);
-    expect(wpHit.defenderStatBoosts?.special).toBe(2);
+    expect(wpHit.defenderStatBoosts?.strength).toBe(1);
+    expect(wpHit.defenderStatBoosts?.special).toBe(1);
 
     // Vulneropolizza con Inversione
     const contraryWp = mkMon({ heldItem: 'vulneropolizza', abilityId: 'inversione', currentHp: 20 });
@@ -5568,8 +5570,8 @@ describe('alpha-2.3.S Blocco C - Strumenti Reattivi, Vitamine & Evoluzioni Scamb
       () => 0.6,
     );
     expect(cWpHit.consumeDefenderWeaknessPolicy).toBe(true);
-    expect(cWpHit.defenderStatBoosts?.strength).toBe(-2);
-    expect(cWpHit.defenderStatBoosts?.special).toBe(-2);
+    expect(cWpHit.defenderStatBoosts?.strength).toBe(-1);
+    expect(cWpHit.defenderStatBoosts?.special).toBe(-1);
 
     // Creta Luce (+3 Round)
     const lightClayRes = resolvePostMoveEffects({
@@ -5581,7 +5583,7 @@ describe('alpha-2.3.S Blocco C - Strumenti Reattivi, Vitamine & Evoluzioni Scamb
     expect(lightClayRes.addAttackerScreen).toBe('reflect');
     expect(lightClayRes.screenRounds).toBe(7);
 
-    // Grandilente (+1 dado Precisione)
+    // Grandelente (+2 dadi Precisione, Corebook 3.0 p. 132)
     const plainAcc = calculateAccuracyPool({
       attacker: mkMon(),
       attackerSpecies: mkSp(['Normal']),
@@ -5596,7 +5598,7 @@ describe('alpha-2.3.S Blocco C - Strumenti Reattivi, Vitamine & Evoluzioni Scamb
       actionNumber: 1,
       defenseMode: 'videogame',
     });
-    expect(lensAcc.dicePool).toBe(plainAcc.dicePool + 1);
+    expect(lensAcc.dicePool).toBe(plainAcc.dicePool + 2);
 
     // Bandana (sopravvivenza a 1 PS su successo 1d6, senza consumo)
     const bandMon = mkMon({ heldItem: 'bandana', currentHp: 3 });
@@ -5953,8 +5955,8 @@ describe('alpha-2.3.S - Integrazione Incrociata Mosse, Abilità & Oggetti', () =
       () => 0.6,
     );
     expect(hit.consumeDefenderWeaknessPolicy).toBe(true);
-    expect(hit.defenderStatBoosts?.strength).toBe(2);
-    expect(hit.defenderStatBoosts?.special).toBe(2);
+    expect(hit.defenderStatBoosts?.strength).toBe(1);
+    expect(hit.defenderStatBoosts?.special).toBe(1);
   });
 });
 
@@ -13939,6 +13941,389 @@ describe('Corebook ITA v3.0 alignment: turn tracker & multi-battle rules', () =>
     expect(
       agg.logLines.some((l) => l.includes('Contrasto') && l.includes('5 PS')),
     ).toBe(true);
+  });
+});
+
+describe('Corebook 3.0 Held Items Alignment (9 items + legacy aliases)', () => {
+  const itemsById = Object.fromEntries(
+    (itemsData as ItemData[]).map((it) => [it.id, it]),
+  ) as Record<string, ItemData>;
+  const mkSp = (types: PokemonType[], baseHp = 8): PokemonSpecies => ({
+    id: 'test-sp',
+    dexNumber: 999,
+    name: 'Testmon',
+    types: types.length === 2 ? [types[0], types[1]] : [types[0]],
+    baseHp,
+    suggestedRank: 'standard',
+    evolutiveStage: 'Final',
+    evolutionInfoIt: '',
+    heightM: 1,
+    weightKg: 20,
+    attributes: {
+      strength: { min: 1, max: 5 },
+      dexterity: { min: 1, max: 5 },
+      vitality: { min: 1, max: 5 },
+      special: { min: 1, max: 5 },
+      insight: { min: 1, max: 5 },
+    },
+    abilities: ['nessuna'],
+    descriptionIt: '',
+    learnset: [],
+  });
+
+  const mkMon = (overrides: Partial<PokemonInstance> = {}): PokemonInstance => ({
+    instanceId: 'cb-mon',
+    speciesId: 'test-sp',
+    nickname: 'Testmon',
+    rank: 'standard',
+    abilityId: 'nessuna',
+    nature: 'Ardita',
+    attributes: {
+      strength: 3,
+      dexterity: 3,
+      vitality: 3,
+      special: 3,
+      insight: 3,
+    },
+    socialAttributes: { tough: 1, cool: 1, beauty: 1, cute: 1, clever: 1 },
+    skills: { brawl: 2, channel: 2, clash: 2, evasion: 2, alert: 2 },
+    currentHp: 12,
+    currentWill: 5,
+    trainingPoints: 0,
+    happiness: 2,
+    loyalty: 2,
+    knownMoveIds: ['phys-a', 'phys-b', 'spec-a', 'spec-b'],
+    statuses: [],
+    ...overrides,
+  });
+
+  const physA: MoveData = {
+    id: 'phys-a',
+    name: 'Phys A',
+    nameIt: 'Fisica A',
+    type: 'Normal',
+    category: 'Physical',
+    power: 2,
+    accuracyAttributes: ['dexterity'],
+    accuracySkills: ['brawl'],
+    damageAttributes: ['strength'],
+    target: 'single',
+    effectIt: '',
+  };
+  const physB: MoveData = { ...physA, id: 'phys-b', name: 'Phys B', nameIt: 'Fisica B' };
+  const specA: MoveData = {
+    id: 'spec-a',
+    name: 'Spec A',
+    nameIt: 'Speciale A',
+    type: 'Normal',
+    category: 'Special',
+    power: 2,
+    accuracyAttributes: ['dexterity'],
+    accuracySkills: ['channel'],
+    damageAttributes: ['special'],
+    target: 'single',
+    effectIt: '',
+  };
+  const specB: MoveData = { ...specA, id: 'spec-b', name: 'Spec B', nameIt: 'Speciale B' };
+  const specFlinch: MoveData = {
+    ...specA,
+    id: 'spec-flinch',
+    name: 'Air Slash',
+    nameIt: 'Eterelama',
+    chanceEffects: [{ dice: 3, status: 'flinch', descriptionIt: 'Tentennamento' }],
+  };
+
+  it('Choice items (Bendascelta, Lentiscelta / Occhialiscelta, Stolascelta) apply +3/-3 Power, Reazione 5, +3 Initiative, and soft warnings', () => {
+    const sp = mkSp(['Fire']);
+    const defSp = mkSp(['Normal']);
+    const def = mkMon({ instanceId: 'def' });
+
+    // No static Strength/Special buffs from Choice items; Stolascelta keeps +3 Initiative
+    const plainStats = calculateDerivedStats(mkMon(), sp, 'videogame');
+    const bandStats = calculateDerivedStats(mkMon({ heldItem: 'bendascelta' }), sp, 'videogame');
+    const specsStats = calculateDerivedStats(mkMon({ heldItem: 'lentiscelta' }), sp, 'videogame');
+    const legacySpecsStats = calculateDerivedStats(mkMon({ heldItem: 'occhialiscelta' }), sp, 'videogame');
+    const scarfStats = calculateDerivedStats(mkMon({ heldItem: 'stolascelta' }), sp, 'videogame');
+    expect(bandStats.clashPhysicalPool).toBe(plainStats.clashPhysicalPool);
+    expect(specsStats.clashSpecialPool).toBe(plainStats.clashSpecialPool);
+    expect(legacySpecsStats.clashSpecialPool).toBe(plainStats.clashSpecialPool);
+    expect(scarfStats.baseInitiative).toBe(plainStats.baseInitiative + 3);
+
+    const basePhys = calculateDamagePool(
+      { attacker: mkMon(), attackerSpecies: sp, defender: def, defenderSpecies: defSp, move: physA, defenseMode: 'videogame', itemsMap: itemsById },
+      typeChart,
+    );
+    const baseSpec = calculateDamagePool(
+      { attacker: mkMon(), attackerSpecies: sp, defender: def, defenderSpecies: defSp, move: specA, defenseMode: 'videogame', itemsMap: itemsById },
+      typeChart,
+    );
+
+    // Before choiceLockedMoveId is set: no -3 penalty
+    const bandUnlocked = calculateDamagePool(
+      { attacker: mkMon({ heldItem: 'bendascelta' }), attackerSpecies: sp, defender: def, defenderSpecies: defSp, move: physA, defenseMode: 'videogame', itemsMap: itemsById },
+      typeChart,
+    );
+    expect(bandUnlocked.rawPool).toBe(basePhys.rawPool);
+
+    // Bendascelta: +3 on chosen Physical move, -3 on other damaging moves
+    const bandChosen = calculateDamagePool(
+      { attacker: mkMon({ heldItem: 'bendascelta', choiceLockedMoveId: 'phys-a' }), attackerSpecies: sp, defender: def, defenderSpecies: defSp, move: physA, defenseMode: 'videogame', itemsMap: itemsById },
+      typeChart,
+    );
+    const bandOther = calculateDamagePool(
+      { attacker: mkMon({ heldItem: 'bendascelta', choiceLockedMoveId: 'phys-a' }), attackerSpecies: sp, defender: def, defenderSpecies: defSp, move: physB, defenseMode: 'videogame', itemsMap: itemsById },
+      typeChart,
+    );
+    expect(bandChosen.rawPool).toBe(basePhys.rawPool + 3);
+    expect(bandOther.rawPool).toBe(basePhys.rawPool - 3);
+
+    // Lentiscelta & legacy Occhialiscelta: +3 on chosen Special move, -3 on other damaging moves
+    for (const slug of ['lentiscelta', 'occhialiscelta']) {
+      const specsChosen = calculateDamagePool(
+        { attacker: mkMon({ heldItem: slug, choiceLockedMoveId: 'spec-a' }), attackerSpecies: sp, defender: def, defenderSpecies: defSp, move: specA, defenseMode: 'videogame', itemsMap: itemsById },
+        typeChart,
+      );
+      const specsOther = calculateDamagePool(
+        { attacker: mkMon({ heldItem: slug, choiceLockedMoveId: 'spec-a' }), attackerSpecies: sp, defender: def, defenderSpecies: defSp, move: specB, defenseMode: 'videogame', itemsMap: itemsById },
+        typeChart,
+      );
+      expect(specsChosen.rawPool).toBe(baseSpec.rawPool + 3);
+      expect(specsOther.rawPool).toBe(baseSpec.rawPool - 3);
+    }
+
+    // Stolascelta: Reazione 5 on chosen move, -3 Power on other damaging moves
+    const scarfMon = mkMon({ heldItem: 'stolascelta', choiceLockedMoveId: 'phys-a' });
+    const prChosen = canUseMoveAsPriorityReaction(scarfMon, physA);
+    const prOther = canUseMoveAsPriorityReaction(scarfMon, physB);
+    expect(prChosen.canReact).toBe(true);
+    expect(prChosen.itemId).toBe('stolascelta');
+    expect(prChosen.reactionPriority).toBe(5);
+    expect(prOther.canReact).toBe(false);
+
+    const scarfChosenPool = calculateDamagePool(
+      { attacker: scarfMon, attackerSpecies: sp, defender: def, defenderSpecies: defSp, move: physA, defenseMode: 'videogame', itemsMap: itemsById },
+      typeChart,
+    );
+    const scarfOtherPool = calculateDamagePool(
+      { attacker: scarfMon, attackerSpecies: sp, defender: def, defenderSpecies: defSp, move: physB, defenseMode: 'videogame', itemsMap: itemsById },
+      typeChart,
+    );
+    expect(scarfChosenPool.rawPool).toBe(basePhys.rawPool);
+    expect(scarfOtherPool.rawPool).toBe(basePhys.rawPool - 3);
+
+    // Soft warnings reflect +3/-3 Power & Reazione 5
+    const bandWarn = getHeldItemWarnings(mkMon({ heldItem: 'bendascelta', choiceLockedMoveId: 'phys-a' }), physB, itemsById);
+    expect(bandWarn.some((w) => w.includes('+3 Potenza') && w.includes('−3 Potenza'))).toBe(true);
+    const scarfWarn = getHeldItemWarnings(scarfMon, physB, itemsById);
+    expect(scarfWarn.some((w) => w.includes('Reazione 5') && w.includes('−3 Potenza'))).toBe(true);
+  });
+
+  it('Grandelente adds +2 accuracy dice (for both grandilente and grandelente aliases)', () => {
+    const sp = mkSp(['Normal']);
+    const base = calculateAccuracyPool({
+      attacker: mkMon(),
+      attackerSpecies: sp,
+      move: physA,
+      actionNumber: 1,
+      defenseMode: 'videogame',
+    });
+    for (const slug of ['grandilente', 'grandelente']) {
+      const boosted = calculateAccuracyPool({
+        attacker: mkMon({ heldItem: slug }),
+        attackerSpecies: sp,
+        move: physA,
+        actionNumber: 1,
+        defenseMode: 'videogame',
+      });
+      expect(boosted.dicePool).toBe(base.dicePool + 2);
+    }
+    expect(itemsById.grandilente?.nameIt).toBe('Grandelente');
+  });
+
+  it('Assorbisfera rolls Contraccolpo dice equal to rolledSuccesses and respects 0 successes and Magicscudo', () => {
+    const sp = mkSp(['Fire']);
+    const defSp = mkSp(['Normal']);
+    const def = mkMon({ instanceId: 'def' });
+
+    // 3 rolled successes -> rolls 3 Contraccolpo dice (5, 5, 1 -> 2 recoil damage)
+    const hitWithRecoil = rollDamage(
+      {
+        attacker: mkMon({ heldItem: 'assorbisfera' }),
+        attackerSpecies: sp,
+        defender: def,
+        defenderSpecies: defSp,
+        move: physA,
+        defenseMode: 'videogame',
+        itemsMap: itemsById,
+      },
+      typeChart,
+      // Damage pool = 3 Str + 2 Power + 2 Life Orb - 3 Def = 4 dice -> [5, 5, 5, 1] = 3 successes; then 3 recoil dice -> [5, 5, 1] = 2 recoil
+      seqRng([5, 5, 5, 1, 5, 5, 1]),
+    );
+    expect(hitWithRecoil.rolledSuccesses).toBe(3);
+    expect(hitWithRecoil.lifeOrbRecoilToAttacker).toBe(2);
+
+    // 0 rolled successes -> 0 recoil damage
+    const hitZeroSuccesses = rollDamage(
+      {
+        attacker: mkMon({ heldItem: 'assorbisfera' }),
+        attackerSpecies: sp,
+        defender: def,
+        defenderSpecies: defSp,
+        move: physA,
+        defenseMode: 'videogame',
+        itemsMap: itemsById,
+      },
+      typeChart,
+      seqRng([1, 1, 1, 1]),
+    );
+    expect(hitZeroSuccesses.rolledSuccesses).toBe(0);
+    expect(hitZeroSuccesses.lifeOrbRecoilToAttacker).toBe(0);
+
+    // Magicscudo blocks Life Orb Contraccolpo completely
+    const hitMagicGuard = rollDamage(
+      {
+        attacker: mkMon({ heldItem: 'assorbisfera', abilityId: 'magicscudo' }),
+        attackerSpecies: sp,
+        defender: def,
+        defenderSpecies: defSp,
+        move: physA,
+        defenseMode: 'videogame',
+        itemsMap: itemsById,
+      },
+      typeChart,
+      seqRng([5, 5, 5, 5]),
+    );
+    expect(hitMagicGuard.lifeOrbRecoilToAttacker).toBeUndefined();
+    expect(hitMagicGuard.lifeOrbNote).toContain('Magicscudo');
+  });
+
+  it('Avanzi tracks leftoversHealedTotal, ignores full HP / fainted, and consumes after 3 HP healed', () => {
+    const sp = mkSp(['Normal'], 8);
+    const maxHp = calculateDerivedStats(mkMon(), sp, 'videogame').maxHp;
+
+    // At full HP: does not heal or increment counter
+    const fullMon = mkMon({ heldItem: 'avanzi', currentHp: maxHp });
+    const fullTick = processEndOfRoundStatuses(fullMon, sp, 'videogame', { itemsMap: itemsById });
+    expect(fullTick.updatedPokemon.leftoversHealedTotal).toBeUndefined();
+    expect(fullTick.updatedPokemon.heldItem).toBe('avanzi');
+
+    // Fainted: does not heal or increment counter
+    const faintedMon = mkMon({ heldItem: 'avanzi', currentHp: 0 });
+    const faintedTick = processEndOfRoundStatuses(faintedMon, sp, 'videogame', { itemsMap: itemsById });
+    expect(faintedTick.updatedPokemon.leftoversHealedTotal).toBeUndefined();
+    expect(faintedTick.updatedPokemon.heldItem).toBe('avanzi');
+
+    // 3 consecutive heals -> consumed on the 3rd HP healed
+    let mon = mkMon({ heldItem: 'avanzi', currentHp: maxHp - 4 });
+    const r1 = processEndOfRoundStatuses(mon, sp, 'videogame', { itemsMap: itemsById });
+    expect(r1.updatedPokemon.currentHp).toBe(maxHp - 3);
+    expect(r1.updatedPokemon.leftoversHealedTotal).toBe(1);
+    expect(r1.updatedPokemon.heldItem).toBe('avanzi');
+
+    const r2 = processEndOfRoundStatuses(r1.updatedPokemon, sp, 'videogame', { itemsMap: itemsById });
+    expect(r2.updatedPokemon.currentHp).toBe(maxHp - 2);
+    expect(r2.updatedPokemon.leftoversHealedTotal).toBe(2);
+    expect(r2.updatedPokemon.heldItem).toBe('avanzi');
+
+    const r3 = processEndOfRoundStatuses(r2.updatedPokemon, sp, 'videogame', { itemsMap: itemsById });
+    expect(r3.updatedPokemon.currentHp).toBe(maxHp - 1);
+    expect(r3.updatedPokemon.itemConsumedInBattle).toBe(true);
+    expect('heldItem' in r3.updatedPokemon).toBe(false);
+    expect('leftoversHealedTotal' in r3.updatedPokemon).toBe(false);
+
+    // 4th round: no longer heals
+    const r4 = processEndOfRoundStatuses(r3.updatedPokemon, sp, 'videogame', { itemsMap: itemsById });
+    expect(r4.updatedPokemon.currentHp).toBe(maxHp - 1);
+  });
+
+  it('Roccia di Re adds +1 Flinch Chance Die to Special moves, merges existing flinch, stacks Leggiadro, and respects Forzabruta/forfeitAddedEffects', () => {
+    const sp = mkSp(['Fire']);
+    const defSp = mkSp(['Normal']);
+    const def = mkMon({ instanceId: 'def' });
+
+    // Special move without flinch -> adds 1-die flinch chance roll
+    const specHit = rollDamage(
+      { attacker: mkMon({ heldItem: 'roccia-di-re' }), attackerSpecies: sp, defender: def, defenderSpecies: defSp, move: specA, defenseMode: 'videogame', itemsMap: itemsById },
+      typeChart,
+      () => 0.99,
+    );
+    expect(specHit.chanceResults).toHaveLength(1);
+    expect(specHit.chanceResults[0].status).toBe('flinch');
+    expect(specHit.chanceResults[0].roll.dice.length).toBe(1);
+    expect(specHit.chanceResults[0].roll.triggered).toBe(true);
+
+    // Special move with Leggiadro -> 1 + 2 = 3 dice
+    const sereneHit = rollDamage(
+      { attacker: mkMon({ heldItem: 'roccia-di-re', abilityId: 'leggiadro' }), attackerSpecies: sp, defender: def, defenderSpecies: defSp, move: specA, defenseMode: 'videogame', itemsMap: itemsById },
+      typeChart,
+      () => 0.99,
+    );
+    expect(sereneHit.chanceResults).toHaveLength(1);
+    expect(sereneHit.chanceResults[0].roll.dice.length).toBe(3);
+
+    // Special move that already has flinch (3 dice) -> merged into single 4-die flinch roll
+    const mergedHit = rollDamage(
+      { attacker: mkMon({ heldItem: 'roccia-di-re' }), attackerSpecies: sp, defender: def, defenderSpecies: defSp, move: specFlinch, defenseMode: 'videogame', itemsMap: itemsById },
+      typeChart,
+      () => 0.99,
+    );
+    expect(mergedHit.chanceResults).toHaveLength(1);
+    expect(mergedHit.chanceResults[0].status).toBe('flinch');
+    expect(mergedHit.chanceResults[0].roll.dice.length).toBe(4);
+
+    // Physical move -> no Roccia di Re flinch die
+    const physHit = rollDamage(
+      { attacker: mkMon({ heldItem: 'roccia-di-re' }), attackerSpecies: sp, defender: def, defenderSpecies: defSp, move: physA, defenseMode: 'videogame', itemsMap: itemsById },
+      typeChart,
+      () => 0.99,
+    );
+    expect(physHit.chanceResults).toHaveLength(0);
+
+    // Suppressed by Forzabruta or forfeitAddedEffects
+    const sheerHit = rollDamage(
+      { attacker: mkMon({ heldItem: 'roccia-di-re', abilityId: 'forzabruta' }), attackerSpecies: sp, defender: def, defenderSpecies: defSp, move: specA, defenseMode: 'videogame', itemsMap: itemsById },
+      typeChart,
+      () => 0.99,
+    );
+    expect(sheerHit.chanceResults).toHaveLength(0);
+    const forfeitHit = rollDamage(
+      { attacker: mkMon({ heldItem: 'roccia-di-re' }), attackerSpecies: sp, defender: def, defenderSpecies: defSp, move: specA, defenseMode: 'videogame', forfeitAddedEffects: true, itemsMap: itemsById },
+      typeChart,
+      () => 0.99,
+    );
+    expect(forfeitHit.chanceResults).toHaveLength(0);
+  });
+
+  it('Visierantisabbia (and legacy visierafiltrante) grants powder and Sandstorm immunity', () => {
+    const sp = mkSp(['Normal']);
+    for (const slug of ['visierantisabbia', 'visierafiltrante']) {
+      const gogglesMon = mkMon({ heldItem: slug, currentHp: 10 });
+      expect(
+        isImmuneToPowderMove(gogglesMon, sp, {
+          attacker: mkMon({ abilityId: 'rompiforma' }),
+        }),
+      ).toBe(true);
+
+      const sandTick = processEndOfRoundStatuses(gogglesMon, sp, 'videogame', {
+        weather: 'sandstorm',
+        itemsMap: itemsById,
+      });
+      expect(sandTick.totalDamage).toBe(0);
+      expect(sandTick.updatedPokemon.currentHp).toBe(10);
+
+      // Still takes Hail damage (Visierantisabbia is Sandstorm + powder per Corebook 3.0 p. 133)
+      const hailTick = processEndOfRoundStatuses(gogglesMon, sp, 'videogame', {
+        weather: 'hail',
+        itemsMap: itemsById,
+      });
+      expect(hailTick.totalDamage).toBe(1);
+    }
+
+    // Catalog includes lentiscelta and visierantisabbia
+    expect(itemsById.lentiscelta?.heldEffect?.choiceItemKind).toBe('specs');
+    expect(itemsById.visierantisabbia?.heldEffect?.safetyGoggles).toBe(true);
+    expect(itemsById['roccia-di-re']?.heldEffect?.kingsRock).toBe(true);
   });
 });
 

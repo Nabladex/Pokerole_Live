@@ -79,6 +79,7 @@ export interface PokemonInstance {
   } | null;
   itemKnockedOff?: boolean;
   itemConsumedInBattle?: boolean;
+  leftoversHealedTotal?: number;
   isSeeded?: boolean;
   isCursed?: boolean;
   isInfatuated?: boolean;

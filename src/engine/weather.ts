@@ -2,7 +2,9 @@ import {
   getEffectiveAbilityId,
   isImmuneToIndirectDamage,
 } from './abilities';
+import { getHeldItemEffect, isHeldItemActive } from './heldItems';
 import type {
+  ItemData,
   MoveData,
   PokemonInstance,
   PokemonType,
@@ -204,9 +206,15 @@ export function checkWeatherStatusImmunity(
  */
 export function getWeatherEndOfRoundDamage(
   weather: WeatherId | undefined,
-  pokemon: Pick<PokemonInstance, 'nickname' | 'abilityId' | 'volatileAbilityId'>,
+  pokemon: Pick<PokemonInstance, 'nickname' | 'abilityId' | 'volatileAbilityId'> &
+    Partial<
+      Pick<
+        PokemonInstance,
+        'heldItem' | 'itemKnockedOff' | 'itemConsumedInBattle'
+      >
+    >,
   effectiveTypes: readonly PokemonType[],
-  options?: { hasSpecies?: boolean },
+  options?: { hasSpecies?: boolean; itemsMap?: Record<string, ItemData> },
 ): { damage: number; eventIt?: string } {
   if (!options?.hasSpecies || !weather || weather === 'none') {
     return { damage: 0 };
@@ -220,8 +228,13 @@ export function getWeatherEndOfRoundDamage(
 
   if (weather === 'sandstorm') {
     const hasSandForce = effectiveAb === 'silicoforza';
+    const hasSafetyGoggles =
+      isHeldItemActive(pokemon) &&
+      !pokemon.itemConsumedInBattle &&
+      Boolean(getHeldItemEffect(pokemon.heldItem, options?.itemsMap)?.safetyGoggles);
     if (
       !hasSandForce &&
+      !hasSafetyGoggles &&
       !effectiveTypes.includes('Rock') &&
       !effectiveTypes.includes('Ground') &&
       !effectiveTypes.includes('Steel')

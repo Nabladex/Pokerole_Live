@@ -134,6 +134,9 @@ export interface HeldItemEffect {
   bonusSpDefense?: number;
   bonusDexterity?: number;
   bonusInitiative?: number;
+  choiceItemKind?: 'band' | 'specs' | 'scarf';
+  kingsRock?: boolean;
+  safetyGoggles?: boolean;
   eviolite?: boolean;
   focusSash?: boolean;
   leftovers?: boolean;
