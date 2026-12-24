@@ -1557,21 +1557,21 @@ export function SkillCheckDialog({
           }}
           aria-hidden="true"
         />
-        <div className="flex items-center justify-between gap-2 px-4 py-3 sm:px-5">
+        <div className="flex items-center justify-between gap-2 bg-[#267D73] px-4 py-3 text-white sm:px-5">
           <div className="flex min-w-0 items-center gap-2.5">
             <D6SuccessIcon
               size={22}
-              className="shrink-0 text-[var(--pr-accent-teal)]"
+              className="shrink-0 text-[#F9EAC7]"
             />
             <div className="min-w-0">
               <h2
                 id={titleId}
-                className="font-display truncate text-base font-bold text-[var(--pr-text)] sm:text-lg"
+                className="font-display truncate text-base font-extrabold text-white sm:text-lg"
               >
                 Prove Fuori Combattimento
               </h2>
-              <p className="text-[11px] text-[var(--pr-text-muted)]">
-                Pool d6 Corebook 3.0 · successi 4–6
+              <p className="text-[11px] text-white/85">
+                Pool d6 Corebook 3.0 · 4+ = Successo
               </p>
             </div>
           </div>
@@ -1579,7 +1579,7 @@ export function SkillCheckDialog({
             type="button"
             onClick={onClose}
             aria-label="Chiudi prove fuori combattimento"
-            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)] transition-colors hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]"
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-white/25 bg-black/20 text-white transition-colors hover:bg-black/35"
           >
             <X className="h-4 w-4" aria-hidden="true" />
           </button>

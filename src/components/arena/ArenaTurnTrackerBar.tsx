@@ -273,7 +273,7 @@ export function ArenaTurnTrackerBar({ ctx }: { ctx: MasterUiCtx }) {
                     type="button"
                     disabled={!addCombatantRefId}
                     onClick={() => handleAddCombatantToTracker(addCombatantRefId)}
-                    className="inline-flex items-center gap-1 rounded-lg border border-[var(--pr-accent-sky)]/45 bg-[var(--pr-accent-sky)]/15 px-2 py-1.5 text-xs font-bold text-[var(--pr-accent-sky)] hover:bg-[var(--pr-accent-sky)]/25 disabled:opacity-40"
+                    className="inline-flex items-center gap-1 rounded-lg border border-[var(--pr-accent-sky)]/60 bg-[var(--pr-accent-sky)]/15 px-2.5 py-1.5 text-xs font-bold text-[var(--pr-text)] hover:bg-[var(--pr-accent-sky)]/25 disabled:cursor-not-allowed disabled:border-[var(--pr-border-strong)] disabled:bg-[var(--pr-surface-inset)] disabled:text-[var(--pr-text-muted)] disabled:opacity-75"
                     title="Aggiungi combattente selezionato"
                   >
                     <Plus className="h-3.5 w-3.5" aria-hidden="true" />
