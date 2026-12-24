@@ -904,7 +904,8 @@
     "descriptionIt": "Disco Tecnico monouso contenente Forbice X.",
     "effectIt": "Insegna Forbice X a un Pokémon (limite Percezione + 3).",
     "teachMoveId": "forbice-x",
-    "inBattleUsable": false
+    "inBattleUsable": false,
+    "isSingleUse": true
   },
   {
     "id": "mt-sbadiglio",
@@ -914,7 +915,8 @@
     "descriptionIt": "Disco Tecnico contenente Sbadiglio.",
     "effectIt": "Insegna Sbadiglio a un Pokémon (limite Percezione + 3).",
     "teachMoveId": "sbadiglio",
-    "inBattleUsable": false
+    "inBattleUsable": false,
+    "isSingleUse": true
   },
   {
     "id": "pietrachiave",

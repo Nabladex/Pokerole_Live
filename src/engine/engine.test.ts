@@ -156,6 +156,7 @@ import {
   getEvolutionReadiness,
   getInventoryCount,
   getLearnableMovesForRank,
+  getLearnsetMoveTpCost,
   getMorphosynchroInfo,
   getMoveEffectivenessPreview,
   getNarrativeAbilityReminders,
@@ -2129,9 +2130,9 @@ describe('alpha-1.0.S Blocco 3: Fuori-Lotta, Mosse Avanzate (Ricorda/Tutor/MT) &
     );
     expect(camp.foodConsumed).toBe(1);
     expect(camp.updatedTrainer.megaCharges).toBe(10);
-    expect(camp.updatedTeam[0].currentHp).toBe(
-      calculateDerivedStats(pika, speciesMap.pikachu, 'videogame').maxHp,
-    );
+    // Corebook 3.0 natural rest (8h): +1 HP, 0 Happiness bonus from dried cibo-pokemon
+    expect(camp.updatedTeam[0].currentHp).toBe(2);
+    expect(camp.updatedTeam[0].happiness).toBe(pika.happiness);
 
     const daycare = runDaycareStay(pika, 5, seqRng([6, 6, 6, 6, 6]));
     expect(daycare.tpGained).toBe(30); // 5 * 6
@@ -2165,7 +2166,9 @@ describe('alpha-1.0.S Blocco 3: Fuori-Lotta, Mosse Avanzate (Ricorda/Tutor/MT) &
     );
     expect(tmRes.ok).toBe(true);
     expect(tmRes.updatedPokemon.knownMoveIds).toContain('protect');
-    expect(getInventoryCount(tmRes.updatedTrainer, 'mt-protezione')).toBe(0);
+    // Corebook 3.0 p. 114: MT charges 5 PA (6 -> 1) and is reusable (remains in bag)
+    expect(tmRes.updatedPokemon.trainingPoints).toBe(1);
+    expect(getInventoryCount(tmRes.updatedTrainer, 'mt-protezione')).toBe(1);
   });
 
   it('handles Repeat/Premier/Nest/Safari/Dynamax Balls, specialWildTag, and Friendship Recruitment', () => {
@@ -2792,7 +2795,7 @@ describe('alpha-1.1.S Blocco 3: SceneClock, Cattura Automatica, Promemoria Abili
     p2.currentHp = 2;
     p2.lethalDamage = 4;
 
-    // Camp rest without consuming food leaves food untouched and reduces lethalDamage by 1 (Corebook pp. 65, 67, 76)
+    // Camp rest (8h default): +1 HP, unstabilized lethal damage unhealed with soft warning, statuses intact
     const campNoFood = runPartyRest(
       trainer,
       [p1, p2],
@@ -2802,8 +2805,10 @@ describe('alpha-1.1.S Blocco 3: SceneClock, Cattura Automatica, Promemoria Abili
     );
     expect(campNoFood.foodConsumed).toBe(0);
     expect(getInventoryCount(campNoFood.updatedTrainer, 'cibo-pokemon')).toBe(1);
-    expect(campNoFood.updatedTeam[0].lethalDamage).toBe(2);
-    expect(campNoFood.updatedTeam[1].lethalDamage).toBe(3);
+    expect(campNoFood.updatedTeam[0].currentHp).toBe(2);
+    expect(campNoFood.updatedTeam[0].lethalDamage).toBe(3);
+    expect(campNoFood.updatedTeam[1].lethalDamage).toBe(4);
+    expect(campNoFood.warningsIt?.length).toBeGreaterThan(0);
     expect(campNoFood.updatedTrainer.megaCharges).toBe(10);
 
     // Pokémon Center rest heals everything, clears lethalDamage to 0, and consumes 0 food
@@ -3525,12 +3530,23 @@ describe('alpha-2.0.S Blocco 2.0-A & 2.0-B: Trasformazioni, Bacche, Vigore/Focal
       'ivysaur',
     );
 
+    // Corebook 3.0 default: rank alone does NOT trigger evolution without PA
     const bulbaReadyByRank = getEvolutionReadiness(
       { ...bulba, rank: 'standard' },
       speciesMap.bulbasaur,
       pokedex,
     );
-    expect(bulbaReadyByRank.isReady).toBe(true);
+    expect(bulbaReadyByRank.isReady).toBe(false);
+
+    // Optional Pokérole 2.0 legacy trigger still supported via allowLegacyTriggers
+    const bulbaLegacyRank = getEvolutionReadiness(
+      { ...bulba, rank: 'standard' },
+      speciesMap.bulbasaur,
+      pokedex,
+      undefined,
+      { allowLegacyTriggers: true },
+    );
+    expect(bulbaLegacyRank.isReady).toBe(true);
 
     // 3. Stone evolution (Pikachu + Pietratuono in bag)
     const pika = createPokemonFromSpecies(
@@ -6974,6 +6990,7 @@ describe('v3.0.0 Blocco 3.0-B - Campagna Fuori Lotta, Pokédex, Uova & Gare Pok�
       abilityId: 'mielincetta',
       currentHp: 2,
       lethalDamage: 2,
+      lethalDamageStabilized: true,
       trainingPoints: 0,
     });
     const regenMon = makeTestMon('r1', {
@@ -11781,9 +11798,16 @@ describe('Wave 2 — Blocco 2F: Allenatore, TurnTracker, Manovre & Fuori Combatt
     expect(emptyTick.report.rationsConsumed).toBe(0);
     expect(emptyTick.report.warningsIt).toHaveLength(0);
 
-    // P2-D05: runCampRest guarisce 1 Danno Letale e NON regala +1 Felicità se consumeFood === false
-    const campNoFood = runCampRest(trainer, [monA, monB], speciesMap, 'videogame', false);
-    expect(campNoFood.updatedTeam[0].lethalDamage).toBe(2); // 3 -> 2
+    // P2-D05: runCampRest (16h con Danni Letali stabilizzati) guarisce 1 Danno Letale e NON regala +1 Felicità
+    const campNoFood = runCampRest(
+      trainer,
+      [{ ...monA, lethalDamageStabilized: true }, monB],
+      speciesMap,
+      'videogame',
+      false,
+      { hours: 16 },
+    );
+    expect(campNoFood.updatedTeam[0].lethalDamage).toBe(2); // 3 -> 2 (16h stabilized)
     expect(campNoFood.updatedTeam[0].happiness).toBe(2); // invariata senza cibo
     expect(campNoFood.updatedTeam[1].happiness).toBe(2);
 
@@ -14239,5 +14263,399 @@ describe('Corebook 3.0 Held Items Alignment (9 items + legacy aliases)', () => {
     expect(itemsById.lentiscelta?.heldEffect?.choiceItemKind).toBe('specs');
     expect(itemsById.visierantisabbia?.heldEffect?.safetyGoggles).toBe(true);
     expect(itemsById['roccia-di-re']?.heldEffect?.kingsRock).toBe(true);
+  });
+});
+
+describe('Corebook 3.0 Out-of-Combat & Evolution Alignment', () => {
+  const items = itemsData as ItemData[];
+  const itemsMap = Object.fromEntries(items.map((it) => [it.id, it])) as Record<
+    string,
+    ItemData
+  >;
+
+  it('runTrainingSession: retries once on first failure, runs Trainer roll with difficulty bonus, and restores +2 WP clamped to maxWill', () => {
+    const pika = createPokemonFromSpecies(speciesMap.pikachu, 'rookie', movesMap);
+    pika.attributes.strength = 2;
+    pika.skills.athletic = 1; // 3 dice for Pokemon
+    const pikaMaxWill = calculateDerivedStats(pika, speciesMap.pikachu, 'videogame').maxWill;
+    pika.currentWill = pikaMaxWill - 1; // +2 clamped to maxWill (+1 actual)
+    pika.trainingPoints = 4;
+
+    const trainer = normalizeTrainer({
+      name: 'Ash',
+      rank: 'rookie',
+      insight: 2, // maxWill = 3 + 2 = 5
+      currentWill: 1, // +2 => 3
+      socialAttributes: { tough: 1, cool: 1, beauty: 1, cute: 1, clever: 3 },
+      skills: { empathy: 2 }, // 3 + 2 = 5 dice for Trainer
+    });
+
+    // Attempt 1 (3 dice): [1, 1, 1] -> 0 succ (< diff 2) -> auto retry
+    // Attempt 2 (3 dice): [6, 6, 1] -> 2 succ (>= diff 2) -> succeeds!
+    // Trainer roll (5 dice): [6, 5, 4, 1, 1] -> 3 succ + diff 2 = 5 PA
+    const res = runTrainingSession(
+      pika,
+      'strength',
+      'athletic',
+      2,
+      seqRng([1, 1, 1, 6, 6, 1, 6, 5, 4, 1, 1]),
+      {
+        species: speciesMap.pikachu,
+        trainer,
+        trainerAttribute: 'clever',
+        trainerSkill: 'empathy',
+      },
+    );
+
+    expect(res.retried).toBe(true);
+    expect(res.firstRoll?.successes).toBe(0);
+    expect(res.retryRoll?.successes).toBe(2);
+    expect(res.succeeded).toBe(true);
+    expect(res.trainerDicePool).toBe(5);
+    expect(res.trainerSuccesses).toBe(3);
+    expect(res.tpGained).toBe(5); // 3 trainer successes + 2 difficulty
+    expect(res.updatedPokemon.trainingPoints).toBe(9);
+    expect(res.updatedPokemon.currentWill).toBe(pikaMaxWill);
+    expect(res.pokemonWillRecovered).toBe(1);
+    expect(res.updatedTrainer?.currentWill).toBe(3);
+    expect(res.trainerWillRecovered).toBe(2);
+    expect(res.warningsIt).toBeUndefined();
+
+    // Both attempts fail -> 0 PA, still restores +2 WP clamped to maxWill
+    const failRes = runTrainingSession(
+      { ...pika, currentWill: 0 },
+      'strength',
+      'athletic',
+      2,
+      seqRng([1, 1, 1, 1, 1, 1]),
+      {
+        species: speciesMap.pikachu,
+        trainer: { ...trainer, currentWill: 4 }, // maxWill 5 -> clamped to 5
+        trainerAttribute: 'clever',
+        trainerSkill: 'empathy',
+      },
+    );
+    expect(failRes.retried).toBe(true);
+    expect(failRes.succeeded).toBe(false);
+    expect(failRes.tpGained).toBe(0);
+    expect(failRes.updatedPokemon.currentWill).toBe(2);
+    expect(failRes.updatedTrainer?.currentWill).toBe(5);
+
+    // Fallback without trainer emits soft warning and keeps UI compatibility
+    const fallbackRes = runTrainingSession(
+      { ...pika, currentWill: 1 },
+      'strength',
+      'athletic',
+      2,
+      seqRng([6, 6, 1]),
+    );
+    expect(fallbackRes.succeeded).toBe(true);
+    expect(fallbackRes.warningsIt?.length).toBeGreaterThan(0);
+    expect(fallbackRes.updatedPokemon.currentWill).toBe(3);
+  });
+
+  it('rememberMoveWithTp & getLearnsetMoveTpCost: prices First (2/1), Second (4/2), Final (6/3), pre-evolution (5/10), and supports Master override', () => {
+    // First stage (Bulbasaur at rookie): rookie move 'growth' = 2 PA, starter move 'tackle' = 1 PA
+    const bulba = createPokemonFromSpecies(speciesMap.bulbasaur, 'rookie', movesMap);
+    bulba.knownMoveIds = [];
+    bulba.trainingPoints = 20;
+
+    expect(getLearnsetMoveTpCost(bulba, speciesMap.bulbasaur, 'growth').tpCost).toBe(2);
+    expect(getLearnsetMoveTpCost(bulba, speciesMap.bulbasaur, 'tackle').tpCost).toBe(1);
+
+    const rFirstCur = rememberMoveWithTp(bulba, speciesMap.bulbasaur, 'growth');
+    expect(rFirstCur.ok).toBe(true);
+    expect(rFirstCur.tpCost).toBe(2);
+    expect(rFirstCur.updatedPokemon.trainingPoints).toBe(18);
+
+    const rFirstPrev = rememberMoveWithTp(rFirstCur.updatedPokemon, speciesMap.bulbasaur, 'tackle');
+    expect(rFirstPrev.ok).toBe(true);
+    expect(rFirstPrev.tpCost).toBe(1);
+    expect(rFirstPrev.updatedPokemon.trainingPoints).toBe(17);
+
+    // Second stage (Ivysaur at rookie): rookie move 'growth' = 4 PA, starter move 'tackle' = 2 PA
+    const ivy = createPokemonFromSpecies(speciesMap.ivysaur, 'rookie', movesMap);
+    ivy.knownMoveIds = [];
+    ivy.trainingPoints = 20;
+    expect(getLearnsetMoveTpCost(ivy, speciesMap.ivysaur, 'growth').tpCost).toBe(4);
+    expect(getLearnsetMoveTpCost(ivy, speciesMap.ivysaur, 'tackle').tpCost).toBe(2);
+
+    const rSecondCur = rememberMoveWithTp(ivy, speciesMap.ivysaur, 'growth');
+    expect(rSecondCur.ok).toBe(true);
+    expect(rSecondCur.tpCost).toBe(4);
+    expect(rSecondCur.updatedPokemon.trainingPoints).toBe(16);
+
+    const rSecondPrev = rememberMoveWithTp(rSecondCur.updatedPokemon, speciesMap.ivysaur, 'tackle');
+    expect(rSecondPrev.ok).toBe(true);
+    expect(rSecondPrev.tpCost).toBe(2);
+    expect(rSecondPrev.updatedPokemon.trainingPoints).toBe(14);
+
+    // Pre-evolution 1 stage back (Ivysaur learning Bulbasaur's rookie 'leech-seed' = 5 PA)
+    const rPreEvo1 = rememberMoveWithTp(rSecondPrev.updatedPokemon, speciesMap.ivysaur, 'leech-seed', {
+      preEvolutionSpecies: [speciesMap.bulbasaur],
+    });
+    expect(rPreEvo1.ok).toBe(true);
+    expect(rPreEvo1.tpCost).toBe(5);
+    expect(rPreEvo1.updatedPokemon.trainingPoints).toBe(9);
+
+    // Final stage (Venusaur at rookie): rookie move 'growth' = 6 PA, starter move 'tackle' = 3 PA
+    const venu = createPokemonFromSpecies(speciesMap.venusaur, 'rookie', movesMap);
+    venu.knownMoveIds = [];
+    venu.trainingPoints = 25;
+    expect(getLearnsetMoveTpCost(venu, speciesMap.venusaur, 'growth').tpCost).toBe(6);
+    expect(getLearnsetMoveTpCost(venu, speciesMap.venusaur, 'tackle').tpCost).toBe(3);
+
+    const rFinalCur = rememberMoveWithTp(venu, speciesMap.venusaur, 'growth');
+    expect(rFinalCur.ok).toBe(true);
+    expect(rFinalCur.tpCost).toBe(6);
+    expect(rFinalCur.updatedPokemon.trainingPoints).toBe(19);
+
+    const rFinalPrev = rememberMoveWithTp(rFinalCur.updatedPokemon, speciesMap.venusaur, 'tackle');
+    expect(rFinalPrev.ok).toBe(true);
+    expect(rFinalPrev.tpCost).toBe(3);
+    expect(rFinalPrev.updatedPokemon.trainingPoints).toBe(16);
+
+    // Pre-evolution 2 stages back (Venusaur learning Bulbasaur's rookie 'leech-seed' = 10 PA)
+    const rPreEvo2 = rememberMoveWithTp(rFinalPrev.updatedPokemon, speciesMap.venusaur, 'leech-seed', {
+      preEvolutionSpecies: [speciesMap.bulbasaur],
+    });
+    expect(rPreEvo2.ok).toBe(true);
+    expect(rPreEvo2.tpCost).toBe(10);
+    expect(rPreEvo2.updatedPokemon.trainingPoints).toBe(6);
+
+    // Master override bypasses PA limit with soft warning
+    const rOverride = rememberMoveWithTp(
+      { ...venu, trainingPoints: 1 },
+      speciesMap.venusaur,
+      'growth',
+      { masterOverride: true },
+    );
+    expect(rOverride.ok).toBe(true);
+    expect(rOverride.updatedPokemon.knownMoveIds).toContain('growth');
+    expect(rOverride.warningsIt?.length).toBeGreaterThan(0);
+  });
+
+  it('applyTmItemToPokemon: charges 5 PA, preserves reusable MTs (mt-protezione), consumes single-use DTs (mt-forbice-x), and supports Master override', () => {
+    const scyther = createPokemonFromSpecies(speciesMap.bulbasaur, 'rookie', movesMap);
+    scyther.knownMoveIds = ['tackle'];
+    scyther.trainingPoints = 4;
+
+    const trainer = normalizeTrainer({
+      inventory: { 'mt-protezione': 1, 'mt-forbice-x': 1 },
+    });
+
+    // 4 PA < 5 PA -> rejected by default
+    const failTp = applyTmItemToPokemon(trainer, scyther, itemsMap['mt-protezione']);
+    expect(failTp.ok).toBe(false);
+    expect(failTp.errorIt).toContain('5 PA');
+
+    // 10 PA -> reusable MT charges 5 PA and stays in inventory
+    const mtRes = applyTmItemToPokemon(
+      trainer,
+      { ...scyther, trainingPoints: 10 },
+      itemsMap['mt-protezione'],
+    );
+    expect(mtRes.ok).toBe(true);
+    expect(mtRes.tpSpent).toBe(5);
+    expect(mtRes.itemConsumed).toBe(false);
+    expect(mtRes.updatedPokemon.trainingPoints).toBe(5);
+    expect(mtRes.updatedPokemon.knownMoveIds).toContain('protect');
+    expect(getInventoryCount(mtRes.updatedTrainer, 'mt-protezione')).toBe(1);
+
+    // Single-use DT (mt-forbice-x) charges 5 PA and is consumed from inventory
+    const dtRes = applyTmItemToPokemon(
+      mtRes.updatedTrainer,
+      mtRes.updatedPokemon,
+      itemsMap['mt-forbice-x'],
+    );
+    expect(dtRes.ok).toBe(true);
+    expect(dtRes.tpSpent).toBe(5);
+    expect(dtRes.itemConsumed).toBe(true);
+    expect(dtRes.updatedPokemon.trainingPoints).toBe(0);
+    expect(dtRes.updatedPokemon.knownMoveIds).toContain('forbice-x');
+    expect(getInventoryCount(dtRes.updatedTrainer, 'mt-forbice-x')).toBe(0);
+
+    // Master override waives 5 PA with soft warning
+    const overrideRes = applyTmItemToPokemon(
+      trainer,
+      { ...scyther, trainingPoints: 0 },
+      itemsMap['mt-protezione'],
+      { masterOverride: true },
+    );
+    expect(overrideRes.ok).toBe(true);
+    expect(overrideRes.tpSpent).toBe(0);
+    expect(overrideRes.warningsIt?.length).toBeGreaterThan(0);
+    expect(getInventoryCount(overrideRes.updatedTrainer, 'mt-protezione')).toBe(1);
+  });
+
+  it('runDaycareStay: deducts 1 Loyalty per 5 full days (4->0, 5->-1, 10->-2, 15->-3)', () => {
+    const mon = createPokemonFromSpecies(speciesMap.pikachu, 'rookie', movesMap);
+    mon.loyalty = 4;
+
+    expect(runDaycareStay(mon, 4, () => 0.5).loyaltyDelta).toBe(0);
+    expect(runDaycareStay(mon, 5, () => 0.5).loyaltyDelta).toBe(-1);
+    expect(runDaycareStay(mon, 10, () => 0.5).loyaltyDelta).toBe(-2);
+    expect(runDaycareStay(mon, 15, () => 0.5).loyaltyDelta).toBe(-3);
+
+    // Clamped to 0 when starting Loyalty is low
+    const lowLoyal = runDaycareStay({ ...mon, loyalty: 2 }, 15, () => 0.5);
+    expect(lowLoyal.updatedPokemon.loyalty).toBe(0);
+    expect(lowLoyal.loyaltyDelta).toBe(-2);
+  });
+
+  it('runCampRest & executeManualNewDayTick: 1 HP/8h, stabilized Lethal 1/16h, unstabilized warning, multi-day WP, 0 Happiness from cibo-pokemon', () => {
+    const trainer = normalizeTrainer({
+      name: 'Brock',
+      currentHp: 1,
+      currentWill: 1,
+      statuses: [{ id: 'poison', roundsElapsed: 1, treatmentSuccesses: 0 }],
+      inventory: { 'cibo-pokemon': 6 },
+    });
+    const trDerived = calculateTrainerDerivedStats(trainer, 'videogame');
+
+    const stabilizedMon = createPokemonFromSpecies(speciesMap.bulbasaur, 'rookie', movesMap, {
+      instanceId: 'stab-1',
+    });
+    stabilizedMon.currentHp = 1;
+    stabilizedMon.currentWill = 1;
+    stabilizedMon.lethalDamage = 3;
+    stabilizedMon.lethalDamageStabilized = true;
+    stabilizedMon.happiness = 2;
+    stabilizedMon.statuses = [{ id: 'burn1', roundsElapsed: 1, treatmentSuccesses: 0 }];
+
+    const unstabilizedMon = createPokemonFromSpecies(speciesMap.pikachu, 'rookie', movesMap, {
+      instanceId: 'unstab-1',
+    });
+    unstabilizedMon.currentHp = 1;
+    unstabilizedMon.currentWill = 1;
+    unstabilizedMon.lethalDamage = 2;
+    unstabilizedMon.lethalDamageStabilized = false;
+    unstabilizedMon.happiness = 2;
+
+    // 8h camp rest: +1 HP, 0 lethal healed, WP unchanged, statuses intact, 0 Happiness bonus, warning on unstabilized
+    const camp8h = runCampRest(
+      trainer,
+      [stabilizedMon, unstabilizedMon],
+      speciesMap,
+      'videogame',
+      true,
+    );
+    expect(camp8h.updatedTrainer.currentHp).toBe(2);
+    expect(camp8h.updatedTrainer.currentWill).toBe(1);
+    expect(camp8h.updatedTrainer.statuses).toHaveLength(1);
+    expect(camp8h.updatedTeam[0].currentHp).toBe(2);
+    expect(camp8h.updatedTeam[0].currentWill).toBe(1);
+    expect(camp8h.updatedTeam[0].lethalDamage).toBe(3); // 8h < 16h
+    expect(camp8h.updatedTeam[0].statuses).toHaveLength(1);
+    expect(camp8h.updatedTeam[0].happiness).toBe(2); // 0 Happiness from dried cibo-pokemon
+    expect(camp8h.updatedTeam[1].lethalDamage).toBe(2);
+    expect(camp8h.warningsIt?.some((w) => w.includes('non stabilizzati'))).toBe(true);
+
+    // 16h camp rest: +2 HP, stabilized heals 1 Lethal, unstabilized stays 2
+    const camp16h = runCampRest(
+      trainer,
+      [stabilizedMon, unstabilizedMon],
+      speciesMap,
+      'videogame',
+      false,
+      { hours: 16 },
+    );
+    expect(camp16h.updatedTeam[0].currentHp).toBe(3);
+    expect(camp16h.updatedTeam[0].lethalDamage).toBe(2);
+    expect(camp16h.updatedTeam[1].lethalDamage).toBe(2);
+
+    // executeManualNewDayTick (1 day = 24h): +3 HP, 1 stabilized lethal healed, WP NOT restored
+    const tick1d = executeManualNewDayTick({
+      trainer,
+      team: [stabilizedMon, unstabilizedMon],
+      speciesMap,
+      options: {
+        ...DEFAULT_MANUAL_NEW_DAY_OPTIONS,
+        days: 1,
+        triggerHoneyGather: false,
+        triggerRegenerator: false,
+        triggerPickup: false,
+        advanceDaycare: false,
+        advanceEggs: false,
+      },
+    });
+    expect(tick1d.trainer.currentHp).toBe(4);
+    expect(tick1d.trainer.currentWill).toBe(1); // 1 day is not multi-day rest
+    expect(tick1d.team[0].currentHp).toBe(4);
+    expect(tick1d.team[0].currentWill).toBe(1);
+    expect(tick1d.team[0].lethalDamage).toBe(2); // floor(24/16) = 1
+    expect(tick1d.team[1].lethalDamage).toBe(2);
+    expect(tick1d.report.warningsIt.some((w) => w.includes('non stabilizzati'))).toBe(true);
+
+    // executeManualNewDayTick (2 days = 48h): multi-day rest restores WP, heals floor(48/16)=3 stabilized lethal
+    const tick2d = executeManualNewDayTick({
+      trainer,
+      team: [stabilizedMon, unstabilizedMon],
+      speciesMap,
+      options: {
+        ...DEFAULT_MANUAL_NEW_DAY_OPTIONS,
+        days: 2,
+        triggerHoneyGather: false,
+        triggerRegenerator: false,
+        triggerPickup: false,
+        advanceDaycare: false,
+        advanceEggs: false,
+      },
+    });
+    const stabMaxWill = calculateDerivedStats(stabilizedMon, speciesMap.bulbasaur, 'videogame').maxWill;
+    expect(tick2d.trainer.currentWill).toBe(trDerived.maxWill);
+    expect(tick2d.team[0].currentWill).toBe(stabMaxWill);
+    expect(tick2d.team[0].lethalDamage).toBe(0);
+    expect(tick2d.team[1].lethalDamage).toBe(2);
+  });
+
+  it('getEvolutionReadiness: rejects rank-only and victory-only by default and enforces 10/30/50 PA thresholds', () => {
+    // Fast (10 PA): Caterpie
+    const caterpie = createPokemonFromSpecies(speciesMap.caterpie, 'starter', movesMap);
+    expect(
+      getEvolutionReadiness({ ...caterpie, rank: 'expert', trainingPoints: 9 }, speciesMap.caterpie, pokedex, undefined, { victories: 10 }).isReady,
+    ).toBe(false);
+    expect(
+      getEvolutionReadiness({ ...caterpie, trainingPoints: 10 }, speciesMap.caterpie, pokedex).isReady,
+    ).toBe(true);
+
+    // Medium (30 PA): Bulbasaur
+    const bulba = createPokemonFromSpecies(speciesMap.bulbasaur, 'rookie', movesMap);
+    expect(
+      getEvolutionReadiness({ ...bulba, rank: 'master', trainingPoints: 29 }, speciesMap.bulbasaur, pokedex, undefined, { victories: 10 }).isReady,
+    ).toBe(false);
+    expect(
+      getEvolutionReadiness({ ...bulba, trainingPoints: 30 }, speciesMap.bulbasaur, pokedex).isReady,
+    ).toBe(true);
+
+    // Slow (50 PA): Dratini
+    const dratini = createPokemonFromSpecies(speciesMap.dratini, 'rookie', movesMap);
+    expect(
+      getEvolutionReadiness({ ...dratini, rank: 'champion', trainingPoints: 49 }, speciesMap.dratini, pokedex, undefined, { victories: 20 }).isReady,
+    ).toBe(false);
+    expect(
+      getEvolutionReadiness({ ...dratini, trainingPoints: 50 }, speciesMap.dratini, pokedex).isReady,
+    ).toBe(true);
+
+    // Master override & allowLegacyTriggers emit soft warnings
+    const masterReady = getEvolutionReadiness(
+      { ...dratini, trainingPoints: 0 },
+      speciesMap.dratini,
+      pokedex,
+      undefined,
+      { masterOverride: true },
+    );
+    expect(masterReady.isReady).toBe(true);
+    expect(masterReady.warningsIt?.length).toBeGreaterThan(0);
+
+    const legacyVictory = getEvolutionReadiness(
+      { ...dratini, trainingPoints: 0 },
+      speciesMap.dratini,
+      pokedex,
+      undefined,
+      { victories: 5, allowLegacyTriggers: true },
+    );
+    expect(legacyVictory.isReady).toBe(true);
+    expect(legacyVictory.warningsIt?.length).toBeGreaterThan(0);
   });
 });
