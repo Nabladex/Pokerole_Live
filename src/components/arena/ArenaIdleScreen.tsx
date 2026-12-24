@@ -1,4 +1,5 @@
 import { Crown, Shield, Swords, Users } from 'lucide-react';
+import battleSketchImg from '../../assets/corebook/sketches/battle.webp';
 import type { BattleFormat } from '../../types';
 
 export interface ArenaIdleScreenProps {
@@ -21,8 +22,14 @@ export function ArenaIdleScreen({
       <section
         role="region"
         aria-label="Stato Arena"
-        className="pr-card-editorial mx-auto max-w-2xl p-6 text-center sm:p-8"
+        className="pr-card-editorial pr-sketch-container pr-paper-surface mx-auto max-w-2xl p-6 text-center sm:p-8"
       >
+        <img
+          src={battleSketchImg}
+          alt=""
+          aria-hidden="true"
+          className="pr-sketch-watermark pr-sketch-subtle right-2 top-1/2 w-56 -translate-y-1/2 object-contain"
+        />
         <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] text-[var(--pr-text-muted)]">
           <Swords className="h-6 w-6" aria-hidden="true" />
         </div>
@@ -42,8 +49,14 @@ export function ArenaIdleScreen({
     <section
       role="region"
       aria-label="Avvio rapido Arena"
-      className="pr-card-editorial mx-auto max-w-3xl p-5 sm:p-6"
+      className="pr-card-editorial pr-sketch-container pr-paper-surface mx-auto max-w-3xl p-5 sm:p-6"
     >
+      <img
+        src={battleSketchImg}
+        alt=""
+        aria-hidden="true"
+        className="pr-sketch-watermark pr-sketch-subtle right-0 top-0 h-full w-64 object-contain"
+      />
       <div className="flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-start gap-3">
           <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-[var(--pr-accent-crimson)]/40 bg-[var(--pr-accent-crimson)]/12 text-[var(--pr-accent-crimson)]">

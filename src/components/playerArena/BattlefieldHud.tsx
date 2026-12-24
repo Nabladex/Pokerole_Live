@@ -924,46 +924,93 @@ export function BattlefieldFieldSection({
       ) : (
         <section
           aria-label="Il Campo"
-          className="pr-panel-inset grid gap-3 p-2.5 sm:grid-cols-2 sm:p-3"
+          className="overflow-hidden rounded-xl border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] shadow-sm"
         >
-          <HudCard
-            ownerBadge={defenderOwnerBadge}
-            roleTag="⊕ Bersaglio"
-            emptyLabel="Bersaglio"
-            pokemon={p.defender}
-            species={p.defenderSpecies}
-            allSpecies={allSpecies}
-            derived={p.defenderDerived}
-            ignoredPain={p.defenderIgnoredPain}
-            transform={p.battlefield.defenderTransform}
-            data={p.data}
-            hideNumbers={isEnemyDetailsHiddenForRef(p.defenderRefId, p.defender)}
-            isActiveTurn={Boolean(
-              turnTracker?.active &&
-                p.defenderRefId &&
-                turnTracker.activeTurnRefId === p.defenderRefId &&
-                (p.defender?.currentHp ?? 0) > 0,
-            )}
-          />
-          <HudCard
-            ownerBadge={attackerOwnerBadge}
-            roleTag="🎯 In azione"
-            emptyLabel="In azione"
-            pokemon={p.attacker}
-            species={p.attackerSpecies}
-            allSpecies={allSpecies}
-            derived={p.attackerDerived}
-            ignoredPain={p.attackerIgnoredPain}
-            transform={p.battlefield.attackerTransform}
-            data={p.data}
-            hideNumbers={isEnemyDetailsHiddenForRef(p.attackerRefId, p.attacker)}
-            isActiveTurn={Boolean(
-              turnTracker?.active &&
-                p.attackerRefId &&
-                turnTracker.activeTurnRefId === p.attackerRefId &&
-                (p.attacker?.currentHp ?? 0) > 0,
-            )}
-          />
+          <div className="flex flex-wrap items-center justify-between gap-2 bg-[#3C3C3B] px-3 py-1.5 text-white">
+            <span className="text-[10px] font-bold uppercase tracking-[0.12em] text-[#BDBDB8]">
+              Scheda Gestione Lotta
+            </span>
+            <span className="font-display text-xs font-extrabold tracking-wide text-white">
+              STADIO LOTTA
+            </span>
+            <span className="font-mono-num text-[11px] font-bold text-[#F9EAC7]">
+              1 vs 1
+            </span>
+          </div>
+
+          <div className="grid gap-3 p-2.5 sm:grid-cols-[1fr_auto_1fr] sm:items-stretch sm:p-3">
+            <HudCard
+              ownerBadge={attackerOwnerBadge}
+              roleTag="🎯 In azione"
+              emptyLabel="In azione"
+              pokemon={p.attacker}
+              species={p.attackerSpecies}
+              allSpecies={allSpecies}
+              derived={p.attackerDerived}
+              ignoredPain={p.attackerIgnoredPain}
+              transform={p.battlefield.attackerTransform}
+              data={p.data}
+              hideNumbers={isEnemyDetailsHiddenForRef(p.attackerRefId, p.attacker)}
+              isActiveTurn={Boolean(
+                turnTracker?.active &&
+                  p.attackerRefId &&
+                  turnTracker.activeTurnRefId === p.attackerRefId &&
+                  (p.attacker?.currentHp ?? 0) > 0,
+              )}
+            />
+
+            {/* Central Stadio Lotta Pitch Emblem (matching screen.png) */}
+            <div
+              aria-hidden="true"
+              className="hidden flex-col items-center justify-center rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface-alt)] px-2.5 py-2 sm:flex"
+            >
+              <span className="mb-1.5 text-[9px] font-extrabold uppercase tracking-wider text-[var(--pr-text-muted)]">
+                Stadio
+              </span>
+              <svg
+                viewBox="0 0 96 60"
+                className="h-14 w-24 rounded-md border border-[#232323]/40 shadow-2xs"
+                fill="none"
+              >
+                <rect x="0" y="0" width="96" height="60" fill="#1E8A28" />
+                <rect x="2" y="2" width="92" height="56" rx="2" stroke="#FFFFFF" strokeWidth="1.5" strokeOpacity="0.9" />
+                <line x1="48" y1="2" x2="48" y2="58" stroke="#FFFFFF" strokeWidth="1.5" strokeOpacity="0.9" />
+                <rect x="2" y="18" width="14" height="24" stroke="#FFFFFF" strokeWidth="1.2" strokeOpacity="0.85" />
+                <rect x="80" y="18" width="14" height="24" stroke="#FFFFFF" strokeWidth="1.2" strokeOpacity="0.85" />
+                <circle cx="48" cy="30" r="10" fill="#FFFFFF" fillOpacity="0.9" stroke="#3C3C3B" strokeWidth="1.5" />
+                <line x1="38" y1="30" x2="58" y2="30" stroke="#3C3C3B" strokeWidth="1.5" />
+                <circle cx="48" cy="30" r="3.2" fill="#ECECE8" stroke="#3C3C3B" strokeWidth="1.2" />
+              </svg>
+              <div className="mt-1.5 flex items-center gap-1.5 font-mono-num text-[10px] font-bold">
+                <span className="rounded border border-[#1E6B40]/50 bg-[#1E6B40]/12 px-1.5 py-0.5 text-[#1E6B40]">
+                  1
+                </span>
+                <span className="rounded border border-[#B82525]/50 bg-[#B82525]/12 px-1.5 py-0.5 text-[#B82525]">
+                  1
+                </span>
+              </div>
+            </div>
+
+            <HudCard
+              ownerBadge={defenderOwnerBadge}
+              roleTag="⊕ Bersaglio"
+              emptyLabel="Bersaglio"
+              pokemon={p.defender}
+              species={p.defenderSpecies}
+              allSpecies={allSpecies}
+              derived={p.defenderDerived}
+              ignoredPain={p.defenderIgnoredPain}
+              transform={p.battlefield.defenderTransform}
+              data={p.data}
+              hideNumbers={isEnemyDetailsHiddenForRef(p.defenderRefId, p.defender)}
+              isActiveTurn={Boolean(
+                turnTracker?.active &&
+                  p.defenderRefId &&
+                  turnTracker.activeTurnRefId === p.defenderRefId &&
+                  (p.defender?.currentHp ?? 0) > 0,
+              )}
+            />
+          </div>
         </section>
       )}
     </>

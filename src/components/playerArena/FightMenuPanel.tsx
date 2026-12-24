@@ -12,8 +12,12 @@ import {
   getEffectiveMoveFlags,
 } from '../../engine/moveFormulas';
 import {
+  COREBOOK_TYPE_COLORS,
   D6SuccessIcon,
   MoveCategoryIcon,
+  MoveEffectIcon,
+  MoveTargetIcon,
+  normalizeMoveTargetId,
   WillShieldIcon,
 } from '../icons';
 import { TypeBadge } from '../TypeBadge';
@@ -260,7 +264,23 @@ export function FightMenuPanel({
                       p.activeWeather,
                     );
                     const color =
-                      p.data.typeChart[effectiveMoveType]?.color ?? '#94a3b8';
+                      COREBOOK_TYPE_COLORS[effectiveMoveType] ??
+                      p.data.typeChart[effectiveMoveType]?.color ??
+                      '#7D8591';
+                    const targetIconId = normalizeMoveTargetId(mv.target);
+                    const hasStatUp = Boolean(
+                      mv.statChanges?.some((sc) => sc.delta > 0),
+                    );
+                    const hasStatDown = Boolean(
+                      mv.statChanges?.some((sc) => sc.delta < 0),
+                    );
+                    const chanceDiceCount = mv.chanceEffects?.reduce(
+                      (max, ce) => Math.max(max, ce.dice ?? 0),
+                      0,
+                    ) ?? 0;
+                    const hasChance = chanceDiceCount > 0;
+                    const isRangedMove =
+                      mv.category === 'Special' || Boolean(mv.isRanged);
                     const selected = id === p.activeMoveId;
 
                     const dynaMap = isAttackerDynamax
@@ -351,75 +371,112 @@ export function FightMenuPanel({
                           }}
                           style={{
                             borderColor: isZCompatible
-                              ? 'var(--pr-accent-gold)'
+                              ? 'var(--pr-pokedex-gold)'
                               : selected
-                                ? color
-                                : `color-mix(in oklab, ${color} 55%, var(--pr-border))`,
+                                ? 'var(--pr-pokedex-red)'
+                                : `color-mix(in oklab, ${color} 60%, var(--pr-border-strong))`,
                             backgroundColor: selected
-                              ? `color-mix(in oklab, ${color} 22%, var(--pr-surface))`
-                              : `color-mix(in oklab, ${color} 8%, var(--pr-surface))`,
+                              ? `color-mix(in oklab, ${color} 20%, var(--pr-surface))`
+                              : `color-mix(in oklab, ${color} 10%, var(--pr-surface))`,
                           }}
-                          className={`flex min-h-16 w-full flex-col items-start justify-center gap-1 rounded-xl border-2 px-2.5 py-2 text-left transition-all ${
+                          className={`flex min-h-[5.5rem] w-full flex-col overflow-hidden rounded-xl border-2 text-left transition-all ${
                             isZCompatible
-                              ? 'ring-2 ring-[var(--pr-accent-gold)]/55'
+                              ? 'ring-2 ring-[var(--pr-pokedex-gold)]/55'
                               : selected
-                                ? 'shadow-sm'
-                                : ''
+                                ? 'shadow-md ring-2 ring-[var(--pr-pokedex-red)]/30'
+                                : 'hover:shadow-sm'
                           } ${isZDimmed ? 'opacity-50' : ''}`}
                         >
-                          <div className="flex w-full items-center justify-between gap-1.5">
-                            <span className="font-display inline-flex min-w-0 items-center gap-1.5 truncate text-sm font-bold text-[var(--pr-text)]">
-                              <MoveCategoryIcon
-                                category={mv.category}
-                                size={15}
-                                className="shrink-0 text-[var(--pr-text-muted)]"
-                                title={CATEGORY_LABEL[mv.category] ?? mv.category}
+                          {/* Corebook Charcoal Header Strip */}
+                          <div className="flex w-full items-center justify-between gap-2 bg-[#3C3C3B] px-2.5 py-1.5 text-white">
+                            <span className="font-display inline-flex min-w-0 items-center gap-1.5 truncate text-[13px] font-bold tracking-tight text-white">
+                              <span
+                                className="h-2.5 w-2.5 shrink-0 rounded-full border border-white/40"
+                                style={{ backgroundColor: color }}
+                                aria-hidden="true"
                               />
                               <span className="truncate">{moveTitle}</span>
                             </span>
-                            <div className="flex shrink-0 items-center gap-1">
+                            <div className="flex shrink-0 items-center gap-1.5">
                               {mv.costsWillPoint && (
                                 <span
                                   title="Costa 1 Punto Volontà"
-                                  className="inline-flex items-center gap-0.5 rounded border border-[var(--pr-accent-violet)]/50 bg-[var(--pr-accent-violet)]/14 px-1 py-0.5 font-mono-num text-[9px] font-extrabold text-[var(--pr-accent-violet)]"
+                                  className="inline-flex items-center gap-0.5 rounded bg-[#844294] px-1 py-0.5 font-mono-num text-[9px] font-extrabold text-white"
                                 >
-                                  <WillShieldIcon size={10} className="shrink-0" />
+                                  <WillShieldIcon size={9} className="shrink-0" />
                                   −1
                                 </span>
                               )}
                               {isZCompatible && (
-                                <span className="rounded bg-[var(--pr-accent-gold)] px-1 py-0.5 text-[9px] font-black text-[#141923]">
+                                <span className="rounded bg-[#D99B26] px-1 py-0.5 text-[9px] font-black text-[#1C1C1B]">
                                   Z
                                 </span>
                               )}
+                              <span className="font-mono-num text-[10px] font-extrabold tracking-wide text-[#F1F1F3]">
+                                {dynaMap
+                                  ? dynaMap.isBarrier
+                                    ? 'BAR'
+                                    : `POT ${mv.power}+2`
+                                  : mv.category === 'Support'
+                                    ? 'POT −'
+                                    : `POT ${mv.power}`}
+                              </span>
+                              <MoveCategoryIcon
+                                category={mv.category}
+                                size={15}
+                                className="shrink-0 rounded-[2px] border border-white/25"
+                                title={CATEGORY_LABEL[mv.category] ?? mv.category}
+                              />
                             </div>
                           </div>
-                          <div className="flex w-full flex-wrap items-center gap-1.5 text-[11px] text-[var(--pr-text-muted)]">
-                            <TypeBadge
-                              type={effectiveMoveType}
-                              typeChart={p.data.typeChart}
-                              size="sm"
-                            />
-                            <span className="font-mono-num font-semibold text-[var(--pr-text)]">
-                              {dynaMap
-                                ? dynaMap.isBarrier
-                                  ? `Barriera (${mv.nameIt})`
-                                  : `Pot ${mv.power}+2d`
-                                : mv.category === 'Support'
-                                  ? CATEGORY_LABEL[mv.category] ?? mv.category
-                                  : `Pot ${mv.power}`}
-                            </span>
-                            {mv.neverMiss ? (
-                              <span className="font-mono-num text-[10px] font-semibold text-[var(--pr-accent-sky)]">
-                                • Infallibile
-                              </span>
-                            ) : mv.lowAccuracy ? (
-                              <span className="font-mono-num text-[10px] font-semibold text-[var(--pr-accent-gold)]">
-                                • Prec −{mv.lowAccuracy}
-                              </span>
-                            ) : null}
+
+                          {/* Move Card Body with real Corebook Target & Effect Icons */}
+                          <div className="flex w-full flex-1 items-start justify-between gap-2 px-2.5 py-2">
+                            <div className="min-w-0 flex-1 space-y-1">
+                              <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                                <TypeBadge
+                                  type={effectiveMoveType}
+                                  typeChart={p.data.typeChart}
+                                  size="xs"
+                                />
+                                <span className="text-[10px] font-bold uppercase tracking-wide text-[var(--pr-text-muted)]">
+                                  {CATEGORY_LABEL[mv.category] ?? mv.category}
+                                </span>
+                                {mv.neverMiss ? (
+                                  <span className="rounded bg-[#D99B26]/20 px-1 py-0.5 text-[10px] font-bold text-[var(--pr-text)]">
+                                    Infallibile
+                                  </span>
+                                ) : mv.lowAccuracy ? (
+                                  <span className="font-mono-num rounded bg-[#B82525]/15 px-1 py-0.5 text-[10px] font-bold text-[var(--pr-pokedex-red)]">
+                                    Prec −{mv.lowAccuracy}
+                                  </span>
+                                ) : null}
+                              </div>
+                            </div>
+                            <div className="flex shrink-0 flex-col items-end gap-1">
+                              <div className="flex items-center gap-1">
+                                <MoveTargetIcon target={targetIconId} size={22} title={`Bersaglio: ${mv.target ?? 'Singolo'}`} />
+                                {mv.neverMiss && (
+                                  <MoveEffectIcon effect="neverMiss" size={22} title="Inevitabile" />
+                                )}
+                              </div>
+                              <div className="flex items-center gap-1">
+                                {isRangedMove && (
+                                  <MoveEffectIcon effect="ranged" size={20} title="A Distanza" />
+                                )}
+                                {hasChance && (
+                                  <MoveEffectIcon effect="chance" size={20} title={`Dadi Opportunità: ${chanceDiceCount}`} />
+                                )}
+                                {hasStatUp && (
+                                  <MoveEffectIcon effect="statUp" size={20} title="Aumenta Statistica" />
+                                )}
+                                {hasStatDown && (
+                                  <MoveEffectIcon effect="statDown" size={20} title="Riduce Statistica" />
+                                )}
+                              </div>
+                            </div>
                           </div>
-                          <div className="flex flex-wrap items-center gap-1 pt-0.5">
+                          <div className="flex w-full flex-wrap items-center gap-1 px-2.5 pb-2 pt-0">
                             {eff && eff.tag === 'super' && (
                               <span className="rounded border border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-accent-emerald)]/15 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-emerald)]">
                                 {eff.multiplier >= 4

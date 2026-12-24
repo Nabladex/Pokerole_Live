@@ -5,6 +5,7 @@ import {
   Users,
   WifiOff,
 } from 'lucide-react';
+import battleSketchImg from '../assets/corebook/sketches/battle.webp';
 import {
   activateDynamax,
   activateMegaEvolution,
@@ -1432,13 +1433,22 @@ export function ArenaTab({
   };
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+    <div className="pr-sketch-container space-y-5 rounded-2xl p-1 sm:p-2">
+      <img
+        src={battleSketchImg}
+        alt=""
+        aria-hidden="true"
+        className="pr-sketch-watermark pr-sketch-subtle pointer-events-none right-0 top-6 hidden w-[460px] max-w-[55%] object-contain sm:block"
+      />
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#232323] bg-[#3C3C3B] px-4 py-3 text-[#F1F1F3] shadow-sm">
         <div>
-          <h1 className="font-display text-2xl font-bold tracking-tight text-[var(--pr-text)]">
+          <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-[#BDBDB8]">
+            Scheda Gestione Lotta
+          </p>
+          <h1 className="font-display text-xl font-extrabold tracking-tight text-white sm:text-2xl">
             Arena — Combattimento &amp; Cattura
           </h1>
-          <p className="text-sm text-[var(--pr-text-muted)]">
+          <p className="text-xs text-[#D3D3CE]">
             Calcolo automatico di Precisione, Schivata/Contrasto, Danni con
             STAB ed Efficacia Tipo, e Tiro Cattura secondo Pokérole 3.0.
           </p>
