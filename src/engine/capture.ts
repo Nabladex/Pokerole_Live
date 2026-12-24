@@ -305,6 +305,7 @@ function sanitizeCapturedPokemon(wildPokemon: PokemonInstance): PokemonInstance 
   delete cleaned.volatileAbilityId;
   delete cleaned.disguiseBroken;
   delete cleaned.iceFaceBroken;
+  delete cleaned.iceFaceHp;
   delete cleaned.bladeFormeActive;
   delete cleaned.emergencyExitTriggered;
   delete cleaned.sturdyUsedThisScene;

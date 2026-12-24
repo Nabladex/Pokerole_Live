@@ -107,6 +107,7 @@ export interface CombatHitResolutionPayload {
       | 'knockOffDefenderItem'
       | 'setDisguiseBroken'
       | 'setIceFaceBroken'
+      | 'nextIceFaceHp'
       | 'popDefenderAirBalloon'
       | 'consumeDefenderWeaknessPolicy'
       | 'defenderStatBoosts'
@@ -182,8 +183,11 @@ export function resolveCombatHitResolutionState(params: {
     if (dmg?.setDisguiseBroken) {
       defender = { ...defender, disguiseBroken: true };
     }
+    if (dmg?.nextIceFaceHp !== undefined) {
+      defender = { ...defender, iceFaceHp: dmg.nextIceFaceHp };
+    }
     if (dmg?.setIceFaceBroken) {
-      defender = { ...defender, iceFaceBroken: true };
+      defender = { ...defender, iceFaceBroken: true, iceFaceHp: 0 };
     }
     const defAb = getEffectiveAbilityId(defender);
     if (dmg && netDamage > 0 && defAb === 'spargisemi') {
@@ -221,13 +225,13 @@ export function resolveCombatHitResolutionState(params: {
   }
 
   // Restore Ice Face if weather became hail/snow
-  if (nextWeather === 'hail') {
+  if (nextWeather === 'hail' || nextWeather === 'snow') {
     if (defender && shouldRestoreIceFace(defender, nextWeather)) {
-      defender = { ...defender, iceFaceBroken: false };
+      defender = { ...defender, iceFaceBroken: false, iceFaceHp: 2 };
       autoNotes.push(`❄️ ${defender.nickname}: Gelofaccia ripristinata!`);
     }
     if (attacker && shouldRestoreIceFace(attacker, nextWeather)) {
-      attacker = { ...attacker, iceFaceBroken: false };
+      attacker = { ...attacker, iceFaceBroken: false, iceFaceHp: 2 };
       autoNotes.push(`❄️ ${attacker.nickname}: Gelofaccia ripristinata!`);
     }
   }

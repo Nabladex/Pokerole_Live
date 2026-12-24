@@ -640,10 +640,25 @@ export function useArenaOneTapHitResolution({
             disguiseOrIceFaceTriggered = true;
             targetNotes.push('🎭 Fantasmanto');
           }
-          if (targetDmgRoll.setIceFaceBroken) {
-            nextTarget = { ...nextTarget, iceFaceBroken: true };
-            disguiseOrIceFaceTriggered = true;
-            targetNotes.push('🧊 Gelofaccia');
+          if (
+            targetDmgRoll.nextIceFaceHp !== undefined ||
+            targetDmgRoll.setIceFaceBroken
+          ) {
+            nextTarget = {
+              ...nextTarget,
+              ...(targetDmgRoll.nextIceFaceHp !== undefined
+                ? { iceFaceHp: targetDmgRoll.nextIceFaceHp }
+                : {}),
+              ...(targetDmgRoll.setIceFaceBroken
+                ? { iceFaceBroken: true, iceFaceHp: 0 }
+                : {}),
+            };
+            if (targetDmgRoll.setIceFaceBroken) {
+              disguiseOrIceFaceTriggered = true;
+              targetNotes.push('🧊 Gelofaccia');
+            } else {
+              targetNotes.push(`🧊 Gelofaccia (${targetDmgRoll.nextIceFaceHp} PS)`);
+            }
           }
           if (targetDmgRoll.popDefenderAirBalloon) {
             nextTarget = { ...nextTarget, heldItem: undefined };
@@ -1630,6 +1645,9 @@ export function useArenaOneTapHitResolution({
               knockOffDefenderItem: resolvedDamage.knockOffDefenderItem,
               setDisguiseBroken: resolvedDamage.setDisguiseBroken,
               setIceFaceBroken: resolvedDamage.setIceFaceBroken,
+              ...(resolvedDamage.nextIceFaceHp !== undefined
+                ? { nextIceFaceHp: resolvedDamage.nextIceFaceHp }
+                : {}),
               popDefenderAirBalloon: resolvedDamage.popDefenderAirBalloon,
               consumeDefenderWeaknessPolicy:
                 resolvedDamage.consumeDefenderWeaknessPolicy,

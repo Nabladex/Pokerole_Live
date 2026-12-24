@@ -3,10 +3,13 @@ import {
   checkStatusImmunityByAbility,
   getDefenderEffectiveAbilityForAttack,
   getEffectiveAbilityId,
+  getPowerAbilityStrengthBonus,
   hasAbility,
   isImmuneToIndirectDamage,
   isMoldBreakerAbility,
   normalizeAbilityId,
+  resolveIceFaceShieldDamage,
+  resolvePostRollAbilityDamageModifiers,
   resolveStatChangeWithAbilities,
 } from './abilities';
 import {
@@ -1238,6 +1241,7 @@ export interface DamageRollResult {
   knockOffDefenderItem?: boolean;
   setDisguiseBroken?: boolean;
   setIceFaceBroken?: boolean;
+  nextIceFaceHp?: number;
   triggerDefenderPivot?: boolean;
   defenderStatBoosts?: Partial<StatModifiers>;
   popDefenderAirBalloon?: boolean;
@@ -1544,21 +1548,13 @@ export function calculateDamagePool(
       targetDefenseValue + coverCfg.defenseBonus,
     );
   }
-  // Defensive Abilities (Blocco 2)
-  if (!isSpecial && effectiveDefenderAbility === 'fur-coat') {
-    targetDefenseValue = clampDefenseStat(targetDefenseValue + 2);
-  }
-  if (isSpecial && effectiveDefenderAbility === 'ice-scales') {
-    targetDefenseValue = clampDefenseStat(targetDefenseValue + 2);
-  }
+  // Defensive Abilities (Blocco 2): flat final-damage abilities (fur-coat, ice-scales,
+  // fluffy) are applied post-roll via resolvePostRollAbilityDamageModifiers.
   if (
     !isSpecial &&
     effectiveDefenderAbility === 'marvel-scale' &&
     defender.statuses.some((s) => s.id !== 'confusion')
   ) {
-    targetDefenseValue = clampDefenseStat(targetDefenseValue + 2);
-  }
-  if (!isSpecial && !move.isRanged && effectiveDefenderAbility === 'fluffy') {
     targetDefenseValue = clampDefenseStat(targetDefenseValue + 2);
   }
 
@@ -1638,7 +1634,7 @@ export function calculateDamagePool(
 
   if (!isSpecial && (attackerAb === 'huge-power' || attackerAb === 'pure-power')) {
     attackStatValue = clampCombatStat(
-      attackStatValue + 2,
+      attackStatValue + getPowerAbilityStrengthBonus(attacker.rank),
       transformMods.attackerStatCap,
     );
   }
@@ -1689,13 +1685,13 @@ export function calculateDamagePool(
   );
   let abilityBonus = pinchActive ? 2 : 0;
   if (attackerAb === 'technician' && move.power > 0 && move.power <= 2) {
-    abilityBonus += 2;
+    abilityBonus += 1;
   }
   if (attackerAb === 'strong-jaw' && move.isBite) {
-    abilityBonus += 2;
+    abilityBonus += 1;
   }
   if (attackerAb === 'sharpness' && move.isCutter) {
-    abilityBonus += 2;
+    abilityBonus += 1;
   }
   if (attackerAb === 'tough-claws' && !isSpecial && !move.isRanged) {
     abilityBonus += 1;
@@ -1714,24 +1710,6 @@ export function calculateDamagePool(
     abilityBonus += 2;
   }
   if (
-    effectiveDefenderAbility === 'thick-fat' &&
-    (effectiveMoveType === 'Fire' || effectiveMoveType === 'Ice')
-  ) {
-    abilityBonus -= 1;
-  }
-  if (
-    effectiveDefenderAbility === 'fluffy' &&
-    effectiveMoveType === 'Fire'
-  ) {
-    abilityBonus += 1;
-  }
-  if (
-    effectiveDefenderAbility === 'multiscale' &&
-    defender.currentHp >= defenderDerived.maxHp
-  ) {
-    abilityBonus -= 2;
-  }
-  if (
     attackerAb === 'silicoforza' &&
     weather === 'sandstorm' &&
     (effectiveMoveType === 'Ground' ||
@@ -1740,20 +1718,11 @@ export function calculateDamagePool(
   ) {
     abilityBonus += 1;
   }
+  // Corebook v3.0 ambiguity: [p. 84] states Antiproiettile (Bulletproof) stops projectile
+  // moves entirely, whereas [p. 555] reduces damage by 1. Preserved as -1 die here so
+  // Masters can apply their preferred table ruling via manual override.
   if (effectiveDefenderAbility === 'antiproiettile' && moveFlags.isBullet) {
     abilityBonus -= 1;
-  }
-  if (effectiveDefenderAbility === 'antifuoco' && effectiveMoveType === 'Fire') {
-    abilityBonus -= 2;
-  }
-  if (effectiveDefenderAbility === 'dry-skin' && effectiveMoveType === 'Fire') {
-    abilityBonus += 1;
-  }
-  if (
-    effectiveDefenderAbility === 'sale-purificante' &&
-    effectiveMoveType === 'Ghost'
-  ) {
-    abilityBonus -= 3;
   }
 
   // Weather & Terrain damage dice modifiers (Corebook pp. 82, 92-94, 475, 486, 523)
@@ -1950,6 +1919,11 @@ export function resolveDamageRollWithDice(
     input.defender,
   );
   const pureTypeModifier = breakdown.typeEffectiveness.modifier;
+  const defenderMaxHp = calculateDerivedStats(
+    input.defender,
+    input.defenderSpecies,
+    input.defenseMode,
+  ).maxHp;
 
   let diceRoll: DiceRollResult;
   let rolledSuccesses: number;
@@ -1959,6 +1933,7 @@ export function resolveDamageRollWithDice(
   let dmg: number;
   let screenReduction = 0;
   let prismArmorApplied = false;
+  let postRollAbilityTags: string[] = [];
   let cappedByMaxDamage = false;
 
   if (isFixedDamage) {
@@ -1992,6 +1967,21 @@ export function resolveDamageRollWithDice(
     }
 
     dmg = Math.max(0, baseDamage + typeModifierApplied);
+    const effectiveMoveTypeForRoll = getEffectiveMoveType(input.move, input.weather);
+    const postRollAbilityMods = resolvePostRollAbilityDamageModifiers({
+      attacker: input.attacker,
+      defender: input.defender,
+      moveCategory: input.move.category,
+      effectiveMoveType: effectiveMoveTypeForRoll,
+      defenderCurrentHp: input.defender.currentHp,
+      defenderMaxHp,
+    });
+    if (postRollAbilityMods.tags.length > 0) {
+      postRollAbilityTags = postRollAbilityMods.tags;
+    }
+    if (postRollAbilityMods.delta !== 0) {
+      dmg = Math.max(0, dmg + postRollAbilityMods.delta);
+    }
     if (input.holdBackHalf) {
       dmg = Math.floor(dmg / 2);
     }
@@ -2019,7 +2009,6 @@ export function resolveDamageRollWithDice(
     }
 
     // Corebook v3.0 ITA [p. 92]: Sole Cocente riduce di 1 il Danno totale Acqua; Pioggia riduce di 1 il Danno totale Fuoco.
-    const effectiveMoveTypeForRoll = getEffectiveMoveType(input.move, input.weather);
     const weatherFinalReduction = getWeatherFinalDamageReduction(
       input.weather,
       effectiveMoveTypeForRoll,
@@ -2111,6 +2100,7 @@ export function resolveDamageRollWithDice(
   // B.4: Fantasmanto (Disguise) & Gelofaccia (Ice Face)
   let setDisguiseBroken: boolean | undefined;
   let setIceFaceBroken: boolean | undefined;
+  let nextIceFaceHp: number | undefined;
   if (!defenderHasActiveSubstitute && !breakdown.ignoreAllImmunities) {
     if (dmg > 0 && defAb === 'fantasmanto' && !input.defender.disguiseBroken) {
       dmg = 0;
@@ -2121,23 +2111,28 @@ export function resolveDamageRollWithDice(
     } else if (
       dmg > 0 &&
       defAb === 'gelofaccia' &&
-      !input.defender.iceFaceBroken &&
       input.move.category === 'Physical'
     ) {
-      dmg = 0;
-      setIceFaceBroken = true;
-      contactNotes.push(
-        `Gelofaccia (${input.defender.nickname}): assorbe il colpo fisico (0 danni, passa a Forma Scioglifaccia)!`,
+      const iceFaceRes = resolveIceFaceShieldDamage(
+        input.defender,
+        dmg,
+        input.move.category,
+        input.attacker,
       );
+      if (iceFaceRes.triggered) {
+        dmg = iceFaceRes.overflowDamage;
+        nextIceFaceHp = iceFaceRes.remainingShieldHp;
+        if (iceFaceRes.broken) {
+          setIceFaceBroken = true;
+        }
+        if (iceFaceRes.logText) {
+          contactNotes.push(iceFaceRes.logText);
+        }
+      }
     }
   }
 
   // B.2 & B.4: Threshold abilities & reactive held items evaluated AFTER survival and skipped on Substitute
-  const defenderMaxHp = calculateDerivedStats(
-    input.defender,
-    input.defenderSpecies,
-    input.defenseMode,
-  ).maxHp;
   const survivalPreview =
     !defenderHasActiveSubstitute && dmg > 0
       ? resolveOneHpSurvival(
@@ -2250,7 +2245,11 @@ export function resolveDamageRollWithDice(
   if (isFixedDamage) {
     const fixedParts: string[] = [breakdown.formulaText];
     if (setDisguiseBroken) fixedParts.push('(Fantasmanto rotto)');
-    if (setIceFaceBroken) fixedParts.push('(Gelofaccia rotto)');
+    if (setIceFaceBroken) {
+      fixedParts.push('(Gelofaccia rotto)');
+    } else if (nextIceFaceHp !== undefined) {
+      fixedParts.push(`(Gelofaccia: ${nextIceFaceHp} PS rimasti)`);
+    }
     if (popDefenderAirBalloon) fixedParts.push('(Palloncino scoppiato)');
     if (consumeDefenderWeaknessPolicy) fixedParts.push('(Vulneropolizza attivata)');
     formulaSummaryText =
@@ -2278,13 +2277,20 @@ export function resolveDamageRollWithDice(
         })`,
       );
     }
+    for (const tag of postRollAbilityTags) {
+      parts.push(tag);
+    }
     if (input.holdBackHalf) parts.push('(Trattenuto ½)');
     if (screenReduction > 0) parts.push('(−1 Schermo)');
     if (input.shieldReduction) parts.push(`(−${input.shieldReduction} Scudo)`);
     if (prismArmorApplied) parts.push('(−2 Scudoprisma)');
     if (cappedByMaxDamage) parts.push(`(cap ${breakdown.maxDamageCap} PS)`);
     if (setDisguiseBroken) parts.push('(Fantasmanto rotto)');
-    if (setIceFaceBroken) parts.push('(Gelofaccia rotto)');
+    if (setIceFaceBroken) {
+      parts.push('(Gelofaccia rotto)');
+    } else if (nextIceFaceHp !== undefined) {
+      parts.push(`(Gelofaccia: ${nextIceFaceHp} PS rimasti)`);
+    }
     if (popDefenderAirBalloon) parts.push('(Palloncino scoppiato)');
     if (consumeDefenderWeaknessPolicy) parts.push('(Vulneropolizza attivata)');
 
@@ -2312,6 +2318,7 @@ export function resolveDamageRollWithDice(
     ...(breakdown.knockOffDefenderItem ? { knockOffDefenderItem: true } : {}),
     ...(setDisguiseBroken ? { setDisguiseBroken: true } : {}),
     ...(setIceFaceBroken ? { setIceFaceBroken: true } : {}),
+    ...(nextIceFaceHp !== undefined ? { nextIceFaceHp } : {}),
     ...(emergencyExit.triggerDefenderPivot
       ? { triggerDefenderPivot: true }
       : {}),
@@ -2665,8 +2672,12 @@ export function resolveMultiHitAttack(
     if (dmg.setDisguiseBroken) {
       currentDefender = { ...currentDefender, disguiseBroken: true };
     }
-    if (dmg.setIceFaceBroken) {
-      currentDefender = { ...currentDefender, iceFaceBroken: true };
+    if (dmg.nextIceFaceHp !== undefined || dmg.setIceFaceBroken) {
+      currentDefender = {
+        ...currentDefender,
+        ...(dmg.nextIceFaceHp !== undefined ? { iceFaceHp: dmg.nextIceFaceHp } : {}),
+        ...(dmg.setIceFaceBroken ? { iceFaceBroken: true, iceFaceHp: 0 } : {}),
+      };
     }
     if (dmg.popDefenderAirBalloon) {
       const popped: PokemonInstance = {
@@ -2703,7 +2714,11 @@ export function resolveMultiHitAttack(
 
     const notes: string[] = [];
     if (dmg.setDisguiseBroken) notes.push('Fantasmanto rotto');
-    if (dmg.setIceFaceBroken) notes.push('Gelofaccia rotto');
+    if (dmg.setIceFaceBroken) {
+      notes.push('Gelofaccia rotto');
+    } else if (dmg.nextIceFaceHp !== undefined) {
+      notes.push(`Gelofaccia (${dmg.nextIceFaceHp} PS rimasti)`);
+    }
     if (applied.absorbedBySubstitute) {
       notes.push(
         applied.substituteBroken

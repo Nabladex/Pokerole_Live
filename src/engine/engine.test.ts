@@ -24,16 +24,21 @@ import {
   checkStatusImmunityByAbility,
   getDefenderEffectiveAbilityForAttack,
   getEffectiveAbilityId,
+  getPowerAbilityStrengthBonus,
   getTypeRedirectAbility,
   hasTelepathyAbility,
   isImmuneToIndirectDamage,
   isImmuneToIntimidate,
   isImmuneToPowderMove,
   resolveEntryAbilityApplication,
+  resolveIceFaceShieldDamage,
+  resolvePostRollAbilityDamageModifiers,
   resolveStanceChangeBeforeMove,
   resolveStatChangeWithAbilities,
   shouldRestoreIceFace,
 } from './abilities';
+import { resolveCombatHitResolutionState } from '../services/roomHelpers/combat';
+import { cleanPokemonAfterBattle as cleanEncounterPokemonAfterBattle } from './encounters';
 import {
   aggregateMultiTargetOutcome,
   buildMultiKoReplacementQueue,
@@ -2388,7 +2393,7 @@ describe('alpha-1.1.S Blocco 1: Normalizzazione Abilità IT/EN, Strumenti, Mosse
       },
       typeChart,
     );
-    expect(techPool.abilityBonus).toBe(2);
+    expect(techPool.abilityBonus).toBe(1);
   });
 
   it('applies Life Orb (assorbisfera) and Rocky Helmet (bitorzolelmo) recoil in rollDamage', () => {
@@ -4091,7 +4096,7 @@ describe('alpha-2.2.S - Flusso Lotta Zero Clic', () => {
       rng: alwaysHitRng,
     });
     expect(r1.isContact).toBe(true);
-    expect(r1.attackerStatus).toBe('burn1');
+    expect(r1.attackerStatus).toBe('burn2');
     expect(r1.defenderStatus).toBe('poison');
     expect(r1.logs.length).toBeGreaterThanOrEqual(2);
 
@@ -5260,7 +5265,7 @@ describe('alpha-2.3.S Blocco B - Abilità Meccaniche Complete', () => {
     expect(mimRes.finalDamage).toBe(0);
     expect(mimRes.setDisguiseBroken).toBe(true);
 
-    // Gelofaccia
+    // Gelofaccia (2 Extra HP shield on Physical hits -> 4 rolled successes - 2 shield = 2 overflow)
     const eiscue = mkB({ abilityId: 'gelofaccia', iceFaceBroken: false, currentHp: 10 });
     const eisRes = rollDamage(
       {
@@ -5274,7 +5279,8 @@ describe('alpha-2.3.S Blocco B - Abilità Meccaniche Complete', () => {
       chart,
       () => 0.99,
     );
-    expect(eisRes.finalDamage).toBe(0);
+    expect(eisRes.finalDamage).toBe(2);
+    expect(eisRes.nextIceFaceHp).toBe(0);
     expect(eisRes.setIceFaceBroken).toBe(true);
     expect(shouldRestoreIceFace({ ...eiscue, iceFaceBroken: true }, 'hail')).toBe(true);
     expect(shouldRestoreIceFace({ ...eiscue, iceFaceBroken: true }, 'sunny')).toBe(false);
@@ -12908,10 +12914,10 @@ describe('Corebook v3.0 — Weather, Terrain, Environment & Status Modules', () 
       move: { category: 'Physical', isRanged: false },
       rng: () => 0.99,
     });
-    expect(contactStacked.attackerStatus).toBe('burn1');
+    expect(contactStacked.attackerStatus).toBe('burn2');
     expect(contactStacked.defenderStatus).toBe('poison');
 
-    // Escalate Burn 1 -> Burn 2 and Poison -> Badly Poisoned via inflictStatus
+    // Escalate Burn 1 + Burn 2 (Corpodifuoco) -> Burn 3 and Poison -> Badly Poisoned via inflictStatus
     const burnedAttacker = makeMon({
       statuses: [{ id: 'burn1', roundsElapsed: 0, treatmentSuccesses: 0 }],
     });
@@ -12923,14 +12929,14 @@ describe('Corebook v3.0 — Weather, Terrain, Environment & Status Modules', () 
       move: { category: 'Physical', isRanged: false },
       rng: () => 0.99,
     });
-    expect(contactBurnEsc.attackerStatus).toBe('burn1');
+    expect(contactBurnEsc.attackerStatus).toBe('burn2');
     const escalatedBurn = inflictStatus(
       burnedAttacker,
       normalSp,
       contactBurnEsc.attackerStatus!,
     );
     expect(escalatedBurn.applied).toBe(true);
-    expect(escalatedBurn.appliedId).toBe('burn2');
+    expect(escalatedBurn.appliedId).toBe('burn3');
 
     const escalatedPoison = inflictStatus(
       poisonedFlameDefender,
@@ -13936,6 +13942,580 @@ describe('Corebook ITA v3.0 alignment: turn tracker & multi-battle rules', () =>
   });
 });
 
+describe('Corebook v3.0 — Centralized Ability Damage Modifiers & Ice Face HP', () => {
+  const chart = typeChartData as unknown as TypeChart;
+
+  const mkSp = (
+    types: [PokemonType] | [PokemonType, PokemonType],
+    baseHp = 6,
+  ): PokemonSpecies => ({
+    id: `sp-${types.join('-').toLowerCase()}`,
+    dexNumber: 1,
+    name: 'TestSp',
+    types,
+    baseHp,
+    attributes: {
+      strength: { min: 1, max: 5 },
+      dexterity: { min: 1, max: 5 },
+      vitality: { min: 1, max: 5 },
+      special: { min: 1, max: 5 },
+      insight: { min: 1, max: 5 },
+    },
+    abilities: ['none'],
+    evolutiveStage: 'Final',
+    suggestedRank: 'standard',
+    evolutionInfoIt: '',
+    heightM: 1,
+    weightKg: 10,
+    descriptionIt: '',
+    learnset: [],
+  });
+
+  const mkMon = (overrides: Partial<PokemonInstance> = {}): PokemonInstance => ({
+    instanceId: 'mon-1',
+    speciesId: 'sp-normal',
+    nickname: 'Tester',
+    rank: 'standard',
+    abilityId: 'none',
+    nature: 'Docile',
+    attributes: {
+      strength: 3,
+      dexterity: 2,
+      vitality: 2,
+      special: 3,
+      insight: 2,
+    },
+    socialAttributes: { tough: 1, cool: 1, beauty: 1, cute: 1, clever: 1 },
+    skills: { brawl: 2, channel: 2, clash: 1, evasion: 1, alert: 1 },
+    currentHp: 8,
+    currentWill: 5,
+    trainingPoints: 0,
+    happiness: 2,
+    loyalty: 2,
+    knownMoveIds: [],
+    statuses: [],
+    ...overrides,
+  });
+
+  const mkMove = (overrides: Partial<MoveData> = {}): MoveData => ({
+    id: 'test-move',
+    nameIt: 'Mossa Test',
+    name: 'Test Move',
+    type: 'Normal',
+    category: 'Physical',
+    power: 3,
+    accuracyAttributes: ['dexterity'],
+    accuracySkills: ['brawl'],
+    damageAttributes: ['strength'],
+    target: 'single',
+    isRanged: false,
+    isLethal: false,
+    effectIt: '',
+    ...overrides,
+  });
+
+  const alwaysSixRng = () => 0.99; // Every die rolls 6 (success)
+  const alwaysOneRng = () => 0.01; // Every die rolls 1 (0 successes -> 1 base damage)
+
+  it('applies all 8 flat final-damage abilities post-roll without mutating calculateDamagePool dice pools', () => {
+    const attacker = mkMon({ nickname: 'Att' });
+    const attSp = mkSp(['Normal']);
+    const defSp = mkSp(['Normal'], 6); // maxHp = 6 + 2 = 8
+
+    const cases: Array<{
+      name: string;
+      abilityId: string;
+      move: MoveData;
+      defenderOverrides?: Partial<PokemonInstance>;
+      expectedDelta: number;
+      expectedTag: string;
+    }> = [
+      {
+        name: 'Foltopelo (Physical -2)',
+        abilityId: 'foltopelo',
+        move: mkMove({ type: 'Normal', category: 'Physical', power: 3 }),
+        expectedDelta: -2,
+        expectedTag: '(−2 Foltopelo)',
+      },
+      {
+        name: 'Geloscaglie (Special -2)',
+        abilityId: 'geloscaglie',
+        move: mkMove({ type: 'Normal', category: 'Special', power: 3 }),
+        expectedDelta: -2,
+        expectedTag: '(−2 Geloscaglie)',
+      },
+      {
+        name: 'Morbidone (ranged Physical -2)',
+        abilityId: 'morbidone',
+        move: mkMove({ type: 'Normal', category: 'Physical', power: 3, isRanged: true }),
+        expectedDelta: -2,
+        expectedTag: '(−2 Morbidone)',
+      },
+      {
+        name: 'Morbidone (Special Fire +2)',
+        abilityId: 'morbidone',
+        move: mkMove({ type: 'Fire', category: 'Special', power: 3, isRanged: true }),
+        expectedDelta: 2,
+        expectedTag: '(+2 Morbidone Fuoco)',
+      },
+      {
+        name: 'Grassospesso (Fire -1)',
+        abilityId: 'grassospesso',
+        move: mkMove({ type: 'Fire', category: 'Special', power: 3 }),
+        expectedDelta: -1,
+        expectedTag: '(−1 Grassospesso)',
+      },
+      {
+        name: 'Grassospesso (Ice -1)',
+        abilityId: 'grassospesso',
+        move: mkMove({ type: 'Ice', category: 'Special', power: 3 }),
+        expectedDelta: -1,
+        expectedTag: '(−1 Grassospesso)',
+      },
+      {
+        name: 'Multisquame (full HP -1)',
+        abilityId: 'multisquame',
+        move: mkMove({ type: 'Normal', category: 'Physical', power: 3 }),
+        defenderOverrides: { currentHp: 8 },
+        expectedDelta: -1,
+        expectedTag: '(−1 Multisquame)',
+      },
+      {
+        name: 'Antifuoco (Fire -2)',
+        abilityId: 'antifuoco',
+        move: mkMove({ type: 'Fire', category: 'Special', power: 3 }),
+        expectedDelta: -2,
+        expectedTag: '(−2 Antifuoco)',
+      },
+      {
+        name: 'Pellearsa (Fire +1)',
+        abilityId: 'pellearsa',
+        move: mkMove({ type: 'Fire', category: 'Special', power: 3 }),
+        expectedDelta: 1,
+        expectedTag: '(+1 Pellearsa)',
+      },
+      {
+        name: 'Sale Purificante (Ghost -3)',
+        abilityId: 'sale-purificante',
+        move: mkMove({ type: 'Ghost', category: 'Special', power: 3 }),
+        expectedDelta: -3,
+        expectedTag: '(−3 Sale Purificante)',
+      },
+    ];
+
+    for (const tc of cases) {
+      // Use Psychic defender for Ghost test so Ghost isn't immune vs Normal
+      const targetSp = tc.move.type === 'Ghost' ? mkSp(['Fairy'], 6) : defSp;
+      const neutralDef = mkMon({ abilityId: 'none', currentHp: 8, ...tc.defenderOverrides });
+      const abilityDef = mkMon({
+        abilityId: tc.abilityId,
+        currentHp: 8,
+        ...tc.defenderOverrides,
+      });
+
+      const basePool = calculateDamagePool(
+        {
+          attacker,
+          attackerSpecies: attSp,
+          defender: neutralDef,
+          defenderSpecies: targetSp,
+          move: tc.move,
+          defenseMode: 'videogame',
+        },
+        chart,
+      );
+      const abPool = calculateDamagePool(
+        {
+          attacker,
+          attackerSpecies: attSp,
+          defender: abilityDef,
+          defenderSpecies: targetSp,
+          move: tc.move,
+          defenseMode: 'videogame',
+        },
+        chart,
+      );
+
+      // Dice pool, defense, and abilityBonus must remain completely unchanged
+      expect(abPool.finalDicePool, tc.name).toBe(basePool.finalDicePool);
+      expect(abPool.targetDefenseValue, tc.name).toBe(basePool.targetDefenseValue);
+      expect(abPool.abilityBonus, tc.name).toBe(basePool.abilityBonus);
+
+      const baseRoll = rollDamage(
+        {
+          attacker,
+          attackerSpecies: attSp,
+          defender: neutralDef,
+          defenderSpecies: targetSp,
+          move: tc.move,
+          defenseMode: 'videogame',
+        },
+        chart,
+        alwaysSixRng,
+      );
+      const abRoll = rollDamage(
+        {
+          attacker,
+          attackerSpecies: attSp,
+          defender: abilityDef,
+          defenderSpecies: targetSp,
+          move: tc.move,
+          defenseMode: 'videogame',
+        },
+        chart,
+        alwaysSixRng,
+      );
+
+      expect(abRoll.finalDamage, tc.name).toBe(
+        Math.max(0, baseRoll.finalDamage + tc.expectedDelta),
+      );
+      expect(abRoll.formulaSummaryText, tc.name).toContain(tc.expectedTag);
+
+      // Mold Breaker (rompiforma) bypasses all 8 defensive abilities
+      const mbRoll = rollDamage(
+        {
+          attacker: mkMon({ abilityId: 'rompiforma' }),
+          attackerSpecies: attSp,
+          defender: abilityDef,
+          defenderSpecies: targetSp,
+          move: tc.move,
+          defenseMode: 'videogame',
+        },
+        chart,
+        alwaysSixRng,
+      );
+      expect(mbRoll.finalDamage, `${tc.name} (Mold Breaker)`).toBe(baseRoll.finalDamage);
+      expect(mbRoll.formulaSummaryText, `${tc.name} (Mold Breaker)`).not.toContain(
+        tc.expectedTag,
+      );
+    }
+
+    // Clamping at 0 when post-roll reduction exceeds rolled damage
+    const clampedRoll = rollDamage(
+      {
+        attacker,
+        attackerSpecies: attSp,
+        defender: mkMon({ abilityId: 'foltopelo' }),
+        defenderSpecies: defSp,
+        move: mkMove({ type: 'Normal', category: 'Physical', power: 3 }),
+        defenseMode: 'videogame',
+      },
+      chart,
+      alwaysOneRng, // 1 base damage - 2 Foltopelo -> 0
+    );
+    expect(clampedRoll.finalDamage).toBe(0);
+
+    // Multisquame does not trigger when below full HP
+    const damagedMultiscale = resolvePostRollAbilityDamageModifiers({
+      attacker,
+      defender: mkMon({ abilityId: 'multisquame', currentHp: 7 }),
+      moveCategory: 'Physical',
+      effectiveMoveType: 'Normal',
+      defenderCurrentHp: 7,
+      defenderMaxHp: 8,
+    });
+    expect(damagedMultiscale.delta).toBe(0);
+    expect(damagedMultiscale.tags).toEqual([]);
+
+    // Morbidone on Physical Fire move applies both -2 Physical and +2 Fire (net 0)
+    const fluffyPhysFire = resolvePostRollAbilityDamageModifiers({
+      attacker,
+      defender: mkMon({ abilityId: 'morbidone' }),
+      moveCategory: 'Physical',
+      effectiveMoveType: 'Fire',
+    });
+    expect(fluffyPhysFire.delta).toBe(0);
+    expect(fluffyPhysFire.tags).toEqual(['(−2 Morbidone)', '(+2 Morbidone Fuoco)']);
+  });
+
+  it('scales Macroforza and Forzapura Strength bonus by rank (+1 starter-advanced, +2 expert-champion)', () => {
+    expect(getPowerAbilityStrengthBonus('starter')).toBe(1);
+    expect(getPowerAbilityStrengthBonus('rookie')).toBe(1);
+    expect(getPowerAbilityStrengthBonus('standard')).toBe(1);
+    expect(getPowerAbilityStrengthBonus('advanced')).toBe(1);
+    expect(getPowerAbilityStrengthBonus('expert')).toBe(2);
+    expect(getPowerAbilityStrengthBonus('ace')).toBe(2);
+    expect(getPowerAbilityStrengthBonus('master')).toBe(2);
+    expect(getPowerAbilityStrengthBonus('champion')).toBe(2);
+
+    const sp = mkSp(['Normal']);
+    const defender = mkMon();
+    const move = mkMove({ category: 'Physical', power: 2 });
+
+    for (const abilityId of ['macroforza', 'forzapura'] as const) {
+      for (const [rank, expectedBonus] of [
+        ['starter', 1],
+        ['advanced', 1],
+        ['expert', 2],
+        ['champion', 2],
+      ] as const) {
+        const attacker = mkMon({
+          abilityId,
+          rank,
+          attributes: { strength: 3, dexterity: 2, vitality: 2, special: 2, insight: 2 },
+        });
+        const pool = calculateDamagePool(
+          {
+            attacker,
+            attackerSpecies: sp,
+            defender,
+            defenderSpecies: sp,
+            move,
+            defenseMode: 'videogame',
+          },
+          chart,
+        );
+        expect(pool.attackStatValue, `${abilityId} @ ${rank}`).toBe(3 + expectedBonus);
+      }
+    }
+  });
+
+  it('adds exactly +1 Extra Die for Tecnico, Ferromascella, and Affilama', () => {
+    const sp = mkSp(['Water']); // non-STAB for Normal/Dark/Grass
+    const defender = mkMon();
+
+    const techPool = calculateDamagePool(
+      {
+        attacker: mkMon({ abilityId: 'tecnico' }),
+        attackerSpecies: sp,
+        defender,
+        defenderSpecies: sp,
+        move: mkMove({ type: 'Normal', power: 2 }),
+        defenseMode: 'videogame',
+      },
+      chart,
+    );
+    expect(techPool.abilityBonus).toBe(1);
+
+    const jawPool = calculateDamagePool(
+      {
+        attacker: mkMon({ abilityId: 'ferromascella' }),
+        attackerSpecies: sp,
+        defender,
+        defenderSpecies: sp,
+        move: mkMove({ type: 'Dark', power: 3, isBite: true }),
+        defenseMode: 'videogame',
+      },
+      chart,
+    );
+    expect(jawPool.abilityBonus).toBe(1);
+
+    const sharpPool = calculateDamagePool(
+      {
+        attacker: mkMon({ abilityId: 'affilama' }),
+        attackerSpecies: sp,
+        defender,
+        defenderSpecies: sp,
+        move: mkMove({ type: 'Grass', power: 3, isCutter: true }),
+        defenseMode: 'videogame',
+      },
+      chart,
+    );
+    expect(sharpPool.abilityBonus).toBe(1);
+  });
+
+  it('inflicts burn2 for Corpodifuoco and respects burn2 immunities', () => {
+    const defender = mkMon({ nickname: 'Magcargo', abilityId: 'corpodifuoco' });
+    const normalAttacker = mkMon({ nickname: 'Bidoof', abilityId: 'none' });
+    const waterVeilAttacker = mkMon({ nickname: 'Wailmer', abilityId: 'idrovelo' });
+
+    const res = resolveContactStatusAbilities({
+      attacker: normalAttacker,
+      defender,
+      attackerTypes: ['Normal'],
+      defenderTypes: ['Fire'],
+      move: { category: 'Physical', isRanged: false },
+      rng: alwaysSixRng,
+    });
+    expect(res.attackerStatus).toBe('burn2');
+    expect(res.logs.some((l) => l.includes('Bruciatura di 2° Grado'))).toBe(true);
+
+    // Fire-type immunity to burn2
+    const fireImmune = resolveContactStatusAbilities({
+      attacker: normalAttacker,
+      defender,
+      attackerTypes: ['Fire'],
+      defenderTypes: ['Fire'],
+      move: { category: 'Physical', isRanged: false },
+      rng: alwaysSixRng,
+    });
+    expect(fireImmune.attackerStatus).toBeNull();
+
+    // Idrovelo (Water Veil) immunity to burn2
+    const abilityImmune = resolveContactStatusAbilities({
+      attacker: waterVeilAttacker,
+      defender,
+      attackerTypes: ['Water'],
+      defenderTypes: ['Fire'],
+      move: { category: 'Physical', isRanged: false },
+      rng: alwaysSixRng,
+    });
+    expect(abilityImmune.attackerStatus).toBeNull();
+  });
+
+  it('tracks Gelofaccia 2 Extra HP shield across hits, overflow, Hail restore, and post-battle cleanup', () => {
+    const attSp = mkSp(['Fight']);
+    const defSp = mkSp(['Ice'], 6);
+    const eiscue = mkMon({
+      nickname: 'Eiscue',
+      abilityId: 'gelofaccia',
+      currentHp: 8,
+    });
+
+    // 1. Direct helper: 1 damage absorbed without breaking -> 1 HP left
+    const hit1Direct = resolveIceFaceShieldDamage(eiscue, 1, 'Physical');
+    expect(hit1Direct.triggered).toBe(true);
+    expect(hit1Direct.absorbedDamage).toBe(1);
+    expect(hit1Direct.overflowDamage).toBe(0);
+    expect(hit1Direct.remainingShieldHp).toBe(1);
+    expect(hit1Direct.broken).toBe(false);
+
+    // 2. rollDamage with 1 incoming damage (alwaysOneRng -> 1 base damage, neutral Normal move)
+    const hit1Roll = rollDamage(
+      {
+        attacker: mkMon({ abilityId: 'none' }),
+        attackerSpecies: mkSp(['Normal']),
+        defender: eiscue,
+        defenderSpecies: defSp,
+        move: mkMove({ type: 'Normal', category: 'Physical', power: 2 }),
+        defenseMode: 'videogame',
+      },
+      chart,
+      alwaysOneRng,
+    );
+    expect(hit1Roll.finalDamage).toBe(0);
+    expect(hit1Roll.nextIceFaceHp).toBe(1);
+    expect(hit1Roll.setIceFaceBroken).toBeUndefined();
+
+    // 3. Second 1-damage hit breaks Gelofaccia with 0 overflow
+    const eiscueAfterHit1: PokemonInstance = {
+      ...eiscue,
+      iceFaceHp: hit1Roll.nextIceFaceHp,
+    };
+    const hit2Roll = rollDamage(
+      {
+        attacker: mkMon({ abilityId: 'none' }),
+        attackerSpecies: mkSp(['Normal']),
+        defender: eiscueAfterHit1,
+        defenderSpecies: defSp,
+        move: mkMove({ type: 'Normal', category: 'Physical', power: 2 }),
+        defenseMode: 'videogame',
+      },
+      chart,
+      alwaysOneRng,
+    );
+    expect(hit2Roll.finalDamage).toBe(0);
+    expect(hit2Roll.nextIceFaceHp).toBe(0);
+    expect(hit2Roll.setIceFaceBroken).toBe(true);
+
+    // 4. 3-damage hit on intact 2-HP Ice Face carries over 1 overflow damage and breaks
+    // Strength 3 + Power 2 - Defense 2 = 3 dice -> 3 successes with alwaysSixRng (non-STAB Normal)
+    const overflowRoll = rollDamage(
+      {
+        attacker: mkMon({ abilityId: 'none' }),
+        attackerSpecies: attSp,
+        defender: eiscue,
+        defenderSpecies: defSp,
+        move: mkMove({ type: 'Normal', category: 'Physical', power: 2 }),
+        defenseMode: 'videogame',
+      },
+      chart,
+      alwaysSixRng,
+    );
+    expect(overflowRoll.rolledSuccesses).toBe(3);
+    expect(overflowRoll.finalDamage).toBe(1);
+    expect(overflowRoll.nextIceFaceHp).toBe(0);
+    expect(overflowRoll.setIceFaceBroken).toBe(true);
+
+    // 5. Hail restores Ice Face to 2 HP via shouldRestoreIceFace and resolveCombatHitResolutionState
+    const brokenEiscue: PokemonInstance = {
+      ...eiscue,
+      iceFaceBroken: true,
+      iceFaceHp: 0,
+    };
+    expect(shouldRestoreIceFace(brokenEiscue, 'hail')).toBe(true);
+    expect(shouldRestoreIceFace(eiscueAfterHit1, 'hail')).toBe(true);
+    expect(shouldRestoreIceFace({ ...eiscue, iceFaceHp: 2, iceFaceBroken: false }, 'hail')).toBe(
+      false,
+    );
+
+    const hailRes = resolveCombatHitResolutionState({
+      arena: {
+        round: 1,
+        attackerModifiers: {},
+        defenderModifiers: {},
+        combatLog: [],
+      } as unknown as import('../types').ArenaState,
+      weather: 'none',
+      payload: {
+        defenderPokemon: brokenEiscue,
+        weather: 'hail',
+      },
+    });
+    expect(hailRes.defenderPokemon?.iceFaceBroken).toBe(false);
+    expect(hailRes.defenderPokemon?.iceFaceHp).toBe(2);
+
+    // 6. cleanPokemonAfterBattle deletes iceFaceHp (both capture.ts and encounters.ts)
+    const cleanedCapture = cleanPokemonAfterBattle({
+      ...eiscue,
+      iceFaceBroken: true,
+      iceFaceHp: 1,
+    });
+    expect(cleanedCapture.iceFaceBroken).toBeUndefined();
+    expect(cleanedCapture.iceFaceHp).toBeUndefined();
+    expect('iceFaceHp' in cleanedCapture).toBe(false);
+
+    const cleanedEncounter = cleanEncounterPokemonAfterBattle({
+      ...eiscue,
+      iceFaceBroken: false,
+      iceFaceHp: 1,
+    });
+    expect(cleanedEncounter.iceFaceBroken).toBeUndefined();
+    expect(cleanedEncounter.iceFaceHp).toBeUndefined();
+    expect('iceFaceHp' in cleanedEncounter).toBe(false);
+  });
+
+  it('keeps existing Antiproiettile behavior intact without regression', () => {
+    const attacker = mkMon();
+    const attSp = mkSp(['Ghost']);
+    const defSp = mkSp(['Normal']);
+    const bulletMove = mkMove({
+      id: 'palla-ombra',
+      nameIt: 'Palla Ombra',
+      type: 'Ghost',
+      category: 'Special',
+      power: 3,
+      isRanged: true,
+    });
+
+    const basePool = calculateDamagePool(
+      {
+        attacker,
+        attackerSpecies: attSp,
+        defender: mkMon({ abilityId: 'none' }),
+        defenderSpecies: mkSp(['Fairy']),
+        move: bulletMove,
+        defenseMode: 'videogame',
+      },
+      chart,
+    );
+    const bulletPool = calculateDamagePool(
+      {
+        attacker,
+        attackerSpecies: attSp,
+        defender: mkMon({ abilityId: 'antiproiettile' }),
+        defenderSpecies: mkSp(['Fairy']),
+        move: bulletMove,
+        defenseMode: 'videogame',
+      },
+      chart,
+    );
+    expect(bulletPool.abilityBonus).toBe(basePool.abilityBonus - 1);
+    expect(bulletPool.finalDicePool).toBe(Math.max(0, basePool.finalDicePool - 1));
+    expect(defSp.types).toEqual(['Normal']);
+  });
+});
+
 describe('Corebook v3.0 ITA Unified Transformation Combat Resolver & Dynamic Stat Caps', () => {
   it('models Morfosintonia Levels 1-5 with Scegli uno tra: choices on 1-4 and Level 5 Sempre Insieme Noi without altering dot thresholds', () => {
     expect(MORPHOSYNCHRO_LEVELS).toHaveLength(5);
@@ -14392,7 +14972,7 @@ describe('Corebook v3.0 ITA Unified Transformation Combat Resolver & Dynamic Sta
     // 10 base + 2 Huge Power = 12 (within Champion cap 12!)
     expect(champDmg.attackStatValue).toBe(12);
 
-    // Mega-Evolved lifts the 10 cap completely (e.g. 11 base + 2 buff + 2 Huge Power = 15)
+    // Mega-Evolved lifts the 10 cap completely (e.g. 11 base + 2 buff + 1 Huge Power at Standard rank = 14)
     const megaMon = {
       ...standardMon,
       attributes: { ...standardMon.attributes, strength: 11 },
@@ -14419,8 +14999,8 @@ describe('Corebook v3.0 ITA Unified Transformation Combat Resolver & Dynamic Sta
       },
       typeChart,
     );
-    // 11 base + 2 buff + 2 Huge Power = 15 (uncapped by Mega!)
-    expect(megaDmg.attackStatValue).toBe(15);
+    // 11 base + 2 buff + 1 Huge Power (Standard rank) = 14 (uncapped by Mega!)
+    expect(megaDmg.attackStatValue).toBe(14);
 
     // Unified resolver summary check
     const mods = resolveTransformationCombatModifiers({

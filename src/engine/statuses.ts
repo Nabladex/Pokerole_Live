@@ -903,7 +903,7 @@ export interface ResolveContactStatusAbilitiesResult {
 /**
  * Corebook v3.0 ITA [p. 88]:
  * Resolves real Chance Dice rolls for contact status abilities:
- * - Defender → Attacker: Corpodifuoco (burn1), Velenopunto (poison), Statico (paralysis),
+ * - Defender → Attacker: Corpodifuoco (burn2), Velenopunto (poison), Statico (paralysis),
  *   Spargispora (random paralysis/poison/sleep, ignored by Grass or Copricapo).
  * - Attacker → Defender: Velentocco (poison, 2 chance dice).
  * Respects type and ability immunities while allowing status stacking and Burn/Poison escalation.
@@ -936,12 +936,12 @@ export function resolveContactStatusAbilities(
   if (defenderAb === 'flame-body') {
     const roll = rollChanceDice(3, rng);
     if (roll.triggered) {
-      const abImm = checkStatusImmunityByAbility(input.attacker, 'burn1');
-      if (!isTargetImmuneToStatusByType(input.attackerTypes, 'burn1') && !abImm.immune) {
-        attackerStatus = 'burn1';
+      const abImm = checkStatusImmunityByAbility(input.attacker, 'burn2');
+      if (!isTargetImmuneToStatusByType(input.attackerTypes, 'burn2') && !abImm.immune) {
+        attackerStatus = 'burn2';
         defenderAbilityTriggered = 'Corpodifuoco';
         logs.push(
-          `Corpodifuoco (${input.defender.nickname}): ${input.attacker.nickname} subisce Bruciatura 1!`,
+          `Corpodifuoco (${input.defender.nickname}): ${input.attacker.nickname} subisce Bruciatura di 2° Grado!`,
         );
       } else {
         logs.push(
