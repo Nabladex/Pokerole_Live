@@ -1,4 +1,5 @@
 import {
+  RANK_CONFIGS,
   buildBattleVictorySummary,
   findNpcTrainerForPokemon,
   getAliveNpcTeamPokemon,
@@ -15,6 +16,7 @@ import type {
   NpcTrainer,
   PokemonInstance,
   PokemonSpecies,
+  RankId,
   StatModifiers,
   WeatherId,
 } from '../../types';
@@ -189,34 +191,62 @@ export function computeVictoryCandidate(params: {
     lastCapturedWildInfo,
   } = params;
 
-  const participantIds = new Set<string>();
+  const getHighestRank = (
+    mons: readonly PokemonInstance[],
+  ): RankId | undefined => {
+    let best: RankId | undefined;
+    let bestTier = -1;
+    for (const m of mons) {
+      const tier = RANK_CONFIGS[m.rank]?.tier;
+      if (tier !== undefined && tier > bestTier) {
+        bestTier = tier;
+        best = m.rank;
+      }
+    }
+    return best;
+  };
+
+  const participantMap = new Map<string, PokemonInstance>();
   for (const entry of turnEntries) {
     if (entry.entityKind === 'trainer' || entry.side !== 'players') continue;
     if (isLive) {
       const c = roomCombatants.find((rc) => rc.refId === entry.refId);
-      if (c && c.ownerId !== 'wild') participantIds.add(c.pokemon.instanceId);
+      if (c && c.ownerId !== 'wild') {
+        participantMap.set(c.pokemon.instanceId, c.pokemon);
+      }
     } else {
       const p = team.find((tp) => tp.instanceId === entry.refId);
-      if (p) participantIds.add(p.instanceId);
+      if (p) participantMap.set(p.instanceId, p);
     }
   }
   if (isLive) {
     if (attackerCombatant && attackerCombatant.ownerId !== 'wild') {
-      participantIds.add(attackerCombatant.pokemon.instanceId);
+      participantMap.set(
+        attackerCombatant.pokemon.instanceId,
+        attackerCombatant.pokemon,
+      );
     }
     if (defenderCombatant && defenderCombatant.ownerId !== 'wild') {
-      participantIds.add(defenderCombatant.pokemon.instanceId);
+      participantMap.set(
+        defenderCombatant.pokemon.instanceId,
+        defenderCombatant.pokemon,
+      );
     }
   } else {
-    if (attacker && !attacker.isWild) participantIds.add(attacker.instanceId);
-    if (defender && !defender.isWild) participantIds.add(defender.instanceId);
-  }
-  if (participantIds.size === 0 && !isLive) {
-    for (const p of team) {
-      if (p.currentHp > 0) participantIds.add(p.instanceId);
+    if (attacker && !attacker.isWild) {
+      participantMap.set(attacker.instanceId, attacker);
+    }
+    if (defender && !defender.isWild) {
+      participantMap.set(defender.instanceId, defender);
     }
   }
-  const participantList = Array.from(participantIds);
+  if (participantMap.size === 0 && !isLive) {
+    for (const p of team) {
+      if (p.currentHp > 0) participantMap.set(p.instanceId, p);
+    }
+  }
+  const participantList = Array.from(participantMap.keys());
+  const participantRank = getHighestRank(Array.from(participantMap.values()));
 
   // 1. NPC battle victory: all Pokémon in activeNpcTrainer.team are KO
   if (
@@ -225,12 +255,18 @@ export function computeVictoryCandidate(params: {
     activeNpcTrainer.team.every((p) => p.currentHp <= 0)
   ) {
     const key = `npc:${activeNpcTrainer.id}:${activeNpcTrainer.team.map((p) => p.instanceId).join(',')}`;
+    const strongestOpponentRank =
+      getHighestRank(activeNpcTrainer.team) ?? activeNpcTrainer.rank;
     return {
       key,
       summary: buildBattleVictorySummary({
         encounterKind: 'npc',
         npcTrainer: activeNpcTrainer,
         participantPokemonIds: participantList,
+        participantRank,
+        strongestOpponentRank,
+        opponentCount: activeNpcTrainer.team.length,
+        outcome: 'won',
         grantVictory: true,
       }),
       reasonLabel: `Squadra di ${activeNpcTrainer.name} sconfitta`,
@@ -302,6 +338,10 @@ export function computeVictoryCandidate(params: {
           encounterKind: 'wild',
           isBossOrAlphaWild,
           participantPokemonIds: participantList,
+          participantRank,
+          strongestOpponentRank: getHighestRank(wildOpponents),
+          opponentCount: Math.max(1, ids.length),
+          outcome: 'won',
           grantVictory: true,
         }),
         reasonLabel: lastCapturedWildInfo
