@@ -407,7 +407,7 @@ function resolveEffectiveMaxHpForPokemon(
       ? knownBaseMaxHp
       : species
         ? species.baseHp +
-          pokemon.attributes.vitality +
+          (pokemon.attributes?.vitality ?? 1) +
           (pokemon.isAlpha ? 2 : 0) +
           (pokemon.vitaminHpBonus ?? 0) +
           (RANK_CONFIGS[pokemon.rank] ?? RANK_CONFIGS.starter).flatStatBonus
@@ -518,7 +518,7 @@ function turnBannerToneMeta(
       return {
         containerClass:
           'border-2 border-[var(--pr-accent-emerald)]/75 bg-[var(--pr-accent-emerald)]/10',
-        badgeClass: 'bg-[var(--pr-accent-emerald)] text-white',
+        badgeClass: 'bg-[var(--pr-accent-emerald)] text-[var(--pr-on-emerald)]',
         badgeLabel: isResolveHit ? '⚡ RISOLVI COLPO' : '🎯 TOCCA A TE!',
       };
     case 'round_end':
@@ -532,7 +532,7 @@ function turnBannerToneMeta(
       return {
         containerClass:
           'border-2 border-[var(--pr-accent-gold)]/75 bg-[var(--pr-accent-gold)]/12',
-        badgeClass: 'bg-[var(--pr-accent-gold)] text-white',
+        badgeClass: 'bg-[var(--pr-accent-gold)] text-[#141923]',
         badgeLabel: '⚠️ STATO BLOCCANTE',
       };
     case 'paused':
@@ -649,7 +649,7 @@ function HudCard({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 flex-wrap items-center gap-1.5">
           {isActiveTurn && (
-            <span className="inline-flex items-center gap-1 rounded-md bg-[var(--pr-accent-emerald)] px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wide text-white">
+            <span className="inline-flex items-center gap-1 rounded-md bg-[var(--pr-accent-emerald)] px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wide text-[var(--pr-on-emerald)]">
               ▶ DI TURNO
             </span>
           )}
@@ -809,16 +809,19 @@ function HudCard({
             </span>
           </span>
         )}
-        {pokemon.statuses.map((st) => (
-          <span
-            key={st.id}
-            title={STATUS_LABELS_IT[st.id]}
-            className="inline-flex items-center gap-1 rounded-md border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/15 px-1.5 py-0.5 text-[11px] font-bold text-[var(--pr-accent-gold)]"
-          >
-            <StatusIcon status={st.id} size={12} className="shrink-0" />
-            {STATUS_SHORT[st.id]}
-          </span>
-        ))}
+        {(pokemon.statuses ?? []).map((st) => {
+          const statusLabel = STATUS_LABELS_IT[st.id] ?? st.id;
+          return (
+            <span
+              key={st.id}
+              title={statusLabel}
+              className="inline-flex items-center gap-1 rounded-md border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/15 px-1.5 py-0.5 text-[11px] font-bold text-[var(--pr-accent-gold)]"
+            >
+              <StatusIcon status={st.id} size={12} className="shrink-0" />
+              {STATUS_SHORT[st.id] ?? statusLabel}
+            </span>
+          );
+        })}
         {pokemon.flinched && (
           <span className="inline-flex items-center gap-1 rounded-md border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/15 px-1.5 py-0.5 text-[11px] font-bold text-[var(--pr-accent-gold)]">
             <StatusIcon status="flinch" size={12} className="shrink-0" />
@@ -1017,8 +1020,10 @@ function getRedirectionBadgesForSlot(
   redirections: TargetRedirectionEffect[],
 ): Array<{ label: string; className: string }> {
   const badges: Array<{ label: string; className: string }> = [];
+  const seenKinds = new Set<TargetRedirectionEffect['kind']>();
   for (const r of redirections) {
-    if (r.refId !== refId) continue;
+    if (r.refId !== refId || seenKinds.has(r.kind)) continue;
+    seenKinds.add(r.kind);
     if (r.kind === 'follow_me') {
       badges.push({
         label: '📣 Sonoqui',
@@ -1114,15 +1119,20 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
   const [panel, setPanel] = useState<Panel>(null);
   const [teamSide, setTeamSide] = useState<Side>('attacker');
   const [bagTargetRefId, setBagTargetRefId] = useState<string>('');
-  const [bagFeedback, setBagFeedback] = useState<string | null>(null);
+  const [bagFeedbackState, setBagFeedbackState] = useState<{
+    scopeKey: string;
+    message: string;
+  } | null>(null);
   const [multiHitSelection, setMultiHitSelection] = useState<{
-    moveId: string | null;
+    key: string;
     count: number;
   } | null>(null);
   const [lastHandledReqKey, setLastHandledReqKey] = useState<string | null>(
     null,
   );
-  const [showHitExceptions, setShowHitExceptions] = useState(false);
+  const [hitExceptionsOpenScope, setHitExceptionsOpenScope] = useState<
+    string | null
+  >(null);
   const [playerMultiKoSelectionState, setPlayerMultiKoSelectionState] =
     useState<{ scopeKey: string; selections: Record<string, string> }>({
       scopeKey: '',
@@ -1220,8 +1230,9 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
     1,
     p.selectedMove ? detectMoveMultiHit(p.selectedMove) : 1,
   );
+  const multiHitKey = `${p.attackerRefId ?? ''}:${p.activeMoveId}`;
   const rawMultiHitCount =
-    multiHitSelection?.moveId === p.activeMoveId
+    multiHitSelection?.key === multiHitKey
       ? multiHitSelection.count
       : selectedMoveMaxHits > 1
         ? selectedMoveMaxHits
@@ -1230,6 +1241,12 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
     1,
     Math.min(selectedMoveMaxHits, rawMultiHitCount),
   );
+  const hitExceptionsScopeKey = `${p.arena.round}:${p.attackerRefId ?? ''}:${p.activeMoveId}:${
+    p.accuracyResult
+      ? `${p.accuracyResult.diceRoll.dice.join(',')}:${p.accuracyResult.netSuccesses}`
+      : 'none'
+  }`;
+  const showHitExceptions = hitExceptionsOpenScope === hitExceptionsScopeKey;
 
   // Keep bag target pointing at a valid Pokémon in the player's own team
   const effectiveBagTargetRefId = useMemo(() => {
@@ -1247,6 +1264,12 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
     }
     return p.ownTeam[0]?.refId ?? '';
   }, [bagTargetRefId, p.ownTeam, p.attackerRefId]);
+  const bagFeedbackScopeKey = `${p.arena.round}:${effectiveBagTargetRefId}`;
+  const bagFeedback =
+    effectiveBagTargetRefId &&
+    bagFeedbackState?.scopeKey === bagFeedbackScopeKey
+      ? bagFeedbackState.message
+      : null;
 
   const togglePanel = (next: Exclude<Panel, null>) =>
     setPanel((cur) => (cur === next ? null : next));
@@ -1276,7 +1299,7 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
   const isAttackerGigamax = attackerTransform?.kind === 'gigamax';
 
   const moves = useMemo(
-    () => p.attacker?.knownMoveIds ?? [],
+    () => Array.from(new Set(p.attacker?.knownMoveIds ?? [])),
     [p.attacker?.knownMoveIds],
   );
   const knownMovesData = useMemo(
@@ -1382,7 +1405,7 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
         p.data.speciesMap,
         targetTransform,
       );
-      for (const id of pk.knownMoveIds) {
+      for (const id of Array.from(new Set(pk.knownMoveIds ?? []))) {
         const mv = p.data.movesMap[id];
         if (!mv) continue;
         const pr = canUseMoveAsPriorityReaction(
@@ -1756,7 +1779,9 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
       targetImmune?: boolean;
       immuneReason?: string;
     }> = [];
-    for (const id of pendingDefenderPokemon.knownMoveIds) {
+    for (const id of Array.from(
+      new Set(pendingDefenderPokemon.knownMoveIds ?? []),
+    )) {
       const m = p.data.movesMap[id];
       if (!m) continue;
       const pr = canUseMoveAsPriorityReaction(
@@ -1822,6 +1847,10 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
   const activeTargetIdSet = useMemo(
     () => new Set(activeTargetIds),
     [activeTargetIds],
+  );
+  const manualTargetIdSet = useMemo(
+    () => new Set(p.manualTargetIds ?? []),
+    [p.manualTargetIds],
   );
   const activeRedirections = p.activeRedirections ?? [];
 
@@ -2189,7 +2218,7 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
       targetImmune?: boolean;
       immuneReason?: string;
     }> = [];
-    for (const id of defMon.knownMoveIds) {
+    for (const id of Array.from(new Set(defMon.knownMoveIds ?? []))) {
       const m = p.data.movesMap[id];
       if (!m) continue;
       const pr = canUseMoveAsPriorityReaction(
@@ -2332,7 +2361,7 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                   <button
                     type="button"
                     onClick={p.onClaimVictoryRewards}
-                    className="min-h-10 flex-1 rounded-xl bg-[var(--pr-accent-emerald)] px-3.5 py-2 text-xs font-extrabold text-white transition-opacity hover:opacity-90 sm:flex-none"
+                    className="min-h-10 flex-1 rounded-xl bg-[var(--pr-accent-emerald)] px-3.5 py-2 text-xs font-extrabold text-[var(--pr-on-emerald)] transition-opacity hover:opacity-90 sm:flex-none"
                   >
                     🏆 Riscuoti Ricompense &amp; Pulisci Arena
                   </button>
@@ -2477,20 +2506,51 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                         Apri LOTTA
                       </button>
                     )}
-                  {p.onCompleteMasterRequest && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        p.onCompleteMasterRequest?.(
-                          `${masterReqLabel} eseguita${p.attacker ? ` (${p.attacker.nickname})` : ''}`,
-                        )
-                      }
-                      className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-[var(--pr-accent-emerald)] px-3.5 text-xs font-extrabold text-white transition-opacity hover:opacity-90"
-                    >
-                      <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-                      Conferma {masterReqLabel}
-                    </button>
-                  )}
+                  {p.onCompleteMasterRequest &&
+                    (() => {
+                      const actorName =
+                        masterReq.subject === 'trainer'
+                          ? p.trainer.name.trim() || 'Allenatore'
+                          : masterReq.reaction === 'dodge' ||
+                              masterReq.reaction === 'clash'
+                            ? p.defender
+                              ? formatDisplayName(p.defender.nickname)
+                              : p.attacker
+                                ? formatDisplayName(p.attacker.nickname)
+                                : null
+                            : p.attacker
+                              ? formatDisplayName(p.attacker.nickname)
+                              : null;
+                      const isConfirmDisabled =
+                        masterReq.reaction === 'arena_action' &&
+                        masterReq.subject !== 'trainer' &&
+                        (!controlsAttacker || isAttackerKo);
+                      return (
+                        <button
+                          type="button"
+                          disabled={isConfirmDisabled}
+                          title={
+                            isConfirmDisabled
+                              ? isAttackerKo
+                                ? 'Il Pokémon attivo è KO'
+                                : 'Non controlli il Pokémon attivo'
+                              : undefined
+                          }
+                          onClick={() =>
+                            p.onCompleteMasterRequest?.(
+                              `${masterReqLabel} eseguita${actorName ? ` (${actorName})` : ''}`,
+                            )
+                          }
+                          className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-[var(--pr-accent-emerald)] px-3.5 text-xs font-extrabold text-[var(--pr-on-emerald)] transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45"
+                        >
+                          <CheckCircle2
+                            className="h-3.5 w-3.5"
+                            aria-hidden="true"
+                          />
+                          Conferma {masterReqLabel}
+                        </button>
+                      );
+                    })()}
                 </>
               )}
 
@@ -2503,7 +2563,7 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                         setTeamSide('attacker');
                         setPanel('team');
                       }}
-                      className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-[var(--pr-accent-emerald)] px-3.5 text-xs font-extrabold text-white transition-opacity hover:opacity-90"
+                      className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-[var(--pr-accent-emerald)] px-3.5 text-xs font-extrabold text-[var(--pr-on-emerald)] transition-opacity hover:opacity-90"
                     >
                       <PokeballIcon size={14} className="shrink-0" />
                       Apri SQUADRA
@@ -2512,20 +2572,40 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                   <span className="text-[11px] text-[var(--pr-text-muted)]">
                     Scegli un Pokémon in SQUADRA per completare automaticamente.
                   </span>
-                  {p.attacker && p.onCompleteMasterRequest && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        p.onCompleteMasterRequest?.(
-                          `${masterReqLabel}: ${p.attacker!.nickname}`,
-                        )
-                      }
-                      className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-[var(--pr-accent-emerald)]/55 bg-[var(--pr-accent-emerald)]/14 px-3 text-xs font-bold text-[var(--pr-accent-emerald)] hover:bg-[var(--pr-accent-emerald)]/22"
-                    >
-                      <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-                      Conferma {p.attacker.nickname}
-                    </button>
-                  )}
+                  {p.attacker &&
+                    p.onCompleteMasterRequest &&
+                    (() => {
+                      const isSwitchConfirmDisabled =
+                        !controlsAttacker || isAttackerKo;
+                      const attackerDisplay = formatDisplayName(
+                        p.attacker.nickname,
+                      );
+                      return (
+                        <button
+                          type="button"
+                          disabled={isSwitchConfirmDisabled}
+                          title={
+                            isSwitchConfirmDisabled
+                              ? isAttackerKo
+                                ? 'Il Pokémon selezionato è KO'
+                                : 'Non controlli il Pokémon attivo'
+                              : undefined
+                          }
+                          onClick={() =>
+                            p.onCompleteMasterRequest?.(
+                              `${masterReqLabel}: ${attackerDisplay}`,
+                            )
+                          }
+                          className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-[var(--pr-accent-emerald)]/55 bg-[var(--pr-accent-emerald)]/14 px-3 text-xs font-bold text-[var(--pr-accent-emerald)] hover:bg-[var(--pr-accent-emerald)]/22 disabled:cursor-not-allowed disabled:opacity-45"
+                        >
+                          <CheckCircle2
+                            className="h-3.5 w-3.5"
+                            aria-hidden="true"
+                          />
+                          Conferma {attackerDisplay}
+                        </button>
+                      );
+                    })()}
                 </>
               )}
             </div>
@@ -2638,10 +2718,10 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                       <button
                         type="button"
                         onClick={p.onResolveHitOneTap}
-                        className={`inline-flex min-h-9 items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-extrabold text-white shadow-sm transition-opacity hover:opacity-90 ${
+                        className={`inline-flex min-h-9 items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-extrabold shadow-sm transition-opacity hover:opacity-90 ${
                           isSupportOrZeroPowerMove
-                            ? 'bg-[var(--pr-accent-emerald)]'
-                            : 'bg-[var(--pr-accent-crimson)]'
+                            ? 'bg-[var(--pr-accent-emerald)] text-[var(--pr-on-emerald)]'
+                            : 'bg-[var(--pr-accent-crimson)] text-white'
                         }`}
                       >
                         {isSupportOrZeroPowerMove
@@ -2683,7 +2763,7 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                             turnBanner.actorRefId!,
                           )
                         }
-                        className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-[var(--pr-accent-emerald)] px-3 py-1.5 text-xs font-extrabold text-white transition-opacity hover:opacity-90"
+                        className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-[var(--pr-accent-emerald)] px-3 py-1.5 text-xs font-extrabold text-[var(--pr-on-emerald)] transition-opacity hover:opacity-90"
                       >
                         🎯 Metti in azione{' '}
                         {turnBanner.actorName
@@ -2855,7 +2935,7 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                             isKo
                               ? 'bg-[var(--pr-accent-crimson)] text-white'
                               : isCurrent
-                                ? 'bg-[var(--pr-accent-emerald)] text-white'
+                                ? 'bg-[var(--pr-accent-emerald)] text-[var(--pr-on-emerald)]'
                                 : entry.turnCompleted
                                   ? 'border border-[var(--pr-border)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)]'
                                   : 'border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/15 text-[var(--pr-accent-gold)]'
@@ -2894,7 +2974,7 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                 <button
                   type="button"
                   onClick={() => {
-                    setBagFeedback(null);
+                    setBagFeedbackState(null);
                     setPanel('bag');
                   }}
                   className="min-h-8 rounded-lg border border-[var(--pr-accent-gold)]/55 bg-[var(--pr-accent-gold)]/14 px-2.5 text-[11px] font-extrabold text-[var(--pr-accent-gold)] hover:bg-[var(--pr-accent-gold)]/22"
@@ -2923,7 +3003,7 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                     <button
                     type="button"
                     onClick={p.onCompleteTurn}
-                    className="min-h-8 rounded-lg bg-[var(--pr-accent-emerald)] px-2.5 text-[11px] font-extrabold text-white transition-opacity hover:opacity-90"
+                    className="min-h-8 rounded-lg bg-[var(--pr-accent-emerald)] px-2.5 text-[11px] font-extrabold text-[var(--pr-on-emerald)] transition-opacity hover:opacity-90"
                   >
                     Concludi Turno →
                   </button>
@@ -3049,11 +3129,8 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                     slot.pokemon,
                     activeRedirections,
                   );
-                  const primaryStatus = slot.pokemon.statuses[0];
-                  const statusLabel = primaryStatus
-                    ? (STATUS_SHORT[primaryStatus.id] ??
-                      STATUS_LABELS_IT[primaryStatus.id])
-                    : null;
+                  const slotStatuses = slot.pokemon.statuses ?? [];
+                  const isManualTarget = manualTargetIdSet.has(slot.refId);
                   const slotCopiedSpecies = slot.pokemon.transformedState
                     ? p.data.speciesMap[
                         slot.pokemon.transformedState.copiedSpeciesId
@@ -3070,9 +3147,10 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                     <button
                       key={`foe-slot-${slot.refId}`}
                       type="button"
+                      disabled={isKo}
                       aria-pressed={isTarget}
                       onClick={() => p.onToggleTargetRef?.(slot.refId)}
-                      className={`flex flex-col gap-1.5 rounded-xl border-2 p-2 text-left transition-all ${
+                      className={`flex flex-col gap-1.5 rounded-xl border-2 p-2 text-left transition-all disabled:cursor-not-allowed ${
                         isTarget
                           ? 'border-[var(--pr-accent-crimson)] bg-[var(--pr-accent-crimson)]/14 ring-2 ring-[var(--pr-accent-crimson)]/35'
                           : isActiveTurn
@@ -3099,7 +3177,7 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                           </p>
                           <div className="mt-0.5 flex flex-wrap items-center gap-1">
                             {isActiveTurn && (
-                              <span className="rounded bg-[var(--pr-accent-emerald)] px-1.5 py-0.5 text-[9px] font-black text-white">
+                              <span className="rounded bg-[var(--pr-accent-emerald)] px-1.5 py-0.5 text-[9px] font-black text-[var(--pr-on-emerald)]">
                                 ▶ DI TURNO
                               </span>
                             )}
@@ -3114,8 +3192,15 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                               </span>
                             </span>
                             {isTarget && (
-                              <span className="rounded bg-[var(--pr-accent-crimson)] px-1.5 py-0.5 text-[9px] font-black text-white">
-                                ⊕ Bersaglio
+                              <span
+                                title={
+                                  isManualTarget
+                                    ? 'Bersaglio selezionato manualmente'
+                                    : 'Bersaglio automatico'
+                                }
+                                className="rounded bg-[var(--pr-accent-crimson)] px-1.5 py-0.5 text-[9px] font-black text-white"
+                              >
+                                ⊕ Bersaglio{isManualTarget ? ' · Manuale' : ''}
                               </span>
                             )}
                             {isKo && (
@@ -3123,15 +3208,37 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                                 💀 KO
                               </span>
                             )}
-                            {primaryStatus && statusLabel && !isKo && (
-                              <span className="inline-flex items-center gap-0.5 rounded border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/15 px-1.5 py-0.5 text-[9px] font-bold text-[var(--pr-accent-gold)]">
-                                <StatusIcon
-                                  status={primaryStatus.id}
-                                  size={10}
-                                  className="shrink-0"
-                                />
-                                {statusLabel}
-                              </span>
+                            {!isKo && slotStatuses.length > 0 && (
+                              <>
+                                {slotStatuses.slice(0, 2).map((st) => {
+                                  const fullLabel =
+                                    STATUS_LABELS_IT[st.id] ?? st.id;
+                                  return (
+                                    <span
+                                      key={st.id}
+                                      title={fullLabel}
+                                      className="inline-flex items-center gap-0.5 rounded border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/15 px-1.5 py-0.5 text-[9px] font-bold text-[var(--pr-accent-gold)]"
+                                    >
+                                      <StatusIcon
+                                        status={st.id}
+                                        size={10}
+                                        className="shrink-0"
+                                      />
+                                      {STATUS_SHORT[st.id] ?? fullLabel}
+                                    </span>
+                                  );
+                                })}
+                                {slotStatuses.length > 2 && (
+                                  <span
+                                    title={slotStatuses
+                                      .map((s) => STATUS_LABELS_IT[s.id] ?? s.id)
+                                      .join(', ')}
+                                    className="rounded border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/15 px-1 py-0.5 text-[9px] font-bold text-[var(--pr-accent-gold)]"
+                                  >
+                                    +{slotStatuses.length - 2}
+                                  </span>
+                                )}
+                              </>
                             )}
                             {slot.pokemon.transformedState && !isKo && (
                               <span
@@ -3239,11 +3346,8 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                     slot.pokemon,
                     activeRedirections,
                   );
-                  const primaryStatus = slot.pokemon.statuses[0];
-                  const statusLabel = primaryStatus
-                    ? (STATUS_SHORT[primaryStatus.id] ??
-                      STATUS_LABELS_IT[primaryStatus.id])
-                    : null;
+                  const slotStatuses = slot.pokemon.statuses ?? [];
+                  const isManualTarget = manualTargetIdSet.has(slot.refId);
                   const slotCopiedSpecies = slot.pokemon.transformedState
                     ? p.data.speciesMap[
                         slot.pokemon.transformedState.copiedSpeciesId
@@ -3273,8 +3377,10 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                     >
                       <button
                         type="button"
+                        disabled={isKo}
+                        aria-pressed={isTarget}
                         onClick={() => p.onToggleTargetRef?.(slot.refId)}
-                        className="flex w-full items-center gap-2 text-left"
+                        className="flex w-full items-center gap-2 text-left disabled:cursor-not-allowed"
                       >
                         <PokemonSprite
                           species={slotCopiedSpecies ?? slot.species}
@@ -3292,7 +3398,7 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                           </p>
                           <div className="mt-0.5 flex flex-wrap items-center gap-1">
                             {isActiveTurn && (
-                              <span className="rounded bg-[var(--pr-accent-emerald)] px-1.5 py-0.5 text-[9px] font-black text-white">
+                              <span className="rounded bg-[var(--pr-accent-emerald)] px-1.5 py-0.5 text-[9px] font-black text-[var(--pr-on-emerald)]">
                                 ▶ DI TURNO
                               </span>
                             )}
@@ -3317,8 +3423,15 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                               </span>
                             )}
                             {isTarget && (
-                              <span className="rounded bg-[var(--pr-accent-emerald)] px-1.5 py-0.5 text-[9px] font-black text-white">
-                                ⊕ Bersaglio
+                              <span
+                                title={
+                                  isManualTarget
+                                    ? 'Bersaglio selezionato manualmente'
+                                    : 'Bersaglio automatico'
+                                }
+                                className="rounded bg-[var(--pr-accent-emerald)] px-1.5 py-0.5 text-[9px] font-black text-[var(--pr-on-emerald)]"
+                              >
+                                ⊕ Bersaglio{isManualTarget ? ' · Manuale' : ''}
                               </span>
                             )}
                             {isKo && (
@@ -3326,15 +3439,37 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                                 💀 KO
                               </span>
                             )}
-                            {primaryStatus && statusLabel && !isKo && (
-                              <span className="inline-flex items-center gap-0.5 rounded border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/15 px-1.5 py-0.5 text-[9px] font-bold text-[var(--pr-accent-gold)]">
-                                <StatusIcon
-                                  status={primaryStatus.id}
-                                  size={10}
-                                  className="shrink-0"
-                                />
-                                {statusLabel}
-                              </span>
+                            {!isKo && slotStatuses.length > 0 && (
+                              <>
+                                {slotStatuses.slice(0, 2).map((st) => {
+                                  const fullLabel =
+                                    STATUS_LABELS_IT[st.id] ?? st.id;
+                                  return (
+                                    <span
+                                      key={st.id}
+                                      title={fullLabel}
+                                      className="inline-flex items-center gap-0.5 rounded border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/15 px-1.5 py-0.5 text-[9px] font-bold text-[var(--pr-accent-gold)]"
+                                    >
+                                      <StatusIcon
+                                        status={st.id}
+                                        size={10}
+                                        className="shrink-0"
+                                      />
+                                      {STATUS_SHORT[st.id] ?? fullLabel}
+                                    </span>
+                                  );
+                                })}
+                                {slotStatuses.length > 2 && (
+                                  <span
+                                    title={slotStatuses
+                                      .map((s) => STATUS_LABELS_IT[s.id] ?? s.id)
+                                      .join(', ')}
+                                    className="rounded border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/15 px-1 py-0.5 text-[9px] font-bold text-[var(--pr-accent-gold)]"
+                                  >
+                                    +{slotStatuses.length - 2}
+                                  </span>
+                                )}
+                              </>
                             )}
                             {slot.pokemon.transformedState && !isKo && (
                               <span
@@ -3555,7 +3690,7 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
       {/* Banner Pivot d'Emergenza (Fuggifuggi / Passoindietro) */}
       {isLocalEmergencyPivot && p.pendingEmergencyPivot && (
         <section
-          role="status"
+          role="region"
           aria-label="Uscita d'Emergenza"
           className="pr-card-editorial border-2 border-[var(--pr-accent-gold)]/65"
         >
@@ -3578,7 +3713,7 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                     key={`player-emerg-pivot-${cand.refId}`}
                     type="button"
                     onClick={() => p.onCompleteEmergencyPivot?.(cand.refId)}
-                    className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-[var(--pr-accent-emerald)] px-3 py-1.5 text-xs font-extrabold text-white transition-opacity hover:opacity-90"
+                    className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-[var(--pr-accent-emerald)] px-3 py-1.5 text-xs font-extrabold text-[var(--pr-on-emerald)] transition-opacity hover:opacity-90"
                   >
                     <PokeballIcon size={13} className="shrink-0" />
                     Manda {cand.pokemon.nickname} ({cand.pokemon.currentHp} PS)
@@ -3650,7 +3785,7 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                 setTeamSide('attacker');
                 setPanel('team');
               }}
-              className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-[var(--pr-accent-emerald)] px-3.5 text-xs font-extrabold text-white transition-opacity hover:opacity-90"
+              className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-[var(--pr-accent-emerald)] px-3.5 text-xs font-extrabold text-[var(--pr-on-emerald)] transition-opacity hover:opacity-90"
             >
               <PokeballIcon size={14} className="shrink-0" />
               Scegli sostituto
@@ -3768,10 +3903,10 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                     type="button"
                     disabled={p.reactionResult?.succeeded ?? false}
                     onClick={p.onResolveHitOneTap}
-                    className={`inline-flex min-h-10 items-center gap-1.5 rounded-lg px-3.5 text-xs font-extrabold text-white shadow-sm transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45 ${
+                    className={`inline-flex min-h-10 items-center gap-1.5 rounded-lg px-3.5 text-xs font-extrabold shadow-sm transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45 ${
                       isSupportOrZeroPowerMove
-                        ? 'bg-[var(--pr-accent-emerald)]'
-                        : 'bg-[var(--pr-accent-crimson)]'
+                        ? 'bg-[var(--pr-accent-emerald)] text-[var(--pr-on-emerald)]'
+                        : 'bg-[var(--pr-accent-crimson)] text-white'
                     }`}
                   >
                     <D6SuccessIcon size={14} className="shrink-0" />
@@ -3785,7 +3920,13 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                 {p.hitChecklist && p.onChangeHitChecklist && (
                   <button
                     type="button"
-                    onClick={() => setShowHitExceptions((prev) => !prev)}
+                    onClick={() =>
+                      setHitExceptionsOpenScope((prev) =>
+                        prev === hitExceptionsScopeKey
+                          ? null
+                          : hitExceptionsScopeKey,
+                      )
+                    }
                     aria-expanded={showHitExceptions}
                     className="pr-btn-secondary min-h-10 px-2.5 py-1.5 text-xs"
                   >
@@ -3824,7 +3965,7 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                 type="button"
                 disabled={isAddingCaught || Boolean(p.addedCaughtMsg)}
                 onClick={() => void handleAddCaughtClick()}
-                className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-[var(--pr-accent-emerald)] px-3 text-xs font-extrabold text-white transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45"
+                className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-[var(--pr-accent-emerald)] px-3 text-xs font-extrabold text-[var(--pr-on-emerald)] transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45"
               >
                 <PokeballIcon size={14} className="shrink-0" />
                 {p.addedCaughtMsg
@@ -3836,7 +3977,11 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
             )}
             <button
               type="button"
-              onClick={() => historyRef.current?.showModal()}
+              onClick={() => {
+                if (historyRef.current && !historyRef.current.open) {
+                  historyRef.current.showModal();
+                }
+              }}
               className="pr-btn-secondary ml-auto min-h-10 px-3 py-1.5 text-xs"
             >
               <History className="h-3.5 w-3.5" aria-hidden="true" />
@@ -3999,10 +4144,10 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
               <button
               type="button"
               onClick={p.onCompleteTurn}
-              className={`font-display flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl px-4 py-2.5 text-sm font-extrabold text-white transition-opacity hover:opacity-90 ${
+              className={`font-display flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl px-4 py-2.5 text-sm font-extrabold transition-opacity hover:opacity-90 ${
                 p.hitResolved || nextTurnPreview?.shouldEndRound
-                  ? 'bg-[var(--pr-accent-emerald)] ring-2 ring-[var(--pr-accent-emerald)]/40 shadow-sm'
-                  : 'bg-[var(--pr-accent-sky)]'
+                  ? 'bg-[var(--pr-accent-emerald)] text-[var(--pr-on-emerald)] ring-2 ring-[var(--pr-accent-emerald)]/40 shadow-sm'
+                  : 'bg-[var(--pr-accent-sky)] text-white'
               }`}
             >
               <SkipForward className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -4317,7 +4462,7 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
       {/* Banner 1-tocco Mossa a 2 Turni pronta (Turno 2/2) */}
       {attackerPendingTwoTurn && p.attacker && (
         <section
-          role="status"
+          role="region"
           aria-label="Mossa a 2 turni pronta"
           className={`pr-card-editorial border-2 ${
             attackerIsOutOfRange
@@ -4410,7 +4555,7 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
             type="button"
             aria-expanded={panel === 'bag'}
             onClick={() => {
-              setBagFeedback(null);
+              setBagFeedbackState(null);
               togglePanel('bag');
             }}
             className={menuBtn(
@@ -4445,7 +4590,7 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
             onClick={() => togglePanel('team')}
             className={`${menuBtn(
               'team',
-              'border-[var(--pr-accent-emerald)] bg-[var(--pr-accent-emerald)] text-white',
+              'border-[var(--pr-accent-emerald)] bg-[var(--pr-accent-emerald)] text-[var(--pr-on-emerald)]',
             )} ${
               (ownsPivotSource || ownsKoAttacker) &&
               playerMultiKoSlots.length === 0 &&
@@ -4456,7 +4601,7 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
           >
             <PokeballIcon
               size={16}
-              className={`shrink-0 ${panel === 'team' ? 'text-white' : 'text-[var(--pr-accent-emerald)]'}`}
+              className={`shrink-0 ${panel === 'team' ? 'text-[var(--pr-on-emerald)]' : 'text-[var(--pr-accent-emerald)]'}`}
             />
             SQUADRA
             {ownsPivotSource && playerMultiKoSlots.length === 0 && (
@@ -4666,7 +4811,7 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                                 <button
                                   type="button"
                                   onClick={p.onMorphosynchroCure}
-                                  className="min-h-8 rounded-lg bg-[var(--pr-accent-emerald)] px-2 text-[11px] font-extrabold text-white transition-opacity hover:opacity-90"
+                                  className="min-h-8 rounded-lg bg-[var(--pr-accent-emerald)] px-2 text-[11px] font-extrabold text-[var(--pr-on-emerald)] transition-opacity hover:opacity-90"
                                 >
                                   Rimuovi Stato
                                 </button>
@@ -4989,7 +5134,7 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                           aria-pressed={multiHitCount === n}
                           onClick={() =>
                             setMultiHitSelection({
-                              moveId: p.activeMoveId,
+                              key: multiHitKey,
                               count: n,
                             })
                           }
@@ -5008,7 +5153,8 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
 
                 {controlsAttacker && p.disobedienceInfo?.requiresCheck && (
                   <div
-                    role="status"
+                    role="region"
+                    aria-label="Avviso rischio disobbedienza"
                     className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--pr-accent-gold)]/55 bg-[var(--pr-accent-gold)]/14 px-3 py-2 text-xs text-[var(--pr-text)]"
                   >
                     <span className="font-bold text-[var(--pr-accent-gold)]">
@@ -5158,7 +5304,7 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                                 <span
                                   className={`font-mono-num rounded px-1 text-[9px] font-black ${
                                     eff.tag === 'super'
-                                      ? 'bg-[var(--pr-accent-emerald)] text-white'
+                                      ? 'bg-[var(--pr-accent-emerald)] text-[var(--pr-on-emerald)]'
                                       : eff.tag === 'not_very'
                                         ? 'border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/20 text-[var(--pr-accent-gold)]'
                                         : 'border border-[var(--pr-border)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)]'
@@ -5367,14 +5513,26 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
               )}
             </div>
 
-            {bagFeedback && (
-              <p
-                role="status"
-                className="rounded-lg border border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-accent-emerald)]/14 px-2.5 py-1.5 text-xs font-semibold text-[var(--pr-accent-emerald)]"
-              >
-                {bagFeedback}
-              </p>
-            )}
+            {bagFeedback &&
+              (() => {
+                const isBagFeedbackError =
+                  !/^usat[oaie]\b/i.test(bagFeedback.trim()) &&
+                  /(non |nessun|svenuto|limite|errore|impossibile|insufficient|rifiut|non valid)/i.test(
+                    bagFeedback,
+                  );
+                return (
+                  <p
+                    role="status"
+                    className={`rounded-lg border px-2.5 py-1.5 text-xs font-semibold ${
+                      isBagFeedbackError
+                        ? 'border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/12 text-[var(--pr-accent-crimson)]'
+                        : 'border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-accent-emerald)]/14 text-[var(--pr-accent-emerald)]'
+                    }`}
+                  >
+                    {bagFeedback}
+                  </p>
+                );
+              })()}
 
             {usableBagItems.length === 0 ? (
               <p className="text-sm text-[var(--pr-text-muted)]">
@@ -5410,7 +5568,12 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                             item,
                             effectiveBagTargetRefId,
                           );
-                          if (msg) setBagFeedback(msg);
+                          if (msg) {
+                            setBagFeedbackState({
+                              scopeKey: bagFeedbackScopeKey,
+                              message: msg,
+                            });
+                          }
                         }}
                         className="flex min-h-14 w-full items-center justify-between gap-2 rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface-alt)] px-3 py-2 text-left transition-colors hover:border-[var(--pr-accent-gold)]/60 hover:bg-[var(--pr-surface-hover)] disabled:opacity-40"
                       >
@@ -5843,18 +6006,35 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                                   it.refId,
                                   it.pokemon,
                                 );
-                                const estMaxHp = sp
-                                  ? Math.max(
-                                      it.pokemon.currentHp,
-                                      sp.baseHp +
-                                        (it.pokemon.attributes?.vitality ?? 1),
-                                    )
-                                  : Math.max(1, it.pokemon.currentHp);
+                                const knownBaseMaxHp =
+                                  it.refId === p.attackerRefId
+                                    ? p.attackerDerived?.maxHp
+                                    : it.refId === p.defenderRefId
+                                      ? p.defenderDerived?.maxHp
+                                      : undefined;
+                                const activeTransform =
+                                  it.refId === p.attackerRefId
+                                    ? p.battlefield.attackerTransform
+                                    : it.refId === p.defenderRefId
+                                      ? p.battlefield.defenderTransform
+                                      : undefined;
+                                const resolvedMaxHp =
+                                  resolveEffectiveMaxHpForPokemon(
+                                    it.pokemon,
+                                    sp,
+                                    knownBaseMaxHp,
+                                    activeTransform,
+                                  );
+                                const estMaxHp = Math.max(
+                                  1,
+                                  it.pokemon.currentHp,
+                                  resolvedMaxHp ?? 0,
+                                );
                                 const hpRatio = Math.max(
                                   0,
                                   Math.min(1, it.pokemon.currentHp / estMaxHp),
                                 );
-                                const firstStatus = it.pokemon.statuses[0];
+                                const itemStatuses = it.pokemon.statuses ?? [];
                                 const isPivotSelf = Boolean(
                                   hasPivot &&
                                     effectiveTeamSide === 'attacker' &&
@@ -5922,18 +6102,41 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                                             {cleanNickname}
                                           </span>
                                           <span className="flex shrink-0 items-center gap-1">
-                                            {firstStatus && !isKo && (
-                                              <StatusIcon
-                                                status={firstStatus.id}
-                                                size={12}
-                                                className="text-[var(--pr-accent-gold)]"
-                                                title={
-                                                  STATUS_LABELS_IT[
-                                                    firstStatus.id
-                                                  ]
-                                                }
-                                              />
-                                            )}
+                                            {!isKo &&
+                                              itemStatuses.length > 0 && (
+                                                <>
+                                                  {itemStatuses
+                                                    .slice(0, 2)
+                                                    .map((st) => (
+                                                      <StatusIcon
+                                                        key={st.id}
+                                                        status={st.id}
+                                                        size={12}
+                                                        className="text-[var(--pr-accent-gold)]"
+                                                        title={
+                                                          STATUS_LABELS_IT[
+                                                            st.id
+                                                          ] ?? st.id
+                                                        }
+                                                      />
+                                                    ))}
+                                                  {itemStatuses.length > 2 && (
+                                                    <span
+                                                      title={itemStatuses
+                                                        .map(
+                                                          (s) =>
+                                                            STATUS_LABELS_IT[
+                                                              s.id
+                                                            ] ?? s.id,
+                                                        )
+                                                        .join(', ')}
+                                                      className="rounded border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/15 px-1 text-[9px] font-bold text-[var(--pr-accent-gold)]"
+                                                    >
+                                                      +{itemStatuses.length - 2}
+                                                    </span>
+                                                  )}
+                                                </>
+                                              )}
                                             <span className="inline-flex items-center gap-0.5 font-mono-num text-[10px] font-bold">
                                               <HpHeartIcon
                                                 size={10}
@@ -6181,7 +6384,8 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
 
                     {p.lastWildEscapeResult && !p.isNpcBattle && (
                       <div
-                        role="status"
+                        role="region"
+                        aria-label="Esito tentativo di fuga"
                         className={`space-y-2 rounded-lg border px-2.5 py-2 text-[11px] font-semibold ${
                           p.lastWildEscapeResult.escaped
                             ? 'border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-accent-emerald)]/14 text-[var(--pr-accent-emerald)]'
@@ -6195,7 +6399,7 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                             <button
                               type="button"
                               onClick={p.onCleanArenaAfterEscape}
-                              className="min-h-9 w-full rounded-lg bg-[var(--pr-accent-emerald)] px-3 text-xs font-extrabold text-white transition-opacity hover:opacity-90"
+                              className="min-h-9 w-full rounded-lg bg-[var(--pr-accent-emerald)] px-3 text-xs font-extrabold text-[var(--pr-on-emerald)] transition-opacity hover:opacity-90"
                             >
                               🧹 Pulisci Arena dopo Fuga
                             </button>
@@ -6267,11 +6471,13 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                       min={0}
                       max={10}
                       value={p.extraDice}
-                      onChange={(e) =>
-                        p.onPatchBattle({
-                          extraDice: Math.max(0, Number(e.target.value) || 0),
-                        })
-                      }
+                      onChange={(e) => {
+                        const parsed = Number(e.target.value);
+                        const clamped = Number.isFinite(parsed)
+                          ? Math.max(0, Math.min(10, Math.trunc(parsed)))
+                          : 0;
+                        p.onPatchBattle({ extraDice: clamped });
+                      }}
                       className="pr-input font-mono-num min-h-10 !w-16"
                     />
                   </label>
@@ -6304,13 +6510,13 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                   side === 'attacker'
                     ? p.arena.attackerActionNumber
                     : p.arena.defenderActionNumber;
+                const sideLabel =
+                  side === 'attacker' ? attackerSlotLabel : defenderSlotLabel;
                 return (
                   <div key={side} className="space-y-2">
                     <div className="flex items-center justify-between">
                       <h3 className="font-display font-bold text-[var(--pr-text)]">
-                        {side === 'attacker'
-                          ? attackerSlotLabel
-                          : defenderSlotLabel}
+                        {sideLabel}
                       </h3>
                       <button
                         type="button"
@@ -6354,9 +6560,16 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                             <div className="flex items-center gap-1">
                               <button
                                 type="button"
-                                aria-label={`Riduci ${label}`}
-                                onClick={() => p.onModifier(side, key, val - 1)}
-                                className="h-8 w-8 rounded border border-[var(--pr-border)] bg-[var(--pr-surface-alt)] font-bold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
+                                disabled={val <= -6}
+                                aria-label={`Riduci ${label} di ${sideLabel}`}
+                                onClick={() =>
+                                  p.onModifier(
+                                    side,
+                                    key,
+                                    Math.max(-6, Math.min(6, val - 1)),
+                                  )
+                                }
+                                className="h-8 w-8 rounded border border-[var(--pr-border)] bg-[var(--pr-surface-alt)] font-bold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)] disabled:cursor-not-allowed disabled:opacity-40"
                               >
                                 −
                               </button>
@@ -6365,9 +6578,16 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                               </span>
                               <button
                                 type="button"
-                                aria-label={`Aumenta ${label}`}
-                                onClick={() => p.onModifier(side, key, val + 1)}
-                                className="h-8 w-8 rounded border border-[var(--pr-border)] bg-[var(--pr-surface-alt)] font-bold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
+                                disabled={val >= 6}
+                                aria-label={`Aumenta ${label} di ${sideLabel}`}
+                                onClick={() =>
+                                  p.onModifier(
+                                    side,
+                                    key,
+                                    Math.max(-6, Math.min(6, val + 1)),
+                                  )
+                                }
+                                className="h-8 w-8 rounded border border-[var(--pr-border)] bg-[var(--pr-surface-alt)] font-bold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)] disabled:cursor-not-allowed disabled:opacity-40"
                               >
                                 +
                               </button>
@@ -6406,6 +6626,31 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
           </button>
         </div>
         <div className="max-h-[75dvh] space-y-4 overflow-y-auto p-4">
+          {p.attackerInit && (
+            <div className="space-y-1">
+              <DiceTray
+                dice={[p.attackerInit.die]}
+                label={`Iniziativa — ${attackerSlotLabel}`}
+              />
+              <p className="text-xs text-[var(--pr-text-muted)]">
+                Base {p.attackerInit.base} + 1d6 ({p.attackerInit.die}) ={' '}
+                {p.attackerInit.total}
+              </p>
+            </div>
+          )}
+          {p.defenderInit &&
+            !isEnemyDetailsHiddenForRef(p.defenderRefId, p.defender) && (
+              <div className="space-y-1">
+                <DiceTray
+                  dice={[p.defenderInit.die]}
+                  label={`Iniziativa — ${defenderSlotLabel}`}
+                />
+                <p className="text-xs text-[var(--pr-text-muted)]">
+                  Base {p.defenderInit.base} + 1d6 ({p.defenderInit.die}) ={' '}
+                  {p.defenderInit.total}
+                </p>
+              </div>
+            )}
           {p.accuracyResult && (
             <div className="space-y-1">
               <DiceTray
