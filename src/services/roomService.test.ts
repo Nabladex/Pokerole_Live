@@ -129,6 +129,7 @@ import {
   applyMasterUpdatePlayerPokemonInRoomDoc,
   applyMasterUpdatePlayerTrainerInRoomDoc,
   applyPokemonCenterHealInRoomDoc,
+  buildSyntheticTrainerFromRoomPlayer,
   findRoomNameConflict,
   isPlaceholderTrainerName,
   resolveRoomCombatant,
@@ -8763,6 +8764,236 @@ describe('Weather allowlist, host/role lock, fail-fast auth, and host UID mismat
     expect(firestoreRulesText).toContain('hostEntryUnchanged()');
     expect(firestoreRulesText).toContain('nonHostRolesValid()');
     expect(firestoreRulesText).toContain("players[keys[idx]].role != 'master'");
+  });
+});
+
+describe('trainerSheet sync, legacy fallback, snapshot export, and live reset isolation', () => {
+  it('normalizes trainerSheet, falls back cleanly on legacy entries, and merges into buildSyntheticTrainerFromRoomPlayer', () => {
+    const legacyEntry = normalizeRoomPlayerEntry({
+      playerId: 'legacy-1',
+      trainerName: 'LegacyRed',
+      trainerRank: 'rookie',
+      role: 'player',
+      team: [],
+      joinedAt: 100,
+      updatedAt: 200,
+      lastPatchId: 'p-1',
+    });
+    expect(legacyEntry.trainerSheet).toBeUndefined();
+    const legacyTrainer = buildSyntheticTrainerFromRoomPlayer(legacyEntry);
+    expect(legacyTrainer.name).toBe('LegacyRed');
+    expect(legacyTrainer.ageGroup).toBe('teen');
+    expect(legacyTrainer.concept).toBe('Allenatore Esploratore');
+    expect(legacyTrainer.strength).toBe(2);
+    expect(legacyTrainer.milestones?.length).toBeGreaterThan(0);
+
+    const richEntry = normalizeRoomPlayerEntry({
+      playerId: 'rich-1',
+      trainerName: 'Cynthia',
+      trainerRank: 'master',
+      role: 'player',
+      team: [],
+      trainerSheet: {
+        concept: 'Archeologa di Sinnoh',
+        ageGroup: 'adult',
+        nature: 'Seria',
+        currentHp: 8,
+        currentWill: 7,
+        statuses: [{ id: 'paralysis', roundsElapsed: 2, treatmentSuccesses: 1 }],
+        strength: 3,
+        dexterity: 4,
+        vitality: 4,
+        insight: 5,
+        socialAttributes: { tough: 3, cool: 5, beauty: 4, cute: 2, clever: 5 },
+        skills: { lore: 5, alert: 4, throw: 3 },
+        throwSkill: 3,
+        extraSkills: [{ id: 'es-1', name: 'Mitologia', value: 5 }],
+        milestones: [{ id: 'm-1', label: 'Campione della Lega', completed: true }],
+      },
+      joinedAt: 100,
+      updatedAt: 300,
+      lastPatchId: 'p-2',
+    });
+    expect(richEntry.trainerSheet?.concept).toBe('Archeologa di Sinnoh');
+    expect(richEntry.trainerSheet?.skills).toEqual({ lore: 5, alert: 4, throw: 3 });
+
+    const synth = buildSyntheticTrainerFromRoomPlayer(richEntry);
+    expect(synth.concept).toBe('Archeologa di Sinnoh');
+    expect(synth.ageGroup).toBe('adult');
+    expect(synth.nature).toBe('Seria');
+    expect(synth.currentHp).toBe(8);
+    expect(synth.currentWill).toBe(7);
+    expect(synth.statuses).toEqual([
+      { id: 'paralysis', roundsElapsed: 2, treatmentSuccesses: 1 },
+    ]);
+    expect(synth.strength).toBe(3);
+    expect(synth.dexterity).toBe(4);
+    expect(synth.vitality).toBe(4);
+    expect(synth.insight).toBe(5);
+    expect(synth.socialAttributes).toEqual({
+      tough: 3,
+      cool: 5,
+      beauty: 4,
+      cute: 2,
+      clever: 5,
+    });
+    expect(synth.skills).toEqual({ lore: 5, alert: 4, throw: 3 });
+    expect(synth.throwSkill).toBe(3);
+    expect(synth.extraSkills).toEqual([
+      { id: 'es-1', name: 'Mitologia', value: 5 },
+    ]);
+    expect(synth.milestones).toEqual([
+      { id: 'm-1', label: 'Campione della Lega', completed: true },
+    ]);
+  });
+
+  it('diffs trainerSheet in buildPlayerSyncFirestoreFields and preserves it in exportLiveRoomSnapshotJson / parseLiveRoomSnapshotJson', () => {
+    const baseEntry = normalizeRoomPlayerEntry({
+      playerId: 'p-snap',
+      trainerName: 'Dawn',
+      trainerRank: 'standard',
+      role: 'player',
+      team: [],
+      trainerSheet: {
+        concept: 'Coordinatrice',
+        ageGroup: 'teen',
+        nature: 'Allegra',
+        currentHp: 6,
+        currentWill: 5,
+        statuses: [],
+        strength: 2,
+        dexterity: 3,
+        vitality: 2,
+        insight: 3,
+        socialAttributes: { tough: 1, cool: 3, beauty: 4, cute: 4, clever: 2 },
+        skills: { perform: 4, throw: 2 },
+        throwSkill: 2,
+        extraSkills: [{ id: 'ex-coord', name: 'Coreografia', value: 3 }],
+        milestones: [{ id: 'm-ribbon', label: 'Primo Fiocco', completed: true }],
+      },
+      joinedAt: 100,
+      updatedAt: 200,
+      lastPatchId: 'p-1',
+    });
+
+    const unchanged = buildPlayerSyncFirestoreFields(baseEntry, 300, baseEntry);
+    expect(unchanged).toEqual({});
+
+    const updatedEntry = {
+      ...baseEntry,
+      updatedAt: 400,
+      lastPatchId: 'p-2',
+      trainerSheet: {
+        ...baseEntry.trainerSheet,
+        currentWill: 3,
+      },
+    };
+    const diffFields = buildPlayerSyncFirestoreFields(updatedEntry, 400, baseEntry);
+    expect(diffFields['players.p-snap.trainerSheet']).toEqual(
+      updatedEntry.trainerSheet,
+    );
+    expect(diffFields).not.toHaveProperty('players.p-snap.trainerName');
+
+    const roomDoc = buildFreshRoomDocument({
+      roomCode: 'SNAP-9001',
+      hostId: 'host-1',
+      trainerName: 'Master',
+      trainerRank: 'starter',
+      defenseMode: 'videogame',
+      patchId: 'p-init',
+      now: 100,
+    });
+    roomDoc.players['p-snap'] = updatedEntry;
+
+    const json = exportLiveRoomSnapshotJson(roomDoc);
+    const parsed = parseLiveRoomSnapshotJson(json);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.snapshot.roomData.players['p-snap']?.trainerSheet).toEqual(
+      updatedEntry.trainerSheet,
+    );
+
+    const restoredRoom = mergeSnapshotIntoRoomDoc(roomDoc, parsed.snapshot, 500);
+    expect(restoredRoom.players['p-snap']?.trainerSheet).toEqual(
+      updatedEntry.trainerSheet,
+    );
+  });
+
+  it('hydrates trainerSheet in enterLiveSession and applyRemotePlayerSnapshotToGameStore while isolating selectPersistedState', () => {
+    try {
+      useGameStore.getState().resetToDefaults();
+      useGameStore.getState().updateTrainer({
+        name: 'OfflineTrainer',
+        concept: 'Offline Concept',
+        strength: 5,
+      });
+      const offlineTrainer = useGameStore.getState().trainer;
+
+      useGameStore.getState().enterLiveSession({
+        team: [],
+        pcBox: [],
+        trainerName: 'LiveTrainer',
+        trainerRank: 'advanced',
+        trainerSheet: {
+          concept: 'Cacciatore di Tesori',
+          ageGroup: 'adult',
+          nature: 'Audace',
+          currentHp: 7,
+          currentWill: 6,
+          statuses: [],
+          strength: 4,
+          dexterity: 3,
+          vitality: 3,
+          insight: 3,
+          socialAttributes: { tough: 3, cool: 2, beauty: 2, cute: 2, clever: 3 },
+          skills: { alert: 4, stealth: 3, throw: 3 },
+          throwSkill: 3,
+          extraSkills: [{ id: 'ex-1', name: 'Cartografia', value: 2 }],
+          milestones: [{ id: 'ms-1', label: 'Trova la Reliquia', completed: false }],
+        },
+      });
+
+      const liveTrainer = useGameStore.getState().trainer;
+      expect(liveTrainer.concept).toBe('Cacciatore di Tesori');
+      expect(liveTrainer.ageGroup).toBe('adult');
+      expect(liveTrainer.strength).toBe(4);
+      expect(liveTrainer.skills).toEqual({ alert: 4, stealth: 3, throw: 3 });
+
+      // selectPersistedState must still persist the offline liveBackup trainer
+      const persisted = selectPersistedState(useGameStore.getState());
+      expect(persisted.trainer).toEqual(offlineTrainer);
+
+      // Remote snapshot updates trainerSheet when not skipped, and skips when dirty locally
+      applyRemotePlayerSnapshotToGameStore(
+        {
+          trainerSheet: { concept: 'Should Be Skipped' },
+        },
+        new Set(['trainerSheet']),
+      );
+      expect(useGameStore.getState().trainer.concept).toBe('Cacciatore di Tesori');
+
+      applyRemotePlayerSnapshotToGameStore({
+        trainerSheet: { concept: 'Aggiornato dal Master', currentHp: 4 },
+      });
+      expect(useGameStore.getState().trainer.concept).toBe(
+        'Aggiornato dal Master',
+      );
+      expect(useGameStore.getState().trainer.currentHp).toBe(4);
+
+      // Legacy enterLiveSession without trainerSheet falls back to defaults
+      useGameStore.getState().enterLiveSession({
+        team: [],
+        pcBox: [],
+        trainerName: 'LegacyLive',
+        trainerRank: 'rookie',
+      });
+      expect(useGameStore.getState().trainer.concept).toBe(
+        'Allenatore Esploratore',
+      );
+      expect(useGameStore.getState().trainer.ageGroup).toBe('teen');
+    } finally {
+      useGameStore.getState().resetToDefaults();
+    }
   });
 });
 

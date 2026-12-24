@@ -100,6 +100,7 @@ import {
   normalizePendingReaction,
   normalizePendingReactions,
   normalizePokemonInstance,
+  normalizeRoomPlayerTrainerSheet,
   normalizeTurnTracker,
   recordBallFetchInArena,
   removePokemonFromPcBox,
@@ -117,6 +118,7 @@ import {
   type MultiKoReplacementsPayload,
   type MultiTargetCombatHitPayload,
   type ResolvePendingReactionByIdInput,
+  type RoomPlayerTrainerSheet,
 } from '../services/roomHelpers';
 
 export type AppTab = 'team' | 'arena' | 'contest' | 'master';
@@ -448,9 +450,10 @@ interface GameStoreState {
     ribbons?: string[];
     badges?: number;
     badgeList?: TrainerBadge[];
+    trainerSheet?: RoomPlayerTrainerSheet;
   }) => void;
   exitLiveSession: () => void;
-  resetLocalSession: () => void;
+  resetLocalSession: () => { ok: true } | { ok: false; error: string };
   setDefenseMode: (mode: DefenseRuleMode) => void;
   setWeather: (weather: WeatherId) => void;
   updateSceneClock: (patch: Partial<SceneClock>) => void;
@@ -803,11 +806,28 @@ export const useGameStore = create<GameStoreState>()(
         ribbons,
         badges,
         badgeList,
+        trainerSheet,
       }) =>
         set((state) => {
           const normalizedBox = normalizePcBox(pcBox);
           const isFirstEntry = !state.liveBackup;
           const cleanTrainer = createInitialTrainer();
+          const normalizedSheet = normalizeRoomPlayerTrainerSheet(trainerSheet);
+          const mergedSkills =
+            normalizedSheet?.skills !== undefined
+              ? {
+                  ...normalizedSheet.skills,
+                  ...(typeof normalizedSheet.throwSkill === 'number' &&
+                  normalizedSheet.skills.throw === undefined
+                    ? { throw: normalizedSheet.throwSkill }
+                    : {}),
+                }
+              : typeof normalizedSheet?.throwSkill === 'number'
+                ? {
+                    ...(cleanTrainer.skills ?? {}),
+                    throw: normalizedSheet.throwSkill,
+                  }
+                : cleanTrainer.skills;
           const nextBadgeList = badgeList !== undefined ? [...badgeList] : [];
           const nextBadges =
             badges !== undefined
@@ -852,8 +872,10 @@ export const useGameStore = create<GameStoreState>()(
             box: normalizedBox,
             selectedTeamId: team[0]?.instanceId ?? null,
             activeMasterRequest: null,
-            trainer: {
+            trainer: normalizeTrainer({
               ...cleanTrainer,
+              ...(normalizedSheet ?? {}),
+              skills: mergedSkills,
               name: trainerName,
               rank: trainerRank,
               pcBox: normalizedBox,
@@ -871,7 +893,7 @@ export const useGameStore = create<GameStoreState>()(
               ribbons: ribbons !== undefined ? [...ribbons] : [],
               badges: nextBadges,
               badgeList: nextBadgeList,
-            },
+            }),
             ...(isFirstEntry
               ? {
                   weather: 'none' as WeatherId,
@@ -916,7 +938,14 @@ export const useGameStore = create<GameStoreState>()(
             : { activeMasterRequest: null },
         ),
 
-      resetLocalSession: () =>
+      resetLocalSession: () => {
+        if (get().liveBackup !== null) {
+          return {
+            ok: false,
+            error:
+              'Esci prima dalla Stanza Live per azzerare la sessione locale.',
+          };
+        }
         set({
           activeTab: 'team',
           uiRole: null,
@@ -938,7 +967,9 @@ export const useGameStore = create<GameStoreState>()(
           campaignJournal: createEmptyCampaignJournal(0),
           activeContest: null,
           lastNewDayReport: null,
-        }),
+        });
+        return { ok: true };
+      },
       setDefenseMode: (mode) => set({ defenseMode: mode }),
       setWeather: (weather) => set({ weather }),
       updateSceneClock: (patch) =>

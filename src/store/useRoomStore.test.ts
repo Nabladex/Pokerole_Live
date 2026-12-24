@@ -1034,4 +1034,193 @@ describe('useRoomStore flush failure gates and in-flight sync races', () => {
       ],
     ).toBe(999);
   });
+
+  it('syncs all 15 trainerSheet fields to Firestore and restores them on rejoin and reconnect without mutating liveBackup', async () => {
+    // Establish distinct local trainer data before entering Live Room
+    useGameStore.getState().updateTrainer({
+      name: 'LocalHero',
+      concept: 'Local Concept',
+      ageGroup: 'adult',
+      nature: 'Calma',
+      strength: 4,
+    });
+    const localTrainerBeforeJoin = useGameStore.getState().trainer;
+
+    const initialDoc = await joinRoomAs('SHET-8001');
+    firestoreMocks.updateDoc.mockClear();
+
+    const editedStatuses = [
+      { id: 'burn1' as const, roundsElapsed: 1, treatmentSuccesses: 0 },
+    ];
+    const editedSocial = {
+      tough: 3,
+      cool: 4,
+      beauty: 2,
+      cute: 1,
+      clever: 3,
+    };
+    const editedSkills = {
+      brawl: 2,
+      throw: 4,
+      alert: 3,
+      athletic: 1,
+      nature: 2,
+      empathy: 3,
+      science: 2,
+    };
+    const editedExtraSkills = [
+      { id: 'extra-1', name: 'Navigazione', value: 3 },
+    ];
+    const editedMilestones = [
+      { id: 'ms-custom', label: 'Esplora la Grotta', completed: true },
+    ];
+
+    useGameStore.getState().updateTrainer({
+      concept: 'Ricercatore sul Campo',
+      ageGroup: 'senior',
+      nature: 'Sicura',
+      strength: 3,
+      dexterity: 4,
+      vitality: 3,
+      insight: 4,
+      currentHp: 5,
+      currentWill: 6,
+      statuses: editedStatuses,
+      socialAttributes: editedSocial,
+      skills: editedSkills,
+      throwSkill: 4,
+      extraSkills: editedExtraSkills,
+      milestones: editedMilestones,
+    });
+
+    await vi.advanceTimersByTimeAsync(300);
+    expect(firestoreMocks.updateDoc).toHaveBeenCalledTimes(1);
+
+    const writtenFields = firestoreMocks.updateDoc.mock.calls[0][1] as Record<
+      string,
+      unknown
+    >;
+    expect(writtenFields['players.player-1.trainerSheet']).toEqual({
+      concept: 'Ricercatore sul Campo',
+      ageGroup: 'senior',
+      nature: 'Sicura',
+      currentHp: 5,
+      currentWill: 6,
+      statuses: editedStatuses,
+      strength: 3,
+      dexterity: 4,
+      vitality: 3,
+      insight: 4,
+      socialAttributes: editedSocial,
+      skills: editedSkills,
+      throwSkill: 4,
+      extraSkills: editedExtraSkills,
+      milestones: editedMilestones,
+    });
+    expect(writtenFields).not.toHaveProperty('players.player-1.money');
+
+    // liveBackup must remain untouched
+    expect(useGameStore.getState().liveBackup?.trainer).toEqual(
+      localTrainerBeforeJoin,
+    );
+
+    const persistedRemoteDoc = {
+      ...initialDoc,
+      players: {
+        ...initialDoc.players,
+        'player-1': {
+          ...initialDoc.players['player-1'],
+          trainerSheet: writtenFields['players.player-1.trainerSheet'],
+        },
+      },
+    };
+
+    // Leave and rejoin: local trainer is restored on leave, then all 15 fields come back on rejoin
+    await useRoomStore.getState().leaveRoom();
+    expect(useGameStore.getState().trainer).toEqual(localTrainerBeforeJoin);
+
+    firestoreMocks.runTransaction.mockImplementationOnce(
+      async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) =>
+        cb({
+          get: async () => ({ exists: () => true, data: () => persistedRemoteDoc }),
+          update: vi.fn(),
+          set: vi.fn(),
+        }),
+    );
+    const rejoined = await useRoomStore.getState().joinRoom('SHET-8001', 'Ash');
+    expect(rejoined).toBe(true);
+
+    const rehydrated = useGameStore.getState().trainer;
+    expect(rehydrated.concept).toBe('Ricercatore sul Campo');
+    expect(rehydrated.ageGroup).toBe('senior');
+    expect(rehydrated.nature).toBe('Sicura');
+    expect(rehydrated.currentHp).toBe(5);
+    expect(rehydrated.currentWill).toBe(6);
+    expect(rehydrated.statuses).toEqual(editedStatuses);
+    expect(rehydrated.strength).toBe(3);
+    expect(rehydrated.dexterity).toBe(4);
+    expect(rehydrated.vitality).toBe(3);
+    expect(rehydrated.insight).toBe(4);
+    expect(rehydrated.socialAttributes).toEqual(editedSocial);
+    expect(rehydrated.skills).toEqual(editedSkills);
+    expect(rehydrated.throwSkill).toBe(4);
+    expect(rehydrated.extraSkills).toEqual(editedExtraSkills);
+    expect(rehydrated.milestones).toEqual(editedMilestones);
+    expect(useGameStore.getState().liveBackup?.trainer).toEqual(
+      localTrainerBeforeJoin,
+    );
+
+    // Simulate page refresh + reconnectSavedRoom
+    await useRoomStore.getState().leaveRoom();
+    useRoomStore.setState({
+      savedRoomCode: 'SHET-8001',
+      savedRole: 'player',
+      status: 'disconnected',
+      roomCode: null,
+      roomDoc: null,
+    });
+    firestoreMocks.runTransaction.mockImplementationOnce(
+      async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) =>
+        cb({
+          get: async () => ({ exists: () => true, data: () => persistedRemoteDoc }),
+          update: vi.fn(),
+          set: vi.fn(),
+        }),
+    );
+    await useRoomStore.getState().reconnectSavedRoom();
+    expect(useRoomStore.getState().status).toBe('connected');
+    expect(useGameStore.getState().trainer.concept).toBe('Ricercatore sul Campo');
+    expect(useGameStore.getState().trainer.milestones).toEqual(editedMilestones);
+    expect(useGameStore.getState().liveBackup?.trainer).toEqual(
+      localTrainerBeforeJoin,
+    );
+  });
+
+  it('guards resetLocalSession while liveBackup !== null and ignores live-to-local resetToDefaults transitions in Firestore sync', async () => {
+    await joinRoomAs('GURD-8002');
+    firestoreMocks.updateDoc.mockClear();
+
+    const beforeResetState = useGameStore.getState();
+    expect(beforeResetState.liveBackup).not.toBeNull();
+
+    // resetLocalSession must refuse to run while connected to a Live Room
+    const blockedRes = useGameStore.getState().resetLocalSession();
+    expect(blockedRes.ok).toBe(false);
+    if (!blockedRes.ok) {
+      expect(blockedRes.error).toContain('Stanza Live');
+    }
+    expect(useGameStore.getState().liveBackup).toEqual(
+      beforeResetState.liveBackup,
+    );
+    expect(useGameStore.getState().trainer).toEqual(beforeResetState.trainer);
+    expect(useGameStore.getState().team).toEqual(beforeResetState.team);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(firestoreMocks.updateDoc).not.toHaveBeenCalled();
+
+    // resetToDefaults clears liveBackup (for teardown/P4-C07) without writing empty data to Firestore
+    useGameStore.getState().resetToDefaults();
+    expect(useGameStore.getState().liveBackup).toBeNull();
+    await vi.advanceTimersByTimeAsync(500);
+    expect(firestoreMocks.updateDoc).not.toHaveBeenCalled();
+  });
 });

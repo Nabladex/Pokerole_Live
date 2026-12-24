@@ -4,6 +4,7 @@ import { ensureFirebaseAuth, getCurrentAuthUid } from '../services/firebase';
 import {
   createDefaultTurnTracker,
   normalizePokedexTracker,
+  normalizeTrainer,
   type BatonPassPayload,
   type ContestAppealInput,
   type CreateExtendedCheckInput,
@@ -46,6 +47,7 @@ import {
   createEmptyLiveBattle,
   createMasterActionRequest,
   exportLiveRoomSnapshotJson,
+  extractTrainerSheetFromTrainer,
   generatePatchId,
   generatePlayerId,
   makeCombatantRef,
@@ -53,6 +55,7 @@ import {
   normalizeMasterRequest,
   normalizePcBox,
   normalizeRoomCode,
+  normalizeRoomPlayerTrainerSheet,
   parseLiveRoomSnapshotJson,
   type ApplyEntryAbilityOptions,
   type BattleFormationPayload,
@@ -77,6 +80,7 @@ import {
   type RoomMedicineTreatmentPayload,
   type RoomNameConflict,
   type RoomPlayerEntry,
+  type RoomPlayerTrainerSheet,
   type RoomRole,
   type RoomVitaminPayload,
 } from '../services/roomHelpers';
@@ -96,6 +100,7 @@ import {
   applyRoomMoveStatChangeTransaction,
   applyRoomPokemonCenterHealTransaction,
   applyRoomVitaminTransaction,
+  areSyncValuesEqual,
   awardRoomContestRibbonTransaction,
   awardRoomPlayerBadgeTransaction,
   awardRoomPlayerRibbonTransaction,
@@ -267,6 +272,7 @@ function buildLocalPlayerEntry(
     ribbons: freshGame.trainer.ribbons,
     badges: freshGame.trainer.badges,
     badgeList: freshGame.trainer.badgeList,
+    trainerSheet: extractTrainerSheetFromTrainer(freshGame.trainer),
     joinedAt: existing.joinedAt ?? now,
     updatedAt: now,
     lastPatchId: patchId,
@@ -420,6 +426,7 @@ export function applyRemotePlayerSnapshotToGameStore(
     ribbons?: string[];
     badges?: number;
     badgeList?: TrainerBadge[];
+    trainerSheet?: RoomPlayerTrainerSheet;
   },
   skipFields?: ReadonlySet<PlayerSyncDataField>,
 ): void {
@@ -439,6 +446,42 @@ export function applyRemotePlayerSnapshotToGameStore(
       localState.selectedTeamId &&
       nextTeam.some((p) => p.instanceId === localState.selectedTeamId);
 
+    const normalizedRemoteSheet =
+      shouldApply('trainerSheet') && remoteSelf.trainerSheet !== undefined
+        ? normalizeRoomPlayerTrainerSheet(remoteSelf.trainerSheet)
+        : undefined;
+    const effectiveRank =
+      shouldApply('trainerRank') && remoteSelf.trainerRank !== undefined
+        ? remoteSelf.trainerRank
+        : localState.trainer.rank;
+    const nextTrainerSheetFields = normalizedRemoteSheet
+      ? extractTrainerSheetFromTrainer(
+          normalizeTrainer({
+            ...localState.trainer,
+            ...normalizedRemoteSheet,
+            ...(normalizedRemoteSheet.skills !== undefined
+              ? {
+                  skills: {
+                    ...normalizedRemoteSheet.skills,
+                    ...(typeof normalizedRemoteSheet.throwSkill === 'number' &&
+                    normalizedRemoteSheet.skills.throw === undefined
+                      ? { throw: normalizedRemoteSheet.throwSkill }
+                      : {}),
+                  },
+                }
+              : typeof normalizedRemoteSheet.throwSkill === 'number'
+                ? {
+                    skills: {
+                      ...(localState.trainer.skills ?? {}),
+                      throw: normalizedRemoteSheet.throwSkill,
+                    },
+                  }
+                : {}),
+            rank: effectiveRank,
+          }),
+        )
+      : undefined;
+
     useGameStore.setState({
       ...(applyTeam
         ? {
@@ -451,6 +494,7 @@ export function applyRemotePlayerSnapshotToGameStore(
       ...(applyPcBox ? { box: remotePcBox } : {}),
       trainer: {
         ...localState.trainer,
+        ...(nextTrainerSheetFields ?? {}),
         ...(applyPcBox ? { pcBox: remotePcBox } : {}),
         ...(shouldApply('trainerName') && remoteSelf.trainerName !== undefined
           ? { name: remoteSelf.trainerName }
@@ -1189,6 +1233,7 @@ function attachRoomListeners(
   // Local -> Remote auto-sync (debounced field-level diff update of players.{playerId})
   unsubscribeLocalStore = useGameStore.subscribe((state, prevState) => {
     if (suppressLocalSync) return;
+    if (prevState.liveBackup !== null && state.liveBackup === null) return;
     let changed = false;
     if (state.team !== prevState.team) {
       dirtyLocalFields.add('team');
@@ -1236,6 +1281,15 @@ function attachRoomListeners(
     }
     if (state.trainer.badgeList !== prevState.trainer.badgeList) {
       dirtyLocalFields.add('badgeList');
+      changed = true;
+    }
+    if (
+      !areSyncValuesEqual(
+        extractTrainerSheetFromTrainer(state.trainer),
+        extractTrainerSheetFromTrainer(prevState.trainer),
+      )
+    ) {
+      dirtyLocalFields.add('trainerSheet');
       changed = true;
     }
     if (!changed) return;
@@ -1380,6 +1434,7 @@ async function executeJoinRoom(
       ribbons: self?.ribbons,
       badges: self?.badges,
       badgeList: self?.badgeList,
+      trainerSheet: self?.trainerSheet,
     });
 
     set({
@@ -1697,6 +1752,7 @@ export const useRoomStore = create<RoomStoreState>()(
             ribbons: self?.ribbons,
             badges: self?.badges,
             badgeList: self?.badgeList,
+            trainerSheet: self?.trainerSheet,
           });
 
           set({
@@ -1869,6 +1925,8 @@ export const useRoomStore = create<RoomStoreState>()(
                 ribbons: [],
                 badges: 0,
                 badgeList: [],
+                trainerSheet:
+                  get().roomDoc?.players?.[get().playerId]?.trainerSheet,
               });
             } finally {
               suppressLocalSync = false;
