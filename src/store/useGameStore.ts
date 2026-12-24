@@ -1312,19 +1312,42 @@ export const useGameStore = create<GameStoreState>()(
         }),
 
       swapArenaCombatants: () =>
-        set((state) => ({
-          arena: {
-            ...state.arena,
-            attackerId: state.arena.defenderId,
-            defenderId: state.arena.attackerId,
-            attackerModifiers: state.arena.defenderModifiers,
-            defenderModifiers: state.arena.attackerModifiers,
-            attackerModifierChannels: state.arena.defenderModifierChannels ?? {},
-            defenderModifierChannels: state.arena.attackerModifierChannels ?? {},
-            attackerActionNumber: state.arena.defenderActionNumber,
-            defenderActionNumber: state.arena.attackerActionNumber,
-          },
-        })),
+        set((state) => {
+          const bf = state.arena.battlefield;
+          const nextBf = bf
+            ? {
+                ...bf,
+                attackerScreens: [...(bf.defenderScreens ?? [])],
+                defenderScreens: [...(bf.attackerScreens ?? [])],
+                attackerHazards: [...(bf.defenderHazards ?? [])],
+                defenderHazards: [...(bf.attackerHazards ?? [])],
+                attackerTransform: bf.defenderTransform,
+                defenderTransform: bf.attackerTransform,
+                attackerMustRecharge: Boolean(bf.defenderMustRecharge),
+                defenderMustRecharge: Boolean(bf.attackerMustRecharge),
+                attackerTailwindRounds: bf.defenderTailwindRounds ?? 0,
+                defenderTailwindRounds: bf.attackerTailwindRounds ?? 0,
+                attackerCover: bf.defenderCover ?? 'none',
+                defenderCover: bf.attackerCover ?? 'none',
+                attackerChargingMoveId: bf.defenderChargingMoveId ?? null,
+                defenderChargingMoveId: bf.attackerChargingMoveId ?? null,
+              }
+            : undefined;
+          return {
+            arena: {
+              ...state.arena,
+              attackerId: state.arena.defenderId,
+              defenderId: state.arena.attackerId,
+              attackerModifiers: state.arena.defenderModifiers,
+              defenderModifiers: state.arena.attackerModifiers,
+              attackerModifierChannels: state.arena.defenderModifierChannels ?? {},
+              defenderModifierChannels: state.arena.attackerModifierChannels ?? {},
+              attackerActionNumber: state.arena.defenderActionNumber,
+              defenderActionNumber: state.arena.attackerActionNumber,
+              ...(nextBf ? { battlefield: nextBf } : {}),
+            },
+          };
+        }),
 
       sendPokemonToArenaAsAttacker: (instanceId) =>
         set((state) => ({
@@ -1703,7 +1726,9 @@ export const useGameStore = create<GameStoreState>()(
                     ),
                   }
                 : {}),
-              ...(params.clearPendingReaction ? { pendingReaction: null } : {}),
+              ...(params.clearPendingReaction
+                ? { pendingReaction: null, pendingReactions: [] }
+                : {}),
             },
           };
         }),

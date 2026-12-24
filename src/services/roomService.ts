@@ -53,6 +53,7 @@ import {
   applyAwardBadgeInRoomDoc,
   applyAwardContestRibbonInRoomDoc,
   applyAwardRibbonInRoomDoc,
+  applyBagItemInRoomDoc,
   applyBatonPassSwitchInArena,
   applyBattleFormationInRoomDoc,
   applyCampaignJournalInRoomDoc,
@@ -138,6 +139,7 @@ import {
   type MultiKoReplacementsPayload,
   type MultiTargetCombatHitPayload,
   type ResolvePendingReactionByIdInput,
+  type RoomBagItemPayload,
   type RoomDocument,
   type RoomEvolutionPayload,
   type RoomMedicineTreatmentPayload,
@@ -1441,6 +1443,9 @@ export async function updateRoomTurnTrackerTransaction(
       fields['arena.pendingReaction'] = normalizePendingReaction(
         params.pendingReaction,
       );
+      if (params.pendingReaction === null) {
+        fields['arena.pendingReactions'] = [];
+      }
     }
     if (params.logEntry) {
       const entry = buildLogEntry(
@@ -1826,6 +1831,44 @@ export async function applyRoomMedicineTransaction(
     return {
       ok: true,
       summaryIt: res.summaryIt,
+      ...(res.updatedPokemon ? { updatedPokemon: res.updatedPokemon } : {}),
+      ...(res.updatedInventory
+        ? { updatedInventory: res.updatedInventory }
+        : {}),
+    };
+  });
+}
+
+export async function useBagItemInRoomTransaction(
+  roomCode: string,
+  payload: RoomBagItemPayload,
+  nextPatchId: string = generatePatchId(),
+): Promise<{
+  ok: boolean;
+  messageIt: string;
+  updatedPokemon?: PokemonInstance;
+  updatedInventory?: Record<string, number>;
+}> {
+  const ref = getRoomDocRef(normalizeRoomCode(roomCode));
+  return runTransaction(db, async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists()) {
+      return { ok: false, messageIt: 'Stanza non trovata.' };
+    }
+    const roomDoc = snap.data() as RoomDocument;
+    const res = applyBagItemInRoomDoc(
+      roomDoc,
+      payload,
+      nextPatchId,
+      Date.now(),
+    );
+    if (!res.ok || !res.firestoreFields) {
+      return { ok: false, messageIt: res.messageIt };
+    }
+    tx.update(ref, stripUndefined(res.firestoreFields));
+    return {
+      ok: true,
+      messageIt: res.messageIt,
       ...(res.updatedPokemon ? { updatedPokemon: res.updatedPokemon } : {}),
       ...(res.updatedInventory
         ? { updatedInventory: res.updatedInventory }
@@ -2705,6 +2748,26 @@ export async function swapRoomCombatantsTransaction(
     if (!snap.exists()) return;
     const roomDoc = normalizeRoomDocument(snap.data() as RoomDocument);
     const arena = roomDoc.arena;
+    const bf = arena.battlefield;
+    const nextBf: BattlefieldState | undefined = bf
+      ? {
+          ...bf,
+          attackerScreens: [...(bf.defenderScreens ?? [])],
+          defenderScreens: [...(bf.attackerScreens ?? [])],
+          attackerHazards: [...(bf.defenderHazards ?? [])],
+          defenderHazards: [...(bf.attackerHazards ?? [])],
+          attackerTransform: bf.defenderTransform,
+          defenderTransform: bf.attackerTransform,
+          attackerMustRecharge: Boolean(bf.defenderMustRecharge),
+          defenderMustRecharge: Boolean(bf.attackerMustRecharge),
+          attackerTailwindRounds: bf.defenderTailwindRounds ?? 0,
+          defenderTailwindRounds: bf.attackerTailwindRounds ?? 0,
+          attackerCover: bf.defenderCover ?? 'none',
+          defenderCover: bf.attackerCover ?? 'none',
+          attackerChargingMoveId: bf.defenderChargingMoveId ?? null,
+          defenderChargingMoveId: bf.attackerChargingMoveId ?? null,
+        }
+      : undefined;
     tx.update(
       ref,
       stripUndefined({
@@ -2716,6 +2779,7 @@ export async function swapRoomCombatantsTransaction(
         'arena.defenderModifierChannels': arena.attackerModifierChannels ?? {},
         'arena.attackerActionNumber': arena.defenderActionNumber ?? 1,
         'arena.defenderActionNumber': arena.attackerActionNumber ?? 1,
+        ...(nextBf ? { 'arena.battlefield': nextBf } : {}),
         'liveBattle.selectedMoveId': '',
         'liveBattle.accuracyResult': null,
         'liveBattle.reactionResult': null,

@@ -225,6 +225,15 @@ export interface BattlefieldState extends MasterBattleOptions {
   selectedTargetIds?: string[];
   activeRedirections?: TargetRedirectionEffect[];
   ballFetchTriggeredByRefIds?: string[];
+  transformsByRefId?: Record<string, ActiveTransformation | null>;
+  mustRechargeByRefId?: Record<string, boolean>;
+  trickRoomActive?: boolean;
+  weatherRoundsLeft?: number;
+  terrainRoundsLeft?: number;
+  screenRoundsLeft?: {
+    attacker?: Partial<Record<ScreenId, number>>;
+    defender?: Partial<Record<ScreenId, number>>;
+  };
 }
 
 export type TimeOfDayId = 'day' | 'night';

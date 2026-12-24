@@ -176,6 +176,8 @@ export interface ArenaState extends MasterBattleOptions {
   defenderModifiers: StatModifiers;
   attackerModifierChannels?: DetailedStatModifiers;
   defenderModifierChannels?: DetailedStatModifiers;
+  modifiersByRefId?: Record<string, StatModifiers>;
+  modifierChannelsByRefId?: Record<string, DetailedStatModifiers>;
   battlefield?: BattlefieldState;
   combatLog: CombatLogEntry[];
   turnTracker?: TurnTrackerState;

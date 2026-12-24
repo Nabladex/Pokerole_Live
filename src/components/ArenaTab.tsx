@@ -209,6 +209,7 @@ import {
   type ArenaState,
   type BattleFormat,
   type BattleSide,
+  type ActiveTransformation,
   type BattlefieldState,
   type BattleVictorySummary,
   type CombatLogEntry,
@@ -547,6 +548,7 @@ export function ArenaTab({
   );
   const recordRoomBallFetch = useRoomStore((s) => s.recordRoomBallFetch);
   const markRoomPokedexSeen = useRoomStore((s) => s.markRoomPokedexSeen);
+  const useRoomBagItem = useRoomStore((s) => s.useRoomBagItem);
 
   const isLive = Boolean(
     roomCode &&
@@ -1384,6 +1386,7 @@ export function ArenaTab({
 
   // v3.0-D: Auto-registrazione Pokédex Visti all'ingresso in Arena (zero spam Firestore)
   const seenPokedexSessionRef = useRef<Set<string>>(new Set());
+  const resolveHitInFlightRef = useRef(false);
   const activeArenaSpeciesIds = useMemo(() => {
     const ids = new Set<string>();
     const addMonSpecies = (mon: PokemonInstance | null | undefined) => {
@@ -2312,11 +2315,15 @@ export function ArenaTab({
   };
 
   const clearActivePendingReaction = () => {
-    if (!activeArena.pendingReaction) return;
+    const hasSingle = Boolean(activeArena.pendingReaction);
+    const hasBatch = (activeArena.pendingReactions?.length ?? 0) > 0;
+    if (!hasSingle && !hasBatch) return;
     if (isLive) {
-      void setRoomPendingReaction(null);
+      if (hasSingle) void setRoomPendingReaction(null);
+      if (hasBatch) void clearRoomPendingReactions();
     } else {
-      setArenaPendingReaction(null);
+      if (hasSingle) setArenaPendingReaction(null);
+      if (hasBatch) setArenaPendingReactions([]);
     }
   };
 
@@ -2326,7 +2333,14 @@ export function ArenaTab({
     summary?: string;
   }) => {
     const pending = activeArena.pendingReaction;
-    if (!pending || pending.status !== 'pending') return;
+    const hasBatch = (activeArena.pendingReactions?.length ?? 0) > 0;
+    if (!pending || pending.status !== 'pending') {
+      if (hasBatch) {
+        if (isLive) void clearRoomPendingReactions();
+        else setArenaPendingReactions([]);
+      }
+      return;
+    }
     const resolved = resolvePendingReactionPrompt(pending, resolution);
     const logText = formatPendingReactionResolutionLog(resolved);
     if (isLive) {
@@ -2337,8 +2351,10 @@ export function ArenaTab({
         clearAfterResolve: true,
         logEntry: { kind: 'reaction', text: logText },
       });
+      if (hasBatch) void clearRoomPendingReactions();
     } else {
       setArenaPendingReaction(null);
+      if (hasBatch) setArenaPendingReactions([]);
       appendCombatLog('reaction', logText);
     }
   };
@@ -2868,17 +2884,91 @@ export function ArenaTab({
       defenderRefId && defenderRefId !== refId && newFoes.includes(defenderRefId)
         ? defenderRefId
         : (newFoes[0] ?? (defenderRefId === refId ? attackerRefId : defenderRefId));
+    // P5A-C01: Preserve outgoing combatant's modifiers/transform/mustRecharge and restore incoming slot's saved state
+    const prevAtkId = attackerRefId;
+    const prevDefId = defenderRefId;
+    const nextModsMap: Record<string, StatModifiers> = {
+      ...(activeArena.modifiersByRefId ?? {}),
+      ...(prevAtkId ? { [prevAtkId]: { ...(activeArena.attackerModifiers ?? {}) } } : {}),
+      ...(prevDefId ? { [prevDefId]: { ...(activeArena.defenderModifiers ?? {}) } } : {}),
+    };
+    const nextChMap: Record<string, DetailedStatModifiers> = {
+      ...(activeArena.modifierChannelsByRefId ?? {}),
+      ...(prevAtkId ? { [prevAtkId]: { ...(activeArena.attackerModifierChannels ?? {}) } } : {}),
+      ...(prevDefId ? { [prevDefId]: { ...(activeArena.defenderModifierChannels ?? {}) } } : {}),
+    };
+    const nextTransformsMap: Record<string, ActiveTransformation | null> = {
+      ...(activeBattlefield.transformsByRefId ?? {}),
+      ...(prevAtkId ? { [prevAtkId]: activeBattlefield.attackerTransform ?? null } : {}),
+      ...(prevDefId ? { [prevDefId]: activeBattlefield.defenderTransform ?? null } : {}),
+    };
+    const nextRechargeMap: Record<string, boolean> = {
+      ...(activeBattlefield.mustRechargeByRefId ?? {}),
+      ...(prevAtkId ? { [prevAtkId]: Boolean(activeBattlefield.attackerMustRecharge) } : {}),
+      ...(prevDefId ? { [prevDefId]: Boolean(activeBattlefield.defenderMustRecharge) } : {}),
+    };
+    const restoredAtkMods = nextModsMap[refId] ?? {};
+    const restoredAtkCh = nextChMap[refId] ?? {};
+    const restoredAtkTransform = nextTransformsMap[refId] ?? undefined;
+    const restoredAtkRecharge = Boolean(nextRechargeMap[refId]);
+    const restoredDefMods = nextDefId ? (nextModsMap[nextDefId] ?? {}) : {};
+    const restoredDefCh = nextDefId ? (nextChMap[nextDefId] ?? {}) : {};
+    const restoredDefTransform = nextDefId ? (nextTransformsMap[nextDefId] ?? undefined) : undefined;
+    const restoredDefRecharge = nextDefId ? Boolean(nextRechargeMap[nextDefId]) : false;
+
     if (isLive) {
-      void setRoomAttacker(refId);
+      void updateRoomBattlefield({
+        transformsByRefId: nextTransformsMap,
+        mustRechargeByRefId: nextRechargeMap,
+        attackerTransform: restoredAtkTransform,
+        defenderTransform: restoredDefTransform,
+        attackerMustRecharge: restoredAtkRecharge,
+        defenderMustRecharge: restoredDefRecharge,
+      });
+      if (isTrackerAutoCounting && activeTurnTracker.active) {
+        syncTurnTrackerUpdate({
+          tracker: activeTurnTracker,
+          attackerId: refId,
+          ...(nextDefId ? { defenderId: nextDefId } : {}),
+        });
+      } else {
+        void setRoomAttacker(refId);
+        if (nextDefId && nextDefId !== defenderRefId) {
+          void setRoomDefender(nextDefId);
+        }
+      }
+      for (const [k, v] of Object.entries(restoredAtkMods)) {
+        if (typeof v === 'number') void setRoomModifier('attacker', k as keyof StatModifiers, v);
+      }
       if (nextDefId && nextDefId !== defenderRefId) {
-        void setRoomDefender(nextDefId);
+        for (const [k, v] of Object.entries(restoredDefMods)) {
+          if (typeof v === 'number') void setRoomModifier('defender', k as keyof StatModifiers, v);
+        }
       }
     } else {
+      updateArenaBattlefield({
+        transformsByRefId: nextTransformsMap,
+        mustRechargeByRefId: nextRechargeMap,
+        attackerTransform: restoredAtkTransform,
+        defenderTransform: restoredDefTransform,
+        attackerMustRecharge: restoredAtkRecharge,
+        defenderMustRecharge: restoredDefRecharge,
+      });
       setArenaAttacker(refId);
       if (nextDefId && nextDefId !== defenderRefId) {
         setArenaDefender(nextDefId);
       }
+      for (const [k, v] of Object.entries(restoredAtkMods)) {
+        if (typeof v === 'number') setArenaModifier('attacker', k as keyof StatModifiers, v);
+      }
+      if (nextDefId && nextDefId !== defenderRefId) {
+        for (const [k, v] of Object.entries(restoredDefMods)) {
+          if (typeof v === 'number') setArenaModifier('defender', k as keyof StatModifiers, v);
+        }
+      }
     }
+    void restoredAtkCh;
+    void restoredDefCh;
   };
 
   const handleToggleManualTarget = (refId: string) => {
@@ -3704,7 +3794,7 @@ export function ArenaTab({
     }
   };
 
-  const handleSwitchCombatant = (
+  const handleSwitchCombatant = async (
     side: 'attacker' | 'defender',
     nextId: string | null,
     options?: {
@@ -3819,7 +3909,7 @@ export function ArenaTab({
         batonPassPayload: options?.batonPassPayload,
       };
       if (isLive) {
-        void applyRoomBatonPassSwitch(batonArgs);
+        await applyRoomBatonPassSwitch(batonArgs);
       } else {
         applyLocalBatonPassSwitch(batonArgs);
         patchLiveBattle({
@@ -3830,8 +3920,8 @@ export function ArenaTab({
         });
       }
     } else if (isLive) {
-      if (side === 'attacker') void setRoomAttacker(nextId);
-      else void setRoomDefender(nextId);
+      if (side === 'attacker') await setRoomAttacker(nextId);
+      else await setRoomDefender(nextId);
     } else {
       if (side === 'attacker') setArenaAttacker(nextId);
       else setArenaDefender(nextId);
@@ -3841,6 +3931,32 @@ export function ArenaTab({
         damageResult: null,
         captureResult: null,
       });
+    }
+
+    // P5A-C07: Keep allySideIds / foeSideIds in sync when switching a slot
+    if (isActuallyChanging && outgoingRefId && nextId) {
+      const nextAllyIds = (activeBattlefield.allySideIds ?? []).map((id) =>
+        id === outgoingRefId ? nextId : id,
+      );
+      const nextFoeIds = (activeBattlefield.foeSideIds ?? []).map((id) =>
+        id === outgoingRefId ? nextId : id,
+      );
+      const sidesChanged =
+        nextAllyIds.some((id, idx) => id !== activeBattlefield.allySideIds?.[idx]) ||
+        nextFoeIds.some((id, idx) => id !== activeBattlefield.foeSideIds?.[idx]);
+      if (sidesChanged) {
+        if (isLive) {
+          await updateRoomBattlefield({
+            allySideIds: nextAllyIds,
+            foeSideIds: nextFoeIds,
+          });
+        } else {
+          updateArenaBattlefield({
+            allySideIds: nextAllyIds,
+            foeSideIds: nextFoeIds,
+          });
+        }
+      }
     }
     setPostMoveAppliedForRoll(false);
     setHitResolved(false);
@@ -5093,6 +5209,7 @@ export function ArenaTab({
   };
 
   const handleResolveHitOneTap = async () => {
+    if (resolveHitInFlightRef.current) return;
     if (
       !attacker ||
       !attackerRefId ||
@@ -5103,6 +5220,9 @@ export function ArenaTab({
       return;
     }
 
+    const attackDodged = Boolean(effectiveReactionResult?.succeeded);
+    resolveHitInFlightRef.current = true;
+    try {
     const isSupportMove = selectedMove.category === 'Support';
     const attackerSide: BattleSide =
       getCombatantSide(attackerRefId, battleSides) ?? 'ally';
@@ -5207,11 +5327,8 @@ export function ArenaTab({
     const activeBatchId = activePendingReactions[0]?.batchId;
     const shouldUseMultiTargetBatch =
       batchTargetIds.length >= 2 ||
-      Boolean(resolvedMoveTargets?.redirection?.absorbsMoveForSpecialBoost) ||
       activePendingReactions.length >= 2 ||
-      (battleSides.format !== '1v1' &&
-        batchTargetIds.length >= 1 &&
-        (batchTargetIds[0] !== defenderRefId || activePendingReactions.length > 0));
+      Boolean(resolvedMoveTargets?.redirection?.absorbsMoveForSpecialBoost);
 
     if (shouldUseMultiTargetBatch && batchTargetIds.length > 0) {
       let nextAtk: PokemonInstance = {
@@ -6053,10 +6170,21 @@ export function ArenaTab({
       }
     }
 
+    const bypassSubstituteForMove = selectedMove
+      ? doesMoveBypassSubstitute(
+          selectedMove,
+          attacker ?? undefined,
+          attacker ? getEffectiveAbilityId(attacker) : undefined,
+        )
+      : false;
+    const defenderProtectedBySub =
+      (nextDefender.substituteHp ?? 0) > 0 && !bypassSubstituteForMove;
+
     // Smack Down (Abbattimento) grounds a defender currently in 'sky' out-of-range
     const moveKeyLower = selectedMove.id.trim().toLowerCase();
     const moveNameLower = selectedMove.nameIt.trim().toLowerCase();
     if (
+      !attackDodged &&
       nextDefender.outOfRange?.zone === 'sky' &&
       (moveKeyLower === 'abbattimento' ||
         moveKeyLower === 'smack-down' ||
@@ -6076,10 +6204,10 @@ export function ArenaTab({
       attackerMaxHp: attackerDerived?.maxHp,
       attackerTransform: nextBattlefield.attackerTransform,
       defenderTransform: nextBattlefield.defenderTransform,
-      damageDealt: actualDamage,
+      damageDealt: attackDodged ? 0 : actualDamage,
       weather: activeWeather,
       terrain: nextBattlefield.terrain,
-      chanceResults: resolvedDamage?.chanceResults,
+      chanceResults: attackDodged ? [] : resolvedDamage?.chanceResults,
       itemsMap: data.itemsMap,
     });
 
@@ -6115,6 +6243,12 @@ export function ArenaTab({
       if (selectedMove.statChanges) {
         for (const sc of selectedMove.statChanges) {
           const side = sc.target === 'self' ? 'attacker' : 'defender';
+          if (side === 'defender' && (attackDodged || defenderProtectedBySub)) {
+            if (defenderProtectedBySub && !attackDodged) {
+              notes.push(`Il Sostituto di ${nextDefender.nickname} blocca la variazione di statistica.`);
+            }
+            continue;
+          }
           if (
             side === 'attacker' &&
             hitChecklist.applyFieldDrainAndPivot &&
@@ -6131,33 +6265,41 @@ export function ArenaTab({
         }
       }
 
-      if (selectedMove.guaranteedStatus) {
-        const isGrassImmuneToPowder =
-          selectedMove.isPowder && defenderSpecies.types.includes('Grass');
-        if (isGrassImmuneToPowder) {
-          notes.push(
-            `${nextDefender.nickname} (Tipo Erba) è immune alle mosse Polvere.`,
-          );
+      if (selectedMove.guaranteedStatus && !attackDodged) {
+        if (defenderProtectedBySub) {
+          notes.push(`Il Sostituto di ${nextDefender.nickname} blocca lo stato.`);
         } else {
-          const stRes = inflictStatus(
-            nextDefender,
-            defenderSpecies,
-            selectedMove.guaranteedStatus,
-          );
-          if (stRes.blockedReason) {
-            notes.push(stRes.blockedReason);
-          } else {
-            nextDefender = stRes.updatedPokemon;
+          const isGrassImmuneToPowder =
+            selectedMove.isPowder && defenderSpecies.types.includes('Grass');
+          if (isGrassImmuneToPowder) {
             notes.push(
-              `${nextDefender.nickname} ora ha ${STATUS_LABELS_IT[stRes.appliedId!]}`,
+              `${nextDefender.nickname} (Tipo Erba) è immune alle mosse Polvere.`,
             );
+          } else {
+            const stRes = inflictStatus(
+              nextDefender,
+              defenderSpecies,
+              selectedMove.guaranteedStatus,
+            );
+            if (stRes.blockedReason) {
+              notes.push(stRes.blockedReason);
+            } else {
+              nextDefender = stRes.updatedPokemon;
+              notes.push(
+                `${nextDefender.nickname} ora ha ${STATUS_LABELS_IT[stRes.appliedId!]}`,
+              );
+            }
           }
         }
       }
 
-      if (resolvedDamage) {
+      if (resolvedDamage && !attackDodged) {
         for (const ch of resolvedDamage.chanceResults) {
           if (!ch.roll.triggered) continue;
+          const isSelfTarget = ch.statChange?.target === 'self';
+          if (!isSelfTarget && defenderProtectedBySub) {
+            continue;
+          }
           if (ch.status === 'flinch') {
             if (!nextDefender.flinched) {
               nextDefender = applyVolatileBadges(nextDefender, { flinched: true });
@@ -6184,8 +6326,10 @@ export function ArenaTab({
       }
 
       if (
-        postRes.applyFlinchToDefender ||
-        postRes.applyTrappedRoundsToDefender > 0
+        !attackDodged &&
+        !defenderProtectedBySub &&
+        (postRes.applyFlinchToDefender ||
+          postRes.applyTrappedRoundsToDefender > 0)
       ) {
         nextDefender = applyVolatileBadges(nextDefender, {
           flinched: postRes.applyFlinchToDefender,
@@ -6257,7 +6401,7 @@ export function ArenaTab({
           battlefieldChanged = true;
         }
       }
-      if (postRes.triggersPivotSwitch && attackerRefId) {
+      if (!attackDodged && postRes.triggersPivotSwitch && attackerRefId) {
         const isBatonPass = Boolean(postRes.isBatonPass);
         const batonPassPayload = isBatonPass
           ? extractBatonPassPayload(
@@ -6505,6 +6649,9 @@ export function ArenaTab({
       damageApplied: true,
       effectsApplied: true,
     });
+    } finally {
+      resolveHitInFlightRef.current = false;
+    }
   };
 
   const handleApplyDamage = () => {
@@ -6513,7 +6660,8 @@ export function ArenaTab({
       !defenderRefId ||
       !defenderSpecies ||
       !effectiveDamageResult ||
-      effectiveDamageApplied
+      effectiveDamageApplied ||
+      effectiveReactionResult?.succeeded
     ) {
       return;
     }
@@ -6708,10 +6856,29 @@ export function ArenaTab({
       return applyArenaMoveStatChange(side, stat, delta);
     };
 
+    const attackDodged = Boolean(effectiveReactionResult?.succeeded);
+    const bypassSubstituteForMove = selectedMove
+      ? doesMoveBypassSubstitute(
+          selectedMove,
+          attacker ?? undefined,
+          attacker ? getEffectiveAbilityId(attacker) : undefined,
+        )
+      : false;
+    const defenderProtectedBySub =
+      (currentDefender.substituteHp ?? 0) > 0 && !bypassSubstituteForMove;
+
     // Stat changes (non-stacking per Corebook ITA pp. 78-79)
     if (selectedMove.statChanges) {
       for (const sc of selectedMove.statChanges) {
         const side = sc.target === 'self' ? 'attacker' : 'defender';
+        if (side === 'defender' && (attackDodged || defenderProtectedBySub)) {
+          if (defenderProtectedBySub && !attackDodged) {
+            appliedNotes.push(
+              `Il Sostituto di ${defender.nickname} blocca la variazione di statistica.`,
+            );
+          }
+          continue;
+        }
         let delta = sc.delta;
         if (selectedMove.id === 'growth' && activeWeather === 'sunny') {
           delta = delta * 2;
@@ -6741,40 +6908,46 @@ export function ArenaTab({
     }
 
     // Guaranteed status
-    if (selectedMove.guaranteedStatus) {
-      const isGrassImmuneToPowder =
-        selectedMove.isPowder && defenderSpecies.types.includes('Grass');
-      if (isGrassImmuneToPowder) {
-        appliedNotes.push(
-          `${defender.nickname} (Tipo Erba) è immune alle mosse Polvere.`,
-        );
+    if (selectedMove.guaranteedStatus && !attackDodged) {
+      if (defenderProtectedBySub) {
+        appliedNotes.push(`Il Sostituto di ${defender.nickname} blocca lo stato.`);
       } else {
-        const res = inflictStatus(
-          currentDefender,
-          defenderSpecies,
-          selectedMove.guaranteedStatus,
-        );
-        if (res.blockedReason) {
-          appliedNotes.push(res.blockedReason);
-        } else {
-          const defBerry = applyHeldBerryCheck(
-            res.updatedPokemon,
-            defenderSpecies,
-          );
-          currentDefender = defBerry.pokemon;
-          defenderChanged = true;
+        const isGrassImmuneToPowder =
+          selectedMove.isPowder && defenderSpecies.types.includes('Grass');
+        if (isGrassImmuneToPowder) {
           appliedNotes.push(
-            `${defender.nickname} ora ha ${STATUS_LABELS_IT[res.appliedId!]}`,
+            `${defender.nickname} (Tipo Erba) è immune alle mosse Polvere.`,
           );
-          if (defBerry.logText) appliedNotes.push(defBerry.logText);
+        } else {
+          const res = inflictStatus(
+            currentDefender,
+            defenderSpecies,
+            selectedMove.guaranteedStatus,
+          );
+          if (res.blockedReason) {
+            appliedNotes.push(res.blockedReason);
+          } else {
+            const defBerry = applyHeldBerryCheck(
+              res.updatedPokemon,
+              defenderSpecies,
+            );
+            currentDefender = defBerry.pokemon;
+            defenderChanged = true;
+            appliedNotes.push(
+              `${defender.nickname} ora ha ${STATUS_LABELS_IT[res.appliedId!]}`,
+            );
+            if (defBerry.logText) appliedNotes.push(defBerry.logText);
+          }
         }
       }
     }
 
     // Triggered Chance Effects
-    if (effectiveDamageResult) {
+    if (effectiveDamageResult && !attackDodged) {
       for (const ch of effectiveDamageResult.chanceResults) {
         if (!ch.roll.triggered) continue;
+        const isSelfTarget = ch.statChange?.target === 'self';
+        if (!isSelfTarget && defenderProtectedBySub) continue;
         if (ch.status === 'flinch') {
           if (!currentDefender.flinched) {
             currentDefender = applyVolatileBadges(currentDefender, {
@@ -8632,6 +8805,33 @@ export function ArenaTab({
           if (!entry) return null;
           const targetSp = data.speciesMap[entry.pokemon.speciesId];
           if (!targetSp) return null;
+          if (isLive && roomPlayerId) {
+            void useRoomBagItem({
+              actorPlayerId: roomPlayerId,
+              targetRefId,
+              item,
+              targetSpecies: targetSp,
+              defenseMode: activeDefenseMode,
+              inBattle: true,
+              consumeFromBag: true,
+            }).then((txRes) => {
+              if (!txRes.ok) {
+                logCombatEvent('info', txRes.messageIt);
+                return;
+              }
+              if (isTrackerAutoCounting) {
+                const actRef = activeTurnTracker.activeTurnRefId ?? targetRefId;
+                const actSide =
+                  actRef === attackerRefId
+                    ? 'attacker'
+                    : actRef === defenderRefId
+                      ? 'defender'
+                      : null;
+                incrementCombatantActions(actRef, actSide, 1);
+              }
+            });
+            return `Uso ${item.nameIt} su ${entry.pokemon.nickname} in corso...`;
+          }
           const res = applyItemToPokemon(
             normPlayerTrainer,
             entry.pokemon,

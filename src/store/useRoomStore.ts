@@ -66,6 +66,7 @@ import {
   type MultiKoReplacementsPayload,
   type MultiTargetCombatHitPayload,
   type ResolvePendingReactionByIdInput,
+  type RoomBagItemPayload,
   type RoomConnectionStatus,
   type RoomDocument,
   type RoomEvolutionPayload,
@@ -158,6 +159,7 @@ import {
   updateRoomFields,
   updateRoomPcBoxPokemonTransaction,
   updateRoomTurnTrackerTransaction,
+  useBagItemInRoomTransaction,
   withdrawRoomPokemonFromPcBoxTransaction,
   type PlayerSyncDataField,
   type UpdateRoomTurnTrackerParams,
@@ -725,6 +727,14 @@ interface RoomStoreState {
   ) => Promise<{
     ok: boolean;
     summaryIt: string;
+    updatedPokemon?: PokemonInstance;
+    updatedInventory?: Record<string, number>;
+  }>;
+  useRoomBagItem: (
+    payload: RoomBagItemPayload,
+  ) => Promise<{
+    ok: boolean;
+    messageIt: string;
     updatedPokemon?: PokemonInstance;
     updatedInventory?: Record<string, number>;
   }>;
@@ -2785,6 +2795,35 @@ export const useRoomStore = create<RoomStoreState>()(
           const msg = formatFirestoreError(err);
           set({ errorMessage: msg });
           return { ok: false, summaryIt: msg };
+        }
+      },
+
+      useRoomBagItem: async (payload) => {
+        const state = get();
+        if (!state.roomCode) {
+          return { ok: false, messageIt: 'Non connesso a una Stanza Live.' };
+        }
+        if (!requirePlayerOwnership(state, set, payload.actorPlayerId)) {
+          return { ok: false, messageIt: OWNERSHIP_ONLY_ERROR };
+        }
+        if (payload.actorPlayerId === state.playerId) {
+          await flushPendingLocalSync(get, set);
+        }
+        const patchId = generatePatchId();
+        try {
+          const res = await useBagItemInRoomTransaction(
+            state.roomCode,
+            payload,
+            patchId,
+          );
+          if (res.ok && get().errorMessage) {
+            set({ errorMessage: null });
+          }
+          return res;
+        } catch (err) {
+          const msg = formatFirestoreError(err);
+          set({ errorMessage: msg });
+          return { ok: false, messageIt: msg };
         }
       },
 

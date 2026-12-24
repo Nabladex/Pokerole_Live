@@ -3,6 +3,7 @@ import {
   addExtendedCheckContribution,
   advanceExtendedCheckRound,
   applyBatonPassPayload,
+  applyItemToPokemon,
   applyMedicineTreatment,
   applyNonStackingStatChange,
   applyPerishSongToCombatant,
@@ -171,6 +172,9 @@ export interface RoomLiveBattleState {
   effectsApplied: boolean;
   throwRollResult: RoomThrowRollResult | null;
   captureResult: CaptureAttemptResult | null;
+  hitResolved?: boolean;
+  manualTargetIds?: string[];
+  useZMoveNext?: boolean;
   lastActorName: string | null;
   updatedAt: number;
 }
@@ -5107,6 +5111,159 @@ export function applyMedicineTreatmentInRoomDoc(
     summaryIt: res.summaryIt,
     updatedPokemon: res.updatedPokemon,
     ...(payload.consumedItemId ? { updatedInventory: nextInventory } : {}),
+    firestoreFields: stripUndefined(fields),
+  };
+}
+
+export interface RoomBagItemPayload {
+  actorPlayerId: string;
+  targetRefId: string;
+  item: ItemData;
+  targetSpecies: PokemonSpecies;
+  defenseMode: DefenseRuleMode;
+  inBattle?: boolean;
+  consumeFromBag?: boolean;
+}
+
+export function applyBagItemInRoomDoc(
+  roomDoc: RoomDocument,
+  payload: RoomBagItemPayload,
+  patchId: string = generatePatchId(),
+  now: number = Date.now(),
+): {
+  ok: boolean;
+  messageIt: string;
+  updatedPokemon?: PokemonInstance;
+  updatedInventory?: Record<string, number>;
+  firestoreFields?: Record<string, unknown>;
+} {
+  const normalizedDoc = normalizeRoomDocument(roomDoc);
+  const actorPlayer = normalizedDoc.players[payload.actorPlayerId];
+  if (!actorPlayer) {
+    return { ok: false, messageIt: 'Giocatore non trovato nella Stanza.' };
+  }
+
+  let targetKind: 'player' | 'wild' | 'npc' | null = null;
+  let targetPlayerId: string | null = null;
+  let targetNpcId: string | null = null;
+  let targetPokemon: PokemonInstance | undefined;
+
+  for (const [pid, entry] of Object.entries(normalizedDoc.players)) {
+    const found = entry.team.find((p) => p.instanceId === payload.targetRefId);
+    if (found) {
+      targetKind = 'player';
+      targetPlayerId = pid;
+      targetPokemon = found;
+      break;
+    }
+  }
+  if (!targetPokemon) {
+    const wildFound = normalizedDoc.wildRoster.find(
+      (p) => p.instanceId === payload.targetRefId,
+    );
+    if (wildFound) {
+      targetKind = 'wild';
+      targetPokemon = wildFound;
+    }
+  }
+  if (!targetPokemon) {
+    for (const npc of normalizedDoc.npcRoster ?? []) {
+      const npcFound = npc.team.find((p) => p.instanceId === payload.targetRefId);
+      if (npcFound) {
+        targetKind = 'npc';
+        targetNpcId = npc.id;
+        targetPokemon = npcFound;
+        break;
+      }
+    }
+  }
+
+  if (!targetPokemon || !targetKind) {
+    return { ok: false, messageIt: 'Pokémon bersaglio non trovato nella Stanza.' };
+  }
+
+  const fakeTrainer: Trainer = normalizeTrainer({
+    name: actorPlayer.trainerName,
+    ageGroup: 'adult',
+    rank: actorPlayer.trainerRank,
+    nature: '',
+    concept: '',
+    dexterity: 1,
+    strength: 1,
+    vitality: 1,
+    insight: 1,
+    throwSkill: 1,
+    money: actorPlayer.money ?? 0,
+    badges: actorPlayer.badges ?? 0,
+    inventory: { ...(actorPlayer.inventory ?? {}) },
+  });
+
+  const res = applyItemToPokemon(
+    fakeTrainer,
+    targetPokemon,
+    payload.targetSpecies,
+    payload.item,
+    payload.defenseMode,
+    {
+      inBattle: payload.inBattle ?? true,
+      consumeFromBag: payload.consumeFromBag ?? true,
+    },
+  );
+  if (!res.ok) {
+    return { ok: false, messageIt: res.messageIt };
+  }
+
+  const nextInventory: Record<string, number> = {
+    ...(res.updatedTrainer.inventory ?? {}),
+  };
+  const logEntry = makeLocalLogEntry(
+    normalizedDoc.arena.round,
+    'info',
+    res.messageIt,
+    now,
+  );
+  const nextCombatLog = [
+    logEntry,
+    ...(normalizedDoc.arena.combatLog ?? []),
+  ].slice(0, 40);
+
+  const fields: Record<string, unknown> = {
+    [`players.${payload.actorPlayerId}.inventory`]: nextInventory,
+    [`players.${payload.actorPlayerId}.updatedAt`]: now,
+    [`players.${payload.actorPlayerId}.lastPatchId`]: patchId,
+    'arena.combatLog': nextCombatLog,
+    updatedAt: now,
+  };
+
+  if (targetKind === 'player' && targetPlayerId) {
+    const owner = normalizedDoc.players[targetPlayerId];
+    fields[`players.${targetPlayerId}.team`] = owner.team.map((p) =>
+      p.instanceId === payload.targetRefId ? res.updatedPokemon : p,
+    );
+    fields[`players.${targetPlayerId}.updatedAt`] = now;
+    fields[`players.${targetPlayerId}.lastPatchId`] = patchId;
+  } else if (targetKind === 'wild') {
+    fields.wildRoster = normalizedDoc.wildRoster.map((p) =>
+      p.instanceId === payload.targetRefId ? res.updatedPokemon : p,
+    );
+  } else if (targetKind === 'npc' && targetNpcId) {
+    fields.npcRoster = (normalizedDoc.npcRoster ?? []).map((npc) =>
+      npc.id === targetNpcId
+        ? {
+            ...npc,
+            team: npc.team.map((p) =>
+              p.instanceId === payload.targetRefId ? res.updatedPokemon : p,
+            ),
+          }
+        : npc,
+    );
+  }
+
+  return {
+    ok: true,
+    messageIt: res.messageIt,
+    updatedPokemon: res.updatedPokemon,
+    updatedInventory: nextInventory,
     firestoreFields: stripUndefined(fields),
   };
 }
