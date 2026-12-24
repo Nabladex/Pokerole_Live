@@ -6,12 +6,14 @@ import type {
   PokemonSpecies,
   PokemonTransformSnapshot,
   PokemonType,
+  RankId,
   StatModifiers,
   StatusAilmentId,
   TerrainId,
   WeatherId,
 } from '../types';
 import { getWeatherRockBonusRounds } from './heldItems';
+import { RANK_CONFIGS } from './ranks';
 
 /**
  * Maps Italian ability slugs (from public/data/abilities.json & pokedex.json)
@@ -1251,17 +1253,188 @@ export function checkStatusImmunityByAbility(
 // Famiglia B.4 — Reactive Shields, Stance Change & Emergency Exit
 // =============================================================================
 
+export const ICE_FACE_MAX_HP = 2;
+
+/**
+ * Corebook v3.0 [p. 565, 571]: Macroforza (huge-power) and Forzapura (pure-power)
+ * grant +1 Strength for Starter through Advanced ranks, and +2 for Expert through Champion.
+ */
+export function getPowerAbilityStrengthBonus(rank: RankId): number {
+  const tier = RANK_CONFIGS[rank]?.tier ?? 1;
+  return tier >= RANK_CONFIGS.expert.tier ? 2 : 1;
+}
+
+export interface PostRollAbilityDamageInput {
+  attacker?: AbilitySource;
+  defender?: AbilitySource;
+  moveCategory: MoveData['category'];
+  effectiveMoveType: PokemonType;
+  defenderCurrentHp?: number;
+  defenderMaxHp?: number;
+}
+
+export interface PostRollAbilityDamageResult {
+  delta: number;
+  tags: string[];
+}
+
+/**
+ * Corebook v3.0 [p. 555-585]: resolves flat post-roll final-damage modifiers
+ * from defensive abilities (respecting Mold Breaker via getDefenderEffectiveAbilityForAttack).
+ *
+ * - Foltopelo (fur-coat) [p. 564]: -2 final damage on Physical moves.
+ * - Geloscaglie (ice-scales) [p. 566]: -2 final damage on Special moves.
+ * - Morbidone (fluffy) [p. 574]: -2 final damage on all Physical moves (including ranged)
+ *   and +2 final damage on Fire moves.
+ * - Grassospesso (thick-fat) [p. 567]: -1 final damage on Fire and Ice moves.
+ * - Multisquame (multiscale) [p. 575]: -1 final damage at full HP on Physical/Special moves.
+ * - Antifuoco (antifuoco) [p. 555]: -2 final damage on Fire moves.
+ * - Pellearsa (dry-skin) [p. 578]: +1 final damage on Fire moves.
+ * - Sale Purificante (sale-purificante) [p. 585]: -3 final damage on Ghost moves.
+ */
+export function resolvePostRollAbilityDamageModifiers(
+  input: PostRollAbilityDamageInput,
+): PostRollAbilityDamageResult {
+  const defAb = getDefenderEffectiveAbilityForAttack(
+    input.attacker,
+    input.defender,
+  );
+  if (!defAb) {
+    return { delta: 0, tags: [] };
+  }
+
+  let delta = 0;
+  const tags: string[] = [];
+  const isPhysical = input.moveCategory === 'Physical';
+  const isSpecial = input.moveCategory === 'Special';
+  const moveType = input.effectiveMoveType;
+
+  if (defAb === 'fur-coat' && isPhysical) {
+    delta -= 2;
+    tags.push('(−2 Foltopelo)');
+  } else if (defAb === 'ice-scales' && isSpecial) {
+    delta -= 2;
+    tags.push('(−2 Geloscaglie)');
+  } else if (defAb === 'fluffy') {
+    if (isPhysical) {
+      delta -= 2;
+      tags.push('(−2 Morbidone)');
+    }
+    if (moveType === 'Fire') {
+      delta += 2;
+      tags.push('(+2 Morbidone Fuoco)');
+    }
+  } else if (
+    defAb === 'thick-fat' &&
+    (moveType === 'Fire' || moveType === 'Ice')
+  ) {
+    delta -= 1;
+    tags.push('(−1 Grassospesso)');
+  } else if (
+    defAb === 'multiscale' &&
+    (isPhysical || isSpecial) &&
+    input.defenderMaxHp !== undefined &&
+    input.defenderMaxHp > 0 &&
+    input.defenderCurrentHp !== undefined &&
+    input.defenderCurrentHp >= input.defenderMaxHp
+  ) {
+    delta -= 1;
+    tags.push('(−1 Multisquame)');
+  } else if (defAb === 'antifuoco' && moveType === 'Fire') {
+    delta -= 2;
+    tags.push('(−2 Antifuoco)');
+  } else if (defAb === 'dry-skin' && moveType === 'Fire') {
+    delta += 1;
+    tags.push('(+1 Pellearsa)');
+  } else if (defAb === 'sale-purificante' && moveType === 'Ghost') {
+    delta -= 3;
+    tags.push('(−3 Sale Purificante)');
+  }
+
+  return { delta, tags };
+}
+
+export interface IceFaceShieldDamageResult {
+  triggered: boolean;
+  absorbedDamage: number;
+  overflowDamage: number;
+  remainingShieldHp: number;
+  broken: boolean;
+  logText?: string;
+}
+
+/**
+ * Corebook v3.0 [p. 566]: Gelofaccia (ice-face) grants 2 Extra HP in Forma Gelofaccia
+ * against Physical moves. Absorbs up to the remaining shield HP, passes overflow
+ * damage to regular HP, and switches to Forma Scioglifaccia when shield HP reaches 0.
+ */
+export function resolveIceFaceShieldDamage(
+  defender: Pick<
+    PokemonInstance,
+    'nickname' | 'abilityId' | 'volatileAbilityId' | 'iceFaceBroken' | 'iceFaceHp'
+  >,
+  incomingDamage: number,
+  moveCategory: MoveData['category'],
+  attacker?: AbilitySource,
+): IceFaceShieldDamageResult {
+  const currentShieldHp = defender.iceFaceBroken
+    ? 0
+    : Math.max(0, defender.iceFaceHp ?? ICE_FACE_MAX_HP);
+  const defAb = getDefenderEffectiveAbilityForAttack(attacker, defender);
+
+  if (
+    defAb !== 'gelofaccia' ||
+    moveCategory !== 'Physical' ||
+    incomingDamage <= 0 ||
+    currentShieldHp <= 0
+  ) {
+    return {
+      triggered: false,
+      absorbedDamage: 0,
+      overflowDamage: Math.max(0, incomingDamage),
+      remainingShieldHp: currentShieldHp,
+      broken: Boolean(defender.iceFaceBroken) || currentShieldHp <= 0,
+    };
+  }
+
+  const absorbedDamage = Math.min(currentShieldHp, incomingDamage);
+  const overflowDamage = Math.max(0, incomingDamage - absorbedDamage);
+  const remainingShieldHp = currentShieldHp - absorbedDamage;
+  const broken = remainingShieldHp <= 0;
+
+  const logText = broken
+    ? overflowDamage > 0
+      ? `Gelofaccia (${defender.nickname}): assorbe ${absorbedDamage} danni, si spezza (Forma Scioglifaccia) e passano ${overflowDamage} danni!`
+      : `Gelofaccia (${defender.nickname}): assorbe ${absorbedDamage} danni e si spezza (Forma Scioglifaccia)!`
+    : `Gelofaccia (${defender.nickname}): assorbe ${absorbedDamage} danni (${remainingShieldHp} PS ghiaccio rimasti)!`;
+
+  return {
+    triggered: true,
+    absorbedDamage,
+    overflowDamage,
+    remainingShieldHp,
+    broken,
+    logText,
+  };
+}
+
 /**
  * Returns true if a Pokémon with Gelofaccia (ice-face) should restore its Ice Face
  * when Hail/Snow weather is active.
  */
 export function shouldRestoreIceFace(
-  pokemon: Pick<PokemonInstance, 'abilityId' | 'volatileAbilityId' | 'iceFaceBroken'>,
+  pokemon: Pick<
+    PokemonInstance,
+    'abilityId' | 'volatileAbilityId' | 'iceFaceBroken' | 'iceFaceHp'
+  >,
   weather?: WeatherId,
 ): boolean {
+  const currentShieldHp = pokemon.iceFaceBroken
+    ? 0
+    : (pokemon.iceFaceHp ?? ICE_FACE_MAX_HP);
   return (
     hasAbility(pokemon, 'gelofaccia', 'ice-face') &&
-    Boolean(pokemon.iceFaceBroken) &&
+    (Boolean(pokemon.iceFaceBroken) || currentShieldHp < ICE_FACE_MAX_HP) &&
     (weather === 'hail' || weather === 'snow')
   );
 }

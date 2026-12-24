@@ -81,6 +81,7 @@ export interface PokemonInstance {
   volatileAbilityId?: string;
   disguiseBroken?: boolean;
   iceFaceBroken?: boolean;
+  iceFaceHp?: number;
   bladeFormeActive?: boolean;
   emergencyExitTriggered?: boolean;
   sturdyUsedThisScene?: boolean;

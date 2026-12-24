@@ -331,12 +331,12 @@ export function applyEntryAbilityPromptInArena(params: {
     nextWeather = resolved.weather;
     const roundsTxt = resolved.weatherRounds ? ` (${resolved.weatherRounds} round)` : '';
     logText = `🌦️ ${prompt.pokemonName} (${prompt.abilityNameIt}): meteo impostato su ${resolved.weather}${roundsTxt}.`;
-    if (nextWeather === 'hail') {
+    if (nextWeather === 'hail' || nextWeather === 'snow') {
       if (updatedActorPokemon && shouldRestoreIceFace(updatedActorPokemon, nextWeather)) {
-        updatedActorPokemon = { ...updatedActorPokemon, iceFaceBroken: false };
+        updatedActorPokemon = { ...updatedActorPokemon, iceFaceBroken: false, iceFaceHp: 2 };
       }
       if (updatedOpponentPokemon && shouldRestoreIceFace(updatedOpponentPokemon, nextWeather)) {
-        updatedOpponentPokemon = { ...updatedOpponentPokemon, iceFaceBroken: false };
+        updatedOpponentPokemon = { ...updatedOpponentPokemon, iceFaceBroken: false, iceFaceHp: 2 };
       }
     }
   } else if (
@@ -661,11 +661,11 @@ export function applyEntryAbilityPromptInArena(params: {
 
   // Restore Ice Face if entering into hail/snow
   if (
-    nextWeather === 'hail' &&
+    (nextWeather === 'hail' || nextWeather === 'snow') &&
     updatedActorPokemon &&
     shouldRestoreIceFace(updatedActorPokemon, nextWeather)
   ) {
-    updatedActorPokemon = { ...updatedActorPokemon, iceFaceBroken: false };
+    updatedActorPokemon = { ...updatedActorPokemon, iceFaceBroken: false, iceFaceHp: 2 };
     extraLogs.push(`❄️ ${updatedActorPokemon.nickname}: Gelofaccia ripristinata dalla neve!`);
   }
 

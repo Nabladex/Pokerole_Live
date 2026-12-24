@@ -310,10 +310,14 @@ export function CombatantCard({
               <button
                 type="button"
                 onClick={() =>
-                  mutateCombatantPokemon(pkmnTargetId, (p) => ({
-                    ...p,
-                    iceFaceBroken: !p.iceFaceBroken,
-                  }))
+                  mutateCombatantPokemon(pkmnTargetId, (p) => {
+                    const nextBroken = !p.iceFaceBroken;
+                    return {
+                      ...p,
+                      iceFaceBroken: nextBroken,
+                      iceFaceHp: nextBroken ? 0 : 2,
+                    };
+                  })
                 }
                 title="Clicca per alternare Gelofaccia Intatta / Rotta"
                 className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-bold ${
