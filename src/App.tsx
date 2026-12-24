@@ -38,14 +38,8 @@ import { Navbar } from './components/Navbar';
 import { PrivacyDialog } from './components/PrivacyDialog';
 import { WelcomeRoleScreen } from './components/WelcomeRoleScreen';
 import { useGameData, type GameData } from './hooks/useGameData';
-import {
-  generatePatchId,
-  isMasterRequestPendingFor,
-} from './services/roomHelpers';
-import {
-  HOST_AUTH_MISMATCH_WARNING,
-  syncPlayerEntry,
-} from './services/roomService';
+import { isMasterRequestPendingFor } from './services/roomHelpers';
+import { HOST_AUTH_MISMATCH_WARNING } from './services/roomService';
 import { useGameStore } from './store/useGameStore';
 import { useRoomStore } from './store/useRoomStore';
 import type {
@@ -192,43 +186,6 @@ function describeMasterRequest(req: MasterActionRequest): string {
   return `${req.action === 'deploy' ? 'Schiera Pokémon' : 'Cambia Pokémon'} (${subj})`;
 }
 
-async function flushLivePlayerToRoom(): Promise<void> {
-  const roomState = useRoomStore.getState();
-  if (
-    !roomState.roomCode ||
-    !roomState.roomDoc ||
-    !roomState.roomDoc.players?.[roomState.playerId] ||
-    (roomState.status !== 'connected' && roomState.status !== 'reconnecting')
-  ) {
-    return;
-  }
-  const freshGame = useGameStore.getState();
-  const existingJoinedAt =
-    roomState.roomDoc.players[roomState.playerId]?.joinedAt ?? Date.now();
-  const now = Date.now();
-  await syncPlayerEntry(roomState.roomCode, {
-    playerId: roomState.playerId,
-    trainerName:
-      freshGame.trainer.name.trim() ||
-      (roomState.role === 'master' ? 'Master' : 'Allenatore'),
-    trainerRank: freshGame.trainer.rank,
-    role: roomState.role ?? 'player',
-    team: freshGame.team,
-    pcBox: freshGame.box,
-    money: freshGame.trainer.money,
-    inventory: freshGame.trainer.inventory,
-    megaCharges: freshGame.trainer.megaCharges,
-    pokedex: freshGame.trainer.pokedex,
-    eggs: freshGame.trainer.eggs,
-    ribbons: freshGame.trainer.ribbons,
-    badges: freshGame.trainer.badges,
-    badgeList: freshGame.trainer.badgeList,
-    joinedAt: existingJoinedAt,
-    updatedAt: now,
-    lastPatchId: generatePatchId(),
-  });
-}
-
 interface MasterItemRestDialogProps {
   open: boolean;
   request: MasterItemOrRestRequest | null;
@@ -363,7 +320,14 @@ function MasterItemRestDialog({
       }
       updatePokemon(targetPokemon.instanceId, res.updatedPokemon);
       if (isLive) {
-        await flushLivePlayerToRoom();
+        const flushRes = await useRoomStore.getState().flushPendingSync();
+        if (!flushRes.ok) {
+          setFeedbackMsg(
+            flushRes.errorMessage ??
+              'Errore di sincronizzazione con la Stanza Live. Riprova tra un istante.',
+          );
+          return;
+        }
       }
       logEvent(res.messageIt);
       await onComplete(res.messageIt);
@@ -393,13 +357,26 @@ function MasterItemRestDialog({
       );
       useGameStore.setState((state) => ({
         trainer: {
-          ...normalizeTrainer(res.updatedTrainer),
-          pcBox: state.box,
+          ...state.trainer,
+          currentHp: res.updatedTrainer.currentHp,
+          currentWill: res.updatedTrainer.currentWill,
+          statuses: res.updatedTrainer.statuses,
+          megaCharges: res.updatedTrainer.megaCharges,
+          ...(res.foodConsumed > 0
+            ? { inventory: res.updatedTrainer.inventory }
+            : {}),
         },
         team: res.updatedTeam,
       }));
       if (isLive) {
-        await flushLivePlayerToRoom();
+        const flushRes = await useRoomStore.getState().flushPendingSync();
+        if (!flushRes.ok) {
+          setFeedbackMsg(
+            flushRes.errorMessage ??
+              'Errore di sincronizzazione con la Stanza Live. Riprova tra un istante.',
+          );
+          return;
+        }
       }
       logEvent(res.summaryText);
       await onComplete(res.summaryText);
