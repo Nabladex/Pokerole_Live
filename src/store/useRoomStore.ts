@@ -173,12 +173,36 @@ import {
 let unsubscribeRoom: (() => void) | null = null;
 let unsubscribeLocalStore: (() => void) | null = null;
 let syncDebounceTimer: ReturnType<typeof setTimeout> | null = null;
+let reconnectRetryTimer: ReturnType<typeof setTimeout> | null = null;
+let reconnectRetryAttempt = 0;
+let listenerAttachedWithAuth = false;
+const RECONNECT_BASE_DELAY_MS = 1000;
+const RECONNECT_MAX_DELAY_MS = 15000;
 const pendingPatchIds = new Set<string>();
 const MAX_PENDING_PATCH_IDS = 50;
 let lastAppliedRemotePatchId: string | null = null;
 let hasHydratedRemoteSelf = false;
 let suppressLocalSync = false;
 let connectionSeq = 0;
+
+function cancelReconnectRetryTimer(options?: { resetAttempts?: boolean }): void {
+  if (reconnectRetryTimer !== null) {
+    clearTimeout(reconnectRetryTimer);
+    reconnectRetryTimer = null;
+  }
+  if (options?.resetAttempts) {
+    reconnectRetryAttempt = 0;
+  }
+}
+
+function computeReconnectDelayMs(attempt: number): number {
+  const exp = Math.min(
+    RECONNECT_MAX_DELAY_MS,
+    RECONNECT_BASE_DELAY_MS * Math.pow(2, attempt),
+  );
+  const jitter = Math.floor(Math.random() * Math.min(500, exp * 0.25));
+  return Math.min(RECONNECT_MAX_DELAY_MS, exp + jitter);
+}
 
 const dirtyLocalFields = new Set<PlayerSyncDataField>();
 let hasPendingLocalSync = false;
@@ -452,13 +476,19 @@ export function applyRemotePlayerSnapshotToGameStore(
 
 function teardownSubscriptions(options?: {
   preservePendingLocalSync?: boolean;
+  keepLocalStoreSubscription?: boolean;
+  preserveReconnectAttempts?: boolean;
 }) {
+  cancelReconnectRetryTimer({
+    resetAttempts: !options?.preserveReconnectAttempts,
+  });
   cancelPendingLocalSync({ clearDirty: !options?.preservePendingLocalSync });
   if (unsubscribeRoom) {
     unsubscribeRoom();
     unsubscribeRoom = null;
   }
-  if (unsubscribeLocalStore) {
+  listenerAttachedWithAuth = false;
+  if (!options?.keepLocalStoreSubscription && unsubscribeLocalStore) {
     unsubscribeLocalStore();
     unsubscribeLocalStore = null;
   }
@@ -485,6 +515,7 @@ interface RoomStoreState {
   clearError: () => void;
   clearPendingNameConflict: () => void;
   setOnlineStatus: (online: boolean) => void;
+  flushPendingSync: () => Promise<{ ok: boolean; errorMessage?: string }>;
 
   createRoom: (trainerNameOverride?: string) => Promise<boolean>;
   joinRoom: (
@@ -881,6 +912,66 @@ interface RoomStoreState {
   ) => Promise<{ ok: boolean; reason?: string }>;
 }
 
+function scheduleReconnectRetry(
+  roomCode: string,
+  expectedSeq: number,
+  set: (partial: Partial<RoomStoreState>) => void,
+  get: () => RoomStoreState,
+): void {
+  cancelReconnectRetryTimer();
+  if (expectedSeq !== connectionSeq) return;
+  const cur = get();
+  if (!cur.isOnline || cur.roomCode !== roomCode) return;
+
+  const delayMs = computeReconnectDelayMs(reconnectRetryAttempt);
+  reconnectRetryAttempt += 1;
+
+  reconnectRetryTimer = setTimeout(() => {
+    reconnectRetryTimer = null;
+    void runAuthenticatedListenerRecovery(roomCode, expectedSeq, set, get);
+  }, delayMs);
+}
+
+function runAuthenticatedListenerRecovery(
+  roomCode: string,
+  expectedSeq: number,
+  set: (partial: Partial<RoomStoreState>) => void,
+  get: () => RoomStoreState,
+): Promise<void> {
+  if (expectedSeq !== connectionSeq) return Promise.resolve();
+  const beforeAuth = get();
+  if (!beforeAuth.isOnline || beforeAuth.roomCode !== roomCode) {
+    return Promise.resolve();
+  }
+
+  if (getCurrentAuthUid()) {
+    void ensureFirebaseAuth();
+    attachRoomListeners(roomCode, set, get, {
+      preservePendingLocalSync: true,
+      preserveReconnectAttempts: true,
+    });
+    return Promise.resolve();
+  }
+
+  return ensureFirebaseAuth().then((authUid) => {
+    if (expectedSeq !== connectionSeq) return;
+
+    const afterAuth = get();
+    if (!afterAuth.isOnline || afterAuth.roomCode !== roomCode) return;
+
+    if (!authUid) {
+      set({ status: 'reconnecting' });
+      scheduleReconnectRetry(roomCode, expectedSeq, set, get);
+      return;
+    }
+
+    attachRoomListeners(roomCode, set, get, {
+      preservePendingLocalSync: true,
+      preserveReconnectAttempts: true,
+    });
+  });
+}
+
 function attachRoomListeners(
   roomCode: string,
   set: (partial: Partial<RoomStoreState>) => void,
@@ -888,10 +979,13 @@ function attachRoomListeners(
   options?: {
     initialSelfPatchId?: string;
     preservePendingLocalSync?: boolean;
+    preserveReconnectAttempts?: boolean;
   },
 ) {
+  const listenerSeq = connectionSeq;
   teardownSubscriptions({
     preservePendingLocalSync: options?.preservePendingLocalSync,
+    preserveReconnectAttempts: options?.preserveReconnectAttempts,
   });
   if (options?.initialSelfPatchId) {
     rememberPendingPatchId(options.initialSelfPatchId);
@@ -899,9 +993,12 @@ function attachRoomListeners(
     hasHydratedRemoteSelf = true;
   }
 
+  listenerAttachedWithAuth = Boolean(getCurrentAuthUid());
+
   unsubscribeRoom = subscribeToRoom(
     roomCode,
     (event) => {
+      if (listenerSeq !== connectionSeq) return;
       const currentState = get();
 
       if (!event.exists || !event.data) {
@@ -928,6 +1025,10 @@ function attachRoomListeners(
             'La stanza non esiste più o è stata chiusa. La tua squadra locale è al sicuro.',
         });
         return;
+      }
+
+      if (!event.fromCache) {
+        cancelReconnectRetryTimer({ resetAttempts: true });
       }
 
       const remoteDoc = event.data;
@@ -1016,12 +1117,38 @@ function attachRoomListeners(
       }
     },
     (err) => {
-      teardownSubscriptions({ preservePendingLocalSync: true });
+      if (listenerSeq !== connectionSeq) return;
       const unrecoverable = isUnrecoverableListenerError(err);
-      set({
-        status: unrecoverable ? 'error' : 'reconnecting',
-        errorMessage: formatFirestoreError(err),
+      const errorText = formatFirestoreError(err);
+      if (unrecoverable) {
+        teardownSubscriptions();
+        useGameStore.getState().exitLiveSession();
+        set({
+          status: 'error',
+          roomCode: null,
+          role: null,
+          roomDoc: null,
+          isFromCache: false,
+          hostAuthMismatch: false,
+          pendingNameConflict: null,
+          errorMessage: errorText,
+        });
+        return;
+      }
+
+      teardownSubscriptions({
+        preservePendingLocalSync: true,
+        keepLocalStoreSubscription: true,
+        preserveReconnectAttempts: true,
       });
+      set({
+        status: 'reconnecting',
+        errorMessage: errorText,
+      });
+
+      if (get().isOnline && get().roomCode === roomCode) {
+        scheduleReconnectRetry(roomCode, listenerSeq, set, get);
+      }
     },
   );
 
@@ -1083,6 +1210,11 @@ function attachRoomListeners(
 
     if (syncDebounceTimer !== null) {
       clearTimeout(syncDebounceTimer);
+      syncDebounceTimer = null;
+    }
+
+    if (!get().isOnline || unsubscribeRoom === null) {
+      return;
     }
 
     syncDebounceTimer = setTimeout(() => {
@@ -1105,6 +1237,7 @@ async function executeJoinRoom(
   set: (partial: Partial<RoomStoreState>) => void,
   get: () => RoomStoreState,
 ): Promise<boolean> {
+  cancelReconnectRetryTimer({ resetAttempts: true });
   const prevState = get();
   if (
     prevState.roomCode &&
@@ -1366,6 +1499,7 @@ export const useRoomStore = create<RoomStoreState>()(
       setOnlineStatus: (online) => {
         const cur = get();
         if (!online) {
+          cancelReconnectRetryTimer();
           const nextStatus: RoomConnectionStatus =
             cur.roomCode &&
             (cur.status === 'connected' || cur.status === 'reconnecting')
@@ -1381,15 +1515,20 @@ export const useRoomStore = create<RoomStoreState>()(
           return;
         }
 
+        const hasAuth = Boolean(getCurrentAuthUid());
+        const hasAuthenticatedListener =
+          unsubscribeRoom !== null && listenerAttachedWithAuth && hasAuth;
+
         const canBeConnected = Boolean(
           cur.roomCode &&
-            unsubscribeRoom !== null &&
+            hasAuthenticatedListener &&
             cur.roomDoc !== null &&
             !cur.isFromCache &&
             (cur.status === 'connected' || cur.status === 'reconnecting'),
         );
 
         if (canBeConnected) {
+          cancelReconnectRetryTimer({ resetAttempts: true });
           set({ isOnline: true, status: 'connected' });
           if (hasPendingLocalSync && syncDebounceTimer === null) {
             void flushPendingLocalSync(get, set);
@@ -1397,21 +1536,29 @@ export const useRoomStore = create<RoomStoreState>()(
           return;
         }
 
+        const needsAuthReattach =
+          unsubscribeRoom !== null && (!listenerAttachedWithAuth || !hasAuth);
         const needsListenerRecovery =
-          unsubscribeRoom === null || cur.status === 'error';
+          unsubscribeRoom === null || cur.status === 'error' || needsAuthReattach;
 
         if (needsListenerRecovery) {
           if (cur.roomCode) {
             const normalized = normalizeRoomCode(cur.roomCode);
+            const seq = ++connectionSeq;
+            cancelReconnectRetryTimer({ resetAttempts: true });
+            if (needsAuthReattach) {
+              teardownSubscriptions({
+                preservePendingLocalSync: true,
+                keepLocalStoreSubscription: true,
+              });
+            }
             set({
               isOnline: true,
               status: 'reconnecting',
               roomCode: normalized,
               role: cur.role ?? cur.savedRole ?? 'player',
             });
-            attachRoomListeners(normalized, set, get, {
-              preservePendingLocalSync: true,
-            });
+            void runAuthenticatedListenerRecovery(normalized, seq, set, get);
           } else {
             set({ isOnline: true });
             void get().reconnectSavedRoom();
@@ -1425,8 +1572,18 @@ export const useRoomStore = create<RoomStoreState>()(
         });
       },
 
+      flushPendingSync: async () => {
+        if (syncDebounceTimer !== null) {
+          clearTimeout(syncDebounceTimer);
+          syncDebounceTimer = null;
+          hasPendingLocalSync = true;
+        }
+        return flushPendingLocalSync(get, set);
+      },
+
       createRoom: async (trainerNameOverride) => {
         const seq = ++connectionSeq;
+        cancelReconnectRetryTimer({ resetAttempts: true });
         const prevState = get();
 
         if (
@@ -1543,6 +1700,7 @@ export const useRoomStore = create<RoomStoreState>()(
 
       leaveRoom: async () => {
         const seq = ++connectionSeq;
+        cancelReconnectRetryTimer({ resetAttempts: true });
         const { roomCode, playerId, status } = get();
         const shouldFlush = Boolean(
           roomCode &&

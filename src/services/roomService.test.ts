@@ -4225,11 +4225,12 @@ describe('Wave 1 — Blocco 1B: Resilienza offline, diff sync e connectionSeq', 
     expect(useRoomStore.getState().status).toBe('connected');
     expect(useRoomStore.getState().isFromCache).toBe(false);
 
-    // 5) Errore permission-denied -> teardown e stato 'error'
+    // 5) Errore permission-denied -> teardown, uscita dalla sessione live e stato 'error'
     secondSub.onError({ code: 'permission-denied', message: 'Denied' });
     expect(secondSub.unsubscribe).toHaveBeenCalledTimes(1);
     expect(useRoomStore.getState().status).toBe('error');
-    expect(useRoomStore.getState().roomCode).toBe('PIKA-5202');
+    expect(useRoomStore.getState().roomCode).toBeNull();
+    expect(useGameStore.getState().liveBackup).toBeNull();
   });
 
   it('P4-C06: buildPlayerSyncFirestoreFields emette SOLO i sotto-campi modificati, esclude role/playerId/joinedAt, salta scritture vuote e fa merge/flush anti-race', async () => {
