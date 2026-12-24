@@ -1,0 +1,1159 @@
+import {
+  executePokemonSwap,
+  markSpeciesCaught,
+  normalizePokedexTracker,
+  normalizeTrainer,
+  resolveBattleSides,
+  runPartyRest,
+  syncBattlefieldSides,
+  type GroupRewardPayload,
+} from '../../engine';
+import type {
+  ArenaState,
+  CombatLogEntry,
+  DefenseRuleMode,
+  GroupRestMode,
+  PokemonInstance,
+  PokemonSpecies,
+} from '../../types';
+import {
+  cleanPokemonOnSwitchOut,
+} from './combatAbilities';
+import {
+  normalizeArenaState,
+  normalizeBattlefieldState,
+  normalizePcBox,
+  normalizePokemonInstance,
+  normalizeRoomDocument,
+} from './normalize';
+import {
+  ARENA_DEPLOYED_GUARD_ERROR,
+  DEFAULT_ROOM_PLAYER_MONEY,
+  MAX_ACTIVE_TEAM_SIZE,
+  buildUniquePokemonInstanceId,
+  generatePatchId,
+  makeCombatantRef,
+  makeLocalLogEntry,
+  sanitizeFiniteInt,
+  stripUndefined,
+  type RoomDocument,
+  type RoomPlayerEntry,
+} from './shared';
+
+export type CaughtPokemonDestination = 'added_to_team' | 'sent_to_pc';
+
+export function addCaughtOrObtainedPokemonToLists(
+  team: PokemonInstance[],
+  pcBox: PokemonInstance[],
+  pokemon: PokemonInstance,
+): {
+  destination: CaughtPokemonDestination;
+  team: PokemonInstance[];
+  pcBox: PokemonInstance[];
+} {
+  if (team.length < MAX_ACTIVE_TEAM_SIZE) {
+    return {
+      destination: 'added_to_team',
+      team: [...team, pokemon],
+      pcBox,
+    };
+  }
+  return {
+    destination: 'sent_to_pc',
+    team,
+    pcBox: [pokemon, ...pcBox],
+  };
+}
+
+export function depositPokemonToPcBox(
+  team: PokemonInstance[],
+  pcBox: PokemonInstance[],
+  instanceId: string,
+): {
+  ok: boolean;
+  reason?: string;
+  team: PokemonInstance[];
+  pcBox: PokemonInstance[];
+} {
+  if (team.length <= 1) {
+    return {
+      ok: false,
+      reason:
+        'Non puoi depositare l’ultimo Pokémon della squadra (almeno 1 deve restare attivo).',
+      team,
+      pcBox,
+    };
+  }
+  const found = team.find((p) => p.instanceId === instanceId);
+  if (!found) {
+    return {
+      ok: false,
+      reason: 'Pokémon non trovato in squadra.',
+      team,
+      pcBox,
+    };
+  }
+  return {
+    ok: true,
+    team: team.filter((p) => p.instanceId !== instanceId),
+    pcBox: [found, ...pcBox],
+  };
+}
+
+export function withdrawPokemonFromPcBox(
+  team: PokemonInstance[],
+  pcBox: PokemonInstance[],
+  instanceId: string,
+): {
+  ok: boolean;
+  reason?: string;
+  team: PokemonInstance[];
+  pcBox: PokemonInstance[];
+} {
+  if (team.length >= MAX_ACTIVE_TEAM_SIZE) {
+    return {
+      ok: false,
+      reason:
+        'Squadra al completo (max 6 Pokémon): deposita prima qualcuno nel Box.',
+      team,
+      pcBox,
+    };
+  }
+  const found = pcBox.find((p) => p.instanceId === instanceId);
+  if (!found) {
+    return {
+      ok: false,
+      reason: 'Pokémon non trovato nel Box PC.',
+      team,
+      pcBox,
+    };
+  }
+  return {
+    ok: true,
+    team: [...team, found],
+    pcBox: pcBox.filter((p) => p.instanceId !== instanceId),
+  };
+}
+
+export function swapTeamAndPcBoxPokemon(
+  team: PokemonInstance[],
+  pcBox: PokemonInstance[],
+  teamInstanceId: string,
+  pcBoxInstanceId: string,
+): {
+  ok: boolean;
+  reason?: string;
+  team: PokemonInstance[];
+  pcBox: PokemonInstance[];
+} {
+  const teamIdx = team.findIndex((p) => p.instanceId === teamInstanceId);
+  const pcIdx = pcBox.findIndex((p) => p.instanceId === pcBoxInstanceId);
+  if (teamIdx < 0 || pcIdx < 0) {
+    return {
+      ok: false,
+      reason: 'Seleziona un Pokémon dalla squadra e uno dal Box PC.',
+      team,
+      pcBox,
+    };
+  }
+  const nextTeam = [...team];
+  const nextPcBox = [...pcBox];
+  const fromTeam = nextTeam[teamIdx];
+  const fromPc = nextPcBox[pcIdx];
+  nextTeam[teamIdx] = fromPc;
+  nextPcBox[pcIdx] = fromTeam;
+  return {
+    ok: true,
+    team: nextTeam,
+    pcBox: nextPcBox,
+  };
+}
+
+export function removePokemonFromPcBox(
+  pcBox: PokemonInstance[],
+  instanceId: string,
+): PokemonInstance[] {
+  return pcBox.filter((p) => p.instanceId !== instanceId);
+}
+
+export function updatePokemonInPcBox(
+  pcBox: PokemonInstance[],
+  instanceId: string,
+  updater:
+    | Partial<PokemonInstance>
+    | ((prev: PokemonInstance) => PokemonInstance),
+): PokemonInstance[] {
+  return pcBox.map((p) => {
+    if (p.instanceId !== instanceId) return p;
+    return typeof updater === 'function' ? updater(p) : { ...p, ...updater };
+  });
+}
+
+export function isPokemonDeployedInArena(
+  arena: ArenaState | undefined,
+  playerId: string,
+  instanceId: string,
+): boolean {
+  if (!arena || !instanceId) return false;
+  const fullRef = makeCombatantRef(playerId, instanceId);
+  const matches = (ref: string | null | undefined): boolean =>
+    ref === fullRef || ref === instanceId;
+
+  if (matches(arena.attackerId) || matches(arena.defenderId)) {
+    return true;
+  }
+  const bf = arena.battlefield;
+  if (bf) {
+    if (
+      (Array.isArray(bf.allySideIds) && bf.allySideIds.some(matches)) ||
+      (Array.isArray(bf.foeSideIds) && bf.foeSideIds.some(matches)) ||
+      (Array.isArray(bf.extraAttackerIds) && bf.extraAttackerIds.some(matches)) ||
+      (Array.isArray(bf.extraDefenderIds) && bf.extraDefenderIds.some(matches))
+    ) {
+      return true;
+    }
+  }
+  if (
+    arena.turnTracker &&
+    Array.isArray(arena.turnTracker.entries) &&
+    arena.turnTracker.entries.some((e) => matches(e.refId))
+  ) {
+    return true;
+  }
+  return false;
+}
+
+export function realignArenaAfterSwitchOut(params: {
+  arena: ArenaState;
+  playerId: string;
+  outgoingInstanceId: string;
+  replacement?: PokemonInstance;
+}): ArenaState {
+  const arena = normalizeArenaState(params.arena);
+  const fullOutRef = makeCombatantRef(params.playerId, params.outgoingInstanceId);
+  const matchesOut = (ref: string | null | undefined): boolean =>
+    ref === fullOutRef || ref === params.outgoingInstanceId;
+
+  const replacementRef = params.replacement
+    ? makeCombatantRef(params.playerId, params.replacement.instanceId)
+    : null;
+
+  const replaceOrRemoveList = (list: string[] | undefined): string[] => {
+    if (!Array.isArray(list)) return [];
+    const mapped = replacementRef
+      ? list.map((id) => (matchesOut(id) ? replacementRef : id))
+      : list.filter((id) => !matchesOut(id));
+    return Array.from(new Set(mapped));
+  };
+
+  let nextAttackerId = arena.attackerId;
+  let nextDefenderId = arena.defenderId;
+  let resetAttackerPrimary = false;
+  let resetDefenderPrimary = false;
+
+  if (matchesOut(nextAttackerId)) {
+    nextAttackerId = replacementRef;
+    resetAttackerPrimary = true;
+  }
+  if (matchesOut(nextDefenderId)) {
+    nextDefenderId = replacementRef;
+    resetDefenderPrimary = true;
+  }
+
+  let nextBattlefield = arena.battlefield;
+  if (nextBattlefield) {
+    const prevSides = resolveBattleSides(arena);
+    const nextAllies = replaceOrRemoveList(prevSides.allySideIds);
+    const nextFoes = replaceOrRemoveList(prevSides.foeSideIds);
+    const nextExtraAtk = replaceOrRemoveList(nextBattlefield.extraAttackerIds);
+    const nextExtraDef = replaceOrRemoveList(nextBattlefield.extraDefenderIds);
+    const nextSelected = replaceOrRemoveList(nextBattlefield.selectedTargetIds);
+    const nextRedirections = (nextBattlefield.activeRedirections ?? []).filter(
+      (r) => !matchesOut(r.refId),
+    );
+    const synced = syncBattlefieldSides(
+      {
+        ...nextBattlefield,
+        extraAttackerIds: nextExtraAtk,
+        extraDefenderIds: nextExtraDef,
+        selectedTargetIds: nextSelected,
+        activeRedirections: nextRedirections,
+      },
+      nextAllies,
+      nextFoes,
+      prevSides.format,
+    );
+    nextBattlefield = normalizeBattlefieldState(synced);
+    if (!nextAttackerId && nextAllies.length > 0 && resetAttackerPrimary) {
+      nextAttackerId = nextAllies[0];
+    }
+    if (!nextDefenderId && nextFoes.length > 0 && resetDefenderPrimary) {
+      nextDefenderId = nextFoes[0];
+    }
+  }
+
+  let nextTracker = arena.turnTracker;
+  if (nextTracker) {
+    const entries = Array.isArray(nextTracker.entries) ? nextTracker.entries : [];
+    if (entries.some((e) => matchesOut(e.refId))) {
+      if (replacementRef && params.replacement) {
+        const replacementNickname = params.replacement.nickname;
+        const nextEntries = entries.map((e) =>
+          matchesOut(e.refId)
+            ? {
+                ...e,
+                refId: replacementRef,
+                displayName: replacementNickname,
+              }
+            : e,
+        );
+        nextTracker = {
+          ...nextTracker,
+          entries: nextEntries,
+          activeTurnRefId: matchesOut(nextTracker.activeTurnRefId)
+            ? replacementRef
+            : nextTracker.activeTurnRefId,
+        };
+      } else {
+        const nextEntries = entries.filter((e) => !matchesOut(e.refId));
+        nextTracker = {
+          ...nextTracker,
+          entries: nextEntries,
+          activeTurnRefId: matchesOut(nextTracker.activeTurnRefId)
+            ? nextEntries[0]?.refId ?? null
+            : nextTracker.activeTurnRefId,
+        };
+      }
+    }
+  }
+
+  return normalizeArenaState({
+    ...arena,
+    attackerId: nextAttackerId,
+    defenderId: nextDefenderId,
+    ...(resetAttackerPrimary
+      ? {
+          attackerModifiers: {},
+          attackerModifierChannels: {},
+          attackerActionNumber: 1,
+        }
+      : {}),
+    ...(resetDefenderPrimary
+      ? {
+          defenderModifiers: {},
+          defenderModifierChannels: {},
+          defenderActionNumber: 1,
+        }
+      : {}),
+    ...(nextBattlefield ? { battlefield: nextBattlefield } : {}),
+    ...(nextTracker ? { turnTracker: nextTracker } : {}),
+  });
+}
+
+export function applyCaughtPokemonInRoomDoc(
+  roomDoc: RoomDocument,
+  playerId: string,
+  pokemon: PokemonInstance,
+  patchId: string = generatePatchId(),
+  now: number = Date.now(),
+): {
+  ok: boolean;
+  reason?: string;
+  destination?: CaughtPokemonDestination;
+  updatedEntry?: RoomPlayerEntry;
+  firestoreFields?: Record<string, unknown>;
+} {
+  const normalized = normalizeRoomDocument(roomDoc);
+  const entry = normalized.players[playerId];
+  if (!entry) {
+    return { ok: false, reason: 'Giocatore non trovato nella stanza.' };
+  }
+  const team = Array.isArray(entry.team) ? entry.team : [];
+  const pcBox = normalizePcBox(entry.pcBox);
+  const existingIds = new Set<string>([
+    ...team.map((p) => p.instanceId),
+    ...pcBox.map((p) => p.instanceId),
+  ]);
+  const uniqueInstanceId = buildUniquePokemonInstanceId(
+    pokemon.instanceId,
+    existingIds,
+    now,
+  );
+  const normalizedPokemon = normalizePokemonInstance({
+    ...pokemon,
+    instanceId: uniqueInstanceId,
+    isWild: false,
+  });
+  const res = addCaughtOrObtainedPokemonToLists(team, pcBox, normalizedPokemon);
+  const nextPokedex = markSpeciesCaught(entry.pokedex, normalizedPokemon.speciesId);
+  const updatedEntry: RoomPlayerEntry = {
+    ...entry,
+    team: res.team,
+    pcBox: res.pcBox,
+    pokedex: nextPokedex,
+    updatedAt: now,
+    lastPatchId: patchId,
+  };
+  return {
+    ok: true,
+    destination: res.destination,
+    updatedEntry,
+    firestoreFields: stripUndefined({
+      [`players.${playerId}.team`]: res.team,
+      [`players.${playerId}.pcBox`]: res.pcBox,
+      [`players.${playerId}.pokedex`]: nextPokedex,
+      [`players.${playerId}.updatedAt`]: now,
+      [`players.${playerId}.lastPatchId`]: patchId,
+      updatedAt: now,
+    }),
+  };
+}
+
+export function applyDepositPokemonInRoomDoc(
+  roomDoc: RoomDocument,
+  playerId: string,
+  instanceId: string,
+  patchId: string = generatePatchId(),
+  now: number = Date.now(),
+): {
+  ok: boolean;
+  reason?: string;
+  updatedEntry?: RoomPlayerEntry;
+  firestoreFields?: Record<string, unknown>;
+} {
+  const normalized = normalizeRoomDocument(roomDoc);
+  const entry = normalized.players[playerId];
+  if (!entry) {
+    return { ok: false, reason: 'Giocatore non trovato nella stanza.' };
+  }
+  if (isPokemonDeployedInArena(normalized.arena, playerId, instanceId)) {
+    return { ok: false, reason: ARENA_DEPLOYED_GUARD_ERROR };
+  }
+  const res = depositPokemonToPcBox(
+    Array.isArray(entry.team) ? entry.team : [],
+    normalizePcBox(entry.pcBox),
+    instanceId,
+  );
+  if (!res.ok) {
+    return { ok: false, reason: res.reason };
+  }
+  const updatedEntry: RoomPlayerEntry = {
+    ...entry,
+    team: res.team,
+    pcBox: res.pcBox,
+    updatedAt: now,
+    lastPatchId: patchId,
+  };
+  return {
+    ok: true,
+    updatedEntry,
+    firestoreFields: stripUndefined({
+      [`players.${playerId}.team`]: res.team,
+      [`players.${playerId}.pcBox`]: res.pcBox,
+      [`players.${playerId}.updatedAt`]: now,
+      [`players.${playerId}.lastPatchId`]: patchId,
+      updatedAt: now,
+    }),
+  };
+}
+
+export function applyWithdrawPokemonInRoomDoc(
+  roomDoc: RoomDocument,
+  playerId: string,
+  instanceId: string,
+  patchId: string = generatePatchId(),
+  now: number = Date.now(),
+): {
+  ok: boolean;
+  reason?: string;
+  updatedEntry?: RoomPlayerEntry;
+  firestoreFields?: Record<string, unknown>;
+} {
+  const normalized = normalizeRoomDocument(roomDoc);
+  const entry = normalized.players[playerId];
+  if (!entry) {
+    return { ok: false, reason: 'Giocatore non trovato nella stanza.' };
+  }
+  const res = withdrawPokemonFromPcBox(
+    Array.isArray(entry.team) ? entry.team : [],
+    normalizePcBox(entry.pcBox),
+    instanceId,
+  );
+  if (!res.ok) {
+    return { ok: false, reason: res.reason };
+  }
+  const updatedEntry: RoomPlayerEntry = {
+    ...entry,
+    team: res.team,
+    pcBox: res.pcBox,
+    updatedAt: now,
+    lastPatchId: patchId,
+  };
+  return {
+    ok: true,
+    updatedEntry,
+    firestoreFields: stripUndefined({
+      [`players.${playerId}.team`]: res.team,
+      [`players.${playerId}.pcBox`]: res.pcBox,
+      [`players.${playerId}.updatedAt`]: now,
+      [`players.${playerId}.lastPatchId`]: patchId,
+      updatedAt: now,
+    }),
+  };
+}
+
+export function applySwapTeamPcBoxInRoomDoc(
+  roomDoc: RoomDocument,
+  playerId: string,
+  teamInstanceId: string,
+  pcBoxInstanceId: string,
+  patchId: string = generatePatchId(),
+  now: number = Date.now(),
+): {
+  ok: boolean;
+  reason?: string;
+  updatedEntry?: RoomPlayerEntry;
+  nextArena?: ArenaState;
+  firestoreFields?: Record<string, unknown>;
+} {
+  const normalized = normalizeRoomDocument(roomDoc);
+  const entry = normalized.players[playerId];
+  if (!entry) {
+    return { ok: false, reason: 'Giocatore non trovato nella stanza.' };
+  }
+  const res = swapTeamAndPcBoxPokemon(
+    Array.isArray(entry.team) ? entry.team : [],
+    normalizePcBox(entry.pcBox),
+    teamInstanceId,
+    pcBoxInstanceId,
+  );
+  if (!res.ok) {
+    return { ok: false, reason: res.reason };
+  }
+
+  const wasInArena = isPokemonDeployedInArena(
+    normalized.arena,
+    playerId,
+    teamInstanceId,
+  );
+  const nextPcBox = wasInArena
+    ? res.pcBox.map((p) =>
+        p.instanceId === teamInstanceId ? cleanPokemonOnSwitchOut(p) : p,
+      )
+    : res.pcBox;
+  const incomingMon = res.team.find((p) => p.instanceId === pcBoxInstanceId);
+  const nextArena = wasInArena
+    ? realignArenaAfterSwitchOut({
+        arena: normalized.arena,
+        playerId,
+        outgoingInstanceId: teamInstanceId,
+        replacement: incomingMon,
+      })
+    : undefined;
+
+  const updatedEntry: RoomPlayerEntry = {
+    ...entry,
+    team: res.team,
+    pcBox: nextPcBox,
+    updatedAt: now,
+    lastPatchId: patchId,
+  };
+  return {
+    ok: true,
+    updatedEntry,
+    ...(nextArena ? { nextArena } : {}),
+    firestoreFields: stripUndefined({
+      [`players.${playerId}.team`]: res.team,
+      [`players.${playerId}.pcBox`]: nextPcBox,
+      [`players.${playerId}.updatedAt`]: now,
+      [`players.${playerId}.lastPatchId`]: patchId,
+      ...(nextArena ? { arena: nextArena } : {}),
+      updatedAt: now,
+    }),
+  };
+}
+
+export function applyRemovePcBoxPokemonInRoomDoc(
+  roomDoc: RoomDocument,
+  playerId: string,
+  instanceId: string,
+  patchId: string = generatePatchId(),
+  now: number = Date.now(),
+): {
+  ok: boolean;
+  reason?: string;
+  updatedEntry?: RoomPlayerEntry;
+  firestoreFields?: Record<string, unknown>;
+} {
+  const normalized = normalizeRoomDocument(roomDoc);
+  const entry = normalized.players[playerId];
+  if (!entry) {
+    return { ok: false, reason: 'Giocatore non trovato nella stanza.' };
+  }
+  const pcBox = normalizePcBox(entry.pcBox);
+  const nextPcBox = removePokemonFromPcBox(pcBox, instanceId);
+  if (nextPcBox.length === pcBox.length) {
+    return { ok: false, reason: 'Pokémon non trovato nel Box PC.' };
+  }
+  const updatedEntry: RoomPlayerEntry = {
+    ...entry,
+    pcBox: nextPcBox,
+    updatedAt: now,
+    lastPatchId: patchId,
+  };
+  return {
+    ok: true,
+    updatedEntry,
+    firestoreFields: stripUndefined({
+      [`players.${playerId}.pcBox`]: nextPcBox,
+      [`players.${playerId}.updatedAt`]: now,
+      [`players.${playerId}.lastPatchId`]: patchId,
+      updatedAt: now,
+    }),
+  };
+}
+
+export function applyUpdatePcBoxPokemonInRoomDoc(
+  roomDoc: RoomDocument,
+  playerId: string,
+  instanceId: string,
+  updater:
+    | Partial<PokemonInstance>
+    | ((prev: PokemonInstance) => PokemonInstance),
+  patchId: string = generatePatchId(),
+  now: number = Date.now(),
+): {
+  ok: boolean;
+  reason?: string;
+  updatedEntry?: RoomPlayerEntry;
+  firestoreFields?: Record<string, unknown>;
+} {
+  const normalized = normalizeRoomDocument(roomDoc);
+  const entry = normalized.players[playerId];
+  if (!entry) {
+    return { ok: false, reason: 'Giocatore non trovato nella stanza.' };
+  }
+  const pcBox = normalizePcBox(entry.pcBox);
+  if (!pcBox.some((p) => p.instanceId === instanceId)) {
+    return { ok: false, reason: 'Pokémon non trovato nel Box PC.' };
+  }
+  const nextPcBox = updatePokemonInPcBox(pcBox, instanceId, updater);
+  const updatedEntry: RoomPlayerEntry = {
+    ...entry,
+    pcBox: nextPcBox,
+    updatedAt: now,
+    lastPatchId: patchId,
+  };
+  return {
+    ok: true,
+    updatedEntry,
+    firestoreFields: stripUndefined({
+      [`players.${playerId}.pcBox`]: nextPcBox,
+      [`players.${playerId}.updatedAt`]: now,
+      [`players.${playerId}.lastPatchId`]: patchId,
+      updatedAt: now,
+    }),
+  };
+}
+
+/**
+ * Pure helper computing Firestore partial field updates for a Master batch
+ * reward/expense (₽, +PA to active team, N× item) across 1..M room participants.
+ */
+export function applyGroupRewardInRoomDoc(
+  roomDoc: RoomDocument,
+  targetPlayerIds: string[],
+  reward: GroupRewardPayload,
+  patchIdFactory: () => string = generatePatchId,
+  now: number = Date.now(),
+): {
+  affectedCount: number;
+  affectedNames: string[];
+  updatedEntries: Record<string, RoomPlayerEntry>;
+  firestoreFields: Record<string, unknown>;
+} {
+  const normalized = normalizeRoomDocument(roomDoc);
+  const moneyDelta = sanitizeFiniteInt(reward.moneyDelta);
+  const tpDelta = sanitizeFiniteInt(reward.tpDelta);
+  const itemQty = sanitizeFiniteInt(reward.itemQty);
+  const hasMoney = moneyDelta !== 0;
+  const hasTp = tpDelta !== 0;
+  const hasItem = Boolean(reward.itemId && itemQty !== 0);
+
+  const uniqueIds = Array.from(new Set(targetPlayerIds));
+  const updatedEntries: Record<string, RoomPlayerEntry> = {};
+  const firestoreFields: Record<string, unknown> = {};
+  const affectedNames: string[] = [];
+
+  if (!hasMoney && !hasTp && !hasItem) {
+    return {
+      affectedCount: 0,
+      affectedNames,
+      updatedEntries,
+      firestoreFields,
+    };
+  }
+
+  for (const pid of uniqueIds) {
+    const entry = normalized.players[pid];
+    if (!entry) continue;
+
+    const patchId = patchIdFactory();
+    const curMoney =
+      typeof entry.money === 'number' && Number.isFinite(entry.money)
+        ? entry.money
+        : DEFAULT_ROOM_PLAYER_MONEY;
+    const nextMoney = hasMoney ? Math.max(0, curMoney + moneyDelta) : entry.money;
+
+    let nextInventory = entry.inventory;
+    if (hasItem && reward.itemId) {
+      const inv = { ...(entry.inventory ?? {}) };
+      const curItemQty = sanitizeFiniteInt(inv[reward.itemId]);
+      const nextQty = Math.max(0, curItemQty + itemQty);
+      if (nextQty <= 0) {
+        delete inv[reward.itemId];
+      } else {
+        inv[reward.itemId] = nextQty;
+      }
+      nextInventory = inv;
+    }
+
+    const nextTeam = hasTp
+      ? (entry.team ?? []).map((p) => ({
+          ...p,
+          trainingPoints: Math.max(0, sanitizeFiniteInt(p.trainingPoints ?? 0) + tpDelta),
+        }))
+      : entry.team;
+
+    const updated: RoomPlayerEntry = {
+      ...entry,
+      ...(nextMoney !== undefined ? { money: nextMoney } : {}),
+      ...(nextInventory !== undefined ? { inventory: nextInventory } : {}),
+      team: nextTeam,
+      updatedAt: now,
+      lastPatchId: patchId,
+    };
+
+    updatedEntries[pid] = updated;
+    affectedNames.push(entry.trainerName);
+
+    if (hasMoney) {
+      firestoreFields[`players.${pid}.money`] = nextMoney;
+    }
+    if (hasItem) {
+      firestoreFields[`players.${pid}.inventory`] = nextInventory ?? {};
+    }
+    if (hasTp) {
+      firestoreFields[`players.${pid}.team`] = nextTeam;
+    }
+    firestoreFields[`players.${pid}.updatedAt`] = now;
+    firestoreFields[`players.${pid}.lastPatchId`] = patchId;
+  }
+
+  if (affectedNames.length > 0) {
+    firestoreFields.updatedAt = now;
+  }
+
+  return {
+    affectedCount: affectedNames.length,
+    affectedNames,
+    updatedEntries,
+    firestoreFields: stripUndefined(firestoreFields),
+  };
+}
+
+/**
+ * Pure helper computing Firestore partial field updates for a Pokédollar transfer
+ * between two participants in a Live Room.
+ */
+export function applyMoneyTransferInRoomDoc(
+  roomDoc: RoomDocument,
+  fromPlayerId: string,
+  toPlayerId: string,
+  amount: number,
+  patchId: string = generatePatchId(),
+  now: number = Date.now(),
+): {
+  ok: boolean;
+  errorIt?: string;
+  amount: number;
+  fromNextMoney?: number;
+  toNextMoney?: number;
+  firestoreFields?: Record<string, unknown>;
+} {
+  const normalized = normalizeRoomDocument(roomDoc);
+  const fromP = normalized.players[fromPlayerId];
+  const toP = normalized.players[toPlayerId];
+  if (!fromP || !toP || fromPlayerId === toPlayerId) {
+    return {
+      ok: false,
+      errorIt: 'Seleziona due partecipanti diversi.',
+      amount: 0,
+    };
+  }
+  const safeAmount = Math.floor(amount);
+  if (!Number.isFinite(safeAmount) || safeAmount <= 0) {
+    return {
+      ok: false,
+      errorIt: 'Inserisci un importo valido maggiore di ₽0.',
+      amount: 0,
+    };
+  }
+  const fromCur = fromP.money ?? DEFAULT_ROOM_PLAYER_MONEY;
+  const toCur = toP.money ?? DEFAULT_ROOM_PLAYER_MONEY;
+  if (fromCur < safeAmount) {
+    return {
+      ok: false,
+      errorIt: `${fromP.trainerName} non ha abbastanza Pokédollari (disp.: ₽${fromCur}).`,
+      amount: 0,
+    };
+  }
+
+  const fromNextMoney = fromCur - safeAmount;
+  const toNextMoney = toCur + safeAmount;
+
+  return {
+    ok: true,
+    amount: safeAmount,
+    fromNextMoney,
+    toNextMoney,
+    firestoreFields: stripUndefined({
+      [`players.${fromPlayerId}.money`]: fromNextMoney,
+      [`players.${fromPlayerId}.updatedAt`]: now,
+      [`players.${fromPlayerId}.lastPatchId`]: patchId,
+      [`players.${toPlayerId}.money`]: toNextMoney,
+      [`players.${toPlayerId}.updatedAt`]: now,
+      [`players.${toPlayerId}.lastPatchId`]: patchId,
+      updatedAt: now,
+    }),
+  };
+}
+
+/**
+ * Pure helper computing Firestore partial field updates for an item quantity transfer
+ * between two participants in a Live Room.
+ */
+export function applyItemTransferInRoomDoc(
+  roomDoc: RoomDocument,
+  fromPlayerId: string,
+  toPlayerId: string,
+  itemId: string,
+  qty: number,
+  patchId: string = generatePatchId(),
+  now: number = Date.now(),
+): {
+  ok: boolean;
+  errorIt?: string;
+  qty: number;
+  fromNextInv?: Record<string, number>;
+  toNextInv?: Record<string, number>;
+  firestoreFields?: Record<string, unknown>;
+} {
+  const normalized = normalizeRoomDocument(roomDoc);
+  const fromP = normalized.players[fromPlayerId];
+  const toP = normalized.players[toPlayerId];
+  if (!fromP || !toP || fromPlayerId === toPlayerId) {
+    return {
+      ok: false,
+      errorIt: 'Seleziona due partecipanti diversi.',
+      qty: 0,
+    };
+  }
+  const safeQty = Math.floor(qty);
+  if (!Number.isFinite(safeQty) || safeQty <= 0) {
+    return {
+      ok: false,
+      errorIt: 'Inserisci una quantità valida (almeno 1).',
+      qty: 0,
+    };
+  }
+  const fromInv = { ...(fromP.inventory ?? {}) };
+  const owned = fromInv[itemId] ?? 0;
+  if (owned < safeQty) {
+    return {
+      ok: false,
+      errorIt: `${fromP.trainerName} non possiede abbastanza unità (disp.: ${owned}).`,
+      qty: 0,
+    };
+  }
+
+  fromInv[itemId] = owned - safeQty;
+  if (fromInv[itemId] <= 0) {
+    delete fromInv[itemId];
+  }
+  const toInv = { ...(toP.inventory ?? {}) };
+  toInv[itemId] = (toInv[itemId] ?? 0) + safeQty;
+
+  return {
+    ok: true,
+    qty: safeQty,
+    fromNextInv: fromInv,
+    toNextInv: toInv,
+    firestoreFields: stripUndefined({
+      [`players.${fromPlayerId}.inventory`]: fromInv,
+      [`players.${fromPlayerId}.updatedAt`]: now,
+      [`players.${fromPlayerId}.lastPatchId`]: patchId,
+      [`players.${toPlayerId}.inventory`]: toInv,
+      [`players.${toPlayerId}.updatedAt`]: now,
+      [`players.${toPlayerId}.lastPatchId`]: patchId,
+      updatedAt: now,
+    }),
+  };
+}
+
+/**
+ * Pure helper computing Firestore partial field updates for an atomic Pokémon trade
+ * between two participants in a Live Room, updating both teams, Pokédex entries
+ * and generating fresh lastPatchId tokens for each participant.
+ */
+export function applyPokemonTradeInRoomDoc(
+  roomDoc: RoomDocument,
+  playerAId: string,
+  pokemonAId: string,
+  playerBId: string,
+  pokemonBId: string,
+  speciesMap: Record<string, PokemonSpecies>,
+  patchIdFactory: () => string = generatePatchId,
+  now: number = Date.now(),
+): {
+  ok: boolean;
+  errorIt?: string;
+  reason?: string;
+  tradeEvoNames?: string[];
+  firestoreFields?: Record<string, unknown>;
+} {
+  const normalized = normalizeRoomDocument(roomDoc);
+  const pA = normalized.players?.[playerAId];
+  const pB = normalized.players?.[playerBId];
+  if (!pA || !pB || playerAId === playerBId) {
+    return {
+      ok: false,
+      errorIt: 'Seleziona due giocatori diversi.',
+      reason: 'Seleziona due giocatori diversi.',
+    };
+  }
+  if (
+    isPokemonDeployedInArena(normalized.arena, playerAId, pokemonAId) ||
+    isPokemonDeployedInArena(normalized.arena, playerBId, pokemonBId)
+  ) {
+    return {
+      ok: false,
+      errorIt: ARENA_DEPLOYED_GUARD_ERROR,
+      reason: ARENA_DEPLOYED_GUARD_ERROR,
+    };
+  }
+  const pkmnA = pA.team.find((p) => p.instanceId === pokemonAId);
+  const pkmnB = pB.team.find((p) => p.instanceId === pokemonBId);
+  const swap = executePokemonSwap(
+    pA.team,
+    pokemonAId,
+    pB.team,
+    pokemonBId,
+    speciesMap,
+  );
+  if (!swap.ok) {
+    return { ok: false, errorIt: swap.errorIt };
+  }
+
+  const nextPokedexA = pkmnB
+    ? markSpeciesCaught(pA.pokedex, pkmnB.speciesId)
+    : normalizePokedexTracker(pA.pokedex);
+  const nextPokedexB = pkmnA
+    ? markSpeciesCaught(pB.pokedex, pkmnA.speciesId)
+    : normalizePokedexTracker(pB.pokedex);
+
+  const patchIdA = patchIdFactory();
+  let patchIdB = patchIdFactory();
+  if (patchIdB === patchIdA) {
+    patchIdB = `${patchIdB}_b`;
+  }
+
+  return {
+    ok: true,
+    tradeEvoNames: swap.tradeEvolutionTriggers.map(
+      (t) => `${t.pokemon.nickname} (${t.speciesName})`,
+    ),
+    firestoreFields: stripUndefined({
+      [`players.${playerAId}.team`]: swap.updatedTeamA,
+      [`players.${playerAId}.pokedex`]: nextPokedexA,
+      [`players.${playerAId}.updatedAt`]: now,
+      [`players.${playerAId}.lastPatchId`]: patchIdA,
+      [`players.${playerBId}.team`]: swap.updatedTeamB,
+      [`players.${playerBId}.pokedex`]: nextPokedexB,
+      [`players.${playerBId}.updatedAt`]: now,
+      [`players.${playerBId}.lastPatchId`]: patchIdB,
+      updatedAt: now,
+    }),
+  };
+}
+
+/**
+ * Pure helper computing Firestore partial updates for a Master Group Rest
+ * (Camp Rest with optional ration consumption OR Pokémon Center full medical heal).
+ */
+export function applyGroupRestInRoomDoc(
+  roomDoc: RoomDocument,
+  targetPlayerIds: string[],
+  speciesMap: Record<string, PokemonSpecies>,
+  defenseMode: DefenseRuleMode,
+  options: { mode?: GroupRestMode; consumeFood?: boolean } = {},
+  patchIdFactory: () => string = generatePatchId,
+  now: number = Date.now(),
+): {
+  affectedCount: number;
+  affectedNames: string[];
+  totalFoodConsumed: number;
+  updatedEntries: Record<string, RoomPlayerEntry>;
+  firestoreFields: Record<string, unknown>;
+} {
+  const normalized = normalizeRoomDocument(roomDoc);
+  const uniqueIds = Array.from(new Set(targetPlayerIds));
+  const updatedEntries: Record<string, RoomPlayerEntry> = {};
+  const firestoreFields: Record<string, unknown> = {};
+  const affectedNames: string[] = [];
+  let totalFoodConsumed = 0;
+
+  for (const pid of uniqueIds) {
+    const entry = normalized.players[pid];
+    if (!entry) continue;
+
+    const tempTrainer = normalizeTrainer({
+      name: entry.trainerName,
+      rank: entry.trainerRank,
+      money: entry.money ?? DEFAULT_ROOM_PLAYER_MONEY,
+      inventory: entry.inventory ?? {},
+      megaCharges: entry.megaCharges ?? 10,
+    });
+
+    const restRes = runPartyRest(
+      tempTrainer,
+      entry.team ?? [],
+      speciesMap,
+      defenseMode,
+      options,
+    );
+
+    totalFoodConsumed += restRes.foodConsumed;
+    const patchId = patchIdFactory();
+    const nextInv = restRes.updatedTrainer.inventory ?? {};
+    const hasCustomInv = entry.inventory !== undefined || restRes.foodConsumed > 0;
+
+    const updated: RoomPlayerEntry = {
+      ...entry,
+      team: restRes.updatedTeam,
+      megaCharges: restRes.updatedTrainer.megaCharges,
+      ...(hasCustomInv ? { inventory: nextInv } : {}),
+      updatedAt: now,
+      lastPatchId: patchId,
+    };
+
+    updatedEntries[pid] = updated;
+    affectedNames.push(entry.trainerName);
+
+    firestoreFields[`players.${pid}.team`] = restRes.updatedTeam;
+    firestoreFields[`players.${pid}.megaCharges`] =
+      restRes.updatedTrainer.megaCharges;
+    if (hasCustomInv) {
+      firestoreFields[`players.${pid}.inventory`] = nextInv;
+    }
+    firestoreFields[`players.${pid}.updatedAt`] = now;
+    firestoreFields[`players.${pid}.lastPatchId`] = patchId;
+  }
+
+  if (affectedNames.length > 0) {
+    firestoreFields.updatedAt = now;
+  }
+
+  return {
+    affectedCount: affectedNames.length,
+    affectedNames,
+    totalFoodConsumed,
+    updatedEntries,
+    firestoreFields: stripUndefined(firestoreFields),
+  };
+}
+
+export type GiftPokemonDestination = 'added_to_team' | 'sent_to_pc';
+
+export interface ApplyGiftPokemonResult {
+  ok: boolean;
+  reason?: string;
+  destination?: GiftPokemonDestination;
+  updatedEntry?: RoomPlayerEntry;
+  logEntry?: CombatLogEntry;
+  firestoreFields?: Record<string, unknown>;
+}
+
+/**
+ * Consegna un Pokémon dal Master a un giocatore in stanza:
+ * - se team.length < 6 -> inserito in `team` (`added_to_team`)
+ * - altrimenti -> inserito in `pcBox` (`sent_to_pc`)
+ * Segna la specie come catturata nel Pokédex del destinatario e aggiunge log.
+ */
+export function applyGiftPokemonInRoomDoc(
+  roomDoc: RoomDocument,
+  targetPlayerId: string,
+  pokemon: PokemonInstance,
+  options?: { sourceLabel?: string; giftedByLabel?: string },
+  patchId: string = generatePatchId(),
+  now: number = Date.now(),
+): ApplyGiftPokemonResult {
+  const normalizedDoc = normalizeRoomDocument(roomDoc);
+  const entry = normalizedDoc.players[targetPlayerId];
+  if (!entry) {
+    return { ok: false, reason: 'Giocatore destinatario non trovato nella stanza.' };
+  }
+
+  const team = Array.isArray(entry.team) ? entry.team : [];
+  const pcBox = normalizePcBox(entry.pcBox);
+  const existingIds = new Set<string>([
+    ...team.map((p) => p.instanceId),
+    ...pcBox.map((p) => p.instanceId),
+  ]);
+  const normalizedPkmn = normalizePokemonInstance({
+    ...pokemon,
+    instanceId: buildUniquePokemonInstanceId(pokemon.instanceId, existingIds, now),
+    isWild: false,
+  });
+  const res = addCaughtOrObtainedPokemonToLists(team, pcBox, normalizedPkmn);
+  const destination: GiftPokemonDestination = res.destination;
+  const nextPokedex = markSpeciesCaught(entry.pokedex, normalizedPkmn.speciesId);
+
+  const updatedEntry: RoomPlayerEntry = {
+    ...entry,
+    team: res.team,
+    pcBox: res.pcBox,
+    pokedex: nextPokedex,
+    updatedAt: now,
+    lastPatchId: patchId,
+  };
+
+  const destLabel = destination === 'added_to_team' ? 'in Squadra' : 'nel Box PC';
+  const sender = options?.giftedByLabel?.trim() || 'Il Master';
+  const sourceSuffix = options?.sourceLabel?.trim()
+    ? ` (${options.sourceLabel.trim()})`
+    : '';
+  const logEntry = makeLocalLogEntry(
+    normalizedDoc.arena.round,
+    'info',
+    `🎁 ${sender} ha consegnato ${normalizedPkmn.nickname} a ${entry.trainerName} (${destLabel})${sourceSuffix}.`,
+    now,
+  );
+  const nextCombatLog = [logEntry, ...(normalizedDoc.arena.combatLog ?? [])].slice(0, 40);
+
+  return {
+    ok: true,
+    destination,
+    updatedEntry,
+    logEntry,
+    firestoreFields: stripUndefined({
+      [`players.${targetPlayerId}.team`]: res.team,
+      [`players.${targetPlayerId}.pcBox`]: res.pcBox,
+      [`players.${targetPlayerId}.pokedex`]: nextPokedex,
+      [`players.${targetPlayerId}.updatedAt`]: now,
+      [`players.${targetPlayerId}.lastPatchId`]: patchId,
+      'arena.combatLog': nextCombatLog,
+      updatedAt: now,
+    }),
+  };
+}

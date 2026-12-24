@@ -1,0 +1,575 @@
+import {
+  normalizeTrainer,
+  type AccuracyRollResult,
+  type CaptureAttemptResult,
+  type DamageRollResult,
+  type InitiativeRollResult,
+  type ReactionResult,
+} from '../../engine';
+import type {
+  ArenaState,
+  BattleFormat,
+  BattlefieldState,
+  CampaignJournalState,
+  CombatLogEntry,
+  ContestState,
+  DefenseRuleMode,
+  ExtendedCheckState,
+  ManualNewDayReport,
+  MasterActionRequest,
+  MasterBattleOptions,
+  NpcTrainer,
+  OutOfRangeZone,
+  PendingReactionChoice,
+  PendingReactionPrompt,
+  PokeBallId,
+  PokedexTracker,
+  PokemonEgg,
+  PokemonInstance,
+  RankId,
+  SceneClock,
+  TargetRedirectionKind,
+  TerrainId,
+  Trainer,
+  TrainerBadge,
+  WeatherId,
+} from '../../types';
+
+export type RoomRole = 'master' | 'player';
+
+export type RoomConnectionStatus =
+  | 'disconnected'
+  | 'connecting'
+  | 'connected'
+  | 'reconnecting'
+  | 'error';
+
+export interface RoomPlayerEntry {
+  playerId: string;
+  authUid?: string;
+  trainerName: string;
+  trainerRank: RankId;
+  role: RoomRole;
+  team: PokemonInstance[];
+  pcBox?: PokemonInstance[];
+  money?: number;
+  inventory?: Record<string, number>;
+  megaCharges?: number;
+  pokedex?: PokedexTracker;
+  eggs?: PokemonEgg[];
+  ribbons?: string[];
+  badges?: number;
+  badgeList?: TrainerBadge[];
+  joinedAt: number;
+  updatedAt: number;
+  lastPatchId: string;
+}
+
+export interface InitiativeEntry {
+  refId: string;
+  name: string;
+  ownerName: string;
+  initiative: number;
+  isWild: boolean;
+}
+
+export interface RoomThrowRollResult {
+  pool: number;
+  dice: number[];
+  successes: number;
+  throwerName: string;
+}
+
+export interface RoomLiveBattleState {
+  selectedMoveId: string;
+  ballId: PokeBallId;
+  holdBackHalf?: boolean;
+  shieldActive?: boolean;
+  extraDice?: number;
+  sceneIgnoredPain?: Record<string, number>;
+  attackerInit: InitiativeRollResult | null;
+  defenderInit: InitiativeRollResult | null;
+  accuracyResult: AccuracyRollResult | null;
+  reactionResult: ReactionResult | null;
+  damageResult: DamageRollResult | null;
+  damageApplied: boolean;
+  effectsApplied: boolean;
+  throwRollResult: RoomThrowRollResult | null;
+  captureResult: CaptureAttemptResult | null;
+  hitResolved?: boolean;
+  manualTargetIds?: string[];
+  useZMoveNext?: boolean;
+  lastActorName: string | null;
+  updatedAt: number;
+}
+
+export type RoomManualNewDayReport = ManualNewDayReport & {
+  trainerOutcomesByPlayer?: Record<string, ManualNewDayReport['trainerOutcome']>;
+};
+
+export interface RoomDocument {
+  roomCode: string;
+  hostId: string;
+  masterUid?: string;
+  createdAt: number;
+  updatedAt: number;
+  defenseMode: DefenseRuleMode;
+  weather: WeatherId;
+  sceneClock?: SceneClock;
+  arena: ArenaState;
+  wildRoster: PokemonInstance[];
+  players: Record<string, RoomPlayerEntry>;
+  liveBattle: RoomLiveBattleState;
+  initiativeOrder?: InitiativeEntry[];
+  activeTurnIndex?: number;
+  hideEnemyDetails?: boolean;
+  npcRoster?: NpcTrainer[];
+  /** Richiesta attiva del Master (opzionale: assente nelle stanze vecchie). */
+  masterRequest?: MasterActionRequest | null;
+  /** v3.0.0: Prova Estesa di gruppo attiva/recente */
+  extendedCheck?: ExtendedCheckState | null;
+  /** v3.0.0: Diario di campagna condiviso */
+  campaignJournal?: CampaignJournalState;
+  /** v3.0.0: Gara Pokémon attiva */
+  activeContest?: ContestState | null;
+  /** v3.0.0: Ultimo report del tick manuale Nuovo Giorno */
+  lastNewDayReport?: RoomManualNewDayReport | null;
+}
+
+export interface RoomCombatant {
+  refId: string;
+  ownerId: string | 'wild';
+  ownerName: string;
+  ownerRole?: RoomRole;
+  isLocalOwner: boolean;
+  pokemon: PokemonInstance;
+}
+
+const ROOM_PREFIXES = [
+  'PIKA',
+  'CHAR',
+  'BULB',
+  'SQUI',
+  'EEVE',
+  'GENG',
+  'MEWT',
+  'LUCA',
+  'GARC',
+  'UMBR',
+  'RAYQ',
+  'SNOR',
+  'GYAR',
+  'DRAG',
+  'GARD',
+  'ALAK',
+] as const;
+
+export function generatePlayerId(): string {
+  const partA = Date.now().toString(36);
+  const partB = Math.random().toString(36).slice(2, 8);
+  return `plr_${partA}${partB}`.replace(/[^a-z0-9_]/g, '');
+}
+
+export function generatePatchId(): string {
+  const partA = Date.now().toString(36);
+  const partB = Math.random().toString(36).slice(2, 8);
+  return `patch_${partA}_${partB}`;
+}
+
+export function generateRoomCode(rng: () => number = Math.random): string {
+  const prefixIdx = Math.min(
+    ROOM_PREFIXES.length - 1,
+    Math.max(0, Math.floor(rng() * ROOM_PREFIXES.length)),
+  );
+  const num = Math.min(9999, Math.max(1000, Math.floor(1000 + rng() * 9000)));
+  return `${ROOM_PREFIXES[prefixIdx]}-${num}`;
+}
+
+export function normalizeRoomCode(input: string): string {
+  return input
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9-]/g, '');
+}
+
+export function isValidRoomCode(code: string): boolean {
+  const normalized = normalizeRoomCode(code);
+  return (
+    normalized.length >= 4 &&
+    normalized.length <= 16 &&
+    /^[A-Z0-9]+(-[A-Z0-9]+)?$/.test(normalized)
+  );
+}
+
+/**
+ * Recursively remove object keys with `undefined` values before writing to Firestore.
+ * Firestore throws on `undefined` anywhere inside documents or arrays.
+ */
+export function stripUndefined<T>(value: T): T {
+  if (value === null || typeof value !== 'object') {
+    return value;
+  }
+  if (Array.isArray(value)) {
+    return value
+      .filter((item) => item !== undefined)
+      .map((item) => stripUndefined(item)) as unknown as T;
+  }
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+    if (v !== undefined) {
+      out[k] = stripUndefined(v);
+    }
+  }
+  return out as T;
+}
+
+export function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+export function sanitizeFiniteInt(value: unknown): number {
+  return typeof value === 'number' && Number.isFinite(value)
+    ? Math.trunc(value)
+    : 0;
+}
+
+export function buildUniquePokemonInstanceId(
+  preferredId: string,
+  existingIds: ReadonlySet<string>,
+  now: number,
+): string {
+  const trimmed = typeof preferredId === 'string' ? preferredId.trim() : '';
+  if (trimmed.length > 0 && !existingIds.has(trimmed)) {
+    return trimmed;
+  }
+  const base = trimmed.length > 0 ? trimmed : 'pkmn';
+  let candidate = `${base}_${now.toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+  let counter = 1;
+  while (existingIds.has(candidate)) {
+    candidate = `${base}_${now.toString(36)}_${counter}`;
+    counter += 1;
+  }
+  return candidate;
+}
+
+export function makeCombatantRef(
+  ownerId: string | 'wild',
+  instanceId: string,
+): string {
+  return `${ownerId}:${instanceId}`;
+}
+
+export function parseCombatantRef(
+  refId: string | null,
+): { ownerId: string | 'wild'; instanceId: string } | null {
+  if (!refId) return null;
+  const sep = refId.indexOf(':');
+  if (sep <= 0 || sep >= refId.length - 1) return null;
+  const ownerId = refId.slice(0, sep);
+  const instanceId = refId.slice(sep + 1);
+  return {
+    ownerId: ownerId === 'wild' ? 'wild' : ownerId,
+    instanceId,
+  };
+}
+
+export function createEmptyLiveBattle(now: number = Date.now()): RoomLiveBattleState {
+  return {
+    selectedMoveId: '',
+    ballId: 'poke-ball',
+    holdBackHalf: false,
+    shieldActive: false,
+    extraDice: 0,
+    sceneIgnoredPain: {},
+    attackerInit: null,
+    defenderInit: null,
+    accuracyResult: null,
+    reactionResult: null,
+    damageResult: null,
+    damageApplied: false,
+    effectsApplied: false,
+    throwRollResult: null,
+    captureResult: null,
+    lastActorName: null,
+    updatedAt: now,
+  };
+}
+
+export function buildRoomCombatants(
+  roomDoc: RoomDocument,
+  localPlayerId: string,
+): RoomCombatant[] {
+  const result: RoomCombatant[] = [];
+  const players = Object.values(roomDoc.players ?? {});
+
+  players.sort((a, b) => {
+    if (a.playerId === localPlayerId && b.playerId !== localPlayerId) return -1;
+    if (b.playerId === localPlayerId && a.playerId !== localPlayerId) return 1;
+    if (a.role === 'master' && b.role !== 'master') return -1;
+    if (b.role === 'master' && a.role !== 'master') return 1;
+    return a.trainerName.localeCompare(b.trainerName, 'it');
+  });
+
+  for (const entry of players) {
+    const isLocal = entry.playerId === localPlayerId;
+    for (const pkmn of entry.team ?? []) {
+      result.push({
+        refId: makeCombatantRef(entry.playerId, pkmn.instanceId),
+        ownerId: entry.playerId,
+        ownerName: entry.trainerName,
+        ownerRole: entry.role,
+        isLocalOwner: isLocal,
+        pokemon: pkmn,
+      });
+    }
+  }
+
+  for (const wild of roomDoc.wildRoster ?? []) {
+    result.push({
+      refId: makeCombatantRef('wild', wild.instanceId),
+      ownerId: 'wild',
+      ownerName: 'Selvatico',
+      isLocalOwner: false,
+      pokemon: wild,
+    });
+  }
+
+  return result;
+}
+
+export function resolveRoomCombatant(
+  combatants: RoomCombatant[],
+  refId: string | null,
+): RoomCombatant | null {
+  if (!refId) return null;
+  const exact = combatants.find((c) => c.refId === refId);
+  if (exact) return exact;
+  return combatants.find((c) => c.pokemon.instanceId === refId) ?? null;
+}
+
+export const DEFAULT_MASTER_BATTLE_OPTIONS: Required<MasterBattleOptions> = {
+  allowFreeTransformations: false,
+  dynamaxSpotActive: false,
+  hideMoveEffectiveness: false,
+  freePokeballs: false,
+  lockManualPokedexAdd: false,
+};
+
+export const VALID_OUT_OF_RANGE_ZONES: ReadonlySet<OutOfRangeZone> = new Set([
+  'sky',
+  'underground',
+  'underwater',
+  'shadow',
+]);
+
+export const VALID_WEATHER_IDS: ReadonlySet<WeatherId> = new Set([
+  'none',
+  'sunny',
+  'rain',
+  'sandstorm',
+  'hail',
+]);
+
+export const VALID_TERRAIN_IDS: ReadonlySet<TerrainId> = new Set([
+  'none',
+  'grassy',
+  'electric',
+  'psychic',
+  'misty',
+]);
+
+export const VALID_REACTION_CHOICES: ReadonlySet<PendingReactionChoice> = new Set([
+  'dodge',
+  'clash',
+  'reaction_move',
+  'take_hit',
+]);
+
+export type PendingReactionExtendedChoice = NonNullable<
+  PendingReactionPrompt['reactionChoice']
+>;
+
+export const VALID_EXTENDED_REACTION_CHOICES = new Set<PendingReactionExtendedChoice>([
+  'dodge',
+  'clash',
+  'reaction_move',
+  'take_hit',
+  'shield',
+  'auto_immune',
+]);
+
+export const VALID_BATTLE_FORMATS = new Set<BattleFormat>(['1v1', '2v2', 'horde']);
+
+export const VALID_REDIRECTION_KINDS = new Set<TargetRedirectionKind>([
+  'follow_me',
+  'rage_powder',
+  'bodyguard',
+]);
+
+export const MAX_ACTIVE_TEAM_SIZE = 6;
+
+export const ARENA_DEPLOYED_GUARD_ERROR =
+  'Ritira prima il Pokémon dall’Arena attiva prima di depositarlo o scambiarlo.';
+
+export const DEFAULT_ROOM_PLAYER_MONEY = 2000;
+
+export const MASTER_REQUEST_KIND_LABEL: Record<MasterActionRequest['kind'], string> = {
+  skill_check: 'Prova abilità',
+  arena_reaction: 'Reazione in Arena',
+  item_or_rest: 'Oggetto/Riposo',
+  switch_pokemon: 'Cambio Pokémon',
+};
+
+export const PENDING_REACTION_CHOICE_LABEL: Record<PendingReactionChoice, string> = {
+  dodge: 'Schivata',
+  clash: 'Scontro',
+  reaction_move: 'Mossa di Reazione',
+  take_hit: 'Incassa il colpo',
+  shield: 'Mossa Scudo',
+  auto_immune: 'Immune',
+};
+
+export function makeLocalLogEntry(
+  round: number,
+  kind: CombatLogEntry['kind'],
+  text: string,
+  now: number = Date.now(),
+): CombatLogEntry {
+  return {
+    id: `log-${now}-${Math.random().toString(36).slice(2, 6)}`,
+    timestamp: new Date(now).toLocaleTimeString('it-IT', {
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    }),
+    round: Math.max(1, Math.floor(round)),
+    kind,
+    text,
+  };
+}
+
+export function createClearedBattlefield(
+  prev?: BattlefieldState,
+): BattlefieldState {
+  const cleaned: BattlefieldState = {
+    ...(isPlainObject(prev) ? prev : {}),
+    terrain: 'none',
+    attackerHazards: [],
+    defenderHazards: [],
+    attackerScreens: [],
+    defenderScreens: [],
+    battleFormat: '1v1',
+    allySideIds: [],
+    foeSideIds: [],
+    extraAttackerIds: [],
+    extraDefenderIds: [],
+    attackerChargingMoveId: null,
+    defenderChargingMoveId: null,
+    attackerMustRecharge: false,
+    defenderMustRecharge: false,
+    selectedTargetIds: [],
+    activeRedirections: [],
+    ballFetchTriggeredByRefIds: [],
+  };
+  const record = cleaned as unknown as Record<string, unknown>;
+  delete record.attackerTransform;
+  delete record.defenderTransform;
+  delete record.attackerCover;
+  delete record.defenderCover;
+  delete record.envChallenge;
+  delete record.terrainRoundsLeft;
+  delete record.screenRoundsLeft;
+  delete record.attackerTailwindRounds;
+  delete record.defenderTailwindRounds;
+  return cleaned;
+}
+
+export const REACTION_ACTION_CONSUMING_CHOICES = new Set<PendingReactionExtendedChoice>([
+  'dodge',
+  'clash',
+  'reaction_move',
+  'shield',
+]);
+
+export const EXTENDED_REACTION_CHOICE_LABEL: Record<
+  PendingReactionExtendedChoice,
+  string
+> = {
+  dodge: 'Schivata',
+  clash: 'Scontro',
+  reaction_move: 'Mossa di Reazione',
+  take_hit: 'Incassa il colpo',
+  shield: 'Scudo',
+  auto_immune: 'Immunità automatica',
+};
+
+export function buildSyntheticTrainerFromRoomPlayer(entry: RoomPlayerEntry): Trainer {
+  return normalizeTrainer({
+    name: entry.trainerName,
+    rank: entry.trainerRank,
+    money: entry.money ?? DEFAULT_ROOM_PLAYER_MONEY,
+    inventory: entry.inventory ?? {},
+    megaCharges: entry.megaCharges ?? 10,
+    pcBox: entry.pcBox ?? [],
+    pokedex: entry.pokedex,
+    eggs: entry.eggs,
+    ribbons: entry.ribbons,
+    badges: entry.badges ?? 0,
+    badgeList: entry.badgeList ?? [],
+  });
+}
+
+export const VALID_CONTEST_PHASES: ReadonlySet<ContestState['phase']> = new Set([
+  'setup',
+  'introduction',
+  'appeal',
+  'results',
+]);
+
+export const MAX_ROOM_PLAYER_MONEY = 999_999_999;
+
+export const MAX_ROOM_PLAYER_MEGA_CHARGES = 10;
+
+export interface RoomNameConflict {
+  existingPlayerId: string;
+  existingName: string;
+  teamCount: number;
+  role: RoomRole;
+}
+
+const PLACEHOLDER_TRAINER_NAMES = new Set(['alex', 'allenatore', 'giocatore']);
+
+/**
+ * Segnala nomi vuoti, troppo corti (< 2 caratteri) o placeholder generici.
+ */
+export function isPlaceholderTrainerName(name: string): boolean {
+  const clean = name.trim();
+  if (clean.length < 2) return true;
+  return PLACEHOLDER_TRAINER_NAMES.has(clean.toLowerCase());
+}
+
+/**
+ * Verifica se esiste già un partecipante in stanza con lo stesso nome normalizzato
+ * ma con `playerId` diverso dal client locale.
+ */
+export function findRoomNameConflict(
+  roomDoc: RoomDocument,
+  trainerName: string,
+  localPlayerId: string,
+): RoomNameConflict | null {
+  const wanted = trainerName.trim().toLowerCase();
+  if (!wanted) return null;
+  const players = Object.values(roomDoc.players ?? {});
+  const conflict = players.find(
+    (entry) =>
+      entry.playerId !== localPlayerId &&
+      entry.trainerName.trim().toLowerCase() === wanted,
+  );
+  if (!conflict) return null;
+  return {
+    existingPlayerId: conflict.playerId,
+    existingName: conflict.trainerName,
+    teamCount: Array.isArray(conflict.team) ? conflict.team.length : 0,
+    role: conflict.role,
+  };
+}
