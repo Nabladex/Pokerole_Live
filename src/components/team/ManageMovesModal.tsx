@@ -1,0 +1,453 @@
+import { RotateCcw, Search, X } from 'lucide-react';
+import { RANK_CONFIGS, RANK_ORDER, canOvercomeLimits, rememberMoveWithTp, teachMoveViaTutor } from '../../engine';
+import type { GameData } from '../../hooks/useGameData';
+import type { MoveCategory, PokemonType, RankId } from '../../types';
+import { MoveCategoryIcon } from '../icons';
+import { RankBadge } from '../RankBadge';
+import { TypeBadge } from '../TypeBadge';
+import type { TeamTabCtx } from './useTeamTabController';
+
+interface ManageMovesModalProps {
+  ctx: TeamTabCtx;
+  data: GameData;
+}
+
+export function ManageMovesModal({ ctx, data }: ManageMovesModalProps) {
+  const {
+    derived,
+    filteredMoves,
+    handleLearnOvercomeLimits,
+    handleToggleMove,
+    isMasterControl,
+    moveCategoryFilter,
+    moveCategoryId,
+    moveMode,
+    moveQuery,
+    moveRankFilter,
+    moveRankId,
+    moveSearchId,
+    moveTypeFilter,
+    moveTypeId,
+    moveTypeOptions,
+    moveVisibleCount,
+    movesDialogRef,
+    movesTitleId,
+    overcomeError,
+    selectedPokemon,
+    selectedSpecies,
+    setMoveCategoryFilter,
+    setMoveMode,
+    setMoveQuery,
+    setMoveRankFilter,
+    setMoveTypeFilter,
+    setMoveVisibleCount,
+    setMovesModalOpen,
+    setOvercomeError,
+    updatePokemon,
+  } = ctx;
+
+  return (
+    <>
+      {/* Manage Moves Modal */}
+      <dialog
+        ref={movesDialogRef}
+        aria-labelledby={movesTitleId}
+        onClose={() => setMovesModalOpen(false)}
+        className="pr-dialog max-h-[90dvh] overflow-y-auto"
+      >
+        <div className="pr-sheet-header px-5 py-4">
+          <div>
+            <h2 id={movesTitleId} className="font-display text-lg font-bold text-[var(--pr-text)]">
+              Mosse Apprendibili — {selectedPokemon?.nickname}
+            </h2>
+            {selectedPokemon && derived && (
+              <p className="font-mono-num text-xs font-normal text-[var(--pr-text-muted)]">
+                Selezionate: {(selectedPokemon.knownMoveIds ?? []).length} /{' '}
+                {derived.maxKnownMoves} (Rango{' '}
+                {(RANK_CONFIGS[selectedPokemon.rank] ?? RANK_CONFIGS.starter).nameIt})
+              </p>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={() => setMovesModalOpen(false)}
+            aria-label="Chiudi gestione mosse"
+            className="pr-btn-secondary h-8 w-8 p-0"
+          >
+            <X className="h-4 w-4" aria-hidden="true" />
+          </button>
+        </div>
+
+        {selectedPokemon && selectedSpecies && derived && (
+          <div className="space-y-3 p-5">
+            {/* Mode Toggle & Search Toolbar */}
+            <div className="pr-panel-inset space-y-2.5 p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div
+                  role="group"
+                  aria-label="Modalità elenco mosse"
+                  className="inline-flex rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] p-0.5"
+                >
+                  <button
+                    type="button"
+                    aria-pressed={moveMode === 'species'}
+                    onClick={() => {
+                      setMoveMode('species');
+                      setMoveVisibleCount(60);
+                    }}
+                    className={`rounded-md px-2.5 py-1 text-xs font-semibold transition-colors ${
+                      moveMode === 'species'
+                        ? 'bg-[var(--pr-accent-crimson)] text-[var(--pr-on-accent)]'
+                        : 'text-[var(--pr-text-muted)] hover:text-[var(--pr-text)]'
+                    }`}
+                  >
+                    Lista Specie ({selectedSpecies.learnset.length})
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={moveMode === 'all'}
+                    onClick={() => {
+                      setMoveMode('all');
+                      setMoveRankFilter('');
+                      setMoveVisibleCount(60);
+                    }}
+                    className={`rounded-md px-2.5 py-1 text-xs font-semibold transition-colors ${
+                      moveMode === 'all'
+                        ? 'bg-[var(--pr-accent-crimson)] text-[var(--pr-on-accent)]'
+                        : 'text-[var(--pr-text-muted)] hover:text-[var(--pr-text)]'
+                    }`}
+                  >
+                    Tutte le Mosse / MT ({data.moves.length})
+                  </button>
+                </div>
+
+                <span className="font-mono-num text-xs font-medium text-[var(--pr-text-muted)]">
+                  {filteredMoves.length}{' '}
+                  {filteredMoves.length === 1 ? 'mossa' : 'mosse'}
+                </span>
+              </div>
+
+              <div className="relative">
+                <label htmlFor={moveSearchId} className="sr-only">
+                  Cerca mossa
+                </label>
+                <Search
+                  className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--pr-text-muted)]"
+                  aria-hidden="true"
+                />
+                <input
+                  id={moveSearchId}
+                  type="search"
+                  value={moveQuery}
+                  onChange={(e) => {
+                    setMoveQuery(e.target.value);
+                    setMoveVisibleCount(60);
+                  }}
+                  placeholder="Cerca mossa per nome o effetto..."
+                  className="pr-input py-1.5 pl-9 pr-3 placeholder:text-[var(--pr-text-subtle)]"
+                />
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="min-w-[130px] flex-1">
+                  <label htmlFor={moveTypeId} className="sr-only">
+                    Filtra per Tipo
+                  </label>
+                  <select
+                    id={moveTypeId}
+                    value={moveTypeFilter}
+                    onChange={(e) => {
+                      setMoveTypeFilter(e.target.value as PokemonType | '');
+                      setMoveVisibleCount(60);
+                    }}
+                    className="pr-input px-2.5 py-1.5 text-xs"
+                  >
+                    <option value="">Tutti i Tipi</option>
+                    {moveTypeOptions.map((t) => (
+                      <option key={t} value={t}>
+                        {data.typeChart[t]?.nameIt ?? t}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="min-w-[130px] flex-1">
+                  <label htmlFor={moveCategoryId} className="sr-only">
+                    Filtra per Categoria
+                  </label>
+                  <select
+                    id={moveCategoryId}
+                    value={moveCategoryFilter}
+                    onChange={(e) => {
+                      setMoveCategoryFilter(
+                        e.target.value as MoveCategory | '',
+                      );
+                      setMoveVisibleCount(60);
+                    }}
+                    className="pr-input px-2.5 py-1.5 text-xs"
+                  >
+                    <option value="">Tutte le Categorie</option>
+                    <option value="Physical">Fisica</option>
+                    <option value="Special">Speciale</option>
+                    <option value="Support">Supporto</option>
+                  </select>
+                </div>
+
+                {moveMode === 'species' && (
+                  <div className="min-w-[130px] flex-1">
+                    <label htmlFor={moveRankId} className="sr-only">
+                      Filtra per Rango
+                    </label>
+                    <select
+                      id={moveRankId}
+                      value={moveRankFilter}
+                      onChange={(e) => {
+                        setMoveRankFilter(e.target.value as RankId | '');
+                        setMoveVisibleCount(60);
+                      }}
+                      className="pr-input px-2.5 py-1.5 text-xs"
+                    >
+                      <option value="">Tutti i Ranghi</option>
+                      {RANK_ORDER.map((r) => (
+                        <option key={r} value={r}>
+                          {(RANK_CONFIGS[r] ?? RANK_CONFIGS.starter).nameIt}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
+                {(moveQuery ||
+                  moveTypeFilter ||
+                  moveCategoryFilter ||
+                  (moveMode === 'species' && moveRankFilter)) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMoveQuery('');
+                      setMoveTypeFilter('');
+                      setMoveCategoryFilter('');
+                      setMoveRankFilter('');
+                      setMoveVisibleCount(60);
+                    }}
+                    className="pr-btn-secondary px-2.5 py-1.5 text-xs"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Reset</span>
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="max-h-[52vh] space-y-2 overflow-y-auto pr-1">
+              {filteredMoves.length === 0 ? (
+                <p className="pr-panel-inset border-dashed border-[var(--pr-border-strong)] p-6 text-center text-sm text-[var(--pr-text-muted)]">
+                  Nessuna mossa trovata con i filtri selezionati.
+                </p>
+              ) : (
+                filteredMoves
+                  .slice(0, moveVisibleCount)
+                  .map(({ move, rank, unlocked, isCurrentRank }, idx) => {
+                    const knownMoveIds = selectedPokemon.knownMoveIds ?? [];
+                    const isKnown = knownMoveIds.includes(move.id);
+                    const atCap = knownMoveIds.length >= derived.maxKnownMoves;
+                    const categoryLabel =
+                      move.category === 'Physical'
+                        ? 'Fisica'
+                        : move.category === 'Special'
+                          ? 'Speciale'
+                          : 'Supporto';
+
+                    return (
+                      <div
+                        key={`${move.id}-${idx}`}
+                        className={`picker-item-deferred flex items-center justify-between gap-3 rounded-xl border p-3 ${
+                          unlocked
+                            ? 'border-[var(--pr-border)] bg-[var(--pr-surface-inset)]'
+                            : 'border-[var(--pr-border)] bg-[var(--pr-surface-inset)]/55 opacity-60'
+                        }`}
+                      >
+                        <div className="min-w-0 space-y-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-display inline-flex items-center gap-1.5 text-sm font-bold text-[var(--pr-text)]">
+                              <MoveCategoryIcon
+                                category={move.category}
+                                size={15}
+                                className="shrink-0 text-[var(--pr-text-muted)]"
+                                title={categoryLabel}
+                              />
+                              <span>{move.nameIt}</span>
+                            </span>
+                            <TypeBadge
+                              type={move.type}
+                              typeChart={data.typeChart}
+                              size="sm"
+                            />
+                            <span className="font-mono-num rounded bg-[var(--pr-surface-alt)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--pr-text-muted)]">
+                              {categoryLabel}
+                              {move.power > 0 ? ` · Pot. ${move.power}` : ''}
+                            </span>
+                            {rank && <RankBadge rank={rank} />}
+                            {isCurrentRank && (
+                              <span className="rounded bg-[var(--pr-accent-gold)]/15 px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-gold)]">
+                                Sbloccata a questo Rango
+                              </span>
+                            )}
+                            {selectedPokemon.overcomeLimitMoveId === move.id && (
+                              <span className="rounded bg-[var(--pr-accent-violet)]/15 px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-violet)]">
+                                Supera i Limiti
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-xs text-[var(--pr-text-muted)]">
+                            {move.effectIt}
+                          </p>
+                        </div>
+
+                        {!unlocked && moveMode === 'species' && rank ? (
+                          isKnown ? (
+                            <button
+                              type="button"
+                              onClick={() => handleToggleMove(move.id)}
+                              className="shrink-0 rounded-lg border border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-accent-emerald)]/15 px-3 py-1.5 text-xs font-semibold text-[var(--pr-accent-emerald)] transition-colors hover:bg-[var(--pr-accent-emerald)]/25"
+                            >
+                              Dimentica
+                            </button>
+                          ) : (
+                            (() => {
+                              const oc = canOvercomeLimits(
+                                selectedPokemon,
+                                selectedSpecies,
+                                rank,
+                                true,
+                              );
+                              return (
+                                <button
+                                  type="button"
+                                  disabled={!oc.allowed || isKnown || atCap}
+                                  title={
+                                    oc.reasonIt ??
+                                    `Supera i Limiti (pag. 115): impara per ${oc.tpCost} PA`
+                                  }
+                                  onClick={() =>
+                                    handleLearnOvercomeLimits(move.id, rank)
+                                  }
+                                  className="shrink-0 rounded-lg border border-[var(--pr-accent-violet)]/50 bg-[var(--pr-accent-violet)]/15 px-2.5 py-1.5 text-[11px] font-semibold text-[var(--pr-accent-violet)] transition-colors hover:bg-[var(--pr-accent-violet)]/25 disabled:cursor-not-allowed disabled:opacity-40"
+                                >
+                                  {oc.allowed
+                                    ? `Supera Limiti (${oc.tpCost} PA)`
+                                    : `Rango ${(RANK_CONFIGS[rank] ?? RANK_CONFIGS.starter).nameIt}`}
+                                </button>
+                              );
+                            })()
+                          )
+                        ) : (
+                          <div className="flex shrink-0 items-center gap-1.5">
+                            {!isKnown && !atCap && moveMode === 'species' && (
+                              <button
+                                type="button"
+                                title="Ricorda Mossa del Learnset spendendo 1 PA"
+                                onClick={() => {
+                                  const res = rememberMoveWithTp(
+                                    selectedPokemon,
+                                    selectedSpecies,
+                                    move.id,
+                                    1,
+                                  );
+                                  if (!res.ok) {
+                                    setOvercomeError(res.errorIt ?? null);
+                                  } else {
+                                    setOvercomeError(null);
+                                    updatePokemon(
+                                      selectedPokemon.instanceId,
+                                      res.updatedPokemon,
+                                    );
+                                  }
+                                }}
+                                className="rounded-lg border border-[var(--pr-accent-sky)]/45 bg-[var(--pr-accent-sky)]/15 px-2 py-1.5 text-[11px] font-semibold text-[var(--pr-accent-sky)] hover:bg-[var(--pr-accent-sky)]/25"
+                              >
+                                Ricorda (1 PA)
+                              </button>
+                            )}
+                            {!isKnown && !atCap && moveMode === 'all' && (
+                              <button
+                                type="button"
+                                title="Insegnamosse / Move Tutor (3 PA)"
+                                onClick={() => {
+                                  const res = teachMoveViaTutor(
+                                    selectedPokemon,
+                                    move.id,
+                                    3,
+                                  );
+                                  if (!res.ok) {
+                                    setOvercomeError(res.errorIt ?? null);
+                                  } else {
+                                    setOvercomeError(null);
+                                    updatePokemon(
+                                      selectedPokemon.instanceId,
+                                      res.updatedPokemon,
+                                    );
+                                  }
+                                }}
+                                className="rounded-lg border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/15 px-2 py-1.5 text-[11px] font-semibold text-[var(--pr-accent-gold)] hover:bg-[var(--pr-accent-gold)]/25"
+                              >
+                                Tutor (3 PA)
+                              </button>
+                            )}
+                            {(isKnown ||
+                              moveMode !== 'all' ||
+                              isMasterControl) && (
+                              <button
+                                type="button"
+                                disabled={!isKnown && atCap}
+                                onClick={() => handleToggleMove(move.id)}
+                                className={`shrink-0 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
+                                  isKnown
+                                    ? 'border border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-accent-emerald)]/15 text-[var(--pr-accent-emerald)] hover:bg-[var(--pr-accent-emerald)]/25'
+                                    : 'pr-btn-secondary py-1.5 text-xs'
+                                }`}
+                              >
+                                {isKnown ? 'Dimentica' : 'Impara'}
+                              </button>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })
+              )}
+
+              {filteredMoves.length > moveVisibleCount && (
+                <button
+                  type="button"
+                  onClick={() => setMoveVisibleCount((c) => c + 60)}
+                  className="pr-btn-secondary w-full py-2 text-xs"
+                >
+                  Mostra altre (+
+                  {Math.min(60, filteredMoves.length - moveVisibleCount)})
+                </button>
+              )}
+            </div>
+
+            {overcomeError && (
+              <p className="rounded-lg border border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/12 px-3 py-2 text-xs text-[var(--pr-accent-crimson)]">
+                {overcomeError}
+              </p>
+            )}
+
+            <div className="flex justify-end border-t border-[var(--pr-border)] pt-3">
+              <button
+                type="button"
+                onClick={() => setMovesModalOpen(false)}
+                className="pr-btn-primary text-sm"
+              >
+                Fatto
+              </button>
+            </div>
+          </div>
+        )}
+      </dialog>
+
+    </>
+  );
+}

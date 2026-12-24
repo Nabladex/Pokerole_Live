@@ -1,0 +1,1720 @@
+import {
+  useDeferredValue,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import {
+  RANK_CONFIGS,
+  STATUS_LABELS_IT,
+  calculateDerivedStats,
+  createPokemonFromSpecies,
+  findEvolutionCandidates,
+  getEffectiveAttributeMax,
+  getEffectiveAttributeMin,
+  getEvolutionReadiness,
+  getInventoryCount,
+  getLearnableMovesForRank,
+  getNextRank,
+  getRankIndex,
+  getRetrainTpCost,
+  getSpentPoints,
+  getTotalVitaminsUsed,
+  inflictStatus,
+  learnMoveOvercomeLimits,
+  normalizeTrainer,
+  parseEvolutionInfo,
+  rankUpPokemon,
+  retrainPokemon,
+  runCampRest,
+  type EvolutionReadinessResult,
+  type RankUpResult,
+} from '../../engine';
+import type { GameData } from '../../hooks/useGameData';
+import { parseCombatantRef } from '../../services/roomHelpers';
+import { useGameStore } from '../../store/useGameStore';
+import { useRoomStore } from '../../store/useRoomStore';
+import type {
+  ItemData,
+  MoveCategory,
+  MoveData,
+  PhysicalAttributeKey,
+  PokemonEgg,
+  PokemonInstance,
+  PokemonSkillKey,
+  PokemonSpecies,
+  PokemonType,
+  RankId,
+  SocialAttributeKey,
+  StatusAilmentId,
+} from '../../types';
+
+import { normalizeEvolutionItemKey, resolveTargetEvolutionItemStatus } from './helpers';
+
+export function useTeamTabController(data: GameData) {
+  const team = useGameStore((s) => s.team);
+  const box = useGameStore((s) => s.box);
+  const arena = useGameStore((s) => s.arena);
+  const selectedTeamId = useGameStore((s) => s.selectedTeamId);
+  const defenseMode = useGameStore((s) => s.defenseMode);
+  const trainer = useGameStore((s) => s.trainer);
+  const setActiveTab = useGameStore((s) => s.setActiveTab);
+  const uiRole = useGameStore((s) => s.uiRole);
+  const setRoomDialogOpen = useGameStore((s) => s.setRoomDialogOpen);
+  const setSelectedTeamId = useGameStore((s) => s.setSelectedTeamId);
+  const addPokemonToTeam = useGameStore((s) => s.addPokemonToTeam);
+  const removePokemonFromTeam = useGameStore((s) => s.removePokemonFromTeam);
+  const depositPokemonToPcBox = useGameStore((s) => s.depositPokemonToPcBox);
+  const withdrawPokemonFromPcBox = useGameStore(
+    (s) => s.withdrawPokemonFromPcBox,
+  );
+  const swapTeamAndPcBox = useGameStore((s) => s.swapTeamAndPcBox);
+  const removePokemonFromBox = useGameStore((s) => s.removePokemonFromBox);
+  const updatePokemon = useGameStore((s) => s.updatePokemon);
+  const updateTrainer = useGameStore((s) => s.updateTrainer);
+  const appendCombatLog = useGameStore((s) => s.appendCombatLog);
+  const applyVitaminOnPokemon = useGameStore((s) => s.applyVitaminOnPokemon);
+  const evolveTeamPokemon = useGameStore((s) => s.evolveTeamPokemon);
+  const sendPokemonToArenaAsAttacker = useGameStore(
+    (s) => s.sendPokemonToArenaAsAttacker,
+  );
+  const applyLocalPokemonCenterHeal = useGameStore(
+    (s) => s.applyLocalPokemonCenterHeal,
+  );
+  const addLocalEgg = useGameStore((s) => s.addLocalEgg);
+  const removeLocalEgg = useGameStore((s) => s.removeLocalEgg);
+  const hatchLocalEgg = useGameStore((s) => s.hatchLocalEgg);
+
+  const roomStatus = useRoomStore((s) => s.status);
+  const roomCode = useRoomStore((s) => s.roomCode);
+  const roomDoc = useRoomStore((s) => s.roomDoc);
+  const roomPlayerId = useRoomStore((s) => s.playerId);
+  const roomRole = useRoomStore((s) => s.role);
+  const setRoomAttacker = useRoomStore((s) => s.setRoomAttacker);
+  const setRoomDefender = useRoomStore((s) => s.setRoomDefender);
+  const appendRoomLog = useRoomStore((s) => s.appendRoomLog);
+  const applyRoomVitaminOnPokemon = useRoomStore((s) => s.applyRoomVitaminOnPokemon);
+  const evolveRoomPokemon = useRoomStore((s) => s.evolveRoomPokemon);
+  const depositRoomPokemonToPcBox = useRoomStore(
+    (s) => s.depositRoomPokemonToPcBox,
+  );
+  const withdrawRoomPokemonFromPcBox = useRoomStore(
+    (s) => s.withdrawRoomPokemonFromPcBox,
+  );
+  const swapRoomTeamWithPcBox = useRoomStore((s) => s.swapRoomTeamWithPcBox);
+  const removeRoomPcBoxPokemon = useRoomStore((s) => s.removeRoomPcBoxPokemon);
+  const applyRoomPokemonCenterHeal = useRoomStore(
+    (s) => s.applyRoomPokemonCenterHeal,
+  );
+  const addRoomEgg = useRoomStore((s) => s.addRoomEgg);
+  const removeRoomEgg = useRoomStore((s) => s.removeRoomEgg);
+  const adjustRoomEggDays = useRoomStore((s) => s.adjustRoomEggDays);
+  const hatchRoomEgg = useRoomStore((s) => s.hatchRoomEgg);
+  const runRoomGroupRest = useRoomStore((s) => s.runRoomGroupRest);
+
+  const isLive = Boolean(
+    roomCode &&
+      roomDoc &&
+      (roomStatus === 'connected' || roomStatus === 'reconnecting'),
+  );
+  const isMasterControl = isLive ? roomRole === 'master' : uiRole === 'master';
+  const activeDefenseMode =
+    isLive && roomDoc ? roomDoc.defenseMode : defenseMode;
+  const lockManualPokedexAdd = isLive
+    ? roomDoc?.arena?.lockManualPokedexAdd
+    : arena.lockManualPokedexAdd;
+  const isPokedexAddLocked =
+    Boolean(lockManualPokedexAdd) && isLive && roomRole !== 'master';
+  const [activeSubTab, setActiveSubTab] = useState<
+    'squadra' | 'box' | 'uova' | 'compagni'
+  >('squadra');
+  const effectiveSubTab =
+    activeSubTab === 'compagni' && !isLive ? 'squadra' : activeSubTab;
+  const [editAccordions, setEditAccordions] = useState<{
+    identity: boolean;
+    stats: boolean;
+    moves: boolean;
+    progression: boolean;
+  }>({
+    identity: true,
+    stats: false,
+    moves: false,
+    progression: false,
+  });
+  const toggleEditAccordion = (
+    key: 'identity' | 'stats' | 'moves' | 'progression',
+  ) => {
+    setEditAccordions((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
+  const normalizedTrainer = useMemo(() => normalizeTrainer(trainer), [trainer]);
+
+  const activeArenaInstanceIds = useMemo(() => {
+    const ids = new Set<string>();
+    if (isLive && roomDoc) {
+      const addRef = (refId: string | null | undefined) => {
+        const parsed = parseCombatantRef(refId ?? null);
+        if (parsed && parsed.ownerId === roomPlayerId) {
+          ids.add(parsed.instanceId);
+        }
+      };
+      addRef(roomDoc.arena.attackerId);
+      addRef(roomDoc.arena.defenderId);
+      for (const ref of roomDoc.arena.battlefield?.extraAttackerIds ?? []) {
+        addRef(ref);
+      }
+      for (const ref of roomDoc.arena.battlefield?.extraDefenderIds ?? []) {
+        addRef(ref);
+      }
+      for (const ref of roomDoc.arena.battlefield?.allySideIds ?? []) {
+        addRef(ref);
+      }
+      for (const ref of roomDoc.arena.battlefield?.foeSideIds ?? []) {
+        addRef(ref);
+      }
+      for (const entry of roomDoc.arena.turnTracker?.entries ?? []) {
+        addRef(entry.refId);
+      }
+    } else {
+      if (arena.attackerId) ids.add(arena.attackerId);
+      if (arena.defenderId) ids.add(arena.defenderId);
+      for (const id of arena.battlefield?.extraAttackerIds ?? []) {
+        ids.add(id);
+      }
+      for (const id of arena.battlefield?.extraDefenderIds ?? []) {
+        ids.add(id);
+      }
+      for (const id of arena.battlefield?.allySideIds ?? []) {
+        ids.add(id);
+      }
+      for (const id of arena.battlefield?.foeSideIds ?? []) {
+        ids.add(id);
+      }
+      for (const entry of arena.turnTracker?.entries ?? []) {
+        if (entry.refId) ids.add(entry.refId);
+      }
+    }
+    return ids;
+  }, [isLive, roomDoc, roomPlayerId, arena]);
+
+  const evolutionReadinessById = useMemo(() => {
+    const map: Record<string, EvolutionReadinessResult> = {};
+    for (const pkmn of team) {
+      const sp = data.speciesMap[pkmn.speciesId];
+      if (!sp) continue;
+      map[pkmn.instanceId] = getEvolutionReadiness(
+        pkmn,
+        sp,
+        data.pokedex,
+        normalizedTrainer,
+        { itemsMap: data.itemsMap },
+      );
+    }
+    return map;
+  }, [team, data.speciesMap, data.pokedex, data.itemsMap, normalizedTrainer]);
+
+  const otherParticipants = useMemo(() => {
+    if (!isLive || !roomDoc) return [];
+    return Object.values(roomDoc.players ?? {})
+      .filter((p) => p.playerId !== roomPlayerId)
+      .sort((a, b) => {
+        if (a.role === 'master' && b.role !== 'master') return -1;
+        if (b.role === 'master' && a.role !== 'master') return 1;
+        return a.trainerName.localeCompare(b.trainerName, 'it');
+      });
+  }, [isLive, roomDoc, roomPlayerId]);
+
+  const selectedPokemon = useMemo(
+    () =>
+      team.find((p) => p.instanceId === selectedTeamId) ?? team[0] ?? null,
+    [team, selectedTeamId],
+  );
+
+  const selectedSpecies = selectedPokemon
+    ? data.speciesMap[selectedPokemon.speciesId]
+    : undefined;
+  const selectedEvolutionReadiness = selectedPokemon
+    ? (evolutionReadinessById[selectedPokemon.instanceId] ?? null)
+    : null;
+  const isSelectedInArena = selectedPokemon
+    ? activeArenaInstanceIds.has(selectedPokemon.instanceId)
+    : false;
+
+  const roomScopeKey = roomCode ?? 'local';
+  const selectionScopeKey = `${roomScopeKey}::${selectedPokemon?.instanceId ?? 'none'}`;
+
+  const [addModalOpen, setAddModalOpen] = useState(false);
+  const [movesModalOpen, setMovesModalOpen] = useState(false);
+  const [evolveModalOpen, setEvolveModalOpen] = useState(false);
+  const [evolveTargetId, setEvolveTargetId] = useState<string>('');
+  const [evolveTpCost, setEvolveTpCost] = useState<number>(30);
+  const [evolveTpCostDraft, setEvolveTpCostDraft] = useState<string>('30');
+  const [trainAttr, setTrainAttr] = useState<PhysicalAttributeKey>('strength');
+  const [trainSkill, setTrainSkill] = useState<PokemonSkillKey>('athletic');
+  const [daycareDays, setDaycareDays] = useState<number>(1);
+  const [daycareDaysDraft, setDaycareDaysDraft] = useState<string>('1');
+  const [consumeCampFood, setConsumeCampFood] = useState<boolean>(true);
+  const [campRestBusy, setCampRestBusy] = useState<boolean>(false);
+  const [outOfCombatNoticeState, setOutOfCombatNoticeState] = useState<{
+    scope: string;
+    text: string;
+  } | null>(null);
+  const [centerIncludePcBox, setCenterIncludePcBox] = useState<boolean>(false);
+  const [centerRechargeKeyStone, setCenterRechargeKeyStone] =
+    useState<boolean>(true);
+  const [centerOptionsOpen, setCenterOptionsOpen] = useState<boolean>(false);
+  const [centerBusy, setCenterBusy] = useState<boolean>(false);
+  const [centerNoticeState, setCenterNoticeState] = useState<{
+    scope: string;
+    ok: boolean;
+    text: string;
+  } | null>(null);
+  const [eggsPanelOpen, setEggsPanelOpen] = useState<boolean | null>(null);
+  const [addEggFormOpen, setAddEggFormOpen] = useState<boolean>(false);
+  const [eggLabel, setEggLabel] = useState<string>('');
+  const [eggSpeciesId, setEggSpeciesId] = useState<string>('');
+  const [eggSpeciesPickerOpen, setEggSpeciesPickerOpen] =
+    useState<boolean>(false);
+  const [eggTotalDays, setEggTotalDays] = useState<number>(5);
+  const [eggTotalDaysDraft, setEggTotalDaysDraft] = useState<string>('5');
+  const [eggNotes, setEggNotes] = useState<string>('');
+  const [eggBusy, setEggBusy] = useState<boolean>(false);
+  const [eggNoticeState, setEggNoticeState] = useState<{
+    scope: string;
+    ok: boolean;
+    text: string;
+  } | null>(null);
+  const [hatchingEggId, setHatchingEggId] = useState<string | null>(null);
+  const [hatchSpeciesId, setHatchSpeciesId] = useState<string>(
+    data.pokedex[0]?.id ?? 'bulbasaur',
+  );
+  const eggsSectionRef = useRef<HTMLDivElement>(null);
+
+  const eggs = useMemo<PokemonEgg[]>(
+    () => normalizedTrainer.eggs ?? [],
+    [normalizedTrainer.eggs],
+  );
+  const isEggsPanelOpen = eggsPanelOpen ?? eggs.length > 0;
+  const readyEggsCount = useMemo(
+    () => eggs.filter((egg) => egg.daysRemaining <= 0).length,
+    [eggs],
+  );
+  const injuredPokemonCount = useMemo(
+    () =>
+      team.filter(
+        (pkmn) =>
+          (pkmn.lethalDamage ?? 0) > 0 || (pkmn.statuses ?? []).length > 0,
+      ).length,
+    [team],
+  );
+  const [evolveFreeRetrain, setEvolveFreeRetrain] = useState<boolean>(false);
+  const [evolveConsumeItem, setEvolveConsumeItem] = useState<boolean>(true);
+  const [evolveBusy, setEvolveBusy] = useState<boolean>(false);
+  const [vitaminBusy, setVitaminBusy] = useState<boolean>(false);
+  const [masterVitaminOverride, setMasterVitaminOverride] =
+    useState<boolean>(false);
+  const [progressionNoticeState, setProgressionNoticeState] = useState<{
+    scope: string;
+    text: string;
+  } | null>(null);
+  const [pcBoxBusy, setPcBoxBusy] = useState(false);
+  const [swapTargetBoxId, setSwapTargetBoxId] = useState<string | null>(null);
+  const [confirmReleaseBoxId, setConfirmReleaseBoxId] = useState<string | null>(
+    null,
+  );
+  const [pcBoxNoticeState, setPcBoxNoticeState] = useState<{
+    scope: string;
+    ok: boolean;
+    text: string;
+  } | null>(null);
+  const [overcomeErrorState, setOvercomeErrorState] = useState<{
+    scope: string;
+    text: string;
+  } | null>(null);
+  const [isEditMode, setIsEditMode] = useState(false);
+  const [rankUpBannerState, setRankUpBannerState] = useState<{
+    scope: string;
+    result: RankUpResult;
+  } | null>(null);
+  const [statusFeedbackState, setStatusFeedbackState] = useState<{
+    scope: string;
+    text: string;
+  } | null>(null);
+  const [statusToAdd, setStatusToAdd] = useState<StatusAilmentId>('paralysis');
+  const [spendTpOnRankUp, setSpendTpOnRankUp] = useState(false);
+  const [armedDeleteScopeKey, setArmedDeleteScopeKey] = useState<string | null>(
+    null,
+  );
+  const deleteConfirmTimerRef = useRef<number | null>(null);
+
+  const outOfCombatNotice =
+    outOfCombatNoticeState?.scope === roomScopeKey
+      ? outOfCombatNoticeState.text
+      : null;
+  const setOutOfCombatNotice = (text: string | null) =>
+    setOutOfCombatNoticeState(text ? { scope: roomScopeKey, text } : null);
+
+  const centerNotice =
+    centerNoticeState?.scope === roomScopeKey ? centerNoticeState : null;
+  const setCenterNotice = (notice: { ok: boolean; text: string } | null) =>
+    setCenterNoticeState(notice ? { scope: roomScopeKey, ...notice } : null);
+
+  const eggNotice =
+    eggNoticeState?.scope === roomScopeKey ? eggNoticeState : null;
+  const setEggNotice = (notice: { ok: boolean; text: string } | null) =>
+    setEggNoticeState(notice ? { scope: roomScopeKey, ...notice } : null);
+
+  const pcBoxNotice =
+    pcBoxNoticeState?.scope === roomScopeKey ? pcBoxNoticeState : null;
+  const setPcBoxNotice = (notice: { ok: boolean; text: string } | null) =>
+    setPcBoxNoticeState(notice ? { scope: roomScopeKey, ...notice } : null);
+
+  const progressionNotice =
+    progressionNoticeState?.scope === selectionScopeKey
+      ? progressionNoticeState.text
+      : null;
+  const setProgressionNotice = (text: string | null) =>
+    setProgressionNoticeState(text ? { scope: selectionScopeKey, text } : null);
+
+  const overcomeError =
+    overcomeErrorState?.scope === selectionScopeKey
+      ? overcomeErrorState.text
+      : null;
+  const setOvercomeError = (text: string | null) =>
+    setOvercomeErrorState(text ? { scope: selectionScopeKey, text } : null);
+
+  const rankUpBanner =
+    rankUpBannerState?.scope === selectionScopeKey
+      ? rankUpBannerState.result
+      : null;
+  const setRankUpBanner = (result: RankUpResult | null) =>
+    setRankUpBannerState(result ? { scope: selectionScopeKey, result } : null);
+
+  const statusFeedback =
+    statusFeedbackState?.scope === selectionScopeKey
+      ? statusFeedbackState.text
+      : null;
+  const setStatusFeedback = (text: string | null) =>
+    setStatusFeedbackState(text ? { scope: selectionScopeKey, text } : null);
+
+  const effectiveMasterVitaminOverride =
+    isMasterControl && masterVitaminOverride;
+  const isDeleteArmed = Boolean(
+    selectedPokemon && armedDeleteScopeKey === selectionScopeKey,
+  );
+
+  // Add Pokémon Modal state
+  const [newSpeciesId, setNewSpeciesId] = useState<string>(
+    data.pokedex[0]?.id ?? 'bulbasaur',
+  );
+  const [newRank, setNewRank] = useState<RankId>(trainer.rank);
+  const [newNickname, setNewNickname] = useState('');
+  const [newAbilityId, setNewAbilityId] = useState<string>(
+    data.pokedex[0]?.abilities[0] ?? 'overgrow',
+  );
+
+  // Manage Moves Modal filter & search state
+  const [moveMode, setMoveMode] = useState<'species' | 'all'>('species');
+  const [moveQuery, setMoveQuery] = useState('');
+  const [moveTypeFilter, setMoveTypeFilter] = useState<PokemonType | ''>('');
+  const [moveCategoryFilter, setMoveCategoryFilter] = useState<
+    MoveCategory | ''
+  >('');
+  const [moveRankFilter, setMoveRankFilter] = useState<RankId | ''>('');
+  const [moveVisibleCount, setMoveVisibleCount] = useState(60);
+  const deferredMoveQuery = useDeferredValue(moveQuery);
+
+  const addDialogRef = useRef<HTMLDialogElement>(null);
+  const movesDialogRef = useRef<HTMLDialogElement>(null);
+  const evolveDialogRef = useRef<HTMLDialogElement>(null);
+  const subTabRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const subTabsBaseId = useId();
+  const addTitleId = useId();
+  const movesTitleId = useId();
+  const evolveTitleId = useId();
+  const moveSearchId = useId();
+  const moveTypeId = useId();
+  const moveCategoryId = useId();
+  const moveRankId = useId();
+
+  const isMovesDialogOpen = movesModalOpen && Boolean(selectedPokemon);
+  const isEvolveDialogOpen = evolveModalOpen && Boolean(selectedPokemon);
+
+  useEffect(() => {
+    if (isMasterControl || !masterVitaminOverride) return;
+    const rafId = window.requestAnimationFrame(() => {
+      setMasterVitaminOverride(false);
+    });
+    return () => window.cancelAnimationFrame(rafId);
+  }, [isMasterControl, masterVitaminOverride]);
+
+  useEffect(() => {
+    return () => {
+      if (deleteConfirmTimerRef.current !== null) {
+        window.clearTimeout(deleteConfirmTimerRef.current);
+        deleteConfirmTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    const d = addDialogRef.current;
+    if (!d) return;
+    if (addModalOpen && !d.open) d.showModal();
+    else if (!addModalOpen && d.open) d.close();
+  }, [addModalOpen]);
+
+  useEffect(() => {
+    const d = movesDialogRef.current;
+    if (!d) return;
+    if (isMovesDialogOpen && !d.open) d.showModal();
+    else if (!isMovesDialogOpen && d.open) d.close();
+  }, [isMovesDialogOpen]);
+
+  useEffect(() => {
+    const d = evolveDialogRef.current;
+    if (!d) return;
+    if (isEvolveDialogOpen && !d.open) d.showModal();
+    else if (!isEvolveDialogOpen && d.open) d.close();
+  }, [isEvolveDialogOpen]);
+
+  const clearDeleteConfirmTimer = () => {
+    if (deleteConfirmTimerRef.current !== null) {
+      window.clearTimeout(deleteConfirmTimerRef.current);
+      deleteConfirmTimerRef.current = null;
+    }
+  };
+
+  const handleDeleteSelectedPokemon = () => {
+    if (!selectedPokemon || isSelectedInArena) return;
+    if (armedDeleteScopeKey !== selectionScopeKey) {
+      clearDeleteConfirmTimer();
+      setArmedDeleteScopeKey(selectionScopeKey);
+      deleteConfirmTimerRef.current = window.setTimeout(() => {
+        setArmedDeleteScopeKey(null);
+        deleteConfirmTimerRef.current = null;
+      }, 5000);
+      return;
+    }
+    clearDeleteConfirmTimer();
+    setArmedDeleteScopeKey(null);
+    setMovesModalOpen(false);
+    setEvolveModalOpen(false);
+    removePokemonFromTeam(selectedPokemon.instanceId);
+  };
+
+  const visibleSubTabs: Array<'squadra' | 'box' | 'uova' | 'compagni'> = isLive
+    ? ['squadra', 'box', 'uova', 'compagni']
+    : ['squadra', 'box', 'uova'];
+
+  const handleSubTabKeyDown = (
+    e: React.KeyboardEvent<HTMLButtonElement>,
+    currentId: 'squadra' | 'box' | 'uova' | 'compagni',
+  ) => {
+    const idx = visibleSubTabs.indexOf(currentId);
+    if (idx < 0) return;
+    let nextIdx: number | null = null;
+    if (e.key === 'ArrowRight') nextIdx = (idx + 1) % visibleSubTabs.length;
+    else if (e.key === 'ArrowLeft')
+      nextIdx = (idx - 1 + visibleSubTabs.length) % visibleSubTabs.length;
+    else if (e.key === 'Home') nextIdx = 0;
+    else if (e.key === 'End') nextIdx = visibleSubTabs.length - 1;
+    if (nextIdx === null) return;
+    e.preventDefault();
+    const nextTabId = visibleSubTabs[nextIdx];
+    if (!nextTabId) return;
+    setActiveSubTab(nextTabId);
+    subTabRefs.current[nextIdx]?.focus();
+  };
+
+  const handleOpenAddModal = () => {
+    if (isPokedexAddLocked) return;
+    const sp = data.speciesMap[newSpeciesId] ?? data.pokedex[0];
+    if (sp) {
+      setNewSpeciesId(sp.id);
+      setNewAbilityId(sp.abilities[0] ?? '');
+    }
+    setNewNickname('');
+    setNewRank(trainer.rank);
+    setAddModalOpen(true);
+  };
+
+  const handleOpenMovesModal = () => {
+    setMoveMode('species');
+    setMoveQuery('');
+    setMoveTypeFilter('');
+    setMoveCategoryFilter('');
+    setMoveRankFilter('');
+    setMoveVisibleCount(60);
+    setMovesModalOpen(true);
+  };
+
+  const handleCreatePokemon = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (isPokedexAddLocked) return;
+    const sp = data.speciesMap[newSpeciesId];
+    if (!sp) return;
+    const created = createPokemonFromSpecies(sp, newRank, data.movesMap, {
+      nickname: newNickname,
+      abilityId: newAbilityId,
+      defenseMode: activeDefenseMode,
+    });
+    const res = addPokemonToTeam(created);
+    if (!res.ok) {
+      setStatusFeedback(res.reason ?? 'Squadra al completo.');
+    } else {
+      setRankUpBanner(null);
+      setAddModalOpen(false);
+    }
+  };
+
+  const handlePokemonCenterHeal = async () => {
+    if (centerBusy) return;
+    if (isLive) {
+      if (!roomPlayerId) return;
+      setCenterBusy(true);
+      try {
+        const res = await applyRoomPokemonCenterHeal([roomPlayerId], {
+          speciesMap: data.speciesMap,
+          includePcBox: centerIncludePcBox,
+          rechargeKeyStone: centerRechargeKeyStone,
+        });
+        if (res) {
+          const msg = `🏥 Centro Pokémon: ${res.totalHealedCount} Pokémon curati al 100% (PS, PV, stati e Danni Letali azzerati)${centerIncludePcBox ? ' · incluso Box PC' : ''}${centerRechargeKeyStone ? ' · Pietrachiave 10/10' : ''}.`;
+          setCenterNotice({ ok: true, text: msg });
+          setOutOfCombatNotice(msg);
+        } else {
+          setCenterNotice({
+            ok: false,
+            text: 'Impossibile completare la cura al Centro Pokémon.',
+          });
+        }
+      } finally {
+        setCenterBusy(false);
+      }
+    } else {
+      const res = applyLocalPokemonCenterHeal({
+        speciesMap: data.speciesMap,
+        includePcBox: centerIncludePcBox,
+        rechargeKeyStone: centerRechargeKeyStone,
+      });
+      const msg = `🏥 ${res.summaryIt}`;
+      setCenterNotice({ ok: true, text: msg });
+      setOutOfCombatNotice(msg);
+      appendCombatLog('info', msg);
+    }
+  };
+
+  const handleAddEgg = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (eggBusy) return;
+    const trimmedSpeciesId = eggSpeciesId.trim() || undefined;
+    const linkedSpecies = trimmedSpeciesId
+      ? data.speciesMap[trimmedSpeciesId]
+      : undefined;
+    const label =
+      eggLabel.trim() ||
+      (linkedSpecies ? `Uovo di ${linkedSpecies.name}` : 'Uovo Misterioso');
+    const totalDays = Math.min(60, Math.max(1, Math.trunc(eggTotalDays) || 5));
+    const notes = eggNotes.trim() || undefined;
+
+    if (isLive) {
+      if (!roomPlayerId) return;
+      setEggBusy(true);
+      try {
+        const created = await addRoomEgg(roomPlayerId, {
+          label,
+          speciesId: trimmedSpeciesId,
+          totalDays,
+          notes,
+        });
+        if (created) {
+          setEggNotice({
+            ok: true,
+            text: `🥚 "${created.label}" aggiunto (${created.daysRemaining}g alla schiusa).`,
+          });
+          setEggLabel('');
+          setEggSpeciesId('');
+          setEggSpeciesPickerOpen(false);
+          setEggTotalDays(5);
+          setEggTotalDaysDraft('5');
+          setEggNotes('');
+          setAddEggFormOpen(false);
+          setEggsPanelOpen(true);
+        } else {
+          setEggNotice({
+            ok: false,
+            text: 'Impossibile aggiungere l’uovo nella Stanza Live.',
+          });
+        }
+      } finally {
+        setEggBusy(false);
+      }
+    } else {
+      const created = addLocalEgg({
+        label,
+        speciesId: trimmedSpeciesId,
+        totalDays,
+        notes,
+      });
+      setEggNotice({
+        ok: true,
+        text: `🥚 "${created.label}" aggiunto (${created.daysRemaining}g alla schiusa).`,
+      });
+      setEggLabel('');
+      setEggSpeciesId('');
+      setEggSpeciesPickerOpen(false);
+      setEggTotalDays(5);
+      setEggTotalDaysDraft('5');
+      setEggNotes('');
+      setAddEggFormOpen(false);
+      setEggsPanelOpen(true);
+    }
+  };
+
+  const handleAdjustEggDays = async (eggId: string, delta: number) => {
+    if (eggBusy) return;
+    if (isLive) {
+      if (!roomPlayerId) return;
+      setEggBusy(true);
+      try {
+        const res = await adjustRoomEggDays(roomPlayerId, eggId, delta);
+        if (!res.ok) {
+          setEggNotice({
+            ok: false,
+            text:
+              res.reason ??
+              'Impossibile aggiornare i giorni dell’uovo nella Stanza Live.',
+          });
+        }
+      } finally {
+        setEggBusy(false);
+      }
+      return;
+    }
+    const safeDelta = Math.trunc(delta);
+    const nextEggs = eggs.map((egg) => {
+      if (egg.id !== eggId) return egg;
+      const nextDays = Math.min(60, Math.max(0, egg.daysRemaining + safeDelta));
+      const nextTotal = Math.min(60, Math.max(egg.totalDays, nextDays, 1));
+      return {
+        ...egg,
+        daysRemaining: nextDays,
+        totalDays: nextTotal,
+      };
+    });
+    updateTrainer({ eggs: nextEggs });
+  };
+
+  const handleCampRest = async () => {
+    if (campRestBusy || team.length === 0) return;
+    if (isLive) {
+      if (!roomPlayerId) return;
+      setCampRestBusy(true);
+      try {
+        const res = await runRoomGroupRest([roomPlayerId], data.speciesMap, {
+          mode: 'camp',
+          consumeFood: consumeCampFood,
+        });
+        if (res.affectedCount > 0) {
+          const foodText =
+            res.totalFoodConsumed > 0
+              ? ` · consumat${res.totalFoodConsumed === 1 ? 'a' : 'e'} ${res.totalFoodConsumed} razion${res.totalFoodConsumed === 1 ? 'e' : 'i'} di Cibo Pokémon`
+              : '';
+          const msg = `🏕️ Riposo al Campo completato in Stanza Live: squadra recuperata e Pietrachiave 10/10${foodText}.`;
+          setOutOfCombatNotice(msg);
+          void appendRoomLog('info', msg);
+        } else {
+          setOutOfCombatNotice(
+            'Impossibile completare il Riposo al Campo nella Stanza Live.',
+          );
+        }
+      } finally {
+        setCampRestBusy(false);
+      }
+      return;
+    }
+    const res = runCampRest(
+      trainer,
+      team,
+      data.speciesMap,
+      activeDefenseMode,
+      consumeCampFood,
+    );
+    updateTrainer(res.updatedTrainer);
+    for (const p of res.updatedTeam) {
+      updatePokemon(p.instanceId, p);
+    }
+    setOutOfCombatNotice(res.summaryText);
+    appendCombatLog('info', res.summaryText);
+  };
+
+  const handleRemoveEgg = async (egg: PokemonEgg) => {
+    if (eggBusy) return;
+    if (isLive) {
+      if (!roomPlayerId) return;
+      setEggBusy(true);
+      try {
+        const ok = await removeRoomEgg(roomPlayerId, egg.id);
+        if (ok) {
+          if (hatchingEggId === egg.id) setHatchingEggId(null);
+          setEggNotice({
+            ok: true,
+            text: `Uovo "${egg.label}" rimosso.`,
+          });
+        } else {
+          setEggNotice({
+            ok: false,
+            text: 'Impossibile rimuovere l’uovo nella Stanza Live.',
+          });
+        }
+      } finally {
+        setEggBusy(false);
+      }
+    } else {
+      removeLocalEgg(egg.id);
+      if (hatchingEggId === egg.id) setHatchingEggId(null);
+      setEggNotice({
+        ok: true,
+        text: `Uovo "${egg.label}" rimosso.`,
+      });
+    }
+  };
+
+  const handleExecuteHatch = async (
+    egg: PokemonEgg,
+    species: PokemonSpecies,
+  ) => {
+    if (eggBusy) return;
+    if (isLive) {
+      if (!roomPlayerId) return;
+      setEggBusy(true);
+      try {
+        const res = await hatchRoomEgg(
+          roomPlayerId,
+          egg.id,
+          species,
+          data.movesMap,
+        );
+        if (res.ok) {
+          const destLabel =
+            res.destination === 'sent_to_pc'
+              ? 'Box PC (squadra piena)'
+              : 'Squadra';
+          const msg = `🐣 ${egg.label} si è schiuso! È nato ${species.name} → aggiunto in ${destLabel} e registrato nel Pokédex.`;
+          setEggNotice({ ok: true, text: msg });
+          setHatchingEggId(null);
+        } else {
+          setEggNotice({
+            ok: false,
+            text: res.reason ?? 'Impossibile schiudere l’uovo.',
+          });
+        }
+      } finally {
+        setEggBusy(false);
+      }
+    } else {
+      const res = hatchLocalEgg(egg.id, species, data.movesMap);
+      if (res.ok) {
+        const destLabel =
+          res.destination === 'sent_to_pc'
+            ? 'Box PC (squadra piena)'
+            : 'Squadra';
+        const msg = `🐣 ${egg.label} si è schiuso! È nato ${species.name} → aggiunto in ${destLabel} e registrato nel Pokédex.`;
+        setEggNotice({ ok: true, text: msg });
+        setHatchingEggId(null);
+        appendCombatLog('info', msg);
+      } else {
+        setEggNotice({
+          ok: false,
+          text: res.reason ?? 'Impossibile schiudere l’uovo.',
+        });
+      }
+    }
+  };
+
+  const handleStartHatchEgg = (egg: PokemonEgg) => {
+    const knownSpecies = egg.speciesId
+      ? data.speciesMap[egg.speciesId]
+      : undefined;
+    if (knownSpecies) {
+      void handleExecuteHatch(egg, knownSpecies);
+      return;
+    }
+    setHatchingEggId(egg.id);
+    setHatchSpeciesId(data.pokedex[0]?.id ?? 'bulbasaur');
+  };
+
+  const derived = useMemo(() => {
+    if (!selectedPokemon || !selectedSpecies) return null;
+    return calculateDerivedStats(
+      selectedPokemon,
+      selectedSpecies,
+      activeDefenseMode,
+    );
+  }, [selectedPokemon, selectedSpecies, activeDefenseMode]);
+
+  const spending = useMemo(() => {
+    if (!selectedPokemon || !selectedSpecies) return null;
+    return getSpentPoints(selectedPokemon, selectedSpecies);
+  }, [selectedPokemon, selectedSpecies]);
+
+  const handleChangeAttr = (key: PhysicalAttributeKey, delta: number) => {
+    if (!selectedPokemon || !selectedSpecies || !spending) return;
+    const minVal = getEffectiveAttributeMin(
+      selectedPokemon,
+      selectedSpecies,
+      key,
+    );
+    const maxVal = getEffectiveAttributeMax(
+      selectedSpecies,
+      selectedPokemon.rank,
+      key,
+    );
+    const curVal = selectedPokemon.attributes[key];
+    const nextVal = curVal + delta;
+    if (nextVal < minVal || nextVal > maxVal) return;
+    if (delta > 0 && spending.attributePointsRemaining <= 0) return;
+
+    updatePokemon(selectedPokemon.instanceId, (prev) => {
+      const updated: PokemonInstance = {
+        ...prev,
+        attributes: {
+          ...prev.attributes,
+          [key]: nextVal,
+        },
+      };
+      const oldStats = calculateDerivedStats(
+        prev,
+        selectedSpecies,
+        activeDefenseMode,
+      );
+      const newStats = calculateDerivedStats(
+        updated,
+        selectedSpecies,
+        activeDefenseMode,
+      );
+      if (newStats.maxHp > oldStats.maxHp) {
+        updated.currentHp = Math.min(
+          newStats.maxHp,
+          prev.currentHp + (newStats.maxHp - oldStats.maxHp),
+        );
+      } else {
+        updated.currentHp = Math.min(newStats.maxHp, prev.currentHp);
+      }
+      if (newStats.maxWill > oldStats.maxWill) {
+        updated.currentWill = Math.min(
+          newStats.maxWill,
+          prev.currentWill + (newStats.maxWill - oldStats.maxWill),
+        );
+      } else {
+        updated.currentWill = Math.min(newStats.maxWill, prev.currentWill);
+      }
+      return updated;
+    });
+  };
+
+  const handleChangeSocial = (key: SocialAttributeKey, delta: number) => {
+    if (!selectedPokemon || !spending) return;
+    const curVal = selectedPokemon.socialAttributes?.[key] ?? 1;
+    const nextVal = curVal + delta;
+    if (nextVal < 1 || nextVal > 5) return;
+    if (delta > 0 && spending.socialPointsRemaining <= 0) return;
+
+    updatePokemon(selectedPokemon.instanceId, (prev) => ({
+      ...prev,
+      socialAttributes: {
+        ...(prev.socialAttributes ?? {
+          tough: 1,
+          cool: 1,
+          beauty: 1,
+          cute: 1,
+          clever: 1,
+        }),
+        [key]: nextVal,
+      },
+    }));
+  };
+
+  const handleChangeSkill = (key: PokemonSkillKey, delta: number) => {
+    if (!selectedPokemon || !spending) return;
+    const curVal = selectedPokemon.skills?.[key] ?? 0;
+    const nextVal = curVal + delta;
+    if (nextVal < 0 || nextVal > spending.skillLimit) return;
+    if (delta > 0 && spending.skillPointsRemaining <= 0) return;
+
+    updatePokemon(selectedPokemon.instanceId, (prev) => ({
+      ...prev,
+      skills: {
+        ...(prev.skills ?? {}),
+        [key]: nextVal,
+      },
+    }));
+  };
+
+  const handleRankUp = () => {
+    if (!selectedPokemon || !selectedSpecies) return;
+    const nextRank = getNextRank(selectedPokemon.rank);
+    if (!nextRank) return;
+    const tpCost = (RANK_CONFIGS[nextRank] ?? RANK_CONFIGS.starter).rankUpTpCost;
+    if (spendTpOnRankUp && selectedPokemon.trainingPoints < tpCost) return;
+
+    const result = rankUpPokemon(
+      selectedPokemon,
+      selectedSpecies,
+      activeDefenseMode,
+      { spendTp: spendTpOnRankUp },
+    );
+    updatePokemon(selectedPokemon.instanceId, result.updatedPokemon);
+    setRankUpBanner(result);
+  };
+
+  const handleToggleMove = (moveId: string) => {
+    if (!selectedPokemon || !derived) return;
+    setOvercomeError(null);
+    const knownMoveIds = selectedPokemon.knownMoveIds ?? [];
+    const knows = knownMoveIds.includes(moveId);
+    if (knows) {
+      updatePokemon(selectedPokemon.instanceId, (prev) => {
+        const nextKnown = (prev.knownMoveIds ?? []).filter(
+          (id) => id !== moveId,
+        );
+        if (prev.overcomeLimitMoveId === moveId) {
+          const nextPrev = {
+            ...prev,
+            knownMoveIds: nextKnown,
+          };
+          delete nextPrev.overcomeLimitMoveId;
+          return nextPrev;
+        }
+        return {
+          ...prev,
+          knownMoveIds: nextKnown,
+        };
+      });
+    } else {
+      if (moveMode === 'all' && !isMasterControl) return;
+      if (knownMoveIds.length >= derived.maxKnownMoves) return;
+      updatePokemon(selectedPokemon.instanceId, (prev) => {
+        const currentIds = prev.knownMoveIds ?? [];
+        if (currentIds.includes(moveId)) return prev;
+        return {
+          ...prev,
+          knownMoveIds: [...currentIds, moveId],
+        };
+      });
+    }
+  };
+
+  const handleLearnOvercomeLimits = (moveId: string, moveRank: RankId) => {
+    if (!selectedPokemon || !selectedSpecies) return;
+    if ((selectedPokemon.knownMoveIds ?? []).includes(moveId)) return;
+    const res = learnMoveOvercomeLimits(
+      selectedPokemon,
+      selectedSpecies,
+      moveId,
+      moveRank,
+      { spendTp: true },
+    );
+    if (!res.ok) {
+      setOvercomeError(res.reasonIt);
+      return;
+    }
+    setOvercomeError(null);
+    updatePokemon(selectedPokemon.instanceId, res.updatedPokemon);
+    setProgressionNotice(
+      `${selectedPokemon.nickname} ha Superato i Limiti e imparato ${
+        data.movesMap[moveId]?.nameIt ?? moveId
+      } (−${res.tpSpent} PA)!`,
+    );
+  };
+
+  const ownedVitamins = useMemo(
+    () =>
+      data.items.filter(
+        (it) =>
+          (it.category === 'vitamin' ||
+            Boolean(it.vitaminAttribute ?? it.heldEffect?.vitaminAttribute)) &&
+          getInventoryCount(normalizedTrainer, it.id) > 0,
+      ),
+    [data.items, normalizedTrainer],
+  );
+
+  const selectedVitaminsUsed = selectedPokemon
+    ? getTotalVitaminsUsed(selectedPokemon)
+    : 0;
+
+  const handleQuickUseVitamin = async (item: ItemData) => {
+    if (!selectedPokemon || !selectedSpecies || vitaminBusy) return;
+    const allowOverride = effectiveMasterVitaminOverride;
+    if (isLive) {
+      setVitaminBusy(true);
+      try {
+        const res = await applyRoomVitaminOnPokemon({
+          targetPlayerId: roomPlayerId,
+          pokemonId: selectedPokemon.instanceId,
+          item,
+          species: selectedSpecies,
+          defenseMode: activeDefenseMode,
+          allowMasterOverride: allowOverride,
+          consumeFromBag: true,
+        });
+        setProgressionNotice(res.messageIt);
+      } finally {
+        setVitaminBusy(false);
+      }
+    } else {
+      const res = applyVitaminOnPokemon({
+        pokemonId: selectedPokemon.instanceId,
+        item,
+        species: selectedSpecies,
+        allowMasterOverride: allowOverride,
+        consumeFromBag: true,
+      });
+      setProgressionNotice(res.messageIt);
+    }
+  };
+
+  const evolutionCandidates = useMemo(
+    () =>
+      selectedSpecies
+        ? findEvolutionCandidates(selectedSpecies, data.pokedex)
+        : [],
+    [selectedSpecies, data.pokedex],
+  );
+
+  const evolutionItemStatus = useMemo(
+    () =>
+      selectedPokemon && selectedSpecies
+        ? resolveTargetEvolutionItemStatus(
+            selectedPokemon,
+            selectedSpecies,
+            evolveTargetId,
+            normalizedTrainer.inventory,
+            data.itemsMap,
+          )
+        : null,
+    [
+      selectedPokemon,
+      selectedSpecies,
+      evolveTargetId,
+      normalizedTrainer.inventory,
+      data.itemsMap,
+    ],
+  );
+
+  const handleSelectEvolveTarget = (nextTargetId: string) => {
+    setEvolveTargetId(nextTargetId);
+    if (!selectedPokemon || !selectedSpecies) return;
+    const nextItemStatus = resolveTargetEvolutionItemStatus(
+      selectedPokemon,
+      selectedSpecies,
+      nextTargetId,
+      normalizedTrainer.inventory,
+      data.itemsMap,
+    );
+    setEvolveConsumeItem(
+      Boolean(
+        nextItemStatus.consumeHeldItem || nextItemStatus.consumeInventoryItemId,
+      ),
+    );
+  };
+
+  const handleOpenEvolveModal = () => {
+    if (!selectedPokemon || !selectedSpecies) return;
+    const info = parseEvolutionInfo(selectedSpecies);
+    const firstCand = evolutionCandidates[0] ?? selectedSpecies;
+    const itemStatus = resolveTargetEvolutionItemStatus(
+      selectedPokemon,
+      selectedSpecies,
+      firstCand.id,
+      normalizedTrainer.inventory,
+      data.itemsMap,
+    );
+    const suggestedCost = Math.min(100, Math.max(0, Math.trunc(info.suggestedTpCost)));
+    setEvolveTargetId(firstCand.id);
+    setEvolveTpCost(suggestedCost);
+    setEvolveTpCostDraft(String(suggestedCost));
+    setEvolveFreeRetrain(false);
+    setEvolveConsumeItem(
+      Boolean(itemStatus.consumeHeldItem || itemStatus.consumeInventoryItemId),
+    );
+    setEvolveModalOpen(true);
+  };
+
+  const handleConfirmEvolve = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedPokemon || !selectedSpecies || evolveBusy) return;
+    const nextSpecies = data.speciesMap[evolveTargetId];
+    if (!nextSpecies || nextSpecies.id === selectedSpecies.id) return;
+    const clampedTpCost = Math.min(100, Math.max(0, Math.trunc(evolveTpCost)));
+
+    const consumeHeldItem = Boolean(
+      evolveConsumeItem && evolutionItemStatus?.consumeHeldItem,
+    );
+    const consumeInventoryItemId =
+      evolveConsumeItem && !consumeHeldItem
+        ? (evolutionItemStatus?.consumeInventoryItemId ?? null)
+        : null;
+
+    if (isLive) {
+      setEvolveBusy(true);
+      try {
+        const res = await evolveRoomPokemon({
+          targetPlayerId: roomPlayerId,
+          pokemonId: selectedPokemon.instanceId,
+          oldSpecies: selectedSpecies,
+          newSpecies: nextSpecies,
+          defenseMode: activeDefenseMode,
+          tpCost: clampedTpCost,
+          freeRetrain: evolveFreeRetrain,
+          consumeHeldItem,
+          consumeInventoryItemId,
+        });
+        if (res.ok) {
+          setEvolveModalOpen(false);
+        }
+        setProgressionNotice(res.messageIt);
+      } finally {
+        setEvolveBusy(false);
+      }
+    } else {
+      const res = evolveTeamPokemon({
+        pokemonId: selectedPokemon.instanceId,
+        oldSpecies: selectedSpecies,
+        newSpecies: nextSpecies,
+        tpCost: clampedTpCost,
+        freeRetrain: evolveFreeRetrain,
+        consumeHeldItem,
+        consumeInventoryItemId,
+      });
+      if (res.ok) {
+        setEvolveModalOpen(false);
+      }
+      setProgressionNotice(res.messageIt);
+    }
+  };
+
+  const handleOneClickStoneEvolve = async (
+    targetSpecies: PokemonSpecies,
+    stoneItemId: string,
+  ) => {
+    if (!selectedPokemon || !selectedSpecies || evolveBusy) return;
+    const isHeldStone =
+      normalizeEvolutionItemKey(selectedPokemon.heldItem) ===
+      normalizeEvolutionItemKey(stoneItemId);
+    if (!isHeldStone && getInventoryCount(normalizedTrainer, stoneItemId) <= 0) {
+      setProgressionNotice(
+        `Nessun ${data.itemsMap[stoneItemId]?.nameIt ?? stoneItemId} disponibile nello Zaino.`,
+      );
+      return;
+    }
+
+    if (isLive) {
+      setEvolveBusy(true);
+      try {
+        const res = await evolveRoomPokemon({
+          targetPlayerId: roomPlayerId,
+          pokemonId: selectedPokemon.instanceId,
+          oldSpecies: selectedSpecies,
+          newSpecies: targetSpecies,
+          defenseMode: activeDefenseMode,
+          tpCost: 0,
+          freeRetrain: false,
+          consumeHeldItem: isHeldStone,
+          consumeInventoryItemId: isHeldStone ? null : stoneItemId,
+        });
+        if (res.ok) {
+          setEvolveModalOpen(false);
+        }
+        setProgressionNotice(res.messageIt);
+      } finally {
+        setEvolveBusy(false);
+      }
+    } else {
+      const res = evolveTeamPokemon({
+        pokemonId: selectedPokemon.instanceId,
+        oldSpecies: selectedSpecies,
+        newSpecies: targetSpecies,
+        tpCost: 0,
+        freeRetrain: false,
+        consumeHeldItem: isHeldStone,
+        consumeInventoryItemId: isHeldStone ? null : stoneItemId,
+      });
+      if (res.ok) {
+        setEvolveModalOpen(false);
+      }
+      setProgressionNotice(res.messageIt);
+    }
+  };
+
+  const handleDepositToBox = async (instanceId: string, nickname: string) => {
+    if (pcBoxBusy) return;
+    if (team.length <= 1) {
+      setPcBoxNotice({
+        ok: false,
+        text: 'Devi mantenere almeno 1 Pokémon in squadra.',
+      });
+      return;
+    }
+    if (activeArenaInstanceIds.has(instanceId)) {
+      setPcBoxNotice({
+        ok: false,
+        text: `${nickname} è attualmente in campo in Arena e non può essere depositato.`,
+      });
+      return;
+    }
+    setPcBoxBusy(true);
+    try {
+      const res = isLive
+        ? await depositRoomPokemonToPcBox(instanceId)
+        : depositPokemonToPcBox(instanceId);
+      if (!res.ok) {
+        setPcBoxNotice({
+          ok: false,
+          text: res.reason ?? 'Impossibile depositare nel Box PC.',
+        });
+      } else {
+        setPcBoxNotice({
+          ok: true,
+          text: `${nickname} depositato nel Box PC.`,
+        });
+        setProgressionNotice(`${nickname} depositato nel Box PC.`);
+      }
+    } finally {
+      setPcBoxBusy(false);
+    }
+  };
+
+  const handleWithdrawFromBox = async (
+    instanceId: string,
+    nickname: string,
+  ) => {
+    if (pcBoxBusy) return;
+    setPcBoxBusy(true);
+    try {
+      const res = isLive
+        ? await withdrawRoomPokemonFromPcBox(instanceId)
+        : withdrawPokemonFromPcBox(instanceId);
+      if (!res.ok) {
+        setPcBoxNotice({
+          ok: false,
+          text: res.reason ?? 'Impossibile ritirare il Pokémon.',
+        });
+      } else {
+        setPcBoxNotice({
+          ok: true,
+          text: `${nickname} ritirato in squadra!`,
+        });
+      }
+    } finally {
+      setPcBoxBusy(false);
+    }
+  };
+
+  const handleSwapWithBox = async (
+    teamInstanceId: string,
+    boxInstanceId: string,
+    teamNickname: string,
+    boxNickname: string,
+  ) => {
+    if (pcBoxBusy) return;
+    if (activeArenaInstanceIds.has(teamInstanceId)) {
+      setPcBoxNotice({
+        ok: false,
+        text: `${teamNickname} è in campo in Arena e non può essere scambiato.`,
+      });
+      return;
+    }
+    setPcBoxBusy(true);
+    try {
+      const res = isLive
+        ? await swapRoomTeamWithPcBox(teamInstanceId, boxInstanceId)
+        : swapTeamAndPcBox(teamInstanceId, boxInstanceId);
+      if (!res.ok) {
+        setPcBoxNotice({
+          ok: false,
+          text: res.reason ?? 'Scambio non riuscito.',
+        });
+      } else {
+        setSwapTargetBoxId(null);
+        setPcBoxNotice({
+          ok: true,
+          text: `${boxNickname} entra in squadra al posto di ${teamNickname}.`,
+        });
+      }
+    } finally {
+      setPcBoxBusy(false);
+    }
+  };
+
+  const handleReleaseFromBox = async (
+    instanceId: string,
+    nickname: string,
+  ) => {
+    if (pcBoxBusy) return;
+    setPcBoxBusy(true);
+    try {
+      if (isLive) {
+        const res = await removeRoomPcBoxPokemon(instanceId);
+        if (!res.ok) {
+          setPcBoxNotice({
+            ok: false,
+            text:
+              res.reason ??
+              `Impossibile rilasciare ${nickname} dal Box PC nella Stanza Live.`,
+          });
+          return;
+        }
+      } else {
+        removePokemonFromBox(instanceId);
+      }
+      setConfirmReleaseBoxId(null);
+      setPcBoxNotice({
+        ok: true,
+        text: `${nickname} rilasciato dal Box PC.`,
+      });
+    } finally {
+      setPcBoxBusy(false);
+    }
+  };
+
+  const handleRetrain = (spendTp: boolean) => {
+    if (!selectedPokemon || !selectedSpecies) return;
+    const cost = getRetrainTpCost(selectedPokemon.rank);
+    if (spendTp && selectedPokemon.trainingPoints < cost) return;
+    const res = retrainPokemon(
+      selectedPokemon,
+      selectedSpecies,
+      activeDefenseMode,
+      {
+        spendTp,
+      },
+    );
+    updatePokemon(selectedPokemon.instanceId, res.updatedPokemon);
+    setProgressionNotice(
+      `${selectedPokemon.nickname} riallenato${
+        res.tpSpent > 0 ? ` (−${res.tpSpent} PA)` : ' (gratuito)'
+      }: ora puoi ridistribuire tutti i punti di Rango!${
+        res.excessMovesCount > 0
+          ? ` Attenzione: dimentica ${res.excessMovesCount} mosse in eccesso (limite ${res.newMaxMoves}).`
+          : ''
+      }`,
+    );
+  };
+
+  const handleInflictStatus = () => {
+    if (!selectedPokemon || !selectedSpecies) return;
+    const res = inflictStatus(selectedPokemon, selectedSpecies, statusToAdd);
+    if (res.blockedReason) {
+      setStatusFeedback(res.blockedReason);
+      return;
+    }
+    updatePokemon(selectedPokemon.instanceId, res.updatedPokemon);
+    setStatusFeedback(
+      res.immediateDamage > 0
+        ? `Applicato ${STATUS_LABELS_IT[res.appliedId!]} (−${res.immediateDamage} PS immediati).`
+        : `Applicato ${STATUS_LABELS_IT[res.appliedId!]}.`,
+    );
+  };
+
+  const nextRankId = selectedPokemon ? getNextRank(selectedPokemon.rank) : null;
+  const nextRankConfig = nextRankId
+    ? (RANK_CONFIGS[nextRankId] ?? RANK_CONFIGS.starter)
+    : null;
+  const isDisobedient = selectedPokemon
+    ? getRankIndex(selectedPokemon.rank) > getRankIndex(trainer.rank)
+    : false;
+
+  const moveTypeOptions = useMemo(() => {
+    return (Object.keys(data.typeChart) as PokemonType[]).sort((a, b) =>
+      (data.typeChart[a]?.nameIt ?? a).localeCompare(
+        data.typeChart[b]?.nameIt ?? b,
+        'it',
+      ),
+    );
+  }, [data.typeChart]);
+
+  const speciesLearnsetRankMap = useMemo(() => {
+    const map: Record<string, RankId> = {};
+    if (!selectedSpecies) return map;
+    for (const entry of selectedSpecies.learnset) {
+      map[entry.moveId] = entry.rank;
+    }
+    return map;
+  }, [selectedSpecies]);
+
+  const filteredMoves = useMemo(() => {
+    if (!selectedPokemon || !selectedSpecies) return [];
+
+    const learnableSet = new Set(
+      getLearnableMovesForRank(selectedSpecies, selectedPokemon.rank),
+    );
+    const q = deferredMoveQuery.trim().toLowerCase();
+
+    const baseList: Array<{
+      move: MoveData;
+      rank: RankId | null;
+      unlocked: boolean;
+      isCurrentRank: boolean;
+    }> = [];
+
+    if (moveMode === 'species') {
+      for (const entry of selectedSpecies.learnset) {
+        const move = data.movesMap[entry.moveId];
+        if (!move) continue;
+        baseList.push({
+          move,
+          rank: entry.rank,
+          unlocked: learnableSet.has(entry.moveId),
+          isCurrentRank: entry.rank === selectedPokemon.rank,
+        });
+      }
+    } else {
+      for (const move of data.moves) {
+        const learnRank = speciesLearnsetRankMap[move.id] ?? null;
+        baseList.push({
+          move,
+          rank: learnRank,
+          unlocked: true,
+          isCurrentRank: learnRank === selectedPokemon.rank,
+        });
+      }
+    }
+
+    return baseList.filter(({ move, rank }) => {
+      if (moveTypeFilter && move.type !== moveTypeFilter) return false;
+      if (moveCategoryFilter && move.category !== moveCategoryFilter)
+        return false;
+      if (moveMode === 'species' && moveRankFilter && rank !== moveRankFilter)
+        return false;
+      if (q) {
+        const match =
+          move.nameIt.toLowerCase().includes(q) ||
+          move.name.toLowerCase().includes(q) ||
+          move.effectIt.toLowerCase().includes(q);
+        if (!match) return false;
+      }
+      return true;
+    });
+  }, [
+    data.moves,
+    data.movesMap,
+    deferredMoveQuery,
+    moveCategoryFilter,
+    moveMode,
+    moveRankFilter,
+    moveTypeFilter,
+    selectedPokemon,
+    selectedSpecies,
+    speciesLearnsetRankMap,
+  ]);
+
+
+  const setSubTabRef = (idx: number, el: HTMLButtonElement | null) => {
+    subTabRefs.current[idx] = el;
+  };
+
+  return {
+    setSubTabRef,
+    activeArenaInstanceIds,
+    activeDefenseMode,
+    addDialogRef,
+    addEggFormOpen,
+    addTitleId,
+    appendCombatLog,
+    appendRoomLog,
+    arena,
+    box,
+    campRestBusy,
+    centerBusy,
+    centerIncludePcBox,
+    centerNotice,
+    centerOptionsOpen,
+    centerRechargeKeyStone,
+    clearDeleteConfirmTimer,
+    confirmReleaseBoxId,
+    consumeCampFood,
+    daycareDays,
+    daycareDaysDraft,
+    defenseMode,
+    derived,
+    editAccordions,
+    effectiveMasterVitaminOverride,
+    effectiveSubTab,
+    eggBusy,
+    eggLabel,
+    eggNotes,
+    eggNotice,
+    eggSpeciesId,
+    eggSpeciesPickerOpen,
+    eggTotalDaysDraft,
+    eggs,
+    eggsSectionRef,
+    evolutionCandidates,
+    evolutionItemStatus,
+    evolutionReadinessById,
+    evolveBusy,
+    evolveConsumeItem,
+    evolveDialogRef,
+    evolveFreeRetrain,
+    evolveTargetId,
+    evolveTitleId,
+    evolveTpCost,
+    evolveTpCostDraft,
+    filteredMoves,
+    handleAddEgg,
+    handleAdjustEggDays,
+    handleCampRest,
+    handleChangeAttr,
+    handleChangeSkill,
+    handleChangeSocial,
+    handleConfirmEvolve,
+    handleCreatePokemon,
+    handleDeleteSelectedPokemon,
+    handleDepositToBox,
+    handleExecuteHatch,
+    handleInflictStatus,
+    handleLearnOvercomeLimits,
+    handleOneClickStoneEvolve,
+    handleOpenAddModal,
+    handleOpenEvolveModal,
+    handleOpenMovesModal,
+    handlePokemonCenterHeal,
+    handleQuickUseVitamin,
+    handleRankUp,
+    handleReleaseFromBox,
+    handleRemoveEgg,
+    handleRetrain,
+    handleSelectEvolveTarget,
+    handleStartHatchEgg,
+    handleSubTabKeyDown,
+    handleSwapWithBox,
+    handleToggleMove,
+    handleWithdrawFromBox,
+    hatchSpeciesId,
+    hatchingEggId,
+    injuredPokemonCount,
+    isDeleteArmed,
+    isDisobedient,
+    isEditMode,
+    isEggsPanelOpen,
+    isLive,
+    isMasterControl,
+    isPokedexAddLocked,
+    isSelectedInArena,
+    moveCategoryFilter,
+    moveCategoryId,
+    moveMode,
+    moveQuery,
+    moveRankFilter,
+    moveRankId,
+    moveSearchId,
+    moveTypeFilter,
+    moveTypeId,
+    moveTypeOptions,
+    moveVisibleCount,
+    movesDialogRef,
+    movesTitleId,
+    newAbilityId,
+    newNickname,
+    newRank,
+    newSpeciesId,
+    nextRankConfig,
+    nextRankId,
+    normalizedTrainer,
+    otherParticipants,
+    outOfCombatNotice,
+    overcomeError,
+    ownedVitamins,
+    pcBoxBusy,
+    pcBoxNotice,
+    progressionNotice,
+    rankUpBanner,
+    readyEggsCount,
+    roomCode,
+    roomDoc,
+    roomPlayerId,
+    roomRole,
+    selectedEvolutionReadiness,
+    selectedPokemon,
+    selectedSpecies,
+    selectedVitaminsUsed,
+    sendPokemonToArenaAsAttacker,
+    setActiveSubTab,
+    setActiveTab,
+    setAddEggFormOpen,
+    setAddModalOpen,
+    setArmedDeleteScopeKey,
+    setCenterIncludePcBox,
+    setCenterNotice,
+    setCenterOptionsOpen,
+    setCenterRechargeKeyStone,
+    setConfirmReleaseBoxId,
+    setConsumeCampFood,
+    setDaycareDays,
+    setDaycareDaysDraft,
+    setEggLabel,
+    setEggNotes,
+    setEggNotice,
+    setEggSpeciesId,
+    setEggSpeciesPickerOpen,
+    setEggTotalDays,
+    setEggTotalDaysDraft,
+    setEggsPanelOpen,
+    setEvolveConsumeItem,
+    setEvolveFreeRetrain,
+    setEvolveModalOpen,
+    setEvolveTpCost,
+    setEvolveTpCostDraft,
+    setHatchSpeciesId,
+    setHatchingEggId,
+    setIsEditMode,
+    setMasterVitaminOverride,
+    setMoveCategoryFilter,
+    setMoveMode,
+    setMoveQuery,
+    setMoveRankFilter,
+    setMoveTypeFilter,
+    setMoveVisibleCount,
+    setMovesModalOpen,
+    setNewAbilityId,
+    setNewNickname,
+    setNewRank,
+    setNewSpeciesId,
+    setOutOfCombatNotice,
+    setOvercomeError,
+    setPcBoxNotice,
+    setProgressionNotice,
+    setRankUpBanner,
+    setRoomAttacker,
+    setRoomDefender,
+    setRoomDialogOpen,
+    setSelectedTeamId,
+    setSpendTpOnRankUp,
+    setStatusFeedback,
+    setStatusToAdd,
+    setSwapTargetBoxId,
+    setTrainAttr,
+    setTrainSkill,
+    spendTpOnRankUp,
+    spending,
+    statusFeedback,
+    statusToAdd,
+    subTabRefs,
+    subTabsBaseId,
+    swapTargetBoxId,
+    team,
+    toggleEditAccordion,
+    trainAttr,
+    trainSkill,
+    trainer,
+    uiRole,
+    updatePokemon,
+    visibleSubTabs,
+    vitaminBusy,
+  };
+}
+
+export type TeamTabCtx = ReturnType<typeof useTeamTabController>;

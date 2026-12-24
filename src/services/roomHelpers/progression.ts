@@ -1,0 +1,1227 @@
+import {
+  DEFAULT_SCENE_CLOCK,
+  addExtendedCheckContribution,
+  advanceExtendedCheckRound,
+  applyItemToPokemon,
+  applyMedicineTreatment,
+  applyPokemonCenterHeal,
+  applyVitaminToPokemon,
+  awardTrainerBadge,
+  awardTrainerRibbon,
+  buildHatchedPokemonFromEgg,
+  closeExtendedCheck,
+  createExtendedCheck,
+  createPokemonEgg,
+  evolvePokemon,
+  executeManualNewDayTick,
+  markSpeciesCaught,
+  markSpeciesSeen,
+  normalizePokedexTracker,
+  normalizeTrainer,
+  type CreateExtendedCheckInput,
+} from '../../engine';
+import type {
+  ArenaState,
+  CampaignJournalState,
+  DefenseRuleMode,
+  ExtendedCheckContribution,
+  ExtendedCheckState,
+  ItemData,
+  ManualNewDayOptions,
+  ManualNewDayReport,
+  MoveData,
+  PokemonEgg,
+  PokemonInstance,
+  PokemonSpecies,
+  SceneClock,
+  Trainer,
+} from '../../types';
+import {
+  normalizeCampaignJournalState,
+  normalizeRoomDocument,
+} from './normalize';
+import {
+  addCaughtOrObtainedPokemonToLists,
+  type CaughtPokemonDestination,
+} from './players';
+import {
+  DEFAULT_ROOM_PLAYER_MONEY,
+  buildSyntheticTrainerFromRoomPlayer,
+  generatePatchId,
+  makeLocalLogEntry,
+  sanitizeFiniteInt,
+  stripUndefined,
+  type RoomDocument,
+  type RoomManualNewDayReport,
+} from './shared';
+
+export interface RoomVitaminPayload {
+  targetPlayerId: string;
+  pokemonId: string;
+  item: ItemData;
+  species: PokemonSpecies;
+  defenseMode: DefenseRuleMode;
+  allowMasterOverride?: boolean;
+  consumeFromBag?: boolean;
+}
+
+export function applyVitaminInRoomDoc(
+  roomDoc: RoomDocument,
+  payload: RoomVitaminPayload,
+  patchId: string = generatePatchId(),
+  now: number = Date.now(),
+): {
+  ok: boolean;
+  messageIt: string;
+  updatedPokemon?: PokemonInstance;
+  updatedInventory?: Record<string, number>;
+  firestoreFields?: Record<string, unknown>;
+} {
+  const normalizedDoc = normalizeRoomDocument(roomDoc);
+  const player = normalizedDoc.players[payload.targetPlayerId];
+  if (!player) {
+    return { ok: false, messageIt: 'Giocatore non trovato nella Stanza.' };
+  }
+  const pokemon = player.team.find((p) => p.instanceId === payload.pokemonId);
+  if (!pokemon) {
+    return { ok: false, messageIt: 'Pokémon non trovato nella squadra del giocatore.' };
+  }
+
+  const trainerView: Trainer = normalizeTrainer({
+    name: player.trainerName,
+    rank: player.trainerRank,
+    money: player.money ?? DEFAULT_ROOM_PLAYER_MONEY,
+    inventory: { ...(player.inventory ?? {}) },
+  });
+
+  const res = applyVitaminToPokemon(
+    trainerView,
+    pokemon,
+    payload.species,
+    payload.item,
+    payload.defenseMode,
+    {
+      consumeFromBag: payload.consumeFromBag ?? true,
+      allowMasterOverride: payload.allowMasterOverride ?? false,
+    },
+  );
+  if (!res.ok) {
+    return { ok: false, messageIt: res.messageIt };
+  }
+
+  const nextTeam = player.team.map((p) =>
+    p.instanceId === payload.pokemonId ? res.updatedPokemon : p,
+  );
+  const nextInventory = { ...(res.updatedTrainer.inventory ?? {}) };
+  const logEntry = makeLocalLogEntry(
+    normalizedDoc.arena.round,
+    'info',
+    `💊 ${res.messageIt}`,
+    now,
+  );
+  const nextArena: ArenaState = {
+    ...normalizedDoc.arena,
+    combatLog: [logEntry, ...(normalizedDoc.arena.combatLog ?? [])].slice(0, 40),
+  };
+
+  return {
+    ok: true,
+    messageIt: res.messageIt,
+    updatedPokemon: res.updatedPokemon,
+    updatedInventory: nextInventory,
+    firestoreFields: stripUndefined({
+      [`players.${payload.targetPlayerId}.team`]: nextTeam,
+      [`players.${payload.targetPlayerId}.inventory`]: nextInventory,
+      [`players.${payload.targetPlayerId}.updatedAt`]: now,
+      [`players.${payload.targetPlayerId}.lastPatchId`]: patchId,
+      arena: nextArena,
+      updatedAt: now,
+    }),
+  };
+}
+
+export interface RoomMedicineTreatmentPayload {
+  actorPlayerId: string;
+  targetPlayerId: string;
+  pokemonId: string;
+  targetMaxHp: number;
+  successes: number;
+  mode: 'lethal' | 'status' | 'hp';
+  consumedItemId?: string;
+  allowMasterOverride?: boolean;
+  isReviveItem?: boolean;
+}
+
+export function applyMedicineTreatmentInRoomDoc(
+  roomDoc: RoomDocument,
+  payload: RoomMedicineTreatmentPayload,
+  patchId: string = generatePatchId(),
+  now: number = Date.now(),
+): {
+  ok: boolean;
+  summaryIt: string;
+  updatedPokemon?: PokemonInstance;
+  updatedInventory?: Record<string, number>;
+  firestoreFields?: Record<string, unknown>;
+} {
+  const normalizedDoc = normalizeRoomDocument(roomDoc);
+  const targetPlayer = normalizedDoc.players[payload.targetPlayerId];
+  const actorPlayer = normalizedDoc.players[payload.actorPlayerId];
+  if (!targetPlayer || !actorPlayer) {
+    return { ok: false, summaryIt: 'Giocatore non trovato nella Stanza.' };
+  }
+  const pokemon = targetPlayer.team.find((p) => p.instanceId === payload.pokemonId);
+  if (!pokemon) {
+    return {
+      ok: false,
+      summaryIt: 'Pokémon non trovato nella squadra del giocatore.',
+    };
+  }
+
+  const actorInventory: Record<string, number> = {
+    ...(actorPlayer.inventory ?? {}),
+  };
+
+  const res = applyMedicineTreatment({
+    targetPokemon: pokemon,
+    targetMaxHp: payload.targetMaxHp,
+    successes: payload.successes,
+    mode: payload.mode,
+    ...(payload.consumedItemId ? { consumedItemId: payload.consumedItemId } : {}),
+    trainerInventory: actorInventory,
+    allowMasterOverride: Boolean(payload.allowMasterOverride),
+    ...(payload.isReviveItem !== undefined
+      ? { isReviveItem: payload.isReviveItem }
+      : {}),
+  });
+
+  if (!res.ok) {
+    return { ok: false, summaryIt: res.summaryIt };
+  }
+
+  const nextTeam = targetPlayer.team.map((p) =>
+    p.instanceId === payload.pokemonId ? res.updatedPokemon : p,
+  );
+  const nextInventory = res.updatedInventory
+    ? { ...res.updatedInventory }
+    : actorInventory;
+  const logEntry = makeLocalLogEntry(
+    normalizedDoc.arena.round,
+    payload.mode === 'status' ? 'status' : 'info',
+    res.summaryIt,
+    now,
+  );
+  const nextArena: ArenaState = {
+    ...normalizedDoc.arena,
+    combatLog: [logEntry, ...(normalizedDoc.arena.combatLog ?? [])].slice(0, 40),
+  };
+
+  const fields: Record<string, unknown> = {
+    [`players.${payload.targetPlayerId}.team`]: nextTeam,
+    [`players.${payload.targetPlayerId}.updatedAt`]: now,
+    [`players.${payload.targetPlayerId}.lastPatchId`]: patchId,
+    arena: nextArena,
+    updatedAt: now,
+  };
+
+  if (payload.consumedItemId) {
+    fields[`players.${payload.actorPlayerId}.inventory`] = nextInventory;
+    if (payload.actorPlayerId !== payload.targetPlayerId) {
+      fields[`players.${payload.actorPlayerId}.updatedAt`] = now;
+      fields[`players.${payload.actorPlayerId}.lastPatchId`] = patchId;
+    }
+  }
+
+  return {
+    ok: true,
+    summaryIt: res.summaryIt,
+    updatedPokemon: res.updatedPokemon,
+    ...(payload.consumedItemId ? { updatedInventory: nextInventory } : {}),
+    firestoreFields: stripUndefined(fields),
+  };
+}
+
+export interface RoomBagItemPayload {
+  actorPlayerId: string;
+  targetRefId: string;
+  item: ItemData;
+  targetSpecies: PokemonSpecies;
+  defenseMode: DefenseRuleMode;
+  inBattle?: boolean;
+  consumeFromBag?: boolean;
+}
+
+export function applyBagItemInRoomDoc(
+  roomDoc: RoomDocument,
+  payload: RoomBagItemPayload,
+  patchId: string = generatePatchId(),
+  now: number = Date.now(),
+): {
+  ok: boolean;
+  messageIt: string;
+  updatedPokemon?: PokemonInstance;
+  updatedInventory?: Record<string, number>;
+  firestoreFields?: Record<string, unknown>;
+} {
+  const normalizedDoc = normalizeRoomDocument(roomDoc);
+  const actorPlayer = normalizedDoc.players[payload.actorPlayerId];
+  if (!actorPlayer) {
+    return { ok: false, messageIt: 'Giocatore non trovato nella Stanza.' };
+  }
+
+  let targetKind: 'player' | 'wild' | 'npc' | null = null;
+  let targetPlayerId: string | null = null;
+  let targetNpcId: string | null = null;
+  let targetPokemon: PokemonInstance | undefined;
+
+  for (const [pid, entry] of Object.entries(normalizedDoc.players)) {
+    const found = entry.team.find((p) => p.instanceId === payload.targetRefId);
+    if (found) {
+      targetKind = 'player';
+      targetPlayerId = pid;
+      targetPokemon = found;
+      break;
+    }
+  }
+  if (!targetPokemon) {
+    const wildFound = normalizedDoc.wildRoster.find(
+      (p) => p.instanceId === payload.targetRefId,
+    );
+    if (wildFound) {
+      targetKind = 'wild';
+      targetPokemon = wildFound;
+    }
+  }
+  if (!targetPokemon) {
+    for (const npc of normalizedDoc.npcRoster ?? []) {
+      const npcFound = npc.team.find((p) => p.instanceId === payload.targetRefId);
+      if (npcFound) {
+        targetKind = 'npc';
+        targetNpcId = npc.id;
+        targetPokemon = npcFound;
+        break;
+      }
+    }
+  }
+
+  if (!targetPokemon || !targetKind) {
+    return { ok: false, messageIt: 'Pokémon bersaglio non trovato nella Stanza.' };
+  }
+
+  const fakeTrainer: Trainer = normalizeTrainer({
+    name: actorPlayer.trainerName,
+    ageGroup: 'adult',
+    rank: actorPlayer.trainerRank,
+    nature: '',
+    concept: '',
+    dexterity: 1,
+    strength: 1,
+    vitality: 1,
+    insight: 1,
+    throwSkill: 1,
+    money: actorPlayer.money ?? 0,
+    badges: actorPlayer.badges ?? 0,
+    inventory: { ...(actorPlayer.inventory ?? {}) },
+  });
+
+  const res = applyItemToPokemon(
+    fakeTrainer,
+    targetPokemon,
+    payload.targetSpecies,
+    payload.item,
+    payload.defenseMode,
+    {
+      inBattle: payload.inBattle ?? true,
+      consumeFromBag: payload.consumeFromBag ?? true,
+    },
+  );
+  if (!res.ok) {
+    return { ok: false, messageIt: res.messageIt };
+  }
+
+  const nextInventory: Record<string, number> = {
+    ...(res.updatedTrainer.inventory ?? {}),
+  };
+  const logEntry = makeLocalLogEntry(
+    normalizedDoc.arena.round,
+    'info',
+    res.messageIt,
+    now,
+  );
+  const nextCombatLog = [
+    logEntry,
+    ...(normalizedDoc.arena.combatLog ?? []),
+  ].slice(0, 40);
+
+  const fields: Record<string, unknown> = {
+    [`players.${payload.actorPlayerId}.inventory`]: nextInventory,
+    [`players.${payload.actorPlayerId}.updatedAt`]: now,
+    [`players.${payload.actorPlayerId}.lastPatchId`]: patchId,
+    'arena.combatLog': nextCombatLog,
+    updatedAt: now,
+  };
+
+  if (targetKind === 'player' && targetPlayerId) {
+    const owner = normalizedDoc.players[targetPlayerId];
+    fields[`players.${targetPlayerId}.team`] = owner.team.map((p) =>
+      p.instanceId === payload.targetRefId ? res.updatedPokemon : p,
+    );
+    fields[`players.${targetPlayerId}.updatedAt`] = now;
+    fields[`players.${targetPlayerId}.lastPatchId`] = patchId;
+  } else if (targetKind === 'wild') {
+    fields.wildRoster = normalizedDoc.wildRoster.map((p) =>
+      p.instanceId === payload.targetRefId ? res.updatedPokemon : p,
+    );
+  } else if (targetKind === 'npc' && targetNpcId) {
+    fields.npcRoster = (normalizedDoc.npcRoster ?? []).map((npc) =>
+      npc.id === targetNpcId
+        ? {
+            ...npc,
+            team: npc.team.map((p) =>
+              p.instanceId === payload.targetRefId ? res.updatedPokemon : p,
+            ),
+          }
+        : npc,
+    );
+  }
+
+  return {
+    ok: true,
+    messageIt: res.messageIt,
+    updatedPokemon: res.updatedPokemon,
+    updatedInventory: nextInventory,
+    firestoreFields: stripUndefined(fields),
+  };
+}
+
+export interface RoomEvolutionPayload {
+  targetPlayerId: string;
+  pokemonId: string;
+  oldSpecies: PokemonSpecies;
+  newSpecies: PokemonSpecies;
+  defenseMode: DefenseRuleMode;
+  tpCost?: number;
+  freeRetrain?: boolean;
+  keepNickname?: boolean;
+  consumeHeldItem?: boolean;
+  consumeInventoryItemId?: string | null;
+}
+
+export function applyEvolutionInRoomDoc(
+  roomDoc: RoomDocument,
+  payload: RoomEvolutionPayload,
+  patchId: string = generatePatchId(),
+  now: number = Date.now(),
+): {
+  ok: boolean;
+  messageIt: string;
+  updatedPokemon?: PokemonInstance;
+  updatedInventory?: Record<string, number>;
+  firestoreFields?: Record<string, unknown>;
+} {
+  const normalizedDoc = normalizeRoomDocument(roomDoc);
+  const player = normalizedDoc.players[payload.targetPlayerId];
+  if (!player) {
+    return { ok: false, messageIt: 'Giocatore non trovato nella Stanza.' };
+  }
+  const pokemon = player.team.find((p) => p.instanceId === payload.pokemonId);
+  if (!pokemon) {
+    return { ok: false, messageIt: 'Pokémon non trovato nella squadra del giocatore.' };
+  }
+
+  const nextInventory = { ...(player.inventory ?? {}) };
+  if (payload.consumeInventoryItemId) {
+    const curCount = nextInventory[payload.consumeInventoryItemId] ?? 0;
+    if (curCount <= 0) {
+      return {
+        ok: false,
+        messageIt: `Strumento evolutivo mancante nello Zaino (${payload.consumeInventoryItemId}).`,
+      };
+    }
+    if (curCount > 1) {
+      nextInventory[payload.consumeInventoryItemId] = curCount - 1;
+    } else {
+      delete nextInventory[payload.consumeInventoryItemId];
+    }
+  }
+
+  const evo = evolvePokemon(
+    pokemon,
+    payload.oldSpecies,
+    payload.newSpecies,
+    payload.defenseMode,
+    {
+      tpCost: payload.tpCost,
+      freeRetrain: payload.freeRetrain,
+      keepNickname: payload.keepNickname,
+    },
+  );
+
+  const nextPokemon: PokemonInstance = { ...evo.updatedPokemon };
+  const heldItemConsumed = Boolean(payload.consumeHeldItem && nextPokemon.heldItem);
+  if (heldItemConsumed) {
+    delete nextPokemon.heldItem;
+  }
+
+  const nextTeam = player.team.map((p) =>
+    p.instanceId === payload.pokemonId ? nextPokemon : p,
+  );
+  const nextPokedex = markSpeciesCaught(player.pokedex, payload.newSpecies.id);
+  const consumedParts: string[] = [];
+  if (heldItemConsumed) {
+    consumedParts.push('strumento tenuto consumato');
+  }
+  if (payload.consumeInventoryItemId) {
+    consumedParts.push(`consumato ${payload.consumeInventoryItemId} dallo Zaino`);
+  }
+  const consumedNote =
+    consumedParts.length > 0 ? ` (${consumedParts.join(', ')})` : '';
+  const messageIt = `${pokemon.nickname} si è evoluto in ${payload.newSpecies.name}!${consumedNote}`;
+  const logEntry = makeLocalLogEntry(
+    normalizedDoc.arena.round,
+    'info',
+    `✨ ${messageIt}`,
+    now,
+  );
+  const nextArena: ArenaState = {
+    ...normalizedDoc.arena,
+    combatLog: [logEntry, ...(normalizedDoc.arena.combatLog ?? [])].slice(0, 40),
+  };
+
+  return {
+    ok: true,
+    messageIt,
+    updatedPokemon: nextPokemon,
+    updatedInventory: nextInventory,
+    firestoreFields: stripUndefined({
+      [`players.${payload.targetPlayerId}.team`]: nextTeam,
+      [`players.${payload.targetPlayerId}.pokedex`]: nextPokedex,
+      ...(payload.consumeInventoryItemId
+        ? { [`players.${payload.targetPlayerId}.inventory`]: nextInventory }
+        : {}),
+      [`players.${payload.targetPlayerId}.updatedAt`]: now,
+      [`players.${payload.targetPlayerId}.lastPatchId`]: patchId,
+      arena: nextArena,
+      updatedAt: now,
+    }),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Blocco 2.4-B: Coda pendingReactions[] parallela, Schieramenti 2v2/Orde,
+// Risoluzione Atomica Multi-Bersaglio & Subentro Coordinato Multi-KO.
+// ---------------------------------------------------------------------------
+
+export function applyPokedexMarkInRoomDoc(
+  roomDoc: RoomDocument,
+  targetPlayerId: string | 'all',
+  marks: { seenSpeciesIds?: readonly string[]; caughtSpeciesIds?: readonly string[] },
+  patchId: string = generatePatchId(),
+  now: number = Date.now(),
+): {
+  updatedPlayerIds: string[];
+  firestoreFields: Record<string, unknown>;
+} {
+  const normalized = normalizeRoomDocument(roomDoc);
+  const playerIds =
+    targetPlayerId === 'all'
+      ? Object.keys(normalized.players)
+      : normalized.players[targetPlayerId]
+        ? [targetPlayerId]
+        : [];
+
+  const firestoreFields: Record<string, unknown> = {};
+  const seen = marks.seenSpeciesIds ?? [];
+  const caught = marks.caughtSpeciesIds ?? [];
+
+  for (const pid of playerIds) {
+    const entry = normalized.players[pid];
+    let nextDex = normalizePokedexTracker(entry.pokedex);
+    if (seen.length > 0) {
+      nextDex = markSpeciesSeen(nextDex, seen);
+    }
+    if (caught.length > 0) {
+      nextDex = markSpeciesCaught(nextDex, caught);
+    }
+    firestoreFields[`players.${pid}.pokedex`] = nextDex;
+    firestoreFields[`players.${pid}.updatedAt`] = now;
+    firestoreFields[`players.${pid}.lastPatchId`] = patchId;
+  }
+
+  if (playerIds.length > 0) {
+    firestoreFields.updatedAt = now;
+  }
+
+  return {
+    updatedPlayerIds: playerIds,
+    firestoreFields: stripUndefined(firestoreFields),
+  };
+}
+
+export function applyAwardBadgeInRoomDoc(
+  roomDoc: RoomDocument,
+  targetPlayerId: string,
+  badgeName: string,
+  patchId: string = generatePatchId(),
+  now: number = Date.now(),
+): {
+  ok: boolean;
+  added: boolean;
+  totalBadges: number;
+  firestoreFields?: Record<string, unknown>;
+} {
+  const normalized = normalizeRoomDocument(roomDoc);
+  const entry = normalized.players[targetPlayerId];
+  if (!entry) return { ok: false, added: false, totalBadges: 0 };
+
+  const res = awardTrainerBadge(buildSyntheticTrainerFromRoomPlayer(entry), badgeName);
+  const logEntry = res.added
+    ? makeLocalLogEntry(
+        normalized.arena.round,
+        'info',
+        `🏅 ${entry.trainerName} ottiene la Medaglia: ${badgeName.trim()}!`,
+        now,
+      )
+    : undefined;
+  const nextArena = logEntry
+    ? {
+        ...normalized.arena,
+        combatLog: [logEntry, ...(normalized.arena.combatLog ?? [])].slice(0, 40),
+      }
+    : normalized.arena;
+
+  return {
+    ok: true,
+    added: res.added,
+    totalBadges: res.totalBadges,
+    firestoreFields: stripUndefined({
+      [`players.${targetPlayerId}.badges`]: res.totalBadges,
+      [`players.${targetPlayerId}.badgeList`]: res.trainer.badgeList ?? [],
+      [`players.${targetPlayerId}.updatedAt`]: now,
+      [`players.${targetPlayerId}.lastPatchId`]: patchId,
+      ...(logEntry ? { arena: nextArena } : {}),
+      updatedAt: now,
+    }),
+  };
+}
+
+export function applyAwardRibbonInRoomDoc(
+  roomDoc: RoomDocument,
+  targetPlayerId: string,
+  ribbonName: string,
+  patchId: string = generatePatchId(),
+  now: number = Date.now(),
+): {
+  ok: boolean;
+  added: boolean;
+  totalRibbons: number;
+  firestoreFields?: Record<string, unknown>;
+} {
+  const normalized = normalizeRoomDocument(roomDoc);
+  const entry = normalized.players[targetPlayerId];
+  if (!entry) return { ok: false, added: false, totalRibbons: 0 };
+
+  const res = awardTrainerRibbon(buildSyntheticTrainerFromRoomPlayer(entry), ribbonName);
+  const logEntry = res.added
+    ? makeLocalLogEntry(
+        normalized.arena.round,
+        'info',
+        `🎀 ${entry.trainerName} conquista il Fiocco: ${ribbonName.trim()}!`,
+        now,
+      )
+    : undefined;
+  const nextArena = logEntry
+    ? {
+        ...normalized.arena,
+        combatLog: [logEntry, ...(normalized.arena.combatLog ?? [])].slice(0, 40),
+      }
+    : normalized.arena;
+
+  return {
+    ok: true,
+    added: res.added,
+    totalRibbons: res.totalRibbons,
+    firestoreFields: stripUndefined({
+      [`players.${targetPlayerId}.ribbons`]: res.trainer.ribbons ?? [],
+      [`players.${targetPlayerId}.updatedAt`]: now,
+      [`players.${targetPlayerId}.lastPatchId`]: patchId,
+      ...(logEntry ? { arena: nextArena } : {}),
+      updatedAt: now,
+    }),
+  };
+}
+
+export function applyStartExtendedCheckInRoomDoc(
+  roomDoc: RoomDocument,
+  input: CreateExtendedCheckInput,
+  now: number = Date.now(),
+): {
+  extendedCheck: ExtendedCheckState;
+  firestoreFields: Record<string, unknown>;
+} {
+  const normalized = normalizeRoomDocument(roomDoc);
+  const extendedCheck = createExtendedCheck({ ...input, now });
+  const logEntry = makeLocalLogEntry(
+    normalized.arena.round,
+    'info',
+    `🧭 Nuova Prova Estesa: "${extendedCheck.title}" (0/${extendedCheck.targetSuccesses} successi).`,
+    now,
+  );
+  const nextArena: ArenaState = {
+    ...normalized.arena,
+    combatLog: [logEntry, ...(normalized.arena.combatLog ?? [])].slice(0, 40),
+  };
+  return {
+    extendedCheck,
+    firestoreFields: stripUndefined({
+      extendedCheck,
+      arena: nextArena,
+      updatedAt: now,
+    }),
+  };
+}
+
+export function applyExtendedCheckContributionInRoomDoc(
+  roomDoc: RoomDocument,
+  contribution: Omit<ExtendedCheckContribution, 'id' | 'round' | 'timestamp'> & {
+    id?: string;
+    round?: number;
+    timestamp?: number;
+  },
+  now: number = Date.now(),
+): {
+  ok: boolean;
+  reason?: string;
+  extendedCheck: ExtendedCheckState | null;
+  firestoreFields?: Record<string, unknown>;
+} {
+  const normalized = normalizeRoomDocument(roomDoc);
+  if (!normalized.extendedCheck) {
+    return { ok: false, extendedCheck: null };
+  }
+  if (normalized.extendedCheck.status !== 'active') {
+    return {
+      ok: false,
+      reason: 'La Prova Estesa è già conclusa.',
+      extendedCheck: normalized.extendedCheck,
+    };
+  }
+  const safeSuccesses = Math.max(0, sanitizeFiniteInt(contribution.successes));
+  const safeDiceRolled = Math.max(0, sanitizeFiniteInt(contribution.diceRolled));
+  const safeRound =
+    contribution.round !== undefined
+      ? Math.max(1, sanitizeFiniteInt(contribution.round))
+      : undefined;
+  const extendedCheck = addExtendedCheckContribution(normalized.extendedCheck, {
+    ...contribution,
+    successes: safeSuccesses,
+    diceRolled: safeDiceRolled,
+    ...(safeRound !== undefined ? { round: safeRound } : {}),
+    timestamp: contribution.timestamp ?? now,
+  });
+  const outcomeNote =
+    extendedCheck.status === 'succeeded' && normalized.extendedCheck.status === 'active'
+      ? ' ✅ Obiettivo raggiunto!'
+      : '';
+  const logEntry = makeLocalLogEntry(
+    normalized.arena.round,
+    'info',
+    `🧭 ${contribution.actorName} contribuisce +${safeSuccesses} successi a "${extendedCheck.title}" (${extendedCheck.currentSuccesses}/${extendedCheck.targetSuccesses}).${outcomeNote}`,
+    now,
+  );
+  const nextArena: ArenaState = {
+    ...normalized.arena,
+    combatLog: [logEntry, ...(normalized.arena.combatLog ?? [])].slice(0, 40),
+  };
+  return {
+    ok: true,
+    extendedCheck,
+    firestoreFields: stripUndefined({
+      extendedCheck,
+      arena: nextArena,
+      updatedAt: now,
+    }),
+  };
+}
+
+export function applyAdvanceExtendedCheckRoundInRoomDoc(
+  roomDoc: RoomDocument,
+  now: number = Date.now(),
+): {
+  ok: boolean;
+  extendedCheck: ExtendedCheckState | null;
+  firestoreFields?: Record<string, unknown>;
+} {
+  const normalized = normalizeRoomDocument(roomDoc);
+  if (!normalized.extendedCheck) {
+    return { ok: false, extendedCheck: null };
+  }
+  const extendedCheck = advanceExtendedCheckRound(normalized.extendedCheck, now);
+  const failNote =
+    extendedCheck.status === 'failed' && normalized.extendedCheck.status === 'active'
+      ? ' ❌ Tempo scaduto!'
+      : '';
+  const logEntry = makeLocalLogEntry(
+    normalized.arena.round,
+    'info',
+    `🧭 Prova Estesa "${extendedCheck.title}": Round ${extendedCheck.currentRound}.${failNote}`,
+    now,
+  );
+  const nextArena: ArenaState = {
+    ...normalized.arena,
+    combatLog: [logEntry, ...(normalized.arena.combatLog ?? [])].slice(0, 40),
+  };
+  return {
+    ok: true,
+    extendedCheck,
+    firestoreFields: stripUndefined({
+      extendedCheck,
+      arena: nextArena,
+      updatedAt: now,
+    }),
+  };
+}
+
+export function applyCloseExtendedCheckInRoomDoc(
+  roomDoc: RoomDocument,
+  forcedStatus?: 'succeeded' | 'failed',
+  now: number = Date.now(),
+): {
+  ok: boolean;
+  extendedCheck: ExtendedCheckState | null;
+  firestoreFields?: Record<string, unknown>;
+} {
+  const normalized = normalizeRoomDocument(roomDoc);
+  if (!normalized.extendedCheck) {
+    return { ok: false, extendedCheck: null };
+  }
+  const extendedCheck = closeExtendedCheck(normalized.extendedCheck, forcedStatus, now);
+  const logEntry = makeLocalLogEntry(
+    normalized.arena.round,
+    'info',
+    `🧭 Prova Estesa "${extendedCheck.title}" chiusa: ${extendedCheck.status === 'succeeded' ? 'Successo' : 'Fallimento'}.`,
+    now,
+  );
+  const nextArena: ArenaState = {
+    ...normalized.arena,
+    combatLog: [logEntry, ...(normalized.arena.combatLog ?? [])].slice(0, 40),
+  };
+  return {
+    ok: true,
+    extendedCheck,
+    firestoreFields: stripUndefined({
+      extendedCheck,
+      arena: nextArena,
+      updatedAt: now,
+    }),
+  };
+}
+
+export function applyManualNewDayTickInRoomDoc(
+  roomDoc: RoomDocument,
+  payload: {
+    targetPlayerIds: readonly string[];
+    options: ManualNewDayOptions;
+    speciesMap: Record<string, PokemonSpecies>;
+    itemsMap?: Record<string, ItemData>;
+    daycareIdsByPlayer?: Record<string, string[]>;
+    rng?: () => number;
+  },
+  patchId: string = generatePatchId(),
+  now: number = Date.now(),
+): {
+  applied: boolean;
+  report: RoomManualNewDayReport;
+  updatedPlayerIds: string[];
+  nextSceneClock: SceneClock;
+  firestoreFields: Record<string, unknown>;
+} {
+  const normalized = normalizeRoomDocument(roomDoc);
+  const opts = payload.options;
+  const safeDays = sanitizeFiniteInt(opts.days);
+  const prevClock: SceneClock = normalized.sceneClock ?? {
+    ...DEFAULT_SCENE_CLOCK,
+  };
+  const emptyOutcome: ManualNewDayReport['trainerOutcome'] = {
+    trainerName: '',
+    restApplied: false,
+    keyStoneRecharged: false,
+    rationsConsumed: 0,
+    lethalHealedCount: 0,
+    honeyGatherPokedollars: 0,
+    pickupFinds: [],
+    daycarePaByPokemonId: {},
+    readyToHatchEggIds: [],
+    regeneratorHealedByPokemonId: {},
+    warningsIt: [],
+  };
+
+  if (safeDays <= 0) {
+    return {
+      applied: false,
+      report: {
+        daysAdvanced: 0,
+        summaryLinesIt: ['Nessun giorno avanzato (days <= 0).'],
+        readyToHatchEggIds: [],
+        pickupFinds: [],
+        honeyGatherPokedollars: 0,
+        daycarePaByPokemonId: {},
+        rationsConsumed: 0,
+        warningsIt: [],
+        trainerOutcome: emptyOutcome,
+        trainerOutcomesByPlayer: {},
+      },
+      updatedPlayerIds: [],
+      nextSceneClock: prevClock,
+      firestoreFields: {},
+    };
+  }
+
+  const nextSceneClock: SceneClock = {
+    ...prevClock,
+    day: prevClock.day + safeDays,
+  };
+
+  const firestoreFields: Record<string, unknown> = {
+    sceneClock: nextSceneClock,
+    updatedAt: now,
+  };
+  const summaryLinesIt: string[] = [];
+  const warningsIt: string[] = [];
+  const readyToHatchEggIds: string[] = [];
+  const pickupFinds: ManualNewDayReport['pickupFinds'] = [];
+  const daycarePaByPokemonId: Record<string, number> = {};
+  const trainerOutcomesByPlayer: Record<
+    string,
+    ManualNewDayReport['trainerOutcome']
+  > = {};
+  let honeyGatherPokedollars = 0;
+  let rationsConsumed = 0;
+  let lastOutcome: ManualNewDayReport['trainerOutcome'] = emptyOutcome;
+
+  const uniqueTargetPlayerIds = Array.from(new Set(payload.targetPlayerIds));
+  const updatedPlayerIds: string[] = [];
+  for (const pid of uniqueTargetPlayerIds) {
+    const entry = normalized.players[pid];
+    if (!entry) continue;
+    const tick = executeManualNewDayTick({
+      trainer: buildSyntheticTrainerFromRoomPlayer(entry),
+      team: entry.team,
+      pcBox: entry.pcBox ?? [],
+      daycareIds: payload.daycareIdsByPlayer?.[pid] ?? [],
+      speciesMap: payload.speciesMap,
+      itemsMap: payload.itemsMap,
+      defenseMode: normalized.defenseMode,
+      options: { ...opts, days: safeDays },
+      rng: payload.rng,
+    });
+    updatedPlayerIds.push(pid);
+    firestoreFields[`players.${pid}.team`] = tick.team;
+    firestoreFields[`players.${pid}.pcBox`] = tick.pcBox;
+    firestoreFields[`players.${pid}.money`] = tick.trainer.money;
+    firestoreFields[`players.${pid}.inventory`] = tick.trainer.inventory ?? {};
+    firestoreFields[`players.${pid}.megaCharges`] = tick.trainer.megaCharges ?? 10;
+    firestoreFields[`players.${pid}.eggs`] = tick.trainer.eggs ?? [];
+    firestoreFields[`players.${pid}.updatedAt`] = now;
+    firestoreFields[`players.${pid}.lastPatchId`] = patchId;
+
+    honeyGatherPokedollars += tick.report.honeyGatherPokedollars;
+    rationsConsumed += tick.report.rationsConsumed;
+    readyToHatchEggIds.push(...tick.report.readyToHatchEggIds);
+    pickupFinds.push(...tick.report.pickupFinds);
+    Object.assign(daycarePaByPokemonId, tick.report.daycarePaByPokemonId);
+    warningsIt.push(...tick.report.warningsIt.map((w) => `[${entry.trainerName}] ${w}`));
+    summaryLinesIt.push(
+      `${entry.trainerName}: ${tick.report.summaryLinesIt.join(' • ')}`,
+    );
+    trainerOutcomesByPlayer[pid] = tick.report.trainerOutcome;
+    lastOutcome = tick.report.trainerOutcome;
+  }
+
+  const report: RoomManualNewDayReport = {
+    daysAdvanced: safeDays,
+    summaryLinesIt:
+      summaryLinesIt.length > 0
+        ? summaryLinesIt
+        : [`Avanzato di ${safeDays} giorn${safeDays === 1 ? 'o' : 'i'}.`],
+    readyToHatchEggIds,
+    pickupFinds,
+    honeyGatherPokedollars,
+    daycarePaByPokemonId,
+    rationsConsumed,
+    warningsIt,
+    trainerOutcome: lastOutcome,
+    trainerOutcomesByPlayer,
+  };
+
+  const logEntry = makeLocalLogEntry(
+    normalized.arena.round,
+    'info',
+    `🌅 Giorno ${nextSceneClock.day}: ${report.summaryLinesIt.join(' | ')}`,
+    now,
+  );
+  const nextArena: ArenaState = {
+    ...normalized.arena,
+    combatLog: [logEntry, ...(normalized.arena.combatLog ?? [])].slice(0, 40),
+  };
+
+  firestoreFields.lastNewDayReport = report;
+  firestoreFields.arena = nextArena;
+
+  return {
+    applied: true,
+    report,
+    updatedPlayerIds,
+    nextSceneClock,
+    firestoreFields: stripUndefined(firestoreFields),
+  };
+}
+
+export function applyAddEggInRoomDoc(
+  roomDoc: RoomDocument,
+  targetPlayerId: string,
+  input: { speciesId?: string; label: string; totalDays?: number; notes?: string },
+  patchId: string = generatePatchId(),
+  now: number = Date.now(),
+): {
+  ok: boolean;
+  egg?: PokemonEgg;
+  firestoreFields?: Record<string, unknown>;
+} {
+  const normalized = normalizeRoomDocument(roomDoc);
+  const entry = normalized.players[targetPlayerId];
+  if (!entry) return { ok: false };
+  const egg = createPokemonEgg({ ...input, now });
+  const nextEggs = [...(entry.eggs ?? []), egg];
+  return {
+    ok: true,
+    egg,
+    firestoreFields: stripUndefined({
+      [`players.${targetPlayerId}.eggs`]: nextEggs,
+      [`players.${targetPlayerId}.updatedAt`]: now,
+      [`players.${targetPlayerId}.lastPatchId`]: patchId,
+      updatedAt: now,
+    }),
+  };
+}
+
+export function applyRemoveEggInRoomDoc(
+  roomDoc: RoomDocument,
+  targetPlayerId: string,
+  eggId: string,
+  patchId: string = generatePatchId(),
+  now: number = Date.now(),
+): {
+  ok: boolean;
+  reason?: string;
+  firestoreFields?: Record<string, unknown>;
+} {
+  const normalized = normalizeRoomDocument(roomDoc);
+  const entry = normalized.players[targetPlayerId];
+  if (!entry) return { ok: false, reason: 'Giocatore non trovato nella stanza.' };
+  const prevEggs = entry.eggs ?? [];
+  const nextEggs = prevEggs.filter((e) => e.id !== eggId);
+  if (nextEggs.length === prevEggs.length) {
+    return { ok: false, reason: 'Uovo non trovato.' };
+  }
+  return {
+    ok: true,
+    firestoreFields: stripUndefined({
+      [`players.${targetPlayerId}.eggs`]: nextEggs,
+      [`players.${targetPlayerId}.updatedAt`]: now,
+      [`players.${targetPlayerId}.lastPatchId`]: patchId,
+      updatedAt: now,
+    }),
+  };
+}
+
+export function applyAdjustEggDaysInRoomDoc(
+  roomDoc: RoomDocument,
+  targetPlayerId: string,
+  eggId: string,
+  delta: number,
+  patchId: string = generatePatchId(),
+  now: number = Date.now(),
+): {
+  ok: boolean;
+  egg?: PokemonEgg;
+  reason?: string;
+  firestoreFields?: Record<string, unknown>;
+} {
+  if (!Number.isFinite(delta)) {
+    return { ok: false, reason: 'Variazione giorni non valida.' };
+  }
+  const normalized = normalizeRoomDocument(roomDoc);
+  const entry = normalized.players[targetPlayerId];
+  if (!entry) return { ok: false, reason: 'Giocatore non trovato nella stanza.' };
+  const prevEggs = entry.eggs ?? [];
+  let updatedEgg: PokemonEgg | undefined;
+  const safeDelta = Math.trunc(delta);
+  const nextEggs = prevEggs.map((egg) => {
+    if (egg.id !== eggId) return egg;
+    const nextDays = Math.min(60, Math.max(0, egg.daysRemaining + safeDelta));
+    const nextTotal = Math.min(60, Math.max(egg.totalDays, nextDays, 1));
+    updatedEgg = {
+      ...egg,
+      daysRemaining: nextDays,
+      totalDays: nextTotal,
+    };
+    return updatedEgg;
+  });
+  if (!updatedEgg) {
+    return { ok: false, reason: 'Uovo non trovato.' };
+  }
+  return {
+    ok: true,
+    egg: updatedEgg,
+    firestoreFields: stripUndefined({
+      [`players.${targetPlayerId}.eggs`]: nextEggs,
+      [`players.${targetPlayerId}.updatedAt`]: now,
+      [`players.${targetPlayerId}.lastPatchId`]: patchId,
+      updatedAt: now,
+    }),
+  };
+}
+
+export function applyHatchEggInRoomDoc(
+  roomDoc: RoomDocument,
+  targetPlayerId: string,
+  eggId: string,
+  species: PokemonSpecies,
+  movesMap?: Record<string, MoveData>,
+  patchId: string = generatePatchId(),
+  now: number = Date.now(),
+): {
+  ok: boolean;
+  reason?: string;
+  destination?: CaughtPokemonDestination;
+  hatchedPokemon?: PokemonInstance;
+  firestoreFields?: Record<string, unknown>;
+} {
+  const normalized = normalizeRoomDocument(roomDoc);
+  const entry = normalized.players[targetPlayerId];
+  if (!entry) return { ok: false, reason: 'Giocatore non trovato nella stanza.' };
+  const egg = (entry.eggs ?? []).find((e) => e.id === eggId);
+  if (!egg) return { ok: false, reason: 'Uovo non trovato.' };
+
+  const hatched = buildHatchedPokemonFromEgg(egg, species, {
+    defenseMode: normalized.defenseMode,
+    movesMap,
+  });
+  const listRes = addCaughtOrObtainedPokemonToLists(
+    entry.team,
+    entry.pcBox ?? [],
+    hatched,
+  );
+  const nextEggs = (entry.eggs ?? []).filter((e) => e.id !== eggId);
+  const nextPokedex = markSpeciesCaught(entry.pokedex, species.id);
+  const logEntry = makeLocalLogEntry(
+    normalized.arena.round,
+    'info',
+    `🥚 L'uovo di ${entry.trainerName} si è schiuso: è nato ${hatched.nickname} (${species.name})!`,
+    now,
+  );
+  const nextArena: ArenaState = {
+    ...normalized.arena,
+    combatLog: [logEntry, ...(normalized.arena.combatLog ?? [])].slice(0, 40),
+  };
+
+  return {
+    ok: true,
+    destination: listRes.destination,
+    hatchedPokemon: hatched,
+    firestoreFields: stripUndefined({
+      [`players.${targetPlayerId}.eggs`]: nextEggs,
+      [`players.${targetPlayerId}.team`]: listRes.team,
+      [`players.${targetPlayerId}.pcBox`]: listRes.pcBox,
+      [`players.${targetPlayerId}.pokedex`]: nextPokedex,
+      [`players.${targetPlayerId}.updatedAt`]: now,
+      [`players.${targetPlayerId}.lastPatchId`]: patchId,
+      arena: nextArena,
+      updatedAt: now,
+    }),
+  };
+}
+
+export function applyPokemonCenterHealInRoomDoc(
+  roomDoc: RoomDocument,
+  targetPlayerIds: readonly string[],
+  options: {
+    speciesMap: Record<string, PokemonSpecies>;
+    includePcBox?: boolean;
+    rechargeKeyStone?: boolean;
+  },
+  patchId: string = generatePatchId(),
+  now: number = Date.now(),
+): {
+  healedPlayerIds: string[];
+  totalHealedCount: number;
+  firestoreFields: Record<string, unknown>;
+} {
+  const normalized = normalizeRoomDocument(roomDoc);
+  const firestoreFields: Record<string, unknown> = { updatedAt: now };
+  const healedPlayerIds: string[] = [];
+  let totalHealedCount = 0;
+
+  const uniqueTargetPlayerIds = Array.from(new Set(targetPlayerIds));
+  for (const pid of uniqueTargetPlayerIds) {
+    const entry = normalized.players[pid];
+    if (!entry) continue;
+    const res = applyPokemonCenterHeal({
+      trainer: buildSyntheticTrainerFromRoomPlayer(entry),
+      team: entry.team,
+      pcBox: entry.pcBox ?? [],
+      speciesMap: options.speciesMap,
+      defenseMode: normalized.defenseMode,
+      includePcBox: options.includePcBox,
+      rechargeKeyStone: options.rechargeKeyStone,
+    });
+    healedPlayerIds.push(pid);
+    totalHealedCount += res.healedCount;
+    const playerPatchId =
+      patchId && patchId !== entry.lastPatchId ? patchId : generatePatchId();
+    firestoreFields[`players.${pid}.team`] = res.team;
+    firestoreFields[`players.${pid}.pcBox`] = res.pcBox;
+    firestoreFields[`players.${pid}.megaCharges`] = res.trainer.megaCharges ?? 10;
+    firestoreFields[`players.${pid}.updatedAt`] = now;
+    firestoreFields[`players.${pid}.lastPatchId`] = playerPatchId;
+  }
+
+  const logEntry = makeLocalLogEntry(
+    normalized.arena.round,
+    'info',
+    `🏥 Centro Pokémon: curati ${totalHealedCount} Pokémon per ${healedPlayerIds.length} allenator${healedPlayerIds.length === 1 ? 'e' : 'i'}.`,
+    now,
+  );
+  firestoreFields.arena = {
+    ...normalized.arena,
+    combatLog: [logEntry, ...(normalized.arena.combatLog ?? [])].slice(0, 40),
+  };
+
+  return {
+    healedPlayerIds,
+    totalHealedCount,
+    firestoreFields: stripUndefined(firestoreFields),
+  };
+}
+
+export function applyCampaignJournalInRoomDoc(
+  _roomDoc: RoomDocument,
+  journal: CampaignJournalState,
+  now: number = Date.now(),
+): {
+  campaignJournal: CampaignJournalState;
+  firestoreFields: Record<string, unknown>;
+} {
+  const campaignJournal: CampaignJournalState = {
+    ...normalizeCampaignJournalState(journal),
+    updatedAt: now,
+  };
+  return {
+    campaignJournal,
+    firestoreFields: stripUndefined({
+      campaignJournal,
+      updatedAt: now,
+    }),
+  };
+}

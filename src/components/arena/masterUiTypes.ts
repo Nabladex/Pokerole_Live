@@ -1,0 +1,430 @@
+import type { Dispatch, MutableRefObject, SetStateAction } from 'react';
+import type {
+  AccuracyRollResult,
+  BatonPassPayload,
+  CaptureAttemptResult,
+  DamageRollResult,
+  InitiativeRollResult,
+  ReactionResult,
+  calculateAccuracyPool,
+  calculateDamagePool,
+  calculateDerivedStats,
+  getCombatDisobedienceInfo,
+  getMoveEffectivenessPreview,
+  resolveArenaTurnBannerState,
+} from '../../engine';
+import type {
+  buildMultiKoReplacementQueue,
+  resolveBattleSides,
+  resolveMoveTargetsForBattle,
+} from '../../engine/multiBattle';
+import type { GameData } from '../../hooks/useGameData';
+import type {
+  CompleteBattleWithRewardsPayload,
+  RoomCombatant,
+  RoomLiveBattleState,
+  RoomPlayerEntry,
+  RoomThrowRollResult,
+} from '../../services/roomHelpers';
+import type { useGameStore } from '../../store/useGameStore';
+import type { useRoomStore } from '../../store/useRoomStore';
+import type {
+  ArenaState,
+  BattleFormat,
+  BattleSide,
+  BattlefieldState,
+  CombatLogEntry,
+  CombatantTurnEntry,
+  DetailedStatModifiers,
+  MasterBattleOptions,
+  MoveData,
+  NpcTrainer,
+  OneTapHitChecklist,
+  PendingEntryAbilityPrompt,
+  PendingReactionChoice,
+  PendingReactionPrompt,
+  PokeBallId,
+  PokemonInstance,
+  PokemonSpecies,
+  PokemonType,
+  SceneClock,
+  ScreenId,
+  StatModifiers,
+  StatusAilmentId,
+  TargetRedirectionEffect,
+  TurnTrackerState,
+  WeatherId,
+} from '../../types';
+import type {
+  BenchCandidateItem,
+  KoNpcPromptState,
+  LastCapturedWildInfo,
+  LocalCombatantGroup,
+  MasterArenaTabId,
+  MasterBannerToneStyle,
+  MoveFormulaPill,
+  RoomCombatantGroup,
+  VictoryCandidateState,
+  VictoryFormOverrides,
+} from './types';
+import type { useArenaCaptureAndEscape } from './useArenaCaptureAndEscape';
+import type { useArenaEndRound } from './useArenaEndRound';
+import type { useArenaTurnTracker } from './useArenaTurnTracker';
+
+type GameStoreState = ReturnType<typeof useGameStore.getState>;
+type RoomStoreState = ReturnType<typeof useRoomStore.getState>;
+type TurnTrackerHook = ReturnType<typeof useArenaTurnTracker>;
+type EndRoundHook = ReturnType<typeof useArenaEndRound>;
+type CaptureAndEscapeHook = ReturnType<typeof useArenaCaptureAndEscape>;
+
+export interface PendingPivotSwitchState {
+  side: 'attacker';
+  fromRefId: string;
+  fromNickname: string;
+  moveNameIt: string;
+  passesStatBoosts: boolean;
+  savedActionNumber: number;
+  savedModifiers: StatModifiers;
+  savedInit: InitiativeRollResult | null;
+  isBatonPass?: boolean;
+  batonPassPayload?: BatonPassPayload;
+  outgoingPokemonId?: string;
+}
+
+export interface PendingEmergencyPivotState {
+  side: 'attacker' | 'defender';
+  fromRefId: string;
+  pokemonId: string;
+  fromNickname: string;
+  savedActionNumber: number;
+  savedInit: InitiativeRollResult | null;
+}
+
+export interface LastMultiHitSummaryState {
+  moveName: string;
+  rows: Array<{
+    targetRefId: string;
+    targetName: string;
+    effectivenessLabel?: string;
+    effectivenessClass?: string;
+    outcomeText: string;
+    badgeText?: string;
+    isKo: boolean;
+  }>;
+  moxieGain: number;
+  redirectionNote?: string;
+}
+
+export interface MasterUiCtx {
+  // Props & core data
+  data: GameData;
+
+  // Game store & room store
+  trainer: GameStoreState['trainer'];
+  swapArenaCombatants: GameStoreState['swapArenaCombatants'];
+  setArenaActionNumber: GameStoreState['setArenaActionNumber'];
+  setArenaModifier: GameStoreState['setArenaModifier'];
+  applyArenaMoveStatChange: GameStoreState['applyArenaMoveStatChange'];
+  resetArenaModifiers: GameStoreState['resetArenaModifiers'];
+  clearCombatLog: GameStoreState['clearCombatLog'];
+  updateTrainer: GameStoreState['updateTrainer'];
+  addCaughtOrObtainedPokemon: GameStoreState['addCaughtOrObtainedPokemon'];
+  removeWildPokemon: GameStoreState['removeWildPokemon'];
+
+  roomPlayerId: RoomStoreState['playerId'];
+  swapRoomCombatants: RoomStoreState['swapRoomCombatants'];
+  setRoomActionNumber: RoomStoreState['setRoomActionNumber'];
+  setRoomModifier: RoomStoreState['setRoomModifier'];
+  applyRoomMoveStatChange: RoomStoreState['applyRoomMoveStatChange'];
+  resetRoomModifiers: RoomStoreState['resetRoomModifiers'];
+  clearRoomLog: RoomStoreState['clearRoomLog'];
+  addRoomCaughtPokemon: RoomStoreState['addRoomCaughtPokemon'];
+  removeRoomWild: RoomStoreState['removeRoomWild'];
+
+  // Active arena & room derived state
+  isLive: boolean;
+  activeDefenseMode: GameStoreState['defenseMode'];
+  activeWeather: WeatherId;
+  activeSceneClock: SceneClock;
+  activeArena: ArenaState;
+  masterBattleOptions: MasterBattleOptions;
+  activeBattlefield: BattlefieldState;
+  patchBattlefield: (patch: Partial<BattlefieldState>) => void;
+  patchMasterOptionsUnified: (patch: Partial<MasterBattleOptions>) => void;
+  masterArenaTab: MasterArenaTabId;
+  setMasterArenaTab: Dispatch<SetStateAction<MasterArenaTabId>>;
+  activeNpcRoster: NpcTrainer[];
+  roomCombatants: RoomCombatant[];
+  groupedRoomCombatants: RoomCombatantGroup[];
+  allLocalCombatants: PokemonInstance[];
+  groupedLocalCombatants: LocalCombatantGroup[];
+  attackerCombatant: RoomCombatant | null;
+  defenderCombatant: RoomCombatant | null;
+  attacker: PokemonInstance | null;
+  defender: PokemonInstance | null;
+  attackerRefId: string | null;
+  defenderRefId: string | null;
+  attackerSpecies: PokemonSpecies | undefined;
+  defenderSpecies: PokemonSpecies | undefined;
+
+  // Turn tracker & banners
+  activeTurnTracker: TurnTrackerState;
+  isTrackerAutoCounting: boolean;
+  sortedTurnEntries: CombatantTurnEntry[];
+  activeTurnEntry: CombatantTurnEntry | null;
+  attackerTurnEntry: CombatantTurnEntry | null;
+  pendingEntryAbilities: PendingEntryAbilityPrompt[];
+  victoryFormOverrides: VictoryFormOverrides | null;
+  setVictoryFormOverrides: Dispatch<SetStateAction<VictoryFormOverrides | null>>;
+  setLastCapturedWildInfo: Dispatch<SetStateAction<LastCapturedWildInfo | null>>;
+  activeNpcTrainer: NpcTrainer | null;
+  koNpcPrompt: KoNpcPromptState | null;
+  roomPlayersList: RoomPlayerEntry[];
+  defaultVictoryPlayerIds: string[];
+  victoryCandidate: VictoryCandidateState | null;
+  dismissedVictoryKey: string | null;
+  setDismissedVictoryKey: Dispatch<SetStateAction<string | null>>;
+  combatDisobedienceInfo: ReturnType<typeof getCombatDisobedienceInfo> | null;
+  effectiveAttackerActionNumber: number;
+  effectiveDefenderActionNumber: number;
+  canAdvanceCurrentTurn: boolean;
+  showCombatLogDrawer: boolean;
+  setShowCombatLogDrawer: Dispatch<SetStateAction<boolean>>;
+
+  // Combat roll & UI state
+  effectiveHoldBackHalf: boolean;
+  effectiveShieldActive: boolean;
+  effectiveExtraDice: number;
+  effectiveAttackerInit: InitiativeRollResult | null;
+  effectiveDefenderInit: InitiativeRollResult | null;
+  effectiveAccuracyResult: AccuracyRollResult | null;
+  effectiveReactionResult: ReactionResult | null;
+  effectiveDamageResult: DamageRollResult | null;
+  effectiveDamageApplied: boolean;
+  effectiveEffectsApplied: boolean;
+  effectiveBallId: PokeBallId;
+  effectiveThrowRollResult: RoomThrowRollResult | null;
+  effectiveCaptureResult: CaptureAttemptResult | null;
+  attackerIgnoredPain: number;
+  activeMoveId: string;
+  activeClashMoveId: string;
+  setClashMoveId: Dispatch<SetStateAction<string>>;
+  selectedMove: MoveData | undefined;
+  hitChecklist: OneTapHitChecklist;
+  setHitChecklist: Dispatch<SetStateAction<OneTapHitChecklist>>;
+  hitResolved: boolean;
+  setHitResolved: Dispatch<SetStateAction<boolean>>;
+  showHitExceptions: boolean;
+  setShowHitExceptions: Dispatch<SetStateAction<boolean>>;
+  setWillSpentForRoll: Dispatch<SetStateAction<boolean>>;
+  skipTwoTurnCharge: boolean;
+  setSkipTwoTurnCharge: Dispatch<SetStateAction<boolean>>;
+  overrideOutOfRange: boolean;
+  setOverrideOutOfRange: Dispatch<SetStateAction<boolean>>;
+  terrainRoundsLeft: number;
+  setTerrainRoundsLeft: Dispatch<SetStateAction<number>>;
+  screenRoundsLeft: Record<'attacker' | 'defender', Partial<Record<ScreenId, number>>>;
+  setScreenRoundsLeft: Dispatch<
+    SetStateAction<Record<'attacker' | 'defender', Partial<Record<ScreenId, number>>>>
+  >;
+  pendingPivotSwitch: PendingPivotSwitchState | null;
+  setPendingPivotSwitch: Dispatch<SetStateAction<PendingPivotSwitchState | null>>;
+  pendingEmergencyPivot: PendingEmergencyPivotState | null;
+  setPendingEmergencyPivot: Dispatch<SetStateAction<PendingEmergencyPivotState | null>>;
+  teraSelect: PokemonType;
+  setTeraSelect: Dispatch<SetStateAction<PokemonType>>;
+  useZMoveNext: boolean;
+  setUseZMoveNext: Dispatch<SetStateAction<boolean>>;
+  inflictTargetSide: Record<'attacker' | 'defender', StatusAilmentId>;
+  setInflictTargetSide: Dispatch<
+    SetStateAction<Record<'attacker' | 'defender', StatusAilmentId>>
+  >;
+  manualTargetIds: string[] | undefined;
+  setManualTargetIds: Dispatch<SetStateAction<string[] | undefined>>;
+  addAllyRefId: string;
+  setAddAllyRefId: Dispatch<SetStateAction<string>>;
+  addFoeRefId: string;
+  setAddFoeRefId: Dispatch<SetStateAction<string>>;
+  setMultiKoSelections: Dispatch<SetStateAction<Record<string, string>>>;
+  lastMultiHitSummary: LastMultiHitSummaryState | null;
+  setLastMultiHitSummary: Dispatch<SetStateAction<LastMultiHitSummaryState | null>>;
+  resolveHitBusy: boolean;
+  victoryBusy: boolean;
+  recruitBusy: boolean;
+  setRecruitBusy: Dispatch<SetStateAction<boolean>>;
+  recruitInFlightRef: MutableRefObject<boolean>;
+  entryAbilityBusyId: string | null;
+  multiKoBusy: boolean;
+  clashDamageApplied: boolean;
+
+  // Derived multi-battle & combat previews
+  combatantsById: Record<string, PokemonInstance | undefined>;
+  battleSides: ReturnType<typeof resolveBattleSides>;
+  scheduleBannerScroll: (elementId: string) => void;
+  activeRedirections: TargetRedirectionEffect[];
+  resolvedMoveTargets: ReturnType<typeof resolveMoveTargetsForBattle> | null;
+  activePendingReactions: PendingReactionPrompt[];
+  allyBenchCandidates: BenchCandidateItem[];
+  foeBenchCandidates: BenchCandidateItem[];
+  multiKoQueue: ReturnType<typeof buildMultiKoReplacementQueue>;
+  effectiveMultiKoSelections: Record<string, string>;
+  resolveAbilityNameIt: (abilityId: string) => string;
+  attackerDerived: ReturnType<typeof calculateDerivedStats> | null;
+  defenderDerived: ReturnType<typeof calculateDerivedStats> | null;
+  moveEffectivenessPreview:
+    | (ReturnType<typeof getMoveEffectivenessPreview> & {
+        bulletproofReduced: boolean;
+      })
+    | null;
+  selectedMoveFormulaPills: MoveFormulaPill[];
+  accuracyPreview: ReturnType<typeof calculateAccuracyPool> | null;
+  damagePreview: ReturnType<typeof calculateDamagePool> | null;
+  attackerHeldWarnings: string[];
+  emergencyPivotCandidates: Array<{ refId: string; pokemon: PokemonInstance }>;
+
+  // Core combat & battlefield helpers / handlers
+  mutateCombatantPokemon: (
+    targetRefOrId: string,
+    updater:
+      | Partial<PokemonInstance>
+      | ((prev: PokemonInstance) => PokemonInstance),
+  ) => void;
+  logCombatEvent: (kind: CombatLogEntry['kind'], text: string) => void;
+  patchLiveBattle: (patch: Partial<RoomLiveBattleState>) => void;
+  applyHeldBerryCheck: (
+    pokemon: PokemonInstance,
+    species: PokemonSpecies | undefined,
+  ) => { pokemon: PokemonInstance; logText: string | null };
+  resolveTrainerEntryHp: (entry: CombatantTurnEntry) => number;
+  resolveCombatantByRef: (refId: string | null) => PokemonInstance | null;
+  clearActivePendingReaction: () => void;
+  resolveActivePendingReaction: (resolution: {
+    status?: 'resolved' | 'dismissed';
+    choice?: PendingReactionChoice;
+    summary?: string;
+  }) => void;
+  handleStartBattleRollInitiatives: () => void;
+  handleApplyPendingEntryAbility: (promptId: string) => Promise<void>;
+  handleDismissPendingEntryAbility: (promptId: string) => void;
+  handleDeployNpcReplacement: (
+    npcTrainer: NpcTrainer,
+    nextPokemon: PokemonInstance,
+    side: 'attacker' | 'defender',
+    replacedRefIdOverride?: string | null,
+  ) => Promise<void>;
+  handleCompleteBattleWithRewards: (
+    payload: CompleteBattleWithRewardsPayload,
+    victoryKeyToDismiss?: string | null,
+  ) => Promise<void>;
+  handleChangeBattleFormat: (nextFormat: BattleFormat) => void;
+  handleAddSlotToSide: (side: BattleSide, refId: string) => void;
+  handleRemoveSlotFromSide: (side: BattleSide, refId: string) => void;
+  handleSelectSlotAsAttacker: (refId: string) => void;
+  handleToggleManualTarget: (refId: string) => void;
+  handleQuickResolveParallelReaction: (
+    prompt: PendingReactionPrompt,
+    action: 'evasion' | 'take_hit' | 'shield',
+  ) => void;
+  handleClearParallelReactions: () => void;
+  handleDeployAllMultiKoReplacements: () => Promise<void>;
+  handleSwitchCombatant: (
+    side: 'attacker' | 'defender',
+    nextId: string | null,
+    options?: {
+      isPivot?: boolean;
+      passesStatBoosts?: boolean;
+      savedActionNumber?: number;
+      savedModifiers?: StatModifiers;
+      savedInit?: InitiativeRollResult | null;
+      pivotMoveNameIt?: string;
+      isBatonPass?: boolean;
+      batonPassPayload?: BatonPassPayload;
+      outgoingPokemonId?: string;
+    },
+  ) => Promise<void>;
+  handleCompleteEmergencyPivot: (nextRefId: string) => void;
+  handleResetEncounterUnified: () => void;
+  handleSpendWillForPain: () => void;
+  handleRollAccuracy: (
+    alsoRollDamage: boolean,
+    opts?: {
+      forceReleaseTwoTurn?: boolean;
+      moveOverride?: MoveData;
+      attackerOverride?: PokemonInstance;
+    },
+  ) => void;
+  handleRollDamageOnly: () => void;
+  handleReaction: (kind: 'evasion' | 'clash') => ReactionResult | null;
+  handleUseDefenderReactionMove: (rm: MoveData) => string | null;
+  handleApplyClashDamage: () => void;
+  handleResolveHitOneTap: () => Promise<void>;
+  handleApplyDamage: () => void;
+  handleApplyMoveEffects: () => Promise<void>;
+
+  // Hook returns: useArenaTurnTracker
+  addCombatantRefId: TurnTrackerHook['addCombatantRefId'];
+  setAddCombatantRefId: TurnTrackerHook['setAddCombatantRefId'];
+  switchLimitWarning: TurnTrackerHook['switchLimitWarning'];
+  setSwitchLimitWarning: TurnTrackerHook['setSwitchLimitWarning'];
+  hpByRefId: TurnTrackerHook['hpByRefId'];
+  nextTurnPreview: TurnTrackerHook['nextTurnPreview'];
+  handleToggleTrickRoom: TurnTrackerHook['handleToggleTrickRoom'];
+  handleToggleFreeplayPause: TurnTrackerHook['handleToggleFreeplayPause'];
+  handleAddCombatantToTracker: TurnTrackerHook['handleAddCombatantToTracker'];
+  handleRemoveCombatantFromTracker: TurnTrackerHook['handleRemoveCombatantFromTracker'];
+  handleAdjustTrackerActions: TurnTrackerHook['handleAdjustTrackerActions'];
+  handleDelayActiveTurn: TurnTrackerHook['handleDelayActiveTurn'];
+  handleJumpToTurn: TurnTrackerHook['handleJumpToTurn'];
+  incrementCombatantActions: TurnTrackerHook['incrementCombatantActions'];
+
+  // Hook returns: useArenaEndRound
+  handleEndRound: EndRoundHook['handleEndRound'];
+  handleCompleteTurn: EndRoundHook['handleCompleteTurn'];
+  handleConsumeBlockingStatusAndAdvance: EndRoundHook['handleConsumeBlockingStatusAndAdvance'];
+
+  // Hook returns: useArenaCaptureAndEscape
+  isNight: CaptureAndEscapeHook['isNight'];
+  inCave: CaptureAndEscapeHook['inCave'];
+  inWater: CaptureAndEscapeHook['inWater'];
+  hasCaptureEnvOverride: CaptureAndEscapeHook['hasCaptureEnvOverride'];
+  setIsNightOverride: CaptureAndEscapeHook['setIsNightOverride'];
+  setInCaveOverride: CaptureAndEscapeHook['setInCaveOverride'];
+  setInWaterOverride: CaptureAndEscapeHook['setInWaterOverride'];
+  consumeBallFromBag: CaptureAndEscapeHook['consumeBallFromBag'];
+  setConsumeBallFromBag: CaptureAndEscapeHook['setConsumeBallFromBag'];
+  addedCaughtMsg: CaptureAndEscapeHook['addedCaughtMsg'];
+  setAddedCaughtMsg: CaptureAndEscapeHook['setAddedCaughtMsg'];
+  addCaughtBusy: CaptureAndEscapeHook['addCaughtBusy'];
+  ballFetchMsg: CaptureAndEscapeHook['ballFetchMsg'];
+  captureParams: CaptureAndEscapeHook['captureParams'];
+  escapeMasterOverride: CaptureAndEscapeHook['escapeMasterOverride'];
+  setEscapeMasterOverride: CaptureAndEscapeHook['setEscapeMasterOverride'];
+  lastWildEscapeResult: CaptureAndEscapeHook['lastWildEscapeResult'];
+  handleRollTrainerThrow: CaptureAndEscapeHook['handleRollTrainerThrow'];
+  handleAttemptCapture: CaptureAndEscapeHook['handleAttemptCapture'];
+  handleAddCaughtToTeam: CaptureAndEscapeHook['handleAddCaughtToTeam'];
+  handleAttemptWildEscape: CaptureAndEscapeHook['handleAttemptWildEscape'];
+  handleRollCombatDisobedience: CaptureAndEscapeHook['handleRollCombatDisobedience'];
+
+  // Master banner & reaction admin helpers
+  masterTurnBanner: ReturnType<typeof resolveArenaTurnBannerState>;
+  masterBannerTone: MasterBannerToneStyle;
+  isMasterViewAdmin: boolean;
+  isMasterPromptDefenderNpcOrWild: (prompt: PendingReactionPrompt) => boolean;
+  resolveMasterOwnerLabel: (ownerId?: string, refId?: string) => string | null;
+  trickRoomActive: boolean;
+  effectiveSceneIgnoredPain: Record<string, number>;
+}
+
+export interface CombatantCardProps {
+  side: 'attacker' | 'defender';
+  pkmn: PokemonInstance | null;
+  combatantRefId: string | null;
+  ownerLabel: string | null;
+  derived: ReturnType<typeof calculateDerivedStats> | null;
+  initRoll: InitiativeRollResult | null;
+  actionNumber: number;
+  modifiers: StatModifiers;
+  modifierChannels?: DetailedStatModifiers;
+  ctx: MasterUiCtx;
+}

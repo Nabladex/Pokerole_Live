@@ -1,0 +1,442 @@
+import { Sparkles } from 'lucide-react';
+import { hasAbility } from '../../engine';
+import { getHeldItemBattleMetadata } from '../../engine/heldItems';
+import type { WeatherId } from '../../types';
+import {
+  D6SuccessIcon,
+  MoveCategoryIcon,
+  WillShieldIcon,
+} from '../icons';
+import type { PlayerArenaViewProps } from './types';
+import { MODIFIER_KEYS } from './helpers';
+import type { PlayerArenaCtx } from './usePlayerArenaController';
+
+export function ActionsMenuPanel({
+  p,
+  ctx,
+}: {
+  p: PlayerArenaViewProps;
+  ctx: PlayerArenaCtx;
+}) {
+  const {
+    panel,
+    isLiveNonMaster,
+    controlsAttacker,
+    isSelectedMoveNeverMiss,
+    reactionMoveEntries,
+    pain,
+    canReact,
+    hasParallelPendingReactionsToResolve,
+  } = ctx;
+
+  return (
+    <>
+        {panel === 'actions' && (
+          <div className="pr-card space-y-2.5 p-3">
+            <div className="grid grid-cols-2 gap-2">
+              {!hasParallelPendingReactionsToResolve && (
+                <>
+                  <button
+                    type="button"
+                    disabled={!canReact || isSelectedMoveNeverMiss}
+                    onClick={() => p.onReaction('evasion')}
+                    className="inline-flex min-h-12 items-center justify-center gap-1.5 rounded-xl border-2 border-[var(--pr-accent-sky)]/55 bg-[var(--pr-accent-sky)]/12 px-2 text-sm font-bold text-[var(--pr-accent-sky)] transition-colors hover:bg-[var(--pr-accent-sky)]/20 disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    <D6SuccessIcon size={15} className="shrink-0" />
+                    Schiva
+                  </button>
+                  <button
+                    type="button"
+                    disabled={
+                      !canReact || !p.hasClashMove || isSelectedMoveNeverMiss
+                    }
+                    onClick={() => p.onReaction('clash')}
+                    className="inline-flex min-h-12 items-center justify-center gap-1.5 rounded-xl border-2 border-[var(--pr-accent-violet)]/55 bg-[var(--pr-accent-violet)]/12 px-2 text-sm font-bold text-[var(--pr-accent-violet)] transition-colors hover:bg-[var(--pr-accent-violet)]/20 disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    <D6SuccessIcon size={15} className="shrink-0" />
+                    Contrasta
+                  </button>
+                </>
+              )}
+              {reactionMoveEntries.map((entry) => (
+                <button
+                  key={`${entry.side}:${entry.move.id}`}
+                  type="button"
+                  disabled={Boolean(entry.targetImmune)}
+                  title={entry.immuneReason}
+                  onClick={() => p.onUseReactionMove(entry.side, entry.move)}
+                  className={`min-h-12 rounded-xl border-2 px-2 text-xs font-bold transition-colors ${
+                    entry.targetImmune
+                      ? 'cursor-not-allowed border-[var(--pr-border)] bg-[var(--pr-surface-inset)] text-[var(--pr-text-muted)] opacity-65'
+                      : 'border-[var(--pr-accent-teal)]/55 bg-[var(--pr-accent-teal)]/12 text-[var(--pr-accent-teal)] hover:bg-[var(--pr-accent-teal)]/20'
+                  }`}
+                >
+                  <span className="inline-flex flex-wrap items-center justify-center gap-1">
+                    <MoveCategoryIcon
+                      category={entry.move.category}
+                      size={13}
+                      className="shrink-0"
+                    />
+                    <span>Reazione: {entry.move.nameIt}</span>
+                    {entry.priorityTag && (
+                      <span className="rounded border border-[var(--pr-accent-violet)]/45 bg-[var(--pr-accent-violet)]/14 px-1 py-0.5 text-[9px] font-bold text-[var(--pr-accent-violet)]">
+                        [{entry.priorityTag}]
+                      </span>
+                    )}
+                  </span>
+                  {entry.targetImmune ? (
+                    <span className="block truncate text-[10px] font-normal text-[var(--pr-accent-gold)]">
+                      Buio immune a Burla
+                    </span>
+                  ) : (
+                    p.attacker &&
+                    p.defender &&
+                    p.attackerRefId !== p.defenderRefId && (
+                      <span className="block truncate text-[10px] font-normal text-[var(--pr-text-muted)]">
+                        {entry.ownerName}
+                      </span>
+                    )
+                  )}
+                </button>
+              ))}
+              <button
+                type="button"
+                disabled={
+                  !controlsAttacker ||
+                  pain === 0 ||
+                  !p.attacker ||
+                  p.attacker.currentWill <= 0
+                }
+                onClick={p.onSpendWill}
+                className="inline-flex min-h-12 items-center justify-center gap-1.5 rounded-xl border-2 border-[var(--pr-accent-violet)]/55 bg-[var(--pr-accent-violet)]/12 px-2 text-sm font-bold text-[var(--pr-accent-violet)] transition-colors hover:bg-[var(--pr-accent-violet)]/20 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                <WillShieldIcon size={15} className="shrink-0" />
+                Resisti al Dolore (PV)
+              </button>
+              <button
+                type="button"
+                disabled={!controlsAttacker || !p.attacker}
+                onClick={() => p.onRollInitiative('attacker')}
+                className="inline-flex min-h-12 items-center justify-center gap-1.5 rounded-xl border-2 border-[var(--pr-accent-gold)]/55 bg-[var(--pr-accent-gold)]/12 px-2 text-sm font-bold text-[var(--pr-accent-gold)] transition-colors hover:bg-[var(--pr-accent-gold)]/20 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                <D6SuccessIcon size={15} className="shrink-0" />
+                Tira Iniziativa
+                {p.attackerInit ? (
+                  <span className="font-mono-num">
+                    ({p.attackerInit.total})
+                  </span>
+                ) : (
+                  ''
+                )}
+              </button>
+              {!isLiveNonMaster && (
+                <button
+                  type="button"
+                  onClick={p.onEndRound}
+                  className="pr-btn-secondary font-display col-span-2 min-h-12 text-sm font-extrabold"
+                >
+                  Fine Round{' '}
+                  <span className="font-mono-num">{p.arena.round}</span>
+                </button>
+              )}
+            </div>
+
+            {p.onAttemptWildEscape &&
+              (() => {
+                const hasRunAway = Boolean(
+                  p.attacker &&
+                    hasAbility(p.attacker, 'run-away', 'fugafacile'),
+                );
+                const hasSmokeBall = Boolean(
+                  p.attacker &&
+                    !p.attacker.itemKnockedOff &&
+                    getHeldItemBattleMetadata(
+                      p.attacker.heldItem,
+                      p.data.itemsMap,
+                    ).smokeBallGuaranteedEscape,
+                );
+                const trappedRounds = p.attacker?.trappedRounds ?? 0;
+                const isTrappedBlocked = trappedRounds > 0 && !hasRunAway;
+
+                return (
+                  <div className="pr-panel-inset space-y-2 p-3 text-xs">
+                    {p.isNpcBattle ? (
+                      <div className="rounded-lg border border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/12 px-2.5 py-1.5 text-[11px] font-semibold text-[var(--pr-accent-crimson)]">
+                        🚫 Fuga non disponibile nelle sfide contro un Allenatore
+                      </div>
+                    ) : (
+                      <>
+                        {(hasRunAway || (hasSmokeBall && !isTrappedBlocked)) && (
+                          <div className="rounded-lg border border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-accent-emerald)]/14 px-2.5 py-1 text-[11px] font-bold text-[var(--pr-accent-emerald)]">
+                            ✨ Fuga automatica attiva (
+                            {hasRunAway ? 'Fugafacile' : 'Palla Fumo'})
+                          </div>
+                        )}
+                        {trappedRounds > 0 && (
+                          <div className="rounded-lg border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/14 px-2.5 py-1 text-[11px] font-semibold text-[var(--pr-accent-gold)]">
+                            ⚠️ {p.attacker?.nickname ?? 'Il Pokémon'} è
+                            Intrappolato ({trappedRounds}R)
+                            {hasRunAway
+                              ? ' — Fugafacile ignora l’intrappolamento.'
+                              : ': la fuga fallirà senza Fugafacile.'}
+                          </div>
+                        )}
+                      </>
+                    )}
+
+                    <button
+                      type="button"
+                      disabled={
+                        !controlsAttacker ||
+                        Boolean(p.isNpcBattle) ||
+                        !p.attacker ||
+                        !p.defender ||
+                        isTrappedBlocked
+                      }
+                      onClick={p.onAttemptWildEscape}
+                      className="pr-btn-secondary min-h-11 w-full px-3 text-sm font-bold"
+                    >
+                      <D6SuccessIcon size={15} className="shrink-0" />
+                      🏃 Tenta Fuga
+                    </button>
+
+                    {p.lastWildEscapeResult && !p.isNpcBattle && (
+                      <div
+                        role="region"
+                        aria-label="Esito tentativo di fuga"
+                        className={`space-y-2 rounded-lg border px-2.5 py-2 text-[11px] font-semibold ${
+                          p.lastWildEscapeResult.escaped
+                            ? 'border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-accent-emerald)]/14 text-[var(--pr-accent-emerald)]'
+                            : 'border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/12 text-[var(--pr-accent-crimson)]'
+                        }`}
+                      >
+                        <p>{p.lastWildEscapeResult.summaryText}</p>
+                        {!p.isLive &&
+                          p.lastWildEscapeResult.escaped &&
+                          p.onCleanArenaAfterEscape && (
+                            <button
+                              type="button"
+                              onClick={p.onCleanArenaAfterEscape}
+                              className="min-h-9 w-full rounded-lg bg-[var(--pr-accent-emerald)] px-3 text-xs font-extrabold text-[var(--pr-on-emerald)] transition-opacity hover:opacity-90"
+                            >
+                              🧹 Pulisci Arena dopo Fuga
+                            </button>
+                          )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
+          </div>
+        )}
+    </>
+  );
+}
+
+export function AdvancedOptionsDisclosure({
+  p,
+  ctx,
+}: {
+  p: PlayerArenaViewProps;
+  ctx: PlayerArenaCtx;
+}) {
+  const {
+    isLiveNonMaster,
+    isRefOwnedByLocalPlayer,
+    attackerSlotLabel,
+    defenderSlotLabel,
+  } = ctx;
+
+  // Modificatori & Opzioni Avanzate: chiuso di default
+  return (
+    <details className="advanced-disclosure pr-card">
+          <summary className="flex min-h-12 cursor-pointer items-center gap-2 px-4 text-sm font-semibold text-[var(--pr-text)]">
+            <Sparkles
+              className="h-4 w-4 text-[var(--pr-accent-gold)]"
+              aria-hidden="true"
+            />
+            Modificatori &amp; Opzioni Avanzate
+          </summary>
+          <div className="space-y-4 border-t border-[var(--pr-border)] p-4 text-xs">
+            {!isLiveNonMaster && (
+              <>
+                <label className="flex items-center justify-between gap-3 text-[var(--pr-text-muted)]">
+                  <span className="font-semibold text-[var(--pr-text)]">
+                    Meteo
+                  </span>
+                  <select
+                    value={p.activeWeather}
+                    onChange={(e) => p.onWeather(e.target.value as WeatherId)}
+                    className="pr-input min-h-10 !w-auto min-w-[140px]"
+                  >
+                    <option value="none">Normale</option>
+                    <option value="sunny">Sole</option>
+                    <option value="rain">Pioggia</option>
+                    <option value="sandstorm">Terrempesta</option>
+                    <option value="hail">Grandine</option>
+                  </select>
+                </label>
+
+                <div className="flex flex-wrap items-center gap-4 text-[var(--pr-text)]">
+                  <label className="flex min-h-10 items-center gap-2">
+                    <input
+                      type="checkbox"
+                      checked={p.holdBackHalf}
+                      onChange={(e) =>
+                        p.onPatchBattle({ holdBackHalf: e.target.checked })
+                      }
+                      className="h-4 w-4 rounded accent-[var(--pr-accent-crimson)]"
+                    />
+                    Trattieni i colpi
+                  </label>
+                  <label className="flex min-h-10 items-center gap-2">
+                    <input
+                      type="checkbox"
+                      checked={p.shieldActive}
+                      onChange={(e) =>
+                        p.onPatchBattle({ shieldActive: e.target.checked })
+                      }
+                      className="h-4 w-4 rounded accent-[var(--pr-accent-crimson)]"
+                    />
+                    Protezione attiva
+                  </label>
+                  <label className="flex items-center gap-2">
+                    Dadi extra
+                    <input
+                      type="number"
+                      min={0}
+                      max={10}
+                      value={p.extraDice}
+                      onChange={(e) => {
+                        const parsed = Number(e.target.value);
+                        const clamped = Number.isFinite(parsed)
+                          ? Math.max(0, Math.min(10, Math.trunc(parsed)))
+                          : 0;
+                        p.onPatchBattle({ extraDice: clamped });
+                      }}
+                      className="pr-input font-mono-num min-h-10 !w-16"
+                    />
+                  </label>
+                </div>
+              </>
+            )}
+
+            {(() => {
+              const editableSides = (['attacker', 'defender'] as const).filter(
+                (side) =>
+                  !isLiveNonMaster ||
+                  (side === 'attacker'
+                    ? isRefOwnedByLocalPlayer(p.attackerRefId)
+                    : isRefOwnedByLocalPlayer(p.defenderRefId)),
+              );
+              if (editableSides.length === 0) {
+                return (
+                  <p className="text-[var(--pr-text-muted)]">
+                    Nessun modificatore modificabile per i tuoi Pokémon
+                    attualmente in campo.
+                  </p>
+                );
+              }
+              return editableSides.map((side) => {
+                const mods =
+                  side === 'attacker'
+                    ? p.arena.attackerModifiers
+                    : p.arena.defenderModifiers;
+                const actionNumber =
+                  side === 'attacker'
+                    ? p.arena.attackerActionNumber
+                    : p.arena.defenderActionNumber;
+                const sideLabel =
+                  side === 'attacker' ? attackerSlotLabel : defenderSlotLabel;
+                return (
+                  <div key={side} className="space-y-2">
+                    <div className="flex items-center justify-between">
+                      <h3 className="font-display font-bold text-[var(--pr-text)]">
+                        {sideLabel}
+                      </h3>
+                      <button
+                        type="button"
+                        onClick={() => p.onResetModifiers(side)}
+                        className="min-h-8 px-2 text-[var(--pr-text-muted)] underline hover:text-[var(--pr-text)]"
+                      >
+                        Azzera
+                      </button>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1">
+                      <span className="mr-1 text-[var(--pr-text-muted)]">
+                        Azione:
+                      </span>
+                      {[1, 2, 3, 4, 5].map((n) => (
+                        <button
+                          key={n}
+                          type="button"
+                          aria-pressed={actionNumber === n}
+                          onClick={() => p.onActionNumber(side, n)}
+                          className={`font-mono-num min-h-9 min-w-9 rounded-md border text-xs font-semibold transition-colors ${
+                            actionNumber === n
+                              ? 'border-[var(--pr-accent-crimson)] bg-[var(--pr-accent-crimson)] text-white'
+                              : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]'
+                          }`}
+                        >
+                          {n}ª
+                        </button>
+                      ))}
+                    </div>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {MODIFIER_KEYS.map(({ key, label }) => {
+                        const val = mods[key] ?? 0;
+                        return (
+                          <div
+                            key={key}
+                            className="pr-panel-inset flex flex-col items-center py-1"
+                          >
+                            <span className="text-[10px] font-semibold text-[var(--pr-text-muted)]">
+                              {label}
+                            </span>
+                            <div className="flex items-center gap-1">
+                              <button
+                                type="button"
+                                disabled={val <= -6}
+                                aria-label={`Riduci ${label} di ${sideLabel}`}
+                                onClick={() =>
+                                  p.onModifier(
+                                    side,
+                                    key,
+                                    Math.max(-6, Math.min(6, val - 1)),
+                                  )
+                                }
+                                className="h-8 w-8 rounded border border-[var(--pr-border)] bg-[var(--pr-surface-alt)] font-bold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)] disabled:cursor-not-allowed disabled:opacity-40"
+                              >
+                                −
+                              </button>
+                              <span className="font-mono-num w-6 text-center font-bold text-[var(--pr-text)]">
+                                {val > 0 ? `+${val}` : val}
+                              </span>
+                              <button
+                                type="button"
+                                disabled={val >= 6}
+                                aria-label={`Aumenta ${label} di ${sideLabel}`}
+                                onClick={() =>
+                                  p.onModifier(
+                                    side,
+                                    key,
+                                    Math.max(-6, Math.min(6, val + 1)),
+                                  )
+                                }
+                                className="h-8 w-8 rounded border border-[var(--pr-border)] bg-[var(--pr-surface-alt)] font-bold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)] disabled:cursor-not-allowed disabled:opacity-40"
+                              >
+                                +
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              });
+            })()}
+          </div>
+        </details>
+  );
+}

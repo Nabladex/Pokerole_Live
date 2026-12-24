@@ -1,0 +1,347 @@
+import { SOFT_MAX_ACTIONS_PER_ROUND, STATUS_LABELS_IT, calculateDerivedStats } from '../../engine';
+import { PokemonSprite } from '../PokemonSprite';
+import { RankBadge } from '../RankBadge';
+import { TypeBadge } from '../TypeBadge';
+import { HpHeartIcon, PokeballIcon, StatusIcon } from '../icons';
+import { hpFillColor } from './helpers';
+import { Dices, Play, Swords, Trash2 } from 'lucide-react';
+import type { MasterTabCtx } from './useMasterTabController';
+
+export type WildSavedPanelProps = Pick<
+  MasterTabCtx,
+  | 'activeArena'
+  | 'activeDefenseMode'
+  | 'activeTurnTracker'
+  | 'activeWildRoster'
+  | 'data'
+  | 'deployMultiFormationToArena'
+  | 'deployTwoAlliesToArena'
+  | 'handleDeleteWild'
+  | 'handleSendWildToArena'
+  | 'isActionBusy'
+  | 'isLive'
+  | 'livingParticipantPokemonCount'
+  | 'livingWildRoster'
+  | 'runBusyAction'
+  | 'setActiveTab'
+  | 'sortedTurnEntries'
+>;
+
+export function WildSavedPanel({
+  activeArena,
+  activeDefenseMode,
+  activeTurnTracker,
+  activeWildRoster,
+  data,
+  deployMultiFormationToArena,
+  deployTwoAlliesToArena,
+  handleDeleteWild,
+  handleSendWildToArena,
+  isActionBusy,
+  isLive,
+  livingParticipantPokemonCount,
+  livingWildRoster,
+  runBusyAction,
+  setActiveTab,
+  sortedTurnEntries,
+}: WildSavedPanelProps) {
+  return (
+    <>
+      {/* Saved Wild Encounters */}
+      <section
+        aria-label="Incontri selvatici salvati"
+        className="pr-card space-y-3 p-4 sm:p-5"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="font-display flex items-center gap-2 text-base font-bold text-[var(--pr-text)]">
+            <PokeballIcon
+              size={16}
+              className="text-[var(--pr-accent-emerald)]"
+            />
+            <span>
+              {isLive
+                ? `Selvatici nella Stanza (${activeWildRoster.length})`
+                : `Incontri Selvatici in Sessione (${activeWildRoster.length})`}
+            </span>
+          </h2>
+          <div className="flex flex-wrap items-center gap-2">
+            {!isLive && livingParticipantPokemonCount >= 2 && (
+              <button
+                type="button"
+                disabled={isActionBusy('deploy-two-allies')}
+                onClick={() => void deployTwoAlliesToArena()}
+                className="pr-btn-secondary px-2.5 py-1 text-xs disabled:opacity-50"
+              >
+                <PokeballIcon
+                  size={13}
+                  className="text-[var(--pr-accent-sky)]"
+                />
+                <span>Schiera 2 Alleati (2v2)</span>
+              </button>
+            )}
+            {livingWildRoster.length >= 2 && (
+              <button
+                type="button"
+                disabled={isActionBusy('saved-horde-deploy')}
+                onClick={() => {
+                  const batch = livingWildRoster.slice(0, 5);
+                  void runBusyAction('saved-horde-deploy', async () => {
+                    await deployMultiFormationToArena({
+                      foePokemons: batch,
+                      battleFormat: batch.length >= 3 ? 'horde' : '2v2',
+                    });
+                  });
+                }}
+                className="pr-btn-primary px-2.5 py-1 text-xs disabled:opacity-50"
+              >
+                <Swords className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>
+                  Schiera Selvatici come Orda (
+                  {Math.min(livingWildRoster.length, 5)})
+                </span>
+              </button>
+            )}
+          </div>
+        </div>
+
+        {activeWildRoster.length === 0 ? (
+          <p className="text-xs text-[var(--pr-text-muted)]">
+            Nessun Pokémon selvatico salvato. Genera un Pokémon qui sopra e
+            invialo in Arena o salvalo.
+          </p>
+        ) : (
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {activeWildRoster.map((wild) => {
+              const sp = data.speciesMap[wild.speciesId];
+              if (!sp) {
+                return (
+                  <div
+                    key={wild.instanceId}
+                    className="pr-panel-inset flex flex-col justify-between gap-3 border border-[var(--pr-accent-crimson)]/40 p-3.5"
+                  >
+                    <div className="space-y-1">
+                      <div className="font-display truncate text-sm font-bold text-[var(--pr-text)]">
+                        {wild.nickname}
+                      </div>
+                      <p className="text-xs font-medium text-[var(--pr-accent-crimson)]">
+                        Specie mancante nel Pokédex ({wild.speciesId}).
+                      </p>
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <RankBadge rank={wild.rank} />
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteWild(wild.instanceId)}
+                        aria-label={`Elimina ${wild.nickname}`}
+                        className="inline-flex items-center gap-1 rounded-lg border border-red-500/40 bg-red-500/10 px-2.5 py-1 text-xs font-semibold text-[var(--pr-accent-crimson)] hover:bg-red-500/20"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Elimina</span>
+                      </button>
+                    </div>
+                  </div>
+                );
+              }
+              const stats = calculateDerivedStats(wild, sp, activeDefenseMode);
+              const hpPct =
+                stats.maxHp > 0
+                  ? Math.max(0, Math.min(100, (wild.currentHp / stats.maxHp) * 100))
+                  : 0;
+              return (
+                <div
+                  key={wild.instanceId}
+                  className="pr-panel-inset flex flex-col justify-between gap-3 p-3.5"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <PokemonSprite
+                        species={sp}
+                        typeChart={data.typeChart}
+                        size="sm"
+                      />
+                      <div className="min-w-0">
+                        <div className="font-display truncate text-sm font-bold text-[var(--pr-text)]">
+                          {wild.nickname}
+                        </div>
+                        <div className="mt-1 flex flex-wrap gap-1">
+                          {sp.types.map((t) => (
+                            <TypeBadge
+                              key={t}
+                              type={t}
+                              typeChart={data.typeChart}
+                              size="sm"
+                            />
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+                    <RankBadge rank={wild.rank} />
+                  </div>
+
+                  {(wild.statuses ?? []).length > 0 && (
+                    <div className="flex flex-wrap items-center gap-1">
+                      {(wild.statuses ?? []).map((st) => (
+                        <span
+                          key={st.id}
+                          className="inline-flex items-center gap-1 rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-gold)]"
+                        >
+                          <StatusIcon status={st.id} size={12} />
+                          <span>{STATUS_LABELS_IT[st.id] ?? st.id}</span>
+                        </span>
+                      ))}
+                    </div>
+                  )}
+
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between text-xs text-[var(--pr-text-muted)]">
+                      <span className="font-mono-num inline-flex items-center gap-1 font-semibold text-[var(--pr-text)]">
+                        <HpHeartIcon
+                          size={12}
+                          className="text-[var(--pr-accent-crimson)]"
+                        />
+                        <span>
+                          PS {wild.currentHp}/{stats.maxHp}
+                        </span>
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          disabled={isActionBusy(`wild-arena:${wild.instanceId}`)}
+                          onClick={() => void handleSendWildToArena(wild)}
+                          className="pr-btn-primary px-2.5 py-1 text-xs disabled:opacity-50"
+                        >
+                          <Swords className="h-3 w-3" aria-hidden="true" />
+                          <span>Arena</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isActionBusy(`wild-del:${wild.instanceId}`)}
+                          onClick={() => void handleDeleteWild(wild.instanceId)}
+                          aria-label={`Elimina ${wild.nickname}`}
+                          className="pr-btn-secondary p-1 text-[var(--pr-text-muted)] hover:text-[var(--pr-accent-crimson)] disabled:opacity-50"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                        </button>
+                      </div>
+                    </div>
+                    <div className="pr-hp-track">
+                      <div
+                        className="pr-hp-fill"
+                        style={{
+                          width: `${hpPct}%`,
+                          backgroundColor: hpFillColor(hpPct),
+                        }}
+                      />
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
+      {/* Multi-Combatant Initiative Tracker (allineato a activeArena.turnTracker) */}
+      <section
+        aria-label="Tracker Iniziativa Multi-Combattente"
+        className="space-y-3 rounded-2xl border border-[var(--pr-border)] bg-[var(--pr-surface)] p-5"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="flex items-center gap-2 text-base font-bold text-[var(--pr-text)]">
+              <Dices className="h-4 w-4 text-[var(--pr-accent-gold)]" aria-hidden="true" />
+              <span>Tracker Iniziativa &amp; Ordine Turni</span>
+              <span className="font-mono-num rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-2 py-0.5 text-[11px] font-bold text-[var(--pr-accent-gold)]">
+                Round {activeTurnTracker.active ? activeTurnTracker.round : activeArena.round}
+              </span>
+              {activeTurnTracker.freeplayPaused && (
+                <span className="rounded-md border border-amber-400/50 bg-amber-500/20 px-2 py-0.5 text-[10px] font-bold text-[var(--pr-accent-gold)]">
+                  Pausa Roleplay
+                </span>
+              )}
+            </h2>
+            <p className="text-xs text-[var(--pr-text-muted)]">
+              Stato in lettura sincronizzato con la Barra Turni dell&apos;Arena
+              {isLive ? ' (Live)' : ''}.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setActiveTab('arena')}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-bold text-slate-950 hover:bg-amber-400"
+          >
+            <Play className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Gestisci Barra Turni in Arena</span>
+          </button>
+        </div>
+
+        {!activeTurnTracker.active || sortedTurnEntries.length === 0 ? (
+          <p className="text-xs text-[var(--pr-text-subtle)]">
+            Nessun tracker turni attivo. Apri l&apos;Arena e premi &quot;Avvia
+            Lotta / Tira Iniziative&quot; per generare l&apos;ordine di turno.
+          </p>
+        ) : (
+          <ol className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            {sortedTurnEntries.map((entry, idx) => {
+              const isCurrent =
+                entry.refId === activeTurnTracker.activeTurnRefId;
+              return (
+                <li
+                  key={entry.refId}
+                  className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs ${
+                    isCurrent
+                      ? 'border-emerald-400 bg-emerald-500/15 text-[var(--pr-accent-emerald)]'
+                      : entry.turnCompleted
+                        ? 'border-[var(--pr-border)] bg-[var(--pr-surface-inset)] text-[var(--pr-text-muted)]'
+                        : 'border-[var(--pr-border)] bg-[var(--pr-surface-inset)] text-[var(--pr-text)]'
+                  }`}
+                >
+                  <div className="min-w-0 space-y-0.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="font-mono-num font-bold text-[var(--pr-accent-gold)]">
+                        #{idx + 1}
+                      </span>
+                      <span className="truncate font-bold">
+                        {entry.displayName}
+                      </span>
+                      {isCurrent && (
+                        <span className="rounded bg-emerald-500 px-1.5 py-0.5 text-[10px] font-bold text-slate-950">
+                          DI TURNO
+                        </span>
+                      )}
+                      {!isCurrent && entry.turnCompleted && (
+                        <span className="rounded bg-[var(--pr-surface-alt)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-text-muted)]">
+                          Ha agito
+                        </span>
+                      )}
+                      {!entry.turnCompleted && entry.delayed && (
+                        <span className="rounded bg-amber-500/25 px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-gold)]">
+                          Ritardato
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-2 text-[11px] text-[var(--pr-text-muted)]">
+                      <span>
+                        {entry.side === 'foes' ? 'Nemico / Selvatico' : 'Squadra'}
+                      </span>
+                      <span className="font-mono-num text-[var(--pr-accent-sky)]">
+                        Azioni {entry.actionsUsed}/{SOFT_MAX_ACTIONS_PER_ROUND}
+                      </span>
+                    </div>
+                  </div>
+                  <div className="text-right">
+                    <span className="font-mono-num rounded-md bg-[var(--pr-surface)] px-2 py-1 text-sm font-bold text-[var(--pr-accent-gold)]">
+                      {entry.initiativeTotal}
+                    </span>
+                    <div className="font-mono-num mt-0.5 text-[10px] text-[var(--pr-text-subtle)]">
+                      {entry.baseInitiative}+{entry.initiativeDie}
+                    </div>
+                  </div>
+                </li>
+              );
+            })}
+          </ol>
+        )}
+      </section>
+    </>
+  );
+}

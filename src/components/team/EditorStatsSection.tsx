@@ -1,0 +1,248 @@
+import type { PokemonInstance, PokemonSpecies } from '../../types';
+import { ChevronDown } from 'lucide-react';
+import { MAX_TOTAL_VITAMINS_PER_POKEMON, getEffectiveAttributeMax, getEffectiveAttributeMin, getInventoryCount } from '../../engine';
+import { ContestCategoryIcon } from '../icons';
+import { CorebookStatRow } from './CorebookStatRow';
+import { PHYSICAL_ATTRS, SOCIAL_ATTRS, SKILL_GROUPS } from './helpers';
+import type { TeamTabCtx } from './useTeamTabController';
+
+interface EditorStatsSectionProps {
+  ctx: TeamTabCtx;
+  selectedPokemon: PokemonInstance;
+  selectedSpecies: PokemonSpecies;
+  spending: NonNullable<TeamTabCtx['spending']>;
+}
+
+export function EditorStatsSection({ ctx, selectedPokemon, selectedSpecies, spending }: EditorStatsSectionProps) {
+  const {
+    editAccordions,
+    effectiveMasterVitaminOverride,
+    handleChangeAttr,
+    handleChangeSkill,
+    handleChangeSocial,
+    handleQuickUseVitamin,
+    isMasterControl,
+    normalizedTrainer,
+    ownedVitamins,
+    selectedVitaminsUsed,
+    setMasterVitaminOverride,
+    toggleEditAccordion,
+    vitaminBusy,
+  } = ctx;
+
+  return (
+    <>
+          {/* Accordion 2: Attributi, Abilità & Statistiche Sociali */}
+          <div className="pr-panel-inset overflow-hidden">
+            <button
+              type="button"
+              onClick={() => toggleEditAccordion('stats')}
+              aria-expanded={editAccordions.stats}
+              className="flex min-h-12 w-full items-center justify-between gap-2 px-4 py-3 text-left transition-colors hover:bg-[var(--pr-surface-hover)]"
+            >
+              <span className="flex min-w-0 flex-wrap items-center gap-2 text-sm font-bold text-[var(--pr-text)]">
+                <span>2. Attributi, Abilità &amp; Statistiche Sociali</span>
+                <span
+                  className={`font-mono-num rounded-md border px-2 py-0.5 text-[11px] font-semibold ${
+                    spending.attributePointsRemaining > 0 ||
+                    spending.socialPointsRemaining > 0 ||
+                    spending.skillPointsRemaining > 0
+                      ? 'border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/12 text-[var(--pr-accent-gold)]'
+                      : 'border-[var(--pr-border)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)]'
+                  }`}
+                >
+                  Attr {spending.attributePointsRemaining} · Soc{' '}
+                  {spending.socialPointsRemaining} · Abil{' '}
+                  {spending.skillPointsRemaining}
+                </span>
+              </span>
+              <ChevronDown
+                className={`h-4 w-4 shrink-0 text-[var(--pr-text-muted)] transition-transform ${
+                  editAccordions.stats ? 'rotate-180' : ''
+                }`}
+                aria-hidden="true"
+              />
+            </button>
+            {editAccordions.stats && (
+              <div className="space-y-5 border-t border-[var(--pr-border)] p-3.5 sm:p-4">
+          {/* Attributes & Social Attributes */}
+          <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between">
+                <h2 className="font-display text-base font-bold text-[var(--pr-text)]">
+                  Attributi Fisici &amp; Mentali
+                </h2>
+                <span
+                  className={`font-mono-num rounded-md border px-2 py-0.5 text-xs font-semibold ${
+                    spending.attributePointsRemaining > 0
+                      ? 'border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/12 text-[var(--pr-accent-gold)]'
+                      : 'border-[var(--pr-border)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)]'
+                  }`}
+                >
+                  Rimasti: {spending.attributePointsRemaining} /{' '}
+                  {spending.attributePointsBudget}
+                </span>
+              </div>
+              <div className="space-y-2">
+                {PHYSICAL_ATTRS.map(({ key, label }) => {
+                  const vitBoost = selectedPokemon.vitaminBoosts?.[key] ?? 0;
+                  return (
+                    <CorebookStatRow
+                      key={key}
+                      label={label}
+                      value={selectedPokemon.attributes[key]}
+                      min={getEffectiveAttributeMin(
+                        selectedPokemon,
+                        selectedSpecies,
+                        key,
+                      )}
+                      max={getEffectiveAttributeMax(
+                        selectedSpecies,
+                        selectedPokemon.rank,
+                        key,
+                      )}
+                      bonus={vitBoost}
+                      helperText={vitBoost > 0 ? `💊 +${vitBoost}` : undefined}
+                      canIncrement={spending.attributePointsRemaining > 0}
+                      onIncrement={() => handleChangeAttr(key, 1)}
+                      onDecrement={() => handleChangeAttr(key, -1)}
+                    />
+                  );
+                })}
+              </div>
+              {(ownedVitamins.length > 0 || selectedVitaminsUsed > 0) && (
+                <div className="rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface)] p-2.5 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-semibold text-[var(--pr-accent-emerald)]">
+                      💊 Vitamine ({selectedVitaminsUsed}/
+                      {MAX_TOTAL_VITAMINS_PER_POKEMON})
+                    </span>
+                    {isMasterControl && ownedVitamins.length > 0 && (
+                      <label className="flex cursor-pointer items-center gap-1.5 text-[11px] text-[var(--pr-accent-gold)]">
+                        <input
+                          type="checkbox"
+                          checked={effectiveMasterVitaminOverride}
+                          onChange={(e) =>
+                            setMasterVitaminOverride(e.target.checked)
+                          }
+                          className="h-3.5 w-3.5 rounded accent-amber-400"
+                        />
+                        <span>Override Master</span>
+                      </label>
+                    )}
+                  </div>
+                  {ownedVitamins.length > 0 && (
+                    <div className="mt-2 flex flex-wrap gap-1.5">
+                      {ownedVitamins.map((vit) => {
+                        const qty = getInventoryCount(normalizedTrainer, vit.id);
+                        return (
+                          <button
+                            key={vit.id}
+                            type="button"
+                            disabled={vitaminBusy}
+                            onClick={() => void handleQuickUseVitamin(vit)}
+                            title={vit.effectIt}
+                            className="inline-flex items-center gap-1 rounded-lg border border-[var(--pr-accent-emerald)]/40 bg-[var(--pr-accent-emerald)]/12 px-2.5 py-1 text-[11px] font-semibold text-[var(--pr-text)] hover:bg-[var(--pr-accent-emerald)]/22 disabled:opacity-40"
+                          >
+                            <span>{vit.nameIt}</span>
+                            <span className="font-mono-num text-[var(--pr-accent-emerald)]">
+                              ×{qty}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between">
+                <h2 className="font-display text-base font-bold text-[var(--pr-text)]">
+                  Attributi Sociali
+                </h2>
+                <span
+                  className={`font-mono-num rounded-md border px-2 py-0.5 text-xs font-semibold ${
+                    spending.socialPointsRemaining > 0
+                      ? 'border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/12 text-[var(--pr-accent-gold)]'
+                      : 'border-[var(--pr-border)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)]'
+                  }`}
+                >
+                  Rimasti: {spending.socialPointsRemaining} /{' '}
+                  {spending.socialPointsBudget}
+                </span>
+              </div>
+              <div className="space-y-2">
+                {SOCIAL_ATTRS.map(({ key, label }) => (
+                  <CorebookStatRow
+                    key={key}
+                    label={label}
+                    icon={
+                      <ContestCategoryIcon
+                        category={key}
+                        size={15}
+                        className="text-[var(--pr-accent-teal)]"
+                        title={label}
+                      />
+                    }
+                    value={selectedPokemon.socialAttributes?.[key] ?? 1}
+                    min={1}
+                    max={5}
+                    canIncrement={spending.socialPointsRemaining > 0}
+                    onIncrement={() => handleChangeSocial(key, 1)}
+                    onDecrement={() => handleChangeSocial(key, -1)}
+                  />
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {/* Skills */}
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="font-display text-base font-bold text-[var(--pr-text)]">
+                Abilità (Limite Rango: max {spending.skillLimit})
+              </h2>
+              <span
+                className={`font-mono-num rounded-md border px-2 py-0.5 text-xs font-semibold ${
+                  spending.skillPointsRemaining > 0
+                    ? 'border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/12 text-[var(--pr-accent-gold)]'
+                    : 'border-[var(--pr-border)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)]'
+                }`}
+              >
+                Punti Rimasti: {spending.skillPointsRemaining} /{' '}
+                {spending.skillPointsBudget}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+              {SKILL_GROUPS.map((group) => (
+                <div key={group.title} className="space-y-2">
+                  <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--pr-text-muted)]">
+                    {group.title}
+                  </h3>
+                  {group.items.map(({ key, label }) => (
+                    <CorebookStatRow
+                      key={key}
+                      label={label}
+                      value={selectedPokemon.skills?.[key] ?? 0}
+                      min={0}
+                      max={spending.skillLimit}
+                      canIncrement={spending.skillPointsRemaining > 0}
+                      onIncrement={() => handleChangeSkill(key, 1)}
+                      onDecrement={() => handleChangeSkill(key, -1)}
+                    />
+                  ))}
+                </div>
+              ))}
+            </div>
+          </div>
+
+              </div>
+            )}
+          </div>
+
+    </>
+  );
+}

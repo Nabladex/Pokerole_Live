@@ -1,0 +1,615 @@
+import { RANK_CONFIGS, calculateDerivedStats, evaluateTrainerRankPromotion, normalizeTrainer } from '../../engine';
+import { DEFAULT_ROOM_PLAYER_MONEY, makeCombatantRef } from '../../services/roomHelpers';
+import { PokemonSprite } from '../PokemonSprite';
+import { RankBadge } from '../RankBadge';
+import { ContestRibbonIcon, GymBadgeIcon, HpHeartIcon, PokeballIcon, RankIcon, WillShieldIcon } from '../icons';
+import { ClipboardList, Egg, Eye, EyeOff, Lock, Unlock, Users } from 'lucide-react';
+import type { MasterTabCtx } from './useMasterTabController';
+
+export type PlayersRosterPanelProps = Pick<
+  MasterTabCtx,
+  | 'activeDefenseMode'
+  | 'data'
+  | 'deployTwoAlliesToArena'
+  | 'getLiveError'
+  | 'grantRoomPlayerReward'
+  | 'handleToggleLockPokedex'
+  | 'isActionBusy'
+  | 'isLive'
+  | 'livingParticipantPokemonCount'
+  | 'lockManualPokedexAdd'
+  | 'rewardItemId'
+  | 'rewardItemQty'
+  | 'roomDoc'
+  | 'roomParticipants'
+  | 'runBusyAction'
+  | 'setActiveTab'
+  | 'setInspectorTarget'
+  | 'setRoomAttacker'
+  | 'setRoomDefender'
+  | 'setRoomDialogOpen'
+  | 'setRoomHideEnemyDetails'
+  | 'showMasterToast'
+  | 'updateRoomPokemon'
+>;
+
+export function PlayersRosterPanel({
+  activeDefenseMode,
+  data,
+  deployTwoAlliesToArena,
+  getLiveError,
+  grantRoomPlayerReward,
+  handleToggleLockPokedex,
+  isActionBusy,
+  isLive,
+  livingParticipantPokemonCount,
+  lockManualPokedexAdd,
+  rewardItemId,
+  rewardItemQty,
+  roomDoc,
+  roomParticipants,
+  runBusyAction,
+  setActiveTab,
+  setInspectorTarget,
+  setRoomAttacker,
+  setRoomDefender,
+  setRoomDialogOpen,
+  setRoomHideEnemyDetails,
+  showMasterToast,
+  updateRoomPokemon,
+}: PlayersRosterPanelProps) {
+  return (
+    <>
+                {/* Toggle Blocco Pokédex Manuale */}
+                <div className="pr-card flex flex-wrap items-center justify-between gap-3 border-[var(--pr-accent-gold)]/40 p-4">
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="font-display flex items-center gap-2 text-sm font-bold text-[var(--pr-text)]">
+                      <PokeballIcon
+                        size={16}
+                        className="shrink-0 text-[var(--pr-accent-crimson)]"
+                      />
+                      {lockManualPokedexAdd ? (
+                        <Lock
+                          className="h-4 w-4 text-[var(--pr-accent-gold)]"
+                          aria-hidden="true"
+                        />
+                      ) : (
+                        <Unlock
+                          className="h-4 w-4 text-[var(--pr-accent-emerald)]"
+                          aria-hidden="true"
+                        />
+                      )}
+                      <span>
+                        Blocca &quot;Aggiungi dal Pokédex&quot; per i Giocatori
+                      </span>
+                    </div>
+                    <p className="text-xs text-[var(--pr-text-muted)]">
+                      Quando attivo, i Giocatori non possono aggiungere Pokémon
+                      liberamente dal Pokédex: potranno ottenerli solo tramite
+                      Cattura in Arena o tramite &quot;Regala Pokémon&quot; del
+                      Master.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    disabled={isActionBusy('toggle-pokedex-lock')}
+                    aria-checked={lockManualPokedexAdd}
+                    onClick={() => void handleToggleLockPokedex()}
+                    className={`inline-flex min-h-10 shrink-0 items-center gap-2 rounded-xl border px-3.5 text-xs font-bold transition-colors disabled:opacity-50 ${
+                      lockManualPokedexAdd
+                        ? 'border-[var(--pr-accent-gold)] bg-amber-500/15 text-[var(--pr-accent-gold)] hover:bg-amber-500/25'
+                        : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]'
+                    }`}
+                  >
+                    {lockManualPokedexAdd ? (
+                      <>
+                        <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Bloccato (Solo Cattura / Regalo)</span>
+                      </>
+                    ) : (
+                      <>
+                        <Unlock className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Libero (Clicca per bloccare)</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+
+                {isLive && roomDoc ? (
+                  <>
+      {/* Live Room Participants Overview & Controls for Master */}
+      {isLive && roomDoc && (
+        <section
+          aria-label="Partecipanti nella Stanza"
+          className="pr-card space-y-3 p-4 sm:p-5"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="font-display flex items-center gap-2 text-base font-bold text-[var(--pr-text)]">
+              <Users
+                className="h-4 w-4 text-[var(--pr-accent-sky)]"
+                aria-hidden="true"
+              />
+              <span>
+                Controlli Live Partecipanti ({roomParticipants.length})
+              </span>
+            </h2>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {livingParticipantPokemonCount >= 2 && (
+                <button
+                  type="button"
+                  disabled={isActionBusy('deploy-two-allies')}
+                  onClick={() => void deployTwoAlliesToArena()}
+                  className="pr-btn-secondary px-3 py-1.5 text-xs disabled:opacity-50"
+                >
+                  <PokeballIcon
+                    size={13}
+                    className="text-[var(--pr-accent-sky)]"
+                  />
+                  <span>Schiera 2 Alleati (2v2)</span>
+                </button>
+              )}
+              <button
+                type="button"
+                disabled={isActionBusy('toggle-hide-enemy')}
+                onClick={() => {
+                  void runBusyAction('toggle-hide-enemy', async () => {
+                    const ok = await setRoomHideEnemyDetails(
+                      !roomDoc.hideEnemyDetails,
+                    );
+                    if (!ok) {
+                      showMasterToast(
+                        getLiveError(
+                          'Impossibile aggiornare la visibilità dei nemici.',
+                        ),
+                        'error',
+                      );
+                    }
+                  });
+                }}
+                className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors disabled:opacity-50 ${
+                  roomDoc.hideEnemyDetails
+                    ? 'border-[var(--pr-accent-violet)]/60 bg-purple-500/15 text-[var(--pr-accent-violet)]'
+                    : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]'
+                }`}
+              >
+                {roomDoc.hideEnemyDetails ? (
+                  <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
+                ) : (
+                  <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                )}
+                <span>
+                  {roomDoc.hideEnemyDetails
+                    ? 'PS Nemici Nascosti ai Giocatori'
+                    : 'PS Nemici Visibili ai Giocatori'}
+                </span>
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+            {roomParticipants.map((p) => {
+              const pTrainer = normalizeTrainer({
+                name: p.trainerName,
+                rank: p.trainerRank,
+                badges: p.badges ?? 0,
+                badgeList: p.badgeList ?? [],
+                ribbons: p.ribbons ?? [],
+                pokedex: p.pokedex,
+                eggs: p.eggs ?? [],
+              });
+              const pRankEval = evaluateTrainerRankPromotion(
+                pTrainer,
+                p.team ?? [],
+                p.pcBox ?? [],
+              );
+              const pEggCount = (p.eggs ?? []).length;
+              return (
+              <div
+                key={p.playerId}
+                className="pr-panel-inset space-y-2.5 p-3.5"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-display text-sm font-bold text-[var(--pr-text)]">
+                      {p.trainerName}
+                    </span>
+                    <span
+                      className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+                        p.role === 'master'
+                          ? 'bg-amber-500/15 text-[var(--pr-accent-gold)]'
+                          : 'bg-[var(--pr-surface-alt)] text-[var(--pr-text-muted)]'
+                      }`}
+                    >
+                      {p.role === 'master' ? 'Master' : 'Giocatore'}
+                    </span>
+                    <RankBadge rank={p.trainerRank} />
+                    <span className="font-mono-num rounded bg-amber-500/15 px-1.5 py-0.5 text-[11px] font-bold text-[var(--pr-accent-gold)]">
+                      ₽{(p.money ?? DEFAULT_ROOM_PLAYER_MONEY).toLocaleString('it-IT')}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      disabled={isActionBusy(`reward-money:${p.playerId}`)}
+                      onClick={() => {
+                        void runBusyAction(
+                          `reward-money:${p.playerId}`,
+                          async () => {
+                            const ok = await grantRoomPlayerReward(p.playerId, {
+                              moneyDelta: 500,
+                            });
+                            if (!ok) {
+                              showMasterToast(
+                                getLiveError(
+                                  `Impossibile assegnare +₽500 a ${p.trainerName}.`,
+                                ),
+                                'error',
+                              );
+                              return;
+                            }
+                            showMasterToast(
+                              `+₽500 assegnati a ${p.trainerName}.`,
+                            );
+                          },
+                        );
+                      }}
+                      className="font-mono-num rounded border border-[var(--pr-accent-gold)]/45 bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold text-[var(--pr-accent-gold)] hover:bg-amber-500/25 disabled:opacity-50"
+                    >
+                      +₽500
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isActionBusy(`reward-item:${p.playerId}`)}
+                      onClick={() => {
+                        void runBusyAction(
+                          `reward-item:${p.playerId}`,
+                          async () => {
+                            const ok = await grantRoomPlayerReward(p.playerId, {
+                              itemId: rewardItemId,
+                              itemQty: rewardItemQty,
+                            });
+                            if (!ok) {
+                              showMasterToast(
+                                getLiveError(
+                                  `Impossibile assegnare oggetti a ${p.trainerName}.`,
+                                ),
+                                'error',
+                              );
+                              return;
+                            }
+                            showMasterToast(
+                              `+${rewardItemQty}× ${
+                                data.itemsMap[rewardItemId]?.nameIt ??
+                                rewardItemId
+                              } assegnato a ${p.trainerName}.`,
+                            );
+                          },
+                        );
+                      }}
+                      className="rounded border border-[var(--pr-accent-emerald)]/45 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-[var(--pr-accent-emerald)] hover:bg-emerald-500/25 disabled:opacity-50"
+                    >
+                      +{rewardItemQty}× Oggetto
+                    </button>
+                  </div>
+                </div>
+
+                {/* Mini-riepilogo Medaglie / Fiocchi / Uova & Promozione Rango */}
+                <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                  <span
+                    title={pRankEval.reasonIt}
+                    className="font-mono-num inline-flex flex-wrap items-center gap-2 rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface)] px-2.5 py-1 text-[var(--pr-text)]"
+                  >
+                    <span className="inline-flex items-center gap-1">
+                      <GymBadgeIcon
+                        size={12}
+                        className="text-[var(--pr-accent-gold)]"
+                      />
+                      <span>{pRankEval.badgeCount} Medaglie</span>
+                    </span>
+                    <span className="text-[var(--pr-text-subtle)]">•</span>
+                    <span className="inline-flex items-center gap-1">
+                      <ContestRibbonIcon
+                        size={12}
+                        className="text-[var(--pr-accent-violet)]"
+                      />
+                      <span>{pRankEval.ribbonCount} Fiocchi</span>
+                    </span>
+                    <span className="text-[var(--pr-text-subtle)]">•</span>
+                    <span className="inline-flex items-center gap-1">
+                      <Egg
+                        className="h-3 w-3 text-[var(--pr-accent-emerald)]"
+                        aria-hidden="true"
+                      />
+                      <span>{pEggCount} Uova</span>
+                    </span>
+                  </span>
+                  {pRankEval.canPromote && pRankEval.nextRank && (
+                    <span
+                      title={pRankEval.reasonIt}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--pr-accent-gold)]/65 bg-amber-500/15 px-2 py-1 font-bold text-[var(--pr-accent-gold)]"
+                    >
+                      <RankIcon rank={pRankEval.nextRank} size={13} />
+                      <span>
+                        Promozione pronta →{' '}
+                        {RANK_CONFIGS[pRankEval.nextRank]?.nameIt ??
+                          pRankEval.nextRank}
+                      </span>
+                    </span>
+                  )}
+                </div>
+
+                {/* Azioni Ispezione / Modifica Master (Blocco 3.1-D) */}
+                <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setInspectorTarget({
+                        playerId: p.playerId,
+                        initialTab: 'team',
+                      })
+                    }
+                    className="pr-btn-secondary px-2.5 py-1 text-xs"
+                  >
+                    <PokeballIcon
+                      size={13}
+                      className="text-[var(--pr-accent-sky)]"
+                    />
+                    <span>
+                      Squadra &amp; Box PC (
+                      <span className="font-mono-num">
+                        {(p.team ?? []).length}/6 • {(p.pcBox ?? []).length} Box
+                      </span>
+                      )
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setInspectorTarget({
+                        playerId: p.playerId,
+                        initialTab: 'trainer',
+                      })
+                    }
+                    className="pr-btn-secondary px-2.5 py-1 text-xs"
+                  >
+                    <ClipboardList
+                      className="h-3.5 w-3.5 text-[var(--pr-accent-gold)]"
+                      aria-hidden="true"
+                    />
+                    <span>Scheda &amp; Zaino</span>
+                  </button>
+                </div>
+
+                {(p.team ?? []).length === 0 ? (
+                  <p className="text-xs text-[var(--pr-text-subtle)]">
+                    Nessun Pokémon attivo.
+                  </p>
+                ) : (
+                  <ul className="space-y-1.5">
+                    {(p.team ?? []).map((pkmn) => {
+                      const sp = data.speciesMap[pkmn.speciesId];
+                      const stats = sp
+                        ? calculateDerivedStats(pkmn, sp, activeDefenseMode)
+                        : null;
+                      const maxHp = stats?.maxHp ?? pkmn.currentHp;
+                      const refId = makeCombatantRef(
+                        p.playerId,
+                        pkmn.instanceId,
+                      );
+                      return (
+                        <li
+                          key={pkmn.instanceId}
+                          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface)] px-2.5 py-1.5 text-xs"
+                        >
+                          <div className="flex min-w-0 flex-wrap items-center gap-2">
+                            <PokemonSprite
+                              species={sp}
+                              speciesId={pkmn.speciesId}
+                              name={sp?.name ?? pkmn.nickname}
+                              typeChart={data.typeChart}
+                              size="xs"
+                            />
+                            <span className="truncate font-semibold text-[var(--pr-text)]">
+                              {pkmn.nickname}
+                            </span>
+                            <RankBadge rank={pkmn.rank} />
+                            <span className="font-mono-num inline-flex items-center gap-1 text-[var(--pr-text-muted)]">
+                              <HpHeartIcon
+                                size={11}
+                                className="text-[var(--pr-accent-crimson)]"
+                              />
+                              <span>
+                                {pkmn.currentHp}/{maxHp}
+                              </span>
+                              <span className="text-[var(--pr-text-subtle)]">
+                                •
+                              </span>
+                              <WillShieldIcon
+                                size={11}
+                                className="text-[var(--pr-accent-violet)]"
+                              />
+                              <span>
+                                {pkmn.currentWill}/{stats?.maxWill ?? pkmn.currentWill}
+                              </span>
+                              <span className="text-[var(--pr-text-subtle)]">
+                                •
+                              </span>
+                              <span>PA {pkmn.trainingPoints}</span>
+                            </span>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-1">
+                            <button
+                              type="button"
+                              disabled={isActionBusy(`pkmn-pa:${refId}`)}
+                              onClick={() => {
+                                void runBusyAction(`pkmn-pa:${refId}`, async () => {
+                                  const ok = await updateRoomPokemon(
+                                    refId,
+                                    (prev) => ({
+                                      ...prev,
+                                      trainingPoints: prev.trainingPoints + 1,
+                                    }),
+                                  );
+                                  if (!ok) {
+                                    showMasterToast(
+                                      getLiveError('Impossibile aggiungere PA.'),
+                                      'error',
+                                    );
+                                  }
+                                });
+                              }}
+                              className="rounded border border-amber-500/35 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-gold)] hover:bg-amber-500/20 disabled:opacity-50"
+                            >
+                              +1 PA
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isActionBusy(`pkmn-hp:${refId}`)}
+                              onClick={() => {
+                                void runBusyAction(`pkmn-hp:${refId}`, async () => {
+                                  const ok = await updateRoomPokemon(
+                                    refId,
+                                    (prev) => ({
+                                      ...prev,
+                                      currentHp: Math.max(0, prev.currentHp - 1),
+                                    }),
+                                  );
+                                  if (!ok) {
+                                    showMasterToast(
+                                      getLiveError('Impossibile aggiornare i PS.'),
+                                      'error',
+                                    );
+                                  }
+                                });
+                              }}
+                              className="rounded border border-red-500/35 bg-red-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-crimson)] hover:bg-red-500/20 disabled:opacity-50"
+                            >
+                              −1 PS
+                            </button>
+                            <button
+                              type="button"
+                              disabled={
+                                !stats || isActionBusy(`pkmn-heal:${refId}`)
+                              }
+                              title={
+                                !stats
+                                  ? 'Specie mancante nel Pokédex: impossibile calcolare i PS massimi.'
+                                  : 'Ripristina i PS al massimo e rimuove gli stati alterati'
+                              }
+                              onClick={() => {
+                                if (!stats) return;
+                                void runBusyAction(
+                                  `pkmn-heal:${refId}`,
+                                  async () => {
+                                    const ok = await updateRoomPokemon(
+                                      refId,
+                                      (prev) => ({
+                                        ...prev,
+                                        currentHp: maxHp,
+                                        statuses: [],
+                                      }),
+                                    );
+                                    if (!ok) {
+                                      showMasterToast(
+                                        getLiveError(
+                                          'Impossibile curare il Pokémon.',
+                                        ),
+                                        'error',
+                                      );
+                                    }
+                                  },
+                                );
+                              }}
+                              className="rounded border border-emerald-500/35 bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-emerald)] hover:bg-emerald-500/20 disabled:cursor-not-allowed disabled:opacity-40"
+                            >
+                              Cura
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isActionBusy(`pkmn-att:${refId}`)}
+                              onClick={() => {
+                                void runBusyAction(
+                                  `pkmn-att:${refId}`,
+                                  async () => {
+                                    const ok = await setRoomAttacker(refId);
+                                    if (!ok) {
+                                      showMasterToast(
+                                        getLiveError(
+                                          'Impossibile impostare l’Attaccante.',
+                                        ),
+                                        'error',
+                                      );
+                                      return;
+                                    }
+                                    setActiveTab('arena');
+                                  },
+                                );
+                              }}
+                              className="rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-2 py-0.5 text-[10px] font-semibold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)] disabled:opacity-50"
+                            >
+                              Att.
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isActionBusy(`pkmn-def:${refId}`)}
+                              onClick={() => {
+                                void runBusyAction(
+                                  `pkmn-def:${refId}`,
+                                  async () => {
+                                    const ok = await setRoomDefender(refId);
+                                    if (!ok) {
+                                      showMasterToast(
+                                        getLiveError(
+                                          'Impossibile impostare il Difensore.',
+                                        ),
+                                        'error',
+                                      );
+                                      return;
+                                    }
+                                    setActiveTab('arena');
+                                  },
+                                );
+                              }}
+                              className="rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-2 py-0.5 text-[10px] font-semibold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)] disabled:opacity-50"
+                            >
+                              Dif.
+                            </button>
+                          </div>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
+                  </>
+                ) : (
+                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--pr-border)] bg-[var(--pr-surface)] p-4 text-xs text-[var(--pr-text-muted)]">
+                    <div>
+                      <p className="font-bold text-[var(--pr-text)]">
+                        Modalità Offline (Sessione Locale)
+                      </p>
+                      <p className="mt-0.5 text-[var(--pr-text-muted)]">
+                        Crea o entra in una Stanza Live per ispezionare e
+                        modificare in tempo reale Squadre, Box PC, Schede e
+                        Zaini dei tuoi Giocatori.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setRoomDialogOpen(true)}
+                      className="rounded-lg border border-amber-400/50 bg-amber-500/15 px-3 py-2 text-xs font-bold text-[var(--pr-accent-gold)] hover:bg-amber-500/25"
+                    >
+                      Crea Stanza Live
+                    </button>
+                  </div>
+                )}
+    </>
+  );
+}
