@@ -1398,6 +1398,29 @@ export function ArenaTab({
   const recruitInFlightRef = useRef(false);
   const entryAbilityInFlightRef = useRef(false);
   const multiKoInFlightRef = useRef(false);
+  const bannerScrollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
+    null,
+  );
+  useEffect(() => {
+    return () => {
+      if (bannerScrollTimerRef.current !== null) {
+        clearTimeout(bannerScrollTimerRef.current);
+        bannerScrollTimerRef.current = null;
+      }
+    };
+  }, []);
+  const scheduleBannerScroll = (elementId: string) => {
+    setMasterArenaTab('actions');
+    if (bannerScrollTimerRef.current !== null) {
+      clearTimeout(bannerScrollTimerRef.current);
+    }
+    bannerScrollTimerRef.current = setTimeout(() => {
+      bannerScrollTimerRef.current = null;
+      document
+        .getElementById(elementId)
+        ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 50);
+  };
   const [resolveHitBusy, setResolveHitBusy] = useState(false);
   const [victoryBusy, setVictoryBusy] = useState(false);
   const [recruitBusy, setRecruitBusy] = useState(false);
@@ -5397,7 +5420,9 @@ export function ArenaTab({
       activeBattlefield.attackerTransform?.kind === 'terastallize' &&
       activeBattlefield.attackerTransform.teraType
         ? [activeBattlefield.attackerTransform.teraType]
-        : (attackerSpecies?.types ?? []);
+        : attacker?.transformedState?.copiedTypes?.length
+          ? attacker.transformedState.copiedTypes
+          : (attackerSpecies?.types ?? []);
     const priorityCheck = canUseMoveAsPriorityReaction(
       { ...defender, maxHp: defenderDerived?.maxHp },
       rm,
@@ -8080,18 +8105,20 @@ export function ArenaTab({
     const displaySpecies = pkmn?.transformedState
       ? (data.speciesMap[pkmn.transformedState.copiedSpeciesId] ?? sp)
       : sp;
-    const displayTypes =
-      pkmn?.transformedState?.copiedTypes?.length
-        ? pkmn.transformedState.copiedTypes
-        : (displaySpecies?.types ?? []);
+    const sideTransform = isAttacker
+      ? activeBattlefield.attackerTransform
+      : activeBattlefield.defenderTransform;
+    const displayTypes: PokemonType[] =
+      sideTransform?.kind === 'terastallize' && sideTransform.teraType
+        ? [sideTransform.teraType]
+        : pkmn?.transformedState?.copiedTypes?.length
+          ? pkmn.transformedState.copiedTypes
+          : (displaySpecies?.types ?? []);
     const origSpeciesName = pkmn?.transformedState
       ? (data.speciesMap[pkmn.transformedState.originalSpeciesId]?.name ??
         pkmn.transformedState.originalSpeciesId)
       : null;
     const pkmnTargetId = combatantRefId ?? pkmn?.instanceId ?? '';
-    const sideTransform = isAttacker
-      ? activeBattlefield.attackerTransform
-      : activeBattlefield.defenderTransform;
     const effectiveMaxHp = derived
       ? derived.maxHp +
         (sideTransform?.kind === 'dynamax' || sideTransform?.kind === 'gigamax'
@@ -9276,7 +9303,9 @@ export function ArenaTab({
             activeBattlefield.defenderTransform?.kind === 'terastallize' &&
             activeBattlefield.defenderTransform.teraType
               ? [activeBattlefield.defenderTransform.teraType]
-              : (defenderSpecies?.types ?? []);
+              : defender?.transformedState?.copiedTypes?.length
+                ? defender.transformedState.copiedTypes
+                : (defenderSpecies?.types ?? []);
           const prCheck = canUseMoveAsPriorityReaction(
             { ...attacker, maxHp: attackerDerived?.maxHp },
             rm,
@@ -10133,6 +10162,16 @@ export function ArenaTab({
             {multiKoQueue.map((slot) => {
               const selectedVal =
                 effectiveMultiKoSelections[slot.koRefId] ?? '__none__';
+              const usedByOtherSlots = new Set<string>();
+              for (const other of multiKoQueue) {
+                if (other.koRefId === slot.koRefId || other.side !== slot.side) {
+                  continue;
+                }
+                const otherVal = effectiveMultiKoSelections[other.koRefId];
+                if (otherVal && otherVal !== '__none__') {
+                  usedByOtherSlots.add(otherVal);
+                }
+              }
               return (
                 <div
                   key={`mko-slot-${slot.koRefId}`}
@@ -10165,11 +10204,17 @@ export function ArenaTab({
                   >
                     {slot.candidateRefIds.map((candId) => {
                       const candMon = combatantsById[candId];
+                      const isTakenByOther = usedByOtherSlots.has(candId);
                       return (
-                        <option key={candId} value={candId}>
+                        <option
+                          key={candId}
+                          value={candId}
+                          disabled={isTakenByOther}
+                        >
                           {candMon
                             ? `${candMon.nickname} (${candMon.currentHp} PS)`
                             : candId}
+                          {isTakenByOther ? ' (già selezionato)' : ''}
                         </option>
                       );
                     })}
@@ -10686,27 +10731,23 @@ export function ArenaTab({
               <div className="flex flex-wrap items-center gap-1.5">
                 <button
                   type="button"
+                  disabled={!attacker || !defender || !attackerSpecies || !defenderSpecies}
+                  title={
+                    !attacker || !defender || !attackerSpecies || !defenderSpecies
+                      ? 'Seleziona Attaccante e Bersaglio per aprire la sezione Cattura'
+                      : undefined
+                  }
                   onClick={() => {
-                    setMasterArenaTab('actions');
-                    setTimeout(() => {
-                      document
-                        .getElementById('arena-capture-section')
-                        ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                    }, 50);
+                    scheduleBannerScroll('arena-capture-section');
                   }}
-                  className="rounded-lg border border-[var(--pr-accent-sky)]/45 bg-[var(--pr-surface-inset)] px-2.5 py-1 text-[11px] font-semibold text-[var(--pr-accent-sky)] hover:bg-[var(--pr-accent-sky)]/25"
+                  className="rounded-lg border border-[var(--pr-accent-sky)]/45 bg-[var(--pr-surface-inset)] px-2.5 py-1 text-[11px] font-semibold text-[var(--pr-accent-sky)] hover:bg-[var(--pr-accent-sky)]/25 disabled:cursor-not-allowed disabled:opacity-45"
                 >
                   🔴 Cattura
                 </button>
                 <button
                   type="button"
                   onClick={() => {
-                    setMasterArenaTab('actions');
-                    setTimeout(() => {
-                      document
-                        .getElementById('arena-maneuvers-section')
-                        ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                    }, 50);
+                    scheduleBannerScroll('arena-maneuvers-section');
                   }}
                   className="rounded-lg border border-[var(--pr-accent-sky)]/45 bg-[var(--pr-surface-inset)] px-2.5 py-1 text-[11px] font-semibold text-[var(--pr-accent-sky)] hover:bg-[var(--pr-accent-sky)]/25"
                 >
@@ -10715,12 +10756,7 @@ export function ArenaTab({
                 <button
                   type="button"
                   onClick={() => {
-                    setMasterArenaTab('actions');
-                    setTimeout(() => {
-                      document
-                        .getElementById('arena-bag-section')
-                        ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                    }, 50);
+                    scheduleBannerScroll('arena-bag-section');
                   }}
                   className="rounded-lg border border-[var(--pr-accent-sky)]/45 bg-[var(--pr-surface-inset)] px-2.5 py-1 text-[11px] font-semibold text-[var(--pr-accent-sky)] hover:bg-[var(--pr-accent-sky)]/25"
                 >
@@ -11233,7 +11269,9 @@ export function ArenaTab({
             activeBattlefield.attackerTransform?.kind === 'terastallize' &&
             activeBattlefield.attackerTransform.teraType
               ? [activeBattlefield.attackerTransform.teraType]
-              : (attackerSpecies?.types ?? []);
+              : attacker?.transformedState?.copiedTypes?.length
+                ? attacker.transformedState.copiedTypes
+                : (attackerSpecies?.types ?? []);
           const defenderReactionEntries = defender
             ? defender.knownMoveIds
                 .map((id) => data.movesMap[id])
@@ -11431,7 +11469,7 @@ export function ArenaTab({
           <div className="flex flex-wrap items-center gap-2">
             <select
               aria-label="Scegli sostituto Pivot"
-              defaultValue=""
+              value=""
               onChange={(e) => {
                 const nextId = e.target.value;
                 if (!nextId) return;
@@ -11451,24 +11489,68 @@ export function ArenaTab({
             >
               <option value="">— Scegli sostituto —</option>
               {isLive
-                ? groupedRoomCombatants.map((group) => (
-                    <optgroup key={group.key} label={group.label}>
-                      {group.items
-                        .filter((c) => c.refId !== pendingPivotSwitch.fromRefId)
-                        .map((c) => (
-                          <option key={c.refId} value={c.refId}>
-                            {c.pokemon.nickname} ({c.pokemon.currentHp} PS)
-                          </option>
-                        ))}
-                    </optgroup>
-                  ))
-                : allLocalCombatants
-                    .filter((p) => p.instanceId !== pendingPivotSwitch.fromRefId)
-                    .map((p) => (
-                      <option key={p.instanceId} value={p.instanceId}>
-                        {p.nickname} ({p.currentHp} PS)
-                      </option>
-                    ))}
+                ? (() => {
+                    const fromGroup = groupedRoomCombatants.find((g) =>
+                      g.items.some(
+                        (c) => c.refId === pendingPivotSwitch.fromRefId,
+                      ),
+                    );
+                    const fromIsNpcOrWild = fromGroup
+                      ? fromGroup.key === 'wild' ||
+                        fromGroup.key.startsWith('npc:')
+                      : pendingPivotSwitch.fromRefId.startsWith('wild:');
+                    return groupedRoomCombatants
+                      .filter((g) =>
+                        fromIsNpcOrWild
+                          ? g.key === fromGroup?.key
+                          : g.key !== 'wild' && !g.key.startsWith('npc:'),
+                      )
+                      .map((group) => {
+                        const candidates = group.items.filter(
+                          (c) =>
+                            c.refId !== pendingPivotSwitch.fromRefId &&
+                            c.pokemon.currentHp > 0,
+                        );
+                        if (candidates.length === 0) return null;
+                        return (
+                          <optgroup key={group.key} label={group.label}>
+                            {candidates.map((c) => (
+                              <option key={c.refId} value={c.refId}>
+                                {c.pokemon.nickname} ({c.pokemon.currentHp} PS)
+                              </option>
+                            ))}
+                          </optgroup>
+                        );
+                      });
+                  })()
+                : (() => {
+                    const fromGroup = groupedLocalCombatants.find((g) =>
+                      g.items.some(
+                        (p) => p.instanceId === pendingPivotSwitch.fromRefId,
+                      ),
+                    );
+                    const fromIsNpcOrWild = fromGroup
+                      ? fromGroup.key === 'wild' ||
+                        fromGroup.key.startsWith('npc:')
+                      : false;
+                    return groupedLocalCombatants
+                      .filter((g) =>
+                        fromIsNpcOrWild
+                          ? g.key === fromGroup?.key
+                          : g.key !== 'wild' && !g.key.startsWith('npc:'),
+                      )
+                      .flatMap((g) => g.items)
+                      .filter(
+                        (p) =>
+                          p.instanceId !== pendingPivotSwitch.fromRefId &&
+                          p.currentHp > 0,
+                      )
+                      .map((p) => (
+                        <option key={p.instanceId} value={p.instanceId}>
+                          {p.nickname} ({p.currentHp} PS)
+                        </option>
+                      ));
+                  })()}
             </select>
             <button
               type="button"
@@ -11621,79 +11703,94 @@ export function ArenaTab({
                   !isKo,
               );
               const canFocus = Boolean(!isActing && slot.refId);
+              const slotTransform =
+                slot.side === 'attacker'
+                  ? activeBattlefield.attackerTransform
+                  : activeBattlefield.defenderTransform;
+              const hudTypes: PokemonType[] =
+                slotTransform?.kind === 'terastallize' && slotTransform.teraType
+                  ? [slotTransform.teraType]
+                  : slot.pkmn?.transformedState?.copiedTypes?.length
+                    ? slot.pkmn.transformedState.copiedTypes
+                    : (slot.sp?.types ?? []);
 
               return (
                 <div
                   key={`hud-1v1-${slot.side}`}
-                  onClick={() => {
-                    if (canFocus && slot.refId) {
-                      handleSelectSlotAsAttacker(slot.refId);
-                    }
-                  }}
-                  role={canFocus ? 'button' : undefined}
-                  tabIndex={canFocus ? 0 : undefined}
-                  onKeyDown={(e) => {
-                    if (
-                      canFocus &&
-                      slot.refId &&
-                      (e.key === 'Enter' || e.key === ' ')
-                    ) {
-                      e.preventDefault();
-                      handleSelectSlotAsAttacker(slot.refId);
-                    }
-                  }}
                   className={`flex flex-col justify-between gap-2.5 rounded-2xl border p-3.5 transition-all ${
                     isActing
                       ? 'border-[var(--pr-accent-gold)] bg-[var(--pr-accent-gold)]/10 ring-2 ring-[var(--pr-accent-gold)]/40'
-                      : 'cursor-pointer border-[var(--pr-border)] bg-[var(--pr-surface)] hover:border-[var(--pr-accent-teal)]/70 hover:bg-[var(--pr-surface-hover)]'
+                      : `border-[var(--pr-border)] bg-[var(--pr-surface)] ${canFocus ? 'hover:border-[var(--pr-accent-teal)]/70 hover:bg-[var(--pr-surface-hover)]' : ''}`
                   }`}
                 >
                   <div className="flex flex-wrap items-center justify-between gap-1.5">
-                    <span
-                      className={`rounded-md px-2 py-0.5 text-[11px] font-bold tracking-wide ${
-                        ownerBadge.kind === 'npc'
-                          ? 'border border-[var(--pr-accent-violet)]/45 bg-[var(--pr-accent-violet)]/20 text-[var(--pr-accent-violet)]'
-                          : ownerBadge.kind === 'wild'
-                            ? 'border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/20 text-[var(--pr-accent-gold)]'
-                            : 'border border-[var(--pr-accent-sky)]/45 bg-[var(--pr-accent-sky)]/20 text-[var(--pr-accent-sky)]'
+                    <div
+                      onClick={() => {
+                        if (canFocus && slot.refId) {
+                          handleSelectSlotAsAttacker(slot.refId);
+                        }
+                      }}
+                      role={canFocus ? 'button' : undefined}
+                      tabIndex={canFocus ? 0 : undefined}
+                      onKeyDown={(e) => {
+                        if (
+                          canFocus &&
+                          slot.refId &&
+                          (e.key === 'Enter' || e.key === ' ')
+                        ) {
+                          e.preventDefault();
+                          handleSelectSlotAsAttacker(slot.refId);
+                        }
+                      }}
+                      className={`flex flex-1 flex-wrap items-center justify-between gap-1.5 ${
+                        canFocus ? 'cursor-pointer' : ''
                       }`}
                     >
-                      {ownerBadge.kind === 'npc'
-                        ? `🎭 ${ownerBadge.label}`
-                        : ownerBadge.kind === 'wild'
-                          ? '🌿 Selvatico'
-                          : `👤 ${ownerBadge.label}`}
-                    </span>
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      {isTurnActive && (
-                        <span className="rounded-full border border-[var(--pr-accent-emerald)]/60 bg-[var(--pr-accent-emerald)]/20 px-2 py-0.5 text-[10px] font-bold text-[var(--pr-accent-emerald)]">
-                          ▶ DI TURNO
-                        </span>
-                      )}
                       <span
-                        className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                          isActing
-                            ? 'bg-[var(--pr-accent-gold)] text-[var(--pr-on-accent)]'
-                            : 'border border-[var(--pr-accent-teal)]/50 bg-[var(--pr-accent-teal)]/15 text-[var(--pr-accent-teal)]'
+                        className={`rounded-md px-2 py-0.5 text-[11px] font-bold tracking-wide ${
+                          ownerBadge.kind === 'npc'
+                            ? 'border border-[var(--pr-accent-violet)]/45 bg-[var(--pr-accent-violet)]/20 text-[var(--pr-accent-violet)]'
+                            : ownerBadge.kind === 'wild'
+                              ? 'border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/20 text-[var(--pr-accent-gold)]'
+                              : 'border border-[var(--pr-accent-sky)]/45 bg-[var(--pr-accent-sky)]/20 text-[var(--pr-accent-sky)]'
                         }`}
                       >
-                        {isActing ? '🎯 In azione' : '⊕ Bersaglio'}
+                        {ownerBadge.kind === 'npc'
+                          ? `🎭 ${ownerBadge.label}`
+                          : ownerBadge.kind === 'wild'
+                            ? '🌿 Selvatico'
+                            : `👤 ${ownerBadge.label}`}
                       </span>
-                      {canFocus && slot.refId && (
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            if (slot.refId) {
-                              handleSelectSlotAsAttacker(slot.refId);
-                            }
-                          }}
-                          className="rounded-md border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/15 px-2 py-0.5 text-[10px] font-bold text-[var(--pr-accent-gold)] hover:bg-[var(--pr-accent-gold)]/90 hover:text-[var(--pr-on-accent)]"
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {isTurnActive && (
+                          <span className="rounded-full border border-[var(--pr-accent-emerald)]/60 bg-[var(--pr-accent-emerald)]/20 px-2 py-0.5 text-[10px] font-bold text-[var(--pr-accent-emerald)]">
+                            ▶ DI TURNO
+                          </span>
+                        )}
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                            isActing
+                              ? 'bg-[var(--pr-accent-gold)] text-[var(--pr-on-accent)]'
+                              : 'border border-[var(--pr-accent-teal)]/50 bg-[var(--pr-accent-teal)]/15 text-[var(--pr-accent-teal)]'
+                          }`}
                         >
-                          Usa ora
-                        </button>
-                      )}
+                          {isActing ? '🎯 In azione' : '⊕ Bersaglio'}
+                        </span>
+                      </div>
                     </div>
+                    {canFocus && slot.refId && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (slot.refId) {
+                            handleSelectSlotAsAttacker(slot.refId);
+                          }
+                        }}
+                        className="shrink-0 rounded-md border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/15 px-2 py-0.5 text-[10px] font-bold text-[var(--pr-accent-gold)] hover:bg-[var(--pr-accent-gold)]/90 hover:text-[var(--pr-on-accent)]"
+                      >
+                        Usa ora
+                      </button>
+                    )}
                   </div>
 
                   {slot.pkmn && slot.sp ? (
@@ -11721,11 +11818,7 @@ export function ArenaTab({
                               )}
                             </div>
                             <div className="mt-0.5 flex flex-wrap items-center gap-1">
-                              {(slot.pkmn.transformedState?.copiedTypes
-                                ?.length
-                                ? slot.pkmn.transformedState.copiedTypes
-                                : slot.sp.types
-                              ).map((t) => (
+                              {hudTypes.map((t) => (
                                 <TypeBadge
                                   key={`${slot.side}-hud-t-${t}`}
                                   type={t}
@@ -11934,7 +12027,18 @@ export function ArenaTab({
                           </div>
 
                           <div className="flex items-center gap-2">
-                            {sp && <PokemonSprite species={sp} size="sm" />}
+                            {sp && (
+                              <PokemonSprite
+                                species={
+                                  mon.transformedState
+                                    ? (data.speciesMap[
+                                        mon.transformedState.copiedSpeciesId
+                                      ] ?? sp)
+                                    : sp
+                                }
+                                size="sm"
+                              />
+                            )}
                             <div className="min-w-0">
                               <div className="font-display truncate text-xs font-bold text-[var(--pr-text)]">
                                 {slotDisplayName}
@@ -11948,10 +12052,24 @@ export function ArenaTab({
                                   <WillShieldIcon size={10} className="text-[var(--pr-accent-violet)]" />
                                   {mon.currentWill} PV
                                 </span>
-                                {mon.statuses[0] && (
-                                  <span className="inline-flex items-center gap-0.5 rounded bg-[var(--pr-accent-violet)]/20 px-1 py-0.5 text-[9px] font-bold text-[var(--pr-accent-violet)]">
-                                    <StatusIcon status={mon.statuses[0].id} size={10} />
-                                    {STATUS_LABELS_IT[mon.statuses[0].id]}
+                                {mon.statuses.slice(0, 2).map((st) => (
+                                  <span
+                                    key={st.id}
+                                    title={STATUS_LABELS_IT[st.id]}
+                                    className="inline-flex items-center gap-0.5 rounded bg-[var(--pr-accent-violet)]/20 px-1 py-0.5 text-[9px] font-bold text-[var(--pr-accent-violet)]"
+                                  >
+                                    <StatusIcon status={st.id} size={10} />
+                                    {STATUS_LABELS_IT[st.id]}
+                                  </span>
+                                ))}
+                                {mon.statuses.length > 2 && (
+                                  <span
+                                    title={mon.statuses
+                                      .map((s) => STATUS_LABELS_IT[s.id])
+                                      .join(', ')}
+                                    className="inline-flex items-center rounded bg-[var(--pr-accent-violet)]/25 px-1 py-0.5 text-[9px] font-bold text-[var(--pr-accent-violet)]"
+                                  >
+                                    +{mon.statuses.length - 2}
                                   </span>
                                 )}
                               </div>
@@ -12220,8 +12338,15 @@ export function ArenaTab({
                         {npc.name}
                       </span>
                       <span className="font-mono-num text-[10px] text-[var(--pr-text-muted)]">
-                        {npc.team.filter((p) => p.currentHp > 0).length}/
-                        {npc.team.length} vivi
+                        {
+                          npc.team.filter((p) => {
+                            const npRefId = isLive
+                              ? makeCombatantRef('wild', p.instanceId)
+                              : p.instanceId;
+                            return (combatantsById[npRefId] ?? p).currentHp > 0;
+                          }).length
+                        }
+                        /{npc.team.length} vivi
                       </span>
                     </div>
                     <div className="space-y-1.5">
@@ -12247,17 +12372,36 @@ export function ArenaTab({
                                 {liveMon.currentHp} PS ·{' '}
                                 {RANK_CONFIGS[liveMon.rank].nameIt}
                               </span>
-                              {liveMon.statuses[0] && (
-                                <span className="inline-flex items-center gap-0.5 rounded bg-[var(--pr-accent-violet)]/20 px-1 py-0.5 text-[9px] font-bold text-[var(--pr-accent-violet)]">
-                                  <StatusIcon status={liveMon.statuses[0].id} size={10} />
-                                  {STATUS_LABELS_IT[liveMon.statuses[0].id]}
+                              {liveMon.statuses.slice(0, 2).map((st) => (
+                                <span
+                                  key={st.id}
+                                  title={STATUS_LABELS_IT[st.id]}
+                                  className="inline-flex items-center gap-0.5 rounded bg-[var(--pr-accent-violet)]/20 px-1 py-0.5 text-[9px] font-bold text-[var(--pr-accent-violet)]"
+                                >
+                                  <StatusIcon status={st.id} size={10} />
+                                  {STATUS_LABELS_IT[st.id]}
+                                </span>
+                              ))}
+                              {liveMon.statuses.length > 2 && (
+                                <span
+                                  title={liveMon.statuses
+                                    .map((s) => STATUS_LABELS_IT[s.id])
+                                    .join(', ')}
+                                  className="inline-flex items-center rounded bg-[var(--pr-accent-violet)]/25 px-1 py-0.5 text-[9px] font-bold text-[var(--pr-accent-violet)]"
+                                >
+                                  +{liveMon.statuses.length - 2}
                                 </span>
                               )}
                             </div>
                             <div className="flex items-center gap-1">
                               <button
                                 type="button"
-                                disabled={isInAction}
+                                disabled={isInAction || isTarget}
+                                title={
+                                  isTarget
+                                    ? 'Già selezionato come Bersaglio'
+                                    : undefined
+                                }
                                 onClick={() => {
                                   void handleDeployNpcReplacement(
                                     npc,
@@ -12271,7 +12415,12 @@ export function ArenaTab({
                               </button>
                               <button
                                 type="button"
-                                disabled={isTarget}
+                                disabled={isTarget || isInAction}
+                                title={
+                                  isInAction
+                                    ? 'Già selezionato In azione'
+                                    : undefined
+                                }
                                 onClick={() => {
                                   void handleDeployNpcReplacement(
                                     npc,
@@ -12329,17 +12478,36 @@ export function ArenaTab({
                             <HpHeartIcon size={10} className="text-[var(--pr-accent-crimson)]" />
                             {mon.currentHp} PS
                           </span>
-                          {mon.statuses[0] && (
-                            <span className="inline-flex items-center gap-0.5 rounded bg-[var(--pr-accent-violet)]/20 px-1 py-0.5 text-[9px] font-bold text-[var(--pr-accent-violet)]">
-                              <StatusIcon status={mon.statuses[0].id} size={10} />
-                              {STATUS_LABELS_IT[mon.statuses[0].id]}
+                          {mon.statuses.slice(0, 2).map((st) => (
+                            <span
+                              key={st.id}
+                              title={STATUS_LABELS_IT[st.id]}
+                              className="inline-flex items-center gap-0.5 rounded bg-[var(--pr-accent-violet)]/20 px-1 py-0.5 text-[9px] font-bold text-[var(--pr-accent-violet)]"
+                            >
+                              <StatusIcon status={st.id} size={10} />
+                              {STATUS_LABELS_IT[st.id]}
+                            </span>
+                          ))}
+                          {mon.statuses.length > 2 && (
+                            <span
+                              title={mon.statuses
+                                .map((s) => STATUS_LABELS_IT[s.id])
+                                .join(', ')}
+                              className="inline-flex items-center rounded bg-[var(--pr-accent-violet)]/25 px-1 py-0.5 text-[9px] font-bold text-[var(--pr-accent-violet)]"
+                            >
+                              +{mon.statuses.length - 2}
                             </span>
                           )}
                         </div>
                         <div className="flex items-center gap-1">
                           <button
                             type="button"
-                            disabled={isInAction}
+                            disabled={isInAction || isTarget}
+                            title={
+                              isTarget
+                                ? 'Già selezionato come Bersaglio'
+                                : undefined
+                            }
                             onClick={() =>
                               handleSwitchCombatant('attacker', refId)
                             }
@@ -12349,7 +12517,12 @@ export function ArenaTab({
                           </button>
                           <button
                             type="button"
-                            disabled={isTarget}
+                            disabled={isTarget || isInAction}
+                            title={
+                              isInAction
+                                ? 'Già selezionato In azione'
+                                : undefined
+                            }
                             onClick={() =>
                               handleSwitchCombatant('defender', refId)
                             }
@@ -12689,7 +12862,7 @@ export function ArenaTab({
               value={activeBattlefield.terrain}
               onChange={(e) => {
                 const t = e.target.value as TerrainId;
-                if (t === 'none') setTerrainRoundsLeft(0);
+                setTerrainRoundsLeft(t === 'none' ? 0 : 5);
                 patchBattlefield({ terrain: t });
               }}
               className="w-full rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2.5 py-1.5 text-xs text-[var(--pr-text)]"
@@ -12789,6 +12962,13 @@ export function ArenaTab({
                           const next = active
                             ? activeBattlefield.defenderScreens.filter((x) => x !== sc)
                             : [...activeBattlefield.defenderScreens, sc];
+                          if (active) {
+                            setScreenRoundsLeft((prev) => {
+                              const nextDef = { ...prev.defender };
+                              delete nextDef[sc];
+                              return { ...prev, defender: nextDef };
+                            });
+                          }
                           patchBattlefield({ defenderScreens: next });
                         }}
                         className={`rounded-md px-2 py-1 text-[11px] font-semibold ${
@@ -12806,35 +12986,46 @@ export function ArenaTab({
               </div>
             </div>
 
-            {activeBattlefield.attackerScreens.length > 0 && (
-              <div className="pt-1">
-                <div className="mb-1 text-[11px] font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
-                  Barriere sull&apos;Attaccante
-                </div>
-                <div className="flex flex-wrap gap-1.5">
-                  {activeBattlefield.attackerScreens.map((sc) => {
+            <div className="pt-1">
+              <div className="mb-1 text-[11px] font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
+                Barriere sull&apos;Attaccante
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {(['reflect', 'light-screen', 'aurora-veil'] as ScreenId[]).map(
+                  (sc) => {
+                    const active = activeBattlefield.attackerScreens.includes(sc);
                     const roundsLeft = screenRoundsLeft.attacker[sc];
                     return (
                       <button
                         key={sc}
                         type="button"
                         onClick={() => {
-                          patchBattlefield({
-                            attackerScreens: activeBattlefield.attackerScreens.filter(
-                              (x) => x !== sc,
-                            ),
-                          });
+                          const next = active
+                            ? activeBattlefield.attackerScreens.filter((x) => x !== sc)
+                            : [...activeBattlefield.attackerScreens, sc];
+                          if (active) {
+                            setScreenRoundsLeft((prev) => {
+                              const nextAtk = { ...prev.attacker };
+                              delete nextAtk[sc];
+                              return { ...prev, attacker: nextAtk };
+                            });
+                          }
+                          patchBattlefield({ attackerScreens: next });
                         }}
-                        className="rounded-md border border-[var(--pr-accent-emerald)]/60 bg-[var(--pr-accent-emerald)]/20 px-2 py-1 text-[11px] font-semibold text-[var(--pr-accent-emerald)]"
+                        className={`rounded-md px-2 py-1 text-[11px] font-semibold ${
+                          active
+                            ? 'border border-[var(--pr-accent-emerald)]/60 bg-[var(--pr-accent-emerald)]/20 text-[var(--pr-accent-emerald)]'
+                            : 'border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)]'
+                        }`}
                       >
                         {SCREEN_LABELS_IT[sc]}
-                        {roundsLeft ? ` (${roundsLeft}R)` : ''} ×
+                        {active && roundsLeft ? ` (${roundsLeft}R)` : ''}
                       </button>
                     );
-                  })}
-                </div>
+                  },
+                )}
               </div>
-            )}
+            </div>
           </div>
 
           {/* Entry Hazards */}
@@ -12885,7 +13076,11 @@ export function ArenaTab({
                   data.typeChart,
                   activeDefenseMode,
                 );
-                mutateCombatantPokemon(defenderRefId, res.updatedPokemon);
+                const defBerry = applyHeldBerryCheck(
+                  res.updatedPokemon,
+                  defenderSpecies,
+                );
+                mutateCombatantPokemon(defenderRefId, defBerry.pokemon);
                 if (res.dexModifierDelta < 0) {
                   if (isLive) {
                     void applyRoomMoveStatChange('defender', 'dexterity', -1);
@@ -12893,8 +13088,12 @@ export function ArenaTab({
                     applyArenaMoveStatChange('defender', 'dexterity', -1);
                   }
                 }
-                if (res.events.length > 0) {
-                  logCombatEvent('status', res.events.join(' • '));
+                const hzEvents = [
+                  ...res.events,
+                  ...(defBerry.logText ? [defBerry.logText] : []),
+                ];
+                if (hzEvents.length > 0) {
+                  logCombatEvent('status', hzEvents.join(' • '));
                 }
               }}
               className="w-full rounded-lg border border-[var(--pr-accent-gold)]/40 bg-[var(--pr-accent-gold)]/15 px-2.5 py-1.5 text-xs font-semibold text-[var(--pr-accent-gold)] hover:bg-[var(--pr-accent-gold)]/25 disabled:opacity-40"
@@ -13034,7 +13233,9 @@ export function ArenaTab({
                   activeBattlefield.attackerTransform?.kind === 'terastallize' &&
                   activeBattlefield.attackerTransform.teraType
                     ? [activeBattlefield.attackerTransform.teraType]
-                    : (attackerSpecies?.types ?? []);
+                    : attacker?.transformedState?.copiedTypes?.length
+                      ? attacker.transformedState.copiedTypes
+                      : (attackerSpecies?.types ?? []);
                 const reactEntries = defender.knownMoveIds
                   .map((id) => data.movesMap[id])
                   .filter((m): m is MoveData => Boolean(m))
@@ -13874,21 +14075,44 @@ export function ArenaTab({
                           <div className="flex items-start justify-between gap-1.5">
                             <div className="flex min-w-0 items-center gap-2">
                               {sp && (
-                                <PokemonSprite species={sp} size="sm" />
+                                <PokemonSprite
+                                  species={
+                                    mon.transformedState
+                                      ? (data.speciesMap[
+                                          mon.transformedState.copiedSpeciesId
+                                        ] ?? sp)
+                                      : sp
+                                  }
+                                  size="sm"
+                                />
                               )}
                               <div className="min-w-0">
                                 <div className="font-display truncate font-bold text-[var(--pr-text)]">
                                   {mon.nickname}
                                 </div>
-                                <div className="flex items-center gap-1.5 text-[10px] text-[var(--pr-text-muted)]">
+                                <div className="flex flex-wrap items-center gap-1 text-[10px] text-[var(--pr-text-muted)]">
                                   <span className="font-mono-num inline-flex items-center gap-0.5">
                                     <HpHeartIcon size={10} className="text-[var(--pr-accent-crimson)]" />
                                     {mon.currentHp}/{maxHp} PS
                                   </span>
-                                  {mon.statuses[0] && (
-                                    <span className="inline-flex items-center gap-0.5 rounded bg-[var(--pr-accent-violet)]/20 px-1 py-0.5 text-[9px] font-bold text-[var(--pr-accent-violet)]">
-                                      <StatusIcon status={mon.statuses[0].id} size={10} />
-                                      {STATUS_LABELS_IT[mon.statuses[0].id]}
+                                  {mon.statuses.slice(0, 2).map((st) => (
+                                    <span
+                                      key={st.id}
+                                      title={STATUS_LABELS_IT[st.id]}
+                                      className="inline-flex items-center gap-0.5 rounded bg-[var(--pr-accent-violet)]/20 px-1 py-0.5 text-[9px] font-bold text-[var(--pr-accent-violet)]"
+                                    >
+                                      <StatusIcon status={st.id} size={10} />
+                                      {STATUS_LABELS_IT[st.id]}
+                                    </span>
+                                  ))}
+                                  {mon.statuses.length > 2 && (
+                                    <span
+                                      title={mon.statuses
+                                        .map((s) => STATUS_LABELS_IT[s.id])
+                                        .join(', ')}
+                                      className="inline-flex items-center rounded bg-[var(--pr-accent-violet)]/25 px-1 py-0.5 text-[9px] font-bold text-[var(--pr-accent-violet)]"
+                                    >
+                                      +{mon.statuses.length - 2}
                                     </span>
                                   )}
                                 </div>
@@ -14062,11 +14286,18 @@ export function ArenaTab({
               </h2>
               {moveEffectivenessPreview && !masterBattleOptions.hideMoveEffectiveness && (
                 <div className="flex flex-wrap items-center gap-1.5">
-                  {selectedMove && (
-                    <span className="rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-2 py-1 text-[11px] text-[var(--pr-text-muted)]">
-                      Tipo: {getEffectiveMoveType(selectedMove, activeWeather)}
-                    </span>
-                  )}
+                  {selectedMove &&
+                    (() => {
+                      const effType = getEffectiveMoveType(
+                        selectedMove,
+                        activeWeather,
+                      );
+                      return (
+                        <span className="rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-2 py-1 text-[11px] text-[var(--pr-text-muted)]">
+                          Tipo: {data.typeChart[effType]?.nameIt ?? effType}
+                        </span>
+                      );
+                    })()}
                   <span
                     className={`rounded-md border px-2.5 py-1 text-xs font-semibold ${
                       moveEffectivenessPreview.immune
@@ -14189,8 +14420,9 @@ export function ArenaTab({
                       : m.category === 'Special'
                         ? 'Speciale'
                         : 'Supporto';
+                  const effType = getEffectiveMoveType(m, activeWeather);
                   const typeColor =
-                    data.typeChart[m.type]?.color ?? '#64748b';
+                    data.typeChart[effType]?.color ?? '#64748b';
                   const eff =
                     !masterBattleOptions.hideMoveEffectiveness &&
                     m.category !== 'Support'
@@ -14245,7 +14477,7 @@ export function ArenaTab({
                           {m.nameIt}
                         </span>
                         <TypeBadge
-                          type={m.type}
+                          type={effType}
                           typeChart={data.typeChart}
                           size="sm"
                         />
@@ -14293,7 +14525,7 @@ export function ArenaTab({
                 <div className="pr-panel-inset p-3 text-xs text-[var(--pr-text-muted)]">
                   <div className="flex flex-wrap items-center gap-2">
                     <TypeBadge
-                      type={selectedMove.type}
+                      type={getEffectiveMoveType(selectedMove, activeWeather)}
                       typeChart={data.typeChart}
                       size="sm"
                     />
@@ -14464,9 +14696,12 @@ export function ArenaTab({
                   aria-hidden="true"
                 />
                 <div className="space-y-0.5">
-                  {attackerHeldWarnings.map((w, idx) => (
-                    <p key={idx}>{w}</p>
-                  ))}
+                  {attackerHeldWarnings.map((w, idx) => {
+                    const dupCount = attackerHeldWarnings
+                      .slice(0, idx)
+                      .filter((prev) => prev === w).length;
+                    return <p key={`held-warn-${w}-${dupCount}`}>{w}</p>;
+                  })}
                 </div>
               </div>
             )}
@@ -15213,18 +15448,25 @@ export function ArenaTab({
                     />
                   )}
 
-                  {effectiveDamageResult.chanceResults.map((ch, idx) => (
-                    <div
-                      key={idx}
-                      className="rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface)] p-2.5"
-                    >
-                      <DiceTray
-                        dice={ch.roll.dice}
-                        mode="chance"
-                        label={ch.descriptionIt}
-                      />
-                    </div>
-                  ))}
+                  {effectiveDamageResult.chanceResults.map((ch, idx) => {
+                    const dupCount = effectiveDamageResult.chanceResults
+                      .slice(0, idx)
+                      .filter(
+                        (prev) => prev.descriptionIt === ch.descriptionIt,
+                      ).length;
+                    return (
+                      <div
+                        key={`chance-${ch.descriptionIt}-${dupCount}`}
+                        className="rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface)] p-2.5"
+                      >
+                        <DiceTray
+                          dice={ch.roll.dice}
+                          mode="chance"
+                          label={ch.descriptionIt}
+                        />
+                      </div>
+                    );
+                  })}
 
                   {effectiveDamageResult.staticAbilityRoll && (
                     <div className="rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface)] p-2.5">
@@ -15511,6 +15753,15 @@ export function ArenaTab({
                             destination = added.destination;
                             removeWildPokemon(defender.instanceId);
                           }
+                          setLastCapturedWildInfo({
+                            pokemonId: defender.instanceId,
+                            name: defender.nickname,
+                            isBossOrAlpha: Boolean(
+                              defender.isAlpha ||
+                                defender.specialWildTag === 'boss',
+                            ),
+                            round: activeArena.round,
+                          });
                           const msg =
                             destination === 'sent_to_pc'
                               ? `💚 Squadra piena (6/6): ${res.recruited.nickname} (Amicizia) è stato inviato al Box PC!`
@@ -15530,7 +15781,7 @@ export function ArenaTab({
                   )}
                 </div>
 
-                {addedCaughtMsg && !effectiveCaptureResult && (
+                {addedCaughtMsg && (
                   <p className="rounded-lg border border-[var(--pr-accent-gold)]/40 bg-[var(--pr-accent-gold)]/10 px-3 py-2 text-xs font-medium text-[var(--pr-accent-gold)]">
                     {addedCaughtMsg}
                   </p>
@@ -15597,11 +15848,6 @@ export function ArenaTab({
                             <UserPlus className="h-4 w-4" aria-hidden="true" />
                             <span>Aggiungi alla Squadra</span>
                           </button>
-                          {addedCaughtMsg && (
-                            <p className="text-xs font-medium text-[var(--pr-accent-emerald)]">
-                              {addedCaughtMsg}
-                            </p>
-                          )}
                         </div>
                       )}
                     </div>
