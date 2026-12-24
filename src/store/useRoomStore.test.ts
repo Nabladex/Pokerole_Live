@@ -867,4 +867,171 @@ describe('useRoomStore flush failure gates and in-flight sync races', () => {
       ],
     ).toBe(100);
   });
+
+  it('writes only changed rest fields on flushPendingSync, cancels debounce timer, and suppresses Firestore echo', async () => {
+    const doc = await joinRoomAs('REST-7001');
+    const initialTrainer = useGameStore.getState().trainer;
+    const initialTeam = useGameStore.getState().team;
+
+    // Simulate handleApplyRest targeted merge (foodConsumed === 0, megaCharges 7 -> 10, team updated)
+    useGameStore.setState((state) => ({
+      trainer: {
+        ...state.trainer,
+        currentHp: 5,
+        currentWill: 5,
+        statuses: [],
+        megaCharges: 7,
+      },
+    }));
+    // Flush initial megaCharges=7 baseline and confirm via snapshot
+    const setupFlush = await useRoomStore.getState().flushPendingSync();
+    expect(setupFlush.ok).toBe(true);
+    expect(firestoreMocks.updateDoc).toHaveBeenCalledTimes(1);
+    const setupPayload = firestoreMocks.updateDoc.mock.calls[0][1] as Record<
+      string,
+      unknown
+    >;
+    const setupPatchId = setupPayload['players.player-1.lastPatchId'] as string;
+    const syncedDoc = {
+      ...doc,
+      players: {
+        ...doc.players,
+        'player-1': {
+          ...doc.players['player-1'],
+          megaCharges: 7,
+          lastPatchId: setupPatchId,
+        },
+      },
+    };
+    snapshotHandlers[0].onNext({
+      exists: () => true,
+      data: () => syncedDoc,
+      metadata: { fromCache: false, hasPendingWrites: false },
+    });
+    firestoreMocks.updateDoc.mockClear();
+
+    const restedTeam = [
+      ...initialTeam,
+      {
+        instanceId: 'pk-rest-1',
+        speciesId: 'pikachu',
+        nickname: 'Pika',
+        currentHp: 6,
+      } as never,
+    ];
+
+    // Targeted rest merge preserves untouched references (pokedex, eggs, ribbons, badgeList, inventory, etc.)
+    const beforeRestTrainer = useGameStore.getState().trainer;
+    useGameStore.setState((state) => ({
+      trainer: {
+        ...state.trainer,
+        currentHp: 6,
+        currentWill: 6,
+        statuses: [],
+        megaCharges: 10,
+      },
+      team: restedTeam,
+    }));
+
+    const afterRestTrainer = useGameStore.getState().trainer;
+    expect(afterRestTrainer.pokedex).toBe(beforeRestTrainer.pokedex);
+    expect(afterRestTrainer.eggs).toBe(beforeRestTrainer.eggs);
+    expect(afterRestTrainer.ribbons).toBe(beforeRestTrainer.ribbons);
+    expect(afterRestTrainer.badgeList).toBe(beforeRestTrainer.badgeList);
+    expect(afterRestTrainer.inventory).toBe(beforeRestTrainer.inventory);
+    expect(afterRestTrainer.name).toBe(initialTrainer.name);
+
+    const flushRes = await useRoomStore.getState().flushPendingSync();
+    expect(flushRes.ok).toBe(true);
+    expect(firestoreMocks.updateDoc).toHaveBeenCalledTimes(1);
+
+    const writtenFields = firestoreMocks.updateDoc.mock.calls[0][1] as Record<
+      string,
+      unknown
+    >;
+    expect(writtenFields['players.player-1.team']).toEqual(restedTeam);
+    expect(writtenFields['players.player-1.megaCharges']).toBe(10);
+    expect(writtenFields['players.player-1.lastPatchId']).toBeTruthy();
+
+    // Untouched PLAYER_SYNC_DATA_FIELDS must not be included in the Firestore write
+    expect(writtenFields).not.toHaveProperty('players.player-1.trainerName');
+    expect(writtenFields).not.toHaveProperty('players.player-1.trainerRank');
+    expect(writtenFields).not.toHaveProperty('players.player-1.pcBox');
+    expect(writtenFields).not.toHaveProperty('players.player-1.money');
+    expect(writtenFields).not.toHaveProperty('players.player-1.inventory');
+    expect(writtenFields).not.toHaveProperty('players.player-1.pokedex');
+    expect(writtenFields).not.toHaveProperty('players.player-1.eggs');
+    expect(writtenFields).not.toHaveProperty('players.player-1.ribbons');
+    expect(writtenFields).not.toHaveProperty('players.player-1.badges');
+    expect(writtenFields).not.toHaveProperty('players.player-1.badgeList');
+
+    // Debounce timer was canceled: advancing past 250ms must not issue a second write
+    await vi.advanceTimersByTimeAsync(500);
+    expect(firestoreMocks.updateDoc).toHaveBeenCalledTimes(1);
+
+    // Echo with registered lastPatchId must be suppressed (must not overwrite local trainerName)
+    const flushedPatchId = writtenFields['players.player-1.lastPatchId'] as string;
+    snapshotHandlers[0].onNext({
+      exists: () => true,
+      data: () => ({
+        ...syncedDoc,
+        players: {
+          ...syncedDoc.players,
+          'player-1': {
+            ...syncedDoc.players['player-1'],
+            trainerName: 'Should Be Suppressed',
+            megaCharges: 10,
+            team: restedTeam,
+            lastPatchId: flushedPatchId,
+          },
+        },
+      }),
+      metadata: { fromCache: false, hasPendingWrites: false },
+    });
+    expect(useGameStore.getState().trainer.name).toBe('Ash');
+  });
+
+  it('returns { ok: true } without calling updateDoc on no-op diff, and { ok: false } when previousRemote is missing', async () => {
+    const doc = await joinRoomAs('EDGE-7002');
+    firestoreMocks.updateDoc.mockClear();
+
+    // Create a new inventory reference with identical contents to remote -> no-op diff
+    useGameStore.setState((state) => ({
+      trainer: {
+        ...state.trainer,
+        inventory: { ...state.trainer.inventory },
+      },
+    }));
+    const noopRes = await useRoomStore.getState().flushPendingSync();
+    expect(noopRes).toEqual({ ok: true });
+    expect(firestoreMocks.updateDoc).not.toHaveBeenCalled();
+
+    // Missing previousRemote player entry -> returns { ok: false, errorMessage } and retains dirty fields
+    useGameStore.setState((state) => ({
+      trainer: { ...state.trainer, money: 999 },
+    }));
+    useRoomStore.setState({
+      roomDoc: {
+        ...doc,
+        players: {
+          'host-1': doc.players['host-1'],
+        },
+      },
+    });
+    const missingRes = await useRoomStore.getState().flushPendingSync();
+    expect(missingRes.ok).toBe(false);
+    expect(missingRes.errorMessage).toBeTruthy();
+    expect(firestoreMocks.updateDoc).not.toHaveBeenCalled();
+
+    // Restoring roomDoc.players['player-1'] allows retrying the retained dirty edit
+    useRoomStore.setState({ roomDoc: doc });
+    const retryRes = await useRoomStore.getState().flushPendingSync();
+    expect(retryRes.ok).toBe(true);
+    expect(firestoreMocks.updateDoc).toHaveBeenCalledTimes(1);
+    expect(
+      (firestoreMocks.updateDoc.mock.calls[0][1] as Record<string, unknown>)[
+        'players.player-1.money'
+      ],
+    ).toBe(999);
+  });
 });
