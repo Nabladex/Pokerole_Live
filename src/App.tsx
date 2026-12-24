@@ -811,12 +811,24 @@ export function App() {
     const handleOffline = () => {
       useRoomStore.getState().setOnlineStatus(false);
     };
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        void useRoomStore.getState().flushPendingSync();
+      }
+    };
+    const handlePageHide = () => {
+      void useRoomStore.getState().flushPendingSync();
+    };
 
     window.addEventListener('online', handleOnline);
     window.addEventListener('offline', handleOffline);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('pagehide', handlePageHide);
     return () => {
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('pagehide', handlePageHide);
     };
   }, []);
 
