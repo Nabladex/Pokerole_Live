@@ -1299,6 +1299,7 @@ export function useArenaDerivedState(data: GameData) {
         mutateCombatantPokemon(refId, (p) => ({
           ...p,
           iceFaceBroken: false,
+          iceFaceHp: 2,
         }));
         logCombatEvent(
           'status',

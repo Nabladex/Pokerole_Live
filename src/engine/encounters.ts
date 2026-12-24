@@ -2,6 +2,7 @@ import { rollDicePool } from './dice';
 import { adjustInventory, getInventoryCount } from './items';
 import { generateWildPokemon, parseEvolutionRequirement } from './leveling';
 import { clearSwitchResetVolatiles } from './moveFormulas';
+import { RANK_CONFIGS } from './ranks';
 import type {
   BattleVictorySummary,
   DefenseRuleMode,
@@ -339,12 +340,40 @@ export interface PokemonTradeResult {
   }>;
 }
 
+export interface ExecutePokemonSwapOptions {
+  skipBondPenalty?: boolean;
+}
+
+function clonePokemonWithTradeBond(
+  pokemon: PokemonInstance,
+  skipBondPenalty: boolean,
+): PokemonInstance {
+  const baseHappiness =
+    typeof pokemon.happiness === 'number' && Number.isFinite(pokemon.happiness)
+      ? pokemon.happiness
+      : 0;
+  const baseLoyalty =
+    typeof pokemon.loyalty === 'number' && Number.isFinite(pokemon.loyalty)
+      ? pokemon.loyalty
+      : 0;
+  return {
+    ...pokemon,
+    happiness: skipBondPenalty
+      ? Math.max(0, baseHappiness)
+      : Math.max(0, baseHappiness - 1),
+    loyalty: skipBondPenalty
+      ? Math.max(0, baseLoyalty)
+      : Math.max(0, baseLoyalty - 1),
+  };
+}
+
 export function executePokemonSwap(
   teamA: PokemonInstance[],
   pokemonAId: string,
   teamB: PokemonInstance[],
   pokemonBId: string,
   speciesMap: Record<string, PokemonSpecies>,
+  options?: ExecutePokemonSwapOptions,
 ): PokemonTradeResult {
   const idxA = teamA.findIndex((p) => p.instanceId === pokemonAId);
   const idxB = teamB.findIndex((p) => p.instanceId === pokemonBId);
@@ -358,27 +387,28 @@ export function executePokemonSwap(
     };
   }
 
-  const pkmnA = teamA[idxA];
-  const pkmnB = teamB[idxB];
+  const skipBondPenalty = Boolean(options?.skipBondPenalty);
+  const tradedA = clonePokemonWithTradeBond(teamA[idxA], skipBondPenalty);
+  const tradedB = clonePokemonWithTradeBond(teamB[idxB], skipBondPenalty);
   const updatedTeamA = [...teamA];
   const updatedTeamB = [...teamB];
-  updatedTeamA[idxA] = pkmnB;
-  updatedTeamB[idxB] = pkmnA;
+  updatedTeamA[idxA] = tradedB;
+  updatedTeamB[idxB] = tradedA;
 
   const tradeEvolutionTriggers: PokemonTradeResult['tradeEvolutionTriggers'] = [];
-  const spB = speciesMap[pkmnB.speciesId];
+  const spB = speciesMap[tradedB.speciesId];
   if (spB && parseEvolutionRequirement(spB).isTradeEvolution) {
     tradeEvolutionTriggers.push({
       recipient: 'A',
-      pokemon: pkmnB,
+      pokemon: tradedB,
       speciesName: spB.name,
     });
   }
-  const spA = speciesMap[pkmnA.speciesId];
+  const spA = speciesMap[tradedA.speciesId];
   if (spA && parseEvolutionRequirement(spA).isTradeEvolution) {
     tradeEvolutionTriggers.push({
       recipient: 'B',
-      pokemon: pkmnA,
+      pokemon: tradedA,
       speciesName: spA.name,
     });
   }
@@ -408,29 +438,29 @@ export const MASTER_CHEAT_SHEET: {
 } = {
   difficulties: [
     {
-      labelIt: 'Facile',
+      labelIt: 'Fastidioso',
       valueIt: '1 successo',
-      noteIt: 'Azione semplice sotto pressione o con poco tempo.',
+      noteIt: 'Azione semplice sotto pressione; sicura (nessun Fallimento Critico, Corebook p. 35).',
     },
     {
-      labelIt: 'Normale',
+      labelIt: 'Impegnativo',
       valueIt: '2 successi',
-      noteIt: 'Prova standard per personaggi addestrati.',
-    },
-    {
-      labelIt: 'Impegnativa',
-      valueIt: '3 successi',
-      noteIt: 'Ostacolo serio o condizioni sfavorevoli.',
+      noteIt: 'Prova standard per personaggi addestrati; sicura (nessun Fallimento Critico, p. 35).',
     },
     {
       labelIt: 'Difficile',
+      valueIt: '3 successi',
+      noteIt: 'Ostacolo serio; Fallimento Critico possibile con 0 successi netti (≤ Soglia − 3).',
+    },
+    {
+      labelIt: 'Molto Difficile',
       valueIt: '4 successi',
       noteIt: 'Impresa rischiosa; richiede alta specializzazione.',
     },
     {
-      labelIt: 'Estrema / Eroica',
+      labelIt: 'Quasi Impossibile',
       valueIt: '5+ successi',
-      noteIt: 'Critico con +3 successi oltre la soglia richiesta.',
+      noteIt: 'Successo Critico con +3 successi oltre la soglia richiesta.',
     },
   ],
   painPenalties: [
@@ -447,7 +477,7 @@ export const MASTER_CHEAT_SHEET: {
     {
       labelIt: 'Ultimo PS (≤ 1 PS)',
       valueIt: '−3 successi',
-      noteIt: 'Ignorabile per 1 scena spendendo 1 PV (Corebook p. 65).',
+      noteIt: 'Ignorabile per 1 scena spendendo fino a 3 PV (1 PV per −1; Corebook p. 66).',
     },
     {
       labelIt: '0 PS (K.O.)',
@@ -458,8 +488,8 @@ export const MASTER_CHEAT_SHEET: {
   statusEffects: [
     {
       labelIt: 'Bruciatura 1 / 2 / 3',
-      valueIt: '1 / 2 Let. / 3 Let.',
-      noteIt: 'Danni a fine Round (liv. 2 e 3 sono Danni Letali).',
+      valueIt: '1 / 2 Let. / 3+1/round Let.',
+      noteIt: 'Danni all’applicazione e a fine Round (liv. 2–3 Letali); Bruciatura 3 scala di +1/round (Corebook p. 88).',
     },
     {
       labelIt: 'Paralisi',
@@ -474,7 +504,7 @@ export const MASTER_CHEAT_SHEET: {
     {
       labelIt: 'Sonno / Gelo',
       valueIt: 'Azioni bloccate',
-      noteIt: 'Tiro recupero a fine Round; Fuoco scioglie il Gelo.',
+      noteIt: 'Sonno: tiro Percezione a inizio turno (5 successi cumulativi, p. 89/91). Gelo: si spezza con qualsiasi mossa superefficace contro Ghiaccio (p. 89–90).',
     },
     {
       labelIt: 'Confusione',
@@ -872,16 +902,62 @@ const NPC_PRIZE_MONEY_BY_RANK: Record<RankId, number> = {
   champion: 12500,
 };
 
-const NPC_SUGGESTED_PA_BY_RANK: Record<RankId, number> = {
-  starter: 1,
-  rookie: 1,
-  standard: 2,
-  advanced: 2,
-  expert: 3,
-  ace: 3,
-  master: 4,
-  champion: 4,
-};
+export type BattleTrainingOutcome =
+  | 'won'
+  | 'lost'
+  | 'won_fainted_or_recalled';
+
+export interface CalculateBattleTrainingPointsInput {
+  participantRank?: RankId | null;
+  strongestOpponentRank?: RankId | null;
+  opponentCount?: number;
+  outcome?: BattleTrainingOutcome;
+}
+
+/**
+ * Corebook 3.0 ITA p. 108 ("Circostanze di Battaglia"):
+ * Additive Training Points (PA) awarded after a battle:
+ * - Rank difference vs strongest opponent:
+ *   higher = +0, equal = +1, 1 rank lower = +2, 2+ ranks lower = +3
+ * - Outcome: won = +2, lost = +1, won while fainted or recalled = +1
+ * - Multiple opponents (2+): +2
+ */
+export function calculateBattleTrainingPoints(
+  input: CalculateBattleTrainingPointsInput = {},
+): number {
+  const participantTier = input.participantRank
+    ? RANK_CONFIGS[input.participantRank]?.tier
+    : undefined;
+  const opponentTier = input.strongestOpponentRank
+    ? RANK_CONFIGS[input.strongestOpponentRank]?.tier
+    : undefined;
+
+  let rankPa = 1; // default: equal rank
+  if (participantTier !== undefined && opponentTier !== undefined) {
+    const tierGap = opponentTier - participantTier;
+    if (tierGap < 0) {
+      rankPa = 0;
+    } else if (tierGap === 0) {
+      rankPa = 1;
+    } else if (tierGap === 1) {
+      rankPa = 2;
+    } else {
+      rankPa = 3;
+    }
+  }
+
+  const outcome = input.outcome ?? 'won';
+  const outcomePa = outcome === 'won' ? 2 : 1;
+
+  const normalizedOpponentCount =
+    typeof input.opponentCount === 'number' &&
+    Number.isFinite(input.opponentCount)
+      ? Math.floor(input.opponentCount)
+      : 1;
+  const multiOpponentPa = normalizedOpponentCount >= 2 ? 2 : 0;
+
+  return rankPa + outcomePa + multiOpponentPa;
+}
 
 /**
  * alpha-2.2.S: Finds the NPC Trainer owning a given Pokémon instanceId,
@@ -915,13 +991,18 @@ export interface BuildBattleVictorySummaryInput {
   encounterKind: 'wild' | 'npc';
   npcTrainer?: Pick<NpcTrainer, 'id' | 'name' | 'rank'> | null;
   participantPokemonIds?: readonly string[];
+  participantRank?: RankId | null;
+  strongestOpponentRank?: RankId | null;
+  opponentCount?: number;
+  outcome?: BattleTrainingOutcome;
   isBossOrAlphaWild?: boolean;
   grantVictory?: boolean;
 }
 
 /**
  * alpha-2.2.S: Builds the post-battle victory summary with rank-based prize money
- * for NPC trainers (0 for wild), suggested Training Points (PA), and participant IDs.
+ * for NPC trainers (0 for wild), additive Corebook 3.0 ITA p. 108 suggested
+ * Training Points (PA), and participant IDs.
  */
 export function buildBattleVictorySummary(
   input: BuildBattleVictorySummaryInput,
@@ -929,26 +1010,42 @@ export function buildBattleVictorySummary(
   const uniqueParticipants = Array.from(
     new Set((input.participantPokemonIds ?? []).filter(Boolean)),
   );
+  const grantVictory = input.grantVictory ?? true;
+  const outcome: BattleTrainingOutcome =
+    input.outcome ?? (grantVictory ? 'won' : 'lost');
 
   if (input.encounterKind === 'npc' && input.npcTrainer) {
     const rank = input.npcTrainer.rank;
+    const suggestedTrainingPoints = calculateBattleTrainingPoints({
+      participantRank: input.participantRank,
+      strongestOpponentRank: input.strongestOpponentRank ?? rank,
+      opponentCount: input.opponentCount ?? 1,
+      outcome,
+    });
     return {
       encounterKind: 'npc',
       npcTrainerId: input.npcTrainer.id,
       npcTrainerName: input.npcTrainer.name,
       npcRank: rank,
       suggestedMoney: NPC_PRIZE_MONEY_BY_RANK[rank],
-      suggestedTrainingPoints: NPC_SUGGESTED_PA_BY_RANK[rank],
-      grantVictory: input.grantVictory ?? true,
+      suggestedTrainingPoints,
+      grantVictory,
       participantPokemonIds: uniqueParticipants,
     };
   }
 
+  const suggestedTrainingPoints = calculateBattleTrainingPoints({
+    participantRank: input.participantRank,
+    strongestOpponentRank: input.strongestOpponentRank,
+    opponentCount: input.opponentCount ?? 1,
+    outcome,
+  });
+
   return {
     encounterKind: 'wild',
     suggestedMoney: 0,
-    suggestedTrainingPoints: input.isBossOrAlphaWild ? 2 : 1,
-    grantVictory: input.grantVictory ?? true,
+    suggestedTrainingPoints,
+    grantVictory,
     participantPokemonIds: uniqueParticipants,
   };
 }
@@ -985,6 +1082,7 @@ export function cleanPokemonAfterBattle(
   delete cleaned.volatileAbilityId;
   delete cleaned.disguiseBroken;
   delete cleaned.iceFaceBroken;
+  delete cleaned.iceFaceHp;
   delete cleaned.bladeFormeActive;
   delete cleaned.emergencyExitTriggered;
   delete cleaned.sturdyUsedThisScene;
