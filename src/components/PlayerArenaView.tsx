@@ -349,6 +349,76 @@ const CATEGORY_LABEL: Record<string, string> = {
   Support: 'Supporto',
 };
 
+const ENEMY_HIDDEN_DYNAMIC_MOVE_IDS = new Set([
+  'vortexpalla',
+  'energisfera',
+  'elettrobolla',
+  'punizione',
+  'privazione',
+]);
+
+function resolveEffectivePokemonTypes(
+  pokemon: PokemonInstance | null | undefined,
+  species: PokemonSpecies | undefined,
+  allSpecies: PokemonSpecies[],
+  speciesMap: Record<string, PokemonSpecies>,
+  transform?: ActiveTransformation,
+): readonly PokemonType[] | undefined {
+  if (transform?.kind === 'terastallize' && transform.teraType) {
+    return [transform.teraType];
+  }
+  if (
+    pokemon?.transformedState?.copiedTypes &&
+    pokemon.transformedState.copiedTypes.length > 0
+  ) {
+    return pokemon.transformedState.copiedTypes;
+  }
+  const baseSpecies =
+    (pokemon?.transformedState
+      ? speciesMap[pokemon.transformedState.copiedSpeciesId]
+      : undefined) ?? species;
+  if (!baseSpecies) return undefined;
+  if (transform?.kind === 'mega') {
+    return (
+      getMegaFormsForSpecies(baseSpecies, allSpecies)[0]?.types ??
+      baseSpecies.types
+    );
+  }
+  if (transform?.kind === 'gigamax') {
+    return (
+      getGigamaxFormsForSpecies(baseSpecies, allSpecies)[0]?.types ??
+      baseSpecies.types
+    );
+  }
+  return baseSpecies.types;
+}
+
+function resolveEffectiveMaxHpForPokemon(
+  pokemon: PokemonInstance,
+  species: PokemonSpecies | undefined,
+  knownBaseMaxHp: number | undefined,
+  transform?: ActiveTransformation,
+): number | undefined {
+  const baseMaxHp =
+    knownBaseMaxHp !== undefined
+      ? knownBaseMaxHp
+      : species
+        ? species.baseHp +
+          pokemon.attributes.vitality +
+          (pokemon.isAlpha ? 2 : 0) +
+          (pokemon.vitaminHpBonus ?? 0) +
+          RANK_CONFIGS[pokemon.rank].flatStatBonus
+        : undefined;
+  if (baseMaxHp === undefined) return undefined;
+  if (
+    transform &&
+    (transform.kind === 'dynamax' || transform.kind === 'gigamax')
+  ) {
+    return baseMaxHp + (transform.dynamaxHpBonus ?? baseMaxHp);
+  }
+  return baseMaxHp;
+}
+
 function hpFillVar(ratio: number): string {
   if (ratio > 0.5) return 'var(--pr-hp-high)';
   if (ratio >= 0.2) return 'var(--pr-hp-mid)';
@@ -636,7 +706,7 @@ function HudCard({
           <span className="inline-flex items-center gap-1 font-bold text-[var(--pr-text-muted)]">
             <HpHeartIcon
               size={13}
-              className={`shrink-0 ${hpTextClass(ratio)}`}
+              className={`shrink-0 ${hideNumbers ? 'text-[var(--pr-text-subtle)]' : hpTextClass(ratio)}`}
             />
             PS
           </span>
@@ -647,16 +717,29 @@ function HudCard({
         <div
           role="progressbar"
           aria-label={`PS di ${cleanName}`}
-          aria-valuemin={0}
-          aria-valuemax={derived.maxHp}
-          aria-valuenow={pokemon.currentHp}
+          aria-valuemin={hideNumbers ? undefined : 0}
+          aria-valuemax={hideNumbers ? undefined : derived.maxHp}
+          aria-valuenow={hideNumbers ? undefined : pokemon.currentHp}
+          aria-valuetext={
+            hideNumbers
+              ? pokemon.currentHp <= 0
+                ? 'KO'
+                : 'PS nascosti'
+              : undefined
+          }
           className="pr-hp-track mt-1 !h-3"
         >
           <div
             className="pr-hp-fill transition-[width] duration-500 motion-reduce:transition-none"
             style={{
-              width: `${ratio * 100}%`,
-              backgroundColor: hpFillVar(ratio),
+              width: hideNumbers
+                ? pokemon.currentHp <= 0
+                  ? '0%'
+                  : '100%'
+                : `${ratio * 100}%`,
+              backgroundColor: hideNumbers
+                ? 'var(--pr-text-subtle)'
+                : hpFillVar(ratio),
             }}
           />
         </div>
@@ -748,7 +831,7 @@ function HudCard({
             🕳️ Fuori Tiro: {pokemon.outOfRange.moveNameIt}
           </span>
         )}
-        {painActive && (
+        {!hideNumbers && painActive && (
           <span className="rounded-md border border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/15 px-1.5 py-0.5 text-[11px] font-bold text-[var(--pr-accent-crimson)]">
             Dolore −{Math.max(0, derived.pain.penalty - ignoredPain)}
           </span>
@@ -1017,6 +1100,35 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
     [p.data.speciesMap],
   );
 
+  const isLiveNonMaster = Boolean(p.isLive && !p.isRoomMaster);
+  const ownTeamRefIdSet = useMemo(
+    () => new Set(p.ownTeam.map((it) => it.refId)),
+    [p.ownTeam],
+  );
+  const isRefOwnedByLocalPlayer = useCallback(
+    (refId: string | null | undefined): boolean =>
+      Boolean(refId && ownTeamRefIdSet.has(refId)),
+    [ownTeamRefIdSet],
+  );
+  const controlsAttacker = Boolean(
+    !p.isLive || p.isRoomMaster || isRefOwnedByLocalPlayer(p.attackerRefId),
+  );
+  const isEnemyDetailsHiddenForRef = useCallback(
+    (refId: string | null | undefined, pk?: PokemonInstance | null): boolean =>
+      Boolean(
+        p.hideEnemyDetails &&
+          !p.isRoomMaster &&
+          (pk || refId) &&
+          !isRefOwnedByLocalPlayer(refId),
+      ),
+    [p.hideEnemyDetails, p.isRoomMaster, isRefOwnedByLocalPlayer],
+  );
+  const hideCombatBreakdownDetails = Boolean(
+    !p.isRoomMaster &&
+      (Boolean(p.hideEnemyDetails) ||
+        Boolean(p.masterBattleOptions.hideMoveEffectiveness)),
+  );
+
   const currentReqKey = p.pendingMasterRequest
     ? `${p.pendingMasterRequest.id}:${p.masterRequestFocusToken}`
     : null;
@@ -1089,7 +1201,16 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
     hit &&
     !p.effectsApplied &&
     (p.selectedMove?.category === 'Support' || p.damageApplied);
-  const rawCanReact = Boolean(p.accuracyResult) && hit && !p.damageApplied;
+  const isSelectedMoveNeverMiss = Boolean(
+    p.selectedMove?.neverMiss || p.arena.pendingReaction?.isNeverMiss,
+  );
+  const rawCanReact = Boolean(
+    p.accuracyResult &&
+      hit &&
+      !p.damageApplied &&
+      !p.reactionResult &&
+      p.arena.pendingReaction?.status !== 'resolved',
+  );
 
   const attackerTransform = p.battlefield.attackerTransform;
   const isAttackerDynamax =
@@ -1110,6 +1231,7 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
   );
 
   const availTransforms = useMemo(() => {
+    if (p.isLive && !controlsAttacker) return null;
     if (!p.attacker || !p.attackerSpecies) return null;
     return getAvailableTransformations(
       p.trainer,
@@ -1126,6 +1248,8 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
       },
     );
   }, [
+    p.isLive,
+    controlsAttacker,
     p.trainer,
     p.attacker,
     p.attackerSpecies,
@@ -1164,22 +1288,43 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
       immuneReason?: string;
     }> = [];
     const seen = new Set<string>();
-    const addSide = (side: Side, pk: PokemonInstance | null) => {
+    const addSide = (
+      side: Side,
+      refId: string | null,
+      pk: PokemonInstance | null,
+    ) => {
       if (!pk) return;
-      const maxHp =
+      if (isLiveNonMaster && !isRefOwnedByLocalPlayer(refId)) return;
+      const ownSpecies =
+        side === 'defender' ? p.defenderSpecies : p.attackerSpecies;
+      const ownDerivedMaxHp =
         side === 'defender'
           ? p.defenderDerived?.maxHp
           : p.attackerDerived?.maxHp;
+      const ownTransform =
+        side === 'defender'
+          ? p.battlefield.defenderTransform
+          : p.battlefield.attackerTransform;
+      const maxHp = resolveEffectiveMaxHpForPokemon(
+        pk,
+        ownSpecies,
+        ownDerivedMaxHp,
+        ownTransform,
+      );
+      const targetPk = side === 'defender' ? p.attacker : p.defender;
       const targetTransform =
         side === 'defender'
           ? p.battlefield.attackerTransform
           : p.battlefield.defenderTransform;
       const targetSpecies =
         side === 'defender' ? p.attackerSpecies : p.defenderSpecies;
-      const targetTypes =
-        targetTransform?.kind === 'terastallize' && targetTransform.teraType
-          ? ([targetTransform.teraType] as const)
-          : targetSpecies?.types;
+      const targetTypes = resolveEffectivePokemonTypes(
+        targetPk,
+        targetSpecies,
+        allSpecies,
+        p.data.speciesMap,
+        targetTransform,
+      );
       for (const id of pk.knownMoveIds) {
         const mv = p.data.movesMap[id];
         if (!mv) continue;
@@ -1211,16 +1356,18 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
       }
     };
     if (rawCanReact) {
-      addSide('defender', p.defender);
+      addSide('defender', p.defenderRefId, p.defender);
     }
     if (p.attacker && p.attackerRefId !== p.defenderRefId) {
-      addSide('attacker', p.attacker);
+      addSide('attacker', p.attackerRefId, p.attacker);
     }
     if (!rawCanReact && p.defender && p.defenderRefId !== p.attackerRefId) {
-      addSide('defender', p.defender);
+      addSide('defender', p.defenderRefId, p.defender);
     }
     return entries;
   }, [
+    isLiveNonMaster,
+    isRefOwnedByLocalPlayer,
     p.attacker,
     p.defender,
     p.attackerRefId,
@@ -1232,11 +1379,17 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
     p.battlefield.attackerTransform,
     p.battlefield.defenderTransform,
     p.data.movesMap,
+    p.data.speciesMap,
+    allSpecies,
     rawCanReact,
   ]);
 
   const selectedMoveFormulaPills = useMemo(() => {
     if (!p.selectedMove || !p.attacker || !p.defender) return [];
+    const isDefenderHidden = isEnemyDetailsHiddenForRef(
+      p.defenderRefId,
+      p.defender,
+    );
     const pills: Array<{ kind: 'formula' | 'dynamic'; text: string }> = [];
     const special = resolveSpecialDamageFormula({
       move: p.selectedMove,
@@ -1244,7 +1397,17 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
       defender: p.defender,
     });
     if (special) {
-      pills.push({ kind: 'formula', text: special.labelIt });
+      const hidesTargetHp =
+        isDefenderHidden &&
+        (special.kind === 'fractional' ||
+          special.kind === 'endeavor' ||
+          special.kind === 'ohko');
+      pills.push({
+        kind: 'formula',
+        text: hidesTargetHp
+          ? `${p.selectedMove.nameIt}: formula speciale sui PS del bersaglio`
+          : special.labelIt,
+      });
     }
     if (p.attackerDerived && p.defenderDerived) {
       const dynamic = resolveDynamicMoveBonus({
@@ -1260,10 +1423,15 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
         weather: p.activeWeather,
         itemsMap: p.data.itemsMap,
       });
+      const hidesDynamicInfo =
+        isDefenderHidden &&
+        (ENEMY_HIDDEN_DYNAMIC_MOVE_IDS.has(p.selectedMove.id.toLowerCase()) ||
+          dynamic.knockOffDefenderItem);
       if (
-        dynamic.bonusDice !== 0 ||
-        dynamic.notes.length > 0 ||
-        dynamic.knockOffDefenderItem
+        !hidesDynamicInfo &&
+        (dynamic.bonusDice !== 0 ||
+          dynamic.notes.length > 0 ||
+          dynamic.knockOffDefenderItem)
       ) {
         const desc =
           dynamic.notes.length > 0
@@ -1277,6 +1445,8 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
     p.selectedMove,
     p.attacker,
     p.defender,
+    p.defenderRefId,
+    isEnemyDetailsHiddenForRef,
     p.attackerSpecies,
     p.defenderSpecies,
     p.attackerDerived,
@@ -1444,30 +1614,60 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
     .filter(Boolean)
     .join(' / ');
 
+  const slotByRefId = useMemo(() => {
+    const map = new Map<string, PlayerBattleSlotInfo>();
+    for (const s of p.combatantSlots ?? []) map.set(s.refId, s);
+    return map;
+  }, [p.combatantSlots]);
+
   const pendingReaction =
     p.arena.pendingReaction?.status === 'pending'
       ? p.arena.pendingReaction
       : null;
   const pendingDefenderPokemon = pendingReaction
-    ? (combatantByRefId.get(pendingReaction.defenderRefId) ?? p.defender)
+    ? (combatantByRefId.get(pendingReaction.defenderRefId) ?? null)
     : null;
   const pendingDefenderReactionMoves = useMemo(() => {
-    if (!pendingDefenderPokemon) return [];
-    const maxHp =
-      pendingDefenderPokemon === p.defender
+    if (!pendingReaction || !pendingDefenderPokemon) return [];
+    const defRefId = pendingReaction.defenderRefId;
+    const defSpecies = p.data.speciesMap[pendingDefenderPokemon.speciesId];
+    const defKnownMaxHp =
+      slotByRefId.get(defRefId)?.maxHp ??
+      (defRefId === p.defenderRefId
         ? p.defenderDerived?.maxHp
-        : undefined;
-    const pendingAttackerPokemon = pendingReaction
-      ? (combatantByRefId.get(pendingReaction.attackerRefId) ?? p.attacker)
-      : p.attacker;
+        : defRefId === p.attackerRefId
+          ? p.attackerDerived?.maxHp
+          : undefined);
+    const defTransform =
+      defRefId === p.defenderRefId
+        ? p.battlefield.defenderTransform
+        : defRefId === p.attackerRefId
+          ? p.battlefield.attackerTransform
+          : undefined;
+    const maxHp = resolveEffectiveMaxHpForPokemon(
+      pendingDefenderPokemon,
+      defSpecies,
+      defKnownMaxHp,
+      defTransform,
+    );
+    const atkRefId = pendingReaction.attackerRefId;
+    const pendingAttackerPokemon = combatantByRefId.get(atkRefId) ?? null;
     const pendingAttackerSpecies = pendingAttackerPokemon
       ? p.data.speciesMap[pendingAttackerPokemon.speciesId]
-      : p.attackerSpecies;
-    const targetTypes =
-      p.battlefield.attackerTransform?.kind === 'terastallize' &&
-      p.battlefield.attackerTransform.teraType
-        ? ([p.battlefield.attackerTransform.teraType] as const)
-        : pendingAttackerSpecies?.types;
+      : undefined;
+    const atkTransform =
+      atkRefId === p.attackerRefId
+        ? p.battlefield.attackerTransform
+        : atkRefId === p.defenderRefId
+          ? p.battlefield.defenderTransform
+          : undefined;
+    const targetTypes = resolveEffectivePokemonTypes(
+      pendingAttackerPokemon,
+      pendingAttackerSpecies,
+      allSpecies,
+      p.data.speciesMap,
+      atkTransform,
+    );
     const results: Array<{
       move: MoveData;
       priorityTag?: 'Burla' | 'Aliraffica';
@@ -1503,13 +1703,16 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
     pendingDefenderPokemon,
     pendingReaction,
     combatantByRefId,
-    p.attacker,
-    p.attackerSpecies,
-    p.defender,
+    slotByRefId,
+    p.attackerRefId,
+    p.defenderRefId,
+    p.attackerDerived?.maxHp,
     p.defenderDerived?.maxHp,
     p.battlefield.attackerTransform,
+    p.battlefield.defenderTransform,
     p.data.movesMap,
     p.data.speciesMap,
+    allSpecies,
   ]);
 
   // Blocco 2.4-D: Derivazioni Lotte Multiple 2v2 & Orde
@@ -1527,11 +1730,6 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
     () => (p.combatantSlots ?? []).filter((s) => s.side === 'ally'),
     [p.combatantSlots],
   );
-  const slotByRefId = useMemo(() => {
-    const map = new Map<string, PlayerBattleSlotInfo>();
-    for (const s of p.combatantSlots ?? []) map.set(s.refId, s);
-    return map;
-  }, [p.combatantSlots]);
   const activeTargetIds = useMemo(
     () =>
       p.selectedTargetIds ??
@@ -1668,6 +1866,12 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
         : controlsDefenderInLive),
   );
 
+  const hasParallelPendingReactionsToResolve = Boolean(
+    p.onResolvePendingReactionById && evaluatedPendingReactions.length > 0,
+  );
+  const showGlobalReactionButtons =
+    canReact && !hasParallelPendingReactionsToResolve;
+
   const hasParallelReactionSummary = useMemo(() => {
     if (allBatchReactions.length >= 2) return true;
     return false;
@@ -1733,7 +1937,7 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
         pendingReactions: allBatchReactions,
         resolveOwnerName: resolveOwnerLabelForBanner,
         isDefenderNpcOrWild: isPromptDefenderNpcOrWild,
-        accuracyHit: hit,
+        accuracyHit: hit && !(p.reactionResult?.succeeded ?? false),
         hitResolved: Boolean(p.hitResolved),
         attackerRefId: p.attackerRefId,
         attackerOwnerId: attackerOwnerIdForBanner,
@@ -1753,6 +1957,7 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
       resolveOwnerLabelForBanner,
       isPromptDefenderNpcOrWild,
       hit,
+      p.reactionResult?.succeeded,
       p.hitResolved,
       p.attackerRefId,
       attackerOwnerIdForBanner,
@@ -1814,19 +2019,43 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
     targetImmune?: boolean;
     immuneReason?: string;
   }> => {
-    const defMon = combatantByRefId.get(prompt.defenderRefId) ?? p.defender;
+    const defMon = combatantByRefId.get(prompt.defenderRefId) ?? null;
     if (!defMon) return [];
-    const maxHp =
+    const defSpecies = p.data.speciesMap[defMon.speciesId];
+    const defKnownMaxHp =
       slotByRefId.get(prompt.defenderRefId)?.maxHp ??
-      (defMon === p.defender ? p.defenderDerived?.maxHp : undefined);
-    const atkMon = combatantByRefId.get(prompt.attackerRefId) ?? p.attacker;
-    const atkSp = atkMon ? p.data.speciesMap[atkMon.speciesId] : p.attackerSpecies;
-    const targetTypes =
-      prompt.attackerRefId === p.attackerRefId &&
-      p.battlefield.attackerTransform?.kind === 'terastallize' &&
-      p.battlefield.attackerTransform.teraType
-        ? ([p.battlefield.attackerTransform.teraType] as const)
-        : atkSp?.types;
+      (prompt.defenderRefId === p.defenderRefId
+        ? p.defenderDerived?.maxHp
+        : prompt.defenderRefId === p.attackerRefId
+          ? p.attackerDerived?.maxHp
+          : undefined);
+    const defTransform =
+      prompt.defenderRefId === p.defenderRefId
+        ? p.battlefield.defenderTransform
+        : prompt.defenderRefId === p.attackerRefId
+          ? p.battlefield.attackerTransform
+          : undefined;
+    const maxHp = resolveEffectiveMaxHpForPokemon(
+      defMon,
+      defSpecies,
+      defKnownMaxHp,
+      defTransform,
+    );
+    const atkMon = combatantByRefId.get(prompt.attackerRefId) ?? null;
+    const atkSp = atkMon ? p.data.speciesMap[atkMon.speciesId] : undefined;
+    const atkTransform =
+      prompt.attackerRefId === p.attackerRefId
+        ? p.battlefield.attackerTransform
+        : prompt.attackerRefId === p.defenderRefId
+          ? p.battlefield.defenderTransform
+          : undefined;
+    const targetTypes = resolveEffectivePokemonTypes(
+      atkMon,
+      atkSp,
+      allSpecies,
+      p.data.speciesMap,
+      atkTransform,
+    );
     const results: Array<{
       move: MoveData;
       priorityTag?: 'Burla' | 'Aliraffica';
@@ -1890,11 +2119,6 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
     );
   }, [p.pendingEmergencyPivot, p.isLive, p.groups, p.ownTeam, isLocalEmergencyPivot]);
 
-  const controlsAttacker = Boolean(
-    !p.isLive ||
-      (p.attackerRefId &&
-        p.ownTeam.some((it) => it.refId === p.attackerRefId)),
-  );
   const isSupportOrZeroPowerMove = Boolean(
     !p.selectedMove ||
       p.selectedMove.category === 'Support' ||
@@ -2084,23 +2308,25 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
             <div className="mt-2.5 flex flex-wrap items-center gap-2">
               {masterReq.kind === 'arena_reaction' && (
                 <>
-                  {masterReq.reaction === 'dodge' && canReact && (
+                  {masterReq.reaction === 'dodge' && showGlobalReactionButtons && (
                     <button
                       type="button"
+                      disabled={isSelectedMoveNeverMiss}
                       onClick={() => p.onReaction('evasion')}
-                      className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-[var(--pr-accent-sky)] px-3.5 text-xs font-extrabold text-white transition-opacity hover:opacity-90"
+                      className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-[var(--pr-accent-sky)] px-3.5 text-xs font-extrabold text-white transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45"
                     >
                       <D6SuccessIcon size={14} className="shrink-0" />
                       Schiva ora
                     </button>
                   )}
                   {masterReq.reaction === 'clash' &&
-                    canReact &&
+                    showGlobalReactionButtons &&
                     p.hasClashMove && (
                       <button
                         type="button"
+                        disabled={isSelectedMoveNeverMiss}
                         onClick={() => p.onReaction('clash')}
-                        className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-[var(--pr-accent-violet)] px-3.5 text-xs font-extrabold text-white transition-opacity hover:opacity-90"
+                        className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-[var(--pr-accent-violet)] px-3.5 text-xs font-extrabold text-white transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45"
                       >
                         <D6SuccessIcon size={14} className="shrink-0" />
                         Contrasta ora
@@ -2260,7 +2486,7 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
               {turnBanner.actionRequiredByMe && (
                 <div className="flex shrink-0 items-center">
                   {turnBanner.phase === 'initiative_needed' &&
-                    !p.isLive &&
+                    !isLiveNonMaster &&
                     p.onStartBattleTurnTracker && (
                       <button
                         type="button"
@@ -2331,7 +2557,8 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                       </button>
                     ) : (
                       canAdvanceTurn &&
-                      p.onCompleteTurn && (
+                      p.onCompleteTurn &&
+                      !(Boolean(nextTurnPreview?.shouldEndRound) && isLiveNonMaster) && (
                         <button
                           type="button"
                           onClick={p.onCompleteTurn}
@@ -2555,8 +2782,10 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                   <D6SuccessIcon size={12} className="shrink-0" />
                   AZIONI
                 </button>
-                {canAdvanceTurn && p.onCompleteTurn && (
-                  <button
+                {canAdvanceTurn &&
+                  p.onCompleteTurn &&
+                  !(Boolean(nextTurnPreview?.shouldEndRound) && isLiveNonMaster) && (
+                    <button
                     type="button"
                     onClick={p.onCompleteTurn}
                     className="min-h-8 rounded-lg bg-[var(--pr-accent-emerald)] px-2.5 text-[11px] font-extrabold text-white transition-opacity hover:opacity-90"
@@ -2671,7 +2900,10 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                       turnTracker.activeTurnRefId === slot.refId &&
                       !isKo,
                   );
-                  const hideHp = Boolean(p.hideEnemyDetails && slot.pokemon.isWild);
+                  const hideHp = isEnemyDetailsHiddenForRef(
+                    slot.refId,
+                    slot.pokemon,
+                  );
                   const hpRatio =
                     slot.maxHp > 0
                       ? Math.max(0, Math.min(1, slot.pokemon.currentHp / slot.maxHp))
@@ -2813,7 +3045,11 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                           <div
                             className="pr-hp-fill"
                             style={{
-                              width: hideHp ? '100%' : `${hpPct}%`,
+                              width: hideHp
+                                ? isKo
+                                  ? '0%'
+                                  : '100%'
+                                : `${hpPct}%`,
                               backgroundColor: hideHp
                                 ? 'var(--pr-text-subtle)'
                                 : hpFillVar(hpRatio),
@@ -3060,7 +3296,7 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
             ignoredPain={p.defenderIgnoredPain}
             transform={p.battlefield.defenderTransform}
             data={p.data}
-            hideNumbers={Boolean(p.hideEnemyDetails && p.defender?.isWild)}
+            hideNumbers={isEnemyDetailsHiddenForRef(p.defenderRefId, p.defender)}
             isActiveTurn={Boolean(
               turnTracker?.active &&
                 p.defenderRefId &&
@@ -3079,6 +3315,7 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
             ignoredPain={p.attackerIgnoredPain}
             transform={p.battlefield.attackerTransform}
             data={p.data}
+            hideNumbers={isEnemyDetailsHiddenForRef(p.attackerRefId, p.attacker)}
             isActiveTurn={Boolean(
               turnTracker?.active &&
                 p.attackerRefId &&
@@ -3299,12 +3536,13 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
               </div>
             )}
           <div className="mt-3 flex flex-wrap items-center gap-2">
-            {canReact && (
+            {showGlobalReactionButtons && (
               <>
                 <button
                   type="button"
+                  disabled={isSelectedMoveNeverMiss}
                   onClick={() => p.onReaction('evasion')}
-                  className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-[var(--pr-accent-sky)]/55 bg-[var(--pr-accent-sky)]/14 px-3 text-xs font-bold text-[var(--pr-accent-sky)] hover:bg-[var(--pr-accent-sky)]/22"
+                  className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-[var(--pr-accent-sky)]/55 bg-[var(--pr-accent-sky)]/14 px-3 text-xs font-bold text-[var(--pr-accent-sky)] hover:bg-[var(--pr-accent-sky)]/22 disabled:cursor-not-allowed disabled:opacity-45"
                 >
                   <D6SuccessIcon size={14} className="shrink-0" />
                   Schiva
@@ -3312,8 +3550,9 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                 {p.hasClashMove && (
                   <button
                     type="button"
+                    disabled={isSelectedMoveNeverMiss}
                     onClick={() => p.onReaction('clash')}
-                    className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-[var(--pr-accent-violet)]/55 bg-[var(--pr-accent-violet)]/14 px-3 text-xs font-bold text-[var(--pr-accent-violet)] hover:bg-[var(--pr-accent-violet)]/22"
+                    className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-[var(--pr-accent-violet)]/55 bg-[var(--pr-accent-violet)]/14 px-3 text-xs font-bold text-[var(--pr-accent-violet)] hover:bg-[var(--pr-accent-violet)]/22 disabled:cursor-not-allowed disabled:opacity-45"
                   >
                     <D6SuccessIcon size={14} className="shrink-0" />
                     Contrasta
@@ -3359,7 +3598,9 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                 </span>
               )
             )}
-            {hit && controlsAttacker && p.onResolveHitOneTap ? (
+            {hit &&
+              controlsAttacker &&
+              (p.onResolveHitOneTap ? (
               <>
                 {p.hitResolved ? (
                   <div className="inline-flex flex-wrap items-center gap-2">
@@ -3431,7 +3672,7 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                   </button>
                 )}
               </>
-            )}
+            ))}
             {p.captureResult?.caughtPokemon && (
               <button
                 type="button"
@@ -3602,8 +3843,9 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
             </button>
           )}
 
-          {p.onCompleteTurn && (
-            <button
+          {p.onCompleteTurn &&
+            !(Boolean(nextTurnPreview?.shouldEndRound) && isLiveNonMaster) && (
+              <button
               type="button"
               onClick={p.onCompleteTurn}
               className={`font-display flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl px-4 py-2.5 text-sm font-extrabold text-white transition-opacity hover:opacity-90 ${
@@ -3678,9 +3920,18 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                 : 1;
             const defPenalty = Math.max(0, nextDefAction - 1);
             const promptMove = p.data.movesMap[prompt.moveId] ?? p.selectedMove;
+            const promptDefender =
+              combatantByRefId.get(prompt.defenderRefId) ?? null;
+            const defenderHasOffensiveMove = promptDefender
+              ? promptDefender.knownMoveIds.some((moveId) => {
+                  const mv = p.data.movesMap[moveId];
+                  return Boolean(mv && mv.category !== 'Support');
+                })
+              : false;
             const canClashPending =
-              (Boolean(p.onResolvePendingReactionById) || p.hasClashMove) &&
-              promptMove?.category !== 'Support';
+              defenderHasOffensiveMove &&
+              promptMove?.category !== 'Support' &&
+              !prompt.isNeverMiss;
             const reactionMoves = p.onResolvePendingReactionById
               ? getDefenderReactionMovesForPrompt(prompt)
               : pendingDefenderReactionMoves;
@@ -3878,7 +4129,7 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                         <span className="truncate font-bold text-[var(--pr-text)]">
                           {row.targetName}
                         </span>
-                        {row.effectivenessLabel && (
+                        {row.effectivenessLabel && !hideCombatBreakdownDetails && (
                           <span
                             className={`rounded px-1 py-0.5 text-[9px] font-bold ${
                               row.effectivenessClass ??
@@ -4065,7 +4316,11 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
 
         {panel === 'fight' && (
           <div className="pr-card space-y-3 p-3">
-            {!p.attacker ? (
+            {p.isLive && !controlsAttacker ? (
+              <p className="text-sm text-[var(--pr-text-muted)]">
+                In attesa: non controlli il Pokémon attualmente in azione.
+              </p>
+            ) : !p.attacker ? (
               <p className="text-sm text-[var(--pr-text-muted)]">
                 Scegli un Pokémon in campo con SQUADRA.
               </p>
@@ -4734,8 +4989,9 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                     const useMulti =
                       selectedMoveMaxHits > 1 && multiHitCount > 1;
                     const defenderSubHp = p.defender?.substituteHp ?? 0;
-                    const hideDefenderSubHp = Boolean(
-                      p.hideEnemyDetails && p.defender?.isWild,
+                    const hideDefenderSubHp = isEnemyDetailsHiddenForRef(
+                      p.defenderRefId,
+                      p.defender,
                     );
                     const effectiveAttackerAbilityId =
                       p.attacker?.volatileAbilityId ?? p.attacker?.abilityId;
@@ -5200,184 +5456,245 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
               </div>
             )}
 
-            <div
-              role="group"
-              aria-label="Slot da cambiare"
-              className="pr-panel-inset grid grid-cols-2 gap-1 p-1"
-            >
-              {(['attacker', 'defender'] as const).map((s) => (
-                <button
-                  key={s}
-                  type="button"
-                  aria-pressed={teamSide === s}
-                  onClick={() => setTeamSide(s)}
-                  className={`min-h-10 truncate rounded-md px-2 text-xs font-bold transition-colors ${
-                    teamSide === s
-                      ? 'bg-[var(--pr-surface)] text-[var(--pr-text)] shadow-sm ring-1 ring-[var(--pr-border-strong)]'
-                      : 'text-[var(--pr-text-muted)] hover:text-[var(--pr-text)]'
-                  }`}
-                >
-                  {s === 'attacker' ? attackerSlotLabel : defenderSlotLabel}
-                </button>
-              ))}
-            </div>
-            <div className="max-h-72 space-y-3 overflow-y-auto pr-1">
-              {p.groups.length === 0 && (
-                <p className="text-sm text-[var(--pr-text-muted)]">
-                  Nessun Pokémon disponibile.
-                </p>
-              )}
-              {p.groups.map((g) => (
-                <div key={g.key}>
-                  <h3 className="mb-1 text-[11px] font-bold uppercase tracking-wide text-[var(--pr-text-muted)]">
-                    {g.label}
-                  </h3>
-                  <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                    {g.items.map((it) => {
-                      const current =
-                        teamSide === 'attacker'
-                          ? p.attackerRefId
-                          : p.defenderRefId;
-                      const sp = p.data.speciesMap[it.pokemon.speciesId];
-                      const cleanNickname = formatDisplayName(
-                        it.pokemon.nickname,
-                      );
-                      const isKo = it.pokemon.currentHp <= 0;
-                      const estMaxHp = sp
-                        ? Math.max(
-                            it.pokemon.currentHp,
-                            sp.baseHp + (it.pokemon.attributes?.vitality ?? 1),
-                          )
-                        : Math.max(1, it.pokemon.currentHp);
-                      const hpRatio = Math.max(
-                        0,
-                        Math.min(1, it.pokemon.currentHp / estMaxHp),
-                      );
-                      const firstStatus = it.pokemon.statuses[0];
-                      const isPivotSelf = Boolean(
-                        hasPivot &&
-                          teamSide === 'attacker' &&
-                          p.pendingPivotSwitch?.fromRefId === it.refId,
-                      );
-                      return (
-                        <li key={it.refId}>
-                          <button
-                            type="button"
-                            aria-pressed={current === it.refId}
-                            disabled={isPivotSelf}
-                            onClick={() => {
-                              if (hasPivot && teamSide === 'attacker') {
-                                p.onCompletePivotSwitch(it.refId);
-                                setPanel(null);
-                              } else {
-                                p.onSelectCombatant(teamSide, it.refId);
-                                if (isAttackerKo && teamSide === 'attacker') {
-                                  setPanel(null);
-                                }
-                              }
-                            }}
-                            className={`flex min-h-14 w-full items-center gap-2 rounded-xl border-2 px-2.5 py-1.5 text-left text-sm font-semibold transition-colors disabled:opacity-40 ${
-                              current === it.refId
-                                ? 'border-[var(--pr-accent-emerald)] bg-[var(--pr-accent-emerald)]/12 text-[var(--pr-text)]'
-                                : 'border-[var(--pr-border)] bg-[var(--pr-surface-alt)] text-[var(--pr-text)] hover:border-[var(--pr-border-strong)] hover:bg-[var(--pr-surface-hover)]'
-                            }`}
-                          >
-                            <PokemonSprite
-                              species={sp}
-                              speciesId={it.pokemon.speciesId}
-                              name={sp?.name ?? cleanNickname}
-                              typeChart={p.data.typeChart}
-                              size="xs"
-                            />
-                            <div className="min-w-0 flex-1">
-                              <div className="flex items-center justify-between gap-1">
-                                <span className="font-display truncate text-xs font-bold text-[var(--pr-text)]">
-                                  {cleanNickname}
-                                </span>
-                                <span className="flex shrink-0 items-center gap-1">
-                                  {firstStatus && !isKo && (
-                                    <StatusIcon
-                                      status={firstStatus.id}
-                                      size={12}
-                                      className="text-[var(--pr-accent-gold)]"
-                                      title={STATUS_LABELS_IT[firstStatus.id]}
-                                    />
-                                  )}
-                                  <span className="inline-flex items-center gap-0.5 font-mono-num text-[10px] font-bold">
-                                    <HpHeartIcon
-                                      size={10}
-                                      className={`shrink-0 ${hpTextClass(hpRatio)}`}
-                                    />
-                                    <span
-                                      className={
-                                        isKo
-                                          ? 'text-[var(--pr-accent-crimson)]'
-                                          : 'text-[var(--pr-text-muted)]'
+            {(() => {
+              const effectiveTeamSide: Side = isLiveNonMaster
+                ? 'attacker'
+                : teamSide;
+              const visibleTeamGroups: PlayerCombatantGroup[] = isLiveNonMaster
+                ? p.ownTeam.length > 0
+                  ? [
+                      {
+                        key: 'own-team',
+                        label: p.trainer.name?.trim() || 'La tua squadra',
+                        items: p.ownTeam,
+                      },
+                    ]
+                  : []
+                : p.groups;
+
+              return (
+                <>
+                  {!isLiveNonMaster && (
+                    <div
+                      role="group"
+                      aria-label="Slot da cambiare"
+                      className="pr-panel-inset grid grid-cols-2 gap-1 p-1"
+                    >
+                      {(['attacker', 'defender'] as const).map((s) => (
+                        <button
+                          key={s}
+                          type="button"
+                          aria-pressed={teamSide === s}
+                          onClick={() => setTeamSide(s)}
+                          className={`min-h-10 truncate rounded-md px-2 text-xs font-bold transition-colors ${
+                            teamSide === s
+                              ? 'bg-[var(--pr-surface)] text-[var(--pr-text)] shadow-sm ring-1 ring-[var(--pr-border-strong)]'
+                              : 'text-[var(--pr-text-muted)] hover:text-[var(--pr-text)]'
+                          }`}
+                        >
+                          {s === 'attacker'
+                            ? attackerSlotLabel
+                            : defenderSlotLabel}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  <div className="max-h-72 space-y-3 overflow-y-auto pr-1">
+                    {visibleTeamGroups.length === 0 && (
+                      <p className="text-sm text-[var(--pr-text-muted)]">
+                        Nessun Pokémon disponibile.
+                      </p>
+                    )}
+                    {visibleTeamGroups.map((g) => (
+                      <div key={g.key}>
+                        <h3 className="mb-1 text-[11px] font-bold uppercase tracking-wide text-[var(--pr-text-muted)]">
+                          {g.label}
+                        </h3>
+                        <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                          {g.items.map((it) => {
+                            const current =
+                              effectiveTeamSide === 'attacker'
+                                ? p.attackerRefId
+                                : p.defenderRefId;
+                            const sp = p.data.speciesMap[it.pokemon.speciesId];
+                            const cleanNickname = formatDisplayName(
+                              it.pokemon.nickname,
+                            );
+                            const isKo = it.pokemon.currentHp <= 0;
+                            const hideItemHp = isEnemyDetailsHiddenForRef(
+                              it.refId,
+                              it.pokemon,
+                            );
+                            const estMaxHp = sp
+                              ? Math.max(
+                                  it.pokemon.currentHp,
+                                  sp.baseHp +
+                                    (it.pokemon.attributes?.vitality ?? 1),
+                                )
+                              : Math.max(1, it.pokemon.currentHp);
+                            const hpRatio = Math.max(
+                              0,
+                              Math.min(1, it.pokemon.currentHp / estMaxHp),
+                            );
+                            const firstStatus = it.pokemon.statuses[0];
+                            const isPivotSelf = Boolean(
+                              hasPivot &&
+                                effectiveTeamSide === 'attacker' &&
+                                p.pendingPivotSwitch?.fromRefId === it.refId,
+                            );
+                            return (
+                              <li key={it.refId}>
+                                <button
+                                  type="button"
+                                  aria-pressed={current === it.refId}
+                                  disabled={isPivotSelf}
+                                  onClick={() => {
+                                    if (
+                                      hasPivot &&
+                                      effectiveTeamSide === 'attacker'
+                                    ) {
+                                      p.onCompletePivotSwitch(it.refId);
+                                      setPanel(null);
+                                    } else {
+                                      p.onSelectCombatant(
+                                        effectiveTeamSide,
+                                        it.refId,
+                                      );
+                                      if (
+                                        isAttackerKo &&
+                                        effectiveTeamSide === 'attacker'
+                                      ) {
+                                        setPanel(null);
                                       }
-                                    >
-                                      {isKo
-                                        ? 'KO'
-                                        : `${it.pokemon.currentHp} PS`}
-                                    </span>
-                                  </span>
-                                </span>
-                              </div>
-                              <div className="mt-1 flex items-center gap-2">
-                                <div className="pr-hp-track !h-1.5 flex-1">
-                                  <div
-                                    className="pr-hp-fill"
-                                    style={{
-                                      width: `${hpRatio * 100}%`,
-                                      backgroundColor: hpFillVar(hpRatio),
-                                    }}
+                                    }
+                                  }}
+                                  className={`flex min-h-14 w-full items-center gap-2 rounded-xl border-2 px-2.5 py-1.5 text-left text-sm font-semibold transition-colors disabled:opacity-40 ${
+                                    current === it.refId
+                                      ? 'border-[var(--pr-accent-emerald)] bg-[var(--pr-accent-emerald)]/12 text-[var(--pr-text)]'
+                                      : 'border-[var(--pr-border)] bg-[var(--pr-surface-alt)] text-[var(--pr-text)] hover:border-[var(--pr-border-strong)] hover:bg-[var(--pr-surface-hover)]'
+                                  }`}
+                                >
+                                  <PokemonSprite
+                                    species={sp}
+                                    speciesId={it.pokemon.speciesId}
+                                    name={sp?.name ?? cleanNickname}
+                                    typeChart={p.data.typeChart}
+                                    size="xs"
                                   />
-                                </div>
-                                <span className="shrink-0 text-[9px] font-semibold text-[var(--pr-text-muted)]">
-                                  {RANK_CONFIGS[it.pokemon.rank].nameIt}
-                                </span>
-                              </div>
-                            </div>
-                          </button>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                </div>
-              ))}
-            </div>
-            <button
-              type="button"
-              onClick={p.onSwap}
-              className="pr-btn-secondary min-h-10 w-full truncate px-2 text-sm"
-            >
-              {attackerShortName && defenderShortName
-                ? `Scambia ${attackerShortName} ↔ ${defenderShortName}`
-                : 'Scambia slot in campo'}
-            </button>
+                                  <div className="min-w-0 flex-1">
+                                    <div className="flex items-center justify-between gap-1">
+                                      <span className="font-display truncate text-xs font-bold text-[var(--pr-text)]">
+                                        {cleanNickname}
+                                      </span>
+                                      <span className="flex shrink-0 items-center gap-1">
+                                        {firstStatus && !isKo && (
+                                          <StatusIcon
+                                            status={firstStatus.id}
+                                            size={12}
+                                            className="text-[var(--pr-accent-gold)]"
+                                            title={
+                                              STATUS_LABELS_IT[firstStatus.id]
+                                            }
+                                          />
+                                        )}
+                                        <span className="inline-flex items-center gap-0.5 font-mono-num text-[10px] font-bold">
+                                          <HpHeartIcon
+                                            size={10}
+                                            className={`shrink-0 ${
+                                              hideItemHp
+                                                ? 'text-[var(--pr-text-subtle)]'
+                                                : hpTextClass(hpRatio)
+                                            }`}
+                                          />
+                                          <span
+                                            className={
+                                              isKo
+                                                ? 'text-[var(--pr-accent-crimson)]'
+                                                : 'text-[var(--pr-text-muted)]'
+                                            }
+                                          >
+                                            {isKo
+                                              ? 'KO'
+                                              : hideItemHp
+                                                ? '???'
+                                                : `${it.pokemon.currentHp} PS`}
+                                          </span>
+                                        </span>
+                                      </span>
+                                    </div>
+                                    <div className="mt-1 flex items-center gap-2">
+                                      <div className="pr-hp-track !h-1.5 flex-1">
+                                        <div
+                                          className="pr-hp-fill"
+                                          style={{
+                                            width: hideItemHp
+                                              ? isKo
+                                                ? '0%'
+                                                : '100%'
+                                              : `${hpRatio * 100}%`,
+                                            backgroundColor: hideItemHp
+                                              ? 'var(--pr-text-subtle)'
+                                              : hpFillVar(hpRatio),
+                                          }}
+                                        />
+                                      </div>
+                                      <span className="shrink-0 text-[9px] font-semibold text-[var(--pr-text-muted)]">
+                                        {RANK_CONFIGS[it.pokemon.rank].nameIt}
+                                      </span>
+                                    </div>
+                                  </div>
+                                </button>
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      </div>
+                    ))}
+                  </div>
+                  {!isLiveNonMaster && (
+                    <button
+                      type="button"
+                      onClick={p.onSwap}
+                      className="pr-btn-secondary min-h-10 w-full truncate px-2 text-sm"
+                    >
+                      {attackerShortName && defenderShortName
+                        ? `Scambia ${attackerShortName} ↔ ${defenderShortName}`
+                        : 'Scambia slot in campo'}
+                    </button>
+                  )}
+                </>
+              );
+            })()}
           </div>
         )}
 
         {panel === 'actions' && (
           <div className="pr-card space-y-2.5 p-3">
             <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                disabled={!canReact}
-                onClick={() => p.onReaction('evasion')}
-                className="inline-flex min-h-12 items-center justify-center gap-1.5 rounded-xl border-2 border-[var(--pr-accent-sky)]/55 bg-[var(--pr-accent-sky)]/12 px-2 text-sm font-bold text-[var(--pr-accent-sky)] transition-colors hover:bg-[var(--pr-accent-sky)]/20 disabled:cursor-not-allowed disabled:opacity-40"
-              >
-                <D6SuccessIcon size={15} className="shrink-0" />
-                Schiva
-              </button>
-              <button
-                type="button"
-                disabled={!canReact || !p.hasClashMove}
-                onClick={() => p.onReaction('clash')}
-                className="inline-flex min-h-12 items-center justify-center gap-1.5 rounded-xl border-2 border-[var(--pr-accent-violet)]/55 bg-[var(--pr-accent-violet)]/12 px-2 text-sm font-bold text-[var(--pr-accent-violet)] transition-colors hover:bg-[var(--pr-accent-violet)]/20 disabled:cursor-not-allowed disabled:opacity-40"
-              >
-                <D6SuccessIcon size={15} className="shrink-0" />
-                Contrasta
-              </button>
+              {!hasParallelPendingReactionsToResolve && (
+                <>
+                  <button
+                    type="button"
+                    disabled={!canReact || isSelectedMoveNeverMiss}
+                    onClick={() => p.onReaction('evasion')}
+                    className="inline-flex min-h-12 items-center justify-center gap-1.5 rounded-xl border-2 border-[var(--pr-accent-sky)]/55 bg-[var(--pr-accent-sky)]/12 px-2 text-sm font-bold text-[var(--pr-accent-sky)] transition-colors hover:bg-[var(--pr-accent-sky)]/20 disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    <D6SuccessIcon size={15} className="shrink-0" />
+                    Schiva
+                  </button>
+                  <button
+                    type="button"
+                    disabled={
+                      !canReact || !p.hasClashMove || isSelectedMoveNeverMiss
+                    }
+                    onClick={() => p.onReaction('clash')}
+                    className="inline-flex min-h-12 items-center justify-center gap-1.5 rounded-xl border-2 border-[var(--pr-accent-violet)]/55 bg-[var(--pr-accent-violet)]/12 px-2 text-sm font-bold text-[var(--pr-accent-violet)] transition-colors hover:bg-[var(--pr-accent-violet)]/20 disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    <D6SuccessIcon size={15} className="shrink-0" />
+                    Contrasta
+                  </button>
+                </>
+              )}
               {reactionMoveEntries.map((entry) => (
                 <button
                   key={`${entry.side}:${entry.move.id}`}
@@ -5421,7 +5738,12 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
               ))}
               <button
                 type="button"
-                disabled={pain === 0 || !p.attacker || p.attacker.currentWill <= 0}
+                disabled={
+                  !controlsAttacker ||
+                  pain === 0 ||
+                  !p.attacker ||
+                  p.attacker.currentWill <= 0
+                }
                 onClick={p.onSpendWill}
                 className="inline-flex min-h-12 items-center justify-center gap-1.5 rounded-xl border-2 border-[var(--pr-accent-violet)]/55 bg-[var(--pr-accent-violet)]/12 px-2 text-sm font-bold text-[var(--pr-accent-violet)] transition-colors hover:bg-[var(--pr-accent-violet)]/20 disabled:cursor-not-allowed disabled:opacity-40"
               >
@@ -5430,7 +5752,7 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
               </button>
               <button
                 type="button"
-                disabled={!p.attacker}
+                disabled={!controlsAttacker || !p.attacker}
                 onClick={() => p.onRollInitiative('attacker')}
                 className="inline-flex min-h-12 items-center justify-center gap-1.5 rounded-xl border-2 border-[var(--pr-accent-gold)]/55 bg-[var(--pr-accent-gold)]/12 px-2 text-sm font-bold text-[var(--pr-accent-gold)] transition-colors hover:bg-[var(--pr-accent-gold)]/20 disabled:cursor-not-allowed disabled:opacity-40"
               >
@@ -5444,14 +5766,16 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                   ''
                 )}
               </button>
-              <button
-                type="button"
-                onClick={p.onEndRound}
-                className="pr-btn-secondary font-display col-span-2 min-h-12 text-sm font-extrabold"
-              >
-                Fine Round{' '}
-                <span className="font-mono-num">{p.arena.round}</span>
-              </button>
+              {!isLiveNonMaster && (
+                <button
+                  type="button"
+                  onClick={p.onEndRound}
+                  className="pr-btn-secondary font-display col-span-2 min-h-12 text-sm font-extrabold"
+                >
+                  Fine Round{' '}
+                  <span className="font-mono-num">{p.arena.round}</span>
+                </button>
+              )}
             </div>
 
             {p.onAttemptWildEscape &&
@@ -5499,6 +5823,7 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
                     <button
                       type="button"
                       disabled={
+                        !controlsAttacker ||
                         Boolean(p.isNpcBattle) ||
                         !p.attacker ||
                         !p.defender ||
@@ -5550,145 +5875,168 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
             Modificatori &amp; Opzioni Avanzate
           </summary>
           <div className="space-y-4 border-t border-[var(--pr-border)] p-4 text-xs">
-            <label className="flex items-center justify-between gap-3 text-[var(--pr-text-muted)]">
-              <span className="font-semibold text-[var(--pr-text)]">Meteo</span>
-              <select
-                value={p.activeWeather}
-                onChange={(e) => p.onWeather(e.target.value as WeatherId)}
-                className="pr-input min-h-10 !w-auto min-w-[140px]"
-              >
-                <option value="none">Normale</option>
-                <option value="sunny">Sole</option>
-                <option value="rain">Pioggia</option>
-                <option value="sandstorm">Terrempesta</option>
-                <option value="hail">Grandine</option>
-              </select>
-            </label>
+            {!isLiveNonMaster && (
+              <>
+                <label className="flex items-center justify-between gap-3 text-[var(--pr-text-muted)]">
+                  <span className="font-semibold text-[var(--pr-text)]">
+                    Meteo
+                  </span>
+                  <select
+                    value={p.activeWeather}
+                    onChange={(e) => p.onWeather(e.target.value as WeatherId)}
+                    className="pr-input min-h-10 !w-auto min-w-[140px]"
+                  >
+                    <option value="none">Normale</option>
+                    <option value="sunny">Sole</option>
+                    <option value="rain">Pioggia</option>
+                    <option value="sandstorm">Terrempesta</option>
+                    <option value="hail">Grandine</option>
+                  </select>
+                </label>
 
-            <div className="flex flex-wrap items-center gap-4 text-[var(--pr-text)]">
-              <label className="flex min-h-10 items-center gap-2">
-                <input
-                  type="checkbox"
-                  checked={p.holdBackHalf}
-                  onChange={(e) =>
-                    p.onPatchBattle({ holdBackHalf: e.target.checked })
-                  }
-                  className="h-4 w-4 rounded accent-[var(--pr-accent-crimson)]"
-                />
-                Trattieni i colpi
-              </label>
-              <label className="flex min-h-10 items-center gap-2">
-                <input
-                  type="checkbox"
-                  checked={p.shieldActive}
-                  onChange={(e) =>
-                    p.onPatchBattle({ shieldActive: e.target.checked })
-                  }
-                  className="h-4 w-4 rounded accent-[var(--pr-accent-crimson)]"
-                />
-                Protezione attiva
-              </label>
-              <label className="flex items-center gap-2">
-                Dadi extra
-                <input
-                  type="number"
-                  min={0}
-                  max={10}
-                  value={p.extraDice}
-                  onChange={(e) =>
-                    p.onPatchBattle({
-                      extraDice: Math.max(0, Number(e.target.value) || 0),
-                    })
-                  }
-                  className="pr-input font-mono-num min-h-10 !w-16"
-                />
-              </label>
-            </div>
-
-            {(['attacker', 'defender'] as const).map((side) => {
-              const mods =
-                side === 'attacker'
-                  ? p.arena.attackerModifiers
-                  : p.arena.defenderModifiers;
-              const actionNumber =
-                side === 'attacker'
-                  ? p.arena.attackerActionNumber
-                  : p.arena.defenderActionNumber;
-              return (
-                <div key={side} className="space-y-2">
-                  <div className="flex items-center justify-between">
-                    <h3 className="font-display font-bold text-[var(--pr-text)]">
-                      {side === 'attacker'
-                        ? attackerSlotLabel
-                        : defenderSlotLabel}
-                    </h3>
-                    <button
-                      type="button"
-                      onClick={() => p.onResetModifiers(side)}
-                      className="min-h-8 px-2 text-[var(--pr-text-muted)] underline hover:text-[var(--pr-text)]"
-                    >
-                      Azzera
-                    </button>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-1">
-                    <span className="mr-1 text-[var(--pr-text-muted)]">
-                      Azione:
-                    </span>
-                    {[1, 2, 3, 4, 5].map((n) => (
-                      <button
-                        key={n}
-                        type="button"
-                        aria-pressed={actionNumber === n}
-                        onClick={() => p.onActionNumber(side, n)}
-                        className={`font-mono-num min-h-9 min-w-9 rounded-md border text-xs font-semibold transition-colors ${
-                          actionNumber === n
-                            ? 'border-[var(--pr-accent-crimson)] bg-[var(--pr-accent-crimson)] text-white'
-                            : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]'
-                        }`}
-                      >
-                        {n}ª
-                      </button>
-                    ))}
-                  </div>
-                  <div className="grid grid-cols-3 gap-1.5">
-                    {MODIFIER_KEYS.map(({ key, label }) => {
-                      const val = mods[key] ?? 0;
-                      return (
-                        <div
-                          key={key}
-                          className="pr-panel-inset flex flex-col items-center py-1"
-                        >
-                          <span className="text-[10px] font-semibold text-[var(--pr-text-muted)]">
-                            {label}
-                          </span>
-                          <div className="flex items-center gap-1">
-                            <button
-                              type="button"
-                              aria-label={`Riduci ${label}`}
-                              onClick={() => p.onModifier(side, key, val - 1)}
-                              className="h-8 w-8 rounded border border-[var(--pr-border)] bg-[var(--pr-surface-alt)] font-bold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
-                            >
-                              −
-                            </button>
-                            <span className="font-mono-num w-6 text-center font-bold text-[var(--pr-text)]">
-                              {val > 0 ? `+${val}` : val}
-                            </span>
-                            <button
-                              type="button"
-                              aria-label={`Aumenta ${label}`}
-                              onClick={() => p.onModifier(side, key, val + 1)}
-                              className="h-8 w-8 rounded border border-[var(--pr-border)] bg-[var(--pr-surface-alt)] font-bold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
-                            >
-                              +
-                            </button>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
+                <div className="flex flex-wrap items-center gap-4 text-[var(--pr-text)]">
+                  <label className="flex min-h-10 items-center gap-2">
+                    <input
+                      type="checkbox"
+                      checked={p.holdBackHalf}
+                      onChange={(e) =>
+                        p.onPatchBattle({ holdBackHalf: e.target.checked })
+                      }
+                      className="h-4 w-4 rounded accent-[var(--pr-accent-crimson)]"
+                    />
+                    Trattieni i colpi
+                  </label>
+                  <label className="flex min-h-10 items-center gap-2">
+                    <input
+                      type="checkbox"
+                      checked={p.shieldActive}
+                      onChange={(e) =>
+                        p.onPatchBattle({ shieldActive: e.target.checked })
+                      }
+                      className="h-4 w-4 rounded accent-[var(--pr-accent-crimson)]"
+                    />
+                    Protezione attiva
+                  </label>
+                  <label className="flex items-center gap-2">
+                    Dadi extra
+                    <input
+                      type="number"
+                      min={0}
+                      max={10}
+                      value={p.extraDice}
+                      onChange={(e) =>
+                        p.onPatchBattle({
+                          extraDice: Math.max(0, Number(e.target.value) || 0),
+                        })
+                      }
+                      className="pr-input font-mono-num min-h-10 !w-16"
+                    />
+                  </label>
                 </div>
+              </>
+            )}
+
+            {(() => {
+              const editableSides = (['attacker', 'defender'] as const).filter(
+                (side) =>
+                  !isLiveNonMaster ||
+                  (side === 'attacker'
+                    ? isRefOwnedByLocalPlayer(p.attackerRefId)
+                    : isRefOwnedByLocalPlayer(p.defenderRefId)),
               );
-            })}
+              if (editableSides.length === 0) {
+                return (
+                  <p className="text-[var(--pr-text-muted)]">
+                    Nessun modificatore modificabile per i tuoi Pokémon
+                    attualmente in campo.
+                  </p>
+                );
+              }
+              return editableSides.map((side) => {
+                const mods =
+                  side === 'attacker'
+                    ? p.arena.attackerModifiers
+                    : p.arena.defenderModifiers;
+                const actionNumber =
+                  side === 'attacker'
+                    ? p.arena.attackerActionNumber
+                    : p.arena.defenderActionNumber;
+                return (
+                  <div key={side} className="space-y-2">
+                    <div className="flex items-center justify-between">
+                      <h3 className="font-display font-bold text-[var(--pr-text)]">
+                        {side === 'attacker'
+                          ? attackerSlotLabel
+                          : defenderSlotLabel}
+                      </h3>
+                      <button
+                        type="button"
+                        onClick={() => p.onResetModifiers(side)}
+                        className="min-h-8 px-2 text-[var(--pr-text-muted)] underline hover:text-[var(--pr-text)]"
+                      >
+                        Azzera
+                      </button>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1">
+                      <span className="mr-1 text-[var(--pr-text-muted)]">
+                        Azione:
+                      </span>
+                      {[1, 2, 3, 4, 5].map((n) => (
+                        <button
+                          key={n}
+                          type="button"
+                          aria-pressed={actionNumber === n}
+                          onClick={() => p.onActionNumber(side, n)}
+                          className={`font-mono-num min-h-9 min-w-9 rounded-md border text-xs font-semibold transition-colors ${
+                            actionNumber === n
+                              ? 'border-[var(--pr-accent-crimson)] bg-[var(--pr-accent-crimson)] text-white'
+                              : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]'
+                          }`}
+                        >
+                          {n}ª
+                        </button>
+                      ))}
+                    </div>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {MODIFIER_KEYS.map(({ key, label }) => {
+                        const val = mods[key] ?? 0;
+                        return (
+                          <div
+                            key={key}
+                            className="pr-panel-inset flex flex-col items-center py-1"
+                          >
+                            <span className="text-[10px] font-semibold text-[var(--pr-text-muted)]">
+                              {label}
+                            </span>
+                            <div className="flex items-center gap-1">
+                              <button
+                                type="button"
+                                aria-label={`Riduci ${label}`}
+                                onClick={() => p.onModifier(side, key, val - 1)}
+                                className="h-8 w-8 rounded border border-[var(--pr-border)] bg-[var(--pr-surface-alt)] font-bold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
+                              >
+                                −
+                              </button>
+                              <span className="font-mono-num w-6 text-center font-bold text-[var(--pr-text)]">
+                                {val > 0 ? `+${val}` : val}
+                              </span>
+                              <button
+                                type="button"
+                                aria-label={`Aumenta ${label}`}
+                                onClick={() => p.onModifier(side, key, val + 1)}
+                                className="h-8 w-8 rounded border border-[var(--pr-border)] bg-[var(--pr-surface-alt)] font-bold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
+                              >
+                                +
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              });
+            })()}
           </div>
         </details>
       </section>
@@ -5744,9 +6092,11 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
           {p.damageResult && (
             <div className="space-y-1">
               <DiceTray dice={p.damageResult.diceRoll.dice} label="Danno" />
-              <p className="text-xs text-[var(--pr-text-muted)]">
-                {p.damageResult.formulaSummaryText}
-              </p>
+              {!hideCombatBreakdownDetails && (
+                <p className="text-xs text-[var(--pr-text-muted)]">
+                  {p.damageResult.formulaSummaryText}
+                </p>
+              )}
             </div>
           )}
           {p.captureResult && (
@@ -5763,13 +6113,15 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
               <h3 className="font-display text-sm font-bold text-[var(--pr-text)]">
                 Registro completo
               </h3>
-              <button
-                type="button"
-                onClick={p.onClearLog}
-                className="min-h-8 px-2 text-xs text-[var(--pr-text-muted)] underline hover:text-[var(--pr-text)]"
-              >
-                Pulisci
-              </button>
+              {!isLiveNonMaster && (
+                <button
+                  type="button"
+                  onClick={p.onClearLog}
+                  className="min-h-8 px-2 text-xs text-[var(--pr-text-muted)] underline hover:text-[var(--pr-text)]"
+                >
+                  Pulisci
+                </button>
+              )}
             </div>
             {p.arena.combatLog.length === 0 ? (
               <p className="text-xs text-[var(--pr-text-muted)]">
