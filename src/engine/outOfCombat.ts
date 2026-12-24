@@ -3,9 +3,18 @@ import { rollDicePool, rollDie, type DiceRollResult } from './dice';
 import { adjustInventory, getInventoryCount } from './items';
 import { createPokemonFromSpecies, getLearnableMovesForRank } from './leveling';
 import { getDisobedienceStatus, type DisobedienceLevel } from './maneuvers';
-import { RANK_CONFIGS, calculateDerivedStats, getPainPenalization } from './ranks';
+import {
+  RANK_CONFIGS,
+  calculateDerivedStats,
+  getPainPenalization,
+  getRankIndex,
+} from './ranks';
 import { MAX_MEGA_KEYSTONE_CHARGES } from './transformations';
-import { calculateTrainerDerivedStats, normalizeTrainer } from './trainer';
+import {
+  calculateTrainerDerivedStats,
+  normalizeTrainer,
+  rollTrainerSkillCheck,
+} from './trainer';
 import type {
   DefenseRuleMode,
   ExtendedCheckContribution,
@@ -24,30 +33,53 @@ import type {
   RankId,
   SceneClock,
   SceneEnvironmentId,
+  SocialAttributeKey,
   TimeOfDayId,
   Trainer,
+  TrainerSkillKey,
 } from '../types';
 
 // ---------------------------------------------------------------------------
-// Sessione di Allenamento (Corebook 3.0 ITA p. 113)
+// Sessione di Allenamento (Corebook 3.0 ITA p. 109)
 // ---------------------------------------------------------------------------
+
+export type TrainerTrainingAttributeKey =
+  | 'strength'
+  | 'dexterity'
+  | 'vitality'
+  | 'insight'
+  | SocialAttributeKey;
 
 export interface TrainingSessionOptions {
   species?: PokemonSpecies;
   defenseMode?: DefenseRuleMode;
   maxHp?: number;
+  maxWill?: number;
   trainerRank?: RankId;
   disobedienceLevel?: DisobedienceLevel;
+  trainer?: Trainer;
+  trainerAttribute?: TrainerTrainingAttributeKey;
+  trainerSkill?: TrainerSkillKey | 'none';
 }
 
 export interface TrainingSessionResult {
   dicePool: number;
   roll: DiceRollResult;
+  firstRoll?: DiceRollResult;
+  retried?: boolean;
+  retryRoll?: DiceRollResult;
   succeeded: boolean;
+  trainerDicePool?: number;
+  trainerRoll?: DiceRollResult;
+  trainerSuccesses?: number;
   tpGained: number;
   happinessDelta: number;
   loyaltyDelta: number;
+  pokemonWillRecovered?: number;
+  trainerWillRecovered?: number;
   updatedPokemon: PokemonInstance;
+  updatedTrainer?: Trainer;
+  warningsIt?: string[];
   summaryText: string;
   netSuccesses?: number;
   painPenalty?: number;
@@ -100,17 +132,76 @@ export function runTrainingSession(
         : 3
     : 0;
 
-  const roll = rollDicePool(dicePool, rng);
-  const netSuccesses = Math.max(0, roll.successes - painPenalty - confusionPenalty);
-  const succeeded = netSuccesses >= safeDifficulty;
-  const critical = succeeded && netSuccesses >= safeDifficulty + 3;
+  // Passo 2 (Corebook 3.0 p. 109): tiro del Pokémon con 1 ritentativo automatico in caso di fallimento
+  const firstRoll = rollDicePool(dicePool, rng);
+  const firstNetSuccesses = Math.max(
+    0,
+    firstRoll.successes - painPenalty - confusionPenalty,
+  );
+  const firstSucceeded = firstNetSuccesses >= safeDifficulty;
 
+  let retried = false;
+  let retryRoll: DiceRollResult | undefined;
+  let roll = firstRoll;
+  let netSuccesses = firstNetSuccesses;
+  let succeeded = firstSucceeded;
+
+  if (!firstSucceeded) {
+    retried = true;
+    retryRoll = rollDicePool(dicePool, rng);
+    const retryNetSuccesses = Math.max(
+      0,
+      retryRoll.successes - painPenalty - confusionPenalty,
+    );
+    roll = retryRoll;
+    netSuccesses = retryNetSuccesses;
+    succeeded = retryNetSuccesses >= safeDifficulty;
+  }
+
+  const critical = succeeded && netSuccesses >= safeDifficulty + 3;
+  const warningsIt: string[] = [];
+
+  const effectiveTrainerRank = options?.trainerRank ?? options?.trainer?.rank;
   const disobedienceLevel: DisobedienceLevel =
     options?.disobedienceLevel ??
-    (options?.trainerRank
-      ? getDisobedienceStatus(pokemon, options.trainerRank).level
+    (effectiveTrainerRank
+      ? getDisobedienceStatus(pokemon, effectiveTrainerRank).level
       : 'none');
-  const rawTp = critical ? 3 : succeeded ? 2 : 1;
+
+  // Passo 3 (Corebook 3.0 p. 109): tiro Allenatore + difficoltà come successi bonus -> PA
+  let trainerDicePool: number | undefined;
+  let trainerRoll: DiceRollResult | undefined;
+  let trainerSuccesses: number | undefined;
+  let rawTp = 0;
+
+  if (succeeded) {
+    if (options?.trainer) {
+      const trainerAttr: TrainerTrainingAttributeKey =
+        options.trainerAttribute ?? 'clever';
+      const trainerSkill: TrainerSkillKey | 'none' =
+        options.trainerSkill ?? 'empathy';
+      const trainerCheck = rollTrainerSkillCheck(
+        {
+          trainer: options.trainer,
+          attribute: trainerAttr,
+          skill: trainerSkill,
+          requiredSuccesses: 1,
+        },
+        rng,
+      );
+      trainerDicePool = trainerCheck.dicePool;
+      trainerRoll = trainerCheck.diceRoll;
+      trainerSuccesses = trainerCheck.netSuccesses;
+      rawTp = trainerSuccesses + safeDifficulty;
+    } else {
+      // Documented fallback when callers omit Trainer roll inputs
+      rawTp = critical ? 3 : 2;
+      warningsIt.push(
+        'Tiro Allenatore (Passo 3 Corebook 3.0 p. 109) non specificato: applicato fallback PA basato sul tiro del Pokémon.',
+      );
+    }
+  }
+
   const tpGained =
     disobedienceLevel === 'high'
       ? 0
@@ -125,40 +216,99 @@ export function runTrainingSession(
   const happinessDelta = nextHappiness - pokemon.happiness;
   const loyaltyDelta = nextLoyalty - pokemon.loyalty;
 
+  // Passo 5 (Corebook 3.0 p. 109): recupero di 2 Punti Volontà (clampati a maxWill) per Pokémon e Allenatore
+  const pokemonMaxWill = options?.species
+    ? calculateDerivedStats(
+        pokemon,
+        options.species,
+        options.defenseMode ?? 'videogame',
+      ).maxWill
+    : typeof options?.maxWill === 'number' &&
+        Number.isFinite(options.maxWill) &&
+        options.maxWill > 0
+      ? options.maxWill
+      : (pokemon.attributes?.insight ?? 1) + 3 + rankCfg.flatStatBonus;
+  const prevPokemonWill = pokemon.currentWill ?? 0;
+  const nextPokemonWill = Math.min(pokemonMaxWill, prevPokemonWill + 2);
+  const pokemonWillRecovered = Math.max(0, nextPokemonWill - prevPokemonWill);
+
+  let updatedTrainer: Trainer | undefined;
+  let trainerWillRecovered: number | undefined;
+  if (options?.trainer) {
+    const normTrainer = normalizeTrainer(options.trainer);
+    const trDerived = calculateTrainerDerivedStats(
+      normTrainer,
+      options.defenseMode ?? 'videogame',
+    );
+    const prevTrWill = normTrainer.currentWill ?? trDerived.maxWill;
+    const nextTrWill = Math.min(trDerived.maxWill, prevTrWill + 2);
+    trainerWillRecovered = Math.max(0, nextTrWill - prevTrWill);
+    updatedTrainer = {
+      ...normTrainer,
+      currentWill: nextTrWill,
+    };
+  }
+
   const updatedPokemon: PokemonInstance = {
     ...pokemon,
     trainingPoints: pokemon.trainingPoints + tpGained,
     happiness: nextHappiness,
     loyalty: nextLoyalty,
+    currentWill: nextPokemonWill,
   };
 
   return {
     dicePool,
     roll,
+    firstRoll,
+    retried,
+    retryRoll,
     succeeded,
+    trainerDicePool,
+    trainerRoll,
+    trainerSuccesses,
     tpGained,
     happinessDelta,
     loyaltyDelta,
+    pokemonWillRecovered,
+    trainerWillRecovered,
     updatedPokemon,
+    updatedTrainer,
+    ...(warningsIt.length > 0 ? { warningsIt } : {}),
     netSuccesses,
     painPenalty,
     confusionPenalty,
     disobedienceLevel,
-    summaryText: `🏋️ Allenamento di ${pokemon.nickname} (${dicePool} d6 vs diff. ${safeDifficulty} → ${netSuccesses} succ.): +${tpGained} PA${
-      happinessDelta > 0 ? `, +${happinessDelta} Felicità` : ''
-    }${loyaltyDelta > 0 ? `, +${loyaltyDelta} Lealtà` : ''}!`,
+    summaryText: `🏋️ Allenamento di ${pokemon.nickname} (${dicePool} d6 vs diff. ${safeDifficulty}${
+      retried ? ' [ritentativo]' : ''
+    } → ${netSuccesses} succ.${
+      trainerSuccesses !== undefined
+        ? `, tiro Allenatore ${trainerSuccesses} + ${safeDifficulty} diff.`
+        : ''
+    }): +${tpGained} PA${
+      pokemonWillRecovered > 0 ? `, +${pokemonWillRecovered} PV` : ''
+    }${happinessDelta > 0 ? `, +${happinessDelta} Felicità` : ''}${
+      loyaltyDelta > 0 ? `, +${loyaltyDelta} Lealtà` : ''
+    }!`,
   };
 }
 
 // ---------------------------------------------------------------------------
-// Riposo / Accampamento (Corebook 3.0 ITA pp. 65, 67, 76, 110-112)
+// Riposo / Accampamento (Corebook 3.0 ITA pp. 28, 65, 67, 127)
 // ---------------------------------------------------------------------------
+
+export interface CampRestOptions {
+  hours?: number;
+  days?: number;
+  masterFullRecovery?: boolean;
+}
 
 export interface CampRestResult {
   updatedTrainer: Trainer;
   updatedTeam: PokemonInstance[];
   foodConsumed: number;
   summaryText: string;
+  warningsIt?: string[];
 }
 
 export function runCampRest(
@@ -167,9 +317,18 @@ export function runCampRest(
   speciesMap: Record<string, PokemonSpecies>,
   defenseMode: DefenseRuleMode,
   consumeFood = true,
+  options?: CampRestOptions,
 ): CampRestResult {
   let trainer = normalizeTrainer(trainerInput);
   const trDerived = calculateTrainerDerivedStats(trainer, defenseMode);
+  const warningsIt: string[] = [];
+
+  const hours =
+    typeof options?.hours === 'number' && Number.isFinite(options.hours)
+      ? Math.max(0, Math.floor(options.hours))
+      : typeof options?.days === 'number' && Number.isFinite(options.days)
+        ? Math.max(0, Math.floor(options.days)) * 24
+        : 8;
 
   let foodConsumed = 0;
   const availableFood = getInventoryCount(trainer, 'cibo-pokemon');
@@ -178,26 +337,101 @@ export function runCampRest(
     trainer = adjustInventory(trainer, 'cibo-pokemon', -foodConsumed);
   }
 
+  if (options?.masterFullRecovery) {
+    warningsIt.push(
+      'Override Master attivo: applicato recupero completo al campo (PS, PV, Stati e Danni Letali azzerati).',
+    );
+    const updatedTrainer: Trainer = {
+      ...trainer,
+      currentHp: trDerived.maxHp,
+      currentWill: trDerived.maxWill,
+      statuses: [],
+      megaCharges: MAX_MEGA_KEYSTONE_CHARGES,
+    };
+    const updatedTeam = team.map((p) => {
+      const sp = speciesMap[p.speciesId];
+      if (!sp) return p;
+      const d = calculateDerivedStats(p, sp, defenseMode);
+      return {
+        ...p,
+        currentHp: d.maxHp,
+        currentWill: d.maxWill,
+        statuses: [],
+        lethalDamage: 0,
+        lethalDamageStabilized: false,
+      };
+    });
+    return {
+      updatedTrainer,
+      updatedTeam,
+      foodConsumed,
+      warningsIt,
+      summaryText: `⛺ Riposo / Accampamento (Override Master): PS, PV, Stati, Danni Letali (0) e Cariche Mega (10/10) ripristinati${
+        consumeFood
+          ? ` (${foodConsumed}/${team.length} razioni Cibo Pokémon consumate).`
+          : ' (senza consumo razioni).'
+      }`,
+    };
+  }
+
+  // Corebook 3.0 pp. 28, 65, 67, 127:
+  // - 1 PS ogni 8 ore di riposo naturale
+  // - 1 Danno Letale ogni 16 ore SOLO se stabilizzato (altrimenti avviso morbido: peggiora di 1/ora)
+  // - Stati cronici preservati durante il riposo naturale
+  // - Volontà ripristinata solo dopo riposo multi-giorno (>= 48 ore / 2+ giorni)
+  // - Cibo Pokémon essiccato: 0 bonus Felicità
+  const hpHeal = Math.floor(hours / 8);
+  const lethalHeal = Math.floor(hours / 16);
+  const isMultiDayRest = hours >= 48;
+
+  const prevTrHp = trainer.currentHp ?? trDerived.maxHp;
+  const nextTrHp =
+    prevTrHp >= trDerived.maxHp
+      ? prevTrHp
+      : Math.min(trDerived.maxHp, prevTrHp + hpHeal);
+
   const updatedTrainer: Trainer = {
     ...trainer,
-    currentHp: trDerived.maxHp,
-    currentWill: trDerived.maxWill,
-    statuses: [],
+    currentHp: nextTrHp,
+    currentWill: isMultiDayRest
+      ? trDerived.maxWill
+      : (trainer.currentWill ?? trDerived.maxWill),
+    statuses: trainer.statuses ?? [],
     megaCharges: MAX_MEGA_KEYSTONE_CHARGES,
   };
 
-  const updatedTeam = team.map((p, idx) => {
+  const updatedTeam = team.map((p) => {
     const sp = speciesMap[p.speciesId];
     if (!sp) return p;
     const d = calculateDerivedStats(p, sp, defenseMode);
-    const wasFed = consumeFood && idx < foodConsumed;
+    const nextHp =
+      p.currentHp >= d.maxHp ? p.currentHp : Math.min(d.maxHp, p.currentHp + hpHeal);
+    const prevLethal = p.lethalDamage ?? 0;
+    let nextLethal = prevLethal;
+    let nextStabilized = p.lethalDamageStabilized;
+
+    if (prevLethal > 0) {
+      if (p.lethalDamageStabilized) {
+        nextLethal = Math.max(0, prevLethal - lethalHeal);
+        if (nextLethal === 0) {
+          nextStabilized = false;
+        }
+      } else {
+        warningsIt.push(
+          `⚠️ ${p.nickname} ha ${prevLethal} Danni Letali non stabilizzati: senza stabilizzazione medica peggiorano di 1 ogni ora (Corebook 3.0 p. 67) e non guariscono col riposo naturale.`,
+        );
+      }
+    }
+
     return {
       ...p,
-      currentHp: d.maxHp,
-      currentWill: d.maxWill,
-      statuses: [],
-      lethalDamage: Math.max(0, (p.lethalDamage ?? 0) - 1),
-      happiness: wasFed ? Math.min(5, p.happiness + 1) : p.happiness,
+      currentHp: nextHp,
+      currentWill: isMultiDayRest ? d.maxWill : p.currentWill,
+      statuses: p.statuses,
+      lethalDamage: nextLethal,
+      ...(nextStabilized !== undefined
+        ? { lethalDamageStabilized: nextStabilized }
+        : {}),
     };
   });
 
@@ -205,7 +439,10 @@ export function runCampRest(
     updatedTrainer,
     updatedTeam,
     foodConsumed,
-    summaryText: `⛺ Riposo / Accampamento completato: PS, PV e Cariche Mega (10/10) ripristinati${
+    ...(warningsIt.length > 0 ? { warningsIt } : {}),
+    summaryText: `⛺ Riposo / Accampamento (${hours}h): +${hpHeal} PS naturali${
+      isMultiDayRest ? ', PV ripristinati (riposo multi-giorno)' : ''
+    }, Cariche Mega (10/10) ripristinate${
       consumeFood
         ? ` (${foodConsumed}/${team.length} razioni Cibo Pokémon consumate).`
         : ' (senza consumo razioni).'
@@ -252,7 +489,8 @@ export function runDaycareStay(
     tpGained += d6;
   }
   const rawHappinessDelta = 1;
-  const rawLoyaltyDelta = safeDays >= 5 ? -1 : 0;
+  const loyaltyLoss = Math.floor(safeDays / 5);
+  const rawLoyaltyDelta = loyaltyLoss > 0 ? -loyaltyLoss : 0;
   const nextHappiness = Math.min(5, Math.max(0, pokemon.happiness + rawHappinessDelta));
   const nextLoyalty = Math.min(5, Math.max(0, pokemon.loyalty + rawLoyaltyDelta));
   const happinessDelta = nextHappiness - pokemon.happiness;
@@ -286,12 +524,120 @@ export function getMaxKnownMoves(pokemon: PokemonInstance): number {
   return Math.max(4, pokemon.attributes.insight + 3);
 }
 
+const EVOLUTIVE_STAGE_INDEX: Record<PokemonSpecies['evolutiveStage'], number> = {
+  First: 0,
+  Second: 1,
+  Final: 2,
+};
+
+const STAGE_MOVE_TP_COSTS: Record<
+  PokemonSpecies['evolutiveStage'],
+  { currentRank: number; previousRank: number }
+> = {
+  First: { currentRank: 2, previousRank: 1 },
+  Second: { currentRank: 4, previousRank: 2 },
+  Final: { currentRank: 6, previousRank: 3 },
+};
+
+export interface LearnMoveCostOptions {
+  preEvolutionStagesBack?: 1 | 2;
+  preEvolutionSpecies?: PokemonSpecies[];
+}
+
+export interface LearnMoveCostResult {
+  tpCost: number;
+  source:
+    | 'current-rank'
+    | 'previous-rank'
+    | 'pre-evolution-1'
+    | 'pre-evolution-2'
+    | 'unknown';
+  moveRank?: RankId;
+}
+
+/**
+ * Pure Corebook 3.0 (pp. 113-114) helper computing PA cost for learning
+ * a rank move or pre-evolution move from species stage and move rank.
+ */
+export function getLearnsetMoveTpCost(
+  pokemon: PokemonInstance,
+  species: PokemonSpecies,
+  moveId: string,
+  options?: LearnMoveCostOptions,
+): LearnMoveCostResult {
+  const currentRankIdx = getRankIndex(pokemon.rank);
+  const matchingEntries = species.learnset.filter(
+    (entry) =>
+      entry.moveId === moveId && getRankIndex(entry.rank) <= currentRankIdx,
+  );
+  if (matchingEntries.length > 0) {
+    // Use lowest rank entry if move appears multiple times
+    const bestEntry = matchingEntries.reduce((lowest, cur) =>
+      getRankIndex(cur.rank) < getRankIndex(lowest.rank) ? cur : lowest,
+    );
+    const stageCosts =
+      STAGE_MOVE_TP_COSTS[species.evolutiveStage] ?? STAGE_MOVE_TP_COSTS.First;
+    const isCurrentRank = getRankIndex(bestEntry.rank) === currentRankIdx;
+    return {
+      tpCost: isCurrentRank ? stageCosts.currentRank : stageCosts.previousRank,
+      source: isCurrentRank ? 'current-rank' : 'previous-rank',
+      moveRank: bestEntry.rank,
+    };
+  }
+
+  if (options?.preEvolutionStagesBack === 1) {
+    return { tpCost: 5, source: 'pre-evolution-1' };
+  }
+  if (options?.preEvolutionStagesBack === 2) {
+    return { tpCost: 10, source: 'pre-evolution-2' };
+  }
+
+  if (options?.preEvolutionSpecies && options.preEvolutionSpecies.length > 0) {
+    const curStageIdx = EVOLUTIVE_STAGE_INDEX[species.evolutiveStage] ?? 0;
+    for (const preSp of options.preEvolutionSpecies) {
+      const preEntry = preSp.learnset.find(
+        (entry) =>
+          entry.moveId === moveId && getRankIndex(entry.rank) <= currentRankIdx,
+      );
+      if (preEntry) {
+        const preStageIdx = EVOLUTIVE_STAGE_INDEX[preSp.evolutiveStage] ?? 0;
+        const stagesBack = Math.max(1, curStageIdx - preStageIdx);
+        return stagesBack >= 2
+          ? { tpCost: 10, source: 'pre-evolution-2', moveRank: preEntry.rank }
+          : { tpCost: 5, source: 'pre-evolution-1', moveRank: preEntry.rank };
+      }
+    }
+  }
+
+  const stageCosts =
+    STAGE_MOVE_TP_COSTS[species.evolutiveStage] ?? STAGE_MOVE_TP_COSTS.First;
+  return { tpCost: stageCosts.currentRank, source: 'unknown' };
+}
+
+export interface RememberMoveOptions extends LearnMoveCostOptions {
+  tpCost?: number;
+  masterOverride?: boolean;
+}
+
 export function rememberMoveWithTp(
   pokemon: PokemonInstance,
   species: PokemonSpecies,
   moveId: string,
-  tpCost = 1,
-): { ok: boolean; errorIt?: string; updatedPokemon: PokemonInstance } {
+  tpCostOrOptions?: number | RememberMoveOptions,
+): {
+  ok: boolean;
+  errorIt?: string;
+  warningsIt?: string[];
+  tpCost?: number;
+  updatedPokemon: PokemonInstance;
+} {
+  const opts: RememberMoveOptions =
+    typeof tpCostOrOptions === 'number'
+      ? { tpCost: tpCostOrOptions }
+      : (tpCostOrOptions ?? {});
+  const masterOverride = opts.masterOverride === true;
+  const warningsIt: string[] = [];
+
   const maxMoves = getMaxKnownMoves(pokemon);
   if (pokemon.knownMoveIds.includes(moveId)) {
     return {
@@ -301,32 +647,75 @@ export function rememberMoveWithTp(
     };
   }
   if (pokemon.knownMoveIds.length >= maxMoves) {
-    return {
-      ok: false,
-      errorIt: `Limite mosse raggiunto (${maxMoves} = Percezione + 3). Dimentica prima una mossa.`,
-      updatedPokemon: pokemon,
-    };
+    if (masterOverride) {
+      warningsIt.push(
+        `Override Master: superato il limite di ${maxMoves} mosse conosciute.`,
+      );
+    } else {
+      return {
+        ok: false,
+        errorIt: `Limite mosse raggiunto (${maxMoves} = Percezione + 3). Dimentica prima una mossa.`,
+        updatedPokemon: pokemon,
+      };
+    }
   }
+
+  const computed = getLearnsetMoveTpCost(pokemon, species, moveId, opts);
   const learnable = getLearnableMovesForRank(species, pokemon.rank);
-  if (!learnable.includes(moveId)) {
-    return {
-      ok: false,
-      errorIt: 'Mossa non presente nel Learnset del Rango attuale.',
-      updatedPokemon: pokemon,
-    };
+  const isKnownFromLearnsetOrPreEvo =
+    learnable.includes(moveId) ||
+    computed.source === 'pre-evolution-1' ||
+    computed.source === 'pre-evolution-2';
+
+  if (!isKnownFromLearnsetOrPreEvo) {
+    if (masterOverride) {
+      warningsIt.push(
+        'Override Master: mossa non presente nel Learnset del Rango attuale o delle pre-evoluzioni.',
+      );
+    } else {
+      return {
+        ok: false,
+        errorIt: 'Mossa non presente nel Learnset del Rango attuale.',
+        updatedPokemon: pokemon,
+      };
+    }
   }
-  if (pokemon.trainingPoints < tpCost) {
-    return {
-      ok: false,
-      errorIt: `PA insufficienti (servono ${tpCost} PA).`,
-      updatedPokemon: pokemon,
-    };
+
+  const hasExplicitCost =
+    typeof opts.tpCost === 'number' && Number.isFinite(opts.tpCost);
+  const effectiveCost = hasExplicitCost
+    ? Math.max(0, Math.floor(opts.tpCost!))
+    : computed.tpCost;
+
+  if (hasExplicitCost && effectiveCost !== computed.tpCost) {
+    warningsIt.push(
+      `Costo PA personalizzato (${effectiveCost} PA invece del costo Corebook 3.0 di ${computed.tpCost} PA).`,
+    );
   }
+
+  let tpSpent = effectiveCost;
+  if (pokemon.trainingPoints < effectiveCost) {
+    if (masterOverride) {
+      tpSpent = Math.min(pokemon.trainingPoints, effectiveCost);
+      warningsIt.push(
+        `Override Master: PA insufficienti (${pokemon.trainingPoints}/${effectiveCost} PA), mossa appresa comunque.`,
+      );
+    } else {
+      return {
+        ok: false,
+        errorIt: `PA insufficienti (servono ${effectiveCost} PA).`,
+        updatedPokemon: pokemon,
+      };
+    }
+  }
+
   return {
     ok: true,
+    tpCost: tpSpent,
+    ...(warningsIt.length > 0 ? { warningsIt } : {}),
     updatedPokemon: {
       ...pokemon,
-      trainingPoints: pokemon.trainingPoints - tpCost,
+      trainingPoints: pokemon.trainingPoints - tpSpent,
       knownMoveIds: [...pokemon.knownMoveIds, moveId],
     },
   };
@@ -369,18 +758,36 @@ export function teachMoveViaTutor(
   };
 }
 
+export interface ApplyTmOptions {
+  tpCost?: number;
+  masterOverride?: boolean;
+}
+
+export function isSingleUseTmItem(item: ItemData): boolean {
+  if (item.isSingleUse === true) return true;
+  if (item.isSingleUse === false) return false;
+  return /(?:^|\s)dt(?:\s|$)/i.test(item.nameIt ?? '');
+}
+
 export function applyTmItemToPokemon(
   trainerInput: Trainer,
   pokemon: PokemonInstance,
   item: ItemData,
+  options?: ApplyTmOptions,
 ): {
   ok: boolean;
   errorIt?: string;
+  warningsIt?: string[];
+  tpSpent?: number;
+  itemConsumed?: boolean;
   updatedTrainer: Trainer;
   updatedPokemon: PokemonInstance;
   summaryIt?: string;
 } {
   const trainer = normalizeTrainer(trainerInput);
+  const warningsIt: string[] = [];
+  const masterOverride = options?.masterOverride === true;
+
   if (item.category !== 'tm' || !item.teachMoveId) {
     return {
       ok: false,
@@ -407,21 +814,75 @@ export function applyTmItemToPokemon(
     };
   }
   if (pokemon.knownMoveIds.length >= maxMoves) {
-    return {
-      ok: false,
-      errorIt: `Limite mosse raggiunto (${maxMoves} = Percezione + 3). Dimentica prima una mossa.`,
-      updatedTrainer: trainer,
-      updatedPokemon: pokemon,
-    };
+    if (masterOverride) {
+      warningsIt.push(
+        `Override Master: superato il limite di ${maxMoves} mosse conosciute.`,
+      );
+    } else {
+      return {
+        ok: false,
+        errorIt: `Limite mosse raggiunto (${maxMoves} = Percezione + 3). Dimentica prima una mossa.`,
+        updatedTrainer: trainer,
+        updatedPokemon: pokemon,
+      };
+    }
   }
+
+  // Corebook 3.0 p. 114: MT e DT richiedono 5 PA; MT riutilizzabile, DT monouso
+  const hasExplicitCost =
+    typeof options?.tpCost === 'number' && Number.isFinite(options.tpCost);
+  const requestedCost = hasExplicitCost
+    ? Math.max(0, Math.floor(options!.tpCost!))
+    : masterOverride
+      ? 0
+      : 5;
+
+  if (hasExplicitCost && requestedCost !== 5) {
+    warningsIt.push(
+      `Costo PA personalizzato per ${item.nameIt} (${requestedCost} PA invece dei 5 PA del Corebook 3.0).`,
+    );
+  } else if (masterOverride && !hasExplicitCost) {
+    warningsIt.push(
+      `Override Master: costo di 5 PA condonato per ${item.nameIt}.`,
+    );
+  }
+
+  let tpSpent = requestedCost;
+  if (pokemon.trainingPoints < requestedCost) {
+    if (masterOverride) {
+      tpSpent = Math.min(pokemon.trainingPoints, requestedCost);
+      warningsIt.push(
+        `Override Master: PA insufficienti (${pokemon.trainingPoints}/${requestedCost} PA), ${item.nameIt} applicata comunque.`,
+      );
+    } else {
+      return {
+        ok: false,
+        errorIt: `PA insufficienti per usare ${item.nameIt} (servono ${requestedCost} PA).`,
+        updatedTrainer: trainer,
+        updatedPokemon: pokemon,
+      };
+    }
+  }
+
+  const singleUse = isSingleUseTmItem(item);
+  const updatedTrainer = singleUse
+    ? adjustInventory(trainer, item.id, -1)
+    : trainer;
+
   return {
     ok: true,
-    updatedTrainer: adjustInventory(trainer, item.id, -1),
+    tpSpent,
+    itemConsumed: singleUse,
+    ...(warningsIt.length > 0 ? { warningsIt } : {}),
+    updatedTrainer,
     updatedPokemon: {
       ...pokemon,
+      trainingPoints: pokemon.trainingPoints - tpSpent,
       knownMoveIds: [...pokemon.knownMoveIds, item.teachMoveId],
     },
-    summaryIt: `${pokemon.nickname} impara la mossa da ${item.nameIt}!`,
+    summaryIt: `${pokemon.nickname} impara la mossa da ${item.nameIt}${
+      tpSpent > 0 ? ` (-${tpSpent} PA)` : ''
+    }${singleUse ? ' [DT consumato]' : ' [MT riutilizzabile]'}!`,
   };
 }
 
@@ -460,6 +921,9 @@ export function runPokemonCenterRest(
       currentWill: d.maxWill,
       statuses: [],
       lethalDamage: 0,
+      ...(p.lethalDamageStabilized !== undefined
+        ? { lethalDamageStabilized: false }
+        : {}),
     };
   });
 
@@ -477,7 +941,13 @@ export function runPartyRest(
   team: PokemonInstance[],
   speciesMap: Record<string, PokemonSpecies>,
   defenseMode: DefenseRuleMode,
-  options: { mode?: GroupRestMode; consumeFood?: boolean } = {},
+  options: {
+    mode?: GroupRestMode;
+    consumeFood?: boolean;
+    hours?: number;
+    days?: number;
+    masterFullRecovery?: boolean;
+  } = {},
 ): CampRestResult {
   const mode = options.mode ?? 'camp';
   if (mode === 'pokecenter') {
@@ -489,6 +959,11 @@ export function runPartyRest(
     speciesMap,
     defenseMode,
     options.consumeFood ?? true,
+    {
+      hours: options.hours,
+      days: options.days,
+      masterFullRecovery: options.masterFullRecovery,
+    },
   );
 }
 
@@ -1271,26 +1746,72 @@ export function executeManualNewDayTick(input: {
   });
   team = dailyAb.updatedTeam;
 
+  const restHours = safeDays * 24;
+  const hpHeal = Math.floor(restHours / 8);
+  const lethalHeal = Math.floor(restHours / 16);
+  const isMultiDayRest = safeDays >= 2;
+
   if (opts.applyLongRest) {
     restApplied = true;
-    trainer = {
-      ...trainer,
-      currentHp: trDerived.maxHp,
-      currentWill: trDerived.maxWill,
-      statuses: [],
-    };
-    team = team.map((p) => {
-      const sp = input.speciesMap[p.speciesId];
-      if (!sp) return p;
-      const d = calculateDerivedStats(p, sp, defenseMode);
-      return {
-        ...p,
-        currentHp: d.maxHp,
-        currentWill: d.maxWill,
+    if (opts.masterFullRecovery) {
+      warningsIt.push(
+        'Override Master attivo: applicato recupero completo nel tick giornaliero.',
+      );
+      trainer = {
+        ...trainer,
+        currentHp: trDerived.maxHp,
+        currentWill: trDerived.maxWill,
         statuses: [],
       };
-    });
-    summaryLinesIt.push('Riposo lungo applicato: PS, PV e stati alterati ripristinati.');
+      team = team.map((p) => {
+        const sp = input.speciesMap[p.speciesId];
+        if (!sp) return p;
+        const d = calculateDerivedStats(p, sp, defenseMode);
+        return {
+          ...p,
+          currentHp: d.maxHp,
+          currentWill: d.maxWill,
+          statuses: [],
+        };
+      });
+      summaryLinesIt.push(
+        'Riposo lungo (Override Master): PS, PV e stati alterati ripristinati.',
+      );
+    } else {
+      const prevTrHp = trainer.currentHp ?? trDerived.maxHp;
+      const nextTrHp =
+        prevTrHp >= trDerived.maxHp
+          ? prevTrHp
+          : Math.min(trDerived.maxHp, prevTrHp + hpHeal);
+      trainer = {
+        ...trainer,
+        currentHp: nextTrHp,
+        currentWill: isMultiDayRest
+          ? trDerived.maxWill
+          : (trainer.currentWill ?? trDerived.maxWill),
+        statuses: trainer.statuses ?? [],
+      };
+      team = team.map((p) => {
+        const sp = input.speciesMap[p.speciesId];
+        if (!sp) return p;
+        const d = calculateDerivedStats(p, sp, defenseMode);
+        const nextHp =
+          p.currentHp >= d.maxHp
+            ? p.currentHp
+            : Math.min(d.maxHp, p.currentHp + hpHeal);
+        return {
+          ...p,
+          currentHp: nextHp,
+          currentWill: isMultiDayRest ? d.maxWill : p.currentWill,
+          statuses: p.statuses,
+        };
+      });
+      summaryLinesIt.push(
+        `Riposo naturale applicato (${restHours}h): +${hpHeal} PS${
+          isMultiDayRest ? ', PV ripristinati (riposo multi-giorno)' : ''
+        }.`,
+      );
+    }
   }
 
   if (opts.rechargeKeyStone) {
@@ -1306,16 +1827,34 @@ export function executeManualNewDayTick(input: {
     team = team.map((p) => {
       const prev = p.lethalDamage ?? 0;
       if (prev <= 0) return p;
-      const healed = Math.min(prev, safeDays);
+      if (opts.masterFullRecovery) {
+        lethalHealedCount += prev;
+        return {
+          ...p,
+          lethalDamage: 0,
+          ...(p.lethalDamageStabilized !== undefined
+            ? { lethalDamageStabilized: false }
+            : {}),
+        };
+      }
+      if (!p.lethalDamageStabilized) {
+        warningsIt.push(
+          `⚠️ ${p.nickname} ha ${prev} Danni Letali non stabilizzati: senza stabilizzazione medica peggiorano di 1 ogni ora (Corebook 3.0 p. 67) e non guariscono col riposo naturale.`,
+        );
+        return p;
+      }
+      const healed = Math.min(prev, lethalHeal);
       lethalHealedCount += healed;
+      const nextLethal = prev - healed;
       return {
         ...p,
-        lethalDamage: prev - healed,
+        lethalDamage: nextLethal,
+        ...(nextLethal === 0 ? { lethalDamageStabilized: false } : {}),
       };
     });
     if (lethalHealedCount > 0) {
       summaryLinesIt.push(
-        `Guarigione naturale: recuperati ${lethalHealedCount} Danni Letali in squadra.`,
+        `Guarigione naturale: recuperati ${lethalHealedCount} Danni Letali stabilizzati in squadra.`,
       );
     }
   }

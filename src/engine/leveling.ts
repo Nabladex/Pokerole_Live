@@ -1259,6 +1259,7 @@ export interface EvolutionReadinessResult {
   requiredHappiness: number | null;
   requiredLoyalty: number | null;
   summaryIt: string;
+  warningsIt?: string[];
 }
 
 const EVOLUTION_STONE_PATTERNS: Array<{
@@ -1414,6 +1415,8 @@ export function getEvolutionReadiness(
   options?: {
     victories?: number;
     itemsMap?: Record<string, ItemData>;
+    allowLegacyTriggers?: boolean;
+    masterOverride?: boolean;
   },
 ): EvolutionReadinessResult {
   if (species.evolutiveStage === 'Final') {
@@ -1714,7 +1717,7 @@ export function getEvolutionReadiness(
     };
   }
 
-  // Standard Rank / Training Points / Victories evolution (Corebook 3.0 ITA pp. 112-113)
+  // Standard Tempo di Evoluzione (Corebook 3.0 ITA pp. 112-113): 10 Rapido, 30 Medio, 50 Lento PA
   const speed: EvolutionSpeed = parsed.speed ?? 'medium';
   const requiredTp = EVOLUTION_TP_COSTS[speed];
   const requiredVictories = speed === 'fast' ? 1 : speed === 'medium' ? 3 : 5;
@@ -1723,21 +1726,46 @@ export function getEvolutionReadiness(
     RANK_ORDER.length - 1,
     getRankIndex(species.suggestedRank) + rankStep,
   );
-  const requiredRank = RANK_ORDER[requiredRankIdx];
+  const legacyRequiredRank = RANK_ORDER[requiredRankIdx];
 
-  const meetsRank = getRankIndex(pokemon.rank) >= requiredRankIdx;
   const meetsTp = pokemon.trainingPoints >= requiredTp;
+  const meetsRank = getRankIndex(pokemon.rank) >= requiredRankIdx;
   const meetsVictories =
     options?.victories !== undefined && options.victories >= requiredVictories;
-  const isReady = meetsRank || meetsTp || meetsVictories;
+
+  const allowLegacyTriggers = options?.allowLegacyTriggers === true;
+  const masterOverride = options?.masterOverride === true;
+  const warningsIt: string[] = [];
+
+  const isReady = masterOverride
+    ? true
+    : allowLegacyTriggers
+      ? meetsTp || meetsRank || meetsVictories
+      : meetsTp;
+
+  if (masterOverride && !meetsTp) {
+    warningsIt.push(
+      `Override Master: evoluzione consentita per ${pokemon.nickname} senza i ${requiredTp} PA richiesti (attuali: ${pokemon.trainingPoints} PA).`,
+    );
+  } else if (allowLegacyTriggers && !meetsTp && (meetsRank || meetsVictories)) {
+    warningsIt.push(
+      `Regola opzionale Pokérole 2.0 attiva: ${pokemon.nickname} soddisfa i requisiti tramite ${
+        meetsRank ? 'Rango' : 'Vittorie'
+      } anziché ${requiredTp} PA (Corebook 3.0).`,
+    );
+  }
 
   const reasonIt = meetsTp
     ? `PA sufficienti (${pokemon.trainingPoints}/${requiredTp} PA).`
-    : meetsRank
-      ? `Rango raggiunto (${RANK_CONFIGS[pokemon.rank].nameIt} ≥ ${RANK_CONFIGS[requiredRank].nameIt}).`
-      : meetsVictories
-        ? `Vittorie sufficienti (${options?.victories}/${requiredVictories}).`
-        : `Servono ${requiredTp} PA, Rango ${RANK_CONFIGS[requiredRank].nameIt} o ${requiredVictories} vittorie.`;
+    : masterOverride
+      ? `Override Master attivo (${pokemon.trainingPoints}/${requiredTp} PA).`
+      : allowLegacyTriggers && meetsRank
+        ? `Rango raggiunto (${RANK_CONFIGS[pokemon.rank].nameIt} ≥ ${RANK_CONFIGS[legacyRequiredRank].nameIt}).`
+        : allowLegacyTriggers && meetsVictories
+          ? `Vittorie sufficienti (${options?.victories}/${requiredVictories}).`
+          : allowLegacyTriggers
+            ? `Servono ${requiredTp} PA, Rango ${RANK_CONFIGS[legacyRequiredRank].nameIt} o ${requiredVictories} vittorie.`
+            : `Servono ${requiredTp} PA (attuali: ${pokemon.trainingPoints}/${requiredTp} PA).`;
 
   const allOptions: EvolutionReadinessOption[] = candidates.map((target) => ({
     targetSpecies: target,
@@ -1757,12 +1785,13 @@ export function getEvolutionReadiness(
     requiredStoneItemId: null,
     acceptedStoneItemIds: [],
     requiredTp,
-    requiredRank,
+    requiredRank: allowLegacyTriggers ? legacyRequiredRank : null,
     requiredHappiness: null,
     requiredLoyalty: null,
     summaryIt: isReady
       ? `${pokemon.nickname} è pronto ad evolversi (${reasonIt})`
       : `${pokemon.nickname}: ${reasonIt}`,
+    ...(warningsIt.length > 0 ? { warningsIt } : {}),
   };
 }
 

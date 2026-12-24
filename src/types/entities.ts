@@ -52,6 +52,7 @@ export interface PokemonInstance {
   currentHp: number;
   currentWill: number;
   lethalDamage?: number;
+  lethalDamageStabilized?: boolean;
   trainingPoints: number;
   happiness: number;
   loyalty: number;

@@ -205,5 +205,6 @@ export interface ItemData {
   vitaminAttribute?: VitaminTarget;
   isRareCandy?: boolean;
   tradeEvolutionItem?: boolean;
+  isSingleUse?: boolean;
 }
 
