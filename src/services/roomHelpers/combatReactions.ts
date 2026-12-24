@@ -167,6 +167,7 @@ export interface ResolvePendingReactionByIdInput {
   reactionSuccesses?: number;
   reactionNegatedHit?: boolean;
   reactionDamageReduction?: number;
+  clashDamageToAttacker?: number;
   summary?: string;
   incrementActionOnReaction?: boolean;
   logEntry?: CombatLogEntry | { kind: CombatLogEntry['kind']; text: string };
@@ -244,6 +245,10 @@ export function resolvePendingReactionByIdInArena(params: {
     ...(resolution.reactionDamageReduction !== undefined &&
     Number.isFinite(resolution.reactionDamageReduction)
       ? { reactionDamageReduction: Math.max(0, resolution.reactionDamageReduction) }
+      : {}),
+    ...(resolution.clashDamageToAttacker !== undefined &&
+    Number.isFinite(resolution.clashDamageToAttacker)
+      ? { clashDamageToAttacker: Math.max(0, resolution.clashDamageToAttacker) }
       : {}),
     ...(trimmedSummary
       ? { resolvedSummary: trimmedSummary, reactionSummary: trimmedSummary }

@@ -37,6 +37,7 @@ import {
 import {
   aggregateMultiTargetOutcome,
   buildMultiKoReplacementQueue,
+  computeMultiClashAttackerDamageDelta,
   detectMultiEntryAbilities,
   detectRedirectionMoveEffect,
   evaluateMultiTargetBatchPlan,
@@ -44,6 +45,7 @@ import {
   resolveBattleSides,
   resolveMoveTargetsForBattle,
   resolveTargetRedirection,
+  rollProgressiveMultiTargetDamage,
   syncBattlefieldSides,
 } from './multiBattle';
 import {
@@ -213,6 +215,7 @@ import {
   tickTransformationEndOfRound,
   tickVolatileBadgesEndOfRound,
   createDefaultTurnTracker,
+  resolveInitiativeTies,
   sortTurnEntries,
   rollTurnTrackerInitiatives,
   canUserRespondToPendingReaction,
@@ -6039,13 +6042,30 @@ describe('alpha-2.4.S - Lotte Multiple 2v2 & Orde (multiBattle)', () => {
         category: 'Physical',
       },
       attackerRefId: 'a1',
-      attackerRank: 'standard',
+      attackerRank: 'standard', // maxTargets = 3 -> 3 living foes fill all slots
       sides,
       combatantsById,
     });
     expect(areaRes.immuneAllyIds).toEqual(['a2']);
-    expect(areaRes.targetRefIds).toEqual(['f1', 'f2', 'f4', 'a3']);
+    expect(areaRes.targetRefIds).toEqual(['f1', 'f2', 'f4']);
     expect(areaRes.notesIt.some((n) => n.includes('Telepatia'))).toBe(true);
+
+    const areaAdvancedRes = resolveMoveTargetsForBattle({
+      move: {
+        id: 'earthquake',
+        name: 'Earthquake',
+        nameIt: 'Terremoto',
+        type: 'Ground',
+        target: 'area',
+        category: 'Physical',
+      },
+      attackerRefId: 'a1',
+      attackerRank: 'advanced', // maxTargets = 4 -> 3 living foes + 1 remaining slot for non-Telepathy ally a3
+      sides,
+      combatantsById,
+    });
+    expect(areaAdvancedRes.immuneAllyIds).toEqual(['a2']);
+    expect(areaAdvancedRes.targetRefIds).toEqual(['f1', 'f2', 'f4', 'a3']);
 
     const alliesRes = resolveMoveTargetsForBattle({
       move: {
@@ -6061,7 +6081,7 @@ describe('alpha-2.4.S - Lotte Multiple 2v2 & Orde (multiBattle)', () => {
       sides,
       combatantsById,
     });
-    expect(alliesRes.targetRefIds).toEqual(['a2', 'a3']);
+    expect(alliesRes.targetRefIds).toEqual(['a1', 'a2', 'a3']);
   });
 
   it('gestisce redirezioni Sonoqui, Polverabbia (immunità Erba/Copricapo/Visiera), Parafulmine, Acquascolo e Fai da Scudo', () => {
@@ -13271,5 +13291,568 @@ describe('Corebook v3.0 — Formule Speciali, Slavina, Pulizia Campi e Manovre N
     );
     expect(multiCap.requiredSuccesses).toBe(5); // cap a 5
     expect(multiCap.succeeded).toBe(true);
+  });
+});
+
+describe('Corebook ITA v3.0 alignment: turn tracker & multi-battle rules', () => {
+  const makeRngFromDice = (dice: number[]) => {
+    let idx = 0;
+    return () => {
+      const d = dice[idx % dice.length];
+      idx += 1;
+      return (d - 0.5) / 6;
+    };
+  };
+
+  const makeTestMon = (
+    id: string,
+    overrides: Partial<PokemonInstance> = {},
+  ): PokemonInstance => ({
+    instanceId: id,
+    speciesId: 'pikachu',
+    nickname: id,
+    abilityId: 'static',
+    nature: 'Hardy',
+    rank: 'standard',
+    currentHp: 10,
+    currentWill: 4,
+    trainingPoints: 0,
+    happiness: 2,
+    loyalty: 2,
+    attributes: {
+      strength: 4,
+      dexterity: 3,
+      vitality: 3,
+      special: 4,
+      insight: 3,
+    },
+    socialAttributes: {
+      tough: 1,
+      cool: 1,
+      beauty: 1,
+      cute: 1,
+      clever: 1,
+    },
+    skills: {
+      brawl: 2,
+      channel: 2,
+      clash: 1,
+      evasion: 1,
+      alert: 1,
+      athletic: 1,
+      nature: 0,
+      stealth: 0,
+      etiquette: 0,
+      intimidate: 0,
+      perform: 0,
+    },
+    knownMoveIds: [],
+    statuses: [],
+    isAlpha: false,
+    ...overrides,
+  });
+
+  it('Req 1 [p. 69]: mid-round non-pivot switch defers until next round, rolls Initiative on startNextRoundInTracker, and allows Master jump override', () => {
+    const tracker = rollTurnTrackerInitiatives(
+      [
+        {
+          refId: 'p1:jolteon',
+          ownerId: 'p1',
+          displayName: 'Jolteon',
+          side: 'players',
+          baseInitiative: 8,
+          currentHp: 6,
+        },
+        {
+          refId: 'foe:snorlax',
+          ownerId: 'wild',
+          displayName: 'Snorlax',
+          side: 'foes',
+          baseInitiative: 3,
+          currentHp: 10,
+        },
+      ],
+      { round: 1, rng: makeRngFromDice([4, 4]) }, // Jolteon 12, Snorlax 7
+    );
+    expect(tracker.activeTurnRefId).toBe('p1:jolteon');
+
+    // Non-pivot switch during round 1: incoming Pokémon waits until round 2
+    const sw = replaceCombatantOnSwitch(
+      tracker,
+      'p1:jolteon',
+      {
+        refId: 'p1:garchomp',
+        ownerId: 'p1',
+        displayName: 'Garchomp',
+        baseInitiative: 7,
+        currentHp: 8,
+      },
+      {
+        isPivot: false,
+        hpByRefId: { 'p1:garchomp': 8, 'foe:snorlax': 10 },
+      },
+    );
+
+    const garchompR1 = sw.tracker.entries.find(
+      (e) => e.refId === 'p1:garchomp',
+    )!;
+    expect(garchompR1.awaitingNextRoundInitiative).toBe(true);
+    expect(garchompR1.turnCompleted).toBe(true);
+    expect(garchompR1.initiativeDie).toBe(0);
+    expect(garchompR1.initiativeTotal).toBe(0);
+    expect(sw.switchesUsedThisRound).toBe(1);
+    expect(sw.overSwitchLimit).toBe(false);
+    // Active turn advances to next eligible combatant (Snorlax), NOT Garchomp
+    expect(sw.tracker.activeTurnRefId).toBe('foe:snorlax');
+
+    // Master override via jumpToCombatantTurn clears awaitingNextRoundInitiative
+    const jumped = jumpToCombatantTurn(sw.tracker, 'p1:garchomp');
+    expect(jumped.activeTurnRefId).toBe('p1:garchomp');
+    const jumpedEntry = jumped.entries.find((e) => e.refId === 'p1:garchomp')!;
+    expect(jumpedEntry.awaitingNextRoundInitiative).toBe(false);
+    expect(jumpedEntry.turnCompleted).toBe(false);
+
+    // Next round rolls Initiative for waiting Pokémon and clears awaitingNextRoundInitiative
+    const round2 = startNextRoundInTracker(
+      sw.tracker,
+      { 'p1:garchomp': 8, 'foe:snorlax': 10 },
+      { nextRound: 2, rng: makeRngFromDice([5]) }, // die=5 => 7 + 5 = 12
+    );
+    const garchompR2 = round2.entries.find((e) => e.refId === 'p1:garchomp')!;
+    expect(garchompR2.awaitingNextRoundInitiative).toBe(false);
+    expect(garchompR2.turnCompleted).toBe(false);
+    expect(garchompR2.initiativeDie).toBe(5);
+    expect(garchompR2.initiativeTotal).toBe(12);
+    expect(round2.activeTurnRefId).toBe('p1:garchomp');
+  });
+
+  it('Req 1b: pivot switch (isPivot: true) still preserves slot, Initiative, actionsUsed, and activeTurnRefId', () => {
+    let tracker = rollTurnTrackerInitiatives(
+      [
+        {
+          refId: 'p1:scizor',
+          ownerId: 'p1',
+          displayName: 'Scizor',
+          side: 'players',
+          baseInitiative: 6,
+          currentHp: 6,
+        },
+        {
+          refId: 'foe:machamp',
+          ownerId: 'wild',
+          displayName: 'Machamp',
+          side: 'foes',
+          baseInitiative: 3,
+          currentHp: 8,
+        },
+      ],
+      { round: 1, rng: makeRngFromDice([5, 2]) },
+    );
+    tracker = recordCombatantAction(tracker, 'p1:scizor', 2);
+
+    const pivot = replaceCombatantOnSwitch(
+      tracker,
+      'p1:scizor',
+      {
+        refId: 'p1:rotom',
+        ownerId: 'p1',
+        displayName: 'Rotom',
+        baseInitiative: 8,
+        currentHp: 6,
+      },
+      { isPivot: true, hpByRefId: { 'p1:rotom': 6, 'foe:machamp': 8 } },
+    );
+    const rotom = pivot.tracker.entries.find((e) => e.refId === 'p1:rotom')!;
+    expect(pivot.tracker.activeTurnRefId).toBe('p1:rotom');
+    expect(rotom.initiativeDie).toBe(5);
+    expect(rotom.initiativeTotal).toBe(11);
+    expect(rotom.actionsUsed).toBe(2);
+    expect(rotom.awaitingNextRoundInitiative).toBeFalsy();
+  });
+
+  it('Req 2 [p. 56]: full Initiative tie re-rolls and orders by initiativeTieBreaker instead of refId.localeCompare', () => {
+    // Initial rolls: both roll 4 on baseInitiative 5 => total 9 (full tie).
+    // Tie-break roll: 'a:alpha' rolls 2, 'z:zeta' rolls 6 => 'z:zeta' wins despite alphabetical order!
+    const tracker = rollTurnTrackerInitiatives(
+      [
+        {
+          refId: 'a:alpha',
+          ownerId: 'p1',
+          displayName: 'Alpha',
+          side: 'players',
+          baseInitiative: 5,
+          currentHp: 6,
+        },
+        {
+          refId: 'z:zeta',
+          ownerId: 'wild',
+          displayName: 'Zeta',
+          side: 'foes',
+          baseInitiative: 5,
+          currentHp: 6,
+        },
+      ],
+      { round: 1, rng: makeRngFromDice([4, 4, 2, 6]) },
+    );
+
+    expect(tracker.entries.map((e) => e.refId)).toEqual(['z:zeta', 'a:alpha']);
+    expect(tracker.activeTurnRefId).toBe('z:zeta');
+    expect(tracker.entries[0].initiativeTieBreaker).toBeGreaterThan(
+      tracker.entries[1].initiativeTieBreaker ?? 0,
+    );
+
+    // Pure sortTurnEntries stays deterministic across renders without calling RNG
+    const resorted = sortTurnEntries([...tracker.entries].reverse());
+    expect(resorted.map((e) => e.refId)).toEqual(['z:zeta', 'a:alpha']);
+
+    // Direct helper test: multi-round tie break retries until broken (bounded by maxRounds)
+    const tied = resolveInitiativeTies(
+      [
+        {
+          refId: 'a:first',
+          displayName: 'First',
+          side: 'players',
+          baseInitiative: 4,
+          initiativeDie: 3,
+          initiativeTotal: 7,
+          actionsUsed: 0,
+          turnCompleted: false,
+        },
+        {
+          refId: 'z:second',
+          displayName: 'Second',
+          side: 'foes',
+          baseInitiative: 4,
+          initiativeDie: 3,
+          initiativeTotal: 7,
+          actionsUsed: 0,
+          turnCompleted: false,
+        },
+      ],
+      { rng: makeRngFromDice([3, 3, 1, 5]) }, // round 1 tied (3 vs 3), round 2 broken (1 vs 5)
+    );
+    expect(sortTurnEntries(tied).map((e) => e.refId)).toEqual([
+      'z:second',
+      'a:first',
+    ]);
+  });
+
+  it('Req 3 [p. 72, 73]: resolveMoveTargetsForBattle includes attacker on allies, caps area allies to maxTargets - livingFoes, and preserves manual overrides & softWarning', () => {
+    const sides = resolveBattleSides({
+      attackerId: 'a1',
+      defenderId: 'f1',
+      battlefield: syncBattlefieldSides(
+        {
+          terrain: 'none',
+          attackerHazards: [],
+          defenderHazards: [],
+          attackerScreens: [],
+          defenderScreens: [],
+        },
+        ['a1', 'a2', 'a3'],
+        ['f1', 'f2'],
+      ),
+    });
+
+    const combatantsById: Record<string, PokemonInstance> = {
+      a1: makeTestMon('a1', { rank: 'standard' }), // maxTargets = 3
+      a2: makeTestMon('a2'),
+      a3: makeTestMon('a3'),
+      f1: makeTestMon('f1'),
+      f2: makeTestMon('f2'),
+    };
+
+    // 'allies' includes living attacker a1 alongside a2, a3
+    const alliesRes = resolveMoveTargetsForBattle({
+      move: {
+        id: 'coaching',
+        name: 'Coaching',
+        nameIt: 'Coaching',
+        type: 'Fight',
+        target: 'allies',
+        category: 'Support',
+      },
+      attackerRefId: 'a1',
+      attackerRank: 'standard',
+      sides,
+      combatantsById,
+    });
+    expect(alliesRes.targetRefIds).toEqual(['a1', 'a2', 'a3']);
+
+    // 'area' with maxTargets=3 and 2 living foes -> 1 remaining slot spills to a2 only (not a3)
+    const areaRes = resolveMoveTargetsForBattle({
+      move: {
+        id: 'surf',
+        name: 'Surf',
+        nameIt: 'Surf',
+        type: 'Water',
+        target: 'area',
+        category: 'Special',
+      },
+      attackerRefId: 'a1',
+      attackerRank: 'standard',
+      sides,
+      combatantsById,
+    });
+    expect(areaRes.targetRefIds).toEqual(['f1', 'f2', 'a2']);
+    expect(areaRes.exceedsRankLimit).toBe(false);
+
+    // Manual override exceeding rank limit is never hard-blocked and still emits softWarning
+    const manualRes = resolveMoveTargetsForBattle({
+      move: {
+        id: 'surf',
+        name: 'Surf',
+        nameIt: 'Surf',
+        type: 'Water',
+        target: 'area',
+        category: 'Special',
+      },
+      attackerRefId: 'a1',
+      attackerRank: 'standard',
+      manualTargetIds: ['f1', 'f2', 'a2', 'a3'],
+      sides,
+      combatantsById,
+    });
+    expect(manualRes.targetRefIds).toEqual(['f1', 'f2', 'a2', 'a3']);
+    expect(manualRes.exceedsRankLimit).toBe(true);
+    expect(manualRes.softWarning).toBeTruthy();
+  });
+
+  it('Req 4 [p. 73]: evaluateMultiTargetBatchPlan & rollProgressiveMultiTargetDamage sort by highest Defense first and share dice pool progressively', () => {
+    const attacker = makeTestMon('atk', {
+      nickname: 'Garchomp',
+      attributes: { strength: 5, dexterity: 4, vitality: 4, special: 3, insight: 3 },
+    });
+    const lowDefTarget = makeTestMon('f-low', {
+      nickname: 'Alakazam',
+      attributes: { strength: 2, dexterity: 4, vitality: 1, special: 5, insight: 2 },
+    });
+    const highDefTarget = makeTestMon('f-high', {
+      nickname: 'Steelix',
+      attributes: { strength: 4, dexterity: 2, vitality: 5, special: 2, insight: 2 },
+    });
+
+    const plan = evaluateMultiTargetBatchPlan({
+      move: {
+        id: 'earthquake',
+        name: 'Earthquake',
+        nameIt: 'Terremoto',
+        type: 'Ground',
+        target: 'area',
+      },
+      attacker,
+      targetEntries: [
+        { targetRefId: 'f-low', targetName: 'Alakazam', effectiveDefense: 2 },
+        { targetRefId: 'f-high', targetName: 'Steelix', effectiveDefense: 6 },
+      ],
+    });
+    expect(plan.activeTargetIds).toEqual(['f-high', 'f-low']);
+    expect(plan.items[0].targetRefId).toBe('f-high');
+    expect(plan.items[0].isFirstActiveTarget).toBe(true);
+    expect(plan.items[0].chargeWillPointOnce).toBe(true);
+
+    const normalSpecies = {
+      id: 'test-normal',
+      dexNumber: 1,
+      name: 'TestNormal',
+      nameIt: 'TestNormal',
+      types: ['Normal'] as ['Normal'],
+      baseHp: 6,
+      suggestedRank: 'standard' as const,
+      evolutiveStage: 'First' as const,
+      evolutionInfoIt: '',
+      heightM: 1,
+      weightKg: 20,
+      attributes: {
+        strength: { min: 1, max: 6 },
+        dexterity: { min: 1, max: 6 },
+        vitality: { min: 1, max: 6 },
+        special: { min: 1, max: 6 },
+        insight: { min: 1, max: 6 },
+      },
+      abilities: [],
+      descriptionIt: '',
+      learnset: [],
+    };
+    const eqMove = {
+      id: 'earthquake',
+      name: 'Earthquake',
+      nameIt: 'Terremoto',
+      type: 'Ground' as const,
+      category: 'Physical' as const,
+      power: 4,
+      accuracyAttributes: ['dexterity' as const],
+      accuracySkills: ['brawl' as const],
+      target: 'area' as const,
+      effectIt: '',
+      descriptionIt: '',
+      addedEffectsIt: '',
+    };
+
+    // High defense (vitality 5 -> def 5): pool = 5(str) + 4(pow) - 5(def) = 4 dice
+    // Low defense (vitality 1 -> def 1): pool = 5(str) + 4(pow) - 1(def) = 8 dice
+    // Shared pool should roll 4 dice for Steelix, then ONLY 4 additional dice for Alakazam (total 8 dice),
+    // and Alakazam's dice must start with Steelix's exact 4 dice!
+    const rng = makeRngFromDice([6, 2, 5, 1, 6, 6, 2, 4]);
+    const prog = rollProgressiveMultiTargetDamage({
+      targets: [
+        {
+          targetRefId: 'f-low',
+          damageInput: {
+            attacker,
+            attackerSpecies: normalSpecies,
+            defender: lowDefTarget,
+            defenderSpecies: normalSpecies,
+            move: eqMove,
+            defenseMode: 'tabletop',
+            isCriticalHit: false,
+            defenderScreens: ['reflect'], // per-target screen modifier (-1)
+          },
+        },
+        {
+          targetRefId: 'f-high',
+          damageInput: {
+            attacker,
+            attackerSpecies: normalSpecies,
+            defender: highDefTarget,
+            defenderSpecies: normalSpecies,
+            move: eqMove,
+            defenseMode: 'tabletop',
+            isCriticalHit: false,
+          },
+        },
+      ],
+      typeChart: typeChartData as unknown as import('../types').TypeChart,
+      rng,
+    });
+
+    // Sorted highest defense first
+    expect(prog.results.map((r) => r.targetRefId)).toEqual(['f-high', 'f-low']);
+    const highRes = prog.results[0];
+    const lowRes = prog.results[1];
+
+    expect(highRes.damagePool).toBe(4);
+    expect(highRes.additionalDiceRolled).toBe(4);
+    expect(lowRes.damagePool).toBe(8);
+    expect(lowRes.additionalDiceRolled).toBe(4);
+    expect(prog.sharedDice).toEqual([6, 2, 5, 1, 6, 6, 2, 4]);
+
+    // Shared prefix check: Alakazam's first 4 dice match Steelix's exact 4 dice
+    expect(highRes.damageRoll.diceRoll.dice).toEqual([6, 2, 5, 1]);
+    expect(lowRes.damageRoll.diceRoll.dice).toEqual([6, 2, 5, 1, 6, 6, 2, 4]);
+    expect(highRes.damageRoll.finalDamage).toBe(2); // 2 successes (6, 5)
+    expect(lowRes.damageRoll.finalDamage).toBe(4); // 5 successes (6, 5, 6, 6, 4) - 1 Reflect = 4
+  });
+
+  it('Req 5 [p. 75]: computeMultiClashAttackerDamageDelta and aggregateMultiTargetOutcome cap multi-Clash attacker damage to single highest value', () => {
+    const batchId = 'batch-clash-1';
+    const prompt1: import('../types').PendingReactionPrompt = {
+      id: 'pr-1',
+      batchId,
+      attackerRefId: 'a1',
+      attackerName: 'Lucario',
+      defenderRefId: 'f1',
+      defenderName: 'Machamp',
+      moveId: 'rock-slide',
+      moveName: 'Frana',
+      accuracySuccesses: 2,
+      status: 'pending',
+      createdAt: 1,
+    };
+    const prompt2: import('../types').PendingReactionPrompt = {
+      id: 'pr-2',
+      batchId,
+      attackerRefId: 'a1',
+      attackerName: 'Lucario',
+      defenderRefId: 'f2',
+      defenderName: 'Golem',
+      moveId: 'rock-slide',
+      moveName: 'Frana',
+      accuracySuccesses: 2,
+      status: 'pending',
+      createdAt: 2,
+    };
+
+    // 1st defender Clashes for 3 damage -> full delta 3 applies
+    const d1 = computeMultiClashAttackerDamageDelta({
+      incomingClashDamage: 3,
+      batchId,
+      existingPrompts: [prompt1, prompt2],
+      excludePromptId: prompt1.id,
+    });
+    expect(d1).toEqual({
+      delta: 3,
+      maxPreviousClashDamage: 0,
+      effectiveMaxClashDamage: 3,
+    });
+
+    const resolved1: import('../types').PendingReactionPrompt = {
+      ...prompt1,
+      status: 'resolved',
+      reactionChoice: 'clash',
+      reactionNegatedHit: true,
+      clashDamageToAttacker: 3,
+    };
+
+    // 2nd defender Clashes for 2 damage (<= 3) -> delta 0 applies
+    const d2Lower = computeMultiClashAttackerDamageDelta({
+      incomingClashDamage: 2,
+      batchId,
+      existingPrompts: [resolved1, prompt2],
+      excludePromptId: prompt2.id,
+    });
+    expect(d2Lower).toEqual({
+      delta: 0,
+      maxPreviousClashDamage: 3,
+      effectiveMaxClashDamage: 3,
+    });
+
+    // 2nd defender Clashes for 5 damage (> 3) -> only delta 2 applies (total = 5)
+    const d2Higher = computeMultiClashAttackerDamageDelta({
+      incomingClashDamage: 5,
+      batchId,
+      existingPrompts: [resolved1, prompt2],
+      excludePromptId: prompt2.id,
+    });
+    expect(d2Higher).toEqual({
+      delta: 2,
+      maxPreviousClashDamage: 3,
+      effectiveMaxClashDamage: 5,
+    });
+
+    const resolved2: import('../types').PendingReactionPrompt = {
+      ...prompt2,
+      status: 'resolved',
+      reactionChoice: 'clash',
+      reactionNegatedHit: true,
+      clashDamageToAttacker: 5,
+    };
+
+    const agg = aggregateMultiTargetOutcome({
+      attacker: makeTestMon('a1', { nickname: 'Lucario' }),
+      perTargetResults: [
+        {
+          targetRefId: 'f1',
+          targetName: 'Machamp',
+          status: 'reaction_negated',
+          damageDealt: 0,
+          hpAfter: 10,
+          clashDamageToAttacker: 3,
+        },
+        {
+          targetRefId: 'f2',
+          targetName: 'Golem',
+          status: 'reaction_negated',
+          damageDealt: 0,
+          hpAfter: 10,
+          clashDamageToAttacker: 5,
+        },
+      ],
+      batchReactions: [resolved1, resolved2],
+    });
+    expect(agg.cappedClashDamageToAttacker).toBe(5);
+    expect(
+      agg.logLines.some((l) => l.includes('Contrasto') && l.includes('5 PS')),
+    ).toBe(true);
   });
 });

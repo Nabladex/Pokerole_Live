@@ -7,6 +7,7 @@ import {
   applyDamageToPokemon,
   applyPerishSongToCombatant,
   applyVolatileBadges,
+  calculateDerivedStats,
   clearFlinchAfterAction,
   createEmptyTransformation,
   detectMoveRecoil,
@@ -32,8 +33,10 @@ import {
   evaluateMultiTargetBatchPlan,
   getAlliesOf,
   getCombatantSide,
+  rollProgressiveMultiTargetDamage,
   type MultiTargetBatchEntry,
   type PerTargetOutcomeInput,
+  type ProgressiveDamageTargetInput,
 } from '../../engine/multiBattle';
 import {
   type MultiTargetCombatHitPayload,
@@ -278,10 +281,31 @@ export function useArenaOneTapHitResolution({
       }
 
       const targetEntries: MultiTargetBatchEntry[] = batchTargetIds.map(
-        (tId) => ({
-          targetRefId: tId,
-          targetName: combatantsById[tId]?.nickname ?? tId,
-        }),
+        (tId) => {
+          const tMon = combatantsById[tId];
+          const tSp = tMon ? data.speciesMap[tMon.speciesId] : undefined;
+          let effectiveDefense: number | undefined;
+          if (!isSupportMove && tMon && tSp) {
+            const targetMods: StatModifiers =
+              tId === defenderRefId ? { ...activeArena.defenderModifiers } : {};
+            const derivedDef = calculateDerivedStats(
+              tMon,
+              tSp,
+              activeDefenseMode,
+              targetMods,
+              { weather: activeWeather, terrain: nextBf.terrain },
+            );
+            effectiveDefense =
+              selectedMove.category === 'Special'
+                ? derivedDef.effectiveSpDefense
+                : derivedDef.effectiveDefense;
+          }
+          return {
+            targetRefId: tId,
+            targetName: tMon?.nickname ?? tId,
+            ...(effectiveDefense !== undefined ? { effectiveDefense } : {}),
+          };
+        },
       );
 
       const plan = evaluateMultiTargetBatchPlan({
@@ -291,6 +315,75 @@ export function useArenaOneTapHitResolution({
         pendingReactionsByTargetRefId,
         redirection: resolvedMoveTargets?.redirection,
       });
+
+      const progressiveDamageByTargetRefId: Record<string, DamageRollResult> =
+        {};
+      if (!isSupportMove && hitChecklist.applyDamageAndRecoil) {
+        const progressiveTargets: ProgressiveDamageTargetInput[] = [];
+        for (const item of plan.items) {
+          if (item.status !== 'active') continue;
+          const tMon = combatantsById[item.targetRefId];
+          if (!tMon) continue;
+          const tSp = data.speciesMap[tMon.speciesId];
+          if (!tSp) continue;
+          const targetMods: StatModifiers =
+            item.targetRefId === defenderRefId
+              ? { ...activeArena.defenderModifiers }
+              : {};
+          const targetTransform =
+            item.targetRefId === defenderRefId
+              ? nextBf.defenderTransform
+              : undefined;
+          const shieldRed =
+            item.reactionDamageReduction > 0
+              ? item.reactionDamageReduction
+              : effectiveShieldActive && item.targetRefId === defenderRefId
+                ? (selectedMove.shieldReduction ?? 3)
+                : 0;
+          progressiveTargets.push({
+            targetRefId: item.targetRefId,
+            ...(item.effectiveDefense !== undefined
+              ? { effectiveDefense: item.effectiveDefense }
+              : {}),
+            damageInput: {
+              attacker: nextAtk,
+              attackerSpecies,
+              defender: tMon,
+              defenderSpecies: tSp,
+              move: selectedMove,
+              defenseMode: activeDefenseMode,
+              isCriticalHit: effectiveAccuracyResult.isCriticalHit,
+              attackerModifiers: nextAtkMods,
+              defenderModifiers: targetMods,
+              ignoredPainSuccesses: attackerIgnoredPain,
+              holdBackHalf: effectiveHoldBackHalf,
+              shieldReduction: shieldRed,
+              weather: activeWeather,
+              terrain: nextBf.terrain,
+              defenderScreens: nextBf.defenderScreens,
+              attackerTransform: nextBf.attackerTransform,
+              defenderTransform: targetTransform,
+              useZMove:
+                item.isFirstActiveTarget &&
+                useZMoveNext &&
+                !nextBf.attackerTransform?.zMoveUsed,
+              defenderCover: nextBf.defenderCover,
+              envChallenge: nextBf.envChallenge,
+              itemsMap: data.itemsMap,
+            },
+          });
+        }
+        if (progressiveTargets.length > 0) {
+          const progRes = rollProgressiveMultiTargetDamage({
+            targets: progressiveTargets,
+            typeChart: data.typeChart,
+          });
+          Object.assign(
+            progressiveDamageByTargetRefId,
+            progRes.resultsByTargetRefId,
+          );
+        }
+      }
 
       const targetResolutions: MultiTargetResolutionEntry[] = [];
       const perTargetResults: PerTargetOutcomeInput[] = [];
@@ -348,12 +441,16 @@ export function useArenaOneTapHitResolution({
             koTriggered: false,
             dodgedOrBlocked: true,
           });
+          const negatedPrompt = pendingReactionsByTargetRefId[item.targetRefId];
           perTargetResults.push({
             targetRefId: item.targetRefId,
             targetName: item.targetName,
             status: 'reaction_negated',
             damageDealt: 0,
             hpAfter: tMon.currentHp,
+            ...(negatedPrompt?.clashDamageToAttacker !== undefined
+              ? { clashDamageToAttacker: negatedPrompt.clashDamageToAttacker }
+              : {}),
             noteIt: item.noteIt,
           });
           summaryRows.push({
@@ -468,35 +565,37 @@ export function useArenaOneTapHitResolution({
               : effectiveShieldActive && item.targetRefId === defenderRefId
                 ? (selectedMove.shieldReduction ?? 3)
                 : 0;
-          targetDmgRoll = rollDamage(
-            {
-              attacker: nextAtk,
-              attackerSpecies,
-              defender: nextTarget,
-              defenderSpecies: tSp,
-              move: selectedMove,
-              defenseMode: activeDefenseMode,
-              isCriticalHit: effectiveAccuracyResult.isCriticalHit,
-              attackerModifiers: nextAtkMods,
-              defenderModifiers: targetMods,
-              ignoredPainSuccesses: attackerIgnoredPain,
-              holdBackHalf: effectiveHoldBackHalf,
-              shieldReduction: shieldRed,
-              weather: activeWeather,
-              terrain: nextBf.terrain,
-              defenderScreens: nextBf.defenderScreens,
-              attackerTransform: nextBf.attackerTransform,
-              defenderTransform: targetTransform,
-              useZMove:
-                item.isFirstActiveTarget &&
-                useZMoveNext &&
-                !nextBf.attackerTransform?.zMoveUsed,
-              defenderCover: nextBf.defenderCover,
-              envChallenge: nextBf.envChallenge,
-              itemsMap: data.itemsMap,
-            },
-            data.typeChart,
-          );
+          targetDmgRoll =
+            progressiveDamageByTargetRefId[item.targetRefId] ??
+            rollDamage(
+              {
+                attacker: nextAtk,
+                attackerSpecies,
+                defender: nextTarget,
+                defenderSpecies: tSp,
+                move: selectedMove,
+                defenseMode: activeDefenseMode,
+                isCriticalHit: effectiveAccuracyResult.isCriticalHit,
+                attackerModifiers: nextAtkMods,
+                defenderModifiers: targetMods,
+                ignoredPainSuccesses: attackerIgnoredPain,
+                holdBackHalf: effectiveHoldBackHalf,
+                shieldReduction: shieldRed,
+                weather: activeWeather,
+                terrain: nextBf.terrain,
+                defenderScreens: nextBf.defenderScreens,
+                attackerTransform: nextBf.attackerTransform,
+                defenderTransform: targetTransform,
+                useZMove:
+                  item.isFirstActiveTarget &&
+                  useZMoveNext &&
+                  !nextBf.attackerTransform?.zMoveUsed,
+                defenderCover: nextBf.defenderCover,
+                envChallenge: nextBf.envChallenge,
+                itemsMap: data.itemsMap,
+              },
+              data.typeChart,
+            );
 
           if (
             item.isFirstActiveTarget &&
@@ -822,6 +921,7 @@ export function useArenaOneTapHitResolution({
         attacker: nextAtk,
         perTargetResults,
         attackerMaxHp: attackerDerived?.maxHp,
+        batchReactions: activePendingReactions,
       });
 
       // Apply aggregated drain heal & recoil to attacker

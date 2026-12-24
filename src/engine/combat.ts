@@ -1765,7 +1765,22 @@ export function rollDamage(
   rng: () => number = Math.random,
 ): DamageRollResult {
   const breakdown = calculateDamagePool(input, typeChart);
+  return resolveDamageRollWithDice(input, typeChart, breakdown, undefined, rng);
+}
 
+/**
+ * Resolves a DamageRollResult from a precomputed `DamagePoolBreakdown` and an
+ * optional pre-rolled `DiceRollResult` (used by progressive multi-target damage
+ * pools per Corebook ITA v3.0 p. 73). When `preRolledDice` is omitted, rolls
+ * `breakdown.finalDicePool` using `rng`.
+ */
+export function resolveDamageRollWithDice(
+  input: DamageInput,
+  _typeChart: TypeChart,
+  breakdown: DamageBreakdown,
+  preRolledDice?: DiceRollResult,
+  rng: () => number = Math.random,
+): DamageRollResult {
   if (breakdown.isSupport || breakdown.immune) {
     const windRiderExtras = breakdown.blockedByWindRider
       ? {
@@ -1812,7 +1827,7 @@ export function rollDamage(
     baseDamage = breakdown.fixedDamage!;
     dmg = Math.max(0, breakdown.fixedDamage!);
   } else {
-    diceRoll = rollDicePool(breakdown.finalDicePool, rng);
+    diceRoll = preRolledDice ?? rollDicePool(breakdown.finalDicePool, rng);
     rolledSuccesses = Math.max(
       0,
       diceRoll.successes - breakdown.damagePainPenalty,

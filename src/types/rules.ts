@@ -340,6 +340,8 @@ export interface CombatantTurnEntry {
   switchesUsedThisRound?: number;
   turnCompleted: boolean;
   delayed?: boolean;
+  awaitingNextRoundInitiative?: boolean;
+  initiativeTieBreaker?: number;
   entityKind?: 'pokemon' | 'trainer';
   trainerId?: string;
 }
@@ -384,6 +386,7 @@ export interface PendingReactionPrompt {
   reactionSuccesses?: number;
   reactionNegatedHit?: boolean;
   reactionDamageReduction?: number;
+  clashDamageToAttacker?: number;
   reactionSummary?: string;
   redirectedFromRefId?: string;
 }
