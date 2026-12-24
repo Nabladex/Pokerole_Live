@@ -167,10 +167,12 @@ const STATUS_ALIAS_MAP: Record<string, CanonicalStatusIconId> = {
   flinched: 'flinch',
   tentennamento: 'flinch',
   infatuated: 'infatuated',
+  infatuation: 'infatuated',
   love: 'infatuated',
   infatuazione: 'infatuated',
   trapped: 'trapped',
   disabled: 'trapped',
+  inibizione: 'trapped',
   bloccato: 'trapped',
   intrappolato: 'trapped',
 };

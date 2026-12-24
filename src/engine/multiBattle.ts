@@ -12,6 +12,7 @@ import type {
   RankId,
   TargetRedirectionEffect,
   TargetRedirectionKind,
+  WeatherId,
 } from '../types';
 import {
   detectEntryAbilityPrompt,
@@ -897,7 +898,7 @@ export interface DetectMultiEntryAbilitiesInput {
   sides: ResolvedBattleSides;
   combatantsById: Record<string, PokemonInstance | undefined>;
   speciesById?: Record<string, PokemonSpecies | undefined>;
-  activeBattlefield?: Pick<BattlefieldState, 'terrain'> & { weather?: 'none' | 'sunny' | 'rain' | 'sandstorm' | 'hail' };
+  activeBattlefield?: Pick<BattlefieldState, 'terrain'> & { weather?: WeatherId };
   itemsById?: Record<string, unknown>;
 }
 

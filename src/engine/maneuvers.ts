@@ -1,20 +1,28 @@
-import { checkStatusImmunityByAbility } from './abilities';
 import { rollChanceDice, rollDicePool, type DiceRollResult } from './dice';
 import { RANK_CONFIGS, calculateDerivedStats } from './ranks';
 import { calculateTrainerDerivedStats, normalizeTrainer } from './trainer';
 import type {
   CoverLevel,
   DefenseRuleMode,
-  EnvChallengeId,
   PhysicalAttributeKey,
   PokemonInstance,
   PokemonSkillKey,
   PokemonSpecies,
   RankId,
-  StatusAilmentId,
   Trainer,
   TrainerSkillKey,
 } from '../types';
+
+export {
+  ENV_CHALLENGE_CONFIGS,
+  checkEnvChallengeReactionBlock,
+  getEffectiveTypesWithEnvironment,
+  getEnvChallengeDamageReduction,
+  getEnvChallengeSkillBonus,
+  rollEnvChallengeEndOfRound,
+  type EnvChallengeConfig,
+  type EnvChallengeEndOfRoundResult,
+} from './environment';
 
 // ---------------------------------------------------------------------------
 // Riparo / Cover (Corebook 3.0 ITA p. 76)
@@ -66,107 +74,7 @@ export const COVER_CONFIGS: Record<CoverLevel, CoverConfig> = {
   },
 };
 
-// ---------------------------------------------------------------------------
-// Sfide Ambientali (Corebook 3.0 ITA p. 95)
-// ---------------------------------------------------------------------------
-
-export interface EnvChallengeConfig {
-  id: EnvChallengeId;
-  labelIt: string;
-  effectIt: string;
-  endOfRoundStatus?: StatusAilmentId;
-  endOfRoundChanceDice?: number;
-}
-
-export const ENV_CHALLENGE_CONFIGS: Record<EnvChallengeId, EnvChallengeConfig> = {
-  none: {
-    id: 'none',
-    labelIt: 'Nessuna Sfida Ambientale',
-    effectIt: 'Campo standard senza pericoli ambientali.',
-  },
-  'enchanted-flowers': {
-    id: 'enchanted-flowers',
-    labelIt: 'Fiori Incantati',
-    effectIt: 'Polline magico: a fine round 2 Dadi Opp. di Sonno (immuni Erba).',
-    endOfRoundStatus: 'sleep',
-    endOfRoundChanceDice: 2,
-  },
-  sewer: {
-    id: 'sewer',
-    labelIt: 'Fogne / Acque Tossiche',
-    effectIt: 'Miasmi tossici: a fine round 2 Dadi Opp. di Veleno (immuni Veleno/Acciaio).',
-    endOfRoundStatus: 'poison',
-    endOfRoundChanceDice: 2,
-  },
-  'dense-jungle': {
-    id: 'dense-jungle',
-    labelIt: 'Giungla Fitta',
-    effectIt: 'Fogliame fitto: −1 successo alle mosse a distanza (Ranged), +1 dado a Furtività.',
-  },
-  'elevated-platforms': {
-    id: 'elevated-platforms',
-    labelIt: 'Piattaforme Elevate',
-    effectIt: 'Posizione sopraelevata: +1 dado Danno alle mosse a distanza.',
-  },
-  sprinklers: {
-    id: 'sprinklers',
-    labelIt: 'Irrigatori / Pioggia Artificiale',
-    effectIt: 'Acqua continua: +1 dado Acqua/Elettro, −1 dado Fuoco.',
-  },
-};
-
-export function rollEnvChallengeEndOfRound(
-  pokemon: PokemonInstance,
-  species: PokemonSpecies,
-  envChallenge: EnvChallengeId,
-  rng: () => number = Math.random,
-): {
-  triggered: boolean;
-  statusToApply: StatusAilmentId | null;
-  summaryIt: string | null;
-} {
-  if (pokemon.currentHp <= 0) {
-    return { triggered: false, statusToApply: null, summaryIt: null };
-  }
-  const cfg = ENV_CHALLENGE_CONFIGS[envChallenge];
-  if (!cfg || !cfg.endOfRoundStatus || !cfg.endOfRoundChanceDice) {
-    return { triggered: false, statusToApply: null, summaryIt: null };
-  }
-  const targetStatus = cfg.endOfRoundStatus;
-  const existingStatuses = pokemon.statuses ?? [];
-  const alreadyHasStatus = existingStatuses.some(
-    (s) =>
-      s.id === targetStatus ||
-      (targetStatus === 'poison' && s.id === 'badlyPoisoned'),
-  );
-  if (alreadyHasStatus) {
-    return { triggered: false, statusToApply: null, summaryIt: null };
-  }
-  if (
-    envChallenge === 'enchanted-flowers' &&
-    species.types.includes('Grass')
-  ) {
-    return { triggered: false, statusToApply: null, summaryIt: null };
-  }
-  if (
-    envChallenge === 'sewer' &&
-    (species.types.includes('Poison') || species.types.includes('Steel'))
-  ) {
-    return { triggered: false, statusToApply: null, summaryIt: null };
-  }
-  if (checkStatusImmunityByAbility(pokemon, targetStatus).immune) {
-    return { triggered: false, statusToApply: null, summaryIt: null };
-  }
-  const roll = rollChanceDice(cfg.endOfRoundChanceDice, rng);
-  if (!roll.triggered) {
-    return { triggered: false, statusToApply: null, summaryIt: null };
-  }
-  return {
-    triggered: true,
-    statusToApply: targetStatus,
-    summaryIt: `🌿 ${cfg.labelIt}: ${pokemon.nickname} subisce ${targetStatus === 'sleep' ? 'Sonno' : 'Veleno'} (Dadi Opp.: ${roll.dice.join(', ')})!`,
-  };
-}
+// Sfide Ambientali (Corebook 3.0 ITA p. 95) — re-exported from ./environment above
 
 // ---------------------------------------------------------------------------
 // Manovre Neutrali (Corebook 3.0 ITA pp. 76, 544-545)

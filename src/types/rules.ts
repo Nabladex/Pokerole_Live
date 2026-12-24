@@ -91,13 +91,16 @@ export type StatusAilmentId =
   | 'badlyPoisoned'
   | 'sleep'
   | 'confusion'
-  | 'frozen';
+  | 'frozen'
+  | 'infatuation'
+  | 'disabled';
 
 export interface ActiveStatus {
   id: StatusAilmentId;
   roundsElapsed: number;
   treatmentSuccesses: number;
   iceBlockHp?: number;
+  disabledMoveId?: string;
 }
 
 export type PokeBallId =
@@ -140,7 +143,16 @@ export type DetailedStatModifiers = Partial<
 
 export type WildArchetype = 'balanced' | 'physical' | 'special' | 'fast' | 'tank';
 
-export type WeatherId = 'none' | 'sunny' | 'rain' | 'sandstorm' | 'hail';
+export type WeatherId =
+  | 'none'
+  | 'sunny'
+  | 'rain'
+  | 'sandstorm'
+  | 'hail'
+  | 'snow'
+  | 'harsh-sunlight'
+  | 'heavy-rain'
+  | 'strong-winds';
 
 export type TerrainId = 'none' | 'grassy' | 'electric' | 'psychic' | 'misty';
 

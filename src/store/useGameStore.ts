@@ -152,6 +152,10 @@ const VALID_WEATHER_IDS: ReadonlySet<WeatherId> = new Set([
   'rain',
   'sandstorm',
   'hail',
+  'snow',
+  'harsh-sunlight',
+  'heavy-rain',
+  'strong-winds',
 ]);
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
