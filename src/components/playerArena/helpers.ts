@@ -123,7 +123,8 @@ export function resolveEffectiveMaxHpForPokemon(
     transform &&
     (transform.kind === 'dynamax' || transform.kind === 'gigamax')
   ) {
-    return baseMaxHp + (transform.dynamaxHpBonus ?? baseMaxHp);
+    const defaultExtraHp = transform.kind === 'gigamax' ? 12 : 6;
+    return baseMaxHp + (transform.dynamaxHpBonus ?? defaultExtraHp);
   }
   return baseMaxHp;
 }

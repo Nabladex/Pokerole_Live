@@ -106,6 +106,9 @@ import {
   FREE_EXPENSE_PRESETS,
   HABITAT_CONFIGS,
   MASTER_CHEAT_SHEET,
+  MORPHOSYNCHRO_LEVELS,
+  DYNAMAX_EXTRA_HP,
+  GIGAMAX_EXTRA_HP,
   POKEROLE_NATURES_IT,
   RANK_CONFIGS,
   RANK_ORDER,
@@ -165,6 +168,7 @@ import {
   getSpentPoints,
   getTypeEffectiveness,
   getZCrystalType,
+  getZMoveDamageBonusDice,
   getZMoveMaxEffects,
   hasAbility,
   inflictStatus,
@@ -172,6 +176,7 @@ import {
   maintainMegaEvolution,
   mapMoveToDynamaxMove,
   mapMovesToDynamaxMoves,
+  markTeraFirstMoveUsed,
   normalizeAbilityId,
   normalizeSceneClock,
   normalizeTrainer,
@@ -181,6 +186,7 @@ import {
   rankUpPokemon,
   recruitWildByFriendship,
   rememberMoveWithTp,
+  resolveCombatStatCap,
   resolveEntryHazardsOnSwitch,
   resolveFreezeIceBlockDamage,
   resolveMultiHitAttack,
@@ -188,6 +194,7 @@ import {
   resolveOpposedSkillCheck,
   resolvePostMoveEffects,
   resolveReaction,
+  resolveTransformationCombatModifiers,
   retrainPokemon,
   rollAccuracy,
   rollChanceDice,
@@ -1752,10 +1759,13 @@ describe('alpha-1.0.S Blocco 1: Trasformazioni in Lotta & Morfosintonia', () => 
       },
       typeChart,
     );
-    expect(megaDmg.rawPool).toBe(baseDmg.rawPool + 2);
+    // Corebook v3.0 ITA [p. 622]: Megaevoluzione non aggiunge +2/+1 flat; usa la forma Mega e rimuove il cap a 10
+    expect(megaDmg.rawPool).toBe(baseDmg.rawPool);
+    expect(megaRes.willSpent).toBe(1);
+    expect(megaRes.updatedTrainer.currentWill).toBe((trainer.currentWill ?? 4) - 1);
   });
 
-  it('handles Dynamax/Gigamax 3-round countdown, doubled HP, Max Move names, and +2 damage', () => {
+  it('handles Dynamax/Gigamax 3-round countdown, +6/+12 Extra HP, Max Move names, and +2 damage', () => {
     const pika = createPokemonFromSpecies(
       speciesMap.pikachu,
       'standard',
@@ -1769,8 +1779,8 @@ describe('alpha-1.0.S Blocco 1: Trasformazioni in Lotta & Morfosintonia', () => 
     const dyna = activateDynamax(pika, speciesMap.pikachu, 'videogame', true);
     expect(dyna.transform.kind).toBe('gigamax');
     expect(dyna.transform.roundsRemaining).toBe(3);
-    expect(dyna.updatedPokemon.currentHp).toBe(pika.currentHp + baseMaxHp);
-    expect(dyna.hpBonus).toBe(baseMaxHp);
+    expect(dyna.updatedPokemon.currentHp).toBe(pika.currentHp + GIGAMAX_EXTRA_HP);
+    expect(dyna.hpBonus).toBe(GIGAMAX_EXTRA_HP);
     expect(
       getDynamaxMoveNameIt(
         movesMap['thunder-shock'].type,
@@ -1833,7 +1843,7 @@ describe('alpha-1.0.S Blocco 1: Trasformazioni in Lotta & Morfosintonia', () => 
     );
     expect(dmgVsTera.typeEffectiveness.modifier).toBe(-1);
 
-    // Charmander Terastallizes to Fire -> same-type Tera STAB is +2!
+    // Charmander Terastallizes to Fire -> Corebook [p. 624]: base STAB remains +1, first matching Tera move adds +5 dice!
     const teraFire = activateTerastallize('Fire').transform;
     const dmgTeraStab = calculateDamagePool(
       {
@@ -1847,9 +1857,21 @@ describe('alpha-1.0.S Blocco 1: Trasformazioni in Lotta & Morfosintonia', () => 
       },
       typeChart,
     );
-    expect(dmgTeraStab.stab).toBe(2);
+    const normalDmg = calculateDamagePool(
+      {
+        attacker: charmander,
+        attackerSpecies: speciesMap.charmander,
+        defender: bulba,
+        defenderSpecies: speciesMap.bulbasaur,
+        move: movesMap.ember,
+        defenseMode: 'videogame',
+      },
+      typeChart,
+    );
+    expect(dmgTeraStab.stab).toBe(1);
+    expect(dmgTeraStab.rawPool).toBe(normalDmg.rawPool + 5);
 
-    // Z-Move effects by rank & +3 damage dice
+    // Z-Move effects by rank & Felicità + Lealtà damage dice [p. 626-627]
     expect(getZMoveMaxEffects('starter')).toBe(1);
     expect(getZMoveMaxEffects('ace')).toBe(5);
     expect(getZMoveMaxEffects('champion')).toBe(6);
@@ -1866,18 +1888,9 @@ describe('alpha-1.0.S Blocco 1: Trasformazioni in Lotta & Morfosintonia', () => 
       },
       typeChart,
     );
-    const normalDmg = calculateDamagePool(
-      {
-        attacker: charmander,
-        attackerSpecies: speciesMap.charmander,
-        defender: bulba,
-        defenderSpecies: speciesMap.bulbasaur,
-        move: movesMap.ember,
-        defenseMode: 'videogame',
-      },
-      typeChart,
+    expect(zDmg.rawPool).toBe(
+      normalDmg.rawPool + charmander.happiness + charmander.loyalty,
     );
-    expect(zDmg.rawPool).toBe(normalDmg.rawPool + 3);
 
     // Morphosynchro levels & status cure roll
     charmander.happiness = 5;
@@ -7875,11 +7888,11 @@ describe('Wave 2 — Blocco 2A: Dati Oggetti, Tipi, Strumenti, Cattura & Trasfor
     expect(koRes.hpBonus).toBe(0);
     expect(koRes.updatedPokemon.currentHp).toBe(0);
 
-    // Attivazione valida e blocco duplicato
+    // Attivazione valida (+6 PS extra Dynamax) e blocco duplicato
     const okDyna = activateDynamax(pika, speciesMap.pikachu, 'videogame');
     expect(okDyna.ok).toBe(true);
-    expect(okDyna.hpBonus).toBe(baseMaxHp);
-    expect(okDyna.updatedPokemon.currentHp).toBe(baseMaxHp * 2);
+    expect(okDyna.hpBonus).toBe(DYNAMAX_EXTRA_HP);
+    expect(okDyna.updatedPokemon.currentHp).toBe(baseMaxHp + DYNAMAX_EXTRA_HP);
 
     const dupDyna = activateDynamax(
       okDyna.updatedPokemon,
@@ -7890,10 +7903,13 @@ describe('Wave 2 — Blocco 2A: Dati Oggetti, Tipi, Strumenti, Cattura & Trasfor
     );
     expect(dupDyna.ok).toBe(false);
     expect(dupDyna.hpBonus).toBe(0);
-    expect(dupDyna.updatedPokemon.currentHp).toBe(baseMaxHp * 2);
+    expect(dupDyna.updatedPokemon.currentHp).toBe(baseMaxHp + DYNAMAX_EXTRA_HP);
 
     // Scadenza dopo aver subito 3 danni: sottrae dynamaxHpBonus -> baseMaxHp - 3
-    const wounded = { ...okDyna.updatedPokemon, currentHp: baseMaxHp * 2 - 3 };
+    const wounded = {
+      ...okDyna.updatedPokemon,
+      currentHp: baseMaxHp + DYNAMAX_EXTRA_HP - 3,
+    };
     const expired = tickTransformationEndOfRound(
       wounded,
       speciesMap.pikachu,
@@ -8808,8 +8824,22 @@ describe('Wave 2 — Blocco 2C: Combattimento Corebook — Precisione, Danni, So
       },
       typeChart,
     );
-    expect(wbSun.stab).toBe(2);
+    expect(wbSun.stab).toBe(1);
     expect(wbSun.abilityBonus).toBe(2);
+    // Corebook [p. 624]: Tera Fire matching base Fire type adds +5 dice on first move
+    const wbSunNoTera = calculateDamagePool(
+      {
+        attacker: blazeMon,
+        attackerSpecies: fireSp,
+        defender: mkMon2C(),
+        defenderSpecies: normalSp,
+        move: weatherBall,
+        defenseMode: 'videogame',
+        weather: 'sunny',
+      },
+      typeChart,
+    );
+    expect(wbSun.rawPool).toBe(wbSunNoTera.rawPool + 5);
 
     // P1-M08: Clorofilla non duplica il +2 in Precisione (delega a ranks.ts, applicato prima di Paralisi -2)
     const chloroParalyzed = mkMon2C({
@@ -13854,5 +13884,507 @@ describe('Corebook ITA v3.0 alignment: turn tracker & multi-battle rules', () =>
     expect(
       agg.logLines.some((l) => l.includes('Contrasto') && l.includes('5 PS')),
     ).toBe(true);
+  });
+});
+
+describe('Corebook v3.0 ITA Unified Transformation Combat Resolver & Dynamic Stat Caps', () => {
+  it('models Morfosintonia Levels 1-5 with Scegli uno tra: choices on 1-4 and Level 5 Sempre Insieme Noi without altering dot thresholds', () => {
+    expect(MORPHOSYNCHRO_LEVELS).toHaveLength(5);
+    expect(MORPHOSYNCHRO_LEVELS.map((l) => l.level)).toEqual([1, 2, 3, 4, 5]);
+    for (const lvl of MORPHOSYNCHRO_LEVELS.slice(0, 4)) {
+      expect(lvl.choicePromptIt).toBe('Scegli uno tra:');
+      expect(lvl.choices?.length).toBeGreaterThanOrEqual(2);
+    }
+    const lv5 = MORPHOSYNCHRO_LEVELS[4];
+    expect(lv5.level).toBe(5);
+    expect(lv5.titleIt).toContain('Sempre Insieme Noi');
+    expect(lv5.choices).toBeUndefined();
+
+    const pika = createPokemonFromSpecies(speciesMap.pikachu, 'standard', movesMap);
+    // Existing dot thresholds remain unchanged
+    expect(getMorphosynchroInfo({ ...pika, happiness: 1, loyalty: 5 }).level).toBe(0);
+    expect(getMorphosynchroInfo({ ...pika, happiness: 2, loyalty: 2 }).level).toBe(1);
+    expect(getMorphosynchroInfo({ ...pika, happiness: 3, loyalty: 3 }).level).toBe(2);
+    expect(getMorphosynchroInfo({ ...pika, happiness: 4, loyalty: 4 }).level).toBe(3);
+    expect(getMorphosynchroInfo({ ...pika, happiness: 5, loyalty: 5 }).level).toBe(4);
+
+    // Optional Level 5 unlock & selected choices metadata
+    const lv5Info = getMorphosynchroInfo(
+      { ...pika, happiness: 5, loyalty: 5 },
+      {
+        unlockLevel5: true,
+        synchroChoices: { 1: 'lv1-reroll', 2: 'lv2-full-clash' },
+      },
+    );
+    expect(lv5Info.level).toBe(5);
+    expect(lv5Info.titleIt).toContain('Sempre Insieme Noi');
+    expect(lv5Info.unlockedLevels.map((l) => l.level)).toEqual([1, 2, 3, 4, 5]);
+    expect(lv5Info.benefitsIt[0]).toContain('Ritira tutti i dadi');
+    expect(lv5Info.benefitsIt[1]).toContain('Contrasto Potenziato');
+
+    // Legacy ActiveTransformation without synchroChoices defaults cleanly
+    const legacyTransform: import('../types').ActiveTransformation = {
+      kind: 'none',
+    };
+    const legacyInfo = getMorphosynchroInfo(
+      { ...pika, happiness: 3, loyalty: 3 },
+      { synchroChoices: legacyTransform.synchroChoices },
+    );
+    expect(legacyInfo.level).toBe(2);
+    expect(legacyInfo.selectedChoices).toEqual({});
+  });
+
+  it('applies Dynamax +6 Extra HP, Gigamax +12 Extra HP & +2 combat stats, official Max Move names, and +2 Max Move Accuracy', () => {
+    // Official Corebook Italian Max Move names
+    expect(getDynamaxMoveNameIt('Fairy', 'Special')).toBe('Dynafata');
+    expect(getDynamaxMoveNameIt('Ghost', 'Special')).toBe('Dynavuoto');
+    expect(getDynamaxMoveNameIt('Dark', 'Physical')).toBe('Dynatenebre');
+    expect(getDynamaxMoveNameIt('Normal', 'Support')).toBe('Dynabarriera');
+
+    // mapMoveToDynamaxMove exposes +2 Accuracy & +2 Damage for offensive moves, 0 for Dynabarriera
+    const maxEmber = mapMoveToDynamaxMove(movesMap.ember, false);
+    expect(maxEmber.bonusAccuracyDice).toBe(2);
+    expect(maxEmber.bonusDamageDice).toBe(2);
+    const maxGuard = mapMoveToDynamaxMove(movesMap.growl, false);
+    expect(maxGuard.bonusAccuracyDice).toBe(0);
+    expect(maxGuard.bonusDamageDice).toBe(0);
+
+    const pika = createPokemonFromSpecies(speciesMap.pikachu, 'standard', movesMap);
+    const dyna = activateDynamax(pika, speciesMap.pikachu, 'videogame', false);
+    expect(dyna.ok).toBe(true);
+    expect(dyna.hpBonus).toBe(6);
+    expect(dyna.updatedPokemon.currentHp).toBe(pika.currentHp + 6);
+
+    const gmax = activateDynamax(pika, speciesMap.pikachu, 'videogame', true);
+    expect(gmax.ok).toBe(true);
+    expect(gmax.hpBonus).toBe(12);
+    expect(gmax.updatedPokemon.currentHp).toBe(pika.currentHp + 12);
+
+    // Gigamax +2 to Strength, Special, Dexterity, Defense, Sp.Def via unified resolver
+    const baseDerived = calculateDerivedStats(
+      pika,
+      speciesMap.pikachu,
+      'videogame',
+    );
+    const gmaxDerived = calculateDerivedStats(
+      pika,
+      speciesMap.pikachu,
+      'videogame',
+      undefined,
+      { activeTransform: gmax.transform },
+    );
+    expect(gmaxDerived.effectiveDexterity).toBe(baseDerived.effectiveDexterity + 2);
+    expect(gmaxDerived.effectiveDefense).toBe(baseDerived.effectiveDefense + 2);
+    expect(gmaxDerived.effectiveSpDefense).toBe(baseDerived.effectiveSpDefense + 2);
+    expect(
+      getEffectivePhysicalAttribute(pika, 'strength', undefined, {
+        activeTransform: gmax.transform,
+      }),
+    ).toBe(getEffectivePhysicalAttribute(pika, 'strength') + 2);
+    expect(
+      getEffectivePhysicalAttribute(pika, 'special', undefined, {
+        activeTransform: gmax.transform,
+      }),
+    ).toBe(getEffectivePhysicalAttribute(pika, 'special') + 2);
+
+    // Max Move +2 Accuracy bonus in calculateAccuracyPool (Dynamax & Gigamax)
+    const baseAcc = calculateAccuracyPool({
+      attacker: pika,
+      attackerSpecies: speciesMap.pikachu,
+      move: movesMap['thunder-shock'],
+      actionNumber: 1,
+      defenseMode: 'videogame',
+    });
+    const dynaAcc = calculateAccuracyPool({
+      attacker: pika,
+      attackerSpecies: speciesMap.pikachu,
+      move: movesMap['thunder-shock'],
+      actionNumber: 1,
+      defenseMode: 'videogame',
+      attackerTransform: dyna.transform,
+    });
+    expect(dynaAcc.dicePool).toBe(baseAcc.dicePool + 2);
+
+    // Gigamax defender gains +2 Defense/Sp.Def in calculateDamagePool
+    const charizard = createPokemonFromSpecies(
+      speciesMap.charizard,
+      'standard',
+      movesMap,
+    );
+    const baseVsPika = calculateDamagePool(
+      {
+        attacker: charizard,
+        attackerSpecies: speciesMap.charizard,
+        defender: pika,
+        defenderSpecies: speciesMap.pikachu,
+        move: movesMap.ember,
+        defenseMode: 'videogame',
+      },
+      typeChart,
+    );
+    const vsGmaxPika = calculateDamagePool(
+      {
+        attacker: charizard,
+        attackerSpecies: speciesMap.charizard,
+        defender: pika,
+        defenderSpecies: speciesMap.pikachu,
+        move: movesMap.ember,
+        defenseMode: 'videogame',
+        defenderTransform: gmax.transform,
+      },
+      typeChart,
+    );
+    expect(vsGmaxPika.targetDefenseValue).toBe(baseVsPika.targetDefenseValue + 2);
+  });
+
+  it('handles Megaevoluzione 1 Will cost, soft warning & Master override at 0 Will, full HP/Will/Status refresh, and zero flat +2/+1 bonuses', () => {
+    const trainer = normalizeTrainer({ megaCharges: 5, currentWill: 3 });
+    const charizard = createPokemonFromSpecies(
+      speciesMap.charizard,
+      'standard',
+      movesMap,
+    );
+    const derived = calculateDerivedStats(
+      charizard,
+      speciesMap.charizard,
+      'videogame',
+    );
+    const woundedCharizard = {
+      ...charizard,
+      currentHp: 1,
+      currentWill: 0,
+      statuses: [{ id: 'burn1' as const, roundsElapsed: 1, treatmentSuccesses: 0 }],
+    };
+
+    const megaOk = activateMegaEvolution(trainer, undefined, {
+      pokemon: woundedCharizard,
+      species: speciesMap.charizard,
+      defenseMode: 'videogame',
+    });
+    expect(megaOk.ok).toBe(true);
+    expect(megaOk.willSpent).toBe(1);
+    expect(megaOk.updatedTrainer.currentWill).toBe(2);
+    expect(megaOk.updatedTrainer.megaCharges).toBe(4);
+    expect(megaOk.updatedPokemon?.currentHp).toBe(derived.maxHp);
+    expect(megaOk.updatedPokemon?.currentWill).toBe(derived.maxWill);
+    expect(megaOk.updatedPokemon?.statuses).toEqual([]);
+
+    // 0 Will emits soft warning and allows Master override
+    const trainerZeroWill = normalizeTrainer({ megaCharges: 5, currentWill: 0 });
+    const blocked = activateMegaEvolution(trainerZeroWill, undefined, {
+      pokemon: woundedCharizard,
+      species: speciesMap.charizard,
+    });
+    expect(blocked.ok).toBe(false);
+    expect(blocked.willSpent).toBe(0);
+    expect(blocked.warningIt).toBeTruthy();
+
+    const overridden = activateMegaEvolution(trainerZeroWill, undefined, {
+      allowFree: true,
+      pokemon: woundedCharizard,
+      species: speciesMap.charizard,
+    });
+    expect(overridden.ok).toBe(true);
+    expect(overridden.willSpent).toBe(0);
+    expect(overridden.warningIt).toBeTruthy();
+    expect(overridden.updatedPokemon?.currentHp).toBe(derived.maxHp);
+    expect(overridden.updatedPokemon?.statuses).toEqual([]);
+
+    // No hardcoded flat +2 Attack or +1 Defense for Mega
+    const bulba = createPokemonFromSpecies(speciesMap.bulbasaur, 'standard', movesMap);
+    const normalDmg = calculateDamagePool(
+      {
+        attacker: charizard,
+        attackerSpecies: speciesMap.charizard,
+        defender: bulba,
+        defenderSpecies: speciesMap.bulbasaur,
+        move: movesMap.ember,
+        defenseMode: 'videogame',
+      },
+      typeChart,
+    );
+    const megaAtkDmg = calculateDamagePool(
+      {
+        attacker: charizard,
+        attackerSpecies: speciesMap.charizard,
+        defender: bulba,
+        defenderSpecies: speciesMap.bulbasaur,
+        move: movesMap.ember,
+        defenseMode: 'videogame',
+        attackerTransform: { kind: 'mega' },
+        defenderTransform: { kind: 'mega' },
+      },
+      typeChart,
+    );
+    expect(megaAtkDmg.attackStatValue).toBe(normalDmg.attackStatValue);
+    expect(megaAtkDmg.targetDefenseValue).toBe(normalDmg.targetDefenseValue);
+  });
+
+  it('handles Teracristallizzazione 1 Will cost, +5/+3/+2 Tera dice, legacy ActiveTransformation defaults, and Tera-vs-Tera Super Effective (+1)', () => {
+    const charmander = createPokemonFromSpecies(
+      speciesMap.charmander,
+      'standard',
+      movesMap,
+    );
+    const bulba = createPokemonFromSpecies(speciesMap.bulbasaur, 'standard', movesMap);
+
+    // 1 Will cost on activation
+    const teraOk = activateTerastallize('Fire', undefined, {
+      pokemon: { ...charmander, currentWill: 3 },
+    });
+    expect(teraOk.ok).toBe(true);
+    expect(teraOk.willSpent).toBe(1);
+    expect(teraOk.updatedPokemon?.currentWill).toBe(2);
+    expect(teraOk.transform.teraFirstMoveUsed).toBe(false);
+
+    // 0 Will -> soft warning, Master override succeeds
+    const teraZeroBlocked = activateTerastallize('Fire', undefined, {
+      pokemon: { ...charmander, currentWill: 0 },
+    });
+    expect(teraZeroBlocked.ok).toBe(false);
+    expect(teraZeroBlocked.warningIt).toBeTruthy();
+
+    const teraZeroOverride = activateTerastallize('Fire', undefined, {
+      pokemon: { ...charmander, currentWill: 0 },
+      allowFree: true,
+    });
+    expect(teraZeroOverride.ok).toBe(true);
+    expect(teraZeroOverride.willSpent).toBe(0);
+    expect(teraZeroOverride.warningIt).toBeTruthy();
+
+    const baseEmber = calculateDamagePool(
+      {
+        attacker: charmander,
+        attackerSpecies: speciesMap.charmander,
+        defender: bulba,
+        defenderSpecies: speciesMap.bulbasaur,
+        move: movesMap.ember,
+        defenseMode: 'videogame',
+      },
+      typeChart,
+    );
+
+    // First matching-type Tera move: +5 dice (and legacy transform without teraFirstMoveUsed defaults to first move!)
+    const legacyTeraFire: import('../types').ActiveTransformation = {
+      kind: 'terastallize',
+      teraType: 'Fire',
+    };
+    const firstMatch = calculateDamagePool(
+      {
+        attacker: charmander,
+        attackerSpecies: speciesMap.charmander,
+        defender: bulba,
+        defenderSpecies: speciesMap.bulbasaur,
+        move: movesMap.ember,
+        defenseMode: 'videogame',
+        attackerTransform: legacyTeraFire,
+      },
+      typeChart,
+    );
+    expect(firstMatch.rawPool).toBe(baseEmber.rawPool + 5);
+
+    // Subsequent Tera-type move: +2 dice
+    const secondMatch = calculateDamagePool(
+      {
+        attacker: charmander,
+        attackerSpecies: speciesMap.charmander,
+        defender: bulba,
+        defenderSpecies: speciesMap.bulbasaur,
+        move: movesMap.ember,
+        defenseMode: 'videogame',
+        attackerTransform: markTeraFirstMoveUsed(teraOk.transform),
+      },
+      typeChart,
+    );
+    expect(secondMatch.rawPool).toBe(baseEmber.rawPool + 2);
+
+    // First non-matching Tera move (Charmander Terastallized to Electric using Thunder Shock): +3 dice, then +2
+    const baseShock = calculateDamagePool(
+      {
+        attacker: charmander,
+        attackerSpecies: speciesMap.charmander,
+        defender: bulba,
+        defenderSpecies: speciesMap.bulbasaur,
+        move: movesMap['thunder-shock'],
+        defenseMode: 'videogame',
+      },
+      typeChart,
+    );
+    const teraElec = activateTerastallize('Electric').transform;
+    const firstNonMatch = calculateDamagePool(
+      {
+        attacker: charmander,
+        attackerSpecies: speciesMap.charmander,
+        defender: bulba,
+        defenderSpecies: speciesMap.bulbasaur,
+        move: movesMap['thunder-shock'],
+        defenseMode: 'videogame',
+        attackerTransform: teraElec,
+      },
+      typeChart,
+    );
+    expect(firstNonMatch.rawPool).toBe(baseShock.rawPool + 3);
+    const secondNonMatch = calculateDamagePool(
+      {
+        attacker: charmander,
+        attackerSpecies: speciesMap.charmander,
+        defender: bulba,
+        defenderSpecies: speciesMap.bulbasaur,
+        move: movesMap['thunder-shock'],
+        defenseMode: 'videogame',
+        attackerTransform: markTeraFirstMoveUsed(teraElec),
+      },
+      typeChart,
+    );
+    expect(secondNonMatch.rawPool).toBe(baseShock.rawPool + 2);
+
+    // Tera-vs-Tera Super Effective (+1) even when type chart would normally resist (Fire vs Water Tera)
+    const teraWater = activateTerastallize('Water').transform;
+    const teraVsTera = calculateDamagePool(
+      {
+        attacker: charmander,
+        attackerSpecies: speciesMap.charmander,
+        defender: bulba,
+        defenderSpecies: speciesMap.bulbasaur,
+        move: movesMap.ember,
+        defenseMode: 'videogame',
+        attackerTransform: teraOk.transform,
+        defenderTransform: teraWater,
+      },
+      typeChart,
+    );
+    expect(teraVsTera.typeEffectiveness.modifier).toBe(1);
+    expect(teraVsTera.typeEffectiveness.immune).toBe(false);
+  });
+
+  it('computes Z-Move damage bonus as Felicità + Lealtà', () => {
+    const charmander = createPokemonFromSpecies(
+      speciesMap.charmander,
+      'standard',
+      movesMap,
+    );
+    const bulba = createPokemonFromSpecies(speciesMap.bulbasaur, 'standard', movesMap);
+    const bonded = { ...charmander, happiness: 5, loyalty: 4 };
+    expect(getZMoveDamageBonusDice(bonded)).toBe(9);
+
+    const base = calculateDamagePool(
+      {
+        attacker: bonded,
+        attackerSpecies: speciesMap.charmander,
+        defender: bulba,
+        defenderSpecies: speciesMap.bulbasaur,
+        move: movesMap.ember,
+        defenseMode: 'videogame',
+      },
+      typeChart,
+    );
+    const zMove = calculateDamagePool(
+      {
+        attacker: bonded,
+        attackerSpecies: speciesMap.charmander,
+        defender: bulba,
+        defenderSpecies: speciesMap.bulbasaur,
+        move: movesMap.ember,
+        defenseMode: 'videogame',
+        useZMove: true,
+      },
+      typeChart,
+    );
+    expect(zMove.rawPool).toBe(base.rawPool + 9);
+  });
+
+  it('enforces dynamic combat stat caps: 10 standard, 12 Champion (+2 attributeLimitBonus), uncapped for Mega-Evolved', () => {
+    expect(resolveCombatStatCap({ rank: 'standard' })).toBe(10);
+    expect(resolveCombatStatCap({ rank: 'master' })).toBe(10);
+    expect(resolveCombatStatCap({ rank: 'champion' })).toBe(12);
+    expect(resolveCombatStatCap({ rank: 'standard', transform: { kind: 'mega' } })).toBe(
+      Number.POSITIVE_INFINITY,
+    );
+    expect(resolveCombatStatCap({ rank: 'standard', speciesId: 'mega-charizard-x' })).toBe(
+      Number.POSITIVE_INFINITY,
+    );
+    expect(clampCombatStat(14)).toBe(10);
+    expect(clampCombatStat(14, 12)).toBe(12);
+    expect(clampCombatStat(14, Number.POSITIVE_INFINITY)).toBe(14);
+
+    const standardMon = createPokemonFromSpecies(
+      speciesMap.charizard,
+      'standard',
+      movesMap,
+    );
+    standardMon.attributes.strength = 10;
+    standardMon.attributes.special = 10;
+    standardMon.attributes.dexterity = 10;
+    standardMon.abilityId = 'huge-power';
+
+    // Standard rank stays capped at 10 even with +2 buff / Huge Power
+    expect(
+      getEffectivePhysicalAttribute(standardMon, 'strength', { strength: 2 }),
+    ).toBe(10);
+
+    // Champion rank allows up to 12 (+2 attributeLimitBonus)
+    const championMon = { ...standardMon, rank: 'champion' as const };
+    expect(
+      getEffectivePhysicalAttribute(championMon, 'strength', { strength: 2 }),
+    ).toBe(12);
+
+    const bulba = createPokemonFromSpecies(speciesMap.bulbasaur, 'standard', movesMap);
+    const champDmg = calculateDamagePool(
+      {
+        attacker: championMon,
+        attackerSpecies: speciesMap.charizard,
+        defender: bulba,
+        defenderSpecies: speciesMap.bulbasaur,
+        move: movesMap.tackle,
+        defenseMode: 'videogame',
+      },
+      typeChart,
+    );
+    // 10 base + 2 Huge Power = 12 (within Champion cap 12!)
+    expect(champDmg.attackStatValue).toBe(12);
+
+    // Mega-Evolved lifts the 10 cap completely (e.g. 11 base + 2 buff + 2 Huge Power = 15)
+    const megaMon = {
+      ...standardMon,
+      attributes: { ...standardMon.attributes, strength: 11 },
+    };
+    expect(
+      getEffectivePhysicalAttribute(
+        megaMon,
+        'strength',
+        { strength: 2 },
+        { activeTransform: { kind: 'mega' } },
+      ),
+    ).toBe(13);
+
+    const megaDmg = calculateDamagePool(
+      {
+        attacker: megaMon,
+        attackerSpecies: speciesMap.charizard,
+        defender: bulba,
+        defenderSpecies: speciesMap.bulbasaur,
+        move: movesMap.tackle,
+        defenseMode: 'videogame',
+        attackerModifiers: { strength: 2 },
+        attackerTransform: { kind: 'mega' },
+      },
+      typeChart,
+    );
+    // 11 base + 2 buff + 2 Huge Power = 15 (uncapped by Mega!)
+    expect(megaDmg.attackStatValue).toBe(15);
+
+    // Unified resolver summary check
+    const mods = resolveTransformationCombatModifiers({
+      attacker: { ...standardMon, happiness: 4, loyalty: 3 },
+      attackerSpecies: speciesMap.charizard,
+      move: movesMap.ember,
+      attackerTransform: { kind: 'gigamax', roundsRemaining: 3, dynamaxHpBonus: 12 },
+      useZMove: true,
+    });
+    expect(mods.attackerStrengthBonus).toBe(2);
+    expect(mods.accuracyBonusDice).toBe(2);
+    expect(mods.dynamaxDamageBonusDice).toBe(2);
+    expect(mods.zMoveDamageBonusDice).toBe(7);
+    expect(mods.totalDamageBonusDice).toBe(9);
   });
 });

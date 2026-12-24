@@ -1,10 +1,11 @@
 import { rollChanceDice, type ChanceRollResult } from './dice';
-import { calculateDerivedStats } from './ranks';
+import { MAX_COMBAT_STAT, RANK_CONFIGS, calculateDerivedStats } from './ranks';
 import type {
   ActiveTransformation,
   BattlefieldState,
   DefenseRuleMode,
   ItemData,
+  MorphosynchroLevel,
   MoveCategory,
   MoveData,
   PokemonInstance,
@@ -24,11 +25,17 @@ export const TRANSFORMATION_LABELS_IT: Record<TransformationKind, string> = {
 };
 
 export const MAX_MEGA_KEYSTONE_CHARGES = 10;
+export const MEGA_WILL_COST = 1;
+export const TERA_WILL_COST = 1;
 export const DYNAMAX_DURATION_ROUNDS = 3;
+export const DYNAMAX_EXTRA_HP = 6;
+export const GIGAMAX_EXTRA_HP = 12;
+export const GIGAMAX_COMBAT_STAT_BONUS = 2;
+export const DYNAMAX_ACCURACY_BONUS_DICE = 2;
 export const DYNAMAX_DAMAGE_BONUS_DICE = 2;
-export const Z_MOVE_DAMAGE_BONUS_DICE = 3;
-export const MEGA_ATTACK_BONUS = 2;
-export const MEGA_DEFENSE_BONUS = 1;
+export const TERA_FIRST_MATCHING_BONUS_DICE = 5;
+export const TERA_FIRST_NON_MATCHING_BONUS_DICE = 3;
+export const TERA_SUBSEQUENT_BONUS_DICE = 2;
 
 export function createEmptyTransformation(): ActiveTransformation {
   return { kind: 'none', zMoveUsed: false, synchroUsed: false };
@@ -38,113 +45,191 @@ export function createEmptyTransformation(): ActiveTransformation {
 // Morfosintonia (Corebook 3.0 ITA pp. 614-615)
 // ---------------------------------------------------------------------------
 
+export interface MorphosynchroChoiceOption {
+  id: string;
+  labelIt: string;
+  effectIt: string;
+}
+
 export interface MorphosynchroLevelEntry {
-  level: 1 | 2 | 3 | 4;
+  level: MorphosynchroLevel;
   titleIt: string;
   effectIt: string;
+  choicePromptIt?: string;
+  choices?: readonly MorphosynchroChoiceOption[];
 }
 
 export const MORPHOSYNCHRO_LEVELS: readonly MorphosynchroLevelEntry[] = [
   {
     level: 1,
     titleIt: 'Livello 1 — Voglio essere il migliore',
+    choicePromptIt: 'Scegli uno tra:',
+    choices: [
+      {
+        id: 'lv1-reroll',
+        labelIt: 'Ritira tutti i dadi',
+        effectIt:
+          'Ritira tutti i dadi di un tiro e tieni il risultato migliore (1 volta per lotta).',
+      },
+      {
+        id: 'lv1-bonus-pa',
+        labelIt: 'PA Bonus',
+        effectIt: '+PA bonus a fine battaglia pari al Rango Allenatore.',
+      },
+    ],
     effectIt:
-      'Ritira tutti i dadi di un tiro e tieni il migliore; +PA bonus a fine battaglia pari al Rango Allenatore.',
+      'Scegli uno tra: Ritira tutti i dadi di un tiro e tieni il migliore; oppure +PA bonus a fine battaglia pari al Rango Allenatore.',
   },
   {
     level: 2,
     titleIt: 'Livello 2 — Fiducia Reciproca',
+    choicePromptIt: 'Scegli uno tra:',
+    choices: [
+      {
+        id: 'lv2-status-cure',
+        labelIt: '5 Dadi Opportunità Cura Stato',
+        effectIt: 'Tira 5 Dadi Opportunità per liberarsi da un Problema di Stato.',
+      },
+      {
+        id: 'lv2-full-clash',
+        labelIt: 'Contrasto Potenziato',
+        effectIt: 'Contrasto riuscito applica l’intero danno accumulato.',
+      },
+    ],
     effectIt:
-      '5 Dadi Opportunità per liberarsi da un Problema di Stato; Contrasto riuscito applica l’intero danno accumulato.',
+      'Scegli uno tra: 5 Dadi Opportunità per liberarsi da un Problema di Stato; oppure Contrasto riuscito applica l’intero danno accumulato.',
   },
   {
     level: 3,
     titleIt: 'Livello 3 — Legame Profondo',
+    choicePromptIt: 'Scegli uno tra:',
+    choices: [
+      {
+        id: 'lv3-endure-ko',
+        labelIt: 'Resisti al KO con 1 PS',
+        effectIt: 'Resiste a un colpo KO restando con 1 PS (1 volta per lotta).',
+      },
+      {
+        id: 'lv3-ignore-pain',
+        labelIt: 'Ignora Penalità da Dolore',
+        effectIt:
+          'Ignora le Penalità da Dolore per un turno senza spendere Punti Volontà.',
+      },
+    ],
     effectIt:
-      'Rafforza la sintonia in lotta combinando il rilancio completo, la cura da Stato e il Contrasto potenziato.',
+      'Scegli uno tra: Resiste a un colpo KO con 1 PS (1 volta per lotta); oppure ignora le Penalità da Dolore per un turno senza spendere Volontà.',
   },
   {
     level: 4,
-    titleIt: 'Livello 4 — Sintonia Totale (Legame Massimo)',
+    titleIt: 'Livello 4 — Sintonia Totale',
+    choicePromptIt: 'Scegli uno tra:',
+    choices: [
+      {
+        id: 'lv4-extra-choice',
+        labelIt: 'Sblocca Opzione Precedente',
+        effectIt:
+          'Attiva anche l’opzione non scelta di un livello precedente di Morfosintonia.',
+      },
+      {
+        id: 'lv4-will-surge',
+        labelIt: 'Slancio di Volontà',
+        effectIt:
+          'Recupera 1 Punto Volontà oppure ottiene +2 dadi a un tiro chiave (1 volta per lotta).',
+      },
+    ],
     effectIt:
-      'Resiste a un colpo KO con 1 PS (1 volta per lotta), oltre a tutti gli effetti cumulativi dei Livelli 1–3.',
+      'Scegli uno tra: attiva l’opzione non scelta di un livello precedente; oppure recupera 1 Punto Volontà / +2 dadi a un tiro chiave (1 volta per lotta).',
+  },
+  {
+    level: 5,
+    titleIt: 'Livello 5 — Sempre Insieme Noi',
+    effectIt:
+      'Legame supremo Allenatore–Pokémon: attiva la Morfosintonia completa «Sempre Insieme Noi», unendo la volontà di Allenatore e Pokémon in lotta.',
   },
 ] as const;
 
+export interface MorphosynchroInfoOptions {
+  synchroChoices?: Partial<Record<1 | 2 | 3 | 4, string>>;
+  unlockLevel5?: boolean;
+}
+
 export interface MorphosynchroInfo {
-  level: 0 | 1 | 2 | 3 | 4;
+  level: 0 | MorphosynchroLevel;
   titleIt: string;
   bondTotal: number;
   benefitsIt: string[];
   unlockedLevels: MorphosynchroLevelEntry[];
+  allLevels: readonly MorphosynchroLevelEntry[];
+  selectedChoices: Partial<Record<1 | 2 | 3 | 4, string>>;
 }
 
-export function getMorphosynchroInfo(pokemon: PokemonInstance): MorphosynchroInfo {
+function buildMorphosynchroBenefits(
+  unlockedLevels: readonly MorphosynchroLevelEntry[],
+  selectedChoices: Partial<Record<1 | 2 | 3 | 4, string>>,
+): string[] {
+  const benefits: string[] = [];
+  for (const entry of unlockedLevels) {
+    if (entry.level <= 4 && entry.choices && entry.choices.length > 0) {
+      const pickedId = selectedChoices[entry.level as 1 | 2 | 3 | 4];
+      const picked = pickedId
+        ? entry.choices.find((c) => c.id === pickedId)
+        : undefined;
+      if (picked) {
+        benefits.push(`${picked.labelIt}: ${picked.effectIt}`);
+      } else {
+        benefits.push(entry.effectIt);
+      }
+    } else {
+      benefits.push(entry.effectIt);
+    }
+  }
+  return benefits;
+}
+
+export function getMorphosynchroInfo(
+  pokemon: PokemonInstance,
+  options: MorphosynchroInfoOptions = {},
+): MorphosynchroInfo {
   const h = Math.max(0, Math.min(5, pokemon.happiness));
   const l = Math.max(0, Math.min(5, pokemon.loyalty));
   const bondTotal = h + l;
+  const selectedChoices = options.synchroChoices ?? {};
 
+  // Preserves existing Happiness/Loyalty dot thresholds (Corebook p. 615 dots are graphic-only)
+  let level: 0 | MorphosynchroLevel = 0;
   if (h >= 5 && l >= 5) {
+    level = options.unlockLevel5 ? 5 : 4;
+  } else if (h >= 4 && l >= 4) {
+    level = 3;
+  } else if (h >= 3 && l >= 3) {
+    level = 2;
+  } else if (h >= 2 && l >= 2) {
+    level = 1;
+  }
+
+  if (level === 0) {
     return {
-      level: 4,
-      titleIt: 'Livello 4 — Sintonia Totale (Legame Massimo)',
+      level: 0,
+      titleIt: 'Livello 0 — Nessuna Morfosintonia',
       bondTotal,
-      benefitsIt: [
-        'Ritira tutti i dadi di un tiro e tieni il migliore',
-        '5 Dadi Opportunità per liberarsi da un Problema di Stato',
-        'Contrasto riuscito applica l’intero danno accumulato',
-        'Resiste a un colpo KO con 1 PS (1 volta per lotta)',
-        '+PA bonus pari al Rango Allenatore',
-      ],
-      unlockedLevels: MORPHOSYNCHRO_LEVELS.slice(0, 4),
+      benefitsIt: ['Raggiungi Felicità ≥ 2 e Lealtà ≥ 2 per sbloccare il Livello 1.'],
+      unlockedLevels: [],
+      allLevels: MORPHOSYNCHRO_LEVELS,
+      selectedChoices,
     };
   }
-  if (h >= 4 && l >= 4) {
-    return {
-      level: 3,
-      titleIt: 'Livello 3 — Legame Profondo',
-      bondTotal,
-      benefitsIt: [
-        'Ritira tutti i dadi di un tiro e tieni il migliore',
-        '5 Dadi Opportunità per liberarsi da un Problema di Stato',
-        'Contrasto riuscito applica l’intero danno accumulato',
-        '+PA bonus a fine battaglia pari al Rango Allenatore',
-      ],
-      unlockedLevels: MORPHOSYNCHRO_LEVELS.slice(0, 3),
-    };
-  }
-  if (h >= 3 && l >= 3) {
-    return {
-      level: 2,
-      titleIt: 'Livello 2 — Fiducia Reciproca',
-      bondTotal,
-      benefitsIt: [
-        'Ritira tutti i dadi di un tiro e tieni il migliore',
-        '+PA bonus a fine battaglia pari al Rango Allenatore',
-        '5 Dadi Opportunità per liberarsi da un Problema di Stato',
-        'Contrasto riuscito applica l’intero danno accumulato',
-      ],
-      unlockedLevels: MORPHOSYNCHRO_LEVELS.slice(0, 2),
-    };
-  }
-  if (h >= 2 && l >= 2) {
-    return {
-      level: 1,
-      titleIt: 'Livello 1 — Voglio essere il migliore',
-      bondTotal,
-      benefitsIt: [
-        'Ritira tutti i dadi di un tiro e tieni il migliore',
-        '+PA bonus a fine battaglia pari al Rango Allenatore',
-      ],
-      unlockedLevels: MORPHOSYNCHRO_LEVELS.slice(0, 1),
-    };
-  }
+
+  const unlockedLevels = MORPHOSYNCHRO_LEVELS.slice(0, level);
+  const currentEntry = MORPHOSYNCHRO_LEVELS[level - 1];
+
   return {
-    level: 0,
-    titleIt: 'Livello 0 — Nessuna Morfosintonia',
+    level,
+    titleIt: currentEntry.titleIt,
     bondTotal,
-    benefitsIt: ['Raggiungi Felicità ≥ 2 e Lealtà ≥ 2 per sbloccare il Livello 1.'],
-    unlockedLevels: [],
+    benefitsIt: buildMorphosynchroBenefits(unlockedLevels, selectedChoices),
+    unlockedLevels,
+    allLevels: MORPHOSYNCHRO_LEVELS,
+    selectedChoices,
   };
 }
 
@@ -188,9 +273,13 @@ export function rollMorphosynchroStatusCure(
 export interface ActivateMegaEvolutionOptions {
   allowFree?: boolean;
   speciesId?: string;
+  pokemon?: PokemonInstance;
+  species?: PokemonSpecies;
+  defenseMode?: DefenseRuleMode;
+  maxHp?: number;
 }
 
-function isAlreadyMegaSpeciesId(speciesId?: string): boolean {
+export function isAlreadyMegaSpeciesId(speciesId?: string): boolean {
   if (!speciesId) return false;
   const normalized = speciesId.trim().toLowerCase();
   return normalized.startsWith('mega-') || normalized.includes('-mega');
@@ -203,41 +292,121 @@ export function activateMegaEvolution(
 ): {
   ok: boolean;
   updatedTrainer: Trainer;
+  updatedPokemon?: PokemonInstance;
   transform: ActiveTransformation;
+  willSpent: number;
+  warningIt?: string;
   messageIt: string;
 } {
-  if (current?.kind === 'mega' || isAlreadyMegaSpeciesId(options.speciesId)) {
+  const effectiveSpeciesId =
+    options.speciesId ?? options.species?.id ?? options.pokemon?.speciesId;
+  if (current?.kind === 'mega' || isAlreadyMegaSpeciesId(effectiveSpeciesId)) {
     return {
       ok: false,
       updatedTrainer: trainer,
+      ...(options.pokemon ? { updatedPokemon: options.pokemon } : {}),
       transform: current ?? createEmptyTransformation(),
+      willSpent: 0,
       messageIt: 'Il Pokémon è già in forma Megaevoluta.',
     };
   }
+
   const charges = trainer.megaCharges ?? MAX_MEGA_KEYSTONE_CHARGES;
   if (!options.allowFree && charges <= 0) {
     return {
       ok: false,
       updatedTrainer: trainer,
+      ...(options.pokemon ? { updatedPokemon: options.pokemon } : {}),
       transform: current ?? createEmptyTransformation(),
-      messageIt: 'Pietrachiave scarica (0/10 cariche Mega). Riposa per ricaricarla.',
+      willSpent: 0,
+      warningIt:
+        'Pietrachiave scarica (0/10 cariche Mega). Usa Override Master o riposa per ricaricarla.',
+      messageIt:
+        'Pietrachiave scarica (0/10 cariche Mega). Riposa per ricaricarla.',
     };
   }
+
+  const currentTrainerWill =
+    typeof trainer.currentWill === 'number'
+      ? trainer.currentWill
+      : trainer.insight + 2;
+  const isWillZero = currentTrainerWill <= 0;
+
+  if (!options.allowFree && isWillZero) {
+    const warningIt =
+      'Avviso: Volontà Allenatore a 0 (serve 1 Punto Volontà per la Megaevoluzione; attiva Override Master per procedere comunque).';
+    return {
+      ok: false,
+      updatedTrainer: trainer,
+      ...(options.pokemon ? { updatedPokemon: options.pokemon } : {}),
+      transform: current ?? createEmptyTransformation(),
+      willSpent: 0,
+      warningIt,
+      messageIt: warningIt,
+    };
+  }
+
   const nextCharges = options.allowFree ? charges : charges - 1;
+  const willSpent = options.allowFree ? 0 : MEGA_WILL_COST;
+  const nextTrainerWill = options.allowFree
+    ? currentTrainerWill
+    : Math.max(0, currentTrainerWill - willSpent);
+
+  const updatedTrainer: Trainer = options.allowFree
+    ? trainer
+    : {
+        ...trainer,
+        megaCharges: nextCharges,
+        currentWill: nextTrainerWill,
+      };
+
+  let updatedPokemon: PokemonInstance | undefined;
+  if (options.pokemon) {
+    const derived = options.species
+      ? calculateDerivedStats(
+          options.pokemon,
+          options.species,
+          options.defenseMode ?? 'videogame',
+        )
+      : undefined;
+    const rankBonus = RANK_CONFIGS[options.pokemon.rank]?.flatStatBonus ?? 0;
+    const restoredMaxWill =
+      derived?.maxWill ?? options.pokemon.attributes.insight + 3 + rankBonus;
+    const restoredMaxHp =
+      options.maxHp ?? derived?.maxHp ?? options.pokemon.currentHp;
+    updatedPokemon = {
+      ...options.pokemon,
+      currentHp: restoredMaxHp,
+      currentWill: restoredMaxWill,
+      statuses: [],
+    };
+  }
+
   const nextTransform: ActiveTransformation = {
     ...(current ?? createEmptyTransformation()),
     kind: 'mega',
   };
   delete nextTransform.roundsRemaining;
+
+  const warningIt =
+    options.allowFree && (isWillZero || charges <= 0)
+      ? 'Avviso: Volontà o cariche a 0 — Megaevoluzione consentita tramite Override Master.'
+      : undefined;
+
+  const refreshSuffix = updatedPokemon
+    ? ' PS, Volontà e Problemi di Stato ripristinati completamente.'
+    : '';
+
   return {
     ok: true,
-    updatedTrainer: options.allowFree
-      ? trainer
-      : { ...trainer, megaCharges: nextCharges },
+    updatedTrainer,
+    ...(updatedPokemon ? { updatedPokemon } : {}),
     transform: nextTransform,
+    willSpent,
+    ...(warningIt ? { warningIt } : {}),
     messageIt: options.allowFree
-      ? 'Megaevoluzione attivata (Override Master, 0 cariche spese)! +2 For/Spe, +1 Dif/Dif.Sp.'
-      : `Megaevoluzione attivata! (−1 carica Mega, restano ${nextCharges}/10). +2 For/Spe, +1 Dif/Dif.Sp.`,
+      ? `Megaevoluzione attivata (Override Master, 0 Volontà / 0 cariche spese)!${refreshSuffix}`
+      : `Megaevoluzione attivata! (−1 Volontà, −1 carica Mega: restano ${nextCharges}/10).${refreshSuffix}`,
   };
 }
 
@@ -277,13 +446,13 @@ export function maintainMegaEvolution(
 }
 
 // ---------------------------------------------------------------------------
-// Dynamax & Gigamax (Corebook 3.0 ITA pp. 616-617)
+// Dynamax & Gigamax (Corebook 3.0 ITA pp. 616-619)
 // ---------------------------------------------------------------------------
 
 export function activateDynamax(
   pokemon: PokemonInstance,
-  species: PokemonSpecies,
-  defenseMode: DefenseRuleMode,
+  _species: PokemonSpecies,
+  _defenseMode: DefenseRuleMode,
   isGigamax = false,
   current?: ActiveTransformation,
 ): {
@@ -311,8 +480,7 @@ export function activateDynamax(
       messageIt: `${pokemon.nickname} è già in forma ${current.kind === 'gigamax' ? 'Gigamax' : 'Dynamax'}.`,
     };
   }
-  const derived = calculateDerivedStats(pokemon, species, defenseMode);
-  const hpBonus = derived.maxHp;
+  const hpBonus = isGigamax ? GIGAMAX_EXTRA_HP : DYNAMAX_EXTRA_HP;
   const kind: TransformationKind = isGigamax ? 'gigamax' : 'dynamax';
   return {
     ok: true,
@@ -327,7 +495,9 @@ export function activateDynamax(
       dynamaxHpBonus: hpBonus,
     },
     hpBonus,
-    messageIt: `${pokemon.nickname} attiva ${isGigamax ? 'Gigamax' : 'Dynamax'}! (+${hpBonus} PS bonus, durata 3 Round, +2 dadi alle Mosse Max).`,
+    messageIt: isGigamax
+      ? `${pokemon.nickname} attiva Gigamax! (+${hpBonus} PS extra, +2 For/Spe/Des/Dif/Dif.Sp, durata 3 Round, +2 Precisione e +2 Danni alle Mosse Max).`
+      : `${pokemon.nickname} attiva Dynamax! (+${hpBonus} PS extra, durata 3 Round, +2 Precisione e +2 Danni alle Mosse Max).`,
   };
 }
 
@@ -351,7 +521,9 @@ export function tickTransformationEndOfRound(
   const nextRounds = (current.roundsRemaining ?? 1) - 1;
   if (nextRounds <= 0) {
     const derived = calculateDerivedStats(pokemon, species, defenseMode);
-    const bonusToRemove = current.dynamaxHpBonus ?? derived.maxHp;
+    const defaultExtraHp =
+      current.kind === 'gigamax' ? GIGAMAX_EXTRA_HP : DYNAMAX_EXTRA_HP;
+    const bonusToRemove = current.dynamaxHpBonus ?? defaultExtraHp;
     const nextHp =
       pokemon.currentHp <= 0
         ? 0
@@ -394,11 +566,11 @@ export function getDynamaxMoveNameIt(
     Psychic: 'Dynapsiche',
     Bug: 'Dynainsetto',
     Rock: 'Dynamacigno',
-    Ghost: 'Dynaspettro',
+    Ghost: 'Dynavuoto',
     Dragon: 'Dynadragone',
-    Dark: 'Dynabuio',
+    Dark: 'Dynatenebre',
     Steel: 'Dynametallo',
-    Fairy: 'Dynaastro',
+    Fairy: 'Dynafata',
   };
   return map[moveType] ?? `Dyna-${moveType}`;
 }
@@ -407,23 +579,329 @@ export function getDynamaxMoveNameIt(
 // Teracristallizzazione (Corebook 3.0 ITA p. 624)
 // ---------------------------------------------------------------------------
 
+export interface ActivateTerastallizeOptions {
+  pokemon?: PokemonInstance;
+  trainer?: Trainer;
+  allowFree?: boolean;
+}
+
 export function activateTerastallize(
   teraType: PokemonType,
   current?: ActiveTransformation,
-): { transform: ActiveTransformation; messageIt: string } {
+  options: ActivateTerastallizeOptions = {},
+): {
+  ok: boolean;
+  transform: ActiveTransformation;
+  updatedPokemon?: PokemonInstance;
+  updatedTrainer?: Trainer;
+  willSpent: number;
+  warningIt?: string;
+  messageIt: string;
+} {
+  const hasActor = Boolean(options.pokemon || options.trainer);
+  let willSpent = 0;
+  let warningIt: string | undefined;
+  let updatedPokemon = options.pokemon;
+  let updatedTrainer = options.trainer;
+
+  if (options.pokemon) {
+    const currentWill = options.pokemon.currentWill ?? 0;
+    if (currentWill <= 0) {
+      if (!options.allowFree) {
+        const warn =
+          'Avviso: Volontà del Pokémon a 0 (serve 1 Punto Volontà per Teracristallizzare; attiva Override Master per procedere comunque).';
+        return {
+          ok: false,
+          transform: current ?? createEmptyTransformation(),
+          updatedPokemon: options.pokemon,
+          ...(options.trainer ? { updatedTrainer: options.trainer } : {}),
+          willSpent: 0,
+          warningIt: warn,
+          messageIt: warn,
+        };
+      }
+      warningIt =
+        'Avviso: Volontà a 0 — Teracristallizzazione consentita tramite Override Master.';
+    } else if (!options.allowFree) {
+      willSpent = TERA_WILL_COST;
+      updatedPokemon = {
+        ...options.pokemon,
+        currentWill: Math.max(0, currentWill - willSpent),
+      };
+    }
+  } else if (options.trainer) {
+    const currentWill =
+      typeof options.trainer.currentWill === 'number'
+        ? options.trainer.currentWill
+        : options.trainer.insight + 2;
+    if (currentWill <= 0) {
+      if (!options.allowFree) {
+        const warn =
+          'Avviso: Volontà Allenatore a 0 (serve 1 Punto Volontà per Teracristallizzare; attiva Override Master per procedere comunque).';
+        return {
+          ok: false,
+          transform: current ?? createEmptyTransformation(),
+          updatedTrainer: options.trainer,
+          willSpent: 0,
+          warningIt: warn,
+          messageIt: warn,
+        };
+      }
+      warningIt =
+        'Avviso: Volontà a 0 — Teracristallizzazione consentita tramite Override Master.';
+    } else if (!options.allowFree) {
+      willSpent = TERA_WILL_COST;
+      updatedTrainer = {
+        ...options.trainer,
+        currentWill: Math.max(0, currentWill - willSpent),
+      };
+    }
+  }
+
+  const transform: ActiveTransformation = {
+    ...(current ?? createEmptyTransformation()),
+    kind: 'terastallize',
+    teraType,
+    teraFirstMoveUsed: false,
+  };
+
+  const costNote = !hasActor
+    ? ''
+    : options.allowFree
+      ? ' (Override Master, 0 Volontà spese)'
+      : ' (−1 Volontà)';
+
   return {
-    transform: {
-      ...(current ?? createEmptyTransformation()),
-      kind: 'terastallize',
-      teraType,
-    },
-    messageIt: `Teracristallizzazione attivata! Tipo difensivo cambiato in ${teraType} (STAB potenziato sul Tipo Tera).`,
+    ok: true,
+    transform,
+    ...(updatedPokemon ? { updatedPokemon } : {}),
+    ...(updatedTrainer ? { updatedTrainer } : {}),
+    willSpent,
+    ...(warningIt ? { warningIt } : {}),
+    messageIt: `Teracristallizzazione attivata${costNote}! Tipo difensivo cambiato in ${teraType} (+5/+3 dadi alla prima mossa Tera, +2 alle successive; Tera vs Tera = Super Efficace).`,
+  };
+}
+
+export function markTeraFirstMoveUsed(
+  current?: ActiveTransformation,
+): ActiveTransformation {
+  if (!current || current.kind !== 'terastallize') {
+    return current ?? createEmptyTransformation();
+  }
+  return {
+    ...current,
+    teraFirstMoveUsed: true,
   };
 }
 
 // ---------------------------------------------------------------------------
-// Mosse Z (Corebook 3.0 ITA p. 626)
+// Mosse Z (Corebook 3.0 ITA pp. 626-627)
 // ---------------------------------------------------------------------------
+
+export function getZMoveDamageBonusDice(
+  pokemon: Pick<PokemonInstance, 'happiness' | 'loyalty'>,
+): number {
+  const happiness = Math.max(0, pokemon.happiness ?? 0);
+  const loyalty = Math.max(0, pokemon.loyalty ?? 0);
+  return happiness + loyalty;
+}
+
+// ---------------------------------------------------------------------------
+// Unified Combat Transformation & Stat Cap Resolver
+// (Corebook 3.0 ITA pp. 31, 79, 615-619, 622, 624, 626-627)
+// ---------------------------------------------------------------------------
+
+export interface CombatStatCapOptions {
+  rank?: RankId;
+  attributeLimitBonus?: number;
+  transform?: ActiveTransformation;
+  speciesId?: string;
+  baseCap?: number;
+}
+
+export function resolveCombatStatCap(
+  options: CombatStatCapOptions = {},
+): number {
+  if (
+    options.transform?.kind === 'mega' ||
+    isAlreadyMegaSpeciesId(options.speciesId)
+  ) {
+    return Number.POSITIVE_INFINITY;
+  }
+  const baseCap = options.baseCap ?? MAX_COMBAT_STAT;
+  const rankBonus =
+    options.attributeLimitBonus ??
+    (options.rank ? (RANK_CONFIGS[options.rank]?.attributeLimitBonus ?? 0) : 0);
+  return baseCap + rankBonus;
+}
+
+export interface TransformationCombatContext {
+  attacker?: PokemonInstance;
+  attackerSpecies?: PokemonSpecies;
+  defender?: PokemonInstance;
+  defenderSpecies?: PokemonSpecies;
+  move?: MoveData;
+  effectiveMoveType?: PokemonType;
+  attackerTransform?: ActiveTransformation;
+  defenderTransform?: ActiveTransformation;
+  useZMove?: boolean;
+  effectiveAttackerTypes?: PokemonType[];
+}
+
+export interface TransformationCombatModifiers {
+  attackerStrengthBonus: number;
+  attackerSpecialBonus: number;
+  attackerDexterityBonus: number;
+  defenderDefenseBonus: number;
+  defenderSpDefenseBonus: number;
+  defenderDexterityBonus: number;
+  accuracyBonusDice: number;
+  dynamaxDamageBonusDice: number;
+  teraDamageBonusDice: number;
+  zMoveDamageBonusDice: number;
+  totalDamageBonusDice: number;
+  teraMatchesBaseType: boolean;
+  teraIsFirstMove: boolean;
+  teraVsTeraSuperEffective: boolean;
+  attackerStatCap: number;
+  defenderStatCap: number;
+  notesIt: string[];
+}
+
+export function resolveTransformationCombatModifiers(
+  context: TransformationCombatContext = {},
+): TransformationCombatModifiers {
+  const {
+    attacker,
+    attackerSpecies,
+    defender,
+    defenderSpecies,
+    move,
+    effectiveMoveType,
+    attackerTransform,
+    defenderTransform,
+    useZMove = false,
+    effectiveAttackerTypes,
+  } = context;
+
+  const isSupportMove = move?.category === 'Support';
+  const moveType = effectiveMoveType ?? move?.type;
+  const notesIt: string[] = [];
+
+  // 1. Dynamic Combat Stat Caps (Champion +2 [p. 31, 79]; Mega uncapped [p. 622])
+  const attackerStatCap = resolveCombatStatCap({
+    rank: attacker?.rank,
+    transform: attackerTransform,
+    speciesId: attackerSpecies?.id ?? attacker?.speciesId,
+  });
+  const defenderStatCap = resolveCombatStatCap({
+    rank: defender?.rank,
+    transform: defenderTransform,
+    speciesId: defenderSpecies?.id ?? defender?.speciesId,
+  });
+
+  // 2. Gigamax +2 Combat Stats (Strength, Special, Dexterity, Defense, Sp.Def) [p. 616-619]
+  const isAttackerGigamax = attackerTransform?.kind === 'gigamax';
+  const isDefenderGigamax = defenderTransform?.kind === 'gigamax';
+  const attackerStrengthBonus = isAttackerGigamax ? GIGAMAX_COMBAT_STAT_BONUS : 0;
+  const attackerSpecialBonus = isAttackerGigamax ? GIGAMAX_COMBAT_STAT_BONUS : 0;
+  const attackerDexterityBonus = isAttackerGigamax ? GIGAMAX_COMBAT_STAT_BONUS : 0;
+  const defenderDefenseBonus = isDefenderGigamax ? GIGAMAX_COMBAT_STAT_BONUS : 0;
+  const defenderSpDefenseBonus = isDefenderGigamax ? GIGAMAX_COMBAT_STAT_BONUS : 0;
+  const defenderDexterityBonus = isDefenderGigamax ? GIGAMAX_COMBAT_STAT_BONUS : 0;
+
+  if (isAttackerGigamax) {
+    notesIt.push('Gigamax: +2 For/Spe/Des');
+  }
+  if (isDefenderGigamax) {
+    notesIt.push('Gigamax difensore: +2 Dif/Dif.Sp/Des');
+  }
+
+  // 3. Dynamax / Gigamax Max Moves: +2 Accuracy & +2 Damage on non-Support moves [p. 616-619]
+  const isAttackerMax =
+    attackerTransform?.kind === 'dynamax' || attackerTransform?.kind === 'gigamax';
+  const accuracyBonusDice =
+    isAttackerMax && !isSupportMove ? DYNAMAX_ACCURACY_BONUS_DICE : 0;
+  const dynamaxDamageBonusDice =
+    isAttackerMax && !isSupportMove ? DYNAMAX_DAMAGE_BONUS_DICE : 0;
+
+  if (accuracyBonusDice > 0) {
+    notesIt.push(`Mossa Max: +${accuracyBonusDice} Precisione`);
+  }
+  if (dynamaxDamageBonusDice > 0) {
+    notesIt.push(`Mossa Max: +${dynamaxDamageBonusDice} Danni`);
+  }
+
+  // 4. Teracristallizzazione [p. 624]
+  const isAttackerTera = attackerTransform?.kind === 'terastallize';
+  const isDefenderTera = defenderTransform?.kind === 'terastallize';
+  const teraType = isAttackerTera ? attackerTransform?.teraType : undefined;
+  const baseAttackerTypes =
+    effectiveAttackerTypes ?? attackerSpecies?.types ?? [];
+  const teraMatchesBaseType = Boolean(
+    teraType && baseAttackerTypes.includes(teraType),
+  );
+  const teraIsFirstMove = !attackerTransform?.teraFirstMoveUsed;
+
+  let teraDamageBonusDice = 0;
+  if (isAttackerTera && !isSupportMove && teraType && moveType === teraType) {
+    if (teraIsFirstMove) {
+      teraDamageBonusDice = teraMatchesBaseType
+        ? TERA_FIRST_MATCHING_BONUS_DICE
+        : TERA_FIRST_NON_MATCHING_BONUS_DICE;
+    } else {
+      teraDamageBonusDice = TERA_SUBSEQUENT_BONUS_DICE;
+    }
+    notesIt.push(
+      `Tera (${teraType}): +${teraDamageBonusDice} dadi${
+        teraIsFirstMove
+          ? teraMatchesBaseType
+            ? ' (1ª mossa tipo nativo)'
+            : ' (1ª mossa tipo non nativo)'
+          : ' (mosse successive)'
+      }`,
+    );
+  }
+
+  const teraVsTeraSuperEffective = Boolean(
+    isAttackerTera && isDefenderTera && !isSupportMove,
+  );
+  if (teraVsTeraSuperEffective) {
+    notesIt.push('Tera vs Tera: Super Efficace (+1)');
+  }
+
+  // 5. Mosse Z: +Felicità + Lealtà damage dice [p. 626-627]
+  const zMoveDamageBonusDice =
+    useZMove && !isSupportMove && attacker
+      ? getZMoveDamageBonusDice(attacker)
+      : 0;
+  if (zMoveDamageBonusDice > 0) {
+    notesIt.push(`Mossa Z: +${zMoveDamageBonusDice} dadi (Felicità + Lealtà)`);
+  }
+
+  const totalDamageBonusDice =
+    dynamaxDamageBonusDice + teraDamageBonusDice + zMoveDamageBonusDice;
+
+  return {
+    attackerStrengthBonus,
+    attackerSpecialBonus,
+    attackerDexterityBonus,
+    defenderDefenseBonus,
+    defenderSpDefenseBonus,
+    defenderDexterityBonus,
+    accuracyBonusDice,
+    dynamaxDamageBonusDice,
+    teraDamageBonusDice,
+    zMoveDamageBonusDice,
+    totalDamageBonusDice,
+    teraMatchesBaseType,
+    teraIsFirstMove,
+    teraVsTeraSuperEffective,
+    attackerStatCap,
+    defenderStatCap,
+    notesIt,
+  };
+}
 
 export function getZMoveMaxEffects(rank: RankId): number {
   switch (rank) {
@@ -525,6 +1003,7 @@ export interface DynamaxMoveMapping {
   isGigamax: boolean;
   type: PokemonType;
   category: MoveCategory;
+  bonusAccuracyDice: number;
   bonusDamageDice: number;
 }
 
@@ -541,6 +1020,7 @@ export function mapMoveToDynamaxMove(
     isGigamax,
     type: move.type,
     category: move.category,
+    bonusAccuracyDice: isBarrier ? 0 : DYNAMAX_ACCURACY_BONUS_DICE,
     bonusDamageDice: isBarrier ? 0 : DYNAMAX_DAMAGE_BONUS_DICE,
   };
 }

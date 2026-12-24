@@ -1,6 +1,11 @@
 import { hasAbility } from './abilities';
 import { getHeldItemEffect, isHeldItemActive } from './heldItems';
+import {
+  resolveCombatStatCap,
+  resolveTransformationCombatModifiers,
+} from './transformations';
 import type {
+  ActiveTransformation,
   DefenseRuleMode,
   PhysicalAttributeKey,
   PokemonInstance,
@@ -229,8 +234,11 @@ export function getNextRank(rank: RankId): RankId | null {
 export const MAX_COMBAT_STAT = 10;
 export const MAX_DEFENSE_STAT = 12;
 
-export function clampCombatStat(value: number): number {
-  return Math.min(MAX_COMBAT_STAT, Math.max(1, value));
+export function clampCombatStat(
+  value: number,
+  maxCap: number = MAX_COMBAT_STAT,
+): number {
+  return Math.min(maxCap, Math.max(1, value));
 }
 
 export function clampDefenseStat(value: number): number {
@@ -299,6 +307,9 @@ export function getEffectivePhysicalAttribute(
     weather?: WeatherId;
     terrain?: TerrainId;
     tailwindActive?: boolean;
+    activeTransform?: ActiveTransformation;
+    speciesId?: string;
+    maxCap?: number;
   },
 ): number {
   const isBladeStance =
@@ -318,6 +329,19 @@ export function getEffectivePhysicalAttribute(
   const weatherKey = (options?.weather as string | undefined)
     ?.trim()
     .toLowerCase();
+  const statCap =
+    options?.maxCap ??
+    resolveCombatStatCap({
+      rank: pokemon.rank,
+      transform: options?.activeTransform,
+      speciesId: options?.speciesId ?? pokemon.speciesId,
+    });
+  const transformMods = options?.activeTransform
+    ? resolveTransformationCombatModifiers({
+        attacker: pokemon,
+        attackerTransform: options.activeTransform,
+      })
+    : undefined;
 
   if (attr === 'dexterity') {
     const moveMod = modifiers?.dexterity ?? 0;
@@ -367,10 +391,12 @@ export function getEffectivePhysicalAttribute(
       abilityDexBonus += 2;
     }
     const tailwindBonus = options?.tailwindActive ? 2 : 0;
+    const transformDexBonus = transformMods?.attackerDexterityBonus ?? 0;
     // ITA Corebook p. 79: positive Dex bonuses (weather/terrain/Tailwind) apply
     // BEFORE Paralysis (−2) so a paralyzed Pokémon does not lose its speed bonuses.
     let val = clampCombatStat(
-      base + abilityDexBonus + tailwindBonus + combinedMod,
+      base + abilityDexBonus + tailwindBonus + transformDexBonus + combinedMod,
+      statCap,
     );
     // ITA Corebook p. 90: Paralysis stacks with other reductions and can lower Dexterity down to 0.
     if ((pokemon.statuses ?? []).some((s) => s.id === 'paralysis')) {
@@ -412,8 +438,17 @@ export function getEffectivePhysicalAttribute(
   const combinedMoveItem =
     (moveMod > 0 || itemMod > 0 ? Math.max(0, moveMod, itemMod) : 0) +
     (moveMod < 0 || itemMod < 0 ? Math.min(0, moveMod, itemMod) : 0);
+  const transformAttrBonus =
+    attr === 'strength'
+      ? (transformMods?.attackerStrengthBonus ?? 0)
+      : attr === 'special'
+        ? (transformMods?.attackerSpecialBonus ?? 0)
+        : 0;
 
-  return clampCombatStat(base + abilityBonus + combinedMoveItem);
+  return clampCombatStat(
+    base + abilityBonus + transformAttrBonus + combinedMoveItem,
+    statCap,
+  );
 }
 
 export function calculateDerivedStats(
@@ -426,6 +461,7 @@ export function calculateDerivedStats(
     weather?: WeatherId;
     terrain?: TerrainId;
     ignoreDefenderAbility?: boolean;
+    activeTransform?: ActiveTransformation;
   },
 ): DerivedPokemonStats {
   const rankCfg = RANK_CONFIGS[pokemon.rank];
@@ -480,13 +516,32 @@ export function calculateDerivedStats(
     (spDefMove > 0 || spDefItem > 0 ? Math.max(0, spDefMove, spDefItem) : 0) +
     (spDefMove < 0 || spDefItem < 0 ? Math.min(0, spDefMove, spDefItem) : 0);
 
-  const effectiveDefense = clampDefenseStat(baseDefense + defAbility + defMod);
-  const effectiveSpDefense = clampDefenseStat(baseSpDefense + spDefMod);
+  const defenderTransformMods = options?.activeTransform
+    ? resolveTransformationCombatModifiers({
+        defender: pokemon,
+        defenderSpecies: species,
+        defenderTransform: options.activeTransform,
+      })
+    : undefined;
+
+  const effectiveDefense = clampDefenseStat(
+    baseDefense +
+      defAbility +
+      defMod +
+      (defenderTransformMods?.defenderDefenseBonus ?? 0),
+  );
+  const effectiveSpDefense = clampDefenseStat(
+    baseSpDefense +
+      spDefMod +
+      (defenderTransformMods?.defenderSpDefenseBonus ?? 0),
+  );
 
   const attrOpts = {
     weather: options?.weather,
     terrain: options?.terrain,
     tailwindActive: options?.tailwindActive,
+    activeTransform: options?.activeTransform,
+    speciesId: species.id,
   };
   const effectiveDexterity = getEffectivePhysicalAttribute(
     pokemon,

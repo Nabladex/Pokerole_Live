@@ -78,6 +78,10 @@ import {
   getConfusionPenaltyIfActive,
   inflictStatus,
 } from './statuses';
+import {
+  resolveCombatStatCap,
+  resolveTransformationCombatModifiers,
+} from './transformations';
 import type {
   ActiveTransformation,
   AttributeOrTraitKey,
@@ -395,11 +399,13 @@ function getAttributeScore(
   modifiers?: StatModifiers,
   weather?: WeatherId,
   terrain?: TerrainId,
+  activeTransform?: ActiveTransformation,
 ): number {
   if (attr === 'will') {
     return calculateDerivedStats(pokemon, species, defenseMode, modifiers, {
       weather,
       terrain,
+      activeTransform,
     }).maxWill;
   }
   if (PHYSICAL_KEYS.includes(attr)) {
@@ -407,11 +413,16 @@ function getAttributeScore(
       pokemon,
       attr as PhysicalAttributeKey,
       modifiers,
-      { weather, terrain },
+      { weather, terrain, activeTransform, speciesId: species.id },
     );
     const ab = getEffectiveAbilityId(pokemon);
     if (isSunnyWeather(weather) && attr === 'special' && ab === 'solar-power') {
-      val = clampCombatStat(val + 2);
+      const statCap = resolveCombatStatCap({
+        rank: pokemon.rank,
+        transform: activeTransform,
+        speciesId: species.id,
+      });
+      val = clampCombatStat(val + 2, statCap);
     }
     return val;
   }
@@ -434,6 +445,8 @@ export interface AccuracyInput {
   weather?: WeatherId;
   terrain?: TerrainId;
   envChallenge?: EnvChallengeId;
+  attackerTransform?: ActiveTransformation;
+  defenderTransform?: ActiveTransformation;
 }
 
 export interface AccuracyBreakdown {
@@ -486,6 +499,8 @@ export function calculateAccuracyPool(input: AccuracyInput): AccuracyBreakdown {
     weather,
     terrain,
     envChallenge = 'none',
+    attackerTransform,
+    defenderTransform,
   } = input;
 
   const attrCandidates = move.accuracyAttributes;
@@ -503,6 +518,7 @@ export function calculateAccuracyPool(input: AccuracyInput): AccuracyBreakdown {
         attackerModifiers,
         weather,
         terrain,
+        attackerTransform,
       );
       if (score > bestScore) {
         bestScore = score;
@@ -519,6 +535,7 @@ export function calculateAccuracyPool(input: AccuracyInput): AccuracyBreakdown {
     attackerModifiers,
     weather,
     terrain,
+    attackerTransform,
   );
 
   const skillCandidates = move.accuracySkills;
@@ -547,6 +564,15 @@ export function calculateAccuracyPool(input: AccuracyInput): AccuracyBreakdown {
   const attackerAb = getEffectiveAbilityId(attacker);
   const defenderAb = getDefenderEffectiveAbilityForAttack(attacker, defender);
   const effectiveMoveType = getEffectiveMoveType(move, weather);
+  const transformMods = resolveTransformationCombatModifiers({
+    attacker,
+    attackerSpecies,
+    defender,
+    move,
+    effectiveMoveType,
+    attackerTransform,
+    defenderTransform,
+  });
   const compoundEyesBonus = attackerAb === 'compound-eyes' ? 2 : 0;
   const wideLensBonus =
     isHeldItemActive(attacker) &&
@@ -559,7 +585,8 @@ export function calculateAccuracyPool(input: AccuracyInput): AccuracyBreakdown {
     accuracyPositiveBuff +
     compoundEyesBonus +
     wideLensBonus +
-    envSkillBonus;
+    envSkillBonus +
+    transformMods.accuracyBonusDice;
 
   const dicePool = Math.max(
     0,
@@ -572,7 +599,7 @@ export function calculateAccuracyPool(input: AccuracyInput): AccuracyBreakdown {
     attackerSpecies,
     defenseMode,
     attackerModifiers,
-    { weather, terrain },
+    { weather, terrain, activeTransform: attackerTransform },
   );
 
   const lowAccuracyPenalty = move.lowAccuracy ?? 0;
@@ -892,6 +919,8 @@ export function resolveReaction(
     weather: options?.weather,
     terrain: options?.terrain,
     tailwindActive: options?.defenderTailwindActive ?? options?.tailwindActive,
+    activeTransform: options?.defenderTransform,
+    speciesId: defenderSpecies.id,
   };
   const derived = calculateDerivedStats(
     defender,
@@ -922,7 +951,12 @@ export function resolveReaction(
       isSunnyWeather(options?.weather) &&
       getEffectiveAbilityId(defender) === 'solar-power'
     ) {
-      attrVal = clampCombatStat(attrVal + 2);
+      const defenderStatCap = resolveCombatStatCap({
+        rank: defender.rank,
+        transform: options?.defenderTransform,
+        speciesId: defenderSpecies.id,
+      });
+      attrVal = clampCombatStat(attrVal + 2, defenderStatCap);
     }
     const skillVal = defender.skills.clash ?? 0;
     dicePool = attrVal + skillVal + rankCfg.skillRollBonusDice;
@@ -1181,6 +1215,18 @@ export function calculateDamagePool(
 
   const effectiveMoveType = getEffectiveMoveType(move, weather);
   const moveFlags = getEffectiveMoveFlags(move);
+  const transformMods = resolveTransformationCombatModifiers({
+    attacker,
+    attackerSpecies,
+    defender,
+    defenderSpecies,
+    move,
+    effectiveMoveType,
+    attackerTransform: input.attackerTransform,
+    defenderTransform: input.defenderTransform,
+    useZMove: input.useZMove,
+    effectiveAttackerTypes,
+  });
   const specialFormula = resolveSpecialDamageFormula({
     move,
     attacker,
@@ -1194,7 +1240,7 @@ export function calculateDamagePool(
   });
   const ignoreAllImmunities = Boolean(specialFormula?.ignoreAllImmunities);
 
-  const typeEffectiveness = ignoreAllImmunities
+  const rawTypeEffectiveness = ignoreAllImmunities
     ? { modifier: 0 as const, immune: false, labelIt: 'Neutro (ignora immunità)' }
     : getTypeEffectiveness(
         effectiveMoveType,
@@ -1204,6 +1250,17 @@ export function calculateDamagePool(
         isHeldItemActive(defender) ? defender.heldItem : undefined,
         weather,
       );
+
+  const typeEffectiveness: TypeEffectivenessResult =
+    !ignoreAllImmunities &&
+    transformMods.teraVsTeraSuperEffective &&
+    !rawTypeEffectiveness.immune
+      ? {
+          modifier: 1,
+          immune: false,
+          labelIt: 'Super Efficace (+1, Tera vs Tera)',
+        }
+      : rawTypeEffectiveness;
 
   if (move.category === 'Support') {
     const blockedByGoodAsGold =
@@ -1384,6 +1441,7 @@ export function calculateDamagePool(
       weather,
       terrain: input.terrain,
       ignoreDefenderAbility: isMoldBreakerAbility(attacker),
+      activeTransform: input.defenderTransform,
     },
   );
 
@@ -1401,9 +1459,6 @@ export function calculateDamagePool(
     targetDefenseValue = clampDefenseStat(targetDefenseValue + 1);
   }
   if (isSnowOrHailWeather(weather) && !isSpecial && effectiveDefenderTypes.includes('Ice')) {
-    targetDefenseValue = clampDefenseStat(targetDefenseValue + 1);
-  }
-  if (input.defenderTransform?.kind === 'mega') {
     targetDefenseValue = clampDefenseStat(targetDefenseValue + 1);
   }
   if (!isInfiltrator && coverCfg.defenseBonus > 0) {
@@ -1495,11 +1550,19 @@ export function calculateDamagePool(
     attacker,
     isSpecial ? 'special' : 'strength',
     isDefenderUnaware ? undefined : attackerModifiers,
-    { weather, terrain: input.terrain },
+    {
+      weather,
+      terrain: input.terrain,
+      activeTransform: input.attackerTransform,
+      speciesId: attackerSpecies.id,
+    },
   );
 
   if (!isSpecial && (attackerAb === 'huge-power' || attackerAb === 'pure-power')) {
-    attackStatValue = clampCombatStat(attackStatValue + 2);
+    attackStatValue = clampCombatStat(
+      attackStatValue + 2,
+      transformMods.attackerStatCap,
+    );
   }
 
   if (!isSpecial && move.damageAttributes?.includes('dexterity')) {
@@ -1507,7 +1570,12 @@ export function calculateDamagePool(
       attacker,
       'dexterity',
       isDefenderUnaware ? undefined : attackerModifiers,
-      { weather, terrain: input.terrain },
+      {
+        weather,
+        terrain: input.terrain,
+        activeTransform: input.attackerTransform,
+        speciesId: attackerSpecies.id,
+      },
     );
     if (dexVal > attackStatValue) {
       attackStatValue = dexVal;
@@ -1520,27 +1588,16 @@ export function calculateDamagePool(
     isSunnyWeather(weather) &&
     attackerAb === 'solar-power'
   ) {
-    attackStatValue = clampCombatStat(attackStatValue + 2);
-  }
-
-  if (input.attackerTransform?.kind === 'mega') {
-    attackStatValue = clampCombatStat(attackStatValue + 2);
+    attackStatValue = clampCombatStat(
+      attackStatValue + 2,
+      transformMods.attackerStatCap,
+    );
   }
 
   const hasBaseStab = effectiveAttackerTypes.includes(effectiveMoveType);
-  const isTeraMatch =
-    input.attackerTransform?.kind === 'terastallize' &&
-    input.attackerTransform.teraType === effectiveMoveType;
-  let stab = hasBaseStab ? (attackerAb === 'adaptability' ? 2 : 1) : 0;
-  if (isTeraMatch) {
-    stab = hasBaseStab ? Math.max(stab, 2) : Math.max(stab, 1);
-  }
+  const stab = hasBaseStab ? (attackerAb === 'adaptability' ? 2 : 1) : 0;
 
-  const transformDamageBonus =
-    (input.attackerTransform?.kind === 'dynamax' ||
-    input.attackerTransform?.kind === 'gigamax'
-      ? 2
-      : 0) + (input.useZMove ? 3 : 0);
+  const transformDamageBonus = transformMods.totalDamageBonusDice;
   const criticalBonus =
     isCriticalHit && !holdBackCritical
       ? attackerAb === 'sniper'
@@ -1646,7 +1703,12 @@ export function calculateDamagePool(
     attacker,
     'dexterity',
     attackerModifiers,
-    { weather, terrain: input.terrain },
+    {
+      weather,
+      terrain: input.terrain,
+      activeTransform: input.attackerTransform,
+      speciesId: attackerSpecies.id,
+    },
   );
   const dynamicBonus = resolveDynamicMoveBonus({
     move,

@@ -171,14 +171,18 @@ export type TransformationKind =
   | 'gigamax'
   | 'terastallize';
 
+export type MorphosynchroLevel = 1 | 2 | 3 | 4 | 5;
+
 export interface ActiveTransformation {
   kind: TransformationKind;
   roundsRemaining?: number;
   teraType?: PokemonType;
+  teraFirstMoveUsed?: boolean;
   zMoveUsed?: boolean;
   dynamaxHpBonus?: number;
   synchroUsed?: boolean;
-  synchroLevelsUsed?: Array<1 | 2 | 3 | 4>;
+  synchroLevelsUsed?: MorphosynchroLevel[];
+  synchroChoices?: Partial<Record<1 | 2 | 3 | 4, string>>;
 }
 
 export type CoverLevel = 'none' | 'quarter' | 'half' | 'threeQuarters' | 'full';
