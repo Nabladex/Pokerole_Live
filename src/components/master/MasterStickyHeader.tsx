@@ -176,14 +176,14 @@ export function MasterStickyHeader({
               <button
                 type="button"
                 onClick={expandAllAccordions}
-                className="pr-btn-secondary px-2.5 py-1 text-xs"
+                className="inline-flex min-h-8 items-center rounded-lg border border-white/25 bg-[#2C2C2B] px-2.5 py-1 text-xs font-semibold text-white transition-colors hover:bg-[#4C4C4B]"
               >
                 Espandi tutto
               </button>
               <button
                 type="button"
                 onClick={collapseAllAccordions}
-                className="pr-btn-ghost px-2.5 py-1 text-xs"
+                className="inline-flex min-h-8 items-center rounded-lg border border-white/20 bg-transparent px-2.5 py-1 text-xs font-semibold text-[#E8E8E3] transition-colors hover:bg-white/10 hover:text-white"
               >
                 Comprimi tutto
               </button>

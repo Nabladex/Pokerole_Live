@@ -41,6 +41,11 @@ const ATTR_SHORT_LABEL: Record<string, string> = {
   vitality: 'Vitalità',
   special: 'Speciale',
   insight: 'Percezione',
+  tough: 'Grinta',
+  cool: 'Classe',
+  beauty: 'Bellezza',
+  cute: 'Grazia',
+  clever: 'Acume',
 };
 
 const SKILL_SHORT_LABEL: Record<string, string> = {
@@ -269,8 +274,8 @@ export function PlayerSummarySheet({
           </div>
 
           {/* 3 Primary Vitals Tiles: PS / PV / RANGO */}
-          <div className="grid grid-cols-3 gap-2 text-center">
-            <div className="rounded-xl border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-2 text-[var(--pr-text)] shadow-xs">
+          <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.35fr)] gap-2 text-center">
+            <div className="min-w-0 rounded-xl border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-1.5 py-2 text-[var(--pr-text)] shadow-xs">
               <p className="text-[9px] font-extrabold uppercase tracking-wider text-[var(--pr-text-muted)]">
                 PS
               </p>
@@ -278,7 +283,7 @@ export function PlayerSummarySheet({
                 {clampedHp} / {safeMaxHp}
               </p>
             </div>
-            <div className="rounded-xl border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-2 text-[var(--pr-text)] shadow-xs">
+            <div className="min-w-0 rounded-xl border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-1.5 py-2 text-[var(--pr-text)] shadow-xs">
               <p className="text-[9px] font-extrabold uppercase tracking-wider text-[var(--pr-text-muted)]">
                 PV
               </p>
@@ -286,7 +291,7 @@ export function PlayerSummarySheet({
                 {pokemon.currentWill} / {derived.maxWill}
               </p>
             </div>
-            <div className="flex flex-col items-center justify-center rounded-xl border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-1.5 py-1.5 text-[var(--pr-text)] shadow-xs">
+            <div className="flex min-w-0 flex-col items-center justify-center rounded-xl border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-1 py-1.5 text-[var(--pr-text)] shadow-xs">
               <p className="mb-0.5 text-[9px] font-extrabold uppercase tracking-wider text-[var(--pr-text-muted)]">
                 Rango
               </p>
@@ -686,7 +691,7 @@ export function PlayerSummarySheet({
             {weaknesses.length > 0 && (
               <div className="col-span-2 rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface-alt)] px-3 py-2">
                 <p className="mb-1.5 text-[9px] font-bold uppercase text-[var(--pr-text-muted)]">
-                  Debolezze ({species.types.join(' / ')})
+                  Debolezze ({species.types.map((t) => data.typeChart[t]?.nameIt ?? t).join(' / ')})
                 </p>
                 <div className="flex flex-wrap gap-1">
                   {weaknesses.map((wType) => (
