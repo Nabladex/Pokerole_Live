@@ -1121,11 +1121,138 @@ export function executeManualNewDayTick(input: {
   const summaryLinesIt: string[] = [];
   const warningsIt: string[] = [];
   const daycarePaByPokemonId: Record<string, number> = {};
+  const expiredVitamins: Array<{
+    pokemonId: string;
+    pokemonName: string;
+    itemId: string;
+    target: string;
+  }> = [];
+  let healLocksClearedCount = 0;
   let readyToHatchEggIds: string[] = [];
   let rationsConsumed = 0;
   let lethalHealedCount = 0;
   let restApplied = false;
   let keyStoneRecharged = false;
+
+  // Corebook v3.0 [p. 122, 128]: clear Pozione Max / Ricarica Totale heal lock
+  // and decrement 30-day active vitamin timers when at least 1 day passes.
+  if (safeDays > 0) {
+    const advanceDailyItemTimers = (p: PokemonInstance): PokemonInstance => {
+      let changed = false;
+      let next: PokemonInstance = p;
+
+      if (next.healLockedUntilNextDay) {
+        changed = true;
+        healLocksClearedCount += 1;
+        next = { ...next };
+        delete next.healLockedUntilNextDay;
+      }
+
+      if (next.activeVitamins && next.activeVitamins.length > 0) {
+        changed = true;
+        next = {
+          ...next,
+          attributes: { ...next.attributes },
+          ...(next.vitaminBoosts ? { vitaminBoosts: { ...next.vitaminBoosts } } : {}),
+        };
+        const remaining: NonNullable<PokemonInstance['activeVitamins']> = [];
+        const sp = input.speciesMap[next.speciesId];
+
+        for (const vit of next.activeVitamins!) {
+          const daysLeft = vit.daysRemaining - safeDays;
+          if (daysLeft > 0) {
+            remaining.push({ ...vit, daysRemaining: daysLeft });
+            continue;
+          }
+
+          expiredVitamins.push({
+            pokemonId: next.instanceId,
+            pokemonName: next.nickname,
+            itemId: vit.itemId,
+            target: vit.target,
+          });
+
+          if (vit.target === 'hp') {
+            const nextHpBonus = Math.max(0, (next.vitaminHpBonus ?? 0) - vit.amount);
+            if (nextHpBonus > 0) {
+              next.vitaminHpBonus = nextHpBonus;
+            } else {
+              delete next.vitaminHpBonus;
+            }
+          } else if (vit.target === 'defense') {
+            const nextDef = Math.max(0, (next.vitaminDefenseBonus ?? 0) - vit.amount);
+            if (nextDef > 0) {
+              next.vitaminDefenseBonus = nextDef;
+            } else {
+              delete next.vitaminDefenseBonus;
+            }
+          } else if (vit.target === 'spDefense') {
+            const nextSpDef = Math.max(0, (next.vitaminSpDefenseBonus ?? 0) - vit.amount);
+            if (nextSpDef > 0) {
+              next.vitaminSpDefenseBonus = nextSpDef;
+            } else {
+              delete next.vitaminSpDefenseBonus;
+            }
+          } else if (vit.target === 'will') {
+            const nextWill = Math.max(0, (next.vitaminWillBonus ?? 0) - vit.amount);
+            if (nextWill > 0) {
+              next.vitaminWillBonus = nextWill;
+            } else {
+              delete next.vitaminWillBonus;
+            }
+          } else {
+            const minAttr = sp ? sp.attributes[vit.target].min : 1;
+            next.attributes[vit.target] = Math.max(
+              minAttr,
+              next.attributes[vit.target] - vit.amount,
+            );
+            if (next.vitaminBoosts) {
+              const prevBoost = next.vitaminBoosts[vit.target] ?? 0;
+              const nextBoost = Math.max(0, prevBoost - vit.amount);
+              if (nextBoost > 0) {
+                next.vitaminBoosts[vit.target] = nextBoost;
+              } else {
+                delete next.vitaminBoosts[vit.target];
+              }
+              if (Object.keys(next.vitaminBoosts).length === 0) {
+                delete next.vitaminBoosts;
+              }
+            }
+          }
+        }
+
+        if (remaining.length > 0) {
+          next.activeVitamins = remaining;
+        } else {
+          delete next.activeVitamins;
+        }
+
+        if (sp) {
+          const updatedDerived = calculateDerivedStats(next, sp, defenseMode);
+          next.currentHp = Math.min(next.currentHp, updatedDerived.maxHp);
+          next.currentWill = Math.min(next.currentWill, updatedDerived.maxWill);
+        }
+      }
+
+      return changed ? next : p;
+    };
+
+    team = team.map(advanceDailyItemTimers);
+    pcBox = pcBox.map(advanceDailyItemTimers);
+
+    if (healLocksClearedCount > 0) {
+      summaryLinesIt.push(
+        `Blocco cure (Pozione Max / Ricarica Totale) rimosso per ${healLocksClearedCount} Pokémon.`,
+      );
+    }
+    if (expiredVitamins.length > 0) {
+      const labels = expiredVitamins.map((e) => {
+        const itemName = input.itemsMap?.[e.itemId]?.nameIt ?? e.itemId;
+        return `${e.pokemonName} (${itemName})`;
+      });
+      summaryLinesIt.push(`Vitamine scadute: ${labels.join(', ')}.`);
+    }
+  }
 
   const trDerived = calculateTrainerDerivedStats(trainer, defenseMode);
 
@@ -1259,6 +1386,8 @@ export function executeManualNewDayTick(input: {
     daycarePaByPokemonId,
     readyToHatchEggIds,
     regeneratorHealedByPokemonId: dailyAb.regeneratorHealedByPokemonId,
+    ...(expiredVitamins.length > 0 ? { expiredVitamins } : {}),
+    ...(healLocksClearedCount > 0 ? { healLocksClearedCount } : {}),
     warningsIt,
   };
 
@@ -1274,6 +1403,8 @@ export function executeManualNewDayTick(input: {
       honeyGatherPokedollars: dailyAb.honeyGatherPokedollars,
       daycarePaByPokemonId,
       rationsConsumed,
+      ...(expiredVitamins.length > 0 ? { expiredVitamins } : {}),
+      ...(healLocksClearedCount > 0 ? { healLocksClearedCount } : {}),
       warningsIt,
       trainerOutcome,
     },

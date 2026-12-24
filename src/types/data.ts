@@ -160,9 +160,16 @@ export interface HeldItemEffect {
   blackSludge?: boolean;
   focusBand?: boolean;
   wideLens?: boolean;
-  vitaminAttribute?: PhysicalAttributeKey | 'hp';
+  vitaminAttribute?: VitaminTarget;
   tradeEvolutionItem?: boolean;
 }
+
+export type VitaminTarget =
+  | PhysicalAttributeKey
+  | 'hp'
+  | 'defense'
+  | 'spDefense'
+  | 'will';
 
 export interface ItemData {
   id: string;
@@ -195,7 +202,8 @@ export interface ItemData {
   isHeldUsable?: boolean;
   autoConsumeInBattle?: boolean;
   autoTriggerCondition?: BerryAutoTriggerCondition;
-  vitaminAttribute?: PhysicalAttributeKey | 'hp';
+  vitaminAttribute?: VitaminTarget;
+  isRareCandy?: boolean;
   tradeEvolutionItem?: boolean;
 }
 
