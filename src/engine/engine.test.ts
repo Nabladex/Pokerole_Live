@@ -4293,17 +4293,40 @@ describe('alpha-2.2.S - Flusso Lotta Zero Clic', () => {
     const runAwayTrapped = makeMon({ nickname: 'Eevee', trappedRounds: 2, abilityId: 'fugafacile' });
     expect(evaluateWildEscape(runAwayTrapped, opp).autoEscapeSource).toBe('run-away');
 
-    // Disobbedienza
+    // Disobbedienza (Corebook 3.0 ITA pp. 29, 110)
     const trainer = { name: 'Ash', rank: 'starter' as const, insight: 2 };
-    const highRankMon = makeMon({ nickname: 'Charizard', rank: 'advanced', loyalty: 2 });
-    const info = getCombatDisobedienceInfo(highRankMon, trainer);
-    expect(info.requiresCheck).toBe(true);
-    expect(info.rankGap).toBeGreaterThan(0);
 
-    const obeyRoll = rollCombatDisobedienceCheck(highRankMon, trainer, () => 0.99);
+    // +1 Rango (Scarsa Obbedienza): tira sola Lealtà contro Difficoltà 3
+    const plusOneMon = makeMon({ nickname: 'Charmeleon', rank: 'rookie', loyalty: 3 });
+    const plusOneInfo = getCombatDisobedienceInfo(plusOneMon, trainer);
+    expect(plusOneInfo.requiresCheck).toBe(true);
+    expect(plusOneInfo.rankGap).toBe(1);
+    expect(plusOneInfo.dicePool).toBe(3);
+    expect(plusOneInfo.difficulty).toBe(3);
+
+    const obeyRoll = rollCombatDisobedienceCheck(plusOneMon, trainer, () => 0.99);
     expect(obeyRoll.obeys).toBe(true);
-    const failRoll = rollCombatDisobedienceCheck(highRankMon, trainer, () => 0.01);
+    expect(obeyRoll.roll?.diceCount).toBe(3);
+    const failRoll = rollCombatDisobedienceCheck(plusOneMon, trainer, () => 0.01);
     expect(failRoll.obeys).toBe(false);
+    expect(failRoll.roll?.diceCount).toBe(3);
+
+    // +2 o più Ranghi (Disobbedienza Estrema): fallimento automatico senza tiro
+    const highRankMon = makeMon({ nickname: 'Charizard', rank: 'advanced', loyalty: 5 });
+    const highInfo = getCombatDisobedienceInfo(highRankMon, trainer);
+    expect(highInfo.requiresCheck).toBe(true);
+    expect(highInfo.rankGap).toBe(3);
+    expect(highInfo.dicePool).toBe(0);
+    expect(highInfo.difficulty).toBe(0);
+
+    let highRankRngCalled = false;
+    const highRoll = rollCombatDisobedienceCheck(highRankMon, trainer, () => {
+      highRankRngCalled = true;
+      return 0.99;
+    });
+    expect(highRoll.obeys).toBe(false);
+    expect(highRoll.roll).toBeUndefined();
+    expect(highRankRngCalled).toBe(false);
   });
 
   it('gestisce Allenatore nel turnTracker e Fine Lotta/PNG in encounters', () => {
@@ -13880,6 +13903,385 @@ describe('Corebook ITA v3.0 alignment: turn tracker & multi-battle rules', () =>
     expect(
       agg.logLines.some((l) => l.includes('Contrasto') && l.includes('5 PS')),
     ).toBe(true);
+  });
+});
+
+describe('Corebook ITA v3.0 Combat Alignment (Lethal Damage, Clash, Flee, Disobedience)', () => {
+  it('accumulates Lethal Damage on fainted targets, tracks lethal overflow, and preserves 1-HP survival caps [p. 67]', () => {
+    // 1. Fainted target (currentHp === 0) accumulates full incoming damage into lethalDamage even without isLethal
+    const faintedBulba = createPokemonFromSpecies(
+      speciesMap.bulbasaur,
+      'rookie',
+      movesMap,
+    );
+    faintedBulba.currentHp = 0;
+    faintedBulba.lethalDamage = 1;
+
+    const faintedHit = applyDamageToPokemon(
+      faintedBulba,
+      speciesMap.bulbasaur,
+      4,
+      'videogame',
+    );
+    expect(faintedHit.actualDamage).toBe(0);
+    expect(faintedHit.updatedPokemon.currentHp).toBe(0);
+    expect(faintedHit.updatedPokemon.lethalDamage).toBe(5);
+    expect(faintedHit.fainted).toBe(true);
+
+    // 0 damage on fainted target should not mutate undefined lethalDamage
+    const faintedNoDamage = createPokemonFromSpecies(
+      speciesMap.bulbasaur,
+      'rookie',
+      movesMap,
+    );
+    faintedNoDamage.currentHp = 0;
+    const zeroHit = applyDamageToPokemon(
+      faintedNoDamage,
+      speciesMap.bulbasaur,
+      0,
+      'videogame',
+    );
+    expect(zeroHit.updatedPokemon.lethalDamage).toBeUndefined();
+
+    // 2. Conscious target hit by lethal overflow adds full incoming damage to lethalDamage
+    const consciousBulba = createPokemonFromSpecies(
+      speciesMap.bulbasaur,
+      'rookie',
+      movesMap,
+    );
+    consciousBulba.currentHp = 3;
+    const overflowHit = applyDamageToPokemon(
+      consciousBulba,
+      speciesMap.bulbasaur,
+      7,
+      'videogame',
+      { isLethal: true },
+    );
+    expect(overflowHit.actualDamage).toBe(3);
+    expect(overflowHit.updatedPokemon.currentHp).toBe(0);
+    expect(overflowHit.updatedPokemon.lethalDamage).toBe(7);
+
+    // 3. Sturdy 1-HP survival with lethal hit still caps lethalDamage to actualDamage
+    const sturdyBulba = createPokemonFromSpecies(
+      speciesMap.bulbasaur,
+      'rookie',
+      movesMap,
+      { abilityId: 'sturdy' },
+    );
+    const sturdyHit = applyDamageToPokemon(
+      sturdyBulba,
+      speciesMap.bulbasaur,
+      20,
+      'videogame',
+      { isLethal: true },
+    );
+    expect(sturdyHit.sturdyTriggered).toBe(true);
+    expect(sturdyHit.updatedPokemon.currentHp).toBe(1);
+    expect(sturdyHit.updatedPokemon.lethalDamage).toBe(sturdyHit.actualDamage);
+    expect(sturdyHit.updatedPokemon.lethalDamage).toBeLessThan(20);
+  });
+
+  it('rejects illegal Clash reactions (fixed-damage/ignoreDefenses, non-Area vs Area, Support clashMove) [p. 74]', () => {
+    const squirtle = createPokemonFromSpecies(
+      speciesMap.squirtle,
+      'rookie',
+      movesMap,
+    );
+    squirtle.attributes.special = 3;
+    squirtle.skills.clash = 2;
+    const attacker = createPokemonFromSpecies(
+      speciesMap.pikachu,
+      'rookie',
+      movesMap,
+    );
+
+    const fixedDamageMove: MoveData = {
+      ...movesMap['water-gun'],
+      id: 'sonicboom',
+      name: 'Sonic Boom',
+      nameIt: 'Sonicboom',
+      category: 'Special',
+      target: 'single',
+    };
+    const ignoreDefenseMove: MoveData = {
+      ...movesMap.tackle,
+      id: 'movimento-sismico',
+      name: 'Seismic Toss',
+      nameIt: 'Movimento Sismico',
+      category: 'Physical',
+      target: 'single',
+    };
+    const areaIncomingMove: MoveData = {
+      ...movesMap['water-gun'],
+      id: 'surf-test',
+      nameIt: 'Surf',
+      target: 'area',
+      category: 'Special',
+    };
+    const areaClashMove: MoveData = {
+      ...movesMap['water-gun'],
+      id: 'discharge-test',
+      nameIt: 'Scarica',
+      target: 'area',
+      category: 'Special',
+    };
+    const singleTargetClashMove: MoveData = {
+      ...movesMap['water-gun'],
+      target: 'single',
+      category: 'Special',
+    };
+    const supportClashMove: MoveData = {
+      ...movesMap['water-gun'],
+      id: 'growl-test',
+      nameIt: 'Ruggito',
+      category: 'Support',
+      target: 'single',
+    };
+
+    // 1. Fixed-damage incoming move cannot be clashed
+    const fixedClash = resolveReaction(
+      'clash',
+      squirtle,
+      speciesMap.squirtle,
+      speciesMap.pikachu,
+      2,
+      fixedDamageMove,
+      'videogame',
+      typeChart,
+      { attacker, clashMove: singleTargetClashMove },
+      seqRng([6, 6, 6, 6, 6]),
+    );
+    expect(fixedClash.allowed).toBe(false);
+    expect(fixedClash.blockedReason).toBeTruthy();
+
+    // 2. Defense-ignoring incoming move (rank-scaled) cannot be clashed
+    const ignoreDefClash = resolveReaction(
+      'clash',
+      squirtle,
+      speciesMap.squirtle,
+      speciesMap.pikachu,
+      2,
+      ignoreDefenseMove,
+      'videogame',
+      typeChart,
+      { attacker, clashMove: singleTargetClashMove },
+      seqRng([6, 6, 6, 6, 6]),
+    );
+    expect(ignoreDefClash.allowed).toBe(false);
+    expect(ignoreDefClash.blockedReason).toBeTruthy();
+
+    // 3. Area incoming move cannot be clashed with a non-Area move (or without a clashMove)
+    const nonAreaVsArea = resolveReaction(
+      'clash',
+      squirtle,
+      speciesMap.squirtle,
+      speciesMap.pikachu,
+      2,
+      areaIncomingMove,
+      'videogame',
+      typeChart,
+      { attacker, clashMove: singleTargetClashMove },
+      seqRng([6, 6, 6, 6, 6]),
+    );
+    expect(nonAreaVsArea.allowed).toBe(false);
+    expect(nonAreaVsArea.blockedReason).toContain('Area');
+
+    const missingMoveVsArea = resolveReaction(
+      'clash',
+      squirtle,
+      speciesMap.squirtle,
+      speciesMap.pikachu,
+      2,
+      areaIncomingMove,
+      'videogame',
+      typeChart,
+      { attacker },
+      seqRng([6, 6, 6, 6, 6]),
+    );
+    expect(missingMoveVsArea.allowed).toBe(false);
+
+    // Area vs Area is allowed
+    const areaVsArea = resolveReaction(
+      'clash',
+      squirtle,
+      speciesMap.squirtle,
+      speciesMap.pikachu,
+      2,
+      areaIncomingMove,
+      'videogame',
+      typeChart,
+      { attacker, clashMove: areaClashMove },
+      seqRng([6, 6, 1, 1, 1]),
+    );
+    expect(areaVsArea.allowed).toBe(true);
+    expect(areaVsArea.succeeded).toBe(true);
+
+    // 4. Support clashMove is rejected
+    const supportClash = resolveReaction(
+      'clash',
+      squirtle,
+      speciesMap.squirtle,
+      speciesMap.pikachu,
+      2,
+      movesMap['thunder-shock'],
+      'videogame',
+      typeChart,
+      { attacker, clashMove: supportClashMove },
+      seqRng([6, 6, 6, 6, 6]),
+    );
+    expect(supportClash.allowed).toBe(false);
+    expect(supportClash.blockedReason).toContain('Supporto');
+
+    // 5. Master override keeps roleplay non-blocking
+    const overriddenClash = resolveReaction(
+      'clash',
+      squirtle,
+      speciesMap.squirtle,
+      speciesMap.pikachu,
+      2,
+      fixedDamageMove,
+      'videogame',
+      typeChart,
+      { attacker, clashMove: singleTargetClashMove, masterOverride: true },
+      seqRng([6, 6, 1, 1, 1]),
+    );
+    expect(overriddenClash.allowed).toBe(true);
+  });
+
+  it('uses Dexterity + athletic for both sides in rollFleeAttempt and blocks escape on ties [p. 70, 544]', () => {
+    const runner = createPokemonFromSpecies(
+      speciesMap.pikachu,
+      'starter',
+      movesMap,
+      { abilityId: 'static' },
+    );
+    runner.attributes.dexterity = 2;
+    runner.skills.athletic = 1;
+    runner.skills.stealth = 5; // must be ignored
+
+    const opponent = createPokemonFromSpecies(
+      speciesMap.squirtle,
+      'starter',
+      movesMap,
+      { abilityId: 'torrent' },
+    );
+    opponent.attributes.dexterity = 2;
+    opponent.skills.athletic = 1;
+    opponent.skills.alert = 5; // must be ignored
+
+    // Pool check: both must roll 2 + 1 = 3 dice (NOT 7 dice from stealth/alert)
+    // Tie check: runner rolls [6, 6, 1] -> 2 successes, opponent rolls [6, 6, 1] -> 2 successes -> escaped: false
+    const tieFlee = rollFleeAttempt(
+      runner,
+      opponent,
+      seqRng([6, 6, 1, 6, 6, 1]),
+    );
+    expect(tieFlee.runnerRoll.diceCount).toBe(3);
+    expect(tieFlee.opponentRoll.diceCount).toBe(3);
+    expect(tieFlee.runnerRoll.successes).toBe(2);
+    expect(tieFlee.opponentRoll.successes).toBe(2);
+    expect(tieFlee.escaped).toBe(false);
+
+    // Strictly more successes -> escaped: true
+    const winFlee = rollFleeAttempt(
+      runner,
+      opponent,
+      seqRng([6, 6, 6, 6, 6, 1]),
+    );
+    expect(winFlee.runnerRoll.successes).toBe(3);
+    expect(winFlee.opponentRoll.successes).toBe(2);
+    expect(winFlee.escaped).toBe(true);
+
+    // Run Away / Fugafacile still auto-escapes
+    const runAwayRunner = createPokemonFromSpecies(
+      speciesMap.rattata,
+      'starter',
+      movesMap,
+      { abilityId: 'fugafacile' },
+    );
+    expect(rollFleeAttempt(runAwayRunner, opponent, seqRng([1])).escaped).toBe(
+      true,
+    );
+  });
+
+  it('delegates combat disobedience to Corebook rank-gap rules (equal rank, +1 Loyalty vs 3, +2 auto-fail) [p. 29, 110]', () => {
+    const trainer = {
+      rank: 'starter' as const,
+      insight: 5,
+      socialAttributes: { tough: 5, cool: 5, cute: 5, clever: 5, beauty: 5 },
+    };
+
+    // Equal rank with low loyalty (<= 1) does NOT trigger disobedience
+    const lowLoyaltyEqual = createPokemonFromSpecies(
+      speciesMap.pikachu,
+      'starter',
+      movesMap,
+    );
+    lowLoyaltyEqual.loyalty = 1;
+    const equalInfo = getCombatDisobedienceInfo(lowLoyaltyEqual, trainer);
+    expect(equalInfo.requiresCheck).toBe(false);
+    expect(equalInfo.rankGap).toBe(0);
+    expect(equalInfo.dicePool).toBe(0);
+    expect(equalInfo.difficulty).toBe(0);
+    const equalRes = rollCombatDisobedienceCheck(
+      lowLoyaltyEqual,
+      trainer,
+      seqRng([1]),
+    );
+    expect(equalRes.obeys).toBe(true);
+    expect(equalRes.roll).toBeUndefined();
+
+    // +1 Rank rolls only Pokémon Loyalty vs difficulty 3 (ignores trainer insight/social)
+    const plusOne = createPokemonFromSpecies(
+      speciesMap.pikachu,
+      'rookie',
+      movesMap,
+    );
+    plusOne.loyalty = 4;
+    const plusOneInfo = getCombatDisobedienceInfo(plusOne, trainer);
+    expect(plusOneInfo.requiresCheck).toBe(true);
+    expect(plusOneInfo.rankGap).toBe(1);
+    expect(plusOneInfo.dicePool).toBe(4);
+    expect(plusOneInfo.difficulty).toBe(3);
+
+    const plusOneFail = rollCombatDisobedienceCheck(
+      plusOne,
+      trainer,
+      seqRng([6, 6, 1, 1]), // 2 < 3
+    );
+    expect(plusOneFail.obeys).toBe(false);
+    expect(plusOneFail.roll?.diceCount).toBe(4);
+    expect(plusOneFail.roll?.successes).toBe(2);
+
+    const plusOnePass = rollCombatDisobedienceCheck(
+      plusOne,
+      trainer,
+      seqRng([6, 5, 4, 1]), // 3 >= 3
+    );
+    expect(plusOnePass.obeys).toBe(true);
+    expect(plusOnePass.roll?.successes).toBe(3);
+
+    // +2 Ranks fails automatically without rolling
+    const plusTwo = createPokemonFromSpecies(
+      speciesMap.pikachu,
+      'standard',
+      movesMap,
+    );
+    plusTwo.loyalty = 5;
+    const plusTwoInfo = getCombatDisobedienceInfo(plusTwo, trainer);
+    expect(plusTwoInfo.requiresCheck).toBe(true);
+    expect(plusTwoInfo.rankGap).toBe(2);
+    expect(plusTwoInfo.dicePool).toBe(0);
+    expect(plusTwoInfo.difficulty).toBe(0);
+
+    let rolled = false;
+    const plusTwoRes = rollCombatDisobedienceCheck(plusTwo, trainer, () => {
+      rolled = true;
+      return 0.99;
+    });
+    expect(plusTwoRes.obeys).toBe(false);
+    expect(plusTwoRes.roll).toBeUndefined();
+    expect(rolled).toBe(false);
   });
 });
 
