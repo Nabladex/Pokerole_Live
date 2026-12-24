@@ -97,7 +97,11 @@ export function getEffectiveAttributeMin(
   species: PokemonSpecies,
   attr: PhysicalAttributeKey,
 ): number {
-  return species.attributes[attr].min + (pokemon.vitaminBoosts?.[attr] ?? 0);
+  return (
+    species.attributes[attr].min +
+    (pokemon.vitaminBoosts?.[attr] ?? 0) +
+    (pokemon.rareCandyBoosts?.[attr] ?? 0)
+  );
 }
 
 export function getSpentPoints(
@@ -113,7 +117,8 @@ export function getSpentPoints(
         0,
         pokemon.attributes[key] -
           species.attributes[key].min -
-          (pokemon.vitaminBoosts?.[key] ?? 0),
+          (pokemon.vitaminBoosts?.[key] ?? 0) -
+          (pokemon.rareCandyBoosts?.[key] ?? 0),
       ),
     0,
   );
@@ -737,8 +742,32 @@ function getSanitizedVitaminBoost(
 
 function buildPreservedVitaminFields(
   pokemon: PokemonInstance,
-): Partial<Pick<PokemonInstance, 'vitaminBoosts' | 'vitaminHpBonus'>> {
-  const out: Partial<Pick<PokemonInstance, 'vitaminBoosts' | 'vitaminHpBonus'>> = {};
+): Partial<
+  Pick<
+    PokemonInstance,
+    | 'vitaminBoosts'
+    | 'vitaminHpBonus'
+    | 'vitaminDefenseBonus'
+    | 'vitaminSpDefenseBonus'
+    | 'vitaminWillBonus'
+    | 'activeVitamins'
+    | 'rareCandyUsedCount'
+    | 'rareCandyBoosts'
+  >
+> {
+  const out: Partial<
+    Pick<
+      PokemonInstance,
+      | 'vitaminBoosts'
+      | 'vitaminHpBonus'
+      | 'vitaminDefenseBonus'
+      | 'vitaminSpDefenseBonus'
+      | 'vitaminWillBonus'
+      | 'activeVitamins'
+      | 'rareCandyUsedCount'
+      | 'rareCandyBoosts'
+    >
+  > = {};
   if (pokemon.vitaminBoosts) {
     const cleanBoosts: Partial<Record<PhysicalAttributeKey, number>> = {};
     let hasAny = false;
@@ -759,6 +788,51 @@ function buildPreservedVitaminFields(
     pokemon.vitaminHpBonus > 0
   ) {
     out.vitaminHpBonus = Math.floor(pokemon.vitaminHpBonus);
+  }
+  if (
+    typeof pokemon.vitaminDefenseBonus === 'number' &&
+    Number.isFinite(pokemon.vitaminDefenseBonus) &&
+    pokemon.vitaminDefenseBonus > 0
+  ) {
+    out.vitaminDefenseBonus = Math.floor(pokemon.vitaminDefenseBonus);
+  }
+  if (
+    typeof pokemon.vitaminSpDefenseBonus === 'number' &&
+    Number.isFinite(pokemon.vitaminSpDefenseBonus) &&
+    pokemon.vitaminSpDefenseBonus > 0
+  ) {
+    out.vitaminSpDefenseBonus = Math.floor(pokemon.vitaminSpDefenseBonus);
+  }
+  if (
+    typeof pokemon.vitaminWillBonus === 'number' &&
+    Number.isFinite(pokemon.vitaminWillBonus) &&
+    pokemon.vitaminWillBonus > 0
+  ) {
+    out.vitaminWillBonus = Math.floor(pokemon.vitaminWillBonus);
+  }
+  if (Array.isArray(pokemon.activeVitamins) && pokemon.activeVitamins.length > 0) {
+    out.activeVitamins = pokemon.activeVitamins.map((v) => ({ ...v }));
+  }
+  if (
+    typeof pokemon.rareCandyUsedCount === 'number' &&
+    Number.isFinite(pokemon.rareCandyUsedCount) &&
+    pokemon.rareCandyUsedCount > 0
+  ) {
+    out.rareCandyUsedCount = Math.floor(pokemon.rareCandyUsedCount);
+  }
+  if (pokemon.rareCandyBoosts) {
+    const cleanRare: Partial<Record<PhysicalAttributeKey, number>> = {};
+    let hasRare = false;
+    for (const key of PHYSICAL_KEYS) {
+      const raw = pokemon.rareCandyBoosts[key];
+      if (typeof raw === 'number' && Number.isFinite(raw) && raw > 0) {
+        cleanRare[key] = Math.floor(raw);
+        hasRare = true;
+      }
+    }
+    if (hasRare) {
+      out.rareCandyBoosts = cleanRare;
+    }
   }
   return out;
 }

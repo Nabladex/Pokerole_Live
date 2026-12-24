@@ -431,6 +431,9 @@ export function calculateDerivedStats(
   const rankCfg = RANK_CONFIGS[pokemon.rank];
   const alphaHpBonus = pokemon.isAlpha ? 2 : 0;
   const vitaminHpBonus = pokemon.vitaminHpBonus ?? 0;
+  const vitaminDefenseBonus = pokemon.vitaminDefenseBonus ?? 0;
+  const vitaminSpDefenseBonus = pokemon.vitaminSpDefenseBonus ?? 0;
+  const vitaminWillBonus = pokemon.vitaminWillBonus ?? 0;
   const held = isHeldItemActive(pokemon)
     ? getHeldItemEffect(pokemon.heldItem)
     : undefined;
@@ -454,13 +457,17 @@ export function calculateDerivedStats(
     vitaminHpBonus +
     rankCfg.flatStatBonus;
 
-  const maxWill = pokemon.attributes.insight + 3 + rankCfg.flatStatBonus;
+  const maxWill =
+    pokemon.attributes.insight + 3 + rankCfg.flatStatBonus + vitaminWillBonus;
 
-  const baseDefense = effectiveVitalityForDef + rankCfg.flatStatBonus;
+  const baseDefense =
+    effectiveVitalityForDef + rankCfg.flatStatBonus + vitaminDefenseBonus;
   const baseSpDefense =
     (defenseMode === 'videogame'
       ? effectiveInsightForDef
-      : effectiveVitalityForDef) + rankCfg.flatStatBonus;
+      : effectiveVitalityForDef) +
+    rankCfg.flatStatBonus +
+    vitaminSpDefenseBonus;
 
   const defMove = modifiers?.defense ?? 0;
   const defItem = (held?.bonusDefense ?? 0) + evioliteBonus;

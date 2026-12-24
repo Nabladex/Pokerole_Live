@@ -182,16 +182,44 @@ export function sellItem(
   };
 }
 
+export type ItemRuleWarningCode =
+  | 'vitamin_same_type_stack'
+  | 'vitamin_attribute_cap'
+  | 'rare_candy_limit'
+  | 'battle_heal_round_cap'
+  | 'next_day_heal_lock';
+
 export interface UseItemResult {
   ok: boolean;
   updatedTrainer: Trainer;
   updatedPokemon: PokemonInstance;
   messageIt: string;
+  warningCode?: ItemRuleWarningCode;
+  warningIt?: string;
 }
 
+export const VITAMIN_DURATION_DAYS = 30;
+export const VITAMIN_HP_BONUS_AMOUNT = 2;
+export const VITAMIN_WILL_BONUS_AMOUNT = 2;
 export const MAX_VITAMIN_BOOST_PER_ATTRIBUTE = 1;
 export const MAX_VITAMIN_HP_BONUS = 1;
-export const MAX_TOTAL_VITAMINS_PER_POKEMON = 5;
+export const MAX_DISTINCT_VITAMINS_PER_POKEMON = 7;
+export const MAX_TOTAL_VITAMINS_PER_POKEMON = MAX_DISTINCT_VITAMINS_PER_POKEMON;
+export const MAX_RARE_CANDY_PER_POKEMON = 1;
+export const MAX_BATTLE_HEAL_PER_ROUND = 3;
+export const POTION_UNITS_PER_LETHAL_DAMAGE = 2;
+
+const BATTLE_HEAL_CAP_EXEMPT_IDS = new Set([
+  'cura-completa',
+  'cura-totale',
+  'pozione-max',
+  'ricarica-totale',
+]);
+
+const NEXT_DAY_HEAL_LOCK_IDS = new Set([
+  'pozione-max',
+  'ricarica-totale',
+]);
 
 const PHYSICAL_ATTR_LABELS_IT: Record<PhysicalAttributeKey, string> = {
   strength: 'Forza',
@@ -201,6 +229,13 @@ const PHYSICAL_ATTR_LABELS_IT: Record<PhysicalAttributeKey, string> = {
   insight: 'Percezione',
 };
 
+function hasActiveVitaminTarget(
+  pokemon: PokemonInstance,
+  target: import('../types').VitaminTarget,
+): boolean {
+  return Boolean(pokemon.activeVitamins?.some((v) => v.target === target));
+}
+
 export function getTotalVitaminsUsed(pokemon: PokemonInstance): number {
   const boosts = pokemon.vitaminBoosts ?? {};
   const attrSum =
@@ -209,13 +244,29 @@ export function getTotalVitaminsUsed(pokemon: PokemonInstance): number {
     (boosts.vitality ?? 0) +
     (boosts.special ?? 0) +
     (boosts.insight ?? 0);
-  return attrSum + (pokemon.vitaminHpBonus ?? 0);
+  const activeHpDoses =
+    pokemon.activeVitamins?.filter((v) => v.target === 'hp').length ?? 0;
+  const hpCount =
+    activeHpDoses > 0
+      ? activeHpDoses
+      : (pokemon.vitaminHpBonus ?? 0);
+  const defCount = pokemon.vitaminDefenseBonus ?? 0;
+  const spDefCount = pokemon.vitaminSpDefenseBonus ?? 0;
+  const activeWillDoses =
+    pokemon.activeVitamins?.filter((v) => v.target === 'will').length ?? 0;
+  const willCount =
+    activeWillDoses > 0
+      ? activeWillDoses
+      : Math.ceil((pokemon.vitaminWillBonus ?? 0) / VITAMIN_WILL_BONUS_AMOUNT);
+  return attrSum + hpCount + defCount + spDefCount + willCount;
 }
 
 /**
- * Applies a Vitamin (PS-Su, Proteina, Ferro, Calcio, Zinco, Carburante) to a Pokémon
- * outside of combat. Vitamin boosts are tracked separately in `vitaminBoosts` /
- * `vitaminHpBonus` so they do NOT consume Rank attribute points.
+ * Applies a Vitamin (PS-Su, Proteina, Ferro, Calcio, Zinco, Carburante, PP-su)
+ * or Caramella Rara to a Pokémon outside of combat per Corebook v3.0 [p. 128].
+ * Vitamins last 30 days, allow all 7 distinct types (blocking only same-type stacking),
+ * and do NOT consume Rank attribute points. Caramella Rara grants a permanent +1 to a
+ * chosen physical attribute, breaks species/rank limits, and is limited to 1 per Pokémon.
  */
 export function applyVitaminToPokemon(
   trainer: Trainer,
@@ -223,20 +274,15 @@ export function applyVitaminToPokemon(
   species: PokemonSpecies,
   item: ItemData,
   defenseMode: DefenseRuleMode,
-  options: { consumeFromBag?: boolean; allowMasterOverride?: boolean } = {},
+  options: {
+    consumeFromBag?: boolean;
+    allowMasterOverride?: boolean;
+    targetAttribute?: PhysicalAttributeKey;
+  } = {},
 ): UseItemResult {
   const consume = options.consumeFromBag ?? true;
   const allowOverride = Boolean(options.allowMasterOverride);
-  const target = item.vitaminAttribute ?? item.heldEffect?.vitaminAttribute;
 
-  if (!target) {
-    return {
-      ok: false,
-      updatedTrainer: trainer,
-      updatedPokemon: pokemon,
-      messageIt: `${item.nameIt} non è una Vitamina valida.`,
-    };
-  }
   if (consume && getInventoryCount(trainer, item.id) <= 0) {
     return {
       ok: false,
@@ -246,16 +292,95 @@ export function applyVitaminToPokemon(
     };
   }
 
-  const totalUsed = getTotalVitaminsUsed(pokemon);
-  if (!allowOverride && totalUsed >= MAX_TOTAL_VITAMINS_PER_POKEMON) {
+  // Corebook v3.0 p. 128: Caramella Rara — permanent +1 to chosen attribute, breaks limits, max 1
+  if (item.isRareCandy || item.id === 'caramella-rara') {
+    const targetAttr = options.targetAttribute;
+    if (!targetAttr) {
+      return {
+        ok: false,
+        updatedTrainer: trainer,
+        updatedPokemon: pokemon,
+        messageIt: 'Seleziona l’Attributo fisico da potenziare con la Caramella Rara.',
+      };
+    }
+    const usedCount = pokemon.rareCandyUsedCount ?? 0;
+    const exceededLimit = usedCount >= MAX_RARE_CANDY_PER_POKEMON;
+    if (!allowOverride && exceededLimit) {
+      const warningIt = `${pokemon.nickname} ha già assunto una Caramella Rara (${usedCount}/${MAX_RARE_CANDY_PER_POKEMON}). Il Master può forzare un’eccezione.`;
+      return {
+        ok: false,
+        updatedTrainer: trainer,
+        updatedPokemon: pokemon,
+        warningCode: 'rare_candy_limit',
+        warningIt,
+        messageIt: warningIt,
+      };
+    }
+
+    const prevDerived = calculateDerivedStats(pokemon, species, defenseMode);
+    const currentValue = pokemon.attributes[targetAttr];
+    const nextValue = currentValue + 1;
+    const nextRareCandyBoosts = {
+      ...(pokemon.rareCandyBoosts ?? {}),
+      [targetAttr]: (pokemon.rareCandyBoosts?.[targetAttr] ?? 0) + 1,
+    };
+    const updatedPokemon: PokemonInstance = {
+      ...pokemon,
+      attributes: {
+        ...pokemon.attributes,
+        [targetAttr]: nextValue,
+      },
+      rareCandyUsedCount: usedCount + 1,
+      rareCandyBoosts: nextRareCandyBoosts,
+    };
+    const nextDerived = calculateDerivedStats(updatedPokemon, species, defenseMode);
+    if (targetAttr === 'vitality' && pokemon.currentHp > 0) {
+      const hpDelta = Math.max(0, nextDerived.maxHp - prevDerived.maxHp);
+      updatedPokemon.currentHp = Math.min(nextDerived.maxHp, pokemon.currentHp + hpDelta);
+    }
+    if (targetAttr === 'insight') {
+      const willDelta = Math.max(0, nextDerived.maxWill - prevDerived.maxWill);
+      updatedPokemon.currentWill = Math.min(nextDerived.maxWill, pokemon.currentWill + willDelta);
+    }
+
+    const updatedTrainer = consume ? adjustInventory(trainer, item.id, -1) : trainer;
+    const overrideWarning = exceededLimit
+      ? `Override Master: ${pokemon.nickname} ha superato il limite di ${MAX_RARE_CANDY_PER_POKEMON} Caramella Rara.`
+      : undefined;
+    return {
+      ok: true,
+      updatedTrainer,
+      updatedPokemon,
+      ...(overrideWarning
+        ? { warningCode: 'rare_candy_limit' as const, warningIt: overrideWarning }
+        : {}),
+      messageIt: `Usata ${item.nameIt} su ${pokemon.nickname}: ${PHYSICAL_ATTR_LABELS_IT[targetAttr]} ${currentValue} → ${nextValue} (permanente, supera i limiti di specie/Rango).`,
+    };
+  }
+
+  const target = item.vitaminAttribute ?? item.heldEffect?.vitaminAttribute;
+  if (!target) {
     return {
       ok: false,
       updatedTrainer: trainer,
       updatedPokemon: pokemon,
-      messageIt: `${pokemon.nickname} ha già raggiunto il limite massimo di Vitamine (${totalUsed}/${MAX_TOTAL_VITAMINS_PER_POKEMON}). Il Master può forzare un’eccezione.`,
+      messageIt: `${item.nameIt} non è una Vitamina valida.`,
     };
   }
 
+  const appendTimer = (
+    amount: number,
+  ): NonNullable<PokemonInstance['activeVitamins']> => [
+    ...(pokemon.activeVitamins ?? []),
+    {
+      itemId: item.id,
+      target,
+      amount,
+      daysRemaining: VITAMIN_DURATION_DAYS,
+    },
+  ];
+
+  // PS-Su: +2 Base HP for 30 days
   if (target === 'hp') {
     if (pokemon.currentHp <= 0) {
       return {
@@ -265,51 +390,192 @@ export function applyVitaminToPokemon(
         messageIt: `${pokemon.nickname} è svenuto (0 PS): non può assumere ${item.nameIt} da KO.`,
       };
     }
-    const currentBonus = pokemon.vitaminHpBonus ?? 0;
-    if (!allowOverride && currentBonus >= MAX_VITAMIN_HP_BONUS) {
+    const alreadyActive =
+      hasActiveVitaminTarget(pokemon, 'hp') || (pokemon.vitaminHpBonus ?? 0) > 0;
+    if (!allowOverride && alreadyActive) {
+      const warningIt = `${pokemon.nickname} ha già un effetto attivo di ${item.nameIt} (non cumulabile con la stessa Vitamina; Override Master disponibile).`;
       return {
         ok: false,
         updatedTrainer: trainer,
         updatedPokemon: pokemon,
-        messageIt: `${pokemon.nickname} ha già assunto il limite di PS-Su (${currentBonus}/${MAX_VITAMIN_HP_BONUS}).`,
+        warningCode: 'vitamin_same_type_stack',
+        warningIt,
+        messageIt: warningIt,
       };
     }
-    const nextBonus = currentBonus + 1;
     const prevDerived = calculateDerivedStats(pokemon, species, defenseMode);
+    const nextBonus = (pokemon.vitaminHpBonus ?? 0) + VITAMIN_HP_BONUS_AMOUNT;
     const updatedPokemon: PokemonInstance = {
       ...pokemon,
       vitaminHpBonus: nextBonus,
-      currentHp: Math.min(prevDerived.maxHp + 1, pokemon.currentHp + 1),
+      activeVitamins: appendTimer(VITAMIN_HP_BONUS_AMOUNT),
+      currentHp: Math.min(
+        prevDerived.maxHp + VITAMIN_HP_BONUS_AMOUNT,
+        pokemon.currentHp + VITAMIN_HP_BONUS_AMOUNT,
+      ),
     };
     const nextDerived = calculateDerivedStats(updatedPokemon, species, defenseMode);
     const updatedTrainer = consume ? adjustInventory(trainer, item.id, -1) : trainer;
+    const overrideWarning = alreadyActive
+      ? `Override Master: accumulato un secondo ${item.nameIt} su ${pokemon.nickname}.`
+      : undefined;
     return {
       ok: true,
       updatedTrainer,
       updatedPokemon,
-      messageIt: `Usato ${item.nameIt} su ${pokemon.nickname}: PS Max +1 (${nextDerived.maxHp}).`,
+      ...(overrideWarning
+        ? { warningCode: 'vitamin_same_type_stack' as const, warningIt: overrideWarning }
+        : {}),
+      messageIt: `Usato ${item.nameIt} su ${pokemon.nickname}: PS Base +${VITAMIN_HP_BONUS_AMOUNT} (PS Max ${nextDerived.maxHp}, durata ${VITAMIN_DURATION_DAYS} giorni).`,
     };
   }
 
+  // Ferro: +1 Defense for 30 days (does NOT mutate Vitality)
+  if (target === 'defense') {
+    const alreadyActive =
+      hasActiveVitaminTarget(pokemon, 'defense') ||
+      (pokemon.vitaminDefenseBonus ?? 0) > 0;
+    if (!allowOverride && alreadyActive) {
+      const warningIt = `${pokemon.nickname} ha già un effetto attivo di ${item.nameIt} (Difesa +1 non cumulabile; Override Master disponibile).`;
+      return {
+        ok: false,
+        updatedTrainer: trainer,
+        updatedPokemon: pokemon,
+        warningCode: 'vitamin_same_type_stack',
+        warningIt,
+        messageIt: warningIt,
+      };
+    }
+    const updatedPokemon: PokemonInstance = {
+      ...pokemon,
+      vitaminDefenseBonus: (pokemon.vitaminDefenseBonus ?? 0) + 1,
+      activeVitamins: appendTimer(1),
+    };
+    const nextDerived = calculateDerivedStats(updatedPokemon, species, defenseMode);
+    const updatedTrainer = consume ? adjustInventory(trainer, item.id, -1) : trainer;
+    const overrideWarning = alreadyActive
+      ? `Override Master: accumulato un secondo ${item.nameIt} su ${pokemon.nickname}.`
+      : undefined;
+    return {
+      ok: true,
+      updatedTrainer,
+      updatedPokemon,
+      ...(overrideWarning
+        ? { warningCode: 'vitamin_same_type_stack' as const, warningIt: overrideWarning }
+        : {}),
+      messageIt: `Usato ${item.nameIt} su ${pokemon.nickname}: Difesa +1 (${nextDerived.baseDefense}, durata ${VITAMIN_DURATION_DAYS} giorni).`,
+    };
+  }
+
+  // Zinco: +1 Sp. Defense for 30 days (does NOT mutate Insight)
+  if (target === 'spDefense') {
+    const alreadyActive =
+      hasActiveVitaminTarget(pokemon, 'spDefense') ||
+      (pokemon.vitaminSpDefenseBonus ?? 0) > 0;
+    if (!allowOverride && alreadyActive) {
+      const warningIt = `${pokemon.nickname} ha già un effetto attivo di ${item.nameIt} (Difesa Speciale +1 non cumulabile; Override Master disponibile).`;
+      return {
+        ok: false,
+        updatedTrainer: trainer,
+        updatedPokemon: pokemon,
+        warningCode: 'vitamin_same_type_stack',
+        warningIt,
+        messageIt: warningIt,
+      };
+    }
+    const updatedPokemon: PokemonInstance = {
+      ...pokemon,
+      vitaminSpDefenseBonus: (pokemon.vitaminSpDefenseBonus ?? 0) + 1,
+      activeVitamins: appendTimer(1),
+    };
+    const nextDerived = calculateDerivedStats(updatedPokemon, species, defenseMode);
+    const updatedTrainer = consume ? adjustInventory(trainer, item.id, -1) : trainer;
+    const overrideWarning = alreadyActive
+      ? `Override Master: accumulato un secondo ${item.nameIt} su ${pokemon.nickname}.`
+      : undefined;
+    return {
+      ok: true,
+      updatedTrainer,
+      updatedPokemon,
+      ...(overrideWarning
+        ? { warningCode: 'vitamin_same_type_stack' as const, warningIt: overrideWarning }
+        : {}),
+      messageIt: `Usato ${item.nameIt} su ${pokemon.nickname}: Difesa Speciale +1 (${nextDerived.baseSpDefense}, durata ${VITAMIN_DURATION_DAYS} giorni).`,
+    };
+  }
+
+  // PP-su: +2 Will for 30 days (does NOT mutate Insight)
+  if (target === 'will') {
+    const alreadyActive =
+      hasActiveVitaminTarget(pokemon, 'will') ||
+      (pokemon.vitaminWillBonus ?? 0) > 0;
+    if (!allowOverride && alreadyActive) {
+      const warningIt = `${pokemon.nickname} ha già un effetto attivo di ${item.nameIt} (Volontà +2 non cumulabile; Override Master disponibile).`;
+      return {
+        ok: false,
+        updatedTrainer: trainer,
+        updatedPokemon: pokemon,
+        warningCode: 'vitamin_same_type_stack',
+        warningIt,
+        messageIt: warningIt,
+      };
+    }
+    const prevDerived = calculateDerivedStats(pokemon, species, defenseMode);
+    const updatedPokemon: PokemonInstance = {
+      ...pokemon,
+      vitaminWillBonus: (pokemon.vitaminWillBonus ?? 0) + VITAMIN_WILL_BONUS_AMOUNT,
+      activeVitamins: appendTimer(VITAMIN_WILL_BONUS_AMOUNT),
+      currentWill: Math.min(
+        prevDerived.maxWill + VITAMIN_WILL_BONUS_AMOUNT,
+        pokemon.currentWill + VITAMIN_WILL_BONUS_AMOUNT,
+      ),
+    };
+    const nextDerived = calculateDerivedStats(updatedPokemon, species, defenseMode);
+    const updatedTrainer = consume ? adjustInventory(trainer, item.id, -1) : trainer;
+    const overrideWarning = alreadyActive
+      ? `Override Master: accumulato un secondo ${item.nameIt} su ${pokemon.nickname}.`
+      : undefined;
+    return {
+      ok: true,
+      updatedTrainer,
+      updatedPokemon,
+      ...(overrideWarning
+        ? { warningCode: 'vitamin_same_type_stack' as const, warningIt: overrideWarning }
+        : {}),
+      messageIt: `Usato ${item.nameIt} su ${pokemon.nickname}: Volontà +${VITAMIN_WILL_BONUS_AMOUNT} (PV Max ${nextDerived.maxWill}, durata ${VITAMIN_DURATION_DAYS} giorni).`,
+    };
+  }
+
+  // Physical Attribute Vitamins (Proteina, Calcio, Carburante, or legacy vitality/insight)
   const currentBoost = pokemon.vitaminBoosts?.[target] ?? 0;
-  if (!allowOverride && currentBoost >= MAX_VITAMIN_BOOST_PER_ATTRIBUTE) {
+  const alreadyActive =
+    hasActiveVitaminTarget(pokemon, target) ||
+    currentBoost >= MAX_VITAMIN_BOOST_PER_ATTRIBUTE;
+  if (!allowOverride && alreadyActive) {
+    const warningIt = `${pokemon.nickname} ha già assunto ${item.nameIt} (${currentBoost}/${MAX_VITAMIN_BOOST_PER_ATTRIBUTE} per ${PHYSICAL_ATTR_LABELS_IT[target]}; Override Master disponibile).`;
     return {
       ok: false,
       updatedTrainer: trainer,
       updatedPokemon: pokemon,
-      messageIt: `${pokemon.nickname} ha già assunto ${item.nameIt} (${currentBoost}/${MAX_VITAMIN_BOOST_PER_ATTRIBUTE} per ${PHYSICAL_ATTR_LABELS_IT[target]}).`,
+      warningCode: 'vitamin_same_type_stack',
+      warningIt,
+      messageIt: warningIt,
     };
   }
 
   const effectiveMax =
     species.attributes[target].max + RANK_CONFIGS[pokemon.rank].attributeLimitBonus;
   const currentValue = pokemon.attributes[target];
-  if (!allowOverride && currentValue >= effectiveMax) {
+  const atCap = currentValue >= effectiveMax;
+  if (!allowOverride && atCap) {
+    const warningIt = `${PHYSICAL_ATTR_LABELS_IT[target]} di ${pokemon.nickname} è già al limite massimo effettivo (${currentValue}/${effectiveMax}; Override Master disponibile).`;
     return {
       ok: false,
       updatedTrainer: trainer,
       updatedPokemon: pokemon,
-      messageIt: `${PHYSICAL_ATTR_LABELS_IT[target]} di ${pokemon.nickname} è già al limite massimo effettivo (${currentValue}/${effectiveMax}).`,
+      warningCode: 'vitamin_attribute_cap',
+      warningIt,
+      messageIt: warningIt,
     };
   }
 
@@ -325,13 +591,27 @@ export function applyVitaminToPokemon(
       [target]: nextValue,
     },
     vitaminBoosts: nextBoosts,
+    activeVitamins: appendTimer(1),
   };
   const updatedTrainer = consume ? adjustInventory(trainer, item.id, -1) : trainer;
+  const overrideCode: ItemRuleWarningCode | undefined = alreadyActive
+    ? 'vitamin_same_type_stack'
+    : atCap
+      ? 'vitamin_attribute_cap'
+      : undefined;
+  const overrideWarning = alreadyActive
+    ? `Override Master: accumulato un secondo ${item.nameIt} su ${pokemon.nickname}.`
+    : atCap
+      ? `Override Master: ${PHYSICAL_ATTR_LABELS_IT[target]} portato oltre il limite effettivo (${effectiveMax}).`
+      : undefined;
   return {
     ok: true,
     updatedTrainer,
     updatedPokemon,
-    messageIt: `Usato ${item.nameIt} su ${pokemon.nickname}: ${PHYSICAL_ATTR_LABELS_IT[target]} ${currentValue} → ${nextValue} (bonus Vitamina isolato dal Rango).`,
+    ...(overrideCode && overrideWarning
+      ? { warningCode: overrideCode, warningIt: overrideWarning }
+      : {}),
+    messageIt: `Usato ${item.nameIt} su ${pokemon.nickname}: ${PHYSICAL_ATTR_LABELS_IT[target]} ${currentValue} → ${nextValue} (durata ${VITAMIN_DURATION_DAYS} giorni, isolato dal Rango).`,
   };
 }
 
@@ -345,9 +625,12 @@ export function applyItemToPokemon(
     inBattle?: boolean;
     consumeFromBag?: boolean;
     allowMasterOverride?: boolean;
+    targetAttribute?: PhysicalAttributeKey;
+    hpHealedThisRound?: number;
   } = {},
 ): UseItemResult {
   const consume = options.consumeFromBag ?? true;
+  const allowOverride = Boolean(options.allowMasterOverride);
   if (consume && getInventoryCount(trainer, item.id) <= 0) {
     return {
       ok: false,
@@ -364,17 +647,51 @@ export function applyItemToPokemon(
       messageIt: `${item.nameIt} non ha effetto immediato durante la lotta.`,
     };
   }
-  if (item.category === 'vitamin' || item.vitaminAttribute) {
+  if (
+    item.category === 'vitamin' ||
+    item.vitaminAttribute ||
+    item.isRareCandy ||
+    item.id === 'caramella-rara'
+  ) {
     return applyVitaminToPokemon(trainer, pokemon, species, item, defenseMode, {
       consumeFromBag: consume,
-      allowMasterOverride: options.allowMasterOverride,
+      allowMasterOverride: allowOverride,
+      targetAttribute: options.targetAttribute,
     });
   }
 
   const derived = calculateDerivedStats(pokemon, species, defenseMode);
   const isFainted = pokemon.currentHp <= 0;
+  const isHealingItem = Boolean(
+    item.healFull ||
+      (item.healHp && item.healHp > 0) ||
+      (item.curesLethal && item.curesLethal > 0),
+  );
+  const isHealLockItem = NEXT_DAY_HEAL_LOCK_IDS.has(item.id);
+  const isBattleCapExempt =
+    BATTLE_HEAL_CAP_EXEMPT_IDS.has(item.id) || Boolean(item.revive);
 
-  if (isFainted && !item.revive) {
+  let warningCode: ItemRuleWarningCode | undefined;
+  let warningIt: string | undefined;
+
+  // Corebook v3.0 p. 122: Next-day heal lock after Pozione Max / Ricarica Totale
+  if (pokemon.healLockedUntilNextDay && isHealingItem && !item.revive) {
+    const lockMsg = `${pokemon.nickname} ha già usato Pozione Max o Ricarica Totale oggi e non può ricevere altre cure fino al giorno successivo (Override Master disponibile).`;
+    if (!allowOverride) {
+      return {
+        ok: false,
+        updatedTrainer: trainer,
+        updatedPokemon: pokemon,
+        warningCode: 'next_day_heal_lock',
+        warningIt: lockMsg,
+        messageIt: lockMsg,
+      };
+    }
+    warningCode = 'next_day_heal_lock';
+    warningIt = `Override Master: ignorato il blocco cure fino al giorno successivo su ${pokemon.nickname}.`;
+  }
+
+  if (isFainted && !item.revive && !isHealingItem) {
     return {
       ok: false,
       updatedTrainer: trainer,
@@ -391,11 +708,56 @@ export function applyItemToPokemon(
     };
   }
 
+  // Corebook v3.0 p. 67, 122: 3 PS/Round battle healing cap for standard items
+  const alreadyHealedThisRound = Math.max(
+    0,
+    options.hpHealedThisRound ?? pokemon.battleHpHealedThisRound ?? 0,
+  );
+  let effectiveHealUnits = item.healHp ?? 0;
+  let nextBattleHpHealedThisRound = pokemon.battleHpHealedThisRound;
+
+  if (
+    options.inBattle &&
+    !isBattleCapExempt &&
+    !item.healFull &&
+    effectiveHealUnits > 0
+  ) {
+    const remainingRoundCap = Math.max(
+      0,
+      MAX_BATTLE_HEAL_PER_ROUND - alreadyHealedThisRound,
+    );
+    if (remainingRoundCap <= 0) {
+      const capMsg = `${pokemon.nickname} ha già raggiunto il limite di cura in lotta (${MAX_BATTLE_HEAL_PER_ROUND} PS/Round; Override Master disponibile).`;
+      if (!allowOverride) {
+        return {
+          ok: false,
+          updatedTrainer: trainer,
+          updatedPokemon: pokemon,
+          warningCode: 'battle_heal_round_cap',
+          warningIt: capMsg,
+          messageIt: capMsg,
+        };
+      }
+      warningCode = 'battle_heal_round_cap';
+      warningIt = `Override Master: superato il limite di ${MAX_BATTLE_HEAL_PER_ROUND} PS/Round in lotta su ${pokemon.nickname}.`;
+    } else if (effectiveHealUnits > remainingRoundCap) {
+      if (!allowOverride) {
+        effectiveHealUnits = remainingRoundCap;
+        warningCode = 'battle_heal_round_cap';
+        warningIt = `Limite cura in lotta (${MAX_BATTLE_HEAL_PER_ROUND} PS/Round): ${item.nameIt} ridotta a ${remainingRoundCap} unità in questo Round (Override Master disponibile).`;
+      } else {
+        warningCode = 'battle_heal_round_cap';
+        warningIt = `Override Master: ${item.nameIt} applicata senza il limite di ${MAX_BATTLE_HEAL_PER_ROUND} PS/Round.`;
+      }
+    }
+  }
+
   let nextHp = pokemon.currentHp;
   let nextStatuses = [...pokemon.statuses];
   let nextHappiness = pokemon.happiness;
   let nextLethalDamage = pokemon.lethalDamage ?? 0;
   let nextCanGigamax = pokemon.canGigamax;
+  let unitsSpentThisUse = 0;
   const effects: string[] = [];
 
   if (item.grantsGigamax || item.id === 'funghi-dynamax') {
@@ -407,32 +769,89 @@ export function applyItemToPokemon(
     );
   }
 
-  if (item.healFull) {
-    if (nextHp < derived.maxHp) {
-      nextHp = derived.maxHp;
-      effects.push(`PS al massimo (${derived.maxHp})`);
-    } else {
-      nextHp = Math.max(nextHp, derived.maxHp);
-    }
-  } else if (item.healHp && item.healHp > 0) {
-    const before = nextHp;
-    if (nextHp < derived.maxHp) {
-      nextHp = Math.min(derived.maxHp, nextHp + item.healHp);
-    }
-    const healed = nextHp - before;
-    if (healed > 0) {
-      effects.push(`+${healed} PS (${nextHp}/${derived.maxHp})`);
-    }
-  }
-
-  if (item.curesLethal && item.curesLethal > 0 && nextLethalDamage > 0) {
-    const beforeLethal = nextLethalDamage;
-    nextLethalDamage = Math.max(0, nextLethalDamage - item.curesLethal);
-    const curedLethal = beforeLethal - nextLethalDamage;
-    if (curedLethal > 0) {
+  // Corebook v3.0 p. 67, 77, 122: Fainted stabilization (non-revive potion at 0 PS)
+  if (isFainted && !item.revive) {
+    nextHp = 0;
+    if (item.curesLethal && item.curesLethal > 0 && nextLethalDamage > 0) {
+      const beforeLethal = nextLethalDamage;
+      nextLethalDamage = Math.max(0, nextLethalDamage - item.curesLethal);
+      const curedLethal = beforeLethal - nextLethalDamage;
+      if (curedLethal > 0) {
+        effects.push(
+          `−${curedLethal} ${curedLethal === 1 ? 'Danno Letale' : 'Danni Letali'}`,
+        );
+      }
+    } else if (item.healFull && nextLethalDamage > 0) {
+      const curedLethal = nextLethalDamage;
+      nextLethalDamage = 0;
       effects.push(
         `−${curedLethal} ${curedLethal === 1 ? 'Danno Letale' : 'Danni Letali'}`,
       );
+    } else if (effectiveHealUnits > 0 && nextLethalDamage > 0) {
+      const maxCured = Math.floor(effectiveHealUnits / POTION_UNITS_PER_LETHAL_DAMAGE);
+      const curedLethal = Math.min(nextLethalDamage, maxCured);
+      if (curedLethal > 0) {
+        nextLethalDamage -= curedLethal;
+        unitsSpentThisUse += curedLethal * POTION_UNITS_PER_LETHAL_DAMAGE;
+        effects.push(
+          `−${curedLethal} ${curedLethal === 1 ? 'Danno Letale' : 'Danni Letali'}`,
+        );
+      }
+    }
+    effects.push('ferite stabilizzate (resta svenuto a 0 PS)');
+  } else {
+    if (item.healFull) {
+      if (nextHp < derived.maxHp) {
+        nextHp = derived.maxHp;
+        effects.push(`PS al massimo (${derived.maxHp})`);
+      } else {
+        nextHp = Math.max(nextHp, derived.maxHp);
+      }
+      if (nextLethalDamage > 0 && !item.curesLethal) {
+        const curedLethal = nextLethalDamage;
+        nextLethalDamage = 0;
+        effects.push(
+          `−${curedLethal} ${curedLethal === 1 ? 'Danno Letale' : 'Danni Letali'}`,
+        );
+      }
+    } else if (effectiveHealUnits > 0) {
+      let remainingUnits = effectiveHealUnits;
+
+      // Corebook v3.0 p. 77, 122: 2 potion units cure 1 Lethal Damage (for potions without explicit curesLethal)
+      if (!item.curesLethal && nextLethalDamage > 0 && remainingUnits >= POTION_UNITS_PER_LETHAL_DAMAGE) {
+        const maxCured = Math.floor(remainingUnits / POTION_UNITS_PER_LETHAL_DAMAGE);
+        const curedLethal = Math.min(nextLethalDamage, maxCured);
+        if (curedLethal > 0) {
+          nextLethalDamage -= curedLethal;
+          const lethalUnits = curedLethal * POTION_UNITS_PER_LETHAL_DAMAGE;
+          remainingUnits -= lethalUnits;
+          unitsSpentThisUse += lethalUnits;
+          effects.push(
+            `−${curedLethal} ${curedLethal === 1 ? 'Danno Letale' : 'Danni Letali'}`,
+          );
+        }
+      }
+
+      if (remainingUnits > 0 && nextHp < derived.maxHp) {
+        const before = nextHp;
+        nextHp = Math.min(derived.maxHp, nextHp + remainingUnits);
+        const healed = nextHp - before;
+        if (healed > 0) {
+          unitsSpentThisUse += healed;
+          effects.push(`+${healed} PS (${nextHp}/${derived.maxHp})`);
+        }
+      }
+    }
+
+    if (item.curesLethal && item.curesLethal > 0 && nextLethalDamage > 0) {
+      const beforeLethal = nextLethalDamage;
+      nextLethalDamage = Math.max(0, nextLethalDamage - item.curesLethal);
+      const curedLethal = beforeLethal - nextLethalDamage;
+      if (curedLethal > 0) {
+        effects.push(
+          `−${curedLethal} ${curedLethal === 1 ? 'Danno Letale' : 'Danni Letali'}`,
+        );
+      }
     }
   }
 
@@ -470,6 +889,18 @@ export function applyItemToPokemon(
     };
   }
 
+  if (options.inBattle && !isBattleCapExempt && unitsSpentThisUse > 0) {
+    nextBattleHpHealedThisRound = alreadyHealedThisRound + unitsSpentThisUse;
+  }
+
+  const nextHealLockedUntilNextDay = isHealLockItem
+    ? true
+    : pokemon.healLockedUntilNextDay;
+
+  if (isHealLockItem) {
+    effects.push('nessuna altra cura fino al giorno successivo');
+  }
+
   const updatedTrainer = consume ? adjustInventory(trainer, item.id, -1) : trainer;
   const updatedPokemon: PokemonInstance = {
     ...pokemon,
@@ -480,12 +911,19 @@ export function applyItemToPokemon(
     ...(pokemon.lethalDamage !== undefined || nextLethalDamage > 0
       ? { lethalDamage: nextLethalDamage }
       : {}),
+    ...(nextHealLockedUntilNextDay !== undefined
+      ? { healLockedUntilNextDay: nextHealLockedUntilNextDay }
+      : {}),
+    ...(nextBattleHpHealedThisRound !== undefined
+      ? { battleHpHealedThisRound: nextBattleHpHealedThisRound }
+      : {}),
   };
 
   return {
     ok: true,
     updatedTrainer,
     updatedPokemon,
+    ...(warningCode && warningIt ? { warningCode, warningIt } : {}),
     messageIt: `Usato ${item.nameIt} su ${pokemon.nickname}: ${effects.join(' • ')}.`,
   };
 }
