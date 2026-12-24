@@ -5650,6 +5650,43 @@ export function applyClearPendingReactionBatchInRoomDoc(
   };
 }
 
+// --- Deduplica batch wildRoster (P7-C04) ---
+
+export function mergeWildRosterBatch(
+  prevWild: readonly PokemonInstance[],
+  incoming: readonly PokemonInstance[],
+  maxSize: number = 15,
+): PokemonInstance[] {
+  const dedupedIncoming: PokemonInstance[] = [];
+  const incomingIndexById = new Map<string, number>();
+  for (const pkmn of incoming) {
+    if (!pkmn || typeof pkmn.instanceId !== 'string' || !pkmn.instanceId.trim()) {
+      continue;
+    }
+    const existingIdx = incomingIndexById.get(pkmn.instanceId);
+    if (existingIdx !== undefined) {
+      dedupedIncoming[existingIdx] = pkmn;
+    } else {
+      incomingIndexById.set(pkmn.instanceId, dedupedIncoming.length);
+      dedupedIncoming.push(pkmn);
+    }
+  }
+
+  const seenIds = new Set(incomingIndexById.keys());
+  const remainingPrev: PokemonInstance[] = [];
+  for (const pkmn of prevWild) {
+    if (!pkmn || typeof pkmn.instanceId !== 'string' || !pkmn.instanceId.trim()) {
+      continue;
+    }
+    if (seenIds.has(pkmn.instanceId)) continue;
+    seenIds.add(pkmn.instanceId);
+    remainingPrev.push(pkmn);
+  }
+
+  const limit = Math.max(maxSize, dedupedIncoming.length);
+  return [...dedupedIncoming, ...remainingPrev].slice(0, limit);
+}
+
 // --- Schieramenti 2v2 / Orde ---
 
 export interface BattleFormationPayload {
@@ -5660,6 +5697,7 @@ export interface BattleFormationPayload {
   activeRedirections?: TargetRedirectionEffect[];
   attackerId?: string | null;
   defenderId?: string | null;
+  activeNpcTrainerId?: string | null;
   turnTracker?: TurnTrackerState;
   pendingEntryAbilities?: PendingEntryAbilityPrompt[];
   logEntry?: CombatLogEntry | { kind: CombatLogEntry['kind']; text: string };
@@ -5716,6 +5754,9 @@ export function applyBattleFormationInArena(
     ...normalizedArena,
     attackerId: nextAttackerId,
     defenderId: nextDefenderId,
+    ...(payload.activeNpcTrainerId !== undefined
+      ? { activeNpcTrainerId: payload.activeNpcTrainerId ?? null }
+      : {}),
     ...(nextBattlefield ? { battlefield: nextBattlefield } : {}),
     ...(payload.turnTracker
       ? { turnTracker: normalizeTurnTracker(payload.turnTracker, normalizedArena.round) }

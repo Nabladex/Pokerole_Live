@@ -32,6 +32,7 @@ import {
   applyAwardContestRibbonInRoomDoc,
   applyAwardRibbonInRoomDoc,
   applyBatonPassSwitchInArena,
+  applyBattleFormationInRoomDoc,
   applyCaughtPokemonInRoomDoc,
   applyCombatHitResolutionInRoomDoc,
   applyContestAppealInRoomDoc,
@@ -119,6 +120,7 @@ import {
   ARENA_DEPLOYED_GUARD_ERROR,
   MAX_ROOM_PLAYER_MONEY,
   isPokemonDeployedInArena,
+  mergeWildRosterBatch,
 } from './roomHelpers';
 import {
   MASTER_NAME_RESERVED_ERROR,
@@ -7745,3 +7747,234 @@ describe('Wave 4 — Blocco 4A-1: Inspector Master, Medaglie Legacy & Transazion
     }
   });
 });
+
+describe('Wave 4 — Blocco 4A-2a: MasterTab, Guardie Ruolo, Wild Batch & Formazioni Atomiche', () => {
+  function hasUndefinedValueDeep(value: unknown): boolean {
+    if (value === undefined) return true;
+    if (Array.isArray(value)) {
+      return value.some((item) => hasUndefinedValueDeep(item));
+    }
+    if (value !== null && typeof value === 'object') {
+      return Object.values(value as Record<string, unknown>).some((v) =>
+        hasUndefinedValueDeep(v),
+      );
+    }
+    return false;
+  }
+
+  it('blocca mutazioni Master-only in stato player/reconnecting e deduplica wildRoster batch (P7-C01, P7-C04)', async () => {
+    const room = buildFreshRoomDocument({
+      roomCode: 'W4A2-1001',
+      hostId: 'master-1',
+      trainerName: 'Master',
+      trainerRank: 'starter',
+      defenseMode: 'videogame',
+      patchId: 'w4a2-init-1',
+      now: 1000,
+    });
+
+    const wildA = makeDummyPokemon('wild-a', 'Zubat A', 6, true);
+    const wildB = makeDummyPokemon('wild-b', 'Zubat B', 6, true);
+    const wildADup = makeDummyPokemon('wild-a', 'Zubat A Nuovo', 6, true);
+    const wildC = makeDummyPokemon('wild-c', 'Geodude C', 6, true);
+
+    const merged = mergeWildRosterBatch([wildA, wildB], [wildADup, wildC, wildADup]);
+    expect(merged.map((w) => w.instanceId)).toEqual(['wild-a', 'wild-c', 'wild-b']);
+    expect(merged[0]?.nickname).toBe('Zubat A Nuovo');
+
+    firestoreMocks.runTransaction.mockClear();
+    firestoreMocks.updateDoc.mockClear();
+
+    try {
+      for (const connStatus of ['connected', 'reconnecting'] as const) {
+        useRoomStore.setState({
+          roomCode: 'W4A2-1001',
+          status: connStatus,
+          role: 'player',
+          playerId: 'player-2',
+          roomDoc: room,
+          errorMessage: null,
+        });
+
+        const state = useRoomStore.getState();
+        expect(
+          await state.setRoomBattleFormation({
+            attackerId: 'wild-a',
+            defenderId: null,
+            allySideIds: [],
+            foeSideIds: ['wild-a'],
+            battleFormat: '1v1',
+          }),
+        ).toBeNull();
+        expect(await state.saveRoomWildBatch([wildA, wildC])).toBe(false);
+        expect(await state.resetRoomEncounter()).toBe(false);
+        expect(
+          await state.setRoomInitiativeOrder([
+            {
+              refId: 'wild-a',
+              name: 'Zubat A',
+              ownerName: 'Selvatico',
+              initiative: 7,
+              isWild: true,
+            },
+          ]),
+        ).toBeUndefined();
+        expect(await state.addRoomWild(wildC)).toBe(false);
+        expect(await state.sendRoomWildToArena(wildC)).toBe(false);
+        expect(
+          await state.runRoomManualNewDayTick({
+            targetPlayerIds: ['player-2'],
+            options: {
+              days: 1,
+              applyLongRest: false,
+              healLethalDamage: false,
+              advanceEggs: false,
+              triggerPickup: false,
+              triggerHoneyGather: false,
+              advanceDaycare: true,
+              consumeRations: false,
+              rechargeKeyStone: false,
+              triggerRegenerator: false,
+            },
+            speciesMap,
+          }),
+        ).toBeNull();
+      }
+
+      expect(firestoreMocks.runTransaction).not.toHaveBeenCalled();
+      expect(firestoreMocks.updateDoc).not.toHaveBeenCalled();
+    } finally {
+      useRoomStore.setState({
+        roomCode: null,
+        status: 'disconnected',
+        role: 'player',
+        playerId: '',
+        roomDoc: null,
+        errorMessage: null,
+      });
+    }
+  });
+
+  it('azzera activeNpcTrainerId atomico in formazione e applica PA Pensione con un solo log (P7-C05, P7-C03, P7-M03)', () => {
+    const baseRoom = buildFreshRoomDocument({
+      roomCode: 'W4A2-2002',
+      hostId: 'master-1',
+      trainerName: 'Master',
+      trainerRank: 'starter',
+      defenseMode: 'videogame',
+      patchId: 'w4a2-init-2',
+      now: 2000,
+    });
+    const teamMon = makeDummyPokemon('mon-team-dc', 'Bulba Team', 6, false);
+    const boxMon = makeDummyPokemon('mon-box-dc', 'Bulba Box', 6, false);
+    const room: RoomDocument = {
+      ...baseRoom,
+      players: {
+        ...baseRoom.players,
+        'player-2': {
+          playerId: 'player-2',
+          trainerName: 'Giulia',
+          trainerRank: 'starter',
+          role: 'player',
+          team: [teamMon],
+          pcBox: [boxMon],
+          money: 1000,
+          inventory: {},
+          megaCharges: 8,
+          pokedex: { seenSpeciesIds: [], caughtSpeciesIds: [] },
+          badges: 0,
+          badgeList: [],
+          ribbons: [],
+          eggs: [],
+          joinedAt: 2000,
+          updatedAt: 2000,
+          lastPatchId: 'init-p2',
+        },
+      },
+      wildRoster: [makeDummyPokemon('wild-horde-1', 'Rattata', 5, true)],
+    };
+
+    // P7-C05: imposta activeNpcTrainerId, poi lo azzera a null, poi lo preserva se omesso
+    const setNpcRes = applyBattleFormationInRoomDoc(
+      room,
+      {
+        attackerId: 'player-2::mon-team-dc',
+        defenderId: 'wild-horde-1',
+        allySideIds: ['player-2::mon-team-dc'],
+        foeSideIds: ['wild-horde-1'],
+        battleFormat: '1v1',
+        activeNpcTrainerId: 'npc-1',
+      },
+      2100,
+    );
+    expect(setNpcRes.nextArena.activeNpcTrainerId).toBe('npc-1');
+    expect(hasUndefinedValueDeep(setNpcRes.firestoreFields)).toBe(false);
+
+    const roomWithNpc: RoomDocument = { ...room, arena: setNpcRes.nextArena };
+    const preserveRes = applyBattleFormationInRoomDoc(
+      roomWithNpc,
+      {
+        attackerId: 'player-2::mon-team-dc',
+        defenderId: 'wild-horde-1',
+        allySideIds: ['player-2::mon-team-dc'],
+        foeSideIds: ['wild-horde-1'],
+        battleFormat: '1v1',
+      },
+      2110,
+    );
+    expect(preserveRes.nextArena.activeNpcTrainerId).toBe('npc-1');
+    expect(hasUndefinedValueDeep(preserveRes.firestoreFields)).toBe(false);
+
+    const clearNpcRes = applyBattleFormationInRoomDoc(
+      roomWithNpc,
+      {
+        attackerId: 'player-2::mon-team-dc',
+        defenderId: 'wild-horde-1',
+        allySideIds: ['player-2::mon-team-dc'],
+        foeSideIds: ['wild-horde-1'],
+        battleFormat: 'horde',
+        activeNpcTrainerId: null,
+      },
+      2120,
+    );
+    expect(clearNpcRes.nextArena.activeNpcTrainerId).toBeNull();
+    expect(hasUndefinedValueDeep(clearNpcRes.firestoreFields)).toBe(false);
+
+    // P7-C03 + P7-M03: tick nuovo giorno assegna PA Pensione a team e box e aggiunge 1 solo log
+    const prevLogLen = room.arena.combatLog.length;
+    const tickRes = applyManualNewDayTickInRoomDoc(
+      room,
+      {
+        targetPlayerIds: ['player-2'],
+        options: {
+          days: 1,
+          applyLongRest: false,
+          healLethalDamage: false,
+          advanceEggs: false,
+          triggerPickup: false,
+          triggerHoneyGather: false,
+          advanceDaycare: true,
+          consumeRations: false,
+          rechargeKeyStone: false,
+          triggerRegenerator: false,
+        },
+        speciesMap,
+        daycareIdsByPlayer: {
+          'player-2': ['mon-team-dc', 'mon-box-dc'],
+        },
+        rng: () => 0.5,
+      },
+      'w4a2-tick-1',
+      2200,
+    );
+    expect(tickRes.applied).toBe(true);
+    expect(tickRes.report.daycarePaByPokemonId['mon-team-dc']).toBeGreaterThan(0);
+    expect(tickRes.report.daycarePaByPokemonId['mon-box-dc']).toBeGreaterThan(0);
+    const updatedArena = tickRes.firestoreFields.arena as
+      | RoomDocument['arena']
+      | undefined;
+    expect(updatedArena?.combatLog.length).toBe(prevLogLen + 1);
+    expect(hasUndefinedValueDeep(tickRes.firestoreFields)).toBe(false);
+  });
+});
+
