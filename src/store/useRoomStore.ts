@@ -46,6 +46,7 @@ import {
   generatePatchId,
   generatePlayerId,
   makeCombatantRef,
+  mergeWildRosterBatch,
   normalizeMasterRequest,
   normalizePcBox,
   normalizeRoomCode,
@@ -58,7 +59,9 @@ import {
   type DeployNpcReplacementPayload,
   type GiftPokemonDestination,
   type InitiativeEntry,
+  type MasterMovePlayerPokemonOptions,
   type MasterPlayerPokemonLocation,
+  type MasterPlayerPokemonPatch,
   type MasterPlayerTrainerPatch,
   type MultiKoReplacementsPayload,
   type MultiTargetCombatHitPayload,
@@ -134,6 +137,7 @@ import {
   runRoomManualNewDayTickTransaction,
   saveRoomCampaignJournalTransaction,
   saveRoomNpcTrainerTransaction,
+  saveWildBatchToRoomTransaction,
   sendRoomMasterRequestTransaction,
   sendWildToRoomArenaTransaction,
   setRoomActiveContestTransaction,
@@ -491,10 +495,10 @@ interface RoomStoreState {
     updater:
       | Partial<PokemonInstance>
       | ((prev: PokemonInstance) => PokemonInstance),
-  ) => Promise<void>;
+  ) => Promise<boolean>;
 
-  setRoomAttacker: (refId: string | null) => Promise<void>;
-  setRoomDefender: (refId: string | null) => Promise<void>;
+  setRoomAttacker: (refId: string | null) => Promise<boolean>;
+  setRoomDefender: (refId: string | null) => Promise<boolean>;
   swapRoomCombatants: () => Promise<void>;
   setRoomActionNumber: (
     side: 'attacker' | 'defender',
@@ -517,7 +521,7 @@ interface RoomStoreState {
   }>;
   resetRoomModifiers: (side: 'attacker' | 'defender') => Promise<void>;
   advanceRoomRound: () => Promise<void>;
-  resetRoomEncounter: () => Promise<void>;
+  resetRoomEncounter: () => Promise<boolean>;
   setRoomTurnTracker: (params: UpdateRoomTurnTrackerParams) => Promise<void>;
   adjustRoomCombatantActions: (
     refId: string,
@@ -609,20 +613,20 @@ interface RoomStoreState {
     updatedPokemonCount: number;
   } | null>;
   setRoomWeather: (weather: WeatherId) => Promise<void>;
-  setRoomSceneClock: (patch: Partial<SceneClock>) => Promise<void>;
+  setRoomSceneClock: (patch: Partial<SceneClock>) => Promise<boolean>;
   updateRoomBattlefield: (
     patch: Partial<import('../types').BattlefieldState>,
   ) => Promise<void>;
   patchRoomMasterBattleOptions: (
     patch: Partial<MasterBattleOptions>,
-  ) => Promise<void>;
+  ) => Promise<boolean>;
   setRoomDefenseMode: (mode: DefenseRuleMode) => Promise<void>;
   updateRoomLiveBattle: (patch: Partial<RoomLiveBattleState>) => Promise<void>;
-  appendRoomLog: (kind: CombatLogEntry['kind'], text: string) => Promise<void>;
+  appendRoomLog: (kind: CombatLogEntry['kind'], text: string) => Promise<boolean>;
   clearRoomLog: () => Promise<void>;
-  sendRoomMasterRequest: (input: MasterActionRequestInput) => Promise<void>;
+  sendRoomMasterRequest: (input: MasterActionRequestInput) => Promise<boolean>;
   completeRoomMasterRequest: (outcome?: string) => Promise<void>;
-  clearRoomMasterRequest: () => Promise<void>;
+  clearRoomMasterRequest: () => Promise<boolean>;
 
   addRoomCaughtPokemon: (
     pokemon: PokemonInstance,
@@ -657,19 +661,20 @@ interface RoomStoreState {
     targetPlayerId?: string,
   ) => Promise<{ ok: boolean; reason?: string }>;
 
-  addRoomWild: (pokemon: PokemonInstance) => Promise<void>;
-  removeRoomWild: (instanceId: string) => Promise<void>;
-  sendRoomWildToArena: (pokemon: PokemonInstance) => Promise<void>;
+  addRoomWild: (pokemon: PokemonInstance) => Promise<boolean>;
+  saveRoomWildBatch: (pokemons: readonly PokemonInstance[]) => Promise<boolean>;
+  removeRoomWild: (instanceId: string) => Promise<boolean>;
+  sendRoomWildToArena: (pokemon: PokemonInstance) => Promise<boolean>;
 
   setRoomInitiativeOrder: (
     order: InitiativeEntry[],
     activeTurnIndex?: number,
   ) => Promise<void>;
-  setRoomHideEnemyDetails: (hidden: boolean) => Promise<void>;
+  setRoomHideEnemyDetails: (hidden: boolean) => Promise<boolean>;
   grantRoomPlayerReward: (
     targetPlayerId: string,
     reward: { moneyDelta?: number; itemId?: string; itemQty?: number },
-  ) => Promise<void>;
+  ) => Promise<boolean>;
   grantRoomGroupReward: (
     targetPlayerIds: string[],
     reward: GroupRewardPayload,
@@ -683,8 +688,8 @@ interface RoomStoreState {
     affectedNames: string[];
     totalFoodConsumed: number;
   }>;
-  saveRoomNpcTrainer: (npc: NpcTrainer) => Promise<void>;
-  removeRoomNpcTrainer: (npcId: string) => Promise<void>;
+  saveRoomNpcTrainer: (npc: NpcTrainer) => Promise<boolean>;
+  removeRoomNpcTrainer: (npcId: string) => Promise<boolean>;
   tradeRoomItem: (
     fromPlayerId: string,
     toPlayerId: string,
@@ -770,7 +775,7 @@ interface RoomStoreState {
   closeRoomExtendedCheck: (
     forcedStatus?: 'succeeded' | 'failed',
   ) => Promise<ExtendedCheckState | null>;
-  clearRoomExtendedCheck: () => Promise<void>;
+  clearRoomExtendedCheck: () => Promise<boolean>;
   runRoomManualNewDayTick: (payload: {
     targetPlayerIds: readonly string[];
     options: ManualNewDayOptions;
@@ -840,7 +845,7 @@ interface RoomStoreState {
   masterUpdateRoomPlayerPokemon: (
     targetPlayerId: string,
     pokemonId: string,
-    patch: Partial<PokemonInstance>,
+    patch: MasterPlayerPokemonPatch,
     location: MasterPlayerPokemonLocation,
   ) => Promise<{
     ok: boolean;
@@ -851,6 +856,7 @@ interface RoomStoreState {
     targetPlayerId: string,
     pokemonId: string,
     direction: 'to_pc' | 'to_team',
+    options?: MasterMovePlayerPokemonOptions,
   ) => Promise<{ ok: boolean; reason?: string }>;
   masterUpdateRoomPlayerTrainer: (
     targetPlayerId: string,
@@ -1287,19 +1293,24 @@ function isPokemonRefAllowedForPlayer(
 async function runRoomMutation(
   get: () => RoomStoreState,
   set: (partial: Partial<RoomStoreState>) => void,
-  fn: (roomCode: string, state: RoomStoreState) => Promise<void>,
-) {
+  fn: (roomCode: string, state: RoomStoreState) => Promise<boolean | void>,
+): Promise<boolean> {
   const state = get();
-  if (!state.roomCode) return;
+  if (!state.roomCode) return false;
   try {
-    await fn(state.roomCode, state);
+    const res = await fn(state.roomCode, state);
+    if (res === false) {
+      return false;
+    }
     if (get().errorMessage) {
       set({ errorMessage: null });
     }
+    return true;
   } catch (err) {
     set({
       errorMessage: formatFirestoreError(err),
     });
+    return false;
   }
 }
 
@@ -1669,15 +1680,15 @@ export const useRoomStore = create<RoomStoreState>()(
 
       updateRoomPokemon: async (refId, updater) => {
         const current = get();
-        if (!current.roomCode) return;
+        if (!current.roomCode) return false;
         if (!isPokemonRefAllowedForPlayer(current, refId)) {
           set({ errorMessage: OWNERSHIP_ONLY_ERROR });
-          return;
+          return false;
         }
         if (refId.startsWith(`${current.playerId}:`) || !refId.includes(':')) {
           await flushPendingLocalSync(get, set);
         }
-        await runRoomMutation(get, set, async (roomCode) => {
+        return runRoomMutation(get, set, async (roomCode) => {
           const patchId = generatePatchId();
           const fn =
             typeof updater === 'function'
@@ -1688,7 +1699,7 @@ export const useRoomStore = create<RoomStoreState>()(
       },
 
       setRoomAttacker: async (refId) => {
-        await runRoomMutation(get, set, async (roomCode) => {
+        return runRoomMutation(get, set, async (roomCode) => {
           await updateRoomFields(roomCode, {
             'arena.attackerId': refId,
             'arena.attackerModifiers': {},
@@ -1705,7 +1716,7 @@ export const useRoomStore = create<RoomStoreState>()(
       },
 
       setRoomDefender: async (refId) => {
-        await runRoomMutation(get, set, async (roomCode) => {
+        return runRoomMutation(get, set, async (roomCode) => {
           await updateRoomFields(roomCode, {
             'arena.defenderId': refId,
             'arena.defenderModifiers': {},
@@ -1807,7 +1818,10 @@ export const useRoomStore = create<RoomStoreState>()(
       },
 
       resetRoomEncounter: async () => {
-        await runRoomMutation(get, set, async (roomCode) => {
+        const state = get();
+        if (!state.roomCode) return false;
+        if (!requireMasterRole(state, set)) return false;
+        return runRoomMutation(get, set, async (roomCode) => {
           await updateRoomFields(roomCode, {
             'arena.round': 1,
             'arena.attackerActionNumber': 1,
@@ -1940,6 +1954,7 @@ export const useRoomStore = create<RoomStoreState>()(
       setRoomBattleFormation: async (payload) => {
         const state = get();
         if (!state.roomCode) return null;
+        if (!requireMasterRole(state, set)) return null;
         try {
           const res = await setRoomBattleFormationTransaction(
             state.roomCode,
@@ -2126,10 +2141,10 @@ export const useRoomStore = create<RoomStoreState>()(
 
       setRoomSceneClock: async (patch) => {
         const state = get();
-        if (!state.roomCode) return;
-        if (!requireMasterRole(state, set)) return;
-        await runRoomMutation(get, set, async (roomCode) => {
-          await setRoomSceneClockTransaction(roomCode, patch);
+        if (!state.roomCode) return false;
+        if (!requireMasterRole(state, set)) return false;
+        return runRoomMutation(get, set, async (roomCode) => {
+          return setRoomSceneClockTransaction(roomCode, patch);
         });
       },
 
@@ -2141,9 +2156,9 @@ export const useRoomStore = create<RoomStoreState>()(
 
       patchRoomMasterBattleOptions: async (patch) => {
         const state = get();
-        if (!state.roomCode) return;
-        if (!requireMasterRole(state, set)) return;
-        await runRoomMutation(get, set, async (roomCode) => {
+        if (!state.roomCode) return false;
+        if (!requireMasterRole(state, set)) return false;
+        return runRoomMutation(get, set, async (roomCode) => {
           await patchRoomMasterBattleOptionsService(roomCode, patch);
         });
       },
@@ -2177,18 +2192,18 @@ export const useRoomStore = create<RoomStoreState>()(
       },
 
       appendRoomLog: async (kind, text) => {
-        await runRoomMutation(get, set, async (roomCode) => {
+        return runRoomMutation(get, set, async (roomCode) => {
           await appendRoomCombatLogTransaction(roomCode, kind, text);
         });
       },
 
       sendRoomMasterRequest: async (input) => {
         const state = get();
-        if (!state.roomCode) return;
-        if (!requireMasterRole(state, set)) return;
+        if (!state.roomCode) return false;
+        if (!requireMasterRole(state, set)) return false;
         const request = createMasterActionRequest(input);
-        await runRoomMutation(get, set, async (roomCode) => {
-          await sendRoomMasterRequestTransaction(roomCode, request);
+        return runRoomMutation(get, set, async (roomCode) => {
+          return sendRoomMasterRequestTransaction(roomCode, request);
         });
       },
 
@@ -2212,10 +2227,10 @@ export const useRoomStore = create<RoomStoreState>()(
 
       clearRoomMasterRequest: async () => {
         const state = get();
-        if (!state.roomCode) return;
-        if (!requireMasterRole(state, set)) return;
-        await runRoomMutation(get, set, async (roomCode) => {
-          await clearRoomMasterRequestTransaction(roomCode);
+        if (!state.roomCode) return false;
+        if (!requireMasterRole(state, set)) return false;
+        return runRoomMutation(get, set, async (roomCode) => {
+          return clearRoomMasterRequestTransaction(roomCode);
         });
       },
 
@@ -2424,22 +2439,31 @@ export const useRoomStore = create<RoomStoreState>()(
 
       addRoomWild: async (pokemon) => {
         const state = get();
-        if (!state.roomCode) return;
-        if (!requireMasterRole(state, set)) return;
-        await runRoomMutation(get, set, async (roomCode) => {
-          await mutateRoomWildRosterTransaction(roomCode, (prevWild) => ({
-            nextWild: [pokemon, ...prevWild.slice(0, 14)],
+        if (!state.roomCode) return false;
+        if (!requireMasterRole(state, set)) return false;
+        return runRoomMutation(get, set, async (roomCode) => {
+          return mutateRoomWildRosterTransaction(roomCode, (prevWild) => ({
+            nextWild: mergeWildRosterBatch(prevWild, [pokemon]),
           }));
+        });
+      },
+
+      saveRoomWildBatch: async (pokemons) => {
+        const state = get();
+        if (!state.roomCode) return false;
+        if (!requireMasterRole(state, set)) return false;
+        return runRoomMutation(get, set, async (roomCode) => {
+          return saveWildBatchToRoomTransaction(roomCode, pokemons);
         });
       },
 
       removeRoomWild: async (instanceId) => {
         const state = get();
-        if (!state.roomCode) return;
-        if (!requireMasterRole(state, set)) return;
-        await runRoomMutation(get, set, async (roomCode) => {
+        if (!state.roomCode) return false;
+        if (!requireMasterRole(state, set)) return false;
+        return runRoomMutation(get, set, async (roomCode) => {
           const targetRef = makeCombatantRef('wild', instanceId);
-          await mutateRoomWildRosterTransaction(
+          return mutateRoomWildRosterTransaction(
             roomCode,
             (prevWild, prevArena) => {
               const nextWild = prevWild.filter(
@@ -2463,16 +2487,19 @@ export const useRoomStore = create<RoomStoreState>()(
 
       sendRoomWildToArena: async (pokemon) => {
         const state = get();
-        if (!state.roomCode) return;
-        if (!requireMasterRole(state, set)) return;
-        await runRoomMutation(get, set, async (roomCode) => {
+        if (!state.roomCode) return false;
+        if (!requireMasterRole(state, set)) return false;
+        return runRoomMutation(get, set, async (roomCode) => {
           const actorName =
             useGameStore.getState().trainer.name.trim() || 'Master';
-          await sendWildToRoomArenaTransaction(roomCode, pokemon, actorName);
+          return sendWildToRoomArenaTransaction(roomCode, pokemon, actorName);
         });
       },
 
       setRoomInitiativeOrder: async (order, activeTurnIndex = 0) => {
+        const state = get();
+        if (!state.roomCode) return;
+        if (!requireMasterRole(state, set)) return;
         await runRoomMutation(get, set, async (roomCode) => {
           await updateRoomFields(roomCode, {
             initiativeOrder: order,
@@ -2483,18 +2510,19 @@ export const useRoomStore = create<RoomStoreState>()(
 
       setRoomHideEnemyDetails: async (hidden) => {
         const state = get();
-        if (!state.roomCode) return;
-        if (!requireMasterRole(state, set)) return;
-        await runRoomMutation(get, set, async (roomCode) => {
+        if (!state.roomCode) return false;
+        if (!requireMasterRole(state, set)) return false;
+        return runRoomMutation(get, set, async (roomCode) => {
           await updateRoomFields(roomCode, { hideEnemyDetails: hidden });
         });
       },
 
       grantRoomPlayerReward: async (targetPlayerId, reward) => {
         const state = get();
-        if (!state.roomCode) return;
-        if (!requireMasterRole(state, set)) return;
-        await get().grantRoomGroupReward([targetPlayerId], reward);
+        if (!state.roomCode) return false;
+        if (!requireMasterRole(state, set)) return false;
+        const res = await get().grantRoomGroupReward([targetPlayerId], reward);
+        return res.affectedCount > 0;
       },
 
       grantRoomGroupReward: async (targetPlayerIds, reward) => {
@@ -2584,19 +2612,19 @@ export const useRoomStore = create<RoomStoreState>()(
 
       saveRoomNpcTrainer: async (npc) => {
         const state = get();
-        if (!state.roomCode) return;
-        if (!requireMasterRole(state, set)) return;
-        await runRoomMutation(get, set, async (roomCode) => {
-          await saveRoomNpcTrainerTransaction(roomCode, npc);
+        if (!state.roomCode) return false;
+        if (!requireMasterRole(state, set)) return false;
+        return runRoomMutation(get, set, async (roomCode) => {
+          return saveRoomNpcTrainerTransaction(roomCode, npc);
         });
       },
 
       removeRoomNpcTrainer: async (npcId) => {
         const state = get();
-        if (!state.roomCode) return;
-        if (!requireMasterRole(state, set)) return;
-        await runRoomMutation(get, set, async (roomCode) => {
-          await removeRoomNpcTrainerTransaction(roomCode, npcId);
+        if (!state.roomCode) return false;
+        if (!requireMasterRole(state, set)) return false;
+        return runRoomMutation(get, set, async (roomCode) => {
+          return removeRoomNpcTrainerTransaction(roomCode, npcId);
         });
       },
 
@@ -3027,15 +3055,17 @@ export const useRoomStore = create<RoomStoreState>()(
 
       clearRoomExtendedCheck: async () => {
         const state = get();
-        if (!state.roomCode) return;
-        if (!requireMasterRole(state, set)) return;
+        if (!state.roomCode) return false;
+        if (!requireMasterRole(state, set)) return false;
         try {
           await clearRoomExtendedCheckTransaction(state.roomCode);
           if (get().errorMessage) {
             set({ errorMessage: null });
           }
+          return true;
         } catch (err) {
           set({ errorMessage: formatFirestoreError(err) });
+          return false;
         }
       },
 
@@ -3502,6 +3532,7 @@ export const useRoomStore = create<RoomStoreState>()(
         targetPlayerId,
         pokemonId,
         direction,
+        options,
       ) => {
         const state = get();
         if (!state.roomCode) {
@@ -3525,6 +3556,7 @@ export const useRoomStore = create<RoomStoreState>()(
             targetPlayerId,
             pokemonId,
             direction,
+            options,
           );
           if (res.ok && get().errorMessage) {
             set({ errorMessage: null });

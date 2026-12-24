@@ -745,8 +745,11 @@ export function App() {
   const effectiveUiRole: 'player' | 'master' | null = isRoleLockedLive
     ? expectedLiveRole
     : uiRole;
+  const canAccessMasterTab = isRoomLive
+    ? roomRole === 'master'
+    : effectiveUiRole === 'master';
   const activeTab =
-    effectiveUiRole === 'player' && storedTab === 'master' ? 'team' : storedTab;
+    !canAccessMasterTab && storedTab === 'master' ? 'team' : storedTab;
 
   const isLive = Boolean(isRoomLive && roomDoc);
   const activeDefenseMode: DefenseRuleMode =
@@ -820,12 +823,13 @@ export function App() {
     if (uiRole !== expectedLiveRole) {
       setUiRole(expectedLiveRole);
     }
-    if (expectedLiveRole === 'player' && storedTab === 'master') {
+    if (!canAccessMasterTab && storedTab === 'master') {
       setActiveTab('team');
     }
   }, [
     isRoleLockedLive,
     expectedLiveRole,
+    canAccessMasterTab,
     uiRole,
     storedTab,
     setUiRole,
@@ -1430,7 +1434,9 @@ export function App() {
                   />
                 )}
                 {activeTab === 'contest' && <ContestView data={data} />}
-                {activeTab === 'master' && <MasterTab data={data} />}
+                {activeTab === 'master' && canAccessMasterTab && (
+                  <MasterTab data={data} />
+                )}
               </Suspense>
             </div>
           </>

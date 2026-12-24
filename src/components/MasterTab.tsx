@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import {
+  AlertCircle,
   BellRing,
   BookmarkPlus,
   BookOpen,
@@ -38,6 +39,7 @@ import {
   RANK_CONFIGS,
   RANK_ORDER,
   SCENE_ENVIRONMENT_LABELS_IT,
+  STATUS_LABELS_IT,
   TIME_OF_DAY_LABELS_IT,
   advanceSceneClock,
   calculateDerivedStats,
@@ -84,7 +86,6 @@ import {
   type BattleFormationPayload,
   type LiveRoomCampaignSnapshot,
 } from '../services/roomHelpers';
-import { updateRoomFields } from '../services/roomService';
 import { useGameStore } from '../store/useGameStore';
 import { useRoomStore } from '../store/useRoomStore';
 import {
@@ -436,8 +437,10 @@ export function MasterTab({ data }: MasterTabProps) {
 
   const roomStatus = useRoomStore((s) => s.status);
   const roomCode = useRoomStore((s) => s.roomCode);
+  const roomRole = useRoomStore((s) => s.role);
   const roomDoc = useRoomStore((s) => s.roomDoc);
   const addRoomWild = useRoomStore((s) => s.addRoomWild);
+  const saveRoomWildBatch = useRoomStore((s) => s.saveRoomWildBatch);
   const removeRoomWild = useRoomStore((s) => s.removeRoomWild);
   const sendRoomWildToArena = useRoomStore((s) => s.sendRoomWildToArena);
   const setRoomBattleFormation = useRoomStore((s) => s.setRoomBattleFormation);
@@ -496,8 +499,11 @@ export function MasterTab({ data }: MasterTabProps) {
   const isLive = Boolean(
     roomCode &&
       roomDoc &&
+      roomRole === 'master' &&
       (roomStatus === 'connected' || roomStatus === 'reconnecting'),
   );
+  const liveScopeKey = isLive && roomCode ? roomCode : null;
+  const roomScopeKey = liveScopeKey ?? '__local__';
   const activeDefenseMode =
     isLive && roomDoc ? roomDoc.defenseMode : defenseMode;
   const activeWeather = isLive && roomDoc ? roomDoc.weather : localWeather;
@@ -511,7 +517,8 @@ export function MasterTab({ data }: MasterTabProps) {
   const activeTurnTracker =
     activeArena.turnTracker ?? createDefaultTurnTracker(activeArena.round);
   const sortedTurnEntries = sortTurnEntries(activeTurnTracker.entries);
-  const activeWildRoster = isLive && roomDoc ? roomDoc.wildRoster : wildRoster;
+  const activeWildRoster =
+    isLive && roomDoc ? (roomDoc.wildRoster ?? []) : wildRoster;
   const activeNpcRoster =
     isLive && roomDoc ? (roomDoc.npcRoster ?? []) : npcRoster;
   const activeMasterRequest: MasterActionRequest | null =
@@ -538,8 +545,17 @@ export function MasterTab({ data }: MasterTabProps) {
   const [tickSelectedPlayerIds, setTickSelectedPlayerIds] = useState<
     string[] | null
   >(null);
+  const [daycareSelectionState, setDaycareSelectionState] = useState<{
+    scopeKey: string;
+    byPlayer: Record<string, string[]>;
+  }>(() => ({ scopeKey: '__local__', byPlayer: {} }));
+  const [localDaycareIds, setLocalDaycareIds] = useState<string[]>([]);
+  const liveDaycareByPlayer =
+    daycareSelectionState.scopeKey === roomScopeKey
+      ? daycareSelectionState.byPlayer
+      : {};
   const [pokeCenterIncludePcBox, setPokeCenterIncludePcBox] =
-    useState<boolean>(false);
+    useState<boolean>(true);
   const [pokeCenterRechargeKeyStone, setPokeCenterRechargeKeyStone] =
     useState<boolean>(true);
   const [tickBusy, setTickBusy] = useState<boolean>(false);
@@ -563,29 +579,107 @@ export function MasterTab({ data }: MasterTabProps) {
   const [extSuggestedSkill, setExtSuggestedSkill] = useState<string>('');
 
   // Blocco 3.0-J: Diario & Bacheca di Sessione Condivisa
-  const [pinnedDraft, setPinnedDraft] = useState<string | null>(null);
+  const [pinnedDraftState, setPinnedDraftState] = useState<{
+    scopeKey: string;
+    value: string | null;
+  }>(() => ({ scopeKey: '__local__', value: null }));
+  const pinnedDraft =
+    pinnedDraftState.scopeKey === roomScopeKey ? pinnedDraftState.value : null;
+  const setPinnedDraft = useCallback(
+    (value: string | null) => {
+      setPinnedDraftState({ scopeKey: roomScopeKey, value });
+    },
+    [roomScopeKey],
+  );
   const [newObjectiveText, setNewObjectiveText] = useState<string>('');
   const [newEntryTitle, setNewEntryTitle] = useState<string>('');
   const [newEntryCategory, setNewEntryCategory] =
     useState<CampaignJournalEntry['category']>('note');
   const [newEntryBody, setNewEntryBody] = useState<string>('');
 
-  // Blocco 3.0-J: Snapshot JSON Stanza Live
-  const [snapshotStatusMsg, setSnapshotStatusMsg] = useState<{
-    kind: 'ok' | 'error';
-    text: string;
-  } | null>(null);
-  const [pendingSnapshot, setPendingSnapshot] = useState<{
-    rawJson: string;
-    snapshot: LiveRoomCampaignSnapshot;
-  } | null>(null);
+  // Blocco 3.0-J: Snapshot JSON Stanza Live (scope-keyed su roomCode — P7-M05)
+  const [snapshotStatusState, setSnapshotStatusState] = useState<{
+    scopeKey: string | null;
+    msg: { kind: 'ok' | 'error'; text: string } | null;
+  }>({ scopeKey: null, msg: null });
+  const snapshotStatusMsg =
+    liveScopeKey !== null && snapshotStatusState.scopeKey === liveScopeKey
+      ? snapshotStatusState.msg
+      : null;
+  const setSnapshotStatusMsg = useCallback(
+    (
+      msg: { kind: 'ok' | 'error'; text: string } | null,
+      explicitScope?: string | null,
+    ) => {
+      setSnapshotStatusState({
+        scopeKey: explicitScope !== undefined ? explicitScope : liveScopeKey,
+        msg,
+      });
+    },
+    [liveScopeKey],
+  );
+  const [pendingSnapshotState, setPendingSnapshotState] = useState<{
+    scopeKey: string | null;
+    data: {
+      rawJson: string;
+      snapshot: LiveRoomCampaignSnapshot;
+    } | null;
+  }>({ scopeKey: null, data: null });
+  const pendingSnapshot =
+    liveScopeKey !== null && pendingSnapshotState.scopeKey === liveScopeKey
+      ? pendingSnapshotState.data
+      : null;
+  const setPendingSnapshot = useCallback(
+    (
+      data: {
+        rawJson: string;
+        snapshot: LiveRoomCampaignSnapshot;
+      } | null,
+      explicitScope?: string | null,
+    ) => {
+      setPendingSnapshotState({
+        scopeKey: explicitScope !== undefined ? explicitScope : liveScopeKey,
+        data,
+      });
+    },
+    [liveScopeKey],
+  );
   const [snapshotRestoring, setSnapshotRestoring] = useState<boolean>(false);
 
   const [rewardItemId, setRewardItemId] = useState<string>(
     data.items[0]?.id ?? 'poke-ball',
   );
+  const tabIdPrefix = useId();
+  const handleTabListKeyDown = <T extends string>(
+    e: React.KeyboardEvent<HTMLButtonElement>,
+    group: string,
+    tabs: readonly T[],
+    current: T,
+    onSelect: (next: T) => void,
+  ) => {
+    const idx = tabs.indexOf(current);
+    if (idx < 0) return;
+    let nextIdx: number | null = null;
+    if (e.key === 'ArrowRight') nextIdx = (idx + 1) % tabs.length;
+    else if (e.key === 'ArrowLeft')
+      nextIdx = (idx - 1 + tabs.length) % tabs.length;
+    else if (e.key === 'Home') nextIdx = 0;
+    else if (e.key === 'End') nextIdx = tabs.length - 1;
+    if (nextIdx === null) return;
+    e.preventDefault();
+    const nextTab = tabs[nextIdx];
+    onSelect(nextTab);
+    const nextEl = document.getElementById(
+      `${tabIdPrefix}-${group}-tab-${nextTab}`,
+    );
+    nextEl?.focus();
+  };
   const [rewardItemQty, setRewardItemQty] = useState<number>(1);
-  const [groupMoneyDelta, setGroupMoneyDelta] = useState<number>(500);
+  const [groupMoneyDraft, setGroupMoneyDraft] = useState<string>('500');
+  const parsedGroupMoneyDelta = (() => {
+    const n = Number.parseInt(groupMoneyDraft.trim(), 10);
+    return Number.isFinite(n) ? n : 0;
+  })();
   const [groupTpDelta, setGroupTpDelta] = useState<number>(1);
   const [selectedRewardPlayerIds, setSelectedRewardPlayerIds] = useState<
     string[] | null
@@ -594,7 +688,43 @@ export function MasterTab({ data }: MasterTabProps) {
   const [sceneReminders, setSceneReminders] = useState<
     NarrativeAbilityReminder[]
   >([]);
-  const [masterToast, setMasterToast] = useState<string | null>(null);
+  const [masterToast, setMasterToast] = useState<{
+    kind: 'ok' | 'error';
+    text: string;
+  } | null>(null);
+  const showMasterToast = useCallback(
+    (text: string, kind: 'ok' | 'error' = 'ok') => {
+      setMasterToast({ kind, text });
+    },
+    [],
+  );
+  const getLiveError = useCallback(
+    (fallback: string): string =>
+      useRoomStore.getState().errorMessage ?? fallback,
+    [],
+  );
+
+  // P7-M02: Lock in-flight per azione asincrona Live
+  const busyActionsRef = useRef<Set<string>>(new Set());
+  const [busyActions, setBusyActions] = useState<Set<string>>(() => new Set());
+  const isActionBusy = useCallback(
+    (key: string): boolean => busyActions.has(key),
+    [busyActions],
+  );
+  const runBusyAction = useCallback(
+    async <T,>(key: string, fn: () => Promise<T>): Promise<T | undefined> => {
+      if (busyActionsRef.current.has(key)) return undefined;
+      busyActionsRef.current.add(key);
+      setBusyActions(new Set(busyActionsRef.current));
+      try {
+        return await fn();
+      } finally {
+        busyActionsRef.current.delete(key);
+        setBusyActions(new Set(busyActionsRef.current));
+      }
+    },
+    [],
+  );
 
   // Blocco 2A (alpha-1.2.S): Richiedi Azione / Tiro ai giocatori
   const [reqTargetMode, setReqTargetMode] = useState<'all' | 'custom'>('all');
@@ -603,7 +733,12 @@ export function MasterTab({ data }: MasterTabProps) {
   const [reqReason, setReqReason] = useState<string>('');
   const [reqAttr, setReqAttr] = useState<AttributeOrTraitKey>('insight');
   const [reqSkill, setReqSkill] = useState<SkillKey | ''>('alert');
-  const [reqModifier, setReqModifier] = useState<number>(0);
+  const [reqModifierDraft, setReqModifierDraft] = useState<string>('0');
+  const parsedReqModifier = (() => {
+    const n = Number.parseInt(reqModifierDraft.trim(), 10);
+    if (!Number.isFinite(n)) return 0;
+    return Math.max(-6, Math.min(6, n));
+  })();
   const [reqOpposed, setReqOpposed] = useState<boolean>(false);
   const [reqOpposedLabel, setReqOpposedLabel] = useState<string>('');
   const [reqItemId, setReqItemId] = useState<string>('');
@@ -656,11 +791,35 @@ export function MasterTab({ data }: MasterTabProps) {
     players: null,
   });
 
-  // Blocco 3.1-D: Modale Ispezione/Modifica Giocatori Master
-  const [inspectorTarget, setInspectorTarget] = useState<{
-    playerId: string;
-    initialTab: MasterInspectorTab;
-  } | null>(null);
+  // Blocco 3.1-D: Modale Ispezione/Modifica Giocatori Master (scope-keyed — P7-M05)
+  const [inspectorTargetState, setInspectorTargetState] = useState<{
+    scopeKey: string | null;
+    target: {
+      playerId: string;
+      initialTab: MasterInspectorTab;
+    } | null;
+  }>({ scopeKey: null, target: null });
+  const inspectorTarget =
+    liveScopeKey !== null &&
+    inspectorTargetState.scopeKey === liveScopeKey &&
+    inspectorTargetState.target &&
+    Boolean(roomDoc?.players?.[inspectorTargetState.target.playerId])
+      ? inspectorTargetState.target
+      : null;
+  const setInspectorTarget = useCallback(
+    (
+      target: {
+        playerId: string;
+        initialTab: MasterInspectorTab;
+      } | null,
+    ) => {
+      setInspectorTargetState({
+        scopeKey: liveScopeKey,
+        target,
+      });
+    },
+    [liveScopeKey],
+  );
 
   // Toolkit Rapido Master (alpha-1.1.S Blocco 4): 3 micro-generatori
   const [quickNpcCat, setQuickNpcCat] = useState<QuickNpcCategory>('any');
@@ -676,9 +835,11 @@ export function MasterTab({ data }: MasterTabProps) {
   const [lootRank, setLootRank] = useState<RankId>('rookie');
   const [lootResult, setLootResult] = useState<QuickLootResult | null>(null);
 
-  const initialSpecies = data.speciesMap.pidgey ?? data.pokedex[0];
-  const [speciesId, setSpeciesId] = useState<string>(initialSpecies.id);
-  const [rank, setRank] = useState<RankId>(initialSpecies.suggestedRank);
+  const initialSpecies = data.speciesMap?.pidgey ?? data.pokedex?.[0] ?? null;
+  const [speciesId, setSpeciesId] = useState<string>(initialSpecies?.id ?? '');
+  const [rank, setRank] = useState<RankId>(
+    initialSpecies?.suggestedRank ?? 'starter',
+  );
   const [archetype, setArchetype] = useState<WildArchetype>('balanced');
   const [nickname, setNickname] = useState('');
   const [isAlpha, setIsAlpha] = useState(false);
@@ -689,7 +850,7 @@ export function MasterTab({ data }: MasterTabProps) {
   // Blocco 3.1-D: Regala Pokémon
   const [giftTargetPlayerId, setGiftTargetPlayerId] = useState<string>('');
   const [giftSpeciesId, setGiftSpeciesId] = useState<string>(
-    data.speciesMap.bulbasaur?.id ?? initialSpecies.id,
+    data.speciesMap?.bulbasaur?.id ?? initialSpecies?.id ?? '',
   );
   const [giftRank, setGiftRank] = useState<RankId>('starter');
   const [giftNickname, setGiftNickname] = useState<string>('');
@@ -791,20 +952,25 @@ export function MasterTab({ data }: MasterTabProps) {
     };
   }, [openMasterSection, pendingMasterSection, setPendingMasterSection]);
 
-  const [preview, setPreview] = useState<PokemonInstance>(() =>
-    generateWildPokemon(
-      initialSpecies,
-      initialSpecies.suggestedRank,
-      data.movesMap,
-      { defenseMode: activeDefenseMode },
-    ),
+  const [preview, setPreview] = useState<PokemonInstance | null>(() =>
+    initialSpecies
+      ? generateWildPokemon(
+          initialSpecies,
+          initialSpecies.suggestedRank ?? 'starter',
+          data.movesMap,
+          { defenseMode: activeDefenseMode },
+        )
+      : null,
   );
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
 
   const handleGenerate = (e?: React.FormEvent) => {
     e?.preventDefault();
     const sp = data.speciesMap[speciesId];
-    if (!sp) return;
+    if (!sp) {
+      showMasterToast('Nessuna specie disponibile nel Pokédex.', 'error');
+      return;
+    }
     const generated = generateWildPokemon(sp, rank, data.movesMap, {
       archetype,
       nickname,
@@ -818,23 +984,33 @@ export function MasterTab({ data }: MasterTabProps) {
     setSavedNotice(null);
   };
 
-  const handleSaveWild = (pokemon: PokemonInstance) => {
-    if (isLive) {
-      void addRoomWild(pokemon);
-    } else {
+  const handleSaveWild = async (pokemon: PokemonInstance): Promise<boolean> => {
+    const res = await runBusyAction(`wild-save:${pokemon.instanceId}`, async () => {
+      if (isLive) {
+        const ok = await addRoomWild(pokemon);
+        if (!ok) {
+          showMasterToast(
+            getLiveError(`Impossibile salvare ${pokemon.nickname} nella stanza.`),
+            'error',
+          );
+          return false;
+        }
+        setSavedNotice(
+          `${pokemon.nickname} salvato negli Incontri della Stanza ${roomCode}.`,
+        );
+        return true;
+      }
       addWildPokemon(pokemon);
-    }
-    setSavedNotice(
-      isLive
-        ? `${pokemon.nickname} salvato negli Incontri della Stanza ${roomCode}.`
-        : `${pokemon.nickname} salvato negli Incontri.`,
-    );
+      setSavedNotice(`${pokemon.nickname} salvato negli Incontri.`);
+      return true;
+    });
+    return res ?? false;
   };
 
-  const handleSendWildToArena = (
+  const sendWildToArenaCore = async (
     pokemon: PokemonInstance,
     explicitNpcTrainerId?: string | null,
-  ) => {
+  ): Promise<boolean> => {
     const resolvedNpc =
       (explicitNpcTrainerId
         ? activeNpcRoster.find((n) => n.id === explicitNpcTrainerId)
@@ -846,43 +1022,80 @@ export function MasterTab({ data }: MasterTabProps) {
       );
 
     if (isLive) {
-      void (async () => {
-        await sendRoomWildToArena(pokemon);
-        if (resolvedNpc) {
-          await deployRoomNpcReplacement({
-            npcTrainerId: resolvedNpc.id,
-            nextPokemonId: pokemon.instanceId,
-            slot: 'defender',
-            updatedNextPokemon: pokemon,
-          });
-        }
-      })();
-      setActiveTab('arena');
-    } else {
-      sendWildToArenaAsDefender(pokemon);
+      const sent = await sendRoomWildToArena(pokemon);
+      if (!sent) {
+        showMasterToast(
+          getLiveError(`Impossibile inviare ${pokemon.nickname} in Arena.`),
+          'error',
+        );
+        return false;
+      }
       if (resolvedNpc) {
-        deployNpcReplacement({
+        const dep = await deployRoomNpcReplacement({
           npcTrainerId: resolvedNpc.id,
           nextPokemonId: pokemon.instanceId,
           slot: 'defender',
           updatedNextPokemon: pokemon,
         });
+        if (!dep.ok) {
+          showMasterToast(
+            dep.reason ??
+              `Impossibile associare il PNG ${resolvedNpc.name} in Arena.`,
+            'error',
+          );
+          return false;
+        }
       }
+      setActiveTab('arena');
+      return true;
     }
+
+    sendWildToArenaAsDefender(pokemon);
+    if (resolvedNpc) {
+      deployNpcReplacement({
+        npcTrainerId: resolvedNpc.id,
+        nextPokemonId: pokemon.instanceId,
+        slot: 'defender',
+        updatedNextPokemon: pokemon,
+      });
+    }
+    return true;
   };
 
-  const handleDeleteWild = (instanceId: string) => {
-    if (isLive) {
-      void removeRoomWild(instanceId);
-    } else {
-      removeWildPokemon(instanceId);
-    }
+  const handleSendWildToArena = async (
+    pokemon: PokemonInstance,
+    explicitNpcTrainerId?: string | null,
+  ): Promise<boolean> => {
+    const res = await runBusyAction(
+      `wild-arena:${pokemon.instanceId}`,
+      async () => sendWildToArenaCore(pokemon, explicitNpcTrainerId),
+    );
+    return res ?? false;
   };
 
-  const previewSpecies = data.speciesMap[preview.speciesId];
-  const previewDerived = previewSpecies
-    ? calculateDerivedStats(preview, previewSpecies, activeDefenseMode)
-    : null;
+  const handleDeleteWild = async (instanceId: string) => {
+    await runBusyAction(`wild-del:${instanceId}`, async () => {
+      if (isLive) {
+        const ok = await removeRoomWild(instanceId);
+        if (!ok) {
+          showMasterToast(
+            getLiveError('Impossibile eliminare il Pokémon selvatico.'),
+            'error',
+          );
+        }
+      } else {
+        removeWildPokemon(instanceId);
+      }
+    });
+  };
+
+  const previewSpecies = preview
+    ? data.speciesMap[preview.speciesId]
+    : undefined;
+  const previewDerived =
+    preview && previewSpecies
+      ? calculateDerivedStats(preview, previewSpecies, activeDefenseMode)
+      : null;
 
   const roomParticipants = roomDoc
     ? Object.values(roomDoc.players ?? {}).sort((a, b) => {
@@ -898,22 +1111,42 @@ export function MasterTab({ data }: MasterTabProps) {
   const livingWildRoster = activeWildRoster.filter((w) => w.currentHp > 0);
   const livingParticipantPokemonCount = isLive
     ? roomParticipants.reduce(
-        (sum, p) => sum + p.team.filter((pkmn) => pkmn.currentHp > 0).length,
+        (sum, p) => sum + (p.team ?? []).filter((pkmn) => pkmn.currentHp > 0).length,
         0,
       )
     : team.filter((pkmn) => pkmn.currentHp > 0).length;
 
-  const saveWildBatch = async (pokemons: PokemonInstance[]): Promise<void> => {
-    const existingIds = new Set(activeWildRoster.map((w) => w.instanceId));
+  const saveWildBatch = async (
+    pokemons: readonly PokemonInstance[],
+  ): Promise<boolean> => {
+    const deduped: PokemonInstance[] = [];
+    const seen = new Set<string>();
     for (const pkmn of pokemons) {
+      if (!pkmn?.instanceId || seen.has(pkmn.instanceId)) continue;
+      seen.add(pkmn.instanceId);
+      deduped.push(pkmn);
+    }
+    if (deduped.length === 0) return true;
+
+    if (isLive) {
+      const ok = await saveRoomWildBatch(deduped);
+      if (!ok) {
+        showMasterToast(
+          getLiveError('Impossibile salvare il gruppo di incontri nella stanza.'),
+          'error',
+        );
+        return false;
+      }
+      return true;
+    }
+
+    const existingIds = new Set(activeWildRoster.map((w) => w.instanceId));
+    for (const pkmn of deduped) {
       if (existingIds.has(pkmn.instanceId)) continue;
       existingIds.add(pkmn.instanceId);
-      if (isLive) {
-        await addRoomWild(pkmn);
-      } else {
-        addWildPokemon(pkmn);
-      }
+      addWildPokemon(pkmn);
     }
+    return true;
   };
 
   const buildMasterCombatantsMap = (
@@ -922,7 +1155,7 @@ export function MasterTab({ data }: MasterTabProps) {
     const map: Record<string, PokemonInstance> = {};
     if (isLive) {
       for (const p of roomParticipants) {
-        for (const pkmn of p.team) {
+        for (const pkmn of p.team ?? []) {
           map[makeCombatantRef(p.playerId, pkmn.instanceId)] = pkmn;
         }
       }
@@ -930,7 +1163,7 @@ export function MasterTab({ data }: MasterTabProps) {
         map[makeCombatantRef('wild', w.instanceId)] = w;
       }
       for (const npc of activeNpcRoster) {
-        for (const pkmn of npc.team) {
+        for (const pkmn of npc.team ?? []) {
           const ref = makeCombatantRef('wild', pkmn.instanceId);
           if (!map[ref]) map[ref] = pkmn;
         }
@@ -943,7 +1176,7 @@ export function MasterTab({ data }: MasterTabProps) {
         map[w.instanceId] = w;
       }
       for (const npc of activeNpcRoster) {
-        for (const pkmn of npc.team) {
+        for (const pkmn of npc.team ?? []) {
           if (!map[pkmn.instanceId]) map[pkmn.instanceId] = pkmn;
         }
       }
@@ -1000,7 +1233,7 @@ export function MasterTab({ data }: MasterTabProps) {
         // Primo pass: 1° Pokémon vivo da ciascun giocatore
         for (const p of prioritizedPlayers) {
           if (chosen.length >= targetCount) break;
-          const firstAlive = p.team.find(
+          const firstAlive = (p.team ?? []).find(
             (pkmn) =>
               pkmn.currentHp > 0 &&
               !chosenSet.has(makeCombatantRef(p.playerId, pkmn.instanceId)),
@@ -1016,7 +1249,7 @@ export function MasterTab({ data }: MasterTabProps) {
         // Secondo pass: eventuali ulteriori Pokémon vivi dalla stessa squadra (es. giocatore singolo)
         if (chosen.length < targetCount) {
           for (const p of prioritizedPlayers) {
-            for (const pkmn of p.team) {
+            for (const pkmn of p.team ?? []) {
               if (chosen.length >= targetCount) break;
               pushEntry(
                 makeCombatantRef(p.playerId, pkmn.instanceId),
@@ -1076,7 +1309,7 @@ export function MasterTab({ data }: MasterTabProps) {
     npcTrainerName?: string;
     logText?: string;
     toastText?: string;
-  }): Promise<void> => {
+  }): Promise<boolean> => {
     const {
       foePokemons,
       battleFormat,
@@ -1092,7 +1325,7 @@ export function MasterTab({ data }: MasterTabProps) {
       seenFoeIds.add(pkmn.instanceId);
       dedupedFoes.push(pkmn);
     }
-    if (dedupedFoes.length === 0) return;
+    if (dedupedFoes.length === 0) return false;
 
     const foeEntries = dedupedFoes.map((pokemon) => ({
       refId: toMasterCombatantRef('wild', pokemon.instanceId),
@@ -1206,6 +1439,7 @@ export function MasterTab({ data }: MasterTabProps) {
       battleFormat,
       attackerId: allySideIds[0] ?? null,
       defenderId: foeSideIds[0] ?? null,
+      activeNpcTrainerId: npcTrainerId ?? null,
       turnTracker: nextTracker,
       ...(mergedPrompts.length > 0
         ? { pendingEntryAbilities: mergedPrompts }
@@ -1217,57 +1451,81 @@ export function MasterTab({ data }: MasterTabProps) {
     };
 
     if (isLive && roomCode) {
-      if (npcTrainerId) {
-        await updateRoomFields(roomCode, {
-          'arena.activeNpcTrainerId': npcTrainerId,
-        });
+      try {
+        const nextArena = await setRoomBattleFormation(payload);
+        if (!nextArena) {
+          showMasterToast(
+            getLiveError('Impossibile aggiornare la formazione in Arena.'),
+            'error',
+          );
+          return false;
+        }
+      } catch (err) {
+        showMasterToast(
+          err instanceof Error
+            ? err.message
+            : getLiveError('Errore durante lo schieramento in Arena.'),
+          'error',
+        );
+        return false;
       }
-      await setRoomBattleFormation(payload);
     } else {
       setArenaBattleFormation(payload);
-      if (npcTrainerId !== undefined) {
-        useGameStore.setState((prev) => ({
-          arena: {
-            ...prev.arena,
-            activeNpcTrainerId: npcTrainerId ?? null,
-          },
-        }));
-      }
     }
 
-    setMasterToast(toastText ?? logText ?? defaultLog);
+    showMasterToast(toastText ?? logText ?? defaultLog);
     setActiveTab('arena');
+    return true;
   };
 
   const deployTwoAlliesToArena = async (): Promise<void> => {
-    const combatantsById = buildMasterCombatantsMap();
-    const allyEntries = resolveAutoAllyEntries(combatantsById, 2);
-    if (allyEntries.length < 2) return;
+    await runBusyAction('deploy-two-allies', async () => {
+      const combatantsById = buildMasterCombatantsMap();
+      const allyEntries = resolveAutoAllyEntries(combatantsById, 2);
+      if (allyEntries.length < 2) return;
 
-    const currentSides = resolveBattleSides(activeArena);
-    const allySideIds = allyEntries.map((e) => e.refId);
-    const foeSideIds = currentSides.foeSideIds;
-    const nextFormat: BattleFormat = foeSideIds.length >= 3 ? 'horde' : '2v2';
-    const names = allyEntries.map((e) => e.pokemon.nickname).join(' & ');
+      const currentSides = resolveBattleSides(activeArena);
+      const allySideIds = allyEntries.map((e) => e.refId);
+      const foeSideIds = currentSides.foeSideIds;
+      const nextFormat: BattleFormat = foeSideIds.length >= 3 ? 'horde' : '2v2';
+      const names = allyEntries.map((e) => e.pokemon.nickname).join(' & ');
 
-    const payload: BattleFormationPayload = {
-      allySideIds,
-      foeSideIds,
-      battleFormat: nextFormat,
-      attackerId: allySideIds[0] ?? null,
-      defenderId: foeSideIds[0] ?? activeArena.defenderId ?? null,
-      logEntry: {
-        kind: 'info',
-        text: `🤝 Coppia alleata schierata (2v2): ${names}!`,
-      },
-    };
+      const payload: BattleFormationPayload = {
+        allySideIds,
+        foeSideIds,
+        battleFormat: nextFormat,
+        attackerId: allySideIds[0] ?? null,
+        defenderId: foeSideIds[0] ?? activeArena.defenderId ?? null,
+        logEntry: {
+          kind: 'info',
+          text: `🤝 Coppia alleata schierata (2v2): ${names}!`,
+        },
+      };
 
-    if (isLive) {
-      await setRoomBattleFormation(payload);
-    } else {
-      setArenaBattleFormation(payload);
-    }
-    setMasterToast(`🤝 Alleati 2v2 schierati: ${names}!`);
+      if (isLive) {
+        try {
+          const nextArena = await setRoomBattleFormation(payload);
+          if (!nextArena) {
+            showMasterToast(
+              getLiveError('Impossibile schierare la coppia alleata in Arena.'),
+              'error',
+            );
+            return;
+          }
+        } catch (err) {
+          showMasterToast(
+            err instanceof Error
+              ? err.message
+              : getLiveError('Errore durante lo schieramento degli alleati.'),
+            'error',
+          );
+          return;
+        }
+      } else {
+        setArenaBattleFormation(payload);
+      }
+      showMasterToast(`🤝 Alleati 2v2 schierati: ${names}!`);
+    });
   };
 
   const defaultRewardTargets = roomParticipants.some((p) => p.role === 'player')
@@ -1304,8 +1562,9 @@ export function MasterTab({ data }: MasterTabProps) {
   const resolveReqTargets = (): MasterRequestTargets | null => {
     if (!isLive || reqTargetMode === 'all') return 'all';
     if (validReqTargetIds.length === 0) {
-      setMasterToast(
+      showMasterToast(
         'Seleziona almeno un giocatore destinatario oppure imposta "Tutti".',
+        'error',
       );
       return null;
     }
@@ -1313,27 +1572,45 @@ export function MasterTab({ data }: MasterTabProps) {
   };
 
   const handleSendMasterRequest = async (input: MasterActionRequestInput) => {
-    if (isLive) {
-      await sendRoomMasterRequest(input);
-    } else {
-      sendMasterRequest(input);
-    }
-    const targetLabel =
-      input.targetPlayerIds === 'all'
-        ? isLive
-          ? 'tutti i giocatori'
-          : localTrainer.name
-        : `${input.targetPlayerIds.length} giocator${input.targetPlayerIds.length === 1 ? 'e' : 'i'}`;
-    setMasterToast(`📣 Richiesta inviata a ${targetLabel}.`);
+    await runBusyAction('master-req-send', async () => {
+      if (isLive) {
+        const ok = await sendRoomMasterRequest(input);
+        if (!ok) {
+          showMasterToast(
+            getLiveError('Impossibile inviare la richiesta ai giocatori.'),
+            'error',
+          );
+          return;
+        }
+      } else {
+        sendMasterRequest(input);
+      }
+      const targetLabel =
+        input.targetPlayerIds === 'all'
+          ? isLive
+            ? 'tutti i giocatori'
+            : localTrainer.name
+          : `${input.targetPlayerIds.length} giocator${input.targetPlayerIds.length === 1 ? 'e' : 'i'}`;
+      showMasterToast(`📣 Richiesta inviata a ${targetLabel}.`);
+    });
   };
 
   const handleClearMasterRequest = async () => {
-    if (isLive) {
-      await clearRoomMasterRequest();
-    } else {
-      clearMasterRequest();
-    }
-    setMasterToast('Richiesta Master chiusa.');
+    await runBusyAction('master-req-clear', async () => {
+      if (isLive) {
+        const ok = await clearRoomMasterRequest();
+        if (!ok) {
+          showMasterToast(
+            getLiveError('Impossibile chiudere la richiesta Master.'),
+            'error',
+          );
+          return;
+        }
+      } else {
+        clearMasterRequest();
+      }
+      showMasterToast('Richiesta Master chiusa.');
+    });
   };
 
   const activeRequestTargetCount = activeMasterRequest
@@ -1364,29 +1641,37 @@ export function MasterTab({ data }: MasterTabProps) {
     }
 
     if (parts.length === 0) {
-      setMasterToast('Imposta un valore diverso da 0 prima di applicare.');
+      showMasterToast('Imposta un valore diverso da 0 prima di applicare.', 'error');
       return;
     }
 
-    if (isLive) {
-      if (effectiveRewardTargetIds.length === 0) {
-        setMasterToast('Seleziona almeno un partecipante destinatario.');
-        return;
-      }
-      const res = await grantRoomGroupReward(effectiveRewardTargetIds, reward);
-      if (res.affectedCount > 0) {
-        const msg = `💰 [Master] ${parts.join(', ')} → ${res.affectedNames.join(', ')}.`;
-        setMasterToast(msg);
-        void appendRoomLog('info', msg);
+    await runBusyAction('group-reward', async () => {
+      if (isLive) {
+        if (effectiveRewardTargetIds.length === 0) {
+          showMasterToast(
+            'Seleziona almeno un partecipante destinatario.',
+            'error',
+          );
+          return;
+        }
+        const res = await grantRoomGroupReward(effectiveRewardTargetIds, reward);
+        if (res.affectedCount > 0) {
+          const msg = `💰 [Master] ${parts.join(', ')} → ${res.affectedNames.join(', ')}.`;
+          showMasterToast(msg);
+          void appendRoomLog('info', msg);
+        } else {
+          showMasterToast(
+            getLiveError('Nessun partecipante aggiornato.'),
+            'error',
+          );
+        }
       } else {
-        setMasterToast('Nessun partecipante aggiornato.');
+        applyLocalGroupReward(reward);
+        const msg = `💰 [Master Locale] ${parts.join(', ')} → ${localTrainer.name}.`;
+        showMasterToast(msg);
+        appendCombatLog('info', msg);
       }
-    } else {
-      applyLocalGroupReward(reward);
-      const msg = `💰 [Master Locale] ${parts.join(', ')} → ${localTrainer.name}.`;
-      setMasterToast(msg);
-      appendCombatLog('info', msg);
-    }
+    });
   };
 
   const collectNarrativeRoster = () => {
@@ -1409,28 +1694,37 @@ export function MasterTab({ data }: MasterTabProps) {
     reminderEvent?: 'scene' | 'day',
     logPrefix?: string,
   ) => {
-    if (isLive) {
-      await setRoomSceneClock(nextClock);
-    } else {
-      updateSceneClock(nextClock);
-    }
+    await runBusyAction('scene-clock', async () => {
+      if (isLive) {
+        const ok = await setRoomSceneClock(nextClock);
+        if (!ok) {
+          showMasterToast(
+            getLiveError('Impossibile aggiornare l’orologio di scena.'),
+            'error',
+          );
+          return;
+        }
+      } else {
+        updateSceneClock(nextClock);
+      }
 
-    if (reminderEvent) {
-      const reminders = getNarrativeAbilityReminders(
-        collectNarrativeRoster(),
-        reminderEvent,
-      );
-      setSceneReminders(reminders);
-      const clockLabel = `Giorno ${nextClock.day} • ${TIME_OF_DAY_LABELS_IT[nextClock.timeOfDay]} • ${SCENE_ENVIRONMENT_LABELS_IT[nextClock.environment]} (Scena #${nextClock.sceneCount})`;
-      const remNote =
-        reminders.length > 0
-          ? ` — Promemoria abilità: ${reminders.map((r) => `${r.pokemonNickname} (${r.abilityNameIt})`).join(', ')}`
-          : '';
-      const msg = `🕒 [Master] ${logPrefix ?? 'Scena aggiornata'}: ${clockLabel}${remNote}.`;
-      setMasterToast(msg);
-      if (isLive) void appendRoomLog('info', msg);
-      else appendCombatLog('info', msg);
-    }
+      if (reminderEvent) {
+        const reminders = getNarrativeAbilityReminders(
+          collectNarrativeRoster(),
+          reminderEvent,
+        );
+        setSceneReminders(reminders);
+        const clockLabel = `Giorno ${nextClock.day} • ${TIME_OF_DAY_LABELS_IT[nextClock.timeOfDay]} • ${SCENE_ENVIRONMENT_LABELS_IT[nextClock.environment]} (Scena #${nextClock.sceneCount})`;
+        const remNote =
+          reminders.length > 0
+            ? ` — Promemoria abilità: ${reminders.map((r) => `${r.pokemonNickname} (${r.abilityNameIt})`).join(', ')}`
+            : '';
+        const msg = `🕒 [Master] ${logPrefix ?? 'Scena aggiornata'}: ${clockLabel}${remNote}.`;
+        showMasterToast(msg);
+        if (isLive) void appendRoomLog('info', msg);
+        else appendCombatLog('info', msg);
+      }
+    });
   };
 
   const handleAdvanceSceneAction = (
@@ -1451,43 +1745,10 @@ export function MasterTab({ data }: MasterTabProps) {
     void handleUpdateSceneClock(nextClock, dayChanged ? 'day' : 'scene', label);
   };
 
-  const handleExecuteGroupRest = async (mode: GroupRestMode) => {
-    const consumeFood = mode === 'camp' ? consumeRestFood : false;
-    if (isLive) {
-      if (effectiveRewardTargetIds.length === 0) {
-        setMasterToast('Seleziona almeno un partecipante destinatario.');
-        return;
-      }
-      const res = await runRoomGroupRest(
-        effectiveRewardTargetIds,
-        data.speciesMap,
-        { mode, consumeFood },
-      );
-      if (res.affectedCount > 0) {
-        const msg =
-          mode === 'pokecenter'
-            ? `🏥 [Master] Centro Pokémon di Gruppo: cura completa (PS, PV, Stati, Danni Letali 0, Cariche Mega 10/10) → ${res.affectedNames.join(', ')}.`
-            : `⛺ [Master] Accampamento di Gruppo: riposo applicato${
-                consumeFood
-                  ? ` (${res.totalFoodConsumed} razioni Cibo Pokémon consumate)`
-                  : ' (senza consumo razioni)'
-              } → ${res.affectedNames.join(', ')}.`;
-        setMasterToast(msg);
-        void appendRoomLog('info', msg);
-      } else {
-        setMasterToast('Nessun partecipante aggiornato.');
-      }
-    } else {
-      const res = applyLocalPartyRest(data.speciesMap, { mode, consumeFood });
-      setMasterToast(res.summaryText);
-      appendCombatLog('info', res.summaryText);
-    }
-  };
-
   // --- Blocco 3.0-J: Handlers Campagna Master ---
   const allRoomPlayerIds = roomParticipants.map((p) => p.playerId);
   const effectiveTickTargetIds = (
-    tickSelectedPlayerIds ?? allRoomPlayerIds
+    tickSelectedPlayerIds ?? defaultRewardTargets
   ).filter((id) => roomParticipants.some((p) => p.playerId === id));
 
   const toggleTickTarget = (playerId: string) => {
@@ -1498,83 +1759,221 @@ export function MasterTab({ data }: MasterTabProps) {
     setTickSelectedPlayerIds(next);
   };
 
-  const handleRunManualNewDayTick = async () => {
-    if (tickBusy) return;
-    const safeDays = Math.max(1, Math.min(365, Math.trunc(tickOptions.days) || 1));
-    const opts: ManualNewDayOptions = { ...tickOptions, days: safeDays };
-    setTickBusy(true);
-    try {
-      if (isLive) {
-        if (effectiveTickTargetIds.length === 0) {
-          setMasterToast(
-            'Seleziona almeno un giocatore bersaglio per il Tick Nuovo Giorno.',
-          );
-          return;
+  const toggleLiveDaycarePokemon = (playerId: string, instanceId: string) => {
+    setDaycareSelectionState((prev) => {
+      const baseByPlayer =
+        prev.scopeKey === roomScopeKey ? prev.byPlayer : {};
+      const current = baseByPlayer[playerId] ?? [];
+      const next = current.includes(instanceId)
+        ? current.filter((id) => id !== instanceId)
+        : [...current, instanceId];
+      return {
+        scopeKey: roomScopeKey,
+        byPlayer: {
+          ...baseByPlayer,
+          [playerId]: next,
+        },
+      };
+    });
+  };
+
+  const toggleLocalDaycarePokemon = (instanceId: string) => {
+    setLocalDaycareIds((prev) =>
+      prev.includes(instanceId)
+        ? prev.filter((id) => id !== instanceId)
+        : [...prev, instanceId],
+    );
+  };
+
+  const selectAllBoxForDaycare = () => {
+    if (isLive) {
+      const byPlayer: Record<string, string[]> = {};
+      for (const p of roomParticipants) {
+        if (!effectiveTickTargetIds.includes(p.playerId)) continue;
+        const boxIds = (p.pcBox ?? []).map((pkmn) => pkmn.instanceId);
+        if (boxIds.length > 0) {
+          byPlayer[p.playerId] = boxIds;
         }
-        const report = await runRoomManualNewDayTick({
-          targetPlayerIds: effectiveTickTargetIds,
-          options: opts,
-          speciesMap: data.speciesMap,
-          itemsMap: data.itemsMap,
-        });
-        if (report) {
-          const msg = `☀️ [Master] Tick Nuovo Giorno (+${report.daysAdvanced}g) completato per ${effectiveTickTargetIds.length} giocator${effectiveTickTargetIds.length === 1 ? 'e' : 'i'}.`;
-          setMasterToast(msg);
-          void appendRoomLog('info', msg);
-        } else {
-          setMasterToast('Impossibile eseguire il Tick Nuovo Giorno nella stanza.');
-        }
-      } else {
-        const report = runLocalManualNewDayTick({
-          options: opts,
-          speciesMap: data.speciesMap,
-          itemsMap: data.itemsMap,
-        });
-        const msg = `☀️ [Master Locale] Tick Nuovo Giorno (+${report.daysAdvanced}g) completato.`;
-        setMasterToast(msg);
-        appendCombatLog('info', msg);
       }
-    } finally {
-      setTickBusy(false);
+      setDaycareSelectionState({ scopeKey: roomScopeKey, byPlayer });
+    } else {
+      setLocalDaycareIds(localBox.map((pkmn) => pkmn.instanceId));
     }
   };
 
-  const handleRunPokemonCenterGroupHeal = async () => {
+  const clearDaycareSelection = () => {
+    if (isLive) {
+      setDaycareSelectionState({ scopeKey: roomScopeKey, byPlayer: {} });
+    } else {
+      setLocalDaycareIds([]);
+    }
+  };
+
+  const handleRunPokemonCenterGroupHeal = async (
+    overrideTargetIds?: string[],
+  ) => {
     if (tickBusy) return;
-    setTickBusy(true);
-    try {
+    await runBusyAction('pokecenter-heal', async () => {
+      setTickBusy(true);
+      try {
+        if (isLive) {
+          const targets = overrideTargetIds ?? effectiveTickTargetIds;
+          if (targets.length === 0) {
+            showMasterToast(
+              'Seleziona almeno un giocatore bersaglio per il Centro Pokémon.',
+              'error',
+            );
+            return;
+          }
+          const res = await applyRoomPokemonCenterHeal(targets, {
+            speciesMap: data.speciesMap,
+            includePcBox: pokeCenterIncludePcBox,
+            rechargeKeyStone: pokeCenterRechargeKeyStone,
+          });
+          if (res) {
+            const msg = `🏥 [Master] Centro Pokémon (Gruppo): curati ${res.totalHealedCount} Pokémon su ${res.healedPlayerIds.length} giocator${res.healedPlayerIds.length === 1 ? 'e' : 'i'}${pokeCenterIncludePcBox ? ' (Box PC incluso)' : ''}${pokeCenterRechargeKeyStone ? ' + Pietrachiave 10/10' : ''}.`;
+            showMasterToast(msg);
+          } else {
+            showMasterToast(
+              getLiveError('Nessun giocatore aggiornato dal Centro Pokémon.'),
+              'error',
+            );
+          }
+        } else {
+          const res = applyLocalPokemonCenterHeal({
+            speciesMap: data.speciesMap,
+            includePcBox: pokeCenterIncludePcBox,
+            rechargeKeyStone: pokeCenterRechargeKeyStone,
+          });
+          const msg = `🏥 [Master Locale] ${res.summaryIt}`;
+          showMasterToast(msg);
+          appendCombatLog('info', msg);
+        }
+      } finally {
+        setTickBusy(false);
+      }
+    });
+  };
+
+  const handleExecuteGroupRest = async (mode: GroupRestMode) => {
+    if (mode === 'pokecenter') {
+      await handleRunPokemonCenterGroupHeal(effectiveRewardTargetIds);
+      return;
+    }
+    const consumeFood = consumeRestFood;
+    await runBusyAction('group-rest', async () => {
       if (isLive) {
-        if (effectiveTickTargetIds.length === 0) {
-          setMasterToast(
-            'Seleziona almeno un giocatore bersaglio per il Centro Pokémon.',
+        if (effectiveRewardTargetIds.length === 0) {
+          showMasterToast(
+            'Seleziona almeno un partecipante destinatario.',
+            'error',
           );
           return;
         }
-        const res = await applyRoomPokemonCenterHeal(effectiveTickTargetIds, {
-          speciesMap: data.speciesMap,
-          includePcBox: pokeCenterIncludePcBox,
-          rechargeKeyStone: pokeCenterRechargeKeyStone,
-        });
-        if (res) {
-          const msg = `🏥 [Master] Centro Pokémon (Gruppo): curati ${res.totalHealedCount} Pokémon su ${res.healedPlayerIds.length} giocator${res.healedPlayerIds.length === 1 ? 'e' : 'i'}${pokeCenterIncludePcBox ? ' (Box PC incluso)' : ''}${pokeCenterRechargeKeyStone ? ' + Pietrachiave 10/10' : ''}.`;
-          setMasterToast(msg);
+        const res = await runRoomGroupRest(
+          effectiveRewardTargetIds,
+          data.speciesMap,
+          { mode, consumeFood },
+        );
+        if (res.affectedCount > 0) {
+          const msg = `⛺ [Master] Accampamento di Gruppo: riposo applicato${
+            consumeFood
+              ? ` (${res.totalFoodConsumed} razioni Cibo Pokémon consumate)`
+              : ' (senza consumo razioni)'
+          } → ${res.affectedNames.join(', ')}.`;
+          showMasterToast(msg);
           void appendRoomLog('info', msg);
         } else {
-          setMasterToast('Nessun giocatore aggiornato dal Centro Pokémon.');
+          showMasterToast(
+            getLiveError('Nessun partecipante aggiornato.'),
+            'error',
+          );
         }
       } else {
-        const res = applyLocalPokemonCenterHeal({
-          speciesMap: data.speciesMap,
-          includePcBox: pokeCenterIncludePcBox,
-          rechargeKeyStone: pokeCenterRechargeKeyStone,
-        });
-        const msg = `🏥 [Master Locale] ${res.summaryIt}`;
-        setMasterToast(msg);
-        appendCombatLog('info', msg);
+        const res = applyLocalPartyRest(data.speciesMap, { mode, consumeFood });
+        showMasterToast(res.summaryText);
+        appendCombatLog('info', res.summaryText);
       }
-    } finally {
-      setTickBusy(false);
-    }
+    });
+  };
+
+  const handleRunManualNewDayTick = async () => {
+    if (tickBusy) return;
+    await runBusyAction('new-day-tick', async () => {
+      const safeDays = Math.max(
+        1,
+        Math.min(365, Math.trunc(tickOptions.days) || 1),
+      );
+      const opts: ManualNewDayOptions = { ...tickOptions, days: safeDays };
+      setTickBusy(true);
+      try {
+        if (isLive) {
+          if (effectiveTickTargetIds.length === 0) {
+            showMasterToast(
+              'Seleziona almeno un giocatore bersaglio per il Tick Nuovo Giorno.',
+              'error',
+            );
+            return;
+          }
+          const daycareIdsByPlayer: Record<string, string[]> = {};
+          if (opts.advanceDaycare) {
+            for (const pid of effectiveTickTargetIds) {
+              const p = roomParticipants.find((x) => x.playerId === pid);
+              if (!p) continue;
+              const validIds = new Set(
+                [...(p.team ?? []), ...(p.pcBox ?? [])].map(
+                  (pkmn) => pkmn.instanceId,
+                ),
+              );
+              const selected = (liveDaycareByPlayer[pid] ?? []).filter((id) =>
+                validIds.has(id),
+              );
+              if (selected.length > 0) {
+                daycareIdsByPlayer[pid] = selected;
+              }
+            }
+          }
+          const report = await runRoomManualNewDayTick({
+            targetPlayerIds: effectiveTickTargetIds,
+            options: opts,
+            speciesMap: data.speciesMap,
+            itemsMap: data.itemsMap,
+            ...(opts.advanceDaycare && Object.keys(daycareIdsByPlayer).length > 0
+              ? { daycareIdsByPlayer }
+              : {}),
+          });
+          if (report) {
+            const msg = `☀️ [Master] Tick Nuovo Giorno (+${report.daysAdvanced}g) completato per ${effectiveTickTargetIds.length} giocator${effectiveTickTargetIds.length === 1 ? 'e' : 'i'}.`;
+            showMasterToast(msg);
+          } else {
+            showMasterToast(
+              getLiveError(
+                'Impossibile eseguire il Tick Nuovo Giorno nella stanza.',
+              ),
+              'error',
+            );
+          }
+        } else {
+          const validLocalIds = new Set(
+            [...team, ...localBox].map((pkmn) => pkmn.instanceId),
+          );
+          const daycareIds = opts.advanceDaycare
+            ? localDaycareIds.filter((id) => validLocalIds.has(id))
+            : [];
+          const report = runLocalManualNewDayTick({
+            options: opts,
+            speciesMap: data.speciesMap,
+            itemsMap: data.itemsMap,
+            ...(daycareIds.length > 0 ? { daycareIds } : {}),
+          });
+          const msg = `☀️ [Master Locale] Tick Nuovo Giorno (+${report.daysAdvanced}g) completato.`;
+          showMasterToast(msg);
+          appendCombatLog('info', msg);
+        }
+      } finally {
+        setTickBusy(false);
+      }
+    });
   };
 
   const effectiveAwardTargetId =
@@ -1596,105 +1995,167 @@ export function MasterTab({ data }: MasterTabProps) {
   const handleAwardBadge = async () => {
     const trimmed = badgeNameInput.trim();
     if (!trimmed) {
-      setMasterToast('Inserisci il nome della Medaglia da consegnare.');
+      showMasterToast(
+        'Inserisci il nome della Medaglia da consegnare.',
+        'error',
+      );
       return;
     }
-    if (isLive) {
-      const targets = resolveAwardTargetIds();
-      if (targets.length === 0) {
-        setMasterToast('Nessun giocatore destinatario disponibile.');
-        return;
+    await runBusyAction('award-badge', async () => {
+      if (isLive) {
+        const targets = resolveAwardTargetIds();
+        if (targets.length === 0) {
+          showMasterToast('Nessun giocatore destinatario disponibile.', 'error');
+          return;
+        }
+        let okCount = 0;
+        let failCount = 0;
+        let addedCount = 0;
+        for (const pid of targets) {
+          const res = await awardRoomPlayerBadge(pid, trimmed);
+          if (res.ok) {
+            okCount += 1;
+            if (res.added) addedCount += 1;
+          } else {
+            failCount += 1;
+          }
+        }
+        if (okCount === 0) {
+          showMasterToast(
+            getLiveError(`Impossibile consegnare la Medaglia "${trimmed}".`),
+            'error',
+          );
+          return;
+        }
+        const msg =
+          addedCount > 0
+            ? `🏅 [Master] Medaglia "${trimmed}" consegnata a ${addedCount} giocator${addedCount === 1 ? 'e' : 'i'}${failCount > 0 ? ` (${failCount} non riusciti)` : ''}.`
+            : `🏅 Medaglia "${trimmed}" già presente sui destinatari selezionati.`;
+        showMasterToast(msg, failCount > 0 && addedCount === 0 ? 'error' : 'ok');
+        if (failCount === 0) {
+          setBadgeNameInput('');
+        }
+      } else {
+        const res = awardLocalBadge(trimmed);
+        const msg = res.added
+          ? `🏅 [Master Locale] Medaglia "${trimmed}" consegnata a ${localTrainer.name} (totale: ${res.totalBadges}).`
+          : `🏅 ${localTrainer.name} possiede già la Medaglia "${trimmed}".`;
+        showMasterToast(msg);
+        if (res.added) appendCombatLog('info', msg);
+        setBadgeNameInput('');
       }
-      let addedCount = 0;
-      for (const pid of targets) {
-        const res = await awardRoomPlayerBadge(pid, trimmed);
-        if (res.ok && res.added) addedCount += 1;
-      }
-      const msg =
-        addedCount > 0
-          ? `🏅 [Master] Medaglia "${trimmed}" consegnata a ${addedCount} giocator${addedCount === 1 ? 'e' : 'i'}.`
-          : `🏅 Medaglia "${trimmed}" già presente sui destinatari selezionati.`;
-      setMasterToast(msg);
-      if (addedCount > 0) void appendRoomLog('info', msg);
-    } else {
-      const res = awardLocalBadge(trimmed);
-      const msg = res.added
-        ? `🏅 [Master Locale] Medaglia "${trimmed}" consegnata a ${localTrainer.name} (totale: ${res.totalBadges}).`
-        : `🏅 ${localTrainer.name} possiede già la Medaglia "${trimmed}".`;
-      setMasterToast(msg);
-      if (res.added) appendCombatLog('info', msg);
-    }
-    setBadgeNameInput('');
+    });
   };
 
   const handleAwardRibbon = async () => {
     const trimmed = ribbonNameInput.trim();
     if (!trimmed) {
-      setMasterToast('Inserisci il nome del Fiocco Gara da consegnare.');
+      showMasterToast(
+        'Inserisci il nome del Fiocco Gara da consegnare.',
+        'error',
+      );
       return;
     }
-    if (isLive) {
-      const targets = resolveAwardTargetIds();
-      if (targets.length === 0) {
-        setMasterToast('Nessun giocatore destinatario disponibile.');
-        return;
+    await runBusyAction('award-ribbon', async () => {
+      if (isLive) {
+        const targets = resolveAwardTargetIds();
+        if (targets.length === 0) {
+          showMasterToast('Nessun giocatore destinatario disponibile.', 'error');
+          return;
+        }
+        let okCount = 0;
+        let failCount = 0;
+        let addedCount = 0;
+        for (const pid of targets) {
+          const res = await awardRoomPlayerRibbon(pid, trimmed);
+          if (res.ok) {
+            okCount += 1;
+            if (res.added) addedCount += 1;
+          } else {
+            failCount += 1;
+          }
+        }
+        if (okCount === 0) {
+          showMasterToast(
+            getLiveError(`Impossibile consegnare il Fiocco "${trimmed}".`),
+            'error',
+          );
+          return;
+        }
+        const msg =
+          addedCount > 0
+            ? `🎀 [Master] Fiocco "${trimmed}" consegnato a ${addedCount} giocator${addedCount === 1 ? 'e' : 'i'}${failCount > 0 ? ` (${failCount} non riusciti)` : ''}.`
+            : `🎀 Fiocco "${trimmed}" già presente sui destinatari selezionati.`;
+        showMasterToast(msg, failCount > 0 && addedCount === 0 ? 'error' : 'ok');
+        if (failCount === 0) {
+          setRibbonNameInput('');
+        }
+      } else {
+        const res = awardLocalRibbon(trimmed);
+        const msg = res.added
+          ? `🎀 [Master Locale] Fiocco "${trimmed}" consegnato a ${localTrainer.name} (totale: ${res.totalRibbons}).`
+          : `🎀 ${localTrainer.name} possiede già il Fiocco "${trimmed}".`;
+        showMasterToast(msg);
+        if (res.added) appendCombatLog('info', msg);
+        setRibbonNameInput('');
       }
-      let addedCount = 0;
-      for (const pid of targets) {
-        const res = await awardRoomPlayerRibbon(pid, trimmed);
-        if (res.ok && res.added) addedCount += 1;
-      }
-      const msg =
-        addedCount > 0
-          ? `🎀 [Master] Fiocco "${trimmed}" consegnato a ${addedCount} giocator${addedCount === 1 ? 'e' : 'i'}.`
-          : `🎀 Fiocco "${trimmed}" già presente sui destinatari selezionati.`;
-      setMasterToast(msg);
-      if (addedCount > 0) void appendRoomLog('info', msg);
-    } else {
-      const res = awardLocalRibbon(trimmed);
-      const msg = res.added
-        ? `🎀 [Master Locale] Fiocco "${trimmed}" consegnato a ${localTrainer.name} (totale: ${res.totalRibbons}).`
-        : `🎀 ${localTrainer.name} possiede già il Fiocco "${trimmed}".`;
-      setMasterToast(msg);
-      if (res.added) appendCombatLog('info', msg);
-    }
-    setRibbonNameInput('');
+    });
   };
 
   const handleAwardEgg = async () => {
     const label = eggLabelInput.trim() || 'Uovo Misterioso';
     const totalDays = Math.max(1, Math.min(99, Math.trunc(eggDaysInput) || 5));
-    const speciesId = eggSpeciesId.trim() || undefined;
-    const eggInput = { label, totalDays, ...(speciesId ? { speciesId } : {}) };
-    if (isLive) {
-      const targets = resolveAwardTargetIds();
-      if (targets.length === 0) {
-        setMasterToast('Nessun giocatore destinatario disponibile.');
-        return;
+    const speciesIdVal = eggSpeciesId.trim() || undefined;
+    const eggInput = {
+      label,
+      totalDays,
+      ...(speciesIdVal ? { speciesId: speciesIdVal } : {}),
+    };
+    await runBusyAction('award-egg', async () => {
+      if (isLive) {
+        const targets = resolveAwardTargetIds();
+        if (targets.length === 0) {
+          showMasterToast('Nessun giocatore destinatario disponibile.', 'error');
+          return;
+        }
+        let addedCount = 0;
+        let failCount = 0;
+        for (const pid of targets) {
+          const res = await addRoomEgg(pid, eggInput);
+          if (res) addedCount += 1;
+          else failCount += 1;
+        }
+        if (addedCount === 0) {
+          showMasterToast(
+            getLiveError(`Impossibile consegnare "${label}".`),
+            'error',
+          );
+          return;
+        }
+        const msg = `🥚 [Master] "${label}" (${totalDays}g alla schiusa) consegnato a ${addedCount} giocator${addedCount === 1 ? 'e' : 'i'}${failCount > 0 ? ` (${failCount} non riusciti)` : ''}.`;
+        showMasterToast(msg);
+        void appendRoomLog('info', msg);
+        if (failCount === 0) {
+          setEggLabelInput('Uovo Misterioso');
+          setEggSpeciesId('');
+          setEggDaysInput(5);
+        }
+      } else {
+        addLocalEgg(eggInput);
+        const msg = `🥚 [Master Locale] "${label}" (${totalDays}g alla schiusa) consegnato a ${localTrainer.name}.`;
+        showMasterToast(msg);
+        appendCombatLog('info', msg);
+        setEggLabelInput('Uovo Misterioso');
+        setEggSpeciesId('');
+        setEggDaysInput(5);
       }
-      let addedCount = 0;
-      for (const pid of targets) {
-        const res = await addRoomEgg(pid, eggInput);
-        if (res) addedCount += 1;
-      }
-      const msg = `🥚 [Master] "${label}" (${totalDays}g alla schiusa) consegnato a ${addedCount} giocator${addedCount === 1 ? 'e' : 'i'}.`;
-      setMasterToast(msg);
-      if (addedCount > 0) void appendRoomLog('info', msg);
-    } else {
-      addLocalEgg(eggInput);
-      const msg = `🥚 [Master Locale] "${label}" (${totalDays}g alla schiusa) consegnato a ${localTrainer.name}.`;
-      setMasterToast(msg);
-      appendCombatLog('info', msg);
-    }
-    setEggLabelInput('Uovo Misterioso');
-    setEggSpeciesId('');
-    setEggDaysInput(5);
+    });
   };
 
   const handleStartExtendedCheck = async () => {
     const title = extTitle.trim();
     if (!title) {
-      setMasterToast('Inserisci un titolo per la Prova Estesa.');
+      showMasterToast('Inserisci un titolo per la Prova Estesa.', 'error');
       return;
     }
     const targetSuccesses = Math.max(
@@ -1704,7 +2165,7 @@ export function MasterTab({ data }: MasterTabProps) {
     const parsedMaxRounds = Number.parseInt(extMaxRounds.trim(), 10);
     const maxRounds =
       Number.isFinite(parsedMaxRounds) && parsedMaxRounds > 0
-        ? parsedMaxRounds
+        ? Math.max(1, Math.min(50, parsedMaxRounds))
         : undefined;
     const payload = {
       title,
@@ -1718,70 +2179,98 @@ export function MasterTab({ data }: MasterTabProps) {
         ? { suggestedSkill: extSuggestedSkill.trim() }
         : {}),
     };
-    if (isLive) {
-      const created = await startRoomExtendedCheck(payload);
-      if (created) {
+    await runBusyAction('ext-start', async () => {
+      if (isLive) {
+        const created = await startRoomExtendedCheck(payload);
+        if (!created) {
+          showMasterToast(
+            getLiveError('Impossibile avviare la Prova Estesa nella stanza.'),
+            'error',
+          );
+          return;
+        }
         const msg = `🏁 [Master] Prova Estesa avviata: "${created.title}" (0/${created.targetSuccesses} successi).`;
-        setMasterToast(msg);
-        void appendRoomLog('info', msg);
+        showMasterToast(msg);
+      } else {
+        const created = startLocalExtendedCheck(payload);
+        const msg = `🏁 [Master Locale] Prova Estesa avviata: "${created.title}" (0/${created.targetSuccesses} successi).`;
+        showMasterToast(msg);
+        appendCombatLog('info', msg);
       }
-    } else {
-      const created = startLocalExtendedCheck(payload);
-      const msg = `🏁 [Master Locale] Prova Estesa avviata: "${created.title}" (0/${created.targetSuccesses} successi).`;
-      setMasterToast(msg);
-      appendCombatLog('info', msg);
-    }
-    setExtTitle('');
-    setExtDescription('');
-    setExtMaxRounds('');
-    setExtSuggestedAttr('');
-    setExtSuggestedSkill('');
+      setExtTitle('');
+      setExtDescription('');
+      setExtMaxRounds('');
+      setExtSuggestedAttr('');
+      setExtSuggestedSkill('');
+    });
   };
 
   const handleAdvanceExtendedCheckRound = async () => {
-    if (isLive) {
-      const next = await advanceRoomExtendedCheckRound();
-      if (next) {
-        setMasterToast(
+    await runBusyAction('ext-round', async () => {
+      if (isLive) {
+        const next = await advanceRoomExtendedCheckRound();
+        if (!next) {
+          showMasterToast(
+            getLiveError('Impossibile avanzare il round della Prova Estesa.'),
+            'error',
+          );
+          return;
+        }
+        showMasterToast(
           `🏁 Prova Estesa "${next.title}": Round ${next.currentRound}${next.maxRounds ? `/${next.maxRounds}` : ''}.`,
         );
+      } else {
+        const next = advanceLocalExtendedCheckRound();
+        if (next) {
+          showMasterToast(
+            `🏁 Prova Estesa "${next.title}": Round ${next.currentRound}${next.maxRounds ? `/${next.maxRounds}` : ''}.`,
+          );
+        }
       }
-    } else {
-      const next = advanceLocalExtendedCheckRound();
-      if (next) {
-        setMasterToast(
-          `🏁 Prova Estesa "${next.title}": Round ${next.currentRound}${next.maxRounds ? `/${next.maxRounds}` : ''}.`,
-        );
-      }
-    }
+    });
   };
 
   const handleCloseExtendedCheck = async (status: 'succeeded' | 'failed') => {
     const label = status === 'succeeded' ? 'RIUSCITA ✅' : 'FALLITA ❌';
-    if (isLive) {
-      const next = await closeRoomExtendedCheck(status);
-      if (next) {
+    await runBusyAction('ext-close', async () => {
+      if (isLive) {
+        const next = await closeRoomExtendedCheck(status);
+        if (!next) {
+          showMasterToast(
+            getLiveError('Impossibile chiudere la Prova Estesa.'),
+            'error',
+          );
+          return;
+        }
         const msg = `🏁 [Master] Prova Estesa "${next.title}" chiusa come ${label} (${next.currentSuccesses}/${next.targetSuccesses}).`;
-        setMasterToast(msg);
-        void appendRoomLog('info', msg);
+        showMasterToast(msg);
+      } else {
+        const next = closeLocalExtendedCheck(status);
+        if (next) {
+          const msg = `🏁 [Master Locale] Prova Estesa "${next.title}" chiusa come ${label} (${next.currentSuccesses}/${next.targetSuccesses}).`;
+          showMasterToast(msg);
+          appendCombatLog('info', msg);
+        }
       }
-    } else {
-      const next = closeLocalExtendedCheck(status);
-      if (next) {
-        const msg = `🏁 [Master Locale] Prova Estesa "${next.title}" chiusa come ${label} (${next.currentSuccesses}/${next.targetSuccesses}).`;
-        setMasterToast(msg);
-        appendCombatLog('info', msg);
-      }
-    }
+    });
   };
 
   const handleClearExtendedCheck = async () => {
-    if (isLive) {
-      await clearRoomExtendedCheck();
-    } else {
-      clearLocalExtendedCheck();
-    }
-    setMasterToast('🏁 Prova Estesa rimossa.');
+    await runBusyAction('ext-clear', async () => {
+      if (isLive) {
+        const ok = await clearRoomExtendedCheck();
+        if (!ok) {
+          showMasterToast(
+            getLiveError('Impossibile rimuovere la Prova Estesa.'),
+            'error',
+          );
+          return;
+        }
+      } else {
+        clearLocalExtendedCheck();
+      }
+      showMasterToast('🏁 Prova Estesa rimossa.');
+    });
   };
 
   const effectivePinnedSummary =
@@ -1790,67 +2279,87 @@ export function MasterTab({ data }: MasterTabProps) {
   const persistCampaignJournal = async (
     nextJournal: CampaignJournalState,
     toastLabel?: string,
-  ) => {
+  ): Promise<boolean> => {
     const payload: CampaignJournalState = {
       ...nextJournal,
       updatedAt: Date.now(),
     };
     if (isLive) {
-      await saveRoomCampaignJournal(payload);
+      const saved = await saveRoomCampaignJournal(payload);
+      if (!saved) {
+        showMasterToast(
+          getLiveError('Impossibile salvare il Diario nella Stanza Live.'),
+          'error',
+        );
+        return false;
+      }
     } else {
       saveLocalCampaignJournal(payload);
     }
     if (toastLabel) {
-      setMasterToast(toastLabel);
+      showMasterToast(toastLabel);
     }
+    return true;
   };
 
   const handleSavePinnedSummary = async () => {
-    await persistCampaignJournal(
-      {
-        ...activeCampaignJournal,
-        pinnedSummary: effectivePinnedSummary.trim(),
-      },
-      '📖 Bacheca di sessione salvata e sincronizzata.',
-    );
-    setPinnedDraft(null);
+    await runBusyAction('journal-pinned', async () => {
+      const ok = await persistCampaignJournal(
+        {
+          ...activeCampaignJournal,
+          pinnedSummary: effectivePinnedSummary.trim(),
+        },
+        '📖 Bacheca di sessione salvata e sincronizzata.',
+      );
+      if (ok) {
+        setPinnedDraft(null);
+      }
+    });
   };
 
   const handleAddObjective = async () => {
     const text = newObjectiveText.trim();
     if (!text) return;
-    const obj: CampaignObjective = {
-      id: `obj-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      text,
-      completed: false,
-    };
-    await persistCampaignJournal(
-      {
-        ...activeCampaignJournal,
-        objectives: [...activeCampaignJournal.objectives, obj],
-      },
-      `📌 Obiettivo aggiunto: "${text}".`,
-    );
-    setNewObjectiveText('');
+    await runBusyAction('journal-obj-add', async () => {
+      const obj: CampaignObjective = {
+        id: `obj-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        text,
+        completed: false,
+      };
+      const ok = await persistCampaignJournal(
+        {
+          ...activeCampaignJournal,
+          objectives: [...activeCampaignJournal.objectives, obj],
+        },
+        `📌 Obiettivo aggiunto: "${text}".`,
+      );
+      if (ok) {
+        setNewObjectiveText('');
+      }
+    });
   };
 
   const handleToggleObjective = async (objectiveId: string) => {
-    const nextObjectives = activeCampaignJournal.objectives.map((o) =>
-      o.id === objectiveId ? { ...o, completed: !o.completed } : o,
-    );
-    await persistCampaignJournal({
-      ...activeCampaignJournal,
-      objectives: nextObjectives,
+    await runBusyAction(`journal-obj-toggle:${objectiveId}`, async () => {
+      const nextObjectives = activeCampaignJournal.objectives.map((o) =>
+        o.id === objectiveId ? { ...o, completed: !o.completed } : o,
+      );
+      await persistCampaignJournal({
+        ...activeCampaignJournal,
+        objectives: nextObjectives,
+      });
     });
   };
 
   const handleRemoveObjective = async (objectiveId: string) => {
-    const nextObjectives = activeCampaignJournal.objectives.filter(
-      (o) => o.id !== objectiveId,
-    );
-    await persistCampaignJournal({
-      ...activeCampaignJournal,
-      objectives: nextObjectives,
+    await runBusyAction(`journal-obj-del:${objectiveId}`, async () => {
+      const nextObjectives = activeCampaignJournal.objectives.filter(
+        (o) => o.id !== objectiveId,
+      );
+      await persistCampaignJournal({
+        ...activeCampaignJournal,
+        objectives: nextObjectives,
+      });
     });
   };
 
@@ -1858,38 +2367,47 @@ export function MasterTab({ data }: MasterTabProps) {
     const title = newEntryTitle.trim();
     const body = newEntryBody.trim();
     if (!title && !body) {
-      setMasterToast('Inserisci almeno un titolo o un testo per la voce.');
+      showMasterToast(
+        'Inserisci almeno un titolo o un testo per la voce.',
+        'error',
+      );
       return;
     }
-    const entry: CampaignJournalEntry = {
-      id: `jrn-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      title: title || 'Nota di sessione',
-      body,
-      category: newEntryCategory,
-      updatedAt: Date.now(),
-    };
-    await persistCampaignJournal(
-      {
-        ...activeCampaignJournal,
-        entries: [entry, ...activeCampaignJournal.entries],
-      },
-      `📖 Voce "${entry.title}" salvata nel Diario.`,
-    );
-    setNewEntryTitle('');
-    setNewEntryBody('');
+    await runBusyAction('journal-entry-add', async () => {
+      const entry: CampaignJournalEntry = {
+        id: `jrn-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        title: title || 'Nota di sessione',
+        body,
+        category: newEntryCategory,
+        updatedAt: Date.now(),
+      };
+      const ok = await persistCampaignJournal(
+        {
+          ...activeCampaignJournal,
+          entries: [entry, ...activeCampaignJournal.entries],
+        },
+        `📖 Voce "${entry.title}" salvata nel Diario.`,
+      );
+      if (ok) {
+        setNewEntryTitle('');
+        setNewEntryBody('');
+      }
+    });
   };
 
   const handleRemoveJournalEntry = async (entryId: string) => {
-    const nextEntries = activeCampaignJournal.entries.filter(
-      (e) => e.id !== entryId,
-    );
-    await persistCampaignJournal(
-      {
-        ...activeCampaignJournal,
-        entries: nextEntries,
-      },
-      '📖 Voce rimossa dal Diario.',
-    );
+    await runBusyAction(`journal-entry-del:${entryId}`, async () => {
+      const nextEntries = activeCampaignJournal.entries.filter(
+        (e) => e.id !== entryId,
+      );
+      await persistCampaignJournal(
+        {
+          ...activeCampaignJournal,
+          entries: nextEntries,
+        },
+        '📖 Voce rimossa dal Diario.',
+      );
+    });
   };
 
   const handleExportRoomSnapshot = () => {
@@ -1912,13 +2430,13 @@ export function MasterTab({ data }: MasterTabProps) {
     document.body.appendChild(a);
     a.click();
     a.remove();
-    URL.revokeObjectURL(url);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     const playersCount = Object.keys(roomDoc.players ?? {}).length;
-    const wildCount = roomDoc.wildRoster?.length ?? 0;
-    const npcCount = roomDoc.npcRoster?.length ?? 0;
+    const wildCount = (roomDoc.wildRoster ?? []).length;
+    const npcCount = (roomDoc.npcRoster ?? []).length;
     const msg = `💾 Snapshot scaricato (${filename}): ${playersCount} giocator${playersCount === 1 ? 'e' : 'i'}, ${wildCount} selvatici, ${npcCount} PNG.`;
     setSnapshotStatusMsg({ kind: 'ok', text: msg });
-    setMasterToast(msg);
+    showMasterToast(msg);
   };
 
   const handleSelectSnapshotFile = (
@@ -1926,44 +2444,58 @@ export function MasterTab({ data }: MasterTabProps) {
   ) => {
     const file = event.target.files?.[0];
     event.target.value = '';
-    if (!file) return;
+    if (!file || !liveScopeKey) return;
+    const scopeAtStart = liveScopeKey;
     const reader = new FileReader();
     reader.onload = () => {
+      if (
+        useRoomStore.getState().roomCode !== scopeAtStart ||
+        useRoomStore.getState().role !== 'master'
+      ) {
+        return;
+      }
       const rawJson = typeof reader.result === 'string' ? reader.result : '';
       const parsed = parseLiveRoomSnapshotJson(rawJson);
       if (!parsed.ok) {
-        setPendingSnapshot(null);
-        setSnapshotStatusMsg({ kind: 'error', text: parsed.error });
+        setPendingSnapshot(null, scopeAtStart);
+        setSnapshotStatusMsg({ kind: 'error', text: parsed.error }, scopeAtStart);
         return;
       }
-      setSnapshotStatusMsg(null);
-      setPendingSnapshot({ rawJson, snapshot: parsed.snapshot });
+      setSnapshotStatusMsg(null, scopeAtStart);
+      setPendingSnapshot({ rawJson, snapshot: parsed.snapshot }, scopeAtStart);
     };
     reader.onerror = () => {
-      setPendingSnapshot(null);
-      setSnapshotStatusMsg({
-        kind: 'error',
-        text: 'Errore nella lettura del file selezionato.',
-      });
+      setPendingSnapshot(null, scopeAtStart);
+      setSnapshotStatusMsg(
+        {
+          kind: 'error',
+          text: 'Errore nella lettura del file selezionato.',
+        },
+        scopeAtStart,
+      );
     };
     reader.readAsText(file);
   };
 
   const handleConfirmRestoreSnapshot = async () => {
     if (!pendingSnapshot || snapshotRestoring) return;
+    const scopeAtStart = liveScopeKey;
     setSnapshotRestoring(true);
     try {
       const res = await restoreRoomFromSnapshot(pendingSnapshot.rawJson);
       if (res.ok) {
         const msg = `✅ Ripristinati ${res.playersRestoredCount} giocatori e tutti i dati di campagna!`;
-        setSnapshotStatusMsg({ kind: 'ok', text: msg });
-        setMasterToast(msg);
-        setPendingSnapshot(null);
+        setSnapshotStatusMsg({ kind: 'ok', text: msg }, scopeAtStart);
+        showMasterToast(msg);
+        setPendingSnapshot(null, scopeAtStart);
       } else {
-        setSnapshotStatusMsg({
-          kind: 'error',
-          text: res.error ?? 'Ripristino snapshot fallito.',
-        });
+        setSnapshotStatusMsg(
+          {
+            kind: 'error',
+            text: res.error ?? 'Ripristino snapshot fallito.',
+          },
+          scopeAtStart,
+        );
       }
     } finally {
       setSnapshotRestoring(false);
@@ -1985,24 +2517,31 @@ export function MasterTab({ data }: MasterTabProps) {
   };
 
   const handleToggleLockPokedex = async () => {
-    const nextLocked = !lockManualPokedexAdd;
-    if (isLive) {
-      await patchRoomMasterBattleOptions({ lockManualPokedexAdd: nextLocked });
-    } else {
-      patchMasterBattleOptions({ lockManualPokedexAdd: nextLocked });
-    }
-    setMasterToast(
-      nextLocked
-        ? '🔒 Aggiunta manuale dal Pokédex bloccata per i Giocatori.'
-        : '🔓 Aggiunta manuale dal Pokédex nuovamente consentita ai Giocatori.',
-    );
+    await runBusyAction('toggle-pokedex-lock', async () => {
+      const nextLocked = !lockManualPokedexAdd;
+      if (isLive) {
+        const ok = await patchRoomMasterBattleOptions({
+          lockManualPokedexAdd: nextLocked,
+        });
+        if (!ok) {
+          showMasterToast(
+            getLiveError('Impossibile aggiornare il blocco del Pokédex.'),
+            'error',
+          );
+          return;
+        }
+      } else {
+        patchMasterBattleOptions({ lockManualPokedexAdd: nextLocked });
+      }
+      showMasterToast(
+        nextLocked
+          ? '🔒 Aggiunta manuale dal Pokédex bloccata per i Giocatori.'
+          : '🔓 Aggiunta manuale dal Pokédex nuovamente consentita ai Giocatori.',
+      );
+    });
   };
 
-  const liveGiftCandidates = isLive
-    ? roomParticipants.filter((p) => p.role !== 'master').length > 0
-      ? roomParticipants
-      : roomParticipants
-    : [];
+  const liveGiftCandidates = isLive ? roomParticipants : [];
 
   const resolvedGiftTargetPlayer = isLive
     ? (liveGiftCandidates.find((p) => p.playerId === giftTargetPlayerId) ??
@@ -2012,7 +2551,7 @@ export function MasterTab({ data }: MasterTabProps) {
     : null;
 
   const giftTargetTeamLength = isLive
-    ? (resolvedGiftTargetPlayer?.team.length ?? 0)
+    ? (resolvedGiftTargetPlayer?.team ?? []).length
     : team.length;
   const giftWillGoToPc = giftTargetTeamLength >= 6;
 
@@ -2028,10 +2567,14 @@ export function MasterTab({ data }: MasterTabProps) {
         isWild: false,
       });
       const source = giftSourceLabel.trim() || undefined;
+      const giftRankName = (RANK_CONFIGS[giftRank] ?? RANK_CONFIGS.starter).nameIt;
 
       if (isLive) {
         if (!resolvedGiftTargetPlayer) {
-          setMasterToast('Nessun giocatore disponibile nella Stanza Live.');
+          showMasterToast(
+            'Nessun giocatore disponibile nella Stanza Live.',
+            'error',
+          );
           return;
         }
         const res = await giftRoomPokemonToPlayer(
@@ -2042,19 +2585,22 @@ export function MasterTab({ data }: MasterTabProps) {
         if (res.ok) {
           const destText =
             res.destination === 'sent_to_pc' ? 'nel Box PC' : 'in Squadra';
-          setMasterToast(
-            `🎁 ${pkmn.nickname} (${RANK_CONFIGS[giftRank].nameIt}) consegnato a ${resolvedGiftTargetPlayer.trainerName} (${destText})!`,
+          showMasterToast(
+            `🎁 ${pkmn.nickname} (${giftRankName}) consegnato a ${resolvedGiftTargetPlayer.trainerName} (${destText})!`,
           );
           setGiftNickname('');
         } else {
-          setMasterToast(res.reason ?? 'Consegna Pokémon non riuscita.');
+          showMasterToast(
+            res.reason ?? 'Consegna Pokémon non riuscita.',
+            'error',
+          );
         }
       } else {
         const res = giftLocalPokemon(pkmn, source);
         const destText =
           res.destination === 'sent_to_pc' ? 'nel Box PC' : 'in Squadra';
-        setMasterToast(
-          `🎁 ${pkmn.nickname} (${RANK_CONFIGS[giftRank].nameIt}) aggiunto alla Sessione Locale (${destText})!`,
+        showMasterToast(
+          `🎁 ${pkmn.nickname} (${giftRankName}) aggiunto alla Sessione Locale (${destText})!`,
         );
         setGiftNickname('');
       }
@@ -2068,7 +2614,7 @@ export function MasterTab({ data }: MasterTabProps) {
     setNpcName(npc.name);
     setNpcTitle(npc.title);
     setNpcRank(npc.rank);
-    setNpcDraftTeam(npc.team);
+    setNpcDraftTeam(npc.team ?? []);
     setNpcSubTab('editor');
   };
 
@@ -2080,20 +2626,28 @@ export function MasterTab({ data }: MasterTabProps) {
     setNpcDraftTeam([]);
   };
 
-  const handleSaveNpcEditor = () => {
+  const handleSaveNpcEditor = async () => {
     const name = npcName.trim() || 'Allenatore PNG';
     const title = npcTitle.trim() || 'PNG';
-    const teamToSave: PokemonInstance[] =
-      npcDraftTeam.length > 0
-        ? npcDraftTeam
-        : [
-            {
-              ...preview,
-              instanceId: `npc-pkmn-${Date.now()}`,
-              nickname: `${preview.nickname} (${name})`,
-              specialWildTag: 'uncatchable',
-            },
-          ];
+    let teamToSave: PokemonInstance[];
+    if (npcDraftTeam.length > 0) {
+      teamToSave = npcDraftTeam;
+    } else if (preview) {
+      teamToSave = [
+        {
+          ...preview,
+          instanceId: `npc-pkmn-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          nickname: `${preview.nickname} (${name})`,
+          specialWildTag: 'uncatchable',
+        },
+      ];
+    } else {
+      showMasterToast(
+        'Aggiungi almeno un Pokémon alla squadra PNG prima di salvare.',
+        'error',
+      );
+      return;
+    }
     const npcPayload: NpcTrainer = {
       id:
         editingNpcId ??
@@ -2103,20 +2657,32 @@ export function MasterTab({ data }: MasterTabProps) {
       rank: npcRank,
       team: teamToSave,
     };
-    if (isLive) void saveRoomNpcTrainer(npcPayload);
-    else saveNpcTrainer(npcPayload);
-    setMasterToast(
-      editingNpcId
-        ? `👑 PNG ${title} ${name} aggiornato (${teamToSave.length} Pokémon)!`
-        : `👑 PNG ${title} ${name} creato con ${teamToSave.length} Pokémon!`,
-    );
-    handleResetNpcEditor();
-    setNpcSubTab('roster');
+    await runBusyAction('npc-save', async () => {
+      if (isLive) {
+        const ok = await saveRoomNpcTrainer(npcPayload);
+        if (!ok) {
+          showMasterToast(
+            getLiveError(`Impossibile salvare il PNG ${name}.`),
+            'error',
+          );
+          return;
+        }
+      } else {
+        saveNpcTrainer(npcPayload);
+      }
+      showMasterToast(
+        editingNpcId
+          ? `👑 PNG ${title} ${name} aggiornato (${teamToSave.length} Pokémon)!`
+          : `👑 PNG ${title} ${name} creato con ${teamToSave.length} Pokémon!`,
+      );
+      handleResetNpcEditor();
+      setNpcSubTab('roster');
+    });
   };
 
   const inspectedPlayer =
     inspectorTarget && isLive && roomDoc
-      ? (roomDoc.players[inspectorTarget.playerId] ?? null)
+      ? (roomDoc.players?.[inspectorTarget.playerId] ?? null)
       : null;
 
   return (
@@ -2208,11 +2774,24 @@ export function MasterTab({ data }: MasterTabProps) {
               {isLive && roomDoc && (
                 <button
                   type="button"
+                  disabled={isActionBusy('toggle-hide-enemy')}
                   aria-pressed={roomDoc.hideEnemyDetails}
-                  onClick={() =>
-                    void setRoomHideEnemyDetails(!roomDoc.hideEnemyDetails)
-                  }
-                  className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-semibold transition-colors ${
+                  onClick={() => {
+                    void runBusyAction('toggle-hide-enemy', async () => {
+                      const ok = await setRoomHideEnemyDetails(
+                        !roomDoc.hideEnemyDetails,
+                      );
+                      if (!ok) {
+                        showMasterToast(
+                          getLiveError(
+                            'Impossibile aggiornare la visibilità dei nemici.',
+                          ),
+                          'error',
+                        );
+                      }
+                    });
+                  }}
+                  className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-semibold transition-colors disabled:opacity-50 ${
                     roomDoc.hideEnemyDetails
                       ? 'border-[var(--pr-accent-violet)]/60 bg-purple-500/15 text-[var(--pr-accent-violet)]'
                       : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]'
@@ -2254,19 +2833,32 @@ export function MasterTab({ data }: MasterTabProps) {
 
       {masterToast && (
         <div
-          role="status"
-          className="flex items-center justify-between gap-2 rounded-xl border border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-surface)] px-3.5 py-2.5 text-xs font-semibold text-[var(--pr-text)] shadow-sm"
+          role={masterToast.kind === 'error' ? 'alert' : 'status'}
+          className={`flex items-center justify-between gap-2 rounded-xl border bg-[var(--pr-surface)] px-3.5 py-2.5 text-xs font-semibold text-[var(--pr-text)] shadow-sm ${
+            masterToast.kind === 'error'
+              ? 'border-[var(--pr-accent-crimson)]/60'
+              : 'border-[var(--pr-accent-emerald)]/50'
+          }`}
           style={{
             backgroundColor:
-              'color-mix(in oklab, var(--pr-accent-emerald) 14%, var(--pr-surface))',
+              masterToast.kind === 'error'
+                ? 'color-mix(in oklab, var(--pr-accent-crimson) 14%, var(--pr-surface))'
+                : 'color-mix(in oklab, var(--pr-accent-emerald) 14%, var(--pr-surface))',
           }}
         >
           <span className="flex items-center gap-2">
-            <CheckCircle2
-              className="h-4 w-4 shrink-0 text-[var(--pr-accent-emerald)]"
-              aria-hidden="true"
-            />
-            <span>{masterToast}</span>
+            {masterToast.kind === 'error' ? (
+              <AlertCircle
+                className="h-4 w-4 shrink-0 text-[var(--pr-accent-crimson)]"
+                aria-hidden="true"
+              />
+            ) : (
+              <CheckCircle2
+                className="h-4 w-4 shrink-0 text-[var(--pr-accent-emerald)]"
+                aria-hidden="true"
+              />
+            )}
+            <span>{masterToast.text}</span>
           </span>
           <button
             type="button"
@@ -2357,26 +2949,46 @@ export function MasterTab({ data }: MasterTabProps) {
                   ['extended', 'Prove Estese'],
                   ['journal', 'Diario Condiviso'],
                 ] as const
-              ).map(([tabId, label]) => (
-                <button
-                  key={tabId}
-                  type="button"
-                  role="tab"
-                  aria-selected={sceneSubTab === tabId}
-                  onClick={() => setSceneSubTab(tabId)}
-                  className={`rounded-full border px-3.5 py-1.5 text-xs font-bold transition-colors ${
-                    sceneSubTab === tabId
-                      ? 'border-[var(--pr-accent-gold)] bg-amber-500/15 text-[var(--pr-accent-gold)]'
-                      : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]'
-                  }`}
-                >
-                  {label}
-                </button>
-              ))}
+              ).map(([tabId, label]) => {
+                const selected = sceneSubTab === tabId;
+                return (
+                  <button
+                    key={tabId}
+                    id={`${tabIdPrefix}-scene-tab-${tabId}`}
+                    type="button"
+                    role="tab"
+                    aria-selected={selected}
+                    aria-controls={`${tabIdPrefix}-scene-panel-${tabId}`}
+                    tabIndex={selected ? 0 : -1}
+                    onKeyDown={(e) =>
+                      handleTabListKeyDown(
+                        e,
+                        'scene',
+                        ['clock', 'extended', 'journal'] as const,
+                        tabId,
+                        setSceneSubTab,
+                      )
+                    }
+                    onClick={() => setSceneSubTab(tabId)}
+                    className={`rounded-full border px-3.5 py-1.5 text-xs font-bold transition-colors ${
+                      selected
+                        ? 'border-[var(--pr-accent-gold)] bg-amber-500/15 text-[var(--pr-accent-gold)]'
+                        : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                );
+              })}
             </div>
 
             {sceneSubTab === 'clock' && (
-              <div className="space-y-4">
+              <div
+                role="tabpanel"
+                id={`${tabIdPrefix}-scene-panel-clock`}
+                aria-labelledby={`${tabIdPrefix}-scene-tab-clock`}
+                className="space-y-4"
+              >
       {/* Blocco 3 (alpha-1.1.S): Stato Scena, Ambiente Condiviso & Riposo di Gruppo */}
       <section
         aria-label="Stato Scena, Ambiente Condiviso e Riposo di Gruppo"
@@ -2452,7 +3064,7 @@ export function MasterTab({ data }: MasterTabProps) {
               <div className="flex items-center gap-1">
                 <button
                   type="button"
-                  disabled={activeSceneClock.day <= 1}
+                  disabled={activeSceneClock.day <= 1 || isActionBusy('scene-clock')}
                   onClick={() =>
                     void handleUpdateSceneClock({
                       ...activeSceneClock,
@@ -2468,8 +3080,9 @@ export function MasterTab({ data }: MasterTabProps) {
                 </span>
                 <button
                   type="button"
+                  disabled={isActionBusy('scene-clock')}
                   onClick={() => handleAdvanceSceneAction('next-day')}
-                  className="font-mono-num rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-0.5 text-[11px] font-bold text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)]"
+                  className="font-mono-num rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-0.5 text-[11px] font-bold text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] disabled:opacity-40"
                 >
                   +1g
                 </button>
@@ -2479,15 +3092,17 @@ export function MasterTab({ data }: MasterTabProps) {
             <div className="flex flex-wrap gap-1.5">
               <button
                 type="button"
+                disabled={isActionBusy('scene-clock')}
                 onClick={() => handleAdvanceSceneAction('next-scene')}
-                className="rounded-lg border border-sky-500/40 bg-sky-500/15 px-2.5 py-1.5 text-xs font-bold text-[var(--pr-accent-sky)] hover:bg-sky-500/25"
+                className="rounded-lg border border-sky-500/40 bg-sky-500/15 px-2.5 py-1.5 text-xs font-bold text-[var(--pr-accent-sky)] hover:bg-sky-500/25 disabled:opacity-40"
               >
                 Avanza Scena (+1)
               </button>
               <button
                 type="button"
+                disabled={isActionBusy('scene-clock')}
                 onClick={() => handleAdvanceSceneAction('toggle-time')}
-                className="rounded-lg border border-indigo-400/40 bg-indigo-500/15 px-2.5 py-1.5 text-xs font-bold text-[var(--pr-accent-violet)] hover:bg-indigo-500/25"
+                className="rounded-lg border border-indigo-400/40 bg-indigo-500/15 px-2.5 py-1.5 text-xs font-bold text-[var(--pr-accent-violet)] hover:bg-indigo-500/25 disabled:opacity-40"
               >
                 {activeSceneClock.timeOfDay === 'day'
                   ? 'Passa a Notte'
@@ -2495,8 +3110,9 @@ export function MasterTab({ data }: MasterTabProps) {
               </button>
               <button
                 type="button"
+                disabled={isActionBusy('scene-clock')}
                 onClick={() => handleAdvanceSceneAction('next-day')}
-                className="rounded-lg border border-amber-500/40 bg-amber-500/15 px-2.5 py-1.5 text-xs font-bold text-[var(--pr-accent-gold)] hover:bg-amber-500/25"
+                className="rounded-lg border border-amber-500/40 bg-amber-500/15 px-2.5 py-1.5 text-xs font-bold text-[var(--pr-accent-gold)] hover:bg-amber-500/25 disabled:opacity-40"
               >
                 Nuovo Giorno
               </button>
@@ -2514,6 +3130,7 @@ export function MasterTab({ data }: MasterTabProps) {
                       <button
                         key={tod}
                         type="button"
+                        disabled={isActionBusy('scene-clock')}
                         aria-pressed={active}
                         onClick={() =>
                           void handleUpdateSceneClock(
@@ -2522,7 +3139,7 @@ export function MasterTab({ data }: MasterTabProps) {
                             `Fascia oraria → ${TIME_OF_DAY_LABELS_IT[tod]}`,
                           )
                         }
-                        className={`inline-flex items-center justify-center gap-1 rounded-lg border px-2 py-1.5 text-xs font-semibold transition-colors ${
+                        className={`inline-flex items-center justify-center gap-1 rounded-lg border px-2 py-1.5 text-xs font-semibold transition-colors disabled:opacity-40 ${
                           active
                             ? 'border-amber-400/60 bg-amber-500/20 text-[var(--pr-accent-gold)]'
                             : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)]'
@@ -2552,6 +3169,7 @@ export function MasterTab({ data }: MasterTabProps) {
                         <button
                           key={env}
                           type="button"
+                          disabled={isActionBusy('scene-clock')}
                           aria-pressed={active}
                           onClick={() =>
                             void handleUpdateSceneClock({
@@ -2559,7 +3177,7 @@ export function MasterTab({ data }: MasterTabProps) {
                               environment: env,
                             })
                           }
-                          className={`rounded-lg border px-2 py-1.5 text-xs font-semibold transition-colors ${
+                          className={`rounded-lg border px-2 py-1.5 text-xs font-semibold transition-colors disabled:opacity-40 ${
                             active
                               ? 'border-emerald-400/60 bg-emerald-500/20 text-[var(--pr-accent-emerald)]'
                               : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)]'
@@ -2632,15 +3250,17 @@ export function MasterTab({ data }: MasterTabProps) {
             <div className="flex flex-wrap gap-2">
               <button
                 type="button"
+                disabled={tickBusy || isActionBusy('group-rest')}
                 onClick={() => void handleExecuteGroupRest('camp')}
-                className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-[var(--pr-radius-btn)] border border-[var(--pr-accent-gold)]/50 bg-amber-500/15 px-3 py-2 text-xs font-bold text-[var(--pr-accent-gold)] transition-colors hover:bg-amber-500/25"
+                className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-[var(--pr-radius-btn)] border border-[var(--pr-accent-gold)]/50 bg-amber-500/15 px-3 py-2 text-xs font-bold text-[var(--pr-accent-gold)] transition-colors hover:bg-amber-500/25 disabled:opacity-50"
               >
                 <span>⛺ Accampamento di Gruppo</span>
               </button>
               <button
                 type="button"
+                disabled={tickBusy || isActionBusy('pokecenter-heal')}
                 onClick={() => void handleExecuteGroupRest('pokecenter')}
-                className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-[var(--pr-radius-btn)] bg-[var(--pr-accent-emerald)] px-3 py-2 text-xs font-extrabold text-white transition-opacity hover:opacity-90"
+                className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-[var(--pr-radius-btn)] bg-[var(--pr-accent-emerald)] px-3 py-2 text-xs font-extrabold text-[var(--pr-on-emerald)] transition-opacity hover:opacity-90 disabled:opacity-50"
               >
                 <HpHeartIcon size={14} />
                 <span>Centro Pokémon (Cura Totale)</span>
@@ -2764,6 +3384,15 @@ export function MasterTab({ data }: MasterTabProps) {
                     <div className="flex gap-1">
                       <button
                         type="button"
+                        onClick={() =>
+                          setTickSelectedPlayerIds(defaultRewardTargets)
+                        }
+                        className="rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)]"
+                      >
+                        Solo Giocatori
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => setTickSelectedPlayerIds(allRoomPlayerIds)}
                         className="rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)]"
                       >
@@ -2840,11 +3469,158 @@ export function MasterTab({ data }: MasterTabProps) {
                 ))}
               </div>
 
+              {/* P7-C03: Selettore esplicito Pokémon in Pensione */}
+              {tickOptions.advanceDaycare && (
+                <div className="space-y-2 rounded-lg border border-sky-500/35 bg-[var(--pr-surface)] p-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[11px] font-bold text-[var(--pr-accent-sky)]">
+                      🏫 Pokémon in Pensione (+1d6 PA/giorno)
+                    </span>
+                    <div className="flex flex-wrap gap-1.5">
+                      <button
+                        type="button"
+                        onClick={selectAllBoxForDaycare}
+                        className="rounded border border-sky-500/40 bg-sky-500/15 px-2 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-sky)] hover:bg-sky-500/25"
+                      >
+                        Seleziona Box PC
+                      </button>
+                      <button
+                        type="button"
+                        onClick={clearDaycareSelection}
+                        className="rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-2 py-0.5 text-[10px] font-semibold text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)]"
+                      >
+                        Azzera
+                      </button>
+                    </div>
+                  </div>
+                  {isLive ? (
+                    effectiveTickTargetIds.length === 0 ? (
+                      <p className="text-[11px] text-[var(--pr-text-muted)]">
+                        Seleziona almeno un giocatore bersaglio per scegliere i Pokémon in Pensione.
+                      </p>
+                    ) : (
+                      <div className="space-y-2">
+                        {effectiveTickTargetIds.map((pid) => {
+                          const p = roomParticipants.find(
+                            (x) => x.playerId === pid,
+                          );
+                          if (!p) return null;
+                          const candidates = [
+                            ...(p.team ?? []).map((pkmn) => ({
+                              pkmn,
+                              location: 'Squadra' as const,
+                            })),
+                            ...(p.pcBox ?? []).map((pkmn) => ({
+                              pkmn,
+                              location: 'Box' as const,
+                            })),
+                          ];
+                          const selectedIds = liveDaycareByPlayer[pid] ?? [];
+                          return (
+                            <div key={`daycare-p-${pid}`} className="space-y-1">
+                              <div className="text-[10px] font-semibold text-[var(--pr-text-muted)]">
+                                {p.trainerName} ({selectedIds.length} selezionati)
+                              </div>
+                              {candidates.length === 0 ? (
+                                <p className="text-[10px] text-[var(--pr-text-subtle)]">
+                                  Nessun Pokémon in squadra o nel Box PC.
+                                </p>
+                              ) : (
+                                <div className="flex flex-wrap gap-1.5">
+                                  {candidates.map(({ pkmn, location }) => {
+                                    const checked = selectedIds.includes(
+                                      pkmn.instanceId,
+                                    );
+                                    return (
+                                      <button
+                                        key={`dc-${pid}-${pkmn.instanceId}`}
+                                        type="button"
+                                        aria-pressed={checked}
+                                        onClick={() =>
+                                          toggleLiveDaycarePokemon(
+                                            pid,
+                                            pkmn.instanceId,
+                                          )
+                                        }
+                                        className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-semibold transition-colors ${
+                                          checked
+                                            ? 'border-sky-400/70 bg-sky-500/20 text-[var(--pr-accent-sky)]'
+                                            : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] text-[var(--pr-text-muted)] hover:text-[var(--pr-text)]'
+                                        }`}
+                                      >
+                                        <span>{checked ? '✓' : '○'}</span>
+                                        <span>
+                                          {pkmn.nickname} ({location})
+                                        </span>
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )
+                  ) : (() => {
+                    const localCandidates = [
+                      ...team.map((pkmn) => ({
+                        pkmn,
+                        location: 'Squadra' as const,
+                      })),
+                      ...localBox.map((pkmn) => ({
+                        pkmn,
+                        location: 'Box' as const,
+                      })),
+                    ];
+                    if (localCandidates.length === 0) {
+                      return (
+                        <p className="text-[11px] text-[var(--pr-text-muted)]">
+                          Nessun Pokémon in squadra o nel Box PC.
+                        </p>
+                      );
+                    }
+                    return (
+                      <div className="flex flex-wrap gap-1.5">
+                        {localCandidates.map(({ pkmn, location }) => {
+                          const checked = localDaycareIds.includes(
+                            pkmn.instanceId,
+                          );
+                          return (
+                            <button
+                              key={`dc-local-${pkmn.instanceId}`}
+                              type="button"
+                              aria-pressed={checked}
+                              onClick={() =>
+                                toggleLocalDaycarePokemon(pkmn.instanceId)
+                              }
+                              className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-semibold transition-colors ${
+                                checked
+                                  ? 'border-sky-400/70 bg-sky-500/20 text-[var(--pr-accent-sky)]'
+                                  : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] text-[var(--pr-text-muted)] hover:text-[var(--pr-text)]'
+                              }`}
+                            >
+                              <span>{checked ? '✓' : '○'}</span>
+                              <span>
+                                {pkmn.nickname} ({location})
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    );
+                  })()}
+                  <p className="text-[10px] text-[var(--pr-text-subtle)]">
+                    Solo i Pokémon selezionati riceveranno i PA della Pensione durante il Tick.
+                  </p>
+                </div>
+              )}
+
               {/* Azioni primarie: Tick Nuovo Giorno + Centro Pokémon 1-clic */}
               <div className="grid grid-cols-1 gap-2.5 lg:grid-cols-2">
                 <button
                   type="button"
-                  disabled={tickBusy}
+                  disabled={tickBusy || isActionBusy('new-day-tick')}
                   onClick={() => void handleRunManualNewDayTick()}
                   className="inline-flex items-center justify-center gap-2 rounded-xl bg-amber-500 px-4 py-2.5 text-xs font-extrabold text-slate-950 transition-colors hover:bg-amber-400 disabled:opacity-50"
                 >
@@ -2881,7 +3657,7 @@ export function MasterTab({ data }: MasterTabProps) {
                   </div>
                   <button
                     type="button"
-                    disabled={tickBusy}
+                    disabled={tickBusy || isActionBusy('pokecenter-heal')}
                     onClick={() => void handleRunPokemonCenterGroupHeal()}
                     className="rounded-lg bg-emerald-500 px-3 py-1.5 text-xs font-extrabold text-slate-950 transition-colors hover:bg-emerald-400 disabled:opacity-50"
                   >
@@ -2903,9 +3679,9 @@ export function MasterTab({ data }: MasterTabProps) {
                         {activeLastNewDayReport.daysAdvanced}g)
                       </span>
                       <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-                        {activeLastNewDayReport.readyToHatchEggIds.length > 0 && (
+                        {(activeLastNewDayReport.readyToHatchEggIds ?? []).length > 0 && (
                           <span className="rounded bg-amber-500/25 px-2 py-0.5 font-bold text-[var(--pr-accent-gold)]">
-                            🐣 {activeLastNewDayReport.readyToHatchEggIds.length}{' '}
+                            🐣 {(activeLastNewDayReport.readyToHatchEggIds ?? []).length}{' '}
                             Uova pronte alla schiusa!
                           </span>
                         )}
@@ -2925,18 +3701,18 @@ export function MasterTab({ data }: MasterTabProps) {
                       </div>
                     </div>
 
-                    {activeLastNewDayReport.summaryLinesIt.length > 0 && (
+                    {(activeLastNewDayReport.summaryLinesIt ?? []).length > 0 && (
                       <ul className="list-disc space-y-0.5 pl-4 text-[11px] text-[var(--pr-text)]">
-                        {activeLastNewDayReport.summaryLinesIt.map((line, idx) => (
+                        {(activeLastNewDayReport.summaryLinesIt ?? []).map((line, idx) => (
                           <li key={`tick-sum-${idx}`}>{line}</li>
                         ))}
                       </ul>
                     )}
 
-                    {activeLastNewDayReport.pickupFinds.length > 0 && (
+                    {(activeLastNewDayReport.pickupFinds ?? []).length > 0 && (
                       <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1.5 text-[11px] text-[var(--pr-accent-emerald)]">
                         <strong>🎒 Raccolta:</strong>{' '}
-                        {activeLastNewDayReport.pickupFinds
+                        {(activeLastNewDayReport.pickupFinds ?? [])
                           .map(
                             (f) =>
                               `${f.pokemonName} → +${f.quantity}× ${data.itemsMap[f.itemId]?.nameIt ?? f.itemId}`,
@@ -2945,9 +3721,9 @@ export function MasterTab({ data }: MasterTabProps) {
                       </div>
                     )}
 
-                    {activeLastNewDayReport.warningsIt.length > 0 && (
+                    {(activeLastNewDayReport.warningsIt ?? []).length > 0 && (
                       <div className="space-y-0.5 rounded-lg border border-amber-500/40 bg-amber-500/15 px-2.5 py-1.5 text-[11px] text-[var(--pr-accent-gold)]">
-                        {activeLastNewDayReport.warningsIt.map((w, idx) => (
+                        {(activeLastNewDayReport.warningsIt ?? []).map((w, idx) => (
                           <div key={`tick-warn-${idx}`}>⚠️ {w}</div>
                         ))}
                       </div>
@@ -2963,7 +3739,12 @@ export function MasterTab({ data }: MasterTabProps) {
             )}
 
             {sceneSubTab === 'extended' && (
-              <div className="space-y-4">
+              <div
+                role="tabpanel"
+                id={`${tabIdPrefix}-scene-panel-extended`}
+                aria-labelledby={`${tabIdPrefix}-scene-tab-extended`}
+                className="space-y-4"
+              >
       {/* Blocco 3.0-J (C): Controllo Prove Estese di Gruppo Live */}
       <section
         aria-label="Prove Estese di Gruppo"
@@ -3042,6 +3823,16 @@ export function MasterTab({ data }: MasterTabProps) {
                     max={50}
                     value={extMaxRounds}
                     onChange={(e) => setExtMaxRounds(e.target.value)}
+                    onBlur={() => {
+                      const trimmed = extMaxRounds.trim();
+                      if (!trimmed) return;
+                      const n = Number.parseInt(trimmed, 10);
+                      if (!Number.isFinite(n) || n <= 0) {
+                        setExtMaxRounds('');
+                      } else {
+                        setExtMaxRounds(String(Math.max(1, Math.min(50, n))));
+                      }
+                    }}
                     placeholder="Opz."
                     aria-label="Limite round Prova Estesa"
                     className="font-mono-num w-16 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-1.5 text-xs text-[var(--pr-text)] placeholder:text-[var(--pr-text-subtle)]"
@@ -3077,8 +3868,9 @@ export function MasterTab({ data }: MasterTabProps) {
               <div className="flex justify-end">
                 <button
                   type="button"
+                  disabled={isActionBusy('ext-start')}
                   onClick={() => void handleStartExtendedCheck()}
-                  className="rounded-lg bg-sky-500 px-3.5 py-1.5 text-xs font-extrabold text-slate-950 hover:bg-sky-400"
+                  className="rounded-lg bg-sky-500 px-3.5 py-1.5 text-xs font-extrabold text-slate-950 hover:bg-sky-400 disabled:opacity-50"
                 >
                   🏁 Avvia Prova Estesa
                 </button>
@@ -3153,7 +3945,10 @@ export function MasterTab({ data }: MasterTabProps) {
                 <div className="flex flex-wrap gap-2">
                   <button
                     type="button"
-                    disabled={activeExtendedCheck.status !== 'active'}
+                    disabled={
+                      activeExtendedCheck.status !== 'active' ||
+                      isActionBusy('ext-round')
+                    }
                     onClick={() => void handleAdvanceExtendedCheckRound()}
                     className="rounded-lg border border-sky-500/40 bg-sky-500/15 px-3 py-1.5 text-xs font-bold text-[var(--pr-accent-sky)] hover:bg-sky-500/25 disabled:opacity-40"
                   >
@@ -3161,7 +3956,10 @@ export function MasterTab({ data }: MasterTabProps) {
                   </button>
                   <button
                     type="button"
-                    disabled={activeExtendedCheck.status === 'succeeded'}
+                    disabled={
+                      activeExtendedCheck.status === 'succeeded' ||
+                      isActionBusy('ext-close')
+                    }
                     onClick={() => void handleCloseExtendedCheck('succeeded')}
                     className="rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-3 py-1.5 text-xs font-bold text-[var(--pr-accent-emerald)] hover:bg-emerald-500/25 disabled:opacity-40"
                   >
@@ -3169,7 +3967,10 @@ export function MasterTab({ data }: MasterTabProps) {
                   </button>
                   <button
                     type="button"
-                    disabled={activeExtendedCheck.status === 'failed'}
+                    disabled={
+                      activeExtendedCheck.status === 'failed' ||
+                      isActionBusy('ext-close')
+                    }
                     onClick={() => void handleCloseExtendedCheck('failed')}
                     className="rounded-lg border border-red-500/40 bg-red-500/15 px-3 py-1.5 text-xs font-bold text-[var(--pr-accent-crimson)] hover:bg-red-500/25 disabled:opacity-40"
                   >
@@ -3177,21 +3978,22 @@ export function MasterTab({ data }: MasterTabProps) {
                   </button>
                   <button
                     type="button"
+                    disabled={isActionBusy('ext-clear')}
                     onClick={() => void handleClearExtendedCheck()}
-                    className="ml-auto rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-3 py-1.5 text-xs font-semibold text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)]"
+                    className="ml-auto rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-3 py-1.5 text-xs font-semibold text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] disabled:opacity-40"
                   >
                     Rimuovi Prova
                   </button>
                 </div>
 
                 {/* Elenco contributi ricevuti */}
-                {activeExtendedCheck.contributions.length > 0 ? (
+                {(activeExtendedCheck.contributions ?? []).length > 0 ? (
                   <div className="space-y-1 border-t border-[var(--pr-border)] pt-2">
                     <div className="text-[11px] font-semibold text-[var(--pr-text-muted)]">
-                      Contributi ricevuti ({activeExtendedCheck.contributions.length}):
+                      Contributi ricevuti ({(activeExtendedCheck.contributions ?? []).length}):
                     </div>
                     <ul className="max-h-40 space-y-1 overflow-y-auto pr-1">
-                      {activeExtendedCheck.contributions.map((c) => (
+                      {(activeExtendedCheck.contributions ?? []).map((c) => (
                         <li
                           key={c.id}
                           className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface)] px-2.5 py-1 text-[11px]"
@@ -3222,7 +4024,12 @@ export function MasterTab({ data }: MasterTabProps) {
             )}
 
             {sceneSubTab === 'journal' && (
-              <div className="space-y-4">
+              <div
+                role="tabpanel"
+                id={`${tabIdPrefix}-scene-panel-journal`}
+                aria-labelledby={`${tabIdPrefix}-scene-tab-journal`}
+                className="space-y-4"
+              >
       {/* Blocco 3.0-J (D): Diario & Bacheca di Sessione Condivisa */}
       <section
         aria-label="Diario e Bacheca di Sessione"
@@ -3273,8 +4080,9 @@ export function MasterTab({ data }: MasterTabProps) {
             <div className="flex justify-end">
               <button
                 type="button"
+                disabled={isActionBusy('journal-pinned')}
                 onClick={() => void handleSavePinnedSummary()}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500 px-3 py-1.5 text-xs font-extrabold text-slate-950 hover:bg-emerald-400"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500 px-3 py-1.5 text-xs font-extrabold text-slate-950 hover:bg-emerald-400 disabled:opacity-50"
               >
                 <Save className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>Salva Bacheca</span>
@@ -3304,8 +4112,9 @@ export function MasterTab({ data }: MasterTabProps) {
               />
               <button
                 type="button"
+                disabled={isActionBusy('journal-obj-add')}
                 onClick={() => void handleAddObjective()}
-                className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-sky-500/20 px-2.5 py-1.5 text-xs font-bold text-[var(--pr-accent-sky)] hover:bg-sky-500/30"
+                className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-sky-500/20 px-2.5 py-1.5 text-xs font-bold text-[var(--pr-accent-sky)] hover:bg-sky-500/30 disabled:opacity-50"
               >
                 <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>Aggiungi obiettivo</span>
@@ -3325,6 +4134,7 @@ export function MasterTab({ data }: MasterTabProps) {
                     <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2">
                       <input
                         type="checkbox"
+                        disabled={isActionBusy(`journal-obj-toggle:${obj.id}`)}
                         checked={obj.completed}
                         onChange={() => void handleToggleObjective(obj.id)}
                         className="h-3.5 w-3.5 rounded accent-emerald-400"
@@ -3341,9 +4151,10 @@ export function MasterTab({ data }: MasterTabProps) {
                     </label>
                     <button
                       type="button"
+                      disabled={isActionBusy(`journal-obj-del:${obj.id}`)}
                       aria-label={`Rimuovi obiettivo ${obj.text}`}
                       onClick={() => void handleRemoveObjective(obj.id)}
-                      className="rounded p-0.5 text-[var(--pr-text-muted)] hover:bg-red-500/20 hover:text-[var(--pr-accent-crimson)]"
+                      className="rounded p-0.5 text-[var(--pr-text-muted)] hover:bg-red-500/20 hover:text-[var(--pr-accent-crimson)] disabled:opacity-50"
                     >
                       <X className="h-3.5 w-3.5" aria-hidden="true" />
                     </button>
@@ -3396,8 +4207,9 @@ export function MasterTab({ data }: MasterTabProps) {
             />
             <button
               type="button"
+              disabled={isActionBusy('journal-entry-add')}
               onClick={() => void handleAddJournalEntry()}
-              className="inline-flex shrink-0 items-center justify-center gap-1 self-end rounded-lg bg-amber-500 px-3 py-2 text-xs font-extrabold text-slate-950 hover:bg-amber-400"
+              className="inline-flex shrink-0 items-center justify-center gap-1 self-end rounded-lg bg-amber-500 px-3 py-2 text-xs font-extrabold text-slate-950 hover:bg-amber-400 disabled:opacity-50"
             >
               <Plus className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Nuova voce</span>
@@ -3434,9 +4246,10 @@ export function MasterTab({ data }: MasterTabProps) {
                         </span>
                         <button
                           type="button"
+                          disabled={isActionBusy(`journal-entry-del:${entry.id}`)}
                           aria-label={`Elimina voce ${entry.title}`}
                           onClick={() => void handleRemoveJournalEntry(entry.id)}
-                          className="rounded p-1 text-[var(--pr-text-muted)] hover:bg-red-500/20 hover:text-[var(--pr-accent-crimson)]"
+                          className="rounded p-1 text-[var(--pr-text-muted)] hover:bg-red-500/20 hover:text-[var(--pr-accent-crimson)] disabled:opacity-50"
                         >
                           <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                         </button>
@@ -3524,26 +4337,46 @@ export function MasterTab({ data }: MasterTabProps) {
                   ['habitat', 'Habitat & Orde'],
                   ['saved', `Selvatici Salvati (${activeWildRoster.length})`],
                 ] as const
-              ).map(([tabId, label]) => (
-                <button
-                  key={tabId}
-                  type="button"
-                  role="tab"
-                  aria-selected={wildSubTab === tabId}
-                  onClick={() => setWildSubTab(tabId)}
-                  className={`rounded-full border px-3.5 py-1.5 text-xs font-bold transition-colors ${
-                    wildSubTab === tabId
-                      ? 'border-[var(--pr-accent-emerald)] bg-emerald-500/15 text-[var(--pr-accent-emerald)]'
-                      : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]'
-                  }`}
-                >
-                  {label}
-                </button>
-              ))}
+              ).map(([tabId, label]) => {
+                const selected = wildSubTab === tabId;
+                return (
+                  <button
+                    key={tabId}
+                    id={`${tabIdPrefix}-wild-tab-${tabId}`}
+                    type="button"
+                    role="tab"
+                    aria-selected={selected}
+                    aria-controls={`${tabIdPrefix}-wild-panel-${tabId}`}
+                    tabIndex={selected ? 0 : -1}
+                    onKeyDown={(e) =>
+                      handleTabListKeyDown(
+                        e,
+                        'wild',
+                        ['manual', 'habitat', 'saved'] as const,
+                        tabId,
+                        setWildSubTab,
+                      )
+                    }
+                    onClick={() => setWildSubTab(tabId)}
+                    className={`rounded-full border px-3.5 py-1.5 text-xs font-bold transition-colors ${
+                      selected
+                        ? 'border-[var(--pr-accent-emerald)] bg-emerald-500/15 text-[var(--pr-accent-emerald)]'
+                        : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                );
+              })}
             </div>
 
             {wildSubTab === 'manual' && (
-              <div className="space-y-4">
+              <div
+                role="tabpanel"
+                id={`${tabIdPrefix}-wild-panel-manual`}
+                aria-labelledby={`${tabIdPrefix}-wild-tab-manual`}
+                className="space-y-4"
+              >
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
         {/* Generator Form */}
         <form
@@ -3582,13 +4415,15 @@ export function MasterTab({ data }: MasterTabProps) {
               onChange={(e) => setRank(e.target.value as RankId)}
               className="w-full rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-3 py-2 text-sm text-[var(--pr-text)]"
             >
-              {RANK_ORDER.map((r) => (
-                <option key={r} value={r}>
-                  {RANK_CONFIGS[r].nameIt} (+{RANK_CONFIGS[r].attributePoints}{' '}
-                  Attr, +{RANK_CONFIGS[r].skillPoints} Abilità • Cattura:{' '}
-                  {RANK_CONFIGS[r].catchRequired} succ.)
-                </option>
-              ))}
+              {RANK_ORDER.map((r) => {
+                const cfg = RANK_CONFIGS[r] ?? RANK_CONFIGS.starter;
+                return (
+                  <option key={r} value={r}>
+                    {cfg.nameIt} (+{cfg.attributePoints} Attr, +{cfg.skillPoints}{' '}
+                    Abilità • Cattura: {cfg.catchRequired} succ.)
+                  </option>
+                );
+              })}
             </select>
           </div>
 
@@ -3634,7 +4469,26 @@ export function MasterTab({ data }: MasterTabProps) {
             <input
               type="checkbox"
               checked={isAlpha}
-              onChange={(e) => setIsAlpha(e.target.checked)}
+              onChange={(e) => {
+                const checked = e.target.checked;
+                setIsAlpha(checked);
+                setPreview((prev) => {
+                  if (!prev) return null;
+                  const sp = data.speciesMap[prev.speciesId];
+                  const next = { ...prev, isAlpha: checked };
+                  if (!sp) return next;
+                  const stats = calculateDerivedStats(
+                    next,
+                    sp,
+                    activeDefenseMode,
+                  );
+                  return {
+                    ...next,
+                    currentHp: stats.maxHp,
+                    currentWill: stats.maxWill,
+                  };
+                });
+              }}
               className="h-4 w-4 rounded accent-amber-400"
             />
             <span>Pokémon Alfa (+2 PS Base, pag. 101)</span>
@@ -3657,7 +4511,9 @@ export function MasterTab({ data }: MasterTabProps) {
                   | 'shadow'
                   | 'uncatchable';
                 setSpecialWildTag(tag);
-                setPreview((prev) => ({ ...prev, specialWildTag: tag }));
+                setPreview((prev) =>
+                  prev ? { ...prev, specialWildTag: tag } : null,
+                );
               }}
               className="w-full rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-3 py-2 text-xs text-[var(--pr-text)]"
             >
@@ -3670,7 +4526,8 @@ export function MasterTab({ data }: MasterTabProps) {
 
           <button
             type="submit"
-            className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-[var(--pr-accent-crimson)] px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[var(--pr-accent-crimson-hover)]"
+            disabled={!data.speciesMap[speciesId]}
+            className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-[var(--pr-accent-crimson)] px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[var(--pr-accent-crimson-hover)] disabled:opacity-50"
           >
             <Dices className="h-4 w-4" aria-hidden="true" />
             <span>Genera Pokémon Selvatico</span>
@@ -3678,7 +4535,19 @@ export function MasterTab({ data }: MasterTabProps) {
         </form>
 
         {/* Preview Panel */}
-        {previewSpecies && previewDerived && (
+        {!preview || !previewSpecies || !previewDerived ? (
+          <section
+            aria-label="Anteprima Pokémon generato"
+            className="flex flex-col items-center justify-center gap-2 rounded-2xl border border-[var(--pr-border)] bg-[var(--pr-surface)] p-6 text-center text-xs text-[var(--pr-text-muted)] lg:col-span-7"
+          >
+            <PokeballIcon size={24} className="text-[var(--pr-text-subtle)]" />
+            <p className="font-semibold text-[var(--pr-text)]">
+              {data.pokedex.length === 0
+                ? 'Pokédex vuoto: nessuna specie disponibile per generare un selvatico.'
+                : 'Seleziona una specie e premi "Genera Pokémon Selvatico".'}
+            </p>
+          </section>
+        ) : (
           <section
             aria-label="Anteprima Pokémon generato"
             className="space-y-4 rounded-2xl border border-[var(--pr-border)] bg-[var(--pr-surface)] p-5 lg:col-span-7"
@@ -3727,8 +4596,9 @@ export function MasterTab({ data }: MasterTabProps) {
 
                 <button
                   type="button"
-                  onClick={() => handleSaveWild(preview)}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-3 py-2 text-xs font-semibold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
+                  disabled={isActionBusy(`wild-save:${preview.instanceId}`)}
+                  onClick={() => void handleSaveWild(preview)}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-3 py-2 text-xs font-semibold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)] disabled:opacity-50"
                 >
                   <BookmarkPlus className="h-3.5 w-3.5 text-[var(--pr-accent-gold)]" aria-hidden="true" />
                   <span>Salva</span>
@@ -3736,8 +4606,9 @@ export function MasterTab({ data }: MasterTabProps) {
 
                 <button
                   type="button"
-                  onClick={() => handleSendWildToArena(preview)}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-3.5 py-2 text-xs font-bold text-slate-950 hover:bg-amber-400"
+                  disabled={isActionBusy(`wild-arena:${preview.instanceId}`)}
+                  onClick={() => void handleSendWildToArena(preview)}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-3.5 py-2 text-xs font-bold text-slate-950 hover:bg-amber-400 disabled:opacity-50"
                 >
                   <Swords className="h-4 w-4" aria-hidden="true" />
                   <span>Invia nell&apos;Arena come Nemico</span>
@@ -3789,7 +4660,9 @@ export function MasterTab({ data }: MasterTabProps) {
                   <span>Cattura Richiesta</span>
                 </div>
                 <div className="font-mono-num text-base font-bold text-[var(--pr-accent-gold)]">
-                  {RANK_CONFIGS[preview.rank].catchRequired} succ.
+                  {(RANK_CONFIGS[preview.rank] ?? RANK_CONFIGS.starter)
+                    .catchRequired}{' '}
+                  succ.
                 </div>
               </div>
             </div>
@@ -3806,7 +4679,9 @@ export function MasterTab({ data }: MasterTabProps) {
                   id="master-preview-ability"
                   value={preview.abilityId}
                   onChange={(e) =>
-                    setPreview((p) => ({ ...p, abilityId: e.target.value }))
+                    setPreview((p) =>
+                      p ? { ...p, abilityId: e.target.value } : null,
+                    )
                   }
                   className="w-full rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-1 text-xs text-[var(--pr-text)]"
                 >
@@ -3828,10 +4703,14 @@ export function MasterTab({ data }: MasterTabProps) {
                   id="master-preview-held"
                   value={preview.heldItem ?? ''}
                   onChange={(e) =>
-                    setPreview((p) => ({
-                      ...p,
-                      heldItem: e.target.value || undefined,
-                    }))
+                    setPreview((p) =>
+                      p
+                        ? {
+                            ...p,
+                            heldItem: e.target.value || undefined,
+                          }
+                        : null,
+                    )
                   }
                   className="w-full rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-1 text-xs text-[var(--pr-text)]"
                 >
@@ -3858,31 +4737,64 @@ export function MasterTab({ data }: MasterTabProps) {
                     preview.rank,
                     key,
                   );
-                  const minVal = previewSpecies.attributes[key].min;
+                  const minVal = previewSpecies.attributes?.[key]?.min ?? 1;
+                  const curVal = preview.attributes?.[key] ?? minVal;
                   return (
                     <DotTrack
                       key={key}
                       label={label}
-                      value={preview.attributes[key]}
+                      value={curVal}
                       min={minVal}
                       max={cap}
                       onDecrement={() =>
-                        setPreview((p) => ({
-                          ...p,
-                          attributes: {
-                            ...p.attributes,
-                            [key]: Math.max(minVal, p.attributes[key] - 1),
-                          },
-                        }))
+                        setPreview((p) => {
+                          if (!p) return null;
+                          const next: PokemonInstance = {
+                            ...p,
+                            attributes: {
+                              ...(p.attributes ?? {}),
+                              [key]: Math.max(
+                                minVal,
+                                (p.attributes?.[key] ?? minVal) - 1,
+                              ),
+                            },
+                          };
+                          const stats = calculateDerivedStats(
+                            next,
+                            previewSpecies,
+                            activeDefenseMode,
+                          );
+                          return {
+                            ...next,
+                            currentHp: stats.maxHp,
+                            currentWill: stats.maxWill,
+                          };
+                        })
                       }
                       onIncrement={() =>
-                        setPreview((p) => ({
-                          ...p,
-                          attributes: {
-                            ...p.attributes,
-                            [key]: Math.min(cap, p.attributes[key] + 1),
-                          },
-                        }))
+                        setPreview((p) => {
+                          if (!p) return null;
+                          const next: PokemonInstance = {
+                            ...p,
+                            attributes: {
+                              ...(p.attributes ?? {}),
+                              [key]: Math.min(
+                                cap,
+                                (p.attributes?.[key] ?? minVal) + 1,
+                              ),
+                            },
+                          };
+                          const stats = calculateDerivedStats(
+                            next,
+                            previewSpecies,
+                            activeDefenseMode,
+                          );
+                          return {
+                            ...next,
+                            currentHp: stats.maxHp,
+                            currentWill: stats.maxWill,
+                          };
+                        })
                       }
                     />
                   );
@@ -3895,7 +4807,11 @@ export function MasterTab({ data }: MasterTabProps) {
                     Abilità Principali
                   </h3>
                   <div className="flex flex-wrap gap-1.5">
-                    {(Object.entries(preview.skills) as Array<[PokemonSkillKey, number]>)
+                    {(
+                      Object.entries(preview.skills ?? {}) as Array<
+                        [PokemonSkillKey, number]
+                      >
+                    )
                       .filter(([, val]) => val > 0)
                       .map(([k, val]) => (
                         <span
@@ -3910,10 +4826,10 @@ export function MasterTab({ data }: MasterTabProps) {
 
                 <div>
                   <h3 className="mb-1.5 text-xs font-semibold uppercase tracking-wider text-[var(--pr-text-muted)]">
-                    Mosse ({preview.knownMoveIds.length})
+                    Mosse ({(preview.knownMoveIds ?? []).length})
                   </h3>
                   <div className="space-y-1.5">
-                    {preview.knownMoveIds.map((mId) => {
+                    {(preview.knownMoveIds ?? []).map((mId) => {
                       const m = data.movesMap[mId];
                       if (!m) return null;
                       return (
@@ -3950,7 +4866,12 @@ export function MasterTab({ data }: MasterTabProps) {
             )}
 
             {wildSubTab === 'habitat' && (
-              <div className="space-y-4">
+              <div
+                role="tabpanel"
+                id={`${tabIdPrefix}-wild-panel-habitat`}
+                aria-labelledby={`${tabIdPrefix}-wild-tab-habitat`}
+                className="space-y-4"
+              >
         {/* Generatore 8 Habitat & Orde */}
         <section className="pr-card space-y-3 p-4">
           <h2 className="font-display flex items-center gap-2 text-sm font-bold text-[var(--pr-text)]">
@@ -3976,7 +4897,15 @@ export function MasterTab({ data }: MasterTabProps) {
             </select>
             <button
               type="button"
+              disabled={data.pokedex.length === 0}
               onClick={() => {
+                if (data.pokedex.length === 0) {
+                  showMasterToast(
+                    'Pokédex vuoto: impossibile generare un incontro.',
+                    'error',
+                  );
+                  return;
+                }
                 const enc = generateHabitatEncounter(
                   selectedHabitat,
                   rank,
@@ -3986,11 +4915,15 @@ export function MasterTab({ data }: MasterTabProps) {
                 );
                 setSpeciesId(enc.species.id);
                 setPreview(enc.pokemon);
-                setMasterToast(
-                  `🌿 Incontro in ${enc.habitat.nameIt}: apparso ${enc.species.name} (${RANK_CONFIGS[rank].nameIt})!`,
+                setIsAlpha(Boolean(enc.pokemon.isAlpha));
+                setSpecialWildTag(enc.pokemon.specialWildTag ?? 'none');
+                setSavedNotice(null);
+                setWildSubTab('manual');
+                showMasterToast(
+                  `🌿 Incontro in ${enc.habitat.nameIt}: apparso ${enc.species.name} (${(RANK_CONFIGS[rank] ?? RANK_CONFIGS.starter).nameIt})!`,
                 );
               }}
-              className="inline-flex items-center justify-center gap-1.5 rounded-[var(--pr-radius-btn)] border border-[var(--pr-accent-emerald)]/45 bg-emerald-500/15 px-3 py-2 text-xs font-bold text-[var(--pr-accent-emerald)] transition-colors hover:bg-emerald-500/25"
+              className="inline-flex items-center justify-center gap-1.5 rounded-[var(--pr-radius-btn)] border border-[var(--pr-accent-emerald)]/45 bg-emerald-500/15 px-3 py-2 text-xs font-bold text-[var(--pr-accent-emerald)] transition-colors hover:bg-emerald-500/25 disabled:opacity-50"
             >
               <PokeballIcon size={14} />
               <span>Genera Incontro Habitat</span>
@@ -4018,47 +4951,53 @@ export function MasterTab({ data }: MasterTabProps) {
             </select>
             <button
               type="button"
+              disabled={!data.speciesMap[speciesId] || isActionBusy('horde-save')}
               onClick={() => {
                 const sp = data.speciesMap[speciesId];
                 if (!sp) return;
-                const horde = generateHordeEncounter(
-                  sp,
-                  rank,
-                  hordeCount,
-                  data.movesMap,
-                  activeDefenseMode,
-                );
-                void saveWildBatch(horde);
-                setMasterToast(
-                  `🐾 Orda di ${horde.length}× ${sp.name} aggiunta agli Incontri!`,
-                );
+                void runBusyAction('horde-save', async () => {
+                  const horde = generateHordeEncounter(
+                    sp,
+                    rank,
+                    hordeCount,
+                    data.movesMap,
+                    activeDefenseMode,
+                  );
+                  const saved = await saveWildBatch(horde);
+                  if (!saved) return;
+                  showMasterToast(
+                    `🐾 Orda di ${horde.length}× ${sp.name} aggiunta agli Incontri!`,
+                  );
+                });
               }}
-              className="inline-flex items-center gap-1.5 rounded-[var(--pr-radius-btn)] border border-[var(--pr-accent-crimson)]/45 bg-rose-500/15 px-3 py-1.5 text-xs font-bold text-[var(--pr-accent-crimson)] transition-colors hover:bg-rose-500/25"
+              className="inline-flex items-center gap-1.5 rounded-[var(--pr-radius-btn)] border border-[var(--pr-accent-crimson)]/45 bg-rose-500/15 px-3 py-1.5 text-xs font-bold text-[var(--pr-accent-crimson)] transition-colors hover:bg-rose-500/25 disabled:opacity-50"
             >
               <PokeballIcon size={13} />
               <span>Aggiungi Orda agli Incontri</span>
             </button>
             <button
               type="button"
+              disabled={!data.speciesMap[speciesId] || isActionBusy('horde-deploy')}
               onClick={() => {
                 const sp = data.speciesMap[speciesId];
                 if (!sp) return;
-                const horde = generateHordeEncounter(
-                  sp,
-                  rank,
-                  hordeCount,
-                  data.movesMap,
-                  activeDefenseMode,
-                );
-                void (async () => {
-                  await saveWildBatch(horde);
+                void runBusyAction('horde-deploy', async () => {
+                  const horde = generateHordeEncounter(
+                    sp,
+                    rank,
+                    hordeCount,
+                    data.movesMap,
+                    activeDefenseMode,
+                  );
+                  const saved = await saveWildBatch(horde);
+                  if (!saved) return;
                   await deployMultiFormationToArena({
                     foePokemons: horde,
                     battleFormat: horde.length >= 3 ? 'horde' : '2v2',
                   });
-                })();
+                });
               }}
-              className="pr-btn-primary px-3 py-1.5 text-xs"
+              className="pr-btn-primary px-3 py-1.5 text-xs disabled:opacity-50"
             >
               <Swords className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Salva &amp; Schiera Orda in Arena ({hordeCount})</span>
@@ -4069,7 +5008,12 @@ export function MasterTab({ data }: MasterTabProps) {
             )}
 
             {wildSubTab === 'saved' && (
-              <div className="space-y-4">
+              <div
+                role="tabpanel"
+                id={`${tabIdPrefix}-wild-panel-saved`}
+                aria-labelledby={`${tabIdPrefix}-wild-tab-saved`}
+                className="space-y-4"
+              >
       {/* Saved Wild Encounters */}
       <section
         aria-label="Incontri selvatici salvati"
@@ -4091,8 +5035,9 @@ export function MasterTab({ data }: MasterTabProps) {
             {!isLive && livingParticipantPokemonCount >= 2 && (
               <button
                 type="button"
+                disabled={isActionBusy('deploy-two-allies')}
                 onClick={() => void deployTwoAlliesToArena()}
-                className="pr-btn-secondary px-2.5 py-1 text-xs"
+                className="pr-btn-secondary px-2.5 py-1 text-xs disabled:opacity-50"
               >
                 <PokeballIcon
                   size={13}
@@ -4104,14 +5049,17 @@ export function MasterTab({ data }: MasterTabProps) {
             {livingWildRoster.length >= 2 && (
               <button
                 type="button"
+                disabled={isActionBusy('saved-horde-deploy')}
                 onClick={() => {
                   const batch = livingWildRoster.slice(0, 5);
-                  void deployMultiFormationToArena({
-                    foePokemons: batch,
-                    battleFormat: batch.length >= 3 ? 'horde' : '2v2',
+                  void runBusyAction('saved-horde-deploy', async () => {
+                    await deployMultiFormationToArena({
+                      foePokemons: batch,
+                      battleFormat: batch.length >= 3 ? 'horde' : '2v2',
+                    });
                   });
                 }}
-                className="pr-btn-primary px-2.5 py-1 text-xs"
+                className="pr-btn-primary px-2.5 py-1 text-xs disabled:opacity-50"
               >
                 <Swords className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>
@@ -4132,7 +5080,35 @@ export function MasterTab({ data }: MasterTabProps) {
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {activeWildRoster.map((wild) => {
               const sp = data.speciesMap[wild.speciesId];
-              if (!sp) return null;
+              if (!sp) {
+                return (
+                  <div
+                    key={wild.instanceId}
+                    className="pr-panel-inset flex flex-col justify-between gap-3 border border-[var(--pr-accent-crimson)]/40 p-3.5"
+                  >
+                    <div className="space-y-1">
+                      <div className="font-display truncate text-sm font-bold text-[var(--pr-text)]">
+                        {wild.nickname}
+                      </div>
+                      <p className="text-xs font-medium text-[var(--pr-accent-crimson)]">
+                        Specie mancante nel Pokédex ({wild.speciesId}).
+                      </p>
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <RankBadge rank={wild.rank} />
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteWild(wild.instanceId)}
+                        aria-label={`Elimina ${wild.nickname}`}
+                        className="inline-flex items-center gap-1 rounded-lg border border-red-500/40 bg-red-500/10 px-2.5 py-1 text-xs font-semibold text-[var(--pr-accent-crimson)] hover:bg-red-500/20"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Elimina</span>
+                      </button>
+                    </div>
+                  </div>
+                );
+              }
               const stats = calculateDerivedStats(wild, sp, activeDefenseMode);
               const hpPct =
                 stats.maxHp > 0
@@ -4169,15 +5145,15 @@ export function MasterTab({ data }: MasterTabProps) {
                     <RankBadge rank={wild.rank} />
                   </div>
 
-                  {wild.statuses.length > 0 && (
+                  {(wild.statuses ?? []).length > 0 && (
                     <div className="flex flex-wrap items-center gap-1">
-                      {wild.statuses.map((st) => (
+                      {(wild.statuses ?? []).map((st) => (
                         <span
                           key={st.id}
                           className="inline-flex items-center gap-1 rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-gold)]"
                         >
                           <StatusIcon status={st.id} size={12} />
-                          <span>{st.id}</span>
+                          <span>{STATUS_LABELS_IT[st.id] ?? st.id}</span>
                         </span>
                       ))}
                     </div>
@@ -4197,17 +5173,19 @@ export function MasterTab({ data }: MasterTabProps) {
                       <div className="flex items-center gap-1.5">
                         <button
                           type="button"
-                          onClick={() => handleSendWildToArena(wild)}
-                          className="pr-btn-primary px-2.5 py-1 text-xs"
+                          disabled={isActionBusy(`wild-arena:${wild.instanceId}`)}
+                          onClick={() => void handleSendWildToArena(wild)}
+                          className="pr-btn-primary px-2.5 py-1 text-xs disabled:opacity-50"
                         >
                           <Swords className="h-3 w-3" aria-hidden="true" />
                           <span>Arena</span>
                         </button>
                         <button
                           type="button"
-                          onClick={() => handleDeleteWild(wild.instanceId)}
+                          disabled={isActionBusy(`wild-del:${wild.instanceId}`)}
+                          onClick={() => void handleDeleteWild(wild.instanceId)}
                           aria-label={`Elimina ${wild.nickname}`}
-                          className="pr-btn-secondary p-1 text-[var(--pr-text-muted)] hover:text-[var(--pr-accent-crimson)]"
+                          className="pr-btn-secondary p-1 text-[var(--pr-text-muted)] hover:text-[var(--pr-accent-crimson)] disabled:opacity-50"
                         >
                           <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                         </button>
@@ -4396,9 +5374,21 @@ export function MasterTab({ data }: MasterTabProps) {
               className="flex flex-wrap gap-2"
             >
               <button
+                id={`${tabIdPrefix}-npc-tab-roster`}
                 type="button"
                 role="tab"
                 aria-selected={npcSubTab === 'roster'}
+                aria-controls={`${tabIdPrefix}-npc-panel-roster`}
+                tabIndex={npcSubTab === 'roster' ? 0 : -1}
+                onKeyDown={(e) =>
+                  handleTabListKeyDown(
+                    e,
+                    'npc',
+                    ['roster', 'editor'] as const,
+                    'roster',
+                    setNpcSubTab,
+                  )
+                }
                 onClick={() => setNpcSubTab('roster')}
                 className={`rounded-full border px-3.5 py-1.5 text-xs font-bold transition-colors ${
                   npcSubTab === 'roster'
@@ -4409,9 +5399,21 @@ export function MasterTab({ data }: MasterTabProps) {
                 Roster &amp; Schieramento ({activeNpcRoster.length})
               </button>
               <button
+                id={`${tabIdPrefix}-npc-tab-editor`}
                 type="button"
                 role="tab"
                 aria-selected={npcSubTab === 'editor'}
+                aria-controls={`${tabIdPrefix}-npc-panel-editor`}
+                tabIndex={npcSubTab === 'editor' ? 0 : -1}
+                onKeyDown={(e) =>
+                  handleTabListKeyDown(
+                    e,
+                    'npc',
+                    ['roster', 'editor'] as const,
+                    'editor',
+                    setNpcSubTab,
+                  )
+                }
                 onClick={() => setNpcSubTab('editor')}
                 className={`rounded-full border px-3.5 py-1.5 text-xs font-bold transition-colors ${
                   npcSubTab === 'editor'
@@ -4424,7 +5426,12 @@ export function MasterTab({ data }: MasterTabProps) {
             </div>
 
             {npcSubTab === 'roster' && (
-              <section className="pr-card space-y-3 p-4">
+              <section
+                role="tabpanel"
+                id={`${tabIdPrefix}-npc-panel-roster`}
+                aria-labelledby={`${tabIdPrefix}-npc-tab-roster`}
+                className="pr-card space-y-3 p-4"
+              >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h2 className="font-display flex items-center gap-2 text-sm font-bold text-[var(--pr-text)]">
                     <RankIcon
@@ -4486,75 +5493,125 @@ export function MasterTab({ data }: MasterTabProps) {
                               <Pencil className="h-3 w-3" aria-hidden="true" />
                               <span>Modifica</span>
                             </button>
-                            {npc.team.length < 6 && (
+                            {(npc.team ?? []).length < 6 && preview && (
                               <button
                                 type="button"
+                                disabled={isActionBusy(`npc-add:${npc.id}`)}
                                 onClick={() => {
-                                  const updated: NpcTrainer = {
-                                    ...npc,
-                                    team: [
-                                      ...npc.team,
-                                      {
-                                        ...preview,
-                                        instanceId: `npc-pkmn-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
-                                        nickname: `${preview.nickname} (${npc.name})`,
-                                        specialWildTag: 'uncatchable',
-                                      },
-                                    ],
-                                  };
-                                  if (isLive) void saveRoomNpcTrainer(updated);
-                                  else saveNpcTrainer(updated);
-                                  setMasterToast(
-                                    `+1 Pokémon (${preview.nickname}) aggiunto alla squadra di ${npc.name}.`,
+                                  void runBusyAction(
+                                    `npc-add:${npc.id}`,
+                                    async () => {
+                                      const updated: NpcTrainer = {
+                                        ...npc,
+                                        team: [
+                                          ...(npc.team ?? []),
+                                          {
+                                            ...preview,
+                                            instanceId: `npc-pkmn-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+                                            nickname: `${preview.nickname} (${npc.name})`,
+                                            specialWildTag: 'uncatchable',
+                                          },
+                                        ],
+                                      };
+                                      if (isLive) {
+                                        const ok =
+                                          await saveRoomNpcTrainer(updated);
+                                        if (!ok) {
+                                          showMasterToast(
+                                            getLiveError(
+                                              `Impossibile aggiornare la squadra di ${npc.name}.`,
+                                            ),
+                                            'error',
+                                          );
+                                          return;
+                                        }
+                                      } else {
+                                        saveNpcTrainer(updated);
+                                      }
+                                      showMasterToast(
+                                        `+1 Pokémon (${preview.nickname}) aggiunto alla squadra di ${npc.name}.`,
+                                      );
+                                    },
                                   );
                                 }}
-                                className="inline-flex items-center gap-1 rounded-[var(--pr-radius-btn)] border border-[var(--pr-accent-sky)]/45 bg-sky-500/15 px-2 py-0.5 text-[10px] font-bold text-[var(--pr-accent-sky)] hover:bg-sky-500/25"
+                                className="inline-flex items-center gap-1 rounded-[var(--pr-radius-btn)] border border-[var(--pr-accent-sky)]/45 bg-sky-500/15 px-2 py-0.5 text-[10px] font-bold text-[var(--pr-accent-sky)] hover:bg-sky-500/25 disabled:opacity-50"
                               >
                                 <PokeballIcon size={11} />
                                 <span>
-                                  + Anteprima ({npc.team.length}/6)
+                                  + Anteprima ({(npc.team ?? []).length}/6)
                                 </span>
                               </button>
                             )}
                             <button
                               type="button"
+                              disabled={isActionBusy(`npc-deploy-1v1:${npc.id}`)}
                               onClick={() => {
-                                for (const p of npc.team) {
-                                  handleSaveWild(p);
-                                }
-                                const lead =
-                                  npc.team.find((p) => p.currentHp > 0) ??
-                                  npc.team[0];
-                                if (lead) {
-                                  handleSendWildToArena(lead, npc.id);
-                                }
-                                setMasterToast(
-                                  `⚔️ Squadra di ${npc.name} (${npc.team.length}) caricata in Arena!`,
+                                void runBusyAction(
+                                  `npc-deploy-1v1:${npc.id}`,
+                                  async () => {
+                                    const npcTeam = npc.team ?? [];
+                                    if (npcTeam.length === 0) {
+                                      showMasterToast(
+                                        `Impossibile schierare ${npc.name}: la squadra PNG è vuota.`,
+                                        'error',
+                                      );
+                                      return;
+                                    }
+                                    const lead =
+                                      npcTeam.find((p) => p.currentHp > 0) ??
+                                      null;
+                                    if (!lead) {
+                                      showMasterToast(
+                                        `Impossibile schierare ${npc.name}: nessun Pokémon con PS > 0 schierabile.`,
+                                        'error',
+                                      );
+                                      return;
+                                    }
+                                    const saved = await saveWildBatch(npcTeam);
+                                    if (!saved) return;
+                                    const sent = await sendWildToArenaCore(
+                                      lead,
+                                      npc.id,
+                                    );
+                                    if (!sent) return;
+                                    showMasterToast(
+                                      `⚔️ Squadra di ${npc.name} (${npcTeam.length}) caricata in Arena!`,
+                                    );
+                                  },
                                 );
                               }}
-                              className="pr-btn-primary px-2 py-0.5 text-[10px]"
+                              className="pr-btn-primary px-2 py-0.5 text-[10px] disabled:opacity-50"
                             >
                               <PokeballIcon size={11} />
                               <span>Schiera in Arena (1v1)</span>
                             </button>
-                            {npc.team.filter((p) => p.currentHp > 0).length >= 2 && (
+                            {(npc.team ?? []).filter((p) => p.currentHp > 0)
+                              .length >= 2 && (
                               <button
                                 type="button"
+                                disabled={isActionBusy(
+                                  `npc-deploy-2v2:${npc.id}`,
+                                )}
                                 onClick={() => {
-                                  const pair = npc.team
+                                  const npcTeam = npc.team ?? [];
+                                  const pair = npcTeam
                                     .filter((p) => p.currentHp > 0)
                                     .slice(0, 2);
-                                  void (async () => {
-                                    await saveWildBatch(npc.team);
-                                    await deployMultiFormationToArena({
-                                      foePokemons: pair,
-                                      battleFormat: '2v2',
-                                      npcTrainerId: npc.id,
-                                      npcTrainerName: npc.name,
-                                    });
-                                  })();
+                                  void runBusyAction(
+                                    `npc-deploy-2v2:${npc.id}`,
+                                    async () => {
+                                      const saved = await saveWildBatch(npcTeam);
+                                      if (!saved) return;
+                                      await deployMultiFormationToArena({
+                                        foePokemons: pair,
+                                        battleFormat: '2v2',
+                                        npcTrainerId: npc.id,
+                                        npcTrainerName: npc.name,
+                                      });
+                                    },
+                                  );
                                 }}
-                                className="inline-flex items-center gap-1 rounded-[var(--pr-radius-btn)] border border-[var(--pr-accent-gold)]/45 bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold text-[var(--pr-accent-gold)] hover:bg-amber-500/25"
+                                className="inline-flex items-center gap-1 rounded-[var(--pr-radius-btn)] border border-[var(--pr-accent-gold)]/45 bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold text-[var(--pr-accent-gold)] hover:bg-amber-500/25 disabled:opacity-50"
                               >
                                 <PokeballIcon size={11} />
                                 <span>Schiera Coppia (2v2)</span>
@@ -4562,22 +5619,41 @@ export function MasterTab({ data }: MasterTabProps) {
                             )}
                             <button
                               type="button"
+                              disabled={isActionBusy(`npc-del:${npc.id}`)}
                               aria-label={`Elimina PNG ${npc.name}`}
                               onClick={() => {
-                                if (isLive) void removeRoomNpcTrainer(npc.id);
-                                else removeNpcTrainer(npc.id);
-                                if (editingNpcId === npc.id) {
-                                  handleResetNpcEditor();
-                                }
+                                void runBusyAction(
+                                  `npc-del:${npc.id}`,
+                                  async () => {
+                                    if (isLive) {
+                                      const ok =
+                                        await removeRoomNpcTrainer(npc.id);
+                                      if (!ok) {
+                                        showMasterToast(
+                                          getLiveError(
+                                            `Impossibile eliminare il PNG ${npc.name}.`,
+                                          ),
+                                          'error',
+                                        );
+                                        return;
+                                      }
+                                    } else {
+                                      removeNpcTrainer(npc.id);
+                                    }
+                                    if (editingNpcId === npc.id) {
+                                      handleResetNpcEditor();
+                                    }
+                                  },
+                                );
                               }}
-                              className="rounded border border-[var(--pr-accent-crimson)]/40 p-1 text-[var(--pr-accent-crimson)] hover:bg-rose-500/15"
+                              className="rounded border border-[var(--pr-accent-crimson)]/40 p-1 text-[var(--pr-accent-crimson)] hover:bg-rose-500/15 disabled:opacity-50"
                             >
                               <Trash2 className="h-3 w-3" aria-hidden="true" />
                             </button>
                           </div>
                         </div>
                         <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
-                          {npc.team.map((p) => {
+                          {(npc.team ?? []).map((p) => {
                             const sp = data.speciesMap[p.speciesId];
                             const maxHp = sp
                               ? calculateDerivedStats(p, sp, activeDefenseMode)
@@ -4634,7 +5710,12 @@ export function MasterTab({ data }: MasterTabProps) {
             )}
 
             {npcSubTab === 'editor' && (
-              <section className="space-y-4 rounded-2xl border border-[var(--pr-border)] bg-[var(--pr-surface)] p-4">
+              <section
+                role="tabpanel"
+                id={`${tabIdPrefix}-npc-panel-editor`}
+                aria-labelledby={`${tabIdPrefix}-npc-tab-editor`}
+                className="space-y-4 rounded-2xl border border-[var(--pr-border)] bg-[var(--pr-surface)] p-4"
+              >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h2 className="font-display flex items-center gap-2 text-sm font-bold text-[var(--pr-text)]">
                     <Crown className="h-4 w-4 text-[var(--pr-accent-gold)]" aria-hidden="true" />
@@ -4659,6 +5740,7 @@ export function MasterTab({ data }: MasterTabProps) {
                     value={npcName}
                     onChange={(e) => setNpcName(e.target.value)}
                     placeholder="Nome PNG (es. Brock)"
+                    aria-label="Nome PNG"
                     className="rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-2.5 py-2 text-xs text-[var(--pr-text)]"
                   />
                   <input
@@ -4666,6 +5748,7 @@ export function MasterTab({ data }: MasterTabProps) {
                     value={npcTitle}
                     onChange={(e) => setNpcTitle(e.target.value)}
                     placeholder="Titolo (es. Capopalestra)"
+                    aria-label="Titolo PNG"
                     className="rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-2.5 py-2 text-xs text-[var(--pr-text)]"
                   />
                   <select
@@ -4676,7 +5759,7 @@ export function MasterTab({ data }: MasterTabProps) {
                   >
                     {RANK_ORDER.map((r) => (
                       <option key={r} value={r}>
-                        {RANK_CONFIGS[r].nameIt}
+                        {(RANK_CONFIGS[r] ?? RANK_CONFIGS.starter).nameIt}
                       </option>
                     ))}
                   </select>
@@ -4689,8 +5772,9 @@ export function MasterTab({ data }: MasterTabProps) {
                     </span>
                     <button
                       type="button"
-                      disabled={npcDraftTeam.length >= 6}
+                      disabled={npcDraftTeam.length >= 6 || !preview}
                       onClick={() => {
+                        if (!preview) return;
                         const label = npcName.trim() || 'PNG';
                         setNpcDraftTeam((prev) => [
                           ...prev,
@@ -4706,17 +5790,17 @@ export function MasterTab({ data }: MasterTabProps) {
                     >
                       <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                       <span>
-                        Aggiungi Anteprima Corrente ({preview.nickname})
+                        Aggiungi Anteprima Corrente (
+                        {preview?.nickname ?? 'nessuna'})
                       </span>
                     </button>
                   </div>
 
                   {npcDraftTeam.length === 0 ? (
                     <p className="text-[11px] text-[var(--pr-text-muted)]">
-                      Se salvi con squadra vuota, verrà incluso automaticamente
-                      il Pokémon in Anteprima ({preview.nickname}). Puoi
-                      generare altri Pokémon dalla tendina &quot;Pokémon
-                      Selvatici &amp; Habitat&quot; e aggiungerli qui.
+                      {preview
+                        ? `Se salvi con squadra vuota, verrà incluso automaticamente il Pokémon in Anteprima (${preview.nickname}). Puoi generare altri Pokémon dalla tendina "Pokémon Selvatici & Habitat" e aggiungerli qui.`
+                        : 'Genera almeno un Pokémon dalla tendina "Pokémon Selvatici & Habitat" e aggiungilo qui prima di salvare il PNG.'}
                     </p>
                   ) : (
                     <ul className="space-y-1.5">
@@ -4758,8 +5842,9 @@ export function MasterTab({ data }: MasterTabProps) {
                 <div className="flex flex-wrap items-center justify-end gap-2">
                   <button
                     type="button"
-                    onClick={handleSaveNpcEditor}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-4 py-2 text-xs font-bold text-slate-950 hover:bg-amber-400"
+                    disabled={isActionBusy('npc-save')}
+                    onClick={() => void handleSaveNpcEditor()}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-4 py-2 text-xs font-bold text-slate-950 hover:bg-amber-400 disabled:opacity-50"
                   >
                     <Save className="h-3.5 w-3.5" aria-hidden="true" />
                     <span>
@@ -4847,26 +5932,46 @@ export function MasterTab({ data }: MasterTabProps) {
                   ['generators', 'Generatori & Tiro Segreto'],
                   ['backup', 'Backup JSON'],
                 ] as const
-              ).map(([tabId, label]) => (
-                <button
-                  key={tabId}
-                  type="button"
-                  role="tab"
-                  aria-selected={toolkitSubTab === tabId}
-                  onClick={() => setToolkitSubTab(tabId)}
-                  className={`rounded-full border px-3.5 py-1.5 text-xs font-bold transition-colors ${
-                    toolkitSubTab === tabId
-                      ? 'border-[var(--pr-accent-violet)] bg-purple-500/15 text-[var(--pr-accent-violet)]'
-                      : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]'
-                  }`}
-                >
-                  {label}
-                </button>
-              ))}
+              ).map(([tabId, label]) => {
+                const selected = toolkitSubTab === tabId;
+                return (
+                  <button
+                    key={tabId}
+                    id={`${tabIdPrefix}-toolkit-tab-${tabId}`}
+                    type="button"
+                    role="tab"
+                    aria-selected={selected}
+                    aria-controls={`${tabIdPrefix}-toolkit-panel-${tabId}`}
+                    tabIndex={selected ? 0 : -1}
+                    onKeyDown={(e) =>
+                      handleTabListKeyDown(
+                        e,
+                        'toolkit',
+                        ['requests', 'generators', 'backup'] as const,
+                        tabId,
+                        setToolkitSubTab,
+                      )
+                    }
+                    onClick={() => setToolkitSubTab(tabId)}
+                    className={`rounded-full border px-3.5 py-1.5 text-xs font-bold transition-colors ${
+                      selected
+                        ? 'border-[var(--pr-accent-violet)] bg-purple-500/15 text-[var(--pr-accent-violet)]'
+                        : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                );
+              })}
             </div>
 
             {toolkitSubTab === 'requests' && (
-              <div className="space-y-4">
+              <div
+                role="tabpanel"
+                id={`${tabIdPrefix}-toolkit-panel-requests`}
+                aria-labelledby={`${tabIdPrefix}-toolkit-tab-requests`}
+                className="space-y-4"
+              >
       {/* Blocco 2A (alpha-1.2.S): Richiedi Azione / Tiro (1-clic con preset rapidi) */}
       <section
         aria-label="Richiedi Azione o Tiro ai Giocatori"
@@ -4932,7 +6037,7 @@ export function MasterTab({ data }: MasterTabProps) {
                 <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
                 <span>{formatMasterRequestSummary(activeMasterRequest)}</span>
                 <span className="font-mono-num rounded bg-[var(--pr-surface-inset)]/80 px-2 py-0.5 text-[11px] font-bold text-[var(--pr-accent-gold)]">
-                  {activeMasterRequest.completedBy.length}/
+                  {(activeMasterRequest.completedBy ?? []).length}/
                   {activeRequestTargetCount} completati
                 </span>
               </div>
@@ -4944,8 +6049,9 @@ export function MasterTab({ data }: MasterTabProps) {
             </div>
             <button
               type="button"
+              disabled={isActionBusy('master-req-clear')}
               onClick={() => void handleClearMasterRequest()}
-              className="inline-flex items-center gap-1 rounded-lg border border-red-400/45 bg-red-500/15 px-2.5 py-1 text-xs font-bold text-[var(--pr-accent-crimson)] hover:bg-red-500/25"
+              className="inline-flex items-center gap-1 rounded-lg border border-red-400/45 bg-red-500/15 px-2.5 py-1 text-xs font-bold text-[var(--pr-accent-crimson)] hover:bg-red-500/25 disabled:opacity-50"
             >
               <X className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Chiudi Richiesta</span>
@@ -5020,6 +6126,7 @@ export function MasterTab({ data }: MasterTabProps) {
               <button
                 key={preset.id}
                 type="button"
+                disabled={isActionBusy('master-req-send')}
                 onClick={() => {
                   const targets = resolveReqTargets();
                   if (!targets) return;
@@ -5031,7 +6138,9 @@ export function MasterTab({ data }: MasterTabProps) {
                     attribute: preset.attribute,
                     ...(preset.skill ? { skill: preset.skill } : {}),
                     presetId: preset.id,
-                    ...(reqModifier !== 0 ? { modifier: reqModifier } : {}),
+                    ...(parsedReqModifier !== 0
+                      ? { modifier: parsedReqModifier }
+                      : {}),
                     ...(reqOpposed
                       ? {
                           opposed: true,
@@ -5042,7 +6151,7 @@ export function MasterTab({ data }: MasterTabProps) {
                       : {}),
                   });
                 }}
-                className="rounded-lg border border-amber-500/40 bg-amber-500/15 px-2.5 py-1 text-[11px] font-bold text-[var(--pr-accent-gold)] hover:bg-amber-500/25"
+                className="rounded-lg border border-amber-500/40 bg-amber-500/15 px-2.5 py-1 text-[11px] font-bold text-[var(--pr-accent-gold)] hover:bg-amber-500/25 disabled:opacity-50"
               >
                 {preset.label}
               </button>
@@ -5088,12 +6197,9 @@ export function MasterTab({ data }: MasterTabProps) {
                 type="number"
                 min={-6}
                 max={6}
-                value={reqModifier}
-                onChange={(e) =>
-                  setReqModifier(
-                    Math.max(-6, Math.min(6, Math.trunc(Number(e.target.value) || 0))),
-                  )
-                }
+                value={reqModifierDraft}
+                onChange={(e) => setReqModifierDraft(e.target.value)}
+                onBlur={() => setReqModifierDraft(String(parsedReqModifier))}
                 aria-label="Modificatore dadi prova"
                 className="font-mono-num w-14 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-1 text-xs text-[var(--pr-text)]"
               />
@@ -5122,6 +6228,7 @@ export function MasterTab({ data }: MasterTabProps) {
 
             <button
               type="button"
+              disabled={isActionBusy('master-req-send')}
               onClick={() => {
                 const targets = resolveReqTargets();
                 if (!targets) return;
@@ -5132,7 +6239,9 @@ export function MasterTab({ data }: MasterTabProps) {
                   reason: reqReason.trim(),
                   attribute: reqAttr,
                   ...(reqSkill ? { skill: reqSkill } : {}),
-                  ...(reqModifier !== 0 ? { modifier: reqModifier } : {}),
+                  ...(parsedReqModifier !== 0
+                    ? { modifier: parsedReqModifier }
+                    : {}),
                   ...(reqOpposed
                     ? {
                         opposed: true,
@@ -5143,7 +6252,7 @@ export function MasterTab({ data }: MasterTabProps) {
                     : {}),
                 });
               }}
-              className="rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-extrabold text-slate-950 hover:bg-amber-400"
+              className="rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-extrabold text-slate-950 hover:bg-amber-400 disabled:opacity-50"
             >
               Invia Prova
             </button>
@@ -5163,6 +6272,7 @@ export function MasterTab({ data }: MasterTabProps) {
                   <button
                     key={reaction}
                     type="button"
+                    disabled={isActionBusy('master-req-send')}
                     onClick={() => {
                       const targets = resolveReqTargets();
                       if (!targets) return;
@@ -5174,7 +6284,7 @@ export function MasterTab({ data }: MasterTabProps) {
                         reaction,
                       });
                     }}
-                    className="rounded-lg border border-red-500/40 bg-red-500/15 px-2.5 py-1.5 text-[11px] font-bold text-[var(--pr-accent-crimson)] hover:bg-red-500/25"
+                    className="rounded-lg border border-red-500/40 bg-red-500/15 px-2.5 py-1.5 text-[11px] font-bold text-[var(--pr-accent-crimson)] hover:bg-red-500/25 disabled:opacity-50"
                   >
                     {ARENA_REACTION_LABELS[reaction]}
                   </button>
@@ -5209,6 +6319,7 @@ export function MasterTab({ data }: MasterTabProps) {
                   <button
                     key={action}
                     type="button"
+                    disabled={isActionBusy('master-req-send')}
                     onClick={() => {
                       const targets = resolveReqTargets();
                       if (!targets) return;
@@ -5223,7 +6334,7 @@ export function MasterTab({ data }: MasterTabProps) {
                           : {}),
                       });
                     }}
-                    className="rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-2 py-1.5 text-[11px] font-bold text-[var(--pr-accent-emerald)] hover:bg-emerald-500/25"
+                    className="rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-2 py-1.5 text-[11px] font-bold text-[var(--pr-accent-emerald)] hover:bg-emerald-500/25 disabled:opacity-50"
                   >
                     {ITEM_OR_REST_LABELS[action]}
                   </button>
@@ -5243,6 +6354,7 @@ export function MasterTab({ data }: MasterTabProps) {
                   <button
                     key={action}
                     type="button"
+                    disabled={isActionBusy('master-req-send')}
                     onClick={() => {
                       const targets = resolveReqTargets();
                       if (!targets) return;
@@ -5254,7 +6366,7 @@ export function MasterTab({ data }: MasterTabProps) {
                         action,
                       });
                     }}
-                    className="rounded-lg border border-sky-500/40 bg-sky-500/15 px-2.5 py-1.5 text-[11px] font-bold text-[var(--pr-accent-sky)] hover:bg-sky-500/25"
+                    className="rounded-lg border border-sky-500/40 bg-sky-500/15 px-2.5 py-1.5 text-[11px] font-bold text-[var(--pr-accent-sky)] hover:bg-sky-500/25 disabled:opacity-50"
                   >
                     {SWITCH_POKEMON_LABELS[action]}
                   </button>
@@ -5268,7 +6380,12 @@ export function MasterTab({ data }: MasterTabProps) {
             )}
 
             {toolkitSubTab === 'generators' && (
-              <div className="space-y-4">
+              <div
+                role="tabpanel"
+                id={`${tabIdPrefix}-toolkit-panel-generators`}
+                aria-labelledby={`${tabIdPrefix}-toolkit-tab-generators`}
+                className="space-y-4"
+              >
       {/* Blocco 4 (alpha-1.1.S): Toolkit Rapido del Master — 3 Micro-Generatori al Volo */}
       <section
         aria-label="Toolkit Rapido del Master: Generatori al Volo"
@@ -5342,7 +6459,7 @@ export function MasterTab({ data }: MasterTabProps) {
                     onClick={() => {
                       setNpcName(quickNpcResult.fullName);
                       setNpcTitle(quickNpcResult.roleIt);
-                      setMasterToast(
+                      showMasterToast(
                         `👤 Modulo PNG compilato: ${quickNpcResult.fullName} (${quickNpcResult.roleIt}).`,
                       );
                     }}
@@ -5352,13 +6469,28 @@ export function MasterTab({ data }: MasterTabProps) {
                   </button>
                   <button
                     type="button"
+                    disabled={isActionBusy('log-quick-npc')}
                     onClick={() => {
-                      setMasterToast(quickNpcResult.summaryIt);
-                      if (isLive)
-                        void appendRoomLog('info', quickNpcResult.summaryIt);
-                      else appendCombatLog('info', quickNpcResult.summaryIt);
+                      void runBusyAction('log-quick-npc', async () => {
+                        if (isLive) {
+                          const ok = await appendRoomLog(
+                            'info',
+                            quickNpcResult.summaryIt,
+                          );
+                          if (!ok) {
+                            showMasterToast(
+                              getLiveError('Impossibile inviare il log alla stanza.'),
+                              'error',
+                            );
+                            return;
+                          }
+                        } else {
+                          appendCombatLog('info', quickNpcResult.summaryIt);
+                        }
+                        showMasterToast(quickNpcResult.summaryIt);
+                      });
                     }}
-                    className="rounded border border-amber-400/40 bg-amber-500/15 px-2 py-1 text-[11px] font-semibold text-[var(--pr-accent-gold)] hover:bg-amber-500/25"
+                    className="rounded border border-amber-400/40 bg-amber-500/15 px-2 py-1 text-[11px] font-semibold text-[var(--pr-accent-gold)] hover:bg-amber-500/25 disabled:opacity-50"
                   >
                     Invia al Log
                   </button>
@@ -5425,13 +6557,28 @@ export function MasterTab({ data }: MasterTabProps) {
                 </div>
                 <button
                   type="button"
+                  disabled={isActionBusy('log-quick-travel')}
                   onClick={() => {
-                    setMasterToast(travelResult.summaryIt);
-                    if (isLive)
-                      void appendRoomLog('info', travelResult.summaryIt);
-                    else appendCombatLog('info', travelResult.summaryIt);
+                    void runBusyAction('log-quick-travel', async () => {
+                      if (isLive) {
+                        const ok = await appendRoomLog(
+                          'info',
+                          travelResult.summaryIt,
+                        );
+                        if (!ok) {
+                          showMasterToast(
+                            getLiveError('Impossibile inviare il log alla stanza.'),
+                            'error',
+                          );
+                          return;
+                        }
+                      } else {
+                        appendCombatLog('info', travelResult.summaryIt);
+                      }
+                      showMasterToast(travelResult.summaryIt);
+                    });
                   }}
-                  className="rounded border border-sky-400/40 bg-sky-500/15 px-2 py-1 text-[11px] font-semibold text-[var(--pr-accent-sky)] hover:bg-sky-500/25"
+                  className="rounded border border-sky-400/40 bg-sky-500/15 px-2 py-1 text-[11px] font-semibold text-[var(--pr-accent-sky)] hover:bg-sky-500/25 disabled:opacity-50"
                 >
                   Invia al Log
                 </button>
@@ -5456,7 +6603,7 @@ export function MasterTab({ data }: MasterTabProps) {
               >
                 {RANK_ORDER.map((r) => (
                   <option key={r} value={r}>
-                    {RANK_CONFIGS[r].nameIt}
+                    {(RANK_CONFIGS[r] ?? RANK_CONFIGS.starter).nameIt}
                   </option>
                 ))}
               </select>
@@ -5484,6 +6631,7 @@ export function MasterTab({ data }: MasterTabProps) {
                 <div className="flex flex-wrap gap-1.5">
                   <button
                     type="button"
+                    disabled={isActionBusy('group-reward')}
                     onClick={() =>
                       void handleExecuteGroupReward({
                         moneyDelta: lootResult.money,
@@ -5491,19 +6639,34 @@ export function MasterTab({ data }: MasterTabProps) {
                         itemQty: lootResult.itemQty,
                       })
                     }
-                    className="rounded bg-emerald-500 px-2.5 py-1 text-[11px] font-extrabold text-slate-950 hover:bg-emerald-400"
+                    className="rounded bg-emerald-500 px-2.5 py-1 text-[11px] font-extrabold text-slate-950 hover:bg-emerald-400 disabled:opacity-50"
                   >
                     Assegna subito al Gruppo
                   </button>
                   <button
                     type="button"
+                    disabled={isActionBusy('log-quick-loot')}
                     onClick={() => {
-                      setMasterToast(lootResult.summaryIt);
-                      if (isLive)
-                        void appendRoomLog('info', lootResult.summaryIt);
-                      else appendCombatLog('info', lootResult.summaryIt);
+                      void runBusyAction('log-quick-loot', async () => {
+                        if (isLive) {
+                          const ok = await appendRoomLog(
+                            'info',
+                            lootResult.summaryIt,
+                          );
+                          if (!ok) {
+                            showMasterToast(
+                              getLiveError('Impossibile inviare il log alla stanza.'),
+                              'error',
+                            );
+                            return;
+                          }
+                        } else {
+                          appendCombatLog('info', lootResult.summaryIt);
+                        }
+                        showMasterToast(lootResult.summaryIt);
+                      });
                     }}
-                    className="rounded border border-emerald-400/40 bg-emerald-500/15 px-2 py-1 text-[11px] font-semibold text-[var(--pr-accent-emerald)] hover:bg-emerald-500/25"
+                    className="rounded border border-emerald-400/40 bg-emerald-500/15 px-2 py-1 text-[11px] font-semibold text-[var(--pr-accent-emerald)] hover:bg-emerald-500/25 disabled:opacity-50"
                   >
                     Solo nel Log
                   </button>
@@ -5533,6 +6696,7 @@ export function MasterTab({ data }: MasterTabProps) {
               value={secretLabel}
               onChange={(e) => setSecretLabel(e.target.value)}
               placeholder="Es. Percezione PNG / Trappola..."
+              aria-label="Etichetta tiro segreto"
               className="pr-input min-w-0 flex-1 text-xs"
             />
             <input
@@ -5541,7 +6705,9 @@ export function MasterTab({ data }: MasterTabProps) {
               max={20}
               value={secretPool}
               onChange={(e) =>
-                setSecretPool(Math.max(1, Math.min(20, Number(e.target.value) || 1)))
+                setSecretPool(
+                  Math.max(1, Math.min(20, Math.trunc(Number(e.target.value) || 1))),
+                )
               }
               aria-label="Numero dadi tiro segreto"
               className="pr-input font-mono-num !w-16 text-xs"
@@ -5549,7 +6715,11 @@ export function MasterTab({ data }: MasterTabProps) {
             <button
               type="button"
               onClick={() => {
-                const entry = createSecretMasterRoll(secretLabel, secretPool);
+                const safePool = Math.max(
+                  1,
+                  Math.min(20, Math.trunc(secretPool) || 1),
+                );
+                const entry = createSecretMasterRoll(secretLabel, safePool);
                 setSecretRolls((prev) => [entry, ...prev.slice(0, 9)]);
                 setSecretLabel('');
               }}
@@ -5577,16 +6747,30 @@ export function MasterTab({ data }: MasterTabProps) {
                   </div>
                   <button
                     type="button"
-                    disabled={r.revealed}
+                    disabled={r.revealed || isActionBusy(`secret-reveal:${r.id}`)}
                     onClick={() => {
                       const msg = `🎲 [Tiro Master Rivelato] ${r.label}: ${r.dicePool}d6 → ${r.successes} successi [${r.dice.join(', ')}]`;
-                      if (isLive) void appendRoomLog('info', msg);
-                      else appendCombatLog('info', msg);
-                      setSecretRolls((prev) =>
-                        prev.map((x) =>
-                          x.id === r.id ? { ...x, revealed: true } : x,
-                        ),
-                      );
+                      void runBusyAction(`secret-reveal:${r.id}`, async () => {
+                        if (isLive) {
+                          const ok = await appendRoomLog('info', msg);
+                          if (!ok) {
+                            showMasterToast(
+                              getLiveError(
+                                'Impossibile rivelare il tiro nella stanza.',
+                              ),
+                              'error',
+                            );
+                            return;
+                          }
+                        } else {
+                          appendCombatLog('info', msg);
+                        }
+                        setSecretRolls((prev) =>
+                          prev.map((x) =>
+                            x.id === r.id ? { ...x, revealed: true } : x,
+                          ),
+                        );
+                      });
                     }}
                     className={`rounded-[var(--pr-radius-btn)] border px-2.5 py-1 text-[11px] font-bold transition-colors disabled:opacity-60 ${
                       r.revealed
@@ -5605,7 +6789,12 @@ export function MasterTab({ data }: MasterTabProps) {
             )}
 
             {toolkitSubTab === 'backup' && (
-              <div className="space-y-4">
+              <div
+                role="tabpanel"
+                id={`${tabIdPrefix}-toolkit-panel-backup`}
+                aria-labelledby={`${tabIdPrefix}-toolkit-tab-backup`}
+                className="space-y-4"
+              >
       {/* Blocco 3.0-J (E): Backup Campagna — Export / Import Snapshot JSON Stanza Live */}
       <section
         aria-label="Backup Campagna Snapshot Stanza Live"
@@ -5824,26 +7013,46 @@ export function MasterTab({ data }: MasterTabProps) {
                   ['gift', 'Regala Pokémon'],
                   ['rewards', 'Ricompense, Medaglie, Uova & Scambi'],
                 ] as const
-              ).map(([tabId, label]) => (
-                <button
-                  key={tabId}
-                  type="button"
-                  role="tab"
-                  aria-selected={playersSubTab === tabId}
-                  onClick={() => setPlayersSubTab(tabId)}
-                  className={`rounded-full border px-3.5 py-1.5 text-xs font-bold transition-colors ${
-                    playersSubTab === tabId
-                      ? 'border-[var(--pr-accent-sky)] bg-sky-500/15 text-[var(--pr-accent-sky)]'
-                      : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]'
-                  }`}
-                >
-                  {label}
-                </button>
-              ))}
+              ).map(([tabId, label]) => {
+                const selected = playersSubTab === tabId;
+                return (
+                  <button
+                    key={tabId}
+                    id={`${tabIdPrefix}-players-tab-${tabId}`}
+                    type="button"
+                    role="tab"
+                    aria-selected={selected}
+                    aria-controls={`${tabIdPrefix}-players-panel-${tabId}`}
+                    tabIndex={selected ? 0 : -1}
+                    onKeyDown={(e) =>
+                      handleTabListKeyDown(
+                        e,
+                        'players',
+                        ['roster', 'gift', 'rewards'] as const,
+                        tabId,
+                        setPlayersSubTab,
+                      )
+                    }
+                    onClick={() => setPlayersSubTab(tabId)}
+                    className={`rounded-full border px-3.5 py-1.5 text-xs font-bold transition-colors ${
+                      selected
+                        ? 'border-[var(--pr-accent-sky)] bg-sky-500/15 text-[var(--pr-accent-sky)]'
+                        : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                );
+              })}
             </div>
 
             {playersSubTab === 'roster' && (
-              <div className="space-y-4">
+              <div
+                role="tabpanel"
+                id={`${tabIdPrefix}-players-panel-roster`}
+                aria-labelledby={`${tabIdPrefix}-players-tab-roster`}
+                className="space-y-4"
+              >
                 {/* Toggle Blocco Pokédex Manuale */}
                 <div className="pr-card flex flex-wrap items-center justify-between gap-3 border-[var(--pr-accent-gold)]/40 p-4">
                   <div className="min-w-0 flex-1 space-y-1">
@@ -5877,9 +7086,10 @@ export function MasterTab({ data }: MasterTabProps) {
                   <button
                     type="button"
                     role="switch"
+                    disabled={isActionBusy('toggle-pokedex-lock')}
                     aria-checked={lockManualPokedexAdd}
                     onClick={() => void handleToggleLockPokedex()}
-                    className={`inline-flex min-h-10 shrink-0 items-center gap-2 rounded-xl border px-3.5 text-xs font-bold transition-colors ${
+                    className={`inline-flex min-h-10 shrink-0 items-center gap-2 rounded-xl border px-3.5 text-xs font-bold transition-colors disabled:opacity-50 ${
                       lockManualPokedexAdd
                         ? 'border-[var(--pr-accent-gold)] bg-amber-500/15 text-[var(--pr-accent-gold)] hover:bg-amber-500/25'
                         : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]'
@@ -5922,8 +7132,9 @@ export function MasterTab({ data }: MasterTabProps) {
               {livingParticipantPokemonCount >= 2 && (
                 <button
                   type="button"
+                  disabled={isActionBusy('deploy-two-allies')}
                   onClick={() => void deployTwoAlliesToArena()}
-                  className="pr-btn-secondary px-3 py-1.5 text-xs"
+                  className="pr-btn-secondary px-3 py-1.5 text-xs disabled:opacity-50"
                 >
                   <PokeballIcon
                     size={13}
@@ -5934,10 +7145,23 @@ export function MasterTab({ data }: MasterTabProps) {
               )}
               <button
                 type="button"
-                onClick={() =>
-                  void setRoomHideEnemyDetails(!roomDoc.hideEnemyDetails)
-                }
-                className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                disabled={isActionBusy('toggle-hide-enemy')}
+                onClick={() => {
+                  void runBusyAction('toggle-hide-enemy', async () => {
+                    const ok = await setRoomHideEnemyDetails(
+                      !roomDoc.hideEnemyDetails,
+                    );
+                    if (!ok) {
+                      showMasterToast(
+                        getLiveError(
+                          'Impossibile aggiornare la visibilità dei nemici.',
+                        ),
+                        'error',
+                      );
+                    }
+                  });
+                }}
+                className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors disabled:opacity-50 ${
                   roomDoc.hideEnemyDetails
                     ? 'border-[var(--pr-accent-violet)]/60 bg-purple-500/15 text-[var(--pr-accent-violet)]'
                     : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]'
@@ -5970,7 +7194,7 @@ export function MasterTab({ data }: MasterTabProps) {
               });
               const pRankEval = evaluateTrainerRankPromotion(
                 pTrainer,
-                p.team,
+                p.team ?? [],
                 p.pcBox ?? [],
               );
               const pEggCount = (p.eggs ?? []).length;
@@ -6001,32 +7225,63 @@ export function MasterTab({ data }: MasterTabProps) {
                   <div className="flex items-center gap-1">
                     <button
                       type="button"
+                      disabled={isActionBusy(`reward-money:${p.playerId}`)}
                       onClick={() => {
-                        void grantRoomPlayerReward(p.playerId, {
-                          moneyDelta: 500,
-                        });
-                        setMasterToast(
-                          `+₽500 assegnati a ${p.trainerName}.`,
+                        void runBusyAction(
+                          `reward-money:${p.playerId}`,
+                          async () => {
+                            const ok = await grantRoomPlayerReward(p.playerId, {
+                              moneyDelta: 500,
+                            });
+                            if (!ok) {
+                              showMasterToast(
+                                getLiveError(
+                                  `Impossibile assegnare +₽500 a ${p.trainerName}.`,
+                                ),
+                                'error',
+                              );
+                              return;
+                            }
+                            showMasterToast(
+                              `+₽500 assegnati a ${p.trainerName}.`,
+                            );
+                          },
                         );
                       }}
-                      className="font-mono-num rounded border border-[var(--pr-accent-gold)]/45 bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold text-[var(--pr-accent-gold)] hover:bg-amber-500/25"
+                      className="font-mono-num rounded border border-[var(--pr-accent-gold)]/45 bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold text-[var(--pr-accent-gold)] hover:bg-amber-500/25 disabled:opacity-50"
                     >
                       +₽500
                     </button>
                     <button
                       type="button"
+                      disabled={isActionBusy(`reward-item:${p.playerId}`)}
                       onClick={() => {
-                        void grantRoomPlayerReward(p.playerId, {
-                          itemId: rewardItemId,
-                          itemQty: rewardItemQty,
-                        });
-                        setMasterToast(
-                          `+${rewardItemQty}× ${
-                            data.itemsMap[rewardItemId]?.nameIt ?? rewardItemId
-                          } assegnato a ${p.trainerName}.`,
+                        void runBusyAction(
+                          `reward-item:${p.playerId}`,
+                          async () => {
+                            const ok = await grantRoomPlayerReward(p.playerId, {
+                              itemId: rewardItemId,
+                              itemQty: rewardItemQty,
+                            });
+                            if (!ok) {
+                              showMasterToast(
+                                getLiveError(
+                                  `Impossibile assegnare oggetti a ${p.trainerName}.`,
+                                ),
+                                'error',
+                              );
+                              return;
+                            }
+                            showMasterToast(
+                              `+${rewardItemQty}× ${
+                                data.itemsMap[rewardItemId]?.nameIt ??
+                                rewardItemId
+                              } assegnato a ${p.trainerName}.`,
+                            );
+                          },
                         );
                       }}
-                      className="rounded border border-[var(--pr-accent-emerald)]/45 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-[var(--pr-accent-emerald)] hover:bg-emerald-500/25"
+                      className="rounded border border-[var(--pr-accent-emerald)]/45 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-[var(--pr-accent-emerald)] hover:bg-emerald-500/25 disabled:opacity-50"
                     >
                       +{rewardItemQty}× Oggetto
                     </button>
@@ -6097,7 +7352,7 @@ export function MasterTab({ data }: MasterTabProps) {
                     <span>
                       Squadra &amp; Box PC (
                       <span className="font-mono-num">
-                        {p.team.length}/6 • {(p.pcBox ?? []).length} Box
+                        {(p.team ?? []).length}/6 • {(p.pcBox ?? []).length} Box
                       </span>
                       )
                     </span>
@@ -6120,13 +7375,13 @@ export function MasterTab({ data }: MasterTabProps) {
                   </button>
                 </div>
 
-                {p.team.length === 0 ? (
+                {(p.team ?? []).length === 0 ? (
                   <p className="text-xs text-[var(--pr-text-subtle)]">
                     Nessun Pokémon attivo.
                   </p>
                 ) : (
                   <ul className="space-y-1.5">
-                    {p.team.map((pkmn) => {
+                    {(p.team ?? []).map((pkmn) => {
                       const sp = data.speciesMap[pkmn.speciesId];
                       const stats = sp
                         ? calculateDerivedStats(pkmn, sp, activeDefenseMode)
@@ -6180,58 +7435,137 @@ export function MasterTab({ data }: MasterTabProps) {
                           <div className="flex flex-wrap items-center gap-1">
                             <button
                               type="button"
-                              onClick={() =>
-                                void updateRoomPokemon(refId, (prev) => ({
-                                  ...prev,
-                                  trainingPoints: prev.trainingPoints + 1,
-                                }))
-                              }
-                              className="rounded border border-amber-500/35 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-gold)] hover:bg-amber-500/20"
+                              disabled={isActionBusy(`pkmn-pa:${refId}`)}
+                              onClick={() => {
+                                void runBusyAction(`pkmn-pa:${refId}`, async () => {
+                                  const ok = await updateRoomPokemon(
+                                    refId,
+                                    (prev) => ({
+                                      ...prev,
+                                      trainingPoints: prev.trainingPoints + 1,
+                                    }),
+                                  );
+                                  if (!ok) {
+                                    showMasterToast(
+                                      getLiveError('Impossibile aggiungere PA.'),
+                                      'error',
+                                    );
+                                  }
+                                });
+                              }}
+                              className="rounded border border-amber-500/35 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-gold)] hover:bg-amber-500/20 disabled:opacity-50"
                             >
                               +1 PA
                             </button>
                             <button
                               type="button"
-                              onClick={() =>
-                                void updateRoomPokemon(refId, (prev) => ({
-                                  ...prev,
-                                  currentHp: Math.max(0, prev.currentHp - 1),
-                                }))
-                              }
-                              className="rounded border border-red-500/35 bg-red-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-crimson)] hover:bg-red-500/20"
+                              disabled={isActionBusy(`pkmn-hp:${refId}`)}
+                              onClick={() => {
+                                void runBusyAction(`pkmn-hp:${refId}`, async () => {
+                                  const ok = await updateRoomPokemon(
+                                    refId,
+                                    (prev) => ({
+                                      ...prev,
+                                      currentHp: Math.max(0, prev.currentHp - 1),
+                                    }),
+                                  );
+                                  if (!ok) {
+                                    showMasterToast(
+                                      getLiveError('Impossibile aggiornare i PS.'),
+                                      'error',
+                                    );
+                                  }
+                                });
+                              }}
+                              className="rounded border border-red-500/35 bg-red-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-crimson)] hover:bg-red-500/20 disabled:opacity-50"
                             >
                               −1 PS
                             </button>
                             <button
                               type="button"
-                              onClick={() =>
-                                void updateRoomPokemon(refId, (prev) => ({
-                                  ...prev,
-                                  currentHp: maxHp,
-                                  statuses: [],
-                                }))
+                              disabled={
+                                !stats || isActionBusy(`pkmn-heal:${refId}`)
                               }
-                              className="rounded border border-emerald-500/35 bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-emerald)] hover:bg-emerald-500/20"
+                              title={
+                                !stats
+                                  ? 'Specie mancante nel Pokédex: impossibile calcolare i PS massimi.'
+                                  : 'Ripristina i PS al massimo e rimuove gli stati alterati'
+                              }
+                              onClick={() => {
+                                if (!stats) return;
+                                void runBusyAction(
+                                  `pkmn-heal:${refId}`,
+                                  async () => {
+                                    const ok = await updateRoomPokemon(
+                                      refId,
+                                      (prev) => ({
+                                        ...prev,
+                                        currentHp: maxHp,
+                                        statuses: [],
+                                      }),
+                                    );
+                                    if (!ok) {
+                                      showMasterToast(
+                                        getLiveError(
+                                          'Impossibile curare il Pokémon.',
+                                        ),
+                                        'error',
+                                      );
+                                    }
+                                  },
+                                );
+                              }}
+                              className="rounded border border-emerald-500/35 bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-emerald)] hover:bg-emerald-500/20 disabled:cursor-not-allowed disabled:opacity-40"
                             >
                               Cura
                             </button>
                             <button
                               type="button"
+                              disabled={isActionBusy(`pkmn-att:${refId}`)}
                               onClick={() => {
-                                void setRoomAttacker(refId);
-                                setActiveTab('arena');
+                                void runBusyAction(
+                                  `pkmn-att:${refId}`,
+                                  async () => {
+                                    const ok = await setRoomAttacker(refId);
+                                    if (!ok) {
+                                      showMasterToast(
+                                        getLiveError(
+                                          'Impossibile impostare l’Attaccante.',
+                                        ),
+                                        'error',
+                                      );
+                                      return;
+                                    }
+                                    setActiveTab('arena');
+                                  },
+                                );
                               }}
-                              className="rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-2 py-0.5 text-[10px] font-semibold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
+                              className="rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-2 py-0.5 text-[10px] font-semibold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)] disabled:opacity-50"
                             >
                               Att.
                             </button>
                             <button
                               type="button"
+                              disabled={isActionBusy(`pkmn-def:${refId}`)}
                               onClick={() => {
-                                void setRoomDefender(refId);
-                                setActiveTab('arena');
+                                void runBusyAction(
+                                  `pkmn-def:${refId}`,
+                                  async () => {
+                                    const ok = await setRoomDefender(refId);
+                                    if (!ok) {
+                                      showMasterToast(
+                                        getLiveError(
+                                          'Impossibile impostare il Difensore.',
+                                        ),
+                                        'error',
+                                      );
+                                      return;
+                                    }
+                                    setActiveTab('arena');
+                                  },
+                                );
                               }}
-                              className="rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-2 py-0.5 text-[10px] font-semibold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
+                              className="rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-2 py-0.5 text-[10px] font-semibold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)] disabled:opacity-50"
                             >
                               Dif.
                             </button>
@@ -6274,6 +7608,9 @@ export function MasterTab({ data }: MasterTabProps) {
 
             {playersSubTab === 'gift' && (
               <section
+                role="tabpanel"
+                id={`${tabIdPrefix}-players-panel-gift`}
+                aria-labelledby={`${tabIdPrefix}-players-tab-gift`}
                 aria-label="Regala Pokémon a un Giocatore"
                 className="pr-card space-y-4 border-[var(--pr-accent-emerald)]/40 p-4 sm:p-5"
               >
@@ -6337,7 +7674,7 @@ export function MasterTab({ data }: MasterTabProps) {
                         >
                           {liveGiftCandidates.map((p) => (
                             <option key={p.playerId} value={p.playerId}>
-                              {p.trainerName} ({p.role === 'master' ? 'Master' : 'Giocatore'} • Squadra {p.team.length}/6)
+                              {p.trainerName} ({p.role === 'master' ? 'Master' : 'Giocatore'} • Squadra {(p.team ?? []).length}/6)
                             </option>
                           ))}
                         </select>
@@ -6364,7 +7701,7 @@ export function MasterTab({ data }: MasterTabProps) {
                       >
                         {RANK_ORDER.map((r) => (
                           <option key={r} value={r}>
-                            {RANK_CONFIGS[r].nameIt}
+                            {(RANK_CONFIGS[r] ?? RANK_CONFIGS.starter).nameIt}
                           </option>
                         ))}
                       </select>
@@ -6455,7 +7792,12 @@ export function MasterTab({ data }: MasterTabProps) {
             )}
 
             {playersSubTab === 'rewards' && (
-              <div className="space-y-4">
+              <div
+                role="tabpanel"
+                id={`${tabIdPrefix}-players-panel-rewards`}
+                aria-labelledby={`${tabIdPrefix}-players-tab-rewards`}
+                className="space-y-4"
+              >
       {/* Blocco 2 (alpha-1.1.S): Ricompense / Spese di Gruppo (Live & Locale) */}
       <section
         aria-label="Ricompense e Spese di Gruppo"
@@ -6526,18 +7868,6 @@ export function MasterTab({ data }: MasterTabProps) {
             </div>
           )}
         </div>
-
-        {masterToast && (
-          <div
-            className="rounded-lg border border-[var(--pr-accent-emerald)]/45 px-3 py-2 text-xs font-semibold text-[var(--pr-text)]"
-            style={{
-              backgroundColor:
-                'color-mix(in oklab, var(--pr-accent-emerald) 14%, var(--pr-surface))',
-            }}
-          >
-            {masterToast}
-          </div>
-        )}
 
         {isLive && roomParticipants.length > 0 && (
           <div className="space-y-2 rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] p-3 text-xs">
@@ -6611,7 +7941,7 @@ export function MasterTab({ data }: MasterTabProps) {
                   <button
                     key={preset}
                     type="button"
-                    onClick={() => setGroupMoneyDelta(preset)}
+                    onClick={() => setGroupMoneyDraft(String(preset))}
                     className="font-mono-num rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-1.5 py-0.5 text-[10px] text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)]"
                   >
                     {preset > 0 ? `+${preset}` : preset}
@@ -6623,26 +7953,29 @@ export function MasterTab({ data }: MasterTabProps) {
               <input
                 type="number"
                 step={50}
-                value={groupMoneyDelta}
-                onChange={(e) =>
-                  setGroupMoneyDelta(Math.trunc(Number(e.target.value) || 0))
-                }
+                value={groupMoneyDraft}
+                onChange={(e) => setGroupMoneyDraft(e.target.value)}
+                onBlur={() => setGroupMoneyDraft(String(parsedGroupMoneyDelta))}
                 aria-label="Importo Pokédollari premio o spesa"
                 className="font-mono-num min-w-0 flex-1 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2.5 py-1.5 text-xs text-[var(--pr-text)]"
               />
               <button
                 type="button"
-                disabled={groupMoneyDelta === 0}
+                disabled={
+                  parsedGroupMoneyDelta === 0 || isActionBusy('group-reward')
+                }
                 onClick={() =>
-                  void handleExecuteGroupReward({ moneyDelta: groupMoneyDelta })
+                  void handleExecuteGroupReward({
+                    moneyDelta: parsedGroupMoneyDelta,
+                  })
                 }
                 className={`rounded-lg px-3 py-1.5 text-xs font-bold transition-colors disabled:opacity-40 ${
-                  groupMoneyDelta < 0
+                  parsedGroupMoneyDelta < 0
                     ? 'bg-red-500/20 text-[var(--pr-accent-crimson)] hover:bg-red-500/30'
                     : 'bg-amber-500 text-slate-950 hover:bg-amber-400'
                 }`}
               >
-                {groupMoneyDelta < 0 ? 'Addebita ₽' : 'Assegna ₽'}
+                {parsedGroupMoneyDelta < 0 ? 'Addebita ₽' : 'Assegna ₽'}
               </button>
             </div>
           </div>
@@ -6680,23 +8013,25 @@ export function MasterTab({ data }: MasterTabProps) {
               />
               <button
                 type="button"
+                disabled={isActionBusy('group-reward')}
                 onClick={() =>
                   void handleExecuteGroupReward({ tpDelta: groupTpDelta })
                 }
-                className="flex-1 rounded-lg bg-sky-500/20 px-3 py-1.5 text-xs font-bold text-[var(--pr-accent-sky)] hover:bg-sky-500/30"
+                className="flex-1 rounded-lg bg-sky-500/20 px-3 py-1.5 text-xs font-bold text-[var(--pr-accent-sky)] hover:bg-sky-500/30 disabled:opacity-40"
               >
                 +{groupTpDelta} PA Squadra
               </button>
               <button
                 type="button"
+                disabled={isActionBusy('group-reward')}
                 title="Assegna sia i Pokédollari che i PA impostati in un solo clic"
                 onClick={() =>
                   void handleExecuteGroupReward({
-                    moneyDelta: groupMoneyDelta,
+                    moneyDelta: parsedGroupMoneyDelta,
                     tpDelta: groupTpDelta,
                   })
                 }
-                className="rounded-lg border border-amber-500/40 bg-amber-500/15 px-2.5 py-1.5 text-xs font-bold text-[var(--pr-accent-gold)] hover:bg-amber-500/25"
+                className="rounded-lg border border-amber-500/40 bg-amber-500/15 px-2.5 py-1.5 text-xs font-bold text-[var(--pr-accent-gold)] hover:bg-amber-500/25 disabled:opacity-40"
               >
                 ₽ + PA
               </button>
@@ -6739,13 +8074,14 @@ export function MasterTab({ data }: MasterTabProps) {
               />
               <button
                 type="button"
+                disabled={isActionBusy('group-reward')}
                 onClick={() =>
                   void handleExecuteGroupReward({
                     itemId: rewardItemId,
                     itemQty: rewardItemQty,
                   })
                 }
-                className="rounded-lg bg-emerald-500/20 px-2.5 py-1.5 text-xs font-bold text-[var(--pr-accent-emerald)] hover:bg-emerald-500/30"
+                className="rounded-lg bg-emerald-500/20 px-2.5 py-1.5 text-xs font-bold text-[var(--pr-accent-emerald)] hover:bg-emerald-500/30 disabled:opacity-40"
               >
                 +{rewardItemQty}×
               </button>
@@ -6825,8 +8161,9 @@ export function MasterTab({ data }: MasterTabProps) {
               />
               <button
                 type="button"
+                disabled={isActionBusy('award-badge')}
                 onClick={() => void handleAwardBadge()}
-                className="shrink-0 rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-bold text-slate-950 hover:bg-amber-400"
+                className="shrink-0 rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-bold text-slate-950 hover:bg-amber-400 disabled:opacity-50"
               >
                 + Consegna Medaglia
               </button>
@@ -6850,8 +8187,9 @@ export function MasterTab({ data }: MasterTabProps) {
               />
               <button
                 type="button"
+                disabled={isActionBusy('award-ribbon')}
                 onClick={() => void handleAwardRibbon()}
-                className="shrink-0 rounded-lg bg-pink-500/25 px-3 py-1.5 text-xs font-bold text-[var(--pr-accent-crimson)] hover:bg-pink-500/35"
+                className="shrink-0 rounded-lg bg-pink-500/25 px-3 py-1.5 text-xs font-bold text-[var(--pr-accent-crimson)] hover:bg-pink-500/35 disabled:opacity-50"
               >
                 + Consegna Fiocco
               </button>
@@ -6888,8 +8226,9 @@ export function MasterTab({ data }: MasterTabProps) {
                 </label>
                 <button
                   type="button"
+                  disabled={isActionBusy('award-egg')}
                   onClick={() => void handleAwardEgg()}
-                  className="rounded-lg bg-emerald-500 px-3 py-1.5 text-xs font-extrabold text-slate-950 hover:bg-emerald-400"
+                  className="rounded-lg bg-emerald-500 px-3 py-1.5 text-xs font-extrabold text-slate-950 hover:bg-emerald-400 disabled:opacity-50"
                 >
                   + Consegna Uovo
                 </button>
@@ -6945,12 +8284,15 @@ export function MasterTab({ data }: MasterTabProps) {
               players.find((p) => p.playerId !== pA?.playerId) ??
               players[1];
             if (!pA || !pB) return null;
+            const pATeam = pA.team ?? [];
+            const pBTeam = pB.team ?? [];
             const pkmnA =
-              pA.team.find((x) => x.instanceId === tradePkmnAId) ?? pA.team[0];
+              pATeam.find((x) => x.instanceId === tradePkmnAId) ?? pATeam[0];
             const pkmnB =
-              pB.team.find((x) => x.instanceId === tradePkmnBId) ?? pB.team[0];
+              pBTeam.find((x) => x.instanceId === tradePkmnBId) ?? pBTeam[0];
             const pAMoney = pA.money ?? DEFAULT_ROOM_PLAYER_MONEY;
             const pBMoney = pB.money ?? DEFAULT_ROOM_PLAYER_MONEY;
+            const isSameTradePlayer = pA.playerId === pB.playerId;
 
             return (
               <div className="space-y-3">
@@ -6990,6 +8332,15 @@ export function MasterTab({ data }: MasterTabProps) {
                   </select>
                 </div>
 
+                {isSameTradePlayer && (
+                  <p
+                    role="alert"
+                    className="rounded-lg border border-[var(--pr-accent-gold)]/45 bg-amber-500/10 px-3 py-1.5 text-xs font-semibold text-[var(--pr-accent-gold)]"
+                  >
+                    Seleziona due giocatori diversi per effettuare un trasferimento o uno scambio.
+                  </p>
+                )}
+
                 <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
                   {/* Trasferisci Pokédollari */}
                   <div className="space-y-2 rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] p-3">
@@ -7015,23 +8366,31 @@ export function MasterTab({ data }: MasterTabProps) {
                       />
                       <button
                         type="button"
-                        onClick={async () => {
-                          const res = await tradeRoomMoney(
-                            pA.playerId,
-                            pB.playerId,
-                            tradeMoneyAmount,
-                          );
-                          if (res.ok) {
-                            const msg = `💸 Trasferimento: ${pA.trainerName} invia ₽${tradeMoneyAmount.toLocaleString('it-IT')} a ${pB.trainerName}.`;
-                            setMasterToast(msg);
-                            void appendRoomLog('info', msg);
-                          } else {
-                            setMasterToast(
-                              res.errorIt ?? 'Trasferimento Pokédollari fallito.',
+                        disabled={
+                          isSameTradePlayer || isActionBusy('trade-money')
+                        }
+                        onClick={() => {
+                          if (isSameTradePlayer) return;
+                          void runBusyAction('trade-money', async () => {
+                            const res = await tradeRoomMoney(
+                              pA.playerId,
+                              pB.playerId,
+                              tradeMoneyAmount,
                             );
-                          }
+                            if (res.ok) {
+                              const msg = `💸 Trasferimento: ${pA.trainerName} invia ₽${tradeMoneyAmount.toLocaleString('it-IT')} a ${pB.trainerName}.`;
+                              showMasterToast(msg);
+                              void appendRoomLog('info', msg);
+                            } else {
+                              showMasterToast(
+                                res.errorIt ??
+                                  'Trasferimento Pokédollari fallito.',
+                                'error',
+                              );
+                            }
+                          });
                         }}
-                        className="rounded-lg bg-amber-500/20 px-3 py-1 text-xs font-bold text-[var(--pr-accent-gold)] hover:bg-amber-500/30"
+                        className="rounded-lg bg-amber-500/20 px-3 py-1 text-xs font-bold text-[var(--pr-accent-gold)] hover:bg-amber-500/30 disabled:cursor-not-allowed disabled:opacity-40"
                       >
                         Invia ₽
                       </button>
@@ -7074,24 +8433,34 @@ export function MasterTab({ data }: MasterTabProps) {
                       />
                       <button
                         type="button"
-                        onClick={async () => {
-                          const res = await tradeRoomItem(
-                            pA.playerId,
-                            pB.playerId,
-                            tradeItemId,
-                            tradeItemQty,
-                          );
-                          if (res.ok) {
-                            const itemName =
-                              data.itemsMap[tradeItemId]?.nameIt ?? tradeItemId;
-                            const msg = `🎒 Scambio: ${pA.trainerName} passa ${tradeItemQty}× ${itemName} a ${pB.trainerName}.`;
-                            setMasterToast(msg);
-                            void appendRoomLog('info', msg);
-                          } else {
-                            setMasterToast(res.errorIt ?? 'Scambio fallito.');
-                          }
+                        disabled={
+                          isSameTradePlayer || isActionBusy('trade-item')
+                        }
+                        onClick={() => {
+                          if (isSameTradePlayer) return;
+                          void runBusyAction('trade-item', async () => {
+                            const res = await tradeRoomItem(
+                              pA.playerId,
+                              pB.playerId,
+                              tradeItemId,
+                              tradeItemQty,
+                            );
+                            if (res.ok) {
+                              const itemName =
+                                data.itemsMap[tradeItemId]?.nameIt ??
+                                tradeItemId;
+                              const msg = `🎒 Scambio: ${pA.trainerName} passa ${tradeItemQty}× ${itemName} a ${pB.trainerName}.`;
+                              showMasterToast(msg);
+                              void appendRoomLog('info', msg);
+                            } else {
+                              showMasterToast(
+                                res.errorIt ?? 'Scambio fallito.',
+                                'error',
+                              );
+                            }
+                          });
                         }}
-                        className="rounded-lg bg-emerald-500/20 px-2.5 py-1 text-xs font-bold text-[var(--pr-accent-emerald)] hover:bg-emerald-500/30"
+                        className="rounded-lg bg-emerald-500/20 px-2.5 py-1 text-xs font-bold text-[var(--pr-accent-emerald)] hover:bg-emerald-500/30 disabled:cursor-not-allowed disabled:opacity-40"
                       >
                         ×{tradeItemQty}
                       </button>
@@ -7110,11 +8479,17 @@ export function MasterTab({ data }: MasterTabProps) {
                       onChange={(e) => setTradePkmnAId(e.target.value)}
                       className="rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-1 text-xs text-[var(--pr-text)]"
                     >
-                      {pA.team.map((pk) => (
-                        <option key={pk.instanceId} value={pk.instanceId}>
-                          {pA.trainerName}: {pk.nickname}
+                      {pATeam.length === 0 ? (
+                        <option value="" disabled>
+                          — Nessun Pokémon in squadra —
                         </option>
-                      ))}
+                      ) : (
+                        pATeam.map((pk) => (
+                          <option key={pk.instanceId} value={pk.instanceId}>
+                            {pA.trainerName}: {pk.nickname}
+                          </option>
+                        ))
+                      )}
                     </select>
                     <select
                       aria-label="Pokémon Giocatore B"
@@ -7122,38 +8497,54 @@ export function MasterTab({ data }: MasterTabProps) {
                       onChange={(e) => setTradePkmnBId(e.target.value)}
                       className="rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-1 text-xs text-[var(--pr-text)]"
                     >
-                      {pB.team.map((pk) => (
-                        <option key={pk.instanceId} value={pk.instanceId}>
-                          {pB.trainerName}: {pk.nickname}
+                      {pBTeam.length === 0 ? (
+                        <option value="" disabled>
+                          — Nessun Pokémon in squadra —
                         </option>
-                      ))}
+                      ) : (
+                        pBTeam.map((pk) => (
+                          <option key={pk.instanceId} value={pk.instanceId}>
+                            {pB.trainerName}: {pk.nickname}
+                          </option>
+                        ))
+                      )}
                     </select>
                   </div>
                   <button
                     type="button"
-                    disabled={!pkmnA || !pkmnB}
-                    onClick={async () => {
-                      if (!pkmnA || !pkmnB) return;
-                      const res = await tradeRoomPokemon(
-                        pA.playerId,
-                        pkmnA.instanceId,
-                        pB.playerId,
-                        pkmnB.instanceId,
-                        data.speciesMap,
-                      );
-                      if (res.ok) {
-                        const evoNote =
-                          res.tradeEvoNames && res.tradeEvoNames.length > 0
-                            ? ` ✨ EVOLUZIONE DA SCAMBIO SBLOCCATA per: ${res.tradeEvoNames.join(', ')}!`
-                            : '';
-                        const msg = `🔄 Scambio Pokémon: ${pA.trainerName} (${pkmnA.nickname}) ⇄ ${pB.trainerName} (${pkmnB.nickname}).${evoNote}`;
-                        setMasterToast(msg);
-                        void appendRoomLog('info', msg);
-                      } else {
-                        setMasterToast(res.errorIt ?? 'Scambio Pokémon fallito.');
-                      }
+                    disabled={
+                      isSameTradePlayer ||
+                      !pkmnA ||
+                      !pkmnB ||
+                      isActionBusy('trade-pokemon')
+                    }
+                    onClick={() => {
+                      if (isSameTradePlayer || !pkmnA || !pkmnB) return;
+                      void runBusyAction('trade-pokemon', async () => {
+                        const res = await tradeRoomPokemon(
+                          pA.playerId,
+                          pkmnA.instanceId,
+                          pB.playerId,
+                          pkmnB.instanceId,
+                          data.speciesMap,
+                        );
+                        if (res.ok) {
+                          const evoNote =
+                            res.tradeEvoNames && res.tradeEvoNames.length > 0
+                              ? ` ✨ EVOLUZIONE DA SCAMBIO SBLOCCATA per: ${res.tradeEvoNames.join(', ')}!`
+                              : '';
+                          const msg = `🔄 Scambio Pokémon: ${pA.trainerName} (${pkmnA.nickname}) ⇄ ${pB.trainerName} (${pkmnB.nickname}).${evoNote}`;
+                          showMasterToast(msg);
+                          void appendRoomLog('info', msg);
+                        } else {
+                          showMasterToast(
+                            res.errorIt ?? 'Scambio Pokémon fallito.',
+                            'error',
+                          );
+                        }
+                      });
                     }}
-                    className="w-full rounded-lg bg-sky-500/20 px-3 py-1.5 text-xs font-bold text-[var(--pr-accent-sky)] hover:bg-sky-500/30 disabled:opacity-40"
+                    className="w-full rounded-lg bg-sky-500/20 px-3 py-1.5 text-xs font-bold text-[var(--pr-accent-sky)] hover:bg-sky-500/30 disabled:cursor-not-allowed disabled:opacity-40"
                   >
                     Esegui Scambio Pokémon
                   </button>

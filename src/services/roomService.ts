@@ -110,6 +110,7 @@ import {
   isValidRoomCode,
   makeCombatantRef,
   mergeSnapshotIntoRoomDoc,
+  mergeWildRosterBatch,
   normalizeBattlefieldState,
   normalizeMasterRequest,
   normalizeNpcRoster,
@@ -130,7 +131,9 @@ import {
   type DeployNpcReplacementPayload,
   type GiftPokemonDestination,
   type LiveRoomCampaignSnapshot,
+  type MasterMovePlayerPokemonOptions,
   type MasterPlayerPokemonLocation,
+  type MasterPlayerPokemonPatch,
   type MasterPlayerTrainerPatch,
   type MultiKoReplacementsPayload,
   type MultiTargetCombatHitPayload,
@@ -785,11 +788,11 @@ function buildLogEntry(
 export async function sendRoomMasterRequestTransaction(
   roomCode: string,
   request: MasterActionRequest,
-): Promise<void> {
+): Promise<boolean> {
   const ref = getRoomDocRef(normalizeRoomCode(roomCode));
-  await runTransaction(db, async (tx) => {
+  return runTransaction(db, async (tx) => {
     const snap = await tx.get(ref);
-    if (!snap.exists()) return;
+    if (!snap.exists()) return false;
     const roomDoc = snap.data() as RoomDocument;
     const entry = buildLogEntry(roomDoc, 'info', formatMasterRequestLog(request));
     tx.update(
@@ -800,6 +803,7 @@ export async function sendRoomMasterRequestTransaction(
         updatedAt: Date.now(),
       }),
     );
+    return true;
   });
 }
 
@@ -839,14 +843,14 @@ export async function completeRoomMasterRequestTransaction(
 /** Chiude/cancella la richiesta attiva (Master). */
 export async function clearRoomMasterRequestTransaction(
   roomCode: string,
-): Promise<void> {
+): Promise<boolean> {
   const ref = getRoomDocRef(normalizeRoomCode(roomCode));
-  await runTransaction(db, async (tx) => {
+  return runTransaction(db, async (tx) => {
     const snap = await tx.get(ref);
-    if (!snap.exists()) return;
+    if (!snap.exists()) return false;
     const roomDoc = snap.data() as RoomDocument;
     const current = normalizeMasterRequest(roomDoc.masterRequest);
-    if (!current) return;
+    if (!current) return true;
     const entry = buildLogEntry(roomDoc, 'info', formatMasterRequestClosedLog(current));
     tx.update(
       ref,
@@ -856,6 +860,7 @@ export async function clearRoomMasterRequestTransaction(
         updatedAt: Date.now(),
       }),
     );
+    return true;
   });
 }
 
@@ -865,11 +870,11 @@ export async function mutateRoomWildRosterTransaction(
     prevWild: PokemonInstance[],
     prevArena: ArenaState,
   ) => { nextWild: PokemonInstance[]; arenaPatch?: Record<string, unknown> },
-): Promise<void> {
+): Promise<boolean> {
   const ref = getRoomDocRef(normalizeRoomCode(roomCode));
-  await runTransaction(db, async (tx) => {
+  return runTransaction(db, async (tx) => {
     const snap = await tx.get(ref);
-    if (!snap.exists()) return;
+    if (!snap.exists()) return false;
     const roomDoc = normalizeRoomDocument(snap.data() as RoomDocument);
     const { nextWild, arenaPatch } = mutator(
       roomDoc.wildRoster ?? [],
@@ -881,24 +886,32 @@ export async function mutateRoomWildRosterTransaction(
       ...(arenaPatch ?? {}),
     };
     tx.update(ref, stripUndefined(updatePayload));
+    return true;
   });
+}
+
+export async function saveWildBatchToRoomTransaction(
+  roomCode: string,
+  pokemons: readonly PokemonInstance[],
+): Promise<boolean> {
+  if (pokemons.length === 0) return true;
+  return mutateRoomWildRosterTransaction(roomCode, (prevWild) => ({
+    nextWild: mergeWildRosterBatch(prevWild, pokemons),
+  }));
 }
 
 export async function sendWildToRoomArenaTransaction(
   roomCode: string,
   pokemon: PokemonInstance,
   actorName: string,
-): Promise<void> {
+): Promise<boolean> {
   const ref = getRoomDocRef(normalizeRoomCode(roomCode));
-  await runTransaction(db, async (tx) => {
+  return runTransaction(db, async (tx) => {
     const snap = await tx.get(ref);
-    if (!snap.exists()) return;
+    if (!snap.exists()) return false;
     const roomDoc = snap.data() as RoomDocument;
     const existing = roomDoc.wildRoster ?? [];
-    const exists = existing.some((w) => w.instanceId === pokemon.instanceId);
-    const nextWild = exists
-      ? existing.map((w) => (w.instanceId === pokemon.instanceId ? pokemon : w))
-      : [pokemon, ...existing.slice(0, 14)];
+    const nextWild = mergeWildRosterBatch(existing, [pokemon]);
 
     const now = Date.now();
     const freshBattle = {
@@ -919,6 +932,7 @@ export async function sendWildToRoomArenaTransaction(
         updatedAt: now,
       }),
     );
+    return true;
   });
 }
 
@@ -2566,7 +2580,7 @@ export async function masterUpdateRoomPlayerPokemonTransaction(
   roomCode: string,
   targetPlayerId: string,
   pokemonId: string,
-  patch: Partial<PokemonInstance>,
+  patch: MasterPlayerPokemonPatch,
   location: MasterPlayerPokemonLocation,
 ): Promise<{
   ok: boolean;
@@ -2609,6 +2623,7 @@ export async function masterMoveRoomPlayerPokemonTransaction(
   targetPlayerId: string,
   pokemonId: string,
   direction: 'to_pc' | 'to_team',
+  options?: MasterMovePlayerPokemonOptions,
 ): Promise<{
   ok: boolean;
   reason?: string;
@@ -2628,6 +2643,7 @@ export async function masterMoveRoomPlayerPokemonTransaction(
       direction,
       generatePatchId(),
       now,
+      options,
     );
     if (!res.ok || !res.firestoreFields) {
       return { ok: false, reason: res.reason };
@@ -2745,11 +2761,11 @@ export async function advanceRoomRoundTransaction(
 export async function setRoomSceneClockTransaction(
   roomCode: string,
   patch: Partial<SceneClock>,
-): Promise<void> {
+): Promise<boolean> {
   const ref = getRoomDocRef(normalizeRoomCode(roomCode));
-  await runTransaction(db, async (tx) => {
+  return runTransaction(db, async (tx) => {
     const snap = await tx.get(ref);
-    if (!snap.exists()) return;
+    if (!snap.exists()) return false;
     const roomDoc = normalizeRoomDocument(snap.data() as RoomDocument);
     const cur = normalizeSceneClock(roomDoc.sceneClock);
     const nextClock = normalizeSceneClock({ ...cur, ...patch });
@@ -2760,6 +2776,7 @@ export async function setRoomSceneClockTransaction(
         updatedAt: Date.now(),
       }),
     );
+    return true;
   });
 }
 
@@ -2799,11 +2816,11 @@ export async function updateRoomBattlefieldTransaction(
 export async function saveRoomNpcTrainerTransaction(
   roomCode: string,
   npc: NpcTrainer,
-): Promise<void> {
+): Promise<boolean> {
   const ref = getRoomDocRef(normalizeRoomCode(roomCode));
-  await runTransaction(db, async (tx) => {
+  return runTransaction(db, async (tx) => {
     const snap = await tx.get(ref);
-    if (!snap.exists()) return;
+    if (!snap.exists()) return false;
     const roomDoc = normalizeRoomDocument(snap.data() as RoomDocument);
     const prev = normalizeNpcRoster(roomDoc.npcRoster);
     const exists = prev.some((n) => n.id === npc.id);
@@ -2817,17 +2834,18 @@ export async function saveRoomNpcTrainerTransaction(
         updatedAt: Date.now(),
       }),
     );
+    return true;
   });
 }
 
 export async function removeRoomNpcTrainerTransaction(
   roomCode: string,
   npcId: string,
-): Promise<void> {
+): Promise<boolean> {
   const ref = getRoomDocRef(normalizeRoomCode(roomCode));
-  await runTransaction(db, async (tx) => {
+  return runTransaction(db, async (tx) => {
     const snap = await tx.get(ref);
-    if (!snap.exists()) return;
+    if (!snap.exists()) return false;
     const roomDoc = normalizeRoomDocument(snap.data() as RoomDocument);
     const prev = normalizeNpcRoster(roomDoc.npcRoster);
     const next = prev.filter((n) => n.id !== npcId);
@@ -2841,6 +2859,7 @@ export async function removeRoomNpcTrainerTransaction(
         updatedAt: Date.now(),
       }),
     );
+    return true;
   });
 }
 
