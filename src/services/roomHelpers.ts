@@ -4596,10 +4596,9 @@ export function completeBattleWithRewardsInRoomDoc(
 } {
   const normalizedDoc = normalizeRoomDocument(roomDoc);
   const firestoreFields: Record<string, unknown> = { updatedAt: now };
-  const targetPlayerIds =
-    payload.targetPlayerIds && payload.targetPlayerIds.length > 0
-      ? Array.from(new Set(payload.targetPlayerIds))
-      : Object.keys(normalizedDoc.players ?? {});
+  const targetPlayerIds = Array.isArray(payload.targetPlayerIds)
+    ? Array.from(new Set(payload.targetPlayerIds))
+    : Object.keys(normalizedDoc.players ?? {});
   const targetSet = new Set(targetPlayerIds);
   const hasExplicitParticipants = Array.isArray(payload.participantPokemonIds);
   const participantSet = new Set(

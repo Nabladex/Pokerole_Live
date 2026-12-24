@@ -7827,9 +7827,18 @@ export function ArenaTab({
         pkmn.transformedState.originalSpeciesId)
       : null;
     const pkmnTargetId = combatantRefId ?? pkmn?.instanceId ?? '';
+    const sideTransform = isAttacker
+      ? activeBattlefield.attackerTransform
+      : activeBattlefield.defenderTransform;
+    const effectiveMaxHp = derived
+      ? derived.maxHp +
+        (sideTransform?.kind === 'dynamax' || sideTransform?.kind === 'gigamax'
+          ? (sideTransform.dynamaxHpBonus ?? 0)
+          : 0)
+      : 0;
     const hpPct =
-      pkmn && derived && derived.maxHp > 0
-        ? Math.round((pkmn.currentHp / derived.maxHp) * 100)
+      pkmn && effectiveMaxHp > 0
+        ? Math.min(100, Math.max(0, Math.round((pkmn.currentHp / effectiveMaxHp) * 100)))
         : 0;
     const ownerBadge = resolveCombatantOwnerBadge({
       pkmn,
@@ -9410,7 +9419,9 @@ export function ArenaTab({
     pendingReactions: activePendingReactions,
     resolveOwnerName: resolveMasterOwnerLabel,
     isDefenderNpcOrWild: isMasterPromptDefenderNpcOrWild,
-    accuracyHit: Boolean(effectiveAccuracyResult?.hit),
+    accuracyHit:
+      Boolean(effectiveAccuracyResult?.hit) &&
+      !effectiveReactionResult?.succeeded,
     hitResolved,
     attackerRefId,
     attackerOwnerId: attackerRefId
@@ -12658,46 +12669,6 @@ export function ArenaTab({
               </button>
             )}
 
-            {selectedMove && detectMoveTwoTurn(selectedMove) && attacker && (
-              <div className="flex items-center justify-between gap-2 rounded-lg border border-[var(--pr-accent-violet)]/35 bg-[var(--pr-accent-violet)]/10 px-2.5 py-1.5 text-[11px] text-[var(--pr-accent-violet)]">
-                <span>
-                  {activeBattlefield.attackerChargingMoveId === selectedMove.id
-                    ? `Pronto a rilasciare ${selectedMove.nameIt}!`
-                    : `${selectedMove.nameIt} (${
-                        detectMoveTwoTurn(selectedMove) === 'outOfRange'
-                          ? 'Fuori Tiro'
-                          : detectMoveTwoTurn(selectedMove) === 'recharge'
-                            ? 'Ricarica'
-                            : 'Caricata 2 Turni'
-                      })`}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const isCharging =
-                      activeBattlefield.attackerChargingMoveId ===
-                      selectedMove.id;
-                    patchBattlefield({
-                      attackerChargingMoveId: isCharging
-                        ? null
-                        : selectedMove.id,
-                    });
-                    logCombatEvent(
-                      'info',
-                      isCharging
-                        ? `${attacker.nickname} rilascia ${selectedMove.nameIt}!`
-                        : `${attacker.nickname} inizia a caricare ${selectedMove.nameIt} (Turno 1/2).`,
-                    );
-                  }}
-                  className="rounded bg-[var(--pr-accent-violet)]/30 px-2 py-0.5 font-bold text-[var(--pr-accent-violet)] hover:bg-[var(--pr-accent-violet)]/45"
-                >
-                  {activeBattlefield.attackerChargingMoveId === selectedMove.id
-                    ? 'Rilascia'
-                    : 'Carica'}
-                </button>
-              </div>
-            )}
-
             {/* Defender Reaction Moves & Flee (Tab 3: Azioni) */}
             {masterArenaTab === 'actions' && (
             <>
@@ -12872,6 +12843,22 @@ export function ArenaTab({
                     <button
                       type="button"
                       onClick={() => {
+                        const allowFree = Boolean(
+                          masterBattleOptions.allowFreeTransformations,
+                        );
+                        if (allowFree) {
+                          patchBattlefield({
+                            attackerTransform: {
+                              ...(activeBattlefield.attackerTransform ?? { kind: 'mega' }),
+                              kind: 'mega',
+                            },
+                          });
+                          logCombatEvent(
+                            'info',
+                            'Megaevoluzione mantenuta gratuitamente (Trasformazioni libere attive).',
+                          );
+                          return;
+                        }
                         const res = maintainMegaEvolution(
                           normalizeTrainer(trainer),
                           activeBattlefield.attackerTransform,
@@ -12884,15 +12871,32 @@ export function ArenaTab({
                       }}
                       className="rounded-lg bg-[var(--pr-accent-violet)]/25 px-2.5 py-1 text-[11px] font-bold text-[var(--pr-accent-violet)] hover:bg-[var(--pr-accent-violet)]/35"
                     >
-                      Mantieni Mega (−1)
+                      {masterBattleOptions.allowFreeTransformations
+                        ? 'Mantieni Mega (Libero)'
+                        : 'Mantieni Mega (−1)'}
                     </button>
                     <button
                       type="button"
-                      onClick={() =>
+                      onClick={() => {
+                        const prevTr = activeBattlefield.attackerTransform;
+                        if (
+                          attacker &&
+                          attackerRefId &&
+                          attackerDerived &&
+                          (prevTr?.kind === 'dynamax' || prevTr?.kind === 'gigamax')
+                        ) {
+                          const clamped = Math.min(attacker.currentHp, attackerDerived.maxHp);
+                          if (clamped !== attacker.currentHp) {
+                            mutateCombatantPokemon(attackerRefId, (p) => ({
+                              ...p,
+                              currentHp: clamped,
+                            }));
+                          }
+                        }
                         patchBattlefield({
                           attackerTransform: createEmptyTransformation(),
-                        })
-                      }
+                        });
+                      }}
                       className="rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2.5 py-1 text-[11px] text-[var(--pr-text-muted)]"
                     >
                       Termina
@@ -12902,21 +12906,44 @@ export function ArenaTab({
                   <button
                     type="button"
                     onClick={() => {
+                      const allowFree = Boolean(
+                        masterBattleOptions.allowFreeTransformations,
+                      );
+                      const prevTr = activeBattlefield.attackerTransform;
                       const res = activateMegaEvolution(
                         normalizeTrainer(trainer),
-                        activeBattlefield.attackerTransform,
+                        prevTr,
+                        { allowFree },
                       );
                       if (res.ok) {
-                        updateTrainer({
-                          megaCharges: res.updatedTrainer.megaCharges,
-                        });
+                        if (
+                          attacker &&
+                          attackerRefId &&
+                          attackerDerived &&
+                          (prevTr?.kind === 'dynamax' || prevTr?.kind === 'gigamax')
+                        ) {
+                          const clamped = Math.min(attacker.currentHp, attackerDerived.maxHp);
+                          if (clamped !== attacker.currentHp) {
+                            mutateCombatantPokemon(attackerRefId, (p) => ({
+                              ...p,
+                              currentHp: clamped,
+                            }));
+                          }
+                        }
+                        if (!allowFree) {
+                          updateTrainer({
+                            megaCharges: res.updatedTrainer.megaCharges,
+                          });
+                        }
                         patchBattlefield({ attackerTransform: res.transform });
                       }
                       logCombatEvent('info', res.messageIt);
                     }}
                     className="rounded-lg border border-[var(--pr-accent-violet)]/45 bg-[var(--pr-accent-violet)]/15 px-2.5 py-1 text-[11px] font-bold text-[var(--pr-accent-violet)] hover:bg-[var(--pr-accent-violet)]/25"
                   >
-                    Megaevolvi (−1 carica)
+                    {masterBattleOptions.allowFreeTransformations
+                      ? 'Megaevolvi (Libero)'
+                      : 'Megaevolvi (−1 carica)'}
                   </button>
                 )}
 
