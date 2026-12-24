@@ -25,6 +25,10 @@ service cloud.firestore {
       function isHostById() {
         return isSignedIn()
           && resource.data.hostId is string
+          && resource.data.players is map
+          && resource.data.hostId in resource.data.players
+          && resource.data.players[resource.data.hostId] is map
+          && 'authUid' in resource.data.players[resource.data.hostId]
           && resource.data.players[resource.data.hostId].authUid == request.auth.uid;
       }
 
@@ -36,26 +40,59 @@ service cloud.firestore {
         return !('masterUid' in resource.data) || resource.data.masterUid == null;
       }
 
-      // Lettura consentita agli utenti autenticati (incluso Anonymous Auth)
-      allow read: if isSignedIn();
+      function hostEntryUnchanged() {
+        return !(
+          resource.data.hostId is string
+          && resource.data.players is map
+          && resource.data.hostId in resource.data.players
+          && resource.data.players[resource.data.hostId] is map
+        ) || (
+          request.resource.data.players is map
+          && resource.data.hostId in request.resource.data.players
+          && request.resource.data.players[resource.data.hostId] is map
+          && (
+            !('role' in resource.data.players[resource.data.hostId])
+            || (
+              'role' in request.resource.data.players[resource.data.hostId]
+              && request.resource.data.players[resource.data.hostId].role
+                 == resource.data.players[resource.data.hostId].role
+            )
+          )
+          && (
+            !('authUid' in resource.data.players[resource.data.hostId])
+            || (
+              'authUid' in request.resource.data.players[resource.data.hostId]
+              && request.resource.data.players[resource.data.hostId].authUid
+                 == resource.data.players[resource.data.hostId].authUid
+            )
+          )
+        );
+      }
 
-      // Creazione stanza: l'utente autenticato deve dichiararsi masterUid
+      // Lettura puntuale del singolo documento stanza (nessuna query list su rooms)
+      allow get: if isSignedIn();
+      allow list: if false;
+
+      // Creazione stanza: richiede masterUid esplicito uguale all'UID autenticato
       allow create: if isSignedIn()
-        && (!('masterUid' in request.resource.data)
-            || request.resource.data.masterUid == request.auth.uid);
+        && 'masterUid' in request.resource.data
+        && request.resource.data.masterUid is string
+        && request.resource.data.masterUid == request.auth.uid;
 
       // Eliminazione riservata esclusivamente al Master della stanza
       allow delete: if isRoomMaster();
 
       // Aggiornamento:
-      // - Master: controllo completo sulla stanza
-      // - Giocatore autenticato: può aggiornare solo campi consentiti e la propria
-      //   voce in `players.<playerId>` senza alterare `masterUid`, `hostId` o `role`.
+      // - Master: controllo completo sulla stanza.
+      // - Giocatore autenticato: può aggiornare solo i campi operativi ammessi,
+      //   senza modificare `masterUid`, `hostId`, né `players[hostId].role` /
+      //   `players[hostId].authUid` quando presenti.
       allow update: if isRoomMaster()
         || (
           isSignedIn()
           && (isLegacyUnboundRoom() || request.resource.data.masterUid == resource.data.masterUid)
           && request.resource.data.hostId == resource.data.hostId
+          && hostEntryUnchanged()
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
             'players',
             'arena',

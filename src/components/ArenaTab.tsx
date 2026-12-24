@@ -231,6 +231,7 @@ import {
   type PendingReactionPrompt,
   type PokeBallId,
   type PokemonInstance,
+  type PokemonSpecies,
   type PokemonType,
   type ScreenId,
   type StatModifiers,
@@ -1392,6 +1393,18 @@ export function ArenaTab({
   const resolveHitInFlightRef = useRef(false);
   const addingCaughtRef = useRef(false);
   const clashAppliedRef = useRef(false);
+  const endRoundInFlightRef = useRef(false);
+  const victoryInFlightRef = useRef(false);
+  const recruitInFlightRef = useRef(false);
+  const entryAbilityInFlightRef = useRef(false);
+  const multiKoInFlightRef = useRef(false);
+  const [resolveHitBusy, setResolveHitBusy] = useState(false);
+  const [victoryBusy, setVictoryBusy] = useState(false);
+  const [recruitBusy, setRecruitBusy] = useState(false);
+  const [addCaughtBusy, setAddCaughtBusy] = useState(false);
+  const [entryAbilityBusyId, setEntryAbilityBusyId] = useState<string | null>(null);
+  const [multiKoBusy, setMultiKoBusy] = useState(false);
+  const [clashDamageApplied, setClashDamageApplied] = useState(false);
   const activeArenaSpeciesIds = useMemo(() => {
     const ids = new Set<string>();
     const addMonSpecies = (mon: PokemonInstance | null | undefined) => {
@@ -2440,36 +2453,44 @@ export function ArenaTab({
   };
 
   const handleApplyPendingEntryAbility = async (promptId: string) => {
-    const prompt = pendingEntryAbilities.find((p) => p.id === promptId);
-    const actorMon = prompt ? resolveCombatantByRef(prompt.combatantRefId) : null;
-    const oppRef =
-      prompt?.targetRefId ??
-      (prompt?.side === 'attacker' || prompt?.side === 'player'
-        ? defenderRefId
-        : attackerRefId);
-    const oppMon = oppRef ? resolveCombatantByRef(oppRef) : null;
-    const oppSp = oppMon ? data.speciesMap[oppMon.speciesId] : undefined;
-    const applyOptions = {
-      ...(actorMon ? { actorPokemon: actorMon } : {}),
-      ...(oppMon ? { opponentPokemon: oppMon } : {}),
-      ...(oppSp ? { opponentSpecies: oppSp } : {}),
-    };
-    let wasApplied = false;
-    if (isLive) {
-      const res = await applyRoomEntryAbilityPrompt(promptId, applyOptions);
-      wasApplied = Boolean(res?.applied);
-    } else {
-      wasApplied = Boolean(applyEntryAbilityPrompt(promptId, applyOptions));
-    }
-    if (!wasApplied) return;
-    if (prompt?.weatherRounds) {
-      setWeatherRoundsLeft(prompt.weatherRounds);
-    }
-    if (prompt?.terrainRounds) {
-      setTerrainRoundsLeft(prompt.terrainRounds);
-    }
-    if (prompt?.weather === 'hail') {
-      restoreIceFaceOnHail();
+    if (entryAbilityInFlightRef.current) return;
+    entryAbilityInFlightRef.current = true;
+    setEntryAbilityBusyId(promptId);
+    try {
+      const prompt = pendingEntryAbilities.find((p) => p.id === promptId);
+      const actorMon = prompt ? resolveCombatantByRef(prompt.combatantRefId) : null;
+      const oppRef =
+        prompt?.targetRefId ??
+        (prompt?.side === 'attacker' || prompt?.side === 'player'
+          ? defenderRefId
+          : attackerRefId);
+      const oppMon = oppRef ? resolveCombatantByRef(oppRef) : null;
+      const oppSp = oppMon ? data.speciesMap[oppMon.speciesId] : undefined;
+      const applyOptions = {
+        ...(actorMon ? { actorPokemon: actorMon } : {}),
+        ...(oppMon ? { opponentPokemon: oppMon } : {}),
+        ...(oppSp ? { opponentSpecies: oppSp } : {}),
+      };
+      let wasApplied = false;
+      if (isLive) {
+        const res = await applyRoomEntryAbilityPrompt(promptId, applyOptions);
+        wasApplied = Boolean(res?.applied);
+      } else {
+        wasApplied = Boolean(applyEntryAbilityPrompt(promptId, applyOptions));
+      }
+      if (!wasApplied) return;
+      if (prompt?.weatherRounds) {
+        setWeatherRoundsLeft(prompt.weatherRounds);
+      }
+      if (prompt?.terrainRounds) {
+        setTerrainRoundsLeft(prompt.terrainRounds);
+      }
+      if (prompt?.weather === 'hail') {
+        restoreIceFaceOnHail();
+      }
+    } finally {
+      entryAbilityInFlightRef.current = false;
+      setEntryAbilityBusyId(null);
     }
   };
 
@@ -2651,14 +2672,22 @@ export function ArenaTab({
     payload: CompleteBattleWithRewardsPayload,
     victoryKeyToDismiss?: string | null,
   ) => {
-    if (isLive) {
-      await completeRoomBattleWithRewards(payload);
-    } else {
-      completeBattleWithRewards(payload);
-    }
-    resetAllArenaTransientState();
-    if (victoryKeyToDismiss) {
-      setDismissedVictoryKey(victoryKeyToDismiss);
+    if (victoryInFlightRef.current) return;
+    victoryInFlightRef.current = true;
+    setVictoryBusy(true);
+    try {
+      if (isLive) {
+        await completeRoomBattleWithRewards(payload);
+      } else {
+        completeBattleWithRewards(payload);
+      }
+      resetAllArenaTransientState();
+      if (victoryKeyToDismiss) {
+        setDismissedVictoryKey(victoryKeyToDismiss);
+      }
+    } finally {
+      victoryInFlightRef.current = false;
+      setVictoryBusy(false);
     }
   };
 
@@ -2983,25 +3012,57 @@ export function ArenaTab({
   ) => {
     const targetMon = resolveCombatantByRef(prompt.defenderRefId);
     const targetSp = targetMon ? data.speciesMap[targetMon.speciesId] : undefined;
+    const promptAtkMon = resolveCombatantByRef(prompt.attackerRefId) ?? attacker;
+    const promptAtkSp = promptAtkMon
+      ? data.speciesMap[promptAtkMon.speciesId]
+      : attackerSpecies;
     const moveObj = data.movesMap[prompt.moveId] ?? selectedMove;
+    const defEntry = activeTurnTracker.entries.find(
+      (e) => e.refId === prompt.defenderRefId,
+    );
+    const defActionsUsed = defEntry?.actionsUsed ?? (
+      prompt.defenderRefId === defenderRefId
+        ? Math.max(0, effectiveDefenderActionNumber - 1)
+        : 0
+    );
+    const defIgnoredPain = effectiveSceneIgnoredPain[prompt.defenderRefId] ?? 0;
 
     let payload: ResolvePendingReactionByIdInput;
-    if (action === 'evasion' && targetMon && targetSp && attackerSpecies && moveObj) {
+    if (action === 'evasion' && targetMon && targetSp && promptAtkSp && moveObj) {
       const targetMods =
-        prompt.defenderRefId === defenderRefId
+        activeArena.modifiersByRefId?.[prompt.defenderRefId] ??
+        (prompt.defenderRefId === defenderRefId
           ? activeArena.defenderModifiers
-          : undefined;
+          : undefined);
       const res = resolveReaction(
         'evasion',
         targetMon,
         targetSp,
-        attackerSpecies,
-        prompt.accuracySuccesses,
+        promptAtkSp,
+        prompt.accuracySuccesses + defActionsUsed,
         moveObj,
         activeDefenseMode,
         data.typeChart,
-        { defenderModifiers: targetMods },
+        {
+          defenderModifiers: targetMods,
+          ignoredPainSuccesses: defIgnoredPain,
+          defenderTransform:
+            activeBattlefield.transformsByRefId?.[prompt.defenderRefId] ??
+            (prompt.defenderRefId === defenderRefId
+              ? activeBattlefield.defenderTransform
+              : undefined),
+          weather: activeWeather,
+          terrain: activeBattlefield.terrain,
+          itemsMap: data.itemsMap,
+        },
       );
+      if (!res.allowed) {
+        logCombatEvent(
+          'reaction',
+          `${targetMon.nickname} non può usare Schivata: ${res.blockedReason ?? res.summaryText}`,
+        );
+        return;
+      }
       payload = {
         promptId: prompt.id,
         batchId: prompt.batchId,
@@ -3021,7 +3082,12 @@ export function ArenaTab({
         },
       };
     } else if (action === 'shield') {
-      const reduction = moveObj?.shieldReduction ?? 3;
+      const defShieldMove = targetMon
+        ? targetMon.knownMoveIds
+            .map((mid) => data.movesMap[mid])
+            .find((m): m is MoveData => Boolean(m?.isShield))
+        : undefined;
+      const reduction = defShieldMove?.shieldReduction ?? 3;
       payload = {
         promptId: prompt.id,
         batchId: prompt.batchId,
@@ -3086,6 +3152,15 @@ export function ArenaTab({
     const atkMon = resolveCombatantByRef(prompt.attackerRefId) ?? attacker;
     const atkSp = atkMon ? data.speciesMap[atkMon.speciesId] : attackerSpecies;
     const moveObj = data.movesMap[prompt.moveId] ?? selectedMove;
+    const defEntry = activeTurnTracker.entries.find(
+      (e) => e.refId === prompt.defenderRefId,
+    );
+    const defActionsUsed = defEntry?.actionsUsed ?? (
+      prompt.defenderRefId === defenderRefId
+        ? Math.max(0, effectiveDefenderActionNumber - 1)
+        : 0
+    );
+    const defIgnoredPain = effectiveSceneIgnoredPain[prompt.defenderRefId] ?? 0;
 
     let payload: ResolvePendingReactionByIdInput;
     if (
@@ -3096,21 +3171,97 @@ export function ArenaTab({
       moveObj
     ) {
       const targetMods =
-        prompt.defenderRefId === defenderRefId
+        activeArena.modifiersByRefId?.[prompt.defenderRefId] ??
+        (prompt.defenderRefId === defenderRefId
           ? activeArena.defenderModifiers
-          : undefined;
+          : undefined);
       const reactKind = choice === 'dodge' ? 'evasion' : 'clash';
+      const resolvedClashMove =
+        reactKind === 'clash'
+          ? (reactionMove && reactionMove.category !== 'Support'
+              ? reactionMove
+              : targetMon.knownMoveIds
+                  .map((mid) => data.movesMap[mid])
+                  .find(
+                    (m): m is MoveData =>
+                      Boolean(m && m.category !== 'Support'),
+                  ))
+          : undefined;
       const res = resolveReaction(
         reactKind,
         targetMon,
         targetSp,
         atkSp,
-        prompt.accuracySuccesses,
+        prompt.accuracySuccesses + defActionsUsed,
         moveObj,
         activeDefenseMode,
         data.typeChart,
-        { defenderModifiers: targetMods },
+        {
+          defenderModifiers: targetMods,
+          ignoredPainSuccesses: defIgnoredPain,
+          clashMove: resolvedClashMove,
+          defenderTransform:
+            activeBattlefield.transformsByRefId?.[prompt.defenderRefId] ??
+            (prompt.defenderRefId === defenderRefId
+              ? activeBattlefield.defenderTransform
+              : undefined),
+          attackerTransform:
+            activeBattlefield.transformsByRefId?.[prompt.attackerRefId] ??
+            (prompt.attackerRefId === attackerRefId
+              ? activeBattlefield.attackerTransform
+              : undefined),
+          weather: activeWeather,
+          terrain: activeBattlefield.terrain,
+          itemsMap: data.itemsMap,
+        },
       );
+      if (!res.allowed) {
+        logCombatEvent(
+          'reaction',
+          `${targetMon.nickname} non può usare ${choice === 'dodge' ? 'Schivata' : 'Contrasto'}: ${res.blockedReason ?? res.summaryText}`,
+        );
+        return;
+      }
+
+      const clashNotes: string[] = [];
+      if (
+        reactKind === 'clash' &&
+        res.succeeded &&
+        (res.clashDamageToDefender > 0 || res.clashDamageToAttacker > 0)
+      ) {
+        if (res.clashDamageToDefender > 0) {
+          const dDmg = applyDamageToPokemon(
+            targetMon,
+            targetSp,
+            res.clashDamageToDefender,
+            activeDefenseMode,
+            { itemsMap: data.itemsMap },
+          );
+          const dBerry = applyHeldBerryCheck(dDmg.updatedPokemon, targetSp);
+          mutateCombatantPokemon(prompt.defenderRefId, dBerry.pokemon);
+          clashNotes.push(`${targetMon.nickname} −${dDmg.actualDamage} PS`);
+          if (dBerry.logText) clashNotes.push(dBerry.logText);
+        }
+        if (
+          res.clashDamageToAttacker > 0 &&
+          atkMon &&
+          prompt.attackerRefId &&
+          prompt.attackerRefId !== prompt.defenderRefId
+        ) {
+          const aDmg = applyDamageToPokemon(
+            atkMon,
+            atkSp,
+            res.clashDamageToAttacker,
+            activeDefenseMode,
+            { itemsMap: data.itemsMap },
+          );
+          const aBerry = applyHeldBerryCheck(aDmg.updatedPokemon, atkSp);
+          mutateCombatantPokemon(prompt.attackerRefId, aBerry.pokemon);
+          clashNotes.push(`${atkMon.nickname} −${aDmg.actualDamage} PS`);
+          if (aBerry.logText) clashNotes.push(aBerry.logText);
+        }
+      }
+
       payload = {
         promptId: prompt.id,
         batchId: prompt.batchId,
@@ -3123,12 +3274,12 @@ export function ArenaTab({
         summary: res.succeeded
           ? choice === 'dodge'
             ? `Schivato (${res.netSuccesses} succ., 0 danni)`
-            : `Contrastato (${res.netSuccesses} succ., 0 danni)`
+            : `Contrastato (${res.netSuccesses} succ.${clashNotes.length > 0 ? ` • ${clashNotes.join(', ')}` : ', 0 danni'})`
           : `${choice === 'dodge' ? 'Schivata' : 'Contrasto'} fallito (${res.netSuccesses} succ.)`,
         incrementActionOnReaction: true,
         logEntry: {
           kind: 'reaction',
-          text: `${targetMon.nickname} tenta ${choice === 'dodge' ? 'Schivata' : 'Contrasto'}: ${res.summaryText}`,
+          text: `${targetMon.nickname} tenta ${choice === 'dodge' ? 'Schivata' : 'Contrasto'}: ${res.summaryText}${clashNotes.length > 0 ? ` • Contrasto applicato: ${clashNotes.join(' • ')}` : ''}`,
         },
       };
     } else if (choice === 'reaction_move' && reactionMove) {
@@ -3193,7 +3344,10 @@ export function ArenaTab({
       replacementRefId: string;
     }>,
   ) => {
-    if (confirmed.length === 0) return;
+    if (confirmed.length === 0 || multiKoInFlightRef.current) return;
+    multiKoInFlightRef.current = true;
+    setMultiKoBusy(true);
+    try {
 
     const replacements: MultiKoReplacementEntry[] = [];
     const logEntries: CombatLogEntry[] = [];
@@ -3346,6 +3500,10 @@ export function ArenaTab({
     } else {
       deployMultiKoReplacements(payload);
     }
+    } finally {
+      multiKoInFlightRef.current = false;
+      setMultiKoBusy(false);
+    }
   };
 
   const handleDeployAllMultiKoReplacements = async () => {
@@ -3392,11 +3550,33 @@ export function ArenaTab({
       for (const group of groupedRoomCombatants) {
         if (group.key === 'wild') {
           for (const c of group.items) {
-            if (c.pokemon.currentHp > 0) addByRef(c.refId);
+            if (c.pokemon.currentHp > 0 && c.pokemon.isWild) {
+              addByRef(c.refId);
+            }
+          }
+        } else if (group.key.startsWith('npc:')) {
+          const npcId = group.key.slice(4);
+          if (activeNpcTrainer && npcId === activeNpcTrainer.id) {
+            const activeNpcIds = new Set(
+              activeNpcTrainer.team.map((p) => p.instanceId),
+            );
+            const alreadyHasNpcMember = group.items.some(
+              (c) =>
+                activeNpcIds.has(c.pokemon.instanceId) &&
+                collected.has(c.refId),
+            );
+            if (!alreadyHasNpcMember) {
+              const firstAliveNpc = group.items.find(
+                (c) =>
+                  activeNpcIds.has(c.pokemon.instanceId) &&
+                  c.pokemon.currentHp > 0,
+              );
+              if (firstAliveNpc) addByRef(firstAliveNpc.refId);
+            }
           }
         } else {
-          const alreadyHasOwner = Array.from(collected.values()).some(
-            (e) => e.ownerId === group.key,
+          const alreadyHasOwner = group.items.some((c) =>
+            collected.has(c.refId),
           );
           if (!alreadyHasOwner) {
             const firstAlive = group.items.find((c) => c.pokemon.currentHp > 0);
@@ -3460,6 +3640,14 @@ export function ArenaTab({
     setDismissedVictoryKey(null);
     setManualTargetIds(undefined);
     setLastMultiHitSummary(null);
+    setHitResolved(false);
+    setWillSpentForRoll(false);
+    setPostMoveAppliedForRoll(false);
+    setActionIncrementedForRoll(false);
+    setOverrideOutOfRange(false);
+    setUseZMoveNext(false);
+    setClashDamageApplied(false);
+    clashAppliedRef.current = false;
     patchLiveBattle({
       accuracyResult: null,
       reactionResult: null,
@@ -4432,6 +4620,8 @@ export function ArenaTab({
       }
     }
     if (postRes.triggersTransform && nextDefender && defenderSpecies) {
+      if (isLive) void resetRoomModifiers('attacker');
+      else resetArenaModifiers('attacker');
       const trRes = applyTransformToPokemon({
         actor: nextAttacker,
         target: nextDefender,
@@ -4454,14 +4644,38 @@ export function ArenaTab({
       extraEvents.push(`🎭 ${trRes.noteIt}`);
     }
 
-    // 5. Pivot Switch banner/state (including Staffetta / Baton Pass)
+    // 5. Pivot Switch banner/state (including Staffetta / Baton Pass) — computed post-update
     if (postRes.triggersPivotSwitch && attackerRefId) {
       const isBatonPass = Boolean(postRes.isBatonPass);
+      const postPivotModifiers: StatModifiers = postRes.resetAllStatModifiers
+        ? {}
+        : { ...activeArena.attackerModifiers };
+      const postPivotChannels: DetailedStatModifiers = postRes.resetAllStatModifiers
+        ? {}
+        : { ...(activeArena.attackerModifierChannels ?? {}) };
+      if (!postRes.resetAllStatModifiers && postRes.attackerStatChanges) {
+        for (const [k, delta] of Object.entries(postRes.attackerStatChanges) as Array<
+          [keyof StatModifiers, number | undefined]
+        >) {
+          if (!delta) continue;
+          const res = applyNonStackingStatChange(
+            postPivotChannels,
+            k,
+            delta,
+            postPivotModifiers[k],
+          );
+          postPivotChannels[k] = res.next[k];
+          postPivotModifiers[k] = res.netValue;
+        }
+      }
+      const postActionNumber = isTrackerAutoCounting
+        ? Math.max(1, (attackerTurnEntry?.actionsUsed ?? 0) + 1)
+        : Math.max(1, activeArena.attackerActionNumber);
       const batonPassPayload = isBatonPass
         ? extractBatonPassPayload(
             nextAttacker,
-            activeArena.attackerModifiers,
-            activeArena.attackerModifierChannels,
+            postPivotModifiers,
+            postPivotChannels,
           )
         : undefined;
       setPendingPivotSwitch({
@@ -4470,8 +4684,8 @@ export function ArenaTab({
         fromNickname: nextAttacker.nickname,
         moveNameIt: selectedMove.nameIt,
         passesStatBoosts: postRes.passesStatBoosts || isBatonPass,
-        savedActionNumber: activeArena.attackerActionNumber,
-        savedModifiers: { ...activeArena.attackerModifiers },
+        savedActionNumber: postActionNumber,
+        savedModifiers: postPivotModifiers,
         savedInit: effectiveAttackerInit,
         ...(isBatonPass
           ? {
@@ -4522,6 +4736,7 @@ export function ArenaTab({
     setCaptureResult(null);
     setThrowRollResult(null);
     setSceneIgnoredPain({});
+    setClashDamageApplied(false);
     clashAppliedRef.current = false;
   };
 
@@ -4602,33 +4817,33 @@ export function ArenaTab({
   ) => {
     const moveToUse = opts?.moveOverride ?? selectedMove;
     const baseAttacker = opts?.attackerOverride ?? attacker;
-    if (
-      !baseAttacker ||
-      !attackerSpecies ||
-      !defender ||
-      !defenderSpecies ||
-      !moveToUse
-    ) {
+    if (!baseAttacker || !attackerSpecies || !moveToUse) {
       return;
     }
-
-    setHitResolved(false);
-    setWillSpentForRoll(false);
 
     const targetsEnemy =
       moveToUse.target !== 'self' &&
       moveToUse.target !== 'ally' &&
       moveToUse.target !== 'allies' &&
       moveToUse.target !== 'battlefield';
+    if (targetsEnemy && (!defender || !defenderSpecies)) {
+      return;
+    }
+
+    setHitResolved(false);
+    setWillSpentForRoll(false);
+    setClashDamageApplied(false);
+    clashAppliedRef.current = false;
 
     // Check Out-of-Range intangibility on defender (unless Master override is active)
     if (
       targetsEnemy &&
+      defender &&
       defender.outOfRange &&
       attackerRefId !== defenderRefId
     ) {
       const oorCheck = checkOutOfRangeIntangibility(defender, moveToUse, {
-        attackerAbilityId: baseAttacker.abilityId,
+        attackerAbilityId: getEffectiveAbilityId(baseAttacker),
       });
       if (!oorCheck.canHit && !overrideOutOfRange) {
         logCombatEvent(
@@ -4660,10 +4875,13 @@ export function ArenaTab({
     // Two-Turn Move Turn 1 evaluation (Charge / Out-of-Range)
     const twoTurnClass = detectTwoTurnMove(moveToUse);
     if (twoTurnClass && !opts?.forceReleaseTwoTurn) {
+      const activeHeldItem = isHeldItemActive(effectiveAttacker)
+        ? effectiveAttacker.heldItem
+        : undefined;
       const twoTurnEval = evaluateTwoTurnMoveStart({
         move: moveToUse,
         weather: activeWeather,
-        heldItemId: effectiveAttacker.heldItem,
+        heldItemId: activeHeldItem,
         forceImmediateRelease: skipTwoTurnCharge,
       });
 
@@ -4691,13 +4909,14 @@ export function ArenaTab({
       }
 
       if (twoTurnEval.skipCharge) {
-        if (twoTurnEval.consumeHeldItem && effectiveAttacker.heldItem) {
+        if (twoTurnEval.consumeHeldItem && activeHeldItem) {
           const itemName =
-            data.itemsMap[effectiveAttacker.heldItem]?.nameIt ??
-            effectiveAttacker.heldItem;
+            data.itemsMap[activeHeldItem]?.nameIt ?? activeHeldItem;
+          const { heldItem: _consumed, ...restAtk } = effectiveAttacker;
+          void _consumed;
           effectiveAttacker = {
-            ...effectiveAttacker,
-            heldItem: undefined,
+            ...restAtk,
+            itemConsumedInBattle: true,
           };
           attackerDirty = true;
           logCombatEvent(
@@ -4834,7 +5053,7 @@ export function ArenaTab({
       attacker: effectiveAttacker,
       attackerSpecies,
       move: moveToUse,
-      defender,
+      defender: defender ?? undefined,
       actionNumber: effectiveAttackerActionNumber,
       defenseMode: activeDefenseMode,
       attackerModifiers: effectiveAttackerModifiers,
@@ -4873,7 +5092,7 @@ export function ArenaTab({
     setLastMultiHitSummary(null);
 
     let nextDamage: DamageRollResult | null = null;
-    if (alsoRollDamage && acc.hit && moveToUse.category !== 'Support') {
+    if (alsoRollDamage && acc.hit && moveToUse.category !== 'Support' && defender && defenderSpecies) {
       nextDamage = rollDamage(
         {
           attacker: effectiveAttacker,
@@ -4983,9 +5202,7 @@ export function ArenaTab({
               targetRes.redirection?.effectiveTargetId === tId;
             return {
               defenderRefId: tId,
-              defenderOwnerId: isLive
-                ? (combatantOwnerById[tId] ?? 'wild')
-                : 'wild',
+              defenderOwnerId: combatantOwnerById[tId] ?? 'wild',
               defenderName: mon?.nickname ?? tId,
               ...(isRedirectedTarget && targetRes.redirection?.originalTargetId
                 ? { redirectedFromRefId: targetRes.redirection.originalTargetId }
@@ -5017,7 +5234,9 @@ export function ArenaTab({
           attackerRefId,
           attackerName: effectiveAttacker.nickname,
           defenderRefId,
-          defenderOwnerId: isLive ? (defenderCombatant?.ownerId ?? 'wild') : 'wild',
+          defenderOwnerId: isLive
+            ? (defenderCombatant?.ownerId ?? combatantOwnerById[defenderRefId] ?? 'wild')
+            : (combatantOwnerById[defenderRefId] ?? 'wild'),
           defenderName: defender.nickname,
           moveId: moveToUse.id,
           moveName: moveToUse.nameIt,
@@ -5233,6 +5452,7 @@ export function ArenaTab({
     )
       return;
     clashAppliedRef.current = true;
+    setClashDamageApplied(true);
     const dRes = applyDamageToPokemon(
       defender,
       defenderSpecies,
@@ -5279,6 +5499,7 @@ export function ArenaTab({
 
     const attackDodged = Boolean(effectiveReactionResult?.succeeded);
     resolveHitInFlightRef.current = true;
+    setResolveHitBusy(true);
     try {
     const isSupportMove = selectedMove.category === 'Support';
     const attackerSide: BattleSide =
@@ -6609,6 +6830,21 @@ export function ArenaTab({
       };
     }
 
+    const extraPerishUpdated: PokemonInstance[] = [];
+    if (hitChecklist.applyFieldDrainAndPivot && postRes.triggersPerishSong) {
+      const actorAb = getEffectiveAbilityId(nextAttacker);
+      for (const refId of battleSides.allActiveIds) {
+        if (refId === attackerRefId || refId === defenderRefId) continue;
+        const mon = combatantsById[refId];
+        if (!mon || mon.currentHp <= 0) continue;
+        const psRes = applyPerishSongToCombatant(mon, nextAttacker, actorAb);
+        if (psRes.applied) {
+          extraPerishUpdated.push(psRes.updatedPokemon);
+        }
+        notes.push(psRes.noteIt);
+      }
+    }
+
     const headline =
       !isSupportMove && hitChecklist.applyDamageAndRecoil && resolvedDamage
         ? `${nextDefender.nickname} subisce ${actualDamage} ${
@@ -6624,21 +6860,6 @@ export function ArenaTab({
         '-resolve',
       ),
     );
-
-    const extraPerishUpdated: PokemonInstance[] = [];
-    if (hitChecklist.applyFieldDrainAndPivot && postRes.triggersPerishSong) {
-      const actorAb = getEffectiveAbilityId(nextAttacker);
-      for (const refId of battleSides.allActiveIds) {
-        if (refId === attackerRefId || refId === defenderRefId) continue;
-        const mon = combatantsById[refId];
-        if (!mon || mon.currentHp <= 0) continue;
-        const psRes = applyPerishSongToCombatant(mon, nextAttacker, actorAb);
-        if (psRes.applied) {
-          extraPerishUpdated.push(psRes.updatedPokemon);
-        }
-        notes.push(psRes.noteIt);
-      }
-    }
 
     const commitRes = await commitHitResolutionUnified({
       attackerPokemon: nextAttacker,
@@ -6708,6 +6929,7 @@ export function ArenaTab({
     });
     } finally {
       resolveHitInFlightRef.current = false;
+      setResolveHitBusy(false);
     }
   };
 
@@ -7121,7 +7343,10 @@ export function ArenaTab({
     }
   };
 
-  const handleEndRound = () => {
+  const handleEndRound = async () => {
+    if (endRoundInFlightRef.current) return;
+    endRoundInFlightRef.current = true;
+    try {
     const messages: string[] = [];
     const activeEnv = activeBattlefield.envChallenge ?? 'none';
     const postRoundHpOverrides: Record<string, number> = {};
@@ -7147,28 +7372,33 @@ export function ArenaTab({
     const prevAtkDex = activeArena.attackerModifiers.dexterity ?? 0;
     const nextAtkDex = eor.nextArena.attackerModifiers.dexterity ?? 0;
     if (nextAtkDex !== prevAtkDex) {
-      if (isLive) void setRoomModifier('attacker', 'dexterity', nextAtkDex);
-      else setArenaModifier('attacker', 'dexterity', nextAtkDex);
+      const delta = nextAtkDex - prevAtkDex;
+      if (isLive) await applyRoomMoveStatChange('attacker', 'dexterity', delta);
+      else applyArenaMoveStatChange('attacker', 'dexterity', delta);
     }
     const prevDefDex = activeArena.defenderModifiers.dexterity ?? 0;
     const nextDefDex = eor.nextArena.defenderModifiers.dexterity ?? 0;
     if (nextDefDex !== prevDefDex) {
-      if (isLive) void setRoomModifier('defender', 'dexterity', nextDefDex);
-      else setArenaModifier('defender', 'dexterity', nextDefDex);
+      const delta = nextDefDex - prevDefDex;
+      if (isLive) await applyRoomMoveStatChange('defender', 'dexterity', delta);
+      else applyArenaMoveStatChange('defender', 'dexterity', delta);
     }
 
-    let finalAttacker: PokemonInstance | null = eor.updatedAttacker ?? null;
-    if (finalAttacker && attackerRefId && attackerSpecies) {
-      let updated = finalAttacker;
+    const applyEndOfRoundSlotExtras = (
+      mon: PokemonInstance,
+      sp: PokemonSpecies,
+      derivedMaxHp: number | undefined,
+    ): PokemonInstance => {
+      let updated = mon;
       if (
         activeWeather === 'rain' &&
         hasAbility(updated, 'rain-dish') &&
-        attackerDerived &&
+        derivedMaxHp !== undefined &&
         updated.currentHp > 0
       ) {
         updated = {
           ...updated,
-          currentHp: Math.min(attackerDerived.maxHp, updated.currentHp + 1),
+          currentHp: Math.min(derivedMaxHp, updated.currentHp + 1),
         };
         messages.push(`${updated.nickname} recupera 1 PS (Copripioggia).`);
       }
@@ -7182,9 +7412,9 @@ export function ArenaTab({
         messages.push(`${updated.nickname} subisce 1 danno (Solarpotere).`);
       }
       if (activeEnv !== 'none') {
-        const envRes = rollEnvChallengeEndOfRound(updated, attackerSpecies, activeEnv);
+        const envRes = rollEnvChallengeEndOfRound(updated, sp, activeEnv);
         if (envRes.triggered && envRes.statusToApply && envRes.summaryIt) {
-          const st = inflictStatus(updated, attackerSpecies, envRes.statusToApply);
+          const st = inflictStatus(updated, sp, envRes.statusToApply);
           if (!st.blockedReason) updated = st.updatedPokemon;
           messages.push(envRes.summaryIt);
         }
@@ -7193,11 +7423,20 @@ export function ArenaTab({
       updated = volTick.updatedPokemon;
       messages.push(...volTick.events);
 
-      const atkBerry = applyHeldBerryCheck(updated, attackerSpecies);
-      updated = atkBerry.pokemon;
-      if (atkBerry.logText) messages.push(atkBerry.logText);
+      const berry = applyHeldBerryCheck(updated, sp);
+      updated = berry.pokemon;
+      if (berry.logText) messages.push(berry.logText);
 
-      finalAttacker = updated;
+      return updated;
+    };
+
+    let finalAttacker: PokemonInstance | null = eor.updatedAttacker ?? null;
+    if (finalAttacker && attackerRefId && attackerSpecies) {
+      finalAttacker = applyEndOfRoundSlotExtras(
+        finalAttacker,
+        attackerSpecies,
+        attackerDerived?.maxHp,
+      );
     }
 
     let finalDefender: PokemonInstance | null = eor.updatedDefender ?? null;
@@ -7207,49 +7446,18 @@ export function ArenaTab({
       defenderSpecies &&
       defenderRefId !== attackerRefId
     ) {
-      let updated = finalDefender;
-      if (
-        activeWeather === 'rain' &&
-        hasAbility(updated, 'rain-dish') &&
-        defenderDerived &&
-        updated.currentHp > 0
-      ) {
-        updated = {
-          ...updated,
-          currentHp: Math.min(defenderDerived.maxHp, updated.currentHp + 1),
-        };
-        messages.push(`${updated.nickname} recupera 1 PS (Copripioggia).`);
-      }
-      if (
-        activeWeather === 'sunny' &&
-        hasAbility(updated, 'solar-power') &&
-        !isImmuneToIndirectDamage(updated) &&
-        updated.currentHp > 0
-      ) {
-        updated = { ...updated, currentHp: Math.max(0, updated.currentHp - 1) };
-        messages.push(`${updated.nickname} subisce 1 danno (Solarpotere).`);
-      }
-      if (activeEnv !== 'none') {
-        const envRes = rollEnvChallengeEndOfRound(updated, defenderSpecies, activeEnv);
-        if (envRes.triggered && envRes.statusToApply && envRes.summaryIt) {
-          const st = inflictStatus(updated, defenderSpecies, envRes.statusToApply);
-          if (!st.blockedReason) updated = st.updatedPokemon;
-          messages.push(envRes.summaryIt);
-        }
-      }
-      const volTick = tickVolatileBadgesEndOfRound(updated);
-      updated = volTick.updatedPokemon;
-      messages.push(...volTick.events);
-
-      const defBerry = applyHeldBerryCheck(updated, defenderSpecies);
-      updated = defBerry.pokemon;
-      if (defBerry.logText) messages.push(defBerry.logText);
-
-      finalDefender = updated;
+      finalDefender = applyEndOfRoundSlotExtras(
+        finalDefender,
+        defenderSpecies,
+        defenderDerived?.maxHp,
+      );
     }
 
     // Tick Weather, Terrain, Tailwind & Screen round counters
     const bfPatch: Partial<BattlefieldState> = {};
+    if ((activeBattlefield.activeRedirections?.length ?? 0) > 0) {
+      bfPatch.activeRedirections = [];
+    }
     const prevAtkTw = activeBattlefield.attackerTailwindRounds ?? 0;
     const prevDefTw = activeBattlefield.defenderTailwindRounds ?? 0;
     const nextAtkTw = eor.nextArena.battlefield?.attackerTailwindRounds ?? 0;
@@ -7373,8 +7581,19 @@ export function ArenaTab({
       mutateCombatantPokemon(defenderRefId, finalDefender);
     }
 
-    // Tick end-of-round statuses (including Ultimocanto / Perish Song) on extra active combatants
-    for (const refId of battleSides.allActiveIds) {
+    // Tick full end-of-round pipeline on ALL extra active slots (2v2 / Horde slots 3-5)
+    const extraTransformsUpdate: Record<string, ActiveTransformation | null> = {
+      ...(activeBattlefield.transformsByRefId ?? {}),
+    };
+    let extraTransformsChanged = false;
+    const allSlotIds = new Set<string>(battleSides.allActiveIds);
+    for (const id of activeBattlefield.allySideIds ?? []) {
+      if (id) allSlotIds.add(id);
+    }
+    for (const id of activeBattlefield.foeSideIds ?? []) {
+      if (id) allSlotIds.add(id);
+    }
+    for (const refId of allSlotIds) {
       if (refId === attackerRefId || refId === defenderRefId) continue;
       const extraMon = combatantsById[refId];
       if (!extraMon || extraMon.currentHp <= 0) continue;
@@ -7389,20 +7608,55 @@ export function ArenaTab({
           itemsMap: data.itemsMap,
         },
       );
-      const nextExtra: PokemonInstance = {
-        ...extraRes.updatedPokemon,
+      const { lastDamageTakenThisRound: _droppedDmg, ...restExtra } =
+        extraRes.updatedPokemon;
+      void _droppedDmg;
+      let nextExtra: PokemonInstance = {
+        ...restExtra,
         ...(extraRes.perishSongFainted ? { currentHp: 0 } : {}),
-        lastDamageTakenThisRound: undefined,
       };
       if (extraRes.events.length > 0) {
         messages.push(...extraRes.events);
       }
+      if (extraSp) {
+        const extraDerived = calculateDerivedStats(
+          nextExtra,
+          extraSp,
+          activeDefenseMode,
+        );
+        nextExtra = applyEndOfRoundSlotExtras(
+          nextExtra,
+          extraSp,
+          extraDerived.maxHp,
+        );
+        const extraTransform = extraTransformsUpdate[refId];
+        if (extraTransform) {
+          const tRes = tickTransformationEndOfRound(
+            nextExtra,
+            extraSp,
+            activeDefenseMode,
+            extraTransform,
+          );
+          if (tRes.eventIt) {
+            messages.push(tRes.eventIt);
+            extraTransformsUpdate[refId] = tRes.transform;
+            extraTransformsChanged = true;
+            if (tRes.updatedPokemon.currentHp !== nextExtra.currentHp) {
+              nextExtra = tRes.updatedPokemon;
+            }
+          }
+        }
+      }
       postRoundHpOverrides[refId] = nextExtra.currentHp;
       mutateCombatantPokemon(refId, nextExtra);
     }
+    if (extraTransformsChanged) {
+      bfPatch.transformsByRefId = extraTransformsUpdate;
+    }
 
     if (Object.keys(bfPatch).length > 0) {
-      patchBattlefield(bfPatch);
+      if (isLive) await updateRoomBattlefield(bfPatch);
+      else updateArenaBattlefield(bfPatch);
     }
 
     const nextRound = activeArena.round + 1;
@@ -7410,6 +7664,8 @@ export function ArenaTab({
     setHitResolved(false);
     setWillSpentForRoll(false);
     setOverrideOutOfRange(false);
+    setClashDamageApplied(false);
+    clashAppliedRef.current = false;
     patchLiveBattle({
       accuracyResult: null,
       reactionResult: null,
@@ -7463,7 +7719,7 @@ export function ArenaTab({
       });
     } else {
       if (isLive) {
-        void advanceRoomRound();
+        await advanceRoomRound();
       } else {
         advanceArenaRound();
       }
@@ -7474,6 +7730,9 @@ export function ArenaTab({
           messages.length > 0 ? ` ${messages.join(' ')}` : ''
         }`,
       );
+    }
+    } finally {
+      endRoundInFlightRef.current = false;
     }
   };
 
@@ -7744,6 +8003,7 @@ export function ArenaTab({
     if (addingCaughtRef.current) return;
     if (!effectiveCaptureResult?.caughtPokemon || !defender) return;
     addingCaughtRef.current = true;
+    setAddCaughtBusy(true);
     try {
       const caught = effectiveCaptureResult.caughtPokemon;
       let destination: 'added_to_team' | 'sent_to_pc' = 'added_to_team';
@@ -7800,6 +8060,7 @@ export function ArenaTab({
       logCombatEvent('capture', msg);
     } finally {
       addingCaughtRef.current = false;
+      setAddCaughtBusy(false);
     }
   };
 
@@ -8371,6 +8632,18 @@ export function ArenaTab({
                     key={num}
                     type="button"
                     onClick={() => {
+                      if (
+                        isTrackerAutoCounting &&
+                        activeTurnTracker.entries.some(
+                          (e) => e.refId === pkmnTargetId,
+                        )
+                      ) {
+                        const delta = num - actionNumber;
+                        if (delta !== 0) {
+                          handleAdjustTrackerActions(pkmnTargetId, delta);
+                        }
+                        return;
+                      }
                       if (isLive) void setRoomActionNumber(side, num);
                       else setArenaActionNumber(side, num);
                     }}
@@ -9631,10 +9904,11 @@ export function ArenaTab({
           {masterTurnBanner.phase === 'resolve_hit' && (
             <button
               type="button"
+              disabled={resolveHitBusy}
               onClick={() => {
                 void handleResolveHitOneTap();
               }}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-bold text-white transition-opacity hover:opacity-90 ${
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-bold text-white transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45 ${
                 selectedMove?.category === 'Support'
                   ? 'bg-[var(--pr-accent-emerald)]'
                   : 'bg-[var(--pr-accent-crimson)]'
@@ -9806,8 +10080,9 @@ export function ArenaTab({
                 <div className="flex items-center gap-1.5">
                   <button
                     type="button"
+                    disabled={entryAbilityBusyId !== null}
                     onClick={() => void handleApplyPendingEntryAbility(prompt.id)}
-                    className="rounded-lg bg-[var(--pr-accent-gold)] px-3 py-1 text-xs font-bold text-[var(--pr-on-accent)] transition-colors hover:bg-[var(--pr-accent-gold)]/90"
+                    className="rounded-lg bg-[var(--pr-accent-gold)] px-3 py-1 text-xs font-bold text-[var(--pr-on-accent)] transition-colors hover:bg-[var(--pr-accent-gold)]/90 disabled:cursor-not-allowed disabled:opacity-45"
                   >
                     Applica
                   </button>
@@ -9840,6 +10115,7 @@ export function ArenaTab({
             <button
               type="button"
               disabled={
+                multiKoBusy ||
                 !multiKoQueue.some(
                   (slot) =>
                     effectiveMultiKoSelections[slot.koRefId] &&
@@ -10134,7 +10410,7 @@ export function ArenaTab({
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
-                  disabled={isLive && selectedPlayerIds.length === 0}
+                  disabled={victoryBusy || (isLive && selectedPlayerIds.length === 0)}
                   onClick={() =>
                     void handleCompleteBattleWithRewards(
                       {
@@ -10159,6 +10435,7 @@ export function ArenaTab({
                 </button>
                 <button
                   type="button"
+                  disabled={victoryBusy}
                   onClick={() =>
                     void handleCompleteBattleWithRewards(
                       {
@@ -10169,7 +10446,7 @@ export function ArenaTab({
                       victoryCandidate.key,
                     )
                   }
-                  className="rounded-lg border border-[var(--pr-accent-sky)]/50 bg-[var(--pr-accent-sky)]/15 px-3 py-1.5 text-xs font-semibold text-[var(--pr-accent-sky)] transition-colors hover:bg-[var(--pr-accent-sky)]/25"
+                  className="rounded-lg border border-[var(--pr-accent-sky)]/50 bg-[var(--pr-accent-sky)]/15 px-3 py-1.5 text-xs font-semibold text-[var(--pr-accent-sky)] transition-colors hover:bg-[var(--pr-accent-sky)]/25 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   🧹 Solo Pulisci Arena
                 </button>
@@ -10984,7 +11261,12 @@ export function ArenaTab({
             <div className="flex flex-wrap items-center gap-1.5">
               <button
                 type="button"
-                disabled={Boolean(pending.isNeverMiss)}
+                disabled={
+                  Boolean(effectiveReactionResult) ||
+                  Boolean(pending.isNeverMiss) ||
+                  Boolean(selectedMove?.neverMiss) ||
+                  resolveHitBusy
+                }
                 onClick={() => handleReaction('evasion')}
                 className="inline-flex items-center gap-1 rounded-lg bg-[var(--pr-accent-sky)] px-3 py-1.5 text-xs font-bold text-white hover:opacity-90 disabled:opacity-40"
               >
@@ -10992,7 +11274,14 @@ export function ArenaTab({
               </button>
               <button
                 type="button"
-                disabled={selectedMove?.category === 'Support'}
+                disabled={
+                  Boolean(effectiveReactionResult) ||
+                  selectedMove?.category === 'Support' ||
+                  !defender?.knownMoveIds.some(
+                    (id) => data.movesMap[id]?.category !== 'Support',
+                  ) ||
+                  resolveHitBusy
+                }
                 onClick={() => handleReaction('clash')}
                 className="inline-flex items-center gap-1 rounded-lg border border-[var(--pr-accent-sky)]/50 bg-[var(--pr-surface)] px-3 py-1.5 text-xs font-bold text-[var(--pr-accent-sky)] hover:bg-[var(--pr-surface-hover)] disabled:opacity-40"
               >
@@ -12116,7 +12405,12 @@ export function ArenaTab({
               <div className="flex flex-wrap gap-1.5">
                 <button
                   type="button"
-                  disabled={!effectiveAccuracyResult?.hit}
+                  disabled={
+                    !effectiveAccuracyResult?.hit ||
+                    Boolean(effectiveReactionResult) ||
+                    Boolean(selectedMove?.neverMiss) ||
+                    resolveHitBusy
+                  }
                   onClick={() => handleReaction('evasion')}
                   className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--pr-accent-sky)] px-3 py-1.5 text-xs font-bold text-white transition-opacity hover:opacity-90 disabled:opacity-40"
                 >
@@ -12127,7 +12421,12 @@ export function ArenaTab({
                   type="button"
                   disabled={
                     !effectiveAccuracyResult?.hit ||
-                    selectedMove?.category === 'Support'
+                    Boolean(effectiveReactionResult) ||
+                    selectedMove?.category === 'Support' ||
+                    !defender?.knownMoveIds.some(
+                      (id) => data.movesMap[id]?.category !== 'Support',
+                    ) ||
+                    resolveHitBusy
                   }
                   onClick={() => handleReaction('clash')}
                   className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--pr-accent-sky)]/50 bg-[var(--pr-surface)] px-3 py-1.5 text-xs font-bold text-[var(--pr-accent-sky)] hover:bg-[var(--pr-surface-hover)] disabled:opacity-40"
@@ -12135,35 +12434,48 @@ export function ArenaTab({
                   <D6SuccessIcon size={13} />
                   <span>Contrasta</span>
                 </button>
-                {attacker && attackerRefId && (
-                  <button
-                    type="button"
-                    disabled={attacker.currentWill <= 0}
-                    onClick={() => {
-                      mutateCombatantPokemon(attackerRefId, (p) => ({
-                        ...p,
-                        currentWill: Math.max(0, p.currentWill - 1),
-                      }));
-                      patchLiveBattle({
-                        sceneIgnoredPain: {
-                          ...effectiveSceneIgnoredPain,
-                          [attacker.instanceId]: Math.min(
-                            3,
-                            attackerIgnoredPain + 1,
-                          ),
-                        },
-                      });
-                      logCombatEvent(
-                        'info',
-                        `✨ ${formatCombatantDisplayName(attacker)} spende 1 PV (Resisti al Dolore / Successo automatico).`,
-                      );
-                    }}
-                    className="rounded-lg border border-[var(--pr-accent-violet)]/50 bg-[var(--pr-accent-violet)]/15 px-3 py-1.5 text-xs font-bold text-[var(--pr-accent-violet)] hover:bg-[var(--pr-accent-violet)]/25 disabled:opacity-40"
-                  >
-                    ✨ Spendi 1 PV ({formatCombatantDisplayName(attacker)}:{' '}
-                    {attacker.currentWill} PV)
-                  </button>
-                )}
+                {attacker && attackerRefId && (() => {
+                  const canIgnoreMorePain = Boolean(
+                    attackerDerived &&
+                      attackerDerived.pain.penalty > attackerIgnoredPain &&
+                      attackerIgnoredPain < 3,
+                  );
+                  return (
+                    <button
+                      type="button"
+                      disabled={attacker.currentWill <= 0}
+                      onClick={() => {
+                        mutateCombatantPokemon(attackerRefId, (p) => ({
+                          ...p,
+                          currentWill: Math.max(0, p.currentWill - 1),
+                        }));
+                        if (canIgnoreMorePain && attackerDerived) {
+                          const nextIgnored = Math.min(3, attackerIgnoredPain + 1);
+                          patchLiveBattle({
+                            sceneIgnoredPain: {
+                              ...effectiveSceneIgnoredPain,
+                              [attacker.instanceId]: nextIgnored,
+                            },
+                          });
+                          logCombatEvent(
+                            'info',
+                            `✨ ${formatCombatantDisplayName(attacker)} spende 1 PV per ignorare 1 Penalità da Dolore (${nextIgnored}/${attackerDerived.pain.penalty}).`,
+                          );
+                        } else {
+                          logCombatEvent(
+                            'info',
+                            `✨ ${formatCombatantDisplayName(attacker)} spende 1 PV (Successo automatico / effetto mossa).`,
+                          );
+                        }
+                      }}
+                      className="rounded-lg border border-[var(--pr-accent-violet)]/50 bg-[var(--pr-accent-violet)]/15 px-3 py-1.5 text-xs font-bold text-[var(--pr-accent-violet)] hover:bg-[var(--pr-accent-violet)]/25 disabled:opacity-40"
+                    >
+                      {canIgnoreMorePain
+                        ? `✨ Ignora Dolore −1 PV (${formatCombatantDisplayName(attacker)}: ${attacker.currentWill} PV)`
+                        : `✨ Spendi 1 PV (${formatCombatantDisplayName(attacker)}: ${attacker.currentWill} PV)`}
+                    </button>
+                  );
+                })()}
               </div>
             </div>
 
@@ -12603,7 +12915,42 @@ export function ArenaTab({
             {selectedMove && detectMoveMultiHit(selectedMove) > 1 && attacker && attackerSpecies && defender && defenderSpecies && defenderRefId && (
               <button
                 type="button"
+                disabled={resolveHitBusy}
                 onClick={() => {
+                  if (effectiveReactionResult?.succeeded) {
+                    logCombatEvent(
+                      'reaction',
+                      `Multi-Colpo ${selectedMove.nameIt} annullato dalla reazione riuscita di ${defender.nickname}!`,
+                    );
+                    return;
+                  }
+                  const attackerEffectiveAbility = getEffectiveAbilityId(attacker);
+                  if (defender.outOfRange) {
+                    const oorCheck = checkOutOfRangeIntangibility(
+                      defender,
+                      selectedMove,
+                      { attackerAbilityId: attackerEffectiveAbility },
+                    );
+                    if (!oorCheck.canHit && !overrideOutOfRange) {
+                      logCombatEvent(
+                        'attack',
+                        `🕳️ ${defender.nickname} è Fuori Tiro (${defender.outOfRange.moveNameIt}): Multi-Colpo ${selectedMove.nameIt} manca il bersaglio!`,
+                      );
+                      incrementCombatantActions(attackerRefId, 'attacker', 1);
+                      return;
+                    }
+                  }
+                  const defenderShieldMove = defender.knownMoveIds
+                    .map((id) => data.movesMap[id])
+                    .find((m): m is MoveData => Boolean(m?.isShield));
+                  const defenderShieldReduction = effectiveShieldActive
+                    ? (defenderShieldMove?.shieldReduction ?? 3)
+                    : 0;
+                  const bypassSubstitute = doesMoveBypassSubstitute(
+                    selectedMove,
+                    attacker,
+                    attackerEffectiveAbility,
+                  );
                   const maxHits = detectMoveMultiHit(selectedMove);
                   const res = resolveMultiHitAttack(
                     {
@@ -12630,9 +12977,7 @@ export function ArenaTab({
                       defenderModifiers: activeArena.defenderModifiers,
                       ignoredPainSuccesses: attackerIgnoredPain,
                       holdBackHalf: effectiveHoldBackHalf,
-                      shieldReduction: effectiveShieldActive
-                        ? (selectedMove.shieldReduction ?? 3)
-                        : 0,
+                      shieldReduction: defenderShieldReduction,
                       weather: activeWeather,
                       terrain: activeBattlefield.terrain,
                       defenderScreens: activeBattlefield.defenderScreens,
@@ -12653,17 +12998,18 @@ export function ArenaTab({
                       defenderSpecies,
                       res.totalDamage,
                       activeDefenseMode,
-                      { itemsMap: data.itemsMap },
+                      { itemsMap: data.itemsMap, bypassSubstitute },
                     );
                     if (applied.survivalNoteIt) {
                       extraNotes.push(applied.survivalNoteIt);
                     }
-                    const berry = applyHeldBerryCheck(
-                      applied.updatedPokemon,
-                      defenderSpecies,
-                    );
-                    if (berry.logText) extraNotes.push(berry.logText);
-                    mutateCombatantPokemon(defenderRefId, berry.pokemon);
+                    let nextDef = applied.updatedPokemon;
+                    if (hitChecklist.applyContactAndBerries) {
+                      const berry = applyHeldBerryCheck(nextDef, defenderSpecies);
+                      if (berry.logText) extraNotes.push(berry.logText);
+                      nextDef = berry.pokemon;
+                    }
+                    mutateCombatantPokemon(defenderRefId, nextDef);
                   }
                   logCombatEvent(
                     'attack',
@@ -12672,7 +13018,7 @@ export function ArenaTab({
                     }`,
                   );
                 }}
-                className="w-full rounded-lg bg-[var(--pr-accent-crimson)] px-2.5 py-1.5 text-xs font-bold text-white hover:bg-[var(--pr-accent-crimson-hover)]"
+                className="w-full rounded-lg bg-[var(--pr-accent-crimson)] px-2.5 py-1.5 text-xs font-bold text-white hover:bg-[var(--pr-accent-crimson-hover)] disabled:cursor-not-allowed disabled:opacity-45"
               >
                 Risolvi Multi-Colpo ({selectedMove.nameIt} ×
                 {detectMoveMultiHit(selectedMove)})
@@ -13185,82 +13531,20 @@ export function ArenaTab({
                   selectedMove.category !== 'Support' && (
                     <button
                       type="button"
+                      disabled={!effectiveAccuracyResult?.hit || resolveHitBusy}
+                      title={
+                        effectiveAccuracyResult?.hit
+                          ? 'Usa la pipeline unificata (precisione, reazioni, Telepatia, Fuori Tiro, Sostituto) su tutti i bersagli attivi.'
+                          : 'Tira prima Precisione (o Precisione + Danno) per risolvere il colpo multi-bersaglio.'
+                      }
                       onClick={() => {
-                        const pool = isLive
-                          ? roomCombatants.map((c) => ({
-                              refId: c.refId,
-                              pokemon: c.pokemon,
-                            }))
-                          : allLocalCombatants.map((p) => ({
-                              refId: p.instanceId,
-                              pokemon: p,
-                            }));
-                        const targetIds = [
-                          ...(defenderRefId ? [defenderRefId] : []),
-                          ...(activeBattlefield.extraDefenderIds ?? []),
-                        ].slice(0, RANK_CONFIGS[attacker.rank].maxTargets);
-                        const notes: string[] = [];
-                        for (const tId of targetIds) {
-                          const targetC = pool.find((x) => x.refId === tId);
-                          if (!targetC) continue;
-                          const tSpecies = data.speciesMap[targetC.pokemon.speciesId];
-                          if (!tSpecies) continue;
-                          const dmgRes = rollDamage(
-                            {
-                              attacker,
-                              attackerSpecies,
-                              defender: targetC.pokemon,
-                              defenderSpecies: tSpecies,
-                              move: selectedMove,
-                              defenseMode: activeDefenseMode,
-                              isCriticalHit: effectiveAccuracyResult?.isCriticalHit ?? false,
-                              attackerModifiers: activeArena.attackerModifiers,
-                              defenderModifiers: activeArena.defenderModifiers,
-                              weather: activeWeather,
-                              terrain: activeBattlefield.terrain,
-                              defenderScreens: activeBattlefield.defenderScreens,
-                              attackerTransform: activeBattlefield.attackerTransform,
-                              defenderTransform: activeBattlefield.defenderTransform,
-                              defenderCover: activeBattlefield.defenderCover,
-                              envChallenge: activeBattlefield.envChallenge,
-                              itemsMap: data.itemsMap,
-                            },
-                            data.typeChart,
-                          );
-                          const applied = applyDamageToPokemon(
-                            targetC.pokemon,
-                            tSpecies,
-                            dmgRes.finalDamage,
-                            activeDefenseMode,
-                            { itemsMap: data.itemsMap },
-                          );
-                          const berry = applyHeldBerryCheck(
-                            applied.updatedPokemon,
-                            tSpecies,
-                          );
-                          mutateCombatantPokemon(tId, berry.pokemon);
-                          const tExtra = [
-                            applied.survivalNoteIt,
-                            berry.logText,
-                          ].filter(Boolean);
-                          notes.push(
-                            `${targetC.pokemon.nickname} −${applied.actualDamage} PS${
-                              applied.fainted ? ' (KO!)' : ''
-                            }${tExtra.length > 0 ? ` [${tExtra.join(' • ')}]` : ''}`,
-                          );
-                        }
-                        if (notes.length > 0) {
-                          logCombatEvent(
-                            'damage',
-                            `💥 Attacco Multi-Bersaglio (${selectedMove.nameIt}): ${notes.join(' • ')}`,
-                          );
-                        }
+                        void handleResolveHitOneTap();
                       }}
-                      className="w-full rounded-lg bg-[var(--pr-accent-crimson)] px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-[var(--pr-accent-crimson-hover)]"
+                      className="w-full rounded-lg bg-[var(--pr-accent-crimson)] px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-[var(--pr-accent-crimson-hover)] disabled:cursor-not-allowed disabled:opacity-45"
                     >
                       Applica {selectedMove.nameIt} a Tutti i Bersagli (
                       {Math.min(
-                        RANK_CONFIGS[attacker.rank].maxTargets,
+                        RANK_CONFIGS[attacker.rank]?.maxTargets ?? 1,
                         (defenderRefId ? 1 : 0) +
                           (activeBattlefield.extraDefenderIds?.length ?? 0),
                       )}
@@ -14538,8 +14822,13 @@ export function ArenaTab({
                         </span>
                         <button
                           type="button"
+                          disabled={
+                            Boolean(effectiveReactionResult) ||
+                            Boolean(selectedMove?.neverMiss) ||
+                            resolveHitBusy
+                          }
                           onClick={() => handleReaction('evasion')}
-                          className="inline-flex items-center gap-1 rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-2.5 py-1 text-xs font-medium text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
+                          className="inline-flex items-center gap-1 rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-2.5 py-1 text-xs font-medium text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)] disabled:cursor-not-allowed disabled:opacity-45"
                         >
                           <D6SuccessIcon size={13} className="text-[var(--pr-accent-sky)]" />
                           <span>Tira Schivata</span>
@@ -14568,8 +14857,13 @@ export function ArenaTab({
                             </select>
                             <button
                               type="button"
+                              disabled={
+                                Boolean(effectiveReactionResult) ||
+                                selectedMove?.category === 'Support' ||
+                                resolveHitBusy
+                              }
                               onClick={() => handleReaction('clash')}
-                              className="inline-flex items-center gap-1 rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-2.5 py-1 text-xs font-medium text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
+                              className="inline-flex items-center gap-1 rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-2.5 py-1 text-xs font-medium text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)] disabled:cursor-not-allowed disabled:opacity-45"
                             >
                               <D6SuccessIcon size={13} className="text-[var(--pr-accent-gold)]" />
                               <span>Tira Contrasto</span>
@@ -14593,12 +14887,13 @@ export function ArenaTab({
                             effectiveReactionResult.reactionType === 'clash' && (
                               <button
                                 type="button"
+                                disabled={clashDamageApplied}
                                 onClick={handleApplyClashDamage}
-                                className="rounded-md bg-[var(--pr-accent-gold)] px-3 py-1.5 text-xs font-bold text-[var(--pr-on-accent)] hover:bg-[var(--pr-accent-gold)]/90"
+                                className="rounded-md bg-[var(--pr-accent-gold)] px-3 py-1.5 text-xs font-bold text-[var(--pr-on-accent)] hover:bg-[var(--pr-accent-gold)]/90 disabled:cursor-not-allowed disabled:opacity-45"
                               >
-                                Applica Danni Contrasto (Dif −
-                                {effectiveReactionResult.clashDamageToDefender} / Att −
-                                {effectiveReactionResult.clashDamageToAttacker})
+                                {clashDamageApplied
+                                  ? 'Danni Contrasto Applicati'
+                                  : `Applica Danni Contrasto (Dif −${effectiveReactionResult.clashDamageToDefender} / Att −${effectiveReactionResult.clashDamageToAttacker})`}
                               </button>
                             )}
                         </div>
@@ -14664,8 +14959,9 @@ export function ArenaTab({
                             <button
                               type="button"
                               disabled={
-                                !isMultiBatchCta &&
-                                (effectiveReactionResult?.succeeded ?? false)
+                                resolveHitBusy ||
+                                (!isMultiBatchCta &&
+                                  (effectiveReactionResult?.succeeded ?? false))
                               }
                               onClick={() => {
                                 void handleResolveHitOneTap();
@@ -15185,39 +15481,48 @@ export function ArenaTab({
                   {defender.isWild && (
                     <button
                       type="button"
+                      disabled={recruitBusy}
                       onClick={async () => {
-                        const res = recruitWildByFriendship(defender);
-                        if (!res.ok || !res.recruited) {
-                          setAddedCaughtMsg(
-                            res.errorIt ?? 'Reclutamento bloccato.',
-                          );
-                          return;
-                        }
-                        let destination: 'added_to_team' | 'sent_to_pc' =
-                          'added_to_team';
-                        if (isLive) {
-                          const added = await addRoomCaughtPokemon(res.recruited);
-                          if (!added.ok) {
+                        if (recruitInFlightRef.current) return;
+                        recruitInFlightRef.current = true;
+                        setRecruitBusy(true);
+                        try {
+                          const res = recruitWildByFriendship(defender);
+                          if (!res.ok || !res.recruited) {
                             setAddedCaughtMsg(
-                              added.reason ?? 'Impossibile salvare il Pokémon reclutato.',
+                              res.errorIt ?? 'Reclutamento bloccato.',
                             );
                             return;
                           }
-                          destination = added.destination ?? 'added_to_team';
-                          void removeRoomWild(defender.instanceId);
-                        } else {
-                          const added = addCaughtOrObtainedPokemon(res.recruited);
-                          destination = added.destination;
-                          removeWildPokemon(defender.instanceId);
+                          let destination: 'added_to_team' | 'sent_to_pc' =
+                            'added_to_team';
+                          if (isLive) {
+                            const added = await addRoomCaughtPokemon(res.recruited);
+                            if (!added.ok) {
+                              setAddedCaughtMsg(
+                                added.reason ?? 'Impossibile salvare il Pokémon reclutato.',
+                              );
+                              return;
+                            }
+                            destination = added.destination ?? 'added_to_team';
+                            void removeRoomWild(defender.instanceId);
+                          } else {
+                            const added = addCaughtOrObtainedPokemon(res.recruited);
+                            destination = added.destination;
+                            removeWildPokemon(defender.instanceId);
+                          }
+                          const msg =
+                            destination === 'sent_to_pc'
+                              ? `💚 Squadra piena (6/6): ${res.recruited.nickname} (Amicizia) è stato inviato al Box PC!`
+                              : `💚 ${res.recruited.nickname} si unisce per Amicizia alla Squadra!`;
+                          setAddedCaughtMsg(msg);
+                          logCombatEvent('capture', msg);
+                        } finally {
+                          recruitInFlightRef.current = false;
+                          setRecruitBusy(false);
                         }
-                        const msg =
-                          destination === 'sent_to_pc'
-                            ? `💚 Squadra piena (6/6): ${res.recruited.nickname} (Amicizia) è stato inviato al Box PC!`
-                            : `💚 ${res.recruited.nickname} si unisce per Amicizia alla Squadra!`;
-                        setAddedCaughtMsg(msg);
-                        logCombatEvent('capture', msg);
                       }}
-                      className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-accent-emerald)]/15 px-3 py-2 text-xs font-bold text-[var(--pr-accent-emerald)] hover:bg-[var(--pr-accent-emerald)]/25"
+                      className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-accent-emerald)]/15 px-3 py-2 text-xs font-bold text-[var(--pr-accent-emerald)] hover:bg-[var(--pr-accent-emerald)]/25 disabled:cursor-not-allowed disabled:opacity-45"
                     >
                       <Heart className="h-3.5 w-3.5" aria-hidden="true" />
                       <span>Recluta per Amicizia</span>
@@ -15286,8 +15591,8 @@ export function ArenaTab({
                           <button
                             type="button"
                             onClick={() => void handleAddCaughtToTeam()}
-                            disabled={Boolean(addedCaughtMsg)}
-                            className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-[var(--pr-accent-emerald)] px-3 py-2 text-xs font-bold text-white hover:bg-[var(--pr-accent-emerald)]/90 disabled:opacity-60"
+                            disabled={addCaughtBusy || Boolean(addedCaughtMsg)}
+                            className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-[var(--pr-accent-emerald)] px-3 py-2 text-xs font-bold text-white hover:bg-[var(--pr-accent-emerald)]/90 disabled:cursor-not-allowed disabled:opacity-60"
                           >
                             <UserPlus className="h-4 w-4" aria-hidden="true" />
                             <span>Aggiungi alla Squadra</span>

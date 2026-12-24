@@ -3574,17 +3574,26 @@ export function resolveCombatHitResolutionState(params: {
       defender = { ...defender, iceFaceBroken: true };
     }
     const defAb = getEffectiveAbilityId(defender);
-    if (netDamage > 0 && defAb === 'spargisemi') {
+    if (dmg && netDamage > 0 && defAb === 'spargisemi') {
       const bf = ensureBattlefield(nextArena.battlefield);
-      nextArena = {
-        ...nextArena,
-        battlefield: { ...bf, terrain: 'grassy' },
-      };
-      autoNotes.push(`🌿 ${defender.nickname} (Spargisemi): attiva Campo Erboso!`);
+      if (bf.terrain !== 'grassy') {
+        nextArena = {
+          ...nextArena,
+          battlefield: { ...bf, terrain: 'grassy', terrainRoundsLeft: 4 },
+        };
+        autoNotes.push(`🌿 ${defender.nickname} (Spargisemi): attiva Campo Erboso (4R)!`);
+      }
     }
-    if (netDamage > 0 && defAb === 'sputasabbia') {
-      nextWeather = 'sandstorm';
-      autoNotes.push(`🏜️ ${defender.nickname} (Sputasabbia): attiva Tempesta di Sabbia!`);
+    if (dmg && netDamage > 0 && defAb === 'sputasabbia') {
+      if (nextWeather !== 'sandstorm') {
+        nextWeather = 'sandstorm';
+        const bf = ensureBattlefield(nextArena.battlefield);
+        nextArena = {
+          ...nextArena,
+          battlefield: { ...bf, weatherRoundsLeft: 5 },
+        };
+        autoNotes.push(`🏜️ ${defender.nickname} (Sputasabbia): attiva Tempesta di Sabbia (5R)!`);
+      }
     }
     if (dmg?.defenderStatBoosts) {
       nextArena = applyStatDeltaMapWithAbilities({
