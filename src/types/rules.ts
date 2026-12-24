@@ -525,6 +525,7 @@ export interface ManualNewDayOptions {
   triggerHoneyGather: boolean;
   triggerRegenerator: boolean;
   triggerPickup: boolean;
+  masterFullRecovery?: boolean;
 }
 
 export const DEFAULT_MANUAL_NEW_DAY_OPTIONS: ManualNewDayOptions = {
