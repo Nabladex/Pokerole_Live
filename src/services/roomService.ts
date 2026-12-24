@@ -180,6 +180,35 @@ export function formatFirestoreError(err: unknown): string {
   return 'Errore imprevisto durante la sincronizzazione con Firebase.';
 }
 
+export const ANONYMOUS_AUTH_UNAVAILABLE_ERROR =
+  'Autenticazione anonima Firebase non disponibile. Verifica la connessione (o che l\'accesso anonimo sia abilitato su Firebase Console) e riprova.';
+
+export const HOST_AUTH_MISMATCH_WARNING =
+  'Sessione Master diversa da quella originale della stanza (probabile cambio browser/dispositivo o pulizia dati): potresti non riuscire a eseguire modifiche riservate al Master. Per preservare la campagna, esporta uno Snapshot JSON dal Pannello Master → Strumenti → Backup Campagna, poi crea una nuova Stanza Live e importa lo snapshot.';
+
+export function deriveAuthoritativeRoomRole(
+  roomDoc: Pick<RoomDocument, 'hostId'>,
+  playerId: string,
+): RoomRole {
+  return roomDoc.hostId === playerId ? 'master' : 'player';
+}
+
+export function hasHostAuthUidMismatch(
+  roomDoc: Pick<RoomDocument, 'hostId' | 'masterUid'> | null | undefined,
+  playerId: string,
+  currentAuthUid: string | null | undefined,
+): boolean {
+  if (!roomDoc) return false;
+  if (roomDoc.hostId !== playerId) return false;
+  if (typeof roomDoc.masterUid !== 'string' || !roomDoc.masterUid.trim()) {
+    return false;
+  }
+  if (typeof currentAuthUid !== 'string' || !currentAuthUid.trim()) {
+    return false;
+  }
+  return roomDoc.masterUid !== currentAuthUid;
+}
+
 /**
  * Crea una Stanza Live sempre PULITA: nessun dato locale (squadra, selvatici,
  * Arena, log) viene copiato nel documento Firestore.
@@ -192,6 +221,9 @@ export async function createLiveRoom(params: {
 }): Promise<{ roomCode: string; roomDoc: RoomDocument }> {
   const cleanName = params.trainerName.trim() || 'Master';
   const authUid = getCurrentAuthUid() ?? (await ensureFirebaseAuth());
+  if (!authUid) {
+    throw new Error(ANONYMOUS_AUTH_UNAVAILABLE_ERROR);
+  }
 
   for (let attempt = 0; attempt < 5; attempt++) {
     const candidate = generateRoomCode();
@@ -365,6 +397,9 @@ export async function joinLiveRoom(params: {
   const wanted = cleanName.toLowerCase();
   const confirmReclaim = params.confirmReclaimExistingName === true;
   const authUid = getCurrentAuthUid() ?? (await ensureFirebaseAuth());
+  if (!authUid) {
+    throw new Error(ANONYMOUS_AUTH_UNAVAILABLE_ERROR);
+  }
 
   return runTransaction(db, async (tx) => {
     const snap = await tx.get(ref);
@@ -428,8 +463,7 @@ export async function joinLiveRoom(params: {
 
     const effectiveId = existingEntry?.playerId ?? params.playerId;
     const role: RoomRole =
-      !reclaimedDifferentPlayer &&
-      (existingDoc.hostId === effectiveId || existingEntry?.role === 'master')
+      !reclaimedDifferentPlayer && existingDoc.hostId === effectiveId
         ? 'master'
         : 'player';
 
@@ -438,8 +472,13 @@ export async function joinLiveRoom(params: {
 
     if (existingEntry) {
       // Voce già salvata: si aggiornano solo i metadati, mai la squadra o il ruolo.
+      const isHostEntry = effectiveId === existingDoc.hostId;
       const bindAuthUid =
-        authUid && !existingEntry.authUid ? authUid : undefined;
+        authUid &&
+        !existingEntry.authUid &&
+        (!isHostEntry || existingDoc.masterUid === authUid)
+          ? authUid
+          : undefined;
       tx.update(
         ref,
         stripUndefined({

@@ -24,11 +24,13 @@ service cloud.firestore {
 
       function isHostById() {
         return isSignedIn()
+          && !isLegacyUnboundRoom()
           && resource.data.hostId is string
           && resource.data.players is map
           && resource.data.hostId in resource.data.players
           && resource.data.players[resource.data.hostId] is map
           && 'authUid' in resource.data.players[resource.data.hostId]
+          && resource.data.players[resource.data.hostId].authUid is string
           && resource.data.players[resource.data.hostId].authUid == request.auth.uid;
       }
 
@@ -40,33 +42,97 @@ service cloud.firestore {
         return !('masterUid' in resource.data) || resource.data.masterUid == null;
       }
 
+      function masterUidUnchanged() {
+        return (!('masterUid' in resource.data) && !('masterUid' in request.resource.data))
+          || (
+            'masterUid' in resource.data
+            && 'masterUid' in request.resource.data
+            && request.resource.data.masterUid == resource.data.masterUid
+          );
+      }
+
       function hostEntryUnchanged() {
-        return !(
-          resource.data.hostId is string
+        let hostId = resource.data.hostId;
+        let hasHostBefore = hostId is string
           && resource.data.players is map
-          && resource.data.hostId in resource.data.players
-          && resource.data.players[resource.data.hostId] is map
-        ) || (
-          request.resource.data.players is map
-          && resource.data.hostId in request.resource.data.players
-          && request.resource.data.players[resource.data.hostId] is map
-          && (
-            !('role' in resource.data.players[resource.data.hostId])
-            || (
-              'role' in request.resource.data.players[resource.data.hostId]
-              && request.resource.data.players[resource.data.hostId].role
-                 == resource.data.players[resource.data.hostId].role
+          && hostId in resource.data.players
+          && resource.data.players[hostId] is map;
+        let hasHostAfter = hostId is string
+          && request.resource.data.players is map
+          && hostId in request.resource.data.players
+          && request.resource.data.players[hostId] is map;
+        return hasHostBefore
+          ? (
+              hasHostAfter
+              && (
+                (!('role' in resource.data.players[hostId]) && !('role' in request.resource.data.players[hostId]))
+                || (
+                  'role' in resource.data.players[hostId]
+                  && 'role' in request.resource.data.players[hostId]
+                  && request.resource.data.players[hostId].role
+                     == resource.data.players[hostId].role
+                )
+              )
+              && (
+                (!('authUid' in resource.data.players[hostId]) && !('authUid' in request.resource.data.players[hostId]))
+                || (
+                  'authUid' in resource.data.players[hostId]
+                  && 'authUid' in request.resource.data.players[hostId]
+                  && request.resource.data.players[hostId].authUid
+                     == resource.data.players[hostId].authUid
+                )
+              )
             )
-          )
-          && (
-            !('authUid' in resource.data.players[resource.data.hostId])
-            || (
-              'authUid' in request.resource.data.players[resource.data.hostId]
-              && request.resource.data.players[resource.data.hostId].authUid
-                 == resource.data.players[resource.data.hostId].authUid
-            )
-          )
-        );
+          : !hasHostAfter;
+      }
+
+      function playerRoleAtIndexAllowed(players, keys, idx) {
+        return idx >= keys.size()
+          || keys[idx] == resource.data.hostId
+          || !(players[keys[idx]] is map)
+          || !('role' in players[keys[idx]])
+          || players[keys[idx]].role != 'master';
+      }
+
+      function allNonHostRolesValid(players) {
+        let keys = players.keys();
+        return keys.size() <= 20
+          && playerRoleAtIndexAllowed(players, keys, 0)
+          && playerRoleAtIndexAllowed(players, keys, 1)
+          && playerRoleAtIndexAllowed(players, keys, 2)
+          && playerRoleAtIndexAllowed(players, keys, 3)
+          && playerRoleAtIndexAllowed(players, keys, 4)
+          && playerRoleAtIndexAllowed(players, keys, 5)
+          && playerRoleAtIndexAllowed(players, keys, 6)
+          && playerRoleAtIndexAllowed(players, keys, 7)
+          && playerRoleAtIndexAllowed(players, keys, 8)
+          && playerRoleAtIndexAllowed(players, keys, 9)
+          && playerRoleAtIndexAllowed(players, keys, 10)
+          && playerRoleAtIndexAllowed(players, keys, 11)
+          && playerRoleAtIndexAllowed(players, keys, 12)
+          && playerRoleAtIndexAllowed(players, keys, 13)
+          && playerRoleAtIndexAllowed(players, keys, 14)
+          && playerRoleAtIndexAllowed(players, keys, 15)
+          && playerRoleAtIndexAllowed(players, keys, 16)
+          && playerRoleAtIndexAllowed(players, keys, 17)
+          && playerRoleAtIndexAllowed(players, keys, 18)
+          && playerRoleAtIndexAllowed(players, keys, 19);
+      }
+
+      function nonHostRolesValid() {
+        return !request.resource.data.diff(resource.data).affectedKeys().hasAny(['players'])
+          || (
+            request.resource.data.players is map
+            && allNonHostRolesValid(request.resource.data.players)
+          );
+      }
+
+      function validWeatherUpdate() {
+        return !request.resource.data.diff(resource.data).affectedKeys().hasAny(['weather'])
+          || (
+            'weather' in request.resource.data
+            && request.resource.data.weather is string
+          );
       }
 
       // Lettura puntuale del singolo documento stanza (nessuna query list su rooms)
@@ -84,18 +150,22 @@ service cloud.firestore {
 
       // Aggiornamento:
       // - Master: controllo completo sulla stanza.
-      // - Giocatore autenticato: può aggiornare solo i campi operativi ammessi,
-      //   senza modificare `masterUid`, `hostId`, né `players[hostId].role` /
-      //   `players[hostId].authUid` quando presenti.
+      // - Giocatore autenticato: può aggiornare solo i campi operativi ammessi
+      //   (incluso `weather` come stringa valida), senza modificare `masterUid`,
+      //   `hostId`, `players[hostId].role` / `players[hostId].authUid`, né
+      //   impostare `role == 'master'` su giocatori non-host.
       allow update: if isRoomMaster()
         || (
           isSignedIn()
-          && (isLegacyUnboundRoom() || request.resource.data.masterUid == resource.data.masterUid)
+          && masterUidUnchanged()
           && request.resource.data.hostId == resource.data.hostId
           && hostEntryUnchanged()
+          && nonHostRolesValid()
+          && validWeatherUpdate()
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
             'players',
             'arena',
+            'weather',
             'liveBattle',
             'wildRoster',
             'npcRoster',
