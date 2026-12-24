@@ -1,4 +1,5 @@
 import { ArrowLeftRight, ChevronDown, Trash2, X } from 'lucide-react';
+import teamTwoSketchImg from '../../assets/corebook/sketches/team-2.webp';
 import { calculateDerivedStats } from '../../engine';
 import type { GameData } from '../../hooks/useGameData';
 import { HpHeartIcon, PokeballIcon } from '../icons';
@@ -38,7 +39,7 @@ export function PcBoxSubTab({ ctx, data }: PcBoxSubTabProps) {
       <details
         open
         aria-label="Box PC Pokémon"
-        className="pr-card-editorial group"
+        className="pr-card-editorial pr-sketch-container group"
       >
         <summary className="pr-sheet-header min-h-11 cursor-pointer list-none transition-colors hover:bg-[var(--pr-surface-hover)] [&::-webkit-details-marker]:hidden">
           <span className="flex items-center gap-2 text-sm font-bold text-[var(--pr-text)]">
@@ -56,7 +57,7 @@ export function PcBoxSubTab({ ctx, data }: PcBoxSubTabProps) {
           />
         </summary>
 
-        <div className="space-y-3 p-4">
+        <div className="relative space-y-3 p-4">
           {pcBoxNotice && (
             <div
               role="status"
@@ -79,10 +80,18 @@ export function PcBoxSubTab({ ctx, data }: PcBoxSubTabProps) {
           )}
 
           {box.length === 0 ? (
-            <p className="pr-panel-inset border-dashed border-[var(--pr-border-strong)] p-4 text-center text-xs text-[var(--pr-text-muted)]">
-              Nessun Pokémon nel Box PC. Puoi depositare un Pokémon dalla sua
-              scheda per fare spazio in squadra.
-            </p>
+            <div className="pr-sketch-container pr-panel-inset pr-paper-surface border-dashed border-[var(--pr-border-strong)] p-8 text-center">
+              <img
+                src={teamTwoSketchImg}
+                alt=""
+                aria-hidden="true"
+                className="pr-sketch-watermark pr-sketch-subtle right-2 top-1/2 w-52 -translate-y-1/2 object-contain"
+              />
+              <p className="text-xs text-[var(--pr-text-muted)]">
+                Nessun Pokémon nel Box PC. Puoi depositare un Pokémon dalla sua
+                scheda per fare spazio in squadra.
+              </p>
+            </div>
           ) : (
             <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
               {box.map((pkmn) => {

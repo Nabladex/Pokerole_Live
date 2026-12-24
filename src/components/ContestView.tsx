@@ -1702,7 +1702,15 @@ export function ContestView({ data }: { data: GameData | null }) {
   return (
     <section className="mx-auto max-w-6xl space-y-5 px-3 py-4 sm:px-6 sm:py-5">
       {/* Persistent Contest Status Bar */}
-      <div className="pr-card-editorial">
+      <div className="pr-card-editorial pr-paper-surface overflow-hidden">
+        <div className="flex items-center justify-between gap-2 bg-[#3C3C3B] px-4 py-1.5 text-white">
+          <span className="text-[10px] font-bold uppercase tracking-[0.14em] text-[#F9EAC7]">
+            Gara Pokémon • Corebook 3.0
+          </span>
+          <span className="text-[10px] font-semibold text-[#D3D3CE]">
+            {catMeta.labelIt}
+          </span>
+        </div>
         <div className="p-4">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="space-y-2">

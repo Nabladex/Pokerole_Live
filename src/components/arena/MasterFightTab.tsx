@@ -691,7 +691,7 @@ export function MasterFightTab({ ctx }: { ctx: MasterUiCtx }) {
                           });
                         }
                       }}
-                      className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--pr-accent-gold)] px-3 py-1.5 text-xs font-bold text-[var(--pr-on-accent)] hover:bg-[var(--pr-accent-gold)]/90"
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--pr-accent-gold)] px-3 py-1.5 text-xs font-bold text-[#1C1C1B] hover:bg-[var(--pr-accent-gold)]/90"
                     >
                       <span>
                         ⚡ {attacker.nickname} è pronto: Rilascia{' '}
@@ -1102,7 +1102,7 @@ export function MasterFightTab({ ctx }: { ctx: MasterUiCtx }) {
                 <button
                   type="button"
                   onClick={handleRollCombatDisobedience}
-                  className="rounded-lg bg-[var(--pr-accent-gold)] px-3 py-1 text-xs font-bold text-[var(--pr-on-accent)] transition-colors hover:bg-[var(--pr-accent-gold)]/90"
+                  className="rounded-lg bg-[var(--pr-accent-gold)] px-3 py-1 text-xs font-bold text-[#1C1C1B] transition-colors hover:bg-[var(--pr-accent-gold)]/90"
                 >
                   🎲 Tira Obbedienza
                 </button>

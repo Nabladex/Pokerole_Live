@@ -13,6 +13,58 @@ export type CanonicalStatusIconId =
   | 'trapped'
   | 'unknown';
 
+export type CorebookMoveTargetId =
+  | 'single'
+  | 'allFoes'
+  | 'self'
+  | 'ally'
+  | 'allAllies'
+  | 'area'
+  | 'field';
+
+export type CorebookMoveEffectId =
+  | 'ranged'
+  | 'neverMiss'
+  | 'chance'
+  | 'statDown'
+  | 'statUp';
+
+export function normalizeMoveTargetId(rawTarget?: string): CorebookMoveTargetId {
+  const key = (rawTarget ?? '').toLowerCase();
+  if (
+    key.includes('self') ||
+    key.includes('sé') ||
+    (key.includes('utilizzatore') && !key.includes('alleat'))
+  ) {
+    return 'self';
+  }
+  if (
+    key.includes('all allies') ||
+    key.includes('tutti gli alleati') ||
+    key.includes('alleati')
+  ) {
+    return 'allAllies';
+  }
+  if (key.includes('ally') || key.includes('alleat')) {
+    return 'ally';
+  }
+  if (key.includes('area') || key.includes('all in range')) {
+    return 'area';
+  }
+  if (
+    key.includes('field') ||
+    key.includes('campo') ||
+    key.includes('weather') ||
+    key.includes('meteo')
+  ) {
+    return 'field';
+  }
+  if (key.includes('allfoe') || key.includes('all foe') || key.includes('tutti')) {
+    return 'allFoes';
+  }
+  return 'single';
+}
+
 const TYPE_ALIAS_MAP: Record<string, PokemonType> = {
   normal: 'Normal',
   normale: 'Normal',
@@ -165,27 +217,49 @@ export function normalizeRankId(value: string): RankId {
   return RANK_ALIAS_MAP[cleanKey(value)] ?? 'starter';
 }
 
-/** Palette dei 18 Tipi calibrata su Corebook 3.0 pag. 52 */
+/** Palette dei 18 Tipi calibrata su Corebook 3.0 + Stitch (pag. 52) */
 export const COREBOOK_TYPE_COLORS: Record<PokemonType, string> = {
-  Normal: '#9ca39f',
-  Steel: '#8b99a8',
-  Water: '#3c90c9',
-  Bug: '#82b53b',
-  Dark: '#5b5668',
-  Dragon: '#6a55b8',
-  Electric: '#e8b32a',
-  Fairy: '#e08ab0',
-  Fight: '#b84f3c',
-  Fire: '#e0573a',
-  Flying: '#7da5d9',
-  Ghost: '#62639f',
-  Grass: '#52ad59',
-  Ground: '#c9933c',
-  Ice: '#5ac0cc',
-  Poison: '#9c59a8',
-  Psychic: '#d95d8c',
-  Rock: '#9c8a5e',
+  Normal: '#9E9D76',
+  Steel: '#7D8591',
+  Water: '#316EB0',
+  Dark: '#5A4A3F',
+  Bug: '#749B1E',
+  Dragon: '#6B3FA0',
+  Electric: '#D99E12',
+  Grass: '#649E36',
+  Fairy: '#BD7398',
+  Fire: '#C93E18',
+  Ice: '#389FA3',
+  Fight: '#8C3A2B',
+  Psychic: '#C94473',
+  Rock: '#A88D4E',
+  Ghost: '#4E5698',
+  Ground: '#A8893D',
+  Poison: '#944494',
+  Flying: '#6880B8',
 };
+
+/** Calcola l'inchiostro ad alto contrasto (WCAG relative luminance) su un colore esadecimale */
+export function getContrastTextForHex(hex: string): '#FFFFFF' | '#1C1C1B' {
+  const clean = hex.replace('#', '').trim();
+  const full =
+    clean.length === 3
+      ? clean
+          .split('')
+          .map((ch) => ch + ch)
+          .join('')
+      : clean;
+  if (full.length !== 6) return '#FFFFFF';
+  const r = Number.parseInt(full.slice(0, 2), 16) / 255;
+  const g = Number.parseInt(full.slice(2, 4), 16) / 255;
+  const b = Number.parseInt(full.slice(4, 6), 16) / 255;
+  if ([r, g, b].some((v) => Number.isNaN(v))) return '#FFFFFF';
+  const linear = (c: number) =>
+    c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  const luminance =
+    0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b);
+  return luminance > 0.44 ? '#1C1C1B' : '#FFFFFF';
+}
 
 /** Palette delle 5 Categorie Sociali / Gare calibrata su Corebook 3.0 pag. 24 */
 export const COREBOOK_CONTEST_COLORS: Record<ContestCategory, string> = {

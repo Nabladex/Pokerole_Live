@@ -560,27 +560,30 @@ export function TurnBannerTopSection({
       {turnTracker?.active && sortedTurnEntries.length > 0 ? (
         <section
           aria-label="Striscia Turni"
-          className="pr-card space-y-2 p-2.5"
+          className="overflow-hidden rounded-xl border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] shadow-xs"
         >
-          <div className="flex flex-wrap items-center justify-between gap-1.5">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="font-mono-num rounded-md border border-[var(--pr-accent-sky)]/45 bg-[var(--pr-accent-sky)]/14 px-2 py-0.5 text-[11px] font-extrabold text-[var(--pr-accent-sky)]">
+          <div className="flex flex-wrap items-center justify-between gap-2 bg-[#3C3C3B] px-3 py-1.5 text-white">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="rounded bg-[#B82525] px-1.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-white">
+                Tracker Turni
+              </span>
+              <span className="font-mono-num text-xs font-extrabold text-white">
                 Round {turnTracker.round}
               </span>
               {trickRoomActive && (
-                <span className="rounded-md border border-[var(--pr-accent-violet)]/55 bg-[var(--pr-accent-violet)]/15 px-2 py-0.5 text-[11px] font-bold text-[var(--pr-accent-violet)]">
+                <span className="rounded border border-[#A76EC2]/60 bg-[#A76EC2]/25 px-1.5 py-0.5 text-[10px] font-bold text-[#F3E8FF]">
                   Distortozona ⇅
                 </span>
               )}
               {turnTracker.freeplayPaused && (
-                <span className="rounded-md border border-[var(--pr-accent-gold)]/55 bg-[var(--pr-accent-gold)]/15 px-2 py-0.5 text-[11px] font-bold text-[var(--pr-accent-gold)]">
+                <span className="rounded border border-[#E8B13E]/60 bg-[#E8B13E]/25 px-1.5 py-0.5 text-[10px] font-bold text-[#F9EAC7]">
                   Pausa Roleplay
                 </span>
               )}
             </div>
           </div>
 
-          <div className="flex gap-1.5 overflow-x-auto pb-1">
+          <div className="flex gap-1.5 overflow-x-auto p-2.5">
             {sortedTurnEntries.map((entry) => {
               const isTrainerEntry = entry.entityKind === 'trainer';
               const pkmn = isTrainerEntry

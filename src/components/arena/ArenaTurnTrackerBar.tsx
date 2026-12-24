@@ -70,23 +70,36 @@ export function ArenaTurnTrackerBar({ ctx }: { ctx: MasterUiCtx }) {
       {/* Barra Turni & Iniziativa Unificata (Blocco 2.1-C) */}
       <section
         aria-label="Barra Turni e Iniziativa"
-        className="pr-card-editorial"
+        className="overflow-hidden rounded-xl border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] shadow-sm"
       >
-        <div className="space-y-3 p-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2 bg-[#3C3C3B] px-4 py-2 text-white">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="font-display inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[var(--pr-accent-gold)]">
-              <Clock className="h-4 w-4" aria-hidden="true" />
-              <span>Barra Turni</span>
+            <span className="inline-flex items-center gap-1 rounded bg-[#B82525] px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-white">
+              <Clock className="h-3 w-3" aria-hidden="true" />
+              <span>Tracker Turni</span>
             </span>
-            <span className="font-mono-num rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-2 py-0.5 text-[11px] font-bold text-[var(--pr-text)]">
+            <span className="font-mono-num text-xs font-extrabold text-white">
               Round {activeTurnTracker.active ? activeTurnTracker.round : activeArena.round}
             </span>
             {activeTurnTracker.freeplayPaused && (
-              <span className="rounded-md border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/20 px-2 py-0.5 text-[11px] font-bold text-[var(--pr-accent-gold)]">
-                Pausa Roleplay (Turno Libero)
+              <span className="rounded border border-[#E8B13E]/60 bg-[#E8B13E]/25 px-1.5 py-0.5 text-[10px] font-bold text-[#F9EAC7]">
+                Pausa Roleplay
               </span>
             )}
+          </div>
+          {activeTurnEntry && (
+            <span className="text-[11px] font-semibold text-[#D3D3CE]">
+              Turno Attivo:{' '}
+              <span className="font-bold text-white">{activeTurnEntry.displayName}</span>
+            </span>
+          )}
+        </div>
+        <div className="space-y-3 p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-display inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
+              <span>Ordine di Iniziativa</span>
+            </span>
             <button
               type="button"
               onClick={handleToggleTrickRoom}

@@ -22,10 +22,10 @@ export function RankBadge({
 
   return (
     <span
-      className={`inline-flex shrink-0 items-center rounded-md font-semibold text-[var(--pr-text)] ${paddingClass}`}
+      className={`font-display inline-flex shrink-0 items-center rounded-md font-bold tracking-wide text-[var(--pr-text)] shadow-xs ${paddingClass}`}
       style={{
-        backgroundColor: `color-mix(in oklab, ${cfg.color} 14%, var(--pr-surface-alt))`,
-        border: `1px solid color-mix(in oklab, ${cfg.color} 42%, var(--pr-border))`,
+        backgroundColor: `color-mix(in oklab, ${cfg.color} 16%, var(--pr-surface))`,
+        border: `1px solid color-mix(in oklab, ${cfg.color} 48%, var(--pr-border-strong))`,
       }}
     >
       {showIcon && (
@@ -33,7 +33,7 @@ export function RankBadge({
           aria-hidden="true"
           className="inline-flex shrink-0 items-center justify-center"
           style={{
-            color: `color-mix(in oklab, ${cfg.color} 86%, var(--pr-text))`,
+            color: `color-mix(in oklab, ${cfg.color} 88%, var(--pr-text))`,
           }}
         >
           <RankIcon rank={cfg.id} size={iconSize} className="shrink-0" />
@@ -41,7 +41,13 @@ export function RankBadge({
       )}
       <span className="leading-none">{cfg.nameIt}</span>
       {showTier && (
-        <span className="font-mono-num text-[11px] font-medium text-[var(--pr-text-muted)]">
+        <span
+          className="font-mono-num rounded px-1 py-0.5 text-[10px] font-bold"
+          style={{
+            backgroundColor: `color-mix(in oklab, ${cfg.color} 20%, transparent)`,
+            color: 'var(--pr-text)',
+          }}
+        >
           R{cfg.tier}
         </span>
       )}

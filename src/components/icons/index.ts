@@ -1,6 +1,12 @@
 export { TypeIcon, type TypeIconProps } from './TypeIcon';
 export { RankIcon, type RankIconProps } from './RankIcon';
 export { MoveCategoryIcon, type MoveCategoryIconProps } from './MoveCategoryIcon';
+export {
+  MoveTargetIcon,
+  MoveEffectIcon,
+  type MoveTargetIconProps,
+  type MoveEffectIconProps,
+} from './MoveEffectIcon';
 export { StatusIcon, type StatusIconProps } from './StatusIcon';
 export {
   ContestCategoryIcon,
@@ -19,11 +25,15 @@ export {
 export {
   COREBOOK_TYPE_COLORS,
   COREBOOK_CONTEST_COLORS,
+  getContrastTextForHex,
   normalizePokemonType,
   normalizeMoveCategory,
+  normalizeMoveTargetId,
   normalizeContestCategory,
   normalizeStatusId,
   normalizeRankId,
   type IconBaseProps,
   type CanonicalStatusIconId,
+  type CorebookMoveTargetId,
+  type CorebookMoveEffectId,
 } from './iconTypes';

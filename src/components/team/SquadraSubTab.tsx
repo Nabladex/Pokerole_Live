@@ -1,4 +1,5 @@
 import { makeCombatantRef } from '../../services/roomHelpers';
+import teamOneSketchImg from '../../assets/corebook/sketches/team-1.webp';
 import { Plus, Radio, Sparkles } from 'lucide-react';
 import { STATUS_LABELS_IT, calculateDerivedStats } from '../../engine';
 import type { GameData } from '../../hooks/useGameData';
@@ -57,7 +58,13 @@ export function SquadraSubTab({ ctx, data }: SquadraSubTabProps) {
       {effectiveSubTab === 'squadra' && (
       <section aria-label="Elenco squadra attiva">
         {team.length === 0 ? (
-          <div className="pr-card border-dashed border-[var(--pr-border-strong)] p-8 text-center">
+          <div className="pr-card pr-sketch-container pr-paper-surface border-dashed border-[var(--pr-border-strong)] p-8 text-center">
+            <img
+              src={teamOneSketchImg}
+              alt=""
+              aria-hidden="true"
+              className="pr-sketch-watermark pr-sketch-subtle right-2 top-1/2 w-56 -translate-y-1/2 object-contain"
+            />
             <PokeballIcon
               size={34}
               className="mx-auto mb-3 text-[var(--pr-accent-crimson)] opacity-85"

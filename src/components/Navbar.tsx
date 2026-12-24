@@ -400,42 +400,78 @@ export function Navbar({ data, onOpenSkillCheck }: NavbarProps) {
   };
 
   return (
-    <header
-      className="sticky top-0 z-30 border-b border-[var(--pr-border)] backdrop-blur-md"
-      style={{
-        backgroundColor:
-          'color-mix(in oklab, var(--pr-bg-elevated) 94%, transparent)',
-      }}
-    >
+    <header className="relative z-30 border-b border-[#232323] bg-[#3C3C3B] text-[#F1F1F3] shadow-sm md:sticky md:top-0">
       <div
         aria-hidden="true"
-        className="h-0.5 w-full"
+        className="h-[3px] w-full"
         style={{
           background:
-            'linear-gradient(90deg, var(--pr-accent-crimson) 0%, var(--pr-accent-gold) 52%, var(--pr-accent-sky) 100%)',
+            'linear-gradient(90deg, #B82525 0%, #D99B26 52%, #38B6C9 100%)',
         }}
       />
-      <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2.5 px-3 py-2.5 sm:gap-3 sm:px-4 sm:py-3">
-        <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
-          <div
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border text-[var(--pr-accent-crimson)] shadow-xs"
-            style={{
-              backgroundColor:
-                'color-mix(in oklab, var(--pr-accent-crimson) 12%, var(--pr-surface))',
-              borderColor:
-                'color-mix(in oklab, var(--pr-accent-crimson) 38%, var(--pr-border))',
-            }}
-          >
-            <PokeballIcon size={21} className="shrink-0" />
+      {/* Top Tier — Brand, Live Room, Navigation Tabs, Role, Pokédex, Theme */}
+      <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 px-3 py-2 sm:gap-2.5 sm:px-4">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#FFFFFF]/20 bg-[#B82525] text-white shadow-xs">
+            <PokeballIcon size={18} className="shrink-0" />
           </div>
-          <div className="min-w-0">
-            <span className="font-display block truncate text-base font-extrabold tracking-tight text-[var(--pr-text)]">
+          <div className="min-w-0 leading-tight">
+            <span className="font-display block truncate text-[15px] font-extrabold tracking-tight text-white">
               Pokérole 3.0
             </span>
-            <span className="block truncate text-[11px] font-medium text-[var(--pr-text-muted)]">
-              Companion GdR • alpha-5.0.S
+            <span className="block truncate text-[10px] font-medium text-[#BDBDB8]">
+              Companion GdR • alpha-5.1.S
             </span>
           </div>
+
+          {isRoomLive && roomCode ? (
+            <div className="hidden items-center overflow-hidden rounded-md border border-[#2ea164]/50 bg-[#1E6B40]/30 sm:inline-flex">
+              <button
+                type="button"
+                onClick={() => setRoomOpen(true)}
+                className="inline-flex min-h-7 items-center gap-1.5 px-2.5 py-1 text-[11px] font-semibold text-white transition-colors hover:bg-white/10"
+                title="Gestisci Stanza Live"
+              >
+                <span
+                  className={`h-2 w-2 rounded-full ${
+                    roomIsOnline && roomStatus === 'connected'
+                      ? 'bg-[#4ADE80] animate-pulse'
+                      : 'bg-[#E8B13E]'
+                  }`}
+                  aria-hidden="true"
+                />
+                <span>Stanza Live:</span>
+                <span className="font-mono-num font-bold">{roomCode}</span>
+                {participantCount > 0 && (
+                  <span className="font-mono-num rounded bg-white/15 px-1 text-[10px] font-bold text-[#F1F1F3]">
+                    {participantCount}
+                  </span>
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={handleCopyRoomCode}
+                aria-label="Copia codice stanza"
+                title="Copia codice stanza"
+                className="inline-flex min-h-7 min-w-7 items-center justify-center border-l border-[#2ea164]/40 px-1.5 text-white transition-colors hover:bg-white/10"
+              >
+                {navCopied ? (
+                  <Check className="h-3 w-3 text-[#4ADE80]" aria-hidden="true" />
+                ) : (
+                  <Copy className="h-3 w-3" aria-hidden="true" />
+                )}
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setRoomOpen(true)}
+              className="hidden min-h-7 items-center gap-1.5 rounded-md border border-white/18 bg-[#2C2C2A] px-2.5 py-1 text-[11px] font-semibold text-[#F1F1F3] transition-colors hover:bg-[#4C4C4B] sm:inline-flex"
+            >
+              <Radio className="h-3 w-3 shrink-0 text-[#4ADE80]" aria-hidden="true" />
+              <span>Stanza Live</span>
+            </button>
+          )}
         </div>
 
         {effectiveUiRole !== null && (
@@ -443,7 +479,7 @@ export function Navbar({ data, onOpenSkillCheck }: NavbarProps) {
             <div
               role="tablist"
               aria-label="Sezioni principali"
-              className={`grid gap-1 rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] p-1 md:flex ${visibleTabs.length === 4 ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-3'}`}
+              className={`grid gap-1 rounded-lg border border-white/15 bg-[#2A2A29] p-0.5 md:flex ${visibleTabs.length === 4 ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-3'}`}
             >
               {visibleTabs.map((tab) => {
                 const Icon = tab.icon;
@@ -458,33 +494,27 @@ export function Navbar({ data, onOpenSkillCheck }: NavbarProps) {
                     aria-selected={selected}
                     id={`tab-${tab.id}`}
                     onClick={() => setActiveTab(tab.id)}
-                    className={`relative inline-flex min-h-9 flex-col items-center justify-center gap-1 rounded-lg px-2 py-1.5 text-[11px] font-semibold transition-all sm:flex-row sm:gap-2 sm:px-3 sm:py-2 sm:text-sm ${
+                    className={`relative inline-flex min-h-8 items-center justify-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-bold transition-all sm:px-3.5 ${
                       selected
-                        ? 'bg-[var(--pr-accent-crimson)] text-white shadow-xs'
-                        : 'text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]'
+                        ? 'bg-[#B82525] text-white shadow-xs'
+                        : 'text-[#BDBDB8] hover:bg-white/10 hover:text-white'
                     }`}
                   >
-                    <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
-                    <span className="text-center leading-tight">{tab.label}</span>
-                    {selected && (
-                      <span
-                        aria-hidden="true"
-                        className="pointer-events-none absolute inset-x-2.5 bottom-0.5 hidden h-0.5 rounded-full bg-[var(--pr-accent-gold)] sm:block"
-                      />
-                    )}
+                    <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    <span className="truncate leading-tight">{tab.label}</span>
                     {showLiveContestDot && (
                       <span
-                        className="inline-flex h-2 w-2 shrink-0 rounded-full bg-[var(--pr-accent-gold)] ring-2 ring-[var(--pr-accent-gold)]/40 animate-pulse"
+                        className="inline-flex h-2 w-2 shrink-0 rounded-full bg-[#D99B26] ring-2 ring-[#D99B26]/40 animate-pulse"
                         title="Gara Pokémon in corso"
                         aria-label="Gara Pokémon in corso"
                       />
                     )}
                     {showLiveBattleDot && (
                       <span
-                        className={`inline-flex h-2 w-2 shrink-0 rounded-full bg-[var(--pr-accent-crimson)] ring-2 animate-pulse ${
+                        className={`inline-flex h-2 w-2 shrink-0 rounded-full animate-pulse ${
                           selected
-                            ? 'ring-white/80'
-                            : 'ring-[var(--pr-accent-crimson)]/40'
+                            ? 'bg-white ring-2 ring-white/40'
+                            : 'bg-[#E04646] ring-2 ring-[#E04646]/40'
                         }`}
                         title="Battaglia in corso"
                         aria-label="Battaglia in corso"
@@ -497,469 +527,311 @@ export function Navbar({ data, onOpenSkillCheck }: NavbarProps) {
           </nav>
         )}
 
-        <div className="order-2 flex items-center md:order-2">
-          <ThemeSwitch />
-        </div>
-
-        {effectiveUiRole &&
-          (isRoleLockedLive ? (
-            <div
-              title="Il ruolo è bloccato finché sei in una Stanza Live"
-              aria-label={`Ruolo bloccato: ${effectiveUiRole === 'master' ? 'Master' : 'Giocatore'} (Live)`}
-              className="order-2 inline-flex min-h-9 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-bold md:order-3"
-              style={
-                effectiveUiRole === 'master'
-                  ? {
-                      borderColor:
-                        'color-mix(in oklab, var(--pr-accent-gold) 50%, var(--pr-border))',
-                      backgroundColor:
-                        'color-mix(in oklab, var(--pr-accent-gold) 15%, var(--pr-surface))',
-                      color:
-                        'color-mix(in oklab, var(--pr-accent-gold) 72%, var(--pr-text))',
-                    }
-                  : {
-                      borderColor:
-                        'color-mix(in oklab, var(--pr-accent-sky) 50%, var(--pr-border))',
-                      backgroundColor:
-                        'color-mix(in oklab, var(--pr-accent-sky) 15%, var(--pr-surface))',
-                      color:
-                        'color-mix(in oklab, var(--pr-accent-sky) 75%, var(--pr-text))',
-                    }
-              }
-            >
-              <Lock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              <span>
-                {effectiveUiRole === 'master'
-                  ? 'Master (Live)'
-                  : 'Giocatore (Live)'}
-              </span>
-            </div>
-          ) : (
-            <div
-              role="group"
-              aria-label="Ruolo"
-              className="order-2 flex rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] p-0.5 text-xs md:order-3"
-            >
-              {(['player', 'master'] as const).map((r) => (
-                <button
-                  key={r}
-                  type="button"
-                  aria-pressed={effectiveUiRole === r}
-                  onClick={() => setUiRole(r)}
-                  className={`min-h-8 rounded-md px-2.5 font-semibold transition-colors sm:min-h-9 sm:px-3 ${
-                    effectiveUiRole === r
-                      ? 'border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] text-[var(--pr-text)] shadow-xs'
-                      : 'border border-transparent text-[var(--pr-text-muted)] hover:text-[var(--pr-text)]'
-                  }`}
-                >
-                  {r === 'player' ? 'Giocatore' : 'Master'}
-                </button>
-              ))}
-            </div>
-          ))}
-
-        <div className="order-2 flex flex-wrap items-center gap-1.5 sm:gap-2 md:order-3">
-          <div
-            title={`Giorno ${effectiveSceneClock.day} • ${TIME_OF_DAY_LABELS_IT[effectiveSceneClock.timeOfDay]} • Ambiente: ${SCENE_ENVIRONMENT_LABELS_IT[effectiveSceneClock.environment]} (Scena ${effectiveSceneClock.sceneCount})`}
-            className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] px-2 py-1 text-xs font-medium text-[var(--pr-text)] sm:px-2.5 sm:py-1.5"
-          >
-            {effectiveSceneClock.timeOfDay === 'night' ? (
-              <Moon
-                className="h-3.5 w-3.5 shrink-0 text-[var(--pr-accent-violet)]"
-                aria-hidden="true"
-              />
+        <div className="order-2 flex items-center gap-1.5 md:order-3">
+          {effectiveUiRole &&
+            (isRoleLockedLive ? (
+              <div
+                title="Il ruolo è bloccato finché sei in una Stanza Live"
+                aria-label={`Ruolo bloccato: ${effectiveUiRole === 'master' ? 'Master' : 'Giocatore'} (Live)`}
+                className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-white/20 bg-[#2C2C2A] px-2.5 text-[11px] font-bold text-white"
+              >
+                <Lock className="h-3 w-3 shrink-0 text-[#E8B13E]" aria-hidden="true" />
+                <span className="hidden sm:inline">
+                  {effectiveUiRole === 'master' ? 'Master (Live)' : 'Giocatore (Live)'}
+                </span>
+              </div>
             ) : (
-              <Sun
-                className="h-3.5 w-3.5 shrink-0 text-[var(--pr-accent-gold)]"
-                aria-hidden="true"
-              />
-            )}
-            <span
-              className="font-mono-num font-bold"
-              style={{
-                color:
-                  'color-mix(in oklab, var(--pr-accent-gold) 78%, var(--pr-text))',
-              }}
-            >
-              G{effectiveSceneClock.day}
-            </span>
-            <span className="text-[var(--pr-text-subtle)]">•</span>
-            <span>{TIME_OF_DAY_LABELS_IT[effectiveSceneClock.timeOfDay]}</span>
-            <span className="hidden text-[var(--pr-text-subtle)] sm:inline">•</span>
-            <span
-              className="hidden sm:inline"
-              style={{
-                color:
-                  'color-mix(in oklab, var(--pr-accent-sky) 78%, var(--pr-text))',
-              }}
-            >
-              {SCENE_ENVIRONMENT_LABELS_IT[effectiveSceneClock.environment]}
-            </span>
-          </div>
-
-          <div
-            title={
-              isLiveReadOnlyDefenseMode
-                ? LIVE_DEFENSE_MODE_LOCK_TITLE
-                : undefined
-            }
-            className="hidden items-center gap-1.5 rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] px-2.5 py-1.5 lg:flex"
-          >
-            <Shield
-              className="h-3.5 w-3.5 shrink-0 text-[var(--pr-text-muted)]"
-              aria-hidden="true"
-            />
-            <label
-              htmlFor="defense-rule-select"
-              className="text-xs text-[var(--pr-text-muted)]"
-            >
-              Difese:
-            </label>
-            <select
-              id="defense-rule-select"
-              value={effectiveDefenseMode}
-              disabled={isLiveReadOnlyDefenseMode}
-              title={
-                isLiveReadOnlyDefenseMode
-                  ? LIVE_DEFENSE_MODE_LOCK_TITLE
-                  : undefined
-              }
-              onChange={(e) => {
-                if (isLiveReadOnlyDefenseMode) return;
-                const mode = e.target.value as 'videogame' | 'tabletop';
-                setDefenseMode(mode);
-                if (isRoomLive) {
-                  void setRoomDefenseMode(mode);
-                }
-              }}
-              className="bg-transparent text-xs font-semibold text-[var(--pr-text)] focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              <option
-                value="videogame"
-                className="bg-[var(--pr-surface)] text-[var(--pr-text)]"
+              <div
+                role="group"
+                aria-label="Ruolo"
+                className="inline-flex rounded-lg border border-white/15 bg-[#2A2A29] p-0.5 text-[11px]"
               >
-                Videogioco (Vit / Per)
-              </option>
-              <option
-                value="tabletop"
-                className="bg-[var(--pr-surface)] text-[var(--pr-text)]"
-              >
-                Tavolo (Vit / Vit)
-              </option>
-            </select>
-          </div>
-
-          {isRoomLive && roomCode ? (
-            <div
-              className="inline-flex min-h-8 items-center overflow-hidden rounded-lg border"
-              style={{
-                borderColor:
-                  'color-mix(in oklab, var(--pr-accent-emerald) 48%, var(--pr-border))',
-                backgroundColor:
-                  'color-mix(in oklab, var(--pr-accent-emerald) 12%, var(--pr-surface))',
-              }}
-            >
-              <button
-                type="button"
-                onClick={() => setRoomOpen(true)}
-                className="inline-flex min-h-8 items-center gap-1.5 px-2.5 py-1 text-xs font-semibold text-[var(--pr-text)] transition-colors hover:bg-[var(--pr-surface-hover)]"
-                title="Gestisci Stanza Live"
-              >
-                <span
-                  className={`h-2 w-2 rounded-full ${
-                    roomIsOnline && roomStatus === 'connected'
-                      ? 'bg-[var(--pr-accent-emerald)] animate-pulse'
-                      : 'bg-[var(--pr-accent-gold)]'
-                  }`}
-                  aria-hidden="true"
-                />
-                <span>Stanza</span>
-                <span className="font-mono-num font-bold">{roomCode}</span>
-                {participantCount > 0 && (
-                  <span
-                    className="font-mono-num rounded px-1 text-[10px] font-bold"
-                    style={{
-                      backgroundColor:
-                        'color-mix(in oklab, var(--pr-accent-emerald) 22%, transparent)',
-                      color:
-                        'color-mix(in oklab, var(--pr-accent-emerald) 78%, var(--pr-text))',
-                    }}
+                {(['player', 'master'] as const).map((r) => (
+                  <button
+                    key={r}
+                    type="button"
+                    aria-pressed={effectiveUiRole === r}
+                    onClick={() => setUiRole(r)}
+                    className={`min-h-7 rounded-md px-2 font-bold transition-colors sm:px-2.5 ${
+                      effectiveUiRole === r
+                        ? 'bg-[#F1F1F3] text-[#232323] shadow-2xs'
+                        : 'text-[#BDBDB8] hover:text-white'
+                    }`}
                   >
-                    {participantCount}
-                  </span>
-                )}
-              </button>
-              <button
-                type="button"
-                onClick={handleCopyRoomCode}
-                aria-label="Copia codice stanza"
-                title="Copia codice stanza"
-                className="inline-flex min-h-8 min-w-8 items-center justify-center border-l px-2 py-1 text-[var(--pr-text)] transition-colors hover:bg-[var(--pr-surface-hover)]"
-                style={{
-                  borderColor:
-                    'color-mix(in oklab, var(--pr-accent-emerald) 38%, var(--pr-border))',
-                }}
-              >
-                {navCopied ? (
-                  <Check
-                    className="h-3.5 w-3.5 text-[var(--pr-accent-emerald)]"
-                    aria-hidden="true"
-                  />
-                ) : (
-                  <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                )}
-              </button>
-            </div>
-          ) : (
-            <button
-              type="button"
-              onClick={() => setRoomOpen(true)}
-              className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-2.5 py-1.5 text-xs font-medium text-[var(--pr-text)] transition-colors hover:bg-[var(--pr-surface-hover)]"
-            >
-              <Radio
-                className="h-3.5 w-3.5 shrink-0 text-[var(--pr-accent-emerald)]"
-                aria-hidden="true"
-              />
-              <span>Stanza Live</span>
-            </button>
-          )}
+                    {r === 'player' ? 'Giocatore' : 'Master'}
+                  </button>
+                ))}
+              </div>
+            ))}
 
           <button
             type="button"
             onClick={() => setPokedexOpen(true)}
-            className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-2.5 py-1.5 text-xs font-medium text-[var(--pr-text)] transition-colors hover:bg-[var(--pr-surface-hover)]"
+            className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-[#8C1818] bg-[#B82525] px-2.5 py-1 text-xs font-bold text-white transition-colors hover:bg-[#8C1818]"
           >
-            <BookOpen
-              className="h-3.5 w-3.5 shrink-0 text-[var(--pr-accent-sky)]"
-              aria-hidden="true"
-            />
-            <span>Pokédex</span>
+            <BookOpen className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span className="hidden sm:inline">Pokédex</span>
             {pokedexCaughtCount > 0 && (
-              <span
-                className="font-mono-num rounded px-1.5 py-0.5 text-[10px] font-bold"
-                style={{
-                  backgroundColor:
-                    'color-mix(in oklab, var(--pr-accent-emerald) 18%, transparent)',
-                  color:
-                    'color-mix(in oklab, var(--pr-accent-emerald) 78%, var(--pr-text))',
-                }}
-              >
+              <span className="font-mono-num rounded bg-black/25 px-1.5 py-0.5 text-[10px] font-bold text-white">
                 {pokedexCaughtCount}
               </span>
             )}
           </button>
 
-          <button
-            type="button"
-            onClick={() => setJournalOpen(true)}
-            className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-2.5 py-1.5 text-xs font-medium text-[var(--pr-text)] transition-colors hover:bg-[var(--pr-surface-hover)]"
-            title="Apri Diario e Bacheca di Campagna"
-          >
-            <ScrollText
-              className="h-3.5 w-3.5 shrink-0 text-[var(--pr-accent-gold)]"
-              aria-hidden="true"
-            />
-            <span>Diario</span>
-            {activeObjectivesCount > 0 && (
-              <span
-                className="font-mono-num rounded px-1.5 py-0.5 text-[10px] font-bold"
-                style={{
-                  backgroundColor:
-                    'color-mix(in oklab, var(--pr-accent-gold) 20%, transparent)',
-                  color:
-                    'color-mix(in oklab, var(--pr-accent-gold) 78%, var(--pr-text))',
-                }}
-              >
-                {activeObjectivesCount}
+          <ThemeSwitch />
+        </div>
+      </div>
+
+      {/* Bottom Utility Strip — Clock, Defense Rule, Quick Tools */}
+      <div className="border-t border-white/10 bg-[#2C2C2B]">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 px-3 py-1.5 sm:px-4">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <div
+              title={`Giorno ${effectiveSceneClock.day} • ${TIME_OF_DAY_LABELS_IT[effectiveSceneClock.timeOfDay]} • Ambiente: ${SCENE_ENVIRONMENT_LABELS_IT[effectiveSceneClock.environment]} (Scena ${effectiveSceneClock.sceneCount})`}
+              className="inline-flex min-h-7 items-center gap-1.5 rounded-md border border-white/12 bg-[#3C3C3B] px-2 py-0.5 text-[11px] font-medium text-[#F1F1F3]"
+            >
+              {effectiveSceneClock.timeOfDay === 'night' ? (
+                <Moon className="h-3 w-3 shrink-0 text-[#A76EC2]" aria-hidden="true" />
+              ) : (
+                <Sun className="h-3 w-3 shrink-0 text-[#E8B13E]" aria-hidden="true" />
+              )}
+              <span className="font-mono-num font-bold text-[#F9EAC7]">
+                G{effectiveSceneClock.day}
               </span>
-            )}
-          </button>
+              <span className="text-[#8E8E88]">•</span>
+              <span>{TIME_OF_DAY_LABELS_IT[effectiveSceneClock.timeOfDay]}</span>
+              <span className="hidden text-[#8E8E88] sm:inline">•</span>
+              <span className="hidden text-[#BDBDB8] sm:inline">
+                {SCENE_ENVIRONMENT_LABELS_IT[effectiveSceneClock.environment]}
+              </span>
+            </div>
 
-          <button
-            type="button"
-            onClick={() => setShopOpen(true)}
-            className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-2.5 py-1.5 text-xs font-medium text-[var(--pr-text)] transition-colors hover:bg-[var(--pr-surface-hover)]"
-          >
-            <Backpack
-              className="h-3.5 w-3.5 shrink-0 text-[var(--pr-accent-teal)]"
-              aria-hidden="true"
-            />
-            <span>Zaino &amp; Shop</span>
-          </button>
+            <div
+              title={isLiveReadOnlyDefenseMode ? LIVE_DEFENSE_MODE_LOCK_TITLE : undefined}
+              className="hidden items-center gap-1.5 rounded-md border border-white/12 bg-[#3C3C3B] px-2 py-0.5 lg:flex"
+            >
+              <Shield className="h-3 w-3 shrink-0 text-[#BDBDB8]" aria-hidden="true" />
+              <label htmlFor="defense-rule-select" className="text-[11px] text-[#BDBDB8]">
+                Difese:
+              </label>
+              <select
+                id="defense-rule-select"
+                value={effectiveDefenseMode}
+                disabled={isLiveReadOnlyDefenseMode}
+                title={isLiveReadOnlyDefenseMode ? LIVE_DEFENSE_MODE_LOCK_TITLE : undefined}
+                onChange={(e) => {
+                  if (isLiveReadOnlyDefenseMode) return;
+                  const mode = e.target.value as 'videogame' | 'tabletop';
+                  setDefenseMode(mode);
+                  if (isRoomLive) {
+                    void setRoomDefenseMode(mode);
+                  }
+                }}
+                className="bg-transparent text-[11px] font-semibold text-white focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                <option value="videogame" className="bg-[#262625] text-[#F1F1F3]">
+                  Videogioco (Vit / Per)
+                </option>
+                <option value="tabletop" className="bg-[#262625] text-[#F1F1F3]">
+                  Tavolo (Vit / Vit)
+                </option>
+              </select>
+            </div>
 
-          <button
-            type="button"
-            onClick={() => onOpenSkillCheck?.()}
-            className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-2.5 py-1.5 text-xs font-medium text-[var(--pr-text)] transition-colors hover:bg-[var(--pr-surface-hover)]"
-          >
-            <Dices
-              className="h-3.5 w-3.5 shrink-0 text-[var(--pr-accent-gold)]"
-              aria-hidden="true"
-            />
-            <span>Prove</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setTrainerOpen(true)}
-            className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-2.5 py-1.5 text-xs font-medium text-[var(--pr-text)] transition-colors hover:bg-[var(--pr-surface-hover)]"
-          >
-            <User
-              className="h-3.5 w-3.5 shrink-0 text-[var(--pr-accent-crimson)]"
-              aria-hidden="true"
-            />
-            <span className="max-w-[110px] truncate">{trainer.name}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              setHelpInitialTab('cheatsheet');
-              setHelpInitialGuideRole(undefined);
-              setHelpOpenToken((n) => n + 1);
-              setHelpOpen(true);
-            }}
-            className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-colors hover:bg-[var(--pr-surface-hover)]"
-            style={{
-              borderColor:
-                'color-mix(in oklab, var(--pr-accent-sky) 46%, var(--pr-border))',
-              backgroundColor:
-                'color-mix(in oklab, var(--pr-accent-sky) 12%, var(--pr-surface))',
-              color:
-                'color-mix(in oklab, var(--pr-accent-sky) 75%, var(--pr-text))',
-            }}
-            title="Apri Cheat-Sheet Pokérole 3.0 e Guida Rapida"
-          >
-            <HelpCircle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            <span>Regole &amp; Guida</span>
-          </button>
-
-          <div ref={dataMenuRef} className="relative">
+            {/* Mobile Live Room trigger */}
             <button
               type="button"
-              aria-haspopup="menu"
-              aria-expanded={dataMenuOpen}
-              onClick={() => {
-                setDataMenuOpen((prev) => {
-                  if (prev) {
-                    setResetConfirm(false);
-                    if (resetTimerRef.current !== null) {
-                      window.clearTimeout(resetTimerRef.current);
-                      resetTimerRef.current = null;
-                    }
-                  }
-                  return !prev;
-                });
-              }}
-              className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-2.5 py-1.5 text-xs font-medium text-[var(--pr-text)] transition-colors hover:bg-[var(--pr-surface-hover)]"
+              onClick={() => setRoomOpen(true)}
+              className="inline-flex min-h-7 items-center gap-1 rounded-md border border-white/12 bg-[#3C3C3B] px-2 py-0.5 text-[11px] font-semibold text-[#F1F1F3] sm:hidden"
             >
-              <Database
-                className="h-3.5 w-3.5 shrink-0 text-[var(--pr-text-muted)]"
-                aria-hidden="true"
-              />
-              <span>Dati</span>
-              <ChevronDown
-                className={`h-3.5 w-3.5 shrink-0 text-[var(--pr-text-muted)] transition-transform ${
-                  dataMenuOpen ? 'rotate-180' : ''
-                }`}
-                aria-hidden="true"
-              />
+              <Radio className="h-3 w-3 shrink-0 text-[#4ADE80]" aria-hidden="true" />
+              <span>{isRoomLive && roomCode ? roomCode : 'Live'}</span>
             </button>
-
-            {dataMenuOpen && (
-              <div
-                role="menu"
-                aria-label="Gestione dati locali"
-                className="absolute right-0 z-40 mt-1.5 w-56 rounded-xl border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] p-1.5 shadow-xl"
-              >
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    setDataMenuOpen(false);
-                    handleExport();
-                  }}
-                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-[var(--pr-text)] transition-colors hover:bg-[var(--pr-surface-hover)]"
-                >
-                  <Download
-                    className="h-3.5 w-3.5 shrink-0 text-[var(--pr-accent-emerald)]"
-                    aria-hidden="true"
-                  />
-                  <span>Esporta JSON</span>
-                </button>
-
-                <button
-                  type="button"
-                  role="menuitem"
-                  disabled={isRoomLive}
-                  title={isRoomLive ? LIVE_IMPORT_BLOCKED_MSG : undefined}
-                  onClick={() => {
-                    if (isRoomLive) return;
-                    setDataMenuOpen(false);
-                    handleImportClick();
-                  }}
-                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-[var(--pr-text)] transition-colors hover:bg-[var(--pr-surface-hover)] disabled:cursor-not-allowed disabled:opacity-50"
-                >
-                  <Upload
-                    className="h-3.5 w-3.5 shrink-0 text-[var(--pr-accent-sky)]"
-                    aria-hidden="true"
-                  />
-                  <span>Importa JSON</span>
-                </button>
-                {isRoomLive && (
-                  <p className="px-2.5 pb-1.5 text-[10px] leading-snug text-[var(--pr-text-muted)]">
-                    Disabilitato in Stanza Live: esci dalla stanza per importare
-                    un backup locale oppure usa Ripristina Snapshot nel Pannello
-                    Master.
-                  </p>
-                )}
-
-                <div
-                  className="my-1 border-t border-[var(--pr-border)]"
-                  role="separator"
-                />
-
-                <button
-                  type="button"
-                  role="menuitem"
-                  disabled={resetBusy}
-                  onClick={() => {
-                    if (resetBusy) return;
-                    if (resetConfirm) {
-                      setDataMenuOpen(false);
-                    }
-                    void handleResetLocal();
-                  }}
-                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50"
-                  style={{
-                    backgroundColor: resetConfirm
-                      ? 'color-mix(in oklab, var(--pr-accent-crimson) 20%, transparent)'
-                      : 'transparent',
-                    color: 'var(--pr-accent-crimson)',
-                  }}
-                >
-                  <RotateCcw className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                  <span>
-                    {resetBusy
-                      ? 'Azzeramento...'
-                      : resetConfirm
-                        ? 'Conferma reset?'
-                        : 'Reset Sessione'}
-                  </span>
-                </button>
-              </div>
-            )}
           </div>
 
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept="application/json,.json"
-            disabled={isRoomLive}
-            onChange={handleFileChange}
-            className="sr-only"
-            aria-label="Seleziona file JSON da importare"
-          />
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setJournalOpen(true)}
+              className="inline-flex min-h-7 items-center gap-1 rounded-md border border-white/12 bg-[#3C3C3B] px-2 py-0.5 text-[11px] font-semibold text-[#F1F1F3] transition-colors hover:bg-[#4C4C4B]"
+              title="Apri Diario e Bacheca di Campagna"
+            >
+              <ScrollText className="h-3 w-3 shrink-0 text-[#E8B13E]" aria-hidden="true" />
+              <span>Diario</span>
+              {activeObjectivesCount > 0 && (
+                <span className="font-mono-num rounded bg-[#D99B26]/25 px-1 text-[10px] font-bold text-[#F9EAC7]">
+                  {activeObjectivesCount}
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShopOpen(true)}
+              className="inline-flex min-h-7 items-center gap-1 rounded-md border border-white/12 bg-[#3C3C3B] px-2 py-0.5 text-[11px] font-semibold text-[#F1F1F3] transition-colors hover:bg-[#4C4C4B]"
+            >
+              <Backpack className="h-3 w-3 shrink-0 text-[#38B6C9]" aria-hidden="true" />
+              <span>Zaino &amp; Shop</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onOpenSkillCheck?.()}
+              className="inline-flex min-h-7 items-center gap-1 rounded-md border border-white/12 bg-[#3C3C3B] px-2 py-0.5 text-[11px] font-semibold text-[#F1F1F3] transition-colors hover:bg-[#4C4C4B]"
+            >
+              <Dices className="h-3 w-3 shrink-0 text-[#E8B13E]" aria-hidden="true" />
+              <span>Prove</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setTrainerOpen(true)}
+              className="inline-flex min-h-7 items-center gap-1 rounded-md border border-white/12 bg-[#3C3C3B] px-2 py-0.5 text-[11px] font-semibold text-[#F1F1F3] transition-colors hover:bg-[#4C4C4B]"
+            >
+              <User className="h-3 w-3 shrink-0 text-[#E04646]" aria-hidden="true" />
+              <span className="max-w-[96px] truncate">{trainer.name}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setHelpInitialTab('cheatsheet');
+                setHelpInitialGuideRole(undefined);
+                setHelpOpenToken((n) => n + 1);
+                setHelpOpen(true);
+              }}
+              className="inline-flex min-h-7 items-center gap-1 rounded-md border border-[#38B6C9]/45 bg-[#38B6C9]/18 px-2 py-0.5 text-[11px] font-semibold text-[#E6F8FB] transition-colors hover:bg-[#38B6C9]/28"
+              title="Apri Cheat-Sheet Pokérole 3.0 e Guida Rapida"
+            >
+              <HelpCircle className="h-3 w-3 shrink-0" aria-hidden="true" />
+              <span className="hidden sm:inline">Regole &amp; Guida</span>
+              <span className="sm:hidden">Guida</span>
+            </button>
+
+            <div ref={dataMenuRef} className="relative">
+              <button
+                type="button"
+                aria-haspopup="menu"
+                aria-expanded={dataMenuOpen}
+                onClick={() => {
+                  setDataMenuOpen((prev) => {
+                    if (prev) {
+                      setResetConfirm(false);
+                      if (resetTimerRef.current !== null) {
+                        window.clearTimeout(resetTimerRef.current);
+                        resetTimerRef.current = null;
+                      }
+                    }
+                    return !prev;
+                  });
+                }}
+                className="inline-flex min-h-7 items-center gap-1 rounded-md border border-white/12 bg-[#3C3C3B] px-2 py-0.5 text-[11px] font-semibold text-[#F1F1F3] transition-colors hover:bg-[#4C4C4B]"
+              >
+                <Database className="h-3 w-3 shrink-0 text-[#BDBDB8]" aria-hidden="true" />
+                <span>Dati</span>
+                <ChevronDown
+                  className={`h-3 w-3 shrink-0 text-[#BDBDB8] transition-transform ${
+                    dataMenuOpen ? 'rotate-180' : ''
+                  }`}
+                  aria-hidden="true"
+                />
+              </button>
+
+              {dataMenuOpen && (
+                <div
+                  role="menu"
+                  aria-label="Gestione dati locali"
+                  className="absolute right-0 z-40 mt-1.5 w-56 rounded-xl border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] p-1.5 text-[var(--pr-text)] shadow-xl"
+                >
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setDataMenuOpen(false);
+                      handleExport();
+                    }}
+                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-[var(--pr-text)] transition-colors hover:bg-[var(--pr-surface-hover)]"
+                  >
+                    <Download
+                      className="h-3.5 w-3.5 shrink-0 text-[var(--pr-accent-emerald)]"
+                      aria-hidden="true"
+                    />
+                    <span>Esporta JSON</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    role="menuitem"
+                    disabled={isRoomLive}
+                    title={isRoomLive ? LIVE_IMPORT_BLOCKED_MSG : undefined}
+                    onClick={() => {
+                      if (isRoomLive) return;
+                      setDataMenuOpen(false);
+                      handleImportClick();
+                    }}
+                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-[var(--pr-text)] transition-colors hover:bg-[var(--pr-surface-hover)] disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    <Upload
+                      className="h-3.5 w-3.5 shrink-0 text-[var(--pr-accent-sky)]"
+                      aria-hidden="true"
+                    />
+                    <span>Importa JSON</span>
+                  </button>
+                  {isRoomLive && (
+                    <p className="px-2.5 pb-1.5 text-[10px] leading-snug text-[var(--pr-text-muted)]">
+                      Disabilitato in Stanza Live: esci dalla stanza per importare
+                      un backup locale oppure usa Ripristina Snapshot nel Pannello
+                      Master.
+                    </p>
+                  )}
+
+                  <div
+                    className="my-1 border-t border-[var(--pr-border)]"
+                    role="separator"
+                  />
+
+                  <button
+                    type="button"
+                    role="menuitem"
+                    disabled={resetBusy}
+                    onClick={() => {
+                      if (resetBusy) return;
+                      if (resetConfirm) {
+                        setDataMenuOpen(false);
+                      }
+                      void handleResetLocal();
+                    }}
+                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50"
+                    style={{
+                      backgroundColor: resetConfirm
+                        ? 'color-mix(in oklab, var(--pr-accent-crimson) 20%, transparent)'
+                        : 'transparent',
+                      color: 'var(--pr-accent-crimson)',
+                    }}
+                  >
+                    <RotateCcw className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    <span>
+                      {resetBusy
+                        ? 'Azzeramento...'
+                        : resetConfirm
+                          ? 'Conferma reset?'
+                          : 'Reset Sessione'}
+                    </span>
+                  </button>
+                </div>
+              )}
+            </div>
+
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="application/json,.json"
+              disabled={isRoomLive}
+              onChange={handleFileChange}
+              className="sr-only"
+              aria-label="Seleziona file JSON da importare"
+            />
+          </div>
         </div>
       </div>
 
