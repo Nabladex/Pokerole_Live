@@ -59,7 +59,7 @@ export function PrivacyDialog({ open, onClose }: PrivacyDialogProps) {
                 Privacy &amp; Trasparenza
               </h2>
               <p className="font-mono-num text-[11px] font-medium text-[var(--pr-text-muted)]">
-                Pokérole 3.0 • alpha-5.0.S
+                Pokérole 3.0 • alpha-5.1.S
               </p>
             </div>
           </div>

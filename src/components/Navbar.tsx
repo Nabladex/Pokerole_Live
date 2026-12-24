@@ -420,7 +420,7 @@ export function Navbar({ data, onOpenSkillCheck }: NavbarProps) {
               Pokérole 3.0
             </span>
             <span className="block truncate text-[10px] font-medium text-[#BDBDB8]">
-              Companion GdR • alpha-5.0.S
+              Companion GdR • alpha-5.1.S
             </span>
           </div>
 

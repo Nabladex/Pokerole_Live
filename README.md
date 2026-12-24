@@ -1,4 +1,4 @@
-# Pokérole Live (`alpha-5.0.S` — *Stabilizzazione Totale, Architettura Modulare & Ciclo di Vita Arena*)
+# Pokérole Live (`alpha-5.1.S` — *Restyling Corebook 3.0 + Stitch, Icone Reali & Watermark su Carta*)
 
 Web app statica per gestire e automatizzare sessioni del gioco di ruolo **Pokérole 3.0** (basata sul *Corebook ITA v3.0*), sia in modalità locale/offline che in multiplayer in tempo reale.
 
