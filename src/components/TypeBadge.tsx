@@ -1,5 +1,5 @@
 import type { PokemonType, TypeChart } from '../types';
-import { COREBOOK_TYPE_COLORS, TypeIcon } from './icons';
+import { COREBOOK_TYPE_COLORS, getContrastTextForHex, TypeIcon } from './icons';
 
 const FALLBACK_TYPE_NAMES: Record<PokemonType, string> = {
   Normal: 'Normale',
@@ -36,7 +36,8 @@ export function TypeBadge({
   showIcon = true,
 }: TypeBadgeProps) {
   const color =
-    COREBOOK_TYPE_COLORS[type] ?? typeChart?.[type]?.color ?? '#94a3b8';
+    COREBOOK_TYPE_COLORS[type] ?? typeChart?.[type]?.color ?? '#7D8591';
+  const ink = getContrastTextForHex(color);
   const label = typeChart?.[type]?.nameIt ?? FALLBACK_TYPE_NAMES[type] ?? type;
   const iconSize = size === 'xs' ? 11 : size === 'sm' ? 12 : 14;
   const paddingClass =
@@ -48,25 +49,27 @@ export function TypeBadge({
 
   return (
     <span
-      className={`inline-flex shrink-0 items-center rounded-md font-semibold tracking-wide text-[var(--pr-text)] ${paddingClass}`}
+      className={`inline-flex shrink-0 items-center rounded-[5px] font-bold tracking-wide shadow-xs ${paddingClass}`}
       style={{
-        backgroundColor: `color-mix(in oklab, ${color} 18%, var(--pr-surface))`,
-        border: `1px solid color-mix(in oklab, ${color} 46%, var(--pr-border))`,
+        backgroundColor: color,
+        color: ink,
+        border: '1px solid rgba(28, 28, 27, 0.24)',
+        textShadow: ink === '#FFFFFF' ? '0 1px 1px rgba(0,0,0,0.22)' : 'none',
       }}
     >
       {showIcon ? (
         <span
           aria-hidden="true"
-          className="inline-flex shrink-0 items-center justify-center"
-          style={{ color: `color-mix(in oklab, ${color} 86%, var(--pr-text))` }}
+          className="inline-flex shrink-0 items-center justify-center opacity-95"
+          style={{ color: ink }}
         >
           <TypeIcon type={type} size={iconSize} className="shrink-0" />
         </span>
       ) : (
         <span
           aria-hidden="true"
-          className="h-2 w-2 shrink-0 rounded-full"
-          style={{ backgroundColor: color }}
+          className="h-2 w-2 shrink-0 rounded-full opacity-90"
+          style={{ backgroundColor: ink }}
         />
       )}
       <span className="leading-none">{label}</span>
