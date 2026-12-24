@@ -40,27 +40,35 @@ export function MasterStickyHeader({
 }: MasterStickyHeaderProps) {
   return (
     <>
-      {/* A. Barra Fissa in Cima al Pannello Master */}
-      <div className="pr-card-editorial sticky top-0 z-20 backdrop-blur-md">
+      {/* A. Barra Fissa in Cima al Pannello Master (Stitch REGIA NARRATORE) */}
+      <div className="sticky top-0 z-20 overflow-hidden rounded-2xl border-2 border-[#232323] bg-[#3C3C3B] text-white shadow-md">
+        <div
+          aria-hidden="true"
+          className="h-[3px] w-full"
+          style={{
+            background:
+              'linear-gradient(90deg, #B82525 0%, #D99B26 52%, #38B6C9 100%)',
+          }}
+        />
         <div className="space-y-2.5 p-3.5 sm:p-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex min-w-0 items-center gap-3">
               <span
-                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-surface-alt)] text-[var(--pr-accent-gold)] shadow-sm"
+                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-white/20 bg-[#B82525] text-white shadow-sm"
                 aria-hidden="true"
               >
                 <RankIcon rank="champion" size={24} />
               </span>
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
-                  <h1 className="font-display truncate text-xl font-bold tracking-tight text-[var(--pr-text)] sm:text-2xl">
+                  <span className="rounded bg-[#B82525] px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-white">
+                    Regia Narratore
+                  </span>
+                  <h1 className="font-display truncate text-lg font-extrabold tracking-tight text-white sm:text-xl">
                     Pannello Master
                   </h1>
-                  <span className="inline-flex items-center gap-1 rounded-full border border-[var(--pr-accent-crimson)]/40 bg-[var(--pr-surface-alt)] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[var(--pr-accent-crimson)]">
-                    Corebook 3.0
-                  </span>
                 </div>
-                <p className="text-xs text-[var(--pr-text-muted)]">
+                <p className="text-xs text-[#D3D3CE]">
                   5 tendine tematiche ordinate per dirigere campagna, incontri, PNG,
                   toolkit e giocatori.
                 </p>
@@ -70,10 +78,10 @@ export function MasterStickyHeader({
               <button
                 type="button"
                 onClick={() => openHelpDialog('cheatsheet')}
-                className="pr-btn-secondary min-h-9 px-3 py-1.5 text-xs"
+                className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-white/20 bg-[#2C2C2B] px-3 py-1.5 text-xs font-bold text-white transition-colors hover:bg-[#4C4C4B]"
               >
                 <BookOpen
-                  className="h-3.5 w-3.5 text-[var(--pr-accent-sky)]"
+                  className="h-3.5 w-3.5 text-[#38B6C9]"
                   aria-hidden="true"
                 />
                 <span>Cheat-Sheet Corebook</span>
@@ -81,10 +89,10 @@ export function MasterStickyHeader({
               <button
                 type="button"
                 onClick={() => openHelpDialog('guide')}
-                className="pr-btn-secondary min-h-9 px-3 py-1.5 text-xs"
+                className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-white/20 bg-[#2C2C2B] px-3 py-1.5 text-xs font-bold text-white transition-colors hover:bg-[#4C4C4B]"
               >
                 <Compass
-                  className="h-3.5 w-3.5 text-[var(--pr-accent-gold)]"
+                  className="h-3.5 w-3.5 text-[#E8B13E]"
                   aria-hidden="true"
                 />
                 <span>Guida Master</span>
@@ -92,7 +100,7 @@ export function MasterStickyHeader({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--pr-border)] pt-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/12 pt-2.5">
             <div className="flex flex-wrap items-center gap-2">
               {isLive && roomCode ? (
                 <span className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-surface-alt)] px-2.5 py-1 text-xs font-semibold text-[var(--pr-text)]">

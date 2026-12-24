@@ -938,6 +938,43 @@ export function BattlefieldFieldSection({
             </span>
           </div>
 
+          <div className="grid grid-cols-1 gap-1.5 border-b border-[var(--pr-border)] bg-[var(--pr-surface-alt)]/60 px-3 py-2 sm:grid-cols-3">
+            <div className="rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface)] px-2.5 py-1">
+              <p className="text-[8px] font-extrabold uppercase tracking-wider text-[var(--pr-text-muted)]">
+                Meteo Attivo
+              </p>
+              <p className="font-display truncate text-[11px] font-extrabold text-[var(--pr-text)]">
+                {p.activeWeather === 'sunny'
+                  ? 'Sole'
+                  : p.activeWeather === 'rain'
+                    ? 'Pioggia'
+                    : p.activeWeather === 'sandstorm'
+                      ? 'Terrempesta'
+                      : p.activeWeather === 'hail'
+                        ? 'Grandine / Neve'
+                        : 'Sereno'}
+              </p>
+            </div>
+            <div className="rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface)] px-2.5 py-1">
+              <p className="text-[8px] font-extrabold uppercase tracking-wider text-[var(--pr-text-muted)]">
+                Campo Attivo
+              </p>
+              <p className="font-display truncate text-[11px] font-extrabold capitalize text-[var(--pr-text)]">
+                {p.battlefield.terrain && p.battlefield.terrain !== 'none'
+                  ? p.battlefield.terrain
+                  : 'Nessuno'}
+              </p>
+            </div>
+            <div className="rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface)] px-2.5 py-1">
+              <p className="text-[8px] font-extrabold uppercase tracking-wider text-[var(--pr-text-muted)]">
+                Altro / Effetti
+              </p>
+              <p className="font-display truncate text-[11px] font-extrabold text-[var(--pr-text)]">
+                {p.trickRoomActive ? 'Distortozona' : (p.battlefield.attackerTailwindRounds ?? 0) > 0 || (p.battlefield.defenderTailwindRounds ?? 0) > 0 ? 'Ventoincoda' : 'Standard'}
+              </p>
+            </div>
+          </div>
+
           <div className="grid gap-3 p-2.5 sm:grid-cols-[1fr_auto_1fr] sm:items-stretch sm:p-3">
             <HudCard
               ownerBadge={attackerOwnerBadge}

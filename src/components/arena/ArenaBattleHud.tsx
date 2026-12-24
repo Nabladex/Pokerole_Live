@@ -62,36 +62,101 @@ export function ArenaBattleHud({ ctx }: { ctx: MasterUiCtx }) {
     handleToggleManualTarget,
   } = ctx;
 
+  const weatherLabelMap: Record<string, string> = {
+    none: 'Sereno / Normale',
+    sunny: 'Sole',
+    rain: 'Pioggia',
+    sandstorm: 'Terrempesta',
+    hail: 'Grandine / Neve',
+  };
+  const activeWeatherId = ctx.activeWeather ?? 'none';
+  const weatherRounds = activeBattlefield.weatherRoundsLeft ?? 0;
+  const terrainName = activeBattlefield.terrain && activeBattlefield.terrain !== 'none'
+    ? activeBattlefield.terrain
+    : 'Nessuno';
+  const otherEffects = [
+    activeBattlefield.attackerTailwindRounds ? `Ventoincoda Att. (${activeBattlefield.attackerTailwindRounds}R)` : null,
+    activeBattlefield.defenderTailwindRounds ? `Ventoincoda Dif. (${activeBattlefield.defenderTailwindRounds}R)` : null,
+    ctx.trickRoomActive ? 'Distortozona' : null,
+  ].filter(Boolean);
+
   return (
     <>
-      {/* IL CAMPO — Battle HUD Videogioco (1v1 / 2v2 / Orda con badge Allenatore/PNG/Selvatico e selezione 1-clic) */}
+      {/* SCHEDA GESTIONE LOTTA — Stitch Corebook 3.0 Battle Stage */}
       <section
         aria-label="Il Campo di Battaglia"
-        className="space-y-3 rounded-2xl border border-[var(--pr-border)] bg-gradient-to-b from-[var(--pr-surface)] to-[var(--pr-surface-inset)] p-4 shadow-sm"
+        className="overflow-hidden rounded-2xl border-2 border-[var(--pr-border-strong)] bg-[var(--pr-surface)] shadow-sm"
       >
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <span className="text-xs font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
-              🏟️ Il Campo
-            </span>
-            <span className="rounded-full border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-2 py-0.5 text-[10px] font-semibold text-[var(--pr-text-muted)]">
-              {battleSides.format === '1v1'
-                ? '1v1'
-                : battleSides.format === '2v2'
-                  ? '2v2'
-                  : `Orda (${battleSides.allySideIds.length} vs ${battleSides.foeSideIds.length})`}
-            </span>
-          </div>
-          <span className="text-[11px] text-[var(--pr-text-muted)]">
-            Tocca una card per metterla subito{' '}
-            <strong className="text-[var(--pr-accent-gold)]">🎯 In azione</strong>
+        {/* Charcoal Header Bar */}
+        <div className="flex flex-wrap items-center justify-between gap-2 bg-[#3C3C3B] px-4 py-2 text-white">
+          <span className="font-display text-[11px] font-bold uppercase tracking-[0.12em] text-[#BDBDB8]">
+            Scheda Gestione Lotta
+          </span>
+          <span className="font-display text-sm font-extrabold tracking-wide text-white">
+            CAMPO DI LOTTA
+          </span>
+          <span className="font-mono-num text-xs font-extrabold text-[#F9EAC7]">
+            {battleSides.allySideIds.length || 1} vs {battleSides.foeSideIds.length || 1}
           </span>
         </div>
 
+        {/* Top 3 Condition Boxes (Meteo / Campo / Altro) */}
+        <div className="grid grid-cols-1 gap-2 border-b border-[var(--pr-border)] bg-[var(--pr-surface-alt)]/65 p-3 sm:grid-cols-3">
+          <div className="flex items-center justify-between gap-2 rounded-xl border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-3 py-2">
+            <div>
+              <p className="text-[9px] font-extrabold uppercase tracking-wider text-[var(--pr-text-muted)]">
+                Meteo Attivo
+              </p>
+              <p className="font-display text-xs font-extrabold text-[var(--pr-text)]">
+                {weatherLabelMap[activeWeatherId] ?? activeWeatherId}
+              </p>
+            </div>
+            {activeWeatherId !== 'none' && (
+              <div className="flex items-center gap-0.5" title={`${weatherRounds} round rimanenti`}>
+                {Array.from({ length: 4 }, (_, i) => (
+                  <span
+                    key={i}
+                    className={`inline-block h-3.5 w-3.5 rounded-[3px] border text-center text-[9px] font-black leading-3 ${
+                      i < weatherRounds
+                        ? 'border-[#A67213] bg-[#D99B26] text-[#1C1C1B]'
+                        : 'border-[var(--pr-border)] bg-[var(--pr-surface-alt)] text-transparent'
+                    }`}
+                  >
+                    ✓
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="flex items-center justify-between gap-2 rounded-xl border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-3 py-2">
+            <div>
+              <p className="text-[9px] font-extrabold uppercase tracking-wider text-[var(--pr-text-muted)]">
+                Campo Attivo
+              </p>
+              <p className="font-display text-xs font-extrabold capitalize text-[var(--pr-text)]">
+                {terrainName}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between gap-2 rounded-xl border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-3 py-2">
+            <div className="min-w-0">
+              <p className="text-[9px] font-extrabold uppercase tracking-wider text-[var(--pr-text-muted)]">
+                Altro / Effetti
+              </p>
+              <p className="truncate font-display text-xs font-extrabold text-[var(--pr-text)]">
+                {otherEffects.length > 0 ? otherEffects.join(' • ') : 'Nessun effetto extra'}
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <div className="space-y-3 p-3 sm:p-4">
         {battleSides.format === '1v1' &&
         battleSides.allySideIds.length <= 1 &&
         battleSides.foeSideIds.length <= 1 ? (
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+          <div className="grid grid-cols-1 gap-3 lg:grid-cols-[1fr_196px_1fr] lg:items-stretch">
             {(
               [
                 {
@@ -109,7 +174,7 @@ export function ArenaBattleHud({ ctx }: { ctx: MasterUiCtx }) {
                   sp: defenderSpecies,
                 },
               ] as const
-            ).map((slot) => {
+            ).map((slot, slotIdx) => {
               const isActing = slot.side === 'attacker';
               const ownerBadge = resolveCombatantOwnerBadge({
                 pkmn: slot.pkmn,
@@ -153,7 +218,7 @@ export function ArenaBattleHud({ ctx }: { ctx: MasterUiCtx }) {
                     ? slot.pkmn.transformedState.copiedTypes
                     : (slot.sp?.types ?? []);
 
-              return (
+              return [
                 <div
                   key={`hud-1v1-${slot.side}`}
                   className={`flex flex-col justify-between gap-2.5 rounded-2xl border p-3.5 transition-all ${
@@ -336,8 +401,50 @@ export function ArenaBattleHud({ ctx }: { ctx: MasterUiCtx }) {
                       <strong>🔄 Cambio &amp; Schieramento</strong>.
                     </p>
                   )}
-                </div>
-              );
+                </div>,
+                slotIdx === 0 ? (
+                  <div
+                    key="stitch-stadium-pitch"
+                    aria-hidden="true"
+                    className="flex flex-col items-center justify-center rounded-2xl border-2 border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-3 py-3 shadow-inner"
+                  >
+                    <span className="font-display mb-2 text-[10px] font-extrabold uppercase tracking-[0.14em] text-[var(--pr-text-muted)]">
+                      Stadio Lotta
+                    </span>
+                    <svg
+                      viewBox="0 0 160 100"
+                      className="h-24 w-full max-w-[172px] rounded-lg border-2 border-[#232323] shadow-sm"
+                      fill="none"
+                    >
+                      <rect x="0" y="0" width="160" height="100" fill="#1E8A28" />
+                      <rect x="0" y="0" width="160" height="100" fill="url(#grass-stripes)" opacity="0.16" />
+                      <defs>
+                        <pattern id="grass-stripes" width="20" height="100" patternUnits="userSpaceOnUse">
+                          <rect x="0" y="0" width="10" height="100" fill="#FFFFFF" />
+                        </pattern>
+                      </defs>
+                      <rect x="6" y="6" width="148" height="88" rx="4" stroke="#FFFFFF" strokeWidth="2.2" />
+                      <line x1="80" y1="6" x2="80" y2="94" stroke="#FFFFFF" strokeWidth="2.2" />
+                      <rect x="6" y="28" width="24" height="44" stroke="#FFFFFF" strokeWidth="1.8" />
+                      <rect x="130" y="28" width="24" height="44" stroke="#FFFFFF" strokeWidth="1.8" />
+                      <circle cx="80" cy="50" r="18" fill="#FFFFFF" stroke="#3C3C3B" strokeWidth="2.5" />
+                      <line x1="62" y1="50" x2="98" y2="50" stroke="#3C3C3B" strokeWidth="2.5" />
+                      <circle cx="80" cy="50" r="6" fill="#ECECE8" stroke="#3C3C3B" strokeWidth="2" />
+                    </svg>
+                    <p className="mt-2 text-[9px] font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
+                      Numero di Bersagli
+                    </p>
+                    <div className="mt-1 flex items-center gap-2 font-mono-num text-[11px] font-extrabold">
+                      <span className="min-w-9 rounded-md border border-[#1E6B40] bg-[#1E6B40]/14 px-2 py-0.5 text-center text-[#1E6B40]">
+                        {battleSides.allySideIds.length || 1}
+                      </span>
+                      <span className="min-w-9 rounded-md border border-[#B82525] bg-[#B82525]/14 px-2 py-0.5 text-center text-[#B82525]">
+                        {battleSides.foeSideIds.length || 1}
+                      </span>
+                    </div>
+                  </div>
+                ) : null,
+              ];
             })}
           </div>
         ) : (
@@ -609,6 +716,7 @@ export function ArenaBattleHud({ ctx }: { ctx: MasterUiCtx }) {
             ))}
           </div>
         )}
+        </div>
       </section>
 
       {/* BOX DIALOGO / ULTIMO EVENTO + Cassetto Cronologia & Dadi */}
