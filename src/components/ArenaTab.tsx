@@ -15,6 +15,7 @@ import {
   calculateDerivedStats,
   canUseMoveAsPriorityReaction,
   createEmptyTransformation,
+  getDefenderShieldReduction,
   getEffectiveMoveType,
   getEffectiveTypesWithEnvironment,
   maintainMegaEvolution,
@@ -615,7 +616,7 @@ export function ArenaTab({
               ignoredPainSuccesses: attackerIgnoredPain,
               holdBackHalf: effectiveHoldBackHalf,
               shieldReduction: effectiveShieldActive
-                ? (selectedMove.shieldReduction ?? 3)
+                ? getDefenderShieldReduction(defender, data.movesMap)
                 : 0,
               weather: activeWeather,
               terrain: activeBattlefield.terrain,

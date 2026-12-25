@@ -15,6 +15,7 @@ import {
   detectMoveTwoTurn,
   doesMoveBypassSubstitute,
   extractBatonPassPayload,
+  getDefenderShieldReduction,
   getDynamaxMoveNameIt,
   getEffectiveAbilityId,
   getEffectiveMoveType,
@@ -346,7 +347,7 @@ export function useArenaOneTapHitResolution({
             item.reactionDamageReduction > 0
               ? item.reactionDamageReduction
               : effectiveShieldActive && item.targetRefId === defenderRefId
-                ? (selectedMove.shieldReduction ?? 3)
+                ? getDefenderShieldReduction(tMon, data.movesMap)
                 : 0;
           progressiveTargets.push({
             targetRefId: item.targetRefId,
@@ -573,7 +574,7 @@ export function useArenaOneTapHitResolution({
             item.reactionDamageReduction > 0
               ? item.reactionDamageReduction
               : effectiveShieldActive && item.targetRefId === defenderRefId
-                ? (selectedMove.shieldReduction ?? 3)
+                ? getDefenderShieldReduction(nextTarget, data.movesMap)
                 : 0;
           targetDmgRoll =
             progressiveDamageByTargetRefId[item.targetRefId] ??
@@ -1125,7 +1126,7 @@ export function useArenaOneTapHitResolution({
           ignoredPainSuccesses: attackerIgnoredPain,
           holdBackHalf: effectiveHoldBackHalf,
           shieldReduction: effectiveShieldActive
-            ? (selectedMove.shieldReduction ?? 3)
+            ? getDefenderShieldReduction(nextDefender, data.movesMap)
             : 0,
           weather: activeWeather,
           terrain: nextBattlefield.terrain,

@@ -167,6 +167,7 @@ import {
   stripWildNicknameSuffix,
   getAvailableTransformations,
   getBallConsumptionDelta,
+  getDefenderShieldReduction,
   getDisobedienceStatus,
   getDynamaxMoveNameIt,
   getEffectiveAttributeMax,
@@ -23983,6 +23984,50 @@ describe('Pokedex evolution index WeakMap cache (leveling.ts)', () => {
     const cachedMs = performance.now() - cachedStart;
 
     expect(cachedMs).toBeLessThan(uncachedMs);
+  });
+});
+
+describe('getDefenderShieldReduction', () => {
+  it('returns custom shieldReduction for scudo-reale (2), telatrappola (2), and urtodimensionale (1)', () => {
+    expect(
+      getDefenderShieldReduction({ knownMoveIds: ['azione', 'scudo-reale'] }, movesMap),
+    ).toBe(2);
+    expect(
+      getDefenderShieldReduction({ knownMoveIds: ['telatrappola'] }, movesMap),
+    ).toBe(2);
+    expect(
+      getDefenderShieldReduction({ knownMoveIds: ['azione', 'urtodimensionale'] }, movesMap),
+    ).toBe(1);
+  });
+
+  it('returns default reduction of 3 for standard Shield moves without custom shieldReduction', () => {
+    expect(
+      getDefenderShieldReduction({ knownMoveIds: ['azione', 'agodifesa'] }, movesMap),
+    ).toBe(3);
+  });
+
+  it('falls back to 3 when defender has no Shield move or is null/undefined', () => {
+    expect(
+      getDefenderShieldReduction({ knownMoveIds: ['azione'] }, movesMap),
+    ).toBe(3);
+    expect(getDefenderShieldReduction({ knownMoveIds: [] }, movesMap)).toBe(3);
+    expect(getDefenderShieldReduction(null, movesMap)).toBe(3);
+    expect(getDefenderShieldReduction(undefined, movesMap)).toBe(3);
+  });
+
+  it('uses the first Shield move in knownMoveIds when defender knows multiple Shield moves', () => {
+    expect(
+      getDefenderShieldReduction(
+        { knownMoveIds: ['azione', 'urtodimensionale', 'scudo-reale'] },
+        movesMap,
+      ),
+    ).toBe(1);
+    expect(
+      getDefenderShieldReduction(
+        { knownMoveIds: ['scudo-reale', 'urtodimensionale'] },
+        movesMap,
+      ),
+    ).toBe(2);
   });
 });
 

@@ -14,6 +14,7 @@ import {
   doesMoveBypassSubstitute,
   evaluateTwoTurnMoveStart,
   extractBatonPassPayload,
+  getDefenderShieldReduction,
   getDynamaxMoveNameIt,
   getEffectiveAbilityId,
   getEffectiveMoveType,
@@ -772,7 +773,7 @@ export function useArenaCombatResolution({
           ignoredPainSuccesses: attackerIgnoredPain,
           holdBackHalf: effectiveHoldBackHalf,
           shieldReduction: effectiveShieldActive
-            ? (moveToUse.shieldReduction ?? 3)
+            ? getDefenderShieldReduction(defender, data.movesMap)
             : 0,
           weather: activeWeather,
           terrain: activeBattlefield.terrain,
@@ -979,7 +980,7 @@ export function useArenaCombatResolution({
         ignoredPainSuccesses: attackerIgnoredPain,
         holdBackHalf: effectiveHoldBackHalf,
         shieldReduction: effectiveShieldActive
-          ? (selectedMove.shieldReduction ?? 3)
+          ? getDefenderShieldReduction(defender, data.movesMap)
           : 0,
         weather: activeWeather,
         terrain: activeBattlefield.terrain,
