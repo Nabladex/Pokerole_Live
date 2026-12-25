@@ -217,6 +217,14 @@ export function ArenaBattleHud({ ctx }: { ctx: MasterUiCtx }) {
                   activeTurnEntry.refId === slot.refId &&
                   !isKo,
               );
+              const isOutOfTurnActing = Boolean(
+                activeTurnTracker.active &&
+                  activeTurnEntry &&
+                  isActing &&
+                  slot.refId &&
+                  activeTurnEntry.refId !== slot.refId &&
+                  !isKo,
+              );
               const canFocus = Boolean(!isActing && slot.refId);
               const slotTransform =
                 slot.side === 'attacker'
@@ -233,9 +241,13 @@ export function ArenaBattleHud({ ctx }: { ctx: MasterUiCtx }) {
                 <div
                   key={`hud-1v1-${slot.side}`}
                   className={`flex flex-col justify-between gap-2.5 rounded-2xl border p-3.5 transition-all ${
-                    isActing
-                      ? 'border-[var(--pr-accent-gold)] bg-[var(--pr-accent-gold)]/10 ring-2 ring-[var(--pr-accent-gold)]/40'
-                      : `border-[var(--pr-border)] bg-[var(--pr-surface)] ${canFocus ? 'hover:border-[var(--pr-accent-teal)]/70 hover:bg-[var(--pr-surface-hover)]' : ''}`
+                    isTurnActive
+                      ? 'border-[var(--pr-accent-emerald)] bg-[var(--pr-accent-emerald)]/10 ring-2 ring-[var(--pr-accent-emerald)]/35'
+                      : isOutOfTurnActing
+                        ? 'border-[var(--pr-accent-gold)] bg-[var(--pr-accent-gold)]/12 ring-2 ring-[var(--pr-accent-gold)]/45'
+                        : isActing
+                          ? 'border-[var(--pr-accent-gold)] bg-[var(--pr-accent-gold)]/10 ring-2 ring-[var(--pr-accent-gold)]/35'
+                          : `border-[var(--pr-border)] bg-[var(--pr-surface)] ${canFocus ? 'hover:border-[var(--pr-accent-teal)]/70 hover:bg-[var(--pr-surface-hover)]' : ''}`
                   }`}
                 >
                   <div className="flex flex-wrap items-center justify-between gap-1.5">
@@ -277,20 +289,26 @@ export function ArenaBattleHud({ ctx }: { ctx: MasterUiCtx }) {
                             : `👤 ${ownerBadge.label}`}
                       </span>
                       <div className="flex flex-wrap items-center gap-1.5">
-                        {isTurnActive && (
-                          <span className="rounded-full border border-[var(--pr-accent-emerald)]/60 bg-[var(--pr-accent-emerald)]/20 px-2 py-0.5 text-[10px] font-bold text-[var(--pr-accent-emerald)]">
+                        {isTurnActive ? (
+                          <span className="rounded-full bg-[var(--pr-accent-emerald)] px-2 py-0.5 text-[10px] font-bold text-[var(--pr-on-emerald)]">
                             ▶ DI TURNO
                           </span>
+                        ) : isOutOfTurnActing ? (
+                          <span
+                            title="Stai facendo agire questo Pokémon fuori dall'ordine di iniziativa"
+                            className="rounded-full border border-[var(--pr-accent-gold)]/60 bg-[var(--pr-accent-gold)]/25 px-2 py-0.5 text-[10px] font-bold text-[var(--pr-accent-gold)]"
+                          >
+                            ⚠️ Fuori turno
+                          </span>
+                        ) : isActing ? (
+                          <span className="rounded-full bg-[var(--pr-accent-gold)] px-2 py-0.5 text-[10px] font-bold text-[var(--pr-on-accent)]">
+                            🎯 In azione
+                          </span>
+                        ) : (
+                          <span className="rounded-full border border-[var(--pr-accent-teal)]/50 bg-[var(--pr-accent-teal)]/15 px-2 py-0.5 text-[10px] font-bold text-[var(--pr-accent-teal)]">
+                            ⊕ Bersaglio
+                          </span>
                         )}
-                        <span
-                          className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                            isActing
-                              ? 'bg-[var(--pr-accent-gold)] text-[var(--pr-on-accent)]'
-                              : 'border border-[var(--pr-accent-teal)]/50 bg-[var(--pr-accent-teal)]/15 text-[var(--pr-accent-teal)]'
-                          }`}
-                        >
-                          {isActing ? '🎯 In azione' : '⊕ Bersaglio'}
-                        </span>
                       </div>
                     </div>
                     {canFocus && slot.refId && (
@@ -301,9 +319,18 @@ export function ArenaBattleHud({ ctx }: { ctx: MasterUiCtx }) {
                             handleSelectSlotAsAttacker(slot.refId);
                           }
                         }}
-                        className="shrink-0 rounded-md border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/15 px-2 py-0.5 text-[10px] font-bold text-[var(--pr-accent-gold)] hover:bg-[var(--pr-accent-gold)]/90 hover:text-[var(--pr-on-accent)]"
+                        title={
+                          isTurnActive
+                            ? 'Riporta in azione il Pokémon di turno'
+                            : "Fai agire fuori turno senza cambiare l'ordine di iniziativa"
+                        }
+                        className={`shrink-0 rounded-md border px-2 py-0.5 text-[10px] font-bold transition-colors ${
+                          isTurnActive
+                            ? 'border-[var(--pr-accent-emerald)]/60 bg-[var(--pr-accent-emerald)]/20 text-[var(--pr-accent-emerald)] hover:bg-[var(--pr-accent-emerald)] hover:text-[var(--pr-on-emerald)]'
+                            : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]'
+                        }`}
                       >
-                        Usa ora
+                        {isTurnActive ? 'Torna di turno' : 'Agisci'}
                       </button>
                     )}
                   </div>

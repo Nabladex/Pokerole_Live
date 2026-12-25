@@ -119,7 +119,7 @@ export function FightMenuPanel({
                     return (
                       <div
                         aria-label="Trasformazioni disponibili"
-                        className="pr-panel-inset flex flex-wrap items-center gap-1.5 border-[var(--pr-accent-violet)]/40 p-2"
+                        className="pr-panel-inset inline-flex w-fit max-w-full flex-wrap items-center gap-1.5 border-[var(--pr-accent-violet)]/40 p-2"
                       >
                         {showMega &&
                           (isMegaActive ? (
@@ -349,29 +349,21 @@ export function FightMenuPanel({
                     if (eff && eff.tag === 'super') {
                       badges.push({
                         key: 'eff-super',
-                        label:
-                          eff.multiplier >= 4
-                            ? 'Superefficace ×4'
-                            : 'Superefficace ×2',
+                        label: eff.labelIt,
                         className:
                           'rounded border border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-accent-emerald)]/15 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-emerald)]',
                       });
                     } else if (eff && eff.tag === 'not_very') {
                       badges.push({
                         key: 'eff-nv',
-                        label:
-                          eff.multiplier <= 0.25
-                            ? 'Non molto efficace ¼'
-                            : 'Non molto efficace ½',
+                        label: eff.labelIt,
                         className:
                           'rounded border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/15 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-gold)]',
                       });
                     } else if (eff && eff.tag === 'immune') {
                       badges.push({
                         key: 'eff-imm',
-                        label: eff.labelIt.startsWith('Immune (')
-                          ? `${eff.labelIt} ×0`
-                          : 'Inefficace ×0',
+                        label: eff.labelIt,
                         title: eff.labelIt,
                         className:
                           'rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-text-muted)]',

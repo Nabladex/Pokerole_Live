@@ -3,6 +3,7 @@ import {
   CheckCircle2,
   Heart,
   Plus,
+  SkipForward,
   Sparkles,
   Swords,
   Target,
@@ -270,7 +271,22 @@ export function MasterFightTab({ ctx }: { ctx: MasterUiCtx }) {
     handleApplyDamage,
     handleApplyMoveEffects,
     handleRollCombatDisobedience,
+    activeTurnTracker,
+    sortedTurnEntries,
+    nextTurnPreview,
+    canAdvanceCurrentTurn,
+    handleCompleteTurn,
+    handleEndRound,
   } = ctx;
+
+  const nextTurnEntry = nextTurnPreview?.nextActiveRefId
+    ? sortedTurnEntries.find((e) => e.refId === nextTurnPreview.nextActiveRefId) ??
+      null
+    : null;
+  const isStep3Ready =
+    hitResolved || Boolean(effectiveAccuracyResult && !effectiveAccuracyResult.hit);
+  const isStep2Active = Boolean(effectiveAccuracyResult?.hit && !hitResolved);
+  const isStep1Active = !effectiveAccuracyResult;
 
   return (
     <>
@@ -289,6 +305,45 @@ export function MasterFightTab({ ctx }: { ctx: MasterUiCtx }) {
                 <Swords className="h-5 w-5 text-[var(--pr-accent-crimson)]" aria-hidden="true" />
                 <span>Pannello Attacco</span>
               </h2>
+
+              <ol
+                aria-label="Flusso turno"
+                className="flex flex-wrap items-center gap-1 text-[11px] font-bold"
+              >
+                <li
+                  className={`rounded-md border px-2 py-0.5 ${
+                    isStep1Active
+                      ? 'border-[var(--pr-accent-crimson)] bg-[var(--pr-accent-crimson)] text-white'
+                      : 'border-[var(--pr-border)] bg-[var(--pr-surface-alt)] text-[var(--pr-text-muted)]'
+                  }`}
+                >
+                  1. Mossa
+                </li>
+                <li aria-hidden="true" className="text-[var(--pr-text-subtle)]">
+                  →
+                </li>
+                <li
+                  className={`rounded-md border px-2 py-0.5 ${
+                    isStep2Active
+                      ? 'border-[var(--pr-accent-gold)] bg-[var(--pr-accent-gold)] text-[#1C1C1B]'
+                      : 'border-[var(--pr-border)] bg-[var(--pr-surface-alt)] text-[var(--pr-text-muted)]'
+                  }`}
+                >
+                  2. Risolvi
+                </li>
+                <li aria-hidden="true" className="text-[var(--pr-text-subtle)]">
+                  →
+                </li>
+                <li
+                  className={`rounded-md border px-2 py-0.5 ${
+                    isStep3Ready
+                      ? 'border-[var(--pr-accent-emerald)] bg-[var(--pr-accent-emerald)] text-[var(--pr-on-emerald)]'
+                      : 'border-[var(--pr-border)] bg-[var(--pr-surface-alt)] text-[var(--pr-text-muted)]'
+                  }`}
+                >
+                  3. Passa turno
+                </li>
+              </ol>
             </div>
 
             {/* Two-Turn Move Ready Banner (Turn 2 Release) */}
@@ -1485,6 +1540,41 @@ export function MasterFightTab({ ctx }: { ctx: MasterUiCtx }) {
                       )}
                     </div>
                   </details>
+                </div>
+              )}
+
+              {isStep3Ready && activeTurnTracker.active && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-accent-emerald)]/12 px-3.5 py-2.5">
+                  <span className="text-xs font-semibold text-[var(--pr-text)]">
+                    {nextTurnPreview?.shouldEndRound
+                      ? `Tutti hanno agito nel Round ${activeArena.round}.`
+                      : nextTurnEntry
+                        ? `Pronto per il prossimo: ${nextTurnEntry.displayName}`
+                        : 'Azione completata.'}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={!nextTurnPreview?.shouldEndRound && !canAdvanceCurrentTurn}
+                    onClick={
+                      nextTurnPreview?.shouldEndRound
+                        ? handleEndRound
+                        : handleCompleteTurn
+                    }
+                    className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-bold text-white transition-opacity hover:opacity-90 disabled:opacity-45 ${
+                      nextTurnPreview?.shouldEndRound
+                        ? 'bg-[var(--pr-accent-emerald)]'
+                        : 'bg-[var(--pr-accent-sky)]'
+                    }`}
+                  >
+                    <SkipForward className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>
+                      {nextTurnPreview?.shouldEndRound
+                        ? `🏁 Chiudi Round → Round ${activeArena.round + 1}`
+                        : nextTurnEntry
+                          ? `Passa a ${nextTurnEntry.displayName} →`
+                          : 'Concludi Turno →'}
+                    </span>
+                  </button>
                 </div>
               )}
             </div>

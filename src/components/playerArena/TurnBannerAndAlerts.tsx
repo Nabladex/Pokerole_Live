@@ -381,6 +381,11 @@ export function TurnBannerTopSection({
           turnBanner.actionsUsed,
           turnBanner.maxActions,
         );
+        const nextTurnEntry = nextTurnPreview?.nextActiveRefId
+          ? sortedTurnEntries.find(
+              (e) => e.refId === nextTurnPreview.nextActiveRefId,
+            ) ?? null
+          : null;
         return (
           <section
             role="region"
@@ -536,7 +541,9 @@ export function TurnBannerTopSection({
                           onClick={p.onCompleteTurn}
                           className="pr-btn-secondary min-h-9 px-3 py-1.5 text-xs font-bold"
                         >
-                          Concludi Turno →
+                          {nextTurnEntry
+                            ? `Passa a ${formatDisplayName(nextTurnEntry.displayName)} →`
+                            : 'Concludi Turno →'}
                         </button>
                       )
                     ))}
@@ -548,9 +555,19 @@ export function TurnBannerTopSection({
               <p className="font-display text-sm font-extrabold leading-snug text-[var(--pr-text)] sm:text-[15px]">
                 {turnBanner.headlineIt}
               </p>
-              <p className="text-xs leading-snug text-[var(--pr-text-muted)]">
-                {turnBanner.subtextIt}
-              </p>
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs leading-snug text-[var(--pr-text-muted)]">
+                <span>{turnBanner.subtextIt}</span>
+                {turnTracker?.active && (
+                  <span className="inline-flex items-center gap-1 rounded bg-[var(--pr-surface)]/80 px-1.5 py-0.5 text-[11px] font-semibold text-[var(--pr-text)]">
+                    <span className="text-[var(--pr-text-muted)]">Dopo:</span>
+                    {nextTurnPreview?.shouldEndRound
+                      ? `Fine Round ${currentRoundNumber}`
+                      : nextTurnEntry
+                        ? formatDisplayName(nextTurnEntry.displayName)
+                        : '—'}
+                  </span>
+                )}
+              </div>
             </div>
           </section>
         );

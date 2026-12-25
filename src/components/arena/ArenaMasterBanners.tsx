@@ -1,14 +1,6 @@
+import { Sparkles, Zap } from 'lucide-react';
 import {
-  Play,
-  SkipForward,
-  Sparkles,
-  Zap,
-} from 'lucide-react';
-import {
-  HAZARD_LABELS_IT,
   RANK_CONFIGS,
-  SCREEN_LABELS_IT,
-  TERRAIN_LABELS_IT,
   calculateDerivedStats,
 } from '../../engine';
 import { PokemonSprite } from '../PokemonSprite';
@@ -22,10 +14,7 @@ export function ArenaMasterBanners({ ctx }: { ctx: MasterUiCtx }) {
     isLive,
     activeDefenseMode,
     activeWeather,
-    activeArena,
     activeBattlefield,
-    setMasterArenaTab,
-    activeTurnTracker,
     pendingEntryAbilities,
     victoryFormOverrides,
     setVictoryFormOverrides,
@@ -35,11 +24,7 @@ export function ArenaMasterBanners({ ctx }: { ctx: MasterUiCtx }) {
     victoryCandidate,
     dismissedVictoryKey,
     setDismissedVictoryKey,
-    canAdvanceCurrentTurn,
-    selectedMove,
-    terrainRoundsLeft,
     setMultiKoSelections,
-    resolveHitBusy,
     victoryBusy,
     entryAbilityBusyId,
     multiKoBusy,
@@ -47,228 +32,15 @@ export function ArenaMasterBanners({ ctx }: { ctx: MasterUiCtx }) {
     battleSides,
     multiKoQueue,
     effectiveMultiKoSelections,
-    handleStartBattleRollInitiatives,
     handleApplyPendingEntryAbility,
     handleDismissPendingEntryAbility,
     handleDeployNpcReplacement,
     handleCompleteBattleWithRewards,
-    handleSelectSlotAsAttacker,
     handleDeployAllMultiKoReplacements,
-    handleResolveHitOneTap,
-    handleToggleFreeplayPause,
-    handleEndRound,
-    handleCompleteTurn,
-    handleConsumeBlockingStatusAndAdvance,
-    masterTurnBanner,
-    masterBannerTone,
   } = ctx;
 
   return (
     <>
-      {/* Barra Fissa Regia Turno Master — A chi tocca adesso? */}
-      <section
-        aria-label="Regia Turno Master"
-        role="status"
-        className={`flex flex-wrap items-center justify-between gap-3 rounded-2xl border px-4 py-3 shadow-sm transition-colors ${masterBannerTone.container}`}
-      >
-        <div className="min-w-0 flex-1 space-y-1">
-          <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-            <span
-              className={`h-2.5 w-2.5 shrink-0 rounded-full ${masterBannerTone.dot}`}
-              aria-hidden="true"
-            />
-            <span className="font-display font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
-              Regia Turno
-            </span>
-            <span className="font-mono-num rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-2 py-0.5 font-bold text-[var(--pr-text)]">
-              Round{' '}
-              {activeTurnTracker.active
-                ? activeTurnTracker.round
-                : activeArena.round}
-            </span>
-            {masterTurnBanner.ownerLabel && (
-              <span
-                className={`rounded-md border px-2 py-0.5 font-bold ${masterBannerTone.badge}`}
-              >
-                {masterTurnBanner.ownerLabel}
-              </span>
-            )}
-            {activeTurnTracker.active && masterTurnBanner.actorName && (
-              <span className="font-mono-num rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-2 py-0.5 font-semibold text-[var(--pr-text)]">
-                Azioni {masterTurnBanner.actionsUsed}/
-                {masterTurnBanner.maxActions}
-              </span>
-            )}
-            {activeTurnTracker.active &&
-              masterTurnBanner.actionPenaltyDice > 0 && (
-                <span className="font-mono-num rounded-md border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/20 px-2 py-0.5 font-bold text-[var(--pr-accent-gold)]">
-                  Penalità −{masterTurnBanner.actionPenaltyDice}d6
-                </span>
-              )}
-          </div>
-          <div className="font-display text-sm font-bold text-[var(--pr-text)]">
-            {masterTurnBanner.headlineIt}
-          </div>
-          {masterTurnBanner.subtextIt && (
-            <p className="text-xs text-[var(--pr-text-muted)]">
-              {masterTurnBanner.subtextIt}
-            </p>
-          )}
-        </div>
-
-        <div className="flex shrink-0 flex-wrap items-center gap-2">
-          {masterTurnBanner.phase === 'initiative_needed' && (
-            <button
-              type="button"
-              onClick={handleStartBattleRollInitiatives}
-              className="pr-btn-primary text-xs"
-            >
-              <span>🎲 Avvia Turni (Tira Iniziativa)</span>
-            </button>
-          )}
-
-          {masterTurnBanner.phase === 'resolve_hit' && (
-            <button
-              type="button"
-              disabled={resolveHitBusy}
-              onClick={() => {
-                void handleResolveHitOneTap();
-              }}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-bold text-white transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45 ${
-                selectedMove?.category === 'Support'
-                  ? 'bg-[var(--pr-accent-emerald)]'
-                  : 'bg-[var(--pr-accent-crimson)]'
-              }`}
-            >
-              <span>
-                {selectedMove?.category === 'Support'
-                  ? '✨ Risolvi Mossa'
-                  : '⚡ Risolvi Colpo'}
-              </span>
-            </button>
-          )}
-
-          {masterTurnBanner.phase === 'blocking_status' && (
-            <button
-              type="button"
-              disabled={!canAdvanceCurrentTurn}
-              onClick={handleConsumeBlockingStatusAndAdvance}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--pr-accent-crimson)] px-3.5 py-2 text-xs font-bold text-white transition-opacity hover:opacity-90 disabled:opacity-45"
-            >
-              <span>⚡ Consuma stato e passa turno</span>
-            </button>
-          )}
-
-          {masterTurnBanner.phase === 'end_round' && (
-            <button
-              type="button"
-              onClick={handleEndRound}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--pr-accent-emerald)] px-3.5 py-2 text-xs font-bold text-white transition-opacity hover:opacity-90"
-            >
-              <span>🏁 Chiudi Round → Round {activeArena.round + 1}</span>
-            </button>
-          )}
-
-          {masterTurnBanner.phase === 'active_turn' &&
-            (masterTurnBanner.needsAttackerSync &&
-            masterTurnBanner.actorRefId ? (
-              <button
-                type="button"
-                onClick={() => {
-                  if (masterTurnBanner.actorRefId) {
-                    handleSelectSlotAsAttacker(masterTurnBanner.actorRefId);
-                    setMasterArenaTab('fight');
-                  }
-                }}
-                className="pr-btn-primary text-xs"
-              >
-                <span>
-                  🎯 Metti in azione{' '}
-                  {masterTurnBanner.actorName ?? 'combattente'}
-                </span>
-              </button>
-            ) : (
-              <button
-                type="button"
-                disabled={!canAdvanceCurrentTurn}
-                onClick={handleCompleteTurn}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--pr-accent-sky)] px-3.5 py-2 text-xs font-bold text-white transition-opacity hover:opacity-90 disabled:opacity-45"
-              >
-                <SkipForward className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Concludi Turno →</span>
-              </button>
-            ))}
-
-          {masterTurnBanner.phase === 'paused' && (
-            <button
-              type="button"
-              onClick={handleToggleFreeplayPause}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--pr-accent-gold)]/60 bg-[var(--pr-accent-gold)]/20 px-3 py-1.5 text-xs font-bold text-[var(--pr-accent-gold)] hover:bg-[var(--pr-accent-gold)]/30"
-            >
-              <Play className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Riprendi Tracker</span>
-            </button>
-          )}
-        </div>
-      </section>
-
-      {/* Barra Effetti di Campo attivi (Terreno, Ventoincoda, Barriere, Trappole) */}
-      {(activeBattlefield.terrain !== 'none' ||
-        (activeBattlefield.attackerTailwindRounds ?? 0) > 0 ||
-        (activeBattlefield.defenderTailwindRounds ?? 0) > 0 ||
-        activeBattlefield.attackerScreens.length > 0 ||
-        activeBattlefield.defenderScreens.length > 0 ||
-        activeBattlefield.defenderHazards.length > 0) && (
-        <div
-          aria-label="Effetti di Campo attivi"
-          className="pr-panel-inset flex flex-wrap items-center gap-1.5 px-3.5 py-2 text-[11px]"
-        >
-          <span className="font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
-            Campo:
-          </span>
-          {activeBattlefield.terrain !== 'none' && (
-            <span className="rounded-md border border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-accent-emerald)]/15 px-2 py-0.5 font-semibold text-[var(--pr-accent-emerald)]">
-              {TERRAIN_LABELS_IT[activeBattlefield.terrain]}
-              {terrainRoundsLeft > 0 ? ` (${terrainRoundsLeft} Rnd)` : ''}
-            </span>
-          )}
-          {(activeBattlefield.attackerTailwindRounds ?? 0) > 0 && (
-            <span className="rounded-md border border-[var(--pr-accent-teal)]/50 bg-[var(--pr-accent-teal)]/15 px-2 py-0.5 font-semibold text-[var(--pr-accent-teal)]">
-              🍃 Ventoincoda Att. ({activeBattlefield.attackerTailwindRounds} Rnd)
-            </span>
-          )}
-          {(activeBattlefield.defenderTailwindRounds ?? 0) > 0 && (
-            <span className="rounded-md border border-[var(--pr-accent-teal)]/50 bg-[var(--pr-accent-teal)]/15 px-2 py-0.5 font-semibold text-[var(--pr-accent-teal)]">
-              🍃 Ventoincoda Dif. ({activeBattlefield.defenderTailwindRounds} Rnd)
-            </span>
-          )}
-          {activeBattlefield.attackerScreens.map((sc) => (
-            <span
-              key={`bar-atk-sc-${sc}`}
-              className="rounded-md border border-[var(--pr-accent-emerald)]/40 bg-[var(--pr-accent-emerald)]/10 px-2 py-0.5 font-semibold text-[var(--pr-accent-emerald)]"
-            >
-              Att: {SCREEN_LABELS_IT[sc]}
-            </span>
-          ))}
-          {activeBattlefield.defenderScreens.map((sc) => (
-            <span
-              key={`bar-def-sc-${sc}`}
-              className="rounded-md border border-[var(--pr-accent-sky)]/40 bg-[var(--pr-accent-sky)]/10 px-2 py-0.5 font-semibold text-[var(--pr-accent-sky)]"
-            >
-              Dif: {SCREEN_LABELS_IT[sc]}
-            </span>
-          ))}
-          {activeBattlefield.defenderHazards.map((hz) => (
-            <span
-              key={`bar-def-hz-${hz}`}
-              className="rounded-md border border-[var(--pr-accent-gold)]/40 bg-[var(--pr-accent-gold)]/10 px-2 py-0.5 font-semibold text-[var(--pr-accent-gold)]"
-            >
-              {HAZARD_LABELS_IT[hz]}
-            </span>
-          ))}
-        </div>
-      )}
-
       {/* Toast 1-clic Abilità d'Ingresso (Blocco 2.2-D & 2.4-C Multi-Nemico) */}
       {pendingEntryAbilities.length > 0 && (
         <section
