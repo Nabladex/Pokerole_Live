@@ -525,6 +525,17 @@ interface GameStoreState {
 
   setArenaAttacker: (instanceId: string | null) => void;
   setArenaDefender: (instanceId: string | null) => void;
+  switchArenaActiveSlots: (params: {
+    attackerId: string | null;
+    defenderId?: string | null;
+    attackerModifiers?: StatModifiers;
+    attackerModifierChannels?: DetailedStatModifiers;
+    defenderModifiers?: StatModifiers;
+    defenderModifierChannels?: DetailedStatModifiers;
+    modifiersByRefId?: Record<string, StatModifiers>;
+    modifierChannelsByRefId?: Record<string, DetailedStatModifiers>;
+    turnTracker?: TurnTrackerState;
+  }) => void;
   swapArenaCombatants: () => void;
   sendPokemonToArenaAsAttacker: (instanceId: string) => void;
   sendWildToArenaAsDefender: (pokemon: PokemonInstance) => void;
@@ -1525,6 +1536,112 @@ export const useGameStore = create<GameStoreState>()(
               defenderModifiers: {},
               defenderModifierChannels: {},
               defenderActionNumber: 1,
+            },
+          };
+        }),
+
+      switchArenaActiveSlots: (params) =>
+        set((state) => {
+          const normalizePair = (
+            modifiers: StatModifiers | undefined,
+            channels?: DetailedStatModifiers,
+          ): {
+            modifiers: StatModifiers;
+            channels: DetailedStatModifiers;
+          } => {
+            const nextModifiers: StatModifiers = {};
+            const nextChannels: DetailedStatModifiers = {};
+            if (modifiers) {
+              for (const [rawKey, rawValue] of Object.entries(
+                modifiers,
+              ) as Array<[keyof StatModifiers, number | undefined]>) {
+                if (typeof rawValue !== 'number' || !Number.isFinite(rawValue)) {
+                  continue;
+                }
+                const clamped = Math.min(3, Math.max(-3, rawValue));
+                nextModifiers[rawKey] = clamped;
+                const existingCh = channels?.[rawKey];
+                if (
+                  existingCh &&
+                  typeof existingCh.buff === 'number' &&
+                  Number.isFinite(existingCh.buff) &&
+                  typeof existingCh.debuff === 'number' &&
+                  Number.isFinite(existingCh.debuff)
+                ) {
+                  nextChannels[rawKey] = {
+                    buff: Math.min(3, Math.max(0, existingCh.buff)),
+                    debuff: Math.min(3, Math.max(0, existingCh.debuff)),
+                  };
+                } else {
+                  nextChannels[rawKey] = {
+                    buff: Math.max(0, clamped),
+                    debuff: Math.max(0, -clamped),
+                  };
+                }
+              }
+            }
+            return { modifiers: nextModifiers, channels: nextChannels };
+          };
+
+          const normalizedAtk = normalizePair(
+            params.attackerModifiers,
+            params.attackerModifierChannels,
+          );
+          const normalizedDef =
+            params.defenderId !== undefined
+              ? normalizePair(
+                  params.defenderModifiers,
+                  params.defenderModifierChannels,
+                )
+              : null;
+
+          let nextModsByRef: Record<string, StatModifiers> | undefined;
+          let nextChByRef: Record<string, DetailedStatModifiers> | undefined;
+          if (params.modifiersByRefId !== undefined) {
+            nextModsByRef = {};
+            nextChByRef = {};
+            for (const [refId, mods] of Object.entries(
+              params.modifiersByRefId,
+            )) {
+              const norm = normalizePair(
+                mods,
+                params.modifierChannelsByRefId?.[refId],
+              );
+              nextModsByRef[refId] = norm.modifiers;
+              nextChByRef[refId] = norm.channels;
+            }
+          } else if (params.modifierChannelsByRefId !== undefined) {
+            nextChByRef = params.modifierChannelsByRefId;
+          }
+
+          return {
+            arena: {
+              ...state.arena,
+              ...(params.attackerId !== null ||
+              (params.defenderId !== undefined && params.defenderId !== null)
+                ? { battleStatus: 'active' as const }
+                : {}),
+              attackerId: params.attackerId,
+              attackerModifiers: normalizedAtk.modifiers,
+              attackerModifierChannels: normalizedAtk.channels,
+              attackerActionNumber: 1,
+              ...(params.defenderId !== undefined && normalizedDef
+                ? {
+                    defenderId: params.defenderId,
+                    defenderModifiers: normalizedDef.modifiers,
+                    defenderModifierChannels: normalizedDef.channels,
+                    defenderActionNumber: 1,
+                  }
+                : {}),
+              ...(nextModsByRef !== undefined
+                ? { modifiersByRefId: nextModsByRef }
+                : {}),
+              ...(nextChByRef !== undefined
+                ? { modifierChannelsByRefId: nextChByRef }
+                : {}),
+              ...(params.turnTracker !== undefined
+                ? { turnTracker: params.turnTracker }
+                : {}),
             },
           };
         }),

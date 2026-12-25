@@ -17,6 +17,7 @@ import type {
   CombatLogEntry,
   ContestState,
   DefenseRuleMode,
+  DetailedStatModifiers,
   ExtendedCheckContribution,
   ExtendedCheckState,
   GroupRestMode,
@@ -247,6 +248,18 @@ export function applyRemotePlayerSnapshotToGameStore(
   });
 }
 
+export interface SwitchRoomArenaSlotsParams {
+  attackerId: string | null;
+  defenderId?: string | null;
+  attackerModifiers?: StatModifiers;
+  attackerModifierChannels?: DetailedStatModifiers;
+  defenderModifiers?: StatModifiers;
+  defenderModifierChannels?: DetailedStatModifiers;
+  modifiersByRefId?: Record<string, StatModifiers>;
+  modifierChannelsByRefId?: Record<string, DetailedStatModifiers>;
+  turnTracker?: TurnTrackerState;
+}
+
 export interface RoomStoreState {
   playerId: string;
   savedRoomCode: string | null;
@@ -290,6 +303,9 @@ export interface RoomStoreState {
 
   setRoomAttacker: (refId: string | null) => Promise<boolean>;
   setRoomDefender: (refId: string | null) => Promise<boolean>;
+  switchRoomArenaSlots: (
+    params: SwitchRoomArenaSlotsParams,
+  ) => Promise<boolean>;
   swapRoomCombatants: () => Promise<void>;
   setRoomActionNumber: (
     side: 'attacker' | 'defender',
@@ -299,6 +315,11 @@ export interface RoomStoreState {
     side: 'attacker' | 'defender',
     key: keyof StatModifiers,
     value: number,
+  ) => Promise<void>;
+  setRoomModifiersBatch: (
+    side: 'attacker' | 'defender',
+    modifiers: StatModifiers,
+    channels?: DetailedStatModifiers,
   ) => Promise<void>;
   applyRoomMoveStatChange: (
     side: 'attacker' | 'defender',
@@ -1144,9 +1165,14 @@ export const useRoomStore = create<RoomStoreState>()(
         updateRoomPokemon: delegateAsync('updateRoomPokemon', false),
         setRoomAttacker: delegateAsync('setRoomAttacker', false),
         setRoomDefender: delegateAsync('setRoomDefender', false),
+        switchRoomArenaSlots: delegateAsync('switchRoomArenaSlots', false),
         swapRoomCombatants: delegateAsync('swapRoomCombatants', undefined),
         setRoomActionNumber: delegateAsync('setRoomActionNumber', undefined),
         setRoomModifier: delegateAsync('setRoomModifier', undefined),
+        setRoomModifiersBatch: delegateAsync(
+          'setRoomModifiersBatch',
+          undefined,
+        ),
         applyRoomMoveStatChange: delegateAsync('applyRoomMoveStatChange', {
           changed: false,
           netValue: 0,

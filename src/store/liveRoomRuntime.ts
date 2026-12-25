@@ -6,11 +6,13 @@ import {
 import type {
   ArenaState,
   BattlefieldState,
+  DetailedStatModifiers,
   MapToken,
   MasterBattleOptions,
   PendingEntryAbilityPrompt,
   PendingReactionPrompt,
   PokemonInstance,
+  StatModifiers,
 } from '../types';
 import { useGameStore } from './useGameStore';
 import {
@@ -1959,6 +1961,45 @@ async function runRoomMutation(
 }
 
 
+function normalizeStatModifiersAndChannels(
+  modifiers: StatModifiers | undefined,
+  channels?: DetailedStatModifiers,
+): {
+  modifiers: StatModifiers;
+  channels: DetailedStatModifiers;
+} {
+  const nextModifiers: StatModifiers = {};
+  const nextChannels: DetailedStatModifiers = {};
+  if (modifiers) {
+    for (const [rawKey, rawValue] of Object.entries(modifiers) as Array<
+      [keyof StatModifiers, number | undefined]
+    >) {
+      if (typeof rawValue !== 'number' || !Number.isFinite(rawValue)) continue;
+      const clamped = Math.min(3, Math.max(-3, rawValue));
+      nextModifiers[rawKey] = clamped;
+      const existingChannel = channels?.[rawKey];
+      if (
+        existingChannel &&
+        typeof existingChannel.buff === 'number' &&
+        Number.isFinite(existingChannel.buff) &&
+        typeof existingChannel.debuff === 'number' &&
+        Number.isFinite(existingChannel.debuff)
+      ) {
+        nextChannels[rawKey] = {
+          buff: Math.min(3, Math.max(0, existingChannel.buff)),
+          debuff: Math.min(3, Math.max(0, existingChannel.debuff)),
+        };
+      } else {
+        nextChannels[rawKey] = {
+          buff: Math.max(0, clamped),
+          debuff: Math.max(0, -clamped),
+        };
+      }
+    }
+  }
+  return { modifiers: nextModifiers, channels: nextChannels };
+}
+
 export type LiveRoomRuntimeActions = Omit<
   RoomStoreState,
   | 'playerId'
@@ -2582,6 +2623,116 @@ export function createLiveRoomRuntimeActions(
         });
       },
 
+      switchRoomArenaSlots: async (params) => {
+        const state = get();
+        if (!state.roomCode) return false;
+        const defenderChanged =
+          params.defenderId !== undefined &&
+          params.defenderId !== state.roomDoc?.arena?.defenderId;
+        if (state.role !== 'master') {
+          if (state.roomDoc?.arena?.battleStatus !== 'active') {
+            set({ errorMessage: MASTER_ONLY_ERROR });
+            return false;
+          }
+          if (!isPokemonOwnedByPlayer(state, params.attackerId)) {
+            set({ errorMessage: OWNERSHIP_ONLY_ERROR });
+            return false;
+          }
+          if (
+            defenderChanged &&
+            !isPokemonOwnedByPlayer(state, params.defenderId ?? null)
+          ) {
+            set({ errorMessage: OWNERSHIP_ONLY_ERROR });
+            return false;
+          }
+          return runRoomMutation(get, set, async (roomCode) => {
+            const atkRes = await submitRoomIntent(roomCode, {
+              kind: 'arena_set_attacker',
+              playerId: state.playerId,
+              payload: { refId: params.attackerId },
+            });
+            if (!atkRes.ok) {
+              throw new Error(
+                atkRes.reason ?? 'Impossibile impostare l’attaccante.',
+              );
+            }
+            if (defenderChanged) {
+              const defRes = await submitRoomIntent(roomCode, {
+                kind: 'arena_set_defender',
+                playerId: state.playerId,
+                payload: { refId: params.defenderId ?? null },
+              });
+              if (!defRes.ok) {
+                throw new Error(
+                  defRes.reason ?? 'Impossibile impostare il difensore.',
+                );
+              }
+            }
+          });
+        }
+        return runRoomMutation(get, set, async (roomCode) => {
+          const normalizedAtk = normalizeStatModifiersAndChannels(
+            params.attackerModifiers,
+            params.attackerModifierChannels,
+          );
+          const fields: Record<string, unknown> = {
+            ...(params.attackerId !== null ||
+            (params.defenderId !== undefined && params.defenderId !== null)
+              ? { 'arena.battleStatus': 'active' }
+              : {}),
+            'arena.attackerId': params.attackerId,
+            'arena.attackerModifiers': normalizedAtk.modifiers,
+            'arena.attackerModifierChannels': normalizedAtk.channels,
+            'arena.attackerActionNumber': 1,
+            'liveBattle.selectedMoveId': '',
+            'liveBattle.accuracyResult': null,
+            'liveBattle.reactionResult': null,
+            'liveBattle.damageResult': null,
+            'liveBattle.damageApplied': false,
+            'liveBattle.effectsApplied': false,
+            'liveBattle.hitResolved': false,
+          };
+
+          if (params.defenderId !== undefined) {
+            const normalizedDef = normalizeStatModifiersAndChannels(
+              params.defenderModifiers,
+              params.defenderModifierChannels,
+            );
+            fields['arena.defenderId'] = params.defenderId;
+            fields['arena.defenderModifiers'] = normalizedDef.modifiers;
+            fields['arena.defenderModifierChannels'] = normalizedDef.channels;
+            fields['arena.defenderActionNumber'] = 1;
+            fields['liveBattle.captureResult'] = null;
+          }
+
+          if (params.modifiersByRefId !== undefined) {
+            const normalizedModsByRef: Record<string, StatModifiers> = {};
+            const normalizedChByRef: Record<string, DetailedStatModifiers> = {};
+            for (const [refId, mods] of Object.entries(
+              params.modifiersByRefId,
+            )) {
+              const norm = normalizeStatModifiersAndChannels(
+                mods,
+                params.modifierChannelsByRefId?.[refId],
+              );
+              normalizedModsByRef[refId] = norm.modifiers;
+              normalizedChByRef[refId] = norm.channels;
+            }
+            fields['arena.modifiersByRefId'] = normalizedModsByRef;
+            fields['arena.modifierChannelsByRefId'] = normalizedChByRef;
+          } else if (params.modifierChannelsByRefId !== undefined) {
+            fields['arena.modifierChannelsByRefId'] =
+              params.modifierChannelsByRefId;
+          }
+
+          if (params.turnTracker !== undefined) {
+            fields['arena.turnTracker'] = params.turnTracker;
+          }
+
+          await updateRoomFieldsTransaction(roomCode, fields);
+        });
+      },
+
       swapRoomCombatants: async () => {
         const state = get();
         if (!state.roomCode) return;
@@ -2647,6 +2798,28 @@ export function createLiveRoomRuntimeActions(
               buff: Math.max(0, clamped),
               debuff: Math.max(0, -clamped),
             },
+          });
+        });
+      },
+
+      setRoomModifiersBatch: async (side, modifiers, channels) => {
+        const state = get();
+        if (!state.roomCode) return;
+        if (!requireMasterRole(state, set)) return;
+        await runRoomMutation(get, set, async (roomCode) => {
+          const modKey =
+            side === 'attacker' ? 'attackerModifiers' : 'defenderModifiers';
+          const chanKey =
+            side === 'attacker'
+              ? 'attackerModifierChannels'
+              : 'defenderModifierChannels';
+          const normalized = normalizeStatModifiersAndChannels(
+            modifiers,
+            channels,
+          );
+          await updateRoomFieldsTransaction(roomCode, {
+            [`arena.${modKey}`]: normalized.modifiers,
+            [`arena.${chanKey}`]: normalized.channels,
           });
         });
       },

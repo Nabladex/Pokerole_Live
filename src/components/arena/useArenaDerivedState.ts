@@ -114,6 +114,7 @@ export function useArenaDerivedState(data: GameData) {
   const setWeather = useGameStore((s) => s.setWeather);
   const setArenaAttacker = useGameStore((s) => s.setArenaAttacker);
   const setArenaDefender = useGameStore((s) => s.setArenaDefender);
+  const switchArenaActiveSlots = useGameStore((s) => s.switchArenaActiveSlots);
   const swapArenaCombatants = useGameStore((s) => s.swapArenaCombatants);
   const setArenaActionNumber = useGameStore((s) => s.setArenaActionNumber);
   const setArenaModifier = useGameStore((s) => s.setArenaModifier);
@@ -206,9 +207,11 @@ export function useArenaDerivedState(data: GameData) {
   const updateRoomPokemon = useRoomStore((s) => s.updateRoomPokemon);
   const setRoomAttacker = useRoomStore((s) => s.setRoomAttacker);
   const setRoomDefender = useRoomStore((s) => s.setRoomDefender);
+  const switchRoomArenaSlots = useRoomStore((s) => s.switchRoomArenaSlots);
   const swapRoomCombatants = useRoomStore((s) => s.swapRoomCombatants);
   const setRoomActionNumber = useRoomStore((s) => s.setRoomActionNumber);
   const setRoomModifier = useRoomStore((s) => s.setRoomModifier);
+  const setRoomModifiersBatch = useRoomStore((s) => s.setRoomModifiersBatch);
   const applyRoomMoveStatChange = useRoomStore(
     (s) => s.applyRoomMoveStatChange,
   );
@@ -1506,6 +1509,7 @@ export function useArenaDerivedState(data: GameData) {
     setWeather,
     setArenaAttacker,
     setArenaDefender,
+    switchArenaActiveSlots,
     swapArenaCombatants,
     setArenaActionNumber,
     setArenaModifier,
@@ -1552,9 +1556,11 @@ export function useArenaDerivedState(data: GameData) {
     updateRoomPokemon,
     setRoomAttacker,
     setRoomDefender,
+    switchRoomArenaSlots,
     swapRoomCombatants,
     setRoomActionNumber,
     setRoomModifier,
+    setRoomModifiersBatch,
     applyRoomMoveStatChange,
     resetRoomModifiers,
     advanceRoomRound,

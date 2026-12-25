@@ -141,7 +141,6 @@ export function useArenaFieldAndSession({
   derived,
   startBattleRollInitiatives,
   buildTurnCombatantInput,
-  syncTurnTrackerUpdate,
   setLastWildEscapeResult,
   setBallFetchMsg,
   setAddedCaughtMsg,
@@ -149,10 +148,8 @@ export function useArenaFieldAndSession({
   const {
     data,
     trainer,
-    setArenaAttacker,
-    setArenaDefender,
+    switchArenaActiveSlots,
     swapArenaCombatants,
-    setArenaModifier,
     updateArenaBattlefield,
     resetArenaEncounter,
     setArenaBattleFormation,
@@ -163,10 +160,8 @@ export function useArenaFieldAndSession({
     markLocalPokedexSeen,
     roomCode,
     roomPlayers,
-    setRoomAttacker,
-    setRoomDefender,
+    switchRoomArenaSlots,
     swapRoomCombatants,
-    setRoomModifier,
     resetRoomEncounter,
     setRoomBattleFormation,
     enqueueRoomEntryAbilityPrompts,
@@ -641,6 +636,11 @@ export function useArenaFieldAndSession({
     const restoredDefTransform = nextDefId ? (nextTransformsMap[nextDefId] ?? undefined) : undefined;
     const restoredDefRecharge = nextDefId ? Boolean(nextRechargeMap[nextDefId]) : false;
 
+    const defenderChanged = Boolean(nextDefId && nextDefId !== defenderRefId);
+    const shouldIncludeTurnTracker = Boolean(
+      isTrackerAutoCounting && activeTurnTracker.active,
+    );
+
     if (isLive) {
       void updateRoomBattlefield({
         transformsByRefId: nextTransformsMap,
@@ -650,26 +650,23 @@ export function useArenaFieldAndSession({
         attackerMustRecharge: restoredAtkRecharge,
         defenderMustRecharge: restoredDefRecharge,
       });
-      if (isTrackerAutoCounting && activeTurnTracker.active) {
-        syncTurnTrackerUpdate({
-          tracker: activeTurnTracker,
-          attackerId: refId,
-          ...(nextDefId ? { defenderId: nextDefId } : {}),
-        });
-      } else {
-        void setRoomAttacker(refId);
-        if (nextDefId && nextDefId !== defenderRefId) {
-          void setRoomDefender(nextDefId);
-        }
-      }
-      for (const [k, v] of Object.entries(restoredAtkMods)) {
-        if (typeof v === 'number') void setRoomModifier('attacker', k as keyof StatModifiers, v);
-      }
-      if (nextDefId && nextDefId !== defenderRefId) {
-        for (const [k, v] of Object.entries(restoredDefMods)) {
-          if (typeof v === 'number') void setRoomModifier('defender', k as keyof StatModifiers, v);
-        }
-      }
+      void switchRoomArenaSlots({
+        attackerId: refId,
+        attackerModifiers: restoredAtkMods,
+        attackerModifierChannels: restoredAtkCh,
+        ...(defenderChanged
+          ? {
+              defenderId: nextDefId,
+              defenderModifiers: restoredDefMods,
+              defenderModifierChannels: restoredDefCh,
+            }
+          : {}),
+        modifiersByRefId: nextModsMap,
+        modifierChannelsByRefId: nextChMap,
+        ...(shouldIncludeTurnTracker
+          ? { turnTracker: activeTurnTracker }
+          : {}),
+      });
     } else {
       updateArenaBattlefield({
         transformsByRefId: nextTransformsMap,
@@ -679,21 +676,21 @@ export function useArenaFieldAndSession({
         attackerMustRecharge: restoredAtkRecharge,
         defenderMustRecharge: restoredDefRecharge,
       });
-      setArenaAttacker(refId);
-      if (nextDefId && nextDefId !== defenderRefId) {
-        setArenaDefender(nextDefId);
-      }
-      for (const [k, v] of Object.entries(restoredAtkMods)) {
-        if (typeof v === 'number') setArenaModifier('attacker', k as keyof StatModifiers, v);
-      }
-      if (nextDefId && nextDefId !== defenderRefId) {
-        for (const [k, v] of Object.entries(restoredDefMods)) {
-          if (typeof v === 'number') setArenaModifier('defender', k as keyof StatModifiers, v);
-        }
-      }
+      switchArenaActiveSlots({
+        attackerId: refId,
+        attackerModifiers: restoredAtkMods,
+        attackerModifierChannels: restoredAtkCh,
+        ...(defenderChanged
+          ? {
+              defenderId: nextDefId,
+              defenderModifiers: restoredDefMods,
+              defenderModifierChannels: restoredDefCh,
+            }
+          : {}),
+        modifiersByRefId: nextModsMap,
+        modifierChannelsByRefId: nextChMap,
+      });
     }
-    void restoredAtkCh;
-    void restoredDefCh;
   };
 
   const handleToggleManualTarget = (refId: string) => {
