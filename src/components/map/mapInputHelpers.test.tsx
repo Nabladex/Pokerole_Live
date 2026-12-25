@@ -355,3 +355,623 @@ describe('MapCanvas conditional touch-none markup', () => {
     expect(tokenButton?.[0]).not.toContain('touch-none');
   });
 });
+
+interface HookTestElement {
+  type: unknown;
+  props: Record<string, unknown>;
+}
+
+function isHookElement(node: unknown): node is HookTestElement {
+  return (
+    typeof node === 'object' &&
+    node !== null &&
+    'type' in node &&
+    'props' in node &&
+    typeof (node as HookTestElement).props === 'object' &&
+    (node as HookTestElement).props !== null
+  );
+}
+
+function findElement(
+  node: unknown,
+  predicate: (el: HookTestElement) => boolean,
+): HookTestElement | null {
+  if (!node) return null;
+  if (Array.isArray(node)) {
+    for (const child of node) {
+      const found = findElement(child, predicate);
+      if (found) return found;
+    }
+    return null;
+  }
+  if (!isHookElement(node)) return null;
+  if (predicate(node)) return node;
+  return findElement(node.props.children, predicate);
+}
+
+function depsChanged(
+  prev: readonly unknown[] | undefined,
+  next: readonly unknown[] | undefined,
+): boolean {
+  if (!prev || !next || prev.length !== next.length) return true;
+  for (let i = 0; i < prev.length; i++) {
+    if (!Object.is(prev[i], next[i])) return true;
+  }
+  return false;
+}
+
+async function mountMapCanvasHarness(
+  initialProps: Parameters<typeof MapCanvas>[0],
+) {
+  vi.resetModules();
+
+  const states: unknown[] = [];
+  const refs: Array<{ current: unknown }> = [];
+  const memos: Array<{ value: unknown; deps: readonly unknown[] | undefined }> = [];
+  const effects: Array<{
+    deps: readonly unknown[] | undefined;
+    cleanup: (() => void) | void;
+  }> = [];
+  const pendingEffects: Array<{
+    slot: number;
+    fn: () => void | (() => void);
+    deps: readonly unknown[] | undefined;
+  }> = [];
+
+  let stateIdx = 0;
+  let refIdx = 0;
+  let memoIdx = 0;
+  let effectIdx = 0;
+  let stateUpdates = 0;
+  let totalSetStateCalls = 0;
+  let dirty = false;
+
+  const actualReact = await vi.importActual<typeof import('react')>('react');
+
+  vi.doMock('react', () => ({
+    ...actualReact,
+    useId: () => ':test-id:',
+    useState: <T,>(initial: T | (() => T)) => {
+      const slot = stateIdx++;
+      if (slot >= states.length) {
+        states[slot] =
+          typeof initial === 'function' ? (initial as () => T)() : initial;
+      }
+      const setState = (updater: T | ((prev: T) => T)) => {
+        totalSetStateCalls++;
+        const prev = states[slot] as T;
+        const next =
+          typeof updater === 'function'
+            ? (updater as (p: T) => T)(prev)
+            : updater;
+        if (!Object.is(prev, next)) {
+          states[slot] = next;
+          stateUpdates++;
+          dirty = true;
+        }
+      };
+      return [states[slot] as T, setState] as const;
+    },
+    useRef: <T,>(initial: T) => {
+      const slot = refIdx++;
+      if (slot >= refs.length) {
+        refs[slot] = { current: initial };
+      }
+      return refs[slot] as { current: T };
+    },
+    useMemo: <T,>(factory: () => T, deps?: readonly unknown[]) => {
+      const slot = memoIdx++;
+      const prev = memos[slot];
+      if (!prev || depsChanged(prev.deps, deps)) {
+        const value = factory();
+        memos[slot] = { value, deps };
+        return value;
+      }
+      return prev.value as T;
+    },
+    useCallback: <T extends (...args: never[]) => unknown>(
+      fn: T,
+      deps?: readonly unknown[],
+    ) => {
+      const slot = memoIdx++;
+      const prev = memos[slot];
+      if (!prev || depsChanged(prev.deps, deps)) {
+        memos[slot] = { value: fn, deps };
+        return fn;
+      }
+      return prev.value as T;
+    },
+    useEffect: (fn: () => void | (() => void), deps?: readonly unknown[]) => {
+      const slot = effectIdx++;
+      pendingEffects.push({ slot, fn, deps });
+    },
+  }));
+
+  const { MapCanvas: MockedMapCanvas } = await import('./MapCanvas');
+  const { MapPresetSvg: MockedMapPresetSvg } = await import('./MapPresetSvg');
+  const rawFn = (
+    MockedMapCanvas as unknown as {
+      $$typeof?: symbol;
+      type: (props: Parameters<typeof MapCanvas>[0]) => HookTestElement;
+    }
+  ).type;
+
+  const rafQueue = new Map<number, FrameRequestCallback>();
+  let nextRafId = 1;
+  const requestAnimationFrameSpy = vi.fn((cb: FrameRequestCallback) => {
+    const id = nextRafId++;
+    rafQueue.set(id, cb);
+    return id;
+  });
+  const cancelAnimationFrameSpy = vi.fn((id: number) => {
+    rafQueue.delete(id);
+  });
+
+  const prevWindow = globalThis.window;
+  Object.defineProperty(globalThis, 'window', {
+    configurable: true,
+    writable: true,
+    value: {
+      requestAnimationFrame: requestAnimationFrameSpy,
+      cancelAnimationFrame: cancelAnimationFrameSpy,
+      setTimeout: globalThis.setTimeout.bind(globalThis),
+      clearTimeout: globalThis.clearTimeout.bind(globalThis),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    },
+  });
+
+  const getBoundingClientRectSpy = vi.fn(
+    () =>
+      ({
+        left: 0,
+        top: 0,
+        width: 320,
+        height: 240,
+        right: 320,
+        bottom: 240,
+        x: 0,
+        y: 0,
+        toJSON: () => ({}),
+      }) as DOMRect,
+  );
+
+  const mockBoardEl = {
+    getBoundingClientRect: getBoundingClientRectSpy,
+    setPointerCapture: vi.fn(),
+    hasPointerCapture: vi.fn(() => true),
+    releasePointerCapture: vi.fn(),
+  } as unknown as HTMLDivElement;
+
+  let currentProps = initialProps;
+  let tree: HookTestElement;
+
+  const flushEffects = () => {
+    while (pendingEffects.length > 0) {
+      const item = pendingEffects.shift()!;
+      const prev = effects[item.slot];
+      if (!prev || depsChanged(prev.deps, item.deps)) {
+        if (prev?.cleanup) prev.cleanup();
+        const cleanup = item.fn();
+        effects[item.slot] = { deps: item.deps, cleanup };
+      }
+    }
+  };
+
+  const render = (nextProps: Parameters<typeof MapCanvas>[0] = currentProps) => {
+    currentProps = nextProps;
+    stateIdx = 0;
+    refIdx = 0;
+    memoIdx = 0;
+    effectIdx = 0;
+    dirty = false;
+    tree = rawFn(currentProps);
+    const board = findElement(tree, (el) => el.props.role === 'application');
+    if (board && board.props.ref && typeof board.props.ref === 'object') {
+      (board.props.ref as { current: HTMLDivElement | null }).current = mockBoardEl;
+    }
+    flushEffects();
+    return tree;
+  };
+
+  const renderUntilSettled = (
+    nextProps: Parameters<typeof MapCanvas>[0] = currentProps,
+  ) => {
+    render(nextProps);
+    let guard = 0;
+    while (dirty && guard < 10) {
+      render(currentProps);
+      guard++;
+    }
+    return tree;
+  };
+
+  renderUntilSettled(initialProps);
+
+  const getBoard = () => {
+    const board = findElement(tree, (el) => el.props.role === 'application');
+    if (!board) throw new Error('Board element not found');
+    return board;
+  };
+
+  const makePointerEvent = (overrides: {
+    clientX: number;
+    clientY: number;
+    pointerId?: number;
+    button?: number;
+    pointerType?: string;
+  }) =>
+    ({
+      clientX: overrides.clientX,
+      clientY: overrides.clientY,
+      pointerId: overrides.pointerId ?? 1,
+      button: overrides.button ?? 0,
+      pointerType: overrides.pointerType ?? 'mouse',
+      currentTarget: mockBoardEl,
+      preventDefault: vi.fn(),
+      stopPropagation: vi.fn(),
+    }) as unknown as React.PointerEvent<HTMLDivElement>;
+
+  const dispatchPointer = (
+    handlerName:
+      | 'onPointerDown'
+      | 'onPointerMove'
+      | 'onPointerUp'
+      | 'onPointerCancel',
+    coords: {
+      clientX: number;
+      clientY: number;
+      pointerId?: number;
+      button?: number;
+    },
+  ) => {
+    const board = getBoard();
+    const handler = board.props[handlerName] as (
+      e: React.PointerEvent<HTMLDivElement>,
+    ) => void;
+    handler(makePointerEvent(coords));
+    if (dirty) renderUntilSettled();
+  };
+
+  const flushNextRaf = () => {
+    const entries = Array.from(rafQueue.entries());
+    rafQueue.clear();
+    for (const [, cb] of entries) {
+      cb(16);
+    }
+    if (dirty) renderUntilSettled();
+  };
+
+  const unmount = () => {
+    for (const effect of effects) {
+      if (effect?.cleanup) effect.cleanup();
+    }
+    Object.defineProperty(globalThis, 'window', {
+      configurable: true,
+      writable: true,
+      value: prevWindow,
+    });
+    vi.doUnmock('react');
+    vi.resetModules();
+  };
+
+  return {
+    MockedMapCanvas,
+    MockedMapPresetSvg,
+    getTree: () => tree,
+    getBoard,
+    rerender: renderUntilSettled,
+    dispatchPointer,
+    flushNextRaf,
+    getPendingRafCount: () => rafQueue.size,
+    getBoundingClientRectSpy,
+    requestAnimationFrameSpy,
+    cancelAnimationFrameSpy,
+    getStateUpdates: () => stateUpdates,
+    getTotalSetStateCalls: () => totalSetStateCalls,
+    resetCounters: () => {
+      stateUpdates = 0;
+      totalSetStateCalls = 0;
+      getBoundingClientRectSpy.mockClear();
+      requestAnimationFrameSpy.mockClear();
+      cancelAnimationFrameSpy.mockClear();
+    },
+    unmount,
+  };
+}
+
+function makeDefaultCanvasProps(
+  overrides: Partial<Parameters<typeof MapCanvas>[0]> = {},
+): Parameters<typeof MapCanvas>[0] {
+  return {
+    scene: makeScene({
+      gridCols: 32,
+      gridRows: 24,
+      showGrid: true,
+      terrain: { '0_0': 'tree', '5_5': 'rock' },
+      fogEnabled: true,
+      fogCells: ['1_1', '2_2', '3_3'],
+    }),
+    isMaster: true,
+    isRoomLive: false,
+    currentPlayerId: 'player_1',
+    activeTool: 'select',
+    activeTerrainBrush: 'tree',
+    fogBrushMode: 'cover',
+    selectedTokenId: null,
+    onSelectToken: vi.fn(),
+    onMoveToken: vi.fn(),
+    onClickHotspot: vi.fn(),
+    onCreateHotspotAt: vi.fn(),
+    onToggleTerrainCell: vi.fn(),
+    onToggleFogCell: vi.fn(),
+    onSendPing: vi.fn(),
+    onToggleGrid: vi.fn(),
+    ...overrides,
+  };
+}
+
+describe('MapCanvas pointermove gating, rAF ruler throttling, and layer memoization', () => {
+  it('does not call getBoundingClientRect() on 100 idle pointermove events across non-tracking modes', async () => {
+    const idleTools = ['select', 'ping', 'hotspot', 'terrain', 'fog', 'ruler'] as const;
+
+    for (const tool of idleTools) {
+      const h = await mountMapCanvasHarness(
+        makeDefaultCanvasProps({ activeTool: tool }),
+      );
+      try {
+        h.resetCounters();
+        for (let i = 0; i < 100; i++) {
+          h.dispatchPointer('onPointerMove', {
+            clientX: 10 + (i % 50),
+            clientY: 10 + (i % 50),
+          });
+        }
+        expect(h.getBoundingClientRectSpy).toHaveBeenCalledTimes(0);
+        expect(h.getStateUpdates()).toBe(0);
+      } finally {
+        h.unmount();
+      }
+    }
+  });
+
+  it('skips redundant state updates on 100 repeated same-cell AoE pointermove events', async () => {
+    const h = await mountMapCanvasHarness(
+      makeDefaultCanvasProps({ activeTool: 'aoe' }),
+    );
+    try {
+      h.resetCounters();
+      // Board is 320x240 with 32x24 grid -> each cell is 10x10 px.
+      // Cell (5, 4) spans x in [50, 60), y in [40, 50).
+      for (let i = 0; i < 100; i++) {
+        h.dispatchPointer('onPointerMove', {
+          clientX: 52 + (i % 5),
+          clientY: 42 + (i % 5),
+        });
+      }
+      // Only the first move entering cell (5, 4) commits a state update
+      expect(h.getStateUpdates()).toBe(1);
+
+      // Moving into a different cell (6, 4) triggers one new state update
+      h.dispatchPointer('onPointerMove', { clientX: 65, clientY: 45 });
+      expect(h.getStateUpdates()).toBe(2);
+    } finally {
+      h.unmount();
+    }
+  });
+
+  it('batches ruler pointermove updates into a single requestAnimationFrame and cancels pending rAF on pointerup, pointercancel, clear, anchored click, scene change, tool change, and unmount', async () => {
+    // 1. Batching within one frame + exact lock on pointerup without stale overwrite
+    {
+      const h = await mountMapCanvasHarness(
+        makeDefaultCanvasProps({ activeTool: 'ruler' }),
+      );
+      try {
+        h.dispatchPointer('onPointerDown', { clientX: 20, clientY: 20 });
+        h.resetCounters();
+
+        // 10 rapid moves within the same frame -> only 1 rAF scheduled, 0 state updates until flush
+        for (let i = 1; i <= 10; i++) {
+          h.dispatchPointer('onPointerMove', {
+            clientX: 20 + i * 10,
+            clientY: 20 + i * 5,
+          });
+        }
+        expect(h.requestAnimationFrameSpy).toHaveBeenCalledTimes(1);
+        expect(h.getStateUpdates()).toBe(0);
+
+        h.flushNextRaf();
+        expect(h.getStateUpdates()).toBe(1);
+        const lineAfterFlush = findElement(h.getTree(), (el) => el.type === 'line');
+        expect(lineAfterFlush?.props.x2).toBeCloseTo((120 / 320) * 100, 2);
+        expect(lineAfterFlush?.props.y2).toBeCloseTo((70 / 240) * 100, 2);
+
+        // Queue another move, then pointerup before rAF fires -> rAF cancelled and locked at pointerup coords
+        h.dispatchPointer('onPointerMove', { clientX: 160, clientY: 120 });
+        expect(h.getPendingRafCount()).toBe(1);
+        h.dispatchPointer('onPointerUp', { clientX: 200, clientY: 150 });
+        expect(h.cancelAnimationFrameSpy).toHaveBeenCalledTimes(1);
+        expect(h.getPendingRafCount()).toBe(0);
+
+        const lockedLine = findElement(h.getTree(), (el) => el.type === 'line');
+        expect(lockedLine?.props.x2).toBeCloseTo((200 / 320) * 100, 2);
+        expect(lockedLine?.props.y2).toBeCloseTo((150 / 240) * 100, 2);
+
+        // Idle hover after ruler is locked must not call getBoundingClientRect
+        h.resetCounters();
+        h.dispatchPointer('onPointerMove', { clientX: 250, clientY: 180 });
+        expect(h.getBoundingClientRectSpy).toHaveBeenCalledTimes(0);
+      } finally {
+        h.unmount();
+      }
+    }
+
+    // 2. Cancel on pointercancel
+    {
+      const h = await mountMapCanvasHarness(
+        makeDefaultCanvasProps({ activeTool: 'ruler' }),
+      );
+      try {
+        h.dispatchPointer('onPointerDown', { clientX: 20, clientY: 20 });
+        h.dispatchPointer('onPointerMove', { clientX: 80, clientY: 80 });
+        expect(h.getPendingRafCount()).toBe(1);
+        h.dispatchPointer('onPointerCancel', { clientX: 80, clientY: 80 });
+        expect(h.cancelAnimationFrameSpy).toHaveBeenCalledTimes(1);
+        expect(h.getPendingRafCount()).toBe(0);
+        expect(findElement(h.getTree(), (el) => el.type === 'line')).toBeNull();
+      } finally {
+        h.unmount();
+      }
+    }
+
+    // 3. Cancel on clearRuler button click
+    {
+      const h = await mountMapCanvasHarness(
+        makeDefaultCanvasProps({ activeTool: 'ruler' }),
+      );
+      try {
+        h.dispatchPointer('onPointerDown', { clientX: 20, clientY: 20 });
+        h.dispatchPointer('onPointerMove', { clientX: 80, clientY: 80 });
+        expect(h.getPendingRafCount()).toBe(1);
+        const clearBtn = findElement(
+          h.getTree(),
+          (el) => el.props['aria-label'] === 'Cancella misurazione righello',
+        );
+        expect(clearBtn).toBeTruthy();
+        (clearBtn!.props.onClick as () => void)();
+        expect(h.cancelAnimationFrameSpy).toHaveBeenCalledTimes(1);
+        expect(h.getPendingRafCount()).toBe(0);
+      } finally {
+        h.unmount();
+      }
+    }
+
+    // 4. Cancel on anchored second click (pointerdown)
+    {
+      const h = await mountMapCanvasHarness(
+        makeDefaultCanvasProps({ activeTool: 'ruler' }),
+      );
+      try {
+        // Short click anchors ruler
+        h.dispatchPointer('onPointerDown', { clientX: 20, clientY: 20 });
+        h.dispatchPointer('onPointerUp', { clientX: 20, clientY: 20 });
+        h.resetCounters();
+        // Hover in anchored mode queues rAF
+        h.dispatchPointer('onPointerMove', { clientX: 100, clientY: 100 });
+        expect(h.getPendingRafCount()).toBe(1);
+        // Second click cancels queued rAF and locks at exact click coords
+        h.dispatchPointer('onPointerDown', { clientX: 160, clientY: 120 });
+        expect(h.cancelAnimationFrameSpy).toHaveBeenCalledTimes(1);
+        expect(h.getPendingRafCount()).toBe(0);
+        const lockedLine = findElement(h.getTree(), (el) => el.type === 'line');
+        expect(lockedLine?.props.x2).toBeCloseTo((160 / 320) * 100, 4);
+        expect(lockedLine?.props.y2).toBeCloseTo((120 / 240) * 100, 4);
+      } finally {
+        h.unmount();
+      }
+    }
+
+    // 5. Cancel on scene change
+    {
+      const baseProps = makeDefaultCanvasProps({ activeTool: 'ruler' });
+      const h = await mountMapCanvasHarness(baseProps);
+      try {
+        h.dispatchPointer('onPointerDown', { clientX: 20, clientY: 20 });
+        h.dispatchPointer('onPointerMove', { clientX: 80, clientY: 80 });
+        expect(h.getPendingRafCount()).toBe(1);
+        h.rerender({
+          ...baseProps,
+          scene: makeScene({ id: 'map_scene_2', gridCols: 32, gridRows: 24 }),
+        });
+        expect(h.cancelAnimationFrameSpy).toHaveBeenCalledTimes(1);
+        expect(h.getPendingRafCount()).toBe(0);
+      } finally {
+        h.unmount();
+      }
+    }
+
+    // 6. Cancel on tool change
+    {
+      const baseProps = makeDefaultCanvasProps({ activeTool: 'ruler' });
+      const h = await mountMapCanvasHarness(baseProps);
+      try {
+        h.dispatchPointer('onPointerDown', { clientX: 20, clientY: 20 });
+        h.dispatchPointer('onPointerMove', { clientX: 80, clientY: 80 });
+        expect(h.getPendingRafCount()).toBe(1);
+        h.rerender({ ...baseProps, activeTool: 'select' });
+        expect(h.cancelAnimationFrameSpy).toHaveBeenCalledTimes(1);
+        expect(h.getPendingRafCount()).toBe(0);
+      } finally {
+        h.unmount();
+      }
+    }
+
+    // 7. Cancel on unmount
+    {
+      const h = await mountMapCanvasHarness(
+        makeDefaultCanvasProps({ activeTool: 'ruler' }),
+      );
+      h.dispatchPointer('onPointerDown', { clientX: 20, clientY: 20 });
+      h.dispatchPointer('onPointerMove', { clientX: 80, clientY: 80 });
+      expect(h.getPendingRafCount()).toBe(1);
+      h.unmount();
+      expect(h.cancelAnimationFrameSpy).toHaveBeenCalledTimes(1);
+      expect(h.getPendingRafCount()).toBe(0);
+    }
+  });
+
+  it('memoizes MapCanvas, MapPresetSvg, and static grid/terrain/fog layers across ruler updates on a 32x24 grid', async () => {
+    const h = await mountMapCanvasHarness(
+      makeDefaultCanvasProps({ activeTool: 'ruler' }),
+    );
+    try {
+      expect(
+        (h.MockedMapCanvas as unknown as { $$typeof?: symbol }).$$typeof,
+      ).toBe(Symbol.for('react.memo'));
+      expect(
+        (h.MockedMapPresetSvg as unknown as { $$typeof?: symbol }).$$typeof,
+      ).toBe(Symbol.for('react.memo'));
+
+      const getBoardLayers = () => {
+        const board = h.getBoard();
+        const children = board.props.children as unknown[];
+        // children[0] = background (MapPresetSvg), [1] = gridOverlay, [2] = terrainLayer, [7] = fogLayer
+        const gridEl = children.find(
+          (c) =>
+            isHookElement(c) &&
+            typeof c.props.className === 'string' &&
+            c.props.className.includes('absolute inset-0 grid'),
+        );
+        const terrainEl = children.find(
+          (c) =>
+            isHookElement(c) &&
+            c.props.className === 'pointer-events-none absolute inset-0',
+        );
+        const fogEl = children.find(
+          (c) =>
+            isHookElement(c) &&
+            c.props.className === 'pointer-events-none absolute inset-0 z-30',
+        );
+        return { gridEl, terrainEl, fogEl };
+      };
+
+      const before = getBoardLayers();
+      expect(before.gridEl).toBeTruthy();
+      expect(before.terrainEl).toBeTruthy();
+      expect(before.fogEl).toBeTruthy();
+
+      // Trigger ruler drag + rAF flush to force MapCanvas re-render
+      h.dispatchPointer('onPointerDown', { clientX: 20, clientY: 20 });
+      h.dispatchPointer('onPointerMove', { clientX: 140, clientY: 100 });
+      h.flushNextRaf();
+
+      const after = getBoardLayers();
+      // Static layers must keep identical object references across ruler updates
+      expect(after.gridEl).toBe(before.gridEl);
+      expect(after.terrainEl).toBe(before.terrainEl);
+      expect(after.fogEl).toBe(before.fogEl);
+    } finally {
+      h.unmount();
+    }
+  });
+});
