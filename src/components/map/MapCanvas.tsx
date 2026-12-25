@@ -45,6 +45,13 @@ import {
   type RulerCoords,
   type RulerPhase,
 } from './mapAccessibilityHelpers';
+import {
+  computeNextZoom,
+  shouldActivateSpacePan,
+  shouldPreventViewportContextMenu,
+  shouldTokenUseTouchNone,
+  shouldUpdateRulerOnPointerMove,
+} from './mapInputHelpers';
 import { MapPresetSvg } from './MapPresetSvg';
 import { MapToggleButton } from './MapToggleButton';
 import {
@@ -171,6 +178,10 @@ export function MapCanvas({
     startScrollLeft: number;
     startScrollTop: number;
   } | null>(null);
+  const suppressContextMenuRef = useRef(false);
+  const spacePressedRef = useRef(false);
+  const lastInputWasPointerRef = useRef(false);
+  const pointerFocusedButtonRef = useRef<EventTarget | null>(null);
   const dragRef = useRef<{
     id: string;
     pointerId: number;
@@ -305,36 +316,82 @@ export function MapCanvas({
   }, [pendingPositions, scene.tokens]);
 
   useEffect(() => {
+    const onPointerDownCapture = (e: PointerEvent) => {
+      lastInputWasPointerRef.current = true;
+      const btn =
+        e.target instanceof Element ? e.target.closest('button') : null;
+      pointerFocusedButtonRef.current = btn;
+    };
+    const onFocusIn = (e: FocusEvent) => {
+      if (
+        lastInputWasPointerRef.current &&
+        e.target instanceof HTMLButtonElement
+      ) {
+        pointerFocusedButtonRef.current = e.target;
+      } else {
+        pointerFocusedButtonRef.current = null;
+      }
+    };
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.code !== 'Space' || e.defaultPrevented) return;
+      if (e.code !== 'Space') {
+        lastInputWasPointerRef.current = false;
+        if (e.key === 'Tab') {
+          pointerFocusedButtonRef.current = null;
+        }
+        return;
+      }
+      if (e.defaultPrevented) return;
       const target = e.target as HTMLElement | null;
       if (
-        target &&
-        (target.tagName === 'INPUT' ||
-          target.tagName === 'TEXTAREA' ||
-          target.tagName === 'SELECT' ||
-          target.tagName === 'BUTTON' ||
-          target.isContentEditable ||
-          target === boardRef.current ||
-          Boolean(target.closest('[role="application"]')))
+        !shouldActivateSpacePan(
+          target,
+          boardRef.current,
+          pointerFocusedButtonRef.current,
+        )
       ) {
         return;
       }
       e.preventDefault();
+      spacePressedRef.current = true;
       setSpacePressed(true);
     };
     const onKeyUp = (e: KeyboardEvent) => {
-      if (e.code === 'Space') setSpacePressed(false);
+      if (e.code !== 'Space') return;
+      if (spacePressedRef.current) {
+        e.preventDefault();
+      }
+      spacePressedRef.current = false;
+      setSpacePressed(false);
     };
-    const onBlur = () => setSpacePressed(false);
+    const onBlur = () => {
+      spacePressedRef.current = false;
+      pointerFocusedButtonRef.current = null;
+      setSpacePressed(false);
+    };
+    window.addEventListener('pointerdown', onPointerDownCapture, true);
+    window.addEventListener('focusin', onFocusIn, true);
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
     window.addEventListener('blur', onBlur);
     return () => {
+      window.removeEventListener('pointerdown', onPointerDownCapture, true);
+      window.removeEventListener('focusin', onFocusIn, true);
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('blur', onBlur);
     };
+  }, []);
+
+  useEffect(() => {
+    const vp = viewportRef.current;
+    if (!vp) return;
+    const onWheel = (e: WheelEvent) => {
+      if (!e.ctrlKey && !e.metaKey) return;
+      e.preventDefault();
+      setZoom((z) => computeNextZoom(z, e.deltaY));
+    };
+    vp.addEventListener('wheel', onWheel, { passive: false });
+    return () => vp.removeEventListener('wheel', onWheel);
   }, []);
 
   useEffect(() => {
@@ -417,6 +474,9 @@ export function MapCanvas({
   const startViewportPan = (e: React.PointerEvent<HTMLElement>) => {
     const vp = viewportRef.current;
     if (!vp) return;
+    if (e.button === 2) {
+      suppressContextMenuRef.current = true;
+    }
     panRef.current = {
       pointerId: e.pointerId,
       startX: e.clientX,
@@ -446,13 +506,6 @@ export function MapCanvas({
     if (!pan || e.pointerId !== pan.pointerId) return;
     panRef.current = null;
     setIsPanning(false);
-  };
-
-  const handleViewportWheel = (e: React.WheelEvent<HTMLDivElement>) => {
-    if (!e.ctrlKey && !e.metaKey) return;
-    e.preventDefault();
-    const delta = e.deltaY < 0 ? 0.25 : -0.25;
-    setZoom((z) => Math.max(0.75, Math.min(2.5, Number((z + delta).toFixed(2)))));
   };
 
   const handleBoardPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -532,19 +585,24 @@ export function MapCanvas({
   };
 
   const handleBoardPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    const isRulerTracking =
-      activeRulerPhase === 'dragging' || activeRulerPhase === 'anchored';
+    const rp = rulerPointerRef.current;
+    const shouldTrackRuler = shouldUpdateRulerOnPointerMove({
+      activeTool,
+      activeRulerPhase,
+      hasActiveRuler: Boolean(activeRuler),
+      activePointerId: rp?.pointerId ?? null,
+      eventPointerId: e.pointerId,
+    });
+    const isActivelyDraggingRuler =
+      activeRulerPhase === 'dragging' && rp !== null && rp.pointerId === e.pointerId;
     const pos = getPercentCoords(
       e.clientX,
       e.clientY,
-      Boolean(dragRef.current || isRulerTracking || fogPainting),
+      Boolean(dragRef.current || isActivelyDraggingRuler || fogPainting),
     );
-    if (activeTool === 'ruler' && isRulerTracking && activeRuler) {
-      const rp = rulerPointerRef.current;
+    if (shouldTrackRuler) {
       if (
-        activeRulerPhase === 'dragging' &&
-        rp &&
-        rp.pointerId === e.pointerId &&
+        isActivelyDraggingRuler &&
         !rp.dragged &&
         hasExceededRulerDragThreshold(
           rp.startClientX,
@@ -604,6 +662,9 @@ export function MapCanvas({
         );
       }
     }
+    if (!dragRef.current) {
+      boardRectRef.current = null;
+    }
     if (fogPainting) {
       setFogPainting(false);
       setLastFogCell(null);
@@ -617,6 +678,9 @@ export function MapCanvas({
       rulerPointerRef.current = null;
       setRuler(null);
       setRulerPhase('idle');
+    }
+    if (!dragRef.current) {
+      boardRectRef.current = null;
     }
     if (fogPainting) {
       setFogPainting(false);
@@ -1163,9 +1227,18 @@ export function MapCanvas({
         onPointerMove={handleViewportPointerMove}
         onPointerUp={stopViewportPan}
         onPointerCancel={stopViewportPan}
-        onWheel={handleViewportWheel}
         onContextMenu={(e) => {
-          if (zoom > 1 || isPanActive) e.preventDefault();
+          if (
+            shouldPreventViewportContextMenu({
+              zoom,
+              isPanActive,
+              hasActivePan: panRef.current !== null,
+              suppressContextMenu: suppressContextMenuRef.current,
+            })
+          ) {
+            e.preventDefault();
+          }
+          suppressContextMenuRef.current = false;
         }}
         className={`max-h-[72vh] overflow-auto bg-[var(--pr-bg)] p-2 sm:p-3 ${
           isPanning ? 'cursor-grabbing' : isPanActive ? 'cursor-grab' : ''
@@ -1400,6 +1473,13 @@ export function MapCanvas({
                   );
 
                   const isDragging = draggingTokenId === token.id;
+                  const movable = canMoveToken(token);
+                  const tokenTouchNone = shouldTokenUseTouchNone({
+                    canMove: movable,
+                    activeTool,
+                    isPanActive,
+                    isDragging,
+                  });
                   const pending = pendingPositions[token.id];
                   const posX = pending?.x ?? token.x;
                   const posY = pending?.y ?? token.y;
@@ -1491,8 +1571,12 @@ export function MapCanvas({
                             : `${displayName} (${displayHp}/${displayMaxHp} PS${hasWillBar ? ` · ${displayWill ?? displayMaxWill}/${displayMaxWill} PV` : ''}${isLinked ? ' · Collegato a Scheda' : ''})`
                         }
                         className={`pointer-events-auto absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center focus:z-40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#38B6C9] ${
-                          isDragging ? 'z-40 cursor-grabbing scale-105' : canMoveToken(token) && activeTool === 'select' ? 'cursor-grab' : 'cursor-pointer'
-                        } ${token.hiddenFromPlayers ? 'opacity-55' : ''}`}
+                          isDragging
+                            ? 'z-40 cursor-grabbing scale-105'
+                            : movable && activeTool === 'select'
+                              ? 'cursor-grab'
+                              : 'cursor-pointer'
+                        } ${tokenTouchNone ? 'touch-none' : ''} ${token.hiddenFromPlayers ? 'opacity-55' : ''}`}
                         style={{
                           left: `${posX}%`,
                           top: `${posY}%`,
