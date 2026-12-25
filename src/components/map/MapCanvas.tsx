@@ -32,6 +32,7 @@ import type {
   TerrainTileKind,
 } from '../../types';
 import { PokemonSprite } from '../PokemonSprite';
+import { IconButton } from '../ui/IconButton';
 import { HOTSPOT_KIND_META } from './hotspotMeta';
 import {
   buildTokenAriaLabel,
@@ -1097,17 +1098,20 @@ export function MapCanvas({
               : ''}
             . Usa i tasti freccia per spostare il cursore, Maiusc più frecce per 5 caselle, Invio o Spazio per applicare lo strumento, Esc per annullare.
           </span>
-          <MapToggleButton
-            pressed={scene.showGrid}
+          <IconButton
+            label="Griglia"
+            labelMode="responsive"
+            labelBreakpoint="sm"
+            icon={<Grid3x3 className="h-3.5 w-3.5" />}
+            aria-pressed={scene.showGrid}
             onClick={onToggleGrid}
             title="Mostra / nascondi griglia"
-            className="inline-flex h-7 items-center gap-1 rounded border px-2 text-[11px] font-bold transition-colors"
-            activeClassName="border-[#38B6C9] bg-[#38B6C9]/25 text-white"
-            inactiveClassName="border-white/20 bg-white/10 text-[#E5E5E0] hover:text-white"
-          >
-            <Grid3x3 className="h-3.5 w-3.5" aria-hidden="true" />
-            <span className="hidden sm:inline">Griglia</span>
-          </MapToggleButton>
+            className={`focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#38B6C9] inline-flex h-7 items-center gap-1 rounded border px-2 text-[11px] font-bold transition-colors ${
+              scene.showGrid
+                ? 'border-[#38B6C9] bg-[#38B6C9]/25 text-white'
+                : 'border-white/20 bg-white/10 text-[#E5E5E0] hover:text-white'
+            }`}
+          />
           <MapToggleButton
             pressed={panMode}
             onClick={() => setPanMode((p) => !p)}

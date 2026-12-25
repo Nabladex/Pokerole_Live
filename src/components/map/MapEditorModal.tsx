@@ -22,6 +22,7 @@ import type {
   MapPresetId,
   RoomMapScene,
 } from '../../types';
+import { FormField } from '../ui/FormField';
 import { MapToggleButton } from './MapToggleButton';
 
 interface MapEditorModalProps {
@@ -275,42 +276,48 @@ export function MapEditorModal({
 
       <form onSubmit={handleSubmit} className="space-y-3.5 p-4 text-xs">
         <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-          <div>
-            <label className="mb-1 block font-bold text-[var(--pr-text)]">
-              Nome mappa
-            </label>
-            <input
-              type="text"
-              required
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="Es. Borgo Estivo, Grotta Antica..."
-              className="pr-input"
-            />
-          </div>
-          <div>
-            <label className="mb-1 block font-bold text-[var(--pr-text)]">
-              Modalità
-            </label>
-            <select
-              value={mode}
-              onChange={(e) => {
-                const nextMode = e.target.value as MapMode;
-                setMode(nextMode);
-                if (nextMode === 'tactical') {
-                  setShowGrid(true);
-                  setSnapToGrid(true);
-                } else {
-                  setShowGrid(false);
-                  setSnapToGrid(false);
-                }
-              }}
-              className="pr-input"
-            >
-              <option value="exploration">Esplorazione (Mappa Interattiva)</option>
-              <option value="tactical">Tattica (Griglia di Lotta)</option>
-            </select>
-          </div>
+          <FormField
+            label="Nome mappa"
+            labelClassName="mb-1 block font-bold text-[var(--pr-text)]"
+          >
+            {({ id }) => (
+              <input
+                id={id}
+                type="text"
+                required
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="Es. Borgo Estivo, Grotta Antica..."
+                className="pr-input"
+              />
+            )}
+          </FormField>
+          <FormField
+            label="Modalità"
+            labelClassName="mb-1 block font-bold text-[var(--pr-text)]"
+          >
+            {({ id }) => (
+              <select
+                id={id}
+                value={mode}
+                onChange={(e) => {
+                  const nextMode = e.target.value as MapMode;
+                  setMode(nextMode);
+                  if (nextMode === 'tactical') {
+                    setShowGrid(true);
+                    setSnapToGrid(true);
+                  } else {
+                    setShowGrid(false);
+                    setSnapToGrid(false);
+                  }
+                }}
+                className="pr-input"
+              >
+                <option value="exploration">Esplorazione (Mappa Interattiva)</option>
+                <option value="tactical">Tattica (Griglia di Lotta)</option>
+              </select>
+            )}
+          </FormField>
         </div>
 
         <div className="space-y-2 rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] p-3">
@@ -337,17 +344,22 @@ export function MapEditorModal({
           </div>
 
           {backgroundKind === 'preset' ? (
-            <select
-              value={presetId}
-              onChange={(e) => setPresetId(e.target.value as MapPresetId)}
-              className="pr-input"
-            >
-              {PRESETS.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.label}
-                </option>
-              ))}
-            </select>
+            <FormField label="Mappa predefinita" labelMode="sr-only" noWrapper>
+              {({ id }) => (
+                <select
+                  id={id}
+                  value={presetId}
+                  onChange={(e) => setPresetId(e.target.value as MapPresetId)}
+                  className="pr-input"
+                >
+                  {PRESETS.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.label}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </FormField>
           ) : (
             <div className="space-y-2">
               <div className="flex flex-wrap items-center gap-2">
@@ -375,13 +387,18 @@ export function MapEditorModal({
               </div>
 
               <div className="flex gap-1.5">
-                <input
-                  type="url"
-                  value={externalUrlDraft}
-                  onChange={(e) => setExternalUrlDraft(e.target.value)}
-                  placeholder="oppure incolla URL https://..."
-                  className="pr-input flex-1"
-                />
+                <FormField label="URL immagine mappa" labelMode="sr-only" noWrapper>
+                  {({ id }) => (
+                    <input
+                      id={id}
+                      type="url"
+                      value={externalUrlDraft}
+                      onChange={(e) => setExternalUrlDraft(e.target.value)}
+                      placeholder="oppure incolla URL https://..."
+                      className="pr-input flex-1"
+                    />
+                  )}
+                </FormField>
                 <button
                   type="button"
                   onClick={handleApplyExternalUrl}
@@ -412,46 +429,55 @@ export function MapEditorModal({
         </div>
 
         <div className="grid grid-cols-3 gap-2">
-          <div>
-            <label className="mb-1 block font-semibold text-[var(--pr-text-muted)]">
-              Colonne
-            </label>
-            <input
-              type="number"
-              min={4}
-              max={32}
-              value={gridCols}
-              onChange={(e) => setGridCols(Number(e.target.value))}
-              className="pr-input font-mono-num"
-            />
-          </div>
-          <div>
-            <label className="mb-1 block font-semibold text-[var(--pr-text-muted)]">
-              Righe
-            </label>
-            <input
-              type="number"
-              min={4}
-              max={24}
-              value={gridRows}
-              onChange={(e) => setGridRows(Number(e.target.value))}
-              className="pr-input font-mono-num"
-            />
-          </div>
-          <div>
-            <label className="mb-1 block font-semibold text-[var(--pr-text-muted)]">
-              Metri / cas.
-            </label>
-            <input
-              type="number"
-              step={0.5}
-              min={0.5}
-              max={1000}
-              value={metersPerCell}
-              onChange={(e) => setMetersPerCell(Number(e.target.value))}
-              className="pr-input font-mono-num"
-            />
-          </div>
+          <FormField
+            label="Colonne"
+            labelClassName="mb-1 block font-semibold text-[var(--pr-text-muted)]"
+          >
+            {({ id }) => (
+              <input
+                id={id}
+                type="number"
+                min={4}
+                max={32}
+                value={gridCols}
+                onChange={(e) => setGridCols(Number(e.target.value))}
+                className="pr-input font-mono-num"
+              />
+            )}
+          </FormField>
+          <FormField
+            label="Righe"
+            labelClassName="mb-1 block font-semibold text-[var(--pr-text-muted)]"
+          >
+            {({ id }) => (
+              <input
+                id={id}
+                type="number"
+                min={4}
+                max={24}
+                value={gridRows}
+                onChange={(e) => setGridRows(Number(e.target.value))}
+                className="pr-input font-mono-num"
+              />
+            )}
+          </FormField>
+          <FormField
+            label="Metri / cas."
+            labelClassName="mb-1 block font-semibold text-[var(--pr-text-muted)]"
+          >
+            {({ id }) => (
+              <input
+                id={id}
+                type="number"
+                step={0.5}
+                min={0.5}
+                max={1000}
+                value={metersPerCell}
+                onChange={(e) => setMetersPerCell(Number(e.target.value))}
+                className="pr-input font-mono-num"
+              />
+            )}
+          </FormField>
         </div>
 
         <div className="flex flex-wrap gap-3">

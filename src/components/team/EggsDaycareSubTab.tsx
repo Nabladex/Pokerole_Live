@@ -16,6 +16,7 @@ import type {
 import { D6SuccessIcon, HpHeartIcon } from '../icons';
 import { PokemonSprite } from '../PokemonSprite';
 import { SpeciesPicker } from '../SpeciesPicker';
+import { FormField } from '../ui/FormField';
 import { PHYSICAL_ATTRS, SKILL_GROUPS, clampInt } from './helpers';
 import type { TeamTabCtx } from './useTeamTabController';
 
@@ -857,25 +858,30 @@ export function EggsDaycareSubTab({ ctx, data }: EggsDaycareSubTabProps) {
               </div>
               {selectedPokemon ? (
                 <div className="flex items-center gap-2">
-                  <input
-                    type="number"
-                    min={1}
-                    max={14}
-                    value={daycareDaysDraft}
-                    onChange={(e) => {
-                      const raw = e.target.value;
-                      setDaycareDaysDraft(raw);
-                      if (raw.trim() !== '') {
-                        setDaycareDays(clampInt(raw, 1, 14, 1));
-                      }
-                    }}
-                    onBlur={() => {
-                      const clamped = clampInt(daycareDaysDraft, 1, 14, 1);
-                      setDaycareDays(clamped);
-                      setDaycareDaysDraft(String(clamped));
-                    }}
-                    className="pr-input font-mono-num w-16 px-2 py-1 text-xs"
-                  />
+                  <FormField label="Giorni in pensione" labelMode="sr-only" noWrapper>
+                    {({ id }) => (
+                      <input
+                        id={id}
+                        type="number"
+                        min={1}
+                        max={14}
+                        value={daycareDaysDraft}
+                        onChange={(e) => {
+                          const raw = e.target.value;
+                          setDaycareDaysDraft(raw);
+                          if (raw.trim() !== '') {
+                            setDaycareDays(clampInt(raw, 1, 14, 1));
+                          }
+                        }}
+                        onBlur={() => {
+                          const clamped = clampInt(daycareDaysDraft, 1, 14, 1);
+                          setDaycareDays(clamped);
+                          setDaycareDaysDraft(String(clamped));
+                        }}
+                        className="pr-input font-mono-num w-16 px-2 py-1 text-xs"
+                      />
+                    )}
+                  </FormField>
                   <button
                     type="button"
                     onClick={() => {
