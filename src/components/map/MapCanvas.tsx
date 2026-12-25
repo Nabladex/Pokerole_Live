@@ -3,6 +3,7 @@ import {
   BrickWall,
   EyeOff,
   Grid3x3,
+  Hand,
   Link2,
   Map as MapIcon,
   Mountain,
@@ -123,9 +124,17 @@ export function MapCanvas({
   onToggleGrid,
 }: MapCanvasProps) {
   const boardRef = useRef<HTMLDivElement>(null);
+  const viewportRef = useRef<HTMLDivElement>(null);
   const boardRectRef = useRef<DOMRect | null>(null);
   const tokenElRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const auraElRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const panRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    startScrollLeft: number;
+    startScrollTop: number;
+  } | null>(null);
   const dragRef = useRef<{
     id: string;
     pointerId: number;
@@ -139,6 +148,9 @@ export function MapCanvas({
   } | null>(null);
   const dragRafRef = useRef<number | null>(null);
   const [zoom, setZoom] = useState(1);
+  const [panMode, setPanMode] = useState(false);
+  const [isPanning, setIsPanning] = useState(false);
+  const [spacePressed, setSpacePressed] = useState(false);
   const [draggingTokenId, setDraggingTokenId] = useState<string | null>(null);
   const [snapPreview, setSnapPreview] = useState<{
     col: number;
@@ -200,12 +212,45 @@ export function MapCanvas({
   }, [pendingPositions, scene.tokens]);
 
   useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.code !== 'Space') return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.tagName === 'BUTTON' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      e.preventDefault();
+      setSpacePressed(true);
+    };
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.code === 'Space') setSpacePressed(false);
+    };
+    const onBlur = () => setSpacePressed(false);
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', onBlur);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', onBlur);
+    };
+  }, []);
+
+  useEffect(() => {
     return () => {
       if (dragRafRef.current !== null) {
         window.cancelAnimationFrame(dragRafRef.current);
       }
     };
   }, []);
+
+  const isPanActive = panMode || spacePressed;
 
   const canMoveToken = (token: MapToken): boolean => {
     if (isMaster || !isRoomLive) return true;
@@ -275,7 +320,53 @@ export function MapCanvas({
     };
   }, [ruler, scene.gridCols, scene.gridRows, scene.metersPerCell]);
 
+  const startViewportPan = (e: React.PointerEvent<HTMLElement>) => {
+    const vp = viewportRef.current;
+    if (!vp) return;
+    panRef.current = {
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      startScrollLeft: vp.scrollLeft,
+      startScrollTop: vp.scrollTop,
+    };
+    setIsPanning(true);
+    try {
+      vp.setPointerCapture(e.pointerId);
+    } catch {
+      // Ignore if pointer capture isn't supported for this synthetic event
+    }
+  };
+
+  const handleViewportPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const pan = panRef.current;
+    const vp = viewportRef.current;
+    if (!pan || !vp || e.pointerId !== pan.pointerId) return;
+    e.preventDefault();
+    vp.scrollLeft = pan.startScrollLeft - (e.clientX - pan.startX);
+    vp.scrollTop = pan.startScrollTop - (e.clientY - pan.startY);
+  };
+
+  const stopViewportPan = (e: React.PointerEvent<HTMLDivElement>) => {
+    const pan = panRef.current;
+    if (!pan || e.pointerId !== pan.pointerId) return;
+    panRef.current = null;
+    setIsPanning(false);
+  };
+
+  const handleViewportWheel = (e: React.WheelEvent<HTMLDivElement>) => {
+    if (!e.ctrlKey && !e.metaKey) return;
+    e.preventDefault();
+    const delta = e.deltaY < 0 ? 0.25 : -0.25;
+    setZoom((z) => Math.max(0.75, Math.min(2.5, Number((z + delta).toFixed(2)))));
+  };
+
   const handleBoardPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button === 1 || e.button === 2 || isPanActive) {
+      e.preventDefault();
+      startViewportPan(e);
+      return;
+    }
     if (e.button !== 0 && e.pointerType === 'mouse') return;
     boardRectRef.current = boardRef.current?.getBoundingClientRect() ?? null;
     const pos = getPercentCoords(e.clientX, e.clientY, true);
@@ -358,6 +449,12 @@ export function MapCanvas({
     e: React.PointerEvent<HTMLButtonElement>,
     token: MapToken,
   ) => {
+    if (e.button === 1 || e.button === 2 || isPanActive) {
+      e.preventDefault();
+      e.stopPropagation();
+      startViewportPan(e);
+      return;
+    }
     e.stopPropagation();
     onSelectToken(token.id);
     if (activeTool !== 'select' || !canMoveToken(token)) return;
@@ -516,18 +613,44 @@ export function MapCanvas({
           </button>
           <button
             type="button"
+            onClick={() => setPanMode((p) => !p)}
+            title="Sposta mappa (oppure tieni premuto Spazio, tasto centrale o destro)"
+            aria-label="Sposta mappa"
+            aria-pressed={panMode}
+            className={`inline-flex h-7 items-center gap-1 rounded border px-2 text-[11px] font-bold transition-colors ${
+              isPanActive
+                ? 'border-[#D99B26] bg-[#D99B26] text-slate-950'
+                : 'border-white/20 bg-white/10 text-[#BDBDB8] hover:text-white'
+            }`}
+          >
+            <Hand className="h-3.5 w-3.5" aria-hidden="true" />
+            <span className="hidden sm:inline">Mano</span>
+          </button>
+          <button
+            type="button"
             onClick={() => setZoom((z) => Math.max(0.75, Number((z - 0.25).toFixed(2))))}
             aria-label="Riduci zoom"
             className="inline-flex h-7 w-7 items-center justify-center rounded border border-white/20 bg-white/10 text-white hover:bg-white/20"
           >
             <ZoomOut className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
-          <span className="font-mono-num min-w-[38px] text-center text-[11px] font-bold text-[#F9EAC7]">
-            {Math.round(zoom * 100)}%
-          </span>
           <button
             type="button"
-            onClick={() => setZoom((z) => Math.min(2, Number((z + 0.25).toFixed(2))))}
+            onClick={() => {
+              setZoom(1);
+              if (viewportRef.current) {
+                viewportRef.current.scrollLeft = 0;
+                viewportRef.current.scrollTop = 0;
+              }
+            }}
+            title="Ripristina zoom al 100%"
+            className="font-mono-num min-w-[40px] rounded px-1 text-center text-[11px] font-bold text-[#F9EAC7] hover:bg-white/10"
+          >
+            {Math.round(zoom * 100)}%
+          </button>
+          <button
+            type="button"
+            onClick={() => setZoom((z) => Math.min(2.5, Number((z + 0.25).toFixed(2))))}
             aria-label="Aumenta zoom"
             className="inline-flex h-7 w-7 items-center justify-center rounded border border-white/20 bg-white/10 text-white hover:bg-white/20"
           >
@@ -591,10 +714,22 @@ export function MapCanvas({
         )}
       </div>
 
-      {/* Viewport Mappa */}
-      <div className="overflow-auto bg-[var(--pr-bg)] p-2 sm:p-3">
+      {/* Viewport Mappa (scrollabile + pan stile Roll20) */}
+      <div
+        ref={viewportRef}
+        onPointerMove={handleViewportPointerMove}
+        onPointerUp={stopViewportPan}
+        onPointerCancel={stopViewportPan}
+        onWheel={handleViewportWheel}
+        onContextMenu={(e) => {
+          if (zoom > 1 || isPanActive) e.preventDefault();
+        }}
+        className={`max-h-[72vh] overflow-auto bg-[var(--pr-bg)] p-2 sm:p-3 ${
+          isPanning ? 'cursor-grabbing' : isPanActive ? 'cursor-grab' : ''
+        }`}
+      >
         <div
-          className="mx-auto select-none transition-all duration-150"
+          className="mx-auto select-none transition-[width] duration-150"
           style={{
             width: `${Math.round(zoom * 100)}%`,
             minWidth: zoom > 1 ? `${Math.round(zoom * 680)}px` : '560px',
@@ -638,14 +773,18 @@ export function MapCanvas({
               onPointerLeave={() => {
                 if (activeTool === 'aoe') setAoeCenter(null);
               }}
-              className={`relative flex-1 overflow-hidden rounded-sm border-2 border-[var(--pr-border-strong)] bg-[#EAE7DC] touch-none ${
-                activeTool === 'ruler' ||
-                activeTool === 'ping' ||
-                activeTool === 'hotspot'
-                  ? 'cursor-crosshair'
-                  : activeTool === 'terrain' || activeTool === 'fog'
-                    ? 'cursor-cell'
-                    : 'cursor-default'
+              className={`relative flex-1 overflow-hidden rounded-sm border-2 border-[var(--pr-border-strong)] bg-[#EAE7DC] ${
+                isPanning
+                  ? 'cursor-grabbing touch-none'
+                  : isPanActive
+                    ? 'cursor-grab touch-none'
+                    : activeTool === 'ruler' ||
+                        activeTool === 'ping' ||
+                        activeTool === 'hotspot'
+                      ? 'cursor-crosshair touch-none'
+                      : activeTool === 'terrain' || activeTool === 'fog'
+                        ? 'cursor-cell touch-none'
+                        : 'cursor-default'
               }`}
               style={{ aspectRatio: String(scene.aspectRatio || 1.5) }}
             >
