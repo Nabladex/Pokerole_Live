@@ -23675,6 +23675,318 @@ describe('Fixed damage modifiers (Ira di Drago / Sonicboom), Falsofinale 1-HP fl
   });
 });
 
+describe('Pokedex evolution index WeakMap cache (leveling.ts)', () => {
+  /** Uncached reference implementation matching the original two-pass scan. */
+  function referenceFindEvolutionCandidates(
+    species: PokemonSpecies,
+    list: PokemonSpecies[],
+  ): PokemonSpecies[] {
+    const candidates: PokemonSpecies[] = [];
+    const seen = new Set<string>([species.id]);
+    const infoLower = (species.evolutionInfoIt ?? '').toLowerCase();
+
+    for (const sp of list) {
+      if (seen.has(sp.id) || sp.id.startsWith('mega-')) continue;
+      if (sp.name.length >= 3 && infoLower.includes(sp.name.toLowerCase())) {
+        candidates.push(sp);
+        seen.add(sp.id);
+      }
+    }
+
+    if (candidates.length === 0 && species.evolutiveStage !== 'Final') {
+      const nextStage = species.evolutiveStage === 'First' ? 'Second' : 'Final';
+      const byDex = new Map<number, PokemonSpecies[]>();
+      for (const sp of list) {
+        if (seen.has(sp.id) || sp.id.startsWith('mega-')) continue;
+        if (sp.dexNumber > species.dexNumber && sp.dexNumber <= species.dexNumber + 3) {
+          const group = byDex.get(sp.dexNumber) ?? [];
+          group.push(sp);
+          byDex.set(sp.dexNumber, group);
+        }
+      }
+
+      for (let dex = species.dexNumber + 1; dex <= species.dexNumber + 3; dex++) {
+        const group = byDex.get(dex);
+        if (!group || group.length === 0) break;
+
+        const startsNewLine = group.some((sp) => sp.evolutiveStage === 'First');
+        if (startsNewLine) break;
+
+        const stageMatches = group.filter(
+          (sp) => sp.evolutiveStage === nextStage || sp.evolutiveStage === 'Final',
+        );
+        if (stageMatches.length === 0) break;
+
+        const hasImmediate = stageMatches.some((sp) => sp.evolutiveStage === nextStage);
+        const selected = hasImmediate
+          ? stageMatches.filter((sp) => sp.evolutiveStage === nextStage)
+          : stageMatches;
+
+        for (const sp of selected) {
+          candidates.push(sp);
+          seen.add(sp.id);
+        }
+        break;
+      }
+    }
+
+    return candidates.slice(0, 8);
+  }
+
+  it('produces identical findEvolutionCandidates and getEvolutionReadiness output across all 1,239 species in pokedex.json', () => {
+    expect(pokedex.length).toBe(1239);
+
+    const sharedPokedex = [...pokedex];
+
+    for (const sp of sharedPokedex) {
+      const expectedIds = referenceFindEvolutionCandidates(sp, sharedPokedex).map(
+        (c) => c.id,
+      );
+      const firstCallIds = findEvolutionCandidates(sp, sharedPokedex).map((c) => c.id);
+      const secondCallIds = findEvolutionCandidates(sp, sharedPokedex).map((c) => c.id);
+      expect(firstCallIds).toEqual(expectedIds);
+      expect(secondCallIds).toEqual(expectedIds);
+    }
+
+    // Verify getEvolutionReadiness equivalence across all species (including Eevee and cross-gen lines)
+    for (const sp of sharedPokedex) {
+      const mon = createPokemonFromSpecies(sp, 'rookie', movesMap);
+      const cachedRes = getEvolutionReadiness(mon, sp, sharedPokedex);
+      const cachedRepeatRes = getEvolutionReadiness(mon, sp, sharedPokedex);
+      const freshPokedexRes = getEvolutionReadiness(mon, sp, [...sharedPokedex]);
+
+      expect(cachedRes.allOptions.map((o) => o.targetSpecies.id)).toEqual(
+        freshPokedexRes.allOptions.map((o) => o.targetSpecies.id),
+      );
+      expect(cachedRes.isReady).toBe(freshPokedexRes.isReady);
+      expect(cachedRes.canEvolveAtAll).toBe(freshPokedexRes.canEvolveAtAll);
+      expect(cachedRes.triggerKind).toBe(freshPokedexRes.triggerKind);
+      expect(cachedRepeatRes.allOptions.map((o) => o.targetSpecies.id)).toEqual(
+        cachedRes.allOptions.map((o) => o.targetSpecies.id),
+      );
+    }
+
+    // Explicit Eevee cross-gen target verification
+    const eeveeMon = createPokemonFromSpecies(speciesMap.eevee, 'rookie', movesMap);
+    const eeveeReadiness = getEvolutionReadiness(
+      eeveeMon,
+      speciesMap.eevee,
+      sharedPokedex,
+    );
+    expect(eeveeReadiness.allOptions.map((o) => o.targetSpecies.id)).toEqual([
+      'vaporeon',
+      'jolteon',
+      'flareon',
+      'espeon',
+      'umbreon',
+      'leafeon',
+      'glaceon',
+      'sylveon',
+    ]);
+  });
+
+  it('handles synthetic arrays, Mega exclusions, line boundaries, duplicates, shallow copies, cloned species, and in-place mutations', () => {
+    const base = speciesMap.bulbasaur;
+    const makeSynthetic = (overrides: Partial<PokemonSpecies>): PokemonSpecies => ({
+      ...base,
+      evolutionInfoIt: '',
+      ...overrides,
+    });
+
+    const alphaFirst = makeSynthetic({
+      id: 'alpha-1',
+      dexNumber: 9001,
+      name: 'Alphaone',
+      evolutiveStage: 'First',
+      evolutionInfoIt: 'ab', // length < 3 skips Pass 1 and falls through to Pass 2
+    });
+    const alphaSecond = makeSynthetic({
+      id: 'alpha-2',
+      dexNumber: 9002,
+      name: 'Alphatwo',
+      evolutiveStage: 'Second',
+    });
+    const alphaFinalSameDex = makeSynthetic({
+      id: 'alpha-final-same',
+      dexNumber: 9002,
+      name: 'Alphafinal',
+      evolutiveStage: 'Final',
+    });
+    const alphaMega = makeSynthetic({
+      id: 'mega-alpha',
+      dexNumber: 9002,
+      name: 'Mega Alpha',
+      evolutiveStage: 'Final',
+    });
+    const betaFirst = makeSynthetic({
+      id: 'beta-1',
+      dexNumber: 9003,
+      name: 'Betaone',
+      evolutiveStage: 'First',
+    });
+    const betaSecond = makeSynthetic({
+      id: 'beta-2',
+      dexNumber: 9004,
+      name: 'Betatwo',
+      evolutiveStage: 'Second',
+    });
+
+    const syntheticDex: PokemonSpecies[] = [
+      alphaFirst,
+      alphaSecond,
+      alphaFinalSameDex,
+      alphaMega,
+      betaFirst,
+      betaSecond,
+    ];
+
+    // Prefer immediate next stage (Second) over Final at same dex, exclude Mega
+    const cands1 = findEvolutionCandidates(alphaFirst, syntheticDex);
+    expect(cands1.map((c) => c.id)).toEqual(['alpha-2']);
+
+    // Shallow-copy protection: mutating returned array must not corrupt cache
+    cands1.push(betaFirst);
+    const cands2 = findEvolutionCandidates(alphaFirst, syntheticDex);
+    expect(cands2.map((c) => c.id)).toEqual(['alpha-2']);
+    expect(cands2).not.toBe(cands1);
+
+    // Boundary check: alphaSecond should NOT bleed across betaFirst into betaSecond
+    expect(findEvolutionCandidates(alphaSecond, syntheticDex)).toEqual([]);
+
+    // Cloned species with modified evolutionInfoIt bypasses stale cache entry
+    const clonedAlpha = makeSynthetic({
+      ...alphaFirst,
+      evolutionInfoIt: 'Evolve in Betatwo o Mega Alpha',
+    });
+    expect(findEvolutionCandidates(clonedAlpha, syntheticDex).map((c) => c.id)).toEqual([
+      'beta-2',
+    ]);
+
+    // In-place array mutation (length change) invalidates cached index
+    const alphaSecondAlt = makeSynthetic({
+      id: 'alpha-2-alt',
+      dexNumber: 9002,
+      name: 'Alphatwoalt',
+      evolutiveStage: 'Second',
+    });
+    syntheticDex.push(alphaSecondAlt);
+    expect(findEvolutionCandidates(alphaFirst, syntheticDex).map((c) => c.id)).toEqual([
+      'alpha-2',
+      'alpha-2-alt',
+    ]);
+
+    // Duplicate IDs: byId keeps the first matching entry (matching pokedex.find)
+    const firstVaporeon = makeSynthetic({
+      ...speciesMap.vaporeon,
+      name: 'Vaporeon-First',
+    });
+    const dupVaporeon = makeSynthetic({
+      ...speciesMap.vaporeon,
+      name: 'Vaporeon-Duplicate',
+    });
+    const dupDex = [speciesMap.eevee, firstVaporeon, dupVaporeon];
+    const eeveeMon = createPokemonFromSpecies(speciesMap.eevee, 'rookie', movesMap);
+    const dupReadiness = getEvolutionReadiness(eeveeMon, speciesMap.eevee, dupDex);
+    expect(dupReadiness.allOptions).toHaveLength(1);
+    expect(dupReadiness.allOptions[0].targetSpecies).toBe(firstVaporeon);
+
+    // 8-candidate cap in Pass 1
+    const manyTargets = Array.from({ length: 10 }, (_, idx) =>
+      makeSynthetic({
+        id: `target-${idx}`,
+        dexNumber: 9100 + idx,
+        name: `TargetMon${idx}`,
+        evolutiveStage: 'Final',
+      }),
+    );
+    const multiEvo = makeSynthetic({
+      id: 'multi-evo',
+      dexNumber: 9099,
+      name: 'MultiEvo',
+      evolutiveStage: 'First',
+      evolutionInfoIt: manyTargets.map((t) => t.name).join(' '),
+    });
+    const capped = findEvolutionCandidates(multiEvo, [multiEvo, ...manyTargets]);
+    expect(capped).toHaveLength(8);
+    expect(capped.map((c) => c.id)).toEqual(
+      manyTargets.slice(0, 8).map((t) => t.id),
+    );
+  });
+
+  it('reuses cached index on repeated calls and improves 6-member non-Final team runtime', () => {
+    // 1. Deterministic cache reuse proof: count `name` getter accesses on pokedex entries
+    let nameReads = 0;
+    const trackedPokedex: PokemonSpecies[] = pokedex.slice(0, 50).map((sp) => {
+      const clone = { ...sp };
+      const rawName = sp.name;
+      Object.defineProperty(clone, 'name', {
+        enumerable: true,
+        get() {
+          nameReads++;
+          return rawName;
+        },
+      });
+      return clone;
+    });
+
+    const targetSpecies = trackedPokedex[0];
+    const firstResult = findEvolutionCandidates(targetSpecies, trackedPokedex);
+    expect(nameReads).toBeGreaterThan(0);
+
+    const readsAfterFirstCall = nameReads;
+    for (let i = 0; i < 20; i++) {
+      const repeatResult = findEvolutionCandidates(targetSpecies, trackedPokedex);
+      expect(repeatResult).toEqual(firstResult);
+    }
+    expect(nameReads).toBe(readsAfterFirstCall);
+
+    // 2. Before-and-after runtime measurement on a 6-member non-Final team
+    const teamSpecies: PokemonSpecies[] = [
+      speciesMap.bulbasaur,
+      speciesMap.charmander,
+      speciesMap.squirtle,
+      speciesMap.pikachu,
+      speciesMap.eevee,
+      speciesMap.pichu,
+    ];
+    const teamMons = teamSpecies.map((sp) =>
+      createPokemonFromSpecies(sp, 'rookie', movesMap),
+    );
+
+    const iterations = 25;
+    const cachedPokedex = [...pokedex];
+
+    // Warm up index and per-species entries once
+    for (let j = 0; j < teamMons.length; j++) {
+      getEvolutionReadiness(teamMons[j], teamSpecies[j], cachedPokedex);
+    }
+
+    // Measure uncached (fresh pokedex copy per edit, forcing index rebuild + full scan)
+    const uncachedStart = performance.now();
+    for (let i = 0; i < iterations; i++) {
+      const freshPokedex = [...pokedex];
+      for (let j = 0; j < teamMons.length; j++) {
+        const res = getEvolutionReadiness(teamMons[j], teamSpecies[j], freshPokedex);
+        expect(res.canEvolveAtAll).toBe(true);
+      }
+    }
+    const uncachedMs = performance.now() - uncachedStart;
+
+    // Measure cached (reusing stable pokedex reference across edits)
+    const cachedStart = performance.now();
+    for (let i = 0; i < iterations; i++) {
+      for (let j = 0; j < teamMons.length; j++) {
+        const res = getEvolutionReadiness(teamMons[j], teamSpecies[j], cachedPokedex);
+        expect(res.canEvolveAtAll).toBe(true);
+      }
+    }
+    const cachedMs = performance.now() - cachedStart;
+
+    expect(cachedMs).toBeLessThan(uncachedMs);
+  });
+});
+
+
 
 
 

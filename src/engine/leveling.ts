@@ -675,39 +675,105 @@ function isMegaFormSpecies(species: PokemonSpecies): boolean {
   return species.id.startsWith('mega-');
 }
 
+interface PokedexNameEntry {
+  species: PokemonSpecies;
+  nameLower: string;
+}
+
+interface PokedexEvolutionIndex {
+  length: number;
+  byId: Map<string, PokemonSpecies>;
+  nonMegaByDex: Map<number, PokemonSpecies[]>;
+  nonMegaNameEntries: PokedexNameEntry[];
+  candidatesBySpecies: WeakMap<PokemonSpecies, PokemonSpecies[]>;
+  targetsBySpecies: WeakMap<PokemonSpecies, PokemonSpecies[]>;
+}
+
+const pokedexEvolutionIndexCache = new WeakMap<
+  PokemonSpecies[],
+  PokedexEvolutionIndex
+>();
+
+function getPokedexEvolutionIndex(
+  pokedex: PokemonSpecies[],
+): PokedexEvolutionIndex {
+  const cached = pokedexEvolutionIndexCache.get(pokedex);
+  if (cached && cached.length === pokedex.length) {
+    return cached;
+  }
+
+  const byId = new Map<string, PokemonSpecies>();
+  const nonMegaByDex = new Map<number, PokemonSpecies[]>();
+  const nonMegaNameEntries: PokedexNameEntry[] = [];
+
+  for (const sp of pokedex) {
+    if (!byId.has(sp.id)) {
+      byId.set(sp.id, sp);
+    }
+    if (isMegaFormSpecies(sp)) continue;
+
+    const dexGroup = nonMegaByDex.get(sp.dexNumber);
+    if (dexGroup) {
+      dexGroup.push(sp);
+    } else {
+      nonMegaByDex.set(sp.dexNumber, [sp]);
+    }
+
+    if (sp.name.length >= 3) {
+      nonMegaNameEntries.push({
+        species: sp,
+        nameLower: sp.name.toLowerCase(),
+      });
+    }
+  }
+
+  const index: PokedexEvolutionIndex = {
+    length: pokedex.length,
+    byId,
+    nonMegaByDex,
+    nonMegaNameEntries,
+    candidatesBySpecies: new WeakMap(),
+    targetsBySpecies: new WeakMap(),
+  };
+  pokedexEvolutionIndexCache.set(pokedex, index);
+  return index;
+}
+
 export function findEvolutionCandidates(
   species: PokemonSpecies,
   pokedex: PokemonSpecies[],
 ): PokemonSpecies[] {
+  const index = getPokedexEvolutionIndex(pokedex);
+  const cached = index.candidatesBySpecies.get(species);
+  if (cached) {
+    return cached.slice();
+  }
+
   const candidates: PokemonSpecies[] = [];
   const seen = new Set<string>([species.id]);
   const infoLower = (species.evolutionInfoIt ?? '').toLowerCase();
 
   // 1. Direct name match inside evolutionInfoIt
-  for (const sp of pokedex) {
-    if (seen.has(sp.id) || isMegaFormSpecies(sp)) continue;
-    if (sp.name.length >= 3 && infoLower.includes(sp.name.toLowerCase())) {
-      candidates.push(sp);
-      seen.add(sp.id);
+  if (infoLower.length >= 3) {
+    for (const entry of index.nonMegaNameEntries) {
+      if (seen.has(entry.species.id)) continue;
+      if (infoLower.includes(entry.nameLower)) {
+        candidates.push(entry.species);
+        seen.add(entry.species.id);
+      }
     }
   }
 
   // 2. Contiguous nearby dex numbers respecting evolutionary-line boundaries
   if (candidates.length === 0 && species.evolutiveStage !== 'Final') {
     const nextStage = species.evolutiveStage === 'First' ? 'Second' : 'Final';
-    const byDex = new Map<number, PokemonSpecies[]>();
-    for (const sp of pokedex) {
-      if (seen.has(sp.id) || isMegaFormSpecies(sp)) continue;
-      if (sp.dexNumber > species.dexNumber && sp.dexNumber <= species.dexNumber + 3) {
-        const list = byDex.get(sp.dexNumber) ?? [];
-        list.push(sp);
-        byDex.set(sp.dexNumber, list);
-      }
-    }
 
     for (let dex = species.dexNumber + 1; dex <= species.dexNumber + 3; dex++) {
-      const group = byDex.get(dex);
-      if (!group || group.length === 0) break;
+      const rawGroup = index.nonMegaByDex.get(dex);
+      if (!rawGroup || rawGroup.length === 0) break;
+
+      const group = rawGroup.filter((sp) => !seen.has(sp.id));
+      if (group.length === 0) break;
 
       // Stop if a new evolutionary line starts here (e.g. Fletchling between Bunnelby and Fletchinder)
       const startsNewLine = group.some((sp) => sp.evolutiveStage === 'First');
@@ -734,7 +800,9 @@ export function findEvolutionCandidates(
     }
   }
 
-  return candidates.slice(0, 8);
+  const result = candidates.slice(0, 8);
+  index.candidatesBySpecies.set(species, result);
+  return result.slice();
 }
 
 function getSanitizedVitaminBoost(
@@ -1435,20 +1503,35 @@ function getEvolutionTargetCandidates(
   species: PokemonSpecies,
   pokedex: PokemonSpecies[],
 ): PokemonSpecies[] {
+  const index = getPokedexEvolutionIndex(pokedex);
+  const cached = index.targetsBySpecies.get(species);
+  if (cached) {
+    return cached.slice();
+  }
+
+  let resolved: PokemonSpecies[] | null = null;
   const crossIds = CROSS_GEN_EVOLUTION_IDS[species.id];
   if (crossIds) {
     const mapped = crossIds
-      .map((id) => pokedex.find((p) => p.id === id))
+      .map((id) => index.byId.get(id))
       .filter((p): p is PokemonSpecies => Boolean(p));
-    if (mapped.length > 0) return mapped;
+    if (mapped.length > 0) {
+      resolved = mapped;
+    }
   }
 
-  const raw = findEvolutionCandidates(species, pokedex);
-  if (species.evolutiveStage === 'First') {
-    const secondStage = raw.filter((sp) => sp.evolutiveStage === 'Second');
-    if (secondStage.length > 0) return secondStage;
+  if (!resolved) {
+    const raw = findEvolutionCandidates(species, pokedex);
+    if (species.evolutiveStage === 'First') {
+      const secondStage = raw.filter((sp) => sp.evolutiveStage === 'Second');
+      resolved = secondStage.length > 0 ? secondStage : raw;
+    } else {
+      resolved = raw;
+    }
   }
-  return raw;
+
+  index.targetsBySpecies.set(species, resolved);
+  return resolved.slice();
 }
 
 const STAGE_ORDER: Record<PokemonSpecies['evolutiveStage'], number> = {
