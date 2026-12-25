@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   BrickWall,
   EyeOff,
@@ -18,6 +18,7 @@ import {
   cellKey,
   clampPercent,
   columnIndexToLabel,
+  formatCoordLabel,
   getVisibleMapHotspots,
   getVisibleMapTokens,
   shouldMaskMapTokenDetails,
@@ -32,7 +33,20 @@ import type {
 } from '../../types';
 import { PokemonSprite } from '../PokemonSprite';
 import { HOTSPOT_KIND_META } from './hotspotMeta';
+import {
+  buildTokenAriaLabel,
+  computeRulerStats,
+  createInitialBoardCursor,
+  formatRulerAnnouncement,
+  hasExceededRulerDragThreshold,
+  moveBoardCursor,
+  stepTokenPositionByKey,
+  type BoardCursor,
+  type RulerCoords,
+  type RulerPhase,
+} from './mapAccessibilityHelpers';
 import { MapPresetSvg } from './MapPresetSvg';
+import { MapToggleButton } from './MapToggleButton';
 import {
   abortTokenDrag,
   clearPendingPositionsOnSceneChange,
@@ -76,7 +90,7 @@ interface MapCanvasProps {
 
 const TOOL_HINTS: Record<MapToolId, string> = {
   select: 'Trascina un token o cliccalo e poi clicca la destinazione',
-  ruler: 'Trascina sulla mappa per misurare la distanza (Roll20)',
+  ruler: 'Trascina o clicca inizio e fine per misurare la distanza (Esc per cancellare)',
   aoe: 'Muovi o clicca per evidenziare un’area 3×3 caselle',
   ping: 'Clicca un punto per inviare un Ping visibile a tutti',
   hotspot: 'Clicca sulla mappa per aggiungere un punto interattivo',
@@ -140,6 +154,16 @@ export function MapCanvas({
   const boardRectRef = useRef<DOMRect | null>(null);
   const tokenElRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const auraElRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const pointerSelectedTokenIdRef = useRef<string | null>(null);
+  const pointerDownOnBoardRef = useRef(false);
+  const rulerPointerRef = useRef<{
+    pointerId: number;
+    startClientX: number;
+    startClientY: number;
+    dragged: boolean;
+  } | null>(null);
+  const announceTimerRef = useRef<number | null>(null);
+  const toolHintId = useId();
   const panRef = useRef<{
     pointerId: number;
     startX: number;
@@ -170,18 +194,46 @@ export function MapCanvas({
   } | null>(null);
   /** Posizioni ottimistiche subito dopo il rilascio: evita lo snap-back in attesa di Firestore */
   const [pendingPositions, setPendingPositions] = useState<PendingPositionsMap>({});
-  const [ruler, setRuler] = useState<{
-    x1: number;
-    y1: number;
-    x2: number;
-    y2: number;
-  } | null>(null);
+  const [ruler, setRuler] = useState<RulerCoords | null>(null);
+  const [rulerPhase, setRulerPhase] = useState<RulerPhase>('idle');
   const [aoeCenter, setAoeCenter] = useState<{ col: number; row: number } | null>(
     null,
   );
   const [fogPainting, setFogPainting] = useState(false);
   const [lastFogCell, setLastFogCell] = useState<string | null>(null);
   const [expiredPingId, setExpiredPingId] = useState<string | null>(null);
+  const [isBoardFocused, setIsBoardFocused] = useState(false);
+  const [boardCursor, setBoardCursor] = useState<BoardCursor>(() =>
+    createInitialBoardCursor(scene),
+  );
+  const [liveAnnouncement, setLiveAnnouncement] = useState('');
+
+  const announce = useCallback((message: string, debounceMs = 0) => {
+    if (announceTimerRef.current !== null) {
+      window.clearTimeout(announceTimerRef.current);
+      announceTimerRef.current = null;
+    }
+    if (debounceMs > 0) {
+      announceTimerRef.current = window.setTimeout(() => {
+        announceTimerRef.current = null;
+        setLiveAnnouncement(message);
+      }, debounceMs);
+    } else {
+      setLiveAnnouncement(message);
+    }
+  }, []);
+
+  const clearRuler = useCallback(
+    (withAnnouncement = false) => {
+      rulerPointerRef.current = null;
+      setRuler(null);
+      setRulerPhase('idle');
+      if (withAnnouncement) {
+        announce('Misurazione righello cancellata');
+      }
+    },
+    [announce],
+  );
 
   const activePing =
     ping && ping.mapId === scene.id && ping.id !== expiredPingId ? ping : null;
@@ -204,10 +256,28 @@ export function MapCanvas({
     }
     dragRef.current = null;
     boardRectRef.current = null;
+    rulerPointerRef.current = null;
     setDraggingTokenId(null);
     setSnapPreview(null);
+    setRuler(null);
+    setRulerPhase('idle');
     setPendingPositions(clearPendingPositionsOnSceneChange);
   }, [scene.id]);
+
+  const activeRuler = activeTool === 'ruler' ? ruler : null;
+  const activeRulerPhase: RulerPhase = activeTool === 'ruler' ? rulerPhase : 'idle';
+
+  // Cancella il righello attivo con Escape anche se il focus si è spostato
+  useEffect(() => {
+    if (!activeRuler) return;
+    const onEscape = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      clearRuler(true);
+    };
+    window.addEventListener('keydown', onEscape);
+    return () => window.removeEventListener('keydown', onEscape);
+  }, [activeRuler, clearRuler]);
 
   // Pulisce le posizioni ottimistiche quando arrivano le coordinate aggiornate dal server/store
   // o allo scadere esatto del timeout per ciascuna mossa in attesa
@@ -236,7 +306,7 @@ export function MapCanvas({
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.code !== 'Space') return;
+      if (e.code !== 'Space' || e.defaultPrevented) return;
       const target = e.target as HTMLElement | null;
       if (
         target &&
@@ -244,7 +314,9 @@ export function MapCanvas({
           target.tagName === 'TEXTAREA' ||
           target.tagName === 'SELECT' ||
           target.tagName === 'BUTTON' ||
-          target.isContentEditable)
+          target.isContentEditable ||
+          target === boardRef.current ||
+          Boolean(target.closest('[role="application"]')))
       ) {
         return;
       }
@@ -269,6 +341,9 @@ export function MapCanvas({
     return () => {
       if (dragRafRef.current !== null) {
         window.cancelAnimationFrame(dragRafRef.current);
+      }
+      if (announceTimerRef.current !== null) {
+        window.clearTimeout(announceTimerRef.current);
       }
     };
   }, []);
@@ -329,17 +404,15 @@ export function MapCanvas({
     [scene, isMaster, fogSet],
   );
 
-  const rulerStats = useMemo(() => {
-    if (!ruler) return null;
-    const dxCells = ((ruler.x2 - ruler.x1) / 100) * scene.gridCols;
-    const dyCells = ((ruler.y2 - ruler.y1) / 100) * scene.gridRows;
-    const cells = Math.hypot(dxCells, dyCells);
-    const meters = cells * scene.metersPerCell;
-    return {
-      cells: cells.toFixed(1),
-      meters: meters.toFixed(1),
-    };
-  }, [ruler, scene.gridCols, scene.gridRows, scene.metersPerCell]);
+  const rulerStats = useMemo(
+    () =>
+      computeRulerStats(activeRuler, {
+        gridCols: scene.gridCols,
+        gridRows: scene.gridRows,
+        metersPerCell: scene.metersPerCell,
+      }),
+    [activeRuler, scene.gridCols, scene.gridRows, scene.metersPerCell],
+  );
 
   const startViewportPan = (e: React.PointerEvent<HTMLElement>) => {
     const vp = viewportRef.current;
@@ -383,6 +456,7 @@ export function MapCanvas({
   };
 
   const handleBoardPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    pointerDownOnBoardRef.current = true;
     if (e.button === 1 || e.button === 2 || isPanActive) {
       e.preventDefault();
       startViewportPan(e);
@@ -393,8 +467,27 @@ export function MapCanvas({
     const pos = getPercentCoords(e.clientX, e.clientY, true);
 
     if (activeTool === 'ruler') {
-      e.currentTarget.setPointerCapture(e.pointerId);
+      if (activeRulerPhase === 'anchored' && activeRuler) {
+        const finalized: RulerCoords = { ...activeRuler, x2: pos.x, y2: pos.y };
+        setRuler(finalized);
+        setRulerPhase('locked');
+        rulerPointerRef.current = null;
+        announce(formatRulerAnnouncement(finalized, scene));
+        return;
+      }
+      try {
+        e.currentTarget.setPointerCapture(e.pointerId);
+      } catch {
+        // Ignore if pointer capture isn't supported for this synthetic event
+      }
+      rulerPointerRef.current = {
+        pointerId: e.pointerId,
+        startClientX: e.clientX,
+        startClientY: e.clientY,
+        dragged: false,
+      };
       setRuler({ x1: pos.x, y1: pos.y, x2: pos.x, y2: pos.y });
+      setRulerPhase('dragging');
       return;
     }
 
@@ -439,8 +532,29 @@ export function MapCanvas({
   };
 
   const handleBoardPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    const pos = getPercentCoords(e.clientX, e.clientY, Boolean(dragRef.current || ruler || fogPainting));
-    if (ruler) {
+    const isRulerTracking =
+      activeRulerPhase === 'dragging' || activeRulerPhase === 'anchored';
+    const pos = getPercentCoords(
+      e.clientX,
+      e.clientY,
+      Boolean(dragRef.current || isRulerTracking || fogPainting),
+    );
+    if (activeTool === 'ruler' && isRulerTracking && activeRuler) {
+      const rp = rulerPointerRef.current;
+      if (
+        activeRulerPhase === 'dragging' &&
+        rp &&
+        rp.pointerId === e.pointerId &&
+        !rp.dragged &&
+        hasExceededRulerDragThreshold(
+          rp.startClientX,
+          rp.startClientY,
+          e.clientX,
+          e.clientY,
+        )
+      ) {
+        rp.dragged = true;
+      }
       setRuler((prev) => (prev ? { ...prev, x2: pos.x, y2: pos.y } : null));
       return;
     }
@@ -459,10 +573,220 @@ export function MapCanvas({
     }
   };
 
-  const handleBoardPointerUp = () => {
+  const releaseBoardPointerCapture = (
+    el: HTMLDivElement,
+    pointerId: number,
+  ) => {
+    try {
+      if (el.hasPointerCapture?.(pointerId)) {
+        el.releasePointerCapture(pointerId);
+      }
+    } catch {
+      // Ignore if pointer capture isn't supported or already released
+    }
+  };
+
+  const handleBoardPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    releaseBoardPointerCapture(e.currentTarget, e.pointerId);
+    const rp = rulerPointerRef.current;
+    if (rp && rp.pointerId === e.pointerId) {
+      rulerPointerRef.current = null;
+      if (rp.dragged && ruler) {
+        const pos = getPercentCoords(e.clientX, e.clientY, true);
+        const finalized: RulerCoords = { ...ruler, x2: pos.x, y2: pos.y };
+        setRuler(finalized);
+        setRulerPhase('locked');
+        announce(formatRulerAnnouncement(finalized, scene));
+      } else if (ruler) {
+        setRulerPhase('anchored');
+        announce(
+          `Punto iniziale righello fissato in ${formatCoordLabel(ruler.x1, ruler.y1, scene)}. Sposta il puntatore e clicca la destinazione.`,
+        );
+      }
+    }
     if (fogPainting) {
       setFogPainting(false);
       setLastFogCell(null);
+    }
+  };
+
+  const handleBoardPointerCancel = (e: React.PointerEvent<HTMLDivElement>) => {
+    releaseBoardPointerCapture(e.currentTarget, e.pointerId);
+    const rp = rulerPointerRef.current;
+    if (rp && rp.pointerId === e.pointerId) {
+      rulerPointerRef.current = null;
+      setRuler(null);
+      setRulerPhase('idle');
+    }
+    if (fogPainting) {
+      setFogPainting(false);
+      setLastFogCell(null);
+    }
+  };
+
+  const handleBoardFocus = (e: React.FocusEvent<HTMLDivElement>) => {
+    if (e.target !== boardRef.current) return;
+    const fromPointer = pointerDownOnBoardRef.current;
+    pointerDownOnBoardRef.current = false;
+    const sel = selectedTokenId
+      ? visibleTokens.find((t) => t.id === selectedTokenId)
+      : null;
+    const selPos = sel ? (pendingPositions[sel.id] ?? sel) : null;
+    const initial = createInitialBoardCursor(scene, selPos);
+    setBoardCursor(initial);
+    if (fromPointer) return;
+    setIsBoardFocused(true);
+    if (activeTool === 'aoe') {
+      setAoeCenter({ col: initial.col, row: initial.row });
+    }
+    announce(
+      `Plancia mappa attiva in ${formatCoordLabel(initial.x, initial.y, scene)}`,
+      120,
+    );
+  };
+
+  const handleBoardBlur = (e: React.FocusEvent<HTMLDivElement>) => {
+    if (e.target !== boardRef.current) return;
+    pointerDownOnBoardRef.current = false;
+    setIsBoardFocused(false);
+  };
+
+  const handleBoardKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.target !== boardRef.current) return;
+
+    if (e.key === 'Escape') {
+      if (activeRuler) {
+        e.preventDefault();
+        e.stopPropagation();
+        clearRuler(true);
+        return;
+      }
+      if (aoeCenter) {
+        e.preventDefault();
+        e.stopPropagation();
+        setAoeCenter(null);
+        announce('Area 3×3 rimossa');
+        return;
+      }
+      if (selectedTokenId) {
+        e.preventDefault();
+        e.stopPropagation();
+        onSelectToken(null);
+        announce('Selezione token rimossa');
+      }
+      return;
+    }
+
+    const moved = moveBoardCursor(
+      boardCursor,
+      e.key,
+      { shiftKey: e.shiftKey, ctrlKey: e.ctrlKey },
+      scene,
+    );
+    if (moved) {
+      e.preventDefault();
+      e.stopPropagation();
+      setIsBoardFocused(true);
+      setBoardCursor(moved);
+      const coordLabel = formatCoordLabel(moved.x, moved.y, scene);
+      if (activeTool === 'aoe') {
+        setAoeCenter({ col: moved.col, row: moved.row });
+      }
+      if (activeTool === 'ruler' && activeRulerPhase === 'anchored' && activeRuler) {
+        const preview: RulerCoords = { ...activeRuler, x2: moved.x, y2: moved.y };
+        setRuler(preview);
+        const stats = computeRulerStats(preview, scene);
+        announce(
+          stats
+            ? `Cursore in ${coordLabel}, distanza ${stats.cells} caselle (${stats.meters} m)`
+            : `Cursore in ${coordLabel}`,
+          120,
+        );
+      } else {
+        announce(`Cursore in ${coordLabel}`, 120);
+      }
+      return;
+    }
+
+    if (e.key === 'Enter' || e.key === ' ' || e.code === 'Space') {
+      e.preventDefault();
+      e.stopPropagation();
+      const coordLabel = formatCoordLabel(boardCursor.x, boardCursor.y, scene);
+
+      if (activeTool === 'select') {
+        if (!selectedTokenId) {
+          announce('Nessun token selezionato. Seleziona un token per spostarlo.');
+          return;
+        }
+        const sel = visibleTokens.find((t) => t.id === selectedTokenId);
+        if (!sel || !canMoveToken(sel)) {
+          announce('Non puoi spostare questo token.');
+          return;
+        }
+        commitOptimisticMove(sel.id, boardCursor.x, boardCursor.y);
+        const displayName = resolvedById?.[sel.id]?.name ?? sel.name;
+        announce(`${displayName} spostato in ${coordLabel}`);
+        return;
+      }
+
+      if (activeTool === 'ruler') {
+        if (activeRulerPhase === 'anchored' && activeRuler) {
+          const finalized: RulerCoords = {
+            ...activeRuler,
+            x2: boardCursor.x,
+            y2: boardCursor.y,
+          };
+          setRuler(finalized);
+          setRulerPhase('locked');
+          announce(formatRulerAnnouncement(finalized, scene));
+        } else {
+          setRuler({
+            x1: boardCursor.x,
+            y1: boardCursor.y,
+            x2: boardCursor.x,
+            y2: boardCursor.y,
+          });
+          setRulerPhase('anchored');
+          announce(
+            `Punto iniziale righello impostato in ${coordLabel}. Sposta il cursore e premi Invio per misurare.`,
+          );
+        }
+        return;
+      }
+
+      if (activeTool === 'aoe') {
+        setAoeCenter({ col: boardCursor.col, row: boardCursor.row });
+        announce(`Area 3×3 centrata in ${coordLabel}`);
+        return;
+      }
+
+      if (activeTool === 'ping') {
+        onSendPing(boardCursor.x, boardCursor.y);
+        announce(`Ping inviato in ${coordLabel}`);
+        return;
+      }
+
+      if (activeTool === 'hotspot' && isMaster) {
+        onCreateHotspotAt(boardCursor.x, boardCursor.y);
+        announce(`Nuovo punto interattivo in ${coordLabel}`);
+        return;
+      }
+
+      if (activeTool === 'terrain' && isMaster) {
+        onToggleTerrainCell(boardCursor.col, boardCursor.row);
+        const brushLabel = activeTerrainBrush
+          ? TERRAIN_META[activeTerrainBrush].label
+          : 'terreno';
+        announce(`Terreno ${brushLabel} aggiornato in ${coordLabel}`);
+        return;
+      }
+
+      if (activeTool === 'fog' && isMaster) {
+        onToggleFogCell(boardCursor.col, boardCursor.row);
+        announce(
+          `Nebbia ${fogBrushMode === 'cover' ? 'coperta' : 'rivelata'} in ${coordLabel}`,
+        );
+      }
     }
   };
 
@@ -477,6 +801,7 @@ export function MapCanvas({
       return;
     }
     e.stopPropagation();
+    pointerSelectedTokenIdRef.current = token.id;
     onSelectToken(token.id);
     if (activeTool !== 'select' || !canMoveToken(token)) return;
     e.currentTarget.setPointerCapture(e.pointerId);
@@ -589,6 +914,61 @@ export function MapCanvas({
     finishTokenDrag(e);
   };
 
+  const handleTokenClick = (
+    e: React.MouseEvent<HTMLButtonElement>,
+    token: MapToken,
+    displayName: string,
+    posX: number,
+    posY: number,
+  ) => {
+    e.stopPropagation();
+    if (e.detail !== 0 && pointerSelectedTokenIdRef.current === token.id) {
+      pointerSelectedTokenIdRef.current = null;
+      return;
+    }
+    pointerSelectedTokenIdRef.current = null;
+    onSelectToken(token.id);
+    announce(
+      `${displayName} selezionato in ${formatCoordLabel(posX, posY, scene)}`,
+    );
+  };
+
+  const handleTokenKeyDown = (
+    e: React.KeyboardEvent<HTMLButtonElement>,
+    token: MapToken,
+    displayName: string,
+    posX: number,
+    posY: number,
+  ) => {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      onSelectToken(null);
+      announce('Selezione token rimossa');
+      return;
+    }
+
+    if (activeTool !== 'select' || !canMoveToken(token)) return;
+    const next = stepTokenPositionByKey(
+      { x: posX, y: posY },
+      e.key,
+      e.shiftKey,
+      scene,
+    );
+    if (!next) return;
+
+    e.preventDefault();
+    e.stopPropagation();
+    if (selectedTokenId !== token.id) {
+      onSelectToken(token.id);
+    }
+    commitOptimisticMove(token.id, next.x, next.y);
+    setBoardCursor(next);
+    announce(
+      `${displayName} spostato in ${formatCoordLabel(next.x, next.y, scene)}`,
+    );
+  };
+
   const colLabels = useMemo(
     () => Array.from({ length: scene.gridCols }, (_, i) => columnIndexToLabel(i)),
     [scene.gridCols],
@@ -643,26 +1023,32 @@ export function MapCanvas({
               ? ` (${fogBrushMode === 'cover' ? 'Copri' : 'Rivela'})`
               : ''}
           </span>
-          <button
-            type="button"
+          <span id={toolHintId} className="sr-only">
+            {TOOL_HINTS[activeTool]}
+            {activeTool === 'terrain' && activeTerrainBrush
+              ? ` (${TERRAIN_META[activeTerrainBrush].label})`
+              : ''}
+            {activeTool === 'fog'
+              ? ` (${fogBrushMode === 'cover' ? 'Copri' : 'Rivela'})`
+              : ''}
+            . Usa i tasti freccia per spostare il cursore, Maiusc più frecce per 5 caselle, Invio o Spazio per applicare lo strumento, Esc per annullare.
+          </span>
+          <MapToggleButton
+            pressed={scene.showGrid}
             onClick={onToggleGrid}
             title="Mostra / nascondi griglia"
-            aria-pressed={scene.showGrid}
-            className={`inline-flex h-7 items-center gap-1 rounded border px-2 text-[11px] font-bold transition-colors ${
-              scene.showGrid
-                ? 'border-[#38B6C9] bg-[#38B6C9]/25 text-white'
-                : 'border-white/20 bg-white/10 text-[#BDBDB8] hover:text-white'
-            }`}
+            className="inline-flex h-7 items-center gap-1 rounded border px-2 text-[11px] font-bold transition-colors"
+            activeClassName="border-[#38B6C9] bg-[#38B6C9]/25 text-white"
+            inactiveClassName="border-white/20 bg-white/10 text-[#BDBDB8] hover:text-white"
           >
             <Grid3x3 className="h-3.5 w-3.5" aria-hidden="true" />
             <span className="hidden sm:inline">Griglia</span>
-          </button>
-          <button
-            type="button"
+          </MapToggleButton>
+          <MapToggleButton
+            pressed={panMode}
             onClick={() => setPanMode((p) => !p)}
             title="Sposta mappa (oppure tieni premuto Spazio, tasto centrale o destro)"
             aria-label="Sposta mappa"
-            aria-pressed={panMode}
             className={`inline-flex h-7 items-center gap-1 rounded border px-2 text-[11px] font-bold transition-colors ${
               isPanActive
                 ? 'border-[#D99B26] bg-[#D99B26] text-slate-950'
@@ -671,7 +1057,7 @@ export function MapCanvas({
           >
             <Hand className="h-3.5 w-3.5" aria-hidden="true" />
             <span className="hidden sm:inline">Mano</span>
-          </button>
+          </MapToggleButton>
           <button
             type="button"
             onClick={() => setZoom((z) => Math.max(0.75, Number((z - 0.25).toFixed(2))))}
@@ -751,13 +1137,24 @@ export function MapCanvas({
             Righello: {rulerStats.cells} cas. ({rulerStats.meters} m)
             <button
               type="button"
-              onClick={() => setRuler(null)}
-              className="ml-1 underline hover:opacity-80"
+              onClick={() => clearRuler(true)}
+              aria-label="Cancella misurazione righello"
+              title="Cancella misurazione righello"
+              className="ml-1 rounded px-1 underline hover:opacity-80 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-white"
             >
               ×
             </button>
           </div>
         )}
+      </div>
+
+      <div
+        role="status"
+        aria-live="polite"
+        aria-atomic="true"
+        className="sr-only"
+      >
+        {liveAnnouncement}
       </div>
 
       {/* Viewport Mappa (scrollabile + pan stile Roll20) */}
@@ -813,13 +1210,22 @@ export function MapCanvas({
 
             <div
               ref={boardRef}
+              tabIndex={0}
+              role="application"
+              aria-roledescription="plancia mappa"
+              aria-label={`Plancia mappa ${scene.name}`}
+              aria-describedby={toolHintId}
+              onFocus={handleBoardFocus}
+              onBlur={handleBoardBlur}
+              onKeyDown={handleBoardKeyDown}
               onPointerDown={handleBoardPointerDown}
               onPointerMove={handleBoardPointerMove}
               onPointerUp={handleBoardPointerUp}
+              onPointerCancel={handleBoardPointerCancel}
               onPointerLeave={() => {
-                if (activeTool === 'aoe') setAoeCenter(null);
+                if (activeTool === 'aoe' && !isBoardFocused) setAoeCenter(null);
               }}
-              className={`relative flex-1 overflow-hidden rounded-sm border-2 border-[var(--pr-border-strong)] bg-[#EAE7DC] ${
+              className={`relative flex-1 overflow-hidden rounded-sm border-2 border-[var(--pr-border-strong)] bg-[#EAE7DC] focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-[#38B6C9] ${
                 isPanning
                   ? 'cursor-grabbing touch-none'
                   : isPanActive
@@ -1057,16 +1463,34 @@ export function MapCanvas({
                           tokenElRefs.current[token.id] = el;
                         }}
                         type="button"
+                        aria-pressed={isSelected}
+                        aria-label={buildTokenAriaLabel({
+                          displayName,
+                          displayHp,
+                          displayMaxHp,
+                          displayWill,
+                          displayMaxWill,
+                          statuses: displayStatuses,
+                          isLinked,
+                          isActiveTurn,
+                          maskDetails,
+                        })}
                         onPointerDown={(e) => handleTokenPointerDown(e, token)}
                         onPointerMove={handleTokenPointerMove}
                         onPointerUp={handleTokenPointerUp}
                         onPointerCancel={cancelTokenDrag}
+                        onClick={(e) =>
+                          handleTokenClick(e, token, displayName, posX, posY)
+                        }
+                        onKeyDown={(e) =>
+                          handleTokenKeyDown(e, token, displayName, posX, posY)
+                        }
                         title={
                           maskDetails
                             ? displayName
                             : `${displayName} (${displayHp}/${displayMaxHp} PS${hasWillBar ? ` · ${displayWill ?? displayMaxWill}/${displayMaxWill} PV` : ''}${isLinked ? ' · Collegato a Scheda' : ''})`
                         }
-                        className={`pointer-events-auto absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center focus:z-40 ${
+                        className={`pointer-events-auto absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center focus:z-40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#38B6C9] ${
                           isDragging ? 'z-40 cursor-grabbing scale-105' : canMoveToken(token) && activeTool === 'select' ? 'cursor-grab' : 'cursor-pointer'
                         } ${token.hiddenFromPlayers ? 'opacity-55' : ''}`}
                         style={{
@@ -1213,25 +1637,59 @@ export function MapCanvas({
                 </div>
               )}
 
+              {/* Cursore tastiera ad alto contrasto (visibile quando la plancia ha il focus) */}
+              {isBoardFocused && (
+                <div
+                  aria-hidden="true"
+                  data-testid="map-keyboard-cursor"
+                  className="pointer-events-none absolute z-45"
+                  style={
+                    scene.showGrid
+                      ? {
+                          left: `${(boardCursor.col / scene.gridCols) * 100}%`,
+                          top: `${(boardCursor.row / scene.gridRows) * 100}%`,
+                          width: `${100 / scene.gridCols}%`,
+                          height: `${100 / scene.gridRows}%`,
+                        }
+                      : {
+                          left: `${boardCursor.x}%`,
+                          top: `${boardCursor.y}%`,
+                          transform: 'translate(-50%, -50%)',
+                        }
+                  }
+                >
+                  <div
+                    className={
+                      scene.showGrid
+                        ? 'h-full w-full rounded-xs border-2 border-[#38B6C9] bg-[#38B6C9]/20 shadow-[0_0_0_2px_#232323]'
+                        : 'h-7 w-7 rounded-full border-3 border-[#38B6C9] bg-[#38B6C9]/25 shadow-[0_0_0_2px_#232323]'
+                    }
+                  />
+                  <span className="font-mono-num absolute -top-5 left-1/2 -translate-x-1/2 whitespace-nowrap rounded bg-[#232323] px-1.5 py-0.5 text-[10px] font-extrabold text-[#F9EAC7] shadow">
+                    {formatCoordLabel(boardCursor.x, boardCursor.y, scene)}
+                  </span>
+                </div>
+              )}
+
               {/* Overlay SVG per Righello & Ping */}
               <svg
                 className="pointer-events-none absolute inset-0 z-40 h-full w-full"
                 viewBox="0 0 100 100"
                 preserveAspectRatio="none"
               >
-                {ruler && (
+                {activeRuler && (
                   <>
                     <line
-                      x1={ruler.x1}
-                      y1={ruler.y1}
-                      x2={ruler.x2}
-                      y2={ruler.y2}
+                      x1={activeRuler.x1}
+                      y1={activeRuler.y1}
+                      x2={activeRuler.x2}
+                      y2={activeRuler.y2}
                       stroke="#267D73"
                       strokeWidth="0.6"
                       strokeDasharray="1.8 1.2"
                     />
-                    <circle cx={ruler.x1} cy={ruler.y1} r="1" fill="#267D73" />
-                    <circle cx={ruler.x2} cy={ruler.y2} r="1" fill="#D99B26" />
+                    <circle cx={activeRuler.x1} cy={activeRuler.y1} r="1" fill="#267D73" />
+                    <circle cx={activeRuler.x2} cy={activeRuler.y2} r="1" fill="#D99B26" />
                   </>
                 )}
               </svg>

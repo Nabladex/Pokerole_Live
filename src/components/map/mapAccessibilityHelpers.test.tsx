@@ -1,0 +1,365 @@
+import { renderToStaticMarkup } from 'react-dom/server';
+import { describe, expect, it, vi } from 'vitest';
+import type { MapToken, RoomMapScene } from '../../types';
+import {
+  RULER_DRAG_THRESHOLD_PX,
+  buildTokenAriaLabel,
+  computeRulerStats,
+  createInitialBoardCursor,
+  formatRulerAnnouncement,
+  hasExceededRulerDragThreshold,
+  moveBoardCursor,
+  shouldHandleGlobalMapShortcut,
+  stepTokenPositionByKey,
+} from './mapAccessibilityHelpers';
+import { MapCanvas } from './MapCanvas';
+import { MapEditorModal } from './MapEditorModal';
+import { MapSidebar } from './MapSidebar';
+import { MapToggleButton } from './MapToggleButton';
+
+function makeScene(overrides: Partial<RoomMapScene> = {}): RoomMapScene {
+  return {
+    id: 'map_test',
+    name: 'Radura Tattica',
+    mode: 'tactical',
+    backgroundKind: 'preset',
+    presetId: 'emerald-clearing',
+    aspectRatio: 1.5,
+    showGrid: true,
+    snapToGrid: true,
+    gridCols: 12,
+    gridRows: 8,
+    metersPerCell: 1.5,
+    terrain: {},
+    fogEnabled: false,
+    fogCells: [],
+    tokens: [],
+    hotspots: [],
+    updatedAt: 1000,
+    ...overrides,
+  };
+}
+
+function makeToken(overrides: Partial<MapToken> = {}): MapToken {
+  return {
+    id: 'tok_pika',
+    kind: 'pokemon',
+    name: 'Pikachu',
+    affiliation: 'ally',
+    ownerPlayerId: 'player_1',
+    x: 20.83,
+    y: 18.75,
+    size: 1,
+    currentHp: 5,
+    maxHp: 6,
+    currentWill: 3,
+    maxWill: 4,
+    movementCells: 4,
+    initiative: 12,
+    statuses: ['PAR'],
+    auraRadiusCells: 2,
+    auraColor: '#267D73',
+    ...overrides,
+  };
+}
+
+describe('mapAccessibilityHelpers', () => {
+  it('initializes and moves board cursor by 1 cell, 5 cells with Shift, and to edges with Home/End when grid is visible', () => {
+    const scene = makeScene({ showGrid: true, gridCols: 12, gridRows: 8 });
+    const start = createInitialBoardCursor(scene, null);
+    expect(start.col).toBe(6);
+    expect(start.row).toBe(4);
+
+    const right = moveBoardCursor(start, 'ArrowRight', {}, scene);
+    expect(right?.col).toBe(7);
+    expect(right?.row).toBe(4);
+
+    const jumpRight = moveBoardCursor(start, 'ArrowRight', { shiftKey: true }, scene);
+    expect(jumpRight?.col).toBe(11);
+    expect(jumpRight?.row).toBe(4);
+
+    const clampedRight = moveBoardCursor(jumpRight!, 'ArrowRight', {}, scene);
+    expect(clampedRight?.col).toBe(11);
+
+    const home = moveBoardCursor(start, 'Home', {}, scene);
+    expect(home?.col).toBe(0);
+    expect(home?.row).toBe(4);
+
+    const ctrlHome = moveBoardCursor(start, 'Home', { ctrlKey: true }, scene);
+    expect(ctrlHome?.col).toBe(0);
+    expect(ctrlHome?.row).toBe(0);
+
+    const ctrlEnd = moveBoardCursor(start, 'End', { ctrlKey: true }, scene);
+    expect(ctrlEnd?.col).toBe(11);
+    expect(ctrlEnd?.row).toBe(7);
+
+    // Tab must remain unblocked by the cursor handler
+    expect(moveBoardCursor(start, 'Tab', {}, scene)).toBeNull();
+  });
+
+  it('moves board cursor by 2% (10% with Shift) when grid is hidden', () => {
+    const scene = makeScene({ showGrid: false, gridCols: 12, gridRows: 8 });
+    const start = createInitialBoardCursor(scene, { x: 40, y: 50 });
+    expect(start.x).toBe(40);
+    expect(start.y).toBe(50);
+
+    const left = moveBoardCursor(start, 'ArrowLeft', {}, scene);
+    expect(left?.x).toBe(38);
+    expect(left?.y).toBe(50);
+
+    const shiftDown = moveBoardCursor(start, 'ArrowDown', { shiftKey: true }, scene);
+    expect(shiftDown?.x).toBe(40);
+    expect(shiftDown?.y).toBe(60);
+
+    const end = moveBoardCursor(start, 'End', {}, scene);
+    expect(end?.x).toBe(100);
+    expect(end?.y).toBe(50);
+  });
+
+  it('steps token positions by keyboard arrows and ignores non-arrow keys', () => {
+    const scene = makeScene({ showGrid: true, gridCols: 12, gridRows: 8 });
+    const moved = stepTokenPositionByKey({ x: 20.83, y: 18.75 }, 'ArrowRight', false, scene);
+    expect(moved?.col).toBe(3);
+    expect(moved?.row).toBe(1);
+
+    expect(stepTokenPositionByKey({ x: 20.83, y: 18.75 }, 'Enter', false, scene)).toBeNull();
+  });
+
+  it('distinguishes single-click ruler anchor from drag using the 4px threshold and formats ruler announcements', () => {
+    expect(RULER_DRAG_THRESHOLD_PX).toBe(4);
+    expect(hasExceededRulerDragThreshold(100, 100, 102, 102)).toBe(false);
+    expect(hasExceededRulerDragThreshold(100, 100, 104, 100)).toBe(true);
+    expect(hasExceededRulerDragThreshold(100, 100, 103, 103)).toBe(true);
+
+    const scene = makeScene({ showGrid: true, gridCols: 10, gridRows: 10, metersPerCell: 1.5 });
+    const ruler = { x1: 5, y1: 5, x2: 35, y2: 45 }; // 3 cells X, 4 cells Y -> 5.0 cells, 7.5 m
+    const stats = computeRulerStats(ruler, scene);
+    expect(stats).toEqual({ cells: '5.0', meters: '7.5' });
+
+    const announcement = formatRulerAnnouncement(ruler, scene);
+    expect(announcement).toContain('5.0 caselle');
+    expect(announcement).toContain('7.5 m');
+    expect(announcement).toContain('A1');
+    expect(announcement).toContain('D5');
+  });
+
+  it('builds complete token accessible names while hiding HP/Will when masked', () => {
+    const full = buildTokenAriaLabel({
+      displayName: 'Pikachu',
+      displayHp: 5,
+      displayMaxHp: 6,
+      displayWill: 3,
+      displayMaxWill: 4,
+      statuses: ['PAR', 'CON'],
+      isLinked: true,
+      isActiveTurn: true,
+      maskDetails: false,
+    });
+    expect(full).toBe(
+      'Pikachu, 5 su 6 PS, 3 su 4 PV, Stati: PAR, CON, Collegato a scheda, Turno attivo',
+    );
+
+    const masked = buildTokenAriaLabel({
+      displayName: 'Gengar Selvatico',
+      displayHp: 2,
+      displayMaxHp: 8,
+      displayWill: 1,
+      displayMaxWill: 5,
+      statuses: ['BRU'],
+      isLinked: false,
+      isActiveTurn: false,
+      maskDetails: true,
+    });
+    expect(masked).toBe('Gengar Selvatico, Stati: BRU');
+    expect(masked).not.toContain('PS');
+    expect(masked).not.toContain('PV');
+  });
+
+  it('scopes global map shortcuts away from buttons, sidebars, toolbars, application boards, and non-select tools', () => {
+    expect(
+      shouldHandleGlobalMapShortcut({
+        target: { tagName: 'DIV' },
+        activeTool: 'select',
+        key: 'ArrowRight',
+        defaultPrevented: false,
+      }),
+    ).toBe(true);
+
+    expect(
+      shouldHandleGlobalMapShortcut({
+        target: { tagName: 'BUTTON' },
+        activeTool: 'select',
+        key: 'ArrowRight',
+        defaultPrevented: false,
+      }),
+    ).toBe(false);
+
+    expect(
+      shouldHandleGlobalMapShortcut({
+        target: { tagName: 'DIV', getAttribute: () => 'application' },
+        activeTool: 'select',
+        key: 'ArrowRight',
+        defaultPrevented: false,
+      }),
+    ).toBe(false);
+
+    expect(
+      shouldHandleGlobalMapShortcut({
+        target: { tagName: 'DIV', closest: (sel) => sel.includes('aside') },
+        activeTool: 'select',
+        key: 'Delete',
+        defaultPrevented: false,
+      }),
+    ).toBe(false);
+
+    expect(
+      shouldHandleGlobalMapShortcut({
+        target: { tagName: 'DIV' },
+        activeTool: 'ruler',
+        key: 'ArrowRight',
+        defaultPrevented: false,
+      }),
+    ).toBe(false);
+
+    expect(
+      shouldHandleGlobalMapShortcut({
+        target: { tagName: 'DIV' },
+        activeTool: 'select',
+        key: 'ArrowRight',
+        defaultPrevented: true,
+      }),
+    ).toBe(false);
+
+    expect(
+      shouldHandleGlobalMapShortcut({
+        target: { tagName: 'DIV' },
+        activeTool: 'ruler',
+        key: 'Escape',
+        defaultPrevented: false,
+      }),
+    ).toBe(true);
+  });
+});
+
+describe('Map accessibility components markup', () => {
+  it('renders MapToggleButton with native button type, aria-pressed, and focus-visible ring', () => {
+    const activeHtml = renderToStaticMarkup(
+      <MapToggleButton
+        pressed={true}
+        activeClassName="bg-active"
+        inactiveClassName="bg-inactive"
+      >
+        Righello
+      </MapToggleButton>,
+    );
+    expect(activeHtml).toContain('type="button"');
+    expect(activeHtml).toContain('aria-pressed="true"');
+    expect(activeHtml).toContain('bg-active');
+    expect(activeHtml).toContain('focus-visible:outline-2');
+
+    const inactiveHtml = renderToStaticMarkup(
+      <MapToggleButton
+        pressed={false}
+        activeClassName="bg-active"
+        inactiveClassName="bg-inactive"
+      >
+        Righello
+      </MapToggleButton>,
+    );
+    expect(inactiveHtml).toContain('aria-pressed="false"');
+    expect(inactiveHtml).toContain('bg-inactive');
+  });
+
+  it('renders MapCanvas with focusable application board, polite live region, toggle states, and token ARIA', () => {
+    const token = makeToken();
+    const scene = makeScene({ tokens: [token] });
+    const html = renderToStaticMarkup(
+      <MapCanvas
+        scene={scene}
+        isMaster={true}
+        isRoomLive={false}
+        currentPlayerId="player_1"
+        activeTool="select"
+        activeTerrainBrush="tree"
+        fogBrushMode="cover"
+        selectedTokenId={token.id}
+        onSelectToken={vi.fn()}
+        onMoveToken={vi.fn()}
+        onClickHotspot={vi.fn()}
+        onCreateHotspotAt={vi.fn()}
+        onToggleTerrainCell={vi.fn()}
+        onToggleFogCell={vi.fn()}
+        onSendPing={vi.fn()}
+        onToggleGrid={vi.fn()}
+      />,
+    );
+
+    expect(html).toContain('role="application"');
+    expect(html).toContain('tabindex="0"');
+    expect(html).toContain('aria-roledescription="plancia mappa"');
+    expect(html).toContain('aria-label="Plancia mappa Radura Tattica"');
+    expect(html).toContain('aria-describedby=');
+    expect(html).toContain('aria-live="polite"');
+    expect(html).toContain('aria-atomic="true"');
+    expect(html).toContain('aria-pressed="true"');
+    expect(html).toContain('aria-label="Pikachu, 5 su 6 PS, 3 su 4 PV, Stati: PAR"');
+  });
+
+  it('renders MapSidebar status, size, aura radius, and aura color toggles with aria-pressed', () => {
+    const token = makeToken();
+    const scene = makeScene({ tokens: [token] });
+    const html = renderToStaticMarkup(
+      <MapSidebar
+        scene={scene}
+        isMaster={true}
+        isRoomLive={false}
+        currentPlayerId="player_1"
+        selectedToken={token}
+        playersForLibrary={[]}
+        wildRoster={[]}
+        npcRoster={[]}
+        onSelectToken={vi.fn()}
+        onPatchToken={vi.fn()}
+        onDuplicateToken={vi.fn()}
+        onAdjustTokenHp={vi.fn()}
+        onAdjustTokenWill={vi.fn()}
+        onToggleTokenStatus={vi.fn()}
+        onClearTokenStatuses={vi.fn()}
+        onUploadTokenAvatar={vi.fn()}
+        onLinkTokenToSheet={vi.fn()}
+        onOpenLinkedSheet={vi.fn()}
+        onDeleteToken={vi.fn()}
+        onAddTokenFromPokemon={vi.fn()}
+        onAddTokenFromTrainer={vi.fn()}
+        onAddGenericToken={vi.fn()}
+        onClickHotspot={vi.fn()}
+        onAddHotspot={vi.fn()}
+        onEditHotspot={vi.fn()}
+      />,
+    );
+
+    // 5 status rings + 3 sizes + 4 aura radii + 4 aura colors = 16 MapToggleButtons
+    const pressedTrueCount = (html.match(/aria-pressed="true"/g) ?? []).length;
+    const pressedFalseCount = (html.match(/aria-pressed="false"/g) ?? []).length;
+    expect(pressedTrueCount).toBe(4); // PAR, 1×, 2c, #267D73
+    expect(pressedFalseCount).toBe(12);
+  });
+
+  it('renders MapEditorModal background mode toggles with aria-pressed', () => {
+    const scene = makeScene({ backgroundKind: 'preset' });
+    const html = renderToStaticMarkup(
+      <MapEditorModal
+        open={false}
+        editingMap={scene}
+        allMaps={[scene]}
+        onClose={vi.fn()}
+        onSave={vi.fn()}
+      />,
+    );
+
+    expect(html).toContain('Mappa Predefinita');
+    expect(html).toContain('Immagine Custom');
+    expect(html).toContain('aria-pressed="true"');
+    expect(html).toContain('aria-pressed="false"');
+  });
+});

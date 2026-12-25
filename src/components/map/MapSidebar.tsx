@@ -30,6 +30,7 @@ import type {
 } from '../../types';
 import { PokemonSprite } from '../PokemonSprite';
 import { HOTSPOT_KIND_META } from './hotspotMeta';
+import { MapToggleButton } from './MapToggleButton';
 import type { ResolvedTokenView } from './tokenSheetResolver';
 
 const STATUS_BADGES = [
@@ -591,17 +592,17 @@ export function MapSidebar({
                   {STATUS_BADGES.map((st) => {
                     const active = displayStatuses.includes(st.id);
                     return (
-                      <button
+                      <MapToggleButton
                         key={st.id}
-                        type="button"
+                        pressed={active}
                         onClick={() => onToggleTokenStatus(selectedToken, st.id)}
-                        className={`rounded px-1.5 py-0.5 text-[10px] font-extrabold transition-opacity ${
-                          active ? 'ring-2 ring-[#232323]' : 'opacity-60 hover:opacity-100'
-                        }`}
+                        className="rounded px-1.5 py-0.5 text-[10px] font-extrabold transition-opacity"
+                        activeClassName="ring-2 ring-[#232323]"
+                        inactiveClassName="opacity-60 hover:opacity-100"
                         style={{ backgroundColor: st.bg, color: st.text }}
                       >
                         {st.id}
-                      </button>
+                      </MapToggleButton>
                     );
                   })}
                   <button
@@ -642,18 +643,16 @@ export function MapSidebar({
                   </span>
                   <div className="flex gap-1">
                     {([1, 1.5, 2] as const).map((sz) => (
-                      <button
+                      <MapToggleButton
                         key={sz}
-                        type="button"
+                        pressed={Math.abs((selectedToken.size || 1) - sz) < 0.1}
                         onClick={() => onPatchToken(selectedToken.id, { size: sz })}
-                        className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${
-                          Math.abs((selectedToken.size || 1) - sz) < 0.1
-                            ? 'bg-[#3C3C3B] text-white'
-                            : 'bg-[var(--pr-surface)] text-[var(--pr-text)]'
-                        }`}
+                        className="rounded px-1.5 py-0.5 text-[10px] font-bold"
+                        activeClassName="bg-[#3C3C3B] text-white"
+                        inactiveClassName="bg-[var(--pr-surface)] text-[var(--pr-text)]"
                       >
                         {sz}×
-                      </button>
+                      </MapToggleButton>
                     ))}
                   </div>
                 </div>
@@ -663,9 +662,9 @@ export function MapSidebar({
                   </span>
                   <div className="flex items-center gap-1">
                     {([0, 1, 2, 3] as const).map((rad) => (
-                      <button
+                      <MapToggleButton
                         key={rad}
-                        type="button"
+                        pressed={(selectedToken.auraRadiusCells ?? 0) === rad}
                         onClick={() =>
                           onPatchToken(selectedToken.id, (prevToken) => ({
                             auraRadiusCells: rad > 0 ? rad : undefined,
@@ -675,32 +674,28 @@ export function MapSidebar({
                                 : undefined,
                           }))
                         }
-                        className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${
-                          (selectedToken.auraRadiusCells ?? 0) === rad
-                            ? 'bg-[#267D73] text-white'
-                            : 'bg-[var(--pr-surface)] text-[var(--pr-text)]'
-                        }`}
+                        className="rounded px-1.5 py-0.5 text-[10px] font-bold"
+                        activeClassName="bg-[#267D73] text-white"
+                        inactiveClassName="bg-[var(--pr-surface)] text-[var(--pr-text)]"
                       >
                         {rad === 0 ? 'Off' : `${rad}c`}
-                      </button>
+                      </MapToggleButton>
                     ))}
                   </div>
                 </div>
                 {(selectedToken.auraRadiusCells ?? 0) > 0 && (
                   <div className="flex items-center justify-end gap-1 pt-0.5">
                     {AURA_COLORS.map((c) => (
-                      <button
+                      <MapToggleButton
                         key={c}
-                        type="button"
+                        pressed={(selectedToken.auraColor || AURA_COLORS[0]) === c}
                         aria-label={`Colore aura ${c}`}
                         onClick={() =>
                           onPatchToken(selectedToken.id, { auraColor: c })
                         }
-                        className={`h-4 w-4 rounded-full border border-white shadow ${
-                          (selectedToken.auraColor || AURA_COLORS[0]) === c
-                            ? 'ring-2 ring-[#232323]'
-                            : 'opacity-75'
-                        }`}
+                        className="h-4 w-4 rounded-full border border-white shadow"
+                        activeClassName="ring-2 ring-[#232323]"
+                        inactiveClassName="opacity-75"
                         style={{ backgroundColor: c }}
                       />
                     ))}
