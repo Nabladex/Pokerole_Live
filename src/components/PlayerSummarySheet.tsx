@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { Archive, ArrowUpCircle, Check, Pencil, Sparkles, Swords } from 'lucide-react';
 import {
   STATUS_LABELS_IT,
@@ -6,7 +7,11 @@ import {
   type EvolutionReadinessResult,
   type calculateDerivedStats,
 } from '../engine';
-import type { GameData } from '../hooks/useGameData';
+import {
+  areAbilityDetailsLoaded,
+  ensureAbilityDetails,
+  type GameData,
+} from '../hooks/useGameData';
 import type {
   PhysicalAttributeKey,
   PokemonInstance,
@@ -106,6 +111,11 @@ export function PlayerSummarySheet({
   onSendToArena,
   onEdit,
 }: PlayerSummarySheetProps) {
+  useEffect(() => {
+    if (areAbilityDetailsLoaded()) return;
+    void ensureAbilityDetails().catch(() => {});
+  }, []);
+
   const statuses = pokemon.statuses ?? [];
   const knownMoveIds = pokemon.knownMoveIds ?? [];
   const skills = pokemon.skills ?? {};
