@@ -48,6 +48,7 @@ import {
   type MultiTargetCombatHitPayload,
   type MultiTargetResolutionEntry,
 } from '../../services/roomHelpers';
+import { useRoomStore } from '../../store/useRoomStore';
 import {
   type ArenaState,
   type BattleSide,
@@ -56,6 +57,7 @@ import {
   type DetailedStatModifiers,
   type PendingReactionPrompt,
   type PokemonInstance,
+  type ScreenId,
   type StatModifiers,
   type TargetRedirectionEffect,
   type WeatherId,
@@ -69,6 +71,9 @@ import type { ArenaDerivedState } from './useArenaDerivedState';
 export interface UseArenaOneTapHitResolutionParams {
   derived: ArenaDerivedState;
 }
+
+const DEFAULT_RESOLVE_HIT_ERROR_IT =
+  'Impossibile applicare il colpo nella stanza live: nessuna modifica è stata salvata. Riprova.';
 
 export function useArenaOneTapHitResolution({
   derived,
@@ -132,6 +137,13 @@ export function useArenaOneTapHitResolution({
 
   const resolveHitInFlightRef = useRef(false);
   const [resolveHitBusy, setResolveHitBusy] = useState(false);
+  const [resolveHitError, setResolveHitError] = useState<string | null>(null);
+  const clearResolveHitError = () => setResolveHitError(null);
+
+  const surfaceLiveCommitFailure = () => {
+    const storeError = useRoomStore.getState().errorMessage?.trim();
+    setResolveHitError(storeError || DEFAULT_RESOLVE_HIT_ERROR_IT);
+  };
 
   const handleResolveHitOneTap = async () => {
     if (resolveHitInFlightRef.current) return;
@@ -146,6 +158,7 @@ export function useArenaOneTapHitResolution({
     }
 
     const attackDodged = Boolean(effectiveReactionResult?.succeeded);
+    setResolveHitError(null);
     resolveHitInFlightRef.current = true;
     setResolveHitBusy(true);
     try {
@@ -178,6 +191,7 @@ export function useArenaOneTapHitResolution({
         statuses: [...attacker.statuses],
       };
       const notes: string[] = [];
+      let redirWillSpent = false;
       if (
         hitChecklist.spendWillPoint &&
         selectedMove.costsWillPoint &&
@@ -186,7 +200,7 @@ export function useArenaOneTapHitResolution({
         const willRes = spendMoveWillPoint(nextAtk, selectedMove);
         if (willRes.spent) {
           nextAtk = willRes.updatedPokemon;
-          setWillSpentForRoll(true);
+          redirWillSpent = true;
         }
         if (willRes.noteIt) notes.push(willRes.noteIt);
       }
@@ -226,9 +240,16 @@ export function useArenaOneTapHitResolution({
       };
 
       if (isLive) {
-        await commitRoomMultiTargetCombatHit(payload);
+        const commitRes = await commitRoomMultiTargetCombatHit(payload);
+        if (!commitRes) {
+          surfaceLiveCommitFailure();
+          return;
+        }
       } else {
         commitMultiTargetCombatHit(payload);
+      }
+      if (redirWillSpent) {
+        setWillSpentForRoll(true);
       }
       setLastMultiHitSummary({
         moveName: selectedMove.nameIt,
@@ -407,6 +428,11 @@ export function useArenaOneTapHitResolution({
         isKo: boolean;
       }> = [];
 
+      let batchWillSpent = false;
+      let batchWeatherRounds: number | null = null;
+      let batchTerrainRounds: number | null = null;
+      const batchAttackerScreensRounds: Partial<Record<ScreenId, number>> = {};
+
       // Charge Will Point once even if all targets negated/absorbed
       if (
         hitChecklist.spendWillPoint &&
@@ -417,7 +443,7 @@ export function useArenaOneTapHitResolution({
         if (willRes.spent) {
           nextAtk = willRes.updatedPokemon;
           willCharged = true;
-          setWillSpentForRoll(true);
+          batchWillSpent = true;
         }
         if (willRes.noteIt) batchNotes.push(willRes.noteIt);
       }
@@ -615,7 +641,6 @@ export function useArenaOneTapHitResolution({
             !zMoveConsumed
           ) {
             zMoveConsumed = true;
-            setUseZMoveNext(false);
             nextBf.attackerTransform = {
               ...(nextBf.attackerTransform ?? createEmptyTransformation()),
               zMoveUsed: true,
@@ -837,12 +862,12 @@ export function useArenaOneTapHitResolution({
           if (item.isFirstActiveTarget) {
             if (postRes.nextWeather) {
               batchWeather = postRes.nextWeather;
-              setWeatherRoundsLeft(postRes.weatherRounds);
+              batchWeatherRounds = postRes.weatherRounds;
             }
             if (postRes.nextTerrain) {
               nextBf.terrain = postRes.nextTerrain;
               bfChanged = true;
-              setTerrainRoundsLeft(postRes.terrainRounds);
+              batchTerrainRounds = postRes.terrainRounds;
             }
             if (postRes.addAttackerScreen) {
               const sc = postRes.addAttackerScreen;
@@ -850,10 +875,7 @@ export function useArenaOneTapHitResolution({
                 nextBf.attackerScreens = [...nextBf.attackerScreens, sc];
                 bfChanged = true;
               }
-              setScreenRoundsLeft((prev) => ({
-                ...prev,
-                attacker: { ...prev.attacker, [sc]: postRes.screenRounds },
-              }));
+              batchAttackerScreensRounds[sc] = postRes.screenRounds;
             }
             if (postRes.addDefenderHazard) {
               const hz = postRes.addDefenderHazard;
@@ -1032,7 +1054,11 @@ export function useArenaOneTapHitResolution({
       };
 
       if (isLive) {
-        await commitRoomMultiTargetCombatHit(multiPayload);
+        const commitRes = await commitRoomMultiTargetCombatHit(multiPayload);
+        if (!commitRes) {
+          surfaceLiveCommitFailure();
+          return;
+        }
         if (batchWeather !== undefined) {
           void setRoomWeather(batchWeather);
         }
@@ -1041,6 +1067,25 @@ export function useArenaOneTapHitResolution({
         if (batchWeather !== undefined) {
           setWeather(batchWeather);
         }
+      }
+
+      if (batchWillSpent) {
+        setWillSpentForRoll(true);
+      }
+      if (zMoveConsumed) {
+        setUseZMoveNext(false);
+      }
+      if (batchWeatherRounds !== null) {
+        setWeatherRoundsLeft(batchWeatherRounds);
+      }
+      if (batchTerrainRounds !== null) {
+        setTerrainRoundsLeft(batchTerrainRounds);
+      }
+      if (Object.keys(batchAttackerScreensRounds).length > 0) {
+        setScreenRoundsLeft((prev) => ({
+          ...prev,
+          attacker: { ...prev.attacker, ...batchAttackerScreensRounds },
+        }));
       }
 
       setLastMultiHitSummary({
@@ -1099,6 +1144,11 @@ export function useArenaOneTapHitResolution({
     let nextWeather: WeatherId | undefined;
     let modifiersChanged = false;
     let battlefieldChanged = false;
+    let singleConsumedZMove = false;
+    let singleWeatherRounds: number | null = null;
+    let singleTerrainRounds: number | null = null;
+    let singleAttackerScreenUpdate: { screen: ScreenId; rounds: number } | null = null;
+    let deferredPendingPivot: Parameters<typeof setPendingPivotSwitch>[0] = null;
 
     const logEntries: CombatLogEntry[] = [];
     const notes: string[] = [];
@@ -1158,7 +1208,7 @@ export function useArenaOneTapHitResolution({
         let nextTransform =
           nextBattlefield.attackerTransform ?? createEmptyTransformation();
         if (consumedZMove) {
-          setUseZMoveNext(false);
+          singleConsumedZMove = true;
           nextTransform = {
             ...nextTransform,
             zMoveUsed: true,
@@ -1198,6 +1248,7 @@ export function useArenaOneTapHitResolution({
     }
 
     // 4. Universal Will Point spend (-1 PV for any move with costsWillPoint)
+    let singleWillSpent = false;
     if (
       hitChecklist.spendWillPoint &&
       selectedMove.costsWillPoint &&
@@ -1206,7 +1257,7 @@ export function useArenaOneTapHitResolution({
       const willRes = spendMoveWillPoint(nextAttacker, selectedMove);
       if (willRes.spent) {
         nextAttacker = willRes.updatedPokemon;
-        setWillSpentForRoll(true);
+        singleWillSpent = true;
       }
       if (willRes.noteIt) {
         notes.push(willRes.noteIt);
@@ -1473,12 +1524,12 @@ export function useArenaOneTapHitResolution({
       }
       if (postRes.nextWeather) {
         nextWeather = postRes.nextWeather;
-        setWeatherRoundsLeft(postRes.weatherRounds);
+        singleWeatherRounds = postRes.weatherRounds;
       }
       if (postRes.nextTerrain) {
         nextBattlefield.terrain = postRes.nextTerrain;
         battlefieldChanged = true;
-        setTerrainRoundsLeft(postRes.terrainRounds);
+        singleTerrainRounds = postRes.terrainRounds;
       }
       if (postRes.addAttackerScreen) {
         const sc = postRes.addAttackerScreen;
@@ -1489,10 +1540,7 @@ export function useArenaOneTapHitResolution({
           ];
           battlefieldChanged = true;
         }
-        setScreenRoundsLeft((prev) => ({
-          ...prev,
-          attacker: { ...prev.attacker, [sc]: postRes.screenRounds },
-        }));
+        singleAttackerScreenUpdate = { screen: sc, rounds: postRes.screenRounds };
       }
       if (postRes.addDefenderHazard) {
         const hz = postRes.addDefenderHazard;
@@ -1513,7 +1561,7 @@ export function useArenaOneTapHitResolution({
               activeArena.attackerModifierChannels,
             )
           : undefined;
-        setPendingPivotSwitch({
+        deferredPendingPivot = {
           side: 'attacker',
           fromRefId: attackerRefId,
           fromNickname: nextAttacker.nickname,
@@ -1529,7 +1577,7 @@ export function useArenaOneTapHitResolution({
                 outgoingPokemonId: nextAttacker.instanceId,
               }
             : {}),
-        });
+        };
       }
       for (const ev of postRes.eventsIt) {
         if (!notes.includes(ev)) {
@@ -1741,6 +1789,34 @@ export function useArenaOneTapHitResolution({
       itemsMap: data.itemsMap,
     });
 
+    if (!commitRes.ok) {
+      surfaceLiveCommitFailure();
+      return;
+    }
+
+    if (singleConsumedZMove) {
+      setUseZMoveNext(false);
+    }
+    if (singleWillSpent) {
+      setWillSpentForRoll(true);
+    }
+    if (singleWeatherRounds !== null) {
+      setWeatherRoundsLeft(singleWeatherRounds);
+    }
+    if (singleTerrainRounds !== null) {
+      setTerrainRoundsLeft(singleTerrainRounds);
+    }
+    if (singleAttackerScreenUpdate) {
+      const { screen, rounds } = singleAttackerScreenUpdate;
+      setScreenRoundsLeft((prev) => ({
+        ...prev,
+        attacker: { ...prev.attacker, [screen]: rounds },
+      }));
+    }
+    if (deferredPendingPivot) {
+      setPendingPivotSwitch(deferredPendingPivot);
+    }
+
     if (commitRes.defenderEmergencyPivotPokemonId) {
       setPendingEmergencyPivot({
         side: 'defender',
@@ -1771,6 +1847,8 @@ export function useArenaOneTapHitResolution({
 
   return {
     resolveHitBusy,
+    resolveHitError,
+    clearResolveHitError,
     handleResolveHitOneTap,
   };
 }

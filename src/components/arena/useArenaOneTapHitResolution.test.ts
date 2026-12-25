@@ -1,0 +1,501 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { createEmptyBattlefield } from '../../engine';
+import type {
+  ArenaState,
+  MoveData,
+  PokemonInstance,
+  PokemonSpecies,
+} from '../../types';
+import { DEFAULT_ONE_TAP_HIT_CHECKLIST } from '../../types';
+import type { ArenaDerivedState } from './useArenaDerivedState';
+
+// Minimal stateful React hook harness so we can test useArenaOneTapHitResolution
+// directly in Node Vitest without needing a DOM renderer.
+const hookState = vi.hoisted(() => {
+  const states: unknown[] = [];
+  const refs: Array<{ current: unknown }> = [];
+  let stateCursor = 0;
+  let refCursor = 0;
+
+  return {
+    reset() {
+      states.length = 0;
+      refs.length = 0;
+      stateCursor = 0;
+      refCursor = 0;
+    },
+    beginRender() {
+      stateCursor = 0;
+      refCursor = 0;
+    },
+    useState<T>(initial: T | (() => T)): [T, (next: T | ((prev: T) => T)) => void] {
+      const idx = stateCursor++;
+      if (idx >= states.length) {
+        states.push(
+          typeof initial === 'function' ? (initial as () => T)() : initial,
+        );
+      }
+      const setter = (next: T | ((prev: T) => T)) => {
+        const prev = states[idx] as T;
+        states[idx] =
+          typeof next === 'function' ? (next as (p: T) => T)(prev) : next;
+      };
+      return [states[idx] as T, setter];
+    },
+    useRef<T>(initial: T): { current: T } {
+      const idx = refCursor++;
+      if (idx >= refs.length) {
+        refs.push({ current: initial });
+      }
+      return refs[idx] as { current: T };
+    },
+  };
+});
+
+vi.mock('react', () => ({
+  useState: hookState.useState,
+  useRef: hookState.useRef,
+}));
+
+const mockRoomStoreState = vi.hoisted(() => ({
+  errorMessage: null as string | null,
+}));
+
+vi.mock('../../store/useRoomStore', () => ({
+  useRoomStore: {
+    getState: () => mockRoomStoreState,
+  },
+}));
+
+import { useArenaOneTapHitResolution } from './useArenaOneTapHitResolution';
+
+function makePokemon(
+  instanceId: string,
+  nickname: string,
+  overrides: Partial<PokemonInstance> = {},
+): PokemonInstance {
+  return {
+    instanceId,
+    speciesId: 'pikachu',
+    nickname,
+    rank: 'starter',
+    currentHp: 10,
+    currentWill: 3,
+    attributes: {
+      strength: 2,
+      dexterity: 3,
+      vitality: 2,
+      special: 3,
+      insight: 2,
+    },
+    skills: {
+      brawl: 1,
+      channel: 2,
+      clash: 1,
+      evasion: 1,
+      alert: 1,
+      athletic: 1,
+      nature: 0,
+      stealth: 0,
+      allure: 0,
+      etiquette: 0,
+      intimidate: 0,
+      perform: 0,
+      crafts: 0,
+      lore: 0,
+      medicine: 0,
+      science: 0,
+    },
+    social: {
+      tough: 1,
+      cool: 1,
+      beauty: 1,
+      cute: 1,
+      clever: 1,
+    },
+    knownMoveIds: ['tackle'],
+    statuses: [],
+    heldItem: null,
+    ability: 'Static',
+    loyalty: 2,
+    happiness: 2,
+    battlesWon: 0,
+    notes: '',
+    ...overrides,
+  } as unknown as PokemonInstance;
+}
+
+function makeSpecies(id = 'pikachu'): PokemonSpecies {
+  return {
+    id,
+    dexNumber: 25,
+    name: 'Pikachu',
+    nameIt: 'Pikachu',
+    types: ['Electric'],
+    baseHp: 4,
+    attributes: {
+      strength: { min: 1, max: 4 },
+      dexterity: { min: 1, max: 5 },
+      vitality: { min: 1, max: 4 },
+      special: { min: 1, max: 4 },
+      insight: { min: 1, max: 4 },
+    },
+    abilities: ['Static'],
+    recommendedRank: 'starter',
+    moves: [],
+  } as unknown as PokemonSpecies;
+}
+
+function makeMove(overrides: Partial<MoveData> = {}): MoveData {
+  return {
+    id: 'thunderbolt',
+    name: 'Thunderbolt',
+    nameIt: 'Fulmine',
+    type: 'Electric',
+    category: 'Special',
+    power: 3,
+    accuracyAttribute: 'Dexterity',
+    accuracySkill: 'Channel',
+    damageAttribute: 'Special',
+    target: 'Foe',
+    effect: '',
+    effectIt: '',
+    description: '',
+    descriptionIt: '',
+    costsWillPoint: false,
+    ...overrides,
+  } as unknown as MoveData;
+}
+
+function buildDerivedMock(overrides: Partial<ArenaDerivedState> = {}) {
+  const attacker = makePokemon('atk-1', 'Pikachu', { currentWill: 3 });
+  const defender = makePokemon('def-1', 'Charmander', { currentHp: 8 });
+  const defender2 = makePokemon('def-2', 'Squirtle', { currentHp: 8 });
+  const species = makeSpecies('pikachu');
+
+  const spies = {
+    setWeather: vi.fn(),
+    commitMultiTargetCombatHit: vi.fn(),
+    commitRoomMultiTargetCombatHit: vi.fn(),
+    setRoomWeather: vi.fn(),
+    setPostMoveAppliedForRoll: vi.fn(),
+    setHitResolved: vi.fn(),
+    setWillSpentForRoll: vi.fn(),
+    setWeatherRoundsLeft: vi.fn(),
+    setTerrainRoundsLeft: vi.fn(),
+    setScreenRoundsLeft: vi.fn(),
+    setPendingPivotSwitch: vi.fn(),
+    setPendingEmergencyPivot: vi.fn(),
+    setUseZMoveNext: vi.fn(),
+    setActionIncrementedForRoll: vi.fn(),
+    setLastMultiHitSummary: vi.fn(),
+    commitHitResolutionUnified: vi.fn(),
+    patchLiveBattle: vi.fn(async () => {}),
+    applyHeldBerryCheck: vi.fn((pk: PokemonInstance) => ({
+      pokemon: pk,
+      logText: null,
+    })),
+  };
+
+  const activeArena: ArenaState = {
+    attackerId: 'atk-1',
+    defenderId: 'def-1',
+    round: 1,
+    attackerActionNumber: 1,
+    defenderActionNumber: 1,
+    attackerModifiers: {},
+    defenderModifiers: {},
+    battlefield: createEmptyBattlefield(),
+    turnTracker: { active: false, round: 1, currentIndex: 0, entries: [] },
+    combatLog: [],
+    battleStatus: 'active',
+  } as unknown as ArenaState;
+
+  const derived = {
+    data: {
+      speciesMap: { pikachu: species },
+      movesMap: {},
+      itemsMap: {},
+      typeChart: {},
+    },
+    ...spies,
+    isLive: true,
+    activeDefenseMode: 'standard',
+    activeWeather: 'none',
+    activeArena,
+    masterBattleOptions: {},
+    activeBattlefield: createEmptyBattlefield(),
+    attacker,
+    defender,
+    attackerRefId: 'atk-1',
+    defenderRefId: 'def-1',
+    attackerSpecies: species,
+    defenderSpecies: species,
+    activeTurnTracker: activeArena.turnTracker,
+    hitChecklist: { ...DEFAULT_ONE_TAP_HIT_CHECKLIST },
+    willSpentForRoll: false,
+    useZMoveNext: false,
+    effectiveHoldBackHalf: false,
+    effectiveShieldActive: false,
+    effectiveAttackerInit: 5,
+    effectiveDefenderInit: 4,
+    effectiveAccuracyResult: {
+      hit: true,
+      netSuccesses: 2,
+      isCriticalHit: false,
+      summaryText: '2 successi',
+    },
+    effectiveReactionResult: null,
+    effectiveDamageResult: {
+      finalDamage: 3,
+      formulaSummaryText: '3 danni',
+      chanceResults: [],
+    },
+    attackerIgnoredPain: 0,
+    selectedMove: makeMove(),
+    actionIncrementedForRoll: false,
+    combatantsById: {
+      'atk-1': attacker,
+      'def-1': defender,
+      'def-2': defender2,
+    },
+    combatantOwnerById: {
+      'atk-1': 'player-1',
+      'def-1': 'wild',
+      'def-2': 'wild',
+    },
+    battleSides: {
+      format: '1v1',
+      allySideIds: ['atk-1'],
+      foeSideIds: ['def-1'],
+      allActiveIds: ['atk-1', 'def-1'],
+    },
+    activeRedirections: [],
+    resolvedMoveTargets: {
+      targetRefIds: ['def-1'],
+      redirection: null,
+    },
+    activePendingReactions: [],
+    attackerDerived: { maxHp: 10 },
+    defenderDerived: { maxHp: 10 },
+    buildCombatLogEntry: vi.fn((kind, text, suffix = '') => ({
+      id: `log${suffix}`,
+      round: 1,
+      kind,
+      text,
+      timestamp: 1,
+    })),
+    ...overrides,
+  } as unknown as ArenaDerivedState;
+
+  return { derived, spies };
+}
+
+const invokeOneTapHitResolution = useArenaOneTapHitResolution;
+
+function renderHook(derived: ArenaDerivedState) {
+  hookState.beginRender();
+  return invokeOneTapHitResolution({ derived });
+}
+
+describe('useArenaOneTapHitResolution — transaction failure gating', () => {
+  beforeEach(() => {
+    hookState.reset();
+    mockRoomStoreState.errorMessage = null;
+  });
+
+  it('single-target: does not lock hitResolved or mutate deferred UI state on failed commit, surfaces store error, and succeeds on retry', async () => {
+    mockRoomStoreState.errorMessage = 'Conflitto transazione Firestore: riprova.';
+    const { derived, spies } = buildDerivedMock({
+      selectedMove: makeMove({
+        id: 'u-turn',
+        name: 'U-Turn',
+        nameIt: 'Retromarcia',
+        costsWillPoint: true,
+        effectIt: 'User switches out after dealing damage.',
+      }),
+      useZMoveNext: true,
+      effectiveDamageResult: null,
+    });
+
+    spies.commitHitResolutionUnified.mockResolvedValueOnce({ ok: false });
+
+    let hook = renderHook(derived);
+    await hook.handleResolveHitOneTap();
+    hook = renderHook(derived);
+
+    expect(spies.commitHitResolutionUnified).toHaveBeenCalledTimes(1);
+    expect(spies.setHitResolved).not.toHaveBeenCalled();
+    expect(spies.setPostMoveAppliedForRoll).not.toHaveBeenCalled();
+    expect(spies.patchLiveBattle).not.toHaveBeenCalled();
+    expect(spies.setWillSpentForRoll).not.toHaveBeenCalled();
+    expect(spies.setUseZMoveNext).not.toHaveBeenCalled();
+    expect(spies.setPendingPivotSwitch).not.toHaveBeenCalled();
+    expect(spies.setPendingEmergencyPivot).not.toHaveBeenCalled();
+    expect(hook.resolveHitBusy).toBe(false);
+    expect(hook.resolveHitError).toBe('Conflitto transazione Firestore: riprova.');
+
+    // Retry immediately: commit succeeds
+    spies.commitHitResolutionUnified.mockResolvedValueOnce({
+      ok: true,
+      defenderEmergencyPivotPokemonId: 'def-1',
+    });
+    await hook.handleResolveHitOneTap();
+    hook = renderHook(derived);
+
+    expect(spies.commitHitResolutionUnified).toHaveBeenCalledTimes(2);
+    expect(hook.resolveHitError).toBeNull();
+    expect(spies.setWillSpentForRoll).toHaveBeenCalledWith(true);
+    expect(spies.setUseZMoveNext).toHaveBeenCalledWith(false);
+    expect(spies.setPendingPivotSwitch).toHaveBeenCalledTimes(1);
+    expect(spies.setPendingEmergencyPivot).toHaveBeenCalledTimes(1);
+    expect(spies.setPostMoveAppliedForRoll).toHaveBeenCalledWith(true);
+    expect(spies.setHitResolved).toHaveBeenCalledWith(true);
+    expect(spies.patchLiveBattle).toHaveBeenCalledWith(
+      expect.objectContaining({
+        damageApplied: true,
+        effectsApplied: true,
+        hitResolved: true,
+      }),
+    );
+    expect(hook.resolveHitBusy).toBe(false);
+  });
+
+  it('single-target: uses Italian fallback message when store errorMessage is empty and allows dismissing alert', async () => {
+    mockRoomStoreState.errorMessage = '   ';
+    const { derived, spies } = buildDerivedMock();
+    spies.commitHitResolutionUnified.mockResolvedValueOnce({ ok: false });
+
+    let hook = renderHook(derived);
+    await hook.handleResolveHitOneTap();
+    hook = renderHook(derived);
+
+    expect(hook.resolveHitError).toMatch(/Impossibile applicare il colpo/i);
+    expect(hook.resolveHitError).toMatch(/Riprova/i);
+
+    hook.clearResolveHitError();
+    hook = renderHook(derived);
+    expect(hook.resolveHitError).toBeNull();
+  });
+
+  it('multi-target batch: aborts before setRoomWeather, deferred UI state, and hitResolved when commitRoomMultiTargetCombatHit returns null', async () => {
+    mockRoomStoreState.errorMessage = 'Errore rete durante sincronizzazione multi-bersaglio.';
+    const { derived, spies } = buildDerivedMock({
+      selectedMove: makeMove({
+        id: 'rain-dance',
+        name: 'Rain Dance',
+        nameIt: 'Pioggiadanza',
+        type: 'Water',
+        category: 'Special',
+        target: 'allFoes',
+        costsWillPoint: true,
+        effectIt: 'Starts Rain weather for 4 rounds.',
+      }),
+      useZMoveNext: true,
+      battleSides: {
+        format: '2v2',
+        allySideIds: ['atk-1'],
+        foeSideIds: ['def-1', 'def-2'],
+        allActiveIds: ['atk-1', 'def-1', 'def-2'],
+      } as ArenaDerivedState['battleSides'],
+      resolvedMoveTargets: {
+        targetRefIds: ['def-1', 'def-2'],
+        redirection: null,
+      } as unknown as ArenaDerivedState['resolvedMoveTargets'],
+    });
+
+    spies.commitRoomMultiTargetCombatHit.mockResolvedValueOnce(null);
+
+    let hook = renderHook(derived);
+    await hook.handleResolveHitOneTap();
+    hook = renderHook(derived);
+
+    expect(spies.commitRoomMultiTargetCombatHit).toHaveBeenCalledTimes(1);
+    expect(spies.setRoomWeather).not.toHaveBeenCalled();
+    expect(spies.setWeatherRoundsLeft).not.toHaveBeenCalled();
+    expect(spies.setWillSpentForRoll).not.toHaveBeenCalled();
+    expect(spies.setUseZMoveNext).not.toHaveBeenCalled();
+    expect(spies.setLastMultiHitSummary).not.toHaveBeenCalled();
+    expect(spies.setPostMoveAppliedForRoll).not.toHaveBeenCalled();
+    expect(spies.setHitResolved).not.toHaveBeenCalled();
+    expect(spies.patchLiveBattle).not.toHaveBeenCalled();
+    expect(hook.resolveHitBusy).toBe(false);
+    expect(hook.resolveHitError).toBe(
+      'Errore rete durante sincronizzazione multi-bersaglio.',
+    );
+
+    // Retry succeeds
+    spies.commitRoomMultiTargetCombatHit.mockResolvedValueOnce({
+      nextArena: derived.activeArena,
+      updatedTargets: [],
+    });
+    await hook.handleResolveHitOneTap();
+    hook = renderHook(derived);
+
+    expect(spies.commitRoomMultiTargetCombatHit).toHaveBeenCalledTimes(2);
+    expect(hook.resolveHitError).toBeNull();
+    expect(spies.setRoomWeather).toHaveBeenCalledWith('rain');
+    expect(spies.setWeatherRoundsLeft).toHaveBeenCalledTimes(1);
+    expect(spies.setWillSpentForRoll).toHaveBeenCalledWith(true);
+    expect(spies.setUseZMoveNext).toHaveBeenCalledWith(false);
+    expect(spies.setLastMultiHitSummary).toHaveBeenCalledTimes(1);
+    expect(spies.setPostMoveAppliedForRoll).toHaveBeenCalledWith(true);
+    expect(spies.setHitResolved).toHaveBeenCalledWith(true);
+    expect(spies.patchLiveBattle).toHaveBeenCalledWith({
+      damageApplied: true,
+      effectsApplied: true,
+      hitResolved: true,
+    });
+  });
+
+  it('redirection branch: aborts before setWillSpentForRoll and hitResolved when commitRoomMultiTargetCombatHit returns null', async () => {
+    mockRoomStoreState.errorMessage = 'Permesso negato sulla stanza live.';
+    const { derived, spies } = buildDerivedMock({
+      selectedMove: makeMove({
+        id: 'follow-me',
+        name: 'Follow Me',
+        nameIt: 'Sonoqui',
+        category: 'Support',
+        power: 0,
+        target: 'self',
+        costsWillPoint: true,
+        effectIt: 'Draws all enemy attacks to the user for this round.',
+      }),
+    });
+
+    spies.commitRoomMultiTargetCombatHit.mockResolvedValueOnce(null);
+
+    let hook = renderHook(derived);
+    await hook.handleResolveHitOneTap();
+    hook = renderHook(derived);
+
+    expect(spies.commitRoomMultiTargetCombatHit).toHaveBeenCalledTimes(1);
+    expect(spies.setWillSpentForRoll).not.toHaveBeenCalled();
+    expect(spies.setLastMultiHitSummary).not.toHaveBeenCalled();
+    expect(spies.setPostMoveAppliedForRoll).not.toHaveBeenCalled();
+    expect(spies.setHitResolved).not.toHaveBeenCalled();
+    expect(spies.patchLiveBattle).not.toHaveBeenCalled();
+    expect(hook.resolveHitBusy).toBe(false);
+    expect(hook.resolveHitError).toBe('Permesso negato sulla stanza live.');
+
+    // Retry succeeds
+    spies.commitRoomMultiTargetCombatHit.mockResolvedValueOnce({
+      nextArena: derived.activeArena,
+      updatedTargets: [],
+    });
+    await hook.handleResolveHitOneTap();
+    hook = renderHook(derived);
+
+    expect(spies.commitRoomMultiTargetCombatHit).toHaveBeenCalledTimes(2);
+    expect(hook.resolveHitError).toBeNull();
+    expect(spies.setWillSpentForRoll).toHaveBeenCalledWith(true);
+    expect(spies.setLastMultiHitSummary).toHaveBeenCalledTimes(1);
+    expect(spies.setPostMoveAppliedForRoll).toHaveBeenCalledWith(true);
+    expect(spies.setHitResolved).toHaveBeenCalledWith(true);
+    expect(spies.patchLiveBattle).toHaveBeenCalledWith({
+      damageApplied: true,
+      effectsApplied: true,
+      hitResolved: true,
+    });
+  });
+});

@@ -1,9 +1,11 @@
 import {
+  AlertTriangle,
   ArrowLeftRight,
   Radio,
   RefreshCw,
   Users,
   WifiOff,
+  X,
 } from 'lucide-react';
 import battleSketchImg from '../assets/corebook/sketches/battle.webp';
 import {
@@ -409,6 +411,8 @@ export function ArenaTab({
 
   const {
     resolveHitBusy,
+    resolveHitError,
+    clearResolveHitError,
     handleResolveHitOneTap,
     handleRollAccuracy,
     handleRollDamageOnly,
@@ -1113,6 +1117,8 @@ export function ArenaTab({
         onResolveHitOneTap={() => {
           void handleResolveHitOneTap();
         }}
+        resolveHitError={resolveHitError}
+        onDismissResolveHitError={clearResolveHitError}
         onReleaseTwoTurnMove={() => {
           if (!attacker) return;
           const pendingTwoTurn = attacker.chargingMove ?? attacker.outOfRange;
@@ -1688,6 +1694,29 @@ export function ArenaTab({
           </button>
         </div>
       </div>
+
+      {resolveHitError && (
+        <div
+          role="alert"
+          className="flex items-start justify-between gap-3 rounded-xl border border-[var(--pr-accent-crimson)]/55 bg-[var(--pr-accent-crimson)]/15 px-3.5 py-2.5 text-xs text-[var(--pr-text)] shadow-sm"
+        >
+          <div className="flex items-start gap-2">
+            <AlertTriangle
+              className="mt-0.5 h-4 w-4 shrink-0 text-[var(--pr-accent-crimson-text)]"
+              aria-hidden="true"
+            />
+            <span>{resolveHitError}</span>
+          </div>
+          <button
+            type="button"
+            onClick={clearResolveHitError}
+            aria-label="Chiudi avviso errore risoluzione colpo"
+            className="pr-target-min pr-focus-ring inline-flex shrink-0 items-center justify-center rounded-md p-1 text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]"
+          >
+            <X className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
+        </div>
+      )}
 
       <ArenaMasterBanners ctx={masterUiCtx} />
 

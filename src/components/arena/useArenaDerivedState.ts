@@ -1256,14 +1256,27 @@ export function useArenaDerivedState(data: GameData) {
 
   const commitHitResolutionUnified = async (
     payload: CombatHitResolutionPayload,
-  ): Promise<{ defenderEmergencyPivotPokemonId?: string }> => {
+  ): Promise<{ ok: boolean; defenderEmergencyPivotPokemonId?: string }> => {
     if (isLive) {
       const res = await commitRoomCombatHitResolution(payload);
-      return res?.defenderEmergencyPivotPokemonId
-        ? { defenderEmergencyPivotPokemonId: res.defenderEmergencyPivotPokemonId }
-        : {};
+      if (!res) {
+        return { ok: false };
+      }
+      return res.defenderEmergencyPivotPokemonId
+        ? {
+            ok: true,
+            defenderEmergencyPivotPokemonId: res.defenderEmergencyPivotPokemonId,
+          }
+        : { ok: true };
     }
-    return commitCombatHitResolution(payload);
+    const localRes = commitCombatHitResolution(payload);
+    return localRes.defenderEmergencyPivotPokemonId
+      ? {
+          ok: true,
+          defenderEmergencyPivotPokemonId:
+            localRes.defenderEmergencyPivotPokemonId,
+        }
+      : { ok: true };
   };
 
   const mutateCombatantPokemon = (
