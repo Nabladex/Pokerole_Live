@@ -357,7 +357,7 @@ export function PokemonEditorPanel({ ctx, data }: PokemonEditorPanelProps) {
                 }
                 className={
                   isDeleteArmed
-                    ? 'inline-flex items-center gap-1.5 rounded-lg border border-[var(--pr-accent-crimson)] bg-[var(--pr-accent-crimson)] px-2.5 py-2 text-xs font-bold text-[var(--pr-on-accent)] transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40'
+                    ? 'inline-flex items-center gap-1.5 rounded-lg border border-[var(--pr-accent-crimson)] bg-[var(--pr-accent-crimson)] px-2.5 py-2 text-xs font-bold text-[var(--pr-on-crimson)] transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40'
                     : 'pr-btn-secondary px-2.5 py-2 text-xs text-[var(--pr-text-muted)] hover:border-[var(--pr-accent-crimson)]/60 hover:text-[var(--pr-accent-crimson)] disabled:cursor-not-allowed disabled:opacity-40'
                 }
               >

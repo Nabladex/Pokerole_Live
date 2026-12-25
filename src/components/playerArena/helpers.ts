@@ -213,7 +213,7 @@ export function turnBannerToneMeta(
       return {
         containerClass:
           'border-2 border-[var(--pr-accent-crimson)]/75 bg-[var(--pr-accent-crimson)]/10',
-        badgeClass: 'bg-[var(--pr-accent-crimson)] text-white',
+        badgeClass: 'bg-[var(--pr-accent-crimson)] text-[var(--pr-on-crimson)]',
         badgeLabel: '🛡️ TOCCA A TE REAGIRE!',
       };
     case 'action_you':
@@ -227,7 +227,7 @@ export function turnBannerToneMeta(
       return {
         containerClass:
           'border-2 border-[var(--pr-accent-teal)]/70 bg-[var(--pr-accent-teal)]/10',
-        badgeClass: 'bg-[var(--pr-accent-teal)] text-white',
+        badgeClass: 'bg-[var(--pr-accent-teal)] text-[var(--pr-on-teal)]',
         badgeLabel: '🏁 FINE ROUND',
       };
     case 'warning':

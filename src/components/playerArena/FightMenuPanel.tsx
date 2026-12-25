@@ -609,7 +609,7 @@ export function FightMenuPanel({
                           }
                           className={`font-mono-num min-h-8 min-w-8 rounded-md border text-xs font-bold transition-colors ${
                             multiHitCount === n
-                              ? 'border-[var(--pr-accent-crimson)] bg-[var(--pr-accent-crimson)] text-white'
+                              ? 'border-[var(--pr-accent-crimson)] bg-[var(--pr-accent-crimson)] text-[var(--pr-on-crimson)]'
                               : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface)] text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]'
                           }`}
                         >
@@ -912,7 +912,7 @@ export function FightMenuPanel({
                           className={`font-display inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl px-4 text-sm font-extrabold transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45 ${
                             isSelectedZActive
                               ? 'border-2 border-[var(--pr-accent-gold)] bg-[var(--pr-accent-gold)]/22 text-[var(--pr-text)]'
-                              : 'bg-[var(--pr-accent-crimson)] text-white'
+                              : 'bg-[var(--pr-accent-crimson)] text-[var(--pr-on-crimson)]'
                           }`}
                         >
                           <D6SuccessIcon size={16} className="shrink-0" />

@@ -569,7 +569,7 @@ export function BattlefieldFieldSection({
                                     ? 'Bersaglio selezionato manualmente'
                                     : 'Bersaglio automatico'
                                 }
-                                className="rounded bg-[var(--pr-accent-crimson)] px-1.5 py-0.5 text-[9px] font-black text-white"
+                                className="rounded bg-[var(--pr-accent-crimson)] px-1.5 py-0.5 text-[9px] font-black text-[var(--pr-on-crimson)]"
                               >
                                 ⊕ Bersaglio{isManualTarget ? ' · Manuale' : ''}
                               </span>
@@ -789,7 +789,7 @@ export function BattlefieldFieldSection({
                               </span>
                             )}
                             {isAttacker && (
-                              <span className="rounded bg-[var(--pr-accent-sky)] px-1.5 py-0.5 text-[9px] font-black text-white">
+                              <span className="rounded bg-[var(--pr-accent-sky)] px-1.5 py-0.5 text-[9px] font-black text-[var(--pr-on-sky)]">
                                 🎯 In azione
                               </span>
                             )}
@@ -1203,7 +1203,7 @@ export function BattlefieldDialogueBox({
                     className={`inline-flex min-h-10 items-center gap-1.5 rounded-lg px-3.5 text-xs font-extrabold shadow-sm transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45 ${
                       isSupportOrZeroPowerMove
                         ? 'bg-[var(--pr-accent-emerald)] text-[var(--pr-on-emerald)]'
-                        : 'bg-[var(--pr-accent-crimson)] text-white'
+                        : 'bg-[var(--pr-accent-crimson)] text-[var(--pr-on-crimson)]'
                     }`}
                   >
                     <D6SuccessIcon size={14} className="shrink-0" />

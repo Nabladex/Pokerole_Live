@@ -408,7 +408,7 @@ export function TrainerDialog({ open, onClose }: TrainerDialogProps) {
               onClick={() => setTab(t.id)}
               className={`min-h-9 rounded-lg px-2 py-1.5 text-[11px] font-semibold leading-tight transition-colors sm:text-xs ${
                 tab === t.id
-                  ? 'bg-[var(--pr-accent-crimson)] text-white shadow-sm'
+                  ? 'bg-[var(--pr-accent-crimson)] text-[var(--pr-on-crimson)] shadow-sm'
                   : 'text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]'
               }`}
             >
@@ -1260,7 +1260,7 @@ export function TrainerDialog({ open, onClose }: TrainerDialogProps) {
                     <button
                       type="button"
                       onClick={handlePromoteRank}
-                      className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-[var(--pr-accent-emerald)] px-3 py-1.5 text-xs font-bold text-white transition-opacity hover:opacity-90"
+                      className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-[var(--pr-accent-emerald)] px-3 py-1.5 text-xs font-bold text-[var(--pr-on-emerald)] transition-opacity hover:opacity-90"
                     >
                       <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
                       Promuovi Rango
@@ -1457,7 +1457,7 @@ export function TrainerDialog({ open, onClose }: TrainerDialogProps) {
                       <span
                         className={`inline-flex h-4 w-4 shrink-0 items-center justify-center rounded border ${
                           ms.completed
-                            ? 'border-[var(--pr-accent-emerald)] bg-[var(--pr-accent-emerald)] text-white'
+                            ? 'border-[var(--pr-accent-emerald)] bg-[var(--pr-accent-emerald)] text-[var(--pr-on-emerald)]'
                             : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)]'
                         }`}
                       >

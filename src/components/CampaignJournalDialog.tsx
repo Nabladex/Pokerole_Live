@@ -136,7 +136,7 @@ export function CampaignJournalDialog({
               >
                 Diario &amp; Bacheca di Campagna
               </h2>
-              <p className="font-mono-num text-[11px] font-medium text-[var(--pr-text-muted)]">
+              <p className="font-mono-num text-[11px] font-medium text-[var(--pr-on-dark-muted)]">
                 {isRoomLive && roomCode
                   ? `Stanza Live ${roomCode} • Sola lettura`
                   : 'Sessione Locale • Sola lettura'}
@@ -147,7 +147,7 @@ export function CampaignJournalDialog({
             type="button"
             onClick={onClose}
             aria-label="Chiudi diario di campagna"
-            className="pr-btn-ghost h-8 w-8 shrink-0 p-0"
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[var(--pr-radius-btn)] text-[var(--pr-on-dark-muted)] transition-colors hover:bg-white/15 hover:text-white"
           >
             <X className="h-4 w-4" aria-hidden="true" />
           </button>

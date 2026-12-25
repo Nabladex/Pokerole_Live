@@ -195,7 +195,7 @@ export function ArenaTurnTrackerBar({ ctx }: { ctx: MasterUiCtx }) {
                   type="button"
                   disabled={!canAdvanceCurrentTurn}
                   onClick={handleConsumeBlockingStatusAndAdvance}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--pr-accent-crimson)] px-3.5 py-2 text-xs font-bold text-white transition-opacity hover:opacity-90 disabled:opacity-45"
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--pr-accent-crimson)] px-3.5 py-2 text-xs font-bold text-[var(--pr-on-crimson)] transition-opacity hover:opacity-90 disabled:opacity-45"
                 >
                   <span>⚡ Consuma stato e passa turno</span>
                 </button>
@@ -205,7 +205,7 @@ export function ArenaTurnTrackerBar({ ctx }: { ctx: MasterUiCtx }) {
                 <button
                   type="button"
                   onClick={handleEndRound}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--pr-accent-emerald)] px-3.5 py-2 text-xs font-bold text-white transition-opacity hover:opacity-90"
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--pr-accent-emerald)] px-3.5 py-2 text-xs font-bold text-[var(--pr-on-emerald)] transition-opacity hover:opacity-90"
                 >
                   <span>🏁 Chiudi Round → Round {activeArena.round + 1}</span>
                 </button>
@@ -528,7 +528,7 @@ export function ArenaTurnTrackerBar({ ctx }: { ctx: MasterUiCtx }) {
                   type="button"
                   onClick={handleConsumeBlockingStatusAndAdvance}
                   disabled={!canAdvanceCurrentTurn}
-                  className="inline-flex items-center gap-1 rounded-lg bg-[var(--pr-accent-crimson)] px-3 py-1 text-xs font-bold text-white hover:bg-[var(--pr-accent-crimson-hover)] disabled:opacity-45"
+                  className="inline-flex items-center gap-1 rounded-lg bg-[var(--pr-accent-crimson)] px-3 py-1 text-xs font-bold text-[var(--pr-on-crimson)] hover:bg-[var(--pr-accent-crimson-hover)] disabled:opacity-45"
                 >
                   <span>Consuma stato e passa turno →</span>
                 </button>
@@ -692,7 +692,7 @@ export function ArenaTurnTrackerBar({ ctx }: { ctx: MasterUiCtx }) {
                   {/* Badge di stato */}
                   <div className="flex flex-wrap items-center gap-1">
                     {isCurrent ? (
-                      <span className="rounded bg-[var(--pr-accent-emerald)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-on-accent)]">
+                      <span className="rounded bg-[var(--pr-accent-emerald)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-on-emerald)]">
                         ▶ ORA
                       </span>
                     ) : isNext ? (
@@ -700,7 +700,7 @@ export function ArenaTurnTrackerBar({ ctx }: { ctx: MasterUiCtx }) {
                         ⏭ PROSSIMO
                       </span>
                     ) : isKo ? (
-                      <span className="rounded bg-[var(--pr-accent-crimson)]/80 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                      <span className="rounded bg-[var(--pr-accent-crimson)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-on-crimson)]">
                         KO
                       </span>
                     ) : entry.turnCompleted ? (

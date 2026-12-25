@@ -240,7 +240,7 @@ export function TeamTab({ data }: TeamTabProps) {
           onKeyDown={(e) => handleSubTabKeyDown(e, 'squadra')}
           className={`inline-flex shrink-0 items-center gap-2 rounded-full border px-3.5 py-2 text-xs font-semibold transition-colors ${
             effectiveSubTab === 'squadra'
-              ? 'border-[var(--pr-accent-crimson)] bg-[var(--pr-accent-crimson)] text-[var(--pr-on-accent)]'
+              ? 'border-[var(--pr-accent-crimson)] bg-[var(--pr-accent-crimson)] text-[var(--pr-on-crimson)]'
               : 'border-[var(--pr-border)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]'
           }`}
         >
@@ -249,7 +249,7 @@ export function TeamTab({ data }: TeamTabProps) {
           <span
             className={`font-mono-num rounded-full px-1.5 py-0.5 text-[10px] ${
               effectiveSubTab === 'squadra'
-                ? 'bg-white/20 text-[var(--pr-on-accent)]'
+                ? 'bg-white/20 text-[var(--pr-on-crimson)]'
                 : 'bg-[var(--pr-surface-inset)] text-[var(--pr-text-muted)]'
             }`}
           >

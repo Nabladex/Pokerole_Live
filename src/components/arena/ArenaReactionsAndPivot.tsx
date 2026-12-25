@@ -153,7 +153,7 @@ export function ArenaReactionsAndPivot({ ctx }: { ctx: MasterUiCtx }) {
                         onClick={() =>
                           handleQuickResolveParallelReaction(pr, 'evasion')
                         }
-                        className="rounded-lg bg-[var(--pr-accent-sky)] px-2.5 py-1 text-[11px] font-bold text-white hover:opacity-90 disabled:opacity-40"
+                        className="rounded-lg bg-[var(--pr-accent-sky)] px-2.5 py-1 text-[11px] font-bold text-[var(--pr-on-sky)] hover:opacity-90 disabled:opacity-40"
                       >
                         Schiva
                       </button>
@@ -297,7 +297,7 @@ export function ArenaReactionsAndPivot({ ctx }: { ctx: MasterUiCtx }) {
                   resolveHitBusy
                 }
                 onClick={() => handleReaction('evasion')}
-                className="inline-flex items-center gap-1 rounded-lg bg-[var(--pr-accent-sky)] px-3 py-1.5 text-xs font-bold text-white hover:opacity-90 disabled:opacity-40"
+                className="inline-flex items-center gap-1 rounded-lg bg-[var(--pr-accent-sky)] px-3 py-1.5 text-xs font-bold text-[var(--pr-on-sky)] hover:opacity-90 disabled:opacity-40"
               >
                 <span>Schiva</span>
               </button>
@@ -578,7 +578,7 @@ export function ArenaReactionsAndPivot({ ctx }: { ctx: MasterUiCtx }) {
                 key={`emerg-pivot-${cand.refId}`}
                 type="button"
                 onClick={() => handleCompleteEmergencyPivot(cand.refId)}
-                className="rounded-lg border border-[var(--pr-accent-gold)]/60 bg-[var(--pr-accent-gold)] px-2.5 py-1.5 text-xs font-bold text-[var(--pr-on-accent)] hover:bg-[var(--pr-accent-gold)]/90"
+                className="rounded-lg border border-[var(--pr-accent-gold)]/60 bg-[var(--pr-accent-gold)] px-2.5 py-1.5 text-xs font-bold text-[var(--pr-on-gold)] hover:bg-[var(--pr-accent-gold)]/90"
               >
                 Manda {cand.pokemon.nickname} ({cand.pokemon.currentHp} PS)
               </button>

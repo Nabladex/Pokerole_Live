@@ -247,7 +247,7 @@ export function WelcomeRoleScreen() {
                 type="button"
                 disabled={isNameInvalid}
                 onClick={() => handleChoose('master', false)}
-                className="min-h-11 rounded-xl bg-[var(--pr-accent-crimson)] px-4 text-sm font-bold text-white shadow-xs transition-colors hover:bg-[var(--pr-accent-crimson-hover)] disabled:cursor-not-allowed disabled:opacity-45"
+                className="min-h-11 rounded-xl bg-[var(--pr-accent-crimson)] px-4 text-sm font-bold text-[var(--pr-on-crimson)] shadow-xs transition-colors hover:bg-[var(--pr-accent-crimson-hover)] disabled:cursor-not-allowed disabled:opacity-45"
               >
                 Inizia come Master
               </button>

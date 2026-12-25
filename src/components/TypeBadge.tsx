@@ -54,7 +54,6 @@ export function TypeBadge({
         backgroundColor: color,
         color: ink,
         border: '1px solid rgba(28, 28, 27, 0.24)',
-        textShadow: ink === '#FFFFFF' ? '0 1px 1px rgba(0,0,0,0.22)' : 'none',
       }}
     >
       {showIcon ? (

@@ -668,7 +668,7 @@ export function ShopBagDialog({
             onClick={() => setTab('bag')}
             className={`inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg text-xs font-bold transition-colors ${
               tab === 'bag'
-                ? 'bg-[var(--pr-accent-crimson)] text-white shadow-sm'
+                ? 'bg-[var(--pr-accent-crimson)] text-[var(--pr-on-crimson)] shadow-sm'
                 : 'text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]'
             }`}
           >
@@ -680,7 +680,7 @@ export function ShopBagDialog({
             onClick={() => setTab('shop')}
             className={`inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg text-xs font-bold transition-colors ${
               tab === 'shop'
-                ? 'bg-[var(--pr-accent-crimson)] text-white shadow-sm'
+                ? 'bg-[var(--pr-accent-crimson)] text-[var(--pr-on-crimson)] shadow-sm'
                 : 'text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]'
             }`}
           >
@@ -692,7 +692,7 @@ export function ShopBagDialog({
             onClick={() => setTab('craft')}
             className={`inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg text-xs font-bold transition-colors ${
               tab === 'craft'
-                ? 'bg-[var(--pr-accent-crimson)] text-white shadow-sm'
+                ? 'bg-[var(--pr-accent-crimson)] text-[var(--pr-on-crimson)] shadow-sm'
                 : 'text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]'
             }`}
           >
@@ -1210,7 +1210,7 @@ export function ShopBagDialog({
                           type="button"
                           disabled={!canAfford}
                           onClick={() => handleBuy(item, 1)}
-                          className="rounded-lg bg-[var(--pr-accent-emerald)] px-3 py-1.5 text-xs font-bold text-white transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
+                          className="rounded-lg bg-[var(--pr-accent-emerald)] px-3 py-1.5 text-xs font-bold text-[var(--pr-on-emerald)] transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
                         >
                           Compra ×1
                         </button>
@@ -1451,7 +1451,7 @@ export function ShopBagDialog({
                           disabled={!canClickCreate}
                           className={`ml-auto inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition-opacity ${
                             canClickCreate
-                              ? 'bg-[var(--pr-accent-emerald)] text-white hover:opacity-90'
+                              ? 'bg-[var(--pr-accent-emerald)] text-[var(--pr-on-emerald)] hover:opacity-90'
                               : 'cursor-not-allowed border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] text-[var(--pr-text-subtle)]'
                           }`}
                         >

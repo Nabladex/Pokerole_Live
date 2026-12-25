@@ -51,7 +51,8 @@ export function StatDots({
       safePenalty > 0 && isFilledBase && slotNum > Math.max(0, safeValue - safePenalty);
 
     let bg = 'var(--pr-dot-empty)';
-    let border = isWithinLimit ? 'var(--pr-dot-limit)' : 'var(--pr-border)';
+    let border = 'var(--pr-dot-limit)';
+    const isBeyondLimitEmpty = !isWithinLimit && !isFilledBase && !isBonus;
 
     if (isPenalized) {
       bg = 'var(--pr-dot-penalty)';
@@ -71,9 +72,9 @@ export function StatDots({
           type="button"
           onClick={() => onSelect(slotNum === safeValue ? Math.max(0, slotNum - 1) : slotNum)}
           aria-label={ariaLabel ? `${ariaLabel}: ${slotNum}` : `Imposta valore a ${slotNum}`}
-          className={`inline-block shrink-0 rounded-full border transition-transform hover:scale-110 ${dotClass} ${
-            accentClassName ?? ''
-          }`}
+          className={`inline-block shrink-0 rounded-full border-[1.5px] transition-transform hover:scale-110 ${
+            isBeyondLimitEmpty ? 'border-dashed' : ''
+          } ${dotClass} ${accentClassName ?? ''}`}
           style={{
             backgroundColor: bg,
             borderColor: border,
@@ -86,9 +87,9 @@ export function StatDots({
       <span
         key={slotNum}
         aria-hidden="true"
-        className={`inline-block shrink-0 rounded-full border ${dotClass} ${
-          !isWithinLimit && !isFilledBase && !isBonus ? 'opacity-45' : ''
-        } ${accentClassName ?? ''}`}
+        className={`inline-block shrink-0 rounded-full border-[1.5px] ${
+          isBeyondLimitEmpty ? 'border-dashed' : ''
+        } ${dotClass} ${accentClassName ?? ''}`}
         style={{
           backgroundColor: bg,
           borderColor: border,

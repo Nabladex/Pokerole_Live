@@ -235,7 +235,7 @@ export function MultiHitTwoTurnButton({ ctx }: { ctx: MasterUiCtx }) {
                     }`,
                   );
                 }}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--pr-accent-crimson)] px-3.5 py-2 text-xs font-bold text-white hover:bg-[var(--pr-accent-crimson-hover)] disabled:cursor-not-allowed disabled:opacity-45"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--pr-accent-crimson)] px-3.5 py-2 text-xs font-bold text-[var(--pr-on-crimson)] hover:bg-[var(--pr-accent-crimson-hover)] disabled:cursor-not-allowed disabled:opacity-45"
               >
                 Risolvi Multi-Colpo ({selectedMove.nameIt} ×
                 {detectMoveMultiHit(selectedMove)})
@@ -364,7 +364,7 @@ export function MasterFightTab({ ctx }: { ctx: MasterUiCtx }) {
                 <li
                   className={`rounded-md border px-2 py-0.5 ${
                     isStep1Active
-                      ? 'border-[var(--pr-accent-crimson)] bg-[var(--pr-accent-crimson)] text-white'
+                      ? 'border-[var(--pr-accent-crimson)] bg-[var(--pr-accent-crimson)] text-[var(--pr-on-crimson)]'
                       : 'border-[var(--pr-border)] bg-[var(--pr-surface-alt)] text-[var(--pr-text-muted)]'
                   }`}
                 >
@@ -1200,7 +1200,7 @@ export function MasterFightTab({ ctx }: { ctx: MasterUiCtx }) {
                                 type="button"
                                 disabled={clashDamageApplied}
                                 onClick={handleApplyClashDamage}
-                                className="rounded-md bg-[var(--pr-accent-gold)] px-3 py-1.5 text-xs font-bold text-[var(--pr-on-accent)] hover:bg-[var(--pr-accent-gold)]/90 disabled:cursor-not-allowed disabled:opacity-45"
+                                className="rounded-md bg-[var(--pr-accent-gold)] px-3 py-1.5 text-xs font-bold text-[var(--pr-on-gold)] hover:bg-[var(--pr-accent-gold)]/90 disabled:cursor-not-allowed disabled:opacity-45"
                               >
                                 {clashDamageApplied
                                   ? 'Danni Contrasto Applicati'
@@ -1487,7 +1487,7 @@ export function MasterFightTab({ ctx }: { ctx: MasterUiCtx }) {
                                 onClick={() => {
                                   void handleApplyMoveEffects();
                                 }}
-                                className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--pr-accent-emerald)] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[var(--pr-accent-emerald)]/90 disabled:opacity-50"
+                                className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--pr-accent-emerald)] px-3.5 py-2 text-xs font-semibold text-[var(--pr-on-emerald)] hover:bg-[var(--pr-accent-emerald)]/90 disabled:opacity-50"
                               >
                                 <CheckCircle2
                                   className="h-4 w-4"
@@ -1573,7 +1573,7 @@ export function MasterFightTab({ ctx }: { ctx: MasterUiCtx }) {
                           (effectiveReactionResult?.succeeded ?? false)
                         }
                         onClick={handleApplyDamage}
-                        className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--pr-accent-crimson)] px-4 py-2 text-xs font-bold text-white hover:bg-[var(--pr-accent-crimson-hover)] disabled:cursor-not-allowed disabled:opacity-50"
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--pr-accent-crimson)] px-4 py-2 text-xs font-bold text-[var(--pr-on-crimson)] hover:bg-[var(--pr-accent-crimson-hover)] disabled:cursor-not-allowed disabled:opacity-50"
                       >
                         <Heart className="h-4 w-4" aria-hidden="true" />
                         <span>

@@ -301,7 +301,7 @@ export function ArenaBattleHud({ ctx }: { ctx: MasterUiCtx }) {
                             ⚠️ Fuori turno
                           </span>
                         ) : isActing ? (
-                          <span className="rounded-full bg-[var(--pr-accent-gold)] px-2 py-0.5 text-[10px] font-bold text-[var(--pr-on-accent)]">
+                          <span className="rounded-full bg-[var(--pr-accent-gold)] px-2 py-0.5 text-[10px] font-bold text-[var(--pr-on-gold)]">
                             🎯 In azione
                           </span>
                         ) : (
@@ -723,7 +723,7 @@ export function ArenaBattleHud({ ctx }: { ctx: MasterUiCtx }) {
                               }
                               className={`flex-1 rounded-md border px-2 py-1 text-[10px] font-bold transition-colors ${
                                 isCurrentAttacker
-                                  ? 'border-[var(--pr-accent-gold)] bg-[var(--pr-accent-gold)] text-[var(--pr-on-accent)]'
+                                  ? 'border-[var(--pr-accent-gold)] bg-[var(--pr-accent-gold)] text-[var(--pr-on-gold)]'
                                   : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]'
                               }`}
                             >
