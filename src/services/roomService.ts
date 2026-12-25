@@ -2,6 +2,7 @@ import {
   onSnapshot,
   runTransaction,
   updateDoc,
+  type Transaction,
 } from 'firebase/firestore';
 import {
   DEFAULT_SCENE_CLOCK,
@@ -131,6 +132,7 @@ import {
   normalizeTurnTracker,
   recordBallFetchInArena,
   resolvePendingReactionPrompt,
+  sanitizePositiveInt,
   stripUndefined,
   syncPokemonsAcrossRoomDoc,
   type ApplyEntryAbilityOptions,
@@ -873,22 +875,41 @@ export async function updateRoomFields(
   );
 }
 
+async function runRoomTransaction<T, M = T>(
+  roomCode: string,
+  onMissing: () => M,
+  handler: (
+    tx: Transaction,
+    ref: ReturnType<typeof getRoomDocRef>,
+    roomDoc: RoomDocument,
+  ) => Promise<T> | T,
+): Promise<T | M> {
+  const ref = getRoomDocRef(normalizeRoomCode(roomCode));
+  return runTransaction(db, async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists()) return onMissing();
+    const roomDoc = normalizeRoomDocument(snap.data() as RoomDocument);
+    return handler(tx, ref, roomDoc);
+  });
+}
+
 export async function updateRoomFieldsTransaction(
   roomCode: string,
   fields: Record<string, unknown>,
 ): Promise<void> {
-  const ref = getRoomDocRef(normalizeRoomCode(roomCode));
-  await runTransaction(db, async (tx) => {
-    const snap = await tx.get(ref);
-    if (!snap.exists()) return;
-    tx.update(
-      ref,
-      stripUndefined({
-        ...fields,
-        updatedAt: Date.now(),
-      }),
-    );
-  });
+  await runRoomTransaction(
+    roomCode,
+    () => undefined,
+    (tx, ref) => {
+      tx.update(
+        ref,
+        stripUndefined({
+          ...fields,
+          updatedAt: Date.now(),
+        }),
+      );
+    },
+  );
 }
 
 export async function patchRoomPokemonTransaction(
@@ -986,31 +1007,21 @@ export async function appendRoomCombatLogTransaction(
   kind: CombatLogEntry['kind'],
   text: string,
 ): Promise<void> {
-  const ref = getRoomDocRef(normalizeRoomCode(roomCode));
-  await runTransaction(db, async (tx) => {
-    const snap = await tx.get(ref);
-    if (!snap.exists()) return;
-    const roomDoc = snap.data() as RoomDocument;
-    const entry: CombatLogEntry = {
-      id: `log-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      timestamp: new Date().toLocaleTimeString('it-IT', {
-        hour: '2-digit',
-        minute: '2-digit',
-        second: '2-digit',
-      }),
-      round: roomDoc.arena?.round ?? 1,
-      kind,
-      text,
-    };
-    const nextLog = [entry, ...(roomDoc.arena?.combatLog ?? [])].slice(0, 40);
-    tx.update(
-      ref,
-      stripUndefined({
-        'arena.combatLog': nextLog,
-        updatedAt: Date.now(),
-      }),
-    );
-  });
+  await runRoomTransaction(
+    roomCode,
+    () => undefined,
+    (tx, ref, roomDoc) => {
+      const entry = buildLogEntry(roomDoc, kind, text);
+      const nextLog = [entry, ...(roomDoc.arena?.combatLog ?? [])].slice(0, 40);
+      tx.update(
+        ref,
+        stripUndefined({
+          'arena.combatLog': nextLog,
+          updatedAt: Date.now(),
+        }),
+      );
+    },
+  );
 }
 
 function buildLogEntry(
@@ -1025,7 +1036,7 @@ function buildLogEntry(
       minute: '2-digit',
       second: '2-digit',
     }),
-    round: roomDoc.arena?.round ?? 1,
+    round: sanitizePositiveInt(roomDoc.arena?.round, 1),
     kind,
     text,
   };
@@ -1036,25 +1047,25 @@ export async function sendRoomMasterRequestTransaction(
   roomCode: string,
   request: MasterActionRequest,
 ): Promise<boolean> {
-  const ref = getRoomDocRef(normalizeRoomCode(roomCode));
-  return runTransaction(db, async (tx) => {
-    const snap = await tx.get(ref);
-    if (!snap.exists()) return false;
-    const roomDoc = snap.data() as RoomDocument;
-    const entry = buildLogEntry(roomDoc, 'info', formatMasterRequestLog(request));
-    const activatesArena =
-      request.kind === 'arena_reaction' || request.kind === 'switch_pokemon';
-    tx.update(
-      ref,
-      stripUndefined({
-        masterRequest: request,
-        ...(activatesArena ? { 'arena.battleStatus': 'active' } : {}),
-        'arena.combatLog': [entry, ...(roomDoc.arena?.combatLog ?? [])].slice(0, 40),
-        updatedAt: Date.now(),
-      }),
-    );
-    return true;
-  });
+  return runRoomTransaction(
+    roomCode,
+    () => false,
+    (tx, ref, roomDoc) => {
+      const entry = buildLogEntry(roomDoc, 'info', formatMasterRequestLog(request));
+      const activatesArena =
+        request.kind === 'arena_reaction' || request.kind === 'switch_pokemon';
+      tx.update(
+        ref,
+        stripUndefined({
+          masterRequest: request,
+          ...(activatesArena ? { 'arena.battleStatus': 'active' } : {}),
+          'arena.combatLog': [entry, ...(roomDoc.arena?.combatLog ?? [])].slice(0, 40),
+          updatedAt: Date.now(),
+        }),
+      );
+      return true;
+    },
+  );
 }
 
 /** Segna la richiesta (se l'id coincide) come completata dal giocatore e logga l'esito. */
@@ -1065,53 +1076,53 @@ export async function completeRoomMasterRequestTransaction(
   playerName: string,
   outcome?: string,
 ): Promise<void> {
-  const ref = getRoomDocRef(normalizeRoomCode(roomCode));
-  await runTransaction(db, async (tx) => {
-    const snap = await tx.get(ref);
-    if (!snap.exists()) return;
-    const roomDoc = snap.data() as RoomDocument;
-    const current = normalizeMasterRequest(roomDoc.masterRequest);
-    if (!current || current.id !== requestId) return;
-    if (current.completedBy.includes(playerId)) return;
-    const next = completeMasterActionRequest(current, playerId);
-    const entry = buildLogEntry(
-      roomDoc,
-      'check',
-      formatMasterRequestCompletionLog(current, playerName, outcome),
-    );
-    tx.update(
-      ref,
-      stripUndefined({
-        masterRequest: next,
-        'arena.combatLog': [entry, ...(roomDoc.arena?.combatLog ?? [])].slice(0, 40),
-        updatedAt: Date.now(),
-      }),
-    );
-  });
+  await runRoomTransaction(
+    roomCode,
+    () => undefined,
+    (tx, ref, roomDoc) => {
+      const current = normalizeMasterRequest(roomDoc.masterRequest);
+      if (!current || current.id !== requestId) return;
+      if (current.completedBy.includes(playerId)) return;
+      const next = completeMasterActionRequest(current, playerId);
+      const entry = buildLogEntry(
+        roomDoc,
+        'check',
+        formatMasterRequestCompletionLog(current, playerName, outcome),
+      );
+      tx.update(
+        ref,
+        stripUndefined({
+          masterRequest: next,
+          'arena.combatLog': [entry, ...(roomDoc.arena?.combatLog ?? [])].slice(0, 40),
+          updatedAt: Date.now(),
+        }),
+      );
+    },
+  );
 }
 
 /** Chiude/cancella la richiesta attiva (Master). */
 export async function clearRoomMasterRequestTransaction(
   roomCode: string,
 ): Promise<boolean> {
-  const ref = getRoomDocRef(normalizeRoomCode(roomCode));
-  return runTransaction(db, async (tx) => {
-    const snap = await tx.get(ref);
-    if (!snap.exists()) return false;
-    const roomDoc = snap.data() as RoomDocument;
-    const current = normalizeMasterRequest(roomDoc.masterRequest);
-    if (!current) return true;
-    const entry = buildLogEntry(roomDoc, 'info', formatMasterRequestClosedLog(current));
-    tx.update(
-      ref,
-      stripUndefined({
-        masterRequest: null,
-        'arena.combatLog': [entry, ...(roomDoc.arena?.combatLog ?? [])].slice(0, 40),
-        updatedAt: Date.now(),
-      }),
-    );
-    return true;
-  });
+  return runRoomTransaction(
+    roomCode,
+    () => false,
+    (tx, ref, roomDoc) => {
+      const current = normalizeMasterRequest(roomDoc.masterRequest);
+      if (!current) return true;
+      const entry = buildLogEntry(roomDoc, 'info', formatMasterRequestClosedLog(current));
+      tx.update(
+        ref,
+        stripUndefined({
+          masterRequest: null,
+          'arena.combatLog': [entry, ...(roomDoc.arena?.combatLog ?? [])].slice(0, 40),
+          updatedAt: Date.now(),
+        }),
+      );
+      return true;
+    },
+  );
 }
 
 export async function mutateRoomWildRosterTransaction(
@@ -1155,36 +1166,36 @@ export async function sendWildToRoomArenaTransaction(
   pokemon: PokemonInstance,
   actorName: string,
 ): Promise<boolean> {
-  const ref = getRoomDocRef(normalizeRoomCode(roomCode));
-  return runTransaction(db, async (tx) => {
-    const snap = await tx.get(ref);
-    if (!snap.exists()) return false;
-    const roomDoc = snap.data() as RoomDocument;
-    const existing = roomDoc.wildRoster ?? [];
-    const nextWild = mergeWildRosterBatch(existing, [pokemon]);
+  return runRoomTransaction(
+    roomCode,
+    () => false,
+    (tx, ref, roomDoc) => {
+      const existing = roomDoc.wildRoster ?? [];
+      const nextWild = mergeWildRosterBatch(existing, [pokemon]);
 
-    const now = Date.now();
-    const freshBattle = {
-      ...createEmptyLiveBattle(now),
-      lastActorName: actorName,
-    };
+      const now = Date.now();
+      const freshBattle = {
+        ...createEmptyLiveBattle(now),
+        lastActorName: actorName,
+      };
 
-    tx.update(
-      ref,
-      stripUndefined({
-        wildRoster: nextWild,
-        'arena.battleStatus': 'active',
-        'arena.defenderId': makeCombatantRef('wild', pokemon.instanceId),
-        'arena.defenderModifiers': {},
-        'arena.defenderModifierChannels': {},
-        'arena.defenderActionNumber': 1,
-        'arena.round': 1,
-        liveBattle: freshBattle,
-        updatedAt: now,
-      }),
-    );
-    return true;
-  });
+      tx.update(
+        ref,
+        stripUndefined({
+          wildRoster: nextWild,
+          'arena.battleStatus': 'active',
+          'arena.defenderId': makeCombatantRef('wild', pokemon.instanceId),
+          'arena.defenderModifiers': {},
+          'arena.defenderModifierChannels': {},
+          'arena.defenderActionNumber': 1,
+          'arena.round': 1,
+          liveBattle: freshBattle,
+          updatedAt: now,
+        }),
+      );
+      return true;
+    },
+  );
 }
 
 export async function grantRoomGroupRewardTransaction(
@@ -1230,34 +1241,32 @@ export async function transferRoomMoneyTransaction(
   toPlayerId: string,
   amount: number,
 ): Promise<{ ok: boolean; errorIt?: string; amount: number }> {
-  const ref = getRoomDocRef(normalizeRoomCode(roomCode));
-  return runTransaction(db, async (tx) => {
-    const snap = await tx.get(ref);
-    if (!snap.exists()) {
-      return { ok: false, errorIt: 'Stanza non trovata.', amount: 0 };
-    }
-    const roomDoc = snap.data() as RoomDocument;
-    const now = Date.now();
-    const res = applyMoneyTransferInRoomDoc(
-      roomDoc,
-      fromPlayerId,
-      toPlayerId,
-      amount,
-      generatePatchId(),
-      now,
-    );
-    if (!res.ok || !res.firestoreFields) {
-      return { ok: false, errorIt: res.errorIt, amount: 0 };
-    }
-    tx.update(
-      ref,
-      stripUndefined({
-        ...res.firestoreFields,
-        updatedAt: now,
-      }),
-    );
-    return { ok: true, amount: res.amount };
-  });
+  return runRoomTransaction(
+    roomCode,
+    () => ({ ok: false, errorIt: 'Stanza non trovata.', amount: 0 }),
+    (tx, ref, roomDoc) => {
+      const now = Date.now();
+      const res = applyMoneyTransferInRoomDoc(
+        roomDoc,
+        fromPlayerId,
+        toPlayerId,
+        amount,
+        generatePatchId(),
+        now,
+      );
+      if (!res.ok || !res.firestoreFields) {
+        return { ok: false, errorIt: res.errorIt, amount: 0 };
+      }
+      tx.update(
+        ref,
+        stripUndefined({
+          ...res.firestoreFields,
+          updatedAt: now,
+        }),
+      );
+      return { ok: true, amount: res.amount };
+    },
+  );
 }
 
 export async function transferRoomItemTransaction(
@@ -1267,35 +1276,33 @@ export async function transferRoomItemTransaction(
   itemId: string,
   qty: number,
 ): Promise<{ ok: boolean; errorIt?: string; qty: number }> {
-  const ref = getRoomDocRef(normalizeRoomCode(roomCode));
-  return runTransaction(db, async (tx) => {
-    const snap = await tx.get(ref);
-    if (!snap.exists()) {
-      return { ok: false, errorIt: 'Stanza non trovata.', qty: 0 };
-    }
-    const roomDoc = snap.data() as RoomDocument;
-    const now = Date.now();
-    const res = applyItemTransferInRoomDoc(
-      roomDoc,
-      fromPlayerId,
-      toPlayerId,
-      itemId,
-      qty,
-      generatePatchId(),
-      now,
-    );
-    if (!res.ok || !res.firestoreFields) {
-      return { ok: false, errorIt: res.errorIt, qty: 0 };
-    }
-    tx.update(
-      ref,
-      stripUndefined({
-        ...res.firestoreFields,
-        updatedAt: now,
-      }),
-    );
-    return { ok: true, qty: res.qty };
-  });
+  return runRoomTransaction(
+    roomCode,
+    () => ({ ok: false, errorIt: 'Stanza non trovata.', qty: 0 }),
+    (tx, ref, roomDoc) => {
+      const now = Date.now();
+      const res = applyItemTransferInRoomDoc(
+        roomDoc,
+        fromPlayerId,
+        toPlayerId,
+        itemId,
+        qty,
+        generatePatchId(),
+        now,
+      );
+      if (!res.ok || !res.firestoreFields) {
+        return { ok: false, errorIt: res.errorIt, qty: 0 };
+      }
+      tx.update(
+        ref,
+        stripUndefined({
+          ...res.firestoreFields,
+          updatedAt: now,
+        }),
+      );
+      return { ok: true, qty: res.qty };
+    },
+  );
 }
 
 export async function tradeRoomPokemonTransaction(
@@ -1353,39 +1360,37 @@ export async function runRoomGroupRestTransaction(
   affectedNames: string[];
   totalFoodConsumed: number;
 }> {
-  const ref = getRoomDocRef(normalizeRoomCode(roomCode));
-  return runTransaction(db, async (tx) => {
-    const snap = await tx.get(ref);
-    if (!snap.exists()) {
-      return { affectedCount: 0, affectedNames: [], totalFoodConsumed: 0 };
-    }
-    const roomDoc = snap.data() as RoomDocument;
-    const now = Date.now();
-    const res = applyGroupRestInRoomDoc(
-      roomDoc,
-      targetPlayerIds,
-      speciesMap,
-      defenseMode,
-      options,
-      generatePatchId,
-      now,
-    );
-    if (res.affectedCount === 0) {
-      return { affectedCount: 0, affectedNames: [], totalFoodConsumed: 0 };
-    }
-    tx.update(
-      ref,
-      stripUndefined({
-        ...res.firestoreFields,
-        updatedAt: now,
-      }),
-    );
-    return {
-      affectedCount: res.affectedCount,
-      affectedNames: res.affectedNames,
-      totalFoodConsumed: res.totalFoodConsumed,
-    };
-  });
+  return runRoomTransaction(
+    roomCode,
+    () => ({ affectedCount: 0, affectedNames: [], totalFoodConsumed: 0 }),
+    (tx, ref, roomDoc) => {
+      const now = Date.now();
+      const res = applyGroupRestInRoomDoc(
+        roomDoc,
+        targetPlayerIds,
+        speciesMap,
+        defenseMode,
+        options,
+        generatePatchId,
+        now,
+      );
+      if (res.affectedCount === 0) {
+        return { affectedCount: 0, affectedNames: [], totalFoodConsumed: 0 };
+      }
+      tx.update(
+        ref,
+        stripUndefined({
+          ...res.firestoreFields,
+          updatedAt: now,
+        }),
+      );
+      return {
+        affectedCount: res.affectedCount,
+        affectedNames: res.affectedNames,
+        totalFoodConsumed: res.totalFoodConsumed,
+      };
+    },
+  );
 }
 
 export function buildMasterBattleOptionsFirestoreFields(
@@ -1697,67 +1702,67 @@ export async function updateRoomTurnTrackerTransaction(
   roomCode: string,
   params: UpdateRoomTurnTrackerParams,
 ): Promise<void> {
-  const ref = getRoomDocRef(normalizeRoomCode(roomCode));
-  await runTransaction(db, async (tx) => {
-    const snap = await tx.get(ref);
-    if (!snap.exists()) return;
-    const roomDoc = normalizeRoomDocument(snap.data() as RoomDocument);
-    const nextRound =
-      params.round !== undefined
-        ? Math.max(1, Math.floor(params.round))
-        : roomDoc.arena.round;
-    const normalizedTracker = normalizeTurnTracker(params.tracker, nextRound);
-    const now = Date.now();
+  await runRoomTransaction(
+    roomCode,
+    () => undefined,
+    (tx, ref, roomDoc) => {
+      const nextRound =
+        params.round !== undefined
+          ? sanitizePositiveInt(params.round, roomDoc.arena.round)
+          : roomDoc.arena.round;
+      const normalizedTracker = normalizeTurnTracker(params.tracker, nextRound);
+      const now = Date.now();
 
-    const fields: Record<string, unknown> = {
-      'arena.turnTracker': normalizedTracker,
-      ...(normalizedTracker.active ? { 'arena.battleStatus': 'active' } : {}),
-      updatedAt: now,
-    };
+      const fields: Record<string, unknown> = {
+        'arena.turnTracker': normalizedTracker,
+        ...(normalizedTracker.active ? { 'arena.battleStatus': 'active' } : {}),
+        updatedAt: now,
+      };
 
-    if (params.round !== undefined) {
-      fields['arena.round'] = nextRound;
-    }
-    if (params.attackerId !== undefined) {
-      fields['arena.attackerId'] = params.attackerId;
-    }
-    if (params.defenderId !== undefined) {
-      fields['arena.defenderId'] = params.defenderId;
-    }
-    if (params.attackerActionNumber !== undefined) {
-      fields['arena.attackerActionNumber'] = Math.max(
-        1,
-        Math.floor(params.attackerActionNumber),
-      );
-    }
-    if (params.defenderActionNumber !== undefined) {
-      fields['arena.defenderActionNumber'] = Math.max(
-        1,
-        Math.floor(params.defenderActionNumber),
-      );
-    }
-    if (params.pendingReaction !== undefined) {
-      fields['arena.pendingReaction'] = normalizePendingReaction(
-        params.pendingReaction,
-      );
-      if (params.pendingReaction === null) {
-        fields['arena.pendingReactions'] = [];
+      if (params.round !== undefined) {
+        fields['arena.round'] = nextRound;
       }
-    }
-    if (params.logEntry) {
-      const entry = buildLogEntry(
-        { ...roomDoc, arena: { ...roomDoc.arena, round: nextRound } },
-        params.logEntry.kind,
-        params.logEntry.text,
-      );
-      fields['arena.combatLog'] = [
-        entry,
-        ...(roomDoc.arena?.combatLog ?? []),
-      ].slice(0, 40);
-    }
+      if (params.attackerId !== undefined) {
+        fields['arena.attackerId'] = params.attackerId;
+      }
+      if (params.defenderId !== undefined) {
+        fields['arena.defenderId'] = params.defenderId;
+      }
+      if (params.attackerActionNumber !== undefined) {
+        fields['arena.attackerActionNumber'] = sanitizePositiveInt(
+          params.attackerActionNumber,
+          1,
+        );
+      }
+      if (params.defenderActionNumber !== undefined) {
+        fields['arena.defenderActionNumber'] = sanitizePositiveInt(
+          params.defenderActionNumber,
+          1,
+        );
+      }
+      if (params.pendingReaction !== undefined) {
+        fields['arena.pendingReaction'] = normalizePendingReaction(
+          params.pendingReaction,
+        );
+        if (params.pendingReaction === null) {
+          fields['arena.pendingReactions'] = [];
+        }
+      }
+      if (params.logEntry) {
+        const entry = buildLogEntry(
+          { ...roomDoc, arena: { ...roomDoc.arena, round: nextRound } },
+          params.logEntry.kind,
+          params.logEntry.text,
+        );
+        fields['arena.combatLog'] = [
+          entry,
+          ...(roomDoc.arena?.combatLog ?? []),
+        ].slice(0, 40);
+      }
 
-    tx.update(ref, stripUndefined(fields));
-  });
+      tx.update(ref, stripUndefined(fields));
+    },
+  );
 }
 
 export async function adjustRoomCombatantActionCountTransaction(
@@ -1899,64 +1904,64 @@ export async function commitRoomCombatHitResolutionTransaction(
   nextWeather: WeatherId;
   defenderEmergencyPivotPokemonId?: string;
 } | null> {
-  const ref = getRoomDocRef(normalizeRoomCode(roomCode));
-  return runTransaction(db, async (tx) => {
-    const snap = await tx.get(ref);
-    if (!snap.exists()) return null;
-    const roomDoc = snap.data() as RoomDocument;
-    const res = applyCombatHitResolutionInRoomDoc(
-      roomDoc,
-      payload,
-      nextPatchId,
-      Date.now(),
-    );
-    tx.update(ref, stripUndefined(res.firestoreFields));
-    return {
-      nextArena: res.nextArena,
-      nextWeather: res.nextWeather,
-      ...(res.defenderEmergencyPivotPokemonId
-        ? { defenderEmergencyPivotPokemonId: res.defenderEmergencyPivotPokemonId }
-        : {}),
-    };
-  });
+  return runRoomTransaction(
+    roomCode,
+    () => null,
+    (tx, ref, roomDoc) => {
+      const res = applyCombatHitResolutionInRoomDoc(
+        roomDoc,
+        payload,
+        nextPatchId,
+        Date.now(),
+      );
+      tx.update(ref, stripUndefined(res.firestoreFields));
+      return {
+        nextArena: res.nextArena,
+        nextWeather: res.nextWeather,
+        ...(res.defenderEmergencyPivotPokemonId
+          ? { defenderEmergencyPivotPokemonId: res.defenderEmergencyPivotPokemonId }
+          : {}),
+      };
+    },
+  );
 }
 
 export async function enqueueRoomEntryAbilityPromptsTransaction(
   roomCode: string,
   incoming: PendingEntryAbilityPrompt | readonly PendingEntryAbilityPrompt[],
 ): Promise<PendingEntryAbilityPrompt[]> {
-  const ref = getRoomDocRef(normalizeRoomCode(roomCode));
-  return runTransaction(db, async (tx) => {
-    const snap = await tx.get(ref);
-    if (!snap.exists()) return [];
-    const roomDoc = snap.data() as RoomDocument;
-    const res = applyEnqueueEntryAbilityPromptsInRoomDoc(
-      roomDoc,
-      incoming,
-      Date.now(),
-    );
-    tx.update(ref, stripUndefined(res.firestoreFields));
-    return res.nextQueue;
-  });
+  return runRoomTransaction(
+    roomCode,
+    () => [],
+    (tx, ref, roomDoc) => {
+      const res = applyEnqueueEntryAbilityPromptsInRoomDoc(
+        roomDoc,
+        incoming,
+        Date.now(),
+      );
+      tx.update(ref, stripUndefined(res.firestoreFields));
+      return res.nextQueue;
+    },
+  );
 }
 
 export async function dismissRoomEntryAbilityPromptTransaction(
   roomCode: string,
   promptId: string,
 ): Promise<PendingEntryAbilityPrompt[]> {
-  const ref = getRoomDocRef(normalizeRoomCode(roomCode));
-  return runTransaction(db, async (tx) => {
-    const snap = await tx.get(ref);
-    if (!snap.exists()) return [];
-    const roomDoc = snap.data() as RoomDocument;
-    const res = applyDismissEntryAbilityPromptInRoomDoc(
-      roomDoc,
-      promptId,
-      Date.now(),
-    );
-    tx.update(ref, stripUndefined(res.firestoreFields));
-    return res.nextQueue;
-  });
+  return runRoomTransaction(
+    roomCode,
+    () => [],
+    (tx, ref, roomDoc) => {
+      const res = applyDismissEntryAbilityPromptInRoomDoc(
+        roomDoc,
+        promptId,
+        Date.now(),
+      );
+      tx.update(ref, stripUndefined(res.firestoreFields));
+      return res.nextQueue;
+    },
+  );
 }
 
 export async function applyRoomEntryAbilityPromptTransaction(
@@ -1971,35 +1976,35 @@ export async function applyRoomEntryAbilityPromptTransaction(
   updatedActorPokemon?: PokemonInstance;
   updatedOpponentPokemon?: PokemonInstance;
 } | null> {
-  const ref = getRoomDocRef(normalizeRoomCode(roomCode));
-  return runTransaction(db, async (tx) => {
-    const snap = await tx.get(ref);
-    if (!snap.exists()) return null;
-    const roomDoc = snap.data() as RoomDocument;
-    const res = applyEntryAbilityPromptInRoomDoc(
-      roomDoc,
-      promptId,
-      options,
-      Date.now(),
-    );
-    if (!res.applied) {
+  return runRoomTransaction(
+    roomCode,
+    () => null,
+    (tx, ref, roomDoc) => {
+      const res = applyEntryAbilityPromptInRoomDoc(
+        roomDoc,
+        promptId,
+        options,
+        Date.now(),
+      );
+      if (!res.applied) {
+        return {
+          applied: false,
+          prompt: null,
+          nextArena: res.nextArena,
+          nextWeather: res.nextWeather,
+        };
+      }
+      tx.update(ref, stripUndefined(res.firestoreFields));
       return {
-        applied: false,
-        prompt: null,
+        applied: true,
+        prompt: res.prompt,
         nextArena: res.nextArena,
         nextWeather: res.nextWeather,
+        updatedActorPokemon: res.updatedActorPokemon,
+        updatedOpponentPokemon: res.updatedOpponentPokemon,
       };
-    }
-    tx.update(ref, stripUndefined(res.firestoreFields));
-    return {
-      applied: true,
-      prompt: res.prompt,
-      nextArena: res.nextArena,
-      nextWeather: res.nextWeather,
-      updatedActorPokemon: res.updatedActorPokemon,
-      updatedOpponentPokemon: res.updatedOpponentPokemon,
-    };
-  });
+    },
+  );
 }
 
 export async function deployRoomNpcReplacementTransaction(
@@ -2012,29 +2017,27 @@ export async function deployRoomNpcReplacementTransaction(
   nextArena?: ArenaState;
   nextPokemon?: PokemonInstance;
 }> {
-  const ref = getRoomDocRef(normalizeRoomCode(roomCode));
-  return runTransaction(db, async (tx) => {
-    const snap = await tx.get(ref);
-    if (!snap.exists()) {
-      return { ok: false, reason: 'Stanza non trovata.' };
-    }
-    const roomDoc = snap.data() as RoomDocument;
-    const res = deployNpcReplacementInRoomDoc(
-      roomDoc,
-      payload,
-      nextPatchId,
-      Date.now(),
-    );
-    if (!res.ok || !res.firestoreFields) {
-      return { ok: false, reason: res.reason };
-    }
-    tx.update(ref, stripUndefined(res.firestoreFields));
-    return {
-      ok: true,
-      nextArena: res.nextArena,
-      nextPokemon: res.nextPokemon,
-    };
-  });
+  return runRoomTransaction(
+    roomCode,
+    () => ({ ok: false, reason: 'Stanza non trovata.' }),
+    (tx, ref, roomDoc) => {
+      const res = deployNpcReplacementInRoomDoc(
+        roomDoc,
+        payload,
+        nextPatchId,
+        Date.now(),
+      );
+      if (!res.ok || !res.firestoreFields) {
+        return { ok: false, reason: res.reason };
+      }
+      tx.update(ref, stripUndefined(res.firestoreFields));
+      return {
+        ok: true,
+        nextArena: res.nextArena,
+        nextPokemon: res.nextPokemon,
+      };
+    },
+  );
 }
 
 export async function completeRoomBattleWithRewardsTransaction(
@@ -2046,25 +2049,25 @@ export async function completeRoomBattleWithRewardsTransaction(
   affectedPlayerIds: string[];
   updatedPokemonCount: number;
 } | null> {
-  const ref = getRoomDocRef(normalizeRoomCode(roomCode));
-  return runTransaction(db, async (tx) => {
-    const snap = await tx.get(ref);
-    if (!snap.exists()) return null;
-    const roomDoc = snap.data() as RoomDocument;
-    const res = completeBattleWithRewardsInRoomDoc(
-      roomDoc,
-      payload,
-      generatePatchId,
-      Date.now(),
-    );
-    tx.update(ref, stripUndefined(res.firestoreFields));
-    return {
-      nextArena: res.nextArena,
-      nextWeather: res.nextWeather,
-      affectedPlayerIds: res.affectedPlayerIds,
-      updatedPokemonCount: res.updatedPokemonCount,
-    };
-  });
+  return runRoomTransaction(
+    roomCode,
+    () => null,
+    (tx, ref, roomDoc) => {
+      const res = completeBattleWithRewardsInRoomDoc(
+        roomDoc,
+        payload,
+        generatePatchId,
+        Date.now(),
+      );
+      tx.update(ref, stripUndefined(res.firestoreFields));
+      return {
+        nextArena: res.nextArena,
+        nextWeather: res.nextWeather,
+        affectedPlayerIds: res.affectedPlayerIds,
+        updatedPokemonCount: res.updatedPokemonCount,
+      };
+    },
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -2081,30 +2084,28 @@ export async function applyRoomVitaminTransaction(
   updatedPokemon?: PokemonInstance;
   updatedInventory?: Record<string, number>;
 }> {
-  const ref = getRoomDocRef(normalizeRoomCode(roomCode));
-  return runTransaction(db, async (tx) => {
-    const snap = await tx.get(ref);
-    if (!snap.exists()) {
-      return { ok: false, messageIt: 'Stanza non trovata.' };
-    }
-    const roomDoc = snap.data() as RoomDocument;
-    const res = applyVitaminInRoomDoc(
-      roomDoc,
-      payload,
-      nextPatchId,
-      Date.now(),
-    );
-    if (!res.ok || !res.firestoreFields) {
-      return { ok: false, messageIt: res.messageIt };
-    }
-    tx.update(ref, stripUndefined(res.firestoreFields));
-    return {
-      ok: true,
-      messageIt: res.messageIt,
-      updatedPokemon: res.updatedPokemon,
-      updatedInventory: res.updatedInventory,
-    };
-  });
+  return runRoomTransaction(
+    roomCode,
+    () => ({ ok: false, messageIt: 'Stanza non trovata.' }),
+    (tx, ref, roomDoc) => {
+      const res = applyVitaminInRoomDoc(
+        roomDoc,
+        payload,
+        nextPatchId,
+        Date.now(),
+      );
+      if (!res.ok || !res.firestoreFields) {
+        return { ok: false, messageIt: res.messageIt };
+      }
+      tx.update(ref, stripUndefined(res.firestoreFields));
+      return {
+        ok: true,
+        messageIt: res.messageIt,
+        updatedPokemon: res.updatedPokemon,
+        updatedInventory: res.updatedInventory,
+      };
+    },
+  );
 }
 
 export async function applyRoomMedicineTransaction(
@@ -2117,32 +2118,30 @@ export async function applyRoomMedicineTransaction(
   updatedPokemon?: PokemonInstance;
   updatedInventory?: Record<string, number>;
 }> {
-  const ref = getRoomDocRef(normalizeRoomCode(roomCode));
-  return runTransaction(db, async (tx) => {
-    const snap = await tx.get(ref);
-    if (!snap.exists()) {
-      return { ok: false, summaryIt: 'Stanza non trovata.' };
-    }
-    const roomDoc = snap.data() as RoomDocument;
-    const res = applyMedicineTreatmentInRoomDoc(
-      roomDoc,
-      payload,
-      nextPatchId,
-      Date.now(),
-    );
-    if (!res.ok || !res.firestoreFields) {
-      return { ok: false, summaryIt: res.summaryIt };
-    }
-    tx.update(ref, stripUndefined(res.firestoreFields));
-    return {
-      ok: true,
-      summaryIt: res.summaryIt,
-      ...(res.updatedPokemon ? { updatedPokemon: res.updatedPokemon } : {}),
-      ...(res.updatedInventory
-        ? { updatedInventory: res.updatedInventory }
-        : {}),
-    };
-  });
+  return runRoomTransaction(
+    roomCode,
+    () => ({ ok: false, summaryIt: 'Stanza non trovata.' }),
+    (tx, ref, roomDoc) => {
+      const res = applyMedicineTreatmentInRoomDoc(
+        roomDoc,
+        payload,
+        nextPatchId,
+        Date.now(),
+      );
+      if (!res.ok || !res.firestoreFields) {
+        return { ok: false, summaryIt: res.summaryIt };
+      }
+      tx.update(ref, stripUndefined(res.firestoreFields));
+      return {
+        ok: true,
+        summaryIt: res.summaryIt,
+        ...(res.updatedPokemon ? { updatedPokemon: res.updatedPokemon } : {}),
+        ...(res.updatedInventory
+          ? { updatedInventory: res.updatedInventory }
+          : {}),
+      };
+    },
+  );
 }
 
 export async function applyBagItemInRoomTransaction(
@@ -2155,32 +2154,30 @@ export async function applyBagItemInRoomTransaction(
   updatedPokemon?: PokemonInstance;
   updatedInventory?: Record<string, number>;
 }> {
-  const ref = getRoomDocRef(normalizeRoomCode(roomCode));
-  return runTransaction(db, async (tx) => {
-    const snap = await tx.get(ref);
-    if (!snap.exists()) {
-      return { ok: false, messageIt: 'Stanza non trovata.' };
-    }
-    const roomDoc = snap.data() as RoomDocument;
-    const res = applyBagItemInRoomDoc(
-      roomDoc,
-      payload,
-      nextPatchId,
-      Date.now(),
-    );
-    if (!res.ok || !res.firestoreFields) {
-      return { ok: false, messageIt: res.messageIt };
-    }
-    tx.update(ref, stripUndefined(res.firestoreFields));
-    return {
-      ok: true,
-      messageIt: res.messageIt,
-      ...(res.updatedPokemon ? { updatedPokemon: res.updatedPokemon } : {}),
-      ...(res.updatedInventory
-        ? { updatedInventory: res.updatedInventory }
-        : {}),
-    };
-  });
+  return runRoomTransaction(
+    roomCode,
+    () => ({ ok: false, messageIt: 'Stanza non trovata.' }),
+    (tx, ref, roomDoc) => {
+      const res = applyBagItemInRoomDoc(
+        roomDoc,
+        payload,
+        nextPatchId,
+        Date.now(),
+      );
+      if (!res.ok || !res.firestoreFields) {
+        return { ok: false, messageIt: res.messageIt };
+      }
+      tx.update(ref, stripUndefined(res.firestoreFields));
+      return {
+        ok: true,
+        messageIt: res.messageIt,
+        ...(res.updatedPokemon ? { updatedPokemon: res.updatedPokemon } : {}),
+        ...(res.updatedInventory
+          ? { updatedInventory: res.updatedInventory }
+          : {}),
+      };
+    },
+  );
 }
 
 export async function evolveRoomPokemonTransaction(
@@ -2193,30 +2190,28 @@ export async function evolveRoomPokemonTransaction(
   updatedPokemon?: PokemonInstance;
   updatedInventory?: Record<string, number>;
 }> {
-  const ref = getRoomDocRef(normalizeRoomCode(roomCode));
-  return runTransaction(db, async (tx) => {
-    const snap = await tx.get(ref);
-    if (!snap.exists()) {
-      return { ok: false, messageIt: 'Stanza non trovata.' };
-    }
-    const roomDoc = snap.data() as RoomDocument;
-    const res = applyEvolutionInRoomDoc(
-      roomDoc,
-      payload,
-      nextPatchId,
-      Date.now(),
-    );
-    if (!res.ok || !res.firestoreFields) {
-      return { ok: false, messageIt: res.messageIt };
-    }
-    tx.update(ref, stripUndefined(res.firestoreFields));
-    return {
-      ok: true,
-      messageIt: res.messageIt,
-      updatedPokemon: res.updatedPokemon,
-      updatedInventory: res.updatedInventory,
-    };
-  });
+  return runRoomTransaction(
+    roomCode,
+    () => ({ ok: false, messageIt: 'Stanza non trovata.' }),
+    (tx, ref, roomDoc) => {
+      const res = applyEvolutionInRoomDoc(
+        roomDoc,
+        payload,
+        nextPatchId,
+        Date.now(),
+      );
+      if (!res.ok || !res.firestoreFields) {
+        return { ok: false, messageIt: res.messageIt };
+      }
+      tx.update(ref, stripUndefined(res.firestoreFields));
+      return {
+        ok: true,
+        messageIt: res.messageIt,
+        updatedPokemon: res.updatedPokemon,
+        updatedInventory: res.updatedInventory,
+      };
+    },
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -2229,20 +2224,20 @@ export async function setRoomPendingReactionsTransaction(
   prompts: readonly PendingReactionPrompt[],
   logEntry?: CombatLogEntry | { kind: CombatLogEntry['kind']; text: string },
 ): Promise<ArenaState | null> {
-  const ref = getRoomDocRef(normalizeRoomCode(roomCode));
-  return runTransaction(db, async (tx) => {
-    const snap = await tx.get(ref);
-    if (!snap.exists()) return null;
-    const roomDoc = snap.data() as RoomDocument;
-    const res = applySetPendingReactionsInRoomDoc(
-      roomDoc,
-      prompts,
-      logEntry,
-      Date.now(),
-    );
-    tx.update(ref, stripUndefined(res.firestoreFields));
-    return res.nextArena;
-  });
+  return runRoomTransaction(
+    roomCode,
+    () => null,
+    (tx, ref, roomDoc) => {
+      const res = applySetPendingReactionsInRoomDoc(
+        roomDoc,
+        prompts,
+        logEntry,
+        Date.now(),
+      );
+      tx.update(ref, stripUndefined(res.firestoreFields));
+      return res.nextArena;
+    },
+  );
 }
 
 export async function resolveRoomPendingReactionByIdTransaction(
@@ -2253,25 +2248,25 @@ export async function resolveRoomPendingReactionByIdTransaction(
   prompt: PendingReactionPrompt | null;
   actionIncremented: boolean;
 } | null> {
-  const ref = getRoomDocRef(normalizeRoomCode(roomCode));
-  return runTransaction(db, async (tx) => {
-    const snap = await tx.get(ref);
-    if (!snap.exists()) return null;
-    const roomDoc = snap.data() as RoomDocument;
-    const res = applyResolvePendingReactionByIdInRoomDoc(
-      roomDoc,
-      resolution,
-      Date.now(),
-    );
-    if (res.updated) {
-      tx.update(ref, stripUndefined(res.firestoreFields));
-    }
-    return {
-      updated: res.updated,
-      prompt: res.prompt,
-      actionIncremented: res.actionIncremented,
-    };
-  });
+  return runRoomTransaction(
+    roomCode,
+    () => null,
+    (tx, ref, roomDoc) => {
+      const res = applyResolvePendingReactionByIdInRoomDoc(
+        roomDoc,
+        resolution,
+        Date.now(),
+      );
+      if (res.updated) {
+        tx.update(ref, stripUndefined(res.firestoreFields));
+      }
+      return {
+        updated: res.updated,
+        prompt: res.prompt,
+        actionIncremented: res.actionIncremented,
+      };
+    },
+  );
 }
 
 export async function clearRoomPendingReactionsTransaction(
@@ -2279,35 +2274,35 @@ export async function clearRoomPendingReactionsTransaction(
   batchId?: string,
   logEntry?: CombatLogEntry | { kind: CombatLogEntry['kind']; text: string },
 ): Promise<ArenaState | null> {
-  const ref = getRoomDocRef(normalizeRoomCode(roomCode));
-  return runTransaction(db, async (tx) => {
-    const snap = await tx.get(ref);
-    if (!snap.exists()) return null;
-    const roomDoc = snap.data() as RoomDocument;
-    const res = applyClearPendingReactionBatchInRoomDoc(
-      roomDoc,
-      batchId,
-      logEntry,
-      Date.now(),
-    );
-    tx.update(ref, stripUndefined(res.firestoreFields));
-    return res.nextArena;
-  });
+  return runRoomTransaction(
+    roomCode,
+    () => null,
+    (tx, ref, roomDoc) => {
+      const res = applyClearPendingReactionBatchInRoomDoc(
+        roomDoc,
+        batchId,
+        logEntry,
+        Date.now(),
+      );
+      tx.update(ref, stripUndefined(res.firestoreFields));
+      return res.nextArena;
+    },
+  );
 }
 
 export async function setRoomBattleFormationTransaction(
   roomCode: string,
   payload: BattleFormationPayload,
 ): Promise<ArenaState | null> {
-  const ref = getRoomDocRef(normalizeRoomCode(roomCode));
-  return runTransaction(db, async (tx) => {
-    const snap = await tx.get(ref);
-    if (!snap.exists()) return null;
-    const roomDoc = snap.data() as RoomDocument;
-    const res = applyBattleFormationInRoomDoc(roomDoc, payload, Date.now());
-    tx.update(ref, stripUndefined(res.firestoreFields));
-    return res.nextArena;
-  });
+  return runRoomTransaction(
+    roomCode,
+    () => null,
+    (tx, ref, roomDoc) => {
+      const res = applyBattleFormationInRoomDoc(roomDoc, payload, Date.now());
+      tx.update(ref, stripUndefined(res.firestoreFields));
+      return res.nextArena;
+    },
+  );
 }
 
 export async function commitRoomMultiTargetCombatHitTransaction(
@@ -2319,24 +2314,24 @@ export async function commitRoomMultiTargetCombatHitTransaction(
   updatedAttacker?: PokemonInstance;
   updatedTargets: PokemonInstance[];
 } | null> {
-  const ref = getRoomDocRef(normalizeRoomCode(roomCode));
-  return runTransaction(db, async (tx) => {
-    const snap = await tx.get(ref);
-    if (!snap.exists()) return null;
-    const roomDoc = snap.data() as RoomDocument;
-    const res = applyMultiTargetCombatHitInRoomDoc(
-      roomDoc,
-      payload,
-      nextPatchId,
-      Date.now(),
-    );
-    tx.update(ref, stripUndefined(res.firestoreFields));
-    return {
-      nextArena: res.nextArena,
-      ...(res.updatedAttacker ? { updatedAttacker: res.updatedAttacker } : {}),
-      updatedTargets: res.updatedTargets,
-    };
-  });
+  return runRoomTransaction(
+    roomCode,
+    () => null,
+    (tx, ref, roomDoc) => {
+      const res = applyMultiTargetCombatHitInRoomDoc(
+        roomDoc,
+        payload,
+        nextPatchId,
+        Date.now(),
+      );
+      tx.update(ref, stripUndefined(res.firestoreFields));
+      return {
+        nextArena: res.nextArena,
+        ...(res.updatedAttacker ? { updatedAttacker: res.updatedAttacker } : {}),
+        updatedTargets: res.updatedTargets,
+      };
+    },
+  );
 }
 
 export async function deployRoomMultiKoReplacementsTransaction(
@@ -2347,23 +2342,23 @@ export async function deployRoomMultiKoReplacementsTransaction(
   nextArena: ArenaState;
   updatedPokemons: PokemonInstance[];
 } | null> {
-  const ref = getRoomDocRef(normalizeRoomCode(roomCode));
-  return runTransaction(db, async (tx) => {
-    const snap = await tx.get(ref);
-    if (!snap.exists()) return null;
-    const roomDoc = snap.data() as RoomDocument;
-    const res = deployMultiKoReplacementsInRoomDoc(
-      roomDoc,
-      payload,
-      nextPatchId,
-      Date.now(),
-    );
-    tx.update(ref, stripUndefined(res.firestoreFields));
-    return {
-      nextArena: res.nextArena,
-      updatedPokemons: res.updatedPokemons,
-    };
-  });
+  return runRoomTransaction(
+    roomCode,
+    () => null,
+    (tx, ref, roomDoc) => {
+      const res = deployMultiKoReplacementsInRoomDoc(
+        roomDoc,
+        payload,
+        nextPatchId,
+        Date.now(),
+      );
+      tx.update(ref, stripUndefined(res.firestoreFields));
+      return {
+        nextArena: res.nextArena,
+        updatedPokemons: res.updatedPokemons,
+      };
+    },
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -2586,18 +2581,19 @@ export async function closeRoomExtendedCheckTransaction(
 export async function clearRoomExtendedCheckTransaction(
   roomCode: string,
 ): Promise<void> {
-  const ref = getRoomDocRef(normalizeRoomCode(roomCode));
-  await runTransaction(db, async (tx) => {
-    const snap = await tx.get(ref);
-    if (!snap.exists()) return;
-    tx.update(
-      ref,
-      stripUndefined({
-        extendedCheck: null,
-        updatedAt: Date.now(),
-      }),
-    );
-  });
+  await runRoomTransaction(
+    roomCode,
+    () => undefined,
+    (tx, ref) => {
+      tx.update(
+        ref,
+        stripUndefined({
+          extendedCheck: null,
+          updatedAt: Date.now(),
+        }),
+      );
+    },
+  );
 }
 
 export async function runRoomManualNewDayTickTransaction(

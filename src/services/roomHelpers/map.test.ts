@@ -19,12 +19,18 @@ import {
   applyUpsertMapScene,
   applyUpsertMapToken,
   cellKey,
+  clampGridCols,
+  clampGridRows,
+  clampPercent,
+  columnIndexToLabel,
   createDefaultRoomMapState,
   createEmptyArenaState,
   createEmptyCampaignJournal,
   createEmptyLiveBattle,
   exportLiveRoomSnapshotJson,
   formatCoordLabel,
+  generateMapEntityId,
+  getSortedInitiativeTokens,
   getVisibleMapHotspots,
   getVisibleMapTokens,
   getVisibleSortedInitiativeTokens,
@@ -1166,5 +1172,79 @@ describe('roomHelpers/map', () => {
       const afterMove = normalizeRoomMapState(moveRes.nextState);
       expect('activeTurnTokenId' in afterMove).toBe(false);
     }
+  });
+
+  it('covers map utility helpers (ID generation, clamping, column labels, initiative sorting)', () => {
+    const id = generateMapEntityId('tok');
+    expect(id.startsWith('tok_')).toBe(true);
+
+    expect(clampPercent(-5)).toBe(0);
+    expect(clampPercent(150)).toBe(100);
+    expect(clampPercent(42.5)).toBe(42.5);
+    expect(clampPercent(NaN)).toBe(50);
+
+    expect(clampGridCols(1)).toBe(4);
+    expect(clampGridCols(100)).toBe(32);
+    expect(clampGridCols(12)).toBe(12);
+    expect(clampGridCols(NaN)).toBe(12);
+
+    expect(clampGridRows(1)).toBe(4);
+    expect(clampGridRows(100)).toBe(24);
+    expect(clampGridRows(8)).toBe(8);
+    expect(clampGridRows(Infinity)).toBe(8);
+
+    expect(columnIndexToLabel(0)).toBe('A');
+    expect(columnIndexToLabel(25)).toBe('Z');
+    expect(columnIndexToLabel(26)).toBe('AA');
+
+    const baseScene = createDefaultRoomMapState(100).maps[0];
+    const sorted = getSortedInitiativeTokens({
+      ...baseScene,
+      tokens: [
+        {
+          id: 't1',
+          kind: 'pokemon',
+          name: 'Bulbasaur',
+          affiliation: 'ally',
+          x: 10,
+          y: 10,
+          size: 1,
+          currentHp: 6,
+          maxHp: 6,
+          movementCells: 4,
+          initiative: 5,
+          statuses: [],
+        },
+        {
+          id: 't2',
+          kind: 'pokemon',
+          name: 'Pikachu',
+          affiliation: 'ally',
+          x: 20,
+          y: 20,
+          size: 1,
+          currentHp: 6,
+          maxHp: 6,
+          movementCells: 4,
+          initiative: 12,
+          statuses: [],
+        },
+        {
+          id: 't3',
+          kind: 'pokemon',
+          name: 'Zubat',
+          affiliation: 'enemy',
+          x: 30,
+          y: 30,
+          size: 1,
+          currentHp: 4,
+          maxHp: 4,
+          movementCells: 4,
+          initiative: 0,
+          statuses: [],
+        },
+      ],
+    });
+    expect(sorted.map((t) => t.id)).toEqual(['t2', 't1', 't3']);
   });
 });
