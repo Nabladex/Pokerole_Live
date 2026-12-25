@@ -549,7 +549,7 @@ export function processEndOfRoundStatuses(
     events.push(`${pokemon.nickname} recupera 1 PS (Campo Erboso).`);
   }
 
-  // Acceleratore (Speed Boost): +1 Dexterity at end of Round
+  // Acceleratore (Speed Boost) — Corebook v3.0 p. 552: +1 Dexterity at end of Round (stacking up to +3)
   if (effectiveAb === 'acceleratore' && nextHp > 0) {
     speedBoostTriggered = true;
     events.push(`${pokemon.nickname} ottiene +1 Destrezza (Acceleratore)!`);

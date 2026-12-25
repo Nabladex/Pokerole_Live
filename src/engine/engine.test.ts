@@ -37,7 +37,11 @@ import {
   resolveStatChangeWithAbilities,
   shouldRestoreIceFace,
 } from './abilities';
-import { resolveCombatHitResolutionState } from '../services/roomHelpers/combat';
+import {
+  applyEndOfRoundTickInArena,
+  resolveCombatHitResolutionState,
+} from '../services/roomHelpers/combat';
+import { applyStatDeltaMapWithAbilities } from '../services/roomHelpers/combatAbilities';
 import { cleanPokemonAfterBattle as cleanEncounterPokemonAfterBattle } from './encounters';
 import {
   aggregateMultiTargetOutcome,
@@ -125,6 +129,7 @@ import {
   applyDamageToPokemon,
   applyItemToPokemon,
   applyNonStackingStatChange,
+  applyStackingStatChange,
   applyRewardToTrainerAndTeam,
   applyTmItemToPokemon,
   applyVolatileBadges,
@@ -4208,7 +4213,7 @@ describe('alpha-2.2.S - Flusso Lotta Zero Clic', () => {
     expect(rRanged.defenderStatus).toBeNull();
   });
 
-  it('risolve Arroganza su K.O. con buff +1 Forza non cumulabile', () => {
+  it('risolve Arroganza su K.O. con buff +1 Forza cumulabile fino a +3 (Corebook v3.0 p. 556)', () => {
     const moxieAtt = makeMon({ nickname: 'MoxieMon', abilityId: 'arroganza' });
     const noKo = resolveMoxieOnKo({ attacker: moxieAtt, defenderHpAfter: 3 });
     expect(noKo.triggered).toBe(false);
@@ -4218,7 +4223,7 @@ describe('alpha-2.2.S - Flusso Lotta Zero Clic', () => {
     expect(ko1.netStrength).toBe(1);
     expect(ko1.changed).toBe(true);
 
-    // Non-stacking second KO
+    // Stacking second KO -> +2
     const ko2 = resolveMoxieOnKo({
       attacker: moxieAtt,
       defenderHpAfter: 0,
@@ -4226,8 +4231,31 @@ describe('alpha-2.2.S - Flusso Lotta Zero Clic', () => {
       fallbackStrengthNet: ko1.netStrength,
     });
     expect(ko2.triggered).toBe(true);
-    expect(ko2.netStrength).toBe(1);
-    expect(ko2.changed).toBe(false);
+    expect(ko2.netStrength).toBe(2);
+    expect(ko2.changed).toBe(true);
+
+    // Stacking third KO -> +3
+    const ko3 = resolveMoxieOnKo({
+      attacker: moxieAtt,
+      defenderHpAfter: 0,
+      currentChannels: ko2.nextChannels,
+      fallbackStrengthNet: ko2.netStrength,
+    });
+    expect(ko3.triggered).toBe(true);
+    expect(ko3.netStrength).toBe(3);
+    expect(ko3.changed).toBe(true);
+
+    // Fourth KO caps at +3 and logs ceiling reached
+    const ko4 = resolveMoxieOnKo({
+      attacker: moxieAtt,
+      defenderHpAfter: 0,
+      currentChannels: ko3.nextChannels,
+      fallbackStrengthNet: ko3.netStrength,
+    });
+    expect(ko4.triggered).toBe(true);
+    expect(ko4.netStrength).toBe(3);
+    expect(ko4.changed).toBe(false);
+    expect(ko4.logIt).toContain('+3');
   });
 
   it('classifica mosse a 2 turni, skip Sole/Vigorerba, self-buff e intangibilità Fuori Tiro', () => {
@@ -21357,6 +21385,366 @@ describe('Direct Coverage for Externally Called Engine Exports', () => {
     expect(
       getGigamaxFormsForSpecies(charizard, syntheticDex).map((s) => s.id),
     ).toEqual(['charizard-gmax']);
+  });
+});
+
+describe('Corebook v3.0 stacking abilities & Type immunity bypass', () => {
+  const makeMon = (overrides: Partial<PokemonInstance> = {}): PokemonInstance => ({
+    ...createPokemonFromSpecies(speciesMap.charmander, 'standard', {}),
+    nickname: 'Tester',
+    abilityId: 'statico',
+    ...overrides,
+  });
+
+  const makeBaseArena = (): import('../types').ArenaState => ({
+    round: 1,
+    attackerId: 'atk-1',
+    defenderId: 'def-1',
+    attackerActionNumber: 1,
+    defenderActionNumber: 1,
+    attackerModifiers: {},
+    defenderModifiers: {},
+    attackerModifierChannels: {},
+    defenderModifierChannels: {},
+    battlefield: createEmptyBattlefield(),
+    combatLog: [],
+  });
+
+  it('distingue applyStackingStatChange (+3 cumulabile) da applyNonStackingStatChange (non cumulabile)', () => {
+    // Normal non-stacking moves/items stay at highest single delta (+1)
+    const ns1 = applyNonStackingStatChange(undefined, 'strength', 1);
+    const ns2 = applyNonStackingStatChange(ns1.next, 'strength', 1, ns1.netValue);
+    expect(ns1.netValue).toBe(1);
+    expect(ns2.netValue).toBe(1);
+    expect(ns2.changed).toBe(false);
+
+    // Stacking helper accumulates 0 -> +1 -> +2 -> +3 and caps at +3
+    const st1 = applyStackingStatChange(undefined, 'strength', 1);
+    const st2 = applyStackingStatChange(st1.next, 'strength', 1, st1.netValue);
+    const st3 = applyStackingStatChange(st2.next, 'strength', 1, st2.netValue);
+    const st4 = applyStackingStatChange(st3.next, 'strength', 1, st3.netValue);
+    expect(st1.netValue).toBe(1);
+    expect(st2.netValue).toBe(2);
+    expect(st3.netValue).toBe(3);
+    expect(st4.netValue).toBe(3);
+    expect(st4.changed).toBe(false);
+
+    // applyStatDeltaMapWithAbilities without stacking remains non-stacking
+    const logs: string[] = [];
+    const mon = makeMon({ nickname: 'NormalMon', abilityId: 'erbaiuto' });
+    let arena = makeBaseArena();
+    arena = applyStatDeltaMapWithAbilities({
+      arena,
+      targetSide: 'attacker',
+      targetPokemon: mon,
+      changes: { strength: 1 },
+      isSelfInflicted: true,
+      logs,
+    });
+    arena = applyStatDeltaMapWithAbilities({
+      arena,
+      targetSide: 'attacker',
+      targetPokemon: mon,
+      changes: { strength: 1 },
+      isSelfInflicted: true,
+      logs,
+    });
+    expect(arena.attackerModifiers.strength).toBe(1);
+  });
+
+  it('Acceleratore cumula +1 Destrezza a fine Round fino a +3 e si ferma al 4° Round', () => {
+    const blaziken = makeMon({
+      nickname: 'Blaziken',
+      speciesId: 'charmander',
+      abilityId: 'acceleratore',
+      currentHp: 10,
+    });
+    const ninjask = makeMon({
+      nickname: 'Ninjask',
+      speciesId: 'bulbasaur',
+      abilityId: 'acceleratore',
+      currentHp: 10,
+    });
+    let arena = makeBaseArena();
+
+    for (const expected of [1, 2, 3, 3]) {
+      const tick = applyEndOfRoundTickInArena({
+        arena,
+        weather: 'none',
+        attacker: blaziken,
+        defender: ninjask,
+        attackerSpecies: speciesMap.charmander,
+        defenderSpecies: speciesMap.bulbasaur,
+      });
+      arena = tick.nextArena;
+      expect(arena.attackerModifiers.dexterity).toBe(expected);
+      expect(arena.defenderModifiers.dexterity).toBe(expected);
+      expect(arena.attackerModifierChannels?.dexterity?.buff).toBe(expected);
+      expect(arena.defenderModifierChannels?.dexterity?.buff).toBe(expected);
+    }
+  });
+
+  it('Giustizia cumula +1 Forza su colpi di tipo Buio fino a +3 e si ferma al 4° colpo', () => {
+    const attacker = makeMon({
+      nickname: 'Umbreon',
+      speciesId: 'charmander',
+      abilityId: 'sincronismo',
+      currentHp: 10,
+    });
+    const justifiedDef = makeMon({
+      nickname: 'Lucario',
+      speciesId: 'bulbasaur',
+      abilityId: 'giustizia',
+      currentHp: 10,
+    });
+    const darkMove: MoveData = {
+      ...(movesData[0] as unknown as MoveData),
+      id: 'morso',
+      nameIt: 'Morso',
+      type: 'Dark',
+      category: 'Physical',
+      power: 2,
+      accuracyAttributes: ['dexterity'],
+      accuracySkills: ['brawl'],
+      damageAttributes: ['strength'],
+      target: 'single',
+      effectIt: '',
+      isRanged: false,
+      isLethal: false,
+    };
+
+    const dmgRoll = rollDamage(
+      {
+        attacker,
+        defender: justifiedDef,
+        attackerSpecies: speciesMap.charmander,
+        defenderSpecies: speciesMap.bulbasaur,
+        move: darkMove,
+        defenseMode: 'videogame',
+      },
+      typeChart,
+      () => 0.9,
+    );
+    expect(dmgRoll.defenderStatBoosts?.strength).toBe(1);
+    expect(dmgRoll.defenderStatBoostsStacking).toBe(true);
+
+    let arena = makeBaseArena();
+    for (const expected of [1, 2, 3, 3]) {
+      const res = resolveCombatHitResolutionState({
+        arena,
+        weather: 'none',
+        payload: {
+          attackerPokemon: attacker,
+          defenderPokemon: justifiedDef,
+          move: darkMove,
+          netDamage: Math.max(1, dmgRoll.finalDamage),
+          damageResult: {
+            defenderStatBoosts: dmgRoll.defenderStatBoosts,
+            defenderStatBoostsStacking: dmgRoll.defenderStatBoostsStacking,
+          },
+          attackerSide: 'attacker',
+        },
+      });
+      arena = res.nextArena;
+      expect(arena.defenderModifiers.strength).toBe(expected);
+      expect(arena.defenderModifierChannels?.strength?.buff).toBe(expected);
+    }
+  });
+
+  it('Rompiforma, Piroturbina e Teravolt ignorano le immunità di Tipo in getTypeEffectiveness, danno, Scontro e preview', () => {
+    const groundSpecies: PokemonSpecies = {
+      ...speciesMap.bulbasaur,
+      id: 'test-ground',
+      name: 'TestGround',
+      types: ['Ground'],
+    };
+    const ghostSpecies: PokemonSpecies = {
+      ...speciesMap.bulbasaur,
+      id: 'test-ghost',
+      name: 'TestGhost',
+      types: ['Ghost'],
+    };
+    const electricMove: MoveData = {
+      ...(movesData[0] as unknown as MoveData),
+      id: 'fulmine',
+      nameIt: 'Fulmine',
+      type: 'Electric',
+      category: 'Special',
+      power: 3,
+      accuracyAttributes: ['dexterity'],
+      accuracySkills: ['channel'],
+      damageAttributes: ['special'],
+      target: 'single',
+      effectIt: '',
+      isRanged: true,
+      isLethal: false,
+    };
+    const normalMove: MoveData = {
+      ...(movesData[0] as unknown as MoveData),
+      id: 'azione',
+      nameIt: 'Azione',
+      type: 'Normal',
+      category: 'Physical',
+      power: 2,
+      accuracyAttributes: ['dexterity'],
+      accuracySkills: ['brawl'],
+      damageAttributes: ['strength'],
+      target: 'single',
+      effectIt: '',
+      isRanged: false,
+      isLethal: false,
+    };
+
+    // 1. Direct getTypeEffectiveness check
+    expect(getTypeEffectiveness('Electric', ['Ground'], typeChart).immune).toBe(true);
+    expect(
+      getTypeEffectiveness('Electric', ['Ground'], typeChart, undefined, undefined, undefined, true)
+        .immune,
+    ).toBe(false);
+    expect(getTypeEffectiveness('Normal', ['Ghost'], typeChart).immune).toBe(true);
+    expect(
+      getTypeEffectiveness('Normal', ['Ghost'], typeChart, undefined, undefined, undefined, true)
+        .immune,
+    ).toBe(false);
+
+    const groundDef = makeMon({
+      nickname: 'GroundDef',
+      speciesId: groundSpecies.id,
+      abilityId: 'sabbiavelo',
+    });
+    const ghostDef = makeMon({
+      nickname: 'GhostDef',
+      speciesId: ghostSpecies.id,
+      abilityId: 'levitazione',
+    });
+
+    // Baseline non-bypass attacker remains immune
+    const normalAtk = makeMon({
+      nickname: 'NormalAtk',
+      speciesId: 'charmander',
+      abilityId: 'aiutofuoco',
+    });
+    const basePool = calculateDamagePool(
+      {
+        attacker: normalAtk,
+        defender: groundDef,
+        attackerSpecies: speciesMap.charmander,
+        defenderSpecies: groundSpecies,
+        move: electricMove,
+        defenseMode: 'videogame',
+      },
+      typeChart,
+    );
+    expect(basePool.immune).toBe(true);
+    expect(basePool.finalDicePool).toBe(0);
+    expect(
+      getMoveEffectivenessPreview(electricMove, groundDef, groundSpecies, typeChart, {
+        attackerAbilityId: normalAtk.abilityId,
+      }).immune,
+    ).toBe(true);
+
+    // All three bypass abilities: Rompiforma, Piroturbina, Teravolt
+    for (const abilityId of ['rompiforma', 'piroturbina', 'teravolt']) {
+      const bypassAtk = makeMon({
+        nickname: abilityId,
+        speciesId: 'charmander',
+        abilityId,
+      });
+
+      // Main damage resolution: Electric vs Ground & Normal vs Ghost
+      const electricPool = calculateDamagePool(
+        {
+          attacker: bypassAtk,
+          defender: groundDef,
+          attackerSpecies: speciesMap.charmander,
+          defenderSpecies: groundSpecies,
+          move: electricMove,
+          defenseMode: 'videogame',
+        },
+        typeChart,
+      );
+      expect(electricPool.immune).toBe(false);
+      expect(electricPool.finalDicePool).toBeGreaterThan(0);
+
+      const normalPool = calculateDamagePool(
+        {
+          attacker: bypassAtk,
+          defender: ghostDef,
+          attackerSpecies: speciesMap.charmander,
+          defenderSpecies: ghostSpecies,
+          move: normalMove,
+          defenseMode: 'videogame',
+        },
+        typeChart,
+      );
+      expect(normalPool.immune).toBe(false);
+      expect(normalPool.finalDicePool).toBeGreaterThan(0);
+
+      // Preview: Electric vs Ground & Normal vs Ghost
+      const electricPreview = getMoveEffectivenessPreview(
+        electricMove,
+        groundDef,
+        groundSpecies,
+        typeChart,
+        { attackerAbilityId: abilityId },
+      );
+      expect(electricPreview.immune).toBe(false);
+
+      const normalPreview = getMoveEffectivenessPreview(
+        normalMove,
+        ghostDef,
+        ghostSpecies,
+        typeChart,
+        { attackerAbilityId: abilityId },
+      );
+      expect(normalPreview.immune).toBe(false);
+
+      // Clash resolution: attacker with bypass hits Ground defender with Electric move
+      const clashRes = resolveReaction(
+        'clash',
+        groundDef,
+        groundSpecies,
+        speciesMap.charmander,
+        1,
+        electricMove,
+        'videogame',
+        typeChart,
+        {
+          clashMove: normalMove,
+          attacker: bypassAtk,
+        },
+        () => 0.9,
+      );
+      expect(clashRes.succeeded).toBe(true);
+      expect(clashRes.clashDamageToDefender).toBeGreaterThan(0);
+
+      // Baseline Clash without bypass: Electric move deals 0 clash damage to Ground defender
+      const baseClashRes = resolveReaction(
+        'clash',
+        groundDef,
+        groundSpecies,
+        speciesMap.charmander,
+        1,
+        electricMove,
+        'videogame',
+        typeChart,
+        {
+          clashMove: normalMove,
+          attacker: normalAtk,
+        },
+        () => 0.9,
+      );
+      expect(baseClashRes.succeeded).toBe(true);
+      expect(baseClashRes.clashDamageToDefender).toBe(0);
+
+      // Unignorable defender abilities remain protected
+      expect(
+        getDefenderEffectiveAbilityForAttack(bypassAtk, { abilityId: 'prism-armor' }),
+      ).toBe('prism-armor');
+      expect(
+        getDefenderEffectiveAbilityForAttack(bypassAtk, { abilityId: 'fantasmanto' }),
+      ).toBe('fantasmanto');
+    }
   });
 });
 
