@@ -18148,6 +18148,165 @@ describe('Corebook 3.0 Out-of-Combat & Evolution Alignment', () => {
     expect(remVenu.updatedPokemon.knownMoveIds).toContain('leech-seed');
   });
 
+  it('getLearnsetMoveTpCost: prices pre-evolution moves by current evolutiveStage (Final=10 PA, Second=5 PA) per Corebook 3.0 p. 114', () => {
+    const pokedex = pokedexData as PokemonSpecies[];
+    const venuPre = findPreEvolutionSpecies(speciesMap.venusaur, pokedex);
+    const ivyPre = findPreEvolutionSpecies(speciesMap.ivysaur, pokedex);
+
+    // Final-stage (Venusaur) learning a move from its immediate Second-stage pre-evolution (Ivysaur: 'fogliamagica' at advanced) -> 10 PA, source 'pre-evolution-1'
+    const venu = createPokemonFromSpecies(speciesMap.venusaur, 'advanced', movesMap);
+    venu.knownMoveIds = [];
+    venu.trainingPoints = 15;
+    const venuImmediatePreCost = getLearnsetMoveTpCost(
+      venu,
+      speciesMap.venusaur,
+      'fogliamagica',
+      { preEvolutionSpecies: venuPre },
+    );
+    expect(venuImmediatePreCost.source).toBe('pre-evolution-1');
+    expect(venuImmediatePreCost.tpCost).toBe(10);
+
+    const remVenuImmediate = rememberMoveWithTp(
+      venu,
+      speciesMap.venusaur,
+      'fogliamagica',
+      { preEvolutionSpecies: venuPre },
+    );
+    expect(remVenuImmediate.ok).toBe(true);
+    expect(remVenuImmediate.tpCost).toBe(10);
+    expect(remVenuImmediate.updatedPokemon.trainingPoints).toBe(5);
+
+    // Final-stage (Venusaur) with explicit preEvolutionStagesBack: 1 -> 10 PA, source 'pre-evolution-1'
+    const venuExplicit1 = getLearnsetMoveTpCost(
+      venu,
+      speciesMap.venusaur,
+      'fogliamagica',
+      { preEvolutionStagesBack: 1 },
+    );
+    expect(venuExplicit1.source).toBe('pre-evolution-1');
+    expect(venuExplicit1.tpCost).toBe(10);
+
+    // Intermediate-stage (Ivysaur) learning a pre-evolution move -> 5 PA, source 'pre-evolution-1'
+    const ivy = createPokemonFromSpecies(speciesMap.ivysaur, 'rookie', movesMap);
+    ivy.knownMoveIds = [];
+    const ivyPreCost = getLearnsetMoveTpCost(ivy, speciesMap.ivysaur, 'leech-seed', {
+      preEvolutionSpecies: ivyPre,
+    });
+    expect(ivyPreCost.source).toBe('pre-evolution-1');
+    expect(ivyPreCost.tpCost).toBe(5);
+
+    const ivyExplicit1 = getLearnsetMoveTpCost(ivy, speciesMap.ivysaur, 'leech-seed', {
+      preEvolutionStagesBack: 1,
+    });
+    expect(ivyExplicit1.source).toBe('pre-evolution-1');
+    expect(ivyExplicit1.tpCost).toBe(5);
+  });
+
+  it('runTrainingSession: refuses training under Extreme Disobedience unless masterOverride is enabled (Corebook 3.0 pp. 109-110)', () => {
+    const highMon = createPokemonFromSpecies(speciesMap.pikachu, 'standard', movesMap);
+    highMon.attributes.strength = 3;
+    highMon.skills.athletic = 2; // 5 d6
+    highMon.trainingPoints = 7;
+    highMon.happiness = 2;
+    highMon.loyalty = 1;
+    highMon.currentWill = 1;
+
+    const starterTrainer = normalizeTrainer({
+      name: 'Red',
+      rank: 'starter', // +2 rank gap vs standard -> Extreme Disobedience ('high')
+      insight: 2, // maxWill = 5
+      currentWill: 1,
+      socialAttributes: { tough: 1, cool: 1, beauty: 1, cute: 1, clever: 3 },
+      skills: { empathy: 2 }, // 5 dice
+    });
+
+    let rngCalls = 0;
+    const countingRng = () => {
+      rngCalls += 1;
+      return 0.99;
+    };
+
+    // Derived Extreme Disobedience -> refuses training without rolling or granting any rewards
+    const refusedRes = runTrainingSession(
+      highMon,
+      'strength',
+      'athletic',
+      2,
+      countingRng,
+      {
+        species: speciesMap.pikachu,
+        trainer: starterTrainer,
+        trainerAttribute: 'clever',
+        trainerSkill: 'empathy',
+      },
+    );
+    expect(rngCalls).toBe(0);
+    expect(refusedRes.disobedienceLevel).toBe('high');
+    expect(refusedRes.succeeded).toBe(false);
+    expect(refusedRes.retried).toBe(false);
+    expect(refusedRes.roll).toEqual({ dice: [], successes: 0, diceCount: 0 });
+    expect(refusedRes.netSuccesses).toBe(0);
+    expect(refusedRes.tpGained).toBe(0);
+    expect(refusedRes.happinessDelta).toBe(0);
+    expect(refusedRes.loyaltyDelta).toBe(0);
+    expect(refusedRes.pokemonWillRecovered).toBe(0);
+    expect(refusedRes.trainerWillRecovered).toBe(0);
+    expect(refusedRes.updatedPokemon.trainingPoints).toBe(7);
+    expect(refusedRes.updatedPokemon.happiness).toBe(2);
+    expect(refusedRes.updatedPokemon.loyalty).toBe(1);
+    expect(refusedRes.updatedPokemon.currentWill).toBe(1);
+    expect(refusedRes.updatedTrainer?.currentWill).toBe(1);
+    expect(refusedRes.warningsIt?.length).toBeGreaterThan(0);
+    expect(refusedRes.warningsIt?.[0]).toContain('Disobbedienza Estrema');
+    expect(refusedRes.summaryText).toContain('rifiutato');
+
+    // Explicit disobedienceLevel: 'high' without trainer -> still refuses cleanly
+    const explicitRefused = runTrainingSession(
+      highMon,
+      'strength',
+      'athletic',
+      2,
+      countingRng,
+      { disobedienceLevel: 'high' },
+    );
+    expect(rngCalls).toBe(0);
+    expect(explicitRefused.succeeded).toBe(false);
+    expect(explicitRefused.tpGained).toBe(0);
+    expect(explicitRefused.pokemonWillRecovered).toBe(0);
+    expect(explicitRefused.trainerWillRecovered).toBeUndefined();
+    expect(explicitRefused.updatedTrainer).toBeUndefined();
+    expect(explicitRefused.warningsIt?.length).toBeGreaterThan(0);
+
+    // masterOverride: true under Extreme Disobedience -> executes normal training flow and emits soft warning
+    const overrideRes = runTrainingSession(
+      highMon,
+      'strength',
+      'athletic',
+      2,
+      seqRng([6, 6, 6, 1, 1, 6, 5, 4, 1, 1]),
+      {
+        species: speciesMap.pikachu,
+        trainer: starterTrainer,
+        trainerAttribute: 'clever',
+        trainerSkill: 'empathy',
+        masterOverride: true,
+      },
+    );
+    expect(overrideRes.disobedienceLevel).toBe('high');
+    expect(overrideRes.succeeded).toBe(true);
+    expect(overrideRes.retried).toBe(false);
+    expect(overrideRes.trainerSuccesses).toBe(3);
+    expect(overrideRes.tpGained).toBe(5); // 3 trainer successes + 2 difficulty
+    expect(overrideRes.happinessDelta).toBe(1);
+    expect(overrideRes.pokemonWillRecovered).toBe(2);
+    expect(overrideRes.trainerWillRecovered).toBe(2);
+    expect(overrideRes.updatedPokemon.trainingPoints).toBe(12);
+    expect(overrideRes.updatedPokemon.happiness).toBe(3);
+    expect(overrideRes.updatedPokemon.currentWill).toBe(3);
+    expect(overrideRes.updatedTrainer?.currentWill).toBe(3);
+    expect(overrideRes.warningsIt?.some((w) => w.includes('Override Master'))).toBe(true);
+  });
+
   it('applyTmItemToPokemon: charges 5 PA, preserves reusable MTs (mt-protezione), consumes single-use DTs (mt-forbice-x), and supports Master override', () => {
     const scyther = createPokemonFromSpecies(speciesMap.bulbasaur, 'rookie', movesMap);
     scyther.knownMoveIds = ['tackle'];

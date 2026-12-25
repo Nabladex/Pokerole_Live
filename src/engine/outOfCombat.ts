@@ -60,6 +60,7 @@ export interface TrainingSessionOptions {
   trainer?: Trainer;
   trainerAttribute?: TrainerTrainingAttributeKey;
   trainerSkill?: TrainerSkillKey | 'none';
+  masterOverride?: boolean;
 }
 
 export interface TrainingSessionResult {
@@ -134,6 +135,46 @@ export function runTrainingSession(
     : 0;
   const cursedPenalty = pokemon.isCursed ? 1 : 0;
 
+  const effectiveTrainerRank = options?.trainerRank ?? options?.trainer?.rank;
+  const disobedienceLevel: DisobedienceLevel =
+    options?.disobedienceLevel ??
+    (effectiveTrainerRank
+      ? getDisobedienceStatus(pokemon, effectiveTrainerRank).level
+      : 'none');
+  const masterOverride = options?.masterOverride === true;
+
+  // Disobbedienza Estrema (Corebook 3.0 pp. 109-110): il Pokémon rifiuta di allenarsi senza Override Master
+  if (disobedienceLevel === 'high' && !masterOverride) {
+    const emptyRoll: DiceRollResult = { dice: [], successes: 0, diceCount: 0 };
+    const updatedPokemon: PokemonInstance = { ...pokemon };
+    const updatedTrainer: Trainer | undefined = options?.trainer
+      ? { ...options.trainer }
+      : undefined;
+    const trainerWillRecovered = options?.trainer ? 0 : undefined;
+    return {
+      dicePool,
+      roll: emptyRoll,
+      retried: false,
+      succeeded: false,
+      tpGained: 0,
+      happinessDelta: 0,
+      loyaltyDelta: 0,
+      pokemonWillRecovered: 0,
+      trainerWillRecovered,
+      updatedPokemon,
+      updatedTrainer,
+      warningsIt: [
+        "Disobbedienza Estrema (Corebook 3.0 p. 110): il Pokémon rifiuta di allenarsi (+2 o più Ranghi rispetto all'Allenatore). Attiva Override Master per consentire comunque la sessione in roleplay.",
+      ],
+      netSuccesses: 0,
+      painPenalty,
+      confusionPenalty,
+      cursedPenalty,
+      disobedienceLevel,
+      summaryText: `🏋️ Allenamento di ${pokemon.nickname} rifiutato (Disobbedienza Estrema): +0 PA, nessun aumento di Felicità/Lealtà e nessun recupero di PV.`,
+    };
+  }
+
   // Passo 2 (Corebook 3.0 p. 109): tiro del Pokémon con 1 ritentativo automatico in caso di fallimento
   const firstRoll = rollDicePool(dicePool, rng);
   const firstNetSuccesses = Math.max(
@@ -163,12 +204,11 @@ export function runTrainingSession(
   const critical = succeeded && netSuccesses >= safeDifficulty + 3;
   const warningsIt: string[] = [];
 
-  const effectiveTrainerRank = options?.trainerRank ?? options?.trainer?.rank;
-  const disobedienceLevel: DisobedienceLevel =
-    options?.disobedienceLevel ??
-    (effectiveTrainerRank
-      ? getDisobedienceStatus(pokemon, effectiveTrainerRank).level
-      : 'none');
+  if (disobedienceLevel === 'high' && masterOverride) {
+    warningsIt.push(
+      'Override Master: Disobbedienza Estrema ignorata per questa sessione di allenamento (Corebook 3.0 p. 110).',
+    );
+  }
 
   // Passo 3 (Corebook 3.0 p. 109): tiro Allenatore + difficoltà come successi bonus -> PA
   let trainerDicePool: number | undefined;
@@ -205,11 +245,7 @@ export function runTrainingSession(
   }
 
   const tpGained =
-    disobedienceLevel === 'high'
-      ? 0
-      : disobedienceLevel === 'low'
-        ? Math.floor(rawTp / 2)
-        : rawTp;
+    disobedienceLevel === 'low' ? Math.floor(rawTp / 2) : rawTp;
 
   const rawHappinessDelta = succeeded ? 1 : 0;
   const rawLoyaltyDelta = critical ? 1 : 0;
@@ -628,11 +664,15 @@ export function getLearnsetMoveTpCost(
     };
   }
 
+  // Corebook 3.0 p. 114: ricordare una mossa da una pre-evoluzione costa
+  // 5 PA allo stadio intermedio (Second) e 10 PA allo stadio finale (Final).
+  const preEvolutionTpCost = species.evolutiveStage === 'Final' ? 10 : 5;
+
   if (options?.preEvolutionStagesBack === 1) {
-    return { tpCost: 5, source: 'pre-evolution-1' };
+    return { tpCost: preEvolutionTpCost, source: 'pre-evolution-1' };
   }
   if (options?.preEvolutionStagesBack === 2) {
-    return { tpCost: 10, source: 'pre-evolution-2' };
+    return { tpCost: preEvolutionTpCost, source: 'pre-evolution-2' };
   }
 
   if (options?.preEvolutionSpecies && options.preEvolutionSpecies.length > 0) {
@@ -645,9 +685,11 @@ export function getLearnsetMoveTpCost(
       if (preEntry) {
         const preStageIdx = EVOLUTIVE_STAGE_INDEX[preSp.evolutiveStage] ?? 0;
         const stagesBack = Math.max(1, curStageIdx - preStageIdx);
-        return stagesBack >= 2
-          ? { tpCost: 10, source: 'pre-evolution-2', moveRank: preEntry.rank }
-          : { tpCost: 5, source: 'pre-evolution-1', moveRank: preEntry.rank };
+        return {
+          tpCost: preEvolutionTpCost,
+          source: stagesBack >= 2 ? 'pre-evolution-2' : 'pre-evolution-1',
+          moveRank: preEntry.rank,
+        };
       }
     }
   }
