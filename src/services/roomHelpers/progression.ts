@@ -254,6 +254,8 @@ export interface RoomBagItemPayload {
   inBattle?: boolean;
   consumeFromBag?: boolean;
   targetAttribute?: PhysicalAttributeKey;
+  /** When true (non-Master callers), restrict target lookup to actorPlayerId's own team. */
+  restrictToActorTeam?: boolean;
 }
 
 export function applyBagItemInRoomDoc(
@@ -279,38 +281,54 @@ export function applyBagItemInRoomDoc(
   let targetNpcId: string | null = null;
   let targetPokemon: PokemonInstance | undefined;
 
-  for (const [pid, entry] of Object.entries(normalizedDoc.players)) {
-    const found = entry.team.find((p) => p.instanceId === payload.targetRefId);
-    if (found) {
-      targetKind = 'player';
-      targetPlayerId = pid;
-      targetPokemon = found;
-      break;
-    }
-  }
-  if (!targetPokemon) {
-    const wildFound = normalizedDoc.wildRoster.find(
+  if (payload.restrictToActorTeam) {
+    const ownFound = actorPlayer.team.find(
       (p) => p.instanceId === payload.targetRefId,
     );
-    if (wildFound) {
-      targetKind = 'wild';
-      targetPokemon = wildFound;
+    if (ownFound) {
+      targetKind = 'player';
+      targetPlayerId = payload.actorPlayerId;
+      targetPokemon = ownFound;
     }
-  }
-  if (!targetPokemon) {
-    for (const npc of normalizedDoc.npcRoster ?? []) {
-      const npcFound = npc.team.find((p) => p.instanceId === payload.targetRefId);
-      if (npcFound) {
-        targetKind = 'npc';
-        targetNpcId = npc.id;
-        targetPokemon = npcFound;
+  } else {
+    for (const [pid, entry] of Object.entries(normalizedDoc.players)) {
+      const found = entry.team.find((p) => p.instanceId === payload.targetRefId);
+      if (found) {
+        targetKind = 'player';
+        targetPlayerId = pid;
+        targetPokemon = found;
         break;
+      }
+    }
+    if (!targetPokemon) {
+      const wildFound = normalizedDoc.wildRoster.find(
+        (p) => p.instanceId === payload.targetRefId,
+      );
+      if (wildFound) {
+        targetKind = 'wild';
+        targetPokemon = wildFound;
+      }
+    }
+    if (!targetPokemon) {
+      for (const npc of normalizedDoc.npcRoster ?? []) {
+        const npcFound = npc.team.find((p) => p.instanceId === payload.targetRefId);
+        if (npcFound) {
+          targetKind = 'npc';
+          targetNpcId = npc.id;
+          targetPokemon = npcFound;
+          break;
+        }
       }
     }
   }
 
   if (!targetPokemon || !targetKind) {
-    return { ok: false, messageIt: 'Pokémon bersaglio non trovato nella Stanza.' };
+    return {
+      ok: false,
+      messageIt: payload.restrictToActorTeam
+        ? 'Puoi usare gli strumenti dello Zaino solo sui Pokémon della tua squadra.'
+        : 'Pokémon bersaglio non trovato nella Stanza.',
+    };
   }
 
   const fakeTrainer: Trainer = normalizeTrainer({

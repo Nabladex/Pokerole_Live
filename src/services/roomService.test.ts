@@ -8214,6 +8214,177 @@ describe('Wave 6 & 7 — Bag Item Atomico, Victory Guard & Auth UID (P5A-C02, P5
     expect(failRes.ok).toBe(false);
   });
 
+  it('applyBagItemInRoomDoc enforces restrictToActorTeam scope while preserving Master access across rosters', () => {
+    const makeMon = (instanceId: string, nickname: string): PokemonInstance => ({
+      instanceId,
+      speciesId: baseSpecies.id,
+      nickname,
+      rank: 'starter',
+      abilityId: baseSpecies.abilities?.[0] ?? 'static',
+      nature: 'Hardy',
+      attributes: {
+        strength: 2,
+        dexterity: 2,
+        vitality: 2,
+        special: 2,
+        insight: 2,
+      },
+      socialAttributes: { tough: 1, cool: 1, beauty: 1, cute: 1, clever: 1 },
+      skills: {},
+      currentHp: 1,
+      currentWill: 3,
+      trainingPoints: 0,
+      happiness: 2,
+      loyalty: 2,
+      knownMoveIds: [],
+      statuses: [],
+    });
+
+    const doc = buildFreshRoomDocument({
+      roomCode: 'SCOPE-7777',
+      hostId: 'host-1',
+      masterUid: 'uid-host',
+      trainerName: 'Master',
+      trainerRank: 'starter',
+      defenseMode: 'videogame',
+      patchId: 'p0',
+      now: 1000,
+    });
+    doc.players['host-1'].inventory = { pozione: 5 };
+    doc.players['plr_a'] = {
+      ...doc.players['host-1'],
+      playerId: 'plr_a',
+      authUid: 'uid-a',
+      trainerName: 'Alice',
+      role: 'player',
+      team: [makeMon('pkmn_a1', 'AliceMon')],
+      inventory: { pozione: 3 },
+    };
+    doc.players['plr_b'] = {
+      ...doc.players['host-1'],
+      playerId: 'plr_b',
+      authUid: 'uid-b',
+      trainerName: 'Bob',
+      role: 'player',
+      team: [makeMon('pkmn_b1', 'BobMon')],
+      inventory: {},
+    };
+    doc.wildRoster = [makeMon('wild_1', 'WildMon')];
+    doc.npcRoster = [
+      {
+        id: 'npc_1',
+        name: 'Rival',
+        title: 'Rivale',
+        rank: 'starter',
+        team: [makeMon('npc_pkmn_1', 'NpcMon')],
+      },
+    ];
+
+    const potionItem = {
+      id: 'pozione',
+      nameIt: 'Pozione',
+      nameEn: 'Potion',
+      category: 'healing' as const,
+      price: 200,
+      descriptionIt: 'Cura 2 PS',
+      effectIt: 'Cura 2 PS',
+      healHp: 2,
+    };
+
+    // Restricted non-Master caller cannot target another player's Pokemon, wildRoster, or npcRoster
+    for (const foreignTargetId of ['pkmn_b1', 'wild_1', 'npc_pkmn_1']) {
+      const blocked = applyBagItemInRoomDoc(
+        doc,
+        {
+          actorPlayerId: 'plr_a',
+          targetRefId: foreignTargetId,
+          item: potionItem,
+          targetSpecies: baseSpecies,
+          defenseMode: 'videogame',
+          restrictToActorTeam: true,
+        },
+        `patch-block-${foreignTargetId}`,
+        2000,
+      );
+      expect(blocked.ok).toBe(false);
+      expect(blocked.firestoreFields).toBeUndefined();
+      expect(blocked.updatedPokemon).toBeUndefined();
+      expect(blocked.updatedInventory).toBeUndefined();
+    }
+
+    // Restricted non-Master caller CAN still target their own team
+    const ownRes = applyBagItemInRoomDoc(
+      doc,
+      {
+        actorPlayerId: 'plr_a',
+        targetRefId: 'pkmn_a1',
+        item: potionItem,
+        targetSpecies: baseSpecies,
+        defenseMode: 'videogame',
+        restrictToActorTeam: true,
+      },
+      'patch-own-ok',
+      2100,
+    );
+    expect(ownRes.ok).toBe(true);
+    expect(ownRes.updatedPokemon?.currentHp).toBe(3);
+    expect(ownRes.updatedInventory?.pozione).toBe(2);
+    expect(ownRes.firestoreFields?.['players.plr_a.team']).toBeDefined();
+    expect(ownRes.firestoreFields?.['players.plr_b.team']).toBeUndefined();
+
+    // Unrestricted (Master) caller retains full access across foreign players, wildRoster, and npcRoster
+    const masterForeignRes = applyBagItemInRoomDoc(
+      doc,
+      {
+        actorPlayerId: 'host-1',
+        targetRefId: 'pkmn_b1',
+        item: potionItem,
+        targetSpecies: baseSpecies,
+        defenseMode: 'videogame',
+        restrictToActorTeam: false,
+      },
+      'patch-master-player',
+      2200,
+    );
+    expect(masterForeignRes.ok).toBe(true);
+    expect(masterForeignRes.updatedPokemon?.currentHp).toBe(3);
+    expect(masterForeignRes.firestoreFields?.['players.plr_b.team']).toBeDefined();
+
+    const masterWildRes = applyBagItemInRoomDoc(
+      doc,
+      {
+        actorPlayerId: 'host-1',
+        targetRefId: 'wild_1',
+        item: potionItem,
+        targetSpecies: baseSpecies,
+        defenseMode: 'videogame',
+        restrictToActorTeam: false,
+      },
+      'patch-master-wild',
+      2300,
+    );
+    expect(masterWildRes.ok).toBe(true);
+    expect(masterWildRes.updatedPokemon?.currentHp).toBe(3);
+    expect(masterWildRes.firestoreFields?.wildRoster).toBeDefined();
+
+    const masterNpcRes = applyBagItemInRoomDoc(
+      doc,
+      {
+        actorPlayerId: 'host-1',
+        targetRefId: 'npc_pkmn_1',
+        item: potionItem,
+        targetSpecies: baseSpecies,
+        defenseMode: 'videogame',
+        restrictToActorTeam: false,
+      },
+      'patch-master-npc',
+      2400,
+    );
+    expect(masterNpcRes.ok).toBe(true);
+    expect(masterNpcRes.updatedPokemon?.currentHp).toBe(3);
+    expect(masterNpcRes.firestoreFields?.npcRoster).toBeDefined();
+  });
+
   it('completeBattleWithRewardsInRoomDoc non premia tutti se targetPlayerIds è esplicitamente [] (P5B-C05)', () => {
     const doc = buildFreshRoomDocument({
       roomCode: 'PIKA-8888',
