@@ -38,10 +38,13 @@ vi.mock('firebase/auth', async (importOriginal) => {
 
 import { createDefaultRoomMapState } from '../services/roomHelpers';
 import { buildFreshRoomDocument } from '../services/roomService';
+import pokedexData from '../../public/data/pokedex.json';
 import type {
+  ItemData,
   PendingEntryAbilityPrompt,
   PendingReactionPrompt,
   PokemonInstance,
+  PokemonSpecies,
 } from '../types';
 import firestoreRulesSource from '../../firestore.rules?raw';
 import { selectPersistedState, useGameStore } from './useGameStore';
@@ -3265,6 +3268,265 @@ describe('useRoomStore hydration gate on offline reload', () => {
       expect(firestoreRulesSource).toContain(optionKey);
     }
     expect(firestoreRulesSource).toContain('validPlayerArenaIntent()');
+  });
+});
+
+describe('useRoomStore tradeRoomPokemon Master gate and applyRoomBagItem target ownership checks', () => {
+  const baseSpecies = pokedexData[0] as unknown as PokemonSpecies;
+  const speciesMap: Record<string, PokemonSpecies> = {
+    [baseSpecies.id]: baseSpecies,
+  };
+  const potionItem: ItemData = {
+    id: 'pozione',
+    nameIt: 'Pozione',
+    category: 'healing',
+    price: 200,
+    descriptionIt: 'Cura 2 PS',
+    effectIt: 'Cura 2 PS',
+    healHp: 2,
+  };
+
+  function makePokemon(instanceId: string, nickname: string): PokemonInstance {
+    return {
+      instanceId,
+      speciesId: baseSpecies.id,
+      nickname,
+      rank: 'starter',
+      abilityId: baseSpecies.abilities?.[0] ?? 'static',
+      nature: 'Hardy',
+      attributes: {
+        strength: 2,
+        dexterity: 2,
+        vitality: 2,
+        special: 2,
+        insight: 2,
+      },
+      socialAttributes: { tough: 1, cool: 1, beauty: 1, cute: 1, clever: 1 },
+      skills: {},
+      currentHp: 1,
+      currentWill: 3,
+      trainingPoints: 0,
+      happiness: 2,
+      loyalty: 2,
+      knownMoveIds: [],
+      statuses: [],
+    };
+  }
+
+  function makeTradeAndBagRoomDoc() {
+    const doc = buildFreshRoomDocument({
+      roomCode: 'TEST-1234',
+      hostId: 'host-1',
+      masterUid: 'host-uid',
+      trainerName: 'Master',
+      trainerRank: 'starter',
+      defenseMode: 'videogame',
+      patchId: 'patch-init',
+      now: 1000,
+    });
+    doc.players['host-1'].inventory = { pozione: 5 };
+    doc.players['plr_a'] = {
+      ...doc.players['host-1'],
+      playerId: 'plr_a',
+      authUid: 'uid-a',
+      trainerName: 'Alice',
+      role: 'player',
+      team: [makePokemon('pkmn_a1', 'AliceMon')],
+      inventory: { pozione: 3 },
+      lastPatchId: 'patch-a-init',
+    };
+    doc.players['plr_b'] = {
+      ...doc.players['host-1'],
+      playerId: 'plr_b',
+      authUid: 'uid-b',
+      trainerName: 'Bob',
+      role: 'player',
+      team: [makePokemon('pkmn_b1', 'BobMon')],
+      inventory: { pozione: 2 },
+      lastPatchId: 'patch-b-init',
+    };
+    doc.wildRoster = [makePokemon('wild_1', 'WildMon')];
+    doc.npcRoster = [
+      {
+        id: 'npc_1',
+        name: 'Rival',
+        title: 'Rivale',
+        rank: 'starter',
+        team: [makePokemon('npc_pkmn_1', 'NpcMon')],
+      },
+    ];
+    return doc;
+  }
+
+  function mockRoomTx(serverDoc: ReturnType<typeof makeTradeAndBagRoomDoc>) {
+    const txUpdate = vi.fn();
+    firestoreMocks.runTransaction.mockImplementationOnce(
+      async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) =>
+        cb({
+          get: async () => ({ exists: () => true, data: () => serverDoc }),
+          update: txUpdate,
+          set: vi.fn(),
+        }),
+    );
+    return txUpdate;
+  }
+
+  beforeEach(async () => {
+    firestoreMocks.runTransaction.mockReset();
+    firestoreMocks.updateDoc.mockReset();
+    firestoreMocks.updateDoc.mockResolvedValue(undefined);
+    authMocks.authInstance.currentUser = { uid: 'uid-a' };
+    await useRoomStore.getState().leaveRoom();
+    useGameStore.getState().resetLocalSession();
+  });
+
+  afterEach(async () => {
+    await useRoomStore.getState().leaveRoom();
+  });
+
+  it('blocks non-Master tradeRoomPokemon and foreign-target applyRoomBagItem without touching Firestore', async () => {
+    const roomDoc = makeTradeAndBagRoomDoc();
+    useRoomStore.setState({
+      status: 'connected',
+      roomCode: 'TEST-1234',
+      role: 'player',
+      playerId: 'plr_a',
+      roomDoc,
+      errorMessage: null,
+    });
+
+    const tradeRes = await useRoomStore
+      .getState()
+      .tradeRoomPokemon('plr_a', 'pkmn_a1', 'plr_b', 'pkmn_b1', speciesMap);
+    expect(tradeRes.ok).toBe(false);
+    expect(tradeRes.errorIt).toBeTruthy();
+
+    const bagVictimRes = await useRoomStore.getState().applyRoomBagItem({
+      actorPlayerId: 'plr_a',
+      targetRefId: 'pkmn_b1',
+      item: potionItem,
+      targetSpecies: baseSpecies,
+      defenseMode: 'videogame',
+    });
+    expect(bagVictimRes.ok).toBe(false);
+    expect(bagVictimRes.messageIt).toBeTruthy();
+
+    const bagWildRes = await useRoomStore.getState().applyRoomBagItem({
+      actorPlayerId: 'plr_a',
+      targetRefId: 'wild_1',
+      item: potionItem,
+      targetSpecies: baseSpecies,
+      defenseMode: 'videogame',
+    });
+    expect(bagWildRes.ok).toBe(false);
+    expect(bagWildRes.messageIt).toBeTruthy();
+
+    const bagNpcRes = await useRoomStore.getState().applyRoomBagItem({
+      actorPlayerId: 'plr_a',
+      targetRefId: 'npc_pkmn_1',
+      item: potionItem,
+      targetSpecies: baseSpecies,
+      defenseMode: 'videogame',
+    });
+    expect(bagNpcRes.ok).toBe(false);
+    expect(bagNpcRes.messageIt).toBeTruthy();
+
+    expect(firestoreMocks.runTransaction).not.toHaveBeenCalled();
+    expect(roomDoc.players['plr_b'].team[0].instanceId).toBe('pkmn_b1');
+    expect(roomDoc.players['plr_b'].team[0].currentHp).toBe(1);
+    expect(roomDoc.wildRoster[0].currentHp).toBe(1);
+    expect(roomDoc.npcRoster?.[0].team[0].currentHp).toBe(1);
+  });
+
+  it('rejects stale local roomDoc bag item targeting inside the transaction via restrictToActorTeam', async () => {
+    const localStaleDoc = makeTradeAndBagRoomDoc();
+    const serverFreshDoc = makeTradeAndBagRoomDoc();
+    // Simulate pkmn_a1 having already been moved to plr_b on the server
+    const movedMon = serverFreshDoc.players['plr_a'].team.pop()!;
+    serverFreshDoc.players['plr_b'].team.push(movedMon);
+
+    useRoomStore.setState({
+      status: 'connected',
+      roomCode: 'TEST-1234',
+      role: 'player',
+      playerId: 'plr_a',
+      roomDoc: localStaleDoc,
+      errorMessage: null,
+    });
+
+    const txUpdate = mockRoomTx(serverFreshDoc);
+    const res = await useRoomStore.getState().applyRoomBagItem({
+      actorPlayerId: 'plr_a',
+      targetRefId: 'pkmn_a1',
+      item: potionItem,
+      targetSpecies: baseSpecies,
+      defenseMode: 'videogame',
+      // Attempt to spoof unrestricted flag as non-Master; store must override to true
+      restrictToActorTeam: false,
+    });
+
+    expect(res.ok).toBe(false);
+    expect(res.messageIt).toBeTruthy();
+    expect(txUpdate).not.toHaveBeenCalled();
+    expect(serverFreshDoc.players['plr_b'].team.find((p) => p.instanceId === 'pkmn_a1')?.currentHp).toBe(1);
+  });
+
+  it('allows players to use bag items on their own team and preserves full Master trade and bag access', async () => {
+    const roomDoc = makeTradeAndBagRoomDoc();
+    useRoomStore.setState({
+      status: 'connected',
+      roomCode: 'TEST-1234',
+      role: 'player',
+      playerId: 'plr_a',
+      roomDoc,
+      errorMessage: null,
+    });
+
+    // Player uses Potion on own Pokemon
+    const txOwnBag = mockRoomTx(roomDoc);
+    const ownBagRes = await useRoomStore.getState().applyRoomBagItem({
+      actorPlayerId: 'plr_a',
+      targetRefId: 'pkmn_a1',
+      item: potionItem,
+      targetSpecies: baseSpecies,
+      defenseMode: 'videogame',
+    });
+    expect(ownBagRes.ok).toBe(true);
+    expect(ownBagRes.updatedPokemon?.currentHp).toBe(3);
+    expect(ownBagRes.updatedInventory?.pozione).toBe(2);
+    expect(txOwnBag).toHaveBeenCalledTimes(1);
+
+    // Master retains full trade and bag item access across all rosters
+    authMocks.authInstance.currentUser = { uid: 'host-uid' };
+    useRoomStore.setState({
+      status: 'connected',
+      roomCode: 'TEST-1234',
+      role: 'master',
+      playerId: 'host-1',
+      roomDoc,
+      errorMessage: null,
+    });
+
+    const txMasterTrade = mockRoomTx(roomDoc);
+    const masterTradeRes = await useRoomStore
+      .getState()
+      .tradeRoomPokemon('plr_a', 'pkmn_a1', 'plr_b', 'pkmn_b1', speciesMap);
+    expect(masterTradeRes.ok).toBe(true);
+    expect(txMasterTrade).toHaveBeenCalledTimes(1);
+
+    for (const targetRefId of ['pkmn_b1', 'wild_1', 'npc_pkmn_1']) {
+      const txMasterBag = mockRoomTx(roomDoc);
+      const masterBagRes = await useRoomStore.getState().applyRoomBagItem({
+        actorPlayerId: 'host-1',
+        targetRefId,
+        item: potionItem,
+        targetSpecies: baseSpecies,
+        defenseMode: 'videogame',
+      });
+      expect(masterBagRes.ok).toBe(true);
+      expect(masterBagRes.updatedPokemon?.currentHp).toBe(3);
+      expect(txMasterBag).toHaveBeenCalledTimes(1);
+    }
   });
 });
 

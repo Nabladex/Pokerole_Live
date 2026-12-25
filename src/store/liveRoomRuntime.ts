@@ -4285,10 +4285,14 @@ export function createLiveRoomRuntimeActions(
         }
         const effectivePayload: RoomBagItemPayload =
           state.role === 'master'
-            ? payload
+            ? {
+                ...payload,
+                restrictToActorTeam: false,
+              }
             : {
                 ...payload,
                 consumeFromBag: true,
+                restrictToActorTeam: true,
               };
         if (effectivePayload.actorPlayerId === state.playerId) {
           const flushRes = await flushPendingLocalSync(get, set);
