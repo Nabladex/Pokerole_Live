@@ -610,11 +610,21 @@ export function normalizeRoomMapState(raw: unknown): RoomMapState {
       ? obj.activeMapId
       : maps[0].id;
 
+  const hasActiveTurnTokenId =
+    Object.prototype.hasOwnProperty.call(obj, 'activeTurnTokenId') &&
+    obj.activeTurnTokenId !== undefined;
+
   return {
     activeMapId,
     maps,
-    activeTurnTokenId:
-      typeof obj.activeTurnTokenId === 'string' ? obj.activeTurnTokenId : null,
+    ...(hasActiveTurnTokenId
+      ? {
+          activeTurnTokenId:
+            typeof obj.activeTurnTokenId === 'string'
+              ? obj.activeTurnTokenId
+              : null,
+        }
+      : {}),
     round:
       typeof obj.round === 'number' && Number.isFinite(obj.round)
         ? Math.max(1, Math.round(obj.round))

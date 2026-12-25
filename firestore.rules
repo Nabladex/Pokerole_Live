@@ -263,8 +263,35 @@ service cloud.firestore {
           && mapScenePreservedAtIndex(beforeMaps, afterMaps, 19);
       }
 
+      function isNullOrAbsent(container, field) {
+        return !(field in container) || container[field] == null;
+      }
+
+      function optionalNullableFieldUnchanged(before, after, field) {
+        return (isNullOrAbsent(before, field) && isNullOrAbsent(after, field))
+          || optionalFieldUnchanged(before, after, field);
+      }
+
+      function validInitialPlayerMapState(afterMapState) {
+        return afterMapState is map
+          && 'activeMapId' in afterMapState
+          && afterMapState.activeMapId is string
+          && 'round' in afterMapState
+          && afterMapState.round == 1
+          && isNullOrAbsent(afterMapState, 'activeTurnTokenId')
+          && 'maps' in afterMapState
+          && afterMapState.maps is list
+          && afterMapState.maps.size() > 0
+          && afterMapState.maps.size() <= 20;
+      }
+
       function validPlayerMapStateUpdate() {
         return !request.resource.data.diff(resource.data).affectedKeys().hasAny(['mapState'])
+          || (
+            !('mapState' in resource.data)
+            && 'mapState' in request.resource.data
+            && validInitialPlayerMapState(request.resource.data.mapState)
+          )
           || (
             'mapState' in resource.data
             && resource.data.mapState is map
@@ -272,7 +299,7 @@ service cloud.firestore {
             && request.resource.data.mapState is map
             && request.resource.data.mapState.activeMapId == resource.data.mapState.activeMapId
             && request.resource.data.mapState.round == resource.data.mapState.round
-            && optionalFieldUnchanged(
+            && optionalNullableFieldUnchanged(
               resource.data.mapState,
               request.resource.data.mapState,
               'activeTurnTokenId'
