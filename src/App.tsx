@@ -85,7 +85,11 @@ const SkillCheckDialog = lazy(() =>
 
 function ViewFallback() {
   return (
-    <div className="pr-card flex min-h-[30dvh] flex-col items-center justify-center gap-2.5 py-10 text-[var(--pr-text-muted)]">
+    <div
+      role="status"
+      aria-live="polite"
+      className="pr-card flex min-h-[30dvh] flex-col items-center justify-center gap-2.5 py-10 text-[var(--pr-text-muted)]"
+    >
       <PokeballIcon
         size={28}
         className="animate-pulse text-[var(--pr-accent-crimson-text)]"
@@ -684,19 +688,21 @@ function MasterItemRestDialog({
               </label>
             )}
 
-            {feedbackMsg && (
-              <p
-                className="rounded-lg border px-3 py-2 text-[var(--pr-text)]"
-                style={{
-                  borderColor:
-                    'color-mix(in oklab, var(--pr-accent-gold) 48%, var(--pr-border))',
-                  backgroundColor:
-                    'color-mix(in oklab, var(--pr-accent-gold) 12%, var(--pr-surface-inset))',
-                }}
-              >
-                {feedbackMsg}
-              </p>
-            )}
+            <div role="alert" className="empty:mb-0">
+              {feedbackMsg && (
+                <p
+                  className="rounded-lg border px-3 py-2 text-[var(--pr-text)]"
+                  style={{
+                    borderColor:
+                      'color-mix(in oklab, var(--pr-accent-gold) 48%, var(--pr-border))',
+                    backgroundColor:
+                      'color-mix(in oklab, var(--pr-accent-gold) 12%, var(--pr-surface-inset))',
+                  }}
+                >
+                  {feedbackMsg}
+                </p>
+              )}
+            </div>
 
             <button
               type="button"
@@ -807,19 +813,21 @@ function MasterItemRestDialog({
                     </label>
                   ))}
 
-                {feedbackMsg && (
-                  <p
-                    className="rounded-lg border px-3 py-2 text-[var(--pr-text)]"
-                    style={{
-                      borderColor:
-                        'color-mix(in oklab, var(--pr-accent-gold) 48%, var(--pr-border))',
-                      backgroundColor:
-                        'color-mix(in oklab, var(--pr-accent-gold) 12%, var(--pr-surface-inset))',
-                    }}
-                  >
-                    {feedbackMsg}
-                  </p>
-                )}
+                <div role="alert" className="empty:mb-0">
+                  {feedbackMsg && (
+                    <p
+                      className="rounded-lg border px-3 py-2 text-[var(--pr-text)]"
+                      style={{
+                        borderColor:
+                          'color-mix(in oklab, var(--pr-accent-gold) 48%, var(--pr-border))',
+                        backgroundColor:
+                          'color-mix(in oklab, var(--pr-accent-gold) 12%, var(--pr-surface-inset))',
+                      }}
+                    >
+                      {feedbackMsg}
+                    </p>
+                  )}
+                </div>
 
                 <button
                   type="button"
@@ -1299,7 +1307,11 @@ function AppShell() {
         {effectiveUiRole === null && <WelcomeRoleScreen />}
 
         {effectiveUiRole !== null && !data && (loading || !error) && (
-          <div className="flex min-h-[40dvh] flex-col items-center justify-center gap-3 text-[var(--pr-text-muted)]">
+          <div
+            role="status"
+            aria-live="polite"
+            className="flex min-h-[40dvh] flex-col items-center justify-center gap-3 text-[var(--pr-text-muted)]"
+          >
             <PokeballIcon
               size={34}
               className="animate-pulse text-[var(--pr-accent-crimson-text)]"

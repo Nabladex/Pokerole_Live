@@ -1281,6 +1281,7 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
 
   return (
     <div className="space-y-3">
+      <h1 className="sr-only">Mappa Interattiva</h1>
       {/* Toolbar Roll20 superiore */}
       <div
         role="toolbar"

@@ -189,9 +189,9 @@ export function ArenaIdleScreen({
           <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] text-[var(--pr-text-muted)]">
             <Swords className="h-6 w-6" aria-hidden="true" />
           </div>
-          <h2 className="font-display mt-4 text-lg font-extrabold text-[var(--pr-text)] sm:text-xl">
+          <h1 className="font-display mt-4 text-lg font-extrabold text-[var(--pr-text)] sm:text-xl">
             Nessuna battaglia in corso
-          </h2>
+          </h1>
           <p className="mx-auto mt-2 max-w-md text-sm leading-relaxed text-[var(--pr-text-muted)]">
             In attesa che il Master avvii uno scontro in Arena. Appena inizierà
             una lotta, vedrai il pallino rosso pulsante sul tab Arena e il campo
@@ -222,9 +222,9 @@ export function ArenaIdleScreen({
             <Swords className="h-5 w-5" aria-hidden="true" />
           </div>
           <div>
-            <h2 className="font-display text-lg font-extrabold text-[var(--pr-text)]">
+            <h1 className="font-display text-lg font-extrabold text-[var(--pr-text)]">
               Nessuna battaglia in corso
-            </h2>
+            </h1>
             <p className="mt-0.5 text-xs text-[var(--pr-text-muted)] sm:text-sm">
               Avvia uno scontro rapido in 1 clic oppure invia un selvatico,
               un&apos;orda o un PNG dal Pannello Master per aprire
