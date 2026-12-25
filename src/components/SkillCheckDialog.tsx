@@ -1,5 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   BellRing,
   CheckCircle2,
   Flag,
@@ -308,7 +309,7 @@ export function SkillCheckDialog({
   const [difficultyDraft, setDifficultyDraft] = useState<string>('1');
   const [contextLabel, setContextLabel] = useState<string>('');
   const [spendWill, setSpendWill] = useState<boolean>(false);
-  const [ignorePain, setIgnorePain] = useState<boolean>(false);
+  const [ignoredPainSuccesses, setIgnoredPainSuccesses] = useState<number>(0);
   const [history, setHistory] = useState<SkillCheckResult[]>([]);
   const [submitting, setSubmitting] = useState<boolean>(false);
   const submittingRef = useRef<boolean>(false);
@@ -426,6 +427,38 @@ export function SkillCheckDialog({
     [team, selectedPokemonId],
   );
 
+  const selectedPokemonDerived = useMemo(() => {
+    if (!selectedPokemon || !data) return null;
+    const sp = data.speciesMap[selectedPokemon.speciesId];
+    if (!sp) return null;
+    return calculateDerivedStats(selectedPokemon, sp, activeDefenseMode);
+  }, [selectedPokemon, data, activeDefenseMode]);
+
+  const activeAttr = actorKind === 'trainer' ? trainerAttr : pokemonAttr;
+  const isPainImmuneAttr = activeAttr === 'vitality' || activeAttr === 'will';
+  const activePainPenalty =
+    actorKind === 'trainer'
+      ? trainerDerived.pain.penalty
+      : (selectedPokemonDerived?.pain.penalty ?? 0);
+  const maxIgnorablePain = isPainImmuneAttr
+    ? 0
+    : Math.min(3, activePainPenalty);
+  const effectiveIgnoredPain = Math.max(
+    0,
+    Math.min(ignoredPainSuccesses, maxIgnorablePain),
+  );
+  const activeCurWill =
+    actorKind === 'trainer'
+      ? (trainer.currentWill ?? trainerDerived.maxWill)
+      : (selectedPokemon?.currentWill ?? 0);
+  const plannedWillCost = (spendWill ? 1 : 0) + effectiveIgnoredPain;
+  const hasInsufficientWill =
+    plannedWillCost > 0 && activeCurWill < plannedWillCost;
+
+  if (ignoredPainSuccesses > maxIgnorablePain) {
+    setIgnoredPainSuccesses(maxIgnorablePain);
+  }
+
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return;
@@ -481,7 +514,7 @@ export function SkillCheckDialog({
     setDifficultyDraft('1');
     setContextLabel(masterRequest.reason.trim());
     setSpendWill(false);
-    setIgnorePain(false);
+    setIgnoredPainSuccesses(0);
 
     if (masterRequest.opposed) {
       setCheckMode('opposed');
@@ -517,7 +550,11 @@ export function SkillCheckDialog({
   const handleRoll = async () => {
     if (submittingRef.current) return;
     let result: SkillCheckResult | null = null;
-    const willCost = (spendWill ? 1 : 0) + (ignorePain ? 1 : 0);
+    const appliedIgnoredPain = Math.max(
+      0,
+      Math.min(ignoredPainSuccesses, maxIgnorablePain),
+    );
+    const willCost = (spendWill ? 1 : 0) + appliedIgnoredPain;
 
     if (actorKind === 'trainer') {
       const isExtra = trainerSkill.startsWith('extra:');
@@ -536,7 +573,7 @@ export function SkillCheckDialog({
         extraDice,
         requiredSuccesses: difficulty,
         spendWillForSuccess: spendWill && canPayWill,
-        ignorePainWithWill: ignorePain && canPayWill,
+        ignoredPainSuccesses: canPayWill ? appliedIgnoredPain : 0,
         contextLabel: contextLabel.trim() || undefined,
       });
 
@@ -557,7 +594,7 @@ export function SkillCheckDialog({
         extraDice,
         requiredSuccesses: difficulty,
         spendWillForSuccess: spendWill && canPayWill,
-        ignorePainWithWill: ignorePain && canPayWill,
+        ignoredPainSuccesses: canPayWill ? appliedIgnoredPain : 0,
         contextLabel: contextLabel.trim() || undefined,
       });
 
@@ -575,7 +612,7 @@ export function SkillCheckDialog({
     setLatestRollId(rollId);
     setExtendedFeedback(null);
     setSpendWill(false);
-    setIgnorePain(false);
+    setIgnoredPainSuccesses(0);
 
     if (isLive) {
       void appendRoomLog('check', result.summaryText);
@@ -2148,29 +2185,88 @@ export function SkillCheckDialog({
             </div>
 
             {/* Will Point options */}
-            <div className="pr-panel-inset flex flex-wrap items-center gap-4 px-3.5 py-2.5 text-xs">
-              <label className="inline-flex cursor-pointer items-center gap-1.5 font-medium text-[var(--pr-text)]">
-                <input
-                  type="checkbox"
-                  checked={spendWill}
-                  onChange={(e) => setSpendWill(e.target.checked)}
-                  className="h-4 w-4 rounded accent-[var(--pr-accent-sky)]"
-                />
-                <WillShieldIcon
-                  size={14}
-                  className="text-[var(--pr-accent-sky)]"
-                />
-                <span>Spendi 1 PV (+1 successo automatico)</span>
-              </label>
-              <label className="inline-flex cursor-pointer items-center gap-1.5 font-medium text-[var(--pr-text)]">
-                <input
-                  type="checkbox"
-                  checked={ignorePain}
-                  onChange={(e) => setIgnorePain(e.target.checked)}
-                  className="h-4 w-4 rounded accent-[var(--pr-accent-gold)]"
-                />
-                <span>Spendi 1 PV (ignora Dolore)</span>
-              </label>
+            <div className="pr-panel-inset space-y-2.5 px-3.5 py-2.5 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <label className="inline-flex cursor-pointer items-center gap-1.5 font-medium text-[var(--pr-text)]">
+                  <input
+                    type="checkbox"
+                    checked={spendWill}
+                    onChange={(e) => setSpendWill(e.target.checked)}
+                    className="h-4 w-4 rounded accent-[var(--pr-accent-sky)]"
+                  />
+                  <WillShieldIcon
+                    size={14}
+                    className="text-[var(--pr-accent-sky)]"
+                  />
+                  <span>Spendi 1 PV (+1 successo automatico)</span>
+                </label>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <label
+                    htmlFor="check-ignore-pain"
+                    className="inline-flex items-center gap-1.5 font-medium text-[var(--pr-text)]"
+                  >
+                    <span>Resisti al Dolore</span>
+                    {activePainPenalty > 0 && !isPainImmuneAttr && (
+                      <span className="font-mono-num rounded border border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/12 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-crimson)]">
+                        −{activePainPenalty}
+                      </span>
+                    )}
+                  </label>
+                  <select
+                    id="check-ignore-pain"
+                    value={effectiveIgnoredPain}
+                    disabled={maxIgnorablePain === 0}
+                    onChange={(e) =>
+                      setIgnoredPainSuccesses(
+                        clampInt(e.target.value, 0, maxIgnorablePain, 0),
+                      )
+                    }
+                    className="pr-input min-h-8 w-auto py-1 text-xs disabled:cursor-not-allowed disabled:opacity-60"
+                  >
+                    {maxIgnorablePain === 0 ? (
+                      <option value={0}>
+                        {isPainImmuneAttr
+                          ? `0 PV — Immune (${activeAttr === 'vitality' ? 'Vitalità' : 'Volontà'})`
+                          : '0 PV — Nessuna penalità'}
+                      </option>
+                    ) : (
+                      <>
+                        <option value={0}>0 PV (non ignorare)</option>
+                        {Array.from(
+                          { length: maxIgnorablePain },
+                          (_, i) => i + 1,
+                        ).map((n) => (
+                          <option key={n} value={n}>
+                            {n} PV (ignora −{n}
+                            {n === activePainPenalty
+                              ? ', totale'
+                              : `, resta −${activePainPenalty - n}`}
+                            )
+                          </option>
+                        ))}
+                      </>
+                    )}
+                  </select>
+                </div>
+              </div>
+
+              {hasInsufficientWill && (
+                <div
+                  role="status"
+                  className="flex items-start gap-2 rounded-lg border border-[var(--pr-accent-gold)]/55 bg-[var(--pr-accent-gold)]/12 px-2.5 py-2 text-[11px] text-[var(--pr-text)]"
+                >
+                  <AlertTriangle
+                    className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--pr-accent-gold)]"
+                    aria-hidden="true"
+                  />
+                  <span>
+                    PV insufficienti ({activeCurWill} disponibili, richiesti{' '}
+                    {plannedWillCost} PV): riduci la spesa oppure tira comunque
+                    senza scalare PV (override Master / roleplay).
+                  </span>
+                </div>
+              )}
             </div>
 
             <button

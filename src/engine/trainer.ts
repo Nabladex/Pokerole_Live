@@ -365,6 +365,7 @@ export interface TrainerSkillCheckInput {
   requiredSuccesses?: number;
   spendWillForSuccess?: boolean;
   ignorePainWithWill?: boolean;
+  ignoredPainSuccesses?: number;
   contextLabel?: string;
 }
 
@@ -418,11 +419,25 @@ export function rollTrainerSkillCheck(
   );
   const requiredSuccesses = Math.max(1, Math.min(10, input.requiredSuccesses ?? 1));
   const painPenalty =
-    input.ignorePainWithWill ||
     input.attribute === 'vitality' ||
-    input.attribute === 'will'
+    input.attribute === 'will' ||
+    input.ignorePainWithWill === true
       ? 0
-      : derived.pain.penalty;
+      : Math.max(
+          0,
+          derived.pain.penalty -
+            Math.max(
+              0,
+              Math.min(
+                3,
+                Math.floor(
+                  Number.isFinite(input.ignoredPainSuccesses)
+                    ? (input.ignoredPainSuccesses as number)
+                    : 0,
+                ),
+              ),
+            ),
+        );
   const confusionPenalty = (trainer.statuses ?? []).some(
     (s) => s.id === 'confusion',
   )
@@ -496,6 +511,7 @@ export interface PokemonSkillCheckInput {
   requiredSuccesses?: number;
   spendWillForSuccess?: boolean;
   ignorePainWithWill?: boolean;
+  ignoredPainSuccesses?: number;
   contextLabel?: string;
 }
 
@@ -566,11 +582,25 @@ export function rollPokemonSkillCheck(
   );
   const requiredSuccesses = Math.max(1, Math.min(10, input.requiredSuccesses ?? 1));
   const painPenalty =
-    input.ignorePainWithWill ||
     input.attribute === 'vitality' ||
-    input.attribute === 'will'
+    input.attribute === 'will' ||
+    input.ignorePainWithWill === true
       ? 0
-      : derived.pain.penalty;
+      : Math.max(
+          0,
+          derived.pain.penalty -
+            Math.max(
+              0,
+              Math.min(
+                3,
+                Math.floor(
+                  Number.isFinite(input.ignoredPainSuccesses)
+                    ? (input.ignoredPainSuccesses as number)
+                    : 0,
+                ),
+              ),
+            ),
+        );
   const confusionPenalty = (pokemon.statuses ?? []).some(
     (s) => s.id === 'confusion',
   )
