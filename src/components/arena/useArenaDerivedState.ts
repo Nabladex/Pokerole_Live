@@ -449,7 +449,7 @@ export function useArenaDerivedState(data: GameData) {
     : undefined;
 
   // Turn Tracker & Reaction Window derived state
-  const [trickRoomActive, setTrickRoomActive] = useState(false);
+  const trickRoomActive = Boolean(activeBattlefield.trickRoomActive);
 
   const activeTurnTracker: TurnTrackerState = useMemo(
     () => activeArena.turnTracker ?? createDefaultTurnTracker(activeArena.round),
@@ -1597,7 +1597,6 @@ export function useArenaDerivedState(data: GameData) {
     attackerSpecies,
     defenderSpecies,
     trickRoomActive,
-    setTrickRoomActive,
     activeTurnTracker,
     isTrackerAutoCounting,
     sortedTurnEntries,

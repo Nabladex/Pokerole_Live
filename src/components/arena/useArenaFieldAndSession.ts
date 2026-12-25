@@ -94,7 +94,6 @@ export function useArenaFieldAndSession({
     attackerRefId,
     defenderRefId,
     trickRoomActive,
-    setTrickRoomActive,
     activeTurnTracker,
     isTrackerAutoCounting,
     pendingEntryAbilities,
@@ -659,7 +658,6 @@ export function useArenaFieldAndSession({
     setLastMultiHitSummary(null);
     setMultiKoSelections({});
     setActionIncrementedForRoll(false);
-    setTrickRoomActive(false);
     setUseZMoveNext(false);
     setLastCapturedWildInfo(null);
     setLastWildEscapeResult(null);

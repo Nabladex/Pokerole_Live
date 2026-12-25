@@ -943,7 +943,10 @@ export function BattlefieldFieldSection({
             const hasTailwind =
               (p.battlefield.attackerTailwindRounds ?? 0) > 0 ||
               (p.battlefield.defenderTailwindRounds ?? 0) > 0;
-            if (!hasWeather && !hasTerrain && !p.trickRoomActive && !hasTailwind) {
+            const trickRoomActive = Boolean(
+              p.trickRoomActive ?? p.battlefield.trickRoomActive,
+            );
+            if (!hasWeather && !hasTerrain && !trickRoomActive && !hasTailwind) {
               return null;
             }
             const weatherLabel =
@@ -966,7 +969,7 @@ export function BattlefieldFieldSection({
                     Campo: {p.battlefield.terrain}
                   </span>
                 )}
-                {p.trickRoomActive && (
+                {trickRoomActive && (
                   <span className="rounded-md border border-[var(--pr-accent-violet)]/45 bg-[var(--pr-accent-violet)]/12 px-2 py-0.5 font-bold text-[var(--pr-accent-violet)]">
                     Distortozona
                   </span>

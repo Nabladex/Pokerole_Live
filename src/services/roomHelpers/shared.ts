@@ -515,6 +515,7 @@ export function createClearedBattlefield(
   delete record.screenRoundsLeft;
   delete record.attackerTailwindRounds;
   delete record.defenderTailwindRounds;
+  delete record.trickRoomActive;
   return cleaned;
 }
 
