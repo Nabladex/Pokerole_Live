@@ -246,6 +246,9 @@ export {
   shouldMaskMapTokenDetails,
   validateAndApplyPlayerTokenMutation,
   applyGuardedPlayerPingMutation,
+  normalizeRoomMapSecrets,
+  splitMapStateForPersistence,
+  mergeMapStateWithSecrets,
   MapAuthorizationError,
   assertMasterMapActor,
 } from './map';
@@ -253,5 +256,6 @@ export type {
   MapSceneMetadataPatch,
   MapTokenPatch,
   MapMutationActor,
+  SplitMapStatePersistenceResult,
 } from './map';
 

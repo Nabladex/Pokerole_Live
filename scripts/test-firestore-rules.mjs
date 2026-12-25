@@ -516,3 +516,57 @@ test('enforces Master battle option locks on root arena and mediated arena inten
     }),
   );
 });
+
+test('masterPrivate subcollection allows Master read/write and denies all non-Master and unauthenticated access', async () => {
+  const masterDb = testEnv.authenticatedContext(MASTER_UID).firestore();
+  const p1Db = testEnv.authenticatedContext(PLAYER1_UID).firestore();
+  const p2Db = testEnv.authenticatedContext(PLAYER2_UID).firestore();
+  const anonDb = testEnv.unauthenticatedContext().firestore();
+
+  const masterSecretsRef = doc(masterDb, 'rooms', ROOM_CODE, 'masterPrivate', 'mapSecrets');
+  const p1SecretsRef = doc(p1Db, 'rooms', ROOM_CODE, 'masterPrivate', 'mapSecrets');
+  const p2SecretsRef = doc(p2Db, 'rooms', ROOM_CODE, 'masterPrivate', 'mapSecrets');
+  const anonSecretsRef = doc(anonDb, 'rooms', ROOM_CODE, 'masterPrivate', 'mapSecrets');
+
+  // Master can create, read, and update masterPrivate/mapSecrets
+  await assertSucceeds(
+    setDoc(masterSecretsRef, {
+      version: 1,
+      scenes: {
+        'map-1': {
+          hotspotGmNotes: { 'hs-1': 'Secret ambush trigger' },
+          hiddenTokens: {
+            'tok-secret': { id: 'tok-secret', name: 'Hidden Boss', hiddenFromPlayers: true },
+          },
+        },
+      },
+      updatedAt: 5000,
+    }),
+  );
+
+  await assertSucceeds(getDoc(masterSecretsRef));
+
+  await assertSucceeds(
+    updateDoc(masterSecretsRef, {
+      updatedAt: 5001,
+    }),
+  );
+
+  // Non-master signed-in players cannot read, write, update, or delete masterPrivate docs
+  await assertFails(getDoc(p1SecretsRef));
+  await assertFails(getDoc(p2SecretsRef));
+  await assertFails(
+    setDoc(p1SecretsRef, { version: 1, scenes: {}, updatedAt: 5002 }),
+  );
+  await assertFails(updateDoc(p1SecretsRef, { updatedAt: 5003 }));
+  await assertFails(deleteDoc(p1SecretsRef));
+
+  // Unauthenticated clients cannot read or write masterPrivate docs
+  await assertFails(getDoc(anonSecretsRef));
+  await assertFails(
+    setDoc(anonSecretsRef, { version: 1, scenes: {}, updatedAt: 5004 }),
+  );
+
+  // Master can delete masterPrivate docs
+  await assertSucceeds(deleteDoc(masterSecretsRef));
+});

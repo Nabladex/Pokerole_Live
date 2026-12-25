@@ -119,3 +119,18 @@ export interface RoomMapState {
   ping?: MapPing | null;
   updatedAt: number;
 }
+
+export interface RoomMapSceneSecrets {
+  /** Token nascosti ai giocatori (`hiddenFromPlayers: true`) o coperti da nebbia attiva, indicizzati per ID */
+  hiddenTokens?: Record<string, MapToken>;
+  /** Hotspot nascosti ai giocatori (`hiddenFromPlayers: true`) o coperti da nebbia attiva, indicizzati per ID */
+  hiddenHotspots?: Record<string, MapHotspot>;
+  /** Note private del Master (`gmNotes`) per hotspot visibili pubblicamente, indicizzate per ID */
+  hotspotGmNotes?: Record<string, string>;
+}
+
+export interface RoomMapSecretsDocument {
+  version: 1;
+  scenes: Record<string, RoomMapSceneSecrets>;
+  updatedAt: number;
+}

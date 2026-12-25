@@ -141,6 +141,18 @@ service cloud.firestore {
           );
       }
 
+      function isParentRoomHostById() {
+        return isSignedIn()
+          && !isParentRoomLegacyUnbound()
+          && parentRoomData().hostId is string
+          && parentRoomData().players is map
+          && parentRoomData().hostId in parentRoomData().players
+          && parentRoomData().players[parentRoomData().hostId] is map
+          && 'authUid' in parentRoomData().players[parentRoomData().hostId]
+          && parentRoomData().players[parentRoomData().hostId].authUid is string
+          && parentRoomData().players[parentRoomData().hostId].authUid == request.auth.uid;
+      }
+
       // Lettura puntuale del singolo documento stanza (nessuna query list su rooms)
       allow get: if isSignedIn();
       allow list: if false;
@@ -332,6 +344,11 @@ service cloud.firestore {
           && request.resource.data.createdAt is number;
 
         allow update, delete: if isParentRoomMaster();
+      }
+
+      // Subcollection privata riservata esclusivamente al Master (es. masterPrivate/mapSecrets)
+      match /masterPrivate/{docId} {
+        allow read, write: if isParentRoomMaster() || isParentRoomHostById();
       }
     }
 

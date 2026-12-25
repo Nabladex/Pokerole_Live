@@ -15,13 +15,14 @@ import type {
   NpcTrainer,
   PendingEntryAbilityPrompt,
   PokemonInstance,
+  RoomMapSecretsDocument,
   RoomMapState,
   SceneClock,
   TargetRedirectionEffect,
   TurnTrackerState,
   WeatherId,
 } from '../../types';
-import { normalizeRoomMapState } from './map';
+import { mergeMapStateWithSecrets, normalizeRoomMapState } from './map';
 import {
   ensureBattlefield,
 } from './combatAbilities';
@@ -234,8 +235,17 @@ function stripPlayerAuthUid(entry: RoomPlayerEntry): RoomPlayerEntry {
   return sanitized;
 }
 
-export function exportLiveRoomSnapshotJson(room: RoomDocument): string {
+export function exportLiveRoomSnapshotJson(
+  room: RoomDocument,
+  mapSecrets?: RoomMapSecretsDocument | null,
+): string {
   const normalized = normalizeRoomDocument(room);
+  const effectiveMapState =
+    normalized.mapState !== undefined
+      ? mapSecrets
+        ? mergeMapStateWithSecrets(normalized.mapState, mapSecrets)
+        : normalizeRoomMapState(normalized.mapState)
+      : undefined;
   const arenaWithNestedOpts = normalized.arena as ArenaState & {
     masterBattleOptions?: Partial<MasterBattleOptions>;
   };
@@ -271,8 +281,8 @@ export function exportLiveRoomSnapshotJson(room: RoomDocument): string {
       hideEnemyDetails: Boolean(normalized.hideEnemyDetails),
       lastNewDayReport: normalized.lastNewDayReport ?? null,
       masterBattleOptions,
-      ...(normalized.mapState !== undefined
-        ? { mapState: normalizeRoomMapState(normalized.mapState) }
+      ...(effectiveMapState !== undefined
+        ? { mapState: effectiveMapState }
         : {}),
     },
   };

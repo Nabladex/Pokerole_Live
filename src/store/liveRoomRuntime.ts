@@ -12,6 +12,8 @@ import type {
   PendingEntryAbilityPrompt,
   PendingReactionPrompt,
   PokemonInstance,
+  RoomMapSecretsDocument,
+  RoomMapState,
   StatModifiers,
 } from '../types';
 import { useGameStore } from './useGameStore';
@@ -30,6 +32,7 @@ import {
   extractTrainerSheetFromTrainer,
   generatePatchId,
   makeCombatantRef,
+  mergeMapStateWithSecrets,
   mergeWildRosterBatch,
   normalizeMasterRequest,
   normalizePcBox,
@@ -138,6 +141,7 @@ import {
   submitRoomIntent,
   subscribeToRoom,
   subscribeToRoomIntents,
+  subscribeToRoomMapSecrets,
   subscribeToRoomPlayers,
   swapRoomCombatantsTransaction,
   swapRoomTeamWithPcBoxTransaction,
@@ -169,10 +173,13 @@ import {
 let unsubscribeRoom: (() => void) | null = null;
 let unsubscribePlayers: (() => void) | null = null;
 let unsubscribeIntents: (() => void) | null = null;
+let unsubscribeMasterMapSecrets: (() => void) | null = null;
 let unsubscribeLocalStore: (() => void) | null = null;
 let subcollectionPlayersById: Record<string, RoomPlayerEntry> = {};
 let hasReceivedSubcollectionPlayers = false;
 let hasMigratedLegacyPlayersForSeq: number | null = null;
+let latestPublicMapState: RoomMapState | undefined = undefined;
+let latestMasterMapSecrets: RoomMapSecretsDocument | null = null;
 const processingIntentIds = new Set<string>();
 let syncDebounceTimer: ReturnType<typeof setTimeout> | null = null;
 let reconnectRetryTimer: ReturnType<typeof setTimeout> | null = null;
@@ -556,8 +563,14 @@ function teardownSubscriptions(
     unsubscribeIntents();
     unsubscribeIntents = null;
   }
+  if (unsubscribeMasterMapSecrets) {
+    unsubscribeMasterMapSecrets();
+    unsubscribeMasterMapSecrets = null;
+  }
   subcollectionPlayersById = {};
   hasReceivedSubcollectionPlayers = false;
+  latestPublicMapState = undefined;
+  latestMasterMapSecrets = null;
   processingIntentIds.clear();
   listenerAttachedWithAuth = false;
   if (!options?.keepLocalStoreSubscription && unsubscribeLocalStore) {
@@ -710,11 +723,33 @@ function attachRoomListeners(
         event.data.players,
         subcollectionPlayersById,
       );
-      const remoteDoc: RoomDocument = {
+      latestPublicMapState = event.data.mapState;
+      const baseRemoteDoc: RoomDocument = {
         ...event.data,
         players: mergedPlayers,
       };
       const playerId = currentState.playerId;
+      const authoritativeRole: RoomRole = deriveAuthoritativeRoomRole(
+        baseRemoteDoc,
+        playerId,
+      );
+      if (authoritativeRole !== 'master') {
+        if (unsubscribeMasterMapSecrets) {
+          unsubscribeMasterMapSecrets();
+          unsubscribeMasterMapSecrets = null;
+        }
+        latestMasterMapSecrets = null;
+      }
+      const effectiveMapState =
+        authoritativeRole === 'master' && event.data.mapState !== undefined
+          ? mergeMapStateWithSecrets(event.data.mapState, latestMasterMapSecrets)
+          : event.data.mapState;
+      const remoteDoc: RoomDocument = {
+        ...baseRemoteDoc,
+        ...(effectiveMapState !== undefined
+          ? { mapState: effectiveMapState }
+          : {}),
+      };
       const remoteSelf = remoteDoc.players?.[playerId];
 
       if (
@@ -784,10 +819,6 @@ function attachRoomListeners(
           ? 'reconnecting'
           : 'connected';
 
-      const authoritativeRole: RoomRole = deriveAuthoritativeRoomRole(
-        remoteDoc,
-        playerId,
-      );
       const hostAuthMismatch = hasHostAuthUidMismatch(
         remoteDoc,
         playerId,
@@ -822,6 +853,39 @@ function attachRoomListeners(
         status: nextStatus,
         errorMessage: null,
       });
+
+      if (
+        authoritativeRole === 'master' &&
+        !unsubscribeMasterMapSecrets
+      ) {
+        unsubscribeMasterMapSecrets = subscribeToRoomMapSecrets(
+          roomCode,
+          (secretsEvent) => {
+            if (listenerSeq !== connectionSeq) return;
+            latestMasterMapSecrets = secretsEvent.exists
+              ? secretsEvent.data
+              : null;
+            const latestState = get();
+            if (!latestState.roomDoc || latestState.role !== 'master') return;
+            const baseMapState =
+              latestPublicMapState ?? latestState.roomDoc.mapState;
+            if (baseMapState === undefined) return;
+            const mergedMapState = mergeMapStateWithSecrets(
+              baseMapState,
+              latestMasterMapSecrets,
+            );
+            set({
+              roomDoc: {
+                ...latestState.roomDoc,
+                mapState: mergedMapState,
+              },
+            });
+          },
+          () => {
+            // Transient masterPrivate listener errors are non-fatal for the room session
+          },
+        );
+      }
 
       if (
         authoritativeRole === 'master' &&
