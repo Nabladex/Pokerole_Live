@@ -8,6 +8,7 @@ import {
   clearSwitchResetVolatiles,
   detectEntryAbilityPrompt,
   getEffectiveAbilityId,
+  revertMegaEvolution,
   upsertCombatantInTracker,
 } from '../../engine';
 import { isHeldItemActive } from '../../engine/heldItems';
@@ -687,31 +688,71 @@ export function useArenaFieldAndSession({
     for (const id of activeBattlefield.foeSideIds ?? []) {
       if (id) slotIds.add(id);
     }
+    for (const id of Object.keys(activeBattlefield.transformsByRefId ?? {})) {
+      if (id) slotIds.add(id);
+    }
     for (const slotId of slotIds) {
       const mon = combatantsById[slotId];
       if (!mon) continue;
-      if (
+      const slotTransform: ActiveTransformation | undefined =
+        slotId === attackerRefId
+          ? (activeBattlefield.attackerTransform ??
+            activeBattlefield.transformsByRefId?.[slotId] ??
+            undefined)
+          : slotId === defenderRefId
+            ? (activeBattlefield.defenderTransform ??
+              activeBattlefield.transformsByRefId?.[slotId] ??
+              undefined)
+            : (activeBattlefield.transformsByRefId?.[slotId] ?? undefined);
+      const needsMegaRevert = slotTransform?.kind === 'mega';
+      const hasVolatilesToClear = Boolean(
         mon.choiceLockedMoveId ||
-        mon.flinched ||
-        (mon.trappedRounds ?? 0) > 0 ||
-        mon.chargingMove ||
-        mon.outOfRange ||
-        mon.transformedState ||
-        (mon.substituteHp ?? 0) > 0 ||
-        (mon.perishSongRounds ?? 0) > 0 ||
-        mon.volatileAbilityId ||
-        mon.isSeeded ||
-        mon.isCursed ||
-        mon.bladeFormeActive
-      ) {
-        mutateCombatantPokemon(slotId, (p) => ({
-          ...clearSwitchResetVolatiles(p),
-          choiceLockedMoveId: null,
-          flinched: false,
-          trappedRounds: 0,
-          chargingMove: null,
-          outOfRange: null,
-        }));
+          mon.flinched ||
+          (mon.trappedRounds ?? 0) > 0 ||
+          mon.chargingMove ||
+          mon.outOfRange ||
+          mon.transformedState ||
+          (mon.substituteHp ?? 0) > 0 ||
+          (mon.perishSongRounds ?? 0) > 0 ||
+          mon.volatileAbilityId ||
+          mon.isSeeded ||
+          mon.isCursed ||
+          mon.bladeFormeActive,
+      );
+      if (needsMegaRevert || hasVolatilesToClear) {
+        mutateCombatantPokemon(slotId, (p) => {
+          let next = p;
+          if (needsMegaRevert) {
+            const rev = revertMegaEvolution(next, slotTransform);
+            if (rev.updatedPokemon && rev.restoredFromSnapshot) {
+              next = rev.updatedPokemon;
+            }
+          }
+          if (
+            next.choiceLockedMoveId ||
+            next.flinched ||
+            (next.trappedRounds ?? 0) > 0 ||
+            next.chargingMove ||
+            next.outOfRange ||
+            next.transformedState ||
+            (next.substituteHp ?? 0) > 0 ||
+            (next.perishSongRounds ?? 0) > 0 ||
+            next.volatileAbilityId ||
+            next.isSeeded ||
+            next.isCursed ||
+            next.bladeFormeActive
+          ) {
+            next = {
+              ...clearSwitchResetVolatiles(next),
+              choiceLockedMoveId: null,
+              flinched: false,
+              trappedRounds: 0,
+              chargingMove: null,
+              outOfRange: null,
+            };
+          }
+          return next;
+        });
       }
     }
     resetAllArenaTransientState();

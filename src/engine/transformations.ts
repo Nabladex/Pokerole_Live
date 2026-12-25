@@ -5,6 +5,7 @@ import type {
   BattlefieldState,
   DefenseRuleMode,
   ItemData,
+  MegaBaseSnapshot,
   MorphosynchroLevel,
   MoveCategory,
   MoveData,
@@ -360,30 +361,76 @@ export function activateMegaEvolution(
       };
 
   let updatedPokemon: PokemonInstance | undefined;
+  let megaBaseSnapshot: MegaBaseSnapshot | undefined;
   if (options.pokemon) {
+    const basePokemon = options.pokemon;
+    megaBaseSnapshot = {
+      currentHp: basePokemon.currentHp,
+      currentWill: basePokemon.currentWill,
+      statuses: (basePokemon.statuses ?? []).map((s) => ({ ...s })),
+      lethalDamage: basePokemon.lethalDamage ?? 0,
+      lethalDamageStabilized: Boolean(basePokemon.lethalDamageStabilized),
+      ...(typeof basePokemon.isSeeded === 'boolean'
+        ? { isSeeded: basePokemon.isSeeded }
+        : {}),
+      ...(typeof basePokemon.isCursed === 'boolean'
+        ? { isCursed: basePokemon.isCursed }
+        : {}),
+      ...(typeof basePokemon.isInfatuated === 'boolean'
+        ? { isInfatuated: basePokemon.isInfatuated }
+        : {}),
+      ...(typeof basePokemon.flinched === 'boolean'
+        ? { flinched: basePokemon.flinched }
+        : {}),
+      ...(typeof basePokemon.trappedRounds === 'number'
+        ? { trappedRounds: basePokemon.trappedRounds }
+        : {}),
+      ...(typeof basePokemon.tauntedRounds === 'number'
+        ? { tauntedRounds: basePokemon.tauntedRounds }
+        : {}),
+      ...(typeof basePokemon.encoreRounds === 'number'
+        ? { encoreRounds: basePokemon.encoreRounds }
+        : {}),
+      ...(typeof basePokemon.perishSongRounds === 'number'
+        ? { perishSongRounds: basePokemon.perishSongRounds }
+        : {}),
+    };
+
     const derived = options.species
       ? calculateDerivedStats(
-          options.pokemon,
+          basePokemon,
           options.species,
           options.defenseMode ?? 'videogame',
         )
       : undefined;
-    const rankBonus = RANK_CONFIGS[options.pokemon.rank]?.flatStatBonus ?? 0;
+    const rankBonus = RANK_CONFIGS[basePokemon.rank]?.flatStatBonus ?? 0;
     const restoredMaxWill =
-      derived?.maxWill ?? options.pokemon.attributes.insight + 3 + rankBonus;
+      derived?.maxWill ?? basePokemon.attributes.insight + 3 + rankBonus;
     const restoredMaxHp =
-      options.maxHp ?? derived?.maxHp ?? options.pokemon.currentHp;
-    updatedPokemon = {
-      ...options.pokemon,
+      options.maxHp ?? derived?.maxHp ?? basePokemon.currentHp;
+    const megaPokemon: PokemonInstance = {
+      ...basePokemon,
       currentHp: restoredMaxHp,
       currentWill: restoredMaxWill,
       statuses: [],
+      lethalDamage: 0,
+      lethalDamageStabilized: false,
     };
+    delete megaPokemon.isSeeded;
+    delete megaPokemon.isCursed;
+    delete megaPokemon.isInfatuated;
+    delete megaPokemon.flinched;
+    delete megaPokemon.trappedRounds;
+    delete megaPokemon.tauntedRounds;
+    delete megaPokemon.encoreRounds;
+    delete megaPokemon.perishSongRounds;
+    updatedPokemon = megaPokemon;
   }
 
   const nextTransform: ActiveTransformation = {
     ...(current ?? createEmptyTransformation()),
     kind: 'mega',
+    ...(megaBaseSnapshot ? { megaBaseSnapshot } : {}),
   };
   delete nextTransform.roundsRemaining;
 
@@ -409,12 +456,113 @@ export function activateMegaEvolution(
   };
 }
 
+export function revertMegaEvolution(
+  pokemon: PokemonInstance | undefined,
+  current?: ActiveTransformation,
+): {
+  reverted: boolean;
+  restoredFromSnapshot: boolean;
+  updatedPokemon?: PokemonInstance;
+  transform: ActiveTransformation;
+  messageIt: string;
+} {
+  if (current?.kind !== 'mega') {
+    return {
+      reverted: false,
+      restoredFromSnapshot: false,
+      ...(pokemon ? { updatedPokemon: pokemon } : {}),
+      transform: current ?? createEmptyTransformation(),
+      messageIt: 'Nessuna Megaevoluzione attiva.',
+    };
+  }
+
+  const nextTransform: ActiveTransformation = {
+    ...current,
+    kind: 'none',
+  };
+  delete nextTransform.megaBaseSnapshot;
+  delete nextTransform.roundsRemaining;
+
+  const snapshot = current.megaBaseSnapshot;
+  if (!snapshot || !pokemon) {
+    return {
+      reverted: true,
+      restoredFromSnapshot: false,
+      ...(pokemon ? { updatedPokemon: pokemon } : {}),
+      transform: nextTransform,
+      messageIt: pokemon
+        ? `${pokemon.nickname} termina la Megaevoluzione (nessuno stato base salvato da ripristinare).`
+        : 'Megaevoluzione terminata.',
+    };
+  }
+
+  const restored: PokemonInstance = {
+    ...pokemon,
+    currentHp: snapshot.currentHp,
+    currentWill: snapshot.currentWill,
+    statuses: (snapshot.statuses ?? []).map((s) => ({ ...s })),
+    lethalDamage: snapshot.lethalDamage,
+    lethalDamageStabilized: snapshot.lethalDamageStabilized,
+  };
+
+  if (typeof snapshot.isSeeded === 'boolean') {
+    restored.isSeeded = snapshot.isSeeded;
+  } else {
+    delete restored.isSeeded;
+  }
+  if (typeof snapshot.isCursed === 'boolean') {
+    restored.isCursed = snapshot.isCursed;
+  } else {
+    delete restored.isCursed;
+  }
+  if (typeof snapshot.isInfatuated === 'boolean') {
+    restored.isInfatuated = snapshot.isInfatuated;
+  } else {
+    delete restored.isInfatuated;
+  }
+  if (typeof snapshot.flinched === 'boolean') {
+    restored.flinched = snapshot.flinched;
+  } else {
+    delete restored.flinched;
+  }
+  if (typeof snapshot.trappedRounds === 'number') {
+    restored.trappedRounds = snapshot.trappedRounds;
+  } else {
+    delete restored.trappedRounds;
+  }
+  if (typeof snapshot.tauntedRounds === 'number') {
+    restored.tauntedRounds = snapshot.tauntedRounds;
+  } else {
+    delete restored.tauntedRounds;
+  }
+  if (typeof snapshot.encoreRounds === 'number') {
+    restored.encoreRounds = snapshot.encoreRounds;
+  } else {
+    delete restored.encoreRounds;
+  }
+  if (typeof snapshot.perishSongRounds === 'number') {
+    restored.perishSongRounds = snapshot.perishSongRounds;
+  } else {
+    delete restored.perishSongRounds;
+  }
+
+  return {
+    reverted: true,
+    restoredFromSnapshot: true,
+    updatedPokemon: restored,
+    transform: nextTransform,
+    messageIt: `${pokemon.nickname} termina la Megaevoluzione e torna allo stato base precedente (PS, Volontà, Stati e Danni Letali ripristinati).`,
+  };
+}
+
 export function maintainMegaEvolution(
   trainer: Trainer,
   current?: ActiveTransformation,
+  pokemon?: PokemonInstance,
 ): {
   maintained: boolean;
   updatedTrainer: Trainer;
+  updatedPokemon?: PokemonInstance;
   transform: ActiveTransformation;
   messageIt: string;
 } {
@@ -422,23 +570,31 @@ export function maintainMegaEvolution(
     return {
       maintained: false,
       updatedTrainer: trainer,
+      ...(pokemon ? { updatedPokemon: pokemon } : {}),
       transform: current ?? createEmptyTransformation(),
       messageIt: 'Nessuna Megaevoluzione attiva.',
     };
   }
   const charges = trainer.megaCharges ?? MAX_MEGA_KEYSTONE_CHARGES;
   if (charges <= 0) {
+    const reverted = revertMegaEvolution(pokemon, current);
     return {
       maintained: false,
       updatedTrainer: trainer,
-      transform: { ...current, kind: 'none' },
-      messageIt: 'Cariche Mega esaurite: la Megaevoluzione termina!',
+      ...(reverted.updatedPokemon
+        ? { updatedPokemon: reverted.updatedPokemon }
+        : {}),
+      transform: reverted.transform,
+      messageIt: reverted.restoredFromSnapshot
+        ? `Cariche Mega esaurite: ${reverted.messageIt}`
+        : 'Cariche Mega esaurite: la Megaevoluzione termina!',
     };
   }
   const nextCharges = charges - 1;
   return {
     maintained: true,
     updatedTrainer: { ...trainer, megaCharges: nextCharges },
+    ...(pokemon ? { updatedPokemon: pokemon } : {}),
     transform: current,
     messageIt: `Megaevoluzione mantenuta (−1 carica, restano ${nextCharges}/10).`,
   };

@@ -305,6 +305,7 @@ import {
   getNextRank,
   normalizePokedexTracker,
   createEmptyTransformation,
+  revertMegaEvolution,
   getMegaFormsForSpecies,
   getGigamaxFormsForSpecies,
   isExtremeWeather,
@@ -15766,6 +15767,163 @@ describe('Corebook v3.0 ITA Unified Transformation Combat Resolver & Dynamic Sta
     );
     expect(megaAtkDmg.attackStatValue).toBe(normalDmg.attackStatValue);
     expect(megaAtkDmg.targetDefenseValue).toBe(normalDmg.targetDefenseValue);
+  });
+
+  it('snapshots base HP/Will/statuses/lethalDamage/volatiles on Mega activation and restores them on manual reversion while isolating Mega lethal damage', () => {
+    const trainer = normalizeTrainer({ megaCharges: 4, currentWill: 3 });
+    const charizard = createPokemonFromSpecies(
+      speciesMap.charizard,
+      'standard',
+      movesMap,
+    );
+    const derived = calculateDerivedStats(
+      charizard,
+      speciesMap.charizard,
+      'videogame',
+    );
+    const woundedBase: PokemonInstance = {
+      ...charizard,
+      currentHp: 2,
+      currentWill: 1,
+      lethalDamage: 1,
+      lethalDamageStabilized: true,
+      statuses: [{ id: 'burn1', roundsElapsed: 2, treatmentSuccesses: 0 }],
+      isSeeded: true,
+      trappedRounds: 2,
+      tauntedRounds: 1,
+    };
+
+    const activated = activateMegaEvolution(trainer, undefined, {
+      pokemon: woundedBase,
+      species: speciesMap.charizard,
+      defenseMode: 'videogame',
+    });
+    expect(activated.ok).toBe(true);
+    expect(activated.transform.kind).toBe('mega');
+    expect(activated.transform.megaBaseSnapshot).toEqual({
+      currentHp: 2,
+      currentWill: 1,
+      statuses: [{ id: 'burn1', roundsElapsed: 2, treatmentSuccesses: 0 }],
+      lethalDamage: 1,
+      lethalDamageStabilized: true,
+      isSeeded: true,
+      trappedRounds: 2,
+      tauntedRounds: 1,
+    });
+    // Ensure no undefined values are present in snapshot (Firestore safety)
+    expect(
+      Object.values(activated.transform.megaBaseSnapshot ?? {}).every(
+        (v) => v !== undefined,
+      ),
+    ).toBe(true);
+
+    // Mega form starts fully restored and clean
+    const megaMon = activated.updatedPokemon!;
+    expect(megaMon.currentHp).toBe(derived.maxHp);
+    expect(megaMon.currentWill).toBe(derived.maxWill);
+    expect(megaMon.statuses).toEqual([]);
+    expect(megaMon.lethalDamage).toBe(0);
+    expect(megaMon.lethalDamageStabilized).toBe(false);
+    expect(megaMon.isSeeded).toBeUndefined();
+    expect(megaMon.trappedRounds).toBeUndefined();
+    expect(megaMon.tauntedRounds).toBeUndefined();
+
+    // Simulate combat while Mega Evolved: takes HP loss, spends Will, gains paralysis, 3 Mega lethal damage, and cursed/flinched volatiles
+    const batteredMega: PokemonInstance = {
+      ...megaMon,
+      currentHp: 0,
+      currentWill: 0,
+      lethalDamage: 3,
+      lethalDamageStabilized: false,
+      statuses: [{ id: 'paralysis', roundsElapsed: 1, treatmentSuccesses: 0 }],
+      isCursed: true,
+      flinched: true,
+      encoreRounds: 2,
+    };
+
+    const reverted = revertMegaEvolution(batteredMega, activated.transform);
+    expect(reverted.reverted).toBe(true);
+    expect(reverted.restoredFromSnapshot).toBe(true);
+    expect(reverted.transform.kind).toBe('none');
+    expect('megaBaseSnapshot' in reverted.transform).toBe(false);
+
+    const restored = reverted.updatedPokemon!;
+    expect(restored.currentHp).toBe(2);
+    expect(restored.currentWill).toBe(1);
+    expect(restored.lethalDamage).toBe(1);
+    expect(restored.lethalDamageStabilized).toBe(true);
+    expect(restored.statuses).toEqual([
+      { id: 'burn1', roundsElapsed: 2, treatmentSuccesses: 0 },
+    ]);
+    expect(restored.isSeeded).toBe(true);
+    expect(restored.trappedRounds).toBe(2);
+    expect(restored.tauntedRounds).toBe(1);
+    // Mega-only volatiles must be discarded
+    expect(restored.isCursed).toBeUndefined();
+    expect(restored.flinched).toBeUndefined();
+    expect(restored.encoreRounds).toBeUndefined();
+  });
+
+  it('reverts Mega Evolution automatically when maintainMegaEvolution runs at 0 charges, supports Master allowFree snapshots, and handles legacy saves without megaBaseSnapshot', () => {
+    const charizard = createPokemonFromSpecies(
+      speciesMap.charizard,
+      'standard',
+      movesMap,
+    );
+    const baseMon: PokemonInstance = {
+      ...charizard,
+      currentHp: 3,
+      currentWill: 1,
+      lethalDamage: 0,
+      lethalDamageStabilized: false,
+      statuses: [{ id: 'poison', roundsElapsed: 1, treatmentSuccesses: 0 }],
+    };
+
+    // Master allowFree override still captures snapshot and isolates Mega state
+    const zeroTrainer = normalizeTrainer({ megaCharges: 0, currentWill: 0 });
+    const freeMega = activateMegaEvolution(zeroTrainer, undefined, {
+      allowFree: true,
+      pokemon: baseMon,
+      species: speciesMap.charizard,
+      defenseMode: 'videogame',
+    });
+    expect(freeMega.ok).toBe(true);
+    expect(freeMega.willSpent).toBe(0);
+    expect(freeMega.transform.megaBaseSnapshot?.currentHp).toBe(3);
+    expect(freeMega.updatedPokemon?.statuses).toEqual([]);
+    expect(freeMega.updatedPokemon?.lethalDamage).toBe(0);
+
+    // Mega form suffers 2 lethal damage, then maintainMegaEvolution at 0 charges auto-reverts
+    const damagedMega: PokemonInstance = {
+      ...freeMega.updatedPokemon!,
+      currentHp: 1,
+      currentWill: 0,
+      lethalDamage: 2,
+      statuses: [{ id: 'sleep', roundsElapsed: 1, treatmentSuccesses: 0 }],
+    };
+    const maint = maintainMegaEvolution(
+      zeroTrainer,
+      freeMega.transform,
+      damagedMega,
+    );
+    expect(maint.maintained).toBe(false);
+    expect(maint.transform.kind).toBe('none');
+    expect('megaBaseSnapshot' in maint.transform).toBe(false);
+    expect(maint.updatedPokemon?.currentHp).toBe(3);
+    expect(maint.updatedPokemon?.currentWill).toBe(1);
+    expect(maint.updatedPokemon?.lethalDamage).toBe(0);
+    expect(maint.updatedPokemon?.statuses).toEqual([
+      { id: 'poison', roundsElapsed: 1, treatmentSuccesses: 0 },
+    ]);
+
+    // Legacy ActiveTransformation ({ kind: 'mega' } without megaBaseSnapshot) reverts cleanly without modifying pokemon
+    const legacyRev = revertMegaEvolution(damagedMega, { kind: 'mega' });
+    expect(legacyRev.reverted).toBe(true);
+    expect(legacyRev.restoredFromSnapshot).toBe(false);
+    expect(legacyRev.transform.kind).toBe('none');
+    expect(legacyRev.updatedPokemon).toBe(damagedMega);
+    expect(legacyRev.updatedPokemon?.currentHp).toBe(1);
+    expect(legacyRev.updatedPokemon?.lethalDamage).toBe(2);
   });
 
   it('handles Teracristallizzazione 1 Will cost, +5/+3/+2 Tera dice, legacy ActiveTransformation defaults, and Tera-vs-Tera Super Effective (+1)', () => {
