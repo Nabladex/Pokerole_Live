@@ -657,6 +657,54 @@ export function applySetActiveMap(
   };
 }
 
+export type MapSceneMetadataPatch = Partial<
+  Omit<
+    RoomMapScene,
+    'id' | 'terrain' | 'fogEnabled' | 'fogCells' | 'tokens' | 'hotspots' | 'updatedAt'
+  >
+>;
+
+export type MapTokenPatch = Partial<Omit<MapToken, 'id'>>;
+
+export function applyPatchMapScene(
+  state: RoomMapState,
+  mapId: string,
+  patchOrUpdater:
+    | MapSceneMetadataPatch
+    | ((scene: RoomMapScene) => MapSceneMetadataPatch),
+  now: number = Date.now(),
+): RoomMapState {
+  return updateSceneInState(
+    state,
+    mapId,
+    (scene) => {
+      const patch =
+        typeof patchOrUpdater === 'function'
+          ? patchOrUpdater(scene)
+          : patchOrUpdater;
+      return {
+        ...scene,
+        ...patch,
+        id: scene.id,
+        gridCols:
+          patch.gridCols !== undefined
+            ? clampGridCols(patch.gridCols)
+            : scene.gridCols,
+        gridRows:
+          patch.gridRows !== undefined
+            ? clampGridRows(patch.gridRows)
+            : scene.gridRows,
+        terrain: scene.terrain,
+        fogEnabled: scene.fogEnabled,
+        fogCells: scene.fogCells,
+        tokens: scene.tokens,
+        hotspots: scene.hotspots,
+      };
+    },
+    now,
+  );
+}
+
 export function applyUpsertMapScene(
   state: RoomMapState,
   scene: RoomMapScene,
@@ -720,6 +768,49 @@ export function applyMoveMapToken(
       };
     },
     options?.now,
+  );
+}
+
+export function applyPatchMapToken(
+  state: RoomMapState,
+  mapId: string,
+  tokenId: string,
+  patchOrUpdater:
+    | MapTokenPatch
+    | ((token: MapToken, scene: RoomMapScene) => MapTokenPatch),
+  now: number = Date.now(),
+): RoomMapState {
+  const targetScene = state.maps.find((m) => m.id === mapId);
+  if (!targetScene || !targetScene.tokens.some((t) => t.id === tokenId)) {
+    return state;
+  }
+  return updateSceneInState(
+    state,
+    mapId,
+    (scene) => ({
+      ...scene,
+      tokens: scene.tokens.map((t) => {
+        if (t.id !== tokenId) return t;
+        const patch =
+          typeof patchOrUpdater === 'function'
+            ? patchOrUpdater(t, scene)
+            : patchOrUpdater;
+        const merged: MapToken = { ...t, ...patch, id: t.id };
+        const maxHp = Math.max(1, Math.round(merged.maxHp));
+        const currentHp = Math.max(
+          0,
+          Math.min(maxHp, Math.round(merged.currentHp)),
+        );
+        return {
+          ...merged,
+          x: clampPercent(merged.x),
+          y: clampPercent(merged.y),
+          currentHp,
+          maxHp,
+        };
+      }),
+    }),
+    now,
   );
 }
 
@@ -838,6 +929,52 @@ export function applyToggleTerrainCell(
       }
       return { ...scene, terrain: nextTerrain };
     },
+    now,
+  );
+}
+
+export function applyToggleFogCell(
+  state: RoomMapState,
+  mapId: string,
+  col: number,
+  row: number,
+  mode: 'cover' | 'reveal',
+  now: number = Date.now(),
+): RoomMapState {
+  return updateSceneInState(
+    state,
+    mapId,
+    (scene) => {
+      const key = cellKey(col, row);
+      const nextSet = new Set(scene.fogCells);
+      if (mode === 'cover') {
+        nextSet.add(key);
+      } else {
+        nextSet.delete(key);
+      }
+      return {
+        ...scene,
+        fogEnabled: true,
+        fogCells: Array.from(nextSet),
+      };
+    },
+    now,
+  );
+}
+
+export function applySetFogEnabled(
+  state: RoomMapState,
+  mapId: string,
+  fogEnabled: boolean,
+  now: number = Date.now(),
+): RoomMapState {
+  return updateSceneInState(
+    state,
+    mapId,
+    (scene) => ({
+      ...scene,
+      fogEnabled,
+    }),
     now,
   );
 }

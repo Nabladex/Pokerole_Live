@@ -4,6 +4,7 @@ import {
   clampGridCols,
   clampGridRows,
   generateMapEntityId,
+  type MapSceneMetadataPatch,
   type RoomDocument,
 } from '../../services/roomHelpers';
 import {
@@ -29,8 +30,15 @@ interface MapEditorModalProps {
   isRoomLive?: boolean;
   roomDoc?: RoomDocument | null;
   onClose: () => void;
-  onSave: (scene: RoomMapScene, setActive: boolean) => void;
-  onDelete?: (mapId: string) => void;
+  onSave: (
+    scene: RoomMapScene,
+    setActive: boolean,
+  ) => Promise<boolean> | boolean | void;
+  onPatch?: (
+    mapId: string,
+    patch: MapSceneMetadataPatch,
+  ) => Promise<boolean> | boolean | void;
+  onDelete?: (mapId: string) => Promise<boolean> | boolean | void;
 }
 
 const PRESETS: Array<{ id: MapPresetId; label: string }> = [
@@ -48,6 +56,7 @@ export function MapEditorModal({
   roomDoc = null,
   onClose,
   onSave,
+  onPatch,
   onDelete,
 }: MapEditorModalProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -69,6 +78,8 @@ export function MapEditorModal({
   const [metersPerCell, setMetersPerCell] = useState(1.5);
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -91,6 +102,8 @@ export function MapEditorModal({
       setGridRows(editingMap?.gridRows ?? 8);
       setMetersPerCell(editingMap?.metersPerCell ?? 1.5);
       setUploadError(null);
+      setSubmitError(null);
+      setSaving(false);
       dialog.showModal();
     } else if (!open && dialog.open) {
       dialog.close();
@@ -150,8 +163,9 @@ export function MapEditorModal({
     setImageUrl(externalUrlDraft.trim());
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (saving) return;
     const trimmedName = name.trim();
     if (!trimmedName) return;
     if (backgroundKind === 'image' && !imageUrl.trim()) {
@@ -160,35 +174,71 @@ export function MapEditorModal({
     }
     const safeCols = clampGridCols(gridCols);
     const safeRows = clampGridRows(gridRows);
-    const nextScene: RoomMapScene = {
-      id: editingMap?.id ?? generateMapEntityId('map'),
-      name: trimmedName,
-      mode,
-      backgroundKind,
-      ...(backgroundKind === 'preset' ? { presetId } : {}),
-      ...(backgroundKind === 'image' && imageUrl.trim()
-        ? { imageUrl: imageUrl.trim() }
-        : {}),
-      aspectRatio:
-        backgroundKind === 'image'
-          ? aspectRatio
-          : mode === 'tactical'
-            ? Number((safeCols / safeRows).toFixed(3))
-            : 1.35,
-      showGrid,
-      snapToGrid,
-      gridCols: safeCols,
-      gridRows: safeRows,
-      metersPerCell: Math.max(0.5, Math.min(1000, Number(metersPerCell) || 1.5)),
-      terrain: editingMap?.terrain ?? {},
-      fogEnabled: editingMap?.fogEnabled ?? false,
-      fogCells: editingMap?.fogCells ?? [],
-      tokens: editingMap?.tokens ?? [],
-      hotspots: editingMap?.hotspots ?? [],
-      updatedAt: Date.now(),
-    };
-    onSave(nextScene, !editingMap);
-    onClose();
+    const nextAspectRatio =
+      backgroundKind === 'image'
+        ? aspectRatio
+        : mode === 'tactical'
+          ? Number((safeCols / safeRows).toFixed(3))
+          : 1.35;
+    const safeMetersPerCell = Math.max(
+      0.5,
+      Math.min(1000, Number(metersPerCell) || 1.5),
+    );
+    setSaving(true);
+    setSubmitError(null);
+    try {
+      let ok: boolean | void;
+      if (editingMap && onPatch) {
+        const metadataPatch: MapSceneMetadataPatch = {
+          name: trimmedName,
+          mode,
+          backgroundKind,
+          presetId: backgroundKind === 'preset' ? presetId : undefined,
+          imageUrl:
+            backgroundKind === 'image' && imageUrl.trim()
+              ? imageUrl.trim()
+              : undefined,
+          aspectRatio: nextAspectRatio,
+          showGrid,
+          snapToGrid,
+          gridCols: safeCols,
+          gridRows: safeRows,
+          metersPerCell: safeMetersPerCell,
+        };
+        ok = await onPatch(editingMap.id, metadataPatch);
+      } else {
+        const nextScene: RoomMapScene = {
+          id: editingMap?.id ?? generateMapEntityId('map'),
+          name: trimmedName,
+          mode,
+          backgroundKind,
+          ...(backgroundKind === 'preset' ? { presetId } : {}),
+          ...(backgroundKind === 'image' && imageUrl.trim()
+            ? { imageUrl: imageUrl.trim() }
+            : {}),
+          aspectRatio: nextAspectRatio,
+          showGrid,
+          snapToGrid,
+          gridCols: safeCols,
+          gridRows: safeRows,
+          metersPerCell: safeMetersPerCell,
+          terrain: {},
+          fogEnabled: false,
+          fogCells: [],
+          tokens: [],
+          hotspots: [],
+          updatedAt: Date.now(),
+        };
+        ok = await onSave(nextScene, !editingMap);
+      }
+      if (ok !== false) {
+        onClose();
+      } else {
+        setSubmitError('Salvataggio mappa non riuscito. Riprova.');
+      }
+    } finally {
+      setSaving(false);
+    }
   };
 
   const canDelete = Boolean(editingMap && allMaps.length > 1 && onDelete);
@@ -425,15 +475,36 @@ export function MapEditorModal({
           </label>
         </div>
 
+        {submitError && (
+          <p
+            role="alert"
+            className="rounded-lg border border-[var(--pr-accent-crimson)]/40 bg-[var(--pr-accent-crimson)]/10 px-2.5 py-1.5 text-[11px] font-semibold text-[var(--pr-accent-crimson)]"
+          >
+            {submitError}
+          </p>
+        )}
+
         <div className="flex items-center justify-between gap-2 pt-2">
           {canDelete ? (
             <button
               type="button"
-              onClick={() => {
-                onDelete?.(editingMap!.id);
-                onClose();
+              disabled={saving}
+              onClick={async () => {
+                if (saving || !onDelete || !editingMap) return;
+                setSaving(true);
+                setSubmitError(null);
+                try {
+                  const ok = await onDelete(editingMap.id);
+                  if (ok !== false) {
+                    onClose();
+                  } else {
+                    setSubmitError('Eliminazione mappa non riuscita. Riprova.');
+                  }
+                } finally {
+                  setSaving(false);
+                }
               }}
-              className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/12 px-3 text-xs font-bold text-[var(--pr-accent-crimson)] hover:bg-[var(--pr-accent-crimson)]/20"
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/12 px-3 text-xs font-bold text-[var(--pr-accent-crimson)] hover:bg-[var(--pr-accent-crimson)]/20 disabled:opacity-50"
             >
               <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Elimina Mappa</span>
@@ -445,17 +516,22 @@ export function MapEditorModal({
           <div className="flex items-center gap-2">
             <button
               type="button"
+              disabled={saving}
               onClick={onClose}
-              className="min-h-9 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-3 text-xs font-semibold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
+              className="min-h-9 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-3 text-xs font-semibold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)] disabled:opacity-50"
             >
               Annulla
             </button>
             <button
               type="submit"
-              disabled={uploading}
+              disabled={uploading || saving}
               className="pr-btn-primary min-h-9 px-4 text-xs disabled:opacity-50"
             >
-              {editingMap ? 'Salva Impostazioni' : 'Crea Mappa'}
+              {saving
+                ? 'Salvataggio...'
+                : editingMap
+                  ? 'Salva Impostazioni'
+                  : 'Crea Mappa'}
             </button>
           </div>
         </div>
