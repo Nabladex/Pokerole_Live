@@ -22,6 +22,7 @@ import type {
   MapPresetId,
   RoomMapScene,
 } from '../../types';
+import { MapToggleButton } from './MapToggleButton';
 
 interface MapEditorModalProps {
   open: boolean;
@@ -312,29 +313,25 @@ export function MapEditorModal({
 
         <div className="space-y-2 rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] p-3">
           <div className="flex items-center gap-2">
-            <button
-              type="button"
+            <MapToggleButton
+              pressed={backgroundKind === 'preset'}
               onClick={() => setBackgroundKind('preset')}
-              className={`min-h-8 flex-1 rounded-lg px-2.5 text-[11px] font-bold transition-colors ${
-                backgroundKind === 'preset'
-                  ? 'bg-[#3C3C3B] text-white'
-                  : 'bg-[var(--pr-surface)] text-[var(--pr-text-muted)]'
-              }`}
+              className="min-h-8 flex-1 rounded-lg px-2.5 text-[11px] font-bold transition-colors"
+              activeClassName="bg-[#3C3C3B] text-white"
+              inactiveClassName="bg-[var(--pr-surface)] text-[var(--pr-text-muted)]"
             >
               Mappa Predefinita
-            </button>
-            <button
-              type="button"
+            </MapToggleButton>
+            <MapToggleButton
+              pressed={backgroundKind === 'image'}
               onClick={() => setBackgroundKind('image')}
-              className={`inline-flex min-h-8 flex-1 items-center justify-center gap-1 rounded-lg px-2.5 text-[11px] font-bold transition-colors ${
-                backgroundKind === 'image'
-                  ? 'bg-[#3C3C3B] text-white'
-                  : 'bg-[var(--pr-surface)] text-[var(--pr-text-muted)]'
-              }`}
+              className="inline-flex min-h-8 flex-1 items-center justify-center gap-1 rounded-lg px-2.5 text-[11px] font-bold transition-colors"
+              activeClassName="bg-[#3C3C3B] text-white"
+              inactiveClassName="bg-[var(--pr-surface)] text-[var(--pr-text-muted)]"
             >
               <ImageIcon className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Immagine Custom</span>
-            </button>
+            </MapToggleButton>
           </div>
 
           {backgroundKind === 'preset' ? (

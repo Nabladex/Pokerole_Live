@@ -71,6 +71,8 @@ import { HotspotPopover } from './map/HotspotPopover';
 import { MapCanvas, type MapToolId } from './map/MapCanvas';
 import { MapEditorModal } from './map/MapEditorModal';
 import { MapSidebar, type RoomTokenSourcePlayer } from './map/MapSidebar';
+import { MapToggleButton } from './map/MapToggleButton';
+import { shouldHandleGlobalMapShortcut } from './map/mapAccessibilityHelpers';
 import {
   activeStatusesToTokenCodes,
   resolveTokenLiveSheet,
@@ -1133,11 +1135,12 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       if (
-        target &&
-        (target.tagName === 'INPUT' ||
-          target.tagName === 'TEXTAREA' ||
-          target.tagName === 'SELECT' ||
-          target.isContentEditable)
+        !shouldHandleGlobalMapShortcut({
+          target,
+          activeTool,
+          key: e.key,
+          defaultPrevented: e.defaultPrevented,
+        })
       ) {
         return;
       }
@@ -1212,91 +1215,83 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
   return (
     <div className="space-y-3">
       {/* Toolbar Roll20 superiore */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-[12px] border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2.5 py-2 shadow-xs">
+      <div
+        role="toolbar"
+        aria-label="Strumenti mappa"
+        className="flex flex-wrap items-center justify-between gap-2 rounded-[12px] border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2.5 py-2 shadow-xs"
+      >
         <div className="flex flex-wrap items-center gap-1.5">
-          <button
-            type="button"
+          <MapToggleButton
+            pressed={activeTool === 'select'}
             onClick={() => setActiveTool('select')}
-            className={`inline-flex min-h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-bold transition-colors ${
-              activeTool === 'select'
-                ? 'border-[#267D73] bg-[#267D73] text-white'
-                : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]'
-            }`}
+            className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-bold transition-colors"
+            activeClassName="border-[#267D73] bg-[#267D73] text-white"
+            inactiveClassName="border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
           >
             <MousePointer2 className="h-3.5 w-3.5" aria-hidden="true" />
             <span>Seleziona / Muovi</span>
-          </button>
+          </MapToggleButton>
 
-          <button
-            type="button"
+          <MapToggleButton
+            pressed={activeTool === 'ruler'}
             onClick={() => setActiveTool('ruler')}
-            className={`inline-flex min-h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-bold transition-colors ${
-              activeTool === 'ruler'
-                ? 'border-[#267D73] bg-[#267D73] text-white'
-                : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]'
-            }`}
+            className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-bold transition-colors"
+            activeClassName="border-[#267D73] bg-[#267D73] text-white"
+            inactiveClassName="border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
           >
             <Ruler className="h-3.5 w-3.5" aria-hidden="true" />
             <span>Righello</span>
-          </button>
+          </MapToggleButton>
 
-          <button
-            type="button"
+          <MapToggleButton
+            pressed={activeTool === 'aoe'}
             onClick={() => setActiveTool('aoe')}
-            className={`inline-flex min-h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-bold transition-colors ${
-              activeTool === 'aoe'
-                ? 'border-[#D99B26] bg-[#D99B26] text-slate-950'
-                : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]'
-            }`}
+            className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-bold transition-colors"
+            activeClassName="border-[#D99B26] bg-[#D99B26] text-slate-950"
+            inactiveClassName="border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
           >
             <Crosshair className="h-3.5 w-3.5" aria-hidden="true" />
             <span className="hidden sm:inline">Area Mossa (3×3)</span>
             <span className="sm:hidden">3×3</span>
-          </button>
+          </MapToggleButton>
 
-          <button
-            type="button"
+          <MapToggleButton
+            pressed={activeTool === 'ping'}
             onClick={() => setActiveTool('ping')}
-            className={`inline-flex min-h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-bold transition-colors ${
-              activeTool === 'ping'
-                ? 'border-[#D99B26] bg-[#D99B26] text-slate-950'
-                : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]'
-            }`}
+            className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-bold transition-colors"
+            activeClassName="border-[#D99B26] bg-[#D99B26] text-slate-950"
+            inactiveClassName="border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
           >
             <Radio className="h-3.5 w-3.5" aria-hidden="true" />
             <span>Ping</span>
-          </button>
+          </MapToggleButton>
 
           {isMaster && (
             <>
-              <button
-                type="button"
+              <MapToggleButton
+                pressed={activeTool === 'hotspot'}
                 onClick={() => setActiveTool('hotspot')}
-                className={`inline-flex min-h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-bold transition-colors ${
-                  activeTool === 'hotspot'
-                    ? 'border-[#B82525] bg-[#B82525] text-white'
-                    : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]'
-                }`}
+                className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-bold transition-colors"
+                activeClassName="border-[#B82525] bg-[#B82525] text-white"
+                inactiveClassName="border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
               >
                 <MapPin className="h-3.5 w-3.5" aria-hidden="true" />
                 <span className="hidden sm:inline">+ Punto</span>
-              </button>
+              </MapToggleButton>
 
-              <button
-                type="button"
+              <MapToggleButton
+                pressed={activeTool === 'terrain'}
                 onClick={() => setActiveTool('terrain')}
-                className={`inline-flex min-h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-bold transition-colors ${
-                  activeTool === 'terrain'
-                    ? 'border-[#649E36] bg-[#649E36] text-white'
-                    : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]'
-                }`}
+                className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-bold transition-colors"
+                activeClassName="border-[#649E36] bg-[#649E36] text-white"
+                inactiveClassName="border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
               >
                 <Trees className="h-3.5 w-3.5" aria-hidden="true" />
                 <span className="hidden sm:inline">Terreno</span>
-              </button>
+              </MapToggleButton>
 
-              <button
-                type="button"
+              <MapToggleButton
+                pressed={activeScene.fogEnabled}
                 onClick={() => {
                   const nextEnabled = !activeScene.fogEnabled;
                   void (async () => {
@@ -1311,11 +1306,9 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
                     else if (activeTool === 'fog') setActiveTool('select');
                   })();
                 }}
-                className={`inline-flex min-h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-bold transition-colors ${
-                  activeScene.fogEnabled
-                    ? 'border-[#3C3C3B] bg-[#3C3C3B] text-white'
-                    : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]'
-                }`}
+                className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-bold transition-colors"
+                activeClassName="border-[#3C3C3B] bg-[#3C3C3B] text-white"
+                inactiveClassName="border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
               >
                 {activeScene.fogEnabled ? (
                   <Eye className="h-3.5 w-3.5" aria-hidden="true" />
@@ -1323,7 +1316,7 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
                   <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
                 )}
                 <span>Nebbia: {activeScene.fogEnabled ? 'On' : 'Off'}</span>
-              </button>
+              </MapToggleButton>
 
               <input
                 ref={quickMapUploadRef}
@@ -1449,50 +1442,52 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
 
       {/* Sotto-barra pennelli contestuali */}
       {isMaster && activeTool === 'terrain' && (
-        <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface-alt)] px-3 py-1.5 text-xs">
+        <div
+          role="toolbar"
+          aria-label="Pennello Terreno"
+          className="flex flex-wrap items-center gap-1.5 rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface-alt)] px-3 py-1.5 text-xs"
+        >
           <span className="font-bold text-[var(--pr-text-muted)]">Pennello Terreno:</span>
           {TERRAIN_BRUSHES.map((b) => (
-            <button
+            <MapToggleButton
               key={b.id}
-              type="button"
+              pressed={terrainBrush === b.id}
               onClick={() => setTerrainBrush(b.id)}
-              className={`rounded-md px-2 py-0.5 text-[11px] font-bold ${
-                terrainBrush === b.id
-                  ? 'bg-[#3C3C3B] text-white'
-                  : 'bg-[var(--pr-surface)] text-[var(--pr-text)]'
-              }`}
+              className="rounded-md px-2 py-0.5 text-[11px] font-bold"
+              activeClassName="bg-[#3C3C3B] text-white"
+              inactiveClassName="bg-[var(--pr-surface)] text-[var(--pr-text)]"
             >
               {b.label}
-            </button>
+            </MapToggleButton>
           ))}
         </div>
       )}
 
       {isMaster && activeTool === 'fog' && (
-        <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface-alt)] px-3 py-1.5 text-xs">
+        <div
+          role="toolbar"
+          aria-label="Pennello Nebbia"
+          className="flex flex-wrap items-center gap-1.5 rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface-alt)] px-3 py-1.5 text-xs"
+        >
           <span className="font-bold text-[var(--pr-text-muted)]">Pennello Nebbia:</span>
-          <button
-            type="button"
+          <MapToggleButton
+            pressed={fogBrushMode === 'cover'}
             onClick={() => setFogBrushMode('cover')}
-            className={`rounded-md px-2.5 py-0.5 text-[11px] font-bold ${
-              fogBrushMode === 'cover'
-                ? 'bg-[#3C3C3B] text-white'
-                : 'bg-[var(--pr-surface)] text-[var(--pr-text)]'
-            }`}
+            className="rounded-md px-2.5 py-0.5 text-[11px] font-bold"
+            activeClassName="bg-[#3C3C3B] text-white"
+            inactiveClassName="bg-[var(--pr-surface)] text-[var(--pr-text)]"
           >
             Copri
-          </button>
-          <button
-            type="button"
+          </MapToggleButton>
+          <MapToggleButton
+            pressed={fogBrushMode === 'reveal'}
             onClick={() => setFogBrushMode('reveal')}
-            className={`rounded-md px-2.5 py-0.5 text-[11px] font-bold ${
-              fogBrushMode === 'reveal'
-                ? 'bg-[#267D73] text-white'
-                : 'bg-[var(--pr-surface)] text-[var(--pr-text)]'
-            }`}
+            className="rounded-md px-2.5 py-0.5 text-[11px] font-bold"
+            activeClassName="bg-[#267D73] text-white"
+            inactiveClassName="bg-[var(--pr-surface)] text-[var(--pr-text)]"
           >
             Rivela
-          </button>
+          </MapToggleButton>
           <div className="ml-auto flex items-center gap-1.5">
             <button
               type="button"
