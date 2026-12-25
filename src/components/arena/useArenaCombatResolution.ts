@@ -77,7 +77,7 @@ export function useArenaCombatResolution({
     setArenaPendingReaction,
     setArenaPendingReactions,
     appendCombatLog,
-    setRoomModifier,
+    setRoomModifiersBatch,
     applyRoomMoveStatChange,
     resetRoomModifiers,
     setRoomPendingReaction,
@@ -380,8 +380,6 @@ export function useArenaCombatResolution({
       }
     }
     if (postRes.triggersTransform && nextDefender && defenderSpecies) {
-      if (isLive) void resetRoomModifiers('attacker');
-      else resetArenaModifiers('attacker');
       const trRes = applyTransformToPokemon({
         actor: nextAttacker,
         target: nextDefender,
@@ -390,16 +388,24 @@ export function useArenaCombatResolution({
       });
       if (trRes.ok) {
         nextAttacker = trRes.updatedActor;
-        if (trRes.copiedModifiers) {
-          for (const [k, v] of Object.entries(trRes.copiedModifiers) as Array<
-            [keyof StatModifiers, number | undefined]
-          >) {
-            if (typeof v === 'number') {
-              if (isLive) void setRoomModifier('attacker', k, v);
-              else setArenaModifier('attacker', k, v);
+        if (isLive) {
+          void setRoomModifiersBatch('attacker', trRes.copiedModifiers ?? {});
+        } else {
+          resetArenaModifiers('attacker');
+          if (trRes.copiedModifiers) {
+            for (const [k, v] of Object.entries(trRes.copiedModifiers) as Array<
+              [keyof StatModifiers, number | undefined]
+            >) {
+              if (typeof v === 'number') {
+                setArenaModifier('attacker', k, v);
+              }
             }
           }
         }
+      } else if (isLive) {
+        void setRoomModifiersBatch('attacker', {});
+      } else {
+        resetArenaModifiers('attacker');
       }
       extraEvents.push(`🎭 ${trRes.noteIt}`);
     }

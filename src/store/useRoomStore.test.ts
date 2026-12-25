@@ -3715,6 +3715,335 @@ describe('reconcileRoomDocument structural sharing and metadata-only snapshot st
 
     unsub();
   });
+
+  describe('atomic arena modifier batch and slot switch actions', () => {
+    it('setRoomModifiersBatch replaces active modifiers and channels atomically with clamping and channel derivation', async () => {
+      const doc = makeRoomDoc('ROOM-MODBATCH', 'player-1', 'Ash');
+      doc.arena.attackerModifiers = { dexterity: 2 };
+      doc.arena.attackerModifierChannels = { dexterity: { buff: 2, debuff: 0 } };
+
+      const txUpdates: Array<Record<string, unknown>> = [];
+      firestoreMocks.runTransaction.mockImplementation(async (_db, cb) => {
+        const tx = {
+          get: vi.fn(async () => ({
+            exists: () => true,
+            data: () => structuredClone(doc),
+          })),
+          set: vi.fn(),
+          update: vi.fn((_ref: unknown, data: Record<string, unknown>) => {
+            txUpdates.push(data);
+          }),
+        };
+        return cb(tx);
+      });
+
+      useRoomStore.setState({
+        roomCode: 'ROOM-MODBATCH',
+        role: 'master',
+        playerId: 'host-1',
+        status: 'connected',
+        roomDoc: doc,
+        errorMessage: null,
+      });
+
+      await useRoomStore.getState().setRoomModifiersBatch('attacker', {
+        strength: 5,
+        defense: -4,
+        special: 1,
+      });
+
+      expect(firestoreMocks.runTransaction).toHaveBeenCalledTimes(1);
+      expect(txUpdates).toHaveLength(1);
+      expect(txUpdates[0]['arena.attackerModifiers']).toEqual({
+        strength: 3,
+        defense: -3,
+        special: 1,
+      });
+      expect(txUpdates[0]['arena.attackerModifierChannels']).toEqual({
+        strength: { buff: 3, debuff: 0 },
+        defense: { buff: 0, debuff: 3 },
+        special: { buff: 1, debuff: 0 },
+      });
+
+      // Empty batch replaces with {} so outgoing modifiers never leak
+      await useRoomStore.getState().setRoomModifiersBatch('defender', {});
+      expect(firestoreMocks.runTransaction).toHaveBeenCalledTimes(2);
+      expect(txUpdates[1]['arena.defenderModifiers']).toEqual({});
+      expect(txUpdates[1]['arena.defenderModifierChannels']).toEqual({});
+    });
+
+    it('setRoomModifiersBatch preserves explicit channels and enforces master role', async () => {
+      const doc = makeRoomDoc('ROOM-MODROLE', 'player-1', 'Ash');
+
+      const txUpdates: Array<Record<string, unknown>> = [];
+      firestoreMocks.runTransaction.mockImplementation(async (_db, cb) => {
+        const tx = {
+          get: vi.fn(async () => ({
+            exists: () => true,
+            data: () => structuredClone(doc),
+          })),
+          set: vi.fn(),
+          update: vi.fn((_ref: unknown, data: Record<string, unknown>) => {
+            txUpdates.push(data);
+          }),
+        };
+        return cb(tx);
+      });
+
+      // Non-master is rejected without touching Firestore
+      useRoomStore.setState({
+        roomCode: 'ROOM-MODROLE',
+        role: 'player',
+        playerId: 'player-1',
+        status: 'connected',
+        roomDoc: doc,
+        errorMessage: null,
+      });
+
+      await useRoomStore.getState().setRoomModifiersBatch('attacker', {
+        strength: 2,
+      });
+      expect(firestoreMocks.runTransaction).not.toHaveBeenCalled();
+      expect(useRoomStore.getState().errorMessage).toBeTruthy();
+
+      // Master preserves explicit mixed buff/debuff channel
+      useRoomStore.setState({
+        role: 'master',
+        playerId: 'host-1',
+        errorMessage: null,
+      });
+      await useRoomStore
+        .getState()
+        .setRoomModifiersBatch(
+          'attacker',
+          { strength: 0 },
+          { strength: { buff: 2, debuff: 2 } },
+        );
+      expect(firestoreMocks.runTransaction).toHaveBeenCalledTimes(1);
+      expect(txUpdates[0]['arena.attackerModifiers']).toEqual({ strength: 0 });
+      expect(txUpdates[0]['arena.attackerModifierChannels']).toEqual({
+        strength: { buff: 2, debuff: 2 },
+      });
+    });
+
+    it('switchRoomArenaSlots atomically persists slot IDs, modifiersByRefId, modifierChannelsByRefId, turnTracker, and liveBattle resets', async () => {
+      const doc = makeRoomDoc('ROOM-SWITCH1', 'player-1', 'Ash');
+      doc.arena.battleStatus = 'active';
+      doc.arena.attackerId = 'player:player-1:pk-1';
+      doc.arena.defenderId = 'wild:w-1';
+      doc.arena.attackerModifiers = { strength: 2 };
+      doc.arena.attackerModifierChannels = { strength: { buff: 2, debuff: 0 } };
+
+      const txUpdates: Array<Record<string, unknown>> = [];
+      firestoreMocks.runTransaction.mockImplementation(async (_db, cb) => {
+        const tx = {
+          get: vi.fn(async () => ({
+            exists: () => true,
+            data: () => structuredClone(doc),
+          })),
+          set: vi.fn(),
+          update: vi.fn((_ref: unknown, data: Record<string, unknown>) => {
+            txUpdates.push(data);
+          }),
+        };
+        return cb(tx);
+      });
+
+      useRoomStore.setState({
+        roomCode: 'ROOM-SWITCH1',
+        role: 'master',
+        playerId: 'host-1',
+        status: 'connected',
+        roomDoc: doc,
+        errorMessage: null,
+      });
+
+      const tracker = {
+        active: true,
+        freeplayPaused: false,
+        round: 2,
+        activeTurnRefId: 'player-1:pk-2',
+        entries: [
+          {
+            refId: 'player-1:pk-2',
+            displayName: 'Pikachu',
+            side: 'players' as const,
+            baseInitiative: 4,
+            initiativeDie: 3,
+            initiativeTotal: 7,
+            actionsUsed: 0,
+            turnCompleted: false,
+          },
+        ],
+      };
+
+      // Incoming attacker has empty modifiers while turnTracker is active -> must write {} so outgoing modifiers never leak
+      const ok = await useRoomStore.getState().switchRoomArenaSlots({
+        attackerId: 'player:player-1:pk-2',
+        defenderId: 'wild:w-2',
+        attackerModifiers: {},
+        attackerModifierChannels: {},
+        defenderModifiers: { defense: -2 },
+        defenderModifierChannels: { defense: { buff: 0, debuff: 2 } },
+        modifiersByRefId: {
+          'player:player-1:pk-1': { strength: 2 },
+          'player:player-1:pk-2': {},
+          'wild:w-1': {},
+          'wild:w-2': { defense: -2 },
+        },
+        modifierChannelsByRefId: {
+          'player:player-1:pk-1': { strength: { buff: 2, debuff: 0 } },
+          'player:player-1:pk-2': {},
+          'wild:w-1': {},
+          'wild:w-2': { defense: { buff: 0, debuff: 2 } },
+        },
+        turnTracker: tracker,
+      });
+
+      expect(ok).toBe(true);
+      expect(firestoreMocks.runTransaction).toHaveBeenCalledTimes(1);
+      expect(txUpdates).toHaveLength(1);
+      const patch = txUpdates[0];
+      expect(patch['arena.battleStatus']).toBe('active');
+      expect(patch['arena.attackerId']).toBe('player:player-1:pk-2');
+      expect(patch['arena.attackerModifiers']).toEqual({});
+      expect(patch['arena.attackerModifierChannels']).toEqual({});
+      expect(patch['arena.defenderId']).toBe('wild:w-2');
+      expect(patch['arena.defenderModifiers']).toEqual({ defense: -2 });
+      expect(patch['arena.defenderModifierChannels']).toEqual({
+        defense: { buff: 0, debuff: 2 },
+      });
+      expect(patch['arena.modifiersByRefId']).toEqual({
+        'player:player-1:pk-1': { strength: 2 },
+        'player:player-1:pk-2': {},
+        'wild:w-1': {},
+        'wild:w-2': { defense: -2 },
+      });
+      expect(patch['arena.modifierChannelsByRefId']).toEqual({
+        'player:player-1:pk-1': { strength: { buff: 2, debuff: 0 } },
+        'player:player-1:pk-2': {},
+        'wild:w-1': {},
+        'wild:w-2': { defense: { buff: 0, debuff: 2 } },
+      });
+      expect(patch['arena.turnTracker']).toEqual(tracker);
+      expect(patch['liveBattle.selectedMoveId']).toBe('');
+      expect(patch['liveBattle.hitResolved']).toBe(false);
+      expect(patch['liveBattle.captureResult']).toBeNull();
+    });
+
+    it('switchRoomArenaSlots enforces active-battle and ownership guards for non-master players', async () => {
+      const doc = makeRoomDoc('ROOM-SWITCHROLE', 'player-1', 'Ash');
+      doc.arena.battleStatus = 'idle';
+      doc.arena.defenderId = 'wild:w-1';
+
+      const intentWrites: Array<Record<string, unknown>> = [];
+      firestoreMocks.runTransaction.mockImplementation(async (_db, cb) => {
+        const tx = {
+          get: vi.fn(async () => ({
+            exists: () => true,
+            data: () => structuredClone(doc),
+          })),
+          set: vi.fn((_ref: unknown, data: Record<string, unknown>) => {
+            intentWrites.push(data);
+          }),
+          update: vi.fn(),
+        };
+        return cb(tx);
+      });
+
+      useRoomStore.setState({
+        roomCode: 'ROOM-SWITCHROLE',
+        role: 'player',
+        playerId: 'player-1',
+        status: 'connected',
+        roomDoc: doc,
+        errorMessage: null,
+      });
+
+      // Idle battle -> rejected
+      const idleOk = await useRoomStore.getState().switchRoomArenaSlots({
+        attackerId: 'player-1:pk-1',
+      });
+      expect(idleOk).toBe(false);
+      expect(useRoomStore.getState().errorMessage).toBeTruthy();
+      expect(firestoreMocks.runTransaction).not.toHaveBeenCalled();
+
+      // Active battle, unowned attacker -> rejected
+      doc.arena.battleStatus = 'active';
+      useRoomStore.setState({ roomDoc: structuredClone(doc), errorMessage: null });
+      const unownedAtkOk = await useRoomStore.getState().switchRoomArenaSlots({
+        attackerId: 'other-player:pk-9',
+      });
+      expect(unownedAtkOk).toBe(false);
+      expect(useRoomStore.getState().errorMessage).toBeTruthy();
+      expect(firestoreMocks.runTransaction).not.toHaveBeenCalled();
+
+      // Active battle, owned attacker but unowned changed defender -> rejected
+      useRoomStore.setState({ errorMessage: null });
+      const unownedDefOk = await useRoomStore.getState().switchRoomArenaSlots({
+        attackerId: 'player-1:pk-1',
+        defenderId: 'wild:w-2',
+      });
+      expect(unownedDefOk).toBe(false);
+      expect(useRoomStore.getState().errorMessage).toBeTruthy();
+      expect(firestoreMocks.runTransaction).not.toHaveBeenCalled();
+
+      // Active battle, owned attacker with unchanged defender -> submits intent
+      useRoomStore.setState({ errorMessage: null });
+      const ownedOk = await useRoomStore.getState().switchRoomArenaSlots({
+        attackerId: 'player-1:pk-1',
+      });
+      expect(ownedOk).toBe(true);
+      expect(intentWrites).toHaveLength(1);
+      expect(intentWrites[0].kind).toBe('arena_set_attacker');
+      expect(intentWrites[0].payload).toEqual({ refId: 'player-1:pk-1' });
+    });
+
+    it('useGameStore switchArenaActiveSlots persists modifiersByRefId and restores channels offline', () => {
+      useGameStore.getState().resetLocalSession();
+      useGameStore.getState().setArenaAttacker('pk-1');
+      useGameStore.getState().setArenaModifier('attacker', 'strength', 2);
+
+      useGameStore.getState().switchArenaActiveSlots({
+        attackerId: 'pk-2',
+        defenderId: 'foe-2',
+        attackerModifiers: { dexterity: 1 },
+        attackerModifierChannels: { dexterity: { buff: 2, debuff: 1 } },
+        defenderModifiers: {},
+        defenderModifierChannels: {},
+        modifiersByRefId: {
+          'pk-1': { strength: 2 },
+          'pk-2': { dexterity: 1 },
+          'foe-2': {},
+        },
+        modifierChannelsByRefId: {
+          'pk-1': { strength: { buff: 2, debuff: 0 } },
+          'pk-2': { dexterity: { buff: 2, debuff: 1 } },
+          'foe-2': {},
+        },
+      });
+
+      const arena = useGameStore.getState().arena;
+      expect(arena.attackerId).toBe('pk-2');
+      expect(arena.defenderId).toBe('foe-2');
+      expect(arena.attackerModifiers).toEqual({ dexterity: 1 });
+      expect(arena.attackerModifierChannels).toEqual({
+        dexterity: { buff: 2, debuff: 1 },
+      });
+      expect(arena.defenderModifiers).toEqual({});
+      expect(arena.defenderModifierChannels).toEqual({});
+      expect(arena.modifiersByRefId).toEqual({
+        'pk-1': { strength: 2 },
+        'pk-2': { dexterity: 1 },
+        'foe-2': {},
+      });
+      expect(arena.modifierChannelsByRefId).toEqual({
+        'pk-1': { strength: { buff: 2, debuff: 0 } },
+        'pk-2': { dexterity: { buff: 2, debuff: 1 } },
+        'foe-2': {},
+      });
+    });
+  });
 });
 
 
