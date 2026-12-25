@@ -36,6 +36,97 @@ import type { ArenaDerivedState } from './useArenaDerivedState';
 import type { useArenaCaptureAndEscape } from './useArenaCaptureAndEscape';
 import type { useArenaTurnTracker } from './useArenaTurnTracker';
 
+export interface ArenaAutoSeenSyncParams {
+  battleStatus: string | undefined;
+  activeArenaSpeciesIds: readonly string[];
+  isLive: boolean;
+  isRoomMaster: boolean;
+  roomCode: string | null | undefined;
+  roomPlayers:
+    | Record<string, { pokedex?: { seenSpeciesIds?: readonly string[] } } | undefined>
+    | null
+    | undefined;
+  localSeenSpeciesIds: readonly string[] | undefined;
+  seenPokedexSession: Set<string>;
+  markRoomPokedexSeen: (
+    speciesIds: readonly string[],
+    targetPlayerId?: string | 'all',
+  ) => unknown;
+  markLocalPokedexSeen: (speciesIds: readonly string[]) => void;
+}
+
+export function syncArenaAutoSeenPokedex({
+  battleStatus,
+  activeArenaSpeciesIds,
+  isLive,
+  isRoomMaster,
+  roomCode,
+  roomPlayers,
+  localSeenSpeciesIds,
+  seenPokedexSession,
+  markRoomPokedexSeen,
+  markLocalPokedexSeen,
+}: ArenaAutoSeenSyncParams): string[] {
+  if (battleStatus !== 'active' || activeArenaSpeciesIds.length === 0) {
+    return [];
+  }
+
+  if (isLive) {
+    if (!isRoomMaster) return [];
+    const players = roomPlayers ?? {};
+    const playerIds = Object.keys(players);
+    if (playerIds.length === 0) return [];
+
+    const scopeKey = `live:${roomCode ?? ''}`;
+    const playerSeenSets = new Map<string, Set<string>>();
+    for (const pid of playerIds) {
+      playerSeenSets.set(
+        pid,
+        new Set<string>(players[pid]?.pokedex?.seenSpeciesIds ?? []),
+      );
+    }
+
+    const toMark: string[] = [];
+    for (const speciesId of activeArenaSpeciesIds) {
+      let needsMark = false;
+      for (const pid of playerIds) {
+        const refKey = `${scopeKey}:${pid}:${speciesId}`;
+        if (seenPokedexSession.has(refKey)) continue;
+        seenPokedexSession.add(refKey);
+        if (!playerSeenSets.get(pid)?.has(speciesId)) {
+          needsMark = true;
+        }
+      }
+      if (needsMark) {
+        toMark.push(speciesId);
+      }
+    }
+
+    if (toMark.length > 0) {
+      void markRoomPokedexSeen(toMark, 'all');
+    }
+    return toMark;
+  }
+
+  const knownLocalSeen = new Set<string>(localSeenSpeciesIds ?? []);
+  const toMark: string[] = [];
+  for (const speciesId of activeArenaSpeciesIds) {
+    const refKey = `local:${speciesId}`;
+    if (seenPokedexSession.has(refKey)) continue;
+    if (knownLocalSeen.has(speciesId)) {
+      seenPokedexSession.add(refKey);
+      continue;
+    }
+    seenPokedexSession.add(refKey);
+    toMark.push(speciesId);
+  }
+
+  if (toMark.length > 0) {
+    markLocalPokedexSeen(toMark);
+  }
+  return toMark;
+}
+
 export interface UseArenaFieldAndSessionParams {
   derived: ArenaDerivedState;
   startBattleRollInitiatives: ReturnType<typeof useArenaTurnTracker>['handleStartBattleRollInitiatives'];
@@ -72,7 +163,6 @@ export function useArenaFieldAndSession({
     markLocalPokedexSeen,
     roomCode,
     roomDoc,
-    roomPlayerId,
     setRoomAttacker,
     setRoomDefender,
     swapRoomCombatants,
@@ -165,44 +255,21 @@ export function useArenaFieldAndSession({
   }, [attacker, defender, battleSides.allActiveIds, combatantsById]);
 
   const activeArenaSpeciesKey = activeArenaSpeciesIds.join('|');
-  const roomSelfSeenIds =
-    isLive && roomDoc && roomPlayerId
-      ? roomDoc.players[roomPlayerId]?.pokedex?.seenSpeciesIds
-      : undefined;
+  const masterRoomPlayers = isLive && isRoomMaster ? roomDoc?.players : undefined;
 
   useEffect(() => {
-    if (activeArena.battleStatus !== 'active' || !activeArenaSpeciesKey) return;
-    const scopeKey = isLive ? `live:${roomCode ?? ''}` : 'local';
-    const knownLocalSeen = new Set<string>(trainer.pokedex?.seenSpeciesIds ?? []);
-    if (roomSelfSeenIds) {
-      for (const sid of roomSelfSeenIds) knownLocalSeen.add(sid);
-    }
-
-    const toMark: string[] = [];
-    for (const speciesId of activeArenaSpeciesIds) {
-      const refKey = `${scopeKey}:${speciesId}`;
-      if (seenPokedexSessionRef.current.has(refKey)) continue;
-      if (!isLive || !isRoomMaster) {
-        if (knownLocalSeen.has(speciesId)) {
-          seenPokedexSessionRef.current.add(refKey);
-          continue;
-        }
-      }
-      seenPokedexSessionRef.current.add(refKey);
-      toMark.push(speciesId);
-    }
-
-    if (toMark.length === 0) return;
-
-    if (isLive) {
-      if (isRoomMaster) {
-        void markRoomPokedexSeen(toMark, 'all');
-      } else if (roomPlayerId) {
-        void markRoomPokedexSeen(toMark, roomPlayerId);
-      }
-    } else {
-      markLocalPokedexSeen(toMark);
-    }
+    syncArenaAutoSeenPokedex({
+      battleStatus: activeArena.battleStatus,
+      activeArenaSpeciesIds,
+      isLive,
+      isRoomMaster,
+      roomCode,
+      roomPlayers: masterRoomPlayers,
+      localSeenSpeciesIds: trainer.pokedex?.seenSpeciesIds,
+      seenPokedexSession: seenPokedexSessionRef.current,
+      markRoomPokedexSeen,
+      markLocalPokedexSeen,
+    });
   }, [
     activeArena.battleStatus,
     activeArenaSpeciesKey,
@@ -210,8 +277,7 @@ export function useArenaFieldAndSession({
     isLive,
     isRoomMaster,
     roomCode,
-    roomPlayerId,
-    roomSelfSeenIds,
+    masterRoomPlayers,
     trainer.pokedex?.seenSpeciesIds,
     markLocalPokedexSeen,
     markRoomPokedexSeen,

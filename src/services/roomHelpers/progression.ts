@@ -555,29 +555,36 @@ export function applyPokedexMarkInRoomDoc(
         : [];
 
   const firestoreFields: Record<string, unknown> = {};
+  const updatedPlayerIds: string[] = [];
   const seen = marks.seenSpeciesIds ?? [];
   const caught = marks.caughtSpeciesIds ?? [];
 
   for (const pid of playerIds) {
     const entry = normalized.players[pid];
-    let nextDex = normalizePokedexTracker(entry.pokedex);
+    const currentDex = normalizePokedexTracker(entry.pokedex);
+    let nextDex = currentDex;
     if (seen.length > 0) {
       nextDex = markSpeciesSeen(nextDex, seen);
     }
     if (caught.length > 0) {
       nextDex = markSpeciesCaught(nextDex, caught);
     }
+    const changed =
+      nextDex.seenSpeciesIds.length !== currentDex.seenSpeciesIds.length ||
+      nextDex.caughtSpeciesIds.length !== currentDex.caughtSpeciesIds.length;
+    if (!changed) continue;
+    updatedPlayerIds.push(pid);
     firestoreFields[`players.${pid}.pokedex`] = nextDex;
     firestoreFields[`players.${pid}.updatedAt`] = now;
     firestoreFields[`players.${pid}.lastPatchId`] = patchId;
   }
 
-  if (playerIds.length > 0) {
+  if (updatedPlayerIds.length > 0) {
     firestoreFields.updatedAt = now;
   }
 
   return {
-    updatedPlayerIds: playerIds,
+    updatedPlayerIds,
     firestoreFields: stripUndefined(firestoreFields),
   };
 }

@@ -187,6 +187,7 @@ import {
   findExistingPlayerEntry,
   joinLiveRoom,
   syncPlayerEntry,
+  markRoomPokedexTransaction,
   mutateRoomMapStateTransaction,
   saveRoomNpcTrainerTransaction,
   RoomDocumentSizeLimitError,
@@ -203,6 +204,7 @@ import {
   runClearActivePendingReaction,
   runResolveActivePendingReaction,
 } from '../components/arena/useArenaDerivedState';
+import { syncArenaAutoSeenPokedex } from '../components/arena/useArenaFieldAndSession';
 import { selectPersistedState, useGameStore } from '../store/useGameStore';
 import {
   applyRemotePlayerSnapshotToGameStore,
@@ -13546,6 +13548,318 @@ describe('Batch Master group badge, ribbon, and egg awards', () => {
       expect(okEggs.ok).toBe(true);
       expect(okEggs.addedPlayerIds).toEqual(['p-1', 'p-2', 'p-3']);
       expect(firestoreMocks.runTransaction).toHaveBeenCalledTimes(1);
+    } finally {
+      useRoomStore.setState(original);
+    }
+  });
+});
+
+describe('Master-only live arena Pokedex seen writes and diff-skipping', () => {
+  function makePokedexRoom(): RoomDocument {
+    const base = normalizeRoomDocument(
+      buildFreshRoomDocument({
+        roomCode: 'DEX1',
+        hostId: 'master-1',
+        trainerName: 'Master',
+        trainerRank: 'rookie',
+        defenseMode: 'videogame',
+        patchId: 'init',
+        now: 1000,
+      }),
+    );
+    return {
+      ...base,
+      players: {
+        'p-1': normalizeRoomPlayerEntry({
+          playerId: 'p-1',
+          trainerName: 'Ash',
+          trainerRank: 'rookie',
+          team: [],
+          pcBox: [],
+          inventory: {},
+          money: 0,
+          pokedex: { seenSpeciesIds: ['pikachu'], caughtSpeciesIds: [] },
+          updatedAt: 1000,
+          lastPatchId: 'init',
+        }),
+        'p-2': normalizeRoomPlayerEntry({
+          playerId: 'p-2',
+          trainerName: 'Misty',
+          trainerRank: 'rookie',
+          team: [],
+          pcBox: [],
+          inventory: {},
+          money: 0,
+          pokedex: { seenSpeciesIds: [], caughtSpeciesIds: [] },
+          updatedAt: 1000,
+          lastPatchId: 'init',
+        }),
+      },
+    };
+  }
+
+  it('applyPokedexMarkInRoomDoc skips players who already saw the species and returns updatedPlayerIds: [] on repeat calls', () => {
+    const room = makePokedexRoom();
+
+    // p-1 already has pikachu seen; only p-2 should be updated.
+    const partialRes = applyPokedexMarkInRoomDoc(
+      room,
+      'all',
+      { seenSpeciesIds: ['pikachu'] },
+      'p-diff-1',
+      2000,
+    );
+    expect(partialRes.updatedPlayerIds).toEqual(['p-2']);
+    expect(partialRes.firestoreFields['players.p-1.pokedex']).toBeUndefined();
+    expect(partialRes.firestoreFields['players.p-1.updatedAt']).toBeUndefined();
+    expect(partialRes.firestoreFields['players.p-1.lastPatchId']).toBeUndefined();
+    expect(partialRes.firestoreFields['players.p-2.pokedex']).toEqual({
+      seenSpeciesIds: ['pikachu'],
+      caughtSpeciesIds: [],
+    });
+    expect(partialRes.firestoreFields['players.p-2.updatedAt']).toBe(2000);
+    expect(partialRes.firestoreFields['players.p-2.lastPatchId']).toBe('p-diff-1');
+    expect(partialRes.firestoreFields.updatedAt).toBe(2000);
+
+    // Repeat call after p-2 also has pikachu seen -> no-op.
+    const roomAfterFirst: RoomDocument = {
+      ...room,
+      players: {
+        ...room.players,
+        'p-2': {
+          ...room.players['p-2'],
+          pokedex: { seenSpeciesIds: ['pikachu'], caughtSpeciesIds: [] },
+        },
+      },
+    };
+    const repeatRes = applyPokedexMarkInRoomDoc(
+      roomAfterFirst,
+      'all',
+      { seenSpeciesIds: ['pikachu'] },
+      'p-diff-2',
+      2100,
+    );
+    expect(repeatRes.updatedPlayerIds).toEqual([]);
+    expect(repeatRes.firestoreFields).toEqual({});
+
+    // Marking an already-seen species as caught still updates the player.
+    const caughtRes = applyPokedexMarkInRoomDoc(
+      roomAfterFirst,
+      'p-1',
+      { caughtSpeciesIds: ['pikachu'] },
+      'p-diff-3',
+      2200,
+    );
+    expect(caughtRes.updatedPlayerIds).toEqual(['p-1']);
+    expect(caughtRes.firestoreFields['players.p-1.pokedex']).toEqual({
+      seenSpeciesIds: ['pikachu'],
+      caughtSpeciesIds: ['pikachu'],
+    });
+  });
+
+  it('markRoomPokedexTransaction skips tx.update when no player Pokedex changes', async () => {
+    const room = makePokedexRoom();
+    const roomAllSeen: RoomDocument = {
+      ...room,
+      players: {
+        ...room.players,
+        'p-2': {
+          ...room.players['p-2'],
+          pokedex: { seenSpeciesIds: ['pikachu'], caughtSpeciesIds: [] },
+        },
+      },
+    };
+    const txUpdate = vi.fn();
+    firestoreMocks.runTransaction.mockClear();
+    firestoreMocks.runTransaction.mockImplementation(async (_db, callback) =>
+      callback({
+        get: async () => ({ exists: () => true, data: () => roomAllSeen }),
+        update: txUpdate,
+      }),
+    );
+
+    const res = await markRoomPokedexTransaction('DEX1', 'all', {
+      seenSpeciesIds: ['pikachu'],
+    });
+    expect(res).toEqual({ updatedPlayerIds: [] });
+    expect(firestoreMocks.runTransaction).toHaveBeenCalledTimes(1);
+    expect(txUpdate).not.toHaveBeenCalled();
+  });
+
+  it('live arena auto-seen sync runs markRoomPokedexTransaction only on Master (1 vs P + 1), updates late joiners, and preserves local mode', async () => {
+    const original = useRoomStore.getState();
+    let currentRoom = makePokedexRoom();
+    const txUpdate = vi.fn((_ref: unknown, fields: Record<string, unknown>) => {
+      const nextPlayers = { ...currentRoom.players };
+      for (const pid of Object.keys(nextPlayers)) {
+        const nextDex = fields[`players.${pid}.pokedex`] as
+          | { seenSpeciesIds: string[]; caughtSpeciesIds: string[] }
+          | undefined;
+        if (nextDex) {
+          nextPlayers[pid] = {
+            ...nextPlayers[pid],
+            pokedex: nextDex,
+          };
+        }
+      }
+      currentRoom = { ...currentRoom, players: nextPlayers };
+    });
+
+    firestoreMocks.runTransaction.mockClear();
+    firestoreMocks.runTransaction.mockImplementation(async (_db, callback) =>
+      callback({
+        get: async () => ({ exists: () => true, data: () => currentRoom }),
+        update: txUpdate,
+      }),
+    );
+
+    try {
+      const player1Session = new Set<string>();
+      const player2Session = new Set<string>();
+      const masterSession = new Set<string>();
+      const markLocalSpy = vi.fn();
+
+      // Player 1 & Player 2 clients observe new species 'bulbasaur' -> neither triggers Firestore writes.
+      useRoomStore.setState({
+        roomCode: 'DEX1',
+        playerId: 'p-1',
+        role: 'player',
+        status: 'connected',
+        roomDoc: currentRoom,
+        errorMessage: null,
+      });
+      syncArenaAutoSeenPokedex({
+        battleStatus: 'active',
+        activeArenaSpeciesIds: ['bulbasaur'],
+        isLive: true,
+        isRoomMaster: false,
+        roomCode: 'DEX1',
+        roomPlayers: currentRoom.players,
+        localSeenSpeciesIds: [],
+        seenPokedexSession: player1Session,
+        markRoomPokedexSeen: useRoomStore.getState().markRoomPokedexSeen,
+        markLocalPokedexSeen: markLocalSpy,
+      });
+
+      useRoomStore.setState({
+        roomCode: 'DEX1',
+        playerId: 'p-2',
+        role: 'player',
+        status: 'connected',
+        roomDoc: currentRoom,
+        errorMessage: null,
+      });
+      syncArenaAutoSeenPokedex({
+        battleStatus: 'active',
+        activeArenaSpeciesIds: ['bulbasaur'],
+        isLive: true,
+        isRoomMaster: false,
+        roomCode: 'DEX1',
+        roomPlayers: currentRoom.players,
+        localSeenSpeciesIds: [],
+        seenPokedexSession: player2Session,
+        markRoomPokedexSeen: useRoomStore.getState().markRoomPokedexSeen,
+        markLocalPokedexSeen: markLocalSpy,
+      });
+
+      await Promise.resolve();
+      expect(firestoreMocks.runTransaction).not.toHaveBeenCalled();
+
+      // Master observes 'bulbasaur' -> exactly 1 Firestore transaction updates all players.
+      useRoomStore.setState({
+        roomCode: 'DEX1',
+        playerId: 'master-1',
+        role: 'master',
+        status: 'connected',
+        roomDoc: currentRoom,
+        errorMessage: null,
+      });
+      const markedByMaster = syncArenaAutoSeenPokedex({
+        battleStatus: 'active',
+        activeArenaSpeciesIds: ['bulbasaur'],
+        isLive: true,
+        isRoomMaster: true,
+        roomCode: 'DEX1',
+        roomPlayers: currentRoom.players,
+        localSeenSpeciesIds: [],
+        seenPokedexSession: masterSession,
+        markRoomPokedexSeen: useRoomStore.getState().markRoomPokedexSeen,
+        markLocalPokedexSeen: markLocalSpy,
+      });
+      expect(markedByMaster).toEqual(['bulbasaur']);
+      await vi.waitFor(() => {
+        expect(firestoreMocks.runTransaction).toHaveBeenCalledTimes(1);
+      });
+      expect(currentRoom.players['p-1'].pokedex?.seenSpeciesIds).toContain('bulbasaur');
+      expect(currentRoom.players['p-2'].pokedex?.seenSpeciesIds).toContain('bulbasaur');
+
+      // Late-joining player p-3 enters mid-battle lacking 'bulbasaur' -> 1 Master transaction updates only p-3.
+      firestoreMocks.runTransaction.mockClear();
+      txUpdate.mockClear();
+      currentRoom = {
+        ...currentRoom,
+        players: {
+          ...currentRoom.players,
+          'p-3': normalizeRoomPlayerEntry({
+            playerId: 'p-3',
+            trainerName: 'Brock',
+            trainerRank: 'rookie',
+            team: [],
+            pcBox: [],
+            inventory: {},
+            money: 0,
+            pokedex: { seenSpeciesIds: [], caughtSpeciesIds: [] },
+            updatedAt: 1500,
+            lastPatchId: 'join-p3',
+          }),
+        },
+      };
+      useRoomStore.setState({ roomDoc: currentRoom });
+
+      const lateJoinMarked = syncArenaAutoSeenPokedex({
+        battleStatus: 'active',
+        activeArenaSpeciesIds: ['bulbasaur'],
+        isLive: true,
+        isRoomMaster: true,
+        roomCode: 'DEX1',
+        roomPlayers: currentRoom.players,
+        localSeenSpeciesIds: [],
+        seenPokedexSession: masterSession,
+        markRoomPokedexSeen: useRoomStore.getState().markRoomPokedexSeen,
+        markLocalPokedexSeen: markLocalSpy,
+      });
+      expect(lateJoinMarked).toEqual(['bulbasaur']);
+      await vi.waitFor(() => {
+        expect(firestoreMocks.runTransaction).toHaveBeenCalledTimes(1);
+      });
+      expect(txUpdate).toHaveBeenCalledTimes(1);
+      const writtenFields = txUpdate.mock.calls[0][1] as Record<string, unknown>;
+      expect(writtenFields['players.p-1.pokedex']).toBeUndefined();
+      expect(writtenFields['players.p-2.pokedex']).toBeUndefined();
+      expect(writtenFields['players.p-3.pokedex']).toEqual({
+        seenSpeciesIds: ['bulbasaur'],
+        caughtSpeciesIds: [],
+      });
+
+      // Local solo mode still calls markLocalPokedexSeen without touching Firestore.
+      firestoreMocks.runTransaction.mockClear();
+      const localSession = new Set<string>();
+      const localMarked = syncArenaAutoSeenPokedex({
+        battleStatus: 'active',
+        activeArenaSpeciesIds: ['charmander', 'pikachu'],
+        isLive: false,
+        isRoomMaster: false,
+        roomCode: null,
+        roomPlayers: undefined,
+        localSeenSpeciesIds: ['pikachu'],
+        seenPokedexSession: localSession,
+        markRoomPokedexSeen: useRoomStore.getState().markRoomPokedexSeen,
+        markLocalPokedexSeen: markLocalSpy,
+      });
+      expect(localMarked).toEqual(['charmander']);
+      expect(markLocalSpy).toHaveBeenCalledTimes(1);
+      expect(markLocalSpy).toHaveBeenCalledWith(['charmander']);
+      expect(firestoreMocks.runTransaction).not.toHaveBeenCalled();
     } finally {
       useRoomStore.setState(original);
     }
