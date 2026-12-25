@@ -2666,6 +2666,16 @@ export const useRoomStore = create<RoomStoreState>()(
       },
 
       updateRoomLiveBattle: async (patch) => {
+        const state = get();
+        const isUnlockingResolvedHit =
+          patch.hitResolved === false &&
+          Boolean(state.roomDoc?.liveBattle?.hitResolved) &&
+          (patch.accuracyResult === undefined ||
+            (patch.accuracyResult !== null &&
+              patch.accuracyResult === state.roomDoc?.liveBattle?.accuracyResult));
+        if (isUnlockingResolvedHit && !requireMasterRole(state, set)) {
+          return;
+        }
         await runRoomMutation(get, set, async (roomCode) => {
           const actorName =
             useGameStore.getState().trainer.name.trim() || 'Allenatore';
@@ -3752,6 +3762,18 @@ export const useRoomStore = create<RoomStoreState>()(
         if (!requirePlayerOwnership(state, set, targetPlayerId)) {
           return null;
         }
+        const actorRole: RoomRole =
+          state.role === 'master' ? 'master' : 'player';
+        if (
+          actorRole !== 'master' &&
+          state.roomDoc?.arena?.lockManualPokedexAdd
+        ) {
+          set({
+            errorMessage:
+              'Aggiunta manuale di uova bloccata dal Master in questa Stanza Live.',
+          });
+          return null;
+        }
         if (targetPlayerId === state.playerId) {
           const flushRes = await flushPendingLocalSync(get, set);
           if (!flushRes.ok) return null;
@@ -3763,9 +3785,15 @@ export const useRoomStore = create<RoomStoreState>()(
             targetPlayerId,
             input,
             patchId,
+            actorRole,
           );
-          if (get().errorMessage) {
+          if (res && get().errorMessage) {
             set({ errorMessage: null });
+          } else if (!res) {
+            set({
+              errorMessage:
+                'Impossibile aggiungere l’uovo nella Stanza Live.',
+            });
           }
           return res;
         } catch (err) {
@@ -3807,9 +3835,11 @@ export const useRoomStore = create<RoomStoreState>()(
         if (!state.roomCode) {
           return { ok: false, reason: 'Nessuna stanza attiva.' };
         }
-        if (!requirePlayerOwnership(state, set, targetPlayerId)) {
-          return { ok: false, reason: OWNERSHIP_ONLY_ERROR };
+        if (!requireMasterRole(state, set)) {
+          return { ok: false, reason: MASTER_ONLY_ERROR };
         }
+        const actorRole: RoomRole =
+          state.role === 'master' ? 'master' : 'player';
         if (targetPlayerId === state.playerId) {
           const flushRes = await flushPendingLocalSync(get, set);
           if (!flushRes.ok) {
@@ -3827,6 +3857,7 @@ export const useRoomStore = create<RoomStoreState>()(
             eggId,
             delta,
             patchId,
+            actorRole,
           );
           if (res.ok && get().errorMessage) {
             set({ errorMessage: null });
@@ -3844,6 +3875,33 @@ export const useRoomStore = create<RoomStoreState>()(
         if (!state.roomCode) return { ok: false, reason: 'Nessuna stanza attiva.' };
         if (!requirePlayerOwnership(state, set, targetPlayerId)) {
           return { ok: false, reason: OWNERSHIP_ONLY_ERROR };
+        }
+        const actorRole: RoomRole =
+          state.role === 'master' ? 'master' : 'player';
+        if (actorRole !== 'master') {
+          const egg = (
+            state.roomDoc?.players?.[targetPlayerId]?.eggs ?? []
+          ).find((e) => e.id === eggId);
+          if (egg) {
+            if (egg.daysRemaining > 0) {
+              const reason =
+                'L’uovo non è ancora pronto alla schiusa (attendi 0 giorni rimanenti).';
+              set({ errorMessage: reason });
+              return { ok: false, reason };
+            }
+            if (!egg.speciesId && state.roomDoc?.arena?.lockManualPokedexAdd) {
+              const reason =
+                'Specie dell’uovo bloccata dal Master: impossibile scegliere liberamente la specie alla schiusa.';
+              set({ errorMessage: reason });
+              return { ok: false, reason };
+            }
+            if (egg.speciesId && egg.speciesId !== species.id) {
+              const reason =
+                'La specie scelta non corrisponde alla specie assegnata all’uovo.';
+              set({ errorMessage: reason });
+              return { ok: false, reason };
+            }
+          }
         }
         if (targetPlayerId === state.playerId) {
           const flushRes = await flushPendingLocalSync(get, set);
@@ -3863,6 +3921,7 @@ export const useRoomStore = create<RoomStoreState>()(
             species,
             movesMap,
             patchId,
+            actorRole,
           );
           if (res.ok && get().errorMessage) {
             set({ errorMessage: null });

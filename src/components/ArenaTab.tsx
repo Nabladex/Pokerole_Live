@@ -1005,14 +1005,18 @@ export function ArenaTab({
           setHitChecklist((prev) => ({ ...prev, ...patch }))
         }
         hitResolved={effectiveHitResolved}
-        onUnlockHitResolved={() => {
-          setHitResolved(false);
-          void patchLiveBattle({
-            hitResolved: false,
-            damageApplied: false,
-            effectsApplied: false,
-          });
-        }}
+        onUnlockHitResolved={
+          !isLive || isRoomMaster
+            ? () => {
+                setHitResolved(false);
+                void patchLiveBattle({
+                  hitResolved: false,
+                  damageApplied: false,
+                  effectsApplied: false,
+                });
+              }
+            : undefined
+        }
         onResolveHitOneTap={() => {
           void handleResolveHitOneTap();
         }}

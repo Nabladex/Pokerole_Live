@@ -2496,13 +2496,21 @@ export async function addRoomEggTransaction(
   targetPlayerId: string,
   input: { speciesId?: string; label: string; totalDays?: number; notes?: string },
   nextPatchId: string = generatePatchId(),
+  actorRole: RoomRole = 'master',
 ): Promise<PokemonEgg | null> {
   const ref = getRoomDocRef(normalizeRoomCode(roomCode));
   return runTransaction(db, async (tx) => {
     const snap = await tx.get(ref);
     if (!snap.exists()) return null;
     const doc = normalizeRoomDocument(snap.data() as RoomDocument);
-    const res = applyAddEggInRoomDoc(doc, targetPlayerId, input, nextPatchId, Date.now());
+    const res = applyAddEggInRoomDoc(
+      doc,
+      targetPlayerId,
+      input,
+      nextPatchId,
+      Date.now(),
+      actorRole,
+    );
     if (!res.ok || !res.firestoreFields || !res.egg) return null;
     tx.update(ref, stripUndefined(res.firestoreFields));
     return res.egg;
@@ -2533,6 +2541,7 @@ export async function adjustRoomEggDaysTransaction(
   eggId: string,
   delta: number,
   nextPatchId: string = generatePatchId(),
+  actorRole: RoomRole = 'master',
 ): Promise<{ ok: boolean; egg?: PokemonEgg; reason?: string }> {
   const ref = getRoomDocRef(normalizeRoomCode(roomCode));
   return runTransaction(db, async (tx) => {
@@ -2546,6 +2555,7 @@ export async function adjustRoomEggDaysTransaction(
       delta,
       nextPatchId,
       Date.now(),
+      actorRole,
     );
     if (!res.ok || !res.firestoreFields) {
       return { ok: false, reason: res.reason };
@@ -2562,6 +2572,7 @@ export async function hatchRoomEggTransaction(
   species: PokemonSpecies,
   movesMap?: Record<string, MoveData>,
   nextPatchId: string = generatePatchId(),
+  actorRole: RoomRole = 'master',
 ): Promise<{
   ok: boolean;
   reason?: string;
@@ -2581,6 +2592,7 @@ export async function hatchRoomEggTransaction(
       movesMap,
       nextPatchId,
       Date.now(),
+      actorRole,
     );
     if (!res.ok || !res.firestoreFields) {
       return { ok: false, reason: res.reason };

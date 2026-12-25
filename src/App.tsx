@@ -196,6 +196,7 @@ interface MasterItemRestDialogProps {
   request: MasterItemOrRestRequest | null;
   data: GameData | null;
   isLive: boolean;
+  isRoomMaster: boolean;
   activeDefenseMode: DefenseRuleMode;
   onClose: () => void;
   onComplete: (outcome: string) => void | Promise<void>;
@@ -206,10 +207,12 @@ function MasterItemRestDialog({
   request,
   data,
   isLive,
+  isRoomMaster,
   activeDefenseMode,
   onClose,
   onComplete,
 }: MasterItemRestDialogProps) {
+  const isLiveNonMaster = isLive && !isRoomMaster;
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleId = useId();
 
@@ -225,13 +228,18 @@ function MasterItemRestDialog({
   const requestItemId = request?.itemId;
   const usableItems = useMemo(() => {
     if (!data) return [];
-    const list = data.items.filter(
-      (it) =>
+    const list = data.items.filter((it) => {
+      const matchesCategory =
         it.category === 'healing' ||
         it.category === 'status' ||
         it.category === 'berry' ||
-        (requestItemId && it.id === requestItemId),
-    );
+        Boolean(requestItemId && it.id === requestItemId);
+      if (!matchesCategory) return false;
+      if (isLiveNonMaster) {
+        return getInventoryCount(trainer, it.id) > 0;
+      }
+      return true;
+    });
     return list.sort((a, b) => {
       if (requestItemId && a.id === requestItemId) return -1;
       if (requestItemId && b.id === requestItemId) return 1;
@@ -241,7 +249,7 @@ function MasterItemRestDialog({
       if (qtyB > 0 && qtyA === 0) return 1;
       return a.nameIt.localeCompare(b.nameIt, 'it');
     });
-  }, [data, trainer, requestItemId]);
+  }, [data, trainer, requestItemId, isLiveNonMaster]);
 
   const [targetPokemonId, setTargetPokemonId] = useState<string>('');
   const [selectedItemId, setSelectedItemId] = useState<string>('');
@@ -262,16 +270,22 @@ function MasterItemRestDialog({
       '';
     setTargetPokemonId(defaultPkmn);
 
-    if (request.itemId && data?.itemsMap[request.itemId]) {
+    if (
+      request.itemId &&
+      data?.itemsMap[request.itemId] &&
+      (!isLiveNonMaster || getInventoryCount(trainer, request.itemId) > 0)
+    ) {
       setSelectedItemId(request.itemId);
-      setConsumeFromBag(getInventoryCount(trainer, request.itemId) > 0);
+      setConsumeFromBag(
+        isLiveNonMaster ? true : getInventoryCount(trainer, request.itemId) > 0,
+      );
     } else {
       const firstOwned = usableItems.find(
         (it) => getInventoryCount(trainer, it.id) > 0,
       );
-      const fallback = firstOwned ?? usableItems[0];
+      const fallback = firstOwned ?? (isLiveNonMaster ? undefined : usableItems[0]);
       setSelectedItemId(fallback?.id ?? '');
-      setConsumeFromBag(Boolean(firstOwned));
+      setConsumeFromBag(isLiveNonMaster ? true : Boolean(firstOwned));
     }
   } else if (!activeInitKey && lastInitReqId !== null) {
     setLastInitReqId(null);
@@ -287,7 +301,14 @@ function MasterItemRestDialog({
     }
   }, [open]);
 
-  const selectedItem = selectedItemId ? data?.itemsMap[selectedItemId] : undefined;
+  const effectiveSelectedItemId = usableItems.some(
+    (it) => it.id === selectedItemId,
+  )
+    ? selectedItemId
+    : (usableItems[0]?.id ?? '');
+  const selectedItem = effectiveSelectedItemId
+    ? data?.itemsMap[effectiveSelectedItemId]
+    : undefined;
   const ownedQty = selectedItem ? getInventoryCount(trainer, selectedItem.id) : 0;
   const targetPokemon =
     team.find((p) => p.instanceId === targetPokemonId) ?? team[0] ?? null;
@@ -302,9 +323,17 @@ function MasterItemRestDialog({
 
   const handleApplyItem = async () => {
     if (busy || !data || !selectedItem || !targetPokemon) return;
+    if (isLiveNonMaster && ownedQty <= 0) {
+      setFeedbackMsg(
+        'Non possiedi questo oggetto nello Zaino: seleziona un oggetto disponibile oppure conferma senza consumare oggetti.',
+      );
+      return;
+    }
     const sp = data.speciesMap[targetPokemon.speciesId];
     if (!sp) return;
-    const shouldConsume = consumeFromBag && ownedQty > 0;
+    const shouldConsume = isLiveNonMaster
+      ? true
+      : consumeFromBag && ownedQty > 0;
     const res = applyItemToPokemon(
       trainer,
       targetPokemon,
@@ -597,46 +626,68 @@ function MasterItemRestDialog({
                   >
                     Oggetto / Cura
                   </label>
-                  <select
-                    id="mreq-item-select"
-                    disabled={busy}
-                    value={selectedItemId}
-                    onChange={(e) => {
-                      const nextId = e.target.value;
-                      setSelectedItemId(nextId);
-                      setConsumeFromBag(getInventoryCount(trainer, nextId) > 0);
-                      setFeedbackMsg(null);
-                    }}
-                    className="pr-input disabled:cursor-not-allowed disabled:opacity-60"
-                  >
-                    {usableItems.map((it) => {
-                      const qty = getInventoryCount(trainer, it.id);
-                      return (
-                        <option key={it.id} value={it.id}>
-                          {it.nameIt} {qty > 0 ? `(×${qty} nello Zaino)` : '(non in Zaino)'}
-                        </option>
-                      );
-                    })}
-                  </select>
-                  {selectedItem && (
-                    <p className="mt-1 text-[11px] text-[var(--pr-text-muted)]">
-                      {selectedItem.effectIt}
+                  {usableItems.length > 0 ? (
+                    <>
+                      <select
+                        id="mreq-item-select"
+                        disabled={busy}
+                        value={effectiveSelectedItemId}
+                        onChange={(e) => {
+                          const nextId = e.target.value;
+                          setSelectedItemId(nextId);
+                          setConsumeFromBag(
+                            isLiveNonMaster
+                              ? true
+                              : getInventoryCount(trainer, nextId) > 0,
+                          );
+                          setFeedbackMsg(null);
+                        }}
+                        className="pr-input disabled:cursor-not-allowed disabled:opacity-60"
+                      >
+                        {usableItems.map((it) => {
+                          const qty = getInventoryCount(trainer, it.id);
+                          return (
+                            <option key={it.id} value={it.id}>
+                              {it.nameIt}{' '}
+                              {qty > 0 ? `(×${qty} nello Zaino)` : '(non in Zaino)'}
+                            </option>
+                          );
+                        })}
+                      </select>
+                      {selectedItem && (
+                        <p className="mt-1 text-[11px] text-[var(--pr-text-muted)]">
+                          {selectedItem.effectIt}
+                        </p>
+                      )}
+                    </>
+                  ) : (
+                    <p className="rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] px-3 py-2 text-[var(--pr-text-muted)]">
+                      Nessun oggetto curativo disponibile nello Zaino. Puoi
+                      confermare senza consumare oggetti.
                     </p>
                   )}
                 </div>
 
-                {ownedQty > 0 && (
-                  <label className="flex items-center gap-2 rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] px-3 py-2 text-[var(--pr-text)]">
-                    <input
-                      type="checkbox"
-                      disabled={busy}
-                      checked={consumeFromBag}
-                      onChange={(e) => setConsumeFromBag(e.target.checked)}
-                      className="h-4 w-4 rounded accent-[var(--pr-accent-gold)]"
-                    />
-                    <span>Scala 1 unità dallo Zaino (disponibili: {ownedQty})</span>
-                  </label>
-                )}
+                {ownedQty > 0 &&
+                  (isLiveNonMaster ? (
+                    <p className="rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] px-3 py-2 text-[var(--pr-text)]">
+                      Consumo automatico: verrà scalata 1 unità dallo Zaino
+                      (disponibili: {ownedQty}).
+                    </p>
+                  ) : (
+                    <label className="flex items-center gap-2 rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] px-3 py-2 text-[var(--pr-text)]">
+                      <input
+                        type="checkbox"
+                        disabled={busy}
+                        checked={consumeFromBag}
+                        onChange={(e) => setConsumeFromBag(e.target.checked)}
+                        className="h-4 w-4 rounded accent-[var(--pr-accent-gold)]"
+                      />
+                      <span>
+                        Scala 1 unità dallo Zaino (disponibili: {ownedQty})
+                      </span>
+                    </label>
+                  ))}
 
                 {feedbackMsg && (
                   <p
@@ -654,7 +705,12 @@ function MasterItemRestDialog({
 
                 <button
                   type="button"
-                  disabled={busy || !selectedItem || !targetPokemon}
+                  disabled={
+                    busy ||
+                    !selectedItem ||
+                    !targetPokemon ||
+                    (isLiveNonMaster && ownedQty <= 0)
+                  }
                   onClick={() => void handleApplyItem()}
                   className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl px-4 text-sm font-extrabold text-white transition-opacity hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-40"
                   style={{ backgroundColor: 'var(--pr-accent-emerald)' }}
@@ -1610,6 +1666,7 @@ export function App() {
         }
         data={data}
         isLive={isRoomLive}
+        isRoomMaster={roomRole === 'master'}
         activeDefenseMode={activeDefenseMode}
         onClose={() => {
           setItemRestOpen(false);

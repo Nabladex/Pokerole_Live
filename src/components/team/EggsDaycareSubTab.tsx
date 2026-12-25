@@ -74,6 +74,8 @@ export function EggsDaycareSubTab({ ctx, data }: EggsDaycareSubTabProps) {
     injuredPokemonCount,
     isEggsPanelOpen,
     isLive,
+    isLiveNonMaster,
+    isPokedexAddLocked,
     normalizedTrainer,
     outOfCombatNotice,
     readyEggsCount,
@@ -145,14 +147,23 @@ export function EggsDaycareSubTab({ ctx, data }: EggsDaycareSubTabProps) {
           <div className="flex items-center gap-2">
             <button
               type="button"
+              disabled={isPokedexAddLocked}
+              title={
+                isPokedexAddLocked
+                  ? 'Aggiunta manuale di uova bloccata dal Master in questa Stanza Live'
+                  : undefined
+              }
               onClick={() => {
+                if (isPokedexAddLocked) return;
                 setEggsPanelOpen(true);
                 setAddEggFormOpen((prev) => !prev);
               }}
-              className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/12 px-2.5 py-1 text-xs font-semibold text-[var(--pr-accent-gold)] transition-colors hover:bg-[var(--pr-accent-gold)]/22"
+              className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/12 px-2.5 py-1 text-xs font-semibold text-[var(--pr-accent-gold)] transition-colors hover:bg-[var(--pr-accent-gold)]/22 disabled:cursor-not-allowed disabled:opacity-45"
             >
               <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Aggiungi Uovo</span>
+              <span>
+                {isPokedexAddLocked ? '🔒 Aggiungi Uovo' : 'Aggiungi Uovo'}
+              </span>
             </button>
             <button
               type="button"
@@ -174,6 +185,17 @@ export function EggsDaycareSubTab({ ctx, data }: EggsDaycareSubTabProps) {
 
         {isEggsPanelOpen && (
           <div className="space-y-3 p-4">
+            {isPokedexAddLocked && (
+              <div
+                role="status"
+                className="rounded-lg border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/12 px-3 py-2 text-xs text-[var(--pr-text)]"
+              >
+                🔒 Aggiunta manuale di uova bloccata dal Master in questa Stanza
+                Live — le uova vengono assegnate dal Master e si schiudono a 0
+                giorni rimanenti.
+              </div>
+            )}
+
             {eggNotice && (
               <div
                 role="status"
@@ -195,7 +217,7 @@ export function EggsDaycareSubTab({ ctx, data }: EggsDaycareSubTabProps) {
               </div>
             )}
 
-            {addEggFormOpen && (
+            {addEggFormOpen && !isPokedexAddLocked && (
               <form
                 onSubmit={(e) => void handleAddEgg(e)}
                 className="pr-panel-inset space-y-3 border-[var(--pr-accent-gold)]/40 p-3.5"
@@ -339,9 +361,18 @@ export function EggsDaycareSubTab({ ctx, data }: EggsDaycareSubTabProps) {
 
             {eggs.length === 0 ? (
               <p className="pr-panel-inset border-dashed border-[var(--pr-border-strong)] p-4 text-center text-xs text-[var(--pr-text-muted)]">
-                Nessun uovo in incubazione. Usa <strong>+ Aggiungi Uovo</strong>{' '}
-                per tracciare i giorni alla schiusa e far nascere il Pokémon in
-                1 clic.
+                {isPokedexAddLocked ? (
+                  <>
+                    Nessun uovo in incubazione. Quando il Master ti assegna un
+                    uovo, comparirà qui con il conteggio dei giorni alla schiusa.
+                  </>
+                ) : (
+                  <>
+                    Nessun uovo in incubazione. Usa <strong>+ Aggiungi Uovo</strong>{' '}
+                    per tracciare i giorni alla schiusa e far nascere il Pokémon in
+                    1 clic.
+                  </>
+                )}
               </p>
             ) : (
               <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
@@ -356,7 +387,12 @@ export function EggsDaycareSubTab({ ctx, data }: EggsDaycareSubTabProps) {
                     Math.round((elapsed / safeTotal) * 100),
                   );
                   const isReady = egg.daysRemaining <= 0;
-                  const isPickingHatchSpecies = hatchingEggId === egg.id;
+                  const isMysteryBlocked =
+                    isLiveNonMaster && !linkedSpecies && isPokedexAddLocked;
+                  const isHatchBlocked =
+                    isLiveNonMaster && (!isReady || isMysteryBlocked);
+                  const isPickingHatchSpecies =
+                    hatchingEggId === egg.id && !isMysteryBlocked;
                   const chosenHatchSpecies =
                     data.speciesMap[hatchSpeciesId] ?? data.pokedex[0];
 
@@ -455,37 +491,49 @@ export function EggsDaycareSubTab({ ctx, data }: EggsDaycareSubTabProps) {
 
                       <div className="space-y-2">
                         <div className="flex items-center gap-1.5">
+                          {!isLiveNonMaster && (
+                            <>
+                              <button
+                                type="button"
+                                disabled={eggBusy || egg.daysRemaining <= 0}
+                                onClick={() =>
+                                  void handleAdjustEggDays(egg.id, -1)
+                                }
+                                title="Riduci di 1 giorno"
+                                className="pr-btn-secondary font-mono-num min-h-8 px-2 py-1 text-xs"
+                              >
+                                -1g
+                              </button>
+                              <button
+                                type="button"
+                                disabled={eggBusy || egg.daysRemaining >= 60}
+                                onClick={() =>
+                                  void handleAdjustEggDays(egg.id, 1)
+                                }
+                                title="Aggiungi 1 giorno"
+                                className="pr-btn-secondary font-mono-num min-h-8 px-2 py-1 text-xs"
+                              >
+                                +1g
+                              </button>
+                            </>
+                          )}
                           <button
                             type="button"
-                            disabled={eggBusy || egg.daysRemaining <= 0}
-                            onClick={() => void handleAdjustEggDays(egg.id, -1)}
-                            title="Riduci di 1 giorno"
-                            className="pr-btn-secondary font-mono-num min-h-8 px-2 py-1 text-xs"
-                          >
-                            -1g
-                          </button>
-                          <button
-                            type="button"
-                            disabled={eggBusy || egg.daysRemaining >= 60}
-                            onClick={() => void handleAdjustEggDays(egg.id, 1)}
-                            title="Aggiungi 1 giorno"
-                            className="pr-btn-secondary font-mono-num min-h-8 px-2 py-1 text-xs"
-                          >
-                            +1g
-                          </button>
-                          <button
-                            type="button"
-                            disabled={eggBusy}
+                            disabled={eggBusy || isHatchBlocked}
                             onClick={() => handleStartHatchEgg(egg)}
-                            className={`inline-flex min-h-8 flex-1 items-center justify-center gap-1 rounded-lg px-2.5 text-xs font-bold transition-colors disabled:opacity-40 ${
-                              isReady
+                            className={`inline-flex min-h-8 flex-1 items-center justify-center gap-1 rounded-lg px-2.5 text-xs font-bold transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
+                              isReady && !isMysteryBlocked
                                 ? 'bg-amber-400 text-slate-950 hover:bg-amber-300'
                                 : 'border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/15 text-[var(--pr-accent-gold)] hover:bg-[var(--pr-accent-gold)]/25'
                             }`}
                             title={
-                              isReady
-                                ? 'Schiudi l’uovo in Squadra o Box PC'
-                                : 'Override narrativo: schiudi subito l’uovo'
+                              isMysteryBlocked
+                                ? 'Specie misteriosa: il Master deve assegnare la specie prima della schiusa'
+                                : isLiveNonMaster && !isReady
+                                  ? 'L’uovo sarà pronto alla schiusa quando raggiungerà 0 giorni rimanenti'
+                                  : isReady
+                                    ? 'Schiudi l’uovo in Squadra o Box PC'
+                                    : 'Override narrativo: schiudi subito l’uovo'
                             }
                           >
                             <span aria-hidden="true">🐣</span>

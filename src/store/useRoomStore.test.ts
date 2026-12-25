@@ -2251,5 +2251,196 @@ describe('useRoomStore hydration gate on offline reload', () => {
     expect(useRoomStore.getState().roomCode).toBe('SNAP-9202');
     expect(useGameStore.getState().liveBackup).not.toBeNull();
   });
+
+  it('blocks non-Master hitResolved unlock patches in updateRoomLiveBattle while allowing Master unlocks and normal new-turn resets', async () => {
+    const doc = makeRoomDoc('BATTLE-GUARD', 'player-1');
+    doc.liveBattle = {
+      ...doc.liveBattle,
+      selectedMoveId: 'tackle',
+      accuracyResult: {
+        hit: true,
+        netSuccesses: 2,
+        isCriticalHit: false,
+        isCriticalFailure: false,
+        confusionSelfDamage: 0,
+        summaryText: 'Colpo a segno',
+      } as unknown as NonNullable<typeof doc.liveBattle.accuracyResult>,
+      damageApplied: true,
+      effectsApplied: true,
+      hitResolved: true,
+    };
+
+    useRoomStore.setState({
+      status: 'connected',
+      roomCode: 'BATTLE-GUARD',
+      role: 'player',
+      playerId: 'player-1',
+      roomDoc: doc,
+      errorMessage: null,
+    });
+
+    // 1. Non-Master attempting to unlock an already resolved hit is blocked
+    await useRoomStore.getState().updateRoomLiveBattle({
+      hitResolved: false,
+      damageApplied: false,
+      effectsApplied: false,
+    });
+    expect(firestoreMocks.runTransaction).not.toHaveBeenCalled();
+    expect(useRoomStore.getState().errorMessage).toBe(
+      'Azione consentita solo al Master della stanza.',
+    );
+
+    // 2. Non-Master normal new-turn reset (accuracyResult: null) is allowed
+    const txUpdateTurn = vi.fn();
+    firestoreMocks.runTransaction.mockImplementationOnce(
+      async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) =>
+        cb({
+          get: async () => ({ exists: () => true, data: () => doc }),
+          update: txUpdateTurn,
+        }),
+    );
+    await useRoomStore.getState().updateRoomLiveBattle({
+      accuracyResult: null,
+      reactionResult: null,
+      damageResult: null,
+      damageApplied: false,
+      effectsApplied: false,
+      hitResolved: false,
+    });
+    expect(txUpdateTurn).toHaveBeenCalledTimes(1);
+
+    // 3. Master attempting to unlock an already resolved hit is allowed
+    useRoomStore.setState({
+      role: 'master',
+      playerId: 'host-1',
+      errorMessage: null,
+    });
+    const txUpdateMaster = vi.fn();
+    firestoreMocks.runTransaction.mockImplementationOnce(
+      async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) =>
+        cb({
+          get: async () => ({ exists: () => true, data: () => doc }),
+          update: txUpdateMaster,
+        }),
+    );
+    await useRoomStore.getState().updateRoomLiveBattle({
+      hitResolved: false,
+      damageApplied: false,
+      effectsApplied: false,
+    });
+    expect(txUpdateMaster).toHaveBeenCalledTimes(1);
+    expect(useRoomStore.getState().errorMessage).toBeNull();
+  });
+
+  it('enforces Live Room role guards on addRoomEgg, adjustRoomEggDays, and hatchRoomEgg in useRoomStore', async () => {
+    const doc = makeRoomDoc('EGG-STORE', 'player-1');
+    doc.arena.lockManualPokedexAdd = true;
+    doc.players['player-1'].eggs = [
+      {
+        id: 'egg-unready',
+        label: 'Uovo di Bulbasaur',
+        speciesId: 'bulbasaur',
+        totalDays: 5,
+        daysRemaining: 2,
+        createdAt: 1000,
+      },
+      {
+        id: 'egg-ready',
+        label: 'Uovo Pronto',
+        speciesId: 'bulbasaur',
+        totalDays: 5,
+        daysRemaining: 0,
+        createdAt: 1000,
+      },
+    ];
+
+    const bulbasaur = {
+      id: 'bulbasaur',
+      dexNumber: 1,
+      name: 'Bulbasaur',
+      types: ['Grass', 'Poison'] as ['Grass', 'Poison'],
+      baseHp: 4,
+      suggestedRank: 'starter' as const,
+      evolutiveStage: 'First' as const,
+      evolutionInfoIt: 'Evolve in Ivysaur',
+      heightM: 0.7,
+      weightKg: 6.9,
+      attributes: {
+        strength: { min: 2, max: 4 },
+        dexterity: { min: 2, max: 4 },
+        vitality: { min: 2, max: 4 },
+        special: { min: 2, max: 5 },
+        insight: { min: 2, max: 5 },
+      },
+      abilities: ['Overgrow'],
+      descriptionIt: 'Pokémon Seme',
+      learnset: [],
+    };
+
+    useRoomStore.setState({
+      status: 'connected',
+      roomCode: 'EGG-STORE',
+      role: 'player',
+      playerId: 'player-1',
+      roomDoc: doc,
+      errorMessage: null,
+    });
+
+    // Non-Master blocked from adding egg when lockManualPokedexAdd is true
+    const blockedAdd = await useRoomStore
+      .getState()
+      .addRoomEgg('player-1', { label: 'Uovo Illegale', totalDays: 3 });
+    expect(blockedAdd).toBeNull();
+    expect(firestoreMocks.runTransaction).not.toHaveBeenCalled();
+
+    // Non-Master blocked from adjusting egg days
+    const blockedAdjust = await useRoomStore
+      .getState()
+      .adjustRoomEggDays('player-1', 'egg-unready', -1);
+    expect(blockedAdjust.ok).toBe(false);
+    expect(firestoreMocks.runTransaction).not.toHaveBeenCalled();
+
+    // Non-Master blocked from force-hatching unready egg
+    const blockedHatch = await useRoomStore
+      .getState()
+      .hatchRoomEgg('player-1', 'egg-unready', bulbasaur);
+    expect(blockedHatch.ok).toBe(false);
+    expect(firestoreMocks.runTransaction).not.toHaveBeenCalled();
+
+    // Non-Master allowed to hatch ready egg with assigned species
+    const txUpdateReady = vi.fn();
+    firestoreMocks.runTransaction.mockImplementationOnce(
+      async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) =>
+        cb({
+          get: async () => ({ exists: () => true, data: () => doc }),
+          update: txUpdateReady,
+        }),
+    );
+    const allowedHatch = await useRoomStore
+      .getState()
+      .hatchRoomEgg('player-1', 'egg-ready', bulbasaur);
+    expect(allowedHatch.ok).toBe(true);
+    expect(txUpdateReady).toHaveBeenCalledTimes(1);
+
+    // Master allowed to adjust egg days
+    useRoomStore.setState({
+      role: 'master',
+      playerId: 'host-1',
+      errorMessage: null,
+    });
+    const txUpdateMasterAdj = vi.fn();
+    firestoreMocks.runTransaction.mockImplementationOnce(
+      async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) =>
+        cb({
+          get: async () => ({ exists: () => true, data: () => doc }),
+          update: txUpdateMasterAdj,
+        }),
+    );
+    const masterAdjust = await useRoomStore
+      .getState()
+      .adjustRoomEggDays('player-1', 'egg-unready', -1);
+    expect(masterAdjust.ok).toBe(true);
+    expect(txUpdateMasterAdj).toHaveBeenCalledTimes(1);
+  });
 });
 

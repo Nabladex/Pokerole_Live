@@ -147,6 +147,7 @@ import {
   ANONYMOUS_AUTH_UNAVAILABLE_ERROR,
   HOST_AUTH_MISMATCH_WARNING,
   MASTER_NAME_RESERVED_ERROR,
+  addRoomEggTransaction,
   adjustRoomEggDaysTransaction,
   advanceRoomRoundTransaction,
   applyRoomMedicineTransaction,
@@ -156,6 +157,7 @@ import {
   createLiveRoom,
   deriveAuthoritativeRoomRole,
   hasHostAuthUidMismatch,
+  hatchRoomEggTransaction,
   rollRoomContestAppealTransaction,
   setRoomActiveContestTransaction,
   swapRoomCombatantsTransaction,
@@ -10184,6 +10186,309 @@ describe('Corebook v3.0 [p. 93-94] — Room weather overwrite guards in combat &
     });
     expect(overridden.applied).toBe(true);
     expect(overridden.nextWeather).toBe('rain');
+  });
+});
+
+describe('Live Room egg actor-role guards (progression & transactions)', () => {
+  const bulbasaurSpecies: PokemonSpecies = {
+    id: 'bulbasaur',
+    dexNumber: 1,
+    name: 'Bulbasaur',
+    types: ['Grass', 'Poison'],
+    baseHp: 4,
+    suggestedRank: 'starter',
+    evolutiveStage: 'First',
+    evolutionInfoIt: 'Evolve in Ivysaur',
+    heightM: 0.7,
+    weightKg: 6.9,
+    attributes: {
+      strength: { min: 2, max: 4 },
+      dexterity: { min: 2, max: 4 },
+      vitality: { min: 2, max: 4 },
+      special: { min: 2, max: 5 },
+      insight: { min: 2, max: 5 },
+    },
+    abilities: ['Overgrow'],
+    descriptionIt: 'Pokémon Seme',
+    learnset: [],
+  };
+
+  const charmanderSpecies: PokemonSpecies = {
+    ...bulbasaurSpecies,
+    id: 'charmander',
+    dexNumber: 4,
+    name: 'Charmander',
+    types: ['Fire'],
+    abilities: ['Blaze'],
+  };
+
+  function makeRoleGuardEggRoom(lockManualPokedexAdd: boolean): RoomDocument {
+    const doc = buildFreshRoomDocument({
+      roomCode: 'EGG-GUARD',
+      hostId: 'host-1',
+      masterUid: 'host-uid',
+      trainerName: 'Master',
+      trainerRank: 'starter',
+      defenseMode: 'videogame',
+      patchId: 'init-host',
+      now: 1000,
+    });
+    doc.arena.lockManualPokedexAdd = lockManualPokedexAdd;
+    doc.players['player-2'] = {
+      ...doc.players['host-1'],
+      playerId: 'player-2',
+      trainerName: 'Misty',
+      role: 'player',
+      eggs: [
+        {
+          id: 'egg-unready',
+          label: 'Uovo di Bulbasaur',
+          speciesId: 'bulbasaur',
+          totalDays: 5,
+          daysRemaining: 2,
+          createdAt: 1000,
+        },
+        {
+          id: 'egg-ready-assigned',
+          label: 'Uovo Pronto Bulbasaur',
+          speciesId: 'bulbasaur',
+          totalDays: 5,
+          daysRemaining: 0,
+          createdAt: 1000,
+        },
+        {
+          id: 'egg-ready-mystery',
+          label: 'Uovo Misterioso Pronto',
+          totalDays: 5,
+          daysRemaining: 0,
+          createdAt: 1000,
+        },
+      ],
+      lastPatchId: 'init-p2',
+    };
+    return doc;
+  }
+
+  it('applyAddEggInRoomDoc e addRoomEggTransaction bloccano player se lockManualPokedexAdd è attivo ma consentono Master e stanza sbloccata', async () => {
+    const lockedRoom = makeRoleGuardEggRoom(true);
+    const unlockedRoom = makeRoleGuardEggRoom(false);
+
+    const playerBlocked = applyAddEggInRoomDoc(
+      lockedRoom,
+      'player-2',
+      { label: 'Uovo Illegale', speciesId: 'bulbasaur', totalDays: 3 },
+      'p-add-1',
+      2000,
+      'player',
+    );
+    expect(playerBlocked.ok).toBe(false);
+    expect(playerBlocked.reason).toBeTruthy();
+    expect(playerBlocked.firestoreFields).toBeUndefined();
+
+    const masterAllowed = applyAddEggInRoomDoc(
+      lockedRoom,
+      'player-2',
+      { label: 'Uovo Regalo Master', speciesId: 'bulbasaur', totalDays: 3 },
+      'p-add-2',
+      2001,
+      'master',
+    );
+    expect(masterAllowed.ok).toBe(true);
+    expect(masterAllowed.egg?.label).toBe('Uovo Regalo Master');
+
+    const playerUnlockedAllowed = applyAddEggInRoomDoc(
+      unlockedRoom,
+      'player-2',
+      { label: 'Uovo Libero', totalDays: 4 },
+      'p-add-3',
+      2002,
+      'player',
+    );
+    expect(playerUnlockedAllowed.ok).toBe(true);
+
+    const txUpdate = vi.fn();
+    firestoreMocks.runTransaction.mockImplementationOnce(async (_db, callback) =>
+      callback({
+        get: async () => ({ exists: () => true, data: () => lockedRoom }),
+        update: txUpdate,
+      }),
+    );
+    const txBlocked = await addRoomEggTransaction(
+      'EGG-GUARD',
+      'player-2',
+      { label: 'Uovo Illegale TX', totalDays: 2 },
+      'p-add-tx',
+      'player',
+    );
+    expect(txBlocked).toBeNull();
+    expect(txUpdate).not.toHaveBeenCalled();
+  });
+
+  it('applyAdjustEggDaysInRoomDoc e adjustRoomEggDaysTransaction bloccano sempre player e consentono Master', async () => {
+    const unlockedRoom = makeRoleGuardEggRoom(false);
+
+    const playerRes = applyAdjustEggDaysInRoomDoc(
+      unlockedRoom,
+      'player-2',
+      'egg-unready',
+      -1,
+      'p-adj-1',
+      3000,
+      'player',
+    );
+    expect(playerRes.ok).toBe(false);
+    expect(playerRes.reason).toBeTruthy();
+    expect(playerRes.firestoreFields).toBeUndefined();
+
+    const masterRes = applyAdjustEggDaysInRoomDoc(
+      unlockedRoom,
+      'player-2',
+      'egg-unready',
+      -1,
+      'p-adj-2',
+      3001,
+      'master',
+    );
+    expect(masterRes.ok).toBe(true);
+    expect(masterRes.egg?.daysRemaining).toBe(1);
+
+    const txUpdate = vi.fn();
+    firestoreMocks.runTransaction.mockImplementationOnce(async (_db, callback) =>
+      callback({
+        get: async () => ({ exists: () => true, data: () => unlockedRoom }),
+        update: txUpdate,
+      }),
+    );
+    const txBlocked = await adjustRoomEggDaysTransaction(
+      'EGG-GUARD',
+      'player-2',
+      'egg-unready',
+      -1,
+      'p-adj-tx',
+      'player',
+    );
+    expect(txBlocked.ok).toBe(false);
+    expect(txUpdate).not.toHaveBeenCalled();
+  });
+
+  it('applyHatchEggInRoomDoc e hatchRoomEggTransaction bloccano schiusa anticipata o misteriosa bloccata per player, ma consentono uova pronte e override Master', async () => {
+    const lockedRoom = makeRoleGuardEggRoom(true);
+    const unlockedRoom = makeRoleGuardEggRoom(false);
+
+    // Non-Master cannot hatch egg with daysRemaining > 0
+    const unreadyBlocked = applyHatchEggInRoomDoc(
+      unlockedRoom,
+      'player-2',
+      'egg-unready',
+      bulbasaurSpecies,
+      {},
+      'p-h-1',
+      4000,
+      'player',
+    );
+    expect(unreadyBlocked.ok).toBe(false);
+    expect(unreadyBlocked.firestoreFields).toBeUndefined();
+
+    // Non-Master cannot pick open species for mystery egg when lockManualPokedexAdd is true
+    const mysteryLockedBlocked = applyHatchEggInRoomDoc(
+      lockedRoom,
+      'player-2',
+      'egg-ready-mystery',
+      charmanderSpecies,
+      {},
+      'p-h-2',
+      4001,
+      'player',
+    );
+    expect(mysteryLockedBlocked.ok).toBe(false);
+    expect(mysteryLockedBlocked.firestoreFields).toBeUndefined();
+
+    // Non-Master cannot substitute another species for an assigned egg
+    const mismatchBlocked = applyHatchEggInRoomDoc(
+      lockedRoom,
+      'player-2',
+      'egg-ready-assigned',
+      charmanderSpecies,
+      {},
+      'p-h-3',
+      4002,
+      'player',
+    );
+    expect(mismatchBlocked.ok).toBe(false);
+    expect(mismatchBlocked.firestoreFields).toBeUndefined();
+
+    // Non-Master CAN hatch ready assigned egg even when lockManualPokedexAdd is true
+    const readyAssignedAllowed = applyHatchEggInRoomDoc(
+      lockedRoom,
+      'player-2',
+      'egg-ready-assigned',
+      bulbasaurSpecies,
+      {},
+      'p-h-4',
+      4003,
+      'player',
+    );
+    expect(readyAssignedAllowed.ok).toBe(true);
+    expect(readyAssignedAllowed.hatchedPokemon?.speciesId).toBe('bulbasaur');
+
+    // Non-Master CAN hatch ready mystery egg when lockManualPokedexAdd is false
+    const readyMysteryUnlocked = applyHatchEggInRoomDoc(
+      unlockedRoom,
+      'player-2',
+      'egg-ready-mystery',
+      charmanderSpecies,
+      {},
+      'p-h-5',
+      4004,
+      'player',
+    );
+    expect(readyMysteryUnlocked.ok).toBe(true);
+    expect(readyMysteryUnlocked.hatchedPokemon?.speciesId).toBe('charmander');
+
+    // Master CAN force-hatch unready egg and mystery egg even when lockManualPokedexAdd is true
+    const masterOverrideUnready = applyHatchEggInRoomDoc(
+      lockedRoom,
+      'player-2',
+      'egg-unready',
+      bulbasaurSpecies,
+      {},
+      'p-h-6',
+      4005,
+      'master',
+    );
+    expect(masterOverrideUnready.ok).toBe(true);
+
+    const masterOverrideMystery = applyHatchEggInRoomDoc(
+      lockedRoom,
+      'player-2',
+      'egg-ready-mystery',
+      charmanderSpecies,
+      {},
+      'p-h-7',
+      4006,
+      'master',
+    );
+    expect(masterOverrideMystery.ok).toBe(true);
+
+    // Transaction wrapper rejects unauthorized player hatch without writing
+    const txUpdate = vi.fn();
+    firestoreMocks.runTransaction.mockImplementationOnce(async (_db, callback) =>
+      callback({
+        get: async () => ({ exists: () => true, data: () => lockedRoom }),
+        update: txUpdate,
+      }),
+    );
+    const txBlocked = await hatchRoomEggTransaction(
+      'EGG-GUARD',
+      'player-2',
+      'egg-unready',
+      bulbasaurSpecies,
+      {},
+      'p-h-tx',
+      'player',
+    );
+    expect(txBlocked.ok).toBe(false);
+    expect(txUpdate).not.toHaveBeenCalled();
   });
 });
 

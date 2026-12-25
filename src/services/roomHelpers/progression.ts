@@ -54,6 +54,7 @@ import {
   stripUndefined,
   type RoomDocument,
   type RoomManualNewDayReport,
+  type RoomRole,
 } from './shared';
 
 export interface RoomVitaminPayload {
@@ -988,14 +989,23 @@ export function applyAddEggInRoomDoc(
   input: { speciesId?: string; label: string; totalDays?: number; notes?: string },
   patchId: string = generatePatchId(),
   now: number = Date.now(),
+  actorRole: RoomRole = 'master',
 ): {
   ok: boolean;
   egg?: PokemonEgg;
+  reason?: string;
   firestoreFields?: Record<string, unknown>;
 } {
   const normalized = normalizeRoomDocument(roomDoc);
+  if (actorRole !== 'master' && normalized.arena.lockManualPokedexAdd) {
+    return {
+      ok: false,
+      reason:
+        'Aggiunta manuale di uova bloccata dal Master in questa Stanza Live.',
+    };
+  }
   const entry = normalized.players[targetPlayerId];
-  if (!entry) return { ok: false };
+  if (!entry) return { ok: false, reason: 'Giocatore non trovato nella stanza.' };
   const egg = createPokemonEgg({ ...input, now });
   const nextEggs = [...(entry.eggs ?? []), egg];
   return {
@@ -1047,12 +1057,20 @@ export function applyAdjustEggDaysInRoomDoc(
   delta: number,
   patchId: string = generatePatchId(),
   now: number = Date.now(),
+  actorRole: RoomRole = 'master',
 ): {
   ok: boolean;
   egg?: PokemonEgg;
   reason?: string;
   firestoreFields?: Record<string, unknown>;
 } {
+  if (actorRole !== 'master') {
+    return {
+      ok: false,
+      reason:
+        'Solo il Master può modificare manualmente i giorni di incubazione.',
+    };
+  }
   if (!Number.isFinite(delta)) {
     return { ok: false, reason: 'Variazione giorni non valida.' };
   }
@@ -1096,6 +1114,7 @@ export function applyHatchEggInRoomDoc(
   movesMap?: Record<string, MoveData>,
   patchId: string = generatePatchId(),
   now: number = Date.now(),
+  actorRole: RoomRole = 'master',
 ): {
   ok: boolean;
   reason?: string;
@@ -1108,6 +1127,30 @@ export function applyHatchEggInRoomDoc(
   if (!entry) return { ok: false, reason: 'Giocatore non trovato nella stanza.' };
   const egg = (entry.eggs ?? []).find((e) => e.id === eggId);
   if (!egg) return { ok: false, reason: 'Uovo non trovato.' };
+
+  if (actorRole !== 'master') {
+    if (egg.daysRemaining > 0) {
+      return {
+        ok: false,
+        reason:
+          'L’uovo non è ancora pronto alla schiusa (attendi 0 giorni rimanenti).',
+      };
+    }
+    if (!egg.speciesId && normalized.arena.lockManualPokedexAdd) {
+      return {
+        ok: false,
+        reason:
+          'Specie dell’uovo bloccata dal Master: impossibile scegliere liberamente la specie alla schiusa.',
+      };
+    }
+    if (egg.speciesId && egg.speciesId !== species.id) {
+      return {
+        ok: false,
+        reason:
+          'La specie scelta non corrisponde alla specie assegnata all’uovo.',
+      };
+    }
+  }
 
   const hatched = buildHatchedPokemonFromEgg(egg, species, {
     defenseMode: normalized.defenseMode,
