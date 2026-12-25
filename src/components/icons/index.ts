@@ -1,17 +1,9 @@
-export { TypeIcon, type TypeIconProps } from './TypeIcon';
-export { RankIcon, type RankIconProps } from './RankIcon';
-export { MoveCategoryIcon, type MoveCategoryIconProps } from './MoveCategoryIcon';
-export {
-  MoveTargetIcon,
-  MoveEffectIcon,
-  type MoveTargetIconProps,
-  type MoveEffectIconProps,
-} from './MoveEffectIcon';
-export { StatusIcon, type StatusIconProps } from './StatusIcon';
-export {
-  ContestCategoryIcon,
-  type ContestCategoryIconProps,
-} from './ContestCategoryIcon';
+export { TypeIcon } from './TypeIcon';
+export { RankIcon } from './RankIcon';
+export { MoveCategoryIcon } from './MoveCategoryIcon';
+export { MoveTargetIcon, MoveEffectIcon } from './MoveEffectIcon';
+export { StatusIcon } from './StatusIcon';
+export { ContestCategoryIcon } from './ContestCategoryIcon';
 export {
   StatDots,
   D6SuccessIcon,
@@ -20,20 +12,9 @@ export {
   WillShieldIcon,
   GymBadgeIcon,
   ContestRibbonIcon,
-  type StatDotsProps,
 } from './CorebookSymbols';
 export {
   COREBOOK_TYPE_COLORS,
-  COREBOOK_CONTEST_COLORS,
   getContrastTextForHex,
-  normalizePokemonType,
-  normalizeMoveCategory,
   normalizeMoveTargetId,
-  normalizeContestCategory,
-  normalizeStatusId,
-  normalizeRankId,
-  type IconBaseProps,
-  type CanonicalStatusIconId,
-  type CorebookMoveTargetId,
-  type CorebookMoveEffectId,
 } from './iconTypes';

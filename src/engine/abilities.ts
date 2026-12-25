@@ -21,7 +21,7 @@ import { canOverwriteWeather } from './weather';
  * and common English synonyms to the canonical IDs checked by the combat/ranks engine.
  * Preserves full backwards compatibility with English IDs used in tests and older saves.
  */
-export const ABILITY_ID_ALIASES: Record<string, string> = {
+const ABILITY_ID_ALIASES: Record<string, string> = {
   // 46 combat.ts abilities whose dataset slugs are in Italian
   adattabilita: 'adaptability',
   insettocchi: 'compound-eyes',
@@ -434,7 +434,7 @@ export function isImmuneToIntimidate(source?: AbilitySource): boolean {
 /**
  * Abilities that cannot be copied by Traccia / Trace.
  */
-export const NON_TRACEABLE_ABILITIES: ReadonlySet<string> = new Set([
+const NON_TRACEABLE_ABILITIES: ReadonlySet<string> = new Set([
   'accendilotta',
   'fantasmanto',
   'gelofaccia',
@@ -448,7 +448,7 @@ export const NON_TRACEABLE_ABILITIES: ReadonlySet<string> = new Set([
   'motore-adronico',
 ]);
 
-export function canCopyAbilityWithTrace(abilityId?: string): boolean {
+function canCopyAbilityWithTrace(abilityId?: string): boolean {
   const norm = normalizeAbilityId(abilityId);
   if (!norm) return false;
   return !NON_TRACEABLE_ABILITIES.has(norm);
@@ -1312,7 +1312,7 @@ export function checkStatusImmunityByAbility(
 // Famiglia B.4 — Reactive Shields, Stance Change & Emergency Exit
 // =============================================================================
 
-export const ICE_FACE_MAX_HP = 2;
+const ICE_FACE_MAX_HP = 2;
 
 /**
  * Corebook v3.0 [p. 565, 571]: Macroforza (huge-power) and Forzapura (pure-power)

@@ -106,26 +106,10 @@ export function isImmuneToStatus(
   statusId: StatusAilmentId,
   activeTransform?: ActiveTransformation,
 ): boolean {
-  const effectiveTypes = getEffectiveStatusTypes(species, activeTransform);
-  if (
-    (statusId === 'burn1' || statusId === 'burn2' || statusId === 'burn3') &&
-    effectiveTypes.includes('Fire')
-  ) {
-    return true;
-  }
-  if (statusId === 'paralysis' && effectiveTypes.includes('Electric')) {
-    return true;
-  }
-  if (
-    (statusId === 'poison' || statusId === 'badlyPoisoned') &&
-    (effectiveTypes.includes('Poison') || effectiveTypes.includes('Steel'))
-  ) {
-    return true;
-  }
-  if (statusId === 'frozen' && effectiveTypes.includes('Ice')) {
-    return true;
-  }
-  return false;
+  return isTargetImmuneToStatusByType(
+    getEffectiveStatusTypes(species, activeTransform),
+    statusId,
+  );
 }
 
 function getInflictionDamage(statusId: StatusAilmentId): number {

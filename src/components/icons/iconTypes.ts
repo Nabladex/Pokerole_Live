@@ -271,12 +271,3 @@ export function getContrastTextForHex(hex: string): '#FFFFFF' | '#111110' {
     (luminance + 0.05) / (WCAG_DARK_INK_LUMINANCE + 0.05);
   return contrastWithWhite >= contrastWithDark ? WCAG_LIGHT_INK : WCAG_DARK_INK;
 }
-
-/** Palette delle 5 Categorie Sociali / Gare calibrata su Corebook 3.0 pag. 24 */
-export const COREBOOK_CONTEST_COLORS: Record<ContestCategory, string> = {
-  tough: '#d8b428',
-  cool: '#e07b3c',
-  beauty: '#5b82ba',
-  cute: '#dc85ab',
-  clever: '#56aa56',
-};

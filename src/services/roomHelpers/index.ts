@@ -1,7 +1,6 @@
-// Public API barrel for roomHelpers — preserves 100% of original exports.
+// Public API barrel for roomHelpers.
 export {
   DEFAULT_MASTER_BATTLE_OPTIONS,
-  MAX_ACTIVE_TEAM_SIZE,
   ARENA_DEPLOYED_GUARD_ERROR,
   DEFAULT_ROOM_PLAYER_MONEY,
   MAX_ROOM_PLAYER_MONEY,
@@ -28,13 +27,10 @@ export type {
   RoomConnectionStatus,
   RoomPlayerTrainerSheet,
   RoomPlayerEntry,
-  InitiativeEntry,
   RoomThrowRollResult,
   RoomLiveBattleState,
-  RoomManualNewDayReport,
   RoomDocument,
   RoomCombatant,
-  PendingReactionExtendedChoice,
   RoomNameConflict,
 } from './shared';
 export {
@@ -65,7 +61,6 @@ export {
 } from './normalize';
 export {
   createMasterActionRequest,
-  isMasterRequestTargeting,
   isMasterRequestPendingFor,
   completeMasterActionRequest,
   formatMasterRequestLog,
@@ -76,9 +71,6 @@ export {
   formatPendingReactionPromptLog,
   formatPendingReactionResolutionLog,
   formatTurnTrackerLog,
-} from './requests';
-export type {
-  CreatePendingReactionPromptInput,
 } from './requests';
 export {
   addCaughtOrObtainedPokemonToLists,
@@ -105,9 +97,7 @@ export {
 export type {
   CaughtPokemonDestination,
   ClaimCapturedWildOptions,
-  ApplyClaimCapturedWildResult,
   GiftPokemonDestination,
-  ApplyGiftPokemonResult,
 } from './players';
 export {
   applyVitaminInRoomDoc,
@@ -145,10 +135,8 @@ export {
 } from './masterEdit';
 export type {
   MasterPlayerPokemonLocation,
-  MasterPlayerPokemonAtomicOps,
   MasterPlayerPokemonPatch,
   MasterMovePlayerPokemonOptions,
-  ApplyMasterPlayerEditResult,
   MasterPlayerTrainerPatch,
 } from './masterEdit';
 export {
@@ -173,8 +161,6 @@ export {
   applyClearPendingReactionBatchInRoomDoc,
 } from './combatReactions';
 export type {
-  CreatePendingReactionBatchTarget,
-  CreatePendingReactionBatchInput,
   ResolvePendingReactionByIdInput,
 } from './combatReactions';
 export {
@@ -194,7 +180,6 @@ export type {
   CombatHitResolutionPayload,
   DeployNpcReplacementPayload,
   CompleteBattleWithRewardsPayload,
-  EndOfRoundTickResult,
   MultiTargetResolutionEntry,
   MultiTargetCombatHitPayload,
   MultiKoReplacementEntry,
@@ -260,14 +245,10 @@ export {
   applyGuardedPlayerPingMutation,
   MapAuthorizationError,
   assertMasterMapActor,
-  assertTokenOwnershipActor,
 } from './map';
 export type {
   MapSceneMetadataPatch,
   MapTokenPatch,
-  MapFogSceneSlice,
-  ActiveTurnDisplay,
-  GuardedPlayerTokenMutationResult,
   MapMutationActor,
 } from './map';
 

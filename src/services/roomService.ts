@@ -220,7 +220,7 @@ export interface RoomPlayersSnapshotEvent {
   hasPendingWrites: boolean;
 }
 
-export function getRoomPlayersCollectionRef(
+function getRoomPlayersCollectionRef(
   roomCode: string,
 ): CollectionReference<DocumentData> {
   return collection(
@@ -231,7 +231,7 @@ export function getRoomPlayersCollectionRef(
   );
 }
 
-export function getRoomPlayerDocRef(
+function getRoomPlayerDocRef(
   roomCode: string,
   playerId: string,
 ): DocumentReference<DocumentData> {
@@ -244,7 +244,7 @@ export function getRoomPlayerDocRef(
   );
 }
 
-export function getRoomIntentsCollectionRef(
+function getRoomIntentsCollectionRef(
   roomCode: string,
 ): CollectionReference<DocumentData> {
   return collection(
@@ -255,7 +255,7 @@ export function getRoomIntentsCollectionRef(
   );
 }
 
-export function getRoomIntentDocRef(
+function getRoomIntentDocRef(
   roomCode: string,
   intentId: string,
 ): DocumentReference<DocumentData> {
@@ -4123,7 +4123,7 @@ export function subscribeToRoomIntents(
   );
 }
 
-export async function updateRoomIntentStatus(
+async function updateRoomIntentStatus(
   roomCode: string,
   intentId: string,
   status: Exclude<RoomIntentStatus, 'pending'>,

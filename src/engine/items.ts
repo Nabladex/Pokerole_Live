@@ -12,14 +12,6 @@ import type {
   Trainer,
 } from '../types';
 
-export const DEFAULT_TRAINER_INVENTORY: Record<string, number> = {
-  'poke-ball': 5,
-  pozione: 2,
-  antidoto: 1,
-  antiparalisi: 1,
-  'cibo-pokemon': 2,
-};
-
 export const ITEM_CATEGORY_LABELS_IT: Record<ItemCategory, string> = {
   pokeball: 'Poké Ball',
   healing: 'Cure PS',
@@ -233,16 +225,15 @@ export interface UseItemResult {
   warningIt?: string;
 }
 
-export const VITAMIN_DURATION_DAYS = 30;
-export const VITAMIN_HP_BONUS_AMOUNT = 2;
-export const VITAMIN_WILL_BONUS_AMOUNT = 2;
+const VITAMIN_DURATION_DAYS = 30;
+const VITAMIN_HP_BONUS_AMOUNT = 2;
+const VITAMIN_WILL_BONUS_AMOUNT = 2;
 export const MAX_VITAMIN_BOOST_PER_ATTRIBUTE = 1;
-export const MAX_VITAMIN_HP_BONUS = 1;
-export const MAX_DISTINCT_VITAMINS_PER_POKEMON = 7;
+const MAX_DISTINCT_VITAMINS_PER_POKEMON = 7;
 export const MAX_TOTAL_VITAMINS_PER_POKEMON = MAX_DISTINCT_VITAMINS_PER_POKEMON;
 export const MAX_RARE_CANDY_PER_POKEMON = 1;
-export const MAX_BATTLE_HEAL_PER_ROUND = 3;
-export const POTION_UNITS_PER_LETHAL_DAMAGE = 2;
+const MAX_BATTLE_HEAL_PER_ROUND = 3;
+const POTION_UNITS_PER_LETHAL_DAMAGE = 2;
 
 const BATTLE_HEAL_CAP_EXEMPT_IDS = new Set([
   'cura-completa',

@@ -306,7 +306,7 @@ export function getFoesOf(
 /**
  * Returns the soft maxTargets guideline for a given Pokérole Rank.
  */
-export function getRankMaxTargets(rank: RankId): number {
+function getRankMaxTargets(rank: RankId): number {
   const cfg = RANK_CONFIGS[rank];
   return cfg ? cfg.maxTargets : 1;
 }

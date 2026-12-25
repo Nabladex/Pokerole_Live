@@ -136,7 +136,7 @@ export const TRAINER_ATTR_LABELS_IT: Record<
   will: 'Volontà',
 };
 
-export const DEFAULT_TRAINER_MILESTONES: TrainerMilestone[] = [
+const DEFAULT_TRAINER_MILESTONES: TrainerMilestone[] = [
   { id: 'ms-friend', label: 'Stringi amicizia con un Pokémon', completed: true },
   { id: 'ms-first-catch', label: 'Cattura il tuo primo Pokémon selvatico', completed: false },
   { id: 'ms-first-badge', label: 'Vinci la tua prima Medaglia in Palestra', completed: false },

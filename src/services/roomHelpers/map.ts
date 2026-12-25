@@ -725,7 +725,7 @@ export function assertMasterMapActor(actor?: MapMutationActor): void {
   }
 }
 
-export function assertTokenOwnershipActor(
+function assertTokenOwnershipActor(
   actor: MapMutationActor | undefined,
   ownerPlayerId: string | null | undefined,
   actionMessage = 'Puoi modificare solo i tuoi token sulla mappa.',
