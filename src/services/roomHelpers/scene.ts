@@ -217,6 +217,22 @@ export interface LiveRoomCampaignSnapshot {
   };
 }
 
+const DANGEROUS_PLAYER_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+function isSafePlayerKey(key: string): boolean {
+  return (
+    typeof key === 'string' &&
+    key.trim().length > 0 &&
+    !DANGEROUS_PLAYER_KEYS.has(key)
+  );
+}
+
+function stripPlayerAuthUid(entry: RoomPlayerEntry): RoomPlayerEntry {
+  const sanitized: RoomPlayerEntry = { ...entry };
+  delete sanitized.authUid;
+  return sanitized;
+}
+
 export function exportLiveRoomSnapshotJson(room: RoomDocument): string {
   const normalized = normalizeRoomDocument(room);
   const arenaWithNestedOpts = normalized.arena as ArenaState & {
@@ -228,13 +244,18 @@ export function exportLiveRoomSnapshotJson(room: RoomDocument): string {
       ? arenaWithNestedOpts.masterBattleOptions
       : {}),
   });
+  const exportedPlayers: Record<string, RoomPlayerEntry> = {};
+  for (const [pid, entry] of Object.entries(normalized.players)) {
+    if (!isSafePlayerKey(pid) || !isPlainObject(entry)) continue;
+    exportedPlayers[pid] = stripPlayerAuthUid(entry);
+  }
   const snapshot: LiveRoomCampaignSnapshot = {
     format: 'pokerole-live-room-snapshot',
     version: '3.0',
     exportedAt: Date.now(),
     sourceRoomCode: normalized.roomCode,
     roomData: {
-      players: normalized.players,
+      players: exportedPlayers,
       wildRoster: normalized.wildRoster,
       ...(normalized.npcRoster !== undefined
         ? { npcRoster: normalized.npcRoster }
@@ -284,16 +305,17 @@ export function parseLiveRoomSnapshotJson(
   }
   const normalizedPlayers: Record<string, RoomPlayerEntry> = {};
   for (const [pid, entry] of Object.entries(obj.roomData.players)) {
-    if (!isPlainObject(entry)) continue;
+    if (!isSafePlayerKey(pid) || !isPlainObject(entry)) continue;
     const rawEntry = entry as Partial<RoomPlayerEntry>;
     const safePlayerId =
-      typeof rawEntry.playerId === 'string' && rawEntry.playerId.trim().length > 0
+      typeof rawEntry.playerId === 'string' && isSafePlayerKey(rawEntry.playerId)
         ? rawEntry.playerId
         : pid;
-    normalizedPlayers[pid] = normalizeRoomPlayerEntry({
+    const normalizedEntry = normalizeRoomPlayerEntry({
       ...rawEntry,
       playerId: safePlayerId,
     });
+    normalizedPlayers[pid] = stripPlayerAuthUid(normalizedEntry);
   }
   const rawRoomData = obj.roomData;
   const defenseMode =
@@ -378,8 +400,8 @@ export function mergeSnapshotIntoRoomDoc(
   const data = snapshot.roomData;
   const mergedPlayers: Record<string, RoomPlayerEntry> = {};
   for (const [pid, entry] of Object.entries(data.players ?? {})) {
-    if (!isPlainObject(entry)) continue;
-    const normalizedEntry = normalizeRoomPlayerEntry(entry);
+    if (!isSafePlayerKey(pid) || !isPlainObject(entry)) continue;
+    const normalizedEntry = stripPlayerAuthUid(normalizeRoomPlayerEntry(entry));
     const prevRemotePatchId = current.players?.[pid]?.lastPatchId;
     let freshPatchId = generatePatchId();
     if (
@@ -395,9 +417,17 @@ export function mergeSnapshotIntoRoomDoc(
     };
   }
 
+  const currentHostAuthUid =
+    typeof current.players?.[current.hostId]?.authUid === 'string' &&
+    current.players[current.hostId].authUid!.trim().length > 0
+      ? current.players[current.hostId].authUid
+      : typeof current.masterUid === 'string' && current.masterUid.trim().length > 0
+        ? current.masterUid
+        : undefined;
+
   // Anti-lockout host: garantisce che current.hostId mantenga sempre un'entry role === 'master'
-  if (current.hostId) {
-    if (mergedPlayers[current.hostId]) {
+  if (current.hostId && isSafePlayerKey(current.hostId)) {
+    if (Object.prototype.hasOwnProperty.call(mergedPlayers, current.hostId)) {
       mergedPlayers[current.hostId] = {
         ...mergedPlayers[current.hostId],
         playerId: current.hostId,
@@ -418,7 +448,7 @@ export function mergeSnapshotIntoRoomDoc(
         };
       } else if (current.players?.[current.hostId]) {
         mergedPlayers[current.hostId] = {
-          ...normalizeRoomPlayerEntry(current.players[current.hostId]),
+          ...stripPlayerAuthUid(normalizeRoomPlayerEntry(current.players[current.hostId])),
           playerId: current.hostId,
           role: 'master',
           updatedAt: now,
@@ -437,6 +467,23 @@ export function mergeSnapshotIntoRoomDoc(
         });
       }
     }
+
+    const hostEntry = stripPlayerAuthUid(mergedPlayers[current.hostId]);
+    mergedPlayers[current.hostId] = {
+      ...hostEntry,
+      playerId: current.hostId,
+      role: 'master',
+      ...(currentHostAuthUid ? { authUid: currentHostAuthUid } : {}),
+    };
+  }
+
+  // Invariante singolo Master: ogni partecipante diverso da current.hostId ha sempre role: 'player' e nessun authUid
+  for (const [pid, entry] of Object.entries(mergedPlayers)) {
+    if (pid === current.hostId) continue;
+    mergedPlayers[pid] = {
+      ...stripPlayerAuthUid(entry),
+      role: 'player',
+    };
   }
 
   const restoredWildRoster = Array.isArray(data.wildRoster)
@@ -505,6 +552,8 @@ export function mergeSnapshotIntoRoomDoc(
       defenderModifiers: {},
       attackerModifierChannels: {},
       defenderModifierChannels: {},
+      modifiersByRefId: {},
+      modifierChannelsByRefId: {},
       battlefield: createClearedBattlefield(current.arena.battlefield),
       turnTracker: createDefaultTurnTracker(1),
       pendingReaction: null,
