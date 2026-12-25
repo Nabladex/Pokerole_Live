@@ -2132,5 +2132,124 @@ describe('useRoomStore hydration gate on offline reload', () => {
     expect(useRoomStore.getState().role).toBe('master');
     expect(useRoomStore.getState().roomCode).not.toBe('FLSH-9104');
   });
+
+  it('disconnects a non-host player cleanly and restores local save when omitted from a non-cached server snapshot', async () => {
+    useGameStore.getState().updateTrainer({ name: 'LocalSafeTrainer', money: 321 });
+    const doc = makeRoomDoc('SNAP-9201', 'player-1');
+    firestoreMocks.runTransaction.mockImplementationOnce(
+      async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) =>
+        cb({
+          get: async () => ({ exists: () => true, data: () => doc }),
+          update: vi.fn(),
+          set: vi.fn(),
+        }),
+    );
+    useRoomStore.setState({ playerId: 'player-1', isOnline: true });
+    expect(await useRoomStore.getState().joinRoom('SNAP-9201', 'Ash')).toBe(
+      true,
+    );
+    expect(useRoomStore.getState().status).toBe('connected');
+    expect(useRoomStore.getState().roomCode).toBe('SNAP-9201');
+    expect(useRoomStore.getState().savedRoomCode).toBe('SNAP-9201');
+    expect(useRoomStore.getState().savedRole).toBe('player');
+    expect(useGameStore.getState().liveBackup).not.toBeNull();
+    expect(snapshotHandlers).toHaveLength(1);
+
+    // Queue a pending local edit to verify pending sync is cancelled on disconnect
+    useGameStore.setState((state) => ({
+      trainer: { ...state.trainer, money: 999 },
+    }));
+
+    // Deliver a non-cached server snapshot where player-1 is absent (e.g. snapshot restore)
+    const { ['player-1']: _removed, ...remainingPlayers } = doc.players;
+    void _removed;
+    const restoredDocWithoutPlayer = {
+      ...doc,
+      players: remainingPlayers,
+    };
+
+    snapshotHandlers[0].onNext({
+      exists: () => true,
+      data: () => restoredDocWithoutPlayer,
+      metadata: { fromCache: false, hasPendingWrites: false },
+    });
+
+    // Advance timers to verify no delayed local sync write fires after disconnect
+    await vi.advanceTimersByTimeAsync(500);
+    expect(firestoreMocks.updateDoc).not.toHaveBeenCalled();
+
+    // Room listener was torn down
+    expect(snapshotHandlers[0].unsubscribe).toHaveBeenCalledTimes(1);
+
+    // Room store fields were cleared and status set to error with Italian message
+    const roomState = useRoomStore.getState();
+    expect(roomState.status).toBe('error');
+    expect(roomState.roomCode).toBeNull();
+    expect(roomState.role).toBeNull();
+    expect(roomState.savedRoomCode).toBeNull();
+    expect(roomState.savedRole).toBeNull();
+    expect(roomState.savedRoomTrainerName).toBeNull();
+    expect(roomState.roomDoc).toBeNull();
+    expect(roomState.pendingNameConflict).toBeNull();
+    expect(roomState.hasHydratedRemoteSelf).toBe(false);
+    expect(roomState.errorMessage).toBeTruthy();
+
+    // Local save was restored via exitLiveSession()
+    expect(useGameStore.getState().liveBackup).toBeNull();
+    expect(useGameStore.getState().trainer.name).toBe('LocalSafeTrainer');
+    expect(useGameStore.getState().trainer.money).toBe(321);
+  });
+
+  it('does not disconnect a non-host player when remoteSelf is missing in a cached or offline snapshot', async () => {
+    useGameStore.getState().updateTrainer({ name: 'LocalCacheTrainer', money: 222 });
+    const doc = makeRoomDoc('SNAP-9202', 'player-1');
+    firestoreMocks.runTransaction.mockImplementationOnce(
+      async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) =>
+        cb({
+          get: async () => ({ exists: () => true, data: () => doc }),
+          update: vi.fn(),
+          set: vi.fn(),
+        }),
+    );
+    useRoomStore.setState({ playerId: 'player-1', isOnline: true });
+    expect(await useRoomStore.getState().joinRoom('SNAP-9202', 'Ash')).toBe(
+      true,
+    );
+    expect(useRoomStore.getState().status).toBe('connected');
+    expect(snapshotHandlers).toHaveLength(1);
+
+    const { ['player-1']: _removed, ...remainingPlayers } = doc.players;
+    void _removed;
+    const docWithoutPlayer = {
+      ...doc,
+      players: remainingPlayers,
+    };
+
+    // 1. Cached snapshot (fromCache: true) must NOT disconnect
+    snapshotHandlers[0].onNext({
+      exists: () => true,
+      data: () => docWithoutPlayer,
+      metadata: { fromCache: true, hasPendingWrites: false },
+    });
+
+    expect(snapshotHandlers[0].unsubscribe).not.toHaveBeenCalled();
+    expect(useRoomStore.getState().status).toBe('reconnecting');
+    expect(useRoomStore.getState().roomCode).toBe('SNAP-9202');
+    expect(useRoomStore.getState().isFromCache).toBe(true);
+    expect(useGameStore.getState().liveBackup).not.toBeNull();
+
+    // 2. Offline state (isOnline: false) even with fromCache: false must NOT disconnect
+    useRoomStore.setState({ isOnline: false });
+    snapshotHandlers[0].onNext({
+      exists: () => true,
+      data: () => docWithoutPlayer,
+      metadata: { fromCache: false, hasPendingWrites: false },
+    });
+
+    expect(snapshotHandlers[0].unsubscribe).not.toHaveBeenCalled();
+    expect(useRoomStore.getState().status).toBe('reconnecting');
+    expect(useRoomStore.getState().roomCode).toBe('SNAP-9202');
+    expect(useGameStore.getState().liveBackup).not.toBeNull();
+  });
 });
 

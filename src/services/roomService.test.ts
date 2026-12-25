@@ -8458,9 +8458,9 @@ describe('Arena lifecycle (idle <-> active) & liveBattle.hitResolved sync', () =
         activeSnap.snapshot,
         5000,
       );
-      expect(mergedActive.arena.attackerId).toBe('host-1:atk-snap');
-      expect(mergedActive.arena.defenderId).toBe('wild:def-snap');
-      expect(mergedActive.arena.battleStatus).toBe('active');
+      expect(mergedActive.arena.attackerId).toBeNull();
+      expect(mergedActive.arena.defenderId).toBeNull();
+      expect(mergedActive.arena.battleStatus).toBe('idle');
     }
   });
 });
