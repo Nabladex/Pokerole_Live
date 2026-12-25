@@ -117,7 +117,7 @@ export function SquadraSubTab({ ctx, data }: SquadraSubTabProps) {
         ) : (
           <div className="grid grid-cols-1 gap-3 lg:grid-cols-[340px_1fr] lg:items-stretch">
             {/* Trainer Profile Card (avatar/token placeholder matching Stitch mockup) */}
-            <div
+            <section
               aria-label={`Profilo Allenatore ${trainerName}`}
               className="flex items-center gap-3 rounded-xl border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-3.5 py-2.5 shadow-xs"
             >
@@ -160,7 +160,7 @@ export function SquadraSubTab({ ctx, data }: SquadraSubTabProps) {
                   </span>
                 </div>
               </div>
-            </div>
+            </section>
 
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
             {team.map((pkmn) => {

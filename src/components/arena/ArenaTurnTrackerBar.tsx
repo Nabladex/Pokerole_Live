@@ -14,6 +14,7 @@ import {
   normalizeTrainer,
 } from '../../engine';
 import { D6SuccessIcon } from '../icons';
+import { AccessibleIconBadge } from '../icons/CorebookSymbols';
 import { PokemonSprite } from '../PokemonSprite';
 import type { MasterUiCtx } from './masterUiTypes';
 
@@ -633,12 +634,11 @@ export function ArenaTurnTrackerBar({ ctx }: { ctx: MasterUiCtx }) {
                       className="flex min-w-0 flex-1 items-center gap-2 text-left hover:opacity-90"
                     >
                       {isTrainerEntry ? (
-                        <span
+                        <AccessibleIconBadge
+                          label="Allenatore"
+                          icon="🧑"
                           className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[var(--pr-accent-sky)]/40 bg-[var(--pr-accent-sky)]/20 text-base"
-                          aria-label="Allenatore"
-                        >
-                          🧑
-                        </span>
+                        />
                       ) : sp ? (
                         <PokemonSprite
                           species={sp}

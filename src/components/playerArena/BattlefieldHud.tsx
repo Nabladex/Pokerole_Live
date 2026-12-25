@@ -13,6 +13,7 @@ import {
   StatusIcon,
   WillShieldIcon,
 } from '../icons';
+import { ValueDotTrack } from '../icons/CorebookSymbols';
 import { PokemonSprite } from '../PokemonSprite';
 import { RankBadge } from '../RankBadge';
 import { TypeBadge } from '../TypeBadge';
@@ -237,33 +238,19 @@ function HudCard({
 
       <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1">
         {!hideNumbers && (
-          <span
-            className="inline-flex items-center gap-1"
-            aria-label={`Forza di Volontà ${pokemon.currentWill} su ${derived.maxWill}`}
-          >
-            <WillShieldIcon
-              size={14}
-              className="shrink-0 text-[var(--pr-accent-violet)]"
-            />
-            <span className="flex gap-0.5" aria-hidden="true">
-              {Array.from({ length: derived.maxWill }, (_, i) => (
-                <span
-                  key={i}
-                  className="h-2.5 w-2.5 rounded-full border"
-                  style={{
-                    backgroundColor:
-                      i < pokemon.currentWill
-                        ? 'var(--pr-accent-violet)'
-                        : 'var(--pr-dot-empty)',
-                    borderColor:
-                      i < pokemon.currentWill
-                        ? 'var(--pr-accent-violet)'
-                        : 'var(--pr-border-strong)',
-                  }}
-                />
-              ))}
-            </span>
-          </span>
+          <ValueDotTrack
+            value={pokemon.currentWill}
+            max={derived.maxWill}
+            tone="violet"
+            dotsGapClassName="gap-0.5"
+            ariaLabel={`Forza di Volontà ${pokemon.currentWill} su ${derived.maxWill}`}
+            leadingIcon={
+              <WillShieldIcon
+                size={14}
+                className="shrink-0 text-[var(--pr-accent-violet)]"
+              />
+            }
+          />
         )}
         {(pokemon.statuses ?? []).map((st) => {
           const statusLabel = STATUS_LABELS_IT[st.id] ?? st.id;
@@ -432,6 +419,7 @@ export function BattlefieldFieldSection({
       {((p.battlefield.attackerTailwindRounds ?? 0) > 0 ||
         (p.battlefield.defenderTailwindRounds ?? 0) > 0) && (
         <div
+          role="group"
           aria-label="Effetti di campo attivi"
           className="flex flex-wrap items-center justify-center gap-2 rounded-xl border border-[var(--pr-accent-teal)]/40 bg-[var(--pr-accent-teal)]/12 px-3 py-1.5 text-[11px] font-bold text-[var(--pr-accent-teal)]"
         >

@@ -118,6 +118,7 @@ export function FightMenuPanel({
 
                     return (
                       <div
+                        role="group"
                         aria-label="Trasformazioni disponibili"
                         className="pr-panel-inset inline-flex w-fit max-w-full flex-wrap items-center gap-1.5 border-[var(--pr-accent-violet)]/40 p-2"
                       >
@@ -685,7 +686,7 @@ export function FightMenuPanel({
                   (isMultiBattle ||
                     activeTargetIds.length >= 2 ||
                     Boolean(p.moveTargetResolution?.redirection?.redirected)) && (
-                    <div
+                    <section
                       aria-label="Bersagli attivi"
                       className="pr-panel-inset space-y-1.5 p-2.5 text-[11px]"
                     >
@@ -822,7 +823,7 @@ export function FightMenuPanel({
                             'Limite bersagli per rango superato (avviso morbido).'}
                         </p>
                       )}
-                    </div>
+                    </section>
                   )}
 
                 {p.selectedMove &&

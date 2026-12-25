@@ -26,6 +26,7 @@ import {
   StatusIcon,
   normalizeMoveTargetId,
 } from './icons';
+import { ValueDotTrack } from './icons/CorebookSymbols';
 
 type Derived = ReturnType<typeof calculateDerivedStats>;
 
@@ -62,51 +63,6 @@ const SKILL_SHORT_LABEL: Record<string, string> = {
   intimidate: 'Intimidire',
   perform: 'Esibire',
 };
-
-function WhiteDotTrack({
-  value,
-  max,
-  limit,
-  darkBg = false,
-}: {
-  value: number;
-  max: number;
-  limit?: number;
-  darkBg?: boolean;
-}) {
-  const total = Math.max(max, limit ?? max, value, 5);
-  return (
-    <span
-      className="inline-flex shrink-0 items-center gap-1"
-      aria-label={`${value} su ${max}`}
-    >
-      {Array.from({ length: total }, (_, idx) => {
-        const n = idx + 1;
-        const filled = n <= value;
-        const withinCap = n <= max;
-        return (
-          <span
-            key={n}
-            aria-hidden="true"
-            className={`inline-block h-2.5 w-2.5 rounded-full border ${
-              filled
-                ? darkBg
-                  ? 'border-white bg-white'
-                  : 'border-[#232323] bg-[#232323]'
-                : withinCap
-                  ? darkBg
-                    ? 'border-white/65 bg-black/25'
-                    : 'border-[var(--pr-border-strong)] bg-transparent'
-                  : darkBg
-                    ? 'border-white/20 bg-black/20 opacity-45'
-                    : 'border-[var(--pr-border)] bg-transparent opacity-40'
-            }`}
-          />
-        );
-      })}
-    </span>
-  );
-}
 
 interface PlayerSummarySheetProps {
   data: GameData;
@@ -456,10 +412,11 @@ export function PlayerSummarySheet({
                     <span className="font-display text-xs font-extrabold uppercase tracking-wider text-white">
                       {label}
                     </span>
-                    <WhiteDotTrack
+                    <ValueDotTrack
                       value={value}
                       max={Math.max(max, min)}
-                      darkBg
+                      totalSlots={Math.max(max, min, value, 5)}
+                      tone="dark"
                     />
                   </div>
                 );
@@ -483,11 +440,11 @@ export function PlayerSummarySheet({
                     <span className="truncate font-semibold text-white/95">
                       {label}
                     </span>
-                    <WhiteDotTrack
+                    <ValueDotTrack
                       value={val}
                       max={skillLimit}
-                      limit={5}
-                      darkBg
+                      totalSlots={Math.max(skillLimit, 5, val)}
+                      tone="dark"
                     />
                   </div>
                 );
@@ -654,7 +611,12 @@ export function PlayerSummarySheet({
                   <span className="font-display text-[11px] font-extrabold uppercase tracking-wider text-white">
                     {label}
                   </span>
-                  <WhiteDotTrack value={val} max={5} darkBg />
+                  <ValueDotTrack
+                    value={val}
+                    max={5}
+                    totalSlots={Math.max(5, val)}
+                    tone="dark"
+                  />
                 </div>
               );
             })}
