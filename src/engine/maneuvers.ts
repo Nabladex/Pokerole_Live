@@ -207,6 +207,7 @@ export function rollPokemonManeuver(
         ? 2
         : 3
     : 0;
+  const cursedPenalty = pokemon.isCursed ? 1 : 0;
 
   if (maneuverId === 'help') {
     const fallbackPool = Math.max(
@@ -303,9 +304,15 @@ export function rollPokemonManeuver(
       : 0;
   const netSuccesses = Math.max(
     0,
-    diceRoll.successes - painPenalty - confusionPenalty - lethalPenalty,
+    diceRoll.successes -
+      painPenalty -
+      confusionPenalty -
+      cursedPenalty -
+      lethalPenalty,
   );
   const succeeded = netSuccesses >= effectiveRequiredSuccesses;
+  const curseTag =
+    cursedPenalty > 0 ? ` [−${cursedPenalty} Maledizione]` : '';
 
   return {
     maneuver,
@@ -317,7 +324,7 @@ export function rollPokemonManeuver(
     actionNumber: safeActionNumber,
     succeeded,
     ...(warningIt ? { warningIt } : {}),
-    summaryText: `🤸 ${pokemon.nickname} usa ${maneuver.nameIt} (${dicePool} d6 → ${netSuccesses} succ. netti / richiesti ${effectiveRequiredSuccesses}): ${
+    summaryText: `🤸 ${pokemon.nickname} usa ${maneuver.nameIt} (${dicePool} d6 → ${netSuccesses} succ. netti${curseTag} / richiesti ${effectiveRequiredSuccesses}): ${
       succeeded ? `RIUSCITA! ${maneuver.effectIt}` : 'Fallita.'
     }${warningIt ? ` ${warningIt}` : ''}`,
   };

@@ -757,7 +757,8 @@ export function CombatantCard({
                       st.id === 'burn2' ||
                       st.id === 'burn3' ||
                       st.id === 'sleep' ||
-                      st.id === 'confusion';
+                      st.id === 'confusion' ||
+                      st.id === 'infatuation';
                     return (
                       <div
                         key={st.id}
