@@ -35,6 +35,15 @@ import { PokemonSprite } from '../PokemonSprite';
 import { IconButton } from '../ui/IconButton';
 import { HOTSPOT_KIND_META } from './hotspotMeta';
 import {
+  appendFogStrokeCell,
+  applyFogPreviewToSet,
+  finalizeFogStrokePatch,
+  shouldResetFogStrokeOnToolOrRoleChange,
+  startFogStroke,
+  type FogPreviewState,
+  type FogStrokeState,
+} from './fogStrokeHelpers';
+import {
   buildTokenAriaLabel,
   computeRulerStats,
   createInitialBoardCursor,
@@ -218,15 +227,8 @@ export function MapCanvas({
     null,
   );
   const [fogPainting, setFogPainting] = useState(false);
-  const fogStrokeRef = useRef<{
-    pointerId: number;
-    mode: 'cover' | 'reveal';
-    keys: Set<string>;
-  } | null>(null);
-  const [fogPreview, setFogPreview] = useState<{
-    mode: 'cover' | 'reveal';
-    keys: string[];
-  } | null>(null);
+  const fogStrokeRef = useRef<FogStrokeState | null>(null);
+  const [fogPreview, setFogPreview] = useState<FogPreviewState | null>(null);
   const [expiredPingId, setExpiredPingId] = useState<string | null>(null);
   const [isBoardFocused, setIsBoardFocused] = useState(false);
   const [boardCursor, setBoardCursor] = useState<BoardCursor>(() =>
@@ -292,6 +294,15 @@ export function MapCanvas({
     setRulerPhase('idle');
     setPendingPositions(clearPendingPositionsOnSceneChange);
   }, [scene.id]);
+
+  // Pulisce eventuali pennellate di nebbia in corso al cambio strumento o perdita ruolo Master
+  useEffect(() => {
+    if (!shouldResetFogStrokeOnToolOrRoleChange(activeTool, isMaster)) return;
+    if (!fogStrokeRef.current) return;
+    fogStrokeRef.current = null;
+    setFogPainting(false);
+    setFogPreview(null);
+  }, [activeTool, isMaster]);
 
   const activeRuler = activeTool === 'ruler' ? ruler : null;
   const activeRulerPhase: RulerPhase = activeTool === 'ruler' ? rulerPhase : 'idle';
@@ -469,18 +480,10 @@ export function MapCanvas({
 
   const fogSet = useMemo(() => new Set(scene.fogCells), [scene.fogCells]);
 
-  const effectiveFogSet = useMemo(() => {
-    if (!fogPreview || fogPreview.keys.length === 0) return fogSet;
-    const next = new Set(fogSet);
-    for (const key of fogPreview.keys) {
-      if (fogPreview.mode === 'cover') {
-        next.add(key);
-      } else {
-        next.delete(key);
-      }
-    }
-    return next;
-  }, [fogSet, fogPreview]);
+  const effectiveFogSet = useMemo(
+    () => applyFogPreviewToSet(fogSet, fogPreview),
+    [fogSet, fogPreview],
+  );
 
   const visibleTokens = useMemo(
     () => getVisibleMapTokens(scene, isMaster, fogSet),
@@ -546,17 +549,21 @@ export function MapCanvas({
     fogStrokeRef.current = null;
     setFogPainting(false);
     setFogPreview(null);
-    const keys = Array.from(stroke.keys);
-    if (keys.length === 0) return;
+    const patch = finalizeFogStrokePatch(stroke, fogSet, scene.fogEnabled);
+    if (!patch) return;
     if (onPatchFogCells) {
-      if (stroke.mode === 'cover') {
-        onPatchFogCells(keys, [], true);
-      } else {
-        onPatchFogCells([], keys, true);
-      }
+      onPatchFogCells(patch.addKeys, patch.removeKeys, patch.fogEnabled);
       return;
     }
-    for (const key of keys) {
+    const keysToToggle =
+      patch.addKeys.length > 0
+        ? patch.addKeys
+        : patch.removeKeys.length > 0
+          ? patch.removeKeys
+          : patch.fogEnabled === true
+            ? Array.from(stroke.keys).slice(0, 1)
+            : [];
+    for (const key of keysToToggle) {
       const [colStr, rowStr] = key.split('_');
       const col = Number(colStr);
       const row = Number(rowStr);
@@ -610,13 +617,10 @@ export function MapCanvas({
       }
       const cell = snapPercentToGrid(pos.x, pos.y, scene.gridCols, scene.gridRows);
       const key = cellKey(cell.col, cell.row);
-      fogStrokeRef.current = {
-        pointerId: e.pointerId,
-        mode: fogBrushMode,
-        keys: new Set([key]),
-      };
+      const started = startFogStroke(e.pointerId, fogBrushMode, key);
+      fogStrokeRef.current = started.stroke;
       setFogPainting(true);
-      setFogPreview({ mode: fogBrushMode, keys: [key] });
+      setFogPreview(started.preview);
       return;
     }
 
@@ -683,15 +687,17 @@ export function MapCanvas({
       return;
     }
     const activeFogStroke = fogStrokeRef.current;
-    if (activeFogStroke && activeFogStroke.pointerId === e.pointerId && isMaster) {
+    if (
+      activeFogStroke &&
+      activeTool === 'fog' &&
+      isMaster &&
+      activeFogStroke.pointerId === e.pointerId
+    ) {
       const cell = snapPercentToGrid(pos.x, pos.y, scene.gridCols, scene.gridRows);
       const key = cellKey(cell.col, cell.row);
-      if (!activeFogStroke.keys.has(key)) {
-        activeFogStroke.keys.add(key);
-        setFogPreview({
-          mode: activeFogStroke.mode,
-          keys: Array.from(activeFogStroke.keys),
-        });
+      const next = appendFogStrokeCell(activeFogStroke, e.pointerId, key);
+      if (next.added && next.preview) {
+        setFogPreview(next.preview);
       }
       return;
     }
@@ -911,14 +917,17 @@ export function MapCanvas({
 
       if (activeTool === 'fog' && isMaster) {
         const key = cellKey(boardCursor.col, boardCursor.row);
-        if (onPatchFogCells) {
-          if (fogBrushMode === 'cover') {
-            onPatchFogCells([key], [], true);
+        const patch = finalizeFogStrokePatch(
+          { mode: fogBrushMode, keys: new Set([key]) },
+          fogSet,
+          scene.fogEnabled,
+        );
+        if (patch) {
+          if (onPatchFogCells) {
+            onPatchFogCells(patch.addKeys, patch.removeKeys, patch.fogEnabled);
           } else {
-            onPatchFogCells([], [key], true);
+            onToggleFogCell(boardCursor.col, boardCursor.row);
           }
-        } else {
-          onToggleFogCell(boardCursor.col, boardCursor.row);
         }
         announce(
           `Nebbia ${fogBrushMode === 'cover' ? 'coperta' : 'rivelata'} in ${coordLabel}`,
