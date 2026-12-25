@@ -8,7 +8,7 @@ import type {
   NpcTrainer,
   RoomMapScene,
 } from '../../types';
-import { HOTSPOT_KIND_META } from './HotspotPopover';
+import { HOTSPOT_KIND_META } from './hotspotMeta';
 
 interface HotspotEditorModalProps {
   open: boolean;

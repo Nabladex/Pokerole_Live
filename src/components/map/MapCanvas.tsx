@@ -28,7 +28,7 @@ import type {
   TerrainTileKind,
 } from '../../types';
 import { PokemonSprite } from '../PokemonSprite';
-import { HOTSPOT_KIND_META } from './HotspotPopover';
+import { HOTSPOT_KIND_META } from './hotspotMeta';
 import { MapPresetSvg } from './MapPresetSvg';
 import type { ResolvedTokenView } from './tokenSheetResolver';
 

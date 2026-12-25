@@ -22,7 +22,7 @@ import type {
   RoomMapScene,
 } from '../../types';
 import { PokemonSprite } from '../PokemonSprite';
-import { HOTSPOT_KIND_META } from './HotspotPopover';
+import { HOTSPOT_KIND_META } from './hotspotMeta';
 import type { ResolvedTokenView } from './tokenSheetResolver';
 
 const STATUS_BADGES = [
