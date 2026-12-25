@@ -1,3 +1,8 @@
+import { useEffect } from 'react';
+import {
+  areMoveDetailsLoaded,
+  ensureMoveDetails,
+} from '../../hooks/useGameData';
 import type { MoveData, MoveTarget, PokemonType, TypeChart } from '../../types';
 import {
   COREBOOK_TYPE_COLORS,
@@ -385,6 +390,11 @@ export function SelectedMoveInspector({
   accuracyFormula,
   damageFormula,
 }: SelectedMoveInspectorProps) {
+  useEffect(() => {
+    if (areMoveDetailsLoaded()) return;
+    void ensureMoveDetails().catch(() => {});
+  }, []);
+
   const color = getMoveTypeColor(effectiveType, typeChart);
   const title = displayName ?? move.nameIt;
   const resolvedPower =

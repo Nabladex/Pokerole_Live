@@ -4,11 +4,13 @@ import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 
-const PASSTHROUGH_DATA_FILES = [
+const PASSTHROUGH_DATA_FILES = ['typeChart.json'] as const;
+
+const SPLIT_SOURCE_DATA_FILES = [
+  'pokedex.json',
   'moves.json',
   'abilities.json',
   'items.json',
-  'typeChart.json',
 ] as const;
 
 interface RawSpeciesRecord {
@@ -18,7 +20,27 @@ interface RawSpeciesRecord {
   [key: string]: unknown;
 }
 
-function buildSplitDataPayloads(publicDataDir: string): Record<string, string> {
+interface RawMoveRecord {
+  id: string;
+  flavorIt?: string;
+  [key: string]: unknown;
+}
+
+interface RawAbilityRecord {
+  id: string;
+  descriptionIt?: string;
+  [key: string]: unknown;
+}
+
+interface RawItemRecord {
+  id: string;
+  descriptionIt?: string;
+  [key: string]: unknown;
+}
+
+export function buildSplitDataPayloads(
+  publicDataDir: string,
+): Record<string, string> {
   const payloads: Record<string, string> = {};
 
   for (const filename of PASSTHROUGH_DATA_FILES) {
@@ -50,11 +72,61 @@ function buildSplitDataPayloads(publicDataDir: string): Record<string, string> {
   payloads['pokedex-core.json'] = JSON.stringify(coreList);
   payloads['pokedex-details.json'] = JSON.stringify(detailsMap);
 
+  const rawMoves = fs.readFileSync(
+    path.join(publicDataDir, 'moves.json'),
+    'utf8',
+  );
+  const movesList = JSON.parse(rawMoves) as RawMoveRecord[];
+  const movesCoreList: Array<Omit<RawMoveRecord, 'flavorIt'>> = [];
+  const movesDetailsMap: Record<string, string> = {};
+
+  for (const move of movesList) {
+    const { flavorIt, ...coreMove } = move;
+    movesCoreList.push(coreMove);
+    if (flavorIt !== undefined) {
+      movesDetailsMap[move.id] = flavorIt;
+    }
+  }
+
+  payloads['moves-core.json'] = JSON.stringify(movesCoreList);
+  payloads['moves-details.json'] = JSON.stringify(movesDetailsMap);
+
+  const rawAbilities = fs.readFileSync(
+    path.join(publicDataDir, 'abilities.json'),
+    'utf8',
+  );
+  const abilitiesList = JSON.parse(rawAbilities) as RawAbilityRecord[];
+  const abilitiesCoreList: Array<Omit<RawAbilityRecord, 'descriptionIt'>> = [];
+  const abilitiesDetailsMap: Record<string, string> = {};
+
+  for (const ability of abilitiesList) {
+    const { descriptionIt = '', ...coreAbility } = ability;
+    abilitiesCoreList.push(coreAbility);
+    abilitiesDetailsMap[ability.id] = descriptionIt;
+  }
+
+  payloads['abilities-core.json'] = JSON.stringify(abilitiesCoreList);
+  payloads['abilities-details.json'] = JSON.stringify(abilitiesDetailsMap);
+
+  const rawItems = fs.readFileSync(
+    path.join(publicDataDir, 'items.json'),
+    'utf8',
+  );
+  const itemsList = JSON.parse(rawItems) as RawItemRecord[];
+  const itemsCoreList: Array<Omit<RawItemRecord, 'descriptionIt'>> = [];
+
+  for (const item of itemsList) {
+    const { descriptionIt: _descriptionIt, ...coreItem } = item;
+    itemsCoreList.push(coreItem);
+  }
+
+  payloads['items-core.json'] = JSON.stringify(itemsCoreList);
+
   return payloads;
 }
 
 function getSourceDataMtimeSignature(publicDataDir: string): string {
-  const files = [...PASSTHROUGH_DATA_FILES, 'pokedex.json'];
+  const files = [...PASSTHROUGH_DATA_FILES, ...SPLIT_SOURCE_DATA_FILES];
   return files
     .map((file) => {
       const stat = fs.statSync(path.join(publicDataDir, file));
@@ -123,9 +195,11 @@ function pokeroleDataSplitPlugin(): Plugin {
       for (const [filename, content] of Object.entries(payloads)) {
         fs.writeFileSync(path.join(distDataDir, filename), content, 'utf8');
       }
-      const unsplitDistPokedex = path.join(distDataDir, 'pokedex.json');
-      if (fs.existsSync(unsplitDistPokedex)) {
-        fs.unlinkSync(unsplitDistPokedex);
+      for (const unsplitFile of SPLIT_SOURCE_DATA_FILES) {
+        const unsplitDistPath = path.join(distDataDir, unsplitFile);
+        if (fs.existsSync(unsplitDistPath)) {
+          fs.unlinkSync(unsplitDistPath);
+        }
       }
     },
   };
