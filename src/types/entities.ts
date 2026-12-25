@@ -111,7 +111,9 @@ export interface PokemonInstance {
   vitaminWillBonus?: number;
   activeVitamins?: ActiveVitaminEffect[];
   rareCandyUsedCount?: number;
-  rareCandyBoosts?: Partial<Record<PhysicalAttributeKey, number>>;
+  rareCandyBoosts?: Partial<
+    Record<PhysicalAttributeKey | SocialAttributeKey, number>
+  >;
   healLockedUntilNextDay?: boolean;
   battleHpHealedThisRound?: number;
   notes?: string;

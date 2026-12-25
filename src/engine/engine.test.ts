@@ -4382,7 +4382,20 @@ describe('alpha-2.2.S - Flusso Lotta Zero Clic', () => {
     expect(rainPrompt).not.toBeNull();
     expect(rainPrompt?.effectKind).toBe('weather');
     expect(rainPrompt?.weather).toBe('rain');
-    expect(rainPrompt?.weatherRounds).toBe(7); // 4 base + 3 Rocciaumida
+    expect(rainPrompt?.weatherRounds).toBeUndefined(); // Corebook v3.0 p. 580: ends when setter leaves field
+    expect(rainPrompt?.summaryIt.toLowerCase()).toContain('lascia il campo');
+
+    const snowPrompt = detectEntryAbilityPrompt({
+      combatantRefId: 'p1-snow',
+      pokemonId: 'abomasnow-1',
+      pokemonName: 'Abomasnow',
+      side: 'player',
+      abilityId: 'scendineve',
+      heldItemId: 'rocciafredda',
+      currentWeather: 'none',
+    });
+    expect(snowPrompt?.weather).toBe('hail');
+    expect(snowPrompt?.weatherRounds).toBe(7); // 4 base + 3 Rocciafredda
 
     // Already active weather -> null
     expect(
@@ -17439,8 +17452,8 @@ describe('Corebook v3.0 Item Rules, Vitamins, Caramella Rara & Daily Timers', ()
     expect(first.updatedPokemon.activeVitamins).toBeUndefined();
     expect(getSpentPoints(first.updatedPokemon, sp).attributePointsSpent).toBe(spentBefore);
 
-    // Second Caramella Rara blocked with soft warning
-    const secondBlocked = applyItemToPokemon(
+    // Second Caramella Rara replaces prior boost by default (Corebook v3.0 p. 128)
+    const secondReplaced = applyItemToPokemon(
       first.updatedTrainer,
       first.updatedPokemon,
       sp,
@@ -17448,11 +17461,17 @@ describe('Corebook v3.0 Item Rules, Vitamins, Caramella Rara & Daily Timers', ()
       'videogame',
       { targetAttribute: 'dexterity' },
     );
-    expect(secondBlocked.ok).toBe(false);
-    expect(secondBlocked.warningCode).toBe('rare_candy_limit');
-    expect(secondBlocked.warningIt).toBeTruthy();
+    expect(secondReplaced.ok).toBe(true);
+    expect(secondReplaced.updatedPokemon.attributes.strength).toBe(maxStr);
+    expect(secondReplaced.updatedPokemon.attributes.dexterity).toBe(
+      mon.attributes.dexterity + 1,
+    );
+    expect(secondReplaced.updatedPokemon.rareCandyUsedCount).toBe(1);
+    expect(secondReplaced.updatedPokemon.rareCandyBoosts).toEqual({
+      dexterity: 1,
+    });
 
-    // Master override allows second Caramella Rara
+    // Master override stacks a second Caramella Rara with soft warning
     const secondOverride = applyItemToPokemon(
       first.updatedTrainer,
       first.updatedPokemon,
@@ -17464,6 +17483,10 @@ describe('Corebook v3.0 Item Rules, Vitamins, Caramella Rara & Daily Timers', ()
     expect(secondOverride.ok).toBe(true);
     expect(secondOverride.warningCode).toBe('rare_candy_limit');
     expect(secondOverride.updatedPokemon.rareCandyUsedCount).toBe(2);
+    expect(secondOverride.updatedPokemon.attributes.strength).toBe(maxStr + 1);
+    expect(secondOverride.updatedPokemon.attributes.dexterity).toBe(
+      mon.attributes.dexterity + 1,
+    );
 
     // Permanent: survives 30-day tick
     const tick = executeManualNewDayTick({
@@ -24985,6 +25008,396 @@ describe('Corebook v3.0 — Weather Full Cover, Clash weather/env, Slavina snow-
     expect(
       contraryRes.perHitLogs.filter((l) => l.includes('Vulneropolizza')).length,
     ).toBe(1);
+  });
+});
+
+describe('Corebook v3.0 — Forza Interiore, Corpochiaro, Disinvoltura, Timerless Weather, Caramella Rara & Pokémarket', () => {
+  const speciesMap = Object.fromEntries(
+    (pokedexData as PokemonSpecies[]).map((s) => [s.id, s]),
+  );
+  const movesMap = Object.fromEntries(
+    (movesData as MoveData[]).map((m) => [m.id, m]),
+  );
+  const itemsMap = Object.fromEntries(
+    (itemsData as ItemData[]).map((i) => [i.id, i]),
+  );
+
+  it('adds permanent +1 maxWill for Forza Interiore (forza-interiore / inner-focus / fuocodentro) in calculateDerivedStats', () => {
+    const pikachu = speciesMap.pikachu;
+    const baseMon = createPokemonFromSpecies(pikachu, 'starter', movesMap, {
+      defenseMode: 'videogame',
+      nickname: 'WillTester',
+    });
+    baseMon.abilityId = 'statico';
+    baseMon.vitaminWillBonus = 2;
+
+    const baseStats = calculateDerivedStats(baseMon, pikachu, 'videogame');
+    const expectedBase = baseMon.attributes.insight + 3 + 0 + 2;
+    expect(baseStats.maxWill).toBe(expectedBase);
+
+    for (const abilityId of ['forza-interiore', 'inner-focus', 'fuocodentro']) {
+      const innerMon: PokemonInstance = { ...baseMon, abilityId };
+      const stats = calculateDerivedStats(innerMon, pikachu, 'videogame');
+      expect(stats.maxWill).toBe(expectedBase + 1);
+    }
+  });
+
+  it('resolves Corpochiaro (blocks all opponent stat changes), Fumo Bianco/Metalprotezione (drops only), and Disinvoltura/simple (+/-1 extra)', () => {
+    // Corpochiaro blocks both opponent +1 and -1
+    const clearBodyOppUp = resolveStatChangeWithAbilities({
+      target: 'corpochiaro',
+      source: '',
+      stat: 'strength',
+      delta: 1,
+      isSelfInflicted: false,
+    });
+    expect(clearBodyOppUp.blocked).toBe(true);
+    expect(clearBodyOppUp.effectiveDelta).toBe(0);
+
+    const clearBodyOppDown = resolveStatChangeWithAbilities({
+      target: 'clear-body',
+      source: '',
+      stat: 'defense',
+      delta: -1,
+      isSelfInflicted: false,
+    });
+    expect(clearBodyOppDown.blocked).toBe(true);
+    expect(clearBodyOppDown.effectiveDelta).toBe(0);
+
+    // Corpochiaro allows self-inflicted +1 and -1
+    const clearBodySelfUp = resolveStatChangeWithAbilities({
+      target: 'corpochiaro',
+      source: 'corpochiaro',
+      stat: 'strength',
+      delta: 1,
+      isSelfInflicted: true,
+    });
+    expect(clearBodySelfUp.blocked).toBe(false);
+    expect(clearBodySelfUp.effectiveDelta).toBe(1);
+
+    const clearBodySelfDown = resolveStatChangeWithAbilities({
+      target: 'corpochiaro',
+      source: 'corpochiaro',
+      stat: 'defense',
+      delta: -1,
+      isSelfInflicted: true,
+    });
+    expect(clearBodySelfDown.blocked).toBe(false);
+    expect(clearBodySelfDown.effectiveDelta).toBe(-1);
+
+    // Fumo Bianco & Metalprotezione still block opponent drops but allow opponent increases
+    for (const ab of ['fumo-bianco', 'metalprotezione']) {
+      expect(
+        resolveStatChangeWithAbilities({
+          target: ab,
+          source: '',
+          stat: 'strength',
+          delta: -1,
+          isSelfInflicted: false,
+        }).blocked,
+      ).toBe(true);
+      const oppUp = resolveStatChangeWithAbilities({
+        target: ab,
+        source: '',
+        stat: 'strength',
+        delta: 1,
+        isSelfInflicted: false,
+      });
+      expect(oppUp.blocked).toBe(false);
+      expect(oppUp.effectiveDelta).toBe(1);
+    }
+
+    // Disinvoltura (and 'simple' alias) adds +1 to positive deltas and -1 to negative deltas
+    for (const ab of ['disinvoltura', 'simple']) {
+      const boost = resolveStatChangeWithAbilities({
+        target: ab,
+        source: ab,
+        stat: 'strength',
+        delta: 1,
+        isSelfInflicted: true,
+      });
+      expect(boost.blocked).toBe(false);
+      expect(boost.effectiveDelta).toBe(2);
+
+      const drop = resolveStatChangeWithAbilities({
+        target: ab,
+        source: '',
+        stat: 'defense',
+        delta: -1,
+        isSelfInflicted: false,
+      });
+      expect(drop.blocked).toBe(false);
+      expect(drop.effectiveDelta).toBe(-2);
+    }
+  });
+
+  it('omits weatherRounds for Siccità, Piovischio, and Sabbiafiume with leave-field summary', () => {
+    const cases = [
+      { abilityId: 'siccita', weather: 'sunny', rock: 'rocciacalda' },
+      { abilityId: 'piovischio', weather: 'rain', rock: 'rocciaumida' },
+      { abilityId: 'sabbiafiume', weather: 'sandstorm', rock: 'roccialiscia' },
+    ] as const;
+
+    for (const c of cases) {
+      const prompt = detectEntryAbilityPrompt({
+        combatantRefId: `ref-${c.abilityId}`,
+        pokemonId: `mon-${c.abilityId}`,
+        pokemonName: 'Setter',
+        side: 'player',
+        abilityId: c.abilityId,
+        heldItemId: c.rock,
+        currentWeather: 'none',
+      });
+      expect(prompt).not.toBeNull();
+      expect(prompt?.weather).toBe(c.weather);
+      expect(prompt?.weatherRounds).toBeUndefined();
+      expect(prompt?.summaryIt.toLowerCase()).toContain('lascia il campo');
+      const applied = resolveEntryAbilityApplication(prompt!);
+      expect(applied.weather).toBe(c.weather);
+      expect(applied.weatherRounds).toBeUndefined();
+    }
+  });
+
+  it('supports Caramella Rara on Social & Physical attributes, replaces prior boost safely, preserves across evolution/retrain, and keeps legacy rareCandyBoosts compatibility', () => {
+    const pikachu = speciesMap.pikachu;
+    const raichu = speciesMap.raichu;
+    const rareCandy = itemsMap['caramella-rara'];
+    const baseMon = createPokemonFromSpecies(pikachu, 'starter', movesMap, {
+      defenseMode: 'videogame',
+      nickname: 'CandyPika',
+    });
+    const baseDerived = calculateDerivedStats(baseMon, pikachu, 'videogame');
+    baseMon.currentHp = baseDerived.maxHp;
+    baseMon.currentWill = baseDerived.maxWill;
+
+    const trainer = normalizeTrainer({
+      inventory: { 'caramella-rara': 5 },
+    });
+
+    // 1. Boost vitality (+1 maxHp & +1 currentHp)
+    const vitRes = applyVitaminToPokemon(
+      trainer,
+      baseMon,
+      pikachu,
+      rareCandy,
+      'videogame',
+      { targetAttribute: 'vitality' },
+    );
+    expect(vitRes.ok).toBe(true);
+    expect(vitRes.updatedPokemon.attributes.vitality).toBe(
+      baseMon.attributes.vitality + 1,
+    );
+    expect(vitRes.updatedPokemon.currentHp).toBe(baseDerived.maxHp + 1);
+    expect(vitRes.updatedPokemon.rareCandyBoosts).toEqual({ vitality: 1 });
+    expect(vitRes.updatedPokemon.rareCandyUsedCount).toBe(1);
+
+    // 2. Replace vitality boost with insight (reverts vitality & clamps currentHp, boosts insight & currentWill)
+    const insRes = applyVitaminToPokemon(
+      vitRes.updatedTrainer,
+      vitRes.updatedPokemon,
+      pikachu,
+      rareCandy,
+      'videogame',
+      { targetAttribute: 'insight' },
+    );
+    expect(insRes.ok).toBe(true);
+    expect(insRes.updatedPokemon.attributes.vitality).toBe(
+      baseMon.attributes.vitality,
+    );
+    expect(insRes.updatedPokemon.currentHp).toBe(baseDerived.maxHp);
+    expect(insRes.updatedPokemon.attributes.insight).toBe(
+      baseMon.attributes.insight + 1,
+    );
+    expect(insRes.updatedPokemon.currentWill).toBe(baseDerived.maxWill + 1);
+    expect(insRes.updatedPokemon.rareCandyBoosts).toEqual({ insight: 1 });
+    expect(insRes.updatedPokemon.rareCandyUsedCount).toBe(1);
+
+    // 3. Replace insight boost with Social Attribute 'beauty' (reverts insight & clamps currentWill, boosts beauty without spending social budget)
+    const socialRes = applyVitaminToPokemon(
+      insRes.updatedTrainer,
+      insRes.updatedPokemon,
+      pikachu,
+      rareCandy,
+      'videogame',
+      { targetAttribute: 'beauty' },
+    );
+    expect(socialRes.ok).toBe(true);
+    expect(socialRes.updatedPokemon.attributes.insight).toBe(
+      baseMon.attributes.insight,
+    );
+    expect(socialRes.updatedPokemon.currentWill).toBe(baseDerived.maxWill);
+    expect(socialRes.updatedPokemon.socialAttributes.beauty).toBe(
+      baseMon.socialAttributes.beauty + 1,
+    );
+    expect(socialRes.updatedPokemon.rareCandyBoosts).toEqual({ beauty: 1 });
+    expect(socialRes.updatedPokemon.rareCandyUsedCount).toBe(1);
+    expect(
+      getSpentPoints(socialRes.updatedPokemon, pikachu).socialPointsSpent,
+    ).toBe(0);
+
+    // 4. Social Rare Candy boost survives evolution (keep & freeRetrain) and retrainPokemon
+    const evoKeep = evolvePokemon(
+      socialRes.updatedPokemon,
+      pikachu,
+      raichu,
+      'videogame',
+      { freeRetrain: false },
+    );
+    expect(evoKeep.ok).toBe(true);
+    expect(evoKeep.updatedPokemon.rareCandyBoosts).toEqual({ beauty: 1 });
+    expect(evoKeep.updatedPokemon.socialAttributes.beauty).toBe(
+      baseMon.socialAttributes.beauty + 1,
+    );
+    expect(
+      getSpentPoints(evoKeep.updatedPokemon, raichu).socialPointsSpent,
+    ).toBe(0);
+
+    const evoRetrain = evolvePokemon(
+      socialRes.updatedPokemon,
+      pikachu,
+      raichu,
+      'videogame',
+      { freeRetrain: true },
+    );
+    expect(evoRetrain.ok).toBe(true);
+    expect(evoRetrain.updatedPokemon.rareCandyBoosts).toEqual({ beauty: 1 });
+    expect(evoRetrain.updatedPokemon.socialAttributes.beauty).toBe(2);
+    expect(
+      getSpentPoints(evoRetrain.updatedPokemon, raichu).socialPointsSpent,
+    ).toBe(0);
+
+    const retrainRes = retrainPokemon(
+      socialRes.updatedPokemon,
+      pikachu,
+      'videogame',
+      { spendTp: false },
+    );
+    expect(retrainRes.ok).toBe(true);
+    expect(retrainRes.updatedPokemon.rareCandyBoosts).toEqual({ beauty: 1 });
+    expect(retrainRes.updatedPokemon.socialAttributes.beauty).toBe(2);
+    expect(
+      getSpentPoints(retrainRes.updatedPokemon, pikachu).socialPointsSpent,
+    ).toBe(0);
+
+    // 5. Master override stacks Social + Physical Rare Candy with soft warning
+    const stackedRes = applyVitaminToPokemon(
+      socialRes.updatedTrainer,
+      socialRes.updatedPokemon,
+      pikachu,
+      rareCandy,
+      'videogame',
+      { targetAttribute: 'cool', allowMasterOverride: true },
+    );
+    expect(stackedRes.ok).toBe(true);
+    expect(stackedRes.warningCode).toBe('rare_candy_limit');
+    expect(stackedRes.warningIt).toBeTruthy();
+    expect(stackedRes.updatedPokemon.rareCandyUsedCount).toBe(2);
+    expect(stackedRes.updatedPokemon.rareCandyBoosts).toEqual({
+      beauty: 1,
+      cool: 1,
+    });
+    expect(
+      getSpentPoints(stackedRes.updatedPokemon, pikachu).socialPointsSpent,
+    ).toBe(0);
+
+    // 6. Legacy physical-only rareCandyBoosts save remains fully compatible
+    const legacySave: PokemonInstance = {
+      ...baseMon,
+      attributes: {
+        ...baseMon.attributes,
+        strength: baseMon.attributes.strength + 1,
+      },
+      rareCandyUsedCount: 1,
+      rareCandyBoosts: { strength: 1 },
+    };
+    expect(getSpentPoints(legacySave, pikachu).attributePointsSpent).toBe(0);
+    const legacyReplaced = applyVitaminToPokemon(
+      trainer,
+      legacySave,
+      pikachu,
+      rareCandy,
+      'videogame',
+      { targetAttribute: 'cute' },
+    );
+    expect(legacyReplaced.ok).toBe(true);
+    expect(legacyReplaced.updatedPokemon.attributes.strength).toBe(
+      baseMon.attributes.strength,
+    );
+    expect(legacyReplaced.updatedPokemon.socialAttributes.cute).toBe(
+      baseMon.socialAttributes.cute + 1,
+    );
+    expect(legacyReplaced.updatedPokemon.rareCandyBoosts).toEqual({ cute: 1 });
+    expect(legacyReplaced.updatedPokemon.rareCandyUsedCount).toBe(1);
+  });
+
+  it('enforces Corebook v3.0 MT/DT prices, null Held Item prices, and buyItem masterOverridePrice', () => {
+    const expectedTmPrices: Record<string, number> = {
+      'mt-protezione': 15000,
+      'mt-tuononda': 15000,
+      'mt-fulmine': 20000,
+      'mt-lanciafiamme': 20000,
+      'mt-aeroassalto': 20000,
+      'mt-surf': 50000,
+      'mt-sbadiglio': 5000,
+      'mt-forbice-x': 10000,
+    };
+    for (const [id, expectedPrice] of Object.entries(expectedTmPrices)) {
+      expect(itemsMap[id]?.price).toBe(expectedPrice);
+    }
+
+    const nullPriceHeldIds = [
+      'vigorerba',
+      'erbachiara',
+      'mentalerba',
+      'palloncino',
+      'creta-luce',
+      'bandana',
+      'grandilente',
+      'visierantisabbia',
+      'roccia-di-re',
+      'elettrorizzatore',
+      'magmatore',
+      'copertura',
+      'dubbiodisco',
+      'squama-drago',
+      'upgrade',
+      'dente-abissi',
+      'squama-abissi',
+      'squama-bella',
+      'bustina-aromi',
+      'dolcespuma',
+      'terrorpanno',
+    ];
+    for (const id of nullPriceHeldIds) {
+      expect(itemsMap[id]).toBeDefined();
+      expect(itemsMap[id].price).toBeNull();
+    }
+
+    const richTrainer = normalizeTrainer({ money: 10000 });
+    const bandana = itemsMap.bandana;
+
+    // Default buyItem rejects price: null items
+    const blocked = buyItem(richTrainer, bandana, 1);
+    expect(blocked.ok).toBe(false);
+    expect(blocked.updatedTrainer.money).toBe(10000);
+
+    // Master override price allows purchase with soft warning
+    const overrideRes = buyItem(richTrainer, bandana, 2, {
+      masterOverridePrice: 2500,
+    });
+    expect(overrideRes.ok).toBe(true);
+    expect(overrideRes.totalPrice).toBe(5000);
+    expect(overrideRes.updatedTrainer.money).toBe(5000);
+    expect(overrideRes.updatedTrainer.inventory?.bandana).toBe(2);
+    expect(overrideRes.warningIt).toBeTruthy();
+
+    // Invalid override price is rejected safely
+    expect(
+      buyItem(richTrainer, bandana, 1, { masterOverridePrice: -100 }).ok,
+    ).toBe(false);
+    expect(
+      buyItem(richTrainer, bandana, 1, { masterOverridePrice: Number.NaN }).ok,
+    ).toBe(false);
   });
 });
 

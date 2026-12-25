@@ -304,8 +304,8 @@ export function useArenaFieldAndSession({
         wasApplied = Boolean(applyEntryAbilityPrompt(promptId, applyOptions));
       }
       if (!wasApplied) return;
-      if (prompt?.weatherRounds) {
-        setWeatherRoundsLeft(prompt.weatherRounds);
+      if (prompt?.weather) {
+        setWeatherRoundsLeft(prompt.weatherRounds ?? 0);
       }
       if (prompt?.terrainRounds) {
         setTerrainRoundsLeft(prompt.terrainRounds);
