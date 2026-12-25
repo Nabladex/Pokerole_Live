@@ -9,6 +9,7 @@ import {
   calculateDamagePool,
   calculateDerivedStats,
   canUserAdvanceTurn,
+  canUserRespondToPendingReaction,
   createDefaultTurnTracker,
   createEmptyBattlefield,
   findNpcTrainerForPokemon,
@@ -1427,16 +1428,17 @@ export function useArenaDerivedState(data: GameData) {
     });
 
   const clearActivePendingReaction = () => {
-    const hasSingle = Boolean(activeArena.pendingReaction);
-    const hasBatch = (activeArena.pendingReactions?.length ?? 0) > 0;
-    if (!hasSingle && !hasBatch) return;
-    if (isLive) {
-      if (hasSingle) void setRoomPendingReaction(null);
-      if (hasBatch) void clearRoomPendingReactions();
-    } else {
-      if (hasSingle) setArenaPendingReaction(null);
-      if (hasBatch) setArenaPendingReactions([]);
-    }
+    runClearActivePendingReaction({
+      activeArena,
+      isLive,
+      isRoomMaster,
+      roomPlayerId,
+      setRoomPendingReaction,
+      clearRoomPendingReactions,
+      resolveRoomPendingReactionById,
+      setArenaPendingReaction,
+      setArenaPendingReactions,
+    });
   };
 
   const resolveActivePendingReaction = (resolution: {
@@ -1444,31 +1446,19 @@ export function useArenaDerivedState(data: GameData) {
     choice?: PendingReactionChoice;
     summary?: string;
   }) => {
-    const pending = activeArena.pendingReaction;
-    const hasBatch = (activeArena.pendingReactions?.length ?? 0) > 0;
-    if (!pending || pending.status !== 'pending') {
-      if (hasBatch) {
-        if (isLive) void clearRoomPendingReactions();
-        else setArenaPendingReactions([]);
-      }
-      return;
-    }
-    const resolved = resolvePendingReactionPrompt(pending, resolution);
-    const logText = formatPendingReactionResolutionLog(resolved);
-    if (isLive) {
-      void resolveRoomPendingReaction(pending.id, {
-        status: resolution.status ?? 'resolved',
-        choice: resolution.choice,
-        summary: resolution.summary,
-        clearAfterResolve: true,
-        logEntry: { kind: 'reaction', text: logText },
-      });
-      if (hasBatch) void clearRoomPendingReactions();
-    } else {
-      setArenaPendingReaction(null);
-      if (hasBatch) setArenaPendingReactions([]);
-      appendCombatLog('reaction', logText);
-    }
+    runResolveActivePendingReaction({
+      activeArena,
+      isLive,
+      isRoomMaster,
+      roomPlayerId,
+      resolution,
+      resolveRoomPendingReaction,
+      resolveRoomPendingReactionById,
+      clearRoomPendingReactions,
+      setArenaPendingReaction,
+      setArenaPendingReactions,
+      appendCombatLog,
+    });
   };
 
   return {
@@ -1756,6 +1746,173 @@ export function useArenaDerivedState(data: GameData) {
     clearActivePendingReaction,
     resolveActivePendingReaction,
   };
+}
+
+export function runClearActivePendingReaction(params: {
+  activeArena: {
+    pendingReaction?: PendingReactionPrompt | null;
+    pendingReactions?: PendingReactionPrompt[];
+  };
+  isLive: boolean;
+  isRoomMaster: boolean;
+  roomPlayerId: string | null;
+  setRoomPendingReaction: (prompt: PendingReactionPrompt | null) => unknown;
+  clearRoomPendingReactions: () => unknown;
+  resolveRoomPendingReactionById: (resolution: {
+    promptId?: string;
+    status?: 'resolved' | 'dismissed';
+  }) => unknown;
+  setArenaPendingReaction: (prompt: PendingReactionPrompt | null) => void;
+  setArenaPendingReactions: (prompts: PendingReactionPrompt[]) => void;
+}): void {
+  const {
+    activeArena,
+    isLive,
+    isRoomMaster,
+    roomPlayerId,
+    setRoomPendingReaction,
+    clearRoomPendingReactions,
+    resolveRoomPendingReactionById,
+    setArenaPendingReaction,
+    setArenaPendingReactions,
+  } = params;
+  const hasSingle = Boolean(activeArena.pendingReaction);
+  const batch = activeArena.pendingReactions ?? [];
+  const hasBatch = batch.length > 0;
+  if (!hasSingle && !hasBatch) return;
+  if (isLive) {
+    if (isRoomMaster) {
+      if (hasSingle) void setRoomPendingReaction(null);
+      if (hasBatch) void clearRoomPendingReactions();
+    } else {
+      const dismissiblePrompts = batch.filter(
+        (prompt) =>
+          canUserRespondToPendingReaction({
+            prompt,
+            isLive: true,
+            isMaster: false,
+            localPlayerId: roomPlayerId,
+          }).canRespond,
+      );
+      const dismissedIds = new Set(dismissiblePrompts.map((p) => p.id));
+      for (const prompt of dismissiblePrompts) {
+        void resolveRoomPendingReactionById({
+          promptId: prompt.id,
+          status: 'dismissed',
+        });
+      }
+      if (
+        activeArena.pendingReaction &&
+        !dismissedIds.has(activeArena.pendingReaction.id)
+      ) {
+        void setRoomPendingReaction(null);
+      }
+    }
+  } else {
+    if (hasSingle) setArenaPendingReaction(null);
+    if (hasBatch) setArenaPendingReactions([]);
+  }
+}
+
+export function runResolveActivePendingReaction(params: {
+  activeArena: {
+    pendingReaction?: PendingReactionPrompt | null;
+    pendingReactions?: PendingReactionPrompt[];
+  };
+  isLive: boolean;
+  isRoomMaster: boolean;
+  roomPlayerId: string | null;
+  resolution: {
+    status?: 'resolved' | 'dismissed';
+    choice?: PendingReactionChoice;
+    summary?: string;
+  };
+  resolveRoomPendingReaction: (
+    reactionId: string,
+    resolution: {
+      status?: 'resolved' | 'dismissed';
+      choice?: PendingReactionChoice;
+      summary?: string;
+      clearAfterResolve?: boolean;
+      logEntry?: { kind: CombatLogEntry['kind']; text: string };
+    },
+  ) => unknown;
+  resolveRoomPendingReactionById: (resolution: {
+    promptId?: string;
+    status?: 'resolved' | 'dismissed';
+    choice?: PendingReactionChoice;
+    summary?: string;
+  }) => unknown;
+  clearRoomPendingReactions: () => unknown;
+  setArenaPendingReaction: (prompt: PendingReactionPrompt | null) => void;
+  setArenaPendingReactions: (prompts: PendingReactionPrompt[]) => void;
+  appendCombatLog: (kind: CombatLogEntry['kind'], text: string) => void;
+}): void {
+  const {
+    activeArena,
+    isLive,
+    isRoomMaster,
+    roomPlayerId,
+    resolution,
+    resolveRoomPendingReaction,
+    resolveRoomPendingReactionById,
+    clearRoomPendingReactions,
+    setArenaPendingReaction,
+    setArenaPendingReactions,
+    appendCombatLog,
+  } = params;
+  const pending = activeArena.pendingReaction;
+  const batch = activeArena.pendingReactions ?? [];
+  const hasBatch = batch.length > 0;
+  if (!pending || pending.status !== 'pending') {
+    if (hasBatch) {
+      if (isLive) {
+        if (isRoomMaster) {
+          void clearRoomPendingReactions();
+        } else {
+          const ownPendingPrompts = batch.filter(
+            (prompt) =>
+              canUserRespondToPendingReaction({
+                prompt,
+                isLive: true,
+                isMaster: false,
+                localPlayerId: roomPlayerId,
+              }).canRespond,
+          );
+          for (const prompt of ownPendingPrompts) {
+            void resolveRoomPendingReactionById({
+              promptId: prompt.id,
+              status: resolution.status ?? 'dismissed',
+              choice: resolution.choice,
+              summary: resolution.summary,
+            });
+          }
+        }
+      } else {
+        setArenaPendingReactions([]);
+      }
+    }
+    return;
+  }
+  const resolved = resolvePendingReactionPrompt(pending, resolution);
+  const logText = formatPendingReactionResolutionLog(resolved);
+  if (isLive) {
+    const hasOtherBatchEntries = batch.some((item) => item.id !== pending.id);
+    void resolveRoomPendingReaction(pending.id, {
+      status: resolution.status ?? 'resolved',
+      choice: resolution.choice,
+      summary: resolution.summary,
+      clearAfterResolve: true,
+      logEntry: { kind: 'reaction', text: logText },
+    });
+    if (isRoomMaster && hasOtherBatchEntries) {
+      void clearRoomPendingReactions();
+    }
+  } else {
+    setArenaPendingReaction(null);
+    if (hasBatch) setArenaPendingReactions([]);
+    appendCombatLog('reaction', logText);
+  }
 }
 
 export type ArenaDerivedState = ReturnType<typeof useArenaDerivedState>;

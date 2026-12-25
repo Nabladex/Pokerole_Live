@@ -1805,9 +1805,18 @@ export async function resolveRoomPendingReactionTransaction(
       choice: resolution.choice,
       summary: resolution.summary,
     });
+    const currentPendingReactions = Array.isArray(roomDoc.arena.pendingReactions)
+      ? roomDoc.arena.pendingReactions
+      : [];
+    const nextPendingReactions = resolution.clearAfterResolve
+      ? currentPendingReactions.filter((item) => item.id !== reactionId)
+      : currentPendingReactions.map((item) =>
+          item.id === reactionId ? resolved : item,
+        );
     const now = Date.now();
     const fields: Record<string, unknown> = {
       'arena.pendingReaction': resolution.clearAfterResolve ? null : resolved,
+      'arena.pendingReactions': nextPendingReactions,
       updatedAt: now,
     };
     if (resolution.logEntry) {
