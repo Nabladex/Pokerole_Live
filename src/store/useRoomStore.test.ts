@@ -7,6 +7,7 @@ import {
 const firestoreMocks = vi.hoisted(() => ({
   runTransaction: vi.fn(),
   updateDoc: vi.fn(),
+  setDoc: vi.fn(async (..._args: unknown[]) => undefined),
   onSnapshot: vi.fn(),
 }));
 
@@ -26,6 +27,7 @@ vi.mock('firebase/firestore', async (importOriginal) => {
     ...actual,
     runTransaction: firestoreMocks.runTransaction,
     updateDoc: firestoreMocks.updateDoc,
+    setDoc: firestoreMocks.setDoc,
     onSnapshot: firestoreMocks.onSnapshot,
   };
 });
@@ -1980,6 +1982,12 @@ describe('useRoomStore hydration gate on offline reload', () => {
     });
     const txUpdate = vi.fn();
     const txSet = vi.fn();
+    firestoreMocks.setDoc.mockImplementation(
+      async (ref: unknown, data: unknown) => {
+        callOrder.push('mapTransaction');
+        txSet(ref, data);
+      },
+    );
     firestoreMocks.runTransaction.mockImplementation(
       async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) => {
         callOrder.push('mapTransaction');
@@ -2605,12 +2613,10 @@ describe('useRoomStore hydration gate on offline reload', () => {
 
     // 2. Non-Master normal new-turn reset (accuracyResult: null) is allowed via mediated intent
     const txSetTurn = vi.fn();
-    firestoreMocks.runTransaction.mockImplementationOnce(
-      async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) =>
-        cb({
-          get: async () => ({ exists: () => true, data: () => doc }),
-          set: txSetTurn,
-        }),
+    firestoreMocks.setDoc.mockImplementationOnce(
+      async (ref: unknown, data: unknown) => {
+        txSetTurn(ref, data);
+      },
     );
     await useRoomStore.getState().updateRoomLiveBattle({
       accuracyResult: null,
@@ -2849,15 +2855,12 @@ describe('useRoomStore hydration gate on offline reload', () => {
       return doc;
     };
 
-    const mockIntentTx = (doc: ReturnType<typeof makeRoomDoc>) => {
+    const mockIntentTx = (_doc: ReturnType<typeof makeRoomDoc>) => {
       const txSet = vi.fn();
-      firestoreMocks.runTransaction.mockImplementationOnce(
-        async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) =>
-          cb({
-            get: async () => ({ exists: () => true, data: () => doc }),
-            set: txSet,
-            update: vi.fn(),
-          }),
+      firestoreMocks.setDoc.mockImplementationOnce(
+        async (ref: unknown, data: unknown) => {
+          txSet(ref, data);
+        },
       );
       return txSet;
     };
@@ -3941,6 +3944,11 @@ describe('reconcileRoomDocument structural sharing and metadata-only snapshot st
       doc.arena.defenderId = 'wild:w-1';
 
       const intentWrites: Array<Record<string, unknown>> = [];
+      firestoreMocks.setDoc.mockImplementation(
+        async (_ref: unknown, data: unknown) => {
+          intentWrites.push(data as Record<string, unknown>);
+        },
+      );
       firestoreMocks.runTransaction.mockImplementation(async (_db, cb) => {
         const tx = {
           get: vi.fn(async () => ({

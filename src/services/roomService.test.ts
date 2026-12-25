@@ -30,6 +30,7 @@ import firestoreRulesText from '../../firestore.rules?raw';
 const firestoreMocks = vi.hoisted(() => ({
   runTransaction: vi.fn(),
   updateDoc: vi.fn(),
+  setDoc: vi.fn(async (..._args: unknown[]) => undefined),
   onSnapshot: vi.fn(),
 }));
 
@@ -44,6 +45,7 @@ vi.mock('firebase/firestore', async (importOriginal) => {
     ...actual,
     runTransaction: firestoreMocks.runTransaction,
     updateDoc: firestoreMocks.updateDoc,
+    setDoc: firestoreMocks.setDoc,
     onSnapshot: firestoreMocks.onSnapshot,
   };
 });
@@ -11490,14 +11492,10 @@ describe('Centralized room store role and ownership guards', () => {
 
       // 1. Player updating opponent's active Arena Pokémon: submits mediated intent with immutable fields stripped and battle-transient fields applied
       let opponentIntent: Record<string, unknown> = {};
-      firestoreMocks.runTransaction.mockImplementationOnce(async (_db, cb) =>
-        cb({
-          get: async () => ({ exists: () => true, data: () => room }),
-          update: vi.fn(),
-          set: (_ref: unknown, data: Record<string, unknown>) => {
-            opponentIntent = data;
-          },
-        }),
+      firestoreMocks.setDoc.mockImplementationOnce(
+        async (_ref: unknown, data: unknown) => {
+          opponentIntent = data as Record<string, unknown>;
+        },
       );
 
       const oppOk = await store.updateRoomPokemon('player-2:p2-mon-a', (p) => ({
@@ -11600,6 +11598,9 @@ describe('Centralized room store role and ownership guards', () => {
 
       const txUpdate = vi.fn();
       const txSet = vi.fn();
+      firestoreMocks.setDoc.mockImplementation(async (ref: unknown, data: unknown) => {
+        txSet(ref, data);
+      });
       firestoreMocks.runTransaction.mockImplementation(async (_db, cb) =>
         cb({
           get: async () => ({ exists: () => true, data: () => room }),
@@ -13299,6 +13300,11 @@ describe('Pending reaction batch pruning & non-Master permission guards', () => 
           },
         }),
     );
+    firestoreMocks.setDoc.mockImplementation(
+      async (_ref: unknown, data: unknown) => {
+        txSets.push(data as Record<string, unknown>);
+      },
+    );
 
     try {
       useRoomStore.setState({
@@ -13408,6 +13414,11 @@ describe('Pending reaction batch pruning & non-Master permission guards', () => 
             txSets.push(data);
           },
         }),
+    );
+    firestoreMocks.setDoc.mockImplementation(
+      async (_ref: unknown, data: unknown) => {
+        txSets.push(data as Record<string, unknown>);
+      },
     );
 
     try {

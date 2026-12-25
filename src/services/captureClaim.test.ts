@@ -20,6 +20,7 @@ import { executeLocalCaptureClaim } from '../components/arena/useArenaCaptureAnd
 const firestoreMocks = vi.hoisted(() => ({
   runTransaction: vi.fn(),
   updateDoc: vi.fn(),
+  setDoc: vi.fn(async (..._args: unknown[]) => undefined),
   onSnapshot: vi.fn(),
 }));
 
@@ -36,6 +37,7 @@ vi.mock('firebase/firestore', async (importOriginal) => {
     ...actual,
     runTransaction: firestoreMocks.runTransaction,
     updateDoc: firestoreMocks.updateDoc,
+    setDoc: firestoreMocks.setDoc,
     onSnapshot: firestoreMocks.onSnapshot,
   };
 });
@@ -515,8 +517,8 @@ describe('Atomic wild capture claim and target-bound cleanup', () => {
     expect(wrongOwner.ok).toBe(false);
     expect(firestoreMocks.runTransaction).not.toHaveBeenCalled();
 
-    // Network failure on transaction must NOT clear captureResult
-    firestoreMocks.runTransaction.mockRejectedValueOnce(
+    // Network failure on intent write must NOT clear captureResult
+    firestoreMocks.setDoc.mockRejectedValueOnce(
       new Error('network unavailable'),
     );
     const failed = await useRoomStore.getState().claimRoomCapturedWild();
@@ -528,14 +530,9 @@ describe('Atomic wild capture claim and target-bound cleanup', () => {
     // Valid non-Master claim for own player submits a mediated intent, which Master validates and applies
     let storedDoc = structuredClone(roomDoc);
     let submittedIntent: unknown = null;
-    firestoreMocks.runTransaction.mockImplementationOnce(
-      async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) => {
-        const tx = {
-          set: (_ref: unknown, data: unknown) => {
-            submittedIntent = data;
-          },
-        };
-        return cb(tx);
+    firestoreMocks.setDoc.mockImplementationOnce(
+      async (_ref: unknown, data: unknown) => {
+        submittedIntent = data;
       },
     );
     const succeeded = await useRoomStore.getState().claimRoomCapturedWild();
