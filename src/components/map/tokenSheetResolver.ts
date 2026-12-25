@@ -19,15 +19,18 @@ import type {
   Trainer,
 } from '../../types';
 
-export const TOKEN_STATUS_CODE_TO_ID: Record<string, StatusAilmentId> = {
+const TOKEN_STATUS_CODE_TO_ID: Record<string, StatusAilmentId> = {
   PAR: 'paralysis',
   BRU: 'burn1',
   VEL: 'poison',
   SON: 'sleep',
   CON: 'confusion',
+  GEL: 'frozen',
+  INN: 'infatuation',
+  DIS: 'disabled',
 };
 
-export function statusIdToTokenCode(id: StatusAilmentId): string {
+function statusIdToTokenCode(id: StatusAilmentId): string {
   switch (id) {
     case 'paralysis':
       return 'PAR';
@@ -71,7 +74,12 @@ export function toggleActiveStatusByTokenCode(
   statuses: readonly ActiveStatus[] | undefined,
   code: string,
 ): ActiveStatus[] {
-  const targetId = TOKEN_STATUS_CODE_TO_ID[code];
+  const targetId = Object.prototype.hasOwnProperty.call(
+    TOKEN_STATUS_CODE_TO_ID,
+    code,
+  )
+    ? TOKEN_STATUS_CODE_TO_ID[code]
+    : undefined;
   if (!targetId) return [...(statuses ?? [])];
   const list = [...(statuses ?? [])];
   const matchesCode = (id: StatusAilmentId) => statusIdToTokenCode(id) === code;
@@ -180,6 +188,24 @@ function findPokemonByRef(
       }
     }
   } else {
+    const colonIdx = refId.indexOf(':');
+    if (colonIdx !== -1) {
+      const ownerId = refId.slice(0, colonIdx);
+      const instanceId = refId.slice(colonIdx + 1);
+      if (ownerId === 'wild') {
+        const w = ctx.wildRoster.find((p) => p.instanceId === instanceId);
+        if (w) return { pokemon: w, ownerPlayerId: 'wild', ownerName: 'Selvatico' };
+      } else {
+        const p = ctx.localTeam.find((m) => m.instanceId === instanceId);
+        if (p) {
+          return {
+            pokemon: p,
+            ownerPlayerId: ctx.localPlayerId,
+            ownerName: ctx.localTrainer.name || 'Allenatore',
+          };
+        }
+      }
+    }
     const p = ctx.localTeam.find((m) => m.instanceId === refId);
     if (p) {
       return {
@@ -194,6 +220,10 @@ function findPokemonByRef(
   if (w) return { pokemon: w, ownerPlayerId: 'wild', ownerName: 'Selvatico' };
 
   return null;
+}
+
+function finiteOr(value: unknown, fallback: number): number {
+  return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
 }
 
 /**
@@ -223,14 +253,23 @@ export function resolveTokenLiveSheet(
 
     if (trainer) {
       const derived = calculateTrainerDerivedStats(trainer);
+      const maxHp = Math.max(
+        1,
+        finiteOr(derived.maxHp, finiteOr(token.maxHp, 5)),
+      );
+      const maxWill = Math.max(
+        1,
+        finiteOr(derived.maxWill, finiteOr(token.maxWill, 3)),
+      );
       const currentHp =
-        typeof trainer.currentHp === 'number'
-          ? Math.max(0, Math.min(derived.maxHp, trainer.currentHp))
-          : derived.maxHp;
+        typeof trainer.currentHp === 'number' && Number.isFinite(trainer.currentHp)
+          ? Math.max(0, Math.min(maxHp, trainer.currentHp))
+          : maxHp;
       const currentWill =
-        typeof trainer.currentWill === 'number'
-          ? Math.max(0, Math.min(derived.maxWill, trainer.currentWill))
-          : derived.maxWill;
+        typeof trainer.currentWill === 'number' &&
+        Number.isFinite(trainer.currentWill)
+          ? Math.max(0, Math.min(maxWill, trainer.currentWill))
+          : maxWill;
       const rankLabel =
         RANK_CONFIGS[trainer.rank]?.nameIt ?? trainer.rank;
 
@@ -244,9 +283,9 @@ export function resolveTokenLiveSheet(
         types: [],
         ownerName: trainer.name || token.ownerName,
         currentHp,
-        maxHp: Math.max(1, derived.maxHp),
+        maxHp,
         currentWill,
-        maxWill: Math.max(1, derived.maxWill),
+        maxWill,
         initiative: token.initiative,
         movementCells: token.movementCells,
         statuses: activeStatusesToTokenCodes(trainer.statuses),
@@ -271,11 +310,20 @@ export function resolveTokenLiveSheet(
       const stats = sp
         ? calculateDerivedStats(pkmn, sp, ctx.defenseMode)
         : null;
-      const maxHp = Math.max(1, stats?.maxHp ?? token.maxHp ?? 6);
-      const maxWill = Math.max(1, stats?.maxWill ?? token.maxWill ?? 4);
-      const currentHp = Math.max(0, Math.min(maxHp, pkmn.currentHp));
+      const maxHp = Math.max(
+        1,
+        finiteOr(stats?.maxHp, finiteOr(token.maxHp, 6)),
+      );
+      const maxWill = Math.max(
+        1,
+        finiteOr(stats?.maxWill, finiteOr(token.maxWill, 4)),
+      );
+      const currentHp =
+        typeof pkmn.currentHp === 'number' && Number.isFinite(pkmn.currentHp)
+          ? Math.max(0, Math.min(maxHp, pkmn.currentHp))
+          : maxHp;
       const currentWill =
-        typeof pkmn.currentWill === 'number'
+        typeof pkmn.currentWill === 'number' && Number.isFinite(pkmn.currentWill)
           ? Math.max(0, Math.min(maxWill, pkmn.currentWill))
           : maxWill;
 
@@ -340,7 +388,7 @@ export function resolveTokenLiveSheet(
         movementCells: token.movementCells,
         statuses: token.statuses,
         statsSummary: [
-          { label: 'Team', value: `${npc.team.length} Pkmn` },
+          { label: 'Team', value: `${npc.team?.length ?? 0} Pkmn` },
           { label: 'Ruolo', value: npc.title || 'PNG' },
         ],
         linkedNpc: npc,

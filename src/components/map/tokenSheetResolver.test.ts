@@ -1,0 +1,408 @@
+import { describe, expect, it } from 'vitest';
+import type {
+  ActiveStatus,
+  MapToken,
+  NpcTrainer,
+  PokemonInstance,
+  StatusAilmentId,
+  Trainer,
+} from '../../types';
+import * as tokenSheetResolverModule from './tokenSheetResolver';
+import {
+  activeStatusesToTokenCodes,
+  resolveTokenLiveSheet,
+  toggleActiveStatusByTokenCode,
+  type TokenSheetResolveContext,
+} from './tokenSheetResolver';
+
+function makeTrainer(overrides: Partial<Trainer> = {}): Trainer {
+  return {
+    name: 'Ash',
+    ageGroup: 'teen',
+    rank: 'starter',
+    nature: 'Audace',
+    concept: 'Allenatore',
+    dexterity: 2,
+    strength: 2,
+    vitality: 2,
+    insight: 2,
+    throwSkill: 2,
+    money: 500,
+    badges: 0,
+    currentHp: 4,
+    currentWill: 3,
+    statuses: [],
+    ...overrides,
+  };
+}
+
+function makePokemon(
+  instanceId: string,
+  overrides: Partial<PokemonInstance> = {},
+): PokemonInstance {
+  return {
+    instanceId,
+    speciesId: 'pikachu',
+    nickname: 'Pikachu',
+    rank: 'starter',
+    nature: 'Audace',
+    abilityId: 'static',
+    happiness: 2,
+    loyalty: 2,
+    attributes: {
+      strength: 2,
+      dexterity: 3,
+      vitality: 2,
+      special: 3,
+      insight: 2,
+    },
+    socialAttributes: { tough: 1, cool: 2, beauty: 1, cute: 3, clever: 2 },
+    skills: {},
+    knownMoveIds: [],
+    currentHp: 4,
+    currentWill: 3,
+    statuses: [],
+    trainingPoints: 0,
+    ...overrides,
+  };
+}
+
+function makeToken(overrides: Partial<MapToken> = {}): MapToken {
+  return {
+    id: 'tok_1',
+    kind: 'pokemon',
+    name: 'Token',
+    affiliation: 'ally',
+    x: 50,
+    y: 50,
+    size: 1,
+    currentHp: 6,
+    maxHp: 6,
+    currentWill: 4,
+    maxWill: 4,
+    movementCells: 4,
+    initiative: 8,
+    statuses: [],
+    ...overrides,
+  };
+}
+
+function makeContext(
+  overrides: Partial<TokenSheetResolveContext> = {},
+): TokenSheetResolveContext {
+  return {
+    isRoomLive: false,
+    localPlayerId: 'local',
+    localTrainer: makeTrainer(),
+    localTeam: [],
+    players: {},
+    wildRoster: [],
+    npcRoster: [],
+    speciesMap: {},
+    defenseMode: 'videogame',
+    ...overrides,
+  };
+}
+
+describe('tokenSheetResolver status helpers', () => {
+  it('maps all 11 StatusAilmentId values to the 8 token codes and deduplicates tiers', () => {
+    expect(activeStatusesToTokenCodes(undefined)).toEqual([]);
+    expect(activeStatusesToTokenCodes([])).toEqual([]);
+
+    const allStatuses: ActiveStatus[] = (
+      [
+        'paralysis',
+        'burn1',
+        'burn2',
+        'burn3',
+        'poison',
+        'badlyPoisoned',
+        'sleep',
+        'confusion',
+        'frozen',
+        'infatuation',
+        'disabled',
+      ] satisfies StatusAilmentId[]
+    ).map((id) => ({ id, roundsElapsed: 0, treatmentSuccesses: 0 }));
+
+    expect(activeStatusesToTokenCodes(allStatuses)).toEqual([
+      'PAR',
+      'BRU',
+      'VEL',
+      'SON',
+      'CON',
+      'GEL',
+      'INN',
+      'DIS',
+    ]);
+  });
+
+  it('round-trips all 8 token status codes including GEL, INN, and DIS', () => {
+    const expectedIdByCode: Record<string, StatusAilmentId> = {
+      PAR: 'paralysis',
+      BRU: 'burn1',
+      VEL: 'poison',
+      SON: 'sleep',
+      CON: 'confusion',
+      GEL: 'frozen',
+      INN: 'infatuation',
+      DIS: 'disabled',
+    };
+
+    for (const [code, expectedId] of Object.entries(expectedIdByCode)) {
+      const added = toggleActiveStatusByTokenCode(undefined, code);
+      expect(added).toHaveLength(1);
+      expect(added[0].id).toBe(expectedId);
+      expect(activeStatusesToTokenCodes(added)).toEqual([code]);
+
+      const removed = toggleActiveStatusByTokenCode(added, code);
+      expect(removed).toEqual([]);
+      expect(activeStatusesToTokenCodes(removed)).toEqual([]);
+    }
+  });
+
+  it('removes higher-tier burn and poison statuses when toggling BRU or VEL', () => {
+    const input: ActiveStatus[] = [
+      { id: 'burn3', roundsElapsed: 1, treatmentSuccesses: 0 },
+      { id: 'badlyPoisoned', roundsElapsed: 2, treatmentSuccesses: 0 },
+      { id: 'frozen', roundsElapsed: 0, treatmentSuccesses: 0 },
+    ];
+
+    const afterBurnToggle = toggleActiveStatusByTokenCode(input, 'BRU');
+    expect(afterBurnToggle.map((s) => s.id)).toEqual([
+      'badlyPoisoned',
+      'frozen',
+    ]);
+
+    const afterPoisonToggle = toggleActiveStatusByTokenCode(
+      afterBurnToggle,
+      'VEL',
+    );
+    expect(afterPoisonToggle.map((s) => s.id)).toEqual(['frozen']);
+
+    const afterFreezeToggle = toggleActiveStatusByTokenCode(
+      afterPoisonToggle,
+      'GEL',
+    );
+    expect(afterFreezeToggle).toEqual([]);
+  });
+
+  it('ignores unknown codes and Object.prototype keys without mutating the input array', () => {
+    const initial: ActiveStatus[] = [
+      { id: 'paralysis', roundsElapsed: 0, treatmentSuccesses: 0 },
+    ];
+    const unknownRes = toggleActiveStatusByTokenCode(initial, 'UNKNOWN');
+    expect(unknownRes).toEqual(initial);
+    expect(unknownRes).not.toBe(initial);
+
+    const protoRes = toggleActiveStatusByTokenCode(initial, 'toString');
+    expect(protoRes).toEqual(initial);
+  });
+});
+
+describe('resolveTokenLiveSheet offline & live lookups', () => {
+  it('resolves wild:<id>, local:<id>, <playerId>:<id>, and unprefixed refs when isRoomLive is false', () => {
+    const localMon = makePokemon('pk_local_1', {
+      nickname: 'Sparky',
+      currentHp: 5,
+      currentWill: 2,
+    });
+    const wildMon = makePokemon('wild_1', {
+      nickname: 'Zubat Selvatico',
+      speciesId: 'zubat',
+      currentHp: 3,
+      currentWill: 1,
+    });
+    const ctx = makeContext({
+      isRoomLive: false,
+      localPlayerId: 'local',
+      localTrainer: makeTrainer({ name: 'Misty' }),
+      localTeam: [localMon],
+      wildRoster: [wildMon],
+    });
+
+    const wildPrefixed = resolveTokenLiveSheet(
+      makeToken({ linkedPokemonRefId: 'wild:wild_1' }),
+      ctx,
+    );
+    expect(wildPrefixed.isLinked).toBe(true);
+    expect(wildPrefixed.linkType).toBe('pokemon');
+    expect(wildPrefixed.name).toBe('Zubat Selvatico');
+    expect(wildPrefixed.ownerName).toBe('Selvatico');
+    expect(wildPrefixed.linkedPlayerId).toBeUndefined();
+
+    const localPrefixed = resolveTokenLiveSheet(
+      makeToken({ linkedPokemonRefId: 'local:pk_local_1' }),
+      ctx,
+    );
+    expect(localPrefixed.isLinked).toBe(true);
+    expect(localPrefixed.name).toBe('Sparky');
+    expect(localPrefixed.ownerName).toBe('Misty');
+    expect(localPrefixed.linkedPlayerId).toBe('local');
+
+    const liveCreatedPrefixed = resolveTokenLiveSheet(
+      makeToken({ linkedPokemonRefId: 'player_42:pk_local_1' }),
+      ctx,
+    );
+    expect(liveCreatedPrefixed.isLinked).toBe(true);
+    expect(liveCreatedPrefixed.name).toBe('Sparky');
+    expect(liveCreatedPrefixed.ownerName).toBe('Misty');
+    expect(liveCreatedPrefixed.linkedPlayerId).toBe('local');
+
+    const unprefixedWild = resolveTokenLiveSheet(
+      makeToken({ linkedPokemonRefId: 'wild_1' }),
+      ctx,
+    );
+    expect(unprefixedWild.isLinked).toBe(true);
+    expect(unprefixedWild.name).toBe('Zubat Selvatico');
+    expect(unprefixedWild.ownerName).toBe('Selvatico');
+  });
+
+  it('resolves live room player trainer, player pokemon, and wild pokemon refs', () => {
+    const p1Mon = makePokemon('pk_p1', {
+      nickname: 'Charizard',
+      currentHp: 4,
+      currentWill: 2,
+    });
+    const wildMon = makePokemon('wild_9', {
+      nickname: 'Snorlax',
+      currentHp: 6,
+      currentWill: 3,
+    });
+    const ctx = makeContext({
+      isRoomLive: true,
+      players: {
+        p1: {
+          playerId: 'p1',
+          trainerName: 'Red',
+          trainerRank: 'ace',
+          role: 'player',
+          joinedAt: 50,
+          lastPatchId: 'patch_1',
+          team: [p1Mon],
+          trainerSheet: {
+            ...makeTrainer({ name: 'Red', rank: 'ace', currentHp: 5, currentWill: 3 }),
+            avatarUrl: undefined,
+          },
+          updatedAt: 100,
+        },
+      },
+      wildRoster: [wildMon],
+    });
+
+    const trainerView = resolveTokenLiveSheet(
+      makeToken({ kind: 'trainer', linkedTrainerPlayerId: 'p1' }),
+      ctx,
+    );
+    expect(trainerView.isLinked).toBe(true);
+    expect(trainerView.linkType).toBe('trainer');
+    expect(trainerView.name).toBe('Red');
+    expect(trainerView.linkedPlayerId).toBe('p1');
+
+    const pkmnView = resolveTokenLiveSheet(
+      makeToken({ linkedPokemonRefId: 'p1:pk_p1' }),
+      ctx,
+    );
+    expect(pkmnView.isLinked).toBe(true);
+    expect(pkmnView.name).toBe('Charizard');
+    expect(pkmnView.ownerName).toBe('Red');
+    expect(pkmnView.linkedPlayerId).toBe('p1');
+
+    const wildView = resolveTokenLiveSheet(
+      makeToken({ linkedPokemonRefId: 'wild:wild_9' }),
+      ctx,
+    );
+    expect(wildView.isLinked).toBe(true);
+    expect(wildView.name).toBe('Snorlax');
+    expect(wildView.ownerName).toBe('Selvatico');
+  });
+});
+
+describe('resolveTokenLiveSheet defensive guards', () => {
+  it('returns finite stats when trainer or pokemon HP/Will are NaN or Infinity', () => {
+    const trainerCtx = makeContext({
+      isRoomLive: false,
+      localPlayerId: 'local',
+      localTrainer: makeTrainer({
+        currentHp: Number.NaN,
+        currentWill: Number.POSITIVE_INFINITY,
+      }),
+      localTeam: [
+        makePokemon('pk_nan', {
+          currentHp: Number.NaN,
+          currentWill: Number.NEGATIVE_INFINITY,
+        }),
+      ],
+    });
+
+    const trainerView = resolveTokenLiveSheet(
+      makeToken({ kind: 'trainer', linkedTrainerPlayerId: 'local' }),
+      trainerCtx,
+    );
+    expect(Number.isFinite(trainerView.currentHp)).toBe(true);
+    expect(Number.isFinite(trainerView.maxHp)).toBe(true);
+    expect(Number.isFinite(trainerView.currentWill)).toBe(true);
+    expect(Number.isFinite(trainerView.maxWill)).toBe(true);
+    expect(trainerView.currentHp).toBe(trainerView.maxHp);
+    expect(trainerView.currentWill).toBe(trainerView.maxWill);
+
+    const pkmnView = resolveTokenLiveSheet(
+      makeToken({
+        linkedPokemonRefId: 'pk_nan',
+        maxHp: Number.NaN,
+        maxWill: Number.POSITIVE_INFINITY,
+      }),
+      trainerCtx,
+    );
+    expect(Number.isFinite(pkmnView.currentHp)).toBe(true);
+    expect(Number.isFinite(pkmnView.maxHp)).toBe(true);
+    expect(Number.isFinite(pkmnView.currentWill)).toBe(true);
+    expect(Number.isFinite(pkmnView.maxWill)).toBe(true);
+    expect(pkmnView.maxHp).toBe(6);
+    expect(pkmnView.maxWill).toBe(4);
+    expect(pkmnView.currentHp).toBe(6);
+    expect(pkmnView.currentWill).toBe(4);
+  });
+
+  it('clamps finite out-of-range HP/Will into [0, max]', () => {
+    const ctx = makeContext({
+      isRoomLive: false,
+      localPlayerId: 'local',
+      localTrainer: makeTrainer({ currentHp: -10, currentWill: 999 }),
+    });
+
+    const view = resolveTokenLiveSheet(
+      makeToken({ kind: 'trainer', linkedTrainerPlayerId: 'local' }),
+      ctx,
+    );
+    expect(view.currentHp).toBe(0);
+    expect(view.currentWill).toBe(view.maxWill);
+  });
+
+  it('handles an NPC with undefined team without throwing and displays 0 Pkmn', () => {
+    const malformedNpc = {
+      id: 'npc_legacy',
+      name: 'Giovanni',
+      title: 'Boss',
+      rank: 'master',
+      team: undefined,
+    } as unknown as NpcTrainer;
+
+    const ctx = makeContext({
+      npcRoster: [malformedNpc],
+    });
+
+    const view = resolveTokenLiveSheet(
+      makeToken({ kind: 'npc', linkedNpcId: 'npc_legacy' }),
+      ctx,
+    );
+    expect(view.isLinked).toBe(true);
+    expect(view.linkType).toBe('npc');
+    expect(view.statsSummary).toContainEqual({ label: 'Team', value: '0 Pkmn' });
+  });
+
+  it('does not export internal-only runtime helpers TOKEN_STATUS_CODE_TO_ID or statusIdToTokenCode', () => {
+    expect('TOKEN_STATUS_CODE_TO_ID' in tokenSheetResolverModule).toBe(false);
+    expect('statusIdToTokenCode' in tokenSheetResolverModule).toBe(false);
+  });
+});
