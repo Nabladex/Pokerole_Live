@@ -85,7 +85,23 @@ import {
   sanitizeFiniteInt,
   stripUndefined,
   type RoomDocument,
+  type RoomLiveBattleState,
 } from './shared';
+
+function buildLiveBattlePatchFirestoreFields(
+  patch: Partial<RoomLiveBattleState> | undefined,
+  now: number,
+): Record<string, unknown> {
+  if (!patch) return {};
+  const fields: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(patch)) {
+    if (key === 'updatedAt' || value === undefined) continue;
+    fields[`liveBattle.${key}`] = value;
+  }
+  if (Object.keys(fields).length === 0) return {};
+  fields['liveBattle.updatedAt'] = now;
+  return fields;
+}
 
 export interface CombatHitResolutionPayload {
   attackerPokemon?: PokemonInstance;
@@ -95,6 +111,7 @@ export interface CombatHitResolutionPayload {
   clearPendingReaction?: boolean;
   logEntries?: CombatLogEntry[];
   weather?: WeatherId;
+  liveBattlePatch?: Partial<RoomLiveBattleState>;
   // alpha-2.3.S Blocco D: estensioni atomiche opzionali (100% retrocompatibili)
   move?: MoveData;
   netDamage?: number;
@@ -876,8 +893,14 @@ export function applyCombatHitResolutionInRoomDoc(
     now,
   );
 
+  const liveBattleFields = buildLiveBattlePatchFirestoreFields(
+    payload.liveBattlePatch,
+    now,
+  );
+
   const firestoreFields: Record<string, unknown> = stripUndefined({
     ...syncRes.firestoreFields,
+    ...liveBattleFields,
     arena: resolved.nextArena,
     ...(payload.weather !== undefined || resolved.nextWeather !== normalizedDoc.weather
       ? { weather: resolved.nextWeather }
@@ -1519,6 +1542,8 @@ export interface MultiTargetCombatHitPayload {
   clearReactionBatchId?: string;
   incrementAttackerActions?: number;
   logEntries: CombatLogEntry[];
+  weather?: WeatherId;
+  liveBattlePatch?: Partial<RoomLiveBattleState>;
 }
 
 export function applyMultiTargetCombatHitInArena(params: {
@@ -1722,13 +1747,20 @@ export function applyMultiTargetCombatHitInRoomDoc(
       ? syncPokemonsAcrossRoomDoc(normalizedDoc, pokemonsToSync, patchId, now)
       : { firestoreFields: {} };
 
+  const liveBattleFields = buildLiveBattlePatchFirestoreFields(
+    payload.liveBattlePatch,
+    now,
+  );
+
   return {
     nextArena: res.nextArena,
     ...(res.updatedAttacker ? { updatedAttacker: res.updatedAttacker } : {}),
     updatedTargets: res.updatedTargets,
     firestoreFields: stripUndefined({
       ...syncRes.firestoreFields,
+      ...liveBattleFields,
       arena: res.nextArena,
+      ...(payload.weather !== undefined ? { weather: payload.weather } : {}),
       updatedAt: now,
     }),
   };

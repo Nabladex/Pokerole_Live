@@ -83,7 +83,6 @@ export function useArenaOneTapHitResolution({
     setWeather,
     commitMultiTargetCombatHit,
     commitRoomMultiTargetCombatHit,
-    setRoomWeather,
     isLive,
     activeDefenseMode,
     activeWeather,
@@ -229,6 +228,12 @@ export function useArenaOneTapHitResolution({
               notes.length > 0 ? ` • ${notes.join(' • ')}` : ''
             }`;
 
+      const redirLiveBattlePatch = {
+        damageApplied: true,
+        effectsApplied: true,
+        hitResolved: true,
+      };
+
       const payload: MultiTargetCombatHitPayload = {
         attackerRefId,
         attackerOwnerId: combatantOwnerById[attackerRefId],
@@ -237,6 +242,7 @@ export function useArenaOneTapHitResolution({
         battlefieldPatch: { activeRedirections: nextRedirections },
         incrementAttackerActions: actionIncrementedForRoll ? 0 : 1,
         logEntries: [buildCombatLogEntry('status', redirLogText, '-redir')],
+        ...(isLive ? { liveBattlePatch: redirLiveBattlePatch } : {}),
       };
 
       if (isLive) {
@@ -260,11 +266,9 @@ export function useArenaOneTapHitResolution({
       setActionIncrementedForRoll(false);
       setPostMoveAppliedForRoll(true);
       setHitResolved(true);
-      await patchLiveBattle({
-        damageApplied: true,
-        effectsApplied: true,
-        hitResolved: true,
-      });
+      if (!isLive) {
+        await patchLiveBattle(redirLiveBattlePatch);
+      }
       return;
     }
 
@@ -1038,6 +1042,12 @@ export function useArenaOneTapHitResolution({
         ),
       );
 
+      const multiLiveBattlePatch = {
+        damageApplied: true,
+        effectsApplied: true,
+        hitResolved: true,
+      };
+
       const multiPayload: MultiTargetCombatHitPayload = {
         attackerRefId,
         attackerOwnerId: combatantOwnerById[attackerRefId],
@@ -1051,6 +1061,8 @@ export function useArenaOneTapHitResolution({
           : {}),
         incrementAttackerActions: actionIncrementedForRoll ? 0 : 1,
         logEntries: batchLogEntries,
+        ...(isLive && batchWeather !== undefined ? { weather: batchWeather } : {}),
+        ...(isLive ? { liveBattlePatch: multiLiveBattlePatch } : {}),
       };
 
       if (isLive) {
@@ -1058,9 +1070,6 @@ export function useArenaOneTapHitResolution({
         if (!commitRes) {
           surfaceLiveCommitFailure();
           return;
-        }
-        if (batchWeather !== undefined) {
-          void setRoomWeather(batchWeather);
         }
       } else {
         commitMultiTargetCombatHit(multiPayload);
@@ -1096,11 +1105,9 @@ export function useArenaOneTapHitResolution({
       setActionIncrementedForRoll(false);
       setPostMoveAppliedForRoll(true);
       setHitResolved(true);
-      await patchLiveBattle({
-        damageApplied: true,
-        effectsApplied: true,
-        hitResolved: true,
-      });
+      if (!isLive) {
+        await patchLiveBattle(multiLiveBattlePatch);
+      }
       return;
     }
 
@@ -1734,6 +1741,15 @@ export function useArenaOneTapHitResolution({
       ),
     );
 
+    const singleLiveBattlePatch = {
+      ...(rolledDamageNow && resolvedDamage
+        ? { damageResult: resolvedDamage }
+        : {}),
+      damageApplied: true,
+      effectsApplied: true,
+      hitResolved: true,
+    };
+
     const commitRes = await commitHitResolutionUnified({
       attackerPokemon: nextAttacker,
       defenderPokemon: nextDefender,
@@ -1744,6 +1760,7 @@ export function useArenaOneTapHitResolution({
       clearPendingReaction: true,
       logEntries,
       ...(nextWeather !== undefined ? { weather: nextWeather } : {}),
+      ...(isLive ? { liveBattlePatch: singleLiveBattlePatch } : {}),
       move: selectedMove,
       netDamage: actualDamage,
       defenderHpBeforeHit: defender.currentHp,
@@ -1830,14 +1847,9 @@ export function useArenaOneTapHitResolution({
 
     setPostMoveAppliedForRoll(true);
     setHitResolved(true);
-    await patchLiveBattle({
-      ...(rolledDamageNow && resolvedDamage
-        ? { damageResult: resolvedDamage }
-        : {}),
-      damageApplied: true,
-      effectsApplied: true,
-      hitResolved: true,
-    });
+    if (!isLive) {
+      await patchLiveBattle(singleLiveBattlePatch);
+    }
     } finally {
       resolveHitInFlightRef.current = false;
       setResolveHitBusy(false);

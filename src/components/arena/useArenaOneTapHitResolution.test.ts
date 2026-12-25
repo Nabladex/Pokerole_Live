@@ -344,6 +344,16 @@ describe('useArenaOneTapHitResolution — transaction failure gating', () => {
     hook = renderHook(derived);
 
     expect(spies.commitHitResolutionUnified).toHaveBeenCalledTimes(2);
+    expect(spies.commitHitResolutionUnified).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        liveBattlePatch: expect.objectContaining({
+          damageApplied: true,
+          effectsApplied: true,
+          hitResolved: true,
+          damageResult: expect.any(Object),
+        }),
+      }),
+    );
     expect(hook.resolveHitError).toBeNull();
     expect(spies.setWillSpentForRoll).toHaveBeenCalledWith(true);
     expect(spies.setUseZMoveNext).toHaveBeenCalledWith(false);
@@ -351,13 +361,7 @@ describe('useArenaOneTapHitResolution — transaction failure gating', () => {
     expect(spies.setPendingEmergencyPivot).toHaveBeenCalledTimes(1);
     expect(spies.setPostMoveAppliedForRoll).toHaveBeenCalledWith(true);
     expect(spies.setHitResolved).toHaveBeenCalledWith(true);
-    expect(spies.patchLiveBattle).toHaveBeenCalledWith(
-      expect.objectContaining({
-        damageApplied: true,
-        effectsApplied: true,
-        hitResolved: true,
-      }),
-    );
+    expect(spies.patchLiveBattle).not.toHaveBeenCalled();
     expect(hook.resolveHitBusy).toBe(false);
   });
 
@@ -433,19 +437,25 @@ describe('useArenaOneTapHitResolution — transaction failure gating', () => {
     hook = renderHook(derived);
 
     expect(spies.commitRoomMultiTargetCombatHit).toHaveBeenCalledTimes(2);
+    expect(spies.commitRoomMultiTargetCombatHit).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        weather: 'rain',
+        liveBattlePatch: {
+          damageApplied: true,
+          effectsApplied: true,
+          hitResolved: true,
+        },
+      }),
+    );
     expect(hook.resolveHitError).toBeNull();
-    expect(spies.setRoomWeather).toHaveBeenCalledWith('rain');
+    expect(spies.setRoomWeather).not.toHaveBeenCalled();
     expect(spies.setWeatherRoundsLeft).toHaveBeenCalledTimes(1);
     expect(spies.setWillSpentForRoll).toHaveBeenCalledWith(true);
     expect(spies.setUseZMoveNext).toHaveBeenCalledWith(false);
     expect(spies.setLastMultiHitSummary).toHaveBeenCalledTimes(1);
     expect(spies.setPostMoveAppliedForRoll).toHaveBeenCalledWith(true);
     expect(spies.setHitResolved).toHaveBeenCalledWith(true);
-    expect(spies.patchLiveBattle).toHaveBeenCalledWith({
-      damageApplied: true,
-      effectsApplied: true,
-      hitResolved: true,
-    });
+    expect(spies.patchLiveBattle).not.toHaveBeenCalled();
   });
 
   it('redirection branch: aborts before setWillSpentForRoll and hitResolved when commitRoomMultiTargetCombatHit returns null', async () => {
@@ -487,11 +497,116 @@ describe('useArenaOneTapHitResolution — transaction failure gating', () => {
     hook = renderHook(derived);
 
     expect(spies.commitRoomMultiTargetCombatHit).toHaveBeenCalledTimes(2);
+    expect(spies.commitRoomMultiTargetCombatHit).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        liveBattlePatch: {
+          damageApplied: true,
+          effectsApplied: true,
+          hitResolved: true,
+        },
+      }),
+    );
     expect(hook.resolveHitError).toBeNull();
     expect(spies.setWillSpentForRoll).toHaveBeenCalledWith(true);
     expect(spies.setLastMultiHitSummary).toHaveBeenCalledTimes(1);
     expect(spies.setPostMoveAppliedForRoll).toHaveBeenCalledWith(true);
     expect(spies.setHitResolved).toHaveBeenCalledWith(true);
+    expect(spies.patchLiveBattle).not.toHaveBeenCalled();
+  });
+});
+
+describe('useArenaOneTapHitResolution — offline mode fallback', () => {
+  beforeEach(() => {
+    hookState.reset();
+    mockRoomStoreState.errorMessage = null;
+  });
+
+  it('single-target offline: omits liveBattlePatch from commit payload and still invokes patchLiveBattle', async () => {
+    const { derived, spies } = buildDerivedMock({
+      isLive: false,
+      effectiveDamageResult: null,
+    });
+    spies.commitHitResolutionUnified.mockResolvedValueOnce({ ok: true });
+
+    const hook = renderHook(derived);
+    await hook.handleResolveHitOneTap();
+
+    expect(spies.commitHitResolutionUnified).toHaveBeenCalledTimes(1);
+    const sentPayload = spies.commitHitResolutionUnified.mock.calls[0][0];
+    expect(sentPayload.liveBattlePatch).toBeUndefined();
+    expect(spies.patchLiveBattle).toHaveBeenCalledTimes(1);
+    expect(spies.patchLiveBattle).toHaveBeenCalledWith(
+      expect.objectContaining({
+        damageApplied: true,
+        effectsApplied: true,
+        hitResolved: true,
+        damageResult: expect.any(Object),
+      }),
+    );
+  });
+
+  it('multi-target offline: calls commitMultiTargetCombatHit, setWeather, and patchLiveBattle without liveBattlePatch', async () => {
+    const { derived, spies } = buildDerivedMock({
+      isLive: false,
+      selectedMove: makeMove({
+        id: 'rain-dance',
+        name: 'Rain Dance',
+        nameIt: 'Pioggiadanza',
+        type: 'Water',
+        category: 'Special',
+        target: 'allFoes',
+        effectIt: 'Starts Rain weather for 4 rounds.',
+      }),
+      battleSides: {
+        format: '2v2',
+        allySideIds: ['atk-1'],
+        foeSideIds: ['def-1', 'def-2'],
+        allActiveIds: ['atk-1', 'def-1', 'def-2'],
+      } as ArenaDerivedState['battleSides'],
+      resolvedMoveTargets: {
+        targetRefIds: ['def-1', 'def-2'],
+        redirection: null,
+      } as unknown as ArenaDerivedState['resolvedMoveTargets'],
+    });
+
+    const hook = renderHook(derived);
+    await hook.handleResolveHitOneTap();
+
+    expect(spies.commitMultiTargetCombatHit).toHaveBeenCalledTimes(1);
+    const sentPayload = spies.commitMultiTargetCombatHit.mock.calls[0][0];
+    expect(sentPayload.liveBattlePatch).toBeUndefined();
+    expect(sentPayload.weather).toBeUndefined();
+    expect(spies.commitRoomMultiTargetCombatHit).not.toHaveBeenCalled();
+    expect(spies.setWeather).toHaveBeenCalledWith('rain');
+    expect(spies.setRoomWeather).not.toHaveBeenCalled();
+    expect(spies.patchLiveBattle).toHaveBeenCalledWith({
+      damageApplied: true,
+      effectsApplied: true,
+      hitResolved: true,
+    });
+  });
+
+  it('redirection offline: calls commitMultiTargetCombatHit without liveBattlePatch and invokes patchLiveBattle', async () => {
+    const { derived, spies } = buildDerivedMock({
+      isLive: false,
+      selectedMove: makeMove({
+        id: 'follow-me',
+        name: 'Follow Me',
+        nameIt: 'Sonoqui',
+        category: 'Support',
+        power: 0,
+        target: 'self',
+        effectIt: 'Draws all enemy attacks to the user for this round.',
+      }),
+    });
+
+    const hook = renderHook(derived);
+    await hook.handleResolveHitOneTap();
+
+    expect(spies.commitMultiTargetCombatHit).toHaveBeenCalledTimes(1);
+    const sentPayload = spies.commitMultiTargetCombatHit.mock.calls[0][0];
+    expect(sentPayload.liveBattlePatch).toBeUndefined();
+    expect(spies.commitRoomMultiTargetCombatHit).not.toHaveBeenCalled();
     expect(spies.patchLiveBattle).toHaveBeenCalledWith({
       damageApplied: true,
       effectsApplied: true,
