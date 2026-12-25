@@ -1605,20 +1605,32 @@ export function calculateDamagePool(
 
   const isSpecial = move.category === 'Special';
   const targetDefenseLabel = isSpecial ? 'Dif. Sp.' : 'Difesa';
+  const baseTargetDefense = isSpecial
+    ? defenderDerived.baseSpDefense
+    : defenderDerived.baseDefense;
+  const defenseCap = Math.max(
+    baseTargetDefense,
+    resolveCombatStatCap({
+      rank: defender.rank,
+      transform: input.defenderTransform,
+      speciesId: defenderSpecies.id,
+    }),
+  );
   let targetDefenseValue = isSpecial
     ? defenderDerived.effectiveSpDefense
     : defenderDerived.effectiveDefense;
 
-  // Corebook p. 93: Sandstorm +1 Sp.Def for Rock; Snow +1 Def for Ice (cap 12 via clampDefenseStat; Bufera/hail grants no Def bonus)
+  // Corebook p. 93: Sandstorm +1 Sp.Def for Rock; Snow +1 Def for Ice (cap via resolveCombatStatCap; Bufera/hail grants no Def bonus)
   if (weather === 'sandstorm' && isSpecial && effectiveDefenderTypes.includes('Rock')) {
-    targetDefenseValue = clampDefenseStat(targetDefenseValue + 1);
+    targetDefenseValue = clampDefenseStat(targetDefenseValue + 1, defenseCap);
   }
   if (weather === 'snow' && !isSpecial && effectiveDefenderTypes.includes('Ice')) {
-    targetDefenseValue = clampDefenseStat(targetDefenseValue + 1);
+    targetDefenseValue = clampDefenseStat(targetDefenseValue + 1, defenseCap);
   }
   if (!bypassesCover && coverCfg.defenseBonus > 0) {
     targetDefenseValue = clampDefenseStat(
       targetDefenseValue + coverCfg.defenseBonus,
+      defenseCap,
     );
   }
   // Defensive Abilities (Blocco 2): flat final-damage abilities (fur-coat, ice-scales,
@@ -1628,7 +1640,7 @@ export function calculateDamagePool(
     effectiveDefenderAbility === 'marvel-scale' &&
     defender.statuses.some((s) => s.id !== 'confusion')
   ) {
-    targetDefenseValue = clampDefenseStat(targetDefenseValue + 2);
+    targetDefenseValue = clampDefenseStat(targetDefenseValue + 2, defenseCap);
   }
 
   const isPurogeloIceImmune =

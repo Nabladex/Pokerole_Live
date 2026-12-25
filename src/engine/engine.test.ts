@@ -163,6 +163,7 @@ import {
   getDisobedienceStatus,
   getDynamaxMoveNameIt,
   getEffectiveAttributeMax,
+  getSanitizedRareCandyBoost,
   getEntryAbilityPrompt,
   getEvolutionReadiness,
   getInventoryCount,
@@ -8694,12 +8695,14 @@ describe('Wave 2 — Blocco 2B: Abilità, Formule Mosse & Statistiche Derivate',
     });
     expect(withPelt.effectiveDefense).toBe(ignoredPelt.effectiveDefense + 2);
 
-    // P1-M15: Tetto Difese a 12 (MAX_DEFENSE_STAT), clampCombatStat resta 10
+    // P1-M15: Tetto Difese allineato a resolveCombatStatCap (10 Starter-Master, 12 Campione, illimitato Mega)
     expect(MAX_DEFENSE_STAT).toBe(12);
     expect(clampCombatStat(15)).toBe(10);
-    expect(clampDefenseStat(15)).toBe(12);
+    expect(clampDefenseStat(15)).toBe(10);
+    expect(clampDefenseStat(15, 12)).toBe(12);
+    expect(clampDefenseStat(15, Number.POSITIVE_INFINITY)).toBe(15);
     const tankMon = mkMon2B({
-      rank: 'master', // flatStatBonus +3
+      rank: 'master', // flatStatBonus +3, attributeLimitBonus 0 -> cap 10
       abilityId: 'peloderba',
       attributes: { strength: 2, dexterity: 2, vitality: 7, special: 2, insight: 7 },
     });
@@ -8710,8 +8713,23 @@ describe('Wave 2 — Blocco 2B: Abilità, Formule Mosse & Statistiche Derivate',
       { defense: 3, spDefense: 3 },
       { terrain: 'grassy' },
     );
-    expect(tankDerived.effectiveDefense).toBe(12);
-    expect(tankDerived.effectiveSpDefense).toBe(12);
+    expect(tankDerived.effectiveDefense).toBe(10);
+    expect(tankDerived.effectiveSpDefense).toBe(10);
+
+    const championTank = mkMon2B({
+      rank: 'champion', // flatStatBonus +3, attributeLimitBonus +2 -> cap 12
+      abilityId: 'peloderba',
+      attributes: { strength: 2, dexterity: 2, vitality: 7, special: 2, insight: 7 },
+    });
+    const championDerived = calculateDerivedStats(
+      championTank,
+      sp,
+      'videogame',
+      { defense: 3, spDefense: 3 },
+      { terrain: 'grassy' },
+    );
+    expect(championDerived.effectiveDefense).toBe(12);
+    expect(championDerived.effectiveSpDefense).toBe(12);
   });
 });
 
@@ -20165,6 +20183,455 @@ describe('Engine status penalties & soft Infatuation rules (Corebook v3.0 ITA)',
     ).toBe(false);
   });
 });
+
+describe('Corebook v3.0 ITA alignment: Defense caps, Tailwind non-stacking, and Rare Candy helpers', () => {
+  const speciesMap = Object.fromEntries(
+    (pokedexData as PokemonSpecies[]).map((s) => [s.id, s]),
+  ) as Record<string, PokemonSpecies>;
+  const movesMap = Object.fromEntries(
+    (movesData as MoveData[]).map((m) => [m.id, m]),
+  ) as Record<string, MoveData>;
+  const itemsMap = Object.fromEntries(
+    (itemsData as ItemData[]).map((i) => [i.id, i]),
+  ) as Record<string, ItemData>;
+  const typeChart = typeChartData as TypeChart;
+
+  const mkSpecies = (overrides: Partial<PokemonSpecies> = {}): PokemonSpecies => ({
+    ...speciesMap.pikachu,
+    id: 'test-cap-mon',
+    dexNumber: 999,
+    name: 'TestCapMon',
+    types: ['Normal'],
+    baseHp: 4,
+    attributes: {
+      strength: { min: 2, max: 6 },
+      dexterity: { min: 2, max: 6 },
+      vitality: { min: 2, max: 6 },
+      special: { min: 2, max: 6 },
+      insight: { min: 2, max: 6 },
+    },
+    abilities: ['none'],
+    evolutiveStage: 'Final',
+    suggestedRank: 'starter',
+    learnset: [],
+    ...overrides,
+  });
+
+  const mkMon = (overrides: Partial<PokemonInstance> = {}): PokemonInstance => ({
+    instanceId: 'mon-align-1',
+    speciesId: 'test-cap-mon',
+    nickname: 'TestCapMon',
+    rank: 'starter',
+    abilityId: 'none',
+    nature: 'Seria',
+    attributes: { strength: 3, dexterity: 3, vitality: 3, special: 3, insight: 3 },
+    socialAttributes: { tough: 1, cool: 1, beauty: 1, cute: 1, clever: 1 },
+    skills: {},
+    currentHp: 10,
+    currentWill: 6,
+    knownMoveIds: [],
+    trainingPoints: 10,
+    statuses: [],
+    happiness: 2,
+    loyalty: 2,
+    ...overrides,
+  });
+
+  const sampleMove = Object.values(movesMap)[0];
+  const physMove: MoveData = {
+    ...sampleMove,
+    id: 'test-phys',
+    name: 'Test Physical',
+    type: 'Normal',
+    category: 'Physical',
+    power: 3,
+    target: 'single',
+    effectIt: '',
+  };
+
+  const specMove: MoveData = {
+    ...sampleMove,
+    id: 'test-spec',
+    name: 'Test Special',
+    type: 'Normal',
+    category: 'Special',
+    power: 3,
+    target: 'single',
+    effectIt: '',
+  };
+
+  it('enforces Corebook Defense/Sp.Defense caps across Starter, Champion, Mega, Master overrides, weather, cover, and Marvel Scale', () => {
+    const rockSp = mkSpecies({ id: 'test-rock', types: ['Rock'] });
+    const iceSp = mkSpecies({ id: 'test-ice', types: ['Ice'] });
+    const attacker = mkMon({ instanceId: 'atk-1' });
+    const attackerSp = mkSpecies({ id: 'atk-sp' });
+
+    // Starter rank: cap is 10 even with +3 move mod, Grassy Terrain Peloderba, and cover
+    const starterDefender = mkMon({
+      speciesId: 'test-ice',
+      rank: 'starter',
+      abilityId: 'peloderba',
+      attributes: { strength: 2, dexterity: 2, vitality: 8, special: 2, insight: 8 },
+    });
+    const starterDerived = calculateDerivedStats(
+      starterDefender,
+      iceSp,
+      'videogame',
+      { defense: 3, spDefense: 3 },
+      { terrain: 'grassy' },
+    );
+    expect(starterDerived.effectiveDefense).toBe(10);
+    expect(starterDerived.effectiveSpDefense).toBe(10);
+
+    // Combat weather (Snow +1 Def for Ice), cover (+2), and Marvel Scale (+2) stay capped at 10 for Starter/Master
+    const starterSnowCover = calculateDamagePool(
+      {
+        attacker,
+        attackerSpecies: attackerSp,
+        defender: mkMon({
+          speciesId: 'test-ice',
+          rank: 'master',
+          abilityId: 'pelledura',
+          attributes: { strength: 2, dexterity: 2, vitality: 7, special: 2, insight: 7 },
+        }),
+        defenderSpecies: iceSp,
+        move: physMove,
+        defenseMode: 'videogame',
+        weather: 'snow',
+        defenderCover: 'half',
+      },
+      typeChart,
+    );
+    expect(starterSnowCover.targetDefenseValue).toBe(10);
+
+    const starterMarvelScale = calculateDamagePool(
+      {
+        attacker,
+        attackerSpecies: attackerSp,
+        defender: mkMon({
+          speciesId: 'test-ice',
+          rank: 'starter',
+          abilityId: 'pelledura',
+          attributes: { strength: 2, dexterity: 2, vitality: 9, special: 2, insight: 5 },
+          statuses: [{ id: 'burn1', roundsElapsed: 0, treatmentSuccesses: 0 }],
+        }),
+        defenderSpecies: iceSp,
+        move: physMove,
+        defenseMode: 'videogame',
+      },
+      typeChart,
+    );
+    expect(starterMarvelScale.targetDefenseValue).toBe(10);
+
+    const starterSandstormRock = calculateDamagePool(
+      {
+        attacker,
+        attackerSpecies: attackerSp,
+        defender: mkMon({
+          speciesId: 'test-rock',
+          rank: 'master',
+          attributes: { strength: 2, dexterity: 2, vitality: 7, special: 2, insight: 7 },
+        }),
+        defenderSpecies: rockSp,
+        move: specMove,
+        defenseMode: 'videogame',
+        weather: 'sandstorm',
+        defenderCover: 'half',
+      },
+      typeChart,
+    );
+    expect(starterSandstormRock.targetDefenseValue).toBe(10);
+
+    // Champion rank: cap is 12 in calculateDerivedStats and combat.ts weather/cover/Marvel Scale
+    const champSandstormRock = calculateDamagePool(
+      {
+        attacker,
+        attackerSpecies: attackerSp,
+        defender: mkMon({
+          speciesId: 'test-rock',
+          rank: 'champion', // flatStatBonus +3, attributeLimitBonus +2 -> cap 12
+          attributes: { strength: 2, dexterity: 2, vitality: 8, special: 2, insight: 8 },
+        }),
+        defenderSpecies: rockSp,
+        move: specMove,
+        defenseMode: 'videogame',
+        weather: 'sandstorm',
+        defenderCover: 'threeQuarters',
+      },
+      typeChart,
+    );
+    expect(champSandstormRock.targetDefenseValue).toBe(12);
+
+    const champMarvelScale = calculateDamagePool(
+      {
+        attacker,
+        attackerSpecies: attackerSp,
+        defender: mkMon({
+          speciesId: 'test-ice',
+          rank: 'champion',
+          abilityId: 'pelledura',
+          attributes: { strength: 2, dexterity: 2, vitality: 8, special: 2, insight: 5 },
+          statuses: [{ id: 'poison', roundsElapsed: 0, treatmentSuccesses: 0 }],
+        }),
+        defenderSpecies: iceSp,
+        move: physMove,
+        defenseMode: 'videogame',
+        weather: 'snow',
+      },
+      typeChart,
+    );
+    expect(champMarvelScale.targetDefenseValue).toBe(12);
+
+    // Mega Evolution: uncapped Defense/Sp.Defense in calculateDerivedStats and combat.ts
+    const megaDefender = mkMon({
+      speciesId: 'test-ice',
+      rank: 'master', // flatStatBonus +3
+      abilityId: 'pelledura',
+      attributes: { strength: 2, dexterity: 2, vitality: 9, special: 2, insight: 9 },
+      statuses: [{ id: 'burn1', roundsElapsed: 0, treatmentSuccesses: 0 }],
+    });
+    const megaTransform = { kind: 'mega' as const, megaTargetSpeciesId: 'test-ice-mega' };
+    const megaDerived = calculateDerivedStats(
+      megaDefender,
+      iceSp,
+      'videogame',
+      { defense: 2, spDefense: 2 },
+      { activeTransform: megaTransform },
+    );
+    expect(megaDerived.effectiveDefense).toBe(14);
+    expect(megaDerived.effectiveSpDefense).toBe(14);
+
+    const megaCombat = calculateDamagePool(
+      {
+        attacker,
+        attackerSpecies: attackerSp,
+        defender: megaDefender,
+        defenderSpecies: iceSp,
+        defenderModifiers: { defense: 2 },
+        defenderTransform: megaTransform,
+        move: physMove,
+        defenseMode: 'videogame',
+        weather: 'snow', // +1
+        defenderCover: 'half', // +2
+      },
+      typeChart,
+    );
+    // base 12 + move 2 = 14, + snow 1 + cover 2 + marvel-scale 2 = 19 (uncapped)
+    expect(megaCombat.targetDefenseValue).toBe(19);
+
+    // Master override: higher baseDefense (> 10) is preserved as cap floor on Starter-Master
+    const masterOverrideMon = mkMon({
+      speciesId: 'test-rock',
+      rank: 'starter',
+      attributes: { strength: 2, dexterity: 2, vitality: 11, special: 2, insight: 11 },
+    });
+    const overrideDerived = calculateDerivedStats(
+      masterOverrideMon,
+      rockSp,
+      'videogame',
+    );
+    expect(overrideDerived.baseDefense).toBe(11);
+    expect(overrideDerived.effectiveDefense).toBe(11);
+    expect(overrideDerived.effectiveSpDefense).toBe(11);
+
+    const overrideCombat = calculateDamagePool(
+      {
+        attacker,
+        attackerSpecies: attackerSp,
+        defender: masterOverrideMon,
+        defenderSpecies: rockSp,
+        move: specMove,
+        defenseMode: 'videogame',
+        weather: 'sandstorm',
+      },
+      typeChart,
+    );
+    expect(overrideCombat.targetDefenseValue).toBe(11);
+  });
+
+  it('prevents Tailwind from stacking with Dexterity moves or held items while still stacking with Abilities and applying before Paralysis', () => {
+    const baseMon = mkMon({
+      attributes: { strength: 2, dexterity: 4, vitality: 2, special: 2, insight: 2 },
+    });
+
+    // Tailwind (+2) alone -> +2
+    expect(
+      getEffectivePhysicalAttribute(baseMon, 'dexterity', undefined, {
+        tailwindActive: true,
+      }),
+    ).toBe(6);
+
+    // Tailwind (+2) + Agility (+2) -> takes max(+2, +2) = +2 (not +4)
+    expect(
+      getEffectivePhysicalAttribute(baseMon, 'dexterity', { dexterity: 2 }, {
+        tailwindActive: true,
+      }),
+    ).toBe(6);
+
+    // Tailwind (+2) + higher move boost (+3) -> takes max(+2, +3) = +3
+    expect(
+      getEffectivePhysicalAttribute(baseMon, 'dexterity', { dexterity: 3 }, {
+        tailwindActive: true,
+      }),
+    ).toBe(7);
+
+    // Tailwind (+2) + +1 Dexterity held item -> takes max(+2, +1) = +2 (not +3)
+    const testDexItemId = '__test-dex-plus-1__';
+    HELD_ITEM_EFFECTS[testDexItemId] = { bonusDexterity: 1 };
+    try {
+      const itemMon = mkMon({
+        attributes: { strength: 2, dexterity: 4, vitality: 2, special: 2, insight: 2 },
+        heldItem: testDexItemId,
+      });
+      expect(
+        getEffectivePhysicalAttribute(itemMon, 'dexterity', undefined, {
+          tailwindActive: true,
+        }),
+      ).toBe(6);
+    } finally {
+      delete HELD_ITEM_EFFECTS[testDexItemId];
+    }
+
+    // Tailwind (+2) + Ferropalla (-1) -> +2 - 1 = +1
+    const ironBallMon = mkMon({
+      attributes: { strength: 2, dexterity: 4, vitality: 2, special: 2, insight: 2 },
+      heldItem: 'ferropalla',
+    });
+    expect(
+      getEffectivePhysicalAttribute(ironBallMon, 'dexterity', undefined, {
+        tailwindActive: true,
+      }),
+    ).toBe(5);
+
+    // Tailwind (+2) + Clorofilla (+2 in Sunny) -> +4 (Abilities stack with Tailwind)
+    const chloroMon = mkMon({
+      abilityId: 'clorofilla',
+      attributes: { strength: 2, dexterity: 4, vitality: 2, special: 2, insight: 2 },
+    });
+    expect(
+      getEffectivePhysicalAttribute(chloroMon, 'dexterity', undefined, {
+        weather: 'sunny',
+        tailwindActive: true,
+      }),
+    ).toBe(8);
+
+    // Tailwind (+2) + Paralysis (-2) applies before Paralysis and after clamping to cap 10
+    const highDexParalyzed = mkMon({
+      rank: 'starter',
+      attributes: { strength: 2, dexterity: 9, vitality: 2, special: 2, insight: 2 },
+      statuses: [{ id: 'paralysis', roundsElapsed: 0, treatmentSuccesses: 0 }],
+    });
+    // 9 + 2 = 11 -> clamp to 10 -> Paralysis -2 => 8
+    expect(
+      getEffectivePhysicalAttribute(highDexParalyzed, 'dexterity', undefined, {
+        tailwindActive: true,
+      }),
+    ).toBe(8);
+  });
+
+  it('preserves permanent Rare Candy points across getEffectiveAttributeMax, evolvePokemon, retrainPokemon, and Vitamin cap checks', () => {
+    const pikachu = speciesMap.pikachu;
+    const raichu = speciesMap.raichu;
+    const mon = createPokemonFromSpecies(pikachu, 'ace', movesMap);
+    const baseMaxStr = getEffectiveAttributeMax(pikachu, mon.rank, 'strength');
+    mon.attributes.strength = baseMaxStr;
+
+    const trainer = normalizeTrainer({
+      inventory: { 'caramella-rara': 1, proteina: 1 },
+    });
+    const candyRes = applyItemToPokemon(
+      trainer,
+      mon,
+      pikachu,
+      itemsMap['caramella-rara'],
+      'videogame',
+      { targetAttribute: 'strength' },
+    );
+    expect(candyRes.ok).toBe(true);
+    const boostedMon = candyRes.updatedPokemon;
+    expect(boostedMon.attributes.strength).toBe(baseMaxStr + 1);
+    expect(getSanitizedRareCandyBoost(boostedMon, 'strength')).toBe(1);
+    expect(getEffectiveAttributeMax(pikachu, boostedMon.rank, 'strength')).toBe(baseMaxStr);
+    expect(
+      getEffectiveAttributeMax(pikachu, boostedMon.rank, 'strength', boostedMon),
+    ).toBe(baseMaxStr + 1);
+
+    // Vitamin cap check respects Rare Candy-raised cap (at baseMaxStr + 1 it is at cap,
+    // while below baseMaxStr + 1 a Vitamin can still reach the raised cap)
+    const vitAtCap = applyItemToPokemon(
+      candyRes.updatedTrainer,
+      boostedMon,
+      pikachu,
+      itemsMap.proteina,
+      'videogame',
+    );
+    expect(vitAtCap.ok).toBe(false);
+    expect(vitAtCap.warningCode).toBe('vitamin_attribute_cap');
+
+    const belowRaisedCapMon: PokemonInstance = {
+      ...boostedMon,
+      attributes: { ...boostedMon.attributes, strength: baseMaxStr },
+    };
+    const vitBelowRaisedCap = applyItemToPokemon(
+      candyRes.updatedTrainer,
+      belowRaisedCapMon,
+      pikachu,
+      itemsMap.proteina,
+      'videogame',
+    );
+    expect(vitBelowRaisedCap.ok).toBe(true);
+    expect(vitBelowRaisedCap.updatedPokemon.attributes.strength).toBe(baseMaxStr + 1);
+
+    // Evolution without freeRetrain preserves Rare Candy boost above new species/rank cap
+    const evoKeep = evolvePokemon(boostedMon, pikachu, raichu, 'videogame', {
+      freeRetrain: false,
+    });
+    expect(evoKeep.ok).toBe(true);
+    const raichuBaseMaxStr = getEffectiveAttributeMax(raichu, boostedMon.rank, 'strength');
+    const trainedStr = baseMaxStr - pikachu.attributes.strength.min;
+    const expectedEvoKeepStr = Math.min(
+      raichuBaseMaxStr + 1,
+      raichu.attributes.strength.min + 1 + trainedStr,
+    );
+    expect(evoKeep.updatedPokemon.attributes.strength).toBe(expectedEvoKeepStr);
+    expect(evoKeep.updatedPokemon.attributes.strength).toBeGreaterThanOrEqual(
+      getEffectiveAttributeMin(evoKeep.updatedPokemon, raichu, 'strength'),
+    );
+    expect(evoKeep.updatedPokemon.rareCandyBoosts).toEqual({ strength: 1 });
+    expect(evoKeep.updatedPokemon.rareCandyUsedCount).toBe(1);
+
+    // Evolution with freeRetrain keeps Rare Candy point on top of new species min
+    const evoRetrain = evolvePokemon(boostedMon, pikachu, raichu, 'videogame', {
+      freeRetrain: true,
+    });
+    expect(evoRetrain.ok).toBe(true);
+    expect(evoRetrain.updatedPokemon.attributes.strength).toBe(
+      raichu.attributes.strength.min + 1,
+    );
+    expect(evoRetrain.updatedPokemon.attributes.strength).toBe(
+      getEffectiveAttributeMin(evoRetrain.updatedPokemon, raichu, 'strength'),
+    );
+    expect(getSpentPoints(evoRetrain.updatedPokemon, raichu).attributePointsSpent).toBe(0);
+    expect(evoRetrain.updatedPokemon.rareCandyBoosts).toEqual({ strength: 1 });
+    expect(evoRetrain.updatedPokemon.rareCandyUsedCount).toBe(1);
+
+    // Retraining preserves permanent Rare Candy point and keeps attribute >= effective min
+    const retrainRes = retrainPokemon(boostedMon, pikachu, 'videogame', {
+      spendTp: false,
+    });
+    expect(retrainRes.ok).toBe(true);
+    expect(retrainRes.updatedPokemon.attributes.strength).toBe(
+      pikachu.attributes.strength.min + 1,
+    );
+    expect(retrainRes.updatedPokemon.attributes.strength).toBe(
+      getEffectiveAttributeMin(retrainRes.updatedPokemon, pikachu, 'strength'),
+    );
+    expect(getSpentPoints(retrainRes.updatedPokemon, pikachu).attributePointsSpent).toBe(0);
+    expect(retrainRes.updatedPokemon.rareCandyBoosts).toEqual({ strength: 1 });
+    expect(retrainRes.updatedPokemon.rareCandyUsedCount).toBe(1);
+  });
+});
+
 
 
 

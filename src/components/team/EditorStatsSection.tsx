@@ -92,6 +92,11 @@ export function EditorStatsSection({ ctx, selectedPokemon, selectedSpecies, spen
               <div className="space-y-2">
                 {PHYSICAL_ATTRS.map(({ key, label }) => {
                   const vitBoost = selectedPokemon.vitaminBoosts?.[key] ?? 0;
+                  const rareCandyBoost =
+                    selectedPokemon.rareCandyBoosts?.[key] ?? 0;
+                  const bonusParts: string[] = [];
+                  if (vitBoost > 0) bonusParts.push(`💊 +${vitBoost}`);
+                  if (rareCandyBoost > 0) bonusParts.push(`🍬 +${rareCandyBoost}`);
                   return (
                     <CorebookStatRow
                       key={key}
@@ -106,9 +111,14 @@ export function EditorStatsSection({ ctx, selectedPokemon, selectedSpecies, spen
                         selectedSpecies,
                         selectedPokemon.rank,
                         key,
+                        selectedPokemon,
                       )}
-                      bonus={vitBoost}
-                      helperText={vitBoost > 0 ? `💊 +${vitBoost}` : undefined}
+                      bonus={vitBoost + rareCandyBoost}
+                      helperText={
+                        bonusParts.length > 0
+                          ? bonusParts.join(' · ')
+                          : undefined
+                      }
                       canIncrement={spending.attributePointsRemaining > 0}
                       onIncrement={() => handleChangeAttr(key, 1)}
                       onDecrement={() => handleChangeAttr(key, -1)}

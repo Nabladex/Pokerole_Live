@@ -960,6 +960,7 @@ export function useTeamTabController(data: GameData) {
       selectedSpecies,
       selectedPokemon.rank,
       key,
+      selectedPokemon,
     );
     const curVal = selectedPokemon.attributes[key];
     const nextVal = curVal + delta;

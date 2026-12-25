@@ -442,7 +442,12 @@ export function PlayerSummarySheet({
               {physicalAttrs.map(({ key, label }) => {
                 const value = pokemon.attributes?.[key] ?? 1;
                 const min = getEffectiveAttributeMin(pokemon, species, key);
-                const max = getEffectiveAttributeMax(species, pokemon.rank, key);
+                const max = getEffectiveAttributeMax(
+                  species,
+                  pokemon.rank,
+                  key,
+                  pokemon,
+                );
                 return (
                   <div
                     key={key}

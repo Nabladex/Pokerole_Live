@@ -1,5 +1,6 @@
 import { STATUS_LABELS_IT } from './combat';
-import { RANK_CONFIGS, calculateDerivedStats } from './ranks';
+import { getEffectiveAttributeMax } from './leveling';
+import { calculateDerivedStats } from './ranks';
 import type {
   DefenseRuleMode,
   ItemCategory,
@@ -564,8 +565,12 @@ export function applyVitaminToPokemon(
     };
   }
 
-  const effectiveMax =
-    species.attributes[target].max + RANK_CONFIGS[pokemon.rank].attributeLimitBonus;
+  const effectiveMax = getEffectiveAttributeMax(
+    species,
+    pokemon.rank,
+    target,
+    pokemon,
+  );
   const currentValue = pokemon.attributes[target];
   const atCap = currentValue >= effectiveMax;
   if (!allowOverride && atCap) {
