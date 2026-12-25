@@ -235,7 +235,7 @@ export function CaptureMenuPanel({
                       <button
                         type="button"
                         onClick={p.onResetCaptureFlags}
-                        className="rounded border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/14 px-2 py-0.5 text-[11px] font-semibold text-[var(--pr-accent-gold)] hover:bg-[var(--pr-accent-gold)]/22"
+                        className="pr-btn-compact rounded border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/14 px-2 py-0.5 text-[11px] font-semibold text-[var(--pr-accent-gold)] hover:bg-[var(--pr-accent-gold)]/22"
                       >
                         Ripristina da Scena
                       </button>
@@ -291,7 +291,7 @@ export function CaptureMenuPanel({
                     <div className="flex flex-wrap items-center gap-3 text-xs text-[var(--pr-text)]">
                       {p.ballId === 'dusk-ball' && (
                         <>
-                          <label className="inline-flex items-center gap-1.5">
+                          <label className="inline-flex min-h-6 items-center gap-1.5">
                             <input
                               type="checkbox"
                               checked={Boolean(p.inCave)}
@@ -305,7 +305,7 @@ export function CaptureMenuPanel({
                               <span className="font-mono-num">+4</span>)
                             </span>
                           </label>
-                          <label className="inline-flex items-center gap-1.5">
+                          <label className="inline-flex min-h-6 items-center gap-1.5">
                             <input
                               type="checkbox"
                               checked={Boolean(p.isNight)}
@@ -322,7 +322,7 @@ export function CaptureMenuPanel({
                         </>
                       )}
                       {p.ballId === 'dive-ball' && (
-                        <label className="inline-flex items-center gap-1.5">
+                        <label className="inline-flex min-h-6 items-center gap-1.5">
                           <input
                             type="checkbox"
                             checked={Boolean(p.inWater)}

@@ -95,7 +95,7 @@ function CorebookStatRow({
   onChange,
 }: CorebookStatRowProps) {
   return (
-    <div className="flex items-center justify-between gap-2 rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface)] px-2.5 py-2">
+    <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface)] px-2.5 py-2">
       <div className="flex min-w-0 items-center gap-1.5">
         {icon}
         <span className="truncate text-xs font-semibold text-[var(--pr-text)]">
@@ -112,7 +112,7 @@ function CorebookStatRow({
         >
           <Minus className="h-3 w-3" aria-hidden="true" />
         </button>
-        <div className="flex min-w-[4.5rem] items-center justify-center sm:min-w-[5.25rem]">
+        <div className="flex min-w-[7.5rem] items-center justify-center">
           <StatDots
             value={value}
             max={max}
@@ -753,7 +753,7 @@ export function TrainerDialog({ open, onClose }: TrainerDialogProps) {
                         key={stId}
                         type="button"
                         onClick={() => toggleTrainerStatus(stId)}
-                        className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[10px] font-semibold transition-colors ${
+                        className={`pr-target-min inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[10px] font-semibold transition-colors ${
                           active
                             ? 'border-[var(--pr-accent-gold)] bg-[var(--pr-accent-gold)]/20 text-[var(--pr-accent-gold)]'
                             : 'border-[var(--pr-border)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)] hover:border-[var(--pr-border-strong)] hover:text-[var(--pr-text)]'
@@ -1318,7 +1318,7 @@ export function TrainerDialog({ open, onClose }: TrainerDialogProps) {
                         type="button"
                         onClick={() => handleRemoveBadge(b.id)}
                         aria-label={`Rimuovi ${b.name}`}
-                        className="ml-0.5 text-[var(--pr-text-muted)] hover:text-[var(--pr-accent-crimson-text)]"
+                        className="pr-btn-compact ml-0.5 text-[var(--pr-text-muted)] hover:text-[var(--pr-accent-crimson-text)]"
                       >
                         <X className="h-3 w-3" aria-hidden="true" />
                       </button>
@@ -1389,7 +1389,7 @@ export function TrainerDialog({ open, onClose }: TrainerDialogProps) {
                         type="button"
                         onClick={() => handleRemoveRibbon(idx)}
                         aria-label={`Rimuovi ${ribbon}`}
-                        className="ml-0.5 text-[var(--pr-text-muted)] hover:text-[var(--pr-accent-crimson-text)]"
+                        className="pr-btn-compact ml-0.5 text-[var(--pr-text-muted)] hover:text-[var(--pr-accent-crimson-text)]"
                       >
                         <X className="h-3 w-3" aria-hidden="true" />
                       </button>
@@ -1455,7 +1455,7 @@ export function TrainerDialog({ open, onClose }: TrainerDialogProps) {
                           ),
                         })
                       }
-                      className="flex flex-1 items-center gap-2 text-left"
+                      className="pr-target-min flex flex-1 items-center gap-2 text-left"
                     >
                       <span
                         className={`inline-flex h-4 w-4 shrink-0 items-center justify-center rounded border ${
@@ -1488,7 +1488,7 @@ export function TrainerDialog({ open, onClose }: TrainerDialogProps) {
                         })
                       }
                       aria-label={`Rimuovi traguardo ${ms.label}`}
-                      className="text-[var(--pr-text-subtle)] hover:text-[var(--pr-accent-crimson-text)]"
+                      className="pr-btn-compact text-[var(--pr-text-subtle)] hover:text-[var(--pr-accent-crimson-text)]"
                     >
                       <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                     </button>

@@ -1894,7 +1894,7 @@ function AppShell() {
           <button
             type="button"
             onClick={() => setPrivacyOpen(true)}
-            className="inline-flex items-center gap-1 font-semibold text-[var(--pr-accent-sky)] underline-offset-2 transition-opacity hover:opacity-80 hover:underline"
+            className="pr-target-min inline-flex min-h-6 items-center gap-1 px-1.5 font-semibold text-[var(--pr-accent-sky)] underline-offset-2 transition-opacity hover:opacity-80 hover:underline"
           >
             <ShieldCheck className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
             <span>Privacy &amp; Info</span>

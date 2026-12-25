@@ -73,14 +73,19 @@ export function StatDots({
           type="button"
           onClick={() => onSelect(slotNum === safeValue ? Math.max(0, slotNum - 1) : slotNum)}
           aria-label={ariaLabel ? `${ariaLabel}: ${slotNum}` : `Imposta valore a ${slotNum}`}
-          className={`inline-block shrink-0 rounded-full border-[1.5px] transition-transform hover:scale-110 ${
-            isBeyondLimitEmpty ? 'border-dashed' : ''
-          } ${dotClass} ${accentClassName ?? ''}`}
-          style={{
-            backgroundColor: bg,
-            borderColor: border,
-          }}
-        />
+          className="group inline-flex min-h-6 min-w-6 shrink-0 items-center justify-center rounded-full"
+        >
+          <span
+            aria-hidden="true"
+            className={`inline-block shrink-0 rounded-full border-[1.5px] transition-transform group-hover:scale-110 ${
+              isBeyondLimitEmpty ? 'border-dashed' : ''
+            } ${dotClass} ${accentClassName ?? ''}`}
+            style={{
+              backgroundColor: bg,
+              borderColor: border,
+            }}
+          />
+        </button>
       );
     }
 
@@ -99,9 +104,11 @@ export function StatDots({
     );
   });
 
+  const isInteractive = Boolean(interactive && onSelect);
+
   return (
     <span
-      className="inline-flex flex-wrap items-center gap-1"
+      className={`inline-flex flex-wrap items-center ${isInteractive ? 'gap-0' : 'gap-1'}`}
       role={interactive ? 'group' : 'img'}
       aria-label={
         ariaLabel ??

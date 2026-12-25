@@ -170,7 +170,7 @@ export function CombatantCard({
                     }))
                   }
                   aria-label="Rimuovi Tentennamento"
-                  className="text-[var(--pr-accent-crimson-text)] hover:text-[var(--pr-text)]"
+                  className="pr-btn-compact rounded text-[var(--pr-accent-crimson-text)] hover:text-[var(--pr-text)]"
                 >
                   ×
                 </button>
@@ -194,7 +194,7 @@ export function CombatantCard({
                     }))
                   }
                   aria-label="Libera da Intrappolamento"
-                  className="text-[var(--pr-accent-violet)] hover:text-[var(--pr-text)]"
+                  className="pr-btn-compact rounded text-[var(--pr-accent-violet)] hover:text-[var(--pr-text)]"
                 >
                   ×
                 </button>
@@ -212,7 +212,7 @@ export function CombatantCard({
                     }))
                   }
                   aria-label="Annulla carica"
-                  className="text-[var(--pr-accent-gold)] hover:text-[var(--pr-text)]"
+                  className="pr-btn-compact rounded text-[var(--pr-accent-gold)] hover:text-[var(--pr-text)]"
                 >
                   ×
                 </button>
@@ -230,7 +230,7 @@ export function CombatantCard({
                     }))
                   }
                   aria-label="Rimuovi Fuori Tiro"
-                  className="text-[var(--pr-accent-sky)] hover:text-[var(--pr-text)]"
+                  className="pr-btn-compact rounded text-[var(--pr-accent-sky)] hover:text-[var(--pr-text)]"
                 >
                   ×
                 </button>
@@ -272,7 +272,7 @@ export function CombatantCard({
                     }))
                   }
                   aria-label="Rimuovi Parassiseme"
-                  className="text-[var(--pr-accent-emerald)] hover:text-[var(--pr-text)]"
+                  className="pr-btn-compact rounded text-[var(--pr-accent-emerald)] hover:text-[var(--pr-text)]"
                 >
                   ×
                 </button>
@@ -290,7 +290,7 @@ export function CombatantCard({
                     }))
                   }
                   aria-label="Rimuovi Maledizione"
-                  className="text-[var(--pr-accent-violet)] hover:text-[var(--pr-text)]"
+                  className="pr-btn-compact rounded text-[var(--pr-accent-violet)] hover:text-[var(--pr-text)]"
                 >
                   ×
                 </button>
@@ -306,7 +306,7 @@ export function CombatantCard({
                   }))
                 }
                 title="Clicca per alternare Fantasmanto Intatto / Rotto"
-                className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-bold ${
+                className={`pr-target-min inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-bold ${
                   pkmn.disguiseBroken
                     ? 'border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)]/70 text-[var(--pr-text-muted)]'
                     : 'border-[var(--pr-accent-violet)]/50 bg-[var(--pr-accent-violet)]/20 text-[var(--pr-accent-violet)]'
@@ -329,7 +329,7 @@ export function CombatantCard({
                   })
                 }
                 title="Clicca per alternare Gelofaccia Intatta / Rotta"
-                className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-bold ${
+                className={`pr-target-min inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-bold ${
                   pkmn.iceFaceBroken
                     ? 'border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)]/70 text-[var(--pr-text-muted)]'
                     : 'border-[var(--pr-accent-sky)]/50 bg-[var(--pr-accent-sky)]/20 text-[var(--pr-accent-sky)]'
@@ -348,7 +348,7 @@ export function CombatantCard({
                   }))
                 }
                 title="Clicca per alternare Forma Scudo / Forma Spada"
-                className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-bold ${
+                className={`pr-target-min inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-bold ${
                   pkmn.bladeFormeActive
                     ? 'border-[var(--pr-accent-crimson)]/50 bg-[var(--pr-accent-crimson)]/20 text-[var(--pr-accent-crimson-text)]'
                     : 'border-[var(--pr-accent-sky)]/50 bg-[var(--pr-accent-sky)]/20 text-[var(--pr-accent-sky)]'
@@ -369,7 +369,7 @@ export function CombatantCard({
                     }))
                   }
                   aria-label="Rimuovi Abilità Tracciata"
-                  className="text-[var(--pr-accent-teal)] hover:text-[var(--pr-text)]"
+                  className="pr-btn-compact rounded text-[var(--pr-accent-teal)] hover:text-[var(--pr-text)]"
                 >
                   ×
                 </button>
@@ -392,7 +392,7 @@ export function CombatantCard({
                   }}
                   aria-label="Rompi Sostituto"
                   title="Rompi / azzera Sostituto (override Master)"
-                  className="text-[var(--pr-accent-violet)] hover:text-[var(--pr-text)]"
+                  className="pr-btn-compact rounded text-[var(--pr-accent-violet)] hover:text-[var(--pr-text)]"
                 >
                   ×
                 </button>
@@ -422,7 +422,7 @@ export function CombatantCard({
                   }}
                   aria-label="Azzera Ultimocanto"
                   title="Azzera Ultimocanto (override Master)"
-                  className="opacity-80 hover:text-[var(--pr-text)] hover:opacity-100"
+                  className="pr-btn-compact rounded opacity-80 hover:text-[var(--pr-text)] hover:opacity-100"
                 >
                   ×
                 </button>
@@ -446,7 +446,7 @@ export function CombatantCard({
                   }}
                   aria-label="Ripristina forma originale"
                   title="Ripristina specie, attributi, abilità e mosse originali"
-                  className="rounded border border-[var(--pr-accent-violet)]/50 bg-[var(--pr-accent-violet)]/25 px-1 py-0.2 text-[9px] font-bold text-[var(--pr-accent-violet)] hover:bg-[var(--pr-accent-violet)]/40"
+                  className="pr-btn-compact rounded border border-[var(--pr-accent-violet)]/50 bg-[var(--pr-accent-violet)]/25 px-1.5 py-0.5 text-[9px] font-bold text-[var(--pr-accent-violet)] hover:bg-[var(--pr-accent-violet)]/40"
                 >
                   ↩️ Ripristina
                 </button>
@@ -546,7 +546,7 @@ export function CombatantCard({
                       `Iniziativa ${pkmn.nickname}: ${res.base} + d6(${res.die}) = ${res.total}`,
                     );
                   }}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-2.5 py-1 text-xs font-medium text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
+                  className="pr-target-min inline-flex items-center gap-1.5 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-2.5 py-1 text-xs font-medium text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
                 >
                   <D6SuccessIcon size={14} className="text-[var(--pr-accent-gold)]" />
                   <span>
@@ -592,7 +592,7 @@ export function CombatantCard({
                         currentHp: Math.max(0, p.currentHp - 1),
                       }))
                     }
-                    className="rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-2 py-0.5 text-xs font-semibold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
+                    className="pr-btn-compact rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-2 py-0.5 text-xs font-semibold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
                   >
                     −1
                   </button>
@@ -604,7 +604,7 @@ export function CombatantCard({
                         currentHp: Math.min(derived.maxHp, p.currentHp + 1),
                       }))
                     }
-                    className="rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-2 py-0.5 text-xs font-semibold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
+                    className="pr-btn-compact rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-2 py-0.5 text-xs font-semibold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
                   >
                     +1
                   </button>
@@ -617,7 +617,7 @@ export function CombatantCard({
                         statuses: [],
                       })
                     }
-                    className="rounded border border-[var(--pr-accent-emerald)]/40 bg-[var(--pr-accent-emerald)]/15 px-2 py-0.5 text-xs font-semibold text-[var(--pr-accent-emerald)] hover:bg-[var(--pr-accent-emerald)]/25"
+                    className="pr-btn-compact rounded border border-[var(--pr-accent-emerald)]/40 bg-[var(--pr-accent-emerald)]/15 px-2 py-0.5 text-xs font-semibold text-[var(--pr-accent-emerald)] hover:bg-[var(--pr-accent-emerald)]/25"
                   >
                     Cura
                   </button>
@@ -674,7 +674,7 @@ export function CombatantCard({
                       else setArenaActionNumber(side, num);
                     }}
                     aria-pressed={actionNumber === num}
-                    className={`font-mono-num rounded-md border px-2 py-1 text-xs font-semibold ${
+                    className={`pr-btn-compact font-mono-num rounded-md border px-2 py-1 text-xs font-semibold ${
                       actionNumber === num
                         ? 'border-[var(--pr-accent-crimson)] bg-[var(--pr-accent-crimson)] text-[var(--pr-on-crimson)]'
                         : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)]'
@@ -697,7 +697,7 @@ export function CombatantCard({
                     if (isLive) void resetRoomModifiers(side);
                     else resetArenaModifiers(side);
                   }}
-                  className="text-[11px] text-[var(--pr-text-muted)] underline hover:text-[var(--pr-text)]"
+                  className="pr-btn-compact px-1 text-[11px] text-[var(--pr-text-muted)] underline hover:text-[var(--pr-text)]"
                 >
                   Azzera
                 </button>
@@ -727,7 +727,7 @@ export function CombatantCard({
                             else setArenaModifier(side, key, val - 1);
                           }}
                           aria-label={`Riduci ${label}`}
-                          className="h-5 w-5 rounded bg-[var(--pr-surface-alt)] text-xs font-bold text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)]"
+                          className="inline-flex h-6 w-6 items-center justify-center rounded bg-[var(--pr-surface-alt)] text-xs font-bold text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)]"
                         >
                           −
                         </button>
@@ -749,7 +749,7 @@ export function CombatantCard({
                             else setArenaModifier(side, key, val + 1);
                           }}
                           aria-label={`Aumenta ${label}`}
-                          className="h-5 w-5 rounded bg-[var(--pr-surface-alt)] text-xs font-bold text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)]"
+                          className="inline-flex h-6 w-6 items-center justify-center rounded bg-[var(--pr-surface-alt)] text-xs font-bold text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)]"
                         >
                           +
                         </button>
@@ -791,7 +791,7 @@ export function CombatantCard({
                               mutateCombatantPokemon(pkmnTargetId, rec.updatedPokemon);
                               logCombatEvent('status', rec.messageIt);
                             }}
-                            className="ml-1 rounded bg-[var(--pr-accent-gold)]/30 px-1.5 py-0.5 text-[10px] font-semibold hover:bg-[var(--pr-accent-gold)]/40"
+                            className="pr-btn-compact ml-1 rounded bg-[var(--pr-accent-gold)]/30 px-1.5 py-0.5 text-[10px] font-semibold hover:bg-[var(--pr-accent-gold)]/40"
                             title="Tira per curare/superare lo stato"
                           >
                             Tira
@@ -806,7 +806,7 @@ export function CombatantCard({
                             }))
                           }
                           aria-label={`Rimuovi ${STATUS_LABELS_IT[st.id]}`}
-                          className="ml-0.5 text-[var(--pr-accent-gold)] hover:text-[var(--pr-text)]"
+                          className="pr-btn-compact ml-0.5 rounded text-[var(--pr-accent-gold)] hover:text-[var(--pr-text)]"
                         >
                           ×
                         </button>
@@ -828,7 +828,7 @@ export function CombatantCard({
                       [side]: e.target.value as StatusAilmentId,
                     }))
                   }
-                  className="min-w-0 flex-1 rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-2 py-1 text-xs text-[var(--pr-text)]"
+                  className="min-h-6 min-w-0 flex-1 rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-2 py-1 text-xs text-[var(--pr-text)]"
                 >
                   {STATUS_OPTIONS.map((s) => (
                     <option key={s} value={s}>
@@ -855,7 +855,7 @@ export function CombatantCard({
                       );
                     }
                   }}
-                  className="rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-2.5 py-1 text-xs font-medium text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
+                  className="pr-btn-compact rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-2.5 py-1 text-xs font-medium text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
                 >
                   Infliggi
                 </button>
@@ -912,7 +912,7 @@ export function CombatantCard({
                           }
                           logCombatEvent('info', res.messageIt);
                         }}
-                        className="rounded border border-[var(--pr-accent-emerald)]/35 bg-[var(--pr-accent-emerald)]/10 px-2 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-emerald)] hover:bg-[var(--pr-accent-emerald)]/20"
+                        className="pr-btn-compact rounded border border-[var(--pr-accent-emerald)]/35 bg-[var(--pr-accent-emerald)]/10 px-2 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-emerald)] hover:bg-[var(--pr-accent-emerald)]/20"
                       >
                         {item.nameIt} (×{getInventoryCount(normTrainer, item.id)})
                       </button>

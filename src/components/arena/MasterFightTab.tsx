@@ -631,7 +631,7 @@ export function MasterFightTab({ ctx }: { ctx: MasterUiCtx }) {
                   type="button"
                   disabled={attacker.currentWill <= 0}
                   onClick={handleSpendWillForPain}
-                  className="inline-flex items-center gap-1.5 rounded-md border border-[var(--pr-accent-sky)]/40 bg-[var(--pr-accent-sky)]/15 px-2.5 py-1 text-xs font-semibold text-[var(--pr-accent-sky)] hover:bg-[var(--pr-accent-sky)]/25 disabled:cursor-not-allowed disabled:opacity-45"
+                  className="pr-target-min inline-flex items-center gap-1.5 rounded-md border border-[var(--pr-accent-sky)]/40 bg-[var(--pr-accent-sky)]/15 px-2.5 py-1 text-xs font-semibold text-[var(--pr-accent-sky)] hover:bg-[var(--pr-accent-sky)]/25 disabled:cursor-not-allowed disabled:opacity-45"
                   title="Spendi 1 PV per ignorare 1 Penalità da Dolore per il resto della Scena (pag. 28 e 66)"
                 >
                   <span>Resisti al Dolore (−1 PV)</span>
@@ -846,7 +846,7 @@ export function MasterFightTab({ ctx }: { ctx: MasterUiCtx }) {
                 <button
                   type="button"
                   onClick={handleRollCombatDisobedience}
-                  className="rounded-lg bg-[var(--pr-accent-gold)] px-3 py-1 text-xs font-bold text-[var(--pr-on-gold)] transition-colors hover:bg-[var(--pr-accent-gold)]/90"
+                  className="pr-btn-compact rounded-lg bg-[var(--pr-accent-gold)] px-3 py-1 text-xs font-bold text-[var(--pr-on-gold)] transition-colors hover:bg-[var(--pr-accent-gold)]/90"
                 >
                   🎲 Tira Obbedienza
                 </button>
@@ -878,7 +878,7 @@ export function MasterFightTab({ ctx }: { ctx: MasterUiCtx }) {
                       <button
                         type="button"
                         onClick={() => setManualTargetIds(undefined)}
-                        className="text-[11px] font-semibold text-[var(--pr-accent-sky)] underline hover:text-[var(--pr-accent-sky)]"
+                        className="pr-btn-compact text-[11px] font-semibold text-[var(--pr-accent-sky)] underline hover:text-[var(--pr-accent-sky)]"
                       >
                         Ripristina auto
                       </button>
@@ -947,7 +947,7 @@ export function MasterFightTab({ ctx }: { ctx: MasterUiCtx }) {
                               type="button"
                               aria-label={`Rimuovi ${tMon.nickname} dai bersagli`}
                               onClick={() => handleToggleManualTarget(tId)}
-                              className="rounded p-0.5 hover:bg-black/30"
+                              className="pr-btn-compact rounded p-0.5 hover:bg-black/30"
                             >
                               <X className="h-3 w-3" aria-hidden="true" />
                             </button>
@@ -971,7 +971,7 @@ export function MasterFightTab({ ctx }: { ctx: MasterUiCtx }) {
                             key={`add-target-${id}`}
                             type="button"
                             onClick={() => handleToggleManualTarget(id)}
-                            className="inline-flex items-center gap-1 rounded-lg border border-dashed border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-1 text-[11px] font-medium text-[var(--pr-text-muted)] hover:border-[var(--pr-accent-sky)]/60 hover:text-[var(--pr-text)]"
+                            className="pr-target-min inline-flex items-center gap-1 rounded-lg border border-dashed border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-1 text-[11px] font-medium text-[var(--pr-text-muted)] hover:border-[var(--pr-accent-sky)]/60 hover:text-[var(--pr-text)]"
                           >
                             <Plus className="h-3 w-3" aria-hidden="true" />
                             <span>{m.nickname}</span>
@@ -1138,7 +1138,7 @@ export function MasterFightTab({ ctx }: { ctx: MasterUiCtx }) {
                             resolveHitBusy
                           }
                           onClick={() => handleReaction('evasion')}
-                          className="inline-flex items-center gap-1 rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-2.5 py-1 text-xs font-medium text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)] disabled:cursor-not-allowed disabled:opacity-45"
+                          className="pr-target-min inline-flex items-center gap-1 rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-2.5 py-1 text-xs font-medium text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)] disabled:cursor-not-allowed disabled:opacity-45"
                         >
                           <D6SuccessIcon size={13} className="text-[var(--pr-accent-sky)]" />
                           <span>Tira Schivata</span>
@@ -1173,7 +1173,7 @@ export function MasterFightTab({ ctx }: { ctx: MasterUiCtx }) {
                                 resolveHitBusy
                               }
                               onClick={() => handleReaction('clash')}
-                              className="inline-flex items-center gap-1 rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-2.5 py-1 text-xs font-medium text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)] disabled:cursor-not-allowed disabled:opacity-45"
+                              className="pr-target-min inline-flex items-center gap-1 rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-2.5 py-1 text-xs font-medium text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)] disabled:cursor-not-allowed disabled:opacity-45"
                             >
                               <D6SuccessIcon size={13} className="text-[var(--pr-accent-gold)]" />
                               <span>Tira Contrasto</span>
@@ -1267,7 +1267,7 @@ export function MasterFightTab({ ctx }: { ctx: MasterUiCtx }) {
                                     effectsApplied: false,
                                   });
                                 }}
-                                className="text-xs font-medium text-[var(--pr-text-muted)] underline hover:text-[var(--pr-text)]"
+                                className="pr-btn-compact text-xs font-medium text-[var(--pr-text-muted)] underline hover:text-[var(--pr-text)]"
                               >
                                 Riapplica / Sblocca
                               </button>
@@ -1724,7 +1724,7 @@ export function MasterFightTab({ ctx }: { ctx: MasterUiCtx }) {
                         });
                         logCombatEvent('info', res.messageIt);
                       }}
-                      className="rounded-lg bg-[var(--pr-accent-violet)]/25 px-2.5 py-1 text-[11px] font-bold text-[var(--pr-accent-violet)] hover:bg-[var(--pr-accent-violet)]/35"
+                      className="pr-btn-compact rounded-lg bg-[var(--pr-accent-violet)]/25 px-2.5 py-1 text-[11px] font-bold text-[var(--pr-accent-violet)] hover:bg-[var(--pr-accent-violet)]/35"
                     >
                       {masterBattleOptions.allowFreeTransformations
                         ? 'Mantieni Mega (Libero)'
@@ -1784,7 +1784,7 @@ export function MasterFightTab({ ctx }: { ctx: MasterUiCtx }) {
                             : {}),
                         });
                       }}
-                      className="rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2.5 py-1 text-[11px] text-[var(--pr-text-muted)]"
+                      className="pr-btn-compact rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2.5 py-1 text-[11px] text-[var(--pr-text-muted)]"
                     >
                       Termina
                     </button>
@@ -1840,7 +1840,7 @@ export function MasterFightTab({ ctx }: { ctx: MasterUiCtx }) {
                       }
                       logCombatEvent('info', res.messageIt);
                     }}
-                    className="rounded-lg border border-[var(--pr-accent-violet)]/45 bg-[var(--pr-accent-violet)]/15 px-2.5 py-1 text-[11px] font-bold text-[var(--pr-accent-violet)] hover:bg-[var(--pr-accent-violet)]/25"
+                    className="pr-btn-compact rounded-lg border border-[var(--pr-accent-violet)]/45 bg-[var(--pr-accent-violet)]/15 px-2.5 py-1 text-[11px] font-bold text-[var(--pr-accent-violet)] hover:bg-[var(--pr-accent-violet)]/25"
                   >
                     {masterBattleOptions.allowFreeTransformations
                       ? 'Megaevolvi (Libero)'
@@ -1866,7 +1866,7 @@ export function MasterFightTab({ ctx }: { ctx: MasterUiCtx }) {
                     patchBattlefield({ attackerTransform: res.transform });
                     logCombatEvent('info', res.messageIt);
                   }}
-                  className="rounded-lg border border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/15 px-2.5 py-1 text-[11px] font-bold text-[var(--pr-accent-crimson-text)] hover:bg-[var(--pr-accent-crimson)]/25 disabled:opacity-40"
+                  className="pr-btn-compact rounded-lg border border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/15 px-2.5 py-1 text-[11px] font-bold text-[var(--pr-accent-crimson-text)] hover:bg-[var(--pr-accent-crimson)]/25 disabled:opacity-40"
                 >
                   Dynamax (3R, PS×2)
                 </button>
@@ -1888,7 +1888,7 @@ export function MasterFightTab({ ctx }: { ctx: MasterUiCtx }) {
                     patchBattlefield({ attackerTransform: res.transform });
                     logCombatEvent('info', res.messageIt);
                   }}
-                  className="rounded-lg border border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/15 px-2.5 py-1 text-[11px] font-bold text-[var(--pr-accent-crimson-text)] hover:bg-[var(--pr-accent-crimson)]/25 disabled:opacity-40"
+                  className="pr-btn-compact rounded-lg border border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/15 px-2.5 py-1 text-[11px] font-bold text-[var(--pr-accent-crimson-text)] hover:bg-[var(--pr-accent-crimson)]/25 disabled:opacity-40"
                 >
                   Gigamax
                 </button>
@@ -1923,7 +1923,7 @@ export function MasterFightTab({ ctx }: { ctx: MasterUiCtx }) {
                     patchBattlefield({ attackerTransform: res.transform });
                     logCombatEvent('info', res.messageIt);
                   }}
-                  className="rounded-lg border border-[var(--pr-accent-sky)]/45 bg-[var(--pr-accent-sky)]/15 px-2.5 py-1 text-[11px] font-bold text-[var(--pr-accent-sky)] hover:bg-[var(--pr-accent-sky)]/25"
+                  className="pr-btn-compact rounded-lg border border-[var(--pr-accent-sky)]/45 bg-[var(--pr-accent-sky)]/15 px-2.5 py-1 text-[11px] font-bold text-[var(--pr-accent-sky)] hover:bg-[var(--pr-accent-sky)]/25"
                 >
                   Teracristallizza
                 </button>
@@ -1973,7 +1973,7 @@ export function MasterFightTab({ ctx }: { ctx: MasterUiCtx }) {
                         }
                         logCombatEvent('status', res.summaryText);
                       }}
-                      className="w-full rounded-lg border border-[var(--pr-accent-emerald)]/40 bg-[var(--pr-accent-emerald)]/15 px-2.5 py-1 text-[11px] font-semibold text-[var(--pr-accent-emerald)] hover:bg-[var(--pr-accent-emerald)]/25"
+                      className="pr-btn-compact w-full rounded-lg border border-[var(--pr-accent-emerald)]/40 bg-[var(--pr-accent-emerald)]/15 px-2.5 py-1 text-[11px] font-semibold text-[var(--pr-accent-emerald)] hover:bg-[var(--pr-accent-emerald)]/25"
                     >
                       5 Dadi Opp. Cura Stato (Morfosintonia)
                     </button>

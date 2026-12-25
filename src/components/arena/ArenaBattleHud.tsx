@@ -324,7 +324,7 @@ export function ArenaBattleHud({ ctx }: { ctx: MasterUiCtx }) {
                             ? 'Riporta in azione il Pokémon di turno'
                             : "Fai agire fuori turno senza cambiare l'ordine di iniziativa"
                         }
-                        className={`shrink-0 rounded-md border px-2 py-0.5 text-[10px] font-bold transition-colors ${
+                        className={`pr-btn-compact shrink-0 rounded-md border px-2 py-0.5 text-[10px] font-bold transition-colors ${
                           isTurnActive
                             ? 'border-[var(--pr-accent-emerald)]/60 bg-[var(--pr-accent-emerald)]/20 text-[var(--pr-accent-emerald)] hover:bg-[var(--pr-accent-emerald)] hover:text-[var(--pr-on-emerald)]'
                             : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]'
@@ -604,7 +604,7 @@ export function ArenaBattleHud({ ctx }: { ctx: MasterUiCtx }) {
                               onClick={() =>
                                 handleRemoveSlotFromSide(column.side, slotRefId)
                               }
-                              className="rounded p-0.5 text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]"
+                              className="pr-btn-compact rounded p-0.5 text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]"
                             >
                               <X className="h-3.5 w-3.5" aria-hidden="true" />
                             </button>
@@ -721,7 +721,7 @@ export function ArenaBattleHud({ ctx }: { ctx: MasterUiCtx }) {
                               onClick={() =>
                                 handleSelectSlotAsAttacker(slotRefId)
                               }
-                              className={`flex-1 rounded-md border px-2 py-1 text-[10px] font-bold transition-colors ${
+                              className={`pr-target-min flex-1 rounded-md border px-2 py-1 text-[10px] font-bold transition-colors ${
                                 isCurrentAttacker
                                   ? 'border-[var(--pr-accent-gold)] bg-[var(--pr-accent-gold)] text-[var(--pr-on-gold)]'
                                   : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]'
@@ -736,7 +736,7 @@ export function ArenaBattleHud({ ctx }: { ctx: MasterUiCtx }) {
                               onClick={() =>
                                 handleToggleManualTarget(slotRefId)
                               }
-                              className={`flex-1 rounded-md border px-2 py-1 text-[10px] font-bold transition-colors ${
+                              className={`pr-target-min flex-1 rounded-md border px-2 py-1 text-[10px] font-bold transition-colors ${
                                 isCurrentTarget
                                   ? 'border-[var(--pr-accent-emerald)] bg-[var(--pr-accent-emerald)]/25 text-[var(--pr-accent-emerald)]'
                                   : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]'
@@ -785,7 +785,7 @@ export function ArenaBattleHud({ ctx }: { ctx: MasterUiCtx }) {
               type="button"
               onClick={() => setShowCombatLogDrawer((v) => !v)}
               aria-expanded={showCombatLogDrawer}
-              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+              className={`pr-target-min inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
                 showCombatLogDrawer
                   ? 'border-[var(--pr-accent-sky)]/60 bg-[var(--pr-accent-sky)]/20 text-[var(--pr-accent-sky)]'
                   : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]'
@@ -811,7 +811,7 @@ export function ArenaBattleHud({ ctx }: { ctx: MasterUiCtx }) {
                   if (isLive) void clearRoomLog();
                   else clearCombatLog();
                 }}
-                className="inline-flex items-center gap-1 rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-2.5 py-1 text-[11px] text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)]"
+                className="pr-target-min inline-flex items-center gap-1 rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-2.5 py-1 text-[11px] text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)]"
               >
                 <Trash2 className="h-3 w-3" aria-hidden="true" />
                 <span>Pulisci</span>

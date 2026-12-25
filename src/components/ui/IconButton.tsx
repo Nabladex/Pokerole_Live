@@ -37,6 +37,7 @@ export function IconButton<L extends string>({
   labelClassName,
   type = 'button',
   children,
+  className,
   ...rest
 }: IconButtonProps<L>) {
   const isIconOnly = labelMode === 'icon-only';
@@ -51,6 +52,7 @@ export function IconButton<L extends string>({
     <button
       type={type}
       aria-label={isIconOnly ? label : undefined}
+      className={className ? `pr-target-min ${className}` : 'pr-target-min'}
       {...rest}
     >
       <span aria-hidden="true" className="inline-flex shrink-0 items-center">

@@ -281,7 +281,7 @@ export function MasterActionsTab({ ctx }: { ctx: MasterUiCtx }) {
                           }
                           logCombatEvent('info', res.messageIt);
                         }}
-                        className="rounded-lg border border-[var(--pr-accent-emerald)]/40 bg-[var(--pr-accent-emerald)]/15 px-2.5 py-1 text-[11px] font-semibold text-[var(--pr-accent-emerald)] hover:bg-[var(--pr-accent-emerald)]/25"
+                        className="pr-btn-compact rounded-lg border border-[var(--pr-accent-emerald)]/40 bg-[var(--pr-accent-emerald)]/15 px-2.5 py-1 text-[11px] font-semibold text-[var(--pr-accent-emerald)] hover:bg-[var(--pr-accent-emerald)]/25"
                       >
                         {item.nameIt} (×{getInventoryCount(normTrainer, item.id)}
                         )
@@ -372,7 +372,7 @@ export function MasterActionsTab({ ctx }: { ctx: MasterUiCtx }) {
                           type="button"
                           title={pr.reasonIt}
                           onClick={() => handleUseDefenderReactionMove(rm)}
-                          className={`rounded border px-2 py-1 text-[11px] font-semibold ${
+                          className={`pr-btn-compact rounded border px-2 py-1 text-[11px] font-semibold ${
                             pr.targetImmune
                               ? 'border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/15 text-[var(--pr-accent-gold)] hover:bg-[var(--pr-accent-gold)]/25'
                               : 'border-[var(--pr-accent-sky)]/40 bg-[var(--pr-accent-sky)]/15 text-[var(--pr-accent-sky)] hover:bg-[var(--pr-accent-sky)]/25'
@@ -452,7 +452,7 @@ export function MasterActionsTab({ ctx }: { ctx: MasterUiCtx }) {
                             '🏃 Fuga riuscita: Arena pulita e Turn Tracker chiuso.',
                         })
                       }
-                      className="w-full rounded-lg bg-[var(--pr-accent-emerald)] px-2.5 py-1 text-xs font-bold text-[var(--pr-on-emerald)] hover:bg-[var(--pr-accent-emerald)]/90"
+                      className="pr-btn-compact w-full rounded-lg bg-[var(--pr-accent-emerald)] px-2.5 py-1 text-xs font-bold text-[var(--pr-on-emerald)] hover:bg-[var(--pr-accent-emerald)]/90"
                     >
                       🧹 Pulisci Arena dopo Fuga
                     </button>
@@ -514,7 +514,7 @@ export function MasterActionsTab({ ctx }: { ctx: MasterUiCtx }) {
                           incrementCombatantActions(attackerRefId, 'attacker', 1);
                         }}
                         title={NEUTRAL_MANEUVERS[mid].effectIt}
-                        className="rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface)] px-2 py-1 text-left text-[11px] font-semibold text-[var(--pr-text)] hover:border-[var(--pr-accent-sky)]/45 hover:text-[var(--pr-accent-sky)]"
+                        className="pr-btn-compact rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface)] px-2 py-1 text-left text-[11px] font-semibold text-[var(--pr-text)] hover:border-[var(--pr-accent-sky)]/45 hover:text-[var(--pr-accent-sky)]"
                       >
                         {NEUTRAL_MANEUVERS[mid].nameIt.split(' (')[0]}
                       </button>
@@ -532,7 +532,7 @@ export function MasterActionsTab({ ctx }: { ctx: MasterUiCtx }) {
                           const res = rollTrainerManeuver(trainer, mid);
                           logCombatEvent('info', res.summaryText);
                         }}
-                        className="rounded bg-[var(--pr-accent-violet)]/20 px-2 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-violet)] hover:bg-[var(--pr-accent-violet)]/30"
+                        className="pr-btn-compact rounded bg-[var(--pr-accent-violet)]/20 px-2 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-violet)] hover:bg-[var(--pr-accent-violet)]/30"
                       >
                         {NEUTRAL_MANEUVERS[mid].nameIt.split(' (')[0]}
                       </button>
@@ -652,7 +652,7 @@ export function MasterActionsTab({ ctx }: { ctx: MasterUiCtx }) {
                         setIsNightOverride(null);
                         setInWaterOverride(null);
                       }}
-                      className="rounded border border-[var(--pr-accent-gold)]/40 bg-[var(--pr-accent-gold)]/15 px-2 py-0.5 text-[11px] font-semibold text-[var(--pr-accent-gold)] hover:bg-[var(--pr-accent-gold)]/25"
+                      className="pr-btn-compact rounded border border-[var(--pr-accent-gold)]/40 bg-[var(--pr-accent-gold)]/15 px-2 py-0.5 text-[11px] font-semibold text-[var(--pr-accent-gold)] hover:bg-[var(--pr-accent-gold)]/25"
                     >
                       Ripristina da Scena
                     </button>

@@ -87,7 +87,7 @@ export function NpcEditorPanel({
                     <button
                       type="button"
                       onClick={handleResetNpcEditor}
-                      className="rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-2.5 py-1 text-xs font-semibold text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)]"
+                      className="pr-btn-compact rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-2.5 py-1 text-xs font-semibold text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)]"
                     >
                       Annulla modifica (Nuovo PNG)
                     </button>
@@ -240,7 +240,7 @@ export function NpcEditorPanel({
                           },
                         ]);
                       }}
-                      className="inline-flex items-center gap-1 rounded-lg border border-sky-500/40 bg-sky-500/15 px-2.5 py-1 text-xs font-bold text-[var(--pr-accent-sky)] hover:bg-sky-500/25 disabled:opacity-40"
+                      className="pr-target-min inline-flex items-center gap-1 rounded-lg border border-sky-500/40 bg-sky-500/15 px-2.5 py-1 text-xs font-bold text-[var(--pr-accent-sky)] hover:bg-sky-500/25 disabled:opacity-40"
                     >
                       <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                       <span>
@@ -283,7 +283,7 @@ export function NpcEditorPanel({
                                 prev.filter((x) => x.instanceId !== p.instanceId),
                               )
                             }
-                            className="rounded border border-red-500/30 p-1 text-[var(--pr-accent-crimson-text)] hover:bg-red-500/15"
+                            className="pr-btn-compact rounded border border-red-500/30 p-1 text-[var(--pr-accent-crimson-text)] hover:bg-red-500/15"
                           >
                             <Trash2 className="h-3 w-3" aria-hidden="true" />
                           </button>

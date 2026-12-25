@@ -152,7 +152,7 @@ export function WildManualPanel({
             />
           </div>
 
-          <label className="inline-flex items-center gap-2 text-xs text-[var(--pr-text)]">
+          <label className="inline-flex min-h-6 cursor-pointer items-center gap-2 text-xs text-[var(--pr-text)]">
             <input
               type="checkbox"
               checked={isAlpha}

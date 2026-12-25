@@ -462,7 +462,7 @@ export function PlayerSummarySheet({
             <button
               type="button"
               onClick={onEdit}
-              className="inline-flex items-center gap-1 rounded-md border border-[var(--pr-border)] bg-[var(--pr-surface-alt)] px-2 py-0.5 text-[11px] font-semibold text-[var(--pr-text-muted)] hover:text-[var(--pr-text)]"
+              className="pr-target-min inline-flex items-center gap-1 rounded-md border border-[var(--pr-border)] bg-[var(--pr-surface-alt)] px-2 py-0.5 text-[11px] font-semibold text-[var(--pr-text-muted)] hover:text-[var(--pr-text)]"
             >
               <ArrowUpCircle className="h-3 w-3" aria-hidden="true" />
               Gestisci

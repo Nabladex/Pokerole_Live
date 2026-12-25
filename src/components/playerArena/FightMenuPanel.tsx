@@ -757,7 +757,7 @@ export function FightMenuPanel({
                               key={`target-chip-${tId}`}
                               type="button"
                               onClick={() => p.onToggleTargetRef?.(tId)}
-                              className="inline-flex items-center gap-1 rounded-md border border-[var(--pr-accent-crimson)]/50 bg-[var(--pr-accent-crimson)]/14 px-2 py-0.5 font-bold text-[var(--pr-accent-crimson)] hover:bg-[var(--pr-accent-crimson)]/22"
+                              className="pr-target-min inline-flex items-center gap-1 rounded-md border border-[var(--pr-accent-crimson)]/50 bg-[var(--pr-accent-crimson)]/14 px-2 py-0.5 font-bold text-[var(--pr-accent-crimson)] hover:bg-[var(--pr-accent-crimson)]/22"
                               title="Tocca per deselezionare"
                             >
                               <span>{tMon?.nickname ?? tId}</span>

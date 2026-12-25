@@ -739,7 +739,7 @@ export function BattlefieldFieldSection({
                         disabled={isKo}
                         aria-pressed={isTarget}
                         onClick={() => p.onToggleTargetRef?.(slot.refId)}
-                        className="flex w-full items-center gap-2 text-left disabled:cursor-not-allowed"
+                        className="pr-target-min flex w-full items-center gap-2 text-left disabled:cursor-not-allowed"
                       >
                         <PokemonSprite
                           species={slotCopiedSpecies ?? slot.species}
@@ -1280,7 +1280,7 @@ export function BattlefieldDialogueBox({
             p.hitChecklist &&
             p.onChangeHitChecklist && (
               <div className="pr-panel-inset mt-2.5 space-y-1.5 p-3 text-xs text-[var(--pr-text)]">
-                <label className="flex items-center gap-2">
+                <label className="flex min-h-6 items-center gap-2">
                   <input
                     type="checkbox"
                     checked={p.hitChecklist.applyDamageAndRecoil}
@@ -1296,7 +1296,7 @@ export function BattlefieldDialogueBox({
                     Assorbisfera
                   </span>
                 </label>
-                <label className="flex items-center gap-2">
+                <label className="flex min-h-6 items-center gap-2">
                   <input
                     type="checkbox"
                     checked={p.hitChecklist.applyMoveEffectsAndChance}
@@ -1312,7 +1312,7 @@ export function BattlefieldDialogueBox({
                     cure &amp; stat
                   </span>
                 </label>
-                <label className="flex items-center gap-2">
+                <label className="flex min-h-6 items-center gap-2">
                   <input
                     type="checkbox"
                     checked={p.hitChecklist.applyFieldDrainAndPivot}
@@ -1328,7 +1328,7 @@ export function BattlefieldDialogueBox({
                     cambio Pivot
                   </span>
                 </label>
-                <label className="flex items-center gap-2">
+                <label className="flex min-h-6 items-center gap-2">
                   <input
                     type="checkbox"
                     checked={p.hitChecklist.spendWillPoint}
@@ -1341,7 +1341,7 @@ export function BattlefieldDialogueBox({
                   />
                   <span>Spesa −1 PV per mosse con costo PV</span>
                 </label>
-                <label className="flex items-center gap-2">
+                <label className="flex min-h-6 items-center gap-2">
                   <input
                     type="checkbox"
                     checked={p.hitChecklist.applyContactAndBerries}

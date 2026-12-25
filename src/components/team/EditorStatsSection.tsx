@@ -185,7 +185,7 @@ export function EditorStatsSection({ ctx, selectedPokemon, selectedSpecies, spen
                                   void handleQuickUseVitamin(vit, rareCandyAttr)
                                 }
                                 title={vit.effectIt}
-                                className="inline-flex items-center gap-1 rounded-md border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/20 px-2 py-0.5 text-[11px] font-semibold text-[var(--pr-text)] hover:bg-[var(--pr-accent-gold)]/30 disabled:opacity-40"
+                                className="pr-target-min inline-flex items-center gap-1 rounded-md border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/20 px-2 py-0.5 text-[11px] font-semibold text-[var(--pr-text)] hover:bg-[var(--pr-accent-gold)]/30 disabled:opacity-40"
                               >
                                 <span>{vit.nameIt}</span>
                                 <span className="font-mono-num text-[var(--pr-accent-gold)]">
@@ -202,7 +202,7 @@ export function EditorStatsSection({ ctx, selectedPokemon, selectedSpecies, spen
                             disabled={vitaminBusy}
                             onClick={() => void handleQuickUseVitamin(vit)}
                             title={vit.effectIt}
-                            className="inline-flex items-center gap-1 rounded-lg border border-[var(--pr-accent-emerald)]/40 bg-[var(--pr-accent-emerald)]/12 px-2.5 py-1 text-[11px] font-semibold text-[var(--pr-text)] hover:bg-[var(--pr-accent-emerald)]/22 disabled:opacity-40"
+                            className="pr-target-min inline-flex items-center gap-1 rounded-lg border border-[var(--pr-accent-emerald)]/40 bg-[var(--pr-accent-emerald)]/12 px-2.5 py-1 text-[11px] font-semibold text-[var(--pr-text)] hover:bg-[var(--pr-accent-emerald)]/22 disabled:opacity-40"
                           >
                             <span>{vit.nameIt}</span>
                             <span className="font-mono-num text-[var(--pr-accent-emerald)]">

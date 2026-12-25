@@ -99,7 +99,7 @@ export function EditorMovesSection({ ctx, data, selectedPokemon, derived }: Edit
                               type="button"
                               onClick={() => handleToggleMove(moveId)}
                               aria-label={`Rimuovi mossa legacy ${moveId}`}
-                              className="inline-flex items-center gap-1 rounded-md border border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/12 px-2 py-0.5 text-[11px] font-semibold text-[var(--pr-accent-crimson-text)] hover:bg-[var(--pr-accent-crimson)]/20"
+                              className="pr-target-min inline-flex items-center gap-1 rounded-md border border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/12 px-2 py-0.5 text-[11px] font-semibold text-[var(--pr-accent-crimson-text)] hover:bg-[var(--pr-accent-crimson)]/20"
                             >
                               <X className="h-3 w-3" aria-hidden="true" />
                               <span>Rimuovi</span>

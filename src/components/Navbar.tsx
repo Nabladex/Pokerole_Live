@@ -676,7 +676,7 @@ export function Navbar({ data, onOpenSkillCheck }: NavbarProps) {
                     void setRoomDefenseMode(mode);
                   }
                 }}
-                className="pr-focus-ring rounded-sm bg-transparent text-[11px] font-semibold text-white disabled:cursor-not-allowed disabled:opacity-60"
+                className="pr-focus-ring min-h-6 rounded-sm bg-transparent text-[11px] font-semibold text-white disabled:cursor-not-allowed disabled:opacity-60"
               >
                 <option value="videogame" className="bg-[#262625] text-[#F1F1F3]">
                   Videogioco (Vit / Per)
@@ -935,7 +935,7 @@ export function Navbar({ data, onOpenSkillCheck }: NavbarProps) {
               type="button"
               onClick={() => setDismissedSceneTag(currentSceneTag)}
               aria-label="Chiudi promemoria abilità"
-              className="shrink-0 rounded p-0.5 text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]"
+              className="pr-btn-compact shrink-0 rounded p-0.5 text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]"
             >
               <X className="h-3.5 w-3.5" aria-hidden="true" />
             </button>

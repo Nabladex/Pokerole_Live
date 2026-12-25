@@ -621,7 +621,7 @@ export function MapSidebar({
                   <button
                     type="button"
                     onClick={() => onClearTokenStatuses(selectedToken)}
-                    className="rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
+                    className="pr-btn-compact rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
                   >
                     Pulisci
                   </button>
@@ -697,7 +697,7 @@ export function MapSidebar({
                   </div>
                 </div>
                 {(selectedToken.auraRadiusCells ?? 0) > 0 && (
-                  <div className="flex items-center justify-end gap-1 pt-0.5">
+                  <div className="flex items-center justify-end gap-0 pt-0.5">
                     {AURA_COLORS.map((c) => (
                       <MapToggleButton
                         key={c}
@@ -706,11 +706,16 @@ export function MapSidebar({
                         onClick={() =>
                           onPatchToken(selectedToken.id, { auraColor: c })
                         }
-                        className="h-4 w-4 rounded-full border border-white shadow"
+                        className="inline-flex h-6 w-6 items-center justify-center rounded-full"
                         activeClassName="ring-2 ring-[#232323]"
-                        inactiveClassName="opacity-75"
-                        style={{ backgroundColor: c }}
-                      />
+                        inactiveClassName="opacity-75 hover:opacity-100"
+                      >
+                        <span
+                          aria-hidden="true"
+                          className="h-4 w-4 rounded-full border border-white shadow"
+                          style={{ backgroundColor: c }}
+                        />
+                      </MapToggleButton>
                     ))}
                   </div>
                 )}
@@ -784,7 +789,7 @@ export function MapSidebar({
               type="button"
               onClick={onAddHotspot}
               aria-label="Aggiungi punto interattivo"
-              className="inline-flex h-5 w-5 items-center justify-center rounded bg-white/15 text-white hover:bg-white/30"
+              className="inline-flex h-6 w-6 items-center justify-center rounded bg-white/15 text-white hover:bg-white/30"
             >
               <Plus className="h-3.5 w-3.5" aria-hidden="true" />
             </button>
@@ -807,7 +812,7 @@ export function MapSidebar({
                   <button
                     type="button"
                     onClick={() => onClickHotspot(hs)}
-                    className="flex min-w-0 flex-1 items-center gap-1.5 text-left hover:underline"
+                    className="flex min-h-6 min-w-0 flex-1 items-center gap-1.5 text-left hover:underline"
                   >
                     <span
                       className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-white"
@@ -829,7 +834,7 @@ export function MapSidebar({
                     <button
                       type="button"
                       onClick={() => onEditHotspot(hs)}
-                      className="text-[10px] font-bold text-[var(--pr-text-muted)] hover:text-[var(--pr-text)]"
+                      className="pr-btn-compact px-1.5 text-[10px] font-bold text-[var(--pr-text-muted)] hover:text-[var(--pr-text)]"
                     >
                       Mod.
                     </button>
@@ -928,7 +933,7 @@ export function MapSidebar({
               type="button"
               onClick={onAddGenericToken}
               aria-label="Aggiungi token generico"
-              className="inline-flex h-5 w-5 items-center justify-center rounded bg-white/15 text-white hover:bg-white/30"
+              className="inline-flex h-6 w-6 items-center justify-center rounded bg-white/15 text-white hover:bg-white/30"
             >
               <Plus className="h-3.5 w-3.5" aria-hidden="true" />
             </button>
@@ -950,7 +955,7 @@ export function MapSidebar({
                     pl.avatarUrl,
                   )
                 }
-                className="flex w-full items-center justify-between rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface-alt)] px-2 py-1 text-left font-bold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
+                className="flex min-h-6 w-full items-center justify-between rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface-alt)] px-2 py-1 text-left font-bold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
               >
                 <span className="truncate">+ {pl.trainerName}</span>
                 <span className="rounded bg-[#267D73] px-1.5 py-0.5 text-[9px] font-extrabold uppercase text-white">
@@ -969,7 +974,7 @@ export function MapSidebar({
                       pl.trainerName,
                     )
                   }
-                  className="flex w-full items-center justify-between rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface)] px-2 py-1 text-left text-[11px] font-semibold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
+                  className="flex min-h-6 w-full items-center justify-between rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface)] px-2 py-1 text-left text-[11px] font-semibold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
                 >
                   <span className="truncate pl-2">+ {pkmn.nickname}</span>
                   <span className="font-mono-num text-[10px] text-[var(--pr-text-muted)]">
@@ -992,7 +997,7 @@ export function MapSidebar({
                   onClick={() =>
                     onAddTokenFromPokemon(pkmn, 'wild', undefined, 'Selvatico')
                   }
-                  className="flex w-full items-center justify-between rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface-alt)] px-2 py-1 text-left text-[11px] font-bold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
+                  className="flex min-h-6 w-full items-center justify-between rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface-alt)] px-2 py-1 text-left text-[11px] font-bold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
                 >
                   <span className="truncate">+ {pkmn.nickname}</span>
                   <span className="rounded bg-[#B82525] px-1.5 py-0.5 text-[9px] font-extrabold uppercase text-white">
@@ -1022,7 +1027,7 @@ export function MapSidebar({
                         npc.avatarUrl,
                       )
                     }
-                    className="flex w-full items-center justify-between gap-1.5 rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface-alt)] px-2 py-1 text-left text-[11px] font-bold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
+                    className="flex min-h-6 w-full items-center justify-between gap-1.5 rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface-alt)] px-2 py-1 text-left text-[11px] font-bold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
                   >
                     <span className="flex min-w-0 items-center gap-1.5">
                       {npc.avatarUrl && (
@@ -1051,7 +1056,7 @@ export function MapSidebar({
                           npc.name,
                         )
                       }
-                      className="flex w-full items-center justify-between rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface)] px-2 py-1 text-left text-[11px] font-semibold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
+                      className="flex min-h-6 w-full items-center justify-between rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface)] px-2 py-1 text-left text-[11px] font-semibold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
                     >
                       <span className="truncate pl-2">+ {pkmn.nickname}</span>
                       <span className="font-mono-num shrink-0 text-[10px] text-[var(--pr-text-muted)]">

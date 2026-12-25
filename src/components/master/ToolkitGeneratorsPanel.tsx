@@ -149,7 +149,7 @@ export function ToolkitGeneratorsPanel({
                         `👤 Modulo PNG compilato: ${quickNpcResult.fullName} (${quickNpcResult.roleIt}).`,
                       );
                     }}
-                    className="rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-2 py-1 text-[11px] font-semibold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
+                    className="pr-btn-compact rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-2 py-1 text-[11px] font-semibold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
                   >
                     Usa in Nuovo PNG
                   </button>
@@ -176,7 +176,7 @@ export function ToolkitGeneratorsPanel({
                         showMasterToast(quickNpcResult.summaryIt);
                       });
                     }}
-                    className="rounded border border-amber-400/40 bg-amber-500/15 px-2 py-1 text-[11px] font-semibold text-[var(--pr-accent-gold)] hover:bg-amber-500/25 disabled:opacity-50"
+                    className="pr-btn-compact rounded border border-amber-400/40 bg-amber-500/15 px-2 py-1 text-[11px] font-semibold text-[var(--pr-accent-gold)] hover:bg-amber-500/25 disabled:opacity-50"
                   >
                     Invia al Log
                   </button>
@@ -264,7 +264,7 @@ export function ToolkitGeneratorsPanel({
                       showMasterToast(travelResult.summaryIt);
                     });
                   }}
-                  className="rounded border border-sky-400/40 bg-sky-500/15 px-2 py-1 text-[11px] font-semibold text-[var(--pr-accent-sky)] hover:bg-sky-500/25 disabled:opacity-50"
+                  className="pr-btn-compact rounded border border-sky-400/40 bg-sky-500/15 px-2 py-1 text-[11px] font-semibold text-[var(--pr-accent-sky)] hover:bg-sky-500/25 disabled:opacity-50"
                 >
                   Invia al Log
                 </button>
@@ -325,7 +325,7 @@ export function ToolkitGeneratorsPanel({
                         itemQty: lootResult.itemQty,
                       })
                     }
-                    className="rounded bg-emerald-500 px-2.5 py-1 text-[11px] font-extrabold text-slate-950 hover:bg-emerald-400 disabled:opacity-50"
+                    className="pr-btn-compact rounded bg-emerald-500 px-2.5 py-1 text-[11px] font-extrabold text-slate-950 hover:bg-emerald-400 disabled:opacity-50"
                   >
                     Assegna subito al Gruppo
                   </button>
@@ -352,7 +352,7 @@ export function ToolkitGeneratorsPanel({
                         showMasterToast(lootResult.summaryIt);
                       });
                     }}
-                    className="rounded border border-emerald-400/40 bg-emerald-500/15 px-2 py-1 text-[11px] font-semibold text-[var(--pr-accent-emerald)] hover:bg-emerald-500/25 disabled:opacity-50"
+                    className="pr-btn-compact rounded border border-emerald-400/40 bg-emerald-500/15 px-2 py-1 text-[11px] font-semibold text-[var(--pr-accent-emerald)] hover:bg-emerald-500/25 disabled:opacity-50"
                   >
                     Solo nel Log
                   </button>
@@ -458,7 +458,7 @@ export function ToolkitGeneratorsPanel({
                         );
                       });
                     }}
-                    className={`rounded-[var(--pr-radius-btn)] border px-2.5 py-1 text-[11px] font-bold transition-colors disabled:opacity-60 ${
+                    className={`pr-btn-compact rounded-[var(--pr-radius-btn)] border px-2.5 py-1 text-[11px] font-bold transition-colors disabled:opacity-60 ${
                       r.revealed
                         ? 'border-[var(--pr-accent-emerald)]/45 bg-emerald-500/15 text-[var(--pr-accent-emerald)]'
                         : 'border-[var(--pr-accent-violet)]/50 bg-purple-500/15 text-[var(--pr-accent-violet)] hover:bg-purple-500/25'

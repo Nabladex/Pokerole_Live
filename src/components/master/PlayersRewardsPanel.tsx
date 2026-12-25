@@ -175,7 +175,7 @@ export function PlayersRewardsPanel({
                         .map((p) => p.playerId),
                     )
                   }
-                  className="rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-0.5 text-[11px] font-semibold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
+                  className="pr-btn-compact rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-0.5 text-[11px] font-semibold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
                 >
                   Solo Giocatori
                 </button>
@@ -186,7 +186,7 @@ export function PlayersRewardsPanel({
                       roomParticipants.map((p) => p.playerId),
                     )
                   }
-                  className="rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-0.5 text-[11px] font-semibold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
+                  className="pr-btn-compact rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-0.5 text-[11px] font-semibold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
                 >
                   Tutta la Stanza
                 </button>
@@ -202,7 +202,7 @@ export function PlayersRewardsPanel({
                     type="button"
                     aria-pressed={checked}
                     onClick={() => toggleRewardTarget(p.playerId)}
-                    className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-semibold transition-colors ${
+                    className={`pr-target-min inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-semibold transition-colors ${
                       checked
                         ? 'border-amber-400/60 bg-amber-500/20 text-[var(--pr-accent-gold)]'
                         : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)] hover:text-[var(--pr-text)]'
@@ -231,7 +231,7 @@ export function PlayersRewardsPanel({
                     key={preset}
                     type="button"
                     onClick={() => setGroupMoneyDraft(String(preset))}
-                    className="font-mono-num rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-1.5 py-0.5 text-[10px] text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)]"
+                    className="pr-btn-compact font-mono-num rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-1.5 py-0.5 text-[10px] text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)]"
                   >
                     {preset > 0 ? `+${preset}` : preset}
                   </button>
@@ -279,7 +279,7 @@ export function PlayersRewardsPanel({
                     key={tp}
                     type="button"
                     onClick={() => setGroupTpDelta(tp)}
-                    className="font-mono-num rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-1.5 py-0.5 text-[10px] text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)]"
+                    className="pr-btn-compact font-mono-num rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-1.5 py-0.5 text-[10px] text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)]"
                   >
                     +{tp} PA
                   </button>
@@ -419,7 +419,7 @@ export function PlayersRewardsPanel({
                 type="button"
                 aria-expanded={eggPanelOpen}
                 onClick={() => setEggPanelOpen((v) => !v)}
-                className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-semibold transition-colors ${
+                className={`pr-target-min inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-semibold transition-colors ${
                   eggPanelOpen
                     ? 'border-emerald-400/60 bg-emerald-500/20 text-[var(--pr-accent-emerald)]'
                     : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)]'
@@ -537,7 +537,7 @@ export function PlayersRewardsPanel({
                     <button
                       type="button"
                       onClick={() => setEggSpeciesId('')}
-                      className="rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-2 py-0.5 text-[10px] font-semibold text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)]"
+                      className="pr-btn-compact rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-2 py-0.5 text-[10px] font-semibold text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)]"
                     >
                       Imposta specie segreta
                     </button>

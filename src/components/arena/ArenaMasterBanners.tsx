@@ -80,14 +80,14 @@ export function ArenaMasterBanners({ ctx }: { ctx: MasterUiCtx }) {
                     type="button"
                     disabled={entryAbilityBusyId !== null}
                     onClick={() => void handleApplyPendingEntryAbility(prompt.id)}
-                    className="rounded-lg bg-[var(--pr-accent-gold)] px-3 py-1 text-xs font-bold text-[var(--pr-on-gold)] transition-colors hover:bg-[var(--pr-accent-gold)]/90 disabled:cursor-not-allowed disabled:opacity-45"
+                    className="pr-btn-compact rounded-lg bg-[var(--pr-accent-gold)] px-3 py-1 text-xs font-bold text-[var(--pr-on-gold)] transition-colors hover:bg-[var(--pr-accent-gold)]/90 disabled:cursor-not-allowed disabled:opacity-45"
                   >
                     Applica
                   </button>
                   <button
                     type="button"
                     onClick={() => handleDismissPendingEntryAbility(prompt.id)}
-                    className="rounded-lg border border-[var(--pr-accent-gold)]/40 bg-[var(--pr-surface-inset)] px-2.5 py-1 text-xs font-semibold text-[var(--pr-accent-gold)] transition-colors hover:bg-[var(--pr-accent-gold)]/20"
+                    className="pr-btn-compact rounded-lg border border-[var(--pr-accent-gold)]/40 bg-[var(--pr-surface-inset)] px-2.5 py-1 text-xs font-semibold text-[var(--pr-accent-gold)] transition-colors hover:bg-[var(--pr-accent-gold)]/20"
                   >
                     Ignora
                   </button>
@@ -383,7 +383,7 @@ export function ArenaMasterBanners({ ctx }: { ctx: MasterUiCtx }) {
                             key={p.playerId}
                             type="button"
                             onClick={() => toggleRecipientPlayer(p.playerId)}
-                            className={`rounded-md border px-2 py-1 text-[11px] font-semibold transition-colors ${
+                            className={`pr-btn-compact rounded-md border px-2 py-1 text-[11px] font-semibold transition-colors ${
                               checked
                                 ? 'border-[var(--pr-accent-emerald)]/70 bg-[var(--pr-accent-emerald)]/25 text-[var(--pr-accent-emerald)]'
                                 : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] text-[var(--pr-text-muted)] hover:text-[var(--pr-text)]'
