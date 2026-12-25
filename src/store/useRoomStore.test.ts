@@ -36,6 +36,7 @@ vi.mock('firebase/auth', async (importOriginal) => {
   };
 });
 
+import { createDefaultRoomMapState } from '../services/roomHelpers';
 import { buildFreshRoomDocument } from '../services/roomService';
 import { selectPersistedState, useGameStore } from './useGameStore';
 import { useRoomStore } from './useRoomStore';
@@ -1569,6 +1570,154 @@ describe('useRoomStore hydration gate on offline reload', () => {
     expect(useRoomStore.getState().role).toBe('player');
     expect(useRoomStore.getState().savedRoomTrainerName).toBe('Brock');
     expect(useGameStore.getState().trainer.name).toBe('Brock');
+  });
+
+  it('guards mutateRoomMapState by scope, enforces token ownership & hiddenFromPlayers lock, and flushes pending local sync', async () => {
+    const doc = makeRoomDoc('MAPG-5100', 'player-1', 'Ash');
+    doc.mapState = createDefaultRoomMapState(1000);
+    const mapId = 'map_bosco_smeraldo';
+    const baseScene = doc.mapState.maps.find((m) => m.id === mapId)!;
+    baseScene.fogEnabled = true;
+    baseScene.fogCells = ['0_0'];
+    baseScene.tokens = [
+      {
+        id: 'tok_p1',
+        kind: 'pokemon',
+        name: 'Pikachu',
+        affiliation: 'ally',
+        ownerPlayerId: 'player-1',
+        x: 20,
+        y: 20,
+        size: 1,
+        currentHp: 6,
+        maxHp: 6,
+        movementCells: 4,
+        initiative: 10,
+        statuses: [],
+      },
+      {
+        id: 'tok_enemy',
+        kind: 'pokemon',
+        name: 'Gengar',
+        affiliation: 'enemy',
+        x: 50,
+        y: 50,
+        size: 1,
+        currentHp: 8,
+        maxHp: 8,
+        movementCells: 4,
+        initiative: 14,
+        statuses: [],
+      },
+    ];
+    firestoreMocks.runTransaction.mockImplementationOnce(
+      async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) =>
+        cb({
+          get: async () => ({ exists: () => true, data: () => doc }),
+          update: vi.fn(),
+          set: vi.fn(),
+        }),
+    );
+    useRoomStore.setState({ playerId: 'player-1', isOnline: true });
+    const joined = await useRoomStore.getState().joinRoom('MAPG-5100', 'Ash');
+    expect(joined).toBe(true);
+    useRoomStore.setState({ roomDoc: doc });
+    firestoreMocks.runTransaction.mockReset();
+
+    // 1) Non-Master cannot run Master-scoped mutation (or omitted scope)
+    const masterRes = await useRoomStore
+      .getState()
+      .mutateRoomMapState((prev) => ({ ...prev, round: 99 }));
+    expect(masterRes).toBe(false);
+    expect(firestoreMocks.runTransaction).not.toHaveBeenCalled();
+
+    // 2) Non-Master cannot edit an unowned token
+    const unownedRes = await useRoomStore.getState().mutateRoomMapState(
+      (prev) => ({
+        ...prev,
+        maps: prev.maps.map((m) =>
+          m.id === mapId
+            ? {
+                ...m,
+                tokens: m.tokens.map((t) =>
+                  t.id === 'tok_enemy' ? { ...t, x: 90 } : t,
+                ),
+              }
+            : m,
+        ),
+      }),
+      { kind: 'player_token', mapId, tokenId: 'tok_enemy' },
+    );
+    expect(unownedRes).toBe(false);
+    expect(firestoreMocks.runTransaction).not.toHaveBeenCalled();
+
+    // 3) Non-Master cannot toggle hiddenFromPlayers on own token
+    const toggleHiddenRes = await useRoomStore.getState().mutateRoomMapState(
+      (prev) => ({
+        ...prev,
+        maps: prev.maps.map((m) =>
+          m.id === mapId
+            ? {
+                ...m,
+                tokens: m.tokens.map((t) =>
+                  t.id === 'tok_p1' ? { ...t, hiddenFromPlayers: true } : t,
+                ),
+              }
+            : m,
+        ),
+      }),
+      { kind: 'player_token', mapId, tokenId: 'tok_p1' },
+    );
+    expect(toggleHiddenRes).toBe(false);
+    expect(firestoreMocks.runTransaction).not.toHaveBeenCalled();
+
+    // 4) Valid player token move flushes pending local sync before transaction
+    const callOrder: string[] = [];
+    firestoreMocks.updateDoc.mockImplementation(async () => {
+      callOrder.push('flush');
+    });
+    const txUpdate = vi.fn();
+    firestoreMocks.runTransaction.mockImplementationOnce(
+      async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) => {
+        callOrder.push('mapTransaction');
+        return cb({
+          get: async () => ({ exists: () => true, data: () => doc }),
+          update: txUpdate,
+          set: vi.fn(),
+        });
+      },
+    );
+
+    // Dirty local trainer state so flushPendingLocalSync has work to flush
+    useGameStore.getState().updateTrainer({ money: 999 });
+    const moveRes = await useRoomStore.getState().mutateRoomMapState(
+      (prev) => ({
+        ...prev,
+        round: 77, // should be stripped by player_token guard
+        maps: prev.maps.map((m) =>
+          m.id === mapId
+            ? {
+                ...m,
+                fogEnabled: false, // should be stripped by player_token guard
+                tokens: m.tokens.map((t) =>
+                  t.id === 'tok_p1' ? { ...t, x: 40, y: 40 } : t,
+                ),
+              }
+            : m,
+        ),
+      }),
+      { kind: 'player_token', mapId, tokenId: 'tok_p1' },
+    );
+    expect(moveRes).toBe(true);
+    expect(callOrder).toEqual(['flush', 'mapTransaction']);
+    expect(txUpdate).toHaveBeenCalledTimes(1);
+    const writtenPayload = txUpdate.mock.calls[0][1] as {
+      mapState: NonNullable<typeof doc.mapState>;
+    };
+    expect(writtenPayload.mapState.round).toBe(1);
+    const writtenScene = writtenPayload.mapState.maps.find((m) => m.id === mapId)!;
+    expect(writtenScene.fogEnabled).toBe(true);
+    expect(writtenScene.tokens.find((t) => t.id === 'tok_p1')?.x).toBe(40);
   });
 });
 

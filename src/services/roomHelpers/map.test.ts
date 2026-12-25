@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   applyAdvanceMapTurn,
+  applyGuardedPlayerPingMutation,
   applyMapPing,
   applyMasterUpdatePlayerTrainerInRoomDoc,
   applyMoveMapToken,
@@ -13,18 +14,28 @@ import {
   applyUpsertMapHotspot,
   applyUpsertMapScene,
   applyUpsertMapToken,
+  cellKey,
   createDefaultRoomMapState,
   createEmptyArenaState,
   createEmptyCampaignJournal,
   createEmptyLiveBattle,
   exportLiveRoomSnapshotJson,
   formatCoordLabel,
+  getVisibleMapHotspots,
+  getVisibleMapTokens,
+  getVisibleSortedInitiativeTokens,
+  isMapHotspotVisibleToViewer,
+  isMapTokenVisibleToViewer,
+  isPointCoveredByFog,
   mergeSnapshotIntoRoomDoc,
   normalizeNpcRoster,
   normalizeRoomMapState,
   normalizeRoomPlayerTrainerSheet,
   parseLiveRoomSnapshotJson,
+  resolveActiveTurnDisplay,
+  shouldMaskMapTokenDetails,
   snapPercentToGrid,
+  validateAndApplyPlayerTokenMutation,
   type RoomDocument,
 } from './index';
 import { resolveTokenLiveSheet } from '../../components/map/tokenSheetResolver';
@@ -528,5 +539,310 @@ describe('roomHelpers/map', () => {
       .tokens.find((t) => t.id === 'tok_npc')!;
     expect(savedTok.auraRadiusCells).toBe(2);
     expect(savedTok.auraColor).toBe('#267D73');
+  });
+
+  it('hides fog-covered and hiddenFromPlayers tokens and hotspots for non-Master viewers while keeping Master visibility', () => {
+    let state = createDefaultRoomMapState(100);
+    const mapId = 'map_bosco_smeraldo';
+    const fogCell = snapPercentToGrid(25, 25, 12, 8);
+    const fogKey = cellKey(fogCell.col, fogCell.row);
+    state = applySetFogCells(state, mapId, [fogKey], true, 101);
+
+    const visibleToken: MapToken = {
+      id: 'tok_vis',
+      kind: 'pokemon',
+      name: 'Pikachu',
+      affiliation: 'ally',
+      ownerPlayerId: 'player-1',
+      x: 75,
+      y: 75,
+      size: 1,
+      currentHp: 6,
+      maxHp: 6,
+      movementCells: 4,
+      initiative: 10,
+      statuses: [],
+    };
+    const foggedToken: MapToken = {
+      ...visibleToken,
+      id: 'tok_fog',
+      name: 'Gengar',
+      affiliation: 'enemy',
+      ownerPlayerId: undefined,
+      x: 25,
+      y: 25,
+      initiative: 15,
+    };
+    const hiddenToken: MapToken = {
+      ...visibleToken,
+      id: 'tok_hid',
+      name: 'Zoroark',
+      affiliation: 'enemy',
+      ownerPlayerId: undefined,
+      x: 80,
+      y: 80,
+      initiative: 18,
+      hiddenFromPlayers: true,
+    };
+    state = applyUpsertMapToken(state, mapId, visibleToken, 102);
+    state = applyUpsertMapToken(state, mapId, foggedToken, 103);
+    state = applyUpsertMapToken(state, mapId, hiddenToken, 104);
+
+    const foggedHotspot: MapHotspot = {
+      id: 'hs_fog',
+      label: 'Trappola Nascosta',
+      kind: 'info',
+      x: 25,
+      y: 25,
+    };
+    const hiddenHotspot: MapHotspot = {
+      id: 'hs_hid',
+      label: 'Passaggio Segreto',
+      kind: 'info',
+      x: 80,
+      y: 80,
+      hiddenFromPlayers: true,
+    };
+    state = applyUpsertMapHotspot(state, mapId, foggedHotspot, 105);
+    state = applyUpsertMapHotspot(state, mapId, hiddenHotspot, 106);
+
+    const scene = state.maps.find((m) => m.id === mapId)!;
+    expect(isPointCoveredByFog(25, 25, scene)).toBe(true);
+    expect(isPointCoveredByFog(75, 75, scene)).toBe(false);
+
+    // Non-Master player cannot see fog-covered or hiddenFromPlayers entities
+    expect(isMapTokenVisibleToViewer(visibleToken, scene, false)).toBe(true);
+    expect(isMapTokenVisibleToViewer(foggedToken, scene, false)).toBe(false);
+    expect(isMapTokenVisibleToViewer(hiddenToken, scene, false)).toBe(false);
+    expect(getVisibleMapTokens(scene, false).map((t) => t.id)).toEqual(['tok_vis']);
+    expect(getVisibleSortedInitiativeTokens(scene, false).map((t) => t.id)).toEqual([
+      'tok_vis',
+    ]);
+
+    expect(isMapHotspotVisibleToViewer(foggedHotspot, scene, false)).toBe(false);
+    expect(isMapHotspotVisibleToViewer(hiddenHotspot, scene, false)).toBe(false);
+    expect(getVisibleMapHotspots(scene, false).map((h) => h.id)).toEqual([
+      'hs_bosco_uscita',
+    ]);
+
+    // Master retains full visibility
+    expect(getVisibleMapTokens(scene, true).map((t) => t.id)).toEqual([
+      'tok_vis',
+      'tok_fog',
+      'tok_hid',
+    ]);
+    expect(getVisibleSortedInitiativeTokens(scene, true).map((t) => t.id)).toEqual([
+      'tok_hid',
+      'tok_fog',
+      'tok_vis',
+    ]);
+    expect(getVisibleMapHotspots(scene, true).map((h) => h.id)).toContain('hs_fog');
+    expect(getVisibleMapHotspots(scene, true).map((h) => h.id)).toContain('hs_hid');
+
+    // Disabling fog reveals fog-covered entities but keeps hiddenFromPlayers hidden
+    const unfoggedScene = { ...scene, fogEnabled: false };
+    expect(isMapTokenVisibleToViewer(foggedToken, unfoggedScene, false)).toBe(true);
+    expect(isMapTokenVisibleToViewer(hiddenToken, unfoggedScene, false)).toBe(false);
+    expect(isMapHotspotVisibleToViewer(foggedHotspot, unfoggedScene, false)).toBe(true);
+    expect(isMapHotspotVisibleToViewer(hiddenHotspot, unfoggedScene, false)).toBe(false);
+  });
+
+  it('masks active turn labels for hidden or fog-covered tokens and masks enemy details when hideEnemyDetails is active', () => {
+    let state = createDefaultRoomMapState(200);
+    const mapId = 'map_bosco_smeraldo';
+    const fogCell = snapPercentToGrid(20, 20, 12, 8);
+    state = applySetFogCells(state, mapId, [cellKey(fogCell.col, fogCell.row)], true);
+    const scene = state.maps.find((m) => m.id === mapId)!;
+
+    const visibleEnemy: MapToken = {
+      id: 'tok_e1',
+      kind: 'pokemon',
+      name: 'Houndoom',
+      affiliation: 'enemy',
+      x: 70,
+      y: 70,
+      size: 1,
+      currentHp: 5,
+      maxHp: 8,
+      movementCells: 4,
+      initiative: 12,
+      statuses: [],
+    };
+    const hiddenEnemy: MapToken = {
+      ...visibleEnemy,
+      id: 'tok_e2',
+      name: 'Absol',
+      hiddenFromPlayers: true,
+    };
+    const foggedEnemy: MapToken = {
+      ...visibleEnemy,
+      id: 'tok_e3',
+      name: 'Umbreon',
+      x: 20,
+      y: 20,
+    };
+    const allyToken: MapToken = {
+      ...visibleEnemy,
+      id: 'tok_a1',
+      name: 'Eevee',
+      affiliation: 'ally',
+    };
+
+    // Active turn masking
+    expect(resolveActiveTurnDisplay(null, scene, false)).toEqual({
+      visible: false,
+      label: '—',
+      isMasked: false,
+    });
+    expect(resolveActiveTurnDisplay(visibleEnemy, scene, false)).toEqual({
+      visible: true,
+      label: 'Houndoom',
+      isMasked: false,
+    });
+    expect(resolveActiveTurnDisplay(hiddenEnemy, scene, false)).toEqual({
+      visible: false,
+      label: '??? (Nascosto)',
+      isMasked: true,
+    });
+    expect(resolveActiveTurnDisplay(foggedEnemy, scene, false)).toEqual({
+      visible: false,
+      label: '??? (Nascosto)',
+      isMasked: true,
+    });
+    expect(resolveActiveTurnDisplay(hiddenEnemy, scene, true)).toEqual({
+      visible: true,
+      label: 'Absol',
+      isMasked: false,
+    });
+
+    // Enemy detail masking
+    expect(shouldMaskMapTokenDetails(allyToken, false, true)).toBe(false);
+    expect(shouldMaskMapTokenDetails(visibleEnemy, false, true)).toBe(true);
+    expect(shouldMaskMapTokenDetails({ affiliation: 'wild' }, false, true)).toBe(true);
+    expect(shouldMaskMapTokenDetails({ affiliation: 'npc' }, false, true)).toBe(true);
+    expect(shouldMaskMapTokenDetails(visibleEnemy, true, true)).toBe(false);
+    expect(shouldMaskMapTokenDetails(visibleEnemy, false, false)).toBe(false);
+  });
+
+  it('validates player token ownership, blocks hiddenFromPlayers toggles, and isolates player token/ping mutations', () => {
+    const mapId = 'map_bosco_smeraldo';
+    let prev = createDefaultRoomMapState(300);
+    prev = applySetFogCells(prev, mapId, ['0_0'], true, 301);
+
+    const ownToken: MapToken = {
+      id: 'tok_own',
+      kind: 'pokemon',
+      name: 'Pikachu',
+      affiliation: 'ally',
+      ownerPlayerId: 'player-1',
+      x: 50,
+      y: 50,
+      size: 1,
+      currentHp: 6,
+      maxHp: 6,
+      movementCells: 4,
+      initiative: 10,
+      statuses: [],
+    };
+    const otherToken: MapToken = {
+      ...ownToken,
+      id: 'tok_other',
+      name: 'Charmander',
+      ownerPlayerId: 'player-2',
+      x: 60,
+      y: 60,
+    };
+    prev = applyUpsertMapToken(prev, mapId, ownToken, 302);
+    prev = applyUpsertMapToken(prev, mapId, otherToken, 303);
+
+    // 1) Owned move succeeds and strips unauthorized fog/turn edits from candidate
+    const tamperedMove = {
+      ...applyMoveMapToken(prev, mapId, 'tok_own', 70, 70, {
+        snapOverride: false,
+        now: 400,
+      }),
+      round: 99,
+      activeMapId: 'map_borgo_estivo',
+    };
+    tamperedMove.maps = tamperedMove.maps.map((m) =>
+      m.id === mapId ? { ...m, fogEnabled: false, fogCells: [] } : m,
+    );
+    const moveRes = validateAndApplyPlayerTokenMutation(
+      prev,
+      tamperedMove,
+      mapId,
+      'tok_own',
+      'player-1',
+    );
+    expect(moveRes.ok).toBe(true);
+    if (moveRes.ok) {
+      expect(moveRes.nextState.round).toBe(prev.round);
+      expect(moveRes.nextState.activeMapId).toBe(prev.activeMapId);
+      const nextScene = moveRes.nextState.maps.find((m) => m.id === mapId)!;
+      expect(nextScene.fogEnabled).toBe(true);
+      expect(nextScene.fogCells).toEqual(['0_0']);
+      expect(nextScene.tokens.find((t) => t.id === 'tok_own')?.x).toBe(70);
+      expect(nextScene.tokens.find((t) => t.id === 'tok_other')?.x).toBe(60);
+    }
+
+    // 2) Editing another player's token is rejected
+    const unownedMove = applyMoveMapToken(prev, mapId, 'tok_other', 10, 10, {
+      snapOverride: false,
+    });
+    const unownedRes = validateAndApplyPlayerTokenMutation(
+      prev,
+      unownedMove,
+      mapId,
+      'tok_other',
+      'player-1',
+    );
+    expect(unownedRes.ok).toBe(false);
+
+    // 3) Toggling hiddenFromPlayers on own token is rejected
+    const toggleHidden = applyUpsertMapToken(prev, mapId, {
+      ...ownToken,
+      hiddenFromPlayers: true,
+    });
+    const hiddenRes = validateAndApplyPlayerTokenMutation(
+      prev,
+      toggleHidden,
+      mapId,
+      'tok_own',
+      'player-1',
+    );
+    expect(hiddenRes.ok).toBe(false);
+
+    // 4) Deleting another player's token is rejected; deleting own token succeeds
+    const removeOther = applyRemoveMapToken(prev, mapId, 'tok_other');
+    expect(
+      validateAndApplyPlayerTokenMutation(
+        prev,
+        removeOther,
+        mapId,
+        'tok_other',
+        'player-1',
+      ).ok,
+    ).toBe(false);
+
+    const removeOwn = applyRemoveMapToken(prev, mapId, 'tok_own');
+    const removeOwnRes = validateAndApplyPlayerTokenMutation(
+      prev,
+      removeOwn,
+      mapId,
+      'tok_own',
+      'player-1',
+    );
+    expect(removeOwnRes.ok).toBe(true);
+
+    // 5) Ping guard only updates ping and updatedAt
+    const tamperedPing = {
+      ...applyMapPing(prev, mapId, 30, 40, 'Ash', '#D99B26', 500),
+      round: 42,
+      maps: [],
+    };
+    const safePing = applyGuardedPlayerPingMutation(prev, tamperedPing);
+    expect(safePing.ping?.x).toBe(30);
+    expect(safePing.round).toBe(prev.round);
+    expect(safePing.maps).toBe(prev.maps);
   });
 });

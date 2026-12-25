@@ -8761,7 +8761,7 @@ describe('Weather allowlist, host/role lock, fail-fast auth, and host UID mismat
     expect(useRoomStore.getState().hostAuthMismatch).toBe(false);
   });
 
-  it('enforces weather allowlist, legacy host lock, and non-host role lock in firestore.rules', () => {
+  it('enforces weather allowlist, legacy host lock, non-host role lock, and player mapState guards in firestore.rules', () => {
     expect(firestoreRulesText).toContain("'weather'");
     expect(firestoreRulesText).toContain('request.resource.data.weather is string');
     expect(firestoreRulesText).toContain('!isLegacyUnboundRoom()');
@@ -8769,6 +8769,13 @@ describe('Weather allowlist, host/role lock, fail-fast auth, and host UID mismat
     expect(firestoreRulesText).toContain('hostEntryUnchanged()');
     expect(firestoreRulesText).toContain('nonHostRolesValid()');
     expect(firestoreRulesText).toContain("players[keys[idx]].role != 'master'");
+    expect(firestoreRulesText).toContain('validPlayerMapStateUpdate()');
+    expect(firestoreRulesText).toContain('allMapScenesPreserved(');
+    expect(firestoreRulesText).toContain('afterMaps[idx].terrain == beforeMaps[idx].terrain');
+    expect(firestoreRulesText).toContain('afterMaps[idx].fogEnabled == beforeMaps[idx].fogEnabled');
+    expect(firestoreRulesText).toContain('afterMaps[idx].fogCells == beforeMaps[idx].fogCells');
+    expect(firestoreRulesText).toContain('afterMaps[idx].hotspots == beforeMaps[idx].hotspots');
+    expect(firestoreRulesText).toContain("'activeTurnTokenId'");
   });
 });
 

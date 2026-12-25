@@ -33,10 +33,13 @@ import {
   clampPercent,
   createDefaultRoomMapState,
   generateMapEntityId,
+  isMapHotspotVisibleToViewer,
+  isMapTokenVisibleToViewer,
   normalizeRoomMapState,
+  resolveActiveTurnDisplay,
 } from '../services/roomHelpers';
 import { useGameStore } from '../store/useGameStore';
-import { useRoomStore } from '../store/useRoomStore';
+import { useRoomStore, type RoomMapMutationScope } from '../store/useRoomStore';
 import type {
   MapHotspot,
   MapToken,
@@ -168,9 +171,12 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
     }, 3500);
   };
 
-  const commitMapMutation = (mutator: (prev: RoomMapState) => RoomMapState) => {
+  const commitMapMutation = (
+    mutator: (prev: RoomMapState) => RoomMapState,
+    scope: RoomMapMutationScope = { kind: 'master' },
+  ) => {
     if (isRoomLive) {
-      void mutateRoomMapState((prev) => mutator(prev));
+      void mutateRoomMapState((prev) => mutator(prev), scope);
     } else {
       mutateLocalMapState(mutator);
     }
@@ -219,10 +225,28 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
     return map;
   }, [activeScene.tokens, resolveCtx]);
 
-  const selectedToken = useMemo(
-    () => activeScene.tokens.find((t) => t.id === selectedTokenId) ?? null,
-    [activeScene.tokens, selectedTokenId],
+  const hideEnemyDetails = Boolean(isRoomLive && roomDoc?.hideEnemyDetails);
+  const activeFogSet = useMemo(
+    () => new Set(activeScene.fogCells),
+    [activeScene.fogCells],
   );
+
+  const selectedToken = useMemo(() => {
+    const token = activeScene.tokens.find((t) => t.id === selectedTokenId) ?? null;
+    if (!token) return null;
+    return isMapTokenVisibleToViewer(token, activeScene, isMaster, activeFogSet)
+      ? token
+      : null;
+  }, [activeScene, activeFogSet, isMaster, selectedTokenId]);
+
+  const visibleActiveHotspot = useMemo(() => {
+    if (!activeHotspot) return null;
+    const latest = activeScene.hotspots.find((h) => h.id === activeHotspot.id);
+    if (!latest) return null;
+    return isMapHotspotVisibleToViewer(latest, activeScene, isMaster, activeFogSet)
+      ? latest
+      : null;
+  }, [activeHotspot, activeScene, activeFogSet, isMaster]);
 
   const activeTurnToken = useMemo(
     () =>
@@ -230,6 +254,24 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
         ? activeScene.tokens.find((t) => t.id === mapState.activeTurnTokenId) ?? null
         : null,
     [activeScene.tokens, mapState.activeTurnTokenId],
+  );
+
+  const activeTurnDisplay = useMemo(
+    () =>
+      resolveActiveTurnDisplay(
+        activeTurnToken,
+        activeScene,
+        isMaster,
+        activeTurnToken ? resolvedById[activeTurnToken.id]?.name : undefined,
+        activeFogSet,
+      ),
+    [activeTurnToken, activeScene, isMaster, resolvedById, activeFogSet],
+  );
+
+  const isMasterViewingHiddenTurn = Boolean(
+    isMaster &&
+      activeTurnToken &&
+      !isMapTokenVisibleToViewer(activeTurnToken, activeScene, false, activeFogSet),
   );
 
   const playersForLibrary: RoomTokenSourcePlayer[] = useMemo(() => {
@@ -336,7 +378,11 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
       initiative: (pkmn.attributes?.dexterity ?? 2) + 8,
       statuses: activeStatusesToTokenCodes(pkmn.statuses),
     };
-    commitMapMutation((prev) => applyUpsertMapToken(prev, activeScene.id, token));
+    commitMapMutation((prev) => applyUpsertMapToken(prev, activeScene.id, token), {
+      kind: 'player_token',
+      mapId: activeScene.id,
+      tokenId: token.id,
+    });
     setSelectedTokenId(token.id);
     showNotice(`${token.name} collegato e aggiunto alla mappa.`);
   };
@@ -375,7 +421,11 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
       initiative: 8,
       statuses: [],
     };
-    commitMapMutation((prev) => applyUpsertMapToken(prev, activeScene.id, token));
+    commitMapMutation((prev) => applyUpsertMapToken(prev, activeScene.id, token), {
+      kind: 'player_token',
+      mapId: activeScene.id,
+      tokenId: token.id,
+    });
     setSelectedTokenId(token.id);
     showNotice(`${token.name} collegato e aggiunto alla mappa.`);
   };
@@ -406,12 +456,14 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
     const baseHp = rv?.currentHp ?? token.currentHp;
     const nextHp = Math.max(0, Math.min(maxHp, baseHp + delta));
 
-    commitMapMutation((prev) =>
-      applyUpsertMapToken(prev, activeScene.id, {
-        ...token,
-        currentHp: nextHp,
-        maxHp,
-      }),
+    commitMapMutation(
+      (prev) =>
+        applyUpsertMapToken(prev, activeScene.id, {
+          ...token,
+          currentHp: nextHp,
+          maxHp,
+        }),
+      { kind: 'player_token', mapId: activeScene.id, tokenId: token.id },
     );
 
     if (rv?.linkType === 'pokemon' && rv.linkedPokemonRef) {
@@ -443,12 +495,14 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
     const baseWill = rv?.currentWill ?? token.currentWill ?? maxWill;
     const nextWill = Math.max(0, Math.min(maxWill, baseWill + delta));
 
-    commitMapMutation((prev) =>
-      applyUpsertMapToken(prev, activeScene.id, {
-        ...token,
-        currentWill: nextWill,
-        maxWill,
-      }),
+    commitMapMutation(
+      (prev) =>
+        applyUpsertMapToken(prev, activeScene.id, {
+          ...token,
+          currentWill: nextWill,
+          maxWill,
+        }),
+      { kind: 'player_token', mapId: activeScene.id, tokenId: token.id },
     );
 
     if (rv?.linkType === 'pokemon' && rv.linkedPokemonRef) {
@@ -496,11 +550,13 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
           });
         }
       }
-      commitMapMutation((prev) =>
-        applyUpsertMapToken(prev, activeScene.id, {
-          ...token,
-          statuses: activeStatusesToTokenCodes(nextActiveStatuses),
-        }),
+      commitMapMutation(
+        (prev) =>
+          applyUpsertMapToken(prev, activeScene.id, {
+            ...token,
+            statuses: activeStatusesToTokenCodes(nextActiveStatuses),
+          }),
+        { kind: 'player_token', mapId: activeScene.id, tokenId: token.id },
       );
       return;
     }
@@ -525,11 +581,13 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
       } else {
         updateLocalTrainer({ statuses: nextActiveStatuses });
       }
-      commitMapMutation((prev) =>
-        applyUpsertMapToken(prev, activeScene.id, {
-          ...token,
-          statuses: activeStatusesToTokenCodes(nextActiveStatuses),
-        }),
+      commitMapMutation(
+        (prev) =>
+          applyUpsertMapToken(prev, activeScene.id, {
+            ...token,
+            statuses: activeStatusesToTokenCodes(nextActiveStatuses),
+          }),
+        { kind: 'player_token', mapId: activeScene.id, tokenId: token.id },
       );
       return;
     }
@@ -538,11 +596,13 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
     const nextStatuses = exists
       ? token.statuses.filter((s) => s !== statusCode)
       : [...token.statuses, statusCode];
-    commitMapMutation((prev) =>
-      applyUpsertMapToken(prev, activeScene.id, {
-        ...token,
-        statuses: nextStatuses,
-      }),
+    commitMapMutation(
+      (prev) =>
+        applyUpsertMapToken(prev, activeScene.id, {
+          ...token,
+          statuses: nextStatuses,
+        }),
+      { kind: 'player_token', mapId: activeScene.id, tokenId: token.id },
     );
   };
 
@@ -569,8 +629,10 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
         updateLocalTrainer({ statuses: [] });
       }
     }
-    commitMapMutation((prev) =>
-      applyUpsertMapToken(prev, activeScene.id, { ...token, statuses: [] }),
+    commitMapMutation(
+      (prev) =>
+        applyUpsertMapToken(prev, activeScene.id, { ...token, statuses: [] }),
+      { kind: 'player_token', mapId: activeScene.id, tokenId: token.id },
     );
   };
 
@@ -617,11 +679,13 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
         showNotice('Foto profilo/token aggiornata sulla scheda!');
       }
       if (token.customImageUrl) {
-        commitMapMutation((prev) =>
-          applyUpsertMapToken(prev, activeScene.id, {
-            ...token,
-            customImageUrl: undefined,
-          }),
+        commitMapMutation(
+          (prev) =>
+            applyUpsertMapToken(prev, activeScene.id, {
+              ...token,
+              customImageUrl: undefined,
+            }),
+          { kind: 'player_token', mapId: activeScene.id, tokenId: token.id },
         );
       }
       return null;
@@ -636,21 +700,25 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
       }
       showNotice(`Foto di ${rv.linkedNpc.name} aggiornata nel Roster PNG e sul token!`);
       if (token.customImageUrl) {
-        commitMapMutation((prev) =>
-          applyUpsertMapToken(prev, activeScene.id, {
-            ...token,
-            customImageUrl: undefined,
-          }),
+        commitMapMutation(
+          (prev) =>
+            applyUpsertMapToken(prev, activeScene.id, {
+              ...token,
+              customImageUrl: undefined,
+            }),
+          { kind: 'master' },
         );
       }
       return null;
     }
 
-    commitMapMutation((prev) =>
-      applyUpsertMapToken(prev, activeScene.id, {
-        ...token,
-        customImageUrl: dataUrl,
-      }),
+    commitMapMutation(
+      (prev) =>
+        applyUpsertMapToken(prev, activeScene.id, {
+          ...token,
+          customImageUrl: dataUrl,
+        }),
+      { kind: 'player_token', mapId: activeScene.id, tokenId: token.id },
     );
     showNotice('Foto token aggiornata!');
     return null;
@@ -808,9 +876,11 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
 
   const handleNavigateMap = (targetMapId: string, syncRoom: boolean) => {
     if (!mapState.maps.some((m) => m.id === targetMapId)) return;
-    if (syncRoom || !isRoomLive) {
+    if ((syncRoom && isMaster) || !isRoomLive) {
       setLocalViewMapId(null);
-      commitMapMutation((prev) => applySetActiveMap(prev, targetMapId));
+      commitMapMutation((prev) => applySetActiveMap(prev, targetMapId), {
+        kind: 'master',
+      });
       const dest = mapState.maps.find((m) => m.id === targetMapId);
       if (dest) showNotice(`Mappa attiva: ${dest.name}`);
     } else {
@@ -897,8 +967,9 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
 
       if (e.key === 'Delete' || e.key === 'Backspace') {
         e.preventDefault();
-        commitMapMutation((prev) =>
-          applyRemoveMapToken(prev, activeScene.id, selectedToken.id),
+        commitMapMutation(
+          (prev) => applyRemoveMapToken(prev, activeScene.id, selectedToken.id),
+          { kind: 'player_token', mapId: activeScene.id, tokenId: selectedToken.id },
         );
         setSelectedTokenId(null);
         return;
@@ -915,14 +986,16 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
 
       if (dx !== 0 || dy !== 0) {
         e.preventDefault();
-        commitMapMutation((prev) =>
-          applyMoveMapToken(
-            prev,
-            activeScene.id,
-            selectedToken.id,
-            selectedToken.x + dx,
-            selectedToken.y + dy,
-          ),
+        commitMapMutation(
+          (prev) =>
+            applyMoveMapToken(
+              prev,
+              activeScene.id,
+              selectedToken.id,
+              selectedToken.x + dx,
+              selectedToken.y + dy,
+            ),
+          { kind: 'player_token', mapId: activeScene.id, tokenId: selectedToken.id },
         );
       }
     };
@@ -1129,8 +1202,14 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
           <div className="inline-flex min-h-8 items-center gap-1.5 rounded-lg bg-[#3C3C3B] px-2.5 text-[11px] font-bold text-white">
             <span>Round {mapState.round}</span>
             <span className="text-[#BDBDB8]">·</span>
-            <span className="max-w-[100px] truncate text-[#F9EAC7]">
-              Turno: {activeTurnToken ? (resolvedById[activeTurnToken.id]?.name ?? activeTurnToken.name) : '—'}
+            <span className="inline-flex max-w-[130px] items-center gap-1 truncate text-[#F9EAC7]">
+              {isMasterViewingHiddenTurn && (
+                <EyeOff
+                  className="h-3 w-3 shrink-0 text-[#D99B26]"
+                  aria-label="Turno nascosto ai giocatori"
+                />
+              )}
+              <span className="truncate">Turno: {activeTurnDisplay.label}</span>
             </span>
           </div>
 
@@ -1262,17 +1341,19 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
             resolvedById={resolvedById}
             isMaster={isMaster}
             isRoomLive={isRoomLive}
+            hideEnemyDetails={hideEnemyDetails}
             currentPlayerId={playerId}
             activeTool={activeTool}
             activeTerrainBrush={terrainBrush}
             fogBrushMode={fogBrushMode}
-            selectedTokenId={selectedTokenId}
+            selectedTokenId={selectedToken?.id ?? null}
             activeTurnTokenId={mapState.activeTurnTokenId}
             ping={mapState.ping}
             onSelectToken={setSelectedTokenId}
             onMoveToken={(tokenId, x, y) =>
-              commitMapMutation((prev) =>
-                applyMoveMapToken(prev, activeScene.id, tokenId, x, y),
+              commitMapMutation(
+                (prev) => applyMoveMapToken(prev, activeScene.id, tokenId, x, y),
+                { kind: 'player_token', mapId: activeScene.id, tokenId },
               )
             }
             onClickHotspot={setActiveHotspot}
@@ -1282,29 +1363,35 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
               setHotspotEditorOpen(true);
             }}
             onToggleTerrainCell={(col, row) =>
-              commitMapMutation((prev) =>
-                applyToggleTerrainCell(
-                  prev,
-                  activeScene.id,
-                  col,
-                  row,
-                  terrainBrush,
-                ),
+              commitMapMutation(
+                (prev) =>
+                  applyToggleTerrainCell(
+                    prev,
+                    activeScene.id,
+                    col,
+                    row,
+                    terrainBrush,
+                  ),
+                { kind: 'master' },
               )
             }
             onToggleFogCell={handleToggleFogCell}
             onSendPing={(x, y) =>
-              commitMapMutation((prev) =>
-                applyMapPing(prev, activeScene.id, x, y, senderName, '#D99B26'),
+              commitMapMutation(
+                (prev) =>
+                  applyMapPing(prev, activeScene.id, x, y, senderName, '#D99B26'),
+                { kind: 'ping' },
               )
             }
             onToggleGrid={() => {
               if (!isMaster && isRoomLive) return;
-              commitMapMutation((prev) =>
-                applyUpsertMapScene(prev, {
-                  ...activeScene,
-                  showGrid: !activeScene.showGrid,
-                }),
+              commitMapMutation(
+                (prev) =>
+                  applyUpsertMapScene(prev, {
+                    ...activeScene,
+                    showGrid: !activeScene.showGrid,
+                  }),
+                { kind: 'master' },
               );
             }}
           />
@@ -1316,6 +1403,7 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
             resolvedById={resolvedById}
             isMaster={isMaster}
             isRoomLive={isRoomLive}
+            hideEnemyDetails={hideEnemyDetails}
             currentPlayerId={playerId}
             selectedToken={selectedToken}
             activeTurnTokenId={mapState.activeTurnTokenId}
@@ -1324,8 +1412,9 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
             npcRoster={npcRoster}
             onSelectToken={setSelectedTokenId}
             onUpdateToken={(token) =>
-              commitMapMutation((prev) =>
-                applyUpsertMapToken(prev, activeScene.id, token),
+              commitMapMutation(
+                (prev) => applyUpsertMapToken(prev, activeScene.id, token),
+                { kind: 'player_token', mapId: activeScene.id, tokenId: token.id },
               )
             }
             onDuplicateToken={handleDuplicateToken}
@@ -1337,8 +1426,9 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
             onLinkTokenToSheet={handleLinkTokenToSheet}
             onOpenLinkedSheet={handleOpenLinkedSheet}
             onDeleteToken={(tokenId) => {
-              commitMapMutation((prev) =>
-                applyRemoveMapToken(prev, activeScene.id, tokenId),
+              commitMapMutation(
+                (prev) => applyRemoveMapToken(prev, activeScene.id, tokenId),
+                { kind: 'player_token', mapId: activeScene.id, tokenId },
               );
               if (selectedTokenId === tokenId) setSelectedTokenId(null);
             }}
@@ -1362,7 +1452,7 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
 
       {/* Modali */}
       <HotspotPopover
-        hotspot={activeHotspot}
+        hotspot={visibleActiveHotspot}
         maps={mapState.maps}
         isMaster={isMaster}
         onClose={() => setActiveHotspot(null)}

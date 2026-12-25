@@ -18,6 +18,9 @@ import {
   cellKey,
   clampPercent,
   columnIndexToLabel,
+  getVisibleMapHotspots,
+  getVisibleMapTokens,
+  shouldMaskMapTokenDetails,
   snapPercentToGrid,
 } from '../../services/roomHelpers';
 import type {
@@ -46,6 +49,7 @@ interface MapCanvasProps {
   resolvedById?: Record<string, ResolvedTokenView>;
   isMaster: boolean;
   isRoomLive: boolean;
+  hideEnemyDetails?: boolean;
   currentPlayerId: string;
   activeTool: MapToolId;
   activeTerrainBrush: TerrainTileKind | null;
@@ -107,6 +111,7 @@ export function MapCanvas({
   resolvedById,
   isMaster,
   isRoomLive,
+  hideEnemyDetails = false,
   currentPlayerId,
   activeTool,
   activeTerrainBrush,
@@ -294,19 +299,17 @@ export function MapCanvas({
     }
   };
 
+  const fogSet = useMemo(() => new Set(scene.fogCells), [scene.fogCells]);
+
   const visibleTokens = useMemo(
-    () =>
-      scene.tokens.filter((t) => (isMaster ? true : !t.hiddenFromPlayers)),
-    [scene.tokens, isMaster],
+    () => getVisibleMapTokens(scene, isMaster, fogSet),
+    [scene, isMaster, fogSet],
   );
 
   const visibleHotspots = useMemo(
-    () =>
-      scene.hotspots.filter((h) => (isMaster ? true : !h.hiddenFromPlayers)),
-    [scene.hotspots, isMaster],
+    () => getVisibleMapHotspots(scene, isMaster, fogSet),
+    [scene, isMaster, fogSet],
   );
-
-  const fogSet = useMemo(() => new Set(scene.fogCells), [scene.fogCells]);
 
   const rulerStats = useMemo(() => {
     if (!ruler) return null;
@@ -410,7 +413,7 @@ export function MapCanvas({
     }
 
     if (activeTool === 'select' && selectedTokenId) {
-      const sel = scene.tokens.find((t) => t.id === selectedTokenId);
+      const sel = visibleTokens.find((t) => t.id === selectedTokenId);
       if (sel && canMoveToken(sel)) {
         commitOptimisticMove(sel.id, pos.x, pos.y);
       }
@@ -941,6 +944,11 @@ export function MapCanvas({
                   const displaySpeciesId = rv?.speciesId ?? token.speciesId;
                   const displayStatuses = rv?.statuses ?? token.statuses;
                   const isLinked = Boolean(rv?.isLinked);
+                  const maskDetails = shouldMaskMapTokenDetails(
+                    token,
+                    isMaster,
+                    hideEnemyDetails,
+                  );
 
                   const isDragging = draggingTokenId === token.id;
                   const pending = pendingPositions[token.id];
@@ -1010,7 +1018,11 @@ export function MapCanvas({
                         onPointerMove={handleTokenPointerMove}
                         onPointerUp={handleTokenPointerUp}
                         onPointerCancel={finishTokenDrag}
-                        title={`${displayName} (${displayHp}/${displayMaxHp} PS${hasWillBar ? ` · ${displayWill ?? displayMaxWill}/${displayMaxWill} PV` : ''}${isLinked ? ' · Collegato a Scheda' : ''})`}
+                        title={
+                          maskDetails
+                            ? displayName
+                            : `${displayName} (${displayHp}/${displayMaxHp} PS${hasWillBar ? ` · ${displayWill ?? displayMaxWill}/${displayMaxWill} PV` : ''}${isLinked ? ' · Collegato a Scheda' : ''})`
+                        }
                         className={`pointer-events-auto absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center focus:z-40 ${
                           isDragging ? 'z-40 cursor-grabbing scale-105' : canMoveToken(token) && activeTool === 'select' ? 'cursor-grab' : 'cursor-pointer'
                         } ${token.hiddenFromPlayers ? 'opacity-55' : ''}`}
@@ -1022,25 +1034,27 @@ export function MapCanvas({
                         }}
                       >
                       {/* Doppie barre Roll20: PS + PV */}
-                      <span className="mb-0.5 flex flex-col gap-[1px]">
-                        <span className="block h-1.5 w-10 overflow-hidden rounded-full border border-[#232323] bg-[#232323]/75 shadow-xs">
-                          <span
-                            className="block h-full transition-all"
-                            style={{
-                              width: `${hpPct}%`,
-                              backgroundColor: getHpColor(displayHp, displayMaxHp),
-                            }}
-                          />
-                        </span>
-                        {hasWillBar && (
-                          <span className="block h-1 w-10 overflow-hidden rounded-full border border-[#232323] bg-[#232323]/75 shadow-xs">
+                      {!maskDetails && (
+                        <span className="mb-0.5 flex flex-col gap-[1px]">
+                          <span className="block h-1.5 w-10 overflow-hidden rounded-full border border-[#232323] bg-[#232323]/75 shadow-xs">
                             <span
-                              className="block h-full bg-[#38B6C9] transition-all"
-                              style={{ width: `${willPct}%` }}
+                              className="block h-full transition-all"
+                              style={{
+                                width: `${hpPct}%`,
+                                backgroundColor: getHpColor(displayHp, displayMaxHp),
+                              }}
                             />
                           </span>
-                        )}
-                      </span>
+                          {hasWillBar && (
+                            <span className="block h-1 w-10 overflow-hidden rounded-full border border-[#232323] bg-[#232323]/75 shadow-xs">
+                              <span
+                                className="block h-full bg-[#38B6C9] transition-all"
+                                style={{ width: `${willPct}%` }}
+                              />
+                            </span>
+                          )}
+                        </span>
+                      )}
 
                       {/* Corpo Token */}
                       <span className="relative">

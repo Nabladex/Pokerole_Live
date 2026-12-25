@@ -135,6 +135,87 @@ service cloud.firestore {
           );
       }
 
+      function optionalFieldUnchanged(before, after, field) {
+        return (!(field in before) && !(field in after))
+          || (
+            field in before
+            && field in after
+            && after[field] == before[field]
+          );
+      }
+
+      function mapScenePreservedAtIndex(beforeMaps, afterMaps, idx) {
+        return idx >= beforeMaps.size()
+          || (
+            beforeMaps[idx] is map
+            && afterMaps[idx] is map
+            && afterMaps[idx].id == beforeMaps[idx].id
+            && afterMaps[idx].name == beforeMaps[idx].name
+            && afterMaps[idx].mode == beforeMaps[idx].mode
+            && afterMaps[idx].backgroundKind == beforeMaps[idx].backgroundKind
+            && optionalFieldUnchanged(beforeMaps[idx], afterMaps[idx], 'presetId')
+            && optionalFieldUnchanged(beforeMaps[idx], afterMaps[idx], 'imageUrl')
+            && afterMaps[idx].aspectRatio == beforeMaps[idx].aspectRatio
+            && afterMaps[idx].showGrid == beforeMaps[idx].showGrid
+            && afterMaps[idx].snapToGrid == beforeMaps[idx].snapToGrid
+            && afterMaps[idx].gridCols == beforeMaps[idx].gridCols
+            && afterMaps[idx].gridRows == beforeMaps[idx].gridRows
+            && afterMaps[idx].metersPerCell == beforeMaps[idx].metersPerCell
+            && afterMaps[idx].terrain == beforeMaps[idx].terrain
+            && afterMaps[idx].fogEnabled == beforeMaps[idx].fogEnabled
+            && afterMaps[idx].fogCells == beforeMaps[idx].fogCells
+            && afterMaps[idx].hotspots == beforeMaps[idx].hotspots
+          );
+      }
+
+      function allMapScenesPreserved(beforeMaps, afterMaps) {
+        return beforeMaps.size() <= 20
+          && mapScenePreservedAtIndex(beforeMaps, afterMaps, 0)
+          && mapScenePreservedAtIndex(beforeMaps, afterMaps, 1)
+          && mapScenePreservedAtIndex(beforeMaps, afterMaps, 2)
+          && mapScenePreservedAtIndex(beforeMaps, afterMaps, 3)
+          && mapScenePreservedAtIndex(beforeMaps, afterMaps, 4)
+          && mapScenePreservedAtIndex(beforeMaps, afterMaps, 5)
+          && mapScenePreservedAtIndex(beforeMaps, afterMaps, 6)
+          && mapScenePreservedAtIndex(beforeMaps, afterMaps, 7)
+          && mapScenePreservedAtIndex(beforeMaps, afterMaps, 8)
+          && mapScenePreservedAtIndex(beforeMaps, afterMaps, 9)
+          && mapScenePreservedAtIndex(beforeMaps, afterMaps, 10)
+          && mapScenePreservedAtIndex(beforeMaps, afterMaps, 11)
+          && mapScenePreservedAtIndex(beforeMaps, afterMaps, 12)
+          && mapScenePreservedAtIndex(beforeMaps, afterMaps, 13)
+          && mapScenePreservedAtIndex(beforeMaps, afterMaps, 14)
+          && mapScenePreservedAtIndex(beforeMaps, afterMaps, 15)
+          && mapScenePreservedAtIndex(beforeMaps, afterMaps, 16)
+          && mapScenePreservedAtIndex(beforeMaps, afterMaps, 17)
+          && mapScenePreservedAtIndex(beforeMaps, afterMaps, 18)
+          && mapScenePreservedAtIndex(beforeMaps, afterMaps, 19);
+      }
+
+      function validPlayerMapStateUpdate() {
+        return !request.resource.data.diff(resource.data).affectedKeys().hasAny(['mapState'])
+          || (
+            'mapState' in resource.data
+            && resource.data.mapState is map
+            && 'mapState' in request.resource.data
+            && request.resource.data.mapState is map
+            && request.resource.data.mapState.activeMapId == resource.data.mapState.activeMapId
+            && request.resource.data.mapState.round == resource.data.mapState.round
+            && optionalFieldUnchanged(
+              resource.data.mapState,
+              request.resource.data.mapState,
+              'activeTurnTokenId'
+            )
+            && resource.data.mapState.maps is list
+            && request.resource.data.mapState.maps is list
+            && request.resource.data.mapState.maps.size() == resource.data.mapState.maps.size()
+            && allMapScenesPreserved(
+              resource.data.mapState.maps,
+              request.resource.data.mapState.maps
+            )
+          );
+      }
+
       // Lettura puntuale del singolo documento stanza (nessuna query list su rooms)
       allow get: if isSignedIn();
       allow list: if false;
@@ -151,9 +232,9 @@ service cloud.firestore {
       // Aggiornamento:
       // - Master: controllo completo sulla stanza.
       // - Giocatore autenticato: può aggiornare solo i campi operativi ammessi
-      //   (incluso `weather` come stringa valida), senza modificare `masterUid`,
-      //   `hostId`, `players[hostId].role` / `players[hostId].authUid`, né
-      //   impostare `role == 'master'` su giocatori non-host.
+      //   (incluso `weather` come stringa valida e `mapState` limitato a token/ping),
+      //   senza modificare `masterUid`, `hostId`, `players[hostId].role` /
+      //   `players[hostId].authUid`, né impostare `role == 'master'` su giocatori non-host.
       allow update: if isRoomMaster()
         || (
           isSignedIn()
@@ -162,6 +243,7 @@ service cloud.firestore {
           && hostEntryUnchanged()
           && nonHostRolesValid()
           && validWeatherUpdate()
+          && validPlayerMapStateUpdate()
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
             'players',
             'arena',
