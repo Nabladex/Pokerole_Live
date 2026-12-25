@@ -188,7 +188,6 @@ const RECONNECT_MAX_DELAY_MS = 15000;
 const pendingPatchIds = new Set<string>();
 const MAX_PENDING_PATCH_IDS = 50;
 let lastAppliedRemotePatchId: string | null = null;
-let hasHydratedRemoteSelf = false;
 let suppressLocalSync = false;
 let connectionSeq = 0;
 
@@ -328,7 +327,11 @@ async function flushPendingLocalSync(
 
   const roomState = get();
   const targetRoomCode = roomState.roomCode;
-  if (!targetRoomCode) {
+  if (
+    !targetRoomCode ||
+    !roomState.hasHydratedRemoteSelf ||
+    roomState.roomDoc === null
+  ) {
     dirtyLocalFields.clear();
     hasPendingLocalSync = false;
     return { ok: true };
@@ -540,11 +543,15 @@ export function applyRemotePlayerSnapshotToGameStore(
   }
 }
 
-function teardownSubscriptions(options?: {
-  preservePendingLocalSync?: boolean;
-  keepLocalStoreSubscription?: boolean;
-  preserveReconnectAttempts?: boolean;
-}) {
+function teardownSubscriptions(
+  set?: (partial: Partial<RoomStoreState>) => void,
+  options?: {
+    preservePendingLocalSync?: boolean;
+    keepLocalStoreSubscription?: boolean;
+    preserveReconnectAttempts?: boolean;
+    preserveHydratedRemoteSelf?: boolean;
+  },
+) {
   cancelReconnectRetryTimer({
     resetAttempts: !options?.preserveReconnectAttempts,
   });
@@ -560,7 +567,12 @@ function teardownSubscriptions(options?: {
   }
   pendingPatchIds.clear();
   lastAppliedRemotePatchId = null;
-  hasHydratedRemoteSelf = false;
+  if (
+    !options?.preservePendingLocalSync &&
+    !options?.preserveHydratedRemoteSelf
+  ) {
+    set?.({ hasHydratedRemoteSelf: false });
+  }
   lastSentSelfSnapshot = null;
 }
 
@@ -575,6 +587,7 @@ interface RoomStoreState {
   roomDoc: RoomDocument | null;
   isFromCache: boolean;
   isOnline: boolean;
+  hasHydratedRemoteSelf: boolean;
   hostAuthMismatch: boolean;
   errorMessage: string | null;
   pendingNameConflict: RoomNameConflict | null;
@@ -1017,7 +1030,7 @@ function runAuthenticatedListenerRecovery(
   if (getCurrentAuthUid()) {
     void ensureFirebaseAuth();
     attachRoomListeners(roomCode, set, get, {
-      preservePendingLocalSync: true,
+      preservePendingLocalSync: get().hasHydratedRemoteSelf,
       preserveReconnectAttempts: true,
     });
     return Promise.resolve();
@@ -1036,7 +1049,7 @@ function runAuthenticatedListenerRecovery(
     }
 
     attachRoomListeners(roomCode, set, get, {
-      preservePendingLocalSync: true,
+      preservePendingLocalSync: afterAuth.hasHydratedRemoteSelf,
       preserveReconnectAttempts: true,
     });
   });
@@ -1048,19 +1061,28 @@ function attachRoomListeners(
   get: () => RoomStoreState,
   options?: {
     initialSelfPatchId?: string;
+    initialHydratedRemoteSelf?: boolean;
     preservePendingLocalSync?: boolean;
     preserveReconnectAttempts?: boolean;
   },
 ) {
   const listenerSeq = connectionSeq;
-  teardownSubscriptions({
+  const shouldHydrateInitially = Boolean(
+    options?.initialHydratedRemoteSelf || options?.initialSelfPatchId,
+  );
+  teardownSubscriptions(set, {
     preservePendingLocalSync: options?.preservePendingLocalSync,
     preserveReconnectAttempts: options?.preserveReconnectAttempts,
+    preserveHydratedRemoteSelf: Boolean(
+      options?.preservePendingLocalSync || shouldHydrateInitially,
+    ),
   });
   if (options?.initialSelfPatchId) {
     rememberPendingPatchId(options.initialSelfPatchId);
     lastAppliedRemotePatchId = options.initialSelfPatchId;
-    hasHydratedRemoteSelf = true;
+  }
+  if (shouldHydrateInitially && !get().hasHydratedRemoteSelf) {
+    set({ hasHydratedRemoteSelf: true });
   }
 
   listenerAttachedWithAuth = Boolean(getCurrentAuthUid());
@@ -1079,7 +1101,7 @@ function attachRoomListeners(
           });
           return;
         }
-        teardownSubscriptions();
+        teardownSubscriptions(set);
         useGameStore.getState().exitLiveSession();
         set({
           status: 'error',
@@ -1089,6 +1111,7 @@ function attachRoomListeners(
           savedRole: null,
           roomDoc: null,
           isFromCache: false,
+          hasHydratedRemoteSelf: false,
           hostAuthMismatch: false,
           pendingNameConflict: null,
           errorMessage:
@@ -1105,16 +1128,26 @@ function attachRoomListeners(
       const playerId = currentState.playerId;
       const remoteSelf = remoteDoc.players?.[playerId];
 
-      // Anti-echo + merge per campo su edit locali pendenti + idratazione legacy senza lastPatchId
+      // Anti-echo + merge per campo su edit locali pendenti + idratazione iniziale completa
+      const wasHydratedRemoteSelf = currentState.hasHydratedRemoteSelf;
+      let nextHasHydratedRemoteSelf = wasHydratedRemoteSelf;
       let matchedPendingPatchId = false;
       if (!remoteSelf) {
         cancelPendingLocalSync({ clearDirty: true });
         lastSentSelfSnapshot = null;
+        nextHasHydratedRemoteSelf = false;
+      } else if (!wasHydratedRemoteSelf) {
+        cancelPendingLocalSync({ clearDirty: true });
+        lastSentSelfSnapshot = null;
+        if (remoteSelf.lastPatchId) {
+          lastAppliedRemotePatchId = remoteSelf.lastPatchId;
+        }
+        nextHasHydratedRemoteSelf = true;
+        applyRemotePlayerSnapshotToGameStore(remoteSelf);
       } else if (remoteSelf.lastPatchId) {
         if (pendingPatchIds.has(remoteSelf.lastPatchId)) {
           matchedPendingPatchId = true;
           lastAppliedRemotePatchId = remoteSelf.lastPatchId;
-          hasHydratedRemoteSelf = true;
           if (!event.hasPendingWrites && !event.fromCache) {
             for (const id of pendingPatchIds) {
               pendingPatchIds.delete(id);
@@ -1125,7 +1158,6 @@ function attachRoomListeners(
           }
         } else if (remoteSelf.lastPatchId !== lastAppliedRemotePatchId) {
           lastAppliedRemotePatchId = remoteSelf.lastPatchId;
-          hasHydratedRemoteSelf = true;
           const hasLocalPending =
             syncDebounceTimer !== null ||
             hasPendingLocalSync ||
@@ -1135,17 +1167,6 @@ function attachRoomListeners(
           } else {
             applyRemotePlayerSnapshotToGameStore(remoteSelf);
           }
-        }
-      } else if (!hasHydratedRemoteSelf && lastAppliedRemotePatchId === null) {
-        hasHydratedRemoteSelf = true;
-        const hasLocalPending =
-          syncDebounceTimer !== null ||
-          hasPendingLocalSync ||
-          dirtyLocalFields.size > 0;
-        if (hasLocalPending) {
-          applyRemotePlayerSnapshotToGameStore(remoteSelf, dirtyLocalFields);
-        } else {
-          applyRemotePlayerSnapshotToGameStore(remoteSelf);
         }
       }
 
@@ -1190,6 +1211,7 @@ function attachRoomListeners(
           ? { savedRole: authoritativeRole }
           : {}),
         isFromCache: event.fromCache,
+        hasHydratedRemoteSelf: nextHasHydratedRemoteSelf,
         hostAuthMismatch,
         status: nextStatus,
         errorMessage: null,
@@ -1198,6 +1220,7 @@ function attachRoomListeners(
       if (
         !event.fromCache &&
         currentState.isOnline &&
+        nextHasHydratedRemoteSelf &&
         hasPendingLocalSync &&
         syncDebounceTimer === null
       ) {
@@ -1209,7 +1232,7 @@ function attachRoomListeners(
       const unrecoverable = isUnrecoverableListenerError(err);
       const errorText = formatFirestoreError(err);
       if (unrecoverable) {
-        teardownSubscriptions();
+        teardownSubscriptions(set);
         useGameStore.getState().exitLiveSession();
         set({
           status: 'error',
@@ -1217,6 +1240,7 @@ function attachRoomListeners(
           role: null,
           roomDoc: null,
           isFromCache: false,
+          hasHydratedRemoteSelf: false,
           hostAuthMismatch: false,
           pendingNameConflict: null,
           errorMessage: errorText,
@@ -1224,8 +1248,8 @@ function attachRoomListeners(
         return;
       }
 
-      teardownSubscriptions({
-        preservePendingLocalSync: true,
+      teardownSubscriptions(set, {
+        preservePendingLocalSync: get().hasHydratedRemoteSelf,
         keepLocalStoreSubscription: true,
         preserveReconnectAttempts: true,
       });
@@ -1243,6 +1267,7 @@ function attachRoomListeners(
   // Local -> Remote auto-sync (debounced field-level diff update of players.{playerId})
   unsubscribeLocalStore = useGameStore.subscribe((state, prevState) => {
     if (suppressLocalSync) return;
+    if (!get().hasHydratedRemoteSelf || get().roomDoc === null) return;
     if (prevState.liveBackup !== null && state.liveBackup === null) return;
     let changed = false;
     if (state.team !== prevState.team) {
@@ -1338,13 +1363,14 @@ async function executeJoinRoom(
   cancelReconnectRetryTimer({ resetAttempts: true });
   const prevState = get();
   if (
+    prevState.hasHydratedRemoteSelf &&
     prevState.roomCode &&
     (prevState.status === 'connected' || prevState.status === 'reconnecting') &&
     (syncDebounceTimer !== null ||
       hasPendingLocalSync ||
       dirtyLocalFields.size > 0)
   ) {
-    teardownSubscriptions({ preservePendingLocalSync: true });
+    teardownSubscriptions(set, { preservePendingLocalSync: true });
     const flushRes = await flushPendingLocalSync(get, set, {
       allowWhileDisconnecting: true,
       silentStatusUpdate: true,
@@ -1360,13 +1386,14 @@ async function executeJoinRoom(
     }
   }
 
-  teardownSubscriptions();
+  teardownSubscriptions(set);
   set({
     status: 'connecting',
     roomCode: null,
     role: null,
     roomDoc: null,
     isFromCache: false,
+    hasHydratedRemoteSelf: false,
     hostAuthMismatch: false,
     errorMessage: null,
     pendingNameConflict: null,
@@ -1391,7 +1418,7 @@ async function executeJoinRoom(
     if (seq !== connectionSeq) return false;
 
     if (!joinResult.ok) {
-      teardownSubscriptions();
+      teardownSubscriptions(set);
       if (useGameStore.getState().liveBackup) {
         useGameStore.getState().exitLiveSession();
       }
@@ -1402,6 +1429,7 @@ async function executeJoinRoom(
           role: null,
           roomDoc: null,
           isFromCache: false,
+          hasHydratedRemoteSelf: false,
           hostAuthMismatch: false,
           pendingNameConflict: null,
           errorMessage: MASTER_NAME_RESERVED_ERROR,
@@ -1414,6 +1442,7 @@ async function executeJoinRoom(
         role: null,
         roomDoc: null,
         isFromCache: false,
+        hasHydratedRemoteSelf: false,
         hostAuthMismatch: false,
         pendingNameConflict: joinResult.nameConflict,
         errorMessage: null,
@@ -1456,6 +1485,7 @@ async function executeJoinRoom(
       savedRole: role,
       roomDoc,
       isFromCache: false,
+      hasHydratedRemoteSelf: true,
       hostAuthMismatch,
       errorMessage: null,
       pendingNameConflict: null,
@@ -1463,11 +1493,12 @@ async function executeJoinRoom(
 
     attachRoomListeners(roomCode, set, get, {
       initialSelfPatchId: self?.lastPatchId,
+      initialHydratedRemoteSelf: true,
     });
     return true;
   } catch (err) {
     if (seq !== connectionSeq) return false;
-    teardownSubscriptions();
+    teardownSubscriptions(set);
     if (useGameStore.getState().liveBackup) {
       useGameStore.getState().exitLiveSession();
     }
@@ -1477,6 +1508,7 @@ async function executeJoinRoom(
       role: null,
       roomDoc: null,
       isFromCache: false,
+      hasHydratedRemoteSelf: false,
       hostAuthMismatch: false,
       pendingNameConflict: null,
       errorMessage: formatFirestoreError(err),
@@ -1596,6 +1628,7 @@ export const useRoomStore = create<RoomStoreState>()(
       roomDoc: null,
       isFromCache: false,
       isOnline: typeof navigator !== 'undefined' ? navigator.onLine : true,
+      hasHydratedRemoteSelf: false,
       hostAuthMismatch: false,
       errorMessage: null,
       pendingNameConflict: null,
@@ -1637,7 +1670,11 @@ export const useRoomStore = create<RoomStoreState>()(
         if (canBeConnected) {
           cancelReconnectRetryTimer({ resetAttempts: true });
           set({ isOnline: true, status: 'connected' });
-          if (hasPendingLocalSync && syncDebounceTimer === null) {
+          if (
+            cur.hasHydratedRemoteSelf &&
+            hasPendingLocalSync &&
+            syncDebounceTimer === null
+          ) {
             void flushPendingLocalSync(get, set);
           }
           return;
@@ -1654,8 +1691,8 @@ export const useRoomStore = create<RoomStoreState>()(
             const seq = ++connectionSeq;
             cancelReconnectRetryTimer({ resetAttempts: true });
             if (needsAuthReattach) {
-              teardownSubscriptions({
-                preservePendingLocalSync: true,
+              teardownSubscriptions(set, {
+                preservePendingLocalSync: cur.hasHydratedRemoteSelf,
                 keepLocalStoreSubscription: true,
               });
             }
@@ -1694,6 +1731,7 @@ export const useRoomStore = create<RoomStoreState>()(
         const prevState = get();
 
         if (
+          prevState.hasHydratedRemoteSelf &&
           prevState.roomCode &&
           (prevState.status === 'connected' ||
             prevState.status === 'reconnecting') &&
@@ -1701,7 +1739,7 @@ export const useRoomStore = create<RoomStoreState>()(
             hasPendingLocalSync ||
             dirtyLocalFields.size > 0)
         ) {
-          teardownSubscriptions({ preservePendingLocalSync: true });
+          teardownSubscriptions(set, { preservePendingLocalSync: true });
           const flushRes = await flushPendingLocalSync(get, set, {
             allowWhileDisconnecting: true,
             silentStatusUpdate: true,
@@ -1717,13 +1755,14 @@ export const useRoomStore = create<RoomStoreState>()(
           }
         }
 
-        teardownSubscriptions();
+        teardownSubscriptions(set);
         set({
           status: 'connecting',
           roomCode: null,
           role: null,
           roomDoc: null,
           isFromCache: false,
+          hasHydratedRemoteSelf: false,
           hostAuthMismatch: false,
           errorMessage: null,
           pendingNameConflict: null,
@@ -1773,6 +1812,7 @@ export const useRoomStore = create<RoomStoreState>()(
             savedRole: 'master',
             roomDoc,
             isFromCache: false,
+            hasHydratedRemoteSelf: true,
             hostAuthMismatch: false,
             errorMessage: null,
             pendingNameConflict: null,
@@ -1780,11 +1820,12 @@ export const useRoomStore = create<RoomStoreState>()(
 
           attachRoomListeners(roomCode, set, get, {
             initialSelfPatchId: self?.lastPatchId,
+            initialHydratedRemoteSelf: true,
           });
           return true;
         } catch (err) {
           if (seq !== connectionSeq) return false;
-          teardownSubscriptions();
+          teardownSubscriptions(set);
           if (useGameStore.getState().liveBackup) {
             useGameStore.getState().exitLiveSession();
           }
@@ -1794,6 +1835,7 @@ export const useRoomStore = create<RoomStoreState>()(
             role: null,
             roomDoc: null,
             isFromCache: false,
+            hasHydratedRemoteSelf: false,
             hostAuthMismatch: false,
             pendingNameConflict: null,
             errorMessage: formatFirestoreError(err),
@@ -1817,9 +1859,10 @@ export const useRoomStore = create<RoomStoreState>()(
       leaveRoom: async () => {
         const seq = ++connectionSeq;
         cancelReconnectRetryTimer({ resetAttempts: true });
-        const { roomCode, playerId, status } = get();
+        const { roomCode, playerId, status, hasHydratedRemoteSelf } = get();
         const shouldFlush = Boolean(
-          roomCode &&
+          hasHydratedRemoteSelf &&
+            roomCode &&
             (status === 'connected' || status === 'reconnecting') &&
             (syncDebounceTimer !== null ||
               hasPendingLocalSync ||
@@ -1827,7 +1870,7 @@ export const useRoomStore = create<RoomStoreState>()(
         );
 
         // Ferma prima i listener così nessun evento remoto o nuovo debounce interferisce col flush
-        teardownSubscriptions({ preservePendingLocalSync: true });
+        teardownSubscriptions(set, { preservePendingLocalSync: shouldFlush });
 
         let flushErrorMessage: string | null = null;
         if (shouldFlush) {
@@ -1854,6 +1897,7 @@ export const useRoomStore = create<RoomStoreState>()(
           savedRole: null,
           roomDoc: null,
           isFromCache: false,
+          hasHydratedRemoteSelf: false,
           hostAuthMismatch: false,
           pendingNameConflict: null,
           errorMessage: flushErrorMessage,
@@ -1951,7 +1995,7 @@ export const useRoomStore = create<RoomStoreState>()(
             pendingNameConflict: null,
           });
           attachRoomListeners(normalized, set, get, {
-            preservePendingLocalSync: true,
+            preservePendingLocalSync: get().hasHydratedRemoteSelf,
           });
           return;
         }
@@ -1971,13 +2015,14 @@ export const useRoomStore = create<RoomStoreState>()(
           // If the saved room was deleted cleanly, return quietly to offline mode
           const msg = get().errorMessage ?? '';
           if (msg.includes('Stanza non trovata')) {
-            teardownSubscriptions();
+            teardownSubscriptions(set);
             if (useGameStore.getState().liveBackup) {
               useGameStore.getState().exitLiveSession();
             }
             set({
               status: 'disconnected',
               roomCode: null,
+              hasHydratedRemoteSelf: false,
               role: null,
               savedRoomCode: null,
               savedRole: null,

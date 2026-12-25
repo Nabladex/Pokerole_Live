@@ -1224,3 +1224,249 @@ describe('useRoomStore flush failure gates and in-flight sync races', () => {
     expect(firestoreMocks.updateDoc).not.toHaveBeenCalled();
   });
 });
+
+describe('useRoomStore hydration gate on offline reload', () => {
+  let snapshotHandlers: SnapshotHandlers[];
+
+  beforeEach(async () => {
+    vi.useFakeTimers();
+    snapshotHandlers = [];
+    firestoreMocks.runTransaction.mockReset();
+    firestoreMocks.updateDoc.mockReset();
+    firestoreMocks.updateDoc.mockResolvedValue(undefined);
+    firestoreMocks.onSnapshot.mockReset();
+    firestoreMocks.onSnapshot.mockImplementation(
+      (
+        _ref: unknown,
+        _opts: unknown,
+        onNext: (snap: unknown) => void,
+        onError: (err: unknown) => void,
+      ) => {
+        const unsubscribe = vi.fn();
+        snapshotHandlers.push({ onNext, onError, unsubscribe });
+        return unsubscribe;
+      },
+    );
+
+    authMocks.authInstance.currentUser = { uid: 'test-anon-uid' };
+    authMocks.signInAnonymously.mockReset();
+    authMocks.signInAnonymously.mockImplementation(async () => {
+      authMocks.authInstance.currentUser = { uid: 'test-anon-uid' };
+      return { user: { uid: 'test-anon-uid' } };
+    });
+
+    await useRoomStore.getState().leaveRoom();
+    useGameStore.getState().resetLocalSession();
+    useRoomStore.setState({
+      playerId: 'player-1',
+      savedRoomCode: null,
+      savedRole: null,
+      status: 'disconnected',
+      roomCode: null,
+      role: null,
+      roomDoc: null,
+      isFromCache: false,
+      isOnline: true,
+      hasHydratedRemoteSelf: false,
+      hostAuthMismatch: false,
+      errorMessage: null,
+      pendingNameConflict: null,
+    });
+  });
+
+  afterEach(async () => {
+    await useRoomStore.getState().leaveRoom();
+    vi.useRealTimers();
+  });
+
+  it('ignores local edits during offline reconnectSavedRoom before first server snapshot, hydrates all fields completely, and never writes placeholder data on reconnect', async () => {
+    authMocks.authInstance.currentUser = null;
+    useRoomStore.setState({
+      isOnline: false,
+      savedRoomCode: 'HYDR-9001',
+      savedRole: 'player',
+      status: 'disconnected',
+      roomCode: null,
+      roomDoc: null,
+      hasHydratedRemoteSelf: false,
+    });
+
+    // Cold offline reload enters live session with empty placeholders
+    await useRoomStore.getState().reconnectSavedRoom();
+    expect(useRoomStore.getState().status).toBe('reconnecting');
+    expect(useRoomStore.getState().roomCode).toBe('HYDR-9001');
+    expect(useRoomStore.getState().roomDoc).toBeNull();
+    expect(useRoomStore.getState().hasHydratedRemoteSelf).toBe(false);
+    expect(snapshotHandlers).toHaveLength(1);
+
+    // Attempt local edits against unhydrated placeholders
+    useGameStore.setState((state) => ({
+      trainer: {
+        ...state.trainer,
+        name: 'Placeholder Edit',
+        money: 9999,
+        inventory: { 'poke-ball': 42 },
+        badges: 7,
+      },
+    }));
+
+    await vi.advanceTimersByTimeAsync(500);
+    expect(firestoreMocks.updateDoc).not.toHaveBeenCalled();
+
+    // Connectivity returns and listener recovers with auth
+    useRoomStore.getState().setOnlineStatus(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(snapshotHandlers).toHaveLength(2);
+    expect(useRoomStore.getState().hasHydratedRemoteSelf).toBe(false);
+
+    // First authoritative server snapshot arrives with real saved Firestore player data
+    const remoteDoc = makeRoomDoc('HYDR-9001', 'player-1', 'Misty Saved');
+    const savedPokemon = {
+      instanceId: 'poke-starmie-1',
+      speciesId: 'starmie',
+      nickname: 'Starmie',
+    } as never;
+    remoteDoc.players['player-1'] = {
+      ...remoteDoc.players['player-1'],
+      trainerName: 'Misty Saved',
+      money: 3450,
+      inventory: { 'super-potion': 5, 'great-ball': 3 },
+      badges: 3,
+      team: [savedPokemon],
+      lastPatchId: 'patch-saved-remote',
+    };
+
+    snapshotHandlers[1].onNext({
+      exists: () => true,
+      data: () => remoteDoc,
+      metadata: { fromCache: false, hasPendingWrites: false },
+    });
+
+    await vi.advanceTimersByTimeAsync(500);
+
+    // All remote fields hydrated completely (nothing skipped by pre-hydration edits)
+    expect(useRoomStore.getState().status).toBe('connected');
+    expect(useRoomStore.getState().hasHydratedRemoteSelf).toBe(true);
+    expect(useGameStore.getState().trainer.name).toBe('Misty Saved');
+    expect(useGameStore.getState().trainer.money).toBe(3450);
+    expect(useGameStore.getState().trainer.inventory).toEqual({
+      'super-potion': 5,
+      'great-ball': 3,
+    });
+    expect(useGameStore.getState().trainer.badges).toBe(3);
+    expect(useGameStore.getState().team).toEqual([
+      expect.objectContaining({
+        instanceId: 'poke-starmie-1',
+        speciesId: 'starmie',
+        nickname: 'Starmie',
+      }),
+    ]);
+
+    // Placeholder data was NEVER written to Firestore
+    expect(firestoreMocks.updateDoc).not.toHaveBeenCalled();
+  });
+
+  it('does not write placeholder fields on flushPendingSync or leaveRoom while unhydrated and cleanly restores liveBackup', async () => {
+    // Establish distinct local offline save before offline room reconnect
+    useGameStore.setState((state) => ({
+      trainer: {
+        ...state.trainer,
+        name: 'Local Brock',
+        money: 1250,
+        inventory: { potion: 4 },
+      },
+    }));
+
+    useRoomStore.setState({
+      isOnline: false,
+      savedRoomCode: 'HYDR-9002',
+      savedRole: 'player',
+      status: 'disconnected',
+      roomCode: null,
+      roomDoc: null,
+      hasHydratedRemoteSelf: false,
+    });
+
+    await useRoomStore.getState().reconnectSavedRoom();
+    expect(useRoomStore.getState().hasHydratedRemoteSelf).toBe(false);
+    expect(useGameStore.getState().liveBackup).not.toBeNull();
+
+    // Edit placeholder state while unhydrated
+    useGameStore.setState((state) => ({
+      trainer: {
+        ...state.trainer,
+        name: 'Corrupted Placeholder',
+        money: 1,
+      },
+    }));
+
+    // Explicit flushPendingSync while unhydrated succeeds as a no-op without calling updateDoc
+    const flushRes = await useRoomStore.getState().flushPendingSync();
+    expect(flushRes.ok).toBe(true);
+    expect(firestoreMocks.updateDoc).not.toHaveBeenCalled();
+
+    // Leaving room while unhydrated does not write placeholders and cleanly restores liveBackup
+    await useRoomStore.getState().leaveRoom();
+    expect(firestoreMocks.updateDoc).not.toHaveBeenCalled();
+    expect(useRoomStore.getState().status).toBe('disconnected');
+    expect(useRoomStore.getState().roomCode).toBeNull();
+    expect(useRoomStore.getState().hasHydratedRemoteSelf).toBe(false);
+    expect(useRoomStore.getState().errorMessage).toBeNull();
+    expect(useGameStore.getState().liveBackup).toBeNull();
+    expect(useGameStore.getState().trainer.name).toBe('Local Brock');
+    expect(useGameStore.getState().trainer.money).toBe(1250);
+    expect(useGameStore.getState().trainer.inventory).toEqual({ potion: 4 });
+  });
+
+  it('still queues offline edits made after hasHydratedRemoteSelf becomes true and flushes them on setOnlineStatus(true)', async () => {
+    const doc = makeRoomDoc('HYDR-9003', 'player-1', 'Ash');
+    firestoreMocks.runTransaction.mockImplementationOnce(
+      async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) =>
+        cb({
+          get: async () => ({ exists: () => true, data: () => doc }),
+          update: vi.fn(),
+          set: vi.fn(),
+        }),
+    );
+
+    const joined = await useRoomStore.getState().joinRoom('HYDR-9003', 'Ash');
+    expect(joined).toBe(true);
+    expect(useRoomStore.getState().hasHydratedRemoteSelf).toBe(true);
+    expect(useRoomStore.getState().roomDoc).not.toBeNull();
+
+    // Go offline mid-session after hydration
+    useRoomStore.getState().setOnlineStatus(false);
+    expect(useRoomStore.getState().status).toBe('reconnecting');
+    expect(useRoomStore.getState().hasHydratedRemoteSelf).toBe(true);
+
+    // Edit trainer money and inventory while offline
+    useGameStore.setState((state) => ({
+      trainer: {
+        ...state.trainer,
+        money: 888,
+        inventory: { 'hyper-potion': 2 },
+      },
+    }));
+
+    // No Firestore write while offline
+    await vi.advanceTimersByTimeAsync(500);
+    expect(firestoreMocks.updateDoc).not.toHaveBeenCalled();
+
+    // Connectivity returns -> queued edits flush to Firestore
+    useRoomStore.getState().setOnlineStatus(true);
+    await Promise.resolve();
+
+    expect(useRoomStore.getState().status).toBe('connected');
+    expect(useRoomStore.getState().hasHydratedRemoteSelf).toBe(true);
+    expect(firestoreMocks.updateDoc).toHaveBeenCalledTimes(1);
+    const writtenFields = firestoreMocks.updateDoc.mock.calls[0][1] as Record<
+      string,
+      unknown
+    >;
+    expect(writtenFields['players.player-1.money']).toBe(888);
+    expect(writtenFields['players.player-1.inventory']).toEqual({
+      'hyper-potion': 2,
+    });
+  });
+});
+
