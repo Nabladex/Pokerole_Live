@@ -23,6 +23,8 @@ import type {
   ItemData,
   ManualNewDayOptions,
   ManualNewDayReport,
+  MapHotspot,
+  MapToken,
   MasterActionRequestInput,
   MasterBattleOptions,
   MoveData,
@@ -35,9 +37,10 @@ import type {
   PokemonInstance,
   PokemonSpecies,
   RankId,
-  RoomMapState,
+  RoomMapScene,
   SceneClock,
   StatModifiers,
+  TerrainTileKind,
   TrainerBadge,
   TurnTrackerState,
   WeatherId,
@@ -88,6 +91,10 @@ import type {
   RoomMedicineTreatmentPayload,
   RoomVitaminPayload,
 } from '../services/roomHelpers/progression';
+import type {
+  MapSceneMetadataPatch,
+  MapTokenPatch,
+} from '../services/roomHelpers/map';
 import type {
   PlayerSyncDataField,
   UpdateRoomTurnTrackerParams,
@@ -238,11 +245,6 @@ export function applyRemotePlayerSnapshotToGameStore(
     });
   });
 }
-
-export type RoomMapMutationScope =
-  | { kind: 'master' }
-  | { kind: 'ping' }
-  | { kind: 'player_token'; mapId: string; tokenId: string };
 
 export interface RoomStoreState {
   playerId: string;
@@ -647,9 +649,66 @@ export interface RoomStoreState {
   saveRoomCampaignJournal: (
     journal: CampaignJournalState,
   ) => Promise<CampaignJournalState | null>;
-  mutateRoomMapState: (
-    mutator: (prev: RoomMapState, doc: RoomDocument) => RoomMapState,
-    scope?: RoomMapMutationScope,
+  setRoomActiveMap: (mapId: string) => Promise<boolean>;
+  upsertRoomMapScene: (
+    scene: RoomMapScene,
+    options?: { setActive?: boolean },
+  ) => Promise<boolean>;
+  patchRoomMapScene: (
+    mapId: string,
+    patch: MapSceneMetadataPatch,
+  ) => Promise<boolean>;
+  removeRoomMapScene: (mapId: string) => Promise<boolean>;
+  toggleRoomMapTerrainCell: (
+    mapId: string,
+    col: number,
+    row: number,
+    terrainKind: TerrainTileKind | null,
+  ) => Promise<boolean>;
+  setRoomMapFogEnabled: (
+    mapId: string,
+    fogEnabled: boolean,
+  ) => Promise<boolean>;
+  toggleRoomMapFogCell: (
+    mapId: string,
+    col: number,
+    row: number,
+    mode: 'cover' | 'reveal',
+  ) => Promise<boolean>;
+  setRoomMapFogCells: (
+    mapId: string,
+    fogCells: readonly string[],
+    fogEnabled?: boolean,
+  ) => Promise<boolean>;
+  upsertRoomMapHotspot: (
+    mapId: string,
+    hotspot: MapHotspot,
+  ) => Promise<boolean>;
+  removeRoomMapHotspot: (
+    mapId: string,
+    hotspotId: string,
+  ) => Promise<boolean>;
+  advanceRoomMapTurn: () => Promise<boolean>;
+  moveRoomMapToken: (
+    mapId: string,
+    tokenId: string,
+    x: number,
+    y: number,
+    options?: { snapOverride?: boolean },
+  ) => Promise<boolean>;
+  patchRoomMapToken: (
+    mapId: string,
+    tokenId: string,
+    patch: MapTokenPatch,
+  ) => Promise<boolean>;
+  upsertRoomMapToken: (mapId: string, token: MapToken) => Promise<boolean>;
+  removeRoomMapToken: (mapId: string, tokenId: string) => Promise<boolean>;
+  sendRoomMapPing: (
+    mapId: string,
+    x: number,
+    y: number,
+    senderName: string,
+    color?: string,
   ) => Promise<boolean>;
   setRoomActiveContest: (
     contest: ContestState | null,
@@ -1130,7 +1189,22 @@ export const useRoomStore = create<RoomStoreState>()(
           reason: LIVE_ROOM_RUNTIME_LOAD_ERROR,
         }),
         saveRoomCampaignJournal: delegateAsync('saveRoomCampaignJournal', null),
-        mutateRoomMapState: delegateAsync('mutateRoomMapState', false),
+        setRoomActiveMap: delegateAsync('setRoomActiveMap', false),
+        upsertRoomMapScene: delegateAsync('upsertRoomMapScene', false),
+        patchRoomMapScene: delegateAsync('patchRoomMapScene', false),
+        removeRoomMapScene: delegateAsync('removeRoomMapScene', false),
+        toggleRoomMapTerrainCell: delegateAsync('toggleRoomMapTerrainCell', false),
+        setRoomMapFogEnabled: delegateAsync('setRoomMapFogEnabled', false),
+        toggleRoomMapFogCell: delegateAsync('toggleRoomMapFogCell', false),
+        setRoomMapFogCells: delegateAsync('setRoomMapFogCells', false),
+        upsertRoomMapHotspot: delegateAsync('upsertRoomMapHotspot', false),
+        removeRoomMapHotspot: delegateAsync('removeRoomMapHotspot', false),
+        advanceRoomMapTurn: delegateAsync('advanceRoomMapTurn', false),
+        moveRoomMapToken: delegateAsync('moveRoomMapToken', false),
+        patchRoomMapToken: delegateAsync('patchRoomMapToken', false),
+        upsertRoomMapToken: delegateAsync('upsertRoomMapToken', false),
+        removeRoomMapToken: delegateAsync('removeRoomMapToken', false),
+        sendRoomMapPing: delegateAsync('sendRoomMapPing', false),
         setRoomActiveContest: delegateAsync('setRoomActiveContest', {
           ok: false,
           contest: null,

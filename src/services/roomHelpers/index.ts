@@ -256,6 +256,9 @@ export {
   shouldMaskMapTokenDetails,
   validateAndApplyPlayerTokenMutation,
   applyGuardedPlayerPingMutation,
+  MapAuthorizationError,
+  assertMasterMapActor,
+  assertTokenOwnershipActor,
 } from './map';
 export type {
   MapSceneMetadataPatch,
@@ -263,5 +266,6 @@ export type {
   MapFogSceneSlice,
   ActiveTurnDisplay,
   GuardedPlayerTokenMutationResult,
+  MapMutationActor,
 } from './map';
 

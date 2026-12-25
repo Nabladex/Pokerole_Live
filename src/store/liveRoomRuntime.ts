@@ -5,13 +5,18 @@ import {
 } from '../engine';
 import type {
   BattlefieldState,
+  MapToken,
   PendingReactionPrompt,
   PokemonInstance,
-  RoomMapState,
 } from '../types';
 import { useGameStore } from './useGameStore';
 import {
+  MapAuthorizationError,
   applyGuardedPlayerPingMutation,
+  applyMapPing,
+  applyMoveMapToken,
+  applyPatchMapToken,
+  applyUpsertMapToken,
   createClearedBattlefield,
   createEmptyLiveBattle,
   createMasterActionRequest,
@@ -76,6 +81,7 @@ import {
   dismissRoomEntryAbilityPromptTransaction,
   enqueueRoomEntryAbilityPromptsTransaction,
   evolveRoomPokemonTransaction,
+  executeRoomMapActionTransaction,
   formatFirestoreError,
   giftRoomPokemonToPlayerTransaction,
   grantRoomGroupRewardTransaction,
@@ -88,8 +94,8 @@ import {
   masterUpdateRoomPlayerPokemonTransaction,
   masterUpdateRoomPlayerTrainerTransaction,
   migrateLegacyRoomPlayersToSubcollection,
-  mutateRoomMapStateTransaction,
   mutateRoomWildRosterTransaction,
+  type RoomMapAction,
   patchRoomMasterBattleOptions as patchRoomMasterBattleOptionsService,
   patchRoomPokemonTransaction,
   recordRoomBallFetchTransaction,
@@ -1176,13 +1182,6 @@ async function executeJoinRoom(
 }
 
 
-class MapMutationGuardError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = 'MapMutationGuardError';
-  }
-}
-
 const MASTER_ONLY_ERROR = 'Azione consentita solo al Master della stanza.';
 const OWNERSHIP_ONLY_ERROR =
   'Puoi modificare solo il tuo allenatore e la tua squadra.';
@@ -1205,6 +1204,44 @@ function requirePlayerOwnership(
   if (targetPlayerId && targetPlayerId === state.playerId) return true;
   set({ errorMessage: OWNERSHIP_ONLY_ERROR });
   return false;
+}
+
+function findMapTokenInRoomDoc(
+  state: RoomStoreState,
+  mapId: string,
+  tokenId: string,
+): MapToken | null {
+  if (!state.roomDoc?.mapState) return null;
+  const mapState = normalizeRoomMapState(state.roomDoc.mapState);
+  const scene = mapState.maps.find((m) => m.id === mapId);
+  return scene?.tokens.find((t) => t.id === tokenId) ?? null;
+}
+
+async function runMasterMapAction(
+  get: () => RoomStoreState,
+  set: (partial: Partial<RoomStoreState>) => void,
+  action: RoomMapAction,
+): Promise<boolean> {
+  const state = get();
+  if (!state.roomCode) return false;
+  try {
+    const res = await executeRoomMapActionTransaction(state.roomCode, action, {
+      role: 'master',
+      playerId: state.playerId,
+    });
+    if (res && get().errorMessage) {
+      set({ errorMessage: null });
+    }
+    return res !== null;
+  } catch (err) {
+    set({
+      errorMessage:
+        err instanceof MapAuthorizationError
+          ? err.message
+          : formatFirestoreError(err),
+    });
+    return false;
+  }
 }
 
 function isPokemonOwnedByPlayer(
@@ -4476,159 +4513,548 @@ export function createLiveRoomRuntimeActions(
         }
       },
 
-      mutateRoomMapState: async (mutator, scope = { kind: 'master' }) => {
+      setRoomActiveMap: async (mapId) => {
+        const state = get();
+        if (!state.roomCode) return false;
+        if (!requireMasterRole(state, set)) return false;
+        const flushRes = await flushPendingLocalSync(get, set);
+        if (!flushRes.ok) return false;
+        return runMasterMapAction(get, set, { kind: 'set_active_map', mapId });
+      },
+
+      upsertRoomMapScene: async (scene, options) => {
+        const state = get();
+        if (!state.roomCode) return false;
+        if (!requireMasterRole(state, set)) return false;
+        const flushRes = await flushPendingLocalSync(get, set);
+        if (!flushRes.ok) return false;
+        return runMasterMapAction(get, set, {
+          kind: 'upsert_scene',
+          scene,
+          setActive: options?.setActive,
+        });
+      },
+
+      patchRoomMapScene: async (mapId, patch) => {
+        const state = get();
+        if (!state.roomCode) return false;
+        if (!requireMasterRole(state, set)) return false;
+        const flushRes = await flushPendingLocalSync(get, set);
+        if (!flushRes.ok) return false;
+        return runMasterMapAction(get, set, {
+          kind: 'patch_scene',
+          mapId,
+          patch,
+        });
+      },
+
+      removeRoomMapScene: async (mapId) => {
+        const state = get();
+        if (!state.roomCode) return false;
+        if (!requireMasterRole(state, set)) return false;
+        const flushRes = await flushPendingLocalSync(get, set);
+        if (!flushRes.ok) return false;
+        return runMasterMapAction(get, set, { kind: 'remove_scene', mapId });
+      },
+
+      toggleRoomMapTerrainCell: async (mapId, col, row, terrainKind) => {
+        const state = get();
+        if (!state.roomCode) return false;
+        if (!requireMasterRole(state, set)) return false;
+        const flushRes = await flushPendingLocalSync(get, set);
+        if (!flushRes.ok) return false;
+        return runMasterMapAction(get, set, {
+          kind: 'toggle_terrain_cell',
+          mapId,
+          col,
+          row,
+          terrainKind,
+        });
+      },
+
+      setRoomMapFogEnabled: async (mapId, fogEnabled) => {
+        const state = get();
+        if (!state.roomCode) return false;
+        if (!requireMasterRole(state, set)) return false;
+        const flushRes = await flushPendingLocalSync(get, set);
+        if (!flushRes.ok) return false;
+        return runMasterMapAction(get, set, {
+          kind: 'set_fog_enabled',
+          mapId,
+          fogEnabled,
+        });
+      },
+
+      toggleRoomMapFogCell: async (mapId, col, row, mode) => {
+        const state = get();
+        if (!state.roomCode) return false;
+        if (!requireMasterRole(state, set)) return false;
+        const flushRes = await flushPendingLocalSync(get, set);
+        if (!flushRes.ok) return false;
+        return runMasterMapAction(get, set, {
+          kind: 'toggle_fog_cell',
+          mapId,
+          col,
+          row,
+          mode,
+        });
+      },
+
+      setRoomMapFogCells: async (mapId, fogCells, fogEnabled) => {
+        const state = get();
+        if (!state.roomCode) return false;
+        if (!requireMasterRole(state, set)) return false;
+        const flushRes = await flushPendingLocalSync(get, set);
+        if (!flushRes.ok) return false;
+        return runMasterMapAction(get, set, {
+          kind: 'set_fog_cells',
+          mapId,
+          fogCells,
+          fogEnabled,
+        });
+      },
+
+      upsertRoomMapHotspot: async (mapId, hotspot) => {
+        const state = get();
+        if (!state.roomCode) return false;
+        if (!requireMasterRole(state, set)) return false;
+        const flushRes = await flushPendingLocalSync(get, set);
+        if (!flushRes.ok) return false;
+        return runMasterMapAction(get, set, {
+          kind: 'upsert_hotspot',
+          mapId,
+          hotspot,
+        });
+      },
+
+      removeRoomMapHotspot: async (mapId, hotspotId) => {
+        const state = get();
+        if (!state.roomCode) return false;
+        if (!requireMasterRole(state, set)) return false;
+        const flushRes = await flushPendingLocalSync(get, set);
+        if (!flushRes.ok) return false;
+        return runMasterMapAction(get, set, {
+          kind: 'remove_hotspot',
+          mapId,
+          hotspotId,
+        });
+      },
+
+      advanceRoomMapTurn: async () => {
+        const state = get();
+        if (!state.roomCode) return false;
+        if (!requireMasterRole(state, set)) return false;
+        const flushRes = await flushPendingLocalSync(get, set);
+        if (!flushRes.ok) return false;
+        return runMasterMapAction(get, set, { kind: 'advance_turn' });
+      },
+
+      moveRoomMapToken: async (mapId, tokenId, x, y, options) => {
         const state = get();
         if (!state.roomCode) return false;
 
-        if (scope.kind === 'master') {
-          if (!requireMasterRole(state, set)) return false;
-        } else if (scope.kind === 'player_token' && state.role !== 'master') {
-          if (!state.playerId) {
-            set({ errorMessage: OWNERSHIP_ONLY_ERROR });
-            return false;
-          }
-          if (state.roomDoc?.mapState) {
-            const currentMapState = normalizeRoomMapState(state.roomDoc.mapState);
-            const candidate = normalizeRoomMapState(
-              mutator(currentMapState, state.roomDoc),
-            );
-            const preCheck = validateAndApplyPlayerTokenMutation(
-              currentMapState,
-              candidate,
-              scope.mapId,
-              scope.tokenId,
-              state.playerId,
-            );
-            if (!preCheck.ok) {
-              set({ errorMessage: preCheck.reason });
-              return false;
-            }
-          }
+        if (state.role === 'master') {
+          const flushRes = await flushPendingLocalSync(get, set);
+          if (!flushRes.ok) return false;
+          return runMasterMapAction(get, set, {
+            kind: 'move_token',
+            mapId,
+            tokenId,
+            x,
+            y,
+            snapOverride: options?.snapOverride,
+          });
+        }
+
+        const existingToken = findMapTokenInRoomDoc(state, mapId, tokenId);
+        if (!requirePlayerOwnership(state, set, existingToken?.ownerPlayerId)) {
+          return false;
         }
 
         const flushRes = await flushPendingLocalSync(get, set);
         if (!flushRes.ok) return false;
 
-        if (state.role !== 'master') {
-          const currentDoc = get().roomDoc;
-          const currentMapState = normalizeRoomMapState(currentDoc?.mapState);
-          try {
-            if (scope.kind === 'player_token') {
-              const candidate = normalizeRoomMapState(
-                mutator(currentMapState, currentDoc!),
-              );
-              const validated = validateAndApplyPlayerTokenMutation(
-                currentMapState,
-                candidate,
-                scope.mapId,
-                scope.tokenId,
-                state.playerId,
-              );
-              if (!validated.ok) {
-                set({ errorMessage: validated.reason });
-                return false;
-              }
-              const nextScene = validated.nextState.maps.find(
-                (m) => m.id === scope.mapId,
-              );
-              const nextToken = nextScene?.tokens.find(
-                (t) => t.id === scope.tokenId,
-              );
-              if (!nextToken) {
-                set({ errorMessage: OWNERSHIP_ONLY_ERROR });
-                return false;
-              }
-              const res = await submitRoomIntent(state.roomCode, {
-                kind: 'map_token_patch',
-                playerId: state.playerId,
-                payload: {
-                  mapId: scope.mapId,
-                  tokenId: scope.tokenId,
-                  tokenPatch: nextToken,
-                },
-              });
-              if (!res.ok) {
-                set({ errorMessage: res.reason ?? 'Impossibile spostare il token.' });
-                return false;
-              }
-              if (get().errorMessage) set({ errorMessage: null });
-              return true;
-            }
-            if (scope.kind === 'ping') {
-              const candidate = mutator(currentMapState, currentDoc!);
-              const guarded = applyGuardedPlayerPingMutation(
-                currentMapState,
-                candidate,
-              );
-              const res = await submitRoomIntent(state.roomCode, {
-                kind: 'map_ping',
-                playerId: state.playerId,
-                payload: { ping: guarded.ping ?? null },
-              });
-              if (!res.ok) {
-                set({ errorMessage: res.reason ?? 'Impossibile inviare il ping.' });
-                return false;
-              }
-              if (get().errorMessage) set({ errorMessage: null });
-              return true;
-            }
-            set({ errorMessage: MASTER_ONLY_ERROR });
-            return false;
-          } catch (err) {
-            set({
-              errorMessage:
-                err instanceof MapMutationGuardError
-                  ? err.message
-                  : formatFirestoreError(err),
-            });
-            return false;
-          }
-        }
-
-        const guardedMutator = (
-          prev: RoomMapState,
-          doc: RoomDocument,
-        ): RoomMapState => {
-          if (state.role === 'master') {
-            return mutator(prev, doc);
-          }
-          if (scope.kind === 'ping') {
-            const candidate = mutator(prev, doc);
-            return applyGuardedPlayerPingMutation(prev, candidate);
-          }
-          if (scope.kind === 'player_token') {
-            const candidate = normalizeRoomMapState(mutator(prev, doc));
-            const res = validateAndApplyPlayerTokenMutation(
-              prev,
-              candidate,
-              scope.mapId,
-              scope.tokenId,
-              state.playerId,
-            );
-            if (!res.ok) {
-              throw new MapMutationGuardError(res.reason);
-            }
-            return res.nextState;
-          }
-          throw new MapMutationGuardError(MASTER_ONLY_ERROR);
-        };
-
+        const currentMapState = normalizeRoomMapState(get().roomDoc?.mapState);
         try {
-          const res = await mutateRoomMapStateTransaction(
-            state.roomCode,
-            guardedMutator,
+          const candidate = applyMoveMapToken(
+            currentMapState,
+            mapId,
+            tokenId,
+            x,
+            y,
+            {
+              snapOverride: options?.snapOverride,
+              actor: { role: 'player', playerId: state.playerId },
+            },
           );
-          if (res && get().errorMessage) {
-            set({ errorMessage: null });
+          const validated = validateAndApplyPlayerTokenMutation(
+            currentMapState,
+            candidate,
+            mapId,
+            tokenId,
+            state.playerId,
+          );
+          if (!validated.ok) {
+            set({ errorMessage: validated.reason });
+            return false;
           }
-          return res !== null;
+          const nextToken = validated.nextState.maps
+            .find((m) => m.id === mapId)
+            ?.tokens.find((t) => t.id === tokenId);
+          if (!nextToken) {
+            set({ errorMessage: OWNERSHIP_ONLY_ERROR });
+            return false;
+          }
+          const res = await submitRoomIntent(state.roomCode, {
+            kind: 'map_token_patch',
+            playerId: state.playerId,
+            payload: {
+              mapId,
+              tokenId,
+              tokenPatch: nextToken,
+            },
+          });
+          if (!res.ok) {
+            set({ errorMessage: res.reason ?? 'Impossibile spostare il token.' });
+            return false;
+          }
+          if (get().errorMessage) set({ errorMessage: null });
+          return true;
         } catch (err) {
           set({
             errorMessage:
-              err instanceof MapMutationGuardError
+              err instanceof MapAuthorizationError
                 ? err.message
                 : formatFirestoreError(err),
           });
+          return false;
+        }
+      },
+
+      patchRoomMapToken: async (mapId, tokenId, patch) => {
+        const state = get();
+        if (!state.roomCode) return false;
+
+        if (state.role === 'master') {
+          const flushRes = await flushPendingLocalSync(get, set);
+          if (!flushRes.ok) return false;
+          return runMasterMapAction(get, set, {
+            kind: 'patch_token',
+            mapId,
+            tokenId,
+            patch,
+          });
+        }
+
+        const existingToken = findMapTokenInRoomDoc(state, mapId, tokenId);
+        if (!requirePlayerOwnership(state, set, existingToken?.ownerPlayerId)) {
+          return false;
+        }
+
+        const preMapState = normalizeRoomMapState(state.roomDoc?.mapState);
+        try {
+          const preCandidate = applyPatchMapToken(
+            preMapState,
+            mapId,
+            tokenId,
+            patch,
+            Date.now(),
+            { role: 'player', playerId: state.playerId },
+          );
+          const preValidated = validateAndApplyPlayerTokenMutation(
+            preMapState,
+            preCandidate,
+            mapId,
+            tokenId,
+            state.playerId,
+          );
+          if (!preValidated.ok) {
+            set({ errorMessage: preValidated.reason });
+            return false;
+          }
+        } catch (err) {
+          set({
+            errorMessage:
+              err instanceof MapAuthorizationError
+                ? err.message
+                : formatFirestoreError(err),
+          });
+          return false;
+        }
+
+        const flushRes = await flushPendingLocalSync(get, set);
+        if (!flushRes.ok) return false;
+
+        const currentMapState = normalizeRoomMapState(get().roomDoc?.mapState);
+        try {
+          const candidate = applyPatchMapToken(
+            currentMapState,
+            mapId,
+            tokenId,
+            patch,
+            Date.now(),
+            { role: 'player', playerId: state.playerId },
+          );
+          const validated = validateAndApplyPlayerTokenMutation(
+            currentMapState,
+            candidate,
+            mapId,
+            tokenId,
+            state.playerId,
+          );
+          if (!validated.ok) {
+            set({ errorMessage: validated.reason });
+            return false;
+          }
+          const nextToken = validated.nextState.maps
+            .find((m) => m.id === mapId)
+            ?.tokens.find((t) => t.id === tokenId);
+          if (!nextToken) {
+            set({ errorMessage: OWNERSHIP_ONLY_ERROR });
+            return false;
+          }
+          const res = await submitRoomIntent(state.roomCode, {
+            kind: 'map_token_patch',
+            playerId: state.playerId,
+            payload: {
+              mapId,
+              tokenId,
+              tokenPatch: nextToken,
+            },
+          });
+          if (!res.ok) {
+            set({ errorMessage: res.reason ?? 'Impossibile aggiornare il token.' });
+            return false;
+          }
+          if (get().errorMessage) set({ errorMessage: null });
+          return true;
+        } catch (err) {
+          set({
+            errorMessage:
+              err instanceof MapAuthorizationError
+                ? err.message
+                : formatFirestoreError(err),
+          });
+          return false;
+        }
+      },
+
+      upsertRoomMapToken: async (mapId, token) => {
+        const state = get();
+        if (!state.roomCode) return false;
+
+        if (state.role === 'master') {
+          const flushRes = await flushPendingLocalSync(get, set);
+          if (!flushRes.ok) return false;
+          return runMasterMapAction(get, set, {
+            kind: 'upsert_token',
+            mapId,
+            token,
+          });
+        }
+
+        if (
+          token.kind === 'npc' ||
+          token.kind === 'marker' ||
+          token.affiliation === 'enemy' ||
+          token.affiliation === 'npc' ||
+          token.hiddenFromPlayers
+        ) {
+          return requireMasterRole(state, set);
+        }
+
+        const existingToken = findMapTokenInRoomDoc(state, mapId, token.id);
+        if (
+          existingToken &&
+          !requirePlayerOwnership(state, set, existingToken.ownerPlayerId)
+        ) {
+          return false;
+        }
+        if (!requirePlayerOwnership(state, set, token.ownerPlayerId)) {
+          return false;
+        }
+
+        const preMapState = normalizeRoomMapState(state.roomDoc?.mapState);
+        try {
+          const preCandidate = applyUpsertMapToken(
+            preMapState,
+            mapId,
+            token,
+            Date.now(),
+            { role: 'player', playerId: state.playerId },
+          );
+          const preValidated = validateAndApplyPlayerTokenMutation(
+            preMapState,
+            preCandidate,
+            mapId,
+            token.id,
+            state.playerId,
+          );
+          if (!preValidated.ok) {
+            set({ errorMessage: preValidated.reason });
+            return false;
+          }
+        } catch (err) {
+          set({
+            errorMessage:
+              err instanceof MapAuthorizationError
+                ? err.message
+                : formatFirestoreError(err),
+          });
+          return false;
+        }
+
+        const flushRes = await flushPendingLocalSync(get, set);
+        if (!flushRes.ok) return false;
+
+        const currentMapState = normalizeRoomMapState(get().roomDoc?.mapState);
+        try {
+          const candidate = applyUpsertMapToken(
+            currentMapState,
+            mapId,
+            token,
+            Date.now(),
+            { role: 'player', playerId: state.playerId },
+          );
+          const validated = validateAndApplyPlayerTokenMutation(
+            currentMapState,
+            candidate,
+            mapId,
+            token.id,
+            state.playerId,
+          );
+          if (!validated.ok) {
+            set({ errorMessage: validated.reason });
+            return false;
+          }
+          const nextToken = validated.nextState.maps
+            .find((m) => m.id === mapId)
+            ?.tokens.find((t) => t.id === token.id);
+          if (!nextToken) {
+            set({ errorMessage: OWNERSHIP_ONLY_ERROR });
+            return false;
+          }
+          const res = await submitRoomIntent(state.roomCode, {
+            kind: 'map_token_upsert',
+            playerId: state.playerId,
+            payload: {
+              mapId,
+              token: nextToken,
+            },
+          });
+          if (!res.ok) {
+            set({
+              errorMessage:
+                res.reason ?? 'Impossibile salvare il token sulla mappa.',
+            });
+            return false;
+          }
+          if (get().errorMessage) set({ errorMessage: null });
+          return true;
+        } catch (err) {
+          set({
+            errorMessage:
+              err instanceof MapAuthorizationError
+                ? err.message
+                : formatFirestoreError(err),
+          });
+          return false;
+        }
+      },
+
+      removeRoomMapToken: async (mapId, tokenId) => {
+        const state = get();
+        if (!state.roomCode) return false;
+
+        if (state.role === 'master') {
+          const flushRes = await flushPendingLocalSync(get, set);
+          if (!flushRes.ok) return false;
+          return runMasterMapAction(get, set, {
+            kind: 'remove_token',
+            mapId,
+            tokenId,
+          });
+        }
+
+        const existingToken = findMapTokenInRoomDoc(state, mapId, tokenId);
+        if (!requirePlayerOwnership(state, set, existingToken?.ownerPlayerId)) {
+          return false;
+        }
+
+        const flushRes = await flushPendingLocalSync(get, set);
+        if (!flushRes.ok) return false;
+
+        try {
+          const res = await submitRoomIntent(state.roomCode, {
+            kind: 'map_token_remove',
+            playerId: state.playerId,
+            payload: {
+              mapId,
+              tokenId,
+            },
+          });
+          if (!res.ok) {
+            set({ errorMessage: res.reason ?? 'Impossibile rimuovere il token.' });
+            return false;
+          }
+          if (get().errorMessage) set({ errorMessage: null });
+          return true;
+        } catch (err) {
+          set({
+            errorMessage:
+              err instanceof MapAuthorizationError
+                ? err.message
+                : formatFirestoreError(err),
+          });
+          return false;
+        }
+      },
+
+      sendRoomMapPing: async (mapId, x, y, senderName, color = '#D99B26') => {
+        const state = get();
+        if (!state.roomCode) return false;
+
+        const flushRes = await flushPendingLocalSync(get, set);
+        if (!flushRes.ok) return false;
+
+        if (state.role === 'master') {
+          return runMasterMapAction(get, set, {
+            kind: 'ping',
+            mapId,
+            x,
+            y,
+            senderName,
+            color,
+          });
+        }
+
+        const currentMapState = normalizeRoomMapState(get().roomDoc?.mapState);
+        try {
+          const candidate = applyMapPing(
+            currentMapState,
+            mapId,
+            x,
+            y,
+            senderName,
+            color,
+          );
+          const guarded = applyGuardedPlayerPingMutation(
+            currentMapState,
+            candidate,
+          );
+          const res = await submitRoomIntent(state.roomCode, {
+            kind: 'map_ping',
+            playerId: state.playerId,
+            payload: { ping: guarded.ping ?? null },
+          });
+          if (!res.ok) {
+            set({ errorMessage: res.reason ?? 'Impossibile inviare il ping.' });
+            return false;
+          }
+          if (get().errorMessage) set({ errorMessage: null });
+          return true;
+        } catch (err) {
+          set({ errorMessage: formatFirestoreError(err) });
           return false;
         }
       },

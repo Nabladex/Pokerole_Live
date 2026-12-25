@@ -215,7 +215,7 @@ test('non-master CAN update own player subcollection document and join as a new 
 test('scoped intents allow valid non-master intent creation and block forged intents or non-master intent updates', async () => {
   const p1Db = testEnv.authenticatedContext(PLAYER1_UID).firestore();
 
-  // Valid own pending intent succeeds
+  // Valid own pending map intents succeed (map_ping, map_token_patch, map_token_upsert, map_token_remove)
   await assertSucceeds(
     setDoc(doc(p1Db, 'rooms', ROOM_CODE, 'intents', 'intent-ok-1'), {
       intentId: 'intent-ok-1',
@@ -227,6 +227,35 @@ test('scoped intents allow valid non-master intent creation and block forged int
       payload: { mapId: 'map-1', x: 2, y: 3, label: 'Ash', color: '#D99B26' },
     }),
   );
+
+  for (const kind of ['map_token_patch', 'map_token_upsert', 'map_token_remove']) {
+    await assertSucceeds(
+      setDoc(doc(p1Db, 'rooms', ROOM_CODE, 'intents', `intent-ok-${kind}`), {
+        intentId: `intent-ok-${kind}`,
+        kind,
+        playerId: 'player-1',
+        authUid: PLAYER1_UID,
+        status: 'pending',
+        createdAt: 2001,
+        payload: { mapId: 'map-1', tokenId: 'tok-p1' },
+      }),
+    );
+  }
+
+  // Master-only map intent kinds are rejected for non-Master players
+  for (const badKind of ['map_fog_clear', 'map_scene_upsert', 'map_advance_turn']) {
+    await assertFails(
+      setDoc(doc(p1Db, 'rooms', ROOM_CODE, 'intents', `intent-bad-${badKind}`), {
+        intentId: `intent-bad-${badKind}`,
+        kind: badKind,
+        playerId: 'player-1',
+        authUid: PLAYER1_UID,
+        status: 'pending',
+        createdAt: 2002,
+        payload: {},
+      }),
+    );
+  }
 
   // Forged playerId (belongs to player-2) fails
   await assertFails(
