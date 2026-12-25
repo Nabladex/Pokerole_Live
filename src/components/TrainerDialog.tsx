@@ -26,11 +26,8 @@ import { FormField } from './ui/FormField';
 import { useGameStore } from '../store/useGameStore';
 import { useRoomStore } from '../store/useRoomStore';
 import {
-  MAX_ROOM_IMAGES_BYTES,
   compressAvatarImageFile,
-  estimateDataUrlBytes,
-  estimateRoomImagesBytes,
-  formatRoomImageBudgetError,
+  validateTrainerAvatarRoomBudget,
 } from '../utils/mapImage';
 import type {
   RankId,
@@ -472,19 +469,13 @@ export function TrainerDialog({ open, onClose }: TrainerDialogProps) {
                           const res = await compressAvatarImageFile(file);
                           const currentRoomDoc = useRoomStore.getState().roomDoc;
                           if (isRoomLive && currentRoomDoc) {
-                            const usedBytes =
-                              estimateRoomImagesBytes(currentRoomDoc);
-                            const prevAvatarBytes = estimateDataUrlBytes(
-                              currentRoomDoc.players?.[roomPlayerId]
-                                ?.trainerSheet?.avatarUrl ?? '',
+                            const budgetError = validateTrainerAvatarRoomBudget(
+                              currentRoomDoc,
+                              roomPlayerId,
+                              res.dataUrl,
                             );
-                            const projectedBytes =
-                              Math.max(0, usedBytes - prevAvatarBytes) +
-                              res.byteSize;
-                            if (projectedBytes > MAX_ROOM_IMAGES_BYTES) {
-                              setAvatarError(
-                                formatRoomImageBudgetError(projectedBytes),
-                              );
+                            if (budgetError) {
+                              setAvatarError(budgetError);
                               return;
                             }
                           }

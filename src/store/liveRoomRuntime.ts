@@ -99,6 +99,7 @@ import {
   grantRoomGroupRewardTransaction,
   hasHostAuthUidMismatch,
   hatchRoomEggTransaction,
+  isRoomSizeOrImageLimitError,
   joinLiveRoom,
   leaveLiveRoom,
   markRoomPokedexTransaction,
@@ -499,15 +500,21 @@ async function flushPendingLocalSync(
       pendingPatchFieldsById.delete(patchId);
       const errorText = formatFirestoreError(err);
       if (get().roomCode === targetRoomCode) {
-        for (const field of flushingFields) {
-          dirtyLocalFields.add(field);
-        }
-        hasPendingLocalSync = true;
-        if (!options?.silentStatusUpdate) {
-          set({
-            status: 'reconnecting',
-            errorMessage: errorText,
-          });
+        if (isRoomSizeOrImageLimitError(err)) {
+          if (!options?.silentStatusUpdate) {
+            set({ errorMessage: errorText });
+          }
+        } else {
+          for (const field of flushingFields) {
+            dirtyLocalFields.add(field);
+          }
+          hasPendingLocalSync = true;
+          if (!options?.silentStatusUpdate) {
+            set({
+              status: 'reconnecting',
+              errorMessage: errorText,
+            });
+          }
         }
       }
       return { ok: false, errorMessage: errorText };

@@ -193,6 +193,7 @@ import {
   mutateRoomMapStateTransaction,
   saveRoomNpcTrainerTransaction,
   RoomDocumentSizeLimitError,
+  RoomImageBudgetLimitError,
   patchRoomPokemonTransaction,
   masterMoveRoomPlayerPokemonTransaction,
   masterUpdateRoomPlayerPokemonTransaction,
@@ -9537,6 +9538,151 @@ describe('Pre-write RoomDocument UTF-8 size guards', () => {
     ).rejects.toBeInstanceOf(RoomDocumentSizeLimitError);
     expect(firestoreMocks.updateDoc).not.toHaveBeenCalled();
   });
+
+  it('enforces MAX_ROOM_IMAGES_BYTES across image-mutating transactions and syncPlayerEntry while doc is under 950 KB', async () => {
+    const baseRoom = buildFreshRoomDocument({
+      roomCode: 'IMG-5501',
+      hostId: 'master-1',
+      masterUid: 'master-uid-1',
+      trainerName: 'Master',
+      trainerRank: 'starter',
+      defenseMode: 'videogame',
+      patchId: 'patch-img-init',
+      now: 1000,
+    });
+    const mapImageA = `data:image/webp;base64,${'A'.repeat(270_000)}`;
+    const mapImageB = `data:image/webp;base64,${'B'.repeat(270_000)}`;
+    const extraImage15k = `data:image/webp;base64,${'C'.repeat(15_000)}`;
+    const nearImageBudgetRoom: RoomDocument = {
+      ...baseRoom,
+      mapState: {
+        activeMapId: 'map-1',
+        round: 1,
+        updatedAt: 1000,
+        maps: [
+          {
+            id: 'map-1',
+            name: 'Map 1',
+            mode: 'exploration',
+            backgroundKind: 'image',
+            imageUrl: mapImageA,
+            aspectRatio: 1.5,
+            showGrid: false,
+            snapToGrid: false,
+            gridCols: 12,
+            gridRows: 8,
+            metersPerCell: 1.5,
+            terrain: {},
+            fogEnabled: false,
+            fogCells: [],
+            tokens: [],
+            hotspots: [],
+            updatedAt: 1000,
+          },
+          {
+            id: 'map-2',
+            name: 'Map 2',
+            mode: 'exploration',
+            backgroundKind: 'image',
+            imageUrl: mapImageB,
+            aspectRatio: 1.5,
+            showGrid: false,
+            snapToGrid: false,
+            gridCols: 12,
+            gridRows: 8,
+            metersPerCell: 1.5,
+            terrain: {},
+            fogEnabled: false,
+            fogCells: [],
+            tokens: [],
+            hotspots: [],
+            updatedAt: 1000,
+          },
+        ],
+      },
+    };
+
+    const txUpdate = vi.fn();
+    firestoreMocks.runTransaction.mockImplementation(
+      async (
+        _db: unknown,
+        fn: (tx: {
+          get: () => Promise<{ exists: () => boolean; data: () => unknown }>;
+          update: typeof txUpdate;
+        }) => Promise<unknown>,
+      ) =>
+        fn({
+          get: async () => ({
+            exists: () => true,
+            data: () => structuredClone(nearImageBudgetRoom),
+          }),
+          update: txUpdate,
+        }),
+    );
+
+    // 1) mutateRoomMapStateTransaction rejects with RoomImageBudgetLimitError before tx.update
+    await expect(
+      mutateRoomMapStateTransaction('IMG-5501', (prev) => ({
+        ...prev,
+        maps: [
+          ...prev.maps,
+          {
+            ...prev.maps[0],
+            id: 'map-3',
+            name: 'Map 3',
+            imageUrl: extraImage15k,
+          },
+        ],
+      })),
+    ).rejects.toBeInstanceOf(RoomImageBudgetLimitError);
+    expect(txUpdate).not.toHaveBeenCalled();
+
+    // 2) saveRoomNpcTrainerTransaction rejects with RoomImageBudgetLimitError before tx.update
+    await expect(
+      saveRoomNpcTrainerTransaction('IMG-5501', {
+        id: 'npc-avatar-overflow',
+        name: 'Capopalestra',
+        title: 'Capopalestra',
+        rank: 'rookie',
+        team: [],
+        avatarUrl: extraImage15k,
+      }),
+    ).rejects.toBeInstanceOf(RoomImageBudgetLimitError);
+    expect(txUpdate).not.toHaveBeenCalled();
+
+    // 3) masterUpdateRoomPlayerTrainerTransaction returns ok: false with formatted image budget error
+    const masterRes = await masterUpdateRoomPlayerTrainerTransaction(
+      'IMG-5501',
+      'master-1',
+      {
+        trainerSheetPatch: { avatarUrl: extraImage15k },
+      },
+    );
+    expect(masterRes.ok).toBe(false);
+    expect(masterRes.reason).toContain('Spazio immagini stanza insufficiente');
+    expect(txUpdate).not.toHaveBeenCalled();
+
+    // 4) syncPlayerEntry rejects with RoomImageBudgetLimitError before updateDoc
+    firestoreMocks.updateDoc.mockClear();
+    const avatarEntry = {
+      ...nearImageBudgetRoom.players['master-1'],
+      trainerSheet: {
+        ...nearImageBudgetRoom.players['master-1'].trainerSheet,
+        avatarUrl: extraImage15k,
+      },
+      updatedAt: 2000,
+      lastPatchId: 'patch-img-overflow',
+    };
+    await expect(
+      syncPlayerEntry(
+        'IMG-5501',
+        avatarEntry,
+        nearImageBudgetRoom.players['master-1'],
+        nearImageBudgetRoom,
+      ),
+    ).rejects.toBeInstanceOf(RoomImageBudgetLimitError);
+    expect(firestoreMocks.updateDoc).not.toHaveBeenCalled();
+  });
 });
 
 describe('playerId-first lookup, host reclaim guard, and savedRoomTrainerName persistence', () => {
@@ -12620,7 +12766,7 @@ describe('Harden Live Room snapshot export, merge, and sync', () => {
     expect(merged.arena.modifierChannelsByRefId).toEqual({});
   });
 
-  it('restoreRoomFromSnapshotTransaction throws RoomDocumentSizeLimitError before calling tx.set when merged doc exceeds limit', async () => {
+  it('restoreRoomFromSnapshotTransaction returns { ok: false, playersRestoredCount: 0, error } without calling tx.set when merged doc exceeds MAX_ROOM_DOCUMENT_BYTES or MAX_ROOM_IMAGES_BYTES', async () => {
     const baseDoc = buildFreshRoomDocument({
       roomCode: 'SIZE-4001',
       hostId: 'host-1',
@@ -12664,9 +12810,99 @@ describe('Harden Live Room snapshot export, merge, and sync', () => {
         }),
     );
 
-    await expect(
-      restoreRoomFromSnapshotTransaction('SIZE-4001', oversizedSnapshot),
-    ).rejects.toBeInstanceOf(RoomDocumentSizeLimitError);
+    const docLimitRes = await restoreRoomFromSnapshotTransaction(
+      'SIZE-4001',
+      oversizedSnapshot,
+    );
+    expect(docLimitRes.ok).toBe(false);
+    expect(docLimitRes.playersRestoredCount).toBe(0);
+    expect(docLimitRes.error).toContain('Limite spazio della Stanza Live');
+    expect(txSet).not.toHaveBeenCalled();
+
+    // Now test a snapshot under 950 KB total whose images exceed MAX_ROOM_IMAGES_BYTES (550 KB)
+    const oversizedImagesSnapshot = {
+      format: 'pokerole-live-room-snapshot' as const,
+      version: '3.0' as const,
+      exportedAt: 2001,
+      sourceRoomCode: 'SIZE-4001',
+      roomData: {
+        players: baseDoc.players,
+        wildRoster: [],
+        mapState: {
+          activeMapId: 'snap-map-1',
+          round: 1,
+          updatedAt: 2001,
+          maps: [
+            {
+              id: 'snap-map-1',
+              name: 'Snap Map 1',
+              mode: 'exploration' as const,
+              backgroundKind: 'image' as const,
+              imageUrl: `data:image/webp;base64,${'A'.repeat(300_000)}`,
+              aspectRatio: 1.5,
+              showGrid: false,
+              snapToGrid: false,
+              gridCols: 12,
+              gridRows: 8,
+              metersPerCell: 1.5,
+              terrain: {},
+              fogEnabled: false,
+              fogCells: [],
+              tokens: [],
+              hotspots: [],
+              updatedAt: 2001,
+            },
+            {
+              id: 'snap-map-2',
+              name: 'Snap Map 2',
+              mode: 'exploration' as const,
+              backgroundKind: 'image' as const,
+              imageUrl: `data:image/webp;base64,${'B'.repeat(300_000)}`,
+              aspectRatio: 1.5,
+              showGrid: false,
+              snapToGrid: false,
+              gridCols: 12,
+              gridRows: 8,
+              metersPerCell: 1.5,
+              terrain: {},
+              fogEnabled: false,
+              fogCells: [],
+              tokens: [],
+              hotspots: [],
+              updatedAt: 2001,
+            },
+          ],
+        },
+        campaignJournal: {
+          pinnedSummary: '',
+          objectives: [],
+          entries: [],
+          updatedAt: 2001,
+        },
+        extendedCheck: null,
+        activeContest: null,
+        combatLog: [],
+      },
+    };
+
+    firestoreMocks.runTransaction.mockImplementationOnce(
+      async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) =>
+        cb({
+          get: async () => ({
+            exists: () => true,
+            data: () => structuredClone(baseDoc),
+          }),
+          set: txSet,
+        }),
+    );
+
+    const imgLimitRes = await restoreRoomFromSnapshotTransaction(
+      'SIZE-4001',
+      oversizedImagesSnapshot,
+    );
+    expect(imgLimitRes.ok).toBe(false);
+    expect(imgLimitRes.playersRestoredCount).toBe(0);
+    expect(imgLimitRes.error).toContain('Spazio immagini stanza insufficiente');
     expect(txSet).not.toHaveBeenCalled();
   });
 

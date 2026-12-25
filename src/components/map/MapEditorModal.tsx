@@ -15,6 +15,7 @@ import {
   estimateRoomImagesBytes,
   formatRoomImageBudgetError,
   isValidExternalImageUrl,
+  validateMapSceneRoomBudget,
 } from '../../utils/mapImage';
 import type {
   MapBackgroundKind,
@@ -136,11 +137,44 @@ export function MapEditorModal({
     setUploadError(null);
     try {
       const res = await compressMapImageFile(file);
-      if (isRoomLive && baseImagesBytes + res.byteSize > MAX_ROOM_IMAGES_BYTES) {
-        setUploadError(
-          formatRoomImageBudgetError(baseImagesBytes + res.byteSize),
-        );
-        return;
+      if (isRoomLive) {
+        if (roomDoc) {
+          const budgetError = validateMapSceneRoomBudget(
+            roomDoc,
+            {
+              id: editingMap?.id ?? '__draft-map__',
+              name: name.trim() || 'Nuova Mappa',
+              mode,
+              backgroundKind: 'image',
+              imageUrl: res.dataUrl,
+              aspectRatio: res.aspectRatio,
+              showGrid,
+              snapToGrid,
+              gridCols: clampGridCols(gridCols),
+              gridRows: clampGridRows(gridRows),
+              metersPerCell: Math.max(
+                0.5,
+                Math.min(1000, Number(metersPerCell) || 1.5),
+              ),
+              terrain: {},
+              fogEnabled: false,
+              fogCells: [],
+              tokens: [],
+              hotspots: [],
+              updatedAt: Date.now(),
+            },
+            editingMap?.id,
+          );
+          if (budgetError) {
+            setUploadError(budgetError);
+            return;
+          }
+        } else if (baseImagesBytes + res.byteSize > MAX_ROOM_IMAGES_BYTES) {
+          setUploadError(
+            formatRoomImageBudgetError(baseImagesBytes + res.byteSize),
+          );
+          return;
+        }
       }
       setBackgroundKind('image');
       setImageUrl(res.dataUrl);
@@ -188,51 +222,74 @@ export function MapEditorModal({
       0.5,
       Math.min(1000, Number(metersPerCell) || 1.5),
     );
+    const trimmedImageUrl =
+      backgroundKind === 'image' && imageUrl.trim()
+        ? imageUrl.trim()
+        : undefined;
+    const metadataPatch: MapSceneMetadataPatch = {
+      name: trimmedName,
+      mode,
+      backgroundKind,
+      presetId: backgroundKind === 'preset' ? presetId : undefined,
+      imageUrl: trimmedImageUrl,
+      aspectRatio: nextAspectRatio,
+      showGrid,
+      snapToGrid,
+      gridCols: safeCols,
+      gridRows: safeRows,
+      metersPerCell: safeMetersPerCell,
+    };
+    const nextScene: RoomMapScene | null =
+      editingMap && onPatch
+        ? null
+        : {
+            id: editingMap?.id ?? generateMapEntityId('map'),
+            name: trimmedName,
+            mode,
+            backgroundKind,
+            ...(backgroundKind === 'preset' ? { presetId } : {}),
+            ...(trimmedImageUrl ? { imageUrl: trimmedImageUrl } : {}),
+            aspectRatio: nextAspectRatio,
+            showGrid,
+            snapToGrid,
+            gridCols: safeCols,
+            gridRows: safeRows,
+            metersPerCell: safeMetersPerCell,
+            terrain: {},
+            fogEnabled: false,
+            fogCells: [],
+            tokens: [],
+            hotspots: [],
+            updatedAt: Date.now(),
+          };
+
+    if (isRoomLive) {
+      if (roomDoc) {
+        const budgetError = validateMapSceneRoomBudget(
+          roomDoc,
+          nextScene ?? metadataPatch,
+          editingMap?.id,
+        );
+        if (budgetError) {
+          setSubmitError(budgetError);
+          return;
+        }
+      } else if (
+        trimmedImageUrl?.startsWith('data:') &&
+        totalImgBytes > MAX_ROOM_IMAGES_BYTES
+      ) {
+        setSubmitError(formatRoomImageBudgetError(totalImgBytes));
+        return;
+      }
+    }
+
     setSaving(true);
     setSubmitError(null);
     try {
-      let ok: boolean | void;
+      let ok: boolean | void = false;
       if (editingMap && onPatch) {
-        const metadataPatch: MapSceneMetadataPatch = {
-          name: trimmedName,
-          mode,
-          backgroundKind,
-          presetId: backgroundKind === 'preset' ? presetId : undefined,
-          imageUrl:
-            backgroundKind === 'image' && imageUrl.trim()
-              ? imageUrl.trim()
-              : undefined,
-          aspectRatio: nextAspectRatio,
-          showGrid,
-          snapToGrid,
-          gridCols: safeCols,
-          gridRows: safeRows,
-          metersPerCell: safeMetersPerCell,
-        };
         ok = await onPatch(editingMap.id, metadataPatch);
-      } else {
-        const nextScene: RoomMapScene = {
-          id: editingMap?.id ?? generateMapEntityId('map'),
-          name: trimmedName,
-          mode,
-          backgroundKind,
-          ...(backgroundKind === 'preset' ? { presetId } : {}),
-          ...(backgroundKind === 'image' && imageUrl.trim()
-            ? { imageUrl: imageUrl.trim() }
-            : {}),
-          aspectRatio: nextAspectRatio,
-          showGrid,
-          snapToGrid,
-          gridCols: safeCols,
-          gridRows: safeRows,
-          metersPerCell: safeMetersPerCell,
-          terrain: {},
-          fogEnabled: false,
-          fogCells: [],
-          tokens: [],
-          hotspots: [],
-          updatedAt: Date.now(),
-        };
+      } else if (nextScene) {
         ok = await onSave(nextScene, !editingMap);
       }
       if (ok !== false) {
