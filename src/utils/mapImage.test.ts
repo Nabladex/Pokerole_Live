@@ -1,16 +1,20 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { resolveTokenLiveSheet } from '../components/map/tokenSheetResolver';
 import type { MapToken, NpcTrainer, RoomMapScene, Trainer } from '../types';
+import * as mapImageModule from './mapImage';
 import {
   FIRESTORE_MAX_DOCUMENT_BYTES,
   MAX_ROOM_DOCUMENT_BYTES,
   MAX_ROOM_IMAGES_BYTES,
+  compressAvatarImageFile,
+  compressMapImageFile,
   estimateDataUrlBytes,
   estimateMapImagesBytes,
   estimateRoomImagesBytes,
   estimateSerializedDocumentBytes,
   formatRoomDocumentLimitError,
   formatRoomImageBudgetError,
+  isValidExternalImageUrl,
 } from './mapImage';
 
 function makeBase64DataUrl(decodedBytes: number, mime = 'image/webp'): string {
@@ -261,6 +265,232 @@ describe('UTF-8 room image budgeting and document size estimation', () => {
     };
     expect(resolveTokenLiveSheet(legacyNpcToken, legacyCtx).avatarUrl).toBe(
       legacyAvatar,
+    );
+  });
+});
+
+describe('isValidExternalImageUrl and non-base64 data URL sizing', () => {
+  it('validates http/https URLs and rejects invalid or unsafe schemes', () => {
+    expect(isValidExternalImageUrl('https://example.com/map.webp')).toBe(true);
+    expect(isValidExternalImageUrl('  http://cdn.example.org/a.png  ')).toBe(
+      true,
+    );
+    expect(isValidExternalImageUrl('')).toBe(false);
+    expect(isValidExternalImageUrl('   ')).toBe(false);
+    expect(isValidExternalImageUrl('data:image/png;base64,AAAA')).toBe(false);
+    expect(isValidExternalImageUrl('javascript:alert(1)')).toBe(false);
+    expect(isValidExternalImageUrl('ftp://example.com/file.png')).toBe(false);
+    expect(isValidExternalImageUrl('/relative/path.png')).toBe(false);
+  });
+
+  it('measures exact UTF-8 bytes for non-base64 and multibyte data URLs', () => {
+    const svgDataUrl = 'data:image/svg+xml,<svg>★</svg>';
+    expect(estimateDataUrlBytes(svgDataUrl)).toBe(
+      new TextEncoder().encode(svgDataUrl).byteLength,
+    );
+    const plainDataUrl = 'data:text/plain,hello';
+    expect(estimateDataUrlBytes(plainDataUrl)).toBe(plainDataUrl.length);
+  });
+
+  it('does not export internal-only default compression constants', () => {
+    expect('DEFAULT_MAX_MAP_IMAGE_DIMENSION' in mapImageModule).toBe(false);
+    expect('DEFAULT_MAX_MAP_IMAGE_BYTES' in mapImageModule).toBe(false);
+    expect('DEFAULT_AVATAR_SIZE' in mapImageModule).toBe(false);
+    expect('DEFAULT_MAX_AVATAR_BYTES' in mapImageModule).toBe(false);
+  });
+});
+
+describe('compressMapImageFile and compressAvatarImageFile', () => {
+  const originalImage = globalThis.Image;
+  const originalDocument = globalThis.document;
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    if (originalImage === undefined) {
+      delete (globalThis as Record<string, unknown>).Image;
+    } else {
+      globalThis.Image = originalImage;
+    }
+    if (originalDocument === undefined) {
+      delete (globalThis as Record<string, unknown>).document;
+    } else {
+      globalThis.document = originalDocument;
+    }
+  });
+
+  function setupMockDom(options: {
+    naturalWidth: number;
+    naturalHeight: number;
+    failImageLoad?: boolean;
+    noCanvasContext?: boolean;
+    toDataURL?: (mime: string, quality?: number) => string;
+  }) {
+    const createObjectURL = vi
+      .spyOn(URL, 'createObjectURL')
+      .mockReturnValue('blob:mock-image');
+    const revokeObjectURL = vi
+      .spyOn(URL, 'revokeObjectURL')
+      .mockImplementation(() => {});
+
+    class MockImage {
+      naturalWidth = options.naturalWidth;
+      naturalHeight = options.naturalHeight;
+      width = options.naturalWidth;
+      height = options.naturalHeight;
+      onload: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      set src(_value: string) {
+        queueMicrotask(() => {
+          if (options.failImageLoad) {
+            this.onerror?.();
+          } else {
+            this.onload?.();
+          }
+        });
+      }
+    }
+    globalThis.Image = MockImage as unknown as typeof Image;
+
+    const clearRect = vi.fn();
+    const drawImage = vi.fn();
+    const canvas = {
+      width: 0,
+      height: 0,
+      getContext: vi.fn(() =>
+        options.noCanvasContext ? null : { clearRect, drawImage },
+      ),
+      toDataURL: vi.fn((mime: string, quality?: number) =>
+        options.toDataURL
+          ? options.toDataURL(mime, quality)
+          : `data:${mime};base64,AAAA`,
+      ),
+    };
+
+    globalThis.document = {
+      createElement: vi.fn(() => canvas),
+    } as unknown as Document;
+
+    return { createObjectURL, revokeObjectURL, canvas, clearRect, drawImage };
+  }
+
+  it('rejects non-image files in both compression helpers', async () => {
+    const textFile = new File(['hello'], 'notes.txt', { type: 'text/plain' });
+    await expect(compressMapImageFile(textFile)).rejects.toThrow(
+      'Seleziona un file immagine valido',
+    );
+    await expect(compressAvatarImageFile(textFile)).rejects.toThrow(
+      'Seleziona un file immagine valido',
+    );
+  });
+
+  it('rejects non-positive and non-finite options with RangeError', async () => {
+    const imgFile = new File(['x'], 'map.png', { type: 'image/png' });
+    const invalidValues = [
+      0,
+      -1,
+      -100,
+      Number.NaN,
+      Number.POSITIVE_INFINITY,
+      Number.NEGATIVE_INFINITY,
+    ];
+
+    for (const bad of invalidValues) {
+      await expect(
+        compressMapImageFile(imgFile, { maxDimension: bad }),
+      ).rejects.toThrow(RangeError);
+      await expect(
+        compressMapImageFile(imgFile, { maxBytes: bad }),
+      ).rejects.toThrow(RangeError);
+      await expect(
+        compressAvatarImageFile(imgFile, { size: bad }),
+      ).rejects.toThrow(RangeError);
+      await expect(
+        compressAvatarImageFile(imgFile, { maxBytes: bad }),
+      ).rejects.toThrow(RangeError);
+    }
+  });
+
+  it('compresses a map image, scales to maxDimension, clamps aspectRatio, and falls back to JPEG', async () => {
+    const { canvas, drawImage, revokeObjectURL } = setupMockDom({
+      naturalWidth: 4000,
+      naturalHeight: 1000,
+      toDataURL: (mime) =>
+        mime === 'image/webp'
+          ? 'data:image/png;base64,UNSUPPORTED'
+          : `data:${mime};base64,${'A'.repeat(40)}`,
+    });
+
+    const imgFile = new File(['x'], 'wide.png', { type: 'image/png' });
+    const result = await compressMapImageFile(imgFile, {
+      maxDimension: 1000,
+      maxBytes: 10_000,
+    });
+
+    expect(canvas.width).toBe(1000);
+    expect(canvas.height).toBe(250);
+    expect(drawImage).toHaveBeenCalledWith(expect.anything(), 0, 0, 1000, 250);
+    expect(result.dataUrl.startsWith('data:image/jpeg;base64,')).toBe(true);
+    expect(result.aspectRatio).toBe(3); // clamped from 4.0 to max 3
+    expect(result.byteSize).toBe(estimateDataUrlBytes(result.dataUrl));
+    expect(revokeObjectURL).toHaveBeenCalledWith('blob:mock-image');
+  });
+
+  it('center-crops and compresses an avatar image to the requested square size', async () => {
+    const { canvas, drawImage, revokeObjectURL } = setupMockDom({
+      naturalWidth: 300,
+      naturalHeight: 200,
+      toDataURL: (mime) => `data:${mime};base64,${'B'.repeat(24)}`,
+    });
+
+    const imgFile = new File(['x'], 'avatar.png', { type: 'image/png' });
+    const result = await compressAvatarImageFile(imgFile, {
+      size: 128,
+      maxBytes: 5_000,
+    });
+
+    expect(canvas.width).toBe(128);
+    expect(canvas.height).toBe(128);
+    expect(drawImage).toHaveBeenCalledWith(
+      expect.anything(),
+      50,
+      0,
+      200,
+      200,
+      0,
+      0,
+      128,
+      128,
+    );
+    expect(result.dataUrl.startsWith('data:image/webp;base64,')).toBe(true);
+    expect(result.byteSize).toBe(estimateDataUrlBytes(result.dataUrl));
+    expect(revokeObjectURL).toHaveBeenCalledWith('blob:mock-image');
+  });
+
+  it('throws clear errors when canvas 2D context or compression output is unavailable', async () => {
+    const imgFile = new File(['x'], 'map.png', { type: 'image/png' });
+
+    setupMockDom({
+      naturalWidth: 400,
+      naturalHeight: 400,
+      noCanvasContext: true,
+    });
+    await expect(compressMapImageFile(imgFile)).rejects.toThrow(
+      'Canvas 2D non disponibile',
+    );
+    await expect(compressAvatarImageFile(imgFile)).rejects.toThrow(
+      'Canvas 2D non disponibile',
+    );
+
+    setupMockDom({
+      naturalWidth: 400,
+      naturalHeight: 400,
+      toDataURL: () => 'data:image/png;base64,INVALID_MIME',
+    });
+    await expect(compressMapImageFile(imgFile)).rejects.toThrow(
+      'Impossibile comprimere',
+    );
+    await expect(compressAvatarImageFile(imgFile)).rejects.toThrow(
+      'Impossibile comprimere',
     );
   });
 });

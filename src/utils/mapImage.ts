@@ -4,8 +4,8 @@ export const MAX_ROOM_MAP_IMAGES_BYTES = 550_000;
 export const MAX_ROOM_IMAGES_BYTES = MAX_ROOM_MAP_IMAGES_BYTES;
 export const FIRESTORE_MAX_DOCUMENT_BYTES = 1_048_576;
 export const MAX_ROOM_DOCUMENT_BYTES = 950_000;
-export const DEFAULT_MAX_MAP_IMAGE_DIMENSION = 1280;
-export const DEFAULT_MAX_MAP_IMAGE_BYTES = 180_000;
+const DEFAULT_MAX_MAP_IMAGE_DIMENSION = 1280;
+const DEFAULT_MAX_MAP_IMAGE_BYTES = 180_000;
 
 const utf8Encoder = new TextEncoder();
 
@@ -144,6 +144,12 @@ export async function compressMapImageFile(
 
   const maxDimension = options?.maxDimension ?? DEFAULT_MAX_MAP_IMAGE_DIMENSION;
   const maxBytes = options?.maxBytes ?? DEFAULT_MAX_MAP_IMAGE_BYTES;
+  if (!Number.isFinite(maxDimension) || maxDimension <= 0) {
+    throw new RangeError('maxDimension must be a finite positive number.');
+  }
+  if (!Number.isFinite(maxBytes) || maxBytes <= 0) {
+    throw new RangeError('maxBytes must be a finite positive number.');
+  }
 
   const img = await loadImageFromFile(file);
   const srcWidth = Math.max(1, img.naturalWidth || img.width || 1);
@@ -213,8 +219,8 @@ export async function compressMapImageFile(
   };
 }
 
-export const DEFAULT_AVATAR_SIZE = 160;
-export const DEFAULT_MAX_AVATAR_BYTES = 16_000;
+const DEFAULT_AVATAR_SIZE = 160;
+const DEFAULT_MAX_AVATAR_BYTES = 16_000;
 
 export interface CompressedAvatarImage {
   dataUrl: string;
@@ -236,6 +242,12 @@ export async function compressAvatarImageFile(
 
   const size = options?.size ?? DEFAULT_AVATAR_SIZE;
   const maxBytes = options?.maxBytes ?? DEFAULT_MAX_AVATAR_BYTES;
+  if (!Number.isFinite(size) || size <= 0) {
+    throw new RangeError('size must be a finite positive number.');
+  }
+  if (!Number.isFinite(maxBytes) || maxBytes <= 0) {
+    throw new RangeError('maxBytes must be a finite positive number.');
+  }
 
   const img = await loadImageFromFile(file);
   const srcWidth = Math.max(1, img.naturalWidth || img.width || 1);
