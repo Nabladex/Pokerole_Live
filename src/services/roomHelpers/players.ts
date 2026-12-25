@@ -1,14 +1,16 @@
+import { executePokemonSwap } from '../../engine/encounters';
 import {
-  executePokemonSwap,
   markSpeciesCaught,
   normalizePokedexTracker,
   normalizeTrainer,
-  removeCombatantFromTracker,
+} from '../../engine/trainer';
+import { removeCombatantFromTracker } from '../../engine/turnTracker';
+import {
   resolveBattleSides,
-  runPartyRest,
   syncBattlefieldSides,
-  type GroupRewardPayload,
-} from '../../engine';
+} from '../../engine/multiBattle';
+import { runPartyRest } from '../../engine/outOfCombat';
+import type { GroupRewardPayload } from '../../engine/items';
 import type {
   ArenaState,
   CombatLogEntry,

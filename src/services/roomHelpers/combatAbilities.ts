@@ -1,16 +1,18 @@
 import {
-  applyNonStackingStatChange,
-  applyTransformToPokemon,
-  canOverwriteWeather,
-  clearSwitchResetVolatiles,
   getEffectiveAbilityId,
   isImmuneToIntimidate,
-  isTemporaryStatus,
-  resolveBattleSides,
   resolveEntryAbilityApplication,
   resolveStatChangeWithAbilities,
   shouldRestoreIceFace,
-} from '../../engine';
+} from '../../engine/abilities';
+import { applyNonStackingStatChange } from '../../engine/combat';
+import {
+  applyTransformToPokemon,
+  clearSwitchResetVolatiles,
+} from '../../engine/moveFormulas';
+import { resolveBattleSides } from '../../engine/multiBattle';
+import { isTemporaryStatus } from '../../engine/statuses';
+import { canOverwriteWeather } from '../../engine/weather';
 import type {
   ArenaState,
   BattlefieldState,

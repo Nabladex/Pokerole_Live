@@ -1,11 +1,11 @@
-import {
-  normalizeTrainer,
-  type AccuracyRollResult,
-  type CaptureAttemptResult,
-  type DamageRollResult,
-  type InitiativeRollResult,
-  type ReactionResult,
-} from '../../engine';
+import { normalizeTrainer } from '../../engine/trainerNormalize';
+import type {
+  AccuracyRollResult,
+  DamageRollResult,
+  ReactionResult,
+} from '../../engine/combat';
+import type { CaptureAttemptResult } from '../../engine/capture';
+import type { InitiativeRollResult } from '../../engine/dice';
 import type {
   ActiveStatus,
   ArenaState,

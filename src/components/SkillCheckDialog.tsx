@@ -30,6 +30,11 @@ import {
 } from '../engine';
 import type { GameData } from '../hooks/useGameData';
 import { buildRoomCombatants } from '../services/roomHelpers';
+import {
+  applyLocalMedicineTreatment,
+  startLocalExtendedCheck,
+  submitLocalExtendedCheckContribution,
+} from '../store/actions/progressionActions';
 import { useGameStore } from '../store/useGameStore';
 import { useRoomStore } from '../store/useRoomStore';
 import type {
@@ -224,15 +229,6 @@ export function SkillCheckDialog({
   const updateTrainer = useGameStore((s) => s.updateTrainer);
   const updatePokemon = useGameStore((s) => s.updatePokemon);
   const appendCombatLog = useGameStore((s) => s.appendCombatLog);
-  const startLocalExtendedCheck = useGameStore(
-    (s) => s.startLocalExtendedCheck,
-  );
-  const submitLocalExtendedCheckContribution = useGameStore(
-    (s) => s.submitLocalExtendedCheckContribution,
-  );
-  const applyLocalMedicineTreatment = useGameStore(
-    (s) => s.applyLocalMedicineTreatment,
-  );
 
   const roomStatus = useRoomStore((s) => s.status);
   const roomCode = useRoomStore((s) => s.roomCode);

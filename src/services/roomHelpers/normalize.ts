@@ -1,9 +1,9 @@
 import {
   TRAINER_AGE_CONFIGS,
   TRAINER_SKILL_LABELS_IT,
-  createDefaultTurnTracker,
   normalizePokedexTracker,
-} from '../../engine';
+} from '../../engine/trainerNormalize';
+import { createDefaultTurnTracker } from '../../engine/turnTrackerDefaults';
 import {
   MAX_AVATAR_DATA_URL_BYTES,
   sanitizeImageUrl,

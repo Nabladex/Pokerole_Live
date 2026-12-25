@@ -1,4 +1,30 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  applyLocalBatonPassSwitch,
+  commitCombatHitResolution,
+  commitMultiTargetCombatHit,
+  completeBattleWithRewards,
+  enqueueEntryAbilityPrompts,
+  setArenaAttacker,
+  setArenaDefender,
+} from '../store/actions/arenaActions';
+import {
+  addCapturedPokemon,
+  addCaughtOrObtainedPokemon,
+  depositPokemonToPcBox,
+  movePokemonToBox,
+  movePokemonToTeam,
+  swapTeamAndPcBox,
+  updatePokemonInBox,
+  withdrawPokemonFromPcBox,
+} from '../store/actions/pcBoxActions';
+import {
+  applyLocalGroupReward,
+  applyLocalPartyRest,
+  applyVitaminOnPokemon,
+  runLocalManualNewDayTick,
+  startLocalExtendedCheck,
+} from '../store/actions/progressionActions';
 import firestoreRulesText from '../../firestore.rules?raw';
 
 const firestoreMocks = vi.hoisted(() => ({
@@ -606,15 +632,15 @@ describe('Live Room Helpers & Conflict-Free Sync', () => {
 
     // 7th captured Pokémon goes to Box automatically
     const seventh = makeDummyPokemon('caught-7', 'Eevee');
-    const res = useGameStore.getState().addCapturedPokemon(seventh);
+    const res = addCapturedPokemon(seventh);
     expect(res.destination).toBe('box');
     expect(useGameStore.getState().box.some((p) => p.instanceId === 'caught-7')).toBe(true);
 
     // Deposit one from team, withdraw 7th from Box
     const firstId = useGameStore.getState().team[0].instanceId;
-    useGameStore.getState().movePokemonToBox(firstId);
+    movePokemonToBox(firstId);
     expect(useGameStore.getState().team.length).toBe(5);
-    const withdrawn = useGameStore.getState().movePokemonToTeam('caught-7');
+    const withdrawn = movePokemonToTeam('caught-7');
     expect(withdrawn.ok).toBe(true);
     expect(useGameStore.getState().team.some((p) => p.instanceId === 'caught-7')).toBe(true);
 
@@ -729,7 +755,7 @@ describe('Live Room Helpers & Conflict-Free Sync', () => {
     const beforeMoney = useGameStore.getState().trainer.money;
     const beforeTp = useGameStore.getState().team[0].trainingPoints;
 
-    useGameStore.getState().applyLocalGroupReward({
+    applyLocalGroupReward({
       moneyDelta: 400,
       tpDelta: 2,
       itemId: 'superpozione',
@@ -850,9 +876,7 @@ describe('Live Room Helpers & Conflict-Free Sync', () => {
       currentHp: 1,
       lethalDamage: 3,
     }));
-    const localRes = useGameStore
-      .getState()
-      .applyLocalPartyRest(speciesMap, { mode: 'pokecenter' });
+    const localRes = applyLocalPartyRest(speciesMap, { mode: 'pokecenter' });
     expect(localRes.foodConsumed).toBe(0);
     expect(useGameStore.getState().team[0].lethalDamage).toBe(0);
     expect(useGameStore.getState().team[0].currentHp).toBeGreaterThan(1);
@@ -1056,23 +1080,21 @@ describe('PC Box & MasterBattleOptions (Blocco 2.0-C)', () => {
 
     // Local store action
     useGameStore.getState().resetToDefaults();
-    const storeRes1 = useGameStore
-      .getState()
-      .addCaughtOrObtainedPokemon(makeDummyPokemon('store-3', 'Pichu'));
+    const storeRes1 = addCaughtOrObtainedPokemon(
+      makeDummyPokemon('store-3', 'Pichu'),
+    );
     expect(storeRes1.destination).toBe('added_to_team');
     while (useGameStore.getState().team.length < 6) {
-      useGameStore
-        .getState()
-        .addCaughtOrObtainedPokemon(
-          makeDummyPokemon(
-            `fill-${useGameStore.getState().team.length}`,
-            'Fill',
-          ),
-        );
+      addCaughtOrObtainedPokemon(
+        makeDummyPokemon(
+          `fill-${useGameStore.getState().team.length}`,
+          'Fill',
+        ),
+      );
     }
-    const storeRes7 = useGameStore
-      .getState()
-      .addCaughtOrObtainedPokemon(makeDummyPokemon('store-7', 'Vulpix'));
+    const storeRes7 = addCaughtOrObtainedPokemon(
+      makeDummyPokemon('store-7', 'Vulpix'),
+    );
     expect(storeRes7.destination).toBe('sent_to_pc');
     expect(
       useGameStore.getState().box.some((p) => p.instanceId === 'store-7'),
@@ -1087,7 +1109,7 @@ describe('PC Box & MasterBattleOptions (Blocco 2.0-C)', () => {
     const secondId = store.team[1].instanceId;
 
     // Deposit second Pokémon -> succeeds (team drops from 2 to 1)
-    const depOk = store.depositPokemonToPcBox(secondId);
+    const depOk = depositPokemonToPcBox(secondId);
     expect(depOk.ok).toBe(true);
     expect(useGameStore.getState().team).toHaveLength(1);
     expect(useGameStore.getState().box.map((p) => p.instanceId)).toEqual([
@@ -1095,15 +1117,13 @@ describe('PC Box & MasterBattleOptions (Blocco 2.0-C)', () => {
     ]);
 
     // Guard: cannot deposit the last active Pokémon (team.length === 1)
-    const depBlocked = useGameStore.getState().depositPokemonToPcBox(firstId);
+    const depBlocked = depositPokemonToPcBox(firstId);
     expect(depBlocked.ok).toBe(false);
     expect(depBlocked.reason).toBeTruthy();
     expect(useGameStore.getState().team).toHaveLength(1);
 
     // Swap team[0] <-> box[0] atomically
-    const swapRes = useGameStore
-      .getState()
-      .swapTeamAndPcBox(firstId, secondId);
+    const swapRes = swapTeamAndPcBox(firstId, secondId);
     expect(swapRes.ok).toBe(true);
     expect(useGameStore.getState().team.map((p) => p.instanceId)).toEqual([
       secondId,
@@ -1113,13 +1133,11 @@ describe('PC Box & MasterBattleOptions (Blocco 2.0-C)', () => {
     ]);
 
     // Update & remove in Box
-    useGameStore
-      .getState()
-      .updatePokemonInBox(firstId, { nickname: 'Bulba Box' });
+    updatePokemonInBox(firstId, { nickname: 'Bulba Box' });
     expect(useGameStore.getState().box[0].nickname).toBe('Bulba Box');
 
     // Withdraw back to team
-    const wdOk = useGameStore.getState().withdrawPokemonFromPcBox(firstId);
+    const wdOk = withdrawPokemonFromPcBox(firstId);
     expect(wdOk.ok).toBe(true);
     expect(useGameStore.getState().team).toHaveLength(2);
     expect(useGameStore.getState().box).toHaveLength(0);
@@ -1541,7 +1559,7 @@ describe('Blocco 2.2-B: normalizzazione, transazioni atomiche e store locale', (
     // LiveSessionBackup isolation for activeNpcTrainerId & pendingEntryAbilities
     useGameStore.getState().resetToDefaults();
     const prompt = makeEntryPrompt();
-    useGameStore.getState().enqueueEntryAbilityPrompts([prompt, prompt]);
+    enqueueEntryAbilityPrompts([prompt, prompt]);
     expect(useGameStore.getState().arena.pendingEntryAbilities).toHaveLength(1);
     useGameStore.getState().enterLiveSession({
       team: [makeDummyPokemon('live-mon', 'Pikachu')],
@@ -2365,7 +2383,7 @@ describe('alpha-2.3.S Blocco D - Store & Transazioni Live Mosse, Abilità e Ogge
       team: [mon],
       trainer: { ...prevState.trainer, inventory: { proteina: 1 } },
     });
-    const localVit = useGameStore.getState().applyVitaminOnPokemon({
+    const localVit = applyVitaminOnPokemon({
       pokemonId: 'evo-1',
       item: proteina,
       species: bulba,
@@ -2784,7 +2802,7 @@ describe('alpha-2.4.S Blocco 2.4-B - Coda pendingReactions parallela, 2v2/Orde e
       ],
       arena: doc.arena,
     });
-    useGameStore.getState().commitMultiTargetCombatHit({
+    commitMultiTargetCombatHit({
       attackerRefId: 'atk-moxie',
       attackerPatch: { currentWill: 1 },
       moxieStacksGained: 2,
@@ -3190,7 +3208,7 @@ describe('v3.0.0 Blocco 3.0-C - Sync Live, Campagna, Gare & Snapshot', () => {
       entries: [],
       updatedAt: 10,
     });
-    store.startLocalExtendedCheck({ title: 'Prova Locale', targetSuccesses: 4 });
+    startLocalExtendedCheck({ title: 'Prova Locale', targetSuccesses: 4 });
     store.enterLiveSession({
       team: [],
       pcBox: [],
@@ -4792,7 +4810,7 @@ describe('Wave 1 — Blocco 1C: Isolamento Locale ↔ Live, JSON & npcRoster', (
       };
       useGameStore.getState().saveNpcTrainer(npc);
       useGameStore.getState().setUiRole('master');
-      useGameStore.getState().startLocalExtendedCheck({
+      startLocalExtendedCheck({
         title: 'Prova C07',
         targetSuccesses: 3,
       });
@@ -4876,7 +4894,7 @@ describe('Wave 1 — Blocco 1C: Isolamento Locale ↔ Live, JSON & npcRoster', (
         attackerHazards: ['spikes'],
         defenderScreens: ['reflect'],
       });
-      useGameStore.getState().setArenaAttacker('starter-bulbasaur');
+      setArenaAttacker('starter-bulbasaur');
       useGameStore.getState().setArenaModifier('attacker', 'strength', 2);
       useGameStore.getState().advanceArenaRound();
       useGameStore.getState().advanceArenaRound();
@@ -4910,7 +4928,7 @@ describe('Wave 1 — Blocco 1C: Isolamento Locale ↔ Live, JSON & npcRoster', (
         team: [],
       });
       useGameStore.getState().updateArenaBattlefield({ terrain: 'electric' });
-      useGameStore.getState().setArenaAttacker('live-m06');
+      setArenaAttacker('live-m06');
       useGameStore.getState().advanceArenaRound();
       useGameStore.getState().sendMasterRequest({
         kind: 'skill_check',
@@ -5058,7 +5076,7 @@ describe('Wave 1 — Blocco 1C: Isolamento Locale ↔ Live, JSON & npcRoster', (
 
       // resetLocalSession azzera tutti i campi v3.0 residui + activeMasterRequest
       useGameStore.getState().saveNpcTrainer(npc);
-      useGameStore.getState().startLocalExtendedCheck({
+      startLocalExtendedCheck({
         title: 'Prova Reset',
         targetSuccesses: 3,
       });
@@ -5077,7 +5095,7 @@ describe('Wave 1 — Blocco 1C: Isolamento Locale ↔ Live, JSON & npcRoster', (
           participants: [],
         }),
       );
-      useGameStore.getState().runLocalManualNewDayTick({
+      runLocalManualNewDayTick({
         options: {
           days: 1,
           applyLongRest: false,
@@ -5143,9 +5161,9 @@ describe('Wave 1 — Blocco 1C: Isolamento Locale ↔ Live, JSON & npcRoster', (
       expect(afterUpdate.substituteHp).toBe(3);
 
       // applyLocalBatonPassSwitch trasferisce modificatori e Sostituto tra Pokémon dello stesso PNG
-      useGameStore.getState().setArenaDefender('npc-bp-1');
+      setArenaDefender('npc-bp-1');
       useGameStore.getState().setArenaModifier('defender', 'strength', 2);
-      const switched = useGameStore.getState().applyLocalBatonPassSwitch({
+      const switched = applyLocalBatonPassSwitch({
         side: 'defender',
         outgoingPokemonId: 'npc-bp-1',
         incomingPokemonId: 'npc-bp-2',
@@ -8534,7 +8552,7 @@ describe('Arena lifecycle (idle <-> active) & liveBattle.hitResolved sync', () =
     expect(useGameStore.getState().arena.attackerId).toBe('ally-life-1');
 
     // Clean closure via completeBattleWithRewards({ cleanArena: true })
-    useGameStore.getState().completeBattleWithRewards({
+    completeBattleWithRewards({
       grantRewards: false,
       cleanArena: true,
     });
@@ -10121,7 +10139,7 @@ describe('battleHpHealedThisRound end-of-round reset and Rare Candy targetAttrib
         inventory: { 'caramella-rara': 1 },
       },
     });
-    const localRes = useGameStore.getState().applyVitaminOnPokemon({
+    const localRes = applyVitaminOnPokemon({
       pokemonId: monLocal.instanceId,
       item: rareCandy,
       species: bulbasaur,
@@ -10309,7 +10327,7 @@ describe('Corebook v3.0 — lastDamageTakenThisRound damagePoolRolled & Staffett
         team: [bpUser, bpRecipient],
         wildRoster: [foe],
       });
-      useGameStore.getState().commitCombatHitResolution({
+      commitCombatHitResolution({
         attackerPokemon: foe,
         defenderPokemon: { ...bpRecipient, currentHp: 0 },
         move: mkMove({ id: 'terremoto', category: 'Physical' }),

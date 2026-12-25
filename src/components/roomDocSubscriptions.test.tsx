@@ -113,8 +113,9 @@ describe('Narrow roomDoc subscriptions, lazy dialog mounting, and memoized norma
       /from\s+['"]\.\.\/HelpReferenceDialog['"]/,
     );
     expect(useMasterTabControllerSource).toMatch(/from\s+['"]\.\.\/helpEvents['"]/);
+    expect(appSource).toMatch(/const\s+MasterItemRestDialog\s*=\s*lazy\(/);
     expect(appSource).toMatch(/const\s+PrivacyDialog\s*=\s*lazy\(/);
-    expect(appSource).toMatch(/\{itemRestOpen\s*&&\s*\(\s*<MasterItemRestDialog/);
+    expect(appSource).toMatch(/\{itemRestOpen\s*&&\s*\(\s*<Suspense/);
     expect(appSource).toMatch(/\{privacyOpen\s*&&\s*\(\s*<Suspense/);
   });
 

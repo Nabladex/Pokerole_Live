@@ -40,6 +40,19 @@ import {
   normalizeArenaState,
   parseCombatantRef,
 } from '../../services/roomHelpers';
+import {
+  depositPokemonToPcBox,
+  removePokemonFromBox,
+  swapTeamAndPcBox,
+  withdrawPokemonFromPcBox,
+} from '../../store/actions/pcBoxActions';
+import {
+  addLocalEgg,
+  applyLocalPokemonCenterHeal,
+  applyVitaminOnPokemon,
+  evolveTeamPokemon,
+  hatchLocalEgg,
+} from '../../store/actions/progressionActions';
 import { useGameStore } from '../../store/useGameStore';
 import { useRoomStore } from '../../store/useRoomStore';
 import type {
@@ -73,26 +86,13 @@ export function useTeamTabController(data: GameData) {
   const setSelectedTeamId = useGameStore((s) => s.setSelectedTeamId);
   const addPokemonToTeam = useGameStore((s) => s.addPokemonToTeam);
   const removePokemonFromTeam = useGameStore((s) => s.removePokemonFromTeam);
-  const depositPokemonToPcBox = useGameStore((s) => s.depositPokemonToPcBox);
-  const withdrawPokemonFromPcBox = useGameStore(
-    (s) => s.withdrawPokemonFromPcBox,
-  );
-  const swapTeamAndPcBox = useGameStore((s) => s.swapTeamAndPcBox);
-  const removePokemonFromBox = useGameStore((s) => s.removePokemonFromBox);
   const updatePokemon = useGameStore((s) => s.updatePokemon);
   const updateTrainer = useGameStore((s) => s.updateTrainer);
   const appendCombatLog = useGameStore((s) => s.appendCombatLog);
-  const applyVitaminOnPokemon = useGameStore((s) => s.applyVitaminOnPokemon);
-  const evolveTeamPokemon = useGameStore((s) => s.evolveTeamPokemon);
   const sendPokemonToArenaAsAttacker = useGameStore(
     (s) => s.sendPokemonToArenaAsAttacker,
   );
-  const applyLocalPokemonCenterHeal = useGameStore(
-    (s) => s.applyLocalPokemonCenterHeal,
-  );
-  const addLocalEgg = useGameStore((s) => s.addLocalEgg);
   const removeLocalEgg = useGameStore((s) => s.removeLocalEgg);
-  const hatchLocalEgg = useGameStore((s) => s.hatchLocalEgg);
 
   const roomStatus = useRoomStore((s) => s.status);
   const roomCode = useRoomStore((s) => s.roomCode);

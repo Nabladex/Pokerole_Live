@@ -1,28 +1,20 @@
-import {
-  DEFAULT_SCENE_CLOCK,
-  createDefaultTurnTracker,
-  syncBattlefieldSides,
-} from '../../engine';
+import { DEFAULT_SCENE_CLOCK } from '../../engine/outOfCombat';
+import { createDefaultTurnTracker } from '../../engine/turnTracker';
+import { syncBattlefieldSides } from '../../engine/multiBattle';
 import type {
   ArenaState,
   BattleFormat,
-  CampaignJournalState,
   CombatLogEntry,
-  ContestState,
   DefenseRuleMode,
-  ExtendedCheckState,
   MasterBattleOptions,
-  NpcTrainer,
   PendingEntryAbilityPrompt,
   PokemonInstance,
-  RoomMapSecretsDocument,
-  RoomMapState,
   SceneClock,
   TargetRedirectionEffect,
   TurnTrackerState,
   WeatherId,
 } from '../../types';
-import { mergeMapStateWithSecrets, normalizeRoomMapState } from './map';
+import { normalizeRoomMapState } from './map';
 import {
   ensureBattlefield,
 } from './combatAbilities';
@@ -195,99 +187,15 @@ export function applyBattleFormationInRoomDoc(
 
 // --- Risoluzione Atomica Multi-Bersaglio 1-Tocco ---
 
-export interface LiveRoomCampaignSnapshot {
-  format: 'pokerole-live-room-snapshot';
-  version: '3.0';
-  exportedAt: number;
-  sourceRoomCode: string;
-  roomData: {
-    players: Record<string, RoomPlayerEntry>;
-    wildRoster: PokemonInstance[];
-    npcRoster?: NpcTrainer[];
-    sceneClock?: SceneClock;
-    campaignJournal: CampaignJournalState;
-    extendedCheck: ExtendedCheckState | null;
-    activeContest: ContestState | null;
-    combatLog: CombatLogEntry[];
-    defenseMode?: DefenseRuleMode;
-    weather?: WeatherId;
-    hideEnemyDetails?: boolean;
-    lastNewDayReport?: RoomManualNewDayReport | null;
-    masterBattleOptions?: MasterBattleOptions;
-    mapState?: RoomMapState;
-  };
-}
-
-const DANGEROUS_PLAYER_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
-
-function isSafePlayerKey(key: string): boolean {
-  return (
-    typeof key === 'string' &&
-    key.trim().length > 0 &&
-    !DANGEROUS_PLAYER_KEYS.has(key) &&
-    !key.includes('.')
-  );
-}
-
-function stripPlayerAuthUid(entry: RoomPlayerEntry): RoomPlayerEntry {
-  const sanitized: RoomPlayerEntry = { ...entry };
-  delete sanitized.authUid;
-  return sanitized;
-}
-
-export function exportLiveRoomSnapshotJson(
-  room: RoomDocument,
-  mapSecrets?: RoomMapSecretsDocument | null,
-): string {
-  const normalized = normalizeRoomDocument(room);
-  const effectiveMapState =
-    normalized.mapState !== undefined
-      ? mapSecrets
-        ? mergeMapStateWithSecrets(normalized.mapState, mapSecrets)
-        : normalizeRoomMapState(normalized.mapState)
-      : undefined;
-  const arenaWithNestedOpts = normalized.arena as ArenaState & {
-    masterBattleOptions?: Partial<MasterBattleOptions>;
-  };
-  const masterBattleOptions = normalizeMasterBattleOptions({
-    ...normalized.arena,
-    ...(isPlainObject(arenaWithNestedOpts.masterBattleOptions)
-      ? arenaWithNestedOpts.masterBattleOptions
-      : {}),
-  });
-  const exportedPlayers: Record<string, RoomPlayerEntry> = {};
-  for (const [pid, entry] of Object.entries(normalized.players)) {
-    if (!isSafePlayerKey(pid) || !isPlainObject(entry)) continue;
-    exportedPlayers[pid] = stripPlayerAuthUid(entry);
-  }
-  const snapshot: LiveRoomCampaignSnapshot = {
-    format: 'pokerole-live-room-snapshot',
-    version: '3.0',
-    exportedAt: Date.now(),
-    sourceRoomCode: normalized.roomCode,
-    roomData: {
-      players: exportedPlayers,
-      wildRoster: normalized.wildRoster,
-      ...(normalized.npcRoster !== undefined
-        ? { npcRoster: normalized.npcRoster }
-        : {}),
-      ...(normalized.sceneClock ? { sceneClock: normalized.sceneClock } : {}),
-      campaignJournal: normalizeCampaignJournalState(normalized.campaignJournal),
-      extendedCheck: normalized.extendedCheck ?? null,
-      activeContest: normalized.activeContest ?? null,
-      combatLog: normalized.arena.combatLog ?? [],
-      defenseMode: normalized.defenseMode,
-      weather: normalized.weather,
-      hideEnemyDetails: Boolean(normalized.hideEnemyDetails),
-      lastNewDayReport: normalized.lastNewDayReport ?? null,
-      masterBattleOptions,
-      ...(effectiveMapState !== undefined
-        ? { mapState: effectiveMapState }
-        : {}),
-    },
-  };
-  return JSON.stringify(snapshot, null, 2);
-}
+export {
+  exportLiveRoomSnapshotJson,
+  type LiveRoomCampaignSnapshot,
+} from './snapshot';
+import {
+  isSafeSnapshotPlayerKey as isSafePlayerKey,
+  stripSnapshotPlayerAuthUid as stripPlayerAuthUid,
+  type LiveRoomCampaignSnapshot,
+} from './snapshot';
 
 export function parseLiveRoomSnapshotJson(
   rawJson: string,

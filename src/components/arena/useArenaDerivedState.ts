@@ -54,6 +54,27 @@ import {
   type RoomLiveBattleState,
   type RoomThrowRollResult,
 } from '../../services/roomHelpers';
+import {
+  applyArenaMoveStatChange,
+  applyEntryAbilityPrompt,
+  applyLocalBatonPassSwitch,
+  clearArenaPendingReactions,
+  commitCombatHitResolution,
+  commitLocalEndRound,
+  commitMultiTargetCombatHit,
+  completeBattleWithRewards,
+  deployMultiKoReplacements,
+  deployNpcReplacement,
+  dismissEntryAbilityPrompt,
+  enqueueEntryAbilityPrompts,
+  recordLocalBallFetch,
+  resolveArenaPendingReactionById,
+  setArenaAttacker,
+  setArenaBattleFormation,
+  setArenaDefender,
+  setArenaPendingReactions,
+} from '../../store/actions/arenaActions';
+import { addCaughtOrObtainedPokemon } from '../../store/actions/pcBoxActions';
 import { useGameStore } from '../../store/useGameStore';
 import { useRoomStore } from '../../store/useRoomStore';
 import {
@@ -113,15 +134,10 @@ export function useArenaDerivedState(data: GameData) {
   const arena = useGameStore((s) => s.arena);
 
   const setWeather = useGameStore((s) => s.setWeather);
-  const setArenaAttacker = useGameStore((s) => s.setArenaAttacker);
-  const setArenaDefender = useGameStore((s) => s.setArenaDefender);
   const switchArenaActiveSlots = useGameStore((s) => s.switchArenaActiveSlots);
   const swapArenaCombatants = useGameStore((s) => s.swapArenaCombatants);
   const setArenaActionNumber = useGameStore((s) => s.setArenaActionNumber);
   const setArenaModifier = useGameStore((s) => s.setArenaModifier);
-  const applyArenaMoveStatChange = useGameStore(
-    (s) => s.applyArenaMoveStatChange,
-  );
   const resetArenaModifiers = useGameStore((s) => s.resetArenaModifiers);
   const updateArenaBattlefield = useGameStore((s) => s.updateArenaBattlefield);
   const patchMasterBattleOptions = useGameStore(
@@ -137,56 +153,14 @@ export function useArenaDerivedState(data: GameData) {
   const setArenaPendingReaction = useGameStore(
     (s) => s.setArenaPendingReaction,
   );
-  const setArenaPendingReactions = useGameStore(
-    (s) => s.setArenaPendingReactions,
-  );
-  const resolveArenaPendingReactionById = useGameStore(
-    (s) => s.resolveArenaPendingReactionById,
-  );
-  const clearArenaPendingReactions = useGameStore(
-    (s) => s.clearArenaPendingReactions,
-  );
-  const setArenaBattleFormation = useGameStore(
-    (s) => s.setArenaBattleFormation,
-  );
-  const commitMultiTargetCombatHit = useGameStore(
-    (s) => s.commitMultiTargetCombatHit,
-  );
-  const deployMultiKoReplacements = useGameStore(
-    (s) => s.deployMultiKoReplacements,
-  );
   const applyTurnSelectionToArena = useGameStore(
     (s) => s.applyTurnSelectionToArena,
-  );
-  const commitCombatHitResolution = useGameStore(
-    (s) => s.commitCombatHitResolution,
-  );
-  const commitLocalEndRound = useGameStore((s) => s.commitLocalEndRound);
-  const enqueueEntryAbilityPrompts = useGameStore(
-    (s) => s.enqueueEntryAbilityPrompts,
-  );
-  const applyEntryAbilityPrompt = useGameStore(
-    (s) => s.applyEntryAbilityPrompt,
-  );
-  const dismissEntryAbilityPrompt = useGameStore(
-    (s) => s.dismissEntryAbilityPrompt,
-  );
-  const deployNpcReplacement = useGameStore((s) => s.deployNpcReplacement);
-  const completeBattleWithRewards = useGameStore(
-    (s) => s.completeBattleWithRewards,
   );
   const appendCombatLog = useGameStore((s) => s.appendCombatLog);
   const clearCombatLog = useGameStore((s) => s.clearCombatLog);
   const updatePokemon = useGameStore((s) => s.updatePokemon);
   const updateTrainer = useGameStore((s) => s.updateTrainer);
-  const addCaughtOrObtainedPokemon = useGameStore(
-    (s) => s.addCaughtOrObtainedPokemon,
-  );
   const removeWildPokemon = useGameStore((s) => s.removeWildPokemon);
-  const applyLocalBatonPassSwitch = useGameStore(
-    (s) => s.applyLocalBatonPassSwitch,
-  );
-  const recordLocalBallFetch = useGameStore((s) => s.recordLocalBallFetch);
   const markLocalPokedexSeen = useGameStore((s) => s.markLocalPokedexSeen);
 
   // Live Room Store bindings

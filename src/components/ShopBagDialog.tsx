@@ -33,6 +33,10 @@ import {
 } from '../engine';
 import { isEquippableHeldItem } from '../engine/heldItems';
 import type { GameData } from '../hooks/useGameData';
+import {
+  applyVitaminOnPokemon,
+  craftLocalRecipe,
+} from '../store/actions/progressionActions';
 import { useGameStore } from '../store/useGameStore';
 import { useRoomStore } from '../store/useRoomStore';
 import type {
@@ -201,8 +205,6 @@ export function ShopBagDialog({
   const updateTrainer = useGameStore((s) => s.updateTrainer);
   const updatePokemon = useGameStore((s) => s.updatePokemon);
   const appendCombatLog = useGameStore((s) => s.appendCombatLog);
-  const applyVitaminOnPokemon = useGameStore((s) => s.applyVitaminOnPokemon);
-  const craftLocalRecipe = useGameStore((s) => s.craftLocalRecipe);
 
   const roomStatus = useRoomStore((s) => s.status);
   const roomCode = useRoomStore((s) => s.roomCode);

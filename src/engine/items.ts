@@ -1,4 +1,4 @@
-import { STATUS_LABELS_IT } from './combat';
+import { STATUS_LABELS_IT } from './statuses';
 import { getEffectiveAttributeMax } from './leveling';
 import { calculateDerivedStats } from './ranks';
 import type {

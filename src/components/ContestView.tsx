@@ -29,6 +29,11 @@ import {
   getMoveContestCategory,
 } from '../engine';
 import type { GameData } from '../hooks/useGameData';
+import {
+  awardLocalContestRibbon,
+  rollLocalContestAppeal,
+  rollLocalContestIntro,
+} from '../store/actions/contestActions';
 import { useGameStore } from '../store/useGameStore';
 import { useRoomStore } from '../store/useRoomStore';
 import type {
@@ -244,9 +249,6 @@ export function ContestView({ data }: { data: GameData | null }) {
   const npcRoster = useGameStore((s) => s.npcRoster);
   const localActiveContest = useGameStore((s) => s.activeContest);
   const setLocalActiveContest = useGameStore((s) => s.setLocalActiveContest);
-  const rollLocalContestIntro = useGameStore((s) => s.rollLocalContestIntro);
-  const rollLocalContestAppeal = useGameStore((s) => s.rollLocalContestAppeal);
-  const awardLocalContestRibbon = useGameStore((s) => s.awardLocalContestRibbon);
 
   const roomStatus = useRoomStore((s) => s.status);
   const roomCode = useRoomStore((s) => s.roomCode);

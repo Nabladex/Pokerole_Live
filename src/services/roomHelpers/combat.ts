@@ -1,36 +1,46 @@
 import {
-  applyBatonPassPayload,
-  applyNonStackingStatChange,
-  applyPerishSongToCombatant,
-  applyTransformToPokemon,
-  calculateDerivedStats,
-  canOverwriteWeather,
   checkEmergencyExitTrigger,
-  cleanPokemonAfterBattle,
-  createDefaultTurnTracker,
-  createSubstituteForPokemon,
-  doesMoveBypassSubstitute,
-  extractBatonPassPayload,
   getEffectiveAbilityId,
-  getEffectiveMoveType,
   hasAbility,
-  isAirBalloonActive,
-  isItemRemovableByKnockOff,
-  processEndOfRoundStatuses,
-  pruneExpiredRedirections,
-  replaceCombatantOnSwitch,
-  resolveBattleSides,
   resolveStanceChangeBeforeMove,
   shouldRestoreIceFace,
-  syncBattlefieldSides,
-  tickTailwindRounds,
+} from '../../engine/abilities';
+import {
+  applyNonStackingStatChange,
+  type DamageRollResult,
+  type PostMoveEffectsResult,
+} from '../../engine/combat';
+import { cleanPokemonAfterBattle } from '../../engine/encounters';
+import {
+  isAirBalloonActive,
   tryTriggerHeldBerry,
   tryTriggerMentalHerb,
   tryTriggerWhiteHerb,
+} from '../../engine/heldItems';
+import {
+  applyBatonPassPayload,
+  applyPerishSongToCombatant,
+  applyTransformToPokemon,
+  createSubstituteForPokemon,
+  doesMoveBypassSubstitute,
+  extractBatonPassPayload,
+  getEffectiveMoveType,
+  isItemRemovableByKnockOff,
+  tickTailwindRounds,
   type BatonPassPayload,
-  type DamageRollResult,
-  type PostMoveEffectsResult,
-} from '../../engine';
+} from '../../engine/moveFormulas';
+import {
+  pruneExpiredRedirections,
+  resolveBattleSides,
+  syncBattlefieldSides,
+} from '../../engine/multiBattle';
+import { calculateDerivedStats } from '../../engine/ranks';
+import { processEndOfRoundStatuses } from '../../engine/statuses';
+import {
+  createDefaultTurnTracker,
+  replaceCombatantOnSwitch,
+} from '../../engine/turnTracker';
+import { canOverwriteWeather } from '../../engine/weather';
 import type {
   ActiveTransformation,
   ArenaState,
