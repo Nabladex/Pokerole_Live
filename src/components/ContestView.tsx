@@ -2086,7 +2086,7 @@ export function ContestView({ data }: { data: GameData | null }) {
                               });
                             }}
                             aria-label={`Bonus dadi per ${p.name}`}
-                            className="font-mono-num w-10 bg-transparent text-center font-bold text-[var(--pr-text)] focus:outline-none"
+                            className="pr-focus-ring font-mono-num w-10 rounded-sm bg-transparent text-center font-bold text-[var(--pr-text)]"
                           />
                         </label>
                         <button

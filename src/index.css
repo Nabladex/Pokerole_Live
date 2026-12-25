@@ -98,8 +98,9 @@
   --pr-on-violet: #ffffff;
   --pr-on-dark-muted: #d5d5d0;
 
-  /* Focus Indicator (WCAG 2.2 SC 1.4.11 >= 3:1 on all light surfaces) */
+  /* Focus Indicator (WCAG 2.2 SC 1.4.11 >= 3:1 on all light surfaces + C40 two-color halo) */
   --pr-focus-ring: #855700;
+  --pr-focus-offset: #ffffff;
 
   /* HP Bar Semantics */
   --pr-hp-high: #186038;
@@ -192,8 +193,9 @@
   --pr-on-violet: #170a21;
   --pr-on-dark-muted: #d5d5d0;
 
-  /* Focus Indicator (WCAG 2.2 SC 1.4.11 >= 3:1 on all dark surfaces) */
+  /* Focus Indicator (WCAG 2.2 SC 1.4.11 >= 3:1 on all dark surfaces + C40 two-color halo) */
   --pr-focus-ring: #e8b13e;
+  --pr-focus-offset: #1c1c1b;
 
   /* HP Bar Semantics */
   --pr-hp-high: #4ad086;
@@ -247,9 +249,35 @@
     font-family: var(--font-display);
   }
 
-  :where(button, a, input, select, textarea, summary):focus-visible {
+  :where(
+    button,
+    a,
+    input,
+    select,
+    textarea,
+    summary,
+    [role="button"],
+    [tabindex]:not([tabindex="-1"])
+  ):focus-visible {
     outline: 2px solid var(--pr-focus-ring);
     outline-offset: 2px;
+    box-shadow: 0 0 0 2px var(--pr-focus-offset);
+  }
+
+  @media (forced-colors: active) {
+    :where(
+      button,
+      a,
+      input,
+      select,
+      textarea,
+      summary,
+      [role="button"],
+      [tabindex]:not([tabindex="-1"])
+    ):focus-visible {
+      outline: 2px solid Highlight;
+      outline-offset: 2px;
+    }
   }
 
   dialog {
@@ -608,6 +636,22 @@
     color: var(--pr-text);
   }
 
+  .pr-focus-ring:focus-visible,
+  .pr-focus-ring-within:has(:focus-visible) {
+    outline: 2px solid var(--pr-focus-ring);
+    outline-offset: 2px;
+    box-shadow: 0 0 0 2px var(--pr-focus-offset);
+  }
+
+  @media (forced-colors: active) {
+    .pr-focus-ring:focus-visible,
+    .pr-focus-ring-within:has(:focus-visible),
+    .pr-input:focus-visible {
+      outline: 2px solid Highlight;
+      outline-offset: 2px;
+    }
+  }
+
   .pr-input {
     width: 100%;
     border-radius: var(--pr-radius-btn);
@@ -619,9 +663,12 @@
     transition: border-color 140ms ease, box-shadow 140ms ease;
   }
   .pr-input:focus {
-    outline: none;
-    border-color: var(--pr-accent-sky);
-    box-shadow: 0 0 0 2px color-mix(in oklab, var(--pr-accent-sky) 25%, transparent);
+    border-color: var(--pr-focus-ring);
+  }
+  .pr-input:focus-visible {
+    outline: 2px solid var(--pr-focus-ring);
+    outline-offset: 2px;
+    box-shadow: 0 0 0 2px var(--pr-focus-offset);
   }
 
   .pr-hp-track {

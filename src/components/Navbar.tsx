@@ -658,7 +658,7 @@ export function Navbar({ data, onOpenSkillCheck }: NavbarProps) {
                     void setRoomDefenseMode(mode);
                   }
                 }}
-                className="bg-transparent text-[11px] font-semibold text-white focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
+                className="pr-focus-ring rounded-sm bg-transparent text-[11px] font-semibold text-white disabled:cursor-not-allowed disabled:opacity-60"
               >
                 <option value="videogame" className="bg-[#262625] text-[#F1F1F3]">
                   Videogioco (Vit / Per)
