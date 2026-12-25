@@ -1,0 +1,915 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { createDefaultTurnTracker } from '../engine';
+import type { PendingEntryAbilityPrompt, PendingReactionPrompt } from '../types';
+import {
+  assertNoUndefinedDeep,
+  makeTestNpcTrainer,
+  makeTestPokemon,
+  makeTestRoomDoc,
+  resetFirestoreAndAuthMocks,
+  setupMissingRoomTransaction,
+  setupTransactionDoc,
+} from './firestoreTestHarness';
+
+const firestoreMocks = vi.hoisted(() => ({
+  runTransaction: vi.fn(),
+  updateDoc: vi.fn(),
+  onSnapshot: vi.fn(),
+}));
+
+vi.mock('firebase/firestore', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('firebase/firestore')>();
+  return {
+    ...actual,
+    runTransaction: firestoreMocks.runTransaction,
+    updateDoc: firestoreMocks.updateDoc,
+    onSnapshot: firestoreMocks.onSnapshot,
+  };
+});
+
+import {
+  adjustRoomCombatantActionCountTransaction,
+  appendRoomCombatLogTransaction,
+  applyRoomBatonPassSwitchTransaction,
+  applyRoomEntryAbilityPromptTransaction,
+  applyRoomMoveStatChangeTransaction,
+  clearRoomPendingReactionsTransaction,
+  commitRoomCombatHitResolutionTransaction,
+  commitRoomMultiTargetCombatHitTransaction,
+  completeRoomBattleWithRewardsTransaction,
+  deployRoomMultiKoReplacementsTransaction,
+  deployRoomNpcReplacementTransaction,
+  dismissRoomEntryAbilityPromptTransaction,
+  enqueueRoomEntryAbilityPromptsTransaction,
+  mutateRoomWildRosterTransaction,
+  recordRoomBallFetchTransaction,
+  removeRoomNpcTrainerTransaction,
+  resolveRoomPendingReactionByIdTransaction,
+  saveWildBatchToRoomTransaction,
+  sendWildToRoomArenaTransaction,
+  setRoomBattleFormationTransaction,
+  setRoomPendingReactionTransaction,
+  setRoomPendingReactionsTransaction,
+  updateRoomBattlefieldTransaction,
+  updateRoomTurnTrackerTransaction,
+} from './roomService';
+import { createPendingReactionPrompt, makeCombatantRef } from './roomHelpers';
+
+function makeEntryPrompt(
+  overrides: Partial<PendingEntryAbilityPrompt> = {},
+): PendingEntryAbilityPrompt {
+  return {
+    id: 'entry-1',
+    combatantRefId: 'plr_alice:starter-bulbasaur',
+    pokemonId: 'starter-bulbasaur',
+    pokemonName: 'Bulba Alice',
+    side: 'attacker',
+    abilityId: 'intimidate',
+    abilityNameIt: 'Prepotenza',
+    effectKind: 'intimidate',
+    summaryIt: 'Riduce la Forza del bersaglio di -1.',
+    ...overrides,
+  };
+}
+
+function makeReactionPrompt(
+  overrides: Partial<PendingReactionPrompt> = {},
+): PendingReactionPrompt {
+  return {
+    ...createPendingReactionPrompt({
+      attackerRefId: 'plr_alice:starter-bulbasaur',
+      attackerName: 'Bulba Alice',
+      defenderRefId: 'wild:wild-rattata',
+      defenderName: 'Rattata Selvatico',
+      moveId: 'tackle',
+      moveName: 'Azione',
+      accuracySuccesses: 3,
+    }),
+    ...overrides,
+  };
+}
+
+describe('roomService combat, arena, NPC, and wild roster transactions', () => {
+  beforeEach(() => {
+    resetFirestoreAndAuthMocks(firestoreMocks);
+  });
+
+  describe('applyRoomMoveStatChangeTransaction', () => {
+    it('returns unchanged fallback with zero writes when room does not exist', async () => {
+      const tx = setupMissingRoomTransaction(firestoreMocks.runTransaction);
+      const res = await applyRoomMoveStatChangeTransaction(
+        ' pika-4821 ',
+        'attacker',
+        'strength',
+        1,
+      );
+      expect(res).toEqual({ changed: false, netValue: 0, buff: 0, debuff: 0 });
+      expect(tx.getLastRef()?.id).toBe('PIKA-4821');
+      expect(tx.txUpdate).not.toHaveBeenCalled();
+    });
+
+    it('updates attacker and defender stat channels with updatedAt', async () => {
+      const txAtt = setupTransactionDoc(
+        firestoreMocks.runTransaction,
+        makeTestRoomDoc(),
+      );
+      const resAtt = await applyRoomMoveStatChangeTransaction(
+        'pika-4821',
+        'attacker',
+        'strength',
+        2,
+      );
+      expect(resAtt.changed).toBe(true);
+      expect(resAtt.netValue).toBe(2);
+      const payloadAtt = txAtt.getLastUpdatePayload()!;
+      expect(payloadAtt['arena.attackerModifiers.strength']).toBe(2);
+      expect(typeof payloadAtt.updatedAt).toBe('number');
+      assertNoUndefinedDeep(payloadAtt);
+
+      const txDef = setupTransactionDoc(
+        firestoreMocks.runTransaction,
+        makeTestRoomDoc(),
+      );
+      const resDef = await applyRoomMoveStatChangeTransaction(
+        'pika-4821',
+        'defender',
+        'defense',
+        -1,
+      );
+      expect(resDef.changed).toBe(true);
+      expect(resDef.netValue).toBe(-1);
+      expect(txDef.getLastUpdatePayload()!['arena.defenderModifiers.defense']).toBe(-1);
+    });
+  });
+
+  describe('appendRoomCombatLogTransaction', () => {
+    it('does nothing when room does not exist', async () => {
+      const tx = setupMissingRoomTransaction(firestoreMocks.runTransaction);
+      await appendRoomCombatLogTransaction(' pika-4821 ', 'info', 'Test log');
+      expect(tx.getLastRef()?.id).toBe('PIKA-4821');
+      expect(tx.txUpdate).not.toHaveBeenCalled();
+    });
+
+    it('prepends log entry and caps arena.combatLog at 40 entries', async () => {
+      const doc = makeTestRoomDoc();
+      doc.arena.combatLog = Array.from({ length: 40 }, (_, i) => ({
+        id: `old-${i}`,
+        timestamp: '10:00:00',
+        round: 1,
+        kind: 'info' as const,
+        text: `Old ${i}`,
+      }));
+      const tx = setupTransactionDoc(firestoreMocks.runTransaction, doc);
+
+      await appendRoomCombatLogTransaction('pika-4821', 'damage', 'Colpo critico!');
+      expect(tx.txUpdate).toHaveBeenCalledTimes(1);
+      const payload = tx.getLastUpdatePayload()!;
+      const nextLog = payload['arena.combatLog'] as Array<{ text: string; kind: string }>;
+      expect(nextLog).toHaveLength(40);
+      expect(nextLog[0].text).toBe('Colpo critico!');
+      expect(nextLog[0].kind).toBe('damage');
+      expect(typeof payload.updatedAt).toBe('number');
+      assertNoUndefinedDeep(payload);
+    });
+  });
+
+  describe('mutateRoomWildRosterTransaction & saveWildBatchToRoomTransaction', () => {
+    it('mutateRoomWildRosterTransaction handles missing room and updates wildRoster with optional arenaPatch', async () => {
+      const missingTx = setupMissingRoomTransaction(firestoreMocks.runTransaction);
+      expect(
+        await mutateRoomWildRosterTransaction(' pika-4821 ', (prev) => ({
+          nextWild: prev,
+        })),
+      ).toBe(false);
+      expect(missingTx.getLastRef()?.id).toBe('PIKA-4821');
+      expect(missingTx.txUpdate).not.toHaveBeenCalled();
+
+      const tx = setupTransactionDoc(
+        firestoreMocks.runTransaction,
+        makeTestRoomDoc(),
+      );
+      const added = makeTestPokemon('wild-zubat', 'Zubat', {
+        speciesId: 'zubat',
+        isWild: true,
+      });
+      const ok = await mutateRoomWildRosterTransaction('pika-4821', (prev) => ({
+        nextWild: [...prev, added],
+        arenaPatch: { 'arena.battleStatus': 'active' },
+      }));
+      expect(ok).toBe(true);
+      const payload = tx.getLastUpdatePayload()!;
+      expect(payload.wildRoster).toHaveLength(2);
+      expect(payload['arena.battleStatus']).toBe('active');
+      expect(typeof payload.updatedAt).toBe('number');
+      assertNoUndefinedDeep(payload);
+    });
+
+    it('saveWildBatchToRoomTransaction short-circuits on empty batch and merges non-empty batch', async () => {
+      expect(await saveWildBatchToRoomTransaction('pika-4821', [])).toBe(true);
+      expect(firestoreMocks.runTransaction).not.toHaveBeenCalled();
+
+      const tx = setupTransactionDoc(
+        firestoreMocks.runTransaction,
+        makeTestRoomDoc(),
+      );
+      const wild = makeTestPokemon('wild-geodude', 'Geodude', {
+        speciesId: 'geodude',
+        isWild: true,
+      });
+      expect(await saveWildBatchToRoomTransaction(' pika-4821 ', [wild])).toBe(true);
+      expect(tx.getLastRef()?.id).toBe('PIKA-4821');
+      expect(tx.txUpdate).toHaveBeenCalledTimes(1);
+      expect(tx.getLastUpdatePayload()!.wildRoster).toHaveLength(2);
+    });
+  });
+
+  describe('sendWildToRoomArenaTransaction', () => {
+    it('returns false with zero writes when room does not exist', async () => {
+      const tx = setupMissingRoomTransaction(firestoreMocks.runTransaction);
+      const wild = makeTestPokemon('wild-onix', 'Onix', { isWild: true });
+      expect(
+        await sendWildToRoomArenaTransaction(' pika-4821 ', wild, 'Master Oak'),
+      ).toBe(false);
+      expect(tx.getLastRef()?.id).toBe('PIKA-4821');
+      expect(tx.txUpdate).not.toHaveBeenCalled();
+    });
+
+    it('merges wild pokemon, activates arena, and resets defender battle state', async () => {
+      const tx = setupTransactionDoc(
+        firestoreMocks.runTransaction,
+        makeTestRoomDoc(),
+      );
+      const wild = makeTestPokemon('wild-onix', 'Onix', { isWild: true });
+      expect(
+        await sendWildToRoomArenaTransaction('pika-4821', wild, 'Master Oak'),
+      ).toBe(true);
+      const payload = tx.getLastUpdatePayload()!;
+      expect(payload['arena.battleStatus']).toBe('active');
+      expect(payload['arena.defenderId']).toBe(makeCombatantRef('wild', 'wild-onix'));
+      expect(payload['arena.defenderActionNumber']).toBe(1);
+      expect(payload['arena.round']).toBe(1);
+      expect((payload.liveBattle as { lastActorName?: string }).lastActorName).toBe(
+        'Master Oak',
+      );
+      expect(typeof payload.updatedAt).toBe('number');
+      assertNoUndefinedDeep(payload);
+    });
+  });
+
+  describe('updateRoomTurnTrackerTransaction', () => {
+    it('does nothing when room does not exist', async () => {
+      const tx = setupMissingRoomTransaction(firestoreMocks.runTransaction);
+      await updateRoomTurnTrackerTransaction(' pika-4821 ', {
+        tracker: createDefaultTurnTracker(),
+      });
+      expect(tx.getLastRef()?.id).toBe('PIKA-4821');
+      expect(tx.txUpdate).not.toHaveBeenCalled();
+    });
+
+    it('writes tracker, activates battleStatus, clamps round/actions, clears pendingReactions, and appends log', async () => {
+      const tx = setupTransactionDoc(
+        firestoreMocks.runTransaction,
+        makeTestRoomDoc(),
+      );
+      const tracker = { ...createDefaultTurnTracker(), active: true };
+      await updateRoomTurnTrackerTransaction('pika-4821', {
+        tracker,
+        round: 0,
+        attackerId: 'plr_alice:starter-bulbasaur',
+        defenderId: 'wild:wild-rattata',
+        attackerActionNumber: 0,
+        defenderActionNumber: 2,
+        pendingReaction: null,
+        logEntry: { kind: 'info', text: 'Nuovo turno' },
+      });
+      expect(tx.txUpdate).toHaveBeenCalledTimes(1);
+      const payload = tx.getLastUpdatePayload()!;
+      expect(payload['arena.battleStatus']).toBe('active');
+      expect(payload['arena.round']).toBe(1);
+      expect(payload['arena.attackerActionNumber']).toBe(1);
+      expect(payload['arena.defenderActionNumber']).toBe(2);
+      expect(payload['arena.pendingReaction']).toBeNull();
+      expect(payload['arena.pendingReactions']).toEqual([]);
+      expect(Array.isArray(payload['arena.combatLog'])).toBe(true);
+      expect(typeof payload.updatedAt).toBe('number');
+      assertNoUndefinedDeep(payload);
+    });
+  });
+
+  describe('adjustRoomCombatantActionCountTransaction', () => {
+    it('returns null with zero writes when room does not exist', async () => {
+      const tx = setupMissingRoomTransaction(firestoreMocks.runTransaction);
+      expect(
+        await adjustRoomCombatantActionCountTransaction(
+          ' pika-4821 ',
+          'plr_alice:starter-bulbasaur',
+          { delta: 1 },
+        ),
+      ).toBeNull();
+      expect(tx.getLastRef()?.id).toBe('PIKA-4821');
+      expect(tx.txUpdate).not.toHaveBeenCalled();
+    });
+
+    it('adjusts action count via delta or count and updates matching attacker/defender action number', async () => {
+      const doc = makeTestRoomDoc();
+      doc.arena.turnTracker = {
+        ...createDefaultTurnTracker(),
+        active: true,
+        entries: [
+          {
+            refId: 'plr_alice:starter-bulbasaur',
+            displayName: 'Bulba Alice',
+            side: 'players',
+            baseInitiative: 5,
+            initiativeDie: 0,
+            initiativeTotal: 5,
+            actionsUsed: 0,
+            turnCompleted: false,
+          },
+        ],
+      };
+
+      const tx1 = setupTransactionDoc(firestoreMocks.runTransaction, doc);
+      const next1 = await adjustRoomCombatantActionCountTransaction(
+        'pika-4821',
+        'plr_alice:starter-bulbasaur',
+        { delta: 1 },
+      );
+      expect(next1?.entries[0].actionsUsed).toBe(1);
+      expect(tx1.getLastUpdatePayload()!['arena.attackerActionNumber']).toBe(2);
+      assertNoUndefinedDeep(tx1.getLastUpdatePayload());
+
+      const tx2 = setupTransactionDoc(firestoreMocks.runTransaction, doc);
+      const next2 = await adjustRoomCombatantActionCountTransaction(
+        'pika-4821',
+        'plr_alice:starter-bulbasaur',
+        { count: 2 },
+      );
+      expect(next2?.entries[0].actionsUsed).toBe(2);
+      expect(tx2.txUpdate).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('setRoomPendingReactionTransaction', () => {
+    it('does nothing when room does not exist', async () => {
+      const tx = setupMissingRoomTransaction(firestoreMocks.runTransaction);
+      await setRoomPendingReactionTransaction(' pika-4821 ', makeReactionPrompt());
+      expect(tx.getLastRef()?.id).toBe('PIKA-4821');
+      expect(tx.txUpdate).not.toHaveBeenCalled();
+    });
+
+    it('writes pendingReaction and optional logEntry with updatedAt', async () => {
+      const tx = setupTransactionDoc(
+        firestoreMocks.runTransaction,
+        makeTestRoomDoc(),
+      );
+      const prompt = makeReactionPrompt();
+      await setRoomPendingReactionTransaction('pika-4821', prompt, {
+        kind: 'info',
+        text: 'In attesa di reazione',
+      });
+      expect(tx.txUpdate).toHaveBeenCalledTimes(1);
+      const payload = tx.getLastUpdatePayload()!;
+      expect((payload['arena.pendingReaction'] as { id: string }).id).toBe(prompt.id);
+      expect(Array.isArray(payload['arena.combatLog'])).toBe(true);
+      expect(typeof payload.updatedAt).toBe('number');
+      assertNoUndefinedDeep(payload);
+    });
+  });
+
+  describe('commitRoomCombatHitResolutionTransaction', () => {
+    it('returns null with zero writes when room does not exist', async () => {
+      const tx = setupMissingRoomTransaction(firestoreMocks.runTransaction);
+      expect(
+        await commitRoomCombatHitResolutionTransaction(' pika-4821 ', {}),
+      ).toBeNull();
+      expect(tx.getLastRef()?.id).toBe('PIKA-4821');
+      expect(tx.txUpdate).not.toHaveBeenCalled();
+    });
+
+    it('commits combat hit resolution and writes updatedAt without undefined', async () => {
+      const doc = makeTestRoomDoc();
+      const damagedWild = { ...doc.wildRoster[0], currentHp: 2 };
+      const tx = setupTransactionDoc(firestoreMocks.runTransaction, doc);
+
+      const res = await commitRoomCombatHitResolutionTransaction('pika-4821', {
+        defenderPokemon: damagedWild,
+        weather: 'sunny',
+        clearPendingReaction: true,
+      });
+      expect(res).not.toBeNull();
+      expect(res?.nextWeather).toBe('sunny');
+      expect(tx.txUpdate).toHaveBeenCalledTimes(1);
+      const payload = tx.getLastUpdatePayload()!;
+      expect(typeof payload.updatedAt).toBe('number');
+      assertNoUndefinedDeep(payload);
+    });
+  });
+
+  describe('entry ability prompt transactions', () => {
+    it('enqueueRoomEntryAbilityPromptsTransaction handles missing room and enqueues prompts', async () => {
+      const missingTx = setupMissingRoomTransaction(firestoreMocks.runTransaction);
+      expect(
+        await enqueueRoomEntryAbilityPromptsTransaction(
+          ' pika-4821 ',
+          makeEntryPrompt(),
+        ),
+      ).toEqual([]);
+      expect(missingTx.getLastRef()?.id).toBe('PIKA-4821');
+      expect(missingTx.txUpdate).not.toHaveBeenCalled();
+
+      const tx = setupTransactionDoc(
+        firestoreMocks.runTransaction,
+        makeTestRoomDoc(),
+      );
+      const queue = await enqueueRoomEntryAbilityPromptsTransaction(
+        'pika-4821',
+        makeEntryPrompt(),
+      );
+      expect(queue).toHaveLength(1);
+      expect(tx.txUpdate).toHaveBeenCalledTimes(1);
+      assertNoUndefinedDeep(tx.getLastUpdatePayload());
+    });
+
+    it('dismissRoomEntryAbilityPromptTransaction handles missing room and dismisses prompt by id', async () => {
+      const missingTx = setupMissingRoomTransaction(firestoreMocks.runTransaction);
+      expect(
+        await dismissRoomEntryAbilityPromptTransaction(' pika-4821 ', 'entry-1'),
+      ).toEqual([]);
+      expect(missingTx.getLastRef()?.id).toBe('PIKA-4821');
+      expect(missingTx.txUpdate).not.toHaveBeenCalled();
+
+      const doc = makeTestRoomDoc();
+      doc.arena.pendingEntryAbilities = [makeEntryPrompt()];
+      const tx = setupTransactionDoc(firestoreMocks.runTransaction, doc);
+
+      const queue = await dismissRoomEntryAbilityPromptTransaction(
+        'pika-4821',
+        'entry-1',
+      );
+      expect(queue).toEqual([]);
+      expect(tx.txUpdate).toHaveBeenCalledTimes(1);
+      assertNoUndefinedDeep(tx.getLastUpdatePayload());
+    });
+
+    it('applyRoomEntryAbilityPromptTransaction handles missing room, not-found guard, and valid application', async () => {
+      const missingTx = setupMissingRoomTransaction(firestoreMocks.runTransaction);
+      expect(
+        await applyRoomEntryAbilityPromptTransaction(' pika-4821 ', 'entry-1'),
+      ).toBeNull();
+      expect(missingTx.getLastRef()?.id).toBe('PIKA-4821');
+      expect(missingTx.txUpdate).not.toHaveBeenCalled();
+
+      const guardTx = setupTransactionDoc(
+        firestoreMocks.runTransaction,
+        makeTestRoomDoc(),
+      );
+      const guardRes = await applyRoomEntryAbilityPromptTransaction(
+        'pika-4821',
+        'unknown-prompt',
+      );
+      expect(guardRes?.applied).toBe(false);
+      expect(guardTx.txUpdate).not.toHaveBeenCalled();
+
+      const doc = makeTestRoomDoc();
+      doc.arena.pendingEntryAbilities = [makeEntryPrompt()];
+      const tx = setupTransactionDoc(firestoreMocks.runTransaction, doc);
+
+      const appliedRes = await applyRoomEntryAbilityPromptTransaction(
+        'pika-4821',
+        'entry-1',
+      );
+      expect(appliedRes?.applied).toBe(true);
+      expect(tx.txUpdate).toHaveBeenCalledTimes(1);
+      assertNoUndefinedDeep(tx.getLastUpdatePayload());
+    });
+  });
+
+  describe('deployRoomNpcReplacementTransaction', () => {
+    it('returns missing-room error with zero writes when room does not exist', async () => {
+      const tx = setupMissingRoomTransaction(firestoreMocks.runTransaction);
+      const res = await deployRoomNpcReplacementTransaction(' pika-4821 ', {
+        npcTrainerId: 'npc-1',
+        nextPokemonId: 'npc-1-p1',
+        slot: 'defender',
+      });
+      expect(res).toEqual({ ok: false, reason: 'Stanza non trovata.' });
+      expect(tx.getLastRef()?.id).toBe('PIKA-4821');
+      expect(tx.txUpdate).not.toHaveBeenCalled();
+    });
+
+    it('deploys NPC replacement and aborts when NPC trainer is missing', async () => {
+      const guardTx = setupTransactionDoc(
+        firestoreMocks.runTransaction,
+        makeTestRoomDoc({ npcRoster: [] }),
+      );
+      const guardRes = await deployRoomNpcReplacementTransaction('pika-4821', {
+        npcTrainerId: 'npc-missing',
+        nextPokemonId: 'npc-missing-p1',
+        slot: 'defender',
+      });
+      expect(guardRes.ok).toBe(false);
+      expect(guardTx.txUpdate).not.toHaveBeenCalled();
+
+      const npc = makeTestNpcTrainer('npc-1', 'Gary');
+      const tx = setupTransactionDoc(
+        firestoreMocks.runTransaction,
+        makeTestRoomDoc({ npcRoster: [npc] }),
+      );
+      const res = await deployRoomNpcReplacementTransaction('pika-4821', {
+        npcTrainerId: 'npc-1',
+        nextPokemonId: 'npc-1-p1',
+        slot: 'defender',
+      });
+      expect(res.ok).toBe(true);
+      expect(res.nextPokemon?.instanceId).toBe('npc-1-p1');
+      expect(tx.txUpdate).toHaveBeenCalledTimes(1);
+      assertNoUndefinedDeep(tx.getLastUpdatePayload());
+    });
+  });
+
+  describe('completeRoomBattleWithRewardsTransaction', () => {
+    it('returns null with zero writes when room does not exist', async () => {
+      const tx = setupMissingRoomTransaction(firestoreMocks.runTransaction);
+      expect(
+        await completeRoomBattleWithRewardsTransaction(' pika-4821 ', {
+          grantRewards: true,
+          moneyDelta: 200,
+          cleanArena: true,
+        }),
+      ).toBeNull();
+      expect(tx.getLastRef()?.id).toBe('PIKA-4821');
+      expect(tx.txUpdate).not.toHaveBeenCalled();
+    });
+
+    it('grants battle rewards, cleans arena, and writes updatedAt', async () => {
+      const tx = setupTransactionDoc(
+        firestoreMocks.runTransaction,
+        makeTestRoomDoc(),
+      );
+      const res = await completeRoomBattleWithRewardsTransaction('pika-4821', {
+        grantRewards: true,
+        moneyDelta: 300,
+        trainingPointsDelta: 1,
+        grantVictory: true,
+        targetPlayerIds: ['plr_alice'],
+        participantPokemonIds: ['starter-bulbasaur'],
+        cleanArena: true,
+        logMessage: 'Vittoria!',
+      });
+      expect(res).not.toBeNull();
+      expect(res?.affectedPlayerIds).toContain('plr_alice');
+      expect(tx.txUpdate).toHaveBeenCalledTimes(1);
+      const payload = tx.getLastUpdatePayload()!;
+      expect(typeof payload.updatedAt).toBe('number');
+      assertNoUndefinedDeep(payload);
+    });
+  });
+
+  describe('multi-reaction batch transactions', () => {
+    it('setRoomPendingReactionsTransaction handles missing room and writes batch', async () => {
+      const missingTx = setupMissingRoomTransaction(firestoreMocks.runTransaction);
+      expect(
+        await setRoomPendingReactionsTransaction(' pika-4821 ', [
+          makeReactionPrompt(),
+        ]),
+      ).toBeNull();
+      expect(missingTx.getLastRef()?.id).toBe('PIKA-4821');
+      expect(missingTx.txUpdate).not.toHaveBeenCalled();
+
+      const tx = setupTransactionDoc(
+        firestoreMocks.runTransaction,
+        makeTestRoomDoc(),
+      );
+      const p1 = makeReactionPrompt({ id: 'rx-1', batchId: 'batch-1' });
+      const arena = await setRoomPendingReactionsTransaction(
+        'pika-4821',
+        [p1],
+        { kind: 'info', text: 'Reazioni 2v2' },
+      );
+      expect(arena?.pendingReactions).toHaveLength(1);
+      expect(tx.txUpdate).toHaveBeenCalledTimes(1);
+      assertNoUndefinedDeep(tx.getLastUpdatePayload());
+    });
+
+    it('resolveRoomPendingReactionByIdTransaction handles missing room, guard, and valid resolution', async () => {
+      const missingTx = setupMissingRoomTransaction(firestoreMocks.runTransaction);
+      expect(
+        await resolveRoomPendingReactionByIdTransaction(' pika-4821 ', {
+          promptId: 'rx-1',
+          choice: 'dodge',
+        }),
+      ).toBeNull();
+      expect(missingTx.getLastRef()?.id).toBe('PIKA-4821');
+      expect(missingTx.txUpdate).not.toHaveBeenCalled();
+
+      const guardTx = setupTransactionDoc(
+        firestoreMocks.runTransaction,
+        makeTestRoomDoc(),
+      );
+      const guardRes = await resolveRoomPendingReactionByIdTransaction(
+        'pika-4821',
+        { promptId: 'nonexistent', choice: 'dodge' },
+      );
+      expect(guardRes?.updated).toBe(false);
+      expect(guardTx.txUpdate).not.toHaveBeenCalled();
+
+      const doc = makeTestRoomDoc();
+      const prompt = makeReactionPrompt({ id: 'rx-1', batchId: 'batch-1' });
+      doc.arena.pendingReactions = [prompt];
+      const tx = setupTransactionDoc(firestoreMocks.runTransaction, doc);
+
+      const res = await resolveRoomPendingReactionByIdTransaction('pika-4821', {
+        promptId: 'rx-1',
+        choice: 'dodge',
+        reactionSuccesses: 2,
+      });
+      expect(res?.updated).toBe(true);
+      expect(res?.prompt?.status).toBe('resolved');
+      expect(tx.txUpdate).toHaveBeenCalledTimes(1);
+      assertNoUndefinedDeep(tx.getLastUpdatePayload());
+    });
+
+    it('clearRoomPendingReactionsTransaction handles missing room and clears batch', async () => {
+      const missingTx = setupMissingRoomTransaction(firestoreMocks.runTransaction);
+      expect(
+        await clearRoomPendingReactionsTransaction(' pika-4821 ', 'batch-1'),
+      ).toBeNull();
+      expect(missingTx.getLastRef()?.id).toBe('PIKA-4821');
+      expect(missingTx.txUpdate).not.toHaveBeenCalled();
+
+      const doc = makeTestRoomDoc();
+      doc.arena.pendingReactions = [
+        makeReactionPrompt({ id: 'rx-1', batchId: 'batch-1' }),
+      ];
+      const tx = setupTransactionDoc(firestoreMocks.runTransaction, doc);
+
+      const arena = await clearRoomPendingReactionsTransaction(
+        'pika-4821',
+        'batch-1',
+        { kind: 'info', text: 'Batch chiuso' },
+      );
+      expect(arena?.pendingReactions).toEqual([]);
+      expect(tx.txUpdate).toHaveBeenCalledTimes(1);
+      assertNoUndefinedDeep(tx.getLastUpdatePayload());
+    });
+  });
+
+  describe('2v2 / horde formation, multi-target hit, and multi-KO replacement transactions', () => {
+    it('setRoomBattleFormationTransaction handles missing room and writes formation', async () => {
+      const missingTx = setupMissingRoomTransaction(firestoreMocks.runTransaction);
+      expect(
+        await setRoomBattleFormationTransaction(' pika-4821 ', {
+          allySideIds: ['plr_alice:starter-bulbasaur'],
+          foeSideIds: ['wild:wild-rattata'],
+          battleFormat: '2v2',
+        }),
+      ).toBeNull();
+      expect(missingTx.getLastRef()?.id).toBe('PIKA-4821');
+      expect(missingTx.txUpdate).not.toHaveBeenCalled();
+
+      const tx = setupTransactionDoc(
+        firestoreMocks.runTransaction,
+        makeTestRoomDoc(),
+      );
+      const arena = await setRoomBattleFormationTransaction('pika-4821', {
+        allySideIds: ['plr_alice:starter-bulbasaur', 'plr_bob:bob-squirtle'],
+        foeSideIds: ['wild:wild-rattata'],
+        battleFormat: '2v2',
+      });
+      expect(arena?.battlefield?.battleFormat).toBe('2v2');
+      expect(arena?.battlefield?.allySideIds).toEqual([
+        'plr_alice:starter-bulbasaur',
+        'plr_bob:bob-squirtle',
+      ]);
+      expect(tx.txUpdate).toHaveBeenCalledTimes(1);
+      assertNoUndefinedDeep(tx.getLastUpdatePayload());
+    });
+
+    it('commitRoomMultiTargetCombatHitTransaction handles missing room and commits target hits', async () => {
+      const missingTx = setupMissingRoomTransaction(firestoreMocks.runTransaction);
+      expect(
+        await commitRoomMultiTargetCombatHitTransaction(' pika-4821 ', {
+          attackerRefId: 'plr_alice:starter-bulbasaur',
+          targetResolutions: [],
+          logEntries: [],
+        }),
+      ).toBeNull();
+      expect(missingTx.getLastRef()?.id).toBe('PIKA-4821');
+      expect(missingTx.txUpdate).not.toHaveBeenCalled();
+
+      const doc = makeTestRoomDoc();
+      const tx = setupTransactionDoc(firestoreMocks.runTransaction, doc);
+      const res = await commitRoomMultiTargetCombatHitTransaction('pika-4821', {
+        attackerRefId: 'plr_alice:starter-bulbasaur',
+        targetResolutions: [
+          {
+            targetRefId: 'wild:wild-rattata',
+            damageDealt: 2,
+            koTriggered: false,
+            updatedPokemon: { ...doc.wildRoster[0], currentHp: 2 },
+          },
+        ],
+        logEntries: [
+          {
+            id: 'mt-1',
+            timestamp: '12:00:00',
+            round: 1,
+            kind: 'damage',
+            text: 'Surf colpisce!',
+          },
+        ],
+      });
+      expect(res?.updatedTargets).toHaveLength(1);
+      expect(tx.txUpdate).toHaveBeenCalledTimes(1);
+      assertNoUndefinedDeep(tx.getLastUpdatePayload());
+    });
+
+    it('deployRoomMultiKoReplacementsTransaction handles missing room and deploys replacements', async () => {
+      const missingTx = setupMissingRoomTransaction(firestoreMocks.runTransaction);
+      expect(
+        await deployRoomMultiKoReplacementsTransaction(' pika-4821 ', {
+          replacements: [],
+        }),
+      ).toBeNull();
+      expect(missingTx.getLastRef()?.id).toBe('PIKA-4821');
+      expect(missingTx.txUpdate).not.toHaveBeenCalled();
+
+      const doc = makeTestRoomDoc();
+      doc.arena.battlefield = {
+        terrain: 'none',
+        attackerHazards: [],
+        defenderHazards: [],
+        attackerScreens: [],
+        defenderScreens: [],
+        allySideIds: ['plr_alice:starter-bulbasaur'],
+        foeSideIds: ['wild:wild-rattata'],
+      };
+      const tx = setupTransactionDoc(firestoreMocks.runTransaction, doc);
+      const res = await deployRoomMultiKoReplacementsTransaction('pika-4821', {
+        replacements: [
+          {
+            side: 'ally',
+            replacedRefId: 'plr_alice:starter-bulbasaur',
+            replacementRefId: 'plr_alice:alice-pikachu',
+            replacementDisplayName: 'Pika Alice',
+            replacementBaseInitiative: 6,
+            updatedReplacementPokemon: doc.players.plr_alice.team[1],
+          },
+        ],
+      });
+      expect(res?.nextArena.battlefield?.allySideIds).toContain(
+        'plr_alice:alice-pikachu',
+      );
+      expect(tx.txUpdate).toHaveBeenCalledTimes(1);
+      assertNoUndefinedDeep(tx.getLastUpdatePayload());
+    });
+  });
+
+  describe('applyRoomBatonPassSwitchTransaction', () => {
+    it('returns null with zero writes when room or either pokemon does not exist', async () => {
+      const missingTx = setupMissingRoomTransaction(firestoreMocks.runTransaction);
+      expect(
+        await applyRoomBatonPassSwitchTransaction(' pika-4821 ', {
+          side: 'attacker',
+          outgoingPokemonId: 'starter-bulbasaur',
+          incomingPokemonId: 'alice-pikachu',
+          incomingRefId: 'plr_alice:alice-pikachu',
+        }),
+      ).toBeNull();
+      expect(missingTx.getLastRef()?.id).toBe('PIKA-4821');
+      expect(missingTx.txUpdate).not.toHaveBeenCalled();
+
+      const guardTx = setupTransactionDoc(
+        firestoreMocks.runTransaction,
+        makeTestRoomDoc(),
+      );
+      expect(
+        await applyRoomBatonPassSwitchTransaction('pika-4821', {
+          side: 'attacker',
+          outgoingPokemonId: 'starter-bulbasaur',
+          incomingPokemonId: 'missing-incoming',
+          incomingRefId: 'plr_alice:missing-incoming',
+        }),
+      ).toBeNull();
+      expect(guardTx.txUpdate).not.toHaveBeenCalled();
+    });
+
+    it('switches active pokemon on side, transfers baton pass boosts, and writes updatedAt', async () => {
+      const doc = makeTestRoomDoc();
+      doc.arena.attackerModifiers = { strength: 2 };
+      const tx = setupTransactionDoc(firestoreMocks.runTransaction, doc);
+
+      const res = await applyRoomBatonPassSwitchTransaction('pika-4821', {
+        side: 'attacker',
+        outgoingPokemonId: 'starter-bulbasaur',
+        incomingPokemonId: 'alice-pikachu',
+        incomingRefId: 'plr_alice:alice-pikachu',
+        batonPassPayload: {
+          statModifiers: { strength: 2 },
+          summaryNotesIt: ['Forza +2'],
+        },
+      });
+      expect(res).not.toBeNull();
+      expect(res?.nextArena.attackerId).toBe('plr_alice:alice-pikachu');
+      expect(res?.updatedOutgoing.instanceId).toBe('starter-bulbasaur');
+      expect(res?.updatedIncoming.instanceId).toBe('alice-pikachu');
+      expect(tx.txUpdate).toHaveBeenCalledTimes(1);
+      const payload = tx.getLastUpdatePayload()!;
+      expect(typeof payload.updatedAt).toBe('number');
+      assertNoUndefinedDeep(payload);
+    });
+  });
+
+  describe('recordRoomBallFetchTransaction', () => {
+    it('returns null with zero writes when room does not exist', async () => {
+      const tx = setupMissingRoomTransaction(firestoreMocks.runTransaction);
+      expect(
+        await recordRoomBallFetchTransaction(
+          ' pika-4821 ',
+          'plr_alice:starter-bulbasaur',
+        ),
+      ).toBeNull();
+      expect(tx.getLastRef()?.id).toBe('PIKA-4821');
+      expect(tx.txUpdate).not.toHaveBeenCalled();
+    });
+
+    it('records ball fetch usage in arena and writes updatedAt', async () => {
+      const tx = setupTransactionDoc(
+        firestoreMocks.runTransaction,
+        makeTestRoomDoc(),
+      );
+      const nextArena = await recordRoomBallFetchTransaction(
+        'pika-4821',
+        'plr_alice:starter-bulbasaur',
+      );
+      expect(nextArena).not.toBeNull();
+      expect(tx.txUpdate).toHaveBeenCalledTimes(1);
+      const payload = tx.getLastUpdatePayload()!;
+      expect(typeof payload.updatedAt).toBe('number');
+      assertNoUndefinedDeep(payload);
+    });
+  });
+
+  describe('updateRoomBattlefieldTransaction', () => {
+    it('does nothing when room does not exist', async () => {
+      const tx = setupMissingRoomTransaction(firestoreMocks.runTransaction);
+      await updateRoomBattlefieldTransaction(' pika-4821 ', {
+        terrain: 'electric',
+      });
+      expect(tx.getLastRef()?.id).toBe('PIKA-4821');
+      expect(tx.txUpdate).not.toHaveBeenCalled();
+    });
+
+    it('merges battlefield patch, normalizes it, and writes updatedAt', async () => {
+      const tx = setupTransactionDoc(
+        firestoreMocks.runTransaction,
+        makeTestRoomDoc(),
+      );
+      await updateRoomBattlefieldTransaction('pika-4821', {
+        terrain: 'grassy',
+        trickRoomActive: true,
+      });
+      expect(tx.txUpdate).toHaveBeenCalledTimes(1);
+      const payload = tx.getLastUpdatePayload()!;
+      expect(
+        (payload['arena.battlefield'] as { terrain: string; trickRoomActive?: boolean })
+          .terrain,
+      ).toBe('grassy');
+      expect(typeof payload.updatedAt).toBe('number');
+      assertNoUndefinedDeep(payload);
+    });
+  });
+
+  describe('removeRoomNpcTrainerTransaction', () => {
+    it('returns false with zero writes when room does not exist', async () => {
+      const tx = setupMissingRoomTransaction(firestoreMocks.runTransaction);
+      expect(await removeRoomNpcTrainerTransaction(' pika-4821 ', 'npc-1')).toBe(
+        false,
+      );
+      expect(tx.getLastRef()?.id).toBe('PIKA-4821');
+      expect(tx.txUpdate).not.toHaveBeenCalled();
+    });
+
+    it('removes NPC from npcRoster and clears activeNpcTrainerId only when matching', async () => {
+      const npc1 = makeTestNpcTrainer('npc-1', 'Gary');
+      const npc2 = makeTestNpcTrainer('npc-2', 'Misty');
+
+      const docActive = makeTestRoomDoc({ npcRoster: [npc1, npc2] });
+      docActive.arena.activeNpcTrainerId = 'npc-1';
+      const tx1 = setupTransactionDoc(firestoreMocks.runTransaction, docActive);
+      expect(await removeRoomNpcTrainerTransaction('pika-4821', 'npc-1')).toBe(true);
+      const payload1 = tx1.getLastUpdatePayload()!;
+      expect(payload1.npcRoster).toHaveLength(1);
+      expect(payload1['arena.activeNpcTrainerId']).toBeNull();
+      expect(typeof payload1.updatedAt).toBe('number');
+      assertNoUndefinedDeep(payload1);
+
+      const docInactive = makeTestRoomDoc({ npcRoster: [npc1, npc2] });
+      docInactive.arena.activeNpcTrainerId = 'npc-2';
+      const tx2 = setupTransactionDoc(firestoreMocks.runTransaction, docInactive);
+      expect(await removeRoomNpcTrainerTransaction('pika-4821', 'npc-1')).toBe(true);
+      expect('arena.activeNpcTrainerId' in tx2.getLastUpdatePayload()!).toBe(false);
+    });
+  });
+});
