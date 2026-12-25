@@ -1,12 +1,30 @@
-import { Crown, Shield, Swords, Users } from 'lucide-react';
+import { BellRing, CheckCircle2, Crown, Shield, Swords, Users, X } from 'lucide-react';
 import battleSketchImg from '../../assets/corebook/sketches/battle.webp';
-import type { BattleFormat } from '../../types';
+import type {
+  BattleFormat,
+  MasterArenaReactionRequest,
+  MasterSwitchPokemonRequest,
+  PokemonInstance,
+} from '../../types';
+import {
+  ARENA_REACTION_LABELS,
+  SWITCH_POKEMON_LABELS,
+  formatDisplayName,
+} from '../playerArena/helpers';
 
 export interface ArenaIdleScreenProps {
   isLive: boolean;
   isMaster: boolean;
   onStartBattle: (format: BattleFormat) => void | Promise<void>;
   starting?: boolean;
+  pendingMasterRequest?:
+    | MasterArenaReactionRequest
+    | MasterSwitchPokemonRequest
+    | null;
+  onCompleteMasterRequest?: (outcome: string) => void;
+  onDismissMasterRequest?: () => void;
+  trainerName?: string;
+  ownTeam?: Array<{ refId: string; pokemon: PokemonInstance }>;
 }
 
 export function ArenaIdleScreen({
@@ -14,43 +32,184 @@ export function ArenaIdleScreen({
   isMaster,
   onStartBattle,
   starting = false,
+  pendingMasterRequest = null,
+  onCompleteMasterRequest,
+  onDismissMasterRequest,
+  trainerName,
+  ownTeam = [],
 }: ArenaIdleScreenProps) {
   const isLivePlayer = isLive && !isMaster;
 
+  const masterReqLabel = pendingMasterRequest
+    ? pendingMasterRequest.kind === 'arena_reaction'
+      ? ARENA_REACTION_LABELS[pendingMasterRequest.reaction]
+      : SWITCH_POKEMON_LABELS[pendingMasterRequest.action]
+    : null;
+
+  const availableTeam = ownTeam.filter((entry) => entry.pokemon.currentHp > 0);
+  const firstAvailablePokemon = availableTeam[0] ?? ownTeam[0] ?? null;
+  const reactionActorName = pendingMasterRequest
+    ? pendingMasterRequest.subject === 'trainer'
+      ? trainerName?.trim() || 'Allenatore'
+      : firstAvailablePokemon
+        ? formatDisplayName(firstAvailablePokemon.pokemon.nickname)
+        : null
+    : null;
+
+  const masterRequestCard = pendingMasterRequest && masterReqLabel && (
+    <section
+      role="region"
+      aria-label="Richiesta del Master in Arena"
+      className={`pr-card-editorial mx-auto border-2 border-[var(--pr-accent-gold)]/65 ${
+        isLivePlayer ? 'max-w-2xl' : 'max-w-3xl'
+      }`}
+    >
+      <div className="p-3.5 text-left text-xs text-[var(--pr-text)]">
+        <div className="flex items-start justify-between gap-2">
+          <div className="flex min-w-0 items-start gap-2">
+            <BellRing
+              className="mt-0.5 h-4 w-4 shrink-0 text-[var(--pr-accent-gold)]"
+              aria-hidden="true"
+            />
+            <div className="min-w-0">
+              <p className="font-display text-sm font-bold text-[var(--pr-accent-gold)]">
+                Richiesta del Master — {masterReqLabel} (
+                {pendingMasterRequest.subject === 'trainer'
+                  ? 'Allenatore'
+                  : 'Pokémon'}
+                )
+              </p>
+              {pendingMasterRequest.reason.trim() && (
+                <p className="mt-0.5 text-[var(--pr-text)]">
+                  {pendingMasterRequest.reason.trim()}
+                </p>
+              )}
+            </div>
+          </div>
+          {onDismissMasterRequest && (
+            <button
+              type="button"
+              onClick={onDismissMasterRequest}
+              aria-label="Chiudi richiesta del Master"
+              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]"
+            >
+              <X className="h-4 w-4" aria-hidden="true" />
+            </button>
+          )}
+        </div>
+
+        {pendingMasterRequest.kind === 'arena_reaction' && (
+          <div className="mt-2.5 space-y-2">
+            <p className="text-[11px] leading-relaxed text-[var(--pr-text-muted)]">
+              L&apos;Arena è in attesa: i tiri completi di combattimento non
+              sono disponibili finché il Master non avvia una battaglia.
+            </p>
+            {onCompleteMasterRequest && (
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    onCompleteMasterRequest(
+                      `${masterReqLabel} eseguita${
+                        reactionActorName ? ` (${reactionActorName})` : ''
+                      }`,
+                    )
+                  }
+                  className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-[var(--pr-accent-emerald)] px-3.5 text-xs font-extrabold text-[var(--pr-on-emerald)] transition-opacity hover:opacity-90"
+                >
+                  <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                  Conferma {masterReqLabel}
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+
+        {pendingMasterRequest.kind === 'switch_pokemon' && (
+          <div className="mt-2.5 space-y-2">
+            {availableTeam.length > 0 ? (
+              <>
+                <p className="text-[11px] leading-relaxed text-[var(--pr-text-muted)]">
+                  Scegli un Pokémon disponibile in squadra per completare la
+                  richiesta del Master.
+                </p>
+                <div className="flex flex-wrap items-center gap-2">
+                  {availableTeam.map((entry) => {
+                    const displayName = formatDisplayName(
+                      entry.pokemon.nickname,
+                    );
+                    return (
+                      <button
+                        key={entry.refId}
+                        type="button"
+                        disabled={!onCompleteMasterRequest}
+                        onClick={() =>
+                          onCompleteMasterRequest?.(
+                            `${masterReqLabel}: ${displayName}`,
+                          )
+                        }
+                        className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-[var(--pr-accent-emerald)]/55 bg-[var(--pr-accent-emerald)]/14 px-3 text-xs font-bold text-[var(--pr-accent-emerald)] transition-colors hover:bg-[var(--pr-accent-emerald)]/22 disabled:cursor-not-allowed disabled:opacity-45"
+                      >
+                        <CheckCircle2
+                          className="h-3.5 w-3.5 shrink-0"
+                          aria-hidden="true"
+                        />
+                        <span>{displayName}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </>
+            ) : (
+              <p className="text-[11px] leading-relaxed text-[var(--pr-text-muted)]">
+                Nessun Pokémon disponibile (non KO) in squadra al momento.
+              </p>
+            )}
+          </div>
+        )}
+      </div>
+    </section>
+  );
+
   if (isLivePlayer) {
     return (
-      <section
-        role="region"
-        aria-label="Stato Arena"
-        className="pr-card-editorial pr-sketch-container pr-paper-surface mx-auto max-w-2xl p-6 text-center sm:p-8"
-      >
-        <img
-          src={battleSketchImg}
-          alt=""
-          aria-hidden="true"
-          className="pr-sketch-watermark pr-sketch-subtle right-2 top-1/2 w-56 -translate-y-1/2 object-contain"
-        />
-        <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] text-[var(--pr-text-muted)]">
-          <Swords className="h-6 w-6" aria-hidden="true" />
-        </div>
-        <h2 className="font-display mt-4 text-lg font-extrabold text-[var(--pr-text)] sm:text-xl">
-          Nessuna battaglia in corso
-        </h2>
-        <p className="mx-auto mt-2 max-w-md text-sm leading-relaxed text-[var(--pr-text-muted)]">
-          In attesa che il Master avvii uno scontro in Arena. Appena inizierà una
-          lotta, vedrai il pallino rosso pulsante sul tab Arena e il campo si
-          aprirà automaticamente.
-        </p>
-      </section>
+      <div className="space-y-4">
+        {masterRequestCard}
+        <section
+          role="region"
+          aria-label="Stato Arena"
+          className="pr-card-editorial pr-sketch-container pr-paper-surface mx-auto max-w-2xl p-6 text-center sm:p-8"
+        >
+          <img
+            src={battleSketchImg}
+            alt=""
+            aria-hidden="true"
+            className="pr-sketch-watermark pr-sketch-subtle right-2 top-1/2 w-56 -translate-y-1/2 object-contain"
+          />
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] text-[var(--pr-text-muted)]">
+            <Swords className="h-6 w-6" aria-hidden="true" />
+          </div>
+          <h2 className="font-display mt-4 text-lg font-extrabold text-[var(--pr-text)] sm:text-xl">
+            Nessuna battaglia in corso
+          </h2>
+          <p className="mx-auto mt-2 max-w-md text-sm leading-relaxed text-[var(--pr-text-muted)]">
+            In attesa che il Master avvii uno scontro in Arena. Appena inizierà
+            una lotta, vedrai il pallino rosso pulsante sul tab Arena e il campo
+            si aprirà automaticamente.
+          </p>
+        </section>
+      </div>
     );
   }
 
   return (
-    <section
-      role="region"
-      aria-label="Avvio rapido Arena"
-      className="pr-card-editorial pr-sketch-container pr-paper-surface mx-auto max-w-3xl p-5 sm:p-6"
-    >
+    <div className="space-y-4">
+      {masterRequestCard}
+      <section
+        role="region"
+        aria-label="Avvio rapido Arena"
+        className="pr-card-editorial pr-sketch-container pr-paper-surface mx-auto max-w-3xl p-5 sm:p-6"
+      >
       <img
         src={battleSketchImg}
         alt=""
@@ -155,6 +314,7 @@ export function ArenaIdleScreen({
           I giocatori vedranno automaticamente la battaglia appena la avvii.
         </p>
       )}
-    </section>
+      </section>
+    </div>
   );
 }

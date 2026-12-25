@@ -7,6 +7,7 @@ import type { MasterTabCtx } from './useMasterTabController';
 
 export type ToolkitRequestsPanelProps = Pick<
   MasterTabCtx,
+  | 'activeArena'
   | 'activeMasterRequest'
   | 'activeRequestTargetCount'
   | 'data'
@@ -41,6 +42,7 @@ export type ToolkitRequestsPanelProps = Pick<
 >;
 
 export function ToolkitRequestsPanel({
+  activeArena,
   activeMasterRequest,
   activeRequestTargetCount,
   data,
@@ -73,6 +75,8 @@ export function ToolkitRequestsPanel({
   toggleReqTarget,
   validReqTargetIds,
 }: ToolkitRequestsPanelProps) {
+  const isArenaIdle = (activeArena?.battleStatus ?? 'idle') === 'idle';
+
   return (
     <>
       {/* Blocco 2A (alpha-1.2.S): Richiedi Azione / Tiro (1-clic con preset rapidi) */}
@@ -369,6 +373,12 @@ export function ToolkitRequestsPanel({
             <div className="font-bold text-[var(--pr-accent-crimson)]">
               2. Reazione / Azione in Arena
             </div>
+            {isArenaIdle && (
+              <p className="text-[11px] leading-snug text-[var(--pr-text-muted)]">
+                Arena in attesa: il giocatore potrà confermare dalla schermata
+                di attesa senza avviare la lotta.
+              </p>
+            )}
             <div className="grid grid-cols-2 gap-1.5">
               {(Object.keys(ARENA_REACTION_LABELS) as ArenaReactionKind[]).map(
                 (reaction) => (
@@ -451,6 +461,12 @@ export function ToolkitRequestsPanel({
             <div className="font-bold text-[var(--pr-accent-sky)]">
               4. Cambio / Schieramento Pokémon
             </div>
+            {isArenaIdle && (
+              <p className="text-[11px] leading-snug text-[var(--pr-text-muted)]">
+                Arena in attesa: il giocatore potrà scegliere un Pokémon dalla
+                schermata di attesa senza avviare la lotta.
+              </p>
+            )}
             <div className="grid grid-cols-2 gap-1.5">
               {(Object.keys(SWITCH_POKEMON_LABELS) as MasterSwitchKind[]).map(
                 (action) => (
