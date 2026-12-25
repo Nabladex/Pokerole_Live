@@ -12,11 +12,13 @@ import {
   calculateDerivedStats,
   createPokemonFromSpecies,
   findEvolutionCandidates,
+  findPreEvolutionSpecies,
   getEffectiveAttributeMax,
   getEffectiveAttributeMin,
   getEvolutionReadiness,
   getInventoryCount,
   getLearnableMovesForRank,
+  getLearnsetMoveTpCost,
   getNextRank,
   getRankIndex,
   getRetrainTpCost,
@@ -31,6 +33,7 @@ import {
   runCampRest,
   type EvolutionReadinessResult,
   type RankUpResult,
+  type TrainerTrainingAttributeKey,
 } from '../../engine';
 import type { GameData } from '../../hooks/useGameData';
 import {
@@ -52,6 +55,7 @@ import type {
   RankId,
   SocialAttributeKey,
   StatusAilmentId,
+  TrainerSkillKey,
 } from '../../types';
 
 import { normalizeEvolutionItemKey, resolveTargetEvolutionItemStatus } from './helpers';
@@ -259,6 +263,12 @@ export function useTeamTabController(data: GameData) {
   const [evolveTpCostDraft, setEvolveTpCostDraft] = useState<string>('30');
   const [trainAttr, setTrainAttr] = useState<PhysicalAttributeKey>('strength');
   const [trainSkill, setTrainSkill] = useState<PokemonSkillKey>('athletic');
+  const [trainDifficulty, setTrainDifficulty] = useState<number>(2);
+  const [trainTrainerAttr, setTrainTrainerAttr] =
+    useState<TrainerTrainingAttributeKey>('clever');
+  const [trainTrainerSkill, setTrainTrainerSkill] = useState<
+    TrainerSkillKey | 'none'
+  >('empathy');
   const [daycareDays, setDaycareDays] = useState<number>(1);
   const [daycareDaysDraft, setDaycareDaysDraft] = useState<string>('1');
   const [consumeCampFood, setConsumeCampFood] = useState<boolean>(true);
@@ -321,6 +331,11 @@ export function useTeamTabController(data: GameData) {
   const [vitaminBusy, setVitaminBusy] = useState<boolean>(false);
   const [masterVitaminOverride, setMasterVitaminOverride] =
     useState<boolean>(false);
+  const [masterMoveOverride, setMasterMoveOverride] = useState<boolean>(false);
+  const [moveWarningsState, setMoveWarningsState] = useState<{
+    scope: string;
+    items: string[];
+  } | null>(null);
   const [progressionNoticeState, setProgressionNoticeState] = useState<{
     scope: string;
     text: string;
@@ -407,6 +422,15 @@ export function useTeamTabController(data: GameData) {
 
   const effectiveMasterVitaminOverride =
     isMasterControl && masterVitaminOverride;
+  const effectiveMasterMoveOverride = isMasterControl && masterMoveOverride;
+  const moveWarnings =
+    moveWarningsState?.scope === selectionScopeKey
+      ? moveWarningsState.items
+      : [];
+  const setMoveWarnings = (items: string[] | null) =>
+    setMoveWarningsState(
+      items && items.length > 0 ? { scope: selectionScopeKey, items } : null,
+    );
   const isDeleteArmed = Boolean(
     selectedPokemon && armedDeleteScopeKey === selectionScopeKey,
   );
@@ -449,12 +473,14 @@ export function useTeamTabController(data: GameData) {
   const isEvolveDialogOpen = evolveModalOpen && Boolean(selectedPokemon);
 
   useEffect(() => {
-    if (isMasterControl || !masterVitaminOverride) return;
+    if (isMasterControl || (!masterVitaminOverride && !masterMoveOverride))
+      return;
     const rafId = window.requestAnimationFrame(() => {
       setMasterVitaminOverride(false);
+      setMasterMoveOverride(false);
     });
     return () => window.cancelAnimationFrame(rafId);
-  }, [isMasterControl, masterVitaminOverride]);
+  }, [isMasterControl, masterVitaminOverride, masterMoveOverride]);
 
   useEffect(() => {
     return () => {
@@ -554,6 +580,8 @@ export function useTeamTabController(data: GameData) {
     setMoveCategoryFilter('');
     setMoveRankFilter('');
     setMoveVisibleCount(60);
+    setOvercomeError(null);
+    setMoveWarnings(null);
     setMovesModalOpen(true);
   };
 
@@ -1465,12 +1493,42 @@ export function useTeamTabController(data: GameData) {
     return map;
   }, [selectedSpecies]);
 
+  const preEvolutionSpecies = useMemo(
+    () =>
+      selectedSpecies
+        ? findPreEvolutionSpecies(selectedSpecies, data.pokedex)
+        : [],
+    [selectedSpecies, data.pokedex],
+  );
+
+  const speciesMoveCount = useMemo(() => {
+    if (!selectedPokemon || !selectedSpecies) return 0;
+    const seen = new Set<string>();
+    for (const entry of selectedSpecies.learnset) {
+      if (data.movesMap[entry.moveId]) seen.add(entry.moveId);
+    }
+    const currentRankIdx = getRankIndex(selectedPokemon.rank);
+    for (const preSp of preEvolutionSpecies) {
+      for (const entry of preSp.learnset) {
+        if (
+          !seen.has(entry.moveId) &&
+          getRankIndex(entry.rank) <= currentRankIdx &&
+          data.movesMap[entry.moveId]
+        ) {
+          seen.add(entry.moveId);
+        }
+      }
+    }
+    return seen.size;
+  }, [data.movesMap, preEvolutionSpecies, selectedPokemon, selectedSpecies]);
+
   const filteredMoves = useMemo(() => {
     if (!selectedPokemon || !selectedSpecies) return [];
 
     const learnableSet = new Set(
       getLearnableMovesForRank(selectedSpecies, selectedPokemon.rank),
     );
+    const currentRankIdx = getRankIndex(selectedPokemon.rank);
     const q = deferredMoveQuery.trim().toLowerCase();
 
     const baseList: Array<{
@@ -1478,17 +1536,60 @@ export function useTeamTabController(data: GameData) {
       rank: RankId | null;
       unlocked: boolean;
       isCurrentRank: boolean;
+      preEvolutionName?: string;
+      preEvolutionStagesBack?: 1 | 2;
     }> = [];
 
     if (moveMode === 'species') {
+      const seenMoveIds = new Set<string>();
+      const preEvoUnlockedMap = new Map<
+        string,
+        { preSp: PokemonSpecies; rank: RankId }
+      >();
+      for (const preSp of preEvolutionSpecies) {
+        for (const entry of preSp.learnset) {
+          if (preEvoUnlockedMap.has(entry.moveId)) continue;
+          if (getRankIndex(entry.rank) > currentRankIdx) continue;
+          if (!data.movesMap[entry.moveId]) continue;
+          preEvoUnlockedMap.set(entry.moveId, { preSp, rank: entry.rank });
+        }
+      }
+
       for (const entry of selectedSpecies.learnset) {
         const move = data.movesMap[entry.moveId];
         if (!move) continue;
+        const isUnlocked = learnableSet.has(entry.moveId);
+        if (!isUnlocked && preEvoUnlockedMap.has(entry.moveId)) {
+          // Unlocked earlier via a pre-evolution; will be emitted as a pre-evolution move
+          continue;
+        }
+        seenMoveIds.add(entry.moveId);
         baseList.push({
           move,
           rank: entry.rank,
-          unlocked: learnableSet.has(entry.moveId),
+          unlocked: isUnlocked,
           isCurrentRank: entry.rank === selectedPokemon.rank,
+        });
+      }
+      for (const [moveId, { preSp, rank: preRank }] of preEvoUnlockedMap) {
+        if (seenMoveIds.has(moveId)) continue;
+        const move = data.movesMap[moveId];
+        if (!move) continue;
+        seenMoveIds.add(moveId);
+        const costInfo = getLearnsetMoveTpCost(
+          selectedPokemon,
+          selectedSpecies,
+          moveId,
+          { preEvolutionSpecies },
+        );
+        baseList.push({
+          move,
+          rank: preRank,
+          unlocked: true,
+          isCurrentRank: false,
+          preEvolutionName: preSp.name,
+          preEvolutionStagesBack:
+            costInfo.source === 'pre-evolution-2' ? 2 : 1,
         });
       }
     } else {
@@ -1526,6 +1627,7 @@ export function useTeamTabController(data: GameData) {
     moveMode,
     moveRankFilter,
     moveTypeFilter,
+    preEvolutionSpecies,
     selectedPokemon,
     selectedSpecies,
     speciesLearnsetRankMap,
@@ -1561,6 +1663,7 @@ export function useTeamTabController(data: GameData) {
     defenseMode,
     derived,
     editAccordions,
+    effectiveMasterMoveOverride,
     effectiveMasterVitaminOverride,
     effectiveSubTab,
     eggBusy,
@@ -1624,6 +1727,7 @@ export function useTeamTabController(data: GameData) {
     isMasterControl,
     isPokedexAddLocked,
     isSelectedInArena,
+    masterMoveOverride,
     moveCategoryFilter,
     moveCategoryId,
     moveMode,
@@ -1635,6 +1739,7 @@ export function useTeamTabController(data: GameData) {
     moveTypeId,
     moveTypeOptions,
     moveVisibleCount,
+    moveWarnings,
     movesDialogRef,
     movesTitleId,
     newAbilityId,
@@ -1650,6 +1755,7 @@ export function useTeamTabController(data: GameData) {
     ownedVitamins,
     pcBoxBusy,
     pcBoxNotice,
+    preEvolutionSpecies,
     progressionNotice,
     rankUpBanner,
     rareCandyAttr,
@@ -1693,6 +1799,7 @@ export function useTeamTabController(data: GameData) {
     setHatchSpeciesId,
     setHatchingEggId,
     setIsEditMode,
+    setMasterMoveOverride,
     setMasterVitaminOverride,
     setMoveCategoryFilter,
     setMoveMode,
@@ -1700,6 +1807,7 @@ export function useTeamTabController(data: GameData) {
     setMoveRankFilter,
     setMoveTypeFilter,
     setMoveVisibleCount,
+    setMoveWarnings,
     setMovesModalOpen,
     setNewAbilityId,
     setNewNickname,
@@ -1720,7 +1828,11 @@ export function useTeamTabController(data: GameData) {
     setStatusToAdd,
     setSwapTargetBoxId,
     setTrainAttr,
+    setTrainDifficulty,
     setTrainSkill,
+    setTrainTrainerAttr,
+    setTrainTrainerSkill,
+    speciesMoveCount,
     spendTpOnRankUp,
     spending,
     statusFeedback,
@@ -1731,10 +1843,14 @@ export function useTeamTabController(data: GameData) {
     team,
     toggleEditAccordion,
     trainAttr,
+    trainDifficulty,
     trainSkill,
+    trainTrainerAttr,
+    trainTrainerSkill,
     trainer,
     uiRole,
     updatePokemon,
+    updateTrainer,
     visibleSubTabs,
     vitaminBusy,
   };

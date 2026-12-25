@@ -1,5 +1,12 @@
 import { RotateCcw, Search, X } from 'lucide-react';
-import { RANK_CONFIGS, RANK_ORDER, canOvercomeLimits, rememberMoveWithTp, teachMoveViaTutor } from '../../engine';
+import {
+  RANK_CONFIGS,
+  RANK_ORDER,
+  canOvercomeLimits,
+  getLearnsetMoveTpCost,
+  rememberMoveWithTp,
+  teachMoveViaTutor,
+} from '../../engine';
 import type { GameData } from '../../hooks/useGameData';
 import type { MoveCategory, PokemonType, RankId } from '../../types';
 import { MoveCategoryIcon } from '../icons';
@@ -15,10 +22,12 @@ interface ManageMovesModalProps {
 export function ManageMovesModal({ ctx, data }: ManageMovesModalProps) {
   const {
     derived,
+    effectiveMasterMoveOverride,
     filteredMoves,
     handleLearnOvercomeLimits,
     handleToggleMove,
     isMasterControl,
+    masterMoveOverride,
     moveCategoryFilter,
     moveCategoryId,
     moveMode,
@@ -30,19 +39,24 @@ export function ManageMovesModal({ ctx, data }: ManageMovesModalProps) {
     moveTypeId,
     moveTypeOptions,
     moveVisibleCount,
+    moveWarnings,
     movesDialogRef,
     movesTitleId,
     overcomeError,
+    preEvolutionSpecies,
     selectedPokemon,
     selectedSpecies,
+    setMasterMoveOverride,
     setMoveCategoryFilter,
     setMoveMode,
     setMoveQuery,
     setMoveRankFilter,
     setMoveTypeFilter,
     setMoveVisibleCount,
+    setMoveWarnings,
     setMovesModalOpen,
     setOvercomeError,
+    speciesMoveCount,
     updatePokemon,
   } = ctx;
 
@@ -65,6 +79,8 @@ export function ManageMovesModal({ ctx, data }: ManageMovesModalProps) {
                 Selezionate: {(selectedPokemon.knownMoveIds ?? []).length} /{' '}
                 {derived.maxKnownMoves} (Rango{' '}
                 {(RANK_CONFIGS[selectedPokemon.rank] ?? RANK_CONFIGS.starter).nameIt})
+                {' · '}
+                {selectedPokemon.trainingPoints} PA
               </p>
             )}
           </div>
@@ -101,7 +117,7 @@ export function ManageMovesModal({ ctx, data }: ManageMovesModalProps) {
                         : 'text-[var(--pr-text-muted)] hover:text-[var(--pr-text)]'
                     }`}
                   >
-                    Lista Specie ({selectedSpecies.learnset.length})
+                    Lista Specie ({speciesMoveCount})
                   </button>
                   <button
                     type="button"
@@ -126,6 +142,20 @@ export function ManageMovesModal({ ctx, data }: ManageMovesModalProps) {
                   {filteredMoves.length === 1 ? 'mossa' : 'mosse'}
                 </span>
               </div>
+
+              {isMasterControl && (
+                <label className="flex cursor-pointer items-center gap-2 text-xs text-[var(--pr-accent-gold)]">
+                  <input
+                    type="checkbox"
+                    checked={masterMoveOverride}
+                    onChange={(e) => setMasterMoveOverride(e.target.checked)}
+                    className="h-3.5 w-3.5 rounded accent-amber-500"
+                  />
+                  <span>
+                    Override Master (ignora limiti PA, learnset e numero massimo mosse con avviso morbido)
+                  </span>
+                </label>
+              )}
 
               <div className="relative">
                 <label htmlFor={moveSearchId} className="sr-only">
@@ -247,16 +277,35 @@ export function ManageMovesModal({ ctx, data }: ManageMovesModalProps) {
               ) : (
                 filteredMoves
                   .slice(0, moveVisibleCount)
-                  .map(({ move, rank, unlocked, isCurrentRank }, idx) => {
-                    const knownMoveIds = selectedPokemon.knownMoveIds ?? [];
-                    const isKnown = knownMoveIds.includes(move.id);
-                    const atCap = knownMoveIds.length >= derived.maxKnownMoves;
-                    const categoryLabel =
-                      move.category === 'Physical'
-                        ? 'Fisica'
-                        : move.category === 'Special'
-                          ? 'Speciale'
-                          : 'Supporto';
+                  .map(
+                    (
+                      {
+                        move,
+                        rank,
+                        unlocked,
+                        isCurrentRank,
+                        preEvolutionName,
+                      },
+                      idx,
+                    ) => {
+                      const knownMoveIds = selectedPokemon.knownMoveIds ?? [];
+                      const isKnown = knownMoveIds.includes(move.id);
+                      const atCap = knownMoveIds.length >= derived.maxKnownMoves;
+                      const learnCost =
+                        moveMode === 'species'
+                          ? getLearnsetMoveTpCost(
+                              selectedPokemon,
+                              selectedSpecies,
+                              move.id,
+                              { preEvolutionSpecies },
+                            )
+                          : null;
+                      const categoryLabel =
+                        move.category === 'Physical'
+                          ? 'Fisica'
+                          : move.category === 'Special'
+                            ? 'Speciale'
+                            : 'Supporto';
 
                     return (
                       <div
@@ -291,6 +340,11 @@ export function ManageMovesModal({ ctx, data }: ManageMovesModalProps) {
                             {isCurrentRank && (
                               <span className="rounded bg-[var(--pr-accent-gold)]/15 px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-gold)]">
                                 Sbloccata a questo Rango
+                              </span>
+                            )}
+                            {preEvolutionName && (
+                              <span className="rounded bg-[var(--pr-accent-sky)]/15 px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-sky)]">
+                                Pre-evo: {preEvolutionName}
                               </span>
                             )}
                             {selectedPokemon.overcomeLimitMoveId === move.id && (
@@ -343,32 +397,45 @@ export function ManageMovesModal({ ctx, data }: ManageMovesModalProps) {
                           )
                         ) : (
                           <div className="flex shrink-0 items-center gap-1.5">
-                            {!isKnown && !atCap && moveMode === 'species' && (
-                              <button
-                                type="button"
-                                title="Ricorda Mossa del Learnset spendendo 1 PA"
-                                onClick={() => {
-                                  const res = rememberMoveWithTp(
-                                    selectedPokemon,
-                                    selectedSpecies,
-                                    move.id,
-                                    1,
-                                  );
-                                  if (!res.ok) {
-                                    setOvercomeError(res.errorIt ?? null);
-                                  } else {
-                                    setOvercomeError(null);
-                                    updatePokemon(
-                                      selectedPokemon.instanceId,
-                                      res.updatedPokemon,
-                                    );
+                            {!isKnown &&
+                              (!atCap || effectiveMasterMoveOverride) &&
+                              moveMode === 'species' &&
+                              learnCost && (
+                                <button
+                                  type="button"
+                                  title={
+                                    preEvolutionName
+                                      ? `Ricorda mossa pre-evoluzione (${preEvolutionName}) per ${learnCost.tpCost} PA (Corebook 3.0 p. 114)`
+                                      : `Ricorda Mossa del Learnset per ${learnCost.tpCost} PA (Corebook 3.0 pp. 113–114)`
                                   }
-                                }}
-                                className="rounded-lg border border-[var(--pr-accent-sky)]/45 bg-[var(--pr-accent-sky)]/15 px-2 py-1.5 text-[11px] font-semibold text-[var(--pr-accent-sky)] hover:bg-[var(--pr-accent-sky)]/25"
-                              >
-                                Ricorda (1 PA)
-                              </button>
-                            )}
+                                  onClick={() => {
+                                    const res = rememberMoveWithTp(
+                                      selectedPokemon,
+                                      selectedSpecies,
+                                      move.id,
+                                      {
+                                        preEvolutionSpecies,
+                                        masterOverride:
+                                          effectiveMasterMoveOverride,
+                                      },
+                                    );
+                                    if (!res.ok) {
+                                      setMoveWarnings(null);
+                                      setOvercomeError(res.errorIt ?? null);
+                                    } else {
+                                      setOvercomeError(null);
+                                      setMoveWarnings(res.warningsIt ?? null);
+                                      updatePokemon(
+                                        selectedPokemon.instanceId,
+                                        res.updatedPokemon,
+                                      );
+                                    }
+                                  }}
+                                  className="rounded-lg border border-[var(--pr-accent-sky)]/45 bg-[var(--pr-accent-sky)]/15 px-2 py-1.5 text-[11px] font-semibold text-[var(--pr-accent-sky)] hover:bg-[var(--pr-accent-sky)]/25"
+                                >
+                                  Ricorda ({learnCost.tpCost} PA)
+                                </button>
+                              )}
                             {!isKnown && !atCap && moveMode === 'all' && (
                               <button
                                 type="button"
@@ -428,6 +495,17 @@ export function ManageMovesModal({ ctx, data }: ManageMovesModalProps) {
                 </button>
               )}
             </div>
+
+            {moveWarnings.length > 0 && (
+              <div
+                role="status"
+                className="rounded-lg border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/12 px-3 py-2 text-xs text-[var(--pr-accent-gold)]"
+              >
+                {moveWarnings.map((w, i) => (
+                  <p key={i}>⚠️ {w}</p>
+                ))}
+              </div>
+            )}
 
             {overcomeError && (
               <p className="rounded-lg border border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/12 px-3 py-2 text-xs text-[var(--pr-accent-crimson)]">
