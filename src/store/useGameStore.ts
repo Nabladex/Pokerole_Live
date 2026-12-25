@@ -56,6 +56,7 @@ import type {
   NpcTrainer,
   PendingEntryAbilityPrompt,
   PendingReactionPrompt,
+  PhysicalAttributeKey,
   PokedexTracker,
   PokemonEgg,
   PokemonInstance,
@@ -590,6 +591,7 @@ interface GameStoreState {
     species: PokemonSpecies;
     allowMasterOverride?: boolean;
     consumeFromBag?: boolean;
+    targetAttribute?: PhysicalAttributeKey;
   }) => { ok: boolean; messageIt: string; updatedPokemon?: PokemonInstance };
   evolveTeamPokemon: (payload: {
     pokemonId: string;
@@ -1968,6 +1970,7 @@ export const useGameStore = create<GameStoreState>()(
           {
             consumeFromBag: payload.consumeFromBag ?? true,
             allowMasterOverride: payload.allowMasterOverride ?? false,
+            targetAttribute: payload.targetAttribute,
           },
         );
         if (!res.ok) {

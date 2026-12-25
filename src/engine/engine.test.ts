@@ -16589,6 +16589,205 @@ describe('Corebook v3.0 Item Rules, Vitamins, Caramella Rara & Daily Timers', ()
     expect(faintedNoLethal.updatedPokemon.currentHp).toBe(0);
   });
 
+  it('excludes Energy Drinks from Lethal Damage curing and fainted stabilization without Master override (Corebook 3.0 p. 125)', () => {
+    const sp = speciesMap.snorlax ?? speciesMap.bulbasaur;
+    const baseMon = createPokemonFromSpecies(sp, 'ace', movesMap);
+    const derived = calculateDerivedStats(baseMon, sp, 'videogame');
+
+    const drinkIds = ['acqua-fresca', 'gassosa', 'limonata', 'latte-mumu'] as const;
+    for (const drinkId of drinkIds) {
+      const drink = itemsMap[drinkId];
+      expect(drink.category).toBe('drink');
+
+      // Conscious Pokemon with both normal HP damage and Lethal Damage:
+      // restores normal PS only and leaves lethalDamage untouched.
+      const hurtBoth: PokemonInstance = {
+        ...baseMon,
+        currentHp: 1,
+        lethalDamage: 2,
+      };
+      const trainer = normalizeTrainer({ inventory: { [drinkId]: 3 } });
+      const res = applyItemToPokemon(trainer, hurtBoth, sp, drink, 'videogame', {
+        inBattle: false,
+      });
+      expect(res.ok).toBe(true);
+      expect(res.updatedPokemon.lethalDamage).toBe(2);
+      expect(res.updatedPokemon.currentHp).toBe(
+        Math.min(derived.maxHp, 1 + (drink.healHp ?? 0)),
+      );
+
+      // Conscious Pokemon with ONLY Lethal Damage (full normal PS): soft warning, no consumption
+      const lethalOnly: PokemonInstance = {
+        ...baseMon,
+        currentHp: derived.maxHp,
+        lethalDamage: 2,
+      };
+      const lethalOnlyRes = applyItemToPokemon(
+        trainer,
+        lethalOnly,
+        sp,
+        drink,
+        'videogame',
+        { inBattle: false },
+      );
+      expect(lethalOnlyRes.ok).toBe(false);
+      expect(lethalOnlyRes.warningCode).toBe('drink_cannot_cure_lethal');
+      expect(lethalOnlyRes.updatedPokemon.lethalDamage).toBe(2);
+      expect(getInventoryCount(lethalOnlyRes.updatedTrainer, drinkId)).toBe(3);
+
+      // Fainted Pokemon with Lethal Damage: blocked without Master override
+      const fainted: PokemonInstance = {
+        ...baseMon,
+        currentHp: 0,
+        lethalDamage: 2,
+      };
+      const faintedBlocked = applyItemToPokemon(
+        trainer,
+        fainted,
+        sp,
+        drink,
+        'videogame',
+        { inBattle: false },
+      );
+      expect(faintedBlocked.ok).toBe(false);
+      expect(faintedBlocked.warningCode).toBe('drink_cannot_cure_lethal');
+      expect(faintedBlocked.updatedPokemon.lethalDamage).toBe(2);
+      expect(faintedBlocked.updatedPokemon.lethalDamageStabilized).toBeUndefined();
+
+      // Master override stabilizes fainted target but still NEVER cures Lethal Damage
+      const faintedOverride = applyItemToPokemon(
+        trainer,
+        fainted,
+        sp,
+        drink,
+        'videogame',
+        { inBattle: false, allowMasterOverride: true },
+      );
+      expect(faintedOverride.ok).toBe(true);
+      expect(faintedOverride.warningCode).toBe('drink_cannot_cure_lethal');
+      expect(faintedOverride.updatedPokemon.currentHp).toBe(0);
+      expect(faintedOverride.updatedPokemon.lethalDamage).toBe(2);
+      expect(faintedOverride.updatedPokemon.lethalDamageStabilized).toBe(true);
+    }
+  });
+
+  it('sets lethalDamageStabilized on fainted Potion stabilization, Revitalizzante, and Medicine treatment so rest and new-day ticks heal Lethal Damage', () => {
+    const sp = speciesMap.snorlax ?? speciesMap.bulbasaur;
+    const baseMon = createPokemonFromSpecies(sp, 'ace', movesMap);
+    const derived = calculateDerivedStats(baseMon, sp, 'videogame');
+
+    // 1. Fainted Potion stabilization with remaining Lethal Damage -> lethalDamageStabilized: true
+    const faintedWith3Lethal: PokemonInstance = {
+      ...baseMon,
+      currentHp: 0,
+      lethalDamage: 3,
+    };
+    const trainer = normalizeTrainer({
+      inventory: { pozione: 3, revitalizzante: 2, 'cibo-pokemon': 4 },
+    });
+    const stabilizedPotion = applyItemToPokemon(
+      trainer,
+      faintedWith3Lethal,
+      sp,
+      itemsMap.pozione,
+      'videogame',
+      { inBattle: false },
+    );
+    expect(stabilizedPotion.ok).toBe(true);
+    expect(stabilizedPotion.updatedPokemon.currentHp).toBe(0);
+    expect(stabilizedPotion.updatedPokemon.lethalDamage).toBe(2); // 2 units -> -1 lethal
+    expect(stabilizedPotion.updatedPokemon.lethalDamageStabilized).toBe(true);
+
+    // Subsequent 16h camp rest heals stabilized Lethal Damage naturally (1 per 16h)
+    const campRes = runCampRest(
+      stabilizedPotion.updatedTrainer,
+      [stabilizedPotion.updatedPokemon],
+      speciesMap,
+      'videogame',
+      false,
+      { hours: 16 },
+    );
+    expect(campRes.updatedTeam[0].lethalDamage).toBe(1);
+    expect(campRes.updatedTeam[0].lethalDamageStabilized).toBe(true);
+    expect(campRes.warningsIt).toBeUndefined();
+
+    // Fainted Potion curing the last Lethal Damage sets lethalDamageStabilized: false
+    const faintedWith1Lethal: PokemonInstance = {
+      ...baseMon,
+      currentHp: 0,
+      lethalDamage: 1,
+    };
+    const clearedPotion = applyItemToPokemon(
+      trainer,
+      faintedWith1Lethal,
+      sp,
+      itemsMap.pozione,
+      'videogame',
+      { inBattle: false },
+    );
+    expect(clearedPotion.ok).toBe(true);
+    expect(clearedPotion.updatedPokemon.lethalDamage).toBe(0);
+    expect(clearedPotion.updatedPokemon.lethalDamageStabilized).toBe(false);
+
+    // 2. Revitalizzante on fainted Pokemon with Lethal Damage -> lethalDamageStabilized: true
+    const reviveRes = applyItemToPokemon(
+      trainer,
+      { ...baseMon, currentHp: 0, lethalDamage: 2 },
+      sp,
+      itemsMap.revitalizzante,
+      'videogame',
+      { inBattle: false },
+    );
+    expect(reviveRes.ok).toBe(true);
+    expect(reviveRes.updatedPokemon.currentHp).toBe(1);
+    expect(reviveRes.updatedPokemon.lethalDamage).toBe(2);
+    expect(reviveRes.updatedPokemon.lethalDamageStabilized).toBe(true);
+
+    // Subsequent manual new-day tick (1 day = 24h -> 1 lethal healed) heals stabilized Lethal Damage
+    const dayTickRes = executeManualNewDayTick({
+      trainer: reviveRes.updatedTrainer,
+      team: [reviveRes.updatedPokemon],
+      speciesMap,
+      defenseMode: 'videogame',
+      options: {
+        days: 1,
+        applyLongRest: false,
+        rechargeKeyStone: false,
+        advanceDaycare: false,
+        advanceEggs: false,
+        consumeRations: false,
+        healLethalDamage: true,
+        triggerPickup: false,
+        triggerHoneyGather: false,
+        triggerRegenerator: false,
+      },
+    });
+    expect(dayTickRes.team[0].lethalDamage).toBe(1);
+    expect(dayTickRes.report.trainerOutcome?.lethalHealedCount).toBe(1);
+    expect(dayTickRes.report.warningsIt ?? []).toHaveLength(0);
+
+    // 3. applyMedicineTreatment (mode: 'lethal') sets lethalDamageStabilized true when > 0, false when 0
+    const medPartial = applyMedicineTreatment({
+      mode: 'lethal',
+      targetPokemon: { ...baseMon, currentHp: derived.maxHp, lethalDamage: 3 },
+      targetMaxHp: derived.maxHp,
+      successes: 1,
+    });
+    expect(medPartial.ok).toBe(true);
+    expect(medPartial.updatedPokemon.lethalDamage).toBe(2);
+    expect(medPartial.updatedPokemon.lethalDamageStabilized).toBe(true);
+
+    const medFull = applyMedicineTreatment({
+      mode: 'lethal',
+      targetPokemon: medPartial.updatedPokemon,
+      targetMaxHp: derived.maxHp,
+      successes: 2,
+    });
+    expect(medFull.ok).toBe(true);
+    expect(medFull.updatedPokemon.lethalDamage).toBe(0);
+    expect(medFull.updatedPokemon.lethalDamageStabilized).toBe(false);
+  });
+
   it('preserves backward compatibility with legacy PokemonInstance saves defining only vitaminBoosts and vitaminHpBonus', () => {
     const sp = speciesMap.pikachu;
     const base = createPokemonFromSpecies(sp, 'standard', movesMap);

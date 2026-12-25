@@ -1263,6 +1263,7 @@ export function applyEndOfRoundTickInArena(params: {
     );
     const nextAtk: PokemonInstance = { ...res.updatedPokemon };
     delete nextAtk.lastDamageTakenThisRound;
+    delete nextAtk.battleHpHealedThisRound;
     updatedAttacker = nextAtk;
     events.push(...res.events);
     if (res.speedBoostTriggered) {
@@ -1304,6 +1305,7 @@ export function applyEndOfRoundTickInArena(params: {
     );
     const nextDef: PokemonInstance = { ...res.updatedPokemon };
     delete nextDef.lastDamageTakenThisRound;
+    delete nextDef.battleHpHealedThisRound;
     updatedDefender = nextDef;
     events.push(...res.events);
     if (res.speedBoostTriggered) {

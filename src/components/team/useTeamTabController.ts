@@ -1037,11 +1037,15 @@ export function useTeamTabController(data: GameData) {
     );
   };
 
+  const [rareCandyAttr, setRareCandyAttr] =
+    useState<PhysicalAttributeKey>('strength');
+
   const ownedVitamins = useMemo(
     () =>
       data.items.filter(
         (it) =>
           (it.category === 'vitamin' ||
+            Boolean(it.isRareCandy || it.id === 'caramella-rara') ||
             Boolean(it.vitaminAttribute ?? it.heldEffect?.vitaminAttribute)) &&
           getInventoryCount(normalizedTrainer, it.id) > 0,
       ),
@@ -1052,9 +1056,16 @@ export function useTeamTabController(data: GameData) {
     ? getTotalVitaminsUsed(selectedPokemon)
     : 0;
 
-  const handleQuickUseVitamin = async (item: ItemData) => {
+  const handleQuickUseVitamin = async (
+    item: ItemData,
+    targetAttribute?: PhysicalAttributeKey,
+  ) => {
     if (!selectedPokemon || !selectedSpecies || vitaminBusy) return;
     const allowOverride = effectiveMasterVitaminOverride;
+    const resolvedTargetAttr =
+      item.isRareCandy || item.id === 'caramella-rara'
+        ? (targetAttribute ?? rareCandyAttr)
+        : targetAttribute;
     if (isLive) {
       setVitaminBusy(true);
       try {
@@ -1066,6 +1077,7 @@ export function useTeamTabController(data: GameData) {
           defenseMode: activeDefenseMode,
           allowMasterOverride: allowOverride,
           consumeFromBag: true,
+          ...(resolvedTargetAttr ? { targetAttribute: resolvedTargetAttr } : {}),
         });
         setProgressionNotice(res.messageIt);
       } finally {
@@ -1078,6 +1090,7 @@ export function useTeamTabController(data: GameData) {
         species: selectedSpecies,
         allowMasterOverride: allowOverride,
         consumeFromBag: true,
+        ...(resolvedTargetAttr ? { targetAttribute: resolvedTargetAttr } : {}),
       });
       setProgressionNotice(res.messageIt);
     }
@@ -1639,6 +1652,7 @@ export function useTeamTabController(data: GameData) {
     pcBoxNotice,
     progressionNotice,
     rankUpBanner,
+    rareCandyAttr,
     readyEggsCount,
     roomCode,
     roomDoc,
@@ -1696,6 +1710,7 @@ export function useTeamTabController(data: GameData) {
     setPcBoxNotice,
     setProgressionNotice,
     setRankUpBanner,
+    setRareCandyAttr,
     setRoomAttacker,
     setRoomDefender,
     setRoomDialogOpen,

@@ -30,6 +30,7 @@ import type {
   ManualNewDayOptions,
   ManualNewDayReport,
   MoveData,
+  PhysicalAttributeKey,
   PokemonEgg,
   PokemonInstance,
   PokemonSpecies,
@@ -63,6 +64,7 @@ export interface RoomVitaminPayload {
   defenseMode: DefenseRuleMode;
   allowMasterOverride?: boolean;
   consumeFromBag?: boolean;
+  targetAttribute?: PhysicalAttributeKey;
 }
 
 export function applyVitaminInRoomDoc(
@@ -103,6 +105,7 @@ export function applyVitaminInRoomDoc(
     {
       consumeFromBag: payload.consumeFromBag ?? true,
       allowMasterOverride: payload.allowMasterOverride ?? false,
+      targetAttribute: payload.targetAttribute,
     },
   );
   if (!res.ok) {
@@ -249,6 +252,7 @@ export interface RoomBagItemPayload {
   defenseMode: DefenseRuleMode;
   inBattle?: boolean;
   consumeFromBag?: boolean;
+  targetAttribute?: PhysicalAttributeKey;
 }
 
 export function applyBagItemInRoomDoc(
@@ -333,6 +337,7 @@ export function applyBagItemInRoomDoc(
     {
       inBattle: payload.inBattle ?? true,
       consumeFromBag: payload.consumeFromBag ?? true,
+      targetAttribute: payload.targetAttribute,
     },
   );
   if (!res.ok) {
