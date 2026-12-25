@@ -1402,7 +1402,7 @@ export interface DamageRollResult {
   formulaSummaryText: string;
 }
 
-export function isPokemonInfatuated(pokemon: PokemonInstance): boolean {
+function isPokemonInfatuated(pokemon: PokemonInstance): boolean {
   return (
     Boolean(pokemon.isInfatuated) ||
     (pokemon.statuses ?? []).some((s) => s.id === 'infatuation')

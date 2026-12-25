@@ -28,7 +28,7 @@ export interface RankBudget {
   maxTargets: number;
 }
 
-export function getRankBudget(rank: RankId): RankBudget {
+function getRankBudget(rank: RankId): RankBudget {
   const cfg = RANK_CONFIGS[rank];
   return {
     attributePoints: cfg.attributePoints,
@@ -168,78 +168,13 @@ export function getLearnableMovesForRank(
     .map((entry) => entry.moveId);
 }
 
-export function getNewlyUnlockedMoves(
+function getNewlyUnlockedMoves(
   species: PokemonSpecies,
   newRank: RankId,
 ): string[] {
   return species.learnset
     .filter((entry) => entry.rank === newRank)
     .map((entry) => entry.moveId);
-}
-
-export interface CanRankUpResult {
-  allowed: boolean;
-  nextRank: RankId | null;
-  tpCost: number;
-  hasEnoughTp: boolean;
-  exceedsTrainerRank: boolean;
-  reasonIt?: string;
-}
-
-export function canRankUp(
-  pokemon: PokemonInstance,
-  trainerRank?: RankId,
-  ignoreLimits = true,
-): CanRankUpResult {
-  const nextRank = getNextRank(pokemon.rank);
-  if (!nextRank) {
-    return {
-      allowed: false,
-      nextRank: null,
-      tpCost: 0,
-      hasEnoughTp: false,
-      exceedsTrainerRank: false,
-      reasonIt: 'Il Pokémon è già al Rango Campione (massimo).',
-    };
-  }
-
-  const tpCost = RANK_CONFIGS[nextRank].rankUpTpCost;
-  const hasEnoughTp = pokemon.trainingPoints >= tpCost;
-  const exceedsTrainerRank = Boolean(
-    trainerRank && getRankIndex(nextRank) > getRankIndex(trainerRank),
-  );
-
-  if (!ignoreLimits) {
-    if (exceedsTrainerRank) {
-      return {
-        allowed: false,
-        nextRank,
-        tpCost,
-        hasEnoughTp,
-        exceedsTrainerRank: true,
-        reasonIt:
-          'Il Rango del Pokémon non può superare quello dell’Allenatore (pag. 31).',
-      };
-    }
-    if (!hasEnoughTp) {
-      return {
-        allowed: false,
-        nextRank,
-        tpCost,
-        hasEnoughTp: false,
-        exceedsTrainerRank,
-        reasonIt: `Servono ${tpCost} Punti Allenamento (attuali: ${pokemon.trainingPoints}).`,
-      };
-    }
-  }
-
-  return {
-    allowed: true,
-    nextRank,
-    tpCost,
-    hasEnoughTp,
-    exceedsTrainerRank,
-  };
 }
 
 export interface RankUpResult {
@@ -607,23 +542,19 @@ export function generateWildPokemon(
   return wildPokemon;
 }
 
-export function getRankOrderIndex(rank: RankId): number {
-  return RANK_ORDER.indexOf(rank);
-}
-
 // ---------------------------------------------------------------------------
 // Evoluzione Pokémon (Corebook 3.0 ITA pp. 112-113, 129)
 // ---------------------------------------------------------------------------
 
 export type EvolutionSpeed = 'fast' | 'medium' | 'slow';
 
-export const EVOLUTION_TP_COSTS: Record<EvolutionSpeed, number> = {
+const EVOLUTION_TP_COSTS: Record<EvolutionSpeed, number> = {
   fast: 10,
   medium: 30,
   slow: 50,
 };
 
-export const RETRAINING_TP_COSTS: Record<RankId, number> = {
+const RETRAINING_TP_COSTS: Record<RankId, number> = {
   starter: 1,
   rookie: 10,
   standard: 20,
@@ -1099,7 +1030,7 @@ export function evolvePokemon(
 // Superare i Limiti (Corebook 3.0 ITA p. 115)
 // ---------------------------------------------------------------------------
 
-export function getOvercomeLimitsTpCost(
+function getOvercomeLimitsTpCost(
   species: PokemonSpecies,
   pokemonRank: RankId,
   moveRank: RankId,

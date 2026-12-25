@@ -4,7 +4,7 @@ export const POKEAPI_PIXEL_SPRITE_BASE =
   'https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon';
 export const POKEAPI_HOME_SPRITE_BASE =
   'https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/home';
-export const POKEAPI_POKEMON_ENDPOINT = 'https://pokeapi.co/api/v2/pokemon';
+const POKEAPI_POKEMON_ENDPOINT = 'https://pokeapi.co/api/v2/pokemon';
 
 export const SPRITE_CACHE_STORAGE_KEY = 'pokerole-sprite-form-cache-v1';
 export const SPRITE_CACHE_MISS_TOKEN = '__MISS__';
@@ -34,7 +34,7 @@ export interface SyncSpriteResolution {
  * Covers Mega Evolutions (including Legends Z-A), Alola, Galar, Hisui, Paldea, Gigamax,
  * Primal/Archeo, Origin, Rotom, Ogerpon, Urshifu, Calyrex, Necrozma, Zygarde, and common battle forms.
  */
-export const STATIC_FORM_SPRITE_IDS: Readonly<Record<string, number>> = {
+const STATIC_FORM_SPRITE_IDS: Readonly<Record<string, number>> = {
   // Mega Evolutions (Gen 6 & Legends Z-A)
   'venusaur-mega': 10033,
   'charizard-mega-x': 10034,
@@ -551,7 +551,7 @@ export function getCachedFormSprite(formSlug: string): string | undefined {
   return cached;
 }
 
-export function setCachedFormSprite(formSlug: string, value: string): void {
+function setCachedFormSprite(formSlug: string, value: string): void {
   if (!isValidCachedSpriteValue(value)) return;
   hydrateCacheFromStorage();
   memoryFormCache.set(formSlug, value);
@@ -572,11 +572,11 @@ export function clearPokemonSpriteCache(): void {
   }
 }
 
-export function getPixelSpriteUrl(spriteId: number): string {
+function getPixelSpriteUrl(spriteId: number): string {
   return `${POKEAPI_PIXEL_SPRITE_BASE}/${spriteId}.png`;
 }
 
-export function getHomeSpriteUrl(spriteId: number): string {
+function getHomeSpriteUrl(spriteId: number): string {
   return `${POKEAPI_HOME_SPRITE_BASE}/${spriteId}.png`;
 }
 
@@ -669,7 +669,7 @@ function finalizeSpeciesFormSlug(baseSlug: string, formSuffix: string): string {
   return `${baseSlug}-${formSuffix}`;
 }
 
-export function resolveBaseDexNumber(target: PokemonSpriteTarget): number {
+function resolveBaseDexNumber(target: PokemonSpriteTarget): number {
   const rawId = (target.id ?? target.speciesId ?? '').trim().toLowerCase();
   if (rawId && rawId in POKEROLE_BASE_DEX_OVERRIDES) {
     return POKEROLE_BASE_DEX_OVERRIDES[rawId];

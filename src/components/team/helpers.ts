@@ -118,7 +118,7 @@ export function clampInt(
   return Math.min(max, Math.max(min, Math.trunc(parsed)));
 }
 
-export const BRANCH_TARGET_EVO_ITEMS: Record<string, string[]> = {
+const BRANCH_TARGET_EVO_ITEMS: Record<string, string[]> = {
   vaporeon: ['pietraidrica'],
   jolteon: ['pietratuono'],
   flareon: ['pietrafocaia'],

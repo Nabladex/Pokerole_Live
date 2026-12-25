@@ -599,7 +599,7 @@ export function runDaycareStay(
 // Mosse Avanzate: Ricorda Mossa (PA), Insegnamosse (Tutor), MT/DT dallo Zaino
 // ---------------------------------------------------------------------------
 
-export function getMaxKnownMoves(pokemon: PokemonInstance): number {
+function getMaxKnownMoves(pokemon: PokemonInstance): number {
   return Math.max(4, pokemon.attributes.insight + 3);
 }
 
@@ -848,7 +848,7 @@ export interface ApplyTmOptions {
   masterOverride?: boolean;
 }
 
-export function isSingleUseTmItem(item: ItemData): boolean {
+function isSingleUseTmItem(item: ItemData): boolean {
   if (item.isSingleUse === true) return true;
   if (item.isSingleUse === false) return false;
   return /(?:^|\s)dt(?:\s|$)/i.test(item.nameIt ?? '');

@@ -76,7 +76,7 @@ export function createDefaultTurnTracker(round = 1): TurnTrackerState {
   };
 }
 
-export const DEFAULT_INITIATIVE_TIE_BREAK_MAX_ROUNDS = 10;
+const DEFAULT_INITIATIVE_TIE_BREAK_MAX_ROUNDS = 10;
 
 /**
  * Re-rolls Initiative tie-break dice for groups tied on both `initiativeTotal`

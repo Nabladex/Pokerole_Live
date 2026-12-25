@@ -26,17 +26,17 @@ export const TRANSFORMATION_LABELS_IT: Record<TransformationKind, string> = {
 };
 
 export const MAX_MEGA_KEYSTONE_CHARGES = 10;
-export const MEGA_WILL_COST = 1;
-export const TERA_WILL_COST = 1;
-export const DYNAMAX_DURATION_ROUNDS = 3;
+const MEGA_WILL_COST = 1;
+const TERA_WILL_COST = 1;
+const DYNAMAX_DURATION_ROUNDS = 3;
 export const DYNAMAX_EXTRA_HP = 6;
 export const GIGAMAX_EXTRA_HP = 12;
-export const GIGAMAX_COMBAT_STAT_BONUS = 2;
-export const DYNAMAX_ACCURACY_BONUS_DICE = 2;
-export const DYNAMAX_DAMAGE_BONUS_DICE = 2;
-export const TERA_FIRST_MATCHING_BONUS_DICE = 5;
-export const TERA_FIRST_NON_MATCHING_BONUS_DICE = 3;
-export const TERA_SUBSEQUENT_BONUS_DICE = 2;
+const GIGAMAX_COMBAT_STAT_BONUS = 2;
+const DYNAMAX_ACCURACY_BONUS_DICE = 2;
+const DYNAMAX_DAMAGE_BONUS_DICE = 2;
+const TERA_FIRST_MATCHING_BONUS_DICE = 5;
+const TERA_FIRST_NON_MATCHING_BONUS_DICE = 3;
+const TERA_SUBSEQUENT_BONUS_DICE = 2;
 
 export function createEmptyTransformation(): ActiveTransformation {
   return { kind: 'none', zMoveUsed: false, synchroUsed: false };
@@ -355,7 +355,7 @@ export interface ActivateMegaEvolutionOptions {
   maxHp?: number;
 }
 
-export function isAlreadyMegaSpeciesId(speciesId?: string): boolean {
+function isAlreadyMegaSpeciesId(speciesId?: string): boolean {
   if (!speciesId) return false;
   const normalized = speciesId.trim().toLowerCase();
   return normalized.startsWith('mega-') || normalized.includes('-mega');
@@ -1203,7 +1203,7 @@ export function getZMoveMaxEffects(rank: RankId): number {
 // Rilevamento Trasformazioni & Mappatura Mosse Dynamax
 // ---------------------------------------------------------------------------
 
-export const Z_CRYSTAL_TYPE_MAP: Record<string, PokemonType> = {
+const Z_CRYSTAL_TYPE_MAP: Record<string, PokemonType> = {
   'normium-z': 'Normal',
   'pirium-z': 'Fire',
   'idrium-z': 'Water',
@@ -1238,7 +1238,7 @@ export function getZCrystalType(
   );
 }
 
-export function isMegaStoneItem(
+function isMegaStoneItem(
   heldItemId?: string,
   itemsMap?: Record<string, ItemData>,
 ): boolean {

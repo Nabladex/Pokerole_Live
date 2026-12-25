@@ -15,7 +15,7 @@ import {
   type Firestore,
 } from 'firebase/firestore';
 
-export const firebaseConfig = {
+const firebaseConfig = {
   apiKey: 'AIzaSyDO6Lxi4ULSAkbh7_UojIL4tcUTOf8uHBM',
   authDomain: 'pokerole---live.firebaseapp.com',
   projectId: 'pokerole---live',
@@ -28,7 +28,7 @@ let cachedFirebaseApp: FirebaseApp | null = null;
 let cachedDb: Firestore | null = null;
 let cachedAuth: Auth | null = null;
 
-export function getFirebaseApp(): FirebaseApp {
+function getFirebaseApp(): FirebaseApp {
   if (!cachedFirebaseApp) {
     cachedFirebaseApp =
       getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);

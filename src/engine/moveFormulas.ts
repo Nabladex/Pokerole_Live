@@ -163,7 +163,7 @@ export function getEffectiveMoveFlags(move: Pick<MoveData, 'id' | 'isSound' | 'i
 // 2. Tipi & Helper strumenti / Rango
 // ---------------------------------------------------------------------------
 
-export const RANK_FIXED_DAMAGE_DICE: Record<RankId, number> = {
+const RANK_FIXED_DAMAGE_DICE: Record<RankId, number> = {
   starter: 1,
   rookie: 2,
   standard: 4,
@@ -209,7 +209,7 @@ export function getEffectiveMoveType(
   return move.type;
 }
 
-export function sumPositiveStatModifiers(modifiers?: StatModifiers): number {
+function sumPositiveStatModifiers(modifiers?: StatModifiers): number {
   if (!modifiers) return 0;
   let total = 0;
   for (const val of Object.values(modifiers)) {
@@ -924,8 +924,8 @@ const PERISH_SONG_MOVE_IDS = new Set(['ultimocanto', 'perish-song']);
 const TRANSFORM_MOVE_IDS = new Set(['trasformazione', 'transform']);
 
 /** Corebook 3.0 ITA (sostituto): "Infligge 2 Danni all'Utilizzatore. Crea un Sostituto diversivo con 2 PS". */
-export const SUBSTITUTE_HP_COST = 2;
-export const SUBSTITUTE_DOLL_HP = 2;
+const SUBSTITUTE_HP_COST = 2;
+const SUBSTITUTE_DOLL_HP = 2;
 
 export function isSubstituteMove(move: Pick<MoveData, 'id'>): boolean {
   return SUBSTITUTE_MOVE_IDS.has(move.id.trim().toLowerCase());
