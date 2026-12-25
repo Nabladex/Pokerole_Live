@@ -2792,6 +2792,7 @@ export function resolveMultiHitAttack(
         itemsMap: baseDmgInput.itemsMap,
         rng,
         bypassSubstitute,
+        isLethal: baseDmgInput.move.isLethal || Boolean(dmg.applyLethalDamage),
         isOhko: dmg.breakdown.isOhko,
       },
     );

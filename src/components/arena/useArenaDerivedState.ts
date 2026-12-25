@@ -75,6 +75,7 @@ import {
   type WeatherId,
 } from '../../types';
 import {
+  buildAccuracyInput,
   createCombatLogEntry,
   resolveAbilityNameIt as resolveAbilityNameItPure,
   resolveCombatantByRefPure,
@@ -1147,19 +1148,23 @@ export function useArenaDerivedState(data: GameData) {
 
   const accuracyPreview = useMemo(() => {
     if (!attacker || !attackerSpecies || !selectedMove) return null;
-    return calculateAccuracyPool({
-      attacker,
-      attackerSpecies,
-      move: selectedMove,
-      defender: defender ?? undefined,
-      actionNumber: effectiveAttackerActionNumber,
-      defenseMode: activeDefenseMode,
-      attackerModifiers: activeArena.attackerModifiers,
-      ignoredPainSuccesses: attackerIgnoredPain,
-      extraDice: effectiveExtraDice,
-      weather: activeWeather,
-      envChallenge: activeBattlefield.envChallenge,
-    });
+    return calculateAccuracyPool(
+      buildAccuracyInput({
+        attacker,
+        attackerSpecies,
+        move: selectedMove,
+        defender,
+        actionNumber: effectiveAttackerActionNumber,
+        defenseMode: activeDefenseMode,
+        battlefield: activeBattlefield,
+        weather: activeWeather,
+        attackerRefId,
+        defenderRefId,
+        attackerModifiers: activeArena.attackerModifiers,
+        ignoredPainSuccesses: attackerIgnoredPain,
+        extraDice: effectiveExtraDice,
+      }),
+    );
   }, [
     attacker,
     attackerSpecies,
@@ -1167,11 +1172,13 @@ export function useArenaDerivedState(data: GameData) {
     defender,
     effectiveAttackerActionNumber,
     activeDefenseMode,
+    activeBattlefield,
+    activeWeather,
+    attackerRefId,
+    defenderRefId,
     activeArena.attackerModifiers,
     attackerIgnoredPain,
     effectiveExtraDice,
-    activeWeather,
-    activeBattlefield.envChallenge,
   ]);
 
   const damagePreview = useMemo(() => {

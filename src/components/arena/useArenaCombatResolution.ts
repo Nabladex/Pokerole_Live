@@ -49,7 +49,11 @@ import {
   type PokemonInstance,
   type StatModifiers,
 } from '../../types';
-import { MODIFIER_LABELS_IT } from './helpers';
+import {
+  MODIFIER_LABELS_IT,
+  buildAccuracyInput,
+  buildDamageApplicationOptions,
+} from './helpers';
 import type { ArenaDerivedState } from './useArenaDerivedState';
 import type { useArenaTurnTracker } from './useArenaTurnTracker';
 import { useArenaOneTapHitResolution } from './useArenaOneTapHitResolution';
@@ -700,19 +704,23 @@ export function useArenaCombatResolution({
       attackerDirty = true;
     }
 
-    const acc = rollAccuracy({
-      attacker: effectiveAttacker,
-      attackerSpecies,
-      move: moveToUse,
-      defender: defender ?? undefined,
-      actionNumber: effectiveAttackerActionNumber,
-      defenseMode: activeDefenseMode,
-      attackerModifiers: effectiveAttackerModifiers,
-      ignoredPainSuccesses: attackerIgnoredPain,
-      extraDice: effectiveExtraDice,
-      weather: activeWeather,
-      envChallenge: activeBattlefield.envChallenge,
-    });
+    const acc = rollAccuracy(
+      buildAccuracyInput({
+        attacker: effectiveAttacker,
+        attackerSpecies,
+        move: moveToUse,
+        defender,
+        actionNumber: effectiveAttackerActionNumber,
+        defenseMode: activeDefenseMode,
+        battlefield: activeBattlefield,
+        weather: activeWeather,
+        attackerRefId,
+        defenderRefId,
+        attackerModifiers: effectiveAttackerModifiers,
+        ignoredPainSuccesses: attackerIgnoredPain,
+        extraDice: effectiveExtraDice,
+      }),
+    );
 
     // If the move missed and costs a Will Point, deduct it now;
     // on a hit, deduction is handled atomically in 1-tap hit resolution (or legacy effects fallback).
@@ -1058,17 +1066,12 @@ export function useArenaCombatResolution({
       defenderSpecies,
       effectiveDamageResult.finalDamage,
       activeDefenseMode,
-      {
-        isLethal: selectedMove?.isLethal,
+      buildDamageApplicationOptions({
+        attacker,
+        move: selectedMove,
+        damageResult: effectiveDamageResult,
         itemsMap: data.itemsMap,
-        bypassSubstitute: selectedMove
-          ? doesMoveBypassSubstitute(
-              selectedMove,
-              attacker ?? undefined,
-              attacker ? getEffectiveAbilityId(attacker) : undefined,
-            )
-          : false,
-      },
+      }),
     );
 
     const extraNotes: string[] = [];

@@ -42,7 +42,11 @@ import type {
 } from '../../types';
 import { D6SuccessIcon } from '../icons';
 import { DiceTray } from '../DiceTray';
-import { formatCombatantDisplayName } from './helpers';
+import {
+  buildAccuracyInput,
+  buildDamageApplicationOptions,
+  formatCombatantDisplayName,
+} from './helpers';
 import {
   ArenaMoveCard,
   SelectedMoveInspector,
@@ -116,26 +120,23 @@ export function MultiHitTwoTurnButton({ ctx }: { ctx: MasterUiCtx }) {
                   const defenderShieldReduction = effectiveShieldActive
                     ? (defenderShieldMove?.shieldReduction ?? 3)
                     : 0;
-                  const bypassSubstitute = doesMoveBypassSubstitute(
-                    selectedMove,
-                    attacker,
-                    attackerEffectiveAbility,
-                  );
                   const maxHits = detectMoveMultiHit(selectedMove);
                   const res = resolveMultiHitAttack(
-                    {
+                    buildAccuracyInput({
                       attacker,
                       attackerSpecies,
                       move: selectedMove,
                       defender,
                       actionNumber: effectiveAttackerActionNumber,
                       defenseMode: activeDefenseMode,
+                      battlefield: activeBattlefield,
+                      weather: activeWeather,
+                      attackerRefId,
+                      defenderRefId,
                       attackerModifiers: activeArena.attackerModifiers,
                       ignoredPainSuccesses: attackerIgnoredPain,
                       extraDice: effectiveExtraDice,
-                      weather: activeWeather,
-                      envChallenge: activeBattlefield.envChallenge,
-                    },
+                    }),
                     {
                       attacker,
                       attackerSpecies,
@@ -193,13 +194,19 @@ export function MultiHitTwoTurnButton({ ctx }: { ctx: MasterUiCtx }) {
                   }
                   incrementCombatantActions(attackerRefId, 'attacker', res.hitsAttempted);
                   const extraNotes: string[] = [];
-                  if (res.totalDamage > 0) {
+                  if (res.hitsLanded > 0 && res.updatedDefender) {
+                    mutateCombatantPokemon(defenderRefId, res.updatedDefender);
+                  } else if (res.totalDamage > 0) {
                     const applied = applyDamageToPokemon(
                       defender,
                       defenderSpecies,
                       res.totalDamage,
                       activeDefenseMode,
-                      { itemsMap: data.itemsMap, bypassSubstitute },
+                      buildDamageApplicationOptions({
+                        attacker,
+                        move: selectedMove,
+                        itemsMap: data.itemsMap,
+                      }),
                     );
                     if (applied.survivalNoteIt) {
                       extraNotes.push(applied.survivalNoteIt);

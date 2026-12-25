@@ -1,8 +1,12 @@
 import {
   calculateDerivedStats,
+  doesMoveBypassSubstitute,
   findNpcTrainerForPokemon,
+  getEffectiveAbilityId,
   normalizeTrainer,
   stripWildNicknameSuffix,
+  type AccuracyInput,
+  type DamageRollResult,
   type TurnTrackerCombatantInput,
 } from '../../engine';
 import type { GameData } from '../../hooks/useGameData';
@@ -11,16 +15,22 @@ import {
   type RoomCombatant,
 } from '../../services/roomHelpers';
 import type {
+  ActiveTransformation,
   ArenaState,
+  AttributeOrTraitKey,
   BattlefieldState,
   CombatLogEntry,
   CombatantTurnEntry,
   CombatantTurnSide,
   DefenseRuleMode,
+  ItemData,
+  MoveData,
   NpcTrainer,
   PendingReactionPrompt,
   PokeBallId,
   PokemonInstance,
+  PokemonSpecies,
+  SkillKey,
   StatModifiers,
   StatusAilmentId,
   Trainer,
@@ -492,4 +502,294 @@ export function resolveMasterOwnerLabelPure(params: {
     return roomPlayers?.[ownerId]?.trainerName || null;
   }
   return null;
+}
+
+export function resolveCombatantTransform(params: {
+  battlefield: BattlefieldState;
+  refId?: string | null;
+  role?: 'attacker' | 'defender';
+  attackerRefId?: string | null;
+  defenderRefId?: string | null;
+}): ActiveTransformation | undefined {
+  const { battlefield, refId, role, attackerRefId, defenderRefId } = params;
+  if (refId) {
+    const mapped = battlefield.transformsByRefId?.[refId];
+    if (mapped) return mapped;
+  }
+  if (role === 'attacker' || (refId && attackerRefId && refId === attackerRefId)) {
+    return battlefield.attackerTransform ?? undefined;
+  }
+  if (role === 'defender' || (refId && defenderRefId && refId === defenderRefId)) {
+    return battlefield.defenderTransform ?? undefined;
+  }
+  return undefined;
+}
+
+export function resolveCombatantTailwindActive(params: {
+  battlefield: BattlefieldState;
+  targetRefId?: string | null;
+  attackerRefId?: string | null;
+  defenderRefId?: string | null;
+  allySideIds?: readonly string[];
+  foeSideIds?: readonly string[];
+}): boolean {
+  const {
+    battlefield,
+    targetRefId,
+    attackerRefId,
+    defenderRefId,
+    allySideIds,
+    foeSideIds,
+  } = params;
+  const attackerTailwind = (battlefield.attackerTailwindRounds ?? 0) > 0;
+  const defenderTailwind = (battlefield.defenderTailwindRounds ?? 0) > 0;
+
+  if (targetRefId && attackerRefId && targetRefId === attackerRefId) {
+    return attackerTailwind;
+  }
+  if (targetRefId && defenderRefId && targetRefId === defenderRefId) {
+    return defenderTailwind;
+  }
+
+  const allies = allySideIds ?? battlefield.allySideIds ?? [];
+  const foes = foeSideIds ?? battlefield.foeSideIds ?? [];
+  if (targetRefId) {
+    if (allies.includes(targetRefId)) {
+      if (attackerRefId && allies.includes(attackerRefId)) {
+        return attackerTailwind;
+      }
+      if (defenderRefId && allies.includes(defenderRefId)) {
+        return defenderTailwind;
+      }
+      return attackerTailwind;
+    }
+    if (foes.includes(targetRefId)) {
+      if (attackerRefId && foes.includes(attackerRefId)) {
+        return attackerTailwind;
+      }
+      if (defenderRefId && foes.includes(defenderRefId)) {
+        return defenderTailwind;
+      }
+      return defenderTailwind;
+    }
+  }
+
+  return defenderTailwind;
+}
+
+export interface BuildAccuracyInputParams {
+  attacker: PokemonInstance;
+  attackerSpecies: PokemonSpecies;
+  move: MoveData;
+  defender?: PokemonInstance | null;
+  actionNumber: number;
+  defenseMode: DefenseRuleMode;
+  battlefield: BattlefieldState;
+  weather?: WeatherId;
+  attackerRefId?: string | null;
+  defenderRefId?: string | null;
+  attackerModifiers?: StatModifiers;
+  ignorePainWithWill?: boolean;
+  ignoredPainSuccesses?: number;
+  extraDice?: number;
+  preferredAttribute?: AttributeOrTraitKey;
+  preferredSkill?: SkillKey;
+  masterOverride?: boolean;
+}
+
+export function buildAccuracyInput(
+  params: BuildAccuracyInputParams,
+): AccuracyInput {
+  const {
+    attacker,
+    attackerSpecies,
+    move,
+    defender,
+    actionNumber,
+    defenseMode,
+    battlefield,
+    weather,
+    attackerRefId,
+    defenderRefId,
+    attackerModifiers,
+    ignorePainWithWill,
+    ignoredPainSuccesses,
+    extraDice,
+    preferredAttribute,
+    preferredSkill,
+    masterOverride,
+  } = params;
+
+  return {
+    attacker,
+    attackerSpecies,
+    move,
+    defender: defender ?? undefined,
+    actionNumber,
+    defenseMode,
+    attackerModifiers,
+    ignorePainWithWill,
+    ignoredPainSuccesses,
+    extraDice,
+    preferredAttribute,
+    preferredSkill,
+    weather,
+    terrain: battlefield.terrain,
+    envChallenge: battlefield.envChallenge,
+    attackerTransform: resolveCombatantTransform({
+      battlefield,
+      refId: attackerRefId,
+      role: 'attacker',
+      attackerRefId,
+      defenderRefId,
+    }),
+    defenderTransform: resolveCombatantTransform({
+      battlefield,
+      refId: defenderRefId,
+      role: 'defender',
+      attackerRefId,
+      defenderRefId,
+    }),
+    ...(masterOverride !== undefined ? { masterOverride } : {}),
+  };
+}
+
+export interface BuildReactionOptionsParams {
+  attacker?: PokemonInstance | null;
+  battlefield: BattlefieldState;
+  weather?: WeatherId;
+  targetDefenderRefId?: string | null;
+  targetAttackerRefId?: string | null;
+  attackerRefId?: string | null;
+  defenderRefId?: string | null;
+  allySideIds?: readonly string[];
+  foeSideIds?: readonly string[];
+  defenderModifiers?: StatModifiers;
+  ignorePainWithWill?: boolean;
+  ignoredPainSuccesses?: number;
+  clashMove?: MoveData;
+  itemsMap?: Record<string, ItemData>;
+  isReactionMove?: boolean;
+  isDelayedReactionMove?: boolean;
+  masterOverride?: boolean;
+}
+
+export function buildReactionOptions(params: BuildReactionOptionsParams) {
+  const {
+    attacker,
+    battlefield,
+    weather,
+    targetDefenderRefId,
+    targetAttackerRefId,
+    attackerRefId,
+    defenderRefId,
+    allySideIds,
+    foeSideIds,
+    defenderModifiers,
+    ignorePainWithWill,
+    ignoredPainSuccesses,
+    clashMove,
+    itemsMap,
+    isReactionMove,
+    isDelayedReactionMove,
+    masterOverride,
+  } = params;
+
+  const effectiveDefRefId = targetDefenderRefId ?? defenderRefId;
+  const effectiveAtkRefId = targetAttackerRefId ?? attackerRefId;
+
+  return {
+    attacker: attacker ?? undefined,
+    weather,
+    terrain: battlefield.terrain,
+    envChallenge: battlefield.envChallenge,
+    defenderTailwindActive: resolveCombatantTailwindActive({
+      battlefield,
+      targetRefId: effectiveDefRefId,
+      attackerRefId,
+      defenderRefId,
+      allySideIds,
+      foeSideIds,
+    }),
+    attackerTransform: resolveCombatantTransform({
+      battlefield,
+      refId: effectiveAtkRefId,
+      role: effectiveAtkRefId === attackerRefId || !effectiveAtkRefId ? 'attacker' : undefined,
+      attackerRefId,
+      defenderRefId,
+    }),
+    defenderTransform: resolveCombatantTransform({
+      battlefield,
+      refId: effectiveDefRefId,
+      role: effectiveDefRefId === defenderRefId || !effectiveDefRefId ? 'defender' : undefined,
+      attackerRefId,
+      defenderRefId,
+    }),
+    defenderModifiers,
+    ignorePainWithWill,
+    ignoredPainSuccesses,
+    clashMove,
+    itemsMap,
+    isReactionMove,
+    isDelayedReactionMove,
+    masterOverride,
+  };
+}
+
+export interface BuildDamageApplicationOptionsParams {
+  attacker?: PokemonInstance | string | null;
+  move?: MoveData | null;
+  damageResult?: Pick<DamageRollResult, 'applyLethalDamage' | 'breakdown'> | null;
+  isLethal?: boolean;
+  isOhko?: boolean;
+  bypassSubstitute?: boolean;
+  itemsMap?: Record<string, ItemData>;
+  rng?: () => number;
+}
+
+export function buildDamageApplicationOptions(
+  params: BuildDamageApplicationOptionsParams,
+) {
+  const {
+    attacker,
+    move,
+    damageResult,
+    isLethal,
+    isOhko,
+    bypassSubstitute,
+    itemsMap,
+    rng,
+  } = params;
+
+  const attackerObj =
+    typeof attacker === 'object' && attacker !== null ? attacker : undefined;
+  const attackerAbility = attackerObj
+    ? getEffectiveAbilityId(attackerObj)
+    : typeof attacker === 'string'
+      ? attacker
+      : undefined;
+
+  const resolvedBypassSubstitute =
+    bypassSubstitute !== undefined
+      ? bypassSubstitute
+      : move
+        ? doesMoveBypassSubstitute(move, attackerObj, attackerAbility)
+        : false;
+
+  const resolvedIsLethal =
+    isLethal !== undefined
+      ? isLethal
+      : Boolean(move?.isLethal || damageResult?.applyLethalDamage);
+
+  const resolvedIsOhko =
+    isOhko !== undefined ? isOhko : Boolean(damageResult?.breakdown?.isOhko);
+
+  return {
+    attacker: attacker ?? undefined,
+    isLethal: resolvedIsLethal,
+    isOhko: resolvedIsOhko,
+    bypassSubstitute: resolvedBypassSubstitute,
+    itemsMap,
+    ...(rng ? { rng } : {}),
+  };
 }

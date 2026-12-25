@@ -39,6 +39,8 @@ import {
 } from './PlayerArenaView';
 import {
   MASTER_BANNER_TONE_STYLES,
+  buildAccuracyInput,
+  buildDamageApplicationOptions,
   isMasterPromptDefenderNpcOrWildPure,
   resolveMasterOwnerLabelPure,
 } from './arena/helpers';
@@ -560,19 +562,21 @@ export function ArenaTab({
           }
           const clampedHits = Math.max(1, Math.min(5, Math.floor(hits)));
           const res = resolveMultiHitAttack(
-            {
+            buildAccuracyInput({
               attacker,
               attackerSpecies,
               move: selectedMove,
               defender,
               actionNumber: effectiveAttackerActionNumber,
               defenseMode: activeDefenseMode,
+              battlefield: activeBattlefield,
+              weather: activeWeather,
+              attackerRefId,
+              defenderRefId,
               attackerModifiers: activeArena.attackerModifiers,
               ignoredPainSuccesses: attackerIgnoredPain,
               extraDice: effectiveExtraDice,
-              weather: activeWeather,
-              envChallenge: activeBattlefield.envChallenge,
-            },
+            }),
             {
               attacker,
               attackerSpecies,
@@ -632,13 +636,19 @@ export function ArenaTab({
           }
           incrementCombatantActions(attackerRefId, 'attacker', res.hitsAttempted);
           const extraNotes: string[] = [];
-          if (res.totalDamage > 0) {
+          if (res.hitsLanded > 0 && res.updatedDefender) {
+            mutateCombatantPokemon(defenderRefId, res.updatedDefender);
+          } else if (res.totalDamage > 0) {
             const applied = applyDamageToPokemon(
               defender,
               defenderSpecies,
               res.totalDamage,
               activeDefenseMode,
-              { itemsMap: data.itemsMap },
+              buildDamageApplicationOptions({
+                attacker,
+                move: selectedMove,
+                itemsMap: data.itemsMap,
+              }),
             );
             if (applied.survivalNoteIt) {
               extraNotes.push(applied.survivalNoteIt);

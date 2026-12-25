@@ -38,6 +38,7 @@ import type {
   TurnTrackerState,
   WeatherId,
 } from '../../types';
+import { resolveCombatantTransform } from './helpers';
 import type { SyncTurnTrackerUpdateParams } from './types';
 
 export interface UseArenaEndRoundParams {
@@ -464,6 +465,12 @@ export function useArenaEndRound(params: UseArenaEndRoundParams) {
         const extraMon = combatantsById[refId];
         if (!extraMon || extraMon.currentHp <= 0) continue;
         const extraSp = data.speciesMap[extraMon.speciesId];
+        const extraTransform = resolveCombatantTransform({
+          battlefield: activeBattlefield,
+          refId,
+          attackerRefId,
+          defenderRefId,
+        });
         const extraRes = processEndOfRoundStatuses(
           extraMon,
           extraSp,
@@ -471,6 +478,7 @@ export function useArenaEndRound(params: UseArenaEndRoundParams) {
           {
             weather: activeWeather,
             terrain: activeBattlefield.terrain,
+            activeTransform: extraTransform,
             itemsMap: data.itemsMap,
           },
         );
@@ -493,13 +501,18 @@ export function useArenaEndRound(params: UseArenaEndRoundParams) {
             nextExtra,
             extraSp,
             activeDefenseMode,
+            undefined,
+            {
+              weather: activeWeather,
+              terrain: activeBattlefield.terrain,
+              activeTransform: extraTransform,
+            },
           );
           nextExtra = applyEndOfRoundSlotExtras(
             nextExtra,
             extraSp,
             extraDerived.maxHp,
           );
-          const extraTransform = extraTransformsUpdate[refId];
           if (extraTransform) {
             const tRes = tickTransformationEndOfRound(
               nextExtra,
