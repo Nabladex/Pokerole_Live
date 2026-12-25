@@ -429,12 +429,14 @@ export function getWeatherEndOfRoundDamage(
 
   if (weather === 'sandstorm') {
     const hasSandForce = effectiveAb === 'silicoforza';
+    const hasSandRush = effectiveAb === 'sand-rush';
     const hasSafetyGoggles =
       isHeldItemActive(pokemon) &&
       !pokemon.itemConsumedInBattle &&
       Boolean(getHeldItemEffect(pokemon.heldItem, options?.itemsMap)?.safetyGoggles);
     if (
       !hasSandForce &&
+      !hasSandRush &&
       !hasSafetyGoggles &&
       !effectiveTypes.includes('Rock') &&
       !effectiveTypes.includes('Ground') &&

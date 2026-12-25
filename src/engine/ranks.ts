@@ -352,7 +352,7 @@ export function getEffectivePhysicalAttribute(
       (moveMod < 0 || itemMod < 0 ? Math.min(0, moveMod, itemMod) : 0);
     let abilityDexBonus = 0;
     if (
-      hasAbility(pokemon, 'disinvoltura', 'unburden') &&
+      hasAbility(pokemon, 'agiltecnica', 'unburden') &&
       (pokemon.itemKnockedOff || pokemon.itemConsumedInBattle)
     ) {
       abilityDexBonus += 2;
@@ -382,7 +382,7 @@ export function getEffectivePhysicalAttribute(
       weatherKey === 'sandstorm' &&
       hasAbility(pokemon, 'remasabbia', 'sand-rush')
     ) {
-      abilityDexBonus += 2;
+      abilityDexBonus += 1;
     }
     if (
       (weatherKey === 'hail' || weatherKey === 'snow') &&

@@ -2063,7 +2063,16 @@ describe('alpha-1.0.S Blocco 2: Riparo, Manovre Neutrali, Sfide Ambientali, Diso
       actionNumber: 1,
       defenseMode: 'videogame',
     });
-    expect(acc.extraDice).toBe(2);
+    expect(acc.extraDice).toBe(0);
+
+    const lowAcc = calculateAccuracyPool({
+      attacker: charmander,
+      attackerSpecies: speciesMap.charmander,
+      move: { ...movesMap.ember, lowAccuracy: 2 },
+      actionNumber: 1,
+      defenseMode: 'videogame',
+    });
+    expect(lowAcc.extraDice).toBe(2);
 
     const bulba = createPokemonFromSpecies(
       speciesMap.bulbasaur,
@@ -5219,13 +5228,14 @@ describe('alpha-2.3.S Blocco B - Abilità Meccaniche Complete', () => {
     expect(ibRes.updatedPokemon.currentHp).toBe(7);
   });
 
-  it('B.2: Burla (inclusa immunità Buio) e Aliraffica', () => {
+  it('B.2: Burla (senza immunità Buio) e Aliraffica (a qualsiasi PS) secondo Corebook v3.0', () => {
     const prankster = mkB({ abilityId: 'burla', currentHp: 10 });
     const supportMove = mkMv({ category: 'Support', type: 'Status' as PokemonType });
     expect(canUseMoveAsPriorityReaction(prankster, supportMove, ['Normal']).canReact).toBe(true);
     const vsDark = canUseMoveAsPriorityReaction(prankster, supportMove, ['Dark']);
-    expect(vsDark.canReact).toBe(false);
-    expect(vsDark.targetImmune).toBe(true);
+    expect(vsDark.canReact).toBe(true);
+    expect(vsDark.reactionPriority).toBe(1);
+    expect(vsDark.targetImmune).toBeUndefined();
 
     const darkPreview = getMoveEffectivenessPreview(
       { type: 'Normal', category: 'Support' },
@@ -5234,12 +5244,18 @@ describe('alpha-2.3.S Blocco B - Abilità Meccaniche Complete', () => {
       chart,
       { attackerAbilityId: 'burla' },
     );
-    expect(darkPreview.immune).toBe(true);
+    expect(darkPreview.immune).toBe(false);
+    expect(darkPreview.tag).toBe('none');
 
     const talon = mkB({ abilityId: 'aliraffica', currentHp: 10 });
     const flyingMove = mkMv({ category: 'Physical', type: 'Flying' });
     expect(canUseMoveAsPriorityReaction({ ...talon, maxHp: 10 }, flyingMove).canReact).toBe(true);
-    expect(canUseMoveAsPriorityReaction({ ...talon, currentHp: 8, maxHp: 10 }, flyingMove).canReact).toBe(false);
+    const lowHpAliraffica = canUseMoveAsPriorityReaction(
+      { ...talon, currentHp: 8, maxHp: 10 },
+      flyingMove,
+    );
+    expect(lowHpAliraffica.canReact).toBe(true);
+    expect(lowHpAliraffica.reactionPriority).toBe(1);
   });
 
   it('B.3: Immunità stati (Sale Purificante, Corpo Aureo, Insonnia, Scioltezza, Forza Interiore)', () => {
@@ -5454,7 +5470,7 @@ describe('alpha-2.3.S Blocco C - Strumenti Reattivi, Vitamine & Evoluzioni Scamb
   });
 
   it('attiva Erbachiara (anche su debuff auto-inflitti come Gettaguscio) e Mentalerba impostando itemConsumedInBattle', () => {
-    const mon = mkMon({ heldItem: 'erbachiara', abilityId: 'disinvoltura' });
+    const mon = mkMon({ heldItem: 'erbachiara', abilityId: 'agiltecnica' });
     const wh = tryTriggerWhiteHerb(
       mon,
       { strength: 2, special: 2, dexterity: 2, defense: -1, spDefense: -1 },
@@ -5822,8 +5838,11 @@ describe('alpha-2.3.S - Integrazione Incrociata Mosse, Abilità & Oggetti', () =
     ...overrides,
   });
 
-  it('Gettaguscio + Erbachiara + Disinvoltura: azzera i debuff difensivi, consuma Erbachiara e attiva bonus Destrezza', () => {
-    const mon = mkMon({ heldItem: 'erbachiara', abilityId: 'disinvoltura' });
+  it('Gettaguscio + Erbachiara + Agiltecnica: azzera i debuff difensivi, consuma Erbachiara e attiva bonus Destrezza (mentre Disinvoltura no)', () => {
+    expect(getEffectiveAbilityId('unburden')).toBe('agiltecnica');
+    expect(getEffectiveAbilityId('simple')).toBe('disinvoltura');
+
+    const mon = mkMon({ heldItem: 'erbachiara', abilityId: 'agiltecnica' });
     const sp = mkSp(['Water']);
     const beforeStats = calculateDerivedStats(mon, sp, 'videogame', {});
 
@@ -5863,9 +5882,32 @@ describe('alpha-2.3.S - Integrazione Incrociata Mosse, Abilità & Oggetti', () =
       'videogame',
       wh.updatedModifiers,
     );
+    const afterWithSimple = calculateDerivedStats(
+      { ...wh.updatedPokemon, abilityId: 'disinvoltura' },
+      sp,
+      'videogame',
+      wh.updatedModifiers,
+    );
     expect(afterWithUnburden.baseInitiative).toBe(afterWithoutAbility.baseInitiative + 2);
     expect(afterWithUnburden.evasionPool).toBe(afterWithoutAbility.evasionPool + 2);
     expect(afterWithUnburden.baseInitiative).toBeGreaterThan(beforeStats.baseInitiative);
+    expect(afterWithSimple.baseInitiative).toBe(afterWithoutAbility.baseInitiative);
+    expect(afterWithSimple.evasionPool).toBe(afterWithoutAbility.evasionPool);
+
+    // Verifica che Agiltecnica si attivi anche su itemKnockedOff (dove heldItem resta salvato fino a fine lotta)
+    const knockedAgiltecnica = mkMon({
+      heldItem: 'avanzi',
+      itemKnockedOff: true,
+      abilityId: 'agiltecnica',
+    });
+    const knockedDisinvoltura = mkMon({
+      heldItem: 'avanzi',
+      itemKnockedOff: true,
+      abilityId: 'disinvoltura',
+    });
+    expect(getEffectivePhysicalAttribute(knockedAgiltecnica, 'dexterity')).toBe(
+      getEffectivePhysicalAttribute(knockedDisinvoltura, 'dexterity') + 2,
+    );
   });
 
   it('Privazione su Avanzi ed Evolcondensa: disattiva bonus e cura di fine Round preservando heldItem fino a cleanPokemonAfterBattle', () => {
@@ -8552,14 +8594,31 @@ describe('Wave 2 — Blocco 2B: Abilità, Formule Mosse & Statistiche Derivate',
         { weather: 'rain' },
       ),
     ).toBe(4);
+    const sandRushMon = mkMon2B({
+      abilityId: 'remasabbia',
+      attributes: { strength: 2, dexterity: 2, vitality: 2, special: 2, insight: 2 },
+    });
     expect(
       getEffectivePhysicalAttribute(
-        mkMon2B({ abilityId: 'remasabbia', attributes: { strength: 2, dexterity: 2, vitality: 2, special: 2, insight: 2 } }),
+        sandRushMon,
         'dexterity',
         undefined,
         { weather: 'sandstorm' },
       ),
-    ).toBe(4);
+    ).toBe(3); // Corebook v3.0 p. 583: Remasabbia concede +1 Destrezza in Tempesta di Sabbia
+    expect(
+      weatherModule.getWeatherEndOfRoundDamage('sandstorm', sandRushMon, ['Normal'], {
+        hasSpecies: true,
+      }).damage,
+    ).toBe(0);
+    expect(
+      weatherModule.getWeatherEndOfRoundDamage(
+        'sandstorm',
+        mkMon2B({ abilityId: 'overgrow' }),
+        ['Normal'],
+        { hasSpecies: true },
+      ).damage,
+    ).toBe(1);
     expect(
       getEffectivePhysicalAttribute(
         mkMon2B({ abilityId: 'spalaneve', attributes: { strength: 2, dexterity: 2, vitality: 2, special: 2, insight: 2 } }),
