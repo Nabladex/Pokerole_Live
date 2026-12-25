@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { memo, useMemo, useRef, useState } from 'react';
 import {
   Camera,
   Copy,
@@ -109,7 +109,7 @@ function getCurrentLinkSelectValue(token: MapToken): string {
   return '';
 }
 
-export function MapSidebar({
+export const MapSidebar = memo(function MapSidebar({
   scene,
   resolvedById,
   isMaster,
@@ -146,7 +146,7 @@ export function MapSidebar({
     message: string;
   } | null>(null);
 
-  const fogSet = new Set(scene.fogCells);
+  const fogSet = useMemo(() => new Set(scene.fogCells), [scene.fogCells]);
 
   const selectedToken =
     rawSelectedToken &&
@@ -1072,4 +1072,4 @@ export function MapSidebar({
       </section>
     </aside>
   );
-}
+});

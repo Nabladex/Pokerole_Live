@@ -740,14 +740,16 @@ export function MasterTab({ data }: MasterTabProps) {
       </div>
 
       {/* Modale Ispezione / Modifica Master di Giocatore Live */}
-      <MasterPlayerInspectorDialog
-        open={Boolean(inspectorTarget && inspectedPlayer)}
-        onClose={() => setInspectorTarget(null)}
-        player={inspectedPlayer}
-        initialTab={inspectorTarget?.initialTab ?? 'team'}
-        data={data}
-        defenseMode={activeDefenseMode}
-      />
+      {Boolean(inspectorTarget && inspectedPlayer) && (
+        <MasterPlayerInspectorDialog
+          open
+          onClose={() => setInspectorTarget(null)}
+          player={inspectedPlayer}
+          initialTab={inspectorTarget?.initialTab ?? 'team'}
+          data={data}
+          defenseMode={activeDefenseMode}
+        />
+      )}
     </div>
   );
 }
