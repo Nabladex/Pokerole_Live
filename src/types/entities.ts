@@ -62,6 +62,7 @@ export interface PokemonInstance {
   overcomeLimitMoveId?: string;
   specialWildTag?: 'none' | 'boss' | 'shadow' | 'uncatchable';
   canGigamax?: boolean;
+  dynamaxExtraHp?: number;
   teraType?: PokemonType;
   flinched?: boolean;
   trappedRounds?: number;

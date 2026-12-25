@@ -1344,12 +1344,17 @@ export function applyEndOfRoundTickInArena(params: {
         species,
         defenseMode,
       ).maxHp;
-      const dynamaxBonus =
-        activeTransform &&
-        (activeTransform.kind === 'dynamax' ||
-          activeTransform.kind === 'gigamax')
-          ? activeTransform.dynamaxHpBonus ?? 0
-          : 0;
+      const isLegacyDynamaxPool =
+        typeof beneficiary.dynamaxExtraHp !== 'number' &&
+        beneficiary.currentHp > derivedMax &&
+        Boolean(
+          activeTransform &&
+            (activeTransform.kind === 'dynamax' ||
+              activeTransform.kind === 'gigamax'),
+        );
+      const dynamaxBonus = isLegacyDynamaxPool
+        ? (activeTransform?.dynamaxHpBonus ?? 0)
+        : 0;
       return Math.max(1, derivedMax + dynamaxBonus);
     }
     return Math.max(1, beneficiary.currentHp);

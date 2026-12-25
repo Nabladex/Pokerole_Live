@@ -5,6 +5,8 @@ import typeChartData from '../../public/data/typeChart.json';
 import abilitiesData from '../../public/data/abilities.json';
 import itemsData from '../../public/data/items.json';
 import { isHeldItemActive } from './heldItems';
+import { checkMaxImmunity, isMaxTransformation } from './transformations';
+import { resolveEffectiveMaxHpForPokemon } from '../components/playerArena/helpers';
 import {
   isItemRemovableByKnockOff,
   resolveDynamicMoveBonus,
@@ -1823,7 +1825,8 @@ describe('alpha-1.0.S Blocco 1: Trasformazioni in Lotta & Morfosintonia', () => 
     const dyna = activateDynamax(pika, speciesMap.pikachu, 'videogame', true);
     expect(dyna.transform.kind).toBe('gigamax');
     expect(dyna.transform.roundsRemaining).toBe(3);
-    expect(dyna.updatedPokemon.currentHp).toBe(pika.currentHp + GIGAMAX_EXTRA_HP);
+    expect(dyna.updatedPokemon.currentHp).toBe(pika.currentHp);
+    expect(dyna.updatedPokemon.dynamaxExtraHp).toBe(GIGAMAX_EXTRA_HP);
     expect(dyna.hpBonus).toBe(GIGAMAX_EXTRA_HP);
     expect(
       getDynamaxMoveNameIt(
@@ -8090,11 +8093,12 @@ describe('Wave 2 — Blocco 2A: Dati Oggetti, Tipi, Strumenti, Cattura & Trasfor
     expect(koRes.hpBonus).toBe(0);
     expect(koRes.updatedPokemon.currentHp).toBe(0);
 
-    // Attivazione valida (+6 PS extra Dynamax) e blocco duplicato
+    // Attivazione valida (+6 PS extra Dynamax come scudo separato) e blocco duplicato
     const okDyna = activateDynamax(pika, speciesMap.pikachu, 'videogame');
     expect(okDyna.ok).toBe(true);
     expect(okDyna.hpBonus).toBe(DYNAMAX_EXTRA_HP);
-    expect(okDyna.updatedPokemon.currentHp).toBe(baseMaxHp + DYNAMAX_EXTRA_HP);
+    expect(okDyna.updatedPokemon.currentHp).toBe(baseMaxHp);
+    expect(okDyna.updatedPokemon.dynamaxExtraHp).toBe(DYNAMAX_EXTRA_HP);
 
     const dupDyna = activateDynamax(
       okDyna.updatedPokemon,
@@ -8105,33 +8109,40 @@ describe('Wave 2 — Blocco 2A: Dati Oggetti, Tipi, Strumenti, Cattura & Trasfor
     );
     expect(dupDyna.ok).toBe(false);
     expect(dupDyna.hpBonus).toBe(0);
-    expect(dupDyna.updatedPokemon.currentHp).toBe(baseMaxHp + DYNAMAX_EXTRA_HP);
+    expect(dupDyna.updatedPokemon.currentHp).toBe(baseMaxHp);
+    expect(dupDyna.updatedPokemon.dynamaxExtraHp).toBe(DYNAMAX_EXTRA_HP);
 
-    // Scadenza dopo aver subito 3 danni: sottrae dynamaxHpBonus -> baseMaxHp - 3
-    const wounded = {
-      ...okDyna.updatedPokemon,
-      currentHp: baseMaxHp + DYNAMAX_EXTRA_HP - 3,
-    };
+    // Scadenza dopo aver subito 3 danni sullo scudo Extra HP: i PS normali restano intatti
+    const damaged = applyDamageToPokemon(
+      okDyna.updatedPokemon,
+      speciesMap.pikachu,
+      3,
+      'videogame',
+    );
+    expect(damaged.updatedPokemon.currentHp).toBe(baseMaxHp);
+    expect(damaged.updatedPokemon.dynamaxExtraHp).toBe(DYNAMAX_EXTRA_HP - 3);
     const expired = tickTransformationEndOfRound(
-      wounded,
+      damaged.updatedPokemon,
       speciesMap.pikachu,
       'videogame',
       { ...okDyna.transform, roundsRemaining: 1 },
     );
     expect(expired.transform.kind).toBe('none');
-    expect(expired.updatedPokemon.currentHp).toBe(Math.max(1, baseMaxHp - 3));
+    expect(expired.updatedPokemon.currentHp).toBe(baseMaxHp);
+    expect('dynamaxExtraHp' in expired.updatedPokemon).toBe(false);
     expect('roundsRemaining' in expired.transform).toBe(false);
     expect('dynamaxHpBonus' in expired.transform).toBe(false);
 
-    // Scadenza con danno pesante (vivo ma sotto bonus): resta almeno 1 PS
+    // Scadenza con danno pesante (scudo esaurito + danno ai PS normali): conserva i PS normali rimasti
     const heavyWounded = { ...okDyna.updatedPokemon, currentHp: 2 };
+    delete heavyWounded.dynamaxExtraHp;
     const heavyExpired = tickTransformationEndOfRound(
       heavyWounded,
       speciesMap.pikachu,
       'videogame',
       { ...okDyna.transform, roundsRemaining: 1 },
     );
-    expect(heavyExpired.updatedPokemon.currentHp).toBe(1);
+    expect(heavyExpired.updatedPokemon.currentHp).toBe(2);
 
     // Scadenza da KO (0 PS): resta 0 PS
     const koExpired = tickTransformationEndOfRound(
@@ -8141,6 +8152,7 @@ describe('Wave 2 — Blocco 2A: Dati Oggetti, Tipi, Strumenti, Cattura & Trasfor
       { ...okDyna.transform, roundsRemaining: 1 },
     );
     expect(koExpired.updatedPokemon.currentHp).toBe(0);
+    expect('dynamaxExtraHp' in koExpired.updatedPokemon).toBe(false);
   });
 
   it('P2-M11 / P2-N08 / P2-D07: Mega duplicata/gratuita, Z-Move con knownMoveIds vuoto e Morfosintonia cumulativa 1..N', () => {
@@ -15630,12 +15642,14 @@ describe('Corebook v3.0 ITA Unified Transformation Combat Resolver & Dynamic Sta
     const dyna = activateDynamax(pika, speciesMap.pikachu, 'videogame', false);
     expect(dyna.ok).toBe(true);
     expect(dyna.hpBonus).toBe(6);
-    expect(dyna.updatedPokemon.currentHp).toBe(pika.currentHp + 6);
+    expect(dyna.updatedPokemon.currentHp).toBe(pika.currentHp);
+    expect(dyna.updatedPokemon.dynamaxExtraHp).toBe(6);
 
     const gmax = activateDynamax(pika, speciesMap.pikachu, 'videogame', true);
     expect(gmax.ok).toBe(true);
     expect(gmax.hpBonus).toBe(12);
-    expect(gmax.updatedPokemon.currentHp).toBe(pika.currentHp + 12);
+    expect(gmax.updatedPokemon.currentHp).toBe(pika.currentHp);
+    expect(gmax.updatedPokemon.dynamaxExtraHp).toBe(12);
 
     // Gigamax +2 to Strength, Special, Dexterity, Defense, Sp.Def via unified resolver
     const baseDerived = calculateDerivedStats(
@@ -21745,6 +21759,551 @@ describe('Corebook v3.0 stacking abilities & Type immunity bypass', () => {
         getDefenderEffectiveAbilityForAttack(bypassAtk, { abilityId: 'fantasmanto' }),
       ).toBe('fantasmanto');
     }
+  });
+});
+
+describe('Corebook v3.0 [p. 616] Dynamax/Gigamax Extra HP shield pool, individual Gigamax eligibility & Max immunities', () => {
+  it('absorbs damage in dynamaxExtraHp after Substitute, overflows cleanly to currentHp, and deletes dynamaxExtraHp without undefined', () => {
+    const charizard = createPokemonFromSpecies(
+      speciesMap.charizard,
+      'expert',
+      movesMap,
+    );
+    const baseMaxHp = calculateDerivedStats(
+      charizard,
+      speciesMap.charizard,
+      'videogame',
+    ).maxHp;
+
+    const dyna = activateDynamax(
+      charizard,
+      speciesMap.charizard,
+      'videogame',
+      false,
+    );
+    expect(dyna.ok).toBe(true);
+    expect(dyna.updatedPokemon.currentHp).toBe(baseMaxHp);
+    expect(dyna.updatedPokemon.dynamaxExtraHp).toBe(6);
+
+    // 1. Substitute absorbs before dynamaxExtraHp
+    const withSub: PokemonInstance = { ...dyna.updatedPokemon, substituteHp: 2 };
+    const subHit = applyDamageToPokemon(
+      withSub,
+      speciesMap.charizard,
+      3,
+      'videogame',
+    );
+    expect(subHit.absorbedBySubstitute).toBe(true);
+    expect(subHit.substituteBroken).toBe(true);
+    expect(subHit.updatedPokemon.dynamaxExtraHp).toBe(6);
+    expect(subHit.updatedPokemon.currentHp).toBe(baseMaxHp);
+
+    // 2. Partial damage <= dynamaxExtraHp drains only Extra HP
+    const partialHit = applyDamageToPokemon(
+      dyna.updatedPokemon,
+      speciesMap.charizard,
+      4,
+      'videogame',
+    );
+    expect(partialHit.actualDamage).toBe(0);
+    expect(partialHit.absorbedByDynamaxExtraHp).toBe(4);
+    expect(partialHit.remainingDynamaxExtraHp).toBe(2);
+    expect(partialHit.updatedPokemon.dynamaxExtraHp).toBe(2);
+    expect(partialHit.updatedPokemon.currentHp).toBe(baseMaxHp);
+
+    // 3. Expiration with remaining Extra HP discards remaining shield and preserves regular HP
+    const expAfterPartial = tickTransformationEndOfRound(
+      partialHit.updatedPokemon,
+      speciesMap.charizard,
+      'videogame',
+      { ...dyna.transform, roundsRemaining: 1 },
+    );
+    expect(expAfterPartial.transform.kind).toBe('none');
+    expect(expAfterPartial.updatedPokemon.currentHp).toBe(baseMaxHp);
+    expect('dynamaxExtraHp' in expAfterPartial.updatedPokemon).toBe(false);
+
+    // 4. Overflow damage depletes dynamaxExtraHp (deleted key) and spills only remainder to currentHp
+    const overflowHit = applyDamageToPokemon(
+      partialHit.updatedPokemon,
+      speciesMap.charizard,
+      5,
+      'videogame',
+    );
+    expect(overflowHit.absorbedByDynamaxExtraHp).toBe(2);
+    expect(overflowHit.remainingDynamaxExtraHp).toBe(0);
+    expect(overflowHit.actualDamage).toBe(3);
+    expect(overflowHit.updatedPokemon.currentHp).toBe(baseMaxHp - 3);
+    expect('dynamaxExtraHp' in overflowHit.updatedPokemon).toBe(false);
+
+    // 5. Expiration after overflow preserves remaining regular HP without extra subtraction
+    const expAfterOverflow = tickTransformationEndOfRound(
+      overflowHit.updatedPokemon,
+      speciesMap.charizard,
+      'videogame',
+      { ...dyna.transform, roundsRemaining: 1 },
+    );
+    expect(expAfterOverflow.updatedPokemon.currentHp).toBe(baseMaxHp - 3);
+    expect('dynamaxExtraHp' in expAfterOverflow.updatedPokemon).toBe(false);
+  });
+
+  it('expires legacy Dynamax saves safely without subtracting bonusToRemove from regular HP', () => {
+    const pika = createPokemonFromSpecies(speciesMap.pikachu, 'standard', movesMap);
+    const baseMaxHp = calculateDerivedStats(
+      pika,
+      speciesMap.pikachu,
+      'videogame',
+    ).maxHp;
+
+    // Legacy save with currentHp > baseMaxHp and no dynamaxExtraHp -> clamps to baseMaxHp
+    const legacyOverCap: PokemonInstance = {
+      ...pika,
+      currentHp: baseMaxHp + 4,
+    };
+    const expOver = tickTransformationEndOfRound(
+      legacyOverCap,
+      speciesMap.pikachu,
+      'videogame',
+      { kind: 'dynamax', roundsRemaining: 1, dynamaxHpBonus: 6 },
+    );
+    expect(expOver.transform.kind).toBe('none');
+    expect(expOver.updatedPokemon.currentHp).toBe(baseMaxHp);
+    expect('dynamaxExtraHp' in expOver.updatedPokemon).toBe(false);
+
+    // Legacy save already damaged below baseMaxHp -> preserves regular HP without false KO
+    const legacyDamaged: PokemonInstance = {
+      ...pika,
+      currentHp: Math.max(1, baseMaxHp - 2),
+    };
+    const expDamaged = tickTransformationEndOfRound(
+      legacyDamaged,
+      speciesMap.pikachu,
+      'videogame',
+      { kind: 'dynamax', roundsRemaining: 1, dynamaxHpBonus: 6 },
+    );
+    expect(expDamaged.updatedPokemon.currentHp).toBe(Math.max(1, baseMaxHp - 2));
+  });
+
+  it('gates Gigamax on pokemon.canGigamax and allows Master override with a soft warning', () => {
+    const charizard = createPokemonFromSpecies(
+      speciesMap.charizard,
+      'expert',
+      movesMap,
+    );
+    delete charizard.canGigamax;
+    const trainer = normalizeTrainer({
+      name: 'Leon',
+      inventory: { 'polsino-dynamax': 1 },
+    });
+
+    // Species has a Gigamax form, but specimen lacks canGigamax -> Dynamax mode
+    const standardAvail = getAvailableTransformations(
+      trainer,
+      charizard,
+      speciesMap.charizard,
+      [movesMap.ember],
+      {
+        allSpecies: pokedex,
+        hasGigamaxForm: true,
+        dynamaxSpotActive: true,
+      },
+    );
+    expect(standardAvail.dynamax.available).toBe(true);
+    expect(standardAvail.dynamax.isGigamax).toBe(false);
+    expect(standardAvail.dynamax.mode).toBe('dynamax');
+    expect(standardAvail.dynamax.warningIt).toBeUndefined();
+
+    // Specimen with canGigamax: true -> Gigamax mode without warning
+    const gmaxSpecimen: PokemonInstance = { ...charizard, canGigamax: true };
+    const gmaxAvail = getAvailableTransformations(
+      trainer,
+      gmaxSpecimen,
+      speciesMap.charizard,
+      [movesMap.ember],
+      {
+        allSpecies: pokedex,
+        hasGigamaxForm: true,
+        dynamaxSpotActive: true,
+      },
+    );
+    expect(gmaxAvail.dynamax.available).toBe(true);
+    expect(gmaxAvail.dynamax.isGigamax).toBe(true);
+    expect(gmaxAvail.dynamax.mode).toBe('gigamax');
+    expect(gmaxAvail.dynamax.warningIt).toBeUndefined();
+
+    // Master override (allowFreeTransformations) enables Gigamax with a soft warning
+    const overrideAvail = getAvailableTransformations(
+      trainer,
+      charizard,
+      speciesMap.charizard,
+      [movesMap.ember],
+      {
+        allSpecies: pokedex,
+        hasGigamaxForm: true,
+        allowFreeTransformations: true,
+      },
+    );
+    expect(overrideAvail.dynamax.available).toBe(true);
+    expect(overrideAvail.dynamax.isGigamax).toBe(true);
+    expect(overrideAvail.dynamax.mode).toBe('gigamax');
+    expect(overrideAvail.dynamax.warningIt).toContain('Override Master');
+  });
+
+  it('enforces all Corebook [p. 616] Max immunities by default and allows masterOverride with warnings', () => {
+    const attacker = createPokemonFromSpecies(
+      speciesMap.charizard,
+      'expert',
+      movesMap,
+    );
+    const defender = createPokemonFromSpecies(
+      speciesMap.snorlax ?? speciesMap.pikachu,
+      'expert',
+      movesMap,
+    );
+    const defenderSpecies = speciesMap[defender.speciesId];
+    const maxTransform = {
+      kind: 'dynamax' as const,
+      roundsRemaining: 3,
+      dynamaxHpBonus: 6,
+    };
+
+    expect(isMaxTransformation(maxTransform)).toBe(true);
+    expect(isMaxTransformation({ kind: 'mega' })).toBe(false);
+    expect(checkMaxImmunity(maxTransform, 'evasion').blocked).toBe(true);
+    expect(
+      checkMaxImmunity(maxTransform, 'evasion', { masterOverride: true })
+        .overriddenByMaster,
+    ).toBe(true);
+
+    // 1. resolveReaction blocks Evasion and Clash by default, allows with masterOverride
+    const evasionBlocked = resolveReaction(
+      'evasion',
+      defender,
+      defenderSpecies,
+      speciesMap.charizard,
+      1,
+      movesMap.tackle,
+      'videogame',
+      typeChart,
+      { defenderTransform: maxTransform },
+      () => 0.9,
+    );
+    expect(evasionBlocked.allowed).toBe(false);
+    expect(evasionBlocked.blockedReason).toContain('Schivata');
+
+    const evasionOverride = resolveReaction(
+      'evasion',
+      defender,
+      defenderSpecies,
+      speciesMap.charizard,
+      1,
+      movesMap.tackle,
+      'videogame',
+      typeChart,
+      { defenderTransform: maxTransform, masterOverride: true },
+      () => 0.9,
+    );
+    expect(evasionOverride.allowed).toBe(true);
+    expect(evasionOverride.warningIt).toContain('Override Master');
+
+    const clashBlocked = resolveReaction(
+      'clash',
+      defender,
+      defenderSpecies,
+      speciesMap.charizard,
+      1,
+      movesMap.tackle,
+      'videogame',
+      typeChart,
+      { clashMove: movesMap.tackle, defenderTransform: maxTransform },
+      () => 0.9,
+    );
+    expect(clashBlocked.allowed).toBe(false);
+    expect(clashBlocked.blockedReason).toContain('Contrasto');
+
+    const clashOverride = resolveReaction(
+      'clash',
+      defender,
+      defenderSpecies,
+      speciesMap.charizard,
+      1,
+      movesMap.tackle,
+      'videogame',
+      typeChart,
+      {
+        clashMove: movesMap.tackle,
+        defenderTransform: maxTransform,
+        masterOverride: true,
+      },
+      () => 0.9,
+    );
+    expect(clashOverride.allowed).toBe(true);
+    expect(clashOverride.warningIt).toContain('Override Master');
+
+    // 2. resolvePostMoveEffects blocks Flinch and Trasformazione by default, allows with masterOverride
+    const flinchMove = {
+      ...movesMap.tackle,
+      id: 'bruciapelo',
+      nameIt: 'Bruciapelo',
+    };
+    const flinchBlocked = resolvePostMoveEffects({
+      move: flinchMove,
+      attacker,
+      defender,
+      damageDealt: 1,
+      weather: 'none',
+      defenderTransform: maxTransform,
+    });
+    expect(flinchBlocked.applyFlinchToDefender).toBe(false);
+    expect(flinchBlocked.eventsIt.some((e) => e.includes('Tentennamento'))).toBe(
+      true,
+    );
+
+    const flinchOverride = resolvePostMoveEffects({
+      move: flinchMove,
+      attacker,
+      defender,
+      damageDealt: 1,
+      weather: 'none',
+      defenderTransform: maxTransform,
+      masterOverride: true,
+    });
+    expect(flinchOverride.applyFlinchToDefender).toBe(true);
+    expect(
+      flinchOverride.eventsIt.some((e) => e.includes('Override Master')),
+    ).toBe(true);
+
+    const transformMove = {
+      ...movesMap.growl,
+      id: 'trasformazione',
+      nameIt: 'Trasformazione',
+    };
+    const transformBlocked = resolvePostMoveEffects({
+      move: transformMove,
+      attacker,
+      defender,
+      damageDealt: 0,
+      weather: 'none',
+      defenderTransform: maxTransform,
+    });
+    expect(transformBlocked.triggersTransform).toBeUndefined();
+    expect(
+      transformBlocked.eventsIt.some((e) => e.includes('Trasformazione')),
+    ).toBe(true);
+
+    const transformOverride = resolvePostMoveEffects({
+      move: transformMove,
+      attacker,
+      defender,
+      damageDealt: 0,
+      weather: 'none',
+      defenderTransform: maxTransform,
+      masterOverride: true,
+    });
+    expect(transformOverride.triggersTransform).toBe(true);
+    expect(
+      transformOverride.eventsIt.some((e) => e.includes('Override Master')),
+    ).toBe(true);
+
+    // 3. resolveSpecialDamageFormula & calculateDamagePool block OHKO moves by default, allow with masterOverride
+    const guillotineMove = {
+      ...movesMap.tackle,
+      id: 'ghigliottina',
+      nameIt: 'Ghigliottina',
+      type: 'Normal' as const,
+    };
+    const ohkoBlocked = resolveSpecialDamageFormula({
+      move: guillotineMove,
+      attacker,
+      defender,
+      defenderSpecies,
+      defenseMode: 'videogame',
+      defenderTransform: maxTransform,
+    });
+    expect(ohkoBlocked?.blockedByMaxImmunity).toBe(true);
+    expect(ohkoBlocked?.fixedDamage).toBe(0);
+
+    const ohkoPoolBlocked = calculateDamagePool(
+      {
+        attacker,
+        attackerSpecies: speciesMap.charizard,
+        defender,
+        defenderSpecies,
+        move: guillotineMove,
+        defenseMode: 'videogame',
+        defenderTransform: maxTransform,
+      },
+      typeChart,
+    );
+    expect(ohkoPoolBlocked.immune).toBe(true);
+    expect(ohkoPoolBlocked.isOhko).toBeUndefined();
+
+    const ohkoPoolOverride = calculateDamagePool(
+      {
+        attacker,
+        attackerSpecies: speciesMap.charizard,
+        defender,
+        defenderSpecies,
+        move: guillotineMove,
+        defenseMode: 'videogame',
+        defenderTransform: maxTransform,
+        masterOverride: true,
+      },
+      typeChart,
+    );
+    expect(ohkoPoolOverride.immune).toBe(false);
+    expect(ohkoPoolOverride.isOhko).toBe(true);
+    expect(ohkoPoolOverride.warningIt).toContain('Override Master');
+
+    // 4. resolveDynamicMoveBonus & calculateDamagePool block weight moves by default, allow with masterOverride
+    const grassKnotMove = {
+      ...movesMap.ember,
+      id: 'laccioerboso',
+      nameIt: 'Laccioerboso',
+      type: 'Grass' as const,
+      power: 2,
+    };
+    const weightBlocked = resolveDynamicMoveBonus({
+      move: grassKnotMove,
+      attacker,
+      defender,
+      attackerSpecies: speciesMap.charizard,
+      defenderSpecies: { ...defenderSpecies, weightKg: 250 },
+      attackerDexterity: 3,
+      defenderDexterity: 2,
+      defenderTransform: maxTransform,
+    });
+    expect(weightBlocked.blockedByMaxImmunity).toBe(true);
+    expect(weightBlocked.bonusDice).toBe(0);
+
+    const weightPoolBlocked = calculateDamagePool(
+      {
+        attacker,
+        attackerSpecies: speciesMap.charizard,
+        defender,
+        defenderSpecies: { ...defenderSpecies, weightKg: 250 },
+        move: grassKnotMove,
+        defenseMode: 'videogame',
+        defenderTransform: maxTransform,
+      },
+      typeChart,
+    );
+    expect(weightPoolBlocked.immune).toBe(true);
+    expect(weightPoolBlocked.finalDicePool).toBe(0);
+
+    const weightPoolOverride = calculateDamagePool(
+      {
+        attacker,
+        attackerSpecies: speciesMap.charizard,
+        defender,
+        defenderSpecies: { ...defenderSpecies, weightKg: 250 },
+        move: grassKnotMove,
+        defenseMode: 'videogame',
+        defenderTransform: maxTransform,
+        masterOverride: true,
+      },
+      typeChart,
+    );
+    expect(weightPoolOverride.immune).toBe(false);
+    expect(weightPoolOverride.dynamicBonusDice).toBeGreaterThan(0);
+    expect(weightPoolOverride.warningIt).toContain('Override Master');
+
+    // 5. inflictStatus blocks Infatuation by default, allows with masterOverride
+    const infatBlocked = inflictStatus(
+      defender,
+      defenderSpecies,
+      'infatuation',
+      { activeTransform: maxTransform },
+    );
+    expect(infatBlocked.applied).toBe(false);
+    expect(infatBlocked.blockedReason).toContain('Infatuazione');
+
+    const infatOverride = inflictStatus(
+      defender,
+      defenderSpecies,
+      'infatuation',
+      { activeTransform: maxTransform, masterOverride: true },
+    );
+    expect(infatOverride.applied).toBe(true);
+    expect(infatOverride.warningIt).toContain('Override Master');
+  });
+
+  it('prevents double-counting in resolveEffectiveMaxHpForPokemon and resolveLeechSeedMaxHp while preserving legacy saves', () => {
+    const pika = createPokemonFromSpecies(speciesMap.pikachu, 'standard', movesMap);
+    const baseMaxHp = calculateDerivedStats(
+      pika,
+      speciesMap.pikachu,
+      'videogame',
+    ).maxHp;
+    const dyna = activateDynamax(pika, speciesMap.pikachu, 'videogame', false);
+
+    // New shield model: effective max HP for regular HP bar/caps equals baseMaxHp
+    expect(
+      resolveEffectiveMaxHpForPokemon(
+        dyna.updatedPokemon,
+        speciesMap.pikachu,
+        baseMaxHp,
+        dyna.transform,
+      ),
+    ).toBe(baseMaxHp);
+
+    // Legacy save (no dynamaxExtraHp, currentHp > baseMaxHp): adds dynamaxHpBonus
+    const legacyPika: PokemonInstance = { ...pika, currentHp: baseMaxHp + 6 };
+    expect(
+      resolveEffectiveMaxHpForPokemon(
+        legacyPika,
+        speciesMap.pikachu,
+        baseMaxHp,
+        dyna.transform,
+      ),
+    ).toBe(baseMaxHp + 6);
+
+    // Leech Seed healing caps regular currentHp at baseMaxHp when dynamaxExtraHp is active
+    const seededTarget = {
+      ...createPokemonFromSpecies(speciesMap.charmander, 'standard', movesMap),
+      isSeeded: true,
+    };
+    const eor = applyEndOfRoundTickInArena({
+      arena: {
+        round: 1,
+        attackerId: dyna.updatedPokemon.instanceId,
+        defenderId: seededTarget.instanceId,
+        attackerModifiers: {
+          strength: 0,
+          dexterity: 0,
+          special: 0,
+          defense: 0,
+          spDefense: 0,
+          accuracy: 0,
+        },
+        defenderModifiers: {
+          strength: 0,
+          dexterity: 0,
+          special: 0,
+          defense: 0,
+          spDefense: 0,
+          accuracy: 0,
+        },
+        attackerActionNumber: 1,
+        defenderActionNumber: 1,
+        combatLog: [],
+        battlefield: {
+          terrain: 'none',
+          attackerHazards: [],
+          defenderHazards: [],
+          attackerScreens: [],
+          defenderScreens: [],
+          attackerTransform: dyna.transform,
+        },
+      },
+      weather: 'none',
+      attacker: dyna.updatedPokemon,
+      defender: seededTarget,
+      attackerSpecies: speciesMap.pikachu,
+      defenderSpecies: speciesMap.charmander,
+      attackerTransform: dyna.transform,
+      defenseMode: 'videogame',
+    });
+    expect(eor.updatedAttacker?.currentHp).toBe(baseMaxHp);
   });
 });
 

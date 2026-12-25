@@ -42,6 +42,82 @@ export function createEmptyTransformation(): ActiveTransformation {
   return { kind: 'none', zMoveUsed: false, synchroUsed: false };
 }
 
+export function isMaxTransformation(
+  transform?: ActiveTransformation | null,
+): boolean {
+  return transform?.kind === 'dynamax' || transform?.kind === 'gigamax';
+}
+
+export type MaxImmunityAction =
+  | 'evasion'
+  | 'clash'
+  | 'flinch'
+  | 'infatuation'
+  | 'ohko'
+  | 'weight_move'
+  | 'transform';
+
+export interface MaxImmunityCheckResult {
+  isMax: boolean;
+  blocked: boolean;
+  overriddenByMaster: boolean;
+  reasonIt?: string;
+  warningIt?: string;
+}
+
+const MAX_IMMUNITY_ACTION_LABELS_IT: Record<MaxImmunityAction, string> = {
+  evasion: 'Schivata',
+  clash: 'Contrasto',
+  flinch: 'Tentennamento',
+  infatuation: 'Infatuazione',
+  ohko: 'mosse da KO istantaneo',
+  weight_move: 'mosse basate sul peso',
+  transform: 'Trasformazione',
+};
+
+/**
+ * Evaluates Official Italian Pokérole Corebook v3.0 [p. 616] Dynamax/Gigamax
+ * immunities (Evasion, Clash, Flinch, Infatuation, OHKO moves, weight moves,
+ * and Transform), with Master override support.
+ */
+export function checkMaxImmunity(
+  transform: ActiveTransformation | undefined | null,
+  action: MaxImmunityAction,
+  options?: {
+    masterOverride?: boolean;
+    targetName?: string;
+    moveName?: string;
+  },
+): MaxImmunityCheckResult {
+  if (!isMaxTransformation(transform)) {
+    return { isMax: false, blocked: false, overriddenByMaster: false };
+  }
+  const formLabel = transform?.kind === 'gigamax' ? 'Gigamax' : 'Dynamax';
+  const targetLabel = options?.targetName?.trim() || 'Il Pokémon';
+  const actionLabel = MAX_IMMUNITY_ACTION_LABELS_IT[action];
+  const moveSuffix = options?.moveName ? ` (${options.moveName})` : '';
+
+  const baseRule =
+    action === 'evasion' || action === 'clash'
+      ? `${targetLabel} in forma ${formLabel} non può usare ${actionLabel} (immunità Max [p. 616]).`
+      : `${targetLabel} in forma ${formLabel} è immune a ${actionLabel}${moveSuffix} (immunità Max [p. 616]).`;
+
+  if (options?.masterOverride) {
+    return {
+      isMax: true,
+      blocked: false,
+      overriddenByMaster: true,
+      warningIt: `⚠️ Override Master: ${baseRule}`,
+    };
+  }
+  return {
+    isMax: true,
+    blocked: true,
+    overriddenByMaster: false,
+    reasonIt: baseRule,
+  };
+}
+
 // ---------------------------------------------------------------------------
 // Morfosintonia (Corebook 3.0 ITA pp. 614-615)
 // ---------------------------------------------------------------------------
@@ -641,7 +717,7 @@ export function activateDynamax(
     ok: true,
     updatedPokemon: {
       ...pokemon,
-      currentHp: pokemon.currentHp + hpBonus,
+      dynamaxExtraHp: hpBonus,
     },
     transform: {
       ...(current ?? createEmptyTransformation()),
@@ -676,13 +752,17 @@ export function tickTransformationEndOfRound(
   const nextRounds = (current.roundsRemaining ?? 1) - 1;
   if (nextRounds <= 0) {
     const derived = calculateDerivedStats(pokemon, species, defenseMode);
-    const defaultExtraHp =
-      current.kind === 'gigamax' ? GIGAMAX_EXTRA_HP : DYNAMAX_EXTRA_HP;
-    const bonusToRemove = current.dynamaxHpBonus ?? defaultExtraHp;
-    const nextHp =
-      pokemon.currentHp <= 0
-        ? 0
-        : Math.min(derived.maxHp, Math.max(1, pokemon.currentHp - bonusToRemove));
+    const updatedPokemon: PokemonInstance = { ...pokemon };
+    if (typeof pokemon.dynamaxExtraHp === 'number') {
+      delete updatedPokemon.dynamaxExtraHp;
+      if (updatedPokemon.currentHp > derived.maxHp) {
+        updatedPokemon.currentHp = derived.maxHp;
+      }
+    } else if (updatedPokemon.currentHp > derived.maxHp) {
+      // Legacy save compatibility: old saves added dynamaxHpBonus directly to currentHp.
+      // Clamp back to derived.maxHp without subtracting bonusToRemove from regular HP.
+      updatedPokemon.currentHp = derived.maxHp;
+    }
     const nextTransform: ActiveTransformation = {
       ...current,
       kind: 'none',
@@ -690,7 +770,7 @@ export function tickTransformationEndOfRound(
     delete nextTransform.roundsRemaining;
     delete nextTransform.dynamaxHpBonus;
     return {
-      updatedPokemon: { ...pokemon, currentHp: nextHp },
+      updatedPokemon,
       transform: nextTransform,
       eventIt: `${pokemon.nickname} torna alle dimensioni normali (fine ${current.kind === 'gigamax' ? 'Gigamax' : 'Dynamax'}).`,
     };
@@ -1265,6 +1345,7 @@ export interface AvailableTransformationsResult {
     hasDynamaxBand: boolean;
     dynamaxSpotActive: boolean;
     reasonIt: string;
+    warningIt?: string;
   };
   terastallize: {
     available: boolean;
@@ -1377,12 +1458,22 @@ export function getAvailableTransformations(
   }
 
   // 3. Dynamax / Gigamax
+  // Corebook v3.0 ITA [p. 616]: Solo esemplari individualmente abilitati (canGigamax)
+  // accedono al Gigamax; gli altri esemplari della stessa specie usano Dynamax standard
+  // salvo Override Master (allowFree) con avviso morbido.
   const hasDynamaxBand = hasBagItem(trainer, 'polsino-dynamax');
   const gmaxForms = getGigamaxFormsForSpecies(species, context.allSpecies);
-  const isGigamax = Boolean(
-    pokemon.canGigamax || context.hasGigamaxForm || gmaxForms.length > 0,
+  const speciesHasGigamaxForm = Boolean(
+    context.hasGigamaxForm || gmaxForms.length > 0,
   );
+  const hasIndividualGigamax = Boolean(pokemon.canGigamax);
+  const gigamaxViaMasterOverride =
+    !hasIndividualGigamax && speciesHasGigamaxForm && allowFree;
+  const isGigamax = hasIndividualGigamax || gigamaxViaMasterOverride;
   const dynamaxMode: 'dynamax' | 'gigamax' = isGigamax ? 'gigamax' : 'dynamax';
+  const dynamaxWarningIt = gigamaxViaMasterOverride
+    ? `⚠️ Override Master: ${pokemon.nickname} non ha il fattore Gigamax (canGigamax) attivo; Gigamax abilitato a discrezione del Narratore.`
+    : undefined;
 
   let dynamaxAvailable = false;
   let dynamaxReasonIt = '';
@@ -1396,9 +1487,11 @@ export function getAvailableTransformations(
     dynamaxReasonIt = 'Serve un Punto Energetico Dynamax attivo.';
   } else {
     dynamaxAvailable = true;
-    dynamaxReasonIt = allowFree
-      ? `${isGigamax ? 'Gigamax' : 'Dynamax'} disponibile (Override Master).`
-      : `${isGigamax ? 'Gigamax' : 'Dynamax'} pronto per 3 Round.`;
+    dynamaxReasonIt = gigamaxViaMasterOverride
+      ? 'Gigamax disponibile (Override Master — fattore Gigamax non attivo su questo esemplare).'
+      : allowFree
+        ? `${isGigamax ? 'Gigamax' : 'Dynamax'} disponibile (Override Master).`
+        : `${isGigamax ? 'Gigamax' : 'Dynamax'} pronto per 3 Round.`;
   }
 
   // 4. Teracristallizzazione (1 uso/lotta)
@@ -1453,6 +1546,7 @@ export function getAvailableTransformations(
       hasDynamaxBand,
       dynamaxSpotActive,
       reasonIt: dynamaxReasonIt,
+      ...(dynamaxWarningIt ? { warningIt: dynamaxWarningIt } : {}),
     },
     terastallize: {
       available: teraAvailable,

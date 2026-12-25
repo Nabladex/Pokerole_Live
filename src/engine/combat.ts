@@ -87,6 +87,7 @@ import {
   inflictStatus,
 } from './statuses';
 import {
+  checkMaxImmunity,
   resolveCombatStatCap,
   resolveTransformationCombatModifiers,
 } from './transformations';
@@ -825,6 +826,7 @@ export function rollAccuracy(
 export interface ReactionResult {
   allowed: boolean;
   blockedReason?: string;
+  warningIt?: string;
   reactionType: 'evasion' | 'clash';
   dicePool: number;
   diceRoll: DiceRollResult;
@@ -867,6 +869,38 @@ export function resolveReaction(
   rng: () => number = Math.random,
 ): ReactionResult {
   const usesSocial = SOCIAL_KEYS.includes(incomingMove.accuracyAttributes[0]);
+
+  // Corebook v3.0 ITA [p. 616]: I Pokémon Dynamax/Gigamax non possono usare Schivata o Contrasto (salvo Override Master)
+  const maxReactionImmunity = checkMaxImmunity(
+    options?.defenderTransform,
+    reactionType,
+    {
+      masterOverride: options?.masterOverride,
+      targetName: defender.nickname,
+    },
+  );
+  if (maxReactionImmunity.blocked) {
+    const blockedReason =
+      maxReactionImmunity.reasonIt ??
+      `${defender.nickname} in forma Max non può usare ${reactionType === 'evasion' ? 'Schivata' : 'Contrasto'}.`;
+    return {
+      allowed: false,
+      blockedReason,
+      reactionType,
+      dicePool: 0,
+      diceRoll: { dice: [], successes: 0, diceCount: 0 },
+      removedSuccesses: 0,
+      netSuccesses: 0,
+      neededSuccesses: attackerNetSuccesses,
+      succeeded: false,
+      clashDamageToDefender: 0,
+      clashDamageToAttacker: 0,
+      summaryText: blockedReason,
+    };
+  }
+  const maxReactionWarningIt = maxReactionImmunity.overriddenByMaster
+    ? maxReactionImmunity.warningIt
+    : undefined;
 
   // Corebook v3.0 ITA [p. 87]: Vulnerabilità impedisce al bersaglio di usare Reazioni (Schivata / Contrasto), salvo Override Master
   if (!options?.masterOverride && defender.outOfRange) {
@@ -1225,6 +1259,7 @@ export function resolveReaction(
 
   return {
     allowed: true,
+    ...(maxReactionWarningIt ? { warningIt: maxReactionWarningIt } : {}),
     reactionType,
     dicePool,
     diceRoll,
@@ -1234,7 +1269,9 @@ export function resolveReaction(
     succeeded,
     clashDamageToDefender,
     clashDamageToAttacker,
-    summaryText,
+    summaryText: maxReactionWarningIt
+      ? `${summaryText} (${maxReactionWarningIt})`
+      : summaryText,
   };
 }
 
@@ -1422,6 +1459,8 @@ export function calculateDamagePool(
     alreadyHitByRuination: input.alreadyHitByRuination,
     ignoreRuinationLimit: input.ignoreRuinationLimit,
     lastDamageTaken: input.lastDamageTaken,
+    defenderTransform: input.defenderTransform,
+    masterOverride: input.masterOverride,
   });
   const ignoreAllImmunities = Boolean(specialFormula?.ignoreAllImmunities);
 
@@ -1720,6 +1759,32 @@ export function calculateDamagePool(
     };
   }
 
+  if (specialFormula?.blockedByMaxImmunity) {
+    return {
+      isSupport: false,
+      immune: true,
+      attackStatLabel: isSpecial ? 'Speciale' : 'Forza',
+      attackStatValue: 0,
+      movePower: 0,
+      stab: 0,
+      criticalBonus: 0,
+      abilityBonus: 0,
+      extraDice: 0,
+      targetDefenseLabel: 'Ignorata',
+      targetDefenseValue: 0,
+      rawPool: 0,
+      finalDicePool: 0,
+      damagePainPenalty: 0,
+      typeEffectiveness: {
+        modifier: 0,
+        immune: true,
+        labelIt: 'Immune (Dynamax/Gigamax)',
+      },
+      formulaText: specialFormula.labelIt,
+      fixedDamage: 0,
+    };
+  }
+
   if (specialFormula?.fixedDamage !== undefined) {
     return {
       isSupport: false,
@@ -1739,6 +1804,7 @@ export function calculateDamagePool(
       typeEffectiveness,
       formulaText: specialFormula.labelIt,
       fixedDamage: specialFormula.fixedDamage,
+      ...(specialFormula.warningIt ? { warningIt: specialFormula.warningIt } : {}),
       ...(ignoreAllImmunities ? { ignoreAllImmunities: true } : {}),
       ...(specialFormula.kind === 'ohko' ? { isOhko: true } : {}),
       ...(specialFormula.applyLethalDamage
@@ -1918,7 +1984,38 @@ export function calculateDamagePool(
     defenderModifiers: isAttackerUnaware ? undefined : defenderModifiers,
     weather,
     itemsMap: input.itemsMap,
+    defenderTransform: input.defenderTransform,
+    masterOverride: input.masterOverride,
   });
+
+  if (dynamicBonus.blockedByMaxImmunity) {
+    const blockedText =
+      dynamicBonus.blockedReasonIt ??
+      `${defender.nickname} in forma Max è immune alle mosse basate sul peso (${move.nameIt}).`;
+    return {
+      isSupport: false,
+      immune: true,
+      attackStatLabel,
+      attackStatValue: 0,
+      movePower: effectiveMovePower,
+      stab: 0,
+      criticalBonus: 0,
+      abilityBonus: 0,
+      extraDice: 0,
+      targetDefenseLabel,
+      targetDefenseValue,
+      rawPool: 0,
+      finalDicePool: 0,
+      damagePainPenalty: 0,
+      typeEffectiveness: {
+        modifier: 0,
+        immune: true,
+        labelIt: 'Immune (Dynamax/Gigamax)',
+      },
+      formulaText: `${blockedText} → 0 Danni`,
+      dynamicBonusNotes: dynamicBonus.notes,
+    };
+  }
 
   const isSpecialOverridePool = specialFormula?.dicePoolOverride !== undefined;
   const rawPool = isSpecialOverridePool
@@ -1961,7 +2058,11 @@ export function calculateDamagePool(
   const infatuationWarningIt = infatuatedHoldBackActive
     ? "⚠️ Infatuazione: Trattenersi applicato automaticamente (danni dimezzati, nessun dado critico bonus e nessun effetto secondario; disattivabile con Override Master se il tiro Lealtà/Percezione ha avuto successo o il bersaglio non è l'amato)."
     : undefined;
-  const combinedWarningIt = [specialFormula?.warningIt, infatuationWarningIt]
+  const combinedWarningIt = [
+    specialFormula?.warningIt,
+    dynamicBonus.warningIt,
+    infatuationWarningIt,
+  ]
     .filter(Boolean)
     .join(' ');
 
@@ -2704,6 +2805,8 @@ export function applyDamageToPokemon(
   absorbedBySubstitute?: boolean;
   substituteBroken?: boolean;
   remainingSubstituteHp?: number;
+  absorbedByDynamaxExtraHp?: number;
+  remainingDynamaxExtraHp?: number;
 } {
   const safeDamage = Number.isFinite(damage)
     ? Math.max(0, Math.floor(damage))
@@ -2731,10 +2834,47 @@ export function applyDamageToPokemon(
     }
   }
 
+  // Corebook v3.0 ITA [p. 616]: i PS extra Dynamax/Gigamax fungono da riserva scudo
+  // assorbita dopo il Sostituto e prima dei PS normali; azzerata -> rimossa (mai undefined).
+  const currentExtraHp =
+    typeof pokemon.dynamaxExtraHp === 'number' &&
+    Number.isFinite(pokemon.dynamaxExtraHp)
+      ? Math.max(0, Math.floor(pokemon.dynamaxExtraHp))
+      : 0;
+  let workingPokemon = pokemon;
+  let remainingDamage = safeDamage;
+  let absorbedByDynamaxExtraHp = 0;
+  let remainingDynamaxExtraHp: number | undefined;
+
+  if (currentExtraHp > 0 && remainingDamage > 0) {
+    absorbedByDynamaxExtraHp = Math.min(currentExtraHp, remainingDamage);
+    const nextExtraHp = currentExtraHp - absorbedByDynamaxExtraHp;
+    remainingDamage -= absorbedByDynamaxExtraHp;
+    workingPokemon = { ...pokemon };
+    if (nextExtraHp > 0) {
+      workingPokemon.dynamaxExtraHp = nextExtraHp;
+      remainingDynamaxExtraHp = nextExtraHp;
+    } else {
+      delete workingPokemon.dynamaxExtraHp;
+      remainingDynamaxExtraHp = 0;
+    }
+
+    if (remainingDamage === 0) {
+      const derived = calculateDerivedStats(workingPokemon, species, defenseMode);
+      return {
+        updatedPokemon: workingPokemon,
+        actualDamage: 0,
+        fainted: derived.pain.fainted,
+        absorbedByDynamaxExtraHp,
+        remainingDynamaxExtraHp,
+      };
+    }
+  }
+
   const survival = resolveOneHpSurvival(
-    pokemon,
+    workingPokemon,
     species,
-    damage,
+    remainingDamage,
     defenseMode,
     {
       attacker: options?.attacker,
@@ -2745,7 +2885,7 @@ export function applyDamageToPokemon(
   );
   const nextHp = survival.resultingHp;
 
-  const actualDamage = Math.max(0, pokemon.currentHp - nextHp);
+  const actualDamage = Math.max(0, workingPokemon.currentHp - nextHp);
   const survivedAtOneHp = Boolean(
     survival.survivedAtOneHp ||
       survival.sturdyTriggered ||
@@ -2754,16 +2894,16 @@ export function applyDamageToPokemon(
   );
   // Corebook v3.0 ITA [p. 67]: i danni inflitti a un Pokémon esausto diventano Danni Letali;
   // le mosse Letali infliggono tutti i Danni Letali in entrata (salvo effetti di sopravvivenza a 1 PS).
-  let nextLethal = pokemon.lethalDamage;
-  if (pokemon.currentHp <= 0 && safeDamage > 0) {
-    nextLethal = (pokemon.lethalDamage ?? 0) + safeDamage;
+  let nextLethal = workingPokemon.lethalDamage;
+  if (workingPokemon.currentHp <= 0 && remainingDamage > 0) {
+    nextLethal = (workingPokemon.lethalDamage ?? 0) + remainingDamage;
   } else if (options?.isLethal) {
-    const lethalAdded = survivedAtOneHp ? actualDamage : safeDamage;
-    nextLethal = (pokemon.lethalDamage ?? 0) + lethalAdded;
+    const lethalAdded = survivedAtOneHp ? actualDamage : remainingDamage;
+    nextLethal = (workingPokemon.lethalDamage ?? 0) + lethalAdded;
   }
 
   const updatedPokemon: PokemonInstance = {
-    ...pokemon,
+    ...workingPokemon,
     currentHp: nextHp,
     ...(survival.sturdyUsedThisScene ? { sturdyUsedThisScene: true } : {}),
     ...(survival.consumeFocusSash ? { itemConsumedInBattle: true } : {}),
@@ -2784,6 +2924,12 @@ export function applyDamageToPokemon(
     ...(survival.sturdyUsedThisScene ? { sturdyUsedThisScene: true } : {}),
     consumeFocusSash: survival.consumeFocusSash,
     ...(survival.logNoteIt ? { survivalNoteIt: survival.logNoteIt } : {}),
+    ...(absorbedByDynamaxExtraHp > 0
+      ? {
+          absorbedByDynamaxExtraHp,
+          remainingDynamaxExtraHp: remainingDynamaxExtraHp ?? 0,
+        }
+      : {}),
   };
 }
 
@@ -3708,10 +3854,29 @@ export function resolvePostMoveEffects(
       `${move.nameIt}: avvia il countdown di 3 Round per tutti i Pokémon in campo (salvo Antisuono)!`,
     );
   }
+  const maxTransformImmunity = checkMaxImmunity(
+    input.defenderTransform,
+    'transform',
+    {
+      masterOverride: input.masterOverride,
+      targetName: defender?.nickname,
+      moveName: move.nameIt,
+    },
+  );
   if (triggersTransform && !blockedByGoodAsGold) {
-    eventsIt.push(
-      `${move.nameIt}: ${attacker.nickname} copia il bersaglio scelto!`,
-    );
+    if (maxTransformImmunity.blocked) {
+      eventsIt.push(
+        maxTransformImmunity.reasonIt ??
+          `${defender?.nickname ?? 'Il bersaglio'} in forma Max è immune a ${move.nameIt}.`,
+      );
+    } else {
+      if (maxTransformImmunity.overriddenByMaster && maxTransformImmunity.warningIt) {
+        eventsIt.push(maxTransformImmunity.warningIt);
+      }
+      eventsIt.push(
+        `${move.nameIt}: ${attacker.nickname} copia il bersaglio scelto!`,
+      );
+    }
   }
 
   const bypassesSub = doesMoveBypassSubstitute(move, attacker);
@@ -3744,8 +3909,19 @@ export function resolvePostMoveEffects(
         attackerAbility: attacker,
       })
     : { immune: false };
+  const maxFlinchImmunity = checkMaxImmunity(
+    input.defenderTransform,
+    'flinch',
+    {
+      masterOverride: input.masterOverride,
+      targetName: defender?.nickname,
+    },
+  );
   const effectiveFlinch =
-    !blockedTargetEffect && applyFlinchToDefender && !flinchImmunity.immune;
+    !blockedTargetEffect &&
+    applyFlinchToDefender &&
+    !flinchImmunity.immune &&
+    !maxFlinchImmunity.blocked;
   const effectiveTrappedRounds = blockedTargetEffect
     ? 0
     : applyTrappedRoundsToDefender;
@@ -3753,7 +3929,8 @@ export function resolvePostMoveEffects(
     !blockedTargetEffect && Boolean(specialPost.applyLeechSeedToDefender);
   const effectiveCurse =
     !blockedTargetEffect && Boolean(specialPost.applyCurseToDefender);
-  const effectiveTransform = !blockedByGoodAsGold && triggersTransform;
+  const effectiveTransform =
+    !blockedByGoodAsGold && triggersTransform && !maxTransformImmunity.blocked;
   const effectiveResetDefenderStatModifiers =
     !blockedByGoodAsGold && Boolean(specialPost.resetDefenderStatModifiers);
 
@@ -3765,7 +3942,15 @@ export function resolvePostMoveEffects(
 
   // Log descrittivi accodati solo dopo i filtri Sostituto / Corpo Aureo / immunità (P1-M04)
   if (effectiveFlinch) {
+    if (maxFlinchImmunity.overriddenByMaster && maxFlinchImmunity.warningIt) {
+      eventsIt.push(maxFlinchImmunity.warningIt);
+    }
     eventsIt.push(`${defender?.nickname ?? 'Il bersaglio'} Tentenna!`);
+  } else if (applyFlinchToDefender && !blockedTargetEffect && maxFlinchImmunity.blocked) {
+    eventsIt.push(
+      maxFlinchImmunity.reasonIt ??
+        `${defender?.nickname ?? 'Il bersaglio'} non Tentenna (immunità Max [p. 616]).`,
+    );
   } else if (applyFlinchToDefender && !blockedTargetEffect && flinchImmunity.immune) {
     eventsIt.push(
       `${defender?.nickname ?? 'Il bersaglio'} non Tentenna (${flinchImmunity.reasonIt ?? 'Abilità'}).`,

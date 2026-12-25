@@ -97,11 +97,20 @@ export function CombatantCard({
         pkmn.transformedState.originalSpeciesId)
       : null;
     const pkmnTargetId = combatantRefId ?? pkmn?.instanceId ?? '';
+    const dynamaxExtraHp =
+      typeof pkmn?.dynamaxExtraHp === 'number' && pkmn.dynamaxExtraHp > 0
+        ? Math.floor(pkmn.dynamaxExtraHp)
+        : 0;
+    const isLegacyDynamaxHp = Boolean(
+      pkmn &&
+        derived &&
+        typeof pkmn.dynamaxExtraHp !== 'number' &&
+        pkmn.currentHp > derived.maxHp &&
+        (sideTransform?.kind === 'dynamax' || sideTransform?.kind === 'gigamax'),
+    );
     const effectiveMaxHp = derived
       ? derived.maxHp +
-        (sideTransform?.kind === 'dynamax' || sideTransform?.kind === 'gigamax'
-          ? (sideTransform.dynamaxHpBonus ?? 0)
-          : 0)
+        (isLegacyDynamaxHp ? (sideTransform?.dynamaxHpBonus ?? 0) : 0)
       : 0;
     const hpPct =
       pkmn && effectiveMaxHp > 0
@@ -559,6 +568,14 @@ export function CombatantCard({
                   <HpHeartIcon size={14} className="text-[var(--pr-accent-crimson)]" />
                   <span>
                     PS: <strong className="font-mono-num text-[var(--pr-text)]">{pkmn.currentHp}/{derived.maxHp}</strong>
+                    {dynamaxExtraHp > 0 && (
+                      <span
+                        title="PS Extra Dynamax/Gigamax (assorbiti prima dei PS normali)"
+                        className="ml-1 rounded bg-[var(--pr-accent-crimson)]/20 px-1 py-0.5 font-mono-num text-[10px] font-bold text-[var(--pr-accent-crimson)]"
+                      >
+                        +{dynamaxExtraHp} Max
+                      </span>
+                    )}
                   </span>
                   <span className="text-[var(--pr-text-muted)]">•</span>
                   <span className="inline-flex items-center gap-1 font-mono-num text-[var(--pr-accent-sky)]">

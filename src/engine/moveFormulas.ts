@@ -21,6 +21,7 @@ import {
 import { rollDicePool } from './dice';
 import { getHeldItemEffect, isHeldItemActive } from './heldItems';
 import { calculateDerivedStats } from './ranks';
+import { checkMaxImmunity } from './transformations';
 
 // ---------------------------------------------------------------------------
 // 1. Flag effettivi delle mosse (JSON + fallback canonico)
@@ -229,6 +230,7 @@ export interface SpecialFixedDamageResult {
   maxDamageCap?: number;
   ignoreDefenses: boolean;
   ignoreAllImmunities?: boolean;
+  blockedByMaxImmunity?: boolean;
   applyLethalDamage?: number;
   warningIt?: string;
   labelIt: string;
@@ -275,6 +277,8 @@ export function resolveSpecialDamageFormula(input: {
   alreadyHitByRuination?: boolean;
   ignoreRuinationLimit?: boolean;
   lastDamageTaken?: LastDamageTakenRecord;
+  defenderTransform?: ActiveTransformation;
+  masterOverride?: boolean;
 }): SpecialFixedDamageResult | null {
   const id = normMoveId(input.move.id);
   const { attacker, defender } = input;
@@ -406,13 +410,32 @@ export function resolveSpecialDamageFormula(input: {
   }
 
   if (OHKO_MOVE_IDS.has(id)) {
+    const maxCheck = checkMaxImmunity(input.defenderTransform, 'ohko', {
+      masterOverride: input.masterOverride,
+      targetName: defender.nickname,
+      moveName: input.move.nameIt,
+    });
+    if (maxCheck.blocked) {
+      return {
+        kind: 'fixed',
+        fixedDamage: 0,
+        ignoreDefenses: true,
+        blockedByMaxImmunity: true,
+        labelIt:
+          maxCheck.reasonIt ??
+          `${input.move.nameIt} — Fallisce: bersaglio Dynamax/Gigamax immune alle mosse OHKO.`,
+      };
+    }
     const dmg = Math.max(0, defender.currentHp);
     return {
       kind: 'ohko',
       fixedDamage: dmg,
       ignoreDefenses: true,
       applyLethalDamage: 1,
-      labelIt: `${input.move.nameIt} (OHKO/Letale): ${dmg} danni + 1 Danno Letale`,
+      ...(maxCheck.warningIt ? { warningIt: maxCheck.warningIt } : {}),
+      labelIt: `${input.move.nameIt} (OHKO/Letale): ${dmg} danni + 1 Danno Letale${
+        maxCheck.warningIt ? ` [${maxCheck.warningIt}]` : ''
+      }`,
     };
   }
 
@@ -500,7 +523,17 @@ export interface DynamicMoveBonusResult {
   notes: string[];
   knockOffDefenderItem: boolean;
   ignoreBurnPenalty: boolean;
+  blockedByMaxImmunity?: boolean;
+  blockedReasonIt?: string;
+  warningIt?: string;
 }
+
+const WEIGHT_MOVE_IDS = new Set([
+  'laccioerboso',
+  'colpo-basso',
+  'pesobomba',
+  'marchiafuoco',
+]);
 
 export function resolveDynamicMoveBonus(input: {
   move: MoveData;
@@ -514,6 +547,8 @@ export function resolveDynamicMoveBonus(input: {
   defenderModifiers?: StatModifiers;
   weather?: WeatherId;
   itemsMap?: Record<string, ItemData>;
+  defenderTransform?: ActiveTransformation;
+  masterOverride?: boolean;
 }): DynamicMoveBonusResult {
   const {
     move,
@@ -534,6 +569,36 @@ export function resolveDynamicMoveBonus(input: {
   const notes: string[] = [];
   let knockOffDefenderItem = false;
   let ignoreBurnPenalty = false;
+  let warningIt: string | undefined;
+
+  if (WEIGHT_MOVE_IDS.has(id)) {
+    const maxWeightCheck = checkMaxImmunity(
+      input.defenderTransform,
+      'weight_move',
+      {
+        masterOverride: input.masterOverride,
+        targetName: defender.nickname,
+        moveName: move.nameIt,
+      },
+    );
+    if (maxWeightCheck.blocked) {
+      const reason =
+        maxWeightCheck.reasonIt ??
+        `${defender.nickname} in forma Max è immune alle mosse basate sul peso (${move.nameIt}).`;
+      return {
+        bonusDice: 0,
+        notes: [reason],
+        knockOffDefenderItem: false,
+        ignoreBurnPenalty: false,
+        blockedByMaxImmunity: true,
+        blockedReasonIt: reason,
+      };
+    }
+    if (maxWeightCheck.overriddenByMaster && maxWeightCheck.warningIt) {
+      warningIt = maxWeightCheck.warningIt;
+      notes.push(maxWeightCheck.warningIt);
+    }
+  }
 
   if (id === 'palla-clima' && weather && weather !== 'none') {
     bonusDice += 2;
@@ -656,6 +721,7 @@ export function resolveDynamicMoveBonus(input: {
     notes,
     knockOffDefenderItem,
     ignoreBurnPenalty,
+    ...(warningIt ? { warningIt } : {}),
   };
 }
 
