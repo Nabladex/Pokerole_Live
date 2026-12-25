@@ -82,13 +82,15 @@ describe('useRoomStore reconnect timer, auth gate, cleanup, and unload flush', (
     firestoreMocks.onSnapshot.mockReset();
     firestoreMocks.onSnapshot.mockImplementation(
       (
-        _ref: unknown,
+        ref: unknown,
         _opts: unknown,
         onNext: (snap: unknown) => void,
         onError: (err: unknown) => void,
       ) => {
         const unsubscribe = vi.fn();
-        snapshotHandlers.push({ onNext, onError, unsubscribe });
+        if ((ref as { type?: string } | null)?.type !== 'collection') {
+          snapshotHandlers.push({ onNext, onError, unsubscribe });
+        }
         return unsubscribe;
       },
     );
@@ -199,7 +201,7 @@ describe('useRoomStore reconnect timer, auth gate, cleanup, and unload flush', (
       string,
       unknown
     >;
-    expect(writtenFields['players.player-1.money']).toBe(777);
+    expect(writtenFields['money']).toBe(777);
   });
 
   it('tears down unauthenticated offline-boot listener and runs ensureFirebaseAuth before re-attaching subscribeToRoom on setOnlineStatus(true)', async () => {
@@ -221,11 +223,14 @@ describe('useRoomStore reconnect timer, auth gate, cleanup, and unload flush', (
 
     firestoreMocks.onSnapshot.mockImplementation(
       (
-        _ref: unknown,
+        ref: unknown,
         _opts: unknown,
         onNext: (snap: unknown) => void,
         onError: (err: unknown) => void,
       ) => {
+        if ((ref as { type?: string } | null)?.type === 'collection') {
+          return vi.fn();
+        }
         callOrder.push(`subscribeToRoom:${snapshotHandlers.length + 1}`);
         const unsubscribe = vi.fn(() => {
           callOrder.push(`unsubscribe:${snapshotHandlers.length}`);
@@ -348,8 +353,8 @@ describe('useRoomStore reconnect timer, auth gate, cleanup, and unload flush', (
       string,
       unknown
     >;
-    expect(writtenFields['players.player-1.trainerName']).toBe('Red');
-    expect(writtenFields['players.player-1.money']).toBe(1234);
+    expect(writtenFields['trainerName']).toBe('Red');
+    expect(writtenFields['money']).toBe(1234);
 
     // Advancing past the original 250ms debounce window must not send a duplicate write
     await vi.advanceTimersByTimeAsync(500);
@@ -384,13 +389,15 @@ describe('useRoomStore flush failure gates and in-flight sync races', () => {
     firestoreMocks.onSnapshot.mockReset();
     firestoreMocks.onSnapshot.mockImplementation(
       (
-        _ref: unknown,
+        ref: unknown,
         _opts: unknown,
         onNext: (snap: unknown) => void,
         onError: (err: unknown) => void,
       ) => {
         const unsubscribe = vi.fn();
-        snapshotHandlers.push({ onNext, onError, unsubscribe });
+        if ((ref as { type?: string } | null)?.type !== 'collection') {
+          snapshotHandlers.push({ onNext, onError, unsubscribe });
+        }
         return unsubscribe;
       },
     );
@@ -560,7 +567,7 @@ describe('useRoomStore flush failure gates and in-flight sync races', () => {
       string,
       unknown
     >;
-    expect(written['players.player-1.money']).toBe(555);
+    expect(written['money']).toBe(555);
   });
 
   it('aborts joinRoom and createRoom when pre-transition flush fails, keeping current room active and retaining dirty edits', async () => {
@@ -613,7 +620,7 @@ describe('useRoomStore flush failure gates and in-flight sync races', () => {
       string,
       unknown
     >;
-    expect(written['players.player-1.money']).toBe(888);
+    expect(written['money']).toBe(888);
   });
 
   it('still allows leaveRoom to exit when final flush fails while reporting the flush error', async () => {
@@ -722,7 +729,7 @@ describe('useRoomStore flush failure gates and in-flight sync races', () => {
     expect(flush1Res.ok).toBe(true);
     const patchId1 = (
       firestoreMocks.updateDoc.mock.calls[0][1] as Record<string, unknown>
-    )['players.player-1.lastPatchId'] as string;
+    )['lastPatchId'] as string;
     expect(patchId1).toBeTruthy();
 
     // Flush 2: money -> 300 (remains in flight)
@@ -733,7 +740,7 @@ describe('useRoomStore flush failure gates and in-flight sync races', () => {
     expect(firestoreMocks.updateDoc).toHaveBeenCalledTimes(2);
     const patchId2 = (
       firestoreMocks.updateDoc.mock.calls[1][1] as Record<string, unknown>
-    )['players.player-1.lastPatchId'] as string;
+    )['lastPatchId'] as string;
     expect(patchId2).toBeTruthy();
     expect(patchId2).not.toBe(patchId1);
 
@@ -800,7 +807,7 @@ describe('useRoomStore flush failure gates and in-flight sync races', () => {
     expect(firestoreMocks.updateDoc).toHaveBeenCalledTimes(1);
     expect(
       (firestoreMocks.updateDoc.mock.calls[0][1] as Record<string, unknown>)[
-        'players.player-1.money'
+        'money'
       ],
     ).toBe(250);
     expect(useRoomStore.getState().roomDoc?.players['player-1'].money).toBe(
@@ -818,8 +825,8 @@ describe('useRoomStore flush failure gates and in-flight sync races', () => {
       string,
       unknown
     >;
-    expect(writtenRevert['players.player-1.money']).toBe(100);
-    const patchId2 = writtenRevert['players.player-1.lastPatchId'] as string;
+    expect(writtenRevert['money']).toBe(100);
+    const patchId2 = writtenRevert['lastPatchId'] as string;
 
     // Confirm Flush 2 via server snapshot, then receive a remote update to 500, then revert back to 100
     snapshotHandlers[0].onNext({
@@ -864,7 +871,7 @@ describe('useRoomStore flush failure gates and in-flight sync races', () => {
     expect(firestoreMocks.updateDoc).toHaveBeenCalledTimes(3);
     expect(
       (firestoreMocks.updateDoc.mock.calls[2][1] as Record<string, unknown>)[
-        'players.player-1.money'
+        'money'
       ],
     ).toBe(100);
   });
@@ -892,7 +899,7 @@ describe('useRoomStore flush failure gates and in-flight sync races', () => {
       string,
       unknown
     >;
-    const setupPatchId = setupPayload['players.player-1.lastPatchId'] as string;
+    const setupPatchId = setupPayload['lastPatchId'] as string;
     const syncedDoc = {
       ...doc,
       players: {
@@ -950,28 +957,28 @@ describe('useRoomStore flush failure gates and in-flight sync races', () => {
       string,
       unknown
     >;
-    expect(writtenFields['players.player-1.team']).toEqual(restedTeam);
-    expect(writtenFields['players.player-1.megaCharges']).toBe(10);
-    expect(writtenFields['players.player-1.lastPatchId']).toBeTruthy();
+    expect(writtenFields['team']).toEqual(restedTeam);
+    expect(writtenFields['megaCharges']).toBe(10);
+    expect(writtenFields['lastPatchId']).toBeTruthy();
 
     // Untouched PLAYER_SYNC_DATA_FIELDS must not be included in the Firestore write
-    expect(writtenFields).not.toHaveProperty('players.player-1.trainerName');
-    expect(writtenFields).not.toHaveProperty('players.player-1.trainerRank');
-    expect(writtenFields).not.toHaveProperty('players.player-1.pcBox');
-    expect(writtenFields).not.toHaveProperty('players.player-1.money');
-    expect(writtenFields).not.toHaveProperty('players.player-1.inventory');
-    expect(writtenFields).not.toHaveProperty('players.player-1.pokedex');
-    expect(writtenFields).not.toHaveProperty('players.player-1.eggs');
-    expect(writtenFields).not.toHaveProperty('players.player-1.ribbons');
-    expect(writtenFields).not.toHaveProperty('players.player-1.badges');
-    expect(writtenFields).not.toHaveProperty('players.player-1.badgeList');
+    expect(writtenFields).not.toHaveProperty('trainerName');
+    expect(writtenFields).not.toHaveProperty('trainerRank');
+    expect(writtenFields).not.toHaveProperty('pcBox');
+    expect(writtenFields).not.toHaveProperty('money');
+    expect(writtenFields).not.toHaveProperty('inventory');
+    expect(writtenFields).not.toHaveProperty('pokedex');
+    expect(writtenFields).not.toHaveProperty('eggs');
+    expect(writtenFields).not.toHaveProperty('ribbons');
+    expect(writtenFields).not.toHaveProperty('badges');
+    expect(writtenFields).not.toHaveProperty('badgeList');
 
     // Debounce timer was canceled: advancing past 250ms must not issue a second write
     await vi.advanceTimersByTimeAsync(500);
     expect(firestoreMocks.updateDoc).toHaveBeenCalledTimes(1);
 
     // Echo with registered lastPatchId must be suppressed (must not overwrite local trainerName)
-    const flushedPatchId = writtenFields['players.player-1.lastPatchId'] as string;
+    const flushedPatchId = writtenFields['lastPatchId'] as string;
     snapshotHandlers[0].onNext({
       exists: () => true,
       data: () => ({
@@ -1031,7 +1038,7 @@ describe('useRoomStore flush failure gates and in-flight sync races', () => {
     expect(firestoreMocks.updateDoc).toHaveBeenCalledTimes(1);
     expect(
       (firestoreMocks.updateDoc.mock.calls[0][1] as Record<string, unknown>)[
-        'players.player-1.money'
+        'money'
       ],
     ).toBe(999);
   });
@@ -1101,7 +1108,7 @@ describe('useRoomStore flush failure gates and in-flight sync races', () => {
       string,
       unknown
     >;
-    expect(writtenFields['players.player-1.trainerSheet']).toEqual({
+    expect(writtenFields['trainerSheet']).toEqual({
       concept: 'Ricercatore sul Campo',
       ageGroup: 'senior',
       nature: 'Sicura',
@@ -1118,7 +1125,7 @@ describe('useRoomStore flush failure gates and in-flight sync races', () => {
       extraSkills: editedExtraSkills,
       milestones: editedMilestones,
     });
-    expect(writtenFields).not.toHaveProperty('players.player-1.money');
+    expect(writtenFields).not.toHaveProperty('money');
 
     // liveBackup must remain untouched
     expect(useGameStore.getState().liveBackup?.trainer).toEqual(
@@ -1131,7 +1138,7 @@ describe('useRoomStore flush failure gates and in-flight sync races', () => {
         ...initialDoc.players,
         'player-1': {
           ...initialDoc.players['player-1'],
-          trainerSheet: writtenFields['players.player-1.trainerSheet'],
+          trainerSheet: writtenFields['trainerSheet'],
         },
       },
     };
@@ -1238,13 +1245,15 @@ describe('useRoomStore hydration gate on offline reload', () => {
     firestoreMocks.onSnapshot.mockReset();
     firestoreMocks.onSnapshot.mockImplementation(
       (
-        _ref: unknown,
+        ref: unknown,
         _opts: unknown,
         onNext: (snap: unknown) => void,
         onError: (err: unknown) => void,
       ) => {
         const unsubscribe = vi.fn();
-        snapshotHandlers.push({ onNext, onError, unsubscribe });
+        if ((ref as { type?: string } | null)?.type !== 'collection') {
+          snapshotHandlers.push({ onNext, onError, unsubscribe });
+        }
         return unsubscribe;
       },
     );
@@ -1464,8 +1473,8 @@ describe('useRoomStore hydration gate on offline reload', () => {
       string,
       unknown
     >;
-    expect(writtenFields['players.player-1.money']).toBe(888);
-    expect(writtenFields['players.player-1.inventory']).toEqual({
+    expect(writtenFields['money']).toBe(888);
+    expect(writtenFields['inventory']).toEqual({
       'hyper-potion': 2,
     });
   });
@@ -1677,13 +1686,14 @@ describe('useRoomStore hydration gate on offline reload', () => {
       callOrder.push('flush');
     });
     const txUpdate = vi.fn();
+    const txSet = vi.fn();
     firestoreMocks.runTransaction.mockImplementationOnce(
       async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) => {
         callOrder.push('mapTransaction');
         return cb({
           get: async () => ({ exists: () => true, data: () => doc }),
           update: txUpdate,
-          set: vi.fn(),
+          set: txSet,
         });
       },
     );
@@ -1710,14 +1720,22 @@ describe('useRoomStore hydration gate on offline reload', () => {
     );
     expect(moveRes).toBe(true);
     expect(callOrder).toEqual(['flush', 'mapTransaction']);
-    expect(txUpdate).toHaveBeenCalledTimes(1);
-    const writtenPayload = txUpdate.mock.calls[0][1] as {
-      mapState: NonNullable<typeof doc.mapState>;
+    // Non-master submits a scoped map_token_patch intent instead of updating root room doc directly
+    expect(txUpdate).not.toHaveBeenCalled();
+    expect(txSet).toHaveBeenCalledTimes(1);
+    const writtenIntent = txSet.mock.calls[0][1] as {
+      kind: string;
+      playerId: string;
+      status: string;
+      payload: { mapId: string; tokenId: string; tokenPatch: { x: number; y: number } };
     };
-    expect(writtenPayload.mapState.round).toBe(1);
-    const writtenScene = writtenPayload.mapState.maps.find((m) => m.id === mapId)!;
-    expect(writtenScene.fogEnabled).toBe(true);
-    expect(writtenScene.tokens.find((t) => t.id === 'tok_p1')?.x).toBe(40);
+    expect(writtenIntent.kind).toBe('map_token_patch');
+    expect(writtenIntent.playerId).toBe('player-1');
+    expect(writtenIntent.status).toBe('pending');
+    expect(writtenIntent.payload.mapId).toBe(mapId);
+    expect(writtenIntent.payload.tokenId).toBe('tok_p1');
+    expect(writtenIntent.payload.tokenPatch.x).toBe(40);
+    expect(writtenIntent.payload.tokenPatch.y).toBe(40);
   });
 
   it('clears local trainer.avatarUrl when a remote snapshot omits it and does not re-upload it on later local sheet edits', async () => {
@@ -1789,7 +1807,7 @@ describe('useRoomStore hydration gate on offline reload', () => {
       string,
       unknown
     >;
-    const writtenSheet = writtenFields['players.player-1.trainerSheet'] as
+    const writtenSheet = writtenFields['trainerSheet'] as
       | Record<string, unknown>
       | undefined;
     expect(writtenSheet).toBeDefined();
@@ -1890,9 +1908,9 @@ describe('useRoomStore hydration gate on offline reload', () => {
       unknown
     >;
     const inFlightPatchId = writtenFields[
-      'players.player-1.lastPatchId'
+      'lastPatchId'
     ] as string;
-    expect(writtenFields['players.player-1.money']).toBe(250);
+    expect(writtenFields['money']).toBe(250);
 
     // Edit badges while money flush is still in flight (union of dirtyLocalFields + inFlightLocalFields)
     useGameStore.setState((state) => ({
@@ -2020,7 +2038,7 @@ describe('useRoomStore hydration gate on offline reload', () => {
       string,
       unknown
     >;
-    expect(retryPayload['players.player-1.money']).toBe(450);
+    expect(retryPayload['money']).toBe(450);
   });
 
   it('awaits an active in-flight flush before disconnecting in leaveRoom, joinRoom, and createRoom', async () => {
@@ -2290,13 +2308,13 @@ describe('useRoomStore hydration gate on offline reload', () => {
       'Azione consentita solo al Master della stanza.',
     );
 
-    // 2. Non-Master normal new-turn reset (accuracyResult: null) is allowed
-    const txUpdateTurn = vi.fn();
+    // 2. Non-Master normal new-turn reset (accuracyResult: null) is allowed via mediated intent
+    const txSetTurn = vi.fn();
     firestoreMocks.runTransaction.mockImplementationOnce(
       async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) =>
         cb({
           get: async () => ({ exists: () => true, data: () => doc }),
-          update: txUpdateTurn,
+          set: txSetTurn,
         }),
     );
     await useRoomStore.getState().updateRoomLiveBattle({
@@ -2307,7 +2325,12 @@ describe('useRoomStore hydration gate on offline reload', () => {
       effectsApplied: false,
       hitResolved: false,
     });
-    expect(txUpdateTurn).toHaveBeenCalledTimes(1);
+    expect(txSetTurn).toHaveBeenCalledTimes(1);
+    expect(txSetTurn.mock.calls[0][1]).toMatchObject({
+      kind: 'live_battle_patch',
+      playerId: 'player-1',
+      status: 'pending',
+    });
 
     // 3. Master attempting to unlock an already resolved hit is allowed
     useRoomStore.setState({

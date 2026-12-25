@@ -4145,12 +4145,15 @@ describe('Wave 1 — Blocco 1B: Resilienza offline, diff sync e connectionSeq', 
 
     firestoreMocks.onSnapshot.mockImplementation(
       (
-        _ref: unknown,
+        ref: unknown,
         _opts: unknown,
         onNext: MockSnapCallback,
         onError: MockErrCallback,
       ) => {
         const unsubscribe = vi.fn();
+        if ((ref as { type?: string } | null)?.type === 'collection') {
+          return unsubscribe;
+        }
         subscriptions.push({ onNext, onError, unsubscribe });
         return unsubscribe;
       },
@@ -4446,8 +4449,8 @@ describe('Wave 1 — Blocco 1B: Resilienza offline, diff sync e connectionSeq', 
       string,
       unknown
     >;
-    expect(flushedPayload['players.player-1.trainerName']).toBe('Lucia Campione');
-    expect('players.player-1.money' in flushedPayload).toBe(false);
+    expect(flushedPayload['trainerName']).toBe('Lucia Campione');
+    expect('money' in flushedPayload).toBe(false);
     vi.useRealTimers();
   });
 
@@ -8873,9 +8876,8 @@ describe('Weather allowlist, host/role lock, fail-fast auth, and host UID mismat
     expect(useRoomStore.getState().hostAuthMismatch).toBe(false);
   });
 
-  it('enforces weather allowlist, legacy host lock, non-host role lock, and player mapState guards in firestore.rules', () => {
-    expect(firestoreRulesText).toContain("'weather'");
-    expect(firestoreRulesText).toContain('request.resource.data.weather is string');
+  it('enforces Master-only root updates, isolated player subcollection UID/role guards, and scoped intent rules in firestore.rules', () => {
+    expect(firestoreRulesText).toContain('isRoomMaster()');
     expect(firestoreRulesText).toContain('!isLegacyUnboundRoom()');
     expect(firestoreRulesText).toContain('masterUidUnchanged()');
     expect(firestoreRulesText).toContain('hostEntryUnchanged()');
@@ -8884,23 +8886,27 @@ describe('Weather allowlist, host/role lock, fail-fast auth, and host UID mismat
     );
     expect(firestoreRulesText).toContain('nonHostRolesValid()');
     expect(firestoreRulesText).toContain("players[keys[idx]].role != 'master'");
-    expect(firestoreRulesText).toContain('playerAuthUidsValid()');
-    expect(firestoreRulesText).toContain('hasBoundAuthUid(');
-    expect(firestoreRulesText).toContain('playerAuthUidPreservedAtIndex(');
-    expect(firestoreRulesText).toContain('newPlayerAuthUidValidAtIndex(');
-    expect(firestoreRulesText).toContain('validPlayerMapStateUpdate()');
-    expect(firestoreRulesText).toContain('isNullOrAbsent(');
-    expect(firestoreRulesText).toContain('optionalNullableFieldUnchanged(');
-    expect(firestoreRulesText).toContain('validInitialPlayerMapState(');
-    expect(firestoreRulesText).toContain("!('mapState' in resource.data)");
-    expect(firestoreRulesText).toContain('afterMapState.round == 1');
-    expect(firestoreRulesText).toContain('afterMapState.maps is list');
-    expect(firestoreRulesText).toContain('allMapScenesPreserved(');
-    expect(firestoreRulesText).toContain('afterMaps[idx].terrain == beforeMaps[idx].terrain');
-    expect(firestoreRulesText).toContain('afterMaps[idx].fogEnabled == beforeMaps[idx].fogEnabled');
-    expect(firestoreRulesText).toContain('afterMaps[idx].fogCells == beforeMaps[idx].fogCells');
-    expect(firestoreRulesText).toContain('afterMaps[idx].hotspots == beforeMaps[idx].hotspots');
-    expect(firestoreRulesText).toContain("'activeTurnTokenId'");
+    // Root /rooms/{roomCode} update must be strictly Master-only (no broad non-master affectedKeys branch)
+    expect(firestoreRulesText).not.toContain('validPlayerMapStateUpdate()');
+    expect(firestoreRulesText).not.toContain("'weather'");
+    // Isolated /rooms/{roomCode}/players/{playerId} subcollection rules
+    expect(firestoreRulesText).toContain('match /players/{playerId}');
+    expect(firestoreRulesText).toContain('isParentRoomMaster()');
+    expect(firestoreRulesText).toContain('!isParentRoomLegacyUnbound()');
+    expect(firestoreRulesText).toContain(
+      'request.resource.data.authUid == request.auth.uid',
+    );
+    expect(firestoreRulesText).toContain(
+      'resource.data.authUid == request.auth.uid',
+    );
+    expect(firestoreRulesText).toContain("request.resource.data.role == 'player'");
+    // Mediated /rooms/{roomCode}/intents/{intentId} subcollection rules
+    expect(firestoreRulesText).toContain('match /intents/{intentId}');
+    expect(firestoreRulesText).toContain("request.resource.data.status == 'pending'");
+    expect(firestoreRulesText).toContain('allow update, delete: if isParentRoomMaster();');
+    // Deny-by-default fallback preserved
+    expect(firestoreRulesText).toContain('match /{document=**}');
+    expect(firestoreRulesText).toContain('allow read, write: if false;');
   });
 });
 
@@ -9381,12 +9387,13 @@ describe('playerId-first lookup, host reclaim guard, and savedRoomTrainerName pe
     authMocks.authInstance.currentUser = { uid: 'player-uid' };
     const room = makeReconnectRoom();
     const txUpdate = vi.fn();
+    const txSet = vi.fn();
     firestoreMocks.runTransaction.mockImplementation(
       async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) =>
         cb({
           get: async () => ({ exists: () => true, data: () => room }),
           update: txUpdate,
-          set: vi.fn(),
+          set: txSet,
         }),
     );
 
@@ -9403,7 +9410,8 @@ describe('playerId-first lookup, host reclaim guard, and savedRoomTrainerName pe
       expect(res.role).toBe('player');
       expect(res.roomDoc.players['player-ash'].trainerName).toBe('Ash');
     }
-    expect(txUpdate).toHaveBeenCalledTimes(1);
+    expect(txUpdate).not.toHaveBeenCalled();
+    expect(txSet).toHaveBeenCalledTimes(1);
   });
 
   it('reconnects a returning Master directly by playerId even when stale offline trainerName matches another player', async () => {
@@ -11130,13 +11138,14 @@ describe('Centralized room store role and ownership guards', () => {
 
       const store = useRoomStore.getState();
 
-      // 1. Player updating opponent's active Arena Pokémon: immutable fields stripped, battle-transient fields applied
-      let opponentWritten: Record<string, unknown> = {};
+      // 1. Player updating opponent's active Arena Pokémon: submits mediated intent with immutable fields stripped and battle-transient fields applied
+      let opponentIntent: Record<string, unknown> = {};
       firestoreMocks.runTransaction.mockImplementationOnce(async (_db, cb) =>
         cb({
           get: async () => ({ exists: () => true, data: () => room }),
-          update: (_ref: unknown, fields: Record<string, unknown>) => {
-            opponentWritten = fields;
+          update: vi.fn(),
+          set: (_ref: unknown, data: Record<string, unknown>) => {
+            opponentIntent = data;
           },
         }),
       );
@@ -11161,10 +11170,10 @@ describe('Centralized room store role and ownership guards', () => {
         substituteHp: 2,
       }));
       expect(oppOk).toBe(true);
-      const updatedOppTeam = opponentWritten[
-        'players.player-2.team'
-      ] as PokemonInstance[];
-      const updatedOpp = updatedOppTeam.find((m) => m.instanceId === 'p2-mon-a')!;
+      expect(opponentIntent.kind).toBe('arena_patch_pokemon');
+      const updatedOpp = (
+        opponentIntent.payload as { patch: PokemonInstance }
+      ).patch;
       // Immutable sheet fields preserved
       expect(updatedOpp.speciesId).toBe(charmanderSpecies.id);
       expect(updatedOpp.nickname).toBe('Blaze');
@@ -11178,7 +11187,7 @@ describe('Centralized room store role and ownership guards', () => {
       expect(updatedOpp.flinched).toBe(true);
       expect(updatedOpp.substituteHp).toBe(2);
 
-      // 2. Player updating their OWN Pokémon: full edits allowed
+      // 2. Player updating their OWN Pokémon: full edits written to own player subcollection
       let ownWritten: Record<string, unknown> = {};
       firestoreMocks.runTransaction.mockImplementationOnce(async (_db, cb) =>
         cb({
@@ -11186,6 +11195,7 @@ describe('Centralized room store role and ownership guards', () => {
           update: (_ref: unknown, fields: Record<string, unknown>) => {
             ownWritten = fields;
           },
+          set: vi.fn(),
         }),
       );
       const ownOk = await store.updateRoomPokemon('player-1:p1-mon-a', {
@@ -11194,9 +11204,7 @@ describe('Centralized room store role and ownership guards', () => {
         currentHp: 8,
       });
       expect(ownOk).toBe(true);
-      const updatedOwnTeam = ownWritten[
-        'players.player-1.team'
-      ] as PokemonInstance[];
+      const updatedOwnTeam = ownWritten['team'] as PokemonInstance[];
       const updatedOwn = updatedOwnTeam.find((m) => m.instanceId === 'p1-mon-a')!;
       expect(updatedOwn.nickname).toBe('SuperSparky');
       expect(updatedOwn.knownMoveIds).toEqual(['thunderbolt']);
@@ -11241,10 +11249,12 @@ describe('Centralized room store role and ownership guards', () => {
       });
 
       const txUpdate = vi.fn();
+      const txSet = vi.fn();
       firestoreMocks.runTransaction.mockImplementation(async (_db, cb) =>
         cb({
           get: async () => ({ exists: () => true, data: () => room }),
           update: txUpdate,
+          set: txSet,
         }),
       );
 
@@ -11286,7 +11296,8 @@ describe('Centralized room store role and ownership guards', () => {
         { delta: 1 },
       );
       expect(ownAct).not.toBeNull();
-      expect(txUpdate).toHaveBeenCalledTimes(6);
+      expect(txUpdate).not.toHaveBeenCalled();
+      expect(txSet).toHaveBeenCalledTimes(6);
 
       // --- Full Master access ---
       txUpdate.mockClear();
@@ -11420,12 +11431,13 @@ describe('authUid ownership enforcement on room join, reclaim, and Master seat r
   it('rejects mismatched authUid on confirmReclaimExistingName, direct playerId reuse, and hostId reuse while allowing same-UID reconnects', async () => {
     const room = makeOwnershipRoom();
     const txUpdate = vi.fn();
+    const txSet = vi.fn();
     firestoreMocks.runTransaction.mockImplementation(
       async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) =>
         cb({
           get: async () => ({ exists: () => true, data: () => room }),
           update: txUpdate,
-          set: vi.fn(),
+          set: txSet,
         }),
     );
 
@@ -11530,18 +11542,21 @@ describe('authUid ownership enforcement on room join, reclaim, and Master seat r
       expect(masterReconnect.playerId).toBe('plr_master_host');
       expect(masterReconnect.role).toBe('master');
     }
-    expect(txUpdate).toHaveBeenCalledTimes(2);
+    // Non-master reconnect writes only to player subcollection (txSet); Master reconnect writes root (txUpdate) + host subcollection (txSet)
+    expect(txUpdate).toHaveBeenCalledTimes(1);
+    expect(txSet).toHaveBeenCalledTimes(2);
   });
 
   it('allows Master-only seat release in roomService and useRoomStore so a player can safely reclaim from a new device', async () => {
     const room = makeOwnershipRoom();
     const txUpdate = vi.fn();
+    const txSet = vi.fn();
     firestoreMocks.runTransaction.mockImplementation(
       async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) =>
         cb({
           get: async () => ({ exists: () => true, data: () => room }),
           update: txUpdate,
-          set: vi.fn(),
+          set: txSet,
         }),
     );
 
@@ -11613,10 +11628,13 @@ describe('authUid ownership enforcement on room join, reclaim, and Master seat r
           'uid-victim-new-device',
         );
       }
-      const bindFields = txUpdate.mock.calls[1][1] as Record<string, unknown>;
-      expect(bindFields['players.plr_victim_ash.authUid']).toBe(
-        'uid-victim-new-device',
-      );
+      // Victim reclaim writes new authUid to player subcollection via txSet (never root txUpdate)
+      expect(txSet).toHaveBeenCalled();
+      const bindFields = txSet.mock.calls[txSet.mock.calls.length - 1][1] as Record<
+        string,
+        unknown
+      >;
+      expect(bindFields.authUid).toBe('uid-victim-new-device');
     } finally {
       useRoomStore.setState({
         roomCode: prevStore.roomCode,
@@ -12734,6 +12752,7 @@ describe('Pending reaction batch pruning & non-Master permission guards', () => 
     expect(normalizedRoom.arena.pendingReactions).toHaveLength(1);
 
     const txUpdates: Array<Record<string, unknown>> = [];
+    const txSets: Array<Record<string, unknown>> = [];
     firestoreMocks.runTransaction.mockReset();
     firestoreMocks.runTransaction.mockImplementation(
       async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) =>
@@ -12744,6 +12763,9 @@ describe('Pending reaction batch pruning & non-Master permission guards', () => 
           }),
           update: (_ref: unknown, fields: Record<string, unknown>) => {
             txUpdates.push(fields);
+          },
+          set: (_ref: unknown, data: Record<string, unknown>) => {
+            txSets.push(data);
           },
         }),
     );
@@ -12783,9 +12805,15 @@ describe('Pending reaction batch pruning & non-Master permission guards', () => 
 
       expect(clearSpy).not.toHaveBeenCalled();
       expect(useRoomStore.getState().errorMessage).toBeNull();
-      expect(txUpdates).toHaveLength(1);
-      expect(txUpdates[0]['arena.pendingReaction']).toBeNull();
-      expect(txUpdates[0]['arena.pendingReactions']).toEqual([]);
+      expect(txUpdates).toHaveLength(0);
+      expect(txSets).toHaveLength(1);
+      expect(txSets[0].kind).toBe('arena_resolve_pending_reaction');
+      expect((txSets[0].payload as Record<string, unknown>).resolution).toMatchObject({
+        status: 'resolved',
+        choice: 'dodge',
+        summary: 'Schivata 1v1',
+        clearAfterResolve: true,
+      });
 
       // Direct clearRoomPendingReactions remains Master-only
       expect(await store.clearRoomPendingReactions()).toBeNull();
@@ -12834,6 +12862,7 @@ describe('Pending reaction batch pruning & non-Master permission guards', () => 
     const normalizedRoom = normalizeRoomDocument(room);
 
     const txUpdates: Array<Record<string, unknown>> = [];
+    const txSets: Array<Record<string, unknown>> = [];
     firestoreMocks.runTransaction.mockReset();
     firestoreMocks.runTransaction.mockImplementation(
       async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) =>
@@ -12844,6 +12873,9 @@ describe('Pending reaction batch pruning & non-Master permission guards', () => 
           }),
           update: (_ref: unknown, fields: Record<string, unknown>) => {
             txUpdates.push(fields);
+          },
+          set: (_ref: unknown, data: Record<string, unknown>) => {
+            txSets.push(data);
           },
         }),
     );
@@ -12886,13 +12918,12 @@ describe('Pending reaction batch pruning & non-Master permission guards', () => 
       expect(setSingleSpy).toHaveBeenCalledTimes(1);
       expect(setSingleSpy).toHaveBeenCalledWith(null);
       expect(useRoomStore.getState().errorMessage).toBeNull();
-      // First tx dismisses p1Reaction and preserves p2Reaction + wildReaction in pendingReactions
-      expect(txUpdates[0]['arena.pendingReactions']).toEqual([
-        p2Reaction,
-        wildReaction,
-      ]);
-      // Second tx clears legacy single pendingReaction
-      expect(txUpdates[1]['arena.pendingReaction']).toBeNull();
+      expect(txUpdates).toHaveLength(0);
+      // First intent dismisses p1Reaction; second intent clears legacy single pendingReaction
+      expect(txSets).toHaveLength(2);
+      expect(txSets[0].kind).toBe('arena_resolve_pending_reaction_by_id');
+      expect(txSets[1].kind).toBe('arena_set_pending_reaction');
+      expect((txSets[1].payload as Record<string, unknown>).prompt).toBeNull();
     } finally {
       useRoomStore.setState(original);
     }
@@ -12934,6 +12965,7 @@ describe('Pending reaction batch pruning & non-Master permission guards', () => 
             data: () => structuredClone(normalizedRoom),
           }),
           update: vi.fn(),
+          set: vi.fn(),
         }),
     );
 

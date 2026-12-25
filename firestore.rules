@@ -1,7 +1,7 @@
 rules_version = '2';
 
 // =============================================================================
-// Pokérole Live — Firestore Security Rules (P9-C02)
+// Pokérole Live — Firestore Security Rules
 // =============================================================================
 // Setup richiesto su Firebase Console:
 // 1. Authentication → Sign-in method → Abilita "Anonymous"
@@ -14,6 +14,10 @@ service cloud.firestore {
     match /rooms/{roomCode} {
       function isSignedIn() {
         return request.auth != null;
+      }
+
+      function isLegacyUnboundRoom() {
+        return !('masterUid' in resource.data) || resource.data.masterUid == null;
       }
 
       function isMaster() {
@@ -36,10 +40,6 @@ service cloud.firestore {
 
       function isRoomMaster() {
         return isMaster() || isHostById();
-      }
-
-      function isLegacyUnboundRoom() {
-        return !('masterUid' in resource.data) || resource.data.masterUid == null;
       }
 
       function masterUidUnchanged() {
@@ -65,96 +65,6 @@ service cloud.firestore {
               && request.resource.data.players[hostId] == resource.data.players[hostId]
             )
           : !hasHostAfter;
-      }
-
-      function hasBoundAuthUid(entry) {
-        return entry is map
-          && 'authUid' in entry
-          && entry.authUid is string
-          && entry.authUid.size() > 0;
-      }
-
-      function playerAuthUidPreservedAtIndex(beforePlayers, afterPlayers, beforeKeys, idx) {
-        return idx >= beforeKeys.size()
-          || !hasBoundAuthUid(beforePlayers[beforeKeys[idx]])
-          || (
-            beforeKeys[idx] in afterPlayers
-            && afterPlayers[beforeKeys[idx]] is map
-            && 'authUid' in afterPlayers[beforeKeys[idx]]
-            && afterPlayers[beforeKeys[idx]].authUid == beforePlayers[beforeKeys[idx]].authUid
-          );
-      }
-
-      function newPlayerAuthUidValidAtIndex(beforePlayers, afterPlayers, afterKeys, idx) {
-        return idx >= afterKeys.size()
-          || (afterKeys[idx] in beforePlayers && hasBoundAuthUid(beforePlayers[afterKeys[idx]]))
-          || !(afterPlayers[afterKeys[idx]] is map)
-          || !('authUid' in afterPlayers[afterKeys[idx]])
-          || afterPlayers[afterKeys[idx]].authUid == null
-          || (
-            afterPlayers[afterKeys[idx]].authUid is string
-            && afterPlayers[afterKeys[idx]].authUid == request.auth.uid
-          );
-      }
-
-      function allPlayerAuthUidsPreserved(beforePlayers, afterPlayers) {
-        let beforeKeys = beforePlayers.keys();
-        return beforeKeys.size() <= 20
-          && playerAuthUidPreservedAtIndex(beforePlayers, afterPlayers, beforeKeys, 0)
-          && playerAuthUidPreservedAtIndex(beforePlayers, afterPlayers, beforeKeys, 1)
-          && playerAuthUidPreservedAtIndex(beforePlayers, afterPlayers, beforeKeys, 2)
-          && playerAuthUidPreservedAtIndex(beforePlayers, afterPlayers, beforeKeys, 3)
-          && playerAuthUidPreservedAtIndex(beforePlayers, afterPlayers, beforeKeys, 4)
-          && playerAuthUidPreservedAtIndex(beforePlayers, afterPlayers, beforeKeys, 5)
-          && playerAuthUidPreservedAtIndex(beforePlayers, afterPlayers, beforeKeys, 6)
-          && playerAuthUidPreservedAtIndex(beforePlayers, afterPlayers, beforeKeys, 7)
-          && playerAuthUidPreservedAtIndex(beforePlayers, afterPlayers, beforeKeys, 8)
-          && playerAuthUidPreservedAtIndex(beforePlayers, afterPlayers, beforeKeys, 9)
-          && playerAuthUidPreservedAtIndex(beforePlayers, afterPlayers, beforeKeys, 10)
-          && playerAuthUidPreservedAtIndex(beforePlayers, afterPlayers, beforeKeys, 11)
-          && playerAuthUidPreservedAtIndex(beforePlayers, afterPlayers, beforeKeys, 12)
-          && playerAuthUidPreservedAtIndex(beforePlayers, afterPlayers, beforeKeys, 13)
-          && playerAuthUidPreservedAtIndex(beforePlayers, afterPlayers, beforeKeys, 14)
-          && playerAuthUidPreservedAtIndex(beforePlayers, afterPlayers, beforeKeys, 15)
-          && playerAuthUidPreservedAtIndex(beforePlayers, afterPlayers, beforeKeys, 16)
-          && playerAuthUidPreservedAtIndex(beforePlayers, afterPlayers, beforeKeys, 17)
-          && playerAuthUidPreservedAtIndex(beforePlayers, afterPlayers, beforeKeys, 18)
-          && playerAuthUidPreservedAtIndex(beforePlayers, afterPlayers, beforeKeys, 19);
-      }
-
-      function allNewPlayerAuthUidsValid(beforePlayers, afterPlayers) {
-        let afterKeys = afterPlayers.keys();
-        return afterKeys.size() <= 20
-          && newPlayerAuthUidValidAtIndex(beforePlayers, afterPlayers, afterKeys, 0)
-          && newPlayerAuthUidValidAtIndex(beforePlayers, afterPlayers, afterKeys, 1)
-          && newPlayerAuthUidValidAtIndex(beforePlayers, afterPlayers, afterKeys, 2)
-          && newPlayerAuthUidValidAtIndex(beforePlayers, afterPlayers, afterKeys, 3)
-          && newPlayerAuthUidValidAtIndex(beforePlayers, afterPlayers, afterKeys, 4)
-          && newPlayerAuthUidValidAtIndex(beforePlayers, afterPlayers, afterKeys, 5)
-          && newPlayerAuthUidValidAtIndex(beforePlayers, afterPlayers, afterKeys, 6)
-          && newPlayerAuthUidValidAtIndex(beforePlayers, afterPlayers, afterKeys, 7)
-          && newPlayerAuthUidValidAtIndex(beforePlayers, afterPlayers, afterKeys, 8)
-          && newPlayerAuthUidValidAtIndex(beforePlayers, afterPlayers, afterKeys, 9)
-          && newPlayerAuthUidValidAtIndex(beforePlayers, afterPlayers, afterKeys, 10)
-          && newPlayerAuthUidValidAtIndex(beforePlayers, afterPlayers, afterKeys, 11)
-          && newPlayerAuthUidValidAtIndex(beforePlayers, afterPlayers, afterKeys, 12)
-          && newPlayerAuthUidValidAtIndex(beforePlayers, afterPlayers, afterKeys, 13)
-          && newPlayerAuthUidValidAtIndex(beforePlayers, afterPlayers, afterKeys, 14)
-          && newPlayerAuthUidValidAtIndex(beforePlayers, afterPlayers, afterKeys, 15)
-          && newPlayerAuthUidValidAtIndex(beforePlayers, afterPlayers, afterKeys, 16)
-          && newPlayerAuthUidValidAtIndex(beforePlayers, afterPlayers, afterKeys, 17)
-          && newPlayerAuthUidValidAtIndex(beforePlayers, afterPlayers, afterKeys, 18)
-          && newPlayerAuthUidValidAtIndex(beforePlayers, afterPlayers, afterKeys, 19);
-      }
-
-      function playerAuthUidsValid() {
-        return !request.resource.data.diff(resource.data).affectedKeys().hasAny(['players'])
-          || (
-            resource.data.players is map
-            && request.resource.data.players is map
-            && allPlayerAuthUidsPreserved(resource.data.players, request.resource.data.players)
-            && allNewPlayerAuthUidsValid(resource.data.players, request.resource.data.players)
-          );
       }
 
       function playerRoleAtIndexAllowed(players, keys, idx) {
@@ -198,118 +108,35 @@ service cloud.firestore {
           );
       }
 
-      function validWeatherUpdate() {
-        return !request.resource.data.diff(resource.data).affectedKeys().hasAny(['weather'])
-          || (
-            'weather' in request.resource.data
-            && request.resource.data.weather is string
-          );
+      function parentRoomExists() {
+        return exists(/databases/$(database)/documents/rooms/$(roomCode));
       }
 
-      function optionalFieldUnchanged(before, after, field) {
-        return (!(field in before) && !(field in after))
-          || (
-            field in before
-            && field in after
-            && after[field] == before[field]
-          );
+      function parentRoomData() {
+        return get(/databases/$(database)/documents/rooms/$(roomCode)).data;
       }
 
-      function mapScenePreservedAtIndex(beforeMaps, afterMaps, idx) {
-        return idx >= beforeMaps.size()
-          || (
-            beforeMaps[idx] is map
-            && afterMaps[idx] is map
-            && afterMaps[idx].id == beforeMaps[idx].id
-            && afterMaps[idx].name == beforeMaps[idx].name
-            && afterMaps[idx].mode == beforeMaps[idx].mode
-            && afterMaps[idx].backgroundKind == beforeMaps[idx].backgroundKind
-            && optionalFieldUnchanged(beforeMaps[idx], afterMaps[idx], 'presetId')
-            && optionalFieldUnchanged(beforeMaps[idx], afterMaps[idx], 'imageUrl')
-            && afterMaps[idx].aspectRatio == beforeMaps[idx].aspectRatio
-            && afterMaps[idx].showGrid == beforeMaps[idx].showGrid
-            && afterMaps[idx].snapToGrid == beforeMaps[idx].snapToGrid
-            && afterMaps[idx].gridCols == beforeMaps[idx].gridCols
-            && afterMaps[idx].gridRows == beforeMaps[idx].gridRows
-            && afterMaps[idx].metersPerCell == beforeMaps[idx].metersPerCell
-            && afterMaps[idx].terrain == beforeMaps[idx].terrain
-            && afterMaps[idx].fogEnabled == beforeMaps[idx].fogEnabled
-            && afterMaps[idx].fogCells == beforeMaps[idx].fogCells
-            && afterMaps[idx].hotspots == beforeMaps[idx].hotspots
-          );
+      function isParentRoomLegacyUnbound() {
+        return !parentRoomExists()
+          || !('masterUid' in parentRoomData())
+          || parentRoomData().masterUid == null;
       }
 
-      function allMapScenesPreserved(beforeMaps, afterMaps) {
-        return beforeMaps.size() <= 20
-          && mapScenePreservedAtIndex(beforeMaps, afterMaps, 0)
-          && mapScenePreservedAtIndex(beforeMaps, afterMaps, 1)
-          && mapScenePreservedAtIndex(beforeMaps, afterMaps, 2)
-          && mapScenePreservedAtIndex(beforeMaps, afterMaps, 3)
-          && mapScenePreservedAtIndex(beforeMaps, afterMaps, 4)
-          && mapScenePreservedAtIndex(beforeMaps, afterMaps, 5)
-          && mapScenePreservedAtIndex(beforeMaps, afterMaps, 6)
-          && mapScenePreservedAtIndex(beforeMaps, afterMaps, 7)
-          && mapScenePreservedAtIndex(beforeMaps, afterMaps, 8)
-          && mapScenePreservedAtIndex(beforeMaps, afterMaps, 9)
-          && mapScenePreservedAtIndex(beforeMaps, afterMaps, 10)
-          && mapScenePreservedAtIndex(beforeMaps, afterMaps, 11)
-          && mapScenePreservedAtIndex(beforeMaps, afterMaps, 12)
-          && mapScenePreservedAtIndex(beforeMaps, afterMaps, 13)
-          && mapScenePreservedAtIndex(beforeMaps, afterMaps, 14)
-          && mapScenePreservedAtIndex(beforeMaps, afterMaps, 15)
-          && mapScenePreservedAtIndex(beforeMaps, afterMaps, 16)
-          && mapScenePreservedAtIndex(beforeMaps, afterMaps, 17)
-          && mapScenePreservedAtIndex(beforeMaps, afterMaps, 18)
-          && mapScenePreservedAtIndex(beforeMaps, afterMaps, 19);
-      }
-
-      function isNullOrAbsent(container, field) {
-        return !(field in container) || container[field] == null;
-      }
-
-      function optionalNullableFieldUnchanged(before, after, field) {
-        return (isNullOrAbsent(before, field) && isNullOrAbsent(after, field))
-          || optionalFieldUnchanged(before, after, field);
-      }
-
-      function validInitialPlayerMapState(afterMapState) {
-        return afterMapState is map
-          && 'activeMapId' in afterMapState
-          && afterMapState.activeMapId is string
-          && 'round' in afterMapState
-          && afterMapState.round == 1
-          && isNullOrAbsent(afterMapState, 'activeTurnTokenId')
-          && 'maps' in afterMapState
-          && afterMapState.maps is list
-          && afterMapState.maps.size() > 0
-          && afterMapState.maps.size() <= 20;
-      }
-
-      function validPlayerMapStateUpdate() {
-        return !request.resource.data.diff(resource.data).affectedKeys().hasAny(['mapState'])
-          || (
-            !('mapState' in resource.data)
-            && 'mapState' in request.resource.data
-            && validInitialPlayerMapState(request.resource.data.mapState)
-          )
-          || (
-            'mapState' in resource.data
-            && resource.data.mapState is map
-            && 'mapState' in request.resource.data
-            && request.resource.data.mapState is map
-            && request.resource.data.mapState.activeMapId == resource.data.mapState.activeMapId
-            && request.resource.data.mapState.round == resource.data.mapState.round
-            && optionalNullableFieldUnchanged(
-              resource.data.mapState,
-              request.resource.data.mapState,
-              'activeTurnTokenId'
+      function isParentRoomMaster() {
+        return isSignedIn()
+          && (
+            (
+              parentRoomExists()
+              && 'masterUid' in parentRoomData()
+              && parentRoomData().masterUid is string
+              && parentRoomData().masterUid == request.auth.uid
             )
-            && resource.data.mapState.maps is list
-            && request.resource.data.mapState.maps is list
-            && request.resource.data.mapState.maps.size() == resource.data.mapState.maps.size()
-            && allMapScenesPreserved(
-              resource.data.mapState.maps,
-              request.resource.data.mapState.maps
+            || (
+              !parentRoomExists()
+              && existsAfter(/databases/$(database)/documents/rooms/$(roomCode))
+              && 'masterUid' in getAfter(/databases/$(database)/documents/rooms/$(roomCode)).data
+              && getAfter(/databases/$(database)/documents/rooms/$(roomCode)).data.masterUid is string
+              && getAfter(/databases/$(database)/documents/rooms/$(roomCode)).data.masterUid == request.auth.uid
             )
           );
       }
@@ -327,36 +154,77 @@ service cloud.firestore {
       // Eliminazione riservata esclusivamente al Master della stanza
       allow delete: if isRoomMaster();
 
-      // Aggiornamento:
-      // - Master: controllo completo sulla stanza (incluso rilascio posto giocatore).
-      // - Giocatore autenticato: può aggiornare solo i campi operativi ammessi
-      //   (incluso `weather` come stringa valida e `mapState` limitato a token/ping),
-      //   senza modificare `masterUid`, `hostId`, alcuna proprietà di `players[hostId]`,
-      //   l'`authUid` già assegnato a un giocatore, né impostare `role == 'master'` su non-host.
+      // Aggiornamento del documento radice riservato esclusivamente al Master.
+      // I giocatori non-Master scrivono solo nel proprio documento /players/{playerId}
+      // e inviano richieste mediate su /intents/{intentId}.
       allow update: if isRoomMaster()
-        || (
-          isSignedIn()
-          && masterUidUnchanged()
-          && request.resource.data.hostId == resource.data.hostId
-          && hostEntryUnchanged()
-          && nonHostRolesValid()
-          && playerAuthUidsValid()
-          && validWeatherUpdate()
-          && validPlayerMapStateUpdate()
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-            'players',
-            'arena',
-            'weather',
-            'liveBattle',
-            'wildRoster',
-            'npcRoster',
-            'extendedCheck',
-            'activeContest',
-            'masterRequest',
-            'mapState',
-            'updatedAt'
-          ])
-        );
+        && masterUidUnchanged()
+        && request.resource.data.hostId == resource.data.hostId
+        && nonHostRolesValid();
+
+      // Subcollection giocatori isolata per UID
+      match /players/{playerId} {
+        allow get, list: if isSignedIn();
+
+        allow create: if isParentRoomMaster()
+          || (
+            isSignedIn()
+            && !isParentRoomLegacyUnbound()
+            && parentRoomData().hostId is string
+            && playerId != parentRoomData().hostId
+            && request.resource.data.playerId == playerId
+            && 'authUid' in request.resource.data
+            && request.resource.data.authUid is string
+            && request.resource.data.authUid == request.auth.uid
+            && request.resource.data.role == 'player'
+          );
+
+        allow update: if isParentRoomMaster()
+          || (
+            isSignedIn()
+            && !isParentRoomLegacyUnbound()
+            && parentRoomData().hostId is string
+            && playerId != parentRoomData().hostId
+            && 'authUid' in resource.data
+            && resource.data.authUid is string
+            && resource.data.authUid == request.auth.uid
+            && 'authUid' in request.resource.data
+            && request.resource.data.authUid == resource.data.authUid
+            && request.resource.data.playerId == playerId
+            && request.resource.data.role == 'player'
+          );
+
+        allow delete: if isParentRoomMaster();
+      }
+
+      // Subcollection intenti mediati dal Master per azioni condivise dei giocatori
+      match /intents/{intentId} {
+        allow get, list: if isParentRoomMaster()
+          || (
+            isSignedIn()
+            && 'authUid' in resource.data
+            && resource.data.authUid is string
+            && resource.data.authUid == request.auth.uid
+          );
+
+        allow create: if isSignedIn()
+          && !isParentRoomLegacyUnbound()
+          && parentRoomData().hostId is string
+          && 'authUid' in request.resource.data
+          && request.resource.data.authUid is string
+          && request.resource.data.authUid == request.auth.uid
+          && 'playerId' in request.resource.data
+          && request.resource.data.playerId is string
+          && request.resource.data.playerId != parentRoomData().hostId
+          && exists(/databases/$(database)/documents/rooms/$(roomCode)/players/$(request.resource.data.playerId))
+          && get(/databases/$(database)/documents/rooms/$(roomCode)/players/$(request.resource.data.playerId)).data.authUid == request.auth.uid
+          && 'kind' in request.resource.data
+          && request.resource.data.kind is string
+          && request.resource.data.status == 'pending'
+          && request.resource.data.createdAt is number;
+
+        allow update, delete: if isParentRoomMaster();
+      }
     }
 
     // Deny-by-default su qualsiasi altra collezione
