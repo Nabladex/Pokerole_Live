@@ -144,6 +144,7 @@ export {
   TERRAIN_LABELS_IT,
   TERRAIN_MOVE_MAP,
   applyTerrainActivationEffects,
+  checkPsychicTerrainMoveBlock,
   checkPsychicTerrainReactionBlock,
   checkTerrainStatusImmunity,
   getTerrainDamagePoolBonus,
@@ -810,14 +811,14 @@ export function resolveReaction(
 ): ReactionResult {
   const usesSocial = SOCIAL_KEYS.includes(incomingMove.accuracyAttributes[0]);
 
-  // Corebook v3.0 ITA [p. 523]: Campo Psichico blocca Mosse di Reazione / Reazione Ritardata sui Pokémon a terra
+  // Corebook v3.0 ITA [p. 523]: Campo Psichico impedisce ai Pokémon a terra di usare Mosse di Reazione / Reazione Ritardata
   const psychicBlock = checkPsychicTerrainReactionBlock(
     options?.terrain,
     defender,
     defenderSpecies,
     incomingMove,
     {
-      clashMove: options?.clashMove,
+      clashMove: reactionType === 'clash' ? options?.clashMove : undefined,
       defenderTransform: options?.defenderTransform,
       isReactionMove: options?.isReactionMove,
       isDelayedReactionMove: options?.isDelayedReactionMove,
@@ -1491,9 +1492,10 @@ export function calculateDamagePool(
     };
   }
 
-  // Cover Completo (Corebook p. 76) blocks all damage unless Infiltrator or ignoreAllImmunities
+  // Cover Completo (Corebook p. 76, p. 86) blocks all damage unless Infiltrator, Sound move, or ignoreAllImmunities
   const coverCfg = COVER_CONFIGS[defenderCover] ?? COVER_CONFIGS.none;
-  if (!ignoreAllImmunities && coverCfg.blocksAll && !isInfiltrator) {
+  const bypassesCover = isInfiltrator || moveFlags.isSound;
+  if (!ignoreAllImmunities && coverCfg.blocksAll && !bypassesCover) {
     return {
       isSupport: false,
       immune: true,
@@ -1547,7 +1549,7 @@ export function calculateDamagePool(
   if (isSnowOrHailWeather(weather) && !isSpecial && effectiveDefenderTypes.includes('Ice')) {
     targetDefenseValue = clampDefenseStat(targetDefenseValue + 1);
   }
-  if (!isInfiltrator && coverCfg.defenseBonus > 0) {
+  if (!bypassesCover && coverCfg.defenseBonus > 0) {
     targetDefenseValue = clampDefenseStat(
       targetDefenseValue + coverCfg.defenseBonus,
     );
@@ -1854,7 +1856,7 @@ export function calculateDamagePool(
   }
 
   const coverTag =
-    !isInfiltrator && coverCfg.defenseBonus > 0
+    !bypassesCover && coverCfg.defenseBonus > 0
       ? ` (incl. +${coverCfg.defenseBonus} Riparo)`
       : '';
   const formulaText = isSpecialOverridePool
@@ -2007,8 +2009,10 @@ export function resolveDamageRollWithDice(
     }
     const screens = input.defenderScreens ?? [];
     const isInfiltrator = attackerAb === 'infiltrator';
+    const isSoundMove = getEffectiveMoveFlags(input.move).isSound;
     screenReduction =
       !isInfiltrator &&
+      !isSoundMove &&
       (screens.includes('aurora-veil') ||
         (input.move.category === 'Physical' && screens.includes('reflect')) ||
         (input.move.category === 'Special' && screens.includes('light-screen')))
@@ -2843,6 +2847,8 @@ export function resolveEntryHazardsOnSwitch(
     rng?: () => number;
     itemsMap?: Record<string, ItemData>;
     activeTransform?: ActiveTransformation;
+    terrain?: TerrainId;
+    masterOverride?: boolean;
   },
 ): EntryHazardSwitchResult {
   if (hazards.length === 0 || pokemon.currentHp <= 0) {
@@ -2954,7 +2960,11 @@ export function resolveEntryHazardsOnSwitch(
       const targetStatus: StatusAilmentId = chance.triggered
         ? 'badlyPoisoned'
         : 'poison';
-      const st = inflictStatus(current, effectiveSpecies, targetStatus);
+      const st = inflictStatus(current, effectiveSpecies, targetStatus, {
+        activeTransform: options?.activeTransform,
+        terrain: options?.terrain,
+        masterOverride: options?.masterOverride,
+      });
       if (st.appliedId) {
         current = st.updatedPokemon;
         totalDamage += st.immediateDamage;
@@ -2964,6 +2974,8 @@ export function resolveEntryHazardsOnSwitch(
             : `${pokemon.nickname} viene avvelenato da Fielepunte.`,
         );
         if (current.currentHp <= 0) break;
+      } else if (st.blockedReason && options?.terrain === 'misty') {
+        events.push(st.blockedReason);
       }
     } else if (hz === 'sticky-web' && !isAirborne) {
       const webRes = resolveStatChangeWithAbilities({

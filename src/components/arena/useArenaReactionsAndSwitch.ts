@@ -177,6 +177,7 @@ export function useArenaReactionsAndSwitch({
         sideHazards,
         data.typeChart,
         activeDefenseMode,
+        { terrain: activeBattlefield.terrain },
       );
       preparedPokemon = hazRes.updatedPokemon;
       if (hazRes.dexModifierDelta < 0) stickyWebDrop = true;
@@ -765,6 +766,7 @@ export function useArenaReactionsAndSwitch({
           sideHazards,
           data.typeChart,
           activeDefenseMode,
+          { terrain: activeBattlefield.terrain },
         );
         prepared = hazRes.updatedPokemon;
         notes.push(...hazRes.events);
@@ -1196,6 +1198,7 @@ export function useArenaReactionsAndSwitch({
           sideHazards,
           data.typeChart,
           activeDefenseMode,
+          { terrain: activeBattlefield.terrain },
         );
         const berryCheck = applyHeldBerryCheck(
           hazRes.updatedPokemon,
