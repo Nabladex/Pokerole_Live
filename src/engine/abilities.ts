@@ -14,6 +14,7 @@ import type {
 } from '../types';
 import { getWeatherRockBonusRounds } from './heldItems';
 import { RANK_CONFIGS } from './ranks';
+import { canOverwriteWeather } from './weather';
 
 /**
  * Maps Italian ability slugs (from public/data/abilities.json & pokedex.json)
@@ -498,6 +499,7 @@ export interface DetectEntryAbilityInput {
   opponentHasSubstitute?: boolean;
   opponentIsTransformed?: boolean;
   promptId?: string;
+  masterOverride?: boolean;
 }
 
 const DETECTABLE_ENTRY_ABILITIES = new Set([
@@ -543,6 +545,14 @@ export function detectEntryAbilityPrompt(
 
   if (basePrompt.kind === 'weather' && basePrompt.weather) {
     if (input.currentWeather && input.currentWeather === basePrompt.weather) {
+      return null;
+    }
+    const overwriteCheck = canOverwriteWeather(
+      input.currentWeather,
+      basePrompt.weather,
+      { masterOverride: input.masterOverride },
+    );
+    if (!overwriteCheck.allowed) {
       return null;
     }
     const bonusRounds = getWeatherRockBonusRounds(

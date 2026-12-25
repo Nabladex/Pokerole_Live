@@ -2,6 +2,7 @@ import {
   getEffectiveAbilityId,
   isImmuneToIndirectDamage,
 } from './abilities';
+import { rollDicePool, type DiceRollResult } from './dice';
 import { getHeldItemEffect, isHeldItemActive } from './heldItems';
 import type {
   ItemData,
@@ -58,6 +59,14 @@ export function isSnowOrHailWeather(weather?: WeatherId): boolean {
   return weather === 'snow' || weather === 'hail';
 }
 
+export function isExtremeWeather(weather?: WeatherId): boolean {
+  return (
+    weather === 'harsh-sunlight' ||
+    weather === 'heavy-rain' ||
+    weather === 'strong-winds'
+  );
+}
+
 export function detectWeatherFromMove(move: MoveData): WeatherId | null {
   const id = move.id.trim().toLowerCase();
   if (WEATHER_MOVE_MAP[id]) return WEATHER_MOVE_MAP[id];
@@ -72,17 +81,23 @@ export function detectWeatherFromMove(move: MoveData): WeatherId | null {
 
 /**
  * Corebook v3.0 ITA [p. 92-94]:
- * - Sole Cocente / Desertico: +1 dado Danno alle mosse Fuoco (nessuna penalità di dadi all'Acqua).
- * - Pioggia / Temporale: +1 dado Danno alle mosse Acqua (nessuna penalità di dadi al Fuoco).
- * - Neve / Bufera: +1 dado Danno alle mosse Ghiaccio.
+ * - Sole Cocente: +1 dado Danno alle mosse Fuoco.
+ * - Pioggia: +1 dado Danno alle mosse Acqua.
+ * - Neve: +1 dado Danno alle mosse Ghiaccio (Bufera / 'hail' NON conferisce bonus ai danni Ghiaccio).
+ * - Desertico ('harsh-sunlight'): +2 dadi Danno alle mosse Fuoco.
+ * - Temporale ('heavy-rain'): +2 dadi Danno alle mosse Acqua.
+ * - Vento Misterioso ('strong-winds'): +2 dadi Danno alle mosse Volante.
  */
 export function getWeatherDamagePoolBonus(
   weather: WeatherId | undefined,
   moveType: PokemonType,
 ): number {
-  if (isSunnyWeather(weather) && moveType === 'Fire') return 1;
-  if (isRainWeather(weather) && moveType === 'Water') return 1;
-  if (isSnowOrHailWeather(weather) && moveType === 'Ice') return 1;
+  if (weather === 'harsh-sunlight' && moveType === 'Fire') return 2;
+  if (weather === 'heavy-rain' && moveType === 'Water') return 2;
+  if (weather === 'strong-winds' && moveType === 'Flying') return 2;
+  if (weather === 'sunny' && moveType === 'Fire') return 1;
+  if (weather === 'rain' && moveType === 'Water') return 1;
+  if (weather === 'snow' && moveType === 'Ice') return 1;
   return 0;
 }
 
@@ -101,9 +116,9 @@ export function getWeatherFinalDamageReduction(
 }
 
 /**
- * Corebook v3.0 ITA [p. 94]:
- * - Desertico (harsh-sunlight): blocca i danni delle mosse di Tipo Acqua.
- * - Temporale (heavy-rain): blocca i danni delle mosse di Tipo Fuoco.
+ * Corebook v3.0 ITA [p. 93-94]:
+ * - Desertico (harsh-sunlight): le mosse di Tipo Acqua falliscono automaticamente (tutte le categorie, incl. Supporto).
+ * - Temporale (heavy-rain): le mosse di Tipo Fuoco falliscono automaticamente (tutte le categorie, incl. Supporto).
  */
 export function checkExtremeWeatherMoveBlock(
   weather: WeatherId | undefined,
@@ -117,14 +132,14 @@ export function checkExtremeWeatherMoveBlock(
     return {
       blocked: true,
       blockedReason:
-        'Meteo Desertico: le mosse di Tipo Acqua evaporano e non infliggono danni (usa Override Master per aggirare).',
+        'Meteo Desertico: le mosse di Tipo Acqua evaporano e falliscono automaticamente (usa Override Master per aggirare).',
     };
   }
   if (weather === 'heavy-rain' && moveType === 'Fire') {
     return {
       blocked: true,
       blockedReason:
-        'Meteo Temporale: le mosse di Tipo Fuoco si spengono e non infliggono danni (usa Override Master per aggirare).',
+        'Meteo Temporale: le mosse di Tipo Fuoco si spengono e falliscono automaticamente (usa Override Master per aggirare).',
     };
   }
   return { blocked: false };
@@ -170,7 +185,8 @@ export function getFreezeIceBlockStats(weather?: WeatherId): {
 /**
  * Corebook v3.0 ITA [p. 92, 94]:
  * - Sole Cocente / Desertico: impedisce Congelamento.
- * - Pioggia / Temporale: impedisce Bruciatura di 2° e 3° grado.
+ * - Pioggia: impedisce Bruciatura di 2° e 3° grado.
+ * - Temporale (heavy-rain): impedisce tutti i gradi di Bruciatura (1°, 2° e 3°).
  */
 export function checkWeatherStatusImmunity(
   weather: WeatherId | undefined,
@@ -187,7 +203,16 @@ export function checkWeatherStatusImmunity(
     };
   }
   if (
-    isRainWeather(weather) &&
+    weather === 'heavy-rain' &&
+    (statusId === 'burn1' || statusId === 'burn2' || statusId === 'burn3')
+  ) {
+    return {
+      blocked: true,
+      blockedReason: `${WEATHER_LABELS_IT[weather]}: impedisce ogni grado di Bruciatura (usa Override Master per aggirare).`,
+    };
+  }
+  if (
+    weather === 'rain' &&
     (statusId === 'burn2' || statusId === 'burn3')
   ) {
     return {
@@ -196,6 +221,182 @@ export function checkWeatherStatusImmunity(
     };
   }
   return { blocked: false };
+}
+
+/**
+ * Corebook v3.0 ITA [p. 93-94]:
+ * Gerarchia di sovrascrittura dei Meteo Estremi:
+ * - Desertico ('harsh-sunlight') può essere sostituito solo da Temporale ('heavy-rain') o Vento Misterioso ('strong-winds').
+ * - Temporale ('heavy-rain') può essere sostituito solo da Desertico ('harsh-sunlight') o Vento Misterioso ('strong-winds').
+ * - Vento Misterioso ('strong-winds') non può essere sostituito da nessun altro meteo.
+ * - Rimozione ('none') o Override Master sono sempre consentiti.
+ */
+export function canOverwriteWeather(
+  current: WeatherId | undefined,
+  next: WeatherId,
+  options?: { masterOverride?: boolean },
+): { allowed: boolean; reasonIt?: string } {
+  if (options?.masterOverride) {
+    return { allowed: true };
+  }
+  if (!current || current === 'none' || next === 'none' || current === next) {
+    return { allowed: true };
+  }
+  if (current === 'strong-winds') {
+    return {
+      allowed: false,
+      reasonIt: `${WEATHER_LABELS_IT['strong-winds']} non può essere sostituito da ${WEATHER_LABELS_IT[next]} (usa Override Master per aggirare).`,
+    };
+  }
+  if (current === 'harsh-sunlight') {
+    if (next === 'heavy-rain' || next === 'strong-winds') {
+      return { allowed: true };
+    }
+    return {
+      allowed: false,
+      reasonIt: `${WEATHER_LABELS_IT['harsh-sunlight']} può essere sostituito solo da Temporale o Vento Misterioso, non da ${WEATHER_LABELS_IT[next]} (usa Override Master per aggirare).`,
+    };
+  }
+  if (current === 'heavy-rain') {
+    if (next === 'harsh-sunlight' || next === 'strong-winds') {
+      return { allowed: true };
+    }
+    return {
+      allowed: false,
+      reasonIt: `${WEATHER_LABELS_IT['heavy-rain']} può essere sostituito solo da Desertico o Vento Misterioso, non da ${WEATHER_LABELS_IT[next]} (usa Override Master per aggirare).`,
+    };
+  }
+  return { allowed: true };
+}
+
+export interface ExtremeWeatherStartOfRoundHazardResult {
+  triggered: boolean;
+  checked: boolean;
+  damage: number;
+  damageType?: 'Fire' | 'Water' | 'Neutral';
+  statChecked?: 'vitality' | 'dexterity';
+  statValue?: number;
+  diceRoll?: DiceRollResult;
+  summaryIt?: string;
+}
+
+/**
+ * Corebook v3.0 ITA [p. 93-94]:
+ * Pericoli di inizio round dei Meteo Estremi:
+ * - Desertico ('harsh-sunlight'): Pokémon non Fuoco con Vitalità <= 4 tirano Vitalità; < 2 successi → 2 danni Fuoco.
+ * - Temporale ('heavy-rain'): Pokémon non Acqua con Vitalità <= 4 tirano Vitalità; < 2 successi → 2 danni Acqua.
+ * - Vento Misterioso ('strong-winds'): Pokémon non Volante senza Levitazione con Destrezza <= 4 tirano Destrezza; < 2 successi → 2 danni Neutrali.
+ * Salta i combattenti immuni ai danni indiretti (Magicscudo) o quando masterOverride è attivo.
+ */
+export function rollExtremeWeatherStartOfRoundHazard(
+  weather: WeatherId | undefined,
+  pokemon: Pick<
+    PokemonInstance,
+    'nickname' | 'currentHp' | 'attributes' | 'abilityId' | 'volatileAbilityId'
+  >,
+  effectiveTypes: readonly PokemonType[],
+  rng: () => number = Math.random,
+  options?: {
+    masterOverride?: boolean;
+    vitalityOverride?: number;
+    dexterityOverride?: number;
+  },
+): ExtremeWeatherStartOfRoundHazardResult {
+  if (
+    !weather ||
+    !isExtremeWeather(weather) ||
+    options?.masterOverride ||
+    pokemon.currentHp <= 0 ||
+    isImmuneToIndirectDamage(pokemon)
+  ) {
+    return { triggered: false, checked: false, damage: 0 };
+  }
+
+  if (weather === 'harsh-sunlight') {
+    if (effectiveTypes.includes('Fire')) {
+      return { triggered: false, checked: false, damage: 0 };
+    }
+    const statValue = options?.vitalityOverride ?? pokemon.attributes.vitality;
+    if (statValue > 4) {
+      return { triggered: false, checked: false, damage: 0 };
+    }
+    const diceRoll = rollDicePool(statValue, rng);
+    const triggered = diceRoll.successes < 2;
+    const damage = triggered ? 2 : 0;
+    const summaryIt = triggered
+      ? `☀️ ${WEATHER_LABELS_IT[weather]} (${pokemon.nickname}): prova Vitalità (${statValue} d6) → ${diceRoll.successes} succ. (< 2) → subisce 2 danni Fuoco!`
+      : `☀️ ${WEATHER_LABELS_IT[weather]} (${pokemon.nickname}): prova Vitalità (${statValue} d6) → ${diceRoll.successes} succ. → resiste al calore.`;
+    return {
+      triggered,
+      checked: true,
+      damage,
+      damageType: 'Fire',
+      statChecked: 'vitality',
+      statValue,
+      diceRoll,
+      summaryIt,
+    };
+  }
+
+  if (weather === 'heavy-rain') {
+    if (effectiveTypes.includes('Water')) {
+      return { triggered: false, checked: false, damage: 0 };
+    }
+    const statValue = options?.vitalityOverride ?? pokemon.attributes.vitality;
+    if (statValue > 4) {
+      return { triggered: false, checked: false, damage: 0 };
+    }
+    const diceRoll = rollDicePool(statValue, rng);
+    const triggered = diceRoll.successes < 2;
+    const damage = triggered ? 2 : 0;
+    const summaryIt = triggered
+      ? `⛈️ ${WEATHER_LABELS_IT[weather]} (${pokemon.nickname}): prova Vitalità (${statValue} d6) → ${diceRoll.successes} succ. (< 2) → subisce 2 danni Acqua!`
+      : `⛈️ ${WEATHER_LABELS_IT[weather]} (${pokemon.nickname}): prova Vitalità (${statValue} d6) → ${diceRoll.successes} succ. → resiste alla pioggia torrenziale.`;
+    return {
+      triggered,
+      checked: true,
+      damage,
+      damageType: 'Water',
+      statChecked: 'vitality',
+      statValue,
+      diceRoll,
+      summaryIt,
+    };
+  }
+
+  // strong-winds (Vento Misterioso)
+  const effectiveAb = getEffectiveAbilityId(pokemon);
+  const rawAb = (pokemon.volatileAbilityId ?? pokemon.abilityId ?? '')
+    .trim()
+    .toLowerCase();
+  const hasLevitate =
+    effectiveAb === 'levitate' ||
+    effectiveAb === 'levitazione' ||
+    rawAb === 'levitate' ||
+    rawAb === 'levitazione';
+  if (effectiveTypes.includes('Flying') || hasLevitate) {
+    return { triggered: false, checked: false, damage: 0 };
+  }
+  const statValue = options?.dexterityOverride ?? pokemon.attributes.dexterity;
+  if (statValue > 4) {
+    return { triggered: false, checked: false, damage: 0 };
+  }
+  const diceRoll = rollDicePool(statValue, rng);
+  const triggered = diceRoll.successes < 2;
+  const damage = triggered ? 2 : 0;
+  const summaryIt = triggered
+    ? `🌪️ ${WEATHER_LABELS_IT[weather]} (${pokemon.nickname}): prova Destrezza (${statValue} d6) → ${diceRoll.successes} succ. (< 2) → subisce 2 danni Neutrali!`
+    : `🌪️ ${WEATHER_LABELS_IT[weather]} (${pokemon.nickname}): prova Destrezza (${statValue} d6) → ${diceRoll.successes} succ. → resiste alle raffiche.`;
+  return {
+    triggered,
+    checked: true,
+    damage,
+    damageType: 'Neutral',
+    statChecked: 'dexterity',
+    statValue,
+    diceRoll,
+    summaryIt,
+  };
 }
 
 /**

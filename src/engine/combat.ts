@@ -56,6 +56,7 @@ import {
 import {
   BASE_WEATHER_ROUNDS,
   WEATHER_LABELS_IT,
+  canOverwriteWeather,
   checkExtremeWeatherMoveBlock,
   detectWeatherFromMove,
   doesWeatherRemoveFlyingWeaknesses,
@@ -455,6 +456,7 @@ export interface AccuracyInput {
   envChallenge?: EnvChallengeId;
   attackerTransform?: ActiveTransformation;
   defenderTransform?: ActiveTransformation;
+  masterOverride?: boolean;
 }
 
 export interface AccuracyBreakdown {
@@ -475,6 +477,7 @@ export interface AccuracyBreakdown {
   accuracyDebuffPenalty: number;
   critThreshold: number;
   blockedByGoodAsGold?: boolean;
+  blockedByExtremeWeather?: boolean;
   blockedReasonIt?: string;
   formulaText: string;
 }
@@ -645,6 +648,13 @@ export function calculateAccuracyPool(input: AccuracyInput): AccuracyBreakdown {
     cursedPenalty +
     accuracyDebuffPenalty;
 
+  const extremeWeatherBlock = checkExtremeWeatherMoveBlock(
+    weather,
+    effectiveMoveType,
+    { masterOverride: input.masterOverride },
+  );
+  const blockedByExtremeWeather = extremeWeatherBlock.blocked;
+
   const blockedByGoodAsGold = Boolean(
     defender &&
       move.category === 'Support' &&
@@ -652,9 +662,11 @@ export function calculateAccuracyPool(input: AccuracyInput): AccuracyBreakdown {
       move.target !== 'battlefield' &&
       defenderAb === 'corpo-aureo',
   );
-  const blockedReasonIt = blockedByGoodAsGold
-    ? `Corpo Aureo (${defender!.nickname}): blocca la mossa di Supporto ${move.nameIt}!`
-    : undefined;
+  const blockedReasonIt = blockedByExtremeWeather
+    ? extremeWeatherBlock.blockedReason
+    : blockedByGoodAsGold
+      ? `Corpo Aureo (${defender!.nickname}): blocca la mossa di Supporto ${move.nameIt}!`
+      : undefined;
 
   const superLuckReduction = attackerAb === 'super-luck' ? 1 : 0;
   const critThreshold = Math.max(
@@ -677,7 +689,9 @@ export function calculateAccuracyPool(input: AccuracyInput): AccuracyBreakdown {
       cursedPenalty > 0 ? ', incl. −1 Maledizione' : ''
     }]`;
   }
-  if (blockedByGoodAsGold) {
+  if (blockedByExtremeWeather) {
+    formulaText += ` [Bloccata da ${WEATHER_LABELS_IT[weather ?? 'none']}]`;
+  } else if (blockedByGoodAsGold) {
     formulaText += ' [Bloccata da Corpo Aureo]';
   }
 
@@ -698,6 +712,9 @@ export function calculateAccuracyPool(input: AccuracyInput): AccuracyBreakdown {
     cursedPenalty,
     accuracyDebuffPenalty,
     critThreshold,
+    ...(blockedByExtremeWeather
+      ? { blockedByExtremeWeather: true, blockedReasonIt }
+      : {}),
     ...(blockedByGoodAsGold
       ? { blockedByGoodAsGold: true, blockedReasonIt }
       : {}),
@@ -710,7 +727,7 @@ export function rollAccuracy(
   rng: () => number = Math.random,
 ): AccuracyRollResult {
   const breakdown = calculateAccuracyPool(input);
-  if (breakdown.blockedByGoodAsGold) {
+  if (breakdown.blockedByExtremeWeather || breakdown.blockedByGoodAsGold) {
     return {
       breakdown,
       diceRoll: { dice: [], successes: 0, diceCount: 0 },
@@ -721,7 +738,9 @@ export function rollAccuracy(
       confusionSelfDamage: 0,
       summaryText:
         breakdown.blockedReasonIt ??
-        'Mossa di Supporto bloccata da Corpo Aureo!',
+        (breakdown.blockedByExtremeWeather
+          ? 'Mossa bloccata dal Meteo Estremo!'
+          : 'Mossa di Supporto bloccata da Corpo Aureo!'),
     };
   }
   const diceRoll = rollDicePool(breakdown.dicePool, rng);
@@ -1349,6 +1368,44 @@ export function calculateDamagePool(
         }
       : rawTypeEffectiveness;
 
+  // Corebook v3.0 ITA [p. 93-94]: Extreme Weathers (Desertico blocca Acqua, Temporale blocca Fuoco — tutte le categorie incl. Supporto)
+  const extremeWeatherBlock = checkExtremeWeatherMoveBlock(
+    weather,
+    effectiveMoveType,
+    { masterOverride: input.masterOverride },
+  );
+  if (!ignoreAllImmunities && extremeWeatherBlock.blocked) {
+    return {
+      isSupport: move.category === 'Support',
+      immune: true,
+      attackStatLabel:
+        move.category === 'Support'
+          ? '-'
+          : move.category === 'Special'
+            ? 'Speciale'
+            : 'Forza',
+      attackStatValue: 0,
+      movePower: move.category === 'Support' ? 0 : move.power,
+      stab: 0,
+      criticalBonus: 0,
+      abilityBonus: 0,
+      extraDice: 0,
+      targetDefenseLabel: WEATHER_LABELS_IT[weather ?? 'none'],
+      targetDefenseValue: 0,
+      rawPool: 0,
+      finalDicePool: 0,
+      damagePainPenalty: 0,
+      typeEffectiveness: {
+        modifier: 0,
+        immune: true,
+        labelIt: extremeWeatherBlock.blockedReason ?? 'Bloccato da Meteo Estremo',
+      },
+      formulaText: `${extremeWeatherBlock.blockedReason ?? 'Meteo Estremo'} → ${
+        move.category === 'Support' ? 'Mossa di Supporto bloccata' : '0 Danni'
+      }`,
+    };
+  }
+
   if (move.category === 'Support') {
     const blockedByGoodAsGold =
       move.target !== 'self' &&
@@ -1396,37 +1453,6 @@ export function calculateDamagePool(
       damagePainPenalty: 0,
       typeEffectiveness,
       formulaText: 'Mossa di Supporto (nessun tiro Danni)',
-    };
-  }
-
-  // Corebook v3.0 ITA [p. 94]: Extreme Weathers (Desertico blocca Acqua, Temporale blocca Fuoco)
-  const extremeWeatherBlock = checkExtremeWeatherMoveBlock(
-    weather,
-    effectiveMoveType,
-    { masterOverride: input.masterOverride },
-  );
-  if (!ignoreAllImmunities && extremeWeatherBlock.blocked) {
-    return {
-      isSupport: false,
-      immune: true,
-      attackStatLabel: move.category === 'Special' ? 'Speciale' : 'Forza',
-      attackStatValue: 0,
-      movePower: move.power,
-      stab: 0,
-      criticalBonus: 0,
-      abilityBonus: 0,
-      extraDice: 0,
-      targetDefenseLabel: WEATHER_LABELS_IT[weather ?? 'none'],
-      targetDefenseValue: 0,
-      rawPool: 0,
-      finalDicePool: 0,
-      damagePainPenalty: 0,
-      typeEffectiveness: {
-        modifier: 0,
-        immune: true,
-        labelIt: extremeWeatherBlock.blockedReason ?? 'Bloccato da Meteo Estremo',
-      },
-      formulaText: `${extremeWeatherBlock.blockedReason ?? 'Meteo Estremo'} → 0 Danni`,
     };
   }
 
@@ -1542,11 +1568,11 @@ export function calculateDamagePool(
     ? defenderDerived.effectiveSpDefense
     : defenderDerived.effectiveDefense;
 
-  // Corebook p. 93: Sandstorm +1 Sp.Def for Rock; Hail/Snow +1 Def for Ice (cap 12 via clampDefenseStat)
+  // Corebook p. 93: Sandstorm +1 Sp.Def for Rock; Snow +1 Def for Ice (cap 12 via clampDefenseStat; Bufera/hail grants no Def bonus)
   if (weather === 'sandstorm' && isSpecial && effectiveDefenderTypes.includes('Rock')) {
     targetDefenseValue = clampDefenseStat(targetDefenseValue + 1);
   }
-  if (isSnowOrHailWeather(weather) && !isSpecial && effectiveDefenderTypes.includes('Ice')) {
+  if (weather === 'snow' && !isSpecial && effectiveDefenderTypes.includes('Ice')) {
     targetDefenseValue = clampDefenseStat(targetDefenseValue + 1);
   }
   if (!bypassesCover && coverCfg.defenseBonus > 0) {
@@ -3210,6 +3236,7 @@ export interface PostMoveEffectsInput {
   chanceResults?: ChanceEffectRoll[];
   itemsMap?: Record<string, ItemData>;
   rng?: () => number;
+  masterOverride?: boolean;
 }
 
 export interface PostMoveEffectsResult {
@@ -3321,24 +3348,35 @@ export function resolvePostMoveEffects(
   }
   const attackerHealHp = drainHealHp + shellBellHealHp;
 
-  // 3. Meteo (+ Roccia Meteo)
-  const nextWeather = detectWeatherFromMove(move);
+  // 3. Meteo (+ Roccia Meteo & gerarchia Meteo Estremi [p. 93-94])
+  const detectedWeather = detectWeatherFromMove(move);
+  let nextWeather: WeatherId | null = null;
   let weatherRockBonusRounds = 0;
   let weatherRounds = 0;
-  if (nextWeather) {
-    weatherRockBonusRounds = getWeatherRockBonusRounds(
-      activeAttackerItem,
-      nextWeather,
-      itemsMap,
-    );
-    weatherRounds = BASE_WEATHER_ROUNDS + weatherRockBonusRounds;
-    eventsIt.push(
-      `${move.nameIt} attiva il Meteo ${WEATHER_LABELS_IT[nextWeather]} per ${weatherRounds} Round${
-        weatherRockBonusRounds > 0
-          ? ` (+${weatherRockBonusRounds} da Roccia Meteo)`
-          : ''
-      }.`,
-    );
+  if (detectedWeather) {
+    const overwriteCheck = canOverwriteWeather(weather, detectedWeather, {
+      masterOverride: input.masterOverride,
+    });
+    if (!overwriteCheck.allowed) {
+      eventsIt.push(
+        `⚠️ ${move.nameIt} non può cambiare il meteo: ${overwriteCheck.reasonIt}`,
+      );
+    } else {
+      nextWeather = detectedWeather;
+      weatherRockBonusRounds = getWeatherRockBonusRounds(
+        activeAttackerItem,
+        nextWeather,
+        itemsMap,
+      );
+      weatherRounds = BASE_WEATHER_ROUNDS + weatherRockBonusRounds;
+      eventsIt.push(
+        `${move.nameIt} attiva il Meteo ${WEATHER_LABELS_IT[nextWeather]} per ${weatherRounds} Round${
+          weatherRockBonusRounds > 0
+            ? ` (+${weatherRockBonusRounds} da Roccia Meteo)`
+            : ''
+        }.`,
+      );
+    }
   }
 
   // 4. Campi (Terrain)
@@ -3449,11 +3487,20 @@ export function resolvePostMoveEffects(
       !move.isRanged &&
       hasAbility(defender, 'sputasabbia', 'sand-spit')
     ) {
-      reactiveWeather = 'sandstorm';
-      reactiveWeatherRounds = BASE_WEATHER_ROUNDS;
-      eventsIt.push(
-        `Sputasabbia (${defender.nickname}): attiva Tempesta di Sabbia (${BASE_WEATHER_ROUNDS} Round)!`,
-      );
+      const overwriteCheck = canOverwriteWeather(weather, 'sandstorm', {
+        masterOverride: input.masterOverride,
+      });
+      if (!overwriteCheck.allowed) {
+        eventsIt.push(
+          `⚠️ Sputasabbia (${defender.nickname}): ${overwriteCheck.reasonIt}`,
+        );
+      } else {
+        reactiveWeather = 'sandstorm';
+        reactiveWeatherRounds = BASE_WEATHER_ROUNDS;
+        eventsIt.push(
+          `Sputasabbia (${defender.nickname}): attiva Tempesta di Sabbia (${BASE_WEATHER_ROUNDS} Round)!`,
+        );
+      }
     }
   }
   if (
