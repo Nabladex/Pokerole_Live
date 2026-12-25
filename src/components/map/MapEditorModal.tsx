@@ -1,12 +1,12 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Image as ImageIcon, Map as MapIcon, Trash2, Upload, X } from 'lucide-react';
 import {
   clampGridCols,
   clampGridRows,
   generateMapEntityId,
   type MapSceneMetadataPatch,
-  type RoomDocument,
 } from '../../services/roomHelpers';
+import { useRoomStore } from '../../store/useRoomStore';
 import {
   MAX_ROOM_IMAGES_BYTES,
   compressMapImageFile,
@@ -31,7 +31,6 @@ interface MapEditorModalProps {
   editingMap: RoomMapScene | null;
   allMaps: readonly RoomMapScene[];
   isRoomLive?: boolean;
-  roomDoc?: RoomDocument | null;
   onClose: () => void;
   onSave: (
     scene: RoomMapScene,
@@ -56,7 +55,6 @@ export function MapEditorModal({
   editingMap,
   allMaps,
   isRoomLive = false,
-  roomDoc = null,
   onClose,
   onSave,
   onPatch,
@@ -65,6 +63,15 @@ export function MapEditorModal({
   const dialogRef = useRef<HTMLDialogElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const titleId = useId();
+  const roomMapState = useRoomStore((s) =>
+    isRoomLive ? s.roomDoc?.mapState : undefined,
+  );
+  const roomPlayers = useRoomStore((s) =>
+    isRoomLive ? s.roomDoc?.players : undefined,
+  );
+  const roomNpcRoster = useRoomStore((s) =>
+    isRoomLive ? s.roomDoc?.npcRoster : undefined,
+  );
 
   const [name, setName] = useState('');
   const [mode, setMode] = useState<MapMode>('exploration');
@@ -116,10 +123,28 @@ export function MapEditorModal({
   const replacedMapBgBytes = editingMap?.imageUrl?.startsWith('data:')
     ? estimateDataUrlBytes(editingMap.imageUrl)
     : 0;
-  const baseImagesBytes =
-    isRoomLive && roomDoc
-      ? Math.max(0, estimateRoomImagesBytes(roomDoc) - replacedMapBgBytes)
-      : Math.max(0, estimateMapImagesBytes(allMaps) - replacedMapBgBytes);
+  const baseImagesBytes = useMemo(() => {
+    if (!open) return 0;
+    if (isRoomLive && (roomMapState || roomPlayers || roomNpcRoster)) {
+      return Math.max(
+        0,
+        estimateRoomImagesBytes({
+          mapState: roomMapState,
+          players: roomPlayers,
+          npcRoster: roomNpcRoster,
+        }) - replacedMapBgBytes,
+      );
+    }
+    return Math.max(0, estimateMapImagesBytes(allMaps) - replacedMapBgBytes);
+  }, [
+    open,
+    isRoomLive,
+    roomMapState,
+    roomPlayers,
+    roomNpcRoster,
+    allMaps,
+    replacedMapBgBytes,
+  ]);
   const currentImgBytes = imageUrl.startsWith('data:')
     ? estimateDataUrlBytes(imageUrl)
     : 0;
@@ -138,9 +163,10 @@ export function MapEditorModal({
     try {
       const res = await compressMapImageFile(file);
       if (isRoomLive) {
-        if (roomDoc) {
+        const currentRoomDoc = useRoomStore.getState().roomDoc;
+        if (currentRoomDoc) {
           const budgetError = validateMapSceneRoomBudget(
-            roomDoc,
+            currentRoomDoc,
             {
               id: editingMap?.id ?? '__draft-map__',
               name: name.trim() || 'Nuova Mappa',
@@ -264,9 +290,10 @@ export function MapEditorModal({
           };
 
     if (isRoomLive) {
-      if (roomDoc) {
+      const currentRoomDoc = useRoomStore.getState().roomDoc;
+      if (currentRoomDoc) {
         const budgetError = validateMapSceneRoomBudget(
-          roomDoc,
+          currentRoomDoc,
           nextScene ?? metadataPatch,
           editingMap?.id,
         );

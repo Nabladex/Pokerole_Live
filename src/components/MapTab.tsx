@@ -124,7 +124,13 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
   const roomCode = useRoomStore((s) => s.roomCode);
   const roomStatus = useRoomStore((s) => s.status);
   const roomRole = useRoomStore((s) => s.role);
-  const roomDoc = useRoomStore((s) => s.roomDoc);
+  const hasRoomDoc = useRoomStore((s) => Boolean(s.roomDoc));
+  const roomDefenseMode = useRoomStore((s) => s.roomDoc?.defenseMode);
+  const roomMapState = useRoomStore((s) => s.roomDoc?.mapState);
+  const roomWildRoster = useRoomStore((s) => s.roomDoc?.wildRoster);
+  const roomNpcRoster = useRoomStore((s) => s.roomDoc?.npcRoster);
+  const roomPlayersMap = useRoomStore((s) => s.roomDoc?.players);
+  const roomHideEnemyDetails = useRoomStore((s) => s.roomDoc?.hideEnemyDetails);
   const playerId = useRoomStore((s) => s.playerId);
   const setRoomActiveMap = useRoomStore((s) => s.setRoomActiveMap);
   const upsertRoomMapScene = useRoomStore((s) => s.upsertRoomMapScene);
@@ -152,13 +158,12 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
   );
 
   const isRoomLive = Boolean(
-    roomCode && (roomStatus === 'connected' || roomStatus === 'reconnecting') && roomDoc,
+    roomCode && (roomStatus === 'connected' || roomStatus === 'reconnecting') && hasRoomDoc,
   );
   const isMaster = isRoomLive ? roomRole === 'master' : uiRole === 'master';
   const activeDefenseMode =
-    isRoomLive && roomDoc ? roomDoc.defenseMode : defenseMode;
+    isRoomLive && roomDefenseMode ? roomDefenseMode : defenseMode;
 
-  const roomMapState = roomDoc?.mapState;
   const mapState: RoomMapState = useMemo(() => {
     if (isRoomLive && roomMapState) {
       return normalizeRoomMapState(roomMapState);
@@ -388,14 +393,14 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
   };
 
   const wildRoster = useMemo(
-    () => (isRoomLive ? (roomDoc?.wildRoster ?? []) : localWildRoster),
-    [isRoomLive, roomDoc?.wildRoster, localWildRoster],
+    () => (isRoomLive ? (roomWildRoster ?? []) : localWildRoster),
+    [isRoomLive, roomWildRoster, localWildRoster],
   );
   const npcRoster = useMemo(
-    () => (isRoomLive ? (roomDoc?.npcRoster ?? []) : localNpcRoster),
-    [isRoomLive, roomDoc?.npcRoster, localNpcRoster],
+    () => (isRoomLive ? (roomNpcRoster ?? []) : localNpcRoster),
+    [isRoomLive, roomNpcRoster, localNpcRoster],
   );
-  const roomPlayers = useMemo(() => roomDoc?.players ?? {}, [roomDoc?.players]);
+  const roomPlayers = useMemo(() => roomPlayersMap ?? {}, [roomPlayersMap]);
 
   const resolveCtx: TokenSheetResolveContext = useMemo(
     () => ({
@@ -430,7 +435,7 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
     return map;
   }, [activeScene.tokens, resolveCtx]);
 
-  const hideEnemyDetails = Boolean(isRoomLive && roomDoc?.hideEnemyDetails);
+  const hideEnemyDetails = Boolean(isRoomLive && roomHideEnemyDetails);
   const activeFogSet = useMemo(
     () => new Set(activeScene.fogCells),
     [activeScene.fogCells],
@@ -480,8 +485,8 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
   );
 
   const playersForLibrary: RoomTokenSourcePlayer[] = useMemo(() => {
-    if (isRoomLive && roomDoc) {
-      const all = Object.values(roomDoc.players ?? {});
+    if (isRoomLive) {
+      const all = Object.values(roomPlayers);
       const list = isMaster ? all : all.filter((p) => p.playerId === playerId);
       return list.map((p) => {
         const syn = buildSyntheticTrainerFromRoomPlayer(p);
@@ -508,7 +513,7 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
         avatarUrl: nt.avatarUrl,
       },
     ];
-  }, [isRoomLive, roomDoc, isMaster, playerId, localTrainer, localTeam]);
+  }, [isRoomLive, roomPlayers, isMaster, playerId, localTrainer, localTeam]);
 
   const getPokemonStats = (pkmn: PokemonInstance) => {
     const sp = data?.speciesMap[pkmn.speciesId];
@@ -912,8 +917,9 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
     const isLinkedTrainer = Boolean(rv?.linkType === 'trainer' && rv.linkedPlayerId);
     const isLinkedNpc = Boolean(rv?.linkType === 'npc' && rv.linkedNpc && isMaster);
 
-    if (isRoomLive && roomDoc) {
-      const budgetError = validateMapTokenAvatarRoomBudget(roomDoc, {
+    const currentRoomDoc = isRoomLive ? useRoomStore.getState().roomDoc : null;
+    if (currentRoomDoc) {
+      const budgetError = validateMapTokenAvatarRoomBudget(currentRoomDoc, {
         sceneId: activeScene.id,
         tokenId: token.id,
         nextDataUrl: dataUrl,
@@ -1004,8 +1010,9 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
       token.customImageUrl && token.customImageUrl.startsWith('data:')
         ? estimateDataUrlBytes(token.customImageUrl)
         : 0;
-    if (isRoomLive && roomDoc && customImageBytes > 0) {
-      const projectedBytes = estimateRoomImagesBytes(roomDoc) + customImageBytes;
+    const currentRoomDoc = isRoomLive ? useRoomStore.getState().roomDoc : null;
+    if (currentRoomDoc && customImageBytes > 0) {
+      const projectedBytes = estimateRoomImagesBytes(currentRoomDoc) + customImageBytes;
       if (projectedBytes > MAX_ROOM_IMAGES_BYTES) {
         showNotice(formatRoomImageBudgetError(projectedBytes), 'error');
         return;
@@ -1130,8 +1137,9 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
         hotspots: [],
         updatedAt: Date.now(),
       };
-      if (isRoomLive && roomDoc) {
-        const budgetError = validateMapSceneRoomBudget(roomDoc, draftScene);
+      const currentRoomDoc = isRoomLive ? useRoomStore.getState().roomDoc : null;
+      if (currentRoomDoc) {
+        const budgetError = validateMapSceneRoomBudget(currentRoomDoc, draftScene);
         if (budgetError) {
           showNotice(budgetError, 'error');
           return;
@@ -1188,8 +1196,9 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
     }
     if (isRoomLive) {
       if (isMaster) {
+        const currentRoomDoc = useRoomStore.getState().roomDoc;
         const res = await applyRoomPokemonCenterHeal(
-          Object.keys(roomDoc?.players ?? {}),
+          Object.keys(currentRoomDoc?.players ?? {}),
           {
             speciesMap: data.speciesMap,
             includePcBox: false,
@@ -1240,7 +1249,7 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
   };
 
   const senderName =
-    (isRoomLive && roomDoc?.players?.[playerId]?.trainerName) ||
+    (isRoomLive && roomPlayers[playerId]?.trainerName) ||
     localTrainer.name ||
     (isMaster ? 'Master' : 'Giocatore');
 
@@ -1887,43 +1896,44 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
         }}
       />
 
-      <MapEditorModal
-        open={mapEditorOpen}
-        editingMap={editingMap}
-        allMaps={mapState.maps}
-        isRoomLive={isRoomLive}
-        roomDoc={roomDoc}
-        onClose={() => setMapEditorOpen(false)}
-        onSave={async (scene, setActive) => {
-          const ok = await upsertSceneAction(scene, { setActive });
-          if (!ok) {
-            showErrorNotice(`Impossibile creare la mappa "${scene.name}".`);
-            return false;
-          }
-          if (setActive) setLocalViewMapId(null);
-          showNotice(`Mappa "${scene.name}" creata.`);
-          return true;
-        }}
-        onPatch={async (mapId: string, patch: MapSceneMetadataPatch) => {
-          const ok = await patchSceneAction(mapId, patch);
-          if (!ok) {
-            showErrorNotice('Impossibile aggiornare le impostazioni della mappa.');
-            return false;
-          }
-          showNotice(`Mappa "${patch.name ?? editingMap?.name ?? ''}" aggiornata.`);
-          return true;
-        }}
-        onDelete={async (mapId) => {
-          const ok = await removeSceneAction(mapId);
-          if (!ok) {
-            showErrorNotice('Impossibile eliminare la mappa.');
-            return false;
-          }
-          setLocalViewMapId(null);
-          showNotice('Mappa eliminata.');
-          return true;
-        }}
-      />
+      {mapEditorOpen && (
+        <MapEditorModal
+          open={mapEditorOpen}
+          editingMap={editingMap}
+          allMaps={mapState.maps}
+          isRoomLive={isRoomLive}
+          onClose={() => setMapEditorOpen(false)}
+          onSave={async (scene, setActive) => {
+            const ok = await upsertSceneAction(scene, { setActive });
+            if (!ok) {
+              showErrorNotice(`Impossibile creare la mappa "${scene.name}".`);
+              return false;
+            }
+            if (setActive) setLocalViewMapId(null);
+            showNotice(`Mappa "${scene.name}" creata.`);
+            return true;
+          }}
+          onPatch={async (mapId: string, patch: MapSceneMetadataPatch) => {
+            const ok = await patchSceneAction(mapId, patch);
+            if (!ok) {
+              showErrorNotice('Impossibile aggiornare le impostazioni della mappa.');
+              return false;
+            }
+            showNotice(`Mappa "${patch.name ?? editingMap?.name ?? ''}" aggiornata.`);
+            return true;
+          }}
+          onDelete={async (mapId) => {
+            const ok = await removeSceneAction(mapId);
+            if (!ok) {
+              showErrorNotice('Impossibile eliminare la mappa.');
+              return false;
+            }
+            setLocalViewMapId(null);
+            showNotice('Mappa eliminata.');
+            return true;
+          }}
+        />
+      )}
 
       <HotspotEditorModal
         open={hotspotEditorOpen}

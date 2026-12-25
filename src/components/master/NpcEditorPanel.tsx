@@ -59,10 +59,10 @@ export function NpcEditorPanel({
   const roomCode = useRoomStore((s) => s.roomCode);
   const roomStatus = useRoomStore((s) => s.status);
   const roomRole = useRoomStore((s) => s.role);
-  const roomDoc = useRoomStore((s) => s.roomDoc);
+  const hasRoomDoc = useRoomStore((s) => Boolean(s.roomDoc));
   const isRoomLive = Boolean(
     roomCode &&
-      roomDoc &&
+      hasRoomDoc &&
       roomRole === 'master' &&
       (roomStatus === 'connected' || roomStatus === 'reconnecting'),
   );
@@ -128,10 +128,13 @@ export function NpcEditorPanel({
                           setAvatarError(null);
                           try {
                             const res = await compressAvatarImageFile(file);
-                            if (isRoomLive && roomDoc) {
-                              const usedBytes = estimateRoomImagesBytes(roomDoc);
+                            const currentRoomDoc = isRoomLive
+                              ? useRoomStore.getState().roomDoc
+                              : null;
+                            if (currentRoomDoc) {
+                              const usedBytes = estimateRoomImagesBytes(currentRoomDoc);
                               const existingNpc = editingNpcId
-                                ? (roomDoc.npcRoster ?? []).find(
+                                ? (currentRoomDoc.npcRoster ?? []).find(
                                     (n) => n.id === editingNpcId,
                                   )
                                 : undefined;

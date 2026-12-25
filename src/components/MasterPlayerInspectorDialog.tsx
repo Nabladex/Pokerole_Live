@@ -126,11 +126,11 @@ export function MasterPlayerInspectorDialog({
 
   const roomCode = useRoomStore((s) => s.roomCode);
   const roomStatus = useRoomStore((s) => s.status);
-  const roomDoc = useRoomStore((s) => s.roomDoc);
-  const roomArena = roomDoc?.arena;
+  const hasRoomDoc = useRoomStore((s) => Boolean(s.roomDoc));
+  const roomArena = useRoomStore((s) => s.roomDoc?.arena);
   const isRoomLive = Boolean(
     roomCode &&
-      roomDoc &&
+      hasRoomDoc &&
       (roomStatus === 'connected' || roomStatus === 'reconnecting'),
   );
   const masterUpdateRoomPlayerPokemon = useRoomStore(
@@ -1332,8 +1332,11 @@ export function MasterPlayerInspectorDialog({
                         setAvatarBusy(true);
                         try {
                           const res = await compressAvatarImageFile(file);
-                          if (isRoomLive && roomDoc) {
-                            const usedBytes = estimateRoomImagesBytes(roomDoc);
+                          const currentRoomDoc = isRoomLive
+                            ? useRoomStore.getState().roomDoc
+                            : null;
+                          if (currentRoomDoc) {
+                            const usedBytes = estimateRoomImagesBytes(currentRoomDoc);
                             const prevAvatarBytes = estimateDataUrlBytes(
                               player.trainerSheet?.avatarUrl ?? '',
                             );
