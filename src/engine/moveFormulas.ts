@@ -1013,56 +1013,50 @@ export interface BatonPassPayload {
 }
 
 export function extractBatonPassPayload(
-  outgoingPokemon: PokemonInstance,
+  _outgoingPokemon: PokemonInstance,
   outgoingModifiers: StatModifiers = {},
   outgoingChannels?: DetailedStatModifiers,
 ): BatonPassPayload {
-  const statModifiers: StatModifiers = { ...outgoingModifiers };
-  const modifierChannels = outgoingChannels
-    ? (Object.fromEntries(
-        Object.entries(outgoingChannels)
-          .filter(([, ch]) => ch && (ch.buff !== 0 || ch.debuff !== 0))
-          .map(([k, ch]) => [k, { ...ch! }]),
-      ) as DetailedStatModifiers)
-    : undefined;
+  const statModifiers: StatModifiers = {};
+  const modifierChannels: DetailedStatModifiers = {};
+
+  if (outgoingChannels) {
+    for (const [k, ch] of Object.entries(outgoingChannels) as Array<
+      [keyof StatModifiers, DetailedStatModifiers[keyof StatModifiers]]
+    >) {
+      if (ch && ch.buff > 0) {
+        modifierChannels[k] = { buff: ch.buff, debuff: 0 };
+        statModifiers[k] = ch.buff;
+      }
+    }
+  }
+
+  for (const [k, v] of Object.entries(outgoingModifiers) as Array<
+    [keyof StatModifiers, number | undefined]
+  >) {
+    if (typeof v === 'number' && v > 0 && statModifiers[k] === undefined) {
+      statModifiers[k] = v;
+      if (outgoingChannels) {
+        modifierChannels[k] = { buff: v, debuff: 0 };
+      }
+    }
+  }
 
   const summaryNotesIt: string[] = [];
-  const modEntries = Object.entries(statModifiers).filter(([, v]) => (v ?? 0) !== 0);
+  const modEntries = Object.entries(statModifiers).filter(([, v]) => (v ?? 0) > 0);
   if (modEntries.length > 0) {
     summaryNotesIt.push(
-      `Modificatori statistiche trasferiti (${modEntries
-        .map(([k, v]) => `${k} ${(v ?? 0) > 0 ? `+${v}` : v}`)
+      `Incrementi attributi trasferiti (${modEntries
+        .map(([k, v]) => `${k} +${v}`)
         .join(', ')})`,
     );
   }
 
-  const substituteHp =
-    (outgoingPokemon.substituteHp ?? 0) > 0 ? outgoingPokemon.substituteHp : undefined;
-  if (substituteHp) {
-    summaryNotesIt.push(`Sostituto trasferito (${substituteHp} PS)`);
-  }
-
-  const isSeeded = outgoingPokemon.isSeeded ? true : undefined;
-  if (isSeeded) {
-    summaryNotesIt.push('Parassiseme trasferito');
-  }
-
-  const perishSongRounds =
-    (outgoingPokemon.perishSongRounds ?? 0) > 0
-      ? outgoingPokemon.perishSongRounds
-      : undefined;
-  if (perishSongRounds) {
-    summaryNotesIt.push(`Ultimocanto trasferito (${perishSongRounds} Round)`);
-  }
-
   return {
     statModifiers,
-    ...(modifierChannels && Object.keys(modifierChannels).length > 0
+    ...(Object.keys(modifierChannels).length > 0
       ? { modifierChannels }
       : {}),
-    ...(substituteHp ? { substituteHp } : {}),
-    ...(isSeeded ? { isSeeded } : {}),
-    ...(perishSongRounds ? { perishSongRounds } : {}),
     summaryNotesIt,
   };
 }
@@ -1080,34 +1074,44 @@ export function applyBatonPassPayload(
 ): ApplyBatonPassResult {
   const updatedPokemon: PokemonInstance = {
     ...incomingPokemon,
-    ...(payload.substituteHp && payload.substituteHp > 0
-      ? { substituteHp: payload.substituteHp }
-      : {}),
-    ...(payload.isSeeded ? { isSeeded: true } : {}),
-    ...(payload.perishSongRounds && payload.perishSongRounds > 0
-      ? { perishSongRounds: payload.perishSongRounds }
-      : {}),
   };
 
-  const nextModifiers: StatModifiers = { ...payload.statModifiers };
-  const nextModifierChannels = payload.modifierChannels
-    ? (Object.fromEntries(
-        Object.entries(payload.modifierChannels).map(([k, ch]) => [
-          k,
-          ch ? { ...ch } : undefined,
-        ]),
-      ) as DetailedStatModifiers)
-    : undefined;
+  const nextModifiers: StatModifiers = {};
+  const nextModifierChannels: DetailedStatModifiers = {};
+
+  if (payload.modifierChannels) {
+    for (const [k, ch] of Object.entries(payload.modifierChannels) as Array<
+      [keyof StatModifiers, DetailedStatModifiers[keyof StatModifiers]]
+    >) {
+      if (ch && ch.buff > 0) {
+        nextModifierChannels[k] = { buff: ch.buff, debuff: 0 };
+        nextModifiers[k] = ch.buff;
+      }
+    }
+  }
+
+  for (const [k, v] of Object.entries(payload.statModifiers ?? {}) as Array<
+    [keyof StatModifiers, number | undefined]
+  >) {
+    if (typeof v === 'number' && v > 0 && nextModifiers[k] === undefined) {
+      nextModifiers[k] = v;
+      if (payload.modifierChannels) {
+        nextModifierChannels[k] = { buff: v, debuff: 0 };
+      }
+    }
+  }
 
   const logNotesIt =
     payload.summaryNotesIt.length > 0
       ? [`Staffetta -> ${incomingPokemon.nickname}: ${payload.summaryNotesIt.join('; ')}.`]
-      : [`Staffetta -> ${incomingPokemon.nickname}: nessun effetto attivo da trasferire.`];
+      : [`Staffetta -> ${incomingPokemon.nickname}: nessun incremento di attributi da trasferire.`];
 
   return {
     updatedPokemon,
     nextModifiers,
-    ...(nextModifierChannels ? { nextModifierChannels } : {}),
+    ...(Object.keys(nextModifierChannels).length > 0
+      ? { nextModifierChannels }
+      : {}),
     logNotesIt,
   };
 }

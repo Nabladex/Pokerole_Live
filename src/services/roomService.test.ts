@@ -39,6 +39,7 @@ import {
   createDefaultTurnTracker,
   getAliveNpcTeamPokemon,
 } from '../engine';
+import { applyStatDeltaMapWithAbilities } from './roomHelpers/combatAbilities';
 import {
   DEFAULT_MASTER_BATTLE_OPTIONS,
   DEFAULT_ROOM_PLAYER_MONEY,
@@ -2945,7 +2946,7 @@ describe('v3.0.0 Blocco 3.0-C - Sync Live, Campagna, Gare & Snapshot', () => {
     expect(psRes.attackerPokemon?.perishSongRounds).toBe(3);
     expect(psRes.defenderPokemon?.perishSongRounds).toBe(3);
 
-    // Staffetta trasferisce modificatori + Sostituto + Ultimocanto
+    // Staffetta trasferisce solo incrementi positivi di attributi (non Sostituto né Ultimocanto) e imposta il vincolo
     const incoming = makePokemon({ instanceId: 'sub-in', nickname: 'Eevee' });
     const bp = applyBatonPassSwitchInArena({
       arena: { ...psRes.nextArena, attackerModifiers: { strength: 2 } },
@@ -2955,11 +2956,12 @@ describe('v3.0.0 Blocco 3.0-C - Sync Live, Campagna, Gare & Snapshot', () => {
       incomingRefId: 'player:host-1:sub-in',
       now: 120,
     });
-    expect(bp.updatedIncoming.substituteHp).toBe(2);
-    expect(bp.updatedIncoming.perishSongRounds).toBe(3);
+    expect(bp.updatedIncoming.substituteHp).toBeUndefined();
+    expect(bp.updatedIncoming.perishSongRounds).toBeUndefined();
     expect(bp.nextArena.attackerModifiers.strength).toBe(2);
     expect(bp.updatedOutgoing.substituteHp).toBeUndefined();
     expect(bp.updatedOutgoing.perishSongRounds).toBeUndefined();
+    expect(bp.updatedOutgoing.batonPassBoostLockRecipientId).toBe('sub-in');
 
     // Tick Fine Round decrementa Ultimocanto fino a KO
     let psPoke = { ...defender, perishSongRounds: 1, currentHp: 6 };
@@ -5047,7 +5049,8 @@ describe('Wave 1 — Blocco 1C: Isolamento Locale ↔ Live, JSON & npcRoster', (
       expect(afterSwitch.arena.defenderId).toBe('npc-bp-2');
       expect(afterSwitch.arena.defenderModifiers.strength).toBe(2);
       expect(afterSwitch.npcRoster[0].team[0].substituteHp).toBeUndefined();
-      expect(afterSwitch.npcRoster[0].team[1].substituteHp).toBe(3);
+      expect(afterSwitch.npcRoster[0].team[0].batonPassBoostLockRecipientId).toBe('npc-bp-2');
+      expect(afterSwitch.npcRoster[0].team[1].substituteHp).toBeUndefined();
     } finally {
       useGameStore.getState().resetToDefaults();
     }
@@ -9650,6 +9653,198 @@ describe('battleHpHealedThisRound end-of-round reset and Rare Candy targetAttrib
     expect(useGameStore.getState().team[0].attributes.strength).toBe(3);
   });
 });
+
+describe('Corebook v3.0 — lastDamageTakenThisRound damagePoolRolled & Staffetta boost lockout', () => {
+  const mkMove = (overrides: Partial<MoveData>): MoveData => ({
+    id: 'tackle',
+    name: 'Tackle',
+    nameIt: 'Azione',
+    type: 'Normal',
+    category: 'Physical',
+    power: 2,
+    accuracyAttributes: ['dexterity'],
+    accuracySkills: ['brawl'],
+    target: 'single',
+    effectIt: '',
+    ...overrides,
+  });
+
+  it('resolveCombatHitResolutionState registra damagePoolRolled anche su colpi a 0 danni senza scrivere undefined', () => {
+    const atk = makeDummyPokemon('cnt-atk', 'Machop', 6);
+    const def = makeDummyPokemon('cnt-def', 'Wobbuffet', 8);
+
+    const zeroDmgHit = resolveCombatHitResolutionState({
+      arena: createEmptyArenaState(),
+      weather: 'none',
+      payload: {
+        attackerPokemon: atk,
+        defenderPokemon: def,
+        move: mkMove({ id: 'azione', category: 'Physical' }),
+        netDamage: 0,
+        damageResult: { damagePoolRolled: 7 },
+      },
+      now: 1000,
+    });
+    expect(zeroDmgHit.defenderPokemon?.lastDamageTakenThisRound).toEqual({
+      amount: 0,
+      category: 'physical',
+      attackerId: 'cnt-atk',
+      damagePoolRolled: 7,
+    });
+
+    const specialHit = resolveCombatHitResolutionState({
+      arena: createEmptyArenaState(),
+      weather: 'none',
+      payload: {
+        attackerPokemon: atk,
+        defenderPokemon: def,
+        move: mkMove({ id: 'psichico', category: 'Special' }),
+        netDamage: 3,
+        damageResult: { damagePoolRolled: 8 },
+      },
+      now: 1010,
+    });
+    expect(specialHit.defenderPokemon?.lastDamageTakenThisRound).toEqual({
+      amount: 3,
+      category: 'special',
+      attackerId: 'cnt-atk',
+      damagePoolRolled: 8,
+    });
+
+    // Support move does not set lastDamageTakenThisRound
+    const supportHit = resolveCombatHitResolutionState({
+      arena: createEmptyArenaState(),
+      weather: 'none',
+      payload: {
+        attackerPokemon: atk,
+        defenderPokemon: def,
+        move: mkMove({ id: 'ruggito', category: 'Support' }),
+        netDamage: 0,
+        damageResult: { damagePoolRolled: 5 },
+      },
+      now: 1020,
+    });
+    expect(supportHit.defenderPokemon?.lastDamageTakenThisRound).toBeUndefined();
+  });
+
+  it('applyStatDeltaMapWithAbilities blocca auto-boost con vincolo Staffetta, supporta override Master e lascia passare debuff/avversari', () => {
+    const lockedUser = {
+      ...makeDummyPokemon('bp-user', 'Ninjask', 6),
+      batonPassBoostLockRecipientId: 'bp-recipient',
+    };
+    const logs: string[] = [];
+
+    // 1. Auto-boost bloccato senza override
+    const blockedArena = applyStatDeltaMapWithAbilities({
+      arena: createEmptyArenaState(),
+      targetSide: 'attacker',
+      targetPokemon: lockedUser,
+      changes: { strength: 2 },
+      isSelfInflicted: true,
+      logs,
+    });
+    expect(blockedArena.attackerModifiers.strength).toBeUndefined();
+    expect(logs.some((l) => l.includes('vincolo Staffetta'))).toBe(true);
+
+    // 2. Auto-debuff consentito
+    const selfDebuffArena = applyStatDeltaMapWithAbilities({
+      arena: createEmptyArenaState(),
+      targetSide: 'attacker',
+      targetPokemon: lockedUser,
+      changes: { defense: -1 },
+      isSelfInflicted: true,
+      logs,
+    });
+    expect(selfDebuffArena.attackerModifiers.defense).toBe(-1);
+
+    // 3. Modifica da avversario/altro non self-inflicted consentita
+    const externalArena = applyStatDeltaMapWithAbilities({
+      arena: createEmptyArenaState(),
+      targetSide: 'attacker',
+      targetPokemon: lockedUser,
+      changes: { dexterity: 1 },
+      isSelfInflicted: false,
+      logs,
+    });
+    expect(externalArena.attackerModifiers.dexterity).toBe(1);
+
+    // 4. Override Master consente l'auto-boost con avviso
+    const overrideLogs: string[] = [];
+    const overrideArena = applyStatDeltaMapWithAbilities({
+      arena: createEmptyArenaState(),
+      targetSide: 'attacker',
+      targetPokemon: lockedUser,
+      changes: { strength: 2 },
+      isSelfInflicted: true,
+      logs: overrideLogs,
+      allowMasterOverride: true,
+    });
+    expect(overrideArena.attackerModifiers.strength).toBe(2);
+    expect(overrideLogs.some((l) => l.includes('Override Master'))).toBe(true);
+  });
+
+  it('sblocca batonPassBoostLockRecipientId (per eliminazione chiave) quando il destinatario sviene in stanza Live e nello store locale', () => {
+    const bpUser = {
+      ...makeDummyPokemon('bp-u1', 'Eevee', 6),
+      batonPassBoostLockRecipientId: 'bp-r1',
+    };
+    const bpRecipient = makeDummyPokemon('bp-r1', 'Jolteon', 6);
+    const foe = makeDummyPokemon('foe-ko', 'Onix', 8, true);
+
+    // 1. Live room doc: recipient faints -> benched bpUser has lock deleted
+    const roomDoc = buildFreshRoomDocument({
+      roomCode: 'BPKO-0001',
+      hostId: 'host-1',
+      trainerName: 'Master',
+      trainerRank: 'starter',
+      defenseMode: 'videogame',
+      patchId: 'p0',
+      now: 1000,
+    });
+    roomDoc.players['host-1'].team = [bpUser, bpRecipient];
+    roomDoc.wildRoster = [foe];
+
+    const liveRes = applyCombatHitResolutionInRoomDoc(
+      roomDoc,
+      {
+        attackerPokemon: foe,
+        defenderPokemon: { ...bpRecipient, currentHp: 0 },
+        move: mkMove({ id: 'terremoto', category: 'Physical' }),
+        netDamage: 6,
+        damageResult: { damagePoolRolled: 8 },
+      },
+      'patch-bp-ko',
+      2000,
+    );
+    const syncedTeam = liveRes.firestoreFields['players.host-1.team'] as PokemonInstance[];
+    const unlockedLiveUser = syncedTeam.find((p) => p.instanceId === 'bp-u1');
+    expect(unlockedLiveUser).toBeDefined();
+    expect('batonPassBoostLockRecipientId' in unlockedLiveUser!).toBe(false);
+    expect(Object.values(liveRes.firestoreFields).includes(undefined)).toBe(false);
+
+    // 2. Local store: recipient faints -> benched bpUser has lock deleted
+    try {
+      useGameStore.getState().resetToDefaults();
+      useGameStore.setState({
+        team: [bpUser, bpRecipient],
+        wildRoster: [foe],
+      });
+      useGameStore.getState().commitCombatHitResolution({
+        attackerPokemon: foe,
+        defenderPokemon: { ...bpRecipient, currentHp: 0 },
+        move: mkMove({ id: 'terremoto', category: 'Physical' }),
+        netDamage: 6,
+        damageResult: { damagePoolRolled: 8 },
+      });
+      const localUser = useGameStore.getState().team.find((p) => p.instanceId === 'bp-u1');
+      expect(localUser).toBeDefined();
+      expect('batonPassBoostLockRecipientId' in localUser!).toBe(false);
+    } finally {
+      useGameStore.getState().resetToDefaults();
+    }
+  });
+});
+
 
 
 

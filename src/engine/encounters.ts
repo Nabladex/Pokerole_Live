@@ -1088,5 +1088,6 @@ export function cleanPokemonAfterBattle(
   delete cleaned.sturdyUsedThisScene;
   delete cleaned.hitByCatastrofeThisBattle;
   delete cleaned.lastDamageTakenThisRound;
+  delete cleaned.batonPassBoostLockRecipientId;
   return cleaned;
 }

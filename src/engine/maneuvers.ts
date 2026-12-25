@@ -2,13 +2,14 @@ import { rollChanceDice, rollDicePool, type DiceRollResult } from './dice';
 import { RANK_CONFIGS, calculateDerivedStats } from './ranks';
 import { calculateTrainerDerivedStats, normalizeTrainer } from './trainer';
 import type {
+  AttributeOrTraitKey,
   CoverLevel,
   DefenseRuleMode,
-  PhysicalAttributeKey,
   PokemonInstance,
   PokemonSkillKey,
   PokemonSpecies,
   RankId,
+  SocialAttributeKey,
   Trainer,
   TrainerSkillKey,
 } from '../types';
@@ -91,7 +92,7 @@ export type NeutralManeuverId =
 export interface NeutralManeuverConfig {
   id: NeutralManeuverId;
   nameIt: string;
-  attribute: PhysicalAttributeKey | 'will';
+  attribute: AttributeOrTraitKey;
   skill: PokemonSkillKey | null;
   trainerSkill: TrainerSkillKey | null;
   requiredSuccesses: number;
@@ -140,7 +141,7 @@ export const NEUTRAL_MANEUVERS: Record<NeutralManeuverId, NeutralManeuverConfig>
   stabilize: {
     id: 'stabilize',
     nameIt: 'Stabilizzare un Alleato',
-    attribute: 'insight',
+    attribute: 'clever',
     skill: null,
     trainerSkill: 'medicine',
     requiredSuccesses: 1,
@@ -268,16 +269,25 @@ export function rollPokemonManeuver(
           : Math.max(athleticVal, brawlVal);
     dicePool = Math.max(0, attrVal + skillVal + rankCfg.skillRollBonusDice);
   } else if (maneuverId === 'stabilize') {
-    const attrVal = pokemon.attributes?.insight ?? 1;
+    const attrVal = pokemon.socialAttributes?.clever ?? 1;
     // Pokémon non possiedono l'Abilità Medicina (nessun fallback su Natura)
     dicePool = Math.max(0, attrVal + rankCfg.skillRollBonusDice);
   } else {
+    const socialAttrKeys: ReadonlySet<string> = new Set<SocialAttributeKey>([
+      'tough',
+      'cool',
+      'beauty',
+      'cute',
+      'clever',
+    ]);
     const attrVal =
       maneuver.attribute === 'dexterity'
         ? derived.effectiveDexterity
         : maneuver.attribute === 'will'
           ? derived.maxWill
-          : (pokemon.attributes?.[maneuver.attribute] ?? 1);
+          : socialAttrKeys.has(maneuver.attribute)
+            ? (pokemon.socialAttributes?.[maneuver.attribute as SocialAttributeKey] ?? 1)
+            : (pokemon.attributes?.[maneuver.attribute as keyof PokemonInstance['attributes']] ?? 1);
     const skillVal = maneuver.skill ? (pokemon.skills?.[maneuver.skill] ?? 0) : 0;
     dicePool = Math.max(0, attrVal + skillVal + rankCfg.skillRollBonusDice);
   }
@@ -381,13 +391,18 @@ export function rollTrainerManeuver(
   const effDex = isParalyzed
     ? Math.max(0, trainer.dexterity - 2)
     : trainer.dexterity;
-  const attrMap: Record<PhysicalAttributeKey | 'will', number> = {
+  const attrMap: Record<AttributeOrTraitKey, number> = {
     strength: trainer.strength,
     dexterity: effDex,
     vitality: trainer.vitality,
     special: trainer.insight,
     insight: trainer.insight,
     will: derived.maxWill,
+    tough: trainer.socialAttributes?.tough ?? 1,
+    cool: trainer.socialAttributes?.cool ?? 1,
+    beauty: trainer.socialAttributes?.beauty ?? 1,
+    cute: trainer.socialAttributes?.cute ?? 1,
+    clever: trainer.socialAttributes?.clever ?? 1,
   };
 
   let dicePool: number;
