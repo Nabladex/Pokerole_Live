@@ -17,6 +17,7 @@ import {
   CheckCircle2,
   Dices,
   Heart,
+  LogOut,
   Moon,
   PlusCircle,
   RefreshCw,
@@ -24,6 +25,7 @@ import {
   ShieldCheck,
   Trash2,
   Trophy,
+  WifiOff,
   X,
   XCircle,
 } from 'lucide-react';
@@ -708,8 +710,11 @@ export function App() {
   const roomStatus = useRoomStore((s) => s.status);
   const roomRole = useRoomStore((s) => s.role);
   const roomDoc = useRoomStore((s) => s.roomDoc);
+  const hasHydratedRemoteSelf = useRoomStore((s) => s.hasHydratedRemoteSelf);
+  const isOnline = useRoomStore((s) => s.isOnline);
   const playerId = useRoomStore((s) => s.playerId);
   const hostAuthMismatch = useRoomStore((s) => s.hostAuthMismatch);
+  const leaveRoom = useRoomStore((s) => s.leaveRoom);
   const [dismissedHostMismatchRoom, setDismissedHostMismatchRoom] = useState<
     string | null
   >(null);
@@ -727,6 +732,8 @@ export function App() {
   const isRoomLive = Boolean(
     roomCode && (roomStatus === 'connected' || roomStatus === 'reconnecting'),
   );
+  const isWaitingForInitialRoomHydration =
+    isRoomLive && !hasHydratedRemoteSelf;
   const isRoleLockedLive = isRoomLive;
   const expectedLiveRole: 'player' | 'master' =
     roomRole === 'master' ? 'master' : 'player';
@@ -1129,7 +1136,7 @@ export function App() {
                 </div>
               )}
 
-            {activeExtendedCheck && (
+            {!isWaitingForInitialRoomHydration && activeExtendedCheck && (
               <section
                 aria-label="Prova Estesa di Gruppo"
                 className="pr-card-editorial mb-4 text-xs"
@@ -1459,36 +1466,84 @@ export function App() {
               </section>
             )}
 
-            <div role="tabpanel" aria-labelledby={`tab-${activeTab}`}>
-              <Suspense fallback={<ViewFallback />}>
-                {activeTab === 'team' && <TeamTab data={data} />}
-                {activeTab === 'arena' && (
-                  <ArenaTab
-                    data={data}
-                    pendingArenaRequest={pendingArenaRequest}
-                    arenaFocusToken={arenaFocusToken}
-                    onCompleteMasterRequest={handleCompleteMasterRequest}
-                    onDismissMasterRequest={handleDismissCurrentRequest}
-                  />
-                )}
-                {activeTab === 'map' && (
-                  <MapTab
-                    data={data}
-                    onOpenSkillCheck={(prefill) => {
-                      setSkillRequestOpen(false);
-                      setExtendedDialogOpen(false);
-                      setSkillRequestSnapshot(null);
-                      setManualSkillPrefill(prefill ?? null);
-                      setManualSkillCheckOpen(true);
+            {isWaitingForInitialRoomHydration ? (
+              <section
+                role="status"
+                aria-live="polite"
+                data-testid="live-room-hydration-wait"
+                className="pr-card-editorial mx-auto my-6 max-w-xl p-6 text-center sm:p-8"
+              >
+                <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)]">
+                  {isOnline ? (
+                    <RefreshCw
+                      className="h-6 w-6 animate-spin text-[var(--pr-accent-sky)]"
+                      aria-hidden="true"
+                    />
+                  ) : (
+                    <WifiOff
+                      className="h-6 w-6 text-[var(--pr-accent-gold)]"
+                      aria-hidden="true"
+                    />
+                  )}
+                </div>
+                <h2 className="font-display text-lg font-extrabold text-[var(--pr-text)]">
+                  In attesa di sincronizzazione Stanza Live
+                </h2>
+                <p className="mt-2 text-sm text-[var(--pr-text-muted)]">
+                  {isOnline
+                    ? `Riconnessione alla stanza ${roomCode ?? ''} in corso. I tuoi dati salvati su Firestore verranno caricati a breve.`
+                    : `Sei offline durante la riconnessione alla stanza ${roomCode ?? ''}. La modifica è temporaneamente bloccata per proteggere i tuoi progressi salvati su Firestore.`}
+                </p>
+                <p className="mt-2 text-xs text-[var(--pr-text-subtle)]">
+                  Attendi il ripristino della connessione oppure esci dalla
+                  stanza per tornare in sicurezza al tuo salvataggio locale
+                  offline.
+                </p>
+                <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void leaveRoom();
                     }}
-                  />
-                )}
-                {activeTab === 'contest' && <ContestView data={data} />}
-                {activeTab === 'master' && canAccessMasterTab && (
-                  <MasterTab data={data} />
-                )}
-              </Suspense>
-            </div>
+                    className="pr-btn-secondary inline-flex items-center gap-2 text-xs font-bold"
+                  >
+                    <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Esci dalla stanza e torna alla modalità locale</span>
+                  </button>
+                </div>
+              </section>
+            ) : (
+              <div role="tabpanel" aria-labelledby={`tab-${activeTab}`}>
+                <Suspense fallback={<ViewFallback />}>
+                  {activeTab === 'team' && <TeamTab data={data} />}
+                  {activeTab === 'arena' && (
+                    <ArenaTab
+                      data={data}
+                      pendingArenaRequest={pendingArenaRequest}
+                      arenaFocusToken={arenaFocusToken}
+                      onCompleteMasterRequest={handleCompleteMasterRequest}
+                      onDismissMasterRequest={handleDismissCurrentRequest}
+                    />
+                  )}
+                  {activeTab === 'map' && (
+                    <MapTab
+                      data={data}
+                      onOpenSkillCheck={(prefill) => {
+                        setSkillRequestOpen(false);
+                        setExtendedDialogOpen(false);
+                        setSkillRequestSnapshot(null);
+                        setManualSkillPrefill(prefill ?? null);
+                        setManualSkillCheckOpen(true);
+                      }}
+                    />
+                  )}
+                  {activeTab === 'contest' && <ContestView data={data} />}
+                  {activeTab === 'master' && canAccessMasterTab && (
+                    <MasterTab data={data} />
+                  )}
+                </Suspense>
+              </div>
+            )}
           </>
         )}
         </AppErrorBoundary>

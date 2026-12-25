@@ -4453,6 +4453,7 @@ describe('Wave 1 — Blocco 1B: Resilienza offline, diff sync e connectionSeq', 
       role: 'player',
       status: 'connected',
       roomDoc: room,
+      hasHydratedRemoteSelf: true,
       errorMessage: null,
     });
     await useRoomStore.getState().clearRoomLog();
