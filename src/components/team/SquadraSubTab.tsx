@@ -129,6 +129,7 @@ export function SquadraSubTab({ ctx, data }: SquadraSubTabProps) {
                   <img
                     src={normalizedTrainer.avatarUrl}
                     alt={trainerName}
+                    referrerPolicy="no-referrer"
                     className="h-full w-full rounded-[10px] object-cover"
                   />
                 ) : (

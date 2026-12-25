@@ -1,5 +1,9 @@
 import { rollDicePool, type DiceRollResult } from './dice';
 import {
+  MAX_AVATAR_DATA_URL_BYTES,
+  sanitizeImageUrl,
+} from '../utils/mapImage';
+import {
   RANK_CONFIGS,
   calculateDerivedStats,
   getNextRank,
@@ -237,9 +241,13 @@ export function normalizeTrainer(raw: Partial<Trainer>): Trainer {
     ...(raw.pokedex !== undefined ? { pokedex: normalizePokedexTracker(raw.pokedex) } : {}),
     ...(raw.eggs !== undefined ? { eggs: [...raw.eggs] } : {}),
     ...(raw.ribbons !== undefined ? { ribbons: [...raw.ribbons] } : {}),
-    ...(typeof raw.avatarUrl === 'string' && raw.avatarUrl.trim().length > 0
-      ? { avatarUrl: raw.avatarUrl.trim() }
-      : {}),
+    ...(() => {
+      const sanitizedAvatarUrl = sanitizeImageUrl(raw.avatarUrl, {
+        allowExternalHttps: true,
+        maxDataUrlBytes: MAX_AVATAR_DATA_URL_BYTES,
+      });
+      return sanitizedAvatarUrl ? { avatarUrl: sanitizedAvatarUrl } : {};
+    })(),
   };
 }
 

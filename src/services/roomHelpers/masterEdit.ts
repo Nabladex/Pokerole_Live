@@ -1,6 +1,10 @@
 import {
   normalizePokedexTracker,
 } from '../../engine';
+import {
+  MAX_AVATAR_DATA_URL_BYTES,
+  sanitizeImageUrl,
+} from '../../utils/mapImage';
 import type {
   ActiveStatus,
   ArenaState,
@@ -717,8 +721,14 @@ export function applyMasterUpdatePlayerTrainerInRoomDoc(
       delete mergedRaw.avatarUrl;
       sheetTouched = true;
     } else if (typeof sp.avatarUrl === 'string' && sp.avatarUrl.trim().length > 0) {
-      mergedRaw.avatarUrl = sp.avatarUrl.trim();
-      sheetTouched = true;
+      const sanitizedAvatarUrl = sanitizeImageUrl(sp.avatarUrl, {
+        allowExternalHttps: false,
+        maxDataUrlBytes: MAX_AVATAR_DATA_URL_BYTES,
+      });
+      if (sanitizedAvatarUrl) {
+        mergedRaw.avatarUrl = sanitizedAvatarUrl;
+        sheetTouched = true;
+      }
     }
     if (typeof sp.currentHp === 'number' && Number.isFinite(sp.currentHp)) {
       mergedRaw.currentHp = Math.max(0, Math.floor(sp.currentHp));

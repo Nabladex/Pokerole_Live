@@ -9320,9 +9320,7 @@ describe('Pre-write RoomDocument UTF-8 size guards', () => {
       'PIKA-9090',
       'master-1',
       {
-        trainerSheetPatch: {
-          avatarUrl: oversizedDataUrl,
-        },
+        ribbons: ['R'.repeat(320_000)],
       },
     );
     expect(masterRes.ok).toBe(false);

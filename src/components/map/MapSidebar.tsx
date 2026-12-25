@@ -235,6 +235,7 @@ export function MapSidebar({
                     <img
                       src={displayAvatarUrl}
                       alt={displayName}
+                      referrerPolicy="no-referrer"
                       className="h-full w-full object-cover"
                     />
                   ) : displaySpeciesId ? (
@@ -867,7 +868,12 @@ export function MapSidebar({
                   <span className="flex min-w-0 items-center gap-1.5">
                     <span className="flex h-6 w-6 shrink-0 items-center justify-center overflow-hidden rounded-full border border-[var(--pr-border-strong)] bg-white">
                       {av ? (
-                        <img src={av} alt={nm} className="h-full w-full object-cover" />
+                        <img
+                          src={av}
+                          alt={nm}
+                          referrerPolicy="no-referrer"
+                          className="h-full w-full object-cover"
+                        />
                       ) : spId ? (
                         <PokemonSprite
                           speciesId={spId}
@@ -1011,6 +1017,7 @@ export function MapSidebar({
                         <img
                           src={npc.avatarUrl}
                           alt={npc.name}
+                          referrerPolicy="no-referrer"
                           className="h-4.5 w-4.5 shrink-0 rounded-full border border-[#D99B26] object-cover"
                         />
                       )}

@@ -1319,6 +1319,7 @@ export function MapCanvas({
                   src={scene.imageUrl}
                   alt={scene.name}
                   draggable={false}
+                  referrerPolicy="no-referrer"
                   className="pointer-events-none h-full w-full object-fill select-none"
                 />
               ) : (
@@ -1628,6 +1629,7 @@ export function MapCanvas({
                               src={displayAvatarUrl}
                               alt={displayName}
                               draggable={false}
+                              referrerPolicy="no-referrer"
                               className="h-full w-full object-cover select-none"
                             />
                           ) : displaySpeciesId ? (

@@ -1,9 +1,25 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { resolveTokenLiveSheet } from '../components/map/tokenSheetResolver';
+import { normalizeTrainer } from '../engine/trainer';
+import {
+  applyPatchMapScene,
+  applyPatchMapToken,
+  applyUpsertMapScene,
+  applyUpsertMapToken,
+  normalizeRoomMapState,
+} from '../services/roomHelpers/map';
+import { applyMasterUpdatePlayerTrainerInRoomDoc } from '../services/roomHelpers/masterEdit';
+import {
+  normalizeNpcRoster,
+  normalizeRoomPlayerTrainerSheet,
+} from '../services/roomHelpers/normalize';
+import { buildFreshRoomDocument } from '../services/roomService';
 import type { MapToken, NpcTrainer, RoomMapScene, Trainer } from '../types';
 import * as mapImageModule from './mapImage';
 import {
   FIRESTORE_MAX_DOCUMENT_BYTES,
+  MAX_AVATAR_DATA_URL_BYTES,
+  MAX_MAP_IMAGE_DATA_URL_BYTES,
   MAX_ROOM_DOCUMENT_BYTES,
   MAX_ROOM_IMAGES_BYTES,
   compressAvatarImageFile,
@@ -15,6 +31,7 @@ import {
   formatRoomDocumentLimitError,
   formatRoomImageBudgetError,
   isValidExternalImageUrl,
+  sanitizeImageUrl,
 } from './mapImage';
 
 function makeBase64DataUrl(decodedBytes: number, mime = 'image/webp'): string {
@@ -270,10 +287,46 @@ describe('UTF-8 room image budgeting and document size estimation', () => {
 });
 
 describe('isValidExternalImageUrl and non-base64 data URL sizing', () => {
-  it('validates http/https URLs and rejects invalid or unsafe schemes', () => {
+  it('validates public https URLs and rejects http, private/loopback, credentials, or unsafe schemes', () => {
     expect(isValidExternalImageUrl('https://example.com/map.webp')).toBe(true);
+    expect(
+      isValidExternalImageUrl('  https://cdn.example.org/maps/arena.png?v=1  '),
+    ).toBe(true);
     expect(isValidExternalImageUrl('  http://cdn.example.org/a.png  ')).toBe(
-      true,
+      false,
+    );
+    expect(isValidExternalImageUrl('http://127.0.0.1:8080/marker.png')).toBe(
+      false,
+    );
+    expect(isValidExternalImageUrl('https://localhost/map.png')).toBe(false);
+    expect(isValidExternalImageUrl('https://sub.localhost/map.png')).toBe(
+      false,
+    );
+    expect(isValidExternalImageUrl('https://127.0.0.1/map.png')).toBe(false);
+    expect(isValidExternalImageUrl('https://10.0.0.5/map.png')).toBe(false);
+    expect(isValidExternalImageUrl('https://172.16.0.1/map.png')).toBe(false);
+    expect(isValidExternalImageUrl('https://172.31.255.254/map.png')).toBe(
+      false,
+    );
+    expect(isValidExternalImageUrl('https://172.32.0.1/map.png')).toBe(true);
+    expect(isValidExternalImageUrl('https://192.168.1.10/map.png')).toBe(false);
+    expect(isValidExternalImageUrl('https://169.254.169.254/latest')).toBe(
+      false,
+    );
+    expect(isValidExternalImageUrl('https://[::1]/map.png')).toBe(false);
+    expect(isValidExternalImageUrl('https://[fc00::1]/map.png')).toBe(false);
+    expect(isValidExternalImageUrl('https://[fd12:3456::1]/map.png')).toBe(
+      false,
+    );
+    expect(isValidExternalImageUrl('https://[fe80::1]/map.png')).toBe(false);
+    expect(
+      isValidExternalImageUrl('https://[::ffff:127.0.0.1]/map.png'),
+    ).toBe(false);
+    expect(isValidExternalImageUrl('https://user:pass@example.com/a.png')).toBe(
+      false,
+    );
+    expect(isValidExternalImageUrl('https://user@example.com/a.png')).toBe(
+      false,
     );
     expect(isValidExternalImageUrl('')).toBe(false);
     expect(isValidExternalImageUrl('   ')).toBe(false);
@@ -491,6 +544,277 @@ describe('compressMapImageFile and compressAvatarImageFile', () => {
     );
     await expect(compressAvatarImageFile(imgFile)).rejects.toThrow(
       'Impossibile comprimere',
+    );
+  });
+});
+
+describe('sanitizeImageUrl and shared normalizer/mutator validation', () => {
+  const HTTP_LOOPBACK = 'http://127.0.0.1:8080/marker.png';
+  const SVG_DATA_URL = 'data:image/svg+xml;base64,PHN2Zy8+';
+  const JS_SCHEME = 'javascript:void(0)';
+  const OVERSIZED_AVATAR_DATA_URL = `data:image/png;base64,${'A'.repeat(64_000)}`;
+  const OVERSIZED_MAP_DATA_URL = `data:image/webp;base64,${'A'.repeat(MAX_MAP_IMAGE_DATA_URL_BYTES + 100)}`;
+  const VALID_WEBP_DATA_URL = 'data:image/webp;base64,UklGRh4AAABXRUJQVlA4TBEAAAAvAAAAAAfQ//73v/+BiOh/AAA=';
+  const VALID_JPEG_DATA_URL = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/';
+  const VALID_PNG_DATA_URL = 'data:image/png;base64,iVBORw0KGgo=';
+  const VALID_GIF_DATA_URL = 'data:image/gif;base64,R0lGODlhAQABAAAAACw=';
+  const VALID_HTTPS_URL = 'https://example.com/map.png';
+
+  it('sanitizeImageUrl allows safe raster base64 data URLs within byte cap and optional public https URLs', () => {
+    expect(sanitizeImageUrl(`  ${VALID_WEBP_DATA_URL}  `)).toBe(
+      VALID_WEBP_DATA_URL,
+    );
+    expect(sanitizeImageUrl(VALID_JPEG_DATA_URL)).toBe(VALID_JPEG_DATA_URL);
+    expect(sanitizeImageUrl(VALID_PNG_DATA_URL)).toBe(VALID_PNG_DATA_URL);
+    expect(sanitizeImageUrl(VALID_GIF_DATA_URL)).toBe(VALID_GIF_DATA_URL);
+
+    // External HTTPS disabled by default
+    expect(sanitizeImageUrl(VALID_HTTPS_URL)).toBeUndefined();
+    expect(
+      sanitizeImageUrl(VALID_HTTPS_URL, { allowExternalHttps: false }),
+    ).toBeUndefined();
+    expect(
+      sanitizeImageUrl(`  ${VALID_HTTPS_URL}  `, { allowExternalHttps: true }),
+    ).toBe(VALID_HTTPS_URL);
+
+    // Disallowed schemes, SVG, non-base64 data URLs, credentials, private hosts, oversized data URLs
+    const disallowed = [
+      null,
+      undefined,
+      123,
+      '',
+      '   ',
+      HTTP_LOOPBACK,
+      'http://example.com/map.png',
+      SVG_DATA_URL,
+      'data:image/svg+xml,<svg/>',
+      'data:image/png,raw-non-base64',
+      'data:image/png;base64,',
+      'data:text/html;base64,PHNjcmlwdD4=',
+      JS_SCHEME,
+      'https://localhost:3000/img.png',
+      'https://127.0.0.1/img.png',
+      'https://10.0.0.1/img.png',
+      'https://172.16.0.1/img.png',
+      'https://192.168.1.1/img.png',
+      'https://169.254.169.254/img.png',
+      'https://[::1]/img.png',
+      'https://[fc00::1]/img.png',
+      'https://[fe80::1]/img.png',
+      'https://user:pass@example.com/img.png',
+      OVERSIZED_AVATAR_DATA_URL,
+    ];
+
+    for (const candidate of disallowed) {
+      expect(
+        sanitizeImageUrl(candidate, {
+          allowExternalHttps: true,
+          maxDataUrlBytes: MAX_AVATAR_DATA_URL_BYTES,
+        }),
+      ).toBeUndefined();
+    }
+  });
+
+  it('strips disallowed and oversized image URLs across all normalizers', () => {
+    // normalizeRoomPlayerTrainerSheet
+    expect(
+      normalizeRoomPlayerTrainerSheet({ avatarUrl: HTTP_LOOPBACK })?.avatarUrl,
+    ).toBeUndefined();
+    expect(
+      normalizeRoomPlayerTrainerSheet({ avatarUrl: SVG_DATA_URL })?.avatarUrl,
+    ).toBeUndefined();
+    expect(
+      normalizeRoomPlayerTrainerSheet({ avatarUrl: JS_SCHEME })?.avatarUrl,
+    ).toBeUndefined();
+    expect(
+      normalizeRoomPlayerTrainerSheet({ avatarUrl: OVERSIZED_AVATAR_DATA_URL })
+        ?.avatarUrl,
+    ).toBeUndefined();
+    expect(
+      normalizeRoomPlayerTrainerSheet({ avatarUrl: VALID_WEBP_DATA_URL })
+        ?.avatarUrl,
+    ).toBe(VALID_WEBP_DATA_URL);
+
+    // normalizeNpcRoster
+    const normalizedNpcs = normalizeNpcRoster([
+      { id: 'npc-1', name: 'Test', avatarUrl: SVG_DATA_URL, team: [] },
+      { id: 'npc-2', name: 'Ext', avatarUrl: VALID_HTTPS_URL, team: [] },
+      { id: 'npc-3', name: 'Ok', avatarUrl: VALID_JPEG_DATA_URL, team: [] },
+    ]);
+    expect(normalizedNpcs[0].avatarUrl).toBeUndefined();
+    expect(
+      Object.prototype.hasOwnProperty.call(normalizedNpcs[0], 'avatarUrl'),
+    ).toBe(false);
+    expect(normalizedNpcs[1].avatarUrl).toBeUndefined();
+    expect(normalizedNpcs[2].avatarUrl).toBe(VALID_JPEG_DATA_URL);
+
+    // normalizeRoomMapState -> normalizeScene & normalizeToken
+    const mapState = normalizeRoomMapState({
+      activeMapId: 'm1',
+      maps: [
+        {
+          id: 'm1',
+          name: 'M',
+          mode: 'tactical',
+          backgroundKind: 'image',
+          imageUrl: JS_SCHEME,
+          tokens: [
+            {
+              id: 't1',
+              kind: 'trainer',
+              name: 'T',
+              affiliation: 'ally',
+              customImageUrl: HTTP_LOOPBACK,
+            },
+            {
+              id: 't2',
+              kind: 'trainer',
+              name: 'T2',
+              affiliation: 'ally',
+              customImageUrl: VALID_HTTPS_URL,
+            },
+            {
+              id: 't3',
+              kind: 'trainer',
+              name: 'T3',
+              affiliation: 'ally',
+              customImageUrl: VALID_PNG_DATA_URL,
+            },
+          ],
+        },
+        {
+          id: 'm2',
+          name: 'M2',
+          mode: 'tactical',
+          backgroundKind: 'image',
+          imageUrl: VALID_HTTPS_URL,
+          tokens: [],
+        },
+        {
+          id: 'm3',
+          name: 'M3',
+          mode: 'tactical',
+          backgroundKind: 'image',
+          imageUrl: OVERSIZED_MAP_DATA_URL,
+          tokens: [],
+        },
+      ],
+    });
+    expect(mapState.maps[0].imageUrl).toBeUndefined();
+    expect(mapState.maps[0].tokens[0].customImageUrl).toBeUndefined();
+    expect(mapState.maps[0].tokens[1].customImageUrl).toBeUndefined();
+    expect(mapState.maps[0].tokens[2].customImageUrl).toBe(VALID_PNG_DATA_URL);
+    expect(mapState.maps[1].imageUrl).toBe(VALID_HTTPS_URL);
+    expect(mapState.maps[2].imageUrl).toBeUndefined();
+
+    // normalizeTrainer
+    expect(
+      normalizeTrainer({ name: 'Ash', avatarUrl: SVG_DATA_URL }).avatarUrl,
+    ).toBeUndefined();
+    expect(
+      normalizeTrainer({ name: 'Ash', avatarUrl: HTTP_LOOPBACK }).avatarUrl,
+    ).toBeUndefined();
+    expect(
+      normalizeTrainer({ name: 'Ash', avatarUrl: OVERSIZED_AVATAR_DATA_URL })
+        .avatarUrl,
+    ).toBeUndefined();
+    expect(
+      normalizeTrainer({ name: 'Ash', avatarUrl: VALID_WEBP_DATA_URL })
+        .avatarUrl,
+    ).toBe(VALID_WEBP_DATA_URL);
+  });
+
+  it('strips disallowed image URLs in map and master-edit mutators', () => {
+    const baseState = normalizeRoomMapState({
+      activeMapId: 'm1',
+      maps: [makeScene('m1', VALID_HTTPS_URL, [makeToken('t1')])],
+    });
+
+    // applyUpsertMapScene strips invalid URLs and preserves valid public HTTPS
+    const upsertedBadScene = applyUpsertMapScene(
+      baseState,
+      makeScene('m2', HTTP_LOOPBACK),
+    );
+    expect(upsertedBadScene.maps[1].imageUrl).toBeUndefined();
+    expect(
+      Object.prototype.hasOwnProperty.call(upsertedBadScene.maps[1], 'imageUrl'),
+    ).toBe(false);
+
+    const patchedBadScene = applyPatchMapScene(baseState, 'm1', {
+      imageUrl: SVG_DATA_URL,
+    });
+    expect(patchedBadScene.maps[0].imageUrl).toBeUndefined();
+
+    // applyUpsertMapToken & applyPatchMapToken reject external HTTPS and unsafe schemes, allow raster data URLs
+    const upsertedBadToken = applyUpsertMapToken(
+      baseState,
+      'm1',
+      makeToken('t2', { customImageUrl: VALID_HTTPS_URL }),
+    );
+    expect(upsertedBadToken.maps[0].tokens[1].customImageUrl).toBeUndefined();
+
+    const upsertedGoodToken = applyUpsertMapToken(
+      baseState,
+      'm1',
+      makeToken('t3', { customImageUrl: VALID_GIF_DATA_URL }),
+    );
+    expect(upsertedGoodToken.maps[0].tokens[1].customImageUrl).toBe(
+      VALID_GIF_DATA_URL,
+    );
+
+    const patchedBadToken = applyPatchMapToken(upsertedGoodToken, 'm1', 't3', {
+      customImageUrl: JS_SCHEME,
+    });
+    expect(patchedBadToken.maps[0].tokens[1].customImageUrl).toBeUndefined();
+
+    // applyMasterUpdatePlayerTrainerInRoomDoc rejects unsafe/external/oversized avatarUrl
+    const roomDoc = buildFreshRoomDocument({
+      roomCode: 'SAFE-1234',
+      hostId: 'master-1',
+      trainerName: 'Master',
+      trainerRank: 'master',
+      defenseMode: 'videogame',
+      patchId: 'init-1',
+      now: 1000,
+    });
+
+    const badMasterEdit = applyMasterUpdatePlayerTrainerInRoomDoc(
+      roomDoc,
+      'master-1',
+      { trainerSheetPatch: { avatarUrl: SVG_DATA_URL } },
+      'patch-bad',
+      2000,
+    );
+    expect(badMasterEdit.ok).toBe(false);
+
+    const badExternalMasterEdit = applyMasterUpdatePlayerTrainerInRoomDoc(
+      roomDoc,
+      'master-1',
+      { trainerSheetPatch: { avatarUrl: VALID_HTTPS_URL } },
+      'patch-ext',
+      2001,
+    );
+    expect(badExternalMasterEdit.ok).toBe(false);
+
+    const badOversizedMasterEdit = applyMasterUpdatePlayerTrainerInRoomDoc(
+      roomDoc,
+      'master-1',
+      { trainerSheetPatch: { avatarUrl: OVERSIZED_AVATAR_DATA_URL } },
+      'patch-big',
+      2002,
+    );
+    expect(badOversizedMasterEdit.ok).toBe(false);
+
+    const goodMasterEdit = applyMasterUpdatePlayerTrainerInRoomDoc(
+      roomDoc,
+      'master-1',
+      { trainerSheetPatch: { avatarUrl: VALID_WEBP_DATA_URL } },
+      'patch-ok',
+      2003,
+    );
+    expect(goodMasterEdit.ok).toBe(true);
+    expect(goodMasterEdit.updatedEntry?.trainerSheet?.avatarUrl).toBe(
+      VALID_WEBP_DATA_URL,
     );
   });
 });

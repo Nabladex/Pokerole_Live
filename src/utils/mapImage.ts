@@ -6,8 +6,21 @@ export const FIRESTORE_MAX_DOCUMENT_BYTES = 1_048_576;
 export const MAX_ROOM_DOCUMENT_BYTES = 950_000;
 const DEFAULT_MAX_MAP_IMAGE_DIMENSION = 1280;
 const DEFAULT_MAX_MAP_IMAGE_BYTES = 180_000;
+const DEFAULT_AVATAR_SIZE = 160;
+const DEFAULT_MAX_AVATAR_BYTES = 16_000;
+
+export const MAX_MAP_IMAGE_DATA_URL_BYTES = MAX_ROOM_MAP_IMAGES_BYTES;
+export const MAX_AVATAR_DATA_URL_BYTES = DEFAULT_MAX_AVATAR_BYTES;
+
+const SAFE_RASTER_DATA_URL_RE =
+  /^data:image\/(webp|jpeg|png|gif);base64,[A-Za-z0-9+/]+={0,2}$/i;
 
 const utf8Encoder = new TextEncoder();
+
+export interface SanitizeImageUrlOptions {
+  allowExternalHttps?: boolean;
+  maxDataUrlBytes?: number;
+}
 
 export interface CompressedMapImage {
   dataUrl: string;
@@ -25,15 +38,113 @@ export interface RoomImageBudgetSource {
   npcRoster?: readonly { avatarUrl?: string }[] | null;
 }
 
+function isPrivateOrLoopbackIpv4(
+  octets: [number, number, number, number],
+): boolean {
+  const [a, b] = octets;
+  if (a === 0) return true; // 0.0.0.0/8
+  if (a === 127) return true; // 127.0.0.0/8 loopback
+  if (a === 10) return true; // 10.0.0.0/8 private
+  if (a === 172 && b >= 16 && b <= 31) return true; // 172.16.0.0/12 private
+  if (a === 192 && b === 168) return true; // 192.168.0.0/16 private
+  if (a === 169 && b === 254) return true; // 169.254.0.0/16 link-local
+  return false;
+}
+
+function parseIpv4Octets(
+  host: string,
+): [number, number, number, number] | null {
+  const match = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+  if (!match) return null;
+  const octets = match.slice(1).map((part) => Number(part));
+  if (octets.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return null;
+  return octets as [number, number, number, number];
+}
+
+function isPrivateOrLoopbackHost(rawHostname: string): boolean {
+  const host = rawHostname.toLowerCase().replace(/\.+$/, '');
+  if (!host) return true;
+  if (host === 'localhost' || host.endsWith('.localhost')) {
+    return true;
+  }
+
+  if (host.startsWith('[') && host.endsWith(']')) {
+    const ipv6 = host.slice(1, -1);
+    const addr = ipv6.split('%')[0];
+    if (!addr || addr === '::' || addr === '::1') return true;
+    // fc00::/7 unique local addresses
+    if (/^f[cd][0-9a-f]{2}(?::|$)/i.test(addr)) return true;
+    // fe80::/10 link-local addresses
+    if (/^fe[89ab][0-9a-f](?::|$)/i.test(addr)) return true;
+    // IPv4-mapped IPv6 (WHATWG URL normalizes ::ffff:127.0.0.1 to ::ffff:7f00:1)
+    const mappedHex = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/i.exec(addr);
+    if (mappedHex) {
+      const hi = Number.parseInt(mappedHex[1], 16);
+      const lo = Number.parseInt(mappedHex[2], 16);
+      return isPrivateOrLoopbackIpv4([
+        (hi >> 8) & 0xff,
+        hi & 0xff,
+        (lo >> 8) & 0xff,
+        lo & 0xff,
+      ]);
+    }
+    const mappedDotted = /^::ffff:(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})$/i.exec(
+      addr,
+    );
+    if (mappedDotted) {
+      const octets = parseIpv4Octets(mappedDotted[1]);
+      if (octets) return isPrivateOrLoopbackIpv4(octets);
+    }
+    if (/^(?:0+:){7}0*1?$/.test(addr)) return true;
+    return false;
+  }
+
+  const ipv4 = parseIpv4Octets(host);
+  if (ipv4) {
+    return isPrivateOrLoopbackIpv4(ipv4);
+  }
+
+  return false;
+}
+
 export function isValidExternalImageUrl(url: string): boolean {
   const trimmed = url.trim();
   if (!trimmed) return false;
   try {
     const parsed = new URL(trimmed);
-    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+    if (parsed.protocol !== 'https:') return false;
+    if (parsed.username || parsed.password) return false;
+    if (isPrivateOrLoopbackHost(parsed.hostname)) return false;
+    return true;
   } catch {
     return false;
   }
+}
+
+export function sanitizeImageUrl(
+  raw: unknown,
+  options?: SanitizeImageUrlOptions,
+): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+
+  if (trimmed.toLowerCase().startsWith('data:')) {
+    if (!SAFE_RASTER_DATA_URL_RE.test(trimmed)) return undefined;
+    const maxDataUrlBytes =
+      options?.maxDataUrlBytes ?? DEFAULT_MAX_AVATAR_BYTES;
+    if (!Number.isFinite(maxDataUrlBytes) || maxDataUrlBytes <= 0) {
+      return undefined;
+    }
+    if (estimateDataUrlBytes(trimmed) > maxDataUrlBytes) return undefined;
+    return trimmed;
+  }
+
+  if (options?.allowExternalHttps === true && isValidExternalImageUrl(trimmed)) {
+    return trimmed;
+  }
+
+  return undefined;
 }
 
 export function estimateUtf8Bytes(text: string): number {
@@ -218,9 +329,6 @@ export async function compressMapImageFile(
     byteSize: bestBytes,
   };
 }
-
-const DEFAULT_AVATAR_SIZE = 160;
-const DEFAULT_MAX_AVATAR_BYTES = 16_000;
 
 export interface CompressedAvatarImage {
   dataUrl: string;

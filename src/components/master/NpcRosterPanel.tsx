@@ -111,6 +111,7 @@ export function NpcRosterPanel({
                               <img
                                 src={npc.avatarUrl}
                                 alt={npc.name}
+                                referrerPolicy="no-referrer"
                                 className="h-8 w-8 shrink-0 rounded-full border-2 border-[#D99B26] object-cover"
                               />
                             ) : (
