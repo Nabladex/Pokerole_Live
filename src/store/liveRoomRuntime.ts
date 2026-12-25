@@ -40,6 +40,7 @@ import {
   PLAYER_SYNC_DATA_FIELDS,
   addRoomCaughtPokemonTransaction,
   addRoomEggTransaction,
+  addRoomEggsTransaction,
   adjustRoomCombatantActionCountTransaction,
   adjustRoomEggDaysTransaction,
   advanceRoomExtendedCheckRoundTransaction,
@@ -55,6 +56,8 @@ import {
   awardRoomContestRibbonTransaction,
   awardRoomPlayerBadgeTransaction,
   awardRoomPlayerRibbonTransaction,
+  awardRoomPlayersBadgeTransaction,
+  awardRoomPlayersRibbonTransaction,
   buildPlayerSyncFirestoreFields,
   claimRoomCapturedWildTransaction,
   clearRoomExtendedCheckTransaction,
@@ -3949,6 +3952,46 @@ export function createLiveRoomRuntimeActions(
         }
       },
 
+      awardRoomPlayersBadge: async (targetPlayerIds, badgeName) => {
+        const emptyResult = {
+          ok: false,
+          updatedPlayerIds: [] as string[],
+          addedPlayerIds: [] as string[],
+          missingPlayerIds: [] as string[],
+        };
+        const state = get();
+        if (!state.roomCode) return emptyResult;
+        if (!requireMasterRole(state, set)) {
+          return emptyResult;
+        }
+        if (targetPlayerIds.length === 0) return emptyResult;
+        if (targetPlayerIds.includes(state.playerId)) {
+          const flushRes = await flushPendingLocalSync(get, set);
+          if (!flushRes.ok) {
+            return emptyResult;
+          }
+        }
+        const patchId = generatePatchId();
+        try {
+          const res = await awardRoomPlayersBadgeTransaction(
+            state.roomCode,
+            targetPlayerIds,
+            badgeName,
+            patchId,
+          );
+          if (!res) {
+            return emptyResult;
+          }
+          if (res.ok && get().errorMessage) {
+            set({ errorMessage: null });
+          }
+          return res;
+        } catch (err) {
+          set({ errorMessage: formatFirestoreError(err) });
+          return emptyResult;
+        }
+      },
+
       awardRoomPlayerRibbon: async (targetPlayerId, ribbonName) => {
         const state = get();
         if (!state.roomCode) return { ok: false, added: false, totalRibbons: 0 };
@@ -3979,6 +4022,46 @@ export function createLiveRoomRuntimeActions(
         } catch (err) {
           set({ errorMessage: formatFirestoreError(err) });
           return { ok: false, added: false, totalRibbons: 0 };
+        }
+      },
+
+      awardRoomPlayersRibbon: async (targetPlayerIds, ribbonName) => {
+        const emptyResult = {
+          ok: false,
+          updatedPlayerIds: [] as string[],
+          addedPlayerIds: [] as string[],
+          missingPlayerIds: [] as string[],
+        };
+        const state = get();
+        if (!state.roomCode) return emptyResult;
+        if (!requireMasterRole(state, set)) {
+          return emptyResult;
+        }
+        if (targetPlayerIds.length === 0) return emptyResult;
+        if (targetPlayerIds.includes(state.playerId)) {
+          const flushRes = await flushPendingLocalSync(get, set);
+          if (!flushRes.ok) {
+            return emptyResult;
+          }
+        }
+        const patchId = generatePatchId();
+        try {
+          const res = await awardRoomPlayersRibbonTransaction(
+            state.roomCode,
+            targetPlayerIds,
+            ribbonName,
+            patchId,
+          );
+          if (!res) {
+            return emptyResult;
+          }
+          if (res.ok && get().errorMessage) {
+            set({ errorMessage: null });
+          }
+          return res;
+        } catch (err) {
+          set({ errorMessage: formatFirestoreError(err) });
+          return emptyResult;
         }
       },
 
@@ -4197,6 +4280,48 @@ export function createLiveRoomRuntimeActions(
         } catch (err) {
           set({ errorMessage: formatFirestoreError(err) });
           return null;
+        }
+      },
+
+      addRoomEggs: async (targetPlayerIds, input) => {
+        const emptyResult = {
+          ok: false,
+          addedEggsByPlayerId: {},
+          addedPlayerIds: [] as string[],
+          missingPlayerIds: [] as string[],
+        };
+        const state = get();
+        if (!state.roomCode) return emptyResult;
+        if (!requireMasterRole(state, set)) {
+          return emptyResult;
+        }
+        if (targetPlayerIds.length === 0) return emptyResult;
+        if (targetPlayerIds.includes(state.playerId)) {
+          const flushRes = await flushPendingLocalSync(get, set);
+          if (!flushRes.ok) return emptyResult;
+        }
+        const patchId = generatePatchId();
+        try {
+          const res = await addRoomEggsTransaction(
+            state.roomCode,
+            targetPlayerIds,
+            input,
+            patchId,
+            'master',
+          );
+          if (res?.ok && get().errorMessage) {
+            set({ errorMessage: null });
+          } else if (!res || !res.ok) {
+            set({
+              errorMessage:
+                res?.reason ||
+                'Impossibile aggiungere l’uovo nella Stanza Live.',
+            });
+          }
+          return res ?? emptyResult;
+        } catch (err) {
+          set({ errorMessage: formatFirestoreError(err) });
+          return emptyResult;
         }
       },
 

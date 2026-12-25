@@ -67,11 +67,14 @@ import {
 import {
   DEFAULT_ROOM_PLAYER_MONEY,
   applyAddEggInRoomDoc,
+  applyAddEggToPlayersInRoomDoc,
   applyAdjustEggDaysInRoomDoc,
   applyAdvanceExtendedCheckRoundInRoomDoc,
   applyAwardBadgeInRoomDoc,
+  applyAwardBadgeToPlayersInRoomDoc,
   applyAwardContestRibbonInRoomDoc,
   applyAwardRibbonInRoomDoc,
+  applyAwardRibbonToPlayersInRoomDoc,
   applyBagItemInRoomDoc,
   applyBatonPassSwitchInArena,
   applyBattleFormationInRoomDoc,
@@ -2752,6 +2755,41 @@ export async function awardRoomPlayerBadgeTransaction(
   });
 }
 
+export async function awardRoomPlayersBadgeTransaction(
+  roomCode: string,
+  targetPlayerIds: readonly string[],
+  badgeName: string,
+  nextPatchId: string = generatePatchId(),
+): Promise<{
+  ok: boolean;
+  updatedPlayerIds: string[];
+  addedPlayerIds: string[];
+  missingPlayerIds: string[];
+} | null> {
+  const ref = getRoomDocRef(normalizeRoomCode(roomCode));
+  return runTransaction(getFirebaseDb(), async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists()) return null;
+    const doc = normalizeRoomDocument(snap.data() as RoomDocument);
+    const res = applyAwardBadgeToPlayersInRoomDoc(
+      doc,
+      targetPlayerIds,
+      badgeName,
+      nextPatchId,
+      Date.now(),
+    );
+    if (Object.keys(res.firestoreFields).length > 0) {
+      tx.update(ref, stripUndefined(res.firestoreFields));
+    }
+    return {
+      ok: res.ok,
+      updatedPlayerIds: res.updatedPlayerIds,
+      addedPlayerIds: res.addedPlayerIds,
+      missingPlayerIds: res.missingPlayerIds,
+    };
+  });
+}
+
 export async function awardRoomPlayerRibbonTransaction(
   roomCode: string,
   targetPlayerId: string,
@@ -2768,6 +2806,41 @@ export async function awardRoomPlayerRibbonTransaction(
       tx.update(ref, stripUndefined(res.firestoreFields));
     }
     return { ok: res.ok, added: res.added, totalRibbons: res.totalRibbons };
+  });
+}
+
+export async function awardRoomPlayersRibbonTransaction(
+  roomCode: string,
+  targetPlayerIds: readonly string[],
+  ribbonName: string,
+  nextPatchId: string = generatePatchId(),
+): Promise<{
+  ok: boolean;
+  updatedPlayerIds: string[];
+  addedPlayerIds: string[];
+  missingPlayerIds: string[];
+} | null> {
+  const ref = getRoomDocRef(normalizeRoomCode(roomCode));
+  return runTransaction(getFirebaseDb(), async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists()) return null;
+    const doc = normalizeRoomDocument(snap.data() as RoomDocument);
+    const res = applyAwardRibbonToPlayersInRoomDoc(
+      doc,
+      targetPlayerIds,
+      ribbonName,
+      nextPatchId,
+      Date.now(),
+    );
+    if (Object.keys(res.firestoreFields).length > 0) {
+      tx.update(ref, stripUndefined(res.firestoreFields));
+    }
+    return {
+      ok: res.ok,
+      updatedPlayerIds: res.updatedPlayerIds,
+      addedPlayerIds: res.addedPlayerIds,
+      missingPlayerIds: res.missingPlayerIds,
+    };
   });
 }
 
@@ -2930,6 +3003,45 @@ export async function addRoomEggTransaction(
     if (!res.ok || !res.firestoreFields || !res.egg) return null;
     tx.update(ref, stripUndefined(res.firestoreFields));
     return res.egg;
+  });
+}
+
+export async function addRoomEggsTransaction(
+  roomCode: string,
+  targetPlayerIds: readonly string[],
+  input: { speciesId?: string; label: string; totalDays?: number; notes?: string },
+  nextPatchId: string = generatePatchId(),
+  actorRole: RoomRole = 'master',
+): Promise<{
+  ok: boolean;
+  addedEggsByPlayerId: Record<string, PokemonEgg>;
+  addedPlayerIds: string[];
+  missingPlayerIds: string[];
+  reason?: string;
+} | null> {
+  const ref = getRoomDocRef(normalizeRoomCode(roomCode));
+  return runTransaction(getFirebaseDb(), async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists()) return null;
+    const doc = normalizeRoomDocument(snap.data() as RoomDocument);
+    const res = applyAddEggToPlayersInRoomDoc(
+      doc,
+      targetPlayerIds,
+      input,
+      nextPatchId,
+      Date.now(),
+      actorRole,
+    );
+    if (res.ok && Object.keys(res.firestoreFields).length > 0) {
+      tx.update(ref, stripUndefined(res.firestoreFields));
+    }
+    return {
+      ok: res.ok,
+      addedEggsByPlayerId: res.addedEggsByPlayerId,
+      addedPlayerIds: res.addedPlayerIds,
+      missingPlayerIds: res.missingPlayerIds,
+      ...(res.reason ? { reason: res.reason } : {}),
+    };
   });
 }
 

@@ -611,6 +611,78 @@ export function applyAwardBadgeInRoomDoc(
   };
 }
 
+export function applyAwardBadgeToPlayersInRoomDoc(
+  roomDoc: RoomDocument,
+  targetPlayerIds: readonly string[],
+  badgeName: string,
+  patchId: string = generatePatchId(),
+  now: number = Date.now(),
+): {
+  ok: boolean;
+  updatedPlayerIds: string[];
+  addedPlayerIds: string[];
+  missingPlayerIds: string[];
+  firestoreFields: Record<string, unknown>;
+} {
+  const normalized = normalizeRoomDocument(roomDoc);
+  const uniqueTargetPlayerIds = Array.from(new Set(targetPlayerIds));
+  const updatedPlayerIds: string[] = [];
+  const addedPlayerIds: string[] = [];
+  const missingPlayerIds: string[] = [];
+  const firestoreFields: Record<string, unknown> = {};
+  const logEntries = [];
+  const trimmedBadgeName = badgeName.trim();
+
+  for (const pid of uniqueTargetPlayerIds) {
+    const entry = normalized.players[pid];
+    if (!entry) {
+      missingPlayerIds.push(pid);
+      continue;
+    }
+    updatedPlayerIds.push(pid);
+    const res = awardTrainerBadge(
+      buildSyntheticTrainerFromRoomPlayer(entry),
+      badgeName,
+    );
+    if (!res.added) continue;
+
+    addedPlayerIds.push(pid);
+    const playerPatchId =
+      patchId && patchId !== entry.lastPatchId ? patchId : generatePatchId();
+    firestoreFields[`players.${pid}.badges`] = res.totalBadges;
+    firestoreFields[`players.${pid}.badgeList`] = res.trainer.badgeList ?? [];
+    firestoreFields[`players.${pid}.updatedAt`] = now;
+    firestoreFields[`players.${pid}.lastPatchId`] = playerPatchId;
+    logEntries.push(
+      makeLocalLogEntry(
+        normalized.arena.round,
+        'info',
+        `🏅 ${entry.trainerName} ottiene la Medaglia: ${trimmedBadgeName}!`,
+        now,
+      ),
+    );
+  }
+
+  if (addedPlayerIds.length > 0) {
+    firestoreFields.arena = {
+      ...normalized.arena,
+      combatLog: [...logEntries, ...(normalized.arena.combatLog ?? [])].slice(
+        0,
+        40,
+      ),
+    };
+    firestoreFields.updatedAt = now;
+  }
+
+  return {
+    ok: updatedPlayerIds.length > 0,
+    updatedPlayerIds,
+    addedPlayerIds,
+    missingPlayerIds,
+    firestoreFields: stripUndefined(firestoreFields),
+  };
+}
+
 export function applyAwardRibbonInRoomDoc(
   roomDoc: RoomDocument,
   targetPlayerId: string,
@@ -654,6 +726,77 @@ export function applyAwardRibbonInRoomDoc(
       ...(logEntry ? { arena: nextArena } : {}),
       updatedAt: now,
     }),
+  };
+}
+
+export function applyAwardRibbonToPlayersInRoomDoc(
+  roomDoc: RoomDocument,
+  targetPlayerIds: readonly string[],
+  ribbonName: string,
+  patchId: string = generatePatchId(),
+  now: number = Date.now(),
+): {
+  ok: boolean;
+  updatedPlayerIds: string[];
+  addedPlayerIds: string[];
+  missingPlayerIds: string[];
+  firestoreFields: Record<string, unknown>;
+} {
+  const normalized = normalizeRoomDocument(roomDoc);
+  const uniqueTargetPlayerIds = Array.from(new Set(targetPlayerIds));
+  const updatedPlayerIds: string[] = [];
+  const addedPlayerIds: string[] = [];
+  const missingPlayerIds: string[] = [];
+  const firestoreFields: Record<string, unknown> = {};
+  const logEntries = [];
+  const trimmedRibbonName = ribbonName.trim();
+
+  for (const pid of uniqueTargetPlayerIds) {
+    const entry = normalized.players[pid];
+    if (!entry) {
+      missingPlayerIds.push(pid);
+      continue;
+    }
+    updatedPlayerIds.push(pid);
+    const res = awardTrainerRibbon(
+      buildSyntheticTrainerFromRoomPlayer(entry),
+      ribbonName,
+    );
+    if (!res.added) continue;
+
+    addedPlayerIds.push(pid);
+    const playerPatchId =
+      patchId && patchId !== entry.lastPatchId ? patchId : generatePatchId();
+    firestoreFields[`players.${pid}.ribbons`] = res.trainer.ribbons ?? [];
+    firestoreFields[`players.${pid}.updatedAt`] = now;
+    firestoreFields[`players.${pid}.lastPatchId`] = playerPatchId;
+    logEntries.push(
+      makeLocalLogEntry(
+        normalized.arena.round,
+        'info',
+        `🎀 ${entry.trainerName} conquista il Fiocco: ${trimmedRibbonName}!`,
+        now,
+      ),
+    );
+  }
+
+  if (addedPlayerIds.length > 0) {
+    firestoreFields.arena = {
+      ...normalized.arena,
+      combatLog: [...logEntries, ...(normalized.arena.combatLog ?? [])].slice(
+        0,
+        40,
+      ),
+    };
+    firestoreFields.updatedAt = now;
+  }
+
+  return {
+    ok: updatedPlayerIds.length > 0,
+    updatedPlayerIds,
+    addedPlayerIds,
+    missingPlayerIds,
+    firestoreFields: stripUndefined(firestoreFields),
   };
 }
 
@@ -1017,6 +1160,94 @@ export function applyAddEggInRoomDoc(
       [`players.${targetPlayerId}.lastPatchId`]: patchId,
       updatedAt: now,
     }),
+  };
+}
+
+export function applyAddEggToPlayersInRoomDoc(
+  roomDoc: RoomDocument,
+  targetPlayerIds: readonly string[],
+  input: { speciesId?: string; label: string; totalDays?: number; notes?: string },
+  patchId: string = generatePatchId(),
+  now: number = Date.now(),
+  actorRole: RoomRole = 'master',
+): {
+  ok: boolean;
+  addedEggsByPlayerId: Record<string, PokemonEgg>;
+  addedPlayerIds: string[];
+  missingPlayerIds: string[];
+  reason?: string;
+  firestoreFields: Record<string, unknown>;
+} {
+  const normalized = normalizeRoomDocument(roomDoc);
+  if (actorRole !== 'master' && normalized.arena.lockManualPokedexAdd) {
+    return {
+      ok: false,
+      addedEggsByPlayerId: {},
+      addedPlayerIds: [],
+      missingPlayerIds: [],
+      reason:
+        'Aggiunta manuale di uova bloccata dal Master in questa Stanza Live.',
+      firestoreFields: {},
+    };
+  }
+
+  const uniqueTargetPlayerIds = Array.from(new Set(targetPlayerIds));
+  const addedEggsByPlayerId: Record<string, PokemonEgg> = {};
+  const addedPlayerIds: string[] = [];
+  const missingPlayerIds: string[] = [];
+  const firestoreFields: Record<string, unknown> = {};
+
+  for (const pid of uniqueTargetPlayerIds) {
+    const entry = normalized.players[pid];
+    if (!entry) {
+      missingPlayerIds.push(pid);
+      continue;
+    }
+    const egg = createPokemonEgg({
+      ...input,
+      id: `egg-${now}-${addedPlayerIds.length + 1}-${generatePatchId()}`,
+      now,
+    });
+    addedEggsByPlayerId[pid] = egg;
+    addedPlayerIds.push(pid);
+    const nextEggs = [...(entry.eggs ?? []), egg];
+    const playerPatchId =
+      patchId && patchId !== entry.lastPatchId ? patchId : generatePatchId();
+    firestoreFields[`players.${pid}.eggs`] = nextEggs;
+    firestoreFields[`players.${pid}.updatedAt`] = now;
+    firestoreFields[`players.${pid}.lastPatchId`] = playerPatchId;
+  }
+
+  if (addedPlayerIds.length === 0) {
+    return {
+      ok: false,
+      addedEggsByPlayerId: {},
+      addedPlayerIds: [],
+      missingPlayerIds,
+      reason: 'Giocatore non trovato nella stanza.',
+      firestoreFields: {},
+    };
+  }
+
+  const sampleEgg = addedEggsByPlayerId[addedPlayerIds[0]];
+  const logEntry = makeLocalLogEntry(
+    normalized.arena.round,
+    'info',
+    `🥚 [Master] "${sampleEgg.label}" (${sampleEgg.totalDays}g alla schiusa) consegnato a ${addedPlayerIds.length} giocator${addedPlayerIds.length === 1 ? 'e' : 'i'}${missingPlayerIds.length > 0 ? ` (${missingPlayerIds.length} non riusciti)` : ''}.`,
+    now,
+  );
+  firestoreFields.arena = {
+    ...normalized.arena,
+    combatLog: [logEntry, ...(normalized.arena.combatLog ?? [])].slice(0, 40),
+  };
+  firestoreFields.updatedAt = now;
+
+  return {
+    ok: true,
+    addedEggsByPlayerId,
+    addedPlayerIds,
+    missingPlayerIds,
+    firestoreFields: stripUndefined(firestoreFields),
   };
 }
 
