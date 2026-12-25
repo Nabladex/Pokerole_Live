@@ -963,6 +963,7 @@ export function ContestView({ data }: { data: GameData | null }) {
     if (!canManage) {
       return (
         <section className="mx-auto max-w-4xl space-y-5 px-3 py-5 sm:px-6">
+          <h1 className="sr-only">Gare Pokémon</h1>
           <div className="pr-card-editorial">
             <div className="p-6 text-center">
               <div
@@ -1051,6 +1052,7 @@ export function ContestView({ data }: { data: GameData | null }) {
 
     return (
       <section className="mx-auto max-w-5xl space-y-5 px-3 py-5 sm:px-6">
+        <h1 className="sr-only">Gare Pokémon</h1>
         <div className="pr-card-editorial">
           <div className="p-4 sm:p-6">
             <div className="flex flex-wrap items-center justify-between gap-3">
@@ -1738,6 +1740,7 @@ export function ContestView({ data }: { data: GameData | null }) {
 
   return (
     <section className="mx-auto max-w-6xl space-y-5 px-3 py-4 sm:px-6 sm:py-5">
+      <h1 className="sr-only">Gare Pokémon</h1>
       {/* Persistent Contest Status Bar */}
       <div className="pr-card-editorial pr-paper-surface overflow-hidden">
         <div className="flex items-center justify-between gap-2 bg-[#3C3C3B] px-4 py-1.5 text-white">
