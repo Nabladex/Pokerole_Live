@@ -1854,5 +1854,283 @@ describe('useRoomStore hydration gate on offline reload', () => {
       'https://example.com/local-dirty-avatar.png',
     );
   });
+
+  it('protects in-flight and newly dirty local fields during an unresolved updateDoc and keeps state consistent on echo', async () => {
+    const doc = makeRoomDoc('INFL-9001', 'player-1');
+    firestoreMocks.runTransaction.mockImplementationOnce(
+      async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) =>
+        cb({
+          get: async () => ({ exists: () => true, data: () => doc }),
+          update: vi.fn(),
+          set: vi.fn(),
+        }),
+    );
+    useRoomStore.setState({ playerId: 'player-1', isOnline: true });
+    expect(await useRoomStore.getState().joinRoom('INFL-9001', 'Ash')).toBe(
+      true,
+    );
+    expect(snapshotHandlers).toHaveLength(1);
+
+    let resolveWrite!: () => void;
+    firestoreMocks.updateDoc.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveWrite = resolve;
+        }),
+    );
+
+    // Edit money locally and start flushing; updateDoc remains unresolved
+    useGameStore.setState((state) => ({
+      trainer: { ...state.trainer, money: 250 },
+    }));
+    const flushPromise = useRoomStore.getState().flushPendingSync();
+    expect(firestoreMocks.updateDoc).toHaveBeenCalledTimes(1);
+    const writtenFields = firestoreMocks.updateDoc.mock.calls[0][1] as Record<
+      string,
+      unknown
+    >;
+    const inFlightPatchId = writtenFields[
+      'players.player-1.lastPatchId'
+    ] as string;
+    expect(writtenFields['players.player-1.money']).toBe(250);
+
+    // Edit badges while money flush is still in flight (union of dirtyLocalFields + inFlightLocalFields)
+    useGameStore.setState((state) => ({
+      trainer: { ...state.trainer, badges: 3 },
+    }));
+
+    // Concurrent remote Master update arrives with a new lastPatchId and stale money/badges
+    snapshotHandlers[0].onNext({
+      exists: () => true,
+      data: () => ({
+        ...doc,
+        players: {
+          ...doc.players,
+          'player-1': {
+            ...doc.players['player-1'],
+            trainerName: 'Ash Campione',
+            inventory: { pozione: 4 },
+            money: 100,
+            badges: 0,
+            lastPatchId: 'master-reward-patch',
+          },
+        },
+      }),
+      metadata: { fromCache: false, hasPendingWrites: false },
+    });
+
+    // Untouched remote fields merge, while both in-flight money and dirty badges stay intact
+    expect(useGameStore.getState().trainer.name).toBe('Ash Campione');
+    expect(useGameStore.getState().trainer.inventory).toEqual({ pozione: 4 });
+    expect(useGameStore.getState().trainer.money).toBe(250);
+    expect(useGameStore.getState().trainer.badges).toBe(3);
+
+    // Resolve the in-flight write and emit its Firestore echo
+    resolveWrite();
+    expect(await flushPromise).toEqual({ ok: true });
+
+    snapshotHandlers[0].onNext({
+      exists: () => true,
+      data: () => ({
+        ...doc,
+        players: {
+          ...doc.players,
+          'player-1': {
+            ...doc.players['player-1'],
+            trainerName: 'Ash Campione',
+            inventory: { pozione: 4 },
+            money: 250,
+            badges: 0,
+            lastPatchId: inFlightPatchId,
+          },
+        },
+      }),
+      metadata: { fromCache: false, hasPendingWrites: false },
+    });
+
+    // Anti-echo keeps both the Master's merged fields and the player's local edits
+    expect(useGameStore.getState().trainer.name).toBe('Ash Campione');
+    expect(useGameStore.getState().trainer.inventory).toEqual({ pozione: 4 });
+    expect(useGameStore.getState().trainer.money).toBe(250);
+    expect(useGameStore.getState().trainer.badges).toBe(3);
+  });
+
+  it('retries a failed in-flight write with the preserved local edit after a concurrent remote snapshot', async () => {
+    const doc = makeRoomDoc('INFL-9002', 'player-1');
+    firestoreMocks.runTransaction.mockImplementationOnce(
+      async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) =>
+        cb({
+          get: async () => ({ exists: () => true, data: () => doc }),
+          update: vi.fn(),
+          set: vi.fn(),
+        }),
+    );
+    useRoomStore.setState({ playerId: 'player-1', isOnline: true });
+    expect(await useRoomStore.getState().joinRoom('INFL-9002', 'Ash')).toBe(
+      true,
+    );
+
+    let rejectWrite!: (err: unknown) => void;
+    firestoreMocks.updateDoc.mockImplementationOnce(
+      () =>
+        new Promise<void>((_resolve, reject) => {
+          rejectWrite = reject;
+        }),
+    );
+
+    useGameStore.setState((state) => ({
+      trainer: { ...state.trainer, money: 450 },
+    }));
+    const failedFlushPromise = useRoomStore.getState().flushPendingSync();
+    expect(firestoreMocks.updateDoc).toHaveBeenCalledTimes(1);
+
+    // Concurrent remote snapshot arrives before the in-flight write fails
+    snapshotHandlers[0].onNext({
+      exists: () => true,
+      data: () => ({
+        ...doc,
+        players: {
+          ...doc.players,
+          'player-1': {
+            ...doc.players['player-1'],
+            trainerName: 'Ash Master Edit',
+            money: 100,
+            lastPatchId: 'master-concurrent-patch',
+          },
+        },
+      }),
+      metadata: { fromCache: false, hasPendingWrites: false },
+    });
+
+    expect(useGameStore.getState().trainer.name).toBe('Ash Master Edit');
+    expect(useGameStore.getState().trainer.money).toBe(450);
+
+    // Now reject the in-flight write
+    rejectWrite({ code: 'unavailable', message: 'Temporary network drop' });
+    const failedRes = await failedFlushPromise;
+    expect(failedRes.ok).toBe(false);
+    expect(useGameStore.getState().trainer.money).toBe(450);
+
+    // Retry must read preserved local money (450) from useGameStore and write it to Firestore
+    firestoreMocks.updateDoc.mockResolvedValueOnce(undefined);
+    const retryRes = await useRoomStore.getState().flushPendingSync();
+    expect(retryRes).toEqual({ ok: true });
+    expect(firestoreMocks.updateDoc).toHaveBeenCalledTimes(2);
+    const retryPayload = firestoreMocks.updateDoc.mock.calls[1][1] as Record<
+      string,
+      unknown
+    >;
+    expect(retryPayload['players.player-1.money']).toBe(450);
+  });
+
+  it('awaits an active in-flight flush before disconnecting in leaveRoom, joinRoom, and createRoom', async () => {
+    // Helper to join a room and start an unresolved flush with no remaining dirtyLocalFields
+    const startInFlightFlushInRoom = async (roomCode: string, money: number) => {
+      const doc = makeRoomDoc(roomCode, 'player-1');
+      firestoreMocks.runTransaction.mockImplementationOnce(
+        async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) =>
+          cb({
+            get: async () => ({ exists: () => true, data: () => doc }),
+            update: vi.fn(),
+            set: vi.fn(),
+          }),
+      );
+      useRoomStore.setState({ playerId: 'player-1', isOnline: true });
+      expect(await useRoomStore.getState().joinRoom(roomCode, 'Ash')).toBe(
+        true,
+      );
+      firestoreMocks.runTransaction.mockClear();
+      firestoreMocks.updateDoc.mockClear();
+
+      let resolveWrite!: () => void;
+      firestoreMocks.updateDoc.mockImplementationOnce(
+        () =>
+          new Promise<void>((resolve) => {
+            resolveWrite = resolve;
+          }),
+      );
+      useGameStore.setState((state) => ({
+        trainer: { ...state.trainer, money },
+      }));
+      const flushPromise = useRoomStore.getState().flushPendingSync();
+      expect(firestoreMocks.updateDoc).toHaveBeenCalledTimes(1);
+      return { flushPromise, resolveWrite };
+    };
+
+    // 1. Mid-flush leaveRoom must await activeLocalSyncFlushPromise before exiting live session
+    useGameStore.getState().updateTrainer({ name: 'LocalBackupHero' });
+    const leaveSetup = await startInFlightFlushInRoom('FLSH-9101', 600);
+    const leavePromise = useRoomStore.getState().leaveRoom();
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(useRoomStore.getState().status).not.toBe('disconnected');
+    expect(useGameStore.getState().liveBackup).not.toBeNull();
+
+    leaveSetup.resolveWrite();
+    await Promise.all([leaveSetup.flushPromise, leavePromise]);
+
+    expect(useRoomStore.getState().status).toBe('disconnected');
+    expect(useGameStore.getState().liveBackup).toBeNull();
+    expect(useGameStore.getState().trainer.name).toBe('LocalBackupHero');
+
+    // 2. Mid-flush joinRoom must await activeLocalSyncFlushPromise before calling joinLiveRoom
+    const joinSetup = await startInFlightFlushInRoom('FLSH-9102', 700);
+    const nextDoc = makeRoomDoc('NEXT-9103', 'player-1');
+    firestoreMocks.runTransaction.mockImplementationOnce(
+      async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) =>
+        cb({
+          get: async () => ({ exists: () => true, data: () => nextDoc }),
+          update: vi.fn(),
+          set: vi.fn(),
+        }),
+    );
+
+    const joinPromise = useRoomStore.getState().joinRoom('NEXT-9103', 'Ash');
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(firestoreMocks.runTransaction).not.toHaveBeenCalled();
+    expect(useRoomStore.getState().roomCode).toBe('FLSH-9102');
+
+    joinSetup.resolveWrite();
+    const [joinFlushRes, joined] = await Promise.all([
+      joinSetup.flushPromise,
+      joinPromise,
+    ]);
+    expect(joinFlushRes).toEqual({ ok: true });
+    expect(joined).toBe(true);
+    expect(firestoreMocks.runTransaction).toHaveBeenCalledTimes(1);
+    expect(useRoomStore.getState().roomCode).toBe('NEXT-9103');
+
+    // 3. Mid-flush createRoom must await activeLocalSyncFlushPromise before calling createLiveRoom
+    const createSetup = await startInFlightFlushInRoom('FLSH-9104', 800);
+    firestoreMocks.runTransaction.mockImplementationOnce(
+      async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) =>
+        cb({
+          get: async () => ({ exists: () => false, data: () => undefined }),
+          update: vi.fn(),
+          set: vi.fn(),
+        }),
+    );
+
+    const createPromise = useRoomStore.getState().createRoom('Ash');
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(firestoreMocks.runTransaction).not.toHaveBeenCalled();
+    expect(useRoomStore.getState().roomCode).toBe('FLSH-9104');
+
+    createSetup.resolveWrite();
+    const [createFlushRes, created] = await Promise.all([
+      createSetup.flushPromise,
+      createPromise,
+    ]);
+    expect(createFlushRes).toEqual({ ok: true });
+    expect(created).toBe(true);
+    expect(firestoreMocks.runTransaction).toHaveBeenCalledTimes(1);
+    expect(useRoomStore.getState().role).toBe('master');
+    expect(useRoomStore.getState().roomCode).not.toBe('FLSH-9104');
+  });
 });
 
