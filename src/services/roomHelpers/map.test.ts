@@ -1514,4 +1514,339 @@ describe('roomHelpers/map', () => {
     expect(disabledScene.fogEnabled).toBe(false);
     expect(disabledScene.fogCells).toEqual(updatedScene.fogCells);
   });
+
+  it('guards columnIndexToLabel and cellKey against NaN, Infinity, -Infinity, and negative values', () => {
+    expect(columnIndexToLabel(Infinity)).toBe('A');
+    expect(columnIndexToLabel(-Infinity)).toBe('A');
+    expect(columnIndexToLabel(NaN)).toBe('A');
+    expect(columnIndexToLabel(-1)).toBe('A');
+    expect(columnIndexToLabel(-0.5)).toBe('A');
+    expect(columnIndexToLabel(0.9)).toBe('A');
+    expect(columnIndexToLabel(25)).toBe('Z');
+    expect(columnIndexToLabel(26)).toBe('AA');
+    expect(columnIndexToLabel(27)).toBe('AB');
+    expect(columnIndexToLabel(701)).toBe('ZZ');
+    expect(columnIndexToLabel(702)).toBe('AAA');
+
+    expect(cellKey(NaN, Infinity)).toBe('0_0');
+    expect(cellKey(-Infinity, -3)).toBe('0_0');
+    expect(cellKey(-0.2, 1.9)).toBe('0_1');
+    expect(cellKey(3.7, 4.2)).toBe('3_4');
+    expect(cellKey(0, 0)).toBe('0_0');
+
+    // Also verify getSortedInitiativeTokens on undefined scene and tie-breaking
+    expect(getSortedInitiativeTokens(undefined)).toEqual([]);
+    const baseScene = createDefaultRoomMapState(100).maps[0];
+    const tiedSorted = getSortedInitiativeTokens({
+      ...baseScene,
+      tokens: [
+        {
+          id: 't_z',
+          kind: 'pokemon',
+          name: 'Zubat',
+          affiliation: 'wild',
+          x: 10,
+          y: 10,
+          size: 1,
+          currentHp: 4,
+          maxHp: 4,
+          movementCells: 4,
+          initiative: 10,
+          statuses: [],
+        },
+        {
+          id: 't_a',
+          kind: 'pokemon',
+          name: 'Abra',
+          affiliation: 'wild',
+          x: 20,
+          y: 20,
+          size: 1,
+          currentHp: 4,
+          maxHp: 4,
+          movementCells: 4,
+          initiative: 10,
+          statuses: [],
+        },
+      ],
+    });
+    expect(tiedSorted.map((t) => t.id)).toEqual(['t_a', 't_z']);
+  });
+
+  it('strips malformed and out-of-bounds terrain and fog keys in normalizeRoomMapState using clamped grid bounds', () => {
+    const normalized = normalizeRoomMapState({
+      activeMapId: 'map_test',
+      round: NaN,
+      maps: [
+        {
+          id: 'map_test',
+          name: 'Scena Test',
+          mode: 'tactical',
+          backgroundKind: 'preset',
+          presetId: 'blank-grid',
+          gridCols: 12,
+          gridRows: 8,
+          aspectRatio: Infinity,
+          metersPerCell: NaN,
+          terrain: {
+            NaN_Infinity: 'rock',
+            '-1_0': 'tree',
+            '99_99': 'water',
+            '12_0': 'rock',
+            '0_8': 'tree',
+            '1_1': 'tree',
+            '2_2': 'invalid-kind',
+          },
+          fogEnabled: true,
+          fogCells: ['bad', '99_99', '-1_0', '12_0', '0_8', '0_0', '0_0'],
+          tokens: [],
+          hotspots: [],
+          updatedAt: 100,
+        },
+        {
+          id: 'map_clamped',
+          name: 'Griglia Ridotta',
+          mode: 'tactical',
+          backgroundKind: 'preset',
+          presetId: 'blank-grid',
+          gridCols: 2, // clamps to 4 (0..3)
+          gridRows: 100, // clamps to 24 (0..23)
+          terrain: {
+            '3_23': 'rock',
+            '4_0': 'rock',
+            '0_24': 'water',
+          },
+          fogEnabled: true,
+          fogCells: ['3_23', '4_0', '0_24'],
+          tokens: [],
+          hotspots: [],
+          updatedAt: 100,
+        },
+      ],
+    });
+
+    expect(normalized.round).toBe(1);
+    const scene = normalized.maps.find((m) => m.id === 'map_test')!;
+    expect(scene.terrain).toEqual({ '1_1': 'tree' });
+    expect(scene.fogCells).toEqual(['0_0']);
+    expect(scene.aspectRatio).toBe(1.5);
+    expect(scene.metersPerCell).toBe(1.5);
+
+    const clampedScene = normalized.maps.find((m) => m.id === 'map_clamped')!;
+    expect(clampedScene.gridCols).toBe(4);
+    expect(clampedScene.gridRows).toBe(24);
+    expect(clampedScene.terrain).toEqual({ '3_23': 'rock' });
+    expect(clampedScene.fogCells).toEqual(['3_23']);
+  });
+
+  it('guards direct map mutators against NaN, Infinity, negative, and out-of-bounds values', () => {
+    const mapId = 'map_bosco_smeraldo'; // 12x8
+    let state = createDefaultRoomMapState(100);
+
+    // applyToggleTerrainCell ignores non-finite and out-of-bounds coordinates
+    expect(applyToggleTerrainCell(state, mapId, NaN, 1, 'rock', 101)).toBe(state);
+    expect(applyToggleTerrainCell(state, mapId, 1, Infinity, 'rock', 101)).toBe(state);
+    expect(applyToggleTerrainCell(state, mapId, -1, 0, 'rock', 101)).toBe(state);
+    expect(applyToggleTerrainCell(state, mapId, 12, 0, 'rock', 101)).toBe(state);
+    expect(applyToggleTerrainCell(state, mapId, 0, 8, 'rock', 101)).toBe(state);
+
+    // applyToggleFogCell ignores non-finite and out-of-bounds coordinates
+    expect(applyToggleFogCell(state, mapId, NaN, 0, 'cover', 102)).toBe(state);
+    expect(applyToggleFogCell(state, mapId, 0, -Infinity, 'cover', 102)).toBe(state);
+    expect(applyToggleFogCell(state, mapId, -1, 0, 'cover', 102)).toBe(state);
+    expect(applyToggleFogCell(state, mapId, 12, 0, 'cover', 102)).toBe(state);
+    expect(applyToggleFogCell(state, mapId, 0, 8, 'cover', 102)).toBe(state);
+
+    // applySetFogCells filters malformed and out-of-bounds keys and deduplicates
+    state = applySetFogCells(
+      state,
+      mapId,
+      ['bad', 'NaN_Infinity', '-1_0', '12_0', '0_8', '99_99', '0_0', '11_7', '0_0'],
+      true,
+      103,
+    );
+    expect(state.maps.find((m) => m.id === mapId)!.fogCells).toEqual(['0_0', '11_7']);
+
+    // applyPatchFogCells filters out-of-bounds keys in addKeys/removeKeys
+    state = applyPatchFogCells(
+      state,
+      mapId,
+      ['1_1', '12_0', '0_8', '99_99', 'bad'],
+      ['11_7', '99_99'],
+      true,
+      104,
+    );
+    expect(state.maps.find((m) => m.id === mapId)!.fogCells).toEqual(['0_0', '1_1']);
+
+    // applyUpsertMapToken normalizes NaN/Infinity/out-of-bounds token fields directly
+    state = applyUpsertMapToken(
+      state,
+      mapId,
+      {
+        id: 'tok_malformed',
+        kind: 'pokemon',
+        name: '  Gengar  ',
+        affiliation: 'enemy',
+        x: NaN,
+        y: Infinity,
+        size: 99,
+        currentHp: NaN,
+        maxHp: Infinity,
+        maxWill: 3,
+        currentWill: 99,
+        movementCells: 999,
+        initiative: NaN,
+        statuses: ['BRU', ''],
+        auraRadiusCells: 99,
+        auraColor: '  #FF0000  ',
+      },
+      105,
+    );
+    const savedTok = state.maps
+      .find((m) => m.id === mapId)!
+      .tokens.find((t) => t.id === 'tok_malformed')!;
+    expect(savedTok.name).toBe('Gengar');
+    expect(savedTok.x).toBe(50);
+    expect(savedTok.y).toBe(50);
+    expect(savedTok.size).toBe(3);
+    expect(savedTok.maxHp).toBe(6);
+    expect(savedTok.currentHp).toBe(6);
+    expect(savedTok.maxWill).toBe(3);
+    expect(savedTok.currentWill).toBe(3);
+    expect(savedTok.movementCells).toBe(20);
+    expect(savedTok.initiative).toBe(10);
+    expect(savedTok.statuses).toEqual(['BRU']);
+    expect(savedTok.auraRadiusCells).toBe(10);
+    expect(savedTok.auraColor).toBe('#FF0000');
+
+    // Blank token id/name is ignored
+    expect(
+      applyUpsertMapToken(state, mapId, { ...savedTok, id: '   ' }, 106),
+    ).toBe(state);
+
+    // applyPatchMapToken clamps malformed patched fields via normalizeToken
+    state = applyPatchMapToken(
+      state,
+      mapId,
+      'tok_malformed',
+      {
+        currentHp: NaN,
+        maxHp: -5,
+        size: 0.1,
+        movementCells: 0,
+        initiative: Infinity,
+        auraRadiusCells: 0.1,
+      },
+      107,
+    );
+    const patchedTok = state.maps
+      .find((m) => m.id === mapId)!
+      .tokens.find((t) => t.id === 'tok_malformed')!;
+    expect(patchedTok.maxHp).toBe(1);
+    expect(patchedTok.currentHp).toBe(1);
+    expect(patchedTok.size).toBe(0.6);
+    expect(patchedTok.movementCells).toBe(1);
+    expect(patchedTok.initiative).toBe(10);
+    expect(patchedTok.auraRadiusCells).toBe(0.5);
+
+    // applyUpsertMapScene normalizes scene dimensions, ratios, terrain, fogCells, and tokens
+    const baseScene = state.maps.find((m) => m.id === mapId)!;
+    state = applyUpsertMapScene(
+      state,
+      {
+        ...baseScene,
+        id: 'map_norm',
+        name: '  Arena Clamped  ',
+        gridCols: 99,
+        gridRows: 1,
+        aspectRatio: NaN,
+        metersPerCell: Infinity,
+        terrain: {
+          '0_0': 'rock',
+          '31_3': 'water',
+          '32_0': 'tree',
+          '0_4': 'tree',
+          NaN_Infinity: 'rock',
+        },
+        fogCells: ['0_0', '32_0', '0_4', 'bad', '0_0'],
+        tokens: [
+          {
+            ...savedTok,
+            id: 'tok_nested',
+            currentHp: Infinity,
+            maxHp: 0,
+            size: -10,
+          },
+        ],
+      },
+      { setActive: true, now: 108 },
+    );
+    const upsertedScene = state.maps.find((m) => m.id === 'map_norm')!;
+    expect(upsertedScene.name).toBe('Arena Clamped');
+    expect(upsertedScene.gridCols).toBe(32);
+    expect(upsertedScene.gridRows).toBe(4);
+    expect(upsertedScene.aspectRatio).toBe(8);
+    expect(upsertedScene.metersPerCell).toBe(1.5);
+    expect(upsertedScene.terrain).toEqual({ '0_0': 'rock', '31_3': 'water' });
+    expect(upsertedScene.fogCells).toEqual(['0_0']);
+    expect(upsertedScene.tokens[0].maxHp).toBe(1);
+    expect(upsertedScene.tokens[0].currentHp).toBe(1);
+    expect(upsertedScene.tokens[0].size).toBe(0.6);
+
+    // Blank scene id/name is ignored
+    expect(
+      applyUpsertMapScene(state, { ...upsertedScene, name: '   ' }, { now: 109 }),
+    ).toBe(state);
+
+    // applyPatchMapScene clamps non-finite/out-of-bounds aspectRatio and metersPerCell
+    state = applyPatchMapScene(
+      state,
+      'map_norm',
+      { aspectRatio: 99, metersPerCell: 0.01 },
+      110,
+    );
+    const patchedScene = state.maps.find((m) => m.id === 'map_norm')!;
+    expect(patchedScene.aspectRatio).toBe(3);
+    expect(patchedScene.metersPerCell).toBe(0.5);
+
+    // applyAdvanceMapTurn coerces NaN, Infinity, and sub-1 rounds to 1 before advancing
+    const twoTokenState = applyUpsertMapToken(
+      state,
+      'map_norm',
+      { ...savedTok, id: 'tok_second', name: 'Alakazam', initiative: 20 },
+      111,
+    );
+    const nanRoundInit = applyAdvanceMapTurn(
+      { ...twoTokenState, activeTurnTokenId: null, round: NaN },
+      112,
+    );
+    expect(nanRoundInit.round).toBe(1);
+    expect(nanRoundInit.activeTurnTokenId).toBe('tok_second');
+
+    const nanRoundNext = applyAdvanceMapTurn(
+      { ...nanRoundInit, round: NaN },
+      113,
+    );
+    expect(nanRoundNext.round).toBe(1);
+    expect(nanRoundNext.activeTurnTokenId).toBe('tok_nested');
+
+    const nanRoundWrap = applyAdvanceMapTurn(
+      { ...nanRoundNext, round: NaN },
+      114,
+    );
+    expect(nanRoundWrap.round).toBe(2);
+    expect(nanRoundWrap.activeTurnTokenId).toBe('tok_second');
+
+    const infRoundWrap = applyAdvanceMapTurn(
+      { ...nanRoundNext, round: Infinity },
+      115,
+    );
+    expect(infRoundWrap.round).toBe(2);
+
+    const negRoundWrap = applyAdvanceMapTurn(
+      { ...nanRoundNext, round: -5 },
+      116,
+    );
+    expect(negRoundWrap.round).toBe(2);
+  });
 });

@@ -78,7 +78,8 @@ export function clampGridRows(value: number): number {
 }
 
 export function columnIndexToLabel(col: number): string {
-  let n = Math.max(0, Math.floor(col));
+  if (!Number.isFinite(col) || col < 0) return 'A';
+  let n = Math.floor(col);
   let label = '';
   do {
     label = String.fromCharCode(65 + (n % 26)) + label;
@@ -88,7 +89,40 @@ export function columnIndexToLabel(col: number): string {
 }
 
 export function cellKey(col: number, row: number): string {
-  return `${Math.floor(col)}_${Math.floor(row)}`;
+  const safeCol = Number.isFinite(col) ? Math.max(0, Math.floor(col)) : 0;
+  const safeRow = Number.isFinite(row) ? Math.max(0, Math.floor(row)) : 0;
+  return `${safeCol}_${safeRow}`;
+}
+
+function isCellInBounds(
+  col: number,
+  row: number,
+  gridCols: number,
+  gridRows: number,
+): boolean {
+  if (!Number.isFinite(col) || !Number.isFinite(row)) return false;
+  const c = Math.floor(col);
+  const r = Math.floor(row);
+  return c >= 0 && c < gridCols && r >= 0 && r < gridRows;
+}
+
+function isValidCellKeyInBounds(
+  key: unknown,
+  gridCols: number,
+  gridRows: number,
+): key is string {
+  if (typeof key !== 'string' || !/^\d+_\d+$/.test(key)) return false;
+  const sep = key.indexOf('_');
+  const col = Number(key.slice(0, sep));
+  const row = Number(key.slice(sep + 1));
+  return (
+    Number.isSafeInteger(col) &&
+    Number.isSafeInteger(row) &&
+    col >= 0 &&
+    col < gridCols &&
+    row >= 0 &&
+    row < gridRows
+  );
 }
 
 export function snapPercentToGrid(
@@ -508,10 +542,21 @@ function normalizeScene(raw: unknown): RoomMapScene | null {
         ? 'blank-grid'
         : undefined;
 
+  const gridCols = clampGridCols(
+    typeof obj.gridCols === 'number' ? obj.gridCols : 12,
+  );
+  const gridRows = clampGridRows(
+    typeof obj.gridRows === 'number' ? obj.gridRows : 8,
+  );
+
   const terrain: Record<string, TerrainTileKind> = {};
   if (obj.terrain && typeof obj.terrain === 'object' && !Array.isArray(obj.terrain)) {
     for (const [k, v] of Object.entries(obj.terrain as Record<string, unknown>)) {
-      if (typeof v === 'string' && VALID_TERRAIN.has(v as TerrainTileKind)) {
+      if (
+        isValidCellKeyInBounds(k, gridCols, gridRows) &&
+        typeof v === 'string' &&
+        VALID_TERRAIN.has(v as TerrainTileKind)
+      ) {
         terrain[k] = v as TerrainTileKind;
       }
     }
@@ -520,8 +565,8 @@ function normalizeScene(raw: unknown): RoomMapScene | null {
   const fogCells = Array.isArray(obj.fogCells)
     ? Array.from(
         new Set(
-          obj.fogCells.filter(
-            (c): c is string => typeof c === 'string' && /^\d+_\d+$/.test(c),
+          obj.fogCells.filter((c): c is string =>
+            isValidCellKeyInBounds(c, gridCols, gridRows),
           ),
         ),
       )
@@ -535,13 +580,6 @@ function normalizeScene(raw: unknown): RoomMapScene | null {
         .map(normalizeHotspot)
         .filter((h): h is MapHotspot => h !== null)
     : [];
-
-  const gridCols = clampGridCols(
-    typeof obj.gridCols === 'number' ? obj.gridCols : 12,
-  );
-  const gridRows = clampGridRows(
-    typeof obj.gridRows === 'number' ? obj.gridRows : 8,
-  );
 
   const sanitizedImageUrl = sanitizeImageUrl(obj.imageUrl, {
     allowExternalHttps: true,
@@ -752,18 +790,37 @@ export function applyPatchMapScene(
         typeof patchOrUpdater === 'function'
           ? patchOrUpdater(scene)
           : patchOrUpdater;
+      const nextGridCols =
+        patch.gridCols !== undefined
+          ? clampGridCols(patch.gridCols)
+          : scene.gridCols;
+      const nextGridRows =
+        patch.gridRows !== undefined
+          ? clampGridRows(patch.gridRows)
+          : scene.gridRows;
       const nextScene: RoomMapScene = {
         ...scene,
         ...patch,
         id: scene.id,
-        gridCols:
-          patch.gridCols !== undefined
-            ? clampGridCols(patch.gridCols)
-            : scene.gridCols,
-        gridRows:
-          patch.gridRows !== undefined
-            ? clampGridRows(patch.gridRows)
-            : scene.gridRows,
+        gridCols: nextGridCols,
+        gridRows: nextGridRows,
+        aspectRatio:
+          patch.aspectRatio !== undefined
+            ? typeof patch.aspectRatio === 'number' &&
+              Number.isFinite(patch.aspectRatio)
+              ? Math.max(0.5, Math.min(3, Number(patch.aspectRatio.toFixed(3))))
+              : Number((nextGridCols / nextGridRows).toFixed(3))
+            : scene.aspectRatio,
+        metersPerCell:
+          patch.metersPerCell !== undefined
+            ? typeof patch.metersPerCell === 'number' &&
+              Number.isFinite(patch.metersPerCell)
+              ? Math.max(
+                  0.5,
+                  Math.min(1000, Number(patch.metersPerCell.toFixed(1))),
+                )
+              : 1.5
+            : scene.metersPerCell,
         terrain: scene.terrain,
         fogEnabled: scene.fogEnabled,
         fogCells: scene.fogCells,
@@ -794,24 +851,20 @@ export function applyUpsertMapScene(
 ): RoomMapState {
   assertMasterMapActor(options?.actor);
   const now = options?.now ?? Date.now();
-  const { imageUrl: rawImageUrl, ...sceneRest } = scene;
-  const sanitizedImageUrl = sanitizeImageUrl(rawImageUrl, {
-    allowExternalHttps: true,
-    maxDataUrlBytes: MAX_MAP_IMAGE_DATA_URL_BYTES,
-  });
+  const normalizedBase = normalizeScene({ ...scene, updatedAt: now });
+  if (!normalizedBase) return state;
   const normalized: RoomMapScene = {
-    ...sceneRest,
-    ...(sanitizedImageUrl ? { imageUrl: sanitizedImageUrl } : {}),
+    ...normalizedBase,
     updatedAt: now,
   };
-  const exists = state.maps.some((m) => m.id === scene.id);
+  const exists = state.maps.some((m) => m.id === normalized.id);
   const maps = exists
-    ? state.maps.map((m) => (m.id === scene.id ? normalized : m))
+    ? state.maps.map((m) => (m.id === normalized.id ? normalized : m))
     : [...state.maps, normalized];
   return {
     ...state,
     maps,
-    activeMapId: options?.setActive ? scene.id : state.activeMapId,
+    activeMapId: options?.setActive ? normalized.id : state.activeMapId,
     updatedAt: now,
   };
 }
@@ -940,18 +993,7 @@ export function applyPatchMapToken(
             delete merged.customImageUrl;
           }
         }
-        const maxHp = Math.max(1, Math.round(merged.maxHp));
-        const currentHp = Math.max(
-          0,
-          Math.min(maxHp, Math.round(merged.currentHp)),
-        );
-        return {
-          ...merged,
-          x: clampPercent(merged.x),
-          y: clampPercent(merged.y),
-          currentHp,
-          maxHp,
-        };
+        return normalizeToken(merged) ?? t;
       }),
     }),
     now,
@@ -965,9 +1007,11 @@ export function applyUpsertMapToken(
   now: number = Date.now(),
   actor?: MapMutationActor,
 ): RoomMapState {
+  const normalizedToken = normalizeToken(token);
   if (actor && actor.role !== 'master') {
     const targetScene = state.maps.find((m) => m.id === mapId);
-    const existingToken = targetScene?.tokens.find((t) => t.id === token.id);
+    const tokenId = normalizedToken?.id ?? token.id;
+    const existingToken = targetScene?.tokens.find((t) => t.id === tokenId);
     if (existingToken) {
       assertTokenOwnershipActor(
         actor,
@@ -997,31 +1041,17 @@ export function applyUpsertMapToken(
       );
     }
   }
+  if (!normalizedToken) return state;
   return updateSceneInState(
     state,
     mapId,
     (scene) => {
-      const exists = scene.tokens.some((t) => t.id === token.id);
-      const { customImageUrl: rawCustomImageUrl, ...tokenRest } = token;
-      const sanitizedCustomImageUrl = sanitizeImageUrl(rawCustomImageUrl, {
-        allowExternalHttps: false,
-        maxDataUrlBytes: MAX_AVATAR_DATA_URL_BYTES,
-      });
-      const clamped: MapToken = {
-        ...tokenRest,
-        ...(sanitizedCustomImageUrl
-          ? { customImageUrl: sanitizedCustomImageUrl }
-          : {}),
-        x: clampPercent(token.x),
-        y: clampPercent(token.y),
-        currentHp: Math.max(0, Math.min(Math.max(1, token.maxHp), Math.round(token.currentHp))),
-        maxHp: Math.max(1, Math.round(token.maxHp)),
-      };
+      const exists = scene.tokens.some((t) => t.id === normalizedToken.id);
       return {
         ...scene,
         tokens: exists
-          ? scene.tokens.map((t) => (t.id === token.id ? clamped : t))
-          : [...scene.tokens, clamped],
+          ? scene.tokens.map((t) => (t.id === normalizedToken.id ? normalizedToken : t))
+          : [...scene.tokens, normalizedToken],
       };
     },
     now,
@@ -1117,6 +1147,12 @@ export function applyToggleTerrainCell(
   actor?: MapMutationActor,
 ): RoomMapState {
   assertMasterMapActor(actor);
+  if (!Number.isFinite(col) || !Number.isFinite(row)) return state;
+  const targetScene = state.maps.find((m) => m.id === mapId);
+  if (!targetScene) return state;
+  const gridCols = clampGridCols(targetScene.gridCols);
+  const gridRows = clampGridRows(targetScene.gridRows);
+  if (!isCellInBounds(col, row, gridCols, gridRows)) return state;
   return updateSceneInState(
     state,
     mapId,
@@ -1125,7 +1161,7 @@ export function applyToggleTerrainCell(
       const nextTerrain = { ...scene.terrain };
       if (terrainKind === null || nextTerrain[key] === terrainKind) {
         delete nextTerrain[key];
-      } else {
+      } else if (VALID_TERRAIN.has(terrainKind)) {
         nextTerrain[key] = terrainKind;
       }
       return { ...scene, terrain: nextTerrain };
@@ -1144,6 +1180,12 @@ export function applyToggleFogCell(
   actor?: MapMutationActor,
 ): RoomMapState {
   assertMasterMapActor(actor);
+  if (!Number.isFinite(col) || !Number.isFinite(row)) return state;
+  const targetScene = state.maps.find((m) => m.id === mapId);
+  if (!targetScene) return state;
+  const gridCols = clampGridCols(targetScene.gridCols);
+  const gridRows = clampGridRows(targetScene.gridRows);
+  if (!isCellInBounds(col, row, gridCols, gridRows)) return state;
   return updateSceneInState(
     state,
     mapId,
@@ -1205,14 +1247,20 @@ export function applyPatchFogCells(
     state,
     mapId,
     (scene) => {
-      const nextSet = new Set(scene.fogCells);
+      const gridCols = clampGridCols(scene.gridCols);
+      const gridRows = clampGridRows(scene.gridRows);
+      const nextSet = new Set(
+        scene.fogCells.filter((k) =>
+          isValidCellKeyInBounds(k, gridCols, gridRows),
+        ),
+      );
       for (const key of addKeys) {
-        if (typeof key === 'string' && /^\d+_\d+$/.test(key)) {
+        if (isValidCellKeyInBounds(key, gridCols, gridRows)) {
           nextSet.add(key);
         }
       }
       for (const key of removeKeys) {
-        if (typeof key === 'string' && /^\d+_\d+$/.test(key)) {
+        if (isValidCellKeyInBounds(key, gridCols, gridRows)) {
           nextSet.delete(key);
         }
       }
@@ -1238,11 +1286,20 @@ export function applySetFogCells(
   return updateSceneInState(
     state,
     mapId,
-    (scene) => ({
-      ...scene,
-      fogCells: Array.from(new Set(fogCells)),
-      ...(fogEnabled !== undefined ? { fogEnabled } : {}),
-    }),
+    (scene) => {
+      const gridCols = clampGridCols(scene.gridCols);
+      const gridRows = clampGridRows(scene.gridRows);
+      const validFogCells = Array.from(
+        new Set(
+          fogCells.filter((k) => isValidCellKeyInBounds(k, gridCols, gridRows)),
+        ),
+      );
+      return {
+        ...scene,
+        fogCells: validFogCells,
+        ...(fogEnabled !== undefined ? { fogEnabled } : {}),
+      };
+    },
     now,
   );
 }
@@ -1268,6 +1325,10 @@ export function applyAdvanceMapTurn(
   const sorted = getSortedInitiativeTokens(activeScene);
   if (sorted.length === 0) return state;
 
+  const safeRound =
+    typeof state.round === 'number' && Number.isFinite(state.round)
+      ? Math.max(1, Math.round(state.round))
+      : 1;
   const currentIdx = state.activeTurnTokenId
     ? sorted.findIndex((t) => t.id === state.activeTurnTokenId)
     : -1;
@@ -1275,6 +1336,7 @@ export function applyAdvanceMapTurn(
     return {
       ...state,
       activeTurnTokenId: sorted[0].id,
+      round: safeRound,
       updatedAt: now,
     };
   }
@@ -1283,7 +1345,7 @@ export function applyAdvanceMapTurn(
   return {
     ...state,
     activeTurnTokenId: sorted[nextIdx].id,
-    round: wrapped ? Math.max(1, state.round) + 1 : state.round,
+    round: wrapped ? safeRound + 1 : safeRound,
     updatedAt: now,
   };
 }
