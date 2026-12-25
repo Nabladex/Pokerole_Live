@@ -1433,12 +1433,12 @@ export function ArenaTab({
   };
 
   return (
-    <div className="pr-sketch-container space-y-5 rounded-2xl p-1 sm:p-2">
+    <div className="space-y-5 rounded-2xl p-1 sm:p-2">
       <img
         src={battleSketchImg}
         alt=""
         aria-hidden="true"
-        className="pr-sketch-watermark pr-sketch-subtle pointer-events-none right-0 top-6 hidden w-[460px] max-w-[55%] object-contain sm:block"
+        className="pr-sketch-backdrop pr-sketch-backdrop-right"
       />
       <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-[#232323] bg-[#3C3C3B] px-3.5 py-2.5 text-[#F1F1F3] shadow-sm">
         <div className="flex flex-wrap items-center gap-2">

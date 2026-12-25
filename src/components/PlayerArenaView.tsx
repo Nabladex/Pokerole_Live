@@ -60,12 +60,12 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
   } = ctx;
 
   return (
-    <div className="pr-sketch-container mx-auto max-w-4xl space-y-4 rounded-2xl p-1 sm:p-2">
+    <div className="mx-auto max-w-4xl space-y-4 rounded-2xl p-1 sm:p-2">
       <img
         src={battleSketchImg}
         alt=""
         aria-hidden="true"
-        className="pr-sketch-watermark pr-sketch-subtle pointer-events-none right-0 top-12 hidden w-[420px] max-w-[60%] object-contain sm:block"
+        className="pr-sketch-backdrop pr-sketch-backdrop-right"
       />
       {p.isLive && p.roomCode && (
         <p className="text-center text-xs font-semibold text-[var(--pr-accent-emerald)]">

@@ -57,12 +57,12 @@ export function MasterTab({ data }: MasterTabProps) {
   } = ctrl;
 
   return (
-    <div className="pr-sketch-container space-y-4 rounded-2xl p-1 sm:p-2">
+    <div className="space-y-4 rounded-2xl p-1 sm:p-2">
       <img
         src={salamenceSketchImg}
         alt=""
         aria-hidden="true"
-        className="pr-sketch-watermark pr-sketch-subtle pointer-events-none right-0 top-10 hidden w-[420px] max-w-[52%] object-contain sm:block"
+        className="pr-sketch-backdrop pr-sketch-backdrop-right"
       />
       <MasterStickyHeader {...ctrl} />
 

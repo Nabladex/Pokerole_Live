@@ -40,20 +40,20 @@ export function WelcomeRoleScreen() {
   return (
     <section
       aria-labelledby="welcome-title"
-      className="pr-sketch-container mx-auto max-w-4xl rounded-3xl px-2 py-4 sm:px-6 sm:py-10"
+      className="mx-auto max-w-4xl px-2 py-4 sm:px-6 sm:py-10"
     >
-      {/* Side paper-sketch watermarks (fade softly into the paper center) */}
+      {/* Full-viewport paper-sketch backdrops framing the page edges */}
       <img
         src={startersSketchImg}
         alt=""
         aria-hidden="true"
-        className="pr-sketch-watermark pr-sketch-hero pointer-events-none -left-16 top-6 hidden w-72 object-contain md:block"
+        className="pr-sketch-backdrop pr-sketch-backdrop-left pr-sketch-backdrop-hero"
       />
       <img
         src={squirtleSketchImg}
         alt=""
         aria-hidden="true"
-        className="pr-sketch-watermark pr-sketch-hero pointer-events-none -right-14 bottom-2 hidden w-64 object-contain md:block"
+        className="pr-sketch-backdrop pr-sketch-backdrop-right pr-sketch-backdrop-hero"
       />
 
       {/* Hero Cover Header */}

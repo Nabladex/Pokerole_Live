@@ -44,12 +44,12 @@ export function TeamTab({ data }: TeamTabProps) {
   } = ctx;
 
   return (
-    <div className="pr-sketch-container space-y-6 rounded-2xl p-1 sm:p-2">
+    <div className="space-y-6 rounded-2xl p-1 sm:p-2">
       <img
         src={teamOneSketchImg}
         alt=""
         aria-hidden="true"
-        className="pr-sketch-watermark pr-sketch-subtle pointer-events-none right-0 top-4 hidden w-[360px] max-w-[48%] object-contain sm:block"
+        className="pr-sketch-backdrop pr-sketch-backdrop-right"
       />
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#232323] bg-[#3C3C3B] px-4 py-3 text-white shadow-sm">
         <div>

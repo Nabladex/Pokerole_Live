@@ -373,6 +373,44 @@
     opacity: 0.11;
   }
 
+  .pr-sketch-backdrop {
+    position: fixed;
+    bottom: 0;
+    pointer-events: none;
+    user-select: none;
+    z-index: -1;
+    height: min(90dvh, 920px);
+    width: auto;
+    max-width: 56vw;
+    object-fit: contain;
+    opacity: 0.16;
+    mix-blend-mode: multiply;
+  }
+
+  .pr-sketch-backdrop-left {
+    left: 0;
+    object-position: left bottom;
+  }
+
+  .pr-sketch-backdrop-right {
+    right: 0;
+    object-position: right bottom;
+  }
+
+  .pr-sketch-backdrop-hero {
+    opacity: 0.2;
+  }
+
+  :root[data-theme="dark"] .pr-sketch-backdrop {
+    filter: invert(1);
+    opacity: 0.11;
+    mix-blend-mode: screen;
+  }
+
+  :root[data-theme="dark"] .pr-sketch-backdrop-hero {
+    opacity: 0.14;
+  }
+
   /* ==========================================================================
      Stitch Corebook 3.0 Signature Hardware Chassis & Stat Panels
      ========================================================================== */
