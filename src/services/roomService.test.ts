@@ -12241,6 +12241,137 @@ describe('Harden Live Room snapshot export, merge, and sync', () => {
     expect('authUid' in mergedFallback.players['old-host-2']).toBe(false);
   });
 
+  it('preserves live host authUid on injected or omitted snapshot master authUid, rejects dotted player keys, and redacts export', () => {
+    const liveHostUid = 'live-host-uid-marker';
+    const externalUid = 'external-uid-marker';
+    const currentRoom = buildFreshRoomDocument({
+      roomCode: 'HOST-9001',
+      hostId: 'host-live',
+      masterUid: liveHostUid,
+      trainerName: 'Live Master',
+      trainerRank: 'master',
+      defenseMode: 'videogame',
+      patchId: 'live-p1',
+      now: 1700000000000,
+    });
+    currentRoom.players[currentRoom.hostId] = {
+      ...currentRoom.players[currentRoom.hostId],
+      authUid: liveHostUid,
+    };
+
+    const snapshotWithExternalUid = JSON.stringify({
+      format: 'pokerole-live-room-snapshot',
+      version: '3.0',
+      exportedAt: 1700000001000,
+      sourceRoomCode: 'HOST-9001',
+      roomData: {
+        players: JSON.parse(
+          `{"host-live":{"playerId":"host-live","trainerName":"Injected Master","trainerRank":"master","role":"master","authUid":"${externalUid}","team":[],"joinedAt":100,"updatedAt":200,"lastPatchId":"inj-1"},"__proto__":{"playerId":"__proto__","trainerName":"Proto","role":"master","authUid":"${externalUid}"},"a.b":{"playerId":"a.b","trainerName":"Dotted","role":"player","authUid":"${externalUid}"},"plr-ok":{"playerId":"a.b","trainerName":"Safe Player","role":"player","authUid":"${externalUid}","evilInjectedProp":"pwned"}}`,
+        ),
+        wildRoster: [],
+        campaignJournal: { pinnedSummary: '', objectives: [], entries: [], updatedAt: 1700000001000 },
+        extendedCheck: null,
+        activeContest: null,
+        combatLog: [],
+      },
+    });
+
+    const parsedInjected = parseLiveRoomSnapshotJson(snapshotWithExternalUid);
+    expect(parsedInjected.ok).toBe(true);
+    if (!parsedInjected.ok) return;
+
+    // Dangerous keys (__proto__ and dotted key a.b) must be rejected; playerId sanitized; extra props dropped
+    expect(Object.keys(parsedInjected.snapshot.roomData.players)).toEqual(['host-live', 'plr-ok']);
+    expect('a.b' in parsedInjected.snapshot.roomData.players).toBe(false);
+    expect('authUid' in parsedInjected.snapshot.roomData.players['host-live']).toBe(false);
+    expect('authUid' in parsedInjected.snapshot.roomData.players['plr-ok']).toBe(false);
+    expect(parsedInjected.snapshot.roomData.players['plr-ok'].playerId).toBe('plr-ok');
+    expect('evilInjectedProp' in parsedInjected.snapshot.roomData.players['plr-ok']).toBe(false);
+
+    const mergedInjected = mergeSnapshotIntoRoomDoc(
+      currentRoom,
+      parsedInjected.snapshot,
+      1700000005000,
+    );
+    expect(mergedInjected.players[currentRoom.hostId].authUid).toBe(liveHostUid);
+    expect(mergedInjected.players[currentRoom.hostId].authUid).not.toBe(externalUid);
+    expect('authUid' in mergedInjected.players['plr-ok']).toBe(false);
+
+    const snapshotWithoutUid = JSON.stringify({
+      format: 'pokerole-live-room-snapshot',
+      version: '3.0',
+      exportedAt: 1700000002000,
+      sourceRoomCode: 'HOST-9001',
+      roomData: {
+        players: {
+          'host-live': {
+            playerId: 'host-live',
+            trainerName: 'Restored Master',
+            trainerRank: 'master',
+            role: 'master',
+            team: [],
+            joinedAt: 100,
+            updatedAt: 200,
+            lastPatchId: 'strip-1',
+          },
+        },
+        wildRoster: [],
+        campaignJournal: { pinnedSummary: '', objectives: [], entries: [], updatedAt: 1700000002000 },
+        extendedCheck: null,
+        activeContest: null,
+        combatLog: [],
+      },
+    });
+
+    const parsedStripped = parseLiveRoomSnapshotJson(snapshotWithoutUid);
+    expect(parsedStripped.ok).toBe(true);
+    if (!parsedStripped.ok) return;
+
+    const mergedStripped = mergeSnapshotIntoRoomDoc(
+      currentRoom,
+      parsedStripped.snapshot,
+      1700000006000,
+    );
+    expect(mergedStripped.players[currentRoom.hostId].authUid).toBe(liveHostUid);
+
+    const exportedJson = exportLiveRoomSnapshotJson(currentRoom);
+    expect(exportedJson.includes(liveHostUid)).toBe(false);
+  });
+
+  it('allowlists only legitimate RoomPlayerEntry fields in normalizeRoomPlayerEntry and strips injected properties', () => {
+    const rawUntrusted = {
+      playerId: 'plr-allowlist',
+      authUid: 'live-read-uid',
+      trainerName: 'Brock',
+      trainerRank: 'ace' as const,
+      role: 'player' as const,
+      team: [],
+      money: 2400,
+      inventory: JSON.parse('{"potion":3,"pokeball":5,"__proto__":99,"bad":"x"}'),
+      megaCharges: 7,
+      ribbons: ['Cool Ribbon'],
+      badges: 2,
+      badgeList: [{ name: 'Boulder Badge' }],
+      joinedAt: 1000,
+      updatedAt: 2000,
+      lastPatchId: 'p-allow-1',
+      isAdmin: true,
+      injectedPayload: { role: 'master' },
+    } as unknown as Parameters<typeof normalizeRoomPlayerEntry>[0];
+
+    const normalized = normalizeRoomPlayerEntry(rawUntrusted);
+    expect(normalized.playerId).toBe('plr-allowlist');
+    expect(normalized.authUid).toBe('live-read-uid');
+    expect(normalized.trainerName).toBe('Brock');
+    expect(normalized.money).toBe(2400);
+    expect(normalized.inventory).toEqual({ potion: 3, pokeball: 5 });
+    expect(normalized.megaCharges).toBe(7);
+    expect(normalized.ribbons).toEqual(['Cool Ribbon']);
+    expect(normalized.badges).toBe(2);
+    expect('isAdmin' in normalized).toBe(false);
+    expect('injectedPayload' in normalized).toBe(false);
+  });
+
   it('clears arena.modifiersByRefId and arena.modifierChannelsByRefId when merging snapshot over an active battle', () => {
     const activeBattleDoc = buildFreshRoomDocument({
       roomCode: 'BTL-3001',
