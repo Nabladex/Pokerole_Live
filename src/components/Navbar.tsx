@@ -43,6 +43,10 @@ import {
   normalizeSceneClock,
 } from '../engine';
 import type { GameData } from '../hooks/useGameData';
+import {
+  AccessibleIconBadge,
+  StatusDotIndicator,
+} from './icons/CorebookSymbols';
 import { useMenuKeyboard } from '../hooks/useMenuKeyboard';
 import { useRovingTablist } from '../hooks/useRovingTablist';
 import type { ItemCategory } from '../types';
@@ -545,21 +549,19 @@ export function Navbar({ data, onOpenSkillCheck }: NavbarProps) {
                     <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                     <span className="truncate leading-tight">{tab.label}</span>
                     {showLiveContestDot && (
-                      <span
-                        className="inline-flex h-2 w-2 shrink-0 rounded-full bg-[#D99B26] ring-2 ring-[#D99B26]/40 animate-pulse"
-                        title="Gara Pokémon in corso"
-                        aria-label="Gara Pokémon in corso"
+                      <StatusDotIndicator
+                        label="Gara Pokémon in corso"
+                        dotClassName="inline-flex h-2 w-2 shrink-0 rounded-full bg-[#D99B26] ring-2 ring-[#D99B26]/40 animate-pulse"
                       />
                     )}
                     {showLiveBattleDot && (
-                      <span
-                        className={`inline-flex h-2 w-2 shrink-0 rounded-full animate-pulse ${
+                      <StatusDotIndicator
+                        label="Battaglia in corso"
+                        dotClassName={`inline-flex h-2 w-2 shrink-0 rounded-full animate-pulse ${
                           selected
                             ? 'bg-white ring-2 ring-white/40'
                             : 'bg-[#E04646] ring-2 ring-[#E04646]/40'
                         }`}
-                        title="Battaglia in corso"
-                        aria-label="Battaglia in corso"
                       />
                     )}
                   </button>
@@ -572,16 +574,19 @@ export function Navbar({ data, onOpenSkillCheck }: NavbarProps) {
         <div className="order-2 flex items-center gap-1.5 md:order-3">
           {effectiveUiRole &&
             (isRoleLockedLive ? (
-              <div
+              <AccessibleIconBadge
+                role="status"
                 title="Il ruolo è bloccato finché sei in una Stanza Live"
-                aria-label={`Ruolo bloccato: ${effectiveUiRole === 'master' ? 'Master' : 'Giocatore'} (Live)`}
+                label={`Ruolo bloccato: ${effectiveUiRole === 'master' ? 'Master' : 'Giocatore'} (Live)`}
+                icon={
+                  <Lock className="h-3 w-3 shrink-0 text-[#E8B13E]" aria-hidden="true" />
+                }
+                visibleText={
+                  effectiveUiRole === 'master' ? 'Master (Live)' : 'Giocatore (Live)'
+                }
+                visibleTextClassName="hidden sm:inline"
                 className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-white/20 bg-[#2C2C2A] px-2.5 text-[11px] font-bold text-white"
-              >
-                <Lock className="h-3 w-3 shrink-0 text-[#E8B13E]" aria-hidden="true" />
-                <span className="hidden sm:inline">
-                  {effectiveUiRole === 'master' ? 'Master (Live)' : 'Giocatore (Live)'}
-                </span>
-              </div>
+              />
             ) : (
               <div
                 role="group"

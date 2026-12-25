@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import type { IconBaseProps } from './iconTypes';
 
 export interface StatDotsProps {
@@ -108,6 +109,161 @@ export function StatDots({
       }
     >
       {slots}
+    </span>
+  );
+}
+
+export interface ValueDotTrackProps {
+  value: number;
+  max: number;
+  /** Optional total number of dot slots to render (defaults to max). */
+  totalSlots?: number;
+  /** Accessible label announced to assistive technology (defaults to `${value} su ${max}`). */
+  ariaLabel?: string;
+  /** Visual surface preset matching dark bars, light cards, or violet Willpower pips. */
+  tone?: 'dark' | 'light' | 'violet';
+  /** Optional decorative leading icon rendered inside the indicator. */
+  leadingIcon?: ReactNode;
+  /** Tailwind gap utility between individual dot pips. */
+  dotsGapClassName?: string;
+  className?: string;
+}
+
+/**
+ * Shared accessible dot-track indicator exposing its numeric value via role="img" + aria-label
+ * while marking all decorative pips aria-hidden="true" (WCAG 2.2 SC 4.1.2 & SC 1.1.1).
+ */
+export function ValueDotTrack({
+  value,
+  max,
+  totalSlots,
+  ariaLabel,
+  tone = 'light',
+  leadingIcon,
+  dotsGapClassName = 'gap-1',
+  className,
+}: ValueDotTrackProps) {
+  const safeMax = Math.max(0, max);
+  const safeValue = Math.max(0, value);
+  const total = Math.max(safeMax, totalSlots ?? safeMax, safeValue);
+
+  return (
+    <span
+      role="img"
+      aria-label={ariaLabel ?? `${safeValue} su ${safeMax}`}
+      className={`inline-flex shrink-0 items-center gap-1${className ? ` ${className}` : ''}`}
+    >
+      {leadingIcon}
+      <span aria-hidden="true" className={`inline-flex items-center ${dotsGapClassName}`}>
+        {Array.from({ length: total }, (_, idx) => {
+          const n = idx + 1;
+          const filled = n <= safeValue;
+          const withinCap = n <= safeMax;
+
+          if (tone === 'violet') {
+            return (
+              <span
+                key={n}
+                className="h-2.5 w-2.5 rounded-full border"
+                style={{
+                  backgroundColor: filled
+                    ? 'var(--pr-accent-violet)'
+                    : 'var(--pr-dot-empty)',
+                  borderColor: filled
+                    ? 'var(--pr-accent-violet)'
+                    : 'var(--pr-border-strong)',
+                }}
+              />
+            );
+          }
+
+          const darkBg = tone === 'dark';
+          return (
+            <span
+              key={n}
+              className={`inline-block h-2.5 w-2.5 rounded-full border ${
+                filled
+                  ? darkBg
+                    ? 'border-white bg-white'
+                    : 'border-[#232323] bg-[#232323]'
+                  : withinCap
+                    ? darkBg
+                      ? 'border-white/65 bg-black/25'
+                      : 'border-[var(--pr-border-strong)] bg-transparent'
+                    : darkBg
+                      ? 'border-white/20 bg-black/20 opacity-45'
+                      : 'border-[var(--pr-border)] bg-transparent opacity-40'
+              }`}
+            />
+          );
+        })}
+      </span>
+    </span>
+  );
+}
+
+export interface StatusDotIndicatorProps {
+  /** Accessible status text exposed via sr-only inside interactive controls (e.g. tab buttons). */
+  label: string;
+  dotClassName: string;
+  title?: string;
+}
+
+/**
+ * Accessible live status dot intended for use inside interactive buttons/tabs.
+ * Uses aria-hidden="true" on the visual dot + sr-only text instead of nested role="img"
+ * so screen readers compute the parent button's accessible name reliably.
+ */
+export function StatusDotIndicator({
+  label,
+  dotClassName,
+  title,
+}: StatusDotIndicatorProps) {
+  return (
+    <>
+      <span aria-hidden="true" title={title ?? label} className={dotClassName} />
+      <span className="sr-only"> ({label})</span>
+    </>
+  );
+}
+
+export interface AccessibleIconBadgeProps {
+  /** Full accessible label exposed to screen readers even when visibleText is hidden on mobile. */
+  label: string;
+  /** Decorative icon or emoji rendered with aria-hidden="true". */
+  icon: ReactNode;
+  className?: string;
+  title?: string;
+  /** Optional visible text (e.g. responsive `hidden sm:inline`), hidden from AT since `label` is exposed via sr-only. */
+  visibleText?: ReactNode;
+  visibleTextClassName?: string;
+  role?: 'status';
+}
+
+/**
+ * Shared accessible icon/emoji badge pairing a decorative visual icon (aria-hidden="true")
+ * with sr-only text (and optional responsive visible text) without prohibited aria-label on unroled spans/divs.
+ */
+export function AccessibleIconBadge({
+  label,
+  icon,
+  className,
+  title,
+  visibleText,
+  visibleTextClassName,
+  role,
+}: AccessibleIconBadgeProps) {
+  return (
+    <span role={role} title={title} className={className}>
+      <span aria-hidden="true" className="inline-flex shrink-0 items-center">
+        {icon}
+      </span>
+      <span className="sr-only">{label}</span>
+      {visibleText !== undefined && (
+        <span aria-hidden="true" className={visibleTextClassName}>
+          {visibleText}
+        </span>
+      )}
     </span>
   );
 }

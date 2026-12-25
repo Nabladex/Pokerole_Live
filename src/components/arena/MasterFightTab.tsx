@@ -528,6 +528,7 @@ export function MasterFightTab({ ctx }: { ctx: MasterUiCtx }) {
                   return (
                     <ArenaMoveCard
                       key={m.id}
+                      // oxlint-disable-next-line jsx-a11y/role-has-required-aria-props -- ArenaMoveCard derives aria-checked from selected
                       role="radio"
                       move={m}
                       effectiveType={effType}
@@ -863,7 +864,7 @@ export function MasterFightTab({ ctx }: { ctx: MasterUiCtx }) {
                 Boolean(resolvedMoveTargets.redirection?.redirected) ||
                 resolvedMoveTargets.immuneAllyIds.length > 0 ||
                 resolvedMoveTargets.exceedsRankLimit) && (
-                <div
+                <section
                   aria-label="Bersagli attivi della mossa"
                   className="space-y-2 rounded-xl border border-[var(--pr-accent-sky)]/35 bg-[var(--pr-surface-inset)] p-3 text-xs"
                 >
@@ -1040,7 +1041,7 @@ export function MasterFightTab({ ctx }: { ctx: MasterUiCtx }) {
                       </span>
                     </div>
                   )}
-                </div>
+                </section>
               )}
 
             {/* Roll Action Buttons */}
@@ -1324,7 +1325,7 @@ export function MasterFightTab({ ctx }: { ctx: MasterUiCtx }) {
                         {lastMultiHitSummary &&
                           (lastMultiHitSummary.rows.length > 0 ||
                             lastMultiHitSummary.redirectionNote) && (
-                            <div
+                            <section
                               aria-label="Riepilogo esito multi-bersaglio"
                               className="space-y-2 rounded-xl border border-[var(--pr-accent-emerald)]/35 bg-[var(--pr-surface)] p-3 text-xs"
                             >
@@ -1386,7 +1387,7 @@ export function MasterFightTab({ ctx }: { ctx: MasterUiCtx }) {
                                   ))}
                                 </div>
                               )}
-                            </div>
+                            </section>
                           )}
 
                         {showHitExceptions && (
