@@ -1,0 +1,310 @@
+/**
+ * Firestore Security Rules Emulator Test Suite
+ *
+ * Run against the Firestore Emulator (requires JDK 25+ for firebase-tools@16+):
+ *   npm install --no-save --package-lock=false --legacy-peer-deps @firebase/rules-unit-testing
+ *   npx --yes -p firebase-tools \
+ *     firebase emulators:exec --project pokerole-live-rules-test --only firestore "node --test scripts/test-firestore-rules.mjs"
+ */
+import test, { after, before, beforeEach } from 'node:test';
+import fs from 'node:fs';
+import path from 'node:path';
+import {
+  assertFails,
+  assertSucceeds,
+  initializeTestEnvironment,
+} from '@firebase/rules-unit-testing';
+import {
+  deleteDoc,
+  doc,
+  getDoc,
+  setDoc,
+  updateDoc,
+} from 'firebase/firestore';
+
+const PROJECT_ID = 'pokerole-live-rules-test';
+const ROOM_CODE = 'PIKA-9001';
+const MASTER_UID = 'uid-master-host';
+const PLAYER1_UID = 'uid-player-1';
+const PLAYER2_UID = 'uid-player-2';
+
+let testEnv;
+
+function buildSeedRoom() {
+  return {
+    roomCode: ROOM_CODE,
+    hostId: 'master-host',
+    masterUid: MASTER_UID,
+    defenseMode: 'videogame',
+    weather: 'none',
+    players: {
+      'master-host': {
+        playerId: 'master-host',
+        authUid: MASTER_UID,
+        trainerName: 'Prof. Oak',
+        trainerRank: 'master',
+        role: 'master',
+        team: [],
+        joinedAt: 1000,
+        updatedAt: 1000,
+        lastPatchId: 'init',
+      },
+    },
+    wildRoster: [],
+    npcRoster: [],
+    arena: { battleStatus: 'idle', round: 1, combatLog: [] },
+    liveBattle: null,
+    mapState: { activeMapId: 'map-1', round: 1, maps: [], pings: [], updatedAt: 1000 },
+    extendedCheck: null,
+    activeContest: null,
+    masterRequest: null,
+    createdAt: 1000,
+    updatedAt: 1000,
+  };
+}
+
+function buildPlayerDoc(playerId, authUid, trainerName) {
+  return {
+    playerId,
+    authUid,
+    trainerName,
+    trainerRank: 'rookie',
+    role: 'player',
+    team: [],
+    money: 500,
+    joinedAt: 1001,
+    updatedAt: 1001,
+    lastPatchId: `init-${playerId}`,
+  };
+}
+
+function resolveFirestoreEmulatorConfig() {
+  const raw = process.env.FIRESTORE_EMULATOR_HOST?.trim();
+  if (!raw) {
+    return { host: '127.0.0.1', port: 8080 };
+  }
+  const normalized = raw.includes('://') ? raw : `http://${raw}`;
+  const parsed = new URL(normalized);
+  return {
+    host: parsed.hostname.replace(/^\[|\]$/g, '') || '127.0.0.1',
+    port: parsed.port ? Number(parsed.port) : 8080,
+  };
+}
+
+before(async () => {
+  const rulesPath = path.resolve(process.cwd(), 'firestore.rules');
+  const rules = fs.readFileSync(rulesPath, 'utf8');
+  const { host, port } = resolveFirestoreEmulatorConfig();
+  testEnv = await initializeTestEnvironment({
+    projectId: PROJECT_ID,
+    firestore: { host, port, rules },
+  });
+});
+
+beforeEach(async () => {
+  await testEnv.clearFirestore();
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await setDoc(doc(db, 'rooms', ROOM_CODE), buildSeedRoom());
+    await setDoc(
+      doc(db, 'rooms', ROOM_CODE, 'players', 'master-host'),
+      buildSeedRoom().players['master-host'],
+    );
+    await setDoc(
+      doc(db, 'rooms', ROOM_CODE, 'players', 'player-1'),
+      buildPlayerDoc('player-1', PLAYER1_UID, 'Ash'),
+    );
+    await setDoc(
+      doc(db, 'rooms', ROOM_CODE, 'players', 'player-2'),
+      buildPlayerDoc('player-2', PLAYER2_UID, 'Misty'),
+    );
+  });
+});
+
+after(async () => {
+  if (testEnv) {
+    await testEnv.cleanup();
+  }
+});
+
+test('non-master cannot update ANY root room field (players[hostId], wildRoster, npcRoster, weather, mapState, arena, liveBattle, extendedCheck, activeContest, masterRequest)', async () => {
+  const p1Db = testEnv.authenticatedContext(PLAYER1_UID).firestore();
+  const roomRef = doc(p1Db, 'rooms', ROOM_CODE);
+
+  const forbiddenUpdates = [
+    { 'players.master-host.trainerName': 'HackedOak' },
+    { 'players.player-2.money': 0 },
+    { wildRoster: [{ instanceId: 'hacked-wild' }] },
+    { npcRoster: [{ id: 'hacked-npc' }] },
+    { weather: 'sunny' },
+    { mapState: { activeMapId: 'hacked', round: 99, maps: [], pings: [] } },
+    { arena: { battleStatus: 'active', round: 99, combatLog: [] } },
+    { liveBattle: { active: true } },
+    { extendedCheck: { id: 'forged-ec' } },
+    { activeContest: { id: 'forged-contest' } },
+    { masterRequest: { id: 'forged-req' } },
+    { masterUid: PLAYER1_UID },
+  ];
+
+  for (const patch of forbiddenUpdates) {
+    await assertFails(updateDoc(roomRef, patch));
+  }
+});
+
+test('non-master cannot modify another player subcollection document or escalate own role/authUid', async () => {
+  const p1Db = testEnv.authenticatedContext(PLAYER1_UID).firestore();
+
+  // Cross-player write blocked
+  await assertFails(
+    updateDoc(doc(p1Db, 'rooms', ROOM_CODE, 'players', 'player-2'), {
+      money: 0,
+      trainerName: 'Tampered',
+    }),
+  );
+
+  // Host player subcollection write blocked
+  await assertFails(
+    updateDoc(doc(p1Db, 'rooms', ROOM_CODE, 'players', 'master-host'), {
+      trainerName: 'TamperedHost',
+    }),
+  );
+
+  // Role escalation on own player doc blocked
+  await assertFails(
+    updateDoc(doc(p1Db, 'rooms', ROOM_CODE, 'players', 'player-1'), {
+      role: 'master',
+    }),
+  );
+
+  // authUid hijack on own player doc blocked
+  await assertFails(
+    updateDoc(doc(p1Db, 'rooms', ROOM_CODE, 'players', 'player-1'), {
+      authUid: PLAYER2_UID,
+    }),
+  );
+
+  // Non-master delete of any player doc blocked
+  await assertFails(
+    deleteDoc(doc(p1Db, 'rooms', ROOM_CODE, 'players', 'player-1')),
+  );
+  await assertFails(
+    deleteDoc(doc(p1Db, 'rooms', ROOM_CODE, 'players', 'player-2')),
+  );
+});
+
+test('non-master CAN update own player subcollection document and join as a new player', async () => {
+  const p1Db = testEnv.authenticatedContext(PLAYER1_UID).firestore();
+
+  await assertSucceeds(
+    updateDoc(doc(p1Db, 'rooms', ROOM_CODE, 'players', 'player-1'), {
+      trainerName: 'Ash Ketchum',
+      money: 600,
+      updatedAt: 2000,
+    }),
+  );
+
+  const p3Db = testEnv.authenticatedContext('uid-player-3').firestore();
+  await assertSucceeds(
+    setDoc(
+      doc(p3Db, 'rooms', ROOM_CODE, 'players', 'player-3'),
+      buildPlayerDoc('player-3', 'uid-player-3', 'Brock'),
+    ),
+  );
+});
+
+test('scoped intents allow valid non-master intent creation and block forged intents or non-master intent updates', async () => {
+  const p1Db = testEnv.authenticatedContext(PLAYER1_UID).firestore();
+
+  // Valid own pending intent succeeds
+  await assertSucceeds(
+    setDoc(doc(p1Db, 'rooms', ROOM_CODE, 'intents', 'intent-ok-1'), {
+      intentId: 'intent-ok-1',
+      kind: 'map_ping',
+      playerId: 'player-1',
+      authUid: PLAYER1_UID,
+      status: 'pending',
+      createdAt: 2000,
+      payload: { mapId: 'map-1', x: 2, y: 3, label: 'Ash', color: '#D99B26' },
+    }),
+  );
+
+  // Forged playerId (belongs to player-2) fails
+  await assertFails(
+    setDoc(doc(p1Db, 'rooms', ROOM_CODE, 'intents', 'intent-bad-player'), {
+      intentId: 'intent-bad-player',
+      kind: 'map_ping',
+      playerId: 'player-2',
+      authUid: PLAYER1_UID,
+      status: 'pending',
+      createdAt: 2000,
+      payload: {},
+    }),
+  );
+
+  // Forged status ('applied') fails
+  await assertFails(
+    setDoc(doc(p1Db, 'rooms', ROOM_CODE, 'intents', 'intent-bad-status'), {
+      intentId: 'intent-bad-status',
+      kind: 'map_ping',
+      playerId: 'player-1',
+      authUid: PLAYER1_UID,
+      status: 'applied',
+      createdAt: 2000,
+      payload: {},
+    }),
+  );
+
+  // Non-master cannot update or delete intents
+  await assertFails(
+    updateDoc(doc(p1Db, 'rooms', ROOM_CODE, 'intents', 'intent-ok-1'), {
+      status: 'applied',
+    }),
+  );
+  await assertFails(
+    deleteDoc(doc(p1Db, 'rooms', ROOM_CODE, 'intents', 'intent-ok-1')),
+  );
+});
+
+test('Master CAN update root room fields, manage player subcollection docs, and update/delete intents', async () => {
+  const masterDb = testEnv.authenticatedContext(MASTER_UID).firestore();
+  const roomRef = doc(masterDb, 'rooms', ROOM_CODE);
+
+  await assertSucceeds(
+    updateDoc(roomRef, {
+      weather: 'rain',
+      wildRoster: [{ instanceId: 'wild-1' }],
+      updatedAt: 3000,
+    }),
+  );
+
+  await assertSucceeds(
+    updateDoc(doc(masterDb, 'rooms', ROOM_CODE, 'players', 'player-1'), {
+      money: 900,
+      updatedAt: 3001,
+    }),
+  );
+
+  // Player-1 submits intent, Master updates status to applied
+  const p1Db = testEnv.authenticatedContext(PLAYER1_UID).firestore();
+  await assertSucceeds(
+    setDoc(doc(p1Db, 'rooms', ROOM_CODE, 'intents', 'intent-master-proc'), {
+      intentId: 'intent-master-proc',
+      kind: 'map_ping',
+      playerId: 'player-1',
+      authUid: PLAYER1_UID,
+      status: 'pending',
+      createdAt: 3002,
+      payload: {},
+    }),
+  );
+
+  await assertSucceeds(
+    updateDoc(doc(masterDb, 'rooms', ROOM_CODE, 'intents', 'intent-master-proc'), {
+      status: 'applied',
+      processedAt: 3003,
+    }),
+  );
+
+  // Deny-by-default on unrelated collections
+  await assertFails(getDoc(doc(masterDb, 'secret', 'doc-1')));
+});

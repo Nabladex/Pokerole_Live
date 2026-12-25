@@ -1,13 +1,19 @@
 import {
+  collection,
+  doc,
   onSnapshot,
   runTransaction,
   updateDoc,
+  type CollectionReference,
+  type DocumentData,
+  type DocumentReference,
   type Transaction,
 } from 'firebase/firestore';
 import {
   DEFAULT_SCENE_CLOCK,
   adjustCombatantActions,
   applyNonStackingStatChange,
+  canUserRespondToPendingReaction,
   getNextActionNumberForEntry,
   normalizeSceneClock,
   recordCombatantAction,
@@ -99,6 +105,7 @@ import {
   applyRemoveEggInRoomDoc,
   applyRemovePcBoxPokemonInRoomDoc,
   applyGiftPokemonInRoomDoc,
+  applyGuardedPlayerPingMutation,
   applyMasterMovePlayerPokemonInRoomDoc,
   applyMasterUpdatePlayerPokemonInRoomDoc,
   applyMasterUpdatePlayerTrainerInRoomDoc,
@@ -133,14 +140,17 @@ import {
   normalizeNpcRoster,
   normalizePcBox,
   normalizePendingReaction,
+  normalizePendingReactions,
   normalizeRoomCode,
   normalizeRoomDocument,
+  normalizeRoomPlayerEntry,
   normalizeTurnTracker,
   recordBallFetchInArena,
   resolvePendingReactionPrompt,
   sanitizePositiveInt,
   stripUndefined,
   syncPokemonsAcrossRoomDoc,
+  validateAndApplyPlayerTokenMutation,
   type ApplyEntryAbilityOptions,
   type BattleFormationPayload,
   type CaughtPokemonDestination,
@@ -172,6 +182,75 @@ export interface RoomSnapshotEvent {
   data: RoomDocument | null;
   fromCache: boolean;
   hasPendingWrites: boolean;
+}
+
+export interface RoomPlayersSnapshotEvent {
+  players: Record<string, RoomPlayerEntry>;
+  playerIds: string[];
+  fromCache: boolean;
+  hasPendingWrites: boolean;
+}
+
+export function getRoomPlayersCollectionRef(
+  roomCode: string,
+): CollectionReference<DocumentData> {
+  return collection(
+    getFirebaseDb(),
+    'rooms',
+    normalizeRoomCode(roomCode),
+    'players',
+  );
+}
+
+export function getRoomPlayerDocRef(
+  roomCode: string,
+  playerId: string,
+): DocumentReference<DocumentData> {
+  return doc(
+    getFirebaseDb(),
+    'rooms',
+    normalizeRoomCode(roomCode),
+    'players',
+    playerId,
+  );
+}
+
+export function getRoomIntentsCollectionRef(
+  roomCode: string,
+): CollectionReference<DocumentData> {
+  return collection(
+    getFirebaseDb(),
+    'rooms',
+    normalizeRoomCode(roomCode),
+    'intents',
+  );
+}
+
+export function getRoomIntentDocRef(
+  roomCode: string,
+  intentId: string,
+): DocumentReference<DocumentData> {
+  return doc(
+    getFirebaseDb(),
+    'rooms',
+    normalizeRoomCode(roomCode),
+    'intents',
+    intentId,
+  );
+}
+
+function extractSubcollectionPlayerEntry(
+  raw: unknown,
+  expectedPlayerId: string,
+): RoomPlayerEntry | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const obj = raw as Record<string, unknown>;
+  // Ignore mocked root room documents in legacy unit tests that return RoomDocument for any tx.get
+  if ('roomCode' in obj && 'hostId' in obj) return null;
+  if (typeof obj.playerId !== 'string' || obj.playerId !== expectedPlayerId) {
+    return null;
+  }
+  return normalizeRoomPlayerEntry(obj as unknown as RoomPlayerEntry);
 }
 
 export function formatFirestoreError(err: unknown): string {
@@ -291,7 +370,10 @@ export async function createLiveRoom(params: {
         patchId,
         now,
       });
+      const hostPlayerRef = getRoomPlayerDocRef(candidate, params.hostId);
+      const hostEntry = freshDoc.players[params.hostId];
       tx.set(ref, stripUndefined(freshDoc));
+      tx.set(hostPlayerRef, stripUndefined(hostEntry));
       return { roomCode: candidate, roomDoc: freshDoc };
     });
     if (created) {
@@ -520,7 +602,21 @@ export async function joinLiveRoom(params: {
       throw new Error('Stanza non trovata. Controlla il codice inserito.');
     }
 
-    const existingDoc = normalizeRoomDocument(snap.data() as RoomDocument);
+    const rawExistingDoc = normalizeRoomDocument(snap.data() as RoomDocument);
+    const directPlayerRef = getRoomPlayerDocRef(code, params.playerId);
+    const directPlayerSnap = await tx.get(directPlayerRef);
+    const directSubEntry = directPlayerSnap.exists()
+      ? extractSubcollectionPlayerEntry(directPlayerSnap.data(), params.playerId)
+      : null;
+    const existingDoc: RoomDocument = directSubEntry
+      ? {
+          ...rawExistingDoc,
+          players: {
+            ...(rawExistingDoc.players ?? {}),
+            [params.playerId]: directSubEntry,
+          },
+        }
+      : rawExistingDoc;
     const directEntry = existingDoc.players?.[params.playerId] ?? null;
     const isDirectHostId = existingDoc.hostId === params.playerId;
     const isDirectHost =
@@ -638,6 +734,7 @@ export async function joinLiveRoom(params: {
 
     const now = Date.now();
     const patchId = generatePatchId();
+    const targetPlayerRef = getRoomPlayerDocRef(code, effectiveId);
 
     if (existingEntry) {
       // Voce già salvata: si aggiornano solo i metadati, mai la squadra o il ruolo.
@@ -647,15 +744,6 @@ export async function joinLiveRoom(params: {
         (!isHostEntry || existingDoc.masterUid === authUid)
           ? authUid
           : undefined;
-      tx.update(
-        ref,
-        stripUndefined({
-          [`players.${effectiveId}.updatedAt`]: now,
-          [`players.${effectiveId}.lastPatchId`]: patchId,
-          ...(bindAuthUid ? { [`players.${effectiveId}.authUid`]: bindAuthUid } : {}),
-          updatedAt: now,
-        }),
-      );
       const merged: RoomPlayerEntry = {
         ...existingEntry,
         ...(bindAuthUid ? { authUid: bindAuthUid } : {}),
@@ -664,6 +752,31 @@ export async function joinLiveRoom(params: {
         updatedAt: now,
         lastPatchId: patchId,
       };
+      if (role === 'master') {
+        tx.update(
+          ref,
+          stripUndefined({
+            [`players.${effectiveId}.updatedAt`]: now,
+            [`players.${effectiveId}.lastPatchId`]: patchId,
+            ...(bindAuthUid ? { [`players.${effectiveId}.authUid`]: bindAuthUid } : {}),
+            updatedAt: now,
+          }),
+        );
+        tx.set(targetPlayerRef, stripUndefined(merged));
+      } else {
+        // I giocatori non-Master scrivono solo sul proprio documento subcollection
+        if (directSubEntry && effectiveId === params.playerId) {
+          tx.update(
+            targetPlayerRef,
+            stripUndefined({
+              updatedAt: now,
+              lastPatchId: patchId,
+            }),
+          );
+        } else {
+          tx.set(targetPlayerRef, stripUndefined(merged));
+        }
+      }
       return {
         ok: true,
         roomCode: code,
@@ -698,14 +811,16 @@ export async function joinLiveRoom(params: {
       lastPatchId: patchId,
     };
 
-    // Aggiornamento parziale di players.{playerId}: non tocca gli altri partecipanti
-    tx.update(
-      ref,
-      stripUndefined({
-        [`players.${effectiveId}`]: entry,
-        updatedAt: now,
-      }),
-    );
+    if (role === 'master') {
+      tx.update(
+        ref,
+        stripUndefined({
+          [`players.${effectiveId}`]: entry,
+          updatedAt: now,
+        }),
+      );
+    }
+    tx.set(targetPlayerRef, stripUndefined(entry));
 
     return {
       ok: true,
@@ -754,6 +869,72 @@ export function subscribeToRoom(
     },
     onError,
   );
+}
+
+export function subscribeToRoomPlayers(
+  roomCode: string,
+  onData: (event: RoomPlayersSnapshotEvent) => void,
+  onError: (err: unknown) => void,
+): () => void {
+  const colRef = getRoomPlayersCollectionRef(roomCode);
+  return onSnapshot(
+    colRef,
+    { includeMetadataChanges: true },
+    (querySnap) => {
+      const players: Record<string, RoomPlayerEntry> = {};
+      const playerIds: string[] = [];
+      for (const docSnap of querySnap.docs) {
+        const entry = extractSubcollectionPlayerEntry(
+          docSnap.data(),
+          docSnap.id,
+        );
+        if (entry) {
+          players[docSnap.id] = entry;
+          playerIds.push(docSnap.id);
+        }
+      }
+      onData({
+        players,
+        playerIds,
+        fromCache: querySnap.metadata.fromCache,
+        hasPendingWrites: querySnap.metadata.hasPendingWrites,
+      });
+    },
+    onError,
+  );
+}
+
+/**
+ * Migra in modo idempotente le voci giocatori legacy dal documento radice
+ * nella subcollection `/rooms/{roomCode}/players/{playerId}` (solo Master).
+ */
+export async function migrateLegacyRoomPlayersToSubcollection(
+  roomCode: string,
+  legacyPlayers: Record<string, RoomPlayerEntry>,
+  existingSubcollectionIds: ReadonlySet<string>,
+): Promise<string[]> {
+  const code = normalizeRoomCode(roomCode);
+  const missingEntries = Object.values(legacyPlayers).filter(
+    (entry) => entry?.playerId && !existingSubcollectionIds.has(entry.playerId),
+  );
+  if (missingEntries.length === 0) return [];
+
+  const migrated: string[] = [];
+  for (const entry of missingEntries) {
+    const playerRef = getRoomPlayerDocRef(code, entry.playerId);
+    const didWrite = await runTransaction(getFirebaseDb(), async (tx) => {
+      const snap = await tx.get(playerRef);
+      if (snap.exists() && extractSubcollectionPlayerEntry(snap.data(), entry.playerId)) {
+        return false;
+      }
+      tx.set(playerRef, stripUndefined(normalizeRoomPlayerEntry(entry)));
+      return true;
+    });
+    if (didWrite) {
+      migrated.push(entry.playerId);
+    }
+  }
+  return migrated;
 }
 
 export const PLAYER_SYNC_DATA_FIELDS = [
@@ -834,6 +1015,36 @@ export function buildPlayerSyncFirestoreFields(
   return stripUndefined(fields);
 }
 
+export function buildPlayerSyncSubcollectionFields(
+  entry: RoomPlayerEntry,
+  previousSnapshot?: Partial<RoomPlayerEntry> | null,
+): Record<string, unknown> {
+  const fields: Record<string, unknown> = {};
+  let changedDataFields = 0;
+
+  for (const field of PLAYER_SYNC_DATA_FIELDS) {
+    const nextValue = entry[field];
+    if (nextValue === undefined) continue;
+    if (
+      previousSnapshot != null &&
+      areSyncValuesEqual(nextValue, previousSnapshot[field])
+    ) {
+      continue;
+    }
+    fields[field] = nextValue;
+    changedDataFields += 1;
+  }
+
+  if (previousSnapshot != null && changedDataFields === 0) {
+    return {};
+  }
+
+  fields.updatedAt = entry.updatedAt;
+  fields.lastPatchId = entry.lastPatchId;
+
+  return stripUndefined(fields);
+}
+
 export async function syncPlayerEntry(
   roomCode: string,
   entry: RoomPlayerEntry,
@@ -841,11 +1052,7 @@ export async function syncPlayerEntry(
   currentRoomDoc?: RoomDocument | null,
 ): Promise<void> {
   const now = Date.now();
-  const fields = buildPlayerSyncFirestoreFields(
-    entry,
-    now,
-    previousSnapshot,
-  );
+  const fields = buildPlayerSyncSubcollectionFields(entry, previousSnapshot);
   if (Object.keys(fields).length === 0) {
     return;
   }
@@ -862,8 +1069,55 @@ export async function syncPlayerEntry(
   } else {
     assertRoomDocumentWithinLimit(fields);
   }
-  const ref = getRoomDocRef(normalizeRoomCode(roomCode));
+  const ref = getRoomPlayerDocRef(roomCode, entry.playerId);
   await updateDoc(ref, fields);
+}
+
+/**
+ * Esegue una transazione sul solo documento `/rooms/{roomCode}/players/{playerId}`
+ * leggendo il documento stanza in sola lettura (consentito ai giocatori non-Master).
+ */
+export async function updateOwnPlayerEntryTransaction<T>(
+  roomCode: string,
+  playerId: string,
+  mutator: (
+    player: RoomPlayerEntry,
+    roomDoc: RoomDocument,
+  ) =>
+    | { nextPlayer: RoomPlayerEntry; result: T }
+    | { nextPlayer: null; result: T },
+): Promise<T | null> {
+  const code = normalizeRoomCode(roomCode);
+  const roomRef = getRoomDocRef(code);
+  const playerRef = getRoomPlayerDocRef(code, playerId);
+  return runTransaction(getFirebaseDb(), async (tx) => {
+    const roomSnap = await tx.get(roomRef);
+    if (!roomSnap.exists()) return null;
+    const rawRoomDoc = normalizeRoomDocument(roomSnap.data() as RoomDocument);
+    const playerSnap = await tx.get(playerRef);
+    const subEntry = playerSnap.exists()
+      ? extractSubcollectionPlayerEntry(playerSnap.data(), playerId)
+      : null;
+    const currentPlayer = subEntry ?? rawRoomDoc.players?.[playerId] ?? null;
+    if (!currentPlayer) return null;
+
+    const mergedRoomDoc: RoomDocument = {
+      ...rawRoomDoc,
+      players: {
+        ...(rawRoomDoc.players ?? {}),
+        [playerId]: currentPlayer,
+      },
+    };
+    const outcome = mutator(currentPlayer, mergedRoomDoc);
+    if (!outcome.nextPlayer) {
+      return outcome.result;
+    }
+
+    const safeUpdate = buildPlayerSyncSubcollectionFields(outcome.nextPlayer);
+    assertRoomDocumentWithinLimit(outcome.nextPlayer);
+    tx.update(playerRef, safeUpdate);
+    return outcome.result;
+  });
 }
 
 export async function updateRoomFields(
@@ -3118,12 +3372,22 @@ export async function releaseRoomPlayerSeatTransaction(
 
     const now = Date.now();
     const patchId = generatePatchId();
+    const playerRef = getRoomPlayerDocRef(roomCode, targetPlayerId);
     tx.update(ref, {
       [`players.${targetPlayerId}.authUid`]: null,
       [`players.${targetPlayerId}.updatedAt`]: now,
       [`players.${targetPlayerId}.lastPatchId`]: patchId,
       updatedAt: now,
     });
+    tx.set(
+      playerRef,
+      stripUndefined({
+        ...target,
+        authUid: null,
+        updatedAt: now,
+        lastPatchId: patchId,
+      }),
+    );
     return { ok: true };
   });
 }
@@ -3385,6 +3649,874 @@ export async function removeRoomNpcTrainerTransaction(
     );
     return true;
   });
+}
+
+// =============================================================================
+// Mediated Intents Subcollection (/rooms/{roomCode}/intents/{intentId})
+// =============================================================================
+
+export type RoomIntentStatus = 'pending' | 'applied' | 'rejected';
+
+export type RoomIntentKind =
+  | 'map_token_patch'
+  | 'map_ping'
+  | 'master_request_complete'
+  | 'extended_check_contribution'
+  | 'contest_intro'
+  | 'contest_appeal'
+  | 'live_battle_patch'
+  | 'arena_set_attacker'
+  | 'arena_set_defender'
+  | 'arena_set_action_number'
+  | 'arena_apply_move_stat_change'
+  | 'arena_adjust_combatant_actions'
+  | 'arena_set_pending_reaction'
+  | 'arena_resolve_pending_reaction'
+  | 'arena_set_pending_reactions'
+  | 'arena_resolve_pending_reaction_by_id'
+  | 'arena_commit_combat_hit'
+  | 'arena_commit_multi_target_hit'
+  | 'arena_deploy_multi_ko_replacements'
+  | 'arena_enqueue_entry_ability_prompts'
+  | 'arena_update_battlefield'
+  | 'arena_append_log'
+  | 'arena_baton_pass_switch'
+  | 'arena_record_ball_fetch'
+  | 'arena_patch_pokemon'
+  | 'claim_captured_wild'
+  | 'transfer_item'
+  | 'transfer_money';
+
+export interface RoomIntentDocument {
+  id: string;
+  kind: RoomIntentKind;
+  playerId: string;
+  authUid: string;
+  status: RoomIntentStatus;
+  payload: Record<string, unknown>;
+  createdAt: number;
+  processedAt?: number;
+  errorMessage?: string;
+}
+
+export interface RoomIntentApplyResult {
+  ok: boolean;
+  reason?: string;
+}
+
+function generateIntentId(): string {
+  return `int_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+}
+
+export async function submitRoomIntent(
+  roomCode: string,
+  params: {
+    kind: RoomIntentKind;
+    playerId: string;
+    payload: Record<string, unknown>;
+  },
+): Promise<{ ok: boolean; intentId?: string; reason?: string }> {
+  const authUid = normalizeAuthUid(
+    getCurrentAuthUid() ?? (await ensureFirebaseAuth()),
+  );
+  if (!authUid) {
+    return { ok: false, reason: ANONYMOUS_AUTH_UNAVAILABLE_ERROR };
+  }
+  const intentId = generateIntentId();
+  const intentRef = getRoomIntentDocRef(roomCode, intentId);
+  const intentDoc: RoomIntentDocument = {
+    id: intentId,
+    kind: params.kind,
+    playerId: params.playerId,
+    authUid,
+    status: 'pending',
+    payload: params.payload,
+    createdAt: Date.now(),
+  };
+
+  await runTransaction(getFirebaseDb(), async (tx) => {
+    tx.set(intentRef, stripUndefined(intentDoc));
+  });
+
+  return { ok: true, intentId };
+}
+
+export function subscribeToRoomIntents(
+  roomCode: string,
+  onPendingIntents: (intents: RoomIntentDocument[]) => void,
+  onError: (err: unknown) => void,
+): () => void {
+  const colRef = getRoomIntentsCollectionRef(roomCode);
+  return onSnapshot(
+    colRef,
+    { includeMetadataChanges: true },
+    (querySnap) => {
+      const pending: RoomIntentDocument[] = [];
+      for (const docSnap of querySnap.docs) {
+        const raw = docSnap.data() as Partial<RoomIntentDocument> | undefined;
+        if (
+          raw &&
+          raw.status === 'pending' &&
+          typeof raw.kind === 'string' &&
+          typeof raw.playerId === 'string' &&
+          typeof raw.authUid === 'string'
+        ) {
+          pending.push({
+            id: docSnap.id,
+            kind: raw.kind as RoomIntentKind,
+            playerId: raw.playerId,
+            authUid: raw.authUid,
+            status: 'pending',
+            payload:
+              raw.payload && typeof raw.payload === 'object'
+                ? (raw.payload as Record<string, unknown>)
+                : {},
+            createdAt: typeof raw.createdAt === 'number' ? raw.createdAt : 0,
+          });
+        }
+      }
+      pending.sort((a, b) => a.createdAt - b.createdAt);
+      onPendingIntents(pending);
+    },
+    onError,
+  );
+}
+
+export async function updateRoomIntentStatus(
+  roomCode: string,
+  intentId: string,
+  status: Exclude<RoomIntentStatus, 'pending'>,
+  errorMessage?: string,
+): Promise<void> {
+  const intentRef = getRoomIntentDocRef(roomCode, intentId);
+  await updateDoc(
+    intentRef,
+    stripUndefined({
+      status,
+      processedAt: Date.now(),
+      ...(errorMessage ? { errorMessage } : {}),
+    }),
+  );
+}
+
+function isIntentPokemonOwnedByPlayer(
+  roomDoc: RoomDocument,
+  playerId: string,
+  refId: string | null | undefined,
+): boolean {
+  if (!refId || !playerId) return false;
+  if (refId.startsWith(`${playerId}:`)) {
+    return refId.length > playerId.length + 1;
+  }
+  const ownTeam = roomDoc.players?.[playerId]?.team ?? [];
+  return !refId.includes(':') && ownTeam.some((p) => p.instanceId === refId);
+}
+
+const INTENT_PLAYER_ALLOWED_BATTLEFIELD_KEYS = new Set<string>([
+  'allyHazards',
+  'foeHazards',
+  'allyScreens',
+  'foeScreens',
+  'trickRoom',
+  'terrain',
+  'gravity',
+]);
+
+const INTENT_BATTLE_SAFE_POKEMON_FIELDS = new Set<string>([
+  'currentHp',
+  'currentWill',
+  'statuses',
+  'megaEvolved',
+]);
+
+/**
+ * Valida lato Master un intento proveniente da `/rooms/{roomCode}/intents/{intentId}`
+ * e lo applica sul documento radice `/rooms/{roomCode}` (rifiutando actorId,
+ * participantId, tokenId o authUid falsificati).
+ */
+export async function validateAndApplyRoomIntent(
+  roomCode: string,
+  intent: RoomIntentDocument,
+  roomDoc: RoomDocument,
+): Promise<RoomIntentApplyResult> {
+  const reject = async (reason: string): Promise<RoomIntentApplyResult> => {
+    try {
+      await updateRoomIntentStatus(roomCode, intent.id, 'rejected', reason);
+    } catch {
+      // Ignore cleanup errors if intent was already removed
+    }
+    return { ok: false, reason };
+  };
+
+  if (intent.status !== 'pending') {
+    return { ok: false, reason: 'Intento già elaborato.' };
+  }
+
+  const actor = roomDoc.players?.[intent.playerId];
+  if (!actor || intent.playerId === roomDoc.hostId || actor.role === 'master') {
+    return reject('Giocatore mittente non valido.');
+  }
+  const expectedUid = normalizeAuthUid(actor.authUid);
+  const intentUid = normalizeAuthUid(intent.authUid);
+  if (!expectedUid || !intentUid || expectedUid !== intentUid) {
+    return reject('UID autenticato non corrispondente al giocatore.');
+  }
+
+  const payload = intent.payload ?? {};
+
+  try {
+    switch (intent.kind) {
+      case 'map_token_patch': {
+        const mapId = typeof payload.mapId === 'string' ? payload.mapId : '';
+        const tokenId = typeof payload.tokenId === 'string' ? payload.tokenId : '';
+        const tokenPatch =
+          payload.tokenPatch && typeof payload.tokenPatch === 'object'
+            ? (payload.tokenPatch as Record<string, unknown>)
+            : null;
+        if (!mapId || !tokenId || !tokenPatch) {
+          return reject('Payload token mappa non valido.');
+        }
+
+        const currentMapState = normalizeRoomMapState(roomDoc.mapState);
+        const scene = currentMapState.maps.find((m) => m.id === mapId);
+        const existingToken = scene?.tokens.find((t) => t.id === tokenId);
+        if (!existingToken || existingToken.ownerPlayerId !== intent.playerId) {
+          return reject('Token non posseduto dal giocatore.');
+        }
+
+        let guardError: string | null = null;
+        const nextState = await mutateRoomMapStateTransaction(
+          roomCode,
+          (prev) => {
+            const candidate: RoomMapState = {
+              ...prev,
+              maps: prev.maps.map((m) =>
+                m.id !== mapId
+                  ? m
+                  : {
+                      ...m,
+                      tokens: m.tokens.map((t) =>
+                        t.id !== tokenId
+                          ? t
+                          : {
+                              ...t,
+                              ...tokenPatch,
+                              id: t.id,
+                              ownerPlayerId: t.ownerPlayerId,
+                            },
+                      ),
+                    },
+              ),
+            };
+            const validated = validateAndApplyPlayerTokenMutation(
+              prev,
+              normalizeRoomMapState(candidate),
+              mapId,
+              tokenId,
+              intent.playerId,
+            );
+            if (!validated.ok) {
+              guardError = validated.reason;
+              return prev;
+            }
+            return validated.nextState;
+          },
+        );
+        if (guardError || !nextState) {
+          return reject(guardError ?? 'Impossibile aggiornare il token.');
+        }
+        await updateRoomIntentStatus(roomCode, intent.id, 'applied');
+        return { ok: true };
+      }
+
+      case 'map_ping': {
+        const ping =
+          payload.ping && typeof payload.ping === 'object'
+            ? (payload.ping as RoomMapState['ping'])
+            : null;
+        if (!ping) {
+          return reject('Payload ping mappa non valido.');
+        }
+        await mutateRoomMapStateTransaction(roomCode, (prev) =>
+          applyGuardedPlayerPingMutation(prev, { ...prev, ping }),
+        );
+        await updateRoomIntentStatus(roomCode, intent.id, 'applied');
+        return { ok: true };
+      }
+
+      case 'master_request_complete': {
+        const requestId =
+          typeof payload.requestId === 'string' ? payload.requestId : '';
+        const outcome =
+          typeof payload.outcome === 'string' ? payload.outcome : '';
+        const activeReq = normalizeMasterRequest(roomDoc.masterRequest);
+        if (!activeReq || activeReq.id !== requestId) {
+          return reject('Richiesta Master non attiva o non corrispondente.');
+        }
+        const targeted =
+          activeReq.targetPlayerIds === 'all' ||
+          activeReq.targetPlayerIds.includes(intent.playerId);
+        if (!targeted) {
+          return reject('Giocatore non destinatario della richiesta Master.');
+        }
+        const trainerName =
+          actor.trainerName?.trim() ||
+          (typeof payload.trainerName === 'string' && payload.trainerName.trim()) ||
+          'Allenatore';
+        await completeRoomMasterRequestTransaction(
+          roomCode,
+          requestId,
+          intent.playerId,
+          trainerName,
+          outcome,
+        );
+        await updateRoomIntentStatus(roomCode, intent.id, 'applied');
+        return { ok: true };
+      }
+
+      case 'extended_check_contribution': {
+        const contribution = payload.contribution as
+          | ExtendedCheckContribution
+          | undefined;
+        if (
+          !contribution ||
+          typeof contribution !== 'object' ||
+          contribution.playerId !== intent.playerId
+        ) {
+          return reject('Contributo prova estesa non appartenente al giocatore.');
+        }
+        await submitRoomExtendedCheckContributionTransaction(
+          roomCode,
+          contribution,
+        );
+        await updateRoomIntentStatus(roomCode, intent.id, 'applied');
+        return { ok: true };
+      }
+
+      case 'contest_intro': {
+        const participantId =
+          typeof payload.participantId === 'string' ? payload.participantId : '';
+        const participant = roomDoc.activeContest?.participants?.find(
+          (p) => p.id === participantId,
+        );
+        if (!participant || participant.ownerPlayerId !== intent.playerId) {
+          return reject('Partecipante gara non posseduto dal giocatore.');
+        }
+        const res = await rollRoomContestIntroTransaction(
+          roomCode,
+          participantId,
+          {
+            bonusDice:
+              typeof payload.bonusDice === 'number' ? payload.bonusDice : undefined,
+            advancePhaseWhenAllDone:
+              typeof payload.advancePhaseWhenAllDone === 'boolean'
+                ? payload.advancePhaseWhenAllDone
+                : undefined,
+          },
+        );
+        if (!res.ok) {
+          return reject(res.errorIt ?? 'Errore nel tiro di introduzione.');
+        }
+        await updateRoomIntentStatus(roomCode, intent.id, 'applied');
+        return { ok: true };
+      }
+
+      case 'contest_appeal': {
+        const input = payload.input as ContestAppealInput | undefined;
+        const participant = roomDoc.activeContest?.participants?.find(
+          (p) => p.id === input?.participantId,
+        );
+        if (!input || !participant || participant.ownerPlayerId !== intent.playerId) {
+          return reject('Partecipante esibizione non posseduto dal giocatore.');
+        }
+        const res = await rollRoomContestAppealTransaction(roomCode, input);
+        if (!res.ok) {
+          return reject(res.errorIt ?? 'Errore durante l’esibizione.');
+        }
+        await updateRoomIntentStatus(roomCode, intent.id, 'applied');
+        return { ok: true };
+      }
+
+      case 'live_battle_patch': {
+        const patch =
+          payload.patch && typeof payload.patch === 'object'
+            ? (payload.patch as Record<string, unknown>)
+            : null;
+        if (!patch) {
+          return reject('Patch liveBattle non valida.');
+        }
+        const isUnlockingResolvedHit =
+          patch.hitResolved === false &&
+          Boolean(roomDoc.liveBattle?.hitResolved) &&
+          (patch.accuracyResult === undefined ||
+            (patch.accuracyResult !== null &&
+              patch.accuracyResult === roomDoc.liveBattle?.accuracyResult));
+        if (isUnlockingResolvedHit) {
+          return reject('Solo il Master può sbloccare un colpo già risolto.');
+        }
+        const updatePayload: Record<string, unknown> = {
+          'liveBattle.updatedAt': Date.now(),
+          'liveBattle.lastActorName':
+            typeof patch.lastActorName === 'string' && patch.lastActorName.trim()
+              ? patch.lastActorName
+              : actor.trainerName || 'Allenatore',
+        };
+        for (const [k, v] of Object.entries(patch)) {
+          if (k === 'updatedAt' || k === 'lastActorName') continue;
+          updatePayload[`liveBattle.${k}`] = v;
+        }
+        await updateRoomFieldsTransaction(roomCode, updatePayload);
+        await updateRoomIntentStatus(roomCode, intent.id, 'applied');
+        return { ok: true };
+      }
+
+      case 'arena_set_attacker': {
+        const refId =
+          typeof payload.refId === 'string' || payload.refId === null
+            ? (payload.refId as string | null)
+            : undefined;
+        if (refId === undefined) {
+          return reject('refId attaccante non valido.');
+        }
+        if (roomDoc.arena.battleStatus !== 'active') {
+          return reject('Nessuna battaglia attiva.');
+        }
+        if (!isIntentPokemonOwnedByPlayer(roomDoc, intent.playerId, refId)) {
+          return reject('Pokémon attaccante non posseduto dal giocatore.');
+        }
+        await updateRoomFieldsTransaction(roomCode, {
+          'arena.battleStatus': 'active',
+          'arena.attackerId': refId,
+          'arena.attackerModifiers': {},
+          'arena.attackerModifierChannels': {},
+          'arena.attackerActionNumber': 1,
+          'liveBattle.selectedMoveId': '',
+          'liveBattle.accuracyResult': null,
+          'liveBattle.reactionResult': null,
+          'liveBattle.damageResult': null,
+          'liveBattle.damageApplied': false,
+          'liveBattle.effectsApplied': false,
+          'liveBattle.hitResolved': false,
+        });
+        await updateRoomIntentStatus(roomCode, intent.id, 'applied');
+        return { ok: true };
+      }
+
+      case 'arena_set_defender': {
+        const refId =
+          typeof payload.refId === 'string' || payload.refId === null
+            ? (payload.refId as string | null)
+            : undefined;
+        if (refId === undefined) {
+          return reject('refId difensore non valido.');
+        }
+        if (roomDoc.arena.battleStatus !== 'active') {
+          return reject('Nessuna battaglia attiva.');
+        }
+        if (!isIntentPokemonOwnedByPlayer(roomDoc, intent.playerId, refId)) {
+          return reject('Pokémon difensore non posseduto dal giocatore.');
+        }
+        await updateRoomFieldsTransaction(roomCode, {
+          'arena.battleStatus': 'active',
+          'arena.defenderId': refId,
+          'arena.defenderModifiers': {},
+          'arena.defenderModifierChannels': {},
+          'arena.defenderActionNumber': 1,
+          'liveBattle.accuracyResult': null,
+          'liveBattle.reactionResult': null,
+          'liveBattle.damageResult': null,
+          'liveBattle.damageApplied': false,
+          'liveBattle.effectsApplied': false,
+          'liveBattle.hitResolved': false,
+          'liveBattle.captureResult': null,
+        });
+        await updateRoomIntentStatus(roomCode, intent.id, 'applied');
+        return { ok: true };
+      }
+
+      case 'arena_set_action_number': {
+        const side = payload.side === 'defender' ? 'defender' : 'attacker';
+        const rawNum = Number(payload.actionNum);
+        if (!Number.isFinite(rawNum)) {
+          return reject('Numero azione non valido.');
+        }
+        const clamped = Math.min(5, Math.max(1, Math.round(rawNum)));
+        const key =
+          side === 'attacker'
+            ? 'arena.attackerActionNumber'
+            : 'arena.defenderActionNumber';
+        await updateRoomFieldsTransaction(roomCode, { [key]: clamped });
+        await updateRoomIntentStatus(roomCode, intent.id, 'applied');
+        return { ok: true };
+      }
+
+      case 'arena_apply_move_stat_change': {
+        const side = payload.side === 'defender' ? 'defender' : 'attacker';
+        const key = payload.key as keyof StatModifiers | undefined;
+        const delta = Number(payload.delta);
+        if (!key || !Number.isFinite(delta)) {
+          return reject('Modifica statistica non valida.');
+        }
+        await applyRoomMoveStatChangeTransaction(roomCode, side, key, delta);
+        await updateRoomIntentStatus(roomCode, intent.id, 'applied');
+        return { ok: true };
+      }
+
+      case 'arena_adjust_combatant_actions': {
+        const refId = typeof payload.refId === 'string' ? payload.refId : '';
+        if (
+          !isIntentPokemonOwnedByPlayer(roomDoc, intent.playerId, refId) &&
+          refId !== `trainer:${intent.playerId}`
+        ) {
+          return reject('Combattente non posseduto dal giocatore.');
+        }
+        await adjustRoomCombatantActionCountTransaction(
+          roomCode,
+          refId,
+          (payload.options ?? {}) as Parameters<
+            typeof adjustRoomCombatantActionCountTransaction
+          >[2],
+        );
+        await updateRoomIntentStatus(roomCode, intent.id, 'applied');
+        return { ok: true };
+      }
+
+      case 'arena_set_pending_reaction': {
+        await setRoomPendingReactionTransaction(
+          roomCode,
+          (payload.prompt ?? null) as PendingReactionPrompt | null,
+          payload.logEntry as { kind: CombatLogEntry['kind']; text: string } | undefined,
+        );
+        await updateRoomIntentStatus(roomCode, intent.id, 'applied');
+        return { ok: true };
+      }
+
+      case 'arena_resolve_pending_reaction': {
+        const reactionId =
+          typeof payload.reactionId === 'string' ? payload.reactionId : '';
+        const queue = normalizePendingReactions(
+          roomDoc.arena.pendingReactions,
+          roomDoc.arena.pendingReaction,
+        );
+        const prompt = queue.find((p) => p.id === reactionId);
+        if (
+          !prompt ||
+          !canUserRespondToPendingReaction({
+            prompt,
+            isLive: true,
+            isMaster: false,
+            localPlayerId: intent.playerId,
+          }).canRespond
+        ) {
+          return reject('Reazione pendente non autorizzata per il giocatore.');
+        }
+        await resolveRoomPendingReactionTransaction(
+          roomCode,
+          reactionId,
+          payload.resolution as {
+            choice: PendingReactionChoice;
+            successes?: number;
+            evaded?: boolean;
+            actorName?: string;
+            extraLogText?: string;
+          },
+        );
+        await updateRoomIntentStatus(roomCode, intent.id, 'applied');
+        return { ok: true };
+      }
+
+      case 'arena_set_pending_reactions': {
+        const prompts = Array.isArray(payload.prompts)
+          ? (payload.prompts as PendingReactionPrompt[])
+          : [];
+        await setRoomPendingReactionsTransaction(
+          roomCode,
+          prompts,
+          payload.logEntry as { kind: CombatLogEntry['kind']; text: string } | undefined,
+        );
+        await updateRoomIntentStatus(roomCode, intent.id, 'applied');
+        return { ok: true };
+      }
+
+      case 'arena_resolve_pending_reaction_by_id': {
+        const resolution = payload.resolution as
+          | ResolvePendingReactionByIdInput
+          | undefined;
+        if (!resolution) {
+          return reject('Risoluzione reazione non valida.');
+        }
+        const queue = normalizePendingReactions(
+          roomDoc.arena.pendingReactions,
+          roomDoc.arena.pendingReaction,
+        );
+        const prompt = queue.find((p) => {
+          if (resolution.promptId && p.id === resolution.promptId) return true;
+          if (
+            !resolution.promptId &&
+            resolution.defenderRefId &&
+            p.defenderRefId === resolution.defenderRefId
+          ) {
+            return resolution.batchId ? p.batchId === resolution.batchId : true;
+          }
+          return false;
+        });
+        if (
+          !prompt ||
+          !canUserRespondToPendingReaction({
+            prompt,
+            isLive: true,
+            isMaster: false,
+            localPlayerId: intent.playerId,
+          }).canRespond
+        ) {
+          return reject('Reazione pendente non autorizzata per il giocatore.');
+        }
+        await resolveRoomPendingReactionByIdTransaction(roomCode, resolution);
+        await updateRoomIntentStatus(roomCode, intent.id, 'applied');
+        return { ok: true };
+      }
+
+      case 'arena_commit_combat_hit': {
+        const hitPayload = payload.payload as
+          | CombatHitResolutionPayload
+          | undefined;
+        const patchId =
+          typeof payload.patchId === 'string'
+            ? payload.patchId
+            : generatePatchId();
+        if (!hitPayload) {
+          return reject('Payload colpo non valido.');
+        }
+        await commitRoomCombatHitResolutionTransaction(
+          roomCode,
+          hitPayload,
+          patchId,
+        );
+        await updateRoomIntentStatus(roomCode, intent.id, 'applied');
+        return { ok: true };
+      }
+
+      case 'arena_commit_multi_target_hit': {
+        const hitPayload = payload.payload as
+          | MultiTargetCombatHitPayload
+          | undefined;
+        const patchId =
+          typeof payload.patchId === 'string'
+            ? payload.patchId
+            : generatePatchId();
+        if (!hitPayload) {
+          return reject('Payload colpo multi-bersaglio non valido.');
+        }
+        await commitRoomMultiTargetCombatHitTransaction(
+          roomCode,
+          hitPayload,
+          patchId,
+        );
+        await updateRoomIntentStatus(roomCode, intent.id, 'applied');
+        return { ok: true };
+      }
+
+      case 'arena_deploy_multi_ko_replacements': {
+        const repPayload = payload.payload as
+          | MultiKoReplacementsPayload
+          | undefined;
+        const patchId =
+          typeof payload.patchId === 'string'
+            ? payload.patchId
+            : generatePatchId();
+        if (!repPayload) {
+          return reject('Payload sostituzione KO non valido.');
+        }
+        await deployRoomMultiKoReplacementsTransaction(
+          roomCode,
+          repPayload,
+          patchId,
+        );
+        await updateRoomIntentStatus(roomCode, intent.id, 'applied');
+        return { ok: true };
+      }
+
+      case 'arena_enqueue_entry_ability_prompts': {
+        const prompts = Array.isArray(payload.prompts)
+          ? (payload.prompts as PendingEntryAbilityPrompt[])
+          : [];
+        await enqueueRoomEntryAbilityPromptsTransaction(roomCode, prompts);
+        await updateRoomIntentStatus(roomCode, intent.id, 'applied');
+        return { ok: true };
+      }
+
+      case 'arena_update_battlefield': {
+        const patch =
+          payload.patch && typeof payload.patch === 'object'
+            ? (payload.patch as Partial<BattlefieldState>)
+            : null;
+        if (!patch) {
+          return reject('Patch campo di battaglia non valida.');
+        }
+        const keys = Object.keys(patch);
+        if (
+          keys.length === 0 ||
+          keys.some((k) => !INTENT_PLAYER_ALLOWED_BATTLEFIELD_KEYS.has(k))
+        ) {
+          return reject('Campo di battaglia modificabile solo dal Master.');
+        }
+        await updateRoomBattlefieldTransaction(roomCode, patch);
+        await updateRoomIntentStatus(roomCode, intent.id, 'applied');
+        return { ok: true };
+      }
+
+      case 'arena_append_log': {
+        const kind = (payload.kind ?? 'info') as CombatLogEntry['kind'];
+        const text = typeof payload.text === 'string' ? payload.text : '';
+        if (!text.trim()) {
+          return reject('Testo log vuoto.');
+        }
+        await appendRoomCombatLogTransaction(roomCode, kind, text);
+        await updateRoomIntentStatus(roomCode, intent.id, 'applied');
+        return { ok: true };
+      }
+
+      case 'arena_baton_pass_switch': {
+        const bpPayload = payload.payload as
+          | Parameters<typeof applyRoomBatonPassSwitchTransaction>[1]
+          | undefined;
+        const patchId =
+          typeof payload.patchId === 'string'
+            ? payload.patchId
+            : generatePatchId();
+        if (!bpPayload) {
+          return reject('Payload Staffetta non valido.');
+        }
+        await applyRoomBatonPassSwitchTransaction(roomCode, bpPayload, patchId);
+        await updateRoomIntentStatus(roomCode, intent.id, 'applied');
+        return { ok: true };
+      }
+
+      case 'arena_record_ball_fetch': {
+        const refId = typeof payload.refId === 'string' ? payload.refId : '';
+        if (!refId) {
+          return reject('refId Ball Fetch non valido.');
+        }
+        await recordRoomBallFetchTransaction(roomCode, refId);
+        await updateRoomIntentStatus(roomCode, intent.id, 'applied');
+        return { ok: true };
+      }
+
+      case 'arena_patch_pokemon': {
+        const refId = typeof payload.refId === 'string' ? payload.refId : '';
+        const patch =
+          payload.patch && typeof payload.patch === 'object'
+            ? (payload.patch as Partial<PokemonInstance>)
+            : null;
+        const patchId =
+          typeof payload.patchId === 'string'
+            ? payload.patchId
+            : generatePatchId();
+        if (!refId || !patch) {
+          return reject('Patch Pokémon non valida.');
+        }
+        const isOwned = isIntentPokemonOwnedByPlayer(
+          roomDoc,
+          intent.playerId,
+          refId,
+        );
+        const isActiveBattleTarget =
+          roomDoc.arena.battleStatus === 'active' &&
+          (roomDoc.arena.attackerId === refId ||
+            roomDoc.arena.defenderId === refId ||
+            (roomDoc.arena.battlefield?.allySideIds ?? []).includes(refId) ||
+            (roomDoc.arena.battlefield?.foeSideIds ?? []).includes(refId));
+        if (!isOwned && !isActiveBattleTarget) {
+          return reject('Pokémon bersaglio non autorizzato.');
+        }
+        const safePatch: Partial<PokemonInstance> = isOwned
+          ? patch
+          : Object.fromEntries(
+              Object.entries(patch).filter(([k]) =>
+                INTENT_BATTLE_SAFE_POKEMON_FIELDS.has(k),
+              ),
+            );
+        await patchRoomPokemonTransaction(
+          roomCode,
+          refId,
+          (prev) => ({ ...prev, ...safePatch }),
+          patchId,
+        );
+        await updateRoomIntentStatus(roomCode, intent.id, 'applied');
+        return { ok: true };
+      }
+
+      case 'claim_captured_wild': {
+        const res = await claimRoomCapturedWildTransaction(
+          roomCode,
+          intent.playerId,
+          {
+            fallbackWildInstanceId:
+              typeof payload.fallbackWildInstanceId === 'string'
+                ? payload.fallbackWildInstanceId
+                : undefined,
+            fallbackWildRefId:
+              typeof payload.fallbackWildRefId === 'string'
+                ? payload.fallbackWildRefId
+                : undefined,
+          },
+        );
+        if (!res.ok) {
+          return reject(res.reason ?? 'Impossibile reclamare il Pokémon catturato.');
+        }
+        await updateRoomIntentStatus(roomCode, intent.id, 'applied');
+        return { ok: true };
+      }
+
+      case 'transfer_item': {
+        const toPlayerId =
+          typeof payload.toPlayerId === 'string' ? payload.toPlayerId : '';
+        const itemId =
+          typeof payload.itemId === 'string' ? payload.itemId : '';
+        const qty = Number(payload.qty ?? 1);
+        if (!toPlayerId || !itemId || !Number.isFinite(qty) || qty <= 0) {
+          return reject('Parametri scambio oggetto non validi.');
+        }
+        const res = await transferRoomItemTransaction(
+          roomCode,
+          intent.playerId,
+          toPlayerId,
+          itemId,
+          qty,
+        );
+        if (!res.ok) {
+          return reject(res.errorIt ?? 'Scambio oggetto rifiutato.');
+        }
+        await updateRoomIntentStatus(roomCode, intent.id, 'applied');
+        return { ok: true };
+      }
+
+      case 'transfer_money': {
+        const toPlayerId =
+          typeof payload.toPlayerId === 'string' ? payload.toPlayerId : '';
+        const amount = Number(payload.amount ?? 0);
+        if (!toPlayerId || !Number.isFinite(amount) || amount <= 0) {
+          return reject('Parametri trasferimento Pokédollari non validi.');
+        }
+        const res = await transferRoomMoneyTransaction(
+          roomCode,
+          intent.playerId,
+          toPlayerId,
+          amount,
+        );
+        if (!res.ok) {
+          return reject(res.errorIt ?? 'Trasferimento Pokédollari rifiutato.');
+        }
+        await updateRoomIntentStatus(roomCode, intent.id, 'applied');
+        return { ok: true };
+      }
+
+      default:
+        return reject(`Tipo di intento non supportato: ${String(intent.kind)}`);
+    }
+  } catch (err) {
+    return reject(formatFirestoreError(err));
+  }
 }
 
 

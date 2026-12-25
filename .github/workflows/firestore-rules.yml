@@ -1,0 +1,45 @@
+name: Firestore Security Rules Tests
+
+on:
+  pull_request:
+    paths:
+      - 'firestore.rules'
+      - 'scripts/test-firestore-rules.mjs'
+      - '.github/workflows/firestore-rules.yml'
+  push:
+    branches:
+      - main
+    paths:
+      - 'firestore.rules'
+      - 'scripts/test-firestore-rules.mjs'
+
+jobs:
+  firestore-rules:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Setup Java (required by Firestore Emulator)
+        uses: actions/setup-java@v5
+        with:
+          distribution: 'temurin'
+          java-version: '25'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install Firestore rules unit testing package
+        run: npm install --no-save --package-lock=false --legacy-peer-deps @firebase/rules-unit-testing
+
+      - name: Run Firestore security rules emulator tests
+        run: |
+          npx --yes -p firebase-tools \
+            firebase emulators:exec --project pokerole-live-rules-test --only firestore \
+            "node --test scripts/test-firestore-rules.mjs"

@@ -525,8 +525,29 @@ describe('Atomic wild capture claim and target-bound cleanup', () => {
       useRoomStore.getState().roomDoc?.liveBattle.captureResult?.caughtPokemon,
     ).not.toBeNull();
 
-    // Valid non-Master claim for own player succeeds
+    // Valid non-Master claim for own player submits a mediated intent, which Master validates and applies
     let storedDoc = structuredClone(roomDoc);
+    let submittedIntent: unknown = null;
+    firestoreMocks.runTransaction.mockImplementationOnce(
+      async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) => {
+        const tx = {
+          set: (_ref: unknown, data: unknown) => {
+            submittedIntent = data;
+          },
+        };
+        return cb(tx);
+      },
+    );
+    const succeeded = await useRoomStore.getState().claimRoomCapturedWild();
+    expect(succeeded.ok).toBe(true);
+    expect(submittedIntent).toMatchObject({
+      kind: 'claim_captured_wild',
+      playerId: 'player-1',
+      status: 'pending',
+    });
+
+    // Master processes the pending intent and atomically updates root roomDoc
+    const { validateAndApplyRoomIntent } = await import('./roomService');
     firestoreMocks.runTransaction.mockImplementationOnce(
       async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) => {
         const tx = {
@@ -541,8 +562,12 @@ describe('Atomic wild capture claim and target-bound cleanup', () => {
         return cb(tx);
       },
     );
-    const succeeded = await useRoomStore.getState().claimRoomCapturedWild();
-    expect(succeeded.ok).toBe(true);
+    const applied = await validateAndApplyRoomIntent(
+      'PIKA1234',
+      submittedIntent as Parameters<typeof validateAndApplyRoomIntent>[1],
+      storedDoc,
+    );
+    expect(applied.ok).toBe(true);
     expect(storedDoc.liveBattle.captureResult).toBeNull();
     expect(storedDoc.wildRoster).toEqual([]);
   });

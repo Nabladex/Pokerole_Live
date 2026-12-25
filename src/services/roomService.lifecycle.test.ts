@@ -125,8 +125,9 @@ describe('roomService lifecycle, subscription, and direct update helpers', () =>
       expect(res.roomDoc.players.plr_host.trainerName).toBe('Master');
       expect(res.roomDoc.players.plr_host.role).toBe('master');
       expect(firestoreMocks.runTransaction).toHaveBeenCalledTimes(1);
-      expect(txSet).toHaveBeenCalledTimes(1);
+      expect(txSet).toHaveBeenCalledTimes(2);
       assertNoUndefinedDeep(txSet.mock.calls[0][1]);
+      assertNoUndefinedDeep(txSet.mock.calls[1][1]);
     });
 
     it('retries on room code collisions and succeeds when a free code is found', async () => {
@@ -152,7 +153,7 @@ describe('roomService lifecycle, subscription, and direct update helpers', () =>
 
       expect(attempts).toBe(3);
       expect(firestoreMocks.runTransaction).toHaveBeenCalledTimes(3);
-      expect(txSet).toHaveBeenCalledTimes(1);
+      expect(txSet).toHaveBeenCalledTimes(2);
       expect(res.roomDoc.players.plr_host.trainerName).toBe('Prof. Oak');
       expect(res.roomDoc.defenseMode).toBe('tabletop');
     });

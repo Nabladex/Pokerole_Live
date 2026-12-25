@@ -84,6 +84,7 @@ import {
   masterMoveRoomPlayerPokemonTransaction,
   masterUpdateRoomPlayerPokemonTransaction,
   masterUpdateRoomPlayerTrainerTransaction,
+  migrateLegacyRoomPlayersToSubcollection,
   mutateRoomMapStateTransaction,
   mutateRoomWildRosterTransaction,
   patchRoomMasterBattleOptions as patchRoomMasterBattleOptionsService,
@@ -112,21 +113,27 @@ import {
   setRoomSceneClockTransaction,
   startRoomExtendedCheckTransaction,
   submitRoomExtendedCheckContributionTransaction,
+  submitRoomIntent,
   subscribeToRoom,
+  subscribeToRoomIntents,
+  subscribeToRoomPlayers,
   swapRoomCombatantsTransaction,
   swapRoomTeamWithPcBoxTransaction,
   syncPlayerEntry,
   tradeRoomPokemonTransaction,
   transferRoomItemTransaction,
   transferRoomMoneyTransaction,
+  updateOwnPlayerEntryTransaction,
   updateRoomBattlefieldTransaction,
   updateRoomFields,
   updateRoomFieldsTransaction,
   updateRoomPcBoxPokemonTransaction,
   updateRoomTurnTrackerTransaction,
+  validateAndApplyRoomIntent,
   applyBagItemInRoomTransaction,
   withdrawRoomPokemonFromPcBoxTransaction,
   type PlayerSyncDataField,
+  type RoomIntentDocument,
 } from '../services/roomService';
 
 import {
@@ -137,7 +144,13 @@ import {
 } from './useRoomStore';
 
 let unsubscribeRoom: (() => void) | null = null;
+let unsubscribePlayers: (() => void) | null = null;
+let unsubscribeIntents: (() => void) | null = null;
 let unsubscribeLocalStore: (() => void) | null = null;
+let subcollectionPlayersById: Record<string, RoomPlayerEntry> = {};
+let hasReceivedSubcollectionPlayers = false;
+let hasMigratedLegacyPlayersForSeq: number | null = null;
+const processingIntentIds = new Set<string>();
 let syncDebounceTimer: ReturnType<typeof setTimeout> | null = null;
 let reconnectRetryTimer: ReturnType<typeof setTimeout> | null = null;
 let reconnectRetryAttempt = 0;
@@ -148,6 +161,20 @@ const pendingPatchIds = new Set<string>();
 const MAX_PENDING_PATCH_IDS = 50;
 let lastAppliedRemotePatchId: string | null = null;
 let connectionSeq = 0;
+
+function mergePlayerMaps(
+  rootPlayers: Record<string, RoomPlayerEntry> | undefined,
+  subPlayers: Record<string, RoomPlayerEntry>,
+): Record<string, RoomPlayerEntry> {
+  const merged: Record<string, RoomPlayerEntry> = { ...(rootPlayers ?? {}) };
+  for (const [pid, subEntry] of Object.entries(subPlayers)) {
+    const rootEntry = merged[pid];
+    if (!rootEntry || (subEntry.updatedAt ?? 0) >= (rootEntry.updatedAt ?? 0)) {
+      merged[pid] = subEntry;
+    }
+  }
+  return merged;
+}
 
 export function cancelReconnectRetryTimer(options?: { resetAttempts?: boolean }): void {
   if (reconnectRetryTimer !== null) {
@@ -430,6 +457,17 @@ function teardownSubscriptions(
     unsubscribeRoom();
     unsubscribeRoom = null;
   }
+  if (unsubscribePlayers) {
+    unsubscribePlayers();
+    unsubscribePlayers = null;
+  }
+  if (unsubscribeIntents) {
+    unsubscribeIntents();
+    unsubscribeIntents = null;
+  }
+  subcollectionPlayersById = {};
+  hasReceivedSubcollectionPlayers = false;
+  processingIntentIds.clear();
   listenerAttachedWithAuth = false;
   if (!options?.keepLocalStoreSubscription && unsubscribeLocalStore) {
     unsubscribeLocalStore();
@@ -577,7 +615,14 @@ function attachRoomListeners(
         cancelReconnectRetryTimer({ resetAttempts: true });
       }
 
-      const remoteDoc = event.data;
+      const mergedPlayers = mergePlayerMaps(
+        event.data.players,
+        subcollectionPlayersById,
+      );
+      const remoteDoc: RoomDocument = {
+        ...event.data,
+        players: mergedPlayers,
+      };
       const playerId = currentState.playerId;
       const remoteSelf = remoteDoc.players?.[playerId];
 
@@ -585,7 +630,8 @@ function attachRoomListeners(
         !remoteSelf &&
         playerId !== remoteDoc.hostId &&
         !event.fromCache &&
-        currentState.isOnline
+        currentState.isOnline &&
+        (hasReceivedSubcollectionPlayers || currentState.hasHydratedRemoteSelf)
       ) {
         teardownSubscriptions(set);
         useGameStore.getState().exitLiveSession();
@@ -703,6 +749,52 @@ function attachRoomListeners(
       });
 
       if (
+        authoritativeRole === 'master' &&
+        !unsubscribeIntents &&
+        !event.fromCache
+      ) {
+        unsubscribeIntents = subscribeToRoomIntents(
+          roomCode,
+          (pendingIntents: RoomIntentDocument[]) => {
+            if (listenerSeq !== connectionSeq) return;
+            void (async () => {
+              for (const intent of pendingIntents) {
+                if (listenerSeq !== connectionSeq) return;
+                if (processingIntentIds.has(intent.id)) continue;
+                const latestDoc = get().roomDoc;
+                if (!latestDoc || get().role !== 'master') continue;
+                processingIntentIds.add(intent.id);
+                try {
+                  await validateAndApplyRoomIntent(roomCode, intent, latestDoc);
+                } finally {
+                  processingIntentIds.delete(intent.id);
+                }
+              }
+            })();
+          },
+          () => {
+            // Transient intent listener errors are non-fatal for the room session
+          },
+        );
+      }
+
+      if (
+        authoritativeRole === 'master' &&
+        hasReceivedSubcollectionPlayers &&
+        hasMigratedLegacyPlayersForSeq !== listenerSeq &&
+        !event.fromCache
+      ) {
+        hasMigratedLegacyPlayersForSeq = listenerSeq;
+        void migrateLegacyRoomPlayersToSubcollection(
+          roomCode,
+          event.data.players ?? {},
+          new Set(Object.keys(subcollectionPlayersById)),
+        ).catch(() => {
+          // Best-effort legacy migration; will retry on next reconnect
+        });
+      }
+
+      if (
         !event.fromCache &&
         currentState.isOnline &&
         nextHasHydratedRemoteSelf &&
@@ -746,6 +838,73 @@ function attachRoomListeners(
       if (get().isOnline && get().roomCode === roomCode) {
         scheduleReconnectRetry(roomCode, listenerSeq, set, get);
       }
+    },
+  );
+
+  // Subcollection /rooms/{roomCode}/players listener (UID-isolated player docs)
+  unsubscribePlayers = subscribeToRoomPlayers(
+    roomCode,
+    (playersEvent) => {
+      if (listenerSeq !== connectionSeq) return;
+      subcollectionPlayersById = playersEvent.players;
+      hasReceivedSubcollectionPlayers = true;
+
+      const currentState = get();
+      const currentDoc = currentState.roomDoc;
+      if (!currentDoc) return;
+
+      const mergedPlayers = mergePlayerMaps(
+        currentDoc.players,
+        playersEvent.players,
+      );
+      const nextDoc: RoomDocument = {
+        ...currentDoc,
+        players: mergedPlayers,
+      };
+
+      const playerId = currentState.playerId;
+      const remoteSelf = playersEvent.players[playerId];
+      if (remoteSelf && currentState.hasHydratedRemoteSelf && remoteSelf.lastPatchId) {
+        if (pendingPatchIds.has(remoteSelf.lastPatchId)) {
+          lastAppliedRemotePatchId = remoteSelf.lastPatchId;
+          if (!playersEvent.hasPendingWrites && !playersEvent.fromCache) {
+            for (const id of pendingPatchIds) {
+              pendingPatchIds.delete(id);
+              if (id === remoteSelf.lastPatchId) break;
+            }
+          }
+        } else if (remoteSelf.lastPatchId !== lastAppliedRemotePatchId) {
+          lastAppliedRemotePatchId = remoteSelf.lastPatchId;
+          if (hasPendingOrInFlightLocalSync()) {
+            applyRemotePlayerSnapshotToGameStore(
+              remoteSelf,
+              getProtectedLocalFields(),
+            );
+          } else {
+            applyRemotePlayerSnapshotToGameStore(remoteSelf);
+          }
+        }
+      }
+
+      set({ roomDoc: nextDoc });
+
+      if (
+        currentState.role === 'master' &&
+        hasMigratedLegacyPlayersForSeq !== listenerSeq &&
+        !playersEvent.fromCache
+      ) {
+        hasMigratedLegacyPlayersForSeq = listenerSeq;
+        void migrateLegacyRoomPlayersToSubcollection(
+          roomCode,
+          currentDoc.players ?? {},
+          new Set(playersEvent.playerIds),
+        ).catch(() => {
+          // Best-effort legacy migration
+        });
+      }
+    },
+    () => {
+      // Subcollection errors are surfaced via main room listener / write ops
     },
   );
 
@@ -1757,6 +1916,86 @@ export function createLiveRoomRuntimeActions(
             ? rawFn
             : (p: PokemonInstance) =>
                 restrictToBattleSafePokemonFields(p, rawFn(p));
+          if (current.role !== 'master') {
+            if (isOwnedTarget) {
+              const colonIdx = refId.indexOf(':');
+              const instanceId =
+                colonIdx >= 0 ? refId.slice(colonIdx + 1) : refId;
+              await updateOwnPlayerEntryTransaction(
+                roomCode,
+                current.playerId,
+                (player) => {
+                  const idx = (player.team ?? []).findIndex(
+                    (p) => p.instanceId === instanceId,
+                  );
+                  if (idx < 0) return { nextPlayer: null, result: false };
+                  const nextTeam = player.team.map((p, i) =>
+                    i === idx ? fn(p) : p,
+                  );
+                  return {
+                    nextPlayer: {
+                      ...player,
+                      team: nextTeam,
+                      updatedAt: Date.now(),
+                      lastPatchId: patchId,
+                    },
+                    result: true,
+                  };
+                },
+              );
+              return;
+            }
+            const currentTarget =
+              typeof updater === 'function'
+                ? (() => {
+                    const doc = get().roomDoc;
+                    if (!doc) return null;
+                    if (refId.startsWith('wild:')) {
+                      const wid = refId.slice(5);
+                      return (
+                        (doc.wildRoster ?? []).find(
+                          (w) => w.instanceId === wid,
+                        ) ?? null
+                      );
+                    }
+                    if (refId.startsWith('npc:')) {
+                      const [, npcId, instId] = refId.split(':');
+                      const npc = (doc.npcRoster ?? []).find(
+                        (n) => n.id === npcId,
+                      );
+                      return (
+                        npc?.team.find((m) => m.instanceId === instId) ?? null
+                      );
+                    }
+                    const [pid, instId] = refId.split(':');
+                    return (
+                      doc.players?.[pid]?.team?.find(
+                        (m) => m.instanceId === instId,
+                      ) ?? null
+                    );
+                  })()
+                : null;
+            const computedPatch: Partial<PokemonInstance> =
+              typeof updater === 'function'
+                ? currentTarget
+                  ? restrictToBattleSafePokemonFields(
+                      currentTarget,
+                      rawFn(currentTarget),
+                    )
+                  : {}
+                : updater;
+            const res = await submitRoomIntent(roomCode, {
+              kind: 'arena_patch_pokemon',
+              playerId: current.playerId,
+              payload: { refId, patch: computedPatch, patchId },
+            });
+            if (!res.ok) {
+              throw new Error(
+                res.reason ?? 'Impossibile inviare modifica Pokémon.',
+              );
+            }
+            return;
+          }
           await patchRoomPokemonTransaction(roomCode, refId, fn, patchId);
         });
       },
@@ -1773,6 +2012,18 @@ export function createLiveRoomRuntimeActions(
             set({ errorMessage: OWNERSHIP_ONLY_ERROR });
             return false;
           }
+          return runRoomMutation(get, set, async (roomCode) => {
+            const res = await submitRoomIntent(roomCode, {
+              kind: 'arena_set_attacker',
+              playerId: state.playerId,
+              payload: { refId },
+            });
+            if (!res.ok) {
+              throw new Error(
+                res.reason ?? 'Impossibile impostare l’attaccante.',
+              );
+            }
+          });
         }
         return runRoomMutation(get, set, async (roomCode) => {
           await updateRoomFieldsTransaction(roomCode, {
@@ -1804,6 +2055,18 @@ export function createLiveRoomRuntimeActions(
             set({ errorMessage: OWNERSHIP_ONLY_ERROR });
             return false;
           }
+          return runRoomMutation(get, set, async (roomCode) => {
+            const res = await submitRoomIntent(roomCode, {
+              kind: 'arena_set_defender',
+              playerId: state.playerId,
+              payload: { refId },
+            });
+            if (!res.ok) {
+              throw new Error(
+                res.reason ?? 'Impossibile impostare il difensore.',
+              );
+            }
+          });
         }
         return runRoomMutation(get, set, async (roomCode) => {
           await updateRoomFieldsTransaction(roomCode, {
@@ -1833,8 +2096,20 @@ export function createLiveRoomRuntimeActions(
       },
 
       setRoomActionNumber: async (side, actionNum) => {
+        const state = get();
         await runRoomMutation(get, set, async (roomCode) => {
           const clamped = Math.min(5, Math.max(1, actionNum));
+          if (state.role !== 'master') {
+            const res = await submitRoomIntent(roomCode, {
+              kind: 'arena_set_action_number',
+              playerId: state.playerId,
+              payload: { side, actionNum: clamped },
+            });
+            if (!res.ok) {
+              throw new Error(res.reason ?? 'Impossibile aggiornare l’azione.');
+            }
+            return;
+          }
           const key =
             side === 'attacker'
               ? 'arena.attackerActionNumber'
@@ -1869,6 +2144,24 @@ export function createLiveRoomRuntimeActions(
         const state = get();
         if (!state.roomCode) {
           return { changed: false, netValue: 0, buff: 0, debuff: 0 };
+        }
+        if (state.role !== 'master') {
+          try {
+            const res = await submitRoomIntent(state.roomCode, {
+              kind: 'arena_apply_move_stat_change',
+              playerId: state.playerId,
+              payload: { side, key, delta },
+            });
+            if (!res.ok) {
+              set({ errorMessage: res.reason ?? 'Errore invio modifica stat.' });
+              return { changed: false, netValue: 0, buff: 0, debuff: 0 };
+            }
+            if (get().errorMessage) set({ errorMessage: null });
+            return { changed: true, netValue: delta, buff: Math.max(0, delta), debuff: Math.max(0, -delta) };
+          } catch (err) {
+            set({ errorMessage: formatFirestoreError(err) });
+            return { changed: false, netValue: 0, buff: 0, debuff: 0 };
+          }
         }
         try {
           const res = await applyRoomMoveStatChangeTransaction(
@@ -1979,6 +2272,24 @@ export function createLiveRoomRuntimeActions(
           set({ errorMessage: OWNERSHIP_ONLY_ERROR });
           return null;
         }
+        if (state.role !== 'master') {
+          try {
+            const res = await submitRoomIntent(state.roomCode, {
+              kind: 'arena_adjust_combatant_actions',
+              playerId: state.playerId,
+              payload: { refId, options },
+            });
+            if (!res.ok) {
+              set({ errorMessage: res.reason ?? 'Errore invio azioni.' });
+              return null;
+            }
+            if (get().errorMessage) set({ errorMessage: null });
+            return state.roomDoc?.arena?.turnTracker ?? null;
+          } catch (err) {
+            set({ errorMessage: formatFirestoreError(err) });
+            return null;
+          }
+        }
         try {
           const next = await adjustRoomCombatantActionCountTransaction(
             state.roomCode,
@@ -1996,7 +2307,19 @@ export function createLiveRoomRuntimeActions(
       },
 
       setRoomPendingReaction: async (prompt, logEntry) => {
+        const state = get();
         await runRoomMutation(get, set, async (roomCode) => {
+          if (state.role !== 'master') {
+            const res = await submitRoomIntent(roomCode, {
+              kind: 'arena_set_pending_reaction',
+              playerId: state.playerId,
+              payload: { prompt, logEntry },
+            });
+            if (!res.ok) {
+              throw new Error(res.reason ?? 'Errore invio reazione.');
+            }
+            return;
+          }
           await setRoomPendingReactionTransaction(roomCode, prompt, logEntry);
         });
       },
@@ -2012,6 +2335,22 @@ export function createLiveRoomRuntimeActions(
           const prompt = queue.find((p) => p.id === reactionId);
           if (!canPlayerResolvePendingReactionPrompt(state, prompt)) {
             set({ errorMessage: OWNERSHIP_ONLY_ERROR });
+            return null;
+          }
+          try {
+            const res = await submitRoomIntent(state.roomCode, {
+              kind: 'arena_resolve_pending_reaction',
+              playerId: state.playerId,
+              payload: { reactionId, resolution },
+            });
+            if (!res.ok) {
+              set({ errorMessage: res.reason ?? 'Errore risoluzione reazione.' });
+              return null;
+            }
+            if (get().errorMessage) set({ errorMessage: null });
+            return state.roomDoc?.arena?.pendingReaction ?? null;
+          } catch (err) {
+            set({ errorMessage: formatFirestoreError(err) });
             return null;
           }
         }
@@ -2034,6 +2373,24 @@ export function createLiveRoomRuntimeActions(
       setRoomPendingReactions: async (prompts, logEntry) => {
         const state = get();
         if (!state.roomCode) return null;
+        if (state.role !== 'master') {
+          try {
+            const res = await submitRoomIntent(state.roomCode, {
+              kind: 'arena_set_pending_reactions',
+              playerId: state.playerId,
+              payload: { prompts, logEntry },
+            });
+            if (!res.ok) {
+              set({ errorMessage: res.reason ?? 'Errore invio coda reazioni.' });
+              return null;
+            }
+            if (get().errorMessage) set({ errorMessage: null });
+            return state.roomDoc?.arena ?? null;
+          } catch (err) {
+            set({ errorMessage: formatFirestoreError(err) });
+            return null;
+          }
+        }
         try {
           const res = await setRoomPendingReactionsTransaction(
             state.roomCode,
@@ -2069,6 +2426,26 @@ export function createLiveRoomRuntimeActions(
           });
           if (!canPlayerResolvePendingReactionPrompt(state, prompt)) {
             set({ errorMessage: OWNERSHIP_ONLY_ERROR });
+            return null;
+          }
+          try {
+            const res = await submitRoomIntent(state.roomCode, {
+              kind: 'arena_resolve_pending_reaction_by_id',
+              playerId: state.playerId,
+              payload: { resolution },
+            });
+            if (!res.ok) {
+              set({ errorMessage: res.reason ?? 'Errore risoluzione reazione.' });
+              return null;
+            }
+            if (get().errorMessage) set({ errorMessage: null });
+            return {
+              updated: true,
+              prompt: prompt ?? null,
+              actionIncremented: false,
+            };
+          } catch (err) {
+            set({ errorMessage: formatFirestoreError(err) });
             return null;
           }
         }
@@ -2126,6 +2503,29 @@ export function createLiveRoomRuntimeActions(
         const flushRes = await flushPendingLocalSync(get, set);
         if (!flushRes.ok) return null;
         const patchId = generatePatchId();
+        if (state.role !== 'master') {
+          try {
+            const res = await submitRoomIntent(state.roomCode, {
+              kind: 'arena_commit_multi_target_hit',
+              playerId: state.playerId,
+              payload: { payload, patchId },
+            });
+            if (!res.ok) {
+              set({ errorMessage: res.reason ?? 'Errore invio colpo multi-bersaglio.' });
+              return null;
+            }
+            if (get().errorMessage) set({ errorMessage: null });
+            return state.roomDoc?.arena
+              ? {
+                  nextArena: state.roomDoc.arena,
+                  updatedTargets: [],
+                }
+              : null;
+          } catch (err) {
+            set({ errorMessage: formatFirestoreError(err) });
+            return null;
+          }
+        }
         try {
           const res = await commitRoomMultiTargetCombatHitTransaction(
             state.roomCode,
@@ -2146,6 +2546,29 @@ export function createLiveRoomRuntimeActions(
         const flushRes = await flushPendingLocalSync(get, set);
         if (!flushRes.ok) return null;
         const patchId = generatePatchId();
+        if (state.role !== 'master') {
+          try {
+            const res = await submitRoomIntent(state.roomCode, {
+              kind: 'arena_deploy_multi_ko_replacements',
+              playerId: state.playerId,
+              payload: { payload, patchId },
+            });
+            if (!res.ok) {
+              set({ errorMessage: res.reason ?? 'Errore invio sostituzioni KO.' });
+              return null;
+            }
+            if (get().errorMessage) set({ errorMessage: null });
+            return state.roomDoc?.arena
+              ? {
+                  nextArena: state.roomDoc.arena,
+                  updatedPokemons: [],
+                }
+              : null;
+          } catch (err) {
+            set({ errorMessage: formatFirestoreError(err) });
+            return null;
+          }
+        }
         try {
           const res = await deployRoomMultiKoReplacementsTransaction(
             state.roomCode,
@@ -2166,6 +2589,29 @@ export function createLiveRoomRuntimeActions(
         const flushRes = await flushPendingLocalSync(get, set);
         if (!flushRes.ok) return null;
         const patchId = generatePatchId();
+        if (state.role !== 'master') {
+          try {
+            const res = await submitRoomIntent(state.roomCode, {
+              kind: 'arena_commit_combat_hit',
+              playerId: state.playerId,
+              payload: { payload, patchId },
+            });
+            if (!res.ok) {
+              set({ errorMessage: res.reason ?? 'Errore invio risoluzione colpo.' });
+              return null;
+            }
+            if (get().errorMessage) set({ errorMessage: null });
+            return state.roomDoc?.arena
+              ? {
+                  nextArena: state.roomDoc.arena,
+                  nextWeather: state.roomDoc.weather ?? 'none',
+                }
+              : null;
+          } catch (err) {
+            set({ errorMessage: formatFirestoreError(err) });
+            return null;
+          }
+        }
         try {
           const res = await commitRoomCombatHitResolutionTransaction(
             state.roomCode,
@@ -2185,6 +2631,24 @@ export function createLiveRoomRuntimeActions(
       enqueueRoomEntryAbilityPrompts: async (prompts) => {
         const state = get();
         if (!state.roomCode) return [];
+        if (state.role !== 'master') {
+          try {
+            const res = await submitRoomIntent(state.roomCode, {
+              kind: 'arena_enqueue_entry_ability_prompts',
+              playerId: state.playerId,
+              payload: { prompts },
+            });
+            if (!res.ok) {
+              set({ errorMessage: res.reason ?? 'Errore invio prompt abilità.' });
+              return [];
+            }
+            if (get().errorMessage) set({ errorMessage: null });
+            return Array.isArray(prompts) ? [...prompts] : [prompts];
+          } catch (err) {
+            set({ errorMessage: formatFirestoreError(err) });
+            return [];
+          }
+        }
         try {
           const res = await enqueueRoomEntryAbilityPromptsTransaction(
             state.roomCode,
@@ -2321,6 +2785,17 @@ export function createLiveRoomRuntimeActions(
           return;
         }
         await runRoomMutation(get, set, async (roomCode) => {
+          if (state.role !== 'master') {
+            const res = await submitRoomIntent(roomCode, {
+              kind: 'arena_update_battlefield',
+              playerId: state.playerId,
+              payload: { patch },
+            });
+            if (!res.ok) {
+              throw new Error(res.reason ?? 'Errore aggiornamento campo.');
+            }
+            return;
+          }
           await updateRoomBattlefieldTransaction(roomCode, patch);
         });
       },
@@ -2357,6 +2832,25 @@ export function createLiveRoomRuntimeActions(
         await runRoomMutation(get, set, async (roomCode) => {
           const actorName =
             useGameStore.getState().trainer.name.trim() || 'Allenatore';
+          if (state.role !== 'master') {
+            const res = await submitRoomIntent(roomCode, {
+              kind: 'live_battle_patch',
+              playerId: state.playerId,
+              payload: {
+                patch: {
+                  ...patch,
+                  lastActorName:
+                    patch.lastActorName !== undefined
+                      ? patch.lastActorName
+                      : actorName,
+                },
+              },
+            });
+            if (!res.ok) {
+              throw new Error(res.reason ?? 'Errore invio stato battaglia.');
+            }
+            return;
+          }
           const payload: Record<string, unknown> = {
             'liveBattle.updatedAt': Date.now(),
             'liveBattle.lastActorName':
@@ -2373,7 +2867,19 @@ export function createLiveRoomRuntimeActions(
       },
 
       appendRoomLog: async (kind, text) => {
+        const state = get();
         return runRoomMutation(get, set, async (roomCode) => {
+          if (state.role !== 'master') {
+            const res = await submitRoomIntent(roomCode, {
+              kind: 'arena_append_log',
+              playerId: state.playerId,
+              payload: { kind, text },
+            });
+            if (!res.ok) {
+              throw new Error(res.reason ?? 'Errore invio log.');
+            }
+            return;
+          }
           await appendRoomCombatLogTransaction(roomCode, kind, text);
         });
       },
@@ -2389,13 +2895,30 @@ export function createLiveRoomRuntimeActions(
       },
 
       completeRoomMasterRequest: async (outcome) => {
-        const { playerId, roomDoc } = get();
+        const { playerId, roomDoc, role } = get();
         const request = normalizeMasterRequest(roomDoc?.masterRequest);
         if (!request) return;
         const name =
           roomDoc?.players?.[playerId]?.trainerName ??
           useGameStore.getState().trainer.name;
         await runRoomMutation(get, set, async (roomCode) => {
+          if (role !== 'master') {
+            const res = await submitRoomIntent(roomCode, {
+              kind: 'master_request_complete',
+              playerId,
+              payload: {
+                requestId: request.id,
+                trainerName: name,
+                outcome,
+              },
+            });
+            if (!res.ok) {
+              throw new Error(
+                res.reason ?? 'Errore invio risposta alla richiesta Master.',
+              );
+            }
+            return;
+          }
           await completeRoomMasterRequestTransaction(
             roomCode,
             request.id,
@@ -2475,6 +2998,29 @@ export function createLiveRoomRuntimeActions(
               ok: false,
               reason: flushRes.errorMessage ?? LOCAL_SYNC_FLUSH_ERROR,
             };
+          }
+        }
+        if (state.role !== 'master') {
+          try {
+            const res = await submitRoomIntent(state.roomCode, {
+              kind: 'claim_captured_wild',
+              playerId: state.playerId,
+              payload: {
+                fallbackWildInstanceId: options?.fallbackWildInstanceId,
+                fallbackWildRefId: options?.fallbackWildRefId,
+              },
+            });
+            if (!res.ok) {
+              const msg = res.reason ?? 'Impossibile reclamare il Pokémon catturato.';
+              set({ errorMessage: msg });
+              return { ok: false, reason: msg };
+            }
+            if (get().errorMessage) set({ errorMessage: null });
+            return { ok: true };
+          } catch (err) {
+            const msg = formatFirestoreError(err);
+            set({ errorMessage: msg });
+            return { ok: false, reason: msg };
           }
         }
         try {
@@ -2910,6 +3456,26 @@ export function createLiveRoomRuntimeActions(
             };
           }
         }
+        if (state.role !== 'master') {
+          try {
+            const res = await submitRoomIntent(state.roomCode, {
+              kind: 'transfer_item',
+              playerId: state.playerId,
+              payload: { toPlayerId, itemId, qty },
+            });
+            if (!res.ok) {
+              const msg = res.reason ?? 'Impossibile inviare lo scambio oggetto.';
+              set({ errorMessage: msg });
+              return { ok: false, errorIt: msg };
+            }
+            if (get().errorMessage) set({ errorMessage: null });
+            return { ok: true };
+          } catch (err) {
+            const msg = formatFirestoreError(err);
+            set({ errorMessage: msg });
+            return { ok: false, errorIt: msg };
+          }
+        }
         try {
           const res = await transferRoomItemTransaction(
             state.roomCode,
@@ -2944,6 +3510,27 @@ export function createLiveRoomRuntimeActions(
               ok: false,
               errorIt: flushRes.errorMessage ?? LOCAL_SYNC_FLUSH_ERROR,
             };
+          }
+        }
+        if (state.role !== 'master') {
+          try {
+            const res = await submitRoomIntent(state.roomCode, {
+              kind: 'transfer_money',
+              playerId: state.playerId,
+              payload: { toPlayerId, amount },
+            });
+            if (!res.ok) {
+              const msg =
+                res.reason ?? 'Impossibile inviare il trasferimento Pokédollari.';
+              set({ errorMessage: msg });
+              return { ok: false, errorIt: msg };
+            }
+            if (get().errorMessage) set({ errorMessage: null });
+            return { ok: true };
+          } catch (err) {
+            const msg = formatFirestoreError(err);
+            set({ errorMessage: msg });
+            return { ok: false, errorIt: msg };
           }
         }
         try {
@@ -3189,6 +3776,24 @@ export function createLiveRoomRuntimeActions(
         const flushRes = await flushPendingLocalSync(get, set);
         if (!flushRes.ok) return false;
         const patchId = generatePatchId();
+        if (state.role !== 'master') {
+          try {
+            const res = await submitRoomIntent(state.roomCode, {
+              kind: 'arena_baton_pass_switch',
+              playerId: state.playerId,
+              payload: { payload, patchId },
+            });
+            if (!res.ok) {
+              set({ errorMessage: res.reason ?? 'Errore invio Staffetta.' });
+              return false;
+            }
+            if (get().errorMessage) set({ errorMessage: null });
+            return true;
+          } catch (err) {
+            set({ errorMessage: formatFirestoreError(err) });
+            return false;
+          }
+        }
         try {
           const res = await applyRoomBatonPassSwitchTransaction(
             state.roomCode,
@@ -3209,6 +3814,24 @@ export function createLiveRoomRuntimeActions(
       recordRoomBallFetch: async (refId) => {
         const state = get();
         if (!state.roomCode) return false;
+        if (state.role !== 'master') {
+          try {
+            const res = await submitRoomIntent(state.roomCode, {
+              kind: 'arena_record_ball_fetch',
+              playerId: state.playerId,
+              payload: { refId },
+            });
+            if (!res.ok) {
+              set({ errorMessage: res.reason ?? 'Errore invio Ball Fetch.' });
+              return false;
+            }
+            if (get().errorMessage) set({ errorMessage: null });
+            return true;
+          } catch (err) {
+            set({ errorMessage: formatFirestoreError(err) });
+            return false;
+          }
+        }
         try {
           const res = await recordRoomBallFetchTransaction(state.roomCode, refId);
           if (res && get().errorMessage) {
@@ -3377,6 +4000,27 @@ export function createLiveRoomRuntimeActions(
         if (!state.roomCode) return null;
         if (!requirePlayerOwnership(state, set, contribution.playerId)) {
           return null;
+        }
+        if (state.role !== 'master') {
+          try {
+            const res = await submitRoomIntent(state.roomCode, {
+              kind: 'extended_check_contribution',
+              playerId: state.playerId,
+              payload: { contribution },
+            });
+            if (!res.ok) {
+              set({
+                errorMessage:
+                  res.reason ?? 'Errore invio contributo prova estesa.',
+              });
+              return null;
+            }
+            if (get().errorMessage) set({ errorMessage: null });
+            return state.roomDoc?.extendedCheck ?? null;
+          } catch (err) {
+            set({ errorMessage: formatFirestoreError(err) });
+            return null;
+          }
         }
         try {
           const res = await submitRoomExtendedCheckContributionTransaction(
@@ -3734,6 +4378,82 @@ export function createLiveRoomRuntimeActions(
         const flushRes = await flushPendingLocalSync(get, set);
         if (!flushRes.ok) return false;
 
+        if (state.role !== 'master') {
+          const currentDoc = get().roomDoc;
+          const currentMapState = normalizeRoomMapState(currentDoc?.mapState);
+          try {
+            if (scope.kind === 'player_token') {
+              const candidate = normalizeRoomMapState(
+                mutator(currentMapState, currentDoc!),
+              );
+              const validated = validateAndApplyPlayerTokenMutation(
+                currentMapState,
+                candidate,
+                scope.mapId,
+                scope.tokenId,
+                state.playerId,
+              );
+              if (!validated.ok) {
+                set({ errorMessage: validated.reason });
+                return false;
+              }
+              const nextScene = validated.nextState.maps.find(
+                (m) => m.id === scope.mapId,
+              );
+              const nextToken = nextScene?.tokens.find(
+                (t) => t.id === scope.tokenId,
+              );
+              if (!nextToken) {
+                set({ errorMessage: OWNERSHIP_ONLY_ERROR });
+                return false;
+              }
+              const res = await submitRoomIntent(state.roomCode, {
+                kind: 'map_token_patch',
+                playerId: state.playerId,
+                payload: {
+                  mapId: scope.mapId,
+                  tokenId: scope.tokenId,
+                  tokenPatch: nextToken,
+                },
+              });
+              if (!res.ok) {
+                set({ errorMessage: res.reason ?? 'Impossibile spostare il token.' });
+                return false;
+              }
+              if (get().errorMessage) set({ errorMessage: null });
+              return true;
+            }
+            if (scope.kind === 'ping') {
+              const candidate = mutator(currentMapState, currentDoc!);
+              const guarded = applyGuardedPlayerPingMutation(
+                currentMapState,
+                candidate,
+              );
+              const res = await submitRoomIntent(state.roomCode, {
+                kind: 'map_ping',
+                playerId: state.playerId,
+                payload: { ping: guarded.ping ?? null },
+              });
+              if (!res.ok) {
+                set({ errorMessage: res.reason ?? 'Impossibile inviare il ping.' });
+                return false;
+              }
+              if (get().errorMessage) set({ errorMessage: null });
+              return true;
+            }
+            set({ errorMessage: MASTER_ONLY_ERROR });
+            return false;
+          } catch (err) {
+            set({
+              errorMessage:
+                err instanceof MapMutationGuardError
+                  ? err.message
+                  : formatFirestoreError(err),
+            });
+            return false;
+          }
+        }
+
         const guardedMutator = (
           prev: RoomMapState,
           doc: RoomDocument,
@@ -3832,6 +4552,28 @@ export function createLiveRoomRuntimeActions(
             set({ errorMessage: OWNERSHIP_ONLY_ERROR });
             return { ok: false, contest: null, errorIt: OWNERSHIP_ONLY_ERROR };
           }
+          try {
+            const res = await submitRoomIntent(state.roomCode, {
+              kind: 'contest_intro',
+              playerId: state.playerId,
+              payload: {
+                participantId,
+                bonusDice,
+                advancePhaseWhenAllDone,
+              },
+            });
+            if (!res.ok) {
+              const msg = res.reason ?? 'Errore nel tiro di Introduzione.';
+              set({ errorMessage: msg });
+              return { ok: false, contest: state.roomDoc?.activeContest ?? null, errorIt: msg };
+            }
+            if (get().errorMessage) set({ errorMessage: null });
+            return { ok: true, contest: state.roomDoc?.activeContest ?? null };
+          } catch (err) {
+            const msg = formatFirestoreError(err);
+            set({ errorMessage: msg });
+            return { ok: false, contest: null, errorIt: msg };
+          }
         }
         try {
           const res = await rollRoomContestIntroTransaction(
@@ -3874,6 +4616,24 @@ export function createLiveRoomRuntimeActions(
           if (!target || target.ownerPlayerId !== state.playerId) {
             set({ errorMessage: OWNERSHIP_ONLY_ERROR });
             return { ok: false, contest: null, errorIt: OWNERSHIP_ONLY_ERROR };
+          }
+          try {
+            const res = await submitRoomIntent(state.roomCode, {
+              kind: 'contest_appeal',
+              playerId: state.playerId,
+              payload: { input },
+            });
+            if (!res.ok) {
+              const msg = res.reason ?? 'Errore durante l’esibizione.';
+              set({ errorMessage: msg });
+              return { ok: false, contest: state.roomDoc?.activeContest ?? null, errorIt: msg };
+            }
+            if (get().errorMessage) set({ errorMessage: null });
+            return { ok: true, contest: state.roomDoc?.activeContest ?? null };
+          } catch (err) {
+            const msg = formatFirestoreError(err);
+            set({ errorMessage: msg });
+            return { ok: false, contest: null, errorIt: msg };
           }
         }
         try {
