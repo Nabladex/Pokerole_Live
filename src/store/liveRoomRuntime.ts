@@ -158,6 +158,7 @@ import {
   applyRemotePlayerSnapshotToGameStore,
   isLocalSyncSuppressed,
   runWithSuppressedLocalSync,
+  useRoomStore,
   type RoomStoreState,
 } from './useRoomStore';
 
@@ -1288,6 +1289,28 @@ async function runMasterMapAction(
     });
     return false;
   }
+}
+
+export async function patchRoomMapFogCells(
+  mapId: string,
+  addKeys: readonly string[],
+  removeKeys: readonly string[],
+  fogEnabled?: boolean,
+): Promise<boolean> {
+  const get = useRoomStore.getState;
+  const set = useRoomStore.setState;
+  const state = get();
+  if (!state.roomCode) return false;
+  if (!requireMasterRole(state, set)) return false;
+  const flushRes = await flushPendingLocalSync(get, set);
+  if (!flushRes.ok) return false;
+  return runMasterMapAction(get, set, {
+    kind: 'patch_fog_cells',
+    mapId,
+    addKeys,
+    removeKeys,
+    fogEnabled,
+  });
 }
 
 function isPokemonOwnedByPlayer(

@@ -122,6 +122,7 @@ import {
   applyRemoveMapScene,
   applyRemoveMapToken,
   applySetActiveMap,
+  applyPatchFogCells,
   applySetFogCells,
   applySetFogEnabled,
   applyToggleFogCell,
@@ -3195,6 +3196,13 @@ export type RoomMapAction =
       mode: 'cover' | 'reveal';
     }
   | {
+      kind: 'patch_fog_cells';
+      mapId: string;
+      addKeys: readonly string[];
+      removeKeys: readonly string[];
+      fogEnabled?: boolean;
+    }
+  | {
       kind: 'set_fog_cells';
       mapId: string;
       fogCells: readonly string[];
@@ -3237,6 +3245,7 @@ function isMasterOnlyMapAction(action: RoomMapAction): boolean {
     case 'toggle_terrain_cell':
     case 'set_fog_enabled':
     case 'toggle_fog_cell':
+    case 'patch_fog_cells':
     case 'set_fog_cells':
     case 'upsert_hotspot':
     case 'remove_hotspot':
@@ -3285,6 +3294,16 @@ export function applyAuthorizedRoomMapAction(
         action.col,
         action.row,
         action.mode,
+        now,
+        actor,
+      );
+    case 'patch_fog_cells':
+      return applyPatchFogCells(
+        prev,
+        action.mapId,
+        action.addKeys,
+        action.removeKeys,
+        action.fogEnabled,
         now,
         actor,
       );

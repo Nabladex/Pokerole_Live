@@ -11,6 +11,7 @@ import {
   applyRemoveMapScene,
   applyRemoveMapToken,
   applySetActiveMap,
+  applyPatchFogCells,
   applySetFogCells,
   applySetFogEnabled,
   applyToggleFogCell,
@@ -37,6 +38,7 @@ import {
   isMapHotspotVisibleToViewer,
   isMapTokenVisibleToViewer,
   isPointCoveredByFog,
+  isPositionFogged,
   mergeSnapshotIntoRoomDoc,
   normalizeNpcRoster,
   normalizeRoomMapState,
@@ -50,6 +52,7 @@ import {
   type MapMutationActor,
   type RoomDocument,
 } from './index';
+import { applyAuthorizedRoomMapAction } from '../roomService';
 import { resolveTokenLiveSheet } from '../../components/map/tokenSheetResolver';
 import type { MapHotspot, MapToken, NpcTrainer, PokemonInstance, Trainer } from '../../types';
 
@@ -1380,5 +1383,135 @@ describe('roomHelpers/map', () => {
         .find((m) => m.id === mapId)
         ?.tokens.some((t) => t.id === 'tok-alice'),
     ).toBe(false);
+  });
+
+  it('checks fogged coordinates via isPositionFogged and respects fogEnabled', () => {
+    const baseScene = createDefaultRoomMapState(100).maps.find(
+      (m) => m.id === 'map_bosco_smeraldo',
+    )!;
+    // gridCols = 12, gridRows = 8 -> cell (0,0) is x in [0, 8.33), y in [0, 12.5)
+    const foggedScene = {
+      ...baseScene,
+      fogEnabled: true,
+      fogCells: ['0_0', '5_3'],
+    };
+
+    expect(isPositionFogged(foggedScene, 4, 6)).toBe(true);
+    expect(isPositionFogged(foggedScene, 45, 42)).toBe(true);
+    expect(isPositionFogged(foggedScene, 90, 90)).toBe(false);
+
+    // Explicit fogSet override works identically
+    const fogSet = new Set(foggedScene.fogCells);
+    expect(isPositionFogged(foggedScene, 4, 6, fogSet)).toBe(true);
+    expect(isPositionFogged(foggedScene, 90, 90, fogSet)).toBe(false);
+
+    // Returns false whenever fogEnabled is false even if fogCells is populated
+    const disabledScene = { ...foggedScene, fogEnabled: false };
+    expect(isPositionFogged(disabledScene, 4, 6)).toBe(false);
+    expect(isPositionFogged(disabledScene, 45, 42, fogSet)).toBe(false);
+  });
+
+  it('batches fog brush cell deltas via applyPatchFogCells without dropping cells and enforces master authorization', () => {
+    const mapId = 'map_bosco_smeraldo';
+    let state = createDefaultRoomMapState(100);
+
+    // Paint a 10-cell stroke in a single batched delta (with duplicates and an invalid key)
+    const strokeAdd = [
+      '0_0',
+      '1_0',
+      '2_0',
+      '3_0',
+      '4_0',
+      '5_0',
+      '6_0',
+      '7_0',
+      '8_0',
+      '9_0',
+      '2_0',
+      'invalid_key',
+    ];
+    state = applyPatchFogCells(state, mapId, strokeAdd, [], true, 110);
+    let scene = state.maps.find((m) => m.id === mapId)!;
+    expect(scene.fogEnabled).toBe(true);
+    expect(scene.fogCells).toHaveLength(10);
+    expect(scene.fogCells).toEqual([
+      '0_0',
+      '1_0',
+      '2_0',
+      '3_0',
+      '4_0',
+      '5_0',
+      '6_0',
+      '7_0',
+      '8_0',
+      '9_0',
+    ]);
+
+    // Second stroke merges against latest state without overwriting earlier painted cells
+    state = applyPatchFogCells(state, mapId, ['9_0', '10_0', '11_0'], [], undefined, 120);
+    scene = state.maps.find((m) => m.id === mapId)!;
+    expect(scene.fogEnabled).toBe(true);
+    expect(scene.fogCells).toHaveLength(12);
+    expect(scene.fogCells).toContain('0_0');
+    expect(scene.fogCells).toContain('11_0');
+
+    // Reveal stroke removes only the specified cells and preserves all others
+    state = applyPatchFogCells(state, mapId, [], ['1_0', '2_0', '3_0'], true, 130);
+    scene = state.maps.find((m) => m.id === mapId)!;
+    expect(scene.fogEnabled).toBe(true);
+    expect(scene.fogCells).toHaveLength(9);
+    expect(scene.fogCells).not.toContain('1_0');
+    expect(scene.fogCells).not.toContain('2_0');
+    expect(scene.fogCells).not.toContain('3_0');
+    expect(scene.fogCells).toContain('0_0');
+    expect(scene.fogCells).toContain('4_0');
+
+    // Empty delta with undefined fogEnabled is a no-op
+    expect(applyPatchFogCells(state, mapId, [], [], undefined, 140)).toBe(state);
+    // Unknown mapId is a no-op
+    expect(applyPatchFogCells(state, 'map_missing', ['0_1'], [], true, 141)).toBe(state);
+
+    // Master-only authorization enforced directly and through applyAuthorizedRoomMapAction
+    const playerActor: MapMutationActor = { role: 'player', playerId: 'plr_1' };
+    const masterActor: MapMutationActor = { role: 'master', playerId: 'mst_1' };
+
+    expect(() =>
+      applyPatchFogCells(state, mapId, [], [], undefined, 150, playerActor),
+    ).toThrow(MapAuthorizationError);
+    expect(() =>
+      applyAuthorizedRoomMapAction(
+        state,
+        { kind: 'patch_fog_cells', mapId, addKeys: ['0_2'], removeKeys: [], fogEnabled: true },
+        playerActor,
+        151,
+      ),
+    ).toThrow(MapAuthorizationError);
+
+    const viaAction = applyAuthorizedRoomMapAction(
+      state,
+      {
+        kind: 'patch_fog_cells',
+        mapId,
+        addKeys: ['0_2', '1_2'],
+        removeKeys: ['0_0'],
+        fogEnabled: true,
+      },
+      masterActor,
+      152,
+    );
+    const updatedScene = viaAction.maps.find((m) => m.id === mapId)!;
+    expect(updatedScene.fogCells).toContain('0_2');
+    expect(updatedScene.fogCells).toContain('1_2');
+    expect(updatedScene.fogCells).not.toContain('0_0');
+
+    const toggledOff = applyAuthorizedRoomMapAction(
+      viaAction,
+      { kind: 'set_fog_enabled', mapId, fogEnabled: false },
+      masterActor,
+      153,
+    );
+    const disabledScene = toggledOff.maps.find((m) => m.id === mapId)!;
+    expect(disabledScene.fogEnabled).toBe(false);
+    expect(disabledScene.fogCells).toEqual(updatedScene.fogCells);
   });
 });
