@@ -279,7 +279,10 @@ import {
   clearSwitchResetVolatiles,
   adjustInventory,
   getBallFetchPostBattleBall,
+  PROBLEMA_DI_STATO_IDS,
   resolveBallFetchRecovery,
+  resolveCaptureWorkflow,
+  rollTrainerCaptureThrow,
 } from './index';
 import {
   HELD_ITEM_EFFECTS,
@@ -17014,5 +17017,317 @@ describe('Corebook 3.0 Out-of-Combat & Evolution Alignment', () => {
     );
     expect(legacyVictory.isReady).toBe(true);
     expect(legacyVictory.warningsIt?.length).toBeGreaterThan(0);
+  });
+});
+
+describe('Pure Capture & Throw Orchestrators (Corebook v3.0 ITA)', () => {
+  it('PROBLEMA_DI_STATO_IDS excludes volatile conditions and grants +1 only for the 8 Status Ailments', () => {
+    const pidgey = createPokemonFromSpecies(
+      speciesMap.pidgey,
+      'standard',
+      movesMap,
+      { isWild: true },
+    );
+
+    // Volatile-only conditions (confusion, infatuation, disabled) grant 0 statusBonus
+    pidgey.statuses = [
+      { id: 'confusion', roundsElapsed: 0, treatmentSuccesses: 0 },
+      { id: 'infatuation', roundsElapsed: 0, treatmentSuccesses: 0 },
+      { id: 'disabled', roundsElapsed: 0, treatmentSuccesses: 0 },
+    ];
+    const volatileOnly = calculateCaptureParameters(
+      pidgey,
+      speciesMap.pidgey,
+      'poke-ball',
+    );
+    expect(volatileOnly.statusBonus).toBe(0);
+    expect(volatileOnly.bonusSuccesses).toBe(0);
+
+    // Each of the 8 Corebook v3.0 Status Ailments grants +1
+    const validAilments = [
+      'burn1',
+      'burn2',
+      'burn3',
+      'paralysis',
+      'poison',
+      'badlyPoisoned',
+      'sleep',
+      'frozen',
+    ] as const;
+    expect(PROBLEMA_DI_STATO_IDS.size).toBe(8);
+    for (const id of validAilments) {
+      expect(PROBLEMA_DI_STATO_IDS.has(id)).toBe(true);
+      pidgey.statuses = [{ id, roundsElapsed: 0, treatmentSuccesses: 0 }];
+      const res = calculateCaptureParameters(
+        pidgey,
+        speciesMap.pidgey,
+        'poke-ball',
+      );
+      expect(res.statusBonus).toBe(1);
+    }
+
+    // Mixed valid + volatile counts only the valid ailments
+    pidgey.statuses = [
+      { id: 'paralysis', roundsElapsed: 0, treatmentSuccesses: 0 },
+      { id: 'burn2', roundsElapsed: 0, treatmentSuccesses: 0 },
+      { id: 'infatuation', roundsElapsed: 0, treatmentSuccesses: 0 },
+      { id: 'disabled', roundsElapsed: 0, treatmentSuccesses: 0 },
+      { id: 'confusion', roundsElapsed: 0, treatmentSuccesses: 0 },
+    ];
+    const mixed = calculateCaptureParameters(
+      pidgey,
+      speciesMap.pidgey,
+      'poke-ball',
+    );
+    expect(mixed.statusBonus).toBe(2);
+  });
+
+  it('rollTrainerCaptureThrow applies rank bonus dice, Paralysis -2 Dex (Strength fallback), Pain Penalty, and Confusion via rollTrainerSkillCheck', () => {
+    // Master rank (+2 bonus dice) and Champion rank (+2 bonus dice)
+    const masterTrainer = normalizeTrainer({
+      name: 'Red',
+      rank: 'master',
+      dexterity: 4,
+      strength: 2,
+      vitality: 3,
+      throwSkill: 3,
+      skills: { throw: 3 },
+    });
+    // Pool = 4 (Dex) + 3 (Lancio) + 2 (Master) = 9 d6
+    const masterRes = rollTrainerCaptureThrow(
+      masterTrainer,
+      seqRng([6, 6, 5, 4, 1, 1, 1, 1, 1]),
+    );
+    expect(masterRes.attribute).toBe('dexterity');
+    expect(masterRes.skillCheck.rankBonusDice).toBe(2);
+    expect(masterRes.throwRoll).toEqual({
+      pool: 9,
+      dice: [6, 6, 5, 4, 1, 1, 1, 1, 1],
+      successes: 4,
+      throwerName: 'Red',
+    });
+    expect(masterRes.summaryText).toContain('Red');
+
+    const championTrainer = normalizeTrainer({
+      name: 'Cynthia',
+      rank: 'champion',
+      dexterity: 3,
+      strength: 4,
+      vitality: 3,
+      skills: { throw: 2 },
+    });
+    // Pool = 4 (Str) + 2 (Lancio) + 2 (Champion) = 8 d6
+    const championRes = rollTrainerCaptureThrow(
+      championTrainer,
+      seqRng([6, 5, 4, 1, 1, 1, 1, 1]),
+    );
+    expect(championRes.attribute).toBe('strength');
+    expect(championRes.skillCheck.rankBonusDice).toBe(2);
+    expect(championRes.throwRoll.pool).toBe(8);
+    expect(championRes.throwRoll.successes).toBe(3);
+
+    // Paralysis (-2 Dex) causes fallback to Strength when Strength > effDex
+    const paralyzedFallback = normalizeTrainer({
+      name: 'Brock',
+      rank: 'standard',
+      dexterity: 4,
+      strength: 3,
+      vitality: 3,
+      skills: { throw: 2 },
+      statuses: [{ id: 'paralysis', roundsElapsed: 0, treatmentSuccesses: 0 }],
+    });
+    // effDex = 4 - 2 = 2 < strength 3 => uses Strength (3) + throw (2) = 5 d6
+    const paraFallbackRes = rollTrainerCaptureThrow(
+      paralyzedFallback,
+      seqRng([6, 6, 1, 1, 1]),
+    );
+    expect(paraFallbackRes.attribute).toBe('strength');
+    expect(paraFallbackRes.throwRoll.pool).toBe(5);
+    expect(paraFallbackRes.throwRoll.successes).toBe(2);
+
+    // Paralysis (-2 Dex) stays on Dexterity when effDex >= Strength
+    const paralyzedStayDex = normalizeTrainer({
+      name: 'Misty',
+      rank: 'standard',
+      dexterity: 5,
+      strength: 2,
+      vitality: 3,
+      skills: { throw: 2 },
+      statuses: [{ id: 'paralysis', roundsElapsed: 0, treatmentSuccesses: 0 }],
+    });
+    // effDex = 5 - 2 = 3 >= strength 2 => uses Dexterity (3) + throw (2) = 5 d6
+    const paraStayRes = rollTrainerCaptureThrow(
+      paralyzedStayDex,
+      seqRng([6, 5, 4, 1, 1]),
+    );
+    expect(paraStayRes.attribute).toBe('dexterity');
+    expect(paraStayRes.throwRoll.pool).toBe(5);
+    expect(paraStayRes.throwRoll.successes).toBe(3);
+
+    // Pain Penalty (1 HP left => -3) + Confusion (standard tier 3 => -1) subtract from net successes
+    const injuredConfused = normalizeTrainer({
+      name: 'Ash',
+      rank: 'standard',
+      dexterity: 4,
+      strength: 2,
+      vitality: 2, // maxHp = 4 + 2 = 6; currentHp = 1 => -3 Pain Penalty
+      currentHp: 1,
+      skills: { throw: 2 },
+      statuses: [{ id: 'confusion', roundsElapsed: 0, treatmentSuccesses: 0 }],
+    });
+    // Pool = 4 + 2 = 6 d6; roll 5 raw successes - 3 pain - 1 confusion = 1 net success
+    const penalizedRes = rollTrainerCaptureThrow(
+      injuredConfused,
+      seqRng([6, 6, 5, 5, 4, 1]),
+    );
+    expect(penalizedRes.skillCheck.painPenalty).toBe(3);
+    expect(penalizedRes.skillCheck.confusionPenalty).toBe(1);
+    expect(penalizedRes.throwRoll.pool).toBe(6);
+    expect(penalizedRes.throwRoll.successes).toBe(1);
+    expect(penalizedRes.summaryText).toContain('Dolore');
+    expect(penalizedRes.summaryText).toContain('Confusione');
+  });
+
+  it('resolveCaptureWorkflow enforces Corebook v3.0 ball consumption and Raccattapalle rules across all outcomes', () => {
+    const baseTrainer = normalizeTrainer({
+      name: 'Ash',
+      rank: 'standard',
+      inventory: { 'poke-ball': 5, 'ultra-ball': 3, 'master-ball': 1 },
+    });
+    const yamper = createPokemonFromSpecies(
+      speciesMap.pikachu,
+      'standard',
+      movesMap,
+      { abilityId: 'raccattapalle' },
+    );
+    const activeAllies = [{ refId: 'ally-yamper', pokemon: yamper }];
+
+    // Pidgey at rookie rank requires 4 successes (poke-ball has 4 d6)
+    const wildPidgey = createPokemonFromSpecies(
+      speciesMap.pidgey,
+      'rookie',
+      movesMap,
+      { isWild: true },
+    );
+
+    // 1. Caught (shouldConsumeBall: true) => -1 ball, no Raccattapalle
+    const caughtRes = resolveCaptureWorkflow(
+      {
+        trainer: baseTrainer,
+        wildPokemon: wildPidgey,
+        species: speciesMap.pidgey,
+        ballId: 'poke-ball',
+        shouldConsumeBall: true,
+        activeAllies,
+      },
+      seqRng([6, 6, 5, 4]), // 4/4 successes -> caught
+    );
+    expect(caughtRes.captureResult.outcome).toBe('caught');
+    expect(caughtRes.ballConsumptionDelta).toBe(-1);
+    expect(caughtRes.netBallDelta).toBe(-1);
+    expect(caughtRes.inventoryChanged).toBe(true);
+    expect(getInventoryCount(caughtRes.updatedTrainer, 'poke-ball')).toBe(4);
+    expect(caughtRes.ballFetch.triggered).toBe(false);
+
+    // 2. Normal miss ('escaped', 2/4 successes, < 3 below required) => 0 ball change, NO Raccattapalle
+    const escapedRes = resolveCaptureWorkflow(
+      {
+        trainer: baseTrainer,
+        wildPokemon: wildPidgey,
+        species: speciesMap.pidgey,
+        ballId: 'poke-ball',
+        shouldConsumeBall: true,
+        activeAllies,
+      },
+      seqRng([6, 5, 1, 1]), // 2/4 successes -> escaped
+    );
+    expect(escapedRes.captureResult.outcome).toBe('escaped');
+    expect(escapedRes.captureResult.ballDestroyed).toBe(false);
+    expect(escapedRes.ballConsumptionDelta).toBe(0);
+    expect(escapedRes.netBallDelta).toBe(0);
+    expect(escapedRes.inventoryChanged).toBe(false);
+    expect(getInventoryCount(escapedRes.updatedTrainer, 'poke-ball')).toBe(5);
+    expect(escapedRes.ballFetch.triggered).toBe(false);
+    expect(escapedRes.ballFetchNote).toBeNull();
+
+    // 3. Uncatchable target => 0 ball change, NO Raccattapalle
+    const uncatchableWild = {
+      ...wildPidgey,
+      specialWildTag: 'uncatchable' as const,
+    };
+    const uncatchableRes = resolveCaptureWorkflow({
+      trainer: baseTrainer,
+      wildPokemon: uncatchableWild,
+      species: speciesMap.pidgey,
+      ballId: 'master-ball',
+      shouldConsumeBall: true,
+      activeAllies,
+    });
+    expect(uncatchableRes.captureResult.parameters.uncatchable).toBe(true);
+    expect(uncatchableRes.captureResult.outcome).toBe('escaped');
+    expect(uncatchableRes.ballConsumptionDelta).toBe(0);
+    expect(uncatchableRes.netBallDelta).toBe(0);
+    expect(uncatchableRes.inventoryChanged).toBe(false);
+    expect(getInventoryCount(uncatchableRes.updatedTrainer, 'master-ball')).toBe(1);
+    expect(uncatchableRes.ballFetch.triggered).toBe(false);
+
+    // 4. Critical failure (1/4 successes, <= 4 - 3) WITHOUT Raccattapalle => -1 ball
+    const critNoFetch = resolveCaptureWorkflow(
+      {
+        trainer: baseTrainer,
+        wildPokemon: wildPidgey,
+        species: speciesMap.pidgey,
+        ballId: 'poke-ball',
+        shouldConsumeBall: true,
+        activeAllies: [],
+      },
+      seqRng([6, 1, 1, 1]), // 1/4 successes -> critical_failure
+    );
+    expect(critNoFetch.captureResult.outcome).toBe('critical_failure');
+    expect(critNoFetch.captureResult.ballDestroyed).toBe(true);
+    expect(critNoFetch.ballConsumptionDelta).toBe(-1);
+    expect(critNoFetch.netBallDelta).toBe(-1);
+    expect(critNoFetch.inventoryChanged).toBe(true);
+    expect(getInventoryCount(critNoFetch.updatedTrainer, 'poke-ball')).toBe(4);
+    expect(critNoFetch.ballFetch.triggered).toBe(false);
+
+    // 5. Critical failure WITH active conscious Raccattapalle ally => triggers & refunds (+1), net 0
+    const critWithFetch = resolveCaptureWorkflow(
+      {
+        trainer: baseTrainer,
+        wildPokemon: wildPidgey,
+        species: speciesMap.pidgey,
+        ballId: 'poke-ball',
+        shouldConsumeBall: true,
+        activeAllies,
+      },
+      seqRng([1, 1, 1, 1]), // 0/4 successes -> critical_failure
+    );
+    expect(critWithFetch.captureResult.outcome).toBe('critical_failure');
+    expect(critWithFetch.captureResult.ballDestroyed).toBe(true);
+    expect(critWithFetch.ballConsumptionDelta).toBe(-1);
+    expect(critWithFetch.ballFetch.triggered).toBe(true);
+    expect(critWithFetch.ballFetch.allyRefId).toBe('ally-yamper');
+    expect(critWithFetch.netBallDelta).toBe(0);
+    expect(critWithFetch.inventoryChanged).toBe(false);
+    expect(getInventoryCount(critWithFetch.updatedTrainer, 'poke-ball')).toBe(5);
+    expect(critWithFetch.ballFetchNote).toContain('Raccattapalle');
+
+    // 6. Master freePokeballs override (shouldConsumeBall: false) => 0 ball change on catch/crit
+    const freeCatch = resolveCaptureWorkflow(
+      {
+        trainer: baseTrainer,
+        wildPokemon: wildPidgey,
+        species: speciesMap.pidgey,
+        ballId: 'poke-ball',
+        shouldConsumeBall: false,
+        activeAllies,
+      },
+      seqRng([6, 6, 5, 4]),
+    );
+    expect(freeCatch.captureResult.outcome).toBe('caught');
+    expect(freeCatch.netBallDelta).toBe(0);
+    expect(freeCatch.inventoryChanged).toBe(false);
+    expect(getInventoryCount(freeCatch.updatedTrainer, 'poke-ball')).toBe(5);
   });
 });
