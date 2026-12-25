@@ -520,6 +520,12 @@ export function useArenaCombatResolution({
         });
         return;
       }
+      if (oorCheck.isVulnerableHit) {
+        logCombatEvent(
+          'attack',
+          `⚠️ Vulnerabilità! ${defender.nickname} (${defender.outOfRange.moveNameIt}) è vulnerabile a ${moveToUse.nameIt}: nessuna Reazione, ignora Ripari e Schermi, +2 Danni Extra.`,
+        );
+      }
     }
 
     let effectiveAttacker = baseAttacker;
