@@ -123,7 +123,7 @@ export function ArenaReactionsAndPivot({ ctx }: { ctx: MasterUiCtx }) {
                   <button
                     type="button"
                     onClick={handleClearParallelReactions}
-                    className="rounded-lg border border-[var(--pr-accent-sky)]/40 bg-[var(--pr-surface-inset)] px-2.5 py-1 text-[11px] font-semibold text-[var(--pr-accent-sky)] hover:bg-[var(--pr-accent-sky)]/20"
+                    className="pr-btn-compact rounded-lg border border-[var(--pr-accent-sky)]/40 bg-[var(--pr-surface-inset)] px-2.5 py-1 text-[11px] font-semibold text-[var(--pr-accent-sky)] hover:bg-[var(--pr-accent-sky)]/20"
                   >
                     Pulisci reazioni
                   </button>
@@ -153,7 +153,7 @@ export function ArenaReactionsAndPivot({ ctx }: { ctx: MasterUiCtx }) {
                         onClick={() =>
                           handleQuickResolveParallelReaction(pr, 'evasion')
                         }
-                        className="rounded-lg bg-[var(--pr-accent-sky)] px-2.5 py-1 text-[11px] font-bold text-[var(--pr-on-sky)] hover:opacity-90 disabled:opacity-40"
+                        className="pr-btn-compact rounded-lg bg-[var(--pr-accent-sky)] px-2.5 py-1 text-[11px] font-bold text-[var(--pr-on-sky)] hover:opacity-90 disabled:opacity-40"
                       >
                         Schiva
                       </button>
@@ -162,7 +162,7 @@ export function ArenaReactionsAndPivot({ ctx }: { ctx: MasterUiCtx }) {
                         onClick={() =>
                           handleQuickResolveParallelReaction(pr, 'shield')
                         }
-                        className="rounded-lg border border-[var(--pr-accent-violet)]/50 bg-[var(--pr-accent-violet)]/20 px-2.5 py-1 text-[11px] font-bold text-[var(--pr-accent-violet)] hover:bg-[var(--pr-accent-violet)]/30"
+                        className="pr-btn-compact rounded-lg border border-[var(--pr-accent-violet)]/50 bg-[var(--pr-accent-violet)]/20 px-2.5 py-1 text-[11px] font-bold text-[var(--pr-accent-violet)] hover:bg-[var(--pr-accent-violet)]/30"
                       >
                         Scudo
                       </button>
@@ -171,7 +171,7 @@ export function ArenaReactionsAndPivot({ ctx }: { ctx: MasterUiCtx }) {
                         onClick={() =>
                           handleQuickResolveParallelReaction(pr, 'take_hit')
                         }
-                        className="rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2.5 py-1 text-[11px] font-semibold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
+                        className="pr-btn-compact rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2.5 py-1 text-[11px] font-semibold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
                       >
                         Incassa
                       </button>
@@ -609,7 +609,7 @@ export function ArenaReactionsAndPivot({ ctx }: { ctx: MasterUiCtx }) {
           <button
             type="button"
             onClick={handleRollCombatDisobedience}
-            className="rounded-lg bg-[var(--pr-accent-gold)]/25 px-3 py-1 text-xs font-bold text-[var(--pr-accent-gold)] hover:bg-[var(--pr-accent-gold)]/35"
+            className="pr-btn-compact rounded-lg bg-[var(--pr-accent-gold)]/25 px-3 py-1 text-xs font-bold text-[var(--pr-accent-gold)] hover:bg-[var(--pr-accent-gold)]/35"
           >
             🎲 Tira Obbedienza
           </button>

@@ -185,7 +185,7 @@ export function TeamTab({ data }: TeamTabProps) {
                     setActiveSubTab('uova');
                     setEggsPanelOpen(true);
                   }}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/15 px-2.5 py-1 text-xs font-semibold text-[var(--pr-accent-gold)] transition-colors hover:bg-[var(--pr-accent-gold)]/25"
+                  className="pr-target-min inline-flex items-center gap-1.5 rounded-lg border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/15 px-2.5 py-1 text-xs font-semibold text-[var(--pr-accent-gold)] transition-colors hover:bg-[var(--pr-accent-gold)]/25"
                 >
                   <Sparkles className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                   <span>
@@ -211,7 +211,7 @@ export function TeamTab({ data }: TeamTabProps) {
                 type="button"
                 onClick={() => setCenterNotice(null)}
                 aria-label="Chiudi avviso Centro Pokémon"
-                className="rounded p-0.5 opacity-75 hover:opacity-100"
+                className="pr-btn-compact rounded p-0.5 opacity-75 hover:opacity-100"
               >
                 <X className="h-3.5 w-3.5" aria-hidden="true" />
               </button>

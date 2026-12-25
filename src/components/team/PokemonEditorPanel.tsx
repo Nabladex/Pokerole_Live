@@ -123,7 +123,7 @@ export function PokemonEditorPanel({ ctx, data }: PokemonEditorPanelProps) {
                   type="button"
                   onClick={() => setRankUpBanner(null)}
                   aria-label="Chiudi notifica Rank Up"
-                  className="rounded-md p-1 text-[var(--pr-text-muted)] hover:bg-[var(--pr-accent-emerald)]/15"
+                  className="pr-btn-compact rounded-md p-1 text-[var(--pr-text-muted)] hover:bg-[var(--pr-accent-emerald)]/15"
                 >
                   <X className="h-4 w-4" aria-hidden="true" />
                 </button>
@@ -237,7 +237,7 @@ export function PokemonEditorPanel({ ctx, data }: PokemonEditorPanelProps) {
             <div className="flex flex-wrap items-center gap-2">
               {nextRankConfig && (
                 <div className="flex flex-wrap items-center gap-2">
-                  <label className="inline-flex items-center gap-1.5 text-xs text-[var(--pr-text-muted)]">
+                  <label className="inline-flex min-h-6 cursor-pointer items-center gap-1.5 text-xs text-[var(--pr-text-muted)]">
                     <input
                       type="checkbox"
                       checked={spendTpOnRankUp}
@@ -442,7 +442,7 @@ export function PokemonEditorPanel({ ctx, data }: PokemonEditorPanelProps) {
                 type="button"
                 onClick={() => setProgressionNotice(null)}
                 aria-label="Chiudi notifica progressione"
-                className="rounded p-0.5 text-[var(--pr-accent-violet)] hover:bg-[var(--pr-accent-violet)]/20"
+                className="pr-btn-compact rounded p-0.5 text-[var(--pr-accent-violet)] hover:bg-[var(--pr-accent-violet)]/20"
               >
                 <X className="h-3.5 w-3.5" aria-hidden="true" />
               </button>

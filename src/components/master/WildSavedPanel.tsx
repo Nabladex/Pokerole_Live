@@ -133,7 +133,7 @@ export function WildSavedPanel({
                         type="button"
                         onClick={() => handleDeleteWild(wild.instanceId)}
                         aria-label={`Elimina ${wild.nickname}`}
-                        className="inline-flex items-center gap-1 rounded-lg border border-red-500/40 bg-red-500/10 px-2.5 py-1 text-xs font-semibold text-[var(--pr-accent-crimson-text)] hover:bg-red-500/20"
+                        className="pr-target-min inline-flex items-center gap-1 rounded-lg border border-red-500/40 bg-red-500/10 px-2.5 py-1 text-xs font-semibold text-[var(--pr-accent-crimson-text)] hover:bg-red-500/20"
                       >
                         <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                         <span>Elimina</span>

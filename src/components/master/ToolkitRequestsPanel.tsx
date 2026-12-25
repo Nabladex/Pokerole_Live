@@ -119,7 +119,7 @@ export function ToolkitRequestsPanel({
                       setReqSkill('alert');
                     }
                   }}
-                  className={`rounded-lg border px-2.5 py-1 text-xs font-semibold transition-colors ${
+                  className={`pr-btn-compact rounded-lg border px-2.5 py-1 text-xs font-semibold transition-colors ${
                     active
                       ? 'border-amber-400/60 bg-amber-500/20 text-[var(--pr-accent-gold)]'
                       : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)]'
@@ -158,7 +158,7 @@ export function ToolkitRequestsPanel({
               type="button"
               disabled={isActionBusy('master-req-clear')}
               onClick={() => void handleClearMasterRequest()}
-              className="inline-flex items-center gap-1 rounded-lg border border-red-400/45 bg-red-500/15 px-2.5 py-1 text-xs font-bold text-[var(--pr-accent-crimson-text)] hover:bg-red-500/25 disabled:opacity-50"
+              className="pr-target-min inline-flex items-center gap-1 rounded-lg border border-red-400/45 bg-red-500/15 px-2.5 py-1 text-xs font-bold text-[var(--pr-accent-crimson-text)] hover:bg-red-500/25 disabled:opacity-50"
             >
               <X className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Chiudi Richiesta</span>
@@ -175,7 +175,7 @@ export function ToolkitRequestsPanel({
                 type="button"
                 aria-pressed={reqTargetMode === 'all'}
                 onClick={() => setReqTargetMode('all')}
-                className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                className={`pr-btn-compact rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
                   reqTargetMode === 'all'
                     ? 'border-amber-400/60 bg-amber-500/20 text-[var(--pr-accent-gold)]'
                     : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)]'
@@ -194,7 +194,7 @@ export function ToolkitRequestsPanel({
                       type="button"
                       aria-pressed={selected}
                       onClick={() => toggleReqTarget(p.playerId)}
-                      className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-semibold transition-colors ${
+                      className={`pr-target-min inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-semibold transition-colors ${
                         selected
                           ? 'border-sky-400/60 bg-sky-500/20 text-[var(--pr-accent-sky)]'
                           : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)] hover:text-[var(--pr-text)]'
@@ -258,7 +258,7 @@ export function ToolkitRequestsPanel({
                       : {}),
                   });
                 }}
-                className="rounded-lg border border-amber-500/40 bg-amber-500/15 px-2.5 py-1 text-[11px] font-bold text-[var(--pr-accent-gold)] hover:bg-amber-500/25 disabled:opacity-50"
+                className="pr-btn-compact rounded-lg border border-amber-500/40 bg-amber-500/15 px-2.5 py-1 text-[11px] font-bold text-[var(--pr-accent-gold)] hover:bg-amber-500/25 disabled:opacity-50"
               >
                 {preset.label}
               </button>
@@ -312,7 +312,7 @@ export function ToolkitRequestsPanel({
               />
             </label>
 
-            <label className="inline-flex items-center gap-1.5 text-[11px] text-[var(--pr-text)]">
+            <label className="inline-flex min-h-6 cursor-pointer items-center gap-1.5 text-[11px] text-[var(--pr-text)]">
               <input
                 type="checkbox"
                 checked={reqOpposed}
@@ -416,7 +416,7 @@ export function ToolkitRequestsPanel({
                 aria-label="Oggetto suggerito opzionale"
                 value={reqItemId}
                 onChange={(e) => setReqItemId(e.target.value)}
-                className="max-w-[140px] rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-1.5 py-0.5 text-[11px] text-[var(--pr-text)]"
+                className="min-h-6 max-w-[140px] rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-1.5 py-0.5 text-[11px] text-[var(--pr-text)]"
               >
                 <option value="">Qualsiasi oggetto</option>
                 {data.items.map((it) => (

@@ -1111,7 +1111,7 @@ export function ContestView({ data }: { data: GameData | null }) {
                   type="button"
                   aria-label="Chiudi avviso"
                   onClick={() => setFeedback(null)}
-                  className="rounded p-0.5 transition-opacity hover:opacity-75"
+                  className="pr-btn-compact rounded p-0.5 transition-opacity hover:opacity-75"
                 >
                   <X className="h-3.5 w-3.5" aria-hidden="true" />
                 </button>
@@ -1418,7 +1418,7 @@ export function ContestView({ data }: { data: GameData | null }) {
                                 : `Aggiungi ${name} alla Gara`
                             }
                             onClick={() => toggleDraftCandidate(draftItem)}
-                            className="shrink-0 rounded-md border px-2 py-1 text-[11px] font-semibold transition-colors"
+                            className="pr-btn-compact shrink-0 rounded-md border px-2 py-1 text-[11px] font-semibold transition-colors"
                             style={
                               isAdded
                                 ? {
@@ -1932,7 +1932,7 @@ export function ContestView({ data }: { data: GameData | null }) {
                 type="button"
                 aria-label="Chiudi avviso"
                 onClick={() => setFeedback(null)}
-                className="rounded p-0.5 transition-opacity hover:opacity-75"
+                className="pr-btn-compact rounded p-0.5 transition-opacity hover:opacity-75"
               >
                 <X className="h-3.5 w-3.5" aria-hidden="true" />
               </button>

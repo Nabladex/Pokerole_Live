@@ -726,7 +726,7 @@ export function ShopBagDialog({
                     setExpenseAmount(preset.defaultCost);
                     setExpenseAmountDraft(String(preset.defaultCost));
                   }}
-                  className="rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-1 text-[11px] font-medium text-[var(--pr-text-muted)] transition-colors hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]"
+                  className="pr-btn-compact rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-1 text-[11px] font-medium text-[var(--pr-text-muted)] transition-colors hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]"
                 >
                   {preset.labelIt} (₽{preset.defaultCost})
                 </button>
@@ -850,7 +850,7 @@ export function ShopBagDialog({
                   type="button"
                   disabled={transferBusy || trainer.money < transferMoneyAmount}
                   onClick={() => void handleQuickMoneyTransfer()}
-                  className="shrink-0 rounded-lg border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/15 px-3 py-1 text-xs font-bold text-[var(--pr-accent-gold)] transition-colors hover:bg-[var(--pr-accent-gold)]/25 disabled:opacity-40"
+                  className="pr-btn-compact shrink-0 rounded-lg border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/15 px-3 py-1 text-xs font-bold text-[var(--pr-accent-gold)] transition-colors hover:bg-[var(--pr-accent-gold)]/25 disabled:opacity-40"
                 >
                   {transferBusy ? 'Invio...' : `Invia ₽${transferMoneyAmount}`}
                 </button>
@@ -905,7 +905,7 @@ export function ShopBagDialog({
                       transferItemQty
                   }
                   onClick={() => void handleQuickItemTransfer()}
-                  className="shrink-0 rounded-lg border border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-accent-emerald)]/15 px-2.5 py-1 text-xs font-bold text-[var(--pr-accent-emerald)] transition-colors hover:bg-[var(--pr-accent-emerald)]/25 disabled:opacity-40"
+                  className="pr-btn-compact shrink-0 rounded-lg border border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-accent-emerald)]/15 px-2.5 py-1 text-xs font-bold text-[var(--pr-accent-emerald)] transition-colors hover:bg-[var(--pr-accent-emerald)]/25 disabled:opacity-40"
                 >
                   {transferBusy ? 'Invio...' : `Invia ×${transferItemQty}`}
                 </button>
@@ -950,7 +950,7 @@ export function ShopBagDialog({
               type="button"
               onClick={() => setNotice(null)}
               aria-label="Chiudi notifica"
-              className="opacity-70 hover:opacity-100"
+              className="pr-btn-compact opacity-70 hover:opacity-100"
             >
               <X className="h-3.5 w-3.5" aria-hidden="true" />
             </button>
@@ -1233,7 +1233,7 @@ export function ShopBagDialog({
                       <button
                         type="button"
                         onClick={() => handleMasterGrant(item)}
-                        className="ml-auto inline-flex items-center gap-1 rounded-lg border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/15 px-2 py-1 text-[11px] font-semibold text-[var(--pr-accent-gold)] transition-colors hover:bg-[var(--pr-accent-gold)]/25"
+                        className="pr-target-min ml-auto inline-flex items-center gap-1 rounded-lg border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/15 px-2 py-1 text-[11px] font-semibold text-[var(--pr-accent-gold)] transition-colors hover:bg-[var(--pr-accent-gold)]/25"
                       >
                         <Plus className="h-3 w-3" aria-hidden="true" />
                         Master +1
@@ -1375,7 +1375,7 @@ export function ShopBagDialog({
                           onClick={() =>
                             handleRollCraftCheck(recipe.id, recipe.skillLabelIt)
                           }
-                          className="inline-flex items-center gap-1 rounded-lg border border-[var(--pr-accent-teal)]/50 bg-[var(--pr-accent-teal)]/15 px-2.5 py-1 text-[11px] font-semibold text-[var(--pr-accent-teal)] transition-colors hover:bg-[var(--pr-accent-teal)]/25"
+                          className="pr-target-min inline-flex items-center gap-1 rounded-lg border border-[var(--pr-accent-teal)]/50 bg-[var(--pr-accent-teal)]/15 px-2.5 py-1 text-[11px] font-semibold text-[var(--pr-accent-teal)] transition-colors hover:bg-[var(--pr-accent-teal)]/25"
                         >
                           <D6SuccessIcon size={13} />
                           Tira Prova

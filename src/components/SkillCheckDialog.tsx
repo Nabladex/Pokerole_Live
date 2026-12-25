@@ -1227,7 +1227,7 @@ export function SkillCheckDialog({
                   disabled={disabled}
                   aria-pressed={active}
                   onClick={() => setSide((s) => ({ ...s, source: tab.id }))}
-                  className={`rounded-md px-2 py-1 text-[11px] font-semibold transition-colors disabled:opacity-40 ${
+                  className={`pr-btn-compact rounded-md px-2 py-1 text-[11px] font-semibold transition-colors disabled:opacity-40 ${
                     active
                       ? 'bg-[var(--pr-accent-crimson)] text-[var(--pr-on-crimson)] shadow-sm'
                       : 'text-[var(--pr-text-muted)] hover:text-[var(--pr-text)]'
@@ -1965,7 +1965,7 @@ export function SkillCheckDialog({
                       setTrainerSkill(preset.skill);
                       setContextLabel(preset.label.split(' (')[0]);
                     }}
-                    className="rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-2 py-1 text-[11px] font-medium text-[var(--pr-text-muted)] transition-colors hover:border-[var(--pr-accent-gold)]/60 hover:text-[var(--pr-text)]"
+                    className="pr-btn-compact rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-2 py-1 text-[11px] font-medium text-[var(--pr-text-muted)] transition-colors hover:border-[var(--pr-accent-gold)]/60 hover:text-[var(--pr-text)]"
                   >
                     {preset.label}
                   </button>

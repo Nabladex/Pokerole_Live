@@ -70,7 +70,7 @@ export function MasterControlsTab({ ctx }: { ctx: MasterUiCtx }) {
             <button
               type="button"
               onClick={handleResetEncounterUnified}
-              className="rounded-lg border border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/15 px-3 py-1 text-xs font-bold text-[var(--pr-accent-crimson-text)] hover:bg-[var(--pr-accent-crimson)]/25"
+              className="pr-btn-compact rounded-lg border border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/15 px-3 py-1 text-xs font-bold text-[var(--pr-accent-crimson-text)] hover:bg-[var(--pr-accent-crimson)]/25"
             >
               Reset Arena
             </button>
@@ -231,7 +231,7 @@ export function MasterControlsTab({ ctx }: { ctx: MasterUiCtx }) {
                           [tw.key]: tw.rounds > 0 ? 0 : 4,
                         })
                       }
-                      className={`text-left text-[11px] font-semibold ${
+                      className={`pr-btn-compact text-left text-[11px] font-semibold ${
                         tw.rounds > 0 ? 'text-[var(--pr-accent-teal)]' : 'text-[var(--pr-text-muted)]'
                       }`}
                     >
@@ -246,7 +246,7 @@ export function MasterControlsTab({ ctx }: { ctx: MasterUiCtx }) {
                             [tw.key]: Math.max(0, tw.rounds - 1),
                           })
                         }
-                        className="rounded bg-[var(--pr-surface-alt)] px-1 text-[10px] font-bold text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)]"
+                        className="pr-btn-compact rounded bg-[var(--pr-surface-alt)] px-1 text-[10px] font-bold text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)]"
                       >
                         −
                       </button>
@@ -258,7 +258,7 @@ export function MasterControlsTab({ ctx }: { ctx: MasterUiCtx }) {
                             [tw.key]: tw.rounds + 1,
                           })
                         }
-                        className="rounded bg-[var(--pr-surface-alt)] px-1 text-[10px] font-bold text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)]"
+                        className="pr-btn-compact rounded bg-[var(--pr-surface-alt)] px-1 text-[10px] font-bold text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)]"
                       >
                         +
                       </button>
@@ -294,7 +294,7 @@ export function MasterControlsTab({ ctx }: { ctx: MasterUiCtx }) {
                           }
                           patchBattlefield({ defenderScreens: next });
                         }}
-                        className={`rounded-md px-2 py-1 text-[11px] font-semibold ${
+                        className={`pr-btn-compact rounded-md px-2 py-1 text-[11px] font-semibold ${
                           active
                             ? 'border border-[var(--pr-accent-sky)] bg-[var(--pr-accent-sky)]/20 text-[var(--pr-accent-sky)]'
                             : 'border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)]'
@@ -335,7 +335,7 @@ export function MasterControlsTab({ ctx }: { ctx: MasterUiCtx }) {
                           }
                           patchBattlefield({ attackerScreens: next });
                         }}
-                        className={`rounded-md px-2 py-1 text-[11px] font-semibold ${
+                        className={`pr-btn-compact rounded-md px-2 py-1 text-[11px] font-semibold ${
                           active
                             ? 'border border-[var(--pr-accent-emerald)]/60 bg-[var(--pr-accent-emerald)]/20 text-[var(--pr-accent-emerald)]'
                             : 'border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)]'
@@ -371,7 +371,7 @@ export function MasterControlsTab({ ctx }: { ctx: MasterUiCtx }) {
                         : [...activeBattlefield.defenderHazards, hz];
                       patchBattlefield({ defenderHazards: next });
                     }}
-                    className={`rounded-md px-2 py-1 text-[11px] font-semibold ${
+                    className={`pr-btn-compact rounded-md px-2 py-1 text-[11px] font-semibold ${
                       active
                         ? 'border border-[var(--pr-accent-gold)] bg-[var(--pr-accent-gold)]/20 text-[var(--pr-accent-gold)]'
                         : 'border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)]'

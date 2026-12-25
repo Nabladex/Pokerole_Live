@@ -424,7 +424,7 @@ export function EditorIdentitySection({ ctx, data, selectedPokemon, selectedSpec
                           }))
                         }
                         aria-label={`Rimuovi ${STATUS_LABELS_IT[st.id] ?? st.id}`}
-                        className="rounded hover:text-[var(--pr-text)]"
+                        className="pr-btn-compact rounded hover:text-[var(--pr-text)]"
                       >
                         <X className="h-3 w-3" aria-hidden="true" />
                       </button>

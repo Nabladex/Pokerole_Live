@@ -244,7 +244,7 @@ export function ArenaMoveCard({
           ? `color-mix(in oklab, ${color} 16%, var(--pr-surface))`
           : `color-mix(in oklab, ${color} 7%, var(--pr-surface))`,
       }}
-      className={`group flex w-full flex-col overflow-hidden rounded-xl border-2 text-left transition-all ${
+      className={`pr-target-min group flex w-full flex-col overflow-hidden rounded-xl border-2 text-left transition-all ${
         isZCompatible
           ? 'ring-2 ring-[var(--pr-pokedex-gold)]/55'
           : selected

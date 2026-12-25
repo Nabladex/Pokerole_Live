@@ -193,7 +193,7 @@ export function MasterSwitchTab({ ctx }: { ctx: MasterUiCtx }) {
                                     'attacker',
                                   );
                                 }}
-                                className="rounded bg-[var(--pr-accent-gold)]/20 px-2 py-0.5 text-[10px] font-bold text-[var(--pr-accent-gold)] hover:bg-[var(--pr-accent-gold)]/90 hover:text-[var(--pr-on-gold)] disabled:opacity-45"
+                                className="pr-btn-compact rounded bg-[var(--pr-accent-gold)]/20 px-2 py-0.5 text-[10px] font-bold text-[var(--pr-accent-gold)] hover:bg-[var(--pr-accent-gold)]/90 hover:text-[var(--pr-on-gold)] disabled:opacity-45"
                               >
                                 {isInAction ? 'In azione' : '🎯 In azione'}
                               </button>
@@ -212,7 +212,7 @@ export function MasterSwitchTab({ ctx }: { ctx: MasterUiCtx }) {
                                     'defender',
                                   );
                                 }}
-                                className="rounded bg-[var(--pr-accent-sky)]/20 px-2 py-0.5 text-[10px] font-bold text-[var(--pr-accent-sky)] hover:bg-[var(--pr-accent-sky)]/90 hover:text-[var(--pr-on-sky)] disabled:opacity-45"
+                                className="pr-btn-compact rounded bg-[var(--pr-accent-sky)]/20 px-2 py-0.5 text-[10px] font-bold text-[var(--pr-accent-sky)] hover:bg-[var(--pr-accent-sky)]/90 hover:text-[var(--pr-on-sky)] disabled:opacity-45"
                               >
                                 {isTarget
                                   ? 'Bersaglio'
@@ -295,7 +295,7 @@ export function MasterSwitchTab({ ctx }: { ctx: MasterUiCtx }) {
                             onClick={() =>
                               handleSwitchCombatant('attacker', refId)
                             }
-                            className="rounded bg-[var(--pr-accent-gold)]/20 px-2 py-0.5 text-[10px] font-bold text-[var(--pr-accent-gold)] hover:bg-[var(--pr-accent-gold)]/90 hover:text-[var(--pr-on-gold)] disabled:opacity-45"
+                            className="pr-btn-compact rounded bg-[var(--pr-accent-gold)]/20 px-2 py-0.5 text-[10px] font-bold text-[var(--pr-accent-gold)] hover:bg-[var(--pr-accent-gold)]/90 hover:text-[var(--pr-on-gold)] disabled:opacity-45"
                           >
                             {isInAction ? 'In azione' : '🎯 In azione'}
                           </button>
@@ -310,7 +310,7 @@ export function MasterSwitchTab({ ctx }: { ctx: MasterUiCtx }) {
                             onClick={() =>
                               handleSwitchCombatant('defender', refId)
                             }
-                            className="rounded bg-[var(--pr-accent-sky)]/20 px-2 py-0.5 text-[10px] font-bold text-[var(--pr-accent-sky)] hover:bg-[var(--pr-accent-sky)]/90 hover:text-[var(--pr-on-sky)] disabled:opacity-45"
+                            className="pr-btn-compact rounded bg-[var(--pr-accent-sky)]/20 px-2 py-0.5 text-[10px] font-bold text-[var(--pr-accent-sky)] hover:bg-[var(--pr-accent-sky)]/90 hover:text-[var(--pr-on-sky)] disabled:opacity-45"
                           >
                             {isTarget ? 'Bersaglio' : '⊕ Bersaglio'}
                           </button>
@@ -392,7 +392,7 @@ export function MasterSwitchTab({ ctx }: { ctx: MasterUiCtx }) {
                                 );
                             patchBattlefield({ extraDefenderIds: next });
                           }}
-                          className={`rounded-lg border px-2 py-1 text-[11px] font-semibold transition ${
+                          className={`pr-btn-compact rounded-lg border px-2 py-1 text-[11px] font-semibold transition ${
                             active
                               ? 'border-[var(--pr-accent-sky)]/60 bg-[var(--pr-accent-sky)]/20 text-[var(--pr-accent-sky)]'
                               : 'border-[var(--pr-border)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)] hover:text-[var(--pr-text)]'
@@ -460,7 +460,7 @@ export function MasterSwitchTab({ ctx }: { ctx: MasterUiCtx }) {
                     key={fmt.id}
                     type="button"
                     onClick={() => handleChangeBattleFormat(fmt.id)}
-                    className={`rounded-md px-2.5 py-1 text-[11px] font-bold transition-colors ${
+                    className={`pr-btn-compact rounded-md px-2.5 py-1 text-[11px] font-bold transition-colors ${
                       active
                         ? 'bg-[var(--pr-accent-sky)] text-[var(--pr-on-sky)]'
                         : 'text-[var(--pr-text-muted)] hover:text-[var(--pr-text)]'
@@ -654,7 +654,7 @@ export function MasterSwitchTab({ ctx }: { ctx: MasterUiCtx }) {
                               onClick={() =>
                                 handleRemoveSlotFromSide(column.side, slotRefId)
                               }
-                              className="rounded p-0.5 text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]"
+                              className="pr-btn-compact rounded p-0.5 text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]"
                             >
                               <X className="h-3.5 w-3.5" aria-hidden="true" />
                             </button>
@@ -719,7 +719,7 @@ export function MasterSwitchTab({ ctx }: { ctx: MasterUiCtx }) {
                               onClick={() =>
                                 handleSelectSlotAsAttacker(slotRefId)
                               }
-                              className={`flex-1 rounded-md border px-2 py-1 text-[10px] font-bold transition-colors ${
+                              className={`pr-target-min flex-1 rounded-md border px-2 py-1 text-[10px] font-bold transition-colors ${
                                 isCurrentAttacker
                                   ? 'border-[var(--pr-accent-gold)] bg-[var(--pr-accent-gold)] text-[var(--pr-on-gold)]'
                                   : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]'
@@ -732,7 +732,7 @@ export function MasterSwitchTab({ ctx }: { ctx: MasterUiCtx }) {
                               onClick={() =>
                                 handleToggleManualTarget(slotRefId)
                               }
-                              className={`flex-1 rounded-md border px-2 py-1 text-[10px] font-bold transition-colors ${
+                              className={`pr-target-min flex-1 rounded-md border px-2 py-1 text-[10px] font-bold transition-colors ${
                                 isCurrentTarget
                                   ? 'border-[var(--pr-accent-emerald)] bg-[var(--pr-accent-emerald)]/25 text-[var(--pr-accent-emerald)]'
                                   : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]'

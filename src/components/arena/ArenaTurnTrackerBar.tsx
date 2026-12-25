@@ -272,7 +272,7 @@ export function ArenaTurnTrackerBar({ ctx }: { ctx: MasterUiCtx }) {
                     <button
                       type="button"
                       onClick={handleStartBattleRollInitiatives}
-                      className="inline-flex items-center gap-1 rounded-md border border-[var(--pr-accent-gold)]/55 bg-[var(--pr-accent-gold)]/15 px-2 py-1 text-[11px] font-bold text-[var(--pr-text)] hover:bg-[var(--pr-accent-gold)]/25"
+                      className="pr-target-min inline-flex items-center gap-1 rounded-md border border-[var(--pr-accent-gold)]/55 bg-[var(--pr-accent-gold)]/15 px-2 py-1 text-[11px] font-bold text-[var(--pr-text)] hover:bg-[var(--pr-accent-gold)]/25"
                     >
                       <D6SuccessIcon size={12} />
                       <span>Ritira Iniziative</span>
@@ -284,7 +284,7 @@ export function ArenaTurnTrackerBar({ ctx }: { ctx: MasterUiCtx }) {
                     onClick={handleToggleTrickRoom}
                     aria-pressed={trickRoomActive}
                     title="Inverti ordine di Iniziativa (Distortozona)"
-                    className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-bold transition-colors ${
+                    className={`pr-target-min inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-bold transition-colors ${
                       trickRoomActive
                         ? 'border-[var(--pr-accent-violet)]/70 bg-[var(--pr-accent-violet)]/25 text-[var(--pr-accent-violet)]'
                         : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] text-[var(--pr-text-muted)] hover:text-[var(--pr-text)]'
@@ -299,7 +299,7 @@ export function ArenaTurnTrackerBar({ ctx }: { ctx: MasterUiCtx }) {
                         type="button"
                         onClick={handleDelayActiveTurn}
                         disabled={!activeTurnTracker.activeTurnRefId}
-                        className="inline-flex items-center gap-1 rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-2 py-1 text-[11px] font-semibold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)] disabled:opacity-45"
+                        className="pr-target-min inline-flex items-center gap-1 rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-2 py-1 text-[11px] font-semibold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)] disabled:opacity-45"
                       >
                         <Clock
                           className="h-3 w-3 text-[var(--pr-accent-gold)]"
@@ -312,7 +312,7 @@ export function ArenaTurnTrackerBar({ ctx }: { ctx: MasterUiCtx }) {
                         type="button"
                         onClick={handleToggleFreeplayPause}
                         aria-pressed={activeTurnTracker.freeplayPaused}
-                        className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-semibold transition-colors ${
+                        className={`pr-target-min inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-semibold transition-colors ${
                           activeTurnTracker.freeplayPaused
                             ? 'border-[var(--pr-accent-gold)]/60 bg-[var(--pr-accent-gold)]/20 text-[var(--pr-accent-gold)] hover:bg-[var(--pr-accent-gold)]/30'
                             : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]'
@@ -424,7 +424,7 @@ export function ArenaTurnTrackerBar({ ctx }: { ctx: MasterUiCtx }) {
                           onClick={() =>
                             handleAddCombatantToTracker(addCombatantRefId)
                           }
-                          className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-[var(--pr-accent-sky)]/60 bg-[var(--pr-accent-sky)]/15 px-2 py-1 text-xs font-bold text-[var(--pr-text)] hover:bg-[var(--pr-accent-sky)]/25 disabled:cursor-not-allowed disabled:border-[var(--pr-border-strong)] disabled:bg-[var(--pr-surface-inset)] disabled:text-[var(--pr-text-muted)] disabled:opacity-75"
+                          className="pr-target-min inline-flex shrink-0 items-center gap-1 rounded-lg border border-[var(--pr-accent-sky)]/60 bg-[var(--pr-accent-sky)]/15 px-2 py-1 text-xs font-bold text-[var(--pr-text)] hover:bg-[var(--pr-accent-sky)]/25 disabled:cursor-not-allowed disabled:border-[var(--pr-border-strong)] disabled:bg-[var(--pr-surface-inset)] disabled:text-[var(--pr-text-muted)] disabled:opacity-75"
                           title="Aggiungi combattente selezionato"
                         >
                           <Plus className="h-3.5 w-3.5" aria-hidden="true" />
@@ -466,7 +466,7 @@ export function ArenaTurnTrackerBar({ ctx }: { ctx: MasterUiCtx }) {
                   onClick={() => {
                     scheduleBannerScroll('arena-capture-section');
                   }}
-                  className="rounded-lg border border-[var(--pr-accent-sky)]/45 bg-[var(--pr-surface-inset)] px-2.5 py-1 text-[11px] font-semibold text-[var(--pr-accent-sky)] hover:bg-[var(--pr-accent-sky)]/25 disabled:cursor-not-allowed disabled:opacity-45"
+                  className="pr-btn-compact rounded-lg border border-[var(--pr-accent-sky)]/45 bg-[var(--pr-surface-inset)] px-2.5 py-1 text-[11px] font-semibold text-[var(--pr-accent-sky)] hover:bg-[var(--pr-accent-sky)]/25 disabled:cursor-not-allowed disabled:opacity-45"
                 >
                   🔴 Cattura
                 </button>
@@ -475,7 +475,7 @@ export function ArenaTurnTrackerBar({ ctx }: { ctx: MasterUiCtx }) {
                   onClick={() => {
                     scheduleBannerScroll('arena-maneuvers-section');
                   }}
-                  className="rounded-lg border border-[var(--pr-accent-sky)]/45 bg-[var(--pr-surface-inset)] px-2.5 py-1 text-[11px] font-semibold text-[var(--pr-accent-sky)] hover:bg-[var(--pr-accent-sky)]/25"
+                  className="pr-btn-compact rounded-lg border border-[var(--pr-accent-sky)]/45 bg-[var(--pr-surface-inset)] px-2.5 py-1 text-[11px] font-semibold text-[var(--pr-accent-sky)] hover:bg-[var(--pr-accent-sky)]/25"
                 >
                   🎲 Manovra / Prova
                 </button>
@@ -484,7 +484,7 @@ export function ArenaTurnTrackerBar({ ctx }: { ctx: MasterUiCtx }) {
                   onClick={() => {
                     scheduleBannerScroll('arena-bag-section');
                   }}
-                  className="rounded-lg border border-[var(--pr-accent-sky)]/45 bg-[var(--pr-surface-inset)] px-2.5 py-1 text-[11px] font-semibold text-[var(--pr-accent-sky)] hover:bg-[var(--pr-accent-sky)]/25"
+                  className="pr-btn-compact rounded-lg border border-[var(--pr-accent-sky)]/45 bg-[var(--pr-surface-inset)] px-2.5 py-1 text-[11px] font-semibold text-[var(--pr-accent-sky)] hover:bg-[var(--pr-accent-sky)]/25"
                 >
                   🎒 Borsa
                 </button>
@@ -530,7 +530,7 @@ export function ArenaTurnTrackerBar({ ctx }: { ctx: MasterUiCtx }) {
                   type="button"
                   onClick={handleConsumeBlockingStatusAndAdvance}
                   disabled={!canAdvanceCurrentTurn}
-                  className="inline-flex items-center gap-1 rounded-lg bg-[var(--pr-accent-crimson)] px-3 py-1 text-xs font-bold text-[var(--pr-on-crimson)] hover:bg-[var(--pr-accent-crimson-hover)] disabled:opacity-45"
+                  className="pr-target-min inline-flex items-center gap-1 rounded-lg bg-[var(--pr-accent-crimson)] px-3 py-1 text-xs font-bold text-[var(--pr-on-crimson)] hover:bg-[var(--pr-accent-crimson-hover)] disabled:opacity-45"
                 >
                   <span>Consuma stato e passa turno →</span>
                 </button>
@@ -564,7 +564,7 @@ export function ArenaTurnTrackerBar({ ctx }: { ctx: MasterUiCtx }) {
               type="button"
               onClick={() => setSwitchLimitWarning(null)}
               aria-label="Chiudi avviso cambio"
-              className="text-[var(--pr-accent-gold)] hover:text-[var(--pr-text)]"
+              className="pr-btn-compact rounded text-[var(--pr-accent-gold)] hover:text-[var(--pr-text)]"
             >
               <X className="h-3.5 w-3.5" aria-hidden="true" />
             </button>
@@ -631,7 +631,7 @@ export function ArenaTurnTrackerBar({ ctx }: { ctx: MasterUiCtx }) {
                           ? 'Porta subito il turno su questo Allenatore'
                           : 'Porta subito il turno su questo combattente (imposta come Attaccante)'
                       }
-                      className="flex min-w-0 flex-1 items-center gap-2 text-left hover:opacity-90"
+                      className="pr-target-min flex min-w-0 flex-1 items-center gap-2 text-left hover:opacity-90"
                     >
                       {isTrainerEntry ? (
                         <AccessibleIconBadge
@@ -684,7 +684,7 @@ export function ArenaTurnTrackerBar({ ctx }: { ctx: MasterUiCtx }) {
                       onClick={() => handleRemoveCombatantFromTracker(entry.refId)}
                       aria-label={`Rimuovi ${entry.displayName} dalla barra turni`}
                       title="Rimuovi dalla barra turni"
-                      className="rounded p-0.5 text-[var(--pr-text-subtle)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-accent-crimson-text)]"
+                      className="pr-btn-compact rounded p-0.5 text-[var(--pr-text-subtle)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-accent-crimson-text)]"
                     >
                       <X className="h-3.5 w-3.5" aria-hidden="true" />
                     </button>
@@ -773,7 +773,7 @@ export function ArenaTurnTrackerBar({ ctx }: { ctx: MasterUiCtx }) {
                         onClick={() => handleAdjustTrackerActions(entry.refId, -1)}
                         disabled={entry.actionsUsed <= 0}
                         aria-label={`Riduci azioni di ${entry.displayName}`}
-                        className="font-mono-num rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] disabled:opacity-35"
+                        className="pr-btn-compact font-mono-num rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] disabled:opacity-35"
                       >
                         -1
                       </button>
@@ -781,7 +781,7 @@ export function ArenaTurnTrackerBar({ ctx }: { ctx: MasterUiCtx }) {
                         type="button"
                         onClick={() => handleAdjustTrackerActions(entry.refId, 1)}
                         aria-label={`Aumenta azioni di ${entry.displayName}`}
-                        className="font-mono-num rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)]"
+                        className="pr-btn-compact font-mono-num rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)]"
                       >
                         +1
                       </button>

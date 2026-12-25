@@ -497,7 +497,7 @@ export function MasterPlayerInspectorDialog({
             onClick={() =>
               setExpandedPokemonKey((prev) => (prev === key ? null : key))
             }
-            className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
+            className="pr-target-min flex min-w-0 flex-1 items-center gap-2.5 text-left"
           >
             <PokemonSprite
               species={sp}
@@ -728,7 +728,7 @@ export function MasterPlayerInspectorDialog({
                         `${pkmn.nickname}: −1 PS.`,
                       )
                     }
-                    className="rounded border px-2 py-0.5 font-bold transition-opacity hover:opacity-85 disabled:opacity-40"
+                    className="pr-btn-compact rounded border px-2 py-0.5 font-bold transition-opacity hover:opacity-85 disabled:opacity-40"
                     style={{
                       borderColor: 'color-mix(in oklab, var(--pr-accent-crimson) 45%, transparent)',
                       backgroundColor: 'color-mix(in oklab, var(--pr-accent-crimson) 12%, transparent)',
@@ -749,7 +749,7 @@ export function MasterPlayerInspectorDialog({
                         `${pkmn.nickname}: +1 PS.`,
                       )
                     }
-                    className="rounded border px-2 py-0.5 font-bold transition-opacity hover:opacity-85 disabled:opacity-40"
+                    className="pr-btn-compact rounded border px-2 py-0.5 font-bold transition-opacity hover:opacity-85 disabled:opacity-40"
                     style={{
                       borderColor: 'color-mix(in oklab, var(--pr-accent-emerald) 45%, transparent)',
                       backgroundColor: 'color-mix(in oklab, var(--pr-accent-emerald) 12%, transparent)',
@@ -770,7 +770,7 @@ export function MasterPlayerInspectorDialog({
                         `${pkmn.nickname}: PS ripristinati al massimo (${maxHp}).`,
                       )
                     }
-                    className="rounded border px-2 py-0.5 font-bold transition-opacity hover:opacity-85 disabled:opacity-40"
+                    className="pr-btn-compact rounded border px-2 py-0.5 font-bold transition-opacity hover:opacity-85 disabled:opacity-40"
                     style={{
                       borderColor: 'color-mix(in oklab, var(--pr-accent-emerald) 55%, transparent)',
                       backgroundColor: 'color-mix(in oklab, var(--pr-accent-emerald) 20%, transparent)',
@@ -804,7 +804,7 @@ export function MasterPlayerInspectorDialog({
                         `${pkmn.nickname}: −1 PV.`,
                       )
                     }
-                    className="rounded border px-2 py-0.5 font-bold transition-opacity hover:opacity-85 disabled:opacity-40"
+                    className="pr-btn-compact rounded border px-2 py-0.5 font-bold transition-opacity hover:opacity-85 disabled:opacity-40"
                     style={{
                       borderColor: 'color-mix(in oklab, var(--pr-accent-crimson) 45%, transparent)',
                       backgroundColor: 'color-mix(in oklab, var(--pr-accent-crimson) 12%, transparent)',
@@ -825,7 +825,7 @@ export function MasterPlayerInspectorDialog({
                         `${pkmn.nickname}: +1 PV.`,
                       )
                     }
-                    className="rounded border px-2 py-0.5 font-bold transition-opacity hover:opacity-85 disabled:opacity-40"
+                    className="pr-btn-compact rounded border px-2 py-0.5 font-bold transition-opacity hover:opacity-85 disabled:opacity-40"
                     style={{
                       borderColor: 'color-mix(in oklab, var(--pr-accent-sky) 45%, transparent)',
                       backgroundColor: 'color-mix(in oklab, var(--pr-accent-sky) 12%, transparent)',
@@ -846,7 +846,7 @@ export function MasterPlayerInspectorDialog({
                         `${pkmn.nickname}: PV ripristinati al massimo (${maxWill}).`,
                       )
                     }
-                    className="rounded border px-2 py-0.5 font-bold transition-opacity hover:opacity-85 disabled:opacity-40"
+                    className="pr-btn-compact rounded border px-2 py-0.5 font-bold transition-opacity hover:opacity-85 disabled:opacity-40"
                     style={{
                       borderColor: 'color-mix(in oklab, var(--pr-accent-sky) 55%, transparent)',
                       backgroundColor: 'color-mix(in oklab, var(--pr-accent-sky) 20%, transparent)',
@@ -880,7 +880,7 @@ export function MasterPlayerInspectorDialog({
                         `${pkmn.nickname}: +1 PA.`,
                       )
                     }
-                    className="rounded border px-2 py-0.5 font-bold transition-opacity hover:opacity-85 disabled:opacity-40"
+                    className="pr-btn-compact rounded border px-2 py-0.5 font-bold transition-opacity hover:opacity-85 disabled:opacity-40"
                     style={{
                       borderColor: 'color-mix(in oklab, var(--pr-accent-gold) 45%, transparent)',
                       backgroundColor: 'color-mix(in oklab, var(--pr-accent-gold) 12%, transparent)',
@@ -901,7 +901,7 @@ export function MasterPlayerInspectorDialog({
                         `${pkmn.nickname}: +5 PA.`,
                       )
                     }
-                    className="rounded border px-2 py-0.5 font-bold transition-opacity hover:opacity-85 disabled:opacity-40"
+                    className="pr-btn-compact rounded border px-2 py-0.5 font-bold transition-opacity hover:opacity-85 disabled:opacity-40"
                     style={{
                       borderColor: 'color-mix(in oklab, var(--pr-accent-gold) 55%, transparent)',
                       backgroundColor: 'color-mix(in oklab, var(--pr-accent-gold) 20%, transparent)',
@@ -932,7 +932,7 @@ export function MasterPlayerInspectorDialog({
                         `Rimossi tutti gli stati alterati da ${pkmn.nickname}.`,
                       )
                     }
-                    className="text-[11px] font-semibold hover:underline disabled:opacity-40"
+                    className="pr-btn-compact px-1 text-[11px] font-semibold hover:underline disabled:opacity-40"
                     style={{ color: 'var(--pr-accent-emerald)' }}
                   >
                     Cura tutti
@@ -949,7 +949,7 @@ export function MasterPlayerInspectorDialog({
                       disabled={busy}
                       aria-pressed={active}
                       onClick={() => toggleStatus(pkmn, location, stId)}
-                      className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-semibold transition-colors disabled:opacity-40"
+                      className="pr-target-min inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-semibold transition-colors disabled:opacity-40"
                       style={
                         active
                           ? {
@@ -1232,7 +1232,7 @@ export function MasterPlayerInspectorDialog({
               type="button"
               aria-label="Chiudi avviso"
               onClick={() => setFeedback(null)}
-              className="rounded p-0.5 transition-opacity hover:opacity-75"
+              className="pr-btn-compact rounded p-0.5 transition-opacity hover:opacity-75"
             >
               <X className="h-3.5 w-3.5" aria-hidden="true" />
             </button>
@@ -1490,7 +1490,7 @@ export function MasterPlayerInspectorDialog({
                           }
                         });
                       }}
-                      className="rounded-lg border px-2.5 py-1 text-xs font-bold transition-opacity hover:opacity-85 disabled:opacity-40"
+                      className="pr-btn-compact rounded-lg border px-2.5 py-1 text-xs font-bold transition-opacity hover:opacity-85 disabled:opacity-40"
                       style={{
                         borderColor: 'color-mix(in oklab, var(--pr-accent-gold) 45%, transparent)',
                         backgroundColor: 'color-mix(in oklab, var(--pr-accent-gold) 15%, transparent)',
@@ -1521,7 +1521,7 @@ export function MasterPlayerInspectorDialog({
                             }
                           });
                         }}
-                        className="font-mono-num rounded border px-2 py-0.5 text-[11px] font-bold transition-opacity hover:opacity-85 disabled:opacity-40"
+                        className="pr-btn-compact font-mono-num rounded border px-2 py-0.5 text-[11px] font-bold transition-opacity hover:opacity-85 disabled:opacity-40"
                         style={
                           delta < 0
                             ? {
@@ -1567,7 +1567,7 @@ export function MasterPlayerInspectorDialog({
                           `Cariche Pietrachiave: ${Math.max(0, playerMegaCharges - 1)}/${MAX_MEGA_CHARGES}.`,
                         )
                       }
-                      className="rounded border px-2.5 py-1 text-xs font-bold transition-opacity hover:opacity-85 disabled:opacity-40"
+                      className="pr-btn-compact rounded border px-2.5 py-1 text-xs font-bold transition-opacity hover:opacity-85 disabled:opacity-40"
                       style={{
                         borderColor: 'color-mix(in oklab, var(--pr-accent-crimson) 45%, transparent)',
                         backgroundColor: 'color-mix(in oklab, var(--pr-accent-crimson) 12%, transparent)',
@@ -1586,7 +1586,7 @@ export function MasterPlayerInspectorDialog({
                           `Cariche Pietrachiave: ${Math.min(MAX_MEGA_CHARGES, playerMegaCharges + 1)}/${MAX_MEGA_CHARGES}.`,
                         )
                       }
-                      className="rounded border px-2.5 py-1 text-xs font-bold transition-opacity hover:opacity-85 disabled:opacity-40"
+                      className="pr-btn-compact rounded border px-2.5 py-1 text-xs font-bold transition-opacity hover:opacity-85 disabled:opacity-40"
                       style={{
                         borderColor: 'color-mix(in oklab, var(--pr-accent-violet) 45%, transparent)',
                         backgroundColor: 'color-mix(in oklab, var(--pr-accent-violet) 12%, transparent)',
@@ -1605,7 +1605,7 @@ export function MasterPlayerInspectorDialog({
                           `Pietrachiave ricaricata a ${MAX_MEGA_CHARGES}/${MAX_MEGA_CHARGES}.`,
                         )
                       }
-                      className="rounded border px-2.5 py-1 text-xs font-bold transition-opacity hover:opacity-85 disabled:opacity-40"
+                      className="pr-btn-compact rounded border px-2.5 py-1 text-xs font-bold transition-opacity hover:opacity-85 disabled:opacity-40"
                       style={{
                         borderColor: 'color-mix(in oklab, var(--pr-accent-violet) 55%, transparent)',
                         backgroundColor: 'color-mix(in oklab, var(--pr-accent-violet) 20%, transparent)',
@@ -1672,7 +1672,7 @@ export function MasterPlayerInspectorDialog({
                                   `Medaglia "${b.name}" rimossa.`,
                                 );
                               }}
-                              className="rounded-full p-0.5 transition-opacity hover:opacity-75"
+                              className="pr-btn-compact rounded-full p-0.5 transition-opacity hover:opacity-75"
                             >
                               <X className="h-3 w-3" aria-hidden="true" />
                             </button>
@@ -1760,7 +1760,7 @@ export function MasterPlayerInspectorDialog({
                                   `Fiocco "${rib}" rimosso.`,
                                 );
                               }}
-                              className="rounded-full p-0.5 transition-opacity hover:opacity-75"
+                              className="pr-btn-compact rounded-full p-0.5 transition-opacity hover:opacity-75"
                             >
                               <X className="h-3 w-3" aria-hidden="true" />
                             </button>
@@ -1857,7 +1857,7 @@ export function MasterPlayerInspectorDialog({
                                     `Uovo "${egg.label}" rimosso.`,
                                   )
                                 }
-                                className="rounded border p-1 transition-opacity hover:opacity-80 disabled:opacity-40"
+                                className="pr-btn-compact rounded border p-1 transition-opacity hover:opacity-80 disabled:opacity-40"
                                 style={{
                                   borderColor: 'color-mix(in oklab, var(--pr-accent-crimson) 40%, transparent)',
                                   color: 'var(--pr-accent-crimson-text)',
@@ -1974,7 +1974,7 @@ export function MasterPlayerInspectorDialog({
                                     `−1× ${itemName} nello zaino di ${player.trainerName}.`,
                                   );
                                 }}
-                                className="rounded border px-1.5 py-0.5 text-[11px] font-bold transition-opacity hover:opacity-85 disabled:opacity-40"
+                                className="pr-btn-compact rounded border px-1.5 py-0.5 text-[11px] font-bold transition-opacity hover:opacity-85 disabled:opacity-40"
                                 style={{
                                   borderColor: 'color-mix(in oklab, var(--pr-accent-crimson) 45%, transparent)',
                                   backgroundColor: 'color-mix(in oklab, var(--pr-accent-crimson) 12%, transparent)',
@@ -1996,7 +1996,7 @@ export function MasterPlayerInspectorDialog({
                                     `+1× ${itemName} nello zaino di ${player.trainerName}.`,
                                   );
                                 }}
-                                className="rounded border px-1.5 py-0.5 text-[11px] font-bold transition-opacity hover:opacity-85 disabled:opacity-40"
+                                className="pr-btn-compact rounded border px-1.5 py-0.5 text-[11px] font-bold transition-opacity hover:opacity-85 disabled:opacity-40"
                                 style={{
                                   borderColor: 'color-mix(in oklab, var(--pr-accent-emerald) 45%, transparent)',
                                   backgroundColor: 'color-mix(in oklab, var(--pr-accent-emerald) 12%, transparent)',
@@ -2015,7 +2015,7 @@ export function MasterPlayerInspectorDialog({
                                     `Rimosso ${itemName} dallo zaino di ${player.trainerName}.`,
                                   );
                                 }}
-                                className="rounded border p-1 transition-opacity hover:opacity-80 disabled:opacity-40"
+                                className="pr-btn-compact rounded border p-1 transition-opacity hover:opacity-80 disabled:opacity-40"
                                 style={{
                                   borderColor: 'color-mix(in oklab, var(--pr-accent-crimson) 40%, transparent)',
                                   color: 'var(--pr-accent-crimson-text)',

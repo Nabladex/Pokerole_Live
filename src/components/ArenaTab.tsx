@@ -1663,7 +1663,7 @@ export function ArenaTab({
           <button
             type="button"
             onClick={handleEndRound}
-            className="inline-flex items-center gap-1 rounded-lg bg-[var(--pr-accent-gold)] px-2.5 py-1 text-xs font-bold text-[var(--pr-on-gold)] hover:bg-[var(--pr-accent-gold)]/90"
+            className="pr-target-min inline-flex items-center gap-1 rounded-lg bg-[var(--pr-accent-gold)] px-2.5 py-1 text-xs font-bold text-[var(--pr-on-gold)] hover:bg-[var(--pr-accent-gold)]/90"
           >
             <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
             <span>Fine Round</span>

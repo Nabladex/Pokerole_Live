@@ -152,7 +152,7 @@ export function MasterStickyHeader({
                       }
                     });
                   }}
-                  className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-semibold transition-colors disabled:opacity-50 ${
+                  className={`pr-target-min inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-semibold transition-colors disabled:opacity-50 ${
                     roomDoc.hideEnemyDetails
                       ? 'border-[var(--pr-accent-violet)]/60 bg-purple-500/15 text-[var(--pr-accent-violet)]'
                       : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]'
@@ -225,7 +225,7 @@ export function MasterStickyHeader({
             type="button"
             aria-label="Chiudi notifica Master"
             onClick={() => setMasterToast(null)}
-            className="rounded p-1 text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]"
+            className="pr-btn-compact rounded p-1 text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]"
           >
             <X className="h-3.5 w-3.5" aria-hidden="true" />
           </button>

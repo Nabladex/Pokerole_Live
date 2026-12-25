@@ -603,11 +603,26 @@
     box-shadow: var(--pr-shadow-dialog);
   }
 
+  /* WCAG 2.2 SC 2.5.8 Target Size (Minimum) — Technique C42 */
+  .pr-target-min {
+    min-height: 24px;
+    min-width: 24px;
+  }
+
+  .pr-btn-compact {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 24px;
+    min-width: 24px;
+  }
+
   .pr-btn-primary {
     display: inline-flex;
     align-items: center;
     justify-content: center;
     gap: 0.4rem;
+    min-height: 24px;
     border-radius: var(--pr-radius-btn);
     background-color: var(--pr-accent-crimson);
     color: var(--pr-on-crimson);
@@ -630,6 +645,7 @@
     align-items: center;
     justify-content: center;
     gap: 0.4rem;
+    min-height: 24px;
     border-radius: var(--pr-radius-btn);
     background-color: var(--pr-surface-alt);
     color: var(--pr-text);
@@ -652,6 +668,7 @@
     align-items: center;
     justify-content: center;
     gap: 0.35rem;
+    min-height: 24px;
     border-radius: var(--pr-radius-btn);
     background-color: transparent;
     color: var(--pr-text-muted);
@@ -684,6 +701,7 @@
 
   .pr-input {
     width: 100%;
+    min-height: 24px;
     border-radius: var(--pr-radius-btn);
     background-color: var(--pr-surface-inset);
     color: var(--pr-text);

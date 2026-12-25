@@ -148,7 +148,7 @@ export function SceneClockPanel({
             <button
               type="button"
               onClick={() => setSceneReminders([])}
-              className="rounded border border-amber-400/35 px-2 py-0.5 text-[11px] font-semibold text-[var(--pr-accent-gold)] hover:bg-amber-500/20"
+              className="pr-btn-compact rounded border border-amber-400/35 px-2 py-0.5 text-[11px] font-semibold text-[var(--pr-accent-gold)] hover:bg-amber-500/20"
             >
               Chiudi
             </button>
@@ -172,7 +172,7 @@ export function SceneClockPanel({
                       day: Math.max(1, activeSceneClock.day - 1),
                     })
                   }
-                  className="font-mono-num rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-0.5 text-[11px] font-bold text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] disabled:opacity-40"
+                  className="pr-btn-compact font-mono-num rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-0.5 text-[11px] font-bold text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] disabled:opacity-40"
                 >
                   −1g
                 </button>
@@ -183,7 +183,7 @@ export function SceneClockPanel({
                   type="button"
                   disabled={isActionBusy('scene-clock')}
                   onClick={() => handleAdvanceSceneAction('next-day')}
-                  className="font-mono-num rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-0.5 text-[11px] font-bold text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] disabled:opacity-40"
+                  className="pr-btn-compact font-mono-num rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-0.5 text-[11px] font-bold text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] disabled:opacity-40"
                 >
                   +1g
                 </button>
@@ -321,7 +321,7 @@ export function SceneClockPanel({
                       type="button"
                       aria-pressed={checked}
                       onClick={() => toggleRewardTarget(p.playerId)}
-                      className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-semibold transition-colors ${
+                      className={`pr-target-min inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-semibold transition-colors ${
                         checked
                           ? 'border-[var(--pr-accent-emerald)]/60 bg-emerald-500/15 text-[var(--pr-accent-emerald)]'
                           : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)] hover:text-[var(--pr-text)]'
@@ -335,7 +335,7 @@ export function SceneClockPanel({
               </div>
             )}
 
-            <label className="inline-flex items-center gap-2 text-xs text-[var(--pr-text-muted)]">
+            <label className="inline-flex min-h-6 items-center gap-2 text-xs text-[var(--pr-text-muted)]">
               <input
                 type="checkbox"
                 checked={consumeRestFood}
@@ -386,7 +386,7 @@ export function SceneClockPanel({
               type="button"
               aria-expanded={newDayPanelOpen}
               onClick={() => setNewDayPanelOpen((v) => !v)}
-              className="rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-0.5 text-[11px] font-semibold text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)]"
+              className="pr-btn-compact rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-0.5 text-[11px] font-semibold text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)]"
             >
               {newDayPanelOpen ? 'Nascondi' : 'Espandi'}
             </button>
@@ -410,7 +410,7 @@ export function SceneClockPanel({
                         onClick={() =>
                           setTickOptions((prev) => ({ ...prev, days: d }))
                         }
-                        className={`font-mono-num rounded border px-2 py-0.5 text-[11px] font-bold transition-colors ${
+                        className={`pr-btn-compact font-mono-num rounded border px-2 py-0.5 text-[11px] font-bold transition-colors ${
                           active
                             ? 'border-amber-400/70 bg-amber-500/25 text-[var(--pr-accent-gold)]'
                             : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)]'
@@ -435,7 +435,7 @@ export function SceneClockPanel({
                         ),
                       }))
                     }
-                    className="font-mono-num w-16 rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-2 py-0.5 text-xs text-[var(--pr-text)]"
+                    className="font-mono-num min-h-6 w-16 rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-2 py-0.5 text-xs text-[var(--pr-text)]"
                   />
                 </div>
 
@@ -448,7 +448,7 @@ export function SceneClockPanel({
                         days: prev.days,
                       }))
                     }
-                    className="rounded border border-emerald-500/40 bg-emerald-500/15 px-2 py-0.5 text-[11px] font-semibold text-[var(--pr-accent-emerald)] hover:bg-emerald-500/25"
+                    className="pr-btn-compact rounded border border-emerald-500/40 bg-emerald-500/15 px-2 py-0.5 text-[11px] font-semibold text-[var(--pr-accent-emerald)] hover:bg-emerald-500/25"
                   >
                     Seleziona tutto
                   </button>
@@ -468,7 +468,7 @@ export function SceneClockPanel({
                         triggerPickup: false,
                       }))
                     }
-                    className="rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-2 py-0.5 text-[11px] font-semibold text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)]"
+                    className="pr-btn-compact rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-2 py-0.5 text-[11px] font-semibold text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)]"
                   >
                     Solo riposo
                   </button>
@@ -488,21 +488,21 @@ export function SceneClockPanel({
                         onClick={() =>
                           setTickSelectedPlayerIds(defaultRewardTargets)
                         }
-                        className="rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)]"
+                        className="pr-btn-compact rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)]"
                       >
                         Solo Giocatori
                       </button>
                       <button
                         type="button"
                         onClick={() => setTickSelectedPlayerIds(allRoomPlayerIds)}
-                        className="rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)]"
+                        className="pr-btn-compact rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)]"
                       >
                         Tutti
                       </button>
                       <button
                         type="button"
                         onClick={() => setTickSelectedPlayerIds([])}
-                        className="rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)]"
+                        className="pr-btn-compact rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)]"
                       >
                         Nessuno
                       </button>
@@ -517,7 +517,7 @@ export function SceneClockPanel({
                           type="button"
                           aria-pressed={checked}
                           onClick={() => toggleTickTarget(p.playerId)}
-                          className={`inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-[11px] font-semibold transition-colors ${
+                          className={`pr-target-min inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-[11px] font-semibold transition-colors ${
                             checked
                               ? 'border-amber-400/60 bg-amber-500/20 text-[var(--pr-accent-gold)]'
                               : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] text-[var(--pr-text-muted)] hover:text-[var(--pr-text)]'
@@ -581,14 +581,14 @@ export function SceneClockPanel({
                       <button
                         type="button"
                         onClick={selectAllBoxForDaycare}
-                        className="rounded border border-sky-500/40 bg-sky-500/15 px-2 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-sky)] hover:bg-sky-500/25"
+                        className="pr-btn-compact rounded border border-sky-500/40 bg-sky-500/15 px-2 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-sky)] hover:bg-sky-500/25"
                       >
                         Seleziona Box PC
                       </button>
                       <button
                         type="button"
                         onClick={clearDaycareSelection}
-                        className="rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-2 py-0.5 text-[10px] font-semibold text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)]"
+                        className="pr-btn-compact rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-2 py-0.5 text-[10px] font-semibold text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)]"
                       >
                         Azzera
                       </button>
@@ -643,7 +643,7 @@ export function SceneClockPanel({
                                             pkmn.instanceId,
                                           )
                                         }
-                                        className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-semibold transition-colors ${
+                                        className={`pr-target-min inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-semibold transition-colors ${
                                           checked
                                             ? 'border-sky-400/70 bg-sky-500/20 text-[var(--pr-accent-sky)]'
                                             : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] text-[var(--pr-text-muted)] hover:text-[var(--pr-text)]'
@@ -695,7 +695,7 @@ export function SceneClockPanel({
                               onClick={() =>
                                 toggleLocalDaycarePokemon(pkmn.instanceId)
                               }
-                              className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-semibold transition-colors ${
+                              className={`pr-target-min inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-semibold transition-colors ${
                                 checked
                                   ? 'border-sky-400/70 bg-sky-500/20 text-[var(--pr-accent-sky)]'
                                   : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] text-[var(--pr-text-muted)] hover:text-[var(--pr-text)]'
@@ -733,7 +733,7 @@ export function SceneClockPanel({
 
                 <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-3 py-2">
                   <div className="flex flex-wrap items-center gap-3 text-[11px] text-[var(--pr-accent-emerald)]">
-                    <label className="inline-flex cursor-pointer items-center gap-1.5">
+                    <label className="inline-flex min-h-6 cursor-pointer items-center gap-1.5">
                       <input
                         type="checkbox"
                         checked={pokeCenterIncludePcBox}
@@ -744,7 +744,7 @@ export function SceneClockPanel({
                       />
                       <span>Includi Box PC</span>
                     </label>
-                    <label className="inline-flex cursor-pointer items-center gap-1.5">
+                    <label className="inline-flex min-h-6 cursor-pointer items-center gap-1.5">
                       <input
                         type="checkbox"
                         checked={pokeCenterRechargeKeyStone}

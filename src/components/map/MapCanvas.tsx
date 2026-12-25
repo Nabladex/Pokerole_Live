@@ -1144,7 +1144,7 @@ export function MapCanvas({
               }
             }}
             title="Ripristina zoom al 100%"
-            className="font-mono-num min-w-[40px] rounded px-1 text-center text-[11px] font-bold text-[#F9EAC7] hover:bg-white/10"
+            className="pr-btn-compact font-mono-num min-w-[40px] rounded px-1 text-center text-[11px] font-bold text-[#F9EAC7] hover:bg-white/10"
           >
             {Math.round(zoom * 100)}%
           </button>
@@ -1208,7 +1208,7 @@ export function MapCanvas({
               onClick={() => clearRuler(true)}
               aria-label="Cancella misurazione righello"
               title="Cancella misurazione righello"
-              className="ml-1 rounded px-1 underline hover:opacity-80 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-white"
+              className="pr-btn-compact ml-1 rounded px-1 underline hover:opacity-80 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-white"
             >
               ×
             </button>
@@ -1419,7 +1419,7 @@ export function MapCanvas({
                         onClickHotspot(hs);
                       }}
                       title={hs.label}
-                      className="pointer-events-auto absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center gap-0.5 transition-transform hover:scale-110 focus:z-30"
+                      className="pr-target-min pointer-events-auto absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center gap-0.5 transition-transform hover:scale-110 focus:z-30"
                       style={{ left: `${hs.x}%`, top: `${hs.y}%` }}
                     >
                       <span
@@ -1575,7 +1575,7 @@ export function MapCanvas({
                             ? displayName
                             : `${displayName} (${displayHp}/${displayMaxHp} PS${hasWillBar ? ` · ${displayWill ?? displayMaxWill}/${displayMaxWill} PV` : ''}${isLinked ? ' · Collegato a Scheda' : ''})`
                         }
-                        className={`pointer-events-auto absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center focus:z-40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#38B6C9] ${
+                        className={`pr-target-min pointer-events-auto absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center focus:z-40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#38B6C9] ${
                           isDragging
                             ? 'z-40 cursor-grabbing scale-105'
                             : movable && activeTool === 'select'

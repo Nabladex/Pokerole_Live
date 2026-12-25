@@ -1584,7 +1584,7 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
                   }
                 })();
               }}
-              className="rounded-md border border-[var(--pr-border-strong)] bg-[#3C3C3B] px-2 py-0.5 text-[11px] font-semibold text-white"
+              className="pr-btn-compact rounded-md border border-[var(--pr-border-strong)] bg-[#3C3C3B] px-2 py-0.5 text-[11px] font-semibold text-white"
             >
               Copri Tutto
             </button>
@@ -1598,7 +1598,7 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
                   }
                 })();
               }}
-              className="rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-0.5 text-[11px] font-semibold text-[var(--pr-text)]"
+              className="pr-btn-compact rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-0.5 text-[11px] font-semibold text-[var(--pr-text)]"
             >
               Rivela Tutto
             </button>
@@ -1618,7 +1618,7 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
           <button
             type="button"
             onClick={() => setLocalViewMapId(null)}
-            className="rounded-md bg-[#267D73] px-2.5 py-1 text-[11px] font-bold text-white"
+            className="pr-btn-compact rounded-md bg-[#267D73] px-2.5 py-1 text-[11px] font-bold text-white"
           >
             Torna alla Stanza
           </button>

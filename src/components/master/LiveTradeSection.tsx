@@ -181,7 +181,7 @@ export function LiveTradeSection({
                             }
                           });
                         }}
-                        className="rounded-lg bg-amber-500/20 px-3 py-1 text-xs font-bold text-[var(--pr-accent-gold)] hover:bg-amber-500/30 disabled:cursor-not-allowed disabled:opacity-40"
+                        className="pr-btn-compact rounded-lg bg-amber-500/20 px-3 py-1 text-xs font-bold text-[var(--pr-accent-gold)] hover:bg-amber-500/30 disabled:cursor-not-allowed disabled:opacity-40"
                       >
                         Invia ₽
                       </button>
@@ -251,7 +251,7 @@ export function LiveTradeSection({
                             }
                           });
                         }}
-                        className="rounded-lg bg-emerald-500/20 px-2.5 py-1 text-xs font-bold text-[var(--pr-accent-emerald)] hover:bg-emerald-500/30 disabled:cursor-not-allowed disabled:opacity-40"
+                        className="pr-btn-compact rounded-lg bg-emerald-500/20 px-2.5 py-1 text-xs font-bold text-[var(--pr-accent-emerald)] hover:bg-emerald-500/30 disabled:cursor-not-allowed disabled:opacity-40"
                       >
                         ×{tradeItemQty}
                       </button>

@@ -773,7 +773,7 @@ export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
                   setStatusFilter(pill.id);
                   setVisibleCount(PAGE_SIZE);
                 }}
-                className={`rounded-full px-3 py-1 text-xs font-semibold transition-colors ${
+                className={`pr-btn-compact rounded-full px-3 py-1 text-xs font-semibold transition-colors ${
                   statusFilter === pill.id
                     ? 'bg-[var(--pr-accent-crimson)] text-[var(--pr-on-crimson)] shadow-sm'
                     : 'border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]'
@@ -876,7 +876,7 @@ export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
                     onClick={() =>
                       setSelectedSpecies((cur) => (cur?.id === sp.id ? null : sp))
                     }
-                    className="flex w-full cursor-pointer items-start gap-3 rounded-lg text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--pr-accent-crimson)]"
+                    className="pr-target-min flex w-full cursor-pointer items-start gap-3 rounded-lg text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--pr-accent-crimson)]"
                   >
                     <span
                       className={`shrink-0 rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface)] p-1 ${

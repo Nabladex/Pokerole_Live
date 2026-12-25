@@ -19,7 +19,7 @@ export function MapToggleButton({
   ...rest
 }: MapToggleButtonProps) {
   const stateClasses = pressed ? activeClassName : inactiveClassName;
-  const combinedClassName = [FOCUS_VISIBLE_CLASSES, className, stateClasses]
+  const combinedClassName = ['pr-target-min', FOCUS_VISIBLE_CLASSES, className, stateClasses]
     .filter(Boolean)
     .join(' ');
 

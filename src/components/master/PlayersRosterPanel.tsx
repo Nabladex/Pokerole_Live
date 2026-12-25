@@ -255,7 +255,7 @@ export function PlayersRosterPanel({
                           },
                         );
                       }}
-                      className="font-mono-num rounded border border-[var(--pr-accent-gold)]/45 bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold text-[var(--pr-accent-gold)] hover:bg-amber-500/25 disabled:opacity-50"
+                      className="pr-btn-compact font-mono-num rounded border border-[var(--pr-accent-gold)]/45 bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold text-[var(--pr-accent-gold)] hover:bg-amber-500/25 disabled:opacity-50"
                     >
                       +₽500
                     </button>
@@ -288,7 +288,7 @@ export function PlayersRosterPanel({
                           },
                         );
                       }}
-                      className="rounded border border-[var(--pr-accent-emerald)]/45 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-[var(--pr-accent-emerald)] hover:bg-emerald-500/25 disabled:opacity-50"
+                      className="pr-btn-compact rounded border border-[var(--pr-accent-emerald)]/45 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-[var(--pr-accent-emerald)] hover:bg-emerald-500/25 disabled:opacity-50"
                     >
                       +{rewardItemQty}× Oggetto
                     </button>
@@ -460,7 +460,7 @@ export function PlayersRosterPanel({
                                   }
                                 });
                               }}
-                              className="rounded border border-amber-500/35 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-gold)] hover:bg-amber-500/20 disabled:opacity-50"
+                              className="pr-btn-compact rounded border border-amber-500/35 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-gold)] hover:bg-amber-500/20 disabled:opacity-50"
                             >
                               +1 PA
                             </button>
@@ -484,7 +484,7 @@ export function PlayersRosterPanel({
                                   }
                                 });
                               }}
-                              className="rounded border border-red-500/35 bg-red-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-crimson-text)] hover:bg-red-500/20 disabled:opacity-50"
+                              className="pr-btn-compact rounded border border-red-500/35 bg-red-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-crimson-text)] hover:bg-red-500/20 disabled:opacity-50"
                             >
                               −1 PS
                             </button>
@@ -522,7 +522,7 @@ export function PlayersRosterPanel({
                                   },
                                 );
                               }}
-                              className="rounded border border-emerald-500/35 bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-emerald)] hover:bg-emerald-500/20 disabled:cursor-not-allowed disabled:opacity-40"
+                              className="pr-btn-compact rounded border border-emerald-500/35 bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-emerald)] hover:bg-emerald-500/20 disabled:cursor-not-allowed disabled:opacity-40"
                             >
                               Cura
                             </button>
@@ -547,7 +547,7 @@ export function PlayersRosterPanel({
                                   },
                                 );
                               }}
-                              className="rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-2 py-0.5 text-[10px] font-semibold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)] disabled:opacity-50"
+                              className="pr-btn-compact rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-2 py-0.5 text-[10px] font-semibold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)] disabled:opacity-50"
                             >
                               Att.
                             </button>
@@ -572,7 +572,7 @@ export function PlayersRosterPanel({
                                   },
                                 );
                               }}
-                              className="rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-2 py-0.5 text-[10px] font-semibold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)] disabled:opacity-50"
+                              className="pr-btn-compact rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-2 py-0.5 text-[10px] font-semibold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)] disabled:opacity-50"
                             >
                               Dif.
                             </button>

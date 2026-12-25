@@ -128,7 +128,7 @@ export function EggsDaycareSubTab({ ctx, data }: EggsDaycareSubTabProps) {
             type="button"
             onClick={() => setEggsPanelOpen(!isEggsPanelOpen)}
             aria-expanded={isEggsPanelOpen}
-            className="flex flex-1 items-center gap-2 text-left text-sm font-bold text-[var(--pr-text)] hover:text-[var(--pr-accent-gold)]"
+            className="pr-target-min flex flex-1 items-center gap-2 text-left text-sm font-bold text-[var(--pr-text)] hover:text-[var(--pr-accent-gold)]"
           >
             <span aria-hidden="true">🥚</span>
             <span>Uova Pokémon ({eggs.length})</span>
@@ -174,7 +174,7 @@ export function EggsDaycareSubTab({ ctx, data }: EggsDaycareSubTabProps) {
                   ? 'Comprimi pannello Uova Pokémon'
                   : 'Espandi pannello Uova Pokémon'
               }
-              className="rounded p-1 text-[var(--pr-text-muted)] hover:text-[var(--pr-text)]"
+              className="pr-btn-compact rounded p-1 text-[var(--pr-text-muted)] hover:text-[var(--pr-text)]"
             >
               <ChevronDown
                 className={`h-4 w-4 transition-transform ${isEggsPanelOpen ? 'rotate-180' : ''}`}
@@ -211,7 +211,7 @@ export function EggsDaycareSubTab({ ctx, data }: EggsDaycareSubTabProps) {
                   type="button"
                   onClick={() => setEggNotice(null)}
                   aria-label="Chiudi avviso Uova Pokémon"
-                  className="rounded p-0.5 opacity-75 hover:opacity-100"
+                  className="pr-btn-compact rounded p-0.5 opacity-75 hover:opacity-100"
                 >
                   <X className="h-3.5 w-3.5" aria-hidden="true" />
                 </button>
@@ -233,7 +233,7 @@ export function EggsDaycareSubTab({ ctx, data }: EggsDaycareSubTabProps) {
                       setAddEggFormOpen(false);
                       setEggSpeciesPickerOpen(false);
                     }}
-                    className="rounded p-1 text-[var(--pr-text-muted)] hover:text-[var(--pr-text)]"
+                    className="pr-btn-compact rounded p-1 text-[var(--pr-text-muted)] hover:text-[var(--pr-text)]"
                     aria-label="Chiudi form nuovo uovo"
                   >
                     <X className="h-3.5 w-3.5" aria-hidden="true" />
@@ -443,7 +443,7 @@ export function EggsDaycareSubTab({ ctx, data }: EggsDaycareSubTabProps) {
                             onClick={() => void handleRemoveEgg(egg)}
                             aria-label={`Rimuovi ${egg.label}`}
                             title="Rimuovi uovo"
-                            className="rounded p-1 text-[var(--pr-text-muted)] hover:bg-[var(--pr-accent-crimson)]/15 hover:text-[var(--pr-accent-crimson-text)] disabled:opacity-40"
+                            className="pr-btn-compact rounded p-1 text-[var(--pr-text-muted)] hover:bg-[var(--pr-accent-crimson)]/15 hover:text-[var(--pr-accent-crimson-text)] disabled:opacity-40"
                           >
                             <X className="h-3.5 w-3.5" aria-hidden="true" />
                           </button>
@@ -549,7 +549,7 @@ export function EggsDaycareSubTab({ ctx, data }: EggsDaycareSubTabProps) {
                               <button
                                 type="button"
                                 onClick={() => setHatchingEggId(null)}
-                                className="rounded p-0.5 text-[var(--pr-text-muted)] hover:text-[var(--pr-text)]"
+                                className="pr-btn-compact rounded p-0.5 text-[var(--pr-text-muted)] hover:text-[var(--pr-text)]"
                                 aria-label="Annulla scelta specie schiusa"
                               >
                                 <X className="h-3.5 w-3.5" aria-hidden="true" />
@@ -584,7 +584,7 @@ export function EggsDaycareSubTab({ ctx, data }: EggsDaycareSubTabProps) {
                                     );
                                   }
                                 }}
-                                className="rounded-lg bg-amber-400 px-3 py-1 text-xs font-bold text-slate-950 hover:bg-amber-300 disabled:opacity-50"
+                                className="pr-btn-compact rounded-lg bg-amber-400 px-3 py-1 text-xs font-bold text-slate-950 hover:bg-amber-300 disabled:opacity-50"
                               >
                                 🐣 Conferma Schiusa
                               </button>

@@ -72,7 +72,7 @@ export function PcBoxSubTab({ ctx, data }: PcBoxSubTabProps) {
                 type="button"
                 onClick={() => setPcBoxNotice(null)}
                 aria-label="Chiudi avviso Box PC"
-                className="rounded p-0.5 opacity-75 hover:opacity-100"
+                className="pr-btn-compact rounded p-0.5 opacity-75 hover:opacity-100"
               >
                 <X className="h-3.5 w-3.5" aria-hidden="true" />
               </button>
@@ -161,7 +161,7 @@ export function PcBoxSubTab({ ctx, data }: PcBoxSubTabProps) {
                           <button
                             type="button"
                             onClick={() => setSwapTargetBoxId(null)}
-                            className="text-[var(--pr-text-muted)] hover:text-[var(--pr-text)]"
+                            className="pr-btn-compact text-[var(--pr-text-muted)] hover:text-[var(--pr-text)]"
                           >
                             Annulla
                           </button>
