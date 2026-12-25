@@ -2,8 +2,9 @@
  * Firestore Security Rules Emulator Test Suite
  *
  * Run against the Firestore Emulator:
- *   npx --yes -p firebase-tools -p @firebase/rules-unit-testing \
- *     firebase emulators:exec --only firestore "node --test scripts/test-firestore-rules.mjs"
+ *   npm install --no-save --package-lock=false --legacy-peer-deps @firebase/rules-unit-testing
+ *   npx --yes -p firebase-tools@15.40.0 \
+ *     firebase emulators:exec --project pokerole-live-rules-test --only firestore "node --test scripts/test-firestore-rules.mjs"
  */
 import test, { after, before, beforeEach } from 'node:test';
 import fs from 'node:fs';
