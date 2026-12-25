@@ -348,6 +348,16 @@ export function sanitizeFiniteInt(value: unknown): number {
     : 0;
 }
 
+export function sanitizePositiveInt(value: unknown, fallback = 1): number {
+  const safeFallback =
+    typeof fallback === 'number' && Number.isFinite(fallback)
+      ? Math.max(1, Math.floor(fallback))
+      : 1;
+  return typeof value === 'number' && Number.isFinite(value)
+    ? Math.max(1, Math.floor(value))
+    : safeFallback;
+}
+
 export function buildUniquePokemonInstanceId(
   preferredId: string,
   existingIds: ReadonlySet<string>,
@@ -562,7 +572,7 @@ export function makeLocalLogEntry(
       minute: '2-digit',
       second: '2-digit',
     }),
-    round: Math.max(1, Math.floor(round)),
+    round: sanitizePositiveInt(round, 1),
     kind,
     text,
   };

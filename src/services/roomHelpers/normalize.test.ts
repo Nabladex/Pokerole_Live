@@ -1,11 +1,19 @@
 import { describe, expect, it } from 'vitest';
+import { makeTestPokemon, makeTestRoomDoc } from '../firestoreTestHarness';
 import {
+  normalizeArenaState,
+  normalizeCampaignJournalState,
   normalizeContestState,
   normalizeExtendedCheckState,
+  normalizeLiveBattleState,
   normalizeManualNewDayReport,
+  normalizePcBox,
+  normalizePendingEntryAbility,
   normalizeRoomDocument,
+  syncPokemonsAcrossRoomDoc,
   type RoomDocument,
 } from './index';
+import { normalizeStringIdArray, normalizeTurnEntry } from './normalize';
 
 describe('roomHelpers state normalizers', () => {
   describe('normalizeExtendedCheckState', () => {
@@ -247,6 +255,236 @@ describe('roomHelpers state normalizers', () => {
         normalizedDoc.lastNewDayReport?.trainerOutcomesByPlayer?.['p-1']
           ?.warningsIt,
       ).toEqual([]);
+    });
+  });
+
+  describe('normalizeArenaState finite-integer guards', () => {
+    it('clamps NaN, Infinity, -Infinity, zero, and negative round/action numbers to 1', () => {
+      for (const bad of [NaN, Infinity, -Infinity, 0, -3]) {
+        const arena = normalizeArenaState({
+          round: bad,
+          attackerActionNumber: bad,
+          defenderActionNumber: bad,
+        });
+        expect(arena.round).toBe(1);
+        expect(arena.attackerActionNumber).toBe(1);
+        expect(arena.defenderActionNumber).toBe(1);
+      }
+
+      const floored = normalizeArenaState({
+        round: 4.9,
+        attackerActionNumber: 2.7,
+        defenderActionNumber: 3.1,
+      });
+      expect(floored.round).toBe(4);
+      expect(floored.attackerActionNumber).toBe(2);
+      expect(floored.defenderActionNumber).toBe(3);
+    });
+  });
+
+  describe('normalizeLiveBattleState', () => {
+    it('replaces malformed nested fields with safe defaults instead of spreading unchecked properties', () => {
+      const normalized = normalizeLiveBattleState({
+        selectedMoveId: 123 as unknown as string,
+        ballId: '   ' as unknown as 'poke-ball',
+        holdBackHalf: 'yes' as unknown as boolean,
+        shieldActive: 1 as unknown as boolean,
+        extraDice: NaN,
+        sceneIgnoredPain: 'bad' as unknown as Record<string, number>,
+        attackerInit: 'not-an-object' as unknown as null,
+        defenderInit: [] as unknown as null,
+        accuracyResult: 42 as unknown as null,
+        reactionResult: true as unknown as null,
+        damageResult: 'bad' as unknown as null,
+        throwRollResult: [] as unknown as null,
+        captureResult: 'bad' as unknown as null,
+        manualTargetIds: ['p1:a', 42, null] as unknown as string[],
+        useZMoveNext: 'nope' as unknown as boolean,
+        lastActorName: 999 as unknown as string,
+        updatedAt: Infinity,
+      });
+
+      expect(normalized.selectedMoveId).toBe('');
+      expect(normalized.ballId).toBe('poke-ball');
+      expect(normalized.holdBackHalf).toBe(false);
+      expect(normalized.shieldActive).toBe(false);
+      expect(normalized.extraDice).toBe(0);
+      expect(normalized.sceneIgnoredPain).toEqual({});
+      expect(normalized.attackerInit).toBeNull();
+      expect(normalized.defenderInit).toBeNull();
+      expect(normalized.accuracyResult).toBeNull();
+      expect(normalized.reactionResult).toBeNull();
+      expect(normalized.damageResult).toBeNull();
+      expect(normalized.throwRollResult).toBeNull();
+      expect(normalized.captureResult).toBeNull();
+      expect(normalized.manualTargetIds).toEqual(['p1:a']);
+      expect('useZMoveNext' in normalized).toBe(false);
+      expect(normalized.lastActorName).toBeNull();
+      expect(normalized.updatedAt).toBe(0);
+    });
+
+    it('preserves valid nested fields and filters non-finite sceneIgnoredPain entries', () => {
+      const normalized = normalizeLiveBattleState({
+        selectedMoveId: 'tackle',
+        ballId: 'ultra-ball',
+        holdBackHalf: true,
+        shieldActive: true,
+        extraDice: 2.9,
+        sceneIgnoredPain: { 'p1:a': 1, bad: NaN },
+        damageApplied: true,
+        effectsApplied: true,
+        useZMoveNext: true,
+        lastActorName: 'Ash',
+        updatedAt: 1700000000000,
+      });
+
+      expect(normalized.selectedMoveId).toBe('tackle');
+      expect(normalized.ballId).toBe('ultra-ball');
+      expect(normalized.holdBackHalf).toBe(true);
+      expect(normalized.shieldActive).toBe(true);
+      expect(normalized.extraDice).toBe(2);
+      expect(normalized.sceneIgnoredPain).toEqual({ 'p1:a': 1 });
+      expect(normalized.hitResolved).toBe(true);
+      expect(normalized.useZMoveNext).toBe(true);
+      expect(normalized.lastActorName).toBe('Ash');
+      expect(normalized.updatedAt).toBe(1700000000000);
+    });
+  });
+
+  describe('additional normalize.ts exported helpers', () => {
+    it('normalizePendingEntryAbility validates required fields and sanitizes optional values', () => {
+      expect(normalizePendingEntryAbility(null)).toBeNull();
+      expect(normalizePendingEntryAbility({ id: 'a' })).toBeNull();
+
+      const valid = normalizePendingEntryAbility({
+        id: 'ea-1',
+        combatantRefId: 'p1:pika',
+        pokemonId: 'pika',
+        pokemonName: 'Pikachu',
+        side: 'attacker',
+        abilityId: 'drizzle',
+        abilityNameIt: 'Piovischio',
+        effectKind: 'weather',
+        summaryIt: 'Pioggia',
+        weather: 'rain',
+        weatherRounds: 4.7,
+        targetRefIds: [' wild:w1 ', '', 'wild:w1'],
+      });
+      expect(valid?.weather).toBe('rain');
+      expect(valid?.weatherRounds).toBe(4);
+      expect(valid?.targetRefIds).toEqual(['wild:w1']);
+    });
+
+    it('normalizeTurnEntry validates refId and sanitizes non-finite numbers', () => {
+      expect(normalizeTurnEntry(null)).toBeNull();
+      expect(normalizeTurnEntry({ refId: '   ' })).toBeNull();
+
+      const entry = normalizeTurnEntry({
+        refId: 'p1:pika',
+        side: 'foes',
+        baseInitiative: NaN,
+        initiativeDie: Infinity,
+        initiativeTotal: -Infinity,
+        actionsUsed: -3,
+        switchesUsedThisRound: NaN,
+        entityKind: 'trainer',
+        trainerId: 'p1',
+      });
+      expect(entry).toEqual({
+        refId: 'p1:pika',
+        displayName: 'p1:pika',
+        side: 'foes',
+        baseInitiative: 0,
+        initiativeDie: 1,
+        initiativeTotal: 1,
+        actionsUsed: 0,
+        switchesUsedThisRound: 0,
+        turnCompleted: false,
+        delayed: false,
+        entityKind: 'trainer',
+        trainerId: 'p1',
+      });
+    });
+
+    it('normalizeStringIdArray trims, deduplicates, and filters non-strings', () => {
+      expect(normalizeStringIdArray(null)).toEqual([]);
+      expect(normalizeStringIdArray([' a ', 'b', 'a', '', 123, null])).toEqual(['a', 'b']);
+    });
+
+    it('normalizePcBox filters invalid entries and normalizes valid Pokemon', () => {
+      expect(normalizePcBox('invalid')).toEqual([]);
+      const pika = makeTestPokemon('box-1', 'Pikachu');
+      const res = normalizePcBox([null, 'bad', pika]);
+      expect(res).toHaveLength(1);
+      expect(res[0].instanceId).toBe('box-1');
+    });
+
+    it('normalizeCampaignJournalState defaults malformed inputs and filters bad entries', () => {
+      expect(normalizeCampaignJournalState(null).pinnedSummary).toBe('');
+      const res = normalizeCampaignJournalState({
+        pinnedSummary: 'Note',
+        objectives: [null as never, { id: 'o1', text: 'Trova palestra', completed: false }],
+        entries: [
+          'bad' as never,
+          { id: 'e1', title: 'Giorno 1', body: 'Inizio', category: 'recap', updatedAt: 100 },
+        ],
+        updatedAt: NaN,
+      });
+      expect(res.pinnedSummary).toBe('Note');
+      expect(res.objectives).toHaveLength(1);
+      expect(res.entries).toHaveLength(1);
+      expect(res.updatedAt).toBe(0);
+    });
+
+    it('syncPokemonsAcrossRoomDoc syncs updated Pokemon across player teams, wildRoster, and npcRoster', () => {
+      const playerPkmn = makeTestPokemon('p1-a', 'Pikachu', { currentHp: 6 });
+      const wildPkmn = makeTestPokemon('w-1', 'Zubat', { currentHp: 4 });
+      const doc = makeTestRoomDoc({
+        players: {
+          p1: {
+            playerId: 'p1',
+            trainerName: 'Ash',
+            trainerRank: 'starter',
+            role: 'player',
+            team: [playerPkmn],
+            joinedAt: 1000,
+            updatedAt: 1000,
+            lastPatchId: 'init',
+          },
+        },
+        wildRoster: [wildPkmn],
+        npcRoster: [
+          {
+            id: 'npc-1',
+            name: 'Rocket',
+            title: 'Recluta',
+            rank: 'starter',
+            team: [{ ...wildPkmn }],
+          },
+        ],
+      });
+
+      const emptySync = syncPokemonsAcrossRoomDoc(doc, [], 'patch-0', 2000);
+      expect(emptySync.dirtyPlayerIds).toEqual([]);
+      expect(emptySync.wildDirty).toBe(false);
+      expect(emptySync.npcDirty).toBe(false);
+
+      const synced = syncPokemonsAcrossRoomDoc(
+        doc,
+        [
+          { ...playerPkmn, currentHp: 2 },
+          { ...wildPkmn, currentHp: 1 },
+        ],
+        'patch-1',
+        2000,
+      );
+      expect(synced.dirtyPlayerIds).toEqual(['p1']);
+      expect(synced.wildDirty).toBe(true);
+      expect(synced.npcDirty).toBe(true);
+      expect(synced.players.p1.team[0].currentHp).toBe(2);
+      expect(synced.wildRoster[0].currentHp).toBe(1);
+      expect(synced.npcRoster[0].team[0].currentHp).toBe(1);
+      expect(synced.firestoreFields['players.p1.lastPatchId']).toBe('patch-1');
     });
   });
 });

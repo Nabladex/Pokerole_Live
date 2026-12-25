@@ -60,6 +60,7 @@ import {
   generatePatchId,
   isPlainObject,
   parseCombatantRef,
+  sanitizePositiveInt,
   stripUndefined,
   type PendingReactionExtendedChoice,
   type RoomDocument,
@@ -817,7 +818,7 @@ export function normalizeArenaState(
 ): ArenaState {
   const base = createEmptyArenaState();
   if (!raw || typeof raw !== 'object') return base;
-  const round = typeof raw.round === 'number' && raw.round >= 1 ? raw.round : 1;
+  const round = sanitizePositiveInt(raw.round, 1);
   const activeNpcTrainerId =
     typeof raw.activeNpcTrainerId === 'string' &&
     raw.activeNpcTrainerId.trim().length > 0
@@ -847,10 +848,8 @@ export function normalizeArenaState(
     attackerId,
     defenderId,
     round,
-    attackerActionNumber:
-      typeof raw.attackerActionNumber === 'number' ? raw.attackerActionNumber : 1,
-    defenderActionNumber:
-      typeof raw.defenderActionNumber === 'number' ? raw.defenderActionNumber : 1,
+    attackerActionNumber: sanitizePositiveInt(raw.attackerActionNumber, 1),
+    defenderActionNumber: sanitizePositiveInt(raw.defenderActionNumber, 1),
     attackerModifiers: raw.attackerModifiers ?? {},
     defenderModifiers: raw.defenderModifiers ?? {},
     attackerModifierChannels: raw.attackerModifierChannels ?? {},
@@ -1480,17 +1479,18 @@ export function normalizeLiveBattleState(
 ): RoomLiveBattleState {
   const base = createEmptyLiveBattle(0);
   if (!isPlainObject(raw)) return base;
-  const damageApplied = Boolean(raw.damageApplied);
-  const effectsApplied = Boolean(raw.effectsApplied);
+  const rawRecord = raw as Record<string, unknown>;
+  const damageApplied = Boolean(rawRecord.damageApplied);
+  const effectsApplied = Boolean(rawRecord.effectsApplied);
   const hitResolved =
-    typeof raw.hitResolved === 'boolean'
-      ? raw.hitResolved
+    typeof rawRecord.hitResolved === 'boolean'
+      ? rawRecord.hitResolved
       : damageApplied && effectsApplied;
-  let captureResult = raw.captureResult ?? null;
-  if (isPlainObject(captureResult)) {
-    const rawCapture = captureResult as unknown as Record<string, unknown>;
+  let captureResult: RoomLiveBattleState['captureResult'] = null;
+  if (isPlainObject(rawRecord.captureResult)) {
+    const rawCapture = rawRecord.captureResult;
     const normalizedCapture = {
-      ...captureResult,
+      ...(rawCapture as unknown as NonNullable<RoomLiveBattleState['captureResult']>),
     };
     if (
       typeof rawCapture.capturedWildInstanceId === 'string' &&
@@ -1511,13 +1511,78 @@ export function normalizeLiveBattleState(
     }
     captureResult = normalizedCapture;
   }
+  const extraDice =
+    typeof rawRecord.extraDice === 'number' && Number.isFinite(rawRecord.extraDice)
+      ? Math.trunc(rawRecord.extraDice)
+      : 0;
   return {
-    ...base,
-    ...raw,
-    captureResult,
+    selectedMoveId:
+      typeof rawRecord.selectedMoveId === 'string'
+        ? rawRecord.selectedMoveId
+        : base.selectedMoveId,
+    ballId:
+      typeof rawRecord.ballId === 'string' && rawRecord.ballId.trim().length > 0
+        ? (rawRecord.ballId as RoomLiveBattleState['ballId'])
+        : base.ballId,
+    holdBackHalf:
+      typeof rawRecord.holdBackHalf === 'boolean'
+        ? rawRecord.holdBackHalf
+        : false,
+    shieldActive:
+      typeof rawRecord.shieldActive === 'boolean'
+        ? rawRecord.shieldActive
+        : false,
+    extraDice,
+    sceneIgnoredPain: normalizeNumberMap(rawRecord.sceneIgnoredPain),
+    attackerInit: isPlainObject(rawRecord.attackerInit)
+      ? (rawRecord.attackerInit as unknown as NonNullable<
+          RoomLiveBattleState['attackerInit']
+        >)
+      : null,
+    defenderInit: isPlainObject(rawRecord.defenderInit)
+      ? (rawRecord.defenderInit as unknown as NonNullable<
+          RoomLiveBattleState['defenderInit']
+        >)
+      : null,
+    accuracyResult: isPlainObject(rawRecord.accuracyResult)
+      ? (rawRecord.accuracyResult as unknown as NonNullable<
+          RoomLiveBattleState['accuracyResult']
+        >)
+      : null,
+    reactionResult: isPlainObject(rawRecord.reactionResult)
+      ? (rawRecord.reactionResult as unknown as NonNullable<
+          RoomLiveBattleState['reactionResult']
+        >)
+      : null,
+    damageResult: isPlainObject(rawRecord.damageResult)
+      ? (rawRecord.damageResult as unknown as NonNullable<
+          RoomLiveBattleState['damageResult']
+        >)
+      : null,
     damageApplied,
     effectsApplied,
     hitResolved,
+    throwRollResult: isPlainObject(rawRecord.throwRollResult)
+      ? (rawRecord.throwRollResult as unknown as NonNullable<
+          RoomLiveBattleState['throwRollResult']
+        >)
+      : null,
+    captureResult,
+    ...(Array.isArray(rawRecord.manualTargetIds)
+      ? { manualTargetIds: normalizeStringArray(rawRecord.manualTargetIds) }
+      : {}),
+    ...(typeof rawRecord.useZMoveNext === 'boolean'
+      ? { useZMoveNext: rawRecord.useZMoveNext }
+      : {}),
+    lastActorName:
+      typeof rawRecord.lastActorName === 'string'
+        ? rawRecord.lastActorName
+        : null,
+    updatedAt:
+      typeof rawRecord.updatedAt === 'number' &&
+      Number.isFinite(rawRecord.updatedAt)
+        ? rawRecord.updatedAt
+        : 0,
   };
 }
 

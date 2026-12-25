@@ -1,0 +1,125 @@
+import { describe, expect, it } from 'vitest';
+import { normalizeTrainer } from '../../engine';
+import {
+  buildUniquePokemonInstanceId,
+  extractTrainerSheetFromTrainer,
+  isPlainObject,
+  makeLocalLogEntry,
+  sanitizeFiniteInt,
+  sanitizePositiveInt,
+} from './shared';
+
+describe('roomHelpers/shared', () => {
+  describe('isPlainObject', () => {
+    it('returns true for plain objects and false for primitives, null, and arrays', () => {
+      expect(isPlainObject({})).toBe(true);
+      expect(isPlainObject({ a: 1 })).toBe(true);
+      expect(isPlainObject(null)).toBe(false);
+      expect(isPlainObject(undefined)).toBe(false);
+      expect(isPlainObject([])).toBe(false);
+      expect(isPlainObject('str')).toBe(false);
+      expect(isPlainObject(42)).toBe(false);
+      expect(isPlainObject(true)).toBe(false);
+    });
+  });
+
+  describe('sanitizeFiniteInt', () => {
+    it('truncates finite numbers and defaults non-finite or non-numeric inputs to 0', () => {
+      expect(sanitizeFiniteInt(7)).toBe(7);
+      expect(sanitizeFiniteInt(3.9)).toBe(3);
+      expect(sanitizeFiniteInt(-4.8)).toBe(-4);
+      expect(sanitizeFiniteInt(0)).toBe(0);
+      expect(sanitizeFiniteInt(NaN)).toBe(0);
+      expect(sanitizeFiniteInt(Infinity)).toBe(0);
+      expect(sanitizeFiniteInt(-Infinity)).toBe(0);
+      expect(sanitizeFiniteInt('5')).toBe(0);
+      expect(sanitizeFiniteInt(null)).toBe(0);
+      expect(sanitizeFiniteInt(undefined)).toBe(0);
+    });
+  });
+
+  describe('sanitizePositiveInt', () => {
+    it('floors finite numbers clamped to >= 1 and falls back safely for non-finite inputs', () => {
+      expect(sanitizePositiveInt(5)).toBe(5);
+      expect(sanitizePositiveInt(2.9)).toBe(2);
+      expect(sanitizePositiveInt(0)).toBe(1);
+      expect(sanitizePositiveInt(-10)).toBe(1);
+      expect(sanitizePositiveInt(NaN)).toBe(1);
+      expect(sanitizePositiveInt(Infinity)).toBe(1);
+      expect(sanitizePositiveInt(-Infinity)).toBe(1);
+      expect(sanitizePositiveInt('abc', 3)).toBe(3);
+      expect(sanitizePositiveInt(NaN, 4.9)).toBe(4);
+      expect(sanitizePositiveInt(NaN, NaN)).toBe(1);
+      expect(sanitizePositiveInt(NaN, -5)).toBe(1);
+    });
+  });
+
+  describe('buildUniquePokemonInstanceId', () => {
+    it('returns preferredId when non-empty and not in existingIds', () => {
+      const existing = new Set(['pkmn-1']);
+      expect(buildUniquePokemonInstanceId('pkmn-2', existing, 1000)).toBe('pkmn-2');
+      expect(buildUniquePokemonInstanceId('  pkmn-3  ', existing, 1000)).toBe('pkmn-3');
+    });
+
+    it('generates a unique fallback id when preferredId collides or is blank', () => {
+      const existing = new Set(['pkmn-1']);
+      const collided = buildUniquePokemonInstanceId('pkmn-1', existing, 1700000000000);
+      expect(collided).not.toBe('pkmn-1');
+      expect(collided.startsWith('pkmn-1_')).toBe(true);
+      expect(existing.has(collided)).toBe(false);
+
+      const blank = buildUniquePokemonInstanceId('   ', existing, 1700000000000);
+      expect(blank.startsWith('pkmn_')).toBe(true);
+      expect(existing.has(blank)).toBe(false);
+    });
+  });
+
+  describe('makeLocalLogEntry', () => {
+    it('creates a log entry with sanitized positive integer round', () => {
+      const normal = makeLocalLogEntry(3.8, 'info', 'Azione completata', 1700000000000);
+      expect(normal.round).toBe(3);
+      expect(normal.kind).toBe('info');
+      expect(normal.text).toBe('Azione completata');
+      expect(normal.id.startsWith('log-1700000000000-')).toBe(true);
+      expect(normal.timestamp.length).toBeGreaterThan(0);
+
+      expect(makeLocalLogEntry(NaN, 'damage', 'NaN guard', 1700000000000).round).toBe(1);
+      expect(makeLocalLogEntry(Infinity, 'damage', 'Inf guard', 1700000000000).round).toBe(1);
+      expect(makeLocalLogEntry(-Infinity, 'damage', '-Inf guard', 1700000000000).round).toBe(1);
+      expect(makeLocalLogEntry(-4, 'damage', 'Neg guard', 1700000000000).round).toBe(1);
+      expect(makeLocalLogEntry(0, 'damage', 'Zero guard', 1700000000000).round).toBe(1);
+    });
+  });
+
+  describe('extractTrainerSheetFromTrainer', () => {
+    it('extracts sheet-specific trainer fields without leaking room metadata', () => {
+      const trainer = normalizeTrainer({
+        name: 'Brock',
+        concept: 'Capopalestra di Plumbeopoli',
+        ageGroup: 'adult',
+        nature: 'hardy',
+        strength: 4,
+        dexterity: 2,
+        vitality: 4,
+        insight: 3,
+        currentHp: 6,
+        currentWill: 5,
+        throwSkill: 2,
+        avatarUrl: 'https://example.com/brock.png',
+      });
+
+      const sheet = extractTrainerSheetFromTrainer(trainer);
+      expect(sheet.concept).toBe('Capopalestra di Plumbeopoli');
+      expect(sheet.ageGroup).toBe('adult');
+      expect(sheet.nature).toBe('hardy');
+      expect(sheet.strength).toBe(4);
+      expect(sheet.vitality).toBe(4);
+      expect(sheet.currentHp).toBe(6);
+      expect(sheet.currentWill).toBe(5);
+      expect(sheet.avatarUrl).toBe('https://example.com/brock.png');
+      expect(sheet.socialAttributes).toEqual(trainer.socialAttributes);
+      expect(sheet.skills).toEqual(trainer.skills);
+      expect('name' in sheet).toBe(false);
+    });
+  });
+});

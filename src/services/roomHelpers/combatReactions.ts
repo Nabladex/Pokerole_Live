@@ -26,16 +26,22 @@ export function incrementTurnTrackerActionsForRef(
   refId: string,
   delta: number,
 ): { nextTracker: TurnTrackerState | undefined; incremented: boolean } {
-  if (!tracker || !refId || delta <= 0) {
+  const step =
+    typeof delta === 'number' && Number.isFinite(delta) ? Math.floor(delta) : 0;
+  if (!tracker || !refId || step <= 0) {
     return { nextTracker: tracker, incremented: false };
   }
   let incremented = false;
   const nextEntries = tracker.entries.map((entry) => {
     if (entry.refId !== refId) return entry;
     incremented = true;
+    const baseActions =
+      typeof entry.actionsUsed === 'number' && Number.isFinite(entry.actionsUsed)
+        ? Math.max(0, Math.floor(entry.actionsUsed))
+        : 0;
     return {
       ...entry,
-      actionsUsed: Math.max(0, (entry.actionsUsed ?? 0) + Math.floor(delta)),
+      actionsUsed: baseActions + step,
     };
   });
   return {

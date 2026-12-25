@@ -11,6 +11,7 @@ export {
   normalizeRoomCode,
   isValidRoomCode,
   stripUndefined,
+  sanitizePositiveInt,
   makeCombatantRef,
   parseCombatantRef,
   createClearedBattlefield,
