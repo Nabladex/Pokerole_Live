@@ -55,35 +55,106 @@ service cloud.firestore {
         let hostId = resource.data.hostId;
         let hasHostBefore = hostId is string
           && resource.data.players is map
-          && hostId in resource.data.players
-          && resource.data.players[hostId] is map;
+          && hostId in resource.data.players;
         let hasHostAfter = hostId is string
           && request.resource.data.players is map
-          && hostId in request.resource.data.players
-          && request.resource.data.players[hostId] is map;
+          && hostId in request.resource.data.players;
         return hasHostBefore
           ? (
               hasHostAfter
-              && (
-                (!('role' in resource.data.players[hostId]) && !('role' in request.resource.data.players[hostId]))
-                || (
-                  'role' in resource.data.players[hostId]
-                  && 'role' in request.resource.data.players[hostId]
-                  && request.resource.data.players[hostId].role
-                     == resource.data.players[hostId].role
-                )
-              )
-              && (
-                (!('authUid' in resource.data.players[hostId]) && !('authUid' in request.resource.data.players[hostId]))
-                || (
-                  'authUid' in resource.data.players[hostId]
-                  && 'authUid' in request.resource.data.players[hostId]
-                  && request.resource.data.players[hostId].authUid
-                     == resource.data.players[hostId].authUid
-                )
-              )
+              && request.resource.data.players[hostId] == resource.data.players[hostId]
             )
           : !hasHostAfter;
+      }
+
+      function hasBoundAuthUid(entry) {
+        return entry is map
+          && 'authUid' in entry
+          && entry.authUid is string
+          && entry.authUid.size() > 0;
+      }
+
+      function playerAuthUidPreservedAtIndex(beforePlayers, afterPlayers, beforeKeys, idx) {
+        return idx >= beforeKeys.size()
+          || !hasBoundAuthUid(beforePlayers[beforeKeys[idx]])
+          || (
+            beforeKeys[idx] in afterPlayers
+            && afterPlayers[beforeKeys[idx]] is map
+            && 'authUid' in afterPlayers[beforeKeys[idx]]
+            && afterPlayers[beforeKeys[idx]].authUid == beforePlayers[beforeKeys[idx]].authUid
+          );
+      }
+
+      function newPlayerAuthUidValidAtIndex(beforePlayers, afterPlayers, afterKeys, idx) {
+        return idx >= afterKeys.size()
+          || (afterKeys[idx] in beforePlayers && hasBoundAuthUid(beforePlayers[afterKeys[idx]]))
+          || !(afterPlayers[afterKeys[idx]] is map)
+          || !('authUid' in afterPlayers[afterKeys[idx]])
+          || afterPlayers[afterKeys[idx]].authUid == null
+          || (
+            afterPlayers[afterKeys[idx]].authUid is string
+            && afterPlayers[afterKeys[idx]].authUid == request.auth.uid
+          );
+      }
+
+      function allPlayerAuthUidsPreserved(beforePlayers, afterPlayers) {
+        let beforeKeys = beforePlayers.keys();
+        return beforeKeys.size() <= 20
+          && playerAuthUidPreservedAtIndex(beforePlayers, afterPlayers, beforeKeys, 0)
+          && playerAuthUidPreservedAtIndex(beforePlayers, afterPlayers, beforeKeys, 1)
+          && playerAuthUidPreservedAtIndex(beforePlayers, afterPlayers, beforeKeys, 2)
+          && playerAuthUidPreservedAtIndex(beforePlayers, afterPlayers, beforeKeys, 3)
+          && playerAuthUidPreservedAtIndex(beforePlayers, afterPlayers, beforeKeys, 4)
+          && playerAuthUidPreservedAtIndex(beforePlayers, afterPlayers, beforeKeys, 5)
+          && playerAuthUidPreservedAtIndex(beforePlayers, afterPlayers, beforeKeys, 6)
+          && playerAuthUidPreservedAtIndex(beforePlayers, afterPlayers, beforeKeys, 7)
+          && playerAuthUidPreservedAtIndex(beforePlayers, afterPlayers, beforeKeys, 8)
+          && playerAuthUidPreservedAtIndex(beforePlayers, afterPlayers, beforeKeys, 9)
+          && playerAuthUidPreservedAtIndex(beforePlayers, afterPlayers, beforeKeys, 10)
+          && playerAuthUidPreservedAtIndex(beforePlayers, afterPlayers, beforeKeys, 11)
+          && playerAuthUidPreservedAtIndex(beforePlayers, afterPlayers, beforeKeys, 12)
+          && playerAuthUidPreservedAtIndex(beforePlayers, afterPlayers, beforeKeys, 13)
+          && playerAuthUidPreservedAtIndex(beforePlayers, afterPlayers, beforeKeys, 14)
+          && playerAuthUidPreservedAtIndex(beforePlayers, afterPlayers, beforeKeys, 15)
+          && playerAuthUidPreservedAtIndex(beforePlayers, afterPlayers, beforeKeys, 16)
+          && playerAuthUidPreservedAtIndex(beforePlayers, afterPlayers, beforeKeys, 17)
+          && playerAuthUidPreservedAtIndex(beforePlayers, afterPlayers, beforeKeys, 18)
+          && playerAuthUidPreservedAtIndex(beforePlayers, afterPlayers, beforeKeys, 19);
+      }
+
+      function allNewPlayerAuthUidsValid(beforePlayers, afterPlayers) {
+        let afterKeys = afterPlayers.keys();
+        return afterKeys.size() <= 20
+          && newPlayerAuthUidValidAtIndex(beforePlayers, afterPlayers, afterKeys, 0)
+          && newPlayerAuthUidValidAtIndex(beforePlayers, afterPlayers, afterKeys, 1)
+          && newPlayerAuthUidValidAtIndex(beforePlayers, afterPlayers, afterKeys, 2)
+          && newPlayerAuthUidValidAtIndex(beforePlayers, afterPlayers, afterKeys, 3)
+          && newPlayerAuthUidValidAtIndex(beforePlayers, afterPlayers, afterKeys, 4)
+          && newPlayerAuthUidValidAtIndex(beforePlayers, afterPlayers, afterKeys, 5)
+          && newPlayerAuthUidValidAtIndex(beforePlayers, afterPlayers, afterKeys, 6)
+          && newPlayerAuthUidValidAtIndex(beforePlayers, afterPlayers, afterKeys, 7)
+          && newPlayerAuthUidValidAtIndex(beforePlayers, afterPlayers, afterKeys, 8)
+          && newPlayerAuthUidValidAtIndex(beforePlayers, afterPlayers, afterKeys, 9)
+          && newPlayerAuthUidValidAtIndex(beforePlayers, afterPlayers, afterKeys, 10)
+          && newPlayerAuthUidValidAtIndex(beforePlayers, afterPlayers, afterKeys, 11)
+          && newPlayerAuthUidValidAtIndex(beforePlayers, afterPlayers, afterKeys, 12)
+          && newPlayerAuthUidValidAtIndex(beforePlayers, afterPlayers, afterKeys, 13)
+          && newPlayerAuthUidValidAtIndex(beforePlayers, afterPlayers, afterKeys, 14)
+          && newPlayerAuthUidValidAtIndex(beforePlayers, afterPlayers, afterKeys, 15)
+          && newPlayerAuthUidValidAtIndex(beforePlayers, afterPlayers, afterKeys, 16)
+          && newPlayerAuthUidValidAtIndex(beforePlayers, afterPlayers, afterKeys, 17)
+          && newPlayerAuthUidValidAtIndex(beforePlayers, afterPlayers, afterKeys, 18)
+          && newPlayerAuthUidValidAtIndex(beforePlayers, afterPlayers, afterKeys, 19);
+      }
+
+      function playerAuthUidsValid() {
+        return !request.resource.data.diff(resource.data).affectedKeys().hasAny(['players'])
+          || (
+            resource.data.players is map
+            && request.resource.data.players is map
+            && allPlayerAuthUidsPreserved(resource.data.players, request.resource.data.players)
+            && allNewPlayerAuthUidsValid(resource.data.players, request.resource.data.players)
+          );
       }
 
       function playerRoleAtIndexAllowed(players, keys, idx) {
@@ -230,11 +301,11 @@ service cloud.firestore {
       allow delete: if isRoomMaster();
 
       // Aggiornamento:
-      // - Master: controllo completo sulla stanza.
+      // - Master: controllo completo sulla stanza (incluso rilascio posto giocatore).
       // - Giocatore autenticato: può aggiornare solo i campi operativi ammessi
       //   (incluso `weather` come stringa valida e `mapState` limitato a token/ping),
-      //   senza modificare `masterUid`, `hostId`, `players[hostId].role` /
-      //   `players[hostId].authUid`, né impostare `role == 'master'` su giocatori non-host.
+      //   senza modificare `masterUid`, `hostId`, alcuna proprietà di `players[hostId]`,
+      //   l'`authUid` già assegnato a un giocatore, né impostare `role == 'master'` su non-host.
       allow update: if isRoomMaster()
         || (
           isSignedIn()
@@ -242,6 +313,7 @@ service cloud.firestore {
           && request.resource.data.hostId == resource.data.hostId
           && hostEntryUnchanged()
           && nonHostRolesValid()
+          && playerAuthUidsValid()
           && validWeatherUpdate()
           && validPlayerMapStateUpdate()
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly([

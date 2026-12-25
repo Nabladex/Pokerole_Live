@@ -151,7 +151,9 @@ import {
 import {
   ANONYMOUS_AUTH_UNAVAILABLE_ERROR,
   HOST_AUTH_MISMATCH_WARNING,
+  MASTER_AUTH_MISMATCH_ERROR,
   MASTER_NAME_RESERVED_ERROR,
+  PLAYER_AUTH_MISMATCH_ERROR,
   addRoomEggTransaction,
   adjustRoomEggDaysTransaction,
   advanceRoomRoundTransaction,
@@ -178,6 +180,7 @@ import {
   masterMoveRoomPlayerPokemonTransaction,
   masterUpdateRoomPlayerPokemonTransaction,
   masterUpdateRoomPlayerTrainerTransaction,
+  releaseRoomPlayerSeatTransaction,
   updateRoomFieldsTransaction,
 } from './roomService';
 import { selectPersistedState, useGameStore } from '../store/useGameStore';
@@ -8753,8 +8756,28 @@ describe('Weather allowlist, host/role lock, fail-fast auth, and host UID mismat
     >;
     expect(updatedFields['players.host-1.authUid']).toBeUndefined();
 
-    // Store tracks hostAuthMismatch when host rejoins with a different anonymous UID
+    // Store rejects host join when anonymous UID does not match room masterUid
     authMocks.authInstance.currentUser = { uid: 'different-session-uid' };
+    const mismatchTxUpdate = vi.fn();
+    firestoreMocks.runTransaction.mockImplementationOnce(
+      async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) =>
+        cb({
+          get: async () => ({ exists: () => true, data: () => boundDoc }),
+          update: mismatchTxUpdate,
+          set: vi.fn(),
+        }),
+    );
+    useRoomStore.setState({ playerId: 'host-1' });
+    const rejoined = await useRoomStore
+      .getState()
+      .joinRoom('HOST-3003', 'Master');
+    expect(rejoined).toBe(false);
+    expect(useRoomStore.getState().role).toBeNull();
+    expect(useRoomStore.getState().errorMessage).toBe(MASTER_AUTH_MISMATCH_ERROR);
+    expect(mismatchTxUpdate).not.toHaveBeenCalled();
+
+    // Same-UID host rejoin succeeds without mismatch
+    authMocks.authInstance.currentUser = { uid: 'original-master-uid' };
     firestoreMocks.onSnapshot.mockImplementationOnce(() => () => {});
     firestoreMocks.runTransaction.mockImplementationOnce(
       async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) =>
@@ -8764,13 +8787,12 @@ describe('Weather allowlist, host/role lock, fail-fast auth, and host UID mismat
           set: vi.fn(),
         }),
     );
-    useRoomStore.setState({ playerId: 'host-1' });
-    const rejoined = await useRoomStore
+    const sameUidRejoin = await useRoomStore
       .getState()
       .joinRoom('HOST-3003', 'Master');
-    expect(rejoined).toBe(true);
+    expect(sameUidRejoin).toBe(true);
     expect(useRoomStore.getState().role).toBe('master');
-    expect(useRoomStore.getState().hostAuthMismatch).toBe(true);
+    expect(useRoomStore.getState().hostAuthMismatch).toBe(false);
 
     await useRoomStore.getState().leaveRoom();
     expect(useRoomStore.getState().hostAuthMismatch).toBe(false);
@@ -8782,8 +8804,15 @@ describe('Weather allowlist, host/role lock, fail-fast auth, and host UID mismat
     expect(firestoreRulesText).toContain('!isLegacyUnboundRoom()');
     expect(firestoreRulesText).toContain('masterUidUnchanged()');
     expect(firestoreRulesText).toContain('hostEntryUnchanged()');
+    expect(firestoreRulesText).toContain(
+      'request.resource.data.players[hostId] == resource.data.players[hostId]',
+    );
     expect(firestoreRulesText).toContain('nonHostRolesValid()');
     expect(firestoreRulesText).toContain("players[keys[idx]].role != 'master'");
+    expect(firestoreRulesText).toContain('playerAuthUidsValid()');
+    expect(firestoreRulesText).toContain('hasBoundAuthUid(');
+    expect(firestoreRulesText).toContain('playerAuthUidPreservedAtIndex(');
+    expect(firestoreRulesText).toContain('newPlayerAuthUidValidAtIndex(');
     expect(firestoreRulesText).toContain('validPlayerMapStateUpdate()');
     expect(firestoreRulesText).toContain('allMapScenesPreserved(');
     expect(firestoreRulesText).toContain('afterMaps[idx].terrain == beforeMaps[idx].terrain');
@@ -9268,6 +9297,7 @@ describe('playerId-first lookup, host reclaim guard, and savedRoomTrainerName pe
   }
 
   it('reconnects a returning player directly by playerId even when stale offline trainerName matches the Master', async () => {
+    authMocks.authInstance.currentUser = { uid: 'player-uid' };
     const room = makeReconnectRoom();
     const txUpdate = vi.fn();
     firestoreMocks.runTransaction.mockImplementation(
@@ -9296,6 +9326,7 @@ describe('playerId-first lookup, host reclaim guard, and savedRoomTrainerName pe
   });
 
   it('reconnects a returning Master directly by playerId even when stale offline trainerName matches another player', async () => {
+    authMocks.authInstance.currentUser = { uid: 'host-uid' };
     const room = makeReconnectRoom();
     const txUpdate = vi.fn();
     firestoreMocks.runTransaction.mockImplementation(
@@ -9324,10 +9355,12 @@ describe('playerId-first lookup, host reclaim guard, and savedRoomTrainerName pe
   });
 
   it('never switches effectiveId or demotes role when hostId passes confirmReclaimExistingName or preferNameReclaim', async () => {
+    authMocks.authInstance.currentUser = { uid: 'host-uid' };
     const room = makeReconnectRoom();
     const found = findExistingPlayerEntry(room, 'host-oak', 'Ash', {
       allowNameReclaim: true,
       preferNameReclaim: true,
+      authUid: 'host-uid',
     });
     expect(found?.playerId).toBe('host-oak');
     expect(found?.role).toBe('master');
@@ -9358,7 +9391,7 @@ describe('playerId-first lookup, host reclaim guard, and savedRoomTrainerName pe
     expect(txUpdate).toHaveBeenCalledTimes(1);
   });
 
-  it('still rejects Master name and prompts for non-Master conflict when a new playerId joins', async () => {
+  it('still rejects Master name and rejects bound non-Master name until Master releases seat', async () => {
     const room = makeReconnectRoom();
     const txUpdate = vi.fn();
     firestoreMocks.runTransaction.mockImplementation(
@@ -9379,6 +9412,19 @@ describe('playerId-first lookup, host reclaim guard, and savedRoomTrainerName pe
       }),
     ).rejects.toThrow(MASTER_NAME_RESERVED_ERROR);
 
+    // Bound player seat cannot be reclaimed by another UID
+    await expect(
+      joinLiveRoom({
+        roomCode: 'PIKA-7711',
+        playerId: 'new-client-1',
+        trainerName: 'ash',
+        trainerRank: 'rookie',
+      }),
+    ).rejects.toThrow(PLAYER_AUTH_MISMATCH_ERROR);
+    expect(txUpdate).not.toHaveBeenCalled();
+
+    // Once Master releases the seat (clears authUid), conflict prompt + reclaim works
+    delete room.players['player-ash'].authUid;
     const conflict = await joinLiveRoom({
       roomCode: 'PIKA-7711',
       playerId: 'new-client-1',
@@ -9403,10 +9449,12 @@ describe('playerId-first lookup, host reclaim guard, and savedRoomTrainerName pe
     if (confirmed.ok) {
       expect(confirmed.playerId).toBe('player-ash');
       expect(confirmed.role).toBe('player');
+      expect(confirmed.roomDoc.players['player-ash'].authUid).toBe('test-anon-uid');
     }
   });
 
   it('persists savedRoomTrainerName in useRoomStore partialize, isolates offline trainer, and clears it on leaveRoom', async () => {
+    authMocks.authInstance.currentUser = { uid: 'player-uid' };
     const room = makeReconnectRoom();
     firestoreMocks.runTransaction.mockImplementation(
       async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) =>
@@ -11250,6 +11298,252 @@ describe('Centralized room store role and ownership guards', () => {
         status: original.status,
         roomDoc: original.roomDoc,
         errorMessage: original.errorMessage,
+      });
+    }
+  });
+});
+
+describe('authUid ownership enforcement on room join, reclaim, and Master seat release', () => {
+  beforeEach(() => {
+    firestoreMocks.runTransaction.mockReset();
+    firestoreMocks.updateDoc.mockReset();
+    firestoreMocks.onSnapshot.mockReset();
+    authMocks.authInstance.currentUser = { uid: 'uid-attacker-999' };
+  });
+
+  function makeOwnershipRoom(): RoomDocument {
+    const room = buildFreshRoomDocument({
+      roomCode: 'PIKA-4821',
+      hostId: 'plr_master_host',
+      masterUid: 'uid-master-111',
+      trainerName: 'Prof. Oak',
+      trainerRank: 'master',
+      defenseMode: 'videogame',
+      patchId: 'patch-init',
+      now: 1000,
+    });
+    room.players['plr_victim_ash'] = {
+      ...room.players['plr_master_host'],
+      playerId: 'plr_victim_ash',
+      authUid: 'uid-victim-222',
+      trainerName: 'Ash',
+      trainerRank: 'starter',
+      role: 'player',
+      team: [makeDummyPokemon('ash-pika', 'Pikachu', 6)],
+      money: 2500,
+      lastPatchId: 'patch-ash-1',
+    };
+    return room;
+  }
+
+  it('rejects mismatched authUid on confirmReclaimExistingName, direct playerId reuse, and hostId reuse while allowing same-UID reconnects', async () => {
+    const room = makeOwnershipRoom();
+    const txUpdate = vi.fn();
+    firestoreMocks.runTransaction.mockImplementation(
+      async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) =>
+        cb({
+          get: async () => ({ exists: () => true, data: () => room }),
+          update: txUpdate,
+          set: vi.fn(),
+        }),
+    );
+
+    // Attacker (uid-attacker-999) must not reclaim Ash (authUid: uid-victim-222)
+    await expect(
+      joinLiveRoom({
+        roomCode: 'PIKA-4821',
+        playerId: 'plr_attacker_new',
+        trainerName: 'Ash',
+        trainerRank: 'starter',
+        confirmReclaimExistingName: true,
+      }),
+    ).rejects.toThrow(PLAYER_AUTH_MISMATCH_ERROR);
+
+    // Attacker (uid-attacker-999) must not reuse victim's playerId directly
+    await expect(
+      joinLiveRoom({
+        roomCode: 'PIKA-4821',
+        playerId: 'plr_victim_ash',
+        trainerName: 'Attacker',
+        trainerRank: 'starter',
+      }),
+    ).rejects.toThrow(PLAYER_AUTH_MISMATCH_ERROR);
+
+    // Attacker (uid-attacker-999) must not reuse hostId (masterUid: uid-master-111)
+    await expect(
+      joinLiveRoom({
+        roomCode: 'PIKA-4821',
+        playerId: 'plr_master_host',
+        trainerName: 'Attacker',
+        trainerRank: 'starter',
+      }),
+    ).rejects.toThrow(MASTER_AUTH_MISMATCH_ERROR);
+
+    // Legacy room without masterUid but with hostEntry.authUid still blocks mismatched hostId reuse
+    const legacyHostBoundRoom = makeOwnershipRoom();
+    delete legacyHostBoundRoom.masterUid;
+    firestoreMocks.runTransaction.mockImplementationOnce(
+      async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) =>
+        cb({
+          get: async () => ({
+            exists: () => true,
+            data: () => legacyHostBoundRoom,
+          }),
+          update: txUpdate,
+          set: vi.fn(),
+        }),
+    );
+    await expect(
+      joinLiveRoom({
+        roomCode: 'PIKA-4821',
+        playerId: 'plr_master_host',
+        trainerName: 'Attacker',
+        trainerRank: 'starter',
+      }),
+    ).rejects.toThrow(MASTER_AUTH_MISMATCH_ERROR);
+
+    expect(txUpdate).not.toHaveBeenCalled();
+
+    // findExistingPlayerEntry blocks name and direct lookup for mismatched UIDs
+    expect(
+      findExistingPlayerEntry(room, 'plr_attacker_new', 'Ash', {
+        allowNameReclaim: true,
+        preferNameReclaim: true,
+        authUid: 'uid-attacker-999',
+      }),
+    ).toBeNull();
+    expect(
+      findExistingPlayerEntry(room, 'plr_victim_ash', 'Ash', {
+        authUid: 'uid-attacker-999',
+      }),
+    ).toBeNull();
+    expect(
+      findExistingPlayerEntry(room, 'plr_master_host', 'Prof. Oak', {
+        authUid: 'uid-attacker-999',
+      }),
+    ).toBeNull();
+
+    // Same-UID reconnects succeed for both Player and Master
+    authMocks.authInstance.currentUser = { uid: 'uid-victim-222' };
+    const playerReconnect = await joinLiveRoom({
+      roomCode: 'PIKA-4821',
+      playerId: 'plr_victim_ash',
+      trainerName: 'Ash',
+      trainerRank: 'starter',
+    });
+    expect(playerReconnect.ok).toBe(true);
+    if (playerReconnect.ok) {
+      expect(playerReconnect.playerId).toBe('plr_victim_ash');
+      expect(playerReconnect.role).toBe('player');
+    }
+
+    authMocks.authInstance.currentUser = { uid: 'uid-master-111' };
+    const masterReconnect = await joinLiveRoom({
+      roomCode: 'PIKA-4821',
+      playerId: 'plr_master_host',
+      trainerName: 'Prof. Oak',
+      trainerRank: 'master',
+    });
+    expect(masterReconnect.ok).toBe(true);
+    if (masterReconnect.ok) {
+      expect(masterReconnect.playerId).toBe('plr_master_host');
+      expect(masterReconnect.role).toBe('master');
+    }
+    expect(txUpdate).toHaveBeenCalledTimes(2);
+  });
+
+  it('allows Master-only seat release in roomService and useRoomStore so a player can safely reclaim from a new device', async () => {
+    const room = makeOwnershipRoom();
+    const txUpdate = vi.fn();
+    firestoreMocks.runTransaction.mockImplementation(
+      async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) =>
+        cb({
+          get: async () => ({ exists: () => true, data: () => room }),
+          update: txUpdate,
+          set: vi.fn(),
+        }),
+    );
+
+    // Non-Master caller cannot release any seat via transaction
+    authMocks.authInstance.currentUser = { uid: 'uid-attacker-999' };
+    const deniedTx = await releaseRoomPlayerSeatTransaction(
+      'PIKA-4821',
+      'plr_victim_ash',
+    );
+    expect(deniedTx.ok).toBe(false);
+    expect(txUpdate).not.toHaveBeenCalled();
+
+    // Non-Master caller in useRoomStore is blocked with zero Firestore writes
+    const prevStore = useRoomStore.getState();
+    try {
+      useRoomStore.setState({
+        roomCode: 'PIKA-4821',
+        playerId: 'plr_victim_ash',
+        role: 'player',
+        status: 'connected',
+        roomDoc: room,
+        errorMessage: null,
+      });
+      const deniedStore = await useRoomStore
+        .getState()
+        .releasePlayerSeat('plr_victim_ash');
+      expect(deniedStore.ok).toBe(false);
+      expect(txUpdate).not.toHaveBeenCalled();
+
+      // Master cannot release the Master/host seat
+      authMocks.authInstance.currentUser = { uid: 'uid-master-111' };
+      useRoomStore.setState({
+        playerId: 'plr_master_host',
+        role: 'master',
+      });
+      const deniedHost = await useRoomStore
+        .getState()
+        .releasePlayerSeat('plr_master_host');
+      expect(deniedHost.ok).toBe(false);
+      expect(txUpdate).not.toHaveBeenCalled();
+
+      // Master releases Ash's seat -> sets players.plr_victim_ash.authUid to null
+      const released = await useRoomStore
+        .getState()
+        .releasePlayerSeat('plr_victim_ash');
+      expect(released.ok).toBe(true);
+      expect(txUpdate).toHaveBeenCalledTimes(1);
+      const releaseFields = txUpdate.mock.calls[0][1] as Record<string, unknown>;
+      expect(releaseFields['players.plr_victim_ash.authUid']).toBeNull();
+
+      // Simulate Firestore applying the seat release (authUid: null)
+      (room.players['plr_victim_ash'] as unknown as Record<string, unknown>).authUid =
+        null;
+
+      // Victim on a new device can now reclaim Ash and bind their new authUid
+      authMocks.authInstance.currentUser = { uid: 'uid-victim-new-device' };
+      const reclaimRes = await joinLiveRoom({
+        roomCode: 'PIKA-4821',
+        playerId: 'plr_victim_new_browser',
+        trainerName: 'Ash',
+        trainerRank: 'starter',
+        confirmReclaimExistingName: true,
+      });
+      expect(reclaimRes.ok).toBe(true);
+      if (reclaimRes.ok) {
+        expect(reclaimRes.playerId).toBe('plr_victim_ash');
+        expect(reclaimRes.role).toBe('player');
+        expect(reclaimRes.roomDoc.players['plr_victim_ash'].authUid).toBe(
+          'uid-victim-new-device',
+        );
+      }
+      const bindFields = txUpdate.mock.calls[1][1] as Record<string, unknown>;
+      expect(bindFields['players.plr_victim_ash.authUid']).toBe(
+        'uid-victim-new-device',
+      );
+    } finally {
+      useRoomStore.setState({
+        roomCode: prevStore.roomCode,
+        playerId: prevStore.playerId,
+        role: prevStore.role,
+        status: prevStore.status,
+        roomDoc: prevStore.roomDoc,
+        errorMessage: prevStore.errorMessage,
       });
     }
   });

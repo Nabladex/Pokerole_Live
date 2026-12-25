@@ -5,6 +5,7 @@ import {
   Check,
   Copy,
   Crown,
+  KeyRound,
   Loader2,
   LogOut,
   Radio,
@@ -74,6 +75,7 @@ export function LiveRoomDialog({ open, onClose }: LiveRoomDialogProps) {
   const createRoom = useRoomStore((s) => s.createRoom);
   const joinRoom = useRoomStore((s) => s.joinRoom);
   const leaveRoom = useRoomStore((s) => s.leaveRoom);
+  const releasePlayerSeat = useRoomStore((s) => s.releasePlayerSeat);
 
   const initialCleanName = isPlaceholderTrainerName(trainer.name)
     ? ''
@@ -87,6 +89,9 @@ export function LiveRoomDialog({ open, onClose }: LiveRoomDialogProps) {
   );
   const [copyFeedbackSeq, setCopyFeedbackSeq] = useState(0);
   const [leaving, setLeaving] = useState(false);
+  const [releasingPlayerId, setReleasingPlayerId] = useState<string | null>(
+    null,
+  );
 
   if (open && !wasOpen) {
     setWasOpen(true);
@@ -194,6 +199,17 @@ export function LiveRoomDialog({ open, onClose }: LiveRoomDialogProps) {
       joinNameInputRef.current?.select();
       reclaimFocusTimerRef.current = null;
     }, 0);
+  };
+
+  const handleReleaseSeat = async (targetPlayerId: string) => {
+    if (releasingPlayerId) return;
+    setReleasingPlayerId(targetPlayerId);
+    try {
+      clearError();
+      await releasePlayerSeat(targetPlayerId);
+    } finally {
+      setReleasingPlayerId(null);
+    }
   };
 
   const handleLeaveRoom = async () => {
@@ -525,9 +541,47 @@ export function LiveRoomDialog({ open, onClose }: LiveRoomDialogProps) {
                         <RankBadge rank={p.trainerRank} />
                       </div>
 
-                      <span className="font-mono-num text-xs text-[var(--pr-text-muted)]">
-                        {p.team.length} Pokémon
-                      </span>
+                      <div className="flex items-center gap-2">
+                        {role === 'master' &&
+                          p.role !== 'master' &&
+                          p.playerId !== roomDoc?.hostId &&
+                          (p.authUid ? (
+                            <button
+                              type="button"
+                              disabled={releasingPlayerId !== null || isBusy}
+                              onClick={() => void handleReleaseSeat(p.playerId)}
+                              title="Consenti a questo giocatore di rientrare da un altro dispositivo o browser"
+                              className="pr-btn-secondary inline-flex min-h-7 items-center gap-1 px-2 py-1 text-[11px] font-semibold disabled:opacity-50"
+                            >
+                              {releasingPlayerId === p.playerId ? (
+                                <Loader2
+                                  className="h-3 w-3 animate-spin"
+                                  aria-hidden="true"
+                                />
+                              ) : (
+                                <KeyRound
+                                  className="h-3 w-3"
+                                  aria-hidden="true"
+                                />
+                              )}
+                              <span>Libera posto</span>
+                            </button>
+                          ) : (
+                            <span
+                              className="rounded px-1.5 py-0.5 text-[10px] font-semibold"
+                              style={{
+                                backgroundColor:
+                                  'color-mix(in oklab, var(--pr-accent-gold) 14%, transparent)',
+                                color: 'var(--pr-accent-gold)',
+                              }}
+                            >
+                              Posto libero
+                            </span>
+                          ))}
+                        <span className="font-mono-num text-xs text-[var(--pr-text-muted)]">
+                          {p.team.length} Pokémon
+                        </span>
+                      </div>
                     </li>
                   );
                 })}
@@ -582,18 +636,16 @@ export function LiveRoomDialog({ open, onClose }: LiveRoomDialogProps) {
                       id={`${joinNameId}-conflict-title`}
                       className="font-display text-sm font-bold text-[var(--pr-text)]"
                     >
-                      Nome già presente nella stanza
+                      Profilo disponibile per il recupero
                     </h3>
                     <p className="text-xs leading-relaxed text-[var(--pr-text-muted)]">
-                      Esiste già un profilo chiamato{' '}
+                      Il profilo{' '}
                       <strong className="font-bold text-[var(--pr-text)]">
                         {pendingNameConflict.existingName}
                       </strong>{' '}
-                      in questa stanza ({pendingNameConflict.teamCount} Pokémon, ruolo{' '}
-                      {pendingNameConflict.role === 'master'
-                        ? 'Master'
-                        : 'Giocatore'}
-                      ). Sei tu che stai rientrando da un altro dispositivo?
+                      ({pendingNameConflict.teamCount} Pokémon) è stato liberato
+                      dal Master oppure appartiene già a questa sessione. Vuoi
+                      riprendere questo profilo?
                     </p>
                   </div>
                 </div>

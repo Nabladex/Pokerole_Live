@@ -143,6 +143,7 @@ import {
   patchRoomMasterBattleOptions as patchRoomMasterBattleOptionsService,
   patchRoomPokemonTransaction,
   recordRoomBallFetchTransaction,
+  releaseRoomPlayerSeatTransaction,
   removeRoomEggTransaction,
   removeRoomNpcTrainerTransaction,
   removeRoomPcBoxPokemonTransaction,
@@ -1041,6 +1042,9 @@ interface RoomStoreState {
   masterUpdateRoomPlayerTrainer: (
     targetPlayerId: string,
     trainerPatch: MasterPlayerTrainerPatch,
+  ) => Promise<{ ok: boolean; reason?: string }>;
+  releasePlayerSeat: (
+    targetPlayerId: string,
   ) => Promise<{ ok: boolean; reason?: string }>;
 }
 
@@ -4719,6 +4723,38 @@ export const useRoomStore = create<RoomStoreState>()(
           );
           if (res.ok && get().errorMessage) {
             set({ errorMessage: null });
+          }
+          return res;
+        } catch (err) {
+          const msg = formatFirestoreError(err);
+          set({ errorMessage: msg });
+          return { ok: false, reason: msg };
+        }
+      },
+
+      releasePlayerSeat: async (targetPlayerId) => {
+        const state = get();
+        if (!state.roomCode) {
+          return {
+            ok: false,
+            reason: 'Non connesso a una Stanza Live.',
+          };
+        }
+        if (!requireMasterRole(state, set)) {
+          return {
+            ok: false,
+            reason: MASTER_ONLY_ERROR,
+          };
+        }
+        try {
+          const res = await releaseRoomPlayerSeatTransaction(
+            state.roomCode,
+            targetPlayerId,
+          );
+          if (res.ok && get().errorMessage) {
+            set({ errorMessage: null });
+          } else if (!res.ok && res.reason) {
+            set({ errorMessage: res.reason });
           }
           return res;
         } catch (err) {
