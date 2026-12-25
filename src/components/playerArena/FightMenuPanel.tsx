@@ -63,6 +63,17 @@ export function FightMenuPanel({
     hasValidTarget,
   } = ctx;
 
+  const effDefenderTypes =
+    panel === 'fight' && p.defender && p.defenderSpecies
+      ? resolveEffectivePokemonTypes(
+          p.defender,
+          p.defenderSpecies,
+          allSpecies,
+          p.data.speciesMap,
+          p.battlefield.defenderTransform,
+        )
+      : undefined;
+
   return (
     <>
         {panel === 'fight' && (
@@ -288,16 +299,6 @@ export function FightMenuPanel({
                     );
 
                     const effMoveFlags = getEffectiveMoveFlags(mv);
-                    const effDefenderTypes =
-                      p.defender && p.defenderSpecies
-                        ? resolveEffectivePokemonTypes(
-                            p.defender,
-                            p.defenderSpecies,
-                            allSpecies,
-                            p.data.speciesMap,
-                            p.battlefield.defenderTransform,
-                          )
-                        : undefined;
                     const eff =
                       p.defender &&
                       p.defenderSpecies &&
@@ -461,16 +462,6 @@ export function FightMenuPanel({
                     const dynaMap = isAttackerDynamax
                       ? mapMoveToDynamaxMove(p.selectedMove, isAttackerGigamax)
                       : null;
-                    const effDefenderTypes =
-                      p.defender && p.defenderSpecies
-                        ? resolveEffectivePokemonTypes(
-                            p.defender,
-                            p.defenderSpecies,
-                            allSpecies,
-                            p.data.speciesMap,
-                            p.battlefield.defenderTransform,
-                          )
-                        : undefined;
                     const effMoveFlags = getEffectiveMoveFlags(p.selectedMove);
                     const eff =
                       p.defender &&

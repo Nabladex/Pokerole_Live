@@ -93,8 +93,11 @@ export function usePlayerArenaController(p: PlayerArenaViewProps) {
   };
 
   const allSpecies = useMemo(
-    () => Object.values(p.data.speciesMap),
-    [p.data.speciesMap],
+    () =>
+      p.data.pokedex.length > 0
+        ? p.data.pokedex
+        : Object.values(p.data.speciesMap),
+    [p.data.pokedex, p.data.speciesMap],
   );
 
   const isLiveNonMaster = Boolean(p.isLive && !p.isRoomMaster);

@@ -1248,28 +1248,72 @@ export function isMegaStoneItem(
   return heldItemId === 'megapietra' || heldItemId.endsWith('-ite');
 }
 
+interface TransformationFormIndex {
+  megaByDex: Map<number, PokemonSpecies[]>;
+  gigamaxByDex: Map<number, PokemonSpecies[]>;
+}
+
+const transformationFormIndexCache = new WeakMap<
+  readonly PokemonSpecies[],
+  TransformationFormIndex
+>();
+
+function getTransformationFormIndex(
+  allSpecies: readonly PokemonSpecies[],
+): TransformationFormIndex {
+  const cached = transformationFormIndexCache.get(allSpecies);
+  if (cached) return cached;
+
+  const megaByDex = new Map<number, PokemonSpecies[]>();
+  const gigamaxByDex = new Map<number, PokemonSpecies[]>();
+
+  for (const entry of allSpecies) {
+    const id = entry.id;
+    if (id.startsWith('mega-') || id.includes('-mega')) {
+      const dexNumber = entry.dexNumber;
+      const bucket = megaByDex.get(dexNumber);
+      if (bucket) {
+        bucket.push(entry);
+      } else {
+        megaByDex.set(dexNumber, [entry]);
+      }
+    }
+    if (id.includes('gmax') || id.includes('gigamax')) {
+      const dexNumber = entry.dexNumber;
+      const bucket = gigamaxByDex.get(dexNumber);
+      if (bucket) {
+        bucket.push(entry);
+      } else {
+        gigamaxByDex.set(dexNumber, [entry]);
+      }
+    }
+  }
+
+  const index: TransformationFormIndex = { megaByDex, gigamaxByDex };
+  transformationFormIndexCache.set(allSpecies, index);
+  return index;
+}
+
 export function getMegaFormsForSpecies(
   species: PokemonSpecies,
-  allSpecies?: PokemonSpecies[],
+  allSpecies?: readonly PokemonSpecies[],
 ): PokemonSpecies[] {
   if (!allSpecies || allSpecies.length === 0) return [];
-  return allSpecies.filter(
-    (entry) =>
-      entry.dexNumber === species.dexNumber &&
-      (entry.id.startsWith('mega-') || entry.id.includes('-mega')),
+  const bucket = getTransformationFormIndex(allSpecies).megaByDex.get(
+    species.dexNumber,
   );
+  return bucket ? [...bucket] : [];
 }
 
 export function getGigamaxFormsForSpecies(
   species: PokemonSpecies,
-  allSpecies?: PokemonSpecies[],
+  allSpecies?: readonly PokemonSpecies[],
 ): PokemonSpecies[] {
   if (!allSpecies || allSpecies.length === 0) return [];
-  return allSpecies.filter(
-    (entry) =>
-      entry.dexNumber === species.dexNumber &&
-      (entry.id.includes('gmax') || entry.id.includes('gigamax')),
+  const bucket = getTransformationFormIndex(allSpecies).gigamaxByDex.get(
+    species.dexNumber,
   );
+  return bucket ? [...bucket] : [];
 }
 
 export interface DynamaxMoveMapping {
@@ -1388,12 +1432,10 @@ export function getAvailableTransformations(
   // 1. Megaevoluzione
   const isAlreadyMegaSpecies = isAlreadyMegaSpeciesId(species.id);
   const hasMegaStone = isMegaStoneItem(pokemon.heldItem, context.itemsMap);
-  const megaForms = isAlreadyMegaSpecies
-    ? []
-    : getMegaFormsForSpecies(species, context.allSpecies);
   const hasMegaForm =
     !isAlreadyMegaSpecies &&
-    Boolean(context.hasMegaForm || megaForms.length > 0);
+    (Boolean(context.hasMegaForm) ||
+      getMegaFormsForSpecies(species, context.allSpecies).length > 0);
   const hasKeystone = hasBagItem(trainer, 'pietrachiave');
   const chargesRemaining = trainer.megaCharges ?? MAX_MEGA_KEYSTONE_CHARGES;
 
@@ -1424,10 +1466,11 @@ export function getAvailableTransformations(
   const zAlreadyUsed = Boolean(currentTransform?.zMoveUsed);
   const hasZRing = hasBagItem(trainer, 'cerchio-z');
   const heldZCrystalType = getZCrystalType(pokemon.heldItem, context.itemsMap);
-  const knownMoves =
-    pokemon.knownMoveIds.length > 0
-      ? moves.filter((m) => pokemon.knownMoveIds.includes(m.id))
-      : [];
+  const knownMoveIdSet =
+    pokemon.knownMoveIds.length > 0 ? new Set(pokemon.knownMoveIds) : null;
+  const knownMoves = knownMoveIdSet
+    ? moves.filter((m) => knownMoveIdSet.has(m.id))
+    : [];
   const compatibleZMoveIds = heldZCrystalType
     ? knownMoves
         .filter((m) => m.type === heldZCrystalType)
@@ -1462,11 +1505,12 @@ export function getAvailableTransformations(
   // accedono al Gigamax; gli altri esemplari della stessa specie usano Dynamax standard
   // salvo Override Master (allowFree) con avviso morbido.
   const hasDynamaxBand = hasBagItem(trainer, 'polsino-dynamax');
-  const gmaxForms = getGigamaxFormsForSpecies(species, context.allSpecies);
-  const speciesHasGigamaxForm = Boolean(
-    context.hasGigamaxForm || gmaxForms.length > 0,
-  );
   const hasIndividualGigamax = Boolean(pokemon.canGigamax);
+  const speciesHasGigamaxForm =
+    !hasIndividualGigamax && allowFree
+      ? Boolean(context.hasGigamaxForm) ||
+        getGigamaxFormsForSpecies(species, context.allSpecies).length > 0
+      : false;
   const gigamaxViaMasterOverride =
     !hasIndividualGigamax && speciesHasGigamaxForm && allowFree;
   const isGigamax = hasIndividualGigamax || gigamaxViaMasterOverride;
