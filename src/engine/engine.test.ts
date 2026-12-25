@@ -317,6 +317,11 @@ import {
   getGigamaxFormsForSpecies,
   isExtremeWeather,
   getHeldItemEffect,
+  TEMPORARY_STATUS_IDS,
+  isTemporaryStatus,
+  hasPermanentStatusProblem,
+  getEffectiveStatusTypes,
+  isImmuneToStatus,
 } from './index';
 import {
   HELD_ITEM_EFFECTS,
@@ -4928,7 +4933,8 @@ describe('alpha-2.3.S Blocco A - Formule Mosse Speciali & Campo', () => {
     const cleaned = cleanPokemonAfterBattle(dirty);
     expect(cleaned.itemKnockedOff).toBeUndefined();
     expect(cleaned.isSeeded).toBeUndefined();
-    expect(cleaned.isCursed).toBeUndefined();
+    // Corebook 3.0 p. 532: Maledizione (Ghost) persiste anche a fine lotta fino a Centro Pokémon o esorcismo
+    expect(cleaned.isCursed).toBe(true);
     expect(cleaned.isInfatuated).toBeUndefined();
     expect(cleaned.tauntedRounds).toBeUndefined();
     expect(cleaned.encoreRounds).toBeUndefined();
@@ -8602,7 +8608,6 @@ describe('Wave 2 — Blocco 2B: Abilità, Formule Mosse & Statistiche Derivate',
       'chargingMove',
       'outOfRange',
       'isSeeded',
-      'isCursed',
       'isInfatuated',
       'tauntedRounds',
       'encoreRounds',
@@ -8617,14 +8622,15 @@ describe('Wave 2 — Blocco 2B: Abilità, Formule Mosse & Statistiche Derivate',
     for (const key of clearedKeys) {
       expect(key in cleaned).toBe(false);
     }
+    expect(cleaned.isCursed).toBe(true);
     expect(cleaned.sturdyUsedThisScene).toBe(true);
 
-    // preserveBatonPass conserva isSeeded, substituteHp e perishSongRounds
+    // preserveBatonPass conserva isSeeded, substituteHp e perishSongRounds; isCursed persiste sempre
     const batonCleaned = clearSwitchResetVolatiles(dirty, { preserveBatonPass: true });
     expect(batonCleaned.isSeeded).toBe(true);
     expect(batonCleaned.substituteHp).toBe(2);
     expect(batonCleaned.perishSongRounds).toBe(2);
-    expect('isCursed' in batonCleaned).toBe(false);
+    expect(batonCleaned.isCursed).toBe(true);
     expect('flinched' in batonCleaned).toBe(false);
     expect(batonCleaned.sturdyUsedThisScene).toBe(true);
 
@@ -22304,6 +22310,383 @@ describe('Corebook v3.0 [p. 616] Dynamax/Gigamax Extra HP shield pool, individua
       defenseMode: 'videogame',
     });
     expect(eor.updatedAttacker?.currentHp).toBe(baseMaxHp);
+  });
+});
+
+describe('Corebook v3.0 — Status lifecycle, Ghost-type Curse persistence, and Terastallize status immunities', () => {
+  it('classifies temporary conditions vs permanent status problems via shared helpers', () => {
+    expect(TEMPORARY_STATUS_IDS.has('confusion')).toBe(true);
+    expect(TEMPORARY_STATUS_IDS.has('disabled')).toBe(true);
+    expect(TEMPORARY_STATUS_IDS.has('infatuation')).toBe(true);
+    expect(TEMPORARY_STATUS_IDS.size).toBe(3);
+
+    expect(isTemporaryStatus('confusion')).toBe(true);
+    expect(isTemporaryStatus('disabled')).toBe(true);
+    expect(isTemporaryStatus('infatuation')).toBe(true);
+
+    const permanentIds = [
+      'burn1',
+      'burn2',
+      'burn3',
+      'paralysis',
+      'poison',
+      'badlyPoisoned',
+      'sleep',
+      'frozen',
+    ] as const;
+    for (const id of permanentIds) {
+      expect(isTemporaryStatus(id)).toBe(false);
+      expect(
+        hasPermanentStatusProblem([
+          { id, roundsElapsed: 0, treatmentSuccesses: 0 },
+        ]),
+      ).toBe(true);
+    }
+
+    expect(hasPermanentStatusProblem(undefined)).toBe(false);
+    expect(hasPermanentStatusProblem([])).toBe(false);
+    expect(
+      hasPermanentStatusProblem([
+        { id: 'confusion', roundsElapsed: 0, treatmentSuccesses: 0 },
+        { id: 'disabled', roundsElapsed: 0, treatmentSuccesses: 0 },
+        { id: 'infatuation', roundsElapsed: 0, treatmentSuccesses: 0 },
+      ]),
+    ).toBe(false);
+  });
+
+  it('strips all temporary conditions (confusion, disabled, infatuation) and preserves permanent statuses and isCursed on switch-out and battle end', () => {
+    const mon = {
+      ...createPokemonFromSpecies(speciesMap.pikachu, 'standard', movesMap),
+      isCursed: true,
+      statuses: [
+        { id: 'confusion' as const, roundsElapsed: 1, treatmentSuccesses: 0 },
+        { id: 'disabled' as const, roundsElapsed: 1, treatmentSuccesses: 0 },
+        { id: 'infatuation' as const, roundsElapsed: 1, treatmentSuccesses: 0 },
+        { id: 'burn1' as const, roundsElapsed: 2, treatmentSuccesses: 0 },
+        { id: 'paralysis' as const, roundsElapsed: 1, treatmentSuccesses: 0 },
+      ],
+    };
+
+    const switched = clearSwitchResetVolatiles(mon);
+    expect(switched.statuses.map((s) => s.id)).toEqual(['burn1', 'paralysis']);
+    expect(switched.isCursed).toBe(true);
+
+    const afterBattle = cleanPokemonAfterBattle(mon);
+    expect(afterBattle.statuses.map((s) => s.id)).toEqual(['burn1', 'paralysis']);
+    expect(afterBattle.isCursed).toBe(true);
+  });
+
+  it('gates Facciata, Sciagura, Pelledura (marvel-scale), and Guts on permanent status problems only', () => {
+    const baseMon = createPokemonFromSpecies(speciesMap.pikachu, 'standard', movesMap);
+    const facciataMove = {
+      id: 'facciata',
+      name: 'Facade',
+      nameIt: 'Facciata',
+      type: 'Normal' as const,
+      category: 'Physical' as const,
+      power: 3,
+      accuracyAttributes: ['dexterity' as const],
+      accuracySkills: ['brawl' as const],
+      damageAttr: 'strength' as const,
+      target: 'single' as const,
+      priority: 0,
+      effectIt: '',
+    };
+    const sciaguraMove = {
+      ...facciataMove,
+      id: 'sciagura',
+      name: 'Hex',
+      nameIt: 'Sciagura',
+      type: 'Ghost' as const,
+      category: 'Special' as const,
+      damageAttr: 'special' as const,
+    };
+
+    for (const tempId of ['confusion', 'disabled', 'infatuation'] as const) {
+      const tempMon: PokemonInstance = {
+        ...baseMon,
+        abilityId: 'guts',
+        statuses: [{ id: tempId, roundsElapsed: 0, treatmentSuccesses: 0 }],
+      };
+      const facciataTemp = resolveDynamicMoveBonus({
+        move: facciataMove,
+        attacker: tempMon,
+        defender: baseMon,
+        attackerDexterity: 3,
+        defenderDexterity: 3,
+      });
+      expect(facciataTemp.bonusDice).toBe(0);
+      expect(facciataTemp.ignoreBurnPenalty).toBe(false);
+
+      const sciaguraTemp = resolveDynamicMoveBonus({
+        move: sciaguraMove,
+        attacker: baseMon,
+        defender: tempMon,
+        attackerDexterity: 3,
+        defenderDexterity: 3,
+      });
+      expect(sciaguraTemp.bonusDice).toBe(0);
+
+      // Guts should NOT grant +2 Strength on temporary conditions
+      const normalStr = getEffectivePhysicalAttribute(
+        { ...baseMon, abilityId: 'guts', statuses: [] },
+        'strength',
+      );
+      const tempStr = getEffectivePhysicalAttribute(tempMon, 'strength');
+      expect(tempStr).toBe(normalStr);
+
+      // Pelledura (marvel-scale) should NOT grant +2 Defense on temporary conditions
+      const marvelBase: PokemonInstance = {
+        ...baseMon,
+        abilityId: 'marvel-scale',
+        statuses: [],
+      };
+      const marvelTemp: PokemonInstance = {
+        ...baseMon,
+        abilityId: 'marvel-scale',
+        statuses: [{ id: tempId, roundsElapsed: 0, treatmentSuccesses: 0 }],
+      };
+      const dmgBase = calculateDamagePool(
+        {
+          attacker: baseMon,
+          attackerSpecies: speciesMap.pikachu,
+          defender: marvelBase,
+          defenderSpecies: speciesMap.pikachu,
+          move: facciataMove,
+          defenseMode: 'videogame',
+        },
+        typeChart,
+      );
+      const dmgTemp = calculateDamagePool(
+        {
+          attacker: baseMon,
+          attackerSpecies: speciesMap.pikachu,
+          defender: marvelTemp,
+          defenderSpecies: speciesMap.pikachu,
+          move: facciataMove,
+          defenseMode: 'videogame',
+        },
+        typeChart,
+      );
+      expect(dmgTemp.targetDefenseValue).toBe(dmgBase.targetDefenseValue);
+    }
+
+    // Permanent status (burn1) MUST trigger Facciata, Sciagura, Guts, and Pelledura
+    const burnedMon: PokemonInstance = {
+      ...baseMon,
+      abilityId: 'guts',
+      statuses: [{ id: 'burn1', roundsElapsed: 0, treatmentSuccesses: 0 }],
+    };
+    const facciataPerm = resolveDynamicMoveBonus({
+      move: facciataMove,
+      attacker: burnedMon,
+      defender: baseMon,
+      attackerDexterity: 3,
+      defenderDexterity: 3,
+    });
+    expect(facciataPerm.bonusDice).toBe(3);
+    expect(facciataPerm.ignoreBurnPenalty).toBe(true);
+
+    const sciaguraPerm = resolveDynamicMoveBonus({
+      move: sciaguraMove,
+      attacker: baseMon,
+      defender: burnedMon,
+      attackerDexterity: 3,
+      defenderDexterity: 3,
+    });
+    expect(sciaguraPerm.bonusDice).toBe(2);
+
+    const baseStr = getEffectivePhysicalAttribute(
+      { ...baseMon, abilityId: 'guts', statuses: [] },
+      'strength',
+    );
+    expect(getEffectivePhysicalAttribute(burnedMon, 'strength')).toBe(baseStr + 2);
+
+    const marvelBase: PokemonInstance = {
+      ...baseMon,
+      abilityId: 'marvel-scale',
+      statuses: [],
+    };
+    const marvelBurned: PokemonInstance = {
+      ...baseMon,
+      abilityId: 'marvel-scale',
+      statuses: [{ id: 'burn1', roundsElapsed: 0, treatmentSuccesses: 0 }],
+    };
+    const dmgBase = calculateDamagePool(
+      {
+        attacker: baseMon,
+        attackerSpecies: speciesMap.pikachu,
+        defender: marvelBase,
+        defenderSpecies: speciesMap.pikachu,
+        move: facciataMove,
+        defenseMode: 'videogame',
+      },
+      typeChart,
+    );
+    const dmgBurned = calculateDamagePool(
+      {
+        attacker: baseMon,
+        attackerSpecies: speciesMap.pikachu,
+        defender: marvelBurned,
+        defenderSpecies: speciesMap.pikachu,
+        move: facciataMove,
+        defenseMode: 'videogame',
+      },
+      typeChart,
+    );
+    expect(dmgBurned.targetDefenseValue).toBe(dmgBase.targetDefenseValue + 2);
+  });
+
+  it('clears isCursed via Firestore-safe key deletion in runPokemonCenterRest and applyPokemonCenterHeal for team and PC Box', () => {
+    const trainer = normalizeTrainer({ name: 'Red' });
+    const teamMon: PokemonInstance = {
+      ...createPokemonFromSpecies(speciesMap.pikachu, 'standard', movesMap),
+      currentHp: 1,
+      isCursed: true,
+    };
+    const pcMon: PokemonInstance = {
+      ...createPokemonFromSpecies(speciesMap.charmander, 'standard', movesMap),
+      currentHp: 1,
+      isCursed: true,
+    };
+
+    const rest = runPokemonCenterRest(trainer, [teamMon], speciesMap, 'videogame');
+    expect('isCursed' in rest.updatedTeam[0]).toBe(false);
+    expect(rest.updatedTeam[0].isCursed).toBeUndefined();
+
+    const heal = applyPokemonCenterHeal({
+      trainer,
+      team: [teamMon],
+      pcBox: [pcMon],
+      speciesMap,
+      includePcBox: true,
+    });
+    expect('isCursed' in heal.team[0]).toBe(false);
+    expect('isCursed' in heal.pcBox[0]).toBe(false);
+  });
+
+  it('applies -1 Curse penalty (floored at 0) and surfaces Curse notes in rollPokemonSkillCheck and runTrainingSession', () => {
+    const alwaysHitRng = () => 0.99; // every d6 rolls 6 (1 success per die)
+    const alwaysMissRng = () => 0.01; // every d6 rolls 1 (0 successes)
+    const cleanMon = createPokemonFromSpecies(speciesMap.pikachu, 'standard', movesMap);
+    const cursedMon: PokemonInstance = { ...cleanMon, isCursed: true };
+
+    const cleanSkill = rollPokemonSkillCheck(
+      {
+        pokemon: cleanMon,
+        species: speciesMap.pikachu,
+        defenseMode: 'videogame',
+        attribute: 'strength',
+        skill: 'brawl',
+        requiredSuccesses: 1,
+      },
+      alwaysHitRng,
+    );
+    const cursedSkill = rollPokemonSkillCheck(
+      {
+        pokemon: cursedMon,
+        species: speciesMap.pikachu,
+        defenseMode: 'videogame',
+        attribute: 'strength',
+        skill: 'brawl',
+        requiredSuccesses: 1,
+      },
+      alwaysHitRng,
+    );
+    expect(cursedSkill.cursedPenalty).toBe(1);
+    expect(cursedSkill.netSuccesses).toBe(cleanSkill.netSuccesses - 1);
+    expect(cursedSkill.summaryText).toContain('Maledizione');
+
+    // Floor at 0 when rolling 0 successes
+    const cursedSkillZero = rollPokemonSkillCheck(
+      {
+        pokemon: cursedMon,
+        species: speciesMap.pikachu,
+        defenseMode: 'videogame',
+        attribute: 'strength',
+        skill: 'brawl',
+        requiredSuccesses: 1,
+      },
+      alwaysMissRng,
+    );
+    expect(cursedSkillZero.netSuccesses).toBe(0);
+
+    const cleanTrain = runTrainingSession(
+      cleanMon,
+      'strength',
+      'brawl',
+      1,
+      alwaysHitRng,
+    );
+    const cursedTrain = runTrainingSession(
+      cursedMon,
+      'strength',
+      'brawl',
+      1,
+      alwaysHitRng,
+    );
+    expect(cursedTrain.cursedPenalty).toBe(1);
+    expect(cursedTrain.netSuccesses).toBe((cleanTrain.netSuccesses ?? 0) - 1);
+    expect(cursedTrain.summaryText).toContain('Maledizione');
+
+    // Floor at 0 when training roll gets 0 successes (including retry)
+    const cursedTrainZero = runTrainingSession(
+      cursedMon,
+      'strength',
+      'brawl',
+      1,
+      alwaysMissRng,
+    );
+    expect(cursedTrainZero.netSuccesses).toBe(0);
+    expect(cursedTrainZero.retried).toBe(true);
+  });
+
+  it('uses active Terastallize type in getEffectiveStatusTypes, isImmuneToStatus, and inflictStatus', () => {
+    const pikaSpecies = speciesMap.pikachu; // Electric
+    const charSpecies = speciesMap.charmander; // Fire
+    const fireTera = {
+      kind: 'terastallize' as const,
+      teraType: 'Fire' as const,
+      activatedRound: 1,
+    };
+    const waterTera = {
+      kind: 'terastallize' as const,
+      teraType: 'Water' as const,
+      activatedRound: 1,
+    };
+
+    expect(getEffectiveStatusTypes(pikaSpecies)).toEqual(pikaSpecies.types);
+    expect(getEffectiveStatusTypes(pikaSpecies, fireTera)).toEqual(['Fire']);
+
+    // Backward compatibility: omitting 3rd param uses base species.types
+    expect(isImmuneToStatus(pikaSpecies, 'paralysis')).toBe(true);
+    expect(isImmuneToStatus(pikaSpecies, 'burn1')).toBe(false);
+    expect(isImmuneToStatus(charSpecies, 'burn1')).toBe(true);
+
+    // Pikachu with Fire Tera: immune to burn1, no longer immune to paralysis
+    expect(isImmuneToStatus(pikaSpecies, 'burn1', fireTera)).toBe(true);
+    expect(isImmuneToStatus(pikaSpecies, 'paralysis', fireTera)).toBe(false);
+
+    // Charmander with Water Tera: loses Fire immunity and CAN be burned
+    expect(isImmuneToStatus(charSpecies, 'burn1', waterTera)).toBe(false);
+
+    const pikaMon = createPokemonFromSpecies(pikaSpecies, 'standard', movesMap);
+    const burnFireTera = inflictStatus(pikaMon, pikaSpecies, 'burn1', {
+      activeTransform: fireTera,
+    });
+    expect(burnFireTera.applied).toBe(false);
+    expect(burnFireTera.blockedReason).toContain('immune');
+
+    const paraFireTera = inflictStatus(pikaMon, pikaSpecies, 'paralysis', {
+      activeTransform: fireTera,
+    });
+    expect(paraFireTera.applied).toBe(true);
+
+    const charMon = createPokemonFromSpecies(charSpecies, 'standard', movesMap);
+    const burnWaterTera = inflictStatus(charMon, charSpecies, 'burn1', {
+      activeTransform: waterTera,
+    });
+    expect(burnWaterTera.applied).toBe(true);
   });
 });
 

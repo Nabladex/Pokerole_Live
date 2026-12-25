@@ -2179,6 +2179,12 @@ describe('alpha-2.3.S Blocco D - Store & Transazioni Live Mosse, Abilità e Ogge
 
   it('pulisce i soli volatili da campo allo switch-out e applica tick di fine round', () => {
     const mon = mkMon({
+      statuses: [
+        { id: 'confusion', roundsElapsed: 1, treatmentSuccesses: 0 },
+        { id: 'disabled', roundsElapsed: 1, treatmentSuccesses: 0 },
+        { id: 'infatuation', roundsElapsed: 1, treatmentSuccesses: 0 },
+        { id: 'poison', roundsElapsed: 1, treatmentSuccesses: 0 },
+      ],
       isSeeded: true,
       isCursed: true,
       isInfatuated: true,
@@ -2194,8 +2200,10 @@ describe('alpha-2.3.S Blocco D - Store & Transazioni Live Mosse, Abilità e Ogge
       iceFaceBroken: true,
     });
     const switched = cleanPokemonOnSwitchOut(mon);
+    expect(switched.statuses.map((s) => s.id)).toEqual(['poison']);
     expect(switched.isSeeded).toBe(false);
-    expect(switched.isCursed).toBe(false);
+    // Corebook 3.0 p. 532: Maledizione (Ghost) persiste allo switch-out
+    expect(switched.isCursed).toBe(true);
     expect(switched.isInfatuated).toBe(false);
     expect(switched.tauntedRounds).toBe(0);
     expect(switched.encoreRounds).toBe(0);

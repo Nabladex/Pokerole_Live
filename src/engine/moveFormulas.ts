@@ -21,6 +21,7 @@ import {
 import { rollDicePool } from './dice';
 import { getHeldItemEffect, isHeldItemActive } from './heldItems';
 import { calculateDerivedStats } from './ranks';
+import { hasPermanentStatusProblem, isTemporaryStatus } from './statuses';
 import { checkMaxImmunity } from './transformations';
 
 // ---------------------------------------------------------------------------
@@ -606,7 +607,7 @@ export function resolveDynamicMoveBonus(input: {
   }
 
   if (id === 'facciata') {
-    const hasAilment = attacker.statuses.some((s) => s.id !== 'confusion');
+    const hasAilment = hasPermanentStatusProblem(attacker.statuses);
     if (hasAilment) {
       bonusDice += 3;
       ignoreBurnPenalty = true;
@@ -614,7 +615,7 @@ export function resolveDynamicMoveBonus(input: {
     }
   }
 
-  if (id === 'sciagura' && defender.statuses.some((s) => s.id !== 'confusion')) {
+  if (id === 'sciagura' && hasPermanentStatusProblem(defender.statuses)) {
     bonusDice += 2;
     notes.push('Sciagura (+2 bersaglio con Stato alterato)');
   }
@@ -1358,7 +1359,12 @@ export function clearSwitchResetVolatiles(
   options?: ClearSwitchVolatilesOptions,
 ): PokemonInstance {
   const reverted = revertTransformOnPokemon(pokemon);
-  const cleaned: PokemonInstance = { ...reverted };
+  const cleaned: PokemonInstance = {
+    ...reverted,
+    statuses: Array.isArray(reverted.statuses)
+      ? reverted.statuses.filter((s) => !isTemporaryStatus(s.id))
+      : [],
+  };
   const preserveBatonPass = Boolean(options?.preserveBatonPass);
 
   delete cleaned.flinched;
@@ -1366,7 +1372,6 @@ export function clearSwitchResetVolatiles(
   delete cleaned.choiceLockedMoveId;
   delete cleaned.chargingMove;
   delete cleaned.outOfRange;
-  delete cleaned.isCursed;
   delete cleaned.isInfatuated;
   delete cleaned.tauntedRounds;
   delete cleaned.encoreRounds;

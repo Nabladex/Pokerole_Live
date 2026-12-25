@@ -1,5 +1,6 @@
 import { hasAbility } from './abilities';
 import { getHeldItemEffect, isHeldItemActive } from './heldItems';
+import { hasPermanentStatusProblem } from './statuses';
 import {
   resolveCombatStatCap,
   resolveTransformationCombatModifiers,
@@ -414,7 +415,7 @@ export function getEffectivePhysicalAttribute(
   let moveMod = 0;
   let itemMod = 0;
   if (attr === 'strength') {
-    const hasStatusAilment = (pokemon.statuses ?? []).some((s) => s.id !== 'confusion');
+    const hasStatusAilment = hasPermanentStatusProblem(pokemon.statuses);
     if (hasAbility(pokemon, 'guts') && hasStatusAilment) {
       abilityBonus += 2;
     }

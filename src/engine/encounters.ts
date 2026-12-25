@@ -3,6 +3,7 @@ import { adjustInventory, getInventoryCount } from './items';
 import { generateWildPokemon, parseEvolutionRequirement } from './leveling';
 import { clearSwitchResetVolatiles } from './moveFormulas';
 import { RANK_CONFIGS } from './ranks';
+import { isTemporaryStatus } from './statuses';
 import type {
   BattleVictorySummary,
   DefenseRuleMode,
@@ -1082,7 +1083,7 @@ export function cleanPokemonAfterBattle(
   const cleaned: PokemonInstance = {
     ...base,
     statuses: Array.isArray(base.statuses)
-      ? base.statuses.filter((s) => s.id !== 'confusion')
+      ? base.statuses.filter((s) => !isTemporaryStatus(s.id))
       : [],
   };
   delete cleaned.chargingMove;
@@ -1093,7 +1094,6 @@ export function cleanPokemonAfterBattle(
   delete cleaned.itemKnockedOff;
   delete cleaned.itemConsumedInBattle;
   delete cleaned.isSeeded;
-  delete cleaned.isCursed;
   delete cleaned.isInfatuated;
   delete cleaned.tauntedRounds;
   delete cleaned.encoreRounds;

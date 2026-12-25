@@ -339,6 +339,7 @@ export interface SkillCheckResult {
   requiredSuccesses: number;
   painPenalty: number;
   confusionPenalty: number;
+  cursedPenalty?: number;
   bonusWillSuccess: number;
   diceRoll: DiceRollResult;
   netSuccesses: number;
@@ -579,12 +580,13 @@ export function rollPokemonSkillCheck(
         ? 2
         : 3
     : 0;
+  const cursedPenalty = pokemon.isCursed ? 1 : 0;
 
   const diceRoll = rollDicePool(dicePool, rng);
   const bonusWillSuccess = input.spendWillForSuccess ? 1 : 0;
   const rolledNetSuccesses = Math.max(
     0,
-    diceRoll.successes - painPenalty - confusionPenalty,
+    diceRoll.successes - painPenalty - confusionPenalty - cursedPenalty,
   );
   const netSuccesses = rolledNetSuccesses + bonusWillSuccess;
   const succeeded = netSuccesses >= requiredSuccesses;
@@ -607,7 +609,8 @@ export function rollPokemonSkillCheck(
         ? 'Fallimento Critico!'
         : 'Fallito';
   const prefix = input.contextLabel ? `[${input.contextLabel}] ` : '';
-  const summaryText = `${prefix}${pokemon.nickname} — ${formulaText} → ${netSuccesses} succ. → ${outcomeTag}`;
+  const cursedNote = cursedPenalty > 0 ? ' [Maledizione -1 succ.]' : '';
+  const summaryText = `${prefix}${pokemon.nickname} — ${formulaText}${cursedNote} → ${netSuccesses} succ. → ${outcomeTag}`;
 
   return {
     actorName: pokemon.nickname,
@@ -622,6 +625,7 @@ export function rollPokemonSkillCheck(
     requiredSuccesses,
     painPenalty,
     confusionPenalty,
+    cursedPenalty,
     bonusWillSuccess,
     diceRoll,
     netSuccesses,

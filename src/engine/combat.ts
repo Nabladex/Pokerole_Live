@@ -84,6 +84,7 @@ import {
 } from './environment';
 import {
   getConfusionPenaltyIfActive,
+  hasPermanentStatusProblem,
   inflictStatus,
 } from './statuses';
 import {
@@ -1720,7 +1721,7 @@ export function calculateDamagePool(
   if (
     !isSpecial &&
     effectiveDefenderAbility === 'marvel-scale' &&
-    defender.statuses.some((s) => s.id !== 'confusion')
+    hasPermanentStatusProblem(defender.statuses)
   ) {
     targetDefenseValue = clampDefenseStat(targetDefenseValue + 2, defenseCap);
   }

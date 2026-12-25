@@ -84,6 +84,7 @@ export interface TrainingSessionResult {
   netSuccesses?: number;
   painPenalty?: number;
   confusionPenalty?: number;
+  cursedPenalty?: number;
   disobedienceLevel?: DisobedienceLevel;
 }
 
@@ -131,12 +132,13 @@ export function runTrainingSession(
         ? 2
         : 3
     : 0;
+  const cursedPenalty = pokemon.isCursed ? 1 : 0;
 
   // Passo 2 (Corebook 3.0 p. 109): tiro del Pokémon con 1 ritentativo automatico in caso di fallimento
   const firstRoll = rollDicePool(dicePool, rng);
   const firstNetSuccesses = Math.max(
     0,
-    firstRoll.successes - painPenalty - confusionPenalty,
+    firstRoll.successes - painPenalty - confusionPenalty - cursedPenalty,
   );
   const firstSucceeded = firstNetSuccesses >= safeDifficulty;
 
@@ -151,7 +153,7 @@ export function runTrainingSession(
     retryRoll = rollDicePool(dicePool, rng);
     const retryNetSuccesses = Math.max(
       0,
-      retryRoll.successes - painPenalty - confusionPenalty,
+      retryRoll.successes - painPenalty - confusionPenalty - cursedPenalty,
     );
     roll = retryRoll;
     netSuccesses = retryNetSuccesses;
@@ -297,10 +299,11 @@ export function runTrainingSession(
     netSuccesses,
     painPenalty,
     confusionPenalty,
+    cursedPenalty,
     disobedienceLevel,
     summaryText: `🏋️ Allenamento di ${pokemon.nickname} (${dicePool} d6 vs diff. ${safeDifficulty}${
       retried ? ' [ritentativo]' : ''
-    } → ${netSuccesses} succ.${
+    }${cursedPenalty > 0 ? ' [Maledizione -1 succ.]' : ''} → ${netSuccesses} succ.${
       trainerSuccesses !== undefined
         ? `, tiro Allenatore ${trainerSuccesses} + ${safeDifficulty} diff.`
         : ''
@@ -938,7 +941,7 @@ export function runPokemonCenterRest(
     const sp = speciesMap[p.speciesId];
     if (!sp) return p;
     const d = calculateDerivedStats(p, sp, defenseMode);
-    return {
+    const healed: PokemonInstance = {
       ...p,
       currentHp: d.maxHp,
       currentWill: d.maxWill,
@@ -948,6 +951,8 @@ export function runPokemonCenterRest(
         ? { lethalDamageStabilized: false }
         : {}),
     };
+    delete healed.isCursed;
+    return healed;
   });
 
   return {
@@ -2013,13 +2018,15 @@ export function applyPokemonCenterHeal(input: {
     if (!sp) return p;
     const d = calculateDerivedStats(p, sp, defenseMode);
     healedCount += 1;
-    return {
+    const healed: PokemonInstance = {
       ...p,
       currentHp: d.maxHp,
       currentWill: d.maxWill,
       statuses: [],
       lethalDamage: 0,
     };
+    delete healed.isCursed;
+    return healed;
   });
 
   return {
