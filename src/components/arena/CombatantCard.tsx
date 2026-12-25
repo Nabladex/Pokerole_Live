@@ -659,7 +659,7 @@ export function CombatantCard({
                     aria-pressed={actionNumber === num}
                     className={`font-mono-num rounded-md border px-2 py-1 text-xs font-semibold ${
                       actionNumber === num
-                        ? 'border-[var(--pr-accent-crimson)] bg-[var(--pr-accent-crimson)] text-white'
+                        ? 'border-[var(--pr-accent-crimson)] bg-[var(--pr-accent-crimson)] text-[var(--pr-on-crimson)]'
                         : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)]'
                     }`}
                     title={`${num}ª Azione: richiede ${num} ${num === 1 ? 'successo' : 'successi'}`}

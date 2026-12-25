@@ -721,7 +721,7 @@ export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
                 }}
                 className={`rounded-full px-3 py-1 text-xs font-semibold transition-colors ${
                   statusFilter === pill.id
-                    ? 'bg-[var(--pr-accent-crimson)] text-white shadow-sm'
+                    ? 'bg-[var(--pr-accent-crimson)] text-[var(--pr-on-crimson)] shadow-sm'
                     : 'border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]'
                 }`}
               >

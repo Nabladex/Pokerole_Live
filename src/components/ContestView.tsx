@@ -2834,7 +2834,7 @@ export function ContestView({ data }: { data: GameData | null }) {
                       className="inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-bold transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
                       style={{
                         backgroundColor: 'var(--pr-accent-gold)',
-                        color: 'var(--pr-on-accent)',
+                        color: 'var(--pr-on-gold)',
                       }}
                     >
                       <Gift className="h-4 w-4" aria-hidden="true" />
@@ -2887,7 +2887,7 @@ export function ContestView({ data }: { data: GameData | null }) {
                           idx === 0
                             ? {
                                 backgroundColor: 'var(--pr-accent-gold)',
-                                color: 'var(--pr-on-accent)',
+                                color: 'var(--pr-on-gold)',
                               }
                             : idx === 1
                               ? {

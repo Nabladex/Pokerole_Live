@@ -193,7 +193,7 @@ export function MasterSwitchTab({ ctx }: { ctx: MasterUiCtx }) {
                                     'attacker',
                                   );
                                 }}
-                                className="rounded bg-[var(--pr-accent-gold)]/20 px-2 py-0.5 text-[10px] font-bold text-[var(--pr-accent-gold)] hover:bg-[var(--pr-accent-gold)]/90 hover:text-[var(--pr-on-accent)] disabled:opacity-45"
+                                className="rounded bg-[var(--pr-accent-gold)]/20 px-2 py-0.5 text-[10px] font-bold text-[var(--pr-accent-gold)] hover:bg-[var(--pr-accent-gold)]/90 hover:text-[var(--pr-on-gold)] disabled:opacity-45"
                               >
                                 {isInAction ? 'In azione' : '🎯 In azione'}
                               </button>
@@ -212,7 +212,7 @@ export function MasterSwitchTab({ ctx }: { ctx: MasterUiCtx }) {
                                     'defender',
                                   );
                                 }}
-                                className="rounded bg-[var(--pr-accent-sky)]/20 px-2 py-0.5 text-[10px] font-bold text-[var(--pr-accent-sky)] hover:bg-[var(--pr-accent-sky)]/90 hover:text-white disabled:opacity-45"
+                                className="rounded bg-[var(--pr-accent-sky)]/20 px-2 py-0.5 text-[10px] font-bold text-[var(--pr-accent-sky)] hover:bg-[var(--pr-accent-sky)]/90 hover:text-[var(--pr-on-sky)] disabled:opacity-45"
                               >
                                 {isTarget
                                   ? 'Bersaglio'
@@ -295,7 +295,7 @@ export function MasterSwitchTab({ ctx }: { ctx: MasterUiCtx }) {
                             onClick={() =>
                               handleSwitchCombatant('attacker', refId)
                             }
-                            className="rounded bg-[var(--pr-accent-gold)]/20 px-2 py-0.5 text-[10px] font-bold text-[var(--pr-accent-gold)] hover:bg-[var(--pr-accent-gold)]/90 hover:text-[var(--pr-on-accent)] disabled:opacity-45"
+                            className="rounded bg-[var(--pr-accent-gold)]/20 px-2 py-0.5 text-[10px] font-bold text-[var(--pr-accent-gold)] hover:bg-[var(--pr-accent-gold)]/90 hover:text-[var(--pr-on-gold)] disabled:opacity-45"
                           >
                             {isInAction ? 'In azione' : '🎯 In azione'}
                           </button>
@@ -310,7 +310,7 @@ export function MasterSwitchTab({ ctx }: { ctx: MasterUiCtx }) {
                             onClick={() =>
                               handleSwitchCombatant('defender', refId)
                             }
-                            className="rounded bg-[var(--pr-accent-sky)]/20 px-2 py-0.5 text-[10px] font-bold text-[var(--pr-accent-sky)] hover:bg-[var(--pr-accent-sky)]/90 hover:text-white disabled:opacity-45"
+                            className="rounded bg-[var(--pr-accent-sky)]/20 px-2 py-0.5 text-[10px] font-bold text-[var(--pr-accent-sky)] hover:bg-[var(--pr-accent-sky)]/90 hover:text-[var(--pr-on-sky)] disabled:opacity-45"
                           >
                             {isTarget ? 'Bersaglio' : '⊕ Bersaglio'}
                           </button>
@@ -418,7 +418,7 @@ export function MasterSwitchTab({ ctx }: { ctx: MasterUiCtx }) {
                       onClick={() => {
                         void handleResolveHitOneTap();
                       }}
-                      className="w-full rounded-lg bg-[var(--pr-accent-crimson)] px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-[var(--pr-accent-crimson-hover)] disabled:cursor-not-allowed disabled:opacity-45"
+                      className="w-full rounded-lg bg-[var(--pr-accent-crimson)] px-2.5 py-1.5 text-[11px] font-bold text-[var(--pr-on-crimson)] hover:bg-[var(--pr-accent-crimson-hover)] disabled:cursor-not-allowed disabled:opacity-45"
                     >
                       Applica {selectedMove.nameIt} a Tutti i Bersagli (
                       {Math.min(
@@ -462,7 +462,7 @@ export function MasterSwitchTab({ ctx }: { ctx: MasterUiCtx }) {
                     onClick={() => handleChangeBattleFormat(fmt.id)}
                     className={`rounded-md px-2.5 py-1 text-[11px] font-bold transition-colors ${
                       active
-                        ? 'bg-[var(--pr-accent-sky)] text-[var(--pr-on-accent)]'
+                        ? 'bg-[var(--pr-accent-sky)] text-[var(--pr-on-sky)]'
                         : 'text-[var(--pr-text-muted)] hover:text-[var(--pr-text)]'
                     }`}
                   >
@@ -721,7 +721,7 @@ export function MasterSwitchTab({ ctx }: { ctx: MasterUiCtx }) {
                               }
                               className={`flex-1 rounded-md border px-2 py-1 text-[10px] font-bold transition-colors ${
                                 isCurrentAttacker
-                                  ? 'border-[var(--pr-accent-gold)] bg-[var(--pr-accent-gold)] text-[var(--pr-on-accent)]'
+                                  ? 'border-[var(--pr-accent-gold)] bg-[var(--pr-accent-gold)] text-[var(--pr-on-gold)]'
                                   : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]'
                               }`}
                             >

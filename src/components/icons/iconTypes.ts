@@ -241,8 +241,13 @@ export const COREBOOK_TYPE_COLORS: Record<PokemonType, string> = {
   Flying: '#6880B8',
 };
 
-/** Calcola l'inchiostro ad alto contrasto (WCAG relative luminance) su un colore esadecimale */
-export function getContrastTextForHex(hex: string): '#FFFFFF' | '#1C1C1B' {
+const WCAG_DARK_INK = '#111110' as const;
+const WCAG_LIGHT_INK = '#FFFFFF' as const;
+const WCAG_DARK_INK_LUMINANCE = 0.005605391620229894;
+const WCAG_LIGHT_INK_LUMINANCE = 1;
+
+/** Calcola l'inchiostro ad alto contrasto (WCAG 2.2 relative contrast) su un colore esadecimale */
+export function getContrastTextForHex(hex: string): '#FFFFFF' | '#111110' {
   const clean = hex.replace('#', '').trim();
   const full =
     clean.length === 3
@@ -251,16 +256,20 @@ export function getContrastTextForHex(hex: string): '#FFFFFF' | '#1C1C1B' {
           .map((ch) => ch + ch)
           .join('')
       : clean;
-  if (full.length !== 6) return '#FFFFFF';
+  if (full.length !== 6) return WCAG_LIGHT_INK;
   const r = Number.parseInt(full.slice(0, 2), 16) / 255;
   const g = Number.parseInt(full.slice(2, 4), 16) / 255;
   const b = Number.parseInt(full.slice(4, 6), 16) / 255;
-  if ([r, g, b].some((v) => Number.isNaN(v))) return '#FFFFFF';
+  if ([r, g, b].some((v) => Number.isNaN(v))) return WCAG_LIGHT_INK;
   const linear = (c: number) =>
-    c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+    c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
   const luminance =
     0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b);
-  return luminance > 0.44 ? '#1C1C1B' : '#FFFFFF';
+  const contrastWithWhite =
+    (WCAG_LIGHT_INK_LUMINANCE + 0.05) / (luminance + 0.05);
+  const contrastWithDark =
+    (luminance + 0.05) / (WCAG_DARK_INK_LUMINANCE + 0.05);
+  return contrastWithWhite >= contrastWithDark ? WCAG_LIGHT_INK : WCAG_DARK_INK;
 }
 
 /** Palette delle 5 Categorie Sociali / Gare calibrata su Corebook 3.0 pag. 24 */

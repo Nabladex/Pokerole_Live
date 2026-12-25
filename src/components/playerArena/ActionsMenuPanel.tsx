@@ -374,7 +374,7 @@ export function AdvancedOptionsDisclosure({
                           onClick={() => p.onActionNumber(side, n)}
                           className={`font-mono-num min-h-9 min-w-9 rounded-md border text-xs font-semibold transition-colors ${
                             actionNumber === n
-                              ? 'border-[var(--pr-accent-crimson)] bg-[var(--pr-accent-crimson)] text-white'
+                              ? 'border-[var(--pr-accent-crimson)] bg-[var(--pr-accent-crimson)] text-[var(--pr-on-crimson)]'
                               : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]'
                           }`}
                         >

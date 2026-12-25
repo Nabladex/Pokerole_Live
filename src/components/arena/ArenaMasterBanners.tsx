@@ -80,7 +80,7 @@ export function ArenaMasterBanners({ ctx }: { ctx: MasterUiCtx }) {
                     type="button"
                     disabled={entryAbilityBusyId !== null}
                     onClick={() => void handleApplyPendingEntryAbility(prompt.id)}
-                    className="rounded-lg bg-[var(--pr-accent-gold)] px-3 py-1 text-xs font-bold text-[var(--pr-on-accent)] transition-colors hover:bg-[var(--pr-accent-gold)]/90 disabled:cursor-not-allowed disabled:opacity-45"
+                    className="rounded-lg bg-[var(--pr-accent-gold)] px-3 py-1 text-xs font-bold text-[var(--pr-on-gold)] transition-colors hover:bg-[var(--pr-accent-gold)]/90 disabled:cursor-not-allowed disabled:opacity-45"
                   >
                     Applica
                   </button>
@@ -121,7 +121,7 @@ export function ArenaMasterBanners({ ctx }: { ctx: MasterUiCtx }) {
                 )
               }
               onClick={() => void handleDeployAllMultiKoReplacements()}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--pr-accent-crimson)] px-3 py-1.5 text-xs font-bold text-white transition-colors hover:bg-[var(--pr-accent-crimson-hover)] disabled:cursor-not-allowed disabled:opacity-45"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--pr-accent-crimson)] px-3 py-1.5 text-xs font-bold text-[var(--pr-on-crimson)] transition-colors hover:bg-[var(--pr-accent-crimson-hover)] disabled:cursor-not-allowed disabled:opacity-45"
             >
               <Zap className="h-3.5 w-3.5" aria-hidden="true" />
               <span>⚡ Schiera Tutti i Sostituti</span>
@@ -443,7 +443,7 @@ export function ArenaMasterBanners({ ctx }: { ctx: MasterUiCtx }) {
                       victoryCandidate.key,
                     )
                   }
-                  className="rounded-lg bg-[var(--pr-accent-emerald)] px-3.5 py-1.5 text-xs font-bold text-[var(--pr-on-accent)] transition-colors hover:bg-[var(--pr-accent-emerald)]/90 disabled:cursor-not-allowed disabled:opacity-50"
+                  className="rounded-lg bg-[var(--pr-accent-emerald)] px-3.5 py-1.5 text-xs font-bold text-[var(--pr-on-emerald)] transition-colors hover:bg-[var(--pr-accent-emerald)]/90 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   🏆 Assegna Ricompense &amp; Chiudi Lotta
                 </button>

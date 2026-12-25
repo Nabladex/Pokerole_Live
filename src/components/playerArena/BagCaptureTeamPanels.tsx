@@ -375,7 +375,7 @@ export function CaptureMenuPanel({
                           type="button"
                           onClick={p.onAttemptCapture}
                           disabled={!isWildCatchTarget || !canThrowSelected}
-                          className="font-display inline-flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-lg bg-[var(--pr-accent-sky)] px-3 text-sm font-extrabold text-white transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45"
+                          className="font-display inline-flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-lg bg-[var(--pr-accent-sky)] px-3 text-sm font-extrabold text-[var(--pr-on-sky)] transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45"
                         >
                           <PokeballIcon size={16} className="shrink-0" />
                           Lancia {selectedBallLabel}!

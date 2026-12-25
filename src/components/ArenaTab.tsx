@@ -1628,7 +1628,7 @@ export function ArenaTab({
               onClick={() => setMasterArenaTab(tab.id)}
               className={`font-display rounded-xl px-3 py-2 text-xs font-bold transition-all ${
                 active
-                  ? 'bg-[var(--pr-accent-crimson)] text-white shadow-sm'
+                  ? 'bg-[var(--pr-accent-crimson)] text-[var(--pr-on-crimson)] shadow-sm'
                   : 'text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]'
               }`}
             >

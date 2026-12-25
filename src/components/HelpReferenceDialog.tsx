@@ -634,7 +634,7 @@ export function HelpReferenceDialog({
                   mainTab === 'cheatsheet'
                     ? {
                         backgroundColor: 'var(--pr-accent-crimson)',
-                        color: 'var(--pr-on-accent)',
+                        color: 'var(--pr-on-crimson)',
                       }
                     : {
                         color: 'var(--pr-text-muted)',

@@ -1191,7 +1191,7 @@ export function SkillCheckDialog({
                   onClick={() => setSide((s) => ({ ...s, source: tab.id }))}
                   className={`rounded-md px-2 py-1 text-[11px] font-semibold transition-colors disabled:opacity-40 ${
                     active
-                      ? 'bg-[var(--pr-accent-crimson)] text-white shadow-sm'
+                      ? 'bg-[var(--pr-accent-crimson)] text-[var(--pr-on-crimson)] shadow-sm'
                       : 'text-[var(--pr-text-muted)] hover:text-[var(--pr-text)]'
                   }`}
                 >
@@ -1644,7 +1644,7 @@ export function SkillCheckDialog({
             onClick={() => setDialogView('skill')}
             className={`inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg text-xs font-bold transition-colors ${
               dialogView === 'skill'
-                ? 'bg-[var(--pr-accent-crimson)] text-white shadow-sm'
+                ? 'bg-[var(--pr-accent-crimson)] text-[var(--pr-on-crimson)] shadow-sm'
                 : 'text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]'
             }`}
           >
@@ -1657,7 +1657,7 @@ export function SkillCheckDialog({
             onClick={() => setDialogView('medicine')}
             className={`inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg text-xs font-bold transition-colors ${
               dialogView === 'medicine'
-                ? 'bg-[var(--pr-accent-emerald)] text-white shadow-sm'
+                ? 'bg-[var(--pr-accent-emerald)] text-[var(--pr-on-emerald)] shadow-sm'
                 : 'text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]'
             }`}
           >
@@ -1894,7 +1894,7 @@ export function SkillCheckDialog({
                 onClick={() => setActorKind('trainer')}
                 className={`min-h-9 rounded-lg text-xs font-bold transition-colors ${
                   actorKind === 'trainer'
-                    ? 'bg-[var(--pr-accent-crimson)] text-white shadow-sm'
+                    ? 'bg-[var(--pr-accent-crimson)] text-[var(--pr-on-crimson)] shadow-sm'
                     : 'text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]'
                 }`}
               >
@@ -1907,7 +1907,7 @@ export function SkillCheckDialog({
                 onClick={() => setActorKind('pokemon')}
                 className={`min-h-9 rounded-lg text-xs font-bold transition-colors disabled:opacity-40 ${
                   actorKind === 'pokemon'
-                    ? 'bg-[var(--pr-accent-crimson)] text-white shadow-sm'
+                    ? 'bg-[var(--pr-accent-crimson)] text-[var(--pr-on-crimson)] shadow-sm'
                     : 'text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]'
                 }`}
               >
@@ -2664,7 +2664,7 @@ export function SkillCheckDialog({
                       (!medicineRoll && !(isMasterOrLocal && medicineOverride))
                     }
                     onClick={() => void handleApplyMedicine()}
-                    className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-[var(--pr-accent-emerald)] px-4 py-2.5 text-sm font-extrabold text-white transition-opacity hover:opacity-90 disabled:opacity-40"
+                    className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-[var(--pr-accent-emerald)] px-4 py-2.5 text-sm font-extrabold text-[var(--pr-on-emerald)] transition-opacity hover:opacity-90 disabled:opacity-40"
                   >
                     <Stethoscope className="h-4 w-4" aria-hidden="true" />
                     <span>

@@ -133,7 +133,7 @@ export function MasterActionsTab({ ctx }: { ctx: MasterUiCtx }) {
             <button
               type="button"
               onClick={handleEndRound}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--pr-accent-gold)] px-3.5 py-1.5 text-xs font-bold text-[var(--pr-on-accent)] hover:bg-[var(--pr-accent-gold)]/90"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--pr-accent-gold)] px-3.5 py-1.5 text-xs font-bold text-[var(--pr-on-gold)] hover:bg-[var(--pr-accent-gold)]/90"
             >
               <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Chiudi Round / Fine Round (R{activeArena.round})</span>
@@ -156,7 +156,7 @@ export function MasterActionsTab({ ctx }: { ctx: MasterUiCtx }) {
                     resolveHitBusy
                   }
                   onClick={() => handleReaction('evasion')}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--pr-accent-sky)] px-3 py-1.5 text-xs font-bold text-white transition-opacity hover:opacity-90 disabled:opacity-40"
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--pr-accent-sky)] px-3 py-1.5 text-xs font-bold text-[var(--pr-on-sky)] transition-opacity hover:opacity-90 disabled:opacity-40"
                 >
                   <D6SuccessIcon size={13} />
                   <span>Schiva</span>
@@ -452,7 +452,7 @@ export function MasterActionsTab({ ctx }: { ctx: MasterUiCtx }) {
                             '🏃 Fuga riuscita: Arena pulita e Turn Tracker chiuso.',
                         })
                       }
-                      className="w-full rounded-lg bg-[var(--pr-accent-emerald)] px-2.5 py-1 text-xs font-bold text-[var(--pr-on-accent)] hover:bg-[var(--pr-accent-emerald)]/90"
+                      className="w-full rounded-lg bg-[var(--pr-accent-emerald)] px-2.5 py-1 text-xs font-bold text-[var(--pr-on-emerald)] hover:bg-[var(--pr-accent-emerald)]/90"
                     >
                       🧹 Pulisci Arena dopo Fuga
                     </button>
@@ -733,7 +733,7 @@ export function MasterActionsTab({ ctx }: { ctx: MasterUiCtx }) {
                   <button
                     type="button"
                     onClick={handleAttemptCapture}
-                    className="inline-flex flex-1 items-center justify-center gap-2 rounded-lg bg-[var(--pr-accent-gold)] px-4 py-2 text-sm font-bold text-[var(--pr-on-accent)] hover:bg-[var(--pr-accent-gold)]/90"
+                    className="inline-flex flex-1 items-center justify-center gap-2 rounded-lg bg-[var(--pr-accent-gold)] px-4 py-2 text-sm font-bold text-[var(--pr-on-gold)] hover:bg-[var(--pr-accent-gold)]/90"
                   >
                     <Target className="h-4 w-4" aria-hidden="true" />
                     <span>Lancia Poké Ball</span>
@@ -862,7 +862,7 @@ export function MasterActionsTab({ ctx }: { ctx: MasterUiCtx }) {
                             type="button"
                             onClick={() => void handleAddCaughtToTeam()}
                             disabled={addCaughtBusy || Boolean(addedCaughtMsg)}
-                            className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-[var(--pr-accent-emerald)] px-3 py-2 text-xs font-bold text-white hover:bg-[var(--pr-accent-emerald)]/90 disabled:cursor-not-allowed disabled:opacity-60"
+                            className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-[var(--pr-accent-emerald)] px-3 py-2 text-xs font-bold text-[var(--pr-on-emerald)] hover:bg-[var(--pr-accent-emerald)]/90 disabled:cursor-not-allowed disabled:opacity-60"
                           >
                             <UserPlus className="h-4 w-4" aria-hidden="true" />
                             <span>Aggiungi alla Squadra</span>

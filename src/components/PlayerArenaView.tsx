@@ -94,11 +94,11 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
             onClick={() => togglePanel('fight')}
             className={`col-span-2 sm:col-span-1 ${menuBtn(
               'fight',
-              'border-[var(--pr-accent-crimson)] bg-[var(--pr-accent-crimson)] text-white',
+              'border-[var(--pr-accent-crimson)] bg-[var(--pr-accent-crimson)] text-[var(--pr-on-crimson)]',
             )}`}
           >
             <Swords
-              className={`h-4 w-4 shrink-0 ${panel === 'fight' ? 'text-white' : 'text-[var(--pr-accent-crimson)]'}`}
+              className={`h-4 w-4 shrink-0 ${panel === 'fight' ? 'text-[var(--pr-on-crimson)]' : 'text-[var(--pr-accent-crimson)]'}`}
               aria-hidden="true"
             />
             LOTTA
@@ -127,12 +127,12 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
             onClick={() => togglePanel('capture')}
             className={menuBtn(
               'capture',
-              'border-[var(--pr-accent-sky)] bg-[var(--pr-accent-sky)] text-white',
+              'border-[var(--pr-accent-sky)] bg-[var(--pr-accent-sky)] text-[var(--pr-on-sky)]',
             )}
           >
             <PokeballIcon
               size={16}
-              className={`shrink-0 ${panel === 'capture' ? 'text-white' : 'text-[var(--pr-accent-sky)]'}`}
+              className={`shrink-0 ${panel === 'capture' ? 'text-[var(--pr-on-sky)]' : 'text-[var(--pr-accent-sky)]'}`}
             />
             CATTURA
           </button>
@@ -157,14 +157,14 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
             />
             SQUADRA
             {ownsPivotSource && playerMultiKoSlots.length === 0 && (
-              <span className="rounded bg-[var(--pr-accent-sky)] px-1 py-0.5 text-[9px] font-black text-white">
+              <span className="rounded bg-[var(--pr-accent-sky)] px-1 py-0.5 text-[9px] font-black text-[var(--pr-on-sky)]">
                 PIVOT
               </span>
             )}
             {!ownsPivotSource &&
               ownsKoAttacker &&
               playerMultiKoSlots.length === 0 && (
-                <span className="rounded bg-[var(--pr-accent-crimson)] px-1 py-0.5 text-[9px] font-black text-white">
+                <span className="rounded bg-[var(--pr-accent-crimson)] px-1 py-0.5 text-[9px] font-black text-[var(--pr-on-crimson)]">
                   KO
                 </span>
               )}
@@ -175,12 +175,12 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
             onClick={() => togglePanel('actions')}
             className={menuBtn(
               'actions',
-              'border-[var(--pr-accent-teal)] bg-[var(--pr-accent-teal)] text-white',
+              'border-[var(--pr-accent-teal)] bg-[var(--pr-accent-teal)] text-[var(--pr-on-teal)]',
             )}
           >
             <D6SuccessIcon
               size={16}
-              className={`shrink-0 ${panel === 'actions' ? 'text-white' : 'text-[var(--pr-accent-teal)]'}`}
+              className={`shrink-0 ${panel === 'actions' ? 'text-[var(--pr-on-teal)]' : 'text-[var(--pr-accent-teal)]'}`}
             />
             AZIONI
           </button>

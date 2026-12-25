@@ -214,7 +214,7 @@ export function WildManualPanel({
           <button
             type="submit"
             disabled={!data.speciesMap[speciesId]}
-            className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-[var(--pr-accent-crimson)] px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[var(--pr-accent-crimson-hover)] disabled:opacity-50"
+            className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-[var(--pr-accent-crimson)] px-4 py-2.5 text-sm font-semibold text-[var(--pr-on-crimson)] transition-colors hover:bg-[var(--pr-accent-crimson-hover)] disabled:opacity-50"
           >
             <Dices className="h-4 w-4" aria-hidden="true" />
             <span>Genera Pokémon Selvatico</span>

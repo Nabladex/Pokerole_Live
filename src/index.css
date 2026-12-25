@@ -33,8 +33,8 @@
 
   /* Ink / Text (WCAG AA+) */
   --pr-text: #232323;
-  --pr-text-muted: #5a5a58;
-  --pr-text-subtle: #6e6e6b;
+  --pr-text-muted: #52524f;
+  --pr-text-subtle: #5a5a57;
 
   /* Corebook 3.0 / Stitch Semantic Accents */
   --pr-primary: #3c3c3b;
@@ -47,14 +47,14 @@
   --pr-social-olive: #5d732d;
   --pr-skill-crimson: #981f24;
 
-  /* Corebook 3.0 Calibrated Accents for Light Paper */
-  --pr-accent-crimson: #b82525;
+  /* Corebook 3.0 Calibrated Accents for Light Paper (WCAG 2.2 AA+ on all light surfaces & under white ink) */
+  --pr-accent-crimson: #a81d1d;
   --pr-accent-crimson-hover: #8c1818;
-  --pr-accent-gold: #d99b26;
-  --pr-accent-emerald: #1e6b40;
-  --pr-accent-teal: #267d73;
-  --pr-accent-sky: #38b6c9;
-  --pr-accent-violet: #844294;
+  --pr-accent-gold: #7a4f00;
+  --pr-accent-emerald: #186038;
+  --pr-accent-teal: #186159;
+  --pr-accent-sky: #0e6270;
+  --pr-accent-violet: #7a398a;
 
   /* Move Categories */
   --pr-cat-physical: #d93620;
@@ -90,21 +90,28 @@
 
   /* High-Contrast On-Accent Ink Tokens */
   --pr-on-accent: #ffffff;
+  --pr-on-crimson: #ffffff;
+  --pr-on-gold: #ffffff;
   --pr-on-emerald: #ffffff;
+  --pr-on-teal: #ffffff;
   --pr-on-sky: #ffffff;
   --pr-on-violet: #ffffff;
+  --pr-on-dark-muted: #d5d5d0;
+
+  /* Focus Indicator (WCAG 2.2 SC 1.4.11 >= 3:1 on all light surfaces) */
+  --pr-focus-ring: #855700;
 
   /* HP Bar Semantics */
-  --pr-hp-high: #1e6b40;
-  --pr-hp-mid: #d99b26;
-  --pr-hp-low: #b82525;
+  --pr-hp-high: #186038;
+  --pr-hp-mid: #7a4f00;
+  --pr-hp-low: #a81d1d;
 
-  /* Stat Dots (stile pallini scheda Corebook 3.0) */
-  --pr-dot-filled: #267d73;
-  --pr-dot-empty: #d3d3ce;
-  --pr-dot-limit: #8e8e88;
-  --pr-dot-bonus: #d99b26;
-  --pr-dot-penalty: #b82525;
+  /* Stat Dots (stile pallini scheda Corebook 3.0 — SC 1.4.11 >= 3:1) */
+  --pr-dot-filled: #186159;
+  --pr-dot-empty: #f7f7f4;
+  --pr-dot-limit: #696963;
+  --pr-dot-bonus: #7a4f00;
+  --pr-dot-penalty: #a81d1d;
 
   /* Elevation & Radii */
   --pr-radius-card: 14px;
@@ -150,10 +157,10 @@
   --pr-border-strong: #706f6f;
   --pr-border-accent: rgba(217, 64, 64, 0.48);
 
-  /* Ink / Text */
+  /* Ink / Text (WCAG AA+) */
   --pr-text: #f1f1f3;
   --pr-text-muted: #bdbdb8;
-  --pr-text-subtle: #969690;
+  --pr-text-subtle: #a8a8a3;
 
   /* Corebook 3.0 / Stitch Semantic Accents (Dark) */
   --pr-primary: #f1f1f3;
@@ -166,32 +173,39 @@
   --pr-social-olive: #87a348;
   --pr-skill-crimson: #c94248;
 
-  /* Corebook 3.0 Brand & Editorial Accents */
-  --pr-accent-crimson: #d94040;
-  --pr-accent-crimson-hover: #e65555;
+  /* Corebook 3.0 Brand & Editorial Accents (WCAG 2.2 AA+ on all dark surfaces & with paired dark ink) */
+  --pr-accent-crimson: #f78686;
+  --pr-accent-crimson-hover: #fa9c9c;
   --pr-accent-gold: #e8b13e;
-  --pr-accent-emerald: #2ea164;
-  --pr-accent-teal: #34a599;
-  --pr-accent-sky: #47c5d8;
-  --pr-accent-violet: #a76ec2;
+  --pr-accent-emerald: #4ad086;
+  --pr-accent-teal: #47c7ba;
+  --pr-accent-sky: #4ccbe0;
+  --pr-accent-violet: #ce9ee6;
 
   /* High-Contrast On-Accent Ink Tokens */
-  --pr-on-accent: #ffffff;
+  --pr-on-accent: #111110;
+  --pr-on-crimson: #1b0606;
+  --pr-on-gold: #1c1303;
   --pr-on-emerald: #062119;
+  --pr-on-teal: #051f1d;
   --pr-on-sky: #061b26;
   --pr-on-violet: #170a21;
+  --pr-on-dark-muted: #d5d5d0;
+
+  /* Focus Indicator (WCAG 2.2 SC 1.4.11 >= 3:1 on all dark surfaces) */
+  --pr-focus-ring: #e8b13e;
 
   /* HP Bar Semantics */
-  --pr-hp-high: #2ea164;
+  --pr-hp-high: #4ad086;
   --pr-hp-mid: #e8b13e;
-  --pr-hp-low: #d94040;
+  --pr-hp-low: #f78686;
 
-  /* Stat Dots */
-  --pr-dot-filled: #34a599;
-  --pr-dot-empty: #3c3c3b;
-  --pr-dot-limit: #706f6f;
+  /* Stat Dots (SC 1.4.11 >= 3:1) */
+  --pr-dot-filled: #47c7ba;
+  --pr-dot-empty: #1c1c1b;
+  --pr-dot-limit: #92928c;
   --pr-dot-bonus: #e8b13e;
-  --pr-dot-penalty: #d94040;
+  --pr-dot-penalty: #f78686;
 
   /* Elevation */
   --pr-shadow-card: 0 4px 20px rgba(0, 0, 0, 0.28);
@@ -234,7 +248,7 @@
   }
 
   :where(button, a, input, select, textarea, summary):focus-visible {
-    outline: 2px solid var(--pr-accent-gold);
+    outline: 2px solid var(--pr-focus-ring);
     outline-offset: 2px;
   }
 
@@ -538,7 +552,7 @@
     gap: 0.4rem;
     border-radius: var(--pr-radius-btn);
     background-color: var(--pr-accent-crimson);
-    color: var(--pr-on-accent);
+    color: var(--pr-on-crimson);
     font-weight: 600;
     padding: 0.5rem 0.9rem;
     border: 1px solid transparent;

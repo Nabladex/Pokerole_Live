@@ -116,7 +116,7 @@ export function ManageMovesModal({ ctx, data }: ManageMovesModalProps) {
                     }}
                     className={`rounded-md px-2.5 py-1 text-xs font-semibold transition-colors ${
                       moveMode === 'species'
-                        ? 'bg-[var(--pr-accent-crimson)] text-[var(--pr-on-accent)]'
+                        ? 'bg-[var(--pr-accent-crimson)] text-[var(--pr-on-crimson)]'
                         : 'text-[var(--pr-text-muted)] hover:text-[var(--pr-text)]'
                     }`}
                   >
@@ -132,7 +132,7 @@ export function ManageMovesModal({ ctx, data }: ManageMovesModalProps) {
                     }}
                     className={`rounded-md px-2.5 py-1 text-xs font-semibold transition-colors ${
                       moveMode === 'all'
-                        ? 'bg-[var(--pr-accent-crimson)] text-[var(--pr-on-accent)]'
+                        ? 'bg-[var(--pr-accent-crimson)] text-[var(--pr-on-crimson)]'
                         : 'text-[var(--pr-text-muted)] hover:text-[var(--pr-text)]'
                     }`}
                   >

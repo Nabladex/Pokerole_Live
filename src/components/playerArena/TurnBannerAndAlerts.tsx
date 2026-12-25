@@ -165,7 +165,7 @@ export function TurnBannerTopSection({
                     <button
                       type="button"
                       onClick={() => p.onApplyEntryAbility?.(prompt.id)}
-                      className="min-h-9 rounded-lg bg-[var(--pr-accent-teal)] px-3 text-xs font-extrabold text-white transition-opacity hover:opacity-90"
+                      className="min-h-9 rounded-lg bg-[var(--pr-accent-teal)] px-3 text-xs font-extrabold text-[var(--pr-on-teal)] transition-opacity hover:opacity-90"
                     >
                       Applica
                     </button>
@@ -234,7 +234,7 @@ export function TurnBannerTopSection({
                       type="button"
                       disabled={isSelectedMoveNeverMiss}
                       onClick={() => p.onReaction('evasion')}
-                      className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-[var(--pr-accent-sky)] px-3.5 text-xs font-extrabold text-white transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45"
+                      className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-[var(--pr-accent-sky)] px-3.5 text-xs font-extrabold text-[var(--pr-on-sky)] transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45"
                     >
                       <D6SuccessIcon size={14} className="shrink-0" />
                       Schiva ora
@@ -247,7 +247,7 @@ export function TurnBannerTopSection({
                         type="button"
                         disabled={isSelectedMoveNeverMiss}
                         onClick={() => p.onReaction('clash')}
-                        className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-[var(--pr-accent-violet)] px-3.5 text-xs font-extrabold text-white transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45"
+                        className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-[var(--pr-accent-violet)] px-3.5 text-xs font-extrabold text-[var(--pr-on-violet)] transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45"
                       >
                         <D6SuccessIcon size={14} className="shrink-0" />
                         Contrasta ora
@@ -483,7 +483,7 @@ export function TurnBannerTopSection({
                         className={`inline-flex min-h-9 items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-extrabold shadow-sm transition-opacity hover:opacity-90 ${
                           isSupportOrZeroPowerMove
                             ? 'bg-[var(--pr-accent-emerald)] text-[var(--pr-on-emerald)]'
-                            : 'bg-[var(--pr-accent-crimson)] text-white'
+                            : 'bg-[var(--pr-accent-crimson)] text-[var(--pr-on-crimson)]'
                         }`}
                       >
                         {isSupportOrZeroPowerMove
@@ -497,7 +497,7 @@ export function TurnBannerTopSection({
                       <button
                         type="button"
                         onClick={p.onConsumeBlockingStatusAndAdvance}
-                        className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-[var(--pr-accent-crimson)] px-3 py-1.5 text-xs font-extrabold text-white transition-opacity hover:opacity-90"
+                        className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-[var(--pr-accent-crimson)] px-3 py-1.5 text-xs font-extrabold text-[var(--pr-on-crimson)] transition-opacity hover:opacity-90"
                       >
                         ⚡ Consuma stato e passa turno
                       </button>
@@ -507,7 +507,7 @@ export function TurnBannerTopSection({
                     <button
                       type="button"
                       onClick={p.onEndRound}
-                      className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-[var(--pr-accent-teal)] px-3 py-1.5 text-xs font-extrabold text-white transition-opacity hover:opacity-90"
+                      className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-[var(--pr-accent-teal)] px-3 py-1.5 text-xs font-extrabold text-[var(--pr-on-teal)] transition-opacity hover:opacity-90"
                     >
                       🏁 Chiudi Round → Round {currentRoundNumber + 1}
                     </button>
@@ -710,7 +710,7 @@ export function TurnBannerTopSection({
                         <span
                           className={`inline-block rounded px-1.5 py-0.5 text-[9px] font-extrabold uppercase tracking-wide ${
                             isKo
-                              ? 'bg-[var(--pr-accent-crimson)] text-white'
+                              ? 'bg-[var(--pr-accent-crimson)] text-[var(--pr-on-crimson)]'
                               : isCurrent
                                 ? 'bg-[var(--pr-accent-emerald)] text-[var(--pr-on-emerald)]'
                                 : entry.turnCompleted
@@ -1120,7 +1120,7 @@ export function ReactionAndTurnAlertsSection({
               className={`font-display flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl px-4 py-2.5 text-sm font-extrabold transition-opacity hover:opacity-90 ${
                 p.hitResolved || nextTurnPreview?.shouldEndRound
                   ? 'bg-[var(--pr-accent-emerald)] text-[var(--pr-on-emerald)] ring-2 ring-[var(--pr-accent-emerald)]/40 shadow-sm'
-                  : 'bg-[var(--pr-accent-sky)] text-white'
+                  : 'bg-[var(--pr-accent-sky)] text-[var(--pr-on-sky)]'
               }`}
             >
               <SkipForward className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -1220,7 +1220,7 @@ export function ReactionAndTurnAlertsSection({
                 <div className="space-y-3 p-3.5 text-[var(--pr-text)]">
                   <div className="space-y-1">
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="inline-flex items-center gap-1 rounded-md bg-[var(--pr-accent-crimson)] px-2 py-0.5 text-[10px] font-black uppercase tracking-wide text-white">
+                      <span className="inline-flex items-center gap-1 rounded-md bg-[var(--pr-accent-crimson)] px-2 py-0.5 text-[10px] font-black uppercase tracking-wide text-[var(--pr-on-crimson)]">
                         🛡️ TOCCA A TE REAGIRE!
                       </span>
                       {permission.isMasterOverride && (
@@ -1256,7 +1256,7 @@ export function ReactionAndTurnAlertsSection({
                           ? p.onResolvePendingReactionById?.(prompt, 'dodge')
                           : p.onReaction('evasion')
                       }
-                      className="flex min-h-12 flex-col items-center justify-center rounded-xl bg-[var(--pr-accent-sky)] px-4 py-2 text-sm font-extrabold text-white transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45"
+                      className="flex min-h-12 flex-col items-center justify-center rounded-xl bg-[var(--pr-accent-sky)] px-4 py-2 text-sm font-extrabold text-[var(--pr-on-sky)] transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45"
                     >
                       <span className="inline-flex items-center gap-1.5">
                         <D6SuccessIcon size={15} className="shrink-0" />
@@ -1419,7 +1419,7 @@ export function ReactionAndTurnAlertsSection({
                           </span>
                         )}
                         {row.isKo && (
-                          <span className="rounded bg-[var(--pr-accent-crimson)] px-1.5 py-0.5 text-[9px] font-black text-white">
+                          <span className="rounded bg-[var(--pr-accent-crimson)] px-1.5 py-0.5 text-[9px] font-black text-[var(--pr-on-crimson)]">
                             💀 KO!
                           </span>
                         )}

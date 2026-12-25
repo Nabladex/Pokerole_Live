@@ -1103,7 +1103,7 @@ export function MapCanvas({
             title="Mostra / nascondi griglia"
             className="inline-flex h-7 items-center gap-1 rounded border px-2 text-[11px] font-bold transition-colors"
             activeClassName="border-[#38B6C9] bg-[#38B6C9]/25 text-white"
-            inactiveClassName="border-white/20 bg-white/10 text-[#BDBDB8] hover:text-white"
+            inactiveClassName="border-white/20 bg-white/10 text-[#E5E5E0] hover:text-white"
           >
             <Grid3x3 className="h-3.5 w-3.5" aria-hidden="true" />
             <span className="hidden sm:inline">Griglia</span>
@@ -1116,7 +1116,7 @@ export function MapCanvas({
             className={`inline-flex h-7 items-center gap-1 rounded border px-2 text-[11px] font-bold transition-colors ${
               isPanActive
                 ? 'border-[#D99B26] bg-[#D99B26] text-slate-950'
-                : 'border-white/20 bg-white/10 text-[#BDBDB8] hover:text-white'
+                : 'border-white/20 bg-white/10 text-[#E5E5E0] hover:text-white'
             }`}
           >
             <Hand className="h-3.5 w-3.5" aria-hidden="true" />
