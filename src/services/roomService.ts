@@ -768,6 +768,24 @@ export async function updateRoomFields(
   );
 }
 
+export async function updateRoomFieldsTransaction(
+  roomCode: string,
+  fields: Record<string, unknown>,
+): Promise<void> {
+  const ref = getRoomDocRef(normalizeRoomCode(roomCode));
+  await runTransaction(db, async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists()) return;
+    tx.update(
+      ref,
+      stripUndefined({
+        ...fields,
+        updatedAt: Date.now(),
+      }),
+    );
+  });
+}
+
 export async function patchRoomPokemonTransaction(
   roomCode: string,
   refId: string,
@@ -2408,13 +2426,17 @@ export async function clearRoomExtendedCheckTransaction(
   roomCode: string,
 ): Promise<void> {
   const ref = getRoomDocRef(normalizeRoomCode(roomCode));
-  await updateDoc(
-    ref,
-    stripUndefined({
-      extendedCheck: null,
-      updatedAt: Date.now(),
-    }),
-  );
+  await runTransaction(db, async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists()) return;
+    tx.update(
+      ref,
+      stripUndefined({
+        extendedCheck: null,
+        updatedAt: Date.now(),
+      }),
+    );
+  });
 }
 
 export async function runRoomManualNewDayTickTransaction(
@@ -2972,6 +2994,8 @@ export async function swapRoomCombatantsTransaction(
         'liveBattle.damageResult': null,
         'liveBattle.damageApplied': false,
         'liveBattle.effectsApplied': false,
+        'liveBattle.hitResolved': false,
+        'liveBattle.captureResult': null,
         updatedAt: Date.now(),
       }),
     );

@@ -34,6 +34,7 @@ vi.mock('firebase/auth', async (importOriginal) => {
 import pokedexData from '../../public/data/pokedex.json';
 import {
   DEFAULT_SCENE_CLOCK,
+  POKEBALL_CONFIGS,
   applyItemToPokemon,
   createContestState,
   createDefaultTurnTracker,
@@ -151,11 +152,13 @@ import {
   applyRoomMedicineTransaction,
   awardRoomContestRibbonTransaction,
   buildFreshRoomDocument,
+  clearRoomExtendedCheckTransaction,
   createLiveRoom,
   deriveAuthoritativeRoomRole,
   hasHostAuthUidMismatch,
   rollRoomContestAppealTransaction,
   setRoomActiveContestTransaction,
+  swapRoomCombatantsTransaction,
   buildMasterBattleOptionsFirestoreFields,
   buildPlayerSyncFirestoreFields,
   findExistingPlayerEntry,
@@ -168,6 +171,7 @@ import {
   masterMoveRoomPlayerPokemonTransaction,
   masterUpdateRoomPlayerPokemonTransaction,
   masterUpdateRoomPlayerTrainerTransaction,
+  updateRoomFieldsTransaction,
 } from './roomService';
 import { selectPersistedState, useGameStore } from '../store/useGameStore';
 import {
@@ -9841,6 +9845,232 @@ describe('Corebook v3.0 — lastDamageTakenThisRound damagePoolRolled & Staffett
       expect('batonPassBoostLockRecipientId' in localUser!).toBe(false);
     } finally {
       useGameStore.getState().resetToDefaults();
+    }
+  });
+});
+
+describe('Transactional arena helper and swap reset', () => {
+  beforeEach(() => {
+    firestoreMocks.runTransaction.mockReset();
+    firestoreMocks.updateDoc.mockReset();
+  });
+
+  it('updateRoomFieldsTransaction runs inside runTransaction, strips undefined values, sets updatedAt, and exits cleanly when room does not exist', async () => {
+    const txUpdate = vi.fn();
+    firestoreMocks.runTransaction.mockImplementationOnce(async (_db, callback) =>
+      callback({
+        get: async () => ({
+          exists: () => true,
+          data: () => ({}),
+        }),
+        update: txUpdate,
+      }),
+    );
+
+    await updateRoomFieldsTransaction('pika-9001', {
+      'arena.attackerActionNumber': 2,
+      nested: { keep: 'ok', drop: undefined },
+      topDrop: undefined,
+    });
+
+    expect(firestoreMocks.runTransaction).toHaveBeenCalledTimes(1);
+    expect(firestoreMocks.updateDoc).not.toHaveBeenCalled();
+    expect(txUpdate).toHaveBeenCalledTimes(1);
+    const writtenFields = (txUpdate.mock.calls[0]?.[1] ?? {}) as Record<
+      string,
+      unknown
+    >;
+    expect(writtenFields['arena.attackerActionNumber']).toBe(2);
+    expect(writtenFields.nested).toEqual({ keep: 'ok' });
+    expect('topDrop' in writtenFields).toBe(false);
+    expect(typeof writtenFields.updatedAt).toBe('number');
+
+    const missingTxUpdate = vi.fn();
+    firestoreMocks.runTransaction.mockImplementationOnce(async (_db, callback) =>
+      callback({
+        get: async () => ({
+          exists: () => false,
+          data: () => undefined,
+        }),
+        update: missingTxUpdate,
+      }),
+    );
+
+    await updateRoomFieldsTransaction('PIKA-9001', {
+      'arena.attackerActionNumber': 3,
+    });
+
+    expect(firestoreMocks.runTransaction).toHaveBeenCalledTimes(2);
+    expect(missingTxUpdate).not.toHaveBeenCalled();
+    expect(firestoreMocks.updateDoc).not.toHaveBeenCalled();
+  });
+
+  it('clearRoomExtendedCheckTransaction runs inside runTransaction, sets extendedCheck to null, and exits cleanly when missing', async () => {
+    const txUpdate = vi.fn();
+    firestoreMocks.runTransaction.mockImplementationOnce(async (_db, callback) =>
+      callback({
+        get: async () => ({
+          exists: () => true,
+          data: () => ({}),
+        }),
+        update: txUpdate,
+      }),
+    );
+
+    await clearRoomExtendedCheckTransaction('PIKA-9002');
+
+    expect(firestoreMocks.runTransaction).toHaveBeenCalledTimes(1);
+    expect(firestoreMocks.updateDoc).not.toHaveBeenCalled();
+    expect(txUpdate).toHaveBeenCalledTimes(1);
+    const writtenFields = (txUpdate.mock.calls[0]?.[1] ?? {}) as Record<
+      string,
+      unknown
+    >;
+    expect(writtenFields.extendedCheck).toBeNull();
+    expect(typeof writtenFields.updatedAt).toBe('number');
+
+    const missingTxUpdate = vi.fn();
+    firestoreMocks.runTransaction.mockImplementationOnce(async (_db, callback) =>
+      callback({
+        get: async () => ({
+          exists: () => false,
+          data: () => undefined,
+        }),
+        update: missingTxUpdate,
+      }),
+    );
+
+    await clearRoomExtendedCheckTransaction('PIKA-9002');
+
+    expect(firestoreMocks.runTransaction).toHaveBeenCalledTimes(2);
+    expect(missingTxUpdate).not.toHaveBeenCalled();
+    expect(firestoreMocks.updateDoc).not.toHaveBeenCalled();
+  });
+
+  it('swapRoomCombatantsTransaction resets liveBattle.hitResolved and liveBattle.captureResult alongside swapped arena fields', async () => {
+    const roomDoc = buildFreshRoomDocument({
+      roomCode: 'PIKA-9003',
+      hostId: 'host-1',
+      trainerName: 'Master',
+      trainerRank: 'starter',
+      defenseMode: 'videogame',
+      patchId: 'patch-swap',
+      now: 1000,
+    });
+    roomDoc.arena.attackerId = 'player:host-1:mon-1';
+    roomDoc.arena.defenderId = 'wild:wild-1';
+    roomDoc.arena.attackerModifiers = { strength: 2 };
+    roomDoc.arena.defenderModifiers = { defense: -1 };
+    roomDoc.arena.attackerActionNumber = 2;
+    roomDoc.arena.defenderActionNumber = 3;
+    roomDoc.liveBattle.selectedMoveId = 'tackle';
+    roomDoc.liveBattle.damageApplied = true;
+    roomDoc.liveBattle.effectsApplied = true;
+    roomDoc.liveBattle.hitResolved = true;
+    roomDoc.liveBattle.captureResult = {
+      parameters: {
+        ball: POKEBALL_CONFIGS['poke-ball'],
+        requiredSuccesses: 2,
+        sealDice: 4,
+        hpBonus: 1,
+        statusBonus: 0,
+        bonusSuccesses: 0,
+        faintedPenalty: false,
+        neededRollSuccesses: 2,
+        probability: 0.68,
+        formulaText: '4d6 vs 2',
+      },
+      roll: {
+        dice: [6, 5, 4, 2],
+        successes: 3,
+        diceCount: 4,
+      },
+      totalSuccesses: 3,
+      outcome: 'caught',
+      ballDestroyed: false,
+      caughtPokemon: null,
+      summaryText: 'Catturato!',
+    };
+
+    const txUpdate = vi.fn();
+    firestoreMocks.runTransaction.mockImplementationOnce(async (_db, callback) =>
+      callback({
+        get: async () => ({
+          exists: () => true,
+          data: () => roomDoc,
+        }),
+        update: txUpdate,
+      }),
+    );
+
+    await swapRoomCombatantsTransaction('PIKA-9003');
+
+    expect(firestoreMocks.runTransaction).toHaveBeenCalledTimes(1);
+    expect(txUpdate).toHaveBeenCalledTimes(1);
+    const writtenFields = (txUpdate.mock.calls[0]?.[1] ?? {}) as Record<
+      string,
+      unknown
+    >;
+    expect(writtenFields['arena.attackerId']).toBe('wild:wild-1');
+    expect(writtenFields['arena.defenderId']).toBe('player:host-1:mon-1');
+    expect(writtenFields['arena.attackerModifiers']).toEqual({ defense: -1 });
+    expect(writtenFields['arena.defenderModifiers']).toEqual({ strength: 2 });
+    expect(writtenFields['arena.attackerActionNumber']).toBe(3);
+    expect(writtenFields['arena.defenderActionNumber']).toBe(2);
+    expect(writtenFields['liveBattle.selectedMoveId']).toBe('');
+    expect(writtenFields['liveBattle.accuracyResult']).toBeNull();
+    expect(writtenFields['liveBattle.reactionResult']).toBeNull();
+    expect(writtenFields['liveBattle.damageResult']).toBeNull();
+    expect(writtenFields['liveBattle.damageApplied']).toBe(false);
+    expect(writtenFields['liveBattle.effectsApplied']).toBe(false);
+    expect(writtenFields['liveBattle.hitResolved']).toBe(false);
+    expect(writtenFields['liveBattle.captureResult']).toBeNull();
+    expect(typeof writtenFields.updatedAt).toBe('number');
+  });
+
+  it('routes all nine arena and liveBattle useRoomStore actions through runTransaction instead of updateDoc', async () => {
+    const txUpdate = vi.fn();
+    firestoreMocks.runTransaction.mockImplementation(async (_db, callback) =>
+      callback({
+        get: async () => ({
+          exists: () => true,
+          data: () => ({}),
+        }),
+        update: txUpdate,
+      }),
+    );
+
+    const prevState = useRoomStore.getState();
+    try {
+      useRoomStore.setState({
+        roomCode: 'PIKA-9004',
+        role: 'master',
+        status: 'connected',
+        errorMessage: null,
+      });
+
+      const store = useRoomStore.getState();
+      await store.setRoomAttacker('player:host-1:mon-1');
+      await store.setRoomDefender('wild:wild-1');
+      await store.setRoomActionNumber('attacker', 2);
+      await store.setRoomModifier('attacker', 'strength', 2);
+      await store.resetRoomModifiers('attacker');
+      await store.resetRoomModifiers('defender');
+      await store.startRoomArenaBattle('1v1');
+      await store.resetRoomEncounter();
+      await store.updateRoomLiveBattle({ selectedMoveId: 'tackle' });
+      await store.clearRoomLog();
+
+      expect(firestoreMocks.runTransaction).toHaveBeenCalledTimes(10);
+      expect(txUpdate).toHaveBeenCalledTimes(10);
+      expect(firestoreMocks.updateDoc).not.toHaveBeenCalled();
+    } finally {
+      useRoomStore.setState({
+        roomCode: prevState.roomCode,
+        role: prevState.role,
+        status: prevState.status,
+        errorMessage: prevState.errorMessage,
+      });
     }
   });
 });
