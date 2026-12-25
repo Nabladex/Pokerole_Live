@@ -384,7 +384,12 @@ async function flushPendingLocalSync(
     errorMessage?: string;
   }> => {
     try {
-      await syncPlayerEntry(targetRoomCode, nextEntry, diffBaseline);
+      await syncPlayerEntry(
+        targetRoomCode,
+        nextEntry,
+        diffBaseline,
+        roomState.roomDoc,
+      );
       if (get().roomCode === targetRoomCode) {
         lastSentSelfSnapshot = nextEntry;
       }

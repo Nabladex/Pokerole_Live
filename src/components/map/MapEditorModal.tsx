@@ -4,12 +4,15 @@ import {
   clampGridCols,
   clampGridRows,
   generateMapEntityId,
+  type RoomDocument,
 } from '../../services/roomHelpers';
 import {
-  MAX_ROOM_MAP_IMAGES_BYTES,
+  MAX_ROOM_IMAGES_BYTES,
   compressMapImageFile,
   estimateDataUrlBytes,
   estimateMapImagesBytes,
+  estimateRoomImagesBytes,
+  formatRoomImageBudgetError,
   isValidExternalImageUrl,
 } from '../../utils/mapImage';
 import type {
@@ -23,6 +26,8 @@ interface MapEditorModalProps {
   open: boolean;
   editingMap: RoomMapScene | null;
   allMaps: readonly RoomMapScene[];
+  isRoomLive?: boolean;
+  roomDoc?: RoomDocument | null;
   onClose: () => void;
   onSave: (scene: RoomMapScene, setActive: boolean) => void;
   onDelete?: (mapId: string) => void;
@@ -39,6 +44,8 @@ export function MapEditorModal({
   open,
   editingMap,
   allMaps,
+  isRoomLive = false,
+  roomDoc = null,
   onClose,
   onSave,
   onDelete,
@@ -90,13 +97,21 @@ export function MapEditorModal({
     }
   }, [open, editingMap]);
 
-  const otherMapsBytes = estimateMapImagesBytes(
-    allMaps.filter((m) => m.id !== editingMap?.id),
-  );
+  const replacedMapBgBytes = editingMap?.imageUrl?.startsWith('data:')
+    ? estimateDataUrlBytes(editingMap.imageUrl)
+    : 0;
+  const baseImagesBytes =
+    isRoomLive && roomDoc
+      ? Math.max(0, estimateRoomImagesBytes(roomDoc) - replacedMapBgBytes)
+      : Math.max(0, estimateMapImagesBytes(allMaps) - replacedMapBgBytes);
   const currentImgBytes = imageUrl.startsWith('data:')
     ? estimateDataUrlBytes(imageUrl)
     : 0;
-  const totalImgBytes = otherMapsBytes + currentImgBytes;
+  const totalImgBytes = baseImagesBytes + currentImgBytes;
+  const remainingKb = Math.max(
+    0,
+    Math.floor((MAX_ROOM_IMAGES_BYTES - totalImgBytes) / 1024),
+  );
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -106,9 +121,9 @@ export function MapEditorModal({
     setUploadError(null);
     try {
       const res = await compressMapImageFile(file);
-      if (otherMapsBytes + res.byteSize > MAX_ROOM_MAP_IMAGES_BYTES) {
+      if (isRoomLive && baseImagesBytes + res.byteSize > MAX_ROOM_IMAGES_BYTES) {
         setUploadError(
-          `Spazio stanza insufficiente (${Math.round((otherMapsBytes + res.byteSize) / 1024)} KB / ${Math.round(MAX_ROOM_MAP_IMAGES_BYTES / 1024)} KB). Usa un URL esterno o rimuovi un’immagine.`,
+          formatRoomImageBudgetError(baseImagesBytes + res.byteSize),
         );
         return;
       }
@@ -304,8 +319,9 @@ export function MapEditorModal({
                   <span>{uploading ? 'Compressione...' : 'Carica Immagine'}</span>
                 </button>
                 <span className="font-mono-num text-[11px] text-[var(--pr-text-muted)]">
-                  Budget: {Math.round(totalImgBytes / 1024)} /{' '}
-                  {Math.round(MAX_ROOM_MAP_IMAGES_BYTES / 1024)} KB
+                  {isRoomLive
+                    ? `Budget stanza: ${Math.round(totalImgBytes / 1024)} / ${Math.round(MAX_ROOM_IMAGES_BYTES / 1024)} KB (rimanenti: ${remainingKb} KB)`
+                    : `Immagini locali: ${Math.round(totalImgBytes / 1024)} KB`}
                 </span>
               </div>
 

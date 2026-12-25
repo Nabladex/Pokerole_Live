@@ -1,7 +1,14 @@
 import { useRef, useState } from 'react';
 import { RANK_CONFIGS, RANK_ORDER } from '../../engine';
+import { useRoomStore } from '../../store/useRoomStore';
 import type { RankId } from '../../types';
-import { compressAvatarImageFile } from '../../utils/mapImage';
+import {
+  MAX_ROOM_IMAGES_BYTES,
+  compressAvatarImageFile,
+  estimateDataUrlBytes,
+  estimateRoomImagesBytes,
+  formatRoomImageBudgetError,
+} from '../../utils/mapImage';
 import { RankBadge } from '../RankBadge';
 import { Crown, Plus, Save, Trash2, Upload, UserRound } from 'lucide-react';
 import type { MasterTabCtx } from './useMasterTabController';
@@ -49,6 +56,16 @@ export function NpcEditorPanel({
   const avatarInputRef = useRef<HTMLInputElement>(null);
   const [avatarBusy, setAvatarBusy] = useState(false);
   const [avatarError, setAvatarError] = useState<string | null>(null);
+  const roomCode = useRoomStore((s) => s.roomCode);
+  const roomStatus = useRoomStore((s) => s.status);
+  const roomRole = useRoomStore((s) => s.role);
+  const roomDoc = useRoomStore((s) => s.roomDoc);
+  const isRoomLive = Boolean(
+    roomCode &&
+      roomDoc &&
+      roomRole === 'master' &&
+      (roomStatus === 'connected' || roomStatus === 'reconnecting'),
+  );
 
   return (
     <>
@@ -111,6 +128,26 @@ export function NpcEditorPanel({
                           setAvatarError(null);
                           try {
                             const res = await compressAvatarImageFile(file);
+                            if (isRoomLive && roomDoc) {
+                              const usedBytes = estimateRoomImagesBytes(roomDoc);
+                              const existingNpc = editingNpcId
+                                ? (roomDoc.npcRoster ?? []).find(
+                                    (n) => n.id === editingNpcId,
+                                  )
+                                : undefined;
+                              const prevAvatarBytes = estimateDataUrlBytes(
+                                existingNpc?.avatarUrl ?? '',
+                              );
+                              const projectedBytes =
+                                Math.max(0, usedBytes - prevAvatarBytes) +
+                                res.byteSize;
+                              if (projectedBytes > MAX_ROOM_IMAGES_BYTES) {
+                                setAvatarError(
+                                  formatRoomImageBudgetError(projectedBytes),
+                                );
+                                return;
+                              }
+                            }
                             setNpcAvatarUrl(res.dataUrl);
                           } catch (err) {
                             setAvatarError(
