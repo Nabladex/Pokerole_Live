@@ -123,13 +123,31 @@ export function MapCanvas({
   onToggleGrid,
 }: MapCanvasProps) {
   const boardRef = useRef<HTMLDivElement>(null);
-  const [zoom, setZoom] = useState(1);
-  const [dragToken, setDragToken] = useState<{
+  const boardRectRef = useRef<DOMRect | null>(null);
+  const tokenElRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const auraElRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const dragRef = useRef<{
     id: string;
+    pointerId: number;
+    startClientX: number;
+    startClientY: number;
+    offsetX: number;
+    offsetY: number;
     x: number;
     y: number;
     moved: boolean;
   } | null>(null);
+  const dragRafRef = useRef<number | null>(null);
+  const [zoom, setZoom] = useState(1);
+  const [draggingTokenId, setDraggingTokenId] = useState<string | null>(null);
+  const [snapPreview, setSnapPreview] = useState<{
+    col: number;
+    row: number;
+  } | null>(null);
+  /** Posizioni ottimistiche subito dopo il rilascio: evita lo snap-back in attesa di Firestore */
+  const [pendingPositions, setPendingPositions] = useState<
+    Record<string, { x: number; y: number; ts: number }>
+  >({});
   const [ruler, setRuler] = useState<{
     x1: number;
     y1: number;
@@ -156,13 +174,48 @@ export function MapCanvas({
     return () => window.clearTimeout(timer);
   }, [ping, scene.id]);
 
+  // Pulisce le posizioni ottimistiche quando arrivano le coordinate aggiornate dal server/store
+  useEffect(() => {
+    const keys = Object.keys(pendingPositions);
+    if (keys.length === 0) return;
+    const timer = window.setTimeout(() => {
+      const now = Date.now();
+      setPendingPositions((prev) => {
+        let changed = false;
+        const next: typeof prev = {};
+        for (const [id, p] of Object.entries(prev)) {
+          const tok = scene.tokens.find((t) => t.id === id);
+          const converged =
+            tok && Math.abs(tok.x - p.x) < 0.2 && Math.abs(tok.y - p.y) < 0.2;
+          if (!converged && now - p.ts < 2500) {
+            next[id] = p;
+          } else {
+            changed = true;
+          }
+        }
+        return changed ? next : prev;
+      });
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [pendingPositions, scene.tokens]);
+
+  useEffect(() => {
+    return () => {
+      if (dragRafRef.current !== null) {
+        window.cancelAnimationFrame(dragRafRef.current);
+      }
+    };
+  }, []);
+
   const canMoveToken = (token: MapToken): boolean => {
     if (isMaster || !isRoomLive) return true;
     return token.ownerPlayerId === currentPlayerId;
   };
 
-  const getPercentCoords = (clientX: number, clientY: number) => {
-    const rect = boardRef.current?.getBoundingClientRect();
+  const getPercentCoords = (clientX: number, clientY: number, useCached = false) => {
+    const rect =
+      (useCached && boardRectRef.current) ||
+      boardRef.current?.getBoundingClientRect();
     if (!rect || rect.width <= 0 || rect.height <= 0) {
       return { x: 50, y: 50 };
     }
@@ -170,6 +223,30 @@ export function MapCanvas({
       x: clampPercent(((clientX - rect.left) / rect.width) * 100),
       y: clampPercent(((clientY - rect.top) / rect.height) * 100),
     };
+  };
+
+  const commitOptimisticMove = (tokenId: string, rawX: number, rawY: number) => {
+    const target = scene.snapToGrid
+      ? snapPercentToGrid(rawX, rawY, scene.gridCols, scene.gridRows)
+      : { x: clampPercent(rawX), y: clampPercent(rawY) };
+    setPendingPositions((prev) => ({
+      ...prev,
+      [tokenId]: { x: target.x, y: target.y, ts: Date.now() },
+    }));
+    onMoveToken(tokenId, rawX, rawY);
+  };
+
+  const applyDragDomPosition = (tokenId: string, x: number, y: number) => {
+    const btn = tokenElRefs.current[tokenId];
+    if (btn) {
+      btn.style.left = `${x}%`;
+      btn.style.top = `${y}%`;
+    }
+    const aura = auraElRefs.current[tokenId];
+    if (aura) {
+      aura.style.left = `${x}%`;
+      aura.style.top = `${y}%`;
+    }
   };
 
   const visibleTokens = useMemo(
@@ -200,7 +277,8 @@ export function MapCanvas({
 
   const handleBoardPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0 && e.pointerType === 'mouse') return;
-    const pos = getPercentCoords(e.clientX, e.clientY);
+    boardRectRef.current = boardRef.current?.getBoundingClientRect() ?? null;
+    const pos = getPercentCoords(e.clientX, e.clientY, true);
 
     if (activeTool === 'ruler') {
       e.currentTarget.setPointerCapture(e.pointerId);
@@ -243,19 +321,13 @@ export function MapCanvas({
     if (activeTool === 'select' && selectedTokenId) {
       const sel = scene.tokens.find((t) => t.id === selectedTokenId);
       if (sel && canMoveToken(sel)) {
-        onMoveToken(sel.id, pos.x, pos.y);
+        commitOptimisticMove(sel.id, pos.x, pos.y);
       }
     }
   };
 
   const handleBoardPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    const pos = getPercentCoords(e.clientX, e.clientY);
-    if (dragToken) {
-      setDragToken((prev) =>
-        prev ? { ...prev, x: pos.x, y: pos.y, moved: true } : null,
-      );
-      return;
-    }
+    const pos = getPercentCoords(e.clientX, e.clientY, Boolean(dragRef.current || ruler || fogPainting));
     if (ruler) {
       setRuler((prev) => (prev ? { ...prev, x2: pos.x, y2: pos.y } : null));
       return;
@@ -276,12 +348,6 @@ export function MapCanvas({
   };
 
   const handleBoardPointerUp = () => {
-    if (dragToken) {
-      if (dragToken.moved) {
-        onMoveToken(dragToken.id, dragToken.x, dragToken.y);
-      }
-      setDragToken(null);
-    }
     if (fogPainting) {
       setFogPainting(false);
       setLastFogCell(null);
@@ -296,26 +362,88 @@ export function MapCanvas({
     onSelectToken(token.id);
     if (activeTool !== 'select' || !canMoveToken(token)) return;
     e.currentTarget.setPointerCapture(e.pointerId);
-    const pos = getPercentCoords(e.clientX, e.clientY);
-    setDragToken({ id: token.id, x: pos.x, y: pos.y, moved: false });
+    const rect = boardRef.current?.getBoundingClientRect() ?? null;
+    boardRectRef.current = rect;
+    const pos = getPercentCoords(e.clientX, e.clientY, true);
+    const base = pendingPositions[token.id] ?? token;
+    dragRef.current = {
+      id: token.id,
+      pointerId: e.pointerId,
+      startClientX: e.clientX,
+      startClientY: e.clientY,
+      offsetX: base.x - pos.x,
+      offsetY: base.y - pos.y,
+      x: base.x,
+      y: base.y,
+      moved: false,
+    };
+    setDraggingTokenId(token.id);
   };
 
   const handleTokenPointerMove = (e: React.PointerEvent<HTMLButtonElement>) => {
-    if (!dragToken) return;
+    const drag = dragRef.current;
+    if (!drag || e.pointerId !== drag.pointerId) return;
     e.stopPropagation();
-    const pos = getPercentCoords(e.clientX, e.clientY);
-    setDragToken((prev) =>
-      prev ? { ...prev, x: pos.x, y: pos.y, moved: true } : null,
-    );
+
+    if (!drag.moved) {
+      const dist = Math.hypot(
+        e.clientX - drag.startClientX,
+        e.clientY - drag.startClientY,
+      );
+      if (dist < 3) return;
+      drag.moved = true;
+    }
+
+    const pos = getPercentCoords(e.clientX, e.clientY, true);
+    const nextX = clampPercent(pos.x + drag.offsetX);
+    const nextY = clampPercent(pos.y + drag.offsetY);
+    drag.x = nextX;
+    drag.y = nextY;
+
+    if (dragRafRef.current === null) {
+      dragRafRef.current = window.requestAnimationFrame(() => {
+        dragRafRef.current = null;
+        const current = dragRef.current;
+        if (!current) return;
+        applyDragDomPosition(current.id, current.x, current.y);
+        if (scene.snapToGrid) {
+          const snapped = snapPercentToGrid(
+            current.x,
+            current.y,
+            scene.gridCols,
+            scene.gridRows,
+          );
+          setSnapPreview((prev) =>
+            prev && prev.col === snapped.col && prev.row === snapped.row
+              ? prev
+              : { col: snapped.col, row: snapped.row },
+          );
+        }
+      });
+    }
+  };
+
+  const finishTokenDrag = (e: React.PointerEvent<HTMLButtonElement>) => {
+    const drag = dragRef.current;
+    if (!drag || e.pointerId !== drag.pointerId) return;
+    e.stopPropagation();
+
+    if (dragRafRef.current !== null) {
+      window.cancelAnimationFrame(dragRafRef.current);
+      dragRafRef.current = null;
+    }
+
+    if (drag.moved) {
+      commitOptimisticMove(drag.id, drag.x, drag.y);
+    }
+    dragRef.current = null;
+    boardRectRef.current = null;
+    setDraggingTokenId(null);
+    setSnapPreview(null);
   };
 
   const handleTokenPointerUp = (e: React.PointerEvent<HTMLButtonElement>) => {
-    if (!dragToken) return;
-    e.stopPropagation();
-    if (dragToken.moved) {
-      onMoveToken(dragToken.id, dragToken.x, dragToken.y);
-    }
-    setDragToken(null);
+    finishTokenDrag(e);
   };
 
   const colLabels = useMemo(
@@ -647,6 +775,20 @@ export function MapCanvas({
                 })}
               </div>
 
+              {/* Anteprima casella di destinazione durante il trascinamento */}
+              {draggingTokenId && scene.snapToGrid && snapPreview && (
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute z-15 rounded-xs border-2 border-[#38B6C9] bg-[#38B6C9]/22"
+                  style={{
+                    left: `${(snapPreview.col / scene.gridCols) * 100}%`,
+                    top: `${(snapPreview.row / scene.gridRows) * 100}%`,
+                    width: `${100 / scene.gridCols}%`,
+                    height: `${100 / scene.gridRows}%`,
+                  }}
+                />
+              )}
+
               {/* Layer Token */}
               <div className="pointer-events-none absolute inset-0 z-20">
                 {visibleTokens.map((token) => {
@@ -661,9 +803,10 @@ export function MapCanvas({
                   const displayStatuses = rv?.statuses ?? token.statuses;
                   const isLinked = Boolean(rv?.isLinked);
 
-                  const isDragging = dragToken?.id === token.id;
-                  const posX = isDragging ? dragToken.x : token.x;
-                  const posY = isDragging ? dragToken.y : token.y;
+                  const isDragging = draggingTokenId === token.id;
+                  const pending = pendingPositions[token.id];
+                  const posX = pending?.x ?? token.x;
+                  const posY = pending?.y ?? token.y;
                   const isSelected = selectedTokenId === token.id;
                   const isActiveTurn = activeTurnTokenId === token.id;
                   const borderColor =
@@ -694,11 +837,17 @@ export function MapCanvas({
                   const auraHeightPct = hasAura
                     ? ((token.auraRadiusCells! * 2 + 1) / scene.gridRows) * 100
                     : 0;
+                  const moveTransition = isDragging
+                    ? 'none'
+                    : 'left 180ms cubic-bezier(0.22, 1, 0.36, 1), top 180ms cubic-bezier(0.22, 1, 0.36, 1)';
 
                   return (
                     <div key={token.id}>
                       {hasAura && (
                         <div
+                          ref={(el) => {
+                            auraElRefs.current[token.id] = el;
+                          }}
                           aria-hidden="true"
                           className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-dashed"
                           style={{
@@ -708,20 +857,31 @@ export function MapCanvas({
                             height: `${auraHeightPct}%`,
                             borderColor: auraColor,
                             backgroundColor: `${auraColor}22`,
+                            transition: moveTransition,
+                            willChange: isDragging ? 'left, top' : undefined,
                           }}
                         />
                       )}
                       <button
+                        ref={(el) => {
+                          tokenElRefs.current[token.id] = el;
+                        }}
                         type="button"
                         onPointerDown={(e) => handleTokenPointerDown(e, token)}
-                      onPointerMove={handleTokenPointerMove}
-                      onPointerUp={handleTokenPointerUp}
-                      title={`${displayName} (${displayHp}/${displayMaxHp} PS${hasWillBar ? ` · ${displayWill ?? displayMaxWill}/${displayMaxWill} PV` : ''}${isLinked ? ' · Collegato a Scheda' : ''})`}
-                      className={`pointer-events-auto absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center focus:z-40 ${
-                        isDragging ? 'z-40 cursor-grabbing scale-105' : canMoveToken(token) && activeTool === 'select' ? 'cursor-grab' : 'cursor-pointer'
-                      } ${token.hiddenFromPlayers ? 'opacity-55' : ''}`}
-                      style={{ left: `${posX}%`, top: `${posY}%` }}
-                    >
+                        onPointerMove={handleTokenPointerMove}
+                        onPointerUp={handleTokenPointerUp}
+                        onPointerCancel={finishTokenDrag}
+                        title={`${displayName} (${displayHp}/${displayMaxHp} PS${hasWillBar ? ` · ${displayWill ?? displayMaxWill}/${displayMaxWill} PV` : ''}${isLinked ? ' · Collegato a Scheda' : ''})`}
+                        className={`pointer-events-auto absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center focus:z-40 ${
+                          isDragging ? 'z-40 cursor-grabbing scale-105' : canMoveToken(token) && activeTool === 'select' ? 'cursor-grab' : 'cursor-pointer'
+                        } ${token.hiddenFromPlayers ? 'opacity-55' : ''}`}
+                        style={{
+                          left: `${posX}%`,
+                          top: `${posY}%`,
+                          transition: moveTransition,
+                          willChange: isDragging ? 'left, top, transform' : undefined,
+                        }}
+                      >
                       {/* Doppie barre Roll20: PS + PV */}
                       <span className="mb-0.5 flex flex-col gap-[1px]">
                         <span className="block h-1.5 w-10 overflow-hidden rounded-full border border-[#232323] bg-[#232323]/75 shadow-xs">
