@@ -214,6 +214,7 @@ function computeReconnectDelayMs(attempt: number): number {
 }
 
 const dirtyLocalFields = new Set<PlayerSyncDataField>();
+const inFlightLocalFields = new Set<PlayerSyncDataField>();
 let hasPendingLocalSync = false;
 let activeLocalSyncFlushPromise: Promise<{
   ok: boolean;
@@ -222,6 +223,24 @@ let activeLocalSyncFlushPromise: Promise<{
 let lastSentSelfSnapshot: RoomPlayerEntry | null = null;
 const LOCAL_SYNC_FLUSH_ERROR =
   'Impossibile completare la sincronizzazione locale. Riprova.';
+
+function getProtectedLocalFields(): Set<PlayerSyncDataField> {
+  const protectedFields = new Set<PlayerSyncDataField>(dirtyLocalFields);
+  for (const field of inFlightLocalFields) {
+    protectedFields.add(field);
+  }
+  return protectedFields;
+}
+
+function hasPendingOrInFlightLocalSync(): boolean {
+  return (
+    syncDebounceTimer !== null ||
+    hasPendingLocalSync ||
+    dirtyLocalFields.size > 0 ||
+    inFlightLocalFields.size > 0 ||
+    activeLocalSyncFlushPromise !== null
+  );
+}
 
 function rememberPendingPatchId(patchId: string): void {
   pendingPatchIds.add(patchId);
@@ -247,6 +266,7 @@ function cancelPendingLocalSync(options?: { clearDirty?: boolean }): void {
   }
   if (options?.clearDirty) {
     dirtyLocalFields.clear();
+    inFlightLocalFields.clear();
     hasPendingLocalSync = false;
   }
 }
@@ -336,6 +356,7 @@ async function flushPendingLocalSync(
     roomState.roomDoc === null
   ) {
     dirtyLocalFields.clear();
+    inFlightLocalFields.clear();
     hasPendingLocalSync = false;
     return { ok: true };
   }
@@ -385,7 +406,15 @@ async function flushPendingLocalSync(
 
   rememberPendingPatchId(patchId);
 
-  const runFlush = (async (): Promise<{
+  for (const field of flushingFields) {
+    inFlightLocalFields.add(field);
+  }
+
+  let runFlush!: Promise<{
+    ok: boolean;
+    errorMessage?: string;
+  }>;
+  runFlush = (async (): Promise<{
     ok: boolean;
     errorMessage?: string;
   }> => {
@@ -417,7 +446,10 @@ async function flushPendingLocalSync(
       }
       return { ok: false, errorMessage: errorText };
     } finally {
-      activeLocalSyncFlushPromise = null;
+      if (activeLocalSyncFlushPromise === runFlush) {
+        inFlightLocalFields.clear();
+        activeLocalSyncFlushPromise = null;
+      }
     }
   })();
 
@@ -1173,12 +1205,12 @@ function attachRoomListeners(
           }
         } else if (remoteSelf.lastPatchId !== lastAppliedRemotePatchId) {
           lastAppliedRemotePatchId = remoteSelf.lastPatchId;
-          const hasLocalPending =
-            syncDebounceTimer !== null ||
-            hasPendingLocalSync ||
-            dirtyLocalFields.size > 0;
+          const hasLocalPending = hasPendingOrInFlightLocalSync();
           if (hasLocalPending) {
-            applyRemotePlayerSnapshotToGameStore(remoteSelf, dirtyLocalFields);
+            applyRemotePlayerSnapshotToGameStore(
+              remoteSelf,
+              getProtectedLocalFields(),
+            );
           } else {
             applyRemotePlayerSnapshotToGameStore(remoteSelf);
           }
@@ -1387,9 +1419,7 @@ async function executeJoinRoom(
     prevState.hasHydratedRemoteSelf &&
     prevState.roomCode &&
     (prevState.status === 'connected' || prevState.status === 'reconnecting') &&
-    (syncDebounceTimer !== null ||
-      hasPendingLocalSync ||
-      dirtyLocalFields.size > 0)
+    hasPendingOrInFlightLocalSync()
   ) {
     teardownSubscriptions(set, { preservePendingLocalSync: true });
     const flushRes = await flushPendingLocalSync(get, set, {
@@ -1785,9 +1815,7 @@ export const useRoomStore = create<RoomStoreState>()(
           prevState.roomCode &&
           (prevState.status === 'connected' ||
             prevState.status === 'reconnecting') &&
-          (syncDebounceTimer !== null ||
-            hasPendingLocalSync ||
-            dirtyLocalFields.size > 0)
+          hasPendingOrInFlightLocalSync()
         ) {
           teardownSubscriptions(set, { preservePendingLocalSync: true });
           const flushRes = await flushPendingLocalSync(get, set, {
@@ -1918,9 +1946,7 @@ export const useRoomStore = create<RoomStoreState>()(
           hasHydratedRemoteSelf &&
             roomCode &&
             (status === 'connected' || status === 'reconnecting') &&
-            (syncDebounceTimer !== null ||
-              hasPendingLocalSync ||
-              dirtyLocalFields.size > 0),
+            hasPendingOrInFlightLocalSync(),
         );
 
         // Ferma prima i listener così nessun evento remoto o nuovo debounce interferisce col flush
