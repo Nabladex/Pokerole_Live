@@ -1,6 +1,7 @@
 import {
   applyNonStackingStatChange,
   applyTransformToPokemon,
+  canOverwriteWeather,
   clearSwitchResetVolatiles,
   getEffectiveAbilityId,
   isImmuneToIntimidate,
@@ -258,6 +259,7 @@ export interface ApplyEntryAbilityOptions {
   opponentPokemonsByRef?: Record<string, PokemonInstance>;
   targetAbilityIdsByRef?: Record<string, string[]>;
   immuneTargetRefIds?: string[];
+  masterOverride?: boolean;
 }
 
 export function applyEntryAbilityPromptInArena(params: {
@@ -345,15 +347,24 @@ export function applyEntryAbilityPromptInArena(params: {
     (prompt.effectKind === 'weather' || prompt.effectKind === 'orichalcum-pulse') &&
     resolved.weather
   ) {
-    nextWeather = resolved.weather;
-    const roundsTxt = resolved.weatherRounds ? ` (${resolved.weatherRounds} round)` : '';
-    logText = `🌦️ ${prompt.pokemonName} (${prompt.abilityNameIt}): meteo impostato su ${resolved.weather}${roundsTxt}.`;
-    if (nextWeather === 'hail' || nextWeather === 'snow') {
-      if (updatedActorPokemon && shouldRestoreIceFace(updatedActorPokemon, nextWeather)) {
-        updatedActorPokemon = { ...updatedActorPokemon, iceFaceBroken: false, iceFaceHp: 2 };
-      }
-      if (updatedOpponentPokemon && shouldRestoreIceFace(updatedOpponentPokemon, nextWeather)) {
-        updatedOpponentPokemon = { ...updatedOpponentPokemon, iceFaceBroken: false, iceFaceHp: 2 };
+    const overwriteCheck = canOverwriteWeather(
+      params.weather,
+      resolved.weather,
+      { masterOverride: params.options?.masterOverride },
+    );
+    if (!overwriteCheck.allowed) {
+      logText = `⚠️ ${prompt.pokemonName} (${prompt.abilityNameIt}): ${overwriteCheck.reasonIt}`;
+    } else {
+      nextWeather = resolved.weather;
+      const roundsTxt = resolved.weatherRounds ? ` (${resolved.weatherRounds} round)` : '';
+      logText = `🌦️ ${prompt.pokemonName} (${prompt.abilityNameIt}): meteo impostato su ${resolved.weather}${roundsTxt}.`;
+      if (nextWeather === 'hail' || nextWeather === 'snow') {
+        if (updatedActorPokemon && shouldRestoreIceFace(updatedActorPokemon, nextWeather)) {
+          updatedActorPokemon = { ...updatedActorPokemon, iceFaceBroken: false, iceFaceHp: 2 };
+        }
+        if (updatedOpponentPokemon && shouldRestoreIceFace(updatedOpponentPokemon, nextWeather)) {
+          updatedOpponentPokemon = { ...updatedOpponentPokemon, iceFaceBroken: false, iceFaceHp: 2 };
+        }
       }
     }
   } else if (

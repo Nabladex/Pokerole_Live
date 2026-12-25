@@ -3,6 +3,7 @@ import {
   applyPerishSongToCombatant,
   applyTransformToPokemon,
   calculateDerivedStats,
+  canOverwriteWeather,
   checkEmergencyExitTrigger,
   cleanPokemonAfterBattle,
   createDefaultTurnTracker,
@@ -120,6 +121,7 @@ export interface CombatHitResolutionPayload {
   defenderStatChanges?: Partial<StatModifiers>;
   attackerSide?: 'attacker' | 'defender';
   itemsMap?: Record<string, ItemData>;
+  masterOverride?: boolean;
 }
 
 /**
@@ -151,7 +153,20 @@ export function resolveCombatHitResolutionState(params: {
   let defender = payload.defenderPokemon
     ? { ...payload.defenderPokemon }
     : undefined;
-  let nextWeather: WeatherId = payload.weather ?? params.weather;
+  let nextWeather: WeatherId = params.weather;
+  const autoNotes: string[] = [];
+  if (payload.weather !== undefined && payload.weather !== params.weather) {
+    const weatherOverwrite = canOverwriteWeather(
+      params.weather,
+      payload.weather,
+      { masterOverride: payload.masterOverride },
+    );
+    if (weatherOverwrite.allowed) {
+      nextWeather = payload.weather;
+    } else if (weatherOverwrite.reasonIt) {
+      autoNotes.push(`⚠️ ${weatherOverwrite.reasonIt}`);
+    }
+  }
 
   const patch = payload.arenaPatch ?? {};
   let nextArena = normalizeArenaState({
@@ -162,7 +177,6 @@ export function resolveCombatHitResolutionState(params: {
       : {}),
   });
 
-  const autoNotes: string[] = [];
   const dmg = payload.damageResult;
   const post = payload.postMoveEffects;
   const netDamage = Math.max(0, payload.netDamage ?? 0);
@@ -203,13 +217,22 @@ export function resolveCombatHitResolutionState(params: {
     }
     if (dmg && netDamage > 0 && defAb === 'sputasabbia') {
       if (nextWeather !== 'sandstorm') {
-        nextWeather = 'sandstorm';
-        const bf = ensureBattlefield(nextArena.battlefield);
-        nextArena = {
-          ...nextArena,
-          battlefield: { ...bf, weatherRoundsLeft: 5 },
-        };
-        autoNotes.push(`🏜️ ${defender.nickname} (Sputasabbia): attiva Tempesta di Sabbia (5R)!`);
+        const sandOverwrite = canOverwriteWeather(nextWeather, 'sandstorm', {
+          masterOverride: payload.masterOverride,
+        });
+        if (!sandOverwrite.allowed) {
+          autoNotes.push(
+            `⚠️ ${defender.nickname} (Sputasabbia): ${sandOverwrite.reasonIt}`,
+          );
+        } else {
+          nextWeather = 'sandstorm';
+          const bf = ensureBattlefield(nextArena.battlefield);
+          nextArena = {
+            ...nextArena,
+            battlefield: { ...bf, weatherRoundsLeft: 5 },
+          };
+          autoNotes.push(`🏜️ ${defender.nickname} (Sputasabbia): attiva Tempesta di Sabbia (5R)!`);
+        }
       }
     }
     if (dmg?.defenderStatBoosts) {
