@@ -31,6 +31,7 @@ import {
   markTeraFirstMoveUsed,
   normalizeTrainer,
   resolveMultiHitAttack,
+  revertMegaEvolution,
   rollMorphosynchroStatusCure,
   shouldConsumeTeraFirstMove,
 } from '../../engine';
@@ -1704,11 +1705,25 @@ export function MasterFightTab({ ctx }: { ctx: MasterUiCtx }) {
                         const res = maintainMegaEvolution(
                           normalizeTrainer(trainer),
                           activeBattlefield.attackerTransform,
+                          attacker,
                         );
                         updateTrainer({
                           megaCharges: res.updatedTrainer.megaCharges,
                         });
-                        patchBattlefield({ attackerTransform: res.transform });
+                        if (attackerRefId && res.updatedPokemon && !res.maintained) {
+                          mutateCombatantPokemon(attackerRefId, res.updatedPokemon);
+                        }
+                        patchBattlefield({
+                          attackerTransform: res.transform,
+                          ...(attackerRefId
+                            ? {
+                                transformsByRefId: {
+                                  ...(activeBattlefield.transformsByRefId ?? {}),
+                                  [attackerRefId]: res.transform,
+                                },
+                              }
+                            : {}),
+                        });
                         logCombatEvent('info', res.messageIt);
                       }}
                       className="rounded-lg bg-[var(--pr-accent-violet)]/25 px-2.5 py-1 text-[11px] font-bold text-[var(--pr-accent-violet)] hover:bg-[var(--pr-accent-violet)]/35"
@@ -1721,6 +1736,29 @@ export function MasterFightTab({ ctx }: { ctx: MasterUiCtx }) {
                       type="button"
                       onClick={() => {
                         const prevTr = activeBattlefield.attackerTransform;
+                        if (prevTr?.kind === 'mega') {
+                          const rev = revertMegaEvolution(attacker, prevTr);
+                          if (
+                            attackerRefId &&
+                            rev.updatedPokemon &&
+                            rev.restoredFromSnapshot
+                          ) {
+                            mutateCombatantPokemon(attackerRefId, rev.updatedPokemon);
+                          }
+                          patchBattlefield({
+                            attackerTransform: rev.transform,
+                            ...(attackerRefId
+                              ? {
+                                  transformsByRefId: {
+                                    ...(activeBattlefield.transformsByRefId ?? {}),
+                                    [attackerRefId]: rev.transform,
+                                  },
+                                }
+                              : {}),
+                          });
+                          logCombatEvent('info', rev.messageIt);
+                          return;
+                        }
                         if (
                           attacker &&
                           attackerRefId &&
@@ -1735,8 +1773,17 @@ export function MasterFightTab({ ctx }: { ctx: MasterUiCtx }) {
                             }));
                           }
                         }
+                        const cleared = createEmptyTransformation();
                         patchBattlefield({
-                          attackerTransform: createEmptyTransformation(),
+                          attackerTransform: cleared,
+                          ...(attackerRefId
+                            ? {
+                                transformsByRefId: {
+                                  ...(activeBattlefield.transformsByRefId ?? {}),
+                                  [attackerRefId]: cleared,
+                                },
+                              }
+                            : {}),
                         });
                       }}
                       className="rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2.5 py-1 text-[11px] text-[var(--pr-text-muted)]"
@@ -1752,32 +1799,46 @@ export function MasterFightTab({ ctx }: { ctx: MasterUiCtx }) {
                         masterBattleOptions.allowFreeTransformations,
                       );
                       const prevTr = activeBattlefield.attackerTransform;
+                      const basePokemon =
+                        attacker &&
+                        attackerDerived &&
+                        (prevTr?.kind === 'dynamax' || prevTr?.kind === 'gigamax') &&
+                        attacker.currentHp > attackerDerived.maxHp
+                          ? { ...attacker, currentHp: attackerDerived.maxHp }
+                          : attacker;
                       const res = activateMegaEvolution(
                         normalizeTrainer(trainer),
                         prevTr,
-                        { allowFree },
+                        {
+                          allowFree,
+                          ...(basePokemon ? { pokemon: basePokemon } : {}),
+                          ...(attackerSpecies ? { species: attackerSpecies } : {}),
+                          defenseMode: activeDefenseMode,
+                        },
                       );
                       if (res.ok) {
-                        if (
-                          attacker &&
-                          attackerRefId &&
-                          attackerDerived &&
-                          (prevTr?.kind === 'dynamax' || prevTr?.kind === 'gigamax')
-                        ) {
-                          const clamped = Math.min(attacker.currentHp, attackerDerived.maxHp);
-                          if (clamped !== attacker.currentHp) {
-                            mutateCombatantPokemon(attackerRefId, (p) => ({
-                              ...p,
-                              currentHp: clamped,
-                            }));
-                          }
-                        }
                         if (!allowFree) {
                           updateTrainer({
                             megaCharges: res.updatedTrainer.megaCharges,
+                            ...(typeof res.updatedTrainer.currentWill === 'number'
+                              ? { currentWill: res.updatedTrainer.currentWill }
+                              : {}),
                           });
                         }
-                        patchBattlefield({ attackerTransform: res.transform });
+                        if (attackerRefId && res.updatedPokemon) {
+                          mutateCombatantPokemon(attackerRefId, res.updatedPokemon);
+                        }
+                        patchBattlefield({
+                          attackerTransform: res.transform,
+                          ...(attackerRefId
+                            ? {
+                                transformsByRefId: {
+                                  ...(activeBattlefield.transformsByRefId ?? {}),
+                                  [attackerRefId]: res.transform,
+                                },
+                              }
+                            : {}),
+                        });
                       }
                       logCombatEvent('info', res.messageIt);
                     }}

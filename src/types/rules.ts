@@ -173,6 +173,22 @@ export type TransformationKind =
 
 export type MorphosynchroLevel = 1 | 2 | 3 | 4 | 5;
 
+export interface MegaBaseSnapshot {
+  currentHp: number;
+  currentWill: number;
+  statuses: ActiveStatus[];
+  lethalDamage: number;
+  lethalDamageStabilized: boolean;
+  isSeeded?: boolean;
+  isCursed?: boolean;
+  isInfatuated?: boolean;
+  flinched?: boolean;
+  trappedRounds?: number;
+  tauntedRounds?: number;
+  encoreRounds?: number;
+  perishSongRounds?: number;
+}
+
 export interface ActiveTransformation {
   kind: TransformationKind;
   roundsRemaining?: number;
@@ -183,6 +199,7 @@ export interface ActiveTransformation {
   synchroUsed?: boolean;
   synchroLevelsUsed?: MorphosynchroLevel[];
   synchroChoices?: Partial<Record<1 | 2 | 3 | 4, string>>;
+  megaBaseSnapshot?: MegaBaseSnapshot;
 }
 
 export type CoverLevel = 'none' | 'quarter' | 'half' | 'threeQuarters' | 'full';
