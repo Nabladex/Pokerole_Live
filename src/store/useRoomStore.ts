@@ -4542,6 +4542,24 @@ export const useRoomStore = create<RoomStoreState>()(
           return { ok: false, error: parsed.error, playersRestoredCount: 0 };
         }
         cancelPendingLocalSync({ clearDirty: true });
+        while (activeLocalSyncFlushPromise) {
+          try {
+            await activeLocalSyncFlushPromise;
+          } catch {
+            // Ignora errori di un flush in corso: il restore sovrascriverà lo stato della stanza.
+          }
+        }
+        cancelPendingLocalSync({ clearDirty: true });
+        pendingPatchIds.clear();
+        lastSentSelfSnapshot = null;
+        const latestState = get();
+        if (!latestState.roomCode || latestState.roomCode !== state.roomCode) {
+          return {
+            ok: false,
+            error: 'Nessuna stanza Live attiva.',
+            playersRestoredCount: 0,
+          };
+        }
         try {
           const res = await restoreRoomFromSnapshotTransaction(
             state.roomCode,

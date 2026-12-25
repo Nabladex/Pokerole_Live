@@ -189,6 +189,7 @@ import {
   masterUpdateRoomPlayerPokemonTransaction,
   masterUpdateRoomPlayerTrainerTransaction,
   releaseRoomPlayerSeatTransaction,
+  restoreRoomFromSnapshotTransaction,
   updateRoomFieldsTransaction,
 } from './roomService';
 import { selectPersistedState, useGameStore } from '../store/useGameStore';
@@ -12064,6 +12065,373 @@ describe('Fresh room mapState seeding and legacy activeTurnTokenId preservation'
     expect(afterInitPing?.maps.length).toBeGreaterThan(0);
     expect(afterInitPing?.activeTurnTokenId).toBeNull();
     expect(afterInitPing?.ping?.senderName).toBe('Red');
+  });
+});
+
+describe('Harden Live Room snapshot export, merge, and sync', () => {
+  it('strips authUid from every player entry on exportLiveRoomSnapshotJson and parseLiveRoomSnapshotJson, and ignores dangerous player keys', () => {
+    const baseDoc = buildFreshRoomDocument({
+      roomCode: 'SNAP-1001',
+      hostId: 'host-1',
+      masterUid: 'host-auth-uid-1',
+      trainerName: 'Master Oak',
+      trainerRank: 'master',
+      defenseMode: 'videogame',
+      patchId: 'patch-1',
+      now: 1000,
+    });
+    const sourceRoom: RoomDocument = {
+      ...baseDoc,
+      players: {
+        ...baseDoc.players,
+        'plr-red': normalizeRoomPlayerEntry({
+          playerId: 'plr-red',
+          authUid: 'player-auth-uid-red',
+          trainerName: 'Red',
+          trainerRank: 'starter',
+          role: 'player',
+          team: [],
+          joinedAt: 1001,
+          updatedAt: 1001,
+          lastPatchId: 'p-red-1',
+        }),
+      },
+    };
+
+    const exportedJson = exportLiveRoomSnapshotJson(sourceRoom);
+    const rawExported = JSON.parse(exportedJson) as {
+      roomData: { players: Record<string, Record<string, unknown>> };
+    };
+    expect('authUid' in rawExported.roomData.players['host-1']).toBe(false);
+    expect('authUid' in rawExported.roomData.players['plr-red']).toBe(false);
+    expect(exportedJson).not.toContain('host-auth-uid-1');
+    expect(exportedJson).not.toContain('player-auth-uid-red');
+
+    // Legacy/tampered JSON containing authUid and dangerous prototype-pollution keys
+    const tamperedJson = JSON.stringify({
+      format: 'pokerole-live-room-snapshot',
+      version: '3.0',
+      exportedAt: 2000,
+      sourceRoomCode: 'SNAP-1001',
+      roomData: {
+        players: JSON.parse(
+          '{"__proto__":{"playerId":"__proto__","trainerName":"Evil","role":"master","authUid":"evil-uid"},"constructor":{"playerId":"constructor","trainerName":"Evil2","role":"master"},"prototype":{"playerId":"prototype","trainerName":"Evil3","role":"master"},"plr-blue":{"playerId":"__proto__","trainerName":"Blue","role":"player","authUid":"stale-blue-uid"}}',
+        ),
+        wildRoster: [],
+        campaignJournal: { pinnedSummary: '', objectives: [], entries: [], updatedAt: 2000 },
+        extendedCheck: null,
+        activeContest: null,
+        combatLog: [],
+      },
+    });
+
+    const parsed = parseLiveRoomSnapshotJson(tamperedJson);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+
+    const playerKeys = Object.keys(parsed.snapshot.roomData.players);
+    expect(playerKeys).toEqual(['plr-blue']);
+    expect(Object.prototype.hasOwnProperty.call(parsed.snapshot.roomData.players, '__proto__')).toBe(false);
+    expect(Object.prototype.hasOwnProperty.call(parsed.snapshot.roomData.players, 'constructor')).toBe(false);
+    expect(Object.prototype.hasOwnProperty.call(parsed.snapshot.roomData.players, 'prototype')).toBe(false);
+    expect(parsed.snapshot.roomData.players['plr-blue'].playerId).toBe('plr-blue');
+    expect('authUid' in parsed.snapshot.roomData.players['plr-blue']).toBe(false);
+  });
+
+  it('enforces a single Master role on current.hostId, preserves live host authUid (with masterUid fallback), and strips foreign authUid', () => {
+    const destWithHostAuth = buildFreshRoomDocument({
+      roomCode: 'DEST-2001',
+      hostId: 'new-host',
+      masterUid: 'new-host-master-uid',
+      trainerName: 'New Master',
+      trainerRank: 'starter',
+      defenseMode: 'videogame',
+      patchId: 'dest-p1',
+      now: 1000,
+    });
+    destWithHostAuth.players['new-host'] = {
+      ...destWithHostAuth.players['new-host'],
+      authUid: 'live-host-entry-uid',
+    };
+
+    const snapshotWithTwoMasters = {
+      format: 'pokerole-live-room-snapshot' as const,
+      version: '3.0' as const,
+      exportedAt: 2000,
+      sourceRoomCode: 'OLD-1000',
+      roomData: {
+        players: {
+          'old-host-1': normalizeRoomPlayerEntry({
+            playerId: 'old-host-1',
+            authUid: 'stale-old-master-uid-1',
+            trainerName: 'Old Master 1',
+            trainerRank: 'master',
+            role: 'master',
+            team: [],
+            joinedAt: 100,
+            updatedAt: 200,
+            lastPatchId: 'old-m1',
+          }),
+          'old-host-2': normalizeRoomPlayerEntry({
+            playerId: 'old-host-2',
+            authUid: 'stale-old-master-uid-2',
+            trainerName: 'Old Master 2',
+            trainerRank: 'master',
+            role: 'master',
+            team: [],
+            joinedAt: 100,
+            updatedAt: 200,
+            lastPatchId: 'old-m2',
+          }),
+          'plr-misty': normalizeRoomPlayerEntry({
+            playerId: 'plr-misty',
+            authUid: 'stale-misty-uid',
+            trainerName: 'Misty',
+            trainerRank: 'starter',
+            role: 'player',
+            team: [],
+            joinedAt: 100,
+            updatedAt: 200,
+            lastPatchId: 'old-p1',
+          }),
+        },
+        wildRoster: [],
+        campaignJournal: { pinnedSummary: '', objectives: [], entries: [], updatedAt: 2000 },
+        extendedCheck: null,
+        activeContest: null,
+        combatLog: [],
+      },
+    };
+
+    const merged = mergeSnapshotIntoRoomDoc(destWithHostAuth, snapshotWithTwoMasters, 5000);
+
+    // Only current.hostId has role === 'master'
+    const masterIds = Object.entries(merged.players)
+      .filter(([, entry]) => entry.role === 'master')
+      .map(([pid]) => pid);
+    expect(masterIds).toEqual(['new-host']);
+    expect(merged.players['new-host'].role).toBe('master');
+    expect(merged.players['new-host'].authUid).toBe('live-host-entry-uid');
+    expect(merged.players['old-host-2'].role).toBe('player');
+    expect('authUid' in merged.players['old-host-2']).toBe(false);
+    expect(merged.players['plr-misty'].role).toBe('player');
+    expect('authUid' in merged.players['plr-misty']).toBe(false);
+
+    // Fallback to current.masterUid when current.players[current.hostId].authUid is absent
+    const destFallback = structuredClone(destWithHostAuth);
+    delete destFallback.players['new-host'].authUid;
+    destFallback.masterUid = 'fallback-master-uid';
+    const mergedFallback = mergeSnapshotIntoRoomDoc(destFallback, snapshotWithTwoMasters, 6000);
+    expect(mergedFallback.players['new-host'].role).toBe('master');
+    expect(mergedFallback.players['new-host'].authUid).toBe('fallback-master-uid');
+    expect(mergedFallback.players['old-host-2'].role).toBe('player');
+    expect('authUid' in mergedFallback.players['old-host-2']).toBe(false);
+  });
+
+  it('clears arena.modifiersByRefId and arena.modifierChannelsByRefId when merging snapshot over an active battle', () => {
+    const activeBattleDoc = buildFreshRoomDocument({
+      roomCode: 'BTL-3001',
+      hostId: 'host-1',
+      masterUid: 'host-uid-1',
+      trainerName: 'Master',
+      trainerRank: 'starter',
+      defenseMode: 'videogame',
+      patchId: 'btl-p1',
+      now: 1000,
+    });
+    activeBattleDoc.arena = normalizeArenaState({
+      ...activeBattleDoc.arena,
+      battleStatus: 'active',
+      attackerId: 'wild:w1',
+      defenderId: 'player:host-1:p1',
+      attackerModifiers: { strength: 2 },
+      defenderModifiers: { defense: -1 },
+      modifiersByRefId: {
+        'wild:w1': { strength: 2, dexterity: 1 },
+        'player:host-1:p1': { defense: -1 },
+      },
+      modifierChannelsByRefId: {
+        'wild:w1': {
+          strength: { buff: 2, debuff: 0 },
+        },
+      },
+    });
+
+    const parsed = parseLiveRoomSnapshotJson(exportLiveRoomSnapshotJson(activeBattleDoc));
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+
+    const merged = mergeSnapshotIntoRoomDoc(activeBattleDoc, parsed.snapshot, 9000);
+    expect(merged.arena.battleStatus).toBe('idle');
+    expect(merged.arena.attackerModifiers).toEqual({});
+    expect(merged.arena.defenderModifiers).toEqual({});
+    expect(merged.arena.attackerModifierChannels).toEqual({});
+    expect(merged.arena.defenderModifierChannels).toEqual({});
+    expect(merged.arena.modifiersByRefId).toEqual({});
+    expect(merged.arena.modifierChannelsByRefId).toEqual({});
+  });
+
+  it('restoreRoomFromSnapshotTransaction throws RoomDocumentSizeLimitError before calling tx.set when merged doc exceeds limit', async () => {
+    const baseDoc = buildFreshRoomDocument({
+      roomCode: 'SIZE-4001',
+      hostId: 'host-1',
+      masterUid: 'host-uid-1',
+      trainerName: 'Master',
+      trainerRank: 'starter',
+      defenseMode: 'videogame',
+      patchId: 'size-p1',
+      now: 1000,
+    });
+
+    const oversizedSnapshot = {
+      format: 'pokerole-live-room-snapshot' as const,
+      version: '3.0' as const,
+      exportedAt: 2000,
+      sourceRoomCode: 'SIZE-4001',
+      roomData: {
+        players: baseDoc.players,
+        wildRoster: [],
+        campaignJournal: {
+          pinnedSummary: 'x'.repeat(1_050_000),
+          objectives: [],
+          entries: [],
+          updatedAt: 2000,
+        },
+        extendedCheck: null,
+        activeContest: null,
+        combatLog: [],
+      },
+    };
+
+    const txSet = vi.fn();
+    firestoreMocks.runTransaction.mockImplementationOnce(
+      async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) =>
+        cb({
+          get: async () => ({
+            exists: () => true,
+            data: () => structuredClone(baseDoc),
+          }),
+          set: txSet,
+        }),
+    );
+
+    await expect(
+      restoreRoomFromSnapshotTransaction('SIZE-4001', oversizedSnapshot),
+    ).rejects.toBeInstanceOf(RoomDocumentSizeLimitError);
+    expect(txSet).not.toHaveBeenCalled();
+  });
+
+  it('useRoomStore.restoreRoomFromSnapshot awaits in-flight activeLocalSyncFlushPromise before running restore transaction', async () => {
+    const originalRoomState = useRoomStore.getState();
+    const originalGameState = useGameStore.getState();
+    authMocks.authInstance.currentUser = { uid: 'test-anon-uid' };
+
+    let createdDoc: RoomDocument | null = null;
+    firestoreMocks.onSnapshot.mockReset();
+    firestoreMocks.onSnapshot.mockImplementation(() => vi.fn());
+
+    let resolveInFlightSync!: () => void;
+    const inFlightSyncPromise = new Promise<void>((resolve) => {
+      resolveInFlightSync = resolve;
+    });
+    const events: string[] = [];
+
+    firestoreMocks.updateDoc.mockReset();
+    firestoreMocks.updateDoc.mockImplementationOnce(async () => {
+      events.push('sync-start');
+      await inFlightSyncPromise;
+      events.push('sync-end');
+    });
+
+    const txSet = vi.fn();
+    firestoreMocks.runTransaction.mockReset();
+    // 1st runTransaction: createLiveRoom
+    firestoreMocks.runTransaction.mockImplementationOnce(
+      async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) =>
+        cb({
+          get: async () => ({ exists: () => false }),
+          set: (_ref: unknown, data: RoomDocument) => {
+            createdDoc = structuredClone(data);
+          },
+        }),
+    );
+    // 2nd runTransaction: restoreRoomFromSnapshotTransaction
+    firestoreMocks.runTransaction.mockImplementationOnce(
+      async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) => {
+        events.push('restore-tx-start');
+        const res = await cb({
+          get: async () => ({
+            exists: () => true,
+            data: () => structuredClone(createdDoc),
+          }),
+          set: txSet,
+        });
+        events.push('restore-tx-end');
+        return res;
+      },
+    );
+
+    try {
+      useRoomStore.setState({
+        playerId: 'host-sync',
+        savedRoomCode: null,
+        savedRole: null,
+        savedRoomTrainerName: null,
+        status: 'disconnected',
+        roomCode: null,
+        role: null,
+        roomDoc: null,
+        isFromCache: false,
+        isOnline: true,
+        hasHydratedRemoteSelf: false,
+        hostAuthMismatch: false,
+        errorMessage: null,
+        pendingNameConflict: null,
+      });
+
+      const createdCode = await useRoomStore.getState().createRoom('Old Name');
+      expect(createdCode).toBeTruthy();
+      expect(createdDoc).not.toBeNull();
+      const rawSnapshotJson = exportLiveRoomSnapshotJson(createdDoc!);
+
+      // Mutate local game store so useRoomStore marks trainerName dirty and queues local sync
+      useGameStore.getState().updateTrainer({ name: 'Locally Edited Name' });
+
+      // Kick off an in-flight local sync flush (sets activeLocalSyncFlushPromise)
+      const flushPromise = useRoomStore.getState().flushPendingSync();
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(events).toEqual(['sync-start']);
+
+      // Trigger restore while local sync is still in flight
+      const restorePromise = useRoomStore
+        .getState()
+        .restoreRoomFromSnapshot(rawSnapshotJson);
+      await Promise.resolve();
+      await Promise.resolve();
+
+      // Restore transaction MUST NOT have started before the in-flight sync finishes
+      expect(events).toEqual(['sync-start']);
+      expect(txSet).not.toHaveBeenCalled();
+
+      // Complete the in-flight local sync
+      resolveInFlightSync();
+      const [flushRes, restoreRes] = await Promise.all([flushPromise, restorePromise]);
+
+      expect(flushRes.ok).toBe(true);
+      expect(restoreRes.ok).toBe(true);
+      expect(txSet).toHaveBeenCalledTimes(1);
+      expect(events).toEqual([
+        'sync-start',
+        'sync-end',
+        'restore-tx-start',
+        'restore-tx-end',
+      ]);
+    } finally {
+      await useRoomStore.getState().leaveRoom();
+      useGameStore.setState(originalGameState);
+      useRoomStore.setState(originalRoomState);
+    }
   });
 });
 

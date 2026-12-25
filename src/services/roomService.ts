@@ -2884,6 +2884,7 @@ export async function restoreRoomFromSnapshotTransaction(
     }
     const current = normalizeRoomDocument(snap.data() as RoomDocument);
     const merged = mergeSnapshotIntoRoomDoc(current, snapshot, Date.now());
+    assertRoomDocumentWithinLimit(merged);
     tx.set(ref, stripUndefined(merged));
     return {
       ok: true,
