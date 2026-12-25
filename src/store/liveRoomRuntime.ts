@@ -104,7 +104,6 @@ import {
   hatchRoomEggTransaction,
   isRoomSizeOrImageLimitError,
   joinLiveRoom,
-  leaveLiveRoom,
   markRoomPokedexTransaction,
   masterMoveRoomPlayerPokemonTransaction,
   masterUpdateRoomPlayerPokemonTransaction,
@@ -120,7 +119,6 @@ import {
   removeRoomNpcTrainerTransaction,
   removeRoomPcBoxPokemonTransaction,
   resolveRoomPendingReactionByIdTransaction,
-  resolveRoomPendingReactionTransaction,
   restoreRoomFromSnapshotTransaction,
   rollRoomContestAppealTransaction,
   rollRoomContestIntroTransaction,
@@ -133,7 +131,6 @@ import {
   sendWildToRoomArenaTransaction,
   setRoomActiveContestTransaction,
   setRoomBattleFormationTransaction,
-  setRoomPendingReactionTransaction,
   setRoomPendingReactionsTransaction,
   setRoomSceneClockTransaction,
   startRoomExtendedCheckTransaction,
@@ -1132,7 +1129,6 @@ async function executeJoinRoom(
   trainerNameOverride: string | undefined,
   options:
     | {
-        requireReclaimConfirmation?: boolean;
         confirmReclaimExistingName?: boolean;
       }
     | undefined,
@@ -1189,7 +1185,6 @@ async function executeJoinRoom(
       playerId,
       trainerName: trainerNameOverride?.trim() || localTrainer.name,
       trainerRank: localTrainer.rank,
-      requireReclaimConfirmation: options?.requireReclaimConfirmation,
       confirmReclaimExistingName: options?.confirmReclaimExistingName,
     });
 
@@ -2322,7 +2317,7 @@ export function createLiveRoomRuntimeActions(
       leaveRoom: async () => {
         const seq = ++connectionSeq;
         cancelReconnectRetryTimer({ resetAttempts: true });
-        const { roomCode, playerId, status, hasHydratedRemoteSelf } = get();
+        const { roomCode, status, hasHydratedRemoteSelf } = get();
         const shouldFlush = Boolean(
           hasHydratedRemoteSelf &&
             roomCode &&
@@ -2409,9 +2404,6 @@ export function createLiveRoomRuntimeActions(
         }
 
         // I dati della stanza su Firestore restano intatti.
-        if (roomCode) {
-          await leaveLiveRoom(roomCode, playerId).catch(() => {});
-        }
       },
 
       reconnectSavedRoom: async () => {
@@ -3103,7 +3095,11 @@ export function createLiveRoomRuntimeActions(
             }
             return;
           }
-          await setRoomPendingReactionTransaction(roomCode, prompt, logEntry);
+          await setRoomPendingReactionsTransaction(
+            roomCode,
+            prompt ? [prompt] : [],
+            logEntry,
+          );
         });
       },
 
@@ -3138,15 +3134,21 @@ export function createLiveRoomRuntimeActions(
           }
         }
         try {
-          const res = await resolveRoomPendingReactionTransaction(
+          const res = await resolveRoomPendingReactionByIdTransaction(
             state.roomCode,
-            reactionId,
-            resolution,
+            {
+              promptId: reactionId,
+              status: resolution.status,
+              choice: resolution.choice,
+              summary: resolution.summary,
+              clearAfterResolve: resolution.clearAfterResolve,
+              logEntry: resolution.logEntry,
+            },
           );
           if (get().errorMessage) {
             set({ errorMessage: null });
           }
-          return res;
+          return res?.prompt ?? null;
         } catch (err) {
           set({ errorMessage: formatFirestoreError(err) });
           return null;

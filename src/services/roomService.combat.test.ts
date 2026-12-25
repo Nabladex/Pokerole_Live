@@ -48,7 +48,6 @@ import {
   saveWildBatchToRoomTransaction,
   sendWildToRoomArenaTransaction,
   setRoomBattleFormationTransaction,
-  setRoomPendingReactionTransaction,
   setRoomPendingReactionsTransaction,
   updateRoomBattlefieldTransaction,
   updateRoomTurnTrackerTransaction,
@@ -350,33 +349,6 @@ describe('roomService combat, arena, NPC, and wild roster transactions', () => {
     });
   });
 
-  describe('setRoomPendingReactionTransaction', () => {
-    it('does nothing when room does not exist', async () => {
-      const tx = setupMissingRoomTransaction(firestoreMocks.runTransaction);
-      await setRoomPendingReactionTransaction(' pika-4821 ', makeReactionPrompt());
-      expect(tx.getLastRef()?.id).toBe('PIKA-4821');
-      expect(tx.txUpdate).not.toHaveBeenCalled();
-    });
-
-    it('writes pendingReaction and optional logEntry with updatedAt', async () => {
-      const tx = setupTransactionDoc(
-        firestoreMocks.runTransaction,
-        makeTestRoomDoc(),
-      );
-      const prompt = makeReactionPrompt();
-      await setRoomPendingReactionTransaction('pika-4821', prompt, {
-        kind: 'info',
-        text: 'In attesa di reazione',
-      });
-      expect(tx.txUpdate).toHaveBeenCalledTimes(1);
-      const payload = tx.getLastUpdatePayload()!;
-      expect((payload['arena.pendingReaction'] as { id: string }).id).toBe(prompt.id);
-      expect(Array.isArray(payload['arena.combatLog'])).toBe(true);
-      expect(typeof payload.updatedAt).toBe('number');
-      assertNoUndefinedDeep(payload);
-    });
-  });
-
   describe('commitRoomCombatHitResolutionTransaction', () => {
     it('returns null with zero writes when room does not exist', async () => {
       const tx = setupMissingRoomTransaction(firestoreMocks.runTransaction);
@@ -589,10 +561,19 @@ describe('roomService combat, arena, NPC, and wild roster transactions', () => {
       );
       expect(arena?.pendingReactions).toHaveLength(1);
       expect(tx.txUpdate).toHaveBeenCalledTimes(1);
-      assertNoUndefinedDeep(tx.getLastUpdatePayload());
+      const batchPayload = tx.getLastUpdatePayload()!;
+      expect((batchPayload['arena.pendingReaction'] as { id: string }).id).toBe(
+        p1.id,
+      );
+      expect(
+        (batchPayload['arena.pendingReactions'] as Array<{ id: string }>).map(
+          (p) => p.id,
+        ),
+      ).toEqual([p1.id]);
+      assertNoUndefinedDeep(batchPayload);
     });
 
-    it('resolveRoomPendingReactionByIdTransaction handles missing room, guard, and valid resolution', async () => {
+    it('resolveRoomPendingReactionByIdTransaction handles missing room, guard, clearAfterResolve, and legacy single-field recovery', async () => {
       const missingTx = setupMissingRoomTransaction(firestoreMocks.runTransaction);
       expect(
         await resolveRoomPendingReactionByIdTransaction(' pika-4821 ', {
@@ -612,6 +593,7 @@ describe('roomService combat, arena, NPC, and wild roster transactions', () => {
         { promptId: 'nonexistent', choice: 'dodge' },
       );
       expect(guardRes?.updated).toBe(false);
+      expect(guardRes?.prompt).toBeNull();
       expect(guardTx.txUpdate).not.toHaveBeenCalled();
 
       const doc = makeTestRoomDoc();
@@ -628,6 +610,47 @@ describe('roomService combat, arena, NPC, and wild roster transactions', () => {
       expect(res?.prompt?.status).toBe('resolved');
       expect(tx.txUpdate).toHaveBeenCalledTimes(1);
       assertNoUndefinedDeep(tx.getLastUpdatePayload());
+
+      // Already-resolved prompt returns existing prompt without writing to Firestore
+      const resolvedDoc = makeTestRoomDoc();
+      resolvedDoc.arena.pendingReactions = [res!.prompt!];
+      const resolvedTx = setupTransactionDoc(
+        firestoreMocks.runTransaction,
+        resolvedDoc,
+      );
+      const noopRes = await resolveRoomPendingReactionByIdTransaction(
+        'pika-4821',
+        { promptId: 'rx-1', choice: 'clash' },
+      );
+      expect(noopRes?.updated).toBe(false);
+      expect(noopRes?.prompt?.id).toBe('rx-1');
+      expect(noopRes?.prompt?.status).toBe('resolved');
+      expect(resolvedTx.txUpdate).not.toHaveBeenCalled();
+
+      // Legacy room holding only arena.pendingReaction recovers and clears both fields with clearAfterResolve
+      const legacyDoc = makeTestRoomDoc();
+      const legacyPrompt = makeReactionPrompt({ id: 'rx-legacy' });
+      legacyDoc.arena.pendingReaction = legacyPrompt;
+      legacyDoc.arena.pendingReactions = [];
+      const legacyTx = setupTransactionDoc(
+        firestoreMocks.runTransaction,
+        legacyDoc,
+      );
+      const legacyRes = await resolveRoomPendingReactionByIdTransaction(
+        'pika-4821',
+        {
+          promptId: 'rx-legacy',
+          choice: 'dodge',
+          clearAfterResolve: true,
+        },
+      );
+      expect(legacyRes?.updated).toBe(true);
+      expect(legacyRes?.prompt?.status).toBe('resolved');
+      expect(legacyTx.txUpdate).toHaveBeenCalledTimes(1);
+      const legacyPayload = legacyTx.getLastUpdatePayload()!;
+      expect(legacyPayload['arena.pendingReaction']).toBeNull();
+      expect(legacyPayload['arena.pendingReactions']).toEqual([]);
+      assertNoUndefinedDeep(legacyPayload);
     });
 
     it('clearRoomPendingReactionsTransaction handles missing room and clears batch', async () => {

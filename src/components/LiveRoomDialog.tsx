@@ -176,16 +176,13 @@ export function LiveRoomDialog({ open, onClose }: LiveRoomDialogProps) {
     e.preventDefault();
     if (isJoinNameInvalid || !joinCodeInput.trim()) return;
     clearError();
-    await joinRoom(joinCodeInput, cleanJoinName, {
-      requireReclaimConfirmation: true,
-    });
+    await joinRoom(joinCodeInput, cleanJoinName);
   };
 
   const handleConfirmReclaim = async () => {
     if (isJoinNameInvalid || !joinCodeInput.trim()) return;
     clearError();
     await joinRoom(joinCodeInput, cleanJoinName, {
-      requireReclaimConfirmation: true,
       confirmReclaimExistingName: true,
     });
   };

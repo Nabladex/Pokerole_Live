@@ -199,7 +199,7 @@ import {
   masterUpdateRoomPlayerPokemonTransaction,
   masterUpdateRoomPlayerTrainerTransaction,
   releaseRoomPlayerSeatTransaction,
-  resolveRoomPendingReactionTransaction,
+  resolveRoomPendingReactionByIdTransaction,
   restoreRoomFromSnapshotTransaction,
   updateRoomFieldsTransaction,
 } from './roomService';
@@ -3841,13 +3841,12 @@ describe('Wave 1 — Blocco 1A: Sicurezza ruoli, anti-hijack e guardie', () => {
         playerId: 'attacker-99',
         trainerName: '  prof. oak ',
         trainerRank: 'rookie',
-        requireReclaimConfirmation: true,
         confirmReclaimExistingName: true,
       }),
     ).rejects.toThrow(MASTER_NAME_RESERVED_ERROR);
     expect(txUpdate).not.toHaveBeenCalled();
 
-    // Reclaim su un altro Giocatore bloccato se confirmReclaimExistingName !== true (anche senza requireReclaimConfirmation)
+    // Reclaim su un altro Giocatore bloccato se confirmReclaimExistingName !== true
     const conflictRes = await joinLiveRoom({
       roomCode: 'PIKA-1101',
       playerId: 'attacker-99',
@@ -13037,7 +13036,7 @@ describe('Pending reaction batch pruning & non-Master permission guards', () => 
     return room;
   }
 
-  it('resolveRoomPendingReactionTransaction prunes reactionId from arena.pendingReactions when clearAfterResolve is true and preserves unrelated entries', async () => {
+  it('resolveRoomPendingReactionByIdTransaction prunes promptId from arena.pendingReactions when clearAfterResolve is true and advances arena.pendingReaction to remaining pending entry', async () => {
     const room = buildReactionTestRoom();
     const p1Reaction = createPendingReactionPrompt({
       attackerRefId: 'wild:wild-1',
@@ -13077,82 +13076,172 @@ describe('Pending reaction batch pruning & non-Master permission guards', () => 
         }),
     );
 
-    const resolved = await resolveRoomPendingReactionTransaction(
-      'REACT-1001',
-      p1Reaction.id,
-      {
+    const res = await resolveRoomPendingReactionByIdTransaction('REACT-1001', {
+      promptId: p1Reaction.id,
+      status: 'resolved',
+      choice: 'dodge',
+      summary: 'Schivata riuscita',
+      clearAfterResolve: true,
+    });
+
+    expect(res?.updated).toBe(true);
+    expect(res?.prompt?.status).toBe('resolved');
+    expect(res?.prompt?.resolvedChoice).toBe('dodge');
+    expect(capturedUpdate).not.toBeNull();
+    expect(capturedUpdate!['arena.pendingReaction']).toEqual(p2Reaction);
+    expect(capturedUpdate!['arena.pendingReactions']).toEqual([p2Reaction]);
+  });
+
+  it('resolveRoomPendingReactionByIdTransaction keeps resolved entry in arena.pendingReactions when clearAfterResolve is false and syncs arena.pendingReaction', async () => {
+    const room = buildReactionTestRoom();
+    const p1Reaction = createPendingReactionPrompt({
+      attackerRefId: 'wild:wild-1',
+      attackerName: 'WildChu',
+      defenderRefId: 'player-1:p1-mon-a',
+      defenderOwnerId: 'player-1',
+      defenderName: 'Sparky',
+      moveId: 'tackle',
+      moveName: 'Azione',
+      accuracySuccesses: 2,
+    });
+    const p2Reaction = createPendingReactionPrompt({
+      attackerRefId: 'wild:wild-1',
+      attackerName: 'WildChu',
+      defenderRefId: 'player-2:p2-mon-a',
+      defenderOwnerId: 'player-2',
+      defenderName: 'Blaze',
+      moveId: 'tackle',
+      moveName: 'Azione',
+      accuracySuccesses: 2,
+    });
+    room.arena.pendingReaction = p1Reaction;
+    room.arena.pendingReactions = [p1Reaction, p2Reaction];
+
+    let capturedUpdate: Record<string, unknown> | null = null;
+    firestoreMocks.runTransaction.mockReset();
+    firestoreMocks.runTransaction.mockImplementationOnce(
+      async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) =>
+        cb({
+          get: async () => ({
+            exists: () => true,
+            data: () => structuredClone(room),
+          }),
+          update: (_ref: unknown, fields: Record<string, unknown>) => {
+            capturedUpdate = fields;
+          },
+        }),
+    );
+
+    const res = await resolveRoomPendingReactionByIdTransaction('REACT-1001', {
+      promptId: p1Reaction.id,
+      status: 'resolved',
+      choice: 'clash',
+      summary: 'Scontro vinto',
+      clearAfterResolve: false,
+    });
+
+    expect(res?.updated).toBe(true);
+    expect(res?.prompt?.status).toBe('resolved');
+    expect(capturedUpdate).not.toBeNull();
+    expect(capturedUpdate!['arena.pendingReaction']).toEqual(p2Reaction);
+    expect(capturedUpdate!['arena.pendingReactions']).toEqual([
+      res?.prompt,
+      p2Reaction,
+    ]);
+  });
+
+  it('unified store setRoomPendingReaction and resolveRoomPendingReaction sync both arena.pendingReaction and arena.pendingReactions', async () => {
+    const original = useRoomStore.getState();
+    const room = buildReactionTestRoom();
+    const p1Reaction = createPendingReactionPrompt({
+      attackerRefId: 'wild:wild-1',
+      attackerName: 'WildChu',
+      defenderRefId: 'player-1:p1-mon-a',
+      defenderOwnerId: 'player-1',
+      defenderName: 'Sparky',
+      moveId: 'tackle',
+      moveName: 'Azione',
+      accuracySuccesses: 2,
+    });
+
+    const txUpdates: Array<Record<string, unknown>> = [];
+    let currentDoc = structuredClone(room);
+    firestoreMocks.runTransaction.mockReset();
+    firestoreMocks.runTransaction.mockImplementation(
+      async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) =>
+        cb({
+          get: async () => ({
+            exists: () => true,
+            data: () => structuredClone(currentDoc),
+          }),
+          update: (_ref: unknown, fields: Record<string, unknown>) => {
+            txUpdates.push(fields);
+            if ('arena.pendingReaction' in fields) {
+              currentDoc.arena.pendingReaction = fields[
+                'arena.pendingReaction'
+              ] as typeof p1Reaction | null;
+            }
+            if ('arena.pendingReactions' in fields) {
+              currentDoc.arena.pendingReactions = fields[
+                'arena.pendingReactions'
+              ] as Array<typeof p1Reaction>;
+            }
+          },
+        }),
+    );
+
+    try {
+      useRoomStore.setState({
+        roomCode: 'REACT-1001',
+        playerId: 'master-1',
+        role: 'master',
+        status: 'connected',
+        roomDoc: currentDoc,
+        errorMessage: null,
+      });
+
+      const store = useRoomStore.getState();
+      await store.setRoomPendingReaction(p1Reaction, {
+        kind: 'reaction',
+        text: 'Reazione richiesta',
+      });
+      expect(txUpdates).toHaveLength(1);
+      expect(txUpdates[0]['arena.pendingReaction']).toEqual(p1Reaction);
+      expect(txUpdates[0]['arena.pendingReactions']).toEqual([p1Reaction]);
+
+      const resolved = await store.resolveRoomPendingReaction(p1Reaction.id, {
         status: 'resolved',
         choice: 'dodge',
         summary: 'Schivata riuscita',
         clearAfterResolve: true,
-      },
-    );
+      });
+      expect(resolved?.status).toBe('resolved');
+      expect(txUpdates).toHaveLength(2);
+      expect(txUpdates[1]['arena.pendingReaction']).toBeNull();
+      expect(txUpdates[1]['arena.pendingReactions']).toEqual([]);
 
-    expect(resolved?.status).toBe('resolved');
-    expect(resolved?.resolvedChoice).toBe('dodge');
-    expect(capturedUpdate).not.toBeNull();
-    expect(capturedUpdate!['arena.pendingReaction']).toBeNull();
-    expect(capturedUpdate!['arena.pendingReactions']).toEqual([p2Reaction]);
-  });
-
-  it('resolveRoomPendingReactionTransaction replaces matching entry with resolved in arena.pendingReactions when clearAfterResolve is false', async () => {
-    const room = buildReactionTestRoom();
-    const p1Reaction = createPendingReactionPrompt({
-      attackerRefId: 'wild:wild-1',
-      attackerName: 'WildChu',
-      defenderRefId: 'player-1:p1-mon-a',
-      defenderOwnerId: 'player-1',
-      defenderName: 'Sparky',
-      moveId: 'tackle',
-      moveName: 'Azione',
-      accuracySuccesses: 2,
-    });
-    const p2Reaction = createPendingReactionPrompt({
-      attackerRefId: 'wild:wild-1',
-      attackerName: 'WildChu',
-      defenderRefId: 'player-2:p2-mon-a',
-      defenderOwnerId: 'player-2',
-      defenderName: 'Blaze',
-      moveId: 'tackle',
-      moveName: 'Azione',
-      accuracySuccesses: 2,
-    });
-    room.arena.pendingReaction = p1Reaction;
-    room.arena.pendingReactions = [p1Reaction, p2Reaction];
-
-    let capturedUpdate: Record<string, unknown> | null = null;
-    firestoreMocks.runTransaction.mockReset();
-    firestoreMocks.runTransaction.mockImplementationOnce(
-      async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) =>
-        cb({
-          get: async () => ({
-            exists: () => true,
-            data: () => structuredClone(room),
-          }),
-          update: (_ref: unknown, fields: Record<string, unknown>) => {
-            capturedUpdate = fields;
-          },
-        }),
-    );
-
-    const resolved = await resolveRoomPendingReactionTransaction(
-      'REACT-1001',
-      p1Reaction.id,
-      {
-        status: 'resolved',
-        choice: 'clash',
-        summary: 'Scontro vinto',
-        clearAfterResolve: false,
-      },
-    );
-
-    expect(resolved?.status).toBe('resolved');
-    expect(capturedUpdate).not.toBeNull();
-    expect(capturedUpdate!['arena.pendingReaction']).toEqual(resolved);
-    expect(capturedUpdate!['arena.pendingReactions']).toEqual([
-      resolved,
-      p2Reaction,
-    ]);
+      // Master clearActivePendingReaction issues one unified clear call even when both fields are populated
+      const clearSpy = vi.fn();
+      const setSingleSpy = vi.fn();
+      runClearActivePendingReaction({
+        activeArena: {
+          pendingReaction: p1Reaction,
+          pendingReactions: [p1Reaction],
+        },
+        isLive: true,
+        isRoomMaster: true,
+        roomPlayerId: 'master-1',
+        setRoomPendingReaction: setSingleSpy,
+        clearRoomPendingReactions: clearSpy,
+        resolveRoomPendingReactionById: vi.fn(),
+        setArenaPendingReaction: vi.fn(),
+        setArenaPendingReactions: vi.fn(),
+      });
+      expect(clearSpy).toHaveBeenCalledTimes(1);
+      expect(setSingleSpy).not.toHaveBeenCalled();
+    } finally {
+      useRoomStore.setState(original);
+    }
   });
 
   it('allows non-Master 1v1 reaction resolution without Master-only clearRoomPendingReactions error and prunes normalized pendingReactions', async () => {
