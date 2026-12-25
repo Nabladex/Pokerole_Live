@@ -4,14 +4,38 @@ import {
   rollDicePool,
   type DiceRollResult,
 } from './dice';
+import { adjustInventory } from './items';
 import { RANK_CONFIGS, calculateDerivedStats } from './ranks';
+import {
+  normalizeTrainer,
+  rollTrainerSkillCheck,
+  type SkillCheckResult,
+} from './trainer';
 import type {
   DefenseRuleMode,
   PokeBallId,
   PokemonInstance,
   PokemonSpecies,
   RankId,
+  StatusAilmentId,
+  Trainer,
 } from '../types';
+
+/**
+ * Corebook 3.0 ITA p. 88-89, 103:
+ * Only the eight Status Ailments (Problemi di Stato) grant +1 capture success each.
+ * Volatile Status Conditions (confusion, infatuation, disabled) grant 0.
+ */
+export const PROBLEMA_DI_STATO_IDS: ReadonlySet<StatusAilmentId> = new Set([
+  'burn1',
+  'burn2',
+  'burn3',
+  'paralysis',
+  'poison',
+  'badlyPoisoned',
+  'sleep',
+  'frozen',
+]);
 
 export interface PokeBallConfig {
   id: PokeBallId;
@@ -225,8 +249,11 @@ export function calculateCaptureParameters(
     } else if (wildPokemon.currentHp <= Math.floor(derived.maxHp / 2)) {
       hpBonus = 1;
     }
-    // Status Ailments grant +1 each (excluding volatile Confusion).
-    statusBonus = wildPokemon.statuses.filter((s) => s.id !== 'confusion').length;
+    // Corebook 3.0 ITA p. 88-89, 103: Status Ailments (Problemi di Stato) grant +1 each;
+    // volatile conditions (confusion, infatuation, disabled) grant 0.
+    statusBonus = wildPokemon.statuses.filter((s) =>
+      PROBLEMA_DI_STATO_IDS.has(s.id),
+    ).length;
   }
 
   const bonusSuccesses = faintedPenalty ? 0 : hpBonus + statusBonus;
@@ -545,6 +572,159 @@ export function resolveBallFetchRecovery(
     postBattleBallRank: postBattle.effectiveRank,
     postBattleNoteIt: postBattle.noteIt,
     noteIt: `Raccattapalle (${eligible.pokemon.nickname}): recupera la ${input.thrownBallId} distrutta! ${postBattle.noteIt}`,
+  };
+}
+
+export interface TrainerCaptureThrowRoll {
+  pool: number;
+  dice: number[];
+  successes: number;
+  throwerName: string;
+}
+
+export interface TrainerCaptureThrowResult {
+  attribute: 'dexterity' | 'strength';
+  skillCheck: SkillCheckResult;
+  throwRoll: TrainerCaptureThrowRoll;
+  summaryText: string;
+}
+
+/**
+ * Corebook 3.0 ITA p. 31, 66, 88, 90, 104:
+ * Trainer Poké Ball throw uses max(effective Dexterity, Strength) + Lancio ('throw')
+ * via rollTrainerSkillCheck (applying Master/Champion +2 dice, Paralysis -2 Dexterity,
+ * Pain Penalty, and Confusion penalties).
+ */
+export function rollTrainerCaptureThrow(
+  trainer: Trainer,
+  rng: () => number = Math.random,
+): TrainerCaptureThrowResult {
+  const norm = normalizeTrainer(trainer);
+  const isParalyzed = (norm.statuses ?? []).some((s) => s.id === 'paralysis');
+  const effectiveDexterity = isParalyzed
+    ? Math.max(0, norm.dexterity - 2)
+    : norm.dexterity;
+  const attribute: 'dexterity' | 'strength' =
+    effectiveDexterity >= norm.strength ? 'dexterity' : 'strength';
+
+  const skillCheck = rollTrainerSkillCheck(
+    {
+      trainer: norm,
+      attribute,
+      skill: 'throw',
+      contextLabel: 'Lancio Poké Ball',
+    },
+    rng,
+  );
+
+  const throwRoll: TrainerCaptureThrowRoll = {
+    pool: skillCheck.dicePool,
+    dice: skillCheck.diceRoll.dice,
+    successes: skillCheck.netSuccesses,
+    throwerName: norm.name,
+  };
+
+  const penaltyParts: string[] = [];
+  if (skillCheck.painPenalty > 0) {
+    penaltyParts.push(`−${skillCheck.painPenalty} Dolore`);
+  }
+  if (skillCheck.confusionPenalty > 0) {
+    penaltyParts.push(`−${skillCheck.confusionPenalty} Confusione`);
+  }
+  const penaltyNote =
+    penaltyParts.length > 0 ? ` (${penaltyParts.join(', ')})` : '';
+  const summaryText = `${norm.name} lancia la Poké Ball (${skillCheck.formulaText}${penaltyNote}): ${skillCheck.netSuccesses} successi.`;
+
+  return {
+    attribute,
+    skillCheck,
+    throwRoll,
+    summaryText,
+  };
+}
+
+export interface ResolveCaptureWorkflowInput {
+  trainer: Trainer;
+  wildPokemon: PokemonInstance;
+  species: PokemonSpecies;
+  ballId: PokeBallId;
+  options?: CaptureOptions;
+  shouldConsumeBall: boolean;
+  activeAllies?: Array<{ refId: string; pokemon: PokemonInstance }>;
+  alreadyTriggeredBallFetchRefIds?: string[];
+}
+
+export interface ResolveCaptureWorkflowResult {
+  captureResult: CaptureAttemptResult;
+  ballConsumptionDelta: number;
+  netBallDelta: number;
+  ballFetch: ResolveBallFetchResult;
+  ballFetchNote: string | null;
+  updatedTrainer: Trainer;
+  inventoryChanged: boolean;
+}
+
+/**
+ * Pure capture orchestrator combining attemptCapture, Corebook v3.0 ball consumption
+ * economics (getBallConsumptionDelta), and Raccattapalle recovery (resolveBallFetchRecovery).
+ */
+export function resolveCaptureWorkflow(
+  input: ResolveCaptureWorkflowInput,
+  rng: () => number = Math.random,
+): ResolveCaptureWorkflowResult {
+  const normTrainer = normalizeTrainer(input.trainer);
+  const captureResult = attemptCapture(
+    input.wildPokemon,
+    input.species,
+    input.ballId,
+    input.options ?? {},
+    rng,
+  );
+
+  const ballConsumptionDelta = input.shouldConsumeBall
+    ? getBallConsumptionDelta(captureResult.outcome)
+    : 0;
+
+  let updatedTrainer = normTrainer;
+  let netBallDelta = 0;
+
+  if (ballConsumptionDelta !== 0) {
+    updatedTrainer = adjustInventory(
+      updatedTrainer,
+      input.ballId,
+      ballConsumptionDelta,
+    );
+    netBallDelta += ballConsumptionDelta;
+  }
+
+  let ballFetch: ResolveBallFetchResult = { triggered: false };
+  let ballFetchNote: string | null = null;
+
+  if (captureResult.caughtPokemon === null && input.shouldConsumeBall) {
+    ballFetch = resolveBallFetchRecovery({
+      captureSucceeded: false,
+      ballDestroyed: captureResult.ballDestroyed,
+      thrownBallId: input.ballId,
+      activeAllies: input.activeAllies ?? [],
+      alreadyTriggeredRefIds: input.alreadyTriggeredBallFetchRefIds,
+    });
+    if (ballFetch.triggered && captureResult.ballDestroyed) {
+      updatedTrainer = adjustInventory(updatedTrainer, input.ballId, 1);
+      netBallDelta += 1;
+      ballFetchNote =
+        ballFetch.noteIt ??
+        `🐾 Raccattapalle: recuperata 1× ${POKEBALL_CONFIGS[input.ballId].nameIt}!`;
+    }
+  }
+
+  return {
+    captureResult,
+    ballConsumptionDelta,
+    netBallDelta,
+    ballFetch,
+    ballFetchNote,
+    updatedTrainer,
+    inventoryChanged: netBallDelta !== 0,
   };
 }
 

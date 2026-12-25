@@ -1,17 +1,15 @@
 import { useMemo, useRef, useState } from 'react';
 import {
   POKEBALL_CONFIGS,
-  adjustInventory,
-  attemptCapture,
   calculateCaptureParameters,
   deriveCaptureFlagsFromSceneClock,
   evaluateWildEscape,
   getInventoryCount,
   normalizeTrainer,
   removeCombatantFromTracker,
-  resolveBallFetchRecovery,
+  resolveCaptureWorkflow,
   rollCombatDisobedienceCheck,
-  rollDicePool,
+  rollTrainerCaptureThrow,
   type CaptureAttemptResult,
   type EvaluateWildEscapeResult,
 } from '../../engine';
@@ -201,20 +199,11 @@ export function useArenaCaptureAndEscape(
   };
 
   const handleRollTrainerThrow = () => {
-    const pool = Math.max(trainer.dexterity, trainer.strength) + trainer.throwSkill;
-    const roll = rollDicePool(pool);
+    const throwRes = rollTrainerCaptureThrow(trainer);
     patchLiveBattle({
-      throwRollResult: {
-        pool,
-        dice: roll.dice,
-        successes: roll.successes,
-        throwerName: trainer.name,
-      },
+      throwRollResult: throwRes.throwRoll,
     });
-    logCombatEvent(
-      'capture',
-      `${trainer.name} lancia la Poké Ball (${pool} d6): ${roll.successes} successi.`,
-    );
+    logCombatEvent('capture', throwRes.summaryText);
   };
 
   const handleAttemptCapture = () => {
@@ -246,20 +235,57 @@ export function useArenaCaptureAndEscape(
       activeBattlefield.defenderTransform?.kind === 'dynamax' ||
       activeBattlefield.defenderTransform?.kind === 'gigamax';
 
-    const res = attemptCapture(defender, defenderSpecies, effectiveBallId, {
-      inCave,
-      isNight,
-      inWater,
-      round: activeArena.round,
-      defenseMode: activeDefenseMode,
-      alreadyOwnedSpecies,
-      isTargetDynamax,
+    const activeAllies: Array<{ refId: string; pokemon: PokemonInstance }> = [];
+    const seenAllyRefs = new Set<string>();
+    for (const refId of battleSides.allySideIds) {
+      const mon = combatantsById[refId];
+      if (mon && !seenAllyRefs.has(refId)) {
+        seenAllyRefs.add(refId);
+        activeAllies.push({ refId, pokemon: mon });
+      }
+    }
+    if (activeAllies.length === 0) {
+      if (
+        attacker &&
+        attackerRefId &&
+        !attacker.isWild &&
+        !seenAllyRefs.has(attackerRefId)
+      ) {
+        seenAllyRefs.add(attackerRefId);
+        activeAllies.push({ refId: attackerRefId, pokemon: attacker });
+      }
+      if (
+        defender &&
+        defenderRefId &&
+        !defender.isWild &&
+        !seenAllyRefs.has(defenderRefId)
+      ) {
+        seenAllyRefs.add(defenderRefId);
+        activeAllies.push({ refId: defenderRefId, pokemon: defender });
+      }
+    }
+
+    const workflow = resolveCaptureWorkflow({
+      trainer: normTrainer,
+      wildPokemon: defender,
+      species: defenderSpecies,
+      ballId: effectiveBallId,
+      options: {
+        inCave,
+        isNight,
+        inWater,
+        round: activeArena.round,
+        defenseMode: activeDefenseMode,
+        alreadyOwnedSpecies,
+        isTargetDynamax,
+      },
+      shouldConsumeBall,
+      activeAllies,
+      alreadyTriggeredBallFetchRefIds: activeBattlefield.ballFetchTriggeredByRefIds,
     });
 
-    let nextTrainerAfterBall = normTrainer;
-    if (shouldConsumeBall) {
-      nextTrainerAfterBall = adjustInventory(normTrainer, effectiveBallId, -1);
-      updateTrainer({ inventory: nextTrainerAfterBall.inventory });
+    if (workflow.inventoryChanged) {
+      updateTrainer({ inventory: workflow.updatedTrainer.inventory });
     }
 
     if (isTrackerAutoCounting) {
@@ -273,7 +299,8 @@ export function useArenaCaptureAndEscape(
       incrementCombatantActions(targetRef, targetSide, 1);
     }
 
-    let ballFetchNote: string | null = null;
+    const res = workflow.captureResult;
+    const ballFetchNote = workflow.ballFetchNote;
     if (res.caughtPokemon !== null) {
       setLastCapturedWildInfo({
         pokemonId: defender.instanceId,
@@ -283,58 +310,11 @@ export function useArenaCaptureAndEscape(
         ),
         round: activeArena.round,
       });
-    } else if (shouldConsumeBall) {
-      const activeAllies: Array<{ refId: string; pokemon: PokemonInstance }> = [];
-      const seenAllyRefs = new Set<string>();
-      for (const refId of battleSides.allySideIds) {
-        const mon = combatantsById[refId];
-        if (mon && !seenAllyRefs.has(refId)) {
-          seenAllyRefs.add(refId);
-          activeAllies.push({ refId, pokemon: mon });
-        }
-      }
-      if (activeAllies.length === 0) {
-        if (
-          attacker &&
-          attackerRefId &&
-          !attacker.isWild &&
-          !seenAllyRefs.has(attackerRefId)
-        ) {
-          seenAllyRefs.add(attackerRefId);
-          activeAllies.push({ refId: attackerRefId, pokemon: attacker });
-        }
-        if (
-          defender &&
-          defenderRefId &&
-          !defender.isWild &&
-          !seenAllyRefs.has(defenderRefId)
-        ) {
-          seenAllyRefs.add(defenderRefId);
-          activeAllies.push({ refId: defenderRefId, pokemon: defender });
-        }
-      }
-
-      const ballFetchRes = resolveBallFetchRecovery({
-        captureSucceeded: false,
-        thrownBallId: effectiveBallId,
-        activeAllies,
-        alreadyTriggeredRefIds: activeBattlefield.ballFetchTriggeredByRefIds,
-      });
-      if (ballFetchRes.triggered && ballFetchRes.allyRefId) {
-        const refundedTrainer = adjustInventory(
-          nextTrainerAfterBall,
-          effectiveBallId,
-          1,
-        );
-        updateTrainer({ inventory: refundedTrainer.inventory });
-        if (isLive) {
-          void recordRoomBallFetch(ballFetchRes.allyRefId);
-        } else {
-          recordLocalBallFetch(ballFetchRes.allyRefId);
-        }
-        ballFetchNote =
-          ballFetchRes.noteIt ??
-          `🐾 Raccattapalle: recuperata 1× ${POKEBALL_CONFIGS[effectiveBallId].nameIt}!`;
+    } else if (workflow.ballFetch.triggered && workflow.ballFetch.allyRefId) {
+      if (isLive) {
+        void recordRoomBallFetch(workflow.ballFetch.allyRefId);
+      } else {
+        recordLocalBallFetch(workflow.ballFetch.allyRefId);
       }
     }
 
