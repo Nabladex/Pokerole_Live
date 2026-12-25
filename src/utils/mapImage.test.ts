@@ -32,6 +32,9 @@ import {
   formatRoomImageBudgetError,
   isValidExternalImageUrl,
   sanitizeImageUrl,
+  validateMapSceneRoomBudget,
+  validateMapTokenAvatarRoomBudget,
+  validateTrainerAvatarRoomBudget,
 } from './mapImage';
 
 function makeBase64DataUrl(decodedBytes: number, mime = 'image/webp'): string {
@@ -822,5 +825,180 @@ describe('sanitizeImageUrl and shared normalizer/mutator validation', () => {
     expect(goodMasterEdit.updatedEntry?.trainerSheet?.avatarUrl).toBe(
       VALID_WEBP_DATA_URL,
     );
+  });
+});
+
+describe('upload dialog projected room document and image budget validators', () => {
+  it('validateTrainerAvatarRoomBudget rejects when projected total document exceeds MAX_ROOM_DOCUMENT_BYTES even with images under MAX_ROOM_IMAGES_BYTES', () => {
+    const baseDoc = buildFreshRoomDocument({
+      roomCode: 'DLG-1001',
+      hostId: 'p1',
+      masterUid: 'u1',
+      trainerName: 'Ash',
+      trainerRank: 'starter',
+      defenseMode: 'videogame',
+      patchId: 'p-init',
+      now: 1000,
+    });
+    const heavyNonImageDoc = {
+      ...baseDoc,
+      campaignJournal: {
+        pinnedSummary: 'x'.repeat(940_000),
+        objectives: [],
+        entries: [],
+        updatedAt: 1000,
+      },
+    };
+    const avatar15k = `data:image/webp;base64,${'A'.repeat(15_000)}`;
+
+    const docErr = validateTrainerAvatarRoomBudget(
+      heavyNonImageDoc,
+      'p1',
+      avatar15k,
+    );
+    expect(docErr).not.toBeNull();
+    expect(docErr).toContain('Limite spazio della Stanza Live');
+
+    const imgHeavyDoc = {
+      ...baseDoc,
+      mapState: {
+        activeMapId: 'm1',
+        updatedAt: 1000,
+        maps: [
+          makeScene('m1', `data:image/webp;base64,${'B'.repeat(545_000)}`),
+        ],
+      },
+    };
+    const imgErr = validateTrainerAvatarRoomBudget(
+      imgHeavyDoc,
+      'p1',
+      avatar15k,
+    );
+    expect(imgErr).not.toBeNull();
+    expect(imgErr).toContain('Spazio immagini stanza insufficiente');
+
+    expect(
+      validateTrainerAvatarRoomBudget(baseDoc, 'p1', avatar15k),
+    ).toBeNull();
+  });
+
+  it('validateMapTokenAvatarRoomBudget rejects linked trainer and unlinked token uploads over MAX_ROOM_DOCUMENT_BYTES', () => {
+    const baseDoc = buildFreshRoomDocument({
+      roomCode: 'DLG-1002',
+      hostId: 'p1',
+      masterUid: 'u1',
+      trainerName: 'Ash',
+      trainerRank: 'starter',
+      defenseMode: 'videogame',
+      patchId: 'p-init',
+      now: 1000,
+    });
+    const heavyDoc = {
+      ...baseDoc,
+      mapState: {
+        activeMapId: 'm1',
+        updatedAt: 1000,
+        maps: [
+          makeScene('m1', undefined, [
+            {
+              id: 'tok-1',
+              name: 'Ash',
+              kind: 'trainer',
+              affiliation: 'ally',
+              x: 50,
+              y: 50,
+              size: 1,
+              color: '#267D73',
+              currentHp: 4,
+              maxHp: 4,
+              movementCells: 6,
+              initiative: 2,
+              statuses: [],
+              linkedTrainerPlayerId: 'p1',
+            },
+          ]),
+        ],
+      },
+      campaignJournal: {
+        pinnedSummary: 'x'.repeat(940_000),
+        objectives: [],
+        entries: [],
+        updatedAt: 1000,
+      },
+    };
+    const avatar15k = `data:image/webp;base64,${'A'.repeat(15_000)}`;
+
+    const linkedErr = validateMapTokenAvatarRoomBudget(heavyDoc, {
+      sceneId: 'm1',
+      tokenId: 'tok-1',
+      nextDataUrl: avatar15k,
+      linkedPlayerId: 'p1',
+    });
+    expect(linkedErr).not.toBeNull();
+    expect(linkedErr).toContain('Limite spazio della Stanza Live');
+
+    const unlinkedErr = validateMapTokenAvatarRoomBudget(heavyDoc, {
+      sceneId: 'm1',
+      tokenId: 'tok-1',
+      nextDataUrl: avatar15k,
+    });
+    expect(unlinkedErr).not.toBeNull();
+    expect(unlinkedErr).toContain('Limite spazio della Stanza Live');
+  });
+
+  it('validateMapSceneRoomBudget rejects new or edited map submissions over MAX_ROOM_DOCUMENT_BYTES or MAX_ROOM_IMAGES_BYTES', () => {
+    const baseDoc = buildFreshRoomDocument({
+      roomCode: 'DLG-1003',
+      hostId: 'p1',
+      masterUid: 'u1',
+      trainerName: 'Master',
+      trainerRank: 'starter',
+      defenseMode: 'videogame',
+      patchId: 'p-init',
+      now: 1000,
+    });
+    const heavyNonImageDoc = {
+      ...baseDoc,
+      campaignJournal: {
+        pinnedSummary: 'x'.repeat(900_000),
+        objectives: [],
+        entries: [],
+        updatedAt: 1000,
+      },
+    };
+    const mapImage80k = `data:image/webp;base64,${'A'.repeat(80_000)}`;
+
+    const docErr = validateMapSceneRoomBudget(
+      heavyNonImageDoc,
+      makeScene('map-new', mapImage80k),
+    );
+    expect(docErr).not.toBeNull();
+    expect(docErr).toContain('Limite spazio della Stanza Live');
+
+    const imgHeavyDoc = {
+      ...baseDoc,
+      mapState: {
+        activeMapId: 'm1',
+        updatedAt: 1000,
+        maps: [
+          makeScene('m1', `data:image/webp;base64,${'B'.repeat(500_000)}`),
+        ],
+      },
+    };
+    const imgErr = validateMapSceneRoomBudget(
+      imgHeavyDoc,
+      makeScene('map-new', mapImage80k),
+    );
+    expect(imgErr).not.toBeNull();
+    expect(imgErr).toContain('Spazio immagini stanza insufficiente');
+
+    // Editing an existing map to replace its 500 KB image with an 80 KB image succeeds
+    expect(
+      validateMapSceneRoomBudget(
+        imgHeavyDoc,
+        { backgroundKind: 'image', imageUrl: mapImage80k },
+        'm1',
+      ),
+    ).toBeNull();
   });
 });

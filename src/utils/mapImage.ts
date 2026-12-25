@@ -225,6 +225,171 @@ export function formatRoomDocumentLimitError(
   return `Limite spazio della Stanza Live superato (${Math.ceil(projectedBytes / 1024)} / ${Math.round(maxBytes / 1024)} KB). Rimuovi una mappa o un avatar, oppure usa un URL esterno.`;
 }
 
+export interface RoomBudgetCheckableDocument extends RoomImageBudgetSource {
+  mapState?: Pick<RoomMapState, 'maps'> | null;
+  players?: Record<
+    string,
+    { trainerSheet?: { avatarUrl?: string } } | undefined
+  >;
+  npcRoster?: readonly { id?: string; avatarUrl?: string }[];
+}
+
+export function validateTrainerAvatarRoomBudget(
+  roomDoc: RoomBudgetCheckableDocument,
+  playerId: string,
+  nextAvatarDataUrl: string,
+): string | null {
+  const usedImagesBytes = estimateRoomImagesBytes(roomDoc);
+  const existingPlayer = roomDoc.players?.[playerId];
+  const prevAvatarBytes = estimateDataUrlBytes(
+    existingPlayer?.trainerSheet?.avatarUrl ?? '',
+  );
+  const nextAvatarBytes = estimateDataUrlBytes(nextAvatarDataUrl);
+  const projectedImagesBytes =
+    Math.max(0, usedImagesBytes - prevAvatarBytes) + nextAvatarBytes;
+  if (projectedImagesBytes > MAX_ROOM_IMAGES_BYTES) {
+    return formatRoomImageBudgetError(projectedImagesBytes);
+  }
+
+  const projectedDoc: RoomBudgetCheckableDocument = {
+    ...roomDoc,
+    players: {
+      ...(roomDoc.players ?? {}),
+      [playerId]: existingPlayer
+        ? {
+            ...existingPlayer,
+            trainerSheet: {
+              ...existingPlayer.trainerSheet,
+              avatarUrl: nextAvatarDataUrl,
+            },
+          }
+        : { trainerSheet: { avatarUrl: nextAvatarDataUrl } },
+    },
+  };
+  const projectedDocBytes = estimateSerializedDocumentBytes(projectedDoc);
+  if (projectedDocBytes > MAX_ROOM_DOCUMENT_BYTES) {
+    return formatRoomDocumentLimitError(projectedDocBytes);
+  }
+  return null;
+}
+
+export function validateMapTokenAvatarRoomBudget(
+  roomDoc: RoomBudgetCheckableDocument,
+  options: {
+    sceneId: string;
+    tokenId: string;
+    nextDataUrl: string;
+    linkedPlayerId?: string;
+    linkedNpcId?: string;
+  },
+): string | null {
+  const { sceneId, tokenId, nextDataUrl, linkedPlayerId, linkedNpcId } =
+    options;
+  const existingMaps = roomDoc.mapState?.maps ?? [];
+  const nextMaps = existingMaps.map((scene) => {
+    if (scene.id !== sceneId) return scene;
+    return {
+      ...scene,
+      tokens: (scene.tokens ?? []).map((tok) => {
+        if (tok.id !== tokenId) return tok;
+        if (linkedPlayerId || linkedNpcId) {
+          return { ...tok, customImageUrl: undefined };
+        }
+        return { ...tok, customImageUrl: nextDataUrl };
+      }),
+    };
+  });
+
+  let nextPlayers = roomDoc.players;
+  if (linkedPlayerId) {
+    const existingPlayer = roomDoc.players?.[linkedPlayerId];
+    nextPlayers = {
+      ...(roomDoc.players ?? {}),
+      [linkedPlayerId]: existingPlayer
+        ? {
+            ...existingPlayer,
+            trainerSheet: {
+              ...existingPlayer.trainerSheet,
+              avatarUrl: nextDataUrl,
+            },
+          }
+        : { trainerSheet: { avatarUrl: nextDataUrl } },
+    };
+  }
+
+  let nextNpcRoster = roomDoc.npcRoster;
+  if (!linkedPlayerId && linkedNpcId && Array.isArray(roomDoc.npcRoster)) {
+    nextNpcRoster = roomDoc.npcRoster.map((npc) =>
+      npc.id === linkedNpcId ? { ...npc, avatarUrl: nextDataUrl } : npc,
+    );
+  }
+
+  const projectedDoc: RoomBudgetCheckableDocument = {
+    ...roomDoc,
+    ...(roomDoc.mapState
+      ? { mapState: { ...roomDoc.mapState, maps: nextMaps } }
+      : {}),
+    ...(nextPlayers ? { players: nextPlayers } : {}),
+    ...(nextNpcRoster ? { npcRoster: nextNpcRoster } : {}),
+  };
+
+  const projectedImagesBytes = estimateRoomImagesBytes(projectedDoc);
+  if (projectedImagesBytes > MAX_ROOM_IMAGES_BYTES) {
+    return formatRoomImageBudgetError(projectedImagesBytes);
+  }
+
+  const projectedDocBytes = estimateSerializedDocumentBytes(projectedDoc);
+  if (projectedDocBytes > MAX_ROOM_DOCUMENT_BYTES) {
+    return formatRoomDocumentLimitError(projectedDocBytes);
+  }
+  return null;
+}
+
+export function validateMapSceneRoomBudget(
+  roomDoc: RoomBudgetCheckableDocument,
+  nextScenePatch: Partial<RoomMapScene>,
+  editingMapId?: string | null,
+): string | null {
+  const existingMaps = roomDoc.mapState?.maps ?? [];
+  const hasExisting = Boolean(
+    editingMapId && existingMaps.some((m) => m.id === editingMapId),
+  );
+  const projectedMaps: RoomMapScene[] = hasExisting
+    ? existingMaps.map((m) =>
+        m.id === editingMapId
+          ? ({ ...m, ...nextScenePatch } as RoomMapScene)
+          : m,
+      )
+    : [...existingMaps, nextScenePatch as RoomMapScene];
+
+  const projectedDoc: RoomBudgetCheckableDocument = {
+    ...roomDoc,
+    mapState: {
+      ...(roomDoc.mapState ?? {}),
+      maps: projectedMaps,
+    },
+  };
+
+  const currentImagesBytes = estimateRoomImagesBytes(roomDoc);
+  const projectedImagesBytes = estimateRoomImagesBytes(projectedDoc);
+  const submitsDataImage =
+    nextScenePatch.backgroundKind === 'image' &&
+    typeof nextScenePatch.imageUrl === 'string' &&
+    nextScenePatch.imageUrl.startsWith('data:');
+  if (
+    projectedImagesBytes > MAX_ROOM_IMAGES_BYTES &&
+    (projectedImagesBytes > currentImagesBytes || submitsDataImage)
+  ) {
+    return formatRoomImageBudgetError(projectedImagesBytes);
+  }
+
+  const projectedDocBytes = estimateSerializedDocumentBytes(projectedDoc);
+  if (projectedDocBytes > MAX_ROOM_DOCUMENT_BYTES) {
+    return formatRoomDocumentLimitError(projectedDocBytes);
+  }
+  return null;
+}
+
 function loadImageFromFile(file: File): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const url = URL.createObjectURL(file);

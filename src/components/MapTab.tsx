@@ -61,6 +61,8 @@ import {
   estimateDataUrlBytes,
   estimateRoomImagesBytes,
   formatRoomImageBudgetError,
+  validateMapSceneRoomBudget,
+  validateMapTokenAvatarRoomBudget,
 } from '../utils/mapImage';
 import { FormField } from './ui/FormField';
 import { IconButton } from './ui/IconButton';
@@ -913,21 +915,20 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
     const isLinkedNpc = Boolean(rv?.linkType === 'npc' && rv.linkedNpc && isMaster);
 
     if (isRoomLive && roomDoc) {
-      const usedBytes = estimateRoomImagesBytes(roomDoc);
-      let replacedBytes = estimateDataUrlBytes(token.customImageUrl ?? '');
-      if (isLinkedTrainer && rv?.linkedPlayerId) {
-        replacedBytes += estimateDataUrlBytes(
-          roomPlayers[rv.linkedPlayerId]?.trainerSheet?.avatarUrl ?? '',
-        );
-      } else if (isLinkedNpc && rv?.linkedNpc) {
-        replacedBytes += estimateDataUrlBytes(rv.linkedNpc.avatarUrl ?? '');
-      }
-      const nextBytes = estimateDataUrlBytes(dataUrl);
-      const projectedBytes = Math.max(0, usedBytes - replacedBytes) + nextBytes;
-      if (projectedBytes > MAX_ROOM_IMAGES_BYTES) {
-        const errorMsg = formatRoomImageBudgetError(projectedBytes);
-        showNotice(errorMsg, 'error');
-        return errorMsg;
+      const budgetError = validateMapTokenAvatarRoomBudget(roomDoc, {
+        sceneId: activeScene.id,
+        tokenId: token.id,
+        nextDataUrl: dataUrl,
+        linkedPlayerId:
+          isLinkedTrainer && rv?.linkedPlayerId ? rv.linkedPlayerId : undefined,
+        linkedNpcId:
+          !isLinkedTrainer && isLinkedNpc && rv?.linkedNpc
+            ? rv.linkedNpc.id
+            : undefined,
+      });
+      if (budgetError) {
+        showNotice(budgetError, 'error');
+        return budgetError;
       }
     }
 
@@ -1111,14 +1112,6 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
     if (!file) return;
     try {
       const res = await compressMapImageFile(file);
-      if (isRoomLive && roomDoc) {
-        const usedBytes = estimateRoomImagesBytes(roomDoc);
-        const projectedBytes = usedBytes + res.byteSize;
-        if (projectedBytes > MAX_ROOM_IMAGES_BYTES) {
-          showNotice(formatRoomImageBudgetError(projectedBytes));
-          return;
-        }
-      }
       const baseName = file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim();
       const draftScene: RoomMapScene = {
         id: generateMapEntityId('map'),
@@ -1139,6 +1132,13 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
         hotspots: [],
         updatedAt: Date.now(),
       };
+      if (isRoomLive && roomDoc) {
+        const budgetError = validateMapSceneRoomBudget(roomDoc, draftScene);
+        if (budgetError) {
+          showNotice(budgetError, 'error');
+          return;
+        }
+      }
       const ok = await upsertSceneAction(draftScene, { setActive: true });
       if (!ok) {
         showErrorNotice('Impossibile salvare la mappa caricata.');

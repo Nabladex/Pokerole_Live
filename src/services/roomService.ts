@@ -65,8 +65,12 @@ import {
 import { HOST_AUTH_MISMATCH_WARNING } from './roomConstants';
 import {
   MAX_ROOM_DOCUMENT_BYTES,
+  MAX_ROOM_IMAGES_BYTES,
+  estimateRoomImagesBytes,
   estimateSerializedDocumentBytes,
   formatRoomDocumentLimitError,
+  formatRoomImageBudgetError,
+  type RoomImageBudgetSource,
 } from '../utils/mapImage';
 import {
   DEFAULT_ROOM_PLAYER_MONEY,
@@ -329,6 +333,39 @@ export class RoomDocumentSizeLimitError extends Error {
   }
 }
 
+export class RoomImageBudgetLimitError extends Error {
+  readonly code = 'room-images-budget-exceeded';
+  readonly projectedBytes: number;
+  readonly maxBytes: number;
+
+  constructor(
+    projectedBytes: number,
+    maxBytes: number = MAX_ROOM_IMAGES_BYTES,
+  ) {
+    super(formatRoomImageBudgetError(projectedBytes, maxBytes));
+    this.name = 'RoomImageBudgetLimitError';
+    this.projectedBytes = projectedBytes;
+    this.maxBytes = maxBytes;
+  }
+}
+
+export function isRoomSizeOrImageLimitError(err: unknown): boolean {
+  if (
+    err instanceof RoomDocumentSizeLimitError ||
+    err instanceof RoomImageBudgetLimitError
+  ) {
+    return true;
+  }
+  if (err && typeof err === 'object' && 'code' in err) {
+    const code = String((err as { code?: unknown }).code);
+    return (
+      code === 'room-document-too-large' ||
+      code === 'room-images-budget-exceeded'
+    );
+  }
+  return false;
+}
+
 export function assertRoomDocumentWithinLimit(
   projectedDoc: unknown,
   maxBytes: number = MAX_ROOM_DOCUMENT_BYTES,
@@ -338,6 +375,23 @@ export function assertRoomDocumentWithinLimit(
   );
   if (projectedBytes > maxBytes) {
     throw new RoomDocumentSizeLimitError(projectedBytes, maxBytes);
+  }
+  return projectedBytes;
+}
+
+export function assertRoomImagesWithinLimit(
+  projectedSource: RoomImageBudgetSource,
+  previousSource?: RoomImageBudgetSource | null,
+  maxBytes: number = MAX_ROOM_IMAGES_BYTES,
+): number {
+  const projectedBytes = estimateRoomImagesBytes(projectedSource);
+  if (projectedBytes > maxBytes) {
+    const previousBytes = previousSource
+      ? estimateRoomImagesBytes(previousSource)
+      : 0;
+    if (!previousSource || projectedBytes > previousBytes) {
+      throw new RoomImageBudgetLimitError(projectedBytes, maxBytes);
+    }
   }
   return projectedBytes;
 }
@@ -1097,8 +1151,10 @@ export async function syncPlayerEntry(
       updatedAt: now,
     };
     assertRoomDocumentWithinLimit(projectedDoc);
+    assertRoomImagesWithinLimit(projectedDoc, currentRoomDoc);
   } else {
     assertRoomDocumentWithinLimit(fields);
+    assertRoomImagesWithinLimit({ players: [entry] });
   }
   const ref = getRoomPlayerDocRef(roomCode, entry.playerId);
   await updateDoc(ref, fields);
@@ -3447,6 +3503,7 @@ export async function mutateRoomMapStateTransaction(
       updatedAt: now,
     };
     assertRoomDocumentWithinLimit(projectedDoc);
+    assertRoomImagesWithinLimit(projectedDoc, doc);
     tx.update(
       ref,
       stripUndefined({
@@ -3565,8 +3622,24 @@ export async function restoreRoomFromSnapshotTransaction(
     }
     const current = normalizeRoomDocument(snap.data() as RoomDocument);
     const merged = mergeSnapshotIntoRoomDoc(current, snapshot, Date.now());
-    assertRoomDocumentWithinLimit(merged);
-    tx.set(ref, stripUndefined(merged));
+    const strippedMerged = stripUndefined(merged);
+    const projectedBytes = estimateSerializedDocumentBytes(strippedMerged);
+    if (projectedBytes > MAX_ROOM_DOCUMENT_BYTES) {
+      return {
+        ok: false,
+        playersRestoredCount: 0,
+        error: formatRoomDocumentLimitError(projectedBytes),
+      };
+    }
+    const projectedImagesBytes = estimateRoomImagesBytes(merged);
+    if (projectedImagesBytes > MAX_ROOM_IMAGES_BYTES) {
+      return {
+        ok: false,
+        playersRestoredCount: 0,
+        error: formatRoomImageBudgetError(projectedImagesBytes),
+      };
+    }
+    tx.set(ref, strippedMerged);
     return {
       ok: true,
       playersRestoredCount: Object.keys(merged.players).length,
@@ -3811,6 +3884,17 @@ export async function masterUpdateRoomPlayerTrainerTransaction(
         reason: formatRoomDocumentLimitError(projectedBytes),
       };
     }
+    const projectedImagesBytes = estimateRoomImagesBytes(projectedDoc);
+    const currentImagesBytes = estimateRoomImagesBytes(roomDoc);
+    if (
+      projectedImagesBytes > MAX_ROOM_IMAGES_BYTES &&
+      projectedImagesBytes > currentImagesBytes
+    ) {
+      return {
+        ok: false,
+        reason: formatRoomImageBudgetError(projectedImagesBytes),
+      };
+    }
     tx.update(
       ref,
       stripUndefined({
@@ -3983,6 +4067,7 @@ export async function saveRoomNpcTrainerTransaction(
       updatedAt: now,
     };
     assertRoomDocumentWithinLimit(projectedDoc);
+    assertRoomImagesWithinLimit(projectedDoc, roomDoc);
     tx.update(
       ref,
       stripUndefined({

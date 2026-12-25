@@ -4223,6 +4223,220 @@ describe('reconcileRoomDocument structural sharing and metadata-only snapshot st
       }
     });
   });
+
+  describe('non-retryable room document/image limit errors in flushPendingLocalSync', () => {
+    it('keeps status connected, clears pending sync, prevents snapshot retry loops, and allows subsequent Arena/PC transactions on RoomDocumentSizeLimitError', async () => {
+      const roomCode = 'LIMT-1001';
+      const playerId = 'player-1';
+      const baseRoom = makeRoomDoc(roomCode, playerId, 'Ash');
+      baseRoom.players[playerId].team = [
+        {
+          instanceId: 'mon-pc-1',
+          speciesId: 'pikachu',
+          nickname: 'Pikachu',
+          rank: 'starter',
+          abilityId: 'static',
+          nature: 'Audace',
+          attributes: { strength: 2, dexterity: 3, vitality: 2, special: 2, insight: 2 },
+          socialAttributes: { tough: 1, cool: 2, beauty: 1, cute: 2, clever: 1 },
+          trainingPoints: 0,
+          skills: {},
+          currentHp: 6,
+          currentWill: 3,
+          statuses: [],
+          knownMoveIds: ['tackle'],
+          happiness: 2,
+          loyalty: 2,
+          notes: '',
+        },
+        {
+          instanceId: 'mon-pc-2',
+          speciesId: 'eevee',
+          nickname: 'Eevee',
+          rank: 'starter',
+          abilityId: 'run-away',
+          nature: 'Audace',
+          attributes: { strength: 2, dexterity: 2, vitality: 2, special: 2, insight: 2 },
+          socialAttributes: { tough: 1, cool: 2, beauty: 1, cute: 2, clever: 1 },
+          trainingPoints: 0,
+          skills: {},
+          currentHp: 6,
+          currentWill: 3,
+          statuses: [],
+          knownMoveIds: ['tackle'],
+          happiness: 2,
+          loyalty: 2,
+          notes: '',
+        },
+      ];
+      // Room near 950 KB with non-image journal data so adding a 15 KB avatar triggers RoomDocumentSizeLimitError
+      baseRoom.campaignJournal = {
+        pinnedSummary: 'x'.repeat(940_000),
+        objectives: [],
+        entries: [],
+        updatedAt: 1000,
+      };
+
+      firestoreMocks.runTransaction.mockImplementationOnce(
+        async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) =>
+          cb({
+            get: async () => ({
+              exists: () => true,
+              data: () => structuredClone(baseRoom),
+            }),
+            set: vi.fn(),
+            update: vi.fn(),
+          }),
+      );
+
+      useRoomStore.setState({ playerId });
+      await useRoomStore.getState().joinRoom(roomCode);
+      expect(snapshotHandlers.length).toBeGreaterThan(0);
+
+      // Deliver initial non-cache snapshot to hydrate remote self
+      snapshotHandlers[0].onNext({
+        exists: () => true,
+        metadata: { fromCache: false, hasPendingWrites: false },
+        data: () => structuredClone(baseRoom),
+      });
+      await Promise.resolve();
+      expect(useRoomStore.getState().status).toBe('connected');
+      expect(useRoomStore.getState().hasHydratedRemoteSelf).toBe(true);
+
+      firestoreMocks.updateDoc.mockClear();
+
+      // Mutate local trainer avatar so projected RoomDocument exceeds MAX_ROOM_DOCUMENT_BYTES
+      useGameStore.getState().updateTrainer({
+        avatarUrl: `data:image/webp;base64,${'A'.repeat(15_000)}`,
+      });
+
+      // Advance debounce timer to trigger flushPendingLocalSync -> syncPlayerEntry throws RoomDocumentSizeLimitError
+      await vi.advanceTimersByTimeAsync(1500);
+
+      const afterFlush = useRoomStore.getState();
+      expect(afterFlush.status).toBe('connected');
+      expect(afterFlush.errorMessage).toContain('Limite spazio della Stanza Live');
+      expect(firestoreMocks.updateDoc).not.toHaveBeenCalled();
+
+      // Subsequent non-cache remote snapshot must NOT re-trigger a retry loop
+      const updatedRemote = structuredClone(baseRoom);
+      updatedRemote.updatedAt = 2000;
+      snapshotHandlers[0].onNext({
+        exists: () => true,
+        metadata: { fromCache: false, hasPendingWrites: false },
+        data: () => structuredClone(updatedRemote),
+      });
+      await Promise.resolve();
+      expect(useRoomStore.getState().status).toBe('connected');
+      expect(firestoreMocks.updateDoc).not.toHaveBeenCalled();
+
+      // Subsequent PC transaction (depositRoomPokemonToPcBox) must NOT abort on pending local sync
+      const txUpdate = vi.fn();
+      firestoreMocks.runTransaction.mockImplementationOnce(
+        async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) =>
+          cb({
+            get: async (ref: { path?: string }) => {
+              if (ref?.path?.includes('/players/')) {
+                return {
+                  exists: () => true,
+                  data: () => structuredClone(updatedRemote.players[playerId]),
+                };
+              }
+              return {
+                exists: () => true,
+                data: () => structuredClone(updatedRemote),
+              };
+            },
+            update: txUpdate,
+          }),
+      );
+      const pcRes = await useRoomStore
+        .getState()
+        .depositRoomPokemonToPcBox('mon-pc-1');
+      expect(pcRes.ok).toBe(true);
+      expect(txUpdate).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps status connected and stops retry loops on RoomImageBudgetLimitError', async () => {
+      const roomCode = 'LIMT-1002';
+      const playerId = 'player-1';
+      const baseRoom = makeRoomDoc(roomCode, playerId, 'Ash');
+      baseRoom.mapState = {
+        activeMapId: 'm1',
+        round: 1,
+        updatedAt: 1000,
+        maps: [
+          {
+            id: 'm1',
+            name: 'Map 1',
+            mode: 'exploration',
+            backgroundKind: 'image',
+            imageUrl: `data:image/webp;base64,${'B'.repeat(545_000)}`,
+            aspectRatio: 1.5,
+            showGrid: false,
+            snapToGrid: false,
+            gridCols: 12,
+            gridRows: 8,
+            metersPerCell: 1.5,
+            terrain: {},
+            fogEnabled: false,
+            fogCells: [],
+            tokens: [],
+            hotspots: [],
+            updatedAt: 1000,
+          },
+        ],
+      };
+
+      firestoreMocks.runTransaction.mockImplementationOnce(
+        async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) =>
+          cb({
+            get: async () => ({
+              exists: () => true,
+              data: () => structuredClone(baseRoom),
+            }),
+            set: vi.fn(),
+            update: vi.fn(),
+          }),
+      );
+
+      useRoomStore.setState({ playerId });
+      await useRoomStore.getState().joinRoom(roomCode);
+
+      snapshotHandlers[0].onNext({
+        exists: () => true,
+        metadata: { fromCache: false, hasPendingWrites: false },
+        data: () => structuredClone(baseRoom),
+      });
+      await Promise.resolve();
+      expect(useRoomStore.getState().status).toBe('connected');
+
+      firestoreMocks.updateDoc.mockClear();
+
+      useGameStore.getState().updateTrainer({
+        avatarUrl: `data:image/webp;base64,${'C'.repeat(15_000)}`,
+      });
+
+      await vi.advanceTimersByTimeAsync(1500);
+
+      const afterFlush = useRoomStore.getState();
+      expect(afterFlush.status).toBe('connected');
+      expect(afterFlush.errorMessage).toContain('Spazio immagini stanza insufficiente');
+      expect(firestoreMocks.updateDoc).not.toHaveBeenCalled();
+
+      // Subsequent remote snapshot does not re-trigger sync
+      const updatedRemote = structuredClone(baseRoom);
+      updatedRemote.updatedAt = 3000;
+      snapshotHandlers[0].onNext({
+        exists: () => true,
+        metadata: { fromCache: false, hasPendingWrites: false },
+        data: () => structuredClone(updatedRemote),
+      });
+      await Promise.resolve();
+      expect(useRoomStore.getState().status).toBe('connected');
+      expect(firestoreMocks.updateDoc).not.toHaveBeenCalled();
+    });
+  });
 });
 
 
