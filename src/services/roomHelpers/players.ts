@@ -3,6 +3,7 @@ import {
   markSpeciesCaught,
   normalizePokedexTracker,
   normalizeTrainer,
+  removeCombatantFromTracker,
   resolveBattleSides,
   runPartyRest,
   syncBattlefieldSides,
@@ -34,6 +35,7 @@ import {
   generatePatchId,
   makeCombatantRef,
   makeLocalLogEntry,
+  parseCombatantRef,
   sanitizeFiniteInt,
   stripUndefined,
   type RoomDocument,
@@ -406,6 +408,296 @@ export function applyCaughtPokemonInRoomDoc(
       [`players.${playerId}.lastPatchId`]: patchId,
       updatedAt: now,
     }),
+  };
+}
+
+export interface ClaimCapturedWildOptions {
+  fallbackWildInstanceId?: string | null;
+  fallbackWildRefId?: string | null;
+}
+
+export interface ApplyClaimCapturedWildResult {
+  ok: boolean;
+  reason?: string;
+  destination?: CaughtPokemonDestination;
+  claimedPokemon?: PokemonInstance;
+  removedWildInstanceId?: string | null;
+  removedWildRefId?: string | null;
+  updatedEntry?: RoomPlayerEntry;
+  nextWildRoster?: PokemonInstance[];
+  nextArena?: ArenaState;
+  firestoreFields?: Record<string, unknown>;
+}
+
+export function applyClaimCapturedWildInRoomDoc(
+  roomDoc: RoomDocument,
+  playerId: string,
+  options: ClaimCapturedWildOptions = {},
+  patchId: string = generatePatchId(),
+  now: number = Date.now(),
+): ApplyClaimCapturedWildResult {
+  const normalized = normalizeRoomDocument(roomDoc);
+  const entry = normalized.players[playerId];
+  if (!entry) {
+    return { ok: false, reason: 'Giocatore non trovato nella stanza.' };
+  }
+
+  const captureResult = normalized.liveBattle.captureResult;
+  const caughtPokemon = captureResult?.caughtPokemon ?? null;
+  if (!captureResult || !caughtPokemon) {
+    return {
+      ok: false,
+      reason:
+        'Nessun Pokémon catturato da riscattare (già aggiunto da un altro giocatore o non disponibile).',
+    };
+  }
+
+  const team = Array.isArray(entry.team) ? entry.team : [];
+  const pcBox = normalizePcBox(entry.pcBox);
+  const existingIds = new Set<string>([
+    ...team.map((p) => p.instanceId),
+    ...pcBox.map((p) => p.instanceId),
+  ]);
+  const uniqueInstanceId = buildUniquePokemonInstanceId(
+    caughtPokemon.instanceId,
+    existingIds,
+    now,
+  );
+  const normalizedPokemon = normalizePokemonInstance({
+    ...caughtPokemon,
+    instanceId: uniqueInstanceId,
+    isWild: false,
+  });
+  const listRes = addCaughtOrObtainedPokemonToLists(
+    team,
+    pcBox,
+    normalizedPokemon,
+  );
+  const nextPokedex = markSpeciesCaught(
+    entry.pokedex,
+    normalizedPokemon.speciesId,
+  );
+  const updatedEntry: RoomPlayerEntry = {
+    ...entry,
+    team: listRes.team,
+    pcBox: listRes.pcBox,
+    pokedex: nextPokedex,
+    updatedAt: now,
+    lastPatchId: patchId,
+  };
+
+  const boundRefParsed =
+    typeof captureResult.capturedWildRefId === 'string'
+      ? parseCombatantRef(captureResult.capturedWildRefId)
+      : null;
+  const fallbackRefParsed =
+    typeof options.fallbackWildRefId === 'string'
+      ? parseCombatantRef(options.fallbackWildRefId)
+      : null;
+
+  const targetWildInstanceId: string | null =
+    (typeof captureResult.capturedWildInstanceId === 'string' &&
+    captureResult.capturedWildInstanceId.trim().length > 0
+      ? captureResult.capturedWildInstanceId
+      : null) ??
+    (boundRefParsed?.ownerId === 'wild' ? boundRefParsed.instanceId : null) ??
+    (typeof options.fallbackWildInstanceId === 'string' &&
+    options.fallbackWildInstanceId.trim().length > 0
+      ? options.fallbackWildInstanceId
+      : null) ??
+    (fallbackRefParsed?.ownerId === 'wild'
+      ? fallbackRefParsed.instanceId
+      : null);
+
+  const targetWildRefId: string | null =
+    (typeof captureResult.capturedWildRefId === 'string' &&
+    captureResult.capturedWildRefId.trim().length > 0
+      ? captureResult.capturedWildRefId
+      : null) ??
+    (targetWildInstanceId
+      ? makeCombatantRef('wild', targetWildInstanceId)
+      : null) ??
+    (typeof options.fallbackWildRefId === 'string' &&
+    options.fallbackWildRefId.trim().length > 0
+      ? options.fallbackWildRefId
+      : null);
+
+  const prevWildRoster = Array.isArray(normalized.wildRoster)
+    ? normalized.wildRoster
+    : [];
+  const nextWildRoster = targetWildInstanceId
+    ? prevWildRoster.filter((w) => w.instanceId !== targetWildInstanceId)
+    : prevWildRoster;
+  const wildRosterChanged = nextWildRoster.length !== prevWildRoster.length;
+
+  const matchesCapturedWild = (ref: string | null | undefined): boolean => {
+    if (!ref) return false;
+    if (targetWildRefId && ref === targetWildRefId) return true;
+    if (
+      targetWildInstanceId &&
+      (ref === targetWildInstanceId ||
+        ref === makeCombatantRef('wild', targetWildInstanceId))
+    ) {
+      return true;
+    }
+    return false;
+  };
+
+  const arena = normalized.arena;
+  let arenaChanged = false;
+  let nextAttackerId = arena.attackerId;
+  let nextDefenderId = arena.defenderId;
+  let resetAttackerPrimary = false;
+  let resetDefenderPrimary = false;
+  let nextBattlefield = arena.battlefield;
+  let nextTracker = arena.turnTracker;
+
+  if (targetWildRefId || targetWildInstanceId) {
+    let remainingFoeSideIds: string[] = [];
+    if (nextBattlefield) {
+      const prevSides = resolveBattleSides(arena);
+      const hasBattlefieldMatch =
+        prevSides.allySideIds.some(matchesCapturedWild) ||
+        prevSides.foeSideIds.some(matchesCapturedWild) ||
+        (nextBattlefield.extraAttackerIds ?? []).some(matchesCapturedWild) ||
+        (nextBattlefield.extraDefenderIds ?? []).some(matchesCapturedWild) ||
+        (nextBattlefield.selectedTargetIds ?? []).some(matchesCapturedWild) ||
+        (nextBattlefield.activeRedirections ?? []).some((r) =>
+          matchesCapturedWild(r.refId),
+        );
+      remainingFoeSideIds = prevSides.foeSideIds.filter(
+        (id) => !matchesCapturedWild(id),
+      );
+      if (hasBattlefieldMatch) {
+        const nextAllies = prevSides.allySideIds.filter(
+          (id) => !matchesCapturedWild(id),
+        );
+        const nextExtraAtk = (nextBattlefield.extraAttackerIds ?? []).filter(
+          (id) => !matchesCapturedWild(id),
+        );
+        const nextExtraDef = (nextBattlefield.extraDefenderIds ?? []).filter(
+          (id) => !matchesCapturedWild(id),
+        );
+        const nextSelected = (nextBattlefield.selectedTargetIds ?? []).filter(
+          (id) => !matchesCapturedWild(id),
+        );
+        const nextRedirections = (
+          nextBattlefield.activeRedirections ?? []
+        ).filter((r) => !matchesCapturedWild(r.refId));
+        const synced = syncBattlefieldSides(
+          {
+            ...nextBattlefield,
+            extraAttackerIds: nextExtraAtk,
+            extraDefenderIds: nextExtraDef,
+            selectedTargetIds: nextSelected,
+            activeRedirections: nextRedirections,
+          },
+          nextAllies,
+          remainingFoeSideIds,
+          prevSides.format,
+        );
+        nextBattlefield = normalizeBattlefieldState(synced);
+        arenaChanged = true;
+      }
+    }
+
+    if (matchesCapturedWild(nextDefenderId)) {
+      const fallbackWildRef =
+        remainingFoeSideIds[0] ??
+        (nextWildRoster[0]
+          ? makeCombatantRef('wild', nextWildRoster[0].instanceId)
+          : null);
+      nextDefenderId = fallbackWildRef;
+      resetDefenderPrimary = true;
+      arenaChanged = true;
+    }
+
+    if (matchesCapturedWild(nextAttackerId)) {
+      nextAttackerId = null;
+      resetAttackerPrimary = true;
+      arenaChanged = true;
+    }
+
+    if (nextTracker) {
+      const entries = Array.isArray(nextTracker.entries)
+        ? nextTracker.entries
+        : [];
+      const hasTrackerMatch =
+        entries.some((e) => matchesCapturedWild(e.refId)) ||
+        matchesCapturedWild(nextTracker.activeTurnRefId);
+      if (hasTrackerMatch) {
+        let updatedTracker = nextTracker;
+        if (targetWildRefId) {
+          updatedTracker = removeCombatantFromTracker(
+            updatedTracker,
+            targetWildRefId,
+          );
+        }
+        if (targetWildInstanceId) {
+          updatedTracker = removeCombatantFromTracker(
+            updatedTracker,
+            targetWildInstanceId,
+          );
+        }
+        if (matchesCapturedWild(updatedTracker.activeTurnRefId)) {
+          updatedTracker = {
+            ...updatedTracker,
+            activeTurnRefId: updatedTracker.entries[0]?.refId ?? null,
+          };
+        }
+        nextTracker = updatedTracker;
+        arenaChanged = true;
+      }
+    }
+  }
+
+  const nextArena = arenaChanged
+    ? normalizeArenaState({
+        ...arena,
+        attackerId: nextAttackerId,
+        defenderId: nextDefenderId,
+        ...(resetAttackerPrimary
+          ? {
+              attackerModifiers: {},
+              attackerModifierChannels: {},
+              attackerActionNumber: 1,
+            }
+          : {}),
+        ...(resetDefenderPrimary
+          ? {
+              defenderModifiers: {},
+              defenderModifierChannels: {},
+              defenderActionNumber: 1,
+            }
+          : {}),
+        ...(nextBattlefield ? { battlefield: nextBattlefield } : {}),
+        ...(nextTracker ? { turnTracker: nextTracker } : {}),
+      })
+    : arena;
+
+  const firestoreFields: Record<string, unknown> = {
+    [`players.${playerId}.team`]: listRes.team,
+    [`players.${playerId}.pcBox`]: listRes.pcBox,
+    [`players.${playerId}.pokedex`]: nextPokedex,
+    [`players.${playerId}.updatedAt`]: now,
+    [`players.${playerId}.lastPatchId`]: patchId,
+    'liveBattle.captureResult': null,
+    'liveBattle.updatedAt': now,
+    ...(wildRosterChanged ? { wildRoster: nextWildRoster } : {}),
+    ...(arenaChanged ? { arena: nextArena } : {}),
+    updatedAt: now,
+  };
+
+  return {
+    ok: true,
+    destination: listRes.destination,
+    claimedPokemon: normalizedPokemon,
+    removedWildInstanceId: targetWildInstanceId,
+    removedWildRefId: targetWildRefId,
+    updatedEntry,
+    nextWildRoster,
+    nextArena,
+    firestoreFields: stripUndefined(firestoreFields),
   };
 }
 

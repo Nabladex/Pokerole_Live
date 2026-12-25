@@ -75,7 +75,11 @@ export function usePlayerArenaController(p: PlayerArenaViewProps) {
   const historyRef = useRef<HTMLDialogElement>(null);
 
   const handleAddCaughtClick = async () => {
-    if (addingCaughtRef.current || isAddingCaught || Boolean(p.addedCaughtMsg)) {
+    if (
+      addingCaughtRef.current ||
+      isAddingCaught ||
+      !p.captureResult?.caughtPokemon
+    ) {
       return;
     }
     addingCaughtRef.current = true;

@@ -67,6 +67,7 @@ import {
   type ApplyEntryAbilityOptions,
   type BattleFormationPayload,
   type CaughtPokemonDestination,
+  type ClaimCapturedWildOptions,
   type CombatHitResolutionPayload,
   type CompleteBattleWithRewardsPayload,
   type DeployNpcReplacementPayload,
@@ -112,6 +113,7 @@ import {
   awardRoomPlayerBadgeTransaction,
   awardRoomPlayerRibbonTransaction,
   buildPlayerSyncFirestoreFields,
+  claimRoomCapturedWildTransaction,
   clearRoomExtendedCheckTransaction,
   clearRoomMasterRequestTransaction,
   clearRoomPendingReactionsTransaction,
@@ -804,6 +806,16 @@ interface RoomStoreState {
   ) => Promise<{
     ok: boolean;
     destination?: CaughtPokemonDestination;
+    reason?: string;
+  }>;
+  claimRoomCapturedWild: (
+    options?: ClaimCapturedWildOptions & { targetPlayerId?: string },
+  ) => Promise<{
+    ok: boolean;
+    destination?: CaughtPokemonDestination;
+    claimedPokemon?: PokemonInstance;
+    removedWildInstanceId?: string | null;
+    removedWildRefId?: string | null;
     reason?: string;
   }>;
   depositRoomPokemonToPcBox: (
@@ -3061,6 +3073,44 @@ export const useRoomStore = create<RoomStoreState>()(
             state.roomCode,
             effectiveTargetId,
             pokemon,
+          );
+          if (res.ok && get().errorMessage) {
+            set({ errorMessage: null });
+          }
+          return res;
+        } catch (err) {
+          const msg = formatFirestoreError(err);
+          set({ errorMessage: msg });
+          return { ok: false, reason: msg };
+        }
+      },
+
+      claimRoomCapturedWild: async (options) => {
+        const state = get();
+        if (!state.roomCode) {
+          return { ok: false, reason: 'Non connesso a una Stanza Live.' };
+        }
+        const effectiveTargetId = options?.targetPlayerId ?? state.playerId;
+        if (!requirePlayerOwnership(state, set, effectiveTargetId)) {
+          return { ok: false, reason: OWNERSHIP_ONLY_ERROR };
+        }
+        if (effectiveTargetId === state.playerId) {
+          const flushRes = await flushPendingLocalSync(get, set);
+          if (!flushRes.ok) {
+            return {
+              ok: false,
+              reason: flushRes.errorMessage ?? LOCAL_SYNC_FLUSH_ERROR,
+            };
+          }
+        }
+        try {
+          const res = await claimRoomCapturedWildTransaction(
+            state.roomCode,
+            effectiveTargetId,
+            {
+              fallbackWildInstanceId: options?.fallbackWildInstanceId,
+              fallbackWildRefId: options?.fallbackWildRefId,
+            },
           );
           if (res.ok && get().errorMessage) {
             set({ errorMessage: null });

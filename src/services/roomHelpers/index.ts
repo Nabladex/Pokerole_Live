@@ -57,6 +57,7 @@ export {
   normalizeExtendedCheckState,
   normalizeContestState,
   normalizeManualNewDayReport,
+  normalizeLiveBattleState,
   normalizeRoomDocument,
   applyPokemonPatchInRoomDoc,
   syncPokemonsAcrossRoomDoc,
@@ -87,6 +88,7 @@ export {
   updatePokemonInPcBox,
   isPokemonDeployedInArena,
   applyCaughtPokemonInRoomDoc,
+  applyClaimCapturedWildInRoomDoc,
   applyDepositPokemonInRoomDoc,
   applyWithdrawPokemonInRoomDoc,
   applySwapTeamPcBoxInRoomDoc,
@@ -101,6 +103,8 @@ export {
 } from './players';
 export type {
   CaughtPokemonDestination,
+  ClaimCapturedWildOptions,
+  ApplyClaimCapturedWildResult,
   GiftPokemonDestination,
   ApplyGiftPokemonResult,
 } from './players';

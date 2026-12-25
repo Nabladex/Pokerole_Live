@@ -856,19 +856,24 @@ export function MasterActionsTab({ ctx }: { ctx: MasterUiCtx }) {
                         </p>
                       )}
 
-                      {effectiveCaptureResult.outcome === 'caught' && (
-                        <div className="space-y-2 pt-1">
-                          <button
-                            type="button"
-                            onClick={() => void handleAddCaughtToTeam()}
-                            disabled={addCaughtBusy || Boolean(addedCaughtMsg)}
-                            className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-[var(--pr-accent-emerald)] px-3 py-2 text-xs font-bold text-[var(--pr-on-emerald)] hover:bg-[var(--pr-accent-emerald)]/90 disabled:cursor-not-allowed disabled:opacity-60"
-                          >
-                            <UserPlus className="h-4 w-4" aria-hidden="true" />
-                            <span>Aggiungi alla Squadra</span>
-                          </button>
-                        </div>
-                      )}
+                      {effectiveCaptureResult.outcome === 'caught' &&
+                        effectiveCaptureResult.caughtPokemon && (
+                          <div className="space-y-2 pt-1">
+                            <button
+                              type="button"
+                              onClick={() => void handleAddCaughtToTeam()}
+                              disabled={addCaughtBusy}
+                              className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-[var(--pr-accent-emerald)] px-3 py-2 text-xs font-bold text-[var(--pr-on-emerald)] hover:bg-[var(--pr-accent-emerald)]/90 disabled:cursor-not-allowed disabled:opacity-60"
+                            >
+                              <UserPlus className="h-4 w-4" aria-hidden="true" />
+                              <span>
+                                {addCaughtBusy
+                                  ? 'Aggiunta in corso...'
+                                  : 'Aggiungi alla Squadra'}
+                              </span>
+                            </button>
+                          </div>
+                        )}
                     </div>
                   )}
                 </div>

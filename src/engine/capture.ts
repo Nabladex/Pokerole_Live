@@ -190,6 +190,8 @@ export interface CaptureAttemptResult {
   outcome: CaptureOutcome;
   ballDestroyed: boolean;
   caughtPokemon: PokemonInstance | null;
+  capturedWildInstanceId?: string;
+  capturedWildRefId?: string;
   summaryText: string;
 }
 
@@ -387,6 +389,8 @@ export function attemptCapture(
       outcome: 'caught',
       ballDestroyed: false,
       caughtPokemon,
+      capturedWildInstanceId: wildPokemon.instanceId,
+      capturedWildRefId: `wild:${wildPokemon.instanceId}`,
       summaryText: `${wildPokemon.nickname} catturato con Master Ball!`,
     };
   }
@@ -443,6 +447,12 @@ export function attemptCapture(
     outcome,
     ballDestroyed,
     caughtPokemon,
+    ...(outcome === 'caught'
+      ? {
+          capturedWildInstanceId: wildPokemon.instanceId,
+          capturedWildRefId: `wild:${wildPokemon.instanceId}`,
+        }
+      : {}),
     summaryText: outcomeMessage,
   };
 }

@@ -1,0 +1,618 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { CombatantTurnSide, PokemonInstance, PokemonSpecies } from '../types';
+import {
+  attemptCapture,
+  createDefaultTurnTracker,
+  type CaptureAttemptResult,
+} from '../engine';
+import {
+  applyClaimCapturedWildInRoomDoc,
+  createClearedBattlefield,
+  createEmptyArenaState,
+  createEmptyLiveBattle,
+  makeCombatantRef,
+  normalizeLiveBattleState,
+  type RoomDocument,
+  type RoomPlayerEntry,
+} from './roomHelpers';
+import { executeLocalCaptureClaim } from '../components/arena/useArenaCaptureAndEscape';
+
+const firestoreMocks = vi.hoisted(() => ({
+  runTransaction: vi.fn(),
+  updateDoc: vi.fn(),
+  onSnapshot: vi.fn(),
+}));
+
+const authMocks = vi.hoisted(() => ({
+  authInstance: {
+    currentUser: { uid: 'player-auth-uid' } as { uid: string } | null,
+  },
+  signInAnonymously: vi.fn(async () => ({ user: { uid: 'player-auth-uid' } })),
+}));
+
+vi.mock('firebase/firestore', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('firebase/firestore')>();
+  return {
+    ...actual,
+    runTransaction: firestoreMocks.runTransaction,
+    updateDoc: firestoreMocks.updateDoc,
+    onSnapshot: firestoreMocks.onSnapshot,
+  };
+});
+
+vi.mock('firebase/auth', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('firebase/auth')>();
+  return {
+    ...actual,
+    getAuth: () => authMocks.authInstance,
+    signInAnonymously: (...args: unknown[]) =>
+      authMocks.signInAnonymously(...(args as [])),
+  };
+});
+
+import { claimRoomCapturedWildTransaction } from './roomService';
+import { useRoomStore } from '../store/useRoomStore';
+
+const ALLOWED_PLAYER_UPDATE_TOP_LEVEL_KEYS = new Set([
+  'players',
+  'arena',
+  'liveBattle',
+  'wildRoster',
+  'updatedAt',
+]);
+
+function makeSpecies(overrides: Partial<PokemonSpecies> = {}): PokemonSpecies {
+  return {
+    id: 'pikachu',
+    dexNumber: 25,
+    name: 'Pikachu',
+    types: ['Electric'],
+    baseHp: 3,
+    attributes: {
+      strength: { min: 1, max: 5 },
+      dexterity: { min: 2, max: 6 },
+      vitality: { min: 1, max: 5 },
+      special: { min: 2, max: 6 },
+      insight: { min: 1, max: 5 },
+    },
+    abilities: ['static'],
+    recommendedRank: 'starter',
+    weightKg: 6,
+    heightM: 0.4,
+    evolutions: [],
+    learnset: [],
+    ...overrides,
+  } as unknown as PokemonSpecies;
+}
+
+function makePokemon(
+  overrides: Partial<PokemonInstance> = {},
+): PokemonInstance {
+  return {
+    instanceId: 'mon-1',
+    speciesId: 'pikachu',
+    nickname: 'Pikachu',
+    rank: 'starter',
+    isWild: false,
+    currentHp: 5,
+    currentWill: 3,
+    attributes: {
+      strength: 2,
+      dexterity: 3,
+      vitality: 2,
+      special: 3,
+      insight: 2,
+    },
+    skills: {
+      brawl: 1,
+      channel: 1,
+      clash: 1,
+      evasion: 1,
+      alert: 1,
+      athletic: 1,
+      nature: 1,
+      stealth: 1,
+      allure: 0,
+      etiquette: 0,
+      intimidate: 0,
+      perform: 0,
+    },
+    social: {
+      tough: 1,
+      cool: 1,
+      beauty: 1,
+      cute: 1,
+      clever: 1,
+    },
+    abilityId: 'static',
+    nature: 'Hardy',
+    knownMoveIds: ['tackle'],
+    statuses: [],
+    happiness: 2,
+    loyalty: 2,
+    battles: 0,
+    victories: 0,
+    trainingPoints: 0,
+    ...overrides,
+  } as unknown as PokemonInstance;
+}
+
+function makePlayerEntry(
+  overrides: Partial<RoomPlayerEntry> = {},
+): RoomPlayerEntry {
+  return {
+    playerId: 'player-1',
+    authUid: 'player-auth-uid',
+    trainerName: 'Ash',
+    trainerRank: 'starter',
+    role: 'player',
+    team: [makePokemon({ instanceId: 'ally-1', nickname: 'Charmander', speciesId: 'charmander' })],
+    pcBox: [],
+    money: 1500,
+    inventory: { 'poke-ball': 5 },
+    pokedex: { seenSpeciesIds: [], caughtSpeciesIds: [] },
+    joinedAt: 1000,
+    updatedAt: 1000,
+    lastPatchId: 'init',
+    ...overrides,
+  };
+}
+
+function makeTurnEntry(
+  refId: string,
+  displayName: string,
+  side: CombatantTurnSide,
+  initiativeTotal: number,
+) {
+  return {
+    refId,
+    displayName,
+    side,
+    baseInitiative: initiativeTotal - 3,
+    initiativeDie: 3,
+    initiativeTotal,
+    actionsUsed: 0,
+    turnCompleted: false,
+  };
+}
+
+function makeRoomDoc(overrides: Partial<RoomDocument> = {}): RoomDocument {
+  const wild1 = makePokemon({
+    instanceId: 'wild-1',
+    speciesId: 'pikachu',
+    nickname: 'Wild Pikachu',
+    isWild: true,
+    currentHp: 1,
+  });
+  const captureResult = attemptCapture(
+    wild1,
+    makeSpecies(),
+    'master-ball',
+    {},
+    () => 0.99,
+  );
+  const arena = createEmptyArenaState();
+  arena.attackerId = makeCombatantRef('player-1', 'ally-1');
+  arena.defenderId = makeCombatantRef('wild', 'wild-1');
+  arena.battlefield = {
+    ...createClearedBattlefield(),
+    allySideIds: [makeCombatantRef('player-1', 'ally-1')],
+    foeSideIds: [makeCombatantRef('wild', 'wild-1')],
+  };
+  arena.turnTracker = {
+    ...createDefaultTurnTracker(),
+    active: true,
+    activeTurnRefId: makeCombatantRef('wild', 'wild-1'),
+    entries: [
+      makeTurnEntry(makeCombatantRef('player-1', 'ally-1'), 'Charmander', 'players', 8),
+      makeTurnEntry(makeCombatantRef('wild', 'wild-1'), 'Wild Pikachu', 'foes', 6),
+    ],
+  };
+
+  return {
+    roomCode: 'PIKA1234',
+    hostId: 'master-1',
+    masterUid: 'master-auth-uid',
+    createdAt: 1000,
+    updatedAt: 1000,
+    defenseMode: 'videogame',
+    weather: 'none',
+    arena,
+    wildRoster: [wild1],
+    players: {
+      'master-1': makePlayerEntry({
+        playerId: 'master-1',
+        authUid: 'master-auth-uid',
+        trainerName: 'Master',
+        role: 'master',
+      }),
+      'player-1': makePlayerEntry(),
+    },
+    liveBattle: {
+      ...createEmptyLiveBattle(1000),
+      captureResult,
+    },
+    ...overrides,
+  };
+}
+
+function applyDotPathUpdates(
+  doc: RoomDocument,
+  fields: Record<string, unknown>,
+): RoomDocument {
+  const clone = structuredClone(doc) as unknown as Record<string, unknown>;
+  for (const [key, value] of Object.entries(fields)) {
+    const parts = key.split('.');
+    let cursor = clone;
+    for (let i = 0; i < parts.length - 1; i += 1) {
+      const part = parts[i];
+      if (!cursor[part] || typeof cursor[part] !== 'object') {
+        cursor[part] = {};
+      }
+      cursor = cursor[part] as Record<string, unknown>;
+    }
+    cursor[parts[parts.length - 1]] = structuredClone(value);
+  }
+  return clone as unknown as RoomDocument;
+}
+
+describe('Atomic wild capture claim and target-bound cleanup', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    authMocks.authInstance.currentUser = { uid: 'player-auth-uid' };
+  });
+
+  it('populates capturedWildInstanceId and capturedWildRefId when attemptCapture succeeds', () => {
+    const wild = makePokemon({
+      instanceId: 'wild-pika-42',
+      speciesId: 'pikachu',
+      nickname: 'Wild Pikachu',
+      isWild: true,
+      currentHp: 1,
+    });
+    const species = makeSpecies();
+
+    const masterBallRes = attemptCapture(wild, species, 'master-ball');
+    expect(masterBallRes.outcome).toBe('caught');
+    expect(masterBallRes.caughtPokemon).not.toBeNull();
+    expect(masterBallRes.capturedWildInstanceId).toBe('wild-pika-42');
+    expect(masterBallRes.capturedWildRefId).toBe('wild:wild-pika-42');
+
+    const rollCaughtRes = attemptCapture(
+      wild,
+      species,
+      'ultra-ball',
+      {},
+      () => 0.99,
+    );
+    expect(rollCaughtRes.outcome).toBe('caught');
+    expect(rollCaughtRes.capturedWildInstanceId).toBe('wild-pika-42');
+    expect(rollCaughtRes.capturedWildRefId).toBe('wild:wild-pika-42');
+
+    const escapedRes = attemptCapture(
+      makePokemon({ ...wild, currentHp: 5 }),
+      species,
+      'poke-ball',
+      {},
+      () => 0.01,
+    );
+    expect(escapedRes.outcome).not.toBe('caught');
+    expect(escapedRes.caughtPokemon).toBeNull();
+    expect(escapedRes.capturedWildInstanceId).toBeUndefined();
+    expect(escapedRes.capturedWildRefId).toBeUndefined();
+  });
+
+  it('keeps normalizeLiveBattleState backward-compatible with and without captured wild IDs', () => {
+    const wild = makePokemon({
+      instanceId: 'wild-legacy',
+      speciesId: 'pikachu',
+      isWild: true,
+    });
+    const caught = attemptCapture(wild, makeSpecies(), 'master-ball');
+    const legacyCapture: CaptureAttemptResult = { ...caught };
+    delete legacyCapture.capturedWildInstanceId;
+    delete legacyCapture.capturedWildRefId;
+
+    const normalizedLegacy = normalizeLiveBattleState({
+      captureResult: legacyCapture,
+    });
+    expect(normalizedLegacy.captureResult?.caughtPokemon).not.toBeNull();
+    expect(normalizedLegacy.captureResult?.capturedWildInstanceId).toBeUndefined();
+    expect(normalizedLegacy.captureResult?.capturedWildRefId).toBeUndefined();
+
+    const normalizedModern = normalizeLiveBattleState({
+      captureResult: caught,
+    });
+    expect(normalizedModern.captureResult?.capturedWildInstanceId).toBe(
+      'wild-legacy',
+    );
+    expect(normalizedModern.captureResult?.capturedWildRefId).toBe(
+      'wild:wild-legacy',
+    );
+  });
+
+  it('atomically adds caught Pokémon for non-Master player, clears captureResult, cleans wildRoster and arena, and respects Firestore rule keys', () => {
+    const roomDoc = makeRoomDoc();
+    const res = applyClaimCapturedWildInRoomDoc(
+      roomDoc,
+      'player-1',
+      {},
+      'patch-claim-1',
+      5000,
+    );
+
+    expect(res.ok).toBe(true);
+    expect(res.destination).toBe('added_to_team');
+    expect(res.updatedEntry?.team).toHaveLength(2);
+    expect(res.updatedEntry?.pokedex?.caughtSpeciesIds).toContain('pikachu');
+    expect(res.nextWildRoster).toHaveLength(0);
+    expect(res.nextArena?.defenderId).toBeNull();
+    expect(res.nextArena?.battlefield?.foeSideIds).toEqual([]);
+    expect(
+      res.nextArena?.turnTracker?.entries.some(
+        (e) => e.refId === 'wild:wild-1',
+      ),
+    ).toBe(false);
+    expect(res.nextArena?.turnTracker?.activeTurnRefId).toBe('player-1:ally-1');
+
+    const fields = res.firestoreFields ?? {};
+    expect(fields['liveBattle.captureResult']).toBeNull();
+    expect(fields.wildRoster).toEqual([]);
+    expect(fields.updatedAt).toBe(5000);
+
+    // Ensure every top-level key is in the Firestore security rules allowlist
+    for (const key of Object.keys(fields)) {
+      const topLevel = key.split('.')[0];
+      expect(ALLOWED_PLAYER_UPDATE_TOP_LEVEL_KEYS.has(topLevel)).toBe(true);
+      expect(key).not.toContain('masterUid');
+      expect(key).not.toContain('hostId');
+      expect(key).not.toContain('.role');
+      expect(key).not.toContain('.authUid');
+    }
+  });
+
+  it('sends caught Pokémon to PC box when claiming player already has 6 Pokémon', () => {
+    const fullTeam = Array.from({ length: 6 }, (_, i) =>
+      makePokemon({ instanceId: `ally-${i + 1}`, nickname: `Ally ${i + 1}` }),
+    );
+    const roomDoc = makeRoomDoc({
+      players: {
+        'master-1': makePlayerEntry({
+          playerId: 'master-1',
+          authUid: 'master-auth-uid',
+          role: 'master',
+        }),
+        'player-1': makePlayerEntry({ team: fullTeam, pcBox: [] }),
+      },
+    });
+
+    const res = applyClaimCapturedWildInRoomDoc(roomDoc, 'player-1');
+    expect(res.ok).toBe(true);
+    expect(res.destination).toBe('sent_to_pc');
+    expect(res.updatedEntry?.team).toHaveLength(6);
+    expect(res.updatedEntry?.pcBox).toHaveLength(1);
+  });
+
+  it('rejects a second concurrent or repeated claim transaction cleanly without duplicating Pokémon or deleting another wild', async () => {
+    const wild1 = makePokemon({
+      instanceId: 'wild-1',
+      speciesId: 'pikachu',
+      nickname: 'Wild Pikachu',
+      isWild: true,
+    });
+    const wild2 = makePokemon({
+      instanceId: 'wild-2',
+      speciesId: 'eevee',
+      nickname: 'Wild Eevee',
+      isWild: true,
+    });
+    const baseDoc = makeRoomDoc({ wildRoster: [wild1, wild2] });
+    baseDoc.arena.battlefield = {
+      ...createClearedBattlefield(),
+      allySideIds: ['player-1:ally-1'],
+      foeSideIds: ['wild:wild-1', 'wild:wild-2'],
+    };
+
+    let currentDoc = structuredClone(baseDoc);
+    firestoreMocks.runTransaction.mockImplementation(
+      async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) => {
+        const tx = {
+          get: async () => ({
+            exists: () => true,
+            data: () => structuredClone(currentDoc),
+          }),
+          update: (_ref: unknown, fields: Record<string, unknown>) => {
+            currentDoc = applyDotPathUpdates(currentDoc, fields);
+          },
+        };
+        return cb(tx);
+      },
+    );
+
+    const first = await claimRoomCapturedWildTransaction('PIKA1234', 'player-1');
+    expect(first.ok).toBe(true);
+    expect(currentDoc.players['player-1'].team).toHaveLength(2);
+    expect(currentDoc.liveBattle.captureResult).toBeNull();
+    expect(currentDoc.wildRoster.map((w) => w.instanceId)).toEqual(['wild-2']);
+    expect(currentDoc.arena.defenderId).toBe('wild:wild-2');
+
+    // Second claim (concurrent client or after tab switch) must fail cleanly
+    const second = await claimRoomCapturedWildTransaction('PIKA1234', 'player-1');
+    expect(second.ok).toBe(false);
+    expect(currentDoc.players['player-1'].team).toHaveLength(2);
+    expect(currentDoc.wildRoster.map((w) => w.instanceId)).toEqual(['wild-2']);
+    expect(currentDoc.arena.defenderId).toBe('wild:wild-2');
+  });
+
+  it('removes only the captured wild Pokémon in multi-wild battles even when defender switched before claiming', () => {
+    const wild1 = makePokemon({
+      instanceId: 'wild-1',
+      speciesId: 'pikachu',
+      nickname: 'Wild Pikachu',
+      isWild: true,
+    });
+    const wild2 = makePokemon({
+      instanceId: 'wild-2',
+      speciesId: 'eevee',
+      nickname: 'Wild Eevee',
+      isWild: true,
+    });
+    const roomDoc = makeRoomDoc({ wildRoster: [wild1, wild2] });
+    // User switches defender to wild-2 BEFORE claiming wild-1
+    roomDoc.arena.defenderId = 'wild:wild-2';
+    roomDoc.arena.attackerId = 'wild:wild-1';
+    roomDoc.arena.battlefield = {
+      ...createClearedBattlefield(),
+      allySideIds: ['player-1:ally-1'],
+      foeSideIds: ['wild:wild-1', 'wild:wild-2'],
+    };
+    roomDoc.arena.turnTracker = {
+      ...createDefaultTurnTracker(),
+      active: true,
+      activeTurnRefId: 'wild:wild-2',
+      entries: [
+        makeTurnEntry('player-1:ally-1', 'Charmander', 'players', 8),
+        makeTurnEntry('wild:wild-1', 'Wild Pikachu', 'foes', 6),
+        makeTurnEntry('wild:wild-2', 'Wild Eevee', 'foes', 5),
+      ],
+    };
+
+    const res = applyClaimCapturedWildInRoomDoc(roomDoc, 'player-1');
+    expect(res.ok).toBe(true);
+    expect(res.removedWildInstanceId).toBe('wild-1');
+    expect(res.nextWildRoster?.map((w) => w.instanceId)).toEqual(['wild-2']);
+    // Newly targeted defender wild-2 must remain intact
+    expect(res.nextArena?.defenderId).toBe('wild:wild-2');
+    // Matching attackerId wild-1 must be cleared
+    expect(res.nextArena?.attackerId).toBeNull();
+    expect(res.nextArena?.battlefield?.foeSideIds).toEqual(['wild:wild-2']);
+    expect(res.nextArena?.turnTracker?.entries.map((e) => e.refId)).toEqual([
+      'player-1:ally-1',
+      'wild:wild-2',
+    ]);
+    expect(res.nextArena?.turnTracker?.activeTurnRefId).toBe('wild:wild-2');
+  });
+
+  it('enforces requirePlayerOwnership on claimRoomCapturedWild, preserves captureResult on failure, and keeps removeRoomWild Master-only', async () => {
+    const roomDoc = makeRoomDoc();
+    useRoomStore.setState({
+      roomCode: 'PIKA1234',
+      playerId: 'player-1',
+      role: 'player',
+      status: 'connected',
+      roomDoc,
+      errorMessage: null,
+    });
+
+    // Non-Master cannot call removeRoomWild (remains Master-only)
+    const removed = await useRoomStore.getState().removeRoomWild('wild-1');
+    expect(removed).toBe(false);
+
+    // Non-Master cannot claim into another player's slot
+    const wrongOwner = await useRoomStore
+      .getState()
+      .claimRoomCapturedWild({ targetPlayerId: 'master-1' });
+    expect(wrongOwner.ok).toBe(false);
+    expect(firestoreMocks.runTransaction).not.toHaveBeenCalled();
+
+    // Network failure on transaction must NOT clear captureResult
+    firestoreMocks.runTransaction.mockRejectedValueOnce(
+      new Error('network unavailable'),
+    );
+    const failed = await useRoomStore.getState().claimRoomCapturedWild();
+    expect(failed.ok).toBe(false);
+    expect(
+      useRoomStore.getState().roomDoc?.liveBattle.captureResult?.caughtPokemon,
+    ).not.toBeNull();
+
+    // Valid non-Master claim for own player succeeds
+    let storedDoc = structuredClone(roomDoc);
+    firestoreMocks.runTransaction.mockImplementationOnce(
+      async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) => {
+        const tx = {
+          get: async () => ({
+            exists: () => true,
+            data: () => structuredClone(storedDoc),
+          }),
+          update: (_ref: unknown, fields: Record<string, unknown>) => {
+            storedDoc = applyDotPathUpdates(storedDoc, fields);
+          },
+        };
+        return cb(tx);
+      },
+    );
+    const succeeded = await useRoomStore.getState().claimRoomCapturedWild();
+    expect(succeeded.ok).toBe(true);
+    expect(storedDoc.liveBattle.captureResult).toBeNull();
+    expect(storedDoc.wildRoster).toEqual([]);
+  });
+
+  it('in local mode clears captureResult via patchLiveBattle and removes only the captured wild ID even after defender switch', () => {
+    const wild1 = makePokemon({
+      instanceId: 'wild-1',
+      speciesId: 'pikachu',
+      nickname: 'Wild Pikachu',
+      isWild: true,
+    });
+    const wild2 = makePokemon({
+      instanceId: 'wild-2',
+      speciesId: 'eevee',
+      nickname: 'Wild Eevee',
+      isWild: true,
+    });
+    const captureResult = attemptCapture(wild1, makeSpecies(), 'master-ball');
+    const addCaughtOrObtainedPokemon = vi.fn(() => ({
+      destination: 'added_to_team' as const,
+    }));
+    const removeWildPokemon = vi.fn();
+    const updateArenaBattlefield = vi.fn();
+    const syncTurnTrackerUpdate = vi.fn();
+    const patchLiveBattle = vi.fn();
+
+    const battlefield = {
+      ...createClearedBattlefield(),
+      allySideIds: ['ally-1'],
+      foeSideIds: ['wild-1', 'wild-2'],
+    };
+    const tracker = {
+      ...createDefaultTurnTracker(),
+      active: true,
+      activeTurnRefId: 'wild-2',
+      entries: [
+        makeTurnEntry('ally-1', 'Charmander', 'players', 8),
+        makeTurnEntry('wild-1', 'Wild Pikachu', 'foes', 6),
+        makeTurnEntry('wild-2', 'Wild Eevee', 'foes', 5),
+      ],
+    };
+
+    const result = executeLocalCaptureClaim({
+      captureResult,
+      defender: wild2, // switched target before clicking claim
+      defenderRefId: 'wild-2',
+      activeBattlefield: battlefield,
+      activeTurnTracker: tracker,
+      addCaughtOrObtainedPokemon,
+      removeWildPokemon,
+      updateArenaBattlefield,
+      syncTurnTrackerUpdate,
+      patchLiveBattle,
+    });
+
+    expect(result).toEqual({
+      destination: 'added_to_team',
+      removedWildInstanceId: 'wild-1',
+    });
+    expect(removeWildPokemon).toHaveBeenCalledTimes(1);
+    expect(removeWildPokemon).toHaveBeenCalledWith('wild-1');
+    expect(updateArenaBattlefield).toHaveBeenCalledWith({
+      foeSideIds: ['wild-2'],
+    });
+    expect(syncTurnTrackerUpdate).toHaveBeenCalledTimes(1);
+    expect(
+      syncTurnTrackerUpdate.mock.calls[0][0].tracker.entries.map(
+        (e: { refId: string }) => e.refId,
+      ),
+    ).toEqual(['ally-1', 'wild-2']);
+    expect(patchLiveBattle).toHaveBeenCalledWith({ captureResult: null });
+  });
+});
