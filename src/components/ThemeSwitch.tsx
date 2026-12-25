@@ -1,4 +1,4 @@
-import { Moon, Sun } from 'lucide-react';
+import { Contrast } from 'lucide-react';
 import { useTheme } from '../hooks/useTheme';
 
 interface ThemeSwitchProps {
@@ -14,11 +14,11 @@ export function ThemeSwitch({ className = '' }: ThemeSwitchProps) {
       type="button"
       role="switch"
       aria-checked={isDark}
-      aria-label="Cambia tema Chiaro o Scuro"
+      aria-label="Cambia tra Light Mode e Dark Mode"
       title={
         isDark
-          ? 'Tema attivo: Corebook Dark (clicca per Pagina Manuale)'
-          : 'Tema attivo: Pagina Manuale (clicca per Corebook Dark)'
+          ? 'Tema attivo: Dark Mode (clicca per Light Mode)'
+          : 'Tema attivo: Light Mode (clicca per Dark Mode)'
       }
       onClick={toggleTheme}
       className={`inline-flex min-h-8 shrink-0 items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-semibold leading-none transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--pr-pokedex-gold)] ${
@@ -27,15 +27,16 @@ export function ThemeSwitch({ className = '' }: ThemeSwitchProps) {
           : 'border-[#d3d3ce] bg-[#f5f5f2] text-[#232323] hover:bg-white'
       } ${className}`}
     >
-      {isDark ? (
-        <Moon className="h-3.5 w-3.5 shrink-0 text-[#e8b13e]" aria-hidden="true" />
-      ) : (
-        <Sun className="h-3.5 w-3.5 shrink-0 text-[#b82525]" aria-hidden="true" />
-      )}
+      <Contrast
+        className={`h-3.5 w-3.5 shrink-0 transition-transform duration-200 ${
+          isDark ? 'rotate-180 text-[#e8b13e]' : 'text-[#b82525]'
+        }`}
+        aria-hidden="true"
+      />
       <span className="hidden sm:inline">
-        {isDark ? 'Corebook Dark' : 'Pagina Manuale'}
+        {isDark ? 'Dark Mode' : 'Light Mode'}
       </span>
-      <span className="sm:hidden">{isDark ? 'Scuro' : 'Chiaro'}</span>
+      <span className="sm:hidden">{isDark ? 'Dark' : 'Light'}</span>
     </button>
   );
 }
