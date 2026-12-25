@@ -420,7 +420,7 @@ export function MapEditorModal({
               )}
 
               {uploadError && (
-                <p className="rounded-lg border border-[var(--pr-accent-crimson)]/40 bg-[var(--pr-accent-crimson)]/10 px-2.5 py-1.5 text-[11px] font-semibold text-[var(--pr-accent-crimson)]">
+                <p className="rounded-lg border border-[var(--pr-accent-crimson)]/40 bg-[var(--pr-accent-crimson)]/10 px-2.5 py-1.5 text-[11px] font-semibold text-[var(--pr-accent-crimson-text)]">
                   {uploadError}
                 </p>
               )}
@@ -504,7 +504,7 @@ export function MapEditorModal({
         {submitError && (
           <p
             role="alert"
-            className="rounded-lg border border-[var(--pr-accent-crimson)]/40 bg-[var(--pr-accent-crimson)]/10 px-2.5 py-1.5 text-[11px] font-semibold text-[var(--pr-accent-crimson)]"
+            className="rounded-lg border border-[var(--pr-accent-crimson)]/40 bg-[var(--pr-accent-crimson)]/10 px-2.5 py-1.5 text-[11px] font-semibold text-[var(--pr-accent-crimson-text)]"
           >
             {submitError}
           </p>
@@ -530,7 +530,7 @@ export function MapEditorModal({
                   setSaving(false);
                 }
               }}
-              className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/12 px-3 text-xs font-bold text-[var(--pr-accent-crimson)] hover:bg-[var(--pr-accent-crimson)]/20 disabled:opacity-50"
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/12 px-3 text-xs font-bold text-[var(--pr-accent-crimson-text)] hover:bg-[var(--pr-accent-crimson)]/20 disabled:opacity-50"
             >
               <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Elimina Mappa</span>

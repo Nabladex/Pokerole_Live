@@ -70,7 +70,7 @@ export function MasterControlsTab({ ctx }: { ctx: MasterUiCtx }) {
             <button
               type="button"
               onClick={handleResetEncounterUnified}
-              className="rounded-lg border border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/15 px-3 py-1 text-xs font-bold text-[var(--pr-accent-crimson)] hover:bg-[var(--pr-accent-crimson)]/25"
+              className="rounded-lg border border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/15 px-3 py-1 text-xs font-bold text-[var(--pr-accent-crimson-text)] hover:bg-[var(--pr-accent-crimson)]/25"
             >
               Reset Arena
             </button>
@@ -88,7 +88,7 @@ export function MasterControlsTab({ ctx }: { ctx: MasterUiCtx }) {
                   key: 'dynamaxSpotActive',
                   label: 'Punto Dynamax attivo',
                   activeClass:
-                    'border-[var(--pr-accent-crimson)]/60 bg-[var(--pr-accent-crimson)]/20 text-[var(--pr-accent-crimson)]',
+                    'border-[var(--pr-accent-crimson)]/60 bg-[var(--pr-accent-crimson)]/20 text-[var(--pr-accent-crimson-text)]',
                 },
                 {
                   key: 'hideMoveEffectiveness',

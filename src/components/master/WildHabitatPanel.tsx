@@ -163,7 +163,7 @@ export function WildHabitatPanel({
                   );
                 });
               }}
-              className="inline-flex items-center gap-1.5 rounded-[var(--pr-radius-btn)] border border-[var(--pr-accent-crimson)]/45 bg-rose-500/15 px-3 py-1.5 text-xs font-bold text-[var(--pr-accent-crimson)] transition-colors hover:bg-rose-500/25 disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-[var(--pr-radius-btn)] border border-[var(--pr-accent-crimson)]/45 bg-rose-500/15 px-3 py-1.5 text-xs font-bold text-[var(--pr-accent-crimson-text)] transition-colors hover:bg-rose-500/25 disabled:opacity-50"
             >
               <PokeballIcon size={13} />
               <span>Aggiungi Orda agli Incontri</span>

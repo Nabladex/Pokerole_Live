@@ -203,7 +203,7 @@ export function EggsDaycareSubTab({ ctx, data }: EggsDaycareSubTabProps) {
                 className={`flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs ${
                   eggNotice.ok
                     ? 'border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-accent-emerald)]/12 text-[var(--pr-text)]'
-                    : 'border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/12 text-[var(--pr-accent-crimson)]'
+                    : 'border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/12 text-[var(--pr-accent-crimson-text)]'
                 }`}
               >
                 <span>{eggNotice.text}</span>
@@ -443,7 +443,7 @@ export function EggsDaycareSubTab({ ctx, data }: EggsDaycareSubTabProps) {
                             onClick={() => void handleRemoveEgg(egg)}
                             aria-label={`Rimuovi ${egg.label}`}
                             title="Rimuovi uovo"
-                            className="rounded p-1 text-[var(--pr-text-muted)] hover:bg-[var(--pr-accent-crimson)]/15 hover:text-[var(--pr-accent-crimson)] disabled:opacity-40"
+                            className="rounded p-1 text-[var(--pr-text-muted)] hover:bg-[var(--pr-accent-crimson)]/15 hover:text-[var(--pr-accent-crimson-text)] disabled:opacity-40"
                           >
                             <X className="h-3.5 w-3.5" aria-hidden="true" />
                           </button>
@@ -613,7 +613,7 @@ export function EggsDaycareSubTab({ ctx, data }: EggsDaycareSubTabProps) {
           </span>
           <span className="flex flex-wrap items-center gap-2 text-[11px] font-normal text-[var(--pr-text-muted)]">
             {injuredPokemonCount > 0 && (
-              <span className="inline-flex items-center gap-1 rounded border border-[var(--pr-accent-crimson)]/40 bg-[var(--pr-accent-crimson)]/12 px-1.5 py-0.5 font-semibold text-[var(--pr-accent-crimson)]">
+              <span className="inline-flex items-center gap-1 rounded border border-[var(--pr-accent-crimson)]/40 bg-[var(--pr-accent-crimson)]/12 px-1.5 py-0.5 font-semibold text-[var(--pr-accent-crimson-text)]">
                 <HpHeartIcon size={11} className="shrink-0" />
                 {injuredPokemonCount} ferit
                 {injuredPokemonCount === 1 ? 'o' : 'i'}

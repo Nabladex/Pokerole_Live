@@ -81,7 +81,7 @@ export function SquadraSubTab({ ctx, data }: SquadraSubTabProps) {
             />
             <PokeballIcon
               size={34}
-              className="mx-auto mb-3 text-[var(--pr-accent-crimson)] opacity-85"
+              className="mx-auto mb-3 text-[var(--pr-accent-crimson-text)] opacity-85"
             />
             <p className="text-sm text-[var(--pr-text-muted)]">
               {isPokedexAddLocked

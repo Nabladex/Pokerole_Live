@@ -56,6 +56,21 @@
   --pr-accent-sky: #0e6270;
   --pr-accent-violet: #7a398a;
 
+  /* Theme-Calibrated Accent Text Tokens (WCAG 2.2 AA+ on all light surfaces & tinted chips) */
+  --pr-accent-crimson-text: #8c1818;
+  --pr-accent-gold-text: #5c3b00;
+  --pr-accent-emerald-text: #124d2c;
+  --pr-accent-teal-text: #114c45;
+  --pr-accent-sky-text: #0a4d59;
+  --pr-accent-violet-text: #612b6e;
+
+  /* Theme-Aware Contest Category Foreground Text Tokens (WCAG 2.2 AA+ on light surfaces & tinted chips) */
+  --pr-contest-cool-text: #8a2c0c;
+  --pr-contest-beauty-text: #035388;
+  --pr-contest-cute-text: #9d174d;
+  --pr-contest-clever-text: #166534;
+  --pr-contest-tough-text: #991b1b;
+
   /* Move Categories */
   --pr-cat-physical: #d93620;
   --pr-cat-special: #43669e;
@@ -174,18 +189,33 @@
   --pr-social-olive: #87a348;
   --pr-skill-crimson: #c94248;
 
-  /* Corebook 3.0 Brand & Editorial Accents (WCAG 2.2 AA+ on all dark surfaces & with paired dark ink) */
-  --pr-accent-crimson: #f78686;
-  --pr-accent-crimson-hover: #fa9c9c;
+  /* Corebook 3.0 Brand & Editorial Accents (WCAG 2.2 AA+ with paired --pr-on-* ink; Pokédex crimson retains white ink) */
+  --pr-accent-crimson: #c93232;
+  --pr-accent-crimson-hover: #b52929;
   --pr-accent-gold: #e8b13e;
   --pr-accent-emerald: #4ad086;
   --pr-accent-teal: #47c7ba;
   --pr-accent-sky: #4ccbe0;
   --pr-accent-violet: #ce9ee6;
 
+  /* Theme-Calibrated Accent Text Tokens (WCAG 2.2 AA+ on all dark surfaces & tinted chips) */
+  --pr-accent-crimson-text: #ff9999;
+  --pr-accent-gold-text: #f5cb6e;
+  --pr-accent-emerald-text: #6de0a0;
+  --pr-accent-teal-text: #6bd9ce;
+  --pr-accent-sky-text: #74d9eb;
+  --pr-accent-violet-text: #dfb8f2;
+
+  /* Theme-Aware Contest Category Foreground Text Tokens (WCAG 2.2 AA+ on dark surfaces & tinted chips) */
+  --pr-contest-cool-text: #fdba74;
+  --pr-contest-beauty-text: #7dd3fc;
+  --pr-contest-cute-text: #f9a8d4;
+  --pr-contest-clever-text: #86efac;
+  --pr-contest-tough-text: #fca5a5;
+
   /* High-Contrast On-Accent Ink Tokens */
-  --pr-on-accent: #111110;
-  --pr-on-crimson: #1b0606;
+  --pr-on-accent: #ffffff;
+  --pr-on-crimson: #ffffff;
   --pr-on-gold: #1c1303;
   --pr-on-emerald: #062119;
   --pr-on-teal: #051f1d;

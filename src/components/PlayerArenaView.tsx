@@ -98,7 +98,7 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
             )}`}
           >
             <Swords
-              className={`h-4 w-4 shrink-0 ${panel === 'fight' ? 'text-[var(--pr-on-crimson)]' : 'text-[var(--pr-accent-crimson)]'}`}
+              className={`h-4 w-4 shrink-0 ${panel === 'fight' ? 'text-[var(--pr-on-crimson)]' : 'text-[var(--pr-accent-crimson-text)]'}`}
               aria-hidden="true"
             />
             LOTTA

@@ -71,7 +71,7 @@ export function SceneExtendedPanel({
                   activeExtendedCheck.status === 'succeeded'
                     ? 'bg-emerald-500/15 text-[var(--pr-accent-emerald)]'
                     : activeExtendedCheck.status === 'failed'
-                      ? 'bg-rose-500/15 text-[var(--pr-accent-crimson)]'
+                      ? 'bg-rose-500/15 text-[var(--pr-accent-crimson-text)]'
                       : 'bg-sky-500/15 text-[var(--pr-accent-sky)]'
                 }`}
               >
@@ -278,7 +278,7 @@ export function SceneExtendedPanel({
                       isActionBusy('ext-close')
                     }
                     onClick={() => void handleCloseExtendedCheck('failed')}
-                    className="rounded-lg border border-red-500/40 bg-red-500/15 px-3 py-1.5 text-xs font-bold text-[var(--pr-accent-crimson)] hover:bg-red-500/25 disabled:opacity-40"
+                    className="rounded-lg border border-red-500/40 bg-red-500/15 px-3 py-1.5 text-xs font-bold text-[var(--pr-accent-crimson-text)] hover:bg-red-500/25 disabled:opacity-40"
                   >
                     Segna Fallita
                   </button>

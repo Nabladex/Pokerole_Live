@@ -582,7 +582,7 @@ export function MasterPlayerInspectorDialog({
                       style={{
                         borderColor: 'color-mix(in oklab, var(--pr-accent-crimson) 45%, transparent)',
                         backgroundColor: 'color-mix(in oklab, var(--pr-accent-crimson) 12%, transparent)',
-                        color: 'var(--pr-accent-crimson)',
+                        color: 'var(--pr-accent-crimson-text)',
                       }}
                     >
                       <StatusIcon status={st.id} size={11} />
@@ -732,7 +732,7 @@ export function MasterPlayerInspectorDialog({
                     style={{
                       borderColor: 'color-mix(in oklab, var(--pr-accent-crimson) 45%, transparent)',
                       backgroundColor: 'color-mix(in oklab, var(--pr-accent-crimson) 12%, transparent)',
-                      color: 'var(--pr-accent-crimson)',
+                      color: 'var(--pr-accent-crimson-text)',
                     }}
                   >
                     −1
@@ -808,7 +808,7 @@ export function MasterPlayerInspectorDialog({
                     style={{
                       borderColor: 'color-mix(in oklab, var(--pr-accent-crimson) 45%, transparent)',
                       backgroundColor: 'color-mix(in oklab, var(--pr-accent-crimson) 12%, transparent)',
-                      color: 'var(--pr-accent-crimson)',
+                      color: 'var(--pr-accent-crimson-text)',
                     }}
                   >
                     −1
@@ -955,7 +955,7 @@ export function MasterPlayerInspectorDialog({
                           ? {
                               borderColor: 'var(--pr-accent-crimson)',
                               backgroundColor: 'color-mix(in oklab, var(--pr-accent-crimson) 18%, transparent)',
-                              color: 'var(--pr-accent-crimson)',
+                              color: 'var(--pr-accent-crimson-text)',
                             }
                           : {
                               borderColor: 'var(--pr-border-strong)',
@@ -1223,7 +1223,7 @@ export function MasterPlayerInspectorDialog({
                 : {
                     borderColor: 'color-mix(in oklab, var(--pr-accent-crimson) 35%, transparent)',
                     backgroundColor: 'color-mix(in oklab, var(--pr-accent-crimson) 14%, transparent)',
-                    color: 'var(--pr-accent-crimson)',
+                    color: 'var(--pr-accent-crimson-text)',
                   }
             }
           >
@@ -1386,7 +1386,7 @@ export function MasterPlayerInspectorDialog({
                             `Foto profilo/token di ${player.trainerName} rimossa.`,
                           )
                         }
-                        className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/10 px-2 text-[11px] font-bold text-[var(--pr-accent-crimson)] hover:bg-[var(--pr-accent-crimson)]/20 disabled:opacity-50"
+                        className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/10 px-2 text-[11px] font-bold text-[var(--pr-accent-crimson-text)] hover:bg-[var(--pr-accent-crimson)]/20 disabled:opacity-50"
                       >
                         <Trash2 className="h-3 w-3" aria-hidden="true" />
                         <span>Rimuovi</span>
@@ -1527,7 +1527,7 @@ export function MasterPlayerInspectorDialog({
                             ? {
                                 borderColor: 'color-mix(in oklab, var(--pr-accent-crimson) 45%, transparent)',
                                 backgroundColor: 'color-mix(in oklab, var(--pr-accent-crimson) 12%, transparent)',
-                                color: 'var(--pr-accent-crimson)',
+                                color: 'var(--pr-accent-crimson-text)',
                               }
                             : {
                                 borderColor: 'color-mix(in oklab, var(--pr-accent-emerald) 45%, transparent)',
@@ -1571,7 +1571,7 @@ export function MasterPlayerInspectorDialog({
                       style={{
                         borderColor: 'color-mix(in oklab, var(--pr-accent-crimson) 45%, transparent)',
                         backgroundColor: 'color-mix(in oklab, var(--pr-accent-crimson) 12%, transparent)',
-                        color: 'var(--pr-accent-crimson)',
+                        color: 'var(--pr-accent-crimson-text)',
                       }}
                     >
                       −1
@@ -1731,7 +1731,7 @@ export function MasterPlayerInspectorDialog({
                   {/* Fiocchi */}
                   <div className="space-y-2">
                     <div className="inline-flex items-center gap-1.5 text-xs font-bold text-[var(--pr-text)]">
-                      <span style={{ color: 'var(--pr-accent-crimson)' }}>
+                      <span style={{ color: 'var(--pr-accent-crimson-text)' }}>
                         <ContestRibbonIcon size={14} />
                       </span>
                       <span>Fiocchi ({ribbons.length})</span>
@@ -1745,7 +1745,7 @@ export function MasterPlayerInspectorDialog({
                             style={{
                               borderColor: 'color-mix(in oklab, var(--pr-accent-crimson) 42%, transparent)',
                               backgroundColor: 'color-mix(in oklab, var(--pr-accent-crimson) 12%, transparent)',
-                              color: 'var(--pr-accent-crimson)',
+                              color: 'var(--pr-accent-crimson-text)',
                             }}
                           >
                             <ContestRibbonIcon size={11} />
@@ -1800,7 +1800,7 @@ export function MasterPlayerInspectorDialog({
                         style={{
                           borderColor: 'color-mix(in oklab, var(--pr-accent-crimson) 45%, transparent)',
                           backgroundColor: 'color-mix(in oklab, var(--pr-accent-crimson) 14%, transparent)',
-                          color: 'var(--pr-accent-crimson)',
+                          color: 'var(--pr-accent-crimson-text)',
                         }}
                       >
                         <Plus className="h-3.5 w-3.5" aria-hidden="true" />
@@ -1860,7 +1860,7 @@ export function MasterPlayerInspectorDialog({
                                 className="rounded border p-1 transition-opacity hover:opacity-80 disabled:opacity-40"
                                 style={{
                                   borderColor: 'color-mix(in oklab, var(--pr-accent-crimson) 40%, transparent)',
-                                  color: 'var(--pr-accent-crimson)',
+                                  color: 'var(--pr-accent-crimson-text)',
                                 }}
                               >
                                 <Trash2 className="h-3 w-3" aria-hidden="true" />
@@ -1978,7 +1978,7 @@ export function MasterPlayerInspectorDialog({
                                 style={{
                                   borderColor: 'color-mix(in oklab, var(--pr-accent-crimson) 45%, transparent)',
                                   backgroundColor: 'color-mix(in oklab, var(--pr-accent-crimson) 12%, transparent)',
-                                  color: 'var(--pr-accent-crimson)',
+                                  color: 'var(--pr-accent-crimson-text)',
                                 }}
                               >
                                 −1
@@ -2018,7 +2018,7 @@ export function MasterPlayerInspectorDialog({
                                 className="rounded border p-1 transition-opacity hover:opacity-80 disabled:opacity-40"
                                 style={{
                                   borderColor: 'color-mix(in oklab, var(--pr-accent-crimson) 40%, transparent)',
-                                  color: 'var(--pr-accent-crimson)',
+                                  color: 'var(--pr-accent-crimson-text)',
                                 }}
                               >
                                 <Trash2 className="h-3 w-3" aria-hidden="true" />

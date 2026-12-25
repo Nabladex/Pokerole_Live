@@ -123,7 +123,7 @@ export function WildSavedPanel({
                       <div className="font-display truncate text-sm font-bold text-[var(--pr-text)]">
                         {wild.nickname}
                       </div>
-                      <p className="text-xs font-medium text-[var(--pr-accent-crimson)]">
+                      <p className="text-xs font-medium text-[var(--pr-accent-crimson-text)]">
                         Specie mancante nel Pokédex ({wild.speciesId}).
                       </p>
                     </div>
@@ -133,7 +133,7 @@ export function WildSavedPanel({
                         type="button"
                         onClick={() => handleDeleteWild(wild.instanceId)}
                         aria-label={`Elimina ${wild.nickname}`}
-                        className="inline-flex items-center gap-1 rounded-lg border border-red-500/40 bg-red-500/10 px-2.5 py-1 text-xs font-semibold text-[var(--pr-accent-crimson)] hover:bg-red-500/20"
+                        className="inline-flex items-center gap-1 rounded-lg border border-red-500/40 bg-red-500/10 px-2.5 py-1 text-xs font-semibold text-[var(--pr-accent-crimson-text)] hover:bg-red-500/20"
                       >
                         <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                         <span>Elimina</span>
@@ -197,7 +197,7 @@ export function WildSavedPanel({
                       <span className="font-mono-num inline-flex items-center gap-1 font-semibold text-[var(--pr-text)]">
                         <HpHeartIcon
                           size={12}
-                          className="text-[var(--pr-accent-crimson)]"
+                          className="text-[var(--pr-accent-crimson-text)]"
                         />
                         <span>
                           PS {wild.currentHp}/{stats.maxHp}
@@ -218,7 +218,7 @@ export function WildSavedPanel({
                           disabled={isActionBusy(`wild-del:${wild.instanceId}`)}
                           onClick={() => void handleDeleteWild(wild.instanceId)}
                           aria-label={`Elimina ${wild.nickname}`}
-                          className="pr-btn-secondary p-1 text-[var(--pr-text-muted)] hover:text-[var(--pr-accent-crimson)] disabled:opacity-50"
+                          className="pr-btn-secondary p-1 text-[var(--pr-text-muted)] hover:text-[var(--pr-accent-crimson-text)] disabled:opacity-50"
                         >
                           <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                         </button>

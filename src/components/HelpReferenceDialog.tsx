@@ -672,7 +672,7 @@ export function HelpReferenceDialog({
                   mainTab === 'guide'
                     ? {
                         backgroundColor: 'var(--pr-accent-gold)',
-                        color: '#111827',
+                        color: 'var(--pr-on-gold)',
                       }
                     : {
                         color: 'var(--pr-text-muted)',
@@ -866,7 +866,7 @@ export function HelpReferenceDialog({
                       guideRole === 'master'
                         ? {
                             backgroundColor: 'var(--pr-accent-gold)',
-                            color: '#111827',
+                            color: 'var(--pr-on-gold)',
                           }
                         : {
                             color: 'var(--pr-text-muted)',

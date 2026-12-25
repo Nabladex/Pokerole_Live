@@ -260,7 +260,7 @@ export function PlayersRewardsPanel({
                 }
                 className={`rounded-lg px-3 py-1.5 text-xs font-bold transition-colors disabled:opacity-40 ${
                   parsedGroupMoneyDelta < 0
-                    ? 'bg-red-500/20 text-[var(--pr-accent-crimson)] hover:bg-red-500/30'
+                    ? 'bg-red-500/20 text-[var(--pr-accent-crimson-text)] hover:bg-red-500/30'
                     : 'bg-amber-500 text-slate-950 hover:bg-amber-400'
                 }`}
               >
@@ -478,7 +478,7 @@ export function PlayersRewardsPanel({
                 type="button"
                 disabled={isActionBusy('award-ribbon')}
                 onClick={() => void handleAwardRibbon()}
-                className="shrink-0 rounded-lg bg-pink-500/25 px-3 py-1.5 text-xs font-bold text-[var(--pr-accent-crimson)] hover:bg-pink-500/35 disabled:opacity-50"
+                className="shrink-0 rounded-lg bg-pink-500/25 px-3 py-1.5 text-xs font-bold text-[var(--pr-accent-crimson-text)] hover:bg-pink-500/35 disabled:opacity-50"
               >
                 + Consegna Fiocco
               </button>

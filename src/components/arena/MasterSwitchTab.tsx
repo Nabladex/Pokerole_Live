@@ -82,7 +82,7 @@ export function MasterSwitchTab({ ctx }: { ctx: MasterUiCtx }) {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 className="font-display flex items-center gap-1.5 text-sm font-bold text-[var(--pr-text)]">
-                <PokeballIcon size={15} className="text-[var(--pr-accent-crimson)]" />
+                <PokeballIcon size={15} className="text-[var(--pr-accent-crimson-text)]" />
                 <span>Cambio Rapido &amp; Squadre Schierabili</span>
               </h2>
               <p className="text-[11px] text-[var(--pr-text-muted)]">
@@ -152,7 +152,7 @@ export function MasterSwitchTab({ ctx }: { ctx: MasterUiCtx }) {
                                 {formatCombatantDisplayName(liveMon, true)}
                               </span>
                               <span className="font-mono-num inline-flex items-center gap-0.5 text-[10px] text-[var(--pr-text-muted)]">
-                                <HpHeartIcon size={10} className="text-[var(--pr-accent-crimson)]" />
+                                <HpHeartIcon size={10} className="text-[var(--pr-accent-crimson-text)]" />
                                 {liveMon.currentHp} PS ·{' '}
                                 {RANK_CONFIGS[liveMon.rank].nameIt}
                               </span>
@@ -259,7 +259,7 @@ export function MasterSwitchTab({ ctx }: { ctx: MasterUiCtx }) {
                             {formatCombatantDisplayName(mon)}
                           </span>
                           <span className="font-mono-num inline-flex items-center gap-0.5 text-[10px] text-[var(--pr-text-muted)]">
-                            <HpHeartIcon size={10} className="text-[var(--pr-accent-crimson)]" />
+                            <HpHeartIcon size={10} className="text-[var(--pr-accent-crimson-text)]" />
                             {mon.currentHp} PS
                           </span>
                           {mon.statuses.slice(0, 2).map((st) => (
@@ -513,7 +513,7 @@ export function MasterSwitchTab({ ctx }: { ctx: MasterUiCtx }) {
                     else setAddFoeRefId('');
                   }}
                   disabled={foeBenchCandidates.length === 0}
-                  className="rounded-lg border border-[var(--pr-accent-crimson)]/40 bg-[var(--pr-surface-inset)] px-2 py-1 text-[11px] font-semibold text-[var(--pr-accent-crimson)] disabled:opacity-45"
+                  className="rounded-lg border border-[var(--pr-accent-crimson)]/40 bg-[var(--pr-surface-inset)] px-2 py-1 text-[11px] font-semibold text-[var(--pr-accent-crimson-text)] disabled:opacity-45"
                 >
                   <option value="">
                     + Avversario / Orda ({battleSides.foeSideIds.length}/5)
@@ -547,7 +547,7 @@ export function MasterSwitchTab({ ctx }: { ctx: MasterUiCtx }) {
                   title: 'Lato Avversari / Orda',
                   ids: battleSides.foeSideIds,
                   borderClass: 'border-[var(--pr-accent-crimson)]/30',
-                  headerClass: 'text-[var(--pr-accent-crimson)]',
+                  headerClass: 'text-[var(--pr-accent-crimson-text)]',
                 },
               ] as const
             ).map((column) => (
@@ -621,7 +621,7 @@ export function MasterSwitchTab({ ctx }: { ctx: MasterUiCtx }) {
                                 </div>
                                 <div className="flex flex-wrap items-center gap-1 text-[10px] text-[var(--pr-text-muted)]">
                                   <span className="font-mono-num inline-flex items-center gap-0.5">
-                                    <HpHeartIcon size={10} className="text-[var(--pr-accent-crimson)]" />
+                                    <HpHeartIcon size={10} className="text-[var(--pr-accent-crimson-text)]" />
                                     {mon.currentHp}/{maxHp} PS
                                   </span>
                                   {mon.statuses.slice(0, 2).map((st) => (
@@ -679,7 +679,7 @@ export function MasterSwitchTab({ ctx }: { ctx: MasterUiCtx }) {
                           {/* Badge stati/abilità 2v2 */}
                           <div className="flex flex-wrap gap-1">
                             {isKo && (
-                              <span className="rounded bg-[var(--pr-accent-crimson)]/25 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-crimson)]">
+                              <span className="rounded bg-[var(--pr-accent-crimson)]/25 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-crimson-text)]">
                                 💀 KO
                               </span>
                             )}

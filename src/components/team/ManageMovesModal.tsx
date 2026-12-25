@@ -140,7 +140,7 @@ export function ManageMovesModal({ ctx, data }: ManageMovesModalProps) {
             {detailsError && (
               <div
                 role="alert"
-                className="flex items-center justify-between gap-2 rounded-lg border border-[var(--pr-accent-crimson)]/45 bg-rose-500/10 px-3 py-2 text-xs text-[var(--pr-accent-crimson)]"
+                className="flex items-center justify-between gap-2 rounded-lg border border-[var(--pr-accent-crimson)]/45 bg-rose-500/10 px-3 py-2 text-xs text-[var(--pr-accent-crimson-text)]"
               >
                 <span>{detailsError}</span>
                 <button
@@ -567,7 +567,7 @@ export function ManageMovesModal({ ctx, data }: ManageMovesModalProps) {
             )}
 
             {overcomeError && (
-              <p className="rounded-lg border border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/12 px-3 py-2 text-xs text-[var(--pr-accent-crimson)]">
+              <p className="rounded-lg border border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/12 px-3 py-2 text-xs text-[var(--pr-accent-crimson-text)]">
                 {overcomeError}
               </p>
             )}

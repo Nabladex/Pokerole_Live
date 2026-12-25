@@ -161,7 +161,7 @@ function ItemCategoryBadgeIcon({
       return (
         <PokeballIcon
           size={size}
-          className="shrink-0 text-[var(--pr-accent-crimson)]"
+          className="shrink-0 text-[var(--pr-accent-crimson-text)]"
         />
       );
     case 'healing':
@@ -773,7 +773,7 @@ export function ShopBagDialog({
             <button
               type="submit"
               disabled={trainer.money < expenseAmount || expenseAmount <= 0}
-              className="rounded-lg bg-[var(--pr-accent-gold)] px-3 py-1.5 text-xs font-bold text-slate-950 transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
+              className="rounded-lg bg-[var(--pr-accent-gold)] px-3 py-1.5 text-xs font-bold text-[var(--pr-on-gold)] transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
             >
               Paga ₽{expenseAmount}
             </button>
@@ -925,7 +925,7 @@ export function ShopBagDialog({
                 onClick={() => setCategory(c.id)}
                 className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors ${
                   active
-                    ? 'bg-[var(--pr-accent-gold)] text-slate-950 shadow-sm'
+                    ? 'bg-[var(--pr-accent-gold)] text-[var(--pr-on-gold)] shadow-sm'
                     : 'border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]'
                 }`}
               >
@@ -942,7 +942,7 @@ export function ShopBagDialog({
             className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs font-semibold ${
               notice.ok
                 ? 'border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-accent-emerald)]/15 text-[var(--pr-accent-emerald)]'
-                : 'border-[var(--pr-accent-crimson)]/50 bg-[var(--pr-accent-crimson)]/15 text-[var(--pr-accent-crimson)]'
+                : 'border-[var(--pr-accent-crimson)]/50 bg-[var(--pr-accent-crimson)]/15 text-[var(--pr-accent-crimson-text)]'
             }`}
           >
             <span>{notice.text}</span>
@@ -1322,7 +1322,7 @@ export function ShopBagDialog({
                           className={`font-mono-num shrink-0 rounded-md border px-2 py-0.5 text-[11px] font-bold ${
                             moneyOk
                               ? 'border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-accent-emerald)]/15 text-[var(--pr-accent-emerald)]'
-                              : 'border-[var(--pr-accent-crimson)]/50 bg-[var(--pr-accent-crimson)]/15 text-[var(--pr-accent-crimson)]'
+                              : 'border-[var(--pr-accent-crimson)]/50 bg-[var(--pr-accent-crimson)]/15 text-[var(--pr-accent-crimson-text)]'
                           }`}
                         >
                           ₽{recipe.pokedollarCost}
@@ -1346,7 +1346,7 @@ export function ShopBagDialog({
                                 className={`rounded-md border px-2 py-0.5 text-[10px] font-semibold ${
                                   ok
                                     ? 'border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-accent-emerald)]/12 text-[var(--pr-accent-emerald)]'
-                                    : 'border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/12 text-[var(--pr-accent-crimson)]'
+                                    : 'border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/12 text-[var(--pr-accent-crimson-text)]'
                                 }`}
                               >
                                 {ingName}: {have}/{ing.quantity}

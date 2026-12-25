@@ -330,7 +330,7 @@ export function MapSidebar({
                     : ''}
                 </p>
                 {avatarError && avatarError.tokenId === selectedToken.id && (
-                  <p className="mt-1 text-[11px] font-semibold text-[var(--pr-accent-crimson)]">
+                  <p className="mt-1 text-[11px] font-semibold text-[var(--pr-accent-crimson-text)]">
                     {avatarError.message}
                   </p>
                 )}
@@ -757,7 +757,7 @@ export function MapSidebar({
                 <button
                   type="button"
                   onClick={() => onDeleteToken(selectedToken.id)}
-                  className="inline-flex min-h-8 items-center justify-center gap-1 rounded-lg border border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/12 px-2.5 text-[11px] font-bold text-[var(--pr-accent-crimson)] hover:bg-[var(--pr-accent-crimson)]/20"
+                  className="inline-flex min-h-8 items-center justify-center gap-1 rounded-lg border border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/12 px-2.5 text-[11px] font-bold text-[var(--pr-accent-crimson-text)] hover:bg-[var(--pr-accent-crimson)]/20"
                 >
                   <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>Rimuovi</span>

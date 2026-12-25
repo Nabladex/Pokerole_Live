@@ -104,10 +104,10 @@ export function ArenaMasterBanners({ ctx }: { ctx: MasterUiCtx }) {
           multiKoQueue.some((slot) => slot.candidateRefIds.length > 0))) && (
         <section
           aria-label="Subentro Multi-KO"
-          className="space-y-3 rounded-2xl border border-[var(--pr-accent-crimson)]/55 bg-[var(--pr-accent-crimson)]/15 p-4 text-xs text-[var(--pr-accent-crimson)] shadow-sm"
+          className="space-y-3 rounded-2xl border border-[var(--pr-accent-crimson)]/55 bg-[var(--pr-accent-crimson)]/15 p-4 text-xs text-[var(--pr-accent-crimson-text)] shadow-sm"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="font-bold text-[var(--pr-accent-crimson)]">
+            <div className="font-bold text-[var(--pr-accent-crimson-text)]">
               🔄 Subentro Multi-KO ({multiKoQueue.length} Pokémon a 0 PS)
             </div>
             <button
@@ -151,12 +151,12 @@ export function ArenaMasterBanners({ ctx }: { ctx: MasterUiCtx }) {
                       className={`rounded px-1.5 py-0.5 text-[10px] font-bold uppercase ${
                         slot.side === 'ally'
                           ? 'bg-[var(--pr-accent-sky)]/20 text-[var(--pr-accent-sky)]'
-                          : 'bg-[var(--pr-accent-crimson)]/20 text-[var(--pr-accent-crimson)]'
+                          : 'bg-[var(--pr-accent-crimson)]/20 text-[var(--pr-accent-crimson-text)]'
                       }`}
                     >
                       {slot.side === 'ally' ? 'Alleato' : 'Avversario'}
                     </span>
-                    <span className="font-semibold text-[var(--pr-accent-crimson)]">
+                    <span className="font-semibold text-[var(--pr-accent-crimson-text)]">
                       💀 {slot.koName}
                     </span>
                   </div>
@@ -202,10 +202,10 @@ export function ArenaMasterBanners({ ctx }: { ctx: MasterUiCtx }) {
       {koNpcPrompt && (
         <section
           aria-label="Cambio 1-clic squadra PNG"
-          className="space-y-2.5 rounded-2xl border border-[var(--pr-accent-crimson)]/55 bg-[var(--pr-accent-crimson)]/15 p-4 text-xs text-[var(--pr-accent-crimson)] shadow-sm"
+          className="space-y-2.5 rounded-2xl border border-[var(--pr-accent-crimson)]/55 bg-[var(--pr-accent-crimson)]/15 p-4 text-xs text-[var(--pr-accent-crimson-text)] shadow-sm"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="font-bold text-[var(--pr-accent-crimson)]">
+            <div className="font-bold text-[var(--pr-accent-crimson-text)]">
               🔴 {koNpcPrompt.koPokemon.nickname} di{' '}
               {koNpcPrompt.npcTrainer.name} è KO! Manda il prossimo (
               {koNpcPrompt.aliveMembers.length}/{koNpcPrompt.totalCount}{' '}

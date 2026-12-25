@@ -368,7 +368,7 @@ export function MasterTab({ data }: MasterTabProps) {
         >
           <div className="flex min-w-0 flex-wrap items-center gap-2.5">
             <span
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-surface)] text-[var(--pr-accent-crimson)]"
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-surface)] text-[var(--pr-accent-crimson-text)]"
               aria-hidden="true"
             >
               <RankIcon rank="ace" size={20} />
@@ -390,7 +390,7 @@ export function MasterTab({ data }: MasterTabProps) {
           <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-3 py-1 font-sans text-xs font-semibold text-[var(--pr-text)]">
             <span>{openAccordions.npc ? 'Chiudi' : 'Apri'}</span>
             <ChevronDown
-              className={`h-4 w-4 text-[var(--pr-accent-crimson)] transition-transform duration-200 ${
+              className={`h-4 w-4 text-[var(--pr-accent-crimson-text)] transition-transform duration-200 ${
                 openAccordions.npc ? 'rotate-180' : ''
               }`}
               aria-hidden="true"

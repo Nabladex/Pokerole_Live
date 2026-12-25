@@ -105,7 +105,7 @@ export const MASTER_BANNER_TONE_STYLES: MasterBannerToneStylesMap = {
       'border-[var(--pr-accent-crimson)]/60 bg-[var(--pr-accent-crimson)]/12',
     dot: 'bg-[var(--pr-accent-crimson)] animate-pulse',
     badge:
-      'border-[var(--pr-accent-crimson)]/50 bg-[var(--pr-accent-crimson)]/20 text-[var(--pr-accent-crimson)]',
+      'border-[var(--pr-accent-crimson)]/50 bg-[var(--pr-accent-crimson)]/20 text-[var(--pr-accent-crimson-text)]',
   },
   waiting: {
     container:
@@ -126,7 +126,7 @@ export const MASTER_BANNER_TONE_STYLES: MasterBannerToneStylesMap = {
       'border-[var(--pr-accent-crimson)]/55 bg-[var(--pr-accent-crimson)]/12',
     dot: 'bg-[var(--pr-accent-crimson)]',
     badge:
-      'border-[var(--pr-accent-crimson)]/50 bg-[var(--pr-accent-crimson)]/20 text-[var(--pr-accent-crimson)]',
+      'border-[var(--pr-accent-crimson)]/50 bg-[var(--pr-accent-crimson)]/20 text-[var(--pr-accent-crimson-text)]',
   },
   round_end: {
     container:

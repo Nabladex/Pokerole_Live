@@ -88,7 +88,7 @@ export function ToolkitBackupPanel({
                 className={`rounded-lg border px-3 py-2 text-xs font-semibold ${
                   snapshotStatusMsg.kind === 'ok'
                     ? 'border-[var(--pr-accent-emerald)]/45 bg-emerald-500/15 text-[var(--pr-accent-emerald)]'
-                    : 'border-[var(--pr-accent-crimson)]/45 bg-rose-500/15 text-[var(--pr-accent-crimson)]'
+                    : 'border-[var(--pr-accent-crimson)]/45 bg-rose-500/15 text-[var(--pr-accent-crimson-text)]'
                 }`}
               >
                 {snapshotStatusMsg.text}

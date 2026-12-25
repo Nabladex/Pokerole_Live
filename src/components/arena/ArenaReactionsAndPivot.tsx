@@ -189,7 +189,7 @@ export function ArenaReactionsAndPivot({ ctx }: { ctx: MasterUiCtx }) {
                     >
                       <div className="flex flex-wrap items-center gap-2">
                         {isPending && perm.isPrimaryResponder ? (
-                          <span className="font-bold text-[var(--pr-accent-crimson)]">
+                          <span className="font-bold text-[var(--pr-accent-crimson-text)]">
                             🛡️ TOCCA A TE (Master)! Reagisci per{' '}
                             <span className="text-[var(--pr-text)]">
                               {pr.defenderName}
@@ -378,11 +378,11 @@ export function ArenaReactionsAndPivot({ ctx }: { ctx: MasterUiCtx }) {
                 <>
                   <div className="flex items-center gap-2 font-semibold">
                     <Shield
-                      className="h-4 w-4 shrink-0 text-[var(--pr-accent-crimson)]"
+                      className="h-4 w-4 shrink-0 text-[var(--pr-accent-crimson-text)]"
                       aria-hidden="true"
                     />
                     <span>
-                      <strong className="text-[var(--pr-accent-crimson)]">
+                      <strong className="text-[var(--pr-accent-crimson-text)]">
                         🛡️ TOCCA A TE (Master)! Reagisci per{' '}
                         {pending.defenderName}
                       </strong>{' '}

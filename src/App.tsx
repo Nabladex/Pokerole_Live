@@ -88,7 +88,7 @@ function ViewFallback() {
     <div className="pr-card flex min-h-[30dvh] flex-col items-center justify-center gap-2.5 py-10 text-[var(--pr-text-muted)]">
       <PokeballIcon
         size={28}
-        className="animate-pulse text-[var(--pr-accent-crimson)]"
+        className="animate-pulse text-[var(--pr-accent-crimson-text)]"
       />
       <span className="text-xs font-medium">Caricamento vista...</span>
     </div>
@@ -191,7 +191,7 @@ export class AppErrorBoundary extends Component<
             data-testid="app-error-boundary-fallback"
             className="pr-card mx-auto my-8 max-w-xl p-6 text-sm text-[var(--pr-text)]"
           >
-            <div className="flex items-center gap-2 font-bold text-[var(--pr-accent-crimson)]">
+            <div className="flex items-center gap-2 font-bold text-[var(--pr-accent-crimson-text)]">
               <AlertCircle className="h-5 w-5 shrink-0" aria-hidden="true" />
               <span>Si è verificato un errore imprevisto</span>
             </div>
@@ -225,7 +225,7 @@ export class AppErrorBoundary extends Component<
               </p>
             )}
             {this.state.backupStatus === 'error' && (
-              <p className="mt-2 text-xs font-semibold text-[var(--pr-accent-crimson)]">
+              <p className="mt-2 text-xs font-semibold text-[var(--pr-accent-crimson-text)]">
                 Impossibile esportare il backup JSON automaticamente dal
                 browser.
               </p>
@@ -259,7 +259,7 @@ export class AppErrorBoundary extends Component<
                 <button
                   type="button"
                   onClick={this.handleResetDefaults}
-                  className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-bold text-[var(--pr-accent-crimson)] transition-colors hover:bg-[var(--pr-surface-hover)]"
+                  className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-bold text-[var(--pr-accent-crimson-text)] transition-colors hover:bg-[var(--pr-surface-hover)]"
                   style={{
                     borderColor:
                       'color-mix(in oklab, var(--pr-accent-crimson) 48%, var(--pr-border))',
@@ -702,7 +702,7 @@ function MasterItemRestDialog({
               type="button"
               disabled={busy}
               onClick={() => void handleApplyRest()}
-              className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl px-4 text-sm font-extrabold text-white transition-opacity hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-50"
+              className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl px-4 text-sm font-extrabold text-[var(--pr-on-emerald)] transition-opacity hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-50"
               style={{ backgroundColor: 'var(--pr-accent-emerald)' }}
             >
               <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
@@ -830,7 +830,7 @@ function MasterItemRestDialog({
                     (isLiveNonMaster && ownedQty <= 0)
                   }
                   onClick={() => void handleApplyItem()}
-                  className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl px-4 text-sm font-extrabold text-white transition-opacity hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-40"
+                  className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl px-4 text-sm font-extrabold text-[var(--pr-on-emerald)] transition-opacity hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-40"
                   style={{ backgroundColor: 'var(--pr-accent-emerald)' }}
                 >
                   <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
@@ -1191,7 +1191,7 @@ function AppShell() {
     <div className="pr-app-shell flex flex-col overflow-x-clip">
       <a
         href="#main-content"
-        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-[var(--pr-accent-gold)] focus:px-3 focus:py-2 focus:text-sm focus:font-bold focus:text-slate-950"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-[var(--pr-accent-gold)] focus:px-3 focus:py-2 focus:text-sm focus:font-bold focus:text-[var(--pr-on-gold)]"
       >
         Vai al contenuto principale
       </a>
@@ -1214,7 +1214,7 @@ function AppShell() {
           <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2">
             <div className="flex min-w-0 items-start gap-2">
               <AlertTriangle
-                className="mt-0.5 h-4 w-4 shrink-0 text-[var(--pr-accent-crimson)]"
+                className="mt-0.5 h-4 w-4 shrink-0 text-[var(--pr-accent-crimson-text)]"
                 aria-hidden="true"
               />
               <span className="font-medium">{storageWarning.messageIt}</span>
@@ -1276,7 +1276,7 @@ function AppShell() {
                 setDismissedRequestId(null);
                 openRequestUi(activeMasterRequest);
               }}
-              className="min-h-8 shrink-0 rounded-lg px-3 py-1 text-xs font-extrabold text-slate-950 transition-opacity hover:opacity-90"
+              className="min-h-8 shrink-0 rounded-lg px-3 py-1 text-xs font-extrabold text-[var(--pr-on-gold)] transition-opacity hover:opacity-90"
               style={{ backgroundColor: 'var(--pr-accent-gold)' }}
             >
               Riapri
@@ -1302,7 +1302,7 @@ function AppShell() {
           <div className="flex min-h-[40dvh] flex-col items-center justify-center gap-3 text-[var(--pr-text-muted)]">
             <PokeballIcon
               size={34}
-              className="animate-pulse text-[var(--pr-accent-crimson)]"
+              className="animate-pulse text-[var(--pr-accent-crimson-text)]"
             />
             <p className="text-sm font-medium">
               Caricamento dati ufficiali Pokérole 3.0...
@@ -1321,7 +1321,7 @@ function AppShell() {
                 'color-mix(in oklab, var(--pr-accent-crimson) 12%, var(--pr-surface))',
             }}
           >
-            <div className="flex items-center gap-2 font-bold text-[var(--pr-accent-crimson)]">
+            <div className="flex items-center gap-2 font-bold text-[var(--pr-accent-crimson-text)]">
               <AlertCircle className="h-5 w-5 shrink-0" aria-hidden="true" />
               <span>Errore nel caricamento del database Pokérole</span>
             </div>
@@ -1454,7 +1454,7 @@ function AppShell() {
                                     : {
                                         backgroundColor:
                                           'color-mix(in oklab, var(--pr-accent-crimson) 20%, transparent)',
-                                        color: 'var(--pr-accent-crimson)',
+                                        color: 'var(--pr-accent-crimson-text)',
                                       }
                               }
                             >
@@ -1525,7 +1525,7 @@ function AppShell() {
                                 setExtendedDialogToken((t) => t + 1);
                                 setExtendedDialogOpen(true);
                               }}
-                              className="inline-flex min-h-8 items-center gap-1.5 rounded-lg px-3 py-1 text-xs font-extrabold text-slate-950 transition-opacity hover:opacity-90"
+                              className="inline-flex min-h-8 items-center gap-1.5 rounded-lg px-3 py-1 text-xs font-extrabold text-[var(--pr-on-gold)] transition-opacity hover:opacity-90"
                               style={{ backgroundColor: 'var(--pr-accent-gold)' }}
                             >
                               <Dices className="h-3.5 w-3.5" aria-hidden="true" />
@@ -1564,7 +1564,7 @@ function AppShell() {
                                         : closeLocalExtendedCheck(),
                                     );
                                   }}
-                                  className="inline-flex min-h-8 items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-bold text-[var(--pr-accent-crimson)] transition-colors hover:bg-[var(--pr-surface-hover)] disabled:cursor-not-allowed disabled:opacity-50"
+                                  className="inline-flex min-h-8 items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-bold text-[var(--pr-accent-crimson-text)] transition-colors hover:bg-[var(--pr-surface-hover)] disabled:cursor-not-allowed disabled:opacity-50"
                                   style={{
                                     borderColor:
                                       'color-mix(in oklab, var(--pr-accent-crimson) 45%, var(--pr-border))',

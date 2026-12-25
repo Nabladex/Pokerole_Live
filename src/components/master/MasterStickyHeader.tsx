@@ -210,7 +210,7 @@ export function MasterStickyHeader({
           <span className="flex items-center gap-2">
             {masterToast.kind === 'error' ? (
               <AlertCircle
-                className="h-4 w-4 shrink-0 text-[var(--pr-accent-crimson)]"
+                className="h-4 w-4 shrink-0 text-[var(--pr-accent-crimson-text)]"
                 aria-hidden="true"
               />
             ) : (

@@ -437,7 +437,7 @@ export function MasterActionsTab({ ctx }: { ctx: MasterUiCtx }) {
                   className={`space-y-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] ${
                     lastWildEscapeResult.escaped
                       ? 'border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-accent-emerald)]/15 text-[var(--pr-accent-emerald)]'
-                      : 'border-[var(--pr-accent-crimson)]/40 bg-[var(--pr-accent-crimson)]/10 text-[var(--pr-accent-crimson)]'
+                      : 'border-[var(--pr-accent-crimson)]/40 bg-[var(--pr-accent-crimson)]/10 text-[var(--pr-accent-crimson-text)]'
                   }`}
                 >
                   <div>{lastWildEscapeResult.summaryText}</div>
@@ -558,7 +558,7 @@ export function MasterActionsTab({ ctx }: { ctx: MasterUiCtx }) {
           >
             <div className="flex items-center justify-between gap-2">
               <h2 className="font-display flex items-center gap-2 text-lg font-bold text-[var(--pr-text)]">
-                <PokeballIcon size={20} className="text-[var(--pr-accent-crimson)]" />
+                <PokeballIcon size={20} className="text-[var(--pr-accent-crimson-text)]" />
                 <span>Tenta Cattura</span>
               </h2>
               <RankBadge rank={defender.rank} />
@@ -591,7 +591,7 @@ export function MasterActionsTab({ ctx }: { ctx: MasterUiCtx }) {
                     </span>
                   </div>
                   {captureParams.faintedPenalty && (
-                    <div className="flex items-center gap-1.5 rounded bg-[var(--pr-accent-crimson)]/15 px-2 py-1 text-[var(--pr-accent-crimson)]">
+                    <div className="flex items-center gap-1.5 rounded bg-[var(--pr-accent-crimson)]/15 px-2 py-1 text-[var(--pr-accent-crimson-text)]">
                       <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                       <span>
                         Bersaglio KO: tutti i bonus persi e Felicità/Lealtà 0 alla

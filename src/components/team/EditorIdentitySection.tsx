@@ -41,7 +41,7 @@ export function EditorIdentitySection({ ctx, data, selectedPokemon, selectedSpec
                 <span>1. Identità, PS/PV, Natura &amp; Strumento Tenuto</span>
                 <span className="font-mono-num inline-flex items-center gap-2 rounded-md border border-[var(--pr-border)] bg-[var(--pr-surface)] px-2 py-0.5 text-[11px] font-semibold text-[var(--pr-text-muted)]">
                   <span className="inline-flex items-center gap-1">
-                    <HpHeartIcon size={11} className="text-[var(--pr-accent-crimson)]" />
+                    <HpHeartIcon size={11} className="text-[var(--pr-accent-crimson-text)]" />
                     {selectedPokemon.currentHp}/{derived.maxHp}
                   </span>
                   <span>·</span>
@@ -124,7 +124,7 @@ export function EditorIdentitySection({ ctx, data, selectedPokemon, selectedSpec
             <div className="rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface)] p-3.5">
               <div className="flex items-center justify-between gap-2">
                 <span className="flex items-center gap-1.5 text-xs font-semibold text-[var(--pr-text-muted)]">
-                  <HpHeartIcon size={14} className="shrink-0 text-[var(--pr-accent-crimson)]" />
+                  <HpHeartIcon size={14} className="shrink-0 text-[var(--pr-accent-crimson-text)]" />
                   <span>Punti Salute (PS)</span>
                 </span>
                 <span className="flex items-center gap-1.5">

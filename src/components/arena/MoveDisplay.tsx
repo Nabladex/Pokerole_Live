@@ -104,7 +104,7 @@ function getMechanicalTraitPills(move: MoveData): Array<{
       key: 'lowAccuracy',
       label: `Prec −${move.lowAccuracy}`,
       className:
-        'font-mono-num rounded border border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/12 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-crimson)]',
+        'font-mono-num rounded border border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/12 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-crimson-text)]',
     });
   }
   if (move.highCritical) {
@@ -182,7 +182,7 @@ function getMechanicalTraitPills(move: MoveData): Array<{
       key: 'lethal',
       label: 'Letale',
       className:
-        'rounded border border-[var(--pr-accent-crimson)]/50 bg-[var(--pr-accent-crimson)]/14 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-crimson)]',
+        'rounded border border-[var(--pr-accent-crimson)]/50 bg-[var(--pr-accent-crimson)]/14 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-crimson-text)]',
     });
   }
 

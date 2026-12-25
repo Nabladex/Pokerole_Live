@@ -64,7 +64,7 @@ export function PcBoxSubTab({ ctx, data }: PcBoxSubTabProps) {
               className={`flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs ${
                 pcBoxNotice.ok
                   ? 'border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-accent-emerald)]/12 text-[var(--pr-text)]'
-                  : 'border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/12 text-[var(--pr-accent-crimson)]'
+                  : 'border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/12 text-[var(--pr-accent-crimson-text)]'
               }`}
             >
               <span>{pcBoxNotice.text}</span>
@@ -140,7 +140,7 @@ export function PcBoxSubTab({ ctx, data }: PcBoxSubTabProps) {
                               />
                             ))}
                             {pkmn.canGigamax && (
-                              <span className="inline-flex items-center rounded border border-[var(--pr-accent-crimson)]/50 bg-[var(--pr-accent-crimson)]/15 px-1 py-0.5 text-[10px] font-extrabold tracking-wider text-[var(--pr-accent-crimson)]">
+                              <span className="inline-flex items-center rounded border border-[var(--pr-accent-crimson)]/50 bg-[var(--pr-accent-crimson)]/15 px-1 py-0.5 text-[10px] font-extrabold tracking-wider text-[var(--pr-accent-crimson-text)]">
                                 G-MAX
                               </span>
                             )}
@@ -148,7 +148,7 @@ export function PcBoxSubTab({ ctx, data }: PcBoxSubTabProps) {
                         </div>
                       </div>
                       <span className="font-mono-num inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-[var(--pr-text-muted)]">
-                        <HpHeartIcon size={11} className="shrink-0 text-[var(--pr-accent-crimson)]" />
+                        <HpHeartIcon size={11} className="shrink-0 text-[var(--pr-accent-crimson-text)]" />
                         {pkmn.currentHp}
                         {boxStats ? `/${boxStats.maxHp}` : ''}
                       </span>
@@ -195,7 +195,7 @@ export function PcBoxSubTab({ ctx, data }: PcBoxSubTabProps) {
                       </div>
                     ) : isConfirmingRelease ? (
                       <div className="flex flex-wrap items-center justify-between gap-1.5 rounded-lg border border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/12 px-2.5 py-1.5">
-                        <span className="text-[11px] font-semibold text-[var(--pr-accent-crimson)]">
+                        <span className="text-[11px] font-semibold text-[var(--pr-accent-crimson-text)]">
                           Rilasciare {pkmn.nickname}?
                         </span>
                         <div className="flex items-center gap-1.5">
@@ -262,7 +262,7 @@ export function PcBoxSubTab({ ctx, data }: PcBoxSubTabProps) {
                             setConfirmReleaseBoxId(pkmn.instanceId);
                           }}
                           aria-label={`Rilascia ${pkmn.nickname} dal Box`}
-                          className="pr-btn-secondary min-h-10 px-2.5 py-1.5 text-xs hover:border-[var(--pr-accent-crimson)]/60 hover:text-[var(--pr-accent-crimson)]"
+                          className="pr-btn-secondary min-h-10 px-2.5 py-1.5 text-xs hover:border-[var(--pr-accent-crimson)]/60 hover:text-[var(--pr-accent-crimson-text)]"
                         >
                           <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                           <span>Rilascia</span>

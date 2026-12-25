@@ -169,7 +169,7 @@ export function TeamTab({ data }: TeamTabProps) {
           {(injuredPokemonCount > 0 || readyEggsCount > 0) && (
             <div className="flex flex-wrap items-center gap-2">
               {injuredPokemonCount > 0 && (
-                <span className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--pr-accent-crimson)]/40 bg-[var(--pr-accent-crimson)]/12 px-2.5 py-1 text-xs font-medium text-[var(--pr-accent-crimson)]">
+                <span className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--pr-accent-crimson)]/40 bg-[var(--pr-accent-crimson)]/12 px-2.5 py-1 text-xs font-medium text-[var(--pr-accent-crimson-text)]">
                   <HpHeartIcon size={13} className="shrink-0" />
                   <span>
                     {injuredPokemonCount} Pokémon ferit
@@ -203,7 +203,7 @@ export function TeamTab({ data }: TeamTabProps) {
               className={`flex items-center justify-between gap-2 rounded-xl border px-3.5 py-2 text-xs ${
                 centerNotice.ok
                   ? 'border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-accent-emerald)]/12 text-[var(--pr-text)]'
-                  : 'border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/12 text-[var(--pr-accent-crimson)]'
+                  : 'border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/12 text-[var(--pr-accent-crimson-text)]'
               }`}
             >
               <span>{centerNotice.text}</span>
@@ -302,7 +302,7 @@ export function TeamTab({ data }: TeamTabProps) {
           onKeyDown={(e) => handleSubTabKeyDown(e, 'uova')}
           className={`inline-flex shrink-0 items-center gap-2 rounded-full border px-3.5 py-2 text-xs font-semibold transition-colors ${
             effectiveSubTab === 'uova'
-              ? 'border-[var(--pr-accent-gold)] bg-[var(--pr-accent-gold)] text-slate-950'
+              ? 'border-[var(--pr-accent-gold)] bg-[var(--pr-accent-gold)] text-[var(--pr-on-gold)]'
               : 'border-[var(--pr-border)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]'
           }`}
         >

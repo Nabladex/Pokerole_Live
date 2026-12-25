@@ -288,7 +288,7 @@ export function NpcRosterPanel({
                                   },
                                 );
                               }}
-                              className="rounded border border-[var(--pr-accent-crimson)]/40 p-1 text-[var(--pr-accent-crimson)] hover:bg-rose-500/15 disabled:opacity-50"
+                              className="rounded border border-[var(--pr-accent-crimson)]/40 p-1 text-[var(--pr-accent-crimson-text)] hover:bg-rose-500/15 disabled:opacity-50"
                             >
                               <Trash2 className="h-3 w-3" aria-hidden="true" />
                             </button>
@@ -317,14 +317,14 @@ export function NpcRosterPanel({
                                   <span className="inline-flex min-w-0 items-center gap-1.5 font-semibold text-[var(--pr-text)]">
                                     <PokeballIcon
                                       size={12}
-                                      className="shrink-0 text-[var(--pr-accent-crimson)]"
+                                      className="shrink-0 text-[var(--pr-accent-crimson-text)]"
                                     />
                                     <span className="truncate">{p.nickname}</span>
                                   </span>
                                   <span className="font-mono-num inline-flex shrink-0 items-center gap-1 text-[10px] font-semibold text-[var(--pr-text-muted)]">
                                     <HpHeartIcon
                                       size={10}
-                                      className="text-[var(--pr-accent-crimson)]"
+                                      className="text-[var(--pr-accent-crimson-text)]"
                                     />
                                     <span>
                                       {p.currentHp}/{maxHp}
