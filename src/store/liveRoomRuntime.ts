@@ -725,9 +725,15 @@ function attachRoomListeners(
         getCurrentAuthUid(),
       );
 
-      useGameStore
-        .getState()
-        .setActiveMasterRequest(normalizeMasterRequest(remoteDoc.masterRequest));
+      const gameStoreState = useGameStore.getState();
+      if (
+        remoteDoc.masterRequest != null ||
+        gameStoreState.activeMasterRequest !== null
+      ) {
+        gameStoreState.setActiveMasterRequest(
+          normalizeMasterRequest(remoteDoc.masterRequest),
+        );
+      }
 
       const remoteTrainerName = remoteSelf?.trainerName?.trim() || null;
 
