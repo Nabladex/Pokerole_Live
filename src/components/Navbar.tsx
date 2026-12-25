@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   Backpack,
@@ -35,6 +35,8 @@ import {
   normalizeSceneClock,
 } from '../engine';
 import type { GameData } from '../hooks/useGameData';
+import { useMenuKeyboard } from '../hooks/useMenuKeyboard';
+import { useRovingTablist } from '../hooks/useRovingTablist';
 import type { ItemCategory } from '../types';
 import {
   normalizeArenaState,
@@ -144,7 +146,6 @@ export function Navbar({ data, onOpenSkillCheck }: NavbarProps) {
   ).objectives.filter((o) => !o.completed).length;
 
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const dataMenuRef = useRef<HTMLDivElement>(null);
   const copyTimerRef = useRef<number | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const resetTimerRef = useRef<number | null>(null);
@@ -216,28 +217,39 @@ export function Navbar({ data, onOpenSkillCheck }: NavbarProps) {
     };
   }, []);
 
-  useEffect(() => {
-    if (!dataMenuOpen) return;
-    const handleOutsideClick = (event: MouseEvent) => {
-      if (
-        dataMenuRef.current &&
-        !dataMenuRef.current.contains(event.target as Node)
-      ) {
-        setDataMenuOpen(false);
-      }
-    };
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        setDataMenuOpen(false);
-      }
-    };
-    document.addEventListener('mousedown', handleOutsideClick);
-    document.addEventListener('keydown', handleKeyDown);
-    return () => {
-      document.removeEventListener('mousedown', handleOutsideClick);
-      document.removeEventListener('keydown', handleKeyDown);
-    };
-  }, [dataMenuOpen]);
+  const visibleTabIds = useMemo(
+    () =>
+      (effectiveUiRole === 'player'
+        ? TABS.filter((t) => t.id !== 'master')
+        : TABS
+      ).map((t) => t.id),
+    [effectiveUiRole],
+  );
+  const primaryTablist = useRovingTablist<AppTab>({
+    tabs: visibleTabIds,
+    activeTab,
+    onSelect: setActiveTab,
+    idPrefix: '',
+  });
+
+  const closeDataMenu = useCallback(() => {
+    setDataMenuOpen(false);
+    setResetConfirm(false);
+    if (resetTimerRef.current !== null) {
+      window.clearTimeout(resetTimerRef.current);
+      resetTimerRef.current = null;
+    }
+  }, []);
+
+  const openDataMenu = useCallback(() => {
+    setDataMenuOpen(true);
+  }, []);
+
+  const dataMenuKeyboard = useMenuKeyboard({
+    isOpen: dataMenuOpen,
+    onOpen: openDataMenu,
+    onClose: closeDataMenu,
+  });
 
   const handleHelpNavigate = (target: HelpNavTarget) => {
     if (target.kind === 'tab') {
@@ -511,9 +523,7 @@ export function Navbar({ data, onOpenSkillCheck }: NavbarProps) {
                   <button
                     key={tab.id}
                     type="button"
-                    role="tab"
-                    aria-selected={selected}
-                    id={`tab-${tab.id}`}
+                    {...primaryTablist.getTabProps(tab.id)}
                     onClick={() => setActiveTab(tab.id)}
                     className={`relative inline-flex min-h-8 items-center justify-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-bold transition-all sm:px-3.5 ${
                       selected
@@ -735,22 +745,23 @@ export function Navbar({ data, onOpenSkillCheck }: NavbarProps) {
               <span className="sm:hidden">Guida</span>
             </button>
 
-            <div ref={dataMenuRef} className="sm:relative">
+            <div
+              ref={dataMenuKeyboard.containerRef}
+              onBlur={dataMenuKeyboard.onContainerBlur}
+              className="sm:relative"
+            >
               <button
+                ref={dataMenuKeyboard.triggerRef}
                 type="button"
                 aria-haspopup="menu"
                 aria-expanded={dataMenuOpen}
+                onKeyDown={dataMenuKeyboard.onTriggerKeyDown}
                 onClick={() => {
-                  setDataMenuOpen((prev) => {
-                    if (prev) {
-                      setResetConfirm(false);
-                      if (resetTimerRef.current !== null) {
-                        window.clearTimeout(resetTimerRef.current);
-                        resetTimerRef.current = null;
-                      }
-                    }
-                    return !prev;
-                  });
+                  if (dataMenuOpen) {
+                    closeDataMenu();
+                  } else {
+                    openDataMenu();
+                  }
                 }}
                 className="inline-flex min-h-7 items-center gap-1 rounded-md border border-white/12 bg-[#3C3C3B] px-2 py-0.5 text-[11px] font-semibold text-[#F1F1F3] transition-colors hover:bg-[#4C4C4B]"
               >
@@ -766,15 +777,18 @@ export function Navbar({ data, onOpenSkillCheck }: NavbarProps) {
 
               {dataMenuOpen && (
                 <div
+                  ref={dataMenuKeyboard.menuRef}
                   role="menu"
                   aria-label="Gestione dati locali"
+                  onKeyDown={dataMenuKeyboard.onMenuKeyDown}
                   className="absolute left-3 top-full z-40 mt-1.5 w-56 max-w-[calc(100vw-1.5rem)] rounded-xl border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] p-1.5 text-[var(--pr-text)] shadow-xl sm:left-auto sm:right-0"
                 >
                   <button
                     type="button"
                     role="menuitem"
+                    tabIndex={dataMenuKeyboard.menuItemTabIndex}
                     onClick={() => {
-                      setDataMenuOpen(false);
+                      closeDataMenu();
                       handleExport();
                     }}
                     className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-[var(--pr-text)] transition-colors hover:bg-[var(--pr-surface-hover)]"
@@ -789,11 +803,12 @@ export function Navbar({ data, onOpenSkillCheck }: NavbarProps) {
                   <button
                     type="button"
                     role="menuitem"
+                    tabIndex={dataMenuKeyboard.menuItemTabIndex}
                     disabled={isRoomLive}
                     title={isRoomLive ? LIVE_IMPORT_BLOCKED_MSG : undefined}
                     onClick={() => {
                       if (isRoomLive) return;
-                      setDataMenuOpen(false);
+                      closeDataMenu();
                       handleImportClick();
                     }}
                     className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-[var(--pr-text)] transition-colors hover:bg-[var(--pr-surface-hover)] disabled:cursor-not-allowed disabled:opacity-50"
@@ -820,11 +835,12 @@ export function Navbar({ data, onOpenSkillCheck }: NavbarProps) {
                   <button
                     type="button"
                     role="menuitem"
+                    tabIndex={dataMenuKeyboard.menuItemTabIndex}
                     disabled={resetBusy}
                     onClick={() => {
                       if (resetBusy) return;
                       if (resetConfirm) {
-                        setDataMenuOpen(false);
+                        closeDataMenu();
                       }
                       void handleResetLocal();
                     }}
