@@ -17,8 +17,8 @@ import {
 import {
   isPlaceholderTrainerName,
   normalizeRoomCode,
-} from '../services/roomHelpers';
-import { HOST_AUTH_MISMATCH_WARNING } from '../services/roomService';
+} from '../services/roomHelpers/shared';
+import { HOST_AUTH_MISMATCH_WARNING } from '../services/roomConstants';
 import { useGameStore } from '../store/useGameStore';
 import { useRoomStore } from '../store/useRoomStore';
 import { RankBadge } from './RankBadge';

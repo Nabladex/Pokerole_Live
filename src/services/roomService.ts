@@ -46,7 +46,13 @@ import type {
   TurnTrackerState,
   WeatherId,
 } from '../types';
-import { db, ensureFirebaseAuth, getCurrentAuthUid, getRoomDocRef } from './firebase';
+import {
+  ensureFirebaseAuth,
+  getCurrentAuthUid,
+  getFirebaseDb,
+  getRoomDocRef,
+} from './firebase';
+import { HOST_AUTH_MISMATCH_WARNING } from './roomConstants';
 import {
   MAX_ROOM_DOCUMENT_BYTES,
   estimateSerializedDocumentBytes,
@@ -195,8 +201,7 @@ export function formatFirestoreError(err: unknown): string {
 export const ANONYMOUS_AUTH_UNAVAILABLE_ERROR =
   'Autenticazione anonima Firebase non disponibile. Verifica la connessione (o che l\'accesso anonimo sia abilitato su Firebase Console) e riprova.';
 
-export const HOST_AUTH_MISMATCH_WARNING =
-  'Sessione Master diversa da quella originale della stanza (probabile cambio browser/dispositivo o pulizia dati): potresti non riuscire a eseguire modifiche riservate al Master. Per preservare la campagna, esporta uno Snapshot JSON dal Pannello Master → Strumenti → Backup Campagna, poi crea una nuova Stanza Live e importa lo snapshot.';
+export { HOST_AUTH_MISMATCH_WARNING };
 
 export class RoomDocumentSizeLimitError extends Error {
   readonly code = 'room-document-too-large';
@@ -269,7 +274,7 @@ export async function createLiveRoom(params: {
   for (let attempt = 0; attempt < 5; attempt++) {
     const candidate = generateRoomCode();
     const ref = getRoomDocRef(candidate);
-    const created = await runTransaction(db, async (tx) => {
+    const created = await runTransaction(getFirebaseDb(), async (tx) => {
       const snap = await tx.get(ref);
       if (snap.exists()) {
         return null;
@@ -509,7 +514,7 @@ export async function joinLiveRoom(params: {
     throw new Error(ANONYMOUS_AUTH_UNAVAILABLE_ERROR);
   }
 
-  return runTransaction(db, async (tx) => {
+  return runTransaction(getFirebaseDb(), async (tx) => {
     const snap = await tx.get(ref);
     if (!snap.exists()) {
       throw new Error('Stanza non trovata. Controlla il codice inserito.');
@@ -885,7 +890,7 @@ async function runRoomTransaction<T, M = T>(
   ) => Promise<T> | T,
 ): Promise<T | M> {
   const ref = getRoomDocRef(normalizeRoomCode(roomCode));
-  return runTransaction(db, async (tx) => {
+  return runTransaction(getFirebaseDb(), async (tx) => {
     const snap = await tx.get(ref);
     if (!snap.exists()) return onMissing();
     const roomDoc = normalizeRoomDocument(snap.data() as RoomDocument);
@@ -919,7 +924,7 @@ export async function patchRoomPokemonTransaction(
   nextPatchId: string,
 ): Promise<void> {
   const ref = getRoomDocRef(normalizeRoomCode(roomCode));
-  await runTransaction(db, async (tx) => {
+  await runTransaction(getFirebaseDb(), async (tx) => {
     const snap = await tx.get(ref);
     if (!snap.exists()) return;
     const roomDoc = normalizeRoomDocument(snap.data() as RoomDocument);
@@ -964,7 +969,7 @@ export async function applyRoomMoveStatChangeTransaction(
   debuff: number;
 }> {
   const ref = getRoomDocRef(normalizeRoomCode(roomCode));
-  return runTransaction(db, async (tx) => {
+  return runTransaction(getFirebaseDb(), async (tx) => {
     const snap = await tx.get(ref);
     if (!snap.exists()) {
       return { changed: false, netValue: 0, buff: 0, debuff: 0 };
@@ -1133,7 +1138,7 @@ export async function mutateRoomWildRosterTransaction(
   ) => { nextWild: PokemonInstance[]; arenaPatch?: Record<string, unknown> },
 ): Promise<boolean> {
   const ref = getRoomDocRef(normalizeRoomCode(roomCode));
-  return runTransaction(db, async (tx) => {
+  return runTransaction(getFirebaseDb(), async (tx) => {
     const snap = await tx.get(ref);
     if (!snap.exists()) return false;
     const roomDoc = normalizeRoomDocument(snap.data() as RoomDocument);
@@ -1204,7 +1209,7 @@ export async function grantRoomGroupRewardTransaction(
   reward: GroupRewardPayload,
 ): Promise<{ affectedCount: number; affectedNames: string[] }> {
   const ref = getRoomDocRef(normalizeRoomCode(roomCode));
-  return runTransaction(db, async (tx) => {
+  return runTransaction(getFirebaseDb(), async (tx) => {
     const snap = await tx.get(ref);
     if (!snap.exists()) {
       return { affectedCount: 0, affectedNames: [] };
@@ -1318,7 +1323,7 @@ export async function tradeRoomPokemonTransaction(
   tradeEvoNames?: string[];
 }> {
   const ref = getRoomDocRef(normalizeRoomCode(roomCode));
-  return runTransaction(db, async (tx) => {
+  return runTransaction(getFirebaseDb(), async (tx) => {
     const snap = await tx.get(ref);
     if (!snap.exists()) {
       return { ok: false, errorIt: 'Stanza non trovata.' };
@@ -1436,7 +1441,7 @@ export async function addRoomCaughtPokemonTransaction(
   reason?: string;
 }> {
   const ref = getRoomDocRef(normalizeRoomCode(roomCode));
-  return runTransaction(db, async (tx) => {
+  return runTransaction(getFirebaseDb(), async (tx) => {
     const snap = await tx.get(ref);
     if (!snap.exists()) {
       return { ok: false, reason: 'Stanza non trovata.' };
@@ -1477,7 +1482,7 @@ export async function claimRoomCapturedWildTransaction(
   reason?: string;
 }> {
   const ref = getRoomDocRef(normalizeRoomCode(roomCode));
-  return runTransaction(db, async (tx) => {
+  return runTransaction(getFirebaseDb(), async (tx) => {
     const snap = await tx.get(ref);
     if (!snap.exists()) {
       return { ok: false, reason: 'Stanza non trovata.' };
@@ -1517,7 +1522,7 @@ export async function depositRoomPokemonToPcBoxTransaction(
   instanceId: string,
 ): Promise<{ ok: boolean; reason?: string }> {
   const ref = getRoomDocRef(normalizeRoomCode(roomCode));
-  return runTransaction(db, async (tx) => {
+  return runTransaction(getFirebaseDb(), async (tx) => {
     const snap = await tx.get(ref);
     if (!snap.exists()) {
       return { ok: false, reason: 'Stanza non trovata.' };
@@ -1551,7 +1556,7 @@ export async function withdrawRoomPokemonFromPcBoxTransaction(
   instanceId: string,
 ): Promise<{ ok: boolean; reason?: string }> {
   const ref = getRoomDocRef(normalizeRoomCode(roomCode));
-  return runTransaction(db, async (tx) => {
+  return runTransaction(getFirebaseDb(), async (tx) => {
     const snap = await tx.get(ref);
     if (!snap.exists()) {
       return { ok: false, reason: 'Stanza non trovata.' };
@@ -1586,7 +1591,7 @@ export async function swapRoomTeamWithPcBoxTransaction(
   pcBoxInstanceId: string,
 ): Promise<{ ok: boolean; reason?: string }> {
   const ref = getRoomDocRef(normalizeRoomCode(roomCode));
-  return runTransaction(db, async (tx) => {
+  return runTransaction(getFirebaseDb(), async (tx) => {
     const snap = await tx.get(ref);
     if (!snap.exists()) {
       return { ok: false, reason: 'Stanza non trovata.' };
@@ -1621,7 +1626,7 @@ export async function removeRoomPcBoxPokemonTransaction(
   instanceId: string,
 ): Promise<{ ok: boolean; reason?: string }> {
   const ref = getRoomDocRef(normalizeRoomCode(roomCode));
-  return runTransaction(db, async (tx) => {
+  return runTransaction(getFirebaseDb(), async (tx) => {
     const snap = await tx.get(ref);
     if (!snap.exists()) {
       return { ok: false, reason: 'Stanza non trovata.' };
@@ -1658,7 +1663,7 @@ export async function updateRoomPcBoxPokemonTransaction(
     | ((prev: PokemonInstance) => PokemonInstance),
 ): Promise<{ ok: boolean; reason?: string }> {
   const ref = getRoomDocRef(normalizeRoomCode(roomCode));
-  return runTransaction(db, async (tx) => {
+  return runTransaction(getFirebaseDb(), async (tx) => {
     const snap = await tx.get(ref);
     if (!snap.exists()) {
       return { ok: false, reason: 'Stanza non trovata.' };
@@ -1771,7 +1776,7 @@ export async function adjustRoomCombatantActionCountTransaction(
   options: { delta?: number; count?: number },
 ): Promise<TurnTrackerState | null> {
   const ref = getRoomDocRef(normalizeRoomCode(roomCode));
-  return runTransaction(db, async (tx) => {
+  return runTransaction(getFirebaseDb(), async (tx) => {
     const snap = await tx.get(ref);
     if (!snap.exists()) return null;
     const roomDoc = normalizeRoomDocument(snap.data() as RoomDocument);
@@ -1813,7 +1818,7 @@ export async function setRoomPendingReactionTransaction(
   logEntry?: { kind: CombatLogEntry['kind']; text: string },
 ): Promise<void> {
   const ref = getRoomDocRef(normalizeRoomCode(roomCode));
-  await runTransaction(db, async (tx) => {
+  await runTransaction(getFirebaseDb(), async (tx) => {
     const snap = await tx.get(ref);
     if (!snap.exists()) return;
     const roomDoc = normalizeRoomDocument(snap.data() as RoomDocument);
@@ -1845,7 +1850,7 @@ export async function resolveRoomPendingReactionTransaction(
   },
 ): Promise<PendingReactionPrompt | null> {
   const ref = getRoomDocRef(normalizeRoomCode(roomCode));
-  return runTransaction(db, async (tx) => {
+  return runTransaction(getFirebaseDb(), async (tx) => {
     const snap = await tx.get(ref);
     if (!snap.exists()) return null;
     const roomDoc = normalizeRoomDocument(snap.data() as RoomDocument);
@@ -2381,7 +2386,7 @@ export async function applyRoomBatonPassSwitchTransaction(
   updatedIncoming: PokemonInstance;
 } | null> {
   const ref = getRoomDocRef(normalizeRoomCode(roomCode));
-  return runTransaction(db, async (tx) => {
+  return runTransaction(getFirebaseDb(), async (tx) => {
     const snap = await tx.get(ref);
     if (!snap.exists()) return null;
     const doc = normalizeRoomDocument(snap.data() as RoomDocument);
@@ -2439,7 +2444,7 @@ export async function recordRoomBallFetchTransaction(
   refId: string,
 ): Promise<ArenaState | null> {
   const ref = getRoomDocRef(normalizeRoomCode(roomCode));
-  return runTransaction(db, async (tx) => {
+  return runTransaction(getFirebaseDb(), async (tx) => {
     const snap = await tx.get(ref);
     if (!snap.exists()) return null;
     const doc = normalizeRoomDocument(snap.data() as RoomDocument);
@@ -2462,7 +2467,7 @@ export async function markRoomPokedexTransaction(
   nextPatchId: string = generatePatchId(),
 ): Promise<{ updatedPlayerIds: string[] } | null> {
   const ref = getRoomDocRef(normalizeRoomCode(roomCode));
-  return runTransaction(db, async (tx) => {
+  return runTransaction(getFirebaseDb(), async (tx) => {
     const snap = await tx.get(ref);
     if (!snap.exists()) return null;
     const doc = normalizeRoomDocument(snap.data() as RoomDocument);
@@ -2481,7 +2486,7 @@ export async function awardRoomPlayerBadgeTransaction(
   nextPatchId: string = generatePatchId(),
 ): Promise<{ ok: boolean; added: boolean; totalBadges: number } | null> {
   const ref = getRoomDocRef(normalizeRoomCode(roomCode));
-  return runTransaction(db, async (tx) => {
+  return runTransaction(getFirebaseDb(), async (tx) => {
     const snap = await tx.get(ref);
     if (!snap.exists()) return null;
     const doc = normalizeRoomDocument(snap.data() as RoomDocument);
@@ -2500,7 +2505,7 @@ export async function awardRoomPlayerRibbonTransaction(
   nextPatchId: string = generatePatchId(),
 ): Promise<{ ok: boolean; added: boolean; totalRibbons: number } | null> {
   const ref = getRoomDocRef(normalizeRoomCode(roomCode));
-  return runTransaction(db, async (tx) => {
+  return runTransaction(getFirebaseDb(), async (tx) => {
     const snap = await tx.get(ref);
     if (!snap.exists()) return null;
     const doc = normalizeRoomDocument(snap.data() as RoomDocument);
@@ -2517,7 +2522,7 @@ export async function startRoomExtendedCheckTransaction(
   input: CreateExtendedCheckInput,
 ): Promise<ExtendedCheckState | null> {
   const ref = getRoomDocRef(normalizeRoomCode(roomCode));
-  return runTransaction(db, async (tx) => {
+  return runTransaction(getFirebaseDb(), async (tx) => {
     const snap = await tx.get(ref);
     if (!snap.exists()) return null;
     const doc = normalizeRoomDocument(snap.data() as RoomDocument);
@@ -2536,7 +2541,7 @@ export async function submitRoomExtendedCheckContributionTransaction(
   },
 ): Promise<ExtendedCheckState | null> {
   const ref = getRoomDocRef(normalizeRoomCode(roomCode));
-  return runTransaction(db, async (tx) => {
+  return runTransaction(getFirebaseDb(), async (tx) => {
     const snap = await tx.get(ref);
     if (!snap.exists()) return null;
     const doc = normalizeRoomDocument(snap.data() as RoomDocument);
@@ -2551,7 +2556,7 @@ export async function advanceRoomExtendedCheckRoundTransaction(
   roomCode: string,
 ): Promise<ExtendedCheckState | null> {
   const ref = getRoomDocRef(normalizeRoomCode(roomCode));
-  return runTransaction(db, async (tx) => {
+  return runTransaction(getFirebaseDb(), async (tx) => {
     const snap = await tx.get(ref);
     if (!snap.exists()) return null;
     const doc = normalizeRoomDocument(snap.data() as RoomDocument);
@@ -2567,7 +2572,7 @@ export async function closeRoomExtendedCheckTransaction(
   forcedStatus?: 'succeeded' | 'failed',
 ): Promise<ExtendedCheckState | null> {
   const ref = getRoomDocRef(normalizeRoomCode(roomCode));
-  return runTransaction(db, async (tx) => {
+  return runTransaction(getFirebaseDb(), async (tx) => {
     const snap = await tx.get(ref);
     if (!snap.exists()) return null;
     const doc = normalizeRoomDocument(snap.data() as RoomDocument);
@@ -2608,7 +2613,7 @@ export async function runRoomManualNewDayTickTransaction(
   nextPatchId: string = generatePatchId(),
 ): Promise<ManualNewDayReport | null> {
   const ref = getRoomDocRef(normalizeRoomCode(roomCode));
-  return runTransaction(db, async (tx) => {
+  return runTransaction(getFirebaseDb(), async (tx) => {
     const snap = await tx.get(ref);
     if (!snap.exists()) return null;
     const doc = normalizeRoomDocument(snap.data() as RoomDocument);
@@ -2629,7 +2634,7 @@ export async function applyRoomPokemonCenterHealTransaction(
   nextPatchId: string = generatePatchId(),
 ): Promise<{ healedPlayerIds: string[]; totalHealedCount: number } | null> {
   const ref = getRoomDocRef(normalizeRoomCode(roomCode));
-  return runTransaction(db, async (tx) => {
+  return runTransaction(getFirebaseDb(), async (tx) => {
     const snap = await tx.get(ref);
     if (!snap.exists()) return null;
     const doc = normalizeRoomDocument(snap.data() as RoomDocument);
@@ -2656,7 +2661,7 @@ export async function addRoomEggTransaction(
   actorRole: RoomRole = 'master',
 ): Promise<PokemonEgg | null> {
   const ref = getRoomDocRef(normalizeRoomCode(roomCode));
-  return runTransaction(db, async (tx) => {
+  return runTransaction(getFirebaseDb(), async (tx) => {
     const snap = await tx.get(ref);
     if (!snap.exists()) return null;
     const doc = normalizeRoomDocument(snap.data() as RoomDocument);
@@ -2681,7 +2686,7 @@ export async function removeRoomEggTransaction(
   nextPatchId: string = generatePatchId(),
 ): Promise<boolean> {
   const ref = getRoomDocRef(normalizeRoomCode(roomCode));
-  return runTransaction(db, async (tx) => {
+  return runTransaction(getFirebaseDb(), async (tx) => {
     const snap = await tx.get(ref);
     if (!snap.exists()) return false;
     const doc = normalizeRoomDocument(snap.data() as RoomDocument);
@@ -2701,7 +2706,7 @@ export async function adjustRoomEggDaysTransaction(
   actorRole: RoomRole = 'master',
 ): Promise<{ ok: boolean; egg?: PokemonEgg; reason?: string }> {
   const ref = getRoomDocRef(normalizeRoomCode(roomCode));
-  return runTransaction(db, async (tx) => {
+  return runTransaction(getFirebaseDb(), async (tx) => {
     const snap = await tx.get(ref);
     if (!snap.exists()) return { ok: false, reason: 'Stanza non trovata.' };
     const doc = normalizeRoomDocument(snap.data() as RoomDocument);
@@ -2737,7 +2742,7 @@ export async function hatchRoomEggTransaction(
   hatchedPokemon?: PokemonInstance;
 }> {
   const ref = getRoomDocRef(normalizeRoomCode(roomCode));
-  return runTransaction(db, async (tx) => {
+  return runTransaction(getFirebaseDb(), async (tx) => {
     const snap = await tx.get(ref);
     if (!snap.exists()) return { ok: false, reason: 'Stanza non trovata.' };
     const doc = normalizeRoomDocument(snap.data() as RoomDocument);
@@ -2768,7 +2773,7 @@ export async function saveRoomCampaignJournalTransaction(
   journal: CampaignJournalState,
 ): Promise<CampaignJournalState | null> {
   const ref = getRoomDocRef(normalizeRoomCode(roomCode));
-  return runTransaction(db, async (tx) => {
+  return runTransaction(getFirebaseDb(), async (tx) => {
     const snap = await tx.get(ref);
     if (!snap.exists()) return null;
     const doc = normalizeRoomDocument(snap.data() as RoomDocument);
@@ -2783,7 +2788,7 @@ export async function mutateRoomMapStateTransaction(
   mutator: (prev: RoomMapState, doc: RoomDocument) => RoomMapState,
 ): Promise<RoomMapState | null> {
   const ref = getRoomDocRef(normalizeRoomCode(roomCode));
-  return runTransaction(db, async (tx) => {
+  return runTransaction(getFirebaseDb(), async (tx) => {
     const snap = await tx.get(ref);
     if (!snap.exists()) return null;
     const rawData = snap.data() as RoomDocument;
@@ -2836,7 +2841,7 @@ export async function setRoomActiveContestTransaction(
   contest: ContestState | null,
 ): Promise<{ ok: boolean; activeContest: ContestState | null; errorIt?: string }> {
   const ref = getRoomDocRef(normalizeRoomCode(roomCode));
-  return runTransaction(db, async (tx) => {
+  return runTransaction(getFirebaseDb(), async (tx) => {
     const snap = await tx.get(ref);
     if (!snap.exists()) {
       return { ok: false, activeContest: null, errorIt: 'Stanza non trovata.' };
@@ -2861,7 +2866,7 @@ export async function rollRoomContestIntroTransaction(
   options: { bonusDice?: number; advancePhaseWhenAllDone?: boolean } = {},
 ): Promise<{ ok: boolean; activeContest: ContestState | null; errorIt?: string }> {
   const ref = getRoomDocRef(normalizeRoomCode(roomCode));
-  return runTransaction(db, async (tx) => {
+  return runTransaction(getFirebaseDb(), async (tx) => {
     const snap = await tx.get(ref);
     if (!snap.exists()) {
       return { ok: false, activeContest: null, errorIt: 'Stanza non trovata.' };
@@ -2885,7 +2890,7 @@ export async function rollRoomContestAppealTransaction(
   input: ContestAppealInput,
 ): Promise<{ ok: boolean; activeContest: ContestState | null; errorIt?: string }> {
   const ref = getRoomDocRef(normalizeRoomCode(roomCode));
-  return runTransaction(db, async (tx) => {
+  return runTransaction(getFirebaseDb(), async (tx) => {
     const snap = await tx.get(ref);
     if (!snap.exists()) {
       return { ok: false, activeContest: null, errorIt: 'Stanza non trovata.' };
@@ -2910,7 +2915,7 @@ export async function awardRoomContestRibbonTransaction(
   nextPatchId: string = generatePatchId(),
 ): Promise<{ ok: boolean; ribbonName?: string; errorIt?: string }> {
   const ref = getRoomDocRef(normalizeRoomCode(roomCode));
-  return runTransaction(db, async (tx) => {
+  return runTransaction(getFirebaseDb(), async (tx) => {
     const snap = await tx.get(ref);
     if (!snap.exists()) return { ok: false, errorIt: 'Stanza non trovata.' };
     const doc = normalizeRoomDocument(snap.data() as RoomDocument);
@@ -2931,7 +2936,7 @@ export async function restoreRoomFromSnapshotTransaction(
   snapshot: LiveRoomCampaignSnapshot,
 ): Promise<{ ok: boolean; playersRestoredCount: number; error?: string }> {
   const ref = getRoomDocRef(normalizeRoomCode(roomCode));
-  return runTransaction(db, async (tx) => {
+  return runTransaction(getFirebaseDb(), async (tx) => {
     const snap = await tx.get(ref);
     if (!snap.exists()) {
       return { ok: false, playersRestoredCount: 0, error: 'Stanza non trovata.' };
@@ -2962,7 +2967,7 @@ export async function giftRoomPokemonToPlayerTransaction(
   reason?: string;
 }> {
   const ref = getRoomDocRef(normalizeRoomCode(roomCode));
-  return runTransaction(db, async (tx) => {
+  return runTransaction(getFirebaseDb(), async (tx) => {
     const snap = await tx.get(ref);
     if (!snap.exists()) {
       return { ok: false, reason: 'Stanza non trovata.' };
@@ -3003,7 +3008,7 @@ export async function masterUpdateRoomPlayerPokemonTransaction(
   reason?: string;
 }> {
   const ref = getRoomDocRef(normalizeRoomCode(roomCode));
-  return runTransaction(db, async (tx) => {
+  return runTransaction(getFirebaseDb(), async (tx) => {
     const snap = await tx.get(ref);
     if (!snap.exists()) {
       return { ok: false, reason: 'Stanza non trovata.' };
@@ -3044,7 +3049,7 @@ export async function masterMoveRoomPlayerPokemonTransaction(
   reason?: string;
 }> {
   const ref = getRoomDocRef(normalizeRoomCode(roomCode));
-  return runTransaction(db, async (tx) => {
+  return runTransaction(getFirebaseDb(), async (tx) => {
     const snap = await tx.get(ref);
     if (!snap.exists()) {
       return { ok: false, reason: 'Stanza non trovata.' };
@@ -3089,7 +3094,7 @@ export async function releaseRoomPlayerSeatTransaction(
   }
 
   const ref = getRoomDocRef(normalizeRoomCode(roomCode));
-  return runTransaction(db, async (tx) => {
+  return runTransaction(getFirebaseDb(), async (tx) => {
     const snap = await tx.get(ref);
     if (!snap.exists()) {
       return { ok: false, reason: 'Stanza non trovata.' };
@@ -3132,7 +3137,7 @@ export async function masterUpdateRoomPlayerTrainerTransaction(
   reason?: string;
 }> {
   const ref = getRoomDocRef(normalizeRoomCode(roomCode));
-  return runTransaction(db, async (tx) => {
+  return runTransaction(getFirebaseDb(), async (tx) => {
     const snap = await tx.get(ref);
     if (!snap.exists()) {
       return { ok: false, reason: 'Stanza non trovata.' };
@@ -3189,7 +3194,7 @@ export async function swapRoomCombatantsTransaction(
   roomCode: string,
 ): Promise<void> {
   const ref = getRoomDocRef(normalizeRoomCode(roomCode));
-  await runTransaction(db, async (tx) => {
+  await runTransaction(getFirebaseDb(), async (tx) => {
     const snap = await tx.get(ref);
     if (!snap.exists()) return;
     const roomDoc = normalizeRoomDocument(snap.data() as RoomDocument);
@@ -3244,7 +3249,7 @@ export async function advanceRoomRoundTransaction(
   roomCode: string,
 ): Promise<void> {
   const ref = getRoomDocRef(normalizeRoomCode(roomCode));
-  await runTransaction(db, async (tx) => {
+  await runTransaction(getFirebaseDb(), async (tx) => {
     const snap = await tx.get(ref);
     if (!snap.exists()) return;
     const roomDoc = normalizeRoomDocument(snap.data() as RoomDocument);
@@ -3275,7 +3280,7 @@ export async function setRoomSceneClockTransaction(
   patch: Partial<SceneClock>,
 ): Promise<boolean> {
   const ref = getRoomDocRef(normalizeRoomCode(roomCode));
-  return runTransaction(db, async (tx) => {
+  return runTransaction(getFirebaseDb(), async (tx) => {
     const snap = await tx.get(ref);
     if (!snap.exists()) return false;
     const roomDoc = normalizeRoomDocument(snap.data() as RoomDocument);
@@ -3297,7 +3302,7 @@ export async function updateRoomBattlefieldTransaction(
   patch: Partial<BattlefieldState>,
 ): Promise<void> {
   const ref = getRoomDocRef(normalizeRoomCode(roomCode));
-  await runTransaction(db, async (tx) => {
+  await runTransaction(getFirebaseDb(), async (tx) => {
     const snap = await tx.get(ref);
     if (!snap.exists()) return;
     const roomDoc = normalizeRoomDocument(snap.data() as RoomDocument);
@@ -3330,7 +3335,7 @@ export async function saveRoomNpcTrainerTransaction(
   npc: NpcTrainer,
 ): Promise<boolean> {
   const ref = getRoomDocRef(normalizeRoomCode(roomCode));
-  return runTransaction(db, async (tx) => {
+  return runTransaction(getFirebaseDb(), async (tx) => {
     const snap = await tx.get(ref);
     if (!snap.exists()) return false;
     const roomDoc = normalizeRoomDocument(snap.data() as RoomDocument);
@@ -3362,7 +3367,7 @@ export async function removeRoomNpcTrainerTransaction(
   npcId: string,
 ): Promise<boolean> {
   const ref = getRoomDocRef(normalizeRoomCode(roomCode));
-  return runTransaction(db, async (tx) => {
+  return runTransaction(getFirebaseDb(), async (tx) => {
     const snap = await tx.get(ref);
     if (!snap.exists()) return false;
     const roomDoc = normalizeRoomDocument(snap.data() as RoomDocument);

@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Suspense,
+  lazy,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import {
   AlertCircle,
   Backpack,
@@ -41,7 +49,7 @@ import type { ItemCategory } from '../types';
 import {
   normalizeArenaState,
   normalizeCampaignJournalState,
-} from '../services/roomHelpers';
+} from '../services/roomHelpers/normalize';
 import { useGameStore, type AppTab } from '../store/useGameStore';
 import { useRoomStore } from '../store/useRoomStore';
 import { CampaignJournalDialog } from './CampaignJournalDialog';
@@ -55,7 +63,6 @@ import {
   type HelpOpenEventDetail,
 } from './HelpReferenceDialog';
 import { PokeballIcon } from './icons';
-import { LiveRoomDialog } from './LiveRoomDialog';
 import { PokedexDialog } from './PokedexDialog';
 import {
   SHOP_OPEN_EVENT,
@@ -64,6 +71,10 @@ import {
 } from './ShopBagDialog';
 import { ThemeSwitch } from './ThemeSwitch';
 import { TrainerDialog } from './TrainerDialog';
+
+const LiveRoomDialog = lazy(() =>
+  import('./LiveRoomDialog').then((m) => ({ default: m.LiveRoomDialog })),
+);
 
 const LIVE_DEFENSE_MODE_LOCK_TITLE =
   'Solo il Master può cambiare la regola Difese in Stanza Live';
@@ -978,7 +989,11 @@ export function Navbar({ data, onOpenSkillCheck }: NavbarProps) {
         shopContextTitle={shopContextTitle}
         openToken={shopOpenToken}
       />
-      <LiveRoomDialog open={roomOpen} onClose={() => setRoomOpen(false)} />
+      {roomOpen && (
+        <Suspense fallback={null}>
+          <LiveRoomDialog open={roomOpen} onClose={() => setRoomOpen(false)} />
+        </Suspense>
+      )}
       <HelpReferenceDialog
         open={helpOpen}
         onClose={() => setHelpOpen(false)}

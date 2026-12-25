@@ -1,15 +1,58 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+const appMocks = vi.hoisted(() => ({
+  initializeApp: vi.fn(),
+  getApps: vi.fn(),
+  getApp: vi.fn(),
+}));
+
+const firestoreInitMocks = vi.hoisted(() => ({
+  getFirestore: vi.fn(),
+}));
+
 const authMocks = vi.hoisted(() => ({
   authInstance: { currentUser: null as { uid: string } | null },
+  getAuth: vi.fn(),
   signInAnonymously: vi.fn(),
 }));
 
-vi.mock('firebase/auth', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('firebase/auth')>();
+vi.mock('firebase/app', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('firebase/app')>();
+  appMocks.initializeApp.mockImplementation((...args: Parameters<typeof actual.initializeApp>) =>
+    actual.initializeApp(...args),
+  );
+  appMocks.getApps.mockImplementation(() => actual.getApps());
+  appMocks.getApp.mockImplementation((...args: Parameters<typeof actual.getApp>) =>
+    actual.getApp(...args),
+  );
   return {
     ...actual,
-    getAuth: () => authMocks.authInstance,
+    initializeApp: (...args: unknown[]) =>
+      appMocks.initializeApp(...(args as [])),
+    getApps: () => appMocks.getApps(),
+    getApp: (...args: unknown[]) => appMocks.getApp(...(args as [])),
+  };
+});
+
+vi.mock('firebase/firestore', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('firebase/firestore')>();
+  firestoreInitMocks.getFirestore.mockImplementation(
+    (...args: Parameters<typeof actual.getFirestore>) =>
+      actual.getFirestore(...args),
+  );
+  return {
+    ...actual,
+    getFirestore: (...args: unknown[]) =>
+      firestoreInitMocks.getFirestore(...(args as [])),
+  };
+});
+
+vi.mock('firebase/auth', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('firebase/auth')>();
+  authMocks.getAuth.mockImplementation(() => authMocks.authInstance);
+  return {
+    ...actual,
+    getAuth: (...args: unknown[]) => authMocks.getAuth(...(args as [])),
     signInAnonymously: (...args: unknown[]) =>
       authMocks.signInAnonymously(...(args as [])),
   };
@@ -17,15 +60,21 @@ vi.mock('firebase/auth', async (importOriginal) => {
 
 import {
   ROOMS_COLLECTION,
-  auth,
-  db,
   ensureFirebaseAuth,
   getCurrentAuthUid,
+  getFirebaseAuth,
+  getFirebaseDb,
   getRoomDocRef,
   getRoomsCollectionRef,
 } from './firebase';
 
 describe('firebase service helpers', () => {
+  it('does not call initializeApp, getFirestore, or getAuth at module evaluation time', () => {
+    expect(appMocks.initializeApp).not.toHaveBeenCalled();
+    expect(firestoreInitMocks.getFirestore).not.toHaveBeenCalled();
+    expect(authMocks.getAuth).not.toHaveBeenCalled();
+  });
+
   beforeEach(() => {
     Object.defineProperty(authMocks.authInstance, 'currentUser', {
       value: null,
@@ -77,7 +126,9 @@ describe('firebase service helpers', () => {
 
       expect(uid).toBe('anon-uid-42');
       expect(authMocks.signInAnonymously).toHaveBeenCalledTimes(1);
-      expect(authMocks.signInAnonymously).toHaveBeenCalledWith(auth);
+      expect(authMocks.signInAnonymously).toHaveBeenCalledWith(
+        getFirebaseAuth(),
+      );
     });
 
     it('returns null when signInAnonymously resolves without a user uid', async () => {
@@ -139,14 +190,14 @@ describe('firebase service helpers', () => {
       const colRef = getRoomsCollectionRef();
       expect(colRef.id).toBe(ROOMS_COLLECTION);
       expect(colRef.path).toBe('rooms');
-      expect(colRef.firestore).toBe(db);
+      expect(colRef.firestore).toBe(getFirebaseDb());
     });
 
     it('getRoomDocRef returns a document reference for rooms/<roomCode>', () => {
       const docRef = getRoomDocRef('PIKA-4821');
       expect(docRef.id).toBe('PIKA-4821');
       expect(docRef.path).toBe('rooms/PIKA-4821');
-      expect(docRef.firestore).toBe(db);
+      expect(docRef.firestore).toBe(getFirebaseDb());
     });
   });
 });

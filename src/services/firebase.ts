@@ -1,12 +1,18 @@
-import { getApp, getApps, initializeApp } from 'firebase/app';
+import {
+  getApp,
+  getApps,
+  initializeApp,
+  type FirebaseApp,
+} from 'firebase/app';
 import { getAuth, signInAnonymously, type Auth } from 'firebase/auth';
 import {
   collection,
   doc,
   getFirestore,
   type CollectionReference,
-  type DocumentReference,
   type DocumentData,
+  type DocumentReference,
+  type Firestore,
 } from 'firebase/firestore';
 
 export const firebaseConfig = {
@@ -18,17 +24,37 @@ export const firebaseConfig = {
   appId: '1:832657544336:web:4f517760827bb9effeb415',
 };
 
-export const firebaseApp =
-  getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
+let cachedFirebaseApp: FirebaseApp | null = null;
+let cachedDb: Firestore | null = null;
+let cachedAuth: Auth | null = null;
 
-export const db = getFirestore(firebaseApp);
-export const auth: Auth = getAuth(firebaseApp);
+export function getFirebaseApp(): FirebaseApp {
+  if (!cachedFirebaseApp) {
+    cachedFirebaseApp =
+      getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
+  }
+  return cachedFirebaseApp;
+}
+
+export function getFirebaseDb(): Firestore {
+  if (!cachedDb) {
+    cachedDb = getFirestore(getFirebaseApp());
+  }
+  return cachedDb;
+}
+
+export function getFirebaseAuth(): Auth {
+  if (!cachedAuth) {
+    cachedAuth = getAuth(getFirebaseApp());
+  }
+  return cachedAuth;
+}
 
 let pendingAuthPromise: Promise<string | null> | null = null;
 
 export function getCurrentAuthUid(): string | null {
   try {
-    return auth.currentUser?.uid ?? null;
+    return getFirebaseAuth().currentUser?.uid ?? null;
   } catch {
     return null;
   }
@@ -43,7 +69,7 @@ export async function ensureFirebaseAuth(): Promise<string | null> {
   const existing = getCurrentAuthUid();
   if (existing) return existing;
   if (pendingAuthPromise) return pendingAuthPromise;
-  pendingAuthPromise = signInAnonymously(auth)
+  pendingAuthPromise = signInAnonymously(getFirebaseAuth())
     .then((cred) => cred.user?.uid ?? null)
     .catch((err: unknown) => {
       console.warn(
@@ -61,9 +87,9 @@ export async function ensureFirebaseAuth(): Promise<string | null> {
 export const ROOMS_COLLECTION = 'rooms';
 
 export function getRoomsCollectionRef(): CollectionReference<DocumentData> {
-  return collection(db, ROOMS_COLLECTION);
+  return collection(getFirebaseDb(), ROOMS_COLLECTION);
 }
 
 export function getRoomDocRef(roomCode: string): DocumentReference<DocumentData> {
-  return doc(db, ROOMS_COLLECTION, roomCode);
+  return doc(getFirebaseDb(), ROOMS_COLLECTION, roomCode);
 }

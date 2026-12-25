@@ -41,8 +41,8 @@ import { Navbar } from './components/Navbar';
 import { PrivacyDialog } from './components/PrivacyDialog';
 import { WelcomeRoleScreen } from './components/WelcomeRoleScreen';
 import { useGameData, type GameData } from './hooks/useGameData';
-import { isMasterRequestPendingFor } from './services/roomHelpers';
-import { HOST_AUTH_MISMATCH_WARNING } from './services/roomService';
+import { isMasterRequestPendingFor } from './services/roomHelpers/requests';
+import { HOST_AUTH_MISMATCH_WARNING } from './services/roomConstants';
 import { useGameStore } from './store/useGameStore';
 import { useRoomStore } from './store/useRoomStore';
 import {
