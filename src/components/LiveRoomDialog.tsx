@@ -692,9 +692,9 @@ export function LiveRoomDialog({ open, onClose }: LiveRoomDialogProps) {
                     </h3>
                   </div>
                   <p className="text-xs text-[var(--pr-text-muted)]">
-                    Genera un codice stanza breve (es.{' '}
+                    Genera un codice stanza univoco (es.{' '}
                     <code className="font-mono-num font-semibold text-[var(--pr-text)]">
-                      PIKA-4821
+                      PIKA-7K9M-2X4Q-8N3V
                     </code>
                     ) e condividilo con il gruppo.
                   </p>
@@ -788,7 +788,7 @@ export function LiveRoomDialog({ open, onClose }: LiveRoomDialogProps) {
                         setJoinCodeInput(normalizeRoomCode(e.target.value));
                         if (pendingNameConflict) clearPendingNameConflict();
                       }}
-                      placeholder="Es. PIKA-4821"
+                      placeholder="Es. PIKA-7K9M-2X4Q-8N3V"
                       autoComplete="off"
                       className="pr-input font-mono-num uppercase tracking-wider placeholder:normal-case placeholder:tracking-normal placeholder:text-[var(--pr-text-subtle)]"
                     />

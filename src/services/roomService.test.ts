@@ -126,6 +126,7 @@ import {
   resolvePendingReactionByIdInArena,
   resolvePendingReactionPrompt,
   createEmptyLiveBattle,
+  generatePatchId,
   generatePlayerId,
   generateRoomCode,
   isValidRoomCode,
@@ -311,22 +312,75 @@ function makeTestRoomDoc(): RoomDocument {
 describe('Live Room Helpers & Conflict-Free Sync', () => {
   it('generates valid readable room codes and safe player IDs', () => {
     const code = generateRoomCode(() => 0);
-    expect(code).toBe('PIKA-1000');
+    expect(code).toBe('PIKA-0000-0000-0000');
     expect(isValidRoomCode(code)).toBe(true);
 
     const highCode = generateRoomCode(() => 0.99999);
-    expect(highCode).toMatch(/^[A-Z]{4}-\d{4}$/);
+    expect(highCode).toMatch(
+      /^[A-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$/,
+    );
     expect(isValidRoomCode(highCode)).toBe(true);
 
     expect(normalizeRoomCode('  pika-4821! ')).toBe('PIKA-4821');
+    expect(normalizeRoomCode('  pika-7k9m-2x4q-8n3v! ')).toBe(
+      'PIKA-7K9M-2X4Q-8N3V',
+    );
     expect(isValidRoomCode('PIKA-4821')).toBe(true);
+    expect(isValidRoomCode('PIKA-7K9M-2X4Q-8N3V')).toBe(true);
     expect(isValidRoomCode('bad')).toBe(false);
     expect(isValidRoomCode('PIKA--4821')).toBe(false);
+    expect(isValidRoomCode('-PIKA-4821')).toBe(false);
+    expect(isValidRoomCode('PIKA-4821-')).toBe(false);
+    expect(isValidRoomCode('PIKA-AAAA-BBBB-CCCC-DDDD1')).toBe(false);
 
     const pid = generatePlayerId();
     expect(pid).toMatch(/^plr_[a-z0-9]+$/);
     expect(pid).not.toContain('.');
     expect(pid).not.toContain('/');
+  });
+
+  it('uses CSPRNG (crypto.getRandomValues) with high entropy and zero collisions for room codes and IDs', () => {
+    const mathRandomSpy = vi.spyOn(Math, 'random');
+    const cryptoSpy = vi.spyOn(globalThis.crypto, 'getRandomValues');
+
+    try {
+      const sampleRoom = generateRoomCode();
+      expect(sampleRoom).toMatch(
+        /^[A-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$/,
+      );
+      expect(isValidRoomCode(sampleRoom)).toBe(true);
+      const randomPart = sampleRoom.slice(5).replace(/-/g, '');
+      expect(randomPart).toHaveLength(12);
+      // 4-bit prefix (16 prefixes) + 12 * 5-bit Crockford base32 chars = 64 bits >= 60 bits
+      const roomEntropyBits = Math.log2(16) + randomPart.length * Math.log2(32);
+      expect(roomEntropyBits).toBeGreaterThanOrEqual(60);
+      expect(randomPart).not.toMatch(/[ILOU]/);
+
+      const samplePlayerId = generatePlayerId();
+      expect(samplePlayerId).toMatch(/^plr_[a-z0-9]+$/);
+      // Timestamp base36 (~8 chars) + 13 base32 chars (65 bits >= 64 bits)
+      expect(samplePlayerId.length).toBeGreaterThanOrEqual(4 + 13);
+
+      const samplePatchId = generatePatchId();
+      expect(samplePatchId).toMatch(/^patch_[a-z0-9]+_[0-9a-hjkmnp-tv-z]{13}$/);
+      const patchRandomPart = samplePatchId.split('_')[2];
+      expect(patchRandomPart.length * Math.log2(32)).toBeGreaterThanOrEqual(64);
+
+      expect(mathRandomSpy).not.toHaveBeenCalled();
+      expect(cryptoSpy).toHaveBeenCalled();
+    } finally {
+      mathRandomSpy.mockRestore();
+      cryptoSpy.mockRestore();
+    }
+
+    const seen = new Set<string>();
+    const draws = 20_000;
+    for (let i = 0; i < draws; i += 1) {
+      const code = generateRoomCode();
+      expect(isValidRoomCode(code)).toBe(true);
+      seen.add(code);
+    }
+    expect(seen.size).toBe(draws);
   });
 
   it('recursively removes undefined keys while preserving null, zero, false, and nested arrays', () => {
