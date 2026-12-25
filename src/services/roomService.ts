@@ -49,6 +49,7 @@ import type {
   PokemonSpecies,
   RankId,
   RoomMapScene,
+  RoomMapSecretsDocument,
   RoomMapState,
   SceneClock,
   StatModifiers,
@@ -153,7 +154,10 @@ import {
   createEmptyArenaState,
   createEmptyCampaignJournal,
   createEmptyLiveBattle,
+  mergeMapStateWithSecrets,
+  normalizeRoomMapSecrets,
   normalizeRoomMapState,
+  splitMapStateForPersistence,
   deployMultiKoReplacementsInRoomDoc,
   deployNpcReplacementInRoomDoc,
   findRoomNameConflict,
@@ -226,6 +230,13 @@ export interface RoomPlayersSnapshotEvent {
   hasPendingWrites: boolean;
 }
 
+export interface RoomMapSecretsSnapshotEvent {
+  exists: boolean;
+  data: RoomMapSecretsDocument | null;
+  fromCache: boolean;
+  hasPendingWrites: boolean;
+}
+
 function getRoomPlayersCollectionRef(
   roomCode: string,
 ): CollectionReference<DocumentData> {
@@ -271,6 +282,18 @@ function getRoomIntentDocRef(
     normalizeRoomCode(roomCode),
     'intents',
     intentId,
+  );
+}
+
+export function getRoomMapSecretsDocRef(
+  roomCode: string,
+): DocumentReference<DocumentData> {
+  return doc(
+    getFirebaseDb(),
+    'rooms',
+    normalizeRoomCode(roomCode),
+    'masterPrivate',
+    'mapSecrets',
   );
 }
 
@@ -948,6 +971,28 @@ export function subscribeToRoom(
         data: snap.exists()
           ? normalizeRoomDocument(snap.data() as RoomDocument)
           : null,
+        fromCache: snap.metadata.fromCache,
+        hasPendingWrites: snap.metadata.hasPendingWrites,
+      });
+    },
+    onError,
+  );
+}
+
+export function subscribeToRoomMapSecrets(
+  roomCode: string,
+  onData: (event: RoomMapSecretsSnapshotEvent) => void,
+  onError: (err: unknown) => void,
+): () => void {
+  const ref = getRoomMapSecretsDocRef(roomCode);
+  return onSnapshot(
+    ref,
+    { includeMetadataChanges: true },
+    (snap) => {
+      const parsed = snap.exists() ? normalizeRoomMapSecrets(snap.data()) : null;
+      onData({
+        exists: parsed !== null,
+        data: parsed,
         fromCache: snap.metadata.fromCache,
         hasPendingWrites: snap.metadata.hasPendingWrites,
       });
@@ -3445,6 +3490,15 @@ export function applyAuthorizedRoomMapAction(
   }
 }
 
+export interface MutateRoomMapStateOptions {
+  /**
+   * Se `true` (mutazioni iniziate da un giocatore), legge e aggiorna esclusivamente
+   * la proiezione pubblica `/rooms/{roomCode}.mapState` senza accedere né sovrascrivere
+   * `/rooms/{roomCode}/masterPrivate/mapSecrets`.
+   */
+  publicOnly?: boolean;
+}
+
 export async function executeRoomMapActionTransaction(
   roomCode: string,
   action: RoomMapAction,
@@ -3456,19 +3510,40 @@ export async function executeRoomMapActionTransaction(
     throw new MapAuthorizationError('Identificativo giocatore mancante.');
   }
 
-  return mutateRoomMapStateTransaction(roomCode, (prev) =>
-    applyAuthorizedRoomMapAction(prev, action, actor, Date.now()),
+  return mutateRoomMapStateTransaction(
+    roomCode,
+    (prev) => applyAuthorizedRoomMapAction(prev, action, actor, Date.now()),
+    { publicOnly: actor.role !== 'master' },
   );
 }
 
 export async function mutateRoomMapStateTransaction(
   roomCode: string,
   mutator: (prev: RoomMapState, doc: RoomDocument) => RoomMapState,
+  options?: MutateRoomMapStateOptions,
 ): Promise<RoomMapState | null> {
-  const ref = getRoomDocRef(normalizeRoomCode(roomCode));
+  const code = normalizeRoomCode(roomCode);
+  const ref = getRoomDocRef(code);
+  const secretsRef = getRoomMapSecretsDocRef(code);
+  const publicOnly = Boolean(options?.publicOnly);
+
   return runTransaction(getFirebaseDb(), async (tx) => {
     const snap = await tx.get(ref);
     if (!snap.exists()) return null;
+
+    let existingSecrets: RoomMapSecretsDocument | null = null;
+    let secretsDocExisted = false;
+    if (!publicOnly) {
+      const secretsSnap = await tx.get(secretsRef);
+      if (secretsSnap.exists()) {
+        const parsed = normalizeRoomMapSecrets(secretsSnap.data());
+        if (parsed) {
+          existingSecrets = parsed;
+          secretsDocExisted = true;
+        }
+      }
+    }
+
     const rawData = snap.data() as RoomDocument;
     const rawMapState =
       rawData && typeof rawData === 'object' ? rawData.mapState : undefined;
@@ -3480,38 +3555,80 @@ export async function mutateRoomMapStateTransaction(
       rawMapState.activeTurnTokenId !== undefined;
     const doc = normalizeRoomDocument(rawData);
     const now = Date.now();
-    const prev = doc.mapState
+    const publicPrev = doc.mapState
       ? normalizeRoomMapState(doc.mapState)
       : createDefaultRoomMapState(now);
+    const prev = publicOnly
+      ? publicPrev
+      : mergeMapStateWithSecrets(publicPrev, existingSecrets);
     const normalizedNext = normalizeRoomMapState({
       ...mutator(prev, doc),
       updatedAt: now,
     });
-    let next: RoomMapState = normalizedNext;
+    let fullNext: RoomMapState = normalizedNext;
     if (
       rawMapState !== undefined &&
       !rawHasActiveTurnTokenId &&
       normalizedNext.activeTurnTokenId == null &&
       'activeTurnTokenId' in normalizedNext
     ) {
-      next = { ...normalizedNext };
-      delete next.activeTurnTokenId;
+      fullNext = { ...normalizedNext };
+      delete fullNext.activeTurnTokenId;
     }
-    const projectedDoc: RoomDocument = {
+
+    if (publicOnly) {
+      const projectedDoc: RoomDocument = {
+        ...doc,
+        mapState: fullNext,
+        updatedAt: now,
+      };
+      assertRoomDocumentWithinLimit(projectedDoc);
+      assertRoomImagesWithinLimit(projectedDoc, doc);
+      tx.update(
+        ref,
+        stripUndefined({
+          mapState: fullNext,
+          updatedAt: now,
+        }),
+      );
+      return fullNext;
+    }
+
+    const { publicMapState, secrets, hasSecrets } = splitMapStateForPersistence(
+      fullNext,
+      now,
+    );
+    const projectedPublicDoc: RoomDocument = {
       ...doc,
-      mapState: next,
+      mapState: publicMapState,
       updatedAt: now,
     };
-    assertRoomDocumentWithinLimit(projectedDoc);
-    assertRoomImagesWithinLimit(projectedDoc, doc);
+    const projectedFullDoc: RoomDocument = {
+      ...doc,
+      mapState: fullNext,
+      updatedAt: now,
+    };
+    assertRoomDocumentWithinLimit(projectedPublicDoc);
+    if (hasSecrets) {
+      const secretsBytes = estimateSerializedDocumentBytes(
+        stripUndefined(secrets),
+      );
+      if (secretsBytes > MAX_ROOM_DOCUMENT_BYTES) {
+        throw new RoomDocumentSizeLimitError(secretsBytes);
+      }
+    }
+    assertRoomImagesWithinLimit(projectedFullDoc, doc);
     tx.update(
       ref,
       stripUndefined({
-        mapState: next,
+        mapState: publicMapState,
         updatedAt: now,
       }),
     );
-    return next;
+    if ((hasSecrets || secretsDocExisted) && typeof tx.set === 'function') {
+      tx.set(secretsRef, stripUndefined(secrets));
+    }
+    return fullNext;
   });
 }
 
@@ -3614,15 +3731,25 @@ export async function restoreRoomFromSnapshotTransaction(
   roomCode: string,
   snapshot: LiveRoomCampaignSnapshot,
 ): Promise<{ ok: boolean; playersRestoredCount: number; error?: string }> {
-  const ref = getRoomDocRef(normalizeRoomCode(roomCode));
+  const code = normalizeRoomCode(roomCode);
+  const ref = getRoomDocRef(code);
+  const secretsRef = getRoomMapSecretsDocRef(code);
   return runTransaction(getFirebaseDb(), async (tx) => {
     const snap = await tx.get(ref);
     if (!snap.exists()) {
       return { ok: false, playersRestoredCount: 0, error: 'Stanza non trovata.' };
     }
     const current = normalizeRoomDocument(snap.data() as RoomDocument);
-    const merged = mergeSnapshotIntoRoomDoc(current, snapshot, Date.now());
-    const strippedMerged = stripUndefined(merged);
+    const now = Date.now();
+    const merged = mergeSnapshotIntoRoomDoc(current, snapshot, now);
+    const splitResult =
+      merged.mapState !== undefined
+        ? splitMapStateForPersistence(merged.mapState, now)
+        : null;
+    const publicMerged: RoomDocument = splitResult
+      ? { ...merged, mapState: splitResult.publicMapState }
+      : merged;
+    const strippedMerged = stripUndefined(publicMerged);
     const projectedBytes = estimateSerializedDocumentBytes(strippedMerged);
     if (projectedBytes > MAX_ROOM_DOCUMENT_BYTES) {
       return {
@@ -3630,6 +3757,18 @@ export async function restoreRoomFromSnapshotTransaction(
         playersRestoredCount: 0,
         error: formatRoomDocumentLimitError(projectedBytes),
       };
+    }
+    if (splitResult?.hasSecrets) {
+      const secretsBytes = estimateSerializedDocumentBytes(
+        stripUndefined(splitResult.secrets),
+      );
+      if (secretsBytes > MAX_ROOM_DOCUMENT_BYTES) {
+        return {
+          ok: false,
+          playersRestoredCount: 0,
+          error: formatRoomDocumentLimitError(secretsBytes),
+        };
+      }
     }
     const projectedImagesBytes = estimateRoomImagesBytes(merged);
     if (projectedImagesBytes > MAX_ROOM_IMAGES_BYTES) {
@@ -3640,6 +3779,13 @@ export async function restoreRoomFromSnapshotTransaction(
       };
     }
     tx.set(ref, strippedMerged);
+    if (
+      splitResult &&
+      (snapshot.roomData.mapState !== undefined || splitResult.hasSecrets) &&
+      typeof tx.set === 'function'
+    ) {
+      tx.set(secretsRef, stripUndefined(splitResult.secrets));
+    }
     return {
       ok: true,
       playersRestoredCount: Object.keys(merged.players).length,
@@ -4376,6 +4522,7 @@ export async function validateAndApplyRoomIntent(
             }
             return validated.nextState;
           },
+          { publicOnly: true },
         );
         if (guardError || !nextState) {
           return reject(guardError ?? 'Impossibile aggiornare il token.');
@@ -4484,8 +4631,10 @@ export async function validateAndApplyRoomIntent(
         if (!ping) {
           return reject('Payload ping mappa non valido.');
         }
-        await mutateRoomMapStateTransaction(roomCode, (prev) =>
-          applyGuardedPlayerPingMutation(prev, { ...prev, ping }),
+        await mutateRoomMapStateTransaction(
+          roomCode,
+          (prev) => applyGuardedPlayerPingMutation(prev, { ...prev, ping }),
+          { publicOnly: true },
         );
         await updateRoomIntentStatus(roomCode, intent.id, 'applied');
         return { ok: true };

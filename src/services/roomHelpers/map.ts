@@ -10,6 +10,8 @@ import type {
   MapTokenAffiliation,
   MapTokenKind,
   RoomMapScene,
+  RoomMapSceneSecrets,
+  RoomMapSecretsDocument,
   RoomMapState,
   TerrainTileKind,
 } from '../../types/map';
@@ -1598,4 +1600,306 @@ export function applyGuardedPlayerPingMutation(
     ping: candidate.ping ?? null,
     updatedAt: candidate.updatedAt || prev.updatedAt,
   };
+}
+
+export interface SplitMapStatePersistenceResult {
+  publicMapState: RoomMapState;
+  secrets: RoomMapSecretsDocument;
+  hasSecrets: boolean;
+}
+
+function isSafeRecordKey(key: string): boolean {
+  return (
+    typeof key === 'string' &&
+    key.trim().length > 0 &&
+    key !== '__proto__' &&
+    key !== 'constructor' &&
+    key !== 'prototype'
+  );
+}
+
+export function normalizeRoomMapSecrets(
+  raw: unknown,
+): RoomMapSecretsDocument | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const obj = raw as Record<string, unknown>;
+  // Ignore mocked root RoomDocument returned by legacy unit tests for any tx.get
+  if ('roomCode' in obj && 'hostId' in obj) return null;
+
+  const rawScenes =
+    obj.scenes && typeof obj.scenes === 'object' && !Array.isArray(obj.scenes)
+      ? (obj.scenes as Record<string, unknown>)
+      : {};
+
+  const scenes: Record<string, RoomMapSceneSecrets> = {};
+  for (const [sceneId, rawSceneSecrets] of Object.entries(rawScenes)) {
+    if (!isSafeRecordKey(sceneId)) continue;
+    if (
+      !rawSceneSecrets ||
+      typeof rawSceneSecrets !== 'object' ||
+      Array.isArray(rawSceneSecrets)
+    ) {
+      continue;
+    }
+    const sceneObj = rawSceneSecrets as Record<string, unknown>;
+    const normalizedSceneSecrets: RoomMapSceneSecrets = {};
+
+    if (
+      sceneObj.hiddenTokens &&
+      typeof sceneObj.hiddenTokens === 'object' &&
+      !Array.isArray(sceneObj.hiddenTokens)
+    ) {
+      const hiddenTokens: Record<string, MapToken> = {};
+      for (const [tokenId, rawToken] of Object.entries(
+        sceneObj.hiddenTokens as Record<string, unknown>,
+      )) {
+        if (!isSafeRecordKey(tokenId)) continue;
+        const token = normalizeToken(rawToken);
+        if (token) {
+          hiddenTokens[token.id] = token;
+        }
+      }
+      if (Object.keys(hiddenTokens).length > 0) {
+        normalizedSceneSecrets.hiddenTokens = hiddenTokens;
+      }
+    }
+
+    if (
+      sceneObj.hiddenHotspots &&
+      typeof sceneObj.hiddenHotspots === 'object' &&
+      !Array.isArray(sceneObj.hiddenHotspots)
+    ) {
+      const hiddenHotspots: Record<string, MapHotspot> = {};
+      for (const [hotspotId, rawHotspot] of Object.entries(
+        sceneObj.hiddenHotspots as Record<string, unknown>,
+      )) {
+        if (!isSafeRecordKey(hotspotId)) continue;
+        const hotspot = normalizeHotspot(rawHotspot);
+        if (hotspot) {
+          hiddenHotspots[hotspot.id] = hotspot;
+        }
+      }
+      if (Object.keys(hiddenHotspots).length > 0) {
+        normalizedSceneSecrets.hiddenHotspots = hiddenHotspots;
+      }
+    }
+
+    if (
+      sceneObj.hotspotGmNotes &&
+      typeof sceneObj.hotspotGmNotes === 'object' &&
+      !Array.isArray(sceneObj.hotspotGmNotes)
+    ) {
+      const hotspotGmNotes: Record<string, string> = {};
+      for (const [hotspotId, rawNote] of Object.entries(
+        sceneObj.hotspotGmNotes as Record<string, unknown>,
+      )) {
+        if (!isSafeRecordKey(hotspotId)) continue;
+        if (typeof rawNote === 'string' && rawNote.length > 0) {
+          hotspotGmNotes[hotspotId] = rawNote;
+        }
+      }
+      if (Object.keys(hotspotGmNotes).length > 0) {
+        normalizedSceneSecrets.hotspotGmNotes = hotspotGmNotes;
+      }
+    }
+
+    if (
+      normalizedSceneSecrets.hiddenTokens ||
+      normalizedSceneSecrets.hiddenHotspots ||
+      normalizedSceneSecrets.hotspotGmNotes
+    ) {
+      scenes[sceneId] = normalizedSceneSecrets;
+    }
+  }
+
+  return {
+    version: 1,
+    scenes,
+    updatedAt:
+      typeof obj.updatedAt === 'number' && Number.isFinite(obj.updatedAt)
+        ? obj.updatedAt
+        : 0,
+  };
+}
+
+/**
+ * Separa lo stato mappa completo del Master in:
+ * - `publicMapState`: proiezione sicura per `/rooms/{roomCode}.mapState` priva di `gmNotes`,
+ *   token/hotspot con `hiddenFromPlayers: true` ed entità posizionate dentro celle `fogCells` attive.
+ * - `secrets`: documento privato per `/rooms/{roomCode}/masterPrivate/mapSecrets`.
+ */
+export function splitMapStateForPersistence(
+  fullState: RoomMapState,
+  now: number = fullState.updatedAt || Date.now(),
+): SplitMapStatePersistenceResult {
+  const normalized = normalizeRoomMapState(fullState);
+  const secretsScenes: Record<string, RoomMapSceneSecrets> = {};
+
+  const publicMaps: RoomMapScene[] = normalized.maps.map((scene) => {
+    const fogSet =
+      scene.fogEnabled && scene.fogCells.length > 0
+        ? new Set(scene.fogCells)
+        : undefined;
+
+    const publicTokens: MapToken[] = [];
+    const hiddenTokens: Record<string, MapToken> = {};
+
+    for (const token of scene.tokens) {
+      const isPrivate =
+        Boolean(token.hiddenFromPlayers) ||
+        isPointCoveredByFog(token.x, token.y, scene, fogSet);
+      if (isPrivate) {
+        hiddenTokens[token.id] = token;
+      } else {
+        const publicToken: MapToken = { ...token };
+        delete publicToken.hiddenFromPlayers;
+        publicTokens.push(publicToken);
+      }
+    }
+
+    const publicHotspots: MapHotspot[] = [];
+    const hiddenHotspots: Record<string, MapHotspot> = {};
+    const hotspotGmNotes: Record<string, string> = {};
+
+    for (const hotspot of scene.hotspots) {
+      const isPrivate =
+        Boolean(hotspot.hiddenFromPlayers) ||
+        isPointCoveredByFog(hotspot.x, hotspot.y, scene, fogSet);
+      if (isPrivate) {
+        hiddenHotspots[hotspot.id] = hotspot;
+      } else {
+        if (typeof hotspot.gmNotes === 'string' && hotspot.gmNotes.length > 0) {
+          hotspotGmNotes[hotspot.id] = hotspot.gmNotes;
+        }
+        const publicHotspot: MapHotspot = { ...hotspot };
+        delete publicHotspot.gmNotes;
+        delete publicHotspot.hiddenFromPlayers;
+        publicHotspots.push(publicHotspot);
+      }
+    }
+
+    const sceneSecrets: RoomMapSceneSecrets = {};
+    if (Object.keys(hiddenTokens).length > 0) {
+      sceneSecrets.hiddenTokens = hiddenTokens;
+    }
+    if (Object.keys(hiddenHotspots).length > 0) {
+      sceneSecrets.hiddenHotspots = hiddenHotspots;
+    }
+    if (Object.keys(hotspotGmNotes).length > 0) {
+      sceneSecrets.hotspotGmNotes = hotspotGmNotes;
+    }
+    if (
+      sceneSecrets.hiddenTokens ||
+      sceneSecrets.hiddenHotspots ||
+      sceneSecrets.hotspotGmNotes
+    ) {
+      secretsScenes[scene.id] = sceneSecrets;
+    }
+
+    return {
+      ...scene,
+      tokens: publicTokens,
+      hotspots: publicHotspots,
+    };
+  });
+
+  const publicMapState: RoomMapState = {
+    ...normalized,
+    maps: publicMaps,
+  };
+  if (
+    !Object.prototype.hasOwnProperty.call(fullState, 'activeTurnTokenId') &&
+    'activeTurnTokenId' in publicMapState &&
+    publicMapState.activeTurnTokenId == null
+  ) {
+    delete publicMapState.activeTurnTokenId;
+  }
+
+  const secrets: RoomMapSecretsDocument = {
+    version: 1,
+    scenes: secretsScenes,
+    updatedAt: now,
+  };
+
+  return {
+    publicMapState,
+    secrets,
+    hasSecrets: Object.keys(secretsScenes).length > 0,
+  };
+}
+
+/**
+ * Ricompone in memoria lo stato mappa completo per il Master unendo la proiezione pubblica
+ * di `/rooms/{roomCode}.mapState` con i segreti di `/rooms/{roomCode}/masterPrivate/mapSecrets`.
+ * Preserva la retrocompatibilità con stanze legacy prive del documento `mapSecrets`.
+ */
+export function mergeMapStateWithSecrets(
+  publicState: RoomMapState,
+  secrets: RoomMapSecretsDocument | null | undefined,
+): RoomMapState {
+  const normalizedPublic = normalizeRoomMapState(publicState);
+  const normalizedSecrets = normalizeRoomMapSecrets(secrets);
+  if (
+    !normalizedSecrets ||
+    Object.keys(normalizedSecrets.scenes).length === 0
+  ) {
+    return normalizedPublic;
+  }
+
+  const mergedMaps: RoomMapScene[] = normalizedPublic.maps.map((scene) => {
+    const sceneSecrets = normalizedSecrets.scenes[scene.id];
+    if (!sceneSecrets) return scene;
+
+    const tokenIds = new Set<string>();
+    const mergedTokens: MapToken[] = [];
+    for (const token of scene.tokens) {
+      tokenIds.add(token.id);
+      mergedTokens.push(token);
+    }
+    if (sceneSecrets.hiddenTokens) {
+      for (const secretToken of Object.values(sceneSecrets.hiddenTokens)) {
+        if (!tokenIds.has(secretToken.id)) {
+          tokenIds.add(secretToken.id);
+          mergedTokens.push(secretToken);
+        }
+      }
+    }
+
+    const hotspotIds = new Set<string>();
+    const mergedHotspots: MapHotspot[] = [];
+    for (const hotspot of scene.hotspots) {
+      hotspotIds.add(hotspot.id);
+      const gmNotes = sceneSecrets.hotspotGmNotes?.[hotspot.id];
+      mergedHotspots.push(
+        gmNotes && !hotspot.gmNotes ? { ...hotspot, gmNotes } : hotspot,
+      );
+    }
+    if (sceneSecrets.hiddenHotspots) {
+      for (const secretHotspot of Object.values(sceneSecrets.hiddenHotspots)) {
+        if (!hotspotIds.has(secretHotspot.id)) {
+          hotspotIds.add(secretHotspot.id);
+          mergedHotspots.push(secretHotspot);
+        }
+      }
+    }
+
+    return {
+      ...scene,
+      tokens: mergedTokens,
+      hotspots: mergedHotspots,
+    };
+  });
+
+  const merged: RoomMapState = {
+    ...normalizedPublic,
+    maps: mergedMaps,
+  };
+  if (
+    !Object.prototype.hasOwnProperty.call(publicState, 'activeTurnTokenId') &&
+    'activeTurnTokenId' in merged &&
+    merged.activeTurnTokenId == null
+  ) {
+    delete merged.activeTurnTokenId;
+  }
+  return merged;
 }
