@@ -1243,33 +1243,42 @@ export function applyPatchFogCells(
   ) {
     return state;
   }
+  const targetScene = state.maps.find((m) => m.id === mapId);
+  if (!targetScene) return state;
+  const gridCols = clampGridCols(targetScene.gridCols);
+  const gridRows = clampGridRows(targetScene.gridRows);
+  const nextSet = new Set(
+    targetScene.fogCells.filter((k) =>
+      isValidCellKeyInBounds(k, gridCols, gridRows),
+    ),
+  );
+  for (const key of addKeys) {
+    if (isValidCellKeyInBounds(key, gridCols, gridRows)) {
+      nextSet.add(key);
+    }
+  }
+  for (const key of removeKeys) {
+    if (isValidCellKeyInBounds(key, gridCols, gridRows)) {
+      nextSet.delete(key);
+    }
+  }
+  const nextFogCells = Array.from(nextSet);
+  const nextFogEnabled =
+    fogEnabled !== undefined ? fogEnabled : targetScene.fogEnabled;
+  const fogCellsChanged =
+    nextFogCells.length !== targetScene.fogCells.length ||
+    nextFogCells.some((key, index) => key !== targetScene.fogCells[index]);
+  if (!fogCellsChanged && nextFogEnabled === targetScene.fogEnabled) {
+    return state;
+  }
   return updateSceneInState(
     state,
     mapId,
-    (scene) => {
-      const gridCols = clampGridCols(scene.gridCols);
-      const gridRows = clampGridRows(scene.gridRows);
-      const nextSet = new Set(
-        scene.fogCells.filter((k) =>
-          isValidCellKeyInBounds(k, gridCols, gridRows),
-        ),
-      );
-      for (const key of addKeys) {
-        if (isValidCellKeyInBounds(key, gridCols, gridRows)) {
-          nextSet.add(key);
-        }
-      }
-      for (const key of removeKeys) {
-        if (isValidCellKeyInBounds(key, gridCols, gridRows)) {
-          nextSet.delete(key);
-        }
-      }
-      return {
-        ...scene,
-        fogCells: Array.from(nextSet),
-        ...(fogEnabled !== undefined ? { fogEnabled } : {}),
-      };
-    },
+    (scene) => ({
+      ...scene,
+      fogCells: nextFogCells,
+      ...(fogEnabled !== undefined ? { fogEnabled } : {}),
+    }),
     now,
   );
 }

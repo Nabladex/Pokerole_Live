@@ -77,6 +77,11 @@ import { MapSidebar, type RoomTokenSourcePlayer } from './map/MapSidebar';
 import { MapToggleButton } from './map/MapToggleButton';
 import { shouldHandleGlobalMapShortcut } from './map/mapAccessibilityHelpers';
 import {
+  createPingThrottleState,
+  runThrottledPing,
+  type PingThrottleState,
+} from './map/pingThrottleHelpers';
+import {
   activeStatusesToTokenCodes,
   resolveTokenLiveSheet,
   toggleActiveStatusByTokenCode,
@@ -192,6 +197,7 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
     message: string;
     tone: 'info' | 'error';
   } | null>(null);
+  const pingThrottleRef = useRef<PingThrottleState>(createPingThrottleState());
 
   const showNotice = (msg: string, tone: 'info' | 'error' = 'info') => {
     setToast({ message: msg, tone });
@@ -1728,14 +1734,22 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
             }
             onSendPing={(x, y) => {
               void (async () => {
-                const ok = await sendPingAction(
-                  activeScene.id,
-                  x,
-                  y,
-                  senderName,
-                  '#D99B26',
-                );
-                if (!ok) {
+                try {
+                  const { executed, ok } = await runThrottledPing(
+                    pingThrottleRef.current,
+                    () =>
+                      sendPingAction(
+                        activeScene.id,
+                        x,
+                        y,
+                        senderName,
+                        '#D99B26',
+                      ),
+                  );
+                  if (executed && !ok) {
+                    showErrorNotice('Impossibile inviare il ping sulla mappa.');
+                  }
+                } catch {
                   showErrorNotice('Impossibile inviare il ping sulla mappa.');
                 }
               })();

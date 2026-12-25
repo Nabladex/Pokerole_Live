@@ -1468,6 +1468,10 @@ describe('roomHelpers/map', () => {
 
     // Empty delta with undefined fogEnabled is a no-op
     expect(applyPatchFogCells(state, mapId, [], [], undefined, 140)).toBe(state);
+    // Redundant cover/reveal or invalid-only keys with unchanged fogEnabled are no-ops
+    expect(applyPatchFogCells(state, mapId, ['0_0', '4_0'], [], true, 142)).toBe(state);
+    expect(applyPatchFogCells(state, mapId, [], ['1_0', '99_99'], true, 143)).toBe(state);
+    expect(applyPatchFogCells(state, mapId, ['bad_key'], [], undefined, 144)).toBe(state);
     // Unknown mapId is a no-op
     expect(applyPatchFogCells(state, 'map_missing', ['0_1'], [], true, 141)).toBe(state);
 
