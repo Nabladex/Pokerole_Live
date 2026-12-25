@@ -143,7 +143,12 @@ export function useArenaCombatResolution({
     clearActivePendingReaction,
   } = derived;
 
-  const { resolveHitBusy, handleResolveHitOneTap } = useArenaOneTapHitResolution({
+  const {
+    resolveHitBusy,
+    resolveHitError,
+    clearResolveHitError,
+    handleResolveHitOneTap,
+  } = useArenaOneTapHitResolution({
     derived,
   });
 
@@ -1466,6 +1471,8 @@ export function useArenaCombatResolution({
 
   return {
     resolveHitBusy,
+    resolveHitError,
+    clearResolveHitError,
     handleResolveHitOneTap,
     applyPostMoveEffectsUnified,
     handleRollAccuracy,

@@ -1,6 +1,8 @@
 import {
+  AlertTriangle,
   Backpack,
   Swords,
+  X,
 } from 'lucide-react';
 import battleSketchImg from '../assets/corebook/sketches/battle.webp';
 import { DiceTray } from './DiceTray';
@@ -41,7 +43,12 @@ export type {
   PlayerPendingEmergencyPivot,
 } from './playerArena/types';
 
-export function PlayerArenaView(p: PlayerArenaViewProps) {
+export function PlayerArenaView(
+  p: PlayerArenaViewProps & {
+    resolveHitError?: string | null;
+    onDismissResolveHitError?: () => void;
+  },
+) {
   const ctx = usePlayerArenaController(p);
   const {
     panel,
@@ -74,6 +81,31 @@ export function PlayerArenaView(p: PlayerArenaViewProps) {
           <span className="font-mono-num font-bold">{p.roomCode}</span>: tutti
           vedono lo scontro in tempo reale.
         </p>
+      )}
+
+      {p.resolveHitError && (
+        <div
+          role="alert"
+          className="flex items-start justify-between gap-3 rounded-xl border border-[var(--pr-accent-crimson)]/55 bg-[var(--pr-accent-crimson)]/15 px-3.5 py-2.5 text-xs text-[var(--pr-text)] shadow-sm"
+        >
+          <div className="flex items-start gap-2">
+            <AlertTriangle
+              className="mt-0.5 h-4 w-4 shrink-0 text-[var(--pr-accent-crimson-text)]"
+              aria-hidden="true"
+            />
+            <span>{p.resolveHitError}</span>
+          </div>
+          {p.onDismissResolveHitError && (
+            <button
+              type="button"
+              onClick={p.onDismissResolveHitError}
+              aria-label="Chiudi avviso errore risoluzione colpo"
+              className="pr-target-min pr-focus-ring inline-flex shrink-0 items-center justify-center rounded-md p-1 text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]"
+            >
+              <X className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+          )}
+        </div>
       )}
 
       <TurnBannerTopSection p={p} ctx={ctx} />
