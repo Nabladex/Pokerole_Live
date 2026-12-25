@@ -2203,7 +2203,8 @@ describe('alpha-1.0.S Blocco 3: Fuori-Lotta, Mosse Avanzate (Ricorda/Tutor/MT) &
       true,
     );
     expect(camp.foodConsumed).toBe(1);
-    expect(camp.updatedTrainer.megaCharges).toBe(10);
+    // Corebook 3.0 p. 622: Key Stone recharges once per day (>= 24h), not on an 8h camp rest
+    expect(camp.updatedTrainer.megaCharges).toBe(2);
     // Corebook 3.0 natural rest (8h): +1 HP, 0 Happiness bonus from dried cibo-pokemon
     expect(camp.updatedTeam[0].currentHp).toBe(2);
     expect(camp.updatedTeam[0].happiness).toBe(pika.happiness);
@@ -2883,7 +2884,8 @@ describe('alpha-1.1.S Blocco 3: SceneClock, Cattura Automatica, Promemoria Abili
     expect(campNoFood.updatedTeam[0].lethalDamage).toBe(3);
     expect(campNoFood.updatedTeam[1].lethalDamage).toBe(4);
     expect(campNoFood.warningsIt?.length).toBeGreaterThan(0);
-    expect(campNoFood.updatedTrainer.megaCharges).toBe(10);
+    // Corebook 3.0 p. 622: 8h camp rest preserves Key Stone charges (recharges on >= 24h rest)
+    expect(campNoFood.updatedTrainer.megaCharges).toBe(3);
 
     // Pokémon Center rest heals everything, clears lethalDamage to 0, and consumes 0 food
     const pokeCenter = runPokemonCenterRest(
@@ -24028,6 +24030,169 @@ describe('getDefenderShieldReduction', () => {
         movesMap,
       ),
     ).toBe(2);
+  });
+});
+
+describe('Corebook v3.0 out-of-combat recovery alignment (Medicine Acume, heal lock, daily Key Stone recharge)', () => {
+  it('evaluateMedicineCheck rolls Acume (socialAttributes.clever) + Medicina instead of insight', () => {
+    const trainer = normalizeTrainer({
+      rank: 'starter',
+      insight: 5,
+      socialAttributes: {
+        tough: 1,
+        cool: 1,
+        beauty: 1,
+        cute: 1,
+        clever: 2,
+      },
+      skills: {
+        medicine: 3,
+      },
+    });
+
+    // Starter rank has skillRollBonusDice = 0 -> Acume (2) + Medicina (3) + bonus (1) = 6 (NOT insight 5 + 3 + 1 = 9)
+    const res = evaluateMedicineCheck({
+      trainer,
+      bonusDice: 1,
+      difficulty: 2,
+      rng: seqRng([6, 5, 4, 3, 2, 1]),
+    });
+    expect(res.dicePool).toBe(6);
+    expect(res.successes).toBe(3);
+    expect(res.succeeded).toBe(true);
+  });
+
+  it('applyMedicineTreatment guards non-revive HP healing on healLockedUntilNextDay with Master override and keeps revive/status/lethal allowed', () => {
+    const lockedMon = createPokemonFromSpecies(speciesMap.pikachu, 'rookie', movesMap);
+    lockedMon.nickname = 'Sparky';
+    lockedMon.currentHp = 2;
+    lockedMon.healLockedUntilNextDay = true;
+    lockedMon.lethalDamage = 2;
+    lockedMon.statuses = [{ id: 'poison', roundsElapsed: 1, treatmentSuccesses: 0 }];
+
+    // Blocked without Master override; inventory item must not be consumed
+    const blocked = applyMedicineTreatment({
+      targetPokemon: lockedMon,
+      targetMaxHp: 6,
+      successes: 2,
+      mode: 'hp',
+      consumedItemId: 'pozione',
+      trainerInventory: { pozione: 2 },
+    });
+    expect(blocked.ok).toBe(false);
+    expect(blocked.updatedPokemon.currentHp).toBe(2);
+    expect(blocked.updatedInventory?.pozione).toBe(2);
+    expect(blocked.summaryIt).toContain('Pozione Max');
+    expect(blocked.summaryIt).toContain('Override Master');
+
+    // Allowed with Master override; notes override in summaryIt
+    const overridden = applyMedicineTreatment({
+      targetPokemon: lockedMon,
+      targetMaxHp: 6,
+      successes: 2,
+      mode: 'hp',
+      consumedItemId: 'pozione',
+      trainerInventory: { pozione: 2 },
+      allowMasterOverride: true,
+    });
+    expect(overridden.ok).toBe(true);
+    expect(overridden.updatedPokemon.currentHp).toBe(6);
+    expect(overridden.updatedInventory?.pozione).toBe(1);
+    expect(overridden.summaryIt).toContain('Override Master');
+
+    // Status and lethal treatments remain allowed on locked Pokémon
+    const statusRes = applyMedicineTreatment({
+      targetPokemon: lockedMon,
+      targetMaxHp: 6,
+      successes: 1,
+      mode: 'status',
+    });
+    expect(statusRes.ok).toBe(true);
+    expect(statusRes.updatedPokemon.statuses).toEqual([]);
+
+    const lethalRes = applyMedicineTreatment({
+      targetPokemon: lockedMon,
+      targetMaxHp: 6,
+      successes: 1,
+      mode: 'lethal',
+    });
+    expect(lethalRes.ok).toBe(true);
+    expect(lethalRes.updatedPokemon.lethalDamage).toBe(1);
+
+    // Revive items on a KO locked Pokémon remain allowed
+    const koLockedMon = { ...lockedMon, currentHp: 0 };
+    const reviveRes = applyMedicineTreatment({
+      targetPokemon: koLockedMon,
+      targetMaxHp: 6,
+      successes: 1,
+      mode: 'hp',
+      isReviveItem: true,
+    });
+    expect(reviveRes.ok).toBe(true);
+    expect(reviveRes.updatedPokemon.currentHp).toBe(2);
+  });
+
+  it('runCampRest enforces healLockedUntilNextDay on sub-24h rests, clears lock and recharges Mega Key Stone on 24h+ rests, and supports masterFullRecovery', () => {
+    const trainer = normalizeTrainer({
+      megaCharges: 4,
+      inventory: { 'cibo-pokemon': 6 },
+    });
+    const lockedMon = createPokemonFromSpecies(speciesMap.bulbasaur, 'rookie', movesMap);
+    lockedMon.nickname = 'Bulby';
+    lockedMon.currentHp = 1;
+    lockedMon.healLockedUntilNextDay = true;
+
+    const unlockedMon = createPokemonFromSpecies(speciesMap.pikachu, 'rookie', movesMap);
+    unlockedMon.nickname = 'Pika';
+    unlockedMon.currentHp = 1;
+
+    // 8-hour camp rest: preserves megaCharges (4), blocks lockedMon HP gain with soft warning, heals unlockedMon (+1)
+    const rest8h = runCampRest(
+      trainer,
+      [lockedMon, unlockedMon],
+      speciesMap,
+      'videogame',
+      true,
+      { hours: 8 },
+    );
+    expect(rest8h.updatedTrainer.megaCharges).toBe(4);
+    expect(rest8h.summaryText).not.toContain('Cariche Mega (10/10)');
+    expect(rest8h.updatedTeam[0].currentHp).toBe(1);
+    expect(rest8h.updatedTeam[0].healLockedUntilNextDay).toBe(true);
+    expect(rest8h.updatedTeam[1].currentHp).toBe(2);
+    expect(rest8h.warningsIt?.some((w) => w.includes('Bulby') && w.includes('Pozione Max'))).toBe(
+      true,
+    );
+
+    // 24-hour camp rest: clears healLockedUntilNextDay, applies +3 HP natural recovery, recharges megaCharges to 10
+    const rest24h = runCampRest(
+      trainer,
+      [lockedMon, unlockedMon],
+      speciesMap,
+      'videogame',
+      false,
+      { hours: 24 },
+    );
+    expect(rest24h.updatedTrainer.megaCharges).toBe(10);
+    expect(rest24h.summaryText).toContain('Cariche Mega (10/10)');
+    expect(rest24h.updatedTeam[0].healLockedUntilNextDay).toBeUndefined();
+    expect(rest24h.updatedTeam[0].currentHp).toBe(4);
+    expect(rest24h.updatedTeam[1].currentHp).toBe(4);
+    expect(rest24h.warningsIt).toBeUndefined();
+
+    // masterFullRecovery: clears healLockedUntilNextDay, restores full HP and megaCharges to 10 even with 8h
+    const restMaster = runCampRest(
+      trainer,
+      [lockedMon, unlockedMon],
+      speciesMap,
+      'videogame',
+      false,
+      { hours: 8, masterFullRecovery: true },
+    );
+    expect(restMaster.updatedTrainer.megaCharges).toBe(10);
+    expect(restMaster.updatedTeam[0].healLockedUntilNextDay).toBeUndefined();
+    expect(restMaster.updatedTeam[0].currentHp).toBeGreaterThan(1);
+    expect(restMaster.summaryText).toContain('Override Master');
   });
 });
 

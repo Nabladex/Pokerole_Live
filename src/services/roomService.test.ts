@@ -805,7 +805,8 @@ describe('Live Room Helpers & Conflict-Free Sync', () => {
     expect(campPatch.affectedCount).toBe(2);
     expect(campPatch.totalFoodConsumed).toBe(1);
     expect(campPatch.updatedEntries.plr_alice.inventory?.['cibo-pokemon']).toBe(1);
-    expect(campPatch.updatedEntries.plr_alice.megaCharges).toBe(10);
+    // Corebook 3.0 p. 622: 8h camp rest preserves Key Stone charges (recharges on >= 24h rest)
+    expect(campPatch.updatedEntries.plr_alice.megaCharges).toBe(2);
     // Corebook 3.0 natural rest (8h): +1 HP, chronic statuses preserved, unstabilized lethal damage unhealed
     expect(campPatch.updatedEntries.plr_alice.team[0].currentHp).toBe(2);
     expect(campPatch.updatedEntries.plr_alice.team[0].statuses).toEqual([

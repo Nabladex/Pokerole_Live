@@ -160,9 +160,9 @@ export const SKILL_CHECK_PRESETS: Array<{
   },
   {
     id: 'medicine',
-    label: 'Medicina (All.: Perc. + Medicina)',
+    label: 'Medicina (All.: Acume + Medicina)',
     subject: 'trainer',
-    attribute: 'insight',
+    attribute: 'clever',
     skill: 'medicine',
     defaultReason: 'Prova di Medicina',
   },

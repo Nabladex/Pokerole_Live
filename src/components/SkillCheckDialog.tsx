@@ -187,7 +187,7 @@ const MASTER_SKILL_CHECK_PRESETS: Record<
   nature: { attribute: 'insight', skill: 'nature' },
   will: { attribute: 'will' },
   throw: { attribute: 'dexterity', skill: 'throw' },
-  medicine: { attribute: 'insight', skill: 'medicine' },
+  medicine: { attribute: 'clever', skill: 'medicine' },
   empathy: { attribute: 'insight', skill: 'empathy' },
 };
 
@@ -850,12 +850,13 @@ export function SkillCheckDialog({
 
   const medicinePoolPreview = useMemo(() => {
     const rankCfg = RANK_CONFIGS[trainer.rank] ?? RANK_CONFIGS.starter;
+    const clever = trainer.socialAttributes?.clever ?? 1;
     const medSkill = trainer.skills?.medicine ?? 0;
     return Math.max(
       1,
-      trainer.insight + medSkill + rankCfg.skillRollBonusDice + Math.trunc(medicineBonusDice),
+      clever + medSkill + rankCfg.skillRollBonusDice + Math.trunc(medicineBonusDice),
     );
-  }, [trainer.rank, trainer.insight, trainer.skills?.medicine, medicineBonusDice]);
+  }, [trainer.rank, trainer.socialAttributes?.clever, trainer.skills?.medicine, medicineBonusDice]);
 
   const handleRollMedicine = () => {
     const res = evaluateMedicineCheck({
@@ -2491,7 +2492,7 @@ export function SkillCheckDialog({
                   Prova Guidata Medicina (Fuori Lotta)
                 </p>
                 <p className="mt-0.5 text-[11px] text-[var(--pr-text-muted)]">
-                  Usa Intuito ({trainer.insight}) + Medicina (
+                  Usa Acume ({trainer.socialAttributes?.clever ?? 1}) + Medicina (
                   {trainer.skills?.medicine ?? 0}) + Bonus Rango (
                   {(RANK_CONFIGS[trainer.rank] ?? RANK_CONFIGS.starter).skillRollBonusDice})
                   {medicineBonusDice !== 0
