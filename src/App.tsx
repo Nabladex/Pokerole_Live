@@ -1759,7 +1759,11 @@ function AppShell() {
                 </div>
               </section>
             ) : (
-              <div role="tabpanel" aria-labelledby={`tab-${activeTab}`}>
+              <div
+                id={`panel-${activeTab}`}
+                role="tabpanel"
+                aria-labelledby={`tab-${activeTab}`}
+              >
                 <Suspense fallback={<ViewFallback />}>
                   {activeTab === 'team' && <TeamTab data={data} />}
                   {activeTab === 'arena' && (

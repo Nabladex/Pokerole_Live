@@ -21,6 +21,7 @@ import {
   evaluateTrainerRankPromotion,
   normalizeTrainer,
 } from '../engine';
+import { useRovingTablist } from '../hooks/useRovingTablist';
 import { useGameStore } from '../store/useGameStore';
 import { useRoomStore } from '../store/useRoomStore';
 import {
@@ -138,6 +139,16 @@ function CorebookStatRow({
 }
 
 const MAX_TRAINER_MONEY = 99_999_999;
+const TRAINER_TABS: ReadonlyArray<{ id: TrainerTab; label: string }> = [
+  { id: 'profile', label: 'Profilo & Salute' },
+  { id: 'skills', label: 'Attributi & Abilità' },
+  { id: 'milestones', label: 'Medaglie, Fiocchi & Traguardi' },
+];
+const TRAINER_TAB_IDS: readonly TrainerTab[] = [
+  'profile',
+  'skills',
+  'milestones',
+];
 
 function clampInt(
   raw: string,
@@ -215,6 +226,12 @@ export function TrainerDialog({ open, onClose }: TrainerDialogProps) {
   );
 
   const [tab, setTab] = useState<TrainerTab>('profile');
+  const trainerTablist = useRovingTablist<TrainerTab>({
+    tabs: TRAINER_TAB_IDS,
+    activeTab: tab,
+    onSelect: setTab,
+    idPrefix: tabsId,
+  });
   const [newExtraSkillName, setNewExtraSkillName] = useState('');
   const [newBadgeName, setNewBadgeName] = useState('');
   const [newRibbonName, setNewRibbonName] = useState('');
@@ -385,26 +402,11 @@ export function TrainerDialog({ open, onClose }: TrainerDialogProps) {
           aria-label="Sezioni Scheda Allenatore"
           className="grid grid-cols-3 gap-1 border-t border-[var(--pr-border)] bg-[var(--pr-surface-inset)] p-1.5"
         >
-          {(
-            [
-              { id: 'profile', label: 'Profilo & Salute' },
-              {
-                id: 'skills',
-                label: 'Attributi & Abilità',
-              },
-              {
-                id: 'milestones',
-                label: 'Medaglie, Fiocchi & Traguardi',
-              },
-            ] as const
-          ).map((t) => (
+          {TRAINER_TABS.map((t) => (
             <button
               key={t.id}
-              id={`${tabsId}-tab-${t.id}`}
               type="button"
-              role="tab"
-              aria-selected={tab === t.id}
-              aria-controls={`${tabsId}-panel-${t.id}`}
+              {...trainerTablist.getTabProps(t.id)}
               onClick={() => setTab(t.id)}
               className={`min-h-9 rounded-lg px-2 py-1.5 text-[11px] font-semibold leading-tight transition-colors sm:text-xs ${
                 tab === t.id
@@ -421,9 +423,7 @@ export function TrainerDialog({ open, onClose }: TrainerDialogProps) {
       <div className="space-y-5 p-4 sm:p-5">
         {tab === 'profile' && (
           <div
-            role="tabpanel"
-            id={`${tabsId}-panel-profile`}
-            aria-labelledby={`${tabsId}-tab-profile`}
+            {...trainerTablist.getPanelProps('profile')}
             className="space-y-5"
           >
             <div className="pr-card-editorial">
@@ -866,9 +866,7 @@ export function TrainerDialog({ open, onClose }: TrainerDialogProps) {
 
         {tab === 'skills' && (
           <div
-            role="tabpanel"
-            id={`${tabsId}-panel-skills`}
-            aria-labelledby={`${tabsId}-tab-skills`}
+            {...trainerTablist.getPanelProps('skills')}
             className="space-y-4"
           >
             {/* Physical & Social Attributes */}
@@ -1137,9 +1135,7 @@ export function TrainerDialog({ open, onClose }: TrainerDialogProps) {
 
         {tab === 'milestones' && (
           <div
-            role="tabpanel"
-            id={`${tabsId}-panel-milestones`}
-            aria-labelledby={`${tabsId}-tab-milestones`}
+            {...trainerTablist.getPanelProps('milestones')}
             className="space-y-4"
           >
             <div className="pr-panel-inset max-w-xs p-3">

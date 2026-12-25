@@ -14,6 +14,7 @@ import {
   X,
 } from 'lucide-react';
 import { RANK_CONFIGS, RANK_ORDER } from '../engine';
+import { useRovingTablist } from '../hooks/useRovingTablist';
 import { useGameStore, type AppTab } from '../store/useGameStore';
 import {
   ContestCategoryIcon,
@@ -463,6 +464,8 @@ function renderCheatEntryIcon(title: string) {
   return null;
 }
 
+const HELP_MAIN_TABS: readonly HelpMainTab[] = ['cheatsheet', 'guide'];
+
 export function HelpReferenceDialog({
   open,
   onClose,
@@ -512,6 +515,25 @@ export function HelpReferenceDialog({
   }, [open]);
 
   const normalizedQuery = query.trim().toLowerCase();
+
+  const cheatSectionIds = useMemo(
+    () => CHEAT_SECTIONS.map((s) => s.id),
+    [],
+  );
+
+  const mainTablist = useRovingTablist<HelpMainTab>({
+    tabs: HELP_MAIN_TABS,
+    activeTab: mainTab,
+    onSelect: setMainTab,
+    idPrefix: tabsBaseId,
+  });
+
+  const cheatTablist = useRovingTablist<HelpCheatSection>({
+    tabs: cheatSectionIds,
+    activeTab: cheatSection,
+    onSelect: setCheatSection,
+    idPrefix: `${tabsBaseId}-cheat`,
+  });
 
   const filteredCheatSections = useMemo(() => {
     if (!normalizedQuery) {
@@ -624,10 +646,7 @@ export function HelpReferenceDialog({
             >
               <button
                 type="button"
-                id={`${tabsBaseId}-tab-cheatsheet`}
-                role="tab"
-                aria-selected={mainTab === 'cheatsheet'}
-                aria-controls={`${tabsBaseId}-panel-cheatsheet`}
+                {...mainTablist.getTabProps('cheatsheet')}
                 onClick={() => setMainTab('cheatsheet')}
                 className="inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg px-3 text-xs font-bold transition-colors"
                 style={
@@ -646,10 +665,7 @@ export function HelpReferenceDialog({
               </button>
               <button
                 type="button"
-                id={`${tabsBaseId}-tab-guide`}
-                role="tab"
-                aria-selected={mainTab === 'guide'}
-                aria-controls={`${tabsBaseId}-panel-guide`}
+                {...mainTablist.getTabProps('guide')}
                 onClick={() => setMainTab('guide')}
                 className="inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg px-3 text-xs font-bold transition-colors"
                 style={
@@ -696,9 +712,7 @@ export function HelpReferenceDialog({
       <div className="space-y-4 p-4 sm:p-5">
         {mainTab === 'cheatsheet' ? (
           <div
-            role="tabpanel"
-            id={`${tabsBaseId}-panel-cheatsheet`}
-            aria-labelledby={`${tabsBaseId}-tab-cheatsheet`}
+            {...mainTablist.getPanelProps('cheatsheet')}
             className="space-y-4"
           >
             {!normalizedQuery && (
@@ -713,11 +727,8 @@ export function HelpReferenceDialog({
                   return (
                     <button
                       key={sec.id}
-                      id={`${tabsBaseId}-cheat-tab-${sec.id}`}
                       type="button"
-                      role="tab"
-                      aria-selected={active}
-                      aria-controls={`${tabsBaseId}-cheat-panel-${sec.id}`}
+                      {...cheatTablist.getTabProps(sec.id)}
                       onClick={() => setCheatSection(sec.id)}
                       className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-semibold transition-colors"
                       style={
@@ -751,12 +762,13 @@ export function HelpReferenceDialog({
               <div className="space-y-4">
                 {filteredCheatSections.map((sec) => {
                   const Icon = sec.icon;
+                  const cheatPanelProps = !normalizedQuery
+                    ? cheatTablist.getPanelProps(sec.id)
+                    : undefined;
                   return (
                     <section
                       key={sec.id}
-                      role={!normalizedQuery ? 'tabpanel' : undefined}
-                      id={!normalizedQuery ? `${tabsBaseId}-cheat-panel-${sec.id}` : undefined}
-                      aria-labelledby={!normalizedQuery ? `${tabsBaseId}-cheat-tab-${sec.id}` : undefined}
+                      {...cheatPanelProps}
                       className="space-y-2.5"
                     >
                       {normalizedQuery && (
@@ -832,9 +844,7 @@ export function HelpReferenceDialog({
           </div>
         ) : (
           <div
-            role="tabpanel"
-            id={`${tabsBaseId}-panel-guide`}
-            aria-labelledby={`${tabsBaseId}-tab-guide`}
+            {...mainTablist.getPanelProps('guide')}
             className="space-y-4"
           >
             {role === 'master' && (

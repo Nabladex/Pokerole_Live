@@ -27,6 +27,7 @@ import {
   rollMorphosynchroStatusCure,
   shouldConsumeTeraFirstMove,
 } from '../engine';
+import { useRovingTablist } from '../hooks/useRovingTablist';
 import {
   type BattleFormat,
   type PendingReactionPrompt,
@@ -66,6 +67,19 @@ import { useArenaCombatResolution } from './arena/useArenaCombatResolution';
 import { useArenaDerivedState } from './arena/useArenaDerivedState';
 import { useArenaFieldAndSession } from './arena/useArenaFieldAndSession';
 import { useArenaReactionsAndSwitch } from './arena/useArenaReactionsAndSwitch';
+
+const MASTER_ARENA_TABS: ReadonlyArray<{ id: MasterArenaTabId; label: string }> = [
+  { id: 'fight', label: '⚔️ Lotta' },
+  { id: 'switch', label: '🔄 Cambio' },
+  { id: 'actions', label: '🛡️ Azioni & Cattura' },
+  { id: 'controls', label: '⚙️ Campo & Regole' },
+];
+const MASTER_ARENA_TAB_IDS: readonly MasterArenaTabId[] = [
+  'fight',
+  'switch',
+  'actions',
+  'controls',
+];
 
 export function ArenaTab({
   data,
@@ -127,6 +141,12 @@ export function ArenaTab({
     applyHeldBerryCheck, resolveTrainerEntryHp, resolveCombatantByRef,
     clearActivePendingReaction, resolveActivePendingReaction,
   } = derived;
+
+  const masterTablist = useRovingTablist<MasterArenaTabId>({
+    tabs: MASTER_ARENA_TAB_IDS,
+    activeTab: masterArenaTab,
+    onSelect: setMasterArenaTab,
+  });
 
   const {
     addCombatantRefId,
@@ -1662,44 +1682,39 @@ export function ArenaTab({
       <ArenaBattleHud ctx={masterUiCtx} />
 
       {/* PLANCIA AZIONI MASTER — 4 TAB ORIZZONTALI */}
-      <nav
-        role="tablist"
-        aria-label="Console di battaglia Master"
-        className="grid grid-cols-2 gap-1.5 rounded-2xl border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] p-1.5 sm:grid-cols-4"
-      >
-        {(
-          [
-            { id: 'fight', label: '⚔️ Lotta' },
-            { id: 'switch', label: '🔄 Cambio' },
-            { id: 'actions', label: '🛡️ Azioni & Cattura' },
-            { id: 'controls', label: '⚙️ Campo & Regole' },
-          ] as Array<{ id: MasterArenaTabId; label: string }>
-        ).map((tab) => {
-          const active = masterArenaTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              role="tab"
-              aria-selected={active}
-              onClick={() => setMasterArenaTab(tab.id)}
-              className={`font-display rounded-xl px-3 py-2 text-xs font-bold transition-all ${
-                active
-                  ? 'bg-[var(--pr-accent-crimson)] text-[var(--pr-on-crimson)] shadow-sm'
-                  : 'text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]'
-              }`}
-            >
-              {tab.label}
-            </button>
-          );
-        })}
+      <nav aria-label="Console di battaglia Master">
+        <div
+          role="tablist"
+          aria-label="Console di battaglia Master"
+          className="grid grid-cols-2 gap-1.5 rounded-2xl border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] p-1.5 sm:grid-cols-4"
+        >
+          {MASTER_ARENA_TABS.map((tab) => {
+            const active = masterArenaTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                {...masterTablist.getTabProps(tab.id)}
+                onClick={() => setMasterArenaTab(tab.id)}
+                className={`font-display rounded-xl px-3 py-2 text-xs font-bold transition-all ${
+                  active
+                    ? 'bg-[var(--pr-accent-crimson)] text-[var(--pr-on-crimson)] shadow-sm'
+                    : 'text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]'
+                }`}
+              >
+                {tab.label}
+              </button>
+            );
+          })}
+        </div>
       </nav>
 
-
-      {masterArenaTab === 'fight' && <MasterFightTab ctx={masterUiCtx} />}
-      {masterArenaTab === 'switch' && <MasterSwitchTab ctx={masterUiCtx} />}
-      {masterArenaTab === 'actions' && <MasterActionsTab ctx={masterUiCtx} />}
-      {masterArenaTab === 'controls' && <MasterControlsTab ctx={masterUiCtx} />}
+      <div {...masterTablist.getPanelProps(masterArenaTab)}>
+        {masterArenaTab === 'fight' && <MasterFightTab ctx={masterUiCtx} />}
+        {masterArenaTab === 'switch' && <MasterSwitchTab ctx={masterUiCtx} />}
+        {masterArenaTab === 'actions' && <MasterActionsTab ctx={masterUiCtx} />}
+        {masterArenaTab === 'controls' && <MasterControlsTab ctx={masterUiCtx} />}
+      </div>
     </div>
   );
 }
