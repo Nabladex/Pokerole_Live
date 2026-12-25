@@ -237,7 +237,11 @@ export function SkillCheckDialog({
   const roomStatus = useRoomStore((s) => s.status);
   const roomCode = useRoomStore((s) => s.roomCode);
   const roomRole = useRoomStore((s) => s.role);
-  const roomDoc = useRoomStore((s) => s.roomDoc);
+  const hasRoomDoc = useRoomStore((s) => Boolean(s.roomDoc));
+  const roomExtendedCheck = useRoomStore((s) => s.roomDoc?.extendedCheck);
+  const roomDefenseMode = useRoomStore((s) => s.roomDoc?.defenseMode);
+  const roomPlayers = useRoomStore((s) => s.roomDoc?.players);
+  const roomWildRoster = useRoomStore((s) => s.roomDoc?.wildRoster);
   const roomPlayerId = useRoomStore((s) => s.playerId);
   const appendRoomLog = useRoomStore((s) => s.appendRoomLog);
   const applyRoomMedicineTreatment = useRoomStore(
@@ -251,13 +255,13 @@ export function SkillCheckDialog({
   const isRoomActive = Boolean(
     roomCode && (roomStatus === 'connected' || roomStatus === 'reconnecting'),
   );
-  const isLive = Boolean(isRoomActive && roomDoc);
+  const isLive = Boolean(isRoomActive && hasRoomDoc);
   const isMasterOrLocal = isRoomActive ? roomRole === 'master' : true;
   const activeExtendedCheck = isLive
-    ? (roomDoc?.extendedCheck ?? null)
+    ? (roomExtendedCheck ?? null)
     : localExtendedCheck;
   const activeDefenseMode =
-    isLive && roomDoc ? roomDoc.defenseMode : defenseMode;
+    isLive && roomDefenseMode ? roomDefenseMode : defenseMode;
 
   const trainer = useMemo(() => normalizeTrainer(rawTrainer), [rawTrainer]);
   const trainerDerived = useMemo(
@@ -266,8 +270,11 @@ export function SkillCheckDialog({
   );
 
   const opposedPokemonOptions = useMemo<RosterPokemonOption[]>(() => {
-    if (isLive && roomDoc) {
-      return buildRoomCombatants(roomDoc, roomPlayerId).map((c) => ({
+    if (isLive) {
+      return buildRoomCombatants(
+        { players: roomPlayers ?? {}, wildRoster: roomWildRoster ?? [] },
+        roomPlayerId,
+      ).map((c) => ({
         key: c.refId,
         label: `${c.pokemon.nickname} (${c.ownerName})`,
         pokemon: c.pokemon,
@@ -287,7 +294,7 @@ export function SkillCheckDialog({
       isLocalOwned: false,
     }));
     return [...localTeamOpts, ...localWildOpts];
-  }, [isLive, roomDoc, roomPlayerId, team, wildRoster]);
+  }, [isLive, roomPlayers, roomWildRoster, roomPlayerId, team, wildRoster]);
 
   const [dialogView, setDialogView] = useState<'skill' | 'medicine'>(
     initialMode === 'medicine' ? 'medicine' : 'skill',
@@ -781,8 +788,11 @@ export function SkillCheckDialog({
   };
 
   const medicineTargetOptions = useMemo(() => {
-    if (isLive && roomDoc) {
-      return buildRoomCombatants(roomDoc, roomPlayerId)
+    if (isLive) {
+      return buildRoomCombatants(
+        { players: roomPlayers ?? {}, wildRoster: roomWildRoster ?? [] },
+        roomPlayerId,
+      )
         .filter((c) => c.ownerId !== 'wild' && (isMasterOrLocal || c.isLocalOwner))
         .map((c) => {
           const sp = data?.speciesMap[c.pokemon.speciesId];
@@ -815,7 +825,7 @@ export function SkillCheckDialog({
         maxHp,
       };
     });
-  }, [isLive, roomDoc, roomPlayerId, isMasterOrLocal, team, data, activeDefenseMode, trainer.name]);
+  }, [isLive, roomPlayers, roomWildRoster, roomPlayerId, isMasterOrLocal, team, data, activeDefenseMode, trainer.name]);
 
   const activeMedicineTarget = useMemo(
     () =>

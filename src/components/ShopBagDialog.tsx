@@ -48,13 +48,9 @@ import {
   StatusIcon,
 } from './icons';
 
-export const SHOP_OPEN_EVENT = 'pokerole:open-shop';
+import { SHOP_OPEN_EVENT, type ShopOpenEventDetail } from './shopEvents';
 
-export interface ShopOpenEventDetail {
-  tab?: 'bag' | 'shop' | 'craft';
-  category?: ItemCategory | 'all';
-  contextTitle?: string | null;
-}
+export { SHOP_OPEN_EVENT, type ShopOpenEventDetail };
 
 interface ShopBagDialogProps {
   open: boolean;
@@ -211,7 +207,9 @@ export function ShopBagDialog({
   const roomStatus = useRoomStore((s) => s.status);
   const roomCode = useRoomStore((s) => s.roomCode);
   const roomRole = useRoomStore((s) => s.role);
-  const roomDoc = useRoomStore((s) => s.roomDoc);
+  const hasRoomDoc = useRoomStore((s) => Boolean(s.roomDoc));
+  const roomDefenseMode = useRoomStore((s) => s.roomDoc?.defenseMode);
+  const roomPlayers = useRoomStore((s) => s.roomDoc?.players);
   const roomPlayerId = useRoomStore((s) => s.playerId);
   const tradeRoomItem = useRoomStore((s) => s.tradeRoomItem);
   const tradeRoomMoney = useRoomStore((s) => s.tradeRoomMoney);
@@ -221,10 +219,10 @@ export function ShopBagDialog({
   const isRoomActive = Boolean(
     roomCode && (roomStatus === 'connected' || roomStatus === 'reconnecting'),
   );
-  const isLive = Boolean(isRoomActive && roomDoc);
+  const isLive = Boolean(isRoomActive && hasRoomDoc);
   const isMaster = isRoomActive ? roomRole === 'master' : uiRole === 'master';
   const activeDefenseMode =
-    isLive && roomDoc ? roomDoc.defenseMode : defenseMode;
+    isLive && roomDefenseMode ? roomDefenseMode : defenseMode;
 
   const trainer = useMemo(() => normalizeTrainer(rawTrainer), [rawTrainer]);
 
@@ -280,11 +278,11 @@ export function ShopBagDialog({
   } | null>(null);
 
   const otherRoomPlayers = useMemo(() => {
-    if (!isLive || !roomDoc) return [];
-    return Object.values(roomDoc.players ?? {})
+    if (!isLive || !roomPlayers) return [];
+    return Object.values(roomPlayers)
       .filter((p) => p.playerId !== roomPlayerId)
       .sort((a, b) => a.trainerName.localeCompare(b.trainerName, 'it'));
-  }, [isLive, roomDoc, roomPlayerId]);
+  }, [isLive, roomPlayers, roomPlayerId]);
 
   const selectedPokemon = useMemo(
     () => team.find((p) => p.instanceId === targetPokemonId) ?? team[0] ?? null,

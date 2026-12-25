@@ -68,7 +68,7 @@ import {
   MasterPlayerInspectorDialog,
   type MasterInspectorTab,
 } from './MasterPlayerInspectorDialog';
-import { SHOP_OPEN_EVENT, type ShopOpenEventDetail } from './ShopBagDialog';
+import { SHOP_OPEN_EVENT, type ShopOpenEventDetail } from './shopEvents';
 import { HotspotEditorModal } from './map/HotspotEditorModal';
 import { HotspotPopover } from './map/HotspotPopover';
 import { MapCanvas, type MapToolId } from './map/MapCanvas';

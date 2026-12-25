@@ -12,7 +12,7 @@ export type MasterStickyHeaderProps = Pick<
   | 'masterToast'
   | 'openHelpDialog'
   | 'roomCode'
-  | 'roomDoc'
+  | 'roomHideEnemyDetails'
   | 'roomParticipants'
   | 'runBusyAction'
   | 'setMasterToast'
@@ -30,7 +30,7 @@ export function MasterStickyHeader({
   masterToast,
   openHelpDialog,
   roomCode,
-  roomDoc,
+  roomHideEnemyDetails,
   roomParticipants,
   runBusyAction,
   setMasterToast,
@@ -132,15 +132,15 @@ export function MasterStickyHeader({
                 </button>
               )}
 
-              {isLive && roomDoc && (
+              {isLive && (
                 <button
                   type="button"
                   disabled={isActionBusy('toggle-hide-enemy')}
-                  aria-pressed={roomDoc.hideEnemyDetails}
+                  aria-pressed={roomHideEnemyDetails}
                   onClick={() => {
                     void runBusyAction('toggle-hide-enemy', async () => {
                       const ok = await setRoomHideEnemyDetails(
-                        !roomDoc.hideEnemyDetails,
+                        !roomHideEnemyDetails,
                       );
                       if (!ok) {
                         showMasterToast(
@@ -153,18 +153,18 @@ export function MasterStickyHeader({
                     });
                   }}
                   className={`pr-target-min inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-semibold transition-colors disabled:opacity-50 ${
-                    roomDoc.hideEnemyDetails
+                    roomHideEnemyDetails
                       ? 'border-[var(--pr-accent-violet)]/60 bg-purple-500/15 text-[var(--pr-accent-violet)]'
                       : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]'
                   }`}
                 >
-                  {roomDoc.hideEnemyDetails ? (
+                  {roomHideEnemyDetails ? (
                     <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
                   ) : (
                     <Eye className="h-3.5 w-3.5" aria-hidden="true" />
                   )}
                   <span>
-                    {roomDoc.hideEnemyDetails
+                    {roomHideEnemyDetails
                       ? 'PS/PV Nemici Nascosti'
                       : 'Nascondi PS/PV Nemici'}
                   </span>

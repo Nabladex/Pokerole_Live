@@ -8,7 +8,7 @@ export type LiveTradeSectionProps = Pick<
   | 'data'
   | 'isActionBusy'
   | 'isLive'
-  | 'roomDoc'
+  | 'roomPlayers'
   | 'runBusyAction'
   | 'setTradeFromId'
   | 'setTradeItemId'
@@ -35,7 +35,7 @@ export function LiveTradeSection({
   data,
   isActionBusy,
   isLive,
-  roomDoc,
+  roomPlayers,
   runBusyAction,
   setTradeFromId,
   setTradeItemId,
@@ -59,7 +59,7 @@ export function LiveTradeSection({
   return (
     <>
       {/* Scambio Pokédollari, Oggetti & Pokémon nella Stanza Live */}
-      {isLive && roomDoc && Object.keys(roomDoc.players ?? {}).length >= 2 && (
+      {isLive && roomPlayers && Object.keys(roomPlayers).length >= 2 && (
         <section className="space-y-3 rounded-2xl border border-[var(--pr-border)] bg-[var(--pr-surface)] p-4">
           <h2 className="font-display flex items-center gap-2 text-sm font-bold text-[var(--pr-text)]">
             <RefreshCw className="h-4 w-4 text-[var(--pr-accent-sky)]" aria-hidden="true" />
@@ -67,7 +67,7 @@ export function LiveTradeSection({
           </h2>
 
           {(() => {
-            const players = Object.values(roomDoc.players);
+            const players = Object.values(roomPlayers);
             const pA =
               players.find((p) => p.playerId === tradeFromId) ?? players[0];
             const pB =

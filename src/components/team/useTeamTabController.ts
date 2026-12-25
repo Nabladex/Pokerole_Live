@@ -96,7 +96,10 @@ export function useTeamTabController(data: GameData) {
 
   const roomStatus = useRoomStore((s) => s.status);
   const roomCode = useRoomStore((s) => s.roomCode);
-  const roomDoc = useRoomStore((s) => s.roomDoc);
+  const hasRoomDoc = useRoomStore((s) => Boolean(s.roomDoc));
+  const roomDefenseMode = useRoomStore((s) => s.roomDoc?.defenseMode);
+  const roomArena = useRoomStore((s) => s.roomDoc?.arena);
+  const roomPlayers = useRoomStore((s) => s.roomDoc?.players);
   const roomPlayerId = useRoomStore((s) => s.playerId);
   const roomRole = useRoomStore((s) => s.role);
   const setRoomAttacker = useRoomStore((s) => s.setRoomAttacker);
@@ -123,14 +126,14 @@ export function useTeamTabController(data: GameData) {
 
   const isLive = Boolean(
     roomCode &&
-      roomDoc &&
+      hasRoomDoc &&
       (roomStatus === 'connected' || roomStatus === 'reconnecting'),
   );
   const isMasterControl = isLive ? roomRole === 'master' : uiRole === 'master';
   const activeDefenseMode =
-    isLive && roomDoc ? roomDoc.defenseMode : defenseMode;
+    isLive && roomDefenseMode ? roomDefenseMode : defenseMode;
   const lockManualPokedexAdd = isLive
-    ? roomDoc?.arena?.lockManualPokedexAdd
+    ? roomArena?.lockManualPokedexAdd
     : arena.lockManualPokedexAdd;
   const isPokedexAddLocked =
     Boolean(lockManualPokedexAdd) && isLive && roomRole !== 'master';
@@ -138,7 +141,7 @@ export function useTeamTabController(data: GameData) {
   const isArenaIdleForLivePlayer =
     isLive &&
     roomRole !== 'master' &&
-    normalizeArenaState(roomDoc?.arena).battleStatus !== 'active';
+    normalizeArenaState(roomArena).battleStatus !== 'active';
   const [activeSubTab, setActiveSubTab] = useState<
     'squadra' | 'box' | 'uova' | 'compagni'
   >('squadra');
@@ -164,28 +167,28 @@ export function useTeamTabController(data: GameData) {
 
   const activeArenaInstanceIds = useMemo(() => {
     const ids = new Set<string>();
-    if (isLive && roomDoc) {
+    if (isLive && roomArena) {
       const addRef = (refId: string | null | undefined) => {
         const parsed = parseCombatantRef(refId ?? null);
         if (parsed && parsed.ownerId === roomPlayerId) {
           ids.add(parsed.instanceId);
         }
       };
-      addRef(roomDoc.arena.attackerId);
-      addRef(roomDoc.arena.defenderId);
-      for (const ref of roomDoc.arena.battlefield?.extraAttackerIds ?? []) {
+      addRef(roomArena.attackerId);
+      addRef(roomArena.defenderId);
+      for (const ref of roomArena.battlefield?.extraAttackerIds ?? []) {
         addRef(ref);
       }
-      for (const ref of roomDoc.arena.battlefield?.extraDefenderIds ?? []) {
+      for (const ref of roomArena.battlefield?.extraDefenderIds ?? []) {
         addRef(ref);
       }
-      for (const ref of roomDoc.arena.battlefield?.allySideIds ?? []) {
+      for (const ref of roomArena.battlefield?.allySideIds ?? []) {
         addRef(ref);
       }
-      for (const ref of roomDoc.arena.battlefield?.foeSideIds ?? []) {
+      for (const ref of roomArena.battlefield?.foeSideIds ?? []) {
         addRef(ref);
       }
-      for (const entry of roomDoc.arena.turnTracker?.entries ?? []) {
+      for (const entry of roomArena.turnTracker?.entries ?? []) {
         addRef(entry.refId);
       }
     } else {
@@ -208,7 +211,7 @@ export function useTeamTabController(data: GameData) {
       }
     }
     return ids;
-  }, [isLive, roomDoc, roomPlayerId, arena]);
+  }, [isLive, roomArena, roomPlayerId, arena]);
 
   const evolutionReadinessById = useMemo(() => {
     const map: Record<string, EvolutionReadinessResult> = {};
@@ -227,15 +230,15 @@ export function useTeamTabController(data: GameData) {
   }, [team, data.speciesMap, data.pokedex, data.itemsMap, normalizedTrainer]);
 
   const otherParticipants = useMemo(() => {
-    if (!isLive || !roomDoc) return [];
-    return Object.values(roomDoc.players ?? {})
+    if (!isLive || !roomPlayers) return [];
+    return Object.values(roomPlayers)
       .filter((p) => p.playerId !== roomPlayerId)
       .sort((a, b) => {
         if (a.role === 'master' && b.role !== 'master') return -1;
         if (b.role === 'master' && a.role !== 'master') return 1;
         return a.trainerName.localeCompare(b.trainerName, 'it');
       });
-  }, [isLive, roomDoc, roomPlayerId]);
+  }, [isLive, roomPlayers, roomPlayerId]);
 
   const selectedPokemon = useMemo(
     () =>
@@ -1850,7 +1853,6 @@ export function useTeamTabController(data: GameData) {
     rareCandyAttr,
     readyEggsCount,
     roomCode,
-    roomDoc,
     roomPlayerId,
     isArenaIdleForLivePlayer,
     isLiveNonMaster,

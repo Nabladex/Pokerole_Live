@@ -162,7 +162,7 @@ export function useArenaFieldAndSession({
     completeBattleWithRewards,
     markLocalPokedexSeen,
     roomCode,
-    roomDoc,
+    roomPlayers,
     setRoomAttacker,
     setRoomDefender,
     swapRoomCombatants,
@@ -255,7 +255,7 @@ export function useArenaFieldAndSession({
   }, [attacker, defender, battleSides.allActiveIds, combatantsById]);
 
   const activeArenaSpeciesKey = activeArenaSpeciesIds.join('|');
-  const masterRoomPlayers = isLive && isRoomMaster ? roomDoc?.players : undefined;
+  const masterRoomPlayers = isLive && isRoomMaster ? roomPlayers : undefined;
 
   useEffect(() => {
     syncArenaAutoSeenPokedex({
