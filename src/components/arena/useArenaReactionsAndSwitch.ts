@@ -14,6 +14,7 @@ import {
   detectEntryAbilityPrompt,
   findNpcTrainerForPokemon,
   getAliveNpcTeamPokemon,
+  getDefenderShieldReduction,
   getEffectiveAbilityId,
   getNextActionNumberForEntry,
   isOverRoundSwitchLimit,
@@ -408,12 +409,7 @@ export function useArenaReactionsAndSwitch({
         },
       };
     } else if (action === 'shield') {
-      const defShieldMove = targetMon
-        ? targetMon.knownMoveIds
-            .map((mid) => data.movesMap[mid])
-            .find((m): m is MoveData => Boolean(m?.isShield))
-        : undefined;
-      const reduction = defShieldMove?.shieldReduction ?? 3;
+      const reduction = getDefenderShieldReduction(targetMon, data.movesMap);
       if (isSingle1v1Reaction) {
         liveBattleSyncPatch = { shieldActive: true };
       }

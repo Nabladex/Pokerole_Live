@@ -21,6 +21,7 @@ import {
   detectMoveMultiHit,
   detectTwoTurnMove,
   doesMoveBypassSubstitute,
+  getDefenderShieldReduction,
   getEffectiveAbilityId,
   getEffectiveMoveType,
   getEffectiveTypesWithEnvironment,
@@ -37,7 +38,6 @@ import {
 } from '../../engine';
 import { getCombatantSide } from '../../engine/multiBattle';
 import type {
-  MoveData,
   PokemonInstance,
   PokemonType,
 } from '../../types';
@@ -124,11 +124,8 @@ export function MultiHitTwoTurnButton({ ctx }: { ctx: MasterUiCtx }) {
                       );
                     }
                   }
-                  const defenderShieldMove = defender.knownMoveIds
-                    .map((id) => data.movesMap[id])
-                    .find((m): m is MoveData => Boolean(m?.isShield));
                   const defenderShieldReduction = effectiveShieldActive
-                    ? (defenderShieldMove?.shieldReduction ?? 3)
+                    ? getDefenderShieldReduction(defender, data.movesMap)
                     : 0;
                   const maxHits = detectMoveMultiHit(selectedMove);
                   const res = resolveMultiHitAttack(

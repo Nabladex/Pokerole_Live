@@ -1276,6 +1276,21 @@ export function resolveReaction(
   };
 }
 
+/**
+ * Resolves the Shield damage reduction for a defender by finding the first move
+ * in `defender.knownMoveIds` with `isShield: true`, falling back to 3.
+ */
+export function getDefenderShieldReduction(
+  defender: Pick<PokemonInstance, 'knownMoveIds'> | null | undefined,
+  movesMap: Record<string, MoveData>,
+): number {
+  if (!defender) return 3;
+  const shieldMove = defender.knownMoveIds
+    .map((id) => movesMap[id])
+    .find((m): m is MoveData => Boolean(m?.isShield));
+  return shieldMove?.shieldReduction ?? 3;
+}
+
 export interface DamageInput {
   attacker: PokemonInstance;
   attackerSpecies: PokemonSpecies;

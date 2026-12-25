@@ -15,6 +15,7 @@ import {
   findNpcTrainerForPokemon,
   getCombatDisobedienceInfo,
   getDefenderEffectiveAbilityForAttack,
+  getDefenderShieldReduction,
   getEffectiveAbilityId,
   getEffectiveMoveFlags,
   getMoveEffectivenessPreview,
@@ -1206,7 +1207,7 @@ export function useArenaDerivedState(data: GameData) {
         ignoredPainSuccesses: attackerIgnoredPain,
         holdBackHalf: effectiveHoldBackHalf,
         shieldReduction: effectiveShieldActive
-          ? (selectedMove.shieldReduction ?? 3)
+          ? getDefenderShieldReduction(defender, data.movesMap)
           : 0,
         weather: activeWeather,
         terrain: activeBattlefield.terrain,
@@ -1242,6 +1243,7 @@ export function useArenaDerivedState(data: GameData) {
     activeBattlefield.envChallenge,
     useZMoveNext,
     data.itemsMap,
+    data.movesMap,
     data.typeChart,
   ]);
 
