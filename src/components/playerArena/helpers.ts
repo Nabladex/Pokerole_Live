@@ -121,8 +121,11 @@ export function resolveEffectiveMaxHpForPokemon(
   if (baseMaxHp === undefined) return undefined;
   if (
     transform &&
-    (transform.kind === 'dynamax' || transform.kind === 'gigamax')
+    (transform.kind === 'dynamax' || transform.kind === 'gigamax') &&
+    typeof pokemon.dynamaxExtraHp !== 'number' &&
+    pokemon.currentHp > baseMaxHp
   ) {
+    // Legacy save compatibility: older saves added dynamaxHpBonus directly to currentHp.
     const defaultExtraHp = transform.kind === 'gigamax' ? 12 : 6;
     return baseMaxHp + (transform.dynamaxHpBonus ?? defaultExtraHp);
   }

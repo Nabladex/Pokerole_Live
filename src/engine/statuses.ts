@@ -12,6 +12,7 @@ import {
   getEffectivePhysicalAttribute,
 } from './ranks';
 import { checkTerrainStatusImmunity } from './terrain';
+import { checkMaxImmunity } from './transformations';
 import {
   FREEZE_ICE_BLOCK_DEFENSE,
   FREEZE_ICE_BLOCK_MAX_HP,
@@ -131,6 +132,7 @@ export interface InflictStatusResult {
   appliedId: StatusAilmentId | null;
   immediateDamage: number;
   blockedReason?: string;
+  warningIt?: string;
 }
 
 export function inflictStatus(
@@ -188,6 +190,26 @@ export function inflictStatus(
       immediateDamage: 0,
       blockedReason: terrainImm.blockedReason,
     };
+  }
+
+  let maxWarningIt: string | undefined;
+  if (statusId === 'infatuation') {
+    const maxInfat = checkMaxImmunity(options?.activeTransform, 'infatuation', {
+      masterOverride: options?.masterOverride,
+      targetName: pokemon.nickname,
+    });
+    if (maxInfat.blocked) {
+      return {
+        applied: false,
+        updatedPokemon: pokemon,
+        appliedId: null,
+        immediateDamage: 0,
+        blockedReason: maxInfat.reasonIt,
+      };
+    }
+    if (maxInfat.overriddenByMaster && maxInfat.warningIt) {
+      maxWarningIt = maxInfat.warningIt;
+    }
   }
 
   let nextStatuses: ActiveStatus[] = [...pokemon.statuses];
@@ -342,6 +364,7 @@ export function inflictStatus(
     },
     appliedId: targetId,
     immediateDamage,
+    ...(maxWarningIt ? { warningIt: maxWarningIt } : {}),
   };
 }
 
