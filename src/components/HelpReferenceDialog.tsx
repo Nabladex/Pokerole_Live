@@ -570,7 +570,7 @@ export function HelpReferenceDialog({
       aria-labelledby={titleId}
       onClose={onClose}
       onClick={handleBackdropClick}
-      className="pr-dialog max-h-[90dvh] w-[min(96vw,54rem)] overflow-y-auto p-0"
+      className="pr-dialog max-h-[90dvh] w-[min(96vw,54rem)] max-w-[min(96vw,54rem)] overflow-y-auto p-0"
     >
       <div className="sticky top-0 z-10 border-b border-[var(--pr-border)] bg-[var(--pr-surface-alt)]">
         <div

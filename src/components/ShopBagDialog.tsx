@@ -618,7 +618,7 @@ export function ShopBagDialog({
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
-      className="pr-dialog max-h-[92dvh] w-[min(96vw,52rem)] overflow-y-auto"
+      className="pr-dialog max-h-[92dvh] w-[min(96vw,52rem)] max-w-[min(96vw,52rem)] overflow-y-auto"
     >
       <div className="sticky top-0 z-10 border-b border-[#232323] bg-[#3C3C3B] text-white">
         {/* Corebook 3.0 Gold / Crimson Header Ribbon */}
