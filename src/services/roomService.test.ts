@@ -49,10 +49,13 @@ import {
   DEFAULT_ROOM_PLAYER_MONEY,
   addCaughtOrObtainedPokemonToLists,
   applyAddEggInRoomDoc,
+  applyAddEggToPlayersInRoomDoc,
   applyAdjustEggDaysInRoomDoc,
   applyAwardBadgeInRoomDoc,
+  applyAwardBadgeToPlayersInRoomDoc,
   applyAwardContestRibbonInRoomDoc,
   applyAwardRibbonInRoomDoc,
+  applyAwardRibbonToPlayersInRoomDoc,
   applyBagItemInRoomDoc,
   applyBatonPassSwitchInArena,
   applyBattleFormationInRoomDoc,
@@ -162,11 +165,14 @@ import {
   MASTER_NAME_RESERVED_ERROR,
   PLAYER_AUTH_MISMATCH_ERROR,
   addRoomEggTransaction,
+  addRoomEggsTransaction,
   adjustRoomEggDaysTransaction,
   advanceRoomRoundTransaction,
   applyRoomMedicineTransaction,
   assertRoomDocumentWithinLimit,
   awardRoomContestRibbonTransaction,
+  awardRoomPlayersBadgeTransaction,
+  awardRoomPlayersRibbonTransaction,
   buildFreshRoomDocument,
   clearRoomExtendedCheckTransaction,
   createLiveRoom,
@@ -13051,6 +13057,318 @@ describe('Pending reaction batch pruning & non-Master permission guards', () => 
 
       expect(masterClearSpy).toHaveBeenCalledTimes(1);
       expect(useRoomStore.getState().errorMessage).toBeNull();
+    } finally {
+      useRoomStore.setState(original);
+    }
+  });
+});
+
+describe('Batch Master group badge, ribbon, and egg awards', () => {
+  function makeGroupAwardRoom(options?: {
+    lockManualPokedexAdd?: boolean;
+    existingLogCount?: number;
+  }): RoomDocument {
+    const existingLog = Array.from(
+      { length: options?.existingLogCount ?? 0 },
+      (_, idx) => ({
+        id: `old-log-${idx}`,
+        timestamp: '10:00:00',
+        round: 1,
+        kind: 'info' as const,
+        text: `Old entry ${idx}`,
+      }),
+    );
+    return normalizeRoomDocument({
+      code: 'BATCH1',
+      hostId: 'master-1',
+      hostName: 'Master',
+      status: 'active',
+      createdAt: 1000,
+      updatedAt: 1000,
+      arena: {
+        ...createEmptyArenaState(),
+        round: 3,
+        lockManualPokedexAdd: Boolean(options?.lockManualPokedexAdd),
+        combatLog: existingLog,
+      },
+      players: {
+        'p-1': normalizeRoomPlayerEntry({
+          playerId: 'p-1',
+          trainerName: 'Ash',
+          badges: 1,
+          badgeList: [{ id: 'badge-sasso', name: 'Medaglia Sasso' }],
+          ribbons: ['Fiocco Grazia'],
+          eggs: [],
+          lastPatchId: 'same-patch',
+        }),
+        'p-2': normalizeRoomPlayerEntry({
+          playerId: 'p-2',
+          trainerName: 'Misty',
+          badges: 0,
+          badgeList: [],
+          ribbons: [],
+          eggs: [],
+        }),
+        'p-3': normalizeRoomPlayerEntry({
+          playerId: 'p-3',
+          trainerName: 'Brock',
+          badges: 0,
+          badgeList: [],
+          ribbons: [],
+          eggs: [],
+        }),
+      },
+    } as unknown as RoomDocument);
+  }
+
+  beforeEach(() => {
+    firestoreMocks.runTransaction.mockReset();
+    firestoreMocks.updateDoc.mockReset();
+  });
+
+  it('applyAwardBadgeToPlayersInRoomDoc deduplicates targets, skips missing/duplicate players, caps combatLog at 40, and omits writes when none added', () => {
+    const room = makeGroupAwardRoom({ existingLogCount: 39 });
+    const res = applyAwardBadgeToPlayersInRoomDoc(
+      room,
+      ['p-1', 'p-2', 'p-2', 'missing-1', 'p-3'],
+      'Medaglia Sasso',
+      'same-patch',
+      5000,
+    );
+
+    expect(res.ok).toBe(true);
+    expect(res.updatedPlayerIds).toEqual(['p-1', 'p-2', 'p-3']);
+    expect(res.addedPlayerIds).toEqual(['p-2', 'p-3']);
+    expect(res.missingPlayerIds).toEqual(['missing-1']);
+    expect(res.firestoreFields['players.p-1.badges']).toBeUndefined();
+    expect(res.firestoreFields['players.p-2.badges']).toBe(1);
+    const p2BadgeList = res.firestoreFields[
+      'players.p-2.badgeList'
+    ] as Array<{ name: string }>;
+    expect(p2BadgeList.map((b) => b.name)).toEqual(['Medaglia Sasso']);
+    expect(res.firestoreFields['players.p-3.badges']).toBe(1);
+    expect(res.firestoreFields.updatedAt).toBe(5000);
+    const nextArena = res.firestoreFields.arena as RoomDocument['arena'];
+    expect(nextArena.combatLog).toHaveLength(40);
+    expect(nextArena.combatLog[0].text).toContain('Misty');
+    expect(nextArena.combatLog[1].text).toContain('Brock');
+
+    const alreadyHasRes = applyAwardBadgeToPlayersInRoomDoc(
+      room,
+      ['p-1', 'p-1'],
+      'medaglia sasso',
+      'patch-dup',
+      5001,
+    );
+    expect(alreadyHasRes.ok).toBe(true);
+    expect(alreadyHasRes.updatedPlayerIds).toEqual(['p-1']);
+    expect(alreadyHasRes.addedPlayerIds).toEqual([]);
+    expect(alreadyHasRes.firestoreFields).toEqual({});
+  });
+
+  it('applyAwardRibbonToPlayersInRoomDoc deduplicates targets, skips missing/duplicate players, and omits writes when none added', () => {
+    const room = makeGroupAwardRoom();
+    const res = applyAwardRibbonToPlayersInRoomDoc(
+      room,
+      ['p-1', 'p-2', 'p-2', 'missing-9'],
+      'Fiocco Grazia',
+      'patch-r1',
+      6000,
+    );
+
+    expect(res.ok).toBe(true);
+    expect(res.updatedPlayerIds).toEqual(['p-1', 'p-2']);
+    expect(res.addedPlayerIds).toEqual(['p-2']);
+    expect(res.missingPlayerIds).toEqual(['missing-9']);
+    expect(res.firestoreFields['players.p-1.ribbons']).toBeUndefined();
+    expect(res.firestoreFields['players.p-2.ribbons']).toEqual([
+      'Fiocco Grazia',
+    ]);
+    const nextArena = res.firestoreFields.arena as RoomDocument['arena'];
+    expect(nextArena.combatLog[0].text).toContain('Misty');
+    expect(nextArena.combatLog[0].text).toContain('Fiocco Grazia');
+
+    const alreadyHasRes = applyAwardRibbonToPlayersInRoomDoc(
+      room,
+      ['p-1'],
+      'fiocco grazia',
+      'patch-r2',
+      6001,
+    );
+    expect(alreadyHasRes.ok).toBe(true);
+    expect(alreadyHasRes.addedPlayerIds).toEqual([]);
+    expect(alreadyHasRes.firestoreFields).toEqual({});
+  });
+
+  it('applyAddEggToPlayersInRoomDoc generates unique egg IDs per player, logs atomically, and enforces lockManualPokedexAdd for non-master', () => {
+    const room = makeGroupAwardRoom({
+      lockManualPokedexAdd: true,
+      existingLogCount: 40,
+    });
+
+    const blocked = applyAddEggToPlayersInRoomDoc(
+      room,
+      ['p-1', 'p-2'],
+      { label: 'Uovo Bloccato', totalDays: 4 },
+      'patch-e0',
+      7000,
+      'player',
+    );
+    expect(blocked.ok).toBe(false);
+    expect(blocked.reason).toBeTruthy();
+    expect(blocked.firestoreFields).toEqual({});
+
+    const res = applyAddEggToPlayersInRoomDoc(
+      room,
+      ['p-1', 'p-2', 'p-1', 'missing-2', 'p-3'],
+      { label: 'Uovo Drago', speciesId: 'dratini', totalDays: 6 },
+      'same-patch',
+      7000,
+      'master',
+    );
+    expect(res.ok).toBe(true);
+    expect(res.addedPlayerIds).toEqual(['p-1', 'p-2', 'p-3']);
+    expect(res.missingPlayerIds).toEqual(['missing-2']);
+    const ids = res.addedPlayerIds.map((pid) => res.addedEggsByPlayerId[pid].id);
+    expect(new Set(ids).size).toBe(3);
+    expect(res.firestoreFields['players.p-1.lastPatchId']).not.toBe(
+      'same-patch',
+    );
+    const nextArena = res.firestoreFields.arena as RoomDocument['arena'];
+    expect(nextArena.combatLog).toHaveLength(40);
+    expect(nextArena.combatLog[0].text).toContain('Uovo Drago');
+    expect(nextArena.combatLog[0].text).toContain('3 giocatori');
+    expect(nextArena.combatLog[0].text).toContain('1 non riusciti');
+  });
+
+  it('awardRoomPlayersBadgeTransaction, awardRoomPlayersRibbonTransaction, and addRoomEggsTransaction execute one runTransaction per batch and skip writes when no-op', async () => {
+    const room = makeGroupAwardRoom();
+    const txUpdate = vi.fn();
+    firestoreMocks.runTransaction.mockImplementation(async (_db, callback) =>
+      callback({
+        get: async () => ({ exists: () => true, data: () => room }),
+        update: txUpdate,
+      }),
+    );
+
+    const badgeRes = await awardRoomPlayersBadgeTransaction(
+      'BATCH1',
+      ['p-1', 'p-2', 'p-3'],
+      'Medaglia Cascata',
+      'p-tx-1',
+    );
+    expect(badgeRes?.ok).toBe(true);
+    expect(badgeRes?.addedPlayerIds).toEqual(['p-1', 'p-2', 'p-3']);
+    expect(firestoreMocks.runTransaction).toHaveBeenCalledTimes(1);
+    expect(txUpdate).toHaveBeenCalledTimes(1);
+
+    firestoreMocks.runTransaction.mockClear();
+    txUpdate.mockClear();
+    const noOpBadge = await awardRoomPlayersBadgeTransaction(
+      'BATCH1',
+      ['p-1'],
+      'Medaglia Sasso',
+      'p-tx-2',
+    );
+    expect(noOpBadge?.ok).toBe(true);
+    expect(noOpBadge?.addedPlayerIds).toEqual([]);
+    expect(firestoreMocks.runTransaction).toHaveBeenCalledTimes(1);
+    expect(txUpdate).not.toHaveBeenCalled();
+
+    firestoreMocks.runTransaction.mockClear();
+    txUpdate.mockClear();
+    const ribbonRes = await awardRoomPlayersRibbonTransaction(
+      'BATCH1',
+      ['p-2', 'p-3'],
+      'Fiocco Classe',
+      'p-tx-3',
+    );
+    expect(ribbonRes?.ok).toBe(true);
+    expect(ribbonRes?.addedPlayerIds).toEqual(['p-2', 'p-3']);
+    expect(firestoreMocks.runTransaction).toHaveBeenCalledTimes(1);
+    expect(txUpdate).toHaveBeenCalledTimes(1);
+
+    firestoreMocks.runTransaction.mockClear();
+    txUpdate.mockClear();
+    const eggsRes = await addRoomEggsTransaction(
+      'BATCH1',
+      ['p-1', 'p-2', 'p-3'],
+      { label: 'Uovo Evento', totalDays: 5 },
+      'p-tx-4',
+      'master',
+    );
+    expect(eggsRes?.ok).toBe(true);
+    expect(eggsRes?.addedPlayerIds).toEqual(['p-1', 'p-2', 'p-3']);
+    expect(firestoreMocks.runTransaction).toHaveBeenCalledTimes(1);
+    expect(txUpdate).toHaveBeenCalledTimes(1);
+  });
+
+  it('useRoomStore batch award actions enforce Master role and invoke runTransaction once per batch', async () => {
+    const original = useRoomStore.getState();
+    const room = makeGroupAwardRoom();
+    const txUpdate = vi.fn();
+    firestoreMocks.runTransaction.mockImplementation(async (_db, callback) =>
+      callback({
+        get: async () => ({ exists: () => true, data: () => room }),
+        update: txUpdate,
+      }),
+    );
+
+    try {
+      useRoomStore.setState({
+        roomCode: 'BATCH1',
+        playerId: 'p-1',
+        role: 'player',
+        status: 'connected',
+        roomDoc: room,
+        errorMessage: null,
+      });
+
+      const blockedBadge = await useRoomStore
+        .getState()
+        .awardRoomPlayersBadge(['p-1', 'p-2'], 'Medaglia Tuono');
+      expect(blockedBadge.ok).toBe(false);
+      const blockedRibbon = await useRoomStore
+        .getState()
+        .awardRoomPlayersRibbon(['p-1', 'p-2'], 'Fiocco Forza');
+      expect(blockedRibbon.ok).toBe(false);
+      const blockedEgg = await useRoomStore
+        .getState()
+        .addRoomEggs(['p-1', 'p-2'], { label: 'Uovo', totalDays: 5 });
+      expect(blockedEgg.ok).toBe(false);
+      expect(firestoreMocks.runTransaction).not.toHaveBeenCalled();
+
+      useRoomStore.setState({
+        roomCode: 'BATCH1',
+        playerId: 'master-1',
+        role: 'master',
+        status: 'connected',
+        roomDoc: room,
+        errorMessage: null,
+      });
+
+      const okBadge = await useRoomStore
+        .getState()
+        .awardRoomPlayersBadge(['p-1', 'p-2', 'p-3'], 'Medaglia Tuono');
+      expect(okBadge.ok).toBe(true);
+      expect(okBadge.addedPlayerIds).toEqual(['p-1', 'p-2', 'p-3']);
+      expect(firestoreMocks.runTransaction).toHaveBeenCalledTimes(1);
+
+      firestoreMocks.runTransaction.mockClear();
+      const okRibbon = await useRoomStore
+        .getState()
+        .awardRoomPlayersRibbon(['p-2', 'p-3'], 'Fiocco Forza');
+      expect(okRibbon.ok).toBe(true);
+      expect(okRibbon.addedPlayerIds).toEqual(['p-2', 'p-3']);
+      expect(firestoreMocks.runTransaction).toHaveBeenCalledTimes(1);
+
+      firestoreMocks.runTransaction.mockClear();
+      const okEggs = await useRoomStore
+        .getState()
+        .addRoomEggs(['p-1', 'p-2', 'p-3'], { label: 'Uovo Festa', totalDays: 3 });
+      expect(okEggs.ok).toBe(true);
+      expect(okEggs.addedPlayerIds).toEqual(['p-1', 'p-2', 'p-3']);
+      expect(firestoreMocks.runTransaction).toHaveBeenCalledTimes(1);
     } finally {
       useRoomStore.setState(original);
     }

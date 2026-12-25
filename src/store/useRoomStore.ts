@@ -561,10 +561,28 @@ export interface RoomStoreState {
     targetPlayerId: string,
     badgeName: string,
   ) => Promise<{ ok: boolean; added: boolean; totalBadges: number }>;
+  awardRoomPlayersBadge: (
+    targetPlayerIds: readonly string[],
+    badgeName: string,
+  ) => Promise<{
+    ok: boolean;
+    updatedPlayerIds: string[];
+    addedPlayerIds: string[];
+    missingPlayerIds: string[];
+  }>;
   awardRoomPlayerRibbon: (
     targetPlayerId: string,
     ribbonName: string,
   ) => Promise<{ ok: boolean; added: boolean; totalRibbons: number }>;
+  awardRoomPlayersRibbon: (
+    targetPlayerIds: readonly string[],
+    ribbonName: string,
+  ) => Promise<{
+    ok: boolean;
+    updatedPlayerIds: string[];
+    addedPlayerIds: string[];
+    missingPlayerIds: string[];
+  }>;
   startRoomExtendedCheck: (
     input: CreateExtendedCheckInput,
   ) => Promise<ExtendedCheckState | null>;
@@ -599,6 +617,16 @@ export interface RoomStoreState {
     targetPlayerId: string,
     input: { speciesId?: string; label: string; totalDays?: number; notes?: string },
   ) => Promise<PokemonEgg | null>;
+  addRoomEggs: (
+    targetPlayerIds: readonly string[],
+    input: { speciesId?: string; label: string; totalDays?: number; notes?: string },
+  ) => Promise<{
+    ok: boolean;
+    addedEggsByPlayerId: Record<string, PokemonEgg>;
+    addedPlayerIds: string[];
+    missingPlayerIds: string[];
+    reason?: string;
+  }>;
   removeRoomEgg: (targetPlayerId: string, eggId: string) => Promise<boolean>;
   adjustRoomEggDays: (
     targetPlayerId: string,
@@ -1052,10 +1080,22 @@ export const useRoomStore = create<RoomStoreState>()(
           added: false,
           totalBadges: 0,
         }),
+        awardRoomPlayersBadge: delegateAsync('awardRoomPlayersBadge', {
+          ok: false,
+          updatedPlayerIds: [],
+          addedPlayerIds: [],
+          missingPlayerIds: [],
+        }),
         awardRoomPlayerRibbon: delegateAsync('awardRoomPlayerRibbon', {
           ok: false,
           added: false,
           totalRibbons: 0,
+        }),
+        awardRoomPlayersRibbon: delegateAsync('awardRoomPlayersRibbon', {
+          ok: false,
+          updatedPlayerIds: [],
+          addedPlayerIds: [],
+          missingPlayerIds: [],
         }),
         startRoomExtendedCheck: delegateAsync('startRoomExtendedCheck', null),
         submitRoomExtendedCheckContribution: delegateAsync(
@@ -1074,6 +1114,12 @@ export const useRoomStore = create<RoomStoreState>()(
           null,
         ),
         addRoomEgg: delegateAsync('addRoomEgg', null),
+        addRoomEggs: delegateAsync('addRoomEggs', {
+          ok: false,
+          addedEggsByPlayerId: {},
+          addedPlayerIds: [],
+          missingPlayerIds: [],
+        }),
         removeRoomEgg: delegateAsync('removeRoomEgg', false),
         adjustRoomEggDays: delegateAsync('adjustRoomEggDays', {
           ok: false,

@@ -113,9 +113,9 @@ export function useMasterTabController(data: GameData) {
   );
   const closeRoomExtendedCheck = useRoomStore((s) => s.closeRoomExtendedCheck);
   const clearRoomExtendedCheck = useRoomStore((s) => s.clearRoomExtendedCheck);
-  const awardRoomPlayerBadge = useRoomStore((s) => s.awardRoomPlayerBadge);
-  const awardRoomPlayerRibbon = useRoomStore((s) => s.awardRoomPlayerRibbon);
-  const addRoomEgg = useRoomStore((s) => s.addRoomEgg);
+  const awardRoomPlayersBadge = useRoomStore((s) => s.awardRoomPlayersBadge);
+  const awardRoomPlayersRibbon = useRoomStore((s) => s.awardRoomPlayersRibbon);
+  const addRoomEggs = useRoomStore((s) => s.addRoomEggs);
   const saveRoomCampaignJournal = useRoomStore(
     (s) => s.saveRoomCampaignJournal,
   );
@@ -1657,19 +1657,11 @@ export function useMasterTabController(data: GameData) {
           showMasterToast('Nessun giocatore destinatario disponibile.', 'error');
           return;
         }
-        let okCount = 0;
-        let failCount = 0;
-        let addedCount = 0;
-        for (const pid of targets) {
-          const res = await awardRoomPlayerBadge(pid, trimmed);
-          if (res.ok) {
-            okCount += 1;
-            if (res.added) addedCount += 1;
-          } else {
-            failCount += 1;
-          }
-        }
-        if (okCount === 0) {
+        const res = await awardRoomPlayersBadge(targets, trimmed);
+        const okCount = res.updatedPlayerIds.length;
+        const addedCount = res.addedPlayerIds.length;
+        const failCount = res.missingPlayerIds.length;
+        if (!res.ok || okCount === 0) {
           showMasterToast(
             getLiveError(`Impossibile consegnare la Medaglia "${trimmed}".`),
             'error',
@@ -1712,19 +1704,11 @@ export function useMasterTabController(data: GameData) {
           showMasterToast('Nessun giocatore destinatario disponibile.', 'error');
           return;
         }
-        let okCount = 0;
-        let failCount = 0;
-        let addedCount = 0;
-        for (const pid of targets) {
-          const res = await awardRoomPlayerRibbon(pid, trimmed);
-          if (res.ok) {
-            okCount += 1;
-            if (res.added) addedCount += 1;
-          } else {
-            failCount += 1;
-          }
-        }
-        if (okCount === 0) {
+        const res = await awardRoomPlayersRibbon(targets, trimmed);
+        const okCount = res.updatedPlayerIds.length;
+        const addedCount = res.addedPlayerIds.length;
+        const failCount = res.missingPlayerIds.length;
+        if (!res.ok || okCount === 0) {
           showMasterToast(
             getLiveError(`Impossibile consegnare il Fiocco "${trimmed}".`),
             'error',
@@ -1767,14 +1751,10 @@ export function useMasterTabController(data: GameData) {
           showMasterToast('Nessun giocatore destinatario disponibile.', 'error');
           return;
         }
-        let addedCount = 0;
-        let failCount = 0;
-        for (const pid of targets) {
-          const res = await addRoomEgg(pid, eggInput);
-          if (res) addedCount += 1;
-          else failCount += 1;
-        }
-        if (addedCount === 0) {
+        const res = await addRoomEggs(targets, eggInput);
+        const addedCount = res.addedPlayerIds.length;
+        const failCount = res.missingPlayerIds.length;
+        if (!res.ok || addedCount === 0) {
           showMasterToast(
             getLiveError(`Impossibile consegnare "${label}".`),
             'error',
@@ -1783,7 +1763,6 @@ export function useMasterTabController(data: GameData) {
         }
         const msg = `🥚 [Master] "${label}" (${totalDays}g alla schiusa) consegnato a ${addedCount} giocator${addedCount === 1 ? 'e' : 'i'}${failCount > 0 ? ` (${failCount} non riusciti)` : ''}.`;
         showMasterToast(msg);
-        void appendRoomLog('info', msg);
         if (failCount === 0) {
           setEggLabelInput('Uovo Misterioso');
           setEggSpeciesId('');
