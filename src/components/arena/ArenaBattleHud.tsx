@@ -270,7 +270,7 @@ export function ArenaBattleHud({ ctx }: { ctx: MasterUiCtx }) {
                         }
                       }}
                       className={`flex flex-1 flex-wrap items-center justify-between gap-1.5 ${
-                        canFocus ? 'cursor-pointer' : ''
+                        canFocus ? 'pr-focus-ring cursor-pointer rounded-md' : ''
                       }`}
                     >
                       <span

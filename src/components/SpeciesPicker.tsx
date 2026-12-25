@@ -146,7 +146,7 @@ export function SpeciesPicker({
               setVisibleCount(PAGE_SIZE);
             }}
             placeholder="Cerca nome, #numero o tipo..."
-            className="min-h-9 w-full rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] py-1.5 pl-8 pr-3 text-xs text-[var(--pr-text)] placeholder:text-[var(--pr-text-subtle)] transition-colors focus:border-[var(--pr-accent-teal)] focus:outline-none"
+            className="min-h-9 w-full rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] py-1.5 pl-8 pr-3 text-xs text-[var(--pr-text)] placeholder:text-[var(--pr-text-subtle)] transition-colors focus:border-[var(--pr-accent-teal)]"
           />
         </div>
 
@@ -161,7 +161,7 @@ export function SpeciesPicker({
               setTypeFilter(e.target.value as PokemonType | '');
               setVisibleCount(PAGE_SIZE);
             }}
-            className="min-h-9 w-full rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-2.5 py-1.5 text-xs text-[var(--pr-text)] transition-colors focus:border-[var(--pr-accent-teal)] focus:outline-none"
+            className="min-h-9 w-full rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-2.5 py-1.5 text-xs text-[var(--pr-text)] transition-colors focus:border-[var(--pr-accent-teal)]"
           >
             <option value="">Tutti i Tipi</option>
             {typeOptions.map((t) => (
@@ -183,7 +183,7 @@ export function SpeciesPicker({
               setRankFilter(e.target.value as RankId | '');
               setVisibleCount(PAGE_SIZE);
             }}
-            className="min-h-9 min-w-0 flex-1 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-2.5 py-1.5 text-xs text-[var(--pr-text)] transition-colors focus:border-[var(--pr-accent-teal)] focus:outline-none"
+            className="min-h-9 min-w-0 flex-1 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-2.5 py-1.5 text-xs text-[var(--pr-text)] transition-colors focus:border-[var(--pr-accent-teal)]"
           >
             <option value="">Tutti i Ranghi</option>
             {RANK_ORDER.map((r) => (

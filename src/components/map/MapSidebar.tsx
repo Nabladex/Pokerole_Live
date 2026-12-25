@@ -572,7 +572,7 @@ export function MapSidebar({
                         initiative: Number(e.target.value) || 0,
                       })
                     }
-                    className="font-mono-num w-full bg-transparent text-center text-[11px] font-extrabold text-[var(--pr-text)] focus:outline-none"
+                    className="pr-focus-ring font-mono-num w-full rounded-sm bg-transparent text-center text-[11px] font-extrabold text-[var(--pr-text)]"
                   />
                 ) : (
                   <p className="font-mono-num text-[11px] font-extrabold text-[var(--pr-text)]">

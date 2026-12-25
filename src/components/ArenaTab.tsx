@@ -1623,7 +1623,7 @@ export function ArenaTab({
                 const w = e.target.value as WeatherId;
                 applyWeatherChangeUnified(w);
               }}
-              className="bg-transparent font-medium text-[var(--pr-text)] focus:outline-none"
+              className="pr-focus-ring rounded-sm bg-transparent font-medium text-[var(--pr-text)]"
             >
               <option value="none" className="bg-[var(--pr-surface)]">Normale</option>
               <option value="sunny" className="bg-[var(--pr-surface)]">Sole</option>

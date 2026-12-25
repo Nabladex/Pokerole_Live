@@ -1367,7 +1367,7 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
                   setLocalViewMapId(nextId);
                 }
               }}
-              className="min-h-8 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-2 text-xs font-bold text-[var(--pr-text)] focus:outline-none"
+              className="pr-focus-ring min-h-8 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-2 text-xs font-bold text-[var(--pr-text)]"
             >
               {mapState.maps.map((m) => (
                 <option key={m.id} value={m.id}>
