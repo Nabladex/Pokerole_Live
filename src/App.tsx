@@ -901,8 +901,6 @@ function AppShell() {
   const closeRoomExtendedCheck = useRoomStore((s) => s.closeRoomExtendedCheck);
   const clearRoomExtendedCheck = useRoomStore((s) => s.clearRoomExtendedCheck);
 
-  const { data, loading, error, reload } = useGameData();
-
   const isRoomLive = Boolean(
     roomCode && (roomStatus === 'connected' || roomStatus === 'reconnecting'),
   );
@@ -914,6 +912,10 @@ function AppShell() {
   const effectiveUiRole: 'player' | 'master' | null = isRoleLockedLive
     ? expectedLiveRole
     : uiRole;
+
+  const { data, loading, error, reload } = useGameData(
+    effectiveUiRole !== null,
+  );
   const canAccessMasterTab = isRoomLive
     ? roomRole === 'master'
     : effectiveUiRole === 'master';
@@ -1293,7 +1295,9 @@ function AppShell() {
           onExportBackup={downloadGameBackupJson}
           onResetDefaults={() => useGameStore.getState().resetToDefaults()}
         >
-        {loading && (
+        {effectiveUiRole === null && <WelcomeRoleScreen />}
+
+        {effectiveUiRole !== null && !data && (loading || !error) && (
           <div className="flex min-h-[40dvh] flex-col items-center justify-center gap-3 text-[var(--pr-text-muted)]">
             <PokeballIcon
               size={34}
@@ -1305,7 +1309,7 @@ function AppShell() {
           </div>
         )}
 
-        {error && (
+        {effectiveUiRole !== null && !data && error && (
           <div
             role="alert"
             className="mx-auto max-w-xl rounded-xl border p-5 text-sm text-[var(--pr-text)]"
@@ -1333,8 +1337,6 @@ function AppShell() {
             </div>
           </div>
         )}
-
-        {data && effectiveUiRole === null && <WelcomeRoleScreen />}
 
         {data && effectiveUiRole !== null && (
           <>

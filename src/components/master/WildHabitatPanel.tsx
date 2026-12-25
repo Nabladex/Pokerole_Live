@@ -1,4 +1,5 @@
 import { HABITAT_CONFIGS, type HabitatId, RANK_CONFIGS, generateHabitatEncounter, generateHordeEncounter } from '../../engine';
+import { ensurePokedexDetails } from '../../hooks/useGameData';
 import { PokeballIcon } from '../icons';
 import { Swords } from 'lucide-react';
 import type { MasterTabCtx } from './useMasterTabController';
@@ -83,22 +84,30 @@ export function WildHabitatPanel({
                   );
                   return;
                 }
-                const enc = generateHabitatEncounter(
-                  selectedHabitat,
-                  rank,
-                  data.pokedex,
-                  data.movesMap,
-                  activeDefenseMode,
-                );
-                setSpeciesId(enc.species.id);
-                setPreview(enc.pokemon);
-                setIsAlpha(Boolean(enc.pokemon.isAlpha));
-                setSpecialWildTag(enc.pokemon.specialWildTag ?? 'none');
-                setSavedNotice(null);
-                setWildSubTab('manual');
-                showMasterToast(
-                  `🌿 Incontro in ${enc.habitat.nameIt}: apparso ${enc.species.name} (${(RANK_CONFIGS[rank] ?? RANK_CONFIGS.starter).nameIt})!`,
-                );
+                void (async () => {
+                  let activeData = data;
+                  try {
+                    activeData = await ensurePokedexDetails();
+                  } catch {
+                    // Fall back to core data if details fetch fails
+                  }
+                  const enc = generateHabitatEncounter(
+                    selectedHabitat,
+                    rank,
+                    activeData.pokedex,
+                    activeData.movesMap,
+                    activeDefenseMode,
+                  );
+                  setSpeciesId(enc.species.id);
+                  setPreview(enc.pokemon);
+                  setIsAlpha(Boolean(enc.pokemon.isAlpha));
+                  setSpecialWildTag(enc.pokemon.specialWildTag ?? 'none');
+                  setSavedNotice(null);
+                  setWildSubTab('manual');
+                  showMasterToast(
+                    `🌿 Incontro in ${enc.habitat.nameIt}: apparso ${enc.species.name} (${(RANK_CONFIGS[rank] ?? RANK_CONFIGS.starter).nameIt})!`,
+                  );
+                })();
               }}
               className="inline-flex items-center justify-center gap-1.5 rounded-[var(--pr-radius-btn)] border border-[var(--pr-accent-emerald)]/45 bg-emerald-500/15 px-3 py-2 text-xs font-bold text-[var(--pr-accent-emerald)] transition-colors hover:bg-emerald-500/25 disabled:opacity-50"
             >
@@ -133,17 +142,24 @@ export function WildHabitatPanel({
                 const sp = data.speciesMap[speciesId];
                 if (!sp) return;
                 void runBusyAction('horde-save', async () => {
+                  let activeData = data;
+                  try {
+                    activeData = await ensurePokedexDetails();
+                  } catch {
+                    // Fall back to core data if details fetch fails
+                  }
+                  const hydratedSp = activeData.speciesMap[speciesId] ?? sp;
                   const horde = generateHordeEncounter(
-                    sp,
+                    hydratedSp,
                     rank,
                     hordeCount,
-                    data.movesMap,
+                    activeData.movesMap,
                     activeDefenseMode,
                   );
                   const saved = await saveWildBatch(horde);
                   if (!saved) return;
                   showMasterToast(
-                    `🐾 Orda di ${horde.length}× ${sp.name} aggiunta agli Incontri!`,
+                    `🐾 Orda di ${horde.length}× ${hydratedSp.name} aggiunta agli Incontri!`,
                   );
                 });
               }}
@@ -159,11 +175,18 @@ export function WildHabitatPanel({
                 const sp = data.speciesMap[speciesId];
                 if (!sp) return;
                 void runBusyAction('horde-deploy', async () => {
+                  let activeData = data;
+                  try {
+                    activeData = await ensurePokedexDetails();
+                  } catch {
+                    // Fall back to core data if details fetch fails
+                  }
+                  const hydratedSp = activeData.speciesMap[speciesId] ?? sp;
                   const horde = generateHordeEncounter(
-                    sp,
+                    hydratedSp,
                     rank,
                     hordeCount,
-                    data.movesMap,
+                    activeData.movesMap,
                     activeDefenseMode,
                   );
                   const saved = await saveWildBatch(horde);

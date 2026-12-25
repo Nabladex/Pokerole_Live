@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import { RotateCcw, Search, X } from 'lucide-react';
 import {
   RANK_CONFIGS,
@@ -7,7 +8,11 @@ import {
   rememberMoveWithTp,
   teachMoveViaTutor,
 } from '../../engine';
-import type { GameData } from '../../hooks/useGameData';
+import {
+  arePokedexDetailsLoaded,
+  ensurePokedexDetails,
+  type GameData,
+} from '../../hooks/useGameData';
 import type { MoveCategory, PokemonType, RankId } from '../../types';
 import { MoveCategoryIcon } from '../icons';
 import { RankBadge } from '../RankBadge';
@@ -41,6 +46,7 @@ export function ManageMovesModal({ ctx, data }: ManageMovesModalProps) {
     moveVisibleCount,
     moveWarnings,
     movesDialogRef,
+    movesModalOpen,
     movesTitleId,
     overcomeError,
     preEvolutionSpecies,
@@ -59,6 +65,33 @@ export function ManageMovesModal({ ctx, data }: ManageMovesModalProps) {
     speciesMoveCount,
     updatePokemon,
   } = ctx;
+
+  const [detailsError, setDetailsError] = useState<string | null>(null);
+  const [detailsAttempt, setDetailsAttempt] = useState(0);
+  const detailsLoading =
+    movesModalOpen && !arePokedexDetailsLoaded() && !detailsError;
+
+  useEffect(() => {
+    if (!movesModalOpen) return;
+    if (arePokedexDetailsLoaded()) return;
+    let active = true;
+    ensurePokedexDetails()
+      .then(() => {
+        if (!active) return;
+        setDetailsError(null);
+      })
+      .catch((err: unknown) => {
+        if (!active) return;
+        setDetailsError(
+          err instanceof Error
+            ? err.message
+            : 'Impossibile caricare il learnset della specie.',
+        );
+      });
+    return () => {
+      active = false;
+    };
+  }, [movesModalOpen, detailsAttempt]);
 
   return (
     <>
@@ -99,6 +132,29 @@ export function ManageMovesModal({ ctx, data }: ManageMovesModalProps) {
 
         {selectedPokemon && selectedSpecies && derived && (
           <div className="space-y-3 p-5">
+            {detailsLoading && (
+              <p className="rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface-alt)] px-3 py-2 text-xs text-[var(--pr-text-muted)]">
+                Caricamento learnset della specie...
+              </p>
+            )}
+            {detailsError && (
+              <div
+                role="alert"
+                className="flex items-center justify-between gap-2 rounded-lg border border-[var(--pr-accent-crimson)]/45 bg-rose-500/10 px-3 py-2 text-xs text-[var(--pr-accent-crimson)]"
+              >
+                <span>{detailsError}</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDetailsError(null);
+                    setDetailsAttempt((n) => n + 1);
+                  }}
+                  className="pr-btn-secondary shrink-0 px-2.5 py-1 text-[11px]"
+                >
+                  Riprova
+                </button>
+              </div>
+            )}
             {/* Mode Toggle & Search Toolbar */}
             <div className="pr-panel-inset space-y-2.5 p-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
