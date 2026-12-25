@@ -781,7 +781,7 @@ export function useTeamTabController(data: GameData) {
             res.totalFoodConsumed > 0
               ? ` · consumat${res.totalFoodConsumed === 1 ? 'a' : 'e'} ${res.totalFoodConsumed} razion${res.totalFoodConsumed === 1 ? 'e' : 'i'} di Cibo Pokémon`
               : '';
-          const msg = `🏕️ Riposo al Campo completato in Stanza Live: squadra recuperata e Pietrachiave 10/10${foodText}.`;
+          const msg = `🏕️ Riposo al Campo (8h) completato in Stanza Live: squadra recuperata (+1 PS naturali)${foodText}.`;
           setOutOfCombatNotice(msg);
           void appendRoomLog('info', msg);
         } else {

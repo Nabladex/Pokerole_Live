@@ -378,7 +378,7 @@ export function runCampRest(
       const sp = speciesMap[p.speciesId];
       if (!sp) return p;
       const d = calculateDerivedStats(p, sp, defenseMode);
-      return {
+      const nextPokemon: PokemonInstance = {
         ...p,
         currentHp: d.maxHp,
         currentWill: d.maxWill,
@@ -386,6 +386,8 @@ export function runCampRest(
         lethalDamage: 0,
         lethalDamageStabilized: false,
       };
+      delete nextPokemon.healLockedUntilNextDay;
+      return nextPokemon;
     });
     return {
       updatedTrainer,
@@ -400,14 +402,16 @@ export function runCampRest(
     };
   }
 
-  // Corebook 3.0 pp. 28, 65, 67, 127:
-  // - 1 PS ogni 8 ore di riposo naturale
+  // Corebook 3.0 pp. 28, 65, 67, 122, 127, 622:
+  // - 1 PS ogni 8 ore di riposo naturale (bloccato se healLockedUntilNextDay e < 24h)
   // - 1 Danno Letale ogni 16 ore SOLO se stabilizzato (altrimenti avviso morbido: peggiora di 1/ora)
   // - Stati cronici preservati durante il riposo naturale
+  // - Cariche Pietrachiave Mega (10/10) e reset blocco cure giornaliero solo con riposo >= 24 ore
   // - Volontà ripristinata solo dopo riposo multi-giorno (>= 48 ore / 2+ giorni)
   // - Cibo Pokémon essiccato: 0 bonus Felicità
   const hpHeal = Math.floor(hours / 8);
   const lethalHeal = Math.floor(hours / 16);
+  const isFullDayRest = hours >= 24;
   const isMultiDayRest = hours >= 48;
 
   const prevTrHp = trainer.currentHp ?? trDerived.maxHp;
@@ -423,15 +427,24 @@ export function runCampRest(
       ? trDerived.maxWill
       : (trainer.currentWill ?? trDerived.maxWill),
     statuses: trainer.statuses ?? [],
-    megaCharges: MAX_MEGA_KEYSTONE_CHARGES,
+    megaCharges: isFullDayRest ? MAX_MEGA_KEYSTONE_CHARGES : trainer.megaCharges,
   };
 
   const updatedTeam = team.map((p) => {
     const sp = speciesMap[p.speciesId];
     if (!sp) return p;
     const d = calculateDerivedStats(p, sp, defenseMode);
-    const nextHp =
-      p.currentHp >= d.maxHp ? p.currentHp : Math.min(d.maxHp, p.currentHp + hpHeal);
+    const isHealLocked = Boolean(p.healLockedUntilNextDay) && !isFullDayRest;
+    let nextHp: number;
+    if (isHealLocked) {
+      nextHp = p.currentHp;
+      warningsIt.push(
+        `⚠️ ${p.nickname} ha già usato Pozione Max o Ricarica Totale oggi e non può recuperare PS col riposo naturale fino al giorno successivo (Corebook 3.0 p. 122 — Override Master disponibile).`,
+      );
+    } else {
+      nextHp =
+        p.currentHp >= d.maxHp ? p.currentHp : Math.min(d.maxHp, p.currentHp + hpHeal);
+    }
     const prevLethal = p.lethalDamage ?? 0;
     let nextLethal = prevLethal;
     let nextStabilized = p.lethalDamageStabilized;
@@ -449,7 +462,7 @@ export function runCampRest(
       }
     }
 
-    return {
+    const nextPokemon: PokemonInstance = {
       ...p,
       currentHp: nextHp,
       currentWill: isMultiDayRest ? d.maxWill : p.currentWill,
@@ -459,6 +472,10 @@ export function runCampRest(
         ? { lethalDamageStabilized: nextStabilized }
         : {}),
     };
+    if (isFullDayRest) {
+      delete nextPokemon.healLockedUntilNextDay;
+    }
+    return nextPokemon;
   });
 
   return {
@@ -468,7 +485,7 @@ export function runCampRest(
     ...(warningsIt.length > 0 ? { warningsIt } : {}),
     summaryText: `⛺ Riposo / Accampamento (${hours}h): +${hpHeal} PS naturali${
       isMultiDayRest ? ', PV ripristinati (riposo multi-giorno)' : ''
-    }, Cariche Mega (10/10) ripristinate${
+    }${isFullDayRest ? ', Cariche Mega (10/10) ripristinate' : ''}${
       consumeFood
         ? ` (${foodConsumed}/${team.length} razioni Cibo Pokémon consumate).`
         : ' (senza consumo razioni).'
@@ -2055,6 +2072,7 @@ export function evaluateMedicineCheck(input: {
 } {
   const trainer = normalizeTrainer(input.trainer);
   const rankCfg = RANK_CONFIGS[trainer.rank];
+  const clever = trainer.socialAttributes?.clever ?? 1;
   const medicineSkill = trainer.skills?.medicine ?? 0;
   const bonusDice =
     typeof input.bonusDice === 'number' && Number.isFinite(input.bonusDice)
@@ -2066,7 +2084,7 @@ export function evaluateMedicineCheck(input: {
       : 1;
   const dicePool = Math.max(
     1,
-    trainer.insight + medicineSkill + rankCfg.skillRollBonusDice + bonusDice,
+    clever + medicineSkill + rankCfg.skillRollBonusDice + bonusDice,
   );
   const roll = rollDicePool(dicePool, input.rng ?? Math.random);
   const succeeded = roll.successes >= difficulty;
@@ -2213,6 +2231,15 @@ export function applyMedicineTreatment(input: {
       summaryIt: `${input.targetPokemon.nickname} è KO: serve un Revitalizzante per rianimarlo.`,
     };
   }
+  const hasHealLock = Boolean(input.targetPokemon.healLockedUntilNextDay) && !isRevive;
+  if (hasHealLock && !allowOverride) {
+    return {
+      ok: false,
+      updatedPokemon: input.targetPokemon,
+      ...(updatedInventory ? { updatedInventory } : {}),
+      summaryIt: `${input.targetPokemon.nickname} ha già usato Pozione Max o Ricarica Totale oggi e non può recuperare altri PS fino al giorno successivo (Override Master disponibile).`,
+    };
+  }
   if (input.targetPokemon.currentHp >= input.targetMaxHp) {
     return {
       ok: false,
@@ -2243,7 +2270,11 @@ export function applyMedicineTreatment(input: {
       ...(shouldStabilizeOnRevive ? { lethalDamageStabilized: true } : {}),
     },
     ...(updatedInventory ? { updatedInventory } : {}),
-    summaryIt: `${input.targetPokemon.nickname}: recuperati +${hpGain} PS tramite Medicina.`,
+    summaryIt: `${input.targetPokemon.nickname}: recuperati +${hpGain} PS tramite Medicina${
+      hasHealLock && allowOverride
+        ? ' (Override Master: ignorato blocco cure fino al giorno successivo)'
+        : ''
+    }.`,
   };
 }
 
