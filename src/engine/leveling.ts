@@ -46,9 +46,10 @@ export function getEffectiveAttributeMax(
   pokemon?: PokemonInstance,
 ): number {
   const cfg = RANK_CONFIGS[rank];
+  const attributeLimitBonus = cfg?.attributeLimitBonus ?? 0;
   return (
     species.attributes[attr].max +
-    cfg.attributeLimitBonus +
+    attributeLimitBonus +
     getSanitizedRareCandyBoost(pokemon, attr)
   );
 }
@@ -1894,14 +1895,17 @@ export function getEvolutionReadiness(
   const requiredTp = EVOLUTION_TP_COSTS[speed];
   const requiredVictories = speed === 'fast' ? 1 : speed === 'medium' ? 3 : 5;
   const rankStep = speed === 'slow' ? 2 : 1;
+  const suggestedRankIdx = getRankIndex(species.suggestedRank);
+  const baseRankIdx = suggestedRankIdx >= 0 ? suggestedRankIdx : 0;
   const requiredRankIdx = Math.min(
     RANK_ORDER.length - 1,
-    getRankIndex(species.suggestedRank) + rankStep,
+    baseRankIdx + rankStep,
   );
   const legacyRequiredRank = RANK_ORDER[requiredRankIdx];
 
+  const pokemonRankIdx = getRankIndex(pokemon.rank);
   const meetsTp = pokemon.trainingPoints >= requiredTp;
-  const meetsRank = getRankIndex(pokemon.rank) >= requiredRankIdx;
+  const meetsRank = pokemonRankIdx >= 0 && pokemonRankIdx >= requiredRankIdx;
   const meetsVictories =
     options?.victories !== undefined && options.victories >= requiredVictories;
 
@@ -1927,16 +1931,21 @@ export function getEvolutionReadiness(
     );
   }
 
+  const pokemonRankLabel =
+    RANK_CONFIGS[pokemon.rank]?.nameIt ?? String(pokemon.rank);
+  const legacyRequiredRankLabel =
+    RANK_CONFIGS[legacyRequiredRank]?.nameIt ?? String(legacyRequiredRank);
+
   const reasonIt = meetsTp
     ? `PA sufficienti (${pokemon.trainingPoints}/${requiredTp} PA).`
     : masterOverride
       ? `Override Master attivo (${pokemon.trainingPoints}/${requiredTp} PA).`
       : allowLegacyTriggers && meetsRank
-        ? `Rango raggiunto (${RANK_CONFIGS[pokemon.rank].nameIt} ≥ ${RANK_CONFIGS[legacyRequiredRank].nameIt}).`
+        ? `Rango raggiunto (${pokemonRankLabel} ≥ ${legacyRequiredRankLabel}).`
         : allowLegacyTriggers && meetsVictories
           ? `Vittorie sufficienti (${options?.victories}/${requiredVictories}).`
           : allowLegacyTriggers
-            ? `Servono ${requiredTp} PA, Rango ${RANK_CONFIGS[legacyRequiredRank].nameIt} o ${requiredVictories} vittorie.`
+            ? `Servono ${requiredTp} PA, Rango ${legacyRequiredRankLabel} o ${requiredVictories} vittorie.`
             : `Servono ${requiredTp} PA (attuali: ${pokemon.trainingPoints}/${requiredTp} PA).`;
 
   const allOptions: EvolutionReadinessOption[] = candidates.map((target) => ({

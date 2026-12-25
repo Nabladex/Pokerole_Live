@@ -435,7 +435,7 @@ function getAttributeScore(
     }
     return val;
   }
-  return pokemon.socialAttributes[attr as SocialAttributeKey];
+  return pokemon.socialAttributes[attr as SocialAttributeKey] ?? 0;
 }
 
 export interface AccuracyInput {
@@ -514,8 +514,8 @@ export function calculateAccuracyPool(input: AccuracyInput): AccuracyBreakdown {
     defenderTransform,
   } = input;
 
-  const attrCandidates = move.accuracyAttributes;
-  let chosenAttr = attrCandidates[0];
+  const attrCandidates = move.accuracyAttributes ?? [];
+  let chosenAttr: AttributeOrTraitKey | undefined = attrCandidates[0];
   if (preferredAttribute && attrCandidates.includes(preferredAttribute)) {
     chosenAttr = preferredAttribute;
   } else {
@@ -538,19 +538,21 @@ export function calculateAccuracyPool(input: AccuracyInput): AccuracyBreakdown {
     }
   }
 
-  const attributeValue = getAttributeScore(
-    attacker,
-    attackerSpecies,
-    chosenAttr,
-    defenseMode,
-    attackerModifiers,
-    weather,
-    terrain,
-    attackerTransform,
-  );
+  const attributeValue = chosenAttr
+    ? (getAttributeScore(
+        attacker,
+        attackerSpecies,
+        chosenAttr,
+        defenseMode,
+        attackerModifiers,
+        weather,
+        terrain,
+        attackerTransform,
+      ) ?? 0)
+    : 0;
 
-  const skillCandidates = move.accuracySkills;
-  let chosenSkill = skillCandidates[0];
+  const skillCandidates = move.accuracySkills ?? [];
+  let chosenSkill: SkillKey | undefined = skillCandidates[0];
   if (preferredSkill && skillCandidates.includes(preferredSkill)) {
     chosenSkill = preferredSkill;
   } else {
@@ -565,11 +567,12 @@ export function calculateAccuracyPool(input: AccuracyInput): AccuracyBreakdown {
     }
   }
 
-  const skillValue =
-    attacker.skills[chosenSkill as keyof typeof attacker.skills] ?? 0;
+  const skillValue = chosenSkill
+    ? (attacker.skills[chosenSkill as keyof typeof attacker.skills] ?? 0)
+    : 0;
 
   const rankCfg = RANK_CONFIGS[attacker.rank];
-  const masterSkillBonus = rankCfg.skillRollBonusDice;
+  const masterSkillBonus = rankCfg?.skillRollBonusDice ?? 0;
   const accuracyPositiveBuff =
     (attackerModifiers?.accuracy ?? 0) > 0 ? attackerModifiers!.accuracy! : 0;
   const attackerAb = getEffectiveAbilityId(attacker);
@@ -591,7 +594,9 @@ export function calculateAccuracyPool(input: AccuracyInput): AccuracyBreakdown {
     getHeldItemEffect(attacker.heldItem)?.wideLens
       ? 2
       : 0;
-  const envSkillBonus = getEnvChallengeSkillBonus(envChallenge, chosenSkill);
+  const envSkillBonus = chosenSkill
+    ? getEnvChallengeSkillBonus(envChallenge, chosenSkill)
+    : 0;
   const totalExtra =
     extraDice +
     accuracyPositiveBuff +
@@ -676,8 +681,12 @@ export function calculateAccuracyPool(input: AccuracyInput): AccuracyBreakdown {
   );
 
   const parts: string[] = [
-    `${attributeValue} ${ATTRIBUTE_LABELS_IT[chosenAttr]}`,
-    `${skillValue} ${SKILL_LABELS_IT[chosenSkill]}`,
+    chosenAttr
+      ? `${attributeValue} ${ATTRIBUTE_LABELS_IT[chosenAttr] ?? chosenAttr}`
+      : '0 Nessun Attributo',
+    chosenSkill
+      ? `${skillValue} ${SKILL_LABELS_IT[chosenSkill] ?? chosenSkill}`
+      : '0 Nessuna Abilità',
   ];
   if (masterSkillBonus > 0) parts.push(`+${masterSkillBonus} Rango`);
   if (totalExtra !== 0) {
@@ -697,9 +706,9 @@ export function calculateAccuracyPool(input: AccuracyInput): AccuracyBreakdown {
   }
 
   return {
-    attributeKey: chosenAttr,
+    attributeKey: chosenAttr ?? 'dexterity',
     attributeValue,
-    skillKey: chosenSkill,
+    skillKey: chosenSkill ?? 'brawl',
     skillValue,
     masterSkillBonus,
     extraDice: totalExtra,
@@ -2566,7 +2575,9 @@ export function resolveOneHpSurvival(
     isOhko?: boolean;
   },
 ): OneHpSurvivalResult {
-  const safeDamage = Math.max(0, Math.floor(incomingDamage));
+  const safeDamage = Number.isFinite(incomingDamage)
+    ? Math.max(0, Math.floor(incomingDamage))
+    : 0;
   const rawNextHp = Math.max(0, defender.currentHp - safeDamage);
   const isLethalHit =
     defender.currentHp >= 1 && (rawNextHp === 0 || Boolean(options?.isOhko));
@@ -2622,7 +2633,7 @@ export function resolveOneHpSurvival(
 
   return {
     survivedAtOneHp: false,
-    resultingHp: rawNextHp,
+    resultingHp: options?.isOhko ? 0 : rawNextHp,
     triggeredBy: null,
     sturdyTriggered: false,
     focusSashTriggered: false,
@@ -2657,8 +2668,12 @@ export function applyDamageToPokemon(
   substituteBroken?: boolean;
   remainingSubstituteHp?: number;
 } {
+  const safeDamage = Number.isFinite(damage)
+    ? Math.max(0, Math.floor(damage))
+    : 0;
+
   if ((pokemon.substituteHp ?? 0) > 0 && !options?.bypassSubstitute) {
-    const subRes = absorbDamageWithSubstitute(pokemon, damage, {
+    const subRes = absorbDamageWithSubstitute(pokemon, safeDamage, {
       bypassSubstitute: false,
     });
     if (subRes.absorbedBySubstitute) {
@@ -2693,7 +2708,6 @@ export function applyDamageToPokemon(
   );
   const nextHp = survival.resultingHp;
 
-  const safeDamage = Math.max(0, Math.floor(damage));
   const actualDamage = Math.max(0, pokemon.currentHp - nextHp);
   const survivedAtOneHp = Boolean(
     survival.survivedAtOneHp ||

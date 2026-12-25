@@ -59,11 +59,18 @@ export interface CanUserAdvanceTurnParams {
 export const SOFT_MAX_ACTIONS_PER_ROUND = 5;
 export const FREE_SWITCHES_PER_ROUND = 2;
 
+function normalizeRound(round: number | undefined): number {
+  if (typeof round !== 'number' || !Number.isFinite(round)) {
+    return 1;
+  }
+  return Math.max(1, Math.floor(round));
+}
+
 export function createDefaultTurnTracker(round = 1): TurnTrackerState {
   return {
     active: false,
     freeplayPaused: false,
-    round: Math.max(1, Math.floor(round)),
+    round: normalizeRound(round),
     activeTurnRefId: null,
     entries: [],
   };
@@ -243,7 +250,7 @@ export function rollTurnTrackerInitiatives(
   return {
     active: sorted.length > 0,
     freeplayPaused: false,
-    round: Math.max(1, Math.floor(options?.round ?? 1)),
+    round: normalizeRound(options?.round),
     activeTurnRefId: firstAlive ? firstAlive.refId : null,
     entries: sorted,
   };
@@ -735,7 +742,7 @@ export function startNextRoundInTracker(
 
   return {
     ...tracker,
-    round: Math.max(1, Math.floor(options?.nextRound ?? tracker.round + 1)),
+    round: normalizeRound(options?.nextRound ?? tracker.round + 1),
     activeTurnRefId: firstAlive ? firstAlive.refId : null,
     entries: sortedEntries,
   };
