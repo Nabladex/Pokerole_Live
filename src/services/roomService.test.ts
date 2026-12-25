@@ -9007,6 +9007,71 @@ describe('trainerSheet sync, legacy fallback, snapshot export, and live reset is
       useGameStore.getState().resetToDefaults();
     }
   });
+
+  it('clears trainer.avatarUrl when applied remote trainerSheet omits it while respecting skipFields and selectPersistedState isolation', () => {
+    try {
+      useGameStore.getState().resetToDefaults();
+      useGameStore.getState().updateTrainer({
+        name: 'OfflineTrainer',
+        avatarUrl: 'https://example.com/offline-avatar.png',
+      });
+      const offlineTrainer = useGameStore.getState().trainer;
+
+      useGameStore.getState().enterLiveSession({
+        team: [],
+        pcBox: [],
+        trainerName: 'LiveTrainer',
+        trainerRank: 'advanced',
+        trainerSheet: {
+          concept: 'Cacciatore di Tesori',
+          avatarUrl: 'https://example.com/live-avatar.png',
+        },
+      });
+      expect(useGameStore.getState().trainer.avatarUrl).toBe(
+        'https://example.com/live-avatar.png',
+      );
+
+      // Skipping trainerSheet preserves a dirty local avatarUrl
+      applyRemotePlayerSnapshotToGameStore(
+        {
+          trainerSheet: { concept: 'Master Cleared While Dirty' },
+        },
+        new Set(['trainerSheet']),
+      );
+      expect(useGameStore.getState().trainer.avatarUrl).toBe(
+        'https://example.com/live-avatar.png',
+      );
+
+      // Snapshot without trainerSheet leaves local avatarUrl untouched
+      applyRemotePlayerSnapshotToGameStore({
+        trainerName: 'RenamedLiveTrainer',
+      });
+      expect(useGameStore.getState().trainer.name).toBe('RenamedLiveTrainer');
+      expect(useGameStore.getState().trainer.avatarUrl).toBe(
+        'https://example.com/live-avatar.png',
+      );
+
+      // Applying a remote trainerSheet that omits avatarUrl clears it without leaving an own undefined key
+      applyRemotePlayerSnapshotToGameStore({
+        trainerSheet: { concept: 'Master Cleared Avatar' },
+      });
+      const updatedTrainer = useGameStore.getState().trainer;
+      expect(updatedTrainer.concept).toBe('Master Cleared Avatar');
+      expect(updatedTrainer.avatarUrl).toBeUndefined();
+      expect(Object.prototype.hasOwnProperty.call(updatedTrainer, 'avatarUrl')).toBe(
+        false,
+      );
+
+      // Offline backup trainer in selectPersistedState remains isolated
+      const persisted = selectPersistedState(useGameStore.getState());
+      expect(persisted.trainer).toEqual(offlineTrainer);
+      expect(persisted.trainer.avatarUrl).toBe(
+        'https://example.com/offline-avatar.png',
+      );
+    } finally {
+      useGameStore.getState().resetToDefaults();
+    }
+  });
 });
 
 describe('Pre-write RoomDocument UTF-8 size guards', () => {
