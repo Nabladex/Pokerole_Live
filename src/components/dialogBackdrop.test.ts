@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import appSource from '../App.tsx?raw';
 import liveRoomDialogSource from './LiveRoomDialog.tsx?raw';
+import masterItemRestDialogSource from './MasterItemRestDialog.tsx?raw';
 import shopBagDialogSource from './ShopBagDialog.tsx?raw';
 import skillCheckDialogSource from './SkillCheckDialog.tsx?raw';
 import trainerDialogSource from './TrainerDialog.tsx?raw';
@@ -72,8 +72,8 @@ describe('Modal <dialog> backdrop click dismissal', () => {
         /onClick=\{\(e\)\s*=>\s*\{\s*if\s*\(e\.target\s*===\s*e\.currentTarget\)\s*onClose\(\);\s*\}\}/,
     },
     {
-      name: 'MasterItemRestDialog (App.tsx)',
-      source: appSource,
+      name: 'MasterItemRestDialog',
+      source: masterItemRestDialogSource,
       expectedPattern:
         /onClick=\{\(e\)\s*=>\s*\{\s*if\s*\(!busy\s*&&\s*e\.target\s*===\s*e\.currentTarget\)\s*onClose\(\);\s*\}\}/,
     },

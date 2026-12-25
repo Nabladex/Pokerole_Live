@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import appSource from '../App.tsx?raw';
+import masterItemRestDialogSource from './MasterItemRestDialog.tsx?raw';
 import playerArenaViewSource from './PlayerArenaView.tsx?raw';
 
 vi.mock('../store/useGameStore', async (importOriginal) => {
@@ -214,7 +215,7 @@ describe('WCAG 2.2 SC 4.1.3 — ARIA live-region roles in App.tsx', () => {
 
   it('MasterItemRestDialog wraps both feedbackMsg slots in persistently mounted role="alert" containers', () => {
     const alertWrapperMatches = [
-      ...appSource.matchAll(
+      ...masterItemRestDialogSource.matchAll(
         /<div\s+role="alert"[^>]*>\s*\{feedbackMsg && \(/g,
       ),
     ];

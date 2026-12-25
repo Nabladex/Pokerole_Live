@@ -40,9 +40,9 @@ import {
   SCENE_ENVIRONMENT_LABELS_IT,
   TIME_OF_DAY_LABELS_IT,
   getNarrativeAbilityReminders,
-  normalizePokedexTracker,
   normalizeSceneClock,
-} from '../engine';
+} from '../engine/sceneClock';
+import { normalizePokedexTracker } from '../engine/trainerNormalize';
 import type { GameData } from '../hooks/useGameData';
 import {
   AccessibleIconBadge,

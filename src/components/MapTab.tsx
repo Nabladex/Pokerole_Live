@@ -45,6 +45,8 @@ import {
   type MapSceneMetadataPatch,
   type MapTokenPatch,
 } from '../services/roomHelpers';
+import { mutateLocalMapState } from '../store/actions/mapActions';
+import { applyLocalPokemonCenterHeal } from '../store/actions/progressionActions';
 import { useGameStore } from '../store/useGameStore';
 import { useRoomStore } from '../store/useRoomStore';
 import type {
@@ -109,7 +111,6 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
 
   const uiRole = useGameStore((s) => s.uiRole);
   const localMapState = useGameStore((s) => s.mapState);
-  const mutateLocalMapState = useGameStore((s) => s.mutateLocalMapState);
   const localTrainer = useGameStore((s) => s.trainer);
   const localTeam = useGameStore((s) => s.team);
   const localWildRoster = useGameStore((s) => s.wildRoster);
@@ -118,9 +119,6 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
   const defenseMode = useGameStore((s) => s.defenseMode);
   const setActiveTab = useGameStore((s) => s.setActiveTab);
   const updateLocalTrainer = useGameStore((s) => s.updateTrainer);
-  const applyLocalPokemonCenterHeal = useGameStore(
-    (s) => s.applyLocalPokemonCenterHeal,
-  );
   const updateLocalPokemon = useGameStore((s) => s.updatePokemon);
 
   const roomCode = useRoomStore((s) => s.roomCode);

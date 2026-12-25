@@ -26,6 +26,8 @@ import type {
   RoomPlayerEntry,
   RoomThrowRollResult,
 } from '../../services/roomHelpers';
+import type { applyArenaMoveStatChange } from '../../store/actions/arenaActions';
+import type { addCaughtOrObtainedPokemon } from '../../store/actions/pcBoxActions';
 import type { useGameStore } from '../../store/useGameStore';
 import type { useRoomStore } from '../../store/useRoomStore';
 import type {
@@ -124,11 +126,11 @@ export interface MasterUiCtx {
   swapArenaCombatants: GameStoreState['swapArenaCombatants'];
   setArenaActionNumber: GameStoreState['setArenaActionNumber'];
   setArenaModifier: GameStoreState['setArenaModifier'];
-  applyArenaMoveStatChange: GameStoreState['applyArenaMoveStatChange'];
+  applyArenaMoveStatChange: typeof applyArenaMoveStatChange;
   resetArenaModifiers: GameStoreState['resetArenaModifiers'];
   clearCombatLog: GameStoreState['clearCombatLog'];
   updateTrainer: GameStoreState['updateTrainer'];
-  addCaughtOrObtainedPokemon: GameStoreState['addCaughtOrObtainedPokemon'];
+  addCaughtOrObtainedPokemon: typeof addCaughtOrObtainedPokemon;
   removeWildPokemon: GameStoreState['removeWildPokemon'];
 
   roomPlayerId: RoomStoreState['playerId'];

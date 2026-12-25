@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { commitLocalEndRound } from '../../store/actions/arenaActions';
 
 const firestoreMocks = vi.hoisted(() => ({
   runTransaction: vi.fn(),
@@ -591,7 +592,7 @@ describe('useArenaEndRound atomic round transition regression tests', () => {
         setScreenRoundsLeft: vi.fn(),
         applyHeldBerryCheck: (pokemon) => ({ pokemon, logText: null }),
         commitEndRoundUnified: async (payload) => {
-          useGameStore.getState().commitLocalEndRound(payload);
+          commitLocalEndRound(payload);
           return { ok: true };
         },
         mutateCombatantPokemon: vi.fn(),

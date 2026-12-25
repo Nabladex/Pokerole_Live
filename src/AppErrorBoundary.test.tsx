@@ -6,6 +6,7 @@ import {
   type AppErrorBoundaryProps,
   type AppErrorBoundaryState,
 } from './App';
+import { startLocalExtendedCheck } from './store/actions/progressionActions';
 import { performSafeUiRecovery } from './store/recoveryHelpers';
 import { useGameStore } from './store/useGameStore';
 
@@ -113,7 +114,7 @@ describe('AppErrorBoundary and non-looping recovery', () => {
     }));
     useGameStore.getState().setActiveTab('team');
     useGameStore.getState().setRoomDialogOpen(true);
-    useGameStore.getState().startLocalExtendedCheck({
+    startLocalExtendedCheck({
       title: 'Prova estesa attiva',
       targetSuccesses: 4,
     });

@@ -1,5 +1,20 @@
 import { type GroupRewardPayload, type HabitatId, type MultiEntryCombatantInput, type NarrativeAbilityReminder, type QuickLootResult, type QuickNpcCategory, type QuickNpcProfile, RANK_CONFIGS, SCENE_ENVIRONMENT_LABELS_IT, type SecretRollEntry, TIME_OF_DAY_LABELS_IT, type TravelComplication, type TurnTrackerCombatantInput, advanceSceneClock, calculateDerivedStats, createDefaultTurnTracker, createPokemonFromSpecies, detectMultiEntryAbilities, evaluateTrainerRankPromotion, findNpcTrainerForPokemon, generateWildPokemon, getNarrativeAbilityReminders, normalizeSceneClock, normalizeTrainer, resolveBattleSides, rollTurnTrackerInitiatives, sortTurnEntries, syncBattlefieldSides, upsertCombatantInTracker } from '../../engine';
 import { type BattleFormationPayload, type LiveRoomCampaignSnapshot, makeCombatantRef, normalizeCampaignJournalState, normalizeMasterBattleOptions, parseLiveRoomSnapshotJson } from '../../services/roomHelpers';
+import {
+  deployNpcReplacement,
+  setArenaBattleFormation,
+} from '../../store/actions/arenaActions';
+import { giftLocalPokemon } from '../../store/actions/pcBoxActions';
+import {
+  addLocalEgg,
+  advanceLocalExtendedCheckRound,
+  applyLocalGroupReward,
+  applyLocalPartyRest,
+  applyLocalPokemonCenterHeal,
+  closeLocalExtendedCheck,
+  runLocalManualNewDayTick,
+  startLocalExtendedCheck,
+} from '../../store/actions/progressionActions';
 import { useGameStore } from '../../store/useGameStore';
 import { useRoomStore } from '../../store/useRoomStore';
 import { type AttributeOrTraitKey, type BattleFormat, type BattlefieldState, type CampaignJournalEntry, type CampaignJournalState, type CampaignObjective, DEFAULT_MANUAL_NEW_DAY_OPTIONS, type ExtendedCheckState, type GroupRestMode, type ManualNewDayOptions, type ManualNewDayReport, type MasterActionRequest, type MasterActionRequestInput, type MasterRequestSubject, type MasterRequestTargets, type NpcTrainer, type PokemonInstance, type RankId, type SceneClock, type SceneEnvironmentId, type SkillKey, type TurnTrackerState, type WildArchetype } from '../../types';
@@ -25,15 +40,9 @@ export function useMasterTabController(data: GameData) {
   const sendWildToArenaAsDefender = useGameStore(
     (s) => s.sendWildToArenaAsDefender,
   );
-  const setArenaBattleFormation = useGameStore(
-    (s) => s.setArenaBattleFormation,
-  );
-  const deployNpcReplacement = useGameStore((s) => s.deployNpcReplacement);
   const saveNpcTrainer = useGameStore((s) => s.saveNpcTrainer);
   const removeNpcTrainer = useGameStore((s) => s.removeNpcTrainer);
   const updateSceneClock = useGameStore((s) => s.updateSceneClock);
-  const applyLocalGroupReward = useGameStore((s) => s.applyLocalGroupReward);
-  const applyLocalPartyRest = useGameStore((s) => s.applyLocalPartyRest);
   const appendCombatLog = useGameStore((s) => s.appendCombatLog);
   const localBox = useGameStore((s) => s.box);
   const localActiveMasterRequest = useGameStore((s) => s.activeMasterRequest);
@@ -42,31 +51,14 @@ export function useMasterTabController(data: GameData) {
   const localExtendedCheck = useGameStore((s) => s.extendedCheck);
   const localCampaignJournal = useGameStore((s) => s.campaignJournal);
   const localLastNewDayReport = useGameStore((s) => s.lastNewDayReport);
-  const runLocalManualNewDayTick = useGameStore(
-    (s) => s.runLocalManualNewDayTick,
-  );
-  const applyLocalPokemonCenterHeal = useGameStore(
-    (s) => s.applyLocalPokemonCenterHeal,
-  );
-  const startLocalExtendedCheck = useGameStore(
-    (s) => s.startLocalExtendedCheck,
-  );
-  const advanceLocalExtendedCheckRound = useGameStore(
-    (s) => s.advanceLocalExtendedCheckRound,
-  );
-  const closeLocalExtendedCheck = useGameStore(
-    (s) => s.closeLocalExtendedCheck,
-  );
   const clearLocalExtendedCheck = useGameStore(
     (s) => s.clearLocalExtendedCheck,
   );
   const awardLocalBadge = useGameStore((s) => s.awardLocalBadge);
   const awardLocalRibbon = useGameStore((s) => s.awardLocalRibbon);
-  const addLocalEgg = useGameStore((s) => s.addLocalEgg);
   const saveLocalCampaignJournal = useGameStore(
     (s) => s.saveLocalCampaignJournal,
   );
-  const giftLocalPokemon = useGameStore((s) => s.giftLocalPokemon);
   const patchMasterBattleOptions = useGameStore(
     (s) => s.patchMasterBattleOptions,
   );

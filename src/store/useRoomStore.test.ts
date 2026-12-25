@@ -1,4 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  commitLocalEndRound,
+  setArenaAttacker,
+} from './actions/arenaActions';
 
 const firestoreMocks = vi.hoisted(() => ({
   runTransaction: vi.fn(),
@@ -4001,7 +4005,7 @@ describe('reconcileRoomDocument structural sharing and metadata-only snapshot st
 
     it('useGameStore switchArenaActiveSlots persists modifiersByRefId and restores channels offline', () => {
       useGameStore.getState().resetLocalSession();
-      useGameStore.getState().setArenaAttacker('pk-1');
+      setArenaAttacker('pk-1');
       useGameStore.getState().setArenaModifier('attacker', 'strength', 2);
 
       useGameStore.getState().switchArenaActiveSlots({
@@ -4191,7 +4195,7 @@ describe('reconcileRoomDocument structural sharing and metadata-only snapshot st
         notifications += 1;
       });
       try {
-        const res = useGameStore.getState().commitLocalEndRound({
+        const res = commitLocalEndRound({
           updatedPokemons: [
             { ...monTeam, currentHp: 5 },
             { ...monWild, currentHp: 4 },

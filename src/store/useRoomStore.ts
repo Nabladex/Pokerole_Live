@@ -4,11 +4,11 @@ import { getAppPersistedStorage } from './persistedStorage';
 import {
   normalizePokedexTracker,
   normalizeTrainer,
-  type BatonPassPayload,
-  type ContestAppealInput,
-  type CreateExtendedCheckInput,
-  type GroupRewardPayload,
-} from '../engine';
+} from '../engine/trainerNormalize';
+import type { BatonPassPayload } from '../engine/moveFormulas';
+import type { ContestAppealInput } from '../engine/contests';
+import type { CreateExtendedCheckInput } from '../engine/outOfCombat';
+import type { GroupRewardPayload } from '../engine/items';
 import type {
   ArenaState,
   BattleFormat,
@@ -63,10 +63,8 @@ import {
   normalizePcBox,
   normalizeRoomPlayerTrainerSheet,
 } from '../services/roomHelpers/normalize';
-import {
-  exportLiveRoomSnapshotJson,
-  type BattleFormationPayload,
-} from '../services/roomHelpers/scene';
+import { exportLiveRoomSnapshotJson } from '../services/roomHelpers/snapshot';
+import type { BattleFormationPayload } from '../services/roomHelpers/scene';
 import type { ApplyEntryAbilityOptions } from '../services/roomHelpers/combatAbilities';
 import type { ResolvePendingReactionByIdInput } from '../services/roomHelpers/combatReactions';
 import type {

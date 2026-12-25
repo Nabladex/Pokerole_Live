@@ -1,0 +1,178 @@
+import type { RankId } from '../types';
+
+export interface RankConfig {
+  id: RankId;
+  nameIt: string;
+  nameEn: string;
+  tier: number;
+  attributePoints: number;
+  socialPoints: number;
+  skillPoints: number;
+  skillLimit: number;
+  maxTargets: number;
+  rankUpTpCost: number;
+  catchRequired: number;
+  beyondStandardCatchTable: boolean;
+  skillRollBonusDice: number;
+  flatStatBonus: number;
+  attributeLimitBonus: number;
+  color: string;
+}
+
+export const RANK_ORDER: readonly RankId[] = [
+  'starter',
+  'rookie',
+  'standard',
+  'advanced',
+  'expert',
+  'ace',
+  'master',
+  'champion',
+] as const;
+
+export const RANK_CONFIGS: Record<RankId, RankConfig> = {
+  starter: {
+    id: 'starter',
+    nameIt: 'Iniziale',
+    nameEn: 'Starter',
+    tier: 1,
+    attributePoints: 0,
+    socialPoints: 0,
+    skillPoints: 5,
+    skillLimit: 1,
+    maxTargets: 1,
+    rankUpTpCost: 0,
+    catchRequired: 3,
+    beyondStandardCatchTable: false,
+    skillRollBonusDice: 0,
+    flatStatBonus: 0,
+    attributeLimitBonus: 0,
+    color: '#cbd5e1',
+  },
+  rookie: {
+    id: 'rookie',
+    nameIt: 'Principiante',
+    nameEn: 'Rookie',
+    tier: 2,
+    attributePoints: 2,
+    socialPoints: 2,
+    skillPoints: 10,
+    skillLimit: 2,
+    maxTargets: 2,
+    rankUpTpCost: 5,
+    catchRequired: 4,
+    beyondStandardCatchTable: false,
+    skillRollBonusDice: 0,
+    flatStatBonus: 0,
+    attributeLimitBonus: 0,
+    color: '#ef4444',
+  },
+  standard: {
+    id: 'standard',
+    nameIt: 'Standard',
+    nameEn: 'Standard',
+    tier: 3,
+    attributePoints: 4,
+    socialPoints: 4,
+    skillPoints: 14,
+    skillLimit: 3,
+    maxTargets: 3,
+    rankUpTpCost: 15,
+    catchRequired: 6,
+    beyondStandardCatchTable: false,
+    skillRollBonusDice: 0,
+    flatStatBonus: 0,
+    attributeLimitBonus: 0,
+    color: '#3b82f6',
+  },
+  advanced: {
+    id: 'advanced',
+    nameIt: 'Avanzato',
+    nameEn: 'Advanced',
+    tier: 4,
+    attributePoints: 6,
+    socialPoints: 6,
+    skillPoints: 17,
+    skillLimit: 4,
+    maxTargets: 4,
+    rankUpTpCost: 25,
+    catchRequired: 8,
+    beyondStandardCatchTable: false,
+    skillRollBonusDice: 0,
+    flatStatBonus: 0,
+    attributeLimitBonus: 0,
+    color: '#eab308',
+  },
+  expert: {
+    id: 'expert',
+    nameIt: 'Esperto',
+    nameEn: 'Expert',
+    tier: 5,
+    attributePoints: 8,
+    socialPoints: 8,
+    skillPoints: 19,
+    skillLimit: 5,
+    maxTargets: 5,
+    rankUpTpCost: 30,
+    catchRequired: 9,
+    beyondStandardCatchTable: false,
+    skillRollBonusDice: 0,
+    flatStatBonus: 0,
+    attributeLimitBonus: 0,
+    color: '#22c55e',
+  },
+  ace: {
+    id: 'ace',
+    nameIt: 'Asso',
+    nameEn: 'Ace',
+    tier: 6,
+    attributePoints: 10,
+    socialPoints: 10,
+    skillPoints: 20,
+    skillLimit: 5,
+    maxTargets: 6,
+    rankUpTpCost: 35,
+    catchRequired: 10,
+    beyondStandardCatchTable: false,
+    skillRollBonusDice: 0,
+    flatStatBonus: 0,
+    attributeLimitBonus: 0,
+    color: '#f97316',
+  },
+  master: {
+    id: 'master',
+    nameIt: 'Maestro',
+    nameEn: 'Master',
+    tier: 7,
+    attributePoints: 10,
+    socialPoints: 10,
+    skillPoints: 22,
+    skillLimit: 5,
+    maxTargets: 8,
+    rankUpTpCost: 40,
+    catchRequired: 12,
+    beyondStandardCatchTable: true,
+    skillRollBonusDice: 2,
+    flatStatBonus: 3,
+    attributeLimitBonus: 0,
+    color: '#c084fc',
+  },
+  champion: {
+    id: 'champion',
+    nameIt: 'Campione',
+    nameEn: 'Champion',
+    tier: 8,
+    attributePoints: 14,
+    socialPoints: 14,
+    skillPoints: 25,
+    skillLimit: 5,
+    maxTargets: 10,
+    rankUpTpCost: 50,
+    catchRequired: 14,
+    beyondStandardCatchTable: true,
+    skillRollBonusDice: 2,
+    flatStatBonus: 3,
+    attributeLimitBonus: 2,
+    color: '#f59e0b',
+  },
+};

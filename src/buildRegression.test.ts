@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import appSrc from './App.tsx?raw';
+import itemsSrc from './engine/items.ts?raw';
 import navbarSrc from './components/Navbar.tsx?raw';
 import liveDialogSrc from './components/LiveRoomDialog.tsx?raw';
+import gameStoreSrc from './store/useGameStore.ts?raw';
 import roomStoreSrc from './store/useRoomStore.ts?raw';
 
 const distIndexFiles = import.meta.glob<string>('../dist/index.html', {
@@ -10,12 +12,13 @@ const distIndexFiles = import.meta.glob<string>('../dist/index.html', {
   eager: true,
 });
 
-describe('Live Room eager bundle regression guard', () => {
-  it('keeps eager shell modules free of static firebase, roomService, and barrel roomHelpers imports', () => {
+describe('Eager bundle & direct-import regression guard', () => {
+  it('keeps eager shell modules free of static firebase, roomService, engine barrel, and roomHelpers barrel imports', () => {
     for (const [label, src] of [
       ['src/App.tsx', appSrc],
       ['src/components/Navbar.tsx', navbarSrc],
       ['src/components/LiveRoomDialog.tsx', liveDialogSrc],
+      ['src/store/useGameStore.ts', gameStoreSrc],
     ] as const) {
       expect(src, `${label} must not import roomService`).not.toMatch(
         /from\s+['"][^'"]*services\/roomService['"]/,
@@ -27,6 +30,19 @@ describe('Live Room eager bundle regression guard', () => {
         src,
         `${label} must not use barrel import from services/roomHelpers`,
       ).not.toMatch(/from\s+['"][^'"]*services\/roomHelpers['"]/);
+    }
+
+    // Eager entry shell modules must not import from the src/engine barrel
+    for (const [label, src] of [
+      ['src/App.tsx', appSrc],
+      ['src/components/Navbar.tsx', navbarSrc],
+      ['src/store/useGameStore.ts', gameStoreSrc],
+      ['src/store/useRoomStore.ts', roomStoreSrc],
+    ] as const) {
+      expect(
+        src,
+        `${label} must not use barrel import from engine`,
+      ).not.toMatch(/from\s+['"]\.\.?\/engine['"]/);
     }
 
     // useRoomStore shell may only use type-only imports from roomService and must never import firebase or barrel roomHelpers
@@ -46,9 +62,23 @@ describe('Live Room eager bundle regression guard', () => {
       /import\s+\{[^}]*LiveRoomDialog[^}]*\}\s+from\s+['"]\.\/LiveRoomDialog['"]/,
     );
     expect(navbarSrc).toMatch(/import\(['"]\.\/LiveRoomDialog['"]\)/);
+
+    // App.tsx must lazy-load MasterItemRestDialog instead of statically importing it
+    expect(appSrc).not.toMatch(
+      /import\s+\{[^}]*MasterItemRestDialog[^}]*\}\s+from\s+['"]\.\/components\/MasterItemRestDialog['"]/,
+    );
+    expect(appSrc).toMatch(
+      /import\(['"]\.\/components\/MasterItemRestDialog['"]\)/,
+    );
+
+    // items.ts must import STATUS_LABELS_IT from ./statuses rather than ./combat
+    expect(itemsSrc).toMatch(
+      /import\s+\{\s*STATUS_LABELS_IT\s*\}\s+from\s+['"]\.\/statuses['"]/,
+    );
+    expect(itemsSrc).not.toMatch(/from\s+['"]\.\/combat['"]/);
   });
 
-  it('verifies dist/index.html has no eager script or modulepreload for vendor-firebase, roomService, liveRoomRuntime, or LiveRoomDialog', () => {
+  it('verifies dist/index.html has no eager script or modulepreload for forbidden domain or Firebase chunks', () => {
     const html = Object.values(distIndexFiles)[0];
     if (!html) {
       // Allow `npm test` to pass on fresh checkouts before `npm run build` runs;
@@ -63,11 +93,28 @@ describe('Live Room eager bundle regression guard', () => {
     ].map((m) => m[1]);
 
     expect(eagerRefs.length).toBeGreaterThan(0);
+    const forbidden = [
+      /vendor-firebase/i,
+      /roomService/i,
+      /liveRoomRuntime/i,
+      /LiveRoomDialog/i,
+      /MasterItemRestDialog/i,
+      /ArenaTab/i,
+      /MasterTab/i,
+      /TeamTab/i,
+      /MapTab/i,
+      /ContestView/i,
+      /arenaActions/i,
+      /progressionActions/i,
+      /contestActions/i,
+      /pcBoxActions/i,
+      /multiBattle/i,
+      /outOfCombat/i,
+    ];
     for (const ref of eagerRefs) {
-      expect(ref).not.toMatch(/vendor-firebase/i);
-      expect(ref).not.toMatch(/roomService/i);
-      expect(ref).not.toMatch(/liveRoomRuntime/i);
-      expect(ref).not.toMatch(/LiveRoomDialog/i);
+      for (const pattern of forbidden) {
+        expect(ref).not.toMatch(pattern);
+      }
     }
   });
 });

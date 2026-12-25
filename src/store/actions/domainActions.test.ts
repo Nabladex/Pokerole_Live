@@ -1,0 +1,185 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { createContestState } from '../../engine/contests';
+import type { PokemonInstance } from '../../types';
+import { useGameStore } from '../useGameStore';
+import {
+  clearArenaPendingReactions,
+  setArenaAttacker,
+  setArenaDefender,
+  setArenaPendingReactions,
+} from './arenaActions';
+import {
+  awardLocalContestRibbon,
+  rollLocalContestIntro,
+} from './contestActions';
+import { mutateLocalMapState } from './mapActions';
+import {
+  addCaughtOrObtainedPokemon,
+  depositPokemonToPcBox,
+  withdrawPokemonFromPcBox,
+} from './pcBoxActions';
+import {
+  advanceLocalExtendedCheckRound,
+  applyLocalGroupReward,
+  closeLocalExtendedCheck,
+  startLocalExtendedCheck,
+  submitLocalExtendedCheckContribution,
+} from './progressionActions';
+
+function makePokemon(id: string, nickname: string): PokemonInstance {
+  const base = useGameStore.getState().team[0];
+  return {
+    ...base,
+    instanceId: id,
+    nickname,
+  };
+}
+
+describe('Lazy store domain actions', () => {
+  beforeEach(() => {
+    useGameStore.getState().resetToDefaults();
+  });
+
+  afterEach(() => {
+    useGameStore.getState().resetToDefaults();
+  });
+
+  it('arenaActions updates attacker, defender, and pending reactions', () => {
+    setArenaAttacker('atk-1');
+    setArenaDefender('def-1');
+    expect(useGameStore.getState().arena.attackerId).toBe('atk-1');
+    expect(useGameStore.getState().arena.defenderId).toBe('def-1');
+
+    setArenaPendingReactions([
+      {
+        id: 'rx-1',
+        createdAt: 1,
+        attackerRefId: 'atk-1',
+        attackerName: 'Bulbasaur',
+        defenderRefId: 'def-1',
+        defenderName: 'Charmander',
+        moveId: 'azione',
+        moveName: 'Azione',
+        accuracySuccesses: 2,
+        status: 'pending',
+      },
+    ]);
+    expect(useGameStore.getState().arena.pendingReactions).toHaveLength(1);
+
+    clearArenaPendingReactions();
+    expect(useGameStore.getState().arena.pendingReactions).toEqual([]);
+    expect(useGameStore.getState().arena.pendingReaction).toBeNull();
+  });
+
+  it('progressionActions handles group rewards and extended checks lifecycle', () => {
+    const startMoney = useGameStore.getState().trainer.money;
+    applyLocalGroupReward({ moneyDelta: 250, tpDelta: 1 });
+    expect(useGameStore.getState().trainer.money).toBe(startMoney + 250);
+
+    startLocalExtendedCheck({
+      title: 'Scalata Monte Luna',
+      targetSuccesses: 3,
+      maxRounds: 4,
+    });
+    expect(useGameStore.getState().extendedCheck?.status).toBe('active');
+
+    const contrib = submitLocalExtendedCheckContribution({
+      playerId: 'local-player',
+      playerName: 'Alex',
+      actorName: 'Alex',
+      diceRolled: 4,
+      successes: 2,
+      note: 'Buon appiglio',
+    });
+    expect(contrib).not.toBeNull();
+    expect(useGameStore.getState().extendedCheck?.currentSuccesses).toBe(2);
+
+    const adv = advanceLocalExtendedCheckRound();
+    expect(adv).not.toBeNull();
+    expect(useGameStore.getState().extendedCheck?.currentRound).toBe(2);
+
+    const closed = closeLocalExtendedCheck('failed');
+    expect(closed).not.toBeNull();
+    expect(useGameStore.getState().extendedCheck?.status).toBe('failed');
+  });
+
+  it('pcBoxActions adds caught pokemon and deposits/withdraws with team guards', () => {
+    const caught = makePokemon('caught-test-1', 'BulbaTest');
+    const addRes = addCaughtOrObtainedPokemon(caught);
+    expect(addRes.destination).toBe('added_to_team');
+    expect(
+      useGameStore.getState().team.some((p) => p.instanceId === 'caught-test-1'),
+    ).toBe(true);
+
+    const depRes = depositPokemonToPcBox('caught-test-1');
+    expect(depRes.ok).toBe(true);
+    expect(
+      useGameStore.getState().box.some((p) => p.instanceId === 'caught-test-1'),
+    ).toBe(true);
+
+    const wdRes = withdrawPokemonFromPcBox('caught-test-1');
+    expect(wdRes.ok).toBe(true);
+    expect(
+      useGameStore.getState().team.some((p) => p.instanceId === 'caught-test-1'),
+    ).toBe(true);
+  });
+
+  it('contestActions rolls intro and awards ribbon to trainer', () => {
+    const contest = createContestState({
+      title: 'Gara Classe',
+      category: 'cool',
+      rank: 'starter',
+      maxRounds: 2,
+      participants: [
+        {
+          id: 'p-1',
+          refId: 'starter-bulbasaur',
+          name: 'Bulbasaur',
+          speciesId: 'bulbasaur',
+          ownerName: 'Alex',
+          socialStats: {
+            cool: 3,
+            beauty: 2,
+            cute: 2,
+            clever: 2,
+            tough: 2,
+          },
+          performSkill: 2,
+        },
+      ],
+    });
+    useGameStore.getState().setLocalActiveContest(contest);
+
+    const intro = rollLocalContestIntro('p-1', 1);
+    expect(intro).not.toBeNull();
+    expect(
+      useGameStore.getState().activeContest?.participants[0].introCompleted,
+    ).toBe(true);
+
+    const ribbon = awardLocalContestRibbon();
+    expect(ribbon.ok).toBe(true);
+    expect(ribbon.ribbonName).toBeTruthy();
+    expect(useGameStore.getState().trainer.ribbons).toContain(
+      ribbon.ribbonName,
+    );
+  });
+
+  it('mapActions mutates local map state', () => {
+    const beforeUpdatedAt = useGameStore.getState().mapState.updatedAt;
+    const beforeFog = Boolean(
+      useGameStore.getState().mapState.maps[0]?.fogEnabled,
+    );
+    mutateLocalMapState((prev) => ({
+      ...prev,
+      maps: prev.maps.map((m, idx) =>
+        idx === 0 ? { ...m, fogEnabled: !beforeFog } : m,
+      ),
+    }));
+    expect(useGameStore.getState().mapState.maps[0]?.fogEnabled).toBe(
+      !beforeFog,
+    );
+    expect(useGameStore.getState().mapState.updatedAt).toBeGreaterThanOrEqual(
+      beforeUpdatedAt,
+    );
+  });
+});

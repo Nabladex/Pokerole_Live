@@ -1,0 +1,439 @@
+import {
+  applyRewardToTrainerAndTeam,
+  applyVitaminToPokemon,
+  type GroupRewardPayload,
+} from '../../engine/items';
+import { evolvePokemon } from '../../engine/leveling';
+import {
+  addExtendedCheckContribution,
+  advanceExtendedCheckRound,
+  applyMedicineTreatment,
+  applyPokemonCenterHeal,
+  buildHatchedPokemonFromEgg,
+  closeExtendedCheck,
+  createExtendedCheck,
+  createPokemonEgg,
+  executeCraftingRecipe,
+  executeManualNewDayTick,
+  runPartyRest,
+  type CreateExtendedCheckInput,
+} from '../../engine/outOfCombat';
+import { markSpeciesCaught, normalizeTrainer } from '../../engine/trainer';
+import {
+  addCaughtOrObtainedPokemonToLists,
+  type CaughtPokemonDestination,
+} from '../../services/roomHelpers/players';
+import type {
+  ExtendedCheckContribution,
+  ExtendedCheckState,
+  GroupRestMode,
+  ItemData,
+  ManualNewDayOptions,
+  ManualNewDayReport,
+  MoveData,
+  PhysicalAttributeKey,
+  PokemonEgg,
+  PokemonInstance,
+  PokemonSpecies,
+} from '../../types';
+import { useGameStore } from '../useGameStore';
+
+export function applyLocalGroupReward(reward: GroupRewardPayload): void {
+  useGameStore.setState((state) => {
+    const prev = normalizeTrainer(state.trainer);
+    const res = applyRewardToTrainerAndTeam(prev, state.team, reward);
+    return {
+      trainer: {
+        ...normalizeTrainer(res.updatedTrainer),
+        pcBox: state.box,
+      },
+      team: res.updatedTeam,
+    };
+  });
+}
+
+export function applyLocalPartyRest(
+  speciesMap: Record<string, PokemonSpecies>,
+  options?: { mode?: GroupRestMode; consumeFood?: boolean },
+): { foodConsumed: number; summaryText: string } {
+  const cur = useGameStore.getState();
+  const res = runPartyRest(
+    cur.trainer,
+    cur.team,
+    speciesMap,
+    cur.defenseMode,
+    options,
+  );
+  useGameStore.setState({
+    trainer: {
+      ...normalizeTrainer(res.updatedTrainer),
+      pcBox: cur.box,
+    },
+    team: res.updatedTeam,
+  });
+  return {
+    foodConsumed: res.foodConsumed,
+    summaryText: res.summaryText,
+  };
+}
+
+export function applyVitaminOnPokemon(payload: {
+  pokemonId: string;
+  item: ItemData;
+  species: PokemonSpecies;
+  allowMasterOverride?: boolean;
+  consumeFromBag?: boolean;
+  targetAttribute?: PhysicalAttributeKey;
+}): { ok: boolean; messageIt: string; updatedPokemon?: PokemonInstance } {
+  const state = useGameStore.getState();
+  const pokemon = state.team.find((p) => p.instanceId === payload.pokemonId);
+  if (!pokemon) {
+    return { ok: false, messageIt: 'Pokémon non trovato in squadra.' };
+  }
+  const res = applyVitaminToPokemon(
+    normalizeTrainer(state.trainer),
+    pokemon,
+    payload.species,
+    payload.item,
+    state.defenseMode,
+    {
+      consumeFromBag: payload.consumeFromBag ?? true,
+      allowMasterOverride: payload.allowMasterOverride ?? false,
+      targetAttribute: payload.targetAttribute,
+    },
+  );
+  if (!res.ok) {
+    return { ok: false, messageIt: res.messageIt };
+  }
+  useGameStore.setState((prev) => ({
+    trainer: {
+      ...normalizeTrainer(res.updatedTrainer),
+      pcBox: prev.box,
+    },
+    team: prev.team.map((p) =>
+      p.instanceId === payload.pokemonId ? res.updatedPokemon : p,
+    ),
+    arena: {
+      ...prev.arena,
+      combatLog: [
+        {
+          id: `log-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          round: prev.arena.round,
+          kind: 'info' as const,
+          text: `💊 ${res.messageIt}`,
+          timestamp: new Date().toLocaleTimeString('it-IT', {
+            hour: '2-digit',
+            minute: '2-digit',
+            second: '2-digit',
+          }),
+        },
+        ...(prev.arena.combatLog ?? []),
+      ].slice(0, 40),
+    },
+  }));
+  return {
+    ok: true,
+    messageIt: res.messageIt,
+    updatedPokemon: res.updatedPokemon,
+  };
+}
+
+export function evolveTeamPokemon(payload: {
+  pokemonId: string;
+  oldSpecies: PokemonSpecies;
+  newSpecies: PokemonSpecies;
+  tpCost?: number;
+  freeRetrain?: boolean;
+  keepNickname?: boolean;
+  consumeHeldItem?: boolean;
+  consumeInventoryItemId?: string | null;
+}): { ok: boolean; messageIt: string; updatedPokemon?: PokemonInstance } {
+  const state = useGameStore.getState();
+  const pokemon = state.team.find((p) => p.instanceId === payload.pokemonId);
+  if (!pokemon) {
+    return { ok: false, messageIt: 'Pokémon non trovato in squadra.' };
+  }
+  const evo = evolvePokemon(
+    pokemon,
+    payload.oldSpecies,
+    payload.newSpecies,
+    state.defenseMode,
+    {
+      tpCost: payload.tpCost,
+      freeRetrain: payload.freeRetrain,
+      keepNickname: payload.keepNickname,
+    },
+  );
+  let nextPokemon: PokemonInstance = evo.updatedPokemon;
+  if (payload.consumeHeldItem && nextPokemon.heldItem) {
+    nextPokemon = { ...nextPokemon, heldItem: undefined };
+  }
+  const prevTrainer = normalizeTrainer(state.trainer);
+  const nextInventory = { ...(prevTrainer.inventory ?? {}) };
+  if (payload.consumeInventoryItemId) {
+    const curCount = nextInventory[payload.consumeInventoryItemId] ?? 0;
+    if (curCount > 1) {
+      nextInventory[payload.consumeInventoryItemId] = curCount - 1;
+    } else {
+      delete nextInventory[payload.consumeInventoryItemId];
+    }
+  }
+  const consumedNote = payload.consumeHeldItem
+    ? ' (strumento tenuto consumato)'
+    : payload.consumeInventoryItemId
+      ? ` (consumato ${payload.consumeInventoryItemId} dallo Zaino)`
+      : '';
+  const messageIt = `${pokemon.nickname} si è evoluto in ${payload.newSpecies.name}!${consumedNote}`;
+  const nextPokedex = markSpeciesCaught(
+    prevTrainer.pokedex,
+    payload.newSpecies.id,
+  );
+  useGameStore.setState((prev) => ({
+    trainer: {
+      ...(payload.consumeInventoryItemId
+        ? {
+            ...normalizeTrainer({
+              ...prevTrainer,
+              inventory: nextInventory,
+            }),
+            pcBox: prev.box,
+          }
+        : prev.trainer),
+      pokedex: nextPokedex,
+    },
+    team: prev.team.map((p) =>
+      p.instanceId === payload.pokemonId ? nextPokemon : p,
+    ),
+    arena: {
+      ...prev.arena,
+      combatLog: [
+        {
+          id: `log-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          round: prev.arena.round,
+          kind: 'info' as const,
+          text: `✨ ${messageIt}`,
+          timestamp: new Date().toLocaleTimeString('it-IT', {
+            hour: '2-digit',
+            minute: '2-digit',
+            second: '2-digit',
+          }),
+        },
+        ...(prev.arena.combatLog ?? []),
+      ].slice(0, 40),
+    },
+  }));
+  return {
+    ok: true,
+    messageIt,
+    updatedPokemon: nextPokemon,
+  };
+}
+
+export function startLocalExtendedCheck(
+  input: CreateExtendedCheckInput,
+): ExtendedCheckState {
+  const check = createExtendedCheck(input);
+  useGameStore.setState({ extendedCheck: check });
+  return check;
+}
+
+export function submitLocalExtendedCheckContribution(
+  contribution: Omit<ExtendedCheckContribution, 'id' | 'round' | 'timestamp'> & {
+    id?: string;
+    round?: number;
+    timestamp?: number;
+  },
+): ExtendedCheckState | null {
+  const current = useGameStore.getState().extendedCheck;
+  if (!current) return null;
+  const next = addExtendedCheckContribution(current, contribution);
+  useGameStore.setState({ extendedCheck: next });
+  return next;
+}
+
+export function advanceLocalExtendedCheckRound(): ExtendedCheckState | null {
+  const current = useGameStore.getState().extendedCheck;
+  if (!current) return null;
+  const next = advanceExtendedCheckRound(current);
+  useGameStore.setState({ extendedCheck: next });
+  return next;
+}
+
+export function closeLocalExtendedCheck(
+  forcedStatus?: 'succeeded' | 'failed',
+): ExtendedCheckState | null {
+  const current = useGameStore.getState().extendedCheck;
+  if (!current) return null;
+  const next = closeExtendedCheck(current, forcedStatus);
+  useGameStore.setState({ extendedCheck: next });
+  return next;
+}
+
+export function runLocalManualNewDayTick(payload: {
+  options: ManualNewDayOptions;
+  speciesMap: Record<string, PokemonSpecies>;
+  itemsMap?: Record<string, ItemData>;
+  daycareIds?: string[];
+}): ManualNewDayReport {
+  const state = useGameStore.getState();
+  const safeDays = Math.max(0, Math.floor(payload.options.days || 0));
+  const res = executeManualNewDayTick({
+    trainer: normalizeTrainer(state.trainer),
+    team: state.team,
+    pcBox: state.box,
+    daycareIds: payload.daycareIds ?? [],
+    speciesMap: payload.speciesMap,
+    itemsMap: payload.itemsMap,
+    defenseMode: state.defenseMode,
+    options: payload.options,
+  });
+  useGameStore.setState({
+    sceneClock: {
+      ...state.sceneClock,
+      day: state.sceneClock.day + safeDays,
+    },
+    trainer: { ...res.trainer, pcBox: res.pcBox },
+    team: res.team,
+    box: res.pcBox,
+    lastNewDayReport: res.report,
+  });
+  return res.report;
+}
+
+export function applyLocalPokemonCenterHeal(options: {
+  speciesMap: Record<string, PokemonSpecies>;
+  includePcBox?: boolean;
+  rechargeKeyStone?: boolean;
+}): { healedCount: number; summaryIt: string } {
+  const state = useGameStore.getState();
+  const res = applyPokemonCenterHeal({
+    trainer: normalizeTrainer(state.trainer),
+    team: state.team,
+    pcBox: state.box,
+    speciesMap: options.speciesMap,
+    defenseMode: state.defenseMode,
+    includePcBox: options.includePcBox,
+    rechargeKeyStone: options.rechargeKeyStone,
+  });
+  useGameStore.setState({
+    trainer: { ...res.trainer, pcBox: res.pcBox },
+    team: res.team,
+    box: res.pcBox,
+  });
+  return { healedCount: res.healedCount, summaryIt: res.summaryIt };
+}
+
+export function applyLocalMedicineTreatment(input: {
+  pokemonId: string;
+  targetMaxHp: number;
+  successes: number;
+  mode: 'lethal' | 'status' | 'hp';
+  consumedItemId?: string;
+  allowMasterOverride?: boolean;
+}): { ok: boolean; summaryIt: string } {
+  const state = useGameStore.getState();
+  const target = state.team.find((p) => p.instanceId === input.pokemonId);
+  if (!target) {
+    return { ok: false, summaryIt: 'Pokémon non trovato in squadra.' };
+  }
+  const trainer = normalizeTrainer(state.trainer);
+  const res = applyMedicineTreatment({
+    targetPokemon: target,
+    targetMaxHp: input.targetMaxHp,
+    successes: input.successes,
+    mode: input.mode,
+    consumedItemId: input.consumedItemId,
+    trainerInventory: trainer.inventory,
+    allowMasterOverride: input.allowMasterOverride,
+  });
+  if (res.ok) {
+    useGameStore.setState({
+      team: state.team.map((p) =>
+        p.instanceId === input.pokemonId ? res.updatedPokemon : p,
+      ),
+      trainer: {
+        ...trainer,
+        ...(res.updatedInventory ? { inventory: res.updatedInventory } : {}),
+        pcBox: state.box,
+      },
+    });
+  }
+  return { ok: res.ok, summaryIt: res.summaryIt };
+}
+
+export function craftLocalRecipe(
+  recipeId: string,
+  craftingSuccesses?: number,
+  allowMasterOverride?: boolean,
+): { ok: boolean; summaryIt: string } {
+  const state = useGameStore.getState();
+  const res = executeCraftingRecipe({
+    trainer: normalizeTrainer(state.trainer),
+    recipeId,
+    craftingSuccesses,
+    allowMasterOverride,
+  });
+  if (res.ok) {
+    useGameStore.setState({ trainer: { ...res.trainer, pcBox: state.box } });
+  }
+  return { ok: res.ok, summaryIt: res.summaryIt };
+}
+
+export function addLocalEgg(input: {
+  speciesId?: string;
+  label: string;
+  totalDays?: number;
+  notes?: string;
+}): PokemonEgg {
+  const state = useGameStore.getState();
+  const egg = createPokemonEgg(input);
+  const trainer = normalizeTrainer(state.trainer);
+  useGameStore.setState({
+    trainer: {
+      ...trainer,
+      eggs: [...(trainer.eggs ?? []), egg],
+      pcBox: state.box,
+    },
+  });
+  return egg;
+}
+
+export function hatchLocalEgg(
+  eggId: string,
+  species: PokemonSpecies,
+  movesMap?: Record<string, MoveData>,
+): {
+  ok: boolean;
+  reason?: string;
+  destination?: CaughtPokemonDestination;
+  hatchedPokemon?: PokemonInstance;
+} {
+  const state = useGameStore.getState();
+  const trainer = normalizeTrainer(state.trainer);
+  const egg = (trainer.eggs ?? []).find((e) => e.id === eggId);
+  if (!egg) return { ok: false, reason: 'Uovo non trovato.' };
+  const hatched = buildHatchedPokemonFromEgg(egg, species, {
+    defenseMode: state.defenseMode,
+    movesMap,
+  });
+  const listRes = addCaughtOrObtainedPokemonToLists(
+    state.team,
+    state.box,
+    hatched,
+  );
+  useGameStore.setState({
+    team: listRes.team,
+    box: listRes.pcBox,
+    trainer: {
+      ...trainer,
+      eggs: (trainer.eggs ?? []).filter((e) => e.id !== eggId),
+      pcBox: listRes.pcBox,
+      pokedex: markSpeciesCaught(trainer.pokedex, species.id),
+    },
+  });
+  return {
+    ok: true,
+    destination: listRes.destination,
+    hatchedPokemon: hatched,
+  };
+}
