@@ -99,7 +99,7 @@ export function ArenaTab({
     updateArenaBattlefield, advanceArenaRound, startArenaBattle, setArenaTurnTracker,
     toggleArenaFreeplayPause, applyTurnSelectionToArena, enqueueEntryAbilityPrompts,
     appendCombatLog, clearCombatLog, updateTrainer, addCaughtOrObtainedPokemon,
-    removeWildPokemon, recordLocalBallFetch, roomStatus, roomCode, roomDoc,
+    removeWildPokemon, recordLocalBallFetch, roomStatus, roomCode, roomPlayers, roomHideEnemyDetails,
     roomPlayerId, roomIsOnline, roomErrorMessage, swapRoomCombatants,
     setRoomActionNumber, setRoomModifier, applyRoomMoveStatChange, resetRoomModifiers,
     advanceRoomRound, startRoomArenaBattle, setRoomTurnTracker, adjustRoomCombatantActions,
@@ -175,7 +175,7 @@ export function ArenaTab({
     data,
     isLive,
     roomPlayerId,
-    roomPlayers: roomDoc?.players,
+    roomPlayers,
     roomCombatants,
     groupedRoomCombatants,
     allLocalCombatants,
@@ -545,7 +545,7 @@ export function ArenaTab({
         shieldActive={effectiveShieldActive}
         extraDice={effectiveExtraDice}
         hasClashMove={Boolean(clashMove)}
-        hideEnemyDetails={Boolean(isLive && roomDoc?.hideEnemyDetails)}
+        hideEnemyDetails={Boolean(isLive && roomHideEnemyDetails)}
         useZMoveNext={useZMoveNext}
         pendingPivotSwitch={
           pendingPivotSwitch
@@ -1299,7 +1299,7 @@ export function ArenaTab({
       refId,
       isLive,
       trainerName: trainer.name,
-      roomPlayers: roomDoc?.players,
+      roomPlayers,
       roomCombatants,
       activeNpcRoster,
       activeNpcTrainerId: activeArena.activeNpcTrainerId,
@@ -1596,7 +1596,7 @@ export function ArenaTab({
           <span className="font-mono-num rounded-md border border-[#A67213]/60 bg-[#D99B26]/20 px-2 py-0.5 text-[11px] font-bold text-[#F9EAC7]">
             Round {activeArena.round}
           </span>
-          {isLive && roomDoc && (
+          {isLive && (
             <span
               className={`inline-flex flex-wrap items-center gap-1.5 rounded-md border px-2 py-0.5 text-[11px] font-semibold ${
                 roomIsOnline && roomStatus === 'connected'
@@ -1622,7 +1622,7 @@ export function ArenaTab({
               </span>
               <span className="inline-flex items-center gap-0.5 opacity-85">
                 <Users className="h-3 w-3" aria-hidden="true" />
-                {Object.keys(roomDoc.players ?? {}).length}
+                {Object.keys(roomPlayers ?? {}).length}
               </span>
               {roomErrorMessage && (
                 <span className="font-bold text-[#FCA5A5]">

@@ -184,7 +184,9 @@ export function TrainerDialog({ open, onClose }: TrainerDialogProps) {
   const roomCode = useRoomStore((s) => s.roomCode);
   const roomStatus = useRoomStore((s) => s.status);
   const roomRole = useRoomStore((s) => s.role);
-  const roomDoc = useRoomStore((s) => s.roomDoc);
+  const hasRoomDoc = useRoomStore((s) => Boolean(s.roomDoc));
+  const roomDefenseMode = useRoomStore((s) => s.roomDoc?.defenseMode);
+  const roomSelfEntry = useRoomStore((s) => s.roomDoc?.players?.[s.playerId]);
   const roomPlayerId = useRoomStore((s) => s.playerId);
   const setRoomDefenseMode = useRoomStore((s) => s.setRoomDefenseMode);
   const awardRoomPlayerBadge = useRoomStore((s) => s.awardRoomPlayerBadge);
@@ -192,12 +194,12 @@ export function TrainerDialog({ open, onClose }: TrainerDialogProps) {
   const isRoomActive = Boolean(
     roomCode && (roomStatus === 'connected' || roomStatus === 'reconnecting'),
   );
-  const isRoomLive = Boolean(roomDoc && isRoomActive);
+  const isRoomLive = Boolean(hasRoomDoc && isRoomActive);
   const isMaster = isRoomActive ? roomRole === 'master' : uiRole === 'master';
   const isLiveReadOnlyDefenseMode = isRoomActive && roomRole !== 'master';
   const activeDefenseMode =
-    isRoomLive && roomDoc ? roomDoc.defenseMode : defenseMode;
-  const liveSelf = isRoomLive && roomDoc ? roomDoc.players?.[roomPlayerId] : null;
+    isRoomLive && roomDefenseMode ? roomDefenseMode : defenseMode;
+  const liveSelf = isRoomLive ? (roomSelfEntry ?? null) : null;
 
   const trainer = useMemo(() => {
     const base = normalizeTrainer(rawTrainer);
@@ -468,11 +470,13 @@ export function TrainerDialog({ open, onClose }: TrainerDialogProps) {
                         setAvatarError(null);
                         try {
                           const res = await compressAvatarImageFile(file);
-                          if (isRoomLive && roomDoc) {
-                            const usedBytes = estimateRoomImagesBytes(roomDoc);
+                          const currentRoomDoc = useRoomStore.getState().roomDoc;
+                          if (isRoomLive && currentRoomDoc) {
+                            const usedBytes =
+                              estimateRoomImagesBytes(currentRoomDoc);
                             const prevAvatarBytes = estimateDataUrlBytes(
-                              roomDoc.players?.[roomPlayerId]?.trainerSheet
-                                ?.avatarUrl ?? '',
+                              currentRoomDoc.players?.[roomPlayerId]
+                                ?.trainerSheet?.avatarUrl ?? '',
                             );
                             const projectedBytes =
                               Math.max(0, usedBytes - prevAvatarBytes) +

@@ -16,11 +16,11 @@ interface LiveCompanionsSubTabProps {
 
 export function LiveCompanionsSubTab({ ctx, data }: LiveCompanionsSubTabProps) {
   const {
+    activeDefenseMode,
     effectiveSubTab,
     isLive,
     otherParticipants,
     roomCode,
-    roomDoc,
     roomRole,
     setActiveTab,
     setRoomAttacker,
@@ -30,7 +30,7 @@ export function LiveCompanionsSubTab({ ctx, data }: LiveCompanionsSubTabProps) {
   return (
     <>
       {/* Live Room Participants Teams */}
-      {effectiveSubTab === 'compagni' && isLive && roomDoc && (
+      {effectiveSubTab === 'compagni' && isLive && (
         <section
           aria-label="Squadre dei partecipanti nella Stanza Live"
           className="pr-card-editorial"
@@ -70,7 +70,7 @@ export function LiveCompanionsSubTab({ ctx, data }: LiveCompanionsSubTabProps) {
           ) : (
             <div className="space-y-4">
               {otherParticipants.map((participant) => {
-                const roomDefMode = roomDoc.defenseMode;
+                const roomDefMode = activeDefenseMode;
                 return (
                   <div
                     key={participant.playerId}

@@ -48,7 +48,7 @@ import type {
 } from '../types';
 import firestoreRulesSource from '../../firestore.rules?raw';
 import { selectPersistedState, useGameStore } from './useGameStore';
-import { useRoomStore } from './useRoomStore';
+import { reconcileRoomDocument, useRoomStore } from './useRoomStore';
 
 type SnapshotHandlers = {
   onNext: (snap: unknown) => void;
@@ -3529,4 +3529,192 @@ describe('useRoomStore tradeRoomPokemon Master gate and applyRoomBagItem target 
     }
   });
 });
+
+describe('reconcileRoomDocument structural sharing and metadata-only snapshot stability', () => {
+  let snapshotHandlers: SnapshotHandlers[];
+
+  beforeEach(async () => {
+    vi.useFakeTimers();
+    snapshotHandlers = [];
+    firestoreMocks.runTransaction.mockReset();
+    firestoreMocks.updateDoc.mockReset();
+    firestoreMocks.updateDoc.mockResolvedValue(undefined);
+    firestoreMocks.onSnapshot.mockReset();
+    firestoreMocks.onSnapshot.mockImplementation(
+      (
+        ref: unknown,
+        _opts: unknown,
+        onNext: (snap: unknown) => void,
+        onError: (err: unknown) => void,
+      ) => {
+        const unsubscribe = vi.fn();
+        if ((ref as { type?: string } | null)?.type !== 'collection') {
+          snapshotHandlers.push({ onNext, onError, unsubscribe });
+        }
+        return unsubscribe;
+      },
+    );
+
+    authMocks.authInstance.currentUser = { uid: 'test-anon-uid' };
+    authMocks.signInAnonymously.mockReset();
+    authMocks.signInAnonymously.mockImplementation(async () => {
+      authMocks.authInstance.currentUser = { uid: 'test-anon-uid' };
+      return { user: { uid: 'test-anon-uid' } };
+    });
+
+    await useRoomStore.getState().leaveRoom();
+    useGameStore.getState().resetLocalSession();
+    useRoomStore.setState({
+      playerId: 'player-1',
+      savedRoomCode: null,
+      savedRole: null,
+      status: 'disconnected',
+      roomCode: null,
+      role: null,
+      roomDoc: null,
+      isOnline: true,
+      hasHydratedRemoteSelf: false,
+      errorMessage: null,
+    });
+  });
+
+  afterEach(async () => {
+    await useRoomStore.getState().leaveRoom();
+    vi.useRealTimers();
+  });
+
+  it('preserves exact references for all unchanged top-level slices and unchanged player entries', () => {
+    const prev = makeRoomDoc('ROOM-SHARE1', 'player-1', 'Ash');
+    prev.players['player-2'] = {
+      ...prev.players['player-1'],
+      playerId: 'player-2',
+      trainerName: 'Misty',
+      pokedex: {
+        seenSpeciesIds: ['staryu'],
+        caughtSpeciesIds: ['staryu'],
+      },
+    };
+    prev.mapState = createDefaultRoomMapState(1000);
+    prev.campaignJournal = {
+      pinnedSummary: 'Verso Plumbeopoli',
+      objectives: [{ id: 'obj-1', text: 'Sconfiggi Brock', completed: false }],
+      entries: [],
+      updatedAt: 1000,
+    };
+
+    // Deep clone simulating a fresh Firestore snapshot where ONLY arena.round changed
+    const nextArenaOnly = structuredClone(prev);
+    nextArenaOnly.updatedAt = 2000;
+    nextArenaOnly.arena.round = 3;
+
+    const reconciledArena = reconcileRoomDocument(prev, nextArenaOnly)!;
+    expect(reconciledArena).not.toBe(prev);
+    expect(reconciledArena.arena).not.toBe(prev.arena);
+    expect(reconciledArena.arena.round).toBe(3);
+
+    // Every unrelated slice preserves its exact previous reference
+    expect(reconciledArena.defenseMode).toBe(prev.defenseMode);
+    expect(reconciledArena.weather).toBe(prev.weather);
+    expect(reconciledArena.sceneClock).toBe(prev.sceneClock);
+    expect(reconciledArena.liveBattle).toBe(prev.liveBattle);
+    expect(reconciledArena.activeContest).toBe(prev.activeContest);
+    expect(reconciledArena.extendedCheck).toBe(prev.extendedCheck);
+    expect(reconciledArena.campaignJournal).toBe(prev.campaignJournal);
+    expect(reconciledArena.wildRoster).toBe(prev.wildRoster);
+    expect(reconciledArena.npcRoster).toBe(prev.npcRoster);
+    expect(reconciledArena.masterRequest).toBe(prev.masterRequest);
+    expect(reconciledArena.lastNewDayReport).toBe(prev.lastNewDayReport);
+    expect(reconciledArena.mapState).toBe(prev.mapState);
+    expect(reconciledArena.players).toBe(prev.players);
+
+    // Updating only player-1's money preserves player-2 and host-1 references
+    // AND preserves player-1's unchanged pokedex and team references
+    const nextPlayerEdit = structuredClone(reconciledArena);
+    nextPlayerEdit.updatedAt = 3000;
+    nextPlayerEdit.players['player-1'].money = 250;
+
+    const reconciledPlayer = reconcileRoomDocument(reconciledArena, nextPlayerEdit)!;
+    expect(reconciledPlayer.players).not.toBe(reconciledArena.players);
+    expect(reconciledPlayer.players['player-1']).not.toBe(reconciledArena.players['player-1']);
+    expect(reconciledPlayer.players['player-1'].money).toBe(250);
+    expect(reconciledPlayer.players['player-1'].pokedex).toBe(reconciledArena.players['player-1'].pokedex);
+    expect(reconciledPlayer.players['player-1'].team).toBe(reconciledArena.players['player-1'].team);
+    expect(reconciledPlayer.players['player-2']).toBe(reconciledArena.players['player-2']);
+    expect(reconciledPlayer.players['host-1']).toBe(reconciledArena.players['host-1']);
+    expect(reconciledPlayer.arena).toBe(reconciledArena.arena);
+  });
+
+  it('returns the exact previous RoomDocument reference on metadata-only snapshots and avoids store notifications', async () => {
+    const initialDoc = makeRoomDoc('ROOM-META1', 'player-1', 'Ash');
+    initialDoc.mapState = createDefaultRoomMapState(1000);
+
+    firestoreMocks.runTransaction.mockImplementation(async (_db, cb) => {
+      const tx = {
+        get: vi.fn(async () => ({
+          exists: () => true,
+          data: () => structuredClone(initialDoc),
+        })),
+        set: vi.fn(),
+        update: vi.fn(),
+      };
+      return cb(tx);
+    });
+
+    const joined = await useRoomStore.getState().joinRoom('ROOM-META1', 'Ash');
+    expect(joined).toBe(true);
+    expect(snapshotHandlers.length).toBeGreaterThan(0);
+
+    const roomSnapHandler = snapshotHandlers[0];
+
+    // 1. Initial live snapshot from Firestore
+    roomSnapHandler.onNext({
+      exists: () => true,
+      data: () => structuredClone(initialDoc),
+      metadata: { fromCache: false, hasPendingWrites: false },
+    });
+
+    const docAfterFirst = useRoomStore.getState().roomDoc;
+    expect(docAfterFirst).not.toBeNull();
+
+    // Subscribe to store changes to verify zero notifications on metadata-only snapshot
+    const storeListener = vi.fn();
+    const unsub = useRoomStore.subscribe(storeListener);
+
+    // 2. Metadata-only Firestore snapshot (identical values, fresh object graph)
+    roomSnapHandler.onNext({
+      exists: () => true,
+      data: () => structuredClone(initialDoc),
+      metadata: { fromCache: false, hasPendingWrites: false },
+    });
+
+    expect(useRoomStore.getState().roomDoc).toBe(docAfterFirst);
+    expect(storeListener).not.toHaveBeenCalled();
+
+    // 3. Snapshot updating only arena preserves all other slice references
+    const updatedArenaDoc = structuredClone(initialDoc);
+    updatedArenaDoc.updatedAt = 5000;
+    updatedArenaDoc.arena.round = 4;
+
+    roomSnapHandler.onNext({
+      exists: () => true,
+      data: () => updatedArenaDoc,
+      metadata: { fromCache: false, hasPendingWrites: false },
+    });
+
+    const docAfterArena = useRoomStore.getState().roomDoc!;
+    expect(docAfterArena).not.toBe(docAfterFirst);
+    expect(docAfterArena.arena.round).toBe(4);
+    expect(docAfterArena.defenseMode).toBe(docAfterFirst!.defenseMode);
+    expect(docAfterArena.weather).toBe(docAfterFirst!.weather);
+    expect(docAfterArena.sceneClock).toBe(docAfterFirst!.sceneClock);
+    expect(docAfterArena.liveBattle).toBe(docAfterFirst!.liveBattle);
+    expect(docAfterArena.campaignJournal).toBe(docAfterFirst!.campaignJournal);
+    expect(docAfterArena.mapState).toBe(docAfterFirst!.mapState);
+    expect(docAfterArena.players).toBe(docAfterFirst!.players);
+    expect(storeListener).toHaveBeenCalledTimes(1);
+
+    unsub();
+  });
+});
+
 

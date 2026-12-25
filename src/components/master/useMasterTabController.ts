@@ -3,10 +3,10 @@ import { type BattleFormationPayload, type LiveRoomCampaignSnapshot, makeCombata
 import { useGameStore } from '../../store/useGameStore';
 import { useRoomStore } from '../../store/useRoomStore';
 import { type AttributeOrTraitKey, type BattleFormat, type BattlefieldState, type CampaignJournalEntry, type CampaignJournalState, type CampaignObjective, DEFAULT_MANUAL_NEW_DAY_OPTIONS, type ExtendedCheckState, type GroupRestMode, type ManualNewDayOptions, type ManualNewDayReport, type MasterActionRequest, type MasterActionRequestInput, type MasterRequestSubject, type MasterRequestTargets, type NpcTrainer, type PokemonInstance, type RankId, type SceneClock, type SceneEnvironmentId, type SkillKey, type TurnTrackerState, type WildArchetype } from '../../types';
-import { HELP_OPEN_EVENT, type HelpOpenEventDetail, MASTER_SECTION_EVENT, type MasterSectionEventDetail } from '../HelpReferenceDialog';
+import { HELP_OPEN_EVENT, type HelpOpenEventDetail, MASTER_SECTION_EVENT, type MasterSectionEventDetail } from '../helpEvents';
 import type { MasterInspectorTab } from '../MasterPlayerInspectorDialog';
 import type { MasterAccordionId, NpcSubTab, PlayersSubTab, SceneSubTab, ToolkitSubTab, WildSubTab } from './types';
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { ensurePokedexDetails, type GameData } from '../../hooks/useGameData';
 
 export function useMasterTabController(data: GameData) {
@@ -74,7 +74,19 @@ export function useMasterTabController(data: GameData) {
   const roomStatus = useRoomStore((s) => s.status);
   const roomCode = useRoomStore((s) => s.roomCode);
   const roomRole = useRoomStore((s) => s.role);
-  const roomDoc = useRoomStore((s) => s.roomDoc);
+  const hasRoomDoc = useRoomStore((s) => Boolean(s.roomDoc));
+  const roomDefenseMode = useRoomStore((s) => s.roomDoc?.defenseMode);
+  const roomWeather = useRoomStore((s) => s.roomDoc?.weather);
+  const roomSceneClock = useRoomStore((s) => s.roomDoc?.sceneClock);
+  const roomArena = useRoomStore((s) => s.roomDoc?.arena);
+  const roomWildRoster = useRoomStore((s) => s.roomDoc?.wildRoster);
+  const roomNpcRoster = useRoomStore((s) => s.roomDoc?.npcRoster);
+  const roomMasterRequest = useRoomStore((s) => s.roomDoc?.masterRequest);
+  const roomExtendedCheck = useRoomStore((s) => s.roomDoc?.extendedCheck);
+  const roomCampaignJournal = useRoomStore((s) => s.roomDoc?.campaignJournal);
+  const roomLastNewDayReport = useRoomStore((s) => s.roomDoc?.lastNewDayReport);
+  const roomPlayers = useRoomStore((s) => s.roomDoc?.players);
+  const roomHideEnemyDetails = useRoomStore((s) => s.roomDoc?.hideEnemyDetails);
   const addRoomWild = useRoomStore((s) => s.addRoomWild);
   const saveRoomWildBatch = useRoomStore((s) => s.saveRoomWildBatch);
   const removeRoomWild = useRoomStore((s) => s.removeRoomWild);
@@ -134,44 +146,55 @@ export function useMasterTabController(data: GameData) {
 
   const isLive = Boolean(
     roomCode &&
-      roomDoc &&
+      hasRoomDoc &&
       roomRole === 'master' &&
       (roomStatus === 'connected' || roomStatus === 'reconnecting'),
   );
   const liveScopeKey = isLive && roomCode ? roomCode : null;
   const roomScopeKey = liveScopeKey ?? '__local__';
   const activeDefenseMode =
-    isLive && roomDoc ? roomDoc.defenseMode : defenseMode;
-  const activeWeather = isLive && roomDoc ? roomDoc.weather : localWeather;
-  const activeSceneClock =
-    isLive && roomDoc
-      ? normalizeSceneClock(roomDoc.sceneClock)
-      : normalizeSceneClock(localSceneClock);
-  const activeArena = isLive && roomDoc ? roomDoc.arena : localArena;
-  const lockManualPokedexAdd =
-    normalizeMasterBattleOptions(activeArena).lockManualPokedexAdd;
-  const activeTurnTracker =
-    activeArena.turnTracker ?? createDefaultTurnTracker(activeArena.round);
-  const sortedTurnEntries = sortTurnEntries(activeTurnTracker.entries);
-  const activeWildRoster =
-    isLive && roomDoc ? (roomDoc.wildRoster ?? []) : wildRoster;
-  const activeNpcRoster =
-    isLive && roomDoc ? (roomDoc.npcRoster ?? []) : npcRoster;
-  const activeMasterRequest: MasterActionRequest | null =
-    isLive && roomDoc
-      ? (roomDoc.masterRequest ?? null)
-      : localActiveMasterRequest;
-  const activeExtendedCheck: ExtendedCheckState | null =
-    isLive && roomDoc ? (roomDoc.extendedCheck ?? null) : localExtendedCheck;
-  const activeCampaignJournal: CampaignJournalState =
-    isLive && roomDoc
-      ? normalizeCampaignJournalState(roomDoc.campaignJournal)
-      : normalizeCampaignJournalState(localCampaignJournal);
-  const activeLastNewDayReport: ManualNewDayReport | null =
-    isLive && roomDoc
-      ? (roomDoc.lastNewDayReport ?? null)
-      : localLastNewDayReport;
-  const localTrainer = normalizeTrainer(rawTrainer);
+    isLive && roomDefenseMode ? roomDefenseMode : defenseMode;
+  const activeWeather = isLive && roomWeather ? roomWeather : localWeather;
+  const activeSceneClock = useMemo(
+    () =>
+      isLive
+        ? normalizeSceneClock(roomSceneClock)
+        : normalizeSceneClock(localSceneClock),
+    [isLive, roomSceneClock, localSceneClock],
+  );
+  const activeArena = isLive && roomArena ? roomArena : localArena;
+  const lockManualPokedexAdd = useMemo(
+    () => normalizeMasterBattleOptions(activeArena).lockManualPokedexAdd,
+    [activeArena],
+  );
+  const activeTurnTracker = useMemo(
+    () =>
+      activeArena.turnTracker ?? createDefaultTurnTracker(activeArena.round),
+    [activeArena.turnTracker, activeArena.round],
+  );
+  const sortedTurnEntries = useMemo(
+    () => sortTurnEntries(activeTurnTracker.entries),
+    [activeTurnTracker.entries],
+  );
+  const activeWildRoster = isLive ? (roomWildRoster ?? []) : wildRoster;
+  const activeNpcRoster = isLive ? (roomNpcRoster ?? []) : npcRoster;
+  const activeMasterRequest: MasterActionRequest | null = isLive
+    ? (roomMasterRequest ?? null)
+    : localActiveMasterRequest;
+  const activeExtendedCheck: ExtendedCheckState | null = isLive
+    ? (roomExtendedCheck ?? null)
+    : localExtendedCheck;
+  const activeCampaignJournal: CampaignJournalState = useMemo(
+    () =>
+      isLive
+        ? normalizeCampaignJournalState(roomCampaignJournal)
+        : normalizeCampaignJournalState(localCampaignJournal),
+    [isLive, roomCampaignJournal, localCampaignJournal],
+  );
+  const activeLastNewDayReport: ManualNewDayReport | null = isLive
+    ? (roomLastNewDayReport ?? null)
+    : localLastNewDayReport;
+  const localTrainer = useMemo(() => normalizeTrainer(rawTrainer), [rawTrainer]);
 
   // Blocco 3.0-J: Tick Manuale Nuovo Giorno & Centro Pokémon di Gruppo
   const [newDayPanelOpen, setNewDayPanelOpen] = useState<boolean>(true);
@@ -446,7 +469,7 @@ export function useMasterTabController(data: GameData) {
     liveScopeKey !== null &&
     inspectorTargetState.scopeKey === liveScopeKey &&
     inspectorTargetState.target &&
-    Boolean(roomDoc?.players?.[inspectorTargetState.target.playerId])
+    Boolean(roomPlayers?.[inspectorTargetState.target.playerId])
       ? inspectorTargetState.target
       : null;
   const setInspectorTarget = useCallback(
@@ -746,13 +769,17 @@ export function useMasterTabController(data: GameData) {
       ? calculateDerivedStats(preview, previewSpecies, activeDefenseMode)
       : null;
 
-  const roomParticipants = roomDoc
-    ? Object.values(roomDoc.players ?? {}).sort((a, b) => {
-        if (a.role === 'master' && b.role !== 'master') return -1;
-        if (b.role === 'master' && a.role !== 'master') return 1;
-        return a.trainerName.localeCompare(b.trainerName, 'it');
-      })
-    : [];
+  const roomParticipants = useMemo(
+    () =>
+      roomPlayers
+        ? Object.values(roomPlayers).sort((a, b) => {
+            if (a.role === 'master' && b.role !== 'master') return -1;
+            if (b.role === 'master' && a.role !== 'master') return 1;
+            return a.trainerName.localeCompare(b.trainerName, 'it');
+          })
+        : [],
+    [roomPlayers],
+  );
 
   const toMasterCombatantRef = (ownerId: string, instanceId: string): string =>
     isLive ? makeCombatantRef(ownerId, instanceId) : instanceId;
@@ -2039,7 +2066,7 @@ export function useMasterTabController(data: GameData) {
   };
 
   const handleExportRoomSnapshot = () => {
-    if (!isLive || !roomCode || !roomDoc) return;
+    if (!isLive || !roomCode) return;
     const json = exportCurrentRoomSnapshotJson();
     if (!json) {
       setSnapshotStatusMsg({
@@ -2059,9 +2086,9 @@ export function useMasterTabController(data: GameData) {
     a.click();
     a.remove();
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-    const playersCount = Object.keys(roomDoc.players ?? {}).length;
-    const wildCount = (roomDoc.wildRoster ?? []).length;
-    const npcCount = (roomDoc.npcRoster ?? []).length;
+    const playersCount = Object.keys(roomPlayers ?? {}).length;
+    const wildCount = (roomWildRoster ?? []).length;
+    const npcCount = (roomNpcRoster ?? []).length;
     const msg = `💾 Snapshot scaricato (${filename}): ${playersCount} giocator${playersCount === 1 ? 'e' : 'i'}, ${wildCount} selvatici, ${npcCount} PNG.`;
     setSnapshotStatusMsg({ kind: 'ok', text: msg });
     showMasterToast(msg);
@@ -2320,8 +2347,8 @@ export function useMasterTabController(data: GameData) {
   };
 
   const inspectedPlayer =
-    inspectorTarget && isLive && roomDoc
-      ? (roomDoc.players?.[inspectorTarget.playerId] ?? null)
+    inspectorTarget && isLive && roomPlayers
+      ? (roomPlayers[inspectorTarget.playerId] ?? null)
       : null;
 
 
@@ -2477,7 +2504,8 @@ export function useMasterTabController(data: GameData) {
     rewardItemQty,
     ribbonNameInput,
     roomCode,
-    roomDoc,
+    roomHideEnemyDetails,
+    roomPlayers,
     roomParticipants,
     runBusyAction,
     saveNpcTrainer,

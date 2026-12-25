@@ -422,7 +422,7 @@ export function createEmptyLiveBattle(now: number = Date.now()): RoomLiveBattleS
 }
 
 export function buildRoomCombatants(
-  roomDoc: RoomDocument,
+  roomDoc: Pick<RoomDocument, 'players' | 'wildRoster'>,
   localPlayerId: string,
 ): RoomCombatant[] {
   const result: RoomCombatant[] = [];

@@ -80,13 +80,14 @@ export function CampaignJournalDialog({
   const localJournal = useGameStore((s) => s.campaignJournal);
   const roomStatus = useRoomStore((s) => s.status);
   const roomCode = useRoomStore((s) => s.roomCode);
-  const roomDoc = useRoomStore((s) => s.roomDoc);
+  const hasRoomDoc = useRoomStore((s) => Boolean(s.roomDoc));
+  const roomCampaignJournal = useRoomStore((s) => s.roomDoc?.campaignJournal);
 
   const isRoomLive = Boolean(
     roomCode && (roomStatus === 'connected' || roomStatus === 'reconnecting'),
   );
   const journal = normalizeCampaignJournalState(
-    isRoomLive && roomDoc ? roomDoc.campaignJournal : localJournal,
+    isRoomLive && hasRoomDoc ? roomCampaignJournal : localJournal,
   );
 
   const activeObjectives = journal.objectives.filter((o) => !o.completed);

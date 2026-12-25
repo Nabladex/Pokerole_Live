@@ -189,7 +189,16 @@ export function useArenaDerivedState(data: GameData) {
   // Live Room Store bindings
   const roomStatus = useRoomStore((s) => s.status);
   const roomCode = useRoomStore((s) => s.roomCode);
-  const roomDoc = useRoomStore((s) => s.roomDoc);
+  const hasRoomDoc = useRoomStore((s) => Boolean(s.roomDoc));
+  const roomDefenseMode = useRoomStore((s) => s.roomDoc?.defenseMode);
+  const roomWeather = useRoomStore((s) => s.roomDoc?.weather);
+  const roomSceneClock = useRoomStore((s) => s.roomDoc?.sceneClock);
+  const roomArena = useRoomStore((s) => s.roomDoc?.arena);
+  const roomLiveBattle = useRoomStore((s) => s.roomDoc?.liveBattle);
+  const roomNpcRoster = useRoomStore((s) => s.roomDoc?.npcRoster);
+  const roomWildRoster = useRoomStore((s) => s.roomDoc?.wildRoster);
+  const roomPlayers = useRoomStore((s) => s.roomDoc?.players);
+  const roomHideEnemyDetails = useRoomStore((s) => s.roomDoc?.hideEnemyDetails);
   const roomRole = useRoomStore((s) => s.role);
   const roomPlayerId = useRoomStore((s) => s.playerId);
   const roomIsOnline = useRoomStore((s) => s.isOnline);
@@ -270,19 +279,22 @@ export function useArenaDerivedState(data: GameData) {
 
   const isLive = Boolean(
     roomCode &&
-      roomDoc &&
+      hasRoomDoc &&
       (roomStatus === 'connected' || roomStatus === 'reconnecting'),
   );
   const isRoomMaster = roomRole === 'master';
 
   const activeDefenseMode =
-    isLive && roomDoc ? roomDoc.defenseMode : defenseMode;
-  const activeWeather = isLive && roomDoc ? roomDoc.weather : weather;
-  const activeSceneClock =
-    isLive && roomDoc
-      ? normalizeSceneClock(roomDoc.sceneClock)
-      : normalizeSceneClock(localSceneClock);
-  const activeArena = isLive && roomDoc ? roomDoc.arena : arena;
+    isLive && roomDefenseMode ? roomDefenseMode : defenseMode;
+  const activeWeather = isLive && roomWeather ? roomWeather : weather;
+  const activeSceneClock = useMemo(
+    () =>
+      isLive
+        ? normalizeSceneClock(roomSceneClock)
+        : normalizeSceneClock(localSceneClock),
+    [isLive, roomSceneClock, localSceneClock],
+  );
+  const activeArena = isLive && roomArena ? roomArena : arena;
   const masterBattleOptions = normalizeMasterBattleOptions(activeArena);
   const activeBattlefield: BattlefieldState =
     activeArena.battlefield ?? createEmptyBattlefield();
@@ -300,20 +312,23 @@ export function useArenaDerivedState(data: GameData) {
       patchMasterBattleOptions(patch);
     }
   };
-  const liveBattle = isLive && roomDoc ? roomDoc.liveBattle : null;
+  const liveBattle = isLive ? (roomLiveBattle ?? null) : null;
   const [masterArenaTab, setMasterArenaTab] =
     useState<MasterArenaTabId>('fight');
   const [showCombatLogDrawer, setShowCombatLogDrawer] = useState(false);
 
   // Blocco 2.2-D / 3.1-E: NPC Roster disponibile per grouping, badge proprietario e controllo Master
   const activeNpcRoster = useMemo(
-    () => (isLive && roomDoc ? (roomDoc.npcRoster ?? []) : npcRoster),
-    [isLive, roomDoc, npcRoster],
+    () => (isLive ? (roomNpcRoster ?? []) : npcRoster),
+    [isLive, roomNpcRoster, npcRoster],
   );
 
   const roomCombatants = useMemo(() => {
-    if (!isLive || !roomDoc) return [];
-    const base = buildRoomCombatants(roomDoc, roomPlayerId);
+    if (!isLive) return [];
+    const base = buildRoomCombatants(
+      { players: roomPlayers ?? {}, wildRoster: roomWildRoster ?? [] },
+      roomPlayerId,
+    );
     const seenIds = new Set<string>();
     const enriched: RoomCombatant[] = base.map((c) => {
       seenIds.add(c.pokemon.instanceId);
@@ -346,7 +361,8 @@ export function useArenaDerivedState(data: GameData) {
     return enriched;
   }, [
     isLive,
-    roomDoc,
+    roomPlayers,
+    roomWildRoster,
     roomPlayerId,
     activeNpcRoster,
     activeArena.activeNpcTrainerId,
@@ -540,12 +556,12 @@ export function useArenaDerivedState(data: GameData) {
 
   const roomPlayersList = useMemo(
     () =>
-      isLive && roomDoc
-        ? Object.values(roomDoc.players ?? {}).sort((a, b) =>
+      isLive && roomPlayers
+        ? Object.values(roomPlayers).sort((a, b) =>
             a.trainerName.localeCompare(b.trainerName, 'it'),
           )
         : [],
-    [isLive, roomDoc],
+    [isLive, roomPlayers],
   );
 
   const defaultVictoryPlayerIds = useMemo(() => {
@@ -602,7 +618,7 @@ export function useArenaDerivedState(data: GameData) {
       if (attackerCombatant.isLocalOwner) {
         return normalizeTrainer(trainer);
       }
-      const ownerPlayer = roomDoc?.players?.[attackerCombatant.ownerId];
+      const ownerPlayer = roomPlayers?.[attackerCombatant.ownerId];
       if (!ownerPlayer) return null;
       return {
         rank: ownerPlayer.trainerRank,
@@ -618,7 +634,7 @@ export function useArenaDerivedState(data: GameData) {
     }
     if (attacker.isWild) return null;
     return normalizeTrainer(trainer);
-  }, [attacker, isLive, attackerCombatant, trainer, roomDoc]);
+  }, [attacker, isLive, attackerCombatant, trainer, roomPlayers]);
 
   const combatDisobedienceInfo = useMemo(() => {
     if (!attacker || !attackerOwnerTrainer) return null;
@@ -1527,7 +1543,8 @@ export function useArenaDerivedState(data: GameData) {
     markLocalPokedexSeen,
     roomStatus,
     roomCode,
-    roomDoc,
+    roomPlayers,
+    roomHideEnemyDetails,
     roomRole,
     roomPlayerId,
     roomIsOnline,

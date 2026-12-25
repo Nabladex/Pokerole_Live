@@ -54,6 +54,7 @@ import {
   type RoomDocument,
   type RoomLiveBattleState,
   type RoomNameConflict,
+  type RoomPlayerEntry,
   type RoomPlayerTrainerSheet,
   type RoomRole,
 } from '../services/roomHelpers/shared';
@@ -787,6 +788,178 @@ export async function loadLiveRoomRuntime(): Promise<LiveRoomRuntimeModule> {
   return runtimeModulePromise;
 }
 
+function deepEqual(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true;
+  if (
+    typeof a !== 'object' ||
+    typeof b !== 'object' ||
+    a === null ||
+    b === null
+  ) {
+    return false;
+  }
+  if (Array.isArray(a) || Array.isArray(b)) {
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) {
+      return false;
+    }
+    for (let i = 0; i < a.length; i += 1) {
+      if (!deepEqual(a[i], b[i])) return false;
+    }
+    return true;
+  }
+  const objA = a as Record<string, unknown>;
+  const objB = b as Record<string, unknown>;
+  const keysA = Object.keys(objA);
+  const keysB = Object.keys(objB);
+  if (keysA.length !== keysB.length) return false;
+  for (let i = 0; i < keysA.length; i += 1) {
+    const key = keysA[i];
+    if (!Object.prototype.hasOwnProperty.call(objB, key)) return false;
+    if (!deepEqual(objA[key], objB[key])) return false;
+  }
+  return true;
+}
+
+function reuseIfEqual<T>(prevValue: T, nextValue: T): T {
+  return deepEqual(prevValue, nextValue) ? prevValue : nextValue;
+}
+
+function reconcilePlayerEntry(
+  prev: RoomPlayerEntry | undefined,
+  next: RoomPlayerEntry,
+): RoomPlayerEntry {
+  if (!prev) return next;
+  if (Object.is(prev, next)) return prev;
+  if (deepEqual(prev, next)) return prev;
+
+  const team = reuseIfEqual(prev.team, next.team);
+  const pcBox = reuseIfEqual(prev.pcBox, next.pcBox);
+  const eggs = reuseIfEqual(prev.eggs, next.eggs);
+  const pokedex = reuseIfEqual(prev.pokedex, next.pokedex);
+  const trainerSheet = reuseIfEqual(prev.trainerSheet, next.trainerSheet);
+  const inventory = reuseIfEqual(prev.inventory, next.inventory);
+  const ribbons = reuseIfEqual(prev.ribbons, next.ribbons);
+  const badgeList = reuseIfEqual(prev.badgeList, next.badgeList);
+
+  if (
+    team === next.team &&
+    pcBox === next.pcBox &&
+    eggs === next.eggs &&
+    pokedex === next.pokedex &&
+    trainerSheet === next.trainerSheet &&
+    inventory === next.inventory &&
+    ribbons === next.ribbons &&
+    badgeList === next.badgeList
+  ) {
+    return next;
+  }
+
+  const mergedEntry: RoomPlayerEntry = { ...next, team };
+  if ('pcBox' in next) mergedEntry.pcBox = pcBox;
+  if ('eggs' in next) mergedEntry.eggs = eggs;
+  if ('pokedex' in next) mergedEntry.pokedex = pokedex;
+  if ('trainerSheet' in next) mergedEntry.trainerSheet = trainerSheet;
+  if ('inventory' in next) mergedEntry.inventory = inventory;
+  if ('ribbons' in next) mergedEntry.ribbons = ribbons;
+  if ('badgeList' in next) mergedEntry.badgeList = badgeList;
+  return mergedEntry;
+}
+
+function reconcilePlayersRecord(
+  prev: Record<string, RoomPlayerEntry> | undefined,
+  next: Record<string, RoomPlayerEntry>,
+): Record<string, RoomPlayerEntry> {
+  if (!prev) return next;
+  if (Object.is(prev, next)) return prev;
+
+  const nextKeys = Object.keys(next);
+  const prevKeys = Object.keys(prev);
+  let allSame = nextKeys.length === prevKeys.length;
+  const reconciled: Record<string, RoomPlayerEntry> = {};
+
+  for (let i = 0; i < nextKeys.length; i += 1) {
+    const key = nextKeys[i];
+    const prevEntry = Object.prototype.hasOwnProperty.call(prev, key)
+      ? prev[key]
+      : undefined;
+    const nextEntry = reconcilePlayerEntry(prevEntry, next[key]);
+    reconciled[key] = nextEntry;
+    if (!Object.is(prevEntry, nextEntry)) {
+      allSame = false;
+    }
+  }
+
+  return allSame ? prev : reconciled;
+}
+
+/**
+ * Deterministic structural-sharing reconciliation for incoming RoomDocument
+ * snapshots. Unchanged top-level slices and unchanged player entries retain
+ * their previous object references so narrow Zustand selectors skip
+ * unnecessary React re-renders.
+ */
+export function reconcileRoomDocument(
+  prev: RoomDocument | null,
+  next: RoomDocument | null,
+): RoomDocument | null {
+  if (!prev || !next || Object.is(prev, next)) return next;
+
+  const sceneClock = reuseIfEqual(prev.sceneClock, next.sceneClock);
+  const arena = reuseIfEqual(prev.arena, next.arena);
+  const wildRoster = reuseIfEqual(prev.wildRoster, next.wildRoster);
+  const players = reconcilePlayersRecord(prev.players, next.players);
+  const liveBattle = reuseIfEqual(prev.liveBattle, next.liveBattle);
+  const initiativeOrder = reuseIfEqual(
+    prev.initiativeOrder,
+    next.initiativeOrder,
+  );
+  const npcRoster = reuseIfEqual(prev.npcRoster, next.npcRoster);
+  const masterRequest = reuseIfEqual(prev.masterRequest, next.masterRequest);
+  const extendedCheck = reuseIfEqual(prev.extendedCheck, next.extendedCheck);
+  const campaignJournal = reuseIfEqual(
+    prev.campaignJournal,
+    next.campaignJournal,
+  );
+  const activeContest = reuseIfEqual(prev.activeContest, next.activeContest);
+  const lastNewDayReport = reuseIfEqual(
+    prev.lastNewDayReport,
+    next.lastNewDayReport,
+  );
+  const mapState = reuseIfEqual(prev.mapState, next.mapState);
+
+  const merged: RoomDocument = {
+    ...next,
+    arena,
+    wildRoster,
+    players,
+    liveBattle,
+  };
+  if ('sceneClock' in next) merged.sceneClock = sceneClock;
+  if ('initiativeOrder' in next) merged.initiativeOrder = initiativeOrder;
+  if ('npcRoster' in next) merged.npcRoster = npcRoster;
+  if ('masterRequest' in next) merged.masterRequest = masterRequest;
+  if ('extendedCheck' in next) merged.extendedCheck = extendedCheck;
+  if ('campaignJournal' in next) merged.campaignJournal = campaignJournal;
+  if ('activeContest' in next) merged.activeContest = activeContest;
+  if ('lastNewDayReport' in next) merged.lastNewDayReport = lastNewDayReport;
+  if ('mapState' in next) merged.mapState = mapState;
+
+  const allKeys = new Set<keyof RoomDocument>([
+    ...(Object.keys(prev) as Array<keyof RoomDocument>),
+    ...(Object.keys(merged) as Array<keyof RoomDocument>),
+  ]);
+  let allIdentical = true;
+  for (const key of allKeys) {
+    if (!Object.is(prev[key], merged[key])) {
+      allIdentical = false;
+      break;
+    }
+  }
+  if (allIdentical) return prev;
+
+  return merged;
+}
+
 async function getRuntimeActionsOrSetError(
   set: (partial: Partial<RoomStoreState>) => void,
   get: () => RoomStoreState,
@@ -796,7 +969,31 @@ async function getRuntimeActionsOrSetError(
   try {
     const mod = await loadLiveRoomRuntime();
     if (!loadedRuntimeActions) {
-      loadedRuntimeActions = mod.createLiveRoomRuntimeActions(set, get);
+      const reconcilingSet = (partial: Partial<RoomStoreState>) => {
+        const cur = get();
+        let nextPartial = partial;
+        if (Object.prototype.hasOwnProperty.call(partial, 'roomDoc')) {
+          const reconciledDoc = reconcileRoomDocument(
+            cur.roomDoc,
+            partial.roomDoc ?? null,
+          );
+          if (!Object.is(reconciledDoc, partial.roomDoc)) {
+            nextPartial = { ...partial, roomDoc: reconciledDoc };
+          }
+        }
+        const keys = Object.keys(nextPartial) as Array<keyof RoomStoreState>;
+        if (
+          keys.length > 0 &&
+          keys.every((k) => Object.is(cur[k], nextPartial[k]))
+        ) {
+          return;
+        }
+        set(nextPartial);
+      };
+      loadedRuntimeActions = mod.createLiveRoomRuntimeActions(
+        reconcilingSet,
+        get,
+      );
     }
     return loadedRuntimeActions;
   } catch (err: unknown) {

@@ -15,7 +15,17 @@ import {
 } from 'lucide-react';
 import { RANK_CONFIGS, RANK_ORDER } from '../engine';
 import { useRovingTablist } from '../hooks/useRovingTablist';
-import { useGameStore, type AppTab } from '../store/useGameStore';
+import { useGameStore } from '../store/useGameStore';
+import {
+  HELP_OPEN_EVENT,
+  MASTER_SECTION_EVENT,
+  type HelpCheatSection,
+  type HelpGuideRole,
+  type HelpMainTab,
+  type HelpNavTarget,
+  type HelpOpenEventDetail,
+  type MasterSectionEventDetail,
+} from './helpEvents';
 import {
   ContestCategoryIcon,
   D6SuccessIcon,
@@ -27,33 +37,16 @@ import {
   WillShieldIcon,
 } from './icons';
 
-export type HelpMainTab = 'cheatsheet' | 'guide';
-export type HelpGuideRole = 'player' | 'master';
-export type HelpCheatSection =
-  | 'checks'
-  | 'statuses'
-  | 'combat'
-  | 'capture'
-  | 'weather_ranks';
-
-export type HelpNavTarget =
-  | { kind: 'tab'; tab: AppTab; masterSection?: string }
-  | {
-      kind: 'dialog';
-      dialog: 'trainer' | 'pokedex' | 'journal' | 'shop' | 'checks' | 'room';
-    };
-
-export const HELP_OPEN_EVENT = 'pokerole:open-help';
-export interface HelpOpenEventDetail {
-  tab?: HelpMainTab;
-  cheatSection?: HelpCheatSection;
-  guideRole?: HelpGuideRole;
-}
-
-export const MASTER_SECTION_EVENT = 'pokerole:master-section';
-export interface MasterSectionEventDetail {
-  section: string;
-}
+export {
+  HELP_OPEN_EVENT,
+  MASTER_SECTION_EVENT,
+  type HelpCheatSection,
+  type HelpGuideRole,
+  type HelpMainTab,
+  type HelpNavTarget,
+  type HelpOpenEventDetail,
+  type MasterSectionEventDetail,
+};
 
 interface HelpReferenceDialogProps {
   open: boolean;

@@ -250,7 +250,11 @@ export function ContestView({ data }: { data: GameData | null }) {
 
   const roomStatus = useRoomStore((s) => s.status);
   const roomCode = useRoomStore((s) => s.roomCode);
-  const roomDoc = useRoomStore((s) => s.roomDoc);
+  const hasRoomDoc = useRoomStore((s) => Boolean(s.roomDoc));
+  const roomActiveContest = useRoomStore((s) => s.roomDoc?.activeContest);
+  const roomPlayers = useRoomStore((s) => s.roomDoc?.players);
+  const roomWildRoster = useRoomStore((s) => s.roomDoc?.wildRoster);
+  const roomNpcRoster = useRoomStore((s) => s.roomDoc?.npcRoster);
   const roomRole = useRoomStore((s) => s.role);
   const myPlayerId = useRoomStore((s) => s.playerId);
   const setRoomActiveContest = useRoomStore((s) => s.setRoomActiveContest);
@@ -260,12 +264,12 @@ export function ContestView({ data }: { data: GameData | null }) {
 
   const isLive = Boolean(
     roomCode &&
-      roomDoc &&
+      hasRoomDoc &&
       (roomStatus === 'connected' || roomStatus === 'reconnecting'),
   );
   const canManage = !isLive || roomRole === 'master';
   const activeContest: ContestState | null = isLive
-    ? (roomDoc?.activeContest ?? null)
+    ? (roomActiveContest ?? null)
     : localActiveContest;
   const activeContestId = activeContest?.id ?? '';
   const poolScopeKey = isLive ? `live:${roomCode ?? ''}` : 'local';
@@ -408,8 +412,8 @@ export function ContestView({ data }: { data: GameData | null }) {
 
   // --- Candidate Pokémon lookup ---
   const playerPokemonPool = useMemo(() => {
-    if (isLive && roomDoc) {
-      return Object.values(roomDoc.players ?? {})
+    if (isLive && roomPlayers) {
+      return Object.values(roomPlayers)
         .filter((player) => Boolean(player?.playerId))
         .flatMap((player) =>
           (player.team ?? []).map((pokemon) => ({
@@ -434,11 +438,11 @@ export function ContestView({ data }: { data: GameData | null }) {
       performSkill: pokemon.skills?.perform ?? trainer.skills?.perform ?? 0,
       sourceLabel: 'Squadra',
     }));
-  }, [isLive, roomDoc, myPlayerId, localTeam, trainer.name, trainer.skills?.perform]);
+  }, [isLive, roomPlayers, myPlayerId, localTeam, trainer.name, trainer.skills?.perform]);
 
   const rosterNpcPool = useMemo(() => {
-    const sourceWild = isLive && roomDoc ? (roomDoc.wildRoster ?? []) : wildRoster;
-    const sourceNpc = isLive && roomDoc ? (roomDoc.npcRoster ?? []) : npcRoster;
+    const sourceWild = isLive ? (roomWildRoster ?? []) : wildRoster;
+    const sourceNpc = isLive ? (roomNpcRoster ?? []) : npcRoster;
     const fromWild = sourceWild.map((pokemon) => ({
       key: `wild-${pokemon.instanceId}`,
       refId: pokemon.instanceId,
@@ -458,33 +462,33 @@ export function ContestView({ data }: { data: GameData | null }) {
       })),
     );
     return [...fromNpc, ...fromWild];
-  }, [isLive, roomDoc, wildRoster, npcRoster]);
+  }, [isLive, roomWildRoster, roomNpcRoster, wildRoster, npcRoster]);
 
   const myOwnLiveTeam = useMemo(() => {
-    if (isLive && roomDoc?.players?.[myPlayerId]?.team) {
-      return roomDoc.players[myPlayerId].team;
+    if (isLive && roomPlayers?.[myPlayerId]?.team) {
+      return roomPlayers[myPlayerId].team;
     }
     return localTeam;
-  }, [isLive, roomDoc, myPlayerId, localTeam]);
+  }, [isLive, roomPlayers, myPlayerId, localTeam]);
 
   const findPokemonByRefId = (
     refId: string,
     ownerPlayerId?: string,
   ): PokemonInstance | null => {
-    if (isLive && roomDoc) {
+    if (isLive) {
       if (ownerPlayerId) {
-        const owned = (roomDoc.players?.[ownerPlayerId]?.team ?? []).find(
+        const owned = (roomPlayers?.[ownerPlayerId]?.team ?? []).find(
           (poke) => poke.instanceId === refId,
         );
         if (owned) return owned;
       }
-      for (const p of Object.values(roomDoc.players ?? {})) {
+      for (const p of Object.values(roomPlayers ?? {})) {
         const found = (p.team ?? []).find((poke) => poke.instanceId === refId);
         if (found) return found;
       }
       return (
-        (roomDoc.wildRoster ?? []).find((poke) => poke.instanceId === refId) ??
-        (roomDoc.npcRoster ?? [])
+        (roomWildRoster ?? []).find((poke) => poke.instanceId === refId) ??
+        (roomNpcRoster ?? [])
           .flatMap((n) => n.team ?? [])
           .find((poke) => poke.instanceId === refId) ??
         null
@@ -1722,10 +1726,10 @@ export function ContestView({ data }: { data: GameData | null }) {
     activeContest.awardedRibbonName ||
     buildContestRibbonName(activeContest.title, activeContest.category, activeContest.rank);
 
-  const livePlayersList = isLive && roomDoc ? Object.values(roomDoc.players ?? {}) : [];
+  const livePlayersList = isLive && roomPlayers ? Object.values(roomPlayers) : [];
   const winnerOwnerPlayerId = isLive
     ? winnerParticipant?.ownerPlayerId &&
-      roomDoc?.players?.[winnerParticipant.ownerPlayerId]
+      roomPlayers?.[winnerParticipant.ownerPlayerId]
       ? winnerParticipant.ownerPlayerId
       : ''
     : winnerParticipant &&

@@ -63,7 +63,8 @@ export function LiveRoomDialog({ open, onClose }: LiveRoomDialogProps) {
   const roomCode = useRoomStore((s) => s.roomCode);
   const role = useRoomStore((s) => s.role);
   const playerId = useRoomStore((s) => s.playerId);
-  const roomDoc = useRoomStore((s) => s.roomDoc);
+  const roomPlayers = useRoomStore((s) => s.roomDoc?.players);
+  const roomHostId = useRoomStore((s) => s.roomDoc?.hostId);
   const isOnline = useRoomStore((s) => s.isOnline);
   const hostAuthMismatch = useRoomStore((s) => s.hostAuthMismatch);
   const errorMessage = useRoomStore((s) => s.errorMessage);
@@ -224,8 +225,8 @@ export function LiveRoomDialog({ open, onClose }: LiveRoomDialogProps) {
     }
   };
 
-  const participants = roomDoc
-    ? Object.values(roomDoc.players ?? {}).sort((a, b) => {
+  const participants = roomPlayers
+    ? Object.values(roomPlayers).sort((a, b) => {
         if (a.role === 'master' && b.role !== 'master') return -1;
         if (b.role === 'master' && a.role !== 'master') return 1;
         return a.trainerName.localeCompare(b.trainerName, 'it');
@@ -544,7 +545,7 @@ export function LiveRoomDialog({ open, onClose }: LiveRoomDialogProps) {
                       <div className="flex items-center gap-2">
                         {role === 'master' &&
                           p.role !== 'master' &&
-                          p.playerId !== roomDoc?.hostId &&
+                          p.playerId !== roomHostId &&
                           (p.authUid ? (
                             <button
                               type="button"

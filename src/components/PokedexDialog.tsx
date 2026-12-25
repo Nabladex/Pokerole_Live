@@ -108,7 +108,8 @@ export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
   const roomStatus = useRoomStore((s) => s.status);
   const roomCode = useRoomStore((s) => s.roomCode);
   const roomRole = useRoomStore((s) => s.role);
-  const roomDoc = useRoomStore((s) => s.roomDoc);
+  const hasRoomDoc = useRoomStore((s) => Boolean(s.roomDoc));
+  const roomPlayersMap = useRoomStore((s) => s.roomDoc?.players);
   const roomPlayerId = useRoomStore((s) => s.playerId);
   const markRoomPokedexSeen = useRoomStore((s) => s.markRoomPokedexSeen);
   const markRoomPokedexCaught = useRoomStore((s) => s.markRoomPokedexCaught);
@@ -116,7 +117,7 @@ export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
   const isRoomActive = Boolean(
     roomCode && (roomStatus === 'connected' || roomStatus === 'reconnecting'),
   );
-  const isRoomLive = Boolean(isRoomActive && roomDoc);
+  const isRoomLive = Boolean(isRoomActive && hasRoomDoc);
   const isMasterLive = isRoomLive && roomRole === 'master';
   const canQuickMark = !isRoomActive || roomRole === 'master';
 
@@ -182,19 +183,19 @@ export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
   }, []);
 
   const roomPlayers = useMemo(() => {
-    if (!isRoomLive || !roomDoc) return [];
-    return Object.values(roomDoc.players ?? {}).sort((a, b) =>
+    if (!isRoomLive || !roomPlayersMap) return [];
+    return Object.values(roomPlayersMap).sort((a, b) =>
       a.trainerName.localeCompare(b.trainerName, 'it'),
     );
-  }, [isRoomLive, roomDoc]);
+  }, [isRoomLive, roomPlayersMap]);
 
   const effectiveTargetPlayer = useMemo(() => {
-    if (!isRoomLive || !roomDoc) return null;
-    if (isMasterLive && selectedPlayerId && roomDoc.players[selectedPlayerId]) {
-      return roomDoc.players[selectedPlayerId];
+    if (!isRoomLive || !roomPlayersMap) return null;
+    if (isMasterLive && selectedPlayerId && roomPlayersMap[selectedPlayerId]) {
+      return roomPlayersMap[selectedPlayerId];
     }
-    return roomDoc.players[roomPlayerId] ?? null;
-  }, [isRoomLive, isMasterLive, roomDoc, selectedPlayerId, roomPlayerId]);
+    return roomPlayersMap[roomPlayerId] ?? null;
+  }, [isRoomLive, isMasterLive, roomPlayersMap, selectedPlayerId, roomPlayerId]);
 
   const tracker = useMemo(() => {
     if (isRoomLive && effectiveTargetPlayer) {

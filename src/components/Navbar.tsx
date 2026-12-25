@@ -1,6 +1,7 @@
 import {
   Suspense,
   lazy,
+  memo,
   useCallback,
   useEffect,
   useMemo,
@@ -52,33 +53,43 @@ import { useMenuKeyboard } from '../hooks/useMenuKeyboard';
 import { useRovingTablist } from '../hooks/useRovingTablist';
 import type { ItemCategory } from '../types';
 import {
-  normalizeArenaState,
   normalizeCampaignJournalState,
 } from '../services/roomHelpers/normalize';
 import { useGameStore, type AppTab } from '../store/useGameStore';
 import { useRoomStore } from '../store/useRoomStore';
-import { CampaignJournalDialog } from './CampaignJournalDialog';
 import {
   HELP_OPEN_EVENT,
-  HelpReferenceDialog,
   type HelpCheatSection,
   type HelpGuideRole,
   type HelpMainTab,
   type HelpNavTarget,
   type HelpOpenEventDetail,
-} from './HelpReferenceDialog';
+} from './helpEvents';
 import { PokeballIcon } from './icons';
-import { PokedexDialog } from './PokedexDialog';
-import {
-  SHOP_OPEN_EVENT,
-  ShopBagDialog,
-  type ShopOpenEventDetail,
-} from './ShopBagDialog';
+import { SHOP_OPEN_EVENT, type ShopOpenEventDetail } from './shopEvents';
 import { ThemeSwitch } from './ThemeSwitch';
-import { TrainerDialog } from './TrainerDialog';
 
+const TrainerDialog = lazy(() =>
+  import('./TrainerDialog').then((m) => ({ default: m.TrainerDialog })),
+);
+const PokedexDialog = lazy(() =>
+  import('./PokedexDialog').then((m) => ({ default: m.PokedexDialog })),
+);
+const CampaignJournalDialog = lazy(() =>
+  import('./CampaignJournalDialog').then((m) => ({
+    default: m.CampaignJournalDialog,
+  })),
+);
+const ShopBagDialog = lazy(() =>
+  import('./ShopBagDialog').then((m) => ({ default: m.ShopBagDialog })),
+);
 const LiveRoomDialog = lazy(() =>
   import('./LiveRoomDialog').then((m) => ({ default: m.LiveRoomDialog })),
+);
+const HelpReferenceDialog = lazy(() =>
+  import('./HelpReferenceDialog').then((m) => ({
+    default: m.HelpReferenceDialog,
+  })),
 );
 
 const LIVE_DEFENSE_MODE_LOCK_TITLE =
@@ -99,7 +110,7 @@ interface NavbarProps {
   onOpenSkillCheck?: () => void;
 }
 
-export function Navbar({ data, onOpenSkillCheck }: NavbarProps) {
+export const Navbar = memo(function Navbar({ data, onOpenSkillCheck }: NavbarProps) {
   const activeTab = useGameStore((s) => s.activeTab);
   const setActiveTab = useGameStore((s) => s.setActiveTab);
   const uiRole = useGameStore((s) => s.uiRole);
@@ -108,11 +119,12 @@ export function Navbar({ data, onOpenSkillCheck }: NavbarProps) {
   const setRoomOpen = useGameStore((s) => s.setRoomDialogOpen);
   const defenseMode = useGameStore((s) => s.defenseMode);
   const setDefenseMode = useGameStore((s) => s.setDefenseMode);
-  const localArena = useGameStore((s) => s.arena);
+  const localArenaBattleStatus = useGameStore((s) => s.arena.battleStatus);
   const localSceneClock = useGameStore((s) => s.sceneClock);
-  const localActiveContest = useGameStore((s) => s.activeContest);
+  const localHasActiveContest = useGameStore((s) => Boolean(s.activeContest));
   const localCampaignJournal = useGameStore((s) => s.campaignJournal);
-  const trainer = useGameStore((s) => s.trainer);
+  const trainerName = useGameStore((s) => s.trainer.name);
+  const trainerPokedex = useGameStore((s) => s.trainer.pokedex);
   const team = useGameStore((s) => s.team);
   const exportStateJson = useGameStore((s) => s.exportStateJson);
   const importStateJson = useGameStore((s) => s.importStateJson);
@@ -120,8 +132,22 @@ export function Navbar({ data, onOpenSkillCheck }: NavbarProps) {
   const roomStatus = useRoomStore((s) => s.status);
   const roomCode = useRoomStore((s) => s.roomCode);
   const roomRole = useRoomStore((s) => s.role);
-  const roomDoc = useRoomStore((s) => s.roomDoc);
-  const roomPlayerId = useRoomStore((s) => s.playerId);
+  const hasRoomDoc = useRoomStore((s) => Boolean(s.roomDoc));
+  const roomHasActiveContest = useRoomStore((s) =>
+    Boolean(s.roomDoc?.activeContest),
+  );
+  const roomArenaBattleStatus = useRoomStore(
+    (s) => s.roomDoc?.arena?.battleStatus,
+  );
+  const roomDefenseMode = useRoomStore((s) => s.roomDoc?.defenseMode);
+  const roomSceneClock = useRoomStore((s) => s.roomDoc?.sceneClock);
+  const participantCount = useRoomStore((s) =>
+    s.roomDoc?.players ? Object.keys(s.roomDoc.players).length : 0,
+  );
+  const roomPlayerPokedex = useRoomStore(
+    (s) => s.roomDoc?.players?.[s.playerId]?.pokedex,
+  );
+  const roomCampaignJournal = useRoomStore((s) => s.roomDoc?.campaignJournal);
   const roomIsOnline = useRoomStore((s) => s.isOnline);
   const setRoomDefenseMode = useRoomStore((s) => s.setRoomDefenseMode);
 
@@ -135,31 +161,43 @@ export function Navbar({ data, onOpenSkillCheck }: NavbarProps) {
       ? 'master'
       : 'player'
     : uiRole;
-  const visibleTabs =
-    effectiveUiRole === 'player' ? TABS.filter((t) => t.id !== 'master') : TABS;
-  const hasActiveContest = Boolean(
-    isRoomLive ? roomDoc?.activeContest : localActiveContest,
+  const visibleTabs = useMemo(
+    () =>
+      effectiveUiRole === 'player'
+        ? TABS.filter((t) => t.id !== 'master')
+        : TABS,
+    [effectiveUiRole],
   );
+  const hasActiveContest = isRoomLive
+    ? roomHasActiveContest
+    : localHasActiveContest;
   const hasActiveBattle =
-    normalizeArenaState(isRoomLive && roomDoc ? roomDoc.arena : localArena)
-      .battleStatus === 'active';
+    (isRoomLive && hasRoomDoc
+      ? roomArenaBattleStatus
+      : localArenaBattleStatus) === 'active';
   const effectiveDefenseMode =
-    isRoomLive && roomDoc ? roomDoc.defenseMode : defenseMode;
-  const effectiveSceneClock =
-    isRoomLive && roomDoc
-      ? normalizeSceneClock(roomDoc.sceneClock)
-      : normalizeSceneClock(localSceneClock);
-  const participantCount = roomDoc
-    ? Object.keys(roomDoc.players ?? {}).length
-    : 0;
-  const pokedexCaughtCount = normalizePokedexTracker(
-    isRoomLive && roomDoc?.players?.[roomPlayerId]?.pokedex
-      ? roomDoc.players[roomPlayerId].pokedex
-      : trainer.pokedex,
-  ).caughtSpeciesIds.length;
-  const activeObjectivesCount = normalizeCampaignJournalState(
-    isRoomLive && roomDoc ? roomDoc.campaignJournal : localCampaignJournal,
-  ).objectives.filter((o) => !o.completed).length;
+    isRoomLive && hasRoomDoc && roomDefenseMode ? roomDefenseMode : defenseMode;
+  const effectiveSceneClock = useMemo(
+    () =>
+      isRoomLive && hasRoomDoc
+        ? normalizeSceneClock(roomSceneClock)
+        : normalizeSceneClock(localSceneClock),
+    [isRoomLive, hasRoomDoc, roomSceneClock, localSceneClock],
+  );
+  const pokedexCaughtCount = useMemo(
+    () =>
+      normalizePokedexTracker(
+        isRoomLive && roomPlayerPokedex ? roomPlayerPokedex : trainerPokedex,
+      ).caughtSpeciesIds.length,
+    [isRoomLive, roomPlayerPokedex, trainerPokedex],
+  );
+  const activeObjectivesCount = useMemo(
+    () =>
+      normalizeCampaignJournalState(
+        isRoomLive && hasRoomDoc ? roomCampaignJournal : localCampaignJournal,
+      ).objectives.filter((o) => !o.completed).length,
+    [isRoomLive, hasRoomDoc, roomCampaignJournal, localCampaignJournal],
+  );
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const copyTimerRef = useRef<number | null>(null);
@@ -299,22 +337,39 @@ export function Navbar({ data, onOpenSkillCheck }: NavbarProps) {
   };
 
   const currentSceneTag = `${effectiveSceneClock.day}-${effectiveSceneClock.sceneCount}`;
-  const activeNarrativeReminders =
-    effectiveSceneClock.sceneCount > 1 && dismissedSceneTag !== currentSceneTag
-      ? getNarrativeAbilityReminders(
-          effectiveUiRole === 'master' && isRoomLive && roomDoc
-            ? Object.values(roomDoc.players ?? {}).flatMap((p) =>
-                (p.team ?? []).map((pokemon) => ({
-                  ownerName: p.trainerName,
-                  pokemon,
-                })),
-              )
-            : team.map((pokemon) => ({ pokemon })),
-          effectiveSceneClock.timeOfDay === 'day' && effectiveSceneClock.day > 1
-            ? 'day'
-            : 'scene',
-        )
-      : [];
+  const isSceneReminderActive =
+    effectiveSceneClock.sceneCount > 1 && dismissedSceneTag !== currentSceneTag;
+  const shouldReadMasterRoomPlayers =
+    isSceneReminderActive && effectiveUiRole === 'master' && isRoomLive;
+  const masterRoomPlayers = useRoomStore((s) =>
+    shouldReadMasterRoomPlayers ? s.roomDoc?.players : undefined,
+  );
+  const activeNarrativeReminders = useMemo(() => {
+    if (!isSceneReminderActive) return [];
+    const entries =
+      effectiveUiRole === 'master' && isRoomLive && masterRoomPlayers
+        ? Object.values(masterRoomPlayers).flatMap((p) =>
+            (p.team ?? []).map((pokemon) => ({
+              ownerName: p.trainerName,
+              pokemon,
+            })),
+          )
+        : team.map((pokemon) => ({ pokemon }));
+    return getNarrativeAbilityReminders(
+      entries,
+      effectiveSceneClock.timeOfDay === 'day' && effectiveSceneClock.day > 1
+        ? 'day'
+        : 'scene',
+    );
+  }, [
+    isSceneReminderActive,
+    effectiveUiRole,
+    isRoomLive,
+    masterRoomPlayers,
+    team,
+    effectiveSceneClock.timeOfDay,
+    effectiveSceneClock.day,
+  ]);
 
   const showToast = (kind: 'success' | 'error', text: string) => {
     if (toastTimerRef.current !== null) {
@@ -744,7 +799,7 @@ export function Navbar({ data, onOpenSkillCheck }: NavbarProps) {
               className="inline-flex min-h-7 items-center gap-1 rounded-md border border-white/12 bg-[#3C3C3B] px-2 py-0.5 text-[11px] font-semibold text-[#F1F1F3] transition-colors hover:bg-[#4C4C4B]"
             >
               <User className="h-3 w-3 shrink-0 text-[#E04646]" aria-hidden="true" />
-              <span className="max-w-[96px] truncate">{trainer.name}</span>
+              <span className="max-w-[96px] truncate">{trainerName}</span>
             </button>
 
             <button
@@ -977,40 +1032,63 @@ export function Navbar({ data, onOpenSkillCheck }: NavbarProps) {
         )}
       </div>
 
-      <TrainerDialog open={trainerOpen} onClose={() => setTrainerOpen(false)} />
-      <PokedexDialog
-        open={pokedexOpen}
-        onClose={() => setPokedexOpen(false)}
-        data={data}
-      />
-      <CampaignJournalDialog
-        open={journalOpen}
-        onClose={() => setJournalOpen(false)}
-      />
-      <ShopBagDialog
-        open={shopOpen}
-        onClose={() => setShopOpen(false)}
-        data={data}
-        initialTab={shopInitialTab}
-        initialCategory={shopInitialCategory}
-        shopContextTitle={shopContextTitle}
-        openToken={shopOpenToken}
-      />
+      {trainerOpen && (
+        <Suspense fallback={null}>
+          <TrainerDialog
+            open={trainerOpen}
+            onClose={() => setTrainerOpen(false)}
+          />
+        </Suspense>
+      )}
+      {pokedexOpen && (
+        <Suspense fallback={null}>
+          <PokedexDialog
+            open={pokedexOpen}
+            onClose={() => setPokedexOpen(false)}
+            data={data}
+          />
+        </Suspense>
+      )}
+      {journalOpen && (
+        <Suspense fallback={null}>
+          <CampaignJournalDialog
+            open={journalOpen}
+            onClose={() => setJournalOpen(false)}
+          />
+        </Suspense>
+      )}
+      {shopOpen && (
+        <Suspense fallback={null}>
+          <ShopBagDialog
+            open={shopOpen}
+            onClose={() => setShopOpen(false)}
+            data={data}
+            initialTab={shopInitialTab}
+            initialCategory={shopInitialCategory}
+            shopContextTitle={shopContextTitle}
+            openToken={shopOpenToken}
+          />
+        </Suspense>
+      )}
       {roomOpen && (
         <Suspense fallback={null}>
           <LiveRoomDialog open={roomOpen} onClose={() => setRoomOpen(false)} />
         </Suspense>
       )}
-      <HelpReferenceDialog
-        open={helpOpen}
-        onClose={() => setHelpOpen(false)}
-        role={effectiveUiRole === 'master' ? 'master' : 'player'}
-        initialTab={helpInitialTab}
-        initialCheatSection={helpInitialCheatSection}
-        initialGuideRole={helpInitialGuideRole}
-        openToken={helpOpenToken}
-        onNavigate={handleHelpNavigate}
-      />
+      {helpOpen && (
+        <Suspense fallback={null}>
+          <HelpReferenceDialog
+            open={helpOpen}
+            onClose={() => setHelpOpen(false)}
+            role={effectiveUiRole === 'master' ? 'master' : 'player'}
+            initialTab={helpInitialTab}
+            initialCheatSection={helpInitialCheatSection}
+            initialGuideRole={helpInitialGuideRole}
+            openToken={helpOpenToken}
+            onNavigate={handleHelpNavigate}
+          />
+        </Suspense>
+      )}
     </header>
   );
-}
+});

@@ -2,6 +2,7 @@ import {
   Component,
   lazy,
   Suspense,
+  useCallback,
   useEffect,
   useId,
   useMemo,
@@ -39,7 +40,6 @@ import {
 import { D6SuccessIcon, PokeballIcon } from './components/icons';
 import { IconButton } from './components/ui/IconButton';
 import { Navbar } from './components/Navbar';
-import { PrivacyDialog } from './components/PrivacyDialog';
 import { WelcomeRoleScreen } from './components/WelcomeRoleScreen';
 import { useGameData, type GameData } from './hooks/useGameData';
 import { isMasterRequestPendingFor } from './services/roomHelpers/requests';
@@ -80,6 +80,11 @@ const TeamTab = lazy(() =>
 const SkillCheckDialog = lazy(() =>
   import('./components/SkillCheckDialog').then((m) => ({
     default: m.SkillCheckDialog,
+  })),
+);
+const PrivacyDialog = lazy(() =>
+  import('./components/PrivacyDialog').then((m) => ({
+    default: m.PrivacyDialog,
   })),
 );
 
@@ -892,7 +897,9 @@ function AppShell() {
   const roomCode = useRoomStore((s) => s.roomCode);
   const roomStatus = useRoomStore((s) => s.status);
   const roomRole = useRoomStore((s) => s.role);
-  const roomDoc = useRoomStore((s) => s.roomDoc);
+  const hasRoomDoc = useRoomStore((s) => Boolean(s.roomDoc));
+  const roomDefenseMode = useRoomStore((s) => s.roomDoc?.defenseMode);
+  const roomExtendedCheck = useRoomStore((s) => s.roomDoc?.extendedCheck);
   const hasHydratedRemoteSelf = useRoomStore((s) => s.hasHydratedRemoteSelf);
   const isOnline = useRoomStore((s) => s.isOnline);
   const playerId = useRoomStore((s) => s.playerId);
@@ -931,15 +938,15 @@ function AppShell() {
   const activeTab =
     !canAccessMasterTab && storedTab === 'master' ? 'team' : storedTab;
 
-  const isLive = Boolean(isRoomLive && roomDoc);
+  const isLive = Boolean(isRoomLive && hasRoomDoc);
   const activeDefenseMode: DefenseRuleMode =
-    isLive && roomDoc ? roomDoc.defenseMode : defenseMode;
+    isLive && roomDefenseMode ? roomDefenseMode : defenseMode;
   const isLocalMaster = isRoleLockedLive
     ? expectedLiveRole === 'master'
     : uiRole === 'master';
   const isLocalPlayer = effectiveUiRole !== null && !isLocalMaster;
   const activeExtendedCheck = isLive
-    ? (roomDoc?.extendedCheck ?? null)
+    ? (roomExtendedCheck ?? null)
     : localExtendedCheck;
   const canManageExtendedCheck = isLocalMaster || !isRoomLive;
   const isRequestPending =
@@ -1032,13 +1039,13 @@ function AppShell() {
     setActiveTab,
   ]);
 
-  const handleOpenManualSkillCheck = () => {
+  const handleOpenManualSkillCheck = useCallback(() => {
     setSkillRequestOpen(false);
     setExtendedDialogOpen(false);
     setSkillRequestSnapshot(null);
     setManualSkillPrefill(null);
     setManualSkillCheckOpen(true);
-  };
+  }, []);
 
   const openRequestUi = (req: MasterActionRequest) => {
     if (req.kind === 'skill_check') {
@@ -1866,33 +1873,39 @@ function AppShell() {
         </Suspense>
       )}
 
-      <MasterItemRestDialog
-        open={itemRestOpen}
-        request={
-          activeMasterRequest?.kind === 'item_or_rest'
-            ? activeMasterRequest
-            : null
-        }
-        data={data}
-        isLive={isRoomLive}
-        isRoomMaster={roomRole === 'master'}
-        activeDefenseMode={activeDefenseMode}
-        onClose={() => {
-          setItemRestOpen(false);
-          if (
-            activeMasterRequest?.kind === 'item_or_rest' &&
-            isEffectivePending
-          ) {
-            setDismissedRequestId(activeMasterRequest.id);
+      {itemRestOpen && (
+        <MasterItemRestDialog
+          open={itemRestOpen}
+          request={
+            activeMasterRequest?.kind === 'item_or_rest'
+              ? activeMasterRequest
+              : null
           }
-        }}
-        onComplete={handleCompleteMasterRequest}
-      />
+          data={data}
+          isLive={isRoomLive}
+          isRoomMaster={roomRole === 'master'}
+          activeDefenseMode={activeDefenseMode}
+          onClose={() => {
+            setItemRestOpen(false);
+            if (
+              activeMasterRequest?.kind === 'item_or_rest' &&
+              isEffectivePending
+            ) {
+              setDismissedRequestId(activeMasterRequest.id);
+            }
+          }}
+          onComplete={handleCompleteMasterRequest}
+        />
+      )}
 
-      <PrivacyDialog
-        open={privacyOpen}
-        onClose={() => setPrivacyOpen(false)}
-      />
+      {privacyOpen && (
+        <Suspense fallback={null}>
+          <PrivacyDialog
+            open={privacyOpen}
+            onClose={() => setPrivacyOpen(false)}
+          />
+        </Suspense>
+      )}
 
       <footer className="border-t border-[var(--pr-border)] bg-[var(--pr-bg-elevated)] px-4 py-3 text-center text-xs text-[var(--pr-text-muted)]">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-center gap-x-2 gap-y-1">
