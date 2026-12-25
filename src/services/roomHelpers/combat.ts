@@ -11,6 +11,8 @@ import {
   doesMoveBypassSubstitute,
   extractBatonPassPayload,
   getEffectiveAbilityId,
+  getEffectiveMoveType,
+  hasAbility,
   isAirBalloonActive,
   isItemRemovableByKnockOff,
   processEndOfRoundStatuses,
@@ -113,6 +115,7 @@ export interface CombatHitResolutionPayload {
       | 'popDefenderAirBalloon'
       | 'consumeDefenderWeaknessPolicy'
       | 'defenderStatBoosts'
+      | 'defenderStatBoostsStacking'
       | 'triggerDefenderPivot'
     >
   >;
@@ -236,6 +239,15 @@ export function resolveCombatHitResolutionState(params: {
       }
     }
     if (dmg?.defenderStatBoosts) {
+      const isStackingDefenderBoost =
+        Boolean(dmg.defenderStatBoostsStacking) ||
+        Boolean(
+          defender &&
+            hasAbility(defender, 'giustizia') &&
+            payload.move &&
+            getEffectiveMoveType(payload.move, nextWeather) === 'Dark' &&
+            (dmg.defenderStatBoosts.strength ?? 0) > 0,
+        );
       nextArena = applyStatDeltaMapWithAbilities({
         arena: nextArena,
         targetSide: defenderSide,
@@ -244,6 +256,7 @@ export function resolveCombatHitResolutionState(params: {
         changes: dmg.defenderStatBoosts,
         isSelfInflicted: true,
         logs: autoNotes,
+        stacking: isStackingDefenderBoost,
       });
     }
   }
@@ -1378,6 +1391,7 @@ export function applyEndOfRoundTickInArena(params: {
         changes: { dexterity: 1 },
         isSelfInflicted: true,
         logs: events,
+        stacking: true,
       });
     }
     if ((res.leechSeedHealForOpponent ?? 0) > 0 && updatedDefender && updatedDefender.currentHp > 0) {
@@ -1420,6 +1434,7 @@ export function applyEndOfRoundTickInArena(params: {
         changes: { dexterity: 1 },
         isSelfInflicted: true,
         logs: events,
+        stacking: true,
       });
     }
     if ((res.leechSeedHealForOpponent ?? 0) > 0 && updatedAttacker && updatedAttacker.currentHp > 0) {

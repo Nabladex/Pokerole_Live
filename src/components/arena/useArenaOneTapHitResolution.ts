@@ -5,6 +5,7 @@ import {
 import {
   STATUS_LABELS_IT,
   applyDamageToPokemon,
+  applyNonStackingStatChange,
   applyPerishSongToCombatant,
   applyVolatileBadges,
   calculateDerivedStats,
@@ -683,8 +684,19 @@ export function useArenaOneTapHitResolution({
             )) {
               const k = statKey as keyof StatModifiers;
               if (typeof delta === 'number' && delta !== 0) {
-                targetMods[k] = Math.min(6, Math.max(-6, (targetMods[k] ?? 0) + delta));
-                targetModsChanged = true;
+                const statRes = applyNonStackingStatChange(
+                  undefined,
+                  k,
+                  delta,
+                  targetMods[k] ?? 0,
+                  targetDmgRoll.defenderStatBoostsStacking
+                    ? { stacking: true }
+                    : undefined,
+                );
+                if (statRes.changed) {
+                  targetMods[k] = statRes.netValue;
+                  targetModsChanged = true;
+                }
               }
             }
           }
@@ -1705,6 +1717,9 @@ export function useArenaOneTapHitResolution({
               consumeDefenderWeaknessPolicy:
                 resolvedDamage.consumeDefenderWeaknessPolicy,
               defenderStatBoosts: resolvedDamage.defenderStatBoosts,
+              ...(resolvedDamage.defenderStatBoostsStacking
+                ? { defenderStatBoostsStacking: true }
+                : {}),
               triggerDefenderPivot: resolvedDamage.triggerDefenderPivot,
               ...(resolvedDamage.damagePoolRolled !== undefined
                 ? { damagePoolRolled: resolvedDamage.damagePoolRolled }

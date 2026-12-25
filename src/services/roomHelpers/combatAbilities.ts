@@ -135,6 +135,7 @@ export function applyStatDeltaMapWithAbilities(params: {
   isSelfInflicted: boolean;
   logs: string[];
   allowMasterOverride?: boolean;
+  stacking?: boolean;
 }): ArenaState {
   let nextArena = params.arena;
   const sourceSide: 'attacker' | 'defender' =
@@ -144,6 +145,7 @@ export function applyStatDeltaMapWithAbilities(params: {
     side: 'attacker' | 'defender',
     stat: keyof StatModifiers,
     delta: number,
+    useStacking = false,
   ) => {
     const modKey =
       side === 'attacker' ? 'attackerModifiers' : 'defenderModifiers';
@@ -157,6 +159,7 @@ export function applyStatDeltaMapWithAbilities(params: {
       stat,
       delta,
       prevMods[stat] ?? 0,
+      useStacking ? { stacking: true } : undefined,
     );
     prevMods[stat] = res.netValue;
     nextArena = {
@@ -187,6 +190,7 @@ export function applyStatDeltaMapWithAbilities(params: {
           sourceSide,
           piped.reflectedToSource.stat,
           piped.reflectedToSource.delta,
+          false,
         );
       }
       if (!piped.blocked && piped.effectiveDelta !== 0) {
@@ -206,10 +210,15 @@ export function applyStatDeltaMapWithAbilities(params: {
             `⚠️ Override Master: ${params.targetPokemon.nickname} incrementa ${statKey} nonostante il vincolo Staffetta.`,
           );
         }
-        applySingle(params.targetSide, statKey, piped.effectiveDelta);
+        applySingle(
+          params.targetSide,
+          statKey,
+          piped.effectiveDelta,
+          Boolean(params.stacking),
+        );
       }
     } else {
-      applySingle(params.targetSide, statKey, delta);
+      applySingle(params.targetSide, statKey, delta, Boolean(params.stacking));
     }
   }
 

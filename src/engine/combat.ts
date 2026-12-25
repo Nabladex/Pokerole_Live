@@ -196,12 +196,17 @@ export interface NonStackingStatChangeResult {
  * Buffs and debuffs from Moves/Items do NOT stack with themselves — only the highest
  * positive modifier (up to +3) and highest negative modifier (up to -3) are tracked,
  * and simultaneous buff + debuff partially cancel each other out.
+ *
+ * When `options.stacking` is true (Corebook 3.0 ITA pp. 552, 556, 566: Acceleratore,
+ * Arroganza, Giustizia), repeated increments accumulate on the existing channel up to
+ * the +3 / -3 ceiling.
  */
 export function applyNonStackingStatChange(
   current: DetailedStatModifiers | undefined,
   stat: keyof StatModifiers,
   delta: number,
   fallbackNet = 0,
+  options?: { stacking?: boolean },
 ): NonStackingStatChangeResult {
   const existing = current?.[stat];
   const buff = existing ? existing.buff : Math.max(0, fallbackNet);
@@ -211,9 +216,13 @@ export function applyNonStackingStatChange(
   let nextDebuff = debuff;
 
   if (delta > 0) {
-    nextBuff = Math.max(buff, Math.min(3, delta));
+    nextBuff = options?.stacking
+      ? Math.min(3, buff + delta)
+      : Math.max(buff, Math.min(3, delta));
   } else if (delta < 0) {
-    nextDebuff = Math.max(debuff, Math.min(3, -delta));
+    nextDebuff = options?.stacking
+      ? Math.min(3, debuff + -delta)
+      : Math.max(debuff, Math.min(3, -delta));
   }
 
   const netValue = nextBuff - nextDebuff;
@@ -231,6 +240,23 @@ export function applyNonStackingStatChange(
   };
 }
 
+/**
+ * Corebook 3.0 ITA pp. 552, 556, 566:
+ * Applies a cumulative (stacking) stat increment capped at +3 / -3 on the
+ * existing `DetailedStatModifiers` channels (used by Acceleratore, Arroganza,
+ * and Giustizia).
+ */
+export function applyStackingStatChange(
+  current: DetailedStatModifiers | undefined,
+  stat: keyof StatModifiers,
+  delta: number,
+  fallbackNet = 0,
+): NonStackingStatChangeResult {
+  return applyNonStackingStatChange(current, stat, delta, fallbackNet, {
+    stacking: true,
+  });
+}
+
 export interface TypeEffectivenessResult {
   modifier: -2 | -1 | 0 | 1 | 2;
   immune: boolean;
@@ -244,9 +270,11 @@ export function getTypeEffectiveness(
   defenderAbilityId?: string,
   defenderHeldItem?: string,
   weather?: WeatherId,
+  ignoreTypeImmunities?: boolean,
 ): TypeEffectivenessResult {
   const held = getHeldItemEffect(defenderHeldItem);
   const bypassImmunity =
+    Boolean(ignoreTypeImmunities) ||
     Boolean(held?.removeImmunities) ||
     (Boolean(held?.removeGroundImmunity) && moveType === 'Ground');
 
@@ -1148,6 +1176,8 @@ export function resolveReaction(
       typeChart,
       effectiveDefenderAbility || undefined,
       defenderHeldItem,
+      options?.weather,
+      isMoldBreakerAbility(options?.attacker),
     );
     clashDamageToDefender = incomingEff.immune
       ? 0
@@ -1171,6 +1201,8 @@ export function resolveReaction(
         typeChart,
         effectiveAttackerAbility || undefined,
         attackerHeldItem,
+        options?.weather,
+        isMoldBreakerAbility(defender),
       );
       clashDamageToAttacker = outgoingEff.immune
         ? 0
@@ -1303,6 +1335,7 @@ export interface DamageRollResult {
   nextIceFaceHp?: number;
   triggerDefenderPivot?: boolean;
   defenderStatBoosts?: Partial<StatModifiers>;
+  defenderStatBoostsStacking?: boolean;
   popDefenderAirBalloon?: boolean;
   consumeDefenderWeaknessPolicy?: boolean;
   formulaSummaryText: string;
@@ -1401,6 +1434,7 @@ export function calculateDamagePool(
         effectiveDefenderAbility,
         isHeldItemActive(defender) ? defender.heldItem : undefined,
         weather,
+        isMoldBreakerAbility(attacker),
       );
 
   const typeEffectiveness: TypeEffectivenessResult =
@@ -2356,6 +2390,7 @@ export function resolveDamageRollWithDice(
   }
 
   const defenderStatBoosts: Partial<StatModifiers> = {};
+  let defenderStatBoostsStacking = false;
   let popDefenderAirBalloon: boolean | undefined;
   let consumeDefenderWeaknessPolicy: boolean | undefined;
 
@@ -2363,6 +2398,7 @@ export function resolveDamageRollWithDice(
     const effectiveMoveType = getEffectiveMoveType(input.move, input.weather);
     if (dmg > 0 && effectiveMoveType === 'Dark' && defAb === 'giustizia') {
       defenderStatBoosts.strength = (defenderStatBoosts.strength ?? 0) + 1;
+      defenderStatBoostsStacking = true;
       contactNotes.push(`Giustizia (${input.defender.nickname}): +1 Forza!`);
     }
     const threshold = Math.floor(defenderMaxHp / 2);
@@ -2533,6 +2569,7 @@ export function resolveDamageRollWithDice(
     ...(Object.keys(defenderStatBoosts).length > 0
       ? { defenderStatBoosts }
       : {}),
+    ...(defenderStatBoostsStacking ? { defenderStatBoostsStacking: true } : {}),
     ...(popDefenderAirBalloon ? { popDefenderAirBalloon: true } : {}),
     ...(consumeDefenderWeaknessPolicy
       ? { consumeDefenderWeaknessPolicy: true }
@@ -3991,6 +4028,8 @@ export function getMoveEffectivenessPreview(
     typeChart,
     effectiveDefenderAbility,
     isHeldItemActive(defender) ? defender.heldItem : undefined,
+    options?.weather,
+    isMoldBreakerAbility(options?.attackerAbilityId),
   );
 
   if (eff.immune) {
@@ -4097,8 +4136,8 @@ export interface ResolveMoxieOnKoResult {
 }
 
 /**
- * alpha-2.2.S: Arroganza (Moxie) — if the defender drops to 0 HP, applies a
- * non-stacking +1 Forza modifier to the attacker.
+ * Corebook 3.0 ITA p. 556: Arroganza (Moxie) — if the defender drops to 0 HP,
+ * applies a stacking +1 Forza modifier to the attacker, capped at +3.
  */
 export function resolveMoxieOnKo(
   input: ResolveMoxieOnKoInput,
@@ -4115,7 +4154,7 @@ export function resolveMoxieOnKo(
     };
   }
 
-  const statChange = applyNonStackingStatChange(
+  const statChange = applyStackingStatChange(
     input.currentChannels,
     'strength',
     1,
@@ -4128,7 +4167,7 @@ export function resolveMoxieOnKo(
     changed: statChange.changed,
     logIt: statChange.changed
       ? `Arroganza (${input.attacker.nickname}): K.O. inflitto → +1 Forza (netto ${statChange.netValue >= 0 ? `+${statChange.netValue}` : statChange.netValue}).`
-      : `Arroganza (${input.attacker.nickname}): K.O. inflitto (buff Forza già attivo).`,
+      : `Arroganza (${input.attacker.nickname}): K.O. inflitto (limite massimo +3 Forza già raggiunto).`,
   };
 }
 
