@@ -536,7 +536,9 @@ export function usePlayerArenaController(p: PlayerArenaViewProps) {
     : '';
 
   const turnTracker = p.arena.turnTracker;
-  const trickRoomActive = Boolean(p.trickRoomActive);
+  const trickRoomActive = Boolean(
+    p.trickRoomActive ?? p.battlefield.trickRoomActive,
+  );
 
   const combatantByRefId = useMemo(() => {
     const map = new Map<string, PokemonInstance>();

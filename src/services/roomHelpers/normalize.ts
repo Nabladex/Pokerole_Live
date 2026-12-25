@@ -602,7 +602,7 @@ export function normalizeBattlefieldState(
           ? '2v2'
           : '1v1';
 
-  return {
+  const normalized: BattlefieldState = {
     ...raw,
     terrain:
       typeof raw.terrain === 'string' && VALID_TERRAIN_IDS.has(raw.terrain as TerrainId)
@@ -619,6 +619,12 @@ export function normalizeBattlefieldState(
     activeRedirections,
     ballFetchTriggeredByRefIds: normalizeStringIdArray(raw.ballFetchTriggeredByRefIds),
   };
+  if (typeof raw.trickRoomActive === 'boolean') {
+    normalized.trickRoomActive = raw.trickRoomActive;
+  } else {
+    delete normalized.trickRoomActive;
+  }
+  return normalized;
 }
 
 export function normalizePendingReaction(

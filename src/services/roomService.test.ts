@@ -35,10 +35,13 @@ import pokedexData from '../../public/data/pokedex.json';
 import {
   DEFAULT_SCENE_CLOCK,
   POKEBALL_CONFIGS,
+  advanceTurn,
   applyItemToPokemon,
   createContestState,
   createDefaultTurnTracker,
   getAliveNpcTeamPokemon,
+  sortTurnEntries,
+  startNextRoundInTracker,
 } from '../engine';
 import { applyStatDeltaMapWithAbilities } from './roomHelpers/combatAbilities';
 import {
@@ -73,6 +76,7 @@ import {
   applyManualNewDayTickInRoomDoc,
   applyMedicineTreatmentInRoomDoc,
   applyMoneyTransferInRoomDoc,
+  applyMultiKoReplacementsInArena,
   applyMultiTargetCombatHitInArena,
   applyMultiTargetCombatHitInRoomDoc,
   applyPokedexMarkInRoomDoc,
@@ -91,6 +95,7 @@ import {
   cleanPokemonOnSwitchOut,
   completeBattleWithRewardsInRoomDoc,
   completeMasterActionRequest,
+  createClearedBattlefield,
   createEmptyArenaState,
   createMasterActionRequest,
   createPendingReactionBatch,
@@ -11237,6 +11242,261 @@ describe('Centralized room store role and ownership guards', () => {
         }),
       ).not.toBeNull();
       expect(txUpdate.mock.calls.length).toBeGreaterThanOrEqual(12);
+    } finally {
+      useRoomStore.setState({
+        roomCode: original.roomCode,
+        playerId: original.playerId,
+        role: original.role,
+        status: original.status,
+        roomDoc: original.roomDoc,
+        errorMessage: original.errorMessage,
+      });
+    }
+  });
+});
+
+describe('Trick Room BattlefieldState synchronization', () => {
+  it('normalizeBattlefieldState preserves boolean trickRoomActive and omits it when absent or invalid', () => {
+    const active = normalizeBattlefieldState({
+      terrain: 'none',
+      trickRoomActive: true,
+    });
+    expect(active?.trickRoomActive).toBe(true);
+
+    const inactive = normalizeBattlefieldState({
+      terrain: 'none',
+      trickRoomActive: false,
+    });
+    expect(inactive?.trickRoomActive).toBe(false);
+
+    const legacy = normalizeBattlefieldState({
+      terrain: 'grassy',
+    });
+    expect(legacy).toBeDefined();
+    expect('trickRoomActive' in (legacy ?? {})).toBe(false);
+
+    const malformed = normalizeBattlefieldState({
+      terrain: 'none',
+      trickRoomActive: 'yes' as unknown as boolean,
+    });
+    expect(malformed).toBeDefined();
+    expect('trickRoomActive' in (malformed ?? {})).toBe(false);
+    expect(stripUndefined(malformed)).toEqual(malformed);
+  });
+
+  it('createClearedBattlefield removes trickRoomActive from previous battlefield state', () => {
+    const cleared = createClearedBattlefield({
+      terrain: 'psychic',
+      attackerHazards: ['stealth-rock'],
+      defenderHazards: [],
+      attackerScreens: [],
+      defenderScreens: [],
+      trickRoomActive: true,
+    });
+    expect(cleared.trickRoomActive).toBeUndefined();
+    expect('trickRoomActive' in cleared).toBe(false);
+    expect(Boolean(cleared.trickRoomActive)).toBe(false);
+
+    const freshCleared = createClearedBattlefield();
+    expect('trickRoomActive' in freshCleared).toBe(false);
+  });
+
+  it('useGameStore persists trickRoomActive on battlefield and clears it on resetArenaEncounter', () => {
+    const store = useGameStore.getState();
+    store.resetArenaEncounter();
+    expect(Boolean(useGameStore.getState().arena.battlefield?.trickRoomActive)).toBe(
+      false,
+    );
+
+    store.updateArenaBattlefield({ trickRoomActive: true });
+    expect(useGameStore.getState().arena.battlefield?.trickRoomActive).toBe(true);
+
+    // Reading from store again (e.g. after ArenaTab unmount/remount) preserves the flag
+    expect(Boolean(useGameStore.getState().arena.battlefield?.trickRoomActive)).toBe(
+      true,
+    );
+
+    store.resetArenaEncounter();
+    expect(Boolean(useGameStore.getState().arena.battlefield?.trickRoomActive)).toBe(
+      false,
+    );
+    expect(
+      'trickRoomActive' in (useGameStore.getState().arena.battlefield ?? {}),
+    ).toBe(false);
+  });
+
+  it('applyMultiKoReplacementsInArena falls back to arena.battlefield.trickRoomActive when payload omits it', () => {
+    const slowEntry = {
+      refId: 'ally-slow',
+      displayName: 'Snorlax',
+      side: 'players' as const,
+      baseInitiative: 2,
+      initiativeDie: 1,
+      initiativeTotal: 3,
+      actionsUsed: 0,
+      switchesUsedThisRound: 0,
+      turnCompleted: false,
+      delayed: false,
+    };
+    const fastFoe = {
+      refId: 'foe-fast',
+      displayName: 'Ninjask',
+      side: 'foes' as const,
+      baseInitiative: 9,
+      initiativeDie: 1,
+      initiativeTotal: 10,
+      actionsUsed: 0,
+      switchesUsedThisRound: 0,
+      turnCompleted: false,
+      delayed: false,
+    };
+    const koFoe = {
+      refId: 'foe-ko',
+      displayName: 'Rattata',
+      side: 'foes' as const,
+      baseInitiative: 5,
+      initiativeDie: 1,
+      initiativeTotal: 6,
+      actionsUsed: 0,
+      switchesUsedThisRound: 0,
+      turnCompleted: false,
+      delayed: false,
+    };
+
+    const arena = {
+      ...createEmptyArenaState(),
+      attackerId: 'ally-slow',
+      defenderId: 'foe-ko',
+      battlefield: {
+        ...createClearedBattlefield(),
+        allySideIds: ['ally-slow'],
+        foeSideIds: ['foe-ko', 'foe-fast'],
+        trickRoomActive: true,
+      },
+      turnTracker: {
+        ...createDefaultTurnTracker(1),
+        active: true,
+        activeTurnRefId: 'ally-slow',
+        entries: sortTurnEntries([slowEntry, fastFoe, koFoe], {
+          trickRoomActive: true,
+        }),
+      },
+    };
+
+    const { nextArena } = applyMultiKoReplacementsInArena(arena, {
+      replacements: [
+        {
+          side: 'foe',
+          replacedRefId: 'foe-ko',
+          replacementRefId: 'foe-mid',
+          replacementDisplayName: 'Bulbasaur',
+          replacementBaseInitiative: 4,
+        },
+      ],
+    });
+
+    const orderedIds = (nextArena.turnTracker?.entries ?? []).map((e) => e.refId);
+    // Slowest-first order preserved via arena.battlefield.trickRoomActive fallback
+    expect(orderedIds).toEqual(['foe-mid', 'ally-slow', 'foe-fast']);
+    expect(nextArena.battlefield?.trickRoomActive).toBe(true);
+
+    // Explicit payload.trickRoomActive: false overrides battlefield flag (fastest-first)
+    const { nextArena: overriddenArena } = applyMultiKoReplacementsInArena(arena, {
+      trickRoomActive: false,
+      replacements: [
+        {
+          side: 'foe',
+          replacedRefId: 'foe-ko',
+          replacementRefId: 'foe-mid',
+          replacementDisplayName: 'Bulbasaur',
+          replacementBaseInitiative: 4,
+        },
+      ],
+    });
+    expect(
+      (overriddenArena.turnTracker?.entries ?? []).map((e) => e.refId),
+    ).toEqual(['foe-fast', 'ally-slow', 'foe-mid']);
+
+    // Turn advance and next round preserve slowest-first order using synced trickRoomActive
+    const syncedTrickRoom = Boolean(nextArena.battlefield?.trickRoomActive);
+    const hpMap = { 'ally-slow': 5, 'foe-mid': 5, 'foe-fast': 5 };
+    const adv = advanceTurn(nextArena.turnTracker!, hpMap, {
+      trickRoomActive: syncedTrickRoom,
+    });
+    expect(adv.nextActiveRefId).toBe('foe-fast');
+
+    const nextRoundTracker = startNextRoundInTracker(nextArena.turnTracker!, hpMap, {
+      nextRound: 2,
+      trickRoomActive: syncedTrickRoom,
+      rng: () => 0,
+    });
+    // Next round rolls initiative for foe-mid (base 4 + die 1 = 5):
+    // ally-slow (3) < foe-mid (5) < foe-fast (10)
+    expect(nextRoundTracker.activeTurnRefId).toBe('ally-slow');
+    expect(nextRoundTracker.entries.map((e) => e.refId)).toEqual([
+      'ally-slow',
+      'foe-mid',
+      'foe-fast',
+    ]);
+  });
+
+  it('Live Room updateRoomBattlefield syncs trickRoomActive for Master', async () => {
+    const baseDoc = buildFreshRoomDocument({
+      roomCode: 'TRICK1',
+      hostId: 'plr_master',
+      trainerName: 'Master',
+      trainerRank: 'master',
+      defenseMode: 'videogame',
+      patchId: 'init_1',
+      now: 3000,
+    });
+
+    let storedDoc: RoomDocument = structuredClone(baseDoc);
+    firestoreMocks.runTransaction.mockImplementation(
+      async (
+        _db: unknown,
+        updateFn: (tx: {
+          get: () => Promise<{ exists: () => boolean; data: () => RoomDocument }>;
+          update: (_ref: unknown, patch: Record<string, unknown>) => void;
+        }) => Promise<unknown>,
+      ) => {
+        const tx = {
+          get: async () => ({
+            exists: () => true,
+            data: () => storedDoc,
+          }),
+          update: (_ref: unknown, patch: Record<string, unknown>) => {
+            if ('arena.battlefield' in patch) {
+              storedDoc = {
+                ...storedDoc,
+                arena: {
+                  ...storedDoc.arena,
+                  battlefield: patch['arena.battlefield'] as RoomDocument['arena']['battlefield'],
+                },
+              };
+            }
+          },
+        };
+        return updateFn(tx);
+      },
+    );
+
+    const original = useRoomStore.getState();
+    try {
+      useRoomStore.setState({
+        roomCode: 'TRICK1',
+        playerId: 'plr_master',
+        role: 'master',
+        status: 'connected',
+        roomDoc: storedDoc,
+        errorMessage: null,
+      });
+
+      await useRoomStore.getState().updateRoomBattlefield({ trickRoomActive: true });
+      expect(storedDoc.arena.battlefield?.trickRoomActive).toBe(true);
+
+      await useRoomStore.getState().updateRoomBattlefield({ trickRoomActive: false });
+      expect(storedDoc.arena.battlefield?.trickRoomActive).toBe(false);
     } finally {
       useRoomStore.setState({
         roomCode: original.roomCode,
