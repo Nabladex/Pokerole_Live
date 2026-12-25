@@ -347,10 +347,6 @@
   font-variant-numeric: tabular-nums;
 }
 
-.tabular-nums {
-  font-variant-numeric: tabular-nums;
-}
-
 /* ==========================================================================
    Reusable Corebook 3.0 Components (@layer components)
    ========================================================================== */
@@ -733,42 +729,6 @@
     border-radius: 9999px;
     background-color: var(--pr-hp-high);
     transition: width 260ms ease, background-color 220ms ease;
-  }
-}
-
-/* ==========================================================================
-   Light Theme Transition Guards for Legacy Hardcoded Surfaces (@layer base)
-   (keeps existing views fully legible without overriding Tailwind utilities)
-   ========================================================================== */
-@layer base {
-  :root[data-theme="light"] .bg-\[\#0d1015\] {
-    background-color: var(--pr-bg);
-  }
-  :root[data-theme="light"] .bg-\[\#10141c\] {
-    background-color: var(--pr-surface-inset);
-  }
-  :root[data-theme="light"] .bg-\[\#151922\] {
-    background-color: var(--pr-surface);
-  }
-  :root[data-theme="light"] .bg-\[\#161c28\],
-  :root[data-theme="light"] .bg-\[\#1b212d\],
-  :root[data-theme="light"] .bg-\[\#1c222e\] {
-    background-color: var(--pr-surface-alt);
-  }
-  :root[data-theme="light"] .border-\[\#283142\],
-  :root[data-theme="light"] .border-\[\#303a4f\] {
-    border-color: var(--pr-border);
-  }
-  :root[data-theme="light"] .border-\[\#39465e\] {
-    border-color: var(--pr-border-strong);
-  }
-  :root[data-theme="light"] .text-slate-100,
-  :root[data-theme="light"] .text-slate-200 {
-    color: var(--pr-text);
-  }
-  :root[data-theme="light"] .text-slate-300,
-  :root[data-theme="light"] .text-slate-400 {
-    color: var(--pr-text-muted);
   }
 }
 
