@@ -49,6 +49,7 @@ import {
   resolvePendingReactionPrompt,
   resolveRoomCombatant,
   type CombatHitResolutionPayload,
+  type EndRoundCommitPayload,
   type RoomCombatant,
   type RoomLiveBattleState,
   type RoomThrowRollResult,
@@ -160,6 +161,7 @@ export function useArenaDerivedState(data: GameData) {
   const commitCombatHitResolution = useGameStore(
     (s) => s.commitCombatHitResolution,
   );
+  const commitLocalEndRound = useGameStore((s) => s.commitLocalEndRound);
   const enqueueEntryAbilityPrompts = useGameStore(
     (s) => s.enqueueEntryAbilityPrompts,
   );
@@ -248,6 +250,7 @@ export function useArenaDerivedState(data: GameData) {
   const commitRoomCombatHitResolution = useRoomStore(
     (s) => s.commitRoomCombatHitResolution,
   );
+  const commitRoomEndRound = useRoomStore((s) => s.commitRoomEndRound);
   const enqueueRoomEntryAbilityPrompts = useRoomStore(
     (s) => s.enqueueRoomEntryAbilityPrompts,
   );
@@ -1298,6 +1301,20 @@ export function useArenaDerivedState(data: GameData) {
       : { ok: true };
   };
 
+  const commitEndRoundUnified = async (
+    payload: EndRoundCommitPayload,
+  ): Promise<{ ok: boolean }> => {
+    if (isLive) {
+      const res = await commitRoomEndRound(payload);
+      return { ok: Boolean(res) };
+    }
+    commitLocalEndRound(payload);
+    if (payload.liveBattlePatch) {
+      await patchLiveBattle(payload.liveBattlePatch);
+    }
+    return { ok: true };
+  };
+
   const mutateCombatantPokemon = (
     targetRefOrId: string,
     updater:
@@ -1772,6 +1789,7 @@ export function useArenaDerivedState(data: GameData) {
     damagePreview,
     buildCombatLogEntry,
     commitHitResolutionUnified,
+    commitEndRoundUnified,
     mutateCombatantPokemon,
     logCombatEvent,
     restoreIceFaceOnHail,

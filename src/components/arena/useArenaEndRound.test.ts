@@ -1,0 +1,629 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const firestoreMocks = vi.hoisted(() => ({
+  runTransaction: vi.fn(),
+  updateDoc: vi.fn(),
+  onSnapshot: vi.fn(),
+}));
+
+const authMocks = vi.hoisted(() => ({
+  authInstance: {
+    currentUser: { uid: 'master-uid' } as { uid: string } | null,
+  },
+  signInAnonymously: vi.fn(async () => ({ user: { uid: 'master-uid' } })),
+}));
+
+vi.mock('firebase/firestore', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('firebase/firestore')>();
+  return {
+    ...actual,
+    runTransaction: firestoreMocks.runTransaction,
+    updateDoc: firestoreMocks.updateDoc,
+    onSnapshot: firestoreMocks.onSnapshot,
+  };
+});
+
+vi.mock('firebase/auth', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('firebase/auth')>();
+  return {
+    ...actual,
+    getAuth: () => authMocks.authInstance,
+    signInAnonymously: (...args: unknown[]) =>
+      authMocks.signInAnonymously(...(args as [])),
+  };
+});
+
+import {
+  createDefaultTurnTracker,
+  resolveBattleSides,
+} from '../../engine';
+import type { GameData } from '../../hooks/useGameData';
+import {
+  createClearedBattlefield,
+  createEmptyArenaState,
+  createPendingReactionPrompt,
+  type RoomDocument,
+} from '../../services/roomHelpers';
+import { buildFreshRoomDocument } from '../../services/roomService';
+import { useGameStore } from '../../store/useGameStore';
+import { useRoomStore } from '../../store/useRoomStore';
+import type {
+  BattlefieldState,
+  PokemonInstance,
+  PokemonSpecies,
+  ScreenId,
+  TurnTrackerState,
+} from '../../types';
+import {
+  executeArenaEndRound,
+  type UseArenaEndRoundParams,
+} from './useArenaEndRound';
+
+function makeSpecies(id: string, name: string): PokemonSpecies {
+  return {
+    id,
+    dexNumber: 1,
+    name,
+    types: ['Normal'],
+    baseHp: 4,
+    suggestedRank: 'starter',
+    evolutiveStage: 'First',
+    evolutionInfoIt: '',
+    heightM: 1,
+    weightKg: 10,
+    attributes: {
+      strength: { min: 1, max: 5 },
+      dexterity: { min: 1, max: 5 },
+      vitality: { min: 1, max: 5 },
+      special: { min: 1, max: 5 },
+      insight: { min: 1, max: 5 },
+    },
+    abilities: [],
+    descriptionIt: '',
+    learnset: [],
+  };
+}
+
+function makeMon(
+  instanceId: string,
+  nickname: string,
+  overrides: Partial<PokemonInstance> = {},
+): PokemonInstance {
+  return {
+    instanceId,
+    speciesId: 'testmon',
+    nickname,
+    rank: 'starter',
+    nature: 'hardy',
+    abilityId: 'static',
+    attributes: {
+      strength: 2,
+      dexterity: 3,
+      vitality: 2,
+      special: 2,
+      insight: 2,
+    },
+    socialAttributes: {
+      tough: 1,
+      cool: 1,
+      beauty: 1,
+      cute: 1,
+      clever: 1,
+    },
+    trainingPoints: 0,
+    skills: {},
+    currentHp: 6,
+    currentWill: 3,
+    statuses: [],
+    knownMoveIds: ['tackle'],
+    happiness: 2,
+    loyalty: 2,
+    notes: '',
+    ...overrides,
+  };
+}
+
+const TEST_SPECIES = makeSpecies('testmon', 'Testmon');
+const TEST_GAME_DATA = {
+  speciesMap: { testmon: TEST_SPECIES },
+  itemsMap: {},
+} as unknown as GameData;
+
+describe('useArenaEndRound atomic round transition regression tests', () => {
+  beforeEach(async () => {
+    firestoreMocks.runTransaction.mockReset();
+    firestoreMocks.updateDoc.mockReset();
+    firestoreMocks.updateDoc.mockResolvedValue(undefined);
+    firestoreMocks.onSnapshot.mockReset();
+    await useRoomStore.getState().leaveRoom();
+    useGameStore.getState().resetLocalSession();
+  });
+
+  it('live K=2 with active turn tracker, Speed Boost dexterity delta, weather expiration, and battlefield patches runs exactly 1 runTransaction and 0 updateDoc calls', async () => {
+    const atk = makeMon('atk-1', 'Ninjask', {
+      abilityId: 'speed-boost',
+      currentHp: 6,
+      statuses: [
+        { id: 'burn1', roundsElapsed: 0, treatmentSuccesses: 0 },
+        { id: 'sleep', roundsElapsed: 0, treatmentSuccesses: 0 },
+      ],
+      chargingMove: { moveId: 'solar-beam', moveNameIt: 'Solarraggio', startedRound: 1 },
+    });
+    const def = makeMon('def-1', 'Rattata', {
+      currentHp: 5,
+      statuses: [{ id: 'poison', roundsElapsed: 0, treatmentSuccesses: 0 }],
+    });
+
+    const roomDoc: RoomDocument = buildFreshRoomDocument({
+      roomCode: 'LIVE2A',
+      hostId: 'master-1',
+      masterUid: 'master-uid',
+      trainerName: 'Master',
+      trainerRank: 'starter',
+      defenseMode: 'videogame',
+      patchId: 'init',
+      now: 1000,
+    });
+    roomDoc.weather = 'rain';
+    roomDoc.players['master-1'].team = [atk];
+    roomDoc.wildRoster = [def];
+
+    const bf: BattlefieldState = {
+      ...createClearedBattlefield(),
+      terrain: 'electric',
+      attackerTailwindRounds: 1,
+      attackerScreens: ['reflect'],
+      defenderScreens: ['light-screen'],
+      activeRedirections: [
+        {
+          refId: 'master-1:atk-1',
+          side: 'ally',
+          kind: 'follow_me',
+          sourceLabel: 'Ninjask',
+          round: 1,
+        },
+      ],
+    };
+
+    const tracker: TurnTrackerState = {
+      ...createDefaultTurnTracker(1),
+      active: true,
+      activeTurnRefId: 'wild:def-1',
+      entries: [
+        {
+          refId: 'master-1:atk-1',
+          displayName: 'Ninjask',
+          side: 'players',
+          baseInitiative: 6,
+          initiativeDie: 3,
+          initiativeTotal: 9,
+          actionsUsed: 1,
+          turnCompleted: true,
+        },
+        {
+          refId: 'wild:def-1',
+          displayName: 'Rattata',
+          side: 'foes',
+          baseInitiative: 3,
+          initiativeDie: 2,
+          initiativeTotal: 5,
+          actionsUsed: 1,
+          turnCompleted: true,
+        },
+      ],
+    };
+
+    roomDoc.arena = {
+      ...createEmptyArenaState(),
+      round: 1,
+      attackerId: 'master-1:atk-1',
+      defenderId: 'wild:def-1',
+      battlefield: bf,
+      turnTracker: tracker,
+      pendingReaction: createPendingReactionPrompt({
+        moveId: 'tackle',
+        moveName: 'Azione',
+        attackerRefId: 'master-1:atk-1',
+        attackerName: 'Ninjask',
+        defenderRefId: 'wild:def-1',
+        defenderName: 'Rattata',
+        accuracySuccesses: 2,
+      }),
+    };
+
+    const txUpdate = vi.fn();
+    firestoreMocks.runTransaction.mockImplementation(
+      async (_db: unknown, callback: (tx: unknown) => Promise<unknown>) =>
+        callback({
+          get: async () => ({
+            exists: () => true,
+            data: () => structuredClone(roomDoc),
+          }),
+          update: txUpdate,
+        }),
+    );
+
+    useGameStore.setState({
+      trainer: { ...useGameStore.getState().trainer, name: 'Master' },
+    });
+    useRoomStore.setState({
+      roomCode: 'LIVE2A',
+      role: 'master',
+      playerId: 'master-1',
+      status: 'connected',
+      roomDoc,
+    });
+
+    let weatherRoundsLeft = 1;
+    let terrainRoundsLeft = 1;
+    let screenRoundsLeft: Record<
+      'attacker' | 'defender',
+      Partial<Record<ScreenId, number>>
+    > = {
+      attacker: { reflect: 1 },
+      defender: { 'light-screen': 2 },
+    };
+    const onResetForNewRound = vi.fn();
+
+    const params: UseArenaEndRoundParams = {
+      data: TEST_GAME_DATA,
+      activeArena: roomDoc.arena,
+      activeWeather: 'rain',
+      activeBattlefield: bf,
+      activeDefenseMode: 'videogame',
+      activeTurnTracker: tracker,
+      activeTurnEntry: tracker.entries[1],
+      canAdvanceCurrentTurn: true,
+      trickRoomActive: false,
+      attacker: atk,
+      defender: def,
+      attackerRefId: 'master-1:atk-1',
+      defenderRefId: 'wild:def-1',
+      attackerSpecies: TEST_SPECIES,
+      defenderSpecies: TEST_SPECIES,
+      attackerMaxHp: 6,
+      defenderMaxHp: 6,
+      combatantsById: {
+        'master-1:atk-1': atk,
+        'wild:def-1': def,
+      },
+      battleSides: resolveBattleSides({
+        battlefield: bf,
+        attackerId: 'master-1:atk-1',
+        defenderId: 'wild:def-1',
+      }),
+      weatherRoundsLeft,
+      setWeatherRoundsLeft: (v) => {
+        weatherRoundsLeft = v;
+      },
+      terrainRoundsLeft,
+      setTerrainRoundsLeft: (v) => {
+        terrainRoundsLeft = v;
+      },
+      screenRoundsLeft,
+      setScreenRoundsLeft: (v) => {
+        screenRoundsLeft = v;
+      },
+      applyHeldBerryCheck: (pokemon) => ({ pokemon, logText: null }),
+      commitEndRoundUnified: async (payload) => {
+        const res = await useRoomStore.getState().commitRoomEndRound(payload);
+        return { ok: Boolean(res) };
+      },
+      mutateCombatantPokemon: vi.fn(),
+      patchBattlefield: vi.fn(),
+      patchLiveBattle: vi.fn(),
+      buildHpByRefId: (overrides) => ({
+        'master-1:atk-1': overrides?.['master-1:atk-1'] ?? atk.currentHp,
+        'wild:def-1': overrides?.['wild:def-1'] ?? def.currentHp,
+      }),
+      syncTurnTrackerUpdate: vi.fn(),
+      resolveCombatantByRef: () => null,
+      logCombatEvent: vi.fn(),
+      onResetForNewRound,
+      onResetForTurnAdvance: vi.fn(),
+    };
+
+    await executeArenaEndRound(params);
+
+    // Core regression assertion: 1 runTransaction, 0 updateDoc, 0 legacy side-effect calls
+    expect(firestoreMocks.runTransaction).toHaveBeenCalledTimes(1);
+    expect(firestoreMocks.updateDoc).not.toHaveBeenCalled();
+    expect(txUpdate).toHaveBeenCalledTimes(1);
+    expect(params.mutateCombatantPokemon).not.toHaveBeenCalled();
+    expect(params.patchBattlefield).not.toHaveBeenCalled();
+    expect(params.patchLiveBattle).not.toHaveBeenCalled();
+    expect(params.syncTurnTrackerUpdate).not.toHaveBeenCalled();
+    expect(params.logCombatEvent).not.toHaveBeenCalled();
+
+    const written = txUpdate.mock.calls[0][1] as Record<string, unknown>;
+    const nextArena = written.arena as RoomDocument['arena'];
+    expect(nextArena.round).toBe(2);
+    expect(nextArena.attackerModifiers.dexterity).toBe(1);
+    expect(nextArena.battlefield?.terrain).toBe('none');
+    expect(nextArena.battlefield?.attackerTailwindRounds).toBe(0);
+    expect(nextArena.battlefield?.attackerScreens).toEqual([]);
+    expect(nextArena.battlefield?.defenderScreens).toEqual(['light-screen']);
+    expect(nextArena.battlefield?.activeRedirections).toEqual([]);
+    expect(nextArena.pendingReaction).toBeNull();
+    expect(nextArena.pendingReactions).toEqual([]);
+    expect(nextArena.attackerId).toBe('master-1:atk-1');
+    expect(nextArena.defenderId).toBe('wild:def-1');
+    expect(written.weather).toBe('none');
+    expect(written['liveBattle.hitResolved']).toBe(false);
+    expect(written['liveBattle.lastActorName']).toBe('Master');
+
+    // Verify sanitizeTwoTurnState cleared chargingMove on flinched attacker
+    const savedAtk = (written['players.master-1.team'] as PokemonInstance[])[0];
+    expect(savedAtk.chargingMove).toBeNull();
+    expect(savedAtk.currentHp).toBe(5);
+    const savedDef = (written.wildRoster as PokemonInstance[])[0];
+    expect(savedDef.currentHp).toBe(3);
+
+    // Local timers & UI reset
+    expect(weatherRoundsLeft).toBe(0);
+    expect(terrainRoundsLeft).toBe(0);
+    expect(screenRoundsLeft).toEqual({
+      attacker: {},
+      defender: { 'light-screen': 1 },
+    });
+    expect(onResetForNewRound).toHaveBeenCalledTimes(1);
+  });
+
+  it('live K=9 (4v5 horde) with inactive turn tracker syncs all 9 combatants across player teams, wildRoster, and npcRoster in 1 runTransaction and 0 updateDoc calls', async () => {
+    const p1a = makeMon('p1-a', 'Ally 1', { currentHp: 6, statuses: [{ id: 'burn1', roundsElapsed: 0, treatmentSuccesses: 0 }] });
+    const p1b = makeMon('p1-b', 'Ally 2', { currentHp: 6, statuses: [{ id: 'burn1', roundsElapsed: 0, treatmentSuccesses: 0 }] });
+    const p2a = makeMon('p2-a', 'Ally 3', { currentHp: 6, statuses: [{ id: 'poison', roundsElapsed: 0, treatmentSuccesses: 0 }] });
+    const p2b = makeMon('p2-b', 'Ally 4', { currentHp: 6, statuses: [{ id: 'poison', roundsElapsed: 0, treatmentSuccesses: 0 }] });
+    const w1 = makeMon('w-1', 'Wild 1', { currentHp: 5, statuses: [{ id: 'burn1', roundsElapsed: 0, treatmentSuccesses: 0 }] });
+    const w2 = makeMon('w-2', 'Wild 2', { currentHp: 5, statuses: [{ id: 'burn1', roundsElapsed: 0, treatmentSuccesses: 0 }] });
+    const w3 = makeMon('w-3', 'Wild 3', { currentHp: 5, statuses: [{ id: 'burn1', roundsElapsed: 0, treatmentSuccesses: 0 }] });
+    const npc1 = makeMon('npc-1', 'NPC 1', { currentHp: 5, statuses: [{ id: 'poison', roundsElapsed: 0, treatmentSuccesses: 0 }] });
+    const npc2 = makeMon('npc-2', 'NPC 2', { currentHp: 5, statuses: [{ id: 'poison', roundsElapsed: 0, treatmentSuccesses: 0 }] });
+
+    const roomDoc: RoomDocument = buildFreshRoomDocument({
+      roomCode: 'HORDE9',
+      hostId: 'master-1',
+      masterUid: 'master-uid',
+      trainerName: 'Master',
+      trainerRank: 'starter',
+      defenseMode: 'videogame',
+      patchId: 'init',
+      now: 1000,
+    });
+    roomDoc.players['master-1'].team = [p1a, p1b];
+    roomDoc.players['player-2'] = {
+      ...roomDoc.players['master-1'],
+      playerId: 'player-2',
+      role: 'player',
+      trainerName: 'Brock',
+      team: [p2a, p2b],
+    };
+    roomDoc.wildRoster = [w1, w2, w3];
+    roomDoc.npcRoster = [
+      { id: 'npc-tr-1', name: 'Recluta', title: 'Team Rocket', rank: 'starter', team: [npc1, npc2] },
+    ];
+
+    const bf: BattlefieldState = {
+      ...createClearedBattlefield(),
+      battleFormat: 'horde',
+      allySideIds: ['master-1:p1-a', 'master-1:p1-b', 'player-2:p2-a', 'player-2:p2-b'],
+      foeSideIds: ['wild:w-1', 'wild:w-2', 'wild:w-3', 'npc:npc-tr-1:npc-1', 'npc:npc-tr-1:npc-2'],
+    };
+    roomDoc.arena = {
+      ...createEmptyArenaState(),
+      round: 2,
+      attackerId: 'master-1:p1-a',
+      defenderId: 'wild:w-1',
+      battlefield: bf,
+      turnTracker: createDefaultTurnTracker(2), // inactive
+    };
+
+    const txUpdate = vi.fn();
+    firestoreMocks.runTransaction.mockImplementation(
+      async (_db: unknown, callback: (tx: unknown) => Promise<unknown>) =>
+        callback({
+          get: async () => ({
+            exists: () => true,
+            data: () => structuredClone(roomDoc),
+          }),
+          update: txUpdate,
+        }),
+    );
+
+    useRoomStore.setState({
+      roomCode: 'HORDE9',
+      role: 'master',
+      playerId: 'master-1',
+      status: 'connected',
+      roomDoc,
+    });
+
+    const combatantsById: Record<string, PokemonInstance> = {
+      'master-1:p1-a': p1a,
+      'master-1:p1-b': p1b,
+      'player-2:p2-a': p2a,
+      'player-2:p2-b': p2b,
+      'wild:w-1': w1,
+      'wild:w-2': w2,
+      'wild:w-3': w3,
+      'npc:npc-tr-1:npc-1': npc1,
+      'npc:npc-tr-1:npc-2': npc2,
+    };
+
+    await executeArenaEndRound({
+      data: TEST_GAME_DATA,
+      activeArena: roomDoc.arena,
+      activeWeather: 'none',
+      activeBattlefield: bf,
+      activeDefenseMode: 'videogame',
+      activeTurnTracker: roomDoc.arena.turnTracker!,
+      activeTurnEntry: null,
+      canAdvanceCurrentTurn: true,
+      trickRoomActive: false,
+      attacker: p1a,
+      defender: w1,
+      attackerRefId: 'master-1:p1-a',
+      defenderRefId: 'wild:w-1',
+      attackerSpecies: TEST_SPECIES,
+      defenderSpecies: TEST_SPECIES,
+      attackerMaxHp: 6,
+      defenderMaxHp: 6,
+      combatantsById,
+      battleSides: resolveBattleSides({
+        battlefield: bf,
+        attackerId: 'master-1:p1-a',
+        defenderId: 'wild:w-1',
+      }),
+      weatherRoundsLeft: 0,
+      setWeatherRoundsLeft: vi.fn(),
+      terrainRoundsLeft: 0,
+      setTerrainRoundsLeft: vi.fn(),
+      screenRoundsLeft: { attacker: {}, defender: {} },
+      setScreenRoundsLeft: vi.fn(),
+      applyHeldBerryCheck: (pokemon) => ({ pokemon, logText: null }),
+      commitEndRoundUnified: async (payload) => {
+        const res = await useRoomStore.getState().commitRoomEndRound(payload);
+        return { ok: Boolean(res) };
+      },
+      mutateCombatantPokemon: vi.fn(),
+      patchBattlefield: vi.fn(),
+      patchLiveBattle: vi.fn(),
+      buildHpByRefId: () => ({}),
+      syncTurnTrackerUpdate: vi.fn(),
+      resolveCombatantByRef: () => null,
+      logCombatEvent: vi.fn(),
+      onResetForNewRound: vi.fn(),
+      onResetForTurnAdvance: vi.fn(),
+    });
+
+    expect(firestoreMocks.runTransaction).toHaveBeenCalledTimes(1);
+    expect(firestoreMocks.updateDoc).not.toHaveBeenCalled();
+    expect(txUpdate).toHaveBeenCalledTimes(1);
+
+    const written = txUpdate.mock.calls[0][1] as Record<string, unknown>;
+    expect(
+      (written['players.master-1.team'] as PokemonInstance[]).map((m) => m.currentHp),
+    ).toEqual([5, 5]);
+    expect(
+      (written['players.player-2.team'] as PokemonInstance[]).map((m) => m.currentHp),
+    ).toEqual([4, 4]);
+    expect(
+      (written.wildRoster as PokemonInstance[]).map((m) => m.currentHp),
+    ).toEqual([4, 4, 4]);
+    expect(
+      (written.npcRoster as Array<{ team: PokemonInstance[] }>)[0].team.map(
+        (m) => m.currentHp,
+      ),
+    ).toEqual([3, 3]);
+    const nextArena = written.arena as RoomDocument['arena'];
+    expect(nextArena.round).toBe(3);
+    expect(nextArena.combatLog[0].text).toContain('Fine Round 2 → Inizia Round 3.');
+  });
+
+  it('offline handleEndRound produces identical combatant HP, stat modifiers, battlefield, weather, and log through commitLocalEndRound', async () => {
+    const atk = makeMon('off-atk', 'Ninjask', {
+      abilityId: 'speed-boost',
+      currentHp: 6,
+      statuses: [{ id: 'burn1', roundsElapsed: 0, treatmentSuccesses: 0 }],
+    });
+    const def = makeMon('off-def', 'Rattata', {
+      currentHp: 5,
+      statuses: [{ id: 'poison', roundsElapsed: 0, treatmentSuccesses: 0 }],
+    });
+    const bf: BattlefieldState = {
+      ...createClearedBattlefield(),
+      terrain: 'grassy',
+      attackerTailwindRounds: 1,
+    };
+
+    useGameStore.setState({
+      team: [atk],
+      wildRoster: [def],
+      weather: 'rain',
+      arena: {
+        ...createEmptyArenaState(),
+        round: 1,
+        attackerId: 'off-atk',
+        defenderId: 'off-def',
+        battlefield: bf,
+      },
+    });
+
+    let setCalls = 0;
+    const unsub = useGameStore.subscribe(() => {
+      setCalls += 1;
+    });
+    const onResetForNewRound = vi.fn();
+
+    try {
+      await executeArenaEndRound({
+        data: TEST_GAME_DATA,
+        activeArena: useGameStore.getState().arena,
+        activeWeather: 'rain',
+        activeBattlefield: bf,
+        activeDefenseMode: 'videogame',
+        activeTurnTracker: useGameStore.getState().arena.turnTracker!,
+        activeTurnEntry: null,
+        canAdvanceCurrentTurn: true,
+        trickRoomActive: false,
+        attacker: atk,
+        defender: def,
+        attackerRefId: 'off-atk',
+        defenderRefId: 'off-def',
+        attackerSpecies: TEST_SPECIES,
+        defenderSpecies: TEST_SPECIES,
+        attackerMaxHp: 6,
+        defenderMaxHp: 6,
+        combatantsById: {
+          'off-atk': atk,
+          'off-def': def,
+        },
+        battleSides: resolveBattleSides({
+          battlefield: bf,
+          attackerId: 'off-atk',
+          defenderId: 'off-def',
+        }),
+        weatherRoundsLeft: 1,
+        setWeatherRoundsLeft: vi.fn(),
+        terrainRoundsLeft: 1,
+        setTerrainRoundsLeft: vi.fn(),
+        screenRoundsLeft: { attacker: {}, defender: {} },
+        setScreenRoundsLeft: vi.fn(),
+        applyHeldBerryCheck: (pokemon) => ({ pokemon, logText: null }),
+        commitEndRoundUnified: async (payload) => {
+          useGameStore.getState().commitLocalEndRound(payload);
+          return { ok: true };
+        },
+        mutateCombatantPokemon: vi.fn(),
+        patchBattlefield: vi.fn(),
+        patchLiveBattle: vi.fn(),
+        buildHpByRefId: () => ({}),
+        syncTurnTrackerUpdate: vi.fn(),
+        resolveCombatantByRef: () => null,
+        logCombatEvent: vi.fn(),
+        onResetForNewRound,
+        onResetForTurnAdvance: vi.fn(),
+      });
+    } finally {
+      unsub();
+    }
+
+    expect(setCalls).toBe(1);
+    expect(firestoreMocks.runTransaction).not.toHaveBeenCalled();
+    expect(firestoreMocks.updateDoc).not.toHaveBeenCalled();
+    expect(onResetForNewRound).toHaveBeenCalledTimes(1);
+
+    const st = useGameStore.getState();
+    expect(st.weather).toBe('none');
+    // burn1 (-1) + grassy terrain (+1) = 6; poison (-2) + grassy terrain (+1) = 4
+    expect(st.team[0].currentHp).toBe(6);
+    expect(st.wildRoster[0].currentHp).toBe(4);
+    expect(st.arena.round).toBe(2);
+    expect(st.arena.attackerModifiers.dexterity).toBe(1);
+    expect(st.arena.battlefield?.terrain).toBe('none');
+    expect(st.arena.battlefield?.attackerTailwindRounds).toBe(0);
+    expect(st.arena.combatLog[0].text).toContain('Fine Round 1 → Inizia Round 2.');
+    expect(st.arena.combatLog[0].text).toContain('Il Meteo torna normale.');
+    expect(st.arena.combatLog[0].text).toContain('Il Campo svanisce.');
+  });
+});

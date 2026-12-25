@@ -93,6 +93,7 @@ import {
   applyContestStateInRoomDoc,
   applyDepositPokemonInRoomDoc,
   applyDismissEntryAbilityPromptInRoomDoc,
+  applyEndRoundCommitInRoomDoc,
   applyEnqueueEntryAbilityPromptsInRoomDoc,
   applyEntryAbilityPromptInRoomDoc,
   applyEvolutionInRoomDoc,
@@ -184,6 +185,7 @@ import {
   type CombatHitResolutionPayload,
   type CompleteBattleWithRewardsPayload,
   type DeployNpcReplacementPayload,
+  type EndRoundCommitPayload,
   type GiftPokemonDestination,
   type LiveRoomCampaignSnapshot,
   type MapMutationActor,
@@ -2209,6 +2211,33 @@ export async function commitRoomCombatHitResolutionTransaction(
         ...(res.defenderEmergencyPivotPokemonId
           ? { defenderEmergencyPivotPokemonId: res.defenderEmergencyPivotPokemonId }
           : {}),
+      };
+    },
+  );
+}
+
+export async function commitRoomEndRoundTransaction(
+  roomCode: string,
+  payload: EndRoundCommitPayload,
+  nextPatchId: string = generatePatchId(),
+): Promise<{
+  nextArena: ArenaState;
+  nextWeather: WeatherId;
+} | null> {
+  return runRoomTransaction(
+    roomCode,
+    () => null,
+    (tx, ref, roomDoc) => {
+      const res = applyEndRoundCommitInRoomDoc(
+        roomDoc,
+        payload,
+        nextPatchId,
+        Date.now(),
+      );
+      tx.update(ref, stripUndefined(res.firestoreFields));
+      return {
+        nextArena: res.nextArena,
+        nextWeather: res.nextWeather,
       };
     },
   );

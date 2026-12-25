@@ -21,6 +21,7 @@ import type { GameData } from '../../hooks/useGameData';
 import {
   applyEndOfRoundTickInArena,
   formatTurnTrackerLog,
+  type EndRoundCommitPayload,
   type RoomLiveBattleState,
 } from '../../services/roomHelpers';
 import type {
@@ -34,16 +35,14 @@ import type {
   PokemonInstance,
   PokemonSpecies,
   ScreenId,
-  StatModifiers,
   TurnTrackerState,
   WeatherId,
 } from '../../types';
-import { resolveCombatantTransform } from './helpers';
+import { resolveCombatantTransform, sanitizeTwoTurnState } from './helpers';
 import type { SyncTurnTrackerUpdateParams } from './types';
 
 export interface UseArenaEndRoundParams {
   data: GameData;
-  isLive: boolean;
   activeArena: ArenaState;
   activeWeather: WeatherId;
   activeBattlefield: BattlefieldState;
@@ -70,53 +69,37 @@ export interface UseArenaEndRoundParams {
   setScreenRoundsLeft: (
     value: Record<'attacker' | 'defender', Partial<Record<ScreenId, number>>>,
   ) => void;
-  applyRoomMoveStatChange: (
-    side: 'attacker' | 'defender',
-    stat: keyof StatModifiers,
-    delta: number,
-  ) => Promise<unknown> | void;
-  applyArenaMoveStatChange: (
-    side: 'attacker' | 'defender',
-    stat: keyof StatModifiers,
-    delta: number,
-  ) => void;
   applyHeldBerryCheck: (
     pokemon: PokemonInstance,
     species: PokemonSpecies | undefined,
   ) => { pokemon: PokemonInstance; logText: string | null };
-  applyWeatherChangeUnified: (w: WeatherId, roundsOverride?: number) => void;
+  commitEndRoundUnified: (
+    payload: EndRoundCommitPayload,
+  ) => Promise<{ ok: boolean }>;
   mutateCombatantPokemon: (
     targetRefOrId: string,
     updater:
       | Partial<PokemonInstance>
       | ((prev: PokemonInstance) => PokemonInstance),
   ) => void;
-  updateRoomBattlefield: (patch: Partial<BattlefieldState>) => Promise<unknown> | void;
-  updateArenaBattlefield: (patch: Partial<BattlefieldState>) => void;
   patchBattlefield: (patch: Partial<BattlefieldState>) => void;
   patchLiveBattle: (patch: Partial<RoomLiveBattleState>) => void;
   buildHpByRefId: (overrides?: Record<string, number>) => Record<string, number>;
   syncTurnTrackerUpdate: (params: SyncTurnTrackerUpdateParams) => void;
   resolveCombatantByRef: (refId: string | null) => PokemonInstance | null;
-  advanceRoomRound: () => Promise<unknown> | void;
-  advanceArenaRound: () => void;
-  clearActivePendingReaction: () => void;
   logCombatEvent: (kind: CombatLogEntry['kind'], text: string) => void;
   onResetForNewRound: () => void;
   onResetForTurnAdvance: () => void;
 }
 
-export function useArenaEndRound(params: UseArenaEndRoundParams) {
+export async function executeArenaEndRound(params: UseArenaEndRoundParams): Promise<void> {
   const {
     data,
-    isLive,
     activeArena,
     activeWeather,
     activeBattlefield,
     activeDefenseMode,
     activeTurnTracker,
-    activeTurnEntry,
-    canAdvanceCurrentTurn,
     trickRoomActive,
     attacker,
     defender,
@@ -134,37 +117,18 @@ export function useArenaEndRound(params: UseArenaEndRoundParams) {
     setTerrainRoundsLeft,
     screenRoundsLeft,
     setScreenRoundsLeft,
-    applyRoomMoveStatChange,
-    applyArenaMoveStatChange,
     applyHeldBerryCheck,
-    applyWeatherChangeUnified,
-    mutateCombatantPokemon,
-    updateRoomBattlefield,
-    updateArenaBattlefield,
-    patchBattlefield,
-    patchLiveBattle,
+    commitEndRoundUnified,
     buildHpByRefId,
-    syncTurnTrackerUpdate,
-    resolveCombatantByRef,
-    advanceRoomRound,
-    advanceArenaRound,
-    clearActivePendingReaction,
-    logCombatEvent,
     onResetForNewRound,
-    onResetForTurnAdvance,
   } = params;
 
-  const endRoundInFlightRef = useRef(false);
+  const messages: string[] = [];
+  const activeEnv = activeBattlefield.envChallenge ?? 'none';
+  const postRoundHpOverrides: Record<string, number> = {};
+  const updatedPokemons: PokemonInstance[] = [];
 
-  const handleEndRound = async () => {
-    if (endRoundInFlightRef.current) return;
-    endRoundInFlightRef.current = true;
-    try {
-      const messages: string[] = [];
-      const activeEnv = activeBattlefield.envChallenge ?? 'none';
-      const postRoundHpOverrides: Record<string, number> = {};
-
-      const eor = applyEndOfRoundTickInArena({
+  const eor = applyEndOfRoundTickInArena({
         arena: activeArena,
         weather: activeWeather,
         attacker: attacker ?? undefined,
@@ -184,18 +148,12 @@ export function useArenaEndRound(params: UseArenaEndRoundParams) {
 
       const prevAtkDex = activeArena.attackerModifiers.dexterity ?? 0;
       const nextAtkDex = eor.nextArena.attackerModifiers.dexterity ?? 0;
-      if (nextAtkDex !== prevAtkDex) {
-        const delta = nextAtkDex - prevAtkDex;
-        if (isLive) await applyRoomMoveStatChange('attacker', 'dexterity', delta);
-        else applyArenaMoveStatChange('attacker', 'dexterity', delta);
-      }
+      const attackerDexterityDelta =
+        nextAtkDex !== prevAtkDex ? nextAtkDex - prevAtkDex : undefined;
       const prevDefDex = activeArena.defenderModifiers.dexterity ?? 0;
       const nextDefDex = eor.nextArena.defenderModifiers.dexterity ?? 0;
-      if (nextDefDex !== prevDefDex) {
-        const delta = nextDefDex - prevDefDex;
-        if (isLive) await applyRoomMoveStatChange('defender', 'dexterity', delta);
-        else applyArenaMoveStatChange('defender', 'dexterity', delta);
-      }
+      const defenderDexterityDelta =
+        nextDefDex !== prevDefDex ? nextDefDex - prevDefDex : undefined;
 
       const applyEndOfRoundSlotExtras = (
         mon: PokemonInstance,
@@ -284,18 +242,21 @@ export function useArenaEndRound(params: UseArenaEndRoundParams) {
         if (nextDefTw === 0) messages.push('🍃 Ventoincoda (Difensore) svanisce.');
       }
       let weatherForNextRound: WeatherId = activeWeather;
+      let weatherUpdate: WeatherId | undefined;
+      let nextWeatherRoundsLeft: number | null = null;
       if (weatherRoundsLeft > 0) {
         const nextW = weatherRoundsLeft - 1;
-        setWeatherRoundsLeft(nextW);
+        nextWeatherRoundsLeft = nextW;
         if (nextW === 0 && activeWeather !== 'none') {
-          applyWeatherChangeUnified('none');
+          weatherUpdate = 'none';
           weatherForNextRound = 'none';
           messages.push('Il Meteo torna normale.');
         }
       }
+      let nextTerrainRoundsLeft: number | null = null;
       if (terrainRoundsLeft > 0) {
         const nextT = terrainRoundsLeft - 1;
-        setTerrainRoundsLeft(nextT);
+        nextTerrainRoundsLeft = nextT;
         if (nextT === 0 && activeBattlefield.terrain !== 'none') {
           bfPatch.terrain = 'none';
           messages.push('Il Campo svanisce.');
@@ -327,7 +288,6 @@ export function useArenaEndRound(params: UseArenaEndRoundParams) {
           }
         }
       }
-      setScreenRoundsLeft(nextScreenTimers);
       if (expiredAttackerScreens.length > 0) {
         bfPatch.attackerScreens = activeBattlefield.attackerScreens.filter(
           (sc) => !expiredAttackerScreens.includes(sc),
@@ -433,8 +393,9 @@ export function useArenaEndRound(params: UseArenaEndRoundParams) {
             ? bfPatch.attackerTransform
             : activeBattlefield.attackerTransform,
         );
+        finalAttacker = sanitizeTwoTurnState(finalAttacker);
         postRoundHpOverrides[attackerRefId] = finalAttacker.currentHp;
-        mutateCombatantPokemon(attackerRefId, finalAttacker);
+        updatedPokemons.push(finalAttacker);
       }
       if (finalDefender && defenderRefId && defenderRefId !== attackerRefId) {
         finalDefender = applyExtremeWeatherStartOfRoundHazard(
@@ -444,8 +405,9 @@ export function useArenaEndRound(params: UseArenaEndRoundParams) {
             ? bfPatch.defenderTransform
             : activeBattlefield.defenderTransform,
         );
+        finalDefender = sanitizeTwoTurnState(finalDefender);
         postRoundHpOverrides[defenderRefId] = finalDefender.currentHp;
-        mutateCombatantPokemon(defenderRefId, finalDefender);
+        updatedPokemons.push(finalDefender);
       }
 
       // Tick full end-of-round pipeline on ALL extra active slots (2v2 / Horde slots 3-5)
@@ -535,29 +497,25 @@ export function useArenaEndRound(params: UseArenaEndRoundParams) {
           extraSp,
           extraTransformsUpdate[refId],
         );
+        nextExtra = sanitizeTwoTurnState(nextExtra);
         postRoundHpOverrides[refId] = nextExtra.currentHp;
-        mutateCombatantPokemon(refId, nextExtra);
+        updatedPokemons.push(nextExtra);
       }
       if (extraTransformsChanged) {
         bfPatch.transformsByRefId = extraTransformsUpdate;
       }
 
-      if (Object.keys(bfPatch).length > 0) {
-        if (isLive) await updateRoomBattlefield(bfPatch);
-        else updateArenaBattlefield(bfPatch);
-      }
-
       const nextRound = activeArena.round + 1;
-      onResetForNewRound();
-      patchLiveBattle({
+      const liveBattleReset: Partial<RoomLiveBattleState> = {
         accuracyResult: null,
         reactionResult: null,
         damageResult: null,
         damageApplied: false,
         effectsApplied: false,
         hitResolved: false,
-      });
+      };
 
+      let commitPayload: EndRoundCommitPayload;
       if (activeTurnTracker.active) {
         const postHpMap = buildHpByRefId(postRoundHpOverrides);
         const nextTracker = startNextRoundInTracker(activeTurnTracker, postHpMap, {
@@ -589,9 +547,21 @@ export function useArenaEndRound(params: UseArenaEndRoundParams) {
           actorName: firstAliveEntry?.displayName,
         })}${messages.length > 0 ? ` • ${messages.join(' ')}` : ''}`;
 
-        syncTurnTrackerUpdate({
-          tracker: nextTracker,
-          round: nextRound,
+        commitPayload = {
+          ...(updatedPokemons.length > 0 ? { updatedPokemons } : {}),
+          ...(attackerDexterityDelta !== undefined
+            ? { attackerDexterityDelta }
+            : {}),
+          ...(defenderDexterityDelta !== undefined
+            ? { defenderDexterityDelta }
+            : {}),
+          ...(Object.keys(bfPatch).length > 0
+            ? { battlefieldPatch: bfPatch }
+            : {}),
+          ...(weatherUpdate !== undefined ? { weather: weatherUpdate } : {}),
+          liveBattlePatch: liveBattleReset,
+          nextRound,
+          turnTracker: nextTracker,
           ...(firstAliveRefId && firstAliveEntry?.entityKind !== 'trainer'
             ? { attackerId: firstAliveRefId }
             : {}),
@@ -600,21 +570,73 @@ export function useArenaEndRound(params: UseArenaEndRoundParams) {
           defenderActionNumber: 1,
           clearPendingReaction: true,
           logEntry: { kind: 'round', text: roundLogText },
-        });
+        };
       } else {
-        if (isLive) {
-          await advanceRoomRound();
-        } else {
-          advanceArenaRound();
-        }
-        clearActivePendingReaction();
-        logCombatEvent(
-          'round',
-          `Fine Round ${activeArena.round} → Inizia Round ${nextRound}.${
-            messages.length > 0 ? ` ${messages.join(' ')}` : ''
-          }`,
-        );
+        commitPayload = {
+          ...(updatedPokemons.length > 0 ? { updatedPokemons } : {}),
+          ...(attackerDexterityDelta !== undefined
+            ? { attackerDexterityDelta }
+            : {}),
+          ...(defenderDexterityDelta !== undefined
+            ? { defenderDexterityDelta }
+            : {}),
+          ...(Object.keys(bfPatch).length > 0
+            ? { battlefieldPatch: bfPatch }
+            : {}),
+          ...(weatherUpdate !== undefined ? { weather: weatherUpdate } : {}),
+          liveBattlePatch: liveBattleReset,
+          nextRound,
+          attackerActionNumber: 1,
+          defenderActionNumber: 1,
+          clearPendingReaction: true,
+          logEntry: {
+            kind: 'round',
+            text: `Fine Round ${activeArena.round} → Inizia Round ${nextRound}.${
+              messages.length > 0 ? ` ${messages.join(' ')}` : ''
+            }`,
+          },
+        };
       }
+
+      const commitRes = await commitEndRoundUnified(commitPayload);
+      if (commitRes.ok) {
+        if (nextWeatherRoundsLeft !== null) {
+          setWeatherRoundsLeft(nextWeatherRoundsLeft);
+        }
+        if (nextTerrainRoundsLeft !== null) {
+          setTerrainRoundsLeft(nextTerrainRoundsLeft);
+        }
+        setScreenRoundsLeft(nextScreenTimers);
+        onResetForNewRound();
+      }
+}
+
+export function useArenaEndRound(params: UseArenaEndRoundParams) {
+  const {
+    activeBattlefield,
+    activeTurnTracker,
+    activeTurnEntry,
+    canAdvanceCurrentTurn,
+    trickRoomActive,
+    attackerRefId,
+    defenderRefId,
+    mutateCombatantPokemon,
+    patchBattlefield,
+    patchLiveBattle,
+    buildHpByRefId,
+    syncTurnTrackerUpdate,
+    resolveCombatantByRef,
+    logCombatEvent,
+    onResetForTurnAdvance,
+  } = params;
+
+  const endRoundInFlightRef = useRef(false);
+
+  const handleEndRound = async () => {
+    if (endRoundInFlightRef.current) return;
+    endRoundInFlightRef.current = true;
+    try {
+      await executeArenaEndRound(params);
     } finally {
       endRoundInFlightRef.current = false;
     }
