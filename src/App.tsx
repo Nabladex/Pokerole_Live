@@ -16,6 +16,7 @@ import {
   BellRing,
   CheckCircle2,
   Dices,
+  Download,
   Heart,
   LogOut,
   Moon,
@@ -44,6 +45,14 @@ import { isMasterRequestPendingFor } from './services/roomHelpers';
 import { HOST_AUTH_MISMATCH_WARNING } from './services/roomService';
 import { useGameStore } from './store/useGameStore';
 import { useRoomStore } from './store/useRoomStore';
+import {
+  dismissStorageWarning,
+  useStorageWarning,
+} from './store/safeStorage';
+import {
+  downloadGameBackupJson,
+  performSafeUiRecovery,
+} from './store/recoveryHelpers';
 import type {
   DefenseRuleMode,
   GroupRestMode,
@@ -85,26 +94,40 @@ function ViewFallback() {
   );
 }
 
-interface AppErrorBoundaryProps {
+export interface AppErrorBoundaryProps {
   children: ReactNode;
-  onReturnHome: () => void;
+  onSafeRecover: () => void;
+  onExportBackup?: () => boolean;
+  onResetDefaults?: () => void;
+  scope?: 'root' | 'main';
 }
 
-interface AppErrorBoundaryState {
+export interface AppErrorBoundaryState {
   hasError: boolean;
   errorMessage: string | null;
+  recoveryAttempted: boolean;
+  crashCount: number;
+  backupStatus: 'idle' | 'ok' | 'error';
 }
 
-class AppErrorBoundary extends Component<
+export class AppErrorBoundary extends Component<
   AppErrorBoundaryProps,
   AppErrorBoundaryState
 > {
   constructor(props: AppErrorBoundaryProps) {
     super(props);
-    this.state = { hasError: false, errorMessage: null };
+    this.state = {
+      hasError: false,
+      errorMessage: null,
+      recoveryAttempted: false,
+      crashCount: 0,
+      backupStatus: 'idle',
+    };
   }
 
-  static getDerivedStateFromError(error: unknown): AppErrorBoundaryState {
+  static getDerivedStateFromError(
+    error: unknown,
+  ): Pick<AppErrorBoundaryState, 'hasError' | 'errorMessage'> {
     return {
       hasError: true,
       errorMessage:
@@ -112,52 +135,143 @@ class AppErrorBoundary extends Component<
     };
   }
 
+  componentDidCatch(): void {
+    this.setState((prev) => ({ crashCount: prev.crashCount + 1 }));
+  }
+
   private handleReload = () => {
     window.location.reload();
   };
 
-  private handleReturnHome = () => {
-    this.props.onReturnHome();
-    this.setState({ hasError: false, errorMessage: null });
+  private handleSafeRecover = () => {
+    this.props.onSafeRecover();
+    this.setState({
+      hasError: false,
+      errorMessage: null,
+      recoveryAttempted: true,
+      backupStatus: 'idle',
+    });
+  };
+
+  private handleExportBackup = () => {
+    const ok = this.props.onExportBackup
+      ? this.props.onExportBackup()
+      : downloadGameBackupJson();
+    this.setState({ backupStatus: ok ? 'ok' : 'error' });
+  };
+
+  private handleResetDefaults = () => {
+    if (!this.props.onResetDefaults) return;
+    this.props.onResetDefaults();
+    this.setState({
+      hasError: false,
+      errorMessage: null,
+      recoveryAttempted: false,
+      crashCount: 0,
+      backupStatus: 'idle',
+    });
   };
 
   render() {
     if (this.state.hasError) {
+      const isRoot = this.props.scope === 'root';
+      const isRepeatedCrash =
+        this.state.recoveryAttempted || this.state.crashCount > 1;
       return (
         <div
-          role="alert"
-          className="pr-card mx-auto my-8 max-w-xl p-6 text-sm text-[var(--pr-text)]"
+          className={
+            isRoot
+              ? 'pr-app-shell flex min-h-dvh items-center justify-center px-4 py-8'
+              : ''
+          }
         >
-          <div className="flex items-center gap-2 font-bold text-[var(--pr-accent-crimson)]">
-            <AlertCircle className="h-5 w-5 shrink-0" aria-hidden="true" />
-            <span>Si è verificato un errore imprevisto</span>
-          </div>
-          <p className="mt-2 text-xs text-[var(--pr-text-muted)]">
-            La schermata corrente ha riscontrato un problema durante il
-            rendering. I tuoi dati salvati non sono stati modificati.
-          </p>
-          {this.state.errorMessage && (
-            <p className="font-mono-num mt-2 rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] px-3 py-2 text-[11px] text-[var(--pr-text-muted)]">
-              {this.state.errorMessage}
+          <div
+            role="alert"
+            data-testid="app-error-boundary-fallback"
+            className="pr-card mx-auto my-8 max-w-xl p-6 text-sm text-[var(--pr-text)]"
+          >
+            <div className="flex items-center gap-2 font-bold text-[var(--pr-accent-crimson)]">
+              <AlertCircle className="h-5 w-5 shrink-0" aria-hidden="true" />
+              <span>Si è verificato un errore imprevisto</span>
+            </div>
+            <p className="mt-2 text-xs text-[var(--pr-text-muted)]">
+              La schermata corrente ha riscontrato un problema durante il
+              rendering. I tuoi dati salvati non sono stati modificati.
             </p>
-          )}
-          <div className="mt-4 flex flex-wrap gap-2">
-            <button
-              type="button"
-              onClick={this.handleReload}
-              className="pr-btn-primary text-xs"
-            >
-              <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Ricarica</span>
-            </button>
-            <button
-              type="button"
-              onClick={this.handleReturnHome}
-              className="pr-btn-secondary text-xs"
-            >
-              <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Torna alla home</span>
-            </button>
+            {isRepeatedCrash && (
+              <p
+                className="mt-2 rounded-lg border px-3 py-2 text-xs font-medium text-[var(--pr-text)]"
+                style={{
+                  borderColor:
+                    'color-mix(in oklab, var(--pr-accent-gold) 52%, var(--pr-border))',
+                  backgroundColor:
+                    'color-mix(in oklab, var(--pr-accent-gold) 12%, var(--pr-surface))',
+                }}
+              >
+                L’errore si è ripresentato anche dopo il ripristino della vista
+                sicura. Esporta un backup JSON dei tuoi dati prima di
+                ripristinare i dati locali predefiniti.
+              </p>
+            )}
+            {this.state.errorMessage && (
+              <p className="font-mono-num mt-2 rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] px-3 py-2 text-[11px] text-[var(--pr-text-muted)]">
+                {this.state.errorMessage}
+              </p>
+            )}
+            {this.state.backupStatus === 'ok' && (
+              <p className="mt-2 text-xs font-semibold text-[var(--pr-accent-emerald)]">
+                Backup JSON esportato con successo.
+              </p>
+            )}
+            {this.state.backupStatus === 'error' && (
+              <p className="mt-2 text-xs font-semibold text-[var(--pr-accent-crimson)]">
+                Impossibile esportare il backup JSON automaticamente dal
+                browser.
+              </p>
+            )}
+            <div className="mt-4 flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={this.handleReload}
+                className="pr-btn-primary text-xs"
+              >
+                <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Ricarica</span>
+              </button>
+              <button
+                type="button"
+                onClick={this.handleSafeRecover}
+                className="pr-btn-secondary text-xs"
+              >
+                <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Ripristina vista sicura</span>
+              </button>
+              <button
+                type="button"
+                onClick={this.handleExportBackup}
+                className="pr-btn-secondary text-xs"
+              >
+                <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Esporta backup JSON</span>
+              </button>
+              {this.props.onResetDefaults && (
+                <button
+                  type="button"
+                  onClick={this.handleResetDefaults}
+                  className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-bold text-[var(--pr-accent-crimson)] transition-colors hover:bg-[var(--pr-surface-hover)]"
+                  style={{
+                    borderColor:
+                      'color-mix(in oklab, var(--pr-accent-crimson) 48%, var(--pr-border))',
+                    backgroundColor: isRepeatedCrash
+                      ? 'color-mix(in oklab, var(--pr-accent-crimson) 16%, transparent)'
+                      : 'color-mix(in oklab, var(--pr-accent-crimson) 8%, transparent)',
+                  }}
+                >
+                  <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Ripristina dati predefiniti</span>
+                </button>
+              )}
+            </div>
           </div>
         </div>
       );
@@ -745,7 +859,8 @@ function MasterItemRestDialog({
   );
 }
 
-export function App() {
+function AppShell() {
+  const storageWarning = useStorageWarning();
   const storedTab = useGameStore((s) => s.activeTab);
   const uiRole = useGameStore((s) => s.uiRole);
   const setUiRole = useGameStore((s) => s.setUiRole);
@@ -1058,6 +1173,17 @@ export function App() {
         activeMasterRequest.kind === 'switch_pokemon') &&
         activeTab !== 'arena'));
 
+  const handleMainSafeRecover = () => {
+    setManualSkillCheckOpen(false);
+    setManualSkillPrefill(null);
+    setSkillRequestOpen(false);
+    setSkillRequestSnapshot(null);
+    setExtendedDialogOpen(false);
+    setItemRestOpen(false);
+    setPrivacyOpen(false);
+    performSafeUiRecovery();
+  };
+
   return (
     <div className="pr-app-shell flex flex-col overflow-x-clip">
       <a
@@ -1068,6 +1194,51 @@ export function App() {
       </a>
 
       <Navbar data={data} onOpenSkillCheck={handleOpenManualSkillCheck} />
+
+      {storageWarning.active && !storageWarning.dismissed && storageWarning.messageIt && (
+        <div
+          role="status"
+          aria-live="polite"
+          data-testid="storage-warning-banner"
+          className="border-b px-3 py-2 text-xs text-[var(--pr-text)]"
+          style={{
+            borderColor:
+              'color-mix(in oklab, var(--pr-accent-crimson) 48%, var(--pr-border))',
+            backgroundColor:
+              'color-mix(in oklab, var(--pr-accent-crimson) 12%, var(--pr-surface))',
+          }}
+        >
+          <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2">
+            <div className="flex min-w-0 items-start gap-2">
+              <AlertTriangle
+                className="mt-0.5 h-4 w-4 shrink-0 text-[var(--pr-accent-crimson)]"
+                aria-hidden="true"
+              />
+              <span className="font-medium">{storageWarning.messageIt}</span>
+            </div>
+            <div className="flex shrink-0 items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  downloadGameBackupJson();
+                }}
+                className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-2.5 py-1 text-xs font-bold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
+              >
+                <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Esporta backup JSON</span>
+              </button>
+              <button
+                type="button"
+                onClick={dismissStorageWarning}
+                aria-label="Chiudi avviso salvataggio"
+                className="pr-btn-ghost h-8 w-8 shrink-0 p-0"
+              >
+                <X className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {showReopenBanner && activeMasterRequest && (
         <div
@@ -1116,7 +1287,12 @@ export function App() {
         tabIndex={-1}
         className="mx-auto w-full max-w-7xl flex-1 px-3 py-5 sm:px-4 sm:py-6"
       >
-        <AppErrorBoundary onReturnHome={() => setActiveTab('team')}>
+        <AppErrorBoundary
+          scope="main"
+          onSafeRecover={handleMainSafeRecover}
+          onExportBackup={downloadGameBackupJson}
+          onResetDefaults={() => useGameStore.getState().resetToDefaults()}
+        >
         {loading && (
           <div className="flex min-h-[40dvh] flex-col items-center justify-center gap-3 text-[var(--pr-text-muted)]">
             <PokeballIcon
@@ -1221,15 +1397,26 @@ export function App() {
                 }
               >
                 {(() => {
+                  const safeCurrentSuccesses =
+                    typeof activeExtendedCheck.currentSuccesses === 'number' &&
+                    Number.isFinite(activeExtendedCheck.currentSuccesses)
+                      ? activeExtendedCheck.currentSuccesses
+                      : 0;
+                  const safeTargetSuccesses =
+                    typeof activeExtendedCheck.targetSuccesses === 'number' &&
+                    Number.isFinite(activeExtendedCheck.targetSuccesses)
+                      ? Math.max(1, activeExtendedCheck.targetSuccesses)
+                      : 1;
                   const pct = Math.min(
                     100,
-                    Math.round(
-                      (activeExtendedCheck.currentSuccesses /
-                        Math.max(1, activeExtendedCheck.targetSuccesses)) *
-                        100,
-                    ),
+                    Math.round((safeCurrentSuccesses / safeTargetSuccesses) * 100),
                   );
-                  const orderedContribs = [...activeExtendedCheck.contributions].reverse();
+                  const safeContributions = Array.isArray(
+                    activeExtendedCheck.contributions,
+                  )
+                    ? activeExtendedCheck.contributions
+                    : [];
+                  const orderedContribs = [...safeContributions].reverse();
                   const recentContribs = orderedContribs.slice(0, 3);
                   const olderContribs = orderedContribs.slice(3);
                   return (
@@ -1708,6 +1895,31 @@ export function App() {
         </div>
       </footer>
     </div>
+  );
+}
+
+export function App() {
+  const [shellResetKey, setShellResetKey] = useState(0);
+
+  const handleRootSafeRecover = () => {
+    performSafeUiRecovery();
+    setShellResetKey((k) => k + 1);
+  };
+
+  const handleRootResetDefaults = () => {
+    useGameStore.getState().resetToDefaults();
+    setShellResetKey((k) => k + 1);
+  };
+
+  return (
+    <AppErrorBoundary
+      scope="root"
+      onSafeRecover={handleRootSafeRecover}
+      onExportBackup={downloadGameBackupJson}
+      onResetDefaults={handleRootResetDefaults}
+    >
+      <AppShell key={shellResetKey} />
+    </AppErrorBoundary>
   );
 }
 

@@ -1,5 +1,6 @@
 import { create } from 'zustand';
-import { persist } from 'zustand/middleware';
+import { createJSONStorage, persist } from 'zustand/middleware';
+import { safeLocalStorage } from './safeStorage';
 import {
   DEFAULT_SCENE_CLOCK,
   addExtendedCheckContribution,
@@ -96,6 +97,9 @@ import {
   normalizeArenaState,
   normalizeBattlefieldState,
   normalizeCampaignJournalState,
+  normalizeContestState,
+  normalizeExtendedCheckState,
+  normalizeManualNewDayReport,
   normalizeMasterBattleOptions,
   normalizeNpcRoster,
   normalizePcBox,
@@ -2554,10 +2558,10 @@ export const useGameStore = create<GameStoreState>()(
             selectedTeamId: importedTeam[0]?.instanceId ?? null,
             wildRoster: importedWild,
             npcRoster: importedNpc,
-            extendedCheck: parsed.extendedCheck ?? null,
+            extendedCheck: normalizeExtendedCheckState(parsed.extendedCheck),
             campaignJournal: normalizeCampaignJournalState(parsed.campaignJournal),
-            activeContest: parsed.activeContest ?? null,
-            lastNewDayReport: parsed.lastNewDayReport ?? null,
+            activeContest: normalizeContestState(parsed.activeContest),
+            lastNewDayReport: normalizeManualNewDayReport(parsed.lastNewDayReport),
             ...(parsed.mapState !== undefined
               ? { mapState: normalizeRoomMapState(parsed.mapState) }
               : {}),
@@ -2953,6 +2957,7 @@ export const useGameStore = create<GameStoreState>()(
     }),
     {
       name: 'pokerole-3-companion-v1',
+      storage: createJSONStorage(() => safeLocalStorage),
       partialize: selectPersistedState,
       merge: (persisted, current) => {
         const p = (isPlainRecord(persisted) ? persisted : {}) as Partial<GameStoreState>;
@@ -3000,10 +3005,10 @@ export const useGameStore = create<GameStoreState>()(
           box: mergedBox,
           wildRoster: mergedWildRoster,
           npcRoster: mergedNpcRoster,
-          extendedCheck: p.extendedCheck ?? null,
+          extendedCheck: normalizeExtendedCheckState(p.extendedCheck),
           campaignJournal: normalizeCampaignJournalState(p.campaignJournal),
-          activeContest: p.activeContest ?? null,
-          lastNewDayReport: p.lastNewDayReport ?? null,
+          activeContest: normalizeContestState(p.activeContest),
+          lastNewDayReport: normalizeManualNewDayReport(p.lastNewDayReport),
           mapState: p.mapState
             ? normalizeRoomMapState(p.mapState)
             : createDefaultRoomMapState(0),
