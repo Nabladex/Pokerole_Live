@@ -220,6 +220,15 @@ service cloud.firestore {
           && get(/databases/$(database)/documents/rooms/$(roomCode)/players/$(request.resource.data.playerId)).data.authUid == request.auth.uid
           && 'kind' in request.resource.data
           && request.resource.data.kind is string
+          && (
+            !request.resource.data.kind.matches('^map_.*')
+            || request.resource.data.kind in [
+              'map_token_patch',
+              'map_token_upsert',
+              'map_token_remove',
+              'map_ping'
+            ]
+          )
           && request.resource.data.status == 'pending'
           && request.resource.data.createdAt is number;
 

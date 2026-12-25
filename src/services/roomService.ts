@@ -35,6 +35,8 @@ import type {
   ItemData,
   ManualNewDayOptions,
   ManualNewDayReport,
+  MapHotspot,
+  MapToken,
   MasterActionRequest,
   MasterBattleOptions,
   MoveData,
@@ -46,9 +48,11 @@ import type {
   PokemonInstance,
   PokemonSpecies,
   RankId,
+  RoomMapScene,
   RoomMapState,
   SceneClock,
   StatModifiers,
+  TerrainTileKind,
   TurnTrackerState,
   WeatherId,
 } from '../types';
@@ -109,6 +113,24 @@ import {
   applyRemovePcBoxPokemonInRoomDoc,
   applyGiftPokemonInRoomDoc,
   applyGuardedPlayerPingMutation,
+  applyAdvanceMapTurn,
+  applyMapPing,
+  applyMoveMapToken,
+  applyPatchMapScene,
+  applyPatchMapToken,
+  applyRemoveMapHotspot,
+  applyRemoveMapScene,
+  applyRemoveMapToken,
+  applySetActiveMap,
+  applySetFogCells,
+  applySetFogEnabled,
+  applyToggleFogCell,
+  applyToggleTerrainCell,
+  applyUpsertMapHotspot,
+  applyUpsertMapScene,
+  applyUpsertMapToken,
+  assertMasterMapActor,
+  MapAuthorizationError,
   applyMasterMovePlayerPokemonInRoomDoc,
   applyMasterUpdatePlayerPokemonInRoomDoc,
   applyMasterUpdatePlayerTrainerInRoomDoc,
@@ -163,6 +185,9 @@ import {
   type DeployNpcReplacementPayload,
   type GiftPokemonDestination,
   type LiveRoomCampaignSnapshot,
+  type MapMutationActor,
+  type MapSceneMetadataPatch,
+  type MapTokenPatch,
   type MasterMovePlayerPokemonOptions,
   type MasterPlayerPokemonLocation,
   type MasterPlayerPokemonPatch,
@@ -3149,6 +3174,189 @@ export async function saveRoomCampaignJournalTransaction(
   });
 }
 
+export type RoomMapAction =
+  | { kind: 'set_active_map'; mapId: string }
+  | { kind: 'upsert_scene'; scene: RoomMapScene; setActive?: boolean }
+  | { kind: 'patch_scene'; mapId: string; patch: MapSceneMetadataPatch }
+  | { kind: 'remove_scene'; mapId: string }
+  | {
+      kind: 'toggle_terrain_cell';
+      mapId: string;
+      col: number;
+      row: number;
+      terrainKind: TerrainTileKind | null;
+    }
+  | { kind: 'set_fog_enabled'; mapId: string; fogEnabled: boolean }
+  | {
+      kind: 'toggle_fog_cell';
+      mapId: string;
+      col: number;
+      row: number;
+      mode: 'cover' | 'reveal';
+    }
+  | {
+      kind: 'set_fog_cells';
+      mapId: string;
+      fogCells: readonly string[];
+      fogEnabled?: boolean;
+    }
+  | { kind: 'upsert_hotspot'; mapId: string; hotspot: MapHotspot }
+  | { kind: 'remove_hotspot'; mapId: string; hotspotId: string }
+  | { kind: 'advance_turn' }
+  | {
+      kind: 'move_token';
+      mapId: string;
+      tokenId: string;
+      x: number;
+      y: number;
+      snapOverride?: boolean;
+    }
+  | {
+      kind: 'patch_token';
+      mapId: string;
+      tokenId: string;
+      patch: MapTokenPatch;
+    }
+  | { kind: 'upsert_token'; mapId: string; token: MapToken }
+  | { kind: 'remove_token'; mapId: string; tokenId: string }
+  | {
+      kind: 'ping';
+      mapId: string;
+      x: number;
+      y: number;
+      senderName: string;
+      color?: string;
+    };
+
+function isMasterOnlyMapAction(action: RoomMapAction): boolean {
+  switch (action.kind) {
+    case 'set_active_map':
+    case 'upsert_scene':
+    case 'patch_scene':
+    case 'remove_scene':
+    case 'toggle_terrain_cell':
+    case 'set_fog_enabled':
+    case 'toggle_fog_cell':
+    case 'set_fog_cells':
+    case 'upsert_hotspot':
+    case 'remove_hotspot':
+    case 'advance_turn':
+      return true;
+    default:
+      return false;
+  }
+}
+
+export function applyAuthorizedRoomMapAction(
+  prev: RoomMapState,
+  action: RoomMapAction,
+  actor: MapMutationActor,
+  now: number = Date.now(),
+): RoomMapState {
+  switch (action.kind) {
+    case 'set_active_map':
+      return applySetActiveMap(prev, action.mapId, now, actor);
+    case 'upsert_scene':
+      return applyUpsertMapScene(prev, action.scene, {
+        setActive: action.setActive,
+        now,
+        actor,
+      });
+    case 'patch_scene':
+      return applyPatchMapScene(prev, action.mapId, action.patch, now, actor);
+    case 'remove_scene':
+      return applyRemoveMapScene(prev, action.mapId, now, actor);
+    case 'toggle_terrain_cell':
+      return applyToggleTerrainCell(
+        prev,
+        action.mapId,
+        action.col,
+        action.row,
+        action.terrainKind,
+        now,
+        actor,
+      );
+    case 'set_fog_enabled':
+      return applySetFogEnabled(prev, action.mapId, action.fogEnabled, now, actor);
+    case 'toggle_fog_cell':
+      return applyToggleFogCell(
+        prev,
+        action.mapId,
+        action.col,
+        action.row,
+        action.mode,
+        now,
+        actor,
+      );
+    case 'set_fog_cells':
+      return applySetFogCells(
+        prev,
+        action.mapId,
+        action.fogCells,
+        action.fogEnabled,
+        now,
+        actor,
+      );
+    case 'upsert_hotspot':
+      return applyUpsertMapHotspot(prev, action.mapId, action.hotspot, now, actor);
+    case 'remove_hotspot':
+      return applyRemoveMapHotspot(prev, action.mapId, action.hotspotId, now, actor);
+    case 'advance_turn':
+      return applyAdvanceMapTurn(prev, now, actor);
+    case 'move_token':
+      return applyMoveMapToken(
+        prev,
+        action.mapId,
+        action.tokenId,
+        action.x,
+        action.y,
+        { snapOverride: action.snapOverride, now, actor },
+      );
+    case 'patch_token':
+      return applyPatchMapToken(
+        prev,
+        action.mapId,
+        action.tokenId,
+        action.patch,
+        now,
+        actor,
+      );
+    case 'upsert_token':
+      return applyUpsertMapToken(prev, action.mapId, action.token, now, actor);
+    case 'remove_token':
+      return applyRemoveMapToken(prev, action.mapId, action.tokenId, now, actor);
+    case 'ping':
+      return applyGuardedPlayerPingMutation(
+        prev,
+        applyMapPing(
+          prev,
+          action.mapId,
+          action.x,
+          action.y,
+          action.senderName,
+          action.color,
+          now,
+        ),
+      );
+  }
+}
+
+export async function executeRoomMapActionTransaction(
+  roomCode: string,
+  action: RoomMapAction,
+  actor: MapMutationActor,
+): Promise<RoomMapState | null> {
+  if (isMasterOnlyMapAction(action)) {
+    assertMasterMapActor(actor);
+  } else if (actor.role !== 'master' && !actor.playerId) {
+    throw new MapAuthorizationError('Identificativo giocatore mancante.');
+  }
+
+  return mutateRoomMapStateTransaction(roomCode, (prev) =>
+    applyAuthorizedRoomMapAction(prev, action, actor, Date.now()),
+  );
+}
+
 export async function mutateRoomMapStateTransaction(
   roomCode: string,
   mutator: (prev: RoomMapState, doc: RoomDocument) => RoomMapState,
@@ -3771,6 +3979,8 @@ export type RoomIntentStatus = 'pending' | 'applied' | 'rejected';
 
 export type RoomIntentKind =
   | 'map_token_patch'
+  | 'map_token_upsert'
+  | 'map_token_remove'
   | 'map_ping'
   | 'master_request_complete'
   | 'extended_check_contribution'
@@ -4036,6 +4246,98 @@ export async function validateAndApplyRoomIntent(
         );
         if (guardError || !nextState) {
           return reject(guardError ?? 'Impossibile aggiornare il token.');
+        }
+        await updateRoomIntentStatus(roomCode, intent.id, 'applied');
+        return { ok: true };
+      }
+
+      case 'map_token_upsert': {
+        const mapId = typeof payload.mapId === 'string' ? payload.mapId : '';
+        const token =
+          payload.token && typeof payload.token === 'object'
+            ? (payload.token as MapToken)
+            : null;
+        if (!mapId || !token || typeof token.id !== 'string' || !token.id.trim()) {
+          return reject('Payload token mappa non valido.');
+        }
+
+        const currentMapState = normalizeRoomMapState(roomDoc.mapState);
+        const scene = currentMapState.maps.find((m) => m.id === mapId);
+        if (!scene) {
+          return reject('Scena mappa non trovata.');
+        }
+        const existingToken = scene.tokens.find((t) => t.id === token.id);
+        if (existingToken && existingToken.ownerPlayerId !== intent.playerId) {
+          return reject('Token non posseduto dal giocatore.');
+        }
+        if (token.ownerPlayerId !== intent.playerId) {
+          return reject('Puoi aggiungere o modificare solo i tuoi token sulla mappa.');
+        }
+        if (
+          token.kind === 'npc' ||
+          token.kind === 'marker' ||
+          token.affiliation === 'enemy' ||
+          token.affiliation === 'npc'
+        ) {
+          return reject('Azione consentita solo al Master della stanza.');
+        }
+        if (
+          existingToken
+            ? Boolean(token.hiddenFromPlayers) !== Boolean(existingToken.hiddenFromPlayers)
+            : Boolean(token.hiddenFromPlayers)
+        ) {
+          return reject('Solo il Master può modificare la visibilità di un token.');
+        }
+
+        try {
+          const nextState = await executeRoomMapActionTransaction(
+            roomCode,
+            { kind: 'upsert_token', mapId, token },
+            { role: 'player', playerId: intent.playerId },
+          );
+          if (!nextState) {
+            return reject('Impossibile salvare il token sulla mappa.');
+          }
+        } catch (err) {
+          return reject(
+            err instanceof MapAuthorizationError
+              ? err.message
+              : 'Impossibile salvare il token sulla mappa.',
+          );
+        }
+        await updateRoomIntentStatus(roomCode, intent.id, 'applied');
+        return { ok: true };
+      }
+
+      case 'map_token_remove': {
+        const mapId = typeof payload.mapId === 'string' ? payload.mapId : '';
+        const tokenId = typeof payload.tokenId === 'string' ? payload.tokenId : '';
+        if (!mapId || !tokenId) {
+          return reject('Payload rimozione token mappa non valido.');
+        }
+
+        const currentMapState = normalizeRoomMapState(roomDoc.mapState);
+        const scene = currentMapState.maps.find((m) => m.id === mapId);
+        const existingToken = scene?.tokens.find((t) => t.id === tokenId);
+        if (!existingToken || existingToken.ownerPlayerId !== intent.playerId) {
+          return reject('Puoi rimuovere solo i tuoi token sulla mappa.');
+        }
+
+        try {
+          const nextState = await executeRoomMapActionTransaction(
+            roomCode,
+            { kind: 'remove_token', mapId, tokenId },
+            { role: 'player', playerId: intent.playerId },
+          );
+          if (!nextState) {
+            return reject('Impossibile rimuovere il token.');
+          }
+        } catch (err) {
+          return reject(
+            err instanceof MapAuthorizationError
+              ? err.message
+              : 'Impossibile rimuovere il token.',
+          );
         }
         await updateRoomIntentStatus(roomCode, intent.id, 'applied');
         return { ok: true };

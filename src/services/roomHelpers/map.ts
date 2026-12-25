@@ -666,11 +666,56 @@ function updateSceneInState(
   return { ...state, maps, updatedAt: now };
 }
 
+export interface MapMutationActor {
+  role: 'master' | 'player';
+  playerId?: string | null;
+}
+
+export class MapAuthorizationError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'MapAuthorizationError';
+  }
+}
+
+export function assertMasterMapActor(actor?: MapMutationActor): void {
+  if (!actor) return;
+  if (actor.role !== 'master') {
+    throw new MapAuthorizationError(
+      'Azione consentita solo al Master della stanza.',
+    );
+  }
+}
+
+export function assertTokenOwnershipActor(
+  actor: MapMutationActor | undefined,
+  ownerPlayerId: string | null | undefined,
+  actionMessage = 'Puoi modificare solo i tuoi token sulla mappa.',
+): void {
+  if (!actor || actor.role === 'master') return;
+  if (!actor.playerId || !ownerPlayerId || ownerPlayerId !== actor.playerId) {
+    throw new MapAuthorizationError(actionMessage);
+  }
+}
+
+function isMasterOnlyToken(token: Pick<MapToken, 'kind' | 'affiliation' | 'ownerPlayerId' | 'hiddenFromPlayers'>): boolean {
+  return (
+    token.kind === 'npc' ||
+    token.kind === 'marker' ||
+    token.affiliation === 'enemy' ||
+    token.affiliation === 'npc' ||
+    !token.ownerPlayerId ||
+    Boolean(token.hiddenFromPlayers)
+  );
+}
+
 export function applySetActiveMap(
   state: RoomMapState,
   mapId: string,
   now: number = Date.now(),
+  actor?: MapMutationActor,
 ): RoomMapState {
+  assertMasterMapActor(actor);
   if (!state.maps.some((m) => m.id === mapId)) return state;
   return {
     ...state,
@@ -696,7 +741,9 @@ export function applyPatchMapScene(
     | MapSceneMetadataPatch
     | ((scene: RoomMapScene) => MapSceneMetadataPatch),
   now: number = Date.now(),
+  actor?: MapMutationActor,
 ): RoomMapState {
+  assertMasterMapActor(actor);
   return updateSceneInState(
     state,
     mapId,
@@ -743,8 +790,9 @@ export function applyPatchMapScene(
 export function applyUpsertMapScene(
   state: RoomMapState,
   scene: RoomMapScene,
-  options?: { setActive?: boolean; now?: number },
+  options?: { setActive?: boolean; now?: number; actor?: MapMutationActor },
 ): RoomMapState {
+  assertMasterMapActor(options?.actor);
   const now = options?.now ?? Date.now();
   const { imageUrl: rawImageUrl, ...sceneRest } = scene;
   const sanitizedImageUrl = sanitizeImageUrl(rawImageUrl, {
@@ -772,7 +820,9 @@ export function applyRemoveMapScene(
   state: RoomMapState,
   mapId: string,
   now: number = Date.now(),
+  actor?: MapMutationActor,
 ): RoomMapState {
+  assertMasterMapActor(actor);
   if (state.maps.length <= 1) return state;
   const maps = state.maps.filter((m) => m.id !== mapId);
   if (maps.length === state.maps.length) return state;
@@ -794,8 +844,17 @@ export function applyMoveMapToken(
   tokenId: string,
   x: number,
   y: number,
-  options?: { snapOverride?: boolean; now?: number },
+  options?: { snapOverride?: boolean; now?: number; actor?: MapMutationActor },
 ): RoomMapState {
+  if (options?.actor && options.actor.role !== 'master') {
+    const targetScene = state.maps.find((m) => m.id === mapId);
+    const existingToken = targetScene?.tokens.find((t) => t.id === tokenId);
+    assertTokenOwnershipActor(
+      options.actor,
+      existingToken?.ownerPlayerId,
+      'Puoi spostare solo i tuoi token sulla mappa.',
+    );
+  }
   return updateSceneInState(
     state,
     mapId,
@@ -823,9 +882,18 @@ export function applyPatchMapToken(
     | MapTokenPatch
     | ((token: MapToken, scene: RoomMapScene) => MapTokenPatch),
   now: number = Date.now(),
+  actor?: MapMutationActor,
 ): RoomMapState {
   const targetScene = state.maps.find((m) => m.id === mapId);
-  if (!targetScene || !targetScene.tokens.some((t) => t.id === tokenId)) {
+  const existingToken = targetScene?.tokens.find((t) => t.id === tokenId);
+  if (actor && actor.role !== 'master') {
+    assertTokenOwnershipActor(
+      actor,
+      existingToken?.ownerPlayerId,
+      'Puoi modificare solo i tuoi token sulla mappa.',
+    );
+  }
+  if (!targetScene || !existingToken) {
     return state;
   }
   return updateSceneInState(
@@ -839,6 +907,24 @@ export function applyPatchMapToken(
           typeof patchOrUpdater === 'function'
             ? patchOrUpdater(t, scene)
             : patchOrUpdater;
+        if (actor && actor.role !== 'master') {
+          if (
+            Object.prototype.hasOwnProperty.call(patch, 'ownerPlayerId') &&
+            patch.ownerPlayerId !== actor.playerId
+          ) {
+            throw new MapAuthorizationError(
+              'Non puoi cambiare il proprietario del token.',
+            );
+          }
+          if (
+            Object.prototype.hasOwnProperty.call(patch, 'hiddenFromPlayers') &&
+            Boolean(patch.hiddenFromPlayers) !== Boolean(t.hiddenFromPlayers)
+          ) {
+            throw new MapAuthorizationError(
+              'Solo il Master può modificare la visibilità di un token.',
+            );
+          }
+        }
         const merged: MapToken = { ...t, ...patch, id: t.id };
         if (Object.prototype.hasOwnProperty.call(patch, 'customImageUrl')) {
           const sanitizedCustomImageUrl = sanitizeImageUrl(
@@ -877,7 +963,40 @@ export function applyUpsertMapToken(
   mapId: string,
   token: MapToken,
   now: number = Date.now(),
+  actor?: MapMutationActor,
 ): RoomMapState {
+  if (actor && actor.role !== 'master') {
+    const targetScene = state.maps.find((m) => m.id === mapId);
+    const existingToken = targetScene?.tokens.find((t) => t.id === token.id);
+    if (existingToken) {
+      assertTokenOwnershipActor(
+        actor,
+        existingToken.ownerPlayerId,
+        'Puoi modificare solo i tuoi token sulla mappa.',
+      );
+      assertTokenOwnershipActor(
+        actor,
+        token.ownerPlayerId,
+        'Non puoi cambiare il proprietario del token.',
+      );
+      if (Boolean(token.hiddenFromPlayers) !== Boolean(existingToken.hiddenFromPlayers)) {
+        throw new MapAuthorizationError(
+          'Solo il Master può modificare la visibilità di un token.',
+        );
+      }
+    } else {
+      if (isMasterOnlyToken(token)) {
+        throw new MapAuthorizationError(
+          'Azione consentita solo al Master della stanza.',
+        );
+      }
+      assertTokenOwnershipActor(
+        actor,
+        token.ownerPlayerId,
+        'Puoi aggiungere solo i tuoi token sulla mappa.',
+      );
+    }
+  }
   return updateSceneInState(
     state,
     mapId,
@@ -914,7 +1033,17 @@ export function applyRemoveMapToken(
   mapId: string,
   tokenId: string,
   now: number = Date.now(),
+  actor?: MapMutationActor,
 ): RoomMapState {
+  if (actor && actor.role !== 'master') {
+    const targetScene = state.maps.find((m) => m.id === mapId);
+    const existingToken = targetScene?.tokens.find((t) => t.id === tokenId);
+    assertTokenOwnershipActor(
+      actor,
+      existingToken?.ownerPlayerId,
+      'Puoi rimuovere solo i tuoi token sulla mappa.',
+    );
+  }
   const next = updateSceneInState(
     state,
     mapId,
@@ -935,7 +1064,9 @@ export function applyUpsertMapHotspot(
   mapId: string,
   hotspot: MapHotspot,
   now: number = Date.now(),
+  actor?: MapMutationActor,
 ): RoomMapState {
+  assertMasterMapActor(actor);
   return updateSceneInState(
     state,
     mapId,
@@ -962,7 +1093,9 @@ export function applyRemoveMapHotspot(
   mapId: string,
   hotspotId: string,
   now: number = Date.now(),
+  actor?: MapMutationActor,
 ): RoomMapState {
+  assertMasterMapActor(actor);
   return updateSceneInState(
     state,
     mapId,
@@ -981,7 +1114,9 @@ export function applyToggleTerrainCell(
   row: number,
   terrainKind: TerrainTileKind | null,
   now: number = Date.now(),
+  actor?: MapMutationActor,
 ): RoomMapState {
+  assertMasterMapActor(actor);
   return updateSceneInState(
     state,
     mapId,
@@ -1006,7 +1141,9 @@ export function applyToggleFogCell(
   row: number,
   mode: 'cover' | 'reveal',
   now: number = Date.now(),
+  actor?: MapMutationActor,
 ): RoomMapState {
+  assertMasterMapActor(actor);
   return updateSceneInState(
     state,
     mapId,
@@ -1033,7 +1170,9 @@ export function applySetFogEnabled(
   mapId: string,
   fogEnabled: boolean,
   now: number = Date.now(),
+  actor?: MapMutationActor,
 ): RoomMapState {
+  assertMasterMapActor(actor);
   return updateSceneInState(
     state,
     mapId,
@@ -1051,7 +1190,9 @@ export function applySetFogCells(
   fogCells: readonly string[],
   fogEnabled?: boolean,
   now: number = Date.now(),
+  actor?: MapMutationActor,
 ): RoomMapState {
+  assertMasterMapActor(actor);
   return updateSceneInState(
     state,
     mapId,
@@ -1077,7 +1218,9 @@ export function getSortedInitiativeTokens(
 export function applyAdvanceMapTurn(
   state: RoomMapState,
   now: number = Date.now(),
+  actor?: MapMutationActor,
 ): RoomMapState {
+  assertMasterMapActor(actor);
   const activeScene =
     state.maps.find((m) => m.id === state.activeMapId) ?? state.maps[0];
   const sorted = getSortedInitiativeTokens(activeScene);

@@ -53,6 +53,7 @@ import {
   buildFreshRoomDocument,
   buildPlayerSyncSubcollectionFields,
   createLiveRoom,
+  executeRoomMapActionTransaction,
   joinLiveRoom,
   migrateLegacyRoomPlayersToSubcollection,
   submitRoomIntent,
@@ -61,6 +62,7 @@ import {
   validateAndApplyRoomIntent,
   type RoomIntentDocument,
 } from './roomService';
+import { MapAuthorizationError } from './roomHelpers';
 
 function makePokemon(instanceId: string, nickname: string): PokemonInstance {
   return {
@@ -722,6 +724,119 @@ describe('Player subcollection isolation & mediated room intents', () => {
     );
     expect(transferRes.ok).toBe(true);
     expect(intentStatusUpdates.at(-1)?.status).toBe('applied');
+  });
+
+  it('executeRoomMapActionTransaction enforces actor role/ownership and validateAndApplyRoomIntent handles map_token_upsert and map_token_remove', async () => {
+    const room = makeRoom();
+    const txUpdate = vi.fn();
+    firestoreMocks.runTransaction.mockImplementation(async (_db, cb) =>
+      cb({
+        get: async (ref: { path: string }) => {
+          if (ref.path === 'rooms/SUBC-1001') {
+            return { exists: () => true, data: () => structuredClone(room) };
+          }
+          return { exists: () => false, data: () => undefined };
+        },
+        update: txUpdate,
+        set: vi.fn(),
+      }),
+    );
+    const intentStatusUpdates: Array<Record<string, unknown>> = [];
+    firestoreMocks.updateDoc.mockImplementation(
+      async (_ref: unknown, fields: Record<string, unknown>) => {
+        intentStatusUpdates.push(fields);
+      },
+    );
+
+    // Non-Master cannot clear fog via executeRoomMapActionTransaction (0 Firestore writes)
+    await expect(
+      executeRoomMapActionTransaction(
+        'SUBC-1001',
+        { kind: 'set_fog_cells', mapId: 'map-1', fogCells: [], fogEnabled: false },
+        { role: 'player', playerId: 'player-2' },
+      ),
+    ).rejects.toThrow(MapAuthorizationError);
+    expect(txUpdate).not.toHaveBeenCalled();
+
+    // Non-Master player-2 cannot delete player-1's token (0 Firestore writes)
+    await expect(
+      executeRoomMapActionTransaction(
+        'SUBC-1001',
+        { kind: 'remove_token', mapId: 'map-1', tokenId: 'tok-p1' },
+        { role: 'player', playerId: 'player-2' },
+      ),
+    ).rejects.toThrow(MapAuthorizationError);
+    expect(txUpdate).not.toHaveBeenCalled();
+
+    // Forged map_token_remove intent by player-2 for player-1's token is rejected
+    const forgedRemove = await validateAndApplyRoomIntent(
+      'SUBC-1001',
+      {
+        id: 'bad-rm-1',
+        kind: 'map_token_remove',
+        playerId: 'player-2',
+        authUid: 'uid-player-2',
+        status: 'pending',
+        createdAt: 2010,
+        payload: { mapId: 'map-1', tokenId: 'tok-p1' },
+      },
+      structuredClone(room),
+    );
+    expect(forgedRemove.ok).toBe(false);
+    expect(txUpdate).not.toHaveBeenCalled();
+
+    // Valid map_token_upsert intent by player-1 for own new token succeeds
+    const ownUpsert = await validateAndApplyRoomIntent(
+      'SUBC-1001',
+      {
+        id: 'ok-upsert-1',
+        kind: 'map_token_upsert',
+        playerId: 'player-1',
+        authUid: 'uid-player-1',
+        status: 'pending',
+        createdAt: 2011,
+        payload: {
+          mapId: 'map-1',
+          token: {
+            id: 'tok-p1-new',
+            kind: 'pokemon',
+            name: 'Charizard',
+            affiliation: 'ally',
+            ownerPlayerId: 'player-1',
+            x: 25,
+            y: 35,
+            size: 1,
+            currentHp: 8,
+            maxHp: 8,
+            movementCells: 4,
+            initiative: 12,
+            statuses: [],
+          },
+        },
+      },
+      structuredClone(room),
+    );
+    expect(ownUpsert.ok).toBe(true);
+    expect(intentStatusUpdates.at(-1)?.status).toBe('applied');
+    expect(txUpdate).toHaveBeenCalledTimes(1);
+
+    // Valid map_token_remove intent by player-1 for own token succeeds
+    const ownRemove = await validateAndApplyRoomIntent(
+      'SUBC-1001',
+      {
+        id: 'ok-rm-1',
+        kind: 'map_token_remove',
+        playerId: 'player-1',
+        authUid: 'uid-player-1',
+        status: 'pending',
+        createdAt: 2012,
+        payload: { mapId: 'map-1', tokenId: 'tok-p1' },
+      },
+      structuredClone(room),
+    );
+    expect(ownRemove.ok).toBe(true);
+    expect(intentStatusUpdates.at(-1)?.status).toBe('applied');
+    expect(txUpdate).toHaveBeenCalledTimes(2);
   });
 
   it('firestore.rules strictly isolates root updates to Master and guards players/intents subcollections', () => {

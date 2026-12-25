@@ -45,7 +45,9 @@ import {
   resolveActiveTurnDisplay,
   shouldMaskMapTokenDetails,
   snapPercentToGrid,
+  MapAuthorizationError,
   validateAndApplyPlayerTokenMutation,
+  type MapMutationActor,
   type RoomDocument,
 } from './index';
 import { resolveTokenLiveSheet } from '../../components/map/tokenSheetResolver';
@@ -1246,5 +1248,137 @@ describe('roomHelpers/map', () => {
       ],
     });
     expect(sorted.map((t) => t.id)).toEqual(['t2', 't1', 't3']);
+  });
+
+  it('enforces actor role and token ownership across map mutation helpers', () => {
+    const state = createDefaultRoomMapState(1000);
+    const mapId = state.activeMapId;
+    const scene = state.maps.find((m) => m.id === mapId)!;
+    scene.fogEnabled = true;
+    scene.fogCells = ['0,0', '0,1', '1,0'];
+    scene.tokens = [
+      {
+        id: 'tok-alice',
+        kind: 'pokemon',
+        name: 'Eevee',
+        affiliation: 'ally',
+        ownerPlayerId: 'player-alice',
+        x: 20,
+        y: 20,
+        size: 1,
+        currentHp: 6,
+        maxHp: 6,
+        movementCells: 4,
+        initiative: 10,
+        statuses: [],
+      },
+      {
+        id: 'tok-bob',
+        kind: 'pokemon',
+        name: 'Pikachu',
+        affiliation: 'ally',
+        ownerPlayerId: 'player-bob',
+        x: 30,
+        y: 30,
+        size: 1,
+        currentHp: 6,
+        maxHp: 6,
+        movementCells: 4,
+        initiative: 12,
+        statuses: [],
+      },
+    ];
+
+    const bobActor: MapMutationActor = { role: 'player', playerId: 'player-bob' };
+    const masterActor: MapMutationActor = { role: 'master', playerId: 'master-1' };
+
+    // Master-only helpers throw MapAuthorizationError for player actor
+    expect(() => applySetFogCells(state, mapId, [], false, 2000, bobActor)).toThrow(
+      MapAuthorizationError,
+    );
+    expect(() => applySetFogEnabled(state, mapId, false, 2000, bobActor)).toThrow(
+      MapAuthorizationError,
+    );
+    expect(() => applyToggleFogCell(state, mapId, 0, 0, 'reveal', 2000, bobActor)).toThrow(
+      MapAuthorizationError,
+    );
+    expect(() =>
+      applyToggleTerrainCell(state, mapId, 1, 1, 'water', 2000, bobActor),
+    ).toThrow(MapAuthorizationError);
+    expect(() => applySetActiveMap(state, mapId, 2000, bobActor)).toThrow(
+      MapAuthorizationError,
+    );
+    expect(() => applyRemoveMapScene(state, mapId, 2000, bobActor)).toThrow(
+      MapAuthorizationError,
+    );
+    expect(() => applyAdvanceMapTurn(state, 2000, bobActor)).toThrow(
+      MapAuthorizationError,
+    );
+    expect(() =>
+      applyUpsertMapHotspot(
+        state,
+        mapId,
+        { id: 'hs-1', kind: 'info', label: 'Info', x: 10, y: 10 },
+        2000,
+        bobActor,
+      ),
+    ).toThrow(MapAuthorizationError);
+    expect(() => applyRemoveMapHotspot(state, mapId, 'hs-1', 2000, bobActor)).toThrow(
+      MapAuthorizationError,
+    );
+
+    // Player actor cannot move, patch, or remove another player's token
+    expect(() =>
+      applyMoveMapToken(state, mapId, 'tok-alice', 80, 80, { actor: bobActor }),
+    ).toThrow(MapAuthorizationError);
+    expect(() =>
+      applyPatchMapToken(state, mapId, 'tok-alice', { currentHp: 1 }, 2000, bobActor),
+    ).toThrow(MapAuthorizationError);
+    expect(() =>
+      applyRemoveMapToken(state, mapId, 'tok-alice', 2000, bobActor),
+    ).toThrow(MapAuthorizationError);
+
+    // Player actor CAN move, patch, and remove own token
+    const moved = applyMoveMapToken(state, mapId, 'tok-bob', 45, 55, {
+      snapOverride: false,
+      actor: bobActor,
+    });
+    expect(
+      moved.maps.find((m) => m.id === mapId)?.tokens.find((t) => t.id === 'tok-bob'),
+    ).toMatchObject({ x: 45, y: 55 });
+
+    const patched = applyPatchMapToken(
+      moved,
+      mapId,
+      'tok-bob',
+      { currentHp: 4 },
+      2001,
+      bobActor,
+    );
+    expect(
+      patched.maps.find((m) => m.id === mapId)?.tokens.find((t) => t.id === 'tok-bob')
+        ?.currentHp,
+    ).toBe(4);
+
+    const removed = applyRemoveMapToken(patched, mapId, 'tok-bob', 2002, bobActor);
+    expect(
+      removed.maps.find((m) => m.id === mapId)?.tokens.some((t) => t.id === 'tok-bob'),
+    ).toBe(false);
+
+    // Master actor can clear fog and remove any token
+    const cleared = applySetFogCells(state, mapId, [], false, 2003, masterActor);
+    expect(cleared.maps.find((m) => m.id === mapId)?.fogCells).toEqual([]);
+    const masterRemoved = applyRemoveMapToken(
+      cleared,
+      mapId,
+      'tok-alice',
+      2004,
+      masterActor,
+    );
+    expect(
+      masterRemoved.maps
+        .find((m) => m.id === mapId)
+        ?.tokens.some((t) => t.id === 'tok-alice'),
+    ).toBe(false);
   });
 });
