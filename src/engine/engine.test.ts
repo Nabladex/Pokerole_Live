@@ -23435,6 +23435,244 @@ describe('Fixed damage modifiers (Ira di Drago / Sonicboom), Falsofinale 1-HP fl
     expect(darkRoll.breakdown.immune).toBe(true);
     expect(darkRoll.finalDamage).toBe(0);
   });
+
+  it('supports per-success Pain resistance (1..3 PV), clamping, immune checks, and legacy ignorePainWithWill in skill checks', () => {
+    const trainerAt1Hp = normalizeTrainer({
+      name: 'Ash',
+      rank: 'starter',
+      vitality: 2, // Max HP 6
+      insight: 4,
+      currentHp: 1, // -3 Pain Penalty
+      skills: { alert: 2 },
+    });
+    const allSixRng = () => 0.99; // every die rolls 6 (success)
+
+    // Baseline at 1 PS: -3 Pain Penalty
+    const trBase = rollTrainerSkillCheck(
+      { trainer: trainerAt1Hp, attribute: 'insight', skill: 'alert' },
+      allSixRng,
+    );
+    expect(trBase.painPenalty).toBe(3);
+    expect(trBase.netSuccesses).toBe(trBase.dicePool - 3);
+
+    // Partial ignore: 1 PV leaves -2, 2 PV leaves -1
+    const trIgnore1 = rollTrainerSkillCheck(
+      {
+        trainer: trainerAt1Hp,
+        attribute: 'insight',
+        skill: 'alert',
+        ignoredPainSuccesses: 1,
+      },
+      allSixRng,
+    );
+    expect(trIgnore1.painPenalty).toBe(2);
+    expect(trIgnore1.netSuccesses).toBe(trIgnore1.dicePool - 2);
+
+    const trIgnore2 = rollTrainerSkillCheck(
+      {
+        trainer: trainerAt1Hp,
+        attribute: 'insight',
+        skill: 'alert',
+        ignoredPainSuccesses: 2,
+      },
+      allSixRng,
+    );
+    expect(trIgnore2.painPenalty).toBe(1);
+    expect(trIgnore2.netSuccesses).toBe(trIgnore2.dicePool - 1);
+
+    // Full ignore: 3 PV clears all -3 Pain Penalty
+    const trIgnore3 = rollTrainerSkillCheck(
+      {
+        trainer: trainerAt1Hp,
+        attribute: 'insight',
+        skill: 'alert',
+        ignoredPainSuccesses: 3,
+      },
+      allSixRng,
+    );
+    expect(trIgnore3.painPenalty).toBe(0);
+    expect(trIgnore3.netSuccesses).toBe(trIgnore3.dicePool);
+
+    // Clamping: >3 clamps to 3, <0 clamps to 0, non-integers floor
+    const trClampedHigh = rollTrainerSkillCheck(
+      {
+        trainer: trainerAt1Hp,
+        attribute: 'insight',
+        skill: 'alert',
+        ignoredPainSuccesses: 99,
+      },
+      allSixRng,
+    );
+    expect(trClampedHigh.painPenalty).toBe(0);
+
+    const trClampedLow = rollTrainerSkillCheck(
+      {
+        trainer: trainerAt1Hp,
+        attribute: 'insight',
+        skill: 'alert',
+        ignoredPainSuccesses: -4,
+      },
+      allSixRng,
+    );
+    expect(trClampedLow.painPenalty).toBe(3);
+
+    const trFloored = rollTrainerSkillCheck(
+      {
+        trainer: trainerAt1Hp,
+        attribute: 'insight',
+        skill: 'alert',
+        ignoredPainSuccesses: 1.9,
+      },
+      allSixRng,
+    );
+    expect(trFloored.painPenalty).toBe(2);
+
+    // Immune attributes: vitality and will always have 0 painPenalty
+    const trVitality = rollTrainerSkillCheck(
+      { trainer: trainerAt1Hp, attribute: 'vitality' },
+      allSixRng,
+    );
+    const trWill = rollTrainerSkillCheck(
+      { trainer: trainerAt1Hp, attribute: 'will' },
+      allSixRng,
+    );
+    expect(trVitality.painPenalty).toBe(0);
+    expect(trWill.painPenalty).toBe(0);
+
+    // Backward compatibility: ignorePainWithWill: true zeros full Pain Penalty
+    const trLegacy = rollTrainerSkillCheck(
+      {
+        trainer: trainerAt1Hp,
+        attribute: 'insight',
+        skill: 'alert',
+        ignorePainWithWill: true,
+      },
+      allSixRng,
+    );
+    expect(trLegacy.painPenalty).toBe(0);
+
+    // Pokémon at 1 PS (-3 Pain Penalty)
+    const pika = createPokemonFromSpecies(
+      speciesMap.pikachu,
+      'rookie',
+      movesMap,
+    );
+    pika.attributes.vitality = 2; // Max HP 5
+    pika.attributes.dexterity = 4;
+    pika.skills.athletic = 2;
+    pika.currentHp = 1; // -3 Pain Penalty
+
+    const pkBase = rollPokemonSkillCheck(
+      {
+        pokemon: pika,
+        species: speciesMap.pikachu,
+        defenseMode: 'videogame',
+        attribute: 'dexterity',
+        skill: 'athletic',
+      },
+      allSixRng,
+    );
+    expect(pkBase.painPenalty).toBe(3);
+
+    const pkIgnore1 = rollPokemonSkillCheck(
+      {
+        pokemon: pika,
+        species: speciesMap.pikachu,
+        defenseMode: 'videogame',
+        attribute: 'dexterity',
+        skill: 'athletic',
+        ignoredPainSuccesses: 1,
+      },
+      allSixRng,
+    );
+    expect(pkIgnore1.painPenalty).toBe(2);
+
+    const pkIgnore2 = rollPokemonSkillCheck(
+      {
+        pokemon: pika,
+        species: speciesMap.pikachu,
+        defenseMode: 'videogame',
+        attribute: 'dexterity',
+        skill: 'athletic',
+        ignoredPainSuccesses: 2,
+      },
+      allSixRng,
+    );
+    expect(pkIgnore2.painPenalty).toBe(1);
+
+    const pkIgnore3 = rollPokemonSkillCheck(
+      {
+        pokemon: pika,
+        species: speciesMap.pikachu,
+        defenseMode: 'videogame',
+        attribute: 'dexterity',
+        skill: 'athletic',
+        ignoredPainSuccesses: 3,
+      },
+      allSixRng,
+    );
+    expect(pkIgnore3.painPenalty).toBe(0);
+
+    const pkClampedHigh = rollPokemonSkillCheck(
+      {
+        pokemon: pika,
+        species: speciesMap.pikachu,
+        defenseMode: 'videogame',
+        attribute: 'dexterity',
+        skill: 'athletic',
+        ignoredPainSuccesses: 5,
+      },
+      allSixRng,
+    );
+    expect(pkClampedHigh.painPenalty).toBe(0);
+
+    const pkClampedLow = rollPokemonSkillCheck(
+      {
+        pokemon: pika,
+        species: speciesMap.pikachu,
+        defenseMode: 'videogame',
+        attribute: 'dexterity',
+        skill: 'athletic',
+        ignoredPainSuccesses: -2,
+      },
+      allSixRng,
+    );
+    expect(pkClampedLow.painPenalty).toBe(3);
+
+    const pkVitality = rollPokemonSkillCheck(
+      {
+        pokemon: pika,
+        species: speciesMap.pikachu,
+        defenseMode: 'videogame',
+        attribute: 'vitality',
+      },
+      allSixRng,
+    );
+    const pkWill = rollPokemonSkillCheck(
+      {
+        pokemon: pika,
+        species: speciesMap.pikachu,
+        defenseMode: 'videogame',
+        attribute: 'will',
+      },
+      allSixRng,
+    );
+    expect(pkVitality.painPenalty).toBe(0);
+    expect(pkWill.painPenalty).toBe(0);
+
+    const pkLegacy = rollPokemonSkillCheck(
+      {
+        pokemon: pika,
+        species: speciesMap.pikachu,
+        defenseMode: 'videogame',
+        attribute: 'dexterity',
+        skill: 'athletic',
+        ignorePainWithWill: true,
+      },
+      allSixRng,
+    );
+    expect(pkLegacy.painPenalty).toBe(0);
+  });
 });
 
 
