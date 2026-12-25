@@ -24196,6 +24196,200 @@ describe('Corebook v3.0 out-of-combat recovery alignment (Medicine Acume, heal l
   });
 });
 
+describe('Transformation form WeakMap index & lookup performance', () => {
+  it('preserves Mega form order from pokedex.json and returns empty Gigamax results', () => {
+    const allSpecies = pokedexData as PokemonSpecies[];
+    const charizard = speciesMap.charizard;
+
+    const expectedMegaIds = allSpecies
+      .filter(
+        (entry) =>
+          entry.dexNumber === charizard.dexNumber &&
+          (entry.id.startsWith('mega-') || entry.id.includes('-mega')),
+      )
+      .map((entry) => entry.id);
+
+    expect(expectedMegaIds.length).toBeGreaterThanOrEqual(2);
+    expect(
+      getMegaFormsForSpecies(charizard, allSpecies).map((entry) => entry.id),
+    ).toEqual(expectedMegaIds);
+
+    // Pokedex currently has 0 Gigamax forms; lookup should return []
+    expect(getGigamaxFormsForSpecies(charizard, allSpecies)).toEqual([]);
+  });
+
+  it('reuses WeakMap index across repeated calls and returns isolated shallow copies', () => {
+    const charizard = speciesMap.charizard;
+    const megaX: PokemonSpecies = {
+      ...charizard,
+      id: 'mega-charizard-x',
+      name: 'Mega Charizard X',
+    };
+    const megaY: PokemonSpecies = {
+      ...charizard,
+      id: 'charizard-mega-y',
+      name: 'Mega Charizard Y',
+    };
+    const gmax: PokemonSpecies = {
+      ...charizard,
+      id: 'charizard-gmax',
+      name: 'Charizard Gigamax',
+    };
+
+    let dexReadCount = 0;
+    const trackedDex: PokemonSpecies[] = [
+      charizard,
+      new Proxy(megaX, {
+        get(target, prop, receiver) {
+          if (prop === 'dexNumber') dexReadCount += 1;
+          return Reflect.get(target, prop, receiver);
+        },
+      }),
+      megaY,
+      gmax,
+      speciesMap.pikachu,
+    ];
+
+    const firstMega = getMegaFormsForSpecies(charizard, trackedDex);
+    expect(firstMega.map((s) => s.id)).toEqual([
+      'mega-charizard-x',
+      'charizard-mega-y',
+    ]);
+    expect(dexReadCount).toBe(1);
+
+    // Mutating the returned array must not corrupt the cached WeakMap bucket
+    firstMega.pop();
+    firstMega.push(speciesMap.pikachu);
+
+    const secondMega = getMegaFormsForSpecies(charizard, trackedDex);
+    expect(secondMega.map((s) => s.id)).toEqual([
+      'mega-charizard-x',
+      'charizard-mega-y',
+    ]);
+    expect(secondMega).not.toBe(firstMega);
+
+    const firstGmax = getGigamaxFormsForSpecies(charizard, trackedDex);
+    expect(firstGmax.map((s) => s.id)).toEqual(['charizard-gmax']);
+    firstGmax.length = 0;
+    expect(
+      getGigamaxFormsForSpecies(charizard, trackedDex).map((s) => s.id),
+    ).toEqual(['charizard-gmax']);
+
+    // WeakMap hit: building the index only scanned trackedDex once
+    expect(dexReadCount).toBe(1);
+  });
+
+  it('short-circuits Mega/Gigamax lookups in getAvailableTransformations and filters known moves via Set', () => {
+    const charizard = speciesMap.charizard;
+    const trainer = normalizeTrainer({
+      megaCharges: 10,
+      inventory: {
+        pietrachiave: 1,
+        'cerchio-z': 1,
+        'polsino-dynamax': 1,
+      },
+    });
+    const mon = createPokemonFromSpecies(charizard, 'standard', movesMap);
+    mon.heldItem = 'pirium-z';
+    mon.canGigamax = true;
+    const fireMove = (movesData as MoveData[]).find((m) => m.type === 'Fire');
+    expect(fireMove).toBeDefined();
+    mon.knownMoveIds = fireMove ? [fireMove.id] : [];
+
+    let arrayScanned = false;
+    const throwingDex: PokemonSpecies[] = [
+      new Proxy(charizard, {
+        get(target, prop, receiver) {
+          if (prop === 'id' || prop === 'dexNumber') {
+            arrayScanned = true;
+          }
+          return Reflect.get(target, prop, receiver);
+        },
+      }),
+    ];
+
+    const res = getAvailableTransformations(
+      trainer,
+      mon,
+      charizard,
+      movesData as MoveData[],
+      {
+        allSpecies: throwingDex,
+        hasMegaForm: true,
+        hasGigamaxForm: true,
+        dynamaxSpotActive: true,
+      },
+    );
+
+    expect(arrayScanned).toBe(false);
+    expect(res.mega.hasMegaForm).toBe(true);
+    expect(res.dynamax.isGigamax).toBe(true);
+    expect(res.zMove.available).toBe(true);
+    expect(res.zMove.compatibleZMoveIds).toEqual(mon.knownMoveIds);
+  });
+
+  it('demonstrates speedup over linear scanning on pokedex.json (10-scan combat render pattern)', () => {
+    const allSpecies = pokedexData as PokemonSpecies[];
+    const sampleSpecies = [
+      speciesMap.charizard,
+      speciesMap.venusaur,
+      speciesMap.blastoise,
+      speciesMap.pikachu,
+      speciesMap.gengar,
+    ];
+
+    // Warm up the WeakMap index on allSpecies
+    getMegaFormsForSpecies(sampleSpecies[0], allSpecies);
+
+    const linearMega = (sp: PokemonSpecies, list: PokemonSpecies[]) =>
+      list.filter(
+        (entry) =>
+          entry.dexNumber === sp.dexNumber &&
+          (entry.id.startsWith('mega-') || entry.id.includes('-mega')),
+      );
+    const linearGmax = (sp: PokemonSpecies, list: PokemonSpecies[]) =>
+      list.filter(
+        (entry) =>
+          entry.dexNumber === sp.dexNumber &&
+          (entry.id.includes('gmax') || entry.id.includes('gigamax')),
+      );
+
+    // Verify exact parity between indexed and linear results
+    for (const sp of sampleSpecies) {
+      expect(getMegaFormsForSpecies(sp, allSpecies)).toEqual(
+        linearMega(sp, allSpecies),
+      );
+      expect(getGigamaxFormsForSpecies(sp, allSpecies)).toEqual(
+        linearGmax(sp, allSpecies),
+      );
+    }
+
+    const iterations = 200; // 200 * 10 lookups = 2,000 scans
+    let linearCount = 0;
+    const tLinearStart = performance.now();
+    for (let i = 0; i < iterations; i += 1) {
+      for (const sp of sampleSpecies) {
+        linearCount += linearMega(sp, allSpecies).length;
+        linearCount += linearGmax(sp, allSpecies).length;
+      }
+    }
+    const linearMs = performance.now() - tLinearStart;
+
+    let indexedCount = 0;
+    const tIndexedStart = performance.now();
+    for (let i = 0; i < iterations; i += 1) {
+      for (const sp of sampleSpecies) {
+        indexedCount += getMegaFormsForSpecies(sp, allSpecies).length;
+        indexedCount += getGigamaxFormsForSpecies(sp, allSpecies).length;
+      }
+    }
+    const indexedMs = performance.now() - tIndexedStart;
+
+    expect(indexedCount).toBe(linearCount);
+    expect(indexedMs).toBeLessThan(linearMs);
+  });
+});
+
 
 
 
