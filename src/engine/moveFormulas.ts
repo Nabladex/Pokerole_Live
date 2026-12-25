@@ -247,6 +247,7 @@ const OHKO_MOVE_IDS = new Set([
 const RANK_SCALED_MOVE_IDS = new Set([
   'movimento-sismico',
   'ombra-notturna',
+  'psiconda',
 ]);
 
 export interface LastDamageTakenRecord {

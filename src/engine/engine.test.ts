@@ -22786,6 +22786,658 @@ describe('Corebook v3.0 — Status lifecycle, Ghost-type Curse persistence, and 
   });
 });
 
+describe('Fixed damage modifiers (Ira di Drago / Sonicboom), Falsofinale 1-HP floor, and Psiconda rank scaling', () => {
+  const localItemsMap = Object.fromEntries(
+    (itemsData as unknown as import('../types').ItemData[]).map((item) => [item.id, item]),
+  ) as Record<string, import('../types').ItemData>;
+
+  const mkSpecies = (
+    types: import('../types').PokemonSpecies['types'],
+    id = `sp-${types.join('-').toLowerCase()}`,
+  ): import('../types').PokemonSpecies => ({
+    ...speciesMap.pikachu,
+    id,
+    name: id,
+    types,
+  });
+
+  const mkMon = (
+    species: import('../types').PokemonSpecies,
+    overrides: Partial<PokemonInstance> = {},
+  ): PokemonInstance => ({
+    ...createPokemonFromSpecies(species, 'standard', movesMap),
+    currentHp: 6,
+    ...overrides,
+  });
+
+  const alwaysHitRng = () => 0.99;
+
+  it('routes Ira di Drago through post-roll modifiers (type, screens, shields, abilities, hold-back, env) while ignoring Defenses', () => {
+    const iraDiDrago = movesMap['ira-di-drago'];
+    expect(iraDiDrago).toBeDefined();
+
+    const spNormal = mkSpecies(['Normal']);
+    const spDragon = mkSpecies(['Dragon']);
+    const spSteel = mkSpecies(['Steel']);
+    const spFairy = mkSpecies(['Fairy']);
+
+    const attacker = mkMon(spNormal);
+    const tankyDragon = mkMon(spDragon, {
+      attributes: {
+        ...mkMon(spDragon).attributes,
+        vitality: 5,
+        insight: 8,
+      },
+      currentHp: 8,
+    });
+
+    // Super-Effective vs Dragon (+1 => 3 damage), ignores high Sp. Defense
+    const vsDragon = rollDamage(
+      {
+        attacker,
+        attackerSpecies: spNormal,
+        defender: tankyDragon,
+        defenderSpecies: spDragon,
+        move: iraDiDrago,
+        defenseMode: 'videogame',
+      },
+      typeChart,
+    );
+    expect(vsDragon.breakdown.targetDefenseValue).toBe(0);
+    expect(vsDragon.finalDamage).toBe(3);
+    expect(vsDragon.typeModifierApplied).toBe(1);
+    expect(vsDragon.formulaSummaryText).toContain('+1');
+    expect(vsDragon.formulaSummaryText).toContain('= 3 Danni');
+
+    // Resisted vs Steel (-1 => 1 damage)
+    const vsSteel = rollDamage(
+      {
+        attacker,
+        attackerSpecies: spNormal,
+        defender: mkMon(spSteel),
+        defenderSpecies: spSteel,
+        move: iraDiDrago,
+        defenseMode: 'videogame',
+      },
+      typeChart,
+    );
+    expect(vsSteel.finalDamage).toBe(1);
+    expect(vsSteel.typeModifierApplied).toBe(-1);
+    expect(vsSteel.formulaSummaryText).toContain('-1');
+    expect(vsSteel.formulaSummaryText).toContain('= 1 Danno');
+
+    // Immune vs Fairy (0 damage)
+    const vsFairy = rollDamage(
+      {
+        attacker,
+        attackerSpecies: spNormal,
+        defender: mkMon(spFairy),
+        defenderSpecies: spFairy,
+        move: iraDiDrago,
+        defenseMode: 'videogame',
+      },
+      typeChart,
+    );
+    expect(vsFairy.breakdown.immune).toBe(true);
+    expect(vsFairy.finalDamage).toBe(0);
+
+    // Light Screen (-1 => 1 damage)
+    const vsLightScreen = rollDamage(
+      {
+        attacker,
+        attackerSpecies: spNormal,
+        defender: mkMon(spNormal),
+        defenderSpecies: spNormal,
+        move: iraDiDrago,
+        defenseMode: 'videogame',
+        defenderScreens: ['light-screen'],
+      },
+      typeChart,
+    );
+    expect(vsLightScreen.finalDamage).toBe(1);
+    expect(vsLightScreen.formulaSummaryText).toContain('(−1 Schermo)');
+
+    // Aurora Veil (-1 => 1 damage)
+    const vsAuroraVeil = rollDamage(
+      {
+        attacker,
+        attackerSpecies: spNormal,
+        defender: mkMon(spNormal),
+        defenderSpecies: spNormal,
+        move: iraDiDrago,
+        defenseMode: 'videogame',
+        defenderScreens: ['aurora-veil'],
+      },
+      typeChart,
+    );
+    expect(vsAuroraVeil.finalDamage).toBe(1);
+    expect(vsAuroraVeil.formulaSummaryText).toContain('(−1 Schermo)');
+
+    // shieldReduction (-1 => 1 damage)
+    const vsShield = rollDamage(
+      {
+        attacker,
+        attackerSpecies: spNormal,
+        defender: mkMon(spNormal),
+        defenderSpecies: spNormal,
+        move: iraDiDrago,
+        defenseMode: 'videogame',
+        shieldReduction: 1,
+      },
+      typeChart,
+    );
+    expect(vsShield.finalDamage).toBe(1);
+    expect(vsShield.formulaSummaryText).toContain('(−1 Scudo)');
+
+    // Filter reduces super-effective +1 to 0 => 2 damage
+    const vsFilterDragon = rollDamage(
+      {
+        attacker,
+        attackerSpecies: spNormal,
+        defender: mkMon(spDragon, { abilityId: 'filter' }),
+        defenderSpecies: spDragon,
+        move: iraDiDrago,
+        defenseMode: 'videogame',
+      },
+      typeChart,
+    );
+    expect(vsFilterDragon.finalDamage).toBe(2);
+
+    // Tinted Lens mitigates Steel -1 to 0 => 2 damage
+    const tintedVsSteel = rollDamage(
+      {
+        attacker: mkMon(spNormal, { abilityId: 'tinted-lens' }),
+        attackerSpecies: spNormal,
+        defender: mkMon(spSteel),
+        defenderSpecies: spSteel,
+        move: iraDiDrago,
+        defenseMode: 'videogame',
+      },
+      typeChart,
+    );
+    expect(tintedVsSteel.finalDamage).toBe(2);
+
+    // Prism Armor reduces SE 3 damage by 2 (min 1) => 1 damage
+    const vsPrismDragon = rollDamage(
+      {
+        attacker,
+        attackerSpecies: spNormal,
+        defender: mkMon(spDragon, { abilityId: 'prism-armor' }),
+        defenderSpecies: spDragon,
+        move: iraDiDrago,
+        defenseMode: 'videogame',
+      },
+      typeChart,
+    );
+    expect(vsPrismDragon.finalDamage).toBe(1);
+    expect(vsPrismDragon.formulaSummaryText).toContain('(−2 Scudoprisma)');
+
+    // Hold-back half reduces 2 -> 1
+    const heldBack = rollDamage(
+      {
+        attacker,
+        attackerSpecies: spNormal,
+        defender: mkMon(spNormal),
+        defenderSpecies: spNormal,
+        move: iraDiDrago,
+        defenseMode: 'videogame',
+        holdBackHalf: true,
+      },
+      typeChart,
+    );
+    expect(heldBack.finalDamage).toBe(1);
+    expect(heldBack.formulaSummaryText).toContain('(Trattenuto ½)');
+
+    // Environmental challenge Fiori Incantevoli (-2 => 0 damage)
+    const vsFlowers = rollDamage(
+      {
+        attacker,
+        attackerSpecies: spNormal,
+        defender: mkMon(spNormal),
+        defenderSpecies: spNormal,
+        move: iraDiDrago,
+        defenseMode: 'videogame',
+        envChallenge: 'enchanted-flowers',
+      },
+      typeChart,
+    );
+    expect(vsFlowers.finalDamage).toBe(0);
+    expect(vsFlowers.formulaSummaryText).toContain('(−2 Ambiente)');
+  });
+
+  it('keeps Sonicboom universal bypass (1 neutral damage through Ghost immunity, screens, shields, Fantasmanto, cover, and env)', () => {
+    const sonicboom = movesMap.sonicboom;
+    expect(sonicboom).toBeDefined();
+
+    const spNormal = mkSpecies(['Normal']);
+    const spGhost = mkSpecies(['Ghost']);
+    const attacker = mkMon(spNormal);
+    const ghostDefender = mkMon(spGhost, {
+      abilityId: 'fantasmanto',
+      disguiseBroken: false,
+      outOfRange: {
+        moveId: 'fossa',
+        moveNameIt: 'Fossa',
+        zone: 'underground',
+        startedRound: 1,
+      },
+    });
+
+    const res = rollDamage(
+      {
+        attacker,
+        attackerSpecies: spNormal,
+        defender: ghostDefender,
+        defenderSpecies: spGhost,
+        move: sonicboom,
+        defenseMode: 'videogame',
+        defenderCover: 'full',
+        defenderScreens: ['light-screen', 'aurora-veil'],
+        shieldReduction: 2,
+        holdBackHalf: true,
+        envChallenge: 'enchanted-flowers',
+      },
+      typeChart,
+    );
+
+    expect(res.breakdown.ignoreAllImmunities).toBe(true);
+    expect(res.finalDamage).toBe(1);
+    expect(res.setDisguiseBroken).toBeUndefined();
+    expect(res.formulaSummaryText).not.toContain('Schermo');
+    expect(res.formulaSummaryText).not.toContain('Scudo');
+    expect(res.formulaSummaryText).not.toContain('Trattenuto');
+  });
+
+  it('keeps failed fixedDamage: 0 moves at 0 even against weak or vulnerable targets', () => {
+    const spNormal = mkSpecies(['Normal']);
+    const spDragon = mkSpecies(['Dragon']);
+    const spSteel = mkSpecies(['Steel']);
+
+    // Contrattacco (Fighting) without lastDamageTaken => fixedDamage: 0; must stay 0 vs weak Steel
+    const contrattacco = movesMap.contrattacco;
+    expect(contrattacco).toBeDefined();
+    const failedCounter = rollDamage(
+      {
+        attacker: mkMon(spNormal),
+        attackerSpecies: spNormal,
+        defender: mkMon(spSteel),
+        defenderSpecies: spSteel,
+        move: contrattacco,
+        defenseMode: 'videogame',
+      },
+      typeChart,
+    );
+    expect(failedCounter.breakdown.fixedDamage).toBe(0);
+    expect(failedCounter.finalDamage).toBe(0);
+
+    // Even when a fixedDamage: 0 breakdown hits a vulnerable out-of-range target (e.g. Terremoto vs underground),
+    // it must NOT gain +2 vulnerability extra damage.
+    const terremoto = movesMap.terremoto;
+    expect(terremoto).toBeDefined();
+    const vulnerableZeroFixed = resolveDamageRollWithDice(
+      {
+        attacker: mkMon(spNormal),
+        attackerSpecies: spNormal,
+        defender: mkMon(spSteel, {
+          outOfRange: {
+            moveId: 'fossa',
+            moveNameIt: 'Fossa',
+            zone: 'underground',
+            startedRound: 1,
+          },
+        }),
+        defenderSpecies: spSteel,
+        move: terremoto,
+        defenseMode: 'videogame',
+      },
+      typeChart,
+      {
+        ...failedCounter.breakdown,
+        fixedDamage: 0,
+      },
+    );
+    expect(vulnerableZeroFixed.finalDamage).toBe(0);
+
+    // Ira della Natura (Fairy) when defender has 1 HP => fixedDamage: 0; must stay 0 vs weak Dragon
+    const iraDellaNatura = movesMap['ira-della-natura'];
+    expect(iraDellaNatura).toBeDefined();
+    const failedNaturesMadness = rollDamage(
+      {
+        attacker: mkMon(spNormal),
+        attackerSpecies: spNormal,
+        defender: mkMon(spDragon, { currentHp: 1 }),
+        defenderSpecies: spDragon,
+        move: iraDellaNatura,
+        defenseMode: 'videogame',
+      },
+      typeChart,
+    );
+    expect(failedNaturesMadness.breakdown.fixedDamage).toBe(0);
+    expect(failedNaturesMadness.finalDamage).toBe(0);
+
+    // Rimonta (Normal) when attacker HP >= defender HP => fixedDamage: 0
+    const rimonta = movesMap.rimonta;
+    expect(rimonta).toBeDefined();
+    const failedEndeavor = rollDamage(
+      {
+        attacker: mkMon(spNormal, { currentHp: 6 }),
+        attackerSpecies: spNormal,
+        defender: mkMon(spNormal, { currentHp: 4 }),
+        defenderSpecies: spNormal,
+        move: rimonta,
+        defenseMode: 'videogame',
+      },
+      typeChart,
+    );
+    expect(failedEndeavor.breakdown.fixedDamage).toBe(0);
+    expect(failedEndeavor.finalDamage).toBe(0);
+  });
+
+  it('enforces Falsofinale 1-HP floor without consuming Vigore/Focalnastro/Bandana, preserves Substitute damage, and respects masterOverride', () => {
+    const falsofinale = movesMap.falsofinale;
+    expect(falsofinale).toBeDefined();
+
+    const spNormal = mkSpecies(['Normal']);
+    const strongAttacker = mkMon(spNormal, {
+      attributes: {
+        ...mkMon(spNormal).attributes,
+        strength: 5,
+      },
+    });
+
+    // 1. Direct lethal hit on target with 3 HP -> clamped to 2 damage (leaves 1 HP)
+    const target3Hp = mkMon(spNormal, { currentHp: 3 });
+    const clampedRes = rollDamage(
+      {
+        attacker: strongAttacker,
+        attackerSpecies: spNormal,
+        defender: target3Hp,
+        defenderSpecies: spNormal,
+        move: falsofinale,
+        defenseMode: 'videogame',
+        ignorePainWithWill: true,
+      },
+      typeChart,
+      alwaysHitRng,
+    );
+    expect(clampedRes.finalDamage).toBe(2);
+    expect(clampedRes.formulaSummaryText).toContain('Falsofinale: lascia almeno 1 PS');
+
+    // 2. Direct hit on target already at 1 HP -> clamped to 0 damage, leaving 1 HP
+    const target1Hp = mkMon(spNormal, { currentHp: 1 });
+    const atOneHpRes = rollDamage(
+      {
+        attacker: strongAttacker,
+        attackerSpecies: spNormal,
+        defender: target1Hp,
+        defenderSpecies: spNormal,
+        move: falsofinale,
+        defenseMode: 'videogame',
+        ignorePainWithWill: true,
+      },
+      typeChart,
+      alwaysHitRng,
+    );
+    expect(atOneHpRes.finalDamage).toBe(0);
+    expect(atOneHpRes.formulaSummaryText).toContain('Falsofinale: lascia almeno 1 PS');
+
+    // 3. Does NOT trigger or consume Vigore (Sturdy)
+    const sturdyTarget = mkMon(spNormal, {
+      currentHp: 2,
+      abilityId: 'sturdy',
+      sturdyUsedThisScene: false,
+    });
+    const sturdyRoll = rollDamage(
+      {
+        attacker: strongAttacker,
+        attackerSpecies: spNormal,
+        defender: sturdyTarget,
+        defenderSpecies: spNormal,
+        move: falsofinale,
+        defenseMode: 'videogame',
+        ignorePainWithWill: true,
+      },
+      typeChart,
+      alwaysHitRng,
+    );
+    expect(sturdyRoll.finalDamage).toBe(1);
+    const sturdyApplied = applyDamageToPokemon(
+      sturdyTarget,
+      spNormal,
+      sturdyRoll.finalDamage,
+      'videogame',
+      { attacker: strongAttacker, itemsMap: localItemsMap, rng: alwaysHitRng },
+    );
+    expect(sturdyApplied.updatedPokemon.currentHp).toBe(1);
+    expect(sturdyApplied.sturdyTriggered).toBe(false);
+    expect(sturdyApplied.updatedPokemon.sturdyUsedThisScene).toBe(false);
+
+    // 4. Does NOT trigger or consume Focalnastro (Focus Sash)
+    const sashTarget = mkMon(spNormal, {
+      currentHp: 2,
+      heldItem: 'focalnastro',
+    });
+    const sashRoll = rollDamage(
+      {
+        attacker: strongAttacker,
+        attackerSpecies: spNormal,
+        defender: sashTarget,
+        defenderSpecies: spNormal,
+        move: falsofinale,
+        defenseMode: 'videogame',
+        itemsMap: localItemsMap,
+        ignorePainWithWill: true,
+      },
+      typeChart,
+      alwaysHitRng,
+    );
+    expect(sashRoll.finalDamage).toBe(1);
+    const sashApplied = applyDamageToPokemon(
+      sashTarget,
+      spNormal,
+      sashRoll.finalDamage,
+      'videogame',
+      { attacker: strongAttacker, itemsMap: localItemsMap, rng: alwaysHitRng },
+    );
+    expect(sashApplied.updatedPokemon.currentHp).toBe(1);
+    expect(sashApplied.focusSashTriggered).toBe(false);
+    expect(sashApplied.consumeFocusSash).toBe(false);
+    expect(sashApplied.updatedPokemon.heldItem).toBe('focalnastro');
+
+    // 5. Does NOT trigger Bandana (Focus Band)
+    const bandTarget = mkMon(spNormal, {
+      currentHp: 2,
+      heldItem: 'bandana',
+    });
+    const bandRoll = rollDamage(
+      {
+        attacker: strongAttacker,
+        attackerSpecies: spNormal,
+        defender: bandTarget,
+        defenderSpecies: spNormal,
+        move: falsofinale,
+        defenseMode: 'videogame',
+        itemsMap: localItemsMap,
+        ignorePainWithWill: true,
+      },
+      typeChart,
+      alwaysHitRng,
+    );
+    expect(bandRoll.finalDamage).toBe(1);
+    const bandApplied = applyDamageToPokemon(
+      bandTarget,
+      spNormal,
+      bandRoll.finalDamage,
+      'videogame',
+      { attacker: strongAttacker, itemsMap: localItemsMap, rng: alwaysHitRng },
+    );
+    expect(bandApplied.updatedPokemon.currentHp).toBe(1);
+    expect(bandApplied.focusBandTriggered).toBeUndefined();
+
+    // 6. Active Substitute takes full unclamped damage and breaks cleanly
+    const subTarget = mkMon(spNormal, {
+      currentHp: 1,
+      substituteHp: 2,
+    });
+    const subRoll = rollDamage(
+      {
+        attacker: strongAttacker,
+        attackerSpecies: spNormal,
+        defender: subTarget,
+        defenderSpecies: spNormal,
+        move: falsofinale,
+        defenseMode: 'videogame',
+        ignorePainWithWill: true,
+      },
+      typeChart,
+      alwaysHitRng,
+    );
+    expect(subRoll.finalDamage).toBeGreaterThanOrEqual(2);
+    expect(subRoll.formulaSummaryText).not.toContain('Falsofinale: lascia almeno 1 PS');
+    const subApplied = applyDamageToPokemon(
+      subTarget,
+      spNormal,
+      subRoll.finalDamage,
+      'videogame',
+      { attacker: strongAttacker },
+    );
+    expect(subApplied.absorbedBySubstitute).toBe(true);
+    expect(subApplied.substituteBroken).toBe(true);
+    expect(subApplied.updatedPokemon.currentHp).toBe(1);
+
+    // 7. Target already at 0 HP is NOT healed
+    const faintedTarget = mkMon(spNormal, { currentHp: 0 });
+    const faintedRoll = rollDamage(
+      {
+        attacker: strongAttacker,
+        attackerSpecies: spNormal,
+        defender: faintedTarget,
+        defenderSpecies: spNormal,
+        move: falsofinale,
+        defenseMode: 'videogame',
+        ignorePainWithWill: true,
+      },
+      typeChart,
+      alwaysHitRng,
+    );
+    expect(faintedRoll.finalDamage).toBeGreaterThan(0);
+    const faintedApplied = applyDamageToPokemon(
+      faintedTarget,
+      spNormal,
+      faintedRoll.finalDamage,
+      'videogame',
+    );
+    expect(faintedApplied.updatedPokemon.currentHp).toBe(0);
+
+    // 8. masterOverride bypasses the 1-HP clamp
+    const overrideRoll = rollDamage(
+      {
+        attacker: strongAttacker,
+        attackerSpecies: spNormal,
+        defender: target1Hp,
+        defenderSpecies: spNormal,
+        move: falsofinale,
+        defenseMode: 'videogame',
+        masterOverride: true,
+        ignorePainWithWill: true,
+      },
+      typeChart,
+      alwaysHitRng,
+    );
+    expect(overrideRoll.finalDamage).toBeGreaterThan(0);
+    expect(overrideRoll.formulaSummaryText).not.toContain('Falsofinale: lascia almeno 1 PS');
+  });
+
+  it('scales Psiconda dice pool by trainer rank (1/2/4/6/8/10), ignores Defenses, and respects Dark immunity', () => {
+    const psiconda = movesMap.psiconda;
+    expect(psiconda).toBeDefined();
+
+    const spPsychic = mkSpecies(['Psychic']);
+    const spNormal = mkSpecies(['Normal']);
+    const spDark = mkSpecies(['Dark']);
+
+    const highSpDefDefender = mkMon(spNormal, {
+      attributes: {
+        ...mkMon(spNormal).attributes,
+        vitality: 5,
+        insight: 8,
+      },
+      currentHp: 12,
+    });
+
+    const expectedByRank: Array<[import('../types').RankId, number]> = [
+      ['starter', 1],
+      ['rookie', 2],
+      ['standard', 4],
+      ['advanced', 6],
+      ['expert', 8],
+      ['ace', 10],
+      ['master', 10],
+      ['champion', 10],
+    ];
+
+    for (const [rank, expectedDice] of expectedByRank) {
+      const attacker = mkMon(spPsychic, { rank });
+      const specialFormula = resolveSpecialDamageFormula({
+        move: psiconda,
+        attacker,
+        defender: highSpDefDefender,
+      });
+      expect(specialFormula?.kind).toBe('rank-pool');
+      expect(specialFormula?.dicePoolOverride).toBe(expectedDice);
+      expect(specialFormula?.ignoreDefenses).toBe(true);
+
+      const breakdown = calculateDamagePool(
+        {
+          attacker,
+          attackerSpecies: spPsychic,
+          defender: highSpDefDefender,
+          defenderSpecies: spNormal,
+          move: psiconda,
+          defenseMode: 'videogame',
+        },
+        typeChart,
+      );
+      expect(breakdown.finalDicePool).toBe(expectedDice);
+      expect(breakdown.targetDefenseValue).toBe(0);
+      expect(breakdown.targetDefenseLabel).toBe('Ignorata');
+
+      const rolled = rollDamage(
+        {
+          attacker,
+          attackerSpecies: spPsychic,
+          defender: highSpDefDefender,
+          defenderSpecies: spNormal,
+          move: psiconda,
+          defenseMode: 'videogame',
+          ignorePainWithWill: true,
+        },
+        typeChart,
+        alwaysHitRng,
+      );
+      expect(rolled.diceRoll.diceCount).toBe(expectedDice);
+      expect(rolled.finalDamage).toBe(expectedDice);
+    }
+
+    // Dark-type defender is immune (0 damage)
+    const darkRoll = rollDamage(
+      {
+        attacker: mkMon(spPsychic, { rank: 'ace' }),
+        attackerSpecies: spPsychic,
+        defender: mkMon(spDark),
+        defenderSpecies: spDark,
+        move: psiconda,
+        defenseMode: 'videogame',
+      },
+      typeChart,
+      alwaysHitRng,
+    );
+    expect(darkRoll.breakdown.immune).toBe(true);
+    expect(darkRoll.finalDamage).toBe(0);
+  });
+});
+
+
 
 
 

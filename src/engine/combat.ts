@@ -2205,17 +2205,26 @@ export function resolveDamageRollWithDice(
   let typeMod: number = pureTypeModifier;
   let typeModifierApplied = 0;
   let dmg: number;
+  let holdBackApplied = false;
   let screenReduction = 0;
   let vulnerabilityExtraDamage = 0;
+  let shieldReductionApplied = 0;
   let prismArmorApplied = false;
+  let weatherFinalReduction = 0;
+  let envFinalReduction = 0;
   let postRollAbilityTags: string[] = [];
   let cappedByMaxDamage = false;
+
+  const bypassPostRollModifiers =
+    isFixedDamage &&
+    (Boolean(breakdown.ignoreAllImmunities) ||
+      Boolean(breakdown.isOhko) ||
+      breakdown.fixedDamage === 0);
 
   if (isFixedDamage) {
     diceRoll = { dice: [], successes: 0, diceCount: 0 };
     rolledSuccesses = breakdown.fixedDamage!;
     baseDamage = breakdown.fixedDamage!;
-    dmg = Math.max(0, breakdown.fixedDamage!);
   } else {
     diceRoll = preRolledDice ?? rollDicePool(breakdown.finalDicePool, rng);
     rolledSuccesses = Math.max(
@@ -2231,6 +2240,11 @@ export function resolveDamageRollWithDice(
     // Super-Effective bonus (+1 / +2) requires at least 1 rolled success!
     // Resistances (-1 / -2) always apply and can reduce damage down to 0.
     baseDamage = Math.max(1, rolledSuccesses);
+  }
+
+  if (bypassPostRollModifiers) {
+    dmg = Math.max(0, breakdown.fixedDamage!);
+  } else {
     if (typeMod > 0 && (defAb === 'filter' || defAb === 'solid-rock')) {
       typeMod = Math.max(0, typeMod - 1);
     }
@@ -2262,6 +2276,7 @@ export function resolveDamageRollWithDice(
     }
     if (effectiveHoldBackHalf) {
       dmg = Math.floor(dmg / 2);
+      holdBackApplied = true;
     }
     const screens = input.defenderScreens ?? [];
     const isInfiltrator = attackerAb === 'infiltrator';
@@ -2289,7 +2304,8 @@ export function resolveDamageRollWithDice(
       dmg += vulnerabilityExtraDamage;
     }
     if (input.shieldReduction && input.shieldReduction > 0) {
-      dmg = Math.max(0, dmg - input.shieldReduction);
+      shieldReductionApplied = input.shieldReduction;
+      dmg = Math.max(0, dmg - shieldReductionApplied);
     }
 
     // Corebook 3.0 (P1-D05): Scudoprisma (Prism Armor) reduces total final damage
@@ -2300,7 +2316,7 @@ export function resolveDamageRollWithDice(
     }
 
     // Corebook v3.0 ITA [p. 92]: Sole Cocente riduce di 1 il Danno totale Acqua; Pioggia riduce di 1 il Danno totale Fuoco.
-    const weatherFinalReduction = getWeatherFinalDamageReduction(
+    weatherFinalReduction = getWeatherFinalDamageReduction(
       input.weather,
       effectiveMoveTypeForRoll,
     );
@@ -2309,7 +2325,7 @@ export function resolveDamageRollWithDice(
     }
 
     // Corebook v3.0 ITA [p. 95]: Fiori Incantevoli riduce di 2 i danni in arrivo (salvo Override Master).
-    const envFinalReduction = getEnvChallengeDamageReduction(
+    envFinalReduction = getEnvChallengeDamageReduction(
       input.envChallenge,
       { masterOverride: input.masterOverride },
     );
@@ -2459,6 +2475,23 @@ export function resolveDamageRollWithDice(
     }
   }
 
+  // Corebook v3.0 ITA [p. 508]: Falsofinale non può ridurre i PS del bersaglio sotto 1 PS
+  // (valutato dopo Fantasmanto/Gelofaccia e prima di Vigore/Focalnastro/Bandana).
+  const isFalsofinale = input.move.id.trim().toLowerCase() === 'falsofinale';
+  let falsofinaleClamped = false;
+  if (
+    isFalsofinale &&
+    !defenderHasActiveSubstitute &&
+    !input.masterOverride &&
+    input.defender.currentHp >= 1
+  ) {
+    const maxNonLethalDmg = Math.max(0, input.defender.currentHp - 1);
+    if (dmg > maxNonLethalDmg) {
+      dmg = maxNonLethalDmg;
+      falsofinaleClamped = true;
+    }
+  }
+
   // B.2 & B.4: Threshold abilities & reactive held items evaluated AFTER survival and skipped on Substitute
   const survivalPreview =
     !defenderHasActiveSubstitute && dmg > 0
@@ -2570,17 +2603,56 @@ export function resolveDamageRollWithDice(
   const contactAbilityNote =
     contactNotes.length > 0 ? contactNotes.join(' • ') : undefined;
 
+  const appendSharedPostRollSummaryTags = (target: string[]) => {
+    if (typeModifierApplied !== 0) {
+      target.push(
+        `(${typeModifierApplied > 0 ? '+' : ''}${typeModifierApplied} ${
+          breakdown.typeEffectiveness.labelIt
+        })`,
+      );
+    }
+    for (const tag of postRollAbilityTags) {
+      target.push(tag);
+    }
+    if (holdBackApplied) {
+      if (infatuatedHoldBackActive) {
+        target.push('(Infatuazione: Trattenuto ½, no critico/effetti)');
+      } else if (input.holdBackHalf) {
+        target.push('(Trattenuto ½)');
+      }
+    }
+    if (screenReduction > 0) target.push('(−1 Schermo)');
+    if (vulnerabilityExtraDamage > 0) {
+      target.push(`(+${vulnerabilityExtraDamage} Vulnerabilità)`);
+    }
+    if (shieldReductionApplied > 0) {
+      target.push(`(−${shieldReductionApplied} Scudo)`);
+    }
+    if (prismArmorApplied) target.push('(−2 Scudoprisma)');
+    if (weatherFinalReduction > 0) {
+      target.push(`(−${weatherFinalReduction} Meteo)`);
+    }
+    if (envFinalReduction > 0) {
+      target.push(`(−${envFinalReduction} Ambiente)`);
+    }
+    if (cappedByMaxDamage) target.push(`(cap ${breakdown.maxDamageCap} PS)`);
+    if (setDisguiseBroken) target.push('(Fantasmanto rotto)');
+    if (setIceFaceBroken) {
+      target.push('(Gelofaccia rotto)');
+    } else if (nextIceFaceHp !== undefined) {
+      target.push(`(Gelofaccia: ${nextIceFaceHp} PS rimasti)`);
+    }
+    if (falsofinaleClamped) {
+      target.push('(Falsofinale: lascia almeno 1 PS)');
+    }
+    if (popDefenderAirBalloon) target.push('(Palloncino scoppiato)');
+    if (consumeDefenderWeaknessPolicy) target.push('(Vulneropolizza attivata)');
+  };
+
   let formulaSummaryText: string;
   if (isFixedDamage) {
     const fixedParts: string[] = [breakdown.formulaText];
-    if (setDisguiseBroken) fixedParts.push('(Fantasmanto rotto)');
-    if (setIceFaceBroken) {
-      fixedParts.push('(Gelofaccia rotto)');
-    } else if (nextIceFaceHp !== undefined) {
-      fixedParts.push(`(Gelofaccia: ${nextIceFaceHp} PS rimasti)`);
-    }
-    if (popDefenderAirBalloon) fixedParts.push('(Palloncino scoppiato)');
-    if (consumeDefenderWeaknessPolicy) fixedParts.push('(Vulneropolizza attivata)');
+    appendSharedPostRollSummaryTags(fixedParts);
     formulaSummaryText =
       fixedParts.length > 1
         ? `${fixedParts.join(' ')} = ${dmg} ${dmg === 1 ? 'Danno' : 'Danni'}`
@@ -2609,36 +2681,8 @@ export function resolveDamageRollWithDice(
     }
     if (typeMod > 0 && rolledSuccesses === 0) {
       parts.push('(Super Efficace non applicato con 0 successi)');
-    } else if (typeModifierApplied !== 0) {
-      parts.push(
-        `(${typeModifierApplied > 0 ? '+' : ''}${typeModifierApplied} ${
-          breakdown.typeEffectiveness.labelIt
-        })`,
-      );
     }
-    for (const tag of postRollAbilityTags) {
-      parts.push(tag);
-    }
-    if (infatuatedHoldBackActive) {
-      parts.push('(Infatuazione: Trattenuto ½, no critico/effetti)');
-    } else if (input.holdBackHalf) {
-      parts.push('(Trattenuto ½)');
-    }
-    if (screenReduction > 0) parts.push('(−1 Schermo)');
-    if (vulnerabilityExtraDamage > 0) {
-      parts.push(`(+${vulnerabilityExtraDamage} Vulnerabilità)`);
-    }
-    if (input.shieldReduction) parts.push(`(−${input.shieldReduction} Scudo)`);
-    if (prismArmorApplied) parts.push('(−2 Scudoprisma)');
-    if (cappedByMaxDamage) parts.push(`(cap ${breakdown.maxDamageCap} PS)`);
-    if (setDisguiseBroken) parts.push('(Fantasmanto rotto)');
-    if (setIceFaceBroken) {
-      parts.push('(Gelofaccia rotto)');
-    } else if (nextIceFaceHp !== undefined) {
-      parts.push(`(Gelofaccia: ${nextIceFaceHp} PS rimasti)`);
-    }
-    if (popDefenderAirBalloon) parts.push('(Palloncino scoppiato)');
-    if (consumeDefenderWeaknessPolicy) parts.push('(Vulneropolizza attivata)');
+    appendSharedPostRollSummaryTags(parts);
 
     formulaSummaryText = `${parts.join(' ')} = ${dmg} ${
       dmg === 1 ? 'Danno' : 'Danni'
