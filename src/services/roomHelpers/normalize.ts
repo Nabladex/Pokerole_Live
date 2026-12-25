@@ -37,6 +37,7 @@ import type {
   TurnTrackerState,
   WeatherId,
 } from '../../types';
+import { normalizeRoomMapState } from './map';
 import {
   DEFAULT_MASTER_BATTLE_OPTIONS,
   MASTER_REQUEST_KIND_LABEL,
@@ -867,6 +868,9 @@ export function normalizeNpcRoster(raw: unknown): NpcTrainer[] {
     .filter((npc): npc is NpcTrainer => isPlainObject(npc))
     .map((npc) => ({
       ...npc,
+      ...(typeof npc.avatarUrl === 'string' && npc.avatarUrl.trim().length > 0
+        ? { avatarUrl: npc.avatarUrl.trim() }
+        : {}),
       team: Array.isArray(npc.team)
         ? npc.team
             .filter((member): member is PokemonInstance => isPlainObject(member))
@@ -1037,6 +1041,9 @@ export function normalizeRoomPlayerTrainerSheet(
         completed: m.completed,
       }));
   }
+  if (typeof raw.avatarUrl === 'string' && raw.avatarUrl.trim().length > 0) {
+    sheet.avatarUrl = raw.avatarUrl.trim();
+  }
 
   return sheet;
 }
@@ -1182,6 +1189,9 @@ export function normalizeRoomDocument(doc: RoomDocument): RoomDocument {
     lastNewDayReport: isPlainObject(safeDoc.lastNewDayReport)
       ? (safeDoc.lastNewDayReport as unknown as RoomManualNewDayReport)
       : null,
+    ...(safeDoc.mapState !== undefined
+      ? { mapState: normalizeRoomMapState(safeDoc.mapState) }
+      : {}),
   };
 }
 

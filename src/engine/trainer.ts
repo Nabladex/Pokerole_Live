@@ -237,6 +237,9 @@ export function normalizeTrainer(raw: Partial<Trainer>): Trainer {
     ...(raw.pokedex !== undefined ? { pokedex: normalizePokedexTracker(raw.pokedex) } : {}),
     ...(raw.eggs !== undefined ? { eggs: [...raw.eggs] } : {}),
     ...(raw.ribbons !== undefined ? { ribbons: [...raw.ribbons] } : {}),
+    ...(typeof raw.avatarUrl === 'string' && raw.avatarUrl.trim().length > 0
+      ? { avatarUrl: raw.avatarUrl.trim() }
+      : {}),
   };
 }
 

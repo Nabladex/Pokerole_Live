@@ -107,11 +107,19 @@ export function NpcRosterPanel({
                       >
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <div className="flex flex-wrap items-center gap-1.5">
-                            <RankIcon
-                              rank={npc.rank}
-                              size={15}
-                              className="shrink-0 text-[var(--pr-accent-gold)]"
-                            />
+                            {npc.avatarUrl ? (
+                              <img
+                                src={npc.avatarUrl}
+                                alt={npc.name}
+                                className="h-8 w-8 shrink-0 rounded-full border-2 border-[#D99B26] object-cover"
+                              />
+                            ) : (
+                              <RankIcon
+                                rank={npc.rank}
+                                size={15}
+                                className="shrink-0 text-[var(--pr-accent-gold)]"
+                              />
+                            )}
                             <span className="font-display text-sm font-bold text-[var(--pr-text)]">
                               {npc.title} {npc.name}
                             </span>

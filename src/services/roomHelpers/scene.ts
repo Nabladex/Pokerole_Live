@@ -15,11 +15,13 @@ import type {
   NpcTrainer,
   PendingEntryAbilityPrompt,
   PokemonInstance,
+  RoomMapState,
   SceneClock,
   TargetRedirectionEffect,
   TurnTrackerState,
   WeatherId,
 } from '../../types';
+import { normalizeRoomMapState } from './map';
 import {
   ensureBattlefield,
 } from './combatAbilities';
@@ -212,6 +214,7 @@ export interface LiveRoomCampaignSnapshot {
     hideEnemyDetails?: boolean;
     lastNewDayReport?: RoomManualNewDayReport | null;
     masterBattleOptions?: MasterBattleOptions;
+    mapState?: RoomMapState;
   };
 }
 
@@ -247,6 +250,9 @@ export function exportLiveRoomSnapshotJson(room: RoomDocument): string {
       hideEnemyDetails: Boolean(normalized.hideEnemyDetails),
       lastNewDayReport: normalized.lastNewDayReport ?? null,
       masterBattleOptions,
+      ...(normalized.mapState !== undefined
+        ? { mapState: normalizeRoomMapState(normalized.mapState) }
+        : {}),
     },
   };
   return JSON.stringify(snapshot, null, 2);
@@ -356,6 +362,9 @@ export function parseLiveRoomSnapshotJson(
             }
           : {}),
         ...(masterBattleOptions !== undefined ? { masterBattleOptions } : {}),
+        ...(rawRoomData.mapState !== undefined
+          ? { mapState: normalizeRoomMapState(rawRoomData.mapState) }
+          : {}),
       },
     },
   };
@@ -502,6 +511,9 @@ export function mergeSnapshotIntoRoomDoc(
     campaignJournal: normalizeCampaignJournalState(data.campaignJournal),
     extendedCheck: normalizeExtendedCheckState(data.extendedCheck),
     activeContest: normalizeContestState(data.activeContest),
+    ...(data.mapState !== undefined
+      ? { mapState: normalizeRoomMapState(data.mapState) }
+      : {}),
     arena: normalizeArenaState({
       ...current.arena,
       ...restoredMasterBattleOptions,

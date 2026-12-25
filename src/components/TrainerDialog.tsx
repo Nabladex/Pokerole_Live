@@ -6,6 +6,8 @@ import {
   RotateCcw,
   Sparkles,
   Trash2,
+  Upload,
+  UserRound,
   X,
 } from 'lucide-react';
 import {
@@ -21,6 +23,7 @@ import {
 } from '../engine';
 import { useGameStore } from '../store/useGameStore';
 import { useRoomStore } from '../store/useRoomStore';
+import { compressAvatarImageFile } from '../utils/mapImage';
 import type {
   RankId,
   SocialAttributeKey,
@@ -145,6 +148,9 @@ function clampInt(
 
 export function TrainerDialog({ open, onClose }: TrainerDialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const avatarInputRef = useRef<HTMLInputElement>(null);
+  const [avatarBusy, setAvatarBusy] = useState(false);
+  const [avatarError, setAvatarError] = useState<string | null>(null);
   const titleId = useId();
   const tabsId = useId();
   const rawTrainer = useGameStore((s) => s.trainer);
@@ -417,6 +423,78 @@ export function TrainerDialog({ open, onClose }: TrainerDialogProps) {
                 <span className="font-mono-num text-[11px] font-semibold text-[var(--pr-accent-crimson)]">
                   p. 650
                 </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-3 border-b border-[var(--pr-border)] bg-[var(--pr-surface-alt)] px-3.5 py-2.5">
+                <div className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-full border-2 border-[#267D73] bg-[var(--pr-surface)]">
+                  {trainer.avatarUrl ? (
+                    <img
+                      src={trainer.avatarUrl}
+                      alt={trainer.name || 'Allenatore'}
+                      className="h-full w-full object-cover"
+                    />
+                  ) : (
+                    <UserRound className="h-7 w-7 text-[var(--pr-text-muted)]" aria-hidden="true" />
+                  )}
+                </div>
+                <div className="min-w-0 flex-1 space-y-1">
+                  <p className="text-xs font-bold text-[var(--pr-text)]">
+                    Foto Profilo / Token Mappa
+                  </p>
+                  <p className="text-[11px] text-[var(--pr-text-muted)]">
+                    Compressa automaticamente (~10 KB) e usata anche sui token collegati in Mappa.
+                  </p>
+                  <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                    <input
+                      ref={avatarInputRef}
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={async (e) => {
+                        const file = e.target.files?.[0];
+                        e.target.value = '';
+                        if (!file) return;
+                        setAvatarBusy(true);
+                        setAvatarError(null);
+                        try {
+                          const res = await compressAvatarImageFile(file);
+                          updateTrainer({ avatarUrl: res.dataUrl });
+                        } catch (err) {
+                          setAvatarError(
+                            err instanceof Error
+                              ? err.message
+                              : 'Impossibile caricare l’immagine.',
+                          );
+                        } finally {
+                          setAvatarBusy(false);
+                        }
+                      }}
+                    />
+                    <button
+                      type="button"
+                      disabled={avatarBusy}
+                      onClick={() => avatarInputRef.current?.click()}
+                      className="inline-flex min-h-8 items-center gap-1.5 rounded-lg bg-[#267D73] px-2.5 text-[11px] font-bold text-white hover:opacity-95 disabled:opacity-50"
+                    >
+                      <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>{avatarBusy ? 'Compressione...' : 'Carica Foto'}</span>
+                    </button>
+                    {trainer.avatarUrl && (
+                      <button
+                        type="button"
+                        onClick={() => updateTrainer({ avatarUrl: undefined })}
+                        className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/10 px-2 text-[11px] font-bold text-[var(--pr-accent-crimson)] hover:bg-[var(--pr-accent-crimson)]/20"
+                      >
+                        <Trash2 className="h-3 w-3" aria-hidden="true" />
+                        <span>Rimuovi</span>
+                      </button>
+                    )}
+                  </div>
+                  {avatarError && (
+                    <p className="text-[11px] font-semibold text-[var(--pr-accent-crimson)]">
+                      {avatarError}
+                    </p>
+                  )}
+                </div>
               </div>
               <div className="grid grid-cols-1 gap-3.5 p-3.5 sm:grid-cols-2">
                 <div>

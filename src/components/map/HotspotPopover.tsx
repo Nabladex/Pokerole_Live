@@ -1,0 +1,255 @@
+import { useEffect, useId, useRef } from 'react';
+import {
+  Dices,
+  Edit3,
+  EyeOff,
+  Heart,
+  Info,
+  ShoppingBag,
+  Signpost,
+  Swords,
+  User,
+  Users,
+  X,
+} from 'lucide-react';
+import type { MapHotspot, MapHotspotActionKind, RoomMapScene } from '../../types';
+
+export const HOTSPOT_KIND_META: Record<
+  MapHotspotActionKind,
+  { label: string; color: string; icon: typeof Info }
+> = {
+  shop: { label: 'Shop / Market', color: '#D99B26', icon: ShoppingBag },
+  map_link: { label: 'Collegamento Mappa', color: '#267D73', icon: Signpost },
+  arena: { label: 'Campo di Lotta', color: '#B82525', icon: Swords },
+  pokecenter: { label: 'Centro Pokémon', color: '#1E6B40', icon: Heart },
+  skill_check: { label: 'Prova Abilità', color: '#844294', icon: Dices },
+  info: { label: 'Luogo / Info', color: '#43669E', icon: Info },
+  npc: { label: 'PNG / Incontro', color: '#5D732D', icon: User },
+};
+
+interface HotspotPopoverProps {
+  hotspot: MapHotspot | null;
+  maps: readonly RoomMapScene[];
+  isMaster: boolean;
+  onClose: () => void;
+  onOpenShop: (hotspot: MapHotspot) => void;
+  onNavigateMap: (targetMapId: string, syncRoom: boolean) => void;
+  onOpenArena: () => void;
+  onOpenPokecenter: () => void;
+  onOpenSkillCheck: (hotspot: MapHotspot) => void;
+  onEdit: (hotspot: MapHotspot) => void;
+}
+
+export function HotspotPopover({
+  hotspot,
+  maps,
+  isMaster,
+  onClose,
+  onOpenShop,
+  onNavigateMap,
+  onOpenArena,
+  onOpenPokecenter,
+  onOpenSkillCheck,
+  onEdit,
+}: HotspotPopoverProps) {
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    if (hotspot && !dialog.open) {
+      dialog.showModal();
+    } else if (!hotspot && dialog.open) {
+      dialog.close();
+    }
+  }, [hotspot]);
+
+  if (!hotspot) return null;
+
+  const meta = HOTSPOT_KIND_META[hotspot.kind] ?? HOTSPOT_KIND_META.info;
+  const Icon = meta.icon;
+  const targetMap = hotspot.targetMapId
+    ? maps.find((m) => m.id === hotspot.targetMapId)
+    : undefined;
+
+  return (
+    <dialog
+      ref={dialogRef}
+      aria-labelledby={titleId}
+      onClose={onClose}
+      onClick={(e) => {
+        if (e.target === dialogRef.current) onClose();
+      }}
+      className="pr-dialog w-[min(94vw,26rem)] overflow-hidden p-0"
+    >
+      <div
+        className="flex items-center justify-between gap-2 px-4 py-3 text-white"
+        style={{ backgroundColor: meta.color }}
+      >
+        <div className="flex min-w-0 items-center gap-2">
+          <Icon className="h-5 w-5 shrink-0" aria-hidden="true" />
+          <div className="min-w-0">
+            <h2
+              id={titleId}
+              className="font-display truncate text-base font-extrabold leading-tight"
+            >
+              {hotspot.label}
+            </h2>
+            <p className="text-[11px] font-semibold text-white/85">
+              {meta.label}
+            </p>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Chiudi punto interattivo"
+          className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-black/20 text-white hover:bg-black/35"
+        >
+          <X className="h-4 w-4" aria-hidden="true" />
+        </button>
+      </div>
+
+      <div className="space-y-3 p-4 text-xs text-[var(--pr-text)]">
+        {hotspot.hiddenFromPlayers && isMaster && (
+          <div className="flex items-center gap-1.5 rounded-lg border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/12 px-2.5 py-1.5 text-[11px] font-semibold text-[var(--pr-text)]">
+            <EyeOff className="h-3.5 w-3.5 shrink-0 text-[var(--pr-accent-gold)]" aria-hidden="true" />
+            <span>Nascosto ai giocatori (visibile solo al Master)</span>
+          </div>
+        )}
+
+        {hotspot.description ? (
+          <p className="leading-relaxed text-[var(--pr-text)]">
+            {hotspot.description}
+          </p>
+        ) : (
+          <p className="italic text-[var(--pr-text-muted)]">
+            Nessuna descrizione inserita per questo punto.
+          </p>
+        )}
+
+        {isMaster && hotspot.gmNotes && (
+          <div className="rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-3 py-2">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
+              Note Segrete Master
+            </p>
+            <p className="mt-0.5 text-[11px] leading-snug text-[var(--pr-text)]">
+              {hotspot.gmNotes}
+            </p>
+          </div>
+        )}
+
+        {hotspot.kind === 'skill_check' && (hotspot.skillAttribute || hotspot.skillName) && (
+          <p className="rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface-alt)] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--pr-text-muted)]">
+            Prova suggerita:{' '}
+            <span className="text-[var(--pr-text)]">
+              {[hotspot.skillAttribute, hotspot.skillName].filter(Boolean).join(' + ')}
+            </span>
+          </p>
+        )}
+
+        <div className="flex flex-col gap-2 pt-1">
+          {hotspot.kind === 'shop' && (
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onOpenShop(hotspot);
+              }}
+              className="inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-lg bg-[#D99B26] px-3 text-xs font-extrabold text-slate-950 hover:opacity-95"
+            >
+              <ShoppingBag className="h-4 w-4" aria-hidden="true" />
+              <span>Apri {hotspot.shopTitle || 'Shop'}</span>
+            </button>
+          )}
+
+          {hotspot.kind === 'map_link' && targetMap && (
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onNavigateMap(targetMap.id, false);
+                }}
+                className="inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-lg bg-[#267D73] px-3 text-xs font-extrabold text-white hover:opacity-95"
+              >
+                <Signpost className="h-4 w-4" aria-hidden="true" />
+                <span>Vai a {targetMap.name}</span>
+              </button>
+              {isMaster && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onNavigateMap(targetMap.id, true);
+                  }}
+                  className="inline-flex min-h-9 w-full items-center justify-center gap-2 rounded-lg border border-[#267D73] bg-[#267D73]/12 px-3 text-[11px] font-bold text-[var(--pr-text)] hover:bg-[#267D73]/22"
+                >
+                  <Users className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Sposta tutta la Stanza su {targetMap.name}</span>
+                </button>
+              )}
+            </>
+          )}
+
+          {hotspot.kind === 'arena' && (
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onOpenArena();
+              }}
+              className="inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-lg bg-[#B82525] px-3 text-xs font-extrabold text-white hover:opacity-95"
+            >
+              <Swords className="h-4 w-4" aria-hidden="true" />
+              <span>Apri Arena di Lotta</span>
+            </button>
+          )}
+
+          {hotspot.kind === 'pokecenter' && (
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onOpenPokecenter();
+              }}
+              className="inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-lg bg-[#1E6B40] px-3 text-xs font-extrabold text-white hover:opacity-95"
+            >
+              <Heart className="h-4 w-4" aria-hidden="true" />
+              <span>Cura Squadra al Centro Pokémon</span>
+            </button>
+          )}
+
+          {hotspot.kind === 'skill_check' && (
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onOpenSkillCheck(hotspot);
+              }}
+              className="inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-lg bg-[#844294] px-3 text-xs font-extrabold text-white hover:opacity-95"
+            >
+              <Dices className="h-4 w-4" aria-hidden="true" />
+              <span>Apri Prova Abilità</span>
+            </button>
+          )}
+
+          {isMaster && (
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onEdit(hotspot);
+              }}
+              className="inline-flex min-h-9 w-full items-center justify-center gap-1.5 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-3 text-[11px] font-bold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
+            >
+              <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Modifica Punto Interattivo</span>
+            </button>
+          )}
+        </div>
+      </div>
+    </dialog>
+  );
+}

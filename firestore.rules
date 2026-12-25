@@ -172,6 +172,7 @@ service cloud.firestore {
             'extendedCheck',
             'activeContest',
             'masterRequest',
+            'mapState',
             'updatedAt'
           ])
         );

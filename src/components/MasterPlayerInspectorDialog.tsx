@@ -15,7 +15,9 @@ import {
   Plus,
   Sparkles,
   Trash2,
+  Upload,
   UserCheck,
+  UserRound,
   X,
 } from 'lucide-react';
 import {
@@ -36,6 +38,7 @@ import {
   type RoomPlayerEntry,
 } from '../services/roomHelpers';
 import { useRoomStore } from '../store/useRoomStore';
+import { compressAvatarImageFile } from '../utils/mapImage';
 import type {
   DefenseRuleMode,
   PokemonInstance,
@@ -133,6 +136,8 @@ export function MasterPlayerInspectorDialog({
   );
   const [noteDrafts, setNoteDrafts] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
+  const avatarInputRef = useRef<HTMLInputElement>(null);
+  const [avatarBusy, setAvatarBusy] = useState(false);
   const [feedback, setFeedback] = useState<{
     kind: 'ok' | 'err';
     text: string;
@@ -1277,6 +1282,90 @@ export function MasterPlayerInspectorDialog({
             </>
           ) : (
             <div className="space-y-4">
+              {/* Foto Profilo / Token Personaggio (gestita dal Master) */}
+              <div className="pr-panel-inset flex flex-wrap items-center gap-3 p-3">
+                <div className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-full border-2 border-[#267D73] bg-[var(--pr-surface)]">
+                  {player.trainerSheet?.avatarUrl ? (
+                    <img
+                      src={player.trainerSheet.avatarUrl}
+                      alt={player.trainerName}
+                      className="h-full w-full object-cover"
+                    />
+                  ) : (
+                    <UserRound
+                      className="h-7 w-7 text-[var(--pr-text-muted)]"
+                      aria-hidden="true"
+                    />
+                  )}
+                </div>
+                <div className="min-w-0 flex-1 space-y-1">
+                  <p className="text-xs font-bold text-[var(--pr-text)]">
+                    Foto Profilo / Token Personaggio ({player.trainerName})
+                  </p>
+                  <p className="text-[11px] text-[var(--pr-text-muted)]">
+                    Aggiornando la foto qui si aggiornano automaticamente la scheda del giocatore e tutti i suoi token collegati sulla Mappa.
+                  </p>
+                  <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                    <input
+                      ref={avatarInputRef}
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={async (e) => {
+                        const file = e.target.files?.[0];
+                        e.target.value = '';
+                        if (!file) return;
+                        setAvatarBusy(true);
+                        try {
+                          const res = await compressAvatarImageFile(file);
+                          await handlePatchTrainer(
+                            { trainerSheetPatch: { avatarUrl: res.dataUrl } },
+                            `Foto profilo/token di ${player.trainerName} aggiornata (${Math.round(res.byteSize / 1024)} KB).`,
+                          );
+                        } catch (err) {
+                          setFeedback({
+                            kind: 'err',
+                            text:
+                              err instanceof Error
+                                ? err.message
+                                : 'Impossibile caricare la foto.',
+                          });
+                        } finally {
+                          setAvatarBusy(false);
+                        }
+                      }}
+                    />
+                    <button
+                      type="button"
+                      disabled={busy || avatarBusy}
+                      onClick={() => avatarInputRef.current?.click()}
+                      className="inline-flex min-h-8 items-center gap-1.5 rounded-lg bg-[#267D73] px-2.5 text-[11px] font-bold text-white hover:opacity-95 disabled:opacity-50"
+                    >
+                      <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>
+                        {avatarBusy ? 'Compressione...' : 'Carica Foto (Master)'}
+                      </span>
+                    </button>
+                    {player.trainerSheet?.avatarUrl && (
+                      <button
+                        type="button"
+                        disabled={busy || avatarBusy}
+                        onClick={() =>
+                          void handlePatchTrainer(
+                            { trainerSheetPatch: { clearAvatarUrl: true } },
+                            `Foto profilo/token di ${player.trainerName} rimossa.`,
+                          )
+                        }
+                        className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/10 px-2 text-[11px] font-bold text-[var(--pr-accent-crimson)] hover:bg-[var(--pr-accent-crimson)]/20 disabled:opacity-50"
+                      >
+                        <Trash2 className="h-3 w-3" aria-hidden="true" />
+                        <span>Rimuovi</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+
               {/* Riga 1: Rango, Pokédollari, Cariche Pietrachiave */}
               <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
                 {/* Rango Allenatore */}

@@ -60,6 +60,7 @@ import type {
   PokemonEgg,
   PokemonInstance,
   PokemonSpecies,
+  RoomMapState,
   SceneClock,
   StatModifiers,
   Trainer,
@@ -81,6 +82,7 @@ import {
   clearPendingReactionBatchInArena,
   completeMasterActionRequest,
   createClearedBattlefield,
+  createDefaultRoomMapState,
   createEmptyArenaState,
   createEmptyCampaignJournal,
   createMasterActionRequest,
@@ -100,6 +102,7 @@ import {
   normalizePendingReaction,
   normalizePendingReactions,
   normalizePokemonInstance,
+  normalizeRoomMapState,
   normalizeRoomPlayerTrainerSheet,
   normalizeTurnTracker,
   recordBallFetchInArena,
@@ -121,7 +124,7 @@ import {
   type RoomPlayerTrainerSheet,
 } from '../services/roomHelpers';
 
-export type AppTab = 'team' | 'arena' | 'contest' | 'master';
+export type AppTab = 'team' | 'arena' | 'map' | 'contest' | 'master';
 export type UiRole = 'player' | 'master';
 
 /** Copia in memoria della sessione locale mentre si è dentro una Stanza Live. */
@@ -146,6 +149,7 @@ export interface LiveSessionBackup {
   campaignJournal?: CampaignJournalState;
   activeContest?: ContestState | null;
   lastNewDayReport?: ManualNewDayReport | null;
+  mapState?: RoomMapState;
 }
 
 const VALID_WEATHER_IDS: ReadonlySet<WeatherId> = new Set([
@@ -625,6 +629,8 @@ interface GameStoreState {
   campaignJournal: CampaignJournalState;
   activeContest: ContestState | null;
   lastNewDayReport: ManualNewDayReport | null;
+  mapState: RoomMapState;
+  mutateLocalMapState: (mutator: (prev: RoomMapState) => RoomMapState) => void;
   markLocalPokedexSeen: (speciesIds: string | readonly string[]) => void;
   markLocalPokedexCaught: (speciesIds: string | readonly string[]) => void;
   syncLocalPokedexFromRoster: () => void;
@@ -732,6 +738,9 @@ export function selectPersistedState(state: GameStoreState) {
     lastNewDayReport: state.liveBackup
       ? (state.liveBackup.lastNewDayReport ?? null)
       : state.lastNewDayReport,
+    mapState: state.liveBackup?.mapState
+      ? normalizeRoomMapState(state.liveBackup.mapState)
+      : state.mapState,
     arena: state.liveBackup
       ? restoreArenaFromBackup(state.liveBackup, state.arena)
       : state.arena,
@@ -761,6 +770,7 @@ export const useGameStore = create<GameStoreState>()(
       campaignJournal: createEmptyCampaignJournal(0),
       activeContest: null,
       lastNewDayReport: null,
+      mapState: createDefaultRoomMapState(0),
 
       saveNpcTrainer: (npc) =>
         set((state) => {
@@ -867,6 +877,7 @@ export const useGameStore = create<GameStoreState>()(
               campaignJournal: state.campaignJournal,
               activeContest: state.activeContest,
               lastNewDayReport: state.lastNewDayReport,
+              mapState: state.mapState,
             },
             team,
             box: normalizedBox,
@@ -904,6 +915,7 @@ export const useGameStore = create<GameStoreState>()(
                   campaignJournal: createEmptyCampaignJournal(0),
                   activeContest: null,
                   lastNewDayReport: null,
+                  mapState: createDefaultRoomMapState(0),
                   arena: createEmptyArenaState(),
                 }
               : {}),
@@ -931,6 +943,9 @@ export const useGameStore = create<GameStoreState>()(
                 ),
                 activeContest: state.liveBackup.activeContest ?? null,
                 lastNewDayReport: state.liveBackup.lastNewDayReport ?? null,
+                mapState: state.liveBackup.mapState
+                  ? normalizeRoomMapState(state.liveBackup.mapState)
+                  : state.mapState,
                 arena: restoreArenaFromBackup(state.liveBackup, state.arena),
                 activeMasterRequest: null,
                 liveBackup: null,
@@ -967,6 +982,7 @@ export const useGameStore = create<GameStoreState>()(
           campaignJournal: createEmptyCampaignJournal(0),
           activeContest: null,
           lastNewDayReport: null,
+          mapState: createDefaultRoomMapState(0),
         });
         return { ok: true };
       },
@@ -2407,6 +2423,7 @@ export const useGameStore = create<GameStoreState>()(
           campaignJournal?: CampaignJournalState;
           activeContest?: ContestState | null;
           lastNewDayReport?: ManualNewDayReport | null;
+          mapState?: RoomMapState;
         } = {
           version: 1,
           exportedAt: new Date().toISOString(),
@@ -2432,6 +2449,9 @@ export const useGameStore = create<GameStoreState>()(
           lastNewDayReport: state.liveBackup
             ? (state.liveBackup.lastNewDayReport ?? null)
             : state.lastNewDayReport,
+          mapState: state.liveBackup?.mapState
+            ? normalizeRoomMapState(state.liveBackup.mapState)
+            : state.mapState,
         };
         return JSON.stringify(payload, null, 2);
       },
@@ -2465,6 +2485,7 @@ export const useGameStore = create<GameStoreState>()(
               campaignJournal?: CampaignJournalState;
               activeContest?: ContestState | null;
               lastNewDayReport?: ManualNewDayReport | null;
+              mapState?: RoomMapState;
             }
           > & { trainer: Partial<Trainer>; team: unknown[] };
 
@@ -2518,6 +2539,9 @@ export const useGameStore = create<GameStoreState>()(
             campaignJournal: normalizeCampaignJournalState(parsed.campaignJournal),
             activeContest: parsed.activeContest ?? null,
             lastNewDayReport: parsed.lastNewDayReport ?? null,
+            ...(parsed.mapState !== undefined
+              ? { mapState: normalizeRoomMapState(parsed.mapState) }
+              : {}),
             arena: normalizeArenaState({
               ...state.arena,
               attackerId: importedTeam[0]?.instanceId ?? null,
@@ -2569,6 +2593,7 @@ export const useGameStore = create<GameStoreState>()(
           campaignJournal: createEmptyCampaignJournal(0),
           activeContest: null,
           lastNewDayReport: null,
+          mapState: createDefaultRoomMapState(0),
         }),
 
       // --- v3.0.0 Blocco 3.0-C: Azioni locali ---
@@ -2806,6 +2831,18 @@ export const useGameStore = create<GameStoreState>()(
         return next;
       },
 
+      mutateLocalMapState: (mutator) =>
+        set((state) => {
+          const prev = state.mapState
+            ? normalizeRoomMapState(state.mapState)
+            : createDefaultRoomMapState(Date.now());
+          const next = normalizeRoomMapState({
+            ...mutator(prev),
+            updatedAt: Date.now(),
+          });
+          return { mapState: next };
+        }),
+
       setLocalActiveContest: (contest) => {
         const next = contest ? { ...contest, updatedAt: Date.now() } : null;
         set({ activeContest: next });
@@ -2948,6 +2985,9 @@ export const useGameStore = create<GameStoreState>()(
           campaignJournal: normalizeCampaignJournalState(p.campaignJournal),
           activeContest: p.activeContest ?? null,
           lastNewDayReport: p.lastNewDayReport ?? null,
+          mapState: p.mapState
+            ? normalizeRoomMapState(p.mapState)
+            : createDefaultRoomMapState(0),
           arena: normalizeArenaState({
             ...current.arena,
             ...(isPlainRecord(p.arena) ? (p.arena as Partial<ArenaState>) : {}),

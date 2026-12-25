@@ -39,6 +39,7 @@ import type {
   PokemonInstance,
   PokemonSpecies,
   RankId,
+  RoomMapState,
   SceneClock,
   StatModifiers,
   TurnTrackerState,
@@ -97,9 +98,11 @@ import {
   applyWithdrawPokemonInRoomDoc,
   completeBattleWithRewardsInRoomDoc,
   completeMasterActionRequest,
+  createDefaultRoomMapState,
   createEmptyArenaState,
   createEmptyCampaignJournal,
   createEmptyLiveBattle,
+  normalizeRoomMapState,
   deployMultiKoReplacementsInRoomDoc,
   deployNpcReplacementInRoomDoc,
   findRoomNameConflict,
@@ -2513,6 +2516,34 @@ export async function saveRoomCampaignJournalTransaction(
     const res = applyCampaignJournalInRoomDoc(doc, journal, Date.now());
     tx.update(ref, stripUndefined(res.firestoreFields));
     return res.campaignJournal;
+  });
+}
+
+export async function mutateRoomMapStateTransaction(
+  roomCode: string,
+  mutator: (prev: RoomMapState, doc: RoomDocument) => RoomMapState,
+): Promise<RoomMapState | null> {
+  const ref = getRoomDocRef(normalizeRoomCode(roomCode));
+  return runTransaction(db, async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists()) return null;
+    const doc = normalizeRoomDocument(snap.data() as RoomDocument);
+    const now = Date.now();
+    const prev = doc.mapState
+      ? normalizeRoomMapState(doc.mapState)
+      : createDefaultRoomMapState(now);
+    const next = normalizeRoomMapState({
+      ...mutator(prev, doc),
+      updatedAt: now,
+    });
+    tx.update(
+      ref,
+      stripUndefined({
+        mapState: next,
+        updatedAt: now,
+      }),
+    );
+    return next;
   });
 }
 

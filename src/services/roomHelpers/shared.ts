@@ -28,6 +28,7 @@ import type {
   PokemonEgg,
   PokemonInstance,
   RankId,
+  RoomMapState,
   SceneClock,
   SocialAttributeKey,
   TargetRedirectionKind,
@@ -66,6 +67,7 @@ export interface RoomPlayerTrainerSheet {
   throwSkill?: number;
   extraSkills?: TrainerExtraSkill[];
   milestones?: TrainerMilestone[];
+  avatarUrl?: string;
 }
 
 export interface RoomPlayerEntry {
@@ -159,6 +161,8 @@ export interface RoomDocument {
   activeContest?: ContestState | null;
   /** v3.0.0: Ultimo report del tick manuale Nuovo Giorno */
   lastNewDayReport?: RoomManualNewDayReport | null;
+  /** Mappa interattiva & tattica stile Roll20 */
+  mapState?: RoomMapState;
 }
 
 export interface RoomCombatant {
@@ -552,6 +556,7 @@ export function extractTrainerSheetFromTrainer(
     throwSkill: trainer.throwSkill,
     extraSkills: trainer.extraSkills,
     milestones: trainer.milestones,
+    avatarUrl: trainer.avatarUrl,
   };
 }
 

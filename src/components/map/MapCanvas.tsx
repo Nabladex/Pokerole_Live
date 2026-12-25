@@ -1,0 +1,903 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  BrickWall,
+  EyeOff,
+  Grid3x3,
+  Link2,
+  Map as MapIcon,
+  Mountain,
+  Sprout,
+  Trees,
+  User as UserIcon,
+  Waves,
+  ZoomIn,
+  ZoomOut,
+} from 'lucide-react';
+import {
+  cellKey,
+  clampPercent,
+  columnIndexToLabel,
+  snapPercentToGrid,
+} from '../../services/roomHelpers';
+import type {
+  MapHotspot,
+  MapPing,
+  MapToken,
+  RoomMapScene,
+  TerrainTileKind,
+} from '../../types';
+import { PokemonSprite } from '../PokemonSprite';
+import { HOTSPOT_KIND_META } from './HotspotPopover';
+import { MapPresetSvg } from './MapPresetSvg';
+import type { ResolvedTokenView } from './tokenSheetResolver';
+
+export type MapToolId =
+  | 'select'
+  | 'ruler'
+  | 'aoe'
+  | 'ping'
+  | 'hotspot'
+  | 'terrain'
+  | 'fog';
+
+interface MapCanvasProps {
+  scene: RoomMapScene;
+  resolvedById?: Record<string, ResolvedTokenView>;
+  isMaster: boolean;
+  isRoomLive: boolean;
+  currentPlayerId: string;
+  activeTool: MapToolId;
+  activeTerrainBrush: TerrainTileKind | null;
+  fogBrushMode: 'cover' | 'reveal';
+  selectedTokenId: string | null;
+  activeTurnTokenId?: string | null;
+  ping?: MapPing | null;
+  onSelectToken: (tokenId: string | null) => void;
+  onMoveToken: (tokenId: string, x: number, y: number) => void;
+  onClickHotspot: (hotspot: MapHotspot) => void;
+  onCreateHotspotAt: (x: number, y: number) => void;
+  onToggleTerrainCell: (col: number, row: number) => void;
+  onToggleFogCell: (col: number, row: number) => void;
+  onSendPing: (x: number, y: number) => void;
+  onToggleGrid: () => void;
+}
+
+const TOOL_HINTS: Record<MapToolId, string> = {
+  select: 'Trascina un token o cliccalo e poi clicca la destinazione',
+  ruler: 'Trascina sulla mappa per misurare la distanza (Roll20)',
+  aoe: 'Muovi o clicca per evidenziare un’area 3×3 caselle',
+  ping: 'Clicca un punto per inviare un Ping visibile a tutti',
+  hotspot: 'Clicca sulla mappa per aggiungere un punto interattivo',
+  terrain: 'Clicca una casella per posizionare o rimuovere il terreno',
+  fog: 'Clicca o trascina sulle caselle per coprire/rivelare la nebbia',
+};
+
+const TERRAIN_META: Record<
+  TerrainTileKind,
+  { label: string; bg: string; icon: typeof Trees }
+> = {
+  tree: { label: 'Alberi', bg: 'rgba(100, 158, 54, 0.42)', icon: Trees },
+  rock: { label: 'Rocce', bg: 'rgba(168, 141, 78, 0.48)', icon: Mountain },
+  water: { label: 'Acqua', bg: 'rgba(49, 110, 176, 0.45)', icon: Waves },
+  'tall-grass': {
+    label: 'Erba Alta',
+    bg: 'rgba(116, 155, 30, 0.36)',
+    icon: Sprout,
+  },
+  wall: { label: 'Muro', bg: 'rgba(65, 64, 66, 0.58)', icon: BrickWall },
+};
+
+const AFFILIATION_BORDER: Record<MapToken['affiliation'], string> = {
+  ally: '#267D73',
+  wild: '#B82525',
+  enemy: '#8C1818',
+  npc: '#D99B26',
+};
+
+function getHpColor(current: number, max: number): string {
+  const ratio = max > 0 ? current / max : 0;
+  if (ratio <= 0.25) return '#B82525';
+  if (ratio <= 0.55) return '#D99B26';
+  return '#1E6B40';
+}
+
+export function MapCanvas({
+  scene,
+  resolvedById,
+  isMaster,
+  isRoomLive,
+  currentPlayerId,
+  activeTool,
+  activeTerrainBrush,
+  fogBrushMode,
+  selectedTokenId,
+  activeTurnTokenId,
+  ping,
+  onSelectToken,
+  onMoveToken,
+  onClickHotspot,
+  onCreateHotspotAt,
+  onToggleTerrainCell,
+  onToggleFogCell,
+  onSendPing,
+  onToggleGrid,
+}: MapCanvasProps) {
+  const boardRef = useRef<HTMLDivElement>(null);
+  const [zoom, setZoom] = useState(1);
+  const [dragToken, setDragToken] = useState<{
+    id: string;
+    x: number;
+    y: number;
+    moved: boolean;
+  } | null>(null);
+  const [ruler, setRuler] = useState<{
+    x1: number;
+    y1: number;
+    x2: number;
+    y2: number;
+  } | null>(null);
+  const [aoeCenter, setAoeCenter] = useState<{ col: number; row: number } | null>(
+    null,
+  );
+  const [fogPainting, setFogPainting] = useState(false);
+  const [lastFogCell, setLastFogCell] = useState<string | null>(null);
+  const [expiredPingId, setExpiredPingId] = useState<string | null>(null);
+
+  const activePing =
+    ping && ping.mapId === scene.id && ping.id !== expiredPingId ? ping : null;
+
+  useEffect(() => {
+    if (!ping || ping.mapId !== scene.id) return;
+    const targetId = ping.id;
+    const remainingMs = Math.max(0, 4500 - (Date.now() - ping.createdAt));
+    const timer = window.setTimeout(() => {
+      setExpiredPingId(targetId);
+    }, remainingMs);
+    return () => window.clearTimeout(timer);
+  }, [ping, scene.id]);
+
+  const canMoveToken = (token: MapToken): boolean => {
+    if (isMaster || !isRoomLive) return true;
+    return token.ownerPlayerId === currentPlayerId;
+  };
+
+  const getPercentCoords = (clientX: number, clientY: number) => {
+    const rect = boardRef.current?.getBoundingClientRect();
+    if (!rect || rect.width <= 0 || rect.height <= 0) {
+      return { x: 50, y: 50 };
+    }
+    return {
+      x: clampPercent(((clientX - rect.left) / rect.width) * 100),
+      y: clampPercent(((clientY - rect.top) / rect.height) * 100),
+    };
+  };
+
+  const visibleTokens = useMemo(
+    () =>
+      scene.tokens.filter((t) => (isMaster ? true : !t.hiddenFromPlayers)),
+    [scene.tokens, isMaster],
+  );
+
+  const visibleHotspots = useMemo(
+    () =>
+      scene.hotspots.filter((h) => (isMaster ? true : !h.hiddenFromPlayers)),
+    [scene.hotspots, isMaster],
+  );
+
+  const fogSet = useMemo(() => new Set(scene.fogCells), [scene.fogCells]);
+
+  const rulerStats = useMemo(() => {
+    if (!ruler) return null;
+    const dxCells = ((ruler.x2 - ruler.x1) / 100) * scene.gridCols;
+    const dyCells = ((ruler.y2 - ruler.y1) / 100) * scene.gridRows;
+    const cells = Math.hypot(dxCells, dyCells);
+    const meters = cells * scene.metersPerCell;
+    return {
+      cells: cells.toFixed(1),
+      meters: meters.toFixed(1),
+    };
+  }, [ruler, scene.gridCols, scene.gridRows, scene.metersPerCell]);
+
+  const handleBoardPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0 && e.pointerType === 'mouse') return;
+    const pos = getPercentCoords(e.clientX, e.clientY);
+
+    if (activeTool === 'ruler') {
+      e.currentTarget.setPointerCapture(e.pointerId);
+      setRuler({ x1: pos.x, y1: pos.y, x2: pos.x, y2: pos.y });
+      return;
+    }
+
+    if (activeTool === 'fog' && isMaster) {
+      e.currentTarget.setPointerCapture(e.pointerId);
+      const cell = snapPercentToGrid(pos.x, pos.y, scene.gridCols, scene.gridRows);
+      const key = cellKey(cell.col, cell.row);
+      setFogPainting(true);
+      setLastFogCell(key);
+      onToggleFogCell(cell.col, cell.row);
+      return;
+    }
+
+    if (activeTool === 'terrain' && isMaster) {
+      const cell = snapPercentToGrid(pos.x, pos.y, scene.gridCols, scene.gridRows);
+      onToggleTerrainCell(cell.col, cell.row);
+      return;
+    }
+
+    if (activeTool === 'hotspot' && isMaster) {
+      onCreateHotspotAt(pos.x, pos.y);
+      return;
+    }
+
+    if (activeTool === 'ping') {
+      onSendPing(pos.x, pos.y);
+      return;
+    }
+
+    if (activeTool === 'aoe') {
+      const cell = snapPercentToGrid(pos.x, pos.y, scene.gridCols, scene.gridRows);
+      setAoeCenter({ col: cell.col, row: cell.row });
+      return;
+    }
+
+    if (activeTool === 'select' && selectedTokenId) {
+      const sel = scene.tokens.find((t) => t.id === selectedTokenId);
+      if (sel && canMoveToken(sel)) {
+        onMoveToken(sel.id, pos.x, pos.y);
+      }
+    }
+  };
+
+  const handleBoardPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const pos = getPercentCoords(e.clientX, e.clientY);
+    if (dragToken) {
+      setDragToken((prev) =>
+        prev ? { ...prev, x: pos.x, y: pos.y, moved: true } : null,
+      );
+      return;
+    }
+    if (ruler) {
+      setRuler((prev) => (prev ? { ...prev, x2: pos.x, y2: pos.y } : null));
+      return;
+    }
+    if (fogPainting && isMaster) {
+      const cell = snapPercentToGrid(pos.x, pos.y, scene.gridCols, scene.gridRows);
+      const key = cellKey(cell.col, cell.row);
+      if (key !== lastFogCell) {
+        setLastFogCell(key);
+        onToggleFogCell(cell.col, cell.row);
+      }
+      return;
+    }
+    if (activeTool === 'aoe') {
+      const cell = snapPercentToGrid(pos.x, pos.y, scene.gridCols, scene.gridRows);
+      setAoeCenter({ col: cell.col, row: cell.row });
+    }
+  };
+
+  const handleBoardPointerUp = () => {
+    if (dragToken) {
+      if (dragToken.moved) {
+        onMoveToken(dragToken.id, dragToken.x, dragToken.y);
+      }
+      setDragToken(null);
+    }
+    if (fogPainting) {
+      setFogPainting(false);
+      setLastFogCell(null);
+    }
+  };
+
+  const handleTokenPointerDown = (
+    e: React.PointerEvent<HTMLButtonElement>,
+    token: MapToken,
+  ) => {
+    e.stopPropagation();
+    onSelectToken(token.id);
+    if (activeTool !== 'select' || !canMoveToken(token)) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    const pos = getPercentCoords(e.clientX, e.clientY);
+    setDragToken({ id: token.id, x: pos.x, y: pos.y, moved: false });
+  };
+
+  const handleTokenPointerMove = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (!dragToken) return;
+    e.stopPropagation();
+    const pos = getPercentCoords(e.clientX, e.clientY);
+    setDragToken((prev) =>
+      prev ? { ...prev, x: pos.x, y: pos.y, moved: true } : null,
+    );
+  };
+
+  const handleTokenPointerUp = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (!dragToken) return;
+    e.stopPropagation();
+    if (dragToken.moved) {
+      onMoveToken(dragToken.id, dragToken.x, dragToken.y);
+    }
+    setDragToken(null);
+  };
+
+  const colLabels = useMemo(
+    () => Array.from({ length: scene.gridCols }, (_, i) => columnIndexToLabel(i)),
+    [scene.gridCols],
+  );
+  const rowLabels = useMemo(
+    () => Array.from({ length: scene.gridRows }, (_, i) => i + 1),
+    [scene.gridRows],
+  );
+
+  const terrainEntries = useMemo(
+    () => Object.entries(scene.terrain),
+    [scene.terrain],
+  );
+
+  return (
+    <section
+      aria-label="Plancia Mappa Interattiva"
+      className="flex flex-col overflow-hidden rounded-[12px] border-2 border-[var(--pr-border-strong)] bg-[var(--pr-surface)] shadow-sm"
+    >
+      {/* Header scuro stile Stitch */}
+      <header className="flex flex-wrap items-center justify-between gap-2 bg-[#3C3C3B] px-3 py-2 text-white">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <MapIcon className="h-4 w-4 shrink-0 text-[#F9EAC7]" aria-hidden="true" />
+          <h2 className="font-display truncate text-sm font-extrabold uppercase tracking-wide sm:text-base">
+            {scene.name}
+          </h2>
+          <span
+            className="rounded px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider"
+            style={{
+              backgroundColor:
+                scene.mode === 'tactical'
+                  ? 'rgba(184, 37, 37, 0.85)'
+                  : 'rgba(38, 125, 115, 0.9)',
+            }}
+          >
+            {scene.mode === 'tactical' ? 'Tattica' : 'Esplorazione'}
+          </span>
+          {scene.showGrid && (
+            <span className="font-mono-num hidden text-[11px] text-[#F9EAC7] sm:inline">
+              1 cas. = {scene.metersPerCell} m
+            </span>
+          )}
+        </div>
+
+        <div className="flex items-center gap-1.5">
+          <span className="hidden text-[11px] text-[#F9EAC7]/90 xl:inline">
+            {TOOL_HINTS[activeTool]}
+            {activeTool === 'terrain' && activeTerrainBrush
+              ? ` (${TERRAIN_META[activeTerrainBrush].label})`
+              : ''}
+            {activeTool === 'fog'
+              ? ` (${fogBrushMode === 'cover' ? 'Copri' : 'Rivela'})`
+              : ''}
+          </span>
+          <button
+            type="button"
+            onClick={onToggleGrid}
+            title="Mostra / nascondi griglia"
+            aria-pressed={scene.showGrid}
+            className={`inline-flex h-7 items-center gap-1 rounded border px-2 text-[11px] font-bold transition-colors ${
+              scene.showGrid
+                ? 'border-[#38B6C9] bg-[#38B6C9]/25 text-white'
+                : 'border-white/20 bg-white/10 text-[#BDBDB8] hover:text-white'
+            }`}
+          >
+            <Grid3x3 className="h-3.5 w-3.5" aria-hidden="true" />
+            <span className="hidden sm:inline">Griglia</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setZoom((z) => Math.max(0.75, Number((z - 0.25).toFixed(2))))}
+            aria-label="Riduci zoom"
+            className="inline-flex h-7 w-7 items-center justify-center rounded border border-white/20 bg-white/10 text-white hover:bg-white/20"
+          >
+            <ZoomOut className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
+          <span className="font-mono-num min-w-[38px] text-center text-[11px] font-bold text-[#F9EAC7]">
+            {Math.round(zoom * 100)}%
+          </span>
+          <button
+            type="button"
+            onClick={() => setZoom((z) => Math.min(2, Number((z + 0.25).toFixed(2))))}
+            aria-label="Aumenta zoom"
+            className="inline-flex h-7 w-7 items-center justify-center rounded border border-white/20 bg-white/10 text-white hover:bg-white/20"
+          >
+            <ZoomIn className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
+        </div>
+      </header>
+
+      {/* Legenda contestuale + Righello */}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--pr-border)] bg-[var(--pr-surface-alt)] px-3 py-1.5 text-[11px]">
+        <div className="flex flex-wrap items-center gap-3 text-[var(--pr-text)]">
+          {scene.mode === 'tactical' || scene.showGrid ? (
+            <>
+              {(Object.keys(TERRAIN_META) as TerrainTileKind[]).slice(0, 3).map((k) => (
+                <span key={k} className="inline-flex items-center gap-1">
+                  <span
+                    className="inline-block h-2.5 w-2.5 rounded-sm border border-[var(--pr-border-strong)]"
+                    style={{ backgroundColor: TERRAIN_META[k].bg }}
+                  />
+                  {TERRAIN_META[k].label}
+                </span>
+              ))}
+              <span className="inline-flex items-center gap-1">
+                <span className="inline-block h-2.5 w-2.5 rounded-full bg-[#267D73]" />
+                Alleati
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <span className="inline-block h-2.5 w-2.5 rounded-full bg-[#B82525]" />
+                Selvatici / Nemici
+              </span>
+            </>
+          ) : (
+            <>
+              {(['shop', 'map_link', 'arena', 'skill_check'] as const).map((k) => {
+                const meta = HOTSPOT_KIND_META[k];
+                return (
+                  <span key={k} className="inline-flex items-center gap-1">
+                    <span
+                      className="inline-block h-2.5 w-2.5 rounded-full"
+                      style={{ backgroundColor: meta.color }}
+                    />
+                    {meta.label}
+                  </span>
+                );
+              })}
+            </>
+          )}
+        </div>
+
+        {rulerStats && (
+          <div className="font-mono-num inline-flex items-center gap-1 rounded bg-[#267D73] px-2 py-0.5 text-[11px] font-bold text-white">
+            Righello: {rulerStats.cells} cas. ({rulerStats.meters} m)
+            <button
+              type="button"
+              onClick={() => setRuler(null)}
+              className="ml-1 underline hover:opacity-80"
+            >
+              ×
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* Viewport Mappa */}
+      <div className="overflow-auto bg-[var(--pr-bg)] p-2 sm:p-3">
+        <div
+          className="mx-auto select-none transition-all duration-150"
+          style={{
+            width: `${Math.round(zoom * 100)}%`,
+            minWidth: zoom > 1 ? `${Math.round(zoom * 680)}px` : '560px',
+            maxWidth: zoom === 1 ? '940px' : 'none',
+          }}
+        >
+          {scene.showGrid && (
+            <div
+              className="font-mono-num mb-0.5 grid pl-6 text-center text-[10px] font-semibold text-[var(--pr-text-muted)]"
+              style={{
+                gridTemplateColumns: `repeat(${scene.gridCols}, minmax(0, 1fr))`,
+              }}
+              aria-hidden="true"
+            >
+              {colLabels.map((lbl) => (
+                <span key={lbl}>{lbl}</span>
+              ))}
+            </div>
+          )}
+
+          <div className="flex">
+            {scene.showGrid && (
+              <div
+                className="font-mono-num grid w-6 shrink-0 items-center pr-1 text-right text-[10px] font-semibold text-[var(--pr-text-muted)]"
+                style={{
+                  gridTemplateRows: `repeat(${scene.gridRows}, minmax(0, 1fr))`,
+                }}
+                aria-hidden="true"
+              >
+                {rowLabels.map((n) => (
+                  <span key={n}>{n}</span>
+                ))}
+              </div>
+            )}
+
+            <div
+              ref={boardRef}
+              onPointerDown={handleBoardPointerDown}
+              onPointerMove={handleBoardPointerMove}
+              onPointerUp={handleBoardPointerUp}
+              onPointerLeave={() => {
+                if (activeTool === 'aoe') setAoeCenter(null);
+              }}
+              className={`relative flex-1 overflow-hidden rounded-sm border-2 border-[var(--pr-border-strong)] bg-[#EAE7DC] touch-none ${
+                activeTool === 'ruler' ||
+                activeTool === 'ping' ||
+                activeTool === 'hotspot'
+                  ? 'cursor-crosshair'
+                  : activeTool === 'terrain' || activeTool === 'fog'
+                    ? 'cursor-cell'
+                    : 'cursor-default'
+              }`}
+              style={{ aspectRatio: String(scene.aspectRatio || 1.5) }}
+            >
+              {/* Sfondo mappa (Preset SVG o Immagine custom) */}
+              {scene.backgroundKind === 'image' && scene.imageUrl ? (
+                <img
+                  src={scene.imageUrl}
+                  alt={scene.name}
+                  draggable={false}
+                  className="pointer-events-none h-full w-full object-fill select-none"
+                />
+              ) : (
+                <MapPresetSvg presetId={scene.presetId} />
+              )}
+
+              {/* Griglia sovrapposta */}
+              {scene.showGrid && (
+                <div
+                  className="pointer-events-none absolute inset-0 grid"
+                  style={{
+                    gridTemplateColumns: `repeat(${scene.gridCols}, minmax(0, 1fr))`,
+                    gridTemplateRows: `repeat(${scene.gridRows}, minmax(0, 1fr))`,
+                  }}
+                >
+                  {Array.from({ length: scene.gridCols * scene.gridRows }).map(
+                    (_, i) => (
+                      <div
+                        key={i}
+                        className="border-[0.5px] border-[#414042]/35"
+                      />
+                    ),
+                  )}
+                </div>
+              )}
+
+              {/* Layer Terreno */}
+              {terrainEntries.length > 0 && (
+                <div className="pointer-events-none absolute inset-0">
+                  {terrainEntries.map(([key, kind]) => {
+                    const [colStr, rowStr] = key.split('_');
+                    const col = Number(colStr);
+                    const row = Number(rowStr);
+                    if (
+                      !Number.isFinite(col) ||
+                      !Number.isFinite(row) ||
+                      col < 0 ||
+                      row < 0 ||
+                      col >= scene.gridCols ||
+                      row >= scene.gridRows
+                    ) {
+                      return null;
+                    }
+                    const meta = TERRAIN_META[kind];
+                    const TIcon = meta.icon;
+                    return (
+                      <div
+                        key={key}
+                        className="absolute flex items-center justify-center border border-[#414042]/25"
+                        style={{
+                          left: `${(col / scene.gridCols) * 100}%`,
+                          top: `${(row / scene.gridRows) * 100}%`,
+                          width: `${100 / scene.gridCols}%`,
+                          height: `${100 / scene.gridRows}%`,
+                          backgroundColor: meta.bg,
+                        }}
+                      >
+                        <TIcon
+                          className="h-1/2 w-1/2 text-[#232323]/65"
+                          aria-hidden="true"
+                        />
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              {/* Layer Area Mossa 3x3 */}
+              {activeTool === 'aoe' && aoeCenter && (
+                <div
+                  className="pointer-events-none absolute z-10 border-2 border-[#D99B26] bg-[#D99B26]/25"
+                  style={{
+                    left: `${(Math.max(0, aoeCenter.col - 1) / scene.gridCols) * 100}%`,
+                    top: `${(Math.max(0, aoeCenter.row - 1) / scene.gridRows) * 100}%`,
+                    width: `${((Math.min(scene.gridCols - 1, aoeCenter.col + 1) - Math.max(0, aoeCenter.col - 1) + 1) / scene.gridCols) * 100}%`,
+                    height: `${((Math.min(scene.gridRows - 1, aoeCenter.row + 1) - Math.max(0, aoeCenter.row - 1) + 1) / scene.gridRows) * 100}%`,
+                  }}
+                />
+              )}
+
+              {/* Layer Hotspot interattivi */}
+              <div className="pointer-events-none absolute inset-0 z-10">
+                {visibleHotspots.map((hs) => {
+                  const meta = HOTSPOT_KIND_META[hs.kind] ?? HOTSPOT_KIND_META.info;
+                  const HIcon = meta.icon;
+                  return (
+                    <button
+                      key={hs.id}
+                      type="button"
+                      onPointerDown={(e) => e.stopPropagation()}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onClickHotspot(hs);
+                      }}
+                      title={hs.label}
+                      className="pointer-events-auto absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center gap-0.5 transition-transform hover:scale-110 focus:z-30"
+                      style={{ left: `${hs.x}%`, top: `${hs.y}%` }}
+                    >
+                      <span
+                        className="relative flex h-8 w-8 items-center justify-center rounded-full border-2 border-white text-white shadow-md"
+                        style={{
+                          backgroundColor: meta.color,
+                          opacity: hs.hiddenFromPlayers ? 0.6 : 1,
+                        }}
+                      >
+                        <HIcon className="h-4 w-4" aria-hidden="true" />
+                        {hs.hiddenFromPlayers && (
+                          <span className="absolute -right-1 -top-1 flex h-4 w-4 items-center justify-center rounded-full bg-[#232323] text-white">
+                            <EyeOff className="h-2.5 w-2.5" aria-hidden="true" />
+                          </span>
+                        )}
+                      </span>
+                      <span className="max-w-[110px] truncate rounded bg-[#232323]/88 px-1.5 py-0.5 text-[10px] font-bold text-white shadow">
+                        {hs.label}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Layer Token */}
+              <div className="pointer-events-none absolute inset-0 z-20">
+                {visibleTokens.map((token) => {
+                  const rv = resolvedById?.[token.id];
+                  const displayName = rv?.name ?? token.name;
+                  const displayHp = rv?.currentHp ?? token.currentHp;
+                  const displayMaxHp = rv?.maxHp ?? token.maxHp;
+                  const displayWill = rv?.currentWill ?? token.currentWill;
+                  const displayMaxWill = rv?.maxWill ?? token.maxWill;
+                  const displayAvatarUrl = rv?.avatarUrl ?? token.customImageUrl;
+                  const displaySpeciesId = rv?.speciesId ?? token.speciesId;
+                  const displayStatuses = rv?.statuses ?? token.statuses;
+                  const isLinked = Boolean(rv?.isLinked);
+
+                  const isDragging = dragToken?.id === token.id;
+                  const posX = isDragging ? dragToken.x : token.x;
+                  const posY = isDragging ? dragToken.y : token.y;
+                  const isSelected = selectedTokenId === token.id;
+                  const isActiveTurn = activeTurnTokenId === token.id;
+                  const borderColor =
+                    token.color || AFFILIATION_BORDER[token.affiliation] || '#267D73';
+                  const hpPct =
+                    displayMaxHp > 0
+                      ? Math.max(0, Math.min(100, (displayHp / displayMaxHp) * 100))
+                      : 0;
+                  const hasWillBar =
+                    typeof displayMaxWill === 'number' && displayMaxWill > 0;
+                  const willPct = hasWillBar
+                    ? Math.max(
+                        0,
+                        Math.min(
+                          100,
+                          ((displayWill ?? displayMaxWill!) / displayMaxWill!) * 100,
+                        ),
+                      )
+                    : 0;
+                  const tokenPx = Math.round(44 * (token.size || 1));
+                  const hasAura =
+                    typeof token.auraRadiusCells === 'number' &&
+                    token.auraRadiusCells > 0;
+                  const auraColor = token.auraColor || '#D99B26';
+                  const auraWidthPct = hasAura
+                    ? ((token.auraRadiusCells! * 2 + 1) / scene.gridCols) * 100
+                    : 0;
+                  const auraHeightPct = hasAura
+                    ? ((token.auraRadiusCells! * 2 + 1) / scene.gridRows) * 100
+                    : 0;
+
+                  return (
+                    <div key={token.id}>
+                      {hasAura && (
+                        <div
+                          aria-hidden="true"
+                          className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-dashed"
+                          style={{
+                            left: `${posX}%`,
+                            top: `${posY}%`,
+                            width: `${auraWidthPct}%`,
+                            height: `${auraHeightPct}%`,
+                            borderColor: auraColor,
+                            backgroundColor: `${auraColor}22`,
+                          }}
+                        />
+                      )}
+                      <button
+                        type="button"
+                        onPointerDown={(e) => handleTokenPointerDown(e, token)}
+                      onPointerMove={handleTokenPointerMove}
+                      onPointerUp={handleTokenPointerUp}
+                      title={`${displayName} (${displayHp}/${displayMaxHp} PS${hasWillBar ? ` · ${displayWill ?? displayMaxWill}/${displayMaxWill} PV` : ''}${isLinked ? ' · Collegato a Scheda' : ''})`}
+                      className={`pointer-events-auto absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center focus:z-40 ${
+                        isDragging ? 'z-40 cursor-grabbing scale-105' : canMoveToken(token) && activeTool === 'select' ? 'cursor-grab' : 'cursor-pointer'
+                      } ${token.hiddenFromPlayers ? 'opacity-55' : ''}`}
+                      style={{ left: `${posX}%`, top: `${posY}%` }}
+                    >
+                      {/* Doppie barre Roll20: PS + PV */}
+                      <span className="mb-0.5 flex flex-col gap-[1px]">
+                        <span className="block h-1.5 w-10 overflow-hidden rounded-full border border-[#232323] bg-[#232323]/75 shadow-xs">
+                          <span
+                            className="block h-full transition-all"
+                            style={{
+                              width: `${hpPct}%`,
+                              backgroundColor: getHpColor(displayHp, displayMaxHp),
+                            }}
+                          />
+                        </span>
+                        {hasWillBar && (
+                          <span className="block h-1 w-10 overflow-hidden rounded-full border border-[#232323] bg-[#232323]/75 shadow-xs">
+                            <span
+                              className="block h-full bg-[#38B6C9] transition-all"
+                              style={{ width: `${willPct}%` }}
+                            />
+                          </span>
+                        )}
+                      </span>
+
+                      {/* Corpo Token */}
+                      <span className="relative">
+                        <span
+                          className={`relative flex items-center justify-center overflow-hidden rounded-full bg-white shadow-md transition-shadow ${
+                            isActiveTurn
+                              ? 'ring-3 ring-[#D99B26]'
+                              : isSelected
+                                ? 'ring-3 ring-[#38B6C9]'
+                                : ''
+                          }`}
+                          style={{
+                            width: `${tokenPx}px`,
+                            height: `${tokenPx}px`,
+                            border: `3px solid ${borderColor}`,
+                          }}
+                        >
+                          {displayAvatarUrl ? (
+                            <img
+                              src={displayAvatarUrl}
+                              alt={displayName}
+                              draggable={false}
+                              className="h-full w-full object-cover select-none"
+                            />
+                          ) : displaySpeciesId ? (
+                            <PokemonSprite
+                              speciesId={displaySpeciesId}
+                              alt={displayName}
+                              size="sm"
+                              className="h-full w-full object-contain p-0.5"
+                            />
+                          ) : token.kind === 'trainer' || token.kind === 'npc' ? (
+                            <span className="flex h-full w-full items-center justify-center bg-[#F5F5F2] text-xs font-extrabold text-[#232323]">
+                              {token.avatarText?.slice(0, 2).toUpperCase() || (
+                                <UserIcon className="h-5 w-5" aria-hidden="true" />
+                              )}
+                            </span>
+                          ) : (
+                            <span className="text-xs font-extrabold text-[#232323]">
+                              {token.avatarText?.slice(0, 2).toUpperCase() ||
+                                displayName.slice(0, 2).toUpperCase()}
+                            </span>
+                          )}
+                        </span>
+                        {isLinked && (
+                          <span
+                            aria-hidden="true"
+                            className="absolute -bottom-0.5 -right-0.5 flex h-4 w-4 items-center justify-center rounded-full border border-white bg-[#267D73] text-white shadow"
+                          >
+                            <Link2 className="h-2.5 w-2.5" />
+                          </span>
+                        )}
+                      </span>
+
+                      {/* Badge TURNO & Stati */}
+                      <span className="mt-0.5 flex flex-wrap justify-center gap-0.5">
+                        {isActiveTurn && (
+                          <span className="rounded bg-[#D99B26] px-1 text-[9px] font-extrabold uppercase text-slate-950 shadow">
+                            TURNO
+                          </span>
+                        )}
+                        {displayStatuses.slice(0, 2).map((st) => (
+                          <span
+                            key={st}
+                            className="rounded bg-[#B82525] px-1 text-[9px] font-bold uppercase text-white shadow"
+                          >
+                            {st}
+                          </span>
+                        ))}
+                      </span>
+                    </button>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Layer Nebbia di Guerra */}
+              {scene.fogEnabled && scene.fogCells.length > 0 && (
+                <div className="pointer-events-none absolute inset-0 z-30">
+                  {Array.from(fogSet).map((key) => {
+                    const [colStr, rowStr] = key.split('_');
+                    const col = Number(colStr);
+                    const row = Number(rowStr);
+                    if (
+                      !Number.isFinite(col) ||
+                      !Number.isFinite(row) ||
+                      col < 0 ||
+                      row < 0 ||
+                      col >= scene.gridCols ||
+                      row >= scene.gridRows
+                    ) {
+                      return null;
+                    }
+                    return (
+                      <div
+                        key={key}
+                        className="absolute"
+                        style={{
+                          left: `${(col / scene.gridCols) * 100}%`,
+                          top: `${(row / scene.gridRows) * 100}%`,
+                          width: `${100 / scene.gridCols}%`,
+                          height: `${100 / scene.gridRows}%`,
+                          backgroundColor: isMaster
+                            ? 'rgba(35, 35, 35, 0.42)'
+                            : '#1C1C1B',
+                          border: isMaster
+                            ? '1px dashed rgba(249, 234, 199, 0.35)'
+                            : 'none',
+                        }}
+                      />
+                    );
+                  })}
+                </div>
+              )}
+
+              {/* Overlay SVG per Righello & Ping */}
+              <svg
+                className="pointer-events-none absolute inset-0 z-40 h-full w-full"
+                viewBox="0 0 100 100"
+                preserveAspectRatio="none"
+              >
+                {ruler && (
+                  <>
+                    <line
+                      x1={ruler.x1}
+                      y1={ruler.y1}
+                      x2={ruler.x2}
+                      y2={ruler.y2}
+                      stroke="#267D73"
+                      strokeWidth="0.6"
+                      strokeDasharray="1.8 1.2"
+                    />
+                    <circle cx={ruler.x1} cy={ruler.y1} r="1" fill="#267D73" />
+                    <circle cx={ruler.x2} cy={ruler.y2} r="1" fill="#D99B26" />
+                  </>
+                )}
+              </svg>
+
+              {activePing && (
+                <div
+                  className="pointer-events-none absolute z-50 -translate-x-1/2 -translate-y-1/2"
+                  style={{ left: `${activePing.x}%`, top: `${activePing.y}%` }}
+                >
+                  <span
+                    className="block h-12 w-12 animate-ping rounded-full border-4 opacity-75"
+                    style={{ borderColor: activePing.color }}
+                  />
+                  <span className="mt-1 block whitespace-nowrap rounded bg-[#232323]/90 px-1.5 py-0.5 text-center text-[10px] font-bold text-white shadow">
+                    {activePing.senderName}
+                  </span>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}

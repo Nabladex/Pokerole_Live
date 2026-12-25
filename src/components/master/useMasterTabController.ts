@@ -383,6 +383,7 @@ export function useMasterTabController(data: GameData) {
   const [selectedHabitat, setSelectedHabitat] = useState<HabitatId>('forest');
   const [hordeCount, setHordeCount] = useState<number>(3);
   const [npcName, setNpcName] = useState('');
+  const [npcAvatarUrl, setNpcAvatarUrl] = useState('');
   const [npcTitle, setNpcTitle] = useState('Capopalestra');
   const [npcRank, setNpcRank] = useState<RankId>('standard');
   const [editingNpcId, setEditingNpcId] = useState<string | null>(null);
@@ -2254,6 +2255,7 @@ export function useMasterTabController(data: GameData) {
   const handleStartEditNpc = (npc: NpcTrainer) => {
     setEditingNpcId(npc.id);
     setNpcName(npc.name);
+    setNpcAvatarUrl(npc.avatarUrl ?? '');
     setNpcTitle(npc.title);
     setNpcRank(npc.rank);
     setNpcDraftTeam(npc.team ?? []);
@@ -2263,6 +2265,7 @@ export function useMasterTabController(data: GameData) {
   const handleResetNpcEditor = () => {
     setEditingNpcId(null);
     setNpcName('');
+    setNpcAvatarUrl('');
     setNpcTitle('Capopalestra');
     setNpcRank('standard');
     setNpcDraftTeam([]);
@@ -2290,6 +2293,7 @@ export function useMasterTabController(data: GameData) {
       );
       return;
     }
+    const trimmedAvatar = npcAvatarUrl.trim();
     const npcPayload: NpcTrainer = {
       id:
         editingNpcId ??
@@ -2298,6 +2302,7 @@ export function useMasterTabController(data: GameData) {
       title,
       rank: npcRank,
       team: teamToSave,
+      ...(trimmedAvatar ? { avatarUrl: trimmedAvatar } : {}),
     };
     await runBusyAction('npc-save', async () => {
       if (isLive) {
@@ -2443,6 +2448,7 @@ export function useMasterTabController(data: GameData) {
     nickname,
     npcDraftTeam,
     npcName,
+    npcAvatarUrl,
     npcRank,
     npcRoster,
     npcSubTab,
@@ -2531,6 +2537,7 @@ export function useMasterTabController(data: GameData) {
     setNickname,
     setNpcDraftTeam,
     setNpcName,
+    setNpcAvatarUrl,
     setNpcRank,
     setNpcSubTab,
     setNpcTitle,

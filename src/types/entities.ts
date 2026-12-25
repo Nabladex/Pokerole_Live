@@ -176,6 +176,7 @@ export interface Trainer {
   pokedex?: PokedexTracker;
   eggs?: PokemonEgg[];
   ribbons?: string[];
+  avatarUrl?: string;
 }
 
 export interface CombatLogEntry {
@@ -214,6 +215,7 @@ export interface NpcTrainer {
   title: string;
   rank: RankId;
   team: PokemonInstance[];
+  avatarUrl?: string;
 }
 
 export interface AppSavePayload {

@@ -35,6 +35,7 @@ import type {
   PokemonInstance,
   PokemonSpecies,
   RankId,
+  RoomMapState,
   SceneClock,
   StatModifiers,
   TrainerBadge,
@@ -132,6 +133,7 @@ import {
   masterMoveRoomPlayerPokemonTransaction,
   masterUpdateRoomPlayerPokemonTransaction,
   masterUpdateRoomPlayerTrainerTransaction,
+  mutateRoomMapStateTransaction,
   mutateRoomWildRosterTransaction,
   patchRoomMasterBattleOptions as patchRoomMasterBattleOptionsService,
   patchRoomPokemonTransaction,
@@ -923,6 +925,9 @@ interface RoomStoreState {
   saveRoomCampaignJournal: (
     journal: CampaignJournalState,
   ) => Promise<CampaignJournalState | null>;
+  mutateRoomMapState: (
+    mutator: (prev: RoomMapState, doc: RoomDocument) => RoomMapState,
+  ) => Promise<boolean>;
   setRoomActiveContest: (
     contest: ContestState | null,
   ) => Promise<{ ok: boolean; contest: ContestState | null; errorIt?: string }>;
@@ -3727,6 +3732,24 @@ export const useRoomStore = create<RoomStoreState>()(
         } catch (err) {
           set({ errorMessage: formatFirestoreError(err) });
           return null;
+        }
+      },
+
+      mutateRoomMapState: async (mutator) => {
+        const state = get();
+        if (!state.roomCode) return false;
+        try {
+          const res = await mutateRoomMapStateTransaction(
+            state.roomCode,
+            mutator,
+          );
+          if (res && get().errorMessage) {
+            set({ errorMessage: null });
+          }
+          return res !== null;
+        } catch (err) {
+          set({ errorMessage: formatFirestoreError(err) });
+          return false;
         }
       },
 

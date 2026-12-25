@@ -1,0 +1,925 @@
+import type { ItemCategory } from '../../types';
+import type {
+  MapBackgroundKind,
+  MapHotspot,
+  MapHotspotActionKind,
+  MapMode,
+  MapPing,
+  MapPresetId,
+  MapToken,
+  MapTokenAffiliation,
+  MapTokenKind,
+  RoomMapScene,
+  RoomMapState,
+  TerrainTileKind,
+} from '../../types/map';
+
+const VALID_MAP_MODES = new Set<MapMode>(['exploration', 'tactical']);
+const VALID_BG_KINDS = new Set<MapBackgroundKind>(['preset', 'image']);
+const VALID_PRESETS = new Set<MapPresetId>([
+  'emerald-clearing',
+  'summer-resort-town',
+  'battlefield-village',
+  'blank-grid',
+]);
+const VALID_TERRAIN = new Set<TerrainTileKind>([
+  'tree',
+  'rock',
+  'water',
+  'tall-grass',
+  'wall',
+]);
+const VALID_AFFILIATIONS = new Set<MapTokenAffiliation>([
+  'ally',
+  'wild',
+  'enemy',
+  'npc',
+]);
+const VALID_TOKEN_KINDS = new Set<MapTokenKind>([
+  'pokemon',
+  'trainer',
+  'npc',
+  'marker',
+]);
+const VALID_HOTSPOT_KINDS = new Set<MapHotspotActionKind>([
+  'shop',
+  'map_link',
+  'arena',
+  'pokecenter',
+  'skill_check',
+  'info',
+  'npc',
+]);
+
+export function generateMapEntityId(prefix: string): string {
+  const partA = Date.now().toString(36);
+  const partB = Math.random().toString(36).slice(2, 7);
+  return `${prefix}_${partA}_${partB}`;
+}
+
+export function clampPercent(value: number): number {
+  if (!Number.isFinite(value)) return 50;
+  return Math.max(0, Math.min(100, Number(value.toFixed(2))));
+}
+
+export function clampGridCols(value: number): number {
+  if (!Number.isFinite(value)) return 12;
+  return Math.max(4, Math.min(32, Math.round(value)));
+}
+
+export function clampGridRows(value: number): number {
+  if (!Number.isFinite(value)) return 8;
+  return Math.max(4, Math.min(24, Math.round(value)));
+}
+
+export function columnIndexToLabel(col: number): string {
+  let n = Math.max(0, Math.floor(col));
+  let label = '';
+  do {
+    label = String.fromCharCode(65 + (n % 26)) + label;
+    n = Math.floor(n / 26) - 1;
+  } while (n >= 0);
+  return label;
+}
+
+export function cellKey(col: number, row: number): string {
+  return `${Math.floor(col)}_${Math.floor(row)}`;
+}
+
+export function snapPercentToGrid(
+  x: number,
+  y: number,
+  cols: number,
+  rows: number,
+): { x: number; y: number; col: number; row: number; label: string } {
+  const safeCols = clampGridCols(cols);
+  const safeRows = clampGridRows(rows);
+  const clampedX = clampPercent(x);
+  const clampedY = clampPercent(y);
+  const col = Math.min(
+    safeCols - 1,
+    Math.max(0, Math.floor((clampedX / 100) * safeCols)),
+  );
+  const row = Math.min(
+    safeRows - 1,
+    Math.max(0, Math.floor((clampedY / 100) * safeRows)),
+  );
+  return {
+    x: Number((((col + 0.5) / safeCols) * 100).toFixed(2)),
+    y: Number((((row + 0.5) / safeRows) * 100).toFixed(2)),
+    col,
+    row,
+    label: `${columnIndexToLabel(col)}${row + 1}`,
+  };
+}
+
+export function formatCoordLabel(
+  x: number,
+  y: number,
+  scene: Pick<RoomMapScene, 'showGrid' | 'gridCols' | 'gridRows'>,
+): string {
+  if (scene.showGrid) {
+    return snapPercentToGrid(x, y, scene.gridCols, scene.gridRows).label;
+  }
+  return `${Math.round(clampPercent(x))}%, ${Math.round(clampPercent(y))}%`;
+}
+
+export function createDefaultRoomMapState(
+  now: number = Date.now(),
+): RoomMapState {
+  const borgoEstivo: RoomMapScene = {
+    id: 'map_borgo_estivo',
+    name: 'Borgo Estivo',
+    mode: 'exploration',
+    backgroundKind: 'preset',
+    presetId: 'summer-resort-town',
+    aspectRatio: 1.35,
+    showGrid: false,
+    snapToGrid: false,
+    gridCols: 12,
+    gridRows: 9,
+    metersPerCell: 10,
+    terrain: {},
+    fogEnabled: false,
+    fogCells: [],
+    tokens: [],
+    hotspots: [
+      {
+        id: 'hs_borgo_piazza',
+        label: 'Piazza Centrale',
+        kind: 'info',
+        x: 24,
+        y: 38,
+        description:
+          'Il cuore del borgo estivo: rotonda in pietra circondata da alberi e botteghe stagionali. Da qui partono le strade verso nord, sud e il ponte orientale.',
+      },
+      {
+        id: 'hs_borgo_bar',
+        label: 'Bar / Club',
+        kind: 'shop',
+        x: 13,
+        y: 35,
+        shopTitle: 'Bar / Club del Borgo',
+        shopCategory: 'drink',
+        description:
+          'Locale affacciato sulla piazza dove rifocillarsi, ascoltare voci sui Pokémon locali e acquistare bevande o scorte da viaggio.',
+      },
+      {
+        id: 'hs_borgo_sacrario',
+        label: 'Sacrario',
+        kind: 'skill_check',
+        x: 78,
+        y: 16,
+        skillAttribute: 'insight',
+        skillName: 'lore',
+        description:
+          'Un antico sacrario affacciato sulla scogliera orientale. Qualcuno dice che di notte si senta un’eco misteriosa provenire dall’altare.',
+      },
+      {
+        id: 'hs_borgo_lab',
+        label: 'Lab. Idrografico',
+        kind: 'info',
+        x: 80,
+        y: 59,
+        description:
+          'Centro di ricerca sulle maree e sui corsi d’acqua della costa. La cupola circolare ospita vasche di osservazione e strumenti di misura.',
+      },
+      {
+        id: 'hs_borgo_nord',
+        label: 'Sentiero Nord → Bosco',
+        kind: 'map_link',
+        x: 26,
+        y: 14,
+        targetMapId: 'map_bosco_smeraldo',
+        description:
+          'Il sentiero risale oltre le ultime case fino alla radura ombrosa del Bosco Smeraldo.',
+      },
+      {
+        id: 'hs_borgo_sud',
+        label: 'Strada Sud → Villaggio',
+        kind: 'map_link',
+        x: 41,
+        y: 84,
+        targetMapId: 'map_villaggio_lotta',
+        description:
+          'La strada costiera conduce a sud, attraverso le villette estive, fino al Villaggio del Campo Lotta.',
+      },
+    ],
+    updatedAt: now,
+  };
+
+  const villaggioLotta: RoomMapScene = {
+    id: 'map_villaggio_lotta',
+    name: 'Villaggio del Campo Lotta',
+    mode: 'exploration',
+    backgroundKind: 'preset',
+    presetId: 'battlefield-village',
+    aspectRatio: 1.35,
+    showGrid: false,
+    snapToGrid: false,
+    gridCols: 12,
+    gridRows: 9,
+    metersPerCell: 10,
+    terrain: {},
+    fogEnabled: false,
+    fogCells: [],
+    tokens: [],
+    hotspots: [
+      {
+        id: 'hs_vill_piazza',
+        label: 'Piazza & Emporio',
+        kind: 'shop',
+        x: 40,
+        y: 54,
+        shopTitle: 'Emporio del Villaggio',
+        shopCategory: 'all',
+        description:
+          'La piazzetta triangolare al centro del villaggio. Qui gli allenatori si incontrano e fanno scorta di Poké Ball, pozioni e strumenti.',
+      },
+      {
+        id: 'hs_vill_campo',
+        label: 'Campo di Lotta',
+        kind: 'arena',
+        x: 69,
+        y: 44,
+        description:
+          'Arena all’aperto delimitata da boschetti e staccionate. Ideale per sfide ufficiali, allenamenti o tornei locali.',
+      },
+      {
+        id: 'hs_vill_nord',
+        label: 'Strada Nord → Borgo Estivo',
+        kind: 'map_link',
+        x: 39,
+        y: 22,
+        targetMapId: 'map_borgo_estivo',
+        description:
+          'Risali la strada principale verso il Borgo Estivo sul promontorio.',
+      },
+      {
+        id: 'hs_vill_est',
+        label: 'Sentiero Est → Radura Tattica',
+        kind: 'map_link',
+        x: 86,
+        y: 28,
+        targetMapId: 'map_bosco_smeraldo',
+        description:
+          'Una pista erbosa oltre il campo di lotta porta direttamente alla radura tattica nel bosco.',
+      },
+    ],
+    updatedAt: now,
+  };
+
+  const boscoSmeraldo: RoomMapScene = {
+    id: 'map_bosco_smeraldo',
+    name: 'Bosco Smeraldo — Radura',
+    mode: 'tactical',
+    backgroundKind: 'preset',
+    presetId: 'emerald-clearing',
+    aspectRatio: 1.5,
+    showGrid: true,
+    snapToGrid: true,
+    gridCols: 12,
+    gridRows: 8,
+    metersPerCell: 1.5,
+    terrain: {
+      '1_1': 'tree',
+      '2_1': 'tree',
+      '1_2': 'tree',
+      '10_1': 'tree',
+      '11_1': 'tree',
+      '11_2': 'tree',
+      '2_6': 'tree',
+      '3_6': 'tree',
+      '4_3': 'rock',
+      '5_3': 'rock',
+      '10_6': 'rock',
+      '7_5': 'water',
+      '8_5': 'water',
+      '8_6': 'water',
+    },
+    fogEnabled: false,
+    fogCells: [],
+    tokens: [],
+    hotspots: [
+      {
+        id: 'hs_bosco_uscita',
+        label: 'Ritorna al Borgo Estivo',
+        kind: 'map_link',
+        x: 4,
+        y: 44,
+        targetMapId: 'map_borgo_estivo',
+        description: 'Sentiero che riporta verso il Borgo Estivo.',
+      },
+    ],
+    updatedAt: now,
+  };
+
+  return {
+    activeMapId: borgoEstivo.id,
+    maps: [borgoEstivo, villaggioLotta, boscoSmeraldo],
+    activeTurnTokenId: null,
+    round: 1,
+    ping: null,
+    updatedAt: now,
+  };
+}
+
+function normalizeToken(raw: unknown): MapToken | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const obj = raw as Record<string, unknown>;
+  const id = typeof obj.id === 'string' && obj.id.trim() ? obj.id.trim() : '';
+  const name =
+    typeof obj.name === 'string' && obj.name.trim() ? obj.name.trim() : '';
+  if (!id || !name) return null;
+
+  const kind: MapTokenKind =
+    typeof obj.kind === 'string' && VALID_TOKEN_KINDS.has(obj.kind as MapTokenKind)
+      ? (obj.kind as MapTokenKind)
+      : 'marker';
+  const affiliation: MapTokenAffiliation =
+    typeof obj.affiliation === 'string' &&
+    VALID_AFFILIATIONS.has(obj.affiliation as MapTokenAffiliation)
+      ? (obj.affiliation as MapTokenAffiliation)
+      : 'ally';
+  const maxHp =
+    typeof obj.maxHp === 'number' && Number.isFinite(obj.maxHp)
+      ? Math.max(1, Math.round(obj.maxHp))
+      : 6;
+  const currentHp =
+    typeof obj.currentHp === 'number' && Number.isFinite(obj.currentHp)
+      ? Math.max(0, Math.min(maxHp, Math.round(obj.currentHp)))
+      : maxHp;
+  const statuses = Array.isArray(obj.statuses)
+    ? obj.statuses.filter((s): s is string => typeof s === 'string' && s.trim().length > 0)
+    : [];
+
+  return {
+    id,
+    kind,
+    name,
+    affiliation,
+    ...(typeof obj.ownerPlayerId === 'string' && obj.ownerPlayerId
+      ? { ownerPlayerId: obj.ownerPlayerId }
+      : {}),
+    ...(typeof obj.ownerName === 'string' && obj.ownerName
+      ? { ownerName: obj.ownerName }
+      : {}),
+    ...(typeof obj.linkedPokemonRefId === 'string' && obj.linkedPokemonRefId
+      ? { linkedPokemonRefId: obj.linkedPokemonRefId }
+      : {}),
+    ...(typeof obj.linkedTrainerPlayerId === 'string' && obj.linkedTrainerPlayerId
+      ? { linkedTrainerPlayerId: obj.linkedTrainerPlayerId }
+      : {}),
+    ...(typeof obj.linkedNpcId === 'string' && obj.linkedNpcId
+      ? { linkedNpcId: obj.linkedNpcId }
+      : {}),
+    ...(typeof obj.customImageUrl === 'string' && obj.customImageUrl.trim()
+      ? { customImageUrl: obj.customImageUrl.trim() }
+      : {}),
+    ...(typeof obj.speciesId === 'string' && obj.speciesId
+      ? { speciesId: obj.speciesId }
+      : {}),
+    ...(typeof obj.typePrimary === 'string' && obj.typePrimary
+      ? { typePrimary: obj.typePrimary }
+      : {}),
+    ...(typeof obj.avatarText === 'string' && obj.avatarText
+      ? { avatarText: obj.avatarText }
+      : {}),
+    ...(typeof obj.color === 'string' && obj.color ? { color: obj.color } : {}),
+    x: clampPercent(typeof obj.x === 'number' ? obj.x : 50),
+    y: clampPercent(typeof obj.y === 'number' ? obj.y : 50),
+    size:
+      typeof obj.size === 'number' && Number.isFinite(obj.size)
+        ? Math.max(0.6, Math.min(3, Number(obj.size.toFixed(2))))
+        : 1,
+    currentHp,
+    maxHp,
+    ...(typeof obj.maxWill === 'number' && Number.isFinite(obj.maxWill) && obj.maxWill > 0
+      ? {
+          maxWill: Math.max(1, Math.round(obj.maxWill)),
+          currentWill:
+            typeof obj.currentWill === 'number' && Number.isFinite(obj.currentWill)
+              ? Math.max(0, Math.min(Math.max(1, Math.round(obj.maxWill)), Math.round(obj.currentWill)))
+              : Math.max(1, Math.round(obj.maxWill)),
+        }
+      : {}),
+    movementCells:
+      typeof obj.movementCells === 'number' && Number.isFinite(obj.movementCells)
+        ? Math.max(1, Math.min(20, Math.round(obj.movementCells)))
+        : 4,
+    initiative:
+      typeof obj.initiative === 'number' && Number.isFinite(obj.initiative)
+        ? Math.round(obj.initiative)
+        : 10,
+    statuses,
+    ...(typeof obj.auraRadiusCells === 'number' &&
+    Number.isFinite(obj.auraRadiusCells) &&
+    obj.auraRadiusCells > 0
+      ? {
+          auraRadiusCells: Math.min(10, Math.max(0.5, Number(obj.auraRadiusCells.toFixed(1)))),
+        }
+      : {}),
+    ...(typeof obj.auraColor === 'string' && obj.auraColor.trim().length > 0
+      ? { auraColor: obj.auraColor.trim() }
+      : {}),
+    ...(obj.hiddenFromPlayers === true ? { hiddenFromPlayers: true } : {}),
+    ...(typeof obj.notes === 'string' && obj.notes ? { notes: obj.notes } : {}),
+  };
+}
+
+function normalizeHotspot(raw: unknown): MapHotspot | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const obj = raw as Record<string, unknown>;
+  const id = typeof obj.id === 'string' && obj.id.trim() ? obj.id.trim() : '';
+  const label =
+    typeof obj.label === 'string' && obj.label.trim() ? obj.label.trim() : '';
+  if (!id || !label) return null;
+
+  const kind: MapHotspotActionKind =
+    typeof obj.kind === 'string' &&
+    VALID_HOTSPOT_KINDS.has(obj.kind as MapHotspotActionKind)
+      ? (obj.kind as MapHotspotActionKind)
+      : 'info';
+
+  return {
+    id,
+    label,
+    kind,
+    x: clampPercent(typeof obj.x === 'number' ? obj.x : 50),
+    y: clampPercent(typeof obj.y === 'number' ? obj.y : 50),
+    ...(typeof obj.description === 'string' && obj.description
+      ? { description: obj.description }
+      : {}),
+    ...(typeof obj.gmNotes === 'string' && obj.gmNotes
+      ? { gmNotes: obj.gmNotes }
+      : {}),
+    ...(typeof obj.targetMapId === 'string' && obj.targetMapId
+      ? { targetMapId: obj.targetMapId }
+      : {}),
+    ...(typeof obj.shopTitle === 'string' && obj.shopTitle
+      ? { shopTitle: obj.shopTitle }
+      : {}),
+    ...(typeof obj.shopCategory === 'string' && obj.shopCategory
+      ? { shopCategory: obj.shopCategory as ItemCategory | 'all' }
+      : {}),
+    ...(typeof obj.skillAttribute === 'string' && obj.skillAttribute
+      ? { skillAttribute: obj.skillAttribute }
+      : {}),
+    ...(typeof obj.skillName === 'string' && obj.skillName
+      ? { skillName: obj.skillName }
+      : {}),
+    ...(typeof obj.npcId === 'string' && obj.npcId ? { npcId: obj.npcId } : {}),
+    ...(obj.hiddenFromPlayers === true ? { hiddenFromPlayers: true } : {}),
+  };
+}
+
+function normalizeScene(raw: unknown): RoomMapScene | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const obj = raw as Record<string, unknown>;
+  const id = typeof obj.id === 'string' && obj.id.trim() ? obj.id.trim() : '';
+  const name =
+    typeof obj.name === 'string' && obj.name.trim() ? obj.name.trim() : '';
+  if (!id || !name) return null;
+
+  const mode: MapMode =
+    typeof obj.mode === 'string' && VALID_MAP_MODES.has(obj.mode as MapMode)
+      ? (obj.mode as MapMode)
+      : 'exploration';
+  const backgroundKind: MapBackgroundKind =
+    typeof obj.backgroundKind === 'string' &&
+    VALID_BG_KINDS.has(obj.backgroundKind as MapBackgroundKind)
+      ? (obj.backgroundKind as MapBackgroundKind)
+      : 'preset';
+  const presetId: MapPresetId | undefined =
+    typeof obj.presetId === 'string' &&
+    VALID_PRESETS.has(obj.presetId as MapPresetId)
+      ? (obj.presetId as MapPresetId)
+      : backgroundKind === 'preset'
+        ? 'blank-grid'
+        : undefined;
+
+  const terrain: Record<string, TerrainTileKind> = {};
+  if (obj.terrain && typeof obj.terrain === 'object' && !Array.isArray(obj.terrain)) {
+    for (const [k, v] of Object.entries(obj.terrain as Record<string, unknown>)) {
+      if (typeof v === 'string' && VALID_TERRAIN.has(v as TerrainTileKind)) {
+        terrain[k] = v as TerrainTileKind;
+      }
+    }
+  }
+
+  const fogCells = Array.isArray(obj.fogCells)
+    ? Array.from(
+        new Set(
+          obj.fogCells.filter(
+            (c): c is string => typeof c === 'string' && /^\d+_\d+$/.test(c),
+          ),
+        ),
+      )
+    : [];
+
+  const tokens = Array.isArray(obj.tokens)
+    ? obj.tokens.map(normalizeToken).filter((t): t is MapToken => t !== null)
+    : [];
+  const hotspots = Array.isArray(obj.hotspots)
+    ? obj.hotspots
+        .map(normalizeHotspot)
+        .filter((h): h is MapHotspot => h !== null)
+    : [];
+
+  const gridCols = clampGridCols(
+    typeof obj.gridCols === 'number' ? obj.gridCols : 12,
+  );
+  const gridRows = clampGridRows(
+    typeof obj.gridRows === 'number' ? obj.gridRows : 8,
+  );
+
+  return {
+    id,
+    name,
+    mode,
+    backgroundKind,
+    ...(presetId ? { presetId } : {}),
+    ...(typeof obj.imageUrl === 'string' && obj.imageUrl.trim()
+      ? { imageUrl: obj.imageUrl.trim() }
+      : {}),
+    aspectRatio:
+      typeof obj.aspectRatio === 'number' && Number.isFinite(obj.aspectRatio)
+        ? Math.max(0.5, Math.min(3, Number(obj.aspectRatio.toFixed(3))))
+        : Number((gridCols / gridRows).toFixed(3)),
+    showGrid: typeof obj.showGrid === 'boolean' ? obj.showGrid : mode === 'tactical',
+    snapToGrid:
+      typeof obj.snapToGrid === 'boolean' ? obj.snapToGrid : mode === 'tactical',
+    gridCols,
+    gridRows,
+    metersPerCell:
+      typeof obj.metersPerCell === 'number' && Number.isFinite(obj.metersPerCell)
+        ? Math.max(0.5, Math.min(1000, Number(obj.metersPerCell.toFixed(1))))
+        : 1.5,
+    terrain,
+    fogEnabled: Boolean(obj.fogEnabled),
+    fogCells,
+    tokens,
+    hotspots,
+    updatedAt:
+      typeof obj.updatedAt === 'number' && Number.isFinite(obj.updatedAt)
+        ? obj.updatedAt
+        : 0,
+  };
+}
+
+function normalizePing(raw: unknown): MapPing | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const obj = raw as Record<string, unknown>;
+  if (typeof obj.id !== 'string' || typeof obj.mapId !== 'string') return null;
+  return {
+    id: obj.id,
+    mapId: obj.mapId,
+    x: clampPercent(typeof obj.x === 'number' ? obj.x : 50),
+    y: clampPercent(typeof obj.y === 'number' ? obj.y : 50),
+    senderName:
+      typeof obj.senderName === 'string' && obj.senderName.trim()
+        ? obj.senderName.trim()
+        : 'Giocatore',
+    color:
+      typeof obj.color === 'string' && obj.color.trim()
+        ? obj.color.trim()
+        : '#D99B26',
+    createdAt:
+      typeof obj.createdAt === 'number' && Number.isFinite(obj.createdAt)
+        ? obj.createdAt
+        : Date.now(),
+  };
+}
+
+export function normalizeRoomMapState(raw: unknown): RoomMapState {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return createDefaultRoomMapState(0);
+  }
+  const obj = raw as Record<string, unknown>;
+  const maps = Array.isArray(obj.maps)
+    ? obj.maps.map(normalizeScene).filter((m): m is RoomMapScene => m !== null)
+    : [];
+
+  if (maps.length === 0) {
+    return createDefaultRoomMapState(0);
+  }
+
+  const activeMapId =
+    typeof obj.activeMapId === 'string' &&
+    maps.some((m) => m.id === obj.activeMapId)
+      ? obj.activeMapId
+      : maps[0].id;
+
+  return {
+    activeMapId,
+    maps,
+    activeTurnTokenId:
+      typeof obj.activeTurnTokenId === 'string' ? obj.activeTurnTokenId : null,
+    round:
+      typeof obj.round === 'number' && Number.isFinite(obj.round)
+        ? Math.max(1, Math.round(obj.round))
+        : 1,
+    ping: normalizePing(obj.ping),
+    updatedAt:
+      typeof obj.updatedAt === 'number' && Number.isFinite(obj.updatedAt)
+        ? obj.updatedAt
+        : 0,
+  };
+}
+
+function updateSceneInState(
+  state: RoomMapState,
+  mapId: string,
+  updater: (scene: RoomMapScene) => RoomMapScene,
+  now: number = Date.now(),
+): RoomMapState {
+  let changed = false;
+  const maps = state.maps.map((scene) => {
+    if (scene.id !== mapId) return scene;
+    changed = true;
+    return { ...updater(scene), updatedAt: now };
+  });
+  if (!changed) return state;
+  return { ...state, maps, updatedAt: now };
+}
+
+export function applySetActiveMap(
+  state: RoomMapState,
+  mapId: string,
+  now: number = Date.now(),
+): RoomMapState {
+  if (!state.maps.some((m) => m.id === mapId)) return state;
+  return {
+    ...state,
+    activeMapId: mapId,
+    activeTurnTokenId: null,
+    updatedAt: now,
+  };
+}
+
+export function applyUpsertMapScene(
+  state: RoomMapState,
+  scene: RoomMapScene,
+  options?: { setActive?: boolean; now?: number },
+): RoomMapState {
+  const now = options?.now ?? Date.now();
+  const normalized: RoomMapScene = { ...scene, updatedAt: now };
+  const exists = state.maps.some((m) => m.id === scene.id);
+  const maps = exists
+    ? state.maps.map((m) => (m.id === scene.id ? normalized : m))
+    : [...state.maps, normalized];
+  return {
+    ...state,
+    maps,
+    activeMapId: options?.setActive ? scene.id : state.activeMapId,
+    updatedAt: now,
+  };
+}
+
+export function applyRemoveMapScene(
+  state: RoomMapState,
+  mapId: string,
+  now: number = Date.now(),
+): RoomMapState {
+  if (state.maps.length <= 1) return state;
+  const maps = state.maps.filter((m) => m.id !== mapId);
+  if (maps.length === state.maps.length) return state;
+  const nextActive =
+    state.activeMapId === mapId ? maps[0].id : state.activeMapId;
+  return {
+    ...state,
+    maps,
+    activeMapId: nextActive,
+    activeTurnTokenId:
+      state.activeMapId === mapId ? null : state.activeTurnTokenId,
+    updatedAt: now,
+  };
+}
+
+export function applyMoveMapToken(
+  state: RoomMapState,
+  mapId: string,
+  tokenId: string,
+  x: number,
+  y: number,
+  options?: { snapOverride?: boolean; now?: number },
+): RoomMapState {
+  return updateSceneInState(
+    state,
+    mapId,
+    (scene) => {
+      const shouldSnap = options?.snapOverride ?? scene.snapToGrid;
+      const targetPos = shouldSnap
+        ? snapPercentToGrid(x, y, scene.gridCols, scene.gridRows)
+        : { x: clampPercent(x), y: clampPercent(y) };
+      return {
+        ...scene,
+        tokens: scene.tokens.map((t) =>
+          t.id === tokenId ? { ...t, x: targetPos.x, y: targetPos.y } : t,
+        ),
+      };
+    },
+    options?.now,
+  );
+}
+
+export function applyUpsertMapToken(
+  state: RoomMapState,
+  mapId: string,
+  token: MapToken,
+  now: number = Date.now(),
+): RoomMapState {
+  return updateSceneInState(
+    state,
+    mapId,
+    (scene) => {
+      const exists = scene.tokens.some((t) => t.id === token.id);
+      const clamped: MapToken = {
+        ...token,
+        x: clampPercent(token.x),
+        y: clampPercent(token.y),
+        currentHp: Math.max(0, Math.min(Math.max(1, token.maxHp), Math.round(token.currentHp))),
+        maxHp: Math.max(1, Math.round(token.maxHp)),
+      };
+      return {
+        ...scene,
+        tokens: exists
+          ? scene.tokens.map((t) => (t.id === token.id ? clamped : t))
+          : [...scene.tokens, clamped],
+      };
+    },
+    now,
+  );
+}
+
+export function applyRemoveMapToken(
+  state: RoomMapState,
+  mapId: string,
+  tokenId: string,
+  now: number = Date.now(),
+): RoomMapState {
+  const next = updateSceneInState(
+    state,
+    mapId,
+    (scene) => ({
+      ...scene,
+      tokens: scene.tokens.filter((t) => t.id !== tokenId),
+    }),
+    now,
+  );
+  if (next.activeTurnTokenId === tokenId) {
+    return { ...next, activeTurnTokenId: null };
+  }
+  return next;
+}
+
+export function applyUpsertMapHotspot(
+  state: RoomMapState,
+  mapId: string,
+  hotspot: MapHotspot,
+  now: number = Date.now(),
+): RoomMapState {
+  return updateSceneInState(
+    state,
+    mapId,
+    (scene) => {
+      const exists = scene.hotspots.some((h) => h.id === hotspot.id);
+      const clamped: MapHotspot = {
+        ...hotspot,
+        x: clampPercent(hotspot.x),
+        y: clampPercent(hotspot.y),
+      };
+      return {
+        ...scene,
+        hotspots: exists
+          ? scene.hotspots.map((h) => (h.id === hotspot.id ? clamped : h))
+          : [...scene.hotspots, clamped],
+      };
+    },
+    now,
+  );
+}
+
+export function applyRemoveMapHotspot(
+  state: RoomMapState,
+  mapId: string,
+  hotspotId: string,
+  now: number = Date.now(),
+): RoomMapState {
+  return updateSceneInState(
+    state,
+    mapId,
+    (scene) => ({
+      ...scene,
+      hotspots: scene.hotspots.filter((h) => h.id !== hotspotId),
+    }),
+    now,
+  );
+}
+
+export function applyToggleTerrainCell(
+  state: RoomMapState,
+  mapId: string,
+  col: number,
+  row: number,
+  terrainKind: TerrainTileKind | null,
+  now: number = Date.now(),
+): RoomMapState {
+  return updateSceneInState(
+    state,
+    mapId,
+    (scene) => {
+      const key = cellKey(col, row);
+      const nextTerrain = { ...scene.terrain };
+      if (terrainKind === null || nextTerrain[key] === terrainKind) {
+        delete nextTerrain[key];
+      } else {
+        nextTerrain[key] = terrainKind;
+      }
+      return { ...scene, terrain: nextTerrain };
+    },
+    now,
+  );
+}
+
+export function applySetFogCells(
+  state: RoomMapState,
+  mapId: string,
+  fogCells: readonly string[],
+  fogEnabled?: boolean,
+  now: number = Date.now(),
+): RoomMapState {
+  return updateSceneInState(
+    state,
+    mapId,
+    (scene) => ({
+      ...scene,
+      fogCells: Array.from(new Set(fogCells)),
+      ...(fogEnabled !== undefined ? { fogEnabled } : {}),
+    }),
+    now,
+  );
+}
+
+export function getSortedInitiativeTokens(
+  scene: RoomMapScene | undefined,
+): MapToken[] {
+  if (!scene) return [];
+  return [...scene.tokens].sort((a, b) => {
+    if (b.initiative !== a.initiative) return b.initiative - a.initiative;
+    return a.name.localeCompare(b.name, 'it');
+  });
+}
+
+export function applyAdvanceMapTurn(
+  state: RoomMapState,
+  now: number = Date.now(),
+): RoomMapState {
+  const activeScene =
+    state.maps.find((m) => m.id === state.activeMapId) ?? state.maps[0];
+  const sorted = getSortedInitiativeTokens(activeScene);
+  if (sorted.length === 0) return state;
+
+  const currentIdx = state.activeTurnTokenId
+    ? sorted.findIndex((t) => t.id === state.activeTurnTokenId)
+    : -1;
+  if (currentIdx === -1) {
+    return {
+      ...state,
+      activeTurnTokenId: sorted[0].id,
+      updatedAt: now,
+    };
+  }
+  const nextIdx = (currentIdx + 1) % sorted.length;
+  const wrapped = nextIdx === 0;
+  return {
+    ...state,
+    activeTurnTokenId: sorted[nextIdx].id,
+    round: wrapped ? Math.max(1, state.round) + 1 : state.round,
+    updatedAt: now,
+  };
+}
+
+export function applyMapPing(
+  state: RoomMapState,
+  mapId: string,
+  x: number,
+  y: number,
+  senderName: string,
+  color: string = '#D99B26',
+  now: number = Date.now(),
+): RoomMapState {
+  return {
+    ...state,
+    ping: {
+      id: generateMapEntityId('ping'),
+      mapId,
+      x: clampPercent(x),
+      y: clampPercent(y),
+      senderName: senderName.trim() || 'Giocatore',
+      color,
+      createdAt: now,
+    },
+    updatedAt: now,
+  };
+}

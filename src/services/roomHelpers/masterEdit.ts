@@ -17,6 +17,7 @@ import {
   normalizePcBox,
   normalizePokemonInstance,
   normalizeRoomDocument,
+  normalizeRoomPlayerTrainerSheet,
 } from './normalize';
 import {
   applyWithdrawPokemonInRoomDoc,
@@ -36,6 +37,7 @@ import {
   stripUndefined,
   type RoomDocument,
   type RoomPlayerEntry,
+  type RoomPlayerTrainerSheet,
 } from './shared';
 
 export type MasterPlayerPokemonLocation = 'team' | 'pcBox';
@@ -400,6 +402,11 @@ export type MasterPlayerTrainerPatch = Partial<
   addRibbon?: string;
   removeRibbon?: { name: string; index?: number };
   removeEggId?: string;
+  trainerSheetPatch?: Partial<
+    Pick<RoomPlayerTrainerSheet, 'avatarUrl' | 'currentHp' | 'currentWill' | 'statuses'>
+  > & {
+    clearAvatarUrl?: boolean;
+  };
 };
 
 /**
@@ -698,6 +705,39 @@ export function applyMasterUpdatePlayerTrainerInRoomDoc(
   const currentBadges = Math.max(0, sanitizeFiniteInt(nextEntry.badges ?? 0));
   if (badgeTouched && currentBadges < effectiveBadgeListLen) {
     assign('badges', effectiveBadgeListLen);
+  }
+
+  if (isPlainObject(trainerPatch.trainerSheetPatch)) {
+    const sp = trainerPatch.trainerSheetPatch;
+    const prevSheet = normalizeRoomPlayerTrainerSheet(entry.trainerSheet) ?? {};
+    const mergedRaw: Record<string, unknown> = { ...prevSheet };
+    let sheetTouched = false;
+
+    if (sp.clearAvatarUrl === true) {
+      delete mergedRaw.avatarUrl;
+      sheetTouched = true;
+    } else if (typeof sp.avatarUrl === 'string' && sp.avatarUrl.trim().length > 0) {
+      mergedRaw.avatarUrl = sp.avatarUrl.trim();
+      sheetTouched = true;
+    }
+    if (typeof sp.currentHp === 'number' && Number.isFinite(sp.currentHp)) {
+      mergedRaw.currentHp = Math.max(0, Math.floor(sp.currentHp));
+      sheetTouched = true;
+    }
+    if (typeof sp.currentWill === 'number' && Number.isFinite(sp.currentWill)) {
+      mergedRaw.currentWill = Math.max(0, Math.floor(sp.currentWill));
+      sheetTouched = true;
+    }
+    if (Array.isArray(sp.statuses)) {
+      mergedRaw.statuses = sp.statuses;
+      sheetTouched = true;
+    }
+
+    if (sheetTouched) {
+      const normalizedSheet = normalizeRoomPlayerTrainerSheet(mergedRaw) ?? {};
+      nextEntry.trainerSheet = normalizedSheet;
+      allowedFields[`players.${targetPlayerId}.trainerSheet`] = normalizedSheet;
+    }
   }
 
   if (Object.keys(allowedFields).length === 0) {

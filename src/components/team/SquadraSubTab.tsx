@@ -122,10 +122,18 @@ export function SquadraSubTab({ ctx, data }: SquadraSubTabProps) {
               className="flex items-center gap-3 rounded-xl border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-3.5 py-2.5 shadow-xs"
             >
               <div
-                title="Spazio riservato per foto profilo / token personaggio"
+                title={normalizedTrainer.avatarUrl ? `Avatar di ${trainerName}` : 'Spazio riservato per foto profilo / token personaggio'}
                 className="relative flex h-14 w-14 shrink-0 items-center justify-center rounded-xl border-2 border-[#3C3C3B] bg-[var(--pr-surface-alt)] text-[var(--pr-text-muted)] shadow-inner"
               >
-                <UserRound className="h-7 w-7 opacity-75" aria-hidden="true" />
+                {normalizedTrainer.avatarUrl ? (
+                  <img
+                    src={normalizedTrainer.avatarUrl}
+                    alt={trainerName}
+                    className="h-full w-full rounded-[10px] object-cover"
+                  />
+                ) : (
+                  <UserRound className="h-7 w-7 opacity-75" aria-hidden="true" />
+                )}
                 <span
                   aria-hidden="true"
                   className="absolute -bottom-1 -right-1 flex h-4.5 w-4.5 items-center justify-center rounded-full border border-[var(--pr-surface)] bg-[var(--pr-pokedex-red)] text-white shadow-xs"

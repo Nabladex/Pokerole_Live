@@ -42,10 +42,22 @@ import {
   StatusIcon,
 } from './icons';
 
+export const SHOP_OPEN_EVENT = 'pokerole:open-shop';
+
+export interface ShopOpenEventDetail {
+  tab?: 'bag' | 'shop' | 'craft';
+  category?: ItemCategory | 'all';
+  contextTitle?: string | null;
+}
+
 interface ShopBagDialogProps {
   open: boolean;
   onClose: () => void;
   data: GameData | null;
+  initialTab?: 'bag' | 'shop' | 'craft';
+  initialCategory?: ItemCategory | 'all';
+  shopContextTitle?: string | null;
+  openToken?: number;
 }
 
 const CATEGORIES: Array<{ id: ItemCategory | 'all'; label: string }> = [
@@ -149,7 +161,15 @@ function ItemCategoryBadgeIcon({
   }
 }
 
-export function ShopBagDialog({ open, onClose, data }: ShopBagDialogProps) {
+export function ShopBagDialog({
+  open,
+  onClose,
+  data,
+  initialTab,
+  initialCategory,
+  shopContextTitle,
+  openToken,
+}: ShopBagDialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleId = useId();
 
@@ -183,8 +203,18 @@ export function ShopBagDialog({ open, onClose, data }: ShopBagDialogProps) {
 
   const trainer = useMemo(() => normalizeTrainer(rawTrainer), [rawTrainer]);
 
-  const [tab, setTab] = useState<'bag' | 'shop' | 'craft'>('bag');
-  const [category, setCategory] = useState<ItemCategory | 'all'>('all');
+  const [tab, setTab] = useState<'bag' | 'shop' | 'craft'>(initialTab ?? 'bag');
+  const [category, setCategory] = useState<ItemCategory | 'all'>(
+    initialCategory ?? 'all',
+  );
+  const [lastOpenToken, setLastOpenToken] = useState<number | undefined>(
+    openToken,
+  );
+  if (open && openToken !== undefined && openToken !== lastOpenToken) {
+    setLastOpenToken(openToken);
+    if (initialTab) setTab(initialTab);
+    if (initialCategory) setCategory(initialCategory);
+  }
   const [targetPokemonId, setTargetPokemonId] = useState<string>(
     team[0]?.instanceId ?? '',
   );
@@ -580,7 +610,9 @@ export function ShopBagDialog({ open, onClose, data }: ShopBagDialogProps) {
               id={titleId}
               className="font-display text-base font-extrabold text-white sm:text-lg"
             >
-              Zaino &amp; Pokémarket
+              {shopContextTitle?.trim()
+                ? `${shopContextTitle.trim()} • Zaino`
+                : 'Zaino & Pokémarket'}
             </h2>
             <span className="font-mono-num inline-flex items-center gap-1 rounded-lg border border-[#D99B26]/60 bg-[#D99B26]/22 px-2.5 py-0.5 text-xs font-bold text-[#F9EAC7]">
               <Coins className="h-3.5 w-3.5 text-[#E8B13E]" aria-hidden="true" />

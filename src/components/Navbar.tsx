@@ -13,6 +13,7 @@ import {
   Download,
   HelpCircle,
   Lock,
+  Map as MapIcon,
   Moon,
   Radio,
   RotateCcw,
@@ -34,6 +35,7 @@ import {
   normalizeSceneClock,
 } from '../engine';
 import type { GameData } from '../hooks/useGameData';
+import type { ItemCategory } from '../types';
 import {
   normalizeArenaState,
   normalizeCampaignJournalState,
@@ -53,7 +55,11 @@ import {
 import { PokeballIcon } from './icons';
 import { LiveRoomDialog } from './LiveRoomDialog';
 import { PokedexDialog } from './PokedexDialog';
-import { ShopBagDialog } from './ShopBagDialog';
+import {
+  SHOP_OPEN_EVENT,
+  ShopBagDialog,
+  type ShopOpenEventDetail,
+} from './ShopBagDialog';
 import { ThemeSwitch } from './ThemeSwitch';
 import { TrainerDialog } from './TrainerDialog';
 
@@ -65,6 +71,7 @@ const LIVE_IMPORT_BLOCKED_MSG =
 const TABS: Array<{ id: AppTab; label: string; icon: typeof Users }> = [
   { id: 'team', label: 'Squadra & Schede', icon: Users },
   { id: 'arena', label: 'Arena', icon: Swords },
+  { id: 'map', label: 'Mappa', icon: MapIcon },
   { id: 'contest', label: 'Gare', icon: Sparkles },
   { id: 'master', label: 'Pannello Master', icon: Crown },
 ];
@@ -143,6 +150,10 @@ export function Navbar({ data, onOpenSkillCheck }: NavbarProps) {
   const resetTimerRef = useRef<number | null>(null);
   const [trainerOpen, setTrainerOpen] = useState(false);
   const [shopOpen, setShopOpen] = useState(false);
+  const [shopInitialTab, setShopInitialTab] = useState<'bag' | 'shop' | 'craft'>('bag');
+  const [shopInitialCategory, setShopInitialCategory] = useState<ItemCategory | 'all'>('all');
+  const [shopContextTitle, setShopContextTitle] = useState<string | null>(null);
+  const [shopOpenToken, setShopOpenToken] = useState(0);
   const [pokedexOpen, setPokedexOpen] = useState(false);
   const [journalOpen, setJournalOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
@@ -189,9 +200,19 @@ export function Navbar({ data, onOpenSkillCheck }: NavbarProps) {
       setHelpOpenToken((n) => n + 1);
       setHelpOpen(true);
     };
+    const handleOpenShop = (event: Event) => {
+      const detail = (event as CustomEvent<ShopOpenEventDetail>).detail;
+      setShopInitialTab(detail?.tab ?? 'shop');
+      setShopInitialCategory(detail?.category ?? 'all');
+      setShopContextTitle(detail?.contextTitle ?? null);
+      setShopOpenToken((n) => n + 1);
+      setShopOpen(true);
+    };
     window.addEventListener(HELP_OPEN_EVENT, handleOpenHelp);
+    window.addEventListener(SHOP_OPEN_EVENT, handleOpenShop);
     return () => {
       window.removeEventListener(HELP_OPEN_EVENT, handleOpenHelp);
+      window.removeEventListener(SHOP_OPEN_EVENT, handleOpenShop);
     };
   }, []);
 
@@ -420,7 +441,7 @@ export function Navbar({ data, onOpenSkillCheck }: NavbarProps) {
               Pokérole 3.0
             </span>
             <span className="block truncate text-[10px] font-medium text-[#BDBDB8]">
-              Companion GdR • alpha-5.2.S
+              Companion GdR • beta-1.0.S
             </span>
           </div>
 
@@ -479,7 +500,7 @@ export function Navbar({ data, onOpenSkillCheck }: NavbarProps) {
             <div
               role="tablist"
               aria-label="Sezioni principali"
-              className={`grid gap-1 rounded-lg border border-white/15 bg-[#2A2A29] p-0.5 md:flex ${visibleTabs.length === 4 ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-3'}`}
+              className={`grid gap-1 rounded-lg border border-white/15 bg-[#2A2A29] p-0.5 md:flex ${visibleTabs.length >= 5 ? 'grid-cols-2 sm:grid-cols-5' : visibleTabs.length === 4 ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-3'}`}
             >
               {visibleTabs.map((tab) => {
                 const Icon = tab.icon;
@@ -667,7 +688,13 @@ export function Navbar({ data, onOpenSkillCheck }: NavbarProps) {
 
             <button
               type="button"
-              onClick={() => setShopOpen(true)}
+              onClick={() => {
+                setShopInitialTab('bag');
+                setShopInitialCategory('all');
+                setShopContextTitle(null);
+                setShopOpenToken((n) => n + 1);
+                setShopOpen(true);
+              }}
               className="inline-flex min-h-7 items-center gap-1 rounded-md border border-white/12 bg-[#3C3C3B] px-2 py-0.5 text-[11px] font-semibold text-[#F1F1F3] transition-colors hover:bg-[#4C4C4B]"
             >
               <Backpack className="h-3 w-3 shrink-0 text-[#38B6C9]" aria-hidden="true" />
@@ -930,6 +957,10 @@ export function Navbar({ data, onOpenSkillCheck }: NavbarProps) {
         open={shopOpen}
         onClose={() => setShopOpen(false)}
         data={data}
+        initialTab={shopInitialTab}
+        initialCategory={shopInitialCategory}
+        shopContextTitle={shopContextTitle}
+        openToken={shopOpenToken}
       />
       <LiveRoomDialog open={roomOpen} onClose={() => setRoomOpen(false)} />
       <HelpReferenceDialog

@@ -53,6 +53,9 @@ import type {
 const ArenaTab = lazy(() =>
   import('./components/ArenaTab').then((m) => ({ default: m.ArenaTab })),
 );
+const MapTab = lazy(() =>
+  import('./components/MapTab').then((m) => ({ default: m.MapTab })),
+);
 const ContestView = lazy(() =>
   import('./components/ContestView').then((m) => ({ default: m.ContestView })),
 );
@@ -757,6 +760,10 @@ export function App() {
     string | null
   >(null);
   const [manualSkillCheckOpen, setManualSkillCheckOpen] = useState(false);
+  const [manualSkillPrefill, setManualSkillPrefill] = useState<{
+    attribute?: string;
+    skill?: string;
+  } | null>(null);
   const [skillRequestOpen, setSkillRequestOpen] = useState(false);
   const [extendedDialogOpen, setExtendedDialogOpen] = useState(false);
   const [extendedDialogToken, setExtendedDialogToken] = useState(0);
@@ -837,6 +844,7 @@ export function App() {
     setSkillRequestOpen(false);
     setExtendedDialogOpen(false);
     setSkillRequestSnapshot(null);
+    setManualSkillPrefill(null);
     setManualSkillCheckOpen(true);
   };
 
@@ -1463,6 +1471,18 @@ export function App() {
                     onDismissMasterRequest={handleDismissCurrentRequest}
                   />
                 )}
+                {activeTab === 'map' && (
+                  <MapTab
+                    data={data}
+                    onOpenSkillCheck={(prefill) => {
+                      setSkillRequestOpen(false);
+                      setExtendedDialogOpen(false);
+                      setSkillRequestSnapshot(null);
+                      setManualSkillPrefill(prefill ?? null);
+                      setManualSkillCheckOpen(true);
+                    }}
+                  />
+                )}
                 {activeTab === 'contest' && <ContestView data={data} />}
                 {activeTab === 'master' && canAccessMasterTab && (
                   <MasterTab data={data} />
@@ -1481,6 +1501,7 @@ export function App() {
             onClose={() => {
               const wasMasterSkillRequest = skillRequestOpen;
               setManualSkillCheckOpen(false);
+              setManualSkillPrefill(null);
               setSkillRequestOpen(false);
               setExtendedDialogOpen(false);
               if (
@@ -1514,12 +1535,12 @@ export function App() {
             prefillAttribute={
               extendedDialogOpen
                 ? activeExtendedCheck?.suggestedAttribute
-                : undefined
+                : manualSkillPrefill?.attribute
             }
             prefillSkill={
               extendedDialogOpen
                 ? activeExtendedCheck?.suggestedSkill
-                : undefined
+                : manualSkillPrefill?.skill
             }
           />
         </Suspense>
@@ -1555,7 +1576,7 @@ export function App() {
       <footer className="border-t border-[var(--pr-border)] bg-[var(--pr-bg-elevated)] px-4 py-3 text-center text-xs text-[var(--pr-text-muted)]">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-center gap-x-2 gap-y-1">
           <span>
-            Pokérole 3.0 Companion GdR (<strong className="font-semibold text-[var(--pr-text)]">alpha-5.2.S</strong>) • Salvataggio automatico su localStorage •{' '}
+            Pokérole 3.0 Companion GdR (<strong className="font-semibold text-[var(--pr-text)]">beta-1.0.S</strong>) • Salvataggio automatico su localStorage •{' '}
             {roomCode && (roomStatus === 'connected' || roomStatus === 'reconnecting')
               ? `Stanza Live ${roomCode} (${roomStatus === 'connected' ? 'Connesso' : 'Riconnessione...'})`
               : 'Formule conformi al Corebook v3'}

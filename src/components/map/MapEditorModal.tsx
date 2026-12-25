@@ -1,0 +1,449 @@
+import { useEffect, useId, useRef, useState } from 'react';
+import { Image as ImageIcon, Map as MapIcon, Trash2, Upload, X } from 'lucide-react';
+import {
+  clampGridCols,
+  clampGridRows,
+  generateMapEntityId,
+} from '../../services/roomHelpers';
+import {
+  MAX_ROOM_MAP_IMAGES_BYTES,
+  compressMapImageFile,
+  estimateDataUrlBytes,
+  estimateMapImagesBytes,
+  isValidExternalImageUrl,
+} from '../../utils/mapImage';
+import type {
+  MapBackgroundKind,
+  MapMode,
+  MapPresetId,
+  RoomMapScene,
+} from '../../types';
+
+interface MapEditorModalProps {
+  open: boolean;
+  editingMap: RoomMapScene | null;
+  allMaps: readonly RoomMapScene[];
+  onClose: () => void;
+  onSave: (scene: RoomMapScene, setActive: boolean) => void;
+  onDelete?: (mapId: string) => void;
+}
+
+const PRESETS: Array<{ id: MapPresetId; label: string }> = [
+  { id: 'summer-resort-town', label: 'Borgo Estivo (Bozza 1)' },
+  { id: 'battlefield-village', label: 'Villaggio Campo Lotta (Bozza 2)' },
+  { id: 'emerald-clearing', label: 'Bosco Smeraldo — Radura (Tattica)' },
+  { id: 'blank-grid', label: 'Griglia / Pergamena Vuota' },
+];
+
+export function MapEditorModal({
+  open,
+  editingMap,
+  allMaps,
+  onClose,
+  onSave,
+  onDelete,
+}: MapEditorModalProps) {
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const titleId = useId();
+
+  const [name, setName] = useState('');
+  const [mode, setMode] = useState<MapMode>('exploration');
+  const [backgroundKind, setBackgroundKind] =
+    useState<MapBackgroundKind>('preset');
+  const [presetId, setPresetId] = useState<MapPresetId>('summer-resort-town');
+  const [imageUrl, setImageUrl] = useState('');
+  const [externalUrlDraft, setExternalUrlDraft] = useState('');
+  const [aspectRatio, setAspectRatio] = useState(1.35);
+  const [showGrid, setShowGrid] = useState(false);
+  const [snapToGrid, setSnapToGrid] = useState(false);
+  const [gridCols, setGridCols] = useState(12);
+  const [gridRows, setGridRows] = useState(8);
+  const [metersPerCell, setMetersPerCell] = useState(1.5);
+  const [uploading, setUploading] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    if (open && !dialog.open) {
+      setName(editingMap?.name ?? '');
+      setMode(editingMap?.mode ?? 'exploration');
+      setBackgroundKind(editingMap?.backgroundKind ?? 'preset');
+      setPresetId(editingMap?.presetId ?? 'summer-resort-town');
+      setImageUrl(editingMap?.imageUrl ?? '');
+      setExternalUrlDraft(
+        editingMap?.imageUrl && !editingMap.imageUrl.startsWith('data:')
+          ? editingMap.imageUrl
+          : '',
+      );
+      setAspectRatio(editingMap?.aspectRatio ?? 1.35);
+      setShowGrid(editingMap?.showGrid ?? false);
+      setSnapToGrid(editingMap?.snapToGrid ?? false);
+      setGridCols(editingMap?.gridCols ?? 12);
+      setGridRows(editingMap?.gridRows ?? 8);
+      setMetersPerCell(editingMap?.metersPerCell ?? 1.5);
+      setUploadError(null);
+      dialog.showModal();
+    } else if (!open && dialog.open) {
+      dialog.close();
+    }
+  }, [open, editingMap]);
+
+  const otherMapsBytes = estimateMapImagesBytes(
+    allMaps.filter((m) => m.id !== editingMap?.id),
+  );
+  const currentImgBytes = imageUrl.startsWith('data:')
+    ? estimateDataUrlBytes(imageUrl)
+    : 0;
+  const totalImgBytes = otherMapsBytes + currentImgBytes;
+
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setUploading(true);
+    setUploadError(null);
+    try {
+      const res = await compressMapImageFile(file);
+      if (otherMapsBytes + res.byteSize > MAX_ROOM_MAP_IMAGES_BYTES) {
+        setUploadError(
+          `Spazio stanza insufficiente (${Math.round((otherMapsBytes + res.byteSize) / 1024)} KB / ${Math.round(MAX_ROOM_MAP_IMAGES_BYTES / 1024)} KB). Usa un URL esterno o rimuovi un’immagine.`,
+        );
+        return;
+      }
+      setBackgroundKind('image');
+      setImageUrl(res.dataUrl);
+      setExternalUrlDraft('');
+      setAspectRatio(res.aspectRatio);
+    } catch (err) {
+      setUploadError(
+        err instanceof Error ? err.message : 'Errore caricamento immagine.',
+      );
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const handleApplyExternalUrl = () => {
+    setUploadError(null);
+    if (!isValidExternalImageUrl(externalUrlDraft)) {
+      setUploadError('Inserisci un URL valido che inizi con http:// o https://');
+      return;
+    }
+    setBackgroundKind('image');
+    setImageUrl(externalUrlDraft.trim());
+  };
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmedName = name.trim();
+    if (!trimmedName) return;
+    if (backgroundKind === 'image' && !imageUrl.trim()) {
+      setUploadError('Carica un’immagine o inserisci un URL valido.');
+      return;
+    }
+    const safeCols = clampGridCols(gridCols);
+    const safeRows = clampGridRows(gridRows);
+    const nextScene: RoomMapScene = {
+      id: editingMap?.id ?? generateMapEntityId('map'),
+      name: trimmedName,
+      mode,
+      backgroundKind,
+      ...(backgroundKind === 'preset' ? { presetId } : {}),
+      ...(backgroundKind === 'image' && imageUrl.trim()
+        ? { imageUrl: imageUrl.trim() }
+        : {}),
+      aspectRatio:
+        backgroundKind === 'image'
+          ? aspectRatio
+          : mode === 'tactical'
+            ? Number((safeCols / safeRows).toFixed(3))
+            : 1.35,
+      showGrid,
+      snapToGrid,
+      gridCols: safeCols,
+      gridRows: safeRows,
+      metersPerCell: Math.max(0.5, Math.min(1000, Number(metersPerCell) || 1.5)),
+      terrain: editingMap?.terrain ?? {},
+      fogEnabled: editingMap?.fogEnabled ?? false,
+      fogCells: editingMap?.fogCells ?? [],
+      tokens: editingMap?.tokens ?? [],
+      hotspots: editingMap?.hotspots ?? [],
+      updatedAt: Date.now(),
+    };
+    onSave(nextScene, !editingMap);
+    onClose();
+  };
+
+  const canDelete = Boolean(editingMap && allMaps.length > 1 && onDelete);
+
+  return (
+    <dialog
+      ref={dialogRef}
+      aria-labelledby={titleId}
+      onClose={onClose}
+      onClick={(e) => {
+        if (e.target === dialogRef.current) onClose();
+      }}
+      className="pr-dialog max-h-[90dvh] w-[min(95vw,34rem)] overflow-y-auto p-0"
+    >
+      <div className="pr-sheet-header">
+        <div className="flex items-center gap-2">
+          <MapIcon className="h-5 w-5 text-[var(--pr-accent-teal)]" aria-hidden="true" />
+          <h2 id={titleId} className="font-display text-base font-bold text-[var(--pr-text)]">
+            {editingMap ? 'Impostazioni Mappa' : 'Nuova Mappa'}
+          </h2>
+        </div>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Chiudi editor mappa"
+          className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)] hover:text-[var(--pr-text)]"
+        >
+          <X className="h-4 w-4" aria-hidden="true" />
+        </button>
+      </div>
+
+      <form onSubmit={handleSubmit} className="space-y-3.5 p-4 text-xs">
+        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+          <div>
+            <label className="mb-1 block font-bold text-[var(--pr-text)]">
+              Nome mappa
+            </label>
+            <input
+              type="text"
+              required
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="Es. Borgo Estivo, Grotta Antica..."
+              className="pr-input"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block font-bold text-[var(--pr-text)]">
+              Modalità
+            </label>
+            <select
+              value={mode}
+              onChange={(e) => {
+                const nextMode = e.target.value as MapMode;
+                setMode(nextMode);
+                if (nextMode === 'tactical') {
+                  setShowGrid(true);
+                  setSnapToGrid(true);
+                } else {
+                  setShowGrid(false);
+                  setSnapToGrid(false);
+                }
+              }}
+              className="pr-input"
+            >
+              <option value="exploration">Esplorazione (Mappa Interattiva)</option>
+              <option value="tactical">Tattica (Griglia di Lotta)</option>
+            </select>
+          </div>
+        </div>
+
+        <div className="space-y-2 rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] p-3">
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setBackgroundKind('preset')}
+              className={`min-h-8 flex-1 rounded-lg px-2.5 text-[11px] font-bold transition-colors ${
+                backgroundKind === 'preset'
+                  ? 'bg-[#3C3C3B] text-white'
+                  : 'bg-[var(--pr-surface)] text-[var(--pr-text-muted)]'
+              }`}
+            >
+              Mappa Predefinita
+            </button>
+            <button
+              type="button"
+              onClick={() => setBackgroundKind('image')}
+              className={`inline-flex min-h-8 flex-1 items-center justify-center gap-1 rounded-lg px-2.5 text-[11px] font-bold transition-colors ${
+                backgroundKind === 'image'
+                  ? 'bg-[#3C3C3B] text-white'
+                  : 'bg-[var(--pr-surface)] text-[var(--pr-text-muted)]'
+              }`}
+            >
+              <ImageIcon className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Immagine Custom</span>
+            </button>
+          </div>
+
+          {backgroundKind === 'preset' ? (
+            <select
+              value={presetId}
+              onChange={(e) => setPresetId(e.target.value as MapPresetId)}
+              className="pr-input"
+            >
+              {PRESETS.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.label}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/*"
+                  onChange={handleFileChange}
+                  className="hidden"
+                />
+                <button
+                  type="button"
+                  disabled={uploading}
+                  onClick={() => fileInputRef.current?.click()}
+                  className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-[#267D73] px-3 text-xs font-bold text-white hover:opacity-95 disabled:opacity-50"
+                >
+                  <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>{uploading ? 'Compressione...' : 'Carica Immagine'}</span>
+                </button>
+                <span className="font-mono-num text-[11px] text-[var(--pr-text-muted)]">
+                  Budget: {Math.round(totalImgBytes / 1024)} /{' '}
+                  {Math.round(MAX_ROOM_MAP_IMAGES_BYTES / 1024)} KB
+                </span>
+              </div>
+
+              <div className="flex gap-1.5">
+                <input
+                  type="url"
+                  value={externalUrlDraft}
+                  onChange={(e) => setExternalUrlDraft(e.target.value)}
+                  placeholder="oppure incolla URL https://..."
+                  className="pr-input flex-1"
+                />
+                <button
+                  type="button"
+                  onClick={handleApplyExternalUrl}
+                  className="min-h-9 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-3 text-[11px] font-bold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
+                >
+                  Usa URL
+                </button>
+              </div>
+
+              {imageUrl && (
+                <div className="relative overflow-hidden rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface)]">
+                  <img
+                    src={imageUrl}
+                    alt="Anteprima mappa"
+                    className="max-h-36 w-full object-contain"
+                  />
+                </div>
+              )}
+
+              {uploadError && (
+                <p className="rounded-lg border border-[var(--pr-accent-crimson)]/40 bg-[var(--pr-accent-crimson)]/10 px-2.5 py-1.5 text-[11px] font-semibold text-[var(--pr-accent-crimson)]">
+                  {uploadError}
+                </p>
+              )}
+            </div>
+          )}
+        </div>
+
+        <div className="grid grid-cols-3 gap-2">
+          <div>
+            <label className="mb-1 block font-semibold text-[var(--pr-text-muted)]">
+              Colonne
+            </label>
+            <input
+              type="number"
+              min={4}
+              max={32}
+              value={gridCols}
+              onChange={(e) => setGridCols(Number(e.target.value))}
+              className="pr-input font-mono-num"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block font-semibold text-[var(--pr-text-muted)]">
+              Righe
+            </label>
+            <input
+              type="number"
+              min={4}
+              max={24}
+              value={gridRows}
+              onChange={(e) => setGridRows(Number(e.target.value))}
+              className="pr-input font-mono-num"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block font-semibold text-[var(--pr-text-muted)]">
+              Metri / cas.
+            </label>
+            <input
+              type="number"
+              step={0.5}
+              min={0.5}
+              max={1000}
+              value={metersPerCell}
+              onChange={(e) => setMetersPerCell(Number(e.target.value))}
+              className="pr-input font-mono-num"
+            />
+          </div>
+        </div>
+
+        <div className="flex flex-wrap gap-3">
+          <label className="flex items-center gap-2 font-medium text-[var(--pr-text)]">
+            <input
+              type="checkbox"
+              checked={showGrid}
+              onChange={(e) => setShowGrid(e.target.checked)}
+              className="h-4 w-4 rounded accent-[#267D73]"
+            />
+            <span>Mostra griglia</span>
+          </label>
+          <label className="flex items-center gap-2 font-medium text-[var(--pr-text)]">
+            <input
+              type="checkbox"
+              checked={snapToGrid}
+              onChange={(e) => setSnapToGrid(e.target.checked)}
+              className="h-4 w-4 rounded accent-[#267D73]"
+            />
+            <span>Aggancia token alla griglia</span>
+          </label>
+        </div>
+
+        <div className="flex items-center justify-between gap-2 pt-2">
+          {canDelete ? (
+            <button
+              type="button"
+              onClick={() => {
+                onDelete?.(editingMap!.id);
+                onClose();
+              }}
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/12 px-3 text-xs font-bold text-[var(--pr-accent-crimson)] hover:bg-[var(--pr-accent-crimson)]/20"
+            >
+              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Elimina Mappa</span>
+            </button>
+          ) : (
+            <span />
+          )}
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={onClose}
+              className="min-h-9 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-3 text-xs font-semibold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
+            >
+              Annulla
+            </button>
+            <button
+              type="submit"
+              disabled={uploading}
+              className="pr-btn-primary min-h-9 px-4 text-xs disabled:opacity-50"
+            >
+              {editingMap ? 'Salva Impostazioni' : 'Crea Mappa'}
+            </button>
+          </div>
+        </div>
+      </form>
+    </dialog>
+  );
+}
