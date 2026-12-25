@@ -5,6 +5,7 @@ import {
   clearSwitchResetVolatiles,
   getEffectiveAbilityId,
   isImmuneToIntimidate,
+  isTemporaryStatus,
   resolveBattleSides,
   resolveEntryAbilityApplication,
   resolveStatChangeWithAbilities,
@@ -79,13 +80,15 @@ export function cleanPokemonOnSwitchOut(
   const base = clearSwitchResetVolatiles(pokemon);
   const cleaned: PokemonInstance = {
     ...base,
+    statuses: Array.isArray(base.statuses)
+      ? base.statuses.filter((s) => !isTemporaryStatus(s.id))
+      : [],
     flinched: false,
     trappedRounds: 0,
     choiceLockedMoveId: null,
     chargingMove: null,
     outOfRange: null,
     isSeeded: false,
-    isCursed: false,
     isInfatuated: false,
     tauntedRounds: 0,
     encoreRounds: 0,

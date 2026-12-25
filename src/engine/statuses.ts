@@ -74,26 +74,54 @@ export function getConfusionPenaltyIfActive(pokemon: PokemonInstance): number {
   return confused ? getConfusionRemovedSuccesses(pokemon.rank) : 0;
 }
 
+export const TEMPORARY_STATUS_IDS: ReadonlySet<StatusAilmentId> =
+  new Set<StatusAilmentId>(['confusion', 'disabled', 'infatuation']);
+
+export function isTemporaryStatus(statusId: StatusAilmentId): boolean {
+  return TEMPORARY_STATUS_IDS.has(statusId);
+}
+
+export function hasPermanentStatusProblem(
+  statuses: readonly ActiveStatus[] | undefined,
+): boolean {
+  return (statuses ?? []).some((s) => !isTemporaryStatus(s.id));
+}
+
+export function getEffectiveStatusTypes(
+  species: PokemonSpecies,
+  activeTransform?: ActiveTransformation,
+): PokemonType[] {
+  if (
+    activeTransform?.kind === 'terastallize' &&
+    activeTransform.teraType
+  ) {
+    return [activeTransform.teraType];
+  }
+  return species.types;
+}
+
 export function isImmuneToStatus(
   species: PokemonSpecies,
   statusId: StatusAilmentId,
+  activeTransform?: ActiveTransformation,
 ): boolean {
+  const effectiveTypes = getEffectiveStatusTypes(species, activeTransform);
   if (
     (statusId === 'burn1' || statusId === 'burn2' || statusId === 'burn3') &&
-    species.types.includes('Fire')
+    effectiveTypes.includes('Fire')
   ) {
     return true;
   }
-  if (statusId === 'paralysis' && species.types.includes('Electric')) {
+  if (statusId === 'paralysis' && effectiveTypes.includes('Electric')) {
     return true;
   }
   if (
     (statusId === 'poison' || statusId === 'badlyPoisoned') &&
-    (species.types.includes('Poison') || species.types.includes('Steel'))
+    (effectiveTypes.includes('Poison') || effectiveTypes.includes('Steel'))
   ) {
     return true;
   }
-  if (statusId === 'frozen' && species.types.includes('Ice')) {
+  if (statusId === 'frozen' && effectiveTypes.includes('Ice')) {
     return true;
   }
   return false;
@@ -150,7 +178,7 @@ export function inflictStatus(
       blockedReason: `${pokemon.nickname} è già K.O. e non può subire ${STATUS_LABELS_IT[statusId]}.`,
     };
   }
-  if (isImmuneToStatus(species, statusId)) {
+  if (isImmuneToStatus(species, statusId, options?.activeTransform)) {
     return {
       applied: false,
       updatedPokemon: pokemon,
@@ -412,10 +440,7 @@ export function processEndOfRoundStatuses(
   const hasSolarPower = effectiveAb === 'solar-power';
 
   const effectiveTypes: PokemonType[] = species
-    ? options?.activeTransform?.kind === 'terastallize' &&
-      options.activeTransform.teraType
-      ? [options.activeTransform.teraType]
-      : species.types
+    ? getEffectiveStatusTypes(species, options?.activeTransform)
     : [];
 
   const updatedStatuses: ActiveStatus[] = [];
