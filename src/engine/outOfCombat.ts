@@ -216,7 +216,7 @@ export function runTrainingSession(
   const happinessDelta = nextHappiness - pokemon.happiness;
   const loyaltyDelta = nextLoyalty - pokemon.loyalty;
 
-  // Passo 5 (Corebook 3.0 p. 109): recupero di 2 Punti Volontà (clampati a maxWill) per Pokémon e Allenatore
+  // Passo 5 (Corebook 3.0 p. 109): recupero di 2 Punti Volontà (clampati a maxWill) per Pokémon e Allenatore solo in caso di successo
   const pokemonMaxWill = options?.species
     ? calculateDerivedStats(
         pokemon,
@@ -229,23 +229,42 @@ export function runTrainingSession(
       ? options.maxWill
       : (pokemon.attributes?.insight ?? 1) + 3 + rankCfg.flatStatBonus;
   const prevPokemonWill = pokemon.currentWill ?? 0;
-  const nextPokemonWill = Math.min(pokemonMaxWill, prevPokemonWill + 2);
-  const pokemonWillRecovered = Math.max(0, nextPokemonWill - prevPokemonWill);
+  let nextPokemonWill = prevPokemonWill;
+  let pokemonWillRecovered = 0;
 
   let updatedTrainer: Trainer | undefined;
   let trainerWillRecovered: number | undefined;
-  if (options?.trainer) {
-    const normTrainer = normalizeTrainer(options.trainer);
-    const trDerived = calculateTrainerDerivedStats(
-      normTrainer,
-      options.defenseMode ?? 'videogame',
-    );
-    const prevTrWill = normTrainer.currentWill ?? trDerived.maxWill;
-    const nextTrWill = Math.min(trDerived.maxWill, prevTrWill + 2);
-    trainerWillRecovered = Math.max(0, nextTrWill - prevTrWill);
+  const normTrainer = options?.trainer
+    ? normalizeTrainer(options.trainer)
+    : undefined;
+  const trDerived = normTrainer
+    ? calculateTrainerDerivedStats(
+        normTrainer,
+        options?.defenseMode ?? 'videogame',
+      )
+    : undefined;
+  const prevTrWill =
+    normTrainer && trDerived
+      ? (normTrainer.currentWill ?? trDerived.maxWill)
+      : undefined;
+
+  if (succeeded) {
+    nextPokemonWill = Math.min(pokemonMaxWill, prevPokemonWill + 2);
+    pokemonWillRecovered = Math.max(0, nextPokemonWill - prevPokemonWill);
+
+    if (normTrainer && trDerived && prevTrWill !== undefined) {
+      const nextTrWill = Math.min(trDerived.maxWill, prevTrWill + 2);
+      trainerWillRecovered = Math.max(0, nextTrWill - prevTrWill);
+      updatedTrainer = {
+        ...normTrainer,
+        currentWill: nextTrWill,
+      };
+    }
+  } else if (normTrainer && prevTrWill !== undefined) {
+    trainerWillRecovered = 0;
     updatedTrainer = {
       ...normTrainer,
-      currentWill: nextTrWill,
+      currentWill: prevTrWill,
     };
   }
 
@@ -287,6 +306,10 @@ export function runTrainingSession(
         : ''
     }): +${tpGained} PA${
       pokemonWillRecovered > 0 ? `, +${pokemonWillRecovered} PV` : ''
+    }${
+      trainerWillRecovered && trainerWillRecovered > 0
+        ? `, +${trainerWillRecovered} PV All.`
+        : ''
     }${happinessDelta > 0 ? `, +${happinessDelta} Felicità` : ''}${
       loyaltyDelta > 0 ? `, +${loyaltyDelta} Lealtà` : ''
     }!`,

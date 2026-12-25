@@ -1402,6 +1402,130 @@ function getEvolutionTargetCandidates(
   return raw;
 }
 
+const STAGE_ORDER: Record<PokemonSpecies['evolutiveStage'], number> = {
+  First: 0,
+  Second: 1,
+  Final: 2,
+};
+
+const REGIONAL_FORM_SUFFIXES = [
+  '-alola',
+  '-galar',
+  '-hisui',
+  '-paldea',
+] as const;
+
+function getRegionalFormSuffix(speciesId: string): string | null {
+  for (const suffix of REGIONAL_FORM_SUFFIXES) {
+    if (speciesId.endsWith(suffix)) return suffix;
+  }
+  return null;
+}
+
+function findDirectPreEvolutions(
+  target: PokemonSpecies,
+  pokedex: PokemonSpecies[],
+): PokemonSpecies[] {
+  if (target.evolutiveStage === 'First' || isMegaFormSpecies(target)) {
+    return [];
+  }
+  const targetStageIdx = STAGE_ORDER[target.evolutiveStage] ?? 0;
+  const targetRegion = getRegionalFormSuffix(target.id);
+  const targetNameLower = target.name.toLowerCase();
+  const direct: PokemonSpecies[] = [];
+  const seen = new Set<string>([target.id]);
+
+  for (const sp of pokedex) {
+    if (seen.has(sp.id) || isMegaFormSpecies(sp)) continue;
+    const spStageIdx = STAGE_ORDER[sp.evolutiveStage] ?? 0;
+    if (spStageIdx >= targetStageIdx) continue;
+
+    // Avoid cross-region leakage: base forms only look at base pre-evolutions,
+    // regional forms only look at same-region or base pre-evolutions.
+    const spRegion = getRegionalFormSuffix(sp.id);
+    if (targetRegion === null && spRegion !== null) continue;
+    if (
+      targetRegion !== null &&
+      spRegion !== null &&
+      spRegion !== targetRegion
+    ) {
+      continue;
+    }
+
+    // 1. Canonical cross-gen evolution mapping
+    const crossIds = CROSS_GEN_EVOLUTION_IDS[sp.id];
+    if (crossIds) {
+      if (crossIds.includes(target.id)) {
+        direct.push(sp);
+        seen.add(sp.id);
+      }
+      continue;
+    }
+
+    // 2. Plausible candidate via evolutionInfoIt name match or nearby dex number
+    const infoLower = (sp.evolutionInfoIt ?? '').toLowerCase();
+    const mentionsTarget =
+      targetNameLower.length >= 3 && infoLower.includes(targetNameLower);
+    const isNearbyLowerDex =
+      sp.dexNumber < target.dexNumber && sp.dexNumber >= target.dexNumber - 3;
+
+    if (!mentionsTarget && !isNearbyLowerDex) continue;
+
+    const evoTargets = getEvolutionTargetCandidates(sp, pokedex);
+    if (evoTargets.some((cand) => cand.id === target.id)) {
+      direct.push(sp);
+      seen.add(sp.id);
+    }
+  }
+
+  if (targetRegion !== null) {
+    const sameRegion = direct.filter(
+      (sp) => getRegionalFormSuffix(sp.id) === targetRegion,
+    );
+    if (sameRegion.length > 0) return sameRegion;
+  }
+
+  return direct;
+}
+
+/**
+ * Pure helper resolving 1-stage and 2-stage pre-evolutions for a species
+ * from `pokedex` using existing `evolutionInfoIt`, cross-gen mappings, and
+ * stage rules. Ordered closest ancestor first (1-stage before 2-stage).
+ */
+export function findPreEvolutionSpecies(
+  species: PokemonSpecies,
+  pokedex: PokemonSpecies[],
+): PokemonSpecies[] {
+  if (species.evolutiveStage === 'First' || isMegaFormSpecies(species)) {
+    return [];
+  }
+
+  const result: PokemonSpecies[] = [];
+  const seen = new Set<string>([species.id]);
+
+  const directPre = findDirectPreEvolutions(species, pokedex);
+  for (const pre of directPre) {
+    if (!seen.has(pre.id)) {
+      seen.add(pre.id);
+      result.push(pre);
+    }
+  }
+
+  for (const pre of directPre) {
+    if (pre.evolutiveStage === 'First') continue;
+    const grandPre = findDirectPreEvolutions(pre, pokedex);
+    for (const gp of grandPre) {
+      if (!seen.has(gp.id)) {
+        seen.add(gp.id);
+        result.push(gp);
+      }
+    }
+  }
+
+  return result;
+}
+
 /**
  * Pure helper evaluating whether a Pokémon satisfies the evolution criteria
  * of its Pokédex entry (Rank/TP/Victories, Happiness/Loyalty, or compatible

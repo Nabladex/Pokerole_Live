@@ -150,6 +150,7 @@ import {
   executePokemonSwap,
   spendFreeMoney,
   findEvolutionCandidates,
+  findPreEvolutionSpecies,
   generateHabitatEncounter,
   generateHordeEncounter,
   generateQuickLootForRank,
@@ -17583,7 +17584,7 @@ describe('Corebook 3.0 Out-of-Combat & Evolution Alignment', () => {
     expect(res.trainerWillRecovered).toBe(2);
     expect(res.warningsIt).toBeUndefined();
 
-    // Both attempts fail -> 0 PA, still restores +2 WP clamped to maxWill
+    // Both attempts fail -> 0 PA, 0 WP recovery for both Pokémon and Trainer (Corebook 3.0 p. 109)
     const failRes = runTrainingSession(
       { ...pika, currentWill: 0 },
       'strength',
@@ -17592,7 +17593,7 @@ describe('Corebook 3.0 Out-of-Combat & Evolution Alignment', () => {
       seqRng([1, 1, 1, 1, 1, 1]),
       {
         species: speciesMap.pikachu,
-        trainer: { ...trainer, currentWill: 4 }, // maxWill 5 -> clamped to 5
+        trainer: { ...trainer, currentWill: 4 },
         trainerAttribute: 'clever',
         trainerSkill: 'empathy',
       },
@@ -17600,8 +17601,10 @@ describe('Corebook 3.0 Out-of-Combat & Evolution Alignment', () => {
     expect(failRes.retried).toBe(true);
     expect(failRes.succeeded).toBe(false);
     expect(failRes.tpGained).toBe(0);
-    expect(failRes.updatedPokemon.currentWill).toBe(2);
-    expect(failRes.updatedTrainer?.currentWill).toBe(5);
+    expect(failRes.pokemonWillRecovered).toBe(0);
+    expect(failRes.trainerWillRecovered).toBe(0);
+    expect(failRes.updatedPokemon.currentWill).toBe(0);
+    expect(failRes.updatedTrainer?.currentWill).toBe(4);
 
     // Fallback without trainer emits soft warning and keeps UI compatibility
     const fallbackRes = runTrainingSession(
@@ -17695,6 +17698,62 @@ describe('Corebook 3.0 Out-of-Combat & Evolution Alignment', () => {
     expect(rOverride.ok).toBe(true);
     expect(rOverride.updatedPokemon.knownMoveIds).toContain('growth');
     expect(rOverride.warningsIt?.length).toBeGreaterThan(0);
+  });
+
+  it('findPreEvolutionSpecies: resolves 1-stage and 2-stage pre-evolutions ordered closest ancestor first and integrates with learnset PA costs', () => {
+    const pokedex = pokedexData as PokemonSpecies[];
+
+    // First-stage species have no pre-evolutions
+    expect(findPreEvolutionSpecies(speciesMap.bulbasaur, pokedex)).toEqual([]);
+
+    // Second-stage species resolves 1-stage pre-evolution
+    const ivyPre = findPreEvolutionSpecies(speciesMap.ivysaur, pokedex);
+    expect(ivyPre.map((sp) => sp.id)).toEqual(['bulbasaur']);
+
+    // Final-stage 3-stage line resolves Second-stage before First-stage
+    const venuPre = findPreEvolutionSpecies(speciesMap.venusaur, pokedex);
+    expect(venuPre.map((sp) => sp.id)).toEqual(['ivysaur', 'bulbasaur']);
+
+    // Final-stage 2-stage line resolves its First-stage pre-evolution
+    const raticatePre = findPreEvolutionSpecies(speciesMap.raticate, pokedex);
+    expect(raticatePre.map((sp) => sp.id)).toEqual(['rattata']);
+
+    // Cross-gen chains resolve 1-stage and 2-stage pre-evolutions
+    const raichuPre = findPreEvolutionSpecies(speciesMap.raichu, pokedex);
+    expect(raichuPre.map((sp) => sp.id)).toEqual(['pikachu', 'pichu']);
+
+    const crobatPre = findPreEvolutionSpecies(speciesMap.crobat, pokedex);
+    expect(crobatPre.map((sp) => sp.id)).toEqual(['golbat', 'zubat']);
+
+    const vaporeonPre = findPreEvolutionSpecies(speciesMap.vaporeon, pokedex);
+    expect(vaporeonPre.map((sp) => sp.id)).toEqual(['eevee']);
+
+    // End-to-end: Ivysaur & Venusaur pricing using findPreEvolutionSpecies output
+    const ivy = createPokemonFromSpecies(speciesMap.ivysaur, 'rookie', movesMap);
+    ivy.knownMoveIds = [];
+    ivy.trainingPoints = 10;
+    const ivyCost = getLearnsetMoveTpCost(ivy, speciesMap.ivysaur, 'leech-seed', {
+      preEvolutionSpecies: ivyPre,
+    });
+    expect(ivyCost.source).toBe('pre-evolution-1');
+    expect(ivyCost.tpCost).toBe(5);
+
+    const venu = createPokemonFromSpecies(speciesMap.venusaur, 'rookie', movesMap);
+    venu.knownMoveIds = [];
+    venu.trainingPoints = 15;
+    const venuCost = getLearnsetMoveTpCost(venu, speciesMap.venusaur, 'leech-seed', {
+      preEvolutionSpecies: venuPre,
+    });
+    expect(venuCost.source).toBe('pre-evolution-2');
+    expect(venuCost.tpCost).toBe(10);
+
+    const remVenu = rememberMoveWithTp(venu, speciesMap.venusaur, 'leech-seed', {
+      preEvolutionSpecies: venuPre,
+    });
+    expect(remVenu.ok).toBe(true);
+    expect(remVenu.tpCost).toBe(10);
+    expect(remVenu.updatedPokemon.trainingPoints).toBe(5);
+    expect(remVenu.updatedPokemon.knownMoveIds).toContain('leech-seed');
   });
 
   it('applyTmItemToPokemon: charges 5 PA, preserves reusable MTs (mt-protezione), consumes single-use DTs (mt-forbice-x), and supports Master override', () => {

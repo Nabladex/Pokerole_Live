@@ -1,12 +1,37 @@
 import { ChevronDown, Plus, Sparkles, X } from 'lucide-react';
-import { getInventoryCount, runDaycareStay, runTrainingSession } from '../../engine';
+import {
+  TRAINER_ATTR_LABELS_IT,
+  TRAINER_SKILL_GROUPS,
+  getInventoryCount,
+  runDaycareStay,
+  runTrainingSession,
+  type TrainerTrainingAttributeKey,
+} from '../../engine';
 import type { GameData } from '../../hooks/useGameData';
-import type { PhysicalAttributeKey, PokemonSkillKey } from '../../types';
+import type {
+  PhysicalAttributeKey,
+  PokemonSkillKey,
+  TrainerSkillKey,
+} from '../../types';
 import { D6SuccessIcon, HpHeartIcon } from '../icons';
 import { PokemonSprite } from '../PokemonSprite';
 import { SpeciesPicker } from '../SpeciesPicker';
 import { PHYSICAL_ATTRS, SKILL_GROUPS, clampInt } from './helpers';
 import type { TeamTabCtx } from './useTeamTabController';
+
+const TRAINER_TRAINING_ATTR_KEYS: readonly TrainerTrainingAttributeKey[] = [
+  'clever',
+  'insight',
+  'tough',
+  'cool',
+  'beauty',
+  'cute',
+  'strength',
+  'dexterity',
+  'vitality',
+];
+
+const TRAINING_DIFFICULTIES = [1, 2, 3, 4, 5] as const;
 
 interface EggsDaycareSubTabProps {
   ctx: TeamTabCtx;
@@ -15,6 +40,7 @@ interface EggsDaycareSubTabProps {
 
 export function EggsDaycareSubTab({ ctx, data }: EggsDaycareSubTabProps) {
   const {
+    activeDefenseMode,
     addEggFormOpen,
     appendCombatLog,
     appendRoomLog,
@@ -52,6 +78,7 @@ export function EggsDaycareSubTab({ ctx, data }: EggsDaycareSubTabProps) {
     outOfCombatNotice,
     readyEggsCount,
     selectedPokemon,
+    selectedSpecies,
     setAddEggFormOpen,
     setCenterIncludePcBox,
     setCenterRechargeKeyStone,
@@ -70,11 +97,18 @@ export function EggsDaycareSubTab({ ctx, data }: EggsDaycareSubTabProps) {
     setHatchingEggId,
     setOutOfCombatNotice,
     setTrainAttr,
+    setTrainDifficulty,
     setTrainSkill,
+    setTrainTrainerAttr,
+    setTrainTrainerSkill,
     team,
     trainAttr,
+    trainDifficulty,
     trainSkill,
+    trainTrainerAttr,
+    trainTrainerSkill,
     updatePokemon,
+    updateTrainer,
   } = ctx;
 
   return (
@@ -605,7 +639,7 @@ export function EggsDaycareSubTab({ ctx, data }: EggsDaycareSubTabProps) {
             <div className="pr-panel-inset space-y-2 p-3">
               <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[var(--pr-accent-gold)]">
                 <D6SuccessIcon size={14} className="shrink-0" />
-                <span>Sessione di Allenamento (p. 113)</span>
+                <span>Sessione di Allenamento (p. 109)</span>
               </div>
               {selectedPokemon ? (
                 <>
@@ -639,6 +673,59 @@ export function EggsDaycareSubTab({ ctx, data }: EggsDaycareSubTabProps) {
                       ))}
                     </select>
                   </div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <select
+                      aria-label="Attributo Allenatore"
+                      value={trainTrainerAttr}
+                      onChange={(e) =>
+                        setTrainTrainerAttr(
+                          e.target.value as TrainerTrainingAttributeKey,
+                        )
+                      }
+                      className="pr-input px-2 py-1 text-xs"
+                    >
+                      {TRAINER_TRAINING_ATTR_KEYS.map((key) => (
+                        <option key={key} value={key}>
+                          All.: {TRAINER_ATTR_LABELS_IT[key]}
+                        </option>
+                      ))}
+                    </select>
+                    <select
+                      aria-label="Abilità Allenatore"
+                      value={trainTrainerSkill}
+                      onChange={(e) =>
+                        setTrainTrainerSkill(
+                          e.target.value as TrainerSkillKey | 'none',
+                        )
+                      }
+                      className="pr-input px-2 py-1 text-xs"
+                    >
+                      <option value="none">All.: Nessuna</option>
+                      {TRAINER_SKILL_GROUPS.flatMap((g) => g.items).map(
+                        (sk) => (
+                          <option key={sk.key} value={sk.key}>
+                            All.: {sk.label}
+                          </option>
+                        ),
+                      )}
+                    </select>
+                  </div>
+                  <select
+                    aria-label="Difficoltà Allenamento"
+                    value={trainDifficulty}
+                    onChange={(e) =>
+                      setTrainDifficulty(
+                        clampInt(e.target.value, 1, 5, 2),
+                      )
+                    }
+                    className="pr-input w-full px-2 py-1 text-xs"
+                  >
+                    {TRAINING_DIFFICULTIES.map((diff) => (
+                      <option key={diff} value={diff}>
+                        Difficoltà {diff} (+{diff} succ. bonus PA)
+                      </option>
+                    ))}
+                  </select>
                   <button
                     type="button"
                     onClick={() => {
@@ -646,15 +733,31 @@ export function EggsDaycareSubTab({ ctx, data }: EggsDaycareSubTabProps) {
                         selectedPokemon,
                         trainAttr,
                         trainSkill,
-                        2,
+                        trainDifficulty,
+                        Math.random,
+                        {
+                          species: selectedSpecies,
+                          defenseMode: activeDefenseMode,
+                          trainer: normalizedTrainer,
+                          trainerAttribute: trainTrainerAttr,
+                          trainerSkill: trainTrainerSkill,
+                        },
                       );
                       updatePokemon(
                         selectedPokemon.instanceId,
                         res.updatedPokemon,
                       );
-                      setOutOfCombatNotice(res.summaryText);
-                      if (isLive) void appendRoomLog('info', res.summaryText);
-                      else appendCombatLog('info', res.summaryText);
+                      if (res.updatedTrainer) {
+                        updateTrainer(res.updatedTrainer);
+                      }
+                      const warningSuffix =
+                        res.warningsIt && res.warningsIt.length > 0
+                          ? ` ⚠️ ${res.warningsIt.join(' ')}`
+                          : '';
+                      const noticeText = `${res.summaryText}${warningSuffix}`;
+                      setOutOfCombatNotice(noticeText);
+                      if (isLive) void appendRoomLog('info', noticeText);
+                      else appendCombatLog('info', noticeText);
                     }}
                     className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/15 px-3 py-1.5 text-xs font-bold text-[var(--pr-accent-gold)] transition-colors hover:bg-[var(--pr-accent-gold)]/25"
                   >
