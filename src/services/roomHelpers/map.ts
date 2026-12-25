@@ -1184,6 +1184,48 @@ export function applySetFogEnabled(
   );
 }
 
+export function applyPatchFogCells(
+  state: RoomMapState,
+  mapId: string,
+  addKeys: readonly string[],
+  removeKeys: readonly string[],
+  fogEnabled?: boolean,
+  now: number = Date.now(),
+  actor?: MapMutationActor,
+): RoomMapState {
+  assertMasterMapActor(actor);
+  if (
+    addKeys.length === 0 &&
+    removeKeys.length === 0 &&
+    fogEnabled === undefined
+  ) {
+    return state;
+  }
+  return updateSceneInState(
+    state,
+    mapId,
+    (scene) => {
+      const nextSet = new Set(scene.fogCells);
+      for (const key of addKeys) {
+        if (typeof key === 'string' && /^\d+_\d+$/.test(key)) {
+          nextSet.add(key);
+        }
+      }
+      for (const key of removeKeys) {
+        if (typeof key === 'string' && /^\d+_\d+$/.test(key)) {
+          nextSet.delete(key);
+        }
+      }
+      return {
+        ...scene,
+        fogCells: Array.from(nextSet),
+        ...(fogEnabled !== undefined ? { fogEnabled } : {}),
+      };
+    },
+    now,
+  );
+}
+
 export function applySetFogCells(
   state: RoomMapState,
   mapId: string,
@@ -1285,6 +1327,15 @@ export function isPointCoveredByFog(
   const { col, row } = snapPercentToGrid(x, y, scene.gridCols, scene.gridRows);
   const key = cellKey(col, row);
   return fogSet ? fogSet.has(key) : scene.fogCells.includes(key);
+}
+
+export function isPositionFogged(
+  scene: MapFogSceneSlice,
+  x: number,
+  y: number,
+  fogSet?: ReadonlySet<string>,
+): boolean {
+  return isPointCoveredByFog(x, y, scene, fogSet);
 }
 
 export function isMapTokenVisibleToViewer(

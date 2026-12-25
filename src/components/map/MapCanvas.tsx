@@ -92,6 +92,11 @@ interface MapCanvasProps {
   onCreateHotspotAt: (x: number, y: number) => void;
   onToggleTerrainCell: (col: number, row: number) => void;
   onToggleFogCell: (col: number, row: number) => void;
+  onPatchFogCells?: (
+    addKeys: readonly string[],
+    removeKeys: readonly string[],
+    fogEnabled?: boolean,
+  ) => void;
   onSendPing: (x: number, y: number) => void;
   onToggleGrid: () => void;
 }
@@ -154,6 +159,7 @@ export function MapCanvas({
   onCreateHotspotAt,
   onToggleTerrainCell,
   onToggleFogCell,
+  onPatchFogCells,
   onSendPing,
   onToggleGrid,
 }: MapCanvasProps) {
@@ -212,7 +218,15 @@ export function MapCanvas({
     null,
   );
   const [fogPainting, setFogPainting] = useState(false);
-  const [lastFogCell, setLastFogCell] = useState<string | null>(null);
+  const fogStrokeRef = useRef<{
+    pointerId: number;
+    mode: 'cover' | 'reveal';
+    keys: Set<string>;
+  } | null>(null);
+  const [fogPreview, setFogPreview] = useState<{
+    mode: 'cover' | 'reveal';
+    keys: string[];
+  } | null>(null);
   const [expiredPingId, setExpiredPingId] = useState<string | null>(null);
   const [isBoardFocused, setIsBoardFocused] = useState(false);
   const [boardCursor, setBoardCursor] = useState<BoardCursor>(() =>
@@ -269,6 +283,9 @@ export function MapCanvas({
     dragRef.current = null;
     boardRectRef.current = null;
     rulerPointerRef.current = null;
+    fogStrokeRef.current = null;
+    setFogPainting(false);
+    setFogPreview(null);
     setDraggingTokenId(null);
     setSnapPreview(null);
     setRuler(null);
@@ -452,6 +469,19 @@ export function MapCanvas({
 
   const fogSet = useMemo(() => new Set(scene.fogCells), [scene.fogCells]);
 
+  const effectiveFogSet = useMemo(() => {
+    if (!fogPreview || fogPreview.keys.length === 0) return fogSet;
+    const next = new Set(fogSet);
+    for (const key of fogPreview.keys) {
+      if (fogPreview.mode === 'cover') {
+        next.add(key);
+      } else {
+        next.delete(key);
+      }
+    }
+    return next;
+  }, [fogSet, fogPreview]);
+
   const visibleTokens = useMemo(
     () => getVisibleMapTokens(scene, isMaster, fogSet),
     [scene, isMaster, fogSet],
@@ -509,6 +539,33 @@ export function MapCanvas({
     setIsPanning(false);
   };
 
+  const flushFogStroke = (pointerId?: number) => {
+    const stroke = fogStrokeRef.current;
+    if (!stroke) return;
+    if (pointerId !== undefined && stroke.pointerId !== pointerId) return;
+    fogStrokeRef.current = null;
+    setFogPainting(false);
+    setFogPreview(null);
+    const keys = Array.from(stroke.keys);
+    if (keys.length === 0) return;
+    if (onPatchFogCells) {
+      if (stroke.mode === 'cover') {
+        onPatchFogCells(keys, [], true);
+      } else {
+        onPatchFogCells([], keys, true);
+      }
+      return;
+    }
+    for (const key of keys) {
+      const [colStr, rowStr] = key.split('_');
+      const col = Number(colStr);
+      const row = Number(rowStr);
+      if (Number.isFinite(col) && Number.isFinite(row)) {
+        onToggleFogCell(col, row);
+      }
+    }
+  };
+
   const handleBoardPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     pointerDownOnBoardRef.current = true;
     if (e.button === 1 || e.button === 2 || isPanActive) {
@@ -546,12 +603,20 @@ export function MapCanvas({
     }
 
     if (activeTool === 'fog' && isMaster) {
-      e.currentTarget.setPointerCapture(e.pointerId);
+      try {
+        e.currentTarget.setPointerCapture(e.pointerId);
+      } catch {
+        // Ignore if pointer capture isn't supported for this synthetic event
+      }
       const cell = snapPercentToGrid(pos.x, pos.y, scene.gridCols, scene.gridRows);
       const key = cellKey(cell.col, cell.row);
+      fogStrokeRef.current = {
+        pointerId: e.pointerId,
+        mode: fogBrushMode,
+        keys: new Set([key]),
+      };
       setFogPainting(true);
-      setLastFogCell(key);
-      onToggleFogCell(cell.col, cell.row);
+      setFogPreview({ mode: fogBrushMode, keys: [key] });
       return;
     }
 
@@ -617,12 +682,16 @@ export function MapCanvas({
       setRuler((prev) => (prev ? { ...prev, x2: pos.x, y2: pos.y } : null));
       return;
     }
-    if (fogPainting && isMaster) {
+    const activeFogStroke = fogStrokeRef.current;
+    if (activeFogStroke && activeFogStroke.pointerId === e.pointerId && isMaster) {
       const cell = snapPercentToGrid(pos.x, pos.y, scene.gridCols, scene.gridRows);
       const key = cellKey(cell.col, cell.row);
-      if (key !== lastFogCell) {
-        setLastFogCell(key);
-        onToggleFogCell(cell.col, cell.row);
+      if (!activeFogStroke.keys.has(key)) {
+        activeFogStroke.keys.add(key);
+        setFogPreview({
+          mode: activeFogStroke.mode,
+          keys: Array.from(activeFogStroke.keys),
+        });
       }
       return;
     }
@@ -666,10 +735,7 @@ export function MapCanvas({
     if (!dragRef.current) {
       boardRectRef.current = null;
     }
-    if (fogPainting) {
-      setFogPainting(false);
-      setLastFogCell(null);
-    }
+    flushFogStroke(e.pointerId);
   };
 
   const handleBoardPointerCancel = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -683,10 +749,7 @@ export function MapCanvas({
     if (!dragRef.current) {
       boardRectRef.current = null;
     }
-    if (fogPainting) {
-      setFogPainting(false);
-      setLastFogCell(null);
-    }
+    flushFogStroke(e.pointerId);
   };
 
   const handleBoardFocus = (e: React.FocusEvent<HTMLDivElement>) => {
@@ -847,7 +910,16 @@ export function MapCanvas({
       }
 
       if (activeTool === 'fog' && isMaster) {
-        onToggleFogCell(boardCursor.col, boardCursor.row);
+        const key = cellKey(boardCursor.col, boardCursor.row);
+        if (onPatchFogCells) {
+          if (fogBrushMode === 'cover') {
+            onPatchFogCells([key], [], true);
+          } else {
+            onPatchFogCells([], [key], true);
+          }
+        } else {
+          onToggleFogCell(boardCursor.col, boardCursor.row);
+        }
         announce(
           `Nebbia ${fogBrushMode === 'cover' ? 'coperta' : 'rivelata'} in ${coordLabel}`,
         );
@@ -865,6 +937,7 @@ export function MapCanvas({
       startViewportPan(e);
       return;
     }
+    if (activeTool === 'fog' && isMaster) return;
     e.stopPropagation();
     pointerSelectedTokenIdRef.current = token.id;
     onSelectToken(token.id);
@@ -986,6 +1059,7 @@ export function MapCanvas({
     posX: number,
     posY: number,
   ) => {
+    if (activeTool === 'fog' && isMaster) return;
     e.stopPropagation();
     if (e.detail !== 0 && pointerSelectedTokenIdRef.current === token.id) {
       pointerSelectedTokenIdRef.current = null;
@@ -1413,8 +1487,12 @@ export function MapCanvas({
                     <button
                       key={hs.id}
                       type="button"
-                      onPointerDown={(e) => e.stopPropagation()}
+                      onPointerDown={(e) => {
+                        if (activeTool === 'fog' && isMaster) return;
+                        e.stopPropagation();
+                      }}
                       onClick={(e) => {
+                        if (activeTool === 'fog' && isMaster) return;
                         e.stopPropagation();
                         onClickHotspot(hs);
                       }}
@@ -1689,9 +1767,11 @@ export function MapCanvas({
               </div>
 
               {/* Layer Nebbia di Guerra */}
-              {scene.fogEnabled && scene.fogCells.length > 0 && (
+              {(scene.fogEnabled ||
+                (fogPreview !== null && fogPreview.mode === 'cover')) &&
+                effectiveFogSet.size > 0 && (
                 <div className="pointer-events-none absolute inset-0 z-30">
-                  {Array.from(fogSet).map((key) => {
+                  {Array.from(effectiveFogSet).map((key) => {
                     const [colStr, rowStr] = key.split('_');
                     const col = Number(colStr);
                     const row = Number(rowStr);

@@ -25,6 +25,7 @@ import {
   applyRemoveMapScene,
   applyRemoveMapToken,
   applySetActiveMap,
+  applyPatchFogCells,
   applySetFogCells,
   applySetFogEnabled,
   applyToggleFogCell,
@@ -273,6 +274,22 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
     if (isRoomLive) return toggleRoomMapFogCell(mapId, col, row, mode);
     mutateLocalMapState((prev) =>
       applyToggleFogCell(prev, mapId, col, row, mode),
+    );
+    return true;
+  };
+
+  const patchFogCellsAction = async (
+    mapId: string,
+    addKeys: readonly string[],
+    removeKeys: readonly string[],
+    fogEnabled?: boolean,
+  ): Promise<boolean> => {
+    if (isRoomLive) {
+      const { patchRoomMapFogCells } = await import('../store/liveRoomRuntime');
+      return patchRoomMapFogCells(mapId, addKeys, removeKeys, fogEnabled);
+    }
+    mutateLocalMapState((prev) =>
+      applyPatchFogCells(prev, mapId, addKeys, removeKeys, fogEnabled),
     );
     return true;
   };
@@ -1201,6 +1218,23 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
     }
   };
 
+  const handlePatchFogCells = async (
+    addKeys: readonly string[],
+    removeKeys: readonly string[],
+    fogEnabled?: boolean,
+  ) => {
+    if (isRoomLive && !isMaster) return;
+    const ok = await patchFogCellsAction(
+      activeScene.id,
+      addKeys,
+      removeKeys,
+      fogEnabled,
+    );
+    if (!ok) {
+      showErrorNotice('Impossibile aggiornare la nebbia di guerra.');
+    }
+  };
+
   const senderName =
     (isRoomLive && roomDoc?.players?.[playerId]?.trainerName) ||
     localTrainer.name ||
@@ -1654,7 +1688,9 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
             activeTerrainBrush={terrainBrush}
             fogBrushMode={fogBrushMode}
             selectedTokenId={selectedToken?.id ?? null}
-            activeTurnTokenId={mapState.activeTurnTokenId}
+            activeTurnTokenId={
+              activeTurnDisplay.visible ? mapState.activeTurnTokenId : null
+            }
             ping={mapState.ping}
             onSelectToken={setSelectedTokenId}
             onMoveToken={(tokenId, x, y) => {
@@ -1687,6 +1723,9 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
               })();
             }}
             onToggleFogCell={(col, row) => void handleToggleFogCell(col, row)}
+            onPatchFogCells={(addKeys, removeKeys, fogEnabled) =>
+              void handlePatchFogCells(addKeys, removeKeys, fogEnabled)
+            }
             onSendPing={(x, y) => {
               void (async () => {
                 const ok = await sendPingAction(
@@ -1724,7 +1763,9 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
             hideEnemyDetails={hideEnemyDetails}
             currentPlayerId={playerId}
             selectedToken={selectedToken}
-            activeTurnTokenId={mapState.activeTurnTokenId}
+            activeTurnTokenId={
+              activeTurnDisplay.visible ? mapState.activeTurnTokenId : null
+            }
             playersForLibrary={playersForLibrary}
             wildRoster={wildRoster}
             npcRoster={npcRoster}
