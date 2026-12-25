@@ -604,7 +604,7 @@ export function Navbar({ data, onOpenSkillCheck }: NavbarProps) {
       </div>
 
       {/* Bottom Utility Strip — Clock, Defense Rule, Quick Tools */}
-      <div className="border-t border-white/10 bg-[#2C2C2B]">
+      <div className="relative border-t border-white/10 bg-[#2C2C2B]">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 px-3 py-1.5 sm:px-4">
           <div className="flex flex-wrap items-center gap-1.5">
             <div
@@ -735,7 +735,7 @@ export function Navbar({ data, onOpenSkillCheck }: NavbarProps) {
               <span className="sm:hidden">Guida</span>
             </button>
 
-            <div ref={dataMenuRef} className="relative">
+            <div ref={dataMenuRef} className="sm:relative">
               <button
                 type="button"
                 aria-haspopup="menu"
@@ -768,7 +768,7 @@ export function Navbar({ data, onOpenSkillCheck }: NavbarProps) {
                 <div
                   role="menu"
                   aria-label="Gestione dati locali"
-                  className="absolute right-0 z-40 mt-1.5 w-56 rounded-xl border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] p-1.5 text-[var(--pr-text)] shadow-xl"
+                  className="absolute left-3 top-full z-40 mt-1.5 w-56 max-w-[calc(100vw-1.5rem)] rounded-xl border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] p-1.5 text-[var(--pr-text)] shadow-xl sm:left-auto sm:right-0"
                 >
                   <button
                     type="button"

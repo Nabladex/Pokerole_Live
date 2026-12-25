@@ -40,8 +40,8 @@ export function MasterStickyHeader({
 }: MasterStickyHeaderProps) {
   return (
     <>
-      {/* A. Barra Fissa in Cima al Pannello Master (Stitch REGIA NARRATORE) */}
-      <div className="sticky top-0 z-20 overflow-hidden rounded-2xl border-2 border-[#232323] bg-[#3C3C3B] text-white shadow-md">
+      {/* A. Barra in Cima al Pannello Master (Stitch REGIA NARRATORE) */}
+      <div className="relative z-20 overflow-hidden rounded-2xl border-2 border-[#232323] bg-[#3C3C3B] text-white shadow-md">
         <div
           aria-hidden="true"
           className="h-[3px] w-full"
