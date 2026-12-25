@@ -831,6 +831,31 @@ export function resolveReaction(
 ): ReactionResult {
   const usesSocial = SOCIAL_KEYS.includes(incomingMove.accuracyAttributes[0]);
 
+  // Corebook v3.0 ITA [p. 87]: Vulnerabilità impedisce al bersaglio di usare Reazioni (Schivata / Contrasto), salvo Override Master
+  if (!options?.masterOverride && defender.outOfRange) {
+    const oorCheck = checkOutOfRangeIntangibility(defender, incomingMove, {
+      attacker: options?.attacker,
+    });
+    if (oorCheck.isVulnerableHit) {
+      const actionLabel = reactionType === 'evasion' ? 'Schivata' : 'Contrasto';
+      const blockedReason = `${defender.nickname} è Vulnerabile (${incomingMove.nameIt} contro ${defender.outOfRange.moveNameIt}): ${actionLabel} bloccata da Vulnerabilità.`;
+      return {
+        allowed: false,
+        blockedReason,
+        reactionType,
+        dicePool: 0,
+        diceRoll: { dice: [], successes: 0, diceCount: 0 },
+        removedSuccesses: 0,
+        netSuccesses: 0,
+        neededSuccesses: attackerNetSuccesses,
+        succeeded: false,
+        clashDamageToDefender: 0,
+        clashDamageToAttacker: 0,
+        summaryText: blockedReason,
+      };
+    }
+  }
+
   // Corebook v3.0 ITA [p. 523]: Campo Psichico impedisce ai Pokémon a terra di usare Mosse di Reazione / Reazione Ritardata
   const psychicBlock = checkPsychicTerrainReactionBlock(
     options?.terrain,
@@ -1519,9 +1544,13 @@ export function calculateDamagePool(
     };
   }
 
-  // Cover Completo (Corebook p. 76, p. 86) blocks all damage unless Infiltrator, Sound move, or ignoreAllImmunities
+  // Cover Completo (Corebook p. 76, p. 86) blocks all damage unless Infiltrator, Sound move, Vulnerabilità, or ignoreAllImmunities
   const coverCfg = COVER_CONFIGS[defenderCover] ?? COVER_CONFIGS.none;
-  const bypassesCover = isInfiltrator || moveFlags.isSound;
+  const isVulnerableHit =
+    !input.masterOverride &&
+    Boolean(defender.outOfRange) &&
+    checkOutOfRangeIntangibility(defender, move, { attacker }).isVulnerableHit;
+  const bypassesCover = isInfiltrator || moveFlags.isSound || isVulnerableHit;
   if (!ignoreAllImmunities && coverCfg.blocksAll && !bypassesCover) {
     return {
       isSupport: false,
@@ -1981,6 +2010,7 @@ export function resolveDamageRollWithDice(
   let typeModifierApplied = 0;
   let dmg: number;
   let screenReduction = 0;
+  let vulnerabilityExtraDamage = 0;
   let prismArmorApplied = false;
   let postRollAbilityTags: string[] = [];
   let cappedByMaxDamage = false;
@@ -2037,9 +2067,16 @@ export function resolveDamageRollWithDice(
     const screens = input.defenderScreens ?? [];
     const isInfiltrator = attackerAb === 'infiltrator';
     const isSoundMove = getEffectiveMoveFlags(input.move).isSound;
+    const isVulnerableHit =
+      !input.masterOverride &&
+      Boolean(input.defender.outOfRange) &&
+      checkOutOfRangeIntangibility(input.defender, input.move, {
+        attacker: input.attacker,
+      }).isVulnerableHit;
     screenReduction =
       !isInfiltrator &&
       !isSoundMove &&
+      !isVulnerableHit &&
       (screens.includes('aurora-veil') ||
         (input.move.category === 'Physical' && screens.includes('reflect')) ||
         (input.move.category === 'Special' && screens.includes('light-screen')))
@@ -2047,6 +2084,10 @@ export function resolveDamageRollWithDice(
         : 0;
     if (screenReduction > 0) {
       dmg = Math.max(0, dmg - screenReduction);
+    }
+    if (isVulnerableHit) {
+      vulnerabilityExtraDamage = 2;
+      dmg += vulnerabilityExtraDamage;
     }
     if (input.shieldReduction && input.shieldReduction > 0) {
       dmg = Math.max(0, dmg - input.shieldReduction);
@@ -2369,6 +2410,9 @@ export function resolveDamageRollWithDice(
     }
     if (input.holdBackHalf) parts.push('(Trattenuto ½)');
     if (screenReduction > 0) parts.push('(−1 Schermo)');
+    if (vulnerabilityExtraDamage > 0) {
+      parts.push(`(+${vulnerabilityExtraDamage} Vulnerabilità)`);
+    }
     if (input.shieldReduction) parts.push(`(−${input.shieldReduction} Scudo)`);
     if (prismArmorApplied) parts.push('(−2 Scudoprisma)');
     if (cappedByMaxDamage) parts.push(`(cap ${breakdown.maxDamageCap} PS)`);
@@ -4237,6 +4281,8 @@ const ZONE_HIT_EXCEPTIONS: Record<OutOfRangeZone, ReadonlySet<string>> = {
     'fissure',
     'geoforza',
     'earth-power',
+    'battipiedi',
+    'stomping-tantrum',
   ]),
   sky: new Set([
     'tuono',
@@ -4254,9 +4300,25 @@ const ZONE_HIT_EXCEPTIONS: Record<OutOfRangeZone, ReadonlySet<string>> = {
     'tornado',
     'twister',
   ]),
-  underwater: new Set(['surf', 'mulinello', 'whirlpool']),
+  underwater: new Set([
+    'surf',
+    'mulinello',
+    'whirlpool',
+    'idrovampata',
+    'scald',
+    'liofilizzazione',
+    'freeze-dry',
+    'purogelo',
+    'sheer-cold',
+  ]),
   shadow: new Set(),
 };
+
+const OUT_OF_RANGE_BYPASS_NO_VULNERABILITY: ReadonlySet<string> = new Set([
+  'sonicboom',
+  'sonic-boom',
+  'sonic boom',
+]);
 
 const ZONE_LABELS_IT: Record<OutOfRangeZone, string> = {
   sky: 'in volo',
@@ -4266,48 +4328,43 @@ const ZONE_LABELS_IT: Record<OutOfRangeZone, string> = {
 };
 
 /**
- * alpha-2.2.S: Checks whether an incoming move can hit a defender currently in
- * `defender.outOfRange`. Allows neverMiss, Nullodifesa, and canonical zone exceptions.
+ * Corebook v3.0 ITA [p. 84, 87, 463, 518, 535, 542-544, 576]:
+ * Checks whether an incoming move can hit a defender currently in
+ * `defender.outOfRange`. Allows Sonicboom (without triggering Vulnerabilità)
+ * and canonical zone counter-moves (triggering `isVulnerableHit: true`).
+ * Does NOT allow generic `neverMiss` moves or `Nullodifesa` to pierce Fuori Tiro.
  */
 export function checkOutOfRangeIntangibility(
   defender: Pick<PokemonInstance, 'nickname' | 'outOfRange'> &
     Partial<Pick<PokemonInstance, 'abilityId' | 'volatileAbilityId'>>,
   move: Pick<MoveData, 'id' | 'nameIt' | 'neverMiss'>,
-  options?: {
+  _options?: {
     attackerAbilityId?: string;
     attacker?: Pick<PokemonInstance, 'abilityId' | 'volatileAbilityId'>;
   },
-): { canHit: boolean; reasonIt?: string } {
+): { canHit: boolean; isVulnerableHit: boolean; reasonIt?: string } {
+  void _options;
   const oor = defender.outOfRange;
-  if (!oor) return { canHit: true };
-
-  if (move.neverMiss) return { canHit: true };
-  const attackerHasNoGuard = hasAbility(
-    options?.attacker ?? options?.attackerAbilityId,
-    'nullodifesa',
-    'no-guard',
-  );
-  const defenderHasNoGuard = hasAbility(
-    {
-      abilityId: defender.abilityId ?? '',
-      volatileAbilityId: defender.volatileAbilityId,
-    },
-    'nullodifesa',
-    'no-guard',
-  );
-  if (attackerHasNoGuard || defenderHasNoGuard) {
-    return { canHit: true };
-  }
+  if (!oor) return { canHit: true, isVulnerableHit: false };
 
   const idKey = normalizeMoveKey(move);
   const nameKey = normalizeMoveNameKey(move);
+
+  if (
+    OUT_OF_RANGE_BYPASS_NO_VULNERABILITY.has(idKey) ||
+    OUT_OF_RANGE_BYPASS_NO_VULNERABILITY.has(nameKey)
+  ) {
+    return { canHit: true, isVulnerableHit: false };
+  }
+
   const exceptions = ZONE_HIT_EXCEPTIONS[oor.zone];
   if (exceptions.has(idKey) || exceptions.has(nameKey)) {
-    return { canHit: true };
+    return { canHit: true, isVulnerableHit: true };
   }
 
   return {
     canHit: false,
+    isVulnerableHit: false,
     reasonIt: `${defender.nickname} è Fuori Tiro (${ZONE_LABELS_IT[oor.zone]} con ${oor.moveNameIt}): ${move.nameIt} manca il bersaglio.`,
   };
 }

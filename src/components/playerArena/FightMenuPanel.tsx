@@ -376,6 +376,15 @@ export function FightMenuPanel({
                         className:
                           'rounded border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/15 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-gold)]',
                       });
+                    } else if (oorCheck && oorCheck.isVulnerableHit) {
+                      badges.push({
+                        key: 'oor-vuln',
+                        label: '⚠️ Vulnerabile (+2)',
+                        title:
+                          'Bersaglio Vulnerabile: blocca Reazioni, ignora Ripari/Schermi, +2 Danni Extra',
+                        className:
+                          'rounded border border-[var(--pr-accent-gold)]/55 bg-[var(--pr-accent-gold)]/15 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-gold)]',
+                      });
                     } else if (oorCheck && oorCheck.canHit) {
                       badges.push({
                         key: 'oor-hit',
@@ -543,6 +552,18 @@ export function FightMenuPanel({
                           p.attacker?.abilityId,
                       },
                     );
+                    if (selectedOorCheck.isVulnerableHit) {
+                      return (
+                        <div
+                          role="status"
+                          className="rounded-xl border border-[var(--pr-accent-gold)]/55 bg-[var(--pr-accent-gold)]/15 px-3 py-2 text-xs font-bold text-[var(--pr-accent-gold)]"
+                        >
+                          ⚠️ Bersaglio Vulnerabile! ({p.defender.nickname} —{' '}
+                          {p.defender.outOfRange.moveNameIt}): blocca Reazioni,
+                          ignora Ripari/Schermi, +2 Danni Extra
+                        </div>
+                      );
+                    }
                     return selectedOorCheck.canHit ? (
                       <div
                         role="status"

@@ -108,10 +108,19 @@ export function MultiHitTwoTurnButton({ ctx }: { ctx: MasterUiCtx }) {
                     if (!oorCheck.canHit && !overrideOutOfRange) {
                       logCombatEvent(
                         'attack',
-                        `🕳️ ${defender.nickname} è Fuori Tiro (${defender.outOfRange.moveNameIt}): Multi-Colpo ${selectedMove.nameIt} manca il bersaglio!`,
+                        `🕳️ ${
+                          oorCheck.reasonIt ??
+                          `${defender.nickname} è Fuori Tiro (${defender.outOfRange.moveNameIt}): Multi-Colpo ${selectedMove.nameIt} manca il bersaglio!`
+                        }`,
                       );
                       incrementCombatantActions(attackerRefId, 'attacker', 1);
                       return;
+                    }
+                    if (oorCheck.isVulnerableHit) {
+                      logCombatEvent(
+                        'attack',
+                        `⚠️ Vulnerabilità! ${defender.nickname} (${defender.outOfRange.moveNameIt}) è vulnerabile a ${selectedMove.nameIt}: nessuna Reazione, ignora Ripari e Schermi, +2 Danni Extra.`,
+                      );
                     }
                   }
                   const defenderShieldMove = defender.knownMoveIds
@@ -785,6 +794,22 @@ export function MasterFightTab({ ctx }: { ctx: MasterUiCtx }) {
                   </div>
                 );
               }
+              if (oorCheck.isVulnerableHit) {
+                return (
+                  <div
+                    role="status"
+                    className="flex items-center gap-2 rounded-xl border border-[var(--pr-accent-gold)]/55 bg-[var(--pr-accent-gold)]/15 px-3 py-2 text-xs font-medium text-[var(--pr-accent-gold)]"
+                  >
+                    <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    <span>
+                      ⚠️ Bersaglio Vulnerabile: {selectedMove.nameIt} colpisce{' '}
+                      {defender.nickname} Fuori Tiro (
+                      {defender.outOfRange.moveNameIt}) — blocca Reazioni, ignora
+                      Ripari/Schermi, +2 Danni Extra.
+                    </span>
+                  </div>
+                );
+              }
               return (
                 <div
                   role="status"
@@ -794,7 +819,7 @@ export function MasterFightTab({ ctx }: { ctx: MasterUiCtx }) {
                   <span>
                     Eccezione valida: {selectedMove.nameIt} può colpire{' '}
                     {defender.nickname} anche Fuori Tiro (
-                    {defender.outOfRange.moveNameIt})
+                    {defender.outOfRange.moveNameIt}) senza attivare Vulnerabilità
                   </span>
                 </div>
               );

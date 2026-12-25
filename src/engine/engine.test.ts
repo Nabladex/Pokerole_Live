@@ -258,6 +258,7 @@ import {
   buildBattleVictorySummary,
   calculateBattleTrainingPoints,
   checkOutOfRangeIntangibility,
+  resolveDamageRollWithDice,
   cleanPokemonAfterBattle,
   createTrainerTurnEntry,
   detectEntryAbilityPrompt,
@@ -4241,31 +4242,73 @@ describe('alpha-2.2.S - Flusso Lotta Zero Clic', () => {
     // Vigorerba presente in items.json
     expect(itemsData.some((it) => it.id === 'vigorerba')).toBe(true);
 
-    // Intangibilità Fuori Tiro
+    // Intangibilità Fuori Tiro (Corebook v3.0 ITA [p. 84, 87, 463, 518, 535, 542-544, 576])
     const skyDef = makeMon({
       nickname: 'Pidgeot',
       outOfRange: { moveId: 'volo', moveNameIt: 'Volo', zone: 'sky', startedRound: 1 },
     });
-    expect(checkOutOfRangeIntangibility(skyDef, { id: 'azione', nameIt: 'Azione' }).canHit).toBe(false);
-    expect(checkOutOfRangeIntangibility(skyDef, { id: 'tuono', nameIt: 'Tuono' }).canHit).toBe(true);
-    expect(checkOutOfRangeIntangibility(skyDef, { id: 'comete', nameIt: 'Comete', neverMiss: true }).canHit).toBe(true);
+    expect(checkOutOfRangeIntangibility(skyDef, { id: 'azione', nameIt: 'Azione' })).toMatchObject({
+      canHit: false,
+      isVulnerableHit: false,
+    });
+    expect(checkOutOfRangeIntangibility(skyDef, { id: 'tuono', nameIt: 'Tuono' })).toEqual({
+      canHit: true,
+      isVulnerableHit: true,
+    });
     expect(
-      checkOutOfRangeIntangibility(skyDef, { id: 'azione', nameIt: 'Azione' }, { attackerAbilityId: 'nullodifesa' }).canHit,
-    ).toBe(true);
+      checkOutOfRangeIntangibility(skyDef, { id: 'comete', nameIt: 'Comete', neverMiss: true }),
+    ).toMatchObject({
+      canHit: false,
+      isVulnerableHit: false,
+    });
+    expect(
+      checkOutOfRangeIntangibility(
+        skyDef,
+        { id: 'azione', nameIt: 'Azione' },
+        { attackerAbilityId: 'nullodifesa' },
+      ),
+    ).toMatchObject({
+      canHit: false,
+      isVulnerableHit: false,
+    });
+    expect(checkOutOfRangeIntangibility(skyDef, { id: 'sonicboom', nameIt: 'Sonicboom' })).toEqual({
+      canHit: true,
+      isVulnerableHit: false,
+    });
 
     const groundDef = makeMon({
       nickname: 'Diglett',
       outOfRange: { moveId: 'fossa', moveNameIt: 'Fossa', zone: 'underground', startedRound: 1 },
     });
-    expect(checkOutOfRangeIntangibility(groundDef, { id: 'terremoto', nameIt: 'Terremoto' }).canHit).toBe(true);
-    expect(checkOutOfRangeIntangibility(groundDef, { id: 'azione', nameIt: 'Azione' }).canHit).toBe(false);
+    expect(checkOutOfRangeIntangibility(groundDef, { id: 'terremoto', nameIt: 'Terremoto' })).toEqual({
+      canHit: true,
+      isVulnerableHit: true,
+    });
+    expect(checkOutOfRangeIntangibility(groundDef, { id: 'battipiedi', nameIt: 'Battipiedi' })).toEqual({
+      canHit: true,
+      isVulnerableHit: true,
+    });
+    expect(checkOutOfRangeIntangibility(groundDef, { id: 'azione', nameIt: 'Azione' })).toMatchObject({
+      canHit: false,
+      isVulnerableHit: false,
+    });
 
     const waterDef = makeMon({
       nickname: 'Seaking',
       outOfRange: { moveId: 'sub', moveNameIt: 'Sub', zone: 'underwater', startedRound: 1 },
     });
-    expect(checkOutOfRangeIntangibility(waterDef, { id: 'surf', nameIt: 'Surf' }).canHit).toBe(true);
-    expect(checkOutOfRangeIntangibility(waterDef, { id: 'braciere', nameIt: 'Braciere' }).canHit).toBe(false);
+    expect(checkOutOfRangeIntangibility(waterDef, { id: 'surf', nameIt: 'Surf' })).toEqual({
+      canHit: true,
+      isVulnerableHit: true,
+    });
+    expect(checkOutOfRangeIntangibility(waterDef, { id: 'idrovampata', nameIt: 'Idrovampata' })).toEqual({
+      canHit: true,
+      isVulnerableHit: true,
+    });
+    expect(checkOutOfRangeIntangibility(waterDef, { id: 'braciere', nameIt: 'Braciere' })).toMatchObject({
+      canHit: false,
+      isVulnerableHit: false,
+    });
   });
 
   it('rileva le 9 abilità d’ingresso inclusa Roccia Meteo e Prepotenza', () => {
@@ -9703,13 +9746,16 @@ describe('Wave 2 — Blocco 2C: Combattimento Corebook — Precisione, Danni, So
       { target: 'self', stat: 'special', delta: 1 },
     ]);
 
-    // P1-M21: Nullodifesa sul difensore Fuori Tiro (o via volatileAbilityId sull'attaccante) permette di colpire
+    // Corebook v3.0 ITA [p. 84, 576]: Nullodifesa (su difensore o attaccante) NON bypassa Fuori Tiro
     const flyingDefender = mkMon2C({
       abilityId: 'nullodifesa',
       outOfRange: { moveId: 'volo', moveNameIt: 'Volo', zone: 'sky', startedRound: 1 },
     });
     const tackle = mkMove2C({ id: 'azione', nameIt: 'Azione', neverMiss: false });
-    expect(checkOutOfRangeIntangibility(flyingDefender, tackle).canHit).toBe(true);
+    expect(checkOutOfRangeIntangibility(flyingDefender, tackle)).toMatchObject({
+      canHit: false,
+      isVulnerableHit: false,
+    });
 
     const normalFlying = mkMon2C({
       abilityId: 'none',
@@ -9718,9 +9764,15 @@ describe('Wave 2 — Blocco 2C: Combattimento Corebook — Precisione, Danni, So
     expect(
       checkOutOfRangeIntangibility(normalFlying, tackle, {
         attacker: mkMon2C({ abilityId: 'none', volatileAbilityId: 'no-guard' }),
-      }).canHit,
-    ).toBe(true);
-    expect(checkOutOfRangeIntangibility(normalFlying, tackle).canHit).toBe(false);
+      }),
+    ).toMatchObject({
+      canHit: false,
+      isVulnerableHit: false,
+    });
+    expect(checkOutOfRangeIntangibility(normalFlying, tackle)).toMatchObject({
+      canHit: false,
+      isVulnerableHit: false,
+    });
   });
 
   it('P1-C17 / P1-M06 / P1-M12: Preview Vento/Suono/Corpo Aureo, PostMove Corpo Aureo, Fuga e Arroganza con volatileAbilityId', () => {
@@ -19227,4 +19279,485 @@ describe('Arena combat context engine integration (Gigamax, Codasurf, Ventoincod
     expect((multiRes.updatedDefender?.lethalDamage ?? 0)).toBeGreaterThan(0);
   });
 });
+
+describe('Corebook v3.0 ITA: Fuori Tiro bypasses, counter-moves, and Vulnerabilità rules', () => {
+  const typeChart = typeChartData as TypeChart;
+  const mkSpecies = (
+    id: string,
+    types: PokemonSpecies['types'] = ['Normal'],
+  ): PokemonSpecies => ({
+    id,
+    dexNumber: 1,
+    name: id,
+    types,
+    baseHp: 4,
+    attributes: {
+      strength: { min: 1, max: 6 },
+      dexterity: { min: 1, max: 6 },
+      vitality: { min: 1, max: 6 },
+      special: { min: 1, max: 6 },
+      insight: { min: 1, max: 6 },
+    },
+    abilities: ['none'],
+    suggestedRank: 'starter',
+    evolutiveStage: 'Final',
+    evolutionInfoIt: '',
+    heightM: 0.8,
+    weightKg: 30,
+    descriptionIt: '',
+    learnset: [],
+  });
+
+  const mkMon = (overrides: Partial<PokemonInstance> = {}): PokemonInstance => ({
+    instanceId: 'mon-ft',
+    speciesId: 'normal-mon',
+    nickname: 'Tester',
+    rank: 'starter',
+    abilityId: 'none',
+    nature: 'Audace',
+    attributes: { strength: 3, dexterity: 3, vitality: 3, special: 3, insight: 3 },
+    socialAttributes: { tough: 1, cool: 1, beauty: 1, cute: 1, clever: 1 },
+    skills: {
+      brawl: 2,
+      channel: 2,
+      clash: 2,
+      evasion: 2,
+      alert: 1,
+      athletic: 1,
+      nature: 1,
+      stealth: 1,
+      etiquette: 1,
+      intimidate: 1,
+      perform: 1,
+    },
+    currentHp: 10,
+    currentWill: 3,
+    knownMoveIds: ['azione'],
+    statuses: [],
+    loyalty: 2,
+    happiness: 2,
+    trainingPoints: 0,
+    ...overrides,
+  });
+
+  const mkMove = (overrides: Partial<MoveData> = {}): MoveData => ({
+    id: 'azione',
+    name: 'Tackle',
+    nameIt: 'Azione',
+    type: 'Normal',
+    category: 'Physical',
+    power: 2,
+    accuracyAttributes: ['dexterity'],
+    accuracySkills: ['brawl'],
+    damageAttributes: ['strength'],
+    target: 'single',
+    effectIt: '',
+    ...overrides,
+  });
+
+  it('blocks neverMiss moves and Nullodifesa across all Fuori Tiro zones (sky, underground, underwater, shadow)', () => {
+    const zones: Array<{ zone: 'sky' | 'underground' | 'underwater' | 'shadow'; moveId: string; moveNameIt: string }> = [
+      { zone: 'sky', moveId: 'volo', moveNameIt: 'Volo' },
+      { zone: 'underground', moveId: 'fossa', moveNameIt: 'Fossa' },
+      { zone: 'underwater', moveId: 'sub', moveNameIt: 'Sub' },
+      { zone: 'shadow', moveId: 'oscurotuffo', moveNameIt: 'Oscurotuffo' },
+    ];
+    const neverMissMove = mkMove({ id: 'comete', nameIt: 'Comete', neverMiss: true });
+    const normalMove = mkMove({ id: 'azione', nameIt: 'Azione', neverMiss: false });
+
+    for (const z of zones) {
+      const defNormal = mkMon({
+        nickname: `Def-${z.zone}`,
+        outOfRange: { moveId: z.moveId, moveNameIt: z.moveNameIt, zone: z.zone, startedRound: 1 },
+      });
+      const defNoGuard = mkMon({
+        nickname: `DefNG-${z.zone}`,
+        abilityId: 'nullodifesa',
+        outOfRange: { moveId: z.moveId, moveNameIt: z.moveNameIt, zone: z.zone, startedRound: 1 },
+      });
+
+      const resNeverMiss = checkOutOfRangeIntangibility(defNormal, neverMissMove);
+      expect(resNeverMiss.canHit).toBe(false);
+      expect(resNeverMiss.isVulnerableHit).toBe(false);
+      expect(resNeverMiss.reasonIt).toContain('Fuori Tiro');
+
+      const resAtkNoGuard = checkOutOfRangeIntangibility(defNormal, normalMove, {
+        attackerAbilityId: 'nullodifesa',
+        attacker: mkMon({ abilityId: 'nullodifesa' }),
+      });
+      expect(resAtkNoGuard.canHit).toBe(false);
+      expect(resAtkNoGuard.isVulnerableHit).toBe(false);
+
+      const resDefNoGuard = checkOutOfRangeIntangibility(defNoGuard, normalMove);
+      expect(resDefNoGuard.canHit).toBe(false);
+      expect(resDefNoGuard.isVulnerableHit).toBe(false);
+    }
+  });
+
+  it('allows Sonicboom against all Fuori Tiro zones with isVulnerableHit: false and exactly 1 fixed Neutral damage', () => {
+    const sp = mkSpecies('normal-mon', ['Normal']);
+    const attacker = mkMon({ nickname: 'Voltorb' });
+    const sonicboom = mkMove({
+      id: 'sonicboom',
+      nameIt: 'Sonicboom',
+      type: 'Normal',
+      category: 'Special',
+      power: 0,
+    });
+
+    for (const zone of ['sky', 'underground', 'underwater', 'shadow'] as const) {
+      const defender = mkMon({
+        nickname: 'Pidgeot',
+        outOfRange: { moveId: 'volo', moveNameIt: 'Volo', zone, startedRound: 1 },
+      });
+      expect(checkOutOfRangeIntangibility(defender, sonicboom)).toEqual({
+        canHit: true,
+        isVulnerableHit: false,
+      });
+
+      const dmg = rollDamage(
+        {
+          attacker,
+          attackerSpecies: sp,
+          defender,
+          defenderSpecies: sp,
+          move: sonicboom,
+          defenseMode: 'videogame',
+          defenderCover: 'full',
+          defenderScreens: ['light-screen', 'aurora-veil'],
+        },
+        typeChart,
+        () => 0.99,
+      );
+      expect(dmg.finalDamage).toBe(1);
+      expect(dmg.formulaSummaryText).not.toContain('Vulnerabilità');
+    }
+  });
+
+  it('recognizes all documented sky, underground, and underwater counter-moves with isVulnerableHit: true', () => {
+    const skyDef = mkMon({
+      outOfRange: { moveId: 'volo', moveNameIt: 'Volo', zone: 'sky', startedRound: 1 },
+    });
+    for (const id of [
+      'tuono',
+      'thunder',
+      'tornado',
+      'twister',
+      'stramontante',
+      'sky-uppercut',
+      'raffica',
+      'gust',
+      'tifone',
+      'hurricane',
+      'abbattimento',
+      'smack-down',
+    ]) {
+      expect(checkOutOfRangeIntangibility(skyDef, { id, nameIt: id })).toEqual({
+        canHit: true,
+        isVulnerableHit: true,
+      });
+    }
+
+    const groundDef = mkMon({
+      outOfRange: { moveId: 'fossa', moveNameIt: 'Fossa', zone: 'underground', startedRound: 1 },
+    });
+    for (const id of [
+      'geoforza',
+      'earth-power',
+      'terremoto',
+      'earthquake',
+      'abisso',
+      'fissure',
+      'magnitudo',
+      'magnitude',
+      'battipiedi',
+      'stomping-tantrum',
+    ]) {
+      expect(checkOutOfRangeIntangibility(groundDef, { id, nameIt: id })).toEqual({
+        canHit: true,
+        isVulnerableHit: true,
+      });
+    }
+
+    const waterDef = mkMon({
+      outOfRange: { moveId: 'sub', moveNameIt: 'Sub', zone: 'underwater', startedRound: 1 },
+    });
+    for (const id of [
+      'idrovampata',
+      'scald',
+      'surf',
+      'mulinello',
+      'whirlpool',
+      'liofilizzazione',
+      'freeze-dry',
+      'purogelo',
+      'sheer-cold',
+    ]) {
+      expect(checkOutOfRangeIntangibility(waterDef, { id, nameIt: id })).toEqual({
+        canHit: true,
+        isVulnerableHit: true,
+      });
+    }
+  });
+
+  it('resolveReaction blocks evasion and clash with Italian Vulnerabilità reason on vulnerable hits unless masterOverride is true', () => {
+    const sp = mkSpecies('normal-mon', ['Normal']);
+    const attacker = mkMon({ nickname: 'Donphan' });
+    const defender = mkMon({
+      nickname: 'Diglett',
+      outOfRange: { moveId: 'fossa', moveNameIt: 'Fossa', zone: 'underground', startedRound: 1 },
+    });
+    const battipiedi = mkMove({
+      id: 'battipiedi',
+      nameIt: 'Battipiedi',
+      type: 'Ground',
+      category: 'Physical',
+      power: 3,
+    });
+    const clashMove = mkMove({ id: 'azione', nameIt: 'Azione', power: 2 });
+
+    const evasionBlocked = resolveReaction(
+      'evasion',
+      defender,
+      sp,
+      sp,
+      2,
+      battipiedi,
+      'videogame',
+      typeChart,
+      { attacker },
+      () => 0.99,
+    );
+    expect(evasionBlocked.allowed).toBe(false);
+    expect(evasionBlocked.blockedReason).toContain('Vulnerabil');
+
+    const clashBlocked = resolveReaction(
+      'clash',
+      defender,
+      sp,
+      sp,
+      2,
+      battipiedi,
+      'videogame',
+      typeChart,
+      { attacker, clashMove },
+      () => 0.99,
+    );
+    expect(clashBlocked.allowed).toBe(false);
+    expect(clashBlocked.blockedReason).toContain('Vulnerabil');
+
+    const evasionOverride = resolveReaction(
+      'evasion',
+      defender,
+      sp,
+      sp,
+      2,
+      battipiedi,
+      'videogame',
+      typeChart,
+      { attacker, masterOverride: true },
+      () => 0.99,
+    );
+    expect(evasionOverride.allowed).toBe(true);
+
+    const clashOverride = resolveReaction(
+      'clash',
+      defender,
+      sp,
+      sp,
+      2,
+      battipiedi,
+      'videogame',
+      typeChart,
+      { attacker, clashMove, masterOverride: true },
+      () => 0.99,
+    );
+    expect(clashOverride.allowed).toBe(true);
+  });
+
+  it('calculateDamagePool ignores Cover and resolveDamageRollWithDice ignores Screens + adds 2 Extra Damage on vulnerable hits (respecting masterOverride)', () => {
+    const sp = mkSpecies('normal-mon', ['Normal']);
+    const attacker = mkMon({ nickname: 'Vaporeon' });
+    const subDefender = mkMon({
+      nickname: 'Seaking',
+      outOfRange: { moveId: 'sub', moveNameIt: 'Sub', zone: 'underwater', startedRound: 1 },
+    });
+    const groundedDefender = mkMon({ nickname: 'Seaking' });
+    const idrovampata = mkMove({
+      id: 'idrovampata',
+      nameIt: 'Idrovampata',
+      type: 'Water',
+      category: 'Special',
+      power: 3,
+    });
+
+    // Cover (partial & full) is ignored on vulnerable hit
+    const poolVulnerableHalf = calculateDamagePool(
+      {
+        attacker,
+        attackerSpecies: sp,
+        defender: subDefender,
+        defenderSpecies: sp,
+        move: idrovampata,
+        defenseMode: 'videogame',
+        defenderCover: 'half',
+      },
+      typeChart,
+    );
+    const poolNoCover = calculateDamagePool(
+      {
+        attacker,
+        attackerSpecies: sp,
+        defender: groundedDefender,
+        defenderSpecies: sp,
+        move: idrovampata,
+        defenseMode: 'videogame',
+        defenderCover: 'none',
+      },
+      typeChart,
+    );
+    expect(poolVulnerableHalf.targetDefenseValue).toBe(poolNoCover.targetDefenseValue);
+
+    const poolVulnerableFull = calculateDamagePool(
+      {
+        attacker,
+        attackerSpecies: sp,
+        defender: subDefender,
+        defenderSpecies: sp,
+        move: idrovampata,
+        defenseMode: 'videogame',
+        defenderCover: 'full',
+      },
+      typeChart,
+    );
+    expect(poolVulnerableFull.immune).toBe(false);
+    expect(poolVulnerableFull.targetDefenseValue).toBe(poolNoCover.targetDefenseValue);
+
+    // Master override restores Cover bonus
+    const poolMasterOverride = calculateDamagePool(
+      {
+        attacker,
+        attackerSpecies: sp,
+        defender: subDefender,
+        defenderSpecies: sp,
+        move: idrovampata,
+        defenseMode: 'videogame',
+        defenderCover: 'half',
+        masterOverride: true,
+      },
+      typeChart,
+    );
+    expect(poolMasterOverride.targetDefenseValue).toBeGreaterThan(poolNoCover.targetDefenseValue);
+
+    // Screens are skipped and +2 Extra Damage is added on vulnerable hit
+    const fixedDice = { dice: [6, 6, 1], successes: 2, diceCount: 3 };
+    const vulnerableRoll = resolveDamageRollWithDice(
+      {
+        attacker,
+        attackerSpecies: sp,
+        defender: subDefender,
+        defenderSpecies: sp,
+        move: idrovampata,
+        defenseMode: 'videogame',
+        defenderScreens: ['light-screen'],
+      },
+      typeChart,
+      poolVulnerableHalf,
+      fixedDice,
+      () => 0.1,
+    );
+    // 2 successes + 2 Vulnerabilità (light-screen skipped) = 4
+    expect(vulnerableRoll.finalDamage).toBe(4);
+    expect(vulnerableRoll.formulaSummaryText).toContain('(+2 Vulnerabilità)');
+    expect(vulnerableRoll.formulaSummaryText).not.toContain('Schermo');
+
+    // Master override restores Screen (-1) and omits +2 Extra Damage
+    const overrideRoll = resolveDamageRollWithDice(
+      {
+        attacker,
+        attackerSpecies: sp,
+        defender: subDefender,
+        defenderSpecies: sp,
+        move: idrovampata,
+        defenseMode: 'videogame',
+        defenderScreens: ['light-screen'],
+        masterOverride: true,
+      },
+      typeChart,
+      poolVulnerableHalf,
+      fixedDice,
+      () => 0.1,
+    );
+    // 2 successes - 1 light-screen = 1
+    expect(overrideRoll.finalDamage).toBe(1);
+    expect(overrideRoll.formulaSummaryText).toContain('(−1 Schermo)');
+    expect(overrideRoll.formulaSummaryText).not.toContain('Vulnerabilità');
+  });
+
+  it('rollProgressiveMultiTargetDamage automatically propagates Vulnerabilità to out-of-range targets', () => {
+    const sp = mkSpecies('normal-mon', ['Normal']);
+    const attacker = mkMon({ nickname: 'Rhydon' });
+    const digDefender = mkMon({
+      instanceId: 'dig-def',
+      nickname: 'Diglett',
+      outOfRange: { moveId: 'fossa', moveNameIt: 'Fossa', zone: 'underground', startedRound: 1 },
+    });
+    const groundedDefender = mkMon({
+      instanceId: 'ground-def',
+      nickname: 'Rattata',
+    });
+    const terremoto = mkMove({
+      id: 'terremoto',
+      nameIt: 'Terremoto',
+      type: 'Ground',
+      category: 'Physical',
+      power: 4,
+      target: 'area',
+    });
+
+    const multi = rollProgressiveMultiTargetDamage({
+      targets: [
+        {
+          targetRefId: 'dig-def',
+          damageInput: {
+            attacker,
+            attackerSpecies: sp,
+            defender: digDefender,
+            defenderSpecies: sp,
+            move: terremoto,
+            defenseMode: 'videogame',
+            defenderCover: 'half',
+            defenderScreens: ['reflect'],
+          },
+        },
+        {
+          targetRefId: 'ground-def',
+          damageInput: {
+            attacker,
+            attackerSpecies: sp,
+            defender: groundedDefender,
+            defenderSpecies: sp,
+            move: terremoto,
+            defenseMode: 'videogame',
+            defenderCover: 'half',
+            defenderScreens: ['reflect'],
+          },
+        },
+      ],
+      typeChart,
+      rng: () => 0.99,
+    });
+
+    const digRes = multi.resultsByTargetRefId['dig-def'];
+    const groundRes = multi.resultsByTargetRefId['ground-def'];
+    expect(digRes.breakdown.targetDefenseValue).toBeLessThan(
+      groundRes.breakdown.targetDefenseValue,
+    );
+    expect(digRes.formulaSummaryText).toContain('(+2 Vulnerabilità)');
+    expect(digRes.formulaSummaryText).not.toContain('Schermo');
+    expect(groundRes.formulaSummaryText).toContain('(−1 Schermo)');
+    expect(digRes.finalDamage).toBeGreaterThan(groundRes.finalDamage);
+  });
+});
+
 
