@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   BrickWall,
   EyeOff,
@@ -149,7 +149,7 @@ function getHpColor(current: number, max: number): string {
   return '#1E6B40';
 }
 
-export function MapCanvas({
+export const MapCanvas = memo(function MapCanvas({
   scene,
   resolvedById,
   isMaster,
@@ -210,6 +210,8 @@ export function MapCanvas({
     moved: boolean;
   } | null>(null);
   const dragRafRef = useRef<number | null>(null);
+  const rulerRafRef = useRef<number | null>(null);
+  const pendingRulerCoordsRef = useRef<{ x2: number; y2: number } | null>(null);
   const [zoom, setZoom] = useState(1);
   const [panMode, setPanMode] = useState(false);
   const [isPanning, setIsPanning] = useState(false);
@@ -251,8 +253,17 @@ export function MapCanvas({
     }
   }, []);
 
+  const cancelRulerRaf = useCallback(() => {
+    if (rulerRafRef.current !== null) {
+      window.cancelAnimationFrame(rulerRafRef.current);
+      rulerRafRef.current = null;
+    }
+    pendingRulerCoordsRef.current = null;
+  }, []);
+
   const clearRuler = useCallback(
     (withAnnouncement = false) => {
+      cancelRulerRaf();
       rulerPointerRef.current = null;
       setRuler(null);
       setRulerPhase('idle');
@@ -260,7 +271,7 @@ export function MapCanvas({
         announce('Misurazione righello cancellata');
       }
     },
-    [announce],
+    [announce, cancelRulerRaf],
   );
 
   const activePing =
@@ -282,6 +293,7 @@ export function MapCanvas({
       window.cancelAnimationFrame(dragRafRef.current);
       dragRafRef.current = null;
     }
+    cancelRulerRaf();
     dragRef.current = null;
     boardRectRef.current = null;
     rulerPointerRef.current = null;
@@ -293,7 +305,14 @@ export function MapCanvas({
     setRuler(null);
     setRulerPhase('idle');
     setPendingPositions(clearPendingPositionsOnSceneChange);
-  }, [scene.id]);
+  }, [scene.id, cancelRulerRaf]);
+
+  // Cancella eventuali frame del righello in coda al cambio strumento
+  useEffect(() => {
+    if (activeTool !== 'ruler') {
+      cancelRulerRaf();
+    }
+  }, [activeTool, cancelRulerRaf]);
 
   // Pulisce eventuali pennellate di nebbia in corso al cambio strumento o perdita ruolo Master
   useEffect(() => {
@@ -428,11 +447,12 @@ export function MapCanvas({
       if (dragRafRef.current !== null) {
         window.cancelAnimationFrame(dragRafRef.current);
       }
+      cancelRulerRaf();
       if (announceTimerRef.current !== null) {
         window.clearTimeout(announceTimerRef.current);
       }
     };
-  }, []);
+  }, [cancelRulerRaf]);
 
   const isPanActive = panMode || spacePressed;
 
@@ -585,6 +605,7 @@ export function MapCanvas({
     const pos = getPercentCoords(e.clientX, e.clientY, true);
 
     if (activeTool === 'ruler') {
+      cancelRulerRaf();
       if (activeRulerPhase === 'anchored' && activeRuler) {
         const finalized: RulerCoords = { ...activeRuler, x2: pos.x, y2: pos.y };
         setRuler(finalized);
@@ -642,7 +663,11 @@ export function MapCanvas({
 
     if (activeTool === 'aoe') {
       const cell = snapPercentToGrid(pos.x, pos.y, scene.gridCols, scene.gridRows);
-      setAoeCenter({ col: cell.col, row: cell.row });
+      setAoeCenter((prev) =>
+        prev && prev.col === cell.col && prev.row === cell.row
+          ? prev
+          : { col: cell.col, row: cell.row },
+      );
       return;
     }
 
@@ -663,6 +688,19 @@ export function MapCanvas({
       activePointerId: rp?.pointerId ?? null,
       eventPointerId: e.pointerId,
     });
+    const activeFogStroke = fogStrokeRef.current;
+    const isTrackingFog = Boolean(
+      activeFogStroke &&
+        activeTool === 'fog' &&
+        isMaster &&
+        activeFogStroke.pointerId === e.pointerId,
+    );
+    const isTrackingAoe = activeTool === 'aoe';
+
+    if (!shouldTrackRuler && !isTrackingFog && !isTrackingAoe) {
+      return;
+    }
+
     const isActivelyDraggingRuler =
       activeRulerPhase === 'dragging' && rp !== null && rp.pointerId === e.pointerId;
     const pos = getPercentCoords(
@@ -683,16 +721,25 @@ export function MapCanvas({
       ) {
         rp.dragged = true;
       }
-      setRuler((prev) => (prev ? { ...prev, x2: pos.x, y2: pos.y } : null));
+      pendingRulerCoordsRef.current = { x2: pos.x, y2: pos.y };
+      if (rulerRafRef.current === null) {
+        rulerRafRef.current = window.requestAnimationFrame(() => {
+          rulerRafRef.current = null;
+          const next = pendingRulerCoordsRef.current;
+          pendingRulerCoordsRef.current = null;
+          if (!next) return;
+          setRuler((prev) =>
+            prev
+              ? prev.x2 === next.x2 && prev.y2 === next.y2
+                ? prev
+                : { ...prev, x2: next.x2, y2: next.y2 }
+              : null,
+          );
+        });
+      }
       return;
     }
-    const activeFogStroke = fogStrokeRef.current;
-    if (
-      activeFogStroke &&
-      activeTool === 'fog' &&
-      isMaster &&
-      activeFogStroke.pointerId === e.pointerId
-    ) {
+    if (isTrackingFog && activeFogStroke) {
       const cell = snapPercentToGrid(pos.x, pos.y, scene.gridCols, scene.gridRows);
       const key = cellKey(cell.col, cell.row);
       const next = appendFogStrokeCell(activeFogStroke, e.pointerId, key);
@@ -701,9 +748,13 @@ export function MapCanvas({
       }
       return;
     }
-    if (activeTool === 'aoe') {
+    if (isTrackingAoe) {
       const cell = snapPercentToGrid(pos.x, pos.y, scene.gridCols, scene.gridRows);
-      setAoeCenter({ col: cell.col, row: cell.row });
+      setAoeCenter((prev) =>
+        prev && prev.col === cell.col && prev.row === cell.row
+          ? prev
+          : { col: cell.col, row: cell.row },
+      );
     }
   };
 
@@ -724,6 +775,7 @@ export function MapCanvas({
     releaseBoardPointerCapture(e.currentTarget, e.pointerId);
     const rp = rulerPointerRef.current;
     if (rp && rp.pointerId === e.pointerId) {
+      cancelRulerRaf();
       rulerPointerRef.current = null;
       if (rp.dragged && ruler) {
         const pos = getPercentCoords(e.clientX, e.clientY, true);
@@ -748,6 +800,7 @@ export function MapCanvas({
     releaseBoardPointerCapture(e.currentTarget, e.pointerId);
     const rp = rulerPointerRef.current;
     if (rp && rp.pointerId === e.pointerId) {
+      cancelRulerRaf();
       rulerPointerRef.current = null;
       setRuler(null);
       setRulerPhase('idle');
@@ -827,6 +880,7 @@ export function MapCanvas({
         setAoeCenter({ col: moved.col, row: moved.row });
       }
       if (activeTool === 'ruler' && activeRulerPhase === 'anchored' && activeRuler) {
+        cancelRulerRaf();
         const preview: RulerCoords = { ...activeRuler, x2: moved.x, y2: moved.y };
         setRuler(preview);
         const stats = computeRulerStats(preview, scene);
@@ -864,6 +918,7 @@ export function MapCanvas({
       }
 
       if (activeTool === 'ruler') {
+        cancelRulerRaf();
         if (activeRulerPhase === 'anchored' && activeRuler) {
           const finalized: RulerCoords = {
             ...activeRuler,
@@ -1130,6 +1185,112 @@ export function MapCanvas({
     () => Object.entries(scene.terrain),
     [scene.terrain],
   );
+
+  const gridOverlay = useMemo(() => {
+    if (!scene.showGrid) return null;
+    return (
+      <div
+        className="pointer-events-none absolute inset-0 grid"
+        style={{
+          gridTemplateColumns: `repeat(${scene.gridCols}, minmax(0, 1fr))`,
+          gridTemplateRows: `repeat(${scene.gridRows}, minmax(0, 1fr))`,
+        }}
+      >
+        {Array.from({ length: scene.gridCols * scene.gridRows }).map((_, i) => (
+          <div key={i} className="border-[0.5px] border-[#414042]/35" />
+        ))}
+      </div>
+    );
+  }, [scene.showGrid, scene.gridCols, scene.gridRows]);
+
+  const terrainLayer = useMemo(() => {
+    if (terrainEntries.length === 0) return null;
+    return (
+      <div className="pointer-events-none absolute inset-0">
+        {terrainEntries.map(([key, kind]) => {
+          const [colStr, rowStr] = key.split('_');
+          const col = Number(colStr);
+          const row = Number(rowStr);
+          if (
+            !Number.isFinite(col) ||
+            !Number.isFinite(row) ||
+            col < 0 ||
+            row < 0 ||
+            col >= scene.gridCols ||
+            row >= scene.gridRows
+          ) {
+            return null;
+          }
+          const meta = TERRAIN_META[kind];
+          const TIcon = meta.icon;
+          return (
+            <div
+              key={key}
+              className="absolute flex items-center justify-center border border-[#414042]/25"
+              style={{
+                left: `${(col / scene.gridCols) * 100}%`,
+                top: `${(row / scene.gridRows) * 100}%`,
+                width: `${100 / scene.gridCols}%`,
+                height: `${100 / scene.gridRows}%`,
+                backgroundColor: meta.bg,
+              }}
+            >
+              <TIcon
+                className="h-1/2 w-1/2 text-[#232323]/65"
+                aria-hidden="true"
+              />
+            </div>
+          );
+        })}
+      </div>
+    );
+  }, [terrainEntries, scene.gridCols, scene.gridRows]);
+
+  const showFogLayer =
+    (scene.fogEnabled ||
+      (fogPreview !== null && fogPreview.mode === 'cover')) &&
+    effectiveFogSet.size > 0;
+
+  const fogLayer = useMemo(() => {
+    if (!showFogLayer) return null;
+    return (
+      <div className="pointer-events-none absolute inset-0 z-30">
+        {Array.from(effectiveFogSet).map((key) => {
+          const [colStr, rowStr] = key.split('_');
+          const col = Number(colStr);
+          const row = Number(rowStr);
+          if (
+            !Number.isFinite(col) ||
+            !Number.isFinite(row) ||
+            col < 0 ||
+            row < 0 ||
+            col >= scene.gridCols ||
+            row >= scene.gridRows
+          ) {
+            return null;
+          }
+          return (
+            <div
+              key={key}
+              className="absolute"
+              style={{
+                left: `${(col / scene.gridCols) * 100}%`,
+                top: `${(row / scene.gridRows) * 100}%`,
+                width: `${100 / scene.gridCols}%`,
+                height: `${100 / scene.gridRows}%`,
+                backgroundColor: isMaster
+                  ? 'rgba(35, 35, 35, 0.42)'
+                  : '#1C1C1B',
+                border: isMaster
+                  ? '1px dashed rgba(249, 234, 199, 0.35)'
+                  : 'none',
+              }}
+            />
+          );
+        })}
+      </div>
+    );
+  }, [showFogLayer, effectiveFogSet, scene.gridCols, scene.gridRows, isMaster]);
 
   return (
     <section
@@ -1414,65 +1575,10 @@ export function MapCanvas({
               )}
 
               {/* Griglia sovrapposta */}
-              {scene.showGrid && (
-                <div
-                  className="pointer-events-none absolute inset-0 grid"
-                  style={{
-                    gridTemplateColumns: `repeat(${scene.gridCols}, minmax(0, 1fr))`,
-                    gridTemplateRows: `repeat(${scene.gridRows}, minmax(0, 1fr))`,
-                  }}
-                >
-                  {Array.from({ length: scene.gridCols * scene.gridRows }).map(
-                    (_, i) => (
-                      <div
-                        key={i}
-                        className="border-[0.5px] border-[#414042]/35"
-                      />
-                    ),
-                  )}
-                </div>
-              )}
+              {gridOverlay}
 
               {/* Layer Terreno */}
-              {terrainEntries.length > 0 && (
-                <div className="pointer-events-none absolute inset-0">
-                  {terrainEntries.map(([key, kind]) => {
-                    const [colStr, rowStr] = key.split('_');
-                    const col = Number(colStr);
-                    const row = Number(rowStr);
-                    if (
-                      !Number.isFinite(col) ||
-                      !Number.isFinite(row) ||
-                      col < 0 ||
-                      row < 0 ||
-                      col >= scene.gridCols ||
-                      row >= scene.gridRows
-                    ) {
-                      return null;
-                    }
-                    const meta = TERRAIN_META[kind];
-                    const TIcon = meta.icon;
-                    return (
-                      <div
-                        key={key}
-                        className="absolute flex items-center justify-center border border-[#414042]/25"
-                        style={{
-                          left: `${(col / scene.gridCols) * 100}%`,
-                          top: `${(row / scene.gridRows) * 100}%`,
-                          width: `${100 / scene.gridCols}%`,
-                          height: `${100 / scene.gridRows}%`,
-                          backgroundColor: meta.bg,
-                        }}
-                      >
-                        <TIcon
-                          className="h-1/2 w-1/2 text-[#232323]/65"
-                          aria-hidden="true"
-                        />
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
+              {terrainLayer}
 
               {/* Layer Area Mossa 3x3 */}
               {activeTool === 'aoe' && aoeCenter && (
@@ -1776,45 +1882,7 @@ export function MapCanvas({
               </div>
 
               {/* Layer Nebbia di Guerra */}
-              {(scene.fogEnabled ||
-                (fogPreview !== null && fogPreview.mode === 'cover')) &&
-                effectiveFogSet.size > 0 && (
-                <div className="pointer-events-none absolute inset-0 z-30">
-                  {Array.from(effectiveFogSet).map((key) => {
-                    const [colStr, rowStr] = key.split('_');
-                    const col = Number(colStr);
-                    const row = Number(rowStr);
-                    if (
-                      !Number.isFinite(col) ||
-                      !Number.isFinite(row) ||
-                      col < 0 ||
-                      row < 0 ||
-                      col >= scene.gridCols ||
-                      row >= scene.gridRows
-                    ) {
-                      return null;
-                    }
-                    return (
-                      <div
-                        key={key}
-                        className="absolute"
-                        style={{
-                          left: `${(col / scene.gridCols) * 100}%`,
-                          top: `${(row / scene.gridRows) * 100}%`,
-                          width: `${100 / scene.gridCols}%`,
-                          height: `${100 / scene.gridRows}%`,
-                          backgroundColor: isMaster
-                            ? 'rgba(35, 35, 35, 0.42)'
-                            : '#1C1C1B',
-                          border: isMaster
-                            ? '1px dashed rgba(249, 234, 199, 0.35)'
-                            : 'none',
-                        }}
-                      />
-                    );
-                  })}
-                </div>
-              )}
+              {fogLayer}
 
               {/* Cursore tastiera ad alto contrasto (visibile quando la plancia ha il focus) */}
               {isBoardFocused && (
@@ -1893,4 +1961,4 @@ export function MapCanvas({
       </div>
     </section>
   );
-}
+});

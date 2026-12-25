@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import type { MapPresetId } from '../../types';
 
 interface MapPresetSvgProps {
@@ -12,7 +13,9 @@ interface MapPresetSvgProps {
  *   (Piazza triangolare, strade rosse, Campo di Lotta verde tratteggiato).
  * - `emerald-clearing`: radura tattica stile mockup Stitch.
  */
-export function MapPresetSvg({ presetId = 'blank-grid' }: MapPresetSvgProps) {
+export const MapPresetSvg = memo(function MapPresetSvg({
+  presetId = 'blank-grid',
+}: MapPresetSvgProps) {
   if (presetId === 'summer-resort-town') {
     return (
       <svg
@@ -353,4 +356,4 @@ export function MapPresetSvg({ presetId = 'blank-grid' }: MapPresetSvgProps) {
       <rect width="1200" height="800" fill="#EFECE4" />
     </svg>
   );
-}
+});
