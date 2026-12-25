@@ -193,25 +193,111 @@ const ROOM_PREFIXES = [
   'ALAK',
 ] as const;
 
-export function generatePlayerId(): string {
+const CROCKFORD_BASE32_ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+const ROOM_CODE_RANDOM_LENGTH = 12;
+const ID_RANDOM_BASE32_LENGTH = 13; // 13 * 5 = 65 bits (>= 64 bits)
+
+function getWebCrypto(): Crypto {
+  const webCrypto = globalThis.crypto;
+  if (!webCrypto || typeof webCrypto.getRandomValues !== 'function') {
+    throw new Error('Web Crypto API (crypto.getRandomValues) non disponibile.');
+  }
+  return webCrypto;
+}
+
+function randomInt(maxExclusive: number, rng?: () => number): number {
+  if (!Number.isInteger(maxExclusive) || maxExclusive <= 0) {
+    throw new RangeError('maxExclusive must be a positive integer');
+  }
+  if (maxExclusive === 1) return 0;
+  if (rng) {
+    return Math.min(
+      maxExclusive - 1,
+      Math.max(0, Math.floor(rng() * maxExclusive)),
+    );
+  }
+  const webCrypto = getWebCrypto();
+  if (maxExclusive <= 256) {
+    const limit = 256 - (256 % maxExclusive);
+    const buf = new Uint8Array(1);
+    for (;;) {
+      webCrypto.getRandomValues(buf);
+      if (buf[0] < limit) {
+        return buf[0] % maxExclusive;
+      }
+    }
+  }
+  const limit = 0x1_0000_0000 - (0x1_0000_0000 % maxExclusive);
+  const buf = new Uint32Array(1);
+  for (;;) {
+    webCrypto.getRandomValues(buf);
+    if (buf[0] < limit) {
+      return buf[0] % maxExclusive;
+    }
+  }
+}
+
+function randomAlphabetChars(
+  length: number,
+  alphabet: string,
+  rng?: () => number,
+): string {
+  if (length <= 0) return '';
+  const alphabetLen = alphabet.length;
+  if (alphabetLen === 0 || alphabetLen > 256) {
+    throw new RangeError('alphabet length must be between 1 and 256');
+  }
+  if (rng) {
+    let out = '';
+    for (let i = 0; i < length; i += 1) {
+      out += alphabet[randomInt(alphabetLen, rng)];
+    }
+    return out;
+  }
+  const webCrypto = getWebCrypto();
+  const limit = 256 - (256 % alphabetLen);
+  const buf = new Uint8Array(length);
+  let out = '';
+  while (out.length < length) {
+    webCrypto.getRandomValues(buf);
+    for (let i = 0; i < buf.length && out.length < length; i += 1) {
+      const value = buf[i];
+      if (value < limit) {
+        out += alphabet[value % alphabetLen];
+      }
+    }
+  }
+  return out;
+}
+
+export function generatePlayerId(rng?: () => number): string {
   const partA = Date.now().toString(36);
-  const partB = Math.random().toString(36).slice(2, 8);
+  const partB = randomAlphabetChars(
+    ID_RANDOM_BASE32_LENGTH,
+    CROCKFORD_BASE32_ALPHABET,
+    rng,
+  ).toLowerCase();
   return `plr_${partA}${partB}`.replace(/[^a-z0-9_]/g, '');
 }
 
-export function generatePatchId(): string {
+export function generatePatchId(rng?: () => number): string {
   const partA = Date.now().toString(36);
-  const partB = Math.random().toString(36).slice(2, 8);
+  const partB = randomAlphabetChars(
+    ID_RANDOM_BASE32_LENGTH,
+    CROCKFORD_BASE32_ALPHABET,
+    rng,
+  ).toLowerCase();
   return `patch_${partA}_${partB}`;
 }
 
-export function generateRoomCode(rng: () => number = Math.random): string {
-  const prefixIdx = Math.min(
-    ROOM_PREFIXES.length - 1,
-    Math.max(0, Math.floor(rng() * ROOM_PREFIXES.length)),
+export function generateRoomCode(rng?: () => number): string {
+  const prefixIdx = randomInt(ROOM_PREFIXES.length, rng);
+  const chars = randomAlphabetChars(
+    ROOM_CODE_RANDOM_LENGTH,
+    CROCKFORD_BASE32_ALPHABET,
+    rng,
   );
-  const num = Math.min(9999, Math.max(1000, Math.floor(1000 + rng() * 9000)));
-  return `${ROOM_PREFIXES[prefixIdx]}-${num}`;
+  return `${ROOM_PREFIXES[prefixIdx]}-${chars.slice(0, 4)}-${chars.slice(4, 8)}-${chars.slice(8, 12)}`;
 }
 
 export function normalizeRoomCode(input: string): string {
@@ -225,8 +311,8 @@ export function isValidRoomCode(code: string): boolean {
   const normalized = normalizeRoomCode(code);
   return (
     normalized.length >= 4 &&
-    normalized.length <= 16 &&
-    /^[A-Z0-9]+(-[A-Z0-9]+)?$/.test(normalized)
+    normalized.length <= 24 &&
+    /^[A-Z0-9]+(-[A-Z0-9]+)*$/.test(normalized)
   );
 }
 

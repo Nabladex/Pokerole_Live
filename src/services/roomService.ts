@@ -490,7 +490,7 @@ export async function joinLiveRoom(params: {
   const code = normalizeRoomCode(params.roomCode);
   if (!isValidRoomCode(code)) {
     throw new Error(
-      'Codice stanza non valido. Inserisci un codice come PIKA-4821.',
+      'Codice stanza non valido. Inserisci un codice come PIKA-7K9M-2X4Q-8N3V.',
     );
   }
 
