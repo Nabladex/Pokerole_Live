@@ -5392,7 +5392,10 @@ describe('Wave 1 — Blocco 1D: Arena, Reazioni, Abilità, Switch & Fine Round (
     expect(withSpeciesRes.updatedActorPokemon?.transformedState?.copiedTypes).toEqual(
       targetSpecies.types,
     );
-    expect(withSpeciesRes.updatedActorPokemon?.attributes.vitality).toBe(2);
+    expect(withSpeciesRes.updatedActorPokemon?.attributes.vitality).toBe(5);
+    expect(
+      withSpeciesRes.updatedActorPokemon?.transformedState?.originalAttributes.vitality,
+    ).toBe(2);
     expect(withSpeciesRes.nextArena.attackerModifierChannels?.strength).toEqual({
       buff: 2,
       debuff: 0,

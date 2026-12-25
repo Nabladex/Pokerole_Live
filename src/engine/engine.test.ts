@@ -6926,7 +6926,8 @@ describe('v3.0.0 Blocco 3.0-A - Rifinitura Combattimento & Raccattapalle', () =>
     expect(okRes.updatedActor.speciesId).toBe('ditto');
     expect(okRes.updatedActor.transformedState?.copiedSpeciesId).toBe('charizard');
     expect(okRes.updatedActor.currentHp).toBe(5);
-    expect(okRes.updatedActor.attributes.vitality).toBe(2);
+    expect(okRes.updatedActor.attributes.vitality).toBe(4);
+    expect(okRes.updatedActor.transformedState?.originalAttributes.vitality).toBe(2);
     expect(okRes.updatedActor.attributes.special).toBe(5);
     expect(okRes.updatedActor.knownMoveIds).toContain('lanciafiamme');
     expect(okRes.updatedActor.knownMoveIds).toContain('trasformazione');
@@ -8490,7 +8491,8 @@ describe('Wave 2 — Blocco 2B: Abilità, Formule Mosse & Statistiche Derivate',
     });
     expect(tr.ok).toBe(true);
     expect(tr.updatedActor.speciesId).toBe('ditto');
-    expect(tr.updatedActor.attributes.vitality).toBe(2);
+    expect(tr.updatedActor.attributes.vitality).toBe(6);
+    expect(tr.updatedActor.transformedState?.originalAttributes.vitality).toBe(2);
     expect(tr.updatedActor.transformedState?.copiedSpeciesId).toBe('snorlax');
     expect(tr.updatedActor.transformedState?.originalBaseHp).toBe(4);
     expect(calculateDerivedStats(tr.updatedActor, dittoSp, 'videogame').maxHp).toBe(maxHpBefore);
@@ -8578,7 +8580,7 @@ describe('Wave 2 — Blocco 2B: Abilità, Formule Mosse & Statistiche Derivate',
     ).toBe(true);
   });
 
-  it('P1-C05 & P1-M17: energisfera (cap +4), slavina (+2 con Grandine/Neve) e Sciagura (ignora Confusione)', () => {
+  it('P1-C05 & P1-M17: energisfera (cap +4), slavina (+2 solo con Neve) e Sciagura (ignora Confusione)', () => {
     const atk = mkMon2B();
     const def = mkMon2B();
 
@@ -8591,6 +8593,16 @@ describe('Wave 2 — Blocco 2B: Abilità, Formule Mosse & Statistiche Derivate',
     });
     expect(electroBall.bonusDice).toBe(4);
 
+    const avalancheSnow = resolveDynamicMoveBonus({
+      move: mkMove2B({ id: 'slavina', nameIt: 'Slavina', type: 'Ice', category: 'Physical' }),
+      attacker: atk,
+      defender: def,
+      attackerDexterity: 2,
+      defenderDexterity: 2,
+      weather: 'snow',
+    });
+    expect(avalancheSnow.bonusDice).toBe(2);
+
     const avalancheHail = resolveDynamicMoveBonus({
       move: mkMove2B({ id: 'slavina', nameIt: 'Slavina', type: 'Ice', category: 'Physical' }),
       attacker: atk,
@@ -8599,7 +8611,7 @@ describe('Wave 2 — Blocco 2B: Abilità, Formule Mosse & Statistiche Derivate',
       defenderDexterity: 2,
       weather: 'hail',
     });
-    expect(avalancheHail.bonusDice).toBe(2);
+    expect(avalancheHail.bonusDice).toBe(0);
 
     const avalancheClear = resolveDynamicMoveBonus({
       move: mkMove2B({ id: 'slavina', nameIt: 'Slavina', type: 'Ice', category: 'Physical' }),
@@ -13955,14 +13967,24 @@ describe('Corebook v3.0 — Formule Speciali, Slavina, Pulizia Campi e Manovre N
     expect(post.attackerStatChanges?.strength).toBe(3);
   });
 
-  it('Slavina somma +2 da Neve/Grandine e +2 da danno subito nel Round (+4 dadi)', () => {
+  it('Slavina somma +2 da Neve (non Bufera) e +2 da danno subito nel Round (+4 dadi)', () => {
     const atk = baseMon({
       lastDamageTakenThisRound: { amount: 2, category: 'physical' },
     });
     const def = baseMon();
     const slavina = baseMove({ id: 'slavina', nameIt: 'Slavina', type: 'Ice', category: 'Physical', power: 2 });
 
-    const bonus = resolveDynamicMoveBonus({
+    const bonusSnow = resolveDynamicMoveBonus({
+      move: slavina,
+      attacker: atk,
+      defender: def,
+      attackerDexterity: 3,
+      defenderDexterity: 3,
+      weather: 'snow',
+    });
+    expect(bonusSnow.bonusDice).toBe(4);
+
+    const bonusHail = resolveDynamicMoveBonus({
       move: slavina,
       attacker: atk,
       defender: def,
@@ -13970,7 +13992,7 @@ describe('Corebook v3.0 — Formule Speciali, Slavina, Pulizia Campi e Manovre N
       defenderDexterity: 3,
       weather: 'hail',
     });
-    expect(bonus.bonusDice).toBe(4);
+    expect(bonusHail.bonusDice).toBe(2);
   });
 
   it('Rapigiro e Scacciabruma impostano clearTerrain: true', () => {
@@ -24548,6 +24570,424 @@ describe('Transformation form WeakMap index & lookup performance', () => {
     expect(indexedMs).toBeLessThan(linearMs);
   });
 });
+
+describe('Corebook v3.0 — Weather Full Cover, Clash weather/env, Slavina snow-only, Trasformazione vitality, Multi-hit Vulneropolizza', () => {
+  const makeSpecies = (
+    id: string,
+    types: PokemonSpecies['types'],
+    baseHp = 4,
+  ): PokemonSpecies => ({
+    ...speciesMap.pikachu,
+    id,
+    name: id,
+    types,
+    baseHp,
+  });
+
+  const makeMon = (overrides: Partial<PokemonInstance> = {}): PokemonInstance => ({
+    instanceId: 'mon-1',
+    speciesId: 'pidgeot',
+    nickname: 'Tester',
+    rank: 'standard',
+    nature: 'Audace',
+    currentHp: 12,
+    currentWill: 5,
+    trainingPoints: 0,
+    happiness: 3,
+    loyalty: 3,
+    attributes: { strength: 3, dexterity: 3, vitality: 3, special: 3, insight: 3 },
+    socialAttributes: { tough: 1, cool: 1, beauty: 1, cute: 1, clever: 1 },
+    skills: {
+      brawl: 2,
+      channel: 2,
+      clash: 3,
+      evasion: 2,
+      alert: 1,
+      athletic: 1,
+      nature: 1,
+      stealth: 1,
+      charm: 1,
+      etiquette: 1,
+      intimidate: 1,
+      perform: 1,
+    },
+    statuses: [],
+    abilityId: 'sguardofermo',
+    knownMoveIds: ['azione'],
+    ...overrides,
+  });
+
+  const makeMove = (overrides: Partial<MoveData> = {}): MoveData => ({
+    id: 'test-move',
+    name: 'Test Move',
+    nameIt: 'Mossa Test',
+    type: 'Normal',
+    category: 'Physical',
+    power: 2,
+    accuracyAttributes: ['dexterity'],
+    accuracySkills: ['brawl'],
+    damageAttributes: ['strength'],
+    target: 'single',
+    effectIt: '',
+    ...overrides,
+  });
+
+  it('Riparo Completo (cover === "full") previene il danno a fine round di Tempesta di Sabbia e Bufera (Corebook v3.0 p. 93)', () => {
+    const normalSp = makeSpecies('eevee', ['Normal'], 4);
+    const atk = makeMon({ instanceId: 'atk-1', speciesId: 'eevee', nickname: 'Attaccante', currentHp: 8 });
+    const def = makeMon({ instanceId: 'def-1', speciesId: 'eevee', nickname: 'Difensore', currentHp: 8 });
+
+    // Direct helper check: full cover blocks both sandstorm and hail; half/none still take 1 damage
+    expect(
+      weatherModule.getWeatherEndOfRoundDamage('sandstorm', atk, ['Normal'], {
+        hasSpecies: true,
+        cover: 'full',
+      }).damage,
+    ).toBe(0);
+    expect(
+      weatherModule.getWeatherEndOfRoundDamage('hail', atk, ['Normal'], {
+        hasSpecies: true,
+        cover: 'full',
+      }).damage,
+    ).toBe(0);
+    expect(
+      weatherModule.getWeatherEndOfRoundDamage('sandstorm', atk, ['Normal'], {
+        hasSpecies: true,
+        cover: 'half',
+      }).damage,
+    ).toBe(1);
+    expect(
+      weatherModule.getWeatherEndOfRoundDamage('hail', atk, ['Normal'], {
+        hasSpecies: true,
+        cover: 'none',
+      }).damage,
+    ).toBe(1);
+
+    // processEndOfRoundStatuses forwards cover
+    const fullCoverProc = processEndOfRoundStatuses(atk, normalSp, 'videogame', {
+      weather: 'sandstorm',
+      cover: 'full',
+    });
+    expect(fullCoverProc.totalDamage).toBe(0);
+    expect(fullCoverProc.updatedPokemon.currentHp).toBe(8);
+
+    const noCoverProc = processEndOfRoundStatuses(atk, normalSp, 'videogame', {
+      weather: 'sandstorm',
+      cover: 'none',
+    });
+    expect(noCoverProc.totalDamage).toBe(1);
+    expect(noCoverProc.updatedPokemon.currentHp).toBe(7);
+
+    // applyEndOfRoundTickInArena forwards attackerCover and defenderCover from battlefield
+    const arena = {
+      attackerId: atk.instanceId,
+      defenderId: def.instanceId,
+      attackerActionNumber: 1,
+      defenderActionNumber: 1,
+      attackerModifiers: {},
+      defenderModifiers: {},
+      round: 1,
+      battlefield: {
+        terrain: 'none' as const,
+        attackerHazards: [],
+        defenderHazards: [],
+        attackerScreens: [],
+        defenderScreens: [],
+        attackerCover: 'full' as const,
+        defenderCover: 'half' as const,
+      },
+      combatLog: [],
+    };
+    const tick = applyEndOfRoundTickInArena({
+      arena,
+      weather: 'hail',
+      attacker: atk,
+      defender: def,
+      attackerSpecies: normalSp,
+      defenderSpecies: normalSp,
+      defenseMode: 'videogame',
+    });
+    expect(tick.updatedAttacker?.currentHp).toBe(8);
+    expect(tick.updatedDefender?.currentHp).toBe(7);
+  });
+
+  it('resolveReaction (Contrasto) e getMoveEffectivenessPreview applicano Vento Misterioso e getEffectiveTypesWithEnvironment (Corebook v3.0 p. 94)', () => {
+    const flyingSp = makeSpecies('pidgeot', ['Flying'], 4);
+    const fireSp = makeSpecies('charmeleon', ['Fire'], 4);
+    const defender = makeMon({ speciesId: 'pidgeot', nickname: 'Pidgeot' });
+    const attacker = makeMon({ speciesId: 'charmeleon', nickname: 'Charmeleon' });
+    const electricIncoming = makeMove({
+      id: 'fulmine',
+      nameIt: 'Fulmine',
+      type: 'Electric',
+      category: 'Special',
+    });
+    const waterClash = makeMove({
+      id: 'pistolacqua',
+      nameIt: 'Pistolacqua',
+      type: 'Water',
+      category: 'Special',
+    });
+
+    // Under Vento Misterioso ('strong-winds'), Flying weakness to Electric is removed in both preview and Clash
+    const previewNormal = getMoveEffectivenessPreview(
+      electricIncoming,
+      defender,
+      flyingSp,
+      typeChart,
+      { weather: 'none' },
+    );
+    expect(previewNormal.modifier).toBe(1);
+    expect(previewNormal.tag).toBe('super');
+
+    const previewWinds = getMoveEffectivenessPreview(
+      electricIncoming,
+      defender,
+      flyingSp,
+      typeChart,
+      { weather: 'strong-winds' },
+    );
+    expect(previewWinds.modifier).toBe(0);
+    expect(previewWinds.tag).toBe('neutral');
+
+    // Deterministic high roll so Clash always succeeds (>= 1 net success)
+    const alwaysSix = () => 0.99;
+    const clashNormal = resolveReaction(
+      'clash',
+      defender,
+      flyingSp,
+      fireSp,
+      1,
+      electricIncoming,
+      'videogame',
+      typeChart,
+      {
+        attacker,
+        clashMove: waterClash,
+        weather: 'none',
+      },
+      alwaysSix,
+    );
+    expect(clashNormal.succeeded).toBe(true);
+    expect(clashNormal.clashDamageToDefender).toBe(2); // 1 + 1 (Super Effective)
+    expect(clashNormal.clashDamageToAttacker).toBe(2); // Water vs Fire = +1
+
+    const clashWinds = resolveReaction(
+      'clash',
+      defender,
+      flyingSp,
+      fireSp,
+      1,
+      electricIncoming,
+      'videogame',
+      typeChart,
+      {
+        attacker,
+        clashMove: waterClash,
+        weather: 'strong-winds',
+      },
+      alwaysSix,
+    );
+    expect(clashWinds.succeeded).toBe(true);
+    expect(clashWinds.clashDamageToDefender).toBe(1); // Vento Misterioso removes Electric weakness on Flying
+
+    // Sprinklers environment challenge turns combatants into Water-type via getEffectiveTypesWithEnvironment
+    const clashSprinklers = resolveReaction(
+      'clash',
+      defender,
+      flyingSp,
+      fireSp,
+      1,
+      electricIncoming,
+      'videogame',
+      typeChart,
+      {
+        attacker,
+        clashMove: makeMove({
+          id: 'braciere',
+          nameIt: 'Braciere',
+          type: 'Fire',
+          category: 'Special',
+        }),
+        envChallenge: 'sprinklers',
+      },
+      alwaysSix,
+    );
+    expect(clashSprinklers.succeeded).toBe(true);
+    // Fire attacker soaked by sprinklers becomes Water-type, resisting Fire (1 - 1 = 0 clash damage)
+    expect(clashSprinklers.clashDamageToAttacker).toBe(0);
+    // Electric vs Water-soaked defender is still Super Effective (1 + 1 = 2 clash damage)
+    expect(clashSprinklers.clashDamageToDefender).toBe(2);
+  });
+
+  it('Slavina concede +2 dadi solo con Neve (non Bufera) con etichetta aggiornata (Corebook v3.0 p. 495)', () => {
+    const atk = makeMon();
+    const def = makeMon();
+    const slavina = makeMove({
+      id: 'slavina',
+      nameIt: 'Slavina',
+      type: 'Ice',
+      category: 'Physical',
+    });
+
+    const underSnow = resolveDynamicMoveBonus({
+      move: slavina,
+      attacker: atk,
+      defender: def,
+      attackerDexterity: 3,
+      defenderDexterity: 3,
+      weather: 'snow',
+    });
+    expect(underSnow.bonusDice).toBe(2);
+    expect(underSnow.notes.some((n) => n.includes('+2 Neve') && !n.includes('Bufera'))).toBe(true);
+
+    const underHail = resolveDynamicMoveBonus({
+      move: slavina,
+      attacker: atk,
+      defender: def,
+      attackerDexterity: 3,
+      defenderDexterity: 3,
+      weather: 'hail',
+    });
+    expect(underHail.bonusDice).toBe(0);
+  });
+
+  it('Trasformazione copia la Vitalità del bersaglio (aggiornando Difesa) ma preserva i PS massimi originali e ripristina al revert (Corebook v3.0 p. 520)', () => {
+    const dittoSp = makeSpecies('ditto', ['Normal'], 4);
+    const snorlaxSp = makeSpecies('snorlax', ['Normal'], 10);
+    const ditto = makeMon({
+      instanceId: 'ditto-tr',
+      speciesId: 'ditto',
+      nickname: 'Ditto',
+      attributes: { strength: 1, dexterity: 2, vitality: 2, special: 1, insight: 2 },
+      currentHp: 6,
+      knownMoveIds: ['trasformazione'],
+    });
+    const snorlax = makeMon({
+      instanceId: 'snorlax-tr',
+      speciesId: 'snorlax',
+      nickname: 'Snorlax',
+      attributes: { strength: 5, dexterity: 1, vitality: 6, special: 2, insight: 4 },
+      currentHp: 16,
+      knownMoveIds: ['corposcontro'],
+    });
+
+    const derivedBefore = calculateDerivedStats(ditto, dittoSp, 'videogame');
+    const tr = applyTransformToPokemon({
+      actor: ditto,
+      target: snorlax,
+      targetSpecies: snorlaxSp,
+      sourceSpecies: dittoSp,
+    });
+    expect(tr.ok).toBe(true);
+    expect(tr.updatedActor.attributes.vitality).toBe(6);
+    expect(tr.updatedActor.transformedState?.originalAttributes.vitality).toBe(2);
+
+    const derivedDuring = calculateDerivedStats(tr.updatedActor, dittoSp, 'videogame');
+    expect(derivedDuring.maxHp).toBe(derivedBefore.maxHp);
+    expect(derivedDuring.baseDefense).toBeGreaterThan(derivedBefore.baseDefense);
+
+    const reverted = revertTransformOnPokemon(tr.updatedActor);
+    expect(reverted.attributes.vitality).toBe(2);
+    const derivedAfter = calculateDerivedStats(reverted, dittoSp, 'videogame');
+    expect(derivedAfter.maxHp).toBe(derivedBefore.maxHp);
+    expect(derivedAfter.baseDefense).toBe(derivedBefore.baseDefense);
+  });
+
+  it('resolveMultiHitAttack accumula defenderStatBoosts da Vulneropolizza una sola volta e rispetta Inversione (Corebook v3.0 p. 133)', () => {
+    const atkSp = makeSpecies('scizor', ['Rock'], 4);
+    const defSp = makeSpecies('charizard', ['Fire', 'Flying'], 8);
+    const atk = makeMon({
+      instanceId: 'atk-mh',
+      speciesId: 'scizor',
+      nickname: 'Attaccante',
+      attributes: { strength: 3, dexterity: 4, vitality: 3, special: 2, insight: 2 },
+    });
+    const def = makeMon({
+      instanceId: 'def-mh',
+      speciesId: 'charizard',
+      nickname: 'Difensore',
+      currentHp: 20,
+      attributes: { strength: 3, dexterity: 3, vitality: 4, special: 3, insight: 3 },
+      heldItem: 'vulneropolizza',
+    });
+    const rockBlast = makeMove({
+      id: 'cadutamassi',
+      nameIt: 'Cadutamassi',
+      type: 'Rock',
+      category: 'Physical',
+      power: 2,
+    });
+
+    const alwaysHit = () => 0.99;
+    const res = resolveMultiHitAttack(
+      {
+        attacker: atk,
+        attackerSpecies: atkSp,
+        move: rockBlast,
+        defender: def,
+        actionNumber: 1,
+        defenseMode: 'videogame',
+      },
+      {
+        attacker: atk,
+        attackerSpecies: atkSp,
+        defender: def,
+        defenderSpecies: defSp,
+        move: rockBlast,
+        defenseMode: 'videogame',
+      },
+      3,
+      typeChart,
+      alwaysHit,
+    );
+
+    expect(res.hitsLanded).toBeGreaterThanOrEqual(2);
+    expect(res.updatedDefender?.heldItem).toBeUndefined();
+    expect(res.updatedDefender?.itemConsumedInBattle).toBe(true);
+    // Consumed only once across multiple super-effective hits
+    expect(res.defenderStatBoosts).toEqual({ strength: 1, special: 1 });
+    expect(
+      res.perHitLogs.filter((l) => l.includes('Vulneropolizza')).length,
+    ).toBe(1);
+
+    // Inversione (Contrary) inverts Vulneropolizza boosts to -1/-1 and still consumes only once
+    const contraryDef = makeMon({
+      ...def,
+      instanceId: 'def-mh-contrary',
+      abilityId: 'inversione',
+      heldItem: 'vulneropolizza',
+    });
+    const contraryRes = resolveMultiHitAttack(
+      {
+        attacker: atk,
+        attackerSpecies: atkSp,
+        move: rockBlast,
+        defender: contraryDef,
+        actionNumber: 1,
+        defenseMode: 'videogame',
+      },
+      {
+        attacker: atk,
+        attackerSpecies: atkSp,
+        defender: contraryDef,
+        defenderSpecies: defSp,
+        move: rockBlast,
+        defenseMode: 'videogame',
+      },
+      3,
+      typeChart,
+      alwaysHit,
+    );
+    expect(contraryRes.updatedDefender?.heldItem).toBeUndefined();
+    expect(contraryRes.updatedDefender?.itemConsumedInBattle).toBe(true);
+    expect(contraryRes.defenderStatBoosts).toEqual({ strength: -1, special: -1 });
+    expect(
+      contraryRes.perHitLogs.filter((l) => l.includes('Vulneropolizza')).length,
+    ).toBe(1);
+  });
+});
+
 
 
 

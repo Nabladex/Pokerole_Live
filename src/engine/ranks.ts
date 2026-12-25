@@ -492,9 +492,12 @@ export function calculateDerivedStats(
     ? pokemon.attributes.special
     : pokemon.attributes.insight;
 
+  const maxHpVitality =
+    pokemon.transformedState?.originalAttributes.vitality ??
+    pokemon.attributes.vitality;
   const maxHp =
     species.baseHp +
-    pokemon.attributes.vitality +
+    maxHpVitality +
     alphaHpBonus +
     vitaminHpBonus +
     rankCfg.flatStatBonus;

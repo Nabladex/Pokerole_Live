@@ -5,6 +5,7 @@ import {
 import { rollDicePool, type DiceRollResult } from './dice';
 import { getHeldItemEffect, isHeldItemActive } from './heldItems';
 import type {
+  CoverLevel,
   ItemData,
   MoveData,
   PokemonInstance,
@@ -404,6 +405,7 @@ export function rollExtremeWeatherStartOfRoundHazard(
  * - Tempesta di Sabbia: 1 danno neutrale a fine round ai Pokémon non Roccia/Terra/Acciaio.
  * - Bufera ('hail'): 1 danno neutrale a fine round ai Pokémon non Ghiaccio.
  * - Neve ('snow'): nessun danno a fine round.
+ * - Riparo Completo ('full'): previene i danni a fine round da Tempesta di Sabbia e Bufera.
  */
 export function getWeatherEndOfRoundDamage(
   weather: WeatherId | undefined,
@@ -415,9 +417,18 @@ export function getWeatherEndOfRoundDamage(
       >
     >,
   effectiveTypes: readonly PokemonType[],
-  options?: { hasSpecies?: boolean; itemsMap?: Record<string, ItemData> },
+  options?: {
+    hasSpecies?: boolean;
+    itemsMap?: Record<string, ItemData>;
+    cover?: CoverLevel;
+  },
 ): { damage: number; eventIt?: string } {
-  if (!options?.hasSpecies || !weather || weather === 'none') {
+  if (
+    !options?.hasSpecies ||
+    !weather ||
+    weather === 'none' ||
+    options.cover === 'full'
+  ) {
     return { damage: 0 };
   }
   const magicGuard = isImmuneToIndirectDamage(pokemon);

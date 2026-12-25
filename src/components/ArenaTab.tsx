@@ -34,6 +34,7 @@ import {
   type PendingReactionPrompt,
   type PokemonInstance,
   type PokemonType,
+  type StatModifiers,
   type WeatherId,
 } from '../types';
 import {
@@ -686,6 +687,15 @@ export function ArenaTab({
             );
             if (berry.logText) extraNotes.push(berry.logText);
             mutateCombatantPokemon(defenderRefId, berry.pokemon);
+          }
+          if (res.defenderStatBoosts) {
+            for (const [k, delta] of Object.entries(
+              res.defenderStatBoosts,
+            ) as Array<[keyof StatModifiers, number | undefined]>) {
+              if (!delta) continue;
+              if (isLive) void applyRoomMoveStatChange('defender', k, delta);
+              else applyArenaMoveStatChange('defender', k, delta);
+            }
           }
           logCombatEvent(
             'attack',
