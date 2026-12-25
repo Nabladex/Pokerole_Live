@@ -30,7 +30,7 @@ jobs:
         uses: actions/setup-java@v5
         with:
           distribution: 'temurin'
-          java-version: '21'
+          java-version: '25'
 
       - name: Install dependencies
         run: npm ci
@@ -40,6 +40,6 @@ jobs:
 
       - name: Run Firestore security rules emulator tests
         run: |
-          npx --yes -p firebase-tools@15.40.0 \
+          npx --yes -p firebase-tools \
             firebase emulators:exec --project pokerole-live-rules-test --only firestore \
             "node --test scripts/test-firestore-rules.mjs"

@@ -1,9 +1,9 @@
 /**
  * Firestore Security Rules Emulator Test Suite
  *
- * Run against the Firestore Emulator:
+ * Run against the Firestore Emulator (requires JDK 25+ for firebase-tools@16+):
  *   npm install --no-save --package-lock=false --legacy-peer-deps @firebase/rules-unit-testing
- *   npx --yes -p firebase-tools@15.40.0 \
+ *   npx --yes -p firebase-tools \
  *     firebase emulators:exec --project pokerole-live-rules-test --only firestore "node --test scripts/test-firestore-rules.mjs"
  */
 import test, { after, before, beforeEach } from 'node:test';
@@ -78,12 +78,26 @@ function buildPlayerDoc(playerId, authUid, trainerName) {
   };
 }
 
+function resolveFirestoreEmulatorConfig() {
+  const raw = process.env.FIRESTORE_EMULATOR_HOST?.trim();
+  if (!raw) {
+    return { host: '127.0.0.1', port: 8080 };
+  }
+  const normalized = raw.includes('://') ? raw : `http://${raw}`;
+  const parsed = new URL(normalized);
+  return {
+    host: parsed.hostname.replace(/^\[|\]$/g, '') || '127.0.0.1',
+    port: parsed.port ? Number(parsed.port) : 8080,
+  };
+}
+
 before(async () => {
   const rulesPath = path.resolve(process.cwd(), 'firestore.rules');
   const rules = fs.readFileSync(rulesPath, 'utf8');
+  const { host, port } = resolveFirestoreEmulatorConfig();
   testEnv = await initializeTestEnvironment({
     projectId: PROJECT_ID,
-    firestore: { rules },
+    firestore: { host, port, rules },
   });
 });
 
