@@ -428,6 +428,14 @@ export function ArenaTab({
     startArenaBattle(format);
   };
 
+  const normPlayerTrainer = normalizeTrainer(trainer);
+  const playerOwnTeam: Array<{ refId: string; pokemon: PokemonInstance }> =
+    isLive
+      ? roomCombatants
+          .filter((c) => c.isLocalOwner)
+          .map((c) => ({ refId: c.refId, pokemon: c.pokemon }))
+      : team.map((pk) => ({ refId: pk.instanceId, pokemon: pk }));
+
   if (isArenaIdle) {
     return (
       <div className="space-y-4">
@@ -460,20 +468,17 @@ export function ArenaTab({
           isLive={isLive}
           isMaster={isMasterViewAdmin}
           onStartBattle={handleStartArenaBattle}
+          pendingMasterRequest={pendingArenaRequest}
+          onCompleteMasterRequest={onCompleteMasterRequest}
+          onDismissMasterRequest={onDismissMasterRequest}
+          trainerName={normPlayerTrainer.name}
+          ownTeam={playerOwnTeam}
         />
       </div>
     );
   }
 
   if (uiRole === 'player' || (isLive && !isRoomMaster)) {
-    const normPlayerTrainer = normalizeTrainer(trainer);
-    const playerOwnTeam: Array<{ refId: string; pokemon: PokemonInstance }> =
-      isLive
-        ? roomCombatants
-            .filter((c) => c.isLocalOwner)
-            .map((c) => ({ refId: c.refId, pokemon: c.pokemon }))
-        : team.map((pk) => ({ refId: pk.instanceId, pokemon: pk }));
-
     const playerGroups: PlayerCombatantGroup[] = isLive
       ? groupedRoomCombatants.map((g) => ({
           key: g.key,
